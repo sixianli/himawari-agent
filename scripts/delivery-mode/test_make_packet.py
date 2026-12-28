@@ -1454,6 +1454,8 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(voice_call['host'], {'app': front['app'], 'classNames': ['VoiceFront', 'VoiceFrontFar'], 'preferFirstSeconds': front['machine']['preferFirstSeconds'], 'startupSeconds': front['machine']['startupSeconds'], 'method': 'serve', 'secretRef': 'voice-front-host'})
         self.assertEqual(voice_call['session'], {'voice': front['session']['voice'], 'promptLanguage': front['session']['prompt_language'], 'decode': front['session']['decode']})
         self.assertEqual(voice_call['monthlyCreditMicros'], front['monthlyCapUsd'] * 1_000_000)
+        self.assertNotIn('talkModelRef', voice_call)
+        self.assertEqual(packet_maker.voice_call_target({**self.VOICE_CALL_TARGET, 'talkModelRef': 'magpie:opencode-go/fast'})[0], {**voice_call, 'talkModelRef': 'magpie:opencode-go/fast'})
         self.assertEqual(secrets, [{'ref': 'voice-front-host', 'version': 'v1', 'purpose': 'voice-front-host', 'scope': 'agent'}])
         packet = self.render(TARGET_VOICE_CALL_JSON=json.dumps(voice_call), TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(None, voice_call=self.VOICE_CALL_TARGET))
         original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
@@ -1466,7 +1468,7 @@ class DerivedExpectationsTest(RenderedPacket):
     def test_a_voice_call_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.voice_call_target(None), (None, []))
         valid = self.VOICE_CALL_TARGET
-        for candidate in ({**valid, 'judgeTimeoutMs': 5000}, {**valid, 'quietSeconds': 5}, {**valid, 'frontWaitSeconds': True}, {**valid, 'model': 'x'}, {'quietSeconds': 180}, 'voice', []):
+        for candidate in ({**valid, 'judgeTimeoutMs': 5000}, {**valid, 'quietSeconds': 5}, {**valid, 'frontWaitSeconds': True}, {**valid, 'model': 'x'}, {**valid, 'talkModelRef': ''}, {**valid, 'talkModelRef': None}, {'quietSeconds': 180}, 'voice', []):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_VOICE_CALL_TARGET_INVALID'):
                 packet_maker.voice_call_target(candidate)
 

@@ -83,6 +83,32 @@ struct ChatRowsTests {
         #expect(store.readings.worked == first + 1)
     }
 
+    @Test("I-117") func aLongChatIsGoneThroughOnceForEachChangeToItNotOnceForEachRow() throws {
+        for rounds in [100, 1500] {
+            let store = try store()
+            try talk(store, rounds: rounds)
+            _ = draw(store, limit: screenful)
+            #expect(store.indexChecks == 1, "\(rounds) rounds: went through the chat \(store.indexChecks) times to draw \(screenful) rows")
+            store.executions["r1"]?.append(step("r1", 3, .updated))
+            store.texts["ref-q1"] = "改过的话"
+            _ = draw(store, limit: screenful)
+            #expect(store.indexChecks == 1)
+            try talk(store, rounds: rounds)
+            _ = draw(store, limit: screenful)
+            _ = draw(store, limit: screenful)
+            #expect(store.indexChecks == 2, "\(rounds) rounds: a chat read again unchanged was gone through \(store.indexChecks - 1) times")
+        }
+    }
+
+    @Test("I-117") func aNewMessageOrRunIsDrawnRightAfterItArrives() throws {
+        let store = try store()
+        try talk(store, rounds: 3)
+        #expect(ids(store).last == "message:a2")
+        try talk(store, rounds: 4)
+        #expect(ids(store).last == "message:a3")
+        #expect(store.run("r3", in: threadId)?.status == "completed")
+    }
+
     @Test func onlyTheAnswerGivenByTheDefaultModelCarriesTheSubstitutionNote() throws {
         let store = try store()
         try talk(store, rounds: 3)

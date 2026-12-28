@@ -61,6 +61,7 @@ judge_provider="${HIMAWARI_OPS_JUDGE_PROVIDER:-jev}"
 judge_plan="${HIMAWARI_OPS_JUDGE_PLAN:-opencode-go}"
 judge_url="${HIMAWARI_OPS_JUDGE_URL:-https://opencode.ai/inference/go/systemone/v1}"
 judge_keyless_url=http://localhost/
+judge_idle_ms="${HIMAWARI_OPS_JUDGE_IDLE_MS:-100000}"
 
 refuse() {
   echo "OPS_REFUSED $1: $2" >&2
@@ -380,7 +381,7 @@ window_failures_report() {
   done
   touch "$work/side"
   head -400 "$work/service" | while IFS= read -r line; do
-    echo "OPS_TIMELINE_WINDOW_FAILURE $(grep -oE '"(timestamp|event|kind|runId|code|diagnosticCode|reasonCode|terminalStatus|status)":"?[A-Za-z0-9_.:+-]*"?|"message":"provider_status_[0-9]+"' <<< "$line" | tr '\n' ' ')"
+    echo "OPS_TIMELINE_WINDOW_FAILURE $(grep -oE '"(timestamp|event|kind|runId|code|diagnosticCode|reasonCode|terminalStatus|status|sentAfterMs)":"?[A-Za-z0-9_.:+-]*"?|"message":"provider_status_[0-9]+"' <<< "$line" | tr '\n' ' ')"
   done
   head -400 "$work/side" | grep -oE '^[0-9/]+ [0-9:]+ [a-z-]+: .* (answered|failed: ?) ?[0-9]{3}' \
     | sed -E 's#^([0-9/]+ [0-9:]+) ([a-z-]+): .*(answered|failed:) ?([0-9]{3})$#OPS_TIMELINE_WINDOW_GATEWAY at=\1 part=\2 status=\4#' || true
@@ -908,10 +909,52 @@ process.exit(silent === 0 ? 0 : 1);
 ' "$config" "$state_root/state/secrets" "$1" 2>&1 | cut -c1-600
 }
 
+time_a_real_pick() {
+  "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings --input-type=module -e '
+import { readFileSync } from "node:fs";
+const [configPath, secretDir, idleMs] = process.argv.slice(1);
+const config = JSON.parse(readFileSync(configPath, "utf8"));
+const { recallPick } = config.runPolicy?.judgments ?? {};
+if (!recallPick) process.exit(0);
+const primary = config.modelDescriptors.find(({ role, provider }) => role === "primary" && provider === "magpie");
+const { ref, version } = config.secretReferences.find((entry) => entry.ref === primary.secretRef);
+const key = readFileSync(`${secretDir}/${ref}.${version}`, "utf8").trim();
+const base = primary.baseUrl.replace(/\/$/u, "");
+const TOGETHER = 5;
+const PASSAGES = 20;
+const wordy = (seed, characters) => Array.from({ length: Math.ceil(characters / 12) }, (_, at) => `第${seed}段第${at}句说了一件事。`).join("").slice(0, characters);
+const instructions = wordy(0, 900);
+const bodyOf = (round, group) => {
+  const ids = Array.from({ length: PASSAGES }, (_, at) => `t${group * PASSAGES + at}`);
+  return JSON.stringify({
+    model: recallPick.modelRef.replace(/^magpie:/u, ""),
+    state: { said: `第${round}次问：周末去哪玩？`, before: [], items: ids.map((id, at) => ({ id, date: "2026-12-01", lines: [{ from: wordy(at, 80) }, { from: wordy(at + round, 400) }] })) },
+    questions: Object.fromEntries(ids.map((id) => [id, { type: "choice", instructions: `${instructions}${id}`, criteria: { yes: "", no: "" } }])),
+  });
+};
+for (const [round, restMs] of [0, 0, 0, Number(idleMs)].entries()) {
+  await new Promise((resolve) => setTimeout(resolve, restMs));
+  const bodies = Array.from({ length: TOGETHER }, (_, group) => bodyOf(round, group));
+  const started = Date.now();
+  const each = await Promise.all(bodies.map(async (body) => {
+    try {
+      const response = await fetch(`${base}/systemone`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` }, body, signal: AbortSignal.timeout(20_000) });
+      const { answers } = JSON.parse(await response.text());
+      return { status: response.status, answered: Object.keys(answers ?? {}).length, ms: Date.now() - started };
+    } catch (error) {
+      return { status: error.name, answered: 0, ms: Date.now() - started };
+    }
+  }));
+  console.log(`OPS_JUDGE_PICK ${JSON.stringify({ round, rested_ms: restMs, limit_ms: recallPick.timeoutMs, bytes: Buffer.byteLength(bodies[0]), ms: Math.max(...each.map(({ ms }) => ms)), each: each.map(({ status, answered, ms }) => [status, ms, answered]) })}`);
+}
+' "$config" "$state_root/state/secrets" "$judge_idle_ms" 2>&1 | cut -c1-600
+}
+
 if [[ "$action" == judge-check ]]; then
   [[ -x "$node_bin" ]] || refuse JUDGE_NODE_MISSING "$node_bin is not executable" 70
   refs="$(judge_refs_of < "$config")" || refuse JUDGE_CONFIG_UNREADABLE "$config could not be read" 70
   ask_judges "$refs" || refuse JUDGE_SILENT "a model that production asks to judge does not answer; see the OPS_JUDGE lines" 69
+  time_a_real_pick
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -2628,8 +2671,6 @@ if (windowStart) {
   console.log(`OPS_TIMELINE_WINDOW ${JSON.stringify({ from: windowStart, to: windowEnd, runs: Array.isArray(runs) ? runs.length : runs })}`);
   console.log(`OPS_TIMELINE_WINDOW_SUBTHREADS ${JSON.stringify(all("SELECT thread_id, parent_thread_id, opened_by_run_id, status, result_ref IS NOT NULL AS has_result, created_at, updated_at FROM subthreads WHERE created_at >= ? AND created_at < ? ORDER BY created_at", windowStart, windowEnd))}`);
   console.log(`OPS_TIMELINE_WINDOW_EXCHANGES ${JSON.stringify(all("SELECT e.thread_id, e.direction, e.kind, e.created_at FROM subthread_exchanges e WHERE e.created_at >= ? AND e.created_at < ? ORDER BY e.created_at", windowStart, windowEnd))}`);
-  console.log(`OPS_TIMELINE_WINDOW_ATTENTION ${JSON.stringify(all("SELECT run_id, level, reason_code, decided_at FROM attention_decisions WHERE decided_at >= ? AND decided_at < ? ORDER BY decided_at", windowStart, windowEnd))}`);
-  console.log(`OPS_TIMELINE_WINDOW_INBOX ${JSON.stringify(all("SELECT run_id, status, created_at, updated_at FROM inbox_deliveries WHERE created_at >= ? AND created_at < ? ORDER BY created_at", windowStart, windowEnd))}`);
   console.log(`OPS_TIMELINE_WINDOW_MESSAGES ${JSON.stringify(all("SELECT m.thread_id, m.sequence, m.role, m.classification, m.committed_at, length(p.ciphertext) AS bytes FROM thread_messages m LEFT JOIN payloads p ON p.ref = m.content_ref WHERE m.committed_at >= ? AND m.committed_at < ? ORDER BY m.committed_at", windowStart, windowEnd))}`);
 }
 if (!Array.isArray(runs)) {
@@ -2861,6 +2902,8 @@ const all = (sql, ...values) => {
 };
 const since = process.argv[3] ? new Date(process.argv[3]).toISOString() : new Date(Date.now() - 30 * 86400 * 1000).toISOString();
 console.log(`OPS_TOOLCTX_SINCE ${since}`);
+if (database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'product_state_records'").get())
+  console.log(`OPS_TOOLCTX_REPLY_OPTIONS ${JSON.stringify(all("SELECT substr(datetime(json_extract(value_json, '$.createdAt'), '+9 hours'), 1, 10) AS day, json_array_length(value_json, '$.items') AS options, count(*) AS sets, count(json_extract(value_json, '$.decline')) AS own_decline FROM product_state_records WHERE key LIKE 'message-options:set:%' AND json_extract(value_json, '$.createdAt') >= ? GROUP BY 1, 2 ORDER BY 1, 2", since))}`);
 const quantiles = (values) => {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -3018,6 +3061,14 @@ const all = (sql, ...values) => {
 };
 const rowsOf = (value) => (Array.isArray(value) ? value : []);
 const originName = (value) => (/^[A-Za-z0-9_.:-]{1,80}$/u.test(value) ? value.replace(/[0-9a-f]{12,}/gu, "id") : "other");
+const inView = ({ id, source_thread_id: thread, recorded_at: recordedAt }) => {
+  const written = rowsOf(all("SELECT h.source_thread_id AS thread, h.occurred_at AS at, h.content_ref = m.content_ref AS same FROM memory_history_events h JOIN memory_records m ON m.id = h.memory_id WHERE h.memory_id = ? ORDER BY same DESC, h.occurred_at LIMIT 1", id))[0];
+  const [from, at] = [written?.thread ?? thread, written?.at ?? recordedAt];
+  const last = rowsOf(all("SELECT max(sequence) AS sequence FROM thread_messages WHERE thread_id = ? AND committed_at <= ?", from, at))[0]?.sequence ?? 0;
+  const said = rowsOf(all("SELECT m.sequence, m.committed_at AS at, length(p.ciphertext) AS bytes FROM thread_messages m LEFT JOIN payloads p ON p.ref = m.content_ref WHERE m.thread_id = ? AND m.sequence <= ? AND m.sequence > ? AND m.role = 'owner' AND m.internal = 0 AND m.message_status = 'committed' AND m.id NOT LIKE 'message:inbox:%' ORDER BY m.sequence DESC", from, last, last - 200));
+  const minutes = (moment) => Math.round((Date.parse(at) - Date.parse(moment)) / 60000);
+  return { same_text: written?.same ?? null, owner_messages: said.length, within_day: said.filter(({ at: moment }) => minutes(moment) <= 1440).length, nearest: said.slice(0, 6).map(({ at: moment, bytes }) => ({ minutes: minutes(moment), bytes })) };
+};
 const memories = all("SELECT id, category, inference, evidence_verified, confidence_permille, policy_version, revision, recorded_at, updated_at, superseded_by IS NOT NULL AS superseded, last_used_at, source_thread_id FROM memory_records WHERE status = 'active' AND tentative = 1 ORDER BY recorded_at");
 if (!Array.isArray(memories)) console.log(`OPS_MEMTENT_RECORD ${JSON.stringify(memories)}`);
 for (const [index, memory] of rowsOf(memories).entries()) {
@@ -3026,9 +3077,12 @@ for (const [index, memory] of rowsOf(memories).entries()) {
   const history = all("SELECT kind, occurred_at, quote_ref IS NOT NULL AS quoted FROM memory_history_events WHERE memory_id = ? ORDER BY occurred_at", memory.id);
   const thread = rowsOf(all("SELECT origin, status FROM threads WHERE id = ?", memory.source_thread_id))[0] ?? null;
   const { id, source_thread_id: _thread, ...plain } = memory;
-  console.log(`OPS_MEMTENT_RECORD ${JSON.stringify({ n: index + 1, id_kind: id.split(":").slice(0, 2).join(":"), ...plain, source_kinds: [...new Set(sources.map(({ source_type: type, source_id: ref }) => `${type}:${ref.split(":")[0].slice(0, 24)}`))].sort(), external_origins: [...new Set(external.map(({ source_id: ref }) => originName(ref.slice(ref.lastIndexOf("|") + 1))))].sort(), thread, history })}`);
+  const origin = rowsOf(all("SELECT origin FROM memory_records WHERE id = ?", memory.id))[0]?.origin ?? null;
+  console.log(`OPS_MEMTENT_RECORD ${JSON.stringify({ n: index + 1, origin, in_view: inView(memory), id_kind: id.split(":").slice(0, 2).join(":"), ...plain, source_kinds: [...new Set(sources.map(({ source_type: type, source_id: ref }) => `${type}:${ref.split(":")[0].slice(0, 24)}`))].sort(), external_origins: [...new Set(external.map(({ source_id: ref }) => originName(ref.slice(ref.lastIndexOf("|") + 1))))].sort(), thread, history })}`);
 }
 console.log(`OPS_MEMTENT_GROUPS ${JSON.stringify(all("SELECT m.policy_version, m.status, m.tentative, m.inference, m.evidence_verified, EXISTS (SELECT 1 FROM memory_provenance p WHERE p.memory_id = m.id AND p.source_id LIKE 'external-content:%') AS external, count(*) AS n, min(m.recorded_at) AS first_at, max(m.recorded_at) AS last_at FROM memory_records m GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 1, 2, 3, 4, 5, 6"))}`);
+console.log(`OPS_MEMTENT_ORIGINS ${JSON.stringify(all("SELECT origin, status, count(*) AS n FROM memory_records GROUP BY 1, 2 ORDER BY 1, 2"))}`);
+console.log(`OPS_MEMTENT_RECHECKS ${JSON.stringify(all("SELECT b.started_at, b.finished_at, b.status, (SELECT count(*) FROM memory_change_batch_items i WHERE i.batch_id = b.id) AS items FROM memory_change_batches b WHERE b.kind = 'recheck' ORDER BY b.started_at"))}`);
 const marks = all("SELECT s.key, s.value_json, t.origin FROM product_state_records s LEFT JOIN threads t ON 'context-external-content:thread:' || t.id = s.key WHERE s.key LIKE 'context-external-content:thread:%' AND t.origin = 'owner'");
 if (!Array.isArray(marks)) console.log(`OPS_MEMTENT_MARK ${JSON.stringify(marks)}`);
 for (const mark of rowsOf(marks)) {
@@ -3039,6 +3093,7 @@ console.log(`OPS_MEMTENT_DREAMS ${JSON.stringify(all("SELECT substr(id, 1, 14) A
 JS
   ) 2>&1 | cut -c1-16000
   "$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-dream.completed"' | tail -60 | grep -oE '"timestamp":"[^"]{1,40}"|"batchId":"dream:[0-9a-f]{8}|"(created|updated|trashed|confirmed|doubted|skipped_[A-Z0-9_]+)":[0-9]+' | tr -d '"' | awk '/^timestamp:/{if (line != "") print line; line="OPS_MEMTENT_CHECKS"} {line=line " " $0} END{if (line != "") print line}'
+  "$journalctl_bin" -u "$unit" --since "7 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-recheck.' | tail -80 | grep -oE '"timestamp":"[^"]{1,40}"|"(event|origin|category|quote)":"[a-z._-]{1,40}"|"files":"[a-z0-9/ -]{0,1500}"|"(ownerMessages|images|asked|origin_[a-z]+)":[0-9]+' | tr -d '"' | awk '/^timestamp:/{if (line != "") print line; line="OPS_MEMTENT_RECHECKED"} {line=line " " $0} END{if (line != "") print line}'
 }
 
 developer_facts_report() {

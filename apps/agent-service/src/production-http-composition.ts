@@ -6,7 +6,6 @@ import type {
   CancelCoordinatedRunInput,
   ChatAppAdapter,
   DurableMemoryService,
-  MemoryExtractionAuditRecord,
   OwnerScreenBook,
   OwnerTimeZoneBook,
   PayloadProtectionRequest,
@@ -15,6 +14,7 @@ import type {
   ThreadCreateInput,
   ThreadGatewayInboundMessage,
   ThreadSkillNoticesPort,
+  ThreadSoulNoticesPort,
 } from "@himawari-agent/application";
 import {
   AgentThreadGatewayService,
@@ -136,7 +136,6 @@ import { ProductionApprovalAnswers } from "./production-approval-answers.js";
 import {
   createProductionApprovalGateway,
   PRODUCTION_APPROVAL_OPERATIONS,
-  PRODUCTION_CAPABILITY_OPERATIONS,
 } from "./production-approval-gateway.js";
 import {
   handedBackTo,
@@ -298,6 +297,8 @@ import {
   type ProductionSkillControl,
 } from "./production-skill-control.js";
 import { skillTrialAnswered } from "./production-skill-trial-reports.js";
+import type { SoulServices } from "./production-soul-composition.js";
+import { PRODUCTION_SOUL_OPERATIONS } from "./production-soul-control.js";
 import { createProductionSpeech } from "./production-speech.js";
 import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
@@ -409,6 +410,7 @@ export interface ProductionHttpCompositionOptions {
   readonly untoldResults?: Pick<ProductionUntoldResults, "registerSources" | "attach">;
   readonly onCommandAccepted?: (path: string) => void;
   readonly judge?: ProductionVoiceOptions["judge"];
+  readonly voiceTalk?: ProductionVoiceOptions["voiceTalk"];
   readonly onWordsNotJudged?: (error: unknown) => void;
   readonly voiceFrontHost?: ProductionVoiceOptions["host"];
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
@@ -425,6 +427,8 @@ export interface ProductionHttpCompositionOptions {
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
   readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
   readonly skillNotices?: ThreadSkillNoticesPort;
+  readonly soul?: Pick<SoulServices, "book" | "control" | "proposals" | "reports" | "start">;
+  readonly soulNotices?: ThreadSoulNoticesPort;
   readonly threadSignals?: ThreadSignalHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly macChromeCards?: Pick<MacChromeCards, "registerSource" | "attach" | "answered">;
@@ -488,7 +492,6 @@ export interface ProductionHttpCompositionOptions {
     readonly importDuplicates?: NonNullable<
       ConstructorParameters<typeof ProductionMemoryControl>[0]["importDuplicates"]
     >;
-    readonly onAudit: (record: MemoryExtractionAuditRecord) => void;
   };
   readonly webPush?: {
     readonly presence: WebPushPresence;
@@ -912,6 +915,7 @@ function routeOptions(
   timersAvailable: boolean,
   actionsAvailable: boolean,
   skillsAvailable: boolean,
+  soulAvailable: boolean,
   mailboxAvailable: boolean,
   projectsAvailable: boolean,
 ): HttpGatewayServerOptions {
@@ -939,7 +943,6 @@ function routeOptions(
         ...PRODUCTION_SERVER_STATUS_OPERATIONS,
         ...(operatorInstance ? PRODUCTION_DEVELOPER_OPERATIONS : []),
         ...PRODUCTION_APP_REPORT_OPERATIONS,
-        ...PRODUCTION_CAPABILITY_OPERATIONS,
         ...PRODUCTION_DEVICE_OPERATIONS,
         ...PRODUCTION_HOME_OPERATIONS,
         ...PRODUCTION_WAITING_OPERATIONS,
@@ -954,6 +957,7 @@ function routeOptions(
         ...(timersAvailable ? PRODUCTION_TIMER_OPERATIONS : []),
         ...(actionsAvailable ? PRODUCTION_ACTION_OPERATIONS : []),
         ...(skillsAvailable ? PRODUCTION_SKILL_OPERATIONS : []),
+        ...(soulAvailable ? PRODUCTION_SOUL_OPERATIONS : []),
         ...(mailboxAvailable ? PRODUCTION_MAILBOX_OPERATIONS : []),
         ...(projectsAvailable ? PRODUCTION_PROJECT_OPERATIONS : []),
       ],
@@ -1108,20 +1112,6 @@ export async function createProductionHttpComposition(
     protector: payloadProtector,
     ...(options.live ? { live: options.live } : {}),
     ...(options.appFieldTitles ? { appFieldTitles: options.appFieldTitles } : {}),
-    resources: {
-      readInventory: async (scope) => {
-        if (scope.ownerId !== ownerId || scope.agentId !== agentId)
-          throw new ApplicationPortError(
-            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-            "THREAD_EXECUTION_RESOURCE_SCOPE_MISMATCH",
-          );
-        return repository
-          .sandboxExecutionPreparations(ownerId, agentId)
-          .readRunInventory({ runId: scope.runId });
-      },
-      now: clock,
-      digest: (bytes) => createHash("sha256").update(bytes).digest("hex"),
-    },
   });
   const messageFiles = threadMessageFilesReader(repository.threadArtifacts(), threads);
   const chatAppTitle = (app: string) =>
@@ -1163,10 +1153,11 @@ export async function createProductionHttpComposition(
       : {}),
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
-    memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
+    memoryNotices: memoryNoticesReader(repository.memoryChangeBatches(), repository.memoryBook()),
     ...(options.ownMailbox ? { letters: lettersInChatReader(options.ownMailbox.mailbox) } : {}),
     messageProjects: messageProjectsReader(repository.projects()),
     ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
+    ...(options.soulNotices ? { soulNotices: options.soulNotices } : {}),
     chatAppTitle,
     messageFiles,
     validateModelSelection: (selection, classification) => {
@@ -1669,6 +1660,12 @@ export async function createProductionHttpComposition(
     skillTrials.reports.attach(inbox.inbox);
     skillTrials.trials.wake();
   }
+  const soul = mainThreadInbox ? options.soul : undefined;
+  if (soul) {
+    soul.reports.registerSource(inbox.inbox.sources);
+    soul.reports.attach(inbox.inbox);
+    soul.start();
+  }
   mainThreadInbox?.realJobs?.wake();
   const proactive = options.proactive;
   if (proactive) {
@@ -1756,7 +1753,6 @@ export async function createProductionHttpComposition(
         ...(options.memory.importDuplicates
           ? { importDuplicates: options.memory.importDuplicates }
           : {}),
-        onAudit: options.memory.onAudit,
       })
     : undefined;
   const pairedDevices = new PairedDeviceService({
@@ -1783,7 +1779,9 @@ export async function createProductionHttpComposition(
   const voice = createProductionVoice({
     configuration,
     judge: options.judge,
+    voiceTalk: options.voiceTalk,
     resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
+    ...(options.soul ? { soul: async () => (await options.soul?.book.current())?.text } : {}),
     store: repository.voiceCalls(),
     threads,
     commands: threadCommands,
@@ -2030,12 +2028,14 @@ export async function createProductionHttpComposition(
     browserHandOvers ||
     macChromeCards ||
     options.heldFiles ||
+    soul ||
     skillTrials
       ? {
           onApprovalResolved: async (approval) => {
             if (await browserHandOvers?.answered(approval)) return;
             if (await macChromeCards?.answered(approval)) return;
             await approvalAnswers?.answered(approval);
+            if (await soul?.proposals.answered(approval)) return;
             await options.deviceActions?.service.reconcile(approval.id);
             await options.heldFiles?.(approval);
             if (skillTrials) await skillTrialAnswered(approval, skillTrials.trials);
@@ -2099,6 +2099,7 @@ export async function createProductionHttpComposition(
     }),
     ...(options.actionControl ? { actionControl: options.actionControl } : {}),
     ...(options.skillControl ? { skillControl: options.skillControl } : {}),
+    ...(options.soul ? { soulControl: options.soul.control } : {}),
     ...(ownMailbox
       ? {
           mailboxControl: new ProductionMailboxControl({
@@ -2315,6 +2316,7 @@ export async function createProductionHttpComposition(
       Boolean(options.inbox?.mainThread?.subthreads),
       Boolean(options.actionControl),
       Boolean(options.skillControl),
+      Boolean(options.soul),
       Boolean(ownMailbox),
       Boolean(options.projects),
     ),

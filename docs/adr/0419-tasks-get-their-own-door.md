@@ -116,7 +116,7 @@ verified_at: 7fb148a959238813cf0a5a83e344b0e6027d6df9
 | 1 | 已做 | `clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksButtonOpensWhatIsUnderWayNextAndDone」 |  |
 | 2 | 已做 | `clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testWithNothingGoingTheTasksPageSaysSoAndTheButtonShowsNoNumber」；小条已经写了时不重复：`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksButtonOpensWhatIsUnderWayNextAndDone」 |  |
 | 3 | 没做 | 五段和空的时候都做了（`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksPageListsMattersInTheOrderTheyHappen」，`clients/apple/Tests/HimawariCoreTests/TimersTests.swift`「comingUpIsTodayAndTomorrowOrTheNearestOneAfterThat」）。差“欠着的事”那一行，跟 [PR 1904](https://github.com/sixianli/himawari-agent/pull/1904) 一起合进来 | 2027-01-11 |
-| 4 | 没做 | 记忆、技能、照片和文件、项目、邮箱、设置都照这样排了（`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」）。差 Soul 那一行，在 [PR 1931](https://github.com/sixianli/himawari-agent/pull/1931) | 2027-01-11 |
+| 4 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」 |  |
 | 5 | 已做 | 不再出现「LatestFilesStrip」；不再出现「her.latestFile」 |  |
 | 6 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheSettingsPageHoldsTheRarelyChangedEntries」 |  |
 | 7 | 已做 | `npm run check:information-architecture`；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」 |  |

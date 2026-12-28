@@ -41,7 +41,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 ## Authoritative Sources
 
 - `scripts/install/first-install.sh`：装软件包、建账号、构建、安装、写配置、初始化数据库、搬密钥、写 systemd 单元并启动。
-- `scripts/install/prepare-host-tools.sh`：装沙箱用的 bubblewrap、AppArmor 规则和构建账号的工具，生成主机资格签名钥匙。
+- `scripts/install/prepare-host-tools.sh`：装构建账号要用的工具（Node、Python、测试用的浏览器）。
 - `scripts/operations/install-deploy-key.sh`：建 `himawari-deploy` 账号和上线入口，把上线钥匙放进 GitHub 的 `production` 环境。
 - `scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs`：服务单元实际运行的成对启动程序。
 
@@ -49,7 +49,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 
 ## Safety and Preconditions
 
-- 首次安装和 `prepare-host-tools.sh` 都以 root 运行，会装软件包、建账号、改 AppArmor 和 systemd；只在一台还没有生产数据、或已经决定要换上去的新机器上运行。
+- 首次安装和 `prepare-host-tools.sh` 都以 root 运行，会装软件包、建账号、改 systemd；只在一台还没有生产数据、或已经决定要换上去的新机器上运行。
 - 从旧机器搬过来时，`first-install.sh` 的第二个参数是一个“种子目录”：里面按原路径放旧机器的 `/etc/himawari/config.json` 和状态目录下的 `secrets/`（可选再放旧数据库，用来带过登录身份绑定）。种子目录含密钥，传完即删，不打印、不提交。
 - 旧机器的数据不由这两个脚本搬：搬数据用[机外备份恢复](production-offsite-backup-runbook.md#restore-to-production)。
 - 停服、改配置、改数据库都要先按交付模式的生产访问规则先备份；删除或不可逆地改动生产数据要先问 Andy。
@@ -63,7 +63,6 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 ```bash
 uname -m
 cat /etc/os-release
-sysctl kernel.apparmor_restrict_unprivileged_userns
 systemctl is-active himawari-prod.service
 df -h / /opt /var/lib
 ```
@@ -85,8 +84,8 @@ df -h / /opt /var/lib
    bash first-install.sh <提交号> /root/seed [--public-origin https://<域名>]
    ```
 
-   它装 git、构建工具和 bubblewrap，建服务账号 `himawari-prod` 和构建账号 `himawari-build`，按 `ci/toolchain-lock.json` 下载并核对 Node，在构建账号里构建，安装到 `/opt/himawari/releases/<日期>-<提交前 8 位>/`，写配置、初始化数据库、搬密钥、生成新的 Worker 令牌，写 `himawari-prod.service` 并启动，最后对本机 `/health/ready` 请求 90 秒，拿到 200 打印 `FIRST_INSTALL_OK`（网页删除后首页是 404，不能拿来判断服务起来没有）。
-2. 以 root 运行 `bash prepare-host-tools.sh <同一提交号>`。它装 socat、ripgrep 等沙箱工具，下载并核对 bubblewrap 0.11.2 装到 `/usr/local/libexec/bubblewrap-0.11.2/`，给 `/usr/bin/bwrap` 和它各写一条 AppArmor 规则（Ubuntu 24.04 默认限制普通程序用用户命名空间，没有规则沙箱建不起来），为 arm64 上线准备构建账号的工具，生成主机资格签名钥匙。结束打印 `PREPARE_HOST_OK`。
+   它装 git 和构建工具，建服务账号 `himawari-prod` 和构建账号 `himawari-build`，按 `ci/toolchain-lock.json` 下载并核对 Node，在构建账号里构建，安装到 `/opt/himawari/releases/<日期>-<提交前 8 位>/`，写配置、初始化数据库、搬密钥、生成新的 Worker 令牌，写 `himawari-prod.service` 并启动，最后对本机 `/health/ready` 请求 90 秒，拿到 200 打印 `FIRST_INSTALL_OK`（网页删除后首页是 404，不能拿来判断服务起来没有）。
+2. 以 root 运行 `bash prepare-host-tools.sh <同一提交号>`。它按 `ci/toolchain-lock.json` 下载并核对构建账号用的 Python 和 Node，装好测试用的浏览器。结束打印 `PREPARE_HOST_OK`。
 3. 在能以 root SSH 到这台机器、并已登录 `gh` 的地方，运行 `HIMAWARI_PACKET_HOST=<地址> bash scripts/operations/install-deploy-key.sh`。之后合进 `main` 的提交会自动上线到这台机器。
 4. 按[机外备份 Runbook 的安装](production-offsite-backup-runbook.md#install)装备份。
 5. Cloudflare 隧道和边缘关卡不由这些脚本装，按[生产公网入口 Runbook](production-web-entry-runbook.md) 核对。
@@ -143,7 +142,7 @@ iPhone、Mac 的 App 只用通行密钥（passkey，存在苹果钥匙串里、�
 
 ## Stop Conditions
 
-- `FIRST_INSTALL_NODE_DIGEST_MISMATCH`、`PREPARE_HOST_BWRAP_DIGEST_MISMATCH` 等下载核对失败：不改摘要，查清下载来源。
+- `FIRST_INSTALL_NODE_DIGEST_MISMATCH`、`PREPARE_HOST_PYTHON_DIGEST_MISMATCH` 等下载核对失败：不改摘要，查清下载来源。
 - `FIRST_INSTALL_HEALTH_FAILED`：先看脚本打印的最后 40 行日志，不要放宽检查。
 - 目标机器上已经在跑生产服务、而这次不是有意替换它。
 
@@ -153,6 +152,5 @@ iPhone、Mac 的 App 只用通行密钥（passkey，存在苹果钥匙串里、�
 
 | 现象 | 排查 | 处理 |
 | --- | --- | --- |
-| 沙箱工具报用户命名空间被拒绝 | `sysctl kernel.apparmor_restrict_unprivileged_userns`、`aa-status` | 重跑 `prepare-host-tools.sh`，它会重新加载两条 AppArmor 规则 |
 | 本机 `curl http://<door.listen 或 127.0.0.1:http.listenPort>/` 是 403 | 没带 `publicOrigin` 的 Host 头 | 加 `-H 'Host: <域名>'` |
-| 服务反复重启 | `journalctl -u himawari-prod.service -n 100` | 按日志里的错误码查；内核和资格签名不一致时看上线前检查的提示 |
+| 服务反复重启 | `journalctl -u himawari-prod.service -n 100` | 按日志里的错误码查；下次开机的内核不对时看上线前检查的提示 |

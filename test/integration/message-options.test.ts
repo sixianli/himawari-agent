@@ -197,7 +197,6 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     state: repository,
     authority: lease,
     source: repository.runExecutionSource(OWNER_ID, AGENT_ID),
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     clock: { now },
     ids: { next: (scope: string) => `${scope}:options:${++sequence}` },
@@ -285,13 +284,18 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     listed: unknown,
     call = "call-1",
     proposal?: unknown,
+    decline?: unknown,
   ) =>
     options.offer({
       runId,
       toolCallId: call,
       capabilityRef: "owner.options.offer",
       capabilityHandleRef: null,
-      arguments: { options: listed, ...(proposal === undefined ? {} : { proposal }) } as never,
+      arguments: {
+        options: listed,
+        ...(proposal === undefined ? {} : { proposal }),
+        ...(decline === undefined ? {} : { decline }),
+      } as never,
       dataClassification: "private",
       context: { threadId: main } as never,
     }) as Promise<{
@@ -732,6 +736,81 @@ describe("options under her messages", () => {
     await expect(f.offer(run, [])).rejects.toBeInstanceOf(OfferOptionsInputError);
   });
 
+  it("[ADR-0421] takes at most three options and hands more back instead of dropping any", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("这两张图给个标题");
+    const labels = ["采用标题一", "采用标题二", "两张都采用", "先讲讲标题一"];
+    await expect(
+      f.offer(
+        run,
+        labels.map((label) => ({ label })),
+      ),
+    ).rejects.toBeInstanceOf(OfferOptionsInputError);
+    expect(f.query("SELECT 1 FROM runs WHERE id LIKE 'run:option:%'")).toEqual([]);
+    const offered = await f.offer(
+      run,
+      labels.slice(0, 3).map((label) => ({ label })),
+      "call-2",
+    );
+    expect(offered.options.map(({ label }) => label)).toEqual([...labels.slice(0, 3), "不用了"]);
+  });
+
+  it("[ADR-0421] shows the model's own way to decline once, last, and still counts a tap on it as a rejection", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("这两张图给个标题");
+    const offered = await f.offer(
+      run,
+      [{ label: "采用标题一" }, { label: "采用标题二" }],
+      "call-1",
+      SLEEP,
+      "都不要",
+    );
+    expect(offered.options.map(({ label }) => label)).toEqual([
+      "采用标题一",
+      "采用标题二",
+      "都不要",
+    ]);
+    await f.answer(run, "两个标题写好了。");
+    const message = await f.agentMessage(run);
+    expect(message.options?.items.at(-1)).toMatchObject({ optionId: "dismiss", label: "都不要" });
+    await f.choose(message.messageId, offered.setId, "dismiss");
+    expect(await f.board()).toContain("用户点了拒绝的按钮，算拒绝。");
+    const said = (await f.detail()).find(({ chosenFrom }) => chosenFrom);
+    expect(await f.text(String(said?.["contentRef"]))).toBe("都不要");
+  });
+
+  it("[ADR-0421] refuses a way to decline that is empty, not text, or already one of the options", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("这两张图给个标题");
+    const offer = (label: string, decline?: unknown) =>
+      f.offer(run, [{ label }], "call-1", undefined, decline);
+    await expect(offer("采用标题一", "  ")).rejects.toBeInstanceOf(OfferOptionsInputError);
+    await expect(offer("采用标题一", 3)).rejects.toBeInstanceOf(OfferOptionsInputError);
+    await expect(offer("都不要", "都不要")).rejects.toBeInstanceOf(OfferOptionsInputError);
+    await expect(offer("不用了")).rejects.toBeInstanceOf(OfferOptionsInputError);
+  });
+
+  it("[ADR-0421] still shows every option of an older set that had more than three", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("这两张图给个标题");
+    await f.offer(run, [{ label: "采用标题一" }]);
+    await f.answer(run, "两个标题写好了。");
+    const labels = ["一", "二", "三", "四", "五", "六"];
+    f.query(
+      "UPDATE product_state_records SET value_json = json_set(value_json, '$.items', json(?)) WHERE key LIKE 'message-options:set:%' RETURNING key",
+      JSON.stringify(
+        labels.map((label, index) => ({
+          optionId: `o${index + 1}`,
+          label,
+          reason: null,
+          action: null,
+        })),
+      ),
+    );
+    const message = await f.agentMessage(run);
+    expect(message.options?.items.map(({ label }) => label)).toEqual([...labels, "不用了"]);
+  });
+
   it("[OPTIONS-7] rejects a tap on a set that is not under that message", async () => {
     const f = await fixture();
     const run = await f.ownerSays("你好");
@@ -811,7 +890,7 @@ describe("options under her messages", () => {
     const message = await f.agentMessage(run);
     await f.choose(message.messageId, offered.setId, "dismiss");
     const board = await f.board();
-    expect(board).toContain("用户点了“不用了”，算拒绝。");
+    expect(board).toContain("用户点了拒绝的按钮，算拒绝。");
     expect(board).not.toContain("用户没有回应。");
   });
 
@@ -874,7 +953,7 @@ describe("options under her messages", () => {
         "call-z",
       ),
     ).rejects.toMatchObject({ code: "PROPOSAL_OUTCOME_INVALID" });
-    expect(await f.board()).toContain("用户点了“不用了”，算拒绝。");
+    expect(await f.board()).toContain("用户点了拒绝的按钮，算拒绝。");
   });
 
   it("[PROPOSAL-6] leaves a proposal replaced in the same run off the record", async () => {

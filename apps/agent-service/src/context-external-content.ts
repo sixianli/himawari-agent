@@ -13,7 +13,10 @@ import { PORT_ERROR_CODES } from "@himawari-agent/application";
 
 type RunId = RunExecutionSource["runId"];
 
-import { EXTERNAL_CONTENT_SOURCE_REF_PREFIX } from "@himawari-agent/gateway-contracts";
+import {
+  EXTERNAL_CONTENT_SOURCE_REF_PREFIX,
+  type MemoryOriginName,
+} from "@himawari-agent/gateway-contracts";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -22,6 +25,9 @@ export const CONTEXT_EXTERNAL_CONTENT_KEY_PREFIX = "context-external-content:";
 const WRITE_ATTEMPTS = 5;
 const SOURCE_REF_LIMIT = 512;
 const ORIGIN_IN_REF_LIMIT = 256;
+export const OWNER_ATTACHMENT_ORIGIN = "owner_attachment";
+export const PERCEPTION_EXTERNAL_ORIGIN = "perception_read";
+export const BROWSER_EXTERNAL_ORIGIN = "browser_page";
 export const RECALLED_EXTERNAL_RECORD_ORIGIN = "recalled_external_record";
 export const RECALLED_EXTERNAL_CONVERSATION_ORIGIN = "recalled_external_conversation";
 
@@ -95,12 +101,24 @@ export function externalEventOrigin(
   return `${EXTERNAL_EVENT_ORIGIN_PREFIX}${source.sourceId}`;
 }
 
+const OUTSIDE_ORIGINS: ReadonlySet<MemoryOriginName | undefined> = new Set([
+  "mail",
+  "web",
+  "app",
+  "document",
+  "outside",
+]);
+
 export function isExternalContentSourceRef(ref: string): boolean {
   return ref.startsWith(EXTERNAL_CONTENT_SOURCE_REF_PREFIX);
 }
 
-export function carriesExternalContent(sourceRefs: readonly string[]): boolean {
-  return sourceRefs.some(isExternalContentSourceRef);
+export function carriesExternalContent(
+  memory: Pick<ProductMemoryRecord, "sourceRefs" | "attributes">,
+): boolean {
+  const origin = memory.attributes?.origin;
+  if (origin === "owner" || origin === "file") return false;
+  return OUTSIDE_ORIGINS.has(origin) || memory.sourceRefs.some(isExternalContentSourceRef);
 }
 
 export interface ExternalContentSource {
@@ -151,7 +169,7 @@ export async function markRecalledExternalRecords(input: {
     agentId: input.agentId,
     memoryIds: input.memoryIds as readonly ProductMemoryRecord["id"][],
   });
-  if (!records.some(({ sourceRefs }) => carriesExternalContent(sourceRefs))) return false;
+  if (!records.some(carriesExternalContent)) return false;
   await input.marker.mark(input.runId, RECALLED_EXTERNAL_RECORD_ORIGIN);
   return true;
 }

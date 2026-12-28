@@ -23,6 +23,8 @@ const SYSTEM_LAYER_SLOTS = new Set([
   "skillVersion",
   "skillDescription",
   "skillCount",
+  "soul",
+  "version",
 ]);
 
 const VOLATILE_TEXT = [/\b20\d{2}-\d{2}-\d{2}\b/u, /\bT\d{2}:\d{2}/u, /\b[0-9a-f]{32,}\b/u];

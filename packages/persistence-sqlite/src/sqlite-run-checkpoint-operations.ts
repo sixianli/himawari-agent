@@ -15,8 +15,6 @@ import {
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
-import { readQueuedToolBatch } from "./sqlite-queued-tool-batch.ts";
-
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new TypeError("Invalid checkpoint object");
@@ -37,7 +35,6 @@ function optionalText(value: unknown): string | null {
 const phases: readonly RunCheckpointPhase[] = [
   "accepted",
   "context_formed",
-  "workers_running",
   "runtime_running",
   "awaiting_approval",
   "runtime_settled",
@@ -93,9 +90,6 @@ function checkpoint(value: unknown): RunCheckpoint {
     terminalStatus !== "cancelled"
   )
     throw new TypeError("Invalid checkpoint terminal status");
-  const workerResults = Object.create(null) as Record<string, string>;
-  for (const [workerId, ref] of Object.entries(record(input["workerResults"])))
-    workerResults[text(workerId)] = text(ref);
   let output: RunCheckpoint["output"] = null;
   if (input["output"] !== null) {
     const raw = record(input["output"]);
@@ -161,7 +155,6 @@ function checkpoint(value: unknown): RunCheckpoint {
     phase,
     terminalStatus,
     output,
-    workerResults,
     contextRef: optionalText(input["contextRef"]),
     runtimeEventCount: integer(input["runtimeEventCount"]),
     lastTraceEventId: optionalText(input["lastTraceEventId"]),
@@ -295,7 +288,6 @@ export class SqliteRunCheckpointOperations {
           next.suspension?.continuationRef ?? null,
           next.handoverPause?.continuationRef ?? null,
           next.contextRef,
-          ...Object.values(next.workerResults),
           next.output?.kind === "assistant-answer" ? next.output.contentRef : null,
         ];
         for (const ref of refs)
@@ -368,15 +360,6 @@ export class SqliteRunCheckpointOperations {
             next.suspension ? JSON.stringify(next.suspension) : null,
             next.handoverPause ? JSON.stringify(next.handoverPause) : null,
           );
-        this.database
-          .prepare("DELETE FROM run_coordination_worker_results WHERE run_id = ?")
-          .run(runId);
-        for (const [workerId, ref] of Object.entries(next.workerResults))
-          this.database
-            .prepare(
-              "INSERT INTO run_coordination_worker_results (run_id, owner_id, agent_id, worker_run_id, result_ref) VALUES (?, ?, ?, ?, ?)",
-            )
-            .run(runId, ownerId, agentId, workerId, ref);
         return { runId, revision, checkpoint: next };
       })
       .immediate();
@@ -395,21 +378,7 @@ export class SqliteRunCheckpointOperations {
       .get(runId, ownerId, agentId);
     if (!raw) return undefined;
     const row = record(raw);
-    const workerResults = Object.create(null) as Record<string, string>;
-    for (const value of this.database
-      .prepare(
-        "SELECT worker_run_id, result_ref FROM run_coordination_worker_results WHERE run_id = ? ORDER BY worker_run_id",
-      )
-      .all(runId)) {
-      const worker = record(value);
-      workerResults[text(worker["worker_run_id"])] = text(worker["result_ref"]);
-    }
-    const queuedToolBatch =
-      row["phase"] === "runtime_running"
-        ? readQueuedToolBatch(this.database, ownerId, agentId, runId)
-        : undefined;
     return {
-      ...(queuedToolBatch ? { queuedToolBatch } : {}),
       runId,
       revision: integer(row["revision"]),
       savedAt: text(row["updated_at"]),
@@ -424,7 +393,6 @@ export class SqliteRunCheckpointOperations {
         lastTraceEventId: row["last_trace_event_id"],
         terminalStatus: row["terminal_status"],
         diagnosticCode: row["diagnostic_code"],
-        workerResults,
         output:
           row["output_kind"] === null
             ? null

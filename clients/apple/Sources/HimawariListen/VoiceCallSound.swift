@@ -12,7 +12,6 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
         let rate: Double
     }
 
-    private static let speakerRate = 48_000
     private static let readEveryMs = 20
     private static let ringSeconds = 2.0
     private static let playingCheck = Duration.milliseconds(40)
@@ -20,12 +19,12 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
 
     private let session = AVAudioSession.sharedInstance()
     private let queue = DispatchQueue(label: "himawari.voice-call.sound", qos: .userInteractive)
-    private let speakerFormat = AVAudioFormat(standardFormatWithSampleRate: Double(VoiceCallSound.speakerRate), channels: 1)
+    private let speakerFormat = AVAudioFormat(standardFormatWithSampleRate: Double(VoicePCM.speakerRate), channels: 1)
     private let onMicrophone: @Sendable (_ samples: [Float], _ rate: Double) -> Void
     private let tell: @Sendable (VoiceGearNews) -> Void
 
     private let lock = NSLock()
-    private var playback = VoicePlayback(framesPerSecond: VoiceCallSound.speakerRate)
+    private var playback = VoicePlayback(framesPerSecond: VoicePCM.speakerRate)
     private var heardLevels: [Double] = []
     private var saidLevels: [Double] = []
 

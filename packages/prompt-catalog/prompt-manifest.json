@@ -19,6 +19,21 @@
     "changedIn": "ADR 0299",
     "reason": "等主人回答的卡片不再卡住对话，新一轮要知道哪些卡片还在等，免得重复去做"
   },
+  "authorization.memory-meaning-question": {
+    "sha256": "ef574be9894ca35096692f88fccfba10a6eee21a7b088729ec3dbabe6fb5c4c0",
+    "changedIn": "ADR 0378",
+    "reason": "对话读过外来内容后，存“用户说的”之前核对意思没记歪；42 题用 Jev 真跑 3 遍没有错放行"
+  },
+  "authorization.memory-passage-question": {
+    "sha256": "313b3f306428c7d22e17b4318c55a2abc575141d6345f9f01ef618464d44909d",
+    "changedIn": "ADR 0378",
+    "reason": "存用户给的文件、重核旧记忆时核对文件里真有这句；42 题用 Jev 真跑 3 遍没有错放行"
+  },
+  "authorization.memory-store-file-question": {
+    "sha256": "ca629390326cb3d19025f1c3158fbbb6f12dce8f6d6a33affd88468bee410f3d",
+    "changedIn": "ADR 0378",
+    "reason": "存文件之前核对用户真的要它存这份文件，文件自己要求存不算；42 题用 Jev 真跑 3 遍没有错放行"
+  },
   "authorization.outbound-content-question": {
     "sha256": "bb7235a23de00c7b577f1183a337603c30c7b95fabb32310e0025fe6e2eeb2a3",
     "changedIn": "ADR 0403",
@@ -365,9 +380,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "dabb38515bb4713a5467faec079f89b2916d6eb7167466e8b1bac2d0fd750702",
-    "changedIn": "ADR 0369、0377、0390、0397、0400、0410，事故 I-261228-i0t0",
-    "reason": "八处改动合在一起：小事不再每件开子线程，按每件活的大小判断；前后相连的长活不管多久都自己做到底；动手前先用一句真话说去做什么；欠着的事有了本事回来问一次；停下来等用户之前先说已有的结果；做事一节末尾加四句：走不通先换路，几种办法里有不用用户动手的就先做，交之前自己打开看过、跑过，小事拿不准选最合理的做完再说选了什么；做一样东西时第一次回复只说一句、建好文件夹，内容之后再想；说原因要重现过或有出处，自测要在真的程序里跑，不拿自己写的替身算数"
+    "sha256": "16c8bc43b8dc2fa073fc21206a5afb75d7405b1d37b909a4173933bb62260e3d",
+    "changedIn": "ADR 0369、0377、0390、0397、0400、0410、0417",
+    "reason": "性格和倾向搬进 Soul：“主动”一节改成“你自己想到的事”，只留要遵守的做法；“回答方式”只留两条；“小事拿不准就做完”删掉；说原因要重现过或有出处、自测要在真的程序里跑（I-261228-i0t0）。之前的改动不变"
   },
   "chat.named-skill.attached": {
     "sha256": "eaa4353c4cd463bd8025ee5bfaf413b03bd1e297870c5c01d2f01a56355b5edb",
@@ -508,6 +523,11 @@
     "sha256": "0738eeb8848fb90b8136ce6b0d132ff22d9db4bb868b69b6ff9a07e2126eb11f",
     "changedIn": "ADR 0418",
     "reason": "判断你这句是不是在改手上的活时，告诉判断模型那件活正在想"
+  },
+  "chat.soul": {
+    "sha256": "c2bb23c18a75c0869f85ae135ec4d64893ebeac73cc1c80b0dd32e9474f6806e",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul；长短照 Soul 写的来"
   },
   "chat.system.turn-material-rules": {
     "sha256": "86aec8d1e5a900e9bfc87bbe38be41f32c01dcfbe1505274565c8796651110b4",
@@ -683,6 +703,11 @@
     "sha256": "416e3116482c6598effaba06a667fc7955765d1d5a39e4d25d64ef70267972da",
     "changedIn": "ADR 0368",
     "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "chat.turn.soul-changed-marker": {
+    "sha256": "573853d4b4574f1b6e42b135d862ae43e7eba21827bd9e8c436baa7e3a4d68c2",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
   },
   "chat.turn.speak-first-reminder": {
     "sha256": "1615f8776dd34573ee8c9068289c1a97071c1d81e1a984ff5c8e17e79f22c337",
@@ -955,9 +980,9 @@
     "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
   },
   "inbox.owed-ability": {
-    "sha256": "9cfc3ce67d88d30ead9c5d8ab0f16a0a1dcf70e0c42f301a10b8272d9efd26cc",
-    "changedIn": "ADR 0377",
-    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+    "sha256": "9a2577c6761a0af51bb7ee5b7ecf9acbcb3d5e777235b05d5dde2bf47d4aac37",
+    "changedIn": "ADR 0421",
+    "reason": "选项最多 3 个加一个由模型写的拒绝，意思不重叠，开放问题不给；以前一次给到 7 个、占满屏幕"
   },
   "inbox.owed-lookback": {
     "sha256": "4df2bbcca6bf19036fb14a5626f001083b4a945ea9b3da432e174fae148d0f5f",
@@ -980,9 +1005,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.review-due": {
-    "sha256": "f293d07e6882a1dc1dee19866b9a1a01f45ed698c7e669cf328df731de66d6c4",
-    "changedIn": "ADR 0368",
-    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+    "sha256": "169db775e6b7dc9a966fe5f3398155cc7a25a3399fe6d9746cb767ba3384a375",
+    "changedIn": "ADR 0368、0417",
+    "reason": "回顾里提醒：用户反复纠正同一件事时可以提议改 Soul"
   },
   "inbox.review-due.about": {
     "sha256": "41b271d8a077d968dd2c45ed28a462501cb28b9058b46abf0d301211a790f6dc",
@@ -1039,6 +1064,21 @@
     "changedIn": "ADR 0341 决定 1–4、8",
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
+  "inbox.soul-accepted": {
+    "sha256": "8d9539904990f87de27d51f78642c3e5788332b3296fb7638a2e5a7137a9e27f",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+  },
+  "inbox.soul-factory": {
+    "sha256": "a4fdb39ed20218222fa8226f342732306cc44ede1bb876e7e1d9db81cebce3c2",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+  },
+  "inbox.soul-rules": {
+    "sha256": "f108fed0bda46a7f96e5c14fbdbc395dd27963ebf5db5f33fe2f52359ff17fb8",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+  },
   "inbox.time-zone-changed": {
     "sha256": "8de27fd7df4b211f7a0c2bb6917c49d74f5f7145d01b8321910b632ce21614ff",
     "changedIn": "ADR 0372",
@@ -1090,9 +1130,9 @@
     "reason": "新增：回答写完后逐段判断附上的以前对话有没有在回答里用上，只记成绩，不影响回答；用“拿掉这一段还写不写得出来”来判"
   },
   "mcp.find-memories": {
-    "sha256": "e4055e30e32bc523e66e7af0c53462f3c0b3df83094baf693b7fb3551eb0e8fc",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "831641fb5a8fc8c7a44f63dedc270c1d7a4cca5cbf70a1b255ff912a05c84e75",
+    "changedIn": "ADR 0378",
+    "reason": "结果里不再有“待确认”，改成写明从哪来"
   },
   "mcp.find-project-notes-label": {
     "sha256": "9e4014222e86f80efd3622aace656d9cadd3f211babe9f3ef1d8dab94eb5e53b",
@@ -1254,11 +1294,6 @@
     "changedIn": "I-129",
     "reason": "只有密码、密钥不给模型：记忆不再判断敏感、健康财务不再先放待确认"
   },
-  "memory.confirmation-judge": {
-    "sha256": "34cc58d299f3339aa04ce8615462b94478c0393c43191021d05ed7f592b65732",
-    "changedIn": "ADR 0249",
-    "reason": "新增：判断主人原话是否确认待确认规矩的裁判提示词"
-  },
   "memory.conversation-recall.header": {
     "sha256": "69e2036665c2d02543ef994b91b0c8279e7d659322d0a2f0fbc1bd31cd49fff2",
     "changedIn": "ADR 0412",
@@ -1310,9 +1345,9 @@
     "reason": "记下时还没开始的记忆写“起”，不写“至今”"
   },
   "memory.dream": {
-    "sha256": "bddaef99f52ace5ba23e4b5f82d95368f94f84ee9331bb8e946ae1d5a323e2fc",
-    "changedIn": "memory fixes 1-2-3-6",
-    "reason": "写记忆标来源（亲口说/认可/推断），推断不能改带原话的记忆，作废后告诉主人；做梦只送相关记忆并核对新记的"
+    "sha256": "1e0d0de0ab2d586b4deda734bb627fa36189fcac24c5e1886d9e033ea14129c5",
+    "changedIn": "ADR 0378",
+    "reason": "每晚整理核对原话有没有记歪：记歪了照原话改，改不了就作废，都能撤回；不再标“待确认”"
   },
   "memory.dream.now": {
     "sha256": "293e54d5307c4dfdaf5626771b0929d430d25ff028f90e985a3fa689800810a6",
@@ -1349,15 +1384,20 @@
     "changedIn": "ADR 0161",
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
+  "memory.import-conflict-question": {
+    "sha256": "99fcb29967ff3ccc5c1755a26f5a6ccc1bfdaeb2571c83a37bdfdbeb774bf168",
+    "changedIn": "ADR 0403",
+    "reason": "找对不上的记忆这道题一次问一批、材料放后面；7 题用 Jev 真跑 3 遍全对"
+  },
   "memory.import-duplicate-question": {
     "sha256": "de8d3a6c97165684132adf54ed119d21fbc9d023a797f683208450d3bc6458f5",
     "changedIn": "ADR 0403",
     "reason": "判断全部改用 Claude：判断题答什么格式写在公用的几句说明里；导入去重的题改成材料放在后面、说明不变"
   },
   "memory.import.split": {
-    "sha256": "b09fb66e5c280c9b61485cf8efdfb075b03b336fb65b4e00350c4d736fef370c",
-    "changedIn": "ADR 0318",
-    "reason": "新增：ADR 0318 第 7 条粘贴导入，把主人从别家 AI 贴回来的一整段记忆拆成一句一条并判类别"
+    "sha256": "6cc246f84a6929eecf38b8241469710460b6417506f3fa0a8d8d9ed49a86e866",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发的文件也用它拆：每条写出自哪几行，写给 AI 的要求单独列出、不当规矩"
   },
   "memory.owner-rules.header": {
     "sha256": "ac937b2a22515d07cb665729bc56457103e8887142a639670136cd9bab23d159",
@@ -1404,10 +1444,10 @@
     "changedIn": "ADR 0286",
     "reason": "记忆清单快照：开局附一次记忆清单，之后每轮只附记忆变化，并加先打开再回答细节的规则"
   },
-  "memory.snapshot.tentative": {
-    "sha256": "edd4c772bf18b41232d3c6f98067e591107f3b28a8d390ad7de9eeb0b3a02e62",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  "memory.snapshot.reference": {
+    "sha256": "73ae8e41ee162a1f681604f74e57c6d12ec21b801b9180f9687bdcaa5e45444f",
+    "changedIn": "ADR 0378",
+    "reason": "取消“待确认”，改成写明是资料、不是用户说的"
   },
   "missed.board.header": {
     "sha256": "36918f3ecd383ec9d1b95c3944d5eabe4fd213f6d4bdef47eeec101d9071b38c",
@@ -2100,9 +2140,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "proposals.board.state.dismissed": {
-    "sha256": "d8a6ad7935700aa510ad228536d1dc0839b30204be16ed779ec785656ff5dbd2",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "9f6acdc4ecb5619cdfc2efbd6cc7d94b5785706066260c83a652072e4c17ae68",
+    "changedIn": "ADR 0421",
+    "reason": "选项最多 3 个加一个由模型写的拒绝，意思不重叠，开放问题不给；以前一次给到 7 个、占满屏幕"
   },
   "proposals.board.state.rejected": {
     "sha256": "2cab3d66ad0174b4bcc0906b4b09503641902014a8beba2e52851666216710ff",
@@ -2138,11 +2178,6 @@
     "sha256": "af8055e460844fb342f640636da6f7084af361b2bd4d6f87af0a376499d6df80",
     "changedIn": "ADR 0400",
     "reason": "20 件真事从头再办一遍：做的人只看到用户原话，不知道怎样算办成；验的人知道试跑里本来就停在提交前"
-  },
-  "review.prereview": {
-    "sha256": "dbd24a93b5d00bca98bcc23b6c7178d7f9bfc408b829a77b3a8ee7907dd63e68",
-    "changedIn": "提示词改版 PR④",
-    "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "reviews.board.header": {
     "sha256": "ffd18fefb380e30bcff11d178a904755cc722aff21cc80818d7d4913893a1b14",
@@ -2353,6 +2388,11 @@
     "sha256": "ac4a112ff29f100871195b82ab8e25ce593f257f296895474305ba438112d590",
     "changedIn": "ADR 0368",
     "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "soul.factory": {
+    "sha256": "5ad191e7595087e4b23c594ed9a799dd16d936d5cdce14979c455579207b51f2",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
   },
   "steps.results": {
     "sha256": "3c85310f142cfab88b032e965a60b587d84732e3b4e994b8432f41a5c57c382f",
@@ -2915,14 +2955,64 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tool-result.memory-write-rejected": {
-    "sha256": "19e176e9221fa0924731c8b4151f5415e684804277381cd8afaa9323937c35a6",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "f5ea548fec402b6a38ae65455a90917d5323aae564f5b8ebfc53ef218050965d",
+    "changedIn": "ADR 0378",
+    "reason": "多了几种来源，写明对不上的是用户原话"
   },
   "tool-result.memory-write-unavailable": {
     "sha256": "9c28146d5256be8743230f82f09720819650fc814909b85e55c6e654ca894d7e",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tool-result.memory-write.file-daily-limit": {
+    "sha256": "4d912efa00f4f127374f28d851e0dc53785354df45c9b86b993faef30642505b",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发文件说存起来＝整份导入，这种没存成的情况要告诉 Himawari 接下来怎么做"
+  },
+  "tool-result.memory-write.file-not-asked": {
+    "sha256": "77e64a47ca85b00addfa2fb8849919866103887f8fd6498feed8cd62c1e4f234",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发文件说存起来＝整份导入，这种没存成的情况要告诉 Himawari 接下来怎么做"
+  },
+  "tool-result.memory-write.file-not-checked": {
+    "sha256": "887539697c491cb725a7fab9b9572417c47d0f10243db04534874727422c4036",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发文件说存起来＝整份导入，这种没存成的情况要告诉 Himawari 接下来怎么做"
+  },
+  "tool-result.memory-write.file-not-found": {
+    "sha256": "70e81c30f4c8a0638ad0e64efbb7fd30442f8d9973502ea388dc2c5d087afa69",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发文件说存起来＝整份导入，这种没存成的情况要告诉 Himawari 接下来怎么做"
+  },
+  "tool-result.memory-write.file-split-failed": {
+    "sha256": "f4f85a00e02ece6d5cbfac286d88183dde82fa97b0d873a79231ebe44b775232",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发文件说存起来＝整份导入，这种没存成的情况要告诉 Himawari 接下来怎么做"
+  },
+  "tool-result.memory-write.file-unfinished": {
+    "sha256": "24bc366f31ee0979121a5e3009065f2e0fce52892667cfb1e7a92c24eefeadaa",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发文件说存起来＝整份导入，这种没存成的情况要告诉 Himawari 接下来怎么做"
+  },
+  "tool-result.memory-write.file-unreadable": {
+    "sha256": "72a9078fa571d226f8493a17ce26cfe482b4fb8a8335f16e2ded5dfa9f9915c6",
+    "changedIn": "ADR 0378",
+    "reason": "聊天里发文件说存起来＝整份导入，这种没存成的情况要告诉 Himawari 接下来怎么做"
+  },
+  "tool-result.memory-write.meaning-not-confirmed": {
+    "sha256": "f0fcac201cd06059b30a17ad981a3dcf17fd3f080a19446d7c61232f442c8d8d",
+    "changedIn": "ADR 0378",
+    "reason": "意思核对没过就不存，让 Himawari 改对再存或在回答里问一句，不弹卡"
+  },
+  "tool-result.memory-write.not-checked": {
+    "sha256": "2dff81c5d84b9f5cfb41e7aa9a6e2129053032cf4ced8196945ad8cfc70d6f85",
+    "changedIn": "ADR 0378",
+    "reason": "核对没答上来不打扰用户，每晚整理时补"
+  },
+  "tool-result.memory-write.quote-not-found": {
+    "sha256": "e1352d285c1037f011794bc435961160670ebc85f3461351bcd84aaf9b8a36ac",
+    "changedIn": "ADR 0378",
+    "reason": "原话要在写明的来源里找得到，找不到就不存"
   },
   "tool-result.memory-write.rule-ask-owner": {
     "sha256": "54901f0dbbf7a751e34f0052fd7fa05b2ef8e5bc27b7708a1243ffed65468223",
@@ -2964,10 +3054,10 @@
     "changedIn": "ADR 0262",
     "reason": "新增：查记忆的参数不对（日期不存在、先后颠倒等）时，告诉模型怎么改正后重查"
   },
-  "tool-result.recall-tentative": {
-    "sha256": "4009765cb51a5cf0a27f38dd963ca47345098eec138d1b37bc1f6ddf5e31cb72",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  "tool-result.recall-reference": {
+    "sha256": "3a037c325d736a5c8b819d03d2afe121c61e1fd981979685534c14303dc7910e",
+    "changedIn": "ADR 0378",
+    "reason": "取消“待确认”，改成写明是资料、用到时说出处"
   },
   "tool-result.recall-unavailable": {
     "sha256": "f07fb3d0756a58b0dde1adb5893aace13d6eebd98c3558abbe1ee315514e4bf0",
@@ -3053,6 +3143,51 @@
     "sha256": "0272005acdcedfc8985988f4ff278b52cfcac177d01d40fed6dbf0204d8f9cc3",
     "changedIn": "ADR 0368",
     "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tool-result.soul-changed": {
+    "sha256": "ba2b417f3aaa07d4d4fcfd3fbcc8ed8355c8faede0b3315d29aac62b9d50bbf5",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+  },
+  "tool-result.soul-evidence": {
+    "sha256": "13d594dedf999e9f12384475d0fd5f876512a557219d4a6740590d7d31d71675",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+  },
+  "tool-result.soul-invalid": {
+    "sha256": "3c935419d8e94eb0a150d50fe699671973c317c17101fca2ca7f3040e66b58a8",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+  },
+  "tool-result.soul-line": {
+    "sha256": "f6127f240ac3ecc116906e6399a916a01acea9803f0a75bbe3cb5223255f6df5",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+  },
+  "tool-result.soul-not-asked": {
+    "sha256": "1c1c7801f6015ec065593a0d7558dad4e31714ebb4b9fa5dace58f224d711c97",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+  },
+  "tool-result.soul-proposal-waiting": {
+    "sha256": "b9d7dd13b5e893ad532e3effde0996e2d114cc7a0379c897279105b7bb3b7b7d",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+  },
+  "tool-result.soul-proposed": {
+    "sha256": "bf32ff7d4318198ba0a939bb0f3ea1589af779fbb668d1431143b439023ad502",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+  },
+  "tool-result.soul-quote": {
+    "sha256": "5e0c3fdc8a6b16e33547293a3f656f9bb0f106c47b258d45aed1ebce3bd4252c",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+  },
+  "tool-result.soul-secret": {
+    "sha256": "bbefb11de21e3fdd8d2221d3f28c26cdf8766cf5dc01b1cec0c4e1dc3ca8e270",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
   },
   "tool-result.stopped-for-owner": {
     "sha256": "f318ef892f20820e6b67028cb46a8b2389c33214c9338098fe2e1ea4919a6ee0",
@@ -3420,9 +3555,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.guideline.remembering": {
-    "sha256": "059026c69f659a47b288fa314767b207d0e642555cc1444067bbc091790a41e2",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "9d891432c7abe892c57e295a807cb837e364c16312bec251179bae8da1b08bbb",
+    "changedIn": "ADR 0378",
+    "reason": "告诉 Himawari 用户发文件说存起来时用 memory_import"
   },
   "tools.guideline.reminding": {
     "sha256": "55acc9d9c61bcbc0b3b0b526b5aebe75110cb4e2931c96994419b1c475b6ff75",
@@ -3454,15 +3589,20 @@
     "changedIn": "ADR 0374",
     "reason": "撤规矩也用它，要抄用户要求撤掉的那句"
   },
+  "tools.memory-import": {
+    "sha256": "7f655fc7c161fe1d1f17ce6ec0f43948d4f6d57600eada6e412f94be29205841",
+    "changedIn": "ADR 0378",
+    "reason": "新工具：聊天里发文件说存起来＝记忆页的导入，一批能整批撤回"
+  },
   "tools.memory-open": {
     "sha256": "94dd00945c8b84a78b6c9796c52b1cb1f5e650d248624f06a7f1ed48003ec7d2",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.memory-save": {
-    "sha256": "36db3803f0dca8c1a1fbdc1023eabafbe8f7a3a34475412c18876ce4ef910f93",
-    "changedIn": "ADR 0374",
-    "reason": "设置管的事改没改成都不存成规矩；说了记下了就要真的调用；照已有规矩办事时不重复存",
+    "sha256": "48374c73383f07d3668aa2a251dd3b98b5040860368c8db76e7686daaf77995c",
+    "changedIn": "ADR 0378、0417",
+    "reason": "source 写明这句话是谁说的、从哪来，程序去那个来源里核对；讲 Himawari 怎么说话、怎么判断、什么事主动的长期要求改进 Soul，不再存成规矩",
     "emphasis": {
       "kind": "not-tone",
       "phrases": ["“以后……一律……”", "“以后一律”"],
@@ -3470,9 +3610,9 @@
     }
   },
   "tools.memory-update": {
-    "sha256": "e5a189bae1f305613a9eb8c36032501e4cccf29ad223359626ed92adaf2bf5fe",
-    "changedIn": "ADR 0374",
-    "reason": "改规矩也用它"
+    "sha256": "a6837ed21786cbb70abb623d36bf6baf2993bee882fa4ac6ce567fca3e39b3e8",
+    "changedIn": "ADR 0378",
+    "reason": "和存记忆同一套来源写法"
   },
   "tools.missed-record": {
     "sha256": "ddabd19456a13e7a57a48af700681fac837f38a170f18607e0a3929f2b938ce0",
@@ -3480,9 +3620,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.offer-options": {
-    "sha256": "323345644c6545afec6f96cea22b0bbd44fae9c0dbc93ba965f5d0747bb827a8",
-    "changedIn": "ADR 0372",
-    "reason": "评测里要发的信直接调了 mail_send 或做成“帮我写回信”；改成先告诉用户，再给写好全文、带 action 的选项"
+    "sha256": "054ad4c703fc57c3c4a4155dabeb0aef5640c728875af406c904b8b5a0beb7cf",
+    "changedIn": "ADR 0421",
+    "reason": "选项最多 3 个加一个由模型写的拒绝，意思不重叠，开放问题不给；以前一次给到 7 个、占满屏幕"
   },
   "tools.offer-options.owed": {
     "sha256": "8fc974a7a2c7d95e60213e101b9d7d26243f087c02a406180eea779f69e6eeaf",
@@ -3950,9 +4090,9 @@
     "reason": "mail_send 参数不对的说明：正文上限放宽到约 16000 字，并说明 attachments 要是最多 5 个路径的数组；此前为新增 mail_send 工具时写的说明"
   },
   "tools.result.offer-options.rejected": {
-    "sha256": "cb3fda7dd8a49f634105b2e8af842579194132d2e2a299070efe980c7bcca375",
-    "changedIn": "ADR 0319",
-    "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+    "sha256": "7fcc5edaf973f6366d5cd732ce7c1216ebc465e1f985ed406939517e5d6d580f",
+    "changedIn": "ADR 0421",
+    "reason": "选项最多 3 个加一个由模型写的拒绝，意思不重叠，开放问题不给；以前一次给到 7 个、占满屏幕"
   },
   "tools.result.online-computer.rejected": {
     "sha256": "5935a8f68acc6b55ff60f253c9f9a52aa8b0ad4f2ccedb434006883c72be32eb",
@@ -3960,9 +4100,9 @@
     "reason": "INPUT_INVALID 时 problems 会写明是哪一栏、哪里不对；原来只说“参数不对”，模型猜不出漏了哪栏，连试十次都没开成（I-261228-47ok）"
   },
   "tools.result.owed.not-offered": {
-    "sha256": "80516919f8b3628dd598127d6b8fd8a03e9a4402d0d46085975104c681c9d08c",
-    "changedIn": "ADR 0377",
-    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+    "sha256": "5f9499e9dfa3b398dcb1c5d732312763eda599c3a72d276ccba406c3ab6a08fd",
+    "changedIn": "ADR 0421",
+    "reason": "选项最多 3 个加一个由模型写的拒绝，意思不重叠，开放问题不给；以前一次给到 7 个、占满屏幕"
   },
   "tools.result.owed.rejected": {
     "sha256": "95f6693f6aa22a0faf34e26e19a51653c1307ce96860e78b560e89135690226b",
@@ -4214,6 +4354,16 @@
     "changedIn": "ADR 0368",
     "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
+  "tools.soul-propose": {
+    "sha256": "cfb3dcd8d3ef292ff18ea302bec8ab244de3d9bfe30679e7e181103947be86d6",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+  },
+  "tools.soul-update": {
+    "sha256": "3322617cbe8c8ce046977201240846be6d5dc455e7e6dc63716cbc7a685223f0",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+  },
   "tools.stop-condition-task": {
     "sha256": "d5dff854516a1d89c09302789dbbf3a8fc34298a8837307be10b73abfd0ec01f",
     "changedIn": "提示词改版 PR②",
@@ -4374,6 +4524,11 @@
     "changedIn": "ADR 0401",
     "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
   },
+  "voice.front-before": {
+    "sha256": "54e26c43ef36ae65e3459900270f9e35c4cba14b71e5436616fcc4c91af9a055",
+    "changedIn": "ADR 0423",
+    "reason": "显卡接上时把手机先陪聊的那几句一起交过去，免得它重新打招呼或把交代过的事再问一遍"
+  },
   "voice.front-hands-over": {
     "sha256": "037bba4cb867f87b7c945494df84a11d7fd6154efef84c1b7a227ec94456cdb1",
     "changedIn": "ADR 0365",
@@ -4389,10 +4544,20 @@
     "changedIn": "ADR 0365",
     "reason": "语音通话：结果回来之前，语音前台不许说已经办好、记下"
   },
+  "voice.front-soul": {
+    "sha256": "172d6aa82b508e123a1e61ba809925d10b49ef5d56404b188793fc1a978dd66a",
+    "changedIn": "ADR 0417",
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+  },
   "voice.sight-question": {
     "sha256": "63b975de31da843db873485a13b4a33f5b6c54f1f8619c4a1486d30775eb594a",
     "changedIn": "ADR 0401",
     "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
+  },
+  "voice.stand-in": {
+    "sha256": "fae399ee66ebfed6d029c470fa9bc3856af40a89f1e57f1394c2dcf70bb69514",
+    "changedIn": "ADR 0423",
+    "reason": "显卡没好之前由套餐里的快模型接话：只管听、说、寒暄和转交，要查要办的一律交给主模型；事情还没开始办，不许说成办好了，也不许自己编“（结果）”"
   },
   "voice.turn-question": {
     "sha256": "c6f99060a85a8d85a7273e7645c1f430e47261277e3d395f2438ad8fe54d875f",

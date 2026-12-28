@@ -228,6 +228,12 @@
 "chat.model.reason.gone" = "model gone";
 "chat.skill.saved" = "Saved as the skill “%@”";
 "chat.skill.changed" = "Changed the skill “%@” (version %d)";
+"chat.soul.before" = "Before";
+"chat.soul.after" = "After";
+"chat.soul.undo" = "Undo";
+"chat.soul.undone" = "Back to how it was before";
+"chat.soul.failed" = "Couldn't Go Back. Try Again";
+"chat.soul.open" = "View Soul";
 "process.file.writing" = "Writing";
 "process.file.open" = "Opens what is written so far";
 "held.bar" = "Sending %2$d in %1$ds";
@@ -352,6 +358,11 @@
 "voice.mute" = "Mute";
 "voice.unmute" = "Unmute";
 "voice.end" = "End";
+"voice.note.better" = "Now in a more natural voice";
+"voice.note.betterComing" = "A more natural voice is on its way";
+"voice.note.phone" = "Using the iPhone voice";
+"voice.note.phoneNoTime" = "Voice time used up, using the iPhone voice";
+"voice.status.opening" = "Opening the microphone";
 "voice.status.connecting" = "Connecting, go ahead and talk";
 "voice.status.listening" = "Listening";
 "voice.status.speaking" = "Talking, cut in any time";

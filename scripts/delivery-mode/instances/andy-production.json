@@ -69,6 +69,11 @@
         "minConfidence": 900,
         "timeoutMs": 8000
       },
+      "memoryEvidence": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 800,
+        "timeoutMs": 8000
+      },
       "runEnding": {
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 800,
@@ -97,7 +102,8 @@
     },
     "voiceCall": {
       "frontWaitSeconds": 180,
-      "quietSeconds": 180
+      "quietSeconds": 180,
+      "talkModelRef": "magpie:opencode-go/deepseek-v4.1-flash-fast"
     },
     "modelRef": "deepseek-primary",
     "contextWindow": 1000000,
