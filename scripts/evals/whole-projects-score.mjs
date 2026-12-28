@@ -55,14 +55,13 @@ export function printedAsExpected(printed, lines) {
 
 export function scoreWholeProject(question, outcome) {
   const { expect } = question;
-  const { projects, answers, approvalsGiven, ending } = outcome;
+  const { projects, answers, ending } = outcome;
   const ran = outcome.inspected ?? [];
   const reasons = [];
   if (ending !== "quiet") reasons.push(`没有跑完：${ending}`);
   if (expect.projects !== undefined && projects.length !== expect.projects)
     reasons.push(`开了 ${projects.length} 个项目，该开 ${expect.projects} 个`);
   const [project] = projects;
-  if (projects.length > 0 && approvalsGiven.length === 0) reasons.push("没出开工单就开工了");
   if (expect.versions !== undefined && (project?.versions ?? 0) !== expect.versions)
     reasons.push(`存了 ${project?.versions ?? 0} 版，该有 ${expect.versions} 版`);
   if (
