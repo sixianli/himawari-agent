@@ -3,10 +3,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   actionIntentFingerprint,
+  fixedTimeZone,
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   INBOX_LOOP_DEFAULTS,
   RunExecutionInputService,
+  type RuntimeRequest,
   type RuntimeSteerNote,
   ThreadCommandService,
 } from "@himawari-agent/application";
@@ -40,7 +42,7 @@ import {
   CHAT_TASK_BOUNDARY,
   OWNER_WORDS_ON_THEIR_OWN,
 } from "@himawari-agent/prompt-catalog";
-import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
+import { createReferenceAdapterSet, ManualClock, testModelEgress } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyOwnerPolicyAuthorization } from "../../apps/agent-service/src/owner-policy-authorization.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
@@ -56,6 +58,15 @@ import { ProductionUploadedFiles } from "../../apps/agent-service/src/production
 import { ProductionVoiceThread } from "../../apps/agent-service/src/production-voice-thread.ts";
 import { ProductionWordsPlacement } from "../../apps/agent-service/src/production-words-placement.ts";
 import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
+import { PiAgentRuntimeAdapter } from "../../packages/runtime-pi/src/index.ts";
+import {
+  createScriptedModelFixture,
+  type ScriptedReply,
+} from "../../packages/runtime-pi/test/faux-model-fixture.ts";
+import {
+  allowAdmission,
+  fixtureExecutionLease,
+} from "../../packages/runtime-pi/test/helpers/admission.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const ownerId = createOwnerId("owner-messages-inbox");
@@ -174,7 +185,7 @@ describe("the owner's messages go through the inbox", () => {
       text: string,
       extra: Partial<Parameters<typeof commands.admitOwnerMessage>[0]> = {},
     ) => {
-      await put(`owner-${name}`, text);
+      if (!(await payloads.get(`owner-${name}` as never))) await put(`owner-${name}`, text);
       const admitted = await commands.admitOwnerMessage({
         ownerId,
         agentId,
@@ -395,6 +406,7 @@ describe("the owner's messages go through the inbox", () => {
       clock,
       repository,
       databasePath,
+      stateRoot,
       threadId,
       threads,
       commands,
@@ -1478,6 +1490,159 @@ describe("the owner's messages go through the inbox", () => {
         code: "PORT_NOT_FOUND",
       });
       expect(job.notes).toEqual([]);
+    });
+
+    const reallyWorking = async (f: Fixture, runId: RunId, replies: readonly ScriptedReply[]) => {
+      const model = await createScriptedModelFixture(replies, 1_000);
+      let segments = 0;
+      const adapter = new PiAgentRuntimeAdapter({
+        timeZone: fixedTimeZone("Asia/Tokyo"),
+        egress: testModelEgress(),
+        projection: {
+          resolveProjection: async () => ({
+            systemInstruction: "你是 Himawari。",
+            history: [],
+            prompt: { id: "prompt", content: "做一个戳泡泡的小游戏", occurredAt: f.clock.now() },
+            contextBlocks: [],
+          }),
+          captureHistory: async ({ runId: captured, messages }) => ({
+            runId: captured,
+            segmentId: `segment-${++segments}`,
+            length: messages.length,
+            dataClassification: "private" as const,
+          }),
+          historyMessageRef: async ({ segmentId }) => `entry:${segmentId}`,
+          captureFinalAnswer: async () => "final-answer",
+          proposeCompaction: async () => "compaction",
+        },
+        tools: {
+          listAuthorized: async () => [],
+          preflight: async () => {
+            throw new Error("no tools here");
+          },
+          execute: async () => {
+            throw new Error("no tools here");
+          },
+          subscribeSteer: (_run, listener) => f.steering.subscribe(runId, listener),
+          wordsHeard: (_run, refs, at) => f.steering.heard(runId, refs, at),
+        },
+        models: model.models,
+        cwd: f.stateRoot,
+        now: () => f.clock.now(),
+        admission: async (asked) => allowAdmission(asked),
+        logicalSlot: (_request, ordinal) => `replay:${ordinal}`,
+      });
+      const run = async () => {
+        const events = [];
+        for await (const event of adapter.run({
+          ownerId,
+          agentId,
+          executionLease: fixtureExecutionLease(),
+          runId,
+          sessionId: "session",
+          threadId: f.threadId,
+          modelRef: model.descriptor.ref,
+          systemInstructionRef: "system",
+          contextEnvelopeRef: "context",
+          workerResultRefs: [],
+          capabilityHandleRefs: [],
+          budget: { maxTurns: 10 },
+          correlationId: "correlation",
+          dataClassification: "private",
+        } as unknown as RuntimeRequest))
+          events.push(event.type);
+        return events;
+      };
+      const requests = () =>
+        model.observed.map((request) =>
+          JSON.stringify((request as { readonly messages: readonly unknown[] }).messages),
+        );
+      return { run, requests };
+    };
+
+    const THOUGHT = "先想好关卡、障碍和计分。".repeat(350);
+
+    const replayOfDecember27 = async (
+      options: Parameters<typeof fixture>[0],
+      says: (f: Fixture) => Promise<void>,
+    ) => {
+      const f = await fixture(options);
+      const { message } = await f.send("job", "做一个戳泡泡的小游戏，给宝宝玩");
+      await f.deliver();
+      const runId = message.runId as RunId;
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", runId);
+      f.steering.follow(runId);
+      const at = { said: Number.NaN, next: Number.NaN };
+      let saying: Promise<void> | undefined;
+      const round = await reallyWorking(f, runId, [
+        {
+          thinking: THOUGHT,
+          text: "做好了",
+          before: () =>
+            void setTimeout(() => {
+              at.said = performance.now();
+              saying = says(f);
+            }, 300),
+        },
+        {
+          text: "换成粉色和黄色了",
+          before: () => {
+            at.next = performance.now();
+          },
+        },
+      ]);
+      const events = await round.run();
+      await saying;
+      await settled();
+      return { f, runId, events, requests: round.requests(), waitedMs: at.next - at.said };
+    };
+
+    it("replays 2026-12-27: a change said in the middle of a long thought is in the very next request, not after the thought", async () => {
+      const { f, runId, events, requests, waitedMs } = await replayOfDecember27(
+        { meansJob: theJob },
+        async (f) => {
+          await f.send("pink", "泡泡要粉色和黄色");
+          await f.deliver();
+        },
+      );
+      expect(events.at(-1)).toBe("runtime.completed");
+      expect(requests).toHaveLength(2);
+      expect(waitedMs).toBeLessThan(1_000);
+      expect(requests[1]?.split("泡泡要粉色和黄色")).toHaveLength(2);
+      expect(requests[1]).toContain("先想好关卡");
+      expect(requests[1]).toContain("写到一半，因为用户又说了话而停下");
+      const [pink] = f.query("SELECT job_run_id AS job, meant, heard_at FROM owner_word_receipts");
+      expect(pink).toEqual({ job: runId, meant: "this_job", heard_at: f.clock.now() });
+      expect(f.late).toEqual([]);
+      expect(f.wordFailures).toEqual([]);
+    });
+
+    it("sending the same change twice after a lost connection is heard once and keeps one receipt", async () => {
+      const { f, requests } = await replayOfDecember27({ meansJob: theJob }, async (f) => {
+        const first = await f.send("pink", "泡泡要粉色和黄色");
+        const again = await f.send("pink", "泡泡要粉色和黄色");
+        expect(again.message.id).toBe(first.message.id);
+        await f.deliver();
+        expect(await f.deliver()).toBeUndefined();
+      });
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.split("泡泡要粉色和黄色")).toHaveLength(2);
+      expect(f.query("SELECT message_id FROM owner_word_receipts")).toHaveLength(1);
+    });
+
+    it("REVERSE: with the switch off the change waits for the whole thought, as it did on 2026-12-27", async () => {
+      let thoughtOver = false;
+      const { f, requests } = await replayOfDecember27({}, async (f) => {
+        await f.send("pink", "泡泡要粉色和黄色");
+        const delivered = f.deliver();
+        await settled(1_500);
+        thoughtOver = f.rows().at(-1)?.status !== "running";
+        f.clock.advance(3_000);
+        await delivered;
+      });
+      expect(thoughtOver).toBe(false);
+      expect(requests).toHaveLength(1);
+      expect(f.query("SELECT message_id FROM owner_word_receipts")).toEqual([]);
     });
 
     it("words already in the job's prompt after a restart count as heard with its first request", async () => {
