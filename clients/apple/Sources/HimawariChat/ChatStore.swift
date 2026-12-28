@@ -53,6 +53,8 @@ public final class ChatStore {
     public private(set) var loadingThreads = false
     public internal(set) var executions: [String: [ExecutionRecord]] = [:]
     public internal(set) var backgroundWork: BackgroundWork?
+    var stepResults: [String: [String: StepResult]] = [:]
+    var writingSteps: [String: Set<String>] = [:]
     public internal(set) var taskTrees: [String: TaskTree] = [:]
     public internal(set) var onlineComputers: [String: OnlineComputer] = [:]
     public internal(set) var roundSummaries: [String: RoundSummary] = [:]
@@ -61,9 +63,10 @@ public final class ChatStore {
     private(set) var startedAgain: [String: Date] = [:]
     public var failedWithdraw = false
     public private(set) var revealRequest: MessageReveal?
+    private(set) var askedBrowser: BrowserLiveOpening?
     public private(set) var pendingReveal: MessageReveal?
 
-    @ObservationIgnored private let api: DeviceAPI
+    @ObservationIgnored let api: DeviceAPI
     @ObservationIgnored private var stepImages = ImageMemory()
     @ObservationIgnored private var indexes: [String: TranscriptIndex] = [:]
     @ObservationIgnored private(set) var readings = RunReadings()
@@ -80,6 +83,7 @@ public final class ChatStore {
     #if DEBUG
     @ObservationIgnored public var demoSend: (@MainActor (String) async -> Void)?
     @ObservationIgnored public var demoBrowserLive: BrowserLiveConnect?
+    @ObservationIgnored public var demoNow: Date?
     #endif
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var retryFailures = 0
@@ -94,7 +98,7 @@ public final class ChatStore {
     @ObservationIgnored private var listLoads = ReloadGate<Bool>()
     @ObservationIgnored private let heartbeatSeconds: @Sendable () -> TimeInterval
     @ObservationIgnored private var watched: (threadId: String, stream: DeviceEventStream, task: Task<Void, Never>)?
-    @ObservationIgnored private let answerLocale: AnswerLocale
+    @ObservationIgnored let answerLocale: AnswerLocale
     @ObservationIgnored private let images: ImageFitting?
     @ObservationIgnored var attachmentImages = ImageMemory()
     @ObservationIgnored private var preparingWork: [String: PreparedSend] = [:]
@@ -260,6 +264,7 @@ public final class ChatStore {
 
     private func restartConnections() {
         notice?.retrying()
+        api.http.leaveConnections(of: api.http.connectionRound)
         events.restartConnection()
         watched?.stream.restartConnection()
     }
@@ -307,6 +312,14 @@ public final class ChatStore {
         let request = MessageReveal(threadId: threadId, messageId: messageId, nonce: (revealRequest?.nonce ?? 0) + 1)
         revealRequest = request
         pendingReveal = request
+    }
+
+    public func showBrowser(_ opening: BrowserLiveOpening) {
+        askedBrowser = opening
+    }
+
+    func browserShown() {
+        askedBrowser = nil
     }
 
     public func revealShown(_ request: MessageReveal) {
@@ -538,6 +551,25 @@ public final class ChatStore {
         defer { startedAgain[runId] = nil }
         do {
             try await start(threadId, runId)
+        } catch {
+            await load(threadId)
+            throw error
+        }
+        await load(threadId)
+    }
+
+    public var finishedToday: [BackgroundWork.Matter] {
+        #if DEBUG
+        let now = demoNow ?? serverNow
+        #else
+        let now = serverNow
+        #endif
+        return backgroundWork?.finishedToday(now: now, calendar: .current) ?? []
+    }
+
+    func placeWords(_ messageId: String, changing jobRunId: String?, in threadId: String, by place: PlaceWords) async throws {
+        do {
+            try await place(threadId, messageId, jobRunId)
         } catch {
             await load(threadId)
             throw error

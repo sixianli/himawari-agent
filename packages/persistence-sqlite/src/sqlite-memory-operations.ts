@@ -261,6 +261,7 @@ const indexScope = `m.owner_id = @ownerId AND m.agent_id = @agentId AND m.status
   AND i.memory_revision = m.revision
   AND (@includeReference = 1 OR m.origin IN (SELECT origin FROM memory_origins WHERE reference_only = 0))
   AND (@referenceOnly = 0 OR m.origin IN (SELECT origin FROM memory_origins WHERE reference_only = 1))
+  AND (@among IS NULL OR m.id IN (SELECT value FROM json_each(@among)))
   AND (@includeHistory = 1 OR m.valid_to IS NULL OR m.valid_to > @now)`;
 
 const projectionJobSelect = `SELECT id, memory_id AS memoryId,
@@ -408,6 +409,7 @@ export class SqliteMemoryOperations {
             includeHistory?: boolean;
             includeReference?: boolean;
             referenceOnly?: boolean;
+            among?: readonly string[];
           },
         );
       case "memoryEpisode.upsert":
@@ -1181,6 +1183,7 @@ export class SqliteMemoryOperations {
     includeHistory?: boolean;
     includeReference?: boolean;
     referenceOnly?: boolean;
+    among?: readonly string[];
   }): MemoryIndexSearchResult {
     if (
       !Number.isSafeInteger(input.limit) ||
@@ -1198,6 +1201,7 @@ export class SqliteMemoryOperations {
       includeHistory: input.includeHistory === true ? 1 : 0,
       includeReference: input.includeReference === true || input.referenceOnly === true ? 1 : 0,
       referenceOnly: input.referenceOnly === true ? 1 : 0,
+      among: input.among ? JSON.stringify(input.among) : null,
     };
     let vector: MemoryIndexCandidate[] = [];
     let vectorEngine: MemoryIndexSearchResult["vectorEngine"] = "none";

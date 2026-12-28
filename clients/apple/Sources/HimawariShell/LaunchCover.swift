@@ -7,7 +7,7 @@ struct LaunchCover: View {
     @State private var stage = Stage.waiting
     @State private var ready = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @PuckSide private var puckSide: CGFloat
+    @PuckSide(DesignTokens.Chat.puckRestSize, upTo: DesignTokens.Chat.puckRestLargestSize) private var puckSide: CGFloat
 
     enum Stage {
         case waiting

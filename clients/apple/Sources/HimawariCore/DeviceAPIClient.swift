@@ -68,15 +68,32 @@ public struct DeviceRequest: Sendable {
 public final class DeviceHTTPClient: @unchecked Sendable {
     public static let prefix = "/api/device/v1/"
 
-    private let exchange: HTTPExchange
     private let lock = NSLock()
+    private var currentExchange: HTTPExchange
+    private var currentRound = 0
     private var credentials: DeviceCredentials?
     private var clockOffset: TimeInterval = 0
     private let now: @Sendable () -> Date
 
     public init(exchange: HTTPExchange = URLSessionExchange(), now: @escaping @Sendable () -> Date = Date.init) {
-        self.exchange = exchange
+        currentExchange = exchange
         self.now = now
+    }
+
+    private var exchange: HTTPExchange {
+        lock.withLock { currentExchange }
+    }
+
+    public var connectionRound: Int {
+        lock.withLock { currentRound }
+    }
+
+    public func leaveConnections(of round: Int) {
+        lock.withLock {
+            guard round == currentRound else { return }
+            currentRound += 1
+            currentExchange = currentExchange.withNewConnections()
+        }
     }
 
     public func use(_ credentials: DeviceCredentials?) {

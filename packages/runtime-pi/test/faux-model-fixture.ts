@@ -62,16 +62,20 @@ export async function createFauxModelFixture(
 }
 
 export interface ScriptedReply {
+  readonly thinking?: string;
   readonly text?: string;
   readonly tools?: readonly FauxTool[];
   readonly failsWith?: string;
   readonly before?: () => void;
 }
 
-export async function createScriptedModelFixture(replies: readonly ScriptedReply[]) {
+export async function createScriptedModelFixture(
+  replies: readonly ScriptedReply[],
+  tokensPerSecond?: number,
+) {
   const ai = (await import("@earendil-works/pi-ai")) as unknown as {
     InMemoryCredentialStore: new () => unknown;
-    fauxProvider(): {
+    fauxProvider(options?: { tokensPerSecond?: number }): {
       provider: unknown;
       getModel(): unknown;
       setResponses(responses: readonly unknown[]): void;
@@ -81,7 +85,7 @@ export async function createScriptedModelFixture(replies: readonly ScriptedReply
       options?: { stopReason?: string; errorMessage?: string; timestamp?: number },
     ): unknown;
   };
-  const faux = ai.fauxProvider();
+  const faux = ai.fauxProvider(tokensPerSecond === undefined ? {} : { tokensPerSecond });
   const observed: unknown[] = [];
   let lastWritten = 0;
   const writtenAt = () => {
@@ -89,7 +93,7 @@ export async function createScriptedModelFixture(replies: readonly ScriptedReply
     return lastWritten;
   };
   faux.setResponses(
-    replies.map(({ text, tools = [], failsWith, before }) => (context: unknown) => {
+    replies.map(({ thinking, text, tools = [], failsWith, before }) => (context: unknown) => {
       observed.push(observedRequest(context));
       before?.();
       if (failsWith !== undefined)
@@ -98,14 +102,15 @@ export async function createScriptedModelFixture(replies: readonly ScriptedReply
           errorMessage: failsWith,
           timestamp: writtenAt(),
         });
-      if (tools.length === 0)
+      if (tools.length === 0 && thinking === undefined)
         return ai.fauxAssistantMessage(text ?? "", { timestamp: writtenAt() });
       return ai.fauxAssistantMessage(
         [
+          ...(thinking === undefined ? [] : [{ type: "thinking", thinking }]),
           ...(text === undefined ? [] : [{ type: "text", text }]),
           ...tools.map((call) => ({ type: "toolCall", ...call })),
         ],
-        { stopReason: "toolUse", timestamp: writtenAt() },
+        { stopReason: tools.length === 0 ? "stop" : "toolUse", timestamp: writtenAt() },
       );
     }),
   );

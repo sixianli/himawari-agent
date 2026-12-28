@@ -20,6 +20,22 @@ import Testing
         #expect(throws: (any Error).self) { try line(#"{"kind":"dancing"}"#) }
     }
 
+    @Test("ADR 0418") func aRoundReadsTheReceiptOfItsWordsAndAnOlderServerWithoutOneStillReads() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom(DeviceAPI.timestamp)
+        func run(_ receipt: String) throws -> ThreadRunSummary {
+            try decoder.decode(ThreadRunSummary.self, from: Data(#"{"runId":"r2","revision":2,"status":"cancelled","progress":{"messageId":"m2","forMessageId":"m2","receivedAt":"2026-12-23T06:58:00.000Z","startedAt":null,"waitedForRunId":null,"inBackground":false,"line":{"kind":"done"}\#(receipt)}}"#.utf8))
+        }
+        #expect(try run("").progress?.line == .done)
+        #expect(try run("").progress?.receipt == nil)
+        #expect(try run(#","receipt":null"#).progress?.receipt == nil)
+        let heard = Date(timeIntervalSince1970: 1_798_009_080)
+        for (kind, read) in [("sending", RoundProgress.Receipt.Kind.sending), ("waiting_for_step", .waitingForStep), ("joined", .joined), ("job_done", .jobDone), ("separate", .separate)] {
+            let receipt = try run(#","receipt":{"kind":"\#(kind)","jobRunId":"r1","jobMessageId":"m1","heardAt":"2026-12-23T06:58:00.000Z"}"#).progress?.receipt
+            #expect(receipt == RoundProgress.Receipt(kind: read, jobRunId: "r1", jobMessageId: "m1", heardAt: heard))
+        }
+    }
+
     @Test func aLineSurvivesBeingKeptOnThePhone() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let lines: [ProcessLine] = [.queued, .working(.init(activity: .thinking, startedAt: now)), .waiting, .failed(RunFailure(reasonCode: "X", triedAgain: false)), .stopped, .done]
@@ -128,9 +144,10 @@ import Testing
         #expect(steps.first?.phase == .completed)
     }
 
-    @Test func withoutASentenceTheStepNameIsShown() {
+    @Test func withoutASentenceTheToolNameIsNotPassedOffAsWhatTheStepDid() {
         let steps = ProcessStep.all(in: [record(1, "a", .started, at: 0, activity: "  ")])
-        #expect(steps.first?.title == "tool_a")
+        #expect(steps.first?.title == "")
+        #expect(steps.first?.tool == "tool_a")
     }
 
     @Test func executionPageDecodesServerRecords() async throws {

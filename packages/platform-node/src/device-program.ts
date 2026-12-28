@@ -2,8 +2,9 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { pipeline } from "node:stream";
 import type { GatewayAuthenticationContext } from "@himawari-agent/application";
-import { createWebSocketStream, type WebSocket, WebSocketServer } from "ws";
+import { createWebSocketStream, WebSocketServer } from "ws";
 import { socketsOfService } from "./service-closing-sockets.js";
+import { dropWhenSilent } from "./socket-heartbeat.js";
 
 export const DEVICE_PROGRAM_CONNECTION_PATH =
   /^\/api\/device\/v1\/threads\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/program\/connection$/u;
@@ -60,22 +61,6 @@ export function readProgramPort(rawQuery: string): number | null {
   return port > 0 && port <= LARGEST_PORT ? port : null;
 }
 
-function keepAlive(socket: WebSocket, everyMs: number): void {
-  let answered = true;
-  const timer = setInterval(() => {
-    if (!answered) {
-      socket.terminate();
-      return;
-    }
-    answered = false;
-    socket.ping();
-  }, everyMs);
-  socket.on("pong", () => {
-    answered = true;
-  });
-  socket.on("close", () => clearInterval(timer));
-}
-
 export function deviceProgramConnections(closing: AbortSignal, heartbeatMs = HEARTBEAT_MS) {
   const sockets = new WebSocketServer({
     noServer: true,
@@ -85,7 +70,7 @@ export function deviceProgramConnections(closing: AbortSignal, heartbeatMs = HEA
   const upgrade = socketsOfService(sockets, closing);
   return (request: IncomingMessage, socket: Duplex, head: Buffer, program: Duplex): void =>
     upgrade(request, socket, head, (connection) => {
-      keepAlive(connection, heartbeatMs);
+      dropWhenSilent(connection, heartbeatMs);
       const device = createWebSocketStream(connection, { allowHalfOpen: false });
       pipeline(device, program, device, () => {
         device.destroy();

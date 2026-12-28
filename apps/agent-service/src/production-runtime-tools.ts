@@ -47,6 +47,7 @@ import {
 import type { ExecutionAdmissionPeerBinding } from "@himawari-agent/execution-contracts";
 import {
   renderPrompt,
+  STEP_STOPPED_FOR_OWNER,
   TOOL_RESULT_APP_ACTION_FAILED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
   TOOL_RESULT_CONVERSATION_INPUT_INVALID,
@@ -115,6 +116,7 @@ import {
   type OwnerScopeAuthorization,
   type OwnerScopeIntentExtras,
 } from "./owner-scope-authorization.js";
+import { type ArgumentProblem, argumentProblems } from "./production-action-arguments.js";
 import {
   APP_ACTION_EXTERNAL_ORIGIN,
   type AppCallAccess,
@@ -136,6 +138,7 @@ import {
   BROWSER_SITE_TARGET,
   type BrowserStep,
   BrowserToolError,
+  type BrowserToolHooks,
   browserSignInAsk,
   browserToolDescriptors,
   type ProductionBrowserTools,
@@ -423,6 +426,14 @@ function ledgerOutcome(
   if (marker === "app" && record["isError"] === true)
     return { state: "not_done", errorCode: "APP_REPORTED_ERROR" };
   return { state: "done", errorCode: null };
+}
+
+interface ToolRejection {
+  readonly errorCode: string;
+  readonly note: string;
+  readonly problems?: readonly ArgumentProblem[];
+  readonly open?: string;
+  readonly lines?: readonly string[];
 }
 
 class TellFirst {
@@ -741,6 +752,7 @@ export function settingsTierRow(
 }
 
 function settingsApproval(access: SettingsAccess): OwnerScopeIntentExtras {
+  const { ability } = access;
   const changed = Object.fromEntries(
     Object.entries(access.payload).filter(
       ([key, value]) =>
@@ -753,9 +765,11 @@ function settingsApproval(access: SettingsAccess): OwnerScopeIntentExtras {
   return {
     targets: [{ type: "setting", ref: access.setting.row.type }],
     display: async () => ({
-      displayTitle: `改设置 · ${access.setting.row.name.zh}`,
+      displayTitle: `改设置 · ${(ability?.name ?? access.setting.row.name).zh}`,
       bodyPreview: approvalBodyPreview(
-        JSON.stringify(changed),
+        ability
+          ? `现在是“${ability.before.zh}”，要改成“${ability.after.zh}”`
+          : JSON.stringify(changed),
         APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
       ),
       origin: null,
@@ -767,10 +781,23 @@ function reject(): never {
   throw new ApplicationPortError(PORT_ERROR_CODES.HANDLE_REVOKED, "Runtime tool is not authorized");
 }
 
+interface StepInHand {
+  makeWay?: () => void;
+}
+
+const STOPPED_FOR_OWNER: RuntimeToolExecutionResult = Object.freeze({
+  dispatchState: "accepted",
+  outcome: "succeeded",
+  resultRef: null,
+  errorCode: null,
+  externalActionId: null,
+  modelContent: STEP_STOPPED_FOR_OWNER.text,
+});
+
 export interface ProductionRuntimeToolsOptions {
   readonly timeZone: OwnerTimeZoneReader;
   readonly steering?: Pick<ProductionOwnerSteering, "subscribe" | "follow"> &
-    Partial<Pick<ProductionOwnerSteering, "carriedNotes">>;
+    Partial<Pick<ProductionOwnerSteering, "carriedNotes" | "heard" | "held">>;
   readonly coding?: NonNullable<ProductConfiguration["runPolicy"]>["coding"];
   readonly codingNetwork?: CodingNetworkFacts;
   readonly publicSearch?: NonNullable<ProductConfiguration["runPolicy"]>["publicSearch"];
@@ -808,7 +835,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly perception?: Pick<ProductionPerceptionTools, "run">;
   readonly vault?: Pick<ProductionVaultTools, "run">;
   readonly apps?: Pick<ProductionAppTools, "run" | "onlyReads">;
-  readonly browser?: Pick<ProductionBrowserTools, "run">;
+  readonly browser?: Pick<ProductionBrowserTools, "run" | "awaitsApproval">;
   readonly outboundContent: Pick<OutboundContentGate, "judge" | "display" | "carriesSecret">;
   readonly workspaceFiles?: Pick<ProductionBrowserFiles, "read">;
   readonly browserFiles?: Pick<ProductionBrowserFiles, "save" | "read">;
@@ -867,6 +894,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     string,
     { fingerprint: string; result: Promise<RuntimeToolExecutionResult> }
   >();
+  readonly #stepsInHand = new Map<string, Set<StepInHand>>();
   readonly #background: ProductionBackgroundCommands | undefined;
   constructor(options: ProductionRuntimeToolsOptions) {
     this.#options = options;
@@ -884,7 +912,27 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     runId: RuntimeRequest["runId"],
     listener: (note: RuntimeSteerNote) => boolean,
   ): () => void {
-    return this.#options.steering?.subscribe(runId, listener) ?? (() => undefined);
+    const { steering } = this.#options;
+    if (!steering) return () => undefined;
+    return steering.subscribe(runId, (note) => {
+      const told = listener(note);
+      if (told && note.cutsIn && !this.#stepsMakeWay(runId)) steering.held?.(runId, note.ref);
+      return told;
+    });
+  }
+
+  wordsHeard(runId: RuntimeRequest["runId"], refs: readonly string[], at: string): void {
+    this.#options.steering?.heard?.(runId, refs, at);
+  }
+
+  wordsHeld(runId: RuntimeRequest["runId"], ref: string): void {
+    this.#options.steering?.held?.(runId, ref);
+  }
+
+  #stepsMakeWay(runId: string): boolean {
+    const steps = [...(this.#stepsInHand.get(runId) ?? [])];
+    for (const { makeWay } of steps) makeWay?.();
+    return steps.every(({ makeWay }) => makeWay !== undefined);
   }
 
   async carriedNotes(runId: RuntimeRequest["runId"]): Promise<readonly RuntimeSteerNote[]> {
@@ -1351,6 +1399,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 if (stopped) throw new OwnerScopeStop(stopped);
                 if (!gate) reject();
               },
+              holdInTrial: async () => {
+                if (!(await this.#options.trials?.of(call.runId))) return;
+                const held = await gate?.();
+                if (!held) reject();
+                throw new OwnerScopeStop(held);
+              },
               markExternalContent: async () => {
                 await this.#options.externalContent?.mark(call.runId, PERCEPTION_EXTERNAL_ORIGIN);
               },
@@ -1448,7 +1502,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       undefined,
       browser
         ? async (call) =>
-            browser.run(call, {
+            this.#runBrowser(browser, call, {
               sendOut: (outgoing) =>
                 this.#sendOut(call, outgoing, { webHistory }, signal, tellFirst),
               refuseSecrets: async (outgoing) => {
@@ -2002,6 +2056,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       (error) => ({
         errorCode: error instanceof BrowserFileError ? error.code : onlineErrorCode(error),
         note: TOOL_RESULT_ONLINE_REJECTED.text,
+        ...argumentProblems(error),
       }),
     );
   }
@@ -2183,7 +2238,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           readonly displayImages?: RuntimeToolSettledResult["modelImages"];
         }>)
       | undefined,
-    failure: (error: unknown) => { readonly errorCode: string; readonly note: string },
+    failure: (error: unknown) => ToolRejection,
   ): Promise<RuntimeToolExecutionResult> {
     await this.#options.assertRunActive(invocation.runId);
     if (!this.#exposed.has(invocation.runId) || !run) reject();
@@ -2235,7 +2290,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       readonly images?: RuntimeToolSettledResult["modelImages"];
       readonly displayImages?: RuntimeToolSettledResult["modelImages"];
     }>,
-    failure: (error: unknown) => { readonly errorCode: string; readonly note: string },
+    failure: (error: unknown) => ToolRejection,
   ): Promise<RuntimeToolExecutionResult> {
     const key = digest([invocation.runId, invocation.toolCallId]);
     await this.#claimCall(invocation, marker);
@@ -2286,14 +2341,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     } catch (error) {
       if (error instanceof OwnerScopeStop) return this.#stopped(invocation, marker, error.result);
       await this.#options.assertRunActive(invocation.runId);
-      const { errorCode, note } = failure(error);
+      const { errorCode, note, ...more } = failure(error);
       result = {
         dispatchState: "accepted",
         outcome: "failed",
         resultRef: null,
         errorCode,
         externalActionId: null,
-        modelContent: JSON.stringify({ error: errorCode, note }),
+        modelContent: JSON.stringify({ error: errorCode, ...more, note }),
       };
     }
     const committed = await this.#writeJson(invocation, resultKey, result, recorded);
@@ -2339,6 +2394,20 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return carried ? this.#readJson(carried.payloadRef) : undefined;
     });
   }
+  async #runBrowser(
+    browser: NonNullable<ProductionRuntimeToolsOptions["browser"]>,
+    call: RuntimeToolInvocation,
+    hooks: BrowserToolHooks,
+  ) {
+    try {
+      return await browser.run(call, hooks);
+    } catch (error) {
+      if (error instanceof OwnerScopeStop && error.result.outcome === "awaiting_approval")
+        await browser.awaitsApproval(call).catch(() => undefined);
+      throw error;
+    }
+  }
+
   async #stopped(
     invocation: RuntimeToolInvocation,
     marker: string,
@@ -2452,12 +2521,42 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     value: RuntimeToolInvocation,
     options: Parameters<RuntimeToolPort["execute"]>[1] = {},
   ): Promise<RuntimeToolExecutionResult> {
-    const result = await this.#observed(value, options);
+    const result = await this.#untilOwnerSpeaks(value, options);
     if (this.#codingTool(value) !== undefined || result.modelContent === "") return result;
     const modelContent = localizeUtcInstants(result.modelContent, this.#options.timeZone.current());
     return modelContent === result.modelContent
       ? result
       : ({ ...result, modelContent } as RuntimeToolExecutionResult);
+  }
+
+  async #untilOwnerSpeaks(
+    value: RuntimeToolInvocation,
+    options: NonNullable<Parameters<RuntimeToolPort["execute"]>[1]>,
+  ): Promise<RuntimeToolExecutionResult> {
+    const step: StepInHand = {};
+    const steps = this.#stepsInHand.get(value.runId) ?? new Set<StepInHand>();
+    this.#stepsInHand.set(value.runId, steps.add(step));
+    try {
+      if (this.#background && this.#codingTool(value) === "bash") {
+        step.makeWay = () => this.#background?.makeWayForOwner(value);
+        return await this.#observed(value, options);
+      }
+      const read = this.#readTool(value);
+      if (!read || !(await read.onlyReads().catch(() => false)))
+        return await this.#observed(value, options);
+      const stop = new AbortController();
+      const stopped = new Promise<RuntimeToolExecutionResult>((resolve) => {
+        step.makeWay = () => {
+          resolve(STOPPED_FOR_OWNER);
+          stop.abort();
+        };
+      });
+      const signal = options.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
+      return await Promise.race([stopped, this.#observed(value, { ...options, signal })]);
+    } finally {
+      steps.delete(step);
+      if (steps.size === 0) this.#stepsInHand.delete(value.runId);
+    }
   }
 
   async #observed(

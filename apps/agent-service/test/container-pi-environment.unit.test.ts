@@ -1,4 +1,7 @@
-import { PI_COMPUTER_WORKSPACE } from "@himawari-agent/execution-contracts";
+import {
+  PI_COMPUTER_WORKSPACE,
+  PI_CONTAINER_RUNNER_INPUT_VARIABLE,
+} from "@himawari-agent/execution-contracts";
 import { expect, it, vi } from "vitest";
 
 const boundary = vi.hoisted(() => ({
@@ -36,11 +39,10 @@ it("[I-COMPUTER-HOME] hands commands the computer's whole environment, without t
     NPM_CONFIG_PREFIX: "/home/himawari/.local",
     PIP_BREAK_SYSTEM_PACKAGES: "1",
   };
-  boundary.process.env = { ...computer };
-  boundary.process.argv = [
-    "node",
-    "container-pi-main",
-    JSON.stringify({
+  boundary.process.argv = ["node", "container-pi-main"];
+  boundary.process.env = {
+    ...computer,
+    [PI_CONTAINER_RUNNER_INPUT_VARIABLE]: JSON.stringify({
       schemaVersion: "pi-container-runner.v1",
       tool: "bash",
       toolCallId: "tool-program",
@@ -55,7 +57,7 @@ it("[I-COMPUTER-HOME] hands commands the computer's whole environment, without t
       maxOutputBytes: 65536,
       parametersJson: '{"command":"cd ~/workspace"}',
     }),
-  ];
+  };
   boundary.operations.mockResolvedValue({ executeCommand: vi.fn() });
   boundary.execute.mockResolvedValue({ content: [], details: {}, isError: false });
   await import("../src/capability-programs/container-pi-main.ts");

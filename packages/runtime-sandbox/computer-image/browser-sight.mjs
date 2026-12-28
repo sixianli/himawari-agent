@@ -50,6 +50,7 @@ export class Sight {
   #answers = new Map();
   #lastStatus = null;
   #currentPage;
+  #eventsOf;
   #driver;
   #shape;
   #himawariWaits = false;
@@ -68,7 +69,8 @@ export class Sight {
   #timer = null;
   #waiting = new Set();
 
-  constructor({ currentPage, driver, shape, changed, drawable }) {
+  constructor({ currentPage, driver, shape, changed, drawable, eventsOf }) {
+    this.#eventsOf = eventsOf;
     this.#currentPage = currentPage;
     this.#driver = driver;
     this.#shape = shape;
@@ -92,36 +94,38 @@ export class Sight {
   }
 
   async #listen(page, view) {
+    const events = this.#eventsOf(page);
     const channel = await page.context().newCDPSession(page);
     const mainFrame = (await channel.send("Page.getFrameTree")).frameTree.frame;
     const isMain = (frameId) => frameId === mainFrame.id;
     const arrive = (loader) => {
       if (view.doc.loader === loader) return;
       const next = view.next?.loader === loader ? view.next : null;
-      view.doc = { ...UNSEEN, loader, url: next?.url ?? page.url(), readyAt: Date.now() };
+      const stays = this.#visible(view.doc) ? view.doc.url : view.doc.stays;
+      view.doc = { ...UNSEEN, loader, url: next?.url ?? page.url(), readyAt: Date.now(), stays };
       view.since = next?.at ?? Date.now();
       if (next) view.next = null;
     };
     arrive(mainFrame.loaderId);
-    channel.on("Page.frameStartedNavigating", ({ frameId, url, loaderId, navigationType }) => {
+    events.on("Page.frameStartedNavigating", ({ frameId, url, loaderId, navigationType }) => {
       if (!isMain(frameId) || SAME_PAGE_MOVES.has(navigationType)) return;
       view.next = { loader: loaderId, url, at: Date.now() };
       this.#lastStatus = null;
       this.look();
     });
-    channel.on("Page.frameStoppedLoading", ({ frameId }) => {
+    events.on("Page.frameStoppedLoading", ({ frameId }) => {
       if (!isMain(frameId)) return;
       view.next = null;
       this.look();
     });
-    channel.on("Page.frameNavigated", ({ frame }) => {
+    events.on("Page.frameNavigated", ({ frame }) => {
       if (!isMain(frame.id)) return;
       arrive(frame.loaderId);
       view.doc.url = frame.unreachableUrl ?? frame.url;
       view.doc.unreachable = Boolean(frame.unreachableUrl);
       this.look();
     });
-    channel.on("Page.lifecycleEvent", ({ frameId, loaderId, name, timestamp }) => {
+    const lived = ({ frameId, loaderId, name, timestamp }) => {
       if (!isMain(frameId)) return;
       arrive(loaderId);
       const { doc } = view;
@@ -132,8 +136,9 @@ export class Sight {
         doc.readyAt = Date.now();
       }
       this.look();
-    });
-    channel.on("Network.responseReceived", ({ frameId, loaderId, type, response }) => {
+    };
+    events.on("Page.lifecycleEvent", lived);
+    events.on("Network.responseReceived", ({ frameId, loaderId, type, response }) => {
       if (type !== "Document" || !isMain(frameId)) return;
       for (const loader of this.#answers.keys())
         if (loader !== view.doc.loader) this.#answers.delete(loader);
@@ -144,9 +149,9 @@ export class Sight {
       this.#lastStatus = response.status;
       this.look();
     });
-    await channel.send("Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0 });
-    await channel.send("Page.enable");
+    channel.on("Page.lifecycleEvent", lived);
     await channel.send("Page.setLifecycleEventsEnabled", { enabled: true });
+    await channel.detach();
     this.look();
   }
 
@@ -189,6 +194,10 @@ export class Sight {
     this.look();
   }
 
+  get asking() {
+    return this.#asking;
+  }
+
   askOwner(asking) {
     this.#asking = asking;
     this.look();
@@ -205,8 +214,13 @@ export class Sight {
   }
 
   get picture() {
-    const { phase, why } = this.#facts();
-    return !NO_PICTURE.has(phase) && why !== REFUSED_LATELY;
+    const { phase, why, quiet } = this.#facts();
+    return !quiet && !NO_PICTURE.has(phase) && why !== REFUSED_LATELY;
+  }
+
+  get showsAnotherPage() {
+    const { stays, url } = this.#view()?.doc ?? UNSEEN;
+    return stays !== undefined && stays !== url && !this.picture;
   }
 
   get address() {
@@ -265,7 +279,7 @@ export class Sight {
     for (const look of [...this.#waiting]) look();
     clearTimeout(this.#timer);
     const facts = this.#facts();
-    const early = facts.quiet ? facts.at + this.#settleMs - Date.now() : 0;
+    const early = facts.quiet ? (facts.at ?? facts.loading.at) + this.#settleMs - Date.now() : 0;
     if (early > 0) {
       this.#timer = setTimeout(() => this.look(), early);
       this.#timer.unref?.();
@@ -327,7 +341,10 @@ export class Sight {
       if (doc.url === BLANK_URL && !next) return { phase: "idle" };
       const url = view.next?.url ?? doc.url;
       const site = siteName(url);
-      return { phase: "opening", site, url, at: next?.at ?? view.since, attempt: 1, quiet: true };
+      const at = next?.at ?? view.since;
+      if (doc.stays !== undefined)
+        return { phase: "shown", site: siteName(doc.stays), loading: { site, at }, quiet: true };
+      return { phase: "opening", site, url, at, attempt: 1, quiet: true };
     }
     const site = siteName(doc.url);
     if (doc.unreachable) return { ...this.#notOpened("other"), site };

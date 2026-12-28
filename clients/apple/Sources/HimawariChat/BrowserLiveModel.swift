@@ -129,6 +129,7 @@ public final class BrowserLiveModel {
                     finish(reason)
                     return
                 }
+                phase = .connecting
                 failures = wasLive ? 1 : failures + 1
                 keepDriving()
                 await pause(DeviceEventStream.backoff(failures: failures))

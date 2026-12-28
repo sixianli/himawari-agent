@@ -44,12 +44,22 @@
         "minConfidence": 900,
         "timeoutMs": 6000
       },
+      "saidWhileWorking": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 8000
+      },
       "purchase": {
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 900,
         "timeoutMs": 15000
       },
       "outboundContent": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 8000
+      },
+      "taskBrief": {
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 900,
         "timeoutMs": 8000
@@ -73,7 +83,21 @@
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 800,
         "timeoutMs": 10000
+      },
+      "recallPick": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 0,
+        "timeoutMs": 1000
+      },
+      "voiceTurn": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 8000
       }
+    },
+    "voiceCall": {
+      "frontWaitSeconds": 180,
+      "quietSeconds": 180
     },
     "modelRef": "deepseek-primary",
     "contextWindow": 1000000,

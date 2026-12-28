@@ -50,6 +50,8 @@ exit "$code"
         PROD_HOST: "example.invalid",
         HEALTHCHECK_URL: "https://example.invalid/ping",
         TESTFLIGHT_DAILY_TOKEN: "unused",
+        MODAL_TOKEN_ID: "unused",
+        MODAL_TOKEN_SECRET: "unused",
         HIMAWARI_PROJECTS_APP_KEY: "unused",
         EVAL_OPENCODE_API_KEY: "exam-key",
         OPS_BUSY_ATTEMPTS: String(attempts),

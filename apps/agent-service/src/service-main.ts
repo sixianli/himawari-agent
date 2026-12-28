@@ -36,6 +36,7 @@ import {
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
+  RecallPickJudgment,
   RUN_LOG_RETENTION_DAYS,
   RunAccountReader,
   RunLogRetentionService,
@@ -53,7 +54,11 @@ import { storedClassification } from "@himawari-agent/application/runtime-port";
 import { MEMORY_AUTO_COMMIT_GATE, thresholdFor } from "@himawari-agent/calibration";
 import type { ExecutionAdmissionPeerBinding } from "@himawari-agent/execution-contracts";
 import { chatSettingsCatalog } from "@himawari-agent/gateway-contracts";
-import { ConversationTurnService, MemoryEpisodeService } from "@himawari-agent/memory-engine";
+import {
+  ConversationTurnService,
+  conversationRecallTokens,
+  MemoryEpisodeService,
+} from "@himawari-agent/memory-engine";
 import {
   inspectDeploymentAuthorityReadOnly,
   SQLITE_PERSISTENCE_ERROR_CODES,
@@ -201,7 +206,7 @@ import {
   createProductionHttpComposition,
   type ProductionHttpComposition,
 } from "./production-http-composition.js";
-import { inboxRetrySettings } from "./production-inbox-composition.js";
+import { inboxRetrySettings, ownerHeardWithinMs } from "./production-inbox-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { ProductionInboxUnhandledBoard } from "./production-inbox-unhandled-board.js";
 import { ProjectLineFiles } from "./production-line-files.js";
@@ -1918,6 +1923,7 @@ export async function startTenantRuntime(
           command: input.command,
           reasonCode: "OWNER_REQUESTED_STOP",
         });
+        browser?.approvalOver(input.runId);
       };
       const payloads = repository.payloadStore(configuration.ownerId, configuration.agentId);
       const artifacts = repository.runPayloadArtifactPort(
@@ -1965,17 +1971,21 @@ export async function startTenantRuntime(
           ...siteField(error),
         });
       const turnProtector = protector;
+      const payloadBatch = repository.payloadBatch(configuration.ownerId, configuration.agentId);
       const conversationTurns = turnProtector
         ? new ConversationTurnService({
             store: repository.conversationTurns(),
             threads: repository.threadRepository(),
-            readText: async ({ ownerId, agentId, ref }) => {
-              const payload = await payloads.get(ref);
-              if (!payload || payload.contentType !== "text/plain") return undefined;
-              return new TextDecoder("utf-8", { fatal: true }).decode(
-                await turnProtector.unprotect({ ownerId, agentId, payload }),
-              );
-            },
+            readTexts: async ({ ownerId, agentId, refs }) =>
+              Promise.allSettled(
+                (await payloadBatch.getMany(refs)).map(async (payload) =>
+                  payload?.contentType === "text/plain"
+                    ? new TextDecoder("utf-8", { fatal: true }).decode(
+                        await turnProtector.unprotect({ ownerId, agentId, payload }),
+                      )
+                    : undefined,
+                ),
+              ),
             embedder: memoryComposition.conversationEmbedder,
             embeddableClassifications: memoryComposition.projection.embeddableClassifications,
             minimumSimilarity: memoryComposition.projection.minimumSimilarity,
@@ -2014,12 +2024,14 @@ export async function startTenantRuntime(
       const primaryModel = configuration.modelDescriptors.find(
         (descriptor) => descriptor.role === "primary",
       );
+      const primaryContextWindow =
+        primaryModel && "contextWindow" in primaryModel ? primaryModel.contextWindow : undefined;
       const toolPageCharacters = toolResultCharacters(
-        primaryModel && "contextWindow" in primaryModel ? primaryModel.contextWindow : undefined,
+        primaryContextWindow,
         configuration.memory.toolResultShare ?? DEFAULT_TOOL_RESULT_SHARE,
       );
       const memorySnapshotCharacters = toolResultCharacters(
-        primaryModel && "contextWindow" in primaryModel ? primaryModel.contextWindow : undefined,
+        primaryContextWindow,
         MEMORY_SNAPSHOT_WINDOW_SHARE,
       );
       const conversationTools = conversationTurns
@@ -2674,6 +2686,7 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
+      const heardWithinMs = ownerHeardWithinMs(configuration);
       const steering = new ProductionOwnerSteering({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2682,6 +2695,28 @@ export async function startTenantRuntime(
         protector,
         readCarried: (input) =>
           requireValue(repository).threadRepository().readCarriedOwnerWords(input),
+        ...(heardWithinMs === undefined
+          ? {}
+          : {
+              hearing: {
+                receipts: repository.threadRepository(),
+                withinMs: heardWithinMs,
+                now: () => clock.now(),
+                onLate: ({ runId, waitedMs }) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "owner_words.heard_late",
+                    runId,
+                    waitedMs,
+                  }),
+                onFailure: (error) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "owner_words.receipt_failed",
+                    code: stableErrorCode(error),
+                  }),
+              },
+            }),
         skills: skills.tools,
       });
       const subthreadCommands = new ThreadCommandService({
@@ -2708,6 +2743,25 @@ export async function startTenantRuntime(
         externalContent,
         ownerWords: {
           passOn: (runId, words) => steering.passOn(runId, words),
+          ...(heardWithinMs === undefined
+            ? {}
+            : {
+                meantFor: async (runId, words) => {
+                  const now = clock.now();
+                  for (const { messageId } of words)
+                    await requireValue(repository)
+                      .threadRepository()
+                      .decideOwnerWords({
+                        ownerId: configuration.ownerId,
+                        agentId: configuration.agentId,
+                        messageId,
+                        jobRunId: runId as never,
+                        meant: "this_job",
+                        saidAt: now,
+                        now,
+                      });
+                },
+              }),
           wakeRuns: () => runs?.loop.wakeup(),
         },
         threadOf: threadOfRun,
@@ -4333,7 +4387,7 @@ export async function startTenantRuntime(
           ...(response.provider === null ? {} : { provider: response.provider }),
         });
       };
-      const { generateTitle } = modelComposition.composition;
+      const { generateTitle, generateStepResults } = modelComposition.composition;
       const projects =
         projectParts && projectModelSocketPath
           ? new ProductionProjects({
@@ -4598,6 +4652,19 @@ export async function startTenantRuntime(
         ...(modelComposition.composition.generateFileLabels
           ? { generateFileLabels: modelComposition.composition.generateFileLabels }
           : {}),
+        ...(generateStepResults
+          ? {
+              generateStepResults: (request, prompt, gate, call) =>
+                modelJobs.run({
+                  job: "step-results",
+                  mainModelRef: request.modelRef,
+                  materialTokens: approximateTokens(prompt),
+                  ask: (modelRef, again) =>
+                    generateStepResults({ ...request, modelRef }, prompt, gate, call, again),
+                  check: call.check,
+                }),
+            }
+          : {}),
         onIdleCompaction: (observation) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4841,6 +4908,7 @@ export async function startTenantRuntime(
         },
         protector,
         memory,
+        ...(judge?.settings("recallPick") ? { recallPick: new RecallPickJudgment(judge) } : {}),
         ...(conversationTurns
           ? {
               conversationRecall: new ProductionConversationRecall({
@@ -4848,9 +4916,8 @@ export async function startTenantRuntime(
                 payloads,
                 protector,
                 embedWithin: (context, operation) => memory.embedWithin(context, operation),
-                maximumCharacters: toolPageCharacters,
+                maximumTokens: conversationRecallTokens(primaryContextWindow),
                 providerRequestMs: configuration.deadlines.providerRequestMs,
-                relevance: memoryComposition.projection.relevance,
                 timeZone: ownerTimeZone,
                 now: () => clock.now(),
                 onFailure: (error) =>
@@ -5027,6 +5094,7 @@ export async function startTenantRuntime(
       http = await createProductionHttpComposition({
         ownerScreens,
         ownerTimeZone,
+        judge,
         actionControl,
         skillControl: skills.control,
         skillNotices: skillNoticesReader(skills.book),
@@ -5036,6 +5104,21 @@ export async function startTenantRuntime(
         ...(input.listen?.kind === "unix" ? { listenUnixSocketPath: input.listen.path } : {}),
         live,
         appFieldTitles: (app, tool) => appConnections?.fieldTitles(app, tool) ?? {},
+        ...(runs?.writeStepResults
+          ? {
+              stepResults: {
+                externalTag: () => modelEgress.externalTag(),
+                generate: runs.writeStepResults,
+                onFailure: (error) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "step-results.failed",
+                    code: stableErrorCode(error),
+                    ...siteField(error),
+                  }),
+              },
+            }
+          : {}),
         untoldResults,
         webPush: {
           presence: webPushPresence,
@@ -5118,6 +5201,12 @@ export async function startTenantRuntime(
               },
             }
           : {}),
+        onWordsNotJudged: (error: unknown) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "owner_words.not_judged",
+            code: stableErrorCode(error),
+          }),
         threadDeletionDiagnostic: (event: Record<string, string>) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
         messageOptions,
@@ -5218,6 +5307,14 @@ export async function startTenantRuntime(
         onCommandAccepted: () => {
           runs?.loop.wakeup();
         },
+        onVoiceFailure: (stage, callId, error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "voice_call.failed",
+            stage,
+            callId: callId ?? "none",
+            code: stableErrorCode(error),
+          }),
         onSlowRequest: (request) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",

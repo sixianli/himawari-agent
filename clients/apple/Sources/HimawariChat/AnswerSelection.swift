@@ -94,7 +94,6 @@ struct AnswerSelection: @unchecked Sendable {
     }
 
     private struct Builder {
-        static let thinSpace = UInt16(0x2009)
         let result = NSMutableAttributedString()
         var placed: [Part: Placed] = [:]
         var targets: [Target] = []
@@ -159,19 +158,21 @@ struct AnswerSelection: @unchecked Sendable {
         }
 
         static func stripped(_ string: NSAttributedString) -> (NSAttributedString, [Int]) {
-            let units = Array(string.string.utf16)
-            guard units.contains(thinSpace) else { return (string, Array(0...units.count)) }
+            let pads = AnswerPad.ranges(in: string)
+            guard !pads.isEmpty else { return (string, Array(0...string.length)) }
             let shown = NSMutableAttributedString(attributedString: string)
+            for pad in pads.reversed() {
+                let width = (pad.location..<NSMaxRange(pad)).reduce(0) { $0 + (AnswerPad.shownWidth(string, at: $1) ?? 0) }
+                if pad.location > 0 { shown.addKern(width, at: NSRange(location: pad.location - 1, length: 1)) }
+                shown.deleteCharacters(in: pad)
+            }
             var map: [Int] = []
             var kept = 0
-            for unit in units {
+            for index in 0..<string.length {
                 map.append(kept)
-                if unit != thinSpace { kept += 1 }
+                if AnswerPad.whole(string, at: index) == nil { kept += 1 }
             }
             map.append(kept)
-            for (index, unit) in units.enumerated().reversed() where unit == thinSpace {
-                shown.deleteCharacters(in: NSRange(location: index, length: 1))
-            }
             return (shown, map)
         }
     }

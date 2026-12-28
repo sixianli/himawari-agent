@@ -23,7 +23,7 @@ enum M {
 
     static var memoryTitle: String { text("记忆", ja: "記憶", en: "Memory") }
     static var search: String { text("搜索", ja: "検索", en: "Search") }
-    static var searchPrompt: String { text("搜记住的事和规则", ja: "覚えていることとルールを検索", en: "Search memories and rules") }
+    static var searchPrompt: String { text("搜记住的事", ja: "覚えていることを検索", en: "Search memories") }
     static var searchFailed: String { text("现在搜不了，稍后再试", ja: "いまは検索できません。あとでもう一度", en: "Search isn't available right now. Try again later") }
     static func noSearchResults(_ query: String) -> String { text("没有找到“\(query)”", ja: "「\(query)」は見つかりません", en: "Nothing found for “\(query)”") }
     static var nothingRemembered: String {
@@ -33,8 +33,6 @@ enum M {
         text("没读到，下拉再试一次", ja: "読み込めませんでした。引っ張ってもう一度", en: "Couldn't load. Pull to try again")
     }
     static var inferred: String { text("从记录看出来的", ja: "記録から読み取りました", en: "Inferred from records") }
-    static var rulePaused: String { text("停用中", ja: "停止中", en: "Paused") }
-    static var ruleNeedsReview: String { text("等你看", ja: "確認待ち", en: "Needs your look") }
 
     static var stopRun: String { text("停下这次回答", ja: "この返事を止める", en: "Stop this answer") }
     static var stopBackground: String { text("停下后台在办的事", ja: "バックグラウンドの用事を止める", en: "Stop background work") }
@@ -95,9 +93,11 @@ enum M {
     }
     static var settingsTitle: String { text("设置", ja: "設定", en: "Settings") }
     static var safetyAndPrivacyTitle: String { text("安全和隐私", ja: "安全とプライバシー", en: "Safety and Privacy") }
-    static func tasksRunning(_ count: Int) -> String {
-        text("正在做 \(count) 件", ja: "\(count) 件を実行中", en: count == 1 ? "Doing 1 thing" : "Doing \(count) things")
-    }
+    static var allTasksTitle: String { text("全部任务", ja: "すべてのタスク", en: "All Tasks") }
+    static var allTimersTitle: String { text("全部定时提醒", ja: "すべてのリマインダー", en: "All Reminders") }
+    static var comingUp: String { text("接下来", ja: "このあと", en: "Coming Up") }
+    static var nothingNow: String { text("现在没有事", ja: "いまは何もありません", en: "Nothing right now") }
+    static var doneActionsNote: String { text("改过、发过、删过什么，能撤的在这里撤", ja: "変更・送信・削除したこと。取り消せるものはここで", en: "What was changed, sent or deleted. Undo what can be undone here") }
     static var personalizationTitle: String { text("个性化", ja: "パーソナライズ", en: "Personalization") }
     static var voiceTitle: String { text("语音", ja: "音声", en: "Voice") }
     static var dataAndAppsTitle: String { text("数据和应用", ja: "データとアプリ", en: "Data and Apps") }
@@ -257,6 +257,7 @@ enum M {
         case "memory-dream": text("整理记忆", ja: "記憶の整理", en: "Tidying memories")
         case "memory-cascade": text("改相关的记忆", ja: "関連する記憶の更新", en: "Updating related memories")
         case "acceptance": text("验收", ja: "仕上がりの確認", en: "Checking finished work")
+        case "step-results": text("写每一步的结果", ja: "手順ごとの結果を書く", en: "Writing what each step found")
         case "research": text("分头查资料", ja: "手分けした調べもの", en: "Researching in parallel")
         default: nil
         }
@@ -302,6 +303,7 @@ enum M {
     static var aboutLicenses: String { text("开源许可", ja: "オープンソースライセンス", en: "Open source licenses") }
     static var aboutNotConnected: String { text("没有连着", ja: "未接続", en: "Not connected") }
     static var tryAgain: String { text("再试一次", ja: "もう一度", en: "Try again") }
+    static var placeWords: String { text("改这句话的去处", ja: "この言葉の扱いを変える", en: "Change where these words go") }
     static var allowancesTitle: String { text("不用再问", ja: "もう聞かないこと", en: "Don't Ask Again") }
     static var allowancesLoadFailed: String { text("读不到不用再问的事", ja: "読み込めません", en: "Couldn't Load This List") }
     static var allowancesEmptyTitle: String { text("还没有不用再问的事", ja: "まだありません", en: "Nothing Yet") }
@@ -442,21 +444,6 @@ enum M {
         )
     }
 
-    static var rule: String { text("规则", ja: "ルール", en: "Rule") }
-    static var reconfirmRule: String { text("重新确认", ja: "もう一度確認", en: "Confirm again") }
-    static var ruleEnforced: String { text("在执行", ja: "実行中", en: "In effect") }
-    static var confirmUndoRule: String { text("停用这条规则", ja: "このルールを止める", en: "Pause this rule") }
-    static var confirmReconfirmRule: String { text("重新确认这条规则", ja: "このルールをもう一度確認", en: "Confirm this rule again") }
-
-    static func ruleState(_ rule: RuleSummary) -> String {
-        if rule.status == "needs_review" { return ruleNeedsReview }
-        return rule.enforced ? ruleEnforced : rulePaused
-    }
-
-    static func ruleDraft(_ summary: String) -> String {
-        text("把这条规则“\(summary)”改成：", ja: "このルール「\(summary)」を次のように変えて：", en: "Change the rule \"\(summary)\" to: ")
-    }
-
     static var close: String { text("关闭", ja: "閉じる", en: "Close") }
     static var howKnown: String { text("怎么知道的", ja: "どうして知っているか", en: "How I know") }
     static var lastUsed: String { text("上次用它", ja: "最後に使ったとき", en: "Last used") }
@@ -492,9 +479,9 @@ enum M {
         let day = Timestamp.parse(batch.finishedAt).map(pairedDay) ?? ""
         switch batch.kind {
         case .cascade:
-            let count = batch.writes.count + batch.ruleWrites.count
+            let count = batch.writes.count
             if count == 0 {
-                let check = batch.unsure.count + batch.stale.count + batch.rulesUnsure.count
+                let check = batch.unsure.count + batch.stale.count
                 return text("\(day) · 有 \(check) 条要你看看", ja: "\(day) · 確認してほしいもの \(check) 件", en: "\(day) · \(check) to check")
             }
             return text("\(day) · 顺带改了 \(count) 条", ja: "\(day) · ついでに \(count) 件直しました", en: "\(day) · Also changed \(count)")
@@ -526,14 +513,6 @@ enum M {
     }
     static func batchBefore(_ before: String) -> String {
         text("原来是：\(before)", ja: "元は：\(before)", en: "Was: \(before)")
-    }
-    static var batchRules: String { text("规则", ja: "ルール", en: "Rules") }
-    static func batchRuleAction(_ action: MemoryChangeBatch.Rule.Action) -> String {
-        switch action {
-        case .updated: text("改了，照新的执行", ja: "直して、新しい内容で実行中", en: "Changed and in effect")
-        case .suspended: text("先停了，等你确认改法", ja: "止めて、直し方の確認待ち", en: "Paused until you confirm the change")
-        case .unsure: text("拿不准，没动", ja: "迷ったので触れていません", en: "Not sure, left as is")
-        }
     }
     static func batchBecause(_ because: MemoryChangeBatch.Because) -> String? {
         guard let text = because.text else { return nil }
@@ -619,7 +598,6 @@ enum M {
         SystemDate.day(date)
     }
 
-
     static var thisIPhone: String { text("这台 iPhone", ja: "この iPhone", en: "This iPhone") }
 
     static func relative(_ date: Date) -> String {
@@ -660,19 +638,10 @@ enum M {
 
     private static var locale: Locale { .autoupdatingCurrent }
 
-    static var yourWords: String { text("你的原话", ja: "あなたの言葉", en: "Your words") }
     static var notificationsTitle: String { text("通知", ja: "通知", en: "Notifications") }
-
-    static var quoteChangedLater: String { text("这句话后来改过", ja: "この言葉はあとで変わりました", en: "You changed this later") }
-    static var lastUsedRule: String { text("上次用上", ja: "最後に使ったとき", en: "Last used") }
-    static var pauseRule: String { text("停用", ja: "止める", en: "Pause") }
 
     static func quoted(_ quote: String) -> String {
         text("“\(quote)”", ja: "「\(quote)」", en: "\u{201C}\(quote)\u{201D}")
-    }
-
-    static func changedTimes(_ count: Int) -> String {
-        text("改过 \(count) 次", ja: "\(count) 回変更", en: count == 1 ? "Changed once" : "Changed \(count) times")
     }
 
     static func dayAndTime(_ date: Date, now: Date, calendar: Calendar = .current) -> String {

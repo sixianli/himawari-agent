@@ -160,7 +160,7 @@ final class ManageGatewayTests: XCTestCase {
         let settings = transport()
         _ = try await gateway(settings).command(
             .v2, "proactive.settings.set",
-            payload: ["enabled": false, "quietHours": [], "importantSenders": []],
+            payload: ["enabled": false],
             options: ManageCommandOptions(confirmReason: "改提醒设置")
         )
         let settingsCalls = await settings.calls

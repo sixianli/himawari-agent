@@ -52,7 +52,7 @@ final class AllowancesTests: XCTestCase {
         return store
     }
 
-    func testTheRuleBookCarriesTheAllowancesTheOwnerGave() async throws {
+    func testTheServerSendsTheAllowancesTheOwnerGave() async throws {
         let store = await store(AllowanceServer(refuseRevoke: false))
         XCTAssertEqual(store.allowances.map(\.allowanceId), ["allowance:a1", "allowance:a2", "allowance:a3", "allowance:a4"])
         XCTAssertEqual(store.allowances.map(\.title), ["给 田中 发邮件", "改日历里的工作日程", "订酒店时付定金以外的事", "回复房东"])
@@ -82,7 +82,7 @@ final class AllowancesTests: XCTestCase {
     }
 
     func testAnOlderServerWithoutAllowancesShowsNone() throws {
-        let book = try JSONDecoder().decode(RuleBook.self, from: Data(#"{"rules":[]}"#.utf8))
+        let book = try JSONDecoder().decode(AllowanceBook.self, from: Data(#"{}"#.utf8))
         XCTAssertNil(book.allowances)
     }
 
@@ -101,7 +101,7 @@ final class AllowancesTests: XCTestCase {
         XCTAssertFalse(sent.contains { $0["type"] == .string("memory.rule.respond") })
     }
 
-    func testTheDayCountComesWithTheRuleBook() async throws {
+    func testTheDayCountComesWithTheAllowances() async throws {
         let store = await store(AllowanceServer(refuseRevoke: false))
         XCTAssertEqual(store.allowanceDays, 7)
     }

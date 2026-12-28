@@ -98,7 +98,7 @@ verified_at: b94f8f7c8fa74c07e35fcf30b305c8120f07d8d3
 | 2 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks the main thread for one sentence and the folder before any content」；`apps/agent-service/test/prompt-wording.unit.test.ts`「REVERSE: keeps it out of a subthread, which nobody is watching」 | |
 | 3 | 已做 | `apps/agent-service/test/production-cache-keepalive.unit.test.ts`「starts when a round ends near the line, lets two messages through meanwhile and keeps their words after the summary」 | |
 | 4 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「[I-261225-yftc] 开口以后才压缩的，不算中途压缩拖慢了开口」 | |
-| 5 | 没做 | 上线满 3 天后用运维 `run-timeline`、`developer-numbers` 读回，结果写回本文 | 2027-01-05 |
+| 5 | 没做 | 差：上线满 3 天的读回（运维 `run-timeline`、`developer-numbers`）。2026-12-28 正由“更快开口”的线程连同回答前准备变慢（I-261222-tysi）一起读生产数，读完写回这一行 | 2027-01-12 |
 
 编码时定的细节：
 

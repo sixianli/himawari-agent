@@ -21,6 +21,7 @@ import {
   type PayloadProtectorPort,
   type PayloadRef,
   type ProductConfiguration,
+  type RecallPickPort,
   RunAccountReader,
   RunCoordinator,
   type RunEndingReviewPort,
@@ -136,6 +137,7 @@ import {
   ProductionRunTimings,
   type RunTimingDiagnostic,
 } from "./production-run-timing.js";
+import type { StepResultCall } from "./production-step-results.js";
 import { ProductionThreadTitles } from "./production-thread-titles.js";
 import { createProductionTitledRuntime } from "./production-titled-runtime.js";
 import type { ProductionToolRecovery } from "./production-tool-recovery.js";
@@ -162,6 +164,12 @@ export interface ProductionRunCompositionOptions {
     prompt: string,
     admission: TrustedModelAdmissionGate,
     files: number,
+  ) => Promise<string>;
+  readonly generateStepResults?: (
+    request: MemoryWorkRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
+    call: StepResultCall,
   ) => Promise<string>;
   readonly onTitleFailure?: (error: unknown) => void;
   readonly mainModel?: Pick<MainModel, "consider" | "afterCompaction">;
@@ -230,6 +238,7 @@ export interface ProductionRunCompositionOptions {
   readonly protector: PayloadProtectorPort;
   readonly memory: Pick<MemoryPort, "search">;
   readonly conversationRecall?: ContextConversationRecallPort;
+  readonly recallPick?: RecallPickPort;
   readonly namedSkills?: NamedSkillPort;
   readonly tools: RuntimeToolPort;
   readonly backgroundCommands?: ProductionBackgroundCommands;
@@ -368,23 +377,8 @@ export function createProductionRunComposition(options: ProductionRunComposition
     trace: repository.traceStore(),
     record: (input) => trace.record(input),
   });
-  const memory: Pick<MemoryPort, "search"> = {
-    search: async (request) => {
-      const found = await timings.measure(request.runId, "memory.search", () =>
-        options.memory.search(request),
-      );
-      if (options.externalContent && request.runId)
-        await markRecalledExternalRecords({
-          marker: options.externalContent,
-          state: repository.productMemoryState(),
-          runId: request.runId,
-          ownerId: request.ownerId,
-          agentId: request.agentId,
-          memoryIds: found.map(({ id }) => id),
-        });
-      return found;
-    },
-  };
+  const externalContent = options.externalContent;
+  const recallPick = options.recallPick;
   const profileText = new Map<string, string>();
   const preferences = repository.ownerPreferences();
   const profile = new OwnerProfileService({
@@ -436,10 +430,32 @@ export function createProductionRunComposition(options: ProductionRunComposition
     new ContextFormationService({
       history,
       profile,
-      memory,
+      memory: {
+        search: (request) =>
+          timings.measure(request.runId, "memory.search", () => options.memory.search(request)),
+      },
+      ...(recallPick
+        ? { pick: timings.methods(recallPick, { pick: "recall.pick" }, currentRunId) }
+        : {}),
+      ...(externalContent
+        ? {
+            memoriesShown: async (request, memoryIds) => {
+              await markRecalledExternalRecords({
+                marker: externalContent,
+                state: repository.productMemoryState(),
+                runId: request.runId,
+                ownerId: request.ownerId,
+                agentId: request.agentId,
+                memoryIds,
+              });
+            },
+          }
+        : {}),
       ...(options.conversationRecall
         ? {
-            conversations: recallCitations.conversations(options.conversationRecall),
+            conversations: recallCitations.conversations(
+              timings.methods(options.conversationRecall, { find: "recall.find" }),
+            ),
             runtimeHistoryKeptSince: historyKeptSince,
           }
         : {}),
@@ -476,7 +492,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
       captureFinalAnswer: "pi.final_answer",
     },
   );
-  const externalContent = options.externalContent;
   const contentProjection: typeof resolvedProjection = Object.assign(
     Object.create(resolvedProjection) as typeof resolvedProjection,
     {
@@ -768,6 +783,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ...(options.tools.subscribeSteer
             ? { subscribeSteer: options.tools.subscribeSteer.bind(options.tools) }
             : {}),
+          carriedNotes: async (runId) => (await options.tools.carriedNotes?.(runId)) ?? [],
+          wordsHeard: (runId, refs, at) => options.tools.wordsHeard?.(runId, refs, at),
+          wordsHeld: (runId, ref) => options.tools.wordsHeld?.(runId, ref),
           ...(options.onProjectPiFailure ? { onFailure: options.onProjectPiFailure } : {}),
           now: () => clock.now(),
           stopGraceMs: PROJECT_PI_STOP_GRACE_MS,
@@ -1082,6 +1100,34 @@ export function createProductionRunComposition(options: ProductionRunComposition
         describeFailure: (error) => ({ code: memoryModelErrorCode(error), charged: true }),
       })
     : undefined;
+  const { generateStepResults } = options;
+  const writeStepResults = generateStepResults
+    ? async (prompt: string, call: StepResultCall): Promise<string> => {
+        const context = await memoryBackgroundContext(undefined);
+        if (!context) throw new Error("STEP_RESULTS_MODEL_UNAVAILABLE");
+        return generateStepResults(
+          {
+            ...context,
+            threadId: call.threadId as MemoryWorkRequest["threadId"],
+            runId: `step-results:${call.runId}` as MemoryWorkRequest["runId"],
+          },
+          prompt,
+          backgroundModelAdmission(
+            {
+              ownerId,
+              agentId,
+              budget: memoryBudget,
+              assertActive: () => authority.assertActive(),
+              now: () => clock.now(),
+            },
+            { kind: "round-titles", threadId: call.threadId, claimedBy: claimant() },
+            `round-titles:${call.threadId}`,
+            "STEP_RESULT_MODEL_CALLS_EXHAUSTED",
+          ),
+          call,
+        );
+      }
+    : undefined;
   async function memoryBackgroundContext(
     latest: MemoryWorkRequest | undefined,
   ): Promise<MemoryWorkRequest | undefined> {
@@ -1294,6 +1340,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     loop,
     titles,
     roundTitleBackground,
+    writeStepResults,
     memoryBackground,
     memoryBackgroundStatus,
     background,

@@ -216,6 +216,7 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .threadV3, type: "thread.run.cancel", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.background.stop", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.run.retry", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
+        ClientCapability(gateway: .threadV3, type: "thread.words.place", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.message.commit_assistant", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.rename", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.pin", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
@@ -237,6 +238,7 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .threadV3, type: "thread.task_tree", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.online_computer", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.rounds", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
+        ClientCapability(gateway: .threadV3, type: "thread.step_results", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.search", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.lineage", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
     ]

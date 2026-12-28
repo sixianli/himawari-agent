@@ -55,7 +55,7 @@ struct RoundStepsRefreshTests {
         server.toolDone = true
         chat.details["t"] = try detail("completed")
         await chat.showExecution("run:option:a", in: "t")
-        #expect(ProcessStep.all(in: chat.executions["run:option:a"] ?? []).map(\.title) == ["export_data"])
+        #expect(ProcessStep.all(in: chat.executions["run:option:a"] ?? []).map(\.tool) == ["export_data"])
         let reads = server.reads
         await chat.showExecution("run:option:a", in: "t")
         #expect(server.reads == reads)

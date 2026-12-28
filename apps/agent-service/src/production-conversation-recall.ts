@@ -4,35 +4,42 @@ import {
   type ContextConversationRecall,
   type ContextConversationRecallPort,
   type ContextConversationRecallRequest,
+  type FoundConversations,
   modelVisibleClassifications,
   type PayloadProtectorPort,
   type PayloadStorePort,
 } from "@himawari-agent/application";
 import { sameClassification } from "@himawari-agent/application/runtime-port";
 import {
+  type ConversationLine,
+  type ConversationTurnHit,
   type ConversationTurnService,
   conversationRecallText,
   type EmbedWithin,
-  type RelevanceTuning,
+  localDay,
+  RECALL_CANDIDATES,
 } from "@himawari-agent/memory-engine";
 import type { RunEmbeddingContext } from "./production-run-memory.js";
 
 export const CONVERSATION_RECALL_EMBEDDING_SLOT = "context-conversation-recall:v1";
 
 export interface ProductionConversationRecallOptions {
-  readonly turns: Pick<ConversationTurnService, "recall">;
+  readonly turns: Pick<ConversationTurnService, "candidates" | "withNeighbours">;
   readonly payloads: Pick<PayloadStorePort, "get" | "put">;
   readonly protector: PayloadProtectorPort;
   readonly embedWithin: <T>(
     context: RunEmbeddingContext,
     operation: () => Promise<T>,
   ) => Promise<T>;
-  readonly maximumCharacters: number;
+  readonly maximumTokens: number;
   readonly providerRequestMs: number;
-  readonly relevance?: RelevanceTuning;
   readonly timeZone: OwnerTimeZoneReader;
   readonly now: () => string;
   readonly onFailure?: (error: unknown) => void;
+}
+
+function spokenLine({ role, text }: ConversationLine) {
+  return { from: role === "owner" ? ("user" as const) : ("himawari" as const), text };
 }
 
 export class ProductionConversationRecall implements ContextConversationRecallPort {
@@ -42,11 +49,54 @@ export class ProductionConversationRecall implements ContextConversationRecallPo
     this.#options = options;
   }
 
-  async recall(
+  async find(request: ContextConversationRecallRequest): Promise<FoundConversations | undefined> {
+    const executionLease = request.executionLease;
+    if (!executionLease) return undefined;
+    const reachable = {
+      ownerId: request.ownerId,
+      agentId: request.agentId,
+      excludeThreadId: request.threadId,
+      excludeEndedFrom: request.threadInContextSince,
+      allowedClassifications: modelVisibleClassifications(),
+    };
+    const found = await this.#orNothing(request, async () => {
+      const query = request.queryText ?? (await this.#text(request));
+      if (!query?.trim()) return { hits: [], complete: true };
+      return this.#options.turns.candidates({
+        ...reachable,
+        query,
+        limit: RECALL_CANDIDATES,
+        within: this.#embedding(request, executionLease),
+      });
+    });
+    const hits = found?.hits ?? [];
+    return Object.freeze({
+      turns: hits.map(({ turn, lines }) => ({
+        id: turn.id,
+        day: localDay(turn.startedAt, this.#options.timeZone),
+        lines: lines.map(spokenLine),
+      })),
+      complete: found?.complete ?? false,
+      attach: (needed: ReadonlySet<string>, complete: boolean) =>
+        this.#orNothing(request, async () => {
+          const chosen = hits.filter(({ turn }) => needed.has(turn.id));
+          return this.#shown(
+            request,
+            await this.#options.turns.withNeighbours(chosen, reachable),
+            complete,
+          );
+        }),
+    });
+  }
+
+  async #orNothing<T>(
     request: ContextConversationRecallRequest,
-  ): Promise<ContextConversationRecall | undefined> {
+    work: () => Promise<T>,
+  ): Promise<T | undefined> {
     try {
-      return await this.#recall(request);
+      const done = await work();
+      request.signal?.throwIfAborted();
+      return done;
     } catch (error) {
       if (request.signal?.aborted) throw error;
       this.#options.onFailure?.(error);
@@ -54,17 +104,14 @@ export class ProductionConversationRecall implements ContextConversationRecallPo
     }
   }
 
-  async #recall(
+  #embedding(
     request: ContextConversationRecallRequest,
-  ): Promise<ContextConversationRecall | undefined> {
-    const executionLease = request.executionLease;
-    if (!executionLease) return undefined;
-    const query = request.queryText ?? (await this.#text(request));
-    if (!query?.trim()) return undefined;
+    executionLease: RunEmbeddingContext["executionLease"],
+  ): EmbedWithin {
     const deadlineAt =
       request.deadlineAt ??
       new Date(Date.parse(this.#options.now()) + this.#options.providerRequestMs).toISOString();
-    const within: EmbedWithin = (_classification, operation) =>
+    return (_classification, operation) =>
       this.#options.embedWithin(
         {
           ownerId: request.ownerId,
@@ -79,21 +126,17 @@ export class ProductionConversationRecall implements ContextConversationRecallPo
         },
         operation,
       );
-    const hits = await this.#options.turns.recall({
-      ownerId: request.ownerId,
-      agentId: request.agentId,
-      query,
-      excludeThreadId: request.threadId,
-      excludeEndedFrom: request.threadInContextSince,
-      allowedClassifications: modelVisibleClassifications(),
-      maximumCharacters: this.#options.maximumCharacters,
-      ...(this.#options.relevance ? { relevance: this.#options.relevance } : {}),
-      within,
-    });
-    request.signal?.throwIfAborted();
+  }
+
+  async #shown(
+    request: ContextConversationRecallRequest,
+    hits: readonly ConversationTurnHit[],
+    complete: boolean,
+  ): Promise<ContextConversationRecall | undefined> {
     const shown = conversationRecallText(hits, {
-      maximumCharacters: this.#options.maximumCharacters,
+      maximumTokens: this.#options.maximumTokens,
       timeZone: this.#options.timeZone,
+      unfinished: !complete,
     });
     if (!shown) return undefined;
     const digest = createHash("sha256")

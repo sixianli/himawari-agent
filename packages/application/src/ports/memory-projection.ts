@@ -272,6 +272,7 @@ export interface MemoryProviderProjectionPort {
     readonly includeReference?: boolean;
     readonly referenceOnly?: boolean;
     readonly lexicalOnly?: boolean;
+    readonly among?: readonly string[];
   }): Promise<readonly MemoryProviderHit[]>;
   clearScope(ownerId: OwnerId, agentId: AgentId): Promise<void>;
 }
@@ -329,6 +330,7 @@ export interface MemoryIndexStorePort {
     readonly includeHistory?: boolean;
     readonly includeReference?: boolean;
     readonly referenceOnly?: boolean;
+    readonly among?: readonly string[];
   }): Promise<MemoryIndexSearchResult>;
   listUnindexed(input: {
     readonly ownerId: OwnerId;

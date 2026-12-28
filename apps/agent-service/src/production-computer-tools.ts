@@ -10,6 +10,7 @@ import {
   type ProductConfiguration,
 } from "@himawari-agent/application";
 import {
+  PI_CONTAINER_RUNNER_INPUT_VARIABLE,
   PI_CONTAINER_RUNNER_PATH,
   piContainerRunnerInputSchema,
 } from "@himawari-agent/execution-contracts";
@@ -320,6 +321,8 @@ const NOTHING_SETTLED: ProductionDraftSettled = Object.freeze({
 
 const ownDraft: ProductionDraftOf = async (runId) => runId;
 
+const SIGNALLED_EXIT_CODE = 128;
+
 function computerToolResult(executed: UserComputerExecResult): ProductionComputerToolResult {
   const output = new TextDecoder().decode(executed.stdout);
   if (executed.truncated)
@@ -334,6 +337,13 @@ function computerToolResult(executed: UserComputerExecResult): ProductionCompute
   } catch {
     parsed = null;
   }
+  if (!parsed && executed.exitCode > SIGNALLED_EXIT_CODE)
+    return {
+      modelContent:
+        "跑这一步的程序中途被结束了，没有留下结果：PI_RUNNER_ENDED。常见原因是命令里的 pkill 或 kill 把它自己也关掉了。前面的步骤可能已经生效，先看清现状，再决定要不要重做。",
+      isError: true,
+      errorCode: "PI_RUNNER_ENDED",
+    };
   if (!parsed || typeof parsed.isError !== "boolean")
     return {
       modelContent: "工具在你的电脑里没有返回结果：PI_RUNNER_EXECUTION_FAILED",
@@ -754,9 +764,8 @@ export function createProductionComputerTools(options: {
             alias,
             COMPUTER_WORKSPACE,
             PI_CONTAINER_RUNNER_PATH,
-            JSON.stringify(runnerInput),
           ]
-        : ["node", PI_CONTAINER_RUNNER_PATH, JSON.stringify(runnerInput)];
+        : ["node", PI_CONTAINER_RUNNER_PATH];
       try {
         const executed = await options.computers.exec({
           ownerId: input.ownerId,
@@ -764,6 +773,7 @@ export function createProductionComputerTools(options: {
           ...(input.tool === "bash" ? { keep: input.toolCallId } : {}),
           ...(input.heard?.length ? { draftHeard: input.heard } : {}),
           argv,
+          env: { [PI_CONTAINER_RUNNER_INPUT_VARIABLE]: JSON.stringify(runnerInput) },
           cwd: COMPUTER_WORKSPACE,
           allowedDomains: [],
           deadlineAt: input.deadlineAt,

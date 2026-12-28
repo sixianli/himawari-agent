@@ -12,6 +12,7 @@ function piThatSays(news: (reads: number) => Uint8Array | undefined) {
   const remote: RemotePi = {
     begin: async () => undefined,
     steer: async () => undefined,
+    interrupt: async () => undefined,
     read: async (_offset, signal) => {
       signal.throwIfAborted();
       reads += 1;

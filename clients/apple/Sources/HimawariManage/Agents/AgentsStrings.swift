@@ -47,7 +47,7 @@ extension M {
     static var agentGrantLocal: String { text("同意后回到对方电脑上的程序", ja: "承認後は相手のコンピュータのアプリに戻ります", en: "Returns to an app on the other computer after approval") }
     static func agentGrantReplaces(_ name: String) -> String { text("会替换已有的接入「\(name)」", ja: "既存の接続「\(name)」を置き換えます", en: "Replaces the existing access “\(name)”") }
     static var agentGrantName: String { text("名字", ja: "名前", en: "Name") }
-    static var agentGrantWrite: String { text("允许它推来记忆和提议规则", ja: "記憶の送信とルールの提案を許可", en: "Let it send memories and propose rules") }
+    static var agentGrantWrite: String { text("允许它推来记忆", ja: "記憶の送信を許可", en: "Let it send memories") }
     static var agentGrantApprove: String { text("用面容 ID 同意", ja: "Face ID で承認", en: "Approve with Face ID") }
     static var agentGrantDeny: String { text("不同意", ja: "承認しない", en: "Decline") }
     static var agentGrantFailed: String { text("没发出去，可能已经过期，让对方重新接入一次", ja: "送れませんでした。期限切れの可能性があります。相手にもう一度接続してもらってください", en: "Couldn't send. It may have expired; ask the agent to connect again") }

@@ -7,6 +7,7 @@ import {
   fixedTimeZone,
   type ModelInvocationAdmissionInput,
   type ProductContextEnvelopeV1,
+  RecallPickJudgment,
   type RuntimeEvent,
   type RuntimeProjectionRequest,
   type RuntimeRequest,
@@ -25,12 +26,13 @@ import {
 } from "@himawari-agent/domain";
 import { ConfiguredPiModelBindingPort, PiAgentRuntimeAdapter } from "@himawari-agent/runtime-pi";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   allowAdmission,
   fixtureExecutionLease,
 } from "../../packages/runtime-pi/test/helpers/admission.ts";
 import { testModelEgress } from "../../packages/runtime-pi/test/helpers/model-egress.ts";
+import { type JudgmentService, startJudgmentService } from "../fixtures/judgment-service.js";
 
 const OWNER_ID = createOwnerId("owner-memory-visible");
 const AGENT_ID = createAgentId("agent-memory-visible");
@@ -41,6 +43,27 @@ const HEALTH = "主人对青霉素过敏";
 const PASSWORD = "家里 Wi-Fi 密码：Sunflower-8841";
 const SEALED = "受限档案内容不得外发";
 const servers: Server[] = [];
+let judging: JudgmentService;
+let needed: (item: string) => boolean;
+
+beforeAll(async () => {
+  judging = await startJudgmentService({
+    kinds: ["recallPick"],
+    settings: { minConfidence: 0 },
+    answer: ({ data }) => ({
+      answers: (data["items"] as readonly { readonly id: string }[]).map((item) => ({
+        id: item.id,
+        choice: needed(JSON.stringify(item)) ? "needed" : "not_needed",
+        confidence: 90,
+      })),
+    }),
+  });
+});
+beforeEach(() => {
+  judging.asked.length = 0;
+  needed = () => true;
+});
+afterAll(() => judging.close());
 
 afterEach(async () => {
   await Promise.all(
@@ -150,6 +173,7 @@ async function formedRun(
   });
   const formed = await new ContextFormationService({
     memory: adapters.memory,
+    pick: new RecallPickJudgment(judging.judge),
     trace,
     artifacts: adapters.runPayloadArtifacts,
     payloads: adapters.payload,
@@ -394,6 +418,28 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
     expect(body).toContain(HEALTH);
     expect(body).not.toContain("Sunflower-8841");
     expect(body).not.toContain(SEALED);
+    const judged = JSON.stringify(judging.asked);
+    expect(judged).toContain(HEALTH);
+    expect(judged).not.toContain("Sunflower-8841");
+    expect(judged).not.toContain(SEALED);
+  });
+
+  it("[ADR-0412-D3] REVERSE: leaves out a memory the judge says this message does not need, and still answers", async () => {
+    needed = (item) => !item.includes(HEALTH);
+    const runId = createRunId("run-visible-not-needed");
+    const run = await formedRun(runId, [
+      { id: "memory-health", text: HEALTH, classification: "private" },
+      { id: "memory-coffee", text: "主人早上喝美式咖啡", classification: "private" },
+    ]);
+    expect(run.formed.selected.map(({ id }) => id)).toEqual(["memory-coffee"]);
+    const projected = await run.projection.resolveProjection(run.request);
+    const chat = await runChat({
+      allowed: ["private"],
+      projection: { resolveProjection: async () => projected },
+      runId,
+    });
+    expect(chat.events.at(-1)?.type).toBe("runtime.completed");
+    expect(chat.bodies.join("\n")).not.toContain(HEALTH);
   });
 
   it("[MEMORY-DATE] writes the memory's date after it in the request, in the configured time zone", async () => {

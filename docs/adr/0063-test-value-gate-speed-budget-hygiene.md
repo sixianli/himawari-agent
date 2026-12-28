@@ -53,7 +53,7 @@ implementation: in_progress
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 检查和基线只降不升的规则已有：`test/tooling/policy.test.mjs`「[R2-H1] 工作区基线不得比基准提交多出条目」。差：模式还是 `report`，只打印不拦；2026-12-22 已有几十处不在基线里，要先清存量再改成 `enforce`。还没派线程，协调者排在后面 | 2027-01-05 |
+| 1 | 没做 | 检查和基线只降不升的规则已有：`test/tooling/policy.test.mjs`「[R2-H1] 工作区基线不得比基准提交多出条目」。差：模式还是 `report`，只打印不拦；2026-12-28 `npm run check:ci-policy` 打印出 142 处，基线里只登记了 11 条，要先改完存量再换成 `enforce`。不影响用法，等 Andy 的额度宽裕时再排 | 2027-01-31 |
 | 2 | 已做 | `npm run check:ci-policy` | |
 | 3 | 已做 | `test/tooling/coverage.test.mjs`「uses accepted workspace baselines and accepted stricter thresholds over proposed reductions」；`test/tooling/coverage.test.mjs`「applies incremental 80/70 even during initialization and reports exact inapplicable reasons」 | |
 

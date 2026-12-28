@@ -100,6 +100,7 @@ async function fixture(): Promise<Fixture> {
     { ref: "payload-memory" },
     { ref: "payload-round-title" },
     { ref: "payload-file-title" },
+    { ref: "payload-step-result" },
   ]) {
     insertPayload(database, payload);
   }
@@ -202,6 +203,12 @@ async function fixture(): Promise<Fixture> {
     .prepare(
       `INSERT INTO file_labels (artifact_id, owner_id, agent_id, run_id, title_ref, role, created_at)
       VALUES ('file-delete', ?, ?, 'run-delete', 'payload-file-title', 'result', ?)`,
+    )
+    .run(OWNER_ID, AGENT_ID, T0);
+  database
+    .prepare(
+      `INSERT INTO step_results (run_id, item_id, locale, owner_id, agent_id, result_ref, created_at)
+      VALUES ('run-delete', 'tool:one', 'zh-CN', ?, ?, 'payload-step-result', ?)`,
     )
     .run(OWNER_ID, AGENT_ID, T0);
   database
@@ -453,6 +460,13 @@ describe("SQLite governed deletion", () => {
         "SELECT COUNT(*) FROM payloads WHERE ref = 'payload-file-title'",
       ),
     ).toBe(0);
+    expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM step_results")).toBe(0);
+    expect(
+      scalar(
+        resource.databasePath,
+        "SELECT COUNT(*) FROM payloads WHERE ref = 'payload-step-result'",
+      ),
+    ).toBe(0);
     expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM scheduled_jobs")).toBe(1);
     expect(
       scalar(
@@ -607,6 +621,51 @@ describe("SQLite governed deletion", () => {
       expect(
         scalar(resource.databasePath, "SELECT COUNT(*) FROM payloads WHERE ref = ?", ref),
       ).toBe(0);
+  });
+
+  it("[ADR-0365] deleting a Thread removes what a voice call heard and read out, and keeps what the call cost", async () => {
+    const resource = await fixture();
+    const database = openQualifiedDatabase(resource.databasePath);
+    insertPayload(database, { ref: "payload-also-heard" });
+    database
+      .prepare(
+        `INSERT INTO thread_message_speech (
+          message_id, owner_id, agent_id, thread_id, call_id, notes_ref, cut, recorded_at
+        ) VALUES ('message-delete', ?, ?, 'thread-delete', 'call-delete', 'payload-also-heard', 0, ?)`,
+      )
+      .run(OWNER_ID, AGENT_ID, T0);
+    database
+      .prepare(
+        `INSERT INTO voice_calls (
+          id, owner_id, agent_id, thread_id, asked_at, ready_at, hourly_micros, idle_seconds,
+          ended_at, end_reason
+        ) VALUES ('call-delete', ?, ?, 'thread-delete', ?, ?, 1095000, 120, ?, 'owner')`,
+      )
+      .run(OWNER_ID, AGENT_ID, T0, T0, T0);
+    database
+      .prepare("UPDATE scheduled_jobs SET status = 'paused', revision = revision + 1 WHERE id = ?")
+      .run("task-delete");
+    database.close();
+
+    const deleted = await resource.adapter.deleteImmediately({
+      objectType: "thread",
+      objectId: "thread-delete",
+    });
+    expect(deleted.lifecycle).toBe("deleted_verified");
+    expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM thread_message_speech")).toBe(0);
+    expect(
+      scalar(
+        resource.databasePath,
+        "SELECT COUNT(*) FROM payloads WHERE ref = ?",
+        "payload-also-heard",
+      ),
+    ).toBe(0);
+    expect(
+      scalar(
+        resource.databasePath,
+        "SELECT COUNT(*) FROM voice_calls WHERE thread_id IS NULL AND hourly_micros = 1095000",
+      ),
+    ).toBe(1);
   });
 
   it("[ADR-0377] deleting a Thread removes the owed things only asked for there with their text, and keeps one also asked for elsewhere", async () => {

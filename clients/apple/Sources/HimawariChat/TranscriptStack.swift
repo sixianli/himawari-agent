@@ -53,7 +53,7 @@ struct TranscriptStack {
     }
 
     func correction(for id: String, drawn: DrawnRow?) -> CGFloat? {
-        guard let drawn, drawn.id == id, differs(drawn.height, from: id) else { return nil }
+        guard let drawn, drawn.id == id, abs(height(of: id) - drawn.height) > Self.slack else { return nil }
         return drawn.height
     }
 

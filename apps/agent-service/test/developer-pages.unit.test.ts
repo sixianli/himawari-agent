@@ -543,6 +543,42 @@ describe("[ADR-0386] 花费", () => {
     });
   });
 
+  it("[ADR-0365-D9] 语音通话写这个月说了多久、还剩多久；没说过、用完了、点了某一天各有各的写法", async () => {
+    const HOURLY = 3_000_000;
+    const voiceRows = async (scene: DeveloperScene, target: string | null = null) =>
+      shown(rowsUnder(await scene.read("money", target), "语音通话"));
+
+    const silent = world.scene({ voiceCreditMicros: 30_000_000 });
+    expect(await voiceRows(silent)).toEqual([["这个月说了", "还没说过", null]]);
+
+    const some = world.scene({ voiceCreditMicros: 30_000_000 });
+    await some.talk({ at: "2026-11-30T12:00:00.000Z", seconds: 3600, hourlyMicros: HOURLY });
+    await some.talk({ at: "2026-12-10T12:00:00.000Z", seconds: 3600, hourlyMicros: HOURLY });
+    await some.talk({ at: "2026-12-20T12:00:00.000Z", seconds: 1470, hourlyMicros: HOURLY });
+    expect(await voiceRows(some)).toEqual([
+      ["这个月说了", "1 小时 24 分", null],
+      ["还剩", "约 8 小时", "只用送的 30 美元，1 月 1 日重新算"],
+    ]);
+    expect(await voiceRows(some, "month")).toHaveLength(2);
+    const groups = async (scene: DeveloperScene, target: string | null = null) =>
+      blocksOf(await scene.read("money", target), "section").map((block) => block.title);
+    expect(await groups(some)).toContain("语音通话");
+    expect(await groups(some, "2026-12-20")).not.toContain("语音通话");
+
+    const little = world.scene({ voiceCreditMicros: 30_000_000 });
+    await little.talk({ at: "2026-12-10T00:00:00.000Z", seconds: 34_500, hourlyMicros: HOURLY });
+    expect((await voiceRows(little))[1]?.slice(0, 2)).toEqual(["还剩", "约 20 分钟"]);
+
+    const none = world.scene({ voiceCreditMicros: 30_000_000 });
+    await none.talk({ at: "2026-12-10T00:00:00.000Z", seconds: 36_000, hourlyMicros: HOURLY });
+    expect(await voiceRows(none)).toEqual([
+      ["这个月说了", "10 小时", null],
+      ["还剩", "用完了", "1 月 1 日重新算，打字和听写照常"],
+    ]);
+
+    expect(await groups(world.scene())).not.toContain("语音通话");
+  });
+
   it("两轮之间续缓存花的钱算进“它自己跑的”和月底预计，花费页和缓存页是同一个数", async () => {
     const scene = world.scene();
     scene.price("2026-12-01T00:00:00.000Z", { input: 9, output: 9, read: 9, write: 9 });
@@ -780,33 +816,78 @@ describe("[ADR-0386] 每一轮", () => {
   });
 });
 
-describe("[ADR-0386] 记忆找得对不对", () => {
+describe("[ADR-0412-D6] 记忆找得对不对", () => {
   const direct = { id: "d", ok: true, kind: "direct" } as const;
   const linked = { id: "i", ok: false, kind: "inferential" } as const;
+  const exam = {
+    suite: "recall-pick",
+    title: "挑得对不对",
+    asksModel: true,
+    passed: true,
+  } as const;
 
-  it("同一套题有新答错的标坏", async () => {
+  const tileTone = async (scene: ReturnType<typeof world.scene>) =>
+    blocksOf(await scene.read("home"), "tiles")
+      .flatMap(({ tiles }) => tiles)
+      .find(({ title }) => title === "记忆找得对不对")?.valueTone;
+
+  it("按这场考试自己的线说过没过：过线写好，没过线写坏，同一道题这次对那次错不算变差", async () => {
     const scene = world.scene();
-    const seed = { suite: "memory-retrieval", title: "记忆检索" };
-    scene.evalRound({ ...seed, at: "2026-12-19T00:00:00.000Z", questions: [direct, linked] });
+    scene.evalRound({ ...exam, at: "2026-12-19T00:00:00.000Z", questions: [direct, linked] });
     scene.evalRound({
-      ...seed,
+      ...exam,
       at: "2026-12-20T00:00:00.000Z",
+      questions: [
+        { ...direct, ok: false },
+        { ...linked, ok: true },
+      ],
+    });
+    expect(verdictOf(await scene.read("recall"))).toEqual({
+      kind: "verdict",
+      judgement: "good",
+      title: "2 道题答对 1 道，过线",
+      detail: "12-20 考的",
+    });
+    expect(await tileTone(scene)).toBe("ink");
+    scene.evalRound({
+      ...exam,
+      passed: false,
+      at: "2026-12-21T00:00:00.000Z",
       questions: [{ ...direct, ok: false }, linked],
     });
     expect(verdictOf(await scene.read("recall"))).toMatchObject({
       judgement: "bad",
-      title: "记忆检索：1 道题新答错了",
+      title: "挑得对不对：没过线",
     });
+    expect(await tileTone(scene)).toBe("red");
   });
 
-  it("没有新答错但有没答对的写说不准，三类题分开，点进去是没答对的原题；检查评分的那套和没标题的不列", async () => {
+  it("上线时没有相关改动就写沿用哪天的成绩，首页那一格也这么写", async () => {
     const scene = world.scene();
-    const seed = { suite: "memory-retrieval", title: "记忆检索" };
+    scene.evalRound({
+      ...exam,
+      at: "2026-12-19T00:00:00.000Z",
+      stillStandsAt: "2026-12-21T00:00:00.000Z",
+      questions: [direct],
+    });
+    expect(verdictOf(await scene.read("recall")).detail).toBe("没有相关改动，沿用 12-19 的成绩");
+    expect(JSON.stringify(await scene.read("home"))).toContain("没有相关改动，沿用 12-19 的成绩");
+  });
+
+  it("三类题分开，点进去是没答对的原题；以前只比字面像不像的成绩留作对照，不参与好坏；检查评分的那套和没标题的不列", async () => {
+    const scene = world.scene();
     for (const day of [19, 20, 21])
       scene.evalRound({
-        ...seed,
+        ...exam,
         at: `2026-12-${day}T00:00:00.000Z`,
         questions: [direct, linked],
+      });
+    for (const ok of [true, false])
+      scene.evalRound({
+        suite: "memory-retrieval",
+        title: "记忆检索",
+        at: `2026-12-${ok ? 17 : 18}T00:00:00.000Z`,
+        questions: [{ ...direct, ok }],
       });
     scene.evalRound({
       suite: "answer-graders",
@@ -821,32 +902,29 @@ describe("[ADR-0386] 记忆找得对不对", () => {
       questions: [direct],
     });
     const page = await scene.read("recall");
-    expect(verdictOf(page)).toEqual({
-      kind: "verdict",
-      judgement: "unsure",
-      title: "错得最多的是要联想的：1 道错了 1 道",
-      detail: "2 道题答对 1 道，没有新答错的",
-    });
+    expect(verdictOf(page).judgement).toBe("good");
     expect(shown(rowsUnder(page, "2 道考题"))).toEqual([
       ["直接问", "1 / 1", "例如“题目 d”"],
       ["没直说，要自己联想", "0 / 1", "例如“题目 i”"],
     ]);
-    const history = blocksOf(page, "card").at(-1)?.rows;
-    expect(shown(history ?? [])).toEqual([["1 / 2", null, "12-19 到 12-21，连着 3 次一样"]]);
-    const missed = await scene.read("suite", "memory-retrieval|inferential");
+    expect(shown(rowsUnder(page, "以前只比字面像不像时的成绩，留作对照"))).toEqual([
+      ["记忆检索", "0 / 1", null],
+    ]);
+    expect(JSON.stringify(page)).toContain("12-19 到 12-21，连着 3 次一样");
+    expect(JSON.stringify(page)).not.toContain("评分器自检");
+    const missed = await scene.read("suite", "recall-pick|inferential");
     expect(missed.title).toBe("没直说，要自己联想");
     expect(rowsUnder(missed, "错的题").map((row) => row.title)).toEqual(["题目 i"]);
   });
 
   it("图的两头就是第一次和最后一次考试的时间，不写成还没到的时间", async () => {
     const scene = world.scene();
-    const seed = { suite: "memory-retrieval", title: "记忆检索", questions: [direct, linked] };
     const exams = [
       "2026-12-19T09:42:00.000Z",
       "2026-12-20T02:00:00.000Z",
       "2026-12-21T02:39:00.000Z",
     ];
-    for (const at of exams) scene.evalRound({ ...seed, at });
+    for (const at of exams) scene.evalRound({ ...exam, at, questions: [direct, linked] });
     const chart = blocksOf(await scene.read("recall"), "timeline")[0];
     expect(chart).toMatchObject({
       from: Date.parse("2026-12-19T09:42:00.000Z"),
@@ -857,12 +935,7 @@ describe("[ADR-0386] 记忆找得对不对", () => {
 
   it("全答对写好，没有成绩写还看不出来", async () => {
     const scene = world.scene();
-    scene.evalRound({
-      suite: "memory-retrieval",
-      title: "记忆检索",
-      at: "2026-12-19T00:00:00.000Z",
-      questions: [direct],
-    });
+    scene.evalRound({ ...exam, at: "2026-12-19T00:00:00.000Z", questions: [direct] });
     expect(verdictOf(await scene.read("recall")).judgement).toBe("good");
     expect(verdictOf(await world.scene().read("recall"))).toMatchObject({
       judgement: "unsure",
@@ -1043,8 +1116,8 @@ describe("[ADR-0386] 每一页都守的规矩", () => {
     scene.action({ at: "2026-12-20T00:00:00.000Z", capability: "app:unknown", title: "办了别的" });
     scene.release("2026-12-16T00:00:00.000Z", "aaaaaaaaaaaa", "换了输入框", 77);
     scene.evalRound({
-      suite: "memory-retrieval",
-      title: "记忆检索",
+      suite: "recall-pick",
+      title: "挑得对不对",
       at: "2026-12-21T00:00:00.000Z",
       questions: [
         { id: "a", ok: false, kind: "direct" },

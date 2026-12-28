@@ -425,6 +425,19 @@ struct DemoChatFromLine: View {
   expect(caught(".environment(\\.chatStopRun, { _ in })")).toEqual([]);
   expect(caught(".environment(\\.chatStopRun) { (threadId: String) in }")).toEqual([]);
   expect(caught(".environment(\\.chatStopRun, { print($0) })")).toEqual([]);
+
+  const kept = (type) =>
+    caught(`.environment(\\.chatApprovalCard, approvalCard)
+    }
+
+    private var approvalCard: ${type} {
+        return nil`);
+  expect(kept("(@MainActor (String, @escaping () -> Void) -> AnyView)?")).toEqual([
+    "closure Sources/HimawariShell/DemoScenes.swift:6 chatApprovalCard takes=3 written=2",
+  ]);
+  expect(
+    kept("(@MainActor (String, @escaping () -> Void, @escaping () -> Void) -> AnyView)?"),
+  ).toEqual([]);
 });
 
 it("[I-112] finds a list still written as tuples after its parameter became a list of our own type", () => {
@@ -549,4 +562,17 @@ it("[I-112] finds a type written only for iPhone but used where the Mac app comp
   expect(
     caught(`#if os(macOS)\n${style}\n#endif`, "Tests/HimawariCoreTests/MacTests.swift", use),
   ).toEqual([]);
+});
+
+it("[I-112] finds a colour of ours, hung on the Apple type, that nobody declares", () => {
+  const caught = (used) =>
+    found({
+      "Sources/HimawariDesign/Palette.swift":
+        "extension Color {\n    static var hmMuted: Color { .gray }\n}\nextension View {\n    func hmType() -> some View { self }\n}",
+      "Sources/HimawariChat/Receipt.swift": `struct ReceiptLine {\n    var body: some View { ${used} }\n}`,
+    });
+  expect(caught("words.foregroundStyle(joined ? Color.hmSuccess : Color.hmMuted)")).toEqual([
+    "member Sources/HimawariChat/Receipt.swift:2 Color.hmSuccess",
+  ]);
+  expect(caught("words.hmType().foregroundStyle(Color.hmMuted)")).toEqual([]);
 });

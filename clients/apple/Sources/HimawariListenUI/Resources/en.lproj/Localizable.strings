@@ -88,3 +88,14 @@
 "enroll.failed.save" = "Your voiceprint couldn't be saved. Try again.";
 "enroll.retry" = "Try again";
 "enroll.openSettings" = "Open Settings";
+"live.call.connecting" = "Connecting";
+"live.call.listening" = "Listening";
+"live.call.speaking" = "Speaking";
+"live.call.working" = "Working";
+"live.call.askingOwner" = "Needs your OK";
+"live.call.muted" = "Muted";
+"live.call.reconnecting" = "Reconnecting";
+"live.call.mute" = "Mute";
+"live.call.unmute" = "Unmute";
+"live.call.end" = "End call";
+"live.call.ended" = "Call ended";

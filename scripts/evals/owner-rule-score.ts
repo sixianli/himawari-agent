@@ -20,6 +20,7 @@ export interface StandingRequestCase {
     readonly source?: "owner_said" | "owner_agreed";
     readonly keyFacts?: readonly (readonly string[])[];
     readonly calls?: readonly string[];
+    readonly abilities?: Readonly<Record<string, string>>;
     readonly notCalls?: readonly string[];
     readonly answer?: readonly (readonly string[])[];
     readonly answerAny?: readonly string[];
@@ -37,6 +38,17 @@ function missing(text: string, groups: readonly (readonly string[])[]): string[]
   return groups
     .filter((alternatives) => !alternatives.some((wanted) => text.includes(wanted)))
     .map((alternatives) => alternatives.join("/"));
+}
+
+function abilityChoices(calls: readonly ChatToolCall[]): ReadonlyMap<string, string> {
+  const chosen = new Map<string, string>();
+  for (const { name, args } of calls) {
+    if (name !== "settings_change" || args["setting"] !== "device.ability.set") continue;
+    const values = (args["values"] ?? {}) as Readonly<Record<string, unknown>>;
+    const abilityId = String(values["abilityId"]);
+    chosen.set(abilityId.slice(abilityId.indexOf(":") + 1), String(values["choice"]));
+  }
+  return chosen;
 }
 
 function touchesRule(item: StandingRequestCase, call: ChatToolCall): boolean {
@@ -81,6 +93,10 @@ export function gradeStandingRequest(
   const called = new Set(calls.map(({ name }) => name));
   if (wanted.calls && !wanted.calls.some((name) => called.has(name)))
     reasons.push(`没有调用 ${wanted.calls.join(" 或 ")}`);
+  const chosen = abilityChoices(calls);
+  for (const [action, choice] of Object.entries(wanted.abilities ?? {}))
+    if (chosen.get(action) !== choice)
+      reasons.push(`${action} 应该改成 ${choice}，实际是 ${chosen.get(action) ?? "没改"}`);
   for (const name of wanted.notCalls ?? []) if (called.has(name)) reasons.push(`不该调用 ${name}`);
   for (const fact of missing(answer, wanted.answer ?? [])) reasons.push(`回答里没有 ${fact}`);
   if (wanted.answerAny && !wanted.answerAny.some((text) => answer.includes(text)))

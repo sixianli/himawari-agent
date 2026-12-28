@@ -641,20 +641,47 @@ function wrongMethodCalls({ code }, methods) {
 const CLOSURE_HEAD =
   /^\{\s*(?:@\w+\s+)*(?:\[[^\]]*\]\s*)?(\([^()]*\)|\w+(?:\s*,\s*\w+)*)\s*(?:async\s*)?(?:throws\s*)?(?:->[^\n{]*?)?\s*\bin\b/u;
 
+function valuesHandedOver(type) {
+  for (let open = type.indexOf("("); open >= 0; open = type.indexOf("(", open + 1)) {
+    const close = matching(type, open);
+    if (/^\s*(?:async\s+)?(?:throws\s+)?->/u.test(type.slice(close + 1)))
+      return splitGenericSafe(type.slice(open + 1, close)).length;
+  }
+  return undefined;
+}
+
 function closureEntries(files) {
   const entries = new Map();
   for (const { code } of files) {
-    for (const match of code.matchAll(/@Entry\s+(?:\w+\s+)*var\s+(\w+)\s*:([^\n]*)/gu)) {
-      const [, name, type] = match;
-      for (let open = type.indexOf("("); open >= 0; open = type.indexOf("(", open + 1)) {
-        const close = matching(type, open);
-        if (!/^\s*(?:async\s+)?(?:throws\s+)?->/u.test(type.slice(close + 1))) continue;
-        entries.set(name, splitGenericSafe(type.slice(open + 1, close)).length);
-        break;
-      }
+    for (const [, name, type] of code.matchAll(/@Entry\s+(?:\w+\s+)*var\s+(\w+)\s*:([^\n]*)/gu)) {
+      const taken = valuesHandedOver(type);
+      if (taken !== undefined) entries.set(name, taken);
     }
   }
   return entries;
+}
+
+function wrongStoredClosures({ code }, entries) {
+  const problems = [];
+  for (const { open, end } of typeBodies(code)) {
+    const body = code.slice(open, end);
+    const stored = new Map();
+    for (const [, name, type] of body.matchAll(/\b(?:var|let)\s+(\w+)\s*:([^\n]*)/gu)) {
+      const given = valuesHandedOver(type);
+      if (given !== undefined) stored.set(name, given);
+    }
+    for (const match of body.matchAll(/\.environment\(\s*\\\.(\w+)\s*,\s*(\w+)\s*\)/gu)) {
+      const wanted = entries.get(match[1]);
+      const given = stored.get(match[2]);
+      if (wanted === undefined || given === undefined || given === wanted) continue;
+      problems.push({
+        index: open + match.index,
+        kind: "closure",
+        text: `${match[1]} takes=${wanted} written=${given}`,
+      });
+    }
+  }
+  return problems;
 }
 
 function wrongClosures({ code }, entries) {
@@ -793,6 +820,22 @@ function missingNestedMembers({ file, code }, types) {
   return problems;
 }
 
+const OUR_COLOURS = /\bstatic\s+(?:let|var)\s+(hm[A-Z]\w*)\s*:\s*Color\b/gu;
+const USES_OUR_COLOUR = /\bColor\.(hm[A-Z]\w*)/gu;
+
+function coloursDeclared(files) {
+  return new Set(
+    files.flatMap(({ code }) => [...code.matchAll(OUR_COLOURS)].map(([, name]) => name)),
+  );
+}
+
+function missingColours({ code }, declared) {
+  if (declared.size === 0) return [];
+  return [...code.matchAll(USES_OUR_COLOUR)]
+    .filter(([, name]) => !declared.has(name))
+    .map(({ index, 1: name }) => ({ index, kind: "member", text: `Color.${name}` }));
+}
+
 const NAMES_A_TYPE =
   /\b(?:struct|class|actor|enum|protocol|typealias|associatedtype|macro|precedencegroup|import|let|var|func|case)\s+`?([A-Z]\w*)/gu;
 const GENERIC_NAMES =
@@ -918,6 +961,7 @@ function problemsIn(files, onceNamed) {
   const entries = closureEntries(files);
   const lists = listParameters(files);
   const methods = methodsDeclared(files);
+  const colours = coloursDeclared(files);
   for (const { payloads } of parts) for (const name of payloads.keys()) methods.delete(name);
   const everywhere = {
     everyone: new Set([
@@ -935,10 +979,12 @@ function problemsIn(files, onceNamed) {
       ...wrongCalls(read, types),
       ...wrongMethodCalls(read, methods),
       ...wrongClosures(read, entries),
+      ...wrongStoredClosures(read, entries),
       ...wrongElements(read, types, lists),
       ...macrosInsideThemselves(read),
       ...missingMembers(read, types),
       ...missingNestedMembers(read, types),
+      ...missingColours(read, colours),
     ].map(({ index, kind, text }) => ({
       file: read.file,
       line: read.code.slice(0, index).split("\n").length,
@@ -986,7 +1032,7 @@ export function appleSources(root = appleRoot) {
 const WHAT_IT_MEANS = {
   call: "这样的参数和它现在的声明对不上（多传、少传或改了名）",
   closure:
-    "写在这里的闭包收的参数个数，和 @Entry 现在声明的不一样（多半是别的 PR 给它加了或减了一个）",
+    "给这个环境值的闭包收的参数个数，和 @Entry 现在声明的不一样（多半是别的 PR 给它加了或减了一个）",
   element:
     "这个参数现在收的是一列我们自己的类型，这里写的还是一列圆括号（多半是别的 PR 把它从圆括号换成了那个类型）",
   macro:

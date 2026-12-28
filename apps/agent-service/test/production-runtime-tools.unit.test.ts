@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { RuntimeBackgroundCommandNotice } from "@himawari-agent/application";
+import type { RuntimeBackgroundCommandNotice, RuntimeSteerNote } from "@himawari-agent/application";
 import {
   fixedTimeZone,
   type PayloadRef,
@@ -8,7 +8,7 @@ import {
   ToolActionRegistry,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
-import { OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
+import { OWNER_TELL_FIRST, STEP_STOPPED_FOR_OWNER } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ProductionComputerToolInput,
@@ -19,6 +19,7 @@ import { OWNER_TELL_CAPABILITY_REF } from "../src/production-context-recall.js";
 import { ConversationToolInputError } from "../src/production-conversation-tools.js";
 import { MemoryOpenInputError } from "../src/production-memory-open.js";
 import { MemoryWriteError } from "../src/production-memory-write.js";
+import { PROJECT_CAPABILITY_REF, ProjectToolError } from "../src/production-project-work.js";
 import { ReminderInputError } from "../src/production-reminder-writer.js";
 import {
   ProductionRuntimeTools,
@@ -543,6 +544,35 @@ it("[ADR-0374] tells the model to ask on the spot when a standing request is not
   expect(await refusal("MEMORY_WRITE_RUN_LIMIT")).not.toContain("规矩还没有动");
 });
 
+it("[I-261228-47ok] tells the model which lines a project has and which link to open when it turns a call away", async () => {
+  const f = fixture();
+  const turnedAway = async (error: Error) => {
+    const tools = new ProductionRuntimeTools({
+      ...f.options,
+      projects: {
+        run: async () => {
+          throw error;
+        },
+      } as unknown as NonNullable<ProductionRuntimeToolsOptions["projects"]>,
+    });
+    await tools.listAuthorized(invocation.runId);
+    const result = await tools.execute({
+      ...invocation,
+      toolCallId: `p-${error.message}`,
+      capabilityHandleRef: null,
+      capabilityRef: PROJECT_CAPABILITY_REF,
+      arguments: { action: "drop", project: "p", line: "x" },
+    });
+    return JSON.parse(result.modelContent);
+  };
+  expect(await turnedAway(new ProjectToolError("UNKNOWN_LINE", undefined, ["退出"]))).toMatchObject(
+    { error: "UNKNOWN_LINE", lines: ["退出"] },
+  );
+  expect(
+    await turnedAway(new ProjectToolError("REPOSITORY_NOT_ALLOWED", "https://example.com/pick")),
+  ).toMatchObject({ error: "REPOSITORY_NOT_ALLOWED", open: "https://example.com/pick" });
+});
+
 it("[iOS-5] offers the two perception tools last, marks outside content on read and sends only non-read device actions through the owner-scope exit", async () => {
   const f = fixture();
   const performed = vi.fn();
@@ -924,6 +954,108 @@ it("[ADR-0369] 换了进程以后，按存下的编号接回还在电脑里跑�
   expect(notices[0]?.modelContent).toContain("Tests 42 passed");
   expect(attached).toEqual([invocation.toolCallId]);
   expect(after.backgroundTaskRefs(invocation.runId)).toEqual([]);
+});
+
+describe("[ADR-0418] the step in hand when the owner speaks", () => {
+  type HostRun = (input: ProductionComputerToolInput) => Promise<ProductionComputerToolResult>;
+  const forever: HostRun = () => new Promise(() => undefined);
+  const words = { ref: "words", modelContent: "换成蓝色", cutsIn: true } as RuntimeSteerNote;
+
+  const working = async (tool: "read" | "bash" | "write", run: HostRun) => {
+    const execute = vi.fn(run);
+    const base = hostOptions(fixture(), execute);
+    const grant = { ...hostGrant, operations: ["read", "create", "update"] as const };
+    const held = vi.fn();
+    let say: ((note: RuntimeSteerNote) => boolean) | undefined;
+    const tools = new ProductionRuntimeTools({
+      ...base,
+      coding: { ...base.coding, enabledTools: ["read", "bash", "write"] as const },
+      backgroundCommands: { waitMs: 60_000, maximumMs: 1_800_000 },
+      assertAuthority: async () => undefined,
+      steering: {
+        follow: () => ({}) as never,
+        subscribe: (_runId, listener) => {
+          say = listener;
+          return () => undefined;
+        },
+        held,
+      },
+      fileRead: {
+        ...base.fileRead,
+        binding: async () => ({ ...(await base.fileRead.binding()), grant }),
+        directoryGrant: async () => ({ revision: 1, grant }),
+        authorize: async () => ({
+          decision: "ALLOW" as const,
+          basis: { type: "grant" as const, ref: "grant:test" },
+          executionScope: {
+            capabilityRef: "coding",
+            operations: [tool],
+            exactResourceRef: null,
+            resourcePrefixes: [],
+            maxDataClassification: "private" as const,
+            sideEffects: ["none" as const],
+            maxCostMicrosPerUse: 0,
+            maxFrequency: { count: 1, intervalMs: null },
+          },
+        }),
+      },
+    });
+    tools.subscribeSteer(invocation.runId, () => true);
+    await tools.listAuthorized(invocation.runId);
+    const step = tools.execute({
+      ...hostCodingCall(),
+      capabilityRef: `coding.${tool}`,
+      arguments: {
+        read: { path: "notes.txt" },
+        bash: { command: "npm test" },
+        write: { path: "notes.txt", content: "x" },
+      }[tool],
+    });
+    await vi.waitFor(() => expect(execute).toHaveBeenCalled());
+    return { step, held, execute, say: (note: RuntimeSteerNote) => say?.(note) };
+  };
+
+  it("stops a step that only looks something up, and tells the model why", async () => {
+    const f = await working("read", forever);
+    expect(f.say(words)).toBe(true);
+    expect(await f.step).toMatchObject({
+      outcome: "succeeded",
+      modelContent: STEP_STOPPED_FOR_OWNER.text,
+    });
+    expect(f.execute.mock.calls[0]?.[0].signal?.aborted).toBe(true);
+    expect(f.held).not.toHaveBeenCalled();
+  });
+
+  it("sends a command on in the background without stopping it", async () => {
+    const f = await working("bash", forever);
+    f.say(words);
+    expect((await f.step).modelContent).toContain("background-command:");
+    expect(f.execute.mock.calls[0]?.[0].signal?.aborted ?? false).toBe(false);
+    expect(f.held).not.toHaveBeenCalled();
+  });
+
+  it("REVERSE: a step that changes something is finished first, and the words are marked as waiting for it", async () => {
+    let finish: (value: ProductionComputerToolResult) => void = () => undefined;
+    const f = await working(
+      "write",
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    f.say(words);
+    expect(f.held).toHaveBeenCalledWith(invocation.runId, "words");
+    expect(await Promise.race([f.step, Promise.resolve("still going")])).toBe("still going");
+    finish({ modelContent: "written", isError: false, errorCode: null });
+    expect((await f.step).modelContent).toContain("written");
+  });
+
+  it("REVERSE: a note that does not cut in leaves the step alone", async () => {
+    const f = await working("read", forever);
+    f.say({ ref: "aside", modelContent: "x" } as RuntimeSteerNote);
+    expect(await Promise.race([f.step, Promise.resolve("still going")])).toBe("still going");
+    expect(f.held).not.toHaveBeenCalled();
+  });
 });
 
 const OWNER_SCOPE_ALLOW = {
@@ -1589,6 +1721,7 @@ it("[I-261220-qou7] hands the run's stop signal to the browser tool, so stopping
   const tools = new ProductionRuntimeTools({
     ...f.options,
     browser: {
+      awaitsApproval: async () => undefined,
       run: async (_call, hooks) => {
         seen.push(hooks.signal);
         return { value: { page: { url: "https://example.com/", title: "Example" } } };
@@ -1612,12 +1745,66 @@ it("[I-261220-qou7] hands the run's stop signal to the browser tool, so stopping
   expect(seen).toEqual([stopping.signal]);
 });
 
+it.each([
+  [
+    "awaiting_approval",
+    {
+      decision: "ASK",
+      approvalRequest: { id: "approval:1", semanticSnapshotHash: "hash", expiresAt: now },
+    },
+    ["call:step"],
+  ],
+  [
+    "failed",
+    { decision: "DENY", reasonCode: "external_content_background", alternativesAllowed: false },
+    [],
+  ],
+])(
+  "[ADR-0415] a browser step that ends as %s keeps its page only for a waiting card, and ends the same when the browser cannot be told",
+  async (outcome, verdict, kept) => {
+    const f = fixture();
+    const told: string[] = [];
+    const tools = new ProductionRuntimeTools({
+      ...f.options,
+      browser: {
+        awaitsApproval: async ({ toolCallId }) => {
+          told.push(toolCallId);
+          throw new Error("BROWSER_GONE");
+        },
+        run: async (_call, hooks) => {
+          await hooks.authorizeSites(
+            ["shop.example.com"],
+            async () => ({ displayTitle: "提交", bodyPreview: "提交", origin: null }),
+            { signedIn: false, givesFile: false, parameters: {} },
+          );
+          return { value: { done: true } };
+        },
+      },
+      ownerScope: { authorize: async () => verdict } as unknown as NonNullable<
+        ProductionRuntimeToolsOptions["ownerScope"]
+      >,
+    });
+    await tools.listAuthorized(invocation.runId);
+    const result = await tools.execute({
+      ...invocation,
+      toolCallId: "call:step",
+      capabilityRef: "browser.use",
+      capabilityHandleRef: null,
+      arguments: { action: "read" },
+      executionDeadlineAt: "2026-09-06T00:30:00.000Z",
+    });
+    expect(result.outcome).toBe(outcome);
+    expect(told).toEqual(kept);
+  },
+);
+
 it("[I-261223-74o2] refuses to wait for Face ID while there are untold results, even though the site itself is already allowed", async () => {
   const f = fixture();
   const waited: string[] = [];
   const tools = new ProductionRuntimeTools({
     ...f.options,
     browser: {
+      awaitsApproval: async () => undefined,
       run: async (call, hooks) => {
         await hooks.authorizeSites(
           ["shop.example.com"],

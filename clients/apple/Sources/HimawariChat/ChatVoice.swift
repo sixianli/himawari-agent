@@ -16,6 +16,7 @@ public enum ChatVoiceProblem: Error {
 
 extension EnvironmentValues {
     @Entry public var chatVoice: (any ChatVoiceInput)? = nil
+    @Entry public var chatCall: VoiceConversation? = nil
     @Entry public var chatStartsDictating = false
     @Entry public var chatOpensAttachSheet = false
     @Entry public var chatReadsPhotoLibrary = true
@@ -30,13 +31,14 @@ extension EnvironmentValues {
     @Entry public var chatFileStatus: (@MainActor (_ ref: String) -> ChatFileStatus?)? = nil
     @Entry public var chatOpenSentFile: (@MainActor @Sendable (_ attachment: ShownAttachment) async throws -> URL)? = nil
     @Entry public var chatPreparingProblem: (@MainActor (_ messageId: String) -> String?)? = nil
-    @Entry public var chatOwnerAwaited = false
+    @Entry public var chatAwaitingOwner = 0
     @Entry public var chatApprovalCard: (@MainActor (_ runId: String, _ openList: @escaping () -> Void, _ leavePage: @escaping () -> Void) -> AnyView)? = nil
     @Entry public var chatProjectCard: (@MainActor (_ projectId: String) -> AnyView)? = nil
     @Entry public var chatApprovalRuns: Set<String> = []
     @Entry public var chatBrowserHandBack: BrowserHandBack? = nil
     @Entry public var chatStopRun: (@MainActor @Sendable (_ threadId: String, _ run: ThreadRunSummary) async throws -> Void)? = nil
     @Entry public var chatTryAgain: (@Sendable (_ threadId: String, _ runId: String) async throws -> Void)? = nil
+    @Entry public var chatPlaceWords: PlaceWords? = nil
     @Entry public var chatStopBackground: (@MainActor @Sendable (_ threadId: String, _ matter: String?) async throws -> Void)? = nil
     @Entry public var chatOpensMemoryBatch: (@MainActor (_ batchIds: [String]) -> Void)? = nil
     @Entry public var chatOpensLetters: (@MainActor (_ letters: [MessageLetter]) -> Void)? = nil
