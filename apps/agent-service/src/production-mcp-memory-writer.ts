@@ -23,6 +23,7 @@ import { sameClassification } from "@himawari-agent/application/runtime-port";
 import {
   EXTERNAL_DIRECT_BATCH_PREFIX,
   EXTERNAL_PROPOSAL_TEXT_MAXIMUM,
+  isReferenceOrigin,
 } from "@himawari-agent/gateway-contracts";
 import { normalizeProposalText, proposalTextDigest } from "@himawari-agent/persistence-sqlite";
 export { EXTERNAL_PROPOSAL_TEXT_MAXIMUM };
@@ -366,6 +367,7 @@ export class ProductionMcpMemoryWriter {
                 validTo: null,
                 supersededBy: null,
                 evidenceVerified: false,
+                origin: "agent",
               },
             },
           },
@@ -643,7 +645,7 @@ export class ProductionMcpMemoryWriter {
     const digests = new Map<string, string>();
     for (const memory of await this.#options.state.listActive(ownerId, agentId)) {
       if (
-        memory.attributes?.tentative === true ||
+        isReferenceOrigin(memory.attributes?.origin ?? "unchecked") ||
         (memory.attributes?.supersededBy ?? null) !== null
       )
         continue;

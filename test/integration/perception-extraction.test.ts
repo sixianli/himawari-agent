@@ -286,7 +286,7 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
       episodes: 1,
       done: 1,
       memories: 1,
-      tentative: 0,
+      reference: 0,
       costMicros: 120,
     });
     expect(s.scripted.prompts[0]).toContain("我不吃香菜，以后点菜都别放");
@@ -294,7 +294,7 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
     expect(memory?.id.startsWith("memory:perception:")).toBe(true);
     expect(memory?.sourceRefs).toEqual([said.id]);
     expect(memory?.sourceTypes).toEqual({ [said.id]: "perception" });
-    expect(memory?.attributes?.tentative).toBeUndefined();
+    expect(memory?.attributes?.origin).toBe("owner");
     expect(await s.h.readText(memory?.contentRef ?? "")).toBe("主人不吃香菜");
     expect((await s.ledger()).map(({ outcome, reasonCode }) => ({ outcome, reasonCode }))).toEqual([
       { outcome: "kept", reasonCode: PERCEPTION_REASON_CODES.committed },
@@ -306,7 +306,7 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
     expect(s.scripted.prompts).toHaveLength(1);
   });
 
-  it("keeps things that were not said by the owner, or scored low, only as tentative memories", async () => {
+  it("keeps things that were not said by the owner, or scored low, only as reference material from perception", async () => {
     const s = await setup();
     const mine = owner(s.h, "我可能想换一份工作吧");
     const other = utterance(s.h, "他下个月要搬去大阪", {
@@ -329,10 +329,10 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
       }),
     );
     const report = await s.service.runOnce();
-    expect(report).toMatchObject({ memories: 0, tentative: 2 });
+    expect(report).toMatchObject({ memories: 0, reference: 2 });
     const memories = await s.memories();
     expect(memories).toHaveLength(2);
-    expect(memories.every(({ attributes }) => attributes?.tentative === true)).toBe(true);
+    expect(memories.every(({ attributes }) => attributes?.origin === "perception")).toBe(true);
     expect((await s.ledger()).map(({ reasonCode }) => reasonCode).sort()).toEqual([
       PERCEPTION_REASON_CODES.belowThreshold,
       PERCEPTION_REASON_CODES.keptTentative,
@@ -355,7 +355,7 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
       }),
     );
     const report = await s.service.runOnce();
-    expect(report).toMatchObject({ memories: 0, tentative: 0, discarded: 3 });
+    expect(report).toMatchObject({ memories: 0, discarded: 3 });
     expect(await s.memories()).toEqual([]);
     expect((await s.ledger()).map(({ outcome, reasonCode }) => ({ outcome, reasonCode }))).toEqual(
       [1, 2, 3].map(() => ({
@@ -377,7 +377,7 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
     );
     const report = await s.service.runOnce();
     expect(s.scripted.prompts[0]).not.toContain("Qz7mWx42Lp");
-    expect(report).toMatchObject({ memories: 0, tentative: 0, discarded: 1 });
+    expect(report).toMatchObject({ memories: 0, discarded: 1 });
     expect(await s.memories()).toEqual([]);
   });
 

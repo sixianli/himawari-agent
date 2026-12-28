@@ -192,7 +192,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       protector,
       clock,
       externalProposals,
-      onAudit: () => undefined,
     });
     const proactiveStore = repository.proactive();
     const seal = createProactiveSeal({

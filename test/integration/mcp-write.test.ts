@@ -1034,7 +1034,6 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       agentNames: () => mcpAgentNames(f.repository.mcpConnections(), scope),
       mcpSync: f.repository.mcpMemorySync(),
       unitOfWork: f.repository.unitOfWork(),
-      onAudit: () => {},
     });
     const waitingControl = new ProductionWaitingControl({
       configuration: scope,

@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   buildPerceptionExtractionChunks,
   IMPORT_DUPLICATE_DEFAULTS,
+  type ImportComparison,
   ImportDuplicateJudgment,
   importDuplicateVerdict,
   type PerceptionExtractionChunk,
@@ -47,6 +48,7 @@ const QUESTIONS_FILE = "test/fixtures/background-prompts-eval/questions.json";
 const CHAT_BASE = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const CHAT_MODEL = process.env["EVAL_CHAT_MODEL"] ?? OPENCODE_GO_MODEL;
 const PROMPT = process.env["EVAL_PROMPT"];
+const PROMPTS = PROMPT?.split(",");
 const ONLY = process.env["EVAL_ONLY"]?.split(",");
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "1");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
@@ -173,6 +175,36 @@ function perceptionRecord(
     text: line.text ?? null,
   };
 }
+
+const importComparison =
+  (asks: ImportComparison) =>
+  async ({ input, expect: wanted }: Question): Promise<Checked> => {
+    const existing = input["existing"] as { key: string; text: string }[];
+    const candidates = input["candidates"] as { text: string }[];
+    const { judge, settings } = importDuplicateJudge();
+    expect(settings.minConfidence, "生产的把握线比考试松").toBeGreaterThanOrEqual(
+      IMPORT_DUPLICATE_DEFAULTS.minConfidence,
+    );
+    const answers = await new ImportDuplicateJudgment(judge).decide({
+      asks,
+      existing,
+      candidates,
+      signal: AbortSignal.timeout(settings.timeoutMs),
+    });
+    const expected = wanted["verdicts"] as { verdict: unknown; matchKey?: string }[];
+    const reasons = expected.flatMap((value, index) => {
+      const answer = answers[index];
+      const verdict = importDuplicateVerdict(answer, IMPORT_DUPLICATE_DEFAULTS);
+      if (!oneOf(value.verdict, verdict))
+        return [
+          `第 ${index + 1} 条判成 ${verdict}（${JSON.stringify(answer)}），应是 ${JSON.stringify(value.verdict)}`,
+        ];
+      if (value.matchKey !== undefined && verdict === "same" && answer?.matchKey !== value.matchKey)
+        return [`第 ${index + 1} 条对上了 ${answer?.matchKey}，应是 ${value.matchKey}`];
+      return [];
+    });
+    return { reasons, answer: JSON.stringify(answers) };
+  };
 
 const adapters: Record<string, (question: Question) => Promise<Checked>> = {
   "thread.title": async ({ input, expect: wanted }) => {
@@ -311,32 +343,8 @@ const adapters: Record<string, (question: Question) => Promise<Checked>> = {
       ),
     };
   },
-  "memory.import-duplicate-question": async ({ input, expect: wanted }) => {
-    const existing = input["existing"] as { key: string; text: string }[];
-    const candidates = input["candidates"] as { text: string }[];
-    const { judge, settings } = importDuplicateJudge();
-    expect(settings.minConfidence, "生产的把握线比考试松").toBeGreaterThanOrEqual(
-      IMPORT_DUPLICATE_DEFAULTS.minConfidence,
-    );
-    const answers = await new ImportDuplicateJudgment(judge).decide({
-      existing,
-      candidates,
-      signal: AbortSignal.timeout(settings.timeoutMs),
-    });
-    const expected = wanted["verdicts"] as { verdict: unknown; matchKey?: string }[];
-    const reasons = expected.flatMap((value, index) => {
-      const answer = answers[index];
-      const verdict = importDuplicateVerdict(answer, IMPORT_DUPLICATE_DEFAULTS);
-      if (!oneOf(value.verdict, verdict))
-        return [
-          `第 ${index + 1} 条判成 ${verdict}（${JSON.stringify(answer)}），应是 ${JSON.stringify(value.verdict)}`,
-        ];
-      if (value.matchKey !== undefined && verdict === "same" && answer?.matchKey !== value.matchKey)
-        return [`第 ${index + 1} 条对上了 ${answer?.matchKey}，应是 ${value.matchKey}`];
-      return [];
-    });
-    return { reasons, answer: JSON.stringify(answers) };
-  },
+  "memory.import-duplicate-question": importComparison("same"),
+  "memory.import-conflict-question": importComparison("conflict"),
 };
 
 async function judgeReasons(
@@ -368,7 +376,7 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
     const dataset = JSON.parse(readFileSync(QUESTIONS_FILE, "utf8")) as { questions: Question[] };
     const questions = dataset.questions.filter(
       (question) =>
-        (!PROMPT || question.prompt === PROMPT) && (!ONLY || ONLY.includes(question.id)),
+        (!PROMPTS || PROMPTS.includes(question.prompt)) && (!ONLY || ONLY.includes(question.id)),
     );
     expect(
       questions.filter(({ prompt }) => !adapters[prompt]).map(({ id }) => id),

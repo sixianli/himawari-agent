@@ -434,8 +434,8 @@ export async function importPortableExport(
           JSON.stringify(record.encryption),
         );
       const batch = database.prepare(
-        `INSERT INTO memory_import_batches (id, owner_id, agent_id, source, item_count, created_at, undone_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO memory_import_batches (id, owner_id, agent_id, source, file_name, item_count, created_at, undone_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const item of parsed.importBatches)
         batch.run(
@@ -443,6 +443,7 @@ export async function importPortableExport(
           ownerId,
           agentId,
           item.source,
+          item.fileName,
           item.itemCount,
           item.createdAt,
           item.undoneAt,
@@ -473,13 +474,14 @@ export async function importPortableExport(
           id, owner_id, agent_id, revision, status, content_ref, classification, source_thread_id,
           inference, confidence_permille, policy_version, updated_at,
           last_used_at, category, importance_permille, valid_from, valid_to, superseded_by,
-          use_count, evidence_verified, recorded_at, tentative, sub_category,
+          use_count, evidence_verified, recorded_at, origin, tentative, sub_category,
           import_batch_id, stance
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+          (SELECT reference_only FROM memory_origins WHERE origin = ?), ?, ?, ?)`,
       );
       const history = database.prepare(
-        `INSERT INTO memory_history_events (memory_id, kind, content_ref, stance, quote_ref, source_thread_id, source_deleted, occurred_at)
-        VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`,
+        `INSERT INTO memory_history_events (memory_id, kind, content_ref, stance, origin, quote_ref, source_thread_id, source_deleted, occurred_at)
+        VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
       );
       const provenance = database.prepare(
         "INSERT INTO memory_provenance (memory_id, source_type, source_id, source_deleted) VALUES (?, ?, ?, ?)",
@@ -518,7 +520,8 @@ export async function importPortableExport(
           item.useCount,
           item.evidenceVerified ? 1 : 0,
           item.recordedAt,
-          item.tentative ? 1 : 0,
+          item.origin,
+          item.origin,
           item.subCategory,
           item.importBatchId,
           item.stance,
@@ -529,6 +532,7 @@ export async function importPortableExport(
             event.event.kind,
             event.contentRef,
             event.event.stance,
+            event.event.origin,
             event.quoteRef,
             event.event.sourceDeleted ? 1 : 0,
             event.event.occurredAt,

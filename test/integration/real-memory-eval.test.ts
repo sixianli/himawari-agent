@@ -211,7 +211,7 @@ describe.each(["worker", "direct"] as const)("[P4-5] real memory eval through %s
               validTo: null,
               supersededBy: null,
               evidenceVerified: true,
-              tentative: item.tentative,
+              origin: item.tentative ? "web" : "owner",
             },
           },
         },
