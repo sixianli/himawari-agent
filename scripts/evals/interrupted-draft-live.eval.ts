@@ -151,7 +151,11 @@ async function hear(messages: readonly Message[]): Promise<Heard> {
   try {
     const response = await fetch(UPSTREAM, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${API_KEY}` },
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${API_KEY}`,
+        "x-opencode-session": "himawari-interrupted-draft-eval",
+      },
       body,
     });
     if (!response.ok || !response.body) {
