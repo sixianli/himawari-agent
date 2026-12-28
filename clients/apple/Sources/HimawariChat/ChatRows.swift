@@ -354,13 +354,10 @@ extension ChatStore {
     private func browserSpot(closed: Set<String>, in threadId: String, index: TranscriptIndex) -> BrowserSpot? {
         guard let runId = latestBrowserRun(in: threadId), !closed.contains(runId) else { return nil }
         let row = ChatRow.browser(runId: runId)
-        for (position, entry) in index.entries.enumerated() {
-            if case let .process(round) = entry, round.runId == runId, let job = jobRow(round, in: threadId), job.line != .done {
-                return BrowserSpot(position: position, underItsStep: true, row: row)
-            }
+        if let line = index.line(ofRun: runId), let job = jobRow(line.round, in: threadId), job.line != .done {
+            return BrowserSpot(position: line.position, underItsStep: true, row: row)
         }
-        let answer = index.entries.firstIndex { if case let .message(message) = $0 { message.role == .agent && message.runId == runId } else { false } }
-        return answer.map { BrowserSpot(position: $0, underItsStep: false, row: row) }
+        return index.firstAnswer(ofRun: runId).map { BrowserSpot(position: $0, underItsStep: false, row: row) }
     }
 
     private func approvalPlaces(for approvals: ApprovalCards, in threadId: String, index: TranscriptIndex) -> [Int: [String]] {
