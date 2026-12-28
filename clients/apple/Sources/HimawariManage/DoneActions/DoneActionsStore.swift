@@ -37,6 +37,7 @@ public final class DoneActionsStore {
     public private(set) var savingHold = false
     public var failedChange = false
 
+    @ObservationIgnored private var loadingOnce = false
     @ObservationIgnored private let read: (Page) async throws -> DoneActionsSnapshot
     @ObservationIgnored private let send: ([String], Change) async throws -> Void
     @ObservationIgnored private let hold: (Int) async throws -> Void
@@ -102,6 +103,13 @@ public final class DoneActionsStore {
     public func groups(now: Date) -> [DoneActionGroup] { DoneActionList.groups(entries, now: now) }
 
     public func entry(_ id: String) -> DoneAction? { entries.first { $0.entryId == id } }
+
+    public func loadOnce() async {
+        guard phase == .loading, !loadingOnce else { return }
+        loadingOnce = true
+        defer { loadingOnce = false }
+        await load()
+    }
 
     public func load() async {
         do {

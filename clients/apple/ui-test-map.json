@@ -245,11 +245,12 @@
       ]
     },
     {
-      "feature": "改了文件之后没说话：这一轮结束系统补一条，列出改了哪些文件，点开看差异、撤回这个文件（ADR 0338 第 5 步）",
-      "scenes": ["next-20-chat-file-note"],
-      "checks": "中途停下的那一轮下面有“系统补充”卡，标题“这一轮改了 1 个文件，Himawari 没提”，文件行写“改了”和加 3 删 2；点开是这一轮的改动和“撤回这个文件”，撤回后关掉回到聊天，那一行写“已撤回”；“在‘做过的事’里看”打开做过的事；改完说过话的那一轮（next-18）没有补充卡",
+      "feature": "改了文件之后没说话：聊天里补一行灰色小字，点开看差异、撤回（ADR 0338 第 5 步、ADR 0422）",
+      "scenes": ["next-20-chat-file-note", "next-20-chat-file-notes"],
+      "checks": "中途停下的那一轮下面只有一行灰字“顺手改了 sunflower-garden.html”，没有“系统补充”、没有行数；点开是这一轮的改动和“撤回这个文件”，撤回后关掉回到聊天，那一行后面写“已撤回”；改了三个文件的写“顺手改了 3 个文件”，点开先列文件名，只撤回一个时那一行不写“已撤回”；改完说过话的那一轮（next-18）没有这一行",
       "tests": [
         "HimawariUITests/ChatComposerTests/testARoundThatChangedAFileAndSaidNothingGetsANoteThatOpensTheChangesAndUndoesIt",
+        "HimawariUITests/ChatComposerTests/testARoundThatChangedSeveralFilesListsThemAndOnlyTheUndoneOneSaysSo",
         "HimawariUITests/ChatComposerTests/testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot"
       ]
     },
