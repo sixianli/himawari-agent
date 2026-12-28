@@ -164,27 +164,12 @@ describe("embedding one automatic lookup through the real invocation records", (
         NOW,
       );
     insert(
-      `INSERT INTO thread_checkpoint_jobs (
-        id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-        policy_version, status, attempt_count, requested_at
-      ) VALUES ('checkpoint-automatic-embedding', ?, ?, ?, ?, 1, 1, 'memory-policy-v1',
-        'completed', 1, ?)`,
-      GENERATION_ID,
-      OWNER_ID,
-      AGENT_ID,
-      PAST,
-      NOW,
-    );
-    insert(
       `INSERT INTO memory_generations (
-        id, checkpoint_job_id, owner_id, agent_id, thread_id, status, model_descriptor_ref,
-        policy_version, output_ref
-      ) VALUES (?, 'checkpoint-automatic-embedding', ?, ?, ?, 'completed', 'model-memory',
-        'memory-policy-v1', NULL)`,
+        id, owner_id, agent_id, status, model_descriptor_ref, policy_version, output_ref
+      ) VALUES (?, ?, ?, 'completed', 'model-memory', 'memory-policy-v1', NULL)`,
       GENERATION_ID,
       OWNER_ID,
       AGENT_ID,
-      PAST,
     );
     insert(
       `INSERT INTO triggers (

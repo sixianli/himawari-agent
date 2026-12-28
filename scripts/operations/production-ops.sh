@@ -61,6 +61,7 @@ judge_provider="${HIMAWARI_OPS_JUDGE_PROVIDER:-jev}"
 judge_plan="${HIMAWARI_OPS_JUDGE_PLAN:-opencode-go}"
 judge_url="${HIMAWARI_OPS_JUDGE_URL:-https://opencode.ai/inference/go/systemone/v1}"
 judge_keyless_url=http://localhost/
+judge_idle_ms="${HIMAWARI_OPS_JUDGE_IDLE_MS:-100000}"
 
 refuse() {
   echo "OPS_REFUSED $1: $2" >&2
@@ -380,7 +381,7 @@ window_failures_report() {
   done
   touch "$work/side"
   head -400 "$work/service" | while IFS= read -r line; do
-    echo "OPS_TIMELINE_WINDOW_FAILURE $(grep -oE '"(timestamp|event|kind|runId|code|diagnosticCode|reasonCode|terminalStatus|status)":"?[A-Za-z0-9_.:+-]*"?|"message":"provider_status_[0-9]+"' <<< "$line" | tr '\n' ' ')"
+    echo "OPS_TIMELINE_WINDOW_FAILURE $(grep -oE '"(timestamp|event|kind|runId|code|diagnosticCode|reasonCode|terminalStatus|status|sentAfterMs)":"?[A-Za-z0-9_.:+-]*"?|"message":"provider_status_[0-9]+"' <<< "$line" | tr '\n' ' ')"
   done
   head -400 "$work/side" | grep -oE '^[0-9/]+ [0-9:]+ [a-z-]+: .* (answered|failed: ?) ?[0-9]{3}' \
     | sed -E 's#^([0-9/]+ [0-9:]+) ([a-z-]+): .*(answered|failed:) ?([0-9]{3})$#OPS_TIMELINE_WINDOW_GATEWAY at=\1 part=\2 status=\4#' || true
@@ -908,10 +909,52 @@ process.exit(silent === 0 ? 0 : 1);
 ' "$config" "$state_root/state/secrets" "$1" 2>&1 | cut -c1-600
 }
 
+time_a_real_pick() {
+  "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings --input-type=module -e '
+import { readFileSync } from "node:fs";
+const [configPath, secretDir, idleMs] = process.argv.slice(1);
+const config = JSON.parse(readFileSync(configPath, "utf8"));
+const { recallPick } = config.runPolicy?.judgments ?? {};
+if (!recallPick) process.exit(0);
+const primary = config.modelDescriptors.find(({ role, provider }) => role === "primary" && provider === "magpie");
+const { ref, version } = config.secretReferences.find((entry) => entry.ref === primary.secretRef);
+const key = readFileSync(`${secretDir}/${ref}.${version}`, "utf8").trim();
+const base = primary.baseUrl.replace(/\/$/u, "");
+const TOGETHER = 5;
+const PASSAGES = 20;
+const wordy = (seed, characters) => Array.from({ length: Math.ceil(characters / 12) }, (_, at) => `第${seed}段第${at}句说了一件事。`).join("").slice(0, characters);
+const instructions = wordy(0, 900);
+const bodyOf = (round, group) => {
+  const ids = Array.from({ length: PASSAGES }, (_, at) => `t${group * PASSAGES + at}`);
+  return JSON.stringify({
+    model: recallPick.modelRef.replace(/^magpie:/u, ""),
+    state: { said: `第${round}次问：周末去哪玩？`, before: [], items: ids.map((id, at) => ({ id, date: "2026-12-01", lines: [{ from: wordy(at, 80) }, { from: wordy(at + round, 400) }] })) },
+    questions: Object.fromEntries(ids.map((id) => [id, { type: "choice", instructions: `${instructions}${id}`, criteria: { yes: "", no: "" } }])),
+  });
+};
+for (const [round, restMs] of [0, 0, 0, Number(idleMs)].entries()) {
+  await new Promise((resolve) => setTimeout(resolve, restMs));
+  const bodies = Array.from({ length: TOGETHER }, (_, group) => bodyOf(round, group));
+  const started = Date.now();
+  const each = await Promise.all(bodies.map(async (body) => {
+    try {
+      const response = await fetch(`${base}/systemone`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` }, body, signal: AbortSignal.timeout(20_000) });
+      const { answers } = JSON.parse(await response.text());
+      return { status: response.status, answered: Object.keys(answers ?? {}).length, ms: Date.now() - started };
+    } catch (error) {
+      return { status: error.name, answered: 0, ms: Date.now() - started };
+    }
+  }));
+  console.log(`OPS_JUDGE_PICK ${JSON.stringify({ round, rested_ms: restMs, limit_ms: recallPick.timeoutMs, bytes: Buffer.byteLength(bodies[0]), ms: Math.max(...each.map(({ ms }) => ms)), each: each.map(({ status, answered, ms }) => [status, ms, answered]) })}`);
+}
+' "$config" "$state_root/state/secrets" "$judge_idle_ms" 2>&1 | cut -c1-600
+}
+
 if [[ "$action" == judge-check ]]; then
   [[ -x "$node_bin" ]] || refuse JUDGE_NODE_MISSING "$node_bin is not executable" 70
   refs="$(judge_refs_of < "$config")" || refuse JUDGE_CONFIG_UNREADABLE "$config could not be read" 70
   ask_judges "$refs" || refuse JUDGE_SILENT "a model that production asks to judge does not answer; see the OPS_JUDGE lines" 69
+  time_a_real_pick
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -2628,8 +2671,6 @@ if (windowStart) {
   console.log(`OPS_TIMELINE_WINDOW ${JSON.stringify({ from: windowStart, to: windowEnd, runs: Array.isArray(runs) ? runs.length : runs })}`);
   console.log(`OPS_TIMELINE_WINDOW_SUBTHREADS ${JSON.stringify(all("SELECT thread_id, parent_thread_id, opened_by_run_id, status, result_ref IS NOT NULL AS has_result, created_at, updated_at FROM subthreads WHERE created_at >= ? AND created_at < ? ORDER BY created_at", windowStart, windowEnd))}`);
   console.log(`OPS_TIMELINE_WINDOW_EXCHANGES ${JSON.stringify(all("SELECT e.thread_id, e.direction, e.kind, e.created_at FROM subthread_exchanges e WHERE e.created_at >= ? AND e.created_at < ? ORDER BY e.created_at", windowStart, windowEnd))}`);
-  console.log(`OPS_TIMELINE_WINDOW_ATTENTION ${JSON.stringify(all("SELECT run_id, level, reason_code, decided_at FROM attention_decisions WHERE decided_at >= ? AND decided_at < ? ORDER BY decided_at", windowStart, windowEnd))}`);
-  console.log(`OPS_TIMELINE_WINDOW_INBOX ${JSON.stringify(all("SELECT run_id, status, created_at, updated_at FROM inbox_deliveries WHERE created_at >= ? AND created_at < ? ORDER BY created_at", windowStart, windowEnd))}`);
   console.log(`OPS_TIMELINE_WINDOW_MESSAGES ${JSON.stringify(all("SELECT m.thread_id, m.sequence, m.role, m.classification, m.committed_at, length(p.ciphertext) AS bytes FROM thread_messages m LEFT JOIN payloads p ON p.ref = m.content_ref WHERE m.committed_at >= ? AND m.committed_at < ? ORDER BY m.committed_at", windowStart, windowEnd))}`);
 }
 if (!Array.isArray(runs)) {

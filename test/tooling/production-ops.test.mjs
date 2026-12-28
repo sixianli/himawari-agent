@@ -699,10 +699,6 @@ db.exec("CREATE TABLE subthreads (thread_id TEXT, parent_thread_id TEXT, matter 
 db.exec("CREATE TABLE subthread_exchanges (thread_id TEXT, direction TEXT, kind TEXT, text_ref TEXT, created_at TEXT)");
 db.exec("CREATE TABLE thread_messages (thread_id TEXT, sequence INTEGER, role TEXT, content_ref TEXT, classification TEXT, committed_at TEXT)");
 db.exec("CREATE TABLE payloads (ref TEXT, ciphertext BLOB)");
-db.exec("CREATE TABLE attention_decisions (run_id TEXT, level TEXT, reason_code TEXT, decision_ref TEXT, decided_at TEXT)");
-db.exec("CREATE TABLE inbox_deliveries (run_id TEXT, result_ref TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
-db.exec("INSERT INTO attention_decisions VALUES ('run:sub', 'SILENT', 'NOT_WORTH_IT', 'payload:guangxi decision', '2026-12-07T00:09:01.000Z')");
-db.exec("INSERT INTO inbox_deliveries VALUES ('run:sub', 'payload:guangxi pdf', 'pending', '2026-12-07T00:09:02.000Z', '2026-12-07T00:09:03.000Z')");
 db.exec("INSERT INTO runs VALUES ('run:before', 'thread:main', 'completed', '2026-12-06T23:00:00.000Z', '2026-12-06T23:01:00.000Z')");
 db.exec("INSERT INTO runs VALUES ('run:ask', 'thread:main', 'completed', '2026-12-07T00:05:48.300Z', '2026-12-07T00:06:22.300Z')");
 db.exec("INSERT INTO runs VALUES ('run:sub', 'thread:sub', 'completed', '2026-12-07T00:06:00.000Z', '2026-12-07T00:09:00.000Z')");
@@ -739,12 +735,6 @@ db.exec("INSERT INTO thread_messages VALUES ('thread:main', 438, 'agent', 'paylo
       'OPS_TIMELINE_WINDOW_EXCHANGES [{"thread_id":"thread:sub","direction":"to_parent","kind":"result","created_at":"2026-12-07T00:09:00.000Z"}]',
     );
     expect(child.stdout).toContain(
-      'OPS_TIMELINE_WINDOW_ATTENTION [{"run_id":"run:sub","level":"SILENT","reason_code":"NOT_WORTH_IT","decided_at":"2026-12-07T00:09:01.000Z"}]',
-    );
-    expect(child.stdout).toContain(
-      'OPS_TIMELINE_WINDOW_INBOX [{"run_id":"run:sub","status":"pending","created_at":"2026-12-07T00:09:02.000Z","updated_at":"2026-12-07T00:09:03.000Z"}]',
-    );
-    expect(child.stdout).toContain(
       'OPS_TIMELINE_WINDOW_MESSAGES [{"thread_id":"thread:main","sequence":438,"role":"agent","classification":"sensitive","committed_at":"2026-12-07T00:06:22.239Z","bytes":42}]',
     );
     for (const leaked of ["guangxi", "guilin", "OPS_SEALED"])
@@ -769,7 +759,7 @@ case "$*" in
     echo '{"timestamp":"2026-12-10T09:27:03.100Z","component":"agent-service","event":"model.stream_failed","runId":"run:inbox:abc","code":"PI_MODEL_RATE_LIMITED","message":"owner asked about secret dinner"}'
     echo '{"timestamp":"2026-12-10T09:27:03.200Z","component":"agent-service","event":"model.request_rejected","runId":"run:inbox:abc","status":429,"host":"127.0.0.1:3425"}'
     echo '{"timestamp":"2026-12-10T09:27:04.000Z","component":"agent-service","event":"run.timing","runId":"run:inbox:abc","terminalStatus":"failed","diagnosticCode":"PI_MODEL_ERROR","db.queue.n":3}'
-    echo '{"timestamp":"2026-12-10T09:27:05.000Z","component":"agent-service","event":"judgment.unanswered","kind":"recallPick","code":"JUDGMENT_TIMED_OUT"}'
+    echo '{"timestamp":"2026-12-10T09:27:05.000Z","component":"agent-service","event":"judgment.unanswered","kind":"recallPick","code":"JUDGMENT_TIMED_OUT","sentAfterMs":612}'
     echo '{"timestamp":"2026-12-10T09:28:00.000Z","component":"agent-service","event":"sqlite.checkpoint","busy":0}'
     ;;
 esac
@@ -811,7 +801,7 @@ esac
       "OPS_TIMELINE_WINDOW_GATEWAY at=2026/12/10 09:27:03 part=gateway status=429",
     );
     expect(child.stdout).toContain(
-      '"event":"judgment.unanswered" "kind":"recallPick" "code":"JUDGMENT_TIMED_OUT"',
+      '"event":"judgment.unanswered" "kind":"recallPick" "code":"JUDGMENT_TIMED_OUT" "sentAfterMs":612',
     );
     expect(child.stdout).toContain("OPS_TIMELINE_WINDOW_FAILURE_LINES service=4 side=2");
     expect(child.stdout).not.toContain("secret dinner");
@@ -4097,6 +4087,7 @@ console.log("key " + entry.key);
         HIMAWARI_OPS_RUNUSER: runuser,
         HIMAWARI_OPS_CONFIG: config,
         HIMAWARI_OPS_STATE_ROOT: state,
+        HIMAWARI_OPS_JUDGE_IDLE_MS: "1",
       },
     };
   }
@@ -4186,6 +4177,30 @@ else if (!held[verb]) process.exit(1);
       3,
     );
     expect(stdout).toMatch(/"magpie:jev\/b",.*"answered":true/u);
+  });
+
+  it("[I-261229-z7fb] also times questions the size of a real pick, fresh and after a rest, and says how many were answered", async () => {
+    const timed = async () => {
+      const directory = temporary();
+      const recallPick = { modelRef: "magpie:jev/a", timeoutMs: 1_000 };
+      const host = await judgeHost(directory, { judgments: { recallPick } });
+      const ran = await runAsync("judge-check", directory, host.environment);
+      host.close();
+      const lines = ran.stdout.match(/^OPS_JUDGE_PICK .*$/gmu) ?? [];
+      return { ...ran, rounds: lines.map((line) => JSON.parse(line.slice(15))) };
+    };
+    const answered = await timed();
+    expect(answered.status).toBe(0);
+    expect(answered.rounds.map(({ rested_ms }) => rested_ms)).toEqual([0, 0, 0, 1]);
+    for (const { limit_ms, bytes, each, ms } of answered.rounds) {
+      expect(limit_ms).toBe(1_000);
+      expect(bytes).toBeGreaterThan(70_000);
+      expect(each.map(([status, , passages]) => [status, passages])).toEqual(
+        Array.from({ length: 5 }, () => [200, 20]),
+      );
+      expect(ms).toBe(Math.max(...each.map(([, took]) => took)));
+    }
+    expect(answered.stdout).not.toContain(GATEWAY_KEY);
   });
 
   it("[I-261224-r0w5] gives Magpie, which adds no vendor without a key, the judge with the plan's own key, once, and never shows the key", async () => {

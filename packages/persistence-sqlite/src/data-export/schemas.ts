@@ -7,9 +7,10 @@ import {
 } from "@himawari-agent/application/device-actions";
 import { PROACTIVE_SOURCE_NAME_PATTERN } from "@himawari-agent/application/proactive-sources";
 import { storedValuesAtMost } from "@himawari-agent/domain";
+import { MEMORY_ORIGIN_NAMES } from "@himawari-agent/gateway-contracts";
 import type { JsonSchema } from "./schema.js";
 
-export const FORMAT_VERSION = "himawari.data-export.v8" as const;
+export const FORMAT_VERSION = "himawari.data-export.v10" as const;
 
 const CLASSIFICATIONS = storedValuesAtMost("restricted");
 const MODEL_VISIBLE_CLASSIFICATIONS = storedValuesAtMost("private");
@@ -95,7 +96,7 @@ export const MEMORY_SCHEMA: JsonSchema = objectOf(
     supersededBy: nullable(text(1, 512)),
     useCount: integer(0),
     evidenceVerified: bool,
-    tentative: bool,
+    origin: enumOf(MEMORY_ORIGIN_NAMES),
     stance: nullable(text(1, 16)),
     importBatchId: nullable(text(1, 512)),
     content: EXPORTED_TEXT_SCHEMA,
@@ -105,6 +106,7 @@ export const MEMORY_SCHEMA: JsonSchema = objectOf(
         kind: enumOf(["created", "updated", "reaffirmed", "edited", "restored"]),
         content: EXPORTED_TEXT_SCHEMA,
         stance: nullable(text(1, 16)),
+        origin: nullable(enumOf(MEMORY_ORIGIN_NAMES)),
         quote: nullableText,
         sourceDeleted: bool,
         occurredAt: timestamp,
@@ -145,7 +147,8 @@ export const IMPORT_BATCH_SCHEMA: JsonSchema = objectOf(
   {
     id: text(1, 512),
     source: enumOf(["codex", "assistant", "himawari"]),
-    itemCount: integer(1, 500),
+    fileName: nullable(text(1, 4096)),
+    itemCount: integer(1),
     createdAt: timestamp,
     undoneAt: nullable(timestamp),
   },
@@ -436,21 +439,9 @@ export const DECISION_SCHEMA: JsonSchema = objectOf(
     category: nullable(enumOf(CATEGORIES)),
     confidencePermille: nullable(permille),
     inferred: nullable(bool),
-    signals: {
-      type: "array",
-      items: objectOf({
-        id: text(1, 128),
-        signal: enumOf(["opened", "undone", "replied"]),
-        occurredAt: timestamp,
-        delayMs: integer(0),
-        detail: { type: "object" },
-        sourceRef: text(1, 256),
-        recordedAt: timestamp,
-      }),
-    },
   },
   [],
-  "一条决策记录：系统每次由模型做出的门槛决策，以及你的评价和之后的反应。成本和耗时对应模型调用部分：costMicros 是这次调用的花费（百万分之一美元），durationMs 是耗时；模型输入输出原文属于证据，默认不导出。",
+  "一条决策记录：系统每次由模型做出的门槛决策，以及你的评价。成本和耗时对应模型调用部分：costMicros 是这次调用的花费（百万分之一美元），durationMs 是耗时；模型输入输出原文属于证据，默认不导出。",
 );
 
 const RULE_STATUSES = ["active", "needs_review", "suspended", "retired"] as const;
@@ -543,35 +534,6 @@ export const EVIDENCE_SCHEMA: JsonSchema = objectOf(
         receivedAt: nullable(timestamp),
       }),
     },
-    prereviews: {
-      type: "array",
-      items: objectOf({
-        id: text(1, 128),
-        decisionId: nullable(text(1, 128)),
-        mailSource: nullable(proactiveSourceName),
-        messageId: nullable(text(1, 256)),
-        group: enumOf([
-          "proactive_pushed",
-          "proactive_silent",
-          "memory_skipped",
-          "memory_kept",
-          "consolidation",
-        ]),
-        category: nullable(text(1, 64)),
-        status: enumOf(["done", "failed"]),
-        rating: nullable(enumOf(["useful", "unneeded", "missed", "unsure"])),
-        confidencePermille: nullable(permille),
-        historyConflict: nullable(bool),
-        failureCode: nullable(text(1, 128)),
-        modelRef: text(1, 256),
-        promptId: text(1, 128),
-        textDigest: { type: "string", pattern: "^[0-9a-f]{64}$" },
-        dataClassification: enumOf(MODEL_VISIBLE_CLASSIFICATIONS),
-        costMicros: integer(0),
-        durationMs: integer(0, 86_400_000),
-        createdAt: timestamp,
-      }),
-    },
   },
   [],
   "证据：模型输入输出原文、邮件检查结果。只放在密封文件里。",
@@ -620,7 +582,6 @@ export const MANIFEST_SCHEMA: JsonSchema = objectOf({
       conversationReviews: integer(0),
       conversationReviewChanges: integer(0),
       decisions: integer(0),
-      decisionSignals: integer(0),
       markdownMemories: integer(0),
       rules: integer(0),
       enforcedRules: integer(0),
@@ -649,7 +610,6 @@ export const MANIFEST_SCHEMA: JsonSchema = objectOf({
       "conversationReviews",
       "conversationReviewChanges",
       "decisions",
-      "decisionSignals",
       "markdownMemories",
       "rules",
       "enforcedRules",

@@ -144,6 +144,20 @@ describe("trusted text in outbound redaction", () => {
     expect(takenApart).toBe(0);
   });
 
+  it("[I-261229-z7fb] never looks for a trusted text in something shorter than it", () => {
+    let measured = 0;
+    const short = Object.assign(new String(FIXED), {
+      *[Symbol.iterator]() {
+        measured += 1;
+        yield* FIXED;
+      },
+    }) as unknown as string;
+    redactForEgress(FIXED.slice(1), { trusted: [short] });
+    expect(measured).toBe(0);
+    redactForEgress(FIXED, { trusted: [short] });
+    expect(measured).toBe(1);
+  });
+
   it("[I-78] behaves exactly as before when nothing trusted appears", () => {
     for (const input of ["验证码 482910", "你好 1000", "密码：hunter22", ""])
       expect(redactForEgress(input, { trusted: [FIXED] })).toEqual(redactForEgress(input));

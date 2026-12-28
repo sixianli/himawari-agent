@@ -88,6 +88,23 @@ describe("[I-261224-a864] the server keeps answering TestFlight builds already o
     expect(problems(server)).toEqual([`${HEALTH}.shownDays 以前一定有，现在可能不带`]);
   });
 
+  it("tells what a screen lays out from what the app decodes when both use the same name", () => {
+    const server = without((types) => {
+      delete types[HEALTH].payload.properties.shownDays;
+    });
+    const asks = `func health() { query("perception.health.read") }`;
+    const screen = `
+public struct DayStrip: View {
+    let shownDays: Int
+    var body: some View {
+        Text("x")
+    }
+}
+`;
+    expect(problems(server, screen + asks)).toEqual([]);
+    expect(problems(server, screen + APP_519)).toEqual([`${HEALTH}.shownDays 没有了`]);
+  });
+
   it("[reverse] stays quiet for new answers and for what the build never asks for or reads", () => {
     expect(problems(current)).toEqual([]);
     const server = without((types) => {
