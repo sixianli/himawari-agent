@@ -282,12 +282,17 @@ describe("voice stand-in live eval", () => {
       firstWordsP90Ms: p90,
       spentUsd: budget.spentUsd + Number(tested.described()["spentUsd"]),
     };
+    const { unanswered, ...described } = tested.described();
+    const judged = {
+      ...described,
+      unanswered: [...new Set(unanswered as readonly string[])].slice(0, 5),
+    };
     mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
     writeFileSync(
       path.join(OUTPUT_DIRECTORY, "result.json"),
-      `${JSON.stringify({ model, runs: RUNS, summary, outcomes }, null, 2)}\n`,
+      `${JSON.stringify({ model, runs: RUNS, summary, judged, outcomes }, null, 2)}\n`,
     );
-    console.log(JSON.stringify({ model, summary }, null, 2));
+    console.log(JSON.stringify({ model, summary, judged }, null, 2));
     if (over) throw over;
     tested.failWhenOverBudget();
     expect(summary.errors, "调用或解析出错").toBe(0);
