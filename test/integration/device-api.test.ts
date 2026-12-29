@@ -1128,6 +1128,44 @@ describe("[P1-1] device client routes", () => {
     },
   );
 
+  it("stops following a conversation as soon as the phone hangs up, long before the next heartbeat", async () => {
+    class CountedLiveFeed extends ExecutionLiveFeed {
+      followers = 0;
+      override subscribe(listener: Parameters<ExecutionLiveFeed["subscribe"]>[0]) {
+        const stop = super.subscribe(listener);
+        this.followers += 1;
+        return () => {
+          this.followers -= 1;
+          stop();
+        };
+      }
+    }
+    const live = new CountedLiveFeed();
+    const h = await harness({ live });
+    h.configuration.current = { ...h.configuration.current, heartbeatSeconds: 30 };
+    const client = await pairAndConfirm(h);
+    const threadId = (
+      await post(h, client, "threads", { requestId: "device-request-0034", answerLocale: "en" })
+    ).json().payload.threadId as string;
+    const request = signedRequest(h, client, {
+      method: "GET",
+      path: `/api/device/v1/threads/${threadId}/execution-stream`,
+    });
+    const response = await h.app.inject({
+      method: "GET",
+      url: new URL(request.url).pathname,
+      headers: request.headers,
+      payloadAsStream: true,
+    });
+    const stream = response.stream();
+    stream.on("error", () => undefined);
+    stream.resume();
+    await expect.poll(() => live.followers, { interval: 5 }).toBe(1);
+    response.raw.res.destroy();
+    await expect.poll(() => live.followers, { interval: 5, timeout: 2_000 }).toBe(0);
+    await h.repository.close();
+  });
+
   it("lets a new stream from the same device replace its oldest one when every slot is taken", async () => {
     const h = await harness();
     h.configuration.current = {

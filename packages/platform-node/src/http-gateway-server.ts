@@ -280,10 +280,14 @@ async function* streamThreadGatewayEvents(input: {
   readonly authentication: GatewayAuthenticationContext;
   readonly subscription: ThreadGatewaySubscription;
   readonly heartbeatMilliseconds: number;
+  readonly gone: AbortSignal;
   readonly include?: (event: ThreadGatewayEvent) => boolean;
 }): AsyncGenerator<string> {
   yield ": connected\n\n";
   const controller = new AbortController();
+  const hangUp = () => controller.abort();
+  if (input.gone.aborted) hangUp();
+  else input.gone.addEventListener("abort", hangUp, { once: true });
   const iterator = input.gateway
     .subscribe(input.authentication, input.subscription, controller.signal)
     [Symbol.asyncIterator]();
@@ -344,6 +348,7 @@ async function* streamThreadGatewayEvents(input: {
       pending = iterator.next();
     }
   } finally {
+    input.gone.removeEventListener("abort", hangUp);
     controller.abort();
     void pending.catch(() => undefined);
     void iterator.return?.().catch(() => undefined);
@@ -356,9 +361,13 @@ async function* streamThreadExecutionEvents(input: {
   readonly authentication: GatewayAuthenticationContext;
   readonly subscription: ThreadExecutionEventsSubscription;
   readonly heartbeatMilliseconds: number;
+  readonly gone: AbortSignal;
 }): AsyncGenerator<string> {
   yield ": connected\n\n";
   const controller = new AbortController();
+  const hangUp = () => controller.abort();
+  if (input.gone.aborted) hangUp();
+  else input.gone.addEventListener("abort", hangUp, { once: true });
   const iterator = input
     .watch(input.authentication, input.subscription, controller.signal)
     [Symbol.asyncIterator]();
@@ -407,6 +416,7 @@ async function* streamThreadExecutionEvents(input: {
       pending = iterator.next();
     }
   } finally {
+    input.gone.removeEventListener("abort", hangUp);
     controller.abort();
     void pending.catch(() => undefined);
     void iterator.return?.().catch(() => undefined);
