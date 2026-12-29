@@ -181,7 +181,13 @@ import { createGovernedPiCodingTools } from "./governed-coding-tools.js";
 import { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
 import { lastSummaryId } from "./history-kept-since.js";
 import { planIdleCompaction, requestAfterCompaction } from "./idle-compaction.js";
-import { type InterruptedDraft, stoppedThinkingNote, withDraft } from "./interrupted-draft.js";
+import {
+  callWrittenInThoughtNote,
+  type InterruptedDraft,
+  stoppedThinkingNote,
+  thoughtLeftItsBlock,
+  withDraft,
+} from "./interrupted-draft.js";
 import { memorySnapshotAfterCompaction, splitMemorySnapshot } from "./memory-snapshot-block.js";
 import {
   leastThinkingLevel,
@@ -448,6 +454,7 @@ export interface PiAgentRuntimeAdapterDependencies {
     readonly remember: (request: RuntimeRequest, snapshot: CacheKeepaliveSnapshot) => Promise<void>;
     readonly onFailure: (error: unknown) => void;
   };
+  readonly onCallWrittenInThought?: (request: RuntimeRequest) => void;
   readonly onModelStreamResent?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
@@ -761,6 +768,7 @@ const TOOL_LOOP_STOPPED_MESSAGE_TYPE = "himawari.tool-loop.stopped";
 const TOOL_PATH_CLOSED_MESSAGE_TYPE = "himawari.tool-path.closed";
 const GO_ON_MESSAGE_TYPE = "himawari.run.go-on";
 const THINKING_STOPPED_MESSAGE_TYPE = "himawari.thinking.stopped";
+const CALL_WRITTEN_IN_THOUGHT_MESSAGE_TYPE = "himawari.call.written-in-thought";
 const THINKS_AS_LONG_AS_ASKED: ReadonlySet<string | undefined> = new Set(["high", "xhigh", "max"]);
 
 interface RunRound {
@@ -796,6 +804,15 @@ function thinkingStoppedMessage({ thought }: InterruptedDraft): SteeredMessage {
   return {
     customType: THINKING_STOPPED_MESSAGE_TYPE,
     content: stoppedThinkingNote(thought),
+    display: false,
+    details: {},
+  };
+}
+
+function callWrittenInThoughtMessage({ thought }: InterruptedDraft): SteeredMessage {
+  return {
+    customType: CALL_WRITTEN_IN_THOUGHT_MESSAGE_TYPE,
+    content: callWrittenInThoughtNote(thought),
     display: false,
     details: {},
   };
@@ -2427,6 +2444,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     let closingWords: string | undefined;
     const roundStartedAt = performance.now();
     let pace: ThinkingPace | undefined;
+    let callWrittenInThought: (() => void) | undefined;
     const shown: ShownAnswer = { request, account: new RunAccount(), writing: undefined };
     this.#shownAnswers.set(request.runId, shown);
     let suspended:
@@ -3215,6 +3233,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         return told;
       };
       let answerNow = false;
+      let askedWithoutThinking = false;
       let askedOtherRoute = false;
       const { answersInTime } = this.#dependencies;
       const inTime =
@@ -3222,14 +3241,21 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           ? answersInTime
           : undefined;
       const limits = inTime?.limits ?? THINKING_LIMITS;
-      const stopThinking = () => {
+      const goOnWithoutThinking = (note: (draft: InterruptedDraft) => SteeredMessage): boolean => {
         const active = this.#activeSessions.get(request.runId);
-        if (!active || compacting || suspended || unknownTool) return;
+        if (!active || compacting || suspended || unknownTool) return false;
         const cut = answerInHand?.cut();
-        if (!cut) return;
-        answerNow = steer(active, thinkingStoppedMessage(cut.draft));
+        if (!cut) return false;
+        answerNow = steer(active, note(cut.draft));
         cut.letGo();
-        inTime?.onThinkingStopped?.(request);
+        return true;
+      };
+      const stopThinking = () => {
+        if (goOnWithoutThinking(thinkingStoppedMessage)) inTime?.onThinkingStopped?.(request);
+      };
+      callWrittenInThought = () => {
+        if (askedWithoutThinking || !goOnWithoutThinking(callWrittenInThoughtMessage)) return;
+        this.#dependencies.onCallWrittenInThought?.(request);
       };
       const tellThought = inTime?.tellThought;
       if (inTime)
@@ -3265,9 +3291,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             options = { ...options, signal: inHand.signalWith(options?.signal) };
           }
           let keepWarm = false;
-          if (answerNow && !summaryContext) {
+          if (!summaryContext) {
+            askedWithoutThinking = answerNow;
+            if (answerNow) options = withLeastThinking(model, options);
             answerNow = false;
-            options = withLeastThinking(model, options);
           }
           if (!summaryContext) {
             const retention = await this.#dependencies.cacheRetention?.(request);
@@ -3685,7 +3712,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         }
         if (event.type === "tool_execution_start") workDone = true;
         if (event.type === "message_update" && event.message.role === "assistant")
-          if (event.assistantMessageEvent) pace?.heard(event.assistantMessageEvent);
+          if (event.assistantMessageEvent) {
+            pace?.heard(event.assistantMessageEvent);
+            if (thoughtLeftItsBlock(event.message.content, event.assistantMessageEvent))
+              callWrittenInThought?.();
+          }
         if (event.type === "message_end" && event.message.role === "assistant")
           pace?.messageEnded();
         if (event.type === "message_start") answerSaid = false;

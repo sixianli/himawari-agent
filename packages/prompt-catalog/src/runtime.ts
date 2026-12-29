@@ -320,7 +320,21 @@ export const THINKING_STOPPED = templatePrompt({
   output: "free-text",
   segments: [
     text(
-      "你已经为这一步想了一会儿，用户还在等。这一次不再接着想，照下面已经想到的往下走：能答就答，拿不准的地方直说拿不准；要动手或要查，就先用一句话说你去做什么，再调工具。不提自己停下来过。下面是你刚才想到一半的内容，还没有交给用户，接着用，不要复述：\n",
+      "你已经为这一步想了一会儿，用户还在等。这一次不再接着想，照下面已经想到的往下走：能答就答，拿不准的地方直说拿不准；要动手或要查，就先用一句话说你去做什么，再调工具。想到要查、要做但还没真的调过工具的，都还没有查、没有做，不说成查过、做过或没查到。不提自己停下来过。下面是你刚才想到一半的内容，还没有交给用户，接着用，不要复述：\n",
+    ),
+    slot("thought"),
+  ],
+});
+
+export const CALL_WRITTEN_IN_THOUGHT = templatePrompt({
+  id: "chat.call-written-in-thought",
+  purpose: "模型把工具调用写进思考里、没有发出去时停下来，带上写错之前想到的，让它真的去调",
+  usedBy: ["packages/runtime-pi/src/interrupted-draft.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  segments: [
+    text(
+      "你刚才把工具调用写进了思考里，没有发出去，所以这一次想到要查、要做的都还没有查、没有做。这一次不再接着想：要用工具就现在真的调用，用户在等的话先用一句话说你去做什么；不用工具就直接答。没真的调过工具的，不说成查过、做过或没查到。不提这次没发出去。下面是你写错之前想到的，还没有交给用户，接着用，不要复述：\n",
     ),
     slot("thought"),
   ],
