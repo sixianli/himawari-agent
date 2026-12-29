@@ -45,6 +45,7 @@ import {
   PiModelTransport,
   type PiModelTransportOptions,
   PiPhoneTalk,
+  type PiPhoneTalkOptions,
   ProtectedPiModelPayloadBoundary,
 } from "@himawari-agent/runtime-pi";
 import { FILE_LABEL_OUTPUT_TOKENS_PER_FILE } from "./production-file-labels.js";
@@ -64,6 +65,7 @@ export type AuxiliaryTextRequest = Pick<
 
 const JUDGMENT_PURPOSE = "judgment" satisfies ModelUsagePurpose;
 const VOICE_TALK_PURPOSE = "other" satisfies ModelUsagePurpose;
+const PHONE_PURPOSE = "phone-call" satisfies ModelUsagePurpose;
 
 const UNMETERED_PERMIT = Object.freeze({
   assertActive: async () => undefined,
@@ -167,6 +169,12 @@ export interface ProductionModelComposition {
   ): JudgmentPort;
   voiceTalk?(modelRef: string): PhoneTalkModelPort;
   thoughtTalk?(modelRef: string): PhoneTalkModelPort;
+  phoneTalk?(
+    settings: Pick<
+      PiPhoneTalkOptions,
+      "modelRef" | "maxOutputTokens" | "timeoutMs" | "asksAgainAfterMs"
+    >,
+  ): PhoneTalkModelPort;
   readonly piModels: PiModelBindingPort;
   readonly transport: PiModelTransport;
   readonly payloadBoundary: ProtectedPiModelPayloadBoundary;
@@ -722,11 +730,29 @@ export function createProductionModelComposition(
       onUsage: recordUsage(JUDGMENT_PURPOSE, JUDGMENT_PURPOSE),
     });
 
+  const phoneTalk: NonNullable<ProductionModelComposition["phoneTalk"]> = (settings) =>
+    new PiPhoneTalk({
+      ...settings,
+      binding: () => piModels.resolve(settings.modelRef),
+      egress: options.egress,
+      egressContext: {
+        ownerId: options.ownerId,
+        agentId: options.agentId,
+        threadId: null,
+        source: "background",
+        purpose: PHONE_PURPOSE,
+      },
+      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
+      onUsage: recordUsage(PHONE_PURPOSE, PHONE_PURPOSE),
+    });
+
   return Object.freeze({
     model,
     judge,
     voiceTalk,
     thoughtTalk,
+    phoneTalk,
     piModels,
     transport,
     payloadBoundary,

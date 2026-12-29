@@ -598,6 +598,16 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let phoneCardRunId = "run:own:demo-phone-card"
+
+    public static func phoneCard() -> DemoChatState {
+        osaka(
+            messages: [message("m1", 1, role: "owner", runId: phoneCardRunId, at: todayAt(18, 2))],
+            runs: [.waiting(phoneCardRunId, for: "m1")],
+            texts: ["text:m1": "帮我订鮨みなと，周六晚上，两个人，七点左右"]
+        )
+    }
+
     public static let bookingRunId = "run:own:demo-booking"
 
     public static func booking() -> DemoChatState {

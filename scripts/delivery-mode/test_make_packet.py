@@ -1525,6 +1525,39 @@ class DerivedExpectationsTest(RenderedPacket):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_VOICE_CALL_TARGET_INVALID'):
                 packet_maker.voice_call_target(candidate)
 
+    PHONE_TARGET = {'number': '+815012345678', 'country': 'JP', 'timeZone': 'Asia/Tokyo', 'rates': {'FIXED_LINE': {'yenHundredths': 1056, 'everySeconds': 180}}, 'mostYenAMonth': 1500, 'mostMinutesACall': 10, 'lateByMostMinutes': 60, 'talkModelRef': 'magpie:some/talker', 'translateModelRef': 'magpie:some/talker'}
+
+    def test_a_phone_target_adds_the_line_the_machine_and_the_line_key(self):
+        phone, secrets = packet_maker.phone_target(self.PHONE_TARGET)
+        scripts = HERE.parents[1] / 'scripts'
+        front = json.loads((scripts / 'phone-front/phone-front.json').read_text())
+        line = json.loads((scripts / 'phone-line/phone-line.json').read_text())
+        self.assertEqual({key: phone[key] for key in self.PHONE_TARGET}, self.PHONE_TARGET)
+        self.assertEqual(phone['line'], {'url': 'http://127.0.0.1:' + str(line['port']), 'user': line['user'], 'secretRef': 'phone-line', 'endpoint': 'PJSIP/{number}@line', 'ringSeconds': line['ringSeconds'], 'incomingApp': line['incoming']['app']})
+        self.assertEqual({key: phone['front'][key] for key in ('app', 'className', 'method', 'waitSeconds')}, {'app': front['app'], 'className': 'PhoneFront', 'method': 'serve', 'waitSeconds': front['waitForGpuSeconds']})
+        self.assertEqual([machine['gpu'] for machine in phone['front']['machines']], ['L4', 'A10G'])
+        self.assertEqual(secrets, [{'ref': 'phone-line', 'version': 'v1', 'purpose': 'phone-line', 'scope': 'agent'}])
+        packet = self.render(
+            TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(None, phone=self.PHONE_TARGET),
+            TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(None, phone=self.PHONE_TARGET),
+        )
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        switched = static_root_configuration(packet)(copy.deepcopy(original))
+        self.assertEqual(switched['runPolicy']['phone'], phone)
+        self.assertEqual([entry for entry in switched['secretReferences'] if entry not in original.get('secretReferences', [])], secrets)
+        self.assert_maintenance_fixtures_pass(packet)
+        self.assertNotIn('phone', static_root_configuration(self.render())(copy.deepcopy(original))['runPolicy'])
+
+    def test_a_phone_target_outside_the_supported_shape_is_refused(self):
+        self.assertEqual(packet_maker.phone_target(None), (None, []))
+        valid = self.PHONE_TARGET
+        missing_rates = {key: value for key, value in valid.items() if key != 'rates'}
+        for candidate in ({**valid, 'number': '05012345678'}, {**valid, 'rates': {}}, {**valid, 'rates': {'FIXED_LINE': {'yenHundredths': 0, 'everySeconds': 180}}}, {**valid, 'mostYenAMonth': True}, {**valid, 'password': 'x'}, missing_rates, 'phone', []):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PHONE_TARGET_INVALID'):
+                packet_maker.phone_target(candidate)
+        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PHONE_CALL_LONGER_THAN_THE_MACHINE_STAYS'):
+            packet_maker.phone_target({**valid, 'mostMinutesACall': 15})
+
     def test_p3_1_an_embedding_target_outside_the_local_policy_is_refused(self):
         valid = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'v', 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'a' * 64}
         self.assertEqual(packet_maker.embedding_target(None), 'null')

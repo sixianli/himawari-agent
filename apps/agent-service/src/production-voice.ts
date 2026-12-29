@@ -132,6 +132,7 @@ export interface ProductionVoiceOptions {
   readonly onPhoneCondition?: ProductionVoiceCallsOptions["onPhoneCondition"];
   readonly soul?: () => Promise<string | undefined>;
   readonly host?: VoiceFrontHostPort;
+  readonly frontLines?: VoiceFrontLines;
 }
 
 export interface ProductionVoice {
@@ -165,7 +166,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
   const { talkModelRef } = voice;
   const talk = talkModelRef === undefined ? undefined : options.voiceTalk?.(talkModelRef);
   if (talkModelRef !== undefined && !talk) throw new Error("VOICE_CALL_TALK_REQUIRED");
-  const lines = new VoiceFrontLines();
+  const lines = options.frontLines ?? new VoiceFrontLines();
   const front = [VOICE_FRONT_NAME, VOICE_FRONT_HANDS_OVER, VOICE_FRONT_NEVER_CLAIMS].map(
     ({ text }) => text,
   );

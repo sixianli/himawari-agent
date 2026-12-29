@@ -123,6 +123,16 @@ export interface BackgroundWorkActivityRegistration extends PairedDeviceScope {
   readonly updatedAt: string;
 }
 
+export interface PhoneCallActivityRegistration extends PairedDeviceScope {
+  readonly deviceId: string;
+  readonly callId: string;
+  readonly token: string;
+  readonly environment: ApplePushEnvironment;
+  readonly topic: string;
+  readonly locale: WebPushLocale;
+  readonly updatedAt: string;
+}
+
 export interface NotificationActionTokenInput {
   readonly tokenHash: string;
   readonly action: NotificationAction;
@@ -274,6 +284,11 @@ export interface ApplePushStorePort {
       readonly pushedAt: string;
     },
   ): Promise<void>;
+  savePhoneActivity(input: PhoneCallActivityRegistration): Promise<void>;
+  removePhoneActivity(
+    input: PairedDeviceScope & { readonly deviceId: string; readonly callId: string },
+  ): Promise<boolean>;
+  listPhoneActivities(input: PairedDeviceScope): Promise<readonly PhoneCallActivityRegistration[]>;
   prune(
     input: PairedDeviceScope & { readonly expiredBefore: string; readonly limit: number },
   ): Promise<number>;

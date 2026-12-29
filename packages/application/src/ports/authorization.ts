@@ -262,6 +262,7 @@ export interface ApprovalDisplay {
   readonly macChrome?: ApprovalMacChrome;
   readonly card?: ApprovalCard;
   readonly purchase?: ApprovalPurchase;
+  readonly phoneCallId?: string;
 }
 
 export type ApprovalDisplayInput = Omit<ApprovalDisplay, "askedBecause">;

@@ -337,6 +337,7 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                       : null,
                   }
                 : null,
+              phoneCallId: approval.display.phoneCallId ?? null,
               handOver: approval.display.handOver
                 ? {
                     browser: approval.display.handOver.browser,

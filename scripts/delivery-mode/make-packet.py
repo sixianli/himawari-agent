@@ -443,6 +443,42 @@ def voice_call_target(target):
     return voice_call, [{**host['secret'], 'purpose': VOICE_CALL_SECRET_PURPOSE, 'scope': VOICE_CALL_SECRET_SCOPE}]
 
 
+PHONE_TARGET_SHAPE = {
+    'number': lambda value: isinstance(value, str) and re.fullmatch(r'\+[1-9][0-9]{6,14}', value),
+    'country': lambda value: isinstance(value, str) and re.fullmatch(r'[A-Z]{2}', value),
+    'timeZone': lambda value: isinstance(value, str) and re.fullmatch(r'[A-Za-z_]+(?:/[A-Za-z_+-]+)+', value),
+    'rates': lambda value: isinstance(value, dict) and bool(value) and all(
+        isinstance(rate, dict) and set(rate) == {'yenHundredths', 'everySeconds'} and all(type(amount) is int and amount > 0 for amount in rate.values()) for rate in value.values()
+    ),
+    'mostYenAMonth': lambda value: type(value) is int and value > 0,
+    'mostMinutesACall': lambda value: type(value) is int and value > 0,
+    'lateByMostMinutes': lambda value: type(value) is int and value > 0,
+    'talkModelRef': lambda value: isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}', value),
+    'translateModelRef': lambda value: isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}', value),
+}
+PHONE_SECRET_PURPOSE = 'phone-line'
+PHONE_SECRET_SCOPE = 'agent'
+PHONE_FRONT_SETTINGS = REPO / 'scripts/phone-front/phone-front.json'
+PHONE_LINE_SETTINGS = REPO / 'scripts/phone-line/phone-line.json'
+
+
+def phone_target(target):
+    if target is None:
+        return None, []
+    if not isinstance(target, dict) or set(target) != set(PHONE_TARGET_SHAPE) or not all(accept(target[key]) for key, accept in PHONE_TARGET_SHAPE.items()):
+        refuse('PACKET_PHONE_TARGET_INVALID', target)
+    front, line = json.loads(PHONE_FRONT_SETTINGS.read_text()), json.loads(PHONE_LINE_SETTINGS.read_text())
+    if target['mostMinutesACall'] * 60 >= front['callSeconds']:
+        refuse('PACKET_PHONE_CALL_LONGER_THAN_THE_MACHINE_STAYS', target['mostMinutesACall'])
+    machine = {'cpu': front['cpu'], 'memoryMiB': front['memoryMiB'], 'regionMultiplier': 1, 'idleSeconds': front['scaledownSeconds']}
+    phone = {
+        **target,
+        'line': {'url': 'http://127.0.0.1:' + str(line['port']), 'user': line['user'], 'secretRef': line['secret']['ref'], 'endpoint': line['endpoint'], 'ringSeconds': line['ringSeconds'], 'incomingApp': line['incoming']['app']},
+        'front': {'app': front['app'], **front['host'], 'waitSeconds': front['waitForGpuSeconds'], 'machines': [{'gpu': price.removeprefix('gpu_hour_cost_').upper(), **machine} for price in front['gpu'].values()]},
+    }
+    return phone, [{**line['secret'], 'purpose': PHONE_SECRET_PURPOSE, 'scope': PHONE_SECRET_SCOPE}]
+
+
 BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'slowAfterMs', 'reopenAfterMs', 'giveUpAfterMs', 'publicKeepDays', 'refusalKeepHours', 'handOver'}
 BROWSER_HAND_OVER_KEYS = {'controlSeconds', 'warnSeconds'}
 COMPUTERS_SETTINGS = REPO / 'scripts/operations/computers/settings.json'
@@ -531,8 +567,8 @@ def projects_github_target(target):
     return {'secretRef': secret['ref'], 'appId': target['appId']}, [{'ref': secret['ref'], 'version': secret['version'], 'purpose': PROJECTS_GITHUB_SECRET_PURPOSE, 'scope': PROJECTS_GITHUB_SECRET_SCOPE}]
 
 
-def secret_references_target(app_connections, apple_push=None, projects_github=None, voice_call=None):
-    secrets = app_connections_target(app_connections)[1] + apple_push_target(apple_push)[1] + projects_github_target(projects_github)[1] + voice_call_target(voice_call)[1]
+def secret_references_target(app_connections, apple_push=None, projects_github=None, voice_call=None, phone=None):
+    secrets = app_connections_target(app_connections)[1] + apple_push_target(apple_push)[1] + projects_github_target(projects_github)[1] + voice_call_target(voice_call)[1] + phone_target(phone)[1]
     if len({secret['ref'] for secret in secrets}) != len(secrets):
         refuse('PACKET_SECRET_REFERENCE_DUPLICATE', secrets)
     return json.dumps(secrets, separators=(',', ':'), ensure_ascii=False)
@@ -633,7 +669,7 @@ def project_pace_target(target):
     return dict(target)
 
 
-def run_policy_target(target, app_connections=None, apple_push=None, operator=None, mailbox=None, judgments=None, projects_github=None, run_endings=None, project_pace=None):
+def run_policy_target(target, app_connections=None, apple_push=None, operator=None, mailbox=None, judgments=None, projects_github=None, run_endings=None, project_pace=None, phone=None):
     optional = {
         'appConnections': app_connections_target(app_connections)[0],
         'applePush': apple_push_target(apple_push)[0],
@@ -643,6 +679,7 @@ def run_policy_target(target, app_connections=None, apple_push=None, operator=No
         'projectsGithub': projects_github_target(projects_github)[0],
         'runEndings': run_endings_target(run_endings),
         'projectPace': project_pace_target(project_pace),
+        'phone': phone_target(phone)[0],
     }
     additions = {**computers_target(target), **{key: value for key, value in optional.items() if value is not None}}
     return json.dumps(additions, separators=(',', ':'), ensure_ascii=False)
@@ -738,8 +775,8 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_EMBEDDING_JSON': embedding_target(targets.get('embedding')),
         'TARGET_SPEECH_JSON': speech_target(targets.get('speech')),
         'TARGET_VOICE_CALL_JSON': json.dumps(voice_call_target(targets.get('voiceCall'))[0], separators=(',', ':'), ensure_ascii=False),
-        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments'), targets.get('projectsGithub'), targets.get('runEndings'), targets.get('projectPace')),
-        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub'), targets.get('voiceCall')),
+        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments'), targets.get('projectsGithub'), targets.get('runEndings'), targets.get('projectPace'), targets.get('phone')),
+        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub'), targets.get('voiceCall'), targets.get('phone')),
         'TARGET_HTTP_SOCKET_JSON': json.dumps((instance.get('door') or {}).get('socket')),
         'TARGET_RUNTIME_DIRECTORY_JSON': json.dumps('/var/lib/himawari/state/runtime/' + label + '-' + date.replace('-', '') if (instance.get('door') or {}).get('socket') else None),
         'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance),

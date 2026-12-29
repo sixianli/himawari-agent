@@ -443,6 +443,7 @@ export interface RunPolicyConfiguration {
   readonly proactive?: ProactiveConfiguration;
   readonly appConnections?: readonly AppConnectionConfiguration[];
   readonly mailbox?: MailboxConfiguration;
+  readonly phone?: PhoneConfiguration;
   readonly coding?: CodingRouteConfiguration;
   readonly publicSearch?: PublicSearchRouteConfiguration;
   readonly publicFetch?: PublicFetchRouteConfiguration;
@@ -562,6 +563,41 @@ export interface SpeechConfiguration {
   readonly maximumCharacters: number;
 }
 
+export interface PhoneConfiguration {
+  readonly number: string;
+  readonly country: string;
+  readonly timeZone: string;
+  readonly rates: Readonly<
+    Record<string, { readonly yenHundredths: number; readonly everySeconds: number }>
+  >;
+  readonly mostYenAMonth: number;
+  readonly mostMinutesACall: number;
+  readonly lateByMostMinutes: number;
+  readonly talkModelRef: string;
+  readonly translateModelRef: string;
+  readonly line: {
+    readonly url: string;
+    readonly user: string;
+    readonly secretRef: string;
+    readonly endpoint: string;
+    readonly ringSeconds: number;
+    readonly incomingApp: string;
+  };
+  readonly front: {
+    readonly app: string;
+    readonly className: string;
+    readonly method: string;
+    readonly waitSeconds: number;
+    readonly machines: readonly {
+      readonly gpu: string;
+      readonly cpu: number;
+      readonly memoryMiB: number;
+      readonly regionMultiplier: number;
+      readonly idleSeconds: number;
+    }[];
+  };
+}
+
 export interface VoiceCallConfiguration {
   readonly host: {
     readonly app: string;
@@ -597,6 +633,7 @@ export interface ProductConfiguration {
   readonly identity?: IdentityConfiguration;
   readonly speech?: SpeechConfiguration;
   readonly voiceCall?: VoiceCallConfiguration;
+
   readonly modelDescriptors: readonly ConfiguredModelDescriptor[];
   readonly memory: ConfiguredMemoryDescriptor;
   readonly repositoryAllowlistRefs: readonly string[];

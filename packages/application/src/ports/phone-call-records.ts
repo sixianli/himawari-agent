@@ -22,6 +22,17 @@ export interface PhoneCallRecord {
   readonly createdAt: string;
 }
 
+export interface PhoneCardRecord {
+  readonly id: string;
+  readonly contentRef: string;
+  readonly revision: number;
+}
+
+export interface PhoneYen {
+  readonly spentHundredths: number;
+  readonly heldHundredths: number;
+}
+
 export interface PhoneShopRefusingAi {
   readonly number: string;
   readonly shop: string;
@@ -40,6 +51,7 @@ export interface PhoneCallStorePort {
     input: OneCall & {
       readonly threadId: string | null;
       readonly direction: PhoneCallDirection;
+      readonly number: string | null;
       readonly contentRef: string;
       readonly progress: Exclude<PhoneCallProgress, { readonly kind: "over" }>;
       readonly triesAllowed: number;
@@ -48,6 +60,9 @@ export interface PhoneCallStorePort {
     },
   ): Promise<PhoneCallRecord>;
   read(input: OneCall): Promise<PhoneCallRecord | undefined>;
+  lastPlacedTo(
+    input: OwnerRuleScope & { readonly number: string },
+  ): Promise<PhoneCallRecord | undefined>;
   list(
     input: OwnerRuleScope & {
       readonly before: { readonly createdAt: string; readonly id: string } | null;
@@ -80,7 +95,18 @@ export interface PhoneCallStorePort {
   markTold(input: OneCall & { readonly now: string }): Promise<void>;
   yenHundredthsBetween(
     input: OwnerRuleScope & { readonly from: string; readonly to: string },
-  ): Promise<number>;
+  ): Promise<PhoneYen>;
+  keepCard(
+    input: OneCall & { readonly contentRef: string; readonly askedUntil: string },
+  ): Promise<PhoneCardRecord>;
+  card(input: OneCall): Promise<PhoneCardRecord | undefined>;
+  changeCard(
+    input: OneCall & { readonly revision: number; readonly contentRef: string },
+  ): Promise<PhoneCardRecord | undefined>;
+  dropCard(input: OneCall): Promise<PhoneCardRecord | undefined>;
+  listCardsAskedUntil(
+    input: OwnerRuleScope & { readonly before: string; readonly limit: number },
+  ): Promise<readonly PhoneCardRecord[]>;
   shopRefusedAi(
     input: OwnerRuleScope & {
       readonly number: string;

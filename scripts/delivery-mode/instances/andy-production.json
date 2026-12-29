@@ -102,6 +102,21 @@
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 900,
         "timeoutMs": 8000
+      },
+      "phoneAgreement": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 8000
+      },
+      "phoneFacts": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 8000
+      },
+      "phoneConfirmation": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 8000
       }
     },
     "voiceCall": {

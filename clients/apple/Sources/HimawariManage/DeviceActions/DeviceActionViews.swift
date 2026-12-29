@@ -9,6 +9,7 @@ import SwiftUI
 struct ApprovalCard: View {
     var place = ConsentPlace.page
     let approval: PendingApproval
+    var phoneCards: PhoneCards? = nil
     let allowanceDays: Int?
     let busy: Bool
     let notice: String?
@@ -42,7 +43,7 @@ struct ApprovalCard: View {
             .buttonStyle(.pressable)
             .accessibilityHint(Text(L.text("approval.open")))
         } extra: {
-            if let card = approval.display?.card { ApprovalCardFacts(card: card, showsWarnings: approval.display?.purchase == nil) }
+            ApprovalFacts(approval: approval, phoneCards: phoneCards)
             PaymentPageButton(approval: approval) {}
             if approval.changesFile, let heldFiles {
                 HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
@@ -346,7 +347,7 @@ public struct ApprovalsView: View {
                     } else if let macChrome = approval.display?.macChrome {
                         MacChromeCard(model: model, approval: approval, macChrome: macChrome)
                     } else {
-                        ApprovalCard(approval: approval, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, open: { open(approval) }) { approved, allowFor in
+                        ApprovalCard(approval: approval, phoneCards: model.phoneCards, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, open: { open(approval) }) { approved, allowFor in
                             Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
                         }
                     }
@@ -446,6 +447,7 @@ public struct InlineApprovalCard: View {
     let openSignIn: ((PendingApproval) -> Void)?
     @State private var detail: PendingApproval?
     @Environment(\.openBrowserLive) private var openBrowserLive
+    @Environment(\.openPhoneCall) private var openPhoneCall
 
     public init(model: DeviceActionsModel, runId: String, openList: @escaping () -> Void, openSignIn: ((PendingApproval) -> Void)?) {
         self.model = model
@@ -493,12 +495,17 @@ public struct InlineApprovalCard: View {
             ApprovalCard(
                 place: .chat,
                 approval: approval,
+                phoneCards: model.phoneCards,
                 allowanceDays: model.allowanceDays,
                 busy: model.busy.contains(approval.id),
                 notice: model.notices[approval.id]?.text,
                 open: { detail = approval }
             ) { approved, allowFor in
-                Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
+                let calling = approved ? model.phoneCards?.callingNow(approval.display?.phoneCallId) : nil
+                Task {
+                    let taken = await model.respond(approval, approved: approved, allowFor: allowFor)
+                    if taken, let calling { openPhoneCall?(calling) }
+                }
             }
         }
     }
@@ -550,6 +557,7 @@ public struct ApprovalDetailView: View {
     let back: () -> Void
     @State private var allowFor: ApprovalAllowFor = .once
     @Environment(\.openBrowserLive) private var openBrowserLive
+    @Environment(\.openPhoneCall) private var openPhoneCall
     @Environment(\.heldFileStore) private var heldFiles
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -576,7 +584,7 @@ public struct ApprovalDetailView: View {
                     }
                 }
                 if let purchase = approval.display?.purchase { PaymentHeadline(purchase: purchase, notices: []) }
-                if let card = approval.display?.card { ApprovalCardFacts(card: card, showsWarnings: approval.display?.purchase == nil) }
+                ApprovalFacts(approval: approval, phoneCards: approval.status == ApprovalStatus.pending.rawValue ? model.phoneCards : nil)
                 if model.pending.contains(where: { $0.id == approval.id }) { PaymentPageButton(approval: approval, leave: back) }
                 if approval.changesFile, let heldFiles {
                     HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
@@ -700,8 +708,12 @@ public struct ApprovalDetailView: View {
     }
 
     private func decide(_ approved: Bool) {
+        let calling = approved ? model.phoneCards?.callingNow(approval.display?.phoneCallId) : nil
         Task {
-            if await model.respond(approval, approved: approved, allowFor: approved ? allowFor : .once) { back() }
+            if await model.respond(approval, approved: approved, allowFor: approved ? allowFor : .once) {
+                back()
+                if let calling { openPhoneCall?(calling) }
+            }
         }
     }
 }

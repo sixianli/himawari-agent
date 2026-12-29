@@ -32,6 +32,7 @@ public struct MainChatPane: View {
         Group {
             if let mainThreadId = lookup.threadId {
                 MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors, browserSignIn: $browserSignIn)
+                    .opensPhoneCalls(.through(model))
             } else {
                 MainThreadConnecting()
             }

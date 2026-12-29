@@ -28,6 +28,7 @@ const PURPOSES: Readonly<Record<string, string>> = {
   "cache-keepalive": "续缓存",
   project: "做项目",
   judgment: "判断",
+  "phone-call": "打电话",
   other: "其他",
 };
 

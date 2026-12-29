@@ -96,6 +96,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case pencil
     case pencilPlus = "pencil-plus"
     case phone
+    case phoneOff = "phone-off"
     case photo
     case photoLarge = "photo-large"
     case plane
@@ -126,6 +127,8 @@ public enum IconName: String, CaseIterable, Sendable {
     case trash
     case user
     case users
+    case volume
+    case volumeOff = "volume-off"
     case walk
     case waveform
     case working
@@ -239,6 +242,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .pencil: "pencil"
         case .pencilPlus: "pencil.line"
         case .phone: "phone"
+        case .phoneOff: "phone.down"
         case .photo: "photo"
         case .photoLarge: "photo"
         case .plane: "airplane"
@@ -269,6 +273,8 @@ public enum IconName: String, CaseIterable, Sendable {
         case .trash: "trash"
         case .user: "person"
         case .users: "person.2"
+        case .volume: "speaker.wave.2"
+        case .volumeOff: "speaker.slash"
         case .walk: "figure.walk"
         case .waveform: "waveform"
         case .working: "ellipsis"

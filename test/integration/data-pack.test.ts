@@ -383,20 +383,34 @@ describe("全部导出的压缩包", () => {
       callAt: "2026-12-21T06:00:00.000Z",
       papers: { plan: { ...plan, purpose: "问停车" }, tries: [] },
     });
+    await seedPhoneCall(side, {
+      id: "call-3",
+      createdAt: "2026-12-22T01:00:00.000Z",
+      papers: {
+        number: null,
+        shop: null,
+        earlierCallId: null,
+        talkedFor: 12,
+        outcome: "left_message",
+        said: [{ speaker: "shop", words: "またお電話します。" }],
+      },
+    });
     side.database
       .prepare("INSERT INTO phone_shops_refusing_ai VALUES (?, ?, '+81300000000', '床屋', ?)")
       .run(side.ownerId, side.agentId, "2026-12-19T01:00:00.000Z");
     const { summary, files, text } = await pack(side);
     expect(summary).toMatchObject({ withheld: 1, leftOut: 0 });
     const calls = text("做过的事/打过的电话.md");
-    expect(calls).toContain("共 2 通");
+    expect(calls).toContain("共 3 通");
+    expect(calls).toContain("## 来电：没显示号码");
+    expect(calls).toContain("对方：またお電話します。");
     expect(calls.indexOf("定在 2026-12-21 06:00 打")).toBeLessThan(calls.indexOf("占线"));
     expect(calls.indexOf("占线")).toBeLessThan(calls.indexOf("店家确认订好了"));
     expect(calls).toContain("店家：承りました。");
     expect(calls).toContain("话费 11 日元");
     expect(calls).toContain("- 床屋，+81300000000");
     expect(text("打开看.html")).toContain("鮨みなと");
-    expect(text("做过的事/data/phone-calls.jsonl").trim().split("\n")).toHaveLength(2);
+    expect(text("做过的事/data/phone-calls.jsonl").trim().split("\n")).toHaveLength(3);
     for (const content of files.values())
       expect(new TextDecoder().decode(content)).not.toContain(SECRET_API_KEY);
   });

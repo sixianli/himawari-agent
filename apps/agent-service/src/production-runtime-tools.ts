@@ -634,6 +634,8 @@ function phoneCallApproval(access: PhoneCallAccess): OwnerScopeIntentExtras {
         MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
       origin: null,
+      card: access.card,
+      phoneCallId: access.callId,
     }),
   };
 }
