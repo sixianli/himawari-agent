@@ -2028,7 +2028,8 @@
     "52408706441",
     "52409614899",
     "52411082722",
-    "52413396542"
+    "52413396542",
+    "52415712280"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -3830,8 +3831,8 @@
           "ui:HimawariUITests/SettingsPagesTests/testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone",
           "ui:HimawariUITests/WaitBudgetTests/testAStalledMachineAtMostDoublesTheWait"
         ],
-        "state": "running",
-        "run": "52415712280",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
