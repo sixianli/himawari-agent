@@ -153,8 +153,10 @@ flowchart LR
 
 ## 没查清的
 
-- 从苹果“密码”里选的时候，苹果会不会告诉 App 选中的是哪个网站的密码。不会的话，规格里答应的“网站对不上”警告做不成。编码时在真机上试。
-- 先停一下会误停多少条，上线前数过才知道。
+两条都查清了（2026-12-30）：
+
+- **从苹果“密码”里选的时候，苹果不告诉 App 选中的是哪个网站的密码。** 苹果的文档里，自动填充只按输入框的种类把字填进去（[输入框怎么接自动填充](https://developer.apple.com/documentation/security/enabling-password-autofill-on-a-text-input-view)）；App 主动去要时，拿到的 [ASPasswordCredential](https://developer.apple.com/documentation/authenticationservices/aspasswordcredential)（苹果交给 App 的一份账号密码）也只有 `user` 和 `password` 两项，没有网站。这是照文档查的，没在真机上试。所以“网站对不上”的警告做不成，已从[苹果设备规格](../execution/specs/2026-11-11-apple-device-body-design.md)里去掉。代替它的是：卡上的网站由程序填，写明这个密码会填进哪里；存的时候也记在这个网站名下。选错了别家的密码，程序认不出来，要靠你看一眼。
+- **先停一下在生产上会误停多少条。** 上线前只读数过：389 条消息里会停 1 条，没到百分之一，规则不收窄。
 
 <a id="options"></a>
 
