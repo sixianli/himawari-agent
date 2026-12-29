@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { PictureGlanceRequest } from "@himawari-agent/application/runtime-port";
 import {
+  PICTURE_DESCRIBE,
   PICTURE_EYE,
   PICTURE_THINK,
   promptCatalogEntries,
@@ -222,7 +223,7 @@ describe("the eye looks at what the phone shows", () => {
 
   it("has its words listed for the developer pages and known as our own when sensitive text is masked", () => {
     const listed = promptCatalogEntries().map(({ id }) => id);
-    for (const { id, text } of [PICTURE_EYE, PICTURE_THINK]) {
+    for (const { id, text } of [PICTURE_EYE, PICTURE_THINK, PICTURE_DESCRIBE]) {
       expect(listed).toContain(id);
       expect(TRUSTED_PROMPT_TEXTS).toContain(text);
     }

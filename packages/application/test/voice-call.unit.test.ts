@@ -4,6 +4,9 @@ import type {
   VoiceFrontHandlers,
   VoicePhone,
   VoicePhoneMessage,
+  VoiceSightLook,
+  VoiceSightPort,
+  VoiceSightQuestion,
   VoiceTurnJudgePort,
   VoiceTurnMeaning,
 } from "../src/index.js";
@@ -83,11 +86,15 @@ class HandClock {
 
 type Turn = Parameters<VoiceTurnJudgePort["meaning"]>[0];
 
-function setup(judge: (turn: Turn) => Promise<VoiceTurnMeaning> = async () => "only_chat") {
+function setup(
+  judge: (turn: Turn) => Promise<VoiceTurnMeaning> = async () => "only_chat",
+  sight?: VoiceSightPort,
+) {
   const clock = new HandClock();
   const log: string[] = [];
   const phoneGot: VoicePhoneMessage[] = [];
   const asked: { text: string; alsoHeard: readonly string[]; claimed: string | null }[] = [];
+  const seenByBrain: (string | null)[] = [];
   const exchanges: { owner: string; reply: string | null }[] = [];
   const replies: { text: string; cut: boolean }[] = [];
   const stoppedReading: { messageId: string; lastWords: string }[] = [];
@@ -126,7 +133,8 @@ function setup(judge: (turn: Turn) => Promise<VoiceTurnMeaning> = async () => "o
       },
     },
     brain: {
-      async ask({ owner, frontClaimed }) {
+      async ask({ owner, frontClaimed, seen }) {
+        seenByBrain.push(seen);
         asked.push({ ...owner, claimed: frontClaimed });
         return { messageId: `m${asked.length}`, runId: `r${asked.length}` };
       },
@@ -147,6 +155,7 @@ function setup(judge: (turn: Turn) => Promise<VoiceTurnMeaning> = async () => "o
       },
       stoppedReading: async (input) => void stoppedReading.push(input),
     },
+    ...(sight ? { sight } : {}),
     onFailure: (stage) => failures.push(stage),
   });
   call.start();
@@ -156,6 +165,7 @@ function setup(judge: (turn: Turn) => Promise<VoiceTurnMeaning> = async () => "o
     log,
     phoneGot,
     asked,
+    seenByBrain,
     exchanges,
     replies,
     stoppedReading,
@@ -462,6 +472,138 @@ describe("while the call is live", () => {
     news({ type: "asks", approvalId: "a1", title: "发消息给田中" });
 
     expect(log).toEqual(["asks:发消息给田中"]);
+  });
+});
+
+function sightThat(look: VoiceSightLook | null) {
+  const questions: VoiceSightQuestion[] = [];
+  let finish: () => void = () => undefined;
+  const done = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const sight: VoiceSightPort = {
+    look(question) {
+      questions.push(question);
+      return look && done.then(() => look);
+    },
+    stop: () => void questions.push({ owner: { text: "stopped", alsoHeard: [] }, before: [] }),
+  };
+  return { sight, questions, finish };
+}
+
+describe("while the owner is showing something", () => {
+  it("[ADR-0401-D5] looks the moment the sentence ends, and says the answer once it is in the chat", async () => {
+    const { sight, questions, finish } = sightThat({
+      kind: "answered",
+      text: Promise.resolve("每天三次。"),
+    });
+    const { call, clock, asked, exchanges, replies, front, log } = setup(
+      async () => "hand_over",
+      sight,
+    );
+    front().onReady();
+    call.micSound(new Uint8Array(32_000));
+    call.phoneHeard({ fromMs: 0, toMs: 900, text: "这个药一天几次", final: true });
+    call.phoneSettled(1000);
+    front().onEvent({ type: "heard", text: "这个要一天几次" });
+
+    expect(questions).toEqual([
+      { owner: { text: "这个药一天几次", alsoHeard: ["这个要一天几次"] }, before: [] },
+    ]);
+
+    front().onEvent({ type: "reply_started", reads: null });
+    front().onEvent({ type: "reply_done", text: "我看看。", cut: false });
+    front().onEvent({ type: "handed_over", text: "这个药一天几次" });
+    finish();
+    await clock.settle();
+
+    expect(log).toEqual(["answer:done:每天三次。"]);
+    expect(exchanges).toEqual([{ owner: "这个药一天几次", reply: "每天三次。" }]);
+    expect(replies).toEqual([{ text: "我看看。", cut: false }]);
+    expect(asked).toEqual([]);
+  });
+
+  it("[ADR-0401-D5] gives the main conversation the words and what was seen when something must be done", async () => {
+    const { sight, finish } = sightThat({
+      kind: "act",
+      seen: Promise.resolve("单子上是周三下午两点。"),
+    });
+    const { clock, asked, seenByBrain, exchanges, front } = setup(async () => "only_chat", sight);
+    front().onReady();
+    front().onEvent({ type: "heard", text: "把这个记到日历里" });
+    finish();
+    await clock.pass(3000);
+
+    expect(asked).toEqual([{ text: "把这个记到日历里", alsoHeard: [], claimed: null }]);
+    expect(seenByBrain).toEqual(["单子上是周三下午两点。"]);
+    expect(exchanges).toEqual([]);
+  });
+
+  it.each([
+    ["the words are about something else", { kind: "elsewhere" } as const],
+    ["nothing is being shown", null],
+  ])("[ADR-0401-D5] goes on as a call without a picture when %s", async (_why, look) => {
+    const { sight, finish } = sightThat(look);
+    const { clock, asked, seenByBrain, front } = setup(async () => "hand_over", sight);
+    front().onReady();
+    front().onEvent({ type: "heard", text: "明早七点叫我" });
+    finish();
+    await clock.pass(3000);
+
+    expect(asked.map(({ text }) => text)).toEqual(["明早七点叫我"]);
+    expect(seenByBrain).toEqual([null]);
+  });
+
+  it("[ADR-0401-D5] keeps the phone's own voice from guessing at a picture it cannot see", async () => {
+    const { sight, finish } = sightThat({ kind: "answered", text: Promise.resolve("每天三次。") });
+    const { call, clock, front, log, phoneGot, replies } = setup(async () => "only_chat", sight);
+    front().onEvent({ type: "voice", voice: "phone", why: null });
+    front().onReady();
+    call.micSound(new Uint8Array(32_000));
+    call.phoneHeard({ fromMs: 0, toMs: 900, text: "这个药一天几次", final: true });
+    call.phoneSettled(1000);
+    front().onEvent({ type: "heard", text: "这个药一天几次" });
+    front().onEvent({ type: "reply_started", reads: null });
+    front().onEvent({ type: "reply_text", text: "我看不到。" });
+    finish();
+    await clock.settle();
+    front().onEvent({ type: "reply_written" });
+    front().onEvent({ type: "reply_done", text: "我看不到。", cut: false });
+    await clock.pass(3000);
+
+    expect(phoneGot.filter(({ type }) => type === "speaking" || type === "saying")).toEqual([]);
+    expect(log).toContain("answer:done:每天三次。");
+    expect(replies).toEqual([]);
+  });
+
+  it.each([
+    ["the owner asked for quiet", "be_quiet", "先别说话"],
+    ["the words were for someone else", "not_for_you", "你把那个杯子递给我"],
+  ] as const)(
+    "[ADR-0401-D5] says nothing about the picture when %s",
+    async (_why, meaning, said) => {
+      const { sight, finish } = sightThat({
+        kind: "answered",
+        text: Promise.resolve("一只杯子。"),
+      });
+      const { clock, asked, front, log } = setup(async () => meaning, sight);
+      front().onReady();
+      front().onEvent({ type: "heard", text: said });
+      finish();
+      await clock.pass(3000);
+
+      expect(log.filter((line) => line.startsWith("answer:"))).toEqual([]);
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it("[ADR-0401-D3] stops looking when the call ends", async () => {
+    const { sight, questions } = sightThat(null);
+    const { call } = setup(async () => "only_chat", sight);
+    call.end("owner");
+    await call.finished;
+
+    expect(questions.map(({ owner }) => owner.text)).toEqual(["stopped"]);
   });
 });
 

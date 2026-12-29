@@ -1,6 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
 import {
   ApplicationPortError,
+  type CallPicture,
+  type CallView,
   type ClockPort,
   type GatewayAuthenticationContext,
   PORT_ERROR_CODES,
@@ -22,6 +24,8 @@ import {
   type VoiceFrontPort,
   type VoiceMachine,
   type VoicePhone,
+  type VoiceSightFailureStage,
+  type VoiceSightPort,
   type VoiceSpending,
   type VoiceStandIn,
   type VoiceStandIns,
@@ -41,7 +45,8 @@ export type VoiceCallsFailureStage =
   | "hear"
   | "meter"
   | "record"
-  | "brain";
+  | "brain"
+  | VoiceSightFailureStage;
 
 export interface VoiceCallPlace {
   readonly callId: string;
@@ -77,6 +82,7 @@ export interface ProductionVoiceCallsOptions {
     | ((callId: string, condition: { readonly microphone: string; readonly words: string }) => void)
     | undefined;
   readonly onReport?: ((callId: string, report: VoiceCallReport) => void) | undefined;
+  readonly sight?: (callId: string) => VoiceCallEyes;
   readonly stillAllowed: (deviceId: string) => Promise<boolean>;
   readonly onFailure: (
     stage: VoiceCallsFailureStage,
@@ -85,11 +91,17 @@ export interface ProductionVoiceCallsOptions {
   ) => void;
 }
 
+export interface VoiceCallEyes {
+  readonly view: CallView;
+  readonly sight: VoiceSightPort;
+}
+
 interface LiveCall {
   readonly place: VoiceCallPlace;
   readonly speaksItself: boolean;
   readonly creditLeft: boolean;
   standIn: VoiceStandIn | null;
+  readonly eyes: VoiceCallEyes | null;
   call: VoiceCall | null;
   line: DeviceVoiceCallLine | null;
   record: Promise<void>;
@@ -174,6 +186,27 @@ export class ProductionVoiceCalls {
     return Promise.race([this.#credit.spending(), delay(SPENDING_WAIT_MS, null)]);
   }
 
+  show(
+    from: {
+      readonly authentication: GatewayAuthenticationContext;
+      readonly deviceId: string;
+      readonly callId: string;
+    },
+    picture: CallPicture,
+  ): boolean {
+    this.#mustBeOwner(from.authentication);
+    const live = this.#live;
+    if (
+      !live?.eyes ||
+      !live.call ||
+      live.place.callId !== from.callId ||
+      live.place.deviceId !== from.deviceId
+    )
+      return false;
+    live.eyes.view.show(picture);
+    return true;
+  }
+
   async close(): Promise<void> {
     this.#closed = true;
     await this.#opening;
@@ -221,6 +254,7 @@ export class ProductionVoiceCalls {
       speaksItself,
       creditLeft,
       standIn: null,
+      eyes: this.#options.sight?.(callId) ?? null,
       call: null,
       line: null,
       record: Promise.resolve(),
@@ -270,7 +304,10 @@ export class ProductionVoiceCalls {
         } else if (frame.type === "settled") call.phoneSettled(frame.through);
         else if (frame.type === "stopped") call.phoneStopped(frame.reply, frame.playedMs);
         else if (frame.type === "played") call.phonePlayed(frame.reply, frame.playedMs);
-        else call.end(microphoneGone ? "microphone" : "owner");
+        else if (frame.type === "view") {
+          if (frame.state === "closed") live.eyes?.view.close();
+          else live.eyes?.view.unchanged();
+        } else call.end(microphoneGone ? "microphone" : "owner");
       },
       left: () => {
         if (live.line === null && !live.call) this.#over(live, "phone_gone");
@@ -293,6 +330,7 @@ export class ProductionVoiceCalls {
       brain,
       judge,
       transcript,
+      ...(live.eyes ? { sight: live.eyes.sight } : {}),
       clock: VOICE_WALL_CLOCK,
       ear,
       onFailure: (stage, error) => onFailure(stage, callId, error),
