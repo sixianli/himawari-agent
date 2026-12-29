@@ -147,6 +147,7 @@ final class AnswerView: UIView {
     var codeMenu: (String) -> MessageMenuActions? = { _ in nil }
     weak var liftBoard: LiftBoard?
     var ready: () -> Void = {}
+    var pickWord: (() -> Void)?
 
     private(set) var shown: AnswerLayout?
     private var pending: (text: String, style: AnswerStyle)?
@@ -156,6 +157,8 @@ final class AnswerView: UIView {
     private var shapes: [CALayer] = []
     private var blocks: [UIView] = []
     private var elements: [UIAccessibilityElement] = []
+    private var pointed: PickedWords?
+    private var pointers: [CALayer] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -163,6 +166,17 @@ final class AnswerView: UIView {
         isOpaque = false
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         addGestureRecognizer(tap)
+        let word = WordTapRecognizer()
+        word.cancelsTouchesInView = false
+        word.delaysTouchesEnded = false
+        word.leaves = { [weak self] touch in
+            guard let self else { return true }
+            return self.pickWord == nil || self.link(at: touch.location(in: self)) != nil
+        }
+        word.picked = { [weak self] in
+            if TapTrail.count == 2 { self?.pickWord?() }
+        }
+        addGestureRecognizer(word)
         accessibilityIdentifier = "chat.answer"
     }
 
@@ -224,6 +238,9 @@ final class AnswerView: UIView {
     }
 
     private func rebuild(_ layout: AnswerLayout) {
+        pointed = nil
+        pointers.forEach { $0.removeFromSuperlayer() }
+        pointers = []
         painted.forEach { $0.removeFromSuperlayer() }
         shapes.forEach { $0.removeFromSuperlayer() }
         blocks.forEach { $0.removeFromSuperview() }
@@ -319,8 +336,48 @@ final class AnswerView: UIView {
         set {}
     }
 
+    func frames(of words: PickedWords) -> [CGRect] {
+        guard let shown else { return [] }
+        let selection = AnswerSelection.make(shown)
+        guard let range = words.shown(in: selection.string.string, written: shown.text) else { return [] }
+        let scrolled = scrolled
+        return selection.rects(of: range).map { part, rect in
+            switch part {
+            case .text: rect
+            case let .code(index), let .cell(index, _): rect.offsetBy(dx: -(scrolled[index] ?? 0), dy: 0).intersection(bounds)
+            }
+        }
+    }
+
+    func point(at words: PickedWords?) {
+        guard words != pointed else { return }
+        pointed = words
+        let old = pointers
+        pointers = []
+        if !old.isEmpty {
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { MainActor.assumeIsolated { old.forEach { $0.removeFromSuperlayer() } } }
+            old.forEach { $0.opacity = 0 }
+            CATransaction.commit()
+        }
+        guard let words else { return }
+        for rect in frames(of: words) where !rect.isNull && !rect.isEmpty {
+            let mark = CALayer()
+            mark.frame = rect
+            mark.backgroundColor = UIColor(Color.hmReplyBar).resolvedColor(with: traitCollection).withAlphaComponent(DesignTokens.Chat.replyFlashOpacity).cgColor
+            mark.zPosition = 1
+            layer.addSublayer(mark)
+            pointers.append(mark)
+        }
+    }
+
     func pressed(at touch: UITouch) -> PressedAnswer? {
         guard let shown else { return nil }
+        return PressedAnswer(layout: shown, point: touch.location(in: self), scrolled: scrolled)
+    }
+
+    private var scrolled: [Int: CGFloat] {
+        guard let shown else { return [:] }
         var scrolled: [Int: CGFloat] = [:]
         var blockIndex = 0
         for (index, piece) in shown.pieces.enumerated() {
@@ -334,7 +391,7 @@ final class AnswerView: UIView {
                 continue
             }
         }
-        return PressedAnswer(layout: shown, point: touch.location(in: self), scrolled: scrolled)
+        return scrolled
     }
 
     private func link(at point: CGPoint) -> URL? {
@@ -577,6 +634,8 @@ struct AnswerCanvas: UIViewRepresentable {
     let copyCode: (String) -> Void
     let openCode: (OpenedCode) -> Void
     let codeMenu: (String) -> MessageMenuActions?
+    let pickWord: (() -> Void)?
+    let pointed: PickedWords?
     let revision: Int
     let ready: () -> Void
 
@@ -594,6 +653,8 @@ struct AnswerCanvas: UIViewRepresentable {
         view.codeMenu = codeMenu
         view.liftBoard = context.environment.liftBoard
         view.ready = ready
+        view.pickWord = pickWord
+        view.point(at: pointed)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: AnswerView, context: Context) -> CGSize? {
@@ -613,11 +674,13 @@ struct AnswerBody: View {
     let width: CGFloat
     var copyCode: (String) -> Void = { _ in }
     var codeMenu: (String) -> MessageMenuActions? = { _ in nil }
+    var pickWord: (() -> Void)?
+    var pointed: PickedWords?
     @State private var revision = 0
     @State private var opened: OpenedCode?
 
     var body: some View {
-        AnswerCanvas(text: text, streaming: streaming, muted: muted, width: width, copyCode: copyCode, openCode: { opened = $0 }, codeMenu: codeMenu, revision: revision) {
+        AnswerCanvas(text: text, streaming: streaming, muted: muted, width: width, copyCode: copyCode, openCode: { opened = $0 }, codeMenu: codeMenu, pickWord: pickWord, pointed: pointed, revision: revision) {
             revision &+= 1
         }
         .sheet(item: $opened) { code in

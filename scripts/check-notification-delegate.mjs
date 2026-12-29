@@ -28,6 +28,8 @@ export const CALLED_ON_THE_MAIN_THREAD = {
   Equatable: "not a callback: SwiftUI compares views on the main actor",
   CNContactViewControllerDelegate:
     "a view controller's delegate, called by UIKit on the main thread",
+  UIEditMenuInteractionDelegate:
+    "UIEditMenuInteraction is a @MainActor class and UIKit is used only from the main thread; the delegate returns the menu to it synchronously",
 };
 
 export function findMainActorCallbacks(source, file) {

@@ -10,6 +10,7 @@ import Testing
         #expect(HapticEvent.stopPressed.pattern == .impactRigid)
         #expect(HapticEvent.sheetSettled.pattern == .impactSoft)
         #expect(HapticEvent.messageLifted.pattern == .impactMedium)
+        #expect(HapticEvent.replyReady.pattern == .impactLight)
         #expect(HapticEvent.pairingSucceeded.pattern == .bloom)
         #expect(HapticEvent.approvalNeeded.pattern == .knock)
         #expect(HapticEvent.approvalNeededWeighty.pattern == .knockFirm)
