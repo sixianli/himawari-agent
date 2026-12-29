@@ -401,6 +401,7 @@ export interface DependencyHealth {
   readonly reasonCode: string | null;
   readonly since?: string | null;
   readonly alertedAt?: string | null;
+  readonly affected?: readonly string[];
 }
 
 export interface DeploymentHealthSnapshot {

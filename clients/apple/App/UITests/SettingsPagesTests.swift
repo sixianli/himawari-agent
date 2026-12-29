@@ -1598,9 +1598,49 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(about, in: owner), "the about entry is missing")
         XCTAssertFalse(owner.buttons["开发者"].exists, "an instance without the developer operation shows the developer entry in settings")
         about.tap()
-        XCTAssertTrue(owner.staticTexts["服务"].firstMatch.waitForExistence(timeout: 10), "the about page has no one-line service status")
-        XCTAssertFalse(owner.buttons["服务器状态"].exists, "the about page still links to the full server status")
+        let service = owner.buttons["about-service"].firstMatch
+        XCTAssertTrue(service.waitForExistence(timeout: 10), "the about page has no service status")
+        XCTAssertTrue(DemoApp.tap(service, until: owner.staticTexts["一切正常"].firstMatch), "the service row does not open the server status")
     }
+
+    func testTheAboutPageSaysWhatIsWrongWithTheServiceAndStaysQuietWhenNothingIs() {
+        let row = { (scene: String) -> (XCUIApplication, XCUIElement) in
+            let app = DemoApp.launch(scene)
+            return (app, app.buttons["about-service"].firstMatch)
+        }
+        let reads = { (element: XCUIElement, text: String) -> Bool in
+            let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", text), object: element)
+            return XCTWaiter().wait(for: [shown], timeout: 10) == .completed
+        }
+
+        let keep = { (app: XCUIApplication, name: String) in
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            self.add(shot)
+        }
+
+        let (slow, slowRow) = row("next-23-her-about-recall-pick-slow")
+        XCTAssertTrue(reads(slowRow, "能用，1 处不正常"), "one failing part is not counted: \(slowRow.label)")
+        XCTAssertTrue(slowRow.label.contains("挑旧对话超时"), "the row does not say what failed: \(slowRow.label)")
+        keep(slow, "about-recall-pick-slow")
+        XCTAssertTrue(DemoApp.tap(slowRow, until: slow.staticTexts["挑旧对话不正常"].firstMatch), "the row does not open the details")
+        keep(slow, "status-recall-pick-slow")
+        slow.terminate()
+
+        let (busy, busyRow) = row("next-23-her-about-processor-busy")
+        XCTAssertTrue(reads(busyRow, "正常"), "the busy scene never loaded: \(busyRow.label)")
+        XCTAssertFalse(busyRow.label.contains("不正常"), "a busy processor is called a problem: \(busyRow.label)")
+        keep(busy, "about-processor-busy")
+        XCTAssertTrue(DemoApp.tap(busyRow, until: busy.staticTexts["一切正常"].firstMatch), "a busy processor is not all normal in the details")
+        keep(busy, "status-processor-busy")
+        busy.terminate()
+
+        let (down, downRow) = row("next-23-her-about-model-down")
+        XCTAssertTrue(reads(downRow, "现在不能回答"), "a refused model does not say it cannot answer: \(downRow.label)")
+        keep(down, "about-model-down")
+    }
+
     func testServerStatusShowsBackgroundMemoryUpkeepAndOpensWhatWaitsRetriesAndTheTidyUps() {
         let line = { (app: XCUIApplication, text: String) in
             app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch

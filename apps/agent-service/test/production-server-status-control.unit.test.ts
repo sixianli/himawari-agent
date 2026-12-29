@@ -162,7 +162,7 @@ describe("server status", () => {
     ).toMatchObject({ reasonCode: "MODEL_ROUTE_UNREACHABLE" });
   });
 
-  it("passes on when a part started failing and when its alert went out, and null for parts without them", async () => {
+  it("passes on when a part started failing, when its alert went out and which judgments stopped, and nothing for parts without them", async () => {
     const control = new ProductionServerStatusControl({
       configuration: { ownerId: "owner" as never, agentId: "agent" as never },
       health: {
@@ -179,6 +179,13 @@ describe("server status", () => {
               reasonCode: "MODEL_SERVICE_REFUSED_403",
               since: "2026-11-26T07:27:00.000Z",
               alertedAt: "2026-11-26T07:32:00.000Z",
+            },
+            {
+              name: "judgment",
+              required: false,
+              status: "degraded",
+              reasonCode: "JUDGMENT_TIMED_OUT",
+              affected: ["recallPick"],
             },
           ],
         }),
@@ -197,6 +204,7 @@ describe("server status", () => {
         reasonCode: null,
         since: null,
         alertedAt: null,
+        affected: [],
       },
       {
         name: "model-provider",
@@ -205,6 +213,16 @@ describe("server status", () => {
         reasonCode: "MODEL_SERVICE_REFUSED_403",
         since: "2026-11-26T07:27:00.000Z",
         alertedAt: "2026-11-26T07:32:00.000Z",
+        affected: [],
+      },
+      {
+        name: "judgment",
+        required: false,
+        status: "degraded",
+        reasonCode: "JUDGMENT_TIMED_OUT",
+        since: null,
+        alertedAt: null,
+        affected: ["recallPick"],
       },
     ]);
   });

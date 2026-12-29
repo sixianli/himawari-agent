@@ -1069,6 +1069,7 @@ describe("production HTTP composition", () => {
             required: boolean;
             status: string;
             reasonCode: string | null;
+            affected: string[];
           }[];
           deployment: unknown;
           host: { cpuCores: number; memoryTotalBytes: number; memoryAvailableBytes: number };
@@ -1096,6 +1097,7 @@ describe("production HTTP composition", () => {
           required,
           status,
           reasonCode,
+          affected: [],
           since: null,
           alertedAt: null,
         })),

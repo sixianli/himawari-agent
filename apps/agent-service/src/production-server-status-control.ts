@@ -19,6 +19,7 @@ export interface ServerStatusHealthPort {
       readonly reasonCode: string | null;
       readonly since?: string | null;
       readonly alertedAt?: string | null;
+      readonly affected?: readonly string[];
     }[];
   };
 }
@@ -148,6 +149,7 @@ export class ProductionServerStatusControl {
           reasonCode: dependency.reasonCode,
           since: dependency.since ?? null,
           alertedAt: dependency.alertedAt ?? null,
+          affected: [...(dependency.affected ?? [])],
         })),
         deployment,
         disk,
