@@ -842,6 +842,21 @@ it("notices", () => expect(x).toBe(2));
     expect(seen).toEqual([]);
   });
 
+  it("runs a whole quick file before any case in a slow file, however likely the slow one looks (the 12 minute PR 1950 case)", async () => {
+    const old = "toBeGreaterThan(0)";
+    const likely = "test/integration/x.test.ts";
+    const { errors, notices, seen, slowRan } = await scenario(quickTest("toBe(2)"), {
+      existing: { [likely]: bigTest({ old }) },
+      later: { [likely]: bigTest({ old: "toBeLessThan(9)", added: "" }) },
+    });
+    expect(errors).toEqual([]);
+    expect(notices).toContain(
+      "CORE_CHANGE_CAUGHT packages/a/src/x.ts by packages/a/test/x.unit.test.ts::x (v2) is what callers expect",
+    );
+    expect(seen).toEqual([]);
+    expect(slowRan).toBe(false);
+  });
+
   it("REVERSE: goes on to whole files when the added cases do not notice, so an older case in the same file still counts", async () => {
     const old = "not.toBe(1)";
     const { errors, notices, seen } = await scenario(quickTest("toBeGreaterThan(0)"), {
