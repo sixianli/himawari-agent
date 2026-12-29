@@ -872,7 +872,10 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     const before = (await stat(image)).blocks * 512;
     freeDisk = 1023 * MIB;
     expect(await manager.relieveDisk()).toBeNull();
-    await shell(growing, "dd if=/dev/urandom of=$HOME/small bs=1M count=20 2>/dev/null; sync");
+    await shell(
+      growing,
+      "dd if=/dev/urandom of=$HOME/more bs=1M count=360 2>/dev/null; sync; rm ~/more; sync",
+    );
     expect(await manager.relieveDisk()).toBe(key(growing));
     expect(before - (await stat(image)).blocks * 512).toBeGreaterThan(200 * MIB);
     freeDisk = Number.MAX_SAFE_INTEGER;
