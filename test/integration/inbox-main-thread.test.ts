@@ -8,6 +8,7 @@ import {
   fixedTimeZone,
   type MemoryReminder,
   type PayloadProtectorPort,
+  saysNothingToAdd,
   ThreadCommandService,
 } from "@himawari-agent/application";
 import {
@@ -802,6 +803,7 @@ describe("outside events in the main conversation", () => {
     const eventText = (await f.text(eventRef ?? "")) ?? "";
     expect(eventText).toContain(INBOX_DEVICE_LATE_READS_PREFACE.text);
     expect(eventText).toContain('"accuracyMeters":30');
+    expect(saysNothingToAdd(/只回复“([^”]+)”/u.exec(eventText)?.[1] ?? "")).toBe(true);
     await f.finish(runId, "你现在在车站附近");
     expect((await handled).status).toBe("done");
     const visible = await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20);
@@ -2203,6 +2205,49 @@ describe("outside events in the main conversation", () => {
         "SELECT verdict, reason_code FROM decision_ledger WHERE kind = 'proactive'",
       ),
     ).toEqual([{ verdict: "silent", reason_code: "kept_silent" }]);
+  });
+
+  it("[I-261228-47ok] reaches the owner when she names the review by the number she was given when she set it, and tells her which numbers fit when she names something else", async () => {
+    const f = await fixture();
+    const set = (await f.reviews.run(
+      call("run:owner-said-flight", "call-review", {
+        at: "2026-11-25T09:30:00+09:00",
+        about: "明早的航班，提醒用户几点出门",
+        basis: "用户说过明早 8:50 起飞",
+      }),
+    )) as { value: { review: string } };
+    f.clock.value = "2026-11-25T00:30:00.000Z";
+    expect(await f.reviews.tick()).toBe(1);
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    const tell = (toolCallId: string, about: readonly string[]) =>
+      f.tellOwner.run({
+        runId,
+        toolCallId,
+        capabilityRef: "owner.tell",
+        arguments: {
+          text: "明早 6:20 前出门",
+          push: false,
+          urgency: "normal",
+          reason: "早班机",
+          about,
+        },
+      } as never);
+    const [event] = f.query<{ id: string }>("SELECT id FROM inbox_events");
+    await expect(tell("call-other", ["review:another-one"])).rejects.toMatchObject({
+      code: "TELL_OWNER_INPUT_INVALID",
+      problems: [{ field: "about", problem: "not_allowed_value" }],
+      events: [event?.id],
+    });
+    const main = await f.mainThread.ensure();
+    expect(await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20)).toHaveLength(0);
+    expect(await tell("call-own", [set.value.review])).toMatchObject({ said: true });
+    expect(await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20)).toHaveLength(1);
+    await f.finish(runId, "提醒了出门时间");
+    await handled;
+    expect(f.query("SELECT outcome FROM inbox_events")).toEqual([{ outcome: "told" }]);
   });
 
   it("REVERSE: a paused or cancelled review does not wake her, and a resumed one wakes her once", async () => {

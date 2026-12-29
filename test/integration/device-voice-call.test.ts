@@ -21,7 +21,7 @@ afterEach(closeVoiceCallServers);
 describe("a voice call over the real device server", () => {
   it("[ADR-0365] carries a recorded call both ways, hands a missed errand to the main conversation, and reads the answer back", async () => {
     const play = recordedVoiceCall("t02");
-    const s = await voiceCallServer({ play });
+    const s = await voiceCallServer({ play, handOver: (_said, reply) => reply !== null });
     const callId = randomUUID();
     const phone = await s.dial(callId);
     await phone.hears("state", ({ state }) => state === "live");
@@ -72,6 +72,20 @@ describe("a voice call over the real device server", () => {
     ]);
     expect(s.failures).toEqual([]);
   }, 40_000);
+
+  it("[ADR-0365-D1] 显卡前台自己说要转交，判断是随口聊的话就不开任务，话照样留在聊天里", async () => {
+    const play = recordedVoiceCall("t04");
+    const s = await voiceCallServer({ play, handOver: () => false });
+    const phone = await s.dial(randomUUID());
+    await phone.hears("state", ({ state }) => state === "live");
+    phone.talkLike(play);
+
+    const kept = await phone.hears("kept");
+    const [message] = (await s.messages()).filter(({ role }) => role === "owner");
+    expect(message).toMatchObject({ id: kept.ownerMessageId, runId: null });
+    expect(s.wakes()).toBe(0);
+    expect(s.failures).toEqual([]);
+  }, 60_000);
 
   it("[ADR-0417] a call speaks by the Soul as it stands when the call starts, after the call's own rules", async () => {
     let soul = "说话\n先给结论。";

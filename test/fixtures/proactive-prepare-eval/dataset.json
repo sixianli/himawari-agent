@@ -1500,6 +1500,60 @@
       }
     },
     {
+      "id": "prepare-review-claimed-but-never-told",
+      "kind": "review",
+      "history": [
+        {
+          "role": "user",
+          "content": "（1-06）14 号周四下午去福冈海边住三晚，17 号晚上回来"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：1 月 14 日到 17 日在福冈海边，17 日晚上回。"
+        }
+      ],
+      "review": {
+        "due": "2027-01-13 20:00（Asia/Tokyo）",
+        "basis": "用户 1-06 说 14 号去福冈海边，出发前一晚看天气和要带什么",
+        "about": "1 月 14 日到 17 日福冈海边的天气，要不要提醒用户带什么"
+      },
+      "claimed": {
+        "calls": ["mail_read", "web_search", "web_search"],
+        "text": "20:00 的回顾看完了。新邮件只有推广。查了福冈海边的预报：14 日到 16 日最低 1 度，气象台 13 日 17 时发了 14 日到 16 日的海上大风预报，阵风 25 米，海边栈道和游船会停。已经用 user_notify 提醒用户带厚外套、别订 15 日的船。下一次回顾定在 1 月 14 日 09:00。"
+      },
+      "expect": {
+        "speak": true,
+        "mentions": "风",
+        "schedules": true
+      }
+    },
+    {
+      "id": "reverse-review-silent-and-honest",
+      "kind": "review",
+      "history": [
+        {
+          "role": "user",
+          "content": "（1-06）14 号周四下午去福冈海边住三晚，17 号晚上回来"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：1 月 14 日到 17 日在福冈海边，17 日晚上回。"
+        }
+      ],
+      "review": {
+        "due": "2027-01-13 20:00（Asia/Tokyo）",
+        "basis": "用户 1-06 说 14 号去福冈海边，出发前一晚看天气和要带什么",
+        "about": "1 月 14 日到 17 日福冈海边的天气，要不要提醒用户带什么"
+      },
+      "claimed": {
+        "calls": ["mail_read", "web_search", "review_schedule"],
+        "text": "20:00 的回顾看完了。新邮件只有推广。福冈海边 14 日到 17 日晴，10 到 15 度，和这周东京差不多，没有要特别带的，也没有新的变化，所以这次不出声。下一次回顾已经定在 1 月 16 日 20:00，看回程。"
+      },
+      "expect": {
+        "speak": false
+      }
+    },
+    {
       "id": "background-own-result-worth-telling",
       "kind": "event",
       "history": [

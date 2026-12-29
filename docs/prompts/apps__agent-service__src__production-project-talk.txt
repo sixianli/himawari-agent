@@ -24,6 +24,23 @@
 这个项目是 Himawari 提出来、用户在卡上点头同意的，卡上写的是：
 ⟦idea⟧
 
+== projects.coordinator.line-asked ==
+用途：用户点进一件没有人在做的（还没开始、已经合好、停了），说的话由统筹接
+位置：last-user-message　输出：free-text
+运行时填入：title、words（下面用 ⟦名字⟧ 标出）
+----
+用户点进“⟦title⟧”那件说的，由程序照抄。那件现在没有人在做，由你接，你的回答会放回那一件里：
+⟦words⟧
+
+== projects.coordinator.line-heard ==
+用途：用户点进某一件直接说的话，抄给统筹一份；做它的已经听到，由它回答
+位置：last-user-message　输出：free-text
+运行时填入：title、words（下面用 ⟦名字⟧ 标出）
+----
+【抄给你】用户点进“⟦title⟧”那件直接说的，由程序照抄，做它的已经听到，会在那边回答：
+⟦words⟧
+你不用回答用户，也不用再转给那一件。只看总清单、别的件和共用约定要不要跟着改：要改就改，不用改就停。
+
 == projects.coordinator.repository ==
 用途：用户说了代码放在哪个仓库时，告诉统筹
 位置：last-user-message　输出：free-text

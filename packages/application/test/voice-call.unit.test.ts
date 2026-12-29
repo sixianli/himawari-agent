@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import type {
   VoiceBrainNews,
   VoiceFrontHandlers,
-  VoiceOwnerWords,
   VoicePhone,
   VoicePhoneMessage,
+  VoiceTurnJudgePort,
+  VoiceTurnMeaning,
 } from "../src/index.js";
 import {
   clipSpokenText,
@@ -29,6 +30,8 @@ const PACE = {
   paceLetters: 12,
   lastWordsLetters: 4,
   rememberedExchanges: 2,
+  rememberedLetters: 300,
+  meaningMs: 1_000,
   own: {
     blockMs: 20,
     speechMs: 160,
@@ -78,7 +81,9 @@ class HandClock {
   }
 }
 
-function setup(judge: (owner: VoiceOwnerWords) => Promise<boolean> = async () => false) {
+type Turn = Parameters<VoiceTurnJudgePort["meaning"]>[0];
+
+function setup(judge: (turn: Turn) => Promise<VoiceTurnMeaning> = async () => "only_chat") {
   const clock = new HandClock();
   const log: string[] = [];
   const phoneGot: VoicePhoneMessage[] = [];
@@ -112,6 +117,7 @@ function setup(judge: (owner: VoiceOwnerWords) => Promise<boolean> = async () =>
           answer: ({ outcome, text }) => void log.push(`answer:${outcome}:${text}`),
           progress: (text) => void log.push(`progress:${text}`),
           asksOwner: (title) => void log.push(`asks:${title}`),
+          beQuiet: () => void log.push("be quiet"),
           close: () => void log.push("front closed"),
         };
       },
@@ -119,14 +125,14 @@ function setup(judge: (owner: VoiceOwnerWords) => Promise<boolean> = async () =>
     brain: {
       async ask({ owner, frontClaimed }) {
         asked.push({ ...owner, claimed: frontClaimed });
-        return { messageId: `m${asked.length}` };
+        return { messageId: `m${asked.length}`, runId: `r${asked.length}` };
       },
       listen(listener) {
         news = listener;
         return () => void log.push("brain unheard");
       },
     },
-    judge: { needsBrain: ({ owner }) => judge(owner) },
+    judge: { meaning: judge },
     transcript: {
       async keepExchange({ owner, reply }) {
         exchanges.push({ owner: owner.text, reply: reply?.text ?? null });
@@ -202,6 +208,116 @@ describe("before the voice front is connected", () => {
   });
 });
 
+const HEAR_AND_SAY = (reply: string) => (front: VoiceFrontHandlers, said: string) => {
+  front.onEvent({ type: "hearing" });
+  front.onEvent({ type: "heard", text: said });
+  front.onEvent({ type: "reply_started", reads: null });
+  front.onEvent({ type: "reply_text", text: reply });
+  front.onSound(new Uint8Array(96 * 400));
+  front.onEvent({ type: "reply_done", text: reply, cut: false });
+};
+
+describe("一句话是什么意思，先判断再开口、再决定要不要办", () => {
+  it("[ADR-0365-D1] 叫它安静：不再出一个字的声音，不开任务，晚到的结果也不念", async () => {
+    const { call, clock, asked, exchanges, front, log, news, phoneGot } = setup(
+      async ({ owner }) => (owner.text === "你安静点" ? "be_quiet" : "only_chat"),
+    );
+    front().onReady();
+    call.micSound(new Uint8Array(32_000));
+    HEAR_AND_SAY("好，我不说了。")(front(), "你安静点");
+    await clock.pass(3000);
+    news(answered("今晚不下雨"));
+    news({ type: "doing", text: "在查天气" });
+    await clock.pass(3000);
+
+    expect(log.filter((line) => line !== "be quiet")).toEqual([]);
+    expect(phoneGot.filter(({ type }) => type === "speaking" || type === "saying")).toEqual([]);
+    expect(asked).toEqual([]);
+    expect(exchanges).toEqual([{ owner: "你安静点", reply: null }]);
+  });
+
+  it("[ADR-0365-D1] 正在念的时候叫它安静：当场停，之后再说话照常回", async () => {
+    const { call, clock, asked, front, log, news, phoneGot } = setup(async ({ owner }) =>
+      owner.text === "别念了" ? "be_quiet" : "only_chat",
+    );
+    front().onReady();
+    call.micSound(new Uint8Array(32_000));
+    front().onEvent({ type: "reply_started", reads: { kind: "answer", messageId: "m1" } });
+    front().onSound(new Uint8Array(96 * 3000));
+    front().onEvent({ type: "heard", text: "别念了" });
+    await clock.settle();
+    front().onSound(new Uint8Array(96 * 500));
+    front().onEvent({ type: "reply_done", text: "第一条是物业发的", cut: true });
+
+    expect(phoneGot).toContainEqual({ type: "stop", reply: 1 });
+    expect(log.filter((line) => line === "play")).toHaveLength(1);
+
+    news({ type: "asks", approvalId: "a1", title: "发给房东" });
+    call.micSound(new Uint8Array(32_000));
+    HEAR_AND_SAY("在的。")(front(), "你还在吗");
+    await clock.pass(3000);
+
+    expect(log.filter((line) => line === "play")).toHaveLength(2);
+    expect(log).toContain("asks:发给房东");
+    expect(asked).toEqual([]);
+  });
+
+  it("[ADR-0365-D1] 声音模型自己转交了一句道谢，也不开任务", async () => {
+    const { call, clock, asked, exchanges, front } = setup();
+    front().onReady();
+    call.micSound(new Uint8Array(32_000));
+    front().onEvent({ type: "heard", text: "不用不用谢啦" });
+    front().onEvent({ type: "handed_over", text: "不用不用谢啦" });
+    front().onEvent({ type: "reply_started", reads: null });
+    front().onEvent({ type: "reply_done", text: "不客气。", cut: false });
+    await clock.pass(3000);
+
+    expect(asked).toEqual([]);
+    expect(exchanges).toEqual([{ owner: "不用不用谢啦", reply: "不客气。" }]);
+  });
+
+  it("[ADR-0365-D1] 追问正在办的事：判断时知道那件事还在办，办完就不算了", async () => {
+    const working: (readonly string[])[] = [];
+    const before: Turn["before"][] = [];
+    const { call, clock, asked, front, news } = setup(async (turn) => {
+      working.push(turn.working);
+      before.push(turn.before);
+      return turn.owner.text === "明天几点有车" ? "hand_over" : "only_chat";
+    });
+    front().onReady();
+    call.micSound(new Uint8Array(32_000));
+    front().onEvent({ type: "heard", text: "明天几点有车" });
+    await clock.pass(5000);
+    call.micSound(new Uint8Array(32_000));
+    front().onEvent({ type: "heard", text: "看得怎么样了" });
+    await clock.pass(5000);
+    news({
+      type: "answered",
+      runId: "r1",
+      messageId: "m1",
+      answer: { outcome: "done", text: "八点五十有一班，要订吗？" },
+    });
+    call.micSound(new Uint8Array(32_000));
+    front().onEvent({ type: "heard", text: "嗯" });
+    await clock.pass(5000);
+
+    expect(asked.map(({ text }) => text)).toEqual(["明天几点有车"]);
+    expect(working).toEqual([[], ["明天几点有车"], []]);
+    expect(before.at(-1)?.at(-1)).toEqual({ owner: null, reply: "八点五十有一班，要订吗？" });
+  });
+
+  it("[ADR-0365-D1] 判断迟迟不回来时照常开口，不让人干等", async () => {
+    const { call, clock, front, log } = setup(() => new Promise(() => undefined));
+    front().onReady();
+    call.micSound(new Uint8Array(32_000));
+    HEAR_AND_SAY("早。")(front(), "早上好");
+    await clock.pass(PACE.meaningMs - 1);
+    expect(log).toEqual([]);
+    await clock.pass(1);
+    expect(log).toEqual(["play"]);
+  });
+});
+
 describe("while the call is live", () => {
   it("[ADR-0365-D8] keeps the front's clock running with silence when the phone sends nothing", async () => {
     const { clock, front, heardByFront } = setup();
@@ -246,6 +362,7 @@ describe("while the call is live", () => {
     const { call, clock, exchanges, front, phoneGot } = setup();
     front().onReady();
     front().onEvent({ type: "heard", text: "讲讲京都" });
+    await clock.settle();
     front().onEvent({ type: "reply_started", reads: null });
     front().onSound(new Uint8Array(96 * 3000));
     front().onEvent({ type: "reply_stopped" });
@@ -397,7 +514,7 @@ describe("when the phone or the front is lost, or nobody speaks", () => {
   });
 
   it("[ADR-0365-D1] still hands over the last sentence when the owner hangs up right after it", async () => {
-    const { call, asked, front, phoneGot } = setup(async () => true);
+    const { call, asked, front, phoneGot } = setup(async () => "hand_over");
     front().onReady();
     call.phoneHeard({ fromMs: 0, toMs: 1500, text: "明早七点叫我", final: false });
     call.end("owner");

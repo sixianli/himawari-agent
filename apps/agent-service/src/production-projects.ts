@@ -40,6 +40,7 @@ import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import type { AcceptanceEvidence, ProductionAcceptance } from "./production-acceptance.js";
 import { computerOf } from "./production-line-files.js";
 import type { ProductionOnlineWork } from "./production-online-work.js";
+import type { ProductionProjectFiles } from "./production-project-files.js";
 import type {
   ProjectModelAdmission,
   ProjectModelEndpoint,
@@ -89,6 +90,7 @@ export interface ProductionProjectsOptions {
   readonly remainingMicros: (threadId: string) => Promise<number>;
   readonly modelBackAt?: () => Promise<string | null>;
   readonly online?: Pick<ProductionOnlineWork, "enter" | "prepare" | "collect">;
+  readonly files?: Pick<ProductionProjectFiles, "prepare" | "collect">;
   readonly usage?: {
     readonly store: Pick<ModelUsageStorePort, "record">;
     readonly onFailure: (error: unknown) => void;
@@ -286,6 +288,7 @@ export class ProductionProjects {
     let waitingFor: string | undefined;
     await this.#computerFree(computerOf(line), request);
     if (line.kind === "online") await this.#online().prepare(workRun(request, line.threadId));
+    else await this.#options.files?.prepare(line);
     this.#working.set(computerOf(line), {
       request,
       binding,
@@ -383,6 +386,7 @@ export class ProductionProjects {
     const over = (request: RuntimeRequest) => this.#lineOver(request);
     const collect = async (request: RuntimeRequest, line: ProjectLineRecord) => {
       if (line.kind === "online") await this.#online().collect(workRun(request, line.threadId));
+      else await this.#options.files?.collect(line, { runId: request.runId });
     };
     const lineOf = (request: RuntimeRequest) => this.lineOf(request.threadId);
     const enter = (threadId: string) => this.#online().enter(threadId);

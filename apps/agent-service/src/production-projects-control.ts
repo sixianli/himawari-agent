@@ -11,6 +11,7 @@ import {
   type GatewayV2Query,
   type GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
+import type { ProductionProjectFiles } from "./production-project-files.js";
 import type { ProjectGithub, ProjectGithubPage, PullCheck } from "./production-project-github.js";
 import type { ProjectRepository } from "./production-project-repository.js";
 import {
@@ -43,9 +44,10 @@ type ProjectQuery = Extract<
 
 export interface ProductionProjectsControlOptions {
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
+  readonly files?: Pick<ProductionProjectFiles, "shown">;
   readonly work: Pick<
     ProductionProjectWork,
-    "evidence" | "line" | "merge" | "page" | "setAutoMerge" | "summaries"
+    "evidence" | "line" | "merge" | "page" | "plan" | "setAutoMerge" | "summaries"
   >;
   readonly github?: Pick<ProjectGithub, "home" | "main">;
   readonly repository: Pick<ProjectRepository, "changes" | "read">;
@@ -193,6 +195,8 @@ export class ProductionProjectsControl {
       spentMicros: record.spentMicros,
       orderSpentMicros: record.spentMicros - (record.order?.spentBeforeMicros ?? 0),
       budgetMicros: record.order?.budgetMicros ?? null,
+      plan: await this.#options.work.plan(projectId),
+      files: (await this.#options.files?.shown(projectId)) ?? { given: [], made: [] },
     };
   }
 
@@ -257,6 +261,12 @@ export class ProductionProjectsControl {
           }
         : null,
       fixes,
+      steps: found.steps,
+      takenOver: found.takenOver,
+      letters: found.letters.map(({ unanswered, ...letter }) => ({
+        ...letter,
+        answered: unanswered !== true,
+      })),
     };
   }
 
