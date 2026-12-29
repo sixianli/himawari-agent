@@ -218,6 +218,7 @@ struct MainShell: View {
             models: { openHer(.models) },
             soul: { openHer(.soul) },
             skill: { name in openHer(.skill(name)) },
+            owed: { itemIds in openHer(.owed(itemIds)) },
             project: { projectId in openHer(.project(projectId)) },
             projectLine: { place in openHer(.projectLine(place)) }
         )
@@ -241,7 +242,7 @@ struct MainShell: View {
     }
 
     private func chatInsidePage(_ threadId: String, _ words: ProjectChatWords) -> some View {
-        let inside = MainChatDoors(herPage: nil, tasks: nil, approvals: doors.approvals, memoryBatch: doors.memoryBatch, models: doors.models, soul: doors.soul, skill: doors.skill, project: nil, projectLine: nil)
+        let inside = MainChatDoors(herPage: nil, tasks: nil, approvals: doors.approvals, memoryBatch: doors.memoryBatch, models: doors.models, soul: doors.soul, skill: doors.skill, owed: doors.owed, project: nil, projectLine: nil)
         #if os(iOS)
         return MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: false, doors: inside, browserSignIn: $browserSignIn, dictation: dictation)
             .environment(\.chatInsidePage, true)
@@ -333,6 +334,7 @@ struct MainChatDoors {
     let models: @MainActor () -> Void
     let soul: (@MainActor @Sendable () -> Void)?
     let skill: @MainActor @Sendable (String) -> Void
+    let owed: @MainActor ([String]) -> Void
     let project: (@MainActor (String) -> Void)?
     let projectLine: (@MainActor (ProjectLinePlace) -> Void)?
 }
@@ -394,6 +396,7 @@ struct MainChat: View {
             .environment(\.chatOpensSkill, doors.skill)
             .environment(\.chatOpensSoul, doors.soul)
             .environment(\.chatUndoesSoul, undoSoul)
+            .environment(\.chatOpensOwed, doors.owed)
             .environment(\.chatAttachLimits, model.configuration?.attachments)
             .environment(\.chatStartsWithAttachments, launchAttachments)
             .task { launchAttachments = await E2EAttachment.launched() }

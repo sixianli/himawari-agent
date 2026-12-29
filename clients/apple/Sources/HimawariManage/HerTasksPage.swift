@@ -30,6 +30,7 @@ public struct HerWork {
 struct HerTasksPage: View {
     let actions: DeviceActionsModel?
     let timers: TimersStore
+    let owed: OwedStore
     let work: HerWork?
     let shown: [HerEntry]
     let openApprovals: () -> Void
@@ -79,6 +80,11 @@ struct HerTasksPage: View {
                                 .font(.subheadline)
                                 .foregroundStyle(Color.hmMuted)
                         }
+                    }
+                }
+                if shown.contains(.owed) {
+                    NavigationLink(value: HerPage.Page.owed) {
+                        HerLinkLabel(title: HerEntry.owed.title, value: owed.ready.isEmpty ? nil : M.owedReadyCount(owed.ready.count))
                     }
                 }
             }

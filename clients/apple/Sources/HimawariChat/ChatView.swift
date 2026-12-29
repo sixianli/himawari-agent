@@ -1392,6 +1392,9 @@ struct ChatRowView: View, Equatable {
                 ForEach(message.skillNotices) { notice in
                     SkillNoticeLine(notice: notice)
                 }
+                if !message.owedNotices.isEmpty {
+                    OwedNoticeLine(notices: message.owedNotices)
+                }
                 ForEach(message.soulNotices) { notice in
                     SoulNoticeCard(notice: notice)
                         .frame(maxWidth: model.herWidth, alignment: .leading)

@@ -231,6 +231,9 @@
 "chat.model.reason.gone" = "模型已下架";
 "chat.skill.saved" = "存成了技能“%@”";
 "chat.skill.changed" = "改了技能“%@”，现在是第 %d 版";
+"chat.owed.recorded" = "欠着了，差：%@";
+"chat.owed.view" = "查看";
+"chat.owed.separator" = "、";
 "chat.soul.before" = "改前";
 "chat.soul.after" = "改后";
 "chat.soul.undo" = "撤销";
