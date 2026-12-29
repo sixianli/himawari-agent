@@ -114,6 +114,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
                   watching = repository.watch(() => repository.tell(door));
                 },
                 stillWaiting: waitingToBuild,
+                stopWhen: () => bench.overBudget !== undefined,
                 inspect: async ({ ownerId, computers, projects: [project] }) =>
                   project?.line
                     ? checkMainInProject(
