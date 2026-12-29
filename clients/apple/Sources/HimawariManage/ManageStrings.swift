@@ -299,7 +299,21 @@ enum M {
     static var aboutServer: String { text("服务器", ja: "サーバー", en: "Server") }
     static var aboutService: String { text("服务", ja: "サービス", en: "Service") }
     static var aboutServiceNormal: String { text("正常", ja: "正常", en: "Normal") }
-    static var aboutServiceTrouble: String { text("有问题", ja: "問題あり", en: "Having trouble") }
+    static func aboutServiceWorks(except count: Int) -> String {
+        text("能用，\(count) 处不正常", ja: "使えます（\(count) か所に問題）", en: count == 1 ? "Working, 1 issue" : "Working, \(count) issues")
+    }
+    static var aboutServiceCannotAnswer: String { text("现在不能回答", ja: "今は回答できません", en: "Can't answer right now") }
+    static func aboutServiceModelWhy(_ code: String?) -> String {
+        guard let code, code != "MODEL_ROUTE_UNREACHABLE", code != "MODEL_ROUTE_TIMEOUT", let reason = statusReason(code) else {
+            return text("连不上模型，恢复后自动继续", ja: "モデルにつながりません。復旧すると自動で再開します", en: "Can't reach the model. It picks up on its own once it's back")
+        }
+        return reason
+    }
+    static func aboutServiceRecallPickWhy(_ code: String?) -> String {
+        code == "JUDGMENT_TIMED_OUT"
+            ? text("挑旧对话超时，这几轮没自动带上", ja: "過去の会話選びが時間切れになり、ここ数回は自動で添えられていません", en: "Picking past chats timed out, so recent replies went without them")
+            : text("挑旧对话没答上来，这几轮没自动带上", ja: "過去の会話選びができず、ここ数回は自動で添えられていません", en: "Picking past chats failed, so recent replies went without them")
+    }
     static var aboutLicenses: String { text("开源许可", ja: "オープンソースライセンス", en: "Open source licenses") }
     static var aboutNotConnected: String { text("没有连着", ja: "未接続", en: "Not connected") }
     static var tryAgain: String { text("再试一次", ja: "もう一度", en: "Try again") }

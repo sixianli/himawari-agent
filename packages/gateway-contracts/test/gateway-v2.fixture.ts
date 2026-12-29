@@ -901,6 +901,7 @@ export const governanceMessages = [
         reasonCode: null,
         since: null,
         alertedAt: null,
+        affected: [],
       },
       {
         name: "authority",
@@ -909,6 +910,7 @@ export const governanceMessages = [
         reasonCode: "AUTHORITY_UNAVAILABLE",
         since: "2026-11-26T07:41:00.000Z",
         alertedAt: null,
+        affected: [],
       },
     ],
     deployment: { name: "2026-11-26-fiftyfirst", installedAt: "2026-11-26T07:40:00.000Z" },
