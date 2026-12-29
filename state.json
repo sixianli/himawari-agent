@@ -276,7 +276,8 @@
     "51714632348",
     "51723522892",
     "52608614908",
-    "52612037786"
+    "52612037786",
+    "52615180384"
   ],
   "current": {
     "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
@@ -364,10 +365,71 @@
           "e2e:HimawariUITests/EndToEndTests/testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping",
           "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52615180384",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testABigFileIsSentWholeAndTheServerKeepsEveryByte",
+            "state": "passed",
+            "seconds": 107.86
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAddingByHandTakesOnlyWebsitePasswords",
+            "state": "passed",
+            "seconds": 34.605
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAgreeingOnTheApprovalCardInTheChatLetsTheWaitingStepFinish",
+            "state": "passed",
+            "seconds": 35.926
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAMessageWrittenOfflineIsSentOnceTheServerIsBack",
+            "state": "passed",
+            "seconds": 31.642
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway",
+            "state": "passed",
+            "seconds": 25.776
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot",
+            "state": "passed",
+            "seconds": 66.515
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAStopButtonShowsWhileAnsweringAndStopsTheAnswer",
+            "state": "passed",
+            "seconds": 41.489
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testLongPressOnAMessageOpensItsMenu",
+            "state": "passed",
+            "seconds": 31.262
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testSendingShowsTheAnswerWhileItIsStillArriving",
+            "state": "passed",
+            "seconds": 26.352
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTappingSendTwiceQuicklySendsTheMessageOnce",
+            "state": "passed",
+            "seconds": 19.951
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping",
+            "state": "passed",
+            "seconds": 30.628
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly",
+            "state": "passed",
+            "seconds": 130.646
+          }
+        ]
       },
       {
         "id": "part-2",
