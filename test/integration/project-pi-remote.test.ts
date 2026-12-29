@@ -194,7 +194,7 @@ describe("遥控项目电脑里的官方 Pi（真的 Pi 程序）", { timeout: 6
       say("还要大一点", true);
     }, 20);
     const events = await collectRun(runtime, runtimeRequest("run-1"));
-    expect(hungUp).toBe(1);
+    await expect.poll(() => hungUp).toBe(1);
     expect(asked).toHaveLength(2);
     const told = JSON.stringify(asked.at(-1)?.messages);
     expect(told).toContain("春眠不觉晓");
