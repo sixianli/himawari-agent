@@ -12,7 +12,7 @@ superseded_by: ""
 amends: "docs/adr/0396-the-main-conversation-keeps-one-model-and-only-self-contained-jobs-pick-their-own.md, docs/adr/0410-say-first-and-never-stop-to-compact.md"
 date: "2026-12-29"
 covers: "packages/runtime-pi/src/cuttable-stream.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/quicker-route.ts, packages/runtime-pi/src/thinking-pace.ts, apps/agent-service/src/quick-routes.ts, apps/agent-service/src/thought-teller.ts, apps/agent-service/src/plan-usage-brake.ts"
-verified_at: b431489f0280b81463ce323fb355bdd2b485e4f8
+verified_at: 2a701f249eaf06c293685bdfa58783a407fe477a
 ---
 
 # ADR 0426：10 秒内看到它在想什么，想太久就收住，卡住就换路
