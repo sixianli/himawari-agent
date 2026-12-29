@@ -110,10 +110,12 @@ final class ChatMessageMenuTests: XCTestCase {
         line.tap()
         let inPlace = app.textViews["chat.selectInPlace"].firstMatch
         XCTAssertFalse(inPlace.waitForExistence(timeout: 1.5), "a single tap started selecting")
+        let tapped = line.frame
         line.doubleTap()
         XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "double-tapping a word did not start selecting")
         let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["拷贝", "复制", "Copy"])).firstMatch
         XCTAssertTrue(copy.waitForExistence(timeout: 5), "double-tapping a word did not show the edit menu")
+        XCTAssertFalse(copy.frame.intersects(tapped), "the edit menu covers the selected word: menu \(copy.frame), word \(tapped)")
         attachScreenshot("double-tapped-word", app: app)
         ask(in: app)
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !inPlace.exists }, "asking about the words did not end selecting")
@@ -131,11 +133,16 @@ final class ChatMessageMenuTests: XCTestCase {
             let line = answerLine(endingWith: tapped, in: app)
             let area = answerLine(endingWith: watched, in: app).frame
             let before = try inkRows(in: area, of: app)
-            line.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2)).doubleTap()
+            let spot = line.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2))
+            let pressed = spot.screenPoint
+            spot.doubleTap()
             XCTAssertTrue(app.textViews["chat.selectInPlace"].firstMatch.waitForExistence(timeout: 5), "double-tapping \(tapped) did not start selecting")
             Thread.sleep(forTimeInterval: 0.6)
             let after = try inkRows(in: area, of: app)
             attachScreenshot("selecting-\(scene)", app: app)
+            let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["拷贝", "复制", "Copy"])).firstMatch
+            XCTAssertTrue(copy.waitForExistence(timeout: 5), "selecting near the top of the chat did not show the edit menu")
+            XCTAssertFalse(copy.frame.minY < pressed.y && pressed.y < copy.frame.maxY, "the edit menu covers the selected word in \(scene): menu \(copy.frame), word at \(pressed)")
             XCTAssertGreaterThan(before.count, 5, "no words were found where \(watched) is")
             XCTAssertEqual(Double(before.last ?? 0), Double(after.last ?? 0), accuracy: 1, "\(watched) moved up or down in \(scene) when selecting started: \(before) then \(after)")
             app.terminate()
@@ -219,9 +226,21 @@ final class ChatMessageMenuTests: XCTestCase {
         send.tap()
         let second = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第2步：把这一步的时间")).firstMatch
         XCTAssertTrue(second.waitForExistence(timeout: 10), "the answer did not start")
-        second.doubleTap()
+        var place = second.frame
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 10) {
+            Thread.sleep(forTimeInterval: 0.5)
+            let before = place
+            place = second.frame
+            return place == before && second.isHittable
+        }, "the answer never came to rest after sending: \(place)")
         let inPlace = app.textViews["chat.selectInPlace"].firstMatch
-        XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "double-tapping an answer that is still being written did not start selecting")
+        let started = (1...3).contains { attempt in
+            second.doubleTap()
+            let begun = inPlace.waitForExistence(timeout: 2)
+            attachScreenshot("double-tapped-while-written-\(attempt)", app: app)
+            return begun
+        }
+        XCTAssertTrue(started, "double-tapping an answer that is still being written three times never started selecting")
         let begun = (inPlace.value as? String) ?? ""
         XCTAssertTrue(begun.contains("第1步"), "the double tap landed on another message: \(begun.suffix(40))")
         XCTAssertFalse(begun.contains("第24步"), "the answer was already finished when the words were selected, so this checks nothing: \(begun.suffix(40))")

@@ -120,7 +120,7 @@ enum PressedPoint {
     }
 
     static func answer(for text: String) -> PressedAnswer? {
-        guard let answer, answer.layout.text == text else { return nil }
+        guard let answer, text.hasPrefix(answer.layout.text) else { return nil }
         return answer
     }
 }
@@ -311,11 +311,21 @@ struct SelectableTextView: UIViewRepresentable {
 
         func showMenu() {
             guard started, let view, let window = view.window, view.selectedRange.length > 0 else { return }
-            let rect = view.selectedTextRange.map { view.firstRect(for: $0) } ?? .null
+            let rect = picked(in: view)
             guard !rect.isNull, !rect.isInfinite else { return }
             let point = CGPoint(x: rect.midX, y: rect.minY)
             guard window.bounds.contains(view.convert(point, to: window)) else { return }
             menu?.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+        }
+
+        private func picked(in view: UITextView) -> CGRect {
+            guard let range = view.selectedTextRange else { return .null }
+            return view.selectionRects(for: range).map(\.rect).filter { !$0.isEmpty }.reduce(.null) { $0.union($1) }
+        }
+
+        func editMenuInteraction(_ interaction: UIEditMenuInteraction, targetRectFor configuration: UIEditMenuConfiguration) -> CGRect {
+            guard let view else { return .null }
+            return picked(in: view).insetBy(dx: 0, dy: -DesignTokens.Chat.pickMenuGap)
         }
 
         fileprivate func grow(_ view: UITextView, to text: String, _ next: () -> NSAttributedString) {
