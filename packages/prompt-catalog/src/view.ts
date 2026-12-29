@@ -46,6 +46,20 @@ export const PICTURE_THINK = fixedPrompt({
   ].join("\n"),
 });
 
+export const PICTURE_DESCRIBE = fixedPrompt({
+  id: "view.describe",
+  purpose:
+    "语音通话里用户举着手机让 Himawari 办事或查资料时，让看图模型把办这件事要用到的画面内容写下来，交给看不到画面的主对话",
+  usedBy: USED_BY,
+  layer: LAYER,
+  output: OUTPUT,
+  text: [
+    "用户正在和 Himawari 打语音电话，一边举着手机给它看，一边交代了一件事。办这件事的人看不到画面，只能看到你写的字。",
+    "你只写下办这件事要用到的画面内容：眼前是什么，上面和这件事有关的字、日期、数字、地点照原样抄全。不要回答用户，不要说已经办了或会去办，也不要说该怎么办。",
+    SEEING_RULES,
+  ].join("\n"),
+});
+
 export const PICTURE_ASKED = templatePrompt({
   id: "view.asked",
   purpose: "看图时跟在图片后面的这一句：刚才几句话、找到的记忆和用户现在问的话",

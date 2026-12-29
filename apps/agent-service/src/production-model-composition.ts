@@ -23,6 +23,7 @@ import type {
   ProductConfiguration,
   RuntimeRequest,
   SecretPort,
+  VoiceCallViewConfiguration,
 } from "@himawari-agent/application";
 import { isModelVisible } from "@himawari-agent/application";
 import {
@@ -52,6 +53,7 @@ import {
   STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
   type StepResultCall,
 } from "./production-step-results.js";
+import { type VoicePictureModels, voicePictureModels } from "./production-voice-pictures.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -166,6 +168,7 @@ export interface ProductionModelComposition {
     onOutcome: NonNullable<PiJudgeOptions["onOutcome"]>,
   ): JudgmentPort;
   voiceTalk?(modelRef: string): PhoneTalkModelPort;
+  voicePictures?(view: VoiceCallViewConfiguration): VoicePictureModels;
   thoughtTalk?(modelRef: string): PhoneTalkModelPort;
   readonly piModels: PiModelBindingPort;
   readonly transport: PiModelTransport;
@@ -704,6 +707,23 @@ export function createProductionModelComposition(
   const voiceTalk = (modelRef: string) => quickWords(modelRef, "voice-talk");
   const thoughtTalk = (modelRef: string) => quickWords(modelRef, "thought-told");
 
+  const voicePictures: NonNullable<ProductionModelComposition["voicePictures"]> = (view) =>
+    voicePictureModels({
+      models: piModels,
+      view,
+      egress: options.egress,
+      egressContext: {
+        ownerId: options.ownerId,
+        agentId: options.agentId,
+        threadId: null,
+        source: "chat",
+        purpose: VOICE_TALK_PURPOSE,
+      },
+      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
+      onUsage: recordUsage(VOICE_TALK_PURPOSE, "voice-picture"),
+    });
+
   const judge: NonNullable<ProductionModelComposition["judge"]> = (judgments, onOutcome) =>
     new PiJudge({
       models: piModels,
@@ -726,6 +746,7 @@ export function createProductionModelComposition(
     model,
     judge,
     voiceTalk,
+    voicePictures,
     thoughtTalk,
     piModels,
     transport,

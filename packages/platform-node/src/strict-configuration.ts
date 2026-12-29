@@ -65,6 +65,7 @@ import {
   type ToolRefusalConfiguration,
   type ToolRouteConfiguration,
   type VoiceCallConfiguration,
+  type VoiceCallViewConfiguration,
   WEB_FETCH_MAXIMUM_BYTES,
   WEB_PROVIDER_IDS,
   WEB_PROVIDERS,
@@ -535,12 +536,45 @@ function parseSpeechConfiguration(value: unknown): SpeechConfiguration {
 
 export const VOICE_FRONT_SECRET_PURPOSE = "voice-front-host";
 
+function parseVoiceCallView(value: unknown, field: string): VoiceCallViewConfiguration {
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    [
+      "eyeModelRef",
+      "timeoutMs",
+      "maxOutputTokens",
+      "keepSeconds",
+      "keepPictures",
+      "glancePictures",
+    ],
+    field,
+  );
+  const keepPictures = integer(input["keepPictures"], `${field}.keepPictures`, 1, 16);
+  return Object.freeze({
+    eyeModelRef: safeReference(input["eyeModelRef"], `${field}.eyeModelRef`),
+    timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 60_000),
+    maxOutputTokens: integer(input["maxOutputTokens"], `${field}.maxOutputTokens`, 1, 4_000),
+    keepSeconds: integer(input["keepSeconds"], `${field}.keepSeconds`, 1, 30),
+    keepPictures,
+    glancePictures: integer(input["glancePictures"], `${field}.glancePictures`, 1, keepPictures),
+  });
+}
+
 function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
   const field = "configuration.voiceCall";
   const input = record(value, field);
   rejectUnknown(
     input,
-    ["host", "session", "talkModelRef", "monthlyCreditMicros", "frontWaitSeconds", "quietSeconds"],
+    [
+      "host",
+      "session",
+      "talkModelRef",
+      "view",
+      "monthlyCreditMicros",
+      "frontWaitSeconds",
+      "quietSeconds",
+    ],
     field,
   );
   const host = record(input["host"], `${field}.host`);
@@ -583,6 +617,9 @@ function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
     ...(input["talkModelRef"] === undefined
       ? {}
       : { talkModelRef: safeReference(input["talkModelRef"], `${field}.talkModelRef`) }),
+    ...(input["view"] === undefined
+      ? {}
+      : { view: parseVoiceCallView(input["view"], `${field}.view`) }),
     monthlyCreditMicros: integer(
       input["monthlyCreditMicros"],
       `${field}.monthlyCreditMicros`,

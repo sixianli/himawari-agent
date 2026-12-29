@@ -19,6 +19,15 @@ export const VOICE_TURN_QUESTION = fixedPrompt({
   ].join("\n"),
 });
 
+export const VOICE_FRONT_CANNOT_SEE = fixedPrompt({
+  id: "voice.front-cannot-see",
+  purpose: "用户在通话里给 Himawari 看东西时，不让语音前台说自己看不到或瞎猜画面",
+  usedBy: ["apps/agent-service/src/production-voice.ts"],
+  layer: "system",
+  output: "free-text",
+  text: "用户可能一边打电话一边举着手机给你看东西。画面不会到你这里，由后面的人看完把结果给你。问到眼前的东西时，只应一声，例如“我看看”，用 delegate 转交；不要说自己看不到，也不要猜画面里有什么。",
+});
+
 export const VOICE_FRONT_NAME = fixedPrompt({
   id: "voice.front-name",
   purpose: "告诉语音前台它是谁、和谁说话，免得用别的名字自称",
