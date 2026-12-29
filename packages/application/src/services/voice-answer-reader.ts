@@ -1,4 +1,3 @@
-import { maySayNothingToAdd } from "./nothing-to-add.js";
 import { clipSpokenText, plainSpokenText, SPOKEN_LETTERS } from "./voice-spoken-text.js";
 
 const SENTENCE = /[。！？\n]|[!?](?=\s)|(?<=\p{L})\.(?=\s)/gu;
@@ -63,7 +62,7 @@ export class VoiceAnswerReader {
     const part = this.#part(partId);
     const changed = !soFar.startsWith(part.raw.slice(0, part.read));
     part.raw = soFar;
-    if (part.stopped || part.full || changed || maySayNothingToAdd(soFar)) return "";
+    if (part.stopped || part.full || changed) return "";
     const end = endOfSentences(soFar, part.read);
     const written = soFar.slice(part.read, end);
     const words = plainSpokenText(written);
