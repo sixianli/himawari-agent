@@ -94,6 +94,7 @@ import {
   TOOL_RESULT_SKILL_WRITE_INVALID,
   TOOL_RESULT_SOUL_INVALID,
   TOOL_RESULT_SUBTHREAD_REJECTED,
+  TOOL_RESULT_TELL_OWNER_INVALID,
   TOOL_RESULT_TELL_OWNER_REJECTED,
   TOOL_RESULT_TRIAL_TOOL_FAILED,
   TOOL_RESULT_VAULT_UNAVAILABLE,
@@ -2001,7 +2002,15 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         note:
           error instanceof TellOwnerInputError && error.code === "TELL_OWNER_OWED_NOT_OFFERED"
             ? TOOL_RESULT_OWED_NOT_OFFERED.text
-            : TOOL_RESULT_TELL_OWNER_REJECTED.text,
+            : error instanceof TellOwnerInputError && error.code === "TELL_OWNER_INPUT_INVALID"
+              ? TOOL_RESULT_TELL_OWNER_INVALID.text
+              : TOOL_RESULT_TELL_OWNER_REJECTED.text,
+        ...(error instanceof TellOwnerInputError && error.problems.length > 0
+          ? { problems: error.problems }
+          : {}),
+        ...(error instanceof TellOwnerInputError && error.events.length > 0
+          ? { lines: error.events }
+          : {}),
       }),
     );
   }

@@ -10,6 +10,7 @@ import {
   RunExecutionInputService,
   type RuntimeRequest,
   type RuntimeSteerNote,
+  saysNothingToAdd,
   ThreadCommandService,
 } from "@himawari-agent/application";
 import {
@@ -697,6 +698,7 @@ describe("the owner's messages go through the inbox", () => {
         CHAT_OWNER_CALL_TURN.text,
       ].join("\n\n"),
     );
+    expect(saysNothingToAdd(/只回复“([^”]+)”/u.exec(text ?? "")?.[1] ?? "")).toBe(true);
   });
 
   it("[ADR-0365] keeps small talk in the chat without a run and hands it over once, with the next message", async () => {

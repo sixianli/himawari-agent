@@ -24,7 +24,7 @@ public struct MainChatPane: View {
     ) {
         self.model = model
         self.chat = chat
-        doors = MainChatDoors(herPage: nil, tasks: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, soul: nil, skill: openSkill, project: nil)
+        doors = MainChatDoors(herPage: nil, tasks: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, soul: nil, skill: openSkill, project: nil, projectLine: nil)
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
     }
 

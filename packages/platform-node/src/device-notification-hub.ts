@@ -110,6 +110,11 @@ export class DevicePresence {
     this.#lastInput.delete(deviceId);
   }
 
+  idle(deviceId: string, nowMs: number, windowMs: number): boolean {
+    const at = this.#lastInput.get(deviceId);
+    return at !== undefined && nowMs - at > windowMs;
+  }
+
   recent(nowMs: number, windowMs: number): readonly string[] {
     return [...this.#lastInput]
       .filter(([, at]) => nowMs - at <= windowMs)

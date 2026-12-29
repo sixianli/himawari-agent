@@ -75,7 +75,7 @@ export const TOOL_RESULT_ACCEPTANCE_QUOTE = fixedPrompt({
   usedBy: [CHECKS],
   layer: "tool-result",
   output: "free-text",
-  text: "这条没有记下：evidence 里有一段在你这次的工具结果里找不到。先用工具看到它，再从结果里原样摘一段；看不到就记 unchecked。",
+  text: "这条没有记下：evidence 里下面几段在你这次的工具结果里找不到，其余几段都找到了。先用工具看到它，再从结果里原样摘一段；看不到就记 unchecked。",
 });
 
 export const TOOL_RESULT_ACCEPTANCE_INVALID = fixedPrompt({

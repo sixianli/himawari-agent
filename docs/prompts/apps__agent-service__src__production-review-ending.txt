@@ -1,0 +1,26 @@
+调用点：apps/agent-service/src/production-review-ending.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== reviews.ending.check ==
+用途：回顾那一轮要结束了，却没有告诉过用户、或者没有定下新的回顾时，把系统记录的事实给它看一次，让说了却没做的事真的做
+位置：last-user-message　输出：free-text
+运行时填入：done、untold、unscheduled（下面用 ⟦名字⟧ 标出）
+----
+结束这次回顾之前，和系统的记录对一下。这一轮真正做成的步骤只有：⟦done⟧。⟦untold⟧⟦unscheduled⟧
+你刚才的话里说已经做了、这里却没有的，都没有发生：现在就用工具真的做，不要只改口。本来就决定不出声、本来就不用再定的，不用因为这句话改主意，也不用补做什么，照实写一句就结束。
+
+== reviews.ending.unscheduled ==
+用途：回顾结束前核对时，这一轮没有成功的 review_schedule 就陈述这个事实，并列出真正排着的回顾
+位置：last-user-message　输出：free-text
+运行时填入：board（下面用 ⟦名字⟧ 标出）
+----
+
+没有成功的 review_schedule，这一轮没有定下新的回顾。现在真正排着的只有这些：
+⟦board⟧
+
+== reviews.ending.untold ==
+用途：回顾结束前核对时，这一轮没有成功的 user_notify 就陈述这个事实
+位置：last-user-message　输出：free-text
+----
+
+没有成功的 user_notify，用户这一轮什么都没收到。

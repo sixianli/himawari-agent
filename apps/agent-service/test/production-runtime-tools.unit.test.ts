@@ -29,6 +29,7 @@ import {
 } from "../src/production-runtime-tools.js";
 import { ProductionSkillBook } from "../src/production-skill-book.js";
 import { ProductionSkillTools } from "../src/production-skills.js";
+import { TELL_OWNER_CAPABILITY_REF, TellOwnerInputError } from "../src/production-tell-owner.js";
 import { PRODUCTION_TOOL_ACTION_ROWS } from "../src/production-tool-actions.js";
 import { loadSkillCatalog } from "../src/skill-catalog.js";
 import { runtimeToolFixture as fixture, invocation, now } from "./runtime-tools.fixture.js";
@@ -553,6 +554,52 @@ it("[I-261228-47ok] tells the model which lines a project has and which link to 
   expect(
     await turnedAway(new ProjectToolError("REPOSITORY_NOT_ALLOWED", "https://example.com/pick")),
   ).toMatchObject({ error: "REPOSITORY_NOT_ALLOWED", open: "https://example.com/pick" });
+});
+
+it("[I-261228-47ok] tells the model which part of a message to the owner was wrong, which events it can name and to send it again", async () => {
+  const f = fixture();
+  const turnedAway = async (error: Error) => {
+    const tools = new ProductionRuntimeTools({
+      ...f.options,
+      tellOwner: {
+        run: async () => {
+          throw error;
+        },
+      } as unknown as NonNullable<ProductionRuntimeToolsOptions["tellOwner"]>,
+      ownerScope: { authorize: async () => OWNER_SCOPE_ALLOW },
+    });
+    await tools.listAuthorized(invocation.runId);
+    const result = await tools.execute({
+      ...invocation,
+      toolCallId: `tell-${error.message}`,
+      capabilityRef: TELL_OWNER_CAPABILITY_REF,
+      arguments: {
+        text: "明早 6:20 前出门",
+        push: false,
+        urgency: "normal",
+        reason: "早班机",
+        about: ["review:first"],
+      },
+    });
+    expect(result).toMatchObject({ outcome: "failed", errorCode: error.message });
+    return JSON.parse(result.modelContent);
+  };
+  const about = await turnedAway(
+    new TellOwnerInputError(
+      "TELL_OWNER_INPUT_INVALID",
+      [{ field: "about", problem: "not_allowed_value" }],
+      ["inbox:review"],
+    ),
+  );
+  expect(about).toMatchObject({
+    problems: [{ field: "about", problem: "not_allowed_value" }],
+    lines: ["inbox:review"],
+  });
+  expect(about.note).toContain("马上再调用一次 user_notify");
+  expect(about.note).not.toContain("直接回答用户就行");
+  const elsewhere = await turnedAway(new TellOwnerInputError("TELL_OWNER_NOT_AVAILABLE"));
+  expect(elsewhere.note).toContain("直接回答用户就行");
+  expect(elsewhere).not.toHaveProperty("problems");
 });
 
 it("[iOS-5] offers the two perception tools last, marks outside content on read and sends only non-read device actions through the owner-scope exit", async () => {
