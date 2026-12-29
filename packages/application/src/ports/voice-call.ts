@@ -153,6 +153,7 @@ export interface VoiceBrainPort {
     readonly turnId: string;
     readonly owner: VoiceOwnerWords;
     readonly frontClaimed: string | null;
+    readonly seen: string | null;
   }): Promise<{ readonly messageId: string; readonly runId: string }>;
   listen(listener: (news: VoiceBrainNews) => void): () => void;
 }
