@@ -137,7 +137,7 @@ import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
 import { MainModel } from "./main-model.js";
-import { outsideOriginOfMark, outsideOriginReader } from "./memory-outside-origins.js";
+import { outsideOriginReader } from "./memory-outside-origins.js";
 import { ModelAvailability } from "./model-availability.js";
 import { ModelJobLog } from "./model-job-log.js";
 import { ModelJobs } from "./model-jobs.js";
@@ -4780,46 +4780,6 @@ export async function startTenantRuntime(
                             code: stableErrorCode(error),
                             ...siteField(error),
                           }),
-                      },
-                    }
-                  : {}),
-                ...(memoryEvidence
-                  ? {
-                      recheck: {
-                        memory: durableMemory,
-                        writer: memoryWriter,
-                        evidence: memoryEvidence,
-                        meaning: memoryComposition.projection.embedder && {
-                          embedder: memoryComposition.projection.embedder,
-                          within: (dataClassification, operation) =>
-                            requireValue(memoryBackgroundEmbed)(dataClassification, operation),
-                        },
-                        originOfMark: outsideOriginOfMark(productionToolActionRegistry()),
-                        onResult: ({ batchId, origins, unplaced }) => {
-                          for (const { files, ...memory } of unplaced)
-                            writeServiceDiagnostic(errorOutput, {
-                              component: "agent-service",
-                              event: "memory-recheck.unplaced",
-                              ...memory,
-                              files: files
-                                .map(
-                                  ({ kind, original, characters, lines, minutesBefore }) =>
-                                    `${kind ?? "none"}/${original ? "original" : "card"}/${characters}/${lines}/${minutesBefore}`,
-                                )
-                                .join(" "),
-                            });
-                          writeServiceDiagnostic(errorOutput, {
-                            component: "agent-service",
-                            event: "memory-recheck.completed",
-                            batchId,
-                            ...Object.fromEntries(
-                              Object.entries(origins).map(([origin, count]) => [
-                                `origin_${origin}`,
-                                count,
-                              ]),
-                            ),
-                          });
-                        },
                       },
                     }
                   : {}),
