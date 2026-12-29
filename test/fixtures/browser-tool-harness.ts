@@ -394,7 +394,6 @@ export function call(
     runId: createRunId(RUN_ID),
     toolCallId,
     capabilityRef: BROWSER_CAPABILITY_REF,
-    capabilityHandleRef: null,
     arguments: args as RuntimeToolInvocation["arguments"],
     dataClassification: "private",
     executionDeadlineAt: new Date(Date.now() + CALL_MS).toISOString(),

@@ -120,7 +120,6 @@ export function skillWriteDescriptor(): RuntimeToolDescriptor {
   return {
     name: SKILL_WRITE_TOOL,
     capabilityRef: SKILL_WRITE_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_SKILL_WRITE.text,
     parameters: {
       type: "object",

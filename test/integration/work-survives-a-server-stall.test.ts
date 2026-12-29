@@ -205,7 +205,6 @@ async function service(options: {
         runId,
         toolCallId: "call-stall",
         capabilityRef: "project.coding.bash",
-        capabilityHandleRef: null,
         arguments: { command: "make" },
         dataClassification: "private",
       } as unknown as RuntimeToolInvocation,

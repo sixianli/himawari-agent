@@ -141,7 +141,6 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
     runId: createRunId("run-browser-vault"),
     toolCallId: `call:${++sequence}`,
     capabilityRef: BROWSER_CAPABILITY_REF,
-    capabilityHandleRef: null,
     arguments: args as RuntimeToolInvocation["arguments"],
     dataClassification: "private",
     executionDeadlineAt: new Date(Date.now() + CALL_MS).toISOString(),

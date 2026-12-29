@@ -81,7 +81,6 @@ function ask(h: Harness, readMaximumCharacters?: number) {
           runId: createRunId("run-1"),
           toolCallId: `call:${++calls}`,
           capabilityRef: "device.action",
-          capabilityHandleRef: null,
           arguments: { action: "health.read", arguments: { ...ASKED, ...args } } as never,
           dataClassification: "private",
         },

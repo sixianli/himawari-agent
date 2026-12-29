@@ -275,7 +275,6 @@ class RecallTools implements RuntimeToolPort {
     return [
       {
         capabilityRef: "memory.recall",
-        capabilityHandleRef: null,
         name: "memory_search",
         description: "Recall owner memory",
         parameters: {

@@ -56,7 +56,6 @@ export function tellOwnerDescriptor(): RuntimeToolDescriptor {
   return {
     name: "user_notify",
     capabilityRef: TELL_OWNER_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_TELL_OWNER.text,
     parameters: {
       type: "object",

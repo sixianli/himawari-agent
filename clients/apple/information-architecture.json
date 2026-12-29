@@ -291,7 +291,7 @@
       "group": "about",
       "question": "setup",
       "goal": "G9",
-      "why": "版本号和服务有没有问题没人天天看，照 iOS“通用 > 关于”放最后",
+      "why": "版本号和服务有没有问题没人天天看，照 iOS“通用 > 关于”放最后；“服务”写出哪里不对，点开就是服务器状态，每个主人都看得到",
       "benchmark": ["https://support.apple.com/HT201685"]
     },
     {

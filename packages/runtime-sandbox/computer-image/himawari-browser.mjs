@@ -1263,7 +1263,7 @@ async function launchBrowser(directory, place, screen = DESKTOP) {
     return {
       context,
       leadTo: wayOut.leadTo,
-      renew: wayOut.renew,
+      oneLine: wayOut.oneLine,
       shapes: new Shapes(context, screen, agents),
     };
   } catch (error) {
@@ -2405,7 +2405,7 @@ class BrowserSession {
 
   async #sendOnce(page) {
     await this.#sendAsUsual();
-    this.#oneSend = new OneSend(page, (host) => this.#home.renew(host));
+    this.#oneSend = new OneSend(page, (host) => this.#home.oneLine(host));
     await this.#oneSend.start();
   }
 

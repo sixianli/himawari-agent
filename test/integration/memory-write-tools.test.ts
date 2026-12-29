@@ -209,7 +209,6 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
         runId: createRunId(options.runId ?? "run-1"),
         toolCallId: options.toolCallId ?? `call-${call}`,
         capabilityRef,
-        capabilityHandleRef: null,
         arguments: args,
         dataClassification: "private",
         context: { threadId: THREAD_ID },

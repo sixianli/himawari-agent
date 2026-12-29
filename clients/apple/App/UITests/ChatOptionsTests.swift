@@ -16,6 +16,7 @@ final class ChatOptionsTests: XCTestCase {
             XCTAssertTrue(option.waitForExistence(timeout: 10), "the answer has no option \(label)")
             XCTAssertTrue(option.isEnabled, "the option \(label) cannot be picked before anything was picked")
         }
+        XCTAssertEqual(Set(options.map { $0.frame.minY.rounded() }).count, 1, "three short options do not fit in one row")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(options[1], in: app), "could not scroll to the option \(labels[1])")
         options[1].tap()
         for (label, option) in zip(labels, options) {

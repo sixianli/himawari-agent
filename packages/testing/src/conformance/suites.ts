@@ -844,7 +844,6 @@ export function runtimeToolPortConformance(
     it("authorizes listed tools and deduplicates execution by Run and tool call", async () => {
       const descriptor = {
         capabilityRef: "restaurant-search",
-        capabilityHandleRef: null,
         name: "restaurant_search",
         description: "Search restaurants",
         parameters: { type: "object" },
@@ -862,7 +861,6 @@ export function runtimeToolPortConformance(
           runId: RUN_ID,
           toolCallId: "tool-call-01",
           capabilityRef: descriptor.capabilityRef,
-          capabilityHandleRef: descriptor.capabilityHandleRef,
           arguments: { query: "dinner" },
           dataClassification: "private" as const,
         };

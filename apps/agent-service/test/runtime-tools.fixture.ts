@@ -29,7 +29,6 @@ export const invocation = {
   runId: RUN_IDENTITIES.runId,
   toolCallId: "call:tools",
   capabilityRef: "capability:tools",
-  capabilityHandleRef: null,
   arguments: { inputRef: "input:tools" },
   dataClassification: "private",
 } satisfies RuntimeToolInvocation;

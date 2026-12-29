@@ -257,7 +257,6 @@ const MODEL_ONLY = [
   "ref",
   "inputRef",
   "resourceRef",
-  "capabilityHandleRef",
   "toolCallId",
   "threadId",
   "messageId",
