@@ -39,7 +39,9 @@ import {
   isWebProviderId,
   JUDGMENT_CONFIDENCE_MAXIMUM,
   JUDGMENT_KINDS,
+  JUDGMENTS_THAT_STOP_FOR_THE_PLAN,
   JUDGMENTS_USED_TOGETHER,
+  type JudgmentPlanLimit,
   type JudgmentSettings,
   type JudgmentsConfiguration,
   LOCAL_ONNX_EMBEDDING_PROVIDER,
@@ -1438,7 +1440,11 @@ function parseJudgments(value: unknown): JudgmentsConfiguration {
   const judgments: JudgmentsConfiguration = Object.fromEntries(
     JUDGMENT_KINDS.filter((kind) => input[kind] !== undefined).map((kind) => [
       kind,
-      parseJudgmentSettings(input[kind], `${field}.${kind}`),
+      parseJudgmentSettings(
+        input[kind],
+        `${field}.${kind}`,
+        JUDGMENTS_THAT_STOP_FOR_THE_PLAN.includes(kind),
+      ),
     ]),
   );
   for (const [one, other] of JUDGMENTS_USED_TOGETHER)
@@ -1447,9 +1453,26 @@ function parseJudgments(value: unknown): JudgmentsConfiguration {
   return Object.freeze(judgments);
 }
 
-function parseJudgmentSettings(value: unknown, field: string): JudgmentSettings {
+function parseJudgmentPlanLimit(value: unknown, field: string): JudgmentPlanLimit {
   const input = record(value, field);
-  rejectUnknown(input, ["modelRef", "minConfidence", "timeoutMs"], field);
+  rejectUnknown(input, ["provider", "stopAtPercent"], field);
+  return Object.freeze({
+    provider: safeReference(input["provider"], `${field}.provider`),
+    stopAtPercent: integer(input["stopAtPercent"], `${field}.stopAtPercent`, 1, 100),
+  });
+}
+
+function parseJudgmentSettings(
+  value: unknown,
+  field: string,
+  stopsForThePlan: boolean,
+): JudgmentSettings {
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    ["modelRef", "minConfidence", "timeoutMs", ...(stopsForThePlan ? ["plan"] : [])],
+    field,
+  );
   return Object.freeze({
     modelRef: safeReference(input["modelRef"], `${field}.modelRef`),
     minConfidence: integer(
@@ -1459,6 +1482,7 @@ function parseJudgmentSettings(value: unknown, field: string): JudgmentSettings 
       JUDGMENT_CONFIDENCE_MAXIMUM,
     ),
     timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 60_000),
+    ...(stopsForThePlan ? { plan: parseJudgmentPlanLimit(input["plan"], `${field}.plan`) } : {}),
   });
 }
 

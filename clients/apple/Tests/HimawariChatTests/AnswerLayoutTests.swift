@@ -120,6 +120,7 @@ struct AnswerLayoutTests {
         #expect(link.text == "这里")
         #expect(!link.rects.isEmpty)
         #expect(link.underlines.count == link.rects.count)
+        #expect(link.touchAreas == link.rects.map { $0.insetBy(dx: -4, dy: -4) })
         #expect(box.marks.count == 1)
         #expect(box.spoken == "看 这里 和 npm test")
     }

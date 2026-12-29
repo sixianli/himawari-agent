@@ -450,7 +450,7 @@ describe("[ADR-0286-step-3] the main model saves, updates and forgets memories i
     expect(update).toContain("source");
     expect(update).toContain("用户自己说的记忆，只能照用户的新说法改");
     expect(save).toContain("归设置管，改没改成都不存成规矩");
-    expect(save).toContain("说了“记下了”，就要在同一条回复里真的调用");
+    expect(save).toContain("没返回成功就不说“记下了”");
     expect(save).toContain("照已有的规矩办事时，不要把它再存一遍");
     expect(forget).toContain("一句话告诉用户");
     expect(forget).not.toContain("不用对用户说明已作废");

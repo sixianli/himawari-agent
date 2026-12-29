@@ -147,6 +147,7 @@ import { ownMailFilePlacer } from "./own-mail-files.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
+import { magpiePlanUsage, PlanUsageBrake, pickWhilePlanLasts } from "./plan-usage-brake.js";
 import {
   appAbilitySource,
   builtInAbilitySources,
@@ -940,6 +941,7 @@ export async function startTenantRuntime(
   let skillTrials: SkillTrialServices | undefined;
   let realJobs: ProductionRealJobs | undefined;
   let recallUse: ProductionRecallUse | undefined;
+  let planBrake: PlanUsageBrake | undefined;
   let timerSubthreads: ProductionSubthreads | undefined;
   let applePush: ProductionApplePush | undefined;
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
@@ -1031,6 +1033,11 @@ export async function startTenantRuntime(
     name: "recall-use",
     stopAccepting: () => undefined,
     close: () => recallUse?.close(),
+  });
+  lifecycle.register({
+    name: "plan-usage-brake",
+    stopAccepting: () => planBrake?.stop(),
+    close: () => undefined,
   });
   lifecycle.register({
     name: "skill-trials",
@@ -1831,6 +1838,32 @@ export async function startTenantRuntime(
               });
           })
         : undefined;
+      const pickPlan = judge?.settings("recallPick")?.plan;
+      if (pickPlan) {
+        planBrake = new PlanUsageBrake({
+          limit: pickPlan,
+          read: magpiePlanUsage({
+            configuration,
+            provider: pickPlan.provider,
+            resolveSecret: (secretRef, secretVersion) =>
+              sources.provider.resolve(secretRef, secretVersion),
+          }),
+          onChange: (state) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "recall-pick.plan_brake",
+              state: state.on ? state.reason : "off",
+              stopAtPercent: pickPlan.stopAtPercent,
+              ...Object.fromEntries(
+                state.windows.map(({ name, used }) => [
+                  `used_${name.toLowerCase().replace(/[^a-z0-9]+/gu, "_")}`,
+                  used,
+                ]),
+              ),
+            }),
+        });
+        planBrake.start();
+      }
       const conversationTurnFailure = (error: unknown) =>
         writeServiceDiagnostic(errorOutput, {
           component: "agent-service",
@@ -4796,7 +4829,9 @@ export async function startTenantRuntime(
         },
         protector,
         memory,
-        ...(judge?.settings("recallPick") ? { recallPick: new RecallPickJudgment(judge) } : {}),
+        ...(judge && planBrake
+          ? { recallPick: pickWhilePlanLasts(new RecallPickJudgment(judge), planBrake) }
+          : {}),
         ...(recallUse ? { answeredWithRecall: (round) => recallUse?.answered(round) } : {}),
         ...(conversationTurns
           ? {

@@ -4047,9 +4047,14 @@ console.log("key " + entry.key);
   const PLAN_KEY = "plan-key-that-must-not-print";
   const GATEWAY_KEY = "gateway-key-that-must-not-print";
 
-  async function judgeHost(directory, { judgments, silent = [] }) {
+  async function judgeHost(directory, { judgments, silent = [], plans = [] }) {
     const asked = [];
     const server = createHttpServer(async (request, response) => {
+      if (request.url === "/v1/magpie/quotas") {
+        response.setHeader("content-type", "application/json");
+        response.end(JSON.stringify({ data: plans }));
+        return;
+      }
       const { model, questions } = JSON.parse(await text(request));
       asked.push({ url: request.url, key: request.headers.authorization, model });
       response.statusCode = silent.includes(model) ? 404 : 200;
@@ -4195,6 +4200,23 @@ else if (!held[verb]) process.exit(1);
       3,
     );
     expect(stdout).toMatch(/"magpie:jev\/b",.*"answered":true/u);
+  });
+
+  it("[I-261229-2yxe] says how much of each plan is used, without the account behind it", async () => {
+    const directory = temporary();
+    const windows = [{ name: "Month", used: 62, resetsAt: "2027-01-24T08:08:14Z" }];
+    const host = await judgeHost(directory, {
+      judgments: JUDGED_BY("jev/b"),
+      plans: [{ provider: "opencode-go", user: "someone@example.com", readAt: "now", windows }],
+    });
+    const { status, stdout } = await runAsync("judge-check", directory, host.environment);
+    host.close();
+    expect(status).toBe(0);
+    expect(JSON.parse(stdout.match(/^OPS_PLAN_USAGE (.*)$/mu)[1])).toEqual({
+      status: 200,
+      plans: [{ provider: "opencode-go", readAt: "now", failed: false, windows }],
+    });
+    expect(stdout).not.toContain("someone@example.com");
   });
 
   it("[I-261229-z7fb] also times questions the size of a real pick, fresh and after a rest, and says how many were answered", async () => {
