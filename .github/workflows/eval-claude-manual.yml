@@ -55,7 +55,7 @@ on:
           - scripts/evals/recall-pick-live.eval.ts
           - scripts/evals/recall-use-live.eval.ts
       model:
-        description: OpenCode Go 套餐里的模型名；评测保护裁判、看画面、打电话这几套仍填 Anthropic 模型名
+        description: OpenCode Go 套餐里的模型名；评测保护裁判、看画面这几套仍填 Anthropic 模型名
         required: true
         type: string
       cost:
@@ -207,8 +207,7 @@ jobs:
           SUITE: ${{ inputs.suite }}
         run: |
           case "$SUITE" in
-            */phone-call-live.eval.ts)
-              [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; } ;;
+            */phone-call-live.eval.ts) export EVAL_API_KEY="$EVAL_JUDGE_API_KEY" ;;
           esac
           [ -n "$EVAL_JUDGE_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
