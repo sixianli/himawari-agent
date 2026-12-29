@@ -2060,7 +2060,8 @@
     "52413399506",
     "52417971941",
     "52422458458",
-    "52420066573"
+    "52420066573",
+    "52432395956"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -4290,8 +4291,8 @@
           "e2e:HimawariUITests/EndToEndTests/testAddingByHandTakesOnlyWebsitePasswords",
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
         ],
-        "state": "running",
-        "run": "52432395956",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
