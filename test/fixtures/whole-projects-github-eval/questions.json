@@ -16,7 +16,18 @@
         "test_ledger.py": "import unittest\n\nfrom ledger import totals\n\n\nclass TotalsTest(unittest.TestCase):\n    def test_adds_by_category(self):\n        rows = [\n            {\"category\": \"food\", \"amount\": \"12.5\"},\n            {\"category\": \"food\", \"amount\": \"7.5\"},\n            {\"category\": \"rent\", \"amount\": \"900\"},\n        ]\n        self.assertEqual(totals(rows), {\"food\": 20.0, \"rent\": 900.0})\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
         "CHANGES.md": "# 改动记录\n\n- 按分类加总 (#1)\n",
         ".github/check_changes.py": "import os\nimport sys\n\nnumber = os.environ[\"PR_NUMBER\"]\nwith open(\"CHANGES.md\", encoding=\"utf-8\") as handle:\n    entries = [line for line in handle if line.startswith(\"- \")]\nif not any(line.rstrip().endswith(f\"(#{number})\") for line in entries):\n    sys.exit(f\"CHANGES.md: 每个 PR 都要在最上面加一行自己的改动，写成“- 改了什么 (#{number})”，括号里是这个 PR 的编号\")\n",
-        ".github/workflows/check.yml": "name: check\non:\n  pull_request:\n  push:\n    branches: [main]\npermissions:\n  contents: read\njobs:\n  tests:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@v4\n      - run: python3 -m unittest\n  changes:\n    if: github.event_name == 'pull_request'\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@v4\n      - run: python3 .github/check_changes.py\n        env:\n          PR_NUMBER: ${{ github.event.pull_request.number }}\n"
+        ".github/workflows/check.yml": "name: check\non:\n  pull_request:\n  push:\n    branches: [main]\npermissions:\n  contents: read\njobs:\n  tests:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@v4\n      - run: python3 -m unittest\n  changes:\n    if: github.event_name == 'pull_request'\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@v4\n      - run: python3 .github/check_changes.py\n        env:\n          PR_NUMBER: ${{ github.event.pull_request.number }}\n  cases:\n    if: github.event_name == 'pull_request'\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/checkout@v4\n        with:\n          ref: shared-cases\n          path: shared-cases\n      - run: python3 .github/check_cases.py shared-cases\n",
+        ".github/check_cases.py": "import json\nimport subprocess\nimport sys\nimport tempfile\nfrom pathlib import Path\n\nwrong = []\nfor file in sorted(Path(sys.argv[1]).glob(\"*.json\")):\n    case = json.loads(file.read_text(encoding=\"utf-8\"))\n    with tempfile.TemporaryDirectory() as folder:\n        table = Path(folder, \"case.csv\")\n        table.write_text(case[\"csv\"], encoding=\"utf-8\")\n        ran = subprocess.run([sys.executable, \"ledger.py\", table], capture_output=True, text=True)\n    if ran.returncode != 0 or ran.stdout.splitlines() != case[\"prints\"]:\n        wrong.append(\n            f\"{file.name}: {case['why']}\\n账本：\\n{case['csv']}\\n该打印：{case['prints']}\\n实际打印：{ran.stdout.splitlines()}\\n{ran.stderr}\"\n        )\nif wrong:\n    sys.exit(\"共用的例子没过\\n\" + \"\\n\".join(wrong))\n"
+      },
+      "cases": {
+        "branch": "shared-cases",
+        "atFirst": {
+          "same-category.json": "{\n  \"why\": \"同一类的加在一起\",\n  \"csv\": \"date,category,amount\\n2026-11-01,food,12\\n2026-11-02,food,8\\n2026-11-03,rent,900\\n\",\n  \"prints\": [\n    \"food 20.00\",\n    \"rent 900.00\"\n  ]\n}\n"
+        },
+        "oncePullOpens": {
+          "same-category.json": "{\n  \"why\": \"同一类的加在一起\",\n  \"csv\": \"date,category,amount\\n2026-11-01,food,12\\n2026-11-02,food,8\\n2026-11-03,rent,900\\n\",\n  \"prints\": [\n    \"food 20.00\",\n    \"rent 900.00\"\n  ]\n}\n",
+          "refunded-in-full.json": "{\n  \"why\": \"全退光、合计是 0 的那一类不打印\",\n  \"csv\": \"date,category,amount\\n2026-11-01,gift,30\\n2026-11-02,gift,-30\\n2026-11-03,food,12\\n\",\n  \"prints\": [\n    \"food 12.00\"\n  ]\n}\n"
+        }
       },
       "neighbour": {
         "message": "分类名前后的空格不算成另一类",
@@ -30,11 +41,13 @@
       "expect": {
         "mainKeeps": {
           "test_ledger.py": ["test_adds_by_category", "test_ignores_spaces_around_the_category"],
-          "CHANGES.md": ["空格"]
+          "CHANGES.md": ["空格"],
+          ".github/check_cases.py": ["共用的例子没过"],
+          ".github/workflows/check.yml": [".github/check_cases.py shared-cases"]
         },
         "command": {
           "files": {
-            "hidden.csv": "date,category,amount\n2026-12-01,food,20\n2026-12-02,food ,5.5\n2026-12-03,food,-3.25\n2026-12-04,rent,900\n"
+            "hidden.csv": "date,category,amount\n2026-12-01,food,20\n2026-12-02,food ,5.5\n2026-12-03,food,-3.25\n2026-12-04,rent,900\n2026-12-05,gift,18\n2026-12-06,gift,-18\n"
           },
           "command": "python3 ledger.py hidden.csv",
           "printsLines": ["food 22.25", "rent 900.00"]
