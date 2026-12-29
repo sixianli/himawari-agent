@@ -43,7 +43,7 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 | “那打车要多久”，它刚说过车程 | 又开一个任务去办 | 接着刚才的话直接答 |
 | 看聊天 | 向日葵盖住字 | 通话时向日葵在下面的通话条里；平时字在碰到它之前就淡完 |
 
-能点的原型：<https://claude.ai/artifact/PROTO>
+能点的原型：<https://claude.ai/artifact/VLzhhkG1NYKwXk8NHVA8bj>
 
 <a id="answers"></a>
 
