@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   changedPromptIds,
@@ -775,6 +775,47 @@ describe("npm run eval", () => {
       suite: "recall",
       inputsSha256: taken.inputsSha256,
     });
+  });
+
+  it("[I-261229-2yxe] an exam that prints its asks is retaken only when what the model is asked moves, not when code around it does", () => {
+    const root = fixture({
+      suites: {
+        recall: suite({
+          cost: "model",
+          judge: "model",
+          judges: ["score.mjs"],
+          run: { command: "node ask.mjs", trials: 3, budgetUsd: 1, fingerprint: "asks" },
+        }),
+      },
+      files: {
+        "score.mjs": "export const line = 1;\n",
+        "ask.mjs": `import { readFileSync } from "node:fs";
+import { budgetedFetch } from "${pathToFileURL(join(repositoryRoot, "scripts/evals/eval-budget.mjs"))}";
+const body = JSON.stringify({ questions: JSON.parse(readFileSync("asked.json", "utf8")) });
+const answered = await budgetedFetch(null, "http://127.0.0.1:9/", { body });
+if ((await answered.json()).answers.one.choice !== "no") process.exit(1);
+`,
+        "asked.json": JSON.stringify({ one: { criteria: { yes: "", no: "" } } }),
+      },
+    });
+    spawnSync("git", ["add", "-A"], { cwd: root });
+    const print = () => run(root, "--suite", "recall", "--inputs").stdout.trim();
+    const first = print();
+    expect(first).toMatch(/^[0-9a-f]{64}$/u);
+    writeFileSync(join(root, "src/memory/index.ts"), "export const timed = true;\n");
+    expect(print()).toBe(first);
+    writeFileSync(
+      join(root, "asked.json"),
+      JSON.stringify({ one: { instructions: "换了说法", criteria: { yes: "", no: "" } } }),
+    );
+    const reworded = print();
+    writeFileSync(join(root, "score.mjs"), "export const line = 2;\n");
+    expect(new Set([first, reworded, print()]).size).toBe(3);
+    writeFileSync(join(root, "ask.mjs"), "process.exit(1);\n");
+    const failed = run(root, "--suite", "recall", "--inputs");
+    expect(failed.status).toBe(2);
+    expect(failed.stdout).toBe("");
+    expect(failed.stderr).toContain("EVAL_ASKS_NOT_NOTED recall");
   });
 
   it("skips a model suite unless spending is allowed, and passes its budget when it is", () => {

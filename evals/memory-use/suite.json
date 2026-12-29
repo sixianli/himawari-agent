@@ -30,7 +30,8 @@
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-use-live.eval.ts",
     "trials": 1,
-    "budgetUsd": 1
+    "budgetUsd": 1,
+    "fingerprint": "asks"
   },
-  "judges": ["scripts/evals/memory-use-live.eval.ts"]
+  "judges": ["scripts/evals/memory-use-live.eval.ts", "scripts/evals/memory-use-score.mjs"]
 }
