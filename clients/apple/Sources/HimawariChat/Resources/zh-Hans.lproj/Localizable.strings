@@ -144,6 +144,7 @@
 "background.stop" = "停止";
 "background.stopFailed" = "没停下来，再试一次。";
 "background.plan" = "计划";
+"background.plan.pending" = "还没开始";
 "background.latest" = "Himawari 最近说";
 "background.process" = "过程";
 "background.run" = "%@ 那次";

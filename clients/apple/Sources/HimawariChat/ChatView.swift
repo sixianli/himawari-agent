@@ -1652,32 +1652,20 @@ struct QueuedMessageRow: View {
                     HStack(spacing: 12) {
                         Text(upload?.line(online: online) ?? "")
                             .foregroundStyle(Color.hmDanger)
-                        Button(L.text("chat.queued.discard"), action: discard)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(Color.hmText)
+                        choice("chat.queued.discard", action: discard)
                     }
                 case .failed:
                     HStack(spacing: 12) {
                         Text(preparingProblem?(item.id) ?? L.text("chat.queued.failed"))
                             .foregroundStyle(Color.hmDanger)
-                        Button(L.text("chat.queued.retry"), action: retry)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(Color.hmText)
-                        Button(L.text("chat.queued.discard"), action: discard)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(Color.hmText)
+                        choice("chat.queued.retry", action: retry)
+                        choice("chat.queued.discard", action: discard)
                     }
                 case .waiting where !online || item.attempts > 0:
                     HStack(spacing: 12) {
                         Text(L.text("chat.queued.offline"))
                             .foregroundStyle(Color.hmDanger)
-                        Button(action: retry) {
-                            Text(L.text("chat.queued.retryNow"))
-                                .fontWeight(.semibold)
-                                .foregroundStyle(Color.hmText)
-                                .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
-                                .contentShape(Rectangle())
-                        }
+                        choice("chat.queued.retryNow", action: retry)
                     }
                 case .waiting, .sending:
                     Text(upload?.line(online: online) ?? L.text("chat.queued.sending"))
@@ -1692,5 +1680,15 @@ struct QueuedMessageRow: View {
             .padding(.trailing, 6)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private func choice(_ words: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(L.text(words))
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.hmText)
+                .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
+                .contentShape(Rectangle())
+        }
     }
 }

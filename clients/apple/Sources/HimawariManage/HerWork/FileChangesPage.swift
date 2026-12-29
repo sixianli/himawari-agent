@@ -34,7 +34,7 @@ struct FileVersionsPage: View {
         .overlay {
             if versions == nil {
                 if failed {
-                    ContentUnavailableView(M.fileVersionsLoadFailed, systemImage: "exclamationmark.triangle")
+                    UnavailableState(M.fileVersionsLoadFailed, systemImage: "exclamationmark.triangle")
                 } else {
                     ProgressView()
                 }
@@ -192,7 +192,7 @@ struct FileChangesPage: View {
             case .unavailable: unavailable(diff, title: M.diffUnavailable, detail: nil)
             }
         } else if failed {
-            ContentUnavailableView(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
+            UnavailableState(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
                 .frame(maxHeight: .infinity)
         } else {
             ProgressView()
@@ -234,28 +234,40 @@ struct FileChangesPage: View {
     }
 
     private func unavailable(_ diff: OwnerFileDiff, title: String, detail: String?) -> some View {
-        VStack(spacing: 16) {
-            ContentUnavailableView {
-                Label(title, systemImage: "doc.text.magnifyingglass")
-            } description: {
-                if let detail {
-                    Text(detail).foregroundStyle(Color.hmMuted)
-                }
-            }
-            if diff.kind != .unavailable {
-                HStack(spacing: 12) {
-                    if let before = diff.before, before.canOpen {
-                        Button(M.diffOpenBefore) { open(before) }
-                            .buttonStyle(.bordered)
+        ReadingPage {
+            VStack(spacing: 16) {
+                ContentUnavailableView {
+                    Label(wholeTitle: title, systemImage: "doc.text.magnifyingglass")
+                } description: {
+                    if let detail {
+                        Text(detail).foregroundStyle(Color.hmMuted)
                     }
-                    if diff.after.canOpen {
-                        Button(M.diffOpenAfter) { open(diff.after) }
-                            .buttonStyle(.bordered)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                if diff.kind != .unavailable {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { versionButtons(diff) }
+                        VStack(spacing: 12) { versionButtons(diff) }
                     }
                 }
             }
+            .frame(maxWidth: .infinity)
+            .padding()
         }
-        .frame(maxHeight: .infinity)
+        .defaultScrollAnchor(.center, for: .alignment)
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    @ViewBuilder
+    private func versionButtons(_ diff: OwnerFileDiff) -> some View {
+        if let before = diff.before, before.canOpen {
+            Button(M.diffOpenBefore) { open(before) }
+                .buttonStyle(.bordered)
+        }
+        if diff.after.canOpen {
+            Button(M.diffOpenAfter) { open(diff.after) }
+                .buttonStyle(.bordered)
+        }
     }
 
     private func open(_ version: OwnerFile) {
@@ -286,7 +298,7 @@ struct DiffLinesList: View {
             .padding(.bottom, 8)
             Divider()
             if rows.isEmpty {
-                ContentUnavailableView(M.diffNothing, systemImage: "equal")
+                UnavailableState(M.diffNothing, systemImage: "equal")
                     .frame(maxHeight: .infinity)
             } else {
                 ReadingPage {
@@ -442,7 +454,7 @@ public struct MessageFileChangesPage: View {
             if let file {
                 FileChangesPage(store: store, file: file, base: nil, offersScope: true)
             } else if failed {
-                ContentUnavailableView(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
+                UnavailableState(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
             } else {
                 ProgressView()
             }

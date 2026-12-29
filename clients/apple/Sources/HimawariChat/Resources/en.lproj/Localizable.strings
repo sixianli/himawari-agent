@@ -144,6 +144,7 @@
 "background.stop" = "Stop";
 "background.stopFailed" = "Couldn't stop it. Try again.";
 "background.plan" = "Plan";
+"background.plan.pending" = "Not started";
 "background.latest" = "Latest from Himawari";
 "background.process" = "Steps";
 "background.run" = "Run at %@";
