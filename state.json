@@ -212,10 +212,25 @@
         "units": [
           "audit:3/10"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52420066573",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "audit:3/10",
+            "state": "failed",
+            "scenes": [
+              "19-senses-6h-share-said-before",
+              "next-14-her-bubble-color",
+              "next-19-project-line-asking",
+              "next-2-chat-table",
+              "next-20-her-no-mailbox",
+              "next-3-her-gmail",
+              "next-8-step-failed"
+            ],
+            "unfinished": []
+          }
+        ]
       },
       {
         "id": "audit-5",
@@ -2044,7 +2059,8 @@
     "52415712280",
     "52413399506",
     "52417971941",
-    "52422458458"
+    "52422458458",
+    "52420066573"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
