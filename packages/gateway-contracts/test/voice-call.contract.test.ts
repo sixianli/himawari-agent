@@ -3,6 +3,7 @@ import {
   ContractValidationError,
   parseVoicePhoneFrame,
   parseVoicePictureLabel,
+  parseVoicePictureWords,
   VOICE_CALL_ID_PATTERN,
   voiceUsageSchema,
 } from "../src/index.ts";
@@ -93,6 +94,22 @@ describe("what the phone and the server say to each other during a voice call", 
     ["a detail nobody asked for", `${picture}&name=me`],
   ])("refuses %s", (_name, query) => {
     expect(() => parseVoicePictureLabel(query)).toThrow(ContractValidationError);
+  });
+
+  it("[ADR-0401-D9] reads the words the phone found on a picture, and refuses too many of them", () => {
+    const line = { text: "密码", x: 1, y: 2, width: 30, height: 10 };
+    const words = { width: 1080, height: 1920, lines: [line] };
+    expect(parseVoicePictureWords(words)).toEqual(words);
+    expect(parseVoicePictureWords({ ...words, lines: [] }).lines).toEqual([]);
+    for (const lines of [
+      undefined,
+      [{ ...line, text: "" }],
+      [{ ...line, x: -1 }],
+      [{ ...line, width: 1.5 }],
+      [{ ...line, sure: 1 }],
+      Array.from({ length: 401 }, () => line),
+    ])
+      expect(() => parseVoicePictureWords({ ...words, lines })).toThrow(ContractValidationError);
   });
 
   it("describes the month's voice use, with the time left unknown before the first call", () => {

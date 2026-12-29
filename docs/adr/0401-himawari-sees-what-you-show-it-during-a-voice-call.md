@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0365-talk-with-himawari-in-full-duplex-voice-through-an-open-voice-front.md"
 date: "2026-12-23"
-covers: "packages/sensitive-capture/src/redaction.ts, clients/apple/Sources/HimawariListen/AudioCapture.swift, clients/apple/Sources/HimawariChat/ChatInputBar.swift, packages/runtime-pi/src/picture-glance.ts, packages/application/src/services/voice-sight-decision.ts, packages/application/src/services/voice-sight.ts, apps/agent-service/src/production-voice-pictures.ts"
+covers: "packages/sensitive-capture/src/redaction.ts, clients/apple/Sources/HimawariListen/AudioCapture.swift, clients/apple/Sources/HimawariChat/ChatInputBar.swift, packages/runtime-pi/src/picture-glance.ts, packages/application/src/services/voice-sight-decision.ts, packages/application/src/services/voice-sight.ts, apps/agent-service/src/production-voice-pictures.ts, packages/sensitive-capture/src/picture-secrets.ts"
 verified_at: "f4f7ac583"
 ---
 
@@ -206,7 +206,7 @@ flowchart LR
 | 6 | 没做 | 看不清就直说、并说怎么挪手机，已写进眼睛的提示词；还差考得过的看图模型和真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 1 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 7 | 没做 | 还差连着几张的判断（套餐里的 Jev 能不能收图还没核实，要重考）、屏幕上的“在盯”和危险提醒。线程“照方案让 Himawari 边看画面边帮我”，第 3 步；排在镜头后面，所以晚三周 | 2027-02-14 |
 | 8 | 没做 | 还差手机认字和眼睛各读一次、对不上就请你拿近。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
-| 9 | 没做 | 还差手机认字、服务器找密码、涂黑了再发。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
+| 9 | 没做 | 服务器找密码已写好，40 种带密码的排版一处没漏（`packages/sensitive-capture/src/picture-secrets.ts`，只是摆出来的字，不是真照片）；还差手机认字、涂黑了再发，和 40 张真画面的验收。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 10 | 没做 | 还差第一次打开时的那句提醒，和输密码、付款页面不看。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 11 | 没做 | 服务器只在内存里放几秒，已有测试查过不落盘（`test/integration/voice-call-sight.test.ts`）；还差“留下这张”存成照片。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 12 | 没做 | 眼睛的回答已写进同一条聊天，只存文字；还差主对话办事途中再看一眼当前画面。线程“照方案让 Himawari 边看画面边帮我”，第 1 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
