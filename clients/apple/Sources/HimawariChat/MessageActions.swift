@@ -221,6 +221,8 @@ enum SelectionStart {
             }
             coordinator.view = view
             PickedRange.picking = coordinator
+            KeyboardFold.shared.landed = PickedRange.landed
+            NotificationCenter.default.addObserver(coordinator, selector: #selector(SelectableTextView.Coordinator.keyboardGone), name: UIResponder.keyboardDidHideNotification, object: nil)
             view.layoutIfNeeded()
             view.becomeFirstResponder()
             let whole = NSRange(location: 0, length: view.attributedText.length)
@@ -307,6 +309,10 @@ struct SelectableTextView: UIViewRepresentable {
             PickedRange.kept = paragraph
             if view.selectedRange != paragraph { view.selectedRange = paragraph }
             showMenu()
+        }
+
+        @objc func keyboardGone() {
+            menu?.updateVisibleMenuPosition(animated: true)
         }
 
         func showMenu() {

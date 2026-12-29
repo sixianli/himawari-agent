@@ -128,10 +128,11 @@ final class ChatMessageMenuTests: XCTestCase {
     }
 
     func testTheWordsStayWhereTheyAreWhenSelectingStarts() throws {
-        for (scene, tapped, watched) in [("next-17-chat-fruits", "这周的水果：", "桃子"), ("04-chat", "帮我看下几点出门合适", "帮我看下几点出门合适")] {
+        for (scene, tapped, watched, awayFromTheSelection) in [("next-17-chat-fruits", "这周的水果：", "桃子", false), ("04-chat", "帮我看下几点出门合适", "帮我看下几点出门合适", true)] {
             let app = DemoApp.launch(scene)
             let line = answerLine(endingWith: tapped, in: app)
-            let area = answerLine(endingWith: watched, in: app).frame
+            let whole = answerLine(endingWith: watched, in: app).frame
+            let area = awayFromTheSelection ? CGRect(x: whole.midX, y: whole.minY, width: whole.width / 2, height: whole.height / 2) : whole
             let before = try inkRows(in: area, of: app)
             let spot = line.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2))
             let pressed = spot.screenPoint
@@ -234,13 +235,10 @@ final class ChatMessageMenuTests: XCTestCase {
             return place == before && second.isHittable
         }, "the answer never came to rest after sending: \(place)")
         let inPlace = app.textViews["chat.selectInPlace"].firstMatch
-        let started = (1...3).contains { attempt in
-            second.doubleTap()
-            let begun = inPlace.waitForExistence(timeout: 2)
-            attachScreenshot("double-tapped-while-written-\(attempt)", app: app)
-            return begun
-        }
-        XCTAssertTrue(started, "double-tapping an answer that is still being written three times never started selecting")
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard is already down, so this does not check a double tap with the keyboard up")
+        second.doubleTap()
+        XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "double-tapping an answer that is still being written did not start selecting")
+        attachScreenshot("double-tapped-while-written", app: app)
         let begun = (inPlace.value as? String) ?? ""
         XCTAssertTrue(begun.contains("第1步"), "the double tap landed on another message: \(begun.suffix(40))")
         XCTAssertFalse(begun.contains("第24步"), "the answer was already finished when the words were selected, so this checks nothing: \(begun.suffix(40))")
@@ -271,6 +269,30 @@ final class ChatMessageMenuTests: XCTestCase {
         quote.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.exists && line.isHittable }, "tapping the quote did not bring the quoted words on screen")
         attachScreenshot("jumped-to-the-words", app: app)
+        app.terminate()
+    }
+
+    func testTappingAMessageOnceStillPutsTheKeyboardAwayAndTappingThreeTimesWithItUpPicksTheParagraph() {
+        let app = DemoApp.launch("next-17-chat-fruits")
+        let field = app.descendants(matching: .any)["chat.input"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the chat has no input")
+        field.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "tapping the input did not bring up the keyboard")
+        let line = answerLine(endingWith: "菠萝", in: app)
+        line.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !keyboard.exists }, "tapping a message once no longer puts the keyboard away")
+        field.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "the keyboard did not come back")
+        answerLine(endingWith: "菠萝", in: app).tap(withNumberOfTaps: 3, numberOfTouches: 1)
+        XCTAssertTrue(app.textViews["chat.selectInPlace"].firstMatch.waitForExistence(timeout: 5), "tapping three times with the keyboard up did not start selecting")
+        Thread.sleep(forTimeInterval: 1)
+        attachScreenshot("triple-tapped-with-keyboard", app: app)
+        ask(in: app)
+        let quote = replyBar(in: app)
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "asking about the paragraph did not show it above the input")
+        XCTAssertTrue(quote.label.contains("菠萝"), "the taps landed on another line: \(quote.label)")
+        XCTAssertFalse(quote.label.contains("芒果") || quote.label.contains("柠檬"), "tapping three times selected more than one line: \(quote.label)")
         app.terminate()
     }
 

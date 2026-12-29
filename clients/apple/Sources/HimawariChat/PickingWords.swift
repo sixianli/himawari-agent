@@ -1,10 +1,11 @@
 #if os(iOS)
+import HimawariDesign
 import SwiftUI
 import UIKit
 
 @MainActor
 enum TapTrail {
-    private static let pause: TimeInterval = 0.35
+    static let pause: TimeInterval = 0.35
     private static let settle: TimeInterval = 0.6
     private static let reach: CGFloat = 26
     private static var last: (place: CGPoint, ended: TimeInterval)?
@@ -44,6 +45,11 @@ final class WordTapRecognizer: UIGestureRecognizer {
             return
         }
         TapTrail.began(touch)
+        if TapTrail.count >= 2 {
+            KeyboardFold.shared.stay()
+        } else {
+            KeyboardFold.shared.wait(TapTrail.pause)
+        }
         start = (touch.location(in: nil), touch.timestamp)
     }
 
@@ -104,6 +110,14 @@ struct WordTap: UIGestureRecognizerRepresentable {
 enum PickedRange {
     static var kept: NSRange?
     static weak var picking: SelectableTextView.Coordinator?
+
+    static func landed(_ touch: UITouch) {
+        guard let picking, let view = picking.view, view.window != nil else { return }
+        TapTrail.began(touch)
+        guard TapTrail.count == 3 else { return }
+        KeyboardFold.shared.stay()
+        picking.pickParagraph(in: view)
+    }
 
     static func scrolling() {
         picking?.menu?.dismissMenu()
