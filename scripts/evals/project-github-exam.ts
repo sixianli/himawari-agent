@@ -333,6 +333,20 @@ export class ExamRepository {
     return files;
   }
 
+  async everythingOnMain(): Promise<ReadonlyMap<string, Buffer>> {
+    const { tree } = await this.#main();
+    const { tree: entries } = await this.#ask<{
+      readonly tree: readonly (Made & { readonly path: string; readonly type: string })[];
+    }>("GET", `/git/trees/${tree}?recursive=1`);
+    const files = new Map<string, Buffer>();
+    for (const { path, sha, type } of entries) {
+      if (type !== "blob") continue;
+      const { content } = await this.#ask<{ readonly content: string }>("GET", `/git/blobs/${sha}`);
+      files.set(path, Buffer.from(content, "base64"));
+    }
+    return files;
+  }
+
   async restore(): Promise<void> {
     if (!this.#before) return;
     for (const pull of await this.#recentPulls())

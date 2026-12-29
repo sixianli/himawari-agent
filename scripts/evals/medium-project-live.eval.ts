@@ -29,6 +29,18 @@ interface MediumQuestion {
   readonly expect: { readonly atLeast: number; readonly checks: number };
 }
 
+async function keepSite(id: string, repository: ExamRepository): Promise<void> {
+  const place = path.resolve(OUTPUT_DIRECTORY, "sites", id.replace("/", "-"));
+  for (const [name, content] of await repository.everythingOnMain()) {
+    const file = path.resolve(place, name);
+    if (!file.startsWith(`${place}${path.sep}`)) throw new Error("EXAM_SITE_PATH_OUTSIDE");
+    mkdirSync(path.dirname(file), { recursive: true });
+    const text = content.toString("utf8");
+    const plain = Buffer.from(text).equals(content);
+    writeFileSync(file, plain ? withoutRepositoryName(text, repository.name) : content);
+  }
+}
+
 describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
   "从零做一个写作网站，一条线做和拆开做（真实模型、真的 GitHub 仓库，会花钱）",
   () => {
@@ -88,6 +100,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
             const ran = outcome.inspected as { printed: string } | undefined;
             const checks = readChecks(ran?.printed ?? "");
             const { pulls } = repository;
+            await keepSite(question.id, repository);
             const scored = scoreMediumProject(question, { outcome, pulls, checks });
             const spentUsd = bench.spentUsd - before;
             trials.push(
