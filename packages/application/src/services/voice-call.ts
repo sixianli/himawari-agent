@@ -15,7 +15,9 @@ import type {
   VoiceOwnerWords,
   VoicePhone,
   VoiceTranscriptPort,
+  VoiceTurnBefore,
   VoiceTurnJudgePort,
+  VoiceTurnMeaning,
 } from "../ports/voice-call.js";
 import {
   lastSpokenLetters,
@@ -44,6 +46,8 @@ export interface VoiceCallPace {
   readonly paceLetters: number;
   readonly lastWordsLetters: number;
   readonly rememberedExchanges: number;
+  readonly rememberedLetters: number;
+  readonly meaningMs: number;
   readonly own: VoiceOwnHearingPace;
 }
 
@@ -98,6 +102,7 @@ interface Turn {
   readonly id: string;
   readonly decided: Settled<void>;
   readonly answered: Settled<void>;
+  meaning: Promise<VoiceTurnMeaning | null | undefined>;
   frontText: string;
   handedOver: string | null;
   reply: Reply | null;
@@ -125,7 +130,8 @@ export class VoiceCall {
   readonly #silence: Uint8Array;
   readonly #timers = new Map<string, () => void>();
   readonly #settleWaits = new Set<() => void>();
-  readonly #before: { readonly owner: string; readonly reply: string | null }[] = [];
+  readonly #before: VoiceTurnBefore[] = [];
+  readonly #working = new Map<string, string>();
   readonly #askedBeforeFront: string[] = [];
   readonly #heldNews: VoiceBrainNews[] = [];
   readonly #asked = new Set<string>();
@@ -137,6 +143,10 @@ export class VoiceCall {
   #frontReady = false;
   #frontListens = false;
   #phoneHere = true;
+  #quiet = false;
+  #dropping = false;
+  #unclear: Turn | null = null;
+  #held: (VoiceFrontEvent | Uint8Array)[] | null = null;
   #ended = false;
   #micMs = 0;
   #micFedUntil = 0;
@@ -429,6 +439,11 @@ export class VoiceCall {
 
   #play(sound: Uint8Array): void {
     if (this.#ended) return;
+    if (this.#held) {
+      this.#held.push(sound);
+      return;
+    }
+    if (this.#quiet || this.#dropping) return;
     const reply = this.#reply;
     if (reply) {
       reply.soundMs += sound.byteLength / SOUND_BYTES_PER_MS;
@@ -445,6 +460,72 @@ export class VoiceCall {
 
   #hearFromFront(event: VoiceFrontEvent): void {
     if (this.#ended) return;
+    if (!this.#held && this.#waitsForMeaning(event)) this.#hold();
+    if (this.#held) this.#held.push(event);
+    else this.#take(event);
+  }
+
+  #waitsForMeaning(event: VoiceFrontEvent): boolean {
+    return event.type === "reply_started" && this.#unclear !== null;
+  }
+
+  #hold(): void {
+    this.#held = [];
+    this.#after("meaning", this.#options.pace.meaningMs, () => this.#release());
+  }
+
+  #release(): void {
+    this.#cancel("meaning");
+    this.#unclear = null;
+    const held = this.#held ?? [];
+    this.#held = null;
+    for (const item of held) {
+      if (item instanceof Uint8Array) this.#play(item);
+      else this.#hearFromFront(item);
+    }
+  }
+
+  #understood(turn: Turn, meaning: VoiceTurnMeaning | null | undefined): void {
+    if (this.#unclear === turn) this.#unclear = null;
+    if (this.#ended || this.#latest !== turn) return;
+    if (meaning === "be_quiet") this.#beQuiet(turn);
+    else this.#speakAgain();
+    this.#release();
+  }
+
+  #beQuiet(turn: Turn): void {
+    this.#quiet = true;
+    this.#dropping ||= this.#reply !== null;
+    this.#endReply();
+    this.#soundUntil = 0;
+    this.#front?.beQuiet();
+    turn.decided.resolve();
+    turn.answered.resolve();
+  }
+
+  #speakAgain(): void {
+    if (!this.#quiet) return;
+    this.#quiet = false;
+    this.#tellHeldNews();
+  }
+
+  #staysUnsaid(event: VoiceFrontEvent): boolean {
+    if (event.type === "reply_started") {
+      this.#dropping = this.#quiet;
+      return this.#dropping;
+    }
+    const ofReply =
+      event.type === "reply_text" ||
+      event.type === "reply_written" ||
+      event.type === "reply_stopped" ||
+      event.type === "reply_done";
+    if (!ofReply || !this.#dropping) return false;
+    if (event.type === "reply_done") this.#dropping = false;
+    return true;
+  }
+
+  #take(event: VoiceFrontEvent): void {
+    if (this.#staysUnsaid(event)) return;
     switch (event.type) {
       case "hearing":
         this.#someoneSpoke();
@@ -491,6 +572,7 @@ export class VoiceCall {
       id: this.#newTurnId(),
       decided: settled(),
       answered: settled(),
+      meaning: Promise.resolve(undefined),
       frontText: "",
       handedOver: null,
       reply: null,
@@ -508,13 +590,23 @@ export class VoiceCall {
     this.#open = null;
     turn.frontText = text;
     turn.throughMs = this.#micMs;
+    const closedBefore = this.#closedThroughMs;
     this.#closedThroughMs = this.#micMs;
     if (!turn.reply)
       this.#after(`turn:${turn.id}`, this.#options.pace.noReplyMs, () => {
         turn.answered.resolve();
         if (!turn.reply) turn.decided.resolve();
       });
+    this.#understand(turn, closedBefore);
     this.#inOrder("keep", () => this.#keepTurn(turn, turn.throughMs ?? 0));
+  }
+
+  #understand(turn: Turn, afterMs: number): void {
+    const words = ownerWords(this.#hearing.waiting(afterMs), [turn.frontText]);
+    if (words.text === "") return;
+    this.#unclear = turn;
+    turn.meaning = this.#meaningOf(words, null);
+    void turn.meaning.then((meaning) => this.#understood(turn, meaning));
   }
 
   #startReply(reads: VoiceNote | null): void {
@@ -643,8 +735,10 @@ export class VoiceCall {
     const phone = await this.#phoneWords(throughMs);
     await turn.decided.promise;
     const words = () => ownerWords(phone, [turn.frontText, turn.handedOver]);
-    if (turn.handedOver === null || words().text === "") {
-      await this.#keepWords(turn.id, words, turn.reply, throughMs);
+    const meaning = await turn.meaning;
+    const staysHere = meaning === "only_chat" || meaning === "be_quiet";
+    if (turn.handedOver === null || staysHere || words().text === "") {
+      await this.#keepWords(turn.id, words, turn.reply, throughMs, meaning);
       return;
     }
     const messageId = await this.#ask(turn.id, words(), null, null);
@@ -672,13 +766,14 @@ export class VoiceCall {
     words: () => VoiceOwnerWords,
     reply: Reply | null,
     throughMs: number,
+    meaning?: VoiceTurnMeaning | null,
   ): Promise<void> {
     if (words().text === "") {
       if (reply) await this.#keepReply(turnId, reply, throughMs);
       return;
     }
     const said = await this.#said(reply);
-    if (await this.#needsBrain(words(), said?.text ?? null))
+    if (await this.#needsBrain(words(), said?.text ?? null, meaning))
       await this.#ask(turnId, words(), said?.text ?? null, throughMs, reply);
     else {
       const kept = await this.#options.transcript.keepExchange({
@@ -706,17 +801,37 @@ export class VoiceCall {
     });
   }
 
-  #remember(owner: string, reply: string | null): void {
-    this.#before.push({ owner, reply });
+  #remember(owner: string | null, reply: string | null): void {
+    this.#before.push({
+      owner,
+      reply: reply?.slice(-this.#options.pace.rememberedLetters) ?? null,
+    });
     if (this.#before.length > this.#options.pace.rememberedExchanges) this.#before.shift();
   }
 
-  async #needsBrain(owner: VoiceOwnerWords, reply: string | null): Promise<boolean> {
+  async #needsBrain(
+    owner: VoiceOwnerWords,
+    reply: string | null,
+    meaning: VoiceTurnMeaning | null | undefined,
+  ): Promise<boolean> {
+    if (meaning === "be_quiet") return false;
+    if (meaning === "hand_over" || meaning === null) return true;
+    if (meaning === "only_chat" && reply === null) return false;
+    const whole = await this.#meaningOf(owner, reply);
+    return whole === null || whole === "hand_over";
+  }
+
+  async #meaningOf(owner: VoiceOwnerWords, reply: string | null): Promise<VoiceTurnMeaning | null> {
     try {
-      return await this.#options.judge.needsBrain({ owner, reply, before: [...this.#before] });
+      return await this.#options.judge.meaning({
+        owner,
+        reply,
+        before: [...this.#before],
+        working: [...this.#working.values()],
+      });
     } catch (error) {
       this.#options.onFailure("judge", error);
-      return true;
+      return null;
     }
   }
 
@@ -728,7 +843,8 @@ export class VoiceCall {
     reply: Reply | null = null,
   ): Promise<string | null> {
     try {
-      const { messageId } = await this.#options.brain.ask({ turnId, owner, frontClaimed });
+      const { messageId, runId } = await this.#options.brain.ask({ turnId, owner, frontClaimed });
+      this.#working.set(runId, owner.text);
       if (keptThroughMs !== null) this.#kept(keptThroughMs, messageId, reply, null);
       return messageId;
     } catch (error) {
@@ -765,16 +881,21 @@ export class VoiceCall {
 
   #hearFromBrain(news: VoiceBrainNews): void {
     if (this.#ended) return;
-    if (this.#frontReady && this.#phoneHere) this.#tellFront(news);
+    if (news.type === "answered" || news.type === "over") this.#working.delete(news.runId);
+    if (news.type === "over") return;
+    if (news.type === "answered" && news.answer.text !== "") this.#remember(null, news.answer.text);
+    if (this.#quiet && news.type !== "asks") return;
+    if (this.#frontReady && this.#phoneHere && !this.#quiet) this.#tellFront(news);
     else if (news.type !== "doing") this.#heldNews.push(news);
   }
 
   #tellHeldNews(): void {
-    if (!this.#frontReady || !this.#phoneHere) return;
+    if (!this.#frontReady || !this.#phoneHere || this.#quiet) return;
     for (const news of this.#heldNews.splice(0)) this.#tellFront(news);
   }
 
   #tellFront(news: VoiceBrainNews): void {
+    if (news.type === "over") return;
     if (news.type === "answered") this.#front?.answer(news.answer, news.messageId);
     else if (news.type === "doing") this.#front?.progress(news.text);
     else if (!this.#asked.has(news.approvalId)) {

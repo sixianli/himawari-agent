@@ -1,6 +1,7 @@
 import { fixedPrompt, slot, templatePrompt, text } from "./entry.js";
 
 const REVIEWS = "apps/agent-service/src/production-reviews.ts";
+const REVIEW_ENDING = "apps/agent-service/src/production-review-ending.ts";
 const MISSED = "apps/agent-service/src/production-missed-records.ts";
 
 export const REVIEW_DUE_EVENT = templatePrompt({
@@ -78,6 +79,47 @@ export const REVIEW_CARRIED_ON_BASIS = templatePrompt({
     text("上一次回顾（定的时间："),
     slot("last"),
     text("）过去以后没有定下一次，那次要看的事也可能没看完，所以系统补上这一次，不是你定的"),
+  ],
+});
+
+export const REVIEW_ENDING_CHECK = templatePrompt({
+  id: "reviews.ending.check",
+  purpose:
+    "回顾那一轮要结束了，却没有告诉过用户、或者没有定下新的回顾时，把系统记录的事实给它看一次，让说了却没做的事真的做",
+  usedBy: [REVIEW_ENDING],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("结束这次回顾之前，和系统的记录对一下。这一轮真正做成的步骤只有："),
+    slot("done"),
+    text("。"),
+    slot("untold"),
+    slot("unscheduled"),
+    text(
+      "\n你刚才的话里说已经做了、这里却没有的，都没有发生：现在就用工具真的做，不要只改口。本来就决定不出声、本来就不用再定的，不用因为这句话改主意，也不用补做什么，照实写一句就结束。",
+    ),
+  ],
+});
+
+export const REVIEW_ENDING_UNTOLD = fixedPrompt({
+  id: "reviews.ending.untold",
+  purpose: "回顾结束前核对时，这一轮没有成功的 user_notify 就陈述这个事实",
+  usedBy: [REVIEW_ENDING],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "\n没有成功的 user_notify，用户这一轮什么都没收到。",
+});
+
+export const REVIEW_ENDING_UNSCHEDULED = templatePrompt({
+  id: "reviews.ending.unscheduled",
+  purpose:
+    "回顾结束前核对时，这一轮没有成功的 review_schedule 就陈述这个事实，并列出真正排着的回顾",
+  usedBy: [REVIEW_ENDING],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("\n没有成功的 review_schedule，这一轮没有定下新的回顾。现在真正排着的只有这些：\n"),
+    slot("board"),
   ],
 });
 

@@ -1280,6 +1280,23 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     }
   });
 
+  it.each([[true], [undefined]])(
+    "[ADR-0365-D1] 收尾标了不给用户看的回答，聊天里就不出现：%s",
+    async (unshown) => {
+      const setup = await runningFixture();
+      await setup.runs.completeRun({
+        ...completionInput(setup),
+        ...(unshown ? { unshown } : {}),
+      });
+      const database = openQualifiedDatabase(setup.databasePath);
+      const kept = database
+        .prepare("SELECT internal FROM thread_messages WHERE run_id = ? AND role = 'agent'")
+        .all(setup.runId);
+      database.close();
+      expect(kept).toEqual([{ internal: unshown ? 1 : 0 }]);
+    },
+  );
+
   it("replays completion receipts after outbox cleanup and rejects changed completion semantics", async () => {
     const setup = await runningFixture();
     const input = completionInput(setup);
