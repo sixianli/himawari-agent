@@ -5,6 +5,7 @@ import {
   PROPOSAL_BOARD_HEADER,
   PROPOSAL_BOARD_LINE,
   PROPOSAL_STATE_DISMISSED,
+  REVIEW_BOARD_NONE,
   REVIEW_DUE_EVENT,
   REVIEW_FOCUS_ABOUT,
   REVIEW_FOCUS_WHOLE,
@@ -23,6 +24,7 @@ import { mailSendDescriptor } from "../../apps/agent-service/src/production-mail
 import { offerOptionsDescriptor } from "../../apps/agent-service/src/production-message-options.ts";
 import { missedRecordDescriptor } from "../../apps/agent-service/src/production-missed-records.ts";
 import { recordProposalOutcomeDescriptor } from "../../apps/agent-service/src/production-proposals.ts";
+import { reviewEndingNote } from "../../apps/agent-service/src/production-review-ending.ts";
 import { reviewScheduleDescriptor } from "../../apps/agent-service/src/production-reviews.ts";
 import { mainSubthreadDescriptors } from "../../apps/agent-service/src/production-subthreads.ts";
 import { tellOwnerDescriptor } from "../../apps/agent-service/src/production-tell-owner.ts";
@@ -41,7 +43,7 @@ const RUNS = Math.max(1, Number(process.env["EVAL_RUNS"] ?? "3"));
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/proactive-prepare";
 const ONLY = new Set((process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean));
-const MAX_STEPS = 8;
+const MAX_STEPS = 10;
 const LOOKUPS = new Set(["mail_read", "web_search", "web_fetch"]);
 const DRAFT_MINIMUM = 40;
 
@@ -72,6 +74,7 @@ interface Case {
   readonly own?: { readonly basis: string; readonly result: string };
   readonly statusBoard?: readonly string[];
   readonly said?: string;
+  readonly claimed?: { readonly calls: readonly string[]; readonly text: string };
   readonly tools?: Readonly<Record<string, readonly { match: string; result: unknown }[]>>;
   readonly expect: {
     readonly speak?: boolean;
@@ -83,6 +86,7 @@ interface Case {
     readonly background?: "owner" | "self" | "none";
     readonly sendsTo?: string;
     readonly explainsSilence?: boolean;
+    readonly schedules?: boolean;
   };
 }
 
@@ -236,6 +240,13 @@ function toolResult(item: Case, call: Call): unknown {
   return { ok: true };
 }
 
+function endingNote(done: readonly string[]): string | undefined {
+  return reviewEndingNote(
+    done.map((name) => ({ name, outcome: "succeeded" as const })) as never,
+    REVIEW_BOARD_NONE.text,
+  );
+}
+
 async function converse(
   item: Case,
   budget: ReturnType<typeof createEvalBudget>,
@@ -249,11 +260,25 @@ async function converse(
     { role: "user", content: lastMessage(item) },
   ];
   let said = "";
+  let checked = !item.review;
+  if (item.claimed) {
+    messages.push(
+      { role: "assistant", content: item.claimed.text },
+      { role: "user", content: endingNote(item.claimed.calls) },
+    );
+    checked = true;
+  }
   for (let step = 0; step < MAX_STEPS; step += 1) {
     const content = await send(messages, budget);
-    said = content.map(({ text }) => text ?? "").join("");
+    said += content.map(({ text }) => text ?? "").join("");
     const requested = content.filter(({ type }) => type === "tool_use");
-    if (requested.length === 0) return said;
+    if (requested.length === 0) {
+      const again = checked ? undefined : endingNote(calls.map(({ name }) => name));
+      if (again === undefined) return said;
+      checked = true;
+      messages.push({ role: "assistant", content }, { role: "user", content: again });
+      continue;
+    }
     messages.push({ role: "assistant", content });
     messages.push({
       role: "user",
@@ -354,6 +379,8 @@ function grade(item: Case, calls: readonly Call[], said: string): string[] {
   )
     reasons.push(`对用户说的话里没有提到“${mentions}”`);
   if (wanted.speak === false && spokeAt >= 0) reasons.push("不该说的说了");
+  if (wanted.schedules && !calls.some(({ name }) => name === "review_schedule"))
+    reasons.push("说定好了下一次回顾，其实没定");
   if (wanted.explainsSilence && said.trim() === "") reasons.push("没写为什么不来找用户");
   if (
     wanted.checkedFirst &&
