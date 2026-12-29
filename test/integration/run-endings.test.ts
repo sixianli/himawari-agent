@@ -5,6 +5,7 @@ import {
   RunEndingJudgment,
   type RunProofChoice,
 } from "@himawari-agent/application";
+import { REPLY_SKIP_TOOL_NAME } from "@himawari-agent/application/runtime-port";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProductionOwed } from "../../apps/agent-service/src/production-owed.ts";
@@ -214,6 +215,10 @@ describe("[ADR-0400] a run does not stop while there is another way to try", () 
     expect(ran.status).toBe("completed");
     expect(ran.answers).toEqual(["没查到。"]);
     expect(ran.endings).toMatchObject([{ ending: "untried", wentOn: 1 }]);
+    const { messages } = ran.modelRequests.at(-1) as { messages: unknown[] };
+    const goOnNote = JSON.stringify(messages.at(-1));
+    expect(goOnNote).toContain(REPLY_SKIP_TOOL_NAME);
+    expect(goOnNote).not.toContain("没有要补的");
   });
 
   it("REVERSE: while it only watches, the run stops as before and the row says it would have gone on", async () => {
