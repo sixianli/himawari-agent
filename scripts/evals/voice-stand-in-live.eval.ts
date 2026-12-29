@@ -8,7 +8,7 @@ import {
   type VoiceSaid,
   VoiceTurnJudgment,
 } from "@himawari-agent/application";
-import { SOUL_FACTORY, VOICE_STAND_IN_MARKS } from "@himawari-agent/prompt-catalog";
+import { VOICE_STAND_IN_MARKS } from "@himawari-agent/prompt-catalog";
 import {
   ConfiguredPiModelBindingPort,
   PHONE_TALK_LIMITS,
@@ -168,7 +168,7 @@ async function asked(run: number, item: Case): Promise<Outcome> {
   let firstWordsMs: number | null = null;
   try {
     const output = await talker().next(
-      standInRequest([...saidBefore(item), { role: "owner", text: item.said }], SOUL_FACTORY.text),
+      standInRequest([...saidBefore(item), { role: "owner", text: item.said }]),
       new AbortController().signal,
       (soFar) => {
         if (firstWordsMs === null && readStandInWords(soFar).words !== "")

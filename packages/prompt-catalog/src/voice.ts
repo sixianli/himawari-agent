@@ -46,8 +46,8 @@ export const VOICE_FRONT_NEVER_CLAIMS = fixedPrompt({
 
 export const VOICE_FRONT_SOUL = templatePrompt({
   id: "voice.front-soul",
-  purpose: "让语音前台和先接话的快模型说话的口气和主对话是同一个 Himawari：带上用户定的 Soul",
-  usedBy: ["packages/application/src/services/voice-stand-in.ts"],
+  purpose: "让语音前台说话的口气和主对话是同一个 Himawari：带上用户定的 Soul",
+  usedBy: ["apps/agent-service/src/production-voice.ts"],
   layer: "system",
   output: "free-text",
   segments: [text("用户给你定的说话和判断的方式，和前面几条冲突时以前面为准："), slot("soul")],

@@ -1,9 +1,4 @@
-import {
-  renderPrompt,
-  VOICE_FRONT_SOUL,
-  VOICE_STAND_IN,
-  VOICE_STAND_IN_MARKS,
-} from "@himawari-agent/prompt-catalog";
+import { VOICE_STAND_IN, VOICE_STAND_IN_MARKS } from "@himawari-agent/prompt-catalog";
 import type { PhoneTalkMessage, PhoneTalkModelPort } from "../ports/phone-call.js";
 import type {
   VoiceBrainAnswer,
@@ -33,7 +28,6 @@ export interface VoiceStandInWords extends VoiceSpokenWords {
 export interface VoiceStandInOptions {
   readonly callId: string;
   readonly talk: PhoneTalkModelPort;
-  readonly soul: () => string | undefined;
   readonly machines: VoiceFrontPort | VoiceFrontGoneReason;
   readonly handlers: VoiceFrontHandlers;
   readonly pace: VoiceStandInPace;
@@ -85,19 +79,12 @@ function withoutMark({ role, text }: VoiceSaid): VoiceSaid {
   return { role, text: role === "owner" ? text : text.slice(mark.length) };
 }
 
-export function voiceSoul(soul: string): string {
-  return renderPrompt(VOICE_FRONT_SOUL, { soul: soul.replace(/\n+/gu, " ") });
-}
-
-export function standInRequest(
-  said: readonly VoiceSaid[],
-  soul: string | undefined,
-): {
+export function standInRequest(said: readonly VoiceSaid[]): {
   readonly system: string;
   readonly messages: readonly PhoneTalkMessage[];
 } {
   return {
-    system: soul === undefined ? VOICE_STAND_IN.text : `${VOICE_STAND_IN.text}\n${voiceSoul(soul)}`,
+    system: VOICE_STAND_IN.text,
     messages: said.map(({ role, text }) => ({
       role: role === "owner" || text.startsWith(RESULT_MARK) ? "user" : "assistant",
       content: text,
@@ -118,7 +105,6 @@ export class VoiceStandIn implements VoiceFront {
   #waiting = "";
   #thinking: Thinking | null = null;
   #reply: StandInReply | null = null;
-  #soul: { readonly text: string | undefined } | null = null;
   #closed = false;
 
   constructor(options: VoiceStandInOptions) {
@@ -284,8 +270,6 @@ export class VoiceStandIn implements VoiceFront {
   async #think(asked: string): Promise<void> {
     const writing = new AbortController();
     const thinking: Thinking = { asked, writing };
-    this.#soul ??= { text: this.#options.soul() };
-    const { text: soul } = this.#soul;
     this.#thinking = thinking;
     const answer: { reply: StandInReply | null } = { reply: null };
     const heard = (handsOver: boolean) => {
@@ -308,7 +292,7 @@ export class VoiceStandIn implements VoiceFront {
     let output = "";
     try {
       output = await this.#options.talk.next(
-        standInRequest([...this.#said, { role: "owner", text: asked }], soul),
+        standInRequest([...this.#said, { role: "owner", text: asked }]),
         writing.signal,
         (soFar) => {
           if (writing.signal.aborted) return;
