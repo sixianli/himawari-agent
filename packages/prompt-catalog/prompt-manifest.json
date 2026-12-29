@@ -3785,9 +3785,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.guideline.remembering": {
-    "sha256": "9d891432c7abe892c57e295a807cb837e364c16312bec251179bae8da1b08bbb",
-    "changedIn": "ADR 0378",
-    "reason": "告诉 Himawari 用户发文件说存起来时用 memory_import"
+    "sha256": "a7eda6e281a75764d6c95909522cc83d7426ac131a9def136db2ca580b59e367",
+    "changedIn": "ADR 0378、0368",
+    "reason": "用户发文件说存起来时用 memory_import；学会了一类事该怎么做时存成技能，不记成记忆"
   },
   "tools.guideline.reminding": {
     "sha256": "55acc9d9c61bcbc0b3b0b526b5aebe75110cb4e2931c96994419b1c475b6ff75",
@@ -3830,9 +3830,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.memory-save": {
-    "sha256": "558f15245bb0e85103bcc403def697b8fd5991d6afedccfa00e258797c4df4bc",
-    "changedIn": "ADR 0378、0417",
-    "reason": "source 写明这句话是谁说的、从哪来，程序去那个来源里核对；讲 Himawari 怎么说话、怎么判断、什么事主动的长期要求改进 Soul，不再存成规矩；存规矩先调用、存好再回答，因为“先写完回答再调用”会让模型偶尔写完“记下了”就停",
+    "sha256": "47a962636e626d791123e2f24ae799f92b208ce67f0c10be17957e6247a86f2d",
+    "changedIn": "ADR 0378、0417、0368",
+    "reason": "source 写明这句话是谁说的、从哪来，程序去那个来源里核对；讲 Himawari 怎么说话、怎么判断、什么事主动的长期要求改进 Soul，不再存成规矩；存规矩先调用、存好再回答，因为“先写完回答再调用”会让模型偶尔写完“记下了”就停；一件东西该怎么做出来归技能，不拆成规矩或偏好，因为上线 4 天里模型把用户纠正过的做法都记成了规矩，一次技能也没提过",
     "emphasis": {
       "kind": "not-tone",
       "phrases": ["“以后……一律……”", "“以后一律”"],
@@ -4605,9 +4605,9 @@
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
   "tools.skill-write": {
-    "sha256": "29f78cecfcec691a3d9d5c3263c763dc46b38a18e1e95c27365fcb50e24082eb",
+    "sha256": "6dc7e78f9c5417909a4defdf13a86ffe17d630b3bcbf39751d6ae2dd3e9176a0",
     "changedIn": "ADR 0368",
-    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法；第一句写明不等用户开口也用它提议，因为没预先加载时模型只看得到这一句"
   },
   "tools.soul-propose": {
     "sha256": "cfb3dcd8d3ef292ff18ea302bec8ab244de3d9bfe30679e7e181103947be86d6",
