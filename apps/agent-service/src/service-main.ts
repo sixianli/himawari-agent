@@ -304,6 +304,7 @@ import {
   proactiveCostEstimator,
   proactiveRedirectUri,
 } from "./production-proactive.js";
+import { ProductionProjectFiles } from "./production-project-files.js";
 import { githubAccessOf, productionProjectGithub } from "./production-project-github.js";
 import { serveProjectModelRelay } from "./production-project-model-relay.js";
 import { ProductionProjectProgram } from "./production-project-program.js";
@@ -2772,6 +2773,51 @@ export async function startTenantRuntime(
       });
       const threadOfRun = async (runId: string) =>
         (await runSources.read(runId as never))?.threadId;
+      const projectComputers = configuration.runPolicy?.userComputers;
+      const projectMachines = projectComputers?.projectModelSocketPath
+        ? new UserComputerClient(projectComputers.socketPath)
+        : undefined;
+      const projectParts = projectMachines
+        ? {
+            computers: projectMachines,
+            repository: new ProjectRepository({
+              ownerId: configuration.ownerId,
+              computers: projectMachines,
+              now: () => clock.now(),
+            }),
+            acceptance: new ProductionAcceptance({
+              ownerId: configuration.ownerId,
+              agentId: configuration.agentId,
+              store: repository.acceptance(),
+              payloads,
+              protector,
+              clock: { now: () => clock.now() },
+            }),
+          }
+        : undefined;
+      const projectFiles = projectParts
+        ? new ProductionProjectFiles({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            store: repository.projects(),
+            artifacts: repository.threadArtifacts(),
+            files: new ProjectLineFiles({
+              ownerId: configuration.ownerId,
+              computers: projectParts.computers,
+              now: () => clock.now(),
+              root: "files",
+            }),
+            payloads,
+            protector,
+            now: () => clock.now(),
+            onFailure: (event, error) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: `project-files.${event.toLowerCase()}`,
+                code: error instanceof Error ? error.message : "UNKNOWN",
+              }),
+          })
+        : undefined;
       const subthreads: ProductionSubthreads = new ProductionSubthreads({
         account: (runId) => accounts.read(runId as never),
         ownerId: configuration.ownerId,
@@ -2811,6 +2857,9 @@ export async function startTenantRuntime(
           wakeRuns: () => runs?.loop.wakeup(),
         },
         threadOf: threadOfRun,
+        ...(projectFiles
+          ? { attached: (threadId, runId) => projectFiles.attached(threadId, runId) }
+          : {}),
         payloads,
         protector,
         clock: { now: () => clock.now() },
@@ -2839,28 +2888,6 @@ export async function startTenantRuntime(
           }),
       });
       timerSubthreads = subthreads;
-      const projectComputers = configuration.runPolicy?.userComputers;
-      const projectMachines = projectComputers?.projectModelSocketPath
-        ? new UserComputerClient(projectComputers.socketPath)
-        : undefined;
-      const projectParts = projectMachines
-        ? {
-            computers: projectMachines,
-            repository: new ProjectRepository({
-              ownerId: configuration.ownerId,
-              computers: projectMachines,
-              now: () => clock.now(),
-            }),
-            acceptance: new ProductionAcceptance({
-              ownerId: configuration.ownerId,
-              agentId: configuration.agentId,
-              store: repository.acceptance(),
-              payloads,
-              protector,
-              clock: { now: () => clock.now() },
-            }),
-          }
-        : undefined;
       const projectGithub = projectParts
         ? await productionProjectGithub({
             configuration,
@@ -2883,6 +2910,7 @@ export async function startTenantRuntime(
             agentId: configuration.agentId,
             store: repository.projects(),
             desk: subthreads.projectDesk,
+            ...(projectFiles ? { files: projectFiles } : {}),
             acceptance: projectParts.acceptance,
             repository: projectParts.repository,
             ledger: repository.actionLedger(),
@@ -4392,6 +4420,7 @@ export async function startTenantRuntime(
       const projects =
         projectParts && projectModelSocketPath
           ? new ProductionProjects({
+              ...(projectFiles ? { files: projectFiles } : {}),
               ownerId: configuration.ownerId,
               agentId: configuration.agentId,
               store: activeRepository.projects(),
@@ -5216,6 +5245,7 @@ export async function startTenantRuntime(
               projects: {
                 work: projectWork,
                 ...(projectGithub ? { github: projectGithub } : {}),
+                ...(projectFiles ? { files: projectFiles } : {}),
                 repository: projectParts.repository,
                 lines: projects,
               },

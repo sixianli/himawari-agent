@@ -55,6 +55,7 @@ export interface ProjectTalkOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
+  readonly told: (projectId: string, runId: string, messageId: string) => Promise<void>;
 }
 
 export interface ProjectQuote {
@@ -63,6 +64,9 @@ export interface ProjectQuote {
 }
 
 const flat = (value: string) => value.replace(/\s+/gu, "");
+
+export const wordsWithFiles = ({ text, files }: Pick<SaidMessage, "text" | "files">): string =>
+  files === undefined ? text : `${text}（附了文件：${files.join("、")}）`;
 
 export class ProjectTalk {
   readonly #options: ProjectTalkOptions;
@@ -247,6 +251,7 @@ export class ProjectTalk {
     ]);
     const now = this.#options.clock.now();
     await this.#options.store.noteSaying({ ...this.#scope, projectId: project.id, messageId, now });
+    await this.#options.told(project.id, invocation.runId, messageId);
     if (!RINGS.has(speech)) return;
     await this.#options.messenger.push.enqueue({
       ...(this.#scope as Pick<Post, "ownerId" | "agentId">),
@@ -281,7 +286,9 @@ export class ProjectTalk {
             ? await answer(last.heardByRunId)
             : PROJECT_ANSWER_FAILED;
         if (said === undefined) throw new Error("PROJECT_ANSWER_MISSING");
-        await this.#post(last.saidThreadId, last.saidRunId, said, [last.heardByRunId, "answer"]);
+        const key = [last.heardByRunId, "answer"];
+        const messageId = await this.#post(last.saidThreadId, last.saidRunId, said, key);
+        await this.#options.told(last.projectId, last.heardByRunId, messageId);
       }
       for (const { id } of together)
         await store.markAnswered({ ...this.#scope, id, now: clock.now() });
@@ -331,8 +338,8 @@ export class ProjectTalk {
   #lines(said: readonly SaidMessage[]): string {
     return said
       .map(
-        ({ at, text, question }) =>
-          `- ${at}${question === undefined ? "" : `（在答这句：${question.text}）`}：${text}`,
+        (one) =>
+          `- ${one.at}${one.question === undefined ? "" : `（在答这句：${one.question.text}）`}：${wordsWithFiles(one)}`,
       )
       .join("\n");
   }

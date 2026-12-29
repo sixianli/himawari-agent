@@ -89,7 +89,8 @@ public enum ProjectsDemo {
                     projectId: line.projectId, threadId: line.threadId, title: line.title, state: .merging, branch: line.branch,
                     requirements: line.requirements, pull: line.pull.map { pull(number: $0.number, title: $0.title) }
                 )
-            }
+            },
+            shared: OwnerFilesStore(files: ManageDemo.latestFiles(), contents: ["f-notes-1": Data("在“成员”里点“邀请”，把链接发给同事。".utf8)])
         )
     }
 
@@ -257,7 +258,12 @@ public enum ProjectsDemo {
                 ProjectPlan.Item(text: "两个人同时看，一个人拖动，另一个人马上看到", met: false, stage: 1),
                 ProjectPlan.Item(text: "手机宽度下不用左右滑", met: false, stage: 2),
                 ProjectPlan.Item(text: "哪一页都没有报错", met: false),
-            ]
+            ],
+            replaced: [ProjectPlan.Replaced(messageId: "m4", text: "首页先看全队的任务")]
+        ),
+        files: ProjectFiles(
+            given: [ProjectFiles.File(artifactId: "f-old-tasks", name: "旧任务表格.csv")],
+            made: [ProjectFiles.File(artifactId: "f-notes-1", name: "怎么邀请同事.txt")]
         )
     )
 

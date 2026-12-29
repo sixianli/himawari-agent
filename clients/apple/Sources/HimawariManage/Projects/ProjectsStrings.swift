@@ -164,6 +164,15 @@ extension M {
     static var projectNotStartedLines: String { text("还没开始", ja: "まだ始めていないもの", en: "Not Started") }
     static var projectFinishedLines: String { text("做好了", ja: "できたもの", en: "Finished") }
     static var projectChecklist: String { text("总清单", ja: "全体のリスト", en: "Full Checklist") }
+    static var projectSwapBack: String { text("换回原来说的", ja: "元に戻す", en: "Change It Back") }
+
+    static func projectSwapBackWords(_ before: [String]) -> String {
+        let words = before.map { "“\($0)”" }.joined(separator: "\n")
+        return text("换回原来说的：\(words)", ja: "元に戻して：\(words)", en: "Change it back to: \(words)")
+    }
+
+    static var projectFilesGiven: String { text("你给的", ja: "あなたが渡したもの", en: "From You") }
+    static var projectFilesMade: String { text("做出来的", ja: "できあがったもの", en: "Made for You") }
     static var projectPlanFiles: String { text("文件", ja: "ファイル", en: "Files") }
     static var projectCodeAndVersions: String { text("GitHub 和以前的版本", ja: "GitHub と以前の版", en: "GitHub and Earlier Versions") }
     static var projectCost: String { text("花费", ja: "費用", en: "Cost") }

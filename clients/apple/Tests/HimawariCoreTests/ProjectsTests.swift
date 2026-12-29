@@ -57,10 +57,14 @@ import Testing
         {"projectId":"project:01","name":"任务板","state":"working","updatedAt":"2026-12-22T05:20:00.000Z","threadId":null,"program":null,"requirements":[],"versions":[],"opens":null,
         "lines":[{"threadId":"thread-line-02","title":"邀请","state":"waiting_merge","after":null,"repairsMain":false,"updatedAt":"2026-12-22T05:20:00.000Z"},{"threadId":"thread-line-03","title":"拖动","state":"stuck","after":null,"repairsMain":false,"updatedAt":"2026-12-22T05:20:00.000Z"},{"threadId":null,"title":"手机","state":"waiting","after":"拖动","repairsMain":false,"updatedAt":"2026-12-22T05:20:00.000Z"}],
         "plan":{"talkThreadId":"thread-led-01","waitsUntil":"2026-12-22T09:00:00.000Z","finalCheck":false,"stages":[{"title":"能登录","state":"passed"},{"title":"一起用","state":"now"},{"title":"以后","state":"something_new"}],
-        "checklist":[{"text":"总的","met":false,"stage":null},{"text":"登录","met":true,"stage":0},{"text":"同步","met":false,"stage":1}]},
+        "checklist":[{"text":"总的","met":false,"stage":null},{"text":"登录","met":true,"stage":0},{"text":"同步","met":false,"stage":1}],"replaced":[{"messageId":"m-1","text":"不登录也能看"}]},
+        "files":{"given":[{"artifactId":"a-1","threadId":"t","name":"旧表格.csv","sizeBytes":3}],"made":[]},
         "spentMicros":0,"orderSpentMicros":0,"budgetMicros":null}
         """#))
         let plan = try #require(page.plan)
+        #expect(page.files == ProjectFiles(given: [ProjectFiles.File(artifactId: "a-1", name: "旧表格.csv")]))
+        #expect(page.files?.isEmpty == false)
+        #expect(plan.replaced == [ProjectPlan.Replaced(messageId: "m-1", text: "不登录也能看")])
         #expect(plan.talkThreadId == "thread-led-01")
         #expect(plan.waitsUntil != nil)
         #expect(plan.met == 1)

@@ -1319,6 +1319,20 @@ export const governanceMessages = [
         { text: "能记一笔", met: true, stage: 0 },
         { text: "能导出表格", met: false, stage: 1 },
       ],
+      replaced: [{ messageId: "message:01", text: "不登录也能看" }],
+    },
+    files: {
+      given: [
+        {
+          artifactId: "artifact:01",
+          threadId: "thread-main-01",
+          name: "账单.csv",
+          sizeBytes: 2048,
+        },
+      ],
+      made: [
+        { artifactId: "artifact:02", threadId: "thread-line-01", name: "合计.csv", sizeBytes: 512 },
+      ],
     },
     generatedAt: "2026-12-22T05:21:00.000Z",
   }),

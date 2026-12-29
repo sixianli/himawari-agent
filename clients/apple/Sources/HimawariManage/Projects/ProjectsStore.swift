@@ -22,6 +22,7 @@ public final class ProjectsStore {
     @ObservationIgnored private let sendMerge: (ProjectLinePage, ProjectPull, String) async throws -> Void
     @ObservationIgnored private let sendAutoMerge: (String, Bool) async throws -> Void
     @ObservationIgnored let program: ProjectProgramAccess
+    @ObservationIgnored let shared: OwnerFilesStore
 
     public convenience init(api: DeviceAPI, confirmKey: DeviceKeySigner) {
         self.init(gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey)), api: api)
@@ -93,6 +94,7 @@ public final class ProjectsStore {
             )
         }
         program = ProjectProgramAccess(api: api)
+        shared = OwnerFilesStore(gateway: gateway, api: api)
     }
 
     init(
@@ -106,7 +108,8 @@ public final class ProjectsStore {
         mainBranch: ProjectMainBranch? = nil,
         merge: @escaping (ProjectLinePage, ProjectPull, String) async throws -> Void = { _, _, _ in },
         setAutoMerge: @escaping (String, Bool) async throws -> Void = { _, _ in },
-        program: ProjectProgramAccess = ProjectProgramAccess(view: nil)
+        program: ProjectProgramAccess = ProjectProgramAccess(view: nil),
+        shared: OwnerFilesStore = OwnerFilesStore(files: nil)
     ) {
         func unknown(_ type: String) -> ManageGatewayError { .unknownType(.v2, type) }
         readList = {
@@ -146,6 +149,7 @@ public final class ProjectsStore {
         sendMerge = merge
         sendAutoMerge = setAutoMerge
         self.program = program
+        self.shared = shared
         self.projects = projects ?? []
         seen = pages
         phase = projects == nil ? .unsupported : .loaded
@@ -168,6 +172,10 @@ public final class ProjectsStore {
         let page = try await readPage(projectId)
         if seen[projectId] != page { seen[projectId] = page }
         return page
+    }
+
+    func replacedWords(toldIn messageId: String) -> [String] {
+        seen.values.flatMap { $0.plan?.replaced ?? [] }.filter { $0.messageId == messageId }.map(\.text)
     }
 
     func proof(_ projectId: String, check: ProjectCheckKey) async throws -> ProjectProof {

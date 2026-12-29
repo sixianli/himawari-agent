@@ -120,6 +120,7 @@ import {
   missingArguments,
   wrongArgument,
 } from "./production-action-arguments.js";
+import type { ProductionProjectFiles } from "./production-project-files.js";
 import {
   lineBranchPrefix,
   type ProjectGithub,
@@ -158,6 +159,7 @@ import {
   type ProjectMessenger,
   type ProjectSpeech,
   ProjectTalk,
+  wordsWithFiles,
 } from "./production-project-talk.js";
 import {
   budgetArgument,
@@ -385,6 +387,8 @@ interface ProjectStage {
 interface ProjectRevision {
   readonly from: AcceptanceRequirement;
   readonly to: string;
+  readonly byRunId?: string;
+  readonly toldIn?: readonly string[];
 }
 
 interface ProjectJob {
@@ -521,6 +525,7 @@ export interface ProjectPlanShown {
     readonly met: boolean;
     readonly stage: number | null;
   }[];
+  readonly replaced: readonly { readonly messageId: string; readonly text: string }[];
 }
 
 export interface ProjectPage extends ProjectSummary {
@@ -559,6 +564,7 @@ export interface ProductionProjectWorkOptions {
   readonly desk: ProjectDesk;
   readonly acceptance: ProductionAcceptance;
   readonly repository: ProjectRepository;
+  readonly files?: Pick<ProductionProjectFiles, "refresh">;
   readonly github?: ProjectGithub;
   readonly ledger: Pick<ActionLedgerStorePort, "record" | "settle">;
   readonly messenger: ProjectMessenger;
@@ -807,7 +813,11 @@ export class ProductionProjectWork implements ProjectRunEndings {
   constructor(options: ProductionProjectWorkOptions) {
     this.#options = options;
     const { clock, desk, github, onFailure } = options;
-    this.#talk = new ProjectTalk({ ...options, scope: this.#scope });
+    this.#talk = new ProjectTalk({
+      ...options,
+      scope: this.#scope,
+      told: (projectId, runId, messageId) => this.#toldReplaced(projectId, runId, messageId),
+    });
     this.#letters = new ProjectLetters({
       scope: this.#scope,
       store: options.store,
@@ -1370,7 +1380,14 @@ export class ProductionProjectWork implements ProjectRunEndings {
     if (!project) return undefined;
     const talkThreadId = project.coordinatorThreadId;
     if (!project.order)
-      return { talkThreadId, waitsUntil: null, finalCheck: false, stages: [], checklist: [] };
+      return {
+        talkThreadId,
+        waitsUntil: null,
+        finalCheck: false,
+        stages: [],
+        checklist: [],
+        replaced: [],
+      };
     const order = await this.#orderOf(project);
     const stages = order.stages ?? [];
     const later = laterOn(order);
@@ -1396,7 +1413,40 @@ export class ProductionProjectWork implements ProjectRunEndings {
         const stage = stages.findIndex(({ covers }) => covers.includes(id));
         return { text, met: passed.has(id), stage: stage < 0 ? null : stage };
       }),
+      replaced: await this.#replacedWords(project, order),
     };
+  }
+
+  async #replacedWords(
+    project: ProjectRecord,
+    { requirements, revisions = [] }: ProjectOrder,
+  ): Promise<ProjectPlanShown["replaced"]> {
+    const now = new Set(requirements.map(({ id }) => id));
+    const open = revisions.filter(({ to, byRunId }) => byRunId !== undefined && now.has(to));
+    const coordinator = project.coordinatorThreadId;
+    if (open.length === 0 || coordinator === null) return [];
+    const answers = await this.#options.desk.answered(
+      coordinator,
+      open.map(({ byRunId }) => byRunId as string),
+    );
+    return open.flatMap(({ from, byRunId, toldIn = [] }) =>
+      [...toldIn, ...answers.flatMap((one) => (one.runId === byRunId ? [one.messageId] : []))].map(
+        (messageId) => ({ messageId, text: from.text }),
+      ),
+    );
+  }
+
+  async #toldReplaced(projectId: string, runId: string, messageId: string): Promise<void> {
+    const project = await this.#options.store.read({ ...this.#scope, projectId });
+    if (!project?.order) return;
+    const told = (one: ProjectRevision) => one.byRunId !== runId || one.toldIn !== undefined;
+    if (((await this.#orderOf(project)).revisions ?? []).every(told)) return;
+    await this.#rewriteOrder(project, [runId, messageId, "told-replaced"], (order) => ({
+      ...order,
+      revisions: (order.revisions ?? []).map((one) =>
+        told(one) ? one : { ...one, toldIn: [messageId] },
+      ),
+    }));
   }
 
   async #passedBeforeMerging(project: ProjectRecord): Promise<ReadonlySet<string>> {
@@ -2875,7 +2925,13 @@ export class ProductionProjectWork implements ProjectRunEndings {
       requirements: order.requirements.map((one) => (one.id === old.id ? to : one)),
       revisions: [
         ...(order.revisions ?? []).filter((one) => one.from.id !== to.id),
-        { from: old, to: to.id },
+        {
+          from: old,
+          to: to.id,
+          ...((order.revisions ?? []).some((one) => one.from.id === to.id)
+            ? {}
+            : { byRunId: invocation.runId }),
+        },
       ],
       ...(order.stages
         ? {
@@ -3015,7 +3071,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const state = await this.#lineState(project, line, await github?.latest(line));
     const makerHeard = !NOBODY_WORKS.has(state) && (await desk.remainingMicros(line.threadId)) > 0;
     if (makerHeard && said.length > 0) {
-      const words = said.map(({ text }) => text);
+      const words = said.map(wordsWithFiles);
       const changes = words
         .map((text) => renderPrompt(PROJECT_OWNER_CHANGE, { text }))
         .filter((text) => !round.changes.includes(text));
@@ -4045,6 +4101,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     await store.setReminders({ ...at, reminders: 0 });
     await this.#options.github?.stopWaiting(line);
     await store.resumeLine({ ...at, now: clock.now() });
+    await this.#options.files?.refresh(line);
     await desk.say(line.threadId, text, key);
   }
 

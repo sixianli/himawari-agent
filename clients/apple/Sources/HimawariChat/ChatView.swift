@@ -40,6 +40,7 @@ public struct ChatView: View {
     @Environment(\.chatAwaitingOwner) private var awaitingOwner
     @Environment(\.chatApprovalCard) private var approvalCard
     @Environment(\.chatProjectCard) private var projectCard
+    @Environment(\.underMessage) private var underMessage
     @Environment(\.chatApprovalRuns) private var approvalRuns
     @Environment(\.chatBrowserHandBack) private var browserHandBack
     @Environment(\.chatKeepsSecret) private var keepsSecret
@@ -894,6 +895,7 @@ public struct ChatView: View {
             openApprovals: openApprovals,
             approvalCard: approvalCard.map { make in { runId in make(runId, { openApprovals?() }, {}) } },
             projectCard: projectCard,
+            underMessage: underMessage,
             browserPreview: { [store, threadId] runId in
                 let opening = BrowserLiveOpening(threadId: threadId, runId: runId, takeOver: false, waitsForBrowser: true)
                 return AnyView(BrowserLiveCard(
@@ -1193,6 +1195,7 @@ struct ChatRowActions {
     let openApprovals: (() -> Void)?
     let approvalCard: ((String) -> AnyView)?
     let projectCard: (@MainActor (String) -> AnyView)?
+    let underMessage: (@MainActor (_ messageId: String) -> AnyView)?
     let browserPreview: ((String) -> AnyView)?
     let openSteps: (String) -> Void
     let openReceipt: (String) -> Void
@@ -1346,6 +1349,9 @@ struct ChatRowView: View, Equatable {
                 }
                 if let card = actions.projectCard {
                     ForEach(model.projects, id: \.self) { card($0) }
+                }
+                if let under = actions.underMessage {
+                    under(message.messageId)
                 }
                 ForEach(message.memoryNotices) { notice in
                     MemoryNoticeLine(notice: notice)

@@ -1790,9 +1790,9 @@
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
   "projects.check.instructions": {
-    "sha256": "13e336123a3b4d8d59a48f9b39e2be88217a2a90f804d56f4b602f654f5736f3",
-    "changedIn": "ADR 0366",
-    "reason": "写项目第 4 步：能在浏览器里打开的程序把启动方式写进 .claude/launch.json，用户在手机上点“打开”就靠它；验收的人照同一份启动，走不通就是没过"
+    "sha256": "e3e95e0d140b03cd01a1da11059b8c2c13be2c3be9a1e78b83111b322faf7538",
+    "changedIn": "ADR 0414",
+    "reason": "告诉做的和验收的：项目共用的文件在哪、成品放哪"
   },
   "projects.check.later-wins": {
     "sha256": "bfbba878785099b9d0996f0a8721acd253d6bb6d4efb75c8ad790e5c49bf5706",
@@ -2055,9 +2055,9 @@
     "reason": "点进某一件直接说话：做它的听到、回他，并抄给统筹"
   },
   "projects.pi-instructions": {
-    "sha256": "10ad5ebebd8ef57b5311d41fe07984ab6df26514ac0447066d6ea7ab834fdfc9",
-    "changedIn": "ADR 0366",
-    "reason": "写项目第 4 步：能在浏览器里打开的程序把启动方式写进 .claude/launch.json，用户在手机上点“打开”就靠它；验收的人照同一份启动，走不通就是没过"
+    "sha256": "ad36e9d7fd4f4a253c1d16d10cdd7707b7940e0e07d44e0bdb5442646a4348e0",
+    "changedIn": "ADR 0414",
+    "reason": "告诉做的和验收的：项目共用的文件在哪、成品放哪"
   },
   "projects.pull.ask": {
     "sha256": "fc2be7cc9617ec28c3c1f90f733110b0fcd44b889f9ede5da29747bbd31de31f",

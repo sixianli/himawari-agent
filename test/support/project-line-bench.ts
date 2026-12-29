@@ -80,6 +80,7 @@ import {
   registerOwnerMessageSource,
 } from "../../apps/agent-service/src/production-owner-messages.ts";
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
+import { ProductionProjectFiles } from "../../apps/agent-service/src/production-project-files.ts";
 import {
   githubAccessOf,
   ProjectGithub,
@@ -550,6 +551,16 @@ export async function projectLineBench(
       store,
       conversation: (runId) => subthreads.conversation(runId),
     });
+    const shelf = new ProductionProjectFiles({
+      ...scope,
+      store: repository.projects(),
+      artifacts: repository.threadArtifacts(),
+      files: new ProjectLineFiles({ ownerId, computers, now, root: "files" }),
+      payloads,
+      protector,
+      now,
+      onFailure: (code, error) => failures.push({ code, error: String(error) }),
+    });
     const subthreads: ProductionSubthreads = new ProductionSubthreads({
       ...common,
       timeZone: fixedTimeZone("Asia/Tokyo"),
@@ -559,6 +570,7 @@ export async function projectLineBench(
       externalContent,
       threadOf: async (runId) => (await runSources.read(createRunId(runId)))?.threadId,
       projects: repository.projects(),
+      attached: (threadId, runId) => shelf.attached(threadId, runId),
     });
     const steering = new ProductionOwnerSteering({
       ...scope,
@@ -612,6 +624,7 @@ export async function projectLineBench(
       ...scope,
       store: repository.projects(),
       desk: subthreads.projectDesk,
+      files: shelf,
       acceptance,
       repository: projectFiles,
       ledger: repository.actionLedger(),
@@ -693,6 +706,7 @@ export async function projectLineBench(
       }),
     });
     const lines = new ProductionProjects({
+      files: shelf,
       ...scope,
       online: onlineWork,
       acceptance,
@@ -911,6 +925,7 @@ export async function projectLineBench(
           configuration: scope,
           work,
           ...(github ? { github } : {}),
+          files: shelf,
           repository: projectFiles,
           lines,
           clock,

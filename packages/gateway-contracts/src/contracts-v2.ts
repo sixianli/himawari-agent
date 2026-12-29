@@ -2192,6 +2192,14 @@ const projectsPageQuerySchema = object({
   ...envelope("query", "projects.page.read"),
   payload: object({ projectId: machineString }),
 });
+const projectFilesSchema = array(
+  object({
+    artifactId: machineString,
+    threadId: machineString,
+    name: boundedString(1024),
+    sizeBytes: integer(0),
+  }),
+);
 const projectsPageSnapshotSchema = object({
   ...envelope("snapshot", "projects.page.snapshot"),
   payload: object({
@@ -2237,7 +2245,9 @@ const projectsPageSnapshotSchema = object({
           stage: nullable(integer(0)),
         }),
       ),
+      replaced: array(object({ messageId: machineString, text: boundedString(4096) })),
     }),
+    files: object({ given: projectFilesSchema, made: projectFilesSchema }),
     generatedAt: timestamp,
   }),
 });

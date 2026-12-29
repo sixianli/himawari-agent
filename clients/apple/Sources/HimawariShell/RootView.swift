@@ -368,6 +368,7 @@ struct MainChat: View {
             .environment(\.chatAwaitingOwner, actions?.waitingCount ?? 0)
             .modifier(ActsOnWork(model: model, actions: actions, browserSignIn: $browserSignIn))
             .environment(\.chatProjectCard, projectCard)
+            .transformEnvironment(\.underMessage) { under in if under == nil { under = underMessage } }
             .environment(\.heldFileStore, files)
             .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)
@@ -401,6 +402,15 @@ struct MainChat: View {
         guard let projects, let openProject = doors.project else { return nil }
         return { [chat] projectId in
             AnyView(ProjectChatCard(store: projects, projectId: projectId, progress: { chat.backgroundWork?.subthread($0) }, openPage: openProject))
+        }
+    }
+
+    private var underMessage: (@MainActor (String) -> AnyView)? {
+        guard let projects else { return nil }
+        return { [chat, threadId] messageId in
+            AnyView(ProjectSwapBack(store: projects, messageId: messageId) { words in
+                Task { await chat.send(words, in: threadId) }
+            })
         }
     }
 

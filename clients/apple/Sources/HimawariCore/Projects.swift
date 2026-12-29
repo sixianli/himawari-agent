@@ -242,6 +242,16 @@ public struct ProjectPlan: Decodable, Sendable, Equatable {
         }
     }
 
+    public struct Replaced: Decodable, Sendable, Equatable {
+        public let messageId: String
+        public let text: String
+
+        public init(messageId: String, text: String) {
+            self.messageId = messageId
+            self.text = text
+        }
+    }
+
     public struct Chapter: Sendable, Equatable {
         public let title: String?
         public let items: [Item]
@@ -252,8 +262,10 @@ public struct ProjectPlan: Decodable, Sendable, Equatable {
     public let finalCheck: Bool
     public let stages: [Stage]
     public let checklist: [Item]
+    public let replaced: [Replaced]?
 
-    public init(talkThreadId: String?, waitsUntil: Date? = nil, finalCheck: Bool = false, stages: [Stage] = [], checklist: [Item] = []) {
+    public init(talkThreadId: String?, waitsUntil: Date? = nil, finalCheck: Bool = false, stages: [Stage] = [], checklist: [Item] = [], replaced: [Replaced]? = nil) {
+        self.replaced = replaced
         self.talkThreadId = talkThreadId
         self.waitsUntil = waitsUntil
         self.finalCheck = finalCheck
@@ -273,6 +285,30 @@ public struct ProjectPlan: Decodable, Sendable, Equatable {
     }
 }
 
+public struct ProjectFiles: Decodable, Sendable, Equatable {
+    public struct File: Decodable, Sendable, Equatable, Identifiable {
+        public let artifactId: String
+        public let name: String
+
+        public init(artifactId: String, name: String) {
+            self.artifactId = artifactId
+            self.name = name
+        }
+
+        public var id: String { artifactId }
+    }
+
+    public let given: [File]
+    public let made: [File]
+
+    public init(given: [File] = [], made: [File] = []) {
+        self.given = given
+        self.made = made
+    }
+
+    public var isEmpty: Bool { given.isEmpty && made.isEmpty }
+}
+
 public struct ProjectPage: Decodable, Sendable, Equatable {
     public let projectId: String
     public let name: String
@@ -289,9 +325,11 @@ public struct ProjectPage: Decodable, Sendable, Equatable {
     public let orderSpentMicros: Int
     public let budgetMicros: Int?
     public let plan: ProjectPlan?
+    public let files: ProjectFiles?
 
-    public init(projectId: String, name: String, state: ProjectState, updatedAt: Date, threadId: String?, program: String?, requirements: [ProjectRequirement], lines: [ProjectLine] = [], versions: [ProjectVersion], opens: ProjectOpens? = nil, github: ProjectGithub? = nil, spentMicros: Int, orderSpentMicros: Int, budgetMicros: Int?, plan: ProjectPlan? = nil) {
+    public init(projectId: String, name: String, state: ProjectState, updatedAt: Date, threadId: String?, program: String?, requirements: [ProjectRequirement], lines: [ProjectLine] = [], versions: [ProjectVersion], opens: ProjectOpens? = nil, github: ProjectGithub? = nil, spentMicros: Int, orderSpentMicros: Int, budgetMicros: Int?, plan: ProjectPlan? = nil, files: ProjectFiles? = nil) {
         self.plan = plan
+        self.files = files
         self.lines = lines
         self.opens = opens
         self.projectId = projectId

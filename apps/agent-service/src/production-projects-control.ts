@@ -11,6 +11,7 @@ import {
   type GatewayV2Query,
   type GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
+import type { ProductionProjectFiles } from "./production-project-files.js";
 import type { ProjectGithub, ProjectGithubPage, PullCheck } from "./production-project-github.js";
 import type { ProjectRepository } from "./production-project-repository.js";
 import {
@@ -43,6 +44,7 @@ type ProjectQuery = Extract<
 
 export interface ProductionProjectsControlOptions {
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
+  readonly files?: Pick<ProductionProjectFiles, "shown">;
   readonly work: Pick<
     ProductionProjectWork,
     "evidence" | "line" | "merge" | "page" | "plan" | "setAutoMerge" | "summaries"
@@ -194,6 +196,7 @@ export class ProductionProjectsControl {
       orderSpentMicros: record.spentMicros - (record.order?.spentBeforeMicros ?? 0),
       budgetMicros: record.order?.budgetMicros ?? null,
       plan: await this.#options.work.plan(projectId),
+      files: (await this.#options.files?.shown(projectId)) ?? { given: [], made: [] },
     };
   }
 

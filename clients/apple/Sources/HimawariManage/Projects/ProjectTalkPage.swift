@@ -19,6 +19,9 @@ struct ProjectHomePage: View {
                 }
                 .accessibilityIdentifier("project.strip")
                 chat(threadId, ProjectChatWords(placeholder: M.projectSayToCoordinator, emptyNote: nil))
+                    .environment(\.underMessage) { messageId in
+                        AnyView(ProjectSwapBack(store: store, messageId: messageId) { links.tell?(threadId, $0) })
+                    }
             }
             .background(Color.hmBackground)
             .navigationTitle(page.name)
@@ -148,14 +151,15 @@ struct ProjectPlanPage: View {
                 }
                 .accessibilityIdentifier("project.checklist")
             }
-            if page.threadId != nil {
+            if page.files?.isEmpty == false {
                 NavigationLink {
-                    ProjectPlacePage(store: store, projectId: projectId, version: page.newestFirst.first?.number, path: "")
+                    ProjectSharedFilesPage(store: store, projectId: projectId)
                 } label: {
                     HerLinkLabel(title: M.projectPlanFiles)
                 }
+                .accessibilityIdentifier("project.files.open")
             }
-            if page.github != nil || !page.versions.isEmpty {
+            if page.github != nil || page.threadId != nil {
                 NavigationLink {
                     ProjectCodePage(store: store, projectId: projectId, links: links)
                 } label: {
@@ -352,6 +356,15 @@ private struct ProjectCodePage: View {
                 if let github = page.github {
                     ProjectGithubSection(store: store, page: page, github: github, links: links) {
                         _ = try? await store.page(projectId)
+                    }
+                }
+                if page.threadId != nil {
+                    Section {
+                        NavigationLink {
+                            ProjectPlacePage(store: store, projectId: projectId, version: page.newestFirst.first?.number, path: "")
+                        } label: {
+                            HerLinkLabel(title: M.projectFiles, icon: .folder)
+                        }
                     }
                 }
                 ProjectVersionsSection(store: store, page: page, links: links)

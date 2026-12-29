@@ -34,6 +34,7 @@ import type {
   SubthreadTimerStatus,
   ThreadCommandService,
   ThreadRepositoryPort,
+  ThreadRunAnswersQuery,
   ToolActionRegistry,
   TraceEvent,
   TraceStorePort,
@@ -685,6 +686,7 @@ export interface ProductionSubthreadsOptions {
   readonly threads: Pick<
     ThreadRepositoryPort,
     | "readCommittedMessagesByIds"
+    | "listRunAnswers"
     | "listRuns"
     | "listRoundsInBackground"
     | "readRunOwnerMessages"
@@ -702,6 +704,7 @@ export interface ProductionSubthreadsOptions {
   readonly tasks: Pick<ProductionThreadTasks, "tasks" | "content">;
   readonly externalContent: Pick<ContextExternalContent, "readThread" | "markThread">;
   readonly threadOf: (runId: string) => Promise<string | null | undefined>;
+  readonly attached?: (threadId: string, runId: string) => Promise<readonly string[]>;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
@@ -769,6 +772,7 @@ export interface SaidMessage {
   readonly saidAt: string;
   readonly at: string;
   readonly text: string;
+  readonly files?: readonly string[];
   readonly question?: { readonly messageId: string; readonly text: string };
 }
 
@@ -788,6 +792,10 @@ export interface ProjectDesk {
     threadId: string,
     words: { readonly sourceRef: string; readonly text: string },
   ): Promise<void>;
+  answered(
+    threadId: string,
+    runIds: readonly string[],
+  ): Promise<readonly { readonly runId: string; readonly messageId: string }[]>;
   line(threadId: string): Promise<SubthreadRecord | undefined>;
   open(input: {
     readonly openKey: string;
@@ -1473,6 +1481,16 @@ export class ProductionSubthreads {
           externalContent: false,
         });
       },
+      answered: async (threadId, runIds) => {
+        const last = new Map<string, string>();
+        for (const { runId, id, internal } of await this.#options.threads.listRunAnswers({
+          ...(this.#scope as Pick<MessagesQuery, "ownerId" | "agentId">),
+          threadId: threadId as MessagesQuery["threadId"],
+          runIds: runIds as ThreadRunAnswersQuery["runIds"],
+        }))
+          if (runId && !internal) last.set(runId, id);
+        return [...last].map(([runId, messageId]) => ({ runId, messageId }));
+      },
       line: (threadId) => this.#options.store.read({ ...this.#scope, threadId }),
       open: async (input) => {
         const above = await this.#options.store.read({
@@ -2143,12 +2161,14 @@ export class ProductionSubthreads {
         asking?.role === "agent" && asking.sequence < message.sequence
           ? await this.#text(asking.contentRef)
           : undefined;
+      const files = (await this.#options.attached?.(threadId, run)) ?? [];
       said.push({
         messageId,
         runId: run,
         saidAt: message.committedAt,
         at: localTime(message.committedAt, this.#timeZone),
         text,
+        ...(files.length === 0 ? {} : { files }),
         ...(question === undefined || questionMessageId === undefined
           ? {}
           : { question: { messageId: questionMessageId, text: question } }),

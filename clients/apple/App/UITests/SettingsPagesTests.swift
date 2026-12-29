@@ -426,6 +426,11 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(strip.waitForExistence(timeout: 10), "a project's conversation does not say how far it is")
         XCTAssertTrue(strip.label.contains("1 件等你") && strip.label.contains("过了 2/5 条"), "the line says \(strip.label)")
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "在主对话说的")).count, 1, "only what was said in the main chat may be marked so")
+        let swapBack = app.buttons.matching(identifier: "project.swapBack")
+        XCTAssertTrue(swapBack.firstMatch.waitForExistence(timeout: 10), "words that replaced earlier ones cannot be changed back")
+        XCTAssertEqual(swapBack.count, 1, "an answer that replaced nothing offers to change it back")
+        swapBack.firstMatch.tap()
+        XCTAssertTrue(swapBack.firstMatch.waitForNonExistence(timeout: 5), "changing back can be tapped twice")
         strip.tap()
         XCTAssertTrue(app.staticTexts["几个人一起用"].waitForExistence(timeout: 10), "the plan does not list its stages")
         app.navigationBars.buttons.firstMatch.tap()
@@ -474,12 +479,21 @@ final class SettingsPagesTests: XCTestCase {
         for _ in 0..<4 where !checklist.isHittable { app.swipeUp() }
         checklist.tap()
         XCTAssertTrue(app.staticTexts["建一个任务，刷新以后还在"].waitForExistence(timeout: 10), "the full checklist does not open")
+        app.navigationBars.buttons.firstMatch.tap()
+        let files = app.buttons["project.files.open"]
+        for _ in 0..<4 where !files.isHittable { app.swipeUp() }
+        files.tap()
+        XCTAssertTrue(app.staticTexts["你给的"].waitForExistence(timeout: 10), "what the Owner gave is not listed")
+        XCTAssertTrue(app.staticTexts["做出来的"].exists, "what was made is not listed")
+        app.buttons.matching(identifier: "project.file").matching(NSPredicate(format: "label CONTAINS %@", "怎么邀请同事")).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "把链接发给同事")).firstMatch.waitForExistence(timeout: 15), "a finished file does not open")
         app.terminate()
 
         let empty = DemoApp.launch("next-19-project-plan-empty")
         XCTAssertTrue(empty.staticTexts["花费"].waitForExistence(timeout: 10), "the plan of a new project does not open")
         XCTAssertFalse(empty.buttons["project.open"].exists, "a project with nothing made offers to open it")
         XCTAssertFalse(empty.buttons["project.stopAll"].exists, "a project with nothing running offers to stop it")
+        XCTAssertFalse(empty.buttons["project.files.open"].exists, "a project without files offers them")
         XCTAssertFalse(empty.buttons["project.checklist"].exists, "a project without a checklist offers one")
     }
 
