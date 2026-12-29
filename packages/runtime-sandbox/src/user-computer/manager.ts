@@ -24,8 +24,9 @@ import {
 } from "./disk.ts";
 import {
   allocatedBytes,
+  type DiskSample,
   decideDiskRoom,
-  fastestGrowing,
+  fillingTheDisk,
   hostFreeDiskBytes,
   returnFreedSpace,
 } from "./disk-room.ts";
@@ -488,7 +489,7 @@ export class UserComputerManager
   private readonly firewall: ComputerFirewall | null;
   private readonly availableMemoryBytes: () => Promise<number>;
   private readonly freeDiskBytes: () => Promise<number>;
-  private lineDiskBytes: ReadonlyMap<string, number> = new Map();
+  private lineDisks: DiskSample = { atMs: 0, bytes: new Map() };
   private readonly entries = new Map<string, Entry>();
   private readonly followers = new Map<string, Set<AbortController>>();
   private readonly reviews: EgressReviewDesk;
@@ -1492,12 +1493,17 @@ export class UserComputerManager
 
   async relieveDisk(): Promise<string | null> {
     if (this.config.disk.mode !== "loop" || !this.config.projects) return null;
-    const before = this.lineDiskBytes;
-    const now = await this.runningLineDisks();
-    this.lineDiskBytes = now;
+    const before = this.lineDisks;
+    const now = { atMs: this.now(), bytes: await this.runningLineDisks() };
+    this.lineDisks = now;
     const freeBytes = await this.freeDiskBytes();
     if (freeBytes >= this.projects.disk.reserveBytes) return null;
-    const key = fastestGrowing(before, now);
+    const key = fillingTheDisk({
+      before,
+      now,
+      freeBytes,
+      sampledEveryMs: this.config.idle.checkIntervalMs,
+    });
     if (key === null) return null;
     const entry = this.entry(key);
     await this.withLock(entry, () => this.stopComputer(key, entry));
