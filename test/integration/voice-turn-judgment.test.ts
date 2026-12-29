@@ -16,6 +16,7 @@ const turn = {
   owner: { text: "提醒我明天还款", alsoHeard: ["提醒我明天还宽"] },
   reply: "好，记下了。",
   before: [{ owner: "早上好", reply: null }],
+  working: ["查一下明天的车次"],
 };
 
 async function judged(answer: unknown, kinds: readonly "voiceTurn"[] = ["voiceTurn"]) {
@@ -32,8 +33,8 @@ describe("[ADR-0365] whether a sentence in a call still has to reach the main co
   it("asks with both transcripts, what was answered and the sentences before it, without keys", async () => {
     const { service, turns } = await judged({ choice: "hand_over", confidence: 99 });
 
-    await turns.needsBrain(turn);
-    await turns.needsBrain({
+    await turns.meaning(turn);
+    await turns.meaning({
       ...turn,
       owner: { text: "我的银行卡密码是 Qz7mWx42Lp，提醒我还款", alsoHeard: [] },
     });
@@ -41,6 +42,7 @@ describe("[ADR-0365] whether a sentence in a call still has to reach the main co
     expect(service.asked[0]?.system.startsWith(VOICE_TURN_QUESTION.text)).toBe(true);
     expect(service.asked[0]?.data).toEqual({
       before: [{ said: "早上好", reply: null }],
+      working: ["查一下明天的车次"],
       said: "提醒我明天还款",
       alsoHeard: ["提醒我明天还宽"],
       reply: "好，记下了。",
@@ -50,15 +52,17 @@ describe("[ADR-0365] whether a sentence in a call still has to reach the main co
   });
 
   it.each([
-    { choice: "hand_over", confidence: 99, needsBrain: true },
-    { choice: "hand_over", confidence: 51, needsBrain: true },
-    { choice: "only_chat", confidence: 79, needsBrain: true },
-    { choice: "only_chat", confidence: 80, needsBrain: false },
+    { choice: "hand_over", confidence: 99, meaning: "hand_over" },
+    { choice: "hand_over", confidence: 51, meaning: "hand_over" },
+    { choice: "only_chat", confidence: 79, meaning: "hand_over" },
+    { choice: "only_chat", confidence: 80, meaning: "only_chat" },
+    { choice: "be_quiet", confidence: 80, meaning: "be_quiet" },
+    { choice: "be_quiet", confidence: 79, meaning: "hand_over" },
   ])(
-    "keeps it with the voice front only when sure enough that it is small talk: $choice $confidence",
-    async ({ needsBrain, ...answer }) => {
+    "keeps it with the voice front only when sure enough that there is nothing to do: $choice $confidence",
+    async ({ meaning, ...answer }) => {
       const { turns } = await judged(answer);
-      expect(await turns.needsBrain(turn)).toBe(needsBrain);
+      expect(await turns.meaning(turn)).toBe(meaning);
     },
   );
 
@@ -75,13 +79,13 @@ describe("[ADR-0365] whether a sentence in a call still has to reach the main co
     "says it has no answer instead of guessing when the judge is $name",
     async ({ answer, code }) => {
       const { turns } = await judged(answer);
-      const failure = await turns.needsBrain(turn).catch((error: JudgmentFailure) => error);
+      const failure = await turns.meaning(turn).catch((error: JudgmentFailure) => error);
       expect(failure).toMatchObject({ name: "JudgmentFailure", code });
     },
   );
 
   it("says it has no answer when nobody chose a model for this question", async () => {
     const { turns } = await judged({ choice: "only_chat", confidence: 99 }, []);
-    await expect(turns.needsBrain(turn)).rejects.toMatchObject({ code: "NOT_CONFIGURED" });
+    await expect(turns.meaning(turn)).rejects.toMatchObject({ code: "NOT_CONFIGURED" });
   });
 });

@@ -251,6 +251,16 @@ it("[ADR-0400] goes on in the same answer when the run stopped short, and stops 
   expect(JSON.stringify(goingOn?.transcript.at(-1))).toContain(NOTE);
 });
 
+it("[ADR-0365-D1] 答完又说“没有要补的”，存下来的回答里没有这句", async () => {
+  const round = await running(
+    [{ text: "今晚有雨。", tools: [open("first", "weather")] }, { text: "没有要补的。" }],
+    [STOP],
+  );
+  const events = await round.run();
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  expect(round.projection.answers).toEqual(["今晚有雨。"]);
+});
+
 it("[ADR-0400] shows nothing and remembers nothing when going on brought no new step", async () => {
   const round = await running(
     [{ text: "没查到。" }, { text: "真的没有别的办法了。" }],

@@ -111,7 +111,7 @@ verified_at: "d983b739"
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `packages/platform-node/test/voice-call.replay.unit.test.ts`「[ADR-0365-D1] hands over a task the front only claimed to have noted, and says what it claimed」；`packages/application/test/voice-call.unit.test.ts`「[ADR-0365-D1] hands a sentence over when the judge cannot answer, so nothing is lost」 |  |
+| 1 | 已做 | `packages/platform-node/test/voice-call.replay.unit.test.ts`「[ADR-0365-D1] hands over a task the front only claimed to have noted, and says what it claimed」；`packages/application/test/voice-call.unit.test.ts`「[ADR-0365-D1] hands a sentence over when the judge cannot answer, so nothing is lost」；每句话先判断是要办事、随口聊还是叫安静，前台自己要转交的也过这一关：`test/integration/device-voice-call.test.ts`「[ADR-0365-D1] 显卡前台自己说要转交，判断是随口聊的话就不开任务，话照样留在聊天里」 |  |
 | 2 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0365] reads the whole voice call setting, and leaves voice calls off without it」 |  |
 | 3 | 没做 | 两边说的话记成主对话的文字、没说出口的不算，iPhone 的通话条、锁屏和灵动岛都在 main。2026-12-28 14:16 JST 已在生产打开。Andy 当天 18:18 JST 用真手机打不通（I-261228-nzdb），修复是 [PR 1939](https://github.com/sixianli/himawari-agent/pull/1939)；差：装上带修复的包，用真手机打通一次，由语音线程做 | 2027-01-12 |
 | 4 | 已做 | `packages/platform-node/test/voice-call.replay.unit.test.ts`「[ADR-0365-D4] stops the sound when the owner cuts in, keeps where it stopped, and hands the correction over」 |  |

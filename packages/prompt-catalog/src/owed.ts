@@ -1,5 +1,6 @@
 import { fixedPrompt, slot, templatePrompt, text } from "./entry.js";
 
+const REVIEWS = "apps/agent-service/src/production-reviews.ts";
 const OWED = "apps/agent-service/src/production-owed.ts";
 const RUNTIME_TOOLS = "apps/agent-service/src/production-runtime-tools.ts";
 
@@ -290,8 +291,8 @@ export const OWED_REVIEW_UNSETTLED = templatePrompt({
 
 export const OWED_REVIEW_UNSETTLED_NONE = fixedPrompt({
   id: "owed.review.unsettled.none",
-  purpose: "上面那句里，这一轮一个工具都没做成时填的说法",
-  usedBy: [OWED],
+  purpose: "回顾结束前核对时，这一轮一个工具都没做成时填的说法",
+  usedBy: [REVIEWS],
   layer: "last-user-message",
   output: "free-text",
   text: "一步也没有",

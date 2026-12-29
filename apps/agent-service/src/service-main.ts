@@ -319,6 +319,7 @@ import { ProductionRecallUse } from "./production-recall-use.js";
 import { recordReleaseStart, runningRelease } from "./production-release-start.js";
 import { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import { ProductionReminderTools, ProductionReminderWriter } from "./production-reminder-writer.js";
+import { reviewEndings } from "./production-review-ending.js";
 import { ProductionReviews } from "./production-reviews.js";
 import { createProductionRunComposition } from "./production-run-composition.js";
 import type { ProductionRunDispatchLoop } from "./production-run-dispatch-loop.js";
@@ -3072,6 +3073,17 @@ export async function startTenantRuntime(
             artifacts: requireValue(repository).threadArtifacts(),
             payloads,
             protector,
+            trialFile: async (runId, file, maxBytes) => {
+              const trial = await trials?.of(runId);
+              return trial && computer?.files
+                ? computer.files.trials.read({
+                    ownerId: configuration.ownerId,
+                    draft: trial.draft,
+                    path: file,
+                    maxBytes,
+                  })
+                : null;
+            },
           }),
           ownerAddresses,
         ),
@@ -4400,7 +4412,19 @@ export async function startTenantRuntime(
             }),
         });
       runs = createProductionRunComposition({
-        endings: owedThings.endings(endings),
+        endings: owedThings.endings(
+          reviewEndings({
+            runs: inboxRuns,
+            reviews: requireValue(reviews),
+            others: endings,
+            onFailure: (error) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "reviews.ending_failed",
+                code: stableErrorCode(error),
+              }),
+          }),
+        ),
         recovery,
         searchText: ({ runId }) => inboxSearchTexts.get(runId),
         ...(projects

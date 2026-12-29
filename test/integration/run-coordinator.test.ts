@@ -66,6 +66,7 @@ async function fixture(
   runtime: AgentRuntimePort,
   nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"],
   words?: ConstructorParameters<typeof RunCoordinator>[0]["words"],
+  answerText?: ConstructorParameters<typeof RunCoordinator>[0]["answerText"],
 ) {
   const owner = createOwner(createOwnerId(`owner-${suffix}`));
   const agent = createAgent({ id: createAgentId(`agent-${suffix}`), owner });
@@ -128,6 +129,7 @@ async function fixture(
   const coordinator = new RunCoordinator({
     ...(nextRound ? { nextRound } : {}),
     ...(words ? { words } : {}),
+    ...(answerText ? { answerText } : {}),
     clock,
     runs,
     checkpoints: adapters.runCheckpoints,
@@ -744,6 +746,32 @@ describe("Task 13 Run Coordinator", () => {
     ]);
     expect(events[4]?.parentEventId).toBe(events[3]?.id);
     expect(events[5]?.causationId).toBe(events[4]?.id);
+  });
+
+  it.each([
+    ["没有要补的。", true],
+    ["没有要补的，不过明天会下雨。", undefined],
+  ])("[ADR-0365-D1] 主模型只回“没有要补的”就不给用户看：%s", async (said, unshown) => {
+    const suffix = `quiet-${unshown ?? "shown"}`;
+    const runtime = new ScriptedAgentRuntime(
+      () => T0,
+      [
+        {
+          type: "runtime.completed",
+          runId: createRunId(`run-${suffix}`),
+          output: { kind: "assistant-answer", contentRef: "payload-answer" },
+          occurredAt: T2,
+        },
+      ],
+    );
+    const setup = await fixture(suffix, runtime, undefined, undefined, async () => said);
+    const complete = vi.spyOn(setup.runs, "completeRun");
+
+    const result = await setup.coordinator.execute(setup.input);
+
+    expect(result.run.run.status).toBe("completed");
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(complete.mock.calls[0]?.[0].unshown).toBe(unshown);
   });
 
   it("writes the Run checkpoint once for a streamed answer while keeping the Trace chain linked", async () => {
