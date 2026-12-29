@@ -351,6 +351,10 @@ jobs:
           node-version: 22.22.3
       - name: 安装依赖
         run: npm ci --ignore-scripts
+      - name: 套餐额度用到一半就不考，剩下的留给生产
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs
       - name: 看画面的考试（ADR 0401），答题和判分都用 OpenCode Go 套餐里的模型
         env:
           EVAL_ROLE: ${{ inputs.role }}
