@@ -50,11 +50,15 @@ describe("[ADR-0366] 上线后在测试仓库的临时分支上把合并整条�
     await github.close();
   });
 
-  const walk = async (log = BROKEN_LOG, Merging: unknown = ProjectMerging) => {
+  const walk = async (
+    log = BROKEN_LOG,
+    Merging: unknown = ProjectMerging,
+    Github: unknown = ProjectGithub,
+  ) => {
     const verdicts: Record<string, boolean> = {};
     await walkProjectMerge({
       app: github.app,
-      ProjectGithub,
+      ProjectGithub: Github,
       ProjectMerging: Merging,
       lineBranchPrefix,
       repository: REPOSITORY,
@@ -134,6 +138,19 @@ describe("[ADR-0366] 上线后在测试仓库的临时分支上把合并整条�
       "refuses_to_merge_a_commit_nobody_looked_at",
       "merges_and_reads_back_the_merge",
     ]);
+    await nothingLeft();
+  });
+
+  it("[I-261230-rkn0] 刚写完提交，GitHub 头一次还说没落后，再看一次才算数", async () => {
+    let asked = 0;
+    class SeesTheCommitLate extends ProjectGithub {
+      override async behind(...input: Parameters<ProjectGithub["behind"]>) {
+        asked += 1;
+        return asked > 1 && (await super.behind(...input));
+      }
+    }
+    expect(failing(await walk(BROKEN_LOG, ProjectMerging, SeesTheCommitLate))).toEqual([]);
+    expect(asked).toBeGreaterThan(1);
     await nothingLeft();
   });
 

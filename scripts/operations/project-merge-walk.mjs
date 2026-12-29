@@ -309,7 +309,12 @@ export async function walkProjectMerge({
 
     await write(base, "himawari-probe-other.txt", "two\n");
     const { headCommit: from } = watched.record;
-    const wasBehind = await github.behind(home, from);
+    const wasBehind = await until(
+      () => github.behind(home, from),
+      (behind) => behind,
+      SETTLES_WITHIN_MS,
+      lookEveryMs,
+    );
     const news = await github.newOnMain(home, from);
     const started = await github.bringUpToDate(home, number, from);
     const newer = await until(
