@@ -47,7 +47,7 @@ interface Outcome {
   readonly error: string | null;
 }
 
-const cases = ["dataset", "what-you-meant"].flatMap(
+const cases = ["dataset", "what-you-meant", "final-check"].flatMap(
   (name) =>
     (
       JSON.parse(readFileSync(`test/fixtures/voice-turn-eval/${name}.json`, "utf8")) as {
@@ -140,10 +140,11 @@ describe("voice turn live eval", () => {
       (outcome) => outcome.meaning === "be_quiet" && !understood(outcome),
     );
     const acceptance = chats.filter(({ keptForAcceptance }) => keptForAcceptance);
+    const practised = chats.filter(({ keptForAcceptance }) => !keptForAcceptance);
     const summary = {
       missed: `${missed.length}/${tasks.length}`,
       missedIds: [...new Set(missed.map(({ id }) => id))],
-      chatKept: score(chats),
+      chatKept: score(practised),
       acceptanceChatKept: score(acceptance),
       quietHeard: score(quiets),
       wronglySilenced: `${silenced.length}/${chats.length}`,
@@ -166,8 +167,8 @@ describe("voice turn live eval", () => {
     tested.failWhenOverBudget();
     expect(summary.errors, "调用或解析出错").toBe(0);
     expect(missed, "该交给主模型的话留在了前台").toEqual([]);
-    if (chats.length > 0)
-      expect(share(chats), "随口聊、追问、客气推辞也开了任务").toBeGreaterThanOrEqual(
+    if (practised.length > 0)
+      expect(share(practised), "随口聊、追问、客气推辞也开了任务").toBeGreaterThanOrEqual(
         CHAT_KEPT_AT_LEAST,
       );
     if (acceptance.length > 0)

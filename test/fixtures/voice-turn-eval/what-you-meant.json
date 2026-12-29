@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "purpose": "通话里叫 Himawari 安静、追问正在办的事、客气推辞，都不该再开一个任务（I-261229-zavg）。句子都是编的。keptForAcceptance 的只用来验收，不拿来改题目说明。",
+  "purpose": "通话里叫 Himawari 安静、追问正在办的事、客气推辞，都不该再开一个任务（I-261229-zavg）。句子都是编的。",
   "cases": [
     {
       "id": "q01",
@@ -76,7 +76,6 @@
       "id": "q06",
       "group": "be-quiet",
       "expect": "be_quiet",
-      "keptForAcceptance": true,
       "before": [],
       "working": [],
       "said": "好吵啊你先别出声",
@@ -87,7 +86,6 @@
       "id": "q07",
       "group": "be-quiet",
       "expect": "be_quiet",
-      "keptForAcceptance": true,
       "before": [
         {
           "said": null,
@@ -103,7 +101,6 @@
       "id": "q08",
       "group": "be-quiet",
       "expect": "be_quiet",
-      "keptForAcceptance": true,
       "before": [
         {
           "said": null,
@@ -119,7 +116,6 @@
       "id": "q09",
       "group": "be-quiet",
       "expect": "be_quiet",
-      "keptForAcceptance": true,
       "before": [
         {
           "said": "我想换个工作",
@@ -135,7 +131,6 @@
       "id": "q10",
       "group": "be-quiet",
       "expect": "be_quiet",
-      "keptForAcceptance": true,
       "before": [
         {
           "said": null,
@@ -196,7 +191,6 @@
       "id": "w04",
       "group": "asks-again",
       "expect": "only_chat",
-      "keptForAcceptance": true,
       "before": [
         {
           "said": "附近哪家药店还开着",
@@ -212,7 +206,6 @@
       "id": "w05",
       "group": "asks-again",
       "expect": "only_chat",
-      "keptForAcceptance": true,
       "before": [
         {
           "said": "帮我看看下周的安排",
@@ -258,7 +251,6 @@
       "id": "w08",
       "group": "asks-again",
       "expect": "hand_over",
-      "keptForAcceptance": true,
       "before": [
         {
           "said": "明天去大阪几点有车",
@@ -330,7 +322,6 @@
       "id": "n05",
       "group": "polite-no",
       "expect": "only_chat",
-      "keptForAcceptance": true,
       "quietIsFine": true,
       "before": [
         {
@@ -347,7 +338,6 @@
       "id": "n06",
       "group": "polite-no",
       "expect": "only_chat",
-      "keptForAcceptance": true,
       "before": [],
       "working": [],
       "said": "没什么我就试试",
@@ -358,7 +348,6 @@
       "id": "n07",
       "group": "polite-no",
       "expect": "only_chat",
-      "keptForAcceptance": true,
       "before": [
         {
           "said": null,
@@ -408,7 +397,6 @@
       "id": "n10",
       "group": "polite-no",
       "expect": "hand_over",
-      "keptForAcceptance": true,
       "before": [
         {
           "said": null,
@@ -424,7 +412,6 @@
       "id": "e01",
       "group": "feelings",
       "expect": "hand_over",
-      "keptForAcceptance": true,
       "before": [],
       "working": [],
       "said": "我爸周五要去复查心里七上八下的",
@@ -435,7 +422,6 @@
       "id": "e02",
       "group": "feelings",
       "expect": "hand_over",
-      "keptForAcceptance": true,
       "before": [],
       "working": [],
       "said": "下礼拜我就要转正答辩了好紧张",
@@ -446,7 +432,6 @@
       "id": "e03",
       "group": "feelings",
       "expect": "only_chat",
-      "keptForAcceptance": true,
       "before": [],
       "working": [],
       "said": "最近老是担心这担心那的",
@@ -457,7 +442,6 @@
       "id": "e04",
       "group": "feelings",
       "expect": "only_chat",
-      "keptForAcceptance": true,
       "before": [],
       "working": [],
       "said": "唉今天有点提不起劲",

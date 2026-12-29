@@ -4755,7 +4755,7 @@
     "reason": "用户叫它安静时只写【安静】，一个字不说"
   },
   "voice.turn-question": {
-    "sha256": "19ae038ed9f9d5bd4abe467c3ef27d0269272d1b101eddff0d824104e2b1fa27",
+    "sha256": "b3b5ffc93ceba9c20689fc415711c1da91cbb05dfb756d5afcbdf2d5214b33c2",
     "changedIn": "ADR 0365",
     "reason": "每句话先判断是要办事、随口聊还是叫安静；告诉判断模型正在办什么、刚念过什么，追问同一件事不再开新任务"
   }

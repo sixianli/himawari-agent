@@ -7,7 +7,8 @@
   "judge": "program",
   "questions": [
     "test/fixtures/voice-turn-eval/dataset.json",
-    "test/fixtures/voice-turn-eval/what-you-meant.json"
+    "test/fixtures/voice-turn-eval/what-you-meant.json",
+    "test/fixtures/voice-turn-eval/final-check.json"
   ],
   "watch": [
     "packages/application/src/services/voice-turn-answer.ts",
