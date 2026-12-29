@@ -59,6 +59,16 @@ function workspace() {
     "handoff_probe.py",
   ])
     cpSync(path.join(source, file), path.join(repo, "scripts/delivery-mode", file));
+  mkdirSync(path.join(repo, "scripts/disk-hygiene"), { recursive: true });
+  cpSync(
+    path.resolve(source, "../disk-hygiene/prune-rebuildable.py"),
+    path.join(repo, "scripts/disk-hygiene/prune-rebuildable.py"),
+  );
+  mkdirSync(path.join(repo, "scripts/operations/computers"), { recursive: true });
+  cpSync(
+    path.resolve(source, "../operations/computers/settings.json"),
+    path.join(repo, "scripts/operations/computers/settings.json"),
+  );
   cpSync(
     path.join(source, "instances/andy-production.json"),
     path.join(repo, "scripts/delivery-mode/instances/andy-production.json"),
@@ -93,6 +103,7 @@ function workspace() {
       '  *"himawari-backup run"*) exit "$FAKE_BACKUP_EXIT" ;;',
       '  *"systemctl is-active"*) [ -z "$FAKE_SERVICE_STATE" ] || { echo "$FAKE_SERVICE_STATE"; exit 0; } ;;',
       '  "test -f /etc/himawari-heartbeat/healthcheck-url") exit "$FAKE_HEARTBEAT_INSTALLED" ;;',
+      '  *"df --output=avail"*) [ -n "$FAKE_FREE_BYTES" ] || FAKE_FREE_BYTES=60000000000; echo "$FAKE_FREE_BYTES"; exit 0 ;;',
       '  *install-heartbeat.sh*) exit "$FAKE_HEARTBEAT_EXIT" ;;',
       `  "/usr/bin/python3 -I -") cat > ${repo}-host-system.py; exit "$FAKE_HOST_SYSTEM_EXIT" ;;`,
       "esac",
@@ -364,6 +375,39 @@ describe("ci-deploy.sh", () => {
     expect(child.status).toBe(4);
   });
 
+  it("[I-261230-rkn0] deploys nothing when too little room is left, clears what earlier attempts left first, and a forced deploy still goes on", () => {
+    const { repo, fakeSsh } = workspace();
+    const second = commitFile(repo, "src/app.ts", "changed");
+    const packets = path.join(repo, ".ci-output/production");
+    const material = (name) => {
+      const file = path.join(packets, name, "materials/node-modules.tar.gz");
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, "x");
+      const twoHoursAgo = Date.now() / 1000 - 7200;
+      utimesSync(file, twoHoursAgo, twoHoursAgo);
+      return file;
+    };
+    const failed = material("2026-12-01-first-change-packet-01");
+    const kept = [
+      material("2026-12-02-second-change-packet-01"),
+      material("2026-12-03-third-change-packet-01"),
+    ];
+    const environment = {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: fakeSsh,
+      HIMAWARI_DEPLOY_COMMIT: second,
+      FAKE_FREE_BYTES: "9000000000",
+    };
+    const child = run(repo, environment);
+    expect(child.stderr).toContain("CI_DEPLOY_REFUSED ROOM_TOO_SMALL");
+    expect(child.stdout).not.toContain("CI_DEPLOY_PREPARE");
+    expect(child.status).toBe(11);
+    expect(existsSync(failed)).toBe(false);
+    expect(kept.map((file) => existsSync(file))).toEqual([true, true]);
+    const forced = run(repo, { ...environment, HIMAWARI_DEPLOY_FORCE: "1" });
+    expect(forced.stdout).toContain("CI_DEPLOY_PREPARE");
+  });
+
   it("warns and goes on when the backup is not installed yet", () => {
     const { repo, fakeSsh } = workspace();
     const second = commitFile(repo, "src/app.ts", "changed");
@@ -523,7 +567,7 @@ describe("ci-deploy.sh", () => {
     const recorder = `${repo}-fake-ssh.sh`;
     writeFileSync(
       recorder,
-      `#!/bin/bash\necho "$@" >> ${log}\ncat > /dev/null\necho /opt/himawari/releases/2026-11-25-${first.slice(0, 8)}\n`,
+      `#!/bin/bash\necho "$@" >> ${log}\ncat > /dev/null\ncase "$*" in *"df --output=avail"*) echo 60000000000; exit 0 ;; esac\necho /opt/himawari/releases/2026-11-25-${first.slice(0, 8)}\n`,
     );
     const child = run(repo, {
       HIMAWARI_PACKET_HOST: "198.51.100.9",
@@ -555,7 +599,7 @@ describe("ci-deploy.sh", () => {
     const recorder = `${repo}-fake-ssh.sh`;
     writeFileSync(
       recorder,
-      `#!/bin/bash\necho "$@" >> ${log}\ncat > /dev/null\necho /opt/himawari/releases/2026-11-25-${first.slice(0, 8)}\n`,
+      `#!/bin/bash\necho "$@" >> ${log}\ncat > /dev/null\ncase "$*" in *"df --output=avail"*) echo 60000000000; exit 0 ;; esac\necho /opt/himawari/releases/2026-11-25-${first.slice(0, 8)}\n`,
     );
     const child = run(repo, {
       HIMAWARI_PACKET_HOST: "198.51.100.9",
@@ -678,6 +722,7 @@ describe("ci-deploy.sh", () => {
         "cat > /dev/null",
         'case "$command" in',
         '  *"systemctl is-active"*) echo active ;;',
+        '  *"df --output=avail"*) [ -n "$FAKE_FREE_BYTES" ] || FAKE_FREE_BYTES=60000000000; echo "$FAKE_FREE_BYTES" ;;',
         `  *"grep -o -m1 -E"*) eval "\${command//\\/etc\\/systemd\\/system\\/himawari-prod.service/${unit}}" ;;`,
         "esac",
         "",
@@ -740,6 +785,7 @@ describe("ci-deploy.sh", () => {
         "cat > /dev/null",
         'case "$command" in',
         '  *"systemctl is-active"*) echo active ;;',
+        '  *"df --output=avail"*) [ -n "$FAKE_FREE_BYTES" ] || FAKE_FREE_BYTES=60000000000; echo "$FAKE_FREE_BYTES" ;;',
         '  *"grep -o -m1 -E"*) echo /opt/himawari/releases/2026-11-29-first ;;',
         `  "/usr/bin/python3 -I - '/etc/himawari/config.json'") exit "\${FAKE_PUBLIC_ORIGIN_EXIT:-0}" ;;`,
         `  *"install-computers.sh' ensure"*) echo "${unchanged ? "COMPUTERS_BROWSER_UNCHANGED image=sha256:same" : "COMPUTERS_STEP image"}" ;;`,
@@ -858,6 +904,16 @@ describe("ci-deploy.sh", () => {
       expect(child.status).toBe(9);
       expect(child.stderr).toContain("CI_DEPLOY_REFUSED HANDOFF_GAP_OVER");
     }
+  });
+
+  it("[I-261230-rkn0] a deploy that leaves too little room for a project computer goes through and says so, and one with room says nothing is short", () => {
+    const low = packetDeploy(() => "exit 0\n", { FAKE_FREE_BYTES: "20000000000" }).child;
+    expect(low.status).toBe(0);
+    expect(low.stderr).toMatch(/^CI_DEPLOY_ROOM_LOW free=20000000000 wanted=25769803776/mu);
+    const enough = packetDeploy(() => "exit 0\n").child;
+    expect(enough.status).toBe(0);
+    expect(enough.stderr).not.toContain("CI_DEPLOY_ROOM_LOW");
+    expect(enough.stdout).toContain("CI_DEPLOY_ROOM_ENOUGH");
   });
 
   it("[I-261129-45rf] does not start a deploy it could not measure", () => {
