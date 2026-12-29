@@ -48,6 +48,7 @@ export interface VoiceFront {
   answer(answer: VoiceBrainAnswer, messageId: string | null): void;
   progress(text: string): void;
   asksOwner(title: string): void;
+  beQuiet(): void;
   close(): void;
 }
 
@@ -119,6 +120,7 @@ export type VoiceBrainNews =
       readonly messageId: string | null;
       readonly answer: VoiceBrainAnswer;
     }
+  | { readonly type: "over"; readonly runId: string }
   | { readonly type: "doing"; readonly text: string }
   | { readonly type: "asks"; readonly approvalId: string; readonly title: string };
 
@@ -127,16 +129,25 @@ export interface VoiceBrainPort {
     readonly turnId: string;
     readonly owner: VoiceOwnerWords;
     readonly frontClaimed: string | null;
-  }): Promise<{ readonly messageId: string }>;
+  }): Promise<{ readonly messageId: string; readonly runId: string }>;
   listen(listener: (news: VoiceBrainNews) => void): () => void;
 }
 
+export const VOICE_TURN_MEANINGS = Object.freeze(["hand_over", "only_chat", "be_quiet"] as const);
+export type VoiceTurnMeaning = (typeof VOICE_TURN_MEANINGS)[number];
+
+export interface VoiceTurnBefore {
+  readonly owner: string | null;
+  readonly reply: string | null;
+}
+
 export interface VoiceTurnJudgePort {
-  needsBrain(input: {
+  meaning(input: {
     readonly owner: VoiceOwnerWords;
     readonly reply: string | null;
-    readonly before: readonly { readonly owner: string; readonly reply: string | null }[];
-  }): Promise<boolean>;
+    readonly before: readonly VoiceTurnBefore[];
+    readonly working: readonly string[];
+  }): Promise<VoiceTurnMeaning>;
 }
 
 export interface VoiceTranscriptPort {

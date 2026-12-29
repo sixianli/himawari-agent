@@ -6,7 +6,6 @@ approved_version: "eb90a66aaabb"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrMfw369Kcx6w8R6kafEAE9Q"
 approved_at: "2026-12-29T01:28:12Z"
 approved_choice: "照这版做"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0377-what-himawari-cannot-do-yet-is-owed-and-asked-again-once-it-can.md"
@@ -109,7 +108,7 @@ verified_at: 1ab89ef22b8c0ca81b5fde9fd14538ae1bebf811
 | 8 | 已做 | `apps/agent-service/test/message-options-prompt.unit.test.ts`「asks about at most three owed things at a time」 | |
 | 9 | 已做 | `test/integration/message-options.test.ts`「[ADR-0421] still shows every option of an older set that had more than three」 | |
 | 10 | 已做 | `clients/apple/App/UITests/ChatOptionsTests.swift`「testOptionsSitSideBySideUnderTheAnswerOnOneScreenAndEachIsAFingerHigh」；真模型题集 `evals/reply-options/suite.json` 考过两轮（运行 52273083391、52279150374），没有一次超过 3 个加一个拒绝 | |
-| 11 | 没做 | 上线后读回每组几个选项（运维 `tool-context`）再报告 | 2027-01-11 |
+| 11 | 已做 | `test/tooling/production-ops.test.mjs`「tool-context counts how many options each set under a reply had, by Tokyo day, without the words on them」；PR 1936 上线后，2026-12-29 21:05 JST 用运维 `tool-context` 读回（运行 52516064193）：新给的 1 组是 2 个选项加 1 个自己写的拒绝话；上线前 30 天 27 组里有 6 组超过 3 个。样本只有 1 组，超过 3 个由 `reply_options_create` 当场退回拦住 | |
 
 <a id="options"></a>
 

@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { getCurrentTest } from "vitest/suite";
 import {
+  projectProgress,
   readProjects,
+  refuseToOutlastTheTest,
   requireProjectModelsSocket,
   runInProject,
   unsettledLineEndings,
@@ -24,6 +27,25 @@ describe("what the whole project evaluation reads", () => {
   it("refuses to run without the socket the project computers ask models through", () => {
     expect(() => requireProjectModelsSocket("")).toThrow("PROJECT_EVAL_MODELS_SOCKET_MISSING");
     expect(requireProjectModelsSocket("/run/models.sock")).toBe("/run/models.sock");
+  });
+
+  it("一道题最多等的时间比测试自己的时限还长，不花钱就先停下；反向：等得比时限短照常考", () => {
+    expect(() => refuseToOutlastTheTest(240 * 60_000, 60 * 60_000)).toThrow(
+      "EVAL_WAITS_LONGER_THAN_ITS_TEST",
+    );
+    expect(() => refuseToOutlastTheTest(240 * 60_000, 300 * 60_000)).not.toThrow();
+  });
+
+  it("时限读的是这场测试真正的那个数", () => {
+    const own = getCurrentTest()?.timeout;
+    expect(own).toBe(41_000);
+    expect(() => refuseToOutlastTheTest(41_000, own)).toThrow("EVAL_WAITS_LONGER_THAN_ITS_TEST");
+  }, 41_000);
+
+  it("考到一半说得出做到哪了；反向：还没开始就说还没有", async () => {
+    const file = path.join(root, "product.sqlite");
+    await copyMigratedDatabase(file);
+    expect(projectProgress(file)).toEqual(["等着开工 0 件", "各轮 还没有", "最后一次变动 还没有"]);
   });
 
   it("reads the making line, its versions and every check, not the checking line", async () => {

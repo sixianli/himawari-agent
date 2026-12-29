@@ -7,10 +7,12 @@ import type {
   OwnerTimeZoneReader,
   PayloadProtectorPort,
   PayloadStorePort,
+  RunEndingReview,
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import {
+  OWED_REVIEW_UNSETTLED_NONE,
   REVIEW_BOARD_HEADER,
   REVIEW_BOARD_LINE,
   REVIEW_BOARD_NONE,
@@ -130,6 +132,15 @@ function textArgument(value: unknown, limit: number): string {
   if (trimmed.length === 0 || [...trimmed].length > limit)
     throw new ReviewInputError("REVIEW_INPUT_INVALID");
   return trimmed;
+}
+
+export function stepsDone(steps: RunEndingReview["steps"]): string {
+  const done = new Map<string, number>();
+  for (const { name, outcome } of steps)
+    if (outcome === "succeeded") done.set(name, (done.get(name) ?? 0) + 1);
+  return done.size === 0
+    ? OWED_REVIEW_UNSETTLED_NONE.text
+    : [...done].map(([name, times]) => `${name} ${times} 次`).join("、");
 }
 
 function ownPaceMs(lapsed: LapsedMainThreadReviews): number {

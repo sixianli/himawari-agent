@@ -16,7 +16,7 @@ final class WordsReceiptTests: XCTestCase {
         XCTAssertTrue(receipt.label.contains(joined("做一个戳泡泡的小游戏")), "the receipt does not name the job: \(receipt.label)")
         XCTAssertTrue(receipt.label.contains("12:28"), "the receipt does not say when: \(receipt.label)")
         XCTAssertGreaterThan(receipt.frame.minY, labelled("泡泡要粉色和黄色", in: app).frame.minY, "the receipt is not under the words")
-        XCTAssertGreaterThanOrEqual(receipt.frame.height, 44, "the receipt is too small to tap")
+        XCTAssertTrue(DemoApp.isFingerSized(receipt.frame.height), "the receipt is too small to tap")
         attachScreenshot("a change said mid-job", app: app)
         receipt.tap()
         XCTAssertTrue(app.navigationBars[text("receipt.title")].waitForExistence(timeout: 5), "tapping the receipt opened nothing")
