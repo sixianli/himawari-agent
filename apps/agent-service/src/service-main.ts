@@ -3034,6 +3034,17 @@ export async function startTenantRuntime(
             artifacts: requireValue(repository).threadArtifacts(),
             payloads,
             protector,
+            trialFile: async (runId, file, maxBytes) => {
+              const trial = await trials?.of(runId);
+              return trial && computer?.files
+                ? computer.files.trials.read({
+                    ownerId: configuration.ownerId,
+                    draft: trial.draft,
+                    path: file,
+                    maxBytes,
+                  })
+                : null;
+            },
           }),
           ownerAddresses,
         ),

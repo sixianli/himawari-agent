@@ -3395,9 +3395,9 @@
     "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
   "tool-results.acceptance-quote": {
-    "sha256": "27f2c85e1f7b0a55a84e512337854e6c8174df4305ba1f506faebf42f6ab592f",
-    "changedIn": "ADR 0368",
-    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+    "sha256": "3cd7e270f2e4cc1750d22173565886d64777368891b0de30eab53d361b8beffa",
+    "changedIn": "I-261229-qd5y",
+    "reason": "退回原话时说清找不到的是哪几段"
   },
   "tool-results.acceptance-reported": {
     "sha256": "0ffc44c1d1f094bb311a73f04a524410b876db358bae3352f803c01fb22b6c19",
