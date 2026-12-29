@@ -119,20 +119,20 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertGreaterThan(mostInkUnderStatusBar, 0.002, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at eight resting places")
     }
 
-    func testNoWordsShowRightBesideHimawariOrTheJumpButtonAndHimawariIsSmallWhenIdle() {
-        checkNothingReadsUnderWhatFloats(textSize: nil, restingWidth: 60, shots: "mixed-words")
+    func testHimawariIsLargeAtTheLatestMessageAndMakesRoomForWordsWhileReadingBack() {
+        checkNothingReadsUnderWhatFloats(textSize: nil, large: 87, small: 52, shots: "mixed-words")
     }
 
     func testNoWordsShowRightBesideHimawariOrTheJumpButtonAtTheLargestTextSize() {
-        checkNothingReadsUnderWhatFloats(textSize: DemoApp.largestText, restingWidth: 80, shots: "mixed-words-largest")
+        checkNothingReadsUnderWhatFloats(textSize: DemoApp.largestText, large: 130, small: 78, shots: "mixed-words-largest")
     }
 
-    private func checkNothingReadsUnderWhatFloats(textSize: String?, restingWidth: CGFloat, shots: String) {
+    private func checkNothingReadsUnderWhatFloats(textSize: String?, large: CGFloat, small: CGFloat, shots: String) {
         let app = DemoApp.launch("next-22-chat-mixed-words", appearance: "light", textSize: textSize)
         let puck = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar.")).firstMatch
         let transcript = app.collectionViews["chat.transcript"]
         XCTAssertTrue(puck.waitForExistence(timeout: 10) && transcript.waitForExistence(timeout: 10), "the chat is not on screen")
-        XCTAssertLessThan(puck.frame.width, restingWidth, "an idle Himawari takes \(puck.frame.width) points")
+        XCTAssertEqual(puck.frame.width, large, accuracy: 1, "an idle Himawari at the latest message takes \(puck.frame.width) points")
         attachScreenshot("\(shots)-latest", app: app)
         let jump = app.buttons["chat.jumpLatest"].firstMatch
         let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
@@ -141,6 +141,7 @@ final class ChatComposerTests: XCTestCase {
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)))
             Thread.sleep(forTimeInterval: 1.5)
             attachScreenshot("\(shots)-back-\(step)", app: app)
+            XCTAssertEqual(puck.frame.width, small, accuracy: 1, "Himawari takes \(puck.frame.width) points over what is being read after \(step + 1) drags")
             XCTAssertLessThan(inkTouching(puck.frame, in: app), 0.01, "words run up against Himawari after \(step + 1) drags")
             guard jump.isHittable else { continue }
             checkedJump += 1
@@ -149,6 +150,9 @@ final class ChatComposerTests: XCTestCase {
             XCTAssertLessThan(inkTouching(jump.frame, in: app), 0.01, "words run up against the jump button after \(step + 1) drags")
         }
         XCTAssertGreaterThan(checkedJump, 1, "the jump button hardly ever showed, so nothing was checked around it")
+        jump.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { abs(puck.frame.width - large) < 1 }, "back at the latest message Himawari takes \(puck.frame.width) points")
+        attachScreenshot("\(shots)-back-at-the-latest", app: app)
     }
 
     private func inkTouching(_ circle: CGRect, in app: XCUIApplication) -> Double {

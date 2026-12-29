@@ -45,16 +45,11 @@ struct AvatarTests {
         #expect(scene.facePaints < frames / 3, "idle repainted the face \(scene.facePaints) times in \(frames) frames")
     }
 
-    @Test @MainActor func himawariGrowsOnlyWhileBusyAtTheLatestMessage() {
-        let state = TranscriptState()
-        #expect(!state.puckGrown)
-        for mood in AvatarMood.allCases {
-            state.puckMood = mood
-            state.nearLatest = true
-            #expect(state.puckGrown == ![.idle, .listening, .offline].contains(mood), "\(mood)")
-            state.nearLatest = false
-            #expect(!state.puckGrown, "\(mood) stays grown over what is being read")
-        }
+    @Test @MainActor func himawariIsLargeAtTheLatestMessageAndSmallWhileReadingBack() {
+        let sides = ChatPuckSides()
+        #expect(TranscriptState().nearLatest, "a chat that just opened is at its latest message")
+        #expect(sides.side(atLatest: true) == DesignTokens.Chat.puckSize)
+        #expect(sides.side(atLatest: false) == DesignTokens.Chat.puckRestSize)
     }
 
     @Test func theIconIsPaintedAtTheSizeItIsShownNotLarger() {
