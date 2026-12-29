@@ -189,8 +189,7 @@ systemctl is-active --quiet himawari-computers.service || { journalctl -u himawa
 
 if [[ "$mode" == ensure ]]; then
   step prune
-  "$docker_bin" image ls --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}' "$repository" | grep -v -F -e "$digest" -e "$(cat "$previous_image" 2>/dev/null || echo "$digest")" | cut -d' ' -f1 | xargs -r "$docker_bin" image rm >/dev/null 2>&1 || true
-  "$docker_bin" image ls --format '{{.Repository}}:{{.Tag}}' "$project_repository" | grep -v -x -F "$project_tag" | xargs -r "$docker_bin" image rm >/dev/null 2>&1 || true
+  /usr/bin/python3 -I "$here/prune-images.py" "$docker_bin" "$repository,$project_repository" "$digest" "$project_digest" "$(cat "$previous_image" 2>/dev/null || true)" || echo "COMPUTERS_IMAGES_NOT_PRUNED: images of earlier releases may still take room" >&2
 fi
 
 echo "COMPUTERS_READY image=$digest project_image=$project_digest release=$release"
