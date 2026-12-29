@@ -12,7 +12,6 @@ describe("read-only tool offer", () => {
       (row) => ({
         name: row.tool,
         capabilityRef: row.capabilityRef ?? row.tool,
-        capabilityHandleRef: null,
         description: "x",
         parameters: {},
       }),

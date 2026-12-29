@@ -44,6 +44,7 @@ export interface RunSeed {
     readonly outcome?: string;
     readonly errorCode?: string;
   }[];
+  readonly model?: string;
   readonly input?: number;
   readonly cacheRead?: number;
   readonly compacted?: boolean;
@@ -187,7 +188,14 @@ export async function developerWorld(now: string) {
         reason_code: actual === null ? "provider_unresolved" : null,
       });
 
-    const usage = (runId: string, at: string, purpose: string, input: number, read: number) =>
+    const usage = (
+      runId: string,
+      at: string,
+      purpose: string,
+      input: number,
+      read: number,
+      model = "sonnet",
+    ) =>
       insert("model_usage_observations", {
         ...scope,
         run_id: runId,
@@ -195,7 +203,7 @@ export async function developerWorld(now: string) {
         purpose,
         source: "agent-stream",
         provider: "claude",
-        model: "sonnet",
+        model,
         input_tokens: input,
         output_tokens: 10,
         cache_read_tokens: read,
@@ -298,7 +306,7 @@ export async function developerWorld(now: string) {
           spend(id, seed.at, null, seed.unconfirmedMicros, seed.pricedAs);
       }
       if (seed.input !== undefined)
-        usage(id, later(seed.at, SECOND), "chat", seed.input, seed.cacheRead ?? 0);
+        usage(id, later(seed.at, SECOND), "chat", seed.input, seed.cacheRead ?? 0, seed.model);
       if (seed.compacted)
         usage(id, later(seed.at, (seed.compactedAfterSeconds ?? 2) * SECOND), "compaction", 10, 0);
       return id;
@@ -529,6 +537,10 @@ export async function developerWorld(now: string) {
     };
 
     const evalRound = (seed: {
+      readonly asksModel?: boolean;
+      readonly passed?: boolean;
+      readonly stillStandsAt?: string;
+      readonly voided?: "quota";
       readonly suite: string;
       readonly title: string | null;
       readonly at: string;
@@ -545,7 +557,11 @@ export async function developerWorld(now: string) {
         commit: String(rounds.length + 1).padStart(40, "0"),
         recordedAt: seed.at,
         questionsSha256: "same",
-        passed: seed.questions.every((entry) => entry.ok),
+        inputsSha256: null,
+        asksModel: seed.asksModel ?? false,
+        stillStandsAt: seed.stillStandsAt ?? null,
+        voided: seed.voided ?? null,
+        passed: seed.passed ?? seed.questions.every((entry) => entry.ok),
         questions: seed.questions.map((entry) => ({
           id: entry.id,
           ok: entry.ok,

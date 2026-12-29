@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import {
   ApplicationPortError,
-  type CapabilityExecutionHandleStorePort,
   type ClockPort,
   closestThinkingLevel,
   type DataClassification,
@@ -43,24 +42,25 @@ import {
   CHAT_RUNTIME_ENVIRONMENT_SANDBOX_COMMANDS,
   CHAT_RUNTIME_ENVIRONMENT_SEARCH,
   CHAT_RUNTIME_ENVIRONMENT_WORKSPACE,
+  CHAT_SOUL_SECTION,
+  PROJECT_COORDINATOR_IDENTITY,
   renderPrompt,
   SUBTHREAD_IDENTITY,
 } from "@himawari-agent/prompt-catalog";
 import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
+import type { ComputerCommands } from "./computer-commands.js";
 import type { MainModelChoice } from "./main-model.js";
-import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
 
 export function createProductionRunPolicy(options: {
   readonly configuration: ProductConfiguration;
   readonly artifacts: RunPayloadArtifactPort;
   readonly protector: PayloadProtectorPort;
-  readonly handles: Pick<CapabilityExecutionHandleStorePort, "listRunExecutionHandles">;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly mainModel?: { forRun(): Promise<MainModelChoice> };
   readonly thinkingLevelsOf?: (modelRef: string) => readonly string[];
   readonly workspaceRoot?: () => Promise<string | null>;
-  readonly sandboxCommands?: () => Promise<SandboxCommandInventory>;
+  readonly computerCommands?: () => ComputerCommands | undefined;
   readonly statusBoard?: (input: {
     readonly threadId: string;
     readonly dataClassification: DataClassification;
@@ -82,17 +82,18 @@ export function createProductionRunPolicy(options: {
     contextWindow: number | undefined,
     runId: RunExecutionSource["runId"],
   ) => Promise<string | undefined>;
+  readonly projectBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly soul?: () => Promise<{ readonly version: number; readonly text: string } | undefined>;
   readonly runsInSubthread?: (runId: RunExecutionSource["runId"]) => Promise<boolean>;
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
   const { configuration } = options;
   const policy = configuration.runPolicy;
   const primary = configuration.modelDescriptors.find(({ role }) => role === "primary");
-  if (!policy || !primary || !options.handles.listRunExecutionHandles)
+  if (!policy || !primary)
     throw new ApplicationPortError(
       PORT_ERROR_CODES.INVALID_OPERATION,
       "RUN_POLICY_CONFIGURATION_INCOMPLETE",
     );
-  const listHandles = options.handles.listRunExecutionHandles.bind(options.handles);
   return async (source) => {
     if (source.ownerId !== configuration.ownerId || source.agentId !== configuration.agentId)
       throw new ApplicationPortError(
@@ -117,6 +118,7 @@ export function createProductionRunPolicy(options: {
         PORT_ERROR_CODES.INVALID_OPERATION,
         "RUN_POLICY_MODEL_DISCLOSURE_DENIED",
       );
+    const project = source.threadId ? await options.projectBoard?.(source.threadId) : undefined;
     const skillIndex = options.skillIndex
       ? await options.skillIndex(
           "contextWindow" in selected ? selected.contextWindow : undefined,
@@ -135,6 +137,7 @@ export function createProductionRunPolicy(options: {
             dataClassification: source.dataClassification,
           })
         : undefined;
+    const commands = policy.coding ? options.computerCommands?.() : undefined;
     const modelRef = automatic?.modelRef ?? selected.ref;
     const levels = options.thinkingLevelsOf?.(modelRef) ?? [];
     const ownerLevel = selection?.thinkingLevel;
@@ -144,9 +147,7 @@ export function createProductionRunPolicy(options: {
     const notice = runtimeEnvironmentNotice({
       coding: policy.coding !== undefined,
       workspaceRoot: policy.coding && options.workspaceRoot ? await options.workspaceRoot() : null,
-      ...(policy.coding && options.sandboxCommands
-        ? { sandboxCommands: await options.sandboxCommands() }
-        : {}),
+      ...(commands ? { computerCommands: commands } : {}),
       ...(policy.publicSearch
         ? { publicSearch: { providers: policy.publicSearch.providers } }
         : {}),
@@ -193,7 +194,7 @@ export function createProductionRunPolicy(options: {
       source.threadId && options.recoveryBoard
         ? await options.recoveryBoard(source.threadId)
         : undefined;
-    const environment = [
+    const everything = [
       notice,
       board,
       proposals,
@@ -205,21 +206,36 @@ export function createProductionRunPolicy(options: {
       recovery,
       approvals,
       unhandled,
-    ]
+    ];
+    const environment = (
+      project === undefined ? everything : [CHAT_RUNTIME_ENVIRONMENT_DEVICE_NOW.text, project]
+    )
       .filter(Boolean)
       .join("\n\n");
-    const who =
-      options.runsInSubthread && (await options.runsInSubthread(source.runId))
-        ? SUBTHREAD_IDENTITY.text
-        : HIMAWARI_IDENTITY;
+    const inSubthread =
+      project === undefined && (await options.runsInSubthread?.(source.runId)) === true;
+    const soul = inSubthread || project !== undefined ? undefined : await options.soul?.();
+    const sections =
+      project === undefined
+        ? [
+            inSubthread ? SUBTHREAD_IDENTITY.text : HIMAWARI_IDENTITY,
+            capabilities,
+            ...(soul
+              ? [
+                  renderPrompt(CHAT_SOUL_SECTION, {
+                    version: String(soul.version),
+                    soul: soul.text,
+                  }),
+                ]
+              : []),
+          ]
+        : [PROJECT_COORDINATOR_IDENTITY.text];
     const identity = {
       runId: source.runId,
       purpose: "context" as const,
       operationKey: runArtifactKey(
         "run-system-instruction",
-        `v7:${createHash("sha256")
-          .update(JSON.stringify([who, capabilities]))
-          .digest("hex")}`,
+        `v7:${createHash("sha256").update(JSON.stringify(sections)).digest("hex")}`,
       ),
     };
     let instruction = await options.artifacts.lookup(identity);
@@ -228,7 +244,7 @@ export function createProductionRunPolicy(options: {
         ownerId: source.ownerId,
         agentId: source.agentId,
         ref: options.ids.next("run-system-instruction"),
-        plaintext: new TextEncoder().encode(`${who}\n\n${capabilities}`),
+        plaintext: new TextEncoder().encode(sections.join("\n\n")),
         dataClassification: source.dataClassification,
         contentType: "text/plain",
         createdAt: options.clock.now(),
@@ -257,7 +273,6 @@ export function createProductionRunPolicy(options: {
       environmentArtifact = (await options.artifacts.commit({ ...environmentIdentity, payload }))
         .artifact;
     }
-    const handles = await listHandles(source.runId, options.clock.now());
     return Object.freeze({
       modelRef,
       ...(thinkingLevel ? { thinkingLevel } : {}),
@@ -266,8 +281,8 @@ export function createProductionRunPolicy(options: {
       policies: [],
       capabilities: [],
       runtimeEnvironmentRef: environmentArtifact.payloadRef,
-      capabilityHandleRefs: handles.map(({ ref }) => ref),
       memoryLimit: policy.memoryLimit,
+      ...(project === undefined ? {} : { ownThreadOnly: true as const }),
     });
   };
 }
@@ -320,7 +335,7 @@ export function webProviderNames(providers: readonly WebProviderId[] | undefined
 export function runtimeEnvironmentNotice(input: {
   readonly coding: boolean;
   readonly workspaceRoot: string | null;
-  readonly sandboxCommands?: SandboxCommandInventory;
+  readonly computerCommands?: ComputerCommands;
   readonly publicSearch?: { readonly providers?: readonly WebProviderId[] | undefined };
   readonly publicFetch?: {
     readonly providers?: readonly WebProviderId[] | undefined;
@@ -329,11 +344,11 @@ export function runtimeEnvironmentNotice(input: {
 }): string {
   const lines = [CHAT_RUNTIME_ENVIRONMENT_HEADER.text];
   if (input.coding) {
-    if (input.sandboxCommands)
+    if (input.computerCommands)
       lines.push(
         renderPrompt(CHAT_RUNTIME_ENVIRONMENT_SANDBOX_COMMANDS, {
-          available: input.sandboxCommands.available.join("、"),
-          unavailable: input.sandboxCommands.unavailable.join("、"),
+          available: input.computerCommands.available.join("、"),
+          unavailable: input.computerCommands.unavailable.join("、"),
         }),
       );
     lines.push(

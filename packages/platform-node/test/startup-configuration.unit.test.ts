@@ -17,19 +17,13 @@ import {
   agentServiceMigrationRehearsal,
   CONFIGURATION_ERROR_CODES,
   CONFIGURATION_SCHEMA_VERSION,
-  DRAIN_PHASES,
   initializeStateRoot,
   JsonFileConfigurationPort,
   parseProductConfiguration,
   RuntimeHealthModel,
-  readAgentServiceBootBinding,
   readAuthorityFile,
   readMigrationRehearsal,
-  ServiceLifecycleError,
-  STARTUP_PHASES,
   STATE_ROOT_ERROR_CODES,
-  StartupDrainCoordinator,
-  writeAgentServiceBootBinding,
   writeAuthorityFile,
 } from "../src/index.js";
 
@@ -827,9 +821,6 @@ describe("state-root lifecycle", () => {
       releases.map((runtimeDirectory) => initializeStateRoot(stateRoot, runtimeDirectory)),
     );
     expect(old?.runtime).toBe(releases[0]);
-    expect(next?.agentServiceBootBindingFile).toBe(
-      path.join(releases[1] ?? "", "agent-service.boot.json"),
-    );
     expect(old?.authorityFile).toBe(next?.authorityFile);
     expect((await lstat(path.join(stateRoot, "runtime"))).mode & 0o077).toBe(0);
     for (const outside of [
@@ -868,43 +859,6 @@ describe("state-root lifecycle", () => {
     expect((await lstat(layout.authorityFile)).mode & 0o077).toBe(0);
     await expect(readAuthorityFile(layout)).resolves.toEqual(authority);
     expect(await readFile(layout.authorityFile, "utf8")).not.toContain(process.cwd());
-  });
-
-  it("atomically publishes and generation-checks the Agent Service boot binding", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "himawari-state-root-boot-"));
-    roots.push(root);
-    const layout = await initializeStateRoot(path.join(root, "state"));
-    const authority = Object.freeze({
-      id: createDeploymentId("deployment-boot-binding"),
-      ownerId: createOwnerId("owner-boot-binding"),
-      agentId: createAgentId("agent-boot-binding"),
-      revision: 1,
-      status: "active" as const,
-      authorityEpoch: 2,
-      fencingToken: 3,
-      transferId: null,
-    });
-    const first = await writeAgentServiceBootBinding(layout, {
-      workerInstanceId: "worker:fixture",
-      workerBootId: "worker-boot:old",
-      agentServiceInstanceId: "agent-service:deployment-boot-binding",
-      agentServiceBootId: "agent-service-boot:first",
-      authorityLeaseId: "authority:agent-boot-binding:first",
-      authority,
-    });
-    expect((await lstat(layout.agentServiceBootBindingFile)).mode & 0o077).toBe(0);
-    await expect(readAgentServiceBootBinding(layout)).resolves.toEqual(first);
-
-    const second = await writeAgentServiceBootBinding(layout, {
-      workerInstanceId: "worker:fixture",
-      workerBootId: "worker-boot:old",
-      agentServiceInstanceId: first.agentServiceInstanceId,
-      agentServiceBootId: "agent-service-boot:second",
-      authorityLeaseId: "authority:agent-boot-binding:second",
-      authority,
-    });
-    await expect(readAgentServiceBootBinding(layout)).resolves.toEqual(second);
-    expect((await lstat(layout.agentServiceBootBindingFile)).isFile()).toBe(true);
   });
 
   it("refuses an existing broadly accessible root and an unknown authority field", async () => {
@@ -955,7 +909,6 @@ function healthyRequired(model: RuntimeHealthModel): void {
     "schema",
     "sqlite",
     "payload-keyring",
-    "worker",
     "memory-persistence",
     "recovery",
   ]) {
@@ -985,70 +938,6 @@ describe("runtime health model", () => {
     expect(() => model.authenticatedSnapshot(false)).toThrowError("HEALTH_AUTHENTICATION_REQUIRED");
     expect(model.authenticatedSnapshot(true).ready).toBe(true);
   });
-});
-
-describe("startup and drain coordinator", () => {
-  it.each(STARTUP_PHASES)("rolls back cleanly when startup phase %s fails", async (failedPhase) => {
-    const events: string[] = [];
-    let fail = true;
-    const startup = Object.fromEntries(
-      STARTUP_PHASES.map((phase) => [
-        phase,
-        {
-          async start() {
-            events.push(`start:${phase}`);
-            if (phase === failedPhase && fail) throw new Error("sk-proj-secret-must-not-escape");
-          },
-          async rollback() {
-            events.push(`rollback:${phase}`);
-          },
-        },
-      ]),
-    ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["startup"];
-    const drain = Object.fromEntries(
-      DRAIN_PHASES.map((phase) => [phase, { async run() {} }]),
-    ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["drain"];
-    const coordinator = new StartupDrainCoordinator({ startup, drain });
-    const failure = await coordinator.start().catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(ServiceLifecycleError);
-    expect(JSON.stringify(failure)).not.toContain("secret-must-not-escape");
-    expect(coordinator.ready).toBe(false);
-    const completedBeforeFailure = STARTUP_PHASES.slice(0, STARTUP_PHASES.indexOf(failedPhase));
-    expect(events.filter((event) => event.startsWith("rollback:"))).toEqual(
-      [...completedBeforeFailure].reverse().map((phase) => `rollback:${phase}`),
-    );
-    fail = false;
-    await coordinator.start();
-    expect(coordinator.ready).toBe(true);
-  });
-
-  it.each(DRAIN_PHASES)(
-    "continues safe shutdown after drain phase %s fails",
-    async (failedPhase) => {
-      const events: string[] = [];
-      const startup = Object.fromEntries(
-        STARTUP_PHASES.map((phase) => [phase, { async start() {}, async rollback() {} }]),
-      ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["startup"];
-      const drain = Object.fromEntries(
-        DRAIN_PHASES.map((phase) => [
-          phase,
-          {
-            async run() {
-              events.push(phase);
-              if (phase === failedPhase) throw new Error("private shutdown detail");
-            },
-          },
-        ]),
-      ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["drain"];
-      const coordinator = new StartupDrainCoordinator({ startup, drain });
-      await coordinator.start();
-      await expect(coordinator.drain()).rejects.toMatchObject({
-        code: `DRAIN_${failedPhase.toUpperCase().replaceAll("-", "_")}_FAILED`,
-      });
-      expect(events).toEqual(DRAIN_PHASES);
-      expect(coordinator.ready).toBe(false);
-    },
-  );
 });
 
 it("validates the versioned Run policy", () => {
@@ -1361,7 +1250,6 @@ it("parses private search without allowing a mixed directory grant", () => {
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "search",
     capabilityVersion: "1",
     maximumBytes: 4096,
@@ -1384,12 +1272,46 @@ it("parses private search without allowing a mixed directory grant", () => {
   }
 });
 
+it("[ADR 0411] reads tool routes and refuses the retired worker id", () => {
+  const raw = config("/tmp/config-fixture");
+  const search = {
+    scopeSource: "private_temp",
+    hostId: "host",
+    capabilityRef: "search",
+    capabilityVersion: "1",
+    maximumBytes: 4096,
+  };
+  const coding = {
+    hostId: "host",
+    grantId: "directory",
+    capabilityRef: "coding",
+    capabilityVersion: "1",
+    maximumBytes: 4096,
+    enabledTools: ["read"],
+    approval: "workspace_auto",
+  };
+  const parsed = (extra: object) => {
+    raw["runPolicy"] = {
+      version: "1",
+      memoryLimit: 10,
+      publicSearch: { ...search, ...extra },
+      coding: { ...coding, ...extra },
+    };
+    return parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy;
+  };
+  const current = parsed({});
+  expect(current?.publicSearch).toEqual(search);
+  expect(current?.coding).toMatchObject({ hostId: "host", grantId: "directory" });
+  expect(() => parsed({ workerInstanceId: "worker" })).toThrow(
+    expect.objectContaining({ code: "CONFIGURATION_UNKNOWN_FIELD" }),
+  );
+});
+
 it("parses ordered web providers and a fetch route without accepting unregistered or secret-only providers", () => {
   const raw = config("/tmp/config-fixture");
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "fetch",
     capabilityVersion: "1",
     maximumBytes: 32768,
@@ -1423,7 +1345,6 @@ it("[NL-11] lets a page fetch return up to 100 KiB while search keeps its own li
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "fetch",
     capabilityVersion: "1",
     maximumBytes: 100 * 1024,
@@ -1447,7 +1368,6 @@ it("requires a configured web-provider secret for each provider that needs one",
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "fetch",
     capabilityVersion: "1",
     maximumBytes: 32768,
@@ -1556,7 +1476,6 @@ describe("[R2-T2] coding route approval mode", () => {
       memoryLimit: 10,
       coding: {
         hostId: "host",
-        workerInstanceId: "worker",
         grantId: "directory:grant",
         capabilityRef: "himawari.pi-coding",
         capabilityVersion: "1.0.0",
@@ -1601,7 +1520,6 @@ describe("每人一台电脑的配置", () => {
       userComputers,
       coding: {
         hostId: "host",
-        workerInstanceId: "worker",
         grantId: "directory:grant",
         capabilityRef: "himawari.pi-coding",
         capabilityVersion: "1.0.0",
@@ -1947,42 +1865,7 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     dailyCostMicros: 1_000_000,
     reviewBudgetSeconds: 120,
     reviewSecondsPerItem: 5,
-    reviewSilentSharePermille: 500,
-    reviewPrereview: {
-      enabled: true,
-      dailyLimit: 50,
-      dailyCostMicros: 100_000,
-      perRun: 10,
-      requestTimeoutMs: 30_000,
-      historyDays: 28,
-      historyMinimum: 20,
-      reduction: {
-        enabled: false,
-        hiddenAgreementPermille: 900,
-        confidencePermille: 800,
-        auditPermille: 200,
-        windowDays: 28,
-      },
-    },
     reviewMemoryUnusedDays: 90,
-  });
-  raw["runPolicy"] = {
-    ...policy,
-    proactive: {
-      ...proactive,
-      reviewPrereview: {
-        dailyLimit: 20,
-        reduction: { enabled: true, hiddenAgreementPermille: 950 },
-      },
-    },
-  };
-  expect(
-    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.proactive
-      ?.reviewPrereview,
-  ).toMatchObject({
-    enabled: true,
-    dailyLimit: 20,
-    reduction: { enabled: true, hiddenAgreementPermille: 950, auditPermille: 200 },
   });
   raw["runPolicy"] = {
     ...policy,
@@ -1990,7 +1873,6 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
       ...proactive,
       reviewBudgetSeconds: 300,
       reviewSecondsPerItem: 10,
-      reviewSilentSharePermille: 200,
       reviewMemoryUnusedDays: 30,
     },
   };
@@ -1999,7 +1881,6 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
   ).toMatchObject({
     reviewBudgetSeconds: 300,
     reviewSecondsPerItem: 10,
-    reviewSilentSharePermille: 200,
     reviewMemoryUnusedDays: 30,
   });
   for (const invalid of [
@@ -2012,14 +1893,8 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     { ...proactive, memoryMinimumSimilarity: 0.45 },
     { ...proactive, reviewBudgetSeconds: 5 },
     { ...proactive, reviewSecondsPerItem: 0 },
-    { ...proactive, reviewSilentSharePermille: 1_001 },
-    { ...proactive, reviewSilentSharePermille: -1 },
-    { ...proactive, reviewPrereview: { dailyLimit: 0 } },
-    { ...proactive, reviewPrereview: { enabled: "yes" } },
-    { ...proactive, reviewPrereview: { unknown: 1 } },
-    { ...proactive, reviewPrereview: { reduction: { auditPermille: 0 } } },
-    { ...proactive, reviewPrereview: { reduction: { hiddenAgreementPermille: 1_000 } } },
-    { ...proactive, reviewPrereview: { reduction: { threshold: 900 } } },
+    { ...proactive, reviewSilentSharePermille: 500 },
+    { ...proactive, reviewPrereview: { enabled: true } },
     { ...proactive, reviewMemoryUnusedDays: 6 },
     { ...proactive, reviewMemoryUnusedDays: 3_651 },
     { ...proactive, perCheckCostMicros: 100_000 },
@@ -2295,6 +2170,8 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
     runEnding: small,
     runProof: small,
   });
+  const planned = { ...small, plan: { provider: "opencode-go", stopAtPercent: 85 } };
+  expect(parse({ recallPick: planned })).toEqual({ recallPick: planned });
   const { modelRef: _modelRef, ...withoutModel } = small;
   for (const invalid of [
     { ownerIntent: small },
@@ -2303,6 +2180,11 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
     { runProof: small },
     { stranger: small },
     { importDuplicate: withoutModel },
+    { importDuplicate: planned },
+    { recallPick: small },
+    { recallPick: { ...small, plan: { provider: "opencode-go" } } },
+    { recallPick: { ...small, plan: { ...planned.plan, stopAtPercent: 101 } } },
+    { recallPick: { ...small, plan: { ...planned.plan, stopAtPercent: 0 } } },
     { importDuplicate: { ...small, modelRef: "bad ref" } },
     { importDuplicate: { ...small, reasonFirst: true } },
     { importDuplicate: { ...small, minConfidence: 1001 } },
@@ -2328,6 +2210,27 @@ it("[ADR-0400] goes on after a run stopped short only when the configuration say
   expect(parse({ goOn: true })).toEqual({ goOn: true });
   expect(parse({ goOn: false })).toEqual({ goOn: false });
   for (const invalid of [{}, { goOn: "yes" }, { goOn: true, times: 2 }, true])
+    expect(() => parse(invalid)).toThrow();
+});
+
+it("[ADR-0414] reads how long a project line may stay still, and never less for a running command", () => {
+  const raw = config("/tmp/himawari-project-pace-config");
+  const parse = (projectPace: unknown) => {
+    raw["runPolicy"] = { version: "1", memoryLimit: 10, projectPace };
+    return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.projectPace;
+  };
+  expect(parse(undefined)).toBeUndefined();
+  expect(parse({ quietMinutes: 15, commandMinutes: 60 })).toEqual({
+    quietMinutes: 15,
+    commandMinutes: 60,
+  });
+  for (const invalid of [
+    {},
+    { quietMinutes: 15 },
+    { quietMinutes: 0, commandMinutes: 60 },
+    { quietMinutes: 15, commandMinutes: 10 },
+    { quietMinutes: 15, commandMinutes: 60, times: 2 },
+  ])
     expect(() => parse(invalid)).toThrow();
 });
 

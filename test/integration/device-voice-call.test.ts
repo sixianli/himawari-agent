@@ -73,6 +73,19 @@ describe("a voice call over the real device server", () => {
     expect(s.failures).toEqual([]);
   }, 40_000);
 
+  it("[ADR-0417] a call speaks by the Soul as it stands when the call starts, after the call's own rules", async () => {
+    let soul = "说话\n先给结论。";
+    const s = await voiceCallServer({ play: recordedVoiceCall("t02"), soul: () => soul });
+    soul = "说话\n只说结论。";
+    const phone = await s.dial(randomUUID());
+    await phone.hears("state", ({ state }) => state === "live");
+    const told = s.host.toFront.map(({ memories }) => memories).find(Array.isArray) as string[];
+    expect(told.at(-1)).toContain("说话 只说结论。");
+    expect(told.join("\n")).not.toContain("先给结论。");
+    expect(told.length).toBeGreaterThan(1);
+    expect(s.failures).toEqual([]);
+  }, 40_000);
+
   it("[ADR-0365] sends the first sentence straight to the main conversation while the graphics card is still starting", async () => {
     let open: () => void = () => undefined;
     const starting = new Promise<void>((resolve) => {

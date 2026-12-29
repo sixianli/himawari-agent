@@ -37,6 +37,8 @@ export interface MemorySearchRequest {
   readonly queryText?: string;
   readonly queryTerms: readonly string[];
   readonly limit: number;
+  readonly among?: readonly string[];
+  readonly anySimilarity?: boolean;
 }
 
 export interface MemoryWriteProposal {
@@ -165,16 +167,9 @@ export interface RuntimeRequest {
   readonly modelRef: string;
   readonly systemInstructionRef: PayloadRef;
   readonly contextEnvelopeRef: PayloadRef;
-  readonly workerResultRefs: readonly RuntimeWorkerResultReference[];
-  readonly capabilityHandleRefs: readonly string[];
   readonly budget: JsonObject;
   readonly correlationId: CorrelationId;
   readonly dataClassification: DataClassification;
-}
-
-export interface RuntimeWorkerResultReference {
-  readonly workerRunId: string;
-  readonly resultRef: PayloadRef;
 }
 
 export type RuntimeSuccessfulOutput =
@@ -445,7 +440,6 @@ export type RuntimeProjectionRequest = Pick<
   | "threadId"
   | "systemInstructionRef"
   | "contextEnvelopeRef"
-  | "workerResultRefs"
   | "dataClassification"
   | "historyFallback"
 >;
@@ -496,28 +490,24 @@ export interface RuntimeOwnerTellDescriptor {
   readonly definition: "owner-tell";
   readonly name: "user_tell";
   readonly capabilityRef: string;
-  readonly capabilityHandleRef: null;
 }
 
 export interface RuntimeToolSearchDescriptor {
   readonly definition: "tool-search";
   readonly name: "tool_search";
   readonly capabilityRef: string;
-  readonly capabilityHandleRef: null;
 }
 
 export interface RuntimeToolResultRecallDescriptor {
   readonly definition: "tool-result-recall";
   readonly name: "tool_result_get";
   readonly capabilityRef: string;
-  readonly capabilityHandleRef: null;
 }
 
 export interface RuntimeBuiltinCodingDescriptor {
   readonly definition: "builtin-coding";
   readonly name: "read" | "write" | "edit" | "bash" | "find" | "grep" | "ls";
   readonly capabilityRef: string;
-  readonly capabilityHandleRef: string | null;
   readonly executionMode?: "parallel";
 }
 
@@ -525,26 +515,31 @@ export interface RuntimeBuiltinReadDescriptor {
   readonly definition: "builtin-read";
   readonly name: "read";
   readonly capabilityRef: string;
-  readonly capabilityHandleRef: null;
 }
 
 export interface RuntimeCustomToolDescriptor {
   readonly definition?: never;
   readonly capabilityRef: string;
-  readonly capabilityHandleRef: string | null;
   readonly name: string;
   readonly description: string;
   readonly promptGuidelines?: readonly string[];
   readonly parameters: JsonObject;
   readonly executionMode?: "parallel";
-  readonly handleBound?: true;
   readonly alwaysResident?: true;
   readonly contextRetention?: "keep";
   readonly showsWebPages?: true;
   readonly usedEveryRun?: true;
+  readonly quoteArgument?: string;
+}
+
+export interface RuntimeQuotedToolResult {
+  readonly toolName: string;
+  readonly toolCallId: string;
+  readonly arguments: JsonObject;
 }
 
 export interface RuntimeToolInvocation {
+  readonly quotedFrom?: readonly RuntimeQuotedToolResult[];
   readonly toolBatchRef?: string;
   readonly context?: Pick<
     RuntimeRequest,
@@ -554,7 +549,6 @@ export interface RuntimeToolInvocation {
   readonly runId: RunId;
   readonly toolCallId: string;
   readonly capabilityRef: string;
-  readonly capabilityHandleRef: string | null;
   readonly arguments: JsonObject;
   readonly actionReason?: string;
   readonly dataClassification: DataClassification;
@@ -589,6 +583,7 @@ export interface RuntimeToolSettledResult {
   readonly displayImageRef?: PayloadRef;
   readonly contentClassification?: DataClassification;
   readonly refused?: true;
+  readonly closingWords?: string;
 }
 
 export interface RuntimeToolSuspendedResult {
@@ -611,6 +606,7 @@ export interface RuntimeSteerNote {
   readonly ref: string;
   readonly modelContent: string;
   readonly images?: readonly RuntimeProjectionImage[];
+  readonly cutsIn?: true;
 }
 
 export interface RuntimeStepEnd {
@@ -629,16 +625,15 @@ export interface RuntimeToolPort {
   followStepEnds?(runId: RunId): RuntimeStepEnd;
   carriedNotes?(runId: RunId): Promise<readonly RuntimeSteerNote[]>;
   subscribeSteer?(runId: RunId, listener: (note: RuntimeSteerNote) => boolean): () => void;
+  wordsHeard?(runId: RunId, refs: readonly string[], at: string): void;
+  wordsHeld?(runId: RunId, ref: string): void;
   subscribeBackground?(
     runId: RunId,
     listener: (notice: RuntimeBackgroundCommandNotice) => boolean,
   ): () => void;
   backgroundTaskRefs?(runId: RunId): readonly string[];
   resumeBackground?(runId: RunId, taskRefs: readonly string[]): Promise<void>;
-  listAuthorized(
-    runId: RunId,
-    capabilityHandleRefs: readonly string[],
-  ): Promise<readonly RuntimeToolDescriptor[]>;
+  listAuthorized(runId: RunId): Promise<readonly RuntimeToolDescriptor[]>;
   preflight(invocation: RuntimeToolInvocation): Promise<RuntimeToolPreflightDecision>;
   execute(
     invocation: RuntimeToolInvocation,

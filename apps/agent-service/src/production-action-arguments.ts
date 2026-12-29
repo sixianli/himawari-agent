@@ -1,9 +1,4 @@
-export type ArgumentFault =
-  | "missing"
-  | "not_for_this_action"
-  | "not_allowed_value"
-  | "used_twice"
-  | "too_many";
+export type ArgumentFault = "missing" | "not_for_this_action" | "not_allowed_value" | "used_twice";
 
 export interface ArgumentProblem {
   readonly field: string;

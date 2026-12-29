@@ -3,10 +3,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   actionIntentFingerprint,
+  fixedTimeZone,
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   INBOX_LOOP_DEFAULTS,
   RunExecutionInputService,
+  type RuntimeRequest,
+  type RuntimeSteerNote,
   ThreadCommandService,
 } from "@himawari-agent/application";
 import {
@@ -37,8 +40,9 @@ import {
   CHAT_OWNER_SPOKEN_TURN,
   CHAT_ROUND_TRIED_AGAIN,
   CHAT_TASK_BOUNDARY,
+  OWNER_WORDS_ON_THEIR_OWN,
 } from "@himawari-agent/prompt-catalog";
-import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
+import { createReferenceAdapterSet, ManualClock, testModelEgress } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyOwnerPolicyAuthorization } from "../../apps/agent-service/src/owner-policy-authorization.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
@@ -49,9 +53,20 @@ import {
 } from "../../apps/agent-service/src/production-owner-messages.ts";
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
 import { ProductionRoundRetry } from "../../apps/agent-service/src/production-round-retry.ts";
+import { ProductionSaidWhileWorking } from "../../apps/agent-service/src/production-said-while-working.ts";
 import { ProductionUploadedFiles } from "../../apps/agent-service/src/production-uploaded-files.ts";
 import { ProductionVoiceThread } from "../../apps/agent-service/src/production-voice-thread.ts";
+import { ProductionWordsPlacement } from "../../apps/agent-service/src/production-words-placement.ts";
 import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
+import { PiAgentRuntimeAdapter } from "../../packages/runtime-pi/src/index.ts";
+import {
+  createScriptedModelFixture,
+  type ScriptedReply,
+} from "../../packages/runtime-pi/test/faux-model-fixture.ts";
+import {
+  allowAdmission,
+  fixtureExecutionLease,
+} from "../../packages/runtime-pi/test/helpers/admission.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const ownerId = createOwnerId("owner-messages-inbox");
@@ -60,6 +75,18 @@ const deploymentId = createDeploymentId("deployment-messages-inbox");
 const authority: ProductAuthorityFence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
 const lease = { leaseId: createAuthorityLeaseId("lease-messages-inbox"), fencingToken: 1 };
 const scope = { ownerId, agentId };
+
+interface Asked {
+  readonly said: string;
+  readonly before: readonly { readonly who: string; readonly text: string }[];
+  readonly jobs: readonly {
+    readonly id: string;
+    readonly asked: string;
+    readonly steps: readonly string[];
+  }[];
+}
+
+const settled = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("the owner's messages go through the inbox", () => {
   useSqliteContractExecution("direct");
@@ -70,8 +97,20 @@ describe("the owner's messages go through the inbox", () => {
     await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
   });
 
-  async function fixture(options: { readonly eventsPerRun?: number } = {}) {
+  async function fixture(
+    options: {
+      readonly eventsPerRun?: number;
+      readonly meansJob?: (question: Asked) => {
+        readonly choice: string;
+        readonly confidence: number;
+      };
+    } = {},
+  ) {
+    const { meansJob } = options;
     const clock = new ManualClock("2026-09-04T00:00:00.000Z");
+    const asked: Asked[] = [];
+    const late: { readonly waitedMs: number }[] = [];
+    const wordFailures: unknown[] = [];
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-owner-inbox-"));
     roots.push(stateRoot);
     await mkdir(path.join(stateRoot, "data"));
@@ -146,7 +185,7 @@ describe("the owner's messages go through the inbox", () => {
       text: string,
       extra: Partial<Parameters<typeof commands.admitOwnerMessage>[0]> = {},
     ) => {
-      await put(`owner-${name}`, text);
+      if (!(await payloads.get(`owner-${name}` as never))) await put(`owner-${name}`, text);
       const admitted = await commands.admitOwnerMessage({
         ownerId,
         agentId,
@@ -170,13 +209,45 @@ describe("the owner's messages go through the inbox", () => {
       payloads,
       protector,
       skills: { readNamedSkill: async () => undefined },
+      readCarried: (input) => threads.readCarriedOwnerWords(input),
+      ...(meansJob
+        ? {
+            hearing: {
+              receipts: threads,
+              withinMs: 5_000,
+              now: () => clock.now(),
+              onLate: ({ waitedMs }) => late.push({ waitedMs }),
+              onFailure: (error) => wordFailures.push(error),
+            },
+          }
+        : {}),
     });
+    const whileWorking = meansJob
+      ? new ProductionSaidWhileWorking({
+          ownerId,
+          agentId,
+          threads,
+          payloads,
+          protector,
+          judge: {
+            settings: () => ({ modelRef: "judge", minConfidence: 900, timeoutMs: 1_000 }),
+            judge: async ({ data }) => {
+              const question = data as unknown as Asked;
+              asked.push(question);
+              return meansJob(question) as never;
+            },
+          },
+          steps: async () => ["正在写 game.html"],
+          onFailure: (error) => wordFailures.push(error),
+        })
+      : undefined;
     let released = 0;
     const ownerMessages = new ProductionOwnerMessages({
       ownerId,
       agentId,
       threads,
       steering,
+      ...(whileWorking ? { whileWorking } : {}),
       limit: () => options.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun,
       clock,
       released: () => {
@@ -296,7 +367,6 @@ describe("the owner's messages go through the inbox", () => {
           policyVersion: "production-policy-v1",
           policies: [],
           capabilities: [],
-          capabilityHandleRefs: [],
           memoryLimit: 10,
         }),
         folds: threads,
@@ -325,10 +395,17 @@ describe("the owner's messages go through the inbox", () => {
         `SELECT source_ref AS sourceRef, status, outcome, run_id AS runId FROM inbox_events
          WHERE source_kind = 'owner_message' ORDER BY created_at, rowid`,
       );
+    const receipt = async (runId: RunId | null | undefined) =>
+      (await threads.readRoundFacts({ ownerId, agentId, runIds: [runId as RunId] }))[0]?.receipt;
     return {
+      asked,
+      late,
+      wordFailures,
+      receipt,
       clock,
       repository,
       databasePath,
+      stateRoot,
       threadId,
       threads,
       commands,
@@ -1084,6 +1161,490 @@ describe("the owner's messages go through the inbox", () => {
       await delivered;
       expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
       expect(asides()).toEqual([]);
+    });
+  });
+
+  describe("[ADR-0418] [I-261228-tr1q] words said while a job is running", () => {
+    type Fixture = Awaited<ReturnType<typeof fixture>>;
+    const sure = (choice: string) => ({ choice, confidence: 980 });
+    const theJob = () => sure("job_1");
+
+    const working = async (f: Fixture, name = "job", words = "做一个戳泡泡的小游戏") => {
+      const { message } = await f.send(name, words);
+      await f.deliver();
+      const runId = message.runId as RunId;
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", runId);
+      const notes: RuntimeSteerNote[] = [];
+      let listens = true;
+      f.steering.follow(runId);
+      const stop = f.steering.subscribe(runId, (note) => {
+        if (listens) notes.push(note);
+        return listens;
+      });
+      return {
+        runId,
+        messageId: message.id,
+        notes,
+        stop,
+        turnsAway: () => {
+          listens = false;
+        },
+        hears: async () => {
+          f.steering.heard(
+            runId,
+            notes.map(({ ref }) => ref),
+            f.clock.now(),
+          );
+          await settled();
+        },
+      };
+    };
+
+    it("goes into the job at once, without the three-second wait or a round of its own, and says when it was heard", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      const later = await f.send("later", "泡泡要粉色和黄色");
+      await f.deliver();
+      expect(f.asked).toEqual([
+        {
+          before: [{ who: "user", text: "做一个戳泡泡的小游戏" }],
+          said: "泡泡要粉色和黄色",
+          jobs: [{ id: "job_1", asked: "做一个戳泡泡的小游戏", steps: ["正在写 game.html"] }],
+        },
+      ]);
+      expect(job.notes).toHaveLength(1);
+      expect(job.notes[0]).toMatchObject({ cutsIn: true });
+      expect(job.notes[0]?.modelContent).toContain("泡泡要粉色和黄色");
+      expect(job.notes[0]?.modelContent).toContain("先用一句话告诉用户改什么、留什么");
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "steered", runId: job.runId });
+      expect(await f.claimable()).toEqual([]);
+      expect(f.query("SELECT run_id FROM run_set_asides")).toEqual([]);
+      expect(await f.receipt(later.message.runId)).toMatchObject({
+        meant: "this_job",
+        jobRunId: job.runId,
+        jobMessageId: job.messageId,
+        heardAt: null,
+      });
+      f.clock.advance(1_000);
+      await job.hears();
+      expect((await f.receipt(later.message.runId))?.heardAt).toBe(f.clock.now());
+      expect(f.late).toEqual([]);
+      expect(f.wordFailures).toEqual([]);
+    });
+
+    it("REVERSE: another matter is answered at once on its own, and the job is not told a word", async () => {
+      const f = await fixture({ meansJob: () => sure("separate") });
+      const job = await working(f);
+      const later = await f.send("later", "明天东京几度？");
+      await f.deliver();
+      expect(job.notes).toEqual([]);
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+      expect(await f.claimable()).toEqual([later.message.runId]);
+      expect(await f.status(job.runId)).toBe("running");
+      expect(await f.receipt(later.message.runId)).toMatchObject({
+        meant: "something_else",
+        heardAt: null,
+      });
+      await job.hears();
+      expect((await f.receipt(later.message.runId))?.heardAt).toBeNull();
+    });
+
+    it("REVERSE: when the judge is not sure, or gives no answer, the old way decides", async () => {
+      for (const meansJob of [
+        () => ({ choice: "job_1", confidence: 700 }),
+        () => {
+          throw new Error("JUDGE_DOWN");
+        },
+      ]) {
+        const f = await fixture({ meansJob });
+        const job = await working(f);
+        const later = await f.send("later", "再大一点");
+        const delivered = f.deliver();
+        await settled();
+        expect(f.rows().at(-1)?.status).toBe("running");
+        f.clock.advance(3_000);
+        await delivered;
+        expect(job.notes).toEqual([]);
+        expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+        expect((await f.receipt(later.message.runId))?.meant).toBe("not_sure");
+      }
+    });
+
+    it("hears three in a row, two of them at odds, each once, in order, each with its own receipt", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      const said = [];
+      for (const [name, words] of [
+        ["one", "泡泡改成蓝色"],
+        ["two", "算了，还是粉色"],
+        ["three", "戳破要有声音"],
+      ] as const)
+        said.push(await f.send(name, words));
+      await f.deliver();
+      expect(
+        job.notes.map(({ modelContent }) => /\n(.*)\n<\/owner-message>/u.exec(modelContent)?.[1]),
+      ).toEqual(["泡泡改成蓝色", "算了，还是粉色", "戳破要有声音"]);
+      await job.hears();
+      for (const { message } of said)
+        expect(await f.receipt(message.runId)).toMatchObject({
+          meant: "this_job",
+          heardAt: f.clock.now(),
+        });
+    });
+
+    it("words that arrive just as the job ends are answered in a new round on what it made", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      job.turnsAway();
+      const later = await f.send("later", "加一个计分");
+      const delivered = f.deliver();
+      await settled();
+      f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", job.runId);
+      await delivered;
+      const own = later.message.runId as RunId;
+      expect(await f.claimable()).toEqual([own]);
+      expect(await f.receipt(own)).toMatchObject({ meant: "job_done", jobRunId: job.runId });
+      f.steering.heard(own, [], f.clock.now());
+      await settled();
+      expect((await f.receipt(own))?.heardAt).toBe(f.clock.now());
+      expect(f.late).toEqual([]);
+    });
+
+    it("goes to a job already set aside even when another round is under way", async () => {
+      const f = await fixture({
+        meansJob: ({ said, jobs }) =>
+          sure(
+            said.includes("游戏")
+              ? (jobs.find(({ asked }) => asked.includes("游戏"))?.id ?? "")
+              : "separate",
+          ),
+      });
+      const job = await working(f);
+      await f.threads.setRunAside({
+        ownerId,
+        agentId,
+        runId: job.runId,
+        reason: "owner_message",
+        now: f.clock.now(),
+      });
+      const mail = await working(f, "mail", "今早有啥新邮件");
+      await f.send("later", "游戏背景改成晚上");
+      await f.deliver();
+      expect(job.notes).toHaveLength(1);
+      expect(mail.notes).toEqual([]);
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "steered", runId: job.runId });
+    });
+
+    it("a job waiting for the owner's yes is left to the main model, at once", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      f.exec("UPDATE runs SET status = 'awaiting_approval' WHERE id = ?", job.runId);
+      const later = await f.send("later", "改成周六");
+      await f.deliver();
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+      expect((await f.receipt(later.message.runId))?.meant).toBe("not_sure");
+    });
+
+    it("notes words heard more than five seconds late; REVERSE: not when a step that cannot stop held them up", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      await f.send("late", "改成猫");
+      await f.deliver();
+      f.clock.advance(5_001);
+      await job.hears();
+      expect(f.late).toEqual([{ waitedMs: 5_001 }]);
+      const held = await f.send("held", "改成周六");
+      await f.deliver();
+      f.steering.held(job.runId, job.notes.at(-1)?.ref ?? "");
+      await settled();
+      expect((await f.receipt(held.message.runId))?.heldAt).toBe(f.clock.now());
+      f.clock.advance(60_000);
+      await job.hears();
+      expect(f.late).toHaveLength(1);
+    });
+
+    const placing = (f: Fixture) => {
+      const stopped: string[] = [];
+      const placement = new ProductionWordsPlacement({
+        ownerId,
+        agentId,
+        threads: f.threads,
+        commands: f.commands,
+        steering: f.steering,
+        cancelRun: async ({ runId }) => {
+          stopped.push(runId);
+          f.exec("UPDATE runs SET status = 'cancelled' WHERE id = ?", runId);
+        },
+        modelSelection: async () => null,
+        wakeRuns: () => undefined,
+        clock: f.clock,
+      });
+      const place = (messageId: string, jobRunId: RunId | null) =>
+        placement.place({
+          threadId: f.threadId,
+          messageId: messageId as never,
+          jobRunId,
+          sessionId: createSessionId("session-placing"),
+          resultRef: "result-owner-inbox" as never,
+        });
+      const again = () =>
+        f.query("SELECT run_id FROM run_retries") as unknown as { run_id: RunId }[];
+      return { place, stopped, again };
+    };
+
+    it("the owner says it was not about the job: the job is told to undo it, and it is answered on its own", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      const later = await f.send("later", "明天东京几度？");
+      await f.deliver();
+      await job.hears();
+      const { place, again } = placing(f);
+      expect(await place(later.message.id, null)).toEqual({ changed: true });
+      expect(job.notes.at(-1)).toMatchObject({ cutsIn: true });
+      expect(job.notes.at(-1)?.modelContent).toContain("不是冲着你手上这件事说的");
+      expect(job.notes.at(-1)?.modelContent).toContain("明天东京几度？");
+      expect(
+        await f.threads.readFoldedOwnerMessages({ ownerId, agentId, runId: job.runId }),
+      ).toEqual([]);
+      const [own] = again();
+      expect(await f.claimable()).toEqual([own?.run_id]);
+      const { text } = await f.inputFor(own?.run_id as RunId);
+      expect(text).toContain("明天东京几度？");
+      expect(text).toContain(OWNER_WORDS_ON_THEIR_OWN.text);
+      expect(await f.receipt(own?.run_id)).toMatchObject({ meant: "something_else" });
+      expect(await place(later.message.id, null)).toEqual({ changed: false });
+      expect(again()).toHaveLength(1);
+      job.stop();
+      expect((await f.steering.carriedNotes(job.runId)).map(({ ref }) => ref)).toEqual([
+        job.notes.at(-1)?.ref,
+      ]);
+    });
+
+    it("the owner says it was about the job after all: its own answer stops and the job hears it once", async () => {
+      const f = await fixture({ meansJob: () => sure("separate") });
+      const job = await working(f);
+      const later = await f.send("later", "粉色好看");
+      await f.deliver();
+      const own = later.message.runId as RunId;
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", own);
+      const { place, stopped, again } = placing(f);
+      expect(await place(later.message.id, job.runId)).toEqual({ changed: true });
+      expect(stopped).toEqual([own]);
+      expect(job.notes).toHaveLength(1);
+      expect(job.notes[0]?.modelContent).toContain("粉色好看");
+      expect(again()).toEqual([]);
+      f.steering.heard(job.runId, [job.notes[0]?.ref ?? ""], f.clock.now());
+      await settled();
+      expect(await f.receipt(own)).toMatchObject({
+        meant: "this_job",
+        jobRunId: job.runId,
+        heardAt: f.clock.now(),
+      });
+      expect(await place(later.message.id, job.runId)).toEqual({ changed: false });
+    });
+
+    it("moves it from one job to another, and on to one that is already done as a new round on what it made", async () => {
+      const f = await fixture({ meansJob: ({ jobs }) => sure(jobs[0]?.id ?? "") });
+      const game = await working(f);
+      await f.threads.setRunAside({
+        ownerId,
+        agentId,
+        runId: game.runId,
+        reason: "owner_message",
+        now: f.clock.now(),
+      });
+      const mail = await working(f, "mail", "给房东写一封信");
+      const later = await f.send("later", "语气再客气一点");
+      await f.deliver();
+      const { place, again } = placing(f);
+      await place(later.message.id, mail.runId);
+      expect(game.notes.at(-1)?.modelContent).toContain("不是冲着你手上这件事说的");
+      expect(mail.notes.at(-1)?.modelContent).toContain("语气再客气一点");
+      f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", game.runId);
+      await place(later.message.id, game.runId);
+      expect(mail.notes.at(-1)?.modelContent).toContain("不是冲着你手上这件事说的");
+      const [own] = again();
+      const { text } = await f.inputFor(own?.run_id as RunId);
+      expect(text).toContain("语气再客气一点");
+      expect(text).toContain("做一个戳泡泡的小游戏");
+      expect(text).toContain("在它做好的成品上照这句改");
+      f.steering.heard(own?.run_id as string, [], f.clock.now());
+      await settled();
+      expect(await f.receipt(own?.run_id)).toMatchObject({
+        meant: "job_done",
+        jobRunId: game.runId,
+        heardAt: f.clock.now(),
+      });
+    });
+
+    it("REVERSE: words that were never said near a job, or a job that does not exist, cannot be moved", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      const { place } = placing(f);
+      await expect(place(job.messageId, null)).rejects.toMatchObject({ code: "PORT_NOT_FOUND" });
+      await expect(place(job.messageId, "run-nowhere" as RunId)).rejects.toMatchObject({
+        code: "PORT_NOT_FOUND",
+      });
+      await expect(place("message-nowhere", job.runId)).rejects.toMatchObject({
+        code: "PORT_NOT_FOUND",
+      });
+      expect(job.notes).toEqual([]);
+    });
+
+    const reallyWorking = async (f: Fixture, runId: RunId, replies: readonly ScriptedReply[]) => {
+      const model = await createScriptedModelFixture(replies, 1_000);
+      let segments = 0;
+      const adapter = new PiAgentRuntimeAdapter({
+        timeZone: fixedTimeZone("Asia/Tokyo"),
+        egress: testModelEgress(),
+        projection: {
+          resolveProjection: async () => ({
+            systemInstruction: "你是 Himawari。",
+            history: [],
+            prompt: { id: "prompt", content: "做一个戳泡泡的小游戏", occurredAt: f.clock.now() },
+            contextBlocks: [],
+          }),
+          captureHistory: async ({ runId: captured, messages }) => ({
+            runId: captured,
+            segmentId: `segment-${++segments}`,
+            length: messages.length,
+            dataClassification: "private" as const,
+          }),
+          historyMessageRef: async ({ segmentId }) => `entry:${segmentId}`,
+          captureFinalAnswer: async () => "final-answer",
+          proposeCompaction: async () => "compaction",
+        },
+        tools: {
+          listAuthorized: async () => [],
+          preflight: async () => {
+            throw new Error("no tools here");
+          },
+          execute: async () => {
+            throw new Error("no tools here");
+          },
+          subscribeSteer: (_run, listener) => f.steering.subscribe(runId, listener),
+          wordsHeard: (_run, refs, at) => f.steering.heard(runId, refs, at),
+        },
+        models: model.models,
+        cwd: f.stateRoot,
+        now: () => f.clock.now(),
+        admission: async (asked) => allowAdmission(asked),
+        logicalSlot: (_request, ordinal) => `replay:${ordinal}`,
+      });
+      const run = async () => {
+        const events = [];
+        for await (const event of adapter.run({
+          ownerId,
+          agentId,
+          executionLease: fixtureExecutionLease(),
+          runId,
+          sessionId: "session",
+          threadId: f.threadId,
+          modelRef: model.descriptor.ref,
+          systemInstructionRef: "system",
+          contextEnvelopeRef: "context",
+          workerResultRefs: [],
+          budget: { maxTurns: 10 },
+          correlationId: "correlation",
+          dataClassification: "private",
+        } as unknown as RuntimeRequest))
+          events.push(event.type);
+        return events;
+      };
+      const requests = () =>
+        model.observed.map((request) =>
+          JSON.stringify((request as { readonly messages: readonly unknown[] }).messages),
+        );
+      return { run, requests };
+    };
+
+    const THOUGHT = "先想好关卡、障碍和计分。".repeat(350);
+
+    const replayOfDecember27 = async (
+      options: Parameters<typeof fixture>[0],
+      says: (f: Fixture) => Promise<void>,
+    ) => {
+      const f = await fixture(options);
+      const { message } = await f.send("job", "做一个戳泡泡的小游戏，给宝宝玩");
+      await f.deliver();
+      const runId = message.runId as RunId;
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", runId);
+      f.steering.follow(runId);
+      let saying: Promise<void> | undefined;
+      const round = await reallyWorking(f, runId, [
+        {
+          thinking: THOUGHT,
+          text: "做好了",
+          before: () =>
+            void setTimeout(() => {
+              saying = says(f);
+            }, 300),
+        },
+        { text: "换成粉色和黄色了" },
+      ]);
+      const events = await round.run();
+      await saying;
+      await settled();
+      return { f, runId, events, requests: round.requests() };
+    };
+
+    it("replays 2026-12-27: a change said in the middle of a long thought is in the very next request, not after the thought", async () => {
+      const { f, runId, events, requests } = await replayOfDecember27(
+        { meansJob: theJob },
+        async (f) => {
+          await f.send("pink", "泡泡要粉色和黄色");
+          await f.deliver();
+        },
+      );
+      expect(events.at(-1)).toBe("runtime.completed");
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.split("泡泡要粉色和黄色")).toHaveLength(2);
+      expect(requests[1]).toContain("先想好关卡");
+      expect(requests[1]).toContain("写到一半，因为用户又说了话而停下");
+      const [pink] = f.query("SELECT job_run_id AS job, meant, heard_at FROM owner_word_receipts");
+      expect(pink).toEqual({ job: runId, meant: "this_job", heard_at: f.clock.now() });
+      expect(f.late).toEqual([]);
+      expect(f.wordFailures).toEqual([]);
+    });
+
+    it("sending the same change twice after a lost connection is heard once and keeps one receipt", async () => {
+      const { f, requests } = await replayOfDecember27({ meansJob: theJob }, async (f) => {
+        const first = await f.send("pink", "泡泡要粉色和黄色");
+        const again = await f.send("pink", "泡泡要粉色和黄色");
+        expect(again.message.id).toBe(first.message.id);
+        await f.deliver();
+        expect(await f.deliver()).toBeUndefined();
+      });
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.split("泡泡要粉色和黄色")).toHaveLength(2);
+      expect(f.query("SELECT message_id FROM owner_word_receipts")).toHaveLength(1);
+    });
+
+    it("REVERSE: with the switch off the change waits for the whole thought, as it did on 2026-12-27", async () => {
+      let thoughtOver = false;
+      const { f, requests } = await replayOfDecember27({}, async (f) => {
+        await f.send("pink", "泡泡要粉色和黄色");
+        const delivered = f.deliver();
+        await settled(1_500);
+        thoughtOver = f.rows().at(-1)?.status !== "running";
+        f.clock.advance(3_000);
+        await delivered;
+      });
+      expect(thoughtOver).toBe(false);
+      expect(requests).toHaveLength(1);
+      expect(f.query("SELECT message_id FROM owner_word_receipts")).toEqual([]);
+    });
+
+    it("words already in the job's prompt after a restart count as heard with its first request", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      const later = await f.send("later", "改成猫");
+      await f.deliver();
+      job.stop();
+      f.steering.subscribe(job.runId, () => true);
+      f.steering.heard(job.runId, [], f.clock.now());
+      await settled();
+      expect((await f.receipt(later.message.runId))?.heardAt).toBe(f.clock.now());
     });
   });
 

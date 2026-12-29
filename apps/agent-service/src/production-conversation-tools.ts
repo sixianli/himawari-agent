@@ -46,7 +46,6 @@ export function conversationToolDescriptors(): RuntimeToolDescriptor[] {
     {
       name: "conversation_search",
       capabilityRef: CONVERSATION_SEARCH_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_CONVERSATION_SEARCH.text,
       parameters: {
         type: "object",
@@ -63,7 +62,6 @@ export function conversationToolDescriptors(): RuntimeToolDescriptor[] {
     {
       name: "conversation_open",
       capabilityRef: CONVERSATION_OPEN_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_CONVERSATION_OPEN.text,
       parameters: {
         type: "object",

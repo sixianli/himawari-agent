@@ -58,7 +58,7 @@ verified_at: 488cc60be65c8aabac212e0b307528545cc75cbd
 | --- | --- | --- | --- |
 | 1 | 已做 | 两条线写在 `scripts/voice-front/gates.json`；`scripts/voice-front/test_voice_front.py`「test_reply_from_a_far_card_may_take_a_little_longer」；远处量过的那 10 通按新线重算是过 |  |
 | 2 | 已做 | `scripts/voice-front/front.json` 的 `preferFirstSeconds` 还是 12；`test/integration/device-voice-call.test.ts`「[ADR-0404] a near graphics card and a far one」 |  |
-| 3 | 没做 | 其余四项的线没动；用真服务器代码和真显卡真打一通过了：17.2 秒接通，说完 0.9 秒开口，事情交进主对话，回答念完（[运行 52209866016](https://github.com/sixianli/himawari-agent/actions/runs/52209866016)），手机那头是合成的声音；还差生产打开以后用真手机打一通，由语音线程做 | 2027-01-05 |
+| 3 | 没做 | 其余四项的线没动；用真服务器代码和真显卡真打一通过了（[运行 52209866016](https://github.com/sixianli/himawari-agent/actions/runs/52209866016)：17.2 秒接通，说完 0.9 秒开口），手机那头是合成的声音。2026-12-28 14:16 JST 已在生产打开。Andy 当天 18:18 JST 用真手机打不通（I-261228-nzdb），修复是 [PR 1939](https://github.com/sixianli/himawari-agent/pull/1939)；差：装上带修复的包，用真手机打通一次，由语音线程做 | 2027-01-12 |
 
 <a id="options"></a>
 

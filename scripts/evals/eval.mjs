@@ -1,12 +1,22 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
+  askedInputsSha256,
+  CARRIED_SCHEMA,
   changedPromptIds,
+  examInputsSha256,
   gateFailures,
   PROMPT_MANIFEST_PATH,
   questionsSha256,
@@ -22,7 +32,16 @@ import {
 const scriptRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const root = path.resolve(process.env.EVAL_REPOSITORY_ROOT ?? scriptRoot);
 const VALUE_OPTIONS = new Set(["suite", "base", "max-usd", "record-to", "questions-file"]);
-const FLAG_OPTIONS = new Set(["list", "changed", "weekly", "allow-cost", "record", "dry-run"]);
+const FLAG_OPTIONS = new Set([
+  "list",
+  "changed",
+  "weekly",
+  "allow-cost",
+  "record",
+  "dry-run",
+  "inputs",
+  "carry",
+]);
 
 function usage(message) {
   console.error(`EVAL_USAGE ${message}`);
@@ -56,6 +75,9 @@ function parse(argv) {
     if (!options.has("suite")) usage("--questions-file 只能和 --suite 一起用");
     if (options.has("record")) usage("私有题的成绩不写进仓库，用 --record-to <文件>");
   }
+  if ((options.has("inputs") || options.has("carry")) && !options.has("suite"))
+    usage("--inputs 和 --carry 只能和 --suite 一起用");
+  if (options.has("carry") && !options.has("record-to")) usage("--carry 要写明 --record-to <文件>");
   return options;
 }
 
@@ -160,6 +182,49 @@ for (const promptId of unclaimedPrompts(suites, changedPrompts))
   console.log(
     `EVAL_PROMPT_UNCLAIMED ${promptId} 改了，但没有任何题集在 suite.json 的 prompts 里认领它`,
   );
+function asksOf({ id, manifest: { run } }) {
+  const directory = mkdtempSync(path.join(tmpdir(), "himawari-eval-asks-"));
+  const file = path.join(directory, "asks");
+  writeFileSync(file, "");
+  const { status } = spawnSync(run.command, {
+    cwd: root,
+    shell: true,
+    stdio: ["ignore", process.stderr.fd, process.stderr.fd],
+    env: {
+      ...process.env,
+      EVAL_ASKS_FILE: file,
+      EVAL_SUITE: id,
+      EVAL_RUNS: "1",
+      EVAL_CONFIRM_COST: String(run.budgetUsd),
+      EVAL_RESULT: "",
+    },
+  });
+  const asked = readFileSync(file, "utf8").split("\n").filter(Boolean);
+  rmSync(directory, { recursive: true, force: true });
+  if (status === 0 && asked.length > 0) return asked;
+  console.error(`EVAL_ASKS_NOT_NOTED ${id} 没能把要问的题目过一遍，算不出指纹`);
+  process.exit(2);
+}
+function inputsOf(entry) {
+  if (entry.manifest.run?.fingerprint !== "asks")
+    return examInputsSha256(root, entry.manifest, tracked());
+  return process.env.EVAL_INPUTS_SHA256 || askedInputsSha256(root, entry.manifest, asksOf(entry));
+}
+const tracked = () => (git("ls-files", "-z") ?? "").split("\0").filter(Boolean);
+if (options.has("inputs") || options.has("carry")) {
+  const [entry] = selected;
+  const inputsSha256 = inputsOf(entry);
+  if (options.has("inputs")) console.log(inputsSha256);
+  else
+    record(entry, {
+      schema: CARRIED_SCHEMA,
+      suite: entry.id,
+      commit: git("rev-parse", "HEAD")?.trim() || null,
+      recordedAt: new Date().toISOString(),
+      inputsSha256,
+    });
+  process.exit(0);
+}
 const allowCost = options.has("allow-cost");
 const runnable = [];
 for (const entry of selected) {
@@ -244,6 +309,7 @@ for (const entry of runnable) {
     questionsSha256: privateQuestions
       ? privateQuestionsSha256(privateQuestions)
       : questionsSha256(root, entry.manifest),
+    ...(privateQuestions ? {} : { inputsSha256: inputsOf(entry) }),
     command: run.command,
     trials: run.trials,
     budgetUsd: run.budgetUsd,

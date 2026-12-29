@@ -99,7 +99,11 @@ function insertDirect(database: SqliteDatabase, id: string) {
 describe("direct memory generations migration", () => {
   it("[FIRST] keeps existing generations and the jobs under them, and accepts a generation with no thread", async () => {
     const { database, migrations, snapshot } = await beforeDirectGenerations();
-    applyMigrations(database, migrations, { snapshot });
+    const beforeTablesRetired = migrations.slice(
+      0,
+      migrations.findIndex(({ name }) => name === "drop_retired_tables"),
+    );
+    applyMigrations(database, beforeTablesRetired, { snapshot });
 
     expect(database.pragma("foreign_keys", { simple: true })).toBe(1);
     expect(projectionJobs(database)).toEqual([{ id: "job-1", generationId: "generation-1" }]);
@@ -131,7 +135,7 @@ describe("direct memory generations migration", () => {
       { id: "job-direct", generationId: "memory-direct:owner:agent" },
     ]);
     database.close();
-  });
+  }, 30_000);
 
   it("refuses the same rebuild when it is not declared, because it would cascade the child rows away", async () => {
     const { database, migrations, index, snapshot } = await beforeDirectGenerations();

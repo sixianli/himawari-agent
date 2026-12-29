@@ -87,7 +87,6 @@ async function setup(h: Harness) {
     state: h.repository,
     authority: () => authorityLease as never,
     source: h.repository.runExecutionSource(ownerId, agentId),
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     clock: { now: () => h.clock.now() },
     ids: { next: (scope: string) => `${scope}:home:${++sequence}` },
@@ -110,12 +109,12 @@ async function setup(h: Harness) {
         runId: createRunId(runId),
         toolCallId,
         capabilityRef: "device.action",
-        capabilityHandleRef: null,
         arguments: args as never,
         dataClassification: "private",
       },
       {
         authorize: async () => undefined,
+        holdInTrial: async () => undefined,
         markExternalContent: () => h.externalContent.mark(createRunId(runId), "perception_read"),
       },
     );

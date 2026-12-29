@@ -10,13 +10,18 @@ import {
   EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE,
   type ModelEgressExchange,
   type StreamingPlaceholderRestorer,
+  splitSoul,
 } from "@himawari-agent/application/runtime-port";
 
 export function withPlaceholderLegend(context: Context): Context {
-  const systemPrompt =
-    context.systemPrompt === undefined
-      ? EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE
-      : `${context.systemPrompt}\n\n${EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE}`;
+  if (context.systemPrompt === undefined)
+    return { ...context, systemPrompt: EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE };
+  const { rest, soul } = splitSoul(context.systemPrompt);
+  const systemPrompt = [
+    rest,
+    EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE,
+    ...(soul === undefined ? [] : [soul]),
+  ].join("\n\n");
   return { ...context, systemPrompt };
 }
 

@@ -133,6 +133,7 @@ final class AccessibilityAuditTests: XCTestCase {
     private static let chatSettleGap: TimeInterval = 0.5
     private static let chatStillWindow: TimeInterval = 3
     private static let chatAlignMargin: CGFloat = 4
+    private static let headerHalo: CGFloat = 16
     private static let chatAlignAttempts = 3
 
     private static let screenStillTimeout: TimeInterval = 6
@@ -157,7 +158,8 @@ final class AccessibilityAuditTests: XCTestCase {
         guard transcript.textViews.count == 0 else { return }
         let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar")).firstMatch
         guard header.exists, transcript.isHittable, header.isHittable else { return }
-        let headerBottom = header.frame.maxY
+        var headerBottom = header.frame.maxY + headerHalo
+        var lowestHeaderBottom = headerBottom
         guard let cutLine = textLines(in: transcript, window: app.windows.firstMatch.frame)
             .filter({ $0.frame.minY < headerBottom })
             .min(by: { $0.frame.minY < $1.frame.minY })
@@ -180,9 +182,11 @@ final class AccessibilityAuditTests: XCTestCase {
             else { break }
             lost = max(0, abs(shift) - abs(found.minY - line.minY))
             line = found
+            headerBottom = header.frame.maxY + headerHalo
+            lowestHeaderBottom = max(lowestHeaderBottom, headerBottom)
         }
         if abs(line.minY - cut.minY) < 0.5 && cut.minY > 0 { return }
-        XCTAssertTrue(line.minY >= headerBottom && line.minY <= headerBottom + chatAlignMargin * 6, "I-121 \(scene): the line the header cut (\(cut)) ended at \(line), not just below the header at \(headerBottom), so the audit would read the chat at a position that depends on launch timing")
+        XCTAssertTrue(line.minY >= headerBottom && line.minY <= lowestHeaderBottom + chatAlignMargin * 6, "I-121 \(scene): the line the header cut (\(cut)) ended at \(line), not just below the header at \(headerBottom), so the audit would read the chat at a position that depends on launch timing")
     }
 
     private static func textLines(in transcript: XCUIElement, window: CGRect) -> [(label: String, frame: CGRect)] {

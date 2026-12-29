@@ -166,22 +166,16 @@ public final class OwnerFilesStore {
         func section(_ file: OwnerFile) -> OwnerFile.Section { file.section ?? (file.kind == .image ? .photos : .files) }
         return files.filter { file in
             switch query {
-            case .finished: section(file) != .working
             case .section(let wanted): section(file) == wanted
             case .search(let words): file.name.localizedStandardContains(words) || file.shownName.localizedStandardContains(words)
             }
         }
     }
 
-    public static let latestShown = 3
-    static let latestRead = 12
-
     public var query: OwnerFileQuery { OwnerFileQuery(section: section, search: search) }
     public var files: [OwnerFile] { pages[query]?.files ?? [] }
     public var hasMore: Bool { pages[query]?.nextCursor != nil }
     public var phase: LoadPhase { phase(of: query) }
-    public var latest: [OwnerFile] { Array((pages[.finished]?.files ?? []).filter(\.canOpen).prefix(Self.latestShown)) }
-    public var latestPhase: LoadPhase { phase(of: .finished) }
 
     private func phase(of query: OwnerFileQuery) -> LoadPhase {
         if !available { return .unsupported }
@@ -190,8 +184,6 @@ public final class OwnerFilesStore {
     }
 
     public func load() async { await load(query, limit: OwnerFilePage.pageLimit) }
-
-    public func loadLatest() async { await load(.finished, limit: Self.latestRead) }
 
     private func load(_ wanted: OwnerFileQuery, limit: Int) async {
         failures.remove(wanted)

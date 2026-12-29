@@ -87,7 +87,6 @@ class Tools implements RuntimeToolPort {
     return [
       {
         capabilityRef: "browser.open",
-        capabilityHandleRef: null,
         name: "open_site",
         description: "打开一个网站",
         parameters: { type: "object", properties: { site: { type: "string" } } },
@@ -187,7 +186,6 @@ async function running(
     systemInstructionRef: "system",
     contextEnvelopeRef: "context",
     workerResultRefs: [],
-    capabilityHandleRefs: [],
     budget: { maxTurns: 10 },
     correlationId: "correlation",
     dataClassification: "private",

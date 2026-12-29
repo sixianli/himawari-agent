@@ -31,16 +31,18 @@ def secret_material(purpose):
     return secrets.token_hex(32)
 
 
+ROUTE_IDENTITY = ('hostId', 'workerInstanceId')
+
+
 def with_public_fetch(config, targets):
     run_policy = config.setdefault('runPolicy', {})
     maximum = targets.get('publicFetchMaximumBytes')
     coding = run_policy.get('coding') or {}
-    if 'publicFetch' in run_policy or not isinstance(maximum, int) or not coding.get('hostId') or not coding.get('workerInstanceId'):
+    if 'publicFetch' in run_policy or not isinstance(maximum, int) or not coding.get('hostId'):
         return
     run_policy['publicFetch'] = {
         'scopeSource': 'private_temp',
-        'hostId': coding['hostId'],
-        'workerInstanceId': coding['workerInstanceId'],
+        **{name: coding[name] for name in ROUTE_IDENTITY if name in coding},
         'capabilityRef': 'himawari.public-fetch',
         'capabilityVersion': '1.0.0',
         'maximumBytes': maximum,
@@ -71,6 +73,7 @@ TARGETS_BY_PARAMETER = {
     'operator': 'operator',
     'projects_github': 'projectsGithub',
     'voice_call': 'voiceCall',
+    'project_pace': 'projectPace',
 }
 
 

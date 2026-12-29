@@ -37,6 +37,13 @@ export function makeWayAfter(configuration: ProductConfiguration): MakeWayAfter 
   });
 }
 
+export function ownerHeardWithinMs(configuration: ProductConfiguration): number | undefined {
+  const seconds =
+    configuration.runPolicy?.inbox?.ownerHeardWithinSeconds ??
+    INBOX_LOOP_DEFAULTS.ownerHeardWithinSeconds;
+  return seconds === 0 ? undefined : seconds * 1000;
+}
+
 export function inboxApprovalWaitMs(configuration: ProductConfiguration): number {
   return (
     (configuration.runPolicy?.inbox?.runTimeoutMinutes ?? INBOX_LOOP_DEFAULTS.runTimeoutMinutes) *
@@ -83,6 +90,7 @@ export function productionInbox(options: {
     ownerWaitSeconds: _ownerWaitSeconds,
     reminderWaitSeconds: _reminderWaitSeconds,
     eventWaitSeconds: _eventWaitSeconds,
+    ownerHeardWithinSeconds: _ownerHeardWithinSeconds,
     ...limits
   } = policy;
   const retry = inboxRetrySettings(configuration);

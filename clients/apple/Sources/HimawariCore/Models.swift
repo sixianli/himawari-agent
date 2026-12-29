@@ -407,6 +407,7 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var letters: [MessageLetter] = []
     public var projects: [String] = []
     public var skillNotices: [SkillNotice] = []
+    public var soulNotices: [SoulNotice] = []
     public var fromChatApp: String? = nil
     public var sentToChatApp: String? = nil
     public var id: String { messageId }
@@ -440,11 +441,13 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
     public enum Kind: String, Codable, Sendable {
         case dream
         case cascade
+        case imported = "import"
     }
 
     public let batchId: String
     public let batchIds: [String]
     public let kind: Kind
+    public let stored: Int
     public let changed: Int
     public let trashed: Int
     public let unsure: Int
@@ -455,6 +458,7 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
         batchId: String,
         batchIds: [String]? = nil,
         kind: Kind,
+        stored: Int = 0,
         changed: Int,
         trashed: Int,
         unsure: Int,
@@ -463,6 +467,7 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
         self.batchId = batchId
         self.batchIds = batchIds.flatMap { $0.isEmpty ? nil : $0 } ?? [batchId]
         self.kind = kind
+        self.stored = stored
         self.changed = changed
         self.trashed = trashed
         self.unsure = unsure
@@ -475,6 +480,7 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
             batchId: try container.decode(String.self, forKey: .batchId),
             batchIds: try container.decodeIfPresent([String].self, forKey: .batchIds),
             kind: try container.decode(Kind.self, forKey: .kind),
+            stored: try container.decodeIfPresent(Int.self, forKey: .stored) ?? 0,
             changed: try container.decode(Int.self, forKey: .changed),
             trashed: try container.decode(Int.self, forKey: .trashed),
             unsure: try container.decode(Int.self, forKey: .unsure),
@@ -503,6 +509,7 @@ extension ThreadMessage {
         letters = (try? container.decodeIfPresent([MessageLetter].self, forKey: .letters)) ?? []
         projects = (try? container.decodeIfPresent([String].self, forKey: .projects)) ?? []
         skillNotices = (try? container.decodeIfPresent([SkillNotice].self, forKey: .skillNotices)) ?? []
+        soulNotices = (try? container.decodeIfPresent([SoulNotice].self, forKey: .soulNotices)) ?? []
         fromChatApp = try? container.decodeIfPresent(String.self, forKey: .fromChatApp)
         sentToChatApp = try? container.decodeIfPresent(String.self, forKey: .sentToChatApp)
     }
@@ -620,6 +627,8 @@ public struct ThreadRunSummary: Codable, Sendable, Equatable {
 
     public var isUnderWay: Bool { progress?.line.isUnderWay ?? false }
 
+    public var handedToItsJob: Bool { progress?.receipt?.kind == .joined && status == "cancelled" }
+
     public func following(_ held: ThreadRunSummary?) -> ThreadRunSummary {
         guard let held, held.runId == runId else { return self }
         if held.revision > revision { return held }
@@ -634,6 +643,7 @@ public struct ThreadRunSummary: Codable, Sendable, Equatable {
         case let (mine?, theirs?):
             return mine.messageId == theirs.messageId && mine.forMessageId == theirs.forMessageId
                 && mine.inBackground == theirs.inBackground && mine.line.looksLike(theirs.line)
+                && handedToItsJob == other.handedToItsJob && mine.receipt?.jobMessageId == theirs.receipt?.jobMessageId
         default: return false
         }
     }

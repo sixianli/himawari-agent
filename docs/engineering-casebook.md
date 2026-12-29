@@ -3112,13 +3112,13 @@ PR #82（2026-10-28 合并）。只改了返回格式、没改模型和数据，
 
 **背景与现象**
 
-2026-10-28 第十八次上线，服务重启后起不来，日志里 worker（执行工具的后台进程）报 `WORKER_STARTUP_TIMEOUT`，上线脚本按规程回滚。第十七次也有 2 次同样的失败，成功的几次从进程启动到就绪要 38–55 秒。Andy 的要求是“找到根因，解决掉，不要再出现”，只把 worker 的等待时间放宽不算解决。
+2026-10-28 第十八次上线，服务重启后起不来，日志里 worker（执行工具的后台进程）报 [WORKER_STARTUP_TIMEOUT](https://github.com/sixianli/himawari-agent/blob/b18b7936f2/apps/execution-worker/src/service-main.ts)，上线脚本按规程回滚。第十七次也有 2 次同样的失败，成功的几次从进程启动到就绪要 38–55 秒。Andy 的要求是“找到根因，解决掉，不要再出现”，只把 worker 的等待时间放宽不算解决。
 
 **根因**
 
 agent 和 worker 同时启动，worker 先写出自己的启动记录，再等 agent 写出它的启动记录，最多等 30 秒。agent 在写启动记录之前要先核对沙箱运行环境（Himawari 安装目录，生产上 34456 个文件和目录、485 MB）没被改过，其中权限检查 `#auditPermissions`（packages/platform-node/src/capabilities/protected-runtime.ts）对每个文件先 `await lstat` 再处理下一个，一次只查一个。
 
-确认方法：在生产机上用私有挂载把生产状态副本挂到原路径，以生产用户和相同的进程限制启动 agent 和 worker，并抓 CPU 剖析。复现了 35 秒时的 `WORKER_STARTUP_TIMEOUT`。按每 2 秒统计 agent 主线程在做什么：0–12 秒是加载模块、打开数据库和领取权限；12–40 秒一直在 `#auditPermissions`，CPU 每 2 秒只忙 0.3–0.6 秒，其余时间都在等文件系统返回；40–49 秒算运行环境校验值、核对可执行文件；约 48 秒才写出启动记录，worker 已经在 35 秒退出。单独在生产机上空闲时测同一个目录：一次一个 `await lstat` 要 11.2 秒，全部并发 2.8 秒，同步一次走完 0.5–0.7 秒。启动时 worker 和启动前检查同时在抢 4 核 CPU，所以拉长到 28 秒。
+确认方法：在生产机上用私有挂载把生产状态副本挂到原路径，以生产用户和相同的进程限制启动 agent 和 worker，并抓 CPU 剖析。复现了 35 秒时的 [WORKER_STARTUP_TIMEOUT](https://github.com/sixianli/himawari-agent/blob/b18b7936f2/apps/execution-worker/src/service-main.ts)。按每 2 秒统计 agent 主线程在做什么：0–12 秒是加载模块、打开数据库和领取权限；12–40 秒一直在 `#auditPermissions`，CPU 每 2 秒只忙 0.3–0.6 秒，其余时间都在等文件系统返回；40–49 秒算运行环境校验值、核对可执行文件；约 48 秒才写出启动记录，worker 已经在 35 秒退出。单独在生产机上空闲时测同一个目录：一次一个 `await lstat` 要 11.2 秒，全部并发 2.8 秒，同步一次走完 0.5–0.7 秒。启动时 worker 和启动前检查同时在抢 4 核 CPU，所以拉长到 28 秒。
 
 **我们的方案**
 
@@ -3164,7 +3164,7 @@ agent 和 worker 同时启动，worker 先写出自己的启动记录，再等 a
 
 **背景与现象**
 
-2026-10-28 晚（日本时间）出了两件事。第十八版上线时，worker（执行命令的后台进程）报 `WORKER_STARTUP_TIMEOUT`，自动回退，停服约 9 分钟；回头看日志，第十七版上线时已经超时过 2 次，只是 systemd 自动重启后碰巧起来了。另一件是 PR #80 改了网页界面，发布走查测试（出包时用真实浏览器按 Andy 的用法走一遍的测试）的页面定位没跟上，到出包时才被拦下，又多做一个 PR（#87）和一次出包。两件事都是“以前吃过亏，却没有任何检查拦住”。
+2026-10-28 晚（日本时间）出了两件事。第十八版上线时，worker（执行命令的后台进程）报 [WORKER_STARTUP_TIMEOUT](https://github.com/sixianli/himawari-agent/blob/b18b7936f2/apps/execution-worker/src/service-main.ts)，自动回退，停服约 9 分钟；回头看日志，第十七版上线时已经超时过 2 次，只是 systemd 自动重启后碰巧起来了。另一件是 PR #80 改了网页界面，发布走查测试（出包时用真实浏览器按 Andy 的用法走一遍的测试）的页面定位没跟上，到出包时才被拦下，又多做一个 PR（#87）和一次出包。两件事都是“以前吃过亏，却没有任何检查拦住”。
 
 **根因**
 
@@ -5797,8 +5797,8 @@ Himawari 的每个关键判断（读完邮件提醒没提醒、记忆存没存�
 
 **结果数据**
 
-- 门槛最少配对数 35：`packages/calibration/src/prereview.ts` 的 `minimumAgreementToPass`（90% 门槛下 30 对怎样都过不了，35 对要全对），单元测试覆盖。
-- 生产上的一致率、隐藏条数：未测量（自动减少默认关闭，还没上线）。
+- 门槛最少配对数 35：[`prereview.ts`](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/packages/calibration/src/prereview.ts) 里现算（90% 门槛下 30 对怎样都过不了，35 对要全对），单元测试覆盖。
+- 生产上的一致率、隐藏条数：一直没测出来。网页删掉后 App 没有「每天打分」，主人的打分攒不起来，2026-12-22 连同「每天打分」一起删掉（[ADR 0302](adr/0302-decision-records-and-calibration.md#rejected)）。
 
 **相关 ADR/PR**
 

@@ -34,6 +34,7 @@ import {
   pressedAfterLifting,
   releasePickers,
   scrolledBy,
+  scrollsAlong,
   scrollsThePage,
   seenPart,
   snapshotScript,
@@ -1255,18 +1256,14 @@ async function launchBrowser(directory, place, screen = DESKTOP) {
       proxy: { server: wayOut.server },
       ...Shapes.options(screen, agents),
       env,
-      args: [
-        "--proxy-bypass-list=<-loopback>",
-        "--disable-dev-shm-usage",
-        ...args,
-        ...trustedSpkiArgs(),
-      ],
+      ignoreDefaultArgs: ["--disable-dev-shm-usage"],
+      args: ["--proxy-bypass-list=<-loopback>", ...args, ...trustedSpkiArgs()],
     });
     context.once("close", () => void wayOut.close());
     return {
       context,
       leadTo: wayOut.leadTo,
-      renew: wayOut.renew,
+      oneLine: wayOut.oneLine,
       shapes: new Shapes(context, screen, agents),
     };
   } catch (error) {
@@ -1362,7 +1359,13 @@ class BrowserSession {
     driver: () => (this.#controller ? "owner" : this.#running ? "himawari" : null),
     shape: () => (this.#page && this.#shapes?.of(this.#page).mobile ? "phone" : "desk"),
     changed: (state, before) => {
-      trace("state", { phase: state.phase, before, ms: state.ms, attempt: state.attempt });
+      trace("state", {
+        phase: state.phase,
+        before,
+        ms: state.ms,
+        attempt: state.attempt,
+        loadingMs: state.loading?.ms,
+      });
       for (const watcher of this.#watchers) watcher.tell(state);
     },
     drawable: () => {
@@ -2402,7 +2405,7 @@ class BrowserSession {
 
   async #sendOnce(page) {
     await this.#sendAsUsual();
-    this.#oneSend = new OneSend(page, (host) => this.#home.renew(host));
+    this.#oneSend = new OneSend(page, (host) => this.#home.oneLine(host));
     await this.#oneSend.start();
   }
 
@@ -2818,7 +2821,7 @@ async function claimDaemon(files) {
   return null;
 }
 
-class LiveView {
+export class LiveView {
   #session;
   #socket;
   #frame;
@@ -2894,7 +2897,7 @@ class LiveView {
     this.#kept = null;
     if (document !== sight.document) return;
     this.#send(message);
-    this.#flight.sent();
+    this.#flight.sent(message.data.length);
   }
 
   #offer(page, picture, drawing) {
@@ -3200,6 +3203,7 @@ class LiveView {
     this.#cdp = null;
     this.#picture?.stop();
     this.#picture = null;
+    trace("live.line", this.#flight.told());
     if (!this.#socket.destroyed) this.#socket.end(`${JSON.stringify({ type: "end", reason })}\n`);
   }
 
@@ -3263,7 +3267,7 @@ class LiveView {
         maxHeight: message.maxHeight,
         quality: message.quality,
       };
-      await this.#picture?.resize(this.#frame);
+      void this.#picture?.resize(this.#frame).catch(() => undefined);
       return;
     }
     if (message.type === "control") {
@@ -3369,7 +3373,8 @@ class LiveView {
     const page = this.#page;
     const aiming = this.#aim(cdp, message);
     const { outcome, value: held = null } = await turn.until(aiming);
-    if (outcome !== "done")
+    const slidesAtOnce = outcome === "hurried" && this.#session.touches(page);
+    if (outcome !== "done" && !slidesAtOnce)
       void aiming.then((late) => late?.hold.evaluate(releasePickers)).catch(() => undefined);
     if (outcome === "overtaken" || page !== this.#page || cdp !== this.#cdp) {
       trace("live.overtaken", { why: "waiting_to_press" });
@@ -3390,10 +3395,16 @@ class LiveView {
       message,
       scrolls: false,
       scrolledAt: this.#picture?.scrolled,
+      settling: null,
+      switching: Promise.resolve(),
     };
+    void held?.byMouse.then((only) => {
+      held.onlyMouse = only;
+    });
     this.#pressed = pressed;
-    if (outcome === "hurried" && this.#session.touches(page)) {
+    if (slidesAtOnce) {
       this.#glide(pressed, x, y, at);
+      void aiming.then((late) => this.#foundLate(cdp, pressed, late)).catch(() => undefined);
       return;
     }
     const pressing = hand
@@ -3411,6 +3422,40 @@ class LiveView {
   #glide(pressed, x, y, at) {
     trace("live.glide", { from: pressed.moved ? "moving" : "start" });
     pressed.hand.glide(x, y, at);
+  }
+
+  async #foundLate(cdp, pressed, held) {
+    if (!held) return;
+    const byMouse = await this.#session.unlessLeaving(held.byMouse, this.#control.limitMs);
+    held.onlyMouse = byMouse === true;
+    if (this.#pressed === pressed) {
+      pressed.held = held;
+      this.#handToMouse(cdp, pressed);
+      return;
+    }
+    await pressed.lifting;
+    const lifted = this.#pressed === null && this.#lastHand === pressed.hand;
+    if (lifted && cdp === this.#cdp) this.#handToMouse(cdp, { ...pressed, held, lifted });
+    await held.hold.evaluate(releasePickers);
+  }
+
+  #handToMouse(cdp, pressed) {
+    const { hand: finger, held, from, x, y, lifted } = pressed;
+    if (!finger.gliding || !held?.onlyMouse || !this.#isFar(pressed, x, y)) return;
+    if (this.#movesThePage(pressed, x, y)) return;
+    const mouse = mouseOn(cdp);
+    this.#lastHand = mouse;
+    const switching = finger
+      .letGo()
+      .then(() => mouse.down(from.x, from.y))
+      .then(() => mouse.move(x, y))
+      .then(() => (lifted ? mouse.up(x, y) : undefined));
+    Object.assign(pressed, { hand: mouse, switching, settling: switching });
+    switching.catch(() => undefined);
+  }
+
+  #isFar({ from }, x, y) {
+    return Math.hypot(x - from.x, y - from.y) * this.#zoom >= MOUSE_TAKES_OVER_AFTER;
   }
 
   #dropPress(pressed) {
@@ -3434,18 +3479,14 @@ class LiveView {
     if (!pressed) return;
     const { x, y } = this.#onPage(message);
     if (!pressed.hand.gliding) {
-      const { outcome, value: hand } = await turn.until(this.#handMovingTo(cdp, pressed, x, y));
+      const { outcome } = await turn.until(this.#settleHand(cdp, pressed, x, y));
       if (outcome === "overtaken") return this.#dropPress(pressed);
       if (this.#pressed !== pressed) return;
-      if (outcome === "done") {
-        pressed.hand = hand;
-        this.#lastHand = hand;
-      }
     }
-    const moving = pressed.hand.move(x, y, at);
+    const moving = pressed.switching.then(() => pressed.hand.move(x, y, at));
     const { outcome } = await turn.until(moving);
     if (this.#pressed !== pressed) return;
-    if (outcome === "hurried" && this.#movesThePage(pressed)) {
+    if (outcome === "hurried" && this.#movesThePage(pressed, x, y)) {
       this.#glide(pressed, pressed.x, pressed.y, Date.now());
       await pressed.hand.move(x, y, at);
     } else if (outcome === "hurried") {
@@ -3453,11 +3494,15 @@ class LiveView {
       if (later === "overtaken") return this.#dropPress(pressed);
     } else if (outcome === "overtaken") return this.#dropPress(pressed);
     Object.assign(pressed, { x, y, moved: true, message });
+    this.#handToMouse(cdp, pressed);
     this.#seeIfItScrolls(pressed);
   }
 
-  #movesThePage({ scrolls, scrolledAt }) {
-    return scrolls || (this.#picture !== null && this.#picture.scrolled !== scrolledAt);
+  #movesThePage({ hand, held, from, scrolls, scrolledAt }, x, y) {
+    if (!hand.glide) return false;
+    if (this.#picture !== null && this.#picture.scrolled !== scrolledAt) return true;
+    if (!held?.onlyMouse) return scrolls;
+    return Math.abs(x - from.x) > Math.abs(y - from.y) ? held.along.x : held.along.y;
   }
 
   #seeIfItScrolls(pressed) {
@@ -3476,11 +3521,20 @@ class LiveView {
       return;
     }
     const { x, y } = this.#onPage(message);
+    if (pressed.held?.onlyMouse && pressed.settling && !pressed.hand.gliding) {
+      const settled = pressed.settling.then(() => pressed.hand.move(x, y, at));
+      const { outcome } = await turn.until(settled, { hurries: false });
+      if (outcome === "overtaken") return this.#dropPress(pressed);
+      if (this.#pressed !== pressed) return;
+    }
     const { hand, held, moved } = pressed;
     this.#pressed = null;
+    Object.assign(pressed, { x, y });
     if (hand.gliding) {
-      if (await this.#pageAnswers()) await hand.up(x, y, at);
-      else await hand.letGo(x, y);
+      pressed.lifting = this.#pageAnswers().then((answers) =>
+        answers ? hand.up(x, y, at) : hand.letGo(x, y),
+      );
+      await pressed.lifting;
     } else {
       if (moved && held) {
         const { value: slides } = await turn.until(this.#slides(held));
@@ -3540,21 +3594,24 @@ class LiveView {
     await hand.down(x, y);
   }
 
-  async #handMovingTo(cdp, pressed, x, y) {
-    const { hand, held, from, settled } = pressed;
-    const far = Math.hypot(x - from.x, y - from.y) * this.#zoom;
-    if (settled || !held || far < MOUSE_TAKES_OVER_AFTER) return hand;
+  async #settleHand(cdp, pressed, x, y) {
+    if (!pressed.held || !this.#isFar(pressed, x, y)) return;
+    pressed.settling ??= this.#chooseHand(cdp, pressed);
+    await pressed.settling;
+  }
+
+  async #chooseHand(cdp, pressed) {
+    const { held, from, hand: finger } = pressed;
     const byMouse =
       this.#session.touches(this.#page) &&
       (await this.#session.unlessLeaving(held.byMouse, this.#control.limitMs)) === true &&
       (await this.#staysPut(held));
-    if (this.#pressed !== pressed || hand.gliding) return hand;
-    pressed.settled = true;
-    if (!byMouse) return hand;
-    await hand.letGo(x, y);
+    if (!byMouse || this.#pressed !== pressed || finger.gliding) return;
     const mouse = mouseOn(cdp);
-    await mouse.down(from.x, from.y);
-    return mouse;
+    pressed.hand = mouse;
+    this.#lastHand = mouse;
+    pressed.switching = finger.letGo().then(() => mouse.down(from.x, from.y));
+    await pressed.switching;
   }
 
   async #staysPut({ hold, scrolled }) {
@@ -3586,9 +3643,13 @@ class LiveView {
     const scrolled = await frame.evaluate(scrolledBy);
     const offset = { x: -seen.x, y: -seen.y };
     let asDrawn = true;
+    const along = { x: false, y: false };
     for (;;) {
       const point = { x: x - offset.x, y: y - offset.y };
       const element = (await frame.evaluateHandle(elementAt, point)).asElement();
+      const here = await frame.evaluate(scrollsAlong, element);
+      along.x ||= here.x;
+      along.y ||= here.y;
       const inner = await element?.contentFrame();
       if (inner) {
         const corner = await element.evaluate(insideFrame);
@@ -3609,6 +3670,7 @@ class LiveView {
         picker,
         offset,
         byMouse,
+        along,
         scrolled,
         hold: await frame.evaluateHandle(holdPickers, picker),
       };
@@ -3755,6 +3817,11 @@ function takePage(held, run) {
   if (held.displaced.size > DISPLACED_RUNS_LIMIT)
     held.displaced.delete(held.displaced.values().next().value);
   held.run = run;
+}
+
+export function whyPutAway({ unusedMs, awaitsOwner, usedLast, lowOnMemory }) {
+  if (unusedMs > IDLE_TAB_MS && !awaitsOwner) return "idle";
+  return lowOnMemory && !usedLast ? "memory" : null;
 }
 
 const lowOnMemory = () => freemem() / totalmem() < LOW_MEMORY_SHARE;
@@ -3949,12 +4016,17 @@ class BrowserSessions {
         entry.usedAt = now;
         continue;
       }
-      const idle = now - entry.usedAt > IDLE_TAB_MS && !entry.session.awaitsOwner();
-      if (!(idle || lowOnMemory())) continue;
+      const why = whyPutAway({
+        unusedMs: now - entry.usedAt,
+        awaitsOwner: entry.session.awaitsOwner(),
+        usedLast: name === byUse.at(-1)[0],
+        lowOnMemory: lowOnMemory(),
+      });
+      if (!why) continue;
       await this.inTurn({ session: name }, async () => {
         if (entry.session.inUse() || this.#sessions.get(name) !== entry) return;
         this.#sessions.delete(name);
-        trace("tab.closed", { why: idle ? "idle" : "memory" });
+        trace("tab.closed", { why });
         await entry.session.close();
       });
     }

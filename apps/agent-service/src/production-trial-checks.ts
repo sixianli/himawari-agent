@@ -122,7 +122,6 @@ export function trialCheckDescriptors(): readonly RuntimeToolDescriptor[] {
     {
       name: TRIAL_WORK_TOOL,
       capabilityRef: TRIAL_WORK_CAPABILITY_REF,
-      capabilityHandleRef: null,
       alwaysResident: true,
       description: TOOL_TRIAL_WORK.text,
       parameters: { type: "object", properties: {}, additionalProperties: false },
@@ -130,7 +129,6 @@ export function trialCheckDescriptors(): readonly RuntimeToolDescriptor[] {
     {
       name: ACCEPTANCE_REPORT_TOOL,
       capabilityRef: ACCEPTANCE_REPORT_CAPABILITY_REF,
-      capabilityHandleRef: null,
       alwaysResident: true,
       description: TOOL_ACCEPTANCE_REPORT.text,
       parameters: {

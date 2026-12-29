@@ -96,6 +96,29 @@ enum Chat {
         #expect(Chat.shown([old], [first, Chat.run("r1b", for: "old", Chat.broke)]).entries == ["old", "[old:r1b]"])
     }
 
+    private func joined(_ id: String, into job: String, run runId: String) -> ThreadRunSummary {
+        ThreadRunSummary(runId: runId, revision: 2, status: "cancelled", progress: RoundProgress(messageId: id, forMessageId: id, receivedAt: Chat.start, line: .done, receipt: .init(kind: .joined, jobRunId: "r1", jobMessageId: job, heardAt: Chat.start)))
+    }
+
+    @Test("ADR 0418") func onceWordsJoinAJobItsLineAndItsAnswersFollowThemWithoutQuotingTheOldQuestion() {
+        let pink = Chat.message("pink", .owner, run: "r2")
+        let blue = Chat.message("blue", .owner, run: "r3")
+        let working = Chat.run("r1", for: "old", Chat.step("在改配色"))
+        #expect(Chat.shown([old, pink], [working, joined("pink", into: "old", run: "r2")]).entries == ["old", "pink", "[old:r1]"])
+        #expect(Chat.shown([old, pink, blue], [working, joined("pink", into: "old", run: "r2"), joined("blue", into: "old", run: "r3")]).entries == ["old", "pink", "blue", "[old:r1]"])
+        let done = Chat.shown([old, pink, Chat.message("result", .agent, run: "r1")], [Chat.run("r1", for: "old", .done), joined("pink", into: "old", run: "r2")])
+        #expect(done.entries == ["old", "pink", "result"])
+        #expect(done.quotes.isEmpty)
+    }
+
+    @Test("ADR 0418") func wordsThatDidNotJoinLeaveTheJobsLineWhereItWas() {
+        let working = Chat.run("r1", for: "old", Chat.step("在写游戏页面"))
+        let weather = ThreadRunSummary(runId: "r2", revision: 2, status: "completed", progress: RoundProgress(messageId: "mail", forMessageId: "mail", receivedAt: Chat.start, line: .done, receipt: .init(kind: .separate, jobRunId: "r1", jobMessageId: "old")))
+        #expect(Chat.shown([old, mail, Chat.message("sunny", .agent, run: "r2")], [working, weather]).entries == ["old", "[old:r1]", "mail", "sunny"])
+        let late = ThreadRunSummary(runId: "r2", revision: 2, status: "running", progress: RoundProgress(messageId: "mail", forMessageId: "mail", receivedAt: Chat.start, line: Chat.step("在加计分"), receipt: .init(kind: .joined, jobRunId: "r1", jobMessageId: "old", heardAt: Chat.start)))
+        #expect(Chat.shown([old, Chat.message("made", .agent, run: "r1"), mail], [Chat.run("r1", for: "old", .done), late]).entries == ["old", "made", "mail", "[mail:r2]"])
+    }
+
     @Test func aRoundWithoutAQuestionHasNoLineInTheChat() {
         let reminder = Chat.message("tip", .agent, run: "event")
         #expect(Chat.shown([mail, reminder], [Chat.run("event", for: nil, Chat.step("看邮件"))]) == Shown(entries: ["mail", "tip"], quotes: [:]))

@@ -31,12 +31,7 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import {
-  createReferenceAdapterSet,
-  ManualClock,
-  ScriptedWorkerRunPort,
-  testModelEgress,
-} from "@himawari-agent/testing";
+import { createReferenceAdapterSet, ManualClock, testModelEgress } from "@himawari-agent/testing";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
@@ -185,13 +180,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
     );
     const authority = { deploymentId, authorityEpoch: 1, fencingToken: claimed.fencingToken };
     const lease = { leaseId: claimed.lease.id, fencingToken: claimed.fencingToken };
-    const peer = {
-      agentServiceInstanceId: instanceId,
-      agentServiceBootId: `${instanceId}:boot`,
-      workerInstanceId: `execution-worker:${deploymentId}`,
-      workerBootId: `${instanceId}:worker-boot`,
-      ...authority,
-    };
     const externalContent = new ContextExternalContent({
       configuration: { ownerId, agentId },
       state: repository,
@@ -203,8 +191,7 @@ export async function openRestartableService(script: RestartableServiceScript) {
       ...runtimeToolFixture().options,
       ownerId,
       agentId,
-      peer: () => peer,
-      authority: () => ({ ...peer, product: authority, lease }),
+      authority: () => ({ product: authority, lease }),
       artifacts: repository.runPayloadArtifactPort(ownerId, agentId, {
         product: authority,
         lease,
@@ -223,7 +210,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
         state: repository,
         authority: () => lease,
         source,
-        installedCapabilities: { inspect: async () => undefined },
         registry,
         clock,
         ids: adapters.ids,
@@ -282,14 +268,12 @@ export async function openRestartableService(script: RestartableServiceScript) {
       memory: adapters.memory,
       tools,
       ...(script.recovery ? { recovery: script.recovery() } : {}),
-      workers: new ScriptedWorkerRunPort(),
       policy: async () => ({
         modelRef: model.descriptor.ref,
         systemInstructionRef: SYSTEM_REF,
         policyVersion: "restartable-policy",
         policies: [],
         capabilities: [],
-        capabilityHandleRefs: [],
         memoryLimit: 5,
       }),
       clock,

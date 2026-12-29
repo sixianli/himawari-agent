@@ -103,7 +103,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 | 2 | 已做 | `test/integration/automatic-memory-embedding.test.ts`「[ADR-0389] gives every part of a long text its own vector, so what the last part is about is found too」 |  |
 | 3 | 已做 | `test/integration/automatic-memory-embedding.test.ts`「[ADR-0389] embeds the same text once in a round, and finding past conversations uses those vectors」 |  |
 | 4 | 已做 | `test/integration/automatic-memory-embedding.test.ts`「[ADR-0389] stops embedding after three seconds in total and still uses the parts already done」 |  |
-| 5 | 没做 | 三条集成测试和找旧对话的题集已进仓库；还差上线满 3 天后按生产新数据收紧 `ci/prep-time-targets.json` 里后台轮的上限，由写 PR 1585 的线程做 | 2027-01-05 |
+| 5 | 没做 | 三条集成测试和找旧对话的题集已进仓库；差：按生产新数据收紧 `ci/prep-time-targets.json` 里后台轮的上限。2026-12-28 正由“更快开口”的线程连同回答前准备变慢（I-261222-tysi）一起读生产数，读完写回这一行 | 2027-01-12 |
 
 <a id="expected"></a>
 

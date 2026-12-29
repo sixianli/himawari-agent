@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { noLine } from "./browser-proxy.mjs";
 
 const WEB_PAGE = /^https?:/;
 const BROWSER_PROCESS = /^\d+$/;
@@ -139,8 +140,8 @@ export class BrowserPlace {
     return this.#open?.shapes ?? null;
   }
 
-  async renew(host) {
-    await this.#open?.renew(host);
+  async oneLine(host) {
+    return this.#open ? this.#open.oneLine(host) : noLine();
   }
 
   enter(tabs, proxy, request, lost) {

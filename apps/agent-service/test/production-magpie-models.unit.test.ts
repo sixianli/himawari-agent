@@ -4,6 +4,7 @@ import {
   expandConfigurationWithMagpieModels,
   parseMagpieModelList,
   priceTiers,
+  readMagpieQuotas,
 } from "../src/production-magpie-models.js";
 import { resolveConfiguredModelDescriptorSet } from "../src/production-model-composition.js";
 
@@ -482,5 +483,31 @@ describe("Magpie model discovery", () => {
       onDiagnostic: (event) => events.push(event),
     });
     expect(events.map(({ event }) => event)).toContain("magpie-models.primary_missing_from_list");
+  });
+
+  it("[ADR-0414] 带着聊天那把钥匙读 Magpie 留着的额度；反向：主模型不走 Magpie 就不读，读不到就报错，不当成还有额度", async () => {
+    calls.length = 0;
+    const read = (given: unknown, status = 200) =>
+      readMagpieQuotas(given as never, {
+        kept: true,
+        resolveSecret: async () => " key ",
+        fetch: jsonFetch({ quotas: ["kept"] }, status),
+      });
+    expect(await read(configuration())).toEqual({ quotas: ["kept"] });
+    expect(calls).toEqual([
+      { url: "http://127.0.0.1:3425/v1/magpie/quotas?kept=1", authorization: "Bearer key" },
+    ]);
+    await expect(read(configuration(), 503)).rejects.toThrow("MAGPIE_QUOTAS_HTTP_503");
+    calls.length = 0;
+    const direct = configuration() as { modelDescriptors: { provider: string }[] };
+    const elsewhere = {
+      ...direct,
+      modelDescriptors: direct.modelDescriptors.map((descriptor) => ({
+        ...descriptor,
+        provider: "other-provider",
+      })),
+    };
+    expect(await read(elsewhere)).toBeUndefined();
+    expect(calls).toEqual([]);
   });
 });

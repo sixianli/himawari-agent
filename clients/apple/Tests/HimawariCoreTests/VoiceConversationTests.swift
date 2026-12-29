@@ -12,33 +12,65 @@ private final class StagedSound: VoiceCallSpeaker, @unchecked Sendable {
     }
 }
 
+private final class SilentVoice: VoiceSpeech {
+    func sound(saying sentence: String) -> AsyncStream<Data> { AsyncStream { $0.finish() } }
+}
+
 private final class StagedGear: VoiceCallGear, @unchecked Sendable {
     let captured: AsyncStream<VoiceCaptured>
     let news: AsyncStream<VoiceGearNews>
     let sound = StagedSound()
     let microphone: AsyncStream<VoiceCaptured>.Continuation
     let tell: AsyncStream<VoiceGearNews>.Continuation
+    private let neverOpens: Bool
+    private let neverFinishesWords: Bool
+    private let trouble: VoiceCallProblem?
+    private let firstSound: AsyncStream<Void>?
 
-    init() {
+    init(neverOpens: Bool = false, neverFinishesWords: Bool = false, trouble: VoiceCallProblem? = nil, firstSound: AsyncStream<Void>? = nil) {
+        self.trouble = trouble
+        self.firstSound = firstSound
+        self.neverOpens = neverOpens
+        self.neverFinishesWords = neverFinishesWords
         (captured, microphone) = AsyncStream.makeStream(of: VoiceCaptured.self)
         (news, tell) = AsyncStream.makeStream(of: VoiceGearNews.self)
     }
 
     var speaker: VoiceCallSpeaker { sound }
-    func open() async throws {}
+    var speech: VoiceSpeech { SilentVoice() }
+    func mayListen() async -> Bool { true }
+    func open() async throws {
+        if neverOpens { await Self.forever() }
+        if let firstSound { for await _ in firstSound { break } }
+        if let trouble {
+            microphone.yield(.condition(VoiceGearCondition(microphone: "direct-nothing-build-refused--10875", words: "ready")))
+            throw trouble
+        }
+    }
     func settle(throughMs: Int) {}
     func mute(_ muted: Bool) {}
     func levels() -> [Double] { [] }
     func close() async {}
+    func finishWords() async { if neverFinishesWords { await Self.forever() } }
+
+    private static func forever() async {
+        while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) }
+    }
 }
 
 private final class StagedChannel: VoiceCallChannel, @unchecked Sendable {
     private let arrivals: AsyncStream<VoiceCallArrival>
     let server: AsyncStream<VoiceCallArrival>.Continuation
 
-    init() { (arrivals, server) = AsyncStream.makeStream(of: VoiceCallArrival.self) }
+    let frames: AsyncStream<VoiceCallFrame>
+    private let sent: AsyncStream<VoiceCallFrame>.Continuation
 
-    func send(_ frame: VoiceCallFrame) async throws {}
+    init() {
+        (arrivals, server) = AsyncStream.makeStream(of: VoiceCallArrival.self)
+        (frames, sent) = AsyncStream.makeStream(of: VoiceCallFrame.self)
+    }
+
+    func send(_ frame: VoiceCallFrame) async throws { sent.yield(frame) }
     func send(sound: Data) async throws {}
     func receive() async throws -> VoiceCallArrival? {
         for await arrival in arrivals { return arrival }
@@ -91,6 +123,116 @@ final class VoiceConversationTests: XCTestCase {
     func testLosingTheMicrophoneForGoodEndsTheCallAndSaysWhy() async {
         let conversation = await call()
         gear.tell.yield(.lost)
+        await until { !conversation.active }
+        XCTAssertEqual(conversation.notice, .microphoneFailed)
+    }
+
+    private func conversation(gears: [StagedGear], channels: [StagedChannel], patience: VoiceCallPatience = VoiceCallPatience()) -> VoiceConversation {
+        var gears = gears
+        let waiting = AsyncStream<StagedChannel>.makeStream()
+        channels.forEach { waiting.continuation.yield($0) }
+        return VoiceConversation(
+            connect: { _, _ in
+                for await channel in waiting.stream { return channel }
+                throw CancellationError()
+            },
+            usage: { VoiceUsage(spokenSeconds: 0, leftSeconds: nil, usedMicros: 0, creditMicros: 0, usedUp: false, resetsAt: "") },
+            gear: { gears.removeFirst() },
+            patience: patience,
+            lingerSeconds: 0.2
+        )
+    }
+
+    func testTheNextCallConnectsEvenIfTheLastCallNeverFinishesItsWords() async {
+        let channels = [StagedChannel(), StagedChannel()]
+        channels.forEach { $0.server.yield(.news(.state(live: true))) }
+        let conversation = conversation(gears: [StagedGear(neverFinishesWords: true), StagedGear()], channels: channels)
+        for _ in 0 ..< 2 {
+            conversation.start(in: "main")
+            await until { conversation.connection == .live }
+            conversation.hangUp()
+        }
+    }
+
+    func testItIsListeningAsSoonAsTheMicrophoneIsOpenAndSaysWhichVoiceItUses() async {
+        let channel = StagedChannel()
+        let conversation = conversation(gears: [StagedGear()], channels: [channel])
+        conversation.start(in: "main")
+        XCTAssertEqual(conversation.status(working: false, ownerAwaited: false), .opening)
+        await until { conversation.status(working: false, ownerAwaited: false) == .listening }
+        XCTAssertNil(conversation.voiceNote)
+        channel.server.yield(.news(.state(live: true, voice: .phone(why: nil))))
+        await until { conversation.voiceNote == .betterComing }
+        channel.server.yield(.news(.state(live: true, voice: .machine)))
+        await until { conversation.voiceNote == .better }
+        await until { conversation.voiceNote == nil }
+        channel.server.yield(.news(.state(live: true, voice: .phone(why: .credit))))
+        await until { conversation.voiceNote == .phoneNoTime }
+        XCTAssertEqual(conversation.status(working: false, ownerAwaited: false), .listening)
+        conversation.hangUp()
+    }
+
+    func testABetterVoiceIsNotPromisedForever() async {
+        let channel = StagedChannel()
+        let conversation = conversation(gears: [StagedGear()], channels: [channel], patience: VoiceCallPatience(betterVoiceSeconds: 1))
+        conversation.start(in: "main")
+        channel.server.yield(.news(.state(live: true, voice: .phone(why: nil))))
+        await until { conversation.voiceNote == .phone }
+        XCTAssertEqual(conversation.status(working: false, ownerAwaited: false), .listening)
+        conversation.hangUp()
+    }
+
+    func testAMicrophoneThatHandsOverNoSoundIsSaidInTheCallUntilItDoes() async {
+        let conversation = await call()
+        gear.tell.yield(.deaf(true))
+        await until { conversation.voiceNote == .deaf }
+        XCTAssertTrue(conversation.active)
+        gear.tell.yield(.deaf(false))
+        await until { conversation.voiceNote == nil }
+    }
+
+    func testAServerThatNeverAnswersIsSaidToBeOutOfReachInsteadOfListening() async {
+        let conversation = conversation(gears: [StagedGear()], channels: [], patience: VoiceCallPatience(answerSeconds: 1))
+        conversation.start(in: "main")
+        await until { conversation.connection == .live }
+        await until { conversation.status(working: false, ownerAwaited: false) == .reconnecting }
+        conversation.hangUp()
+    }
+
+    func testItDoesNotSayItListensBeforeTheMicrophoneGivesSound() async {
+        let channel = StagedChannel()
+        let sound = AsyncStream<Void>.makeStream()
+        let conversation = conversation(gears: [StagedGear(firstSound: sound.stream)], channels: [channel])
+        conversation.start(in: "main")
+        channel.server.yield(.news(.state(live: true, voice: .phone(why: nil))))
+        await until { conversation.voice == .phone(why: nil) }
+        XCTAssertEqual(conversation.status(working: false, ownerAwaited: false), .opening)
+        XCTAssertNil(conversation.voiceNote)
+        sound.continuation.yield()
+        await until { conversation.status(working: false, ownerAwaited: false) == .listening }
+        XCTAssertEqual(conversation.voiceNote, .betterComing)
+        conversation.hangUp()
+    }
+
+    func testAMicrophoneThatFailsTellsTheServerWhichWayAndWhyBeforeHangingUp() async {
+        for (trouble, name) in [(VoiceCallProblem.microphoneFailed, "failed"), (.microphoneSilent, "silent")] {
+            let channel = StagedChannel()
+            let conversation = conversation(gears: [StagedGear(trouble: trouble)], channels: [channel])
+            conversation.start(in: "main")
+            await until { !conversation.active }
+            XCTAssertEqual(conversation.notice, .microphoneFailed)
+            var last = ""
+            for await frame in channel.frames {
+                if case let .condition(condition) = frame { last = condition.microphone }
+                if case .end = frame { break }
+            }
+            XCTAssertEqual(last, "gone-\(name)-direct-nothing-build-refused--10875")
+        }
+    }
+
+    func testAMicrophoneThatNeverOpensEndsTheCallAndSaysSo() async {
+        let conversation = conversation(gears: [StagedGear(neverOpens: true)], channels: [], patience: VoiceCallPatience(microphoneSeconds: 1))
+        conversation.start(in: "main")
         await until { !conversation.active }
         XCTAssertEqual(conversation.notice, .microphoneFailed)
     }

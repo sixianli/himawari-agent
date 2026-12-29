@@ -3,9 +3,6 @@ import type {
   ApprovalChangeMarker,
   ApprovalRequest,
   ApprovedOnCreation,
-  AttentionDecisionCommit,
-  AttentionDecisionCommitResult,
-  AttentionPolicyState,
   AuditRecord,
   AuthorityFence,
   AutomaticReviewFinish,
@@ -15,17 +12,9 @@ import type {
   BackgroundAdmissionResult,
   BackgroundOccurrenceClaim,
   BackgroundOccurrenceSettlement,
-  CapabilityExecutionHandle,
-  CapabilityRegistryRecord,
-  CapabilityRegistryRegistration,
-  CapabilityRegistryUpgrade,
   ConsumeGrantInput,
-  DeliveryClaim,
-  DeliveryRequest,
-  DeliverySettlement,
   GovernanceMutationReceipt,
   GovernedApprovalRequest,
-  GovernedCapabilityExecutionHandle,
   GovernedGrantRecord,
   GrantRecord,
   PayloadRecord,
@@ -85,7 +74,6 @@ import {
 } from "./sqlite-authorization-reservations.ts";
 import { SqliteAutomaticActionReview } from "./sqlite-automatic-action-review.ts";
 import { SqliteCacheKeepaliveOperations } from "./sqlite-cache-keepalive-operations.ts";
-import { SqliteCapabilityInvocationOperations } from "./sqlite-capability-invocation-operations.ts";
 import { SqliteChatAppOperations } from "./sqlite-chat-app-operations.ts";
 import { SqliteConversationTurnOperations } from "./sqlite-conversation-turn-operations.ts";
 import { SqliteCorrectionReviewOperations } from "./sqlite-correction-review-operations.ts";
@@ -103,7 +91,6 @@ import { SqliteMcpMemorySyncOperations } from "./sqlite-mcp-memory-sync-operatio
 import { SqliteMcpOAuthOperations } from "./sqlite-mcp-oauth-operations.ts";
 import { SqliteMemoryBasisOperations } from "./sqlite-memory-basis-operations.ts";
 import { SqliteMemoryBookOperations } from "./sqlite-memory-book-operations.ts";
-import { SqliteMemoryCaptureBacklogOperations } from "./sqlite-memory-capture-backlog-operations.ts";
 import { SqliteMemoryChangeBatchOperations } from "./sqlite-memory-change-batch-operations.ts";
 import { SqliteMemoryCheckupOperations } from "./sqlite-memory-checkup-operations.ts";
 import { SqliteMemoryOperations, type SqliteVectorEngine } from "./sqlite-memory-operations.ts";
@@ -132,7 +119,6 @@ import {
 import { SqliteProjectGithubOperations } from "./sqlite-project-github-operations.ts";
 import { SqliteProjectOperations } from "./sqlite-project-operations.ts";
 import { SqliteRealEvalOperations } from "./sqlite-real-eval-operations.ts";
-import { SqliteReviewPrereviewOperations } from "./sqlite-review-prereview-operations.ts";
 import { SqliteRunCheckpointOperations } from "./sqlite-run-checkpoint-operations.ts";
 import { SqliteRunDispatchOperations } from "./sqlite-run-dispatch-operations.ts";
 import { SqliteRunLifecycleOperations } from "./sqlite-run-lifecycle-operations.ts";
@@ -141,6 +127,8 @@ import { SqliteRunObservationOperations } from "./sqlite-run-observation-operati
 import { SqliteRunPayloadArtifactOperations } from "./sqlite-run-payload-artifact-operations.ts";
 import { SqliteSensitiveInterceptionOperations } from "./sqlite-sensitive-interception-operations.ts";
 import { SqliteSkillTrialOperations } from "./sqlite-skill-trial-operations.ts";
+import { SqliteSoulOperations } from "./sqlite-soul-operations.ts";
+import { SqliteStepResultOperations } from "./sqlite-step-result-operations.ts";
 import { SqliteSubthreadOperations } from "./sqlite-subthread-operations.ts";
 import { SqliteThreadArtifactOperations } from "./sqlite-thread-artifact-operations.ts";
 import { SqliteThreadOperations } from "./sqlite-thread-operations.ts";
@@ -168,8 +156,6 @@ export interface SqliteStartupRecovery {
   readonly recoveredExpiredClaimIds: readonly string[];
   readonly unfinishedRunKeys: readonly string[];
   readonly pendingApprovalRequestIds: readonly string[];
-  readonly recoveredDeliveryRequestIds: readonly string[];
-  readonly pendingDeliveryRequestIds: readonly string[];
   readonly pendingDeletionIds: readonly string[];
   readonly retryableJobOccurrenceIds: readonly string[];
   readonly expiredWorkLeaseOccurrenceIds: readonly string[];
@@ -335,22 +321,6 @@ function grantStatus(record: GrantRecord): "active" | "revoked" | "expired" | "c
   return "active";
 }
 
-function capabilityStatus(
-  lifecycle: CapabilityRegistryRecord["lifecycle"],
-):
-  | "discovered"
-  | "installation_proposed"
-  | "installation_approved"
-  | "active"
-  | "disabled"
-  | "uninstalled" {
-  if (lifecycle === "update_proposed") return "installation_proposed";
-  if (lifecycle === "update_approved") return "installation_approved";
-  if (lifecycle === "review_required") return "discovered";
-  if (lifecycle === "revoked") return "disabled";
-  return lifecycle;
-}
-
 export function isProcessRecordWrite(operation: string, payload: unknown): boolean {
   if (operation === "trace.append" || operation === "trace.appendNext") return true;
   return (
@@ -432,7 +402,6 @@ export class SqliteDurableOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
   private readonly assertDiskHeadroom: () => void;
-  private readonly capabilityInvocations: SqliteCapabilityInvocationOperations;
   private readonly memory: SqliteMemoryOperations;
   private readonly conversationTurns: SqliteConversationTurnOperations;
   private readonly memoryBasis: SqliteMemoryBasisOperations;
@@ -449,14 +418,13 @@ export class SqliteDurableOperations {
   private readonly projects: SqliteProjectOperations;
   private readonly projectGithub: SqliteProjectGithubOperations;
   private readonly skillTrials: SqliteSkillTrialOperations;
+  private readonly soul: SqliteSoulOperations;
   private readonly subthreads: SqliteSubthreadOperations;
   private readonly acceptance: SqliteAcceptanceOperations;
   private readonly trials: SqliteTrialOperations;
   private readonly correctionReview: SqliteCorrectionReviewOperations;
-  private readonly memoryCaptureBacklog: SqliteMemoryCaptureBacklogOperations;
   private readonly memoryCheckup: SqliteMemoryCheckupOperations;
   private readonly memoryChangeBatch: SqliteMemoryChangeBatchOperations;
-  private readonly reviewPrereview: SqliteReviewPrereviewOperations;
   private readonly externalMemoryProposals: SqliteExternalMemoryProposalOperations;
   private readonly mcpConnections: SqliteMcpConnectionOperations;
   private readonly mcpOAuth: SqliteMcpOAuthOperations;
@@ -489,6 +457,7 @@ export class SqliteDurableOperations {
   private readonly perception: SqlitePerceptionOperations;
   private readonly threadArtifacts: SqliteThreadArtifactOperations;
   private readonly fileLabels: SqliteFileLabelOperations;
+  private readonly stepResults: SqliteStepResultOperations;
   private readonly threadPromptBundles: SqliteThreadPromptBundleOperations;
   private readonly sensitiveInterceptions: SqliteSensitiveInterceptionOperations;
   private readonly memoryBook: SqliteMemoryBookOperations;
@@ -536,13 +505,6 @@ export class SqliteDurableOperations {
         this.consumeGrant(input, reservationId);
       },
     );
-    this.capabilityInvocations = new SqliteCapabilityInvocationOperations(
-      database,
-      fail,
-      assertDiskHeadroom,
-      this.runPayloadArtifacts,
-      (handle, invocation, now) => this.authorizationReservations.commit(handle, invocation, now),
-    );
     this.modelBudget = new SqliteModelBudgetOperations(database, fail, assertDiskHeadroom);
     this.modelInvocations = new SqliteModelInvocationOperations(
       database,
@@ -564,6 +526,7 @@ export class SqliteDurableOperations {
     this.ownerSkills = new SqliteOwnerSkillOperations(database, fail, assertDiskHeadroom);
     this.trials = new SqliteTrialOperations(database, fail, assertDiskHeadroom);
     this.skillTrials = new SqliteSkillTrialOperations(database, fail, assertDiskHeadroom);
+    this.soul = new SqliteSoulOperations(database, fail, assertDiskHeadroom);
     this.mainThreadReviews = new SqliteMainThreadReviewOperations(
       database,
       fail,
@@ -583,18 +546,12 @@ export class SqliteDurableOperations {
       fail,
       assertDiskHeadroom,
     );
-    this.memoryCaptureBacklog = new SqliteMemoryCaptureBacklogOperations(
-      database,
-      fail,
-      assertDiskHeadroom,
-    );
     this.memoryCheckup = new SqliteMemoryCheckupOperations(database, fail, assertDiskHeadroom);
     this.memoryChangeBatch = new SqliteMemoryChangeBatchOperations(
       database,
       fail,
       assertDiskHeadroom,
     );
-    this.reviewPrereview = new SqliteReviewPrereviewOperations(database, fail, assertDiskHeadroom);
     this.externalMemoryProposals = new SqliteExternalMemoryProposalOperations(
       database,
       fail,
@@ -656,6 +613,7 @@ export class SqliteDurableOperations {
     this.perception = new SqlitePerceptionOperations(database, fail, assertDiskHeadroom);
     this.threadArtifacts = new SqliteThreadArtifactOperations(database, fail, assertDiskHeadroom);
     this.fileLabels = new SqliteFileLabelOperations(database, fail, assertDiskHeadroom);
+    this.stepResults = new SqliteStepResultOperations(database, fail, assertDiskHeadroom);
     this.threadPromptBundles = new SqliteThreadPromptBundleOperations(
       database,
       fail,
@@ -782,12 +740,6 @@ export class SqliteDurableOperations {
     if (operation.startsWith("thread.")) {
       return this.thread.execute(operation, payload);
     }
-    if (
-      operation.startsWith("capabilityInvocation.") ||
-      operation.startsWith("capabilityInvocationResult.")
-    ) {
-      return this.capabilityInvocations.execute(operation, payload);
-    }
     if (operation.startsWith("modelBudget.")) {
       return this.modelBudget.execute(operation, payload);
     }
@@ -807,14 +759,10 @@ export class SqliteDurableOperations {
     if (operation.startsWith("memoryBasis.")) return this.memoryBasis.execute(operation, payload);
     if (operation.startsWith("memoryReminder."))
       return this.memoryReminders.execute(operation, payload);
-    if (operation.startsWith("memoryCaptureBacklog."))
-      return this.memoryCaptureBacklog.execute(operation, payload);
     if (operation.startsWith("memoryCheckup."))
       return this.memoryCheckup.execute(operation, payload);
     if (operation.startsWith("memoryChangeBatch."))
       return this.memoryChangeBatch.execute(operation, payload);
-    if (operation.startsWith("reviewPrereview."))
-      return this.reviewPrereview.execute(operation, payload);
     if (operation.startsWith("externalMemoryProposal."))
       return this.externalMemoryProposals.execute(operation, payload);
     if (operation.startsWith("mcpConnection."))
@@ -841,6 +789,7 @@ export class SqliteDurableOperations {
     if (operation.startsWith("phoneCalls.")) return this.phoneCalls.execute(operation, payload);
     if (operation.startsWith("trial.")) return this.trials.execute(operation, payload);
     if (operation.startsWith("skillTrial.")) return this.skillTrials.execute(operation, payload);
+    if (operation.startsWith("soul.")) return this.soul.execute(operation, payload);
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
     if (operation.startsWith("owed.")) return this.owed.execute(operation, payload);
@@ -885,6 +834,7 @@ export class SqliteDurableOperations {
       return this.deviceActions.execute(operation, payload);
     if (operation.startsWith("perception.")) return this.perception.execute(operation, payload);
     if (operation.startsWith("fileLabel.")) return this.fileLabels.execute(operation, payload);
+    if (operation.startsWith("stepResult.")) return this.stepResults.execute(operation, payload);
     if (operation.startsWith("threadArtifact."))
       return this.threadArtifacts.execute(operation, payload);
     if (operation.startsWith("threadPromptBundle."))
@@ -1036,86 +986,6 @@ export class SqliteDurableOperations {
         return this.completeGovernanceMutationReceipt(
           payload as { receipt: GovernanceMutationReceipt; expectedRevision: number },
         );
-      case "capability.create":
-        return this.createCapability(
-          payload as { ownerId: string; agentId: string; record: CapabilityRegistryRecord },
-        );
-      case "capability.get":
-        return this.getCapability(
-          payload as { ownerId: string; agentId: string; capabilityRef: string },
-        );
-      case "capability.list":
-        return this.listCapabilities(payload as { ownerId: string; agentId: string });
-      case "capability.save":
-        return this.saveCapability(
-          payload as {
-            ownerId: string;
-            agentId: string;
-            record: CapabilityRegistryRecord;
-            expectedRevision: number;
-          },
-        );
-      case "capability.listScheduledJobRefs":
-        return this.listCapabilityScheduledJobRefs(
-          payload as { ownerId: string; agentId: string; capabilityRef: string },
-        );
-      case "capability.invalidateAuthority":
-        return this.invalidateCapabilityAuthority(
-          payload as {
-            ownerId: string;
-            agentId: string;
-            record: CapabilityRegistryRecord;
-            expectedRevision: number;
-            revokedAt: string;
-          },
-        );
-      case "capability.switchVersion":
-        return this.switchCapabilityVersion(
-          payload as {
-            ownerId: string;
-            agentId: string;
-            record: CapabilityRegistryRecord;
-            expectedRevision: number;
-            switchedAt: string;
-          },
-        );
-      case "capability.applyUpgrades":
-        return this.applyCapabilityUpgrades(
-          payload as {
-            ownerId: string;
-            agentId: string;
-            upgrades: readonly CapabilityRegistryUpgrade[];
-            upgradedAt: string;
-            registrations?: readonly CapabilityRegistryRegistration[];
-          },
-        );
-      case "capability.createHandle":
-        return this.createCapabilityHandle(
-          (payload as { handle: CapabilityExecutionHandle }).handle,
-          (payload as { options?: { authorizationReservationId: string } }).options,
-        );
-      case "capability.listRunHandles":
-        return this.listRunCapabilityHandles(
-          payload as { ownerId: string; agentId: string; runId: string; at: string },
-        );
-      case "capability.getHandle":
-        return this.getCapabilityHandle(
-          payload as { ownerId: string; agentId: string; handleRef: string },
-        );
-      case "capability.revokeHandle":
-        return this.revokeCapabilityHandle(
-          payload as { ownerId: string; agentId: string; handleRef: string; revokedAt: string },
-        );
-      case "capability.consumeHandle":
-        return this.consumeCapabilityHandle(payload);
-      case "capability.revokeHandles":
-        return this.revokeCapabilityHandles(
-          payload as { ownerId: string; agentId: string; capabilityRef: string; revokedAt: string },
-        );
-      case "capability.endRunHandles":
-        return this.endRunCapabilityHandles(
-          payload as { ownerId: string; agentId: string; runId: string; endedAt: string },
-        );
       case "scheduler.read":
         return this.readJob((payload as { jobId: string }).jobId);
       case "scheduler.upsert":
@@ -1150,18 +1020,6 @@ export class SqliteDurableOperations {
         return this.listRecoverableOccurrences(
           payload as { ownerId: string; agentId: string; now: string; limit: number },
         );
-      case "attention.readPolicy":
-        return this.readAttentionPolicy(payload as { ownerId: string; agentId: string });
-      case "attention.commitDecision":
-        return this.commitAttentionDecision((payload as { input: AttentionDecisionCommit }).input);
-      case "attention.readDelivery":
-        return this.readDelivery((payload as { requestId: string }).requestId);
-      case "attention.claimDelivery":
-        return this.claimDelivery(
-          payload as { requestId: string; clientId: string; claimedAt: string },
-        );
-      case "attention.settleDelivery":
-        return this.settleDelivery((payload as { input: DeliverySettlement }).input);
       case "deletion.create":
         return this.createDeletion((payload as { record: SessionDeletionRecord }).record);
       case "deletion.get":
@@ -1325,27 +1183,6 @@ export class SqliteDurableOperations {
           WHERE publication_state = 'claimed' AND claim_expires_at <= ?`,
       )
       .run(now);
-    const recoveredDeliveries = this.database
-      .prepare("SELECT id FROM inbox_deliveries WHERE status = 'delivering' ORDER BY id")
-      .all() as Array<{ readonly id: string }>;
-    for (const { id } of recoveredDeliveries) {
-      const current = this.readDelivery(id);
-      if (!current) continue;
-      const recovered: DeliveryRequest = {
-        ...current,
-        revision: current.revision + 1,
-        status: "pending",
-        assignedClientId: null,
-        lastErrorCode: "PROCESS_RESTARTED",
-        updatedAt: now,
-      };
-      this.database
-        .prepare(
-          `UPDATE inbox_deliveries SET revision = ?, status = 'pending', updated_at = ?,
-              record_json = ? WHERE id = ?`,
-        )
-        .run(recovered.revision, now, JSON.stringify(recovered), id);
-    }
     return {
       pendingEventIds: this.idList(
         "SELECT id FROM reliable_events WHERE published_at IS NULL ORDER BY occurred_at, id",
@@ -1354,10 +1191,6 @@ export class SqliteDurableOperations {
       unfinishedRunKeys: this.unfinishedRunKeys(),
       pendingApprovalRequestIds: this.idList(
         "SELECT id FROM approval_requests WHERE status = 'pending' ORDER BY requested_at, id",
-      ),
-      recoveredDeliveryRequestIds: recoveredDeliveries.map(({ id }) => id),
-      pendingDeliveryRequestIds: this.idList(
-        "SELECT id FROM inbox_deliveries WHERE status = 'pending' ORDER BY created_at, id",
       ),
       pendingDeletionIds: this.idList(
         "SELECT id FROM deletion_tombstones WHERE status IN ('pending', 'incomplete') ORDER BY requested_at, id",
@@ -1487,10 +1320,6 @@ export class SqliteDurableOperations {
       unfinishedRunKeys: this.unfinishedRunKeys(),
       pendingApprovalRequestIds: this.idList(
         "SELECT id FROM approval_requests WHERE status = 'pending' ORDER BY requested_at, id",
-      ),
-      recoveredDeliveryRequestIds: [],
-      pendingDeliveryRequestIds: this.idList(
-        "SELECT id FROM inbox_deliveries WHERE status = 'pending' ORDER BY created_at, id",
       ),
       pendingDeletionIds: this.idList(
         "SELECT id FROM deletion_tombstones WHERE status IN ('pending', 'incomplete') ORDER BY requested_at, id",
@@ -2712,500 +2541,6 @@ export class SqliteDurableOperations {
       );
   }
 
-  private createCapability(input: {
-    ownerId: string;
-    agentId: string;
-    record: CapabilityRegistryRecord;
-  }): CapabilityRegistryRecord {
-    this.assertDiskHeadroom();
-    if (this.getCapability({ ...input, capabilityRef: input.record.ref })) {
-      this.fail("PORT_DUPLICATE", `Capability ${input.record.ref} already exists`);
-    }
-    const declarationRef = `metadata:capability-declaration:${input.record.ref}`;
-    this.ensureMetadataPayload(
-      input.ownerId,
-      input.agentId,
-      declarationRef,
-      input.record.discoveredAt,
-    );
-    this.database
-      .prepare(
-        `INSERT INTO capability_declarations (
-          id, owner_id, agent_id, revision, version, integrity, status,
-          declaration_ref, record_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        input.record.ref,
-        input.ownerId,
-        input.agentId,
-        input.record.revision,
-        input.record.declaration.version,
-        input.record.declaration.integrity,
-        capabilityStatus(input.record.lifecycle),
-        declarationRef,
-        JSON.stringify(input.record),
-      );
-    return input.record;
-  }
-
-  private getCapability(input: {
-    ownerId: string;
-    agentId: string;
-    capabilityRef: string;
-  }): CapabilityRegistryRecord | undefined {
-    return parseRecord<CapabilityRegistryRecord>(
-      this.database
-        .prepare(
-          `SELECT record_json AS recordJson FROM capability_declarations
-          WHERE id = ? AND owner_id = ? AND agent_id = ?`,
-        )
-        .get(input.capabilityRef, input.ownerId, input.agentId) as JsonRow | undefined,
-    );
-  }
-
-  private listCapabilities(input: {
-    ownerId: string;
-    agentId: string;
-  }): readonly CapabilityRegistryRecord[] {
-    return parseRecords<CapabilityRegistryRecord>(
-      this.database
-        .prepare(
-          `SELECT record_json AS recordJson FROM capability_declarations
-          WHERE owner_id = ? AND agent_id = ? ORDER BY id`,
-        )
-        .all(input.ownerId, input.agentId) as JsonRow[],
-    );
-  }
-
-  private saveCapability(input: {
-    ownerId: string;
-    agentId: string;
-    record: CapabilityRegistryRecord;
-    expectedRevision: number;
-  }): CapabilityRegistryRecord {
-    this.assertDiskHeadroom();
-    const current = this.getCapability({ ...input, capabilityRef: input.record.ref });
-    if (!current) this.fail("PORT_NOT_FOUND", `Capability ${input.record.ref} not found`);
-    if (
-      current.revision !== input.expectedRevision ||
-      input.record.revision !== input.expectedRevision + 1
-    ) {
-      this.fail("PORT_CONFLICT", `Capability ${input.record.ref} has a stale revision`);
-    }
-    this.database
-      .prepare(
-        `UPDATE capability_declarations SET revision = ?, version = ?, integrity = ?,
-          status = ?, record_json = ? WHERE id = ? AND owner_id = ? AND agent_id = ?`,
-      )
-      .run(
-        input.record.revision,
-        input.record.declaration.version,
-        input.record.declaration.integrity,
-        capabilityStatus(input.record.lifecycle),
-        JSON.stringify(input.record),
-        input.record.ref,
-        input.ownerId,
-        input.agentId,
-      );
-    return input.record;
-  }
-
-  private createCapabilityHandle(
-    handle: CapabilityExecutionHandle,
-    options?: { authorizationReservationId: string },
-  ): CapabilityExecutionHandle {
-    this.assertDiskHeadroom();
-    return this.database
-      .transaction(() => {
-        if (options) {
-          const existing = this.authorizationReservations.bind(
-            options.authorizationReservationId,
-            handle,
-          );
-          if (existing) return existing;
-        }
-        this.assertRunScope(handle.runId, handle.ownerId, handle.agentId);
-        if (
-          !this.database
-            .prepare(
-              `SELECT 1 FROM capability_declarations
-          WHERE id = ? AND owner_id = ? AND agent_id = ?`,
-            )
-            .get(handle.capabilityRef, handle.ownerId, handle.agentId)
-        ) {
-          this.fail(
-            "PORT_INVALID_OPERATION",
-            `Capability ${handle.capabilityRef} is outside the Handle scope`,
-          );
-        }
-        if (
-          this.database.prepare("SELECT 1 FROM capability_handles WHERE id = ?").get(handle.ref)
-        ) {
-          this.fail("PORT_DUPLICATE", `Capability handle ${handle.ref} already exists`);
-        }
-        this.database
-          .prepare(
-            `INSERT INTO capability_handles (
-          id, capability_id, run_id, authorization_ref, status, expires_at, revoked_at, record_json
-        ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`,
-          )
-          .run(
-            handle.ref,
-            handle.capabilityRef,
-            handle.runId,
-            handle.authorization.ref,
-            handle.expiresAt,
-            handle.revokedAt,
-            JSON.stringify(handle),
-          );
-        if (options)
-          this.authorizationReservations.bound(options.authorizationReservationId, handle.ref);
-        return handle;
-      })
-      .immediate();
-  }
-
-  private invalidateCapabilityAuthority(input: {
-    ownerId: string;
-    agentId: string;
-    record: CapabilityRegistryRecord;
-    expectedRevision: number;
-    revokedAt: string;
-  }): CapabilityRegistryRecord {
-    const transaction = this.database.transaction(() => {
-      this.revokeCapabilityHandlesCore({
-        ownerId: input.ownerId,
-        agentId: input.agentId,
-        capabilityRef: input.record.ref,
-        revokedAt: input.revokedAt,
-      });
-      const jobs = this.database
-        .prepare(
-          `SELECT id, revision, record_json AS recordJson FROM scheduled_jobs
-          WHERE owner_id = ? AND agent_id = ? AND status != 'revoked'
-            AND json_extract(record_json, '$.capabilityRef') = ?`,
-        )
-        .all(input.ownerId, input.agentId, input.record.ref) as Array<{
-        id: string;
-        revision: number;
-        recordJson: string;
-      }>;
-      const lifecycle = input.record.lifecycle;
-      const saved = this.saveCapability({
-        ...input,
-        record: {
-          ...input.record,
-          lastInvalidation:
-            lifecycle === "disabled"
-              ? {
-                  lifecycle,
-                  cancelledScheduledJobs: jobs.length,
-                  occurredAt: input.revokedAt,
-                }
-              : (input.record.lastInvalidation ?? null),
-        },
-      });
-      for (const job of jobs) {
-        const record = JSON.parse(job.recordJson) as Record<string, unknown>;
-        this.database
-          .prepare(
-            `UPDATE scheduled_jobs SET status = 'revoked', revision = revision + 1,
-              next_occurrence_at = NULL, record_json = ? WHERE id = ? AND revision = ?`,
-          )
-          .run(
-            JSON.stringify({
-              ...record,
-              revision: job.revision + 1,
-              status: "cancelled",
-              revokedAt: input.revokedAt,
-              nextRunAt: null,
-            }),
-            job.id,
-            job.revision,
-          );
-      }
-      return saved;
-    });
-    return transaction.immediate();
-  }
-
-  private listCapabilityScheduledJobRefs(input: {
-    ownerId: string;
-    agentId: string;
-    capabilityRef: string;
-  }): readonly string[] {
-    return (
-      this.database
-        .prepare(
-          `SELECT id FROM scheduled_jobs
-          WHERE owner_id = ? AND agent_id = ? AND status != 'revoked'
-            AND json_extract(record_json, '$.capabilityRef') = ? ORDER BY id`,
-        )
-        .all(input.ownerId, input.agentId, input.capabilityRef) as Array<{ id: string }>
-    ).map(({ id }) => id);
-  }
-
-  private switchCapabilityVersion(input: {
-    ownerId: string;
-    agentId: string;
-    record: CapabilityRegistryRecord;
-    expectedRevision: number;
-    switchedAt: string;
-  }): CapabilityRegistryRecord {
-    const transaction = this.database.transaction(() => {
-      const saved = this.saveCapability(input);
-      this.revokeCapabilityHandlesCore({
-        ownerId: input.ownerId,
-        agentId: input.agentId,
-        capabilityRef: input.record.ref,
-        revokedAt: input.switchedAt,
-      });
-      return saved;
-    });
-    return transaction.immediate();
-  }
-
-  private applyCapabilityUpgrades(input: {
-    ownerId: string;
-    agentId: string;
-    upgrades: readonly CapabilityRegistryUpgrade[];
-    upgradedAt: string;
-    registrations?: readonly CapabilityRegistryRegistration[];
-  }): readonly CapabilityRegistryRecord[] {
-    const transaction = this.database.transaction(() => [
-      ...input.upgrades.map((upgrade) => {
-        if (
-          upgrade.audit.ownerId !== input.ownerId ||
-          upgrade.audit.agentId !== input.agentId ||
-          upgrade.audit.targetRef !== upgrade.record.ref
-        ) {
-          this.fail(
-            "PORT_INVALID_OPERATION",
-            `Capability upgrade audit for ${upgrade.record.ref} is outside its scope`,
-          );
-        }
-        const saved = this.saveCapability({
-          ownerId: input.ownerId,
-          agentId: input.agentId,
-          record: upgrade.record,
-          expectedRevision: upgrade.expectedRevision,
-        });
-        this.revokeCapabilityHandlesCore({
-          ownerId: input.ownerId,
-          agentId: input.agentId,
-          capabilityRef: upgrade.record.ref,
-          revokedAt: input.upgradedAt,
-        });
-        this.appendAudit(upgrade.audit);
-        return saved;
-      }),
-      ...(input.registrations ?? []).map((registration) => {
-        if (
-          registration.audit.ownerId !== input.ownerId ||
-          registration.audit.agentId !== input.agentId ||
-          registration.audit.targetRef !== registration.record.ref
-        ) {
-          this.fail(
-            "PORT_INVALID_OPERATION",
-            `Capability registration audit for ${registration.record.ref} is outside its scope`,
-          );
-        }
-        const created = this.createCapability({
-          ownerId: input.ownerId,
-          agentId: input.agentId,
-          record: registration.record,
-        });
-        this.appendAudit(registration.audit);
-        return created;
-      }),
-    ]);
-    return transaction.immediate();
-  }
-
-  private listRunCapabilityHandles(input: {
-    ownerId: string;
-    agentId: string;
-    runId: string;
-    at: string;
-  }): readonly CapabilityExecutionHandle[] {
-    this.assertRunScope(input.runId, input.ownerId, input.agentId);
-    if (!Number.isFinite(Date.parse(input.at)))
-      return this.fail("PORT_INVALID_OPERATION", "Invalid handle lookup time");
-    const deployment = this.database
-      .prepare(`SELECT fencing_token AS fencingToken FROM deployments
-      WHERE owner_id = ? AND agent_id = ? AND status = 'active'`)
-      .get(input.ownerId, input.agentId) as { fencingToken: number } | undefined;
-    if (!deployment) return [];
-    const rows = this.database
-      .prepare(`SELECT h.id FROM capability_handles h
-      JOIN capability_declarations c ON c.id = h.capability_id
-      WHERE c.owner_id = ? AND c.agent_id = ? AND h.run_id = ?
-      AND json_extract(c.record_json, '$.lifecycle') IN ('active', 'update_proposed', 'update_approved')
-      ORDER BY h.id`)
-      .all(input.ownerId, input.agentId, input.runId) as { id: string }[];
-    return rows.flatMap(({ id }) => {
-      const handle = this.getCapabilityHandle({ ...input, handleRef: id });
-      if (
-        !handle ||
-        handle.ownerId !== input.ownerId ||
-        handle.agentId !== input.agentId ||
-        handle.runId !== input.runId ||
-        handle.revokedAt !== null ||
-        !("handleVersion" in handle) ||
-        handle.handleVersion !== "capability-handle.v2" ||
-        !Number.isFinite(Date.parse(handle.expiresAt)) ||
-        !Number.isFinite(Date.parse(handle.issuedAt)) ||
-        Date.parse(handle.issuedAt) > Date.parse(input.at) ||
-        Date.parse(handle.expiresAt) <= Date.parse(input.at)
-      )
-        return [];
-      const governed = handle as GovernedCapabilityExecutionHandle;
-      const capability = this.getCapability({ ...input, capabilityRef: handle.capabilityRef });
-      if (
-        governed.workerEndedAt !== null ||
-        governed.authorityFence !== deployment.fencingToken ||
-        !capability ||
-        capability.declaration.version !== handle.capabilityVersion
-      )
-        return [];
-      return [handle];
-    });
-  }
-
-  private getCapabilityHandle(input: {
-    ownerId: string;
-    agentId: string;
-    handleRef: string;
-  }): CapabilityExecutionHandle | undefined {
-    return parseRecord<CapabilityExecutionHandle>(
-      this.database
-        .prepare(
-          `SELECT capability_handles.record_json AS recordJson
-          FROM capability_handles
-          JOIN capability_declarations ON capability_declarations.id = capability_handles.capability_id
-          WHERE capability_handles.id = ? AND capability_declarations.owner_id = ?
-            AND capability_declarations.agent_id = ?`,
-        )
-        .get(input.handleRef, input.ownerId, input.agentId) as JsonRow | undefined,
-    );
-  }
-
-  private revokeCapabilityHandle(input: {
-    ownerId: string;
-    agentId: string;
-    handleRef: string;
-    revokedAt: string;
-  }): CapabilityExecutionHandle {
-    this.assertDiskHeadroom();
-    return this.database
-      .transaction(() => {
-        const current = this.getCapabilityHandle(input);
-        if (!current) this.fail("PORT_NOT_FOUND", `Capability handle ${input.handleRef} not found`);
-        if (current.revokedAt !== null) {
-          this.authorizationReservations.releaseUnusedHandle(current.ref, input.revokedAt);
-          return current;
-        }
-        const revoked = { ...current, revokedAt: input.revokedAt };
-        this.database
-          .prepare(
-            "UPDATE capability_handles SET status = 'revoked', revoked_at = ?, record_json = ? WHERE id = ?",
-          )
-          .run(input.revokedAt, JSON.stringify(revoked), input.handleRef);
-        this.authorizationReservations.releaseUnusedHandle(current.ref, input.revokedAt);
-        const result = this.getCapabilityHandle(input);
-        if (!result) this.fail("PORT_NOT_FOUND", "Revoked Handle disappeared");
-        return result;
-      })
-      .immediate();
-  }
-
-  private consumeCapabilityHandle(_input: unknown): never {
-    return this.fail(
-      "PORT_NOT_AUTHORITATIVE",
-      "Direct Capability Handle consumption is retired; use the scoped invocation receipt port",
-    );
-  }
-
-  private revokeCapabilityHandles(input: {
-    ownerId: string;
-    agentId: string;
-    capabilityRef: string;
-    revokedAt: string;
-  }): number {
-    this.assertDiskHeadroom();
-    const transaction = this.database.transaction(() => this.revokeCapabilityHandlesCore(input));
-    return transaction.immediate();
-  }
-
-  private endRunCapabilityHandles(input: {
-    ownerId: string;
-    agentId: string;
-    runId: string;
-    endedAt: string;
-  }): number {
-    this.assertDiskHeadroom();
-    const transaction = this.database.transaction(() => {
-      const rows = this.database
-        .prepare(
-          `SELECT capability_handles.record_json AS recordJson
-          FROM capability_handles JOIN capability_declarations
-            ON capability_declarations.id = capability_handles.capability_id
-          WHERE capability_handles.run_id = ? AND capability_declarations.owner_id = ?
-            AND capability_declarations.agent_id = ? AND capability_handles.status = 'active'`,
-        )
-        .all(input.runId, input.ownerId, input.agentId) as JsonRow[];
-      for (const row of rows) {
-        const current = parseRecord<GovernedCapabilityExecutionHandle>(row);
-        if (!current || current.workerEndedAt !== null) continue;
-        const ended: GovernedCapabilityExecutionHandle = {
-          ...current,
-          revision: current.revision + 1,
-          workerEndedAt: input.endedAt,
-        };
-        this.database
-          .prepare("UPDATE capability_handles SET status = 'revoked', record_json = ? WHERE id = ?")
-          .run(JSON.stringify(ended), current.ref);
-      }
-      this.authorizationReservations.releaseRun(
-        input.ownerId,
-        input.agentId,
-        input.runId,
-        input.endedAt,
-      );
-      return rows.length;
-    });
-    return transaction.immediate();
-  }
-
-  private revokeCapabilityHandlesCore(input: {
-    ownerId: string;
-    agentId: string;
-    capabilityRef: string;
-    revokedAt: string;
-  }): number {
-    const rows = this.database
-      .prepare(
-        `SELECT capability_handles.record_json AS recordJson
-       FROM capability_handles JOIN capability_declarations
-       ON capability_declarations.id = capability_handles.capability_id
-       WHERE capability_handles.capability_id = ? AND capability_declarations.owner_id = ?
-       AND capability_declarations.agent_id = ? AND capability_handles.status = 'active'`,
-      )
-      .all(input.capabilityRef, input.ownerId, input.agentId) as JsonRow[];
-    for (const row of rows) {
-      const current = parseRecord<CapabilityExecutionHandle>(row);
-      if (!current || current.revokedAt !== null) continue;
-      const revoked = { ...current, revokedAt: input.revokedAt };
-      this.database
-        .prepare(
-          "UPDATE capability_handles SET status = 'revoked', revoked_at = ?, record_json = ? WHERE id = ?",
-        )
-        .run(input.revokedAt, JSON.stringify(revoked), current.ref);
-    }
-    return rows.length;
-  }
-
   private readJob(jobId: string): ScheduledJob | undefined {
     return parseRecord<ScheduledJob>(
       this.database
@@ -4002,195 +3337,6 @@ export class SqliteDurableOperations {
           input.limit,
         ) as BackgroundOccurrenceRow[]
     ).map((row) => this.occurrenceFromRow(row));
-  }
-
-  private readAttentionPolicy(input: { ownerId: string; agentId: string }): AttentionPolicyState {
-    const revision = this.database
-      .prepare("SELECT revision FROM attention_policy_states WHERE owner_id = ? AND agent_id = ?")
-      .pluck()
-      .get(input.ownerId, input.agentId) as number | undefined;
-    const decisions = parseRecords<AttentionPolicyState["decisions"][number]>(
-      this.database
-        .prepare(
-          `SELECT record_json AS recordJson FROM attention_decisions
-          WHERE owner_id = ? AND agent_id = ? ORDER BY decided_at, id`,
-        )
-        .all(input.ownerId, input.agentId) as JsonRow[],
-    );
-    return { revision: revision ?? 0, decisions };
-  }
-
-  private commitAttentionDecision(input: AttentionDecisionCommit): AttentionDecisionCommitResult {
-    this.assertDiskHeadroom();
-    this.assertRunScope(input.record.runId, input.ownerId, input.agentId);
-    if (input.delivery) {
-      this.assertPayloadScope(input.delivery.resultRef, input.ownerId, input.agentId);
-    }
-    const transaction = this.database.transaction(() => {
-      const current = this.readAttentionPolicy(input);
-      if (current.revision !== input.expectedRevision) {
-        this.fail("PORT_CONFLICT", "Attention policy state revision conflict");
-      }
-      if (
-        input.record.ownerId !== input.ownerId ||
-        input.record.agentId !== input.agentId ||
-        current.decisions.some(({ candidateId }) => candidateId === input.record.candidateId)
-      ) {
-        this.fail("PORT_CONFLICT", `Attention decision ${input.record.candidateId} conflicts`);
-      }
-      const deliveryMatches =
-        input.record.decision.level === "SILENT"
-          ? input.record.deliveryRequestId === null && input.delivery === null
-          : input.delivery !== null &&
-            input.record.deliveryRequestId === input.delivery.id &&
-            input.record.candidateId === input.delivery.candidateId &&
-            input.record.ownerId === input.delivery.ownerId &&
-            input.record.agentId === input.delivery.agentId &&
-            input.record.runId === input.delivery.runId &&
-            input.record.decision.level === input.delivery.level &&
-            input.delivery.status === "pending" &&
-            input.delivery.assignedClientId === null &&
-            input.delivery.attempts === 0;
-      if (!deliveryMatches) {
-        this.fail("PORT_INVALID_OPERATION", "Attention decision does not match its delivery");
-      }
-      const nextRevision = current.revision + 1;
-      this.database
-        .prepare(
-          `INSERT INTO attention_policy_states (owner_id, agent_id, revision, updated_at)
-          VALUES (?, ?, ?, ?) ON CONFLICT(owner_id, agent_id) DO UPDATE SET
-            revision = excluded.revision, updated_at = excluded.updated_at`,
-        )
-        .run(input.ownerId, input.agentId, nextRevision, input.record.decidedAt);
-      this.database
-        .prepare(
-          `INSERT INTO attention_decisions (
-            id, owner_id, agent_id, run_id, level, reason_code, decided_at, record_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          input.record.candidateId,
-          input.record.ownerId,
-          input.record.agentId,
-          input.record.runId,
-          input.record.decision.level,
-          input.record.decision.reasonCode,
-          input.record.decidedAt,
-          JSON.stringify(input.record),
-        );
-      const delivery: DeliveryRequest | null = input.delivery
-        ? { ...input.delivery, revision: 1 }
-        : null;
-      if (delivery) {
-        this.database
-          .prepare(
-            `INSERT INTO inbox_deliveries (
-              id, owner_id, agent_id, run_id, revision, result_ref, status,
-              created_at, updated_at, record_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .run(
-            delivery.id,
-            delivery.ownerId,
-            delivery.agentId,
-            delivery.runId,
-            delivery.revision,
-            delivery.resultRef,
-            delivery.status,
-            delivery.createdAt,
-            delivery.updatedAt,
-            JSON.stringify(delivery),
-          );
-      }
-      return {
-        state: {
-          revision: nextRevision,
-          decisions: [...current.decisions, input.record],
-        },
-        record: input.record,
-        delivery,
-      };
-    });
-    return transaction.immediate();
-  }
-
-  private readDelivery(requestId: string): DeliveryRequest | undefined {
-    return parseRecord<DeliveryRequest>(
-      this.database
-        .prepare("SELECT record_json AS recordJson FROM inbox_deliveries WHERE id = ?")
-        .get(requestId) as JsonRow | undefined,
-    );
-  }
-
-  private claimDelivery(input: {
-    requestId: string;
-    clientId: string;
-    claimedAt: string;
-  }): DeliveryClaim {
-    this.assertDiskHeadroom();
-    const transaction = this.database.transaction(() => {
-      const current = this.readDelivery(input.requestId);
-      if (!current) this.fail("PORT_NOT_FOUND", `Delivery request ${input.requestId} not found`);
-      if (current.status === "delivered") {
-        return {
-          claimed: false,
-          request: current,
-          reasonCode: "ALREADY_DELIVERED" as const,
-        };
-      }
-      if (current.status === "delivering") {
-        return { claimed: false, request: current, reasonCode: "ALREADY_CLAIMED" as const };
-      }
-      const claimed: DeliveryRequest = {
-        ...current,
-        revision: current.revision + 1,
-        status: "delivering",
-        assignedClientId: input.clientId,
-        attempts: current.attempts + 1,
-        updatedAt: input.claimedAt,
-      };
-      this.updateDelivery(claimed);
-      return { claimed: true, request: claimed, reasonCode: "CLAIMED" as const };
-    });
-    return transaction.immediate();
-  }
-
-  private settleDelivery(input: DeliverySettlement): DeliveryRequest {
-    this.assertDiskHeadroom();
-    const current = this.readDelivery(input.requestId);
-    if (!current) this.fail("PORT_NOT_FOUND", `Delivery request ${input.requestId} not found`);
-    const validAcknowledgement =
-      input.outcome === "delivered"
-        ? input.acknowledgementRef !== null && input.errorCode === null
-        : input.acknowledgementRef === null;
-    if (
-      current.status !== "delivering" ||
-      current.revision !== input.expectedRevision ||
-      current.assignedClientId !== input.clientId ||
-      !validAcknowledgement
-    ) {
-      this.fail("PORT_CONFLICT", `Delivery request ${input.requestId} cannot settle`);
-    }
-    const delivered = input.outcome === "delivered";
-    const settled: DeliveryRequest = {
-      ...current,
-      revision: current.revision + 1,
-      status: delivered ? "delivered" : "pending",
-      assignedClientId: delivered ? current.assignedClientId : null,
-      acknowledgementRef: delivered ? input.acknowledgementRef : null,
-      lastErrorCode: delivered ? null : (input.errorCode ?? "DELIVERY_UNAVAILABLE"),
-      updatedAt: input.settledAt,
-    };
-    this.updateDelivery(settled);
-    return settled;
-  }
-
-  private updateDelivery(record: DeliveryRequest): void {
-    this.database
-      .prepare(
-        "UPDATE inbox_deliveries SET revision = ?, status = ?, updated_at = ?, record_json = ? WHERE id = ?",
-      )
-      .run(record.revision, record.status, record.updatedAt, JSON.stringify(record), record.id);
   }
 
   private deletionRow(deletionId: string): SessionDeletionRecord | undefined {

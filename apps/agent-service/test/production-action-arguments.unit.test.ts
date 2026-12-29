@@ -2,6 +2,7 @@ import {
   TOOL_MANAGE_PROJECT,
   TOOL_ONLINE_COMPUTER,
   TOOL_RESULT_ONLINE_REJECTED,
+  TOOL_RUN_PROJECT,
 } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import {
@@ -13,6 +14,8 @@ import {
 } from "../src/production-action-arguments.js";
 import { ONLINE_FIELDS, onlineToolDescriptor } from "../src/production-online-work.js";
 import {
+  coordinatorToolDescriptor,
+  MAIN_PROJECT_FIELDS,
   PROJECT_FIELDS,
   ProjectToolError,
   projectToolDescriptor,
@@ -21,7 +24,12 @@ import {
 
 const TOOLS = [
   { descriptor: onlineToolDescriptor(), fields: ONLINE_FIELDS, text: TOOL_ONLINE_COMPUTER.text },
-  { descriptor: projectToolDescriptor(), fields: PROJECT_FIELDS, text: TOOL_MANAGE_PROJECT.text },
+  {
+    descriptor: projectToolDescriptor(),
+    fields: MAIN_PROJECT_FIELDS,
+    text: TOOL_MANAGE_PROJECT.text,
+  },
+  { descriptor: coordinatorToolDescriptor(), fields: PROJECT_FIELDS, text: TOOL_RUN_PROJECT.text },
 ] as const;
 
 const problemsOf = (
@@ -96,12 +104,12 @@ describe("[I-261228-47ok] 按 action 分的工具，参数不对时说清是哪�
       for (const fault of faults) expect(note).toContain(`${fault} 是`);
     };
     const common = ["missing", "not_for_this_action", "not_allowed_value"] as const;
-    const refused = projectToolRejection(wrongArgument("also.title", "used_twice"));
+    const refused = projectToolRejection(wrongArgument("lines.title", "used_twice"));
     expect(refused).toMatchObject({
       errorCode: "INPUT_INVALID",
-      problems: [{ field: "also.title", problem: "used_twice" }],
+      problems: [{ field: "lines.title", problem: "used_twice" }],
     });
-    explained(refused.note, [...common, "used_twice", "too_many"]);
+    explained(refused.note, [...common, "used_twice"]);
     explained(TOOL_RESULT_ONLINE_REJECTED.text, common);
   });
 

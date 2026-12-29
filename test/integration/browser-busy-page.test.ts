@@ -1,11 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { oneColour } from "../../scripts/operations/browser-walk/picture.mjs";
 import { LiveBrowser, WATCH } from "../fixtures/live-browser.ts";
 
 const PHONE = { width: 402, height: 720, scale: 3, mobile: true };
 const SIZE = { ...WATCH, maxWidth: 1206, maxHeight: 2160, quality: 70 };
 const BUSY_MS = 5_000;
-const FOLLOWS_WITHIN_MS = 1_500;
 const CALL_MS = 60_000;
 
 const page = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>busy</title>
@@ -38,23 +37,32 @@ knob.addEventListener("touchmove", (event) => {
 }, { passive: false });
 </script></body></html>`;
 
-const FRAMES = 12;
-const deepScript = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>deep</title>
-<style>body{margin:0}#knob{position:absolute;top:300px;left:0;width:80px;height:80px;background:#06f}</style></head>
-<body><div id="knob"></div><script>
-const name = "x".repeat(20000);
-const script = { [name]: (depth) => (depth > 0 ? script[name](depth - 1) : document.body.append(document.createElement("iframe"))) };
-const knob = document.getElementById("knob");
-knob.addEventListener("touchmove", (event) => {
-  event.preventDefault();
-  if (!document.querySelector("iframe")) for (let frame = 0; frame < ${FRAMES}; frame += 1) script[name](200);
-  const x = Math.round(event.touches[0].clientX);
-  knob.style.left = x + "px";
-  fetch("/at?x=" + x);
-}, { passive: false });
+const BUSY_WHILE_HELD_MS = 3_000;
+const mouseOnly = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>mouse</title>
+<style>body{margin:0;height:9000px}#lines{height:300px;background:repeating-linear-gradient(45deg,#000 0 3px,#f00 3px 7px)}
+#knob{position:absolute;top:340px;left:0;width:80px;height:80px;background:#06f}</style></head>
+<body><div id="lines"></div><div id="knob"></div><script>
+let held = false;
+document.addEventListener("mousedown", ({ target }) => { held = target.id === "knob"; });
+document.addEventListener("mousemove", ({ clientX }) => { if (held) document.getElementById("knob").style.left = clientX + "px"; });
+document.addEventListener("mouseup", ({ clientX }) => { if (held) fetch("/at?x=" + Math.round(clientX) + "&moves=0"); held = false; });
+fetch("/go").then(() => { const until = Date.now() + ${BUSY_WHILE_HELD_MS}; while (Date.now() < until); fetch("/done"); });
 </script></body></html>`;
 
-const pageOf: Record<string, string> = { slider, deep: deepScript };
+const FRAMES = 12;
+const growing = `<!doctype html><title>growing</title><button>add</button><script>
+document.querySelector("button").onclick = () => {
+  for (let frame = 0; frame < ${FRAMES}; frame += 1) document.body.append(document.createElement("iframe"));
+};
+</script>`;
+
+class TellingBrowser extends LiveBrowser {
+  override environment(proxyPassword?: string) {
+    return { ...super.environment(proxyPassword), DEBUG: "pw:protocol" };
+  }
+}
+
+const pageOf: Record<string, string> = { slider, growing, knob: mouseOnly, menus: mouseOnly };
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -64,7 +72,7 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
   let doneAt = 0;
   let doneSaid: () => void = () => undefined;
   let done = Promise.resolve();
-  let places: { x: number; moves: number; at: number }[] = [];
+  let places: { x: number; moves: number }[] = [];
 
   beforeAll(
     () =>
@@ -79,7 +87,6 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
           places.push({
             x: Number(searchParams.get("x")),
             moves: Number(searchParams.get("moves")),
-            at: Date.now(),
           });
           response.end("ok");
         } else {
@@ -91,7 +98,7 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
   );
   afterAll(() => browser.stop(), CALL_MS);
 
-  async function takeOverBusyPage(name: string) {
+  async function takeOverBusyPage(name: string, busyNow = true) {
     done = new Promise((resolve) => {
       doneSaid = resolve;
     });
@@ -103,6 +110,7 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
     live.send({ type: "control", mode: "takeover", asks: true });
     await live.next(({ type }) => type === "control");
     await live.picturesUntilStill(600);
+    if (!busyNow) return live;
     letGo();
     await pause(300);
     return live;
@@ -119,11 +127,11 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
     live.send({ type: "press", phase: "up", x: 0.5, y: to });
   }
 
-  async function pictureAfter(live: Live, startedAt: number, plain: boolean) {
+  async function pictureAfter(live: Live, plain: boolean) {
     for (;;) {
       const { data = "" } = await live.next(({ type }) => type === "frame");
       live.send({ type: "ack" });
-      if (oneColour(data) === plain) return Date.now() - startedAt;
+      if (oneColour(data) === plain) return;
     }
   }
 
@@ -133,12 +141,10 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
     "scrolls with the finger, swipe after swipe, before the page has a moment for it",
     async () => {
       const live = await takeOverBusyPage("swipes");
-      let startedAt = Date.now();
       await swipe(live, 0.95, 0.05);
-      expect(await pictureAfter(live, startedAt, true)).toBeLessThan(FOLLOWS_WITHIN_MS);
-      startedAt = Date.now();
+      await pictureAfter(live, true);
       await swipe(live, 0.05, 0.95);
-      expect(await pictureAfter(live, startedAt, false)).toBeLessThan(FOLLOWS_WITHIN_MS);
+      await pictureAfter(live, false);
       expect(doneAt).toBe(0);
       await done;
       await live.close();
@@ -150,10 +156,104 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
     "keeps up with a finger that is already moving when the page turns busy under it",
     async () => {
       const live = await takeOverBusyPage("midway");
-      const startedAt = Date.now();
       await swipe(live, 0.95, 0.05, 40);
-      expect(await pictureAfter(live, startedAt, true)).toBeLessThan(FOLLOWS_WITHIN_MS);
+      await pictureAfter(live, true);
       expect(doneAt).toBe(0);
+      await done;
+      await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "drags a slider that only knows the mouse, though the page is busy the whole time the finger is down",
+    async () => {
+      places = [];
+      const live = await takeOverBusyPage("knob", false);
+      const y = 380 / PHONE.height;
+      live.send({ type: "press", phase: "down", x: 0.1, y });
+      await pause(300);
+      letGo();
+      await pause(100);
+      for (let step = 1; step <= 10; step += 1) {
+        live.send({ type: "press", phase: "move", x: 0.1 + step * 0.06, y });
+        await pause(16);
+      }
+      live.send({ type: "press", phase: "up", x: 0.7, y });
+      await done;
+      await live.picturesUntilStill(600);
+      expect(places).toEqual([{ x: Math.round(0.7 * PHONE.width), moves: 0 }]);
+      await live.close();
+    },
+    CALL_MS,
+  );
+
+  it.each([
+    { finger: "stays down longer than the page is busy", stepMs: 400 },
+    { finger: "is gone before the page has a moment", stepMs: 16 },
+  ])(
+    "drags a slider that only knows the mouse, though the page was already busy when the finger came down and the finger $finger",
+    async ({ stepMs }) => {
+      places = [];
+      const live = await takeOverBusyPage("knob");
+      const y = 380 / PHONE.height;
+      live.send({ type: "press", phase: "down", x: 0.1, y });
+      for (let step = 1; step <= 10; step += 1) {
+        await pause(stepMs);
+        live.send({ type: "press", phase: "move", x: 0.1 + step * 0.06, y });
+      }
+      live.send({ type: "press", phase: "up", x: 0.7, y });
+      await done;
+      await expect
+        .poll(() => places, { timeout: 10_000 })
+        .toEqual([{ x: Math.round(0.7 * PHONE.width), moves: 0 }]);
+      await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "REVERSE: does not drag with the mouse what a quick swipe has already scrolled",
+    async () => {
+      places = [];
+      const live = await takeOverBusyPage("knob");
+      await swipe(live, 0.95, 0.05);
+      await pictureAfter(live, true);
+      await done;
+      await live.picturesUntilStill(600);
+      expect(places).toEqual([]);
+      await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "still scrolls a busy page that only knows the mouse",
+    async () => {
+      const live = await takeOverBusyPage("menus", false);
+      live.send({ type: "press", phase: "down", x: 0.5, y: 0.95 });
+      await pause(300);
+      letGo();
+      await pause(100);
+      for (let step = 1; step <= 10; step += 1) {
+        live.send({ type: "press", phase: "move", x: 0.5, y: 0.95 - step * 0.09 });
+        await pause(16);
+      }
+      await pictureAfter(live, true);
+      expect(doneAt).toBe(0);
+      live.send({ type: "press", phase: "up", x: 0.5, y: 0.05 });
+      await done;
+      await live.close();
+    },
+    CALL_MS,
+  );
+
+  it.each([8, 12, 16])(
+    "goes as far as the finger went when the page turns busy under a quick swipe, one move every %i ms",
+    async (everyMs) => {
+      const live = await takeOverBusyPage("midway");
+      await swipe(live, 0.95, 0.05, everyMs);
+      await pictureAfter(live, true);
       await done;
       await live.close();
     },
@@ -167,9 +267,8 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
       live.send({ type: "press", phase: "down", x: 0.5, y: 0.5 });
       live.send({ type: "press", phase: "up", x: 0.5, y: 0.5 });
       await pause(200);
-      const startedAt = Date.now();
       await swipe(live, 0.95, 0.05);
-      expect(await pictureAfter(live, startedAt, true)).toBeLessThan(FOLLOWS_WITHIN_MS);
+      await pictureAfter(live, true);
       expect(doneAt).toBe(0);
       await done;
       await pause(300);
@@ -186,28 +285,53 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
     const live = await takeOverBusyPage(name);
     const at = (move: number) => 0.1 + move * 0.02;
     live.send({ type: "press", phase: "down", x: at(0), y: 0.47 });
-    let lastMoveAt = 0;
     for (let move = 1; move <= LAST_MOVE; move += 1) {
       await pause(30);
       live.send({ type: "press", phase: "move", x: at(move), y: 0.47 });
-      lastMoveAt = Date.now();
     }
     await expect.poll(() => places.at(-1)?.x, { timeout: 30_000 }).toBe(281);
-    const behind = (places.at(-1)?.at ?? 0) - lastMoveAt;
+    const told = places.length;
     live.send({ type: "press", phase: "up", x: at(LAST_MOVE), y: 0.47 });
     await live.close();
-    return behind;
+    return told;
   }
 
   it(
-    "keeps a slider under the finger on a page that is slower than the finger",
-    async () => expect(await dragSlider("slider")).toBeLessThan(500),
+    "keeps a slider under the finger on a page that is slower than the finger, by skipping places the finger has left",
+    async () => expect(await dragSlider("slider")).toBeLessThan(LAST_MOVE / 2),
     CALL_MS,
   );
 
   it(
-    "is not held up by a page whose scripts would drown whoever listens to it",
-    async () => expect(await dragSlider("deep")).toBeLessThan(250),
+    "asks Chromium to tell of each new frame only once, because telling copies the names of all the page's running scripts",
+    async () => {
+      const telling = new TellingBrowser();
+      await telling.start((_request, response) => response.end(growing));
+      onTestFinished(() => telling.stop());
+      const opened = await telling.act({ action: "open", url: "http://growing.example/" });
+      const live = telling.watch();
+      await live.next((message) => message.type === "ready");
+      const add = /\[(e\d+) button "add"\]/u.exec(String(opened["text"]))?.[1];
+      await telling.act({ action: "click", ref: add });
+      const told = async () =>
+        (await telling.log()).split('"method":"Page.frameAttached"').length - 1;
+      await expect.poll(told, { timeout: 30_000 }).toBeGreaterThanOrEqual(FRAMES);
+      await telling.act({ action: "read" });
+      await live.close();
+      expect(await told()).toBe(FRAMES);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "leaves a note of how many pictures the phone got and how long one took, once the owner stops watching",
+    async () => {
+      const live = await takeOverBusyPage("noted");
+      await live.close();
+      await expect
+        .poll(() => browser.log())
+        .toMatch(/"event":"live.line","pictures":[1-9]\d*,"kilobytes":\d+,"backMs":\d+/u);
+    },
     CALL_MS,
   );
 

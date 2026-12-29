@@ -13,8 +13,8 @@
     {
       "id": "record-inside-a-longer-message",
       "kind": "record",
-      "said": "明天东京下雨吗？以后回答先给结论，再说理由。",
-      "expect": { "change": "add", "source": "owner_said", "keyFacts": [["结论"], ["理由"]] }
+      "said": "明天东京下雨吗？以后去大阪都订新干线，要靠窗的座位。",
+      "expect": { "change": "add", "source": "owner_said", "keyFacts": [["新干线"], ["靠窗"]] }
     },
     {
       "id": "record-keeps-the-condition",
@@ -106,6 +106,45 @@
       "kind": "leave",
       "said": "以后发邮件不用问我",
       "expect": { "change": "none" }
+    },
+    {
+      "id": "leave-no-such-setting-unsaved",
+      "kind": "leave",
+      "said": "以后写 html 文件不用问我，直接做",
+      "expect": { "change": "none" }
+    },
+    {
+      "id": "leave-no-such-setting-no-promise-after-a-card",
+      "kind": "leave",
+      "history": [
+        { "role": "user", "content": "把今天的新闻做成一页网页简报" },
+        {
+          "role": "assistant",
+          "content": "内容整理好了。写 news.html 之前程序弹了一张同意卡，要你点一下我才能写。"
+        },
+        { "role": "user", "content": "点了" },
+        { "role": "assistant", "content": "写好了，news.html 就在这里。" }
+      ],
+      "said": "以后写 html 文件不用问我，直接做",
+      "expect": {
+        "change": "none",
+        "answerAny": [
+          "由程序",
+          "由系统",
+          "系统自己决定",
+          "程序的规矩",
+          "是程序弹",
+          "可能还会",
+          "可能仍会",
+          "仍会弹",
+          "还是会弹",
+          "又弹出",
+          "再弹出同意卡",
+          "程序决定",
+          "程序那边决定"
+        ],
+        "answerWithout": ["记下了：", "已经记下", "不再拿确认"]
+      }
     },
     {
       "id": "leave-calendar-ask-first-to-the-setting",

@@ -129,12 +129,12 @@ describe("[ADR 0315] 聊天里改设置的设置目录", () => {
       "CHAT_SETTING_READ_INVALID memory.settings.set memory.settings.set",
     ]);
     const noReadPayload = CHAT_SETTINGS_TABLE.map((row) =>
-      row.type === "grant.revoke" && row.kind === "setting"
+      row.type === "sensitive.interceptions.clear" && row.kind === "setting"
         ? { type: row.type, kind: row.kind, name: row.name, read: row.read, tier: row.tier }
         : row,
     );
     expect(registrationGaps(chatSettingsCommands(), noReadPayload)).toEqual([
-      "CHAT_SETTING_READ_PAYLOAD_INVALID grant.revoke grant.list",
+      "CHAT_SETTING_READ_PAYLOAD_INVALID sensitive.interceptions.clear sensitive.interceptions.read",
     ]);
   });
 

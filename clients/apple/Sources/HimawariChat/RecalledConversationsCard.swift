@@ -14,7 +14,7 @@ struct RecalledConversationsCard: View {
     var jump: (String) -> Void = { _ in }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Chat.answerBlockGap / 2) {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.cardGroupGap / 2) {
             Text(L.text("chat.why.conversations"))
                 .font(.footnote)
                 .foregroundStyle(Color.hmMuted)
@@ -36,7 +36,7 @@ struct RecalledConversationsCard: View {
 
     private func row(_ conversation: RecalledConversation, opens: Bool) -> some View {
         HStack(alignment: .center, spacing: DesignTokens.Chat.listMarkerGap) {
-            VStack(alignment: .leading, spacing: DesignTokens.Chat.answerBlockGap / 4) {
+            VStack(alignment: .leading, spacing: DesignTokens.Chat.cardGroupGap / 4) {
                 Text(Self.day(conversation.day))
                     .font(.footnote)
                     .foregroundStyle(Color.hmMuted)

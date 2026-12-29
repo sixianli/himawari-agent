@@ -3,7 +3,6 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ownerMessagesPrompt } from "@himawari-agent/application";
 import {
-  CHAT_IDENTITY,
   TOOL_RESULT_BROWSER_MAC_DECLINED,
   TOOL_RESULT_BROWSER_MAC_LEFT,
   TOOL_RESULT_BROWSER_MAC_OPENED,
@@ -22,6 +21,7 @@ import { MAC_CHROME_BECAUSE } from "../../apps/agent-service/src/production-mac-
 import { mainSubthreadDescriptors } from "../../apps/agent-service/src/production-subthreads.ts";
 import { vaultToolDescriptors } from "../../apps/agent-service/src/production-vault-tools.ts";
 import { budgetedFetch, createEvalBudget } from "./eval-budget.mjs";
+import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
 import { RESULT_SCHEMA } from "./suites.mjs";
 
 const DATASET = "test/fixtures/browser-mac-eval/dataset.json";
@@ -112,7 +112,7 @@ async function ask(messages: readonly unknown[], conversation: string): Promise<
       thinking: { type: "adaptive" },
       output_config: { effort: "medium" },
       cache_control: { type: "ephemeral" },
-      system: [{ type: "text", text: CHAT_IDENTITY.text, cache_control: { type: "ephemeral" } }],
+      system: [{ type: "text", text: MAIN_THREAD_SYSTEM, cache_control: { type: "ephemeral" } }],
       tools,
       messages,
     }),

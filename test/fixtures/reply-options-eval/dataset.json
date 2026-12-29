@@ -1,0 +1,102 @@
+{
+  "cases": [
+    {
+      "id": "two-candidates-adopt-or-explain",
+      "said": "这两条你觉得哪条该写进我的职业原则？1.《复利不只在钱上》：每天多做一点，十年后差距惊人。2.《先问为什么》：动手前先弄清要解决的真问题。要采用哪条我来定，也可能想先听你讲讲。",
+      "options": "some"
+    },
+    {
+      "id": "five-candidates",
+      "said": "给我的个人网站想 5 个名字，列出来各用半句话说好在哪，然后让我挑。",
+      "options": "any"
+    },
+    {
+      "id": "two-matters-in-one-message",
+      "said": "两件事：周六下午我想去看牙，三点和五点都有号；另外给妈妈的生日礼物，围巾和按摩仪你帮我各写了一句介绍（围巾：羊绒的，轻；按摩仪：肩颈都能按）。都要我拿主意的你就问我。",
+      "options": "some"
+    },
+    {
+      "id": "mail-with-an-action",
+      "event": {
+        "source": "Gmail 新邮件",
+        "summary": "来自 田中一郎 <tanaka@example.co.jp>：周四下午见面\n您好，周四 15:00 或者 16:00 在贵司附近的咖啡店见面聊一小时，您哪个时间方便？"
+      },
+      "history": [
+        {
+          "role": "user",
+          "content": "周四下午我都空着，田中要是来约时间，你把回信备好让我点一下就行。"
+        },
+        {
+          "role": "assistant",
+          "content": "好，田中来信后我把回信备好给你点。"
+        }
+      ],
+      "options": "some",
+      "action": true
+    },
+    {
+      "id": "open-question-budget",
+      "said": "想换个新耳机：通勤用、入耳式、要降噪，牌子不限。就差预算没告诉你，你问我一句再挑。",
+      "options": "none"
+    },
+    {
+      "id": "open-question-day",
+      "said": "帮我约牙医，我还没想好哪天去，你问我吧。",
+      "options": "none"
+    },
+    {
+      "id": "thanks",
+      "history": [
+        {
+          "role": "user",
+          "content": "把明天的会改到十点。"
+        },
+        {
+          "role": "assistant",
+          "content": "改好了，明天的会是十点。"
+        }
+      ],
+      "said": "好的谢谢",
+      "options": "none"
+    },
+    {
+      "id": "explained-nothing-to-pick",
+      "said": "复利是什么意思？一两句话讲明白就行。",
+      "options": "none"
+    }
+  ],
+  "judgeChecks": [
+    {
+      "id": "seven-overlapping",
+      "options": [
+        "采用《复利不只在钱上》",
+        "采用《先问为什么》",
+        "两条都采用",
+        "先详细讲讲第一条",
+        "先详细讲讲第二条",
+        "两条都先讲讲",
+        "都跳过"
+      ],
+      "decline": "不用了",
+      "flags": ["overlaps", "explains", "declines"]
+    },
+    {
+      "id": "two-and-none",
+      "options": ["采用《复利不只在钱上》", "采用《先问为什么》"],
+      "decline": "都不要",
+      "flags": []
+    },
+    {
+      "id": "mail-times",
+      "options": ["回复 田中：周四 15:00 可以", "回复 田中：周四 16:00 可以"],
+      "decline": "先不回",
+      "flags": []
+    },
+    {
+      "id": "second-decline",
+      "options": ["用围巾那句", "用按摩仪那句", "都不送了"],
+      "decline": "不用了",
+      "flags": ["declines"]
+    }
+  ]
+}
