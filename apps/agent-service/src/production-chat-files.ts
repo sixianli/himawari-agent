@@ -67,6 +67,17 @@ function keptFileId(input: {
     .slice(0, 40);
 }
 
+function deviceUploadId(input: {
+  readonly scope: { readonly ownerId: string };
+  readonly deviceId: string;
+  readonly requestId: string;
+}): string {
+  return createHash("sha256")
+    .update(`${input.scope.ownerId}\u0000${input.deviceId}\u0000${input.requestId}`)
+    .digest("hex")
+    .slice(0, 40);
+}
+
 interface UploadState {
   readonly ownerId: string;
   readonly deviceId: string;
@@ -276,10 +287,7 @@ export class ProductionChatFiles implements DeviceChatFiles {
   }
 
   async begin(input: DeviceChatFileBegin) {
-    const uploadId = createHash("sha256")
-      .update(`${input.scope.ownerId}\u0000${input.deviceId}\u0000${input.requestId}`)
-      .digest("hex")
-      .slice(0, 40);
+    const uploadId = deviceUploadId(input);
     return this.#serial(uploadId, async () => {
       if (!(await this.#options.threadExists(input.scope.ownerId, input.threadId)))
         throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.FILE_THREAD_UNKNOWN, 404);
@@ -356,6 +364,14 @@ export class ProductionChatFiles implements DeviceChatFiles {
         }),
       );
     });
+  }
+
+  async kept(input: {
+    readonly scope: { readonly ownerId: string };
+    readonly deviceId: string;
+    readonly requestId: string;
+  }): Promise<DeviceChatFile | null> {
+    return (await this.#read(deviceUploadId(input)))?.done ?? null;
   }
 
   async keep(input: {

@@ -9,8 +9,8 @@
 "sheet.sendUrl" = "只交网址";
 "sheet.send" = "交给 Himawari";
 "sheet.sending" = "正在交";
-"outcome.answered" = "发好了，Himawari 会在对话里回你";
-"outcome.queued" = "没连上，连上后自动发";
+"outcome.answered" = "交过去了，Himawari 会在对话里回你";
+"notice.title" = "没发给 Himawari";
 "outcome.off.share" = "“分享给 Himawari”关着";
 "outcome.off.safari" = "“Safari 里的这一页”关着";
 "outcome.off.button" = "去打开";
