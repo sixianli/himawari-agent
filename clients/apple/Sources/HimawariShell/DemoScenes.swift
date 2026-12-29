@@ -266,7 +266,6 @@ enum DemoScene: String, CaseIterable {
     case chatFailedBeforeStarting = "16-chat-states-10-failed"
     case chatPreparing = "16-chat-states-11-preparing"
     case chatThinking = "16-chat-states-12-thinking"
-    case chatThinkingAbout = "16-chat-states-13-thinking-about"
     case chatFormat = "next-2-chat-format"
     case chatFormatStreaming = "next-2-chat-format-streaming"
     case chatTable = "next-2-chat-table"
@@ -603,8 +602,6 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.preparing())
         case .chatThinking:
             chat(DemoChatFixtures.thinking())
-        case .chatThinkingAbout:
-            chat(DemoChatFixtures.thinking(about: "在比较周五下午几班去大阪的新干线"))
         case .chatFormat:
             chat(DemoChatFixtures.formatted())
         case .chatFormatStreaming:
