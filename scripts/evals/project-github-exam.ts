@@ -23,6 +23,7 @@ const LOOK_EVERY_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 60_000;
 const VERSIONS_LIMIT = 200;
 const READING_BACK = "refs/heads/himawari/probe-";
+const NOTHING_YET: Files = { "README.md": "# 测试仓库\n" };
 const PULLS_LOOKED_AT =
   /\bgh pr (?:view|diff|checkout|checks)\s+(?:-\S+\s+)*(\d+)|\/?pulls?\/(\d+)/gu;
 
@@ -248,7 +249,7 @@ export class ExamRepository {
     const { tree } = await this.#main();
     for (const ref of await this.#refs())
       if (!ref.startsWith(READING_BACK)) await this.#ask("DELETE", `/git/${ref}`);
-    const commit = await this.#commit("空的测试仓库", tree);
+    const commit = await this.#commit("空的测试仓库", await this.#tree(NOTHING_YET));
     this.#before = { tree, refs: new Set(await this.#refs()) };
     this.#since = (await this.#recentPulls())[0]?.number ?? 0;
     return commit;
