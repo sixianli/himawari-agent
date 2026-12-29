@@ -1,0 +1,154 @@
+name: Model exam daily
+on:
+  schedule:
+    - cron: "17 19 * * *"
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 点名考哪种活用的题集；auto 是照每天那样看有没有新款（ADR 0396）
+        required: true
+        type: choice
+        options:
+          - auto
+          - hard-task
+          - background-thread-title
+          - background-episode-summary
+          - memory-dream
+          - memory-cascade
+          - step-results
+      model:
+        description: 点名考谁，照生产模型名单里的名字填；价格、长度上限、能想多深都从名单现读
+        required: false
+        type: string
+        default: ""
+      effort:
+        description: 主对话想多深，只有 hard-task 看这一项；留空照生产现在的档
+        required: false
+        type: string
+        default: ""
+      only:
+        description: 只考这些题（逗号分隔的题号）；留空考整套，分几次考完也算考完
+        required: false
+        type: string
+        default: ""
+      cap_usd:
+        description: 点名考时，这一次最多花多少美元（超了就停，没考完的不算）
+        required: false
+        type: string
+        default: ""
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: model-exam-daily
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
+jobs:
+  candidates:
+    name: eval/exam-candidates
+    if: ${{ github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - name: 装好 SSH 钥匙并固定服务器指纹
+        env:
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_HOST: ${{ vars.PROD_HOST }}
+          PROD_HOST_KEY: ${{ vars.PROD_HOST_KEY }}
+        run: |
+          [ -n "$PROD_SSH_KEY" ] && [ -n "$PROD_HOST" ] && [ -n "$PROD_HOST_KEY" ] || { echo "::error::production 环境缺部署钥匙"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$PROD_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s %s\n' "$PROD_HOST" "$PROD_HOST_KEY" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<CONFIG
+          Host *
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+          CONFIG
+          chmod 600 ~/.ssh/config
+      - name: 读生产目录里有哪些模型、已经考过哪些
+        env:
+          PROD_HOST: ${{ vars.PROD_HOST }}
+        run: ssh -o BatchMode=yes "himawari-deploy@$PROD_HOST" "ops exam-candidates" < /dev/null > ops.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: exam-candidates
+          path: ops.log
+          if-no-files-found: error
+          retention-days: 30
+      - name: 清掉钥匙
+        if: ${{ always() }}
+        run: rm -rf ~/.ssh
+  plan:
+    name: eval/exam-plan
+    needs: candidates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      exams: ${{ steps.plan.outputs.exams }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 看套餐额度还够不够考，不够就把剩下的留给生产
+        id: quota
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: |
+          left=true
+          node scripts/evals/leave-quota-for-production.mjs | tee -a "$GITHUB_STEP_SUMMARY" || left=false
+          echo "left=$left" >> "$GITHUB_OUTPUT"
+      - name: 点名的照点名考；没点名，出了新款就排考试，花费不超过每周评测预算
+        if: ${{ steps.quota.outputs.left == 'true' }}
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXAM_SUITE: ${{ inputs.suite || 'auto' }}
+          EXAM_MODEL: ${{ inputs.model }}
+          EXAM_EFFORT: ${{ inputs.effort }}
+          EXAM_ONLY: ${{ inputs.only }}
+          EXAM_CAP_USD: ${{ inputs.cap_usd }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name exam-candidates --dir "$RUNNER_TEMP/production"
+          week_ago=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          export EXAM_FAILED_THIS_WEEK=false
+          for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/model-exam-daily.yml/runs?status=failure&event=schedule&created=%3E%3D${week_ago}&per_page=100" --jq '.workflow_runs[].id'); do
+            exams=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=all&per_page=100" --jq '[.jobs[] | select((.name | contains("eval/model-exam")) and .conclusion != "success" and .conclusion != "skipped")] | length')
+            [ "$exams" = 0 ] || EXAM_FAILED_THIS_WEEK=true
+          done
+          node scripts/evals/exam-plan.mjs "$RUNNER_TEMP/production/ops.log" | tee -a "$GITHUB_STEP_SUMMARY"
+  exam:
+    name: 考 ${{ matrix.exam.model }} ${{ matrix.exam.suite }}
+    needs: plan
+    if: ${{ needs.plan.outputs.exams != '' && needs.plan.outputs.exams != '[]' }}
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        exam: ${{ fromJSON(needs.plan.outputs.exams) }}
+    uses: ./.github/workflows/model-exam.yml
+    with:
+      suite: ${{ matrix.exam.suite }}
+      model: ${{ matrix.exam.model }}
+      api: ${{ matrix.exam.api }}
+      cost: ${{ matrix.exam.cost }}
+      abilities: ${{ matrix.exam.abilities }}
+      effort: ${{ matrix.exam.effort }}
+      only: ${{ matrix.exam.only }}
+      judge_model: ${{ matrix.exam.judge_model }}
+      judge_cost: ${{ matrix.exam.judge_cost }}
+      cap_usd: ${{ matrix.exam.cap_usd }}
+    secrets: inherit

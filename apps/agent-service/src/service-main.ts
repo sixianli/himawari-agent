@@ -131,7 +131,7 @@ import { createComputerCommands } from "./computer-commands.js";
 import { ContextExternalContent, originsOf } from "./context-external-content.js";
 import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
-import { examCandidates, writeExamCandidates } from "./exam-candidates.js";
+import { examCandidates, readFirstListed, writeExamCandidates } from "./exam-candidates.js";
 import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
@@ -1545,8 +1545,9 @@ export async function startTenantRuntime(
     const considerModels = async () => {
       await mainModel.consider();
       try {
+        const evals = path.join(configuration.stateRoot, "evals");
         await writeExamCandidates(
-          path.join(configuration.stateRoot, "evals"),
+          evals,
           examCandidates({
             now: clock.now(),
             main: await mainModel.state(),
@@ -1554,8 +1555,12 @@ export async function startTenantRuntime(
               ...examinable(descriptor),
               cost: descriptor.cost,
               thinkingLevels: descriptor.thinkingLevels ?? [],
+              contextWindow: descriptor.contextWindow,
+              maxTokens: descriptor.maxTokens,
+              messagesEndpoint: descriptor.nativeApi === "anthropic-messages",
             })),
             spend: await monthEndSpend(),
+            firstListed: await readFirstListed(evals),
           }),
         );
       } catch (error) {

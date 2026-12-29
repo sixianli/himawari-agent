@@ -1,0 +1,172 @@
+name: Model exam
+on:
+  workflow_call:
+    inputs:
+      suite: { type: string, required: true }
+      model: { type: string, required: true }
+      api: { type: string, default: "" }
+      cost: { type: string, required: true }
+      abilities: { type: string, required: true }
+      effort: { type: string, default: "" }
+      only: { type: string, default: "" }
+      judge_model: { type: string, default: "" }
+      judge_cost: { type: string, default: "" }
+      cap_usd: { type: string, required: true }
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: model-exam-${{ inputs.suite }}-${{ inputs.model }}-${{ inputs.effort }}
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
+jobs:
+  exam:
+    name: eval/model-exam
+    if: ${{ github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      CI_NODE: 22.22.3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 套餐额度用到一半就不考，剩下的留给生产
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs
+      - name: 安装并核验固定工具
+        run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
+      - name: 隔离安装依赖及 SQLite 探针
+        run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation
+      - name: 准备 GitHub 托管机器上的沙箱依赖
+        if: ${{ inputs.suite == 'hard-task' }}
+        run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
+      - name: 安装编码工具要的 fd
+        if: ${{ inputs.suite == 'hard-task' }}
+        run: sudo apt-get install -y -q --no-install-recommends fd-find
+      - name: 照生产装 gVisor、建每人一台电脑的镜像（install-computers.sh prepare）
+        if: ${{ inputs.suite == 'hard-task' }}
+        run: |
+          sudo groupadd -f himawari-prod
+          sudo install -d /opt/himawari/node/bin
+          sudo ln -sfn "$PWD/.ci-output/tools/bin/node" /opt/himawari/node/bin/node
+          prepared=$(sudo bash scripts/operations/computers/install-computers.sh prepare | tee /dev/stderr)
+          image=$(sed -n 's/^COMPUTERS_PREPARED image=//p' <<<"$prepared")
+          [ -n "$image" ] || { echo "::error::电脑镜像没建出来"; exit 1; }
+          echo "HIMAWARI_EVAL_COMPUTER_IMAGE=${image}" >> "$GITHUB_ENV"
+      - name: 起每人一台电脑的服务，评测里的文件工具都在电脑里跑
+        if: ${{ inputs.suite == 'hard-task' }}
+        run: |
+          sudo bash scripts/evals/start-eval-computers.sh "$PWD/.ci-output/tools/bin/node" "$HIMAWARI_EVAL_COMPUTER_IMAGE" "$(id -g)" "$RUNNER_TEMP/computers"
+          echo "HIMAWARI_EVAL_COMPUTERS_SOCKET=${RUNNER_TEMP}/computers/socket/computers.sock" >> "$GITHUB_ENV"
+      - name: 照生产的发法考，每题记对错、用时和花费
+        env:
+          EVAL_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+          EVAL_BASE_URL: https://opencode.ai/inference/go/v1
+          EVAL_MODEL_API: ${{ inputs.api }}
+          EVAL_MODEL: ${{ inputs.model }}
+          EVAL_MODEL_COST: ${{ inputs.cost }}
+          EVAL_MODEL_ABILITIES: ${{ inputs.abilities }}
+          EVAL_JUDGE_MODEL: ${{ inputs.judge_model }}
+          EVAL_JUDGE_COST: ${{ inputs.judge_cost }}
+          EVAL_EFFORT: ${{ inputs.effort }}
+          EVAL_LOG_DIR: ${{ github.workspace }}/.ci-output/model-exam/logs
+          ROUNDS: ${{ runner.temp }}/rounds.jsonl
+          ONLY: ${{ inputs.only }}
+          SUITE: ${{ inputs.suite }}
+          CAP_USD: ${{ inputs.cap_usd }}
+        run: |
+          [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
+          if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
+          mkdir -p "$EVAL_LOG_DIR"
+          export PATH="$PWD/.ci-output/tools/bin:$PATH"
+          echo "提交 $(git rev-parse HEAD)，题集 ${SUITE}，考 ${EVAL_MODEL}（想多深：${EVAL_EFFORT:-照生产}），上限 ${CAP_USD} 美元" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/evals/eval.mjs --suite "$SUITE" --exam --allow-cost --max-usd "$CAP_USD" --record-to "$ROUNDS" || true
+          node -e '
+            const { readFileSync } = require("node:fs");
+            const round = JSON.parse(readFileSync(process.env.ROUNDS, "utf8").trim().split("\n").at(-1));
+            if (!round.exam) { console.error("::error::没考完，没有成绩"); process.exit(1); }
+            const right = round.questions.filter(({ ok }) => ok).length;
+            const usd = round.questions.reduce((sum, question) => sum + question.usd, 0);
+            console.log(`${round.exam.model}：考了 ${round.questions.length}/${round.exam.questionsInSet} 题，答对 ${right} 道，每遍合计 ${usd.toFixed(3)} 美元`);
+          ' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: 留下成绩
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: model-exam-round-${{ inputs.suite }}-${{ inputs.model }}
+          path: ${{ runner.temp }}/rounds.jsonl
+          if-no-files-found: error
+          retention-days: 30
+      - name: 留下答卷（只有题集自己的题和回答，没有用户数据）
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: model-exam-answers-${{ inputs.suite }}-${{ inputs.model }}
+          path: |
+            evals/${{ inputs.suite }}/*.json
+            !evals/${{ inputs.suite }}/suite.json
+          if-no-files-found: ignore
+          retention-days: 30
+  record:
+    name: eval/model-exam-record
+    needs: exam
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 取回这一次的成绩
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROUND: model-exam-round-${{ inputs.suite }}-${{ inputs.model }}
+        run: gh run download "$GITHUB_RUN_ID" --name "$ROUND" --dir "$RUNNER_TEMP/exam"
+      - name: 装好 SSH 钥匙并固定服务器指纹
+        env:
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_HOST: ${{ vars.PROD_HOST }}
+          PROD_HOST_KEY: ${{ vars.PROD_HOST_KEY }}
+        run: |
+          [ -n "$PROD_SSH_KEY" ] && [ -n "$PROD_HOST" ] && [ -n "$PROD_HOST_KEY" ] || { echo "::error::production 环境缺部署钥匙"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$PROD_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s %s\n' "$PROD_HOST" "$PROD_HOST_KEY" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<CONFIG
+          Host *
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+          CONFIG
+          chmod 600 ~/.ssh/config
+      - name: 把成绩只追加到生产机的成绩文件
+        env:
+          PROD_HOST: ${{ vars.PROD_HOST }}
+          ROUNDS: ${{ runner.temp }}/exam/rounds.jsonl
+        run: |
+          node scripts/evals/round-transport.mjs seal "$ROUNDS" > payload
+          set +e
+          ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops eval-record" < payload 2>&1 | tee ops.log
+          status="${PIPESTATUS[0]}"
+          set -e
+          { echo '```'; grep -E '^OPS_(FROM|EVAL|REFUSED|DONE)' ops.log | cut -c1-600 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: 清掉钥匙
+        if: ${{ always() }}
+        run: rm -rf ~/.ssh

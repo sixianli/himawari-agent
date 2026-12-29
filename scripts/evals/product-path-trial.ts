@@ -50,15 +50,18 @@ import { settleState } from "./task-tree-score.mjs";
 const MESSAGES_ENDPOINT = "/v1/messages";
 const SETTLE_TIMEOUT_MS = Number(process.env["EVAL_SETTLE_MS"] ?? "480000");
 const QUIET_MS = 8_000;
-const CONTEXT_WINDOW = 1_048_576;
-const MAX_TOKENS = 32_768;
 const OWNER_LOOKS_EVERY_MS = 1_000;
 const WORKSPACE_FILE_LIMIT = 200;
 const WORKSPACE_BYTES_LIMIT = 64 * 1024;
 
 export const PRODUCT_PATH_UPSTREAM = EVAL_UPSTREAM;
 
-export const PRODUCT_PATH_MODEL = EVAL_MODEL;
+export const PRODUCT_PATH_MODEL = Object.freeze({
+  ...EVAL_MODEL,
+  effort: process.env["EVAL_EFFORT"]?.trim() || null,
+});
+
+const { effort: EFFORT, contextWindow: CONTEXT_WINDOW, maxTokens: MAX_TOKENS } = PRODUCT_PATH_MODEL;
 
 export interface Turn {
   readonly afterOpened?: number;
@@ -358,6 +361,16 @@ export interface ProductPathBench {
   close(): Promise<void>;
 }
 
+async function chooseEffort(device: ProductPathDevice, effort: string): Promise<void> {
+  const { chatModels } = (await device.get("config")).json<{
+    chatModels?: { defaultRef: string; options: { ref: string; thinkingLevels: string[] }[] };
+  }>();
+  const main = chatModels?.options.find((option) => option.ref === chatModels.defaultRef);
+  if (!main?.thinkingLevels.includes(effort))
+    throw new Error(`EVAL_EFFORT_NOT_OFFERED ${effort} ${main?.thinkingLevels.join(",")}`);
+  await device.chooseModel(main.ref, effort);
+}
+
 export async function openProductPathBench(build: {
   readonly artifact: string;
   readonly context: string;
@@ -377,6 +390,7 @@ export async function openProductPathBench(build: {
   const requestRoot = process.env["EVAL_REQUEST_DIR"]?.trim() || null;
   let requestDirectory: string | null = null;
   let requestCount = 0;
+  const reasoningLevels = EFFORT ? PRODUCT_PATH_MODEL.thinkingLevels : [];
   let modelCalls: RelayExchange[] = [];
   let toolUses = new Map<string, ToolUse>();
   const relay = await startModelRelay({
@@ -418,7 +432,8 @@ export async function openProductPathBench(build: {
           max_input_tokens: CONTEXT_WINDOW,
           max_output_tokens: MAX_TOKENS,
           modalities: { input: ["text"], output: ["text"] },
-          reasoning: false,
+          reasoning: reasoningLevels.length > 0,
+          reasoning_levels: reasoningLevels,
           tool_call: true,
         },
       ],
@@ -506,6 +521,7 @@ export async function openProductPathBench(build: {
       input.installed?.(installation);
       const device = await ProductPathDevice.connect(installation);
       await device.signIn(await installation.issueSetupCode());
+      if (EFFORT) await chooseEffort(device, EFFORT);
       const main = (await device.mainThread()).thread.threadId;
       const answerApprovals = async () => {
         if (attending !== null && pendingApprovals(installation.databasePath).length > 0)
