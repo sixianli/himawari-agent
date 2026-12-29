@@ -144,6 +144,7 @@
 "background.stop" = "Stop";
 "background.stopFailed" = "Couldn't stop it. Try again.";
 "background.plan" = "Plan";
+"background.plan.pending" = "Not started";
 "background.latest" = "Latest from Himawari";
 "background.process" = "Steps";
 "background.run" = "Run at %@";
@@ -230,6 +231,9 @@
 "chat.model.reason.gone" = "model gone";
 "chat.skill.saved" = "Saved as the skill “%@”";
 "chat.skill.changed" = "Changed the skill “%@” (version %d)";
+"chat.owed.recorded" = "Still owed. Missing: %@";
+"chat.owed.view" = "View";
+"chat.owed.separator" = ", ";
 "chat.soul.before" = "Before";
 "chat.soul.after" = "After";
 "chat.soul.undo" = "Undo";
@@ -378,6 +382,8 @@
 "voice.status.reconnecting" = "Can’t connect, trying again";
 "voice.cut" = "Stopped here";
 "voice.cut.reading" = "Stopped partway through reading";
+"voice.ignored" = "Heard someone else, ignored it";
+"voice.ignored.mine" = "That was me";
 "voice.usedUp.title" = "This month’s voice time is used up";
 "voice.usedUp.body" = "The free credit is used up and you were not charged. Typing and dictation still work. Voice is back next month.";
 "voice.usedUp.bodySpoken" = "The free credit is used up. You talked for %@ this month and were not charged. Typing and dictation still work. Voice is back next month.";

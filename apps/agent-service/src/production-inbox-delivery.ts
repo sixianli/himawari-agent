@@ -92,6 +92,8 @@ const INBOX_RUN_PREFIX = "run:inbox:";
 const DAY_MS = 86_400_000;
 const REMINDER_GRACE_MS = 90_000;
 
+export const isInboxRun = (runId: string): boolean => runId.startsWith(INBOX_RUN_PREFIX);
+
 export interface InboxRunEvent {
   readonly entryId: string;
   readonly sourceKind: string;
@@ -125,6 +127,15 @@ export class InboxRunRegistry {
   quiet(runId: string): boolean {
     const run = this.#runs.get(runId);
     return run !== undefined && run.answering !== true;
+  }
+
+  mayStaySilent(runId: string): boolean {
+    const run = this.#runs.get(runId);
+    return (
+      run !== undefined &&
+      (run.answering !== true ||
+        run.events.every(({ sourceKind }) => sourceKind === DEVICE_LATE_READ_EVENT_KIND))
+    );
   }
 
   talkOnly(runId: string): boolean {
@@ -717,7 +728,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
 
   async #earlierRun(events: readonly InboxDeliveryEvent[]): Promise<RunId | undefined> {
     const runId = events[0]?.entry.runId as RunId | null | undefined;
-    if (!runId?.startsWith(INBOX_RUN_PREFIX)) return undefined;
+    if (!runId || !isInboxRun(runId)) return undefined;
     return (await this.#options.runs.readRun(runId)) ? runId : undefined;
   }
 

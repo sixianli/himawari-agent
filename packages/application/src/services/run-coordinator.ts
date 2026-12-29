@@ -37,7 +37,7 @@ import {
   PORT_ERROR_CODES,
 } from "../ports/index.js";
 import type { ContextFormationPort, ContextFormationRequest } from "./context-formation-service.js";
-import { saysNothingToAdd } from "./nothing-to-add.js";
+import { NOTHING_SAID } from "./nothing-said.js";
 import type { RunEndingWords } from "./run-ending-words.js";
 import { type RunRetry, retryAfterFailure } from "./run-retry.js";
 import type { SessionTraceRecorder } from "./session-trace-recorder.js";
@@ -722,7 +722,10 @@ export class RunCoordinator {
   private async keepsQuiet(output: RuntimeSuccessfulOutput): Promise<boolean> {
     const read = this.dependencies.answerText;
     if (!read || output.kind !== "assistant-answer") return false;
-    return read(output.contentRef).then(saysNothingToAdd, () => false);
+    return read(output.contentRef).then(
+      (words) => words === NOTHING_SAID,
+      () => false,
+    );
   }
 
   async recoverCompleted(input: ExecuteCoordinatedRunInput): Promise<CoordinatedRunResult> {

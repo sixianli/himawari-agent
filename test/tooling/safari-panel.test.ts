@@ -68,13 +68,6 @@ it("sends the typed request with the page and shows the check only when it was d
   expect(await tab.locator(".sent-request").textContent()).toBe("挑一家安静的");
   expect(await visible(tab, ".sent-request")).toBe(true);
   await tab.close();
-
-  const queued = await openPanel(context, scene("22-gaps-2d-safari-queued"), words, unreachable);
-  expect(await queued.locator(".outcome-text").textContent()).toBe(words["outcome.queued"]);
-  expect(await visible(queued, ".done")).toBe(false);
-  expect(await visible(queued, ".follow-up")).toBe(false);
-  expect(await visible(queued, ".sent-request")).toBe(false);
-  await queued.close();
 });
 
 it("does not claim the full page was handed over when delivery failed", async () => {

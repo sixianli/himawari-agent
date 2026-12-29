@@ -21,6 +21,7 @@ import {
   PROJECT_REQUIREMENT_MAIN_REPAIRED,
   PROJECT_RESULT_CONFLICT_STUCK,
   PROJECT_RESULT_MERGED,
+  PROJECT_RESULT_STILL_TO_LAND,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import type { AcceptanceRequirement } from "./production-acceptance.js";
@@ -433,12 +434,21 @@ export class ProjectMerging {
       .then(() => (version === null ? undefined : keepVersion(line, version, merge)))
       .catch((error: unknown) => onFailure?.("PROJECT_MERGE_NOT_TIDIED", error));
     if (merge.state === "queued" && !look.mergedByPerson) await mergedHere(line, look, merge);
-    if (merge.state === "queued")
+    if (merge.state === "queued") {
+      const target = await github.target(home);
       await desk.handBack(
         line.threadId,
         `${merge.runId}:merged`,
-        `${await readText(merge.resultRef)}\n${version === null ? PROJECT_PULL_IS_MERGED.text : renderPrompt(PROJECT_RESULT_MERGED, { version: String(version) })}`,
+        [
+          await readText(merge.resultRef),
+          "\n",
+          version === null
+            ? PROJECT_PULL_IS_MERGED.text
+            : renderPrompt(PROJECT_RESULT_MERGED, { version: String(version) }),
+          target === undefined ? "" : renderPrompt(PROJECT_RESULT_STILL_TO_LAND, { target }),
+        ].join(""),
       );
+    }
     await github.setMerge(look.record, {
       ...merge,
       state: "merged",

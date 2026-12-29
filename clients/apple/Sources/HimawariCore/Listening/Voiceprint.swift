@@ -21,10 +21,14 @@ public struct Voiceprint: Codable, Sendable, Equatable {
     }
 
     public func score(_ embedding: [Float], model: String) -> Int? {
+        likeness(embedding, model: model).map { VoiceScore.fromUnit(Double(max($0, 0))) }
+    }
+
+    public func likeness(_ embedding: [Float], model: String) -> Float? {
         guard model == self.model, embedding.count == vector.count, let unit = Self.normalized(embedding) else { return nil }
         var cosine: Float = 0
         for index in 0..<vector.count { cosine += vector[index] * unit[index] }
-        return VoiceScore.fromUnit(Double(max(cosine, 0)))
+        return cosine
     }
 
     static func normalized(_ values: [Float]) -> [Float]? {

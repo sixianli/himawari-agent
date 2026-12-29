@@ -144,6 +144,7 @@
 "background.stop" = "停止";
 "background.stopFailed" = "没停下来，再试一次。";
 "background.plan" = "计划";
+"background.plan.pending" = "还没开始";
 "background.latest" = "Himawari 最近说";
 "background.process" = "过程";
 "background.run" = "%@ 那次";
@@ -230,6 +231,9 @@
 "chat.model.reason.gone" = "模型已下架";
 "chat.skill.saved" = "存成了技能“%@”";
 "chat.skill.changed" = "改了技能“%@”，现在是第 %d 版";
+"chat.owed.recorded" = "欠着了，差：%@";
+"chat.owed.view" = "查看";
+"chat.owed.separator" = "、";
 "chat.soul.before" = "改前";
 "chat.soul.after" = "改后";
 "chat.soul.undo" = "撤销";
@@ -378,6 +382,8 @@
 "voice.status.reconnecting" = "连不上，正在重连";
 "voice.cut" = "说到这里停下了";
 "voice.cut.reading" = "念到一半停下了";
+"voice.ignored" = "听到别人说话，没理";
+"voice.ignored.mine" = "是我说的";
 "voice.usedUp.title" = "这个月的语音用完了";
 "voice.usedUp.body" = "送的额度用完了，没有扣你的钱。打字和听写照常用，下个月恢复。";
 "voice.usedUp.bodySpoken" = "送的额度用完了，这个月说了 %@，没有扣你的钱。打字和听写照常用，下个月恢复。";

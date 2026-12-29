@@ -2443,9 +2443,9 @@ it("[ADR-0322] writes what Himawari is about to do before it runs and how it end
       basisRef: ACTION_RULE_IDS.preauthorizeOwnerData,
       errorCode: null,
       detail: {
-        zh: "建提醒: 交周报",
-        en: "Set reminder: 交周报",
-        ja: "リマインダーを作成: 交周报",
+        zh: "建提醒 11月13日 15:00: 交周报",
+        en: "Set reminder 11/13 15:00: 交周报",
+        ja: "リマインダーを作成 11月13日 15:00: 交周报",
       },
     });
     expect(entries[0]?.startedAt).not.toBeNull();

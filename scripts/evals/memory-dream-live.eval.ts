@@ -1,8 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_DREAM_SETTINGS,
   type DreamChange,
   type DreamMemory,
   type DreamMessage,
@@ -10,8 +10,8 @@ import {
   parseDream,
 } from "../../apps/agent-service/src/production-memory-dream.ts";
 import { textHoldsQuote } from "../../packages/application/src/services/quoted-words.ts";
-import { chatModelPrice, chatToolClient, chosenChatModel } from "./chat-tool-client.ts";
-import { createEvalBudget } from "./eval-budget.mjs";
+import { measuredQuestion, sittingOf } from "./exam-sitting.ts";
+import { type Examinee, openExaminee } from "./examinee.ts";
 import { scoreDreamTrials } from "./memory-dream-score.mjs";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
@@ -49,21 +49,23 @@ function applied(item: Item, change: DreamChange): Scored | undefined {
     : { action: "update", number: change.number, text: change.text };
 }
 
-async function changesFor(
-  client: ReturnType<typeof chatToolClient>,
-  item: Item,
-): Promise<{ changes: Scored[]; raw: string }> {
-  const { text: raw } = await client.reply([
-    {
-      role: "user",
-      content: dreamPrompt({
-        memories: item.memories,
-        messages: item.messages,
-        now: NOW,
-        timeZone: TIME_ZONE,
-      }),
-    },
-  ]);
+interface Answered {
+  readonly changes: Scored[];
+  readonly raw: string;
+  readonly ms: number;
+  readonly usd: number;
+}
+
+async function changesFor(examinee: Examinee, item: Item): Promise<Answered> {
+  const { text: raw, ...measured } = await examinee.ask(
+    dreamPrompt({
+      memories: item.memories,
+      messages: item.messages,
+      now: NOW,
+      timeZone: TIME_ZONE,
+    }),
+    DEFAULT_DREAM_SETTINGS.maximumOutputTokens,
+  );
   try {
     const parsed = parseDream({
       output: raw,
@@ -72,9 +74,10 @@ async function changesFor(
     return {
       changes: parsed.changes.flatMap((change) => applied(item, change) ?? []),
       raw,
+      ...measured,
     };
   } catch {
-    return { changes: [{ action: "invalid", text: "" }], raw };
+    return { changes: [{ action: "invalid", text: "" }], raw, ...measured };
   }
 }
 
@@ -98,19 +101,21 @@ async function mapLimit<T, R>(
 
 describe.skipIf(!(CAP_USD > 0))("做梦的评测（真实模型，会花钱）", () => {
   it("每道题让模型带着记忆和对话做一次梦，再核对它补了、改了、合并了什么", async () => {
-    if (process.env["HTTPS_PROXY"] || process.env["https_proxy"])
-      setGlobalDispatcher(new EnvHttpProxyAgent());
-    const model = chosenChatModel();
-    const budget = createEvalBudget({ capUsd: CAP_USD, price: chatModelPrice(model) });
-    const client = chatToolClient({ model, budget, session: "himawari-memory-dream-eval" });
-    const runs: { id: string; changes: Scored[]; raw: string }[][] = [];
-    for (let run = 0; run < RUNS; run += 1)
-      runs.push(
-        await mapLimit(dataset.items, CONCURRENCY, async (item) => ({
-          id: item.id,
-          ...(await changesFor(client, item)),
-        })),
-      );
+    const examinee = await openExaminee({ capUsd: CAP_USD });
+    const runs: (Answered & { id: string })[][] = [];
+    try {
+      for (let run = 0; run < RUNS; run += 1)
+        runs.push(
+          await mapLimit(dataset.items, CONCURRENCY, async (item) => ({
+            id: item.id,
+            ...(await changesFor(examinee, item)),
+          })),
+        );
+    } finally {
+      await examinee.close();
+    }
+    const { model } = examinee;
+    const { spentUsd } = examinee.budget;
     const scored = scoreDreamTrials(dataset, runs);
     const byId = new Map(dataset.items.map((item) => [item.id, item]));
     const summary = scored.runs.map(({ items: _items, ...metrics }) => metrics);
@@ -119,7 +124,7 @@ describe.skipIf(!(CAP_USD > 0))("做梦的评测（真实模型，会花钱）",
     const file = path.join(OUTPUT_DIRECTORY, `${stamp}.json`);
     writeFileSync(
       file,
-      `${JSON.stringify({ gateway: client.gateway, model, runs: RUNS, spentUsd: budget.spentUsd, passAll: scored.passAll, summary, failed: scored.questions.filter(({ ok }) => !ok), raw: runs }, null, 1)}\n`,
+      `${JSON.stringify({ model, thinkingLevel: examinee.thinkingLevel, runs: RUNS, spentUsd, passAll: scored.passAll, summary, failed: scored.questions.filter(({ ok }) => !ok), raw: runs }, null, 1)}\n`,
     );
     if (process.env["EVAL_RESULT"])
       writeFileSync(
@@ -130,7 +135,9 @@ describe.skipIf(!(CAP_USD > 0))("做梦的评测（真实模型，会花钱）",
           questions: scored.questions.map((question) => ({
             ...question,
             sha256: questionSha256(byId.get(question.id)),
+            ...measuredQuestion(runs.flatMap((run) => run.filter(({ id }) => id === question.id))),
           })),
+          ...sittingOf(examinee, dataset.items.length, spentUsd),
         })}\n`,
       );
     console.log(
@@ -138,7 +145,7 @@ describe.skipIf(!(CAP_USD > 0))("做梦的评测（真实模型，会花钱）",
         {
           file,
           model,
-          spentUsd: Number(budget.spentUsd.toFixed(4)),
+          spentUsd: Number(spentUsd.toFixed(4)),
           passAll: scored.passAll,
           summary,
         },

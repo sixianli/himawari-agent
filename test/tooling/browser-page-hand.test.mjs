@@ -84,27 +84,32 @@ describe("[ADR-0392] what a page tells about the owner's finger", () => {
 describe("[I-261229-xqas] the mouse that takes over from a finger", () => {
   async function takesOver(landings) {
     const did = [];
-    await onceItLands({
+    const lands = await onceItLands({
       where: async () => landings.shift(),
       aside: (landed) => landed !== "on the knob",
       setRight: async (landed) => did.push(landed),
     });
-    return { putRight: did, notAsked: landings.length };
+    return { lands, putRight: did.length, notAsked: landings.length };
   }
 
   it("has the page put right until it lands where the finger was", async () => {
     expect(await takesOver(["half way", "on the knob", "half way"])).toEqual({
-      putRight: ["half way"],
+      lands: true,
+      putRight: 1,
       notAsked: 1,
     });
   });
 
-  it("gives up after three looks, and at once when the page does not tell", async () => {
-    expect(await takesOver(["a", "b", "c", "d"])).toEqual({
-      putRight: ["a", "b", "c"],
-      notAsked: 1,
+  it("does not press at all when the page still lands it elsewhere after eight times", async () => {
+    expect(await takesOver(Array(12).fill("half way"))).toEqual({
+      lands: false,
+      putRight: 8,
+      notAsked: 3,
     });
-    expect(await takesOver([undefined, "a"])).toEqual({ putRight: [], notAsked: 1 });
+  });
+
+  it("presses at once when the page cannot tell", async () => {
+    expect(await takesOver([undefined, "a"])).toEqual({ lands: true, putRight: 0, notAsked: 1 });
   });
 });
 
