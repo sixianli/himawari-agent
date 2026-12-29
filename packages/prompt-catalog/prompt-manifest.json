@@ -1115,9 +1115,9 @@
     "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "judgment.recall-pick": {
-    "sha256": "5d60979cc4e5a05dac23fb11e05991e031f08dcbd1a701a75cb570a9b457061a",
+    "sha256": "8742c7a27d70711db2a30303670bf40d7bbc79ec2547d621ddb6d24fc08955eb",
     "changedIn": "ADR 0412",
-    "reason": "新增：从以前的对话和清单没列出的记忆里逐条挑出回应时用得上的，取代相似度门槛；连同上一轮对话一起判断"
+    "reason": "新增：从以前的对话和清单没列出的记忆里逐条挑出回应时用得上的，取代相似度门槛；连同上一轮对话一起判断；只是让改刚做好的东西时，同一主题的旧对话不算"
   },
   "judgment.recall-pick-each": {
     "sha256": "3de97961637ae24ebb6ad3d13490eefcceb7a055cccdaa2e84ec3940b01f6c6f",
