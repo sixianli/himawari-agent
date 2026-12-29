@@ -113,8 +113,8 @@ on:
           - developer-pages
           - tool-context
           - developer-numbers
-          - db-size
           - disk-use
+          - db-size
           - model-wait
           - chat-apps
           - voice-calls
