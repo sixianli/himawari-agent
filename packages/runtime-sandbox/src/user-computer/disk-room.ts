@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const BLOCK_BYTES = 512;
+const FILLS_WITHIN_MS = 24 * 60 * 60_000;
 
 export interface DiskRoom {
   readonly neededBytes: number;
@@ -29,14 +30,25 @@ export function decideDiskRoom(input: {
   return { neededBytes, roomBytes, enough: roomBytes >= neededBytes };
 }
 
-export function fastestGrowing(
-  before: ReadonlyMap<string, number>,
-  now: ReadonlyMap<string, number>,
-): string | null {
+export interface DiskSample {
+  readonly atMs: number;
+  readonly bytes: ReadonlyMap<string, number>;
+}
+
+export function fillingTheDisk(input: {
+  readonly before: DiskSample;
+  readonly now: DiskSample;
+  readonly freeBytes: number;
+  readonly sampledEveryMs: number;
+}): string | null {
+  const { before, now, freeBytes, sampledEveryMs } = input;
+  const elapsedMs = Math.max(now.atMs - before.atMs, sampledEveryMs);
+  const grownToFill = (freeBytes * elapsedMs) / FILLS_WITHIN_MS;
   let fastest: { readonly key: string; readonly grown: number } | null = null;
-  for (const [key, bytes] of now) {
-    const grown = bytes - (before.get(key) ?? 0);
-    if (grown > (fastest?.grown ?? 0)) fastest = { key, grown };
+  for (const [key, bytes] of now.bytes) {
+    const grown = bytes - (before.bytes.get(key) ?? bytes);
+    if (grown > 0 && grown >= grownToFill && grown > (fastest?.grown ?? 0))
+      fastest = { key, grown };
   }
   return fastest?.key ?? null;
 }
@@ -61,5 +73,7 @@ export async function isMountpoint(directory: string): Promise<boolean> {
 }
 
 export async function returnFreedSpace(mountpoint: string, timeoutMs: number): Promise<void> {
-  if (await isMountpoint(mountpoint)) await run("fstrim", [mountpoint], { timeout: timeoutMs });
+  if (!(await isMountpoint(mountpoint))) return;
+  await run("sync", ["--file-system", mountpoint], { timeout: timeoutMs });
+  await run("fstrim", [mountpoint], { timeout: timeoutMs });
 }

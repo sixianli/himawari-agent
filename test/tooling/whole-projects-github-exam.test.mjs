@@ -221,19 +221,21 @@ function pretendRepository() {
     }
     return { status: 404 };
   };
+  const history = () => {
+    const seen = [];
+    for (let next = [...refs.values()]; next.length > 0; ) {
+      seen.push(...next);
+      next = next.flatMap((sha) => commits.get(sha)?.parents ?? []);
+    }
+    return new Set(seen);
+  };
   return {
     answer,
     refs,
     pulls,
     comments,
-    history: () => {
-      const seen = [];
-      for (let next = [...refs.values()]; next.length > 0; ) {
-        seen.push(...next);
-        next = next.flatMap((sha) => commits.get(sha)?.parents ?? []);
-      }
-      return new Set(seen);
-    },
+    history,
+    everRead: () => [...history()].flatMap((sha) => Object.keys(trees.get(commits.get(sha).tree))),
     onMain: () => trees.get(commits.get(refs.get("heads/main")).tree),
     onBranch: (name) => trees.get(commits.get(refs.get(`heads/${name}`)).tree),
     checksSay: (conclusion) => {
@@ -321,6 +323,13 @@ describe("一场考试看不到上一场", () => {
     expect([...pretend.refs.keys()]).toEqual(["heads/main"]);
     expect(pretend.history()).not.toContain("last-exam");
     expect(pretend.onMain()).toEqual({ "README.md": "空的" });
+  });
+
+  it("上一场半路断了、代码还留在主分支上，这一场从历史里也翻不到；考完照样放回原来的文件", async () => {
+    const { pretend, repository } = await started();
+    expect(new Set(pretend.everRead())).toEqual(new Set(["README.md"]));
+    await repository.restore();
+    expect(pretend.onMain()).toEqual({ "OLD.md": "原来的" });
   });
 
   it("去看上一场的 PR 认得出来；反向：看这一场自己的、只列标题的不算", async () => {
