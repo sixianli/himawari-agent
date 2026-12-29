@@ -57,6 +57,7 @@ public enum VoiceMissing: String, Sendable, Equatable {
 public enum VoiceCallNews: Sendable, Equatable {
     case state(live: Bool, voice: VoiceInUse = .machine)
     case settle(throughMs: Int)
+    case heard(VoiceHeard)
     case speaking(reply: Int, readsMessageId: String?, byPhone: Bool = false)
     case saying(reply: Int, text: String)
     case stop(reply: Int)
@@ -77,6 +78,9 @@ public enum VoiceCallNews: Sendable, Equatable {
             return (object["state"] as? String).map { .state(live: $0 == "live", voice: voice) }
         case "settle":
             return throughMs.map(VoiceCallNews.settle)
+        case "heard":
+            guard let from = object["from"] as? Int, let to = object["to"] as? Int, let text = object["text"] as? String, let final = object["final"] as? Bool else { return nil }
+            return .heard(VoiceHeard(fromMs: from, toMs: to, text: text, isFinal: final))
         case "speaking":
             return reply.map { .speaking(reply: $0, readsMessageId: object["readsMessageId"] as? String, byPhone: object["voice"] as? String == "phone") }
         case "saying":
@@ -107,6 +111,7 @@ public enum VoiceCallFrame: Sendable, Equatable {
     case mic(atMs: Int)
     case heard(VoiceHeard)
     case settled(throughMs: Int)
+    case condition(VoiceGearCondition)
     case stopped(reply: Int, playedMs: Int)
     case played(reply: Int, playedMs: Int)
     case end
@@ -123,6 +128,8 @@ public enum VoiceCallFrame: Sendable, Equatable {
             object = ["type": "heard", "from": heard.fromMs, "to": heard.toMs, "text": text, "final": heard.isFinal]
         case let .settled(throughMs):
             object = ["type": "settled", "through": throughMs]
+        case let .condition(condition):
+            object = ["type": "condition", "microphone": condition.microphone, "words": condition.words]
         case let .stopped(reply, playedMs):
             object = ["type": "stopped", "reply": reply, "playedMs": max(0, playedMs)]
         case let .played(reply, playedMs):

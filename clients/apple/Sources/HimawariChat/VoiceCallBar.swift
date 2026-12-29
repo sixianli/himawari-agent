@@ -43,6 +43,7 @@ extension VoiceNote {
         case .better: L.text("voice.note.better")
         case .phone: L.text("voice.note.phone")
         case .phoneNoTime: L.text("voice.note.phoneNoTime")
+        case .deaf: L.text("voice.note.deaf")
         }
     }
 }

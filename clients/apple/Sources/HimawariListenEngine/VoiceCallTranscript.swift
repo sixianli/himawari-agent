@@ -16,6 +16,7 @@ package final class VoiceCallTranscript: @unchecked Sendable {
     private static let resultsPause = Duration.milliseconds(10)
 
     private let tell: @Sendable (VoiceCaptured) -> Void
+    private let condition: @Sendable (String) -> Void
     private let lock = NSLock()
     private var words = VoiceCallWords()
     private var pipeline: SpeechPipeline?
@@ -24,20 +25,23 @@ package final class VoiceCallTranscript: @unchecked Sendable {
     private var making: Task<Void, Never>?
     private var settling: Task<Void, Never>?
 
-    package init(tell: @escaping @Sendable (VoiceCaptured) -> Void) {
+    package init(tell: @escaping @Sendable (VoiceCaptured) -> Void, condition: @escaping @Sendable (String) -> Void = { _ in }) {
         self.tell = tell
+        self.condition = condition
     }
 
     package func start(locale: Locale) {
         let making = Task { [weak self] in
             do {
                 let pipeline = try await SpeechPipeline.make(preferred: locale, sensitivity: .medium, engine: .dictation, keepsEverySound: true)
-                try await pipeline.start { [weak self] piece in self?.heard(piece) }
+                try await pipeline.start(onStopped: { [weak self] error in self?.condition("stopped-\(Self.name(error))") }) { [weak self] piece in self?.heard(piece) }
                 guard let self, self.ready(pipeline) else {
                     await pipeline.cancel()
                     return
                 }
+                self.condition("ready")
             } catch {
+                self?.condition("failed-\(Self.name(error))")
                 self?.giveUp()
             }
         }
@@ -73,7 +77,6 @@ package final class VoiceCallTranscript: @unchecked Sendable {
 
     package func finish() async {
         let last = lock.withLock {
-            if pipeline == nil { making?.cancel() }
             listens = false
             waiting = []
             pipeline?.endInput()
@@ -121,6 +124,12 @@ package final class VoiceCallTranscript: @unchecked Sendable {
             pipeline = made
             return true
         }
+    }
+
+    private static func name(_ error: Error) -> String {
+        if let known = error as? SpeechPipelineError { return String(describing: known) }
+        let known = error as NSError
+        return "\(known.domain)-\(known.code)"
     }
 
     private func giveUp() {

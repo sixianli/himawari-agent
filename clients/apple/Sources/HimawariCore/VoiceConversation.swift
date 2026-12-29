@@ -3,6 +3,7 @@ import Observation
 
 public enum VoiceGearNews: Sendable, Equatable {
     case muted(Bool)
+    case deaf(Bool)
     case lost
 }
 
@@ -30,6 +31,7 @@ public enum VoiceNote: String, Sendable, Equatable, CaseIterable {
     case better
     case phone
     case phoneNoTime
+    case deaf
 }
 
 public enum VoiceStatus: String, Codable, Sendable, Hashable, CaseIterable {
@@ -69,6 +71,7 @@ public final class VoiceConversation {
     public private(set) var voiceJustChanged = false
     public private(set) var muted = false
     public private(set) var hearing = false
+    public private(set) var deaf = false
     public private(set) var startedAt: Date?
     public private(set) var captions = VoiceCaptions() {
         didSet {
@@ -114,7 +117,9 @@ public final class VoiceConversation {
     }
 
     public var voiceNote: VoiceNote? {
-        guard connection == .live, answered else { return nil }
+        guard connection == .live else { return nil }
+        if deaf, !muted { return .deaf }
+        guard answered else { return nil }
         if voiceJustChanged { return .better }
         return switch voice {
         case .machine: nil
@@ -165,6 +170,7 @@ public final class VoiceConversation {
         muted = false
         speakingReply = nil
         hearing = false
+        deaf = false
         captions = VoiceCaptions()
         notice = nil
         startedAt = Date()
@@ -237,6 +243,10 @@ public final class VoiceConversation {
         voice = next
         voiceSettles?.cancel()
         voiceJustChanged = improved
+        if next == .phone(why: nil) {
+            stopPromisingBetter(after: patience.betterVoiceSeconds)
+            return
+        }
         guard improved else { return }
         let linger = lingerSeconds
         voiceSettles = Task { [weak self] in
@@ -246,12 +256,22 @@ public final class VoiceConversation {
         }
     }
 
+    private func stopPromisingBetter(after seconds: TimeInterval) {
+        voiceSettles = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self, self.voice == .phone(why: nil) else { return }
+            self.voice = .phone(why: .unreachable)
+        }
+    }
+
     private func apply(_ news: VoiceGearNews, call started: Int) {
         guard started == call, active else { return }
         switch news {
         case let .muted(muted):
             self.muted = muted
             if muted { hearing = false }
+        case let .deaf(deaf):
+            self.deaf = deaf
         case .lost:
             hangUp()
             notice = .microphoneFailed
