@@ -50,7 +50,7 @@ struct HerTasksPage: View {
                 }
             }
             if waiting + underWay + finished == 0, upcoming.isEmpty, timers.phase != .loading {
-                ContentUnavailableView(M.nothingNow, systemImage: "checkmark")
+                UnavailableState(M.nothingNow, systemImage: "checkmark")
                     .listRowBackground(Color.clear)
             }
             work?.underWay(openApprovals)

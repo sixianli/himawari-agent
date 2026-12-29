@@ -102,7 +102,7 @@ jobs:
         if: ${{ inputs.cap_usd != '0' }}
         env:
           EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
-          EVAL_QUOTA_AGREED_UNTIL: "2026-12-31T15:00:00Z"
+          EVAL_QUOTA_AGREED_UNTIL: "2027-01-05T15:00:00Z"
         run: node scripts/evals/leave-quota-for-production.mjs
       - name: 真模型在测试仓库里走完整一遍，模型走 OpenCode Go 套餐；成绩不够不算运行失败，考场坏了才算
         env:

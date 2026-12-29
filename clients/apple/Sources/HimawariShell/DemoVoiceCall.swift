@@ -12,6 +12,7 @@ enum DemoVoiceMoment {
     case connecting
     case phoneOnly
     case cut
+    case someoneElse
     case working
     case asking
     case reconnecting
@@ -30,7 +31,7 @@ struct DemoVoiceChat: View {
         let state = switch moment {
         case .working: DemoChatFixtures.writingFile()
         case .asking: DemoChatFixtures.heldFile()
-        case .entry, .connecting, .phoneOnly, .cut, .reconnecting, .usedUp: DemoChatFixtures.answered()
+        case .entry, .connecting, .phoneOnly, .cut, .someoneElse, .reconnecting, .usedUp: DemoChatFixtures.answered()
         }
         _store = State(initialValue: .demo(state))
         _call = State(initialValue: DemoCallStage(moment: moment).conversation())
@@ -127,6 +128,15 @@ private final class DemoCallStage: Sendable {
                 channel.say(.stop(reply: 1))
                 await heard("等一下，是周日")
             }
+        case .someoneElse:
+            channel.say(.state(live: true))
+            Task { [self] in
+                await heard("我周六去大阪，要不要带伞")
+                channel.say(.speaking(reply: 1, readsMessageId: nil))
+                channel.say(.saying(reply: 1, text: "大阪周六多云，下午可能有小雨，带一把折叠伞就够了。"))
+                try? await Task.sleep(for: .milliseconds(300))
+                gear.heardSomeoneElse("改成周日吧", lasting: 2_000)
+            }
         case .working, .asking:
             channel.say(.state(live: true))
         }
@@ -174,6 +184,15 @@ private final class DemoCallGear: VoiceCallGear, VoiceCallSpeaker, VoiceSpeech, 
         microphone.yield(.heard(VoiceHeard(fromMs: from, toMs: from + milliseconds, text: words, isFinal: true)))
     }
 
+    func heardSomeoneElse(_ words: String, lasting milliseconds: Int) {
+        let from = lock.withLock {
+            defer { capturedMs += milliseconds }
+            return capturedMs
+        }
+        microphone.yield(.sound(Data(count: milliseconds * VoiceCallLine.micBytesPerMs)))
+        microphone.yield(.ignored(VoiceIgnored(fromMs: from, toMs: from + milliseconds, text: words)))
+    }
+
     func mayListen() async -> Bool { true }
     func open() async throws {}
     func settle(throughMs: Int) {}
@@ -185,6 +204,8 @@ private final class DemoCallGear: VoiceCallGear, VoiceCallSpeaker, VoiceSpeech, 
     func sound(saying sentence: String) -> AsyncStream<Data> { AsyncStream { $0.finish() } }
     func begin(reply: Int) {}
     func play(_ sound: Data) {}
+    func pause() {}
+    func resume() {}
     func stop() -> Int { 0 }
     func finishPlaying(reply: Int) async {}
 }

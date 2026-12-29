@@ -12,6 +12,9 @@ struct SkillTrialPage: View {
             if let trial = store.details[name]?.trial, !trial.checks.isEmpty {
                 Section {
                     if typeSize.isAccessibilitySize {
+                        Text(M.skillTrialCheck)
+                            .hmType(DesignTokens.TypeScale.caption)
+                            .foregroundStyle(Color.hmMuted)
                         ForEach(Array(trial.checks.enumerated()), id: \.offset) { _, check in
                             stacked(check)
                         }
@@ -50,13 +53,13 @@ struct SkillTrialPage: View {
                 Text(check.text)
                     .foregroundStyle(Color.hmText)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(M.skillTrialSpoken(check))
             } with: {
                 count(check.candidate ?? 0, of: check.tasks)
             } without: {
                 count(check.baseline, of: check.tasks)
             }
             .hmType(SL.rowValue)
+            .spoken(check)
         }
     }
 
@@ -93,7 +96,6 @@ struct SkillTrialPage: View {
         Text(M.skillTrialCount(done, of: tasks))
             .monospacedDigit()
             .foregroundStyle(done == tasks ? Color.hmText : Color.hmDanger)
-            .accessibilityHidden(true)
     }
 
     private func stacked(_ check: OwnerSkillTrial.Check) -> some View {
@@ -106,8 +108,14 @@ struct SkillTrialPage: View {
             }
             LabeledContent(M.skillTrialWithout) { count(check.baseline, of: check.tasks) }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(M.skillTrialSpoken(check))
+        .spoken(check)
+    }
+}
+
+private extension View {
+    func spoken(_ check: OwnerSkillTrial.Check) -> some View {
+        accessibilityElement(children: .ignore)
+            .accessibilityLabel(M.skillTrialSpoken(check))
     }
 }
 
@@ -160,7 +168,7 @@ struct SkillTrialWorkPage: View {
             if let made = side == .with ? task.candidate : task.baseline {
                 if let conclusion = made.conclusion { words(conclusion) }
                 ForEach(made.files) { file in
-                    DisclosureGroup(file.path) {
+                    DisclosureGroup {
                         if let text = file.text {
                             Text(text)
                                 .font(.footnote.monospaced())
@@ -170,6 +178,9 @@ struct SkillTrialWorkPage: View {
                         } else {
                             Text(M.skillTrialFileHidden).foregroundStyle(Color.hmMuted)
                         }
+                    } label: {
+                        Text(file.path)
+                            .accessibilityLabel(M.fileSpoken(file.path))
                     }
                 }
                 ForEach(Array(made.checks.enumerated()), id: \.offset) { _, check in

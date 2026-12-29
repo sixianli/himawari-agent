@@ -15,6 +15,7 @@ export const JUDGMENT_KINDS = Object.freeze([
   "phoneAgreement",
   "phoneFacts",
   "phoneConfirmation",
+  "messageEffort",
   "memoryEvidence",
   "saidWhileWorking",
   "recallPick",

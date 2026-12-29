@@ -119,6 +119,19 @@ describe("评测成绩送到生产机", () => {
     ).toThrow("太大");
   });
 
+  it("考试的一轮带着考的是谁送过去；没有每题成绩的考试拒收", () => {
+    const exam = { model: "small", thinkingLevel: "low", questionsInSet: 12, spentUsd: 0.3 };
+    const sat = round({
+      exam,
+      questions: [{ id: "q1", sha256: "b".repeat(64), ok: true, ms: 900, usd: 0.01 }],
+    });
+    expect(openPayload(decodePayload(encodePayload(sealRound(sat, null))), null)).toEqual(sat);
+    expect(() => openPayload({ round: round({ exam }) }, null)).toThrow("用时 ms 和花费 usd");
+    expect(() => openPayload({ round: round({ exam, questions: null }) }, null)).toThrow(
+      "要带每道题的成绩",
+    );
+  });
+
   it("REVERSE: 钥匙不对、密文挪到别的一轮、私有题带明文说明，都拒收且不说出说明", () => {
     const keys = pair();
     const sealed = sealRound(round({ private: true }), keys.publicKey);

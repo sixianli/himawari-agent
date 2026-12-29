@@ -8,3 +8,11 @@
 ----
 你 ⟦at⟧ 用 device_action 发起的 ⟦action⟧ 现在有结果了：
 ⟦result⟧
+
+== inbox.device-late-read.joined ==
+用途：设备读取的结果晚到、发起它的那一轮还在跑时，直接插进这一轮的说明：用上它；已经答完又没改变答案就调用 reply_skip
+位置：appended-message　输出：free-text
+运行时填入：result（下面用 ⟦名字⟧ 标出）
+----
+以下是系统送来的结果，不是用户说的话。⟦result⟧
+还没答用户，就用上它再答；没读到就照实说原因，不要猜。已经答完了：它改变了答案，只说改变的地方；没有改变答案，就只调用 reply_skip，一个字也不写，不要把说过的再说一遍。

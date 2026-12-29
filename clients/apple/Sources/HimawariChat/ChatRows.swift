@@ -113,6 +113,14 @@ enum ChatRow: Identifiable, Equatable {
         }
     }
 
+    private static func speaker(of spot: VoiceCaptions.Spot) -> BubbleSpeaker {
+        switch spot.role {
+        case .owner: .owner
+        case .agent: .her
+        case .system: .other
+        }
+    }
+
     var entry: BubbleEntry {
         switch self {
         case let .message(message):
@@ -135,7 +143,7 @@ enum ChatRow: Identifiable, Equatable {
         case let .sent(message):
             return BubbleEntry(id: id, speaker: .owner, at: message.createdAt)
         case let .caption(spot):
-            return BubbleEntry(id: id, speaker: spot.role == .owner ? .owner : .her, at: nil)
+            return BubbleEntry(id: id, speaker: Self.speaker(of: spot), at: nil)
         }
     }
 }

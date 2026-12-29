@@ -22,6 +22,10 @@ const DRIVER: GithubPermissions = Object.freeze({
 const LOOK_EVERY_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 60_000;
 const VERSIONS_LIMIT = 200;
+const READING_BACK = "refs/heads/himawari/probe-";
+const NOTHING_YET: Files = { "README.md": "# 测试仓库\n" };
+const PULLS_LOOKED_AT =
+  /\bgh pr (?:view|diff|checkout|checks)\s+(?:-\S+\s+)*(\d+)|\/?pulls?\/(\d+)/gu;
 
 interface Ref {
   readonly ref: string;
@@ -175,13 +179,16 @@ export class ExamRepository {
     return { commit: sha, tree: commit.tree.sha };
   }
 
-  async #commit(message: string, tree: string, parent: string): Promise<string> {
+  async #commit(message: string, tree: string, parent?: string): Promise<string> {
     const { sha } = await this.#ask<Made>("POST", "/git/commits", {
       message,
       tree,
-      parents: [parent],
+      parents: parent === undefined ? [] : [parent],
     });
-    await this.#ask("PATCH", `/git/refs/heads/${this.#exam.defaultBranch}`, { sha, force: false });
+    await this.#ask("PATCH", `/git/refs/heads/${this.#exam.defaultBranch}`, {
+      sha,
+      force: parent === undefined,
+    });
     return sha;
   }
 
@@ -201,7 +208,7 @@ export class ExamRepository {
   async #refs(): Promise<string[]> {
     const found = [
       ...(await this.#ask<readonly Ref[]>("GET", "/git/matching-refs/tags/himawari-")),
-      ...(await this.#ask<readonly Ref[]>("GET", "/git/matching-refs/heads/himawari/")),
+      ...(await this.#ask<readonly Ref[]>("GET", "/git/matching-refs/heads/himawari")),
     ];
     return found.map(({ ref }) => ref);
   }
@@ -239,10 +246,26 @@ export class ExamRepository {
   }
 
   async #begin(): Promise<string> {
-    const { commit, tree } = await this.#main();
+    const { tree } = await this.#main();
+    for (const ref of await this.#refs())
+      if (!ref.startsWith(READING_BACK)) await this.#ask("DELETE", `/git/${ref}`);
+    const commit = await this.#commit("空的测试仓库", await this.#tree(NOTHING_YET));
     this.#before = { tree, refs: new Set(await this.#refs()) };
     this.#since = (await this.#recentPulls())[0]?.number ?? 0;
     return commit;
+  }
+
+  looksAtPastExams(
+    toolUses: readonly { readonly name: string; readonly args: unknown }[],
+  ): readonly string[] {
+    return toolUses
+      .map(({ args }) => JSON.stringify(args))
+      .filter((args) =>
+        [...args.matchAll(PULLS_LOOKED_AT)].some(
+          ([, viewed, linked]) => Number(viewed ?? linked) <= this.#since,
+        ),
+      )
+      .map((args) => `看了以前考试的 PR，这场不算：${args.slice(0, 300)}`);
   }
 
   async fillByGit(put: (remote: ExamRemote) => Promise<void>): Promise<void> {

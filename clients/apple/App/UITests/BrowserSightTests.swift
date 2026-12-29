@@ -48,7 +48,7 @@ final class BrowserSightTests: XCTestCase {
         open.tap()
         let page = app.webViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "点了用手机打开，没有网页")
-        XCTAssertTrue(page.staticTexts["https://fruit.example/order"].waitForExistence(timeout: 10), "手机打开的不是同一个网址")
+        XCTAssertTrue(page.staticTexts["水果店 https://fruit.example/order"].waitForExistence(timeout: 10), "手机打开的不是同一个网址")
         XCTAssertTrue(app.descendants(matching: .any)["browser.phone.status"].firstMatch.label.contains("手机自己打开"), "没写是手机自己打开的")
         XCTAssertFalse(app.descendants(matching: .any)["browser.live.page"].firstMatch.exists, "手机自己打开以后，云端画面还在")
         let seen = app.staticTexts["browser.phone.seen"]

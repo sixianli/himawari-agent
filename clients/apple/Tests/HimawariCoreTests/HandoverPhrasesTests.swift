@@ -63,19 +63,13 @@ import Testing
         #expect(phrases.recent(for: link("https://x.com/1")).isEmpty)
     }
 
-    private func desk(_ store: LocalStore, status: Int, queuesOffline: Bool = true) throws -> HandoverDesk {
-        let http = DeviceHTTPClient(exchange: RecordingExchange([HTTPExchangeResponse(status: status, body: Data())]), now: { Date(timeIntervalSince1970: 1_800_000_000) })
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
-        return HandoverDesk(store: store, courier: HandoverCourier(api: DeviceAPI(http: http)), queuesOffline: queuesOffline, now: { Date(timeIntervalSince1970: 1_800_000_000) })
-    }
-
     @Test func theDeskOffersAPhraseOnlyAfterTheShareWasTaken() async throws {
-        let store = MemoryLocalStore()
-        let refused = try desk(store, status: 503, queuesOffline: false)
-        #expect(await refused.hand(share("https://x.com/1", "没送到")) == .failed(.notSent))
-        #expect(refused.phrases(for: link("https://x.com/2")) == [])
-        let taken = try desk(store, status: 503)
-        #expect(await taken.hand(share("https://x.com/1", "翻译一下")) == .queued)
-        #expect(taken.phrases(for: link("https://x.com/2")) == ["翻译一下"])
+        let limits = AttachmentLimits(imageCharacters: 1000, perMessage: 1, messageCharacters: 1000, fileBytes: 1000, chunkBytes: 64)
+        let refused = try HandoverPhone([HTTPExchangeResponse(status: 503, body: Data())], inBackground: false, at: moment).knowing(limits)
+        #expect(await refused.desk.hand(share("https://x.com/1", "没送到")) == .failed(.notSent))
+        #expect(refused.desk.phrases(for: link("https://x.com/2")) == [])
+        let taken = try HandoverPhone(at: moment).knowing(limits)
+        #expect(await taken.desk.hand(share("https://x.com/1", "翻译一下")) == .handedOver)
+        #expect(taken.desk.phrases(for: link("https://x.com/2")) == ["翻译一下"])
     }
 }

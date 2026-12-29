@@ -92,7 +92,7 @@ struct ModelPage: View {
         .overlay {
             if !words.isEmpty, found.isEmpty {
                 ContentUnavailableView {
-                    Label(M.modelNotFound(words), systemImage: "magnifyingglass")
+                    Label(wholeTitle: M.modelNotFound(words), systemImage: "magnifyingglass")
                 } description: {
                     Text(M.modelNotFoundDetail).foregroundStyle(Color.hmMuted)
                 }

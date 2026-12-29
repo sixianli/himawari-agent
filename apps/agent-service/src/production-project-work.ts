@@ -1389,6 +1389,13 @@ export class ProductionProjectWork implements ProjectRunEndings {
       .map(({ text }) => `${text}：${REVISED_SINCE}`);
   }
 
+  async #stillToLand(project: ProjectRecord): Promise<string | undefined> {
+    const { github } = this.#options;
+    const home = await github?.home(project.id);
+    const landing = home && (await github?.landing(home, project.name));
+    return landing && `${NOT_LANDED}${landing.url}`;
+  }
+
   async #lackingAtLast(project: ProjectRecord): Promise<readonly string[]> {
     const lacking = await this.#lacking(project);
     if (lacking.length > 0) return lacking;
@@ -1397,10 +1404,8 @@ export class ProductionProjectWork implements ProjectRunEndings {
       const ahead = (await this.#orderOf(project)).stages?.filter((stage) => !stage.passed) ?? [];
       return [ahead.length > 0 ? stagesToGo(ahead.map(({ title }) => title)) : NO_FINAL_CHECK];
     }
-    const { github } = this.#options;
-    const home = await github?.home(project.id);
-    const landing = home && (await github?.landing(home, project.name));
-    if (landing) return [`${NOT_LANDED}${landing.url}`];
+    const landing = await this.#stillToLand(project);
+    if (landing) return [landing];
     const live = await this.#finalState(project, true);
     return live.needed && !live.passed ? [NOT_TRIED_LIVE] : [];
   }
@@ -2863,7 +2868,12 @@ export class ProductionProjectWork implements ProjectRunEndings {
       throw new ProjectToolError("NOT_DONE", undefined, [NO_FINAL_CHECK]);
     const { needed, passed, running, items } =
       site === undefined ? whole : await this.#finalState(await this.#liveAt(project, site), true);
-    if (!needed || passed) return { value: { needed: false, passed: !needed || passed } };
+    if (!needed || passed) {
+      const landing = await this.#stillToLand(project);
+      return {
+        value: { needed: false, passed: true, ...(landing ? { not_in_main: landing } : {}) },
+      };
+    }
     if (running) throw new ProjectToolError("BUSY");
     const home = await github?.home(project.id);
     const pulls = ((await github?.pulls(project.id)) ?? []).filter(({ merge }) => merge?.mergedAt);

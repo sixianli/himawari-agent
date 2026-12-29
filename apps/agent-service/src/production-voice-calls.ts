@@ -8,6 +8,7 @@ import {
   type VoiceBrainPort,
   VoiceCall,
   type VoiceCallEndReason,
+  type VoiceCallOptions,
   type VoiceCallPace,
   type VoiceCallReport,
   type VoiceCallScope,
@@ -59,6 +60,7 @@ export interface ProductionVoiceCallsOptions {
   readonly copies: number;
   readonly creditCheckMs: number;
   readonly pace: VoiceCallPace;
+  readonly words: VoiceCallOptions["words"];
   readonly clock: ClockPort;
   readonly fronts: (onMachine: (callId: string, machine: VoiceMachine) => void) => VoiceFrontPort;
   readonly standIns?: (
@@ -279,12 +281,13 @@ export class ProductionVoiceCalls {
   }
 
   #call(live: LiveCall, phone: VoicePhone): void {
-    const { pace, judge, conversation, ear, onFailure, onReport } = this.#options;
+    const { pace, words, judge, conversation, ear, onFailure, onReport } = this.#options;
     const { callId } = live.place;
     const { brain, transcript } = conversation(live.place);
     const call = new VoiceCall({
       id: callId,
       pace,
+      words,
       phone,
       front: live.speaksItself ? this.#standInFor(live) : this.#machines(),
       brain,

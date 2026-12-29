@@ -3,6 +3,7 @@ import { storedClassification } from "@himawari-agent/domain";
 import { redactObservation } from "@himawari-agent/sensitive-capture";
 import type {
   RuntimeOwnerTellDescriptor,
+  RuntimeReplySkipDescriptor,
   RuntimeToolSearchDescriptor,
 } from "../ports/intelligence.js";
 import type {
@@ -14,6 +15,7 @@ import { toolResultOutcome } from "../ports/run-observations.js";
 import { isModelVisible } from "./model-visibility.js";
 
 export const OWNER_TELL_TOOL_NAME: RuntimeOwnerTellDescriptor["name"] = "user_tell";
+export const REPLY_SKIP_TOOL_NAME: RuntimeReplySkipDescriptor["name"] = "reply_skip";
 const TOOL_SEARCH_TOOL_NAME: RuntimeToolSearchDescriptor["name"] = "tool_search";
 export const RESULTS_NOT_TOLD = "results_not_told";
 
@@ -23,6 +25,7 @@ const RETAINED_ARGUMENT_CHARACTERS = 500;
 const MAIN_THREAD_TELL_TOOL_NAME = "main_thread_notify";
 const SILENT_TOOLS: ReadonlySet<string> = new Set([
   OWNER_TELL_TOOL_NAME,
+  REPLY_SKIP_TOOL_NAME,
   MAIN_THREAD_TELL_TOOL_NAME,
   TOOL_SEARCH_TOOL_NAME,
 ]);
@@ -58,15 +61,33 @@ export function isOwnerTellCall(part: unknown): boolean {
   return call["type"] === "toolCall" && call["name"] === OWNER_TELL_TOOL_NAME;
 }
 
+export function isReplySkipCall(part: unknown): boolean {
+  const call = record(part);
+  return call["type"] === "toolCall" && call["name"] === REPLY_SKIP_TOOL_NAME;
+}
+
+export const UNLISTED_TOOLS: ReadonlySet<unknown> = new Set([
+  OWNER_TELL_TOOL_NAME,
+  REPLY_SKIP_TOOL_NAME,
+]);
+
+export function isUnlistedCall(part: unknown): boolean {
+  const call = record(part);
+  return call["type"] === "toolCall" && UNLISTED_TOOLS.has(call["name"]);
+}
+
 export function saidInMessage(content: unknown): string {
   if (!Array.isArray(content)) return "";
+  const skipped = content.some(isReplySkipCall);
   const parts: string[] = [];
   let previousWasText = false;
   for (const item of content) {
     const part = record(item);
     const isText = part["type"] === "text";
     const said = isText
-      ? part["text"]
+      ? skipped
+        ? undefined
+        : part["text"]
       : isOwnerTellCall(part)
         ? record(part["arguments"])["text"]
         : undefined;

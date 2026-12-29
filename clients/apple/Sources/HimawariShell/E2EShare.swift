@@ -36,9 +36,10 @@ struct E2EShareSheet: ViewModifier {
             .task {
                 guard !started, let name = E2EShare.requested, let desk = HandoverExtension.desk() else { return }
                 started = true
-                let limit = await desk.limits()?.perMessage
+                let known = desk.knownLimits
+                let asked = known == nil ? await desk.askLimits() : nil
                 let screenshot = await E2EShare.screenshot(named: name)
-                let sheet = HandoverSheetModel(entry: .share, contents: [screenshot], count: 1, limit: limit, desk: desk)
+                let sheet = HandoverSheetModel(entry: .share, contents: [screenshot], count: 1, limit: (known ?? asked)?.perMessage, desk: desk)
                 sheet.onClose = { presented = nil }
                 presented = Presented(model: sheet)
             }

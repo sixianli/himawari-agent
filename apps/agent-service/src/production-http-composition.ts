@@ -170,6 +170,7 @@ import {
   releaseHistoryReader,
 } from "./production-developer-control.js";
 import {
+  type DeviceChatCatalog,
   type DeviceChatModelAvailability,
   type DeviceChatModelJobs,
   deviceChatModels,
@@ -366,7 +367,7 @@ export class ProductionHttpCompositionError extends Error {
 }
 
 const DEVICE_COMMAND_PATHS: ReadonlySet<string> = new Set(
-  ["messages", "threads", "gateway", "approvals/respond", "home/act"].map(
+  ["messages", "shares", "threads", "gateway", "approvals/respond", "home/act"].map(
     (route) => `/api/device/v1/${route}`,
   ),
 );
@@ -384,20 +385,7 @@ export interface ProductionHttpCompositionOptions {
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly listenUnixSocketPath?: string;
   readonly computer?: Pick<ProductionComputerTools, "placeFile" | "dataPack">;
-  readonly modelCatalog?: {
-    entries(): readonly {
-      ref: string;
-      model: string;
-      name: string;
-      provider: string;
-      thinkingLevels: readonly string[];
-      images: boolean;
-      automatic?: boolean;
-      price?: { input: number; output: number };
-      priceTier?: "low" | "mid" | "high";
-    }[];
-    refresh?(): Promise<void>;
-  };
+  readonly modelCatalog?: DeviceChatCatalog;
   readonly modelAvailability?: DeviceChatModelAvailability;
   readonly modelJobs?: DeviceChatModelJobs;
   readonly live?: Pick<
@@ -1592,7 +1580,12 @@ export async function createProductionHttpComposition(
   const lateReads = options.deviceActions?.lateReads;
   if (mainThreadInbox && lateReads) {
     lateReads.registerSources(inbox.inbox.sources);
-    lateReads.attach({ inbox: inbox.inbox, mainThread });
+    const { steering } = mainThreadInbox;
+    lateReads.attach({
+      inbox: inbox.inbox,
+      mainThread,
+      ...(steering ? { steerRun: (runId, note) => steering.steer(runId, note) } : {}),
+    });
   }
   const macChromeCards = mainThreadInbox && options.macChromeCards;
   if (macChromeCards) {

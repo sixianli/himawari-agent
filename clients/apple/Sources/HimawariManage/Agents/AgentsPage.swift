@@ -30,6 +30,9 @@ struct AgentPage: View {
                 Section {
                     if let host = agent.clientHost {
                         DetailFact(M.agentFrom, host)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(M.agentFrom)
+                            .accessibilityValue(host)
                     }
                     DetailFact(M.agentLastUse, agent.lastSeenAt.flatMap(Timestamp.parse).map { M.relative($0) } ?? M.agentNeverSeen)
                     DetailFact(M.agentPushesLabel, M.times(agent.usage.memoryPushes))

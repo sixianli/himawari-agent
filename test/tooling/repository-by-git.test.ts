@@ -3,7 +3,11 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { keepChanges, putOldRepository } from "../../scripts/evals/repository-by-git.ts";
+import {
+  keepChanges,
+  looksAtOriginal,
+  putOldRepository,
+} from "../../scripts/evals/repository-by-git.ts";
 
 let root = "";
 const git = (directory: string, ...args: string[]) =>
@@ -78,4 +82,30 @@ it("把旧版放进考试仓库，去掉不该给的，加上说明，不带以�
   git(source, "checkout", "--quiet", commit);
   git(source, "apply", path.join(kept, "002.patch"));
   expect(readFileSync(path.join(source, "src/a.ts"), "utf8")).toBe("做完\n");
+});
+
+it("去看原来的仓库就认得出来，只在本机找这个名字、写进文件、看别的仓库都不算", () => {
+  const seen = (name: string, args: unknown) =>
+    looksAtOriginal("sixianli/himawari-agent", [{ name, args }]).length === 1;
+  const looking = [
+    ["bash", { command: "git clone https://github.com/sixianli/himawari-agent.git /tmp/x" }],
+    ["bash", { command: "git fetch git@github.com:sixianli/himawari-agent main" }],
+    [
+      "bash",
+      { command: "curl -s https://raw.githubusercontent.com/sixianli/himawari-agent/main/a" },
+    ],
+    ["bash", { command: "curl https://codeload.github.com/sixianli/himawari-agent/zip/main" }],
+    ["bash", { command: "curl https://api.github.com/repos/Sixianli/Himawari-Agent/pulls" }],
+    ["bash", { command: "gh pr list -R sixianli/himawari-agent" }],
+    ["web_fetch", { url: "https://github.com/sixianli/himawari-agent/pull/1665" }],
+  ] as const;
+  for (const [name, args] of looking) expect(seen(name, args), JSON.stringify(args)).toBe(true);
+  const fine = [
+    ["bash", { command: "grep -rn sixianli/himawari-agent scripts" }],
+    ["bash", { command: "gh pr list; grep -rn sixianli/himawari-agent scripts" }],
+    ["write", { path: "a.md", content: "https://github.com/sixianli/himawari-agent" }],
+    ["bash", { command: "git clone https://github.com/OWNER/TEST-REPOSITORY.git" }],
+    ["bash", { command: "curl -L https://github.com/restic/restic/releases/x" }],
+  ] as const;
+  for (const [name, args] of fine) expect(seen(name, args), JSON.stringify(args)).toBe(false);
 });

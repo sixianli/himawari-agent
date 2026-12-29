@@ -72,6 +72,7 @@ extension M {
     }
 
     static var fileInfo: String { text("文件信息", ja: "ファイル情報", en: "File Info") }
+    static func fileSpoken(_ path: String) -> String { text("文件 \(path)", ja: "ファイル \(path)", en: "File \(path)") }
     static var fileName: String { text("文件名", ja: "ファイル名", en: "File Name") }
     static var fileMaker: String { text("谁做的", ja: "作成者", en: "Made By") }
     static var fileUpdated: String { text("更新于", ja: "更新日時", en: "Updated") }

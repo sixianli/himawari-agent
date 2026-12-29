@@ -47,11 +47,6 @@ export function scenes(words) {
       typed: "周五和田中吃饭，帮我挑一家安静的",
       hand: finished(words, "outcome.answered", { done: true }),
     },
-    "22-gaps-2d-safari-queued": {
-      open: { phase: "editing" },
-      page,
-      hand: finished(words, "outcome.queued"),
-    },
     "22-gaps-2h-safari-failed": {
       open: { phase: "editing" },
       page,

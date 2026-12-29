@@ -60,7 +60,7 @@ export function toolErrorCalls(context: ScreenContext): DeveloperToolFact[] {
 
 export function toolErrorTitle(context: ScreenContext): string | null {
   const wanted = wantedReason(context.target);
-  return wanted ? (wanted.code ?? NO_CODE_TITLE) : null;
+  return wanted ? `${wanted.kind.name}的原因` : null;
 }
 
 export function toolErrorKey(call: Pick<DeveloperToolFact, "runId" | "toolCallId">): string {
@@ -139,7 +139,7 @@ export function toolErrorScreen(context: ScreenContext): DeveloperBlock[] {
         {
           value: `${allWithReason(context).length} 次`,
           valueTone: "ink",
-          label: wanted.kind.name,
+          label: wanted.code ?? NO_CODE_TITLE,
           sub: wanted.kind.meaning,
           subTone: "sub",
         },

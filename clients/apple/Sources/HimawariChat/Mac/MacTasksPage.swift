@@ -55,7 +55,7 @@ public struct MacTasksPage: View {
                 PaneStack { MacRoundDetail(store: store, threadId: threadId, runId: runId, title: title(runId), note: line(runId)) }
             }
         } nothing: {
-            ContentUnavailableView(L.text("tasks.empty"), systemImage: "list.bullet")
+            UnavailableState(L.text("tasks.empty"), systemImage: "list.bullet")
         }
         .task { await store.refreshBackgroundWork() }
         .task(id: runIds) { await store.loadRoundSummaries(runIds) }

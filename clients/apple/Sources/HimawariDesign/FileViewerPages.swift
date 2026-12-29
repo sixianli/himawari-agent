@@ -66,7 +66,7 @@ struct FileViewerPage: View {
             .controlSize(.large)
         case .failed:
             ContentUnavailableView {
-                Label(FileViewerText.text("failed"), systemImage: "exclamationmark.triangle")
+                Label(wholeTitle: FileViewerText.text("failed"), systemImage: "exclamationmark.triangle")
             } description: {
                 Text(FileViewerText.text("failedDetail"))
                     .foregroundStyle(Color.hmMuted)
@@ -75,17 +75,9 @@ struct FileViewerPage: View {
                     .prominentButton(.bordered)
             }
         case .deleted:
-            ContentUnavailableView(
-                FileViewerText.text("deleted"),
-                systemImage: "trash",
-                description: Text(FileViewerText.text("deletedDetail")).foregroundStyle(Color.hmMuted)
-            )
+            UnavailableState(FileViewerText.text("deleted"), systemImage: "trash", detail: FileViewerText.text("deletedDetail"))
         case .empty:
-            ContentUnavailableView(
-                FileViewerText.text("empty"),
-                systemImage: "doc",
-                description: Text(FileViewerText.text("emptyDetail")).foregroundStyle(Color.hmMuted)
-            )
+            UnavailableState(FileViewerText.text("empty"), systemImage: "doc", detail: FileViewerText.text("emptyDetail"))
         case let .ready(url):
             FileViewerContent(
                 item: item,
@@ -241,14 +233,10 @@ struct FileTextBody<Content: View>: View {
             case nil:
                 ProgressView().controlSize(.large)
             case .empty:
-                ContentUnavailableView(
-                    FileViewerText.text("empty"),
-                    systemImage: "doc",
-                    description: Text(FileViewerText.text("emptyDetail")).foregroundStyle(Color.hmMuted)
-                )
+                UnavailableState(FileViewerText.text("empty"), systemImage: "doc", detail: FileViewerText.text("emptyDetail"))
             case .unreadable:
                 ContentUnavailableView {
-                    Label(FileViewerText.text("unreadable"), systemImage: "doc.questionmark")
+                    Label(wholeTitle: FileViewerText.text("unreadable"), systemImage: "doc.questionmark")
                 } description: {
                     Text(FileViewerText.text("unreadableDetail"))
                         .foregroundStyle(Color.hmMuted)
@@ -394,7 +382,7 @@ struct FileImagePage: View {
                 ZoomableImageView(image: image, onTap: toggleChrome)
                     .ignoresSafeArea()
             } else if failed {
-                ContentUnavailableView(FileViewerText.text("failed"), systemImage: "photo")
+                UnavailableState(FileViewerText.text("failed"), systemImage: "photo")
                     .environment(\.colorScheme, .dark)
             } else {
                 ProgressView().controlSize(.large).tint(.white)
@@ -533,7 +521,7 @@ struct FilePDFPage: View {
                         .allowsHitTesting(false)
                 }
             } else if checked {
-                ContentUnavailableView(FileViewerText.text("failed"), systemImage: "doc.questionmark")
+                UnavailableState(FileViewerText.text("failed"), systemImage: "doc.questionmark")
             } else {
                 ProgressView().controlSize(.large)
             }
@@ -647,7 +635,7 @@ struct FileSystemPage: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label(item.name, systemImage: "doc")
+            Label(wholeTitle: item.name, systemImage: "doc")
         } description: {
             Text(FileViewerText.text("systemTitle"))
                 .foregroundStyle(Color.hmMuted)

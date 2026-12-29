@@ -107,6 +107,7 @@ async function replay(name: string, meant: Readonly<Record<string, VoiceTurnMean
     id: name,
     pace: PACE,
     clock,
+    words: { restIsWritten: "后面的写在聊天里了。" },
     phone: {
       send(message) {
         toPhone.push({ ...message, at: clock.now() });

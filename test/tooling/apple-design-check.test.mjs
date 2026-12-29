@@ -244,16 +244,33 @@ it("rejects a menu titled with plain words, which opens only where the words are
     expect(codes(line), line).toEqual([]);
 });
 
+it("rejects an empty page whose title the system cuts to one line at the largest text size (I-121, next-20-mailbox-accounts-empty)", () => {
+  const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
+  expect(codes('ContentUnavailableView(L.text("empty"), systemImage: "tray")')).toEqual([
+    "empty-page-title-cut-short",
+  ]);
+  expect(
+    codes("ContentUnavailableView {\n    Label(L.text(a), systemImage: b)\n} actions: {\n}\n"),
+  ).toEqual(["empty-page-title-cut-short"]);
+  for (const source of [
+    'UnavailableState(L.text("empty"), systemImage: "tray")',
+    "ContentUnavailableView {\n    Label(wholeTitle: L.text(a), systemImage: b)\n} actions: {\n}\n",
+    "ContentUnavailableView.search(text: store.search)",
+    "Label(L.text(a), systemImage: b)",
+  ])
+    expect(codes(source), source).toEqual([]);
+});
+
 it("rejects an empty page's explanation left in the system grey, which comes to about 3.4:1 on the light page", () => {
   const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
   expect(
     codes(
-      "ContentUnavailableView {\n    Label(a, systemImage: b)\n} description: {\n    Text(detail)\n}\n",
+      "ContentUnavailableView {\n    Label(wholeTitle: a, systemImage: b)\n} description: {\n    Text(detail)\n}\n",
     ),
   ).toEqual(["section-caption-color"]);
   expect(
     codes('ContentUnavailableView(a, systemImage: "folder", description: Text(b.detail))'),
-  ).toEqual(["system-secondary-description"]);
+  ).toEqual(["system-secondary-description", "empty-page-title-cut-short"]);
   expect(
     codes("} description: {\n    Text(detail)\n        .foregroundStyle(Color.hmMuted)\n}\n"),
   ).toEqual([]);
@@ -392,10 +409,21 @@ const readable = (bg, fg) =>
   );
 const tokens = {
   color: {
-    light: { bg: "#fcfcfb", fill: "rgba(37,41,33,0.06)", ...readable("#fcfcfb", "#252921") },
-    dark: { bg: "#1e1e1e", fill: "rgba(228,228,225,0.08)", ...readable("#1e1e1e", "#e4e4e1") },
+    light: {
+      bg: "#fcfcfb",
+      fill: "rgba(37,41,33,0.06)",
+      ...readable("#fcfcfb", "#252921"),
+    },
+    dark: {
+      bg: "#1e1e1e",
+      fill: "rgba(228,228,225,0.08)",
+      ...readable("#1e1e1e", "#e4e4e1"),
+    },
   },
-  shadow: { light: { lift: "0 2 10 rgba(0,0,0,0.07)" }, dark: { lift: "0 2 10 rgba(0,0,0,0.35)" } },
+  shadow: {
+    light: { lift: "0 2 10 rgba(0,0,0,0.07)" },
+    dark: { lift: "0 2 10 rgba(0,0,0,0.35)" },
+  },
   glass: { blur: 22 },
   radius: { card: 28 },
   size: { switch: [52, 32] },
@@ -463,7 +491,12 @@ it("flattens one nested level and names value ranges by their ends", () => {
     avatar: {
       size: 48,
       fill: "color.speak",
-      busyGlow: { inset: -14, opacity: [0.45, 0.95], scale: [0.92, 1.14], easing: "ease-in-out" },
+      busyGlow: {
+        inset: -14,
+        opacity: [0.45, 0.95],
+        scale: [0.92, 1.14],
+        easing: "ease-in-out",
+      },
     },
     her: { pagePadding: [58, 16, 40] },
     options: { padding: [10, 16] },
@@ -485,8 +518,12 @@ it("fails when page code has a literal and when generated tokens are stale", asy
   try {
     const apple = path.join(repo, "clients/apple");
     await mkdir(path.join(apple, "Sources/HimawariChat"), { recursive: true });
-    await mkdir(path.join(apple, "Sources/HimawariDesign/Generated"), { recursive: true });
-    await mkdir(path.join(repo, "docs/assets/apple-clients/2026-11-25-v4"), { recursive: true });
+    await mkdir(path.join(apple, "Sources/HimawariDesign/Generated"), {
+      recursive: true,
+    });
+    await mkdir(path.join(repo, "docs/assets/apple-clients/2026-11-25-v4"), {
+      recursive: true,
+    });
     await writeFile(
       path.join(repo, "docs/assets/apple-clients/2026-11-25-v4/tokens.json"),
       JSON.stringify(tokens),
@@ -500,7 +537,10 @@ it("fails when page code has a literal and when generated tokens are stale", asy
       path.join(apple, "Sources/HimawariChat/Good.swift"),
       ".hmType(DesignTokens.TypeScale.body)\n",
     );
-    expect(checkDesign(apple, repo)).toEqual({ problems: [], tokensChecked: true });
+    expect(checkDesign(apple, repo)).toEqual({
+      problems: [],
+      tokensChecked: true,
+    });
 
     await writeFile(
       path.join(apple, "Sources/HimawariChat/Bad.swift"),
@@ -548,8 +588,12 @@ it("rejects literal colors and sizes in the Safari panel and keeps its token CSS
     const apple = path.join(repo, "clients/apple");
     const web = path.join(apple, "App/SafariExtension/Resources");
     await mkdir(web, { recursive: true });
-    await mkdir(path.join(apple, "Sources/HimawariDesign/Generated"), { recursive: true });
-    await mkdir(path.join(repo, "docs/assets/apple-clients/2026-11-25-v4"), { recursive: true });
+    await mkdir(path.join(apple, "Sources/HimawariDesign/Generated"), {
+      recursive: true,
+    });
+    await mkdir(path.join(repo, "docs/assets/apple-clients/2026-11-25-v4"), {
+      recursive: true,
+    });
     await writeFile(
       path.join(repo, "docs/assets/apple-clients/2026-11-25-v4/tokens.json"),
       JSON.stringify(tokens),
@@ -561,7 +605,10 @@ it("rejects literal colors and sizes in the Safari panel and keeps its token CSS
     await writeAccent(apple, tokens);
     await writeFile(path.join(web, "tokens.css"), css);
     await writeFile(path.join(web, "popup.css"), "body { background: var(--color-bg); }\n");
-    expect(checkDesign(apple, repo)).toEqual({ problems: [], tokensChecked: true });
+    expect(checkDesign(apple, repo)).toEqual({
+      problems: [],
+      tokensChecked: true,
+    });
     await writeFile(path.join(web, "tokens.css"), "");
     await writeFile(path.join(web, "popup.css"), "body { background: #fff; }\n");
     expect(
@@ -685,7 +732,12 @@ it("checks every code color against the code block background, not only the page
     diffAddedWord: "rgba(66,104,42,0.28)",
     diffRemovedWord: "rgba(167,60,48,0.24)",
   };
-  const use = { codeKeyword: "glyph", codeString: "success", codeComment: "muted", link: "sun" };
+  const use = {
+    codeKeyword: "glyph",
+    codeString: "success",
+    codeComment: "muted",
+    link: "sun",
+  };
   expect(findContrastProblems({ color: { light: palette }, colorUse: use })).toEqual([]);
   const problems = findContrastProblems({
     color: { light: palette },
@@ -750,13 +802,24 @@ it("emits bubble color presets and checks their text contrast in both appearance
     light: { bubble, on: "#fcfcfb" },
     dark: { bubble, on: "#fcfcfb" },
   });
-  const swift = generate({ ...tokens, bubbleOwnerPresets: [preset("#2f5f8f")] });
+  const swift = generate({
+    ...tokens,
+    bubbleOwnerPresets: [preset("#2f5f8f")],
+  });
   expect(swift).toContain("public enum BubbleOwnerPresets {");
   expect(swift).toContain('BubbleOwnerPreset(id: "sample", titleZh: "样"');
   expect(() =>
-    generate({ ...tokens, bubbleOwnerPresets: [preset("#2f5f8f"), preset("#3f3f3d")] }),
+    generate({
+      ...tokens,
+      bubbleOwnerPresets: [preset("#2f5f8f"), preset("#3f3f3d")],
+    }),
   ).toThrow("DESIGN_TOKEN_BUBBLE_PRESET_DUPLICATE");
-  const palette = { bg: "#fcfcfb", surface: "#ffffff", onText: "#fcfcfb", text: "#252921" };
+  const palette = {
+    bg: "#fcfcfb",
+    surface: "#ffffff",
+    onText: "#fcfcfb",
+    text: "#252921",
+  };
   const problems = findContrastProblems(
     {
       color: { light: palette, dark: palette },
@@ -1524,7 +1587,12 @@ it("keeps fixed fonts, color literals and drawn buttons out of the baseline unle
   ).toEqual([]);
   expect(
     applyBaseline(
-      [1, 2].map((line) => ({ file: drill.file, line, code: "drill-in-button", text: "" })),
+      [1, 2].map((line) => ({
+        file: drill.file,
+        line,
+        code: "drill-in-button",
+        text: "",
+      })),
       [drill],
     ).map((p) => p.code),
   ).toEqual(["drill-in-button", "drill-in-button"]);
@@ -1581,7 +1649,9 @@ it("accepts a page on the shared skeleton, sideways scrolling, and chat files th
 
 it("rejects a text color that is hard to read on the system grouped page colors", () => {
   const problems = findContrastProblems(
-    { color: { light: { bg: "#ffffff", surface: "#ffffff", muted: "#757575" } } },
+    {
+      color: { light: { bg: "#ffffff", surface: "#ffffff", muted: "#757575" } },
+    },
     { ...TEXT_CONTRAST, foregrounds: ["muted"], pairs: [] },
   );
   expect(problems.map(({ fg, bg }) => [fg, bg])).toEqual([["muted", "systemGroupedBackground"]]);

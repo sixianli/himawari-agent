@@ -393,6 +393,16 @@ struct ScaledSymbol: View {
     }
 }
 
+extension Label where Title == WholeTitle, Icon == Image {
+    public init(wholeTitle: String, systemImage: String) {
+        self.init {
+            WholeTitle(wholeTitle)
+        } icon: {
+            Image(systemName: systemImage)
+        }
+    }
+}
+
 public struct ThirdPartyLicense: Identifiable, Sendable {
     public let id: String
     public let name: String

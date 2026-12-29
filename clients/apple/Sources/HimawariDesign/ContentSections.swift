@@ -217,6 +217,7 @@ private struct JSONRowView: View {
             Text(name)
                 .foregroundStyle(Color.hmText)
         }
+        .accessibilityElement(children: .combine)
     }
 
     private func labeled(@ViewBuilder _ value: () -> some View) -> some View {
