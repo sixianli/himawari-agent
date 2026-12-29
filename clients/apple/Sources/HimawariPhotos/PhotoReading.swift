@@ -21,7 +21,7 @@ public enum PhotoReading {
         switch await PhotoLibrary.picture(photo, longest: longestSide, network: network, patience: network ? downloadPatience : localPatience) {
         case let .ready(image):
             guard let picture = image.cgImage else { return PhotoReadResult(mark: photo.mark, readout: PhotoReadout(text: "", scenes: [:])) }
-            let readout = try? PhotoReader.read(picture, orientation: CGImagePropertyOrientation(image.imageOrientation))
+            let readout = try? await PhotoReader.read(picture, orientation: CGImagePropertyOrientation(image.imageOrientation))
             return PhotoReadResult(mark: photo.mark, readout: readout ?? PhotoReadout(text: "", scenes: [:]))
         case .unreadable:
             return PhotoReadResult(mark: photo.mark, readout: PhotoReadout(text: "", scenes: [:]))

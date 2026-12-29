@@ -659,7 +659,7 @@ describe("iPhone 工作流", () => {
       "\t Executed 7 tests, with 0 failures (0 unexpected) in 0.199 (0.248) seconds",
       ...targets.map(() => swiftRun(3)),
     ].join("\n");
-    const runScript = ({ built = targets, log, script: tried = script, crash }) => {
+    const runScript = ({ built = targets, log, script: tried = script, crash, stuck }) => {
       const root = mkdtempSync(path.join(tmpdir(), "mac-unit-tests-"));
       const reports = path.join(root, "home/Library/Logs/DiagnosticReports");
       mkdirSync(reports, { recursive: true });
@@ -688,6 +688,7 @@ esac
 cat <<'LOG'
 ${log ?? passing}
 LOG
+${stuck ? "exec sleep 60" : ""}
 exit ${crash ? 65 : 0}
 `,
         { mode: 0o755 },
@@ -698,6 +699,7 @@ exit ${crash ? 65 : 0}
           ...process.env,
           HOME: path.join(root, "home"),
           PATH: `${bin}:${process.env.PATH}`,
+          ...(stuck ? { UNIT_TESTS_LIMIT_SECONDS: "1" } : {}),
         },
       });
       rmSync(root, { recursive: true, force: true });
@@ -769,6 +771,25 @@ exit ${crash ? 65 : 0}
       expect(result.status).toBe(65);
       expect(result.stdout).toContain("APP_CRASHED App 闪退：xctest");
       expect(result.stdout).toMatch(/HimawariChatTests {2}AvatarDriver\.holdStill\(\)/u);
+    });
+
+    it("测试卡住不动时自己停下来，点名哪几条开始了没跑完，不白等到作业超时（运行 52621949901）", () => {
+      const result = runScript({
+        stuck: true,
+        log: [
+          "\u25c7 Test run started.",
+          '\u25c7 Test "中文、日文、英文的截屏都认得出" started.',
+          '\u25c7 Test "没有字的图不编出字来" started.',
+          "\u25c7 Test scenes() started.",
+          '\u2714 Test "没有字的图不编出字来" passed after 0.1 seconds.',
+          "\u2718 Test scenes() failed after 0.2 seconds with 1 issue.",
+        ].join("\n"),
+      });
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain(
+        'UNIT_TESTS_STUCK seconds=1: started but never finished:\n  Test "中文、日文、英文的截屏都认得出"\n',
+      );
+      expect(result.stdout.split("\n").filter((line) => line.startsWith("  Test"))).toHaveLength(1);
     });
 
     it("一条都没跑到不算通过", () => {

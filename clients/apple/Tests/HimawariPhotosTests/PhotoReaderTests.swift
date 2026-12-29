@@ -30,27 +30,43 @@ struct PhotoReaderTests {
         return try #require(context.makeImage())
     }
 
-    private func words(_ lines: [String], preferred: String) throws -> String {
-        PhotoSearch.folded(try PhotoReader.read(try picture(lines), preferredLanguages: [preferred]).text)
+    private func words(_ lines: [String], preferred: String) async throws -> String {
+        PhotoSearch.folded(try await PhotoReader.read(try picture(lines), preferredLanguages: [preferred]).text)
     }
 
     @Test("中文、日文、英文的截屏都认得出")
-    func reads() throws {
-        #expect(try words(["航班延误通知"], preferred: "zh-Hans-JP").contains("航班延误通知"))
-        #expect(try words(["予約番号のお知らせ"], preferred: "ja-JP").contains("予約番号のお知らせ"))
-        #expect(try words(["Boarding gate 42"], preferred: "en-US").contains("boardinggate42"))
+    func reads() async throws {
+        #expect(try await words(["航班延误通知"], preferred: "zh-Hans-JP").contains("航班延误通知"))
+        #expect(try await words(["予約番号のお知らせ"], preferred: "ja-JP").contains("予約番号のお知らせ"))
+        #expect(try await words(["Boarding gate 42"], preferred: "en-US").contains("boardinggate42"))
+    }
+
+    @Test("同时要认的图比处理器核数多，也都认得完，不会互相等死")
+    func manyAtOnce() async throws {
+        let many = ProcessInfo.processInfo.activeProcessorCount * 2
+        let image = try picture(["Boarding gate 42"])
+        let read = try await withThrowingTaskGroup(of: String.self) { group in
+            for _ in 0 ..< many {
+                group.addTask { PhotoSearch.folded(try await PhotoReader.read(image, preferredLanguages: ["en-US"]).text) }
+            }
+            var done: [String] = []
+            for try await words in group { done.append(words) }
+            return done
+        }
+        #expect(read.count == many)
+        #expect(read.allSatisfy { $0.contains("boardinggate42") })
     }
 
     @Test("[reverse] 没有字的图不编出字来")
-    func blank() throws {
-        #expect(try PhotoReader.read(try picture([])).text.isEmpty)
+    func blank() async throws {
+        #expect(try await PhotoReader.read(try picture([])).text.isEmpty)
     }
 
     @Test("画面的名字从系统当场取，认出来的都在里面")
-    func scenes() throws {
-        let names = Set(try PhotoReader.sceneNames())
+    func scenes() async throws {
+        let names = Set(try await PhotoReader.sceneNames())
         #expect(!names.isEmpty)
-        let seen = try PhotoReader.read(try picture(["Receipt", "Coffee 450", "Total 450"])).scenes
+        let seen = try await PhotoReader.read(try picture(["Receipt", "Coffee 450", "Total 450"])).scenes
         #expect(seen.keys.allSatisfy(names.contains))
     }
 }
