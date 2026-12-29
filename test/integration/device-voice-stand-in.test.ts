@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { VOICE_STAND_IN } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { type QuickTalker, startQuickTalker } from "../fixtures/quick-talker.ts";
 import {
@@ -102,6 +103,30 @@ describe("一点就聊：手机先陪着说，显卡在后面开", () => {
       "user",
     ]);
     expect(s.failures).toEqual([]);
+  }, 40_000);
+
+  it("[ADR-0417] speaks by the Soul on the phone too, after its own rules, and keeps the same one for the whole call", async () => {
+    let soul = "说话\n先给结论。";
+    const talk = await talker(() => "【闲聊】在呢。");
+    const s = await voiceCallServer({
+      talk,
+      soul: () => soul,
+      before: async () => {
+        throw new Error("no graphics card today");
+      },
+    });
+    const systems = () => talk.asked.map(([system]) => String(system?.content));
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await phone.hears("state", ({ state }) => state === "live");
+    says(phone, 0, "在吗");
+    await hearsOut(phone, (text) => text.includes("在呢"));
+    soul = "说话\n只说结论。";
+    says(phone, 3_000, "还在吗");
+    await phone.hears("said", ({ reply }) => reply === 2);
+    const [first, second] = systems();
+    expect(first?.startsWith(VOICE_STAND_IN.text)).toBe(true);
+    expect(first).toContain("说话 先给结论。");
+    expect(second).toBe(first);
   }, 40_000);
 
   it("[ADR-0423] keeps talking through the phone when no graphics card comes, and says why", async () => {

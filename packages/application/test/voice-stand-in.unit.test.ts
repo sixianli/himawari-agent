@@ -108,6 +108,7 @@ async function setup({
           },
         }
       : "credit",
+    soul: () => undefined,
     pace: {
       pauseMs: 900,
       speakingWithoutWordsMs: 2_000,

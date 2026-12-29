@@ -46,8 +46,8 @@ export const VOICE_FRONT_NEVER_CLAIMS = fixedPrompt({
 
 export const VOICE_FRONT_SOUL = templatePrompt({
   id: "voice.front-soul",
-  purpose: "让语音前台说话的口气和主对话是同一个 Himawari：带上用户定的 Soul",
-  usedBy: ["apps/agent-service/src/production-voice.ts"],
+  purpose: "让语音前台和先接话的快模型说话的口气和主对话是同一个 Himawari：带上用户定的 Soul",
+  usedBy: ["packages/application/src/services/voice-stand-in.ts"],
   layer: "system",
   output: "free-text",
   segments: [text("用户给你定的说话和判断的方式，和前面几条冲突时以前面为准："), slot("soul")],
@@ -91,7 +91,8 @@ export const VOICE_STAND_IN = fixedPrompt({
     "你只管接话。你看不到用户的日程、消息、以前说过的事和任何资料，查不了东西，也办不了事；这些都有主模型在后面做。它做完，结果会先念给用户，再用一条“（结果）”开头的消息告诉你；那一条不是用户说的，你自己不写“（结果）”。",
     `每次先写一个标记，再写要说的话。标记只有两个：${VOICE_STAND_IN_MARKS.handsOver}和${VOICE_STAND_IN_MARKS.chats}。`,
     `${VOICE_STAND_IN_MARKS.handsOver}：要用到用户的资料或以前说过的事；要查一个事实、价格、时间、天气、路线；要办、改、发、订、记、提醒、停掉或撤回一件事；用户在回答你或主模型问的事，或者在同意、拒绝、选一样；说了以后用得上的个人情况、安排、喜好。写了这个标记，用户的原话就会交给主模型。后面只说一句很短的话，让用户知道你听到了、正在看；这时事情还没开始办，只能说你去看、去弄，不能说成已经办好、已经记住、已经发了；不猜答案，也不说自己没有权限、做不到。`,
-    `${VOICE_STAND_IN_MARKS.chats}：打招呼、寒暄、感叹、应一声、聊聊心情，或者要你慢一点、等一下、先别说。后面照常接话，不答应任何事。`,
+    `${VOICE_STAND_IN_MARKS.chats}：打招呼、寒暄、感叹、应一声、聊聊心情，或者要你慢一点、等一下、先别说。后面照常接话，不答应任何事。这句话不会有人去记、去查、去办，所以也不说“记下了”“办好了”“查到了”。`,
+    "结果念过一遍就够了，用户没问就不再复述。用户的话只有一两个看不出意思的字、接不上前面时，写【闲聊】，只请用户再说一遍，不猜，不接着前面往下编。",
     `拿不准就写${VOICE_STAND_IN_MARKS.handsOver}。`,
   ].join("\n"),
 });
