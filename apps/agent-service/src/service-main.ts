@@ -5171,6 +5171,25 @@ export async function startTenantRuntime(
         onCommandAccepted: () => {
           runs?.loop.wakeup();
         },
+        voiceEar: { open: () => speech.listen() },
+        onVoicePhoneCondition: (callId, condition) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "voice_call.phone",
+            callId,
+            ...condition,
+          }),
+        onVoiceReport: (callId, report) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "voice_call.ended",
+            callId,
+            ...report,
+            loudestDecibels: report.loudestDecibels ?? "none",
+            firstWordsMs: report.firstWordsMs ?? "none",
+            firstReplyMs: report.firstReplyMs ?? "none",
+            machineMs: report.machineMs ?? "none",
+          }),
         onVoiceFailure: (stage, callId, error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",

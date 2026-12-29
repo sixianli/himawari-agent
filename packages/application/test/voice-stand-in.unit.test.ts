@@ -108,7 +108,13 @@ async function setup({
           },
         }
       : "credit",
-    pace: { pauseMs: 900, quietBeforeSwapMs: 600, longestPerLetterMs: 400, playedReportMs: 5_000 },
+    pace: {
+      pauseMs: 900,
+      speakingWithoutWordsMs: 2_000,
+      quietBeforeSwapMs: 600,
+      longestPerLetterMs: 400,
+      playedReportMs: 5_000,
+    },
     words: {
       restIsWritten: "……剩下的写在聊天里了。",
       failed: "这件事没办成。",
@@ -132,6 +138,17 @@ async function setup({
       paceLetters: 12,
       lastWordsLetters: 4,
       rememberedExchanges: 2,
+      own: {
+        blockMs: 20,
+        speechMs: 160,
+        pauseMs: 500,
+        againMs: 700,
+        waitForPhoneMs: 1_500,
+        longestMs: 15_000,
+        leadMs: 300,
+        quietestSpeech: 0.003,
+        aboveNoise: 3,
+      },
     },
     clock,
     phone: {
