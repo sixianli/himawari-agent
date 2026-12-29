@@ -144,6 +144,7 @@
 "background.stop" = "停止";
 "background.stopFailed" = "止められませんでした。もう一度お試しください。";
 "background.plan" = "計画";
+"background.plan.pending" = "未着手";
 "background.latest" = "最近の報告";
 "background.process" = "経過";
 "background.run" = "%@ の実行";
@@ -242,6 +243,9 @@
 "chat.model.reason.gone" = "提供終了";
 "chat.skill.saved" = "スキル「%@」として保存しました";
 "chat.skill.changed" = "スキル「%@」を直しました（バージョン %d）";
+"chat.owed.recorded" = "まだできていません。足りないもの：%@";
+"chat.owed.view" = "見る";
+"chat.owed.separator" = "、";
 "chat.soul.before" = "変更前";
 "chat.soul.after" = "変更後";
 "chat.soul.undo" = "取り消す";

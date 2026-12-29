@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   type ExamCandidateModel,
   examCandidates,
+  readFirstListed,
   writeExamCandidates,
 } from "../src/exam-candidates.js";
 
@@ -19,9 +20,21 @@ function model(name: string, over: Partial<ExamCandidateModel> = {}): ExamCandid
     usable: true,
     cost,
     thinkingLevels: ["low", "medium", "high"],
+    contextWindow: 200_000,
+    maxTokens: 32_768,
+    messagesEndpoint: false,
     ...over,
   };
 }
+
+const listed = {
+  provider: "account",
+  messagesEndpoint: false,
+  contextWindow: 200_000,
+  maxTokens: 32_768,
+  thinkingLevels: ["low", "medium", "high"],
+  cost,
+};
 
 function spend(usdPerDay: Record<string, number>): MonthEndSpend {
   return {
@@ -51,12 +64,19 @@ describe("[ADR-0396] 哪些模型可以拿去考", () => {
         "magpie:account/clever": 4,
         "magpie:account/simple": 0.1,
       }),
+      firstListed: {},
     });
     expect(candidates.answering).toBe("steady");
     expect(candidates.models).toEqual([
-      { model: "steady", cost, mainThinkingLevel: "high", fitsMonthlyCap: true },
-      { model: "clever", cost, mainThinkingLevel: "high", fitsMonthlyCap: false },
-      { model: "simple", cost, mainThinkingLevel: "low", fitsMonthlyCap: true },
+      { ...listed, model: "steady", mainThinkingLevel: "high", fitsMonthlyCap: true },
+      { ...listed, model: "clever", mainThinkingLevel: "high", fitsMonthlyCap: false },
+      {
+        ...listed,
+        thinkingLevels: ["low"],
+        model: "simple",
+        mainThinkingLevel: "low",
+        fitsMonthlyCap: true,
+      },
     ]);
     expect(candidates.suites).toContain("memory-dream");
     expect(candidates.suites).not.toContain(candidates.mainSuite);
@@ -72,10 +92,11 @@ describe("[ADR-0396] 哪些模型可以拿去考", () => {
         model("steady", { ref: "magpie:other/steady", model: "other/steady" }),
       ],
       spend: null,
+      firstListed: {},
     });
     expect(candidates.answering).toBeNull();
     expect(candidates.models).toEqual([
-      { model: "steady", cost, mainThinkingLevel: "medium", fitsMonthlyCap: false },
+      { ...listed, model: "steady", mainThinkingLevel: "medium", fitsMonthlyCap: false },
     ]);
   });
 
@@ -89,6 +110,7 @@ describe("[ADR-0396] 哪些模型可以拿去考", () => {
         main: { answeredBy: name, thinkingLevel: null },
         models: [model(name)],
         spend: null,
+        firstListed: {},
       });
     await writeExamCandidates(target, written("first"));
     await writeExamCandidates(target, written("second"));
@@ -96,6 +118,31 @@ describe("[ADR-0396] 哪些模型可以拿去考", () => {
     expect(JSON.parse(await readFile(path.join(target, "candidates.json"), "utf8"))).toMatchObject({
       answering: "second",
       models: [{ model: "second" }],
+    });
+  });
+
+  it("记住每个模型哪天头一次在名单里，下架过再回来也不算新款；没写过名单就从现在算起", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "exam-candidates-"));
+    directories.push(directory);
+    const look = async (now: string, names: readonly string[]) =>
+      writeExamCandidates(
+        directory,
+        examCandidates({
+          now,
+          main: { answeredBy: null, thinkingLevel: null },
+          models: names.map((name) => model(name)),
+          spend: null,
+          firstListed: await readFirstListed(directory),
+        }),
+      );
+    expect(await readFirstListed(directory)).toEqual({});
+    await look("2027-01-01T00:00:00.000Z", ["steady", "gone"]);
+    await look("2027-01-02T00:00:00.000Z", ["steady"]);
+    await look("2027-01-03T00:00:00.000Z", ["steady", "gone", "fresh"]);
+    expect(await readFirstListed(directory)).toEqual({
+      steady: "2027-01-01T00:00:00.000Z",
+      gone: "2027-01-01T00:00:00.000Z",
+      fresh: "2027-01-03T00:00:00.000Z",
     });
   });
 });

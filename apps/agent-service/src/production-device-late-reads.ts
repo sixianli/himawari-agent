@@ -9,8 +9,13 @@ import {
   ownerLocalTimestamp,
   type RunExecutionSource,
   type RunExecutionSourcePort,
+  type RuntimeSteerNote,
 } from "@himawari-agent/application";
-import { DEVICE_LATE_READ_EVENT, renderPrompt } from "@himawari-agent/prompt-catalog";
+import {
+  DEVICE_LATE_READ_EVENT,
+  DEVICE_LATE_READ_JOINED,
+  renderPrompt,
+} from "@himawari-agent/prompt-catalog";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 
 export const DEVICE_LATE_READ_EVENT_KIND = "device_late_read";
@@ -36,6 +41,7 @@ export interface ProductionDeviceLateReadsOptions {
 interface DeviceLateReadTarget {
   readonly inbox: Pick<ProductionInbox, "submit">;
   readonly mainThread: { read(): Promise<string | undefined> };
+  readonly steerRun?: (runId: string, note: RuntimeSteerNote) => boolean;
 }
 
 export class ProductionDeviceLateReads implements DeviceActionLateReadPort {
@@ -106,21 +112,32 @@ export class ProductionDeviceLateReads implements DeviceActionLateReadPort {
     const files = registration?.bringsFiles
       ? ((await this.#options.bringFiles?.(record)) ?? [])
       : [];
+    const externalContent = registration?.resultOrigin !== "owner";
+    const summary = renderPrompt(DEVICE_LATE_READ_EVENT, {
+      action: record.action,
+      at: ownerLocalTimestamp(record.createdAt, this.#options.timeZone.current()),
+      result: JSON.stringify({
+        state: record.state,
+        ...(evidence ? { evidence } : {}),
+        ...(reason ? { reason } : {}),
+        ...(files.length === 0 ? {} : { file: files.join("\n") }),
+      }),
+    });
+    const joined =
+      threadId === null &&
+      !externalContent &&
+      target.steerRun?.(record.runId, {
+        ref: `device-late-read:${record.id}`,
+        modelContent: renderPrompt(DEVICE_LATE_READ_JOINED, { result: summary }),
+        fromSystem: true,
+      });
+    if (joined) return;
     const sent = await target.inbox.submit({
       sourceKind: unasked ? DEVICE_LATE_READ_UNASKED_EVENT_KIND : DEVICE_LATE_READ_EVENT_KIND,
       sourceRef: record.id,
       sourceVersion: "1",
-      summary: renderPrompt(DEVICE_LATE_READ_EVENT, {
-        action: record.action,
-        at: ownerLocalTimestamp(record.createdAt, this.#options.timeZone.current()),
-        result: JSON.stringify({
-          state: record.state,
-          ...(evidence ? { evidence } : {}),
-          ...(reason ? { reason } : {}),
-          ...(files.length === 0 ? {} : { file: files.join("\n") }),
-        }),
-      }),
-      externalContent: registration?.resultOrigin !== "owner",
+      summary,
+      externalContent,
       threadId,
     });
     if (!sent.accepted) throw new Error(`DEVICE_LATE_READ_SUBMIT_FAILED:${sent.reason}`);

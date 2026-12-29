@@ -284,6 +284,11 @@
     "changedIn": "ADR 0365",
     "reason": "语音通话：告诉主模型两份听写怎么看、通话里先说过的话怎么算、回答会被一字不改念出来，以及附上的闲聊只供理解背景"
   },
+  "chat.call-written-in-thought": {
+    "sha256": "14ed4aa668e5708c8eb5dec84c21a1d92c811fb5443ad9e4d32de7842fe1bbea",
+    "changedIn": "I-261230-8phl",
+    "reason": "新增：工具调用写进思考、没有发出去时停下来，带着写错之前想到的真的去调"
+  },
   "chat.capabilities.header": {
     "sha256": "00eed134b80091d474a19a06b21aa258023925f3019a584a6bf52370e974e837",
     "changedIn": "提示词改版 PR②",
@@ -405,9 +410,9 @@
     "reason": "输入框点名技能：全文附在那条消息前面，带文件的说明怎么拿，用不了的如实说"
   },
   "chat.owner-call-turn": {
-    "sha256": "7f532a1b63711bb3fb0899904ca8592970531ac9bd9520188a3e376b50899509",
-    "changedIn": "ADR 0365",
-    "reason": "用户在通话里说的话已经被接话的模型答好、没有事要办、或者只是叫安静时，主模型只回“没有要补的”，不再应一声"
+    "sha256": "0fba627cc8f350a9706d87dabe135e6fe3b82a292b89caeb7f0317c933933203",
+    "changedIn": "I-261229-zavg",
+    "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -545,9 +550,9 @@
     "reason": "用户点选项的那句话要写明字是 Himawari 写的"
   },
   "chat.thinking-stopped": {
-    "sha256": "4b7dc2f74d5dec9bab3c84c8a01fe68fa2ac9e3d86950c5bce4e72261f2b309e",
-    "changedIn": "ADR 0426",
-    "reason": "新增：想满 20 秒还没开口就停下来，带着已经想到的往下走（ADR 0426 决定 4）"
+    "sha256": "46db2904f65cf085d16fd7ab98d05772c90557ff23b956142e9efaa8d4827acf",
+    "changedIn": "I-261230-8phl",
+    "reason": "停下来以后不许把没调过工具的事说成查过、做过或没查到"
   },
   "chat.thought-told": {
     "sha256": "eb0d391a8d22eb4c71d5934281b65a41e0ed7e97f18cabadf448a67546eec7b5",
@@ -914,6 +919,11 @@
     "changedIn": "I-261222-gmc4",
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
+  "inbox.device-late-read.joined": {
+    "sha256": "0fdfa5ef6f62fdfce1c632acef05d534faf8284769839552d09cfebfa05ce6f8",
+    "changedIn": "I-261229-zavg",
+    "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
+  },
   "inbox.events.ask.batch": {
     "sha256": "8ef72794e2ce6d6da2f748d97b62ab539ad88d94212283713af535f02cc32b1c",
     "changedIn": "ADR 0341 决定 5",
@@ -955,9 +965,9 @@
     "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
   },
   "inbox.events.preface.device-late-reads": {
-    "sha256": "e5ef538c728d47e51fd424abaf2e365d78249350d41d2ce38cff3ce45d72cabd",
-    "changedIn": "ADR 0365",
-    "reason": "晚到的读取结果没有改变已经说过的答案时，只回“没有要补的”，同一件事不说第二遍"
+    "sha256": "edefe5665c24253fcf5af72dd21a51899b273d8e3fe91ac8bf1c56b35b6aed5c",
+    "changedIn": "I-261229-zavg",
+    "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
   },
   "inbox.events.preface.owner-mail": {
     "sha256": "4e314c2a268339734b0b073225b6faf6a4d5b86164981a330c4b65899f03ae91",
@@ -1940,9 +1950,9 @@
     "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
   },
   "projects.github": {
-    "sha256": "687842de353f697b0f9997abf1165f00e9c800d20d3b3857235f2eb91ccb4be5",
-    "changedIn": "ADR 0414",
-    "reason": "清单里的每条都要留下自动测试，由没参与的核对"
+    "sha256": "c2c7aaa6d71ece315724ac94b0766bc2a9f6e2480dc28083b86761652bc595e6",
+    "changedIn": "I-261230-79ir",
+    "reason": "署名由程序设好，模型自己写的邮箱会挂到 GitHub 上别人的账号名下"
   },
   "projects.later-words": {
     "sha256": "c7b32bf6a1b6b3700a112a51a73d7b6b263a3476302189f602ab4b83e5bd90f5",
@@ -2309,6 +2319,11 @@
     "changedIn": "ADR 0414",
     "reason": "统筹第 4 步：大项目分段做，每段从头试过才排下一段；用户改一条要求，程序算出动到哪几件"
   },
+  "projects.result.still-to-land": {
+    "sha256": "04c7839a82c4e389176b060e356eaf7abf45f47dbb34ef49d369858f49ecafee",
+    "changedIn": "I-261230-79ir",
+    "reason": "先合进项目自己总分支的，说清仓库原来的主分支里还没有，免得告诉用户已经合进去了"
+  },
   "projects.result.unfinished": {
     "sha256": "a3821471d6de7e1d2302c6a7872bfd244b9bb667d9ad2855c5486665ca21e62e",
     "changedIn": "ADR 0366",
@@ -2460,9 +2475,9 @@
     "reason": "新增：还有没试过的路就说办不到，接着办时说明差在这里"
   },
   "run-ending.go-on": {
-    "sha256": "fdeb9ee66bbac6528dae275a89024c04197cdb5cfaf2fa48ffb358c74526a6f4",
-    "changedIn": "ADR 0400",
-    "reason": "新增：停下前核对不过时，追加在对话最后的接着办说明"
+    "sha256": "0eab44ae8f59b2935d97478e18eaabe90dd59706f4eeeea263a96635314aa71d",
+    "changedIn": "I-261229-zavg",
+    "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
   },
   "run-ending.proof-question": {
     "sha256": "99aa539b69e10cb3c8a30fdd6d7bced1d484cb952a5e31f67549b87ac1e33d82",
@@ -3885,9 +3900,14 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.offer-options": {
-    "sha256": "054ad4c703fc57c3c4a4155dabeb0aef5640c728875af406c904b8b5a0beb7cf",
-    "changedIn": "ADR 0421",
-    "reason": "选项最多 3 个加一个由模型写的拒绝，意思不重叠，开放问题不给；以前一次给到 7 个、占满屏幕"
+    "sha256": "b2975ee80c01885a2121eb48d4a657727c6c61835070d9c592420b52612509ea",
+    "changedIn": "I-261229-zavg",
+    "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
+  },
+  "tools.offer-options.answer-done": {
+    "sha256": "f46af90d5684aef32ee5f83f72863228b57c47f9d7ebea44e93445ebe362a571",
+    "changedIn": "I-261229-zavg",
+    "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
   },
   "tools.offer-options.owed": {
     "sha256": "8fc974a7a2c7d95e60213e101b9d7d26243f087c02a406180eea779f69e6eeaf",
@@ -4014,6 +4034,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.policy-blocked.reply-skip-owner-waits": {
+    "sha256": "f46c9222dcf81d06d19598cc10ca9077072ea15aa762aa596bdb54c1c5f76812",
+    "changedIn": "I-261229-zavg",
+    "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
+  },
   "tools.policy-blocked.talk-only-run": {
     "sha256": "5b66dae19a1d98f323522bf322cc4885805df9789da0dc6b8a43742b20505d21",
     "changedIn": "ADR 0397",
@@ -4073,6 +4098,11 @@
     "sha256": "6cd02a6017bc94155490017c727d6de60522a5a4ff3562f35460b06f772809c1",
     "changedIn": "claude/project-thread-o9ogz3",
     "reason": "一条提醒只管一件事：第一次回顾把两件不相干的事合进一条提醒"
+  },
+  "tools.reply-skip": {
+    "sha256": "fe0c040bf35ed01befdd1f32305580e2d621f0807138c96dc41bbf7fafd4cd81",
+    "changedIn": "I-261229-zavg",
+    "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
   },
   "tools.result.app-action.describe": {
     "sha256": "8526f941a68a5327e9913c2c6adf0183100efc8d47ab89ee6b5aa51f24c0ca26",
@@ -4508,6 +4538,11 @@
     "sha256": "74721a60f6f063b57407563e34c79b0cbbc152f4610c9f9ada84a2019c26d8ff",
     "changedIn": "ADR 0400",
     "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
+  },
+  "tools.result.reply-skip.done": {
+    "sha256": "e8cdbc51acafcf4166447d79162ba7d78fdfee308b48fa5715b82da26377f3b7",
+    "changedIn": "I-261229-zavg",
+    "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
   },
   "tools.result.review.rejected": {
     "sha256": "06810fc492c6a62d31de33e4971ac19fdc972f5212f9ac2631053c992bd2eabf",

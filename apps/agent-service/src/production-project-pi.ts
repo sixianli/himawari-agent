@@ -132,6 +132,9 @@ case "$command" in
       printf '%s' "$extension" > "$state/acceptance.js"
       set -- --no-approve --no-context-files --no-skills --extension "$state/acceptance.js"
     fi
+    for signed in name=Himawari email=himawari@localhost; do
+      git config --global --get "user.\${signed%%=*}" > /dev/null || git config --global "user.\${signed%%=*}" "\${signed#*=}"
+    done
     mkdir -p "$agent"
     cat > "$agent/models.json"
     [ -e "$agent/settings.json" ] || printf '%s' '${PI_SETTINGS}' > "$agent/settings.json"

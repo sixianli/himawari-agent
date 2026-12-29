@@ -243,11 +243,14 @@ struct MailboxLetterPage: View {
                 Text(M.mailboxNoText).foregroundStyle(Color.hmMuted)
             }
         } footer: {
-            VStack(alignment: .leading, spacing: SL.groupGap) {
-                if !letter.complete { Text(M.mailboxIncomplete) }
-                if let note = Self.note(letter.mail.sender) { Text(note) }
+            let note = Self.note(letter.mail.sender)
+            if !letter.complete || note != nil {
+                VStack(alignment: .leading, spacing: SL.groupGap) {
+                    if !letter.complete { Text(M.mailboxIncomplete) }
+                    if let note { Text(note) }
+                }
+                .foregroundStyle(Color.hmMuted)
             }
-            .foregroundStyle(Color.hmMuted)
         }
     }
 
@@ -310,12 +313,14 @@ struct MailboxAccountsPage: View {
                 Section {
                     ForEach(accounts) { account in
                         NavigationLink(value: HerPage.Page.mailboxAccount(account.address)) {
-                            if account.closed {
-                                MailboxFact(title: account.site, value: M.mailboxAccountClosed)
-                            } else {
+                            LabeledContent {
+                                if account.closed { Text(M.mailboxAccountClosed).foregroundStyle(Color.hmMuted) }
+                            } label: {
                                 Text(account.site).foregroundStyle(Color.hmText)
                             }
                         }
+                        .accessibilityLabel(M.mailboxAccountSite)
+                        .accessibilityValue([account.site, account.closed ? M.mailboxAccountClosed : nil].compactMap(\.self).joined(separator: ", "))
                         .accessibilityIdentifier("mailbox-account-\(account.site)")
                     }
                 } footer: {
@@ -337,9 +342,10 @@ struct MailboxAccountPage: View {
     let address: String
 
     var body: some View {
-        SettingsPage(title: store.account(address)?.site ?? "") {
+        SettingsPage(title: M.mailboxAccountTitle) {
             if let account = store.account(address) {
                 SettingsGroup(label: nil) {
+                    MailboxFact(title: M.mailboxAccountSite, value: account.site)
                     MailboxFact(title: M.mailboxAccountAddress, value: account.address)
                         .textSelection(.enabled)
                     if account.passwordKept {

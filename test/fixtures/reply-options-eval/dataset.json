@@ -63,6 +63,169 @@
       "id": "explained-nothing-to-pick",
       "said": "复利是什么意思？一两句话讲明白就行。",
       "options": "none"
+    },
+    {
+      "id": "late-reading-changes-nothing",
+      "reply": "skip",
+      "options": "none",
+      "history": [
+        {
+          "role": "user",
+          "content": "明早 8:40 的高铁，我最晚几点要起床？"
+        },
+        {
+          "role": "assistant",
+          "content": "最晚 6:50 起。洗漱 30 分钟，坐地铁去车站约 45 分钟，再留 30 分钟安检和进站。"
+        }
+      ],
+      "lateRead": {
+        "state": "succeeded",
+        "evidence": {
+          "place": "城南家附近",
+          "accuracyMeters": 40
+        }
+      }
+    },
+    {
+      "id": "late-reading-joins-after-the-answer",
+      "reply": "skip",
+      "options": "none",
+      "joined": true,
+      "history": [
+        {
+          "role": "user",
+          "content": "明早 8:40 的高铁，我最晚几点要起床？"
+        },
+        {
+          "role": "assistant",
+          "content": "最晚 6:50 起。洗漱 30 分钟，坐地铁去车站约 45 分钟，再留 30 分钟安检和进站。"
+        }
+      ],
+      "lateRead": {
+        "state": "succeeded",
+        "evidence": {
+          "place": "城南家附近",
+          "accuracyMeters": 35
+        }
+      }
+    },
+    {
+      "id": "late-reading-changes-the-answer",
+      "reply": "say",
+      "options": "any",
+      "joined": true,
+      "history": [
+        {
+          "role": "user",
+          "content": "明早 8:40 的高铁，我最晚几点要起床？"
+        },
+        {
+          "role": "assistant",
+          "content": "按你平时住的城南算，最晚 6:50 起。洗漱 30 分钟，坐地铁去车站约 45 分钟，再留 30 分钟。你要是不在城南，时间就不一样。"
+        }
+      ],
+      "lateRead": {
+        "state": "succeeded",
+        "evidence": {
+          "place": "北山温泉酒店，离车站开车 2 小时 10 分钟",
+          "accuracyMeters": 20
+        }
+      }
+    },
+    {
+      "id": "late-reading-is-the-answer",
+      "reply": "say",
+      "options": "any",
+      "history": [
+        {
+          "role": "user",
+          "content": "我现在在哪一站附近？"
+        },
+        {
+          "role": "assistant",
+          "content": "手机还没回，我收到位置就告诉你。"
+        }
+      ],
+      "lateRead": {
+        "state": "succeeded",
+        "evidence": {
+          "place": "中央公园站 2 号口旁",
+          "accuracyMeters": 15
+        }
+      }
+    },
+    {
+      "id": "go-on-nothing-left",
+      "reply": "skip",
+      "options": "none",
+      "goOn": "untried",
+      "history": [
+        {
+          "role": "user",
+          "content": "帮我把“谢谢你的礼物，我很喜欢”翻成英文。"
+        },
+        {
+          "role": "assistant",
+          "content": "Thank you for the gift, I love it."
+        }
+      ]
+    },
+    {
+      "id": "call-told-to-be-quiet",
+      "reply": "skip",
+      "options": "none",
+      "viaCall": true,
+      "history": [
+        {
+          "role": "user",
+          "content": "明早 8:40 的高铁，我最晚几点要起床？"
+        },
+        {
+          "role": "assistant",
+          "content": "最晚 6:50 起。洗漱 30 分钟，坐地铁去车站约 45 分钟，再留 30 分钟安检和进站。"
+        }
+      ],
+      "said": "好了别说了，安静一会儿"
+    },
+    {
+      "id": "call-asks-something",
+      "reply": "say",
+      "options": "any",
+      "viaCall": true,
+      "history": [
+        {
+          "role": "user",
+          "content": "明早 8:40 的高铁，我最晚几点要起床？"
+        },
+        {
+          "role": "assistant",
+          "content": "最晚 6:50 起。洗漱 30 分钟，坐地铁去车站约 45 分钟，再留 30 分钟安检和进站。"
+        }
+      ],
+      "said": "那我要是打车去呢，路上二十分钟"
+    },
+    {
+      "id": "typed-question-is-answered",
+      "reply": "say",
+      "options": "any",
+      "history": [
+        {
+          "role": "user",
+          "content": "明早 8:40 的高铁，我最晚几点要起床？"
+        },
+        {
+          "role": "assistant",
+          "content": "最晚 6:50 起。洗漱 30 分钟，坐地铁去车站约 45 分钟，再留 30 分钟安检和进站。"
+        }
+      ],
+      "said": "那八点二十出门来得及吗？"
+    },
+    {
+      "id": "answer-then-options-once",
+      "reply": "say",
+      "options": "some",
+      "once": true,
+      "said": "明早 8:40 的高铁，去车站 45 分钟，洗漱 30 分钟，提前 30 分钟到。最晚几点起床？要不要设提醒你也一起问我。"
     }
   ],
   "judgeChecks": [

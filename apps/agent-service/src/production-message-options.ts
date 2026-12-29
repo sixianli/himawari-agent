@@ -30,6 +30,7 @@ import {
   OPTION_DISMISS_LABEL,
   OPTION_LAUNCH_CONNECT_GMAIL_LABEL,
   TOOL_OFFER_OPTIONS,
+  TOOL_OFFER_OPTIONS_ANSWER_DONE,
   TOOL_OWED_OPTION,
 } from "@himawari-agent/prompt-catalog";
 import { isConflict } from "./context-external-content.js";
@@ -138,8 +139,9 @@ export function offerOptionsDescriptor(): RuntimeToolDescriptor {
           },
         },
         decline: { type: "string", minLength: 1, maxLength: DECLINE_LIMIT },
+        answer_done: { type: "boolean", description: TOOL_OFFER_OPTIONS_ANSWER_DONE.text },
       },
-      required: ["options"],
+      required: ["options", "answer_done"],
       additionalProperties: false,
     },
   };
@@ -282,7 +284,9 @@ export class ProductionMessageOptions {
     const args = invocation.arguments;
     const listed = args["options"];
     if (
-      Object.keys(args).some((name) => !["options", "proposal", "decline"].includes(name)) ||
+      Object.keys(args).some(
+        (name) => !["options", "proposal", "decline", "answer_done"].includes(name),
+      ) ||
       !Array.isArray(listed) ||
       listed.length === 0 ||
       listed.length > OPTION_LIMIT

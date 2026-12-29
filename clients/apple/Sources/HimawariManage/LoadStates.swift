@@ -31,7 +31,7 @@ struct EmptyState: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label(title, systemImage: systemImage)
+            Label(wholeTitle: title, systemImage: systemImage)
         } description: {
             if let detail {
                 Text(detail)
@@ -47,7 +47,7 @@ struct LoadFailedState: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label(title, systemImage: "exclamationmark.icloud")
+            Label(wholeTitle: title, systemImage: "exclamationmark.icloud")
         } actions: {
             Button(M.tryAgain) { Task { await retry() } }
                 .buttonStyle(.bordered)

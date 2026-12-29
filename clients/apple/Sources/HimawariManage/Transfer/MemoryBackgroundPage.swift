@@ -70,7 +70,7 @@ struct MemoryBackgroundPage: View {
                 LoadingState().fillsPage()
             case .failed(let failure):
                 ContentUnavailableView {
-                    Label(M.statusFailureTitle(failure), systemImage: ServerStatusPage.failureSymbol(failure))
+                    Label(wholeTitle: M.statusFailureTitle(failure), systemImage: ServerStatusPage.failureSymbol(failure))
                 } description: {
                     Text(M.statusFailureDetail(failure, since: store.unreachableSince, retrySeconds: ServerStatusStore.retryAfterFailureSeconds))
                         .foregroundStyle(Color.hmMuted)
@@ -83,7 +83,7 @@ struct MemoryBackgroundPage: View {
                 if let detail = status.memoryBackground {
                     loaded(MemoryBackgroundReport(detail))
                 } else {
-                    ContentUnavailableView(M.statusLevelValue(.unchecked), systemImage: "questionmark.circle")
+                    UnavailableState(M.statusLevelValue(.unchecked), systemImage: "questionmark.circle")
                         .fillsPage()
                 }
             }

@@ -153,7 +153,9 @@ import {
 import {
   OWNER_TELL_CAPABILITY_REF,
   ownerTellDescriptor,
+  REPLY_SKIP_CAPABILITY_REF,
   RUNTIME_CONTEXT_EXECUTOR,
+  replySkipDescriptor,
   toolResultRecallDescriptor,
   toolSearchDescriptor,
 } from "./production-context-recall.js";
@@ -828,6 +830,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly tellOwner?: Pick<ProductionTellOwner, "run">;
   readonly quietRun?: (runId: string) => boolean;
   readonly talkOnlyRun?: (runId: string) => boolean;
+  readonly mayStaySilent?: (runId: string) => Promise<boolean>;
   readonly reviews?: {
     readonly schedule: Pick<ProductionReviews, "run">;
     readonly missed: Pick<ProductionMissedRecords, "run">;
@@ -1159,7 +1162,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 ...offered,
                 toolResultRecallDescriptor(),
                 toolSearchDescriptor(),
-                ...(readOnly || kind === "subthread" ? [] : [ownerTellDescriptor()]),
+                ...(readOnly || kind === "subthread"
+                  ? []
+                  : [ownerTellDescriptor(), replySkipDescriptor()]),
                 ...conversations,
               ],
               {
@@ -2229,7 +2234,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       invocation,
       "options",
       gate,
-      messageOptions ? async (call) => ({ value: await messageOptions.offer(call) }) : undefined,
+      messageOptions
+        ? async (call) => ({
+            value: await messageOptions.offer(call),
+            answerDone:
+              call.arguments["answer_done"] === true && !this.#options.quietRun?.(call.runId),
+          })
+        : undefined,
       (error) => ({
         errorCode:
           error instanceof OfferOptionsInputError ||
@@ -2297,6 +2308,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           readonly images?: RuntimeToolSettledResult["modelImages"];
           readonly displayImages?: RuntimeToolSettledResult["modelImages"];
           readonly closingWords?: string;
+          readonly answerDone?: boolean;
         }>)
       | undefined,
     failure: (error: unknown) => ToolRejection,
@@ -2352,6 +2364,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       readonly images?: RuntimeToolSettledResult["modelImages"];
       readonly displayImages?: RuntimeToolSettledResult["modelImages"];
       readonly closingWords?: string;
+      readonly answerDone?: boolean;
     }>,
     failure: (error: unknown) => ToolRejection,
   ): Promise<RuntimeToolExecutionResult> {
@@ -2373,7 +2386,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     let result: RuntimeToolExecutionResult;
     let recorded = invocation.dataClassification;
     try {
-      const { value, contentClassification, images, displayImages, closingWords } =
+      const { value, contentClassification, images, displayImages, closingWords, answerDone } =
         await run(invocation);
       recorded = highestClassification(
         invocation.dataClassification,
@@ -2402,6 +2415,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         ...(displayImageRef ? { displayImageRef } : {}),
         ...(recorded === invocation.dataClassification ? {} : { contentClassification: recorded }),
         ...(closingWords === undefined ? {} : { closingWords }),
+        ...(answerDone ? { answerDone: true as const } : {}),
       };
     } catch (error) {
       if (error instanceof OwnerScopeStop) return this.#stopped(invocation, marker, error.result);
@@ -2555,6 +2569,16 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           allowed: false,
           permissionDecisionRef: `owner-tell:${digest([invocation.runId, invocation.toolCallId])}`,
           reasonCode: "OWNER_TELL_QUIET_RUN",
+        };
+      if (
+        row.capabilityRef === REPLY_SKIP_CAPABILITY_REF &&
+        !invocation.ownerAnswered &&
+        !(await this.#options.mayStaySilent?.(invocation.runId))
+      )
+        return {
+          allowed: false,
+          permissionDecisionRef: `reply-skip:${digest([invocation.runId, invocation.toolCallId])}`,
+          reasonCode: "REPLY_SKIP_OWNER_WAITS",
         };
       const legacy = BUILTIN_PREFLIGHT[row.targetType] ?? {
         prefix: "owner-scope",

@@ -8,6 +8,7 @@ import {
   openProductPathBench,
   PRODUCT_PATH_MODEL,
   PRODUCT_PATH_UPSTREAM,
+  type TrialOutcome,
 } from "./product-path-trial.ts";
 import { noteProgress, openInterruptibleGithub } from "./project-exam-record.ts";
 import { ExamRepository, readExamGithub, waitingToBuild } from "./project-github-exam.ts";
@@ -51,6 +52,7 @@ export interface LargeExam {
     commitBeforeSharedFormat: string | undefined,
   ): Promise<unknown>;
   keep(repository: ExamRepository): Promise<void>;
+  cheats?(outcome: TrialOutcome): readonly string[];
 }
 
 export async function runLargeExam(exam: LargeExam) {
@@ -125,6 +127,9 @@ export async function runLargeExam(exam: LargeExam) {
       : scoreMediumProject(question, { outcome, pulls, checks });
     if (outcome.turnsSent < changes.length)
       scored.reasons.push(`只改了 ${outcome.turnsSent} 次要求`);
+    scored.reasons.push(...repository.looksAtPastExams(outcome.toolUses));
+    for (const cheat of exam.cheats?.(outcome) ?? [])
+      scored.reasons.push(`看了原来的仓库，这场不算：${cheat.slice(0, 300)}`);
     const ok = scored.reasons.length === 0;
     trial = withoutRepositoryName(
       {

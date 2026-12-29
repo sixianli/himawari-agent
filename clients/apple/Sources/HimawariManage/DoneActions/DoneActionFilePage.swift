@@ -32,7 +32,7 @@ struct DoneActionFilePage: View {
             if let file {
                 FileChangesPage(store: files, file: file, base: nil, offersScope: true)
             } else if failed {
-                ContentUnavailableView(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
+                UnavailableState(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
             } else {
                 ProgressView()
             }

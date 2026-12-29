@@ -320,7 +320,21 @@ export const THINKING_STOPPED = templatePrompt({
   output: "free-text",
   segments: [
     text(
-      "你已经为这一步想了一会儿，用户还在等。这一次不再接着想，照下面已经想到的往下走：能答就答，拿不准的地方直说拿不准；要动手或要查，就先用一句话说你去做什么，再调工具。不提自己停下来过。下面是你刚才想到一半的内容，还没有交给用户，接着用，不要复述：\n",
+      "你已经为这一步想了一会儿，用户还在等。这一次不再接着想，照下面已经想到的往下走：能答就答，拿不准的地方直说拿不准；要动手或要查，就先用一句话说你去做什么，再调工具。想到要查、要做但还没真的调过工具的，都还没有查、没有做，不说成查过、做过或没查到。不提自己停下来过。下面是你刚才想到一半的内容，还没有交给用户，接着用，不要复述：\n",
+    ),
+    slot("thought"),
+  ],
+});
+
+export const CALL_WRITTEN_IN_THOUGHT = templatePrompt({
+  id: "chat.call-written-in-thought",
+  purpose: "模型把工具调用写进思考里、没有发出去时停下来，带上写错之前想到的，让它真的去调",
+  usedBy: ["packages/runtime-pi/src/interrupted-draft.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  segments: [
+    text(
+      "你刚才把工具调用写进了思考里，没有发出去，所以这一次想到要查、要做的都还没有查、没有做。这一次不再接着想：要用工具就现在真的调用，用户在等的话先用一句话说你去做什么；不用工具就直接答。没真的调过工具的，不说成查过、做过或没查到。不提这次没发出去。下面是你写错之前想到的，还没有交给用户，接着用，不要复述：\n",
     ),
     slot("thought"),
   ],
@@ -839,6 +853,33 @@ export const OWNER_TELL_FIRST = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "这一步还没有执行，也还没有去问用户。它会让你停下来等用户，可能要等几小时；而你上次对用户说话以后，又有步骤做完了，结果用户还不知道。现在先用 user_tell 告诉用户已经有的结果，成的、没成的都说，再说接下来要用户做什么；然后在同一次回复里，用同样的参数重新发起这一步。子线程里没有 user_tell，改用 main_thread_notify 告诉主对话。前面的步骤里确实没有用户想知道的，就直接重新发起这一步。",
+});
+
+export const REPLY_SKIP = fixedPrompt({
+  id: "tools.reply-skip",
+  purpose: "reply_skip 工具的描述：这一轮没有要对用户说的话时，给程序的明确信号",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "没有要对用户说的话时调用，这一轮就此结束，用户什么也不会看到或听到。用在：你已经答过了，后来送到的结果没有改变答案；系统让你接着办，而你已经没有要补的；语音通话里用户只是叫你别说话，或者那句话已经被答好了。只调用它，同一次回复里一个字也不写。用户刚问的事还没答，不能用。",
+});
+
+export const REPLY_SKIP_DONE = fixedPrompt({
+  id: "tools.result.reply-skip.done",
+  purpose: "reply_skip 的结果：这一轮结束，没有给用户显示新的话",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "好，没有给用户显示新的话。",
+});
+
+export const REPLY_SKIP_OWNER_WAITS = fixedPrompt({
+  id: "tools.policy-blocked.reply-skip-owner-waits",
+  purpose: "用户问的事还没答就调用 reply_skip 时的结果：先把回答写出来",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "没有跳过：用户还在等这件事的回答，和这次调用写在一起的话也没有显示给用户。现在把给用户的回答写出来。",
 });
 
 export const TOOL_RESULT_TRUNCATED_NOTE = templatePrompt({
