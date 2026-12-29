@@ -19,12 +19,12 @@ import {
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BudgetedModel } from "../../apps/agent-service/src/budgeted-model.js";
-import { ProductionChatDays } from "../../apps/agent-service/src/production-chat-days.js";
-import { ProductionChatDeletionControl } from "../../apps/agent-service/src/production-chat-deletion-control.js";
-import { ProductionChatMentions } from "../../apps/agent-service/src/production-chat-mentions.js";
-import { ChatDeletionStore } from "../../packages/persistence-sqlite/src/chat-deletion/chat-deletion-store.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
+import { ChatDeletionStore } from "../../../packages/persistence-sqlite/src/chat-deletion/chat-deletion-store.ts";
+import { copyMigratedDatabase } from "../../../test/fixtures/sqlite-migrated-template.ts";
+import { BudgetedModel } from "../src/budgeted-model.js";
+import { ProductionChatDays } from "../src/production-chat-days.js";
+import { ProductionChatDeletionControl } from "../src/production-chat-deletion-control.js";
+import { ProductionChatMentions } from "../src/production-chat-mentions.js";
 
 const OWNER_ID = createOwnerId("owner-rebuild");
 const AGENT_ID = createAgentId("agent-rebuild");
@@ -41,19 +41,13 @@ const ROUNDS = [
 ] as const;
 
 let stateRoot: string;
+let connection: ReturnType<typeof openQualifiedDatabase>;
 let repository: SqliteProductStateRepository;
 let bundles: Map<string, string>;
 let episodes: MemoryEpisodeService;
 let turns: ConversationTurnService;
 
-function sql<T>(work: (connection: ReturnType<typeof openQualifiedDatabase>) => T): T {
-  const connection = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-  try {
-    return work(connection);
-  } finally {
-    connection.close();
-  }
-}
+const sql = <T>(work: (database: typeof connection) => T): T => work(connection);
 
 function putText(ref: string, text: string) {
   sql((connection) =>
@@ -248,6 +242,7 @@ const indexed = () =>
 beforeEach(async () => {
   stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-chat-deletion-rebuild-"));
   await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
+  connection = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
   sql((connection) => {
     connection.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     connection
@@ -292,6 +287,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await repository.close();
+  connection.close();
   await rm(stateRoot, { recursive: true });
 });
 
