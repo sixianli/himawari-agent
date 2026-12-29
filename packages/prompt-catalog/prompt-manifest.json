@@ -4434,10 +4434,15 @@
     "changedIn": "ADR 0376",
     "reason": "能上网的电脑给所有活用，第 3 步：在另一台电脑里做的活，要改、要问、要加钱都用开它的那个工具；后台那件旧任务的几种出错原因（ADR 0395）照旧"
   },
+  "tools.result.tell-owner.invalid": {
+    "sha256": "73e689d77084463dd2f90e7118548244d2eb0eab6fd5cc7b10320536ce7cbaab",
+    "changedIn": "I-261228-47ok",
+    "reason": "user_notify 的参数没写对时说清哪一栏、这一轮有哪些事件编号，并叫它马上重发；以前只说“参数也要写对”，提醒就丢了"
+  },
   "tools.result.tell-owner.rejected": {
-    "sha256": "128fcd695a6548dba214077be57ec6d06e4b54163fddcfe6a2691c7d7191d57c",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "d2d87ca760044385dfcd5299b5e959f5852b4c1251e035924ccb40c5949beb44",
+    "changedIn": "I-261228-47ok",
+    "reason": "参数不对的说明分出去了，这句只讲这一轮不能用；两样写在一起，模型把参数错当成不能用，直接写回答，用户收不到"
   },
   "tools.result.tool-result-recall.not-found": {
     "sha256": "b74cc518c46e5dc874742224bbcac13c5657de91256e916bf5273421570002fb",

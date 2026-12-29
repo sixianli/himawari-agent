@@ -5,7 +5,7 @@
 用途：user_notify 被拒绝时给模型的说明
 位置：tools　输出：free-text
 ----
-这句话没有发给用户：user_notify 只能在主对话里、被外来的事叫醒的那一轮用，参数也要写对；填了 proposal 的，summary 和 basis 都要写。用户发消息叫醒你时，直接回答用户就行。
+这句话没有发给用户：user_notify 只能在主对话里、被外来的事叫醒的那一轮用。用户发消息叫醒你时，直接回答用户就行。
 
 == tools.tell-owner ==
 用途：user_notify 工具的描述：被外来的事叫醒时怎样对主人开口、推不推到手机由谁定
