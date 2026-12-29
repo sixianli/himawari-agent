@@ -4,7 +4,11 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { askQuota, decideExam } from "../../scripts/evals/leave-quota-for-production.mjs";
+import {
+  askQuota,
+  decideExam,
+  shareLeftToExams,
+} from "../../scripts/evals/leave-quota-for-production.mjs";
 
 const repository = path.resolve(import.meta.dirname, "../..");
 const script = "scripts/evals/leave-quota-for-production.mjs";
@@ -48,6 +52,39 @@ describe("考试给生产留额度 [I-261229-2yxe]", () => {
     [{ ...usage(1, 1, 1), monthly: { percent: "1", status: "ok" } }],
   ])("REVERSE: 用量缺一档或写法不认识，不当成没用过", (used) => {
     expect(decideExam(used).allowed).toBe(false);
+  });
+
+  it("Andy 点头的那一场，每周和每月放宽到 80%，5 小时照旧一半；过了日子、没写日子都照旧一半", () => {
+    const until = "2026-12-31T15:00:00Z";
+    const during = shareLeftToExams(until, Date.parse("2026-12-29T03:00:00Z"));
+    expect(decideExam(usage(0, 55, 60), during).allowed).toBe(true);
+    expect(decideExam(usage(0, 55, 80), during).allowed).toBe(false);
+    expect(decideExam(usage(50, 55, 60), during).allowed).toBe(false);
+    expect(
+      decideExam({ ...usage(0, 0, 0), rolling: meter(1, "rate-limited") }, during).allowed,
+    ).toBe(false);
+    for (const share of [
+      shareLeftToExams(until, Date.parse(until)),
+      shareLeftToExams(undefined),
+      shareLeftToExams(""),
+      shareLeftToExams("以后都行"),
+    ])
+      expect(decideExam(usage(0, 55, 60), share).allowed).toBe(false);
+  });
+
+  it("只有真 GitHub 那场能放宽，2027 年起不放宽", () => {
+    const directory = path.join(repository, ".github/workflows");
+    const agreed = readdirSync(directory).flatMap((file) =>
+      [
+        ...readFileSync(path.join(directory, file), "utf8").matchAll(
+          /EVAL_QUOTA_AGREED_UNTIL: (.*)/gu,
+        ),
+      ].map(([, until]) => ({ file, until: JSON.parse(until) })),
+    );
+    for (const { file, until } of agreed) {
+      expect(file).toBe("project-github-exam.yml");
+      expect(Date.parse(until)).toBeLessThanOrEqual(Date.parse("2026-12-31T15:00:00Z"));
+    }
   });
 
   it("带着钥匙去读，读到够就放行；被拒、读不到就不考", async () => {

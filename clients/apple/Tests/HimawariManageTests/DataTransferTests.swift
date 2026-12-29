@@ -406,6 +406,61 @@ final class DataTransferTests: XCTestCase {
         XCTAssertNil(answering.detail)
     }
 
+    private func aboutStatus(dependencies: String = "", live: Bool = true, ready: Bool = true, processor: Double = 12.5, freeMemory: Int64 = 14_318_063_616) throws -> ServerStatusReport {
+        ServerStatusReport(try decodeStatus(#"{"live":\#(live),"ready":\#(ready),"status":"\#(ready ? "degraded" : "not_ready")","dependencies":[{"name":"authority","required":true,"status":"healthy","reasonCode":null}\#(dependencies)],"deployment":null,"host":{"cpuCores":4,"cpuUsedPercent":\#(processor),"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":\#(freeMemory),"uptimeSeconds":432000,"serviceStartedAt":"2026-11-30T03:41:03.000Z"},"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#))
+    }
+
+    func testTheAboutPageSaysWhichJudgmentStoppedAndWhatThatChanges() throws {
+        let slow = #",{"name":"judgment","required":false,"status":"degraded","reasonCode":"JUDGMENT_TIMED_OUT","affected":["recallPick"]}"#
+        let report = try aboutStatus(dependencies: slow)
+        XCTAssertEqual(report.service.value, M.aboutServiceWorks(except: 1))
+        XCTAssertEqual(report.service.why, M.aboutServiceRecallPickWhy("JUDGMENT_TIMED_OUT"))
+        XCTAssertEqual(report.summary.title, M.statusPartsDown([try XCTUnwrap(M.judgmentName("recallPick"))]))
+        XCTAssertEqual(report.summary.detail, M.statusRecallPickEffect)
+        XCTAssertTrue(report.services.map(\.title).contains(try XCTUnwrap(M.judgmentName("recallPick"))))
+
+        let purchase = try aboutStatus(dependencies: slow.replacingOccurrences(of: "recallPick", with: "purchase"))
+        XCTAssertEqual(purchase.service.why, M.statusPartsDown([try XCTUnwrap(M.judgmentName("purchase"))]))
+        XCTAssertNotEqual(purchase.summary.detail, M.statusRecallPickEffect)
+
+        let olderServer = try aboutStatus(dependencies: slow.replacingOccurrences(of: #","affected":["recallPick"]"#, with: ""))
+        XCTAssertEqual(olderServer.service.why, M.statusPartsDown([M.statusPartName("judgment")]))
+
+        let several = try aboutStatus(dependencies: slow.replacingOccurrences(of: #"["recallPick"]"#, with: #"["recallPick","purchase"]"#))
+        XCTAssertEqual(several.service.value, M.aboutServiceWorks(except: 1))
+        let row = try XCTUnwrap(several.services.first { $0.title == M.statusPartName("judgment") })
+        XCTAssertTrue(row.detail?.contains(try XCTUnwrap(M.judgmentName("purchase"))) == true)
+    }
+
+    func testABusyProcessorIsNotAServiceProblemButShortMemoryIs() throws {
+        let busy = try aboutStatus(processor: 97)
+        XCTAssertEqual(busy.service, ServerStatusReport.Service(value: M.aboutServiceNormal, why: nil))
+        XCTAssertEqual(busy.summary.level, .good)
+        XCTAssertEqual(busy.summary.detail, M.statusProcessorBusy)
+        XCTAssertEqual(busy.hardware.first?.level, .warning)
+
+        let calm = try aboutStatus()
+        XCTAssertEqual(calm.service, ServerStatusReport.Service(value: M.aboutServiceNormal, why: nil))
+        XCTAssertNil(calm.summary.detail)
+
+        let short = try aboutStatus(processor: 97, freeMemory: 1_000_000_000)
+        XCTAssertEqual(short.service, ServerStatusReport.Service(value: M.aboutServiceWorks(except: 1), why: M.statusHardwareTight(M.statusMemory)))
+    }
+
+    func testTheAboutPageSaysItCannotAnswerOnlyWhenChatsReallyFail() throws {
+        let unreachable = try aboutStatus(dependencies: #",{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_ROUTE_UNREACHABLE"}"#)
+        XCTAssertEqual(unreachable.service, ServerStatusReport.Service(value: M.aboutServiceCannotAnswer, why: M.aboutServiceModelWhy("MODEL_ROUTE_UNREACHABLE")))
+        XCTAssertEqual(M.aboutServiceModelWhy("MODEL_SERVICE_QUOTA_EXCEEDED"), M.statusReason("MODEL_SERVICE_QUOTA_EXCEEDED"))
+
+        let down = try aboutStatus(dependencies: #",{"name":"sqlite","required":true,"status":"unavailable","reasonCode":"NOT_STARTED"}"#, ready: false)
+        XCTAssertEqual(down.service, ServerStatusReport.Service(value: M.aboutServiceCannotAnswer, why: M.statusPartsDown([M.statusPartName("sqlite")])))
+
+        let search = try aboutStatus(dependencies: #",{"name":"memory-embedding","required":false,"status":"degraded","reasonCode":null},{"name":"judgment","required":false,"status":"degraded","reasonCode":"JUDGMENT_TIMED_OUT","affected":["recallPick"]}"#)
+        XCTAssertEqual(search.service.value, M.aboutServiceWorks(except: 2))
+
+        XCTAssertEqual(AboutPage.service(.failed(.notResponding)), ServerStatusReport.Service(value: M.statusFailureTitle(.notResponding), why: nil))
+    }
+
     func testServerStatusDoesNotCallAPartBrokenWhenNothingCheckedIt() throws {
         let unchecked = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"NOT_CHECKED"}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         let report = ServerStatusReport(unchecked)

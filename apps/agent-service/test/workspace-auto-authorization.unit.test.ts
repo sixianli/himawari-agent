@@ -21,6 +21,7 @@ import {
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
+import { ProductionModelCatalog } from "../src/production-model-catalog.js";
 import { configuredModelDisclosureIdentity } from "../src/production-model-disclosure.js";
 import {
   type CodingNetworkFacts,
@@ -184,6 +185,7 @@ async function fixture(options: {
   readonly approval?: "workspace_auto" | "ask";
   readonly network?: CodingNetworkFacts;
   readonly grant?: HostDirectoryGrant;
+  readonly configuration?: ReturnType<typeof configuration>;
 }) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-workspace-auto-"));
   const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
@@ -271,7 +273,7 @@ async function fixture(options: {
   let counter = 0;
   const ids = { next: (scope: string) => `${scope}:${++counter}` };
   const workspaceAuto = new WorkspaceAutoAuthorization({
-    configuration: configuration(options.approval),
+    configuration: options.configuration ?? configuration(options.approval),
     repository,
     clock: { now: () => NOW },
     ids,
@@ -363,6 +365,56 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
         recipients: [MODEL_IDENTITY],
         credentialOrAccessChange: false,
       });
+    },
+  );
+
+  it.each(["write", "edit", "bash"])(
+    "[I-261229-kwek] %s in Himawari's own files still needs no asking after the model list changes while running",
+    async (operation) => {
+      const added = {
+        ...MODEL,
+        ref: "model-listed-later",
+        model: "listed-later",
+      } as unknown as ProductConfiguration["modelDescriptors"][number];
+      const addedIdentity = configuredModelDisclosureIdentity(added);
+      const started = configuration() as ProductConfiguration;
+      const listing = {
+        prices: new Map(),
+        automaticRefs: new Set<string>(),
+        owners: new Map(),
+        listed: true,
+      };
+      const catalog = new ProductionModelCatalog({
+        initial: {
+          ...listing,
+          configuration: started,
+          rediscover: async () => ({
+            ...listing,
+            configuration: { ...started, modelDescriptors: [...started.modelDescriptors, added] },
+            rediscover: async () => {
+              throw new Error("listed once");
+            },
+          }),
+        },
+        apply: async () => undefined,
+        onFailure: (error) => {
+          throw error;
+        },
+      });
+      const { workspaceAuto, store } = await fixture({ configuration: catalog.configuration });
+      await workspaceAuto.sync(AUTHORITY);
+      const early = intent({ operation, recipients: [addedIdentity] });
+      await workspaceAuto.authorize(early);
+      expect(await policyApprovals(store)).toHaveLength(0);
+
+      await catalog.refresh();
+      await workspaceAuto.authorize(intent({ operation }));
+      expect(await policyApprovals(store)).toHaveLength(1);
+      await workspaceAuto.authorize(
+        intent({ operation, id: `${operation}:listed-later`, recipients: [addedIdentity] }),
+      );
+      const approvals = await policyApprovals(store);
+      expect(approvals.map(({ status }) => status)).toEqual(["approved", "approved"]);
     },
   );
 
