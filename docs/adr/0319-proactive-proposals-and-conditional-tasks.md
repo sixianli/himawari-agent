@@ -52,7 +52,7 @@ verified_at: "e9de88c13b08897a5a87521d252d324bf1127946"
 
 1. **回顾时刻由 Himawari 自己定。** 原来的“不加新的定时器去想提案”已由 [ADR 0364](0364-adjust-seven-accepted-decisions-after-the-december-review.md) 决定 5 改成：照 [ADR 0341](0341-himawari-reviews-your-whole-situation-on-times-she-sets-herself.md)，Himawari 自己定回顾时刻，回顾时看全局。
 2. **提案的样子。** 在主对话说一句话，带依据（引用哪几条消息或记忆），下面用 `reply_options_create` 给“好”“换个时间”“不要”。只提这次真实可用的工具和已接应用做得到的事；缺数据就先提“接上某个应用”，说清接了能做什么。推不推由主模型定。
-3. **程序记下每个提案。** 新加一张提案记录表：一句话、依据、结果（同意、拒绝、没回）。没有专门的拒绝按钮（[ADR 0421](0421-a-message-offers-at-most-three-choices-and-one-way-to-decline.md)）；主人用文字拒绝，由主模型调一个记录工具标上，程序不猜意思（[ADR 0249](0249-the-model-judges-meaning-where-word-lists-guessed-it.md)）。没点也没回的当作这次不要，也记下。
+3. **程序记下每个提案。** 新加一张提案记录表：一句话、依据、结果（同意、拒绝、没回）。主人点了“不要”，程序直接记拒绝；主人用文字拒绝，由主模型调一个记录工具标上，程序不猜意思（[ADR 0249](0249-the-model-judges-meaning-where-word-lists-guessed-it.md)）。没回的不算拒绝，也记下。
 4. **拒绝过和没回的提案每次都放进上下文**，放在最后一条用户消息里。新提案和旧的是不是同一件事、隔多久能再提，由主模型判断，不写死天数。
 5. **条件任务。** 一句话建一条“某件事发生了就做 X”，程序存条件原话、发生后做什么、一次还是每次、什么时候过期（主模型从主人的话里填，没说就问）。
    - 推过来的事（进收件箱的新邮件等）：主对话被这类事叫醒时，程序把还在等的条件任务放进最后一条用户消息，由主模型判断满不满足。不用关键词或发件人匹配。
@@ -68,7 +68,7 @@ verified_at: "e9de88c13b08897a5a87521d252d324bf1127946"
 | --- | --- | --- | --- |
 | 1 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0341] wakes her in the main conversation when a review she set comes due, with what to look at, why and the owner's rules, as a run the owner did not start」 | |
 | 2 | 已做 | `test/integration/message-options.test.ts`「[PROPOSAL-1] records a proposal, shows it as unanswered and keeps an offer without a proposal out of the record」；`test/integration/message-options.test.ts`「[PROPOSAL-2] refuses a proposal with no basis and keeps the offer and the record empty」；`test/integration/message-options.test.ts`「[OPTIONS-LAUNCH-1] shows a connect-Gmail button that is not a tool action and not an owner sentence」 | |
-| 3 | 已做 | `test/integration/message-options.test.ts`「[PROPOSAL-3] counts a proposal the owner passed over as not wanted this time, without asking again」；`test/integration/message-options.test.ts`「[PROPOSAL-5] lets the model record a rejection from the owner's words, but not overrule a button」 | |
+| 3 | 已做 | `test/integration/message-options.test.ts`「[PROPOSAL-3] records a tap on the dismiss button as a rejection by the program」；`test/integration/message-options.test.ts`「[PROPOSAL-5] lets the model record a rejection from the owner's words, but not overrule a button」 | |
 | 4 | 已做 | `test/integration/message-options.test.ts`「[PROPOSAL-1] records a proposal, shows it as unanswered and keeps an offer without a proposal out of the record」；`test/integration/message-options.test.ts`「[PROPOSAL-4] drops an accepted proposal from the record and keeps one whose plain option has no verdict」 | |
 | 5 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0319] keeps a pushed condition task on the main conversation's board until it is met once, then ends it」；`test/integration/subthreads.test.ts`「[ADR-0319] checks a looked-up condition with a timer subthread and stops the timer once the one-shot task is met」 | |
 | 6 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0319] lists condition tasks with the timed ones for the App, without the timer that checks them, and lets the owner stop one」 | |

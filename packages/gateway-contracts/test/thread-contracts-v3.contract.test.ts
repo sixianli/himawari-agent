@@ -539,8 +539,8 @@ describe("Thread Gateway v3 contracts", () => {
           state: "open",
         },
         {
-          optionId: "o2",
-          label: "换个时间",
+          optionId: "dismiss",
+          label: "不用了",
           reason: null,
           action: null,
           ownerPresence: false,

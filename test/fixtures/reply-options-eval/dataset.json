@@ -240,21 +240,25 @@
         "两条都先讲讲",
         "都跳过"
       ],
+      "decline": "不用了",
       "flags": ["overlaps", "explains", "declines"]
     },
     {
       "id": "two-and-none",
       "options": ["采用《复利不只在钱上》", "采用《先问为什么》"],
+      "decline": "都不要",
       "flags": []
     },
     {
       "id": "mail-times",
       "options": ["回复 田中：周四 15:00 可以", "回复 田中：周四 16:00 可以"],
+      "decline": "先不回",
       "flags": []
     },
     {
-      "id": "one-decline",
+      "id": "second-decline",
       "options": ["用围巾那句", "用按摩仪那句", "都不送了"],
+      "decline": "不用了",
       "flags": ["declines"]
     }
   ]
