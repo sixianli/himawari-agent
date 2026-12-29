@@ -10,6 +10,7 @@ import {
   type VoiceSaid,
   type VoiceStandIn,
   VoiceStandIns,
+  type VoiceTurnMeaning,
 } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
 
@@ -59,10 +60,10 @@ interface Request {
 
 async function setup({
   machine = true,
-  needsBrain = false,
+  meaning = "only_chat",
 }: {
   machine?: boolean;
-  needsBrain?: boolean;
+  meaning?: VoiceTurnMeaning;
 } = {}) {
   const clock = new HandClock();
   const phone: VoicePhoneMessage[] = [];
@@ -103,11 +104,13 @@ async function setup({
               answer: ({ text }) => void toMachine.push(`answer:${text}`),
               progress: (text) => void toMachine.push(`progress:${text}`),
               asksOwner: (title) => void toMachine.push(`asks:${title}`),
+              beQuiet: () => void toMachine.push("quiet"),
               close: () => void toMachine.push("closed"),
             };
           },
         }
       : "credit",
+    soul: () => undefined,
     pace: {
       pauseMs: 900,
       speakingWithoutWordsMs: 2_000,
@@ -138,6 +141,8 @@ async function setup({
       paceLetters: 12,
       lastWordsLetters: 4,
       rememberedExchanges: 2,
+      rememberedLetters: 300,
+      meaningMs: 1_000,
       own: {
         blockMs: 20,
         speechMs: 160,
@@ -166,14 +171,14 @@ async function setup({
     brain: {
       async ask({ owner, frontClaimed }) {
         asked.push({ text: owner.text, claimed: frontClaimed });
-        return { messageId: `m${asked.length}` };
+        return { messageId: `m${asked.length}`, runId: `r${asked.length}` };
       },
       listen(listener) {
         news = listener;
         return () => undefined;
       },
     },
-    judge: { needsBrain: async () => needsBrain },
+    judge: { meaning: async () => meaning },
     transcript: {
       async keepExchange({ owner, reply }) {
         exchanges.push({
@@ -279,7 +284,7 @@ describe("手机先陪着聊，显卡在后面开", () => {
   });
 
   it("要办的事不等话念完就交给主模型，只交一次", async () => {
-    const s = await setup({ needsBrain: true });
+    const s = await setup({ meaning: "hand_over" });
     await s.speak("提醒我八点打电话");
     await s.clock.pass(900);
     s.latest().writes("【转交】");
@@ -296,7 +301,7 @@ describe("手机先陪着聊，显卡在后面开", () => {
   });
 
   it("快模型没标转交时，判断模型再补一道；快模型坏了也照样交出去", async () => {
-    const s = await setup({ needsBrain: true });
+    const s = await setup({ meaning: "hand_over" });
     await s.speak("我对花生过敏");
     await s.clock.pass(900);
     s.latest().ends("【闲聊】那可得小心。");
@@ -343,7 +348,7 @@ describe("手机先陪着聊，显卡在后面开", () => {
   });
 
   it("念过的结果不混进它自己说过的话，免得它学着编结果", async () => {
-    const s = await setup({ machine: false });
+    const s = await setup({ machine: false, meaning: "hand_over" });
     await s.speak("你好");
     await s.clock.pass(900);
     s.latest().ends("【闲聊】你好。");
@@ -370,7 +375,40 @@ describe("手机先陪着聊，显卡在后面开", () => {
     s.settleWords();
     await s.clock.settle();
     expect(s.of("saying").at(-1)?.text).toContain("草稿写好了");
-    expect(s.asked.map(({ text }) => text)).toEqual(["发吧"]);
+    expect(s.asked.map(({ text }) => text)).toEqual(["你好", "发吧"]);
+  });
+
+  it("[ADR-0365-D1] 叫它安静时快模型还是写了一句客气话，也不念出来", async () => {
+    const s = await setup({ machine: false, meaning: "be_quiet" });
+    await s.speak("你先安静");
+    await s.clock.pass(900);
+    s.latest().ends("【闲聊】好，我不说了。");
+    await s.clock.settle();
+    s.settleWords();
+    await s.clock.pass(5_000);
+
+    expect(s.of("saying")).toEqual([]);
+    expect(s.asked).toEqual([]);
+  });
+
+  it("[ADR-0365-D1] 叫它安静：快模型只写标记，一个字不说；排着没念的结果也不念", async () => {
+    const s = await setup({ machine: false, meaning: "be_quiet" });
+    await s.speak("你先安静");
+    s.tell({
+      type: "answered",
+      runId: "r",
+      messageId: "answer-1",
+      answer: { outcome: "done", text: "今晚不下雨。" },
+    });
+    await s.clock.pass(900);
+    s.latest().ends("【安静】");
+    await s.clock.settle();
+    s.settleWords();
+    await s.clock.pass(5_000);
+
+    expect(s.of("speaking")).toEqual([]);
+    expect(s.asked).toEqual([]);
+    expect(s.exchanges).toEqual([{ owner: "你先安静", reply: null, cut: null }]);
   });
 
   it("显卡好了，趁你们都停下来才换，前面的话一起交过去", async () => {
@@ -510,13 +548,16 @@ describe("手机先陪着聊，显卡在后面开", () => {
 
 describe("快模型写的标记", () => {
   it.each([
-    ["【转", false, ""],
-    ["【转交】", true, ""],
-    ["【转交】我看一下", true, "我看一下"],
-    ["【闲聊】你好", false, "你好"],
-    ["没写标记", true, ""],
-    ["（结果）已经发给陈晓雯了。", true, ""],
-  ])("%s", (output, handsOver, words) => {
-    expect(readStandInWords(output)).toEqual({ handsOver, words });
+    ["【转", false, false, ""],
+    ["【转交】", true, false, ""],
+    ["【转交】我看一下", true, false, "我看一下"],
+    ["【闲聊】你好", false, false, "你好"],
+    ["【安", false, false, ""],
+    ["【安静】", false, true, ""],
+    ["【安静】好，我不说了", false, true, ""],
+    ["没写标记", true, false, ""],
+    ["（结果）已经发给陈晓雯了。", true, false, ""],
+  ])("%s", (output, handsOver, staysQuiet, words) => {
+    expect(readStandInWords(output)).toEqual({ handsOver, staysQuiet, words });
   });
 });

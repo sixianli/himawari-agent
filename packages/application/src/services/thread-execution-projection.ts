@@ -44,6 +44,7 @@ import type {
 import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
 import type { ExecutionLiveFeed } from "./execution-live-feed.js";
 import { classificationRank, isModelVisible, sameClassification } from "./model-visibility.js";
+import { maySayNothingToAdd, saysNothingToAdd } from "./nothing-to-add.js";
 import {
   CONVERSATION_RECALL_USED_EVENT,
   splitRecallCitations,
@@ -91,6 +92,11 @@ function oneLine(value: string): string {
     .replace(/[\p{Cc}\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, " ")
     .replace(/\s+/gu, " ")
     .trim();
+}
+
+function keptQuiet(phase: unknown, content: unknown): boolean {
+  const words = saidInMessage(content);
+  return phase === "ended" ? saysNothingToAdd(words) : maySayNothingToAdd(words);
 }
 
 export function modelToolActivity(
@@ -572,7 +578,7 @@ export class ThreadExecutionProjection {
                     : "completed",
             name: text(message["model"]),
             text:
-              envelope["unshown"] === true
+              envelope["unshown"] === true || keptQuiet(envelope["phase"], message["content"])
                 ? ""
                 : text(
                     envelope["phase"] === "ended"

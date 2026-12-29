@@ -902,6 +902,25 @@ export function feltWithin(held, limitMs) {
   });
 }
 
+export function watchPointer(held) {
+  held.pointed = null;
+  if (held.watched) return;
+  held.watched = true;
+  const pointed = ({ clientX: x, clientY: y }) => {
+    held.pointed = { x, y };
+  };
+  addEventListener("pointermove", pointed, true);
+  held.undo.push(() => removeEventListener("pointermove", pointed, true));
+}
+
+export function pointedWithin(held, limitMs) {
+  if (held.pointed) return held.pointed;
+  return new Promise((resolve) => {
+    addEventListener("pointermove", () => resolve(held.pointed), { capture: true, once: true });
+    setTimeout(() => resolve(held.pointed), limitMs);
+  });
+}
+
 export function feelAfresh(held) {
   Object.assign(held, { felt: false, scrolls: false, moved: false });
 }

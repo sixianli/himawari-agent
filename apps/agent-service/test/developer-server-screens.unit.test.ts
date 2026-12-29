@@ -235,7 +235,7 @@ async function developer(laterLines: readonly string[] = []) {
       round("recall-pick", "记忆检索", ["memory"], LIVE, "2026-12-14T01:00:00.000Z", [
         ["q1", true],
         ["q2", false, "找回了别的店"],
-        ["q3", false],
+        ["q3", false, "该找回 ramen-shop，实际什么都没找回"],
       ]),
       round("owner-rule", "主人规则", ["proactive"], LIVE, "2026-12-14T01:10:00.000Z", [
         ["r1", true],
@@ -365,7 +365,7 @@ describe("I-261215-8jxi: server, model, recall and version pages show recorded f
           card.rows.map((entry) => [entry.title, entry.detail, entry.detailTone, entry.value]),
         ),
       ).toEqual([
-        ["那家拉面店叫什么", "这一版新错 · 错成：找回了别的店", "red", null],
+        ["那家拉面店叫什么", "这一版新错\n找回了别的店", "red", null],
         ["这道题没写标题", "一直错", "sub", null],
         ["其余 1 题", null, "sub", "最近 2 版都对"],
       ]);

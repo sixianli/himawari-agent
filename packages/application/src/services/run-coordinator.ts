@@ -26,6 +26,7 @@ import type {
   RuntimeEvent,
   RuntimeRequest,
   RuntimeRoundNote,
+  RuntimeSuccessfulOutput,
   StoredRun,
   StoredRunCheckpoint,
 } from "../ports/index.js";
@@ -36,6 +37,7 @@ import {
   PORT_ERROR_CODES,
 } from "../ports/index.js";
 import type { ContextFormationPort, ContextFormationRequest } from "./context-formation-service.js";
+import { saysNothingToAdd } from "./nothing-to-add.js";
 import type { RunEndingWords } from "./run-ending-words.js";
 import { type RunRetry, retryAfterFailure } from "./run-retry.js";
 import type { SessionTraceRecorder } from "./session-trace-recorder.js";
@@ -146,6 +148,7 @@ export interface RunCoordinatorDependencies {
   readonly runtime: AgentRuntimePort;
   readonly trace: SessionTraceRecorder;
   readonly words?: Pick<RunEndingWords, "stopped" | "failed">;
+  readonly answerText?: (contentRef: PayloadRef) => Promise<string>;
   readonly nextRound?: (finished: FinishedRound) => Promise<RuntimeRoundNote | undefined>;
   readonly background?: {
     held(runId: RunId): readonly RunBackgroundHold[];
@@ -709,10 +712,17 @@ export class RunCoordinator {
         executionLease: input.executionLease,
         ...(recoveryCheckpointRevision === undefined ? {} : { recoveryCheckpointRevision }),
         ...(holds.length > 0 ? { background: { holds } } : {}),
+        ...((await this.keepsQuiet(output)) ? { unshown: true as const } : {}),
       });
     }
     this.assertExecutionActive(attempt);
     return this.requireRun(input.runId);
+  }
+
+  private async keepsQuiet(output: RuntimeSuccessfulOutput): Promise<boolean> {
+    const read = this.dependencies.answerText;
+    if (!read || output.kind !== "assistant-answer") return false;
+    return read(output.contentRef).then(saysNothingToAdd, () => false);
   }
 
   async recoverCompleted(input: ExecuteCoordinatedRunInput): Promise<CoordinatedRunResult> {

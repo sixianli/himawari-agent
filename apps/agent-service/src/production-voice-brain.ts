@@ -69,12 +69,12 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     this.#options = options;
   }
 
-  async ask(input: Parameters<VoiceBrainPort["ask"]>[0]): Promise<{ readonly messageId: string }> {
+  async ask(input: Parameters<VoiceBrainPort["ask"]>[0]): ReturnType<VoiceBrainPort["ask"]> {
     await this.#heardSoFar;
     const { messageId, runId } = await this.#options.thread.ask(input);
     this.#waitingFor.add(runId);
     this.#options.wake();
-    return { messageId };
+    return { messageId, runId };
   }
 
   listen(listener: (news: VoiceBrainNews) => void): () => void {
@@ -152,7 +152,8 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     const through = await this.#tellAnswers(after, over, tell);
     for (const { runId, status } of settled) {
       this.#waitingFor.delete(runId);
-      if (status !== "completed") tellUnanswered(runId, status, over, tell);
+      if (status === "completed") tell({ type: "over", runId });
+      else tellUnanswered(runId, status, over, tell);
     }
     return through;
   }
