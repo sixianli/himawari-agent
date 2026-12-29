@@ -1088,9 +1088,10 @@ describe("outside events in the main conversation", () => {
     const eventText = (await f.text(eventMessage?.content_ref ?? "")) ?? "";
     expect(eventText).toContain("不是用户说的话");
     expect(eventText).toContain("周四家长会");
-    expect(eventText).toContain(
-      "能替用户先做的（查清楚、比好、写好草稿），在开口之前就在这一轮里做完",
-    );
+    expect(eventText).toContain("能替用户先做的（比好、写好草稿）也在开口之前就在这一轮里做完");
+    expect(eventText).toContain("开口之前先找出你自己还说不准的地方");
+    expect(eventText).toContain("只读了送来的这一封不算查过");
+    expect(eventText).toContain("也不要做成“帮我查一下”这种选项");
     expect(eventText).toContain("要用户点头的那一步（例如发信），在这一轮里不要直接调用那个工具");
     expect(eventText).toContain(
       "当场用 subthread_open 开到后台办（started_by 填 self），不要问用户“要不要我查”",
