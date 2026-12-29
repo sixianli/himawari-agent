@@ -238,18 +238,7 @@ final class AccessibilityAuditTests: XCTestCase {
             guard finding.saysItsNameIsCode, saysAWord(finding.label) else { return true }
             print("A11Y_AUDIT_SAYS_A_WORD \(finding.key) \(finding.label)")
             return false
-        }.filter { finding in
-            guard finding.saysItsNameIsCode, let spoken = nameSpoken(for: finding, in: app), saysAWord(spoken) else { return true }
-            print("A11Y_AUDIT_SPOKEN_AS \(finding.key) \(finding.label) -> \(spoken)")
-            return false
         }
-    }
-
-    private static func nameSpoken(for finding: AuditFinding, in app: XCUIApplication) -> String? {
-        guard !finding.label.isEmpty, let root = try? app.snapshot() else { return nil }
-        func isSpoken(_ node: XCUIElementSnapshot) -> Bool { node.label == finding.label || node.children.contains(where: isSpoken) }
-        guard !isSpoken(root) else { return nil }
-        return speaker(around: finding.frame, in: root, window: app.windows.firstMatch.frame)?.identity.name
     }
 
     private static func reverifiedAfterScrolling(
