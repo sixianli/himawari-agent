@@ -437,36 +437,18 @@ struct MailboxSignaturePage: View {
 }
 
 private struct MailboxFact: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     let value: String
 
     var body: some View {
-        row
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(title)
-            .accessibilityValue(value)
-            .accessibilityAddTraits(.isStaticText)
-    }
-
-    @ViewBuilder
-    private var row: some View {
-        if typeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                titleText
-                valueText
-            }
-        } else {
-            HStack(spacing: SL.rowGap) {
-                titleText
-                Spacer(minLength: 0)
-                valueText.multilineTextAlignment(.trailing)
-            }
+        LabeledContent {
+            Text(value).foregroundStyle(Color.hmMuted)
+        } label: {
+            Text(title).foregroundStyle(Color.hmText)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
+        .accessibilityAddTraits(.isStaticText)
     }
-
-    private var titleText: some View { Text(title).foregroundStyle(Color.hmText) }
-
-    private var valueText: some View { Text(value).foregroundStyle(Color.hmMuted) }
 }

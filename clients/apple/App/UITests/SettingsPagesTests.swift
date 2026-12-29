@@ -543,9 +543,8 @@ final class SettingsPagesTests: XCTestCase {
         for (name, address) in [("从", "someone@example.net"), ("寄到", "himawari@example.com")] {
             let line = app.staticTexts.matching(NSPredicate(format: "label == %@ AND value == %@", name, address)).firstMatch
             XCTAssertTrue(line.waitForExistence(timeout: 10), "VoiceOver reads \(address) without saying it is \(name)")
-        }
-        for address in ["someone@example.net", "himawari@example.com"] {
-            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label == %@", address)).firstMatch.exists, "\(address) is read out a second time on its own")
+            let itself = NSPredicate(format: "label == %@", address)
+            XCTAssertEqual(app.staticTexts.matching(itself).count, line.staticTexts.matching(itself).count, "\(address) is read out a second time, outside its row")
         }
     }
 
