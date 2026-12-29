@@ -195,7 +195,7 @@ async function main() {
     );
     verdict("clones_the_test_repository", cloned.said.includes(before), cloned);
     const pushed = await onComputer(
-      `cd "$HOME/work" && git config user.name Himawari && git config user.email himawari@users.noreply.github.com && git switch -q -c ${branch} && date -u > himawari-probe.txt && git add himawari-probe.txt && git commit -q -m "Himawari 上线读回，用完就删" && git push -q origin ${branch} && git rev-parse HEAD`,
+      `cd "$HOME/work" && git config user.name Himawari && git config user.email himawari@localhost && git switch -q -c ${branch} && date -u > himawari-probe.txt && git add himawari-probe.txt && git commit -q -m "Himawari 上线读回，用完就删" && git push -q origin ${branch} && git rev-parse HEAD`,
     );
     const arrived = await headOf(branch).catch(() => "");
     verdict("pushes_its_own_branch", arrived !== "" && pushed.said.includes(arrived), pushed);

@@ -13,10 +13,13 @@ struct ModelSubstitutionLine: View {
                 .foregroundStyle(Color.hmMuted)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let open {
-                Button(L.text("chat.model.change"), action: open)
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .frame(minHeight: DesignTokens.Size.minTapTarget)
-                    .accessibilityIdentifier("chat.model.change")
+                Button(action: open) {
+                    Text(L.text("chat.model.change"))
+                        .hmType(DesignTokens.TypeScale.caption)
+                        .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("chat.model.change")
             }
         }
         .accessibilityElement(children: .contain)

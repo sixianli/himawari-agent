@@ -447,6 +447,7 @@ export type RuntimeProjectionRequest = Pick<
 export interface RuntimeProjection extends RuntimeProjectionContext {
   readonly systemInstruction: string;
   readonly answerLocaleRef?: string;
+  readonly needsMoreThought?: true;
   readonly contentClassification?: DataClassification;
   readonly ownerAttachments?: number;
   readonly historyRecovery?: RuntimeHistoryRecovery;
@@ -483,7 +484,14 @@ export type RuntimeToolDescriptor =
   | RuntimeBuiltinCodingDescriptor
   | RuntimeToolResultRecallDescriptor
   | RuntimeToolSearchDescriptor
-  | RuntimeOwnerTellDescriptor;
+  | RuntimeOwnerTellDescriptor
+  | RuntimeReplySkipDescriptor;
+
+export interface RuntimeReplySkipDescriptor {
+  readonly definition: "reply-skip";
+  readonly name: "reply_skip";
+  readonly capabilityRef: string;
+}
 
 export interface RuntimeOwnerTellDescriptor {
   readonly definition: "owner-tell";
@@ -550,6 +558,7 @@ export interface RuntimeToolInvocation {
   readonly capabilityRef: string;
   readonly arguments: JsonObject;
   readonly actionReason?: string;
+  readonly ownerAnswered?: boolean;
   readonly dataClassification: DataClassification;
 }
 
@@ -583,6 +592,7 @@ export interface RuntimeToolSettledResult {
   readonly contentClassification?: DataClassification;
   readonly refused?: true;
   readonly closingWords?: string;
+  readonly answerDone?: true;
 }
 
 export interface RuntimeToolSuspendedResult {
@@ -606,6 +616,7 @@ export interface RuntimeSteerNote {
   readonly modelContent: string;
   readonly images?: readonly RuntimeProjectionImage[];
   readonly cutsIn?: true;
+  readonly fromSystem?: true;
 }
 
 export interface RuntimeStepEnd {

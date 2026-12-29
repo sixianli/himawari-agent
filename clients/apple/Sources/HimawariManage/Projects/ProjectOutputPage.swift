@@ -16,9 +16,9 @@ struct ProjectOutputPage: View {
             if let commands, !commands.isEmpty {
                 transcript(commands)
             } else if failed {
-                ContentUnavailableView(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
+                UnavailableState(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
             } else if commands != nil {
-                ContentUnavailableView(M.projectNoOutput, systemImage: "terminal")
+                UnavailableState(M.projectNoOutput, systemImage: "terminal")
             } else {
                 ProgressView()
             }
@@ -33,7 +33,7 @@ struct ProjectOutputPage: View {
     }
 
     private func transcript(_ commands: [ProjectCommand]) -> some View {
-        ScrollView {
+        ReadingPage {
             LazyVStack(alignment: .leading, spacing: 16) {
                 ForEach(commands) { ProjectCommandText(command: $0) }
             }
@@ -61,21 +61,27 @@ private struct ProjectCommandText: View {
     let command: ProjectCommand
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("$ \(command.text)")
-                .foregroundStyle(Color.hmText)
-            if !command.output.isEmpty {
-                Text(command.output)
-                    .foregroundStyle(Color.hmMuted)
-            }
-            switch command.state {
-            case .running: Text(M.projectCommandRunning).foregroundStyle(Color.hmMuted)
-            case .failed: Text(M.projectCommandFailed).foregroundStyle(Color.hmDanger)
-            case .done: EmptyView()
-            }
+        Text(words)
+            .font(.system(.footnote, design: .monospaced))
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget, alignment: .topLeading)
+            .contentShape(Rectangle())
+    }
+
+    private var words: AttributedString {
+        var words = line("$ \(command.text)", Color.hmText)
+        if !command.output.isEmpty { words += line("\n\(command.output)", Color.hmMuted) }
+        switch command.state {
+        case .running: words += line("\n\(M.projectCommandRunning)", Color.hmMuted)
+        case .failed: words += line("\n\(M.projectCommandFailed)", Color.hmDanger)
+        case .done: break
         }
-        .font(.system(.footnote, design: .monospaced))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .textSelection(.enabled)
+        return words
+    }
+
+    private func line(_ text: String, _ color: Color) -> AttributedString {
+        var line = AttributedString(text)
+        line.foregroundColor = color
+        return line
     }
 }

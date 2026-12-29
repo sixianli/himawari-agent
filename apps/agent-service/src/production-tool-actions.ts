@@ -14,6 +14,7 @@ import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import {
   OWNER_TELL_CAPABILITY_REF,
+  REPLY_SKIP_CAPABILITY_REF,
   RUNTIME_CONTEXT_EXECUTOR,
   TOOL_RESULT_RECALL_CAPABILITY_REF,
   TOOL_SEARCH_CAPABILITY_REF,
@@ -1122,6 +1123,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       zh: "先告诉你已有的结果",
       en: "Tell you the results so far",
       ja: "ここまでの結果を伝える",
+    }),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "reply_skip",
+    family: "builtin",
+    capabilityRef: REPLY_SKIP_CAPABILITY_REF,
+    operation: "write",
+    targetType: "conversation-context",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: RUNTIME_CONTEXT_EXECUTOR,
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "这次没有要补充的",
+      en: "Nothing to add this time",
+      ja: "今回は付け加えることなし",
     }),
   },
   {

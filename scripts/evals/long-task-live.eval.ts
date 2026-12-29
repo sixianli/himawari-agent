@@ -9,6 +9,7 @@ import {
   type ReasoningJudge,
 } from "../../test/integration/answer-eval/judge.ts";
 import { relayReasoningJudge } from "../../test/integration/tool-use/judge.ts";
+import { measuredQuestion, sittingOf } from "./exam-sitting.ts";
 import {
   datasetProblems,
   EVAL_RESULT_SCHEMA,
@@ -30,7 +31,8 @@ const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const ARTIFACT = process.env["HIMAWARI_TEST_ARTIFACT"];
 const CONTEXT = process.env["HIMAWARI_TEST_CONTEXT"];
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/long-task";
-const QUESTIONS_FILE = "test/fixtures/long-task-eval/questions.json";
+const QUESTION_SET = process.env["EVAL_QUESTIONS"]?.trim() || "long-task-eval";
+const QUESTIONS_FILE = `test/fixtures/${QUESTION_SET}/questions.json`;
 const CALIBRATION_FILE = "test/fixtures/long-task-eval/judge-calibration.json";
 const EVIDENCE_LIMIT = 8_000;
 
@@ -150,6 +152,8 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
           lateTurns: readonly string[];
           toolCalls: number;
           costUsd: number;
+          ms: number;
+          usd: number;
           judgements: readonly Judgement[];
           answers: readonly string[];
           files: readonly string[];
@@ -178,6 +182,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
         for (const question of questions) {
           const trials: (typeof outcomes)[number]["trials"] = [];
           for (let trial = 1; trial <= RUNS && spent + costliestTrial <= CAP_USD; trial += 1) {
+            const askedAt = Date.now();
             const outcome = await bench.run({
               id: question.id,
               trial,
@@ -186,6 +191,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               turns: question.turns,
             });
             if (bench.overBudget) break;
+            const ms = Date.now() - askedAt;
             const judgedBefore = judgeUsd();
             const judgements = await judgeTrial(question, outcome, calibration.rules, reasoning);
             const trialCost = outcome.receiptsUsd + judgeUsd() - judgedBefore;
@@ -201,6 +207,8 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               lateTurns: outcome.lateTurns,
               toolCalls: outcome.toolCalls,
               costUsd: trialCost,
+              ms,
+              usd: outcome.ledgerUsd,
               judgements,
               answers: outcome.answers,
               files: Object.keys(outcome.workspace).filter((file) => !seeded.has(file)),
@@ -226,7 +234,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
       const stamp = new Date().toISOString().replace(/[:.]/gu, "-");
       writeFileSync(
         path.join(OUTPUT_DIRECTORY, `${stamp}.json`),
-        `${JSON.stringify({ upstream: PRODUCT_PATH_UPSTREAM, runs: RUNS, spentUsd: spent, offeredTools: [...bench.offeredTools].sort(), outcomes }, null, 1)}\n`,
+        `${JSON.stringify({ upstream: PRODUCT_PATH_UPSTREAM, model: PRODUCT_PATH_MODEL.model, effort: PRODUCT_PATH_MODEL.effort, questions: QUESTION_SET, runs: RUNS, spentUsd: spent, offeredTools: [...bench.offeredTools].sort(), outcomes }, null, 1)}\n`,
       );
       const ran = outcomes.filter((outcome) => outcome.trials.length > 0);
       const passed = ran.filter((outcome) => outcome.trials.every((trial) => trial.ok)).length;
@@ -240,11 +248,17 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               value: ran.length === 0 ? 0 : passed / ran.length,
               higherIsBetter: true,
             },
-            questions: ran.map((outcome) =>
-              longTaskResultQuestion(
+            questions: ran.map((outcome) => ({
+              ...longTaskResultQuestion(
                 questions.find((question) => question.id === outcome.id) as LongTaskQuestion,
                 outcome.trials,
               ),
+              ...measuredQuestion(outcome.trials),
+            })),
+            ...sittingOf(
+              { model: PRODUCT_PATH_MODEL.model, thinkingLevel: PRODUCT_PATH_MODEL.effort },
+              dataset.questions.length,
+              spent,
             ),
           })}\n`,
         );

@@ -219,7 +219,7 @@ struct ServerStatusPage: View {
                 LoadingState().fillsPage()
             case .failed(let failure):
                 ContentUnavailableView {
-                    Label(M.statusFailureTitle(failure), systemImage: Self.failureSymbol(failure))
+                    Label(wholeTitle: M.statusFailureTitle(failure), systemImage: Self.failureSymbol(failure))
                 } description: {
                     Text(M.statusFailureDetail(failure, since: store.unreachableSince, retrySeconds: ServerStatusStore.retryAfterFailureSeconds))
                         .foregroundStyle(Color.hmMuted)

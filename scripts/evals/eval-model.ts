@@ -8,7 +8,13 @@ export interface EvalModel {
   readonly model: string;
   readonly cost: EvalPrice;
   readonly messagesEndpoint: boolean;
+  readonly contextWindow: number;
+  readonly maxTokens: number;
+  readonly thinkingLevels: readonly string[];
 }
+
+const DEFAULT_CONTEXT_WINDOW = 1_048_576;
+const DEFAULT_MAX_TOKENS = 32_768;
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -37,11 +43,25 @@ export function evalModelCost(
   });
 }
 
+function abilitiesOf(raw: string | undefined) {
+  const { contextWindow, maxTokens, thinkingLevels } = (raw?.trim() ? JSON.parse(raw) : {}) as {
+    readonly contextWindow?: number;
+    readonly maxTokens?: number;
+    readonly thinkingLevels?: readonly string[];
+  };
+  return {
+    contextWindow: contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+    maxTokens: Math.min(maxTokens ?? DEFAULT_MAX_TOKENS, DEFAULT_MAX_TOKENS),
+    thinkingLevels: Object.freeze([...(thinkingLevels ?? [])]),
+  };
+}
+
 export function evalModel(environment: Environment): EvalModel {
   return Object.freeze({
     model: environment["EVAL_MODEL"]?.trim() || OPENCODE_GO_MODEL,
     cost: evalModelCost(environment, "EVAL_MODEL_COST"),
     messagesEndpoint: environment["EVAL_MODEL_API"] === "anthropic-messages",
+    ...abilitiesOf(environment["EVAL_MODEL_ABILITIES"]),
   });
 }
 

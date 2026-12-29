@@ -2,6 +2,7 @@ import {
   spokenAnswer,
   VOICE_MIC_RATE,
   VOICE_SOUND_RATE,
+  type VoiceAnswerPiece,
   type VoiceBrainAnswer,
   type VoiceFront,
   type VoiceFrontHandlers,
@@ -50,6 +51,11 @@ interface Waiting {
   readonly frame: Readonly<Record<string, unknown>>;
 }
 
+function samePart(one: VoiceNote | null | undefined, other: VoiceNote | null): boolean {
+  if (one?.kind !== "answer" || other?.kind !== "answer" || !one.part) return false;
+  return one.part.runId === other.part?.runId && one.part.partId === other.part.partId;
+}
+
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
@@ -79,6 +85,7 @@ export class AmphionVoiceFront implements VoiceFront {
   #progressToldAt = Number.NEGATIVE_INFINITY;
   readonly #told: VoiceNote[] = [];
   #reading: VoiceNote | null = null;
+  #replyReads: VoiceNote | null = null;
 
   constructor(options: AmphionVoiceFrontOptions) {
     this.#options = options;
@@ -164,6 +171,17 @@ export class AmphionVoiceFront implements VoiceFront {
         ...(spoken === "" ? {} : { spoken }),
       },
     });
+  }
+
+  readOn({ part, messageId, text: more }: VoiceAnswerPiece): void {
+    if (more === "") return;
+    this.#progress = null;
+    const note: VoiceNote = { kind: "answer", messageId, part };
+    const waiting = this.#answers.at(-1);
+    const joins = samePart(waiting?.note, note);
+    const spoken = `${joins ? text(waiting?.frame["spoken"]) : ""}${this.#outgoing(more)}`;
+    if (joins) this.#answers.pop();
+    this.#answers.push({ note, frame: { text: `result done\n${spoken}`, spoken } });
   }
 
   progress(doing: string): void {
@@ -252,6 +270,7 @@ export class AmphionVoiceFront implements VoiceFront {
         const reads = this.#reading;
         this.#reading = null;
         this.#replying = true;
+        this.#replyReads = reads;
         handlers.onEvent({ type: "reply_started", reads });
         return;
       }
@@ -264,6 +283,8 @@ export class AmphionVoiceFront implements VoiceFront {
         return;
       case "reply.done":
         this.#replying = false;
+        if (message["reason"] !== "eos")
+          this.#answers = this.#answers.filter(({ note }) => !samePart(note, this.#replyReads));
         handlers.onEvent({
           type: "reply_done",
           text: text(message["text"]).trim(),

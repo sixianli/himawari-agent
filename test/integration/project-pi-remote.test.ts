@@ -333,6 +333,19 @@ describe("遥控项目电脑里的官方 Pi（真的 Pi 程序）", { timeout: 6
     await checker.kill();
   });
 
+  it("提交的署名开工前就设好，不会挂到 GitHub 上别人的账号名下；反向：自己设过的不盖掉", async () => {
+    const commit =
+      "git init -q . && git commit -q --allow-empty -m one && git log -1 --format=%an,%ae > who";
+    answer = (body) => (toolRan(body) ? { text: "好" } : { run: commit });
+    await collectRun(bench("提交").runtime, runtimeRequest("run-1"));
+    expect(await readFile(path.join(home, "work/who"), "utf8")).toBe(
+      "Himawari,himawari@localhost\n",
+    );
+    await writeFile(path.join(home, ".gitconfig"), "[user]\n\tname = 项目\n\temail = a@b\n");
+    await collectRun(bench("再提交").runtime, runtimeRequest("run-2"));
+    expect(await readFile(path.join(home, "work/who"), "utf8")).toBe("项目,a@b\n");
+  });
+
   it("对话退过一轮：开工前先报出退了几轮和原因；反向：没退过就不报", async () => {
     answer = () => ({ text: "好" });
     const stepped = remotePiBench(remote(), "继续", {

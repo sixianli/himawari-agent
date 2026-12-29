@@ -253,6 +253,7 @@ interface MessagesRequestTraits {
   readonly allowEmptySignature?: boolean;
   readonly forceAdaptiveThinking?: boolean;
   readonly supportsTemperature?: boolean;
+  readonly supportsMidConvoEffort?: boolean;
 }
 
 function requestTraitsOf(builtIn: Model<Api> | undefined): MessagesRequestTraits {
@@ -267,6 +268,9 @@ function requestTraitsOf(builtIn: Model<Api> | undefined): MessagesRequestTraits
     ...(compat.supportsTemperature === undefined
       ? {}
       : { supportsTemperature: compat.supportsTemperature }),
+    ...(compat.supportsMidConvoEffort === undefined
+      ? {}
+      : { supportsMidConvoEffort: compat.supportsMidConvoEffort }),
   };
 }
 
