@@ -6,7 +6,6 @@ approved_version: "4d82a0b7bf1f"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrJMiBXoVVteUdVaL8kobJg4"
 approved_at: "2026-12-22T04:44:48Z"
 approved_choice: "同意，两样都做"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0350-the-signed-out-browser-asks-only-before-actions-with-consequences.md, docs/adr/0330-watch-himawaris-browser-live-and-take-over-when-it-is-stuck.md"
@@ -63,10 +62,10 @@ flowchart LR
 
 ## 前提
 
-1. **三处会清空公开浏览器。** 闲置 15 分钟删资料：`packages/runtime-sandbox/computer-image/himawari-browser.mjs` 的 `PUBLIC_IDLE_MS`；浏览器程序每次启动删掉整个公开目录：同文件 `serve`；整台浏览器电脑闲置 15 分钟关机：`scripts/operations/computers/settings.json` 的 `stopAfterMs`。
+1. **三处会清空公开浏览器。** 闲置 15 分钟删资料：当时 himawari-browser.mjs 的 [PUBLIC_IDLE_MS](https://github.com/sixianli/himawari-agent/blob/85ae56707eaea76c6a2dfe1f8ce83372b2b6b548/packages/runtime-sandbox/computer-image/himawari-browser.mjs)；浏览器程序每次启动删掉整个公开目录：同文件 `serve`；整台浏览器电脑闲置 15 分钟关机：`scripts/operations/computers/settings.json` 的 `stopAfterMs`。
 2. **接手卡只等 10 分钟。** [ADR 0330](0330-watch-himawaris-browser-live-and-take-over-when-it-is-stuck.md) 实现说明：“等多久是配置 `browser.handOver.waitSeconds`（生产 600 秒）”，到期算没接手。
 3. **只留文件夹不够。** 2026-12-22 本机实测：用 Playwright 开一个带资料目录的 Chromium，往自己写的测试网页购物车里放 1 件，关掉再开，购物车变成 0 件，因为“关浏览器就失效”的 cookie 没了；关之前另存、打开时放回去，还是 1 件。没有拿真的商店测。
-4. **每个对话一个公开浏览器。** `apps/agent-service/src/production-browser-tools.ts` 的 `publicSession` 按对话编号算，所以子线程放的购物车，主对话找不到。
+4. **每个对话一个公开浏览器。** 当时 production-browser-tools.ts 的 [publicSession](https://github.com/sixianli/himawari-agent/blob/85ae56707eaea76c6a2dfe1f8ce83372b2b6b548/apps/agent-service/src/production-browser-tools.ts) 按对话编号算，所以子线程放的购物车，主对话找不到。
 5. **Mac 的 Chrome 已经能用，但只给主人浏览器走。** 同文件 `#routeOwner`：扩展连着时，打开网页走 Mac。扩展在你自己的 Chrome 里单开标签页，带着你的登录。
 6. **被拒的网站。** 2026-12-22 走查记录：JR 东日本、JAL、Uniqlo、trip.com、ヨドバシ 拒绝云端浏览器。换到 Mac 能不能进，**没有测过**；也没有查到生产上连过扩展的记录。
 7. **美国的官司没有结束。** 亚马逊告 Perplexity 用浏览器 agent 进它的网站，2026 年 8 月上诉法院撤掉了禁令，认为访问的是用户本人（[Engadget](https://www.engadget.com/2230471/)）。日本的情况没有查。
@@ -92,7 +91,7 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 该放进谁的购物车已写进浏览器工具的说明（`packages/prompt-catalog/src/tools.ts`）。差：没有一道考题盯着模型真会这样选，浏览器办事题集（`evals/browser-errands/suite.json`）里也没有；由做浏览器的线程下一次加题时补 | 2027-01-31 |
+| 1 | 已做 | `test/integration/browser-tool.test.ts`「[ADR-0392] is one browser for every conversation, reaches every public site, and still takes the arguments an older conversation knows」、「[ADR-0392] opens a site nobody signed in to without asking, asks before it uses one the owner is signed in to, and reads nothing there when the owner says no」。[ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md) 第 3 步合成一个浏览器后，放进谁的购物车只看这家店登录着没有，模型不再选浏览器，所以不另出考题 |  |
 | 2 | 已做 | `test/integration/browser-kept.test.ts`「[ADR-0381] still has the cart after the computer was turned off, even one the shop kept only until the browser closes」；`test/integration/browser-kept.test.ts`「[ADR-0381] forgets a site nobody used for the number of days it was told, and keeps one used since」 | |
 | 3 | 已做 | `test/integration/browser-kept.test.ts`「[ADR-0381] is one browser for every conversation, each with its own page」；`test/integration/browser-kept.test.ts`「[ADR-0381] goes back to the page a conversation was on, and asks for a fresh look before a number from the old page is used」 | |
 | 4 | 已做 | `test/integration/browser-hand-over.test.ts`「[ADR-0381] leaves a card with no deadline that says where it stopped, and tells the model to end this turn instead of waiting」；`test/integration/browser-hand-over.test.ts`「[ADR-0381] loads the page again from the card after the computer was turned off, lets the owner work on it, and queues what happened for Himawari to read」；`test/integration/browser-card-outlives-turn.test.ts`「tells the model the page was shut in between, instead of doing the step blind」；`clients/apple/App/UITests/EndToEndTests.swift`「testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite」 | |
