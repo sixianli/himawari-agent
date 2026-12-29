@@ -327,6 +327,24 @@ describe.each(SHOPS)("[ADR-0398] one yes sends one payment, $protocol", ({ alpn,
   );
 
   it(
+    "when the shop's own page tries again after the browser had a used line at hand for the first try",
+    async () => {
+      reply = "hangs up";
+      const other = await openTab();
+      const page = await openTab();
+      await payingOn(page, () => lookAtTheShop(other));
+      for (let tries = 0; tries < 3; tries += 1) {
+        await page.evaluate('document.title = "trying"');
+        await press(page, "pay by script");
+        await expect.poll(() => page.title()).not.toBe("trying");
+      }
+      expect(orders).toEqual(["/order"]);
+      expect(await page.title()).toBe("no answer");
+    },
+    TEST_MS,
+  );
+
+  it(
     "when the shop's own page stops waiting and tries again, though another order still goes out",
     async () => {
       reply = "thinks";

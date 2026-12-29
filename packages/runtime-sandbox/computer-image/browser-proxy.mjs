@@ -128,7 +128,11 @@ export async function openWayOut() {
     reaches.set(socket, host);
     const once = !REPEATABLE.has(incoming.method);
     const one = once ? kept.get(host) : null;
-    if (!way || one?.broken || (once && sealed.has(host))) {
+    if (one?.broken || (once && sealed.has(host))) {
+      socket.destroy();
+      return;
+    }
+    if (!way) {
       answer.writeHead(502, { Connection: "close" });
       answer.end();
       return;
