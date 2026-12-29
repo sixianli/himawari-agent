@@ -276,7 +276,7 @@ function openingFrom(text: string, thought: string) {
     "用户问了下面这句，另一个你正在想怎么答，还没想完。",
     `用户的话：${text}`,
     `想到一半的内容：${thought || "（还没有）"}`,
-    "请照想到一半的内容，用一句短话告诉用户你正在做什么、卡在哪一点。不给答案，不许说还没做的事已经做了，不调工具。",
+    "请照想到一半的内容，用一句短话告诉用户你在想什么、想到哪一步了。不给答案，不向用户提问，不用工具。还没开始查、还没开始写的，只能说打算去做，不能说正在做或已经做了。",
   ].join("\n");
 }
 
@@ -314,6 +314,33 @@ async function capped() {
     }
 }
 
+async function halfway() {
+  for (let run = 0; run < RUNS; run += 1)
+    for (const { id, said: text, includes } of questions) {
+      const right = (seen: Seen) =>
+        includes.every((pattern) => new RegExp(pattern, "su").test(seen.text)) ? "对" : "不对";
+      const whole = await ask(FLASH, sessionOf(FLASH), [...history, said(text)], {
+        maxTokens: 12_000,
+      });
+      keep("half", FLASH, `${id} 想完 ${right(whole)}`, whole);
+      const half = whole.thought.slice(0, Math.floor(whole.thought.length / 2));
+      const again = [...history, said(text, pickUpFrom(half))];
+      if (includes.length > 0)
+        for (const model of [FLASH, FAST]) {
+          const seen = await ask(model, sessionOf(model), again, {
+            thinks: false,
+            maxTokens: 6_000,
+          });
+          keep("half", model, `${id} 只想一半 ${right(seen)}`, seen);
+        }
+      const opener = await ask(FAST, `${sessionOf(FAST)}-opener`, [said(openingFrom(text, half))], {
+        thinks: false,
+        maxTokens: 200,
+      });
+      keep("opener", FAST, `${id} 先说一句：${opener.text}`, opener);
+    }
+}
+
 describe.skipIf(!budget)("长对话里多久出第一个字，想太久时怎么收住（真实模型，只量数）", () => {
   it("两个模型各走一遍", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
@@ -327,6 +354,7 @@ describe.skipIf(!budget)("长对话里多久出第一个字，想太久时怎么
       for (const model of [FLASH, FAST]) await warm(model, false);
       await capped();
     }
+    if (STAGES.includes("half")) await halfway();
     expect(outcomes.length).toBeGreaterThan(0);
   });
 });
