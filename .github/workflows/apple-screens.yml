@@ -95,22 +95,24 @@ jobs:
           set -o pipefail
           mkdir -p "$RUNNER_TEMP/screens"
           bash clients/apple/scripts/mac-app-and-unit-tests.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/unit" 2>&1 | tee "$RUNNER_TEMP/screens/unit-tests.log"
-      - name: 临时，从源码编带补丁的引擎并换进这一轮
+      - name: 取存下的、操作 Mac 软件的引擎
+        id: mac-driver
+        if: ${{ !cancelled() && inputs.mac_driver }}
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/himawari/mac-driver
+          key: mac-driver-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('clients/apple/mac-driver/source.json', 'clients/apple/mac-driver/*.patch', 'clients/apple/scripts/build-mac-driver.sh') }}
+      - name: 核对引擎；没存过就从固定的那份源码编
+        id: mac-driver-built
         if: ${{ !cancelled() && inputs.mac_driver }}
         timeout-minutes: 40
-        run: |
-          set -o pipefail
-          mkdir -p "$RUNNER_TEMP/screens/engine"
-          bash clients/apple/scripts/build-mac-driver.sh clients/apple/mac-driver/source.json "$RUNNER_TEMP/screens/engine" 2>&1 | tee "$RUNNER_TEMP/screens/engine/build.log" | tail -40
-          python3 -I - "$RUNNER_TEMP/screens/engine" <<'P'
-          import hashlib, json, pathlib, sys
-          archive = next(pathlib.Path(sys.argv[1]).glob("*.tar.gz"))
-          path = pathlib.Path("clients/apple/mac-driver/pin.json")
-          pin = json.loads(path.read_text())
-          pin.update(url=archive.as_uri(), sha256=hashlib.sha256(archive.read_bytes()).hexdigest(), root=archive.name.removesuffix(".tar.gz"), executable="cua-driver")
-          path.write_text(json.dumps(pin, indent=2) + "\n")
-          print(path.read_text())
-          P
+        run: clients/apple/scripts/ready-mac-driver.sh clients/apple/mac-driver/source.json "$RUNNER_TEMP/himawari/mac-driver"
+      - name: 把刚编好的引擎存起来
+        if: ${{ !cancelled() && steps.mac-driver-built.outcome == 'success' && steps.mac-driver.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/himawari/mac-driver
+          key: mac-driver-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('clients/apple/mac-driver/source.json', 'clients/apple/mac-driver/*.patch', 'clients/apple/scripts/build-mac-driver.sh') }}
       - name: 试 Mac App 里操作别的软件的引擎
         if: ${{ !cancelled() && inputs.mac_driver }}
         timeout-minutes: 45

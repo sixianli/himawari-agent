@@ -11,7 +11,7 @@ superseded_by: ""
 amends: ""
 date: "2026-12-23"
 implementation: not_started
-covers: "clients/apple/Sources/HimawariMacUI/MacSettingsView.swift, clients/apple/Sources/HimawariMacUI/MacSettingsStore.swift, clients/apple/Sources/HimawariCore/MacAccess.swift, clients/apple/Sources/HimawariCore/MacSoftware/**, clients/apple/mac-driver/pin.json"
+covers: "clients/apple/Sources/HimawariMacUI/MacSettingsView.swift, clients/apple/Sources/HimawariMacUI/MacSettingsStore.swift, clients/apple/Sources/HimawariCore/MacAccess.swift, clients/apple/Sources/HimawariCore/MacSoftware/**, clients/apple/mac-driver/source.json"
 verified_at: "e6ef55b3"
 ---
 
@@ -126,7 +126,7 @@ flowchart TD
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 没做 | 还差：先走已接的应用和网页，再走软件自己的接口和快捷指令，最后才动软件。上线顺序第 4 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
-| 2 | 没做 | 引擎补丁让它在打开菜单前那一刻再等你停手（还没装进 App）；你在用同一个软件时先等着，最多等 1 分钟。代码已写在草稿 PR 里，还没在 Mac 上跑过，等第 1 步在 Andy 的 Mac 上试过再合。第 1 步已在 GitHub 的 Mac 上试通：后台填字、按键、点按钮、存盘都成，按菜单前先等你停手 3 秒（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)）。还差：引擎收到按菜单的命令后约 1 秒才打开菜单，你刚好在这 1 秒里又开始打字会丢一个字，要改成打开前那一刻再看一次；第 2 步接到真的办事里、你在用同一个软件时先等着；借用屏幕单独问在第 3 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
+| 2 | 没做 | 引擎补丁让它在打开菜单前那一刻再等你停手（出包时照固定的源码编，已编成）；你在用同一个软件时先等着，最多等 1 分钟。代码已写在草稿 PR 里，还没在 Mac 上跑过，等第 1 步在 Andy 的 Mac 上试过再合。第 1 步已在 GitHub 的 Mac 上试通：后台填字、按键、点按钮、存盘都成，按菜单前先等你停手 3 秒（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)）。还差：引擎收到按菜单的命令后约 1 秒才打开菜单，你刚好在这 1 秒里又开始打字会丢一个字，要改成打开前那一刻再看一次；第 2 步接到真的办事里、你在用同一个软件时先等着；借用屏幕单独问在第 3 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
 | 3 | 没做 | 还差：你一碰那个窗口就停手、不看也不动。第 3 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
 | 4 | 没做 | 还差：窗口的边和标签、菜单栏和右边栏的停、手机上的画面。第 3 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
 | 5 | 没做 | 没在清单里也没同意过的软件打不开、读不到；从卡上同意只管这一次。还差：卡上“以后都行”和设置里的清单真正接上（界面，等 Mac 界面重排合入）。代码已写在草稿 PR 里，还没在 Mac 上跑过，等第 1 步在 Andy 的 Mac 上试过再合。还差：每个软件第一次用先问、清单真正接上、Mac App 里的核对程序。第 2 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
@@ -136,7 +136,7 @@ flowchart TD
 | 9 | 没做 | 改之前复制一份，“做过的事”里能放回去；你后来又改过就不覆盖；留不了底的动手前告诉你。代码已写在草稿 PR 里，还没在 Mac 上跑过，等第 1 步在 Andy 的 Mac 上试过再合。还差：改之前留一份、能放回去。第 2 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
 | 10 | 没做 | 还差：睡着、锁着、没连上时照实说并记下，解锁后接着办。第 4 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
 | 11 | 没做 | 软件窗口里读到的字算外来内容，读过之后再改别的东西先问。代码已写在草稿 PR 里，还没在 Mac 上跑过，等第 1 步在 Andy 的 Mac 上试过再合。还差：软件里读到的字当外人写的。第 2 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
-| 12 | 没做 | 第 1 步已把固定版本的引擎装进正式版，编译时核对校验和，关掉使用统计，停了就退出（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)）。还差：第 2 步接上，办事要用时才启动、做完就退出。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
+| 12 | 没做 | 第 1 步已把固定版本的引擎装进正式版，编译时核对校验和；第 2 步改成从固定的提交加我们的补丁编出来，存下的那份用前核对校验和，没有就重新编，关掉使用统计，停了就退出（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)）。还差：第 2 步接上，办事要用时才启动、做完就退出。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
 | 13 | 没做 | 一次只动一件，另一件来了会听到“正在用”，等那件用完再试。代码已写在草稿 PR 里，还没在 Mac 上跑过，等第 1 步在 Andy 的 Mac 上试过再合。还差：两件事都要用 Mac 软件时排队。第 2 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
 | 14 | 没做 | 第 1 步的试通程序已按软件一个个查、一个个要（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)）。还差：在你的 Mac 上试按软件给时行不行，再在第 2 步接上；看画面的权限用到才要。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
 

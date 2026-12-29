@@ -5,6 +5,7 @@
   "patch": "wait-for-typing.patch",
   "workspace": "libs/cua-driver/rust",
   "package": "cua-driver",
+  "target": "aarch64-apple-darwin",
   "deploymentTarget": "13.0",
   "notices": {
     "LICENSE": "LICENSE.md",
