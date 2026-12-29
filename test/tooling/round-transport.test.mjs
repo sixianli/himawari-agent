@@ -1,14 +1,16 @@
 import { spawnSync } from "node:child_process";
-import { createPublicKey, generateKeyPairSync } from "node:crypto";
+import { createHash, createPublicKey, generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_PUBLIC_KEY,
   decodePayload,
   encodePayload,
   openPayload,
+  PAYLOAD_LIMIT,
   sealRound,
 } from "../../scripts/evals/round-transport.mjs";
 
@@ -55,7 +57,7 @@ describe("评测成绩送到生产机", () => {
     const keys = pair();
     const original = round({ private: true });
     const token = encodePayload(sealRound(original, keys.publicKey));
-    const wire = Buffer.from(token, "base64").toString("utf8");
+    const wire = gunzipSync(Buffer.from(token, "base64")).toString("utf8");
     expect(wire).not.toContain("带伞");
     expect(wire).not.toContain("付款");
     expect(wire).toContain("cap#flight");
@@ -82,6 +84,39 @@ describe("评测成绩送到生产机", () => {
     expect(() => openPayload({ round: { ...carried, inputsSha256: "x" } }, null)).toThrow(
       "inputsSha256",
     );
+  });
+
+  it("[I-261229-2yxe] 没考成只追加一行说明，不改原来的成绩；原因不认识或多带字段就拒收", () => {
+    const voided = {
+      schema: "himawari-eval-void.v1",
+      suite: "recall-pick",
+      commit: "b".repeat(40),
+      recordedAt: "2026-12-28T19:16:00.000Z",
+      reason: "quota",
+    };
+    expect(openPayload(decodePayload(encodePayload(sealRound(voided, null))), null)).toEqual(
+      voided,
+    );
+    expect(() => openPayload({ round: { ...voided, reason: "没考好" } }, null)).toThrow("reason");
+    expect(() => openPayload({ round: { ...voided, passed: true } }, null)).toThrow("passed");
+  });
+
+  it("[I-261229-2yxe] 330 道题的一场也能手动补记（运维输入最多 65535 个字符）；没压缩的旧格式照收，解开太大就拒收", () => {
+    const questions = Array.from({ length: 330 }, (_, index) => ({
+      id: `evals/memory-retrieval/dataset.json#q${index}`,
+      sha256: createHash("sha256").update(String(index)).digest("hex"),
+      ok: true,
+      title: `第 ${index} 道题：上个月和谁约了吃饭，后来改到哪天`,
+    }));
+    const whole = round({ questions });
+    const token = encodePayload(sealRound(whole, null));
+    expect(token.length).toBeLessThan(65_535);
+    expect(openPayload(decodePayload(token), null)).toEqual(whole);
+    const plain = Buffer.from(JSON.stringify({ round: whole })).toString("base64");
+    expect(openPayload(decodePayload(plain), null)).toEqual(whole);
+    expect(() =>
+      decodePayload(gzipSync(Buffer.alloc(PAYLOAD_LIMIT + 1)).toString("base64")),
+    ).toThrow("太大");
   });
 
   it("REVERSE: 钥匙不对、密文挪到别的一轮、私有题带明文说明，都拒收且不说出说明", () => {

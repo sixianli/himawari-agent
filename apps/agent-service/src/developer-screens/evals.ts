@@ -5,6 +5,7 @@ import {
   type EvalQuestion,
   type EvalQuestionKind,
   type EvalRound,
+  type EvalVoidReason,
 } from "./eval-rounds.js";
 import { row, stamp } from "./format.js";
 import { type Finding, section, verdict } from "./say.js";
@@ -20,6 +21,12 @@ const QUESTION_KINDS: Readonly<Record<EvalQuestionKind, string>> = {
   inferential: "没直说，要自己联想",
   unrelated: "不相关，别翻出来",
 };
+
+const VOID_REASONS: Readonly<Record<EvalVoidReason, string>> = {
+  quota: "套餐额度用完，题没答完，不算成绩",
+};
+
+const NAMED_BY_ID = /^(?:该找回 |不该找回任何记忆，)/u;
 
 const HISTORY_ROUNDS = 5;
 
@@ -43,6 +50,7 @@ export interface SuiteStanding {
   readonly comparable: readonly EvalRound[];
   readonly newlyWrong: readonly EvalQuestion[];
   readonly regressed: boolean;
+  readonly voided: readonly EvalRound[];
 }
 
 function roundsBySuite(rounds: readonly EvalRound[]): Map<string, EvalRound[]> {
@@ -52,7 +60,12 @@ function roundsBySuite(rounds: readonly EvalRound[]): Map<string, EvalRound[]> {
   return bySuite;
 }
 
-function standingOf(suite: string, rounds: readonly EvalRound[]): SuiteStanding | null {
+function scored(rounds: readonly EvalRound[]): EvalRound[] {
+  return rounds.filter((round) => round.voided === null);
+}
+
+function standingOf(suite: string, sittings: readonly EvalRound[]): SuiteStanding | null {
+  const rounds = scored(sittings);
   const latest = rounds[rounds.length - 1];
   const name = rounds.findLast((round) => round.title !== null)?.title ?? null;
   if (!latest || name === null || GRADER_SUITES.has(suite)) return null;
@@ -79,6 +92,9 @@ function standingOf(suite: string, rounds: readonly EvalRound[]): SuiteStanding 
     history: [...comparable.slice(-(HISTORY_ROUNDS - 1)), latest],
     newlyWrong,
     regressed,
+    voided: sittings.filter(
+      (round) => round.voided !== null && round.questionsSha256 === latest.questionsSha256,
+    ),
   };
 }
 
@@ -91,7 +107,8 @@ export function standings(context: ScreenContext): SuiteStanding[] {
 
 export function standingsAt(context: ScreenContext, commit: string): SuiteStanding[] {
   return [...roundsBySuite(context.evalRounds)]
-    .map(([suite, rounds]) => {
+    .map(([suite, sittings]) => {
+      const rounds = scored(sittings);
       const index = rounds.findLastIndex((round) => round.commit === commit);
       return index < 0 ? null : standingOf(suite, rounds.slice(0, index + 1));
     })
@@ -99,6 +116,7 @@ export function standingsAt(context: ScreenContext, commit: string): SuiteStandi
 }
 
 export function score(round: EvalRound): string {
+  if (round.voided !== null) return "没考成";
   if (round.questions === null) return round.passed ? "通过" : "没通过";
   return `${round.questions.filter((entry) => entry.ok).length} / ${round.questions.length}`;
 }
@@ -235,17 +253,22 @@ function stretches(rounds: readonly EvalRound[]) {
 
 function historyRows(context: ScreenContext, standing: SuiteStanding): DeveloperRow[] {
   const day = (round: EvalRound | undefined) => (round ? dayOf(context, round.recordedAt) : "");
-  return stretches(standing.comparable)
+  const sittings = [...standing.comparable, ...standing.voided].sort((left, right) =>
+    left.recordedAt.localeCompare(right.recordedAt),
+  );
+  return stretches(sittings)
     .slice(-STRETCHES_SHOWN)
     .reverse()
     .map(({ score: shown, rounds }) => {
       const first = day(rounds[0]);
       const last = day(rounds.at(-1));
+      const reason = rounds.at(-1)?.voided ?? null;
       return row({
         title: shown,
         detail: [
           first === last ? first : `${first} 到 ${last}`,
           rounds.length > 1 ? `连着 ${rounds.length} 次一样` : "1 次",
+          ...(reason === null ? [] : [VOID_REASONS[reason]]),
         ].join("，"),
       });
     });
@@ -374,8 +397,8 @@ export function suiteScreen(context: ScreenContext): DeveloperBlock[] {
             title: entry.title ?? "这道题没写标题",
             detail: [
               `${KIND_LABELS[kind]}${kind === "flaky" ? `（最近 ${standing.history.length} 版错 ${misses(entry.id)} 次）` : ""}`,
-              ...(entry.reason ? [`错成：${entry.reason}`] : []),
-            ].join(" · "),
+              ...(entry.reason && !NAMED_BY_ID.test(entry.reason) ? [entry.reason] : []),
+            ].join("\n"),
             detailTone: kind === "new" ? "red" : "sub",
           }),
         ),

@@ -6,6 +6,7 @@ import type { DeveloperBlock, DeveloperRow } from "@himawari-agent/gateway-contr
 import { appScreenName } from "./app-screens.js";
 import { mainThreadFrames, type ResolvedFrame, type StackFrame } from "./call-stack.js";
 import { type ScreenContext, within } from "./context.js";
+import { crashRow, newestFirstBuild } from "./crashes.js";
 import { localParts, row, seconds, stamp } from "./format.js";
 import { median } from "./numbers.js";
 
@@ -110,10 +111,6 @@ export function reportsIn(
       (platform === undefined || report.platform === platform) &&
       within(report.occurredAt, context.from, context.to),
   );
-}
-
-function newestFirstBuild(left: string, right: string): number {
-  return right.localeCompare(left, "en", { numeric: true });
 }
 
 function appBuilds(context: ScreenContext): AppBuild[] {
@@ -232,7 +229,6 @@ export function appScreen(context: ScreenContext): DeveloperBlock[] {
   const mac = wholeAppDays(context, "macos").at(-1);
   const pages = byPage(context, pageScrolls(context));
   const highest = Math.max(TIMELINE_FLOOR, ...days.map((day) => day.ratio));
-  const crashes = reportsIn(context, "crash").length;
   const hangs = reportsIn(context, "hang").length;
   const offline = reportsIn(context, "server_unreachable", "ios").length;
   const launch = median(
@@ -318,7 +314,7 @@ export function appScreen(context: ScreenContext): DeveloperBlock[] {
               }),
             ]
           : []),
-        row({ title: "闪退", value: `${crashes} 次`, valueTone: crashes ? "red" : "ink" }),
+        crashRow(context),
         row({
           title: "卡死",
           value: `${hangs} 次`,

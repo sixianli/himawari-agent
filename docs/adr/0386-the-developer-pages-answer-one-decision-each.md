@@ -209,6 +209,8 @@ verified_at: "880d75be"
 
 决定 15 里等 ADR 0395 上线后再加的那条（你的话因为别的活多等了 8 秒以上）已经加上，证明是 `apps/agent-service/test/developer-pages.unit.test.ts`「[ADR-0395] 标坏：你的话因为别的活等过了上限，写明几句、最久多久，点进去就是那几轮」。
 
+2026-12-29 起，“App、服务器、模型服务”和“App”两页里的闪退只按现在用的版本判断（Andy 当天在决策卡上选“照原型改”，[原型第 1 版](https://claude.ai/artifact/PB4cSRMozStp4xQKT4Rn9B)）。同一个原因的闪退（停在 App 自己的同一个函数）归成一组：现在的版本上有，就标坏；没有，就用这组在旧版上每次启动崩几次，乘以之后各版的启动次数，算出“没修好的话本该再崩几次”。照这个数，一次都没崩纯属碰巧的可能不到 5%（也就是本该再崩约 3 次以上），才写“没再出现”，否则写“还看不出来”。5% 用的是已有的 `developerJudgement.confidencePermille`。iPhone 和 Mac 各看各的版本。代码在 `apps/agent-service/src/developer-screens/crashes.ts`，测试是 `apps/agent-service/test/production-developer-control.unit.test.ts`「闪退只按现在用的版本判断」。
+
 <a id="options"></a>
 
 ## 放弃的做法

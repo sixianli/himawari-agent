@@ -55,6 +55,7 @@ import {
   type ScreenContext,
   type ToolErrorText,
 } from "./developer-screens/context.js";
+import { crashesScreen } from "./developer-screens/crashes.js";
 import { endingsScreen, endingsTitle } from "./developer-screens/endings.js";
 import { errandScreen, errandsScreen } from "./developer-screens/errands.js";
 import { type EvalRound, readEvalRounds } from "./developer-screens/eval-rounds.js";
@@ -133,7 +134,7 @@ const SCREENS: Readonly<
     }
   >
 > = {
-  home: { title: "开发者", build: homeScreen, compare: true, questions: true },
+  home: { title: "开发者", build: homeScreen, compare: true, questions: true, stacks: true },
   proactive: { title: "主动", build: proactiveScreen, compare: true },
   reviews: { title: "自己回顾", build: reviewsScreen, compare: true },
   stuck: { title: "没处理成的事", build: stuckScreen, questions: true },
@@ -155,7 +156,8 @@ const SCREENS: Readonly<
     named: endingsTitle,
   },
   ttft: { title: "快不快", build: speedScreen, questions: true },
-  app: { title: "App", build: appScreen },
+  app: { title: "App", build: appScreen, stacks: true },
+  crashes: { title: "闪退", build: crashesScreen, stacks: true },
   appbuild: { title: "这一版 App", build: appBuildScreen, stacks: true },
   hangs: { title: "卡死", build: hangsScreen, stacks: true },
   hang: { title: "这一次卡死", build: hangScreen, stacks: true },
@@ -178,7 +180,7 @@ const SCREENS: Readonly<
   run: { title: "这一轮", build: runScreen, run: true, named: runTitleOf },
   step: { title: "这一步", build: stepScreen, run: true, named: stepTitle },
   text: { title: "原文", build: textScreen, run: true, named: textTitle },
-  machine: { title: "App、服务器、模型服务", build: machineScreen },
+  machine: { title: "App、服务器、模型服务", build: machineScreen, stacks: true },
   server: { title: "服务器", build: serverScreen, machine: true },
   model: { title: "模型服务", build: modelScreen },
   recall: { title: "记忆找得对不对", build: recallScreen },
@@ -495,7 +497,7 @@ export class ProductionDeveloperControl {
     const read = this.#options.symbols;
     if (!read) return NO_SYMBOLS;
     const uuids = context.facts.appReports
-      .filter((report) => report.kind === "hang")
+      .filter((report) => report.kind === "hang" || report.kind === "crash")
       .flatMap((report) => mainThreadFrames(report.callStack))
       .map((frame) => frame.uuid)
       .filter((uuid): uuid is string => uuid !== null);

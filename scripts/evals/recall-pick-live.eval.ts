@@ -150,6 +150,7 @@ describe.skipIf(!(CAP_USD > 0))("[ADR-0412-D6] 该附哪几段旧对话、哪几
       `${JSON.stringify({ ...tested.described(), runs: RUNS, ...result, outcomes: asked })}\n`,
     );
     failWhenRefused(tested.refused());
+    tested.failWhenOverBudget();
     writeFileSync(
       path.join(OUTPUT_DIRECTORY, "recorded-picks.json"),
       `${JSON.stringify(
@@ -176,7 +177,6 @@ describe.skipIf(!(CAP_USD > 0))("[ADR-0412-D6] 该附哪几段旧对话、哪几
         1,
       ),
     );
-    tested.failWhenOverBudget();
     if (ONLY) expect(outcomes.filter(({ answered }) => !answered)).toEqual([]);
     else expect(result.reasons).toEqual([]);
   });
