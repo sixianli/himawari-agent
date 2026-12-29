@@ -1,6 +1,5 @@
 import type { PhoneTalkModelPort } from "@himawari-agent/application/runtime-port";
 import { describe, expect, it } from "vitest";
-import { QUICK_TALKER, startQuickTalker } from "../../../test/fixtures/quick-talker.js";
 import { otherRouteOf, quickestRouteOf } from "../src/quick-routes.js";
 import { thoughtTeller } from "../src/thought-teller.js";
 
@@ -47,19 +46,6 @@ describe("[ADR-0426] saying what it is thinking about", () => {
     expect(question).toBe("去京都怎么走");
     expect(thought).toHaveLength(6_000);
     expect(thought.endsWith("新")).toBe(true);
-  });
-
-  it("goes out through the production model composition and its use is recorded under its own name", async () => {
-    const talker = await startQuickTalker(() => "在比较三条去京都的路线");
-    try {
-      const tell = thoughtTeller({ talk: talker.thoughtTalk, modelRefFor: () => QUICK_TALKER });
-      expect(await tell(about, AbortSignal.timeout(5_000))).toBe("在比较三条去京都的路线");
-      expect(JSON.stringify(talker.asked)).toContain("先比三条路线");
-      await expect.poll(() => talker.used.length).toBe(1);
-      expect(talker.used[0]?.runId).toMatch(/^thought-told:/u);
-    } finally {
-      await talker.close();
-    }
   });
 
   it("shows nothing when the model wrote nothing or wrote an answer instead of a line", async () => {

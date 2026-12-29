@@ -1,8 +1,10 @@
 import { ExecutionLiveFeed } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { thoughtTeller } from "../../apps/agent-service/src/thought-teller.ts";
 import type { ScriptedReply } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { runProductionTurn } from "../fixtures/production-run-harness.ts";
+import { QUICK_TALKER, startQuickTalker } from "../fixtures/quick-talker.ts";
 
 const FAST = "pi-local-test-fast";
 const cleanups: (() => Promise<void>)[] = [];
@@ -87,5 +89,16 @@ describe("[ADR-0426] the main conversation answers in time on the real store", (
     expect(round.status).toBe("completed");
     expect(round.told).toEqual(["在比较三条去京都的路线", null]);
     expect(round.live.thoughtOf(round.runId)).toBeNull();
+  });
+
+  it("writes that line through the production model composition and records its use under its own name", async () => {
+    const talker = await startQuickTalker(() => "在比较三条去京都的路线");
+    cleanups.push(() => talker.close());
+    const tell = thoughtTeller({ talk: talker.thoughtTalk, modelRefFor: () => QUICK_TALKER });
+    const about = { question: "去京都怎么走", thought: "先比三条路线", modelRef: QUICK_TALKER };
+    expect(await tell(about, AbortSignal.timeout(5_000))).toBe("在比较三条去京都的路线");
+    expect(JSON.stringify(talker.asked)).toContain("先比三条路线");
+    await expect.poll(() => talker.used.length).toBe(1);
+    expect(talker.used[0]?.runId).toMatch(/^thought-told:/u);
   });
 });
