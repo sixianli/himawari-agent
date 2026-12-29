@@ -475,6 +475,14 @@ function runRequest(runId: string): RuntimeRequest {
   } as unknown as RuntimeRequest;
 }
 
+function gate() {
+  let open: () => void = () => undefined;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { open: () => open(), opened };
+}
+
 async function conversation(
   turns: readonly Turn[],
   reply: (index: number, body: string) => Reply,
@@ -2476,6 +2484,52 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         "calendar_read",
         "__pi_deferred_placeholder__",
       ]);
+  });
+
+  it("[I-261229-z7fb] works out the offered tools while the round's material is being read, asking the usage records together", async () => {
+    const reading = gate();
+    const asked = new Set(["stats", "outcomes", "called"]);
+    const allAsked = gate();
+    const { store, onFailure } = usageStore({ reminder_create: 60 });
+    const waiting =
+      <T>(name: string, answer: () => Promise<T>) =>
+      async () => {
+        asked.delete(name);
+        if (asked.size === 0) allAsked.open();
+        await Promise.all([allAsked.opened, reading.opened]);
+        return answer();
+      };
+    const { requestsPerTurn } = await conversation(
+      THREE_TURNS.slice(0, 1),
+      () => ({ text: "好" }),
+      (projection) => {
+        const read = projection.resolveProjection.bind(projection);
+        projection.resolveProjection = async (...input) => {
+          reading.open();
+          await allAsked.opened;
+          return read(...input);
+        };
+      },
+      {
+        tools: new SearchableTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: {
+          store: {
+            ...store,
+            toolUsageStats: waiting("stats", store.toolUsageStats),
+            toolAppendOutcomes: waiting("outcomes", store.toolAppendOutcomes),
+            toolsCalledSinceEarlierCompaction: waiting(
+              "called",
+              store.toolsCalledSinceEarlierCompaction,
+            ),
+          },
+          onFailure,
+        },
+      },
+      true,
+      "anthropic-messages",
+    );
+    expect(requestsPerTurn).toEqual([1]);
   });
 
   it("[ADR-0360] REVERSE: the check fails when a tool change is sent as a system message with text", () => {

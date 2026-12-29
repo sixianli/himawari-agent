@@ -2400,13 +2400,33 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const chosenModelRef = request.modelRef;
       const fallback = this.#dependencies.modelFallback;
       const startOn = await fallbackAtStart(fallback, chosenModelRef);
-      const [binding, resolved, authorized, resources] = await Promise.all([
+      const scope = request;
+      const offering = Promise.all([
         this.#dependencies.models.resolve(startOn?.modelRef ?? chosenModelRef),
-        this.#dependencies.projection.resolveProjection(request),
         this.#dependencies.tools.listAuthorized(request.runId),
-        this.#dependencies.resources?.resolveAuthorized(request.runId) ??
-          Promise.resolve(EMPTY_RESOURCES),
-      ]);
+      ]).then(async ([binding, authorized]) => {
+        const authorizedDefinitions = authorized.map((descriptor) =>
+          this.toolDefinition(descriptor),
+        );
+        return {
+          binding,
+          authorized,
+          authorizedDefinitions,
+          residentNames: await this.#residentToolNames(
+            scope,
+            binding.model,
+            authorized,
+            authorizedDefinitions,
+          ),
+        };
+      });
+      const [{ binding, authorized, authorizedDefinitions, residentNames }, resolved, resources] =
+        await Promise.all([
+          offering,
+          this.#dependencies.projection.resolveProjection(request),
+          this.#dependencies.resources?.resolveAuthorized(request.runId) ??
+            Promise.resolve(EMPTY_RESOURCES),
+        ]);
       request =
         startOn === undefined
           ? {
@@ -2450,13 +2470,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       }
       this.#assertModelVisible(projection.contentClassification ?? request.dataClassification);
       const timeZone = this.#dependencies.timeZone.current();
-      const authorizedDefinitions = authorized.map((descriptor) => this.toolDefinition(descriptor));
-      const residentNames = await this.#residentToolNames(
-        request,
-        binding.model,
-        authorized,
-        authorizedDefinitions,
-      );
       const residentDefinitions = authorizedDefinitions.filter(({ name }) =>
         residentNames === undefined ? name !== TOOL_SEARCH_TOOL_NAME : residentNames.has(name),
       );
@@ -3935,19 +3948,28 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     const since = new Date(
       Date.parse(this.now()) - TOOL_USAGE_WINDOW_DAYS * 24 * 60 * 60 * 1000,
     ).toISOString();
-    const usage = await store.toolUsageStats({
-      ownerId: request.ownerId,
-      agentId: request.agentId,
-      since,
-    });
-    const appendOutcomes = await store.toolAppendOutcomes?.({
-      ownerId: request.ownerId,
-      agentId: request.agentId,
-      since,
-      provider: model.provider,
-      model: model.id,
-      searchTool: TOOL_SEARCH_TOOL_NAME,
-    });
+    const [usage, appendOutcomes, calledRecently = []] = await Promise.all([
+      store.toolUsageStats({
+        ownerId: request.ownerId,
+        agentId: request.agentId,
+        since,
+      }),
+      store.toolAppendOutcomes?.({
+        ownerId: request.ownerId,
+        agentId: request.agentId,
+        since,
+        provider: model.provider,
+        model: model.id,
+        searchTool: TOOL_SEARCH_TOOL_NAME,
+      }),
+      request.threadId === null
+        ? undefined
+        : store.toolsCalledSinceEarlierCompaction?.({
+            ownerId: request.ownerId,
+            agentId: request.agentId,
+            threadId: request.threadId,
+          }),
+    ]);
     if (appendOutcomes) this.#toolChangeSupport.learnFromUsage(model, appendOutcomes);
     const always = new Set(
       descriptors
@@ -3960,14 +3982,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         .map(({ name }) => name),
     );
     const offered = new Set(definitions.map(({ name }) => name));
-    const calledRecently =
-      request.threadId === null
-        ? []
-        : ((await store.toolsCalledSinceEarlierCompaction?.({
-            ownerId: request.ownerId,
-            agentId: request.agentId,
-            threadId: request.threadId,
-          })) ?? []);
     const resident = residentToolNames({
       tools: definitions
         .filter(({ name }) => name !== TOOL_SEARCH_TOOL_NAME)
