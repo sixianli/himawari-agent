@@ -580,7 +580,7 @@ public enum DesignTokens {
         public static let height: CGFloat = 44
         public static let icon: CGFloat = 16
         public static let iconGap: CGFloat = 8
-        public static let labelInsetX: CGFloat = 15
+        public static let labelInsetX: CGFloat = 14
         public static let labelInsetY: CGFloat = 8
         public static let lineWidth: CGFloat = 1.2
         public static let paddingVertical: CGFloat = 10
