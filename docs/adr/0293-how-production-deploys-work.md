@@ -120,6 +120,10 @@ ADR 0099 整份作废：它是给 2026-11-25 退租的那台 x86 云服务器（
 - 清什么由生产机当时的状态决定：远端脚本从 systemd 单元读出正在服务的版本和它的回退目标，`/opt/himawari/releases/` 只留这两个；正在服务的版本是手装的、没有记录回退目标（操作目录里没有绑定记录）时，照样清掉失败留下的目标路径，其余旧版本一律保留（`serving-release-has-no-recorded-rollback-target`）；`/var/tmp/` 下的上线副本只留正在服务那一版的 `packet/`；正在服务那一版的证据整个保留，其他证据里超过 10 MiB 的文件删除（最新 3 份数据库副本除外）；删之前把 1 MiB 以下的报告和日志复制到 `/var/lib/himawari/release-cleanup/<时间>/`，并写 `cleanup-report.json`。
 - `/tmp` 里的验收现场：上线前那次清理留 1 份，上线成功后留 0 份，失败后留 1 份。只删名字、类型、权限、属主都符合、且没有进程在用的目录；测试 `test_release_cleanup.py` 核对清理和验收用的是同一套名字规则。
 - 上次失败留在目标路径上的残留由清理自己处理：属于正在服务的版本、回退目标、被进程或数据库引用的、或是符号链接的，保留并报 `CLEANUP_TARGET_PATH_LEFT`，其余先把小文件复制到 `release-cleanup/failed-attempts/` 再删。失败现场最多留 2 份，总量超过 200 MB 时只留最新一份。清理后仍有路径被占用，`deploy.sh` 在预检前以 `target-paths-left` 停下。Andy 同意这作为长期规则，不再逐次授权。
+- 上线包里能重新生成的安装材料（Node 安装包、依赖清单、镜像材料）由 `scripts/disk-hygiene/prune-rebuildable.py` 清，只留最近两版。每次上线成功后清一次，`ci-deploy.sh` 开始前也清一次，都不碰一小时内新写的文件，免得删掉正在用的。
+- `/opt/himawari/operations/` 下旧版本的操作目录只留最新 5 个；正在服务的版本、回退目标和数据库里提到的不算在内，一律保留，有一张表读不了就一个都不删。
+- 出包用的目录只留最近 5 次出包的文件夹和证据，由 `make-packet.py` 在出包后清，每次最多清 60 秒，没清完的下次接着清（`PACKET_BUILDER_SWEPT`）。
+- 磁盘剩余空间：`ci-deploy.sh` 上线前剩余少于 12 GiB 就不上线（`ROOM_TOO_SMALL`，手动上线填 `force=1` 可以越过，给修磁盘的那一版用）；上线后剩余不够再开一台项目电脑（大小取自 `computers/settings.json`）时打印 `CI_DEPLOY_ROOM_LOW`，工作流里 `deploy/room` 这个作业报红，上线结果不变（事故 I-261230-rkn0）。
 - 宁可少删也不误删：单元文件或 `/etc/himawari/` 提到的、任何进程在用的、数据库里出现的路径都保留；读不出正在服务的版本、发现上线步骤正在运行、服务不是 active 时什么都不删；同一时间只允许一次清理。
 
 <a id="implementation-map"></a>

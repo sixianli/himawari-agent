@@ -186,6 +186,26 @@ describe("what the reviewer is given", () => {
     expect(day.jobs).toBe(3);
   });
 
+  it("says when other work was still going at the end of a round, so “still on it” is not taken for an empty promise", () => {
+    const longer = (id, threadId) => ({
+      ...shotRound,
+      id,
+      threadId,
+      createdAt: "2026-12-26T01:59:00.000Z",
+      updatedAt: "2026-12-26T02:01:00.000Z",
+    });
+    const heading = (others) =>
+      dayOf([{ runs: [shotRound, ...others] }])
+        .rounds.find(({ id }) => id === shotRound.id)
+        .text.split("\n")[0];
+    expect(heading([longer("run:other", "thread:main")])).toContain(
+      "这一轮结束时还有 1 轮在跑（10:59:00 开始）",
+    );
+    expect(heading([longer("run:job", "thread:subthread:1")])).toContain("还有 1 轮在跑");
+    expect(heading([longer("run:trial", "thread:trial:1")])).not.toContain("在跑");
+    expect(heading([])).not.toContain("在跑");
+  });
+
   it("drops the oldest rounds and says so when a day is too long for one look", () => {
     const long = (index) => ({
       ...againRound,
