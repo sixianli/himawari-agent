@@ -65,7 +65,6 @@ export function productionDeviceActionAuthorization(
           runId: intent.runId as RunId,
           toolCallId: intent.toolCallId,
           capabilityRef: DEVICE_ACTION_CAPABILITY_REF,
-          capabilityHandleRef: null,
           arguments: {
             action: intent.action,
             device: intent.deviceId,

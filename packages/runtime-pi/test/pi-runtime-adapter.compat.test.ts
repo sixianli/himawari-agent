@@ -417,7 +417,6 @@ class RecordingRuntimeTools implements RuntimeToolPort {
     return [
       {
         capabilityRef: "restaurant-search",
-        capabilityHandleRef: null,
         name: "restaurant_search",
         description: "Search deterministic restaurant fixtures",
         parameters: {
@@ -1748,7 +1747,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       expect.objectContaining({
         runId: request.runId,
         toolCallId: "tool-call-task-11",
-        capabilityHandleRef: null,
         executionDeadlineAt: deadline,
       }),
     );
@@ -1983,7 +1981,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
           definition: "builtin-coding",
           name,
           capabilityRef: `project.${name}`,
-          capabilityHandleRef: null,
         },
       ]);
       const adapter = createAdapter(
@@ -2027,7 +2024,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
           definition: "builtin-read",
           name: "read",
           capabilityRef: "host.file.read",
-          capabilityHandleRef: null,
         },
       ]);
       tools.preflight.mockResolvedValue({
@@ -2094,7 +2090,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
           runId: request.runId,
           toolCallId: "file-call",
           capabilityRef: "host.file.read",
-          capabilityHandleRef: null,
           arguments: args,
         }),
       );
@@ -2104,7 +2099,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
           expect.objectContaining({
             runId: request.runId,
             toolCallId: "file-call",
-            capabilityHandleRef: null,
             arguments: args,
           }),
         );
@@ -2749,7 +2743,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       {
         ...(restaurant as Extract<RuntimeToolDescriptor, { readonly description: string }>),
         capabilityRef: "diary-note",
-        capabilityHandleRef: null,
         name: "diary_note",
         description: "Write a diary entry about an activity",
         parameters: {
@@ -2766,7 +2759,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         definition: "tool-result-recall",
         name: "tool_result_get",
         capabilityRef: "context.tool_result_get",
-        capabilityHandleRef: null,
       },
     ];
     const adapter = new PiAgentRuntimeAdapter({
@@ -3032,7 +3024,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       {
         ...(restaurant as Extract<RuntimeToolDescriptor, { readonly description: string }>),
         capabilityRef: "weather",
-        capabilityHandleRef: null,
         name: "weather",
         description: "Weather",
         parameters: weatherParameters,
@@ -3184,13 +3175,11 @@ it("replaces Pi's coding identity with the product policy, keeps Pi's tool snipp
       definition: "builtin-coding",
       name: "read",
       capabilityRef: "project.read",
-      capabilityHandleRef: null,
     },
     {
       definition: "builtin-coding",
       name: "bash",
       capabilityRef: "project.bash",
-      capabilityHandleRef: null,
     },
   ]);
   const adapter = new PiAgentRuntimeAdapter({
@@ -3228,7 +3217,6 @@ it("[ADR-0326] puts a Himawari tool's guidelines into the system prompt next to 
     {
       name: "memory_create",
       capabilityRef: "test.guidelines.create",
-      capabilityHandleRef: null,
       description: "存一条长期记忆",
       parameters: { type: "object", properties: {}, additionalProperties: false },
       promptGuidelines: [guideline],
@@ -3236,7 +3224,6 @@ it("[ADR-0326] puts a Himawari tool's guidelines into the system prompt next to 
     {
       name: "memory_search",
       capabilityRef: "test.guidelines.search",
-      capabilityHandleRef: null,
       description: "搜长期记忆",
       parameters: { type: "object", properties: {}, additionalProperties: false },
     },
@@ -3315,7 +3302,6 @@ it.each(["approved", "denied", "effect_without_receipt"] as const)(
           name: "controlled_action",
           description: "Controlled side effect",
           capabilityRef: "test.communicate",
-          capabilityHandleRef: null,
           parameters: {
             type: "object",
             properties: { recipient: { type: "string" } },
@@ -4105,7 +4091,6 @@ it("restores already disclosed batch results across consecutive approvals withou
         name: "controlled_action",
         description: "Controlled fixture",
         capabilityRef: "test.batch",
-        capabilityHandleRef: null,
         parameters: {
           type: "object",
           properties: { value: { type: "string" } },
@@ -4234,7 +4219,6 @@ it.each([
           name: "web_search",
           description: "Search",
           capabilityRef: "search.web_search",
-          capabilityHandleRef: null,
           parameters: {
             type: "object",
             properties: { query: { type: "string" } },
@@ -4490,7 +4474,6 @@ it.each([
         ? {
             name: "ls",
             capabilityRef: "custom",
-            capabilityHandleRef: null,
             description: "Custom tool",
             parameters: { type: "object", properties: { path: { type: "string" } } },
           }
@@ -4498,7 +4481,6 @@ it.each([
             definition: "builtin-coding",
             name: "ls",
             capabilityRef: "project.ls",
-            capabilityHandleRef: null,
           },
     ]);
     tools.execute.mockImplementation(async (call) => ({
@@ -4859,7 +4841,6 @@ it.each(["saved", "storage-failed"] as const)(
             name: "controlled_action",
             description: "test",
             capabilityRef: "test.checkpoint",
-            capabilityHandleRef: null,
             parameters: {
               type: "object",
               properties: { value: { type: "string" } },
@@ -4998,7 +4979,6 @@ it("stops a turn whose file writes keep conflicting even though every candidate 
       definition: "builtin-coding" as const,
       name: name as "read" | "write",
       capabilityRef: `coding.${name}`,
-      capabilityHandleRef: null,
     })),
   );
   tools.execute.mockImplementation(async (call) => ({
@@ -5047,7 +5027,6 @@ it("[ADR-0378] hands a quoting tool the results its quote came from, and hands o
   const tools = new RecordingRuntimeTools();
   const textTool = (name: string, argument: string) => ({
     capabilityRef: `fixture.${name}`,
-    capabilityHandleRef: null,
     name,
     description: name,
     parameters: {
@@ -5120,13 +5099,11 @@ describe("[NL-1] product-selected tool execution mode", () => {
           definition: "builtin-coding",
           name: "grep",
           capabilityRef: "coding.grep",
-          capabilityHandleRef: null,
           executionMode: "parallel",
         },
         {
           name: "web_search",
           capabilityRef: "search.web_search",
-          capabilityHandleRef: null,
           description: "Search",
           parameters: searchParameters,
           executionMode: "parallel",
@@ -5135,7 +5112,6 @@ describe("[NL-1] product-selected tool execution mode", () => {
           definition: "builtin-coding",
           name: "write",
           capabilityRef: "coding.write",
-          capabilityHandleRef: null,
         },
       ]),
       fakeSessionFactory(async (emit) => {
@@ -5165,7 +5141,6 @@ describe("[NL-1] product-selected tool execution mode", () => {
           definition: "builtin-coding",
           name: "bash",
           capabilityRef: "coding.bash",
-          capabilityHandleRef: null,
           executionMode: "parallel",
         },
       ]),
@@ -5964,7 +5939,6 @@ it.each([
     const other = {
       ...restaurant,
       capabilityRef: "diary-note",
-      capabilityHandleRef: null,
       name: "diary_note",
     } as RuntimeToolDescriptor;
     const snapshots: string[] = [];
@@ -6237,7 +6211,6 @@ it("[I-261223-xkg9] marks every tool call with the first call of the same reply"
       definition: "builtin-coding" as const,
       name: "read",
       capabilityRef: "coding.read",
-      capabilityHandleRef: null,
     },
   ]);
   const adapter = new PiAgentRuntimeAdapter({

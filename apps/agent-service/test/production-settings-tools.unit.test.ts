@@ -15,7 +15,6 @@ const invocation = (
   runId: "run:scheduled" as RuntimeToolInvocation["runId"],
   toolCallId: "call:settings",
   capabilityRef,
-  capabilityHandleRef: null,
   arguments: args,
   dataClassification: "private",
 });

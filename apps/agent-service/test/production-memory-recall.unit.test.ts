@@ -89,7 +89,6 @@ const call = (args: RuntimeToolInvocation["arguments"]): RuntimeToolInvocation =
   runId: "run-recall" as RuntimeToolInvocation["runId"],
   toolCallId: "call-recall",
   capabilityRef: "memory.recall",
-  capabilityHandleRef: null,
   arguments: args,
   dataClassification: "private",
 });

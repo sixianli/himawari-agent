@@ -299,7 +299,6 @@ class SearchTools implements RuntimeToolPort {
     return [
       {
         capabilityRef: "web-search",
-        capabilityHandleRef: null,
         name: "web_search",
         description: "Search the web",
         parameters: {
@@ -311,7 +310,6 @@ class SearchTools implements RuntimeToolPort {
       },
       {
         capabilityRef: "reminder.set",
-        capabilityHandleRef: null,
         name: "reminder_create",
         description: "Set a reminder for the owner",
         parameters: {
@@ -350,7 +348,6 @@ class PerceptionTools extends SearchTools {
       ...(await super.listAuthorized()),
       {
         capabilityRef: "device.action",
-        capabilityHandleRef: null,
         name: "device_action",
         description: "Do one thing on the owner's device",
         parameters: {
@@ -362,7 +359,6 @@ class PerceptionTools extends SearchTools {
       },
       {
         capabilityRef: "perception.read",
-        capabilityHandleRef: null,
         name: "perception_read",
         description: "Read what the owner's devices recorded",
         parameters: {
@@ -1862,7 +1858,6 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         reminder,
         {
           capabilityRef: "calendar.read",
-          capabilityHandleRef: null,
           name: "calendar_read",
           description: "读主人的日历。查某天有什么安排时用。",
           parameters: {
@@ -1876,7 +1871,6 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
           definition: "tool-search",
           name: "tool_search",
           capabilityRef: "context.tool_search",
-          capabilityHandleRef: null,
         } as RuntimeToolDescriptor,
       ];
     }
@@ -2221,7 +2215,6 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
           ...(await super.listAuthorized()),
           {
             capabilityRef: "subthread.hand_back",
-            capabilityHandleRef: null,
             name: "hand_back",
             description: "把结果交回主对话。事情做完时用。",
             parameters: {
@@ -2736,7 +2729,6 @@ class PageTools extends SearchTools {
         definition: "tool-result-recall",
         name: "tool_result_get",
         capabilityRef: "context.tool_result_get",
-        capabilityHandleRef: null,
       },
     ];
   }

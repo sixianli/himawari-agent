@@ -479,28 +479,24 @@ export function e2eTools(input: {
     {
       name: TOOL_NAME,
       capabilityRef: LOOKUP_CAPABILITY,
-      capabilityHandleRef: null,
       description: "Look something up for the end-to-end test.",
       parameters: { type: "object", properties: { query: { type: "string" } } },
     },
     {
       name: APPROVAL_TOOL,
       capabilityRef: approvalCapability,
-      capabilityHandleRef: null,
       description: "Send an email for the end-to-end test once the owner agrees.",
       parameters: { type: "object", properties: { subject: { type: "string" } } },
     },
     {
       name: BROWSE_TOOL,
       capabilityRef: BROWSE_CAPABILITY,
-      capabilityHandleRef: null,
       description: "Look at a web page for the end-to-end test.",
       parameters: { type: "object", properties: { query: { type: "string" } } },
     },
     {
       name: FILE_TOOL,
       capabilityRef: FILE_CAPABILITY,
-      capabilityHandleRef: null,
       description: "Write a file for the end-to-end test.",
       parameters: { type: "object", properties: { name: { type: "string" } } },
     },

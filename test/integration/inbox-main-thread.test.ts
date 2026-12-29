@@ -1109,7 +1109,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId: "call-1",
       capabilityRef: "owner.tell",
-      capabilityHandleRef: null,
       arguments: {
         text: "学校周四开家长会，要我记进日历吗？",
         push: true,
@@ -1272,7 +1271,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId: "call-propose",
       capabilityRef: "owner.tell",
-      capabilityHandleRef: null,
       arguments: {
         text: "东京到大阪的机票降到 4,800 日元了，要我帮你盯着，降到五千以下再告诉你吗？",
         push: false,
@@ -1295,7 +1293,6 @@ describe("outside events in the main conversation", () => {
         runId: createRunId("run:owner-reply"),
         toolCallId: "call-outcome",
         capabilityRef: "owner.options.record-proposal-outcome",
-        capabilityHandleRef: null,
         arguments: { proposal: said.proposal, outcome: "rejected", note: "主人说已经订好了" },
         context: { threadId: main },
       } as never),
@@ -1317,7 +1314,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId: "call-plain",
       capabilityRef: "owner.tell",
-      capabilityHandleRef: null,
       arguments: { text: "学校周四开家长会。", push: false, urgency: "low", reason: "告知" },
     } as never)) as { said: boolean; proposal?: string };
     expect(plain.said).toBe(true);
@@ -1328,7 +1324,6 @@ describe("outside events in the main conversation", () => {
         runId,
         toolCallId: "call-no-basis",
         capabilityRef: "owner.tell",
-        capabilityHandleRef: null,
         arguments: {
           text: "要我把家长会记进日历吗？",
           push: false,
@@ -1352,7 +1347,6 @@ describe("outside events in the main conversation", () => {
         runId: createRunId("run:owner"),
         toolCallId: "call-1",
         capabilityRef: "owner.tell",
-        capabilityHandleRef: null,
         arguments: { text: "你好", push: false, urgency: "normal", reason: "测试" },
       } as never),
     ).rejects.toBeInstanceOf(TellOwnerInputError);
@@ -1371,7 +1365,6 @@ describe("outside events in the main conversation", () => {
           runId,
           toolCallId: `call-${String(urgency)}`,
           capabilityRef: "owner.tell",
-          capabilityHandleRef: null,
           arguments: {
             text: "周五前要回这封",
             push: true,
@@ -1480,7 +1473,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId: "call-after-restart",
       capabilityRef: "owner.tell",
-      capabilityHandleRef: null,
       arguments: { text: "牙医改到周四了", push: true, urgency: "normal", reason: "时间变了" },
     } as never);
     f.setRunStatus(runId, "accepted");
@@ -1982,7 +1974,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId: "call-rent",
       capabilityRef: "owner.tell",
-      capabilityHandleRef: null,
       arguments: {
         text: "交房租的提醒到了，你上午说已经交了，所以没推手机。",
         push: false,
@@ -2051,7 +2042,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId: "call-late",
       capabilityRef: "owner.tell",
-      capabilityHandleRef: null,
       arguments: { text: "该交房租了", push: true, urgency: "normal", reason: "到点了" },
     } as never)) as { alreadyTold?: boolean };
     expect(late.alreadyTold).toBe(true);
@@ -2154,7 +2144,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId,
       capabilityRef: "owner.review",
-      capabilityHandleRef: null,
       arguments: args,
     }) as never;
 
@@ -2446,7 +2435,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId,
       capabilityRef: tool === "list" ? "owner.ability.list" : `owner.owed.${tool}`,
-      capabilityHandleRef: null,
       arguments: tool === "record" ? { ...STILL_CANNOT, ...args } : args,
     }) as never;
   const calendarOwed = async (f: Awaited<ReturnType<typeof fixture>>) => {
@@ -2494,7 +2482,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId,
       capabilityRef: "owner.options.offer",
-      capabilityHandleRef: null,
       arguments: { options },
       dataClassification: "private",
       context: { threadId: await f.mainThread.ensure() },
@@ -2504,7 +2491,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId: "call-tell",
       capabilityRef: "owner.tell",
-      capabilityHandleRef: null,
       arguments: { text: words, push: true, urgency: "normal", reason: "欠着的事能办了" },
     } as never)) as { messageId: string };
   const chooseOption = async (

@@ -209,7 +209,6 @@ class Tools implements RuntimeToolPort {
     return [
       {
         capabilityRef: "web-search",
-        capabilityHandleRef: null,
         name: "web_search",
         description: "Search the web",
         parameters: {

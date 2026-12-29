@@ -15,7 +15,6 @@ const call = (args: Record<string, unknown>) =>
     runId: "run-1",
     toolCallId: "call-1",
     capabilityRef: "owner.mail.send",
-    capabilityHandleRef: null,
     arguments: args,
     dataClassification: "private",
   }) as unknown as RuntimeToolInvocation;

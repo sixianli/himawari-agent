@@ -274,7 +274,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
         policyVersion: "restartable-policy",
         policies: [],
         capabilities: [],
-        capabilityHandleRefs: [],
         memoryLimit: 5,
       }),
       clock,
