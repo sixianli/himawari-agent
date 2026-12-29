@@ -473,7 +473,7 @@ describe("[FILES] 文件留在你选的文件夹里，要用时当场去找", ()
   });
 
   it("“找文件、看文件”只有一行开关：选“不许”后找、看、存、改、删都不做；撤回用的动作不给模型看", async () => {
-    const { h, client, act } = await setup({ "out/lease.pdf": EDITED });
+    const { h, act } = await setup({ "out/lease.pdf": EDITED });
     const listed = await h.actions.service.abilities();
     expect(listed.map(({ action, title }) => [action, title["zh-CN"]])).toEqual([
       ["files.find", "找文件、看文件"],
