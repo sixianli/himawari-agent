@@ -496,7 +496,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["你给的"].waitForExistence(timeout: 10), "what the Owner gave is not listed")
         XCTAssertTrue(app.staticTexts["做出来的"].exists, "what was made is not listed")
         app.buttons.matching(identifier: "project.file").matching(NSPredicate(format: "label CONTAINS %@", "怎么邀请同事")).firstMatch.tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "把链接发给同事")).firstMatch.waitForExistence(timeout: 15), "a finished file does not open")
+        XCTAssertTrue(app.texts(containing: "把链接发给同事").firstMatch.waitForExistence(timeout: 15), "a finished file does not open")
         app.terminate()
 
         let empty = DemoApp.launch("next-19-project-plan-empty")
