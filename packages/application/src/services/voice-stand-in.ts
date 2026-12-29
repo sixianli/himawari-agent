@@ -105,10 +105,14 @@ export function standInRequest(
 } {
   return {
     system: soul === undefined ? VOICE_STAND_IN.text : `${VOICE_STAND_IN.text}\n${voiceSoul(soul)}`,
-    messages: said.map(({ role, text }) => ({
-      role: role === "owner" || text.startsWith(RESULT_MARK) ? "user" : "assistant",
-      content: text,
-    })),
+    messages: said.flatMap(({ role, text }): PhoneTalkMessage[] => {
+      if (role === "owner") return [{ role: "user", content: text }];
+      if (!text.startsWith(RESULT_MARK)) return [{ role: "assistant", content: text }];
+      return [
+        { role: "user", content: text },
+        { role: "assistant", content: VOICE_STAND_IN_MARKS.staysQuiet },
+      ];
+    }),
   };
 }
 

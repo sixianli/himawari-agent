@@ -347,7 +347,7 @@ describe("手机先陪着聊，显卡在后面开", () => {
     expect(s.latest().messages.at(1)?.content).toMatch(/^【闲聊】从前有一只猫.*说到一半被打断/u);
   });
 
-  it("念过的结果不混进它自己说过的话，免得它学着编结果", async () => {
+  it("[I-261229-dft1] 念过的结果不混进它自己说过的话，也不留成一句没答的话，免得它再念一遍", async () => {
     const s = await setup({ machine: false, meaning: "hand_over" });
     await s.speak("你好");
     await s.clock.pass(900);
@@ -368,6 +368,7 @@ describe("手机先陪着聊，显卡在后面开", () => {
       { role: "user", content: "你好" },
       { role: "assistant", content: "【闲聊】你好。" },
       { role: "user", content: expect.stringMatching(/^（结果）草稿写好了/u) },
+      { role: "assistant", content: "【安静】" },
       { role: "user", content: "发吧" },
     ]);
     s.latest().ends("（结果）已经发给陈晓雯了。");

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { VOICE_STAND_IN } from "@himawari-agent/prompt-catalog";
+import { VOICE_STAND_IN, VOICE_STAND_IN_MARKS } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { type QuickTalker, startQuickTalker } from "../fixtures/quick-talker.ts";
 import {
@@ -127,6 +127,39 @@ describe("一点就聊：手机先陪着说，显卡在后面开", () => {
     expect(first?.startsWith(VOICE_STAND_IN.text)).toBe(true);
     expect(first).toContain("说话 先给结论。");
     expect(second).toBe(first);
+  }, 40_000);
+
+  it("[I-261229-dft1] an answer it has read out is closed with silence, so the next stray word does not make it read the answer again", async () => {
+    const talk = await talker((said) =>
+      said.includes("末班车") ? "【转交】我去看看。" : "【闲聊】没听清，再说一遍？",
+    );
+    const s = await voiceCallServer({
+      talk,
+      before: () => new Promise(() => undefined),
+      handOver: (said) => said.includes("末班车"),
+    });
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await phone.hears("state", ({ state }) => state === "live");
+    says(phone, 0, "末班车几点");
+    await hearsOut(phone, (text) => text.includes("去看看"));
+    phone.tell({ type: "settled", through: 2_000 });
+    await phone.hears("kept");
+    await s.answer("十一点五十二分。");
+    await hearsOut(phone, (text) => text.includes("十一点五十二分"));
+    says(phone, 6_000, "Oh.");
+    await hearsOut(phone, (text) => text.includes("没听清"));
+    const asked = talk.asked.at(-1) ?? [];
+    expect(asked.slice(-3)).toEqual([
+      expect.objectContaining({
+        role: "user",
+        content: expect.stringContaining("（结果）十一点五十二分。"),
+      }),
+      expect.objectContaining({ role: "assistant", content: VOICE_STAND_IN_MARKS.staysQuiet }),
+      expect.objectContaining({ role: "user", content: "Oh." }),
+    ]);
+    expect(String(asked[0]?.content)).toContain(
+      `已经念过了，你只写${VOICE_STAND_IN_MARKS.staysQuiet}`,
+    );
   }, 40_000);
 
   it("[ADR-0423] keeps talking through the phone when no graphics card comes, and says why", async () => {

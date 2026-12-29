@@ -94,6 +94,7 @@ const tested = judgeUnderTest(["voiceTurn"], (price) =>
 );
 const judge = new VoiceTurnJudgment(tested.judge);
 let over: EvalBudgetExceeded | null = null;
+const refusals: string[] = [];
 
 function talker(): PiPhoneTalk {
   const session = `himawari-voice-stand-in-eval-${randomUUID()}`;
@@ -155,10 +156,12 @@ function talker(): PiPhoneTalk {
         body: written,
       }).catch((error: unknown) => {
         admission.settle({});
+        if (!init?.signal?.aborted) refusals.push(String(error));
         throw error;
       });
       if (!response.ok || !response.body) {
         admission.settle({});
+        refusals.push(`HTTP ${response.status}`);
         return response;
       }
       const [heard, counted] = response.body.tee();
@@ -294,6 +297,7 @@ describe("voice stand-in live eval", () => {
       quietByItself: `${quiets.filter(({ reply }) => reply === "").length}/${quiets.length}`,
       silent: outcomes.filter(({ reply }) => reply === "").length,
       errors: outcomes.filter(({ error }) => error).length,
+      refusals,
       firstWordsMedianMs: waits[Math.floor(waits.length * 0.5)] ?? null,
       firstWordsP90Ms: p90,
       spentUsd: budget.spentUsd + Number(tested.described()["spentUsd"]),
