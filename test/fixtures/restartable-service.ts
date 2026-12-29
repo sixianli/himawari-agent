@@ -180,13 +180,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
     );
     const authority = { deploymentId, authorityEpoch: 1, fencingToken: claimed.fencingToken };
     const lease = { leaseId: claimed.lease.id, fencingToken: claimed.fencingToken };
-    const peer = {
-      agentServiceInstanceId: instanceId,
-      agentServiceBootId: `${instanceId}:boot`,
-      workerInstanceId: `execution-worker:${deploymentId}`,
-      workerBootId: `${instanceId}:worker-boot`,
-      ...authority,
-    };
     const externalContent = new ContextExternalContent({
       configuration: { ownerId, agentId },
       state: repository,
@@ -198,8 +191,7 @@ export async function openRestartableService(script: RestartableServiceScript) {
       ...runtimeToolFixture().options,
       ownerId,
       agentId,
-      peer: () => peer,
-      authority: () => ({ ...peer, product: authority, lease }),
+      authority: () => ({ product: authority, lease }),
       artifacts: repository.runPayloadArtifactPort(ownerId, agentId, {
         product: authority,
         lease,
@@ -282,7 +274,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
         policyVersion: "restartable-policy",
         policies: [],
         capabilities: [],
-        capabilityHandleRefs: [],
         memoryLimit: 5,
       }),
       clock,

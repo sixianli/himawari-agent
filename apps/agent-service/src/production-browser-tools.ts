@@ -597,7 +597,6 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
       name: "browser",
       showsWebPages: true,
       capabilityRef: BROWSER_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_BROWSER.text,
       parameters: {
         type: "object",

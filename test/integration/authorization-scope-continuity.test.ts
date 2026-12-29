@@ -59,7 +59,6 @@ async function fixture(
       ...config.runPolicy,
       coding: {
         hostId: f.directory.hostId,
-        workerInstanceId: SERVICE_AUTHORITY.workerInstanceId,
         grantId: f.directory.id,
         capabilityRef: f.capabilityRef,
         capabilityVersion: f.capabilityVersion,
@@ -258,7 +257,6 @@ const writeRunner =
       agentId: AGENT_ID,
       now: () => T1,
       authorityFence: () => SERVICE_AUTHORITY.product.fencingToken,
-      workerInstanceId: () => SERVICE_AUTHORITY.workerInstanceId,
       assertActive: async () => {},
       load: async (key) => values.get(key),
       save: async (key, value) => {
@@ -371,7 +369,6 @@ it("keeps a coding approval card past the run deadline and runs it when the paus
     agentId: AGENT_ID,
     now: () => now,
     authorityFence: () => SERVICE_AUTHORITY.product.fencingToken,
-    workerInstanceId: () => SERVICE_AUTHORITY.workerInstanceId,
     assertActive: async () => {},
     load: async (key) => values.get(key),
     save: async (key, value) => {

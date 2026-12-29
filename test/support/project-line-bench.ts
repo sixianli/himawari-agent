@@ -940,7 +940,6 @@ export async function projectLineBench(
       runId: createRunId(await ownerRun()),
       toolCallId: `call-${calls}`,
       capabilityRef: `owner.subthread.${tool}`,
-      capabilityHandleRef: null,
       arguments: args,
       dataClassification: "private",
     } as never)) as { value: Record<string, unknown> };
@@ -951,7 +950,6 @@ export async function projectLineBench(
         runId: createRunId(runId),
         toolCallId: `call-${calls}`,
         capabilityRef: PROJECT_CAPABILITY_REF,
-        capabilityHandleRef: null,
         arguments: args,
         dataClassification: "private",
       } as never,
@@ -1019,7 +1017,6 @@ export async function projectLineBench(
       runId: asking,
       toolCallId: `call-${calls}`,
       capabilityRef: ONLINE_CAPABILITY_REF,
-      capabilityHandleRef: null,
       arguments: (args["action"] === "change"
         ? args
         : {

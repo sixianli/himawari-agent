@@ -21,7 +21,8 @@ import type { RetrievalQuery } from "../../test/integration/memory-retrieval-eva
 import { questionsOverRuns } from "../memory-retrieval-eval/result.mjs";
 import { budgetedFetch, createEvalBudget, unlessOverBudget } from "./eval-budget.mjs";
 import { EVAL_UPSTREAM } from "./eval-model.ts";
-import { judgeUnderTest } from "./judge-under-test.ts";
+import { notingAsks } from "./exam-asks.mjs";
+import { failWhenRefused, judgeUnderTest } from "./judge-under-test.ts";
 import { asksForMemory, usedAsExpected, useVerdict } from "./memory-use-score.mjs";
 import { RESULT_SCHEMA } from "./suites.mjs";
 
@@ -294,7 +295,12 @@ describe("记忆清单在眼前，回答用没用对", () => {
         return { ...head, reply: "", used: {}, ...failure(error) };
       }
     });
+    if (notingAsks()) return;
     save("use", { outcomes });
+    failWhenRefused([
+      ...tested.refused(),
+      ...outcomes.flatMap(({ error }) => (error?.startsWith("EVAL_HTTP_429") ? [error] : [])),
+    ]);
     if (process.env["EVAL_RESULT"])
       writeFileSync(
         process.env["EVAL_RESULT"],

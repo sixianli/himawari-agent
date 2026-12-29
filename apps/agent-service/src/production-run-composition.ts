@@ -59,12 +59,12 @@ import {
   markRecalledExternalRecords,
   OWNER_ATTACHMENT_ORIGIN,
 } from "./context-external-content.js";
+import type { MainModel } from "./main-model.js";
 import {
   type MemoryModelCall,
   MemoryModelNotChargedError,
   memoryModelErrorCode,
 } from "./memory-model-call.js";
-import type { MainModel } from "./main-model.js";
 import { watchModelCharge } from "./model-charge-watch.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { putPayloadOnce } from "./payload-once.js";
@@ -207,7 +207,7 @@ export interface ProductionRunCompositionOptions {
     >;
     readonly recheck?: Pick<
       ProductionMemoryRecheckOptions,
-      "memory" | "writer" | "evidence" | "originOfMark" | "onResult"
+      "memory" | "writer" | "evidence" | "meaning" | "originOfMark" | "onResult"
     >;
     readonly background?: {
       readonly settings: () => MemoryBackgroundSettings;

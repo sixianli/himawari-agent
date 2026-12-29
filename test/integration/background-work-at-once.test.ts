@@ -239,7 +239,6 @@ async function service(
         policyVersion: "at-once-policy",
         policies: [],
         capabilities: [],
-        capabilityHandleRefs: [],
         memoryLimit: 5,
       };
     },

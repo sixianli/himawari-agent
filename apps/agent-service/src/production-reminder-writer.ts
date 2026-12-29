@@ -92,7 +92,6 @@ export function reminderToolDescriptors(): readonly RuntimeToolDescriptor[] {
     {
       name: "reminder_create",
       capabilityRef: REMINDER_SET_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_REMINDER_SET.text,
       parameters: {
         type: "object",
@@ -110,14 +109,12 @@ export function reminderToolDescriptors(): readonly RuntimeToolDescriptor[] {
     {
       name: "reminder_list",
       capabilityRef: REMINDER_LIST_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_REMINDER_LIST.text,
       parameters: { type: "object", properties: {}, additionalProperties: false },
     },
     {
       name: "reminder_cancel",
       capabilityRef: REMINDER_CANCEL_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_REMINDER_CANCEL.text,
       parameters: {
         type: "object",

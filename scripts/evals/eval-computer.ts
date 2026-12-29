@@ -1,6 +1,9 @@
 import path from "node:path";
 import { PI_COMPUTER_WORKSPACE } from "@himawari-agent/execution-contracts";
-import type { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
+import {
+  type UserComputerClient,
+  UserComputerError,
+} from "@himawari-agent/runtime-sandbox/computers";
 
 const COMPUTER_MISSING = "CODING_COMPUTER_UNAVAILABLE";
 export const DUMP_WORKSPACE = `
@@ -66,4 +69,30 @@ export async function readComputerWorkspace(
       `PRODUCT_PATH_EVAL_COMPUTER_READ_FAILED exit=${result.exitCode} truncated=${result.truncated} ${new TextDecoder().decode(result.stderr).slice(0, 400)}`,
     );
   return JSON.parse(stdout) as Record<string, string> | null;
+}
+
+export async function closeProjectComputers(
+  computers: Pick<UserComputerClient, "closeProject">,
+  ownerId: string,
+  projects: readonly string[],
+  { tries = 60, waitMs = 1_000 }: { readonly tries?: number; readonly waitMs?: number } = {},
+): Promise<readonly string[]> {
+  const left: string[] = [];
+  for (const project of projects)
+    for (let attempt = 1; ; attempt += 1)
+      try {
+        await computers.closeProject({ ownerId, project });
+        break;
+      } catch (error) {
+        if (!(error instanceof UserComputerError) || error.code !== "COMPUTER_UNAVAILABLE")
+          throw error;
+        if (attempt === tries) {
+          left.push(project);
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
+  if (left.length > 0)
+    console.warn(`PRODUCT_PATH_EVAL_COMPUTER_LEFT ${left.length} 台项目电脑一直在用，没收拾掉`);
+  return left;
 }

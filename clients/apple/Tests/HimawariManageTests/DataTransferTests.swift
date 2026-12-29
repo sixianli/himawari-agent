@@ -329,14 +329,14 @@ final class DataTransferTests: XCTestCase {
     private let statusHost = #""host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-30T03:41:03.000Z"}"#
 
     func testServerStatusNamesTheBrokenPartAndShowsTheMachineAndTheRelease() throws {
-        let status = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_ROUTE_UNREACHABLE"},{"name":"worker","required":true,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-30-fiftysecond","installedAt":"2026-11-30T03:40:00.000Z"},"#
+        let status = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_ROUTE_UNREACHABLE"},{"name":"authority","required":true,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-30-fiftysecond","installedAt":"2026-11-30T03:40:00.000Z"},"#
             + statusHost
             + #","disk":{"availableBytes":141120000000,"totalBytes":206900000000},"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         let report = ServerStatusReport(status, now: Date(timeIntervalSince1970: 1_795_237_200))
         XCTAssertEqual(report.summary.level, .bad)
         XCTAssertEqual(report.summary.title, M.statusPartsDown([M.statusPartName("model-provider")]))
         XCTAssertEqual(report.summary.detail, M.statusChatsFailUntilBack)
-        XCTAssertEqual(report.services.map(\.title), ["service", "model-provider", "worker", "sqlite"].map(M.statusPartName))
+        XCTAssertEqual(report.services.map(\.title), ["service", "model-provider", "sqlite", "authority"].map(M.statusPartName))
         XCTAssertEqual(report.services.map(\.level), [.good, .bad, .good, .good])
         XCTAssertEqual(report.services[1].detail, M.statusReason("MODEL_ROUTE_UNREACHABLE"))
         XCTAssertNotEqual(report.services[1].detail, "MODEL_ROUTE_UNREACHABLE")
@@ -347,7 +347,7 @@ final class DataTransferTests: XCTestCase {
     }
 
     func testServerStatusIsGreenOnlyWhenEveryPartIsNormalAndRedWhenARequiredPartIsDown() throws {
-        let healthy = try decodeStatus(#"{"live":true,"ready":true,"status":"healthy","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        let healthy = try decodeStatus(#"{"live":true,"ready":true,"status":"healthy","dependencies":[{"name":"authority","required":true,"status":"healthy","reasonCode":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         let good = ServerStatusReport(healthy)
         XCTAssertEqual(good.summary.level, .good)
         XCTAssertEqual(good.summary.title, M.statusAllNormal)
@@ -355,10 +355,10 @@ final class DataTransferTests: XCTestCase {
         XCTAssertTrue(good.hardware.isEmpty)
         XCTAssertTrue(good.deployment.isEmpty)
 
-        let workerDown = try decodeStatus(#"{"live":true,"ready":false,"status":"not_ready","dependencies":[{"name":"worker","required":true,"status":"blocked","reasonCode":"WORKER_STARTING"}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
-        let bad = ServerStatusReport(workerDown)
+        let authorityDown = try decodeStatus(#"{"live":true,"ready":false,"status":"not_ready","dependencies":[{"name":"authority","required":true,"status":"blocked","reasonCode":"AUTHORITY_UNAVAILABLE"}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        let bad = ServerStatusReport(authorityDown)
         XCTAssertEqual(bad.summary.level, .bad)
-        XCTAssertEqual(bad.summary.detail, M.statusPartsDown([M.statusPartName("worker")]))
+        XCTAssertEqual(bad.summary.detail, M.statusPartsDown([M.statusPartName("authority")]))
         XCTAssertEqual(bad.services.first?.level, .bad)
         XCTAssertEqual(ServerStatusLevel.bad.color, .red)
     }
@@ -366,7 +366,7 @@ final class DataTransferTests: XCTestCase {
     func testServerStatusShowsARefusedModelCallInRedWithItsCauseSinceWhenAndWhetherAnAlertWent() throws {
         let now = Date(timeIntervalSince1970: 1_795_237_200)
         let since = "2026-11-30T03:27:00.000Z"
-        let refused = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-30T03:27:00.000Z","alertedAt":null},{"name":"worker","required":true,"status":"healthy","reasonCode":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        let refused = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-30T03:27:00.000Z","alertedAt":null},{"name":"authority","required":true,"status":"healthy","reasonCode":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         let report = ServerStatusReport(refused, now: now)
         let moment = M.statusMoment(try XCTUnwrap(Timestamp.parse(since)), now: now)
         XCTAssertEqual(report.summary.level, .bad)
@@ -391,7 +391,7 @@ final class DataTransferTests: XCTestCase {
     func testServerStatusSaysInWordsWhyAutomaticChecksStoppedAnswering() throws {
         let now = Date(timeIntervalSince1970: 1_795_237_200)
         let report = { (status: String, reason: String) throws -> ServerStatusReport in
-            ServerStatusReport(try self.decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"judgment","required":false,"status":"\#(status)","reasonCode":\#(reason),"since":null,"alertedAt":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#), now: now)
+            ServerStatusReport(try self.decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"authority","required":true,"status":"healthy","reasonCode":null},{"name":"judgment","required":false,"status":"\#(status)","reasonCode":\#(reason),"since":null,"alertedAt":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#), now: now)
         }
         for code in ["JUDGMENT_TIMED_OUT", "JUDGMENT_MODEL_MISSING", "JUDGMENT_NOT_SENT", "JUDGMENT_ANSWER_INVALID", "MODEL_SERVICE_REFUSED_402", "MODEL_ROUTE_UNREACHABLE"] {
             let row = try XCTUnwrap(try report("degraded", "\"\(code)\"").services.first)
@@ -406,6 +406,61 @@ final class DataTransferTests: XCTestCase {
         XCTAssertNil(answering.detail)
     }
 
+    private func aboutStatus(dependencies: String = "", live: Bool = true, ready: Bool = true, processor: Double = 12.5, freeMemory: Int64 = 14_318_063_616) throws -> ServerStatusReport {
+        ServerStatusReport(try decodeStatus(#"{"live":\#(live),"ready":\#(ready),"status":"\#(ready ? "degraded" : "not_ready")","dependencies":[{"name":"authority","required":true,"status":"healthy","reasonCode":null}\#(dependencies)],"deployment":null,"host":{"cpuCores":4,"cpuUsedPercent":\#(processor),"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":\#(freeMemory),"uptimeSeconds":432000,"serviceStartedAt":"2026-11-30T03:41:03.000Z"},"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#))
+    }
+
+    func testTheAboutPageSaysWhichJudgmentStoppedAndWhatThatChanges() throws {
+        let slow = #",{"name":"judgment","required":false,"status":"degraded","reasonCode":"JUDGMENT_TIMED_OUT","affected":["recallPick"]}"#
+        let report = try aboutStatus(dependencies: slow)
+        XCTAssertEqual(report.service.value, M.aboutServiceWorks(except: 1))
+        XCTAssertEqual(report.service.why, M.aboutServiceRecallPickWhy("JUDGMENT_TIMED_OUT"))
+        XCTAssertEqual(report.summary.title, M.statusPartsDown([try XCTUnwrap(M.judgmentName("recallPick"))]))
+        XCTAssertEqual(report.summary.detail, M.statusRecallPickEffect)
+        XCTAssertTrue(report.services.map(\.title).contains(try XCTUnwrap(M.judgmentName("recallPick"))))
+
+        let purchase = try aboutStatus(dependencies: slow.replacingOccurrences(of: "recallPick", with: "purchase"))
+        XCTAssertEqual(purchase.service.why, M.statusPartsDown([try XCTUnwrap(M.judgmentName("purchase"))]))
+        XCTAssertNotEqual(purchase.summary.detail, M.statusRecallPickEffect)
+
+        let olderServer = try aboutStatus(dependencies: slow.replacingOccurrences(of: #","affected":["recallPick"]"#, with: ""))
+        XCTAssertEqual(olderServer.service.why, M.statusPartsDown([M.statusPartName("judgment")]))
+
+        let several = try aboutStatus(dependencies: slow.replacingOccurrences(of: #"["recallPick"]"#, with: #"["recallPick","purchase"]"#))
+        XCTAssertEqual(several.service.value, M.aboutServiceWorks(except: 1))
+        let row = try XCTUnwrap(several.services.first { $0.title == M.statusPartName("judgment") })
+        XCTAssertTrue(row.detail?.contains(try XCTUnwrap(M.judgmentName("purchase"))) == true)
+    }
+
+    func testABusyProcessorIsNotAServiceProblemButShortMemoryIs() throws {
+        let busy = try aboutStatus(processor: 97)
+        XCTAssertEqual(busy.service, ServerStatusReport.Service(value: M.aboutServiceNormal, why: nil))
+        XCTAssertEqual(busy.summary.level, .good)
+        XCTAssertEqual(busy.summary.detail, M.statusProcessorBusy)
+        XCTAssertEqual(busy.hardware.first?.level, .warning)
+
+        let calm = try aboutStatus()
+        XCTAssertEqual(calm.service, ServerStatusReport.Service(value: M.aboutServiceNormal, why: nil))
+        XCTAssertNil(calm.summary.detail)
+
+        let short = try aboutStatus(processor: 97, freeMemory: 1_000_000_000)
+        XCTAssertEqual(short.service, ServerStatusReport.Service(value: M.aboutServiceWorks(except: 1), why: M.statusHardwareTight(M.statusMemory)))
+    }
+
+    func testTheAboutPageSaysItCannotAnswerOnlyWhenChatsReallyFail() throws {
+        let unreachable = try aboutStatus(dependencies: #",{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_ROUTE_UNREACHABLE"}"#)
+        XCTAssertEqual(unreachable.service, ServerStatusReport.Service(value: M.aboutServiceCannotAnswer, why: M.aboutServiceModelWhy("MODEL_ROUTE_UNREACHABLE")))
+        XCTAssertEqual(M.aboutServiceModelWhy("MODEL_SERVICE_QUOTA_EXCEEDED"), M.statusReason("MODEL_SERVICE_QUOTA_EXCEEDED"))
+
+        let down = try aboutStatus(dependencies: #",{"name":"sqlite","required":true,"status":"unavailable","reasonCode":"NOT_STARTED"}"#, ready: false)
+        XCTAssertEqual(down.service, ServerStatusReport.Service(value: M.aboutServiceCannotAnswer, why: M.statusPartsDown([M.statusPartName("sqlite")])))
+
+        let search = try aboutStatus(dependencies: #",{"name":"memory-embedding","required":false,"status":"degraded","reasonCode":null},{"name":"judgment","required":false,"status":"degraded","reasonCode":"JUDGMENT_TIMED_OUT","affected":["recallPick"]}"#)
+        XCTAssertEqual(search.service.value, M.aboutServiceWorks(except: 2))
+
+        XCTAssertEqual(AboutPage.service(.failed(.notResponding)), ServerStatusReport.Service(value: M.statusFailureTitle(.notResponding), why: nil))
+    }
+
     func testServerStatusDoesNotCallAPartBrokenWhenNothingCheckedIt() throws {
         let unchecked = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"NOT_CHECKED"}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         let report = ServerStatusReport(unchecked)
@@ -415,7 +470,7 @@ final class DataTransferTests: XCTestCase {
     }
 
     private func memoryBackgroundStatus(_ state: String, dependency: String, reason: String, queue: String, retries: String = "[]", gaveUp: Int = 0) -> String {
-        #"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"memory-background","required":false,"status":"\#(dependency)","reasonCode":\#(reason),"since":"2026-11-30T03:28:00.000Z","alertedAt":null}],"deployment":null,"host":null,"disk":null,"memoryBackground":{"state":"\#(state)","since":"2026-11-30T03:28:00.000Z","alertedAt":null,"checkEveryMs":60000,"lateAfterMs":120000,"lastPassAt":"2026-11-30T04:59:00.000Z","nextPassAt":"2026-11-30T05:00:30.000Z","working":null,"workingSince":null,"queue":\#(queue),"dream":{"state":"waiting","dueSince":null,"lastCompletedAt":null,"ownerMessagesSince":0,"ownerMessagesNeeded":24,"late":false},"retries":\#(retries),"completedLastDay":6,"gaveUpLastDay":\#(gaveUp),"gaveUpAfterAttempts":3,"checkedAt":"2026-11-30T05:00:00.000Z"},"generatedAt":"2026-11-30T05:00:00.000Z"}"#
+        #"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"authority","required":true,"status":"healthy","reasonCode":null},{"name":"memory-background","required":false,"status":"\#(dependency)","reasonCode":\#(reason),"since":"2026-11-30T03:28:00.000Z","alertedAt":null}],"deployment":null,"host":null,"disk":null,"memoryBackground":{"state":"\#(state)","since":"2026-11-30T03:28:00.000Z","alertedAt":null,"checkEveryMs":60000,"lateAfterMs":120000,"lastPassAt":"2026-11-30T04:59:00.000Z","nextPassAt":"2026-11-30T05:00:30.000Z","working":null,"workingSince":null,"queue":\#(queue),"dream":{"state":"waiting","dueSince":null,"lastCompletedAt":null,"ownerMessagesSince":0,"ownerMessagesNeeded":24,"late":false},"retries":\#(retries),"completedLastDay":6,"gaveUpLastDay":\#(gaveUp),"gaveUpAfterAttempts":3,"checkedAt":"2026-11-30T05:00:00.000Z"},"generatedAt":"2026-11-30T05:00:00.000Z"}"#
     }
 
     func testServerStatusShowsBackgroundMemoryUpkeepYellowWhenWorkWaitsTooLongAndRedWhenItIsNotRunning() throws {

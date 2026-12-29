@@ -14,7 +14,8 @@ import type { RetrievalQuery } from "../../test/integration/memory-retrieval-eva
 import { recordPicks } from "../../test/integration/memory-retrieval-eval/recorded-picks.ts";
 import { questionsOverRuns } from "../memory-retrieval-eval/result.mjs";
 import { createEvalBudget } from "./eval-budget.mjs";
-import { judgeUnderTest } from "./judge-under-test.ts";
+import { notingAsks } from "./exam-asks.mjs";
+import { failWhenRefused, judgeUnderTest } from "./judge-under-test.ts";
 import {
   FOLLOW_UPS,
   type RecallPickOutcome,
@@ -134,8 +135,9 @@ describe.skipIf(!(CAP_USD > 0))("[ADR-0412-D6] 该附哪几段旧对话、哪几
         ),
       ]);
       outcomes.push(...sheets.flat());
-      if (tested.overBudget()) break;
+      if (tested.overBudget() || tested.refused().length > 0) break;
     }
+    if (notingAsks()) return;
     const result = verdict(outcomes, followUpQuestions);
     const asked = outcomes.map((outcome) => ({
       ...outcome,
@@ -147,6 +149,7 @@ describe.skipIf(!(CAP_USD > 0))("[ADR-0412-D6] 该附哪几段旧对话、哪几
       path.join(OUTPUT_DIRECTORY, "result.json"),
       `${JSON.stringify({ ...tested.described(), runs: RUNS, ...result, outcomes: asked })}\n`,
     );
+    failWhenRefused(tested.refused());
     writeFileSync(
       path.join(OUTPUT_DIRECTORY, "recorded-picks.json"),
       `${JSON.stringify(

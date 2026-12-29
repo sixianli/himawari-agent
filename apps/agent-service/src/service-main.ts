@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
-import { rm, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   ApprovalRequest,
@@ -50,7 +50,6 @@ import {
 import { MACHINE_SAMPLE_RETENTION_DAYS } from "@himawari-agent/application/developer-metrics";
 import { storedClassification } from "@himawari-agent/application/runtime-port";
 import { MEMORY_AUTO_COMMIT_GATE, thresholdFor } from "@himawari-agent/calibration";
-import type { ExecutionAdmissionPeerBinding } from "@himawari-agent/execution-contracts";
 import { chatSettingsCatalog } from "@himawari-agent/gateway-contracts";
 import {
   ConversationTurnService,
@@ -69,7 +68,6 @@ import {
   APPLE_PUSH_SECRET_PURPOSE,
   AppConnectionProfiles,
   agentServiceHandoverStopMarker,
-  agentServiceStandbyMarker,
   agentServiceStopPlan,
   assertProductionSecretSource,
   connectOracleCloud,
@@ -84,8 +82,6 @@ import {
   DevicePresence,
   EnvelopePayloadProtector,
   EphemeralSecretPort,
-  EXECUTION_UDS_ERROR_CODES,
-  ExecutionUdsError,
   failureReason,
   GOOGLE_OAUTH_CLIENT_SECRET_PURPOSE,
   initializeStateRoot,
@@ -101,19 +97,17 @@ import {
   parseServiceArguments,
   portErrorSite,
   publicAppIconFetch,
+  REQUIRED_HEALTH_DEPENDENCIES,
   RuntimeHealthModel,
   readAuthorityFile,
   readGmailAccount,
   readMigrationRehearsal,
-  readRestrictedExecutionTokenFile,
   readRestrictedPrivateKeyPem,
-  readWorkerServiceBootBinding,
   SERVICE_RUNTIME_ERROR_CODES,
   SystemdCredentialSecretSource,
   SystemdProviderSecretSource,
   stableErrorCode,
   ThreadSignalHub,
-  writeAgentServiceBootBinding,
   writeAuthorityFile,
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
@@ -190,7 +184,6 @@ import { productionDeviceActionAuthorization } from "./production-device-action-
 import { createProductionDeviceActions } from "./production-device-actions.js";
 import { ProductionDeviceLateReads } from "./production-device-late-reads.js";
 import { agreedOrReviewed, productionEgressReview } from "./production-egress-review.js";
-import { AgentServiceExecutionClient } from "./production-execution-client.js";
 import { FailureIsolation } from "./production-failure-isolation.js";
 import { productionFileChangeAsker } from "./production-file-change-approvals.js";
 import { ProductionFileChangeNotes } from "./production-file-change-notes.js";
@@ -404,8 +397,6 @@ export const AGENT_SERVICE_ERROR_CODES = Object.freeze({
   AUTHORITY_LOST: "AGENT_AUTHORITY_LOST",
   MODEL_PATH_UNSUPPORTED: "AGENT_MODEL_PATH_UNSUPPORTED",
   PAYLOAD_KEY_REFERENCE_INVALID: "AGENT_PAYLOAD_KEY_REFERENCE_INVALID",
-  WORKER_BOOT_BINDING_INVALID: "AGENT_WORKER_BOOT_BINDING_INVALID",
-  WORKER_UNAVAILABLE: "AGENT_WORKER_UNAVAILABLE",
 } as const);
 
 const AUTHORITY_LEASE_DURATION_MS = 30_000;
@@ -421,7 +412,6 @@ const HANDOVER_STEP_QUANTILE = 0.99;
 const MACHINE_SAMPLE_SWEEP_INTERVAL_MS = 3_600_000;
 const AUTHORITY_RENEWAL_INTERVAL_MS = 10_000;
 const STARTUP_RETRY_DELAY_MS = 50;
-const MAXIMUM_BODY_BYTES = 65_536;
 const FILE_CHANGE_UNDO_DEADLINE_MS = 120_000;
 
 export interface AgentServiceModelCompositionContext {
@@ -629,36 +619,6 @@ function sameConfiguredAuthority(
   );
 }
 
-async function waitForWorkerBootBinding(input: {
-  readonly layout: Awaited<ReturnType<typeof initializeStateRoot>>;
-  readonly configuration: ProductConfiguration;
-  readonly authority: AgentAuthorityRecord;
-  readonly isAuthorityActive?: () => boolean;
-}): Promise<Awaited<ReturnType<typeof readWorkerServiceBootBinding>>> {
-  const deadline = Date.now() + input.configuration.deadlines.workerRequestMs;
-  for (;;) {
-    if (input.isAuthorityActive && !input.isAuthorityActive()) {
-      throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
-    }
-    const binding = await readWorkerServiceBootBinding(input.layout).catch(() => undefined);
-    if (
-      binding &&
-      binding.workerInstanceId === `execution-worker:${input.configuration.deploymentId}` &&
-      binding.deploymentId === input.configuration.deploymentId &&
-      binding.ownerId === input.configuration.ownerId &&
-      binding.agentId === input.configuration.agentId &&
-      binding.authorityEpoch === input.authority.authorityEpoch &&
-      binding.fencingToken === input.authority.fencingToken
-    ) {
-      return binding;
-    }
-    if (Date.now() >= deadline) {
-      throw new Error(AGENT_SERVICE_ERROR_CODES.WORKER_BOOT_BINDING_INVALID);
-    }
-    await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
-  }
-}
-
 async function warmUpLocalEmbedding(
   runtime: LocalOnnxEmbeddingRuntime | null,
   output: NodeJS.WritableStream,
@@ -679,28 +639,21 @@ async function warmUpLocalEmbedding(
 
 async function takeOverStateRoot(input: {
   readonly repository: SqliteProductStateRepository;
-  readonly marker: string;
   readonly output: NodeJS.WritableStream;
 }): Promise<void> {
   let standing = false;
-  try {
-    for (;;) {
-      try {
-        await input.repository.promote();
-        return;
-      } catch (error) {
-        if (stableErrorCode(error) !== SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCKED)
-          throw error;
-      }
-      if (!standing) {
-        standing = true;
-        await writeFile(input.marker, `${process.pid}\n`, { mode: 0o600 });
-        writeStartupStep(input.output, "standby");
-      }
-      await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
+  for (;;) {
+    try {
+      await input.repository.promote();
+      return;
+    } catch (error) {
+      if (stableErrorCode(error) !== SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCKED) throw error;
     }
-  } finally {
-    if (standing) await rm(input.marker, { force: true });
+    if (!standing) {
+      standing = true;
+      writeStartupStep(input.output, "standby");
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
   }
 }
 
@@ -738,38 +691,6 @@ function writeStartupStep(output: NodeJS.WritableStream, step: string): void {
   });
 }
 
-function retryableWorkerStartupError(error: unknown): boolean {
-  return (
-    error instanceof ExecutionUdsError &&
-    (error.code === EXECUTION_UDS_ERROR_CODES.TRANSPORT_UNAVAILABLE ||
-      error.code === EXECUTION_UDS_ERROR_CODES.DEADLINE_EXCEEDED ||
-      error.code === EXECUTION_UDS_ERROR_CODES.REQUEST_FAILED)
-  );
-}
-
-async function connectWorkerWithRetry(
-  client: AgentServiceExecutionClient,
-  timeoutMs: number,
-  isAuthorityActive?: () => boolean,
-): Promise<Awaited<ReturnType<AgentServiceExecutionClient["start"]>>> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    if (isAuthorityActive && !isAuthorityActive()) {
-      throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
-    }
-    try {
-      const handshake = await client.start();
-      if (handshake.payload.ready) return handshake;
-      if (Date.now() >= deadline) {
-        throw new Error(AGENT_SERVICE_ERROR_CODES.WORKER_UNAVAILABLE);
-      }
-    } catch (error) {
-      if (!retryableWorkerStartupError(error) || Date.now() >= deadline) throw error;
-    }
-    await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
-  }
-}
-
 function waitForTerminationOrAuthorityLoss(
   authorityLoss: Promise<void>,
 ): Promise<
@@ -803,10 +724,6 @@ export interface TenantRuntimeShared {
   readonly extraReadThreadBudget?: SqliteExtraReadThreadBudget;
 }
 
-export interface TenantExecutionWorkerLauncher {
-  ensureStarted(): Promise<void>;
-}
-
 export type TenantListenTarget =
   | { readonly kind: "tcp" }
   | { readonly kind: "unix"; readonly path: string };
@@ -816,13 +733,11 @@ export interface StartTenantRuntimeInput {
   readonly configuration: ProductConfiguration;
   readonly magpieModels: Awaited<ReturnType<typeof expandConfigurationWithMagpieModels>>;
   readonly sources: ReturnType<typeof hostModelSources>;
-  readonly workerTokenPath: string;
   readonly output: NodeJS.WritableStream;
   readonly errorOutput: NodeJS.WritableStream;
   readonly dependencies?: AgentServiceDependencies;
   readonly listen?: TenantListenTarget;
   readonly shared?: TenantRuntimeShared;
-  readonly executionWorker?: TenantExecutionWorkerLauncher;
   readonly standby?: boolean;
 }
 
@@ -864,7 +779,6 @@ export async function runAgentService(
       configuration: magpieModels.configuration,
       magpieModels,
       sources,
-      workerTokenPath: args.workerTokenPath,
       output,
       errorOutput,
       dependencies,
@@ -980,7 +894,6 @@ export async function startTenantRuntime(
   });
   let repository: SqliteProductStateRepository | undefined;
   let authorityLifecycle: ReturnType<typeof createProductionAuthorityLifecycle> | undefined;
-  let worker: AgentServiceExecutionClient | undefined;
   let memoryComposition: ProductionMemoryComposition | undefined;
   let standbyEmbedding: LocalOnnxEmbeddingRuntime | null = null;
   let memoryWorker: ProductionMemoryWorker | undefined;
@@ -1152,10 +1065,6 @@ export async function startTenantRuntime(
     close: () => memoryWorker?.drain(),
   });
   lifecycle.register({
-    name: "worker-channels",
-    close: () => worker?.stop(),
-  });
-  lifecycle.register({
     name: "project-model-relay",
     close: () => projectModelRelay?.close(),
   });
@@ -1324,11 +1233,7 @@ export async function startTenantRuntime(
       if (!isDeterministicOnly(configuration))
         standbyEmbedding = createProductionLocalEmbeddingRuntime(configuration);
       void warmUpLocalEmbedding(standbyEmbedding, output, errorOutput);
-      await takeOverStateRoot({
-        repository,
-        marker: agentServiceStandbyMarker(layout),
-        output,
-      });
+      await takeOverStateRoot({ repository, output });
     }
     writeStartupStep(output, "state-opened");
     const activeRepository = repository;
@@ -1351,7 +1256,6 @@ export async function startTenantRuntime(
         authorityLost = true;
         authorityLossError = error;
         resolveAuthorityLoss?.();
-        worker?.stop();
         try {
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -1463,8 +1367,6 @@ export async function startTenantRuntime(
         if (authorityLost) throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
         await activeAuthorityLifecycle.assertActive();
         if (authorityLost) throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
-        if (worker && !(await worker.checkReadiness()))
-          throw new Error(AGENT_SERVICE_ERROR_CODES.WORKER_UNAVAILABLE);
       },
       ...failureBudget,
       mostRunsAtOnce: () => runs?.room.mostAtOnce() ?? 0,
@@ -1520,7 +1422,6 @@ export async function startTenantRuntime(
       store: activeRepository.ownerTimeZones(),
       scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
     });
-    const agentServiceInstanceId = `agent-service:${configuration.deploymentId}`;
     const agentServiceBootId = `agent-service-boot:${randomUUID()}`;
     const recovery = await repository.startupRecovery({
       ownerId: configuration.ownerId,
@@ -1720,32 +1621,10 @@ export async function startTenantRuntime(
         ids,
       });
     }
-    await input.executionWorker?.ensureStarted();
-    const credential = await readRestrictedExecutionTokenFile(input.workerTokenPath);
-    const workerBinding = await waitForWorkerBootBinding({
-      layout,
-      configuration,
-      authority: claimedAuthority,
-      isAuthorityActive: () => authorityLifecycle?.isAccepting() === true && !authorityLost,
-    });
-    writeStartupStep(output, "worker-binding-read");
-    const peerBinding: ExecutionAdmissionPeerBinding = Object.freeze({
-      agentServiceInstanceId,
-      agentServiceBootId,
-      workerInstanceId: workerBinding.workerInstanceId,
-      workerBootId: workerBinding.workerBootId,
-      deploymentId: configuration.deploymentId,
-      authorityEpoch: authority.authorityEpoch,
-      fencingToken: authority.fencingToken,
-    });
     const invocationAuthority = () =>
       Object.freeze({
         product: authorityLifecycle?.authorityFence() ?? authority,
         lease: authorityLifecycle?.authorityLease() ?? authorityLease,
-        agentServiceInstanceId,
-        agentServiceBootId,
-        workerInstanceId: peerBinding.workerInstanceId,
-        workerBootId: peerBinding.workerBootId,
       });
     const workspaceNetwork = configuration.runPolicy?.coding ? OFFLINE_CODING_NETWORK : undefined;
     const workspaceAuto =
@@ -1823,43 +1702,6 @@ export async function startTenantRuntime(
       ...(trialDrafts ? { trialDrafts } : {}),
       inTrial: async (runId) => (await trials?.of(runId)) !== undefined,
     });
-    if (authorityLost || !authorityLifecycle.isAccepting()) {
-      throw authorityLossError ?? new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
-    }
-    if (authorityLost || !authorityLifecycle.isAccepting()) {
-      throw authorityLossError ?? new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
-    }
-    await writeAgentServiceBootBinding(layout, {
-      workerInstanceId: peerBinding.workerInstanceId,
-      workerBootId: peerBinding.workerBootId,
-      agentServiceInstanceId,
-      agentServiceBootId,
-      authorityLeaseId: authorityLease.leaseId,
-      authority: claimedAuthority,
-    });
-    writeStartupStep(output, "agent-binding-written");
-    let idSequence = 0;
-    worker = new AgentServiceExecutionClient({
-      socketPath: path.join(configuration.runtimeDirectory, "execution.sock"),
-      credential,
-      agentServiceInstanceId,
-      maximumBodyBytes: MAXIMUM_BODY_BYTES,
-      requestTimeoutMs: configuration.deadlines.workerRequestMs,
-      deploymentId: configuration.deploymentId,
-      authorityEpoch: authority.authorityEpoch,
-      fencingToken: authority.fencingToken,
-      now: () => clock.now(),
-      nextId: (scope) => {
-        idSequence += 1;
-        return `${scope}:${idSequence}:${randomUUID()}`;
-      },
-    });
-    const handshake = await connectWorkerWithRetry(
-      worker,
-      configuration.deadlines.workerRequestMs,
-      () => authorityLifecycle?.isAccepting() === true && !authorityLost,
-    );
-    writeStartupStep(output, "worker-connected");
     if (authorityLost || !authorityLifecycle.isAccepting()) {
       throw authorityLossError ?? new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
     }
@@ -1942,7 +1784,7 @@ export async function startTenantRuntime(
     let boundListenPort: number | undefined;
     let boundListenPath: string | undefined;
     if (webEnabled) {
-      if (!modelComposition || !memoryComposition || !durableMemory || !protector || !worker)
+      if (!modelComposition || !memoryComposition || !durableMemory || !protector)
         throw new Error("PUBLIC_RUNTIME_DEPENDENCY_MISSING");
       const activeAuthority = authorityLifecycle;
       const stopRun: CancelRun = async (input) => {
@@ -3209,7 +3051,6 @@ export async function startTenantRuntime(
         fileRead: fileReadServices,
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
-        peer: () => peerBinding,
         authority: invocationAuthority,
         assertAuthority: () => activeAuthority.assertActive(),
         assertRunActive: async (runId) => {
@@ -4794,6 +4635,11 @@ export async function startTenantRuntime(
                         memory: durableMemory,
                         writer: memoryWriter,
                         evidence: memoryEvidence,
+                        meaning: memoryComposition.projection.embedder && {
+                          embedder: memoryComposition.projection.embedder,
+                          within: (dataClassification, operation) =>
+                            requireValue(memoryBackgroundEmbed)(dataClassification, operation),
+                        },
                         originOfMark: outsideOriginOfMark(productionToolActionRegistry()),
                         onResult: ({ batchId, origins, unplaced }) => {
                           for (const { files, ...memory } of unplaced)
@@ -5365,6 +5211,25 @@ export async function startTenantRuntime(
         onCommandAccepted: () => {
           runs?.loop.wakeup();
         },
+        voiceEar: { open: () => speech.listen() },
+        onVoicePhoneCondition: (callId, condition) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "voice_call.phone",
+            callId,
+            ...condition,
+          }),
+        onVoiceReport: (callId, report) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "voice_call.ended",
+            callId,
+            ...report,
+            loudestDecibels: report.loudestDecibels ?? "none",
+            firstWordsMs: report.firstWordsMs ?? "none",
+            firstReplyMs: report.firstReplyMs ?? "none",
+            machineMs: report.machineMs ?? "none",
+          }),
         onVoiceFailure: (stage, callId, error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -5453,30 +5318,24 @@ export async function startTenantRuntime(
         if (requestPath === "/health/ready") {
           try {
             await activeAuthority.assertActive();
-            if (!(await worker?.checkReadiness())) throw new Error("WORKER_NOT_READY");
             health?.observe({
-              name: "worker",
+              name: "authority",
               required: true,
               status: "healthy",
               reasonCode: null,
             });
           } catch {
             health?.observe({
-              name: "worker",
+              name: "authority",
               required: true,
               status: "unavailable",
-              reasonCode: "WORKER_OR_AUTHORITY_UNAVAILABLE",
+              reasonCode: "AUTHORITY_UNAVAILABLE",
             });
           }
           return;
         }
         if (request.url.startsWith("/health/")) return;
-        if (
-          !lifecycle.serving ||
-          !activeAuthority.isAccepting() ||
-          !worker?.isReady() ||
-          runs?.loop.state !== "running"
-        )
+        if (!lifecycle.serving || !activeAuthority.isAccepting() || runs?.loop.state !== "running")
           return reply.code(503).send({ error: "SERVICE_NOT_READY" });
         try {
           await activeAuthority.assertActive();
@@ -5528,13 +5387,7 @@ export async function startTenantRuntime(
       }
       health.setLive(true);
       for (const name of [
-        "authority",
-        "schema",
-        "sqlite",
-        "payload-keyring",
-        "worker",
-        "memory-persistence",
-        "recovery",
+        ...REQUIRED_HEALTH_DEPENDENCIES,
         "identity-trust",
         "run-dispatch",
         "memory-consumer",
@@ -5555,7 +5408,6 @@ export async function startTenantRuntime(
       authorityEpoch: authority.authorityEpoch,
       fencingToken: authority.fencingToken,
       sqliteVersion: sqliteLibraryVersion(),
-      workerSchemaVersion: handshake.payload.selectedSchemaVersion,
       publicMode: configuration.publicMode,
       ...(boundListenPort === undefined ? {} : { listenPort: boundListenPort }),
       ...(boundListenPath === undefined ? {} : { listenPath: boundListenPath }),

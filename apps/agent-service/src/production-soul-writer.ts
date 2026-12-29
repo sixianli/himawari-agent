@@ -85,7 +85,6 @@ export function soulUpdateDescriptor(): RuntimeToolDescriptor {
   return {
     name: SOUL_UPDATE_TOOL,
     capabilityRef: SOUL_UPDATE_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_SOUL_UPDATE.text,
     parameters: {
       type: "object",

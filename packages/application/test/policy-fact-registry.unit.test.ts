@@ -440,7 +440,6 @@ describe("tool action registry", () => {
     const descriptor = {
       name: "reminder_create",
       capabilityRef: "reminder.set",
-      capabilityHandleRef: null,
       description: "x",
       parameters: {},
     };

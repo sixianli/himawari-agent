@@ -36,7 +36,6 @@ it.each(["directory", "private"] as const)(
     if (!config.runPolicy) throw new Error("fixture policy required");
     const route = {
       hostId: "host",
-      workerInstanceId: "worker",
       ...(mode === "private" ? { scopeSource: "private_temp" as const } : { grantId: "directory" }),
       capabilityRef: "search",
       capabilityVersion: "1",
@@ -242,7 +241,6 @@ it("covers page reading under the same owner switch, keeps it through limit chan
   const policy = config.runPolicy;
   const route = {
     hostId: "host",
-    workerInstanceId: "worker",
     scopeSource: "private_temp" as const,
     capabilityVersion: "1",
     maximumBytes: 4096,
@@ -397,7 +395,6 @@ it("keeps web search on by default and through model changes, and turns it off w
   const policy = config.runPolicy;
   const route = {
     hostId: "host",
-    workerInstanceId: "worker",
     scopeSource: "private_temp" as const,
     capabilityRef: "search",
     capabilityVersion: "1",

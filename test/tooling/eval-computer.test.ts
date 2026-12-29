@@ -3,9 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { UserComputerError } from "@himawari-agent/runtime-sandbox/computers";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   assertToolsReachedComputer,
+  closeProjectComputers,
   DUMP_WORKSPACE,
   requireEvalComputers,
 } from "../../scripts/evals/eval-computer.ts";
@@ -63,5 +65,34 @@ describe("经真实产品路径的评测必须真的用上电脑 [I-261210-lo65]
     };
     expect(dump(workspace)).toEqual({ "出差/行程.md": "新干线 のぞみ 1 号\n" });
     expect(dump(path.join(root, "missing"))).toBeNull();
+  });
+
+  it("题停在项目还在做的时候：等手上那条命令收尾再收拾电脑；一直不收尾就留下，不让考过的成绩作废", async () => {
+    const busy = () => new UserComputerError("COMPUTER_UNAVAILABLE", "这台电脑正在用，不能删");
+    const calls: string[] = [];
+    const closing = (busyTimes: Readonly<Record<string, number>>) => ({
+      closeProject: async ({ project }: { readonly project: string }) => {
+        calls.push(project);
+        if (calls.filter((one) => one === project).length <= (busyTimes[project] ?? 0))
+          throw busy();
+        return { closed: 1 };
+      },
+    });
+    const fast = { tries: 3, waitMs: 1 };
+    expect(await closeProjectComputers(closing({ a: 2 }), "owner", ["a", "b"], fast)).toEqual([]);
+    expect(calls).toEqual(["a", "a", "a", "b"]);
+    calls.length = 0;
+    expect(await closeProjectComputers(closing({ a: 9 }), "owner", ["a", "b"], fast)).toEqual([
+      "a",
+    ]);
+    expect(calls).toEqual(["a", "a", "a", "b"]);
+    await expect(
+      closeProjectComputers(
+        { closeProject: () => Promise.reject(new Error("断线")) },
+        "owner",
+        ["a"],
+        fast,
+      ),
+    ).rejects.toThrow("断线");
   });
 });

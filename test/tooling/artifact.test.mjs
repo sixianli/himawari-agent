@@ -64,7 +64,6 @@ async function fixture() {
   const entrypoints = {
     himawari: "node_modules/@himawari-agent/admin-cli/dist/main.js",
     agentService: "node_modules/@himawari-agent/agent-service/dist/main.js",
-    executionWorker: "node_modules/@himawari-agent/execution-worker/dist/main.js",
   };
   const runtime = {
     schemaVersion: 1,
@@ -576,7 +575,6 @@ describe("same-artifact verification", () => {
     const roots = [
       "apps/admin-cli",
       "apps/agent-service",
-      "apps/execution-worker",
       "packages/application",
       "packages/calibration",
       "packages/domain",

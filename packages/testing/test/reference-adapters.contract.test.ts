@@ -24,7 +24,6 @@ import {
   payloadStorePortConformance,
   productStateRepositoryPortConformance,
   reliableEventPortConformance,
-  reliableEventSinkPortConformance,
   runtimeToolPortConformance,
   schedulerPortConformance,
   secretPortConformance,
@@ -52,7 +51,6 @@ productStateRepositoryPortConformance({
     };
   },
 });
-reliableEventSinkPortConformance({ create: () => createReferenceAdapterSet().eventSink });
 traceStorePortConformance({ create: () => createReferenceAdapterSet().trace });
 payloadStorePortConformance({ create: () => createReferenceAdapterSet().payload });
 auditLedgerPortConformance({ create: () => createReferenceAdapterSet().audit });

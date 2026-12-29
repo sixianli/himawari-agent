@@ -12,7 +12,6 @@ import type {
   PayloadStorePort,
   ProductStateRepositoryPort,
   ReliableEventPort,
-  ReliableEventSinkPort,
   RunCheckpointStore,
   RunPayloadArtifactPort,
   RuntimeEvent,
@@ -41,7 +40,6 @@ import {
   InMemoryMemoryPort,
   InMemoryPayloadStore,
   InMemoryProductStateRepository,
-  InMemoryReliableEventSink,
   InMemoryRunCheckpointStore,
   InMemoryRunPayloadArtifactStore,
   InMemoryScheduler,
@@ -74,7 +72,6 @@ export interface ReferenceAdapterSet {
   readonly runPayloadArtifacts: RunPayloadArtifactPort;
   readonly reliableEvents: ReliableEventPort;
   readonly productState: ProductStateRepositoryPort;
-  readonly eventSink: ReliableEventSinkPort;
   readonly trace: TraceStorePort;
   readonly payload: PayloadStorePort;
   readonly payloadProtector: DeterministicPayloadProtector;
@@ -115,7 +112,6 @@ export function createReferenceAdapterSet(
     runCheckpoints: new InMemoryRunCheckpointStore(),
     reliableEvents: productState,
     productState,
-    eventSink: new InMemoryReliableEventSink(failures),
     trace: new InMemoryTraceStore(failures),
     payload,
     runPayloadArtifacts,

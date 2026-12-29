@@ -15,7 +15,6 @@ import type {
   PayloadStorePort,
   ProductStateRepositoryPort,
   ReliableEventPort,
-  ReliableEventSinkPort,
   RuntimeEvent,
   RuntimeToolDescriptor,
   RuntimeToolExecutionResult,
@@ -290,38 +289,6 @@ export function productStateRepositoryPortConformance(
           );
         },
       );
-    });
-  });
-}
-
-export function reliableEventSinkPortConformance(
-  harness: PortConformanceHarness<ReliableEventSinkPort>,
-): void {
-  describe("ReliableEventSinkPort conformance", () => {
-    it("deduplicates redelivery by event identity", async () => {
-      await withPort(harness, async (port) => {
-        const event = {
-          id: "event-sink-conformance-01",
-          idempotencyKey: createIdempotencyKey("event-sink-command-01"),
-          topic: "run.accepted",
-          payloadRef: "payload-event-sink-conformance-01",
-          occurredAt: T0,
-          publishedAt: null,
-        } as const;
-
-        await expect(port.publish(event)).resolves.toEqual({
-          eventId: event.id,
-          outcome: "published",
-        });
-        await expect(port.publish(event)).resolves.toEqual({
-          eventId: event.id,
-          outcome: "duplicate",
-        });
-        await expectPortError(
-          () => port.publish({ ...event, payloadRef: "payload-different" }),
-          PORT_ERROR_CODES.CONFLICT,
-        );
-      });
     });
   });
 }
@@ -877,7 +844,6 @@ export function runtimeToolPortConformance(
     it("authorizes listed tools and deduplicates execution by Run and tool call", async () => {
       const descriptor = {
         capabilityRef: "restaurant-search",
-        capabilityHandleRef: null,
         name: "restaurant_search",
         description: "Search restaurants",
         parameters: { type: "object" },
@@ -895,7 +861,6 @@ export function runtimeToolPortConformance(
           runId: RUN_ID,
           toolCallId: "tool-call-01",
           capabilityRef: descriptor.capabilityRef,
-          capabilityHandleRef: descriptor.capabilityHandleRef,
           arguments: { query: "dinner" },
           dataClassification: "private" as const,
         };

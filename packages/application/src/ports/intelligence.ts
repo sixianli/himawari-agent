@@ -489,28 +489,24 @@ export interface RuntimeOwnerTellDescriptor {
   readonly definition: "owner-tell";
   readonly name: "user_tell";
   readonly capabilityRef: string;
-  readonly capabilityHandleRef: null;
 }
 
 export interface RuntimeToolSearchDescriptor {
   readonly definition: "tool-search";
   readonly name: "tool_search";
   readonly capabilityRef: string;
-  readonly capabilityHandleRef: null;
 }
 
 export interface RuntimeToolResultRecallDescriptor {
   readonly definition: "tool-result-recall";
   readonly name: "tool_result_get";
   readonly capabilityRef: string;
-  readonly capabilityHandleRef: null;
 }
 
 export interface RuntimeBuiltinCodingDescriptor {
   readonly definition: "builtin-coding";
   readonly name: "read" | "write" | "edit" | "bash" | "find" | "grep" | "ls";
   readonly capabilityRef: string;
-  readonly capabilityHandleRef: null;
   readonly executionMode?: "parallel";
 }
 
@@ -518,13 +514,11 @@ export interface RuntimeBuiltinReadDescriptor {
   readonly definition: "builtin-read";
   readonly name: "read";
   readonly capabilityRef: string;
-  readonly capabilityHandleRef: null;
 }
 
 export interface RuntimeCustomToolDescriptor {
   readonly definition?: never;
   readonly capabilityRef: string;
-  readonly capabilityHandleRef: null;
   readonly name: string;
   readonly description: string;
   readonly promptGuidelines?: readonly string[];
@@ -554,7 +548,6 @@ export interface RuntimeToolInvocation {
   readonly runId: RunId;
   readonly toolCallId: string;
   readonly capabilityRef: string;
-  readonly capabilityHandleRef: null;
   readonly arguments: JsonObject;
   readonly actionReason?: string;
   readonly dataClassification: DataClassification;

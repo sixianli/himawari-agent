@@ -51,7 +51,6 @@ const request = {
 } as unknown as RuntimeRequest;
 const descriptor: RuntimeToolDescriptor = {
   capabilityRef: "search",
-  capabilityHandleRef: null,
   name: "search",
   description: "Search approved fixtures",
   parameters: { type: "object", properties: {} },

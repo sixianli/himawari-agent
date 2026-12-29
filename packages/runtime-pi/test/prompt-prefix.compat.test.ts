@@ -81,9 +81,11 @@ afterEach(async () => {
 });
 
 type Reply =
-  | { readonly text: string; readonly cut?: true }
+  | { readonly text: string; readonly cut?: true; readonly unsignedThinking?: string }
   | {
       readonly cut?: true;
+      readonly unsignedThinking?: string;
+      readonly said?: string;
       readonly tool: string;
       readonly input: string;
       readonly also?: readonly { readonly tool: string; readonly input: string }[];
@@ -100,32 +102,34 @@ function messagesStream(index: number, answer: Exclude<Reply, { status: number }
   const event = (type: string, data: Record<string, unknown>) =>
     `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
   const calls = "tool" in answer ? [answer, ...(answer.also ?? [])] : [];
-  const blocks =
-    "tool" in answer
-      ? calls.flatMap(({ tool, input }, at) => [
-          event("content_block_start", {
-            index: at,
-            content_block: {
-              type: "tool_use",
-              id: at === 0 ? `toolu_${index}` : `toolu_${index}_${at}`,
-              name: tool,
-              input: {},
-            },
-          }),
-          event("content_block_delta", {
-            index: at,
-            delta: { type: "input_json_delta", partial_json: input },
-          }),
-          event("content_block_stop", { index: at }),
-        ])
+  const said = "tool" in answer ? answer.said : answer.text;
+  const contents = [
+    ...(answer.unsignedThinking === undefined
+      ? []
       : [
-          event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
-          event("content_block_delta", {
-            index: 0,
-            delta: { type: "text_delta", text: answer.text },
-          }),
-          event("content_block_stop", { index: 0 }),
-        ];
+          {
+            block: { type: "thinking", thinking: "", signature: "" },
+            delta: { type: "thinking_delta", thinking: answer.unsignedThinking },
+          },
+        ]),
+    ...(said === undefined
+      ? []
+      : [{ block: { type: "text", text: "" }, delta: { type: "text_delta", text: said } }]),
+    ...calls.map(({ tool, input }, at) => ({
+      block: {
+        type: "tool_use",
+        id: at === 0 ? `toolu_${index}` : `toolu_${index}_${at}`,
+        name: tool,
+        input: {},
+      },
+      delta: { type: "input_json_delta", partial_json: input },
+    })),
+  ];
+  const blocks = contents.flatMap(({ block, delta }, at) => [
+    event("content_block_start", { index: at, content_block: block }),
+    event("content_block_delta", { index: at, delta }),
+    event("content_block_stop", { index: at }),
+  ]);
   return [
     event("message_start", {
       message: {
@@ -299,7 +303,6 @@ class SearchTools implements RuntimeToolPort {
     return [
       {
         capabilityRef: "web-search",
-        capabilityHandleRef: null,
         name: "web_search",
         description: "Search the web",
         parameters: {
@@ -311,7 +314,6 @@ class SearchTools implements RuntimeToolPort {
       },
       {
         capabilityRef: "reminder.set",
-        capabilityHandleRef: null,
         name: "reminder_create",
         description: "Set a reminder for the owner",
         parameters: {
@@ -350,7 +352,6 @@ class PerceptionTools extends SearchTools {
       ...(await super.listAuthorized()),
       {
         capabilityRef: "device.action",
-        capabilityHandleRef: null,
         name: "device_action",
         description: "Do one thing on the owner's device",
         parameters: {
@@ -362,7 +363,6 @@ class PerceptionTools extends SearchTools {
       },
       {
         capabilityRef: "perception.read",
-        capabilityHandleRef: null,
         name: "perception_read",
         description: "Read what the owner's devices recorded",
         parameters: {
@@ -666,6 +666,56 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(bodies[1]).toContain("明天是否需要带伞");
     expect(bodies[1]).toContain("主人住在东京都北区");
     expect(bodies[2]).toContain("2026-11-02T09:50:00+09:00");
+  });
+
+  it("[THINKING-REPLAY] sends an unsigned model's earlier thinking back as thinking, never as something it said", async () => {
+    const thinking = "用户想知道要不要带伞，先查天气再回答。";
+    const said = "我先查一下明天的天气。";
+    const { bodies, requestsPerTurn } = await conversation(
+      THREE_TURNS,
+      (index) =>
+        index === 0
+          ? {
+              unsignedThinking: thinking,
+              said,
+              tool: "web_search",
+              input: JSON.stringify({ query: "明天天气" }),
+            }
+          : { unsignedThinking: `${thinking}${index}`, text: `回答${index}` },
+      undefined,
+      undefined,
+      true,
+      "anthropic-messages",
+    );
+    expect(requestsPerTurn).toEqual([2, 1, 1]);
+    const replies = (
+      JSON.parse(bodies.at(-1) as string).messages as {
+        readonly role: string;
+        readonly content: readonly Record<string, unknown>[];
+      }[]
+    ).filter(({ role }) => role === "assistant");
+    expect(
+      replies.map(({ content }) =>
+        content.map(({ type, text, thinking: thought, signature }) =>
+          type === "thinking" ? [type, thought, signature] : [type, text],
+        ),
+      ),
+    ).toEqual([
+      [
+        ["thinking", thinking, ""],
+        ["text", said],
+        ["tool_use", undefined],
+      ],
+      [
+        ["thinking", `${thinking}1`, ""],
+        ["text", "回答1"],
+      ],
+      [
+        ["thinking", `${thinking}2`, ""],
+        ["text", "回答2"],
+      ],
+    ]);
+    expect(findConversationBreak(bodies)).toBeNull();
   });
 
   it("[MEMORY-DATE] writes each memory's date after it in the configured time zone and keeps later turns append-only", async () => {
@@ -1889,7 +1939,6 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         reminder,
         {
           capabilityRef: "calendar.read",
-          capabilityHandleRef: null,
           name: "calendar_read",
           description: "读主人的日历。查某天有什么安排时用。",
           parameters: {
@@ -1903,7 +1952,6 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
           definition: "tool-search",
           name: "tool_search",
           capabilityRef: "context.tool_search",
-          capabilityHandleRef: null,
         } as RuntimeToolDescriptor,
       ];
     }
@@ -2248,7 +2296,6 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
           ...(await super.listAuthorized()),
           {
             capabilityRef: "subthread.hand_back",
-            capabilityHandleRef: null,
             name: "hand_back",
             description: "把结果交回主对话。事情做完时用。",
             parameters: {
@@ -2763,7 +2810,6 @@ class PageTools extends SearchTools {
         definition: "tool-result-recall",
         name: "tool_result_get",
         capabilityRef: "context.tool_result_get",
-        capabilityHandleRef: null,
       },
     ];
   }
