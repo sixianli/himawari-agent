@@ -986,7 +986,7 @@ describe("[ADR-0386] 改动有没有让它变差", () => {
           model,
         });
     };
-    const before = "claude-2/claude-sonnet-5-5";
+    const before = "claude-2/before-model";
     const after = "opencode-go/deepseek-v4.1-flash";
     const group = "group/himawari-main";
     for (const date of ["15", "16", "17"]) day(date, 3, [before, before]);
@@ -997,7 +997,7 @@ describe("[ADR-0386] 改动有没有让它变差", () => {
       judgement: "bad",
       title: "12 月 18 日起，不用工具的轮次变慢了",
       detail:
-        "10 秒内开口从 100%（24 轮）变成 0%（36 轮）。那天主对话的模型从 claude-sonnet-5-5 换成了 deepseek-v4.1-flash，另外上线 1 次",
+        "10 秒内开口从 100%（24 轮）变成 0%（36 轮）。那天主对话的模型从 before-model 换成了 deepseek-v4.1-flash，另外上线 1 次",
     });
   });
 
@@ -1008,7 +1008,7 @@ describe("[ADR-0386] 改动有没有让它变差", () => {
         from: `2026-12-${date}T01:00:00.000Z`,
         firstTextAfterSeconds: date < 18 ? 3 : 25,
         input: 1000,
-        model: "claude-2/claude-sonnet-5-5",
+        model: "claude-2/before-model",
       });
     chats(scene, 1, {
       from: "2026-12-18T05:00:00.000Z",
