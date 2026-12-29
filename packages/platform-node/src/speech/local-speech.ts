@@ -5,6 +5,7 @@ import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import { setPriority } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { HUMAN_VOICE_FILE } from "./human-voice.js";
 import { SpeechError } from "./speech-error.js";
 import { SPEECH_MODEL_FILE, SPEECH_TOKENS_FILE } from "./sense-voice-model.js";
 import { SpeechEar } from "./speech-ear.js";
@@ -12,10 +13,16 @@ import type { SpeechReply, SpeechRequest } from "./speech-host.js";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
+export interface SpeechModelFile {
+  readonly sha256: string;
+  readonly bytes: number;
+  readonly url?: string;
+}
+
 export interface SpeechModelSource {
   readonly name: string;
   readonly baseUrl: string;
-  readonly files: Readonly<Record<string, { readonly sha256: string; readonly bytes: number }>>;
+  readonly files: Readonly<Record<string, SpeechModelFile>>;
 }
 
 export const SENSE_VOICE_SOURCE: SpeechModelSource = Object.freeze({
@@ -30,6 +37,11 @@ export const SENSE_VOICE_SOURCE: SpeechModelSource = Object.freeze({
     [SPEECH_TOKENS_FILE]: {
       sha256: "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
       bytes: 315_894,
+    },
+    [HUMAN_VOICE_FILE]: {
+      sha256: "90b026c95f054d59d7bf79387b0ed93c8950f35a4d8b741cd78d4bb23a7d2776",
+      bytes: 639_383,
+      url: "https://huggingface.co/onnx-community/silero-vad/resolve/e71cae966052b992a7eca6b17738916ce0eca4ec/onnx/model_int8.onnx",
     },
   },
 });
@@ -91,6 +103,10 @@ export class LocalSpeech {
     return new SpeechEar({
       directory: this.#directory,
       threads: SPEECH_THREADS,
+      humanVoice:
+        HUMAN_VOICE_FILE in this.#source.files
+          ? path.join(this.#directory, HUMAN_VOICE_FILE)
+          : null,
       prepare: () => this.#prepare(),
     });
   }
@@ -102,7 +118,7 @@ export class LocalSpeech {
       if (await matches(file, expected.sha256)) continue;
       const partial = `${file}.${randomUUID()}.partial`;
       try {
-        await this.#download(`${this.#source.baseUrl}/${name}`, partial, expected);
+        await this.#download(expected.url ?? `${this.#source.baseUrl}/${name}`, partial, expected);
         await rename(partial, file);
       } finally {
         await rm(partial, { force: true });

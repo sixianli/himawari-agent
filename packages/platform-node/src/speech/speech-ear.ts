@@ -9,6 +9,7 @@ const WRITE_MS = 10_000;
 export interface SpeechEarOptions {
   readonly directory: string;
   readonly threads: number;
+  readonly humanVoice: string | null;
   readonly prepare: () => Promise<void>;
 }
 
@@ -65,8 +66,8 @@ export class SpeechEar implements VoiceEar {
     child.on("message", (reply: SpeechEarReply) => this.#answered(reply));
     child.once("error", () => this.#gone(child, "SPEECH_HOST_EXITED"));
     child.once("close", () => this.#gone(child, "SPEECH_HOST_EXITED"));
-    const { directory, threads } = this.#options;
-    child.send({ directory, threads } satisfies SpeechEarRequest, () => undefined);
+    const { directory, threads, humanVoice } = this.#options;
+    child.send({ directory, threads, humanVoice } satisfies SpeechEarRequest, () => undefined);
     return child;
   }
 

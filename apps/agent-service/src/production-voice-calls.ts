@@ -104,6 +104,7 @@ export const VOICE_WALL_CLOCK: VoiceClock = {
 };
 
 const goneMicrophone = "gone-";
+const phoneHearing = "ready";
 
 function endedLine(reason: VoiceCallEndReason): DeviceVoiceCallLine {
   return {
@@ -259,6 +260,7 @@ export class ProductionVoiceCalls {
           });
         else if (frame.type === "condition") {
           microphoneGone = frame.microphone.startsWith(goneMicrophone);
+          call.phoneListens(frame.words === phoneHearing);
           this.#options.onPhoneCondition?.(live.place.callId, {
             microphone: frame.microphone,
             words: frame.words,

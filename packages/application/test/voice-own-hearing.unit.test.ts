@@ -22,6 +22,7 @@ function room(writes: (seconds: number, count: number) => string | Error) {
   let closed = 0;
   let speaking = 0;
   let now = 0;
+  let himawariSpeaks = false;
   const hearing = new VoiceOwnHearing({
     bytesPerMs: BYTES_PER_MS,
     pace: {
@@ -30,6 +31,7 @@ function room(writes: (seconds: number, count: number) => string | Error) {
       pauseMs: 500,
       againMs: 700,
       waitForPhoneMs: 1_500,
+      phoneMissesMs: 3_000,
       longestMs: 15_000,
       leadMs: 300,
       quietestSpeech: 0.003,
@@ -46,6 +48,7 @@ function room(writes: (seconds: number, count: number) => string | Error) {
         };
       },
     },
+    himawariSpeaks: () => himawariSpeaks,
     ear: {
       open: () => {
         opened += 1;
@@ -86,6 +89,9 @@ function room(writes: (seconds: number, count: number) => string | Error) {
     failures,
     written,
     hears,
+    himawari: (speaks: boolean) => {
+      himawariSpeaks = speaks;
+    },
     now: () => now,
     opened: () => opened,
     closed: () => closed,
@@ -142,6 +148,58 @@ describe("服务器自己听麦克风的声音", () => {
     expect(r.hearing.phoneHeard({ fromMs: 5_000, toMs: 5_900, text: "下一句", final: true })).toBe(
       true,
     );
+  });
+
+  it("手机的听写在工作、已经写出过字：它没写的一段，服务器写出什么都不算你说的", async () => {
+    const r = room(() => "Yeah.");
+    r.hearing.phoneListens(true);
+    r.hearing.phoneHeard({ fromMs: 0, toMs: 10, text: "喂", final: true });
+    await r.hears(1_000, 0.0005);
+    await r.hears(800, 0.05);
+    await r.hears(3_000, 0.0005);
+    expect(r.written).toHaveLength(1);
+    expect(r.pieces).toEqual([]);
+    expect(r.hearing.report).toMatchObject({ ownPieces: 0, withheldPieces: 1 });
+  });
+
+  it("手机说在听、却连着漏掉几句人话，服务器才接过来；手机又写出字就还给手机", async () => {
+    const r = room((_seconds, count) => `第${count}句`);
+    r.hearing.phoneListens(true);
+    r.hearing.phoneHeard({ fromMs: 0, toMs: 10, text: "喂", final: true });
+    await r.hears(1_000, 0.0005);
+    for (let said = 0; said < 2; said += 1) {
+      await r.hears(1_600, 0.05);
+      await r.hears(3_000, 0.0005);
+    }
+    expect(r.pieces).toMatchObject([{ text: "第2句", final: true }]);
+    const at = r.now();
+    r.hearing.phoneHeard({ fromMs: at - 200, toMs: at, text: "听得见了", final: true });
+    await r.hears(800, 0.05);
+    await r.hears(3_000, 0.0005);
+    expect(r.pieces).toHaveLength(1);
+  });
+
+  it("手机说在听、一个字都还没写过：等过手机才补，不抢先写半句", async () => {
+    const r = room(() => "你好");
+    r.hearing.phoneListens(true);
+    await r.hears(2_000, 0.05);
+    await r.hears(1_200, 0.0005);
+    expect(r.pieces).toEqual([]);
+    await r.hears(1_200, 0.0005);
+    expect(r.pieces).toMatchObject([{ text: "你好", final: true }]);
+  });
+
+  it("Himawari 自己在说话时漏回麦克风的声音，服务器不听也不写；它说完以后照常听", async () => {
+    const r = room(() => "我自己的话");
+    r.hearing.phoneListens(true);
+    r.himawari(true);
+    await r.hears(4_000, 0.05);
+    r.himawari(false);
+    await r.hears(3_000, 0.0005);
+    expect(r.written).toEqual([]);
+    await r.hears(800, 0.05);
+    await r.hears(3_000, 0.0005);
+    expect(r.pieces).toHaveLength(1);
   });
 
   it("没有声音、只有一直不变的底噪、写出来只有标点，都不算有人说话", async () => {
