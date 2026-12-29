@@ -36,4 +36,25 @@ final class MainWorkTests: XCTestCase {
         let work = MainWork(uptime: { 0 })
         XCTAssertEqual(work.totals.since(work.totals).label, "unmarked")
     }
+
+    @MainActor
+    func testALateFrameSaysWhetherTheMainThreadWorkedOrOnlyWaited() async throws {
+        var used = ProcessorTime(thread: 1, process: 5)
+        let work = MainWork(uptime: { 0 }, processor: { used })
+        let lastFrame = work.reading()
+
+        used = ProcessorTime(thread: 1.003, process: 5.09)
+        XCTAssertEqual(work.reading().since(lastFrame).label, "unmarked:cpu-3-of-90")
+
+        let next = work.reading()
+        work.note("page-view")
+        used = ProcessorTime(thread: 1.063, process: 5.15)
+        XCTAssertEqual(work.reading().since(next).label, "page-view:cpu-60-of-60")
+    }
+
+    @MainActor
+    func testWithoutAReadingTheProcessorIsNotMentioned() async throws {
+        let work = MainWork(uptime: { 0 }, processor: { nil })
+        XCTAssertEqual(work.reading().since(work.reading()).label, "unmarked")
+    }
 }
