@@ -217,7 +217,7 @@ struct BackgroundWorkSheet: View {
         NavigationStack {
             GroupedPage(L.text("background.title")) {
                 if store.ongoing(in: threadId).jobs.isEmpty {
-                    ContentUnavailableView(L.text("background.allDone"), systemImage: "checkmark")
+                    UnavailableState(L.text("background.allDone"), systemImage: "checkmark")
                         .listRowBackground(Color.clear)
                 }
                 OngoingJobSections(store: store, threadId: threadId, openApprovals: openApprovals, close: close)
@@ -640,6 +640,9 @@ public struct SubthreadPage: View {
                     Text(taskText(task))
                         .foregroundStyle(task.status == .completed ? Color.hmMuted : Color.hmText)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(taskText(task))
+                .accessibilityValue(taskState(task.status))
             }
         } header: {
             heading(L.text("background.plan"))
@@ -656,6 +659,14 @@ public struct SubthreadPage: View {
         case .pending:
             Circle().strokeBorder(Color.hmMuted, lineWidth: DesignTokens.IconSize.stroke)
                 .padding(DesignTokens.Chat.backgroundTagPaddingY)
+        }
+    }
+
+    private func taskState(_ status: BackgroundWork.TaskItem.Status) -> String {
+        switch status {
+        case .completed: L.text("background.tag.done")
+        case .inProgress: L.text("background.underWay")
+        case .pending: L.text("background.plan.pending")
         }
     }
 

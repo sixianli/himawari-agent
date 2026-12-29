@@ -17,6 +17,7 @@ const ALLOWED_TASKS_LINKS = [
   "NavigationLink(value: HerPage.Page.timers)",
   "NavigationLink(value: HerPage.Page.tasks)",
   "NavigationLink(value: HerPage.Page.doneActions)",
+  "NavigationLink(value: HerPage.Page.owed)",
 ];
 
 function enumBody(source, name) {

@@ -82,8 +82,12 @@ struct TimerDetailPage: View {
                     .foregroundStyle(Color.hmMuted)
             }
             if shown.count < words.count {
-                Button(M.timerMoreWords(words.count - shown.count)) { allWords = true }
-                    .font(.subheadline)
+                Button { allWords = true } label: {
+                    Text(M.timerMoreWords(words.count - shown.count))
+                        .font(.subheadline)
+                        .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
             }
         }
     }

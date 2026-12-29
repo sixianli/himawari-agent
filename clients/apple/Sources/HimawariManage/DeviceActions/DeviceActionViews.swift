@@ -797,6 +797,23 @@ public struct PermissionPrimerView: View {
     }
 
     private var content: some View {
+        ReadingPage(color: .hmPage) {
+            words
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
+                .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom) {
+            answer
+                .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
+                .padding(.vertical)
+                .background(.bar)
+                .pinnedBar("permission.answer")
+        }
+    }
+
+    private var words: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
             Text(L.format("permission.title", permission.name))
                 .hmType(DesignTokens.TypeScale.emptyTitle)
@@ -818,30 +835,30 @@ public struct PermissionPrimerView: View {
                     .hmType(DesignTokens.TypeScale.secondary)
                     .foregroundStyle(Color.hmMuted)
             }
-            Spacer(minLength: 0)
-            switch permission.status {
-            case .notDetermined:
-                Button(L.text("permission.continue"), action: ask)
-                    .prominentButton()
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
-            case .denied:
-                Button(L.text("permission.openSettings")) {
-                    if let url = URL(string: SystemSettings.appURL) { openURL(url) }
-                }
+        }
+    }
+
+    @ViewBuilder
+    private var answer: some View {
+        switch permission.status {
+        case .notDetermined:
+            Button(L.text("permission.continue"), action: ask)
                 .prominentButton()
                 .controlSize(.large)
                 .buttonSizing(.flexible)
-            default:
-                Button(L.text("common.done"), action: close)
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
+        case .denied:
+            Button(L.text("permission.openSettings")) {
+                if let url = URL(string: SystemSettings.appURL) { openURL(url) }
             }
+            .prominentButton()
+            .controlSize(.large)
+            .buttonSizing(.flexible)
+        default:
+            Button(L.text("common.done"), action: close)
+                .buttonStyle(.glass)
+                .controlSize(.large)
+                .buttonSizing(.flexible)
         }
-        .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
-        .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
-        .pageBackground()
     }
 }
 

@@ -1,6 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import {
   type FinishedStep,
@@ -10,19 +9,14 @@ import {
   STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
   stepResultsPrompt,
 } from "../../apps/agent-service/src/production-step-results.ts";
-import {
-  budgetedFetch,
-  createEvalBudget,
-  type EvalPrice,
-  unlessOverBudget,
-} from "./eval-budget.mjs";
+import { unlessOverBudget } from "./eval-budget.mjs";
+import { measuredQuestion, sittingOf } from "./exam-sitting.ts";
+import { openExaminee } from "./examinee.ts";
+import { oneLine, QUESTION_REASON_LIMIT, questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const ONLY = process.env["EVAL_ONLY"]?.split(",");
-const BASE = "https://opencode.ai/inference/go/v1";
-const MODEL = process.env["EVAL_MODEL"] ?? "";
-const API_KEY = process.env["EVAL_JUDGE_API_KEY"]?.trim() || "proxy-injected";
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/step-results";
 const SAID_WELL_AT_LEAST = 0.9;
 
@@ -79,49 +73,35 @@ function marked(step: Step, answer: { title: string | null; result: string | nul
 
 describe.skipIf(!(CAP_USD > 0))("step results live eval", () => {
   it("每一步的结果说得对、听得懂；数字都有出处；看不出原因的不编", async () => {
-    setGlobalDispatcher(new EnvHttpProxyAgent());
-    const price = JSON.parse(process.env["EVAL_MODEL_COST"] ?? "null") as EvalPrice;
-    const budget = createEvalBudget({ capUsd: CAP_USD, price });
-    const outcomes: { id: string; ms: number; trials: (Outcome & { ok: boolean })[] }[] = [];
+    const examinee = await openExaminee({ capUsd: CAP_USD });
+    const { budget } = examinee;
+    const outcomes: {
+      id: string;
+      round: string;
+      ms: number;
+      usd: number;
+      trials: (Outcome & { ok: boolean })[];
+    }[] = [];
     const errors: string[] = [];
     for (let run = 1; run <= RUNS; run += 1)
       for (const round of rounds.filter(({ id }) => !ONLY || ONLY.includes(id))) {
-        const started = performance.now();
         try {
-          const response = await budgetedFetch(budget, `${BASE}/chat/completions`, {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              authorization: `Bearer ${API_KEY}`,
-              "x-opencode-session": "himawari-step-results-eval",
-            },
-            body: JSON.stringify({
-              model: MODEL,
-              max_tokens: 128 + round.steps.length * STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
-              reasoning_effort: "none",
-              messages: [
-                {
-                  role: "user",
-                  content: stepResultsPrompt(
-                    round.locale,
-                    round.steps.map((step) => ({ ...step, itemId: step.id })),
-                  ),
-                },
-              ],
-            }),
-          });
-          const ms = Math.round(performance.now() - started);
-          const body = (await response.json()) as {
-            choices?: { message?: { content?: string } }[];
-          };
-          if (!response.ok) throw new Error(`EVAL_HTTP_${response.status}`);
+          const { text, ms, usd } = await examinee.ask(
+            stepResultsPrompt(
+              round.locale,
+              round.steps.map((step) => ({ ...step, itemId: step.id })),
+            ),
+            1024 + round.steps.length * STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
+          );
           const written = parseStepResults(
-            body.choices?.[0]?.message?.content ?? "",
+            text,
             round.steps.map((_, index) => String(index + 1)),
           );
           outcomes.push({
             id: `${round.id}#${run}`,
+            round: round.id,
             ms,
+            usd,
             trials: round.steps.map((step, index) => {
               const outcome = marked(
                 step,
@@ -135,9 +115,11 @@ describe.skipIf(!(CAP_USD > 0))("step results live eval", () => {
           errors.push(`${round.id}#${run} ${(error as Error).message}`);
         }
       }
+    await examinee.close();
     const steps = outcomes.flatMap(({ trials }) => trials);
     const summary = {
-      model: MODEL,
+      model: examinee.model,
+      thinkingLevel: examinee.thinkingLevel,
       runs: RUNS,
       spentUsd: Number(budget.spentUsd.toFixed(4)),
       steps: steps.length,
@@ -153,6 +135,43 @@ describe.skipIf(!(CAP_USD > 0))("step results live eval", () => {
       `${JSON.stringify({ ...summary, sentences: steps.map(({ id, result }) => `${id}：${result}`), outcomes }, null, 2)}\n`,
     );
     console.log(JSON.stringify(summary, null, 2));
+    const answered = rounds
+      .map((round) => ({ round, trials: outcomes.filter((outcome) => outcome.round === round.id) }))
+      .filter(({ trials }) => trials.length === RUNS);
+    if (process.env["EVAL_RESULT"] && answered.length > 0)
+      writeFileSync(
+        process.env["EVAL_RESULT"],
+        `${JSON.stringify({
+          schema: RESULT_SCHEMA,
+          metric: {
+            name: "step-results.saidWellRate",
+            value: summary.saidWell / steps.length,
+            higherIsBetter: true,
+          },
+          questions: answered.map(({ round, trials }) => {
+            const missed = trials.flatMap((trial) => trial.trials.filter(({ ok }) => !ok));
+            return {
+              id: round.id,
+              sha256: questionSha256(round),
+              ok: missed.length === 0,
+              trials: RUNS,
+              passes: trials.filter((trial) => trial.trials.every(({ ok }) => ok)).length,
+              ...(missed.length > 0
+                ? {
+                    reason: oneLine(
+                      missed
+                        .map(({ id, wrong }) => `${id}：${wrong.join("、") || "没写出来"}`)
+                        .join("；"),
+                      QUESTION_REASON_LIMIT,
+                    ),
+                  }
+                : {}),
+              ...measuredQuestion(trials),
+            };
+          }),
+          ...sittingOf(examinee, rounds.length, budget.spentUsd),
+        })}\n`,
+      );
     expect(errors, "调用或解析出错").toEqual([]);
     expect(summary.saidWell / steps.length, "说对说明白的不够多").toBeGreaterThanOrEqual(
       SAID_WELL_AT_LEAST,

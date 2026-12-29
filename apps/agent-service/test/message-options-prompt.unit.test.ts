@@ -16,6 +16,11 @@ describe("[ADR-0421] a message offers at most three choices and one way to decli
     });
   });
 
+  it("puts what differs on the button and answers only what was asked", () => {
+    expect(description).toContain("让不同的那一处写在按钮上");
+    expect(description).toContain("选项只答回答里问的那一件");
+  });
+
   it("asks an open question in words instead of offering options", () => {
     expect(description).toContain(
       "答案是开放的（预算多少、哪天方便），或者一句话就问清了，就直接问，不给选项",

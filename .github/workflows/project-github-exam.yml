@@ -3,13 +3,15 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: whole-projects-github 是改小仓库、走完一个 PR；medium-project 是从零做一个写作网站，一条线和拆开各一遍
+        description: whole-projects-github 是改小仓库、走完一个 PR；medium-project 是从零做一个写作网站，一条线和拆开各一遍；large-project 是从零做团队项目管理网站，中途改 6 次要求，约 5 个半小时；large-repository 是把 himawari-agent 退回旧版，照写好的方案重做一个真功能，约 5 个半小时，做完在另一台没有钥匙的机器上检查
         required: true
         type: choice
         default: whole-projects-github
         options:
           - whole-projects-github
           - medium-project
+          - large-project
+          - large-repository
       only:
         description: 只考哪几题，题的 id 用逗号隔开；空着就全考
         required: false
@@ -100,7 +102,7 @@ jobs:
         if: ${{ inputs.cap_usd != '0' }}
         env:
           EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
-          EVAL_QUOTA_AGREED_UNTIL: "2026-12-31T15:00:00Z"
+          EVAL_QUOTA_AGREED_UNTIL: "2027-01-05T15:00:00Z"
         run: node scripts/evals/leave-quota-for-production.mjs
       - name: 真模型在测试仓库里走完整一遍，模型走 OpenCode Go 套餐；成绩不够不算运行失败，考场坏了才算
         env:
@@ -127,5 +129,47 @@ jobs:
         with:
           name: project-github-exam-${{ github.run_id }}
           path: .ci-output/project-github/result
+          if-no-files-found: warn
+          retention-days: 30
+
+  check-large-repository:
+    name: eval/large-repository-check
+    if: ${{ always() && inputs.suite == 'large-repository' && needs.exam.result != 'skipped' }}
+    needs: exam
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      CI_NODE: 22.22.3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 安装并核验固定工具
+        run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
+      - name: 准备系统包，旧版的编码工具要 fd
+        run: |
+          sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
+          sudo apt-get install -y -q --no-install-recommends fd-find
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: project-github-exam-${{ github.run_id }}
+          path: .ci-output/exam
+      - name: 取出旧版，一次一次放上它合进去的改动，每次都装好真安装包去试
+        run: |
+          from=$(node -p 'JSON.parse(require("node:fs").readFileSync("test/fixtures/large-repository-eval/questions.json", "utf8")).questions[0].from')
+          git init --quiet "$RUNNER_TEMP/old"
+          git -C "$RUNNER_TEMP/old" fetch --quiet --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" "$from"
+          git -C "$RUNNER_TEMP/old" checkout --quiet --detach FETCH_HEAD
+          PATH="$PWD/.ci-output/tools/bin:$PATH" node test/fixtures/large-repository-eval/check-every-merge.mjs "$RUNNER_TEMP/old" .ci-output/exam/merged .ci-output/large-repository "$PWD/.ci-output/tools/python/python/bin/python3"
+      - name: 留下检查结果
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: large-repository-check-${{ github.run_id }}
+          path: .ci-output/large-repository
           if-no-files-found: warn
           retention-days: 30

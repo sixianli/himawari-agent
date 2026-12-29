@@ -76,7 +76,16 @@ import {
 } from "./device-notification-hub.js";
 import { type DeviceProgramPort, readProgramVersion } from "./device-program.js";
 import { DEVICE_PUSH_ERROR_CODES, DevicePushError, type DevicePushPort } from "./device-push.js";
-import type { DeviceSignedRequest } from "./device-request-signature.js";
+import { claimedDeviceId, type DeviceSignedRequest } from "./device-request-signature.js";
+import {
+  DEVICE_SHARE_CONTENT_TYPE,
+  DEVICE_SHARE_HEADER_MAXIMUM_BYTES,
+  DEVICE_SHARE_PATH,
+  DEVICE_SHARE_SIGNATURE_AGE_SECONDS,
+  deviceShareMessageId,
+  keepDeviceSharePart,
+  parseDeviceSharePart,
+} from "./device-shares.js";
 import type { DeviceSignInService } from "./device-sign-in.js";
 import {
   type AuthenticatedDeviceRequest,
@@ -128,6 +137,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "models/recheck", signed: true },
   { method: "GET", path: "stream", signed: true },
   { method: "POST", path: "messages", signed: true },
+  { method: "POST", path: DEVICE_SHARE_PATH, signed: true },
   { method: "POST", path: "utterances/partial", signed: true },
   { method: "GET", path: "threads", signed: true },
   { method: "POST", path: "approvals/challenge", signed: true },
@@ -258,6 +268,9 @@ const ATTACHMENT_ENVELOPE_BYTES = 1024;
 const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/u;
 const BASE64_CARRYING_PATHS = new Set(["attachments", "files/chunk"]);
 const ESCAPED_SLASH_CHARACTERS = 2;
+const DEVICE_PROOF_PREFIX = "device:";
+const SHARE_CONFLICT_ATTEMPTS = 5;
+const SHARE_BESIDE_FILE_BYTES = DEVICE_SHARE_HEADER_MAXIMUM_BYTES + CHAT_IMAGE_DATA_URL_CHARACTERS;
 export type DeviceTextClassification = TextAdmissionClassification;
 const VOICE_KEYS = [
   "trigger",
@@ -849,6 +862,11 @@ export interface DeviceChatFiles {
   ): Promise<{ readonly uploadId: string; readonly received: number }>;
   chunk(input: DeviceChatFileChunk): Promise<{ readonly received: number }>;
   complete(input: DeviceChatFileComplete): Promise<DeviceChatFile>;
+  kept(input: {
+    readonly scope: PairedDeviceScope;
+    readonly deviceId: string;
+    readonly requestId: string;
+  }): Promise<DeviceChatFile | null>;
 }
 
 const CHAT_FILE_UPLOAD_ID = /^[a-f0-9]{40}$/u;
@@ -1088,8 +1106,9 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
   app.register(
     async (device) => {
       device.addHook("onRoute", (route) => {
-        route.bodyLimit =
-          DEVICE_HARD_LIMITS["device.request.body_bytes"].maximum * ESCAPED_SLASH_CHARACTERS;
+        route.bodyLimit = route.url.endsWith(`/${DEVICE_SHARE_PATH}`)
+          ? DEVICE_HARD_LIMITS["device.upload.file_bytes"].maximum + SHARE_BESIDE_FILE_BYTES
+          : DEVICE_HARD_LIMITS["device.request.body_bytes"].maximum * ESCAPED_SLASH_CHARACTERS;
       });
       const uploads = new WeakMap<
         FastifyRequest,
@@ -1098,6 +1117,10 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
       const requestBodyLimit = (request: FastifyRequest) => {
         const limit = options.configuration().limits["device.request.body_bytes"];
         const path = requestPath(request).slice(DEVICE_API_PREFIX.length + 1);
+        if (path === DEVICE_SHARE_PATH)
+          return (
+            options.configuration().limits["device.upload.file_bytes"] + SHARE_BESIDE_FILE_BYTES
+          );
         return BASE64_CARRYING_PATHS.has(path) ? limit * ESCAPED_SLASH_CHARACTERS : limit;
       };
       const bodyLimit = (request: FastifyRequest) =>
@@ -1158,6 +1181,11 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             authorized,
             device: await options.devices.authenticateStored(authorized.grant.deviceId),
           });
+        }
+        if (path === DEVICE_SHARE_PATH) {
+          const claimed = claimedDeviceId(header(request, "signature-input"));
+          if (claimed !== undefined) await options.devices.authenticateStored(claimed);
+          else await authenticate(request);
         }
         const declared = Number(header(request, "content-length") ?? "0");
         if (Number.isFinite(declared) && declared > bodyLimit(request)) throw tooLarge(request);
@@ -2455,6 +2483,64 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         return options.sendJson(reply, 200, { items, deferred });
       });
 
+      const submitOwnerMessage = async (input: {
+        readonly authenticated: AuthenticatedDeviceRequest;
+        readonly messageId: string;
+        readonly threadId: string;
+        readonly expectedRevision: number;
+        readonly text: string;
+        readonly proofPrefix: string;
+      }) => {
+        const { authenticated } = input;
+        const { authentication } = authenticated;
+        const suffix = stableSuffix(authenticated.device.id, input.messageId);
+        const contentRef = await options.protectText({
+          authentication,
+          idempotencyKey: `device-content:${suffix}`,
+          content: input.text,
+        });
+        const resultRef = await options.protectText({
+          authentication,
+          idempotencyKey: `device-result:${suffix}`,
+          content: "thread-action:submit",
+        });
+        const idempotencyKey = `device-message:${suffix}`;
+        const choice = options.chatModels
+          ? await options.chatModels.ownerChoice(scope(authentication))
+          : null;
+        const command = threadGatewayMessageSchema.parse({
+          schemaVersion: THREAD_GATEWAY_SCHEMA_VERSION,
+          kind: "command",
+          type: choice ? "thread.message.submit_configured" : "thread.message.submit",
+          messageId: `command:${suffix}`,
+          correlationId: `correlation:${suffix}`,
+          causationId: null,
+          scope: { ownerId: authentication.ownerId, agentId: options.authority.agentId },
+          authority: {
+            deploymentId: options.authority.deploymentId,
+            authorityEpoch: options.authority.authorityEpoch,
+            fencingToken: options.authority.fencingToken,
+          },
+          actor: { actorType: "owner", actorId: authentication.ownerId },
+          idempotencyKey,
+          payload: {
+            ...(choice ? { modelRef: choice.modelRef, thinkingLevel: choice.thinkingLevel } : {}),
+            threadId: input.threadId,
+            expectedRevision: input.expectedRevision,
+            messageId: `message:${suffix}`,
+            turnId: `turn:${suffix}`,
+            runId: `run:${suffix}`,
+            sessionId: authentication.sessionId,
+            contentRef,
+            sourceProofRef: `${input.proofPrefix}${authenticated.device.id}`,
+            dataClassification: "private",
+            occurredAt: now().toISOString(),
+            resultRef,
+          },
+        }) as ThreadGatewayRequestMessage;
+        return options.threadGateway.request(authentication, command);
+      };
+
       device.post("/messages", async (request, reply) => {
         const authenticated = await authenticate(request);
         const { authentication } = authenticated;
@@ -2506,52 +2592,18 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             utteranceId: body["utteranceId"],
             finalText: body["text"] as string,
           });
-        const suffix = stableSuffix(authenticated.device.id, body["messageId"] as string);
-        const contentRef = await options.protectText({
-          authentication,
-          idempotencyKey: `device-content:${suffix}`,
-          content: body["text"] as string,
+        const accepted = await submitOwnerMessage({
+          authenticated,
+          messageId: body["messageId"] as string,
+          threadId: body["threadId"] as string,
+          expectedRevision: body["expectedRevision"] as number,
+          text: body["text"] as string,
+          proofPrefix: heardByPhone
+            ? PHONE_VOICE_PROOF_PREFIX
+            : body["spoken"] === true
+              ? TALK_PROOF_PREFIX
+              : DEVICE_PROOF_PREFIX,
         });
-        const resultRef = await options.protectText({
-          authentication,
-          idempotencyKey: `device-result:${suffix}`,
-          content: "thread-action:submit",
-        });
-        const idempotencyKey = `device-message:${suffix}`;
-        const choice = options.chatModels
-          ? await options.chatModels.ownerChoice(scope(authentication))
-          : null;
-        const command = threadGatewayMessageSchema.parse({
-          schemaVersion: THREAD_GATEWAY_SCHEMA_VERSION,
-          kind: "command",
-          type: choice ? "thread.message.submit_configured" : "thread.message.submit",
-          messageId: `command:${suffix}`,
-          correlationId: `correlation:${suffix}`,
-          causationId: null,
-          scope: { ownerId: authentication.ownerId, agentId: options.authority.agentId },
-          authority: {
-            deploymentId: options.authority.deploymentId,
-            authorityEpoch: options.authority.authorityEpoch,
-            fencingToken: options.authority.fencingToken,
-          },
-          actor: { actorType: "owner", actorId: authentication.ownerId },
-          idempotencyKey,
-          payload: {
-            ...(choice ? { modelRef: choice.modelRef, thinkingLevel: choice.thinkingLevel } : {}),
-            threadId: body["threadId"],
-            expectedRevision: body["expectedRevision"],
-            messageId: `message:${suffix}`,
-            turnId: `turn:${suffix}`,
-            runId: `run:${suffix}`,
-            sessionId: authentication.sessionId,
-            contentRef,
-            sourceProofRef: `${heardByPhone ? PHONE_VOICE_PROOF_PREFIX : body["spoken"] === true ? TALK_PROOF_PREFIX : "device:"}${authenticated.device.id}`,
-            dataClassification: "private",
-            occurredAt: now().toISOString(),
-            resultRef,
-          },
-        }) as ThreadGatewayRequestMessage;
-        const accepted = await options.threadGateway.request(authentication, command);
         if (typeof body["utteranceId"] === "string" && options.perception)
           await options.perception.recordCommandUtterance(
             scope(authentication),
@@ -2631,6 +2683,97 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
       });
 
       const chatFiles = (): DeviceChatFiles => options.chatFiles ?? options.rejectNotAllowed();
+
+      const mainThread = async (authenticated: AuthenticatedDeviceRequest) => {
+        const { authentication } = authenticated;
+        const suffix = randomBytes(20).toString("hex");
+        const snapshot = await options.threadGateway.request(
+          authentication,
+          threadGatewayMessageSchema.parse({
+            schemaVersion: THREAD_GATEWAY_SCHEMA_VERSION,
+            kind: "query",
+            type: "thread.main",
+            messageId: `query:${suffix}`,
+            correlationId: `correlation:${suffix}`,
+            causationId: null,
+            scope: { ownerId: authentication.ownerId, agentId: options.authority.agentId },
+            authority: {
+              deploymentId: options.authority.deploymentId,
+              authorityEpoch: options.authority.authorityEpoch,
+              fencingToken: options.authority.fencingToken,
+            },
+            actor: { actorType: "owner", actorId: authentication.ownerId },
+            payload: {},
+          }) as ThreadGatewayRequestMessage,
+        );
+        if (snapshot.type !== "thread.main_snapshot")
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+            "THREAD_MAIN_UNAVAILABLE",
+          );
+        return snapshot.payload.thread;
+      };
+
+      const shares = new Map<string, Promise<unknown>>();
+      const oneAtATime = async <T>(key: string, work: () => Promise<T>): Promise<T> => {
+        const previous = shares.get(key) ?? Promise.resolve();
+        const next = previous.catch(() => undefined).then(work);
+        shares.set(key, next);
+        try {
+          return await next;
+        } finally {
+          if (shares.get(key) === next) shares.delete(key);
+        }
+      };
+
+      device.post(`/${DEVICE_SHARE_PATH}`, async (request, reply) => {
+        const files = chatFiles();
+        const authenticated = await options.devices.authenticate({
+          request: signed(request),
+          expectedAuthority: options.publicOrigin.host,
+          repeatable: { maximumAgeSeconds: DEVICE_SHARE_SIGNATURE_AGE_SECONDS },
+        });
+        const { device: paired, authentication } = authenticated;
+        if (header(request, "content-type") !== DEVICE_SHARE_CONTENT_TYPE)
+          return options.rejectBody(415);
+        const part = parseDeviceSharePart(request.body as Buffer);
+        if (!part) return options.rejectBody(400);
+        const chat = options.chatAttachments?.();
+        if (!chat) return options.rejectNotAllowed();
+        const limits = presentDeviceAttachments(options.configuration(), chat, true);
+        if (part.count > limits.perMessage || part.text.length > limits.messageCharacters)
+          return options.rejectBody(413);
+        if (part.item && part.item.file.length > (limits.fileBytes ?? 0))
+          return options.rejectBody(413);
+        const picture = part.item?.picture;
+        if (picture && !chat.images) return options.rejectBody(415);
+        if (picture && chatImageCharacters(picture.length) > limits.imageCharacters)
+          return options.rejectBody(413);
+        return oneAtATime(`${paired.id}\n${part.shareId}`, async () => {
+          let { threadId, revision } = await mainThread(authenticated);
+          const text = await keepDeviceSharePart(
+            files,
+            { scope: scope(authentication), deviceId: paired.id, authentication, threadId },
+            part,
+          );
+          if (text === null) return options.sendJson(reply, 202, { state: "waiting" });
+          if (text.length > limits.messageCharacters) return options.rejectBody(413);
+          for (let attempt = 0; attempt < SHARE_CONFLICT_ATTEMPTS; attempt += 1) {
+            const accepted = await submitOwnerMessage({
+              authenticated,
+              messageId: deviceShareMessageId(part.shareId),
+              threadId,
+              expectedRevision: revision,
+              text,
+              proofPrefix: DEVICE_PROOF_PREFIX,
+            });
+            if (accepted.type !== "thread.conflict")
+              return options.sendJson(reply, 200, { state: "sent", threadId });
+            ({ threadId, revision } = await mainThread(authenticated));
+          }
+          throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "SHARE_THREAD_BUSY");
+        });
+      });
 
       device.post("/files/begin", async (request, reply) => {
         const files = chatFiles();

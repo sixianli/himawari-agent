@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  ExecutionLiveFeed,
   ProductThreadGatewayAdapter,
   ThreadCommandService,
   ThreadDeletionCoordinationService,
@@ -204,6 +205,15 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
         payloadRef: await put(payload),
       });
     };
+    const startThinking = (runId: RunId) =>
+      record(runId, "runtime.message", {
+        role: "assistant",
+        phase: "updated",
+        progress: {
+          timestamp: Date.parse(clock.now()),
+          thinkingBoundary: { phase: "started", contentIndex: 0 },
+        },
+      });
     const startStep = async (runId: RunId, id: string, toolName: string, activity: string) => {
       const args = { activity, url: "https://example.com" };
       const payloadRef = await put({
@@ -224,6 +234,7 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
         },
       });
     const reads: string[] = [];
+    const live = new ExecutionLiveFeed(() => clock.now());
     const projection = () =>
       new ThreadExecutionProjection({
         threads,
@@ -236,6 +247,7 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
         } as typeof trace,
         payloads: () => payloads,
         protector,
+        live,
       });
     const gateway = (
       execution: ThreadExecutionProjection,
@@ -304,6 +316,7 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
       claim,
       setStatus,
       record,
+      startThinking,
       startStep,
       endStep,
       progressOf,
@@ -312,6 +325,7 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
       authentication,
       envelope,
       reads,
+      live,
     };
   }
 
@@ -464,6 +478,31 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
     await f.endStep(job.runId, "call-2", "web_fetch", true);
     await f.startStep(job.runId, "call-3", "web_fetch", "查第二家的价格");
     expect(await doing()).toMatchObject({ text: "查第二家的价格", again: false });
+  });
+
+  it("[ADR-0426] says what it is thinking about once that is known, tells a watching App, and REVERSE: a step in progress and the plain line stay as they are", async () => {
+    const f = await chat();
+    const job = await f.ask("去京都怎么走");
+    await f.claim(job.runId);
+    const doing = async () => {
+      const { line } = await f.progressOf(job.runId);
+      return line.kind === "working" ? line.doing : null;
+    };
+    const say = (words: string | null) =>
+      f.live.thought({ threadId: f.threadId, runId: job.runId, words });
+    say("在比较三条去京都的路线");
+    expect(await doing()).toMatchObject({ activity: "preparing", text: null });
+    say(null);
+    await f.startThinking(job.runId);
+    expect(await doing()).toMatchObject({ activity: "thinking", text: null });
+    say("在比较三条去京都的路线");
+    expect(await doing()).toMatchObject({ activity: "thinking", text: "在比较三条去京都的路线" });
+    await f.startStep(job.runId, "call-1", "web_fetch", "查时刻表");
+    expect(await doing()).toMatchObject({ text: "查时刻表" });
+    await f.endStep(job.runId, "call-1", "web_fetch", true);
+    await f.startThinking(job.runId);
+    say(null);
+    expect(await doing()).toMatchObject({ activity: "thinking", text: null });
   });
 
   it("says a step runs on the owner's Mac, and REVERSE: not when it runs on Himawari's own computer", async () => {

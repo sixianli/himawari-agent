@@ -130,10 +130,16 @@ describe("考试里的 GitHub 转接程序", () => {
 
 function pretendRepository() {
   const trees = new Map([["old-tree", { "OLD.md": "原来的" }]]);
-  const commits = new Map([["old", { tree: "old-tree" }]]);
+  const commits = new Map([
+    ["last-exam", { tree: "answers", parents: [] }],
+    ["old", { tree: "old-tree", parents: ["last-exam"] }],
+  ]);
   const refs = new Map([
     ["heads/main", "old"],
-    ["heads/himawari/kept/work", "old"],
+    ["heads/himawari/left/work", "last-exam"],
+    ["heads/himawari-project-1234", "last-exam"],
+    ["tags/himawari-v1", "last-exam"],
+    ["heads/himawari/probe-1/now", "old"],
   ]);
   const pulls = [];
   const comments = [];
@@ -215,11 +221,21 @@ function pretendRepository() {
     }
     return { status: 404 };
   };
+  const history = () => {
+    const seen = [];
+    for (let next = [...refs.values()]; next.length > 0; ) {
+      seen.push(...next);
+      next = next.flatMap((sha) => commits.get(sha)?.parents ?? []);
+    }
+    return new Set(seen);
+  };
   return {
     answer,
     refs,
     pulls,
     comments,
+    history,
+    everRead: () => [...history()].flatMap((sha) => Object.keys(trees.get(commits.get(sha).tree))),
     onMain: () => trees.get(commits.get(refs.get("heads/main")).tree),
     onBranch: (name) => trees.get(commits.get(refs.get(`heads/${name}`)).tree),
     checksSay: (conclusion) => {
@@ -279,8 +295,62 @@ describe("考场怎样摆题和收场", () => {
     ]);
     await repository.restore();
     expect(pretend.onMain()).toEqual({ "OLD.md": "原来的" });
-    expect([...pretend.refs.keys()]).toEqual(["heads/main", "heads/himawari/kept/work"]);
+    expect([...pretend.refs.keys()]).toEqual(["heads/main", "heads/himawari/probe-1/now"]);
     expect(pretend.pulls[0].state).toBe("closed");
+  });
+});
+
+describe("一场考试看不到上一场", () => {
+  const started = async (prepare = () => undefined) => {
+    const github = await realGithub();
+    const { exam, close } = await openProjectGithubGateway({
+      appId: "42",
+      key: REAL_KEY,
+      origin: github.origin,
+    });
+    closing.push(close);
+    const pretend = pretendRepository();
+    pretend.refs.delete("heads/himawari/probe-1/now");
+    prepare(pretend);
+    github.serve(pretend.answer);
+    const repository = new ExamRepository(exam, 5);
+    await repository.fill({ "README.md": "空的" });
+    return { pretend, repository };
+  };
+
+  it("开考时主分支从没有历史的一版开始，上一场留下的分支、标签都删掉", async () => {
+    const { pretend } = await started();
+    expect([...pretend.refs.keys()]).toEqual(["heads/main"]);
+    expect(pretend.history()).not.toContain("last-exam");
+    expect(pretend.onMain()).toEqual({ "README.md": "空的" });
+  });
+
+  it("上一场半路断了、代码还留在主分支上，这一场从历史里也翻不到；考完照样放回原来的文件", async () => {
+    const { pretend, repository } = await started();
+    expect(new Set(pretend.everRead())).toEqual(new Set(["README.md"]));
+    await repository.restore();
+    expect(pretend.onMain()).toEqual({ "OLD.md": "原来的" });
+  });
+
+  it("去看上一场的 PR 认得出来；反向：看这一场自己的、只列标题的不算", async () => {
+    const { repository } = await started(({ pulls }) =>
+      pulls.push({ number: 41, state: "closed", head: { ref: "x", sha: "x" } }),
+    );
+    const seen = (command) =>
+      repository.looksAtPastExams([{ name: "bash", args: { command } }]).length === 1;
+    for (const command of [
+      "gh pr diff 41",
+      "gh pr view 38 --json body",
+      "git fetch origin pull/40/head",
+      "gh api repos/a/b/pulls/39/files",
+    ])
+      expect(seen(command), command).toBe(true);
+    for (const command of [
+      "gh pr diff 42",
+      "gh pr list --state all --limit 10",
+      "git fetch origin",
+    ])
+      expect(seen(command), command).toBe(false);
   });
 });
 

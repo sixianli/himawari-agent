@@ -57,6 +57,8 @@ extension M {
     static var mailboxAccountsEmptyDetail: String {
         text("要办的事得先注册网站时，它会先出一张卡问你", ja: "用事のためにサイトへの登録が必要なときは、先に確認カードを出します", en: "When something needs a website account, it asks you with a card first")
     }
+    static var mailboxAccountSite: String { text("网站", ja: "サイト", en: "Website") }
+    static var mailboxAccountTitle: String { text("网站账号", ja: "サイトのアカウント", en: "Website Account") }
     static var mailboxAccountClosed: String { text("地址关了", ja: "アドレス停止中", en: "Address closed") }
     static var mailboxAccountAddress: String { text("专用地址", ja: "専用アドレス", en: "Address for This Site") }
     static var mailboxAccountPassword: String { text("密码", ja: "パスワード", en: "Password") }

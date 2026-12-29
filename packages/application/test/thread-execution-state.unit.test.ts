@@ -688,29 +688,32 @@ describe("streamed tool call progress", () => {
   );
 
   it.each([
-    ["updated", "没有要", ""],
-    ["ended", "没有要补的。", ""],
-    ["updated", "没有要带的东西", "没有要带的东西"],
-    ["ended", "没有要", "没有要"],
-  ])("[ADR-0365-D1] 还在写“没有要补的”时，进度里也不漏字：%s %s", async (phase, words, told) => {
-    const records = await recordsOfOneMessage(
-      new Map<string, unknown>([
-        ["outer", { phase, role: "assistant", payloadRef: "message" }],
-        [
-          "message",
-          {
-            role: "assistant",
-            model: "fixture",
-            timestamp: 1,
-            stopReason: "stop",
-            content: [{ type: "text", text: words }],
-          },
-        ],
-      ]),
-    );
-    const shown = records.filter(({ kind }) => kind === "message").map(({ text }) => text);
-    expect(shown.join("")).toBe(told);
-  });
+    ["updated", [], "无需补充。"],
+    ["updated", [{ type: "toolCall", id: "skip", name: "reply_skip", arguments: {} }], ""],
+    ["ended", [{ type: "toolCall", id: "skip", name: "reply_skip", arguments: {} }], ""],
+  ])(
+    "[I-261229-zavg] 和 reply_skip 写在一起的字不显示，也不列成一步：%s %j",
+    async (phase, calls, told) => {
+      const records = await recordsOfOneMessage(
+        new Map<string, unknown>([
+          ["outer", { phase, role: "assistant", payloadRef: "message" }],
+          [
+            "message",
+            {
+              role: "assistant",
+              model: "fixture",
+              timestamp: 1,
+              stopReason: calls.length > 0 ? "toolUse" : "stop",
+              content: [{ type: "text", text: "无需补充。" }, ...calls],
+            },
+          ],
+        ]),
+      );
+      const shown = records.filter(({ kind }) => kind === "message").map(({ text }) => text);
+      expect(shown.join("")).toBe(told);
+      expect(records.filter(({ kind }) => kind === "tool")).toEqual([]);
+    },
+  );
 
   it("keeps the model phase while the file arguments are still streaming and turns to preparing once the message ends", () => {
     const streaming = [

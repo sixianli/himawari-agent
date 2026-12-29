@@ -9,8 +9,8 @@
 "sheet.sendUrl" = "Give just the address";
 "sheet.send" = "Give it";
 "sheet.sending" = "Giving";
-"outcome.answered" = "Sent. Himawari will reply in the conversation";
-"outcome.queued" = "Not connected. It will be sent once you are back online";
+"outcome.answered" = "Handed over. Himawari will reply in the conversation";
+"notice.title" = "Not sent to Himawari";
 "outcome.off.share" = "“Share to Himawari” is off";
 "outcome.off.safari" = "“This page in Safari” is off";
 "outcome.off.button" = "Turn on";

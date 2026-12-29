@@ -369,6 +369,36 @@ describe("合进 main 就上线：只认内容一模一样、通过了 CI 的合
     });
   });
 
+  it("[I-261230-rkn0] 上线后剩下的磁盘开不了项目电脑，另一个作业报红，但不算上线失败", () => {
+    const { deploy, room } = workflow.jobs;
+    const step = deploy.steps.find((candidate) => candidate.id === "deploy");
+    const bin = mkdtempSync(path.join(os.tmpdir(), "deploy-room-"));
+    directories.push(bin);
+    const answered = (line) => {
+      writeFileSync(path.join(bin, "ssh"), `#!/bin/bash\necho "${line}"\n`, { mode: 0o755 });
+      writeFileSync(path.join(bin, "output"), "");
+      const child = spawnSync("bash", ["-eo", "pipefail", "-c", step.run], {
+        cwd: bin,
+        encoding: "utf8",
+        env: {
+          PATH: `${bin}:${process.env.PATH}`,
+          GITHUB_OUTPUT: path.join(bin, "output"),
+          COMMIT: "a".repeat(40),
+          PROD_HOST: "198.51.100.9",
+        },
+      });
+      expect(child.status, child.stderr).toBe(0);
+      return readFileSync(path.join(bin, "output"), "utf8");
+    };
+    expect(answered("CI_DEPLOY_ROOM_LOW free=1 wanted=2: x")).toBe("serving=true\nroom=low\n");
+    expect(answered("CI_DEPLOY_ROOM_ENOUGH free=3 wanted=2")).toBe("serving=true\n");
+    expect(deploy.outputs.room).toContain("steps.deploy.outputs.room");
+    expect(room.needs).toBe("deploy");
+    expect(room.if).toContain("needs.deploy.outputs.room == 'low'");
+    expect(room.name).not.toBe(deploy.name);
+    expect(spawnSync("bash", ["-c", room.steps[0].run]).status).toBe(1);
+  });
+
   it("同一时间只排一个待上线的运行，新的替换旧的，正在跑的不取消", () => {
     expect(workflow.concurrency).toEqual({
       group: "deploy-production",

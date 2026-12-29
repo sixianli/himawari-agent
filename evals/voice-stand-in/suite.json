@@ -8,7 +8,8 @@
   "questions": [
     "test/fixtures/voice-turn-eval/dataset.json",
     "test/fixtures/voice-turn-eval/what-you-meant.json",
-    "test/fixtures/voice-stand-in-eval/unclear-words.json"
+    "test/fixtures/voice-stand-in-eval/unclear-words.json",
+    "test/fixtures/voice-claims-eval/dataset.json"
   ],
   "watch": [
     "packages/application/src/services/voice-stand-in.ts",
@@ -18,7 +19,7 @@
     "scripts/evals/judge-under-test.ts",
     "scripts/evals/voice-stand-in-live.eval.ts"
   ],
-  "prompts": ["voice.stand-in"],
+  "prompts": ["voice.stand-in", "voice.claims-question"],
   "weekly": false,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/voice-stand-in-live.eval.ts",
