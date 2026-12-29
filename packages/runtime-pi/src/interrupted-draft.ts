@@ -6,6 +6,7 @@ import {
   DRAFT_KEPT,
   DRAFT_THOUGHT,
   renderPrompt,
+  THINKING_STOPPED,
 } from "@himawari-agent/prompt-catalog";
 
 const THOUGHT_CHARACTERS = 24_000;
@@ -30,6 +31,10 @@ export function draftNote(draft: InterruptedDraft): string | null {
     ),
   ].join("");
   return parts === "" ? null : renderPrompt(DRAFT_KEPT, { draft: parts });
+}
+
+export function stoppedThinkingNote(thought: string): string {
+  return renderPrompt(THINKING_STOPPED, { thought: thought.slice(-THOUGHT_CHARACTERS) });
 }
 
 export function draftOf(
