@@ -449,7 +449,7 @@ jobs:
       - name: 套餐额度用到一半就不考，剩下的留给生产
         env:
           EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
-          EVAL_QUOTA_AGREED_UNTIL: ${{ inputs.suite == 'scripts/evals/skill-trials-live.eval.ts' && '2026-12-31T15:00:00Z' || '' }}
+          EVAL_QUOTA_AGREED_UNTIL: ${{ (inputs.suite == 'scripts/evals/skill-trials-live.eval.ts' || inputs.suite == 'scripts/evals/owner-rule-live.eval.ts') && '2026-12-31T15:00:00Z' || '' }}
         run: node scripts/evals/leave-quota-for-production.mjs
       - name: 经真实产品路径跑题集，模型走 OpenCode Go 套餐，接口和生产一样
         env:
