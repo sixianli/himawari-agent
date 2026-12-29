@@ -74,3 +74,24 @@ struct LetterGrowth {
     var grew: Bool { standard > 0 && largest >= standard * Self.smallestGrowth }
     var grewAsFarAsASystemBarLets: Bool { standard > 0 && largest >= standard * Self.smallestBarGrowth }
 }
+
+struct DrawnWords: Equatable {
+    let tallest: CGFloat
+    let length: CGFloat
+    let ellipses: Int
+}
+
+struct WordGrowth {
+    let standard: DrawnWords
+    let largest: DrawnWords
+
+    private static let wholeShare: CGFloat = 0.75
+
+    var showsEveryWord: Bool {
+        LetterGrowth(standard: standard.tallest, largest: largest.tallest).grew
+            && cutsNothingShort
+            && largest.length >= standard.length * largest.tallest / standard.tallest * Self.wholeShare
+    }
+
+    var cutsNothingShort: Bool { largest.ellipses <= standard.ellipses }
+}

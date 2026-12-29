@@ -75,6 +75,42 @@ extension AccessibilityAuditTests {
         XCTAssertEqual(Self.wordsFrame(in: row, words: nil), row)
     }
 
+    func testALabelThatNamesAFileOrSiteInWordsIsReadAloudAsIs() {
+        for label in ["报价单.pdf", "版本、1.0.0", "pypi.org、只看和下载", "把“想读的书.xlsx”放进能上网的电脑？"] {
+            XCTAssertTrue(Self.saysAWord(label), "\(label) says what it is, yet counts as unreadable (nightly audit of 12-29)")
+        }
+        for label in ["expenses.md", "claude.ai", "public/icon.png", "TOOL_REJECTED_BEFORE_RUN", "closeButtonIcon", "https://fruit.example/order", ""] {
+            XCTAssertFalse(Self.saysAWord(label), "\(label) is only code, yet passes for words")
+        }
+    }
+
+    func testWordsCountAsWholeOnlyWhenAsMuchIsDrawnAndNothingIsCutShort() {
+        let standard = DrawnWords(tallest: 11, length: 219, ellipses: 0)
+        XCTAssertTrue(WordGrowth(standard: standard, largest: DrawnWords(tallest: 38.7, length: 760, ellipses: 0)).showsEveryWord)
+        XCTAssertFalse(WordGrowth(standard: standard, largest: DrawnWords(tallest: 38.7, length: 693, ellipses: 1)).showsEveryWord, "words that end in … passed (project page footer, nightly audit of 12-29)")
+        XCTAssertFalse(WordGrowth(standard: standard, largest: DrawnWords(tallest: 38.7, length: 400, ellipses: 0)).showsEveryWord, "half of the words passed for all of them")
+        XCTAssertFalse(WordGrowth(standard: standard, largest: DrawnWords(tallest: 11, length: 219, ellipses: 0)).showsEveryWord, "words that did not grow passed")
+        XCTAssertTrue(WordGrowth(standard: DrawnWords(tallest: 11, length: 219, ellipses: 1), largest: DrawnWords(tallest: 38.7, length: 760, ellipses: 1)).showsEveryWord, "words written with … were taken for cut")
+    }
+
+    func testOfTwoButtonsWithTheSameNameTheOneFartherFromTheEdgeIsMeasured() {
+        func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
+            CGRect(origin: CGPoint(x: x, y: y), size: CGSize(width: width, height: height))
+        }
+        let window = box(0, 0, 402, 874)
+        let whole = box(331.5, 264.3, 44, 44)
+        let covered = box(331.5, 775.9, 44, 44)
+        XCTAssertEqual(Self.wholest(whole, covered, in: window), whole, "the copy button half under the input box was measured (nightly audit of 12-29, next-5-chat-json)")
+        XCTAssertEqual(Self.wholest(covered, whole, in: window), whole)
+        XCTAssertEqual(Self.wholest(nil, covered, in: window), covered)
+    }
+
+    func testOnlyTheSystemsOwnMenuMayDrawItsWordsItsWay() {
+        XCTAssertTrue(Self.isDrawnBySystemMenu(.menuItem))
+        XCTAssertFalse(Self.isDrawnBySystemMenu(.button))
+        XCTAssertFalse(Self.isDrawnBySystemMenu(.staticText))
+    }
+
     func testOnlyWordsHaveToGrow() {
         XCTAssertFalse(Self.saysSomething("·"), "a separator was taken for text that has to grow (run 51481270127, next-8-background)")
         XCTAssertTrue(Self.saysSomething("· 等 2 件"))
