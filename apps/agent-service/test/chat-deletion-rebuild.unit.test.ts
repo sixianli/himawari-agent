@@ -19,12 +19,12 @@ import {
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BudgetedModel } from "../../apps/agent-service/src/budgeted-model.js";
-import { ProductionChatDays } from "../../apps/agent-service/src/production-chat-days.js";
-import { ProductionChatDeletionControl } from "../../apps/agent-service/src/production-chat-deletion-control.js";
-import { ProductionChatMentions } from "../../apps/agent-service/src/production-chat-mentions.js";
-import { ChatDeletionStore } from "../../packages/persistence-sqlite/src/chat-deletion/chat-deletion-store.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
+import { ChatDeletionStore } from "../../../packages/persistence-sqlite/src/chat-deletion/chat-deletion-store.ts";
+import { copyMigratedDatabase } from "../../../test/fixtures/sqlite-migrated-template.ts";
+import { BudgetedModel } from "../src/budgeted-model.js";
+import { ProductionChatDays } from "../src/production-chat-days.js";
+import { ProductionChatDeletionControl } from "../src/production-chat-deletion-control.js";
+import { ProductionChatMentions } from "../src/production-chat-mentions.js";
 
 const OWNER_ID = createOwnerId("owner-rebuild");
 const AGENT_ID = createAgentId("agent-rebuild");
