@@ -805,7 +805,6 @@ describe("Task 13 Run Coordinator", () => {
       descriptors: [
         {
           capabilityRef: "restaurant-booking",
-          capabilityHandleRef: null,
           name: "restaurant_booking",
           description: "Book a restaurant",
           parameters: { type: "object" },
@@ -824,7 +823,6 @@ describe("Task 13 Run Coordinator", () => {
       runId,
       toolCallId: "tool-call-stable-01",
       capabilityRef: "restaurant-booking",
-      capabilityHandleRef: null,
       arguments: { restaurant: "Himawari" },
       dataClassification: "private",
     };

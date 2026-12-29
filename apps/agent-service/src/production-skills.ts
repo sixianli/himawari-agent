@@ -52,7 +52,6 @@ export function skillToolDescriptors(): readonly RuntimeToolDescriptor[] {
     {
       name: "skill",
       capabilityRef: SKILL_CAPABILITY_REF,
-      capabilityHandleRef: null,
       alwaysResident: true,
       description: TOOL_SKILL.text,
       parameters: {

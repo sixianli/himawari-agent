@@ -238,7 +238,6 @@ describe("[ADR-0286] memory numbers", () => {
         runId: "run-memory-numbers",
         toolCallId: "call-memory-numbers",
         capabilityRef: "memory.open",
-        capabilityHandleRef: null,
         dataClassification: "public",
         arguments: args,
       }) as unknown as RuntimeToolInvocation;

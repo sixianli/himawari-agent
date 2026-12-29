@@ -31,7 +31,6 @@ let prefix = "";
 let stateRoot = "";
 let configurationPath = "";
 let publicConfigurationPath = "";
-let tokenPath = "";
 let secretDirectory = "";
 const children = new Set<ChildProcessWithoutNullStreams>();
 const childExitTimeoutMilliseconds = 10_000;
@@ -87,12 +86,6 @@ function configuration(publicMode = false) {
     },
     repositoryAllowlistRefs: [],
     secretReferences: [
-      {
-        ref: "worker-boot-service-integration",
-        version: "v1",
-        purpose: "worker-auth",
-        scope: "local-services",
-      },
       {
         ref: "payload-kek",
         version: "v1",
@@ -175,15 +168,6 @@ beforeAll(async () => {
     )
     .run();
   database.close();
-  tokenPath = path.join(layout.runtime, "worker-token.json");
-  await writeFile(
-    tokenPath,
-    JSON.stringify({
-      tokenRef: "worker-boot-service-integration",
-      tokenValue: "0123456789abcdef0123456789abcdef",
-    }),
-    { mode: 0o600 },
-  );
   await writeFile(configurationPath, JSON.stringify(configuration()), { mode: 0o600 });
   await writeFile(publicConfigurationPath, JSON.stringify(configuration(true)), { mode: 0o600 });
   secretDirectory = path.join(testRoot, "secrets");
@@ -231,15 +215,8 @@ function executable(name: string): string {
   return path.join(prefix, "bin", name);
 }
 
-function serviceArguments(configPath = configurationPath, workerTokenPath = tokenPath) {
-  return [
-    "--config",
-    configPath,
-    "--worker-token-file",
-    workerTokenPath,
-    "--profile",
-    "production",
-  ];
+function serviceArguments(configPath = configurationPath) {
+  return ["--config", configPath, "--profile", "production"];
 }
 
 async function startService(
@@ -257,17 +234,12 @@ async function startService(
   return child;
 }
 
-async function startServices(): Promise<
-  readonly [ChildProcessWithoutNullStreams, ChildProcessWithoutNullStreams]
-> {
-  const agent = startService("himawari-agent-service", "agent-service", [
+function startAgent(): Promise<ChildProcessWithoutNullStreams> {
+  return startService("himawari-agent-service", "agent-service", [
     '"modelPath":"deterministic-descriptor-only"',
     '"embeddingDescriptorRef":"model-embedding"',
     '"embeddingDimensions":16',
   ]);
-  const worker = startService("himawari-execution-worker", "execution-worker");
-  const [startedWorker, startedAgent] = await Promise.all([worker, agent]);
-  return [startedWorker, startedAgent];
 }
 
 async function waitForOutput(
@@ -405,14 +377,14 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
   });
 
   it("starts, diagnoses, locks, drains, force-restarts and rejects unsafe profiles", async () => {
-    let [worker, agent] = await startServices();
+    let agent = await startAgent();
 
     const doctor = runInstalled("himawari", ["doctor", "--config", configurationPath]);
     expect(doctor.status).toBe(0);
     expect(JSON.parse(doctor.stdout)).toMatchObject({
       command: "doctor",
       ready: true,
-      dependencies: { authority: "available", sqlite: "available", worker: "available" },
+      dependencies: { authority: "available", sqlite: "available" },
     });
     const dbStatus = runInstalled("himawari", ["db", "status", "--config", configurationPath]);
     expect(dbStatus.status).toBe(0);
@@ -447,17 +419,11 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
     expect(lockedMutation.stderr).toContain("ADMIN_TARGET_NOT_STOPPED");
 
     expect(await stopService(agent, "SIGTERM")).toBe(0);
-    expect(await stopService(worker, "SIGKILL")).toBeNull();
-    [worker, agent] = await startServices();
+    agent = await startAgent();
+    expect(await stopService(agent, "SIGKILL")).toBeNull();
+    agent = await startAgent();
     expect(await stopService(agent, "SIGTERM")).toBe(0);
-    expect(await stopService(worker, "SIGTERM")).toBe(0);
 
-    const missingSecret = runInstalled(
-      "himawari-execution-worker",
-      serviceArguments(configurationPath, path.join(testRoot, "missing-token")),
-    );
-    expect(missingSecret.status).toBe(1);
-    expect(missingSecret.stderr).toContain("EXECUTION_UDS_AUTHENTICATION_FAILED");
     const publicMode = runInstalled(
       "himawari-agent-service",
       serviceArguments(publicConfigurationPath),
@@ -472,7 +438,7 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
       { mode: 0o600 },
     );
     const invalidConfiguration = runInstalled(
-      "himawari-execution-worker",
+      "himawari-agent-service",
       serviceArguments(invalidConfigurationPath),
     );
     expect(invalidConfiguration.status).toBe(1);
@@ -508,7 +474,7 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
       "RESTORE_backup-before-corruption-check",
     ]);
     expect(recovered.status).toBe(0);
-    expect(`${missingSecret.stderr}${publicMode.stderr}`).not.toContain("0123456789abcdef");
+    expect(publicMode.stderr).not.toContain("0123456789abcdef");
   });
 
   it("executes a real recovery drill through the installed himawari CLI", () => {

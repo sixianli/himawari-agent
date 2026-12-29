@@ -38,7 +38,15 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case memoryTrash = "next-4-memory-trash"
     case memoryTidyUps = "next-13-memory-tidy-ups"
     case memoryBatch = "next-13-memory-batch"
+    case memorySources = "next-22-memory-sources"
+    case memoryFromFile = "next-22-memory-from-file"
+    case memoryFromMail = "next-22-memory-from-mail"
+    case memoryFile = "next-22-memory-file"
+    case memoryRecheck = "next-22-memory-recheck"
     case herAbout = "next-6-her-about"
+    case herAboutRecallPickSlow = "next-23-her-about-recall-pick-slow"
+    case herAboutProcessorBusy = "next-23-her-about-processor-busy"
+    case herAboutModelDown = "next-23-her-about-model-down"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
     case herTimersReminders = "next-9-timers-reminders"
@@ -161,6 +169,13 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herSoulVersion = "next-26-her-soul-version"
 }
 
+public enum ManageDemoHealth: Sendable {
+    case normal
+    case modelDown
+    case recallPickSlow
+    case processorBusy
+}
+
 public enum ManageDemoMemoryBackground: Sendable {
     case normal
     case backlog
@@ -183,7 +198,7 @@ public struct ManageDemoView: View {
         let close: () -> Void
     }
 
-    public init(_ screen: ManageDemoScreen, senses: HerSenses? = nil) {
+    public init(_ screen: ManageDemoScreen, senses: HerSenses?) {
         self.screen = screen
         self.senses = senses
         opening = nil
@@ -191,7 +206,7 @@ public struct ManageDemoView: View {
     }
 
     init(_ screen: ManageDemoScreen, doing: HerNow) {
-        self.init(screen)
+        self.init(screen, senses: nil)
         self.doing = doing
     }
 
@@ -244,7 +259,7 @@ public struct ManageDemoView: View {
         case .herAgentMemories:
             her([.dataAndApps, .agent(WaitingDemo.agentId), .agentMemories(WaitingDemo.agentId)], agents: AgentsStore(gateway: WaitingDemo.gateway), actions: WaitingDemo.actions())
         case .herCalendar, .herCalendarIntro:
-            her([.dataAndApps, .sense(.calendar)], actions: .demo(calendarAllowed: true), senses: senses)
+            her([.dataAndApps, .sense(.calendar)], actions: .demo(calendarAllowed: true))
                 .task { await senses?.refresh() }
         case .herReminders:
             her([.dataAndApps, .permission("reminders")])
@@ -274,6 +289,12 @@ public struct ManageDemoView: View {
             her([.allowances])
         case .herAbout:
             her([.about])
+        case .herAboutRecallPickSlow:
+            her([.about], health: .recallPickSlow)
+        case .herAboutProcessorBusy:
+            her([.about], health: .processorBusy)
+        case .herAboutModelDown:
+            her([.about], health: .modelDown)
         case .herAllowancesEmpty:
             her([.allowances], allowances: false)
         case .herAllowance:
@@ -288,6 +309,16 @@ public struct ManageDemoView: View {
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(batches: true)) }
         case .memoryBatch:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(batches: true), opening: .batch(["cascade:demo"])) }
+        case .memorySources:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true)) }
+        case .memoryFromFile:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true), opening: .memory("s2")) }
+        case .memoryFromMail:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true), opening: .memory("s4")) }
+        case .memoryFile:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true), opening: .batch([ManageDemo.memoryFileBatch])) }
+        case .memoryRecheck:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true), opening: .batch(["recheck:demo"])) }
         case .herTimers:
             her([.timers])
         case .herTimersEmpty:
@@ -361,9 +392,9 @@ public struct ManageDemoView: View {
         case .herImportPreview:
             her([.yourData, .importData, .importPreview], memoryImport: ManageDemo.previewedImport())
         case .herServerStatus:
-            her([.developer, .serverStatus])
+            her([.developer, .serverStatus], tidyUps: true)
         case .herServerStatusModelDown:
-            her([.developer, .serverStatus], modelDown: true)
+            her([.developer, .serverStatus], health: .modelDown)
         case .herServerStatusMemoryStopped:
             her([.developer, .serverStatus], memoryBackground: .stopped)
         case .herMemoryBackground:
@@ -531,11 +562,11 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, work: HerWork? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), senses: HerSenses? = nil, opening: HerOpening? = nil, soul: SoulShelf = .demo(), skills: SkillShelf = .demo(), close: @escaping () -> Void = {}) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, tidyUps: Bool = false, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, work: HerWork? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil, soul: SoulShelf = .demo(), skills: SkillShelf = .demo(), close: @escaping () -> Void = {}) -> some View {
         KeptDemoActions(actions) { kept in
             HerPage(
                 settings: ManageDemo.settingsStore(),
-                memory: ManageDemo.memoryStore(allowances: allowances),
+                memory: ManageDemo.memoryStore(allowances: allowances, batches: tidyUps),
                 soul: SoulStore(shelf: soul),
                 skills: SkillsStore(shelf: skills),
                 quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
@@ -549,7 +580,7 @@ public struct ManageDemoView: View {
                 personal: store ?? (personal ? ManageDemo.personalStore(refused: modelsRefused) : nil),
                 files: fileStore ?? OwnerFilesStore(files: []),
                 projects: projects,
-                gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport),
+                gateway: ManageDemo.gateway(developer: developer, health: health, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport),
                 memoryImport: memoryImport,
                 listening: DemoListening(),
                 actions: kept,
@@ -914,8 +945,8 @@ enum ManageDemo {
     }
 
     static let phoneId = "dev_demoPhone000000000000"
-    @MainActor static func memoryStore(allowances: Bool = true, batches: Bool = false) -> MemoryStore {
-        MemoryStore(gateway: gateway(allowances: allowances, batches: batches))
+    @MainActor static func memoryStore(allowances: Bool = true, batches: Bool = false, sources: Bool = false) -> MemoryStore {
+        MemoryStore(gateway: gateway(allowances: allowances, batches: batches, sources: sources))
     }
 
     @MainActor static func loadedMemoryStore() -> MemoryStore {
@@ -982,8 +1013,8 @@ enum ManageDemo {
         )
     }
 
-    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) -> ManageGateway {
-        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport), makeIdentifier: { UUID().uuidString })
+    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) -> ManageGateway {
+        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, sources: sources, developer: developer, health: health, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport), makeIdentifier: { UUID().uuidString })
     }
 
     static func manyMemories(_ count: Int) -> String {
@@ -1020,13 +1051,16 @@ enum ManageDemo {
 
     private static func memory(
         _ id: String, _ group: String, _ text: String, inference: Bool, recordedAt: String, lastUsedAt: String?, quote: String?,
-        status: String = "active", updatedAt: String? = nil, earlier: (text: String, at: String)? = nil
+        status: String = "active", updatedAt: String? = nil, earlier: (text: String, at: String)? = nil,
+        origin: MemoryOrigin? = nil, importBatchId: String? = nil
     ) -> String {
+        let from = (origin ?? (inference ? .inferred : .owner)).rawValue
+        let batch = importBatchId.map { #""\#($0)""# } ?? "null"
         let used = lastUsedAt.map { #""\#($0)""# } ?? "null"
         let quoted = quote.map { #""\#($0)""# } ?? "null"
         let older = earlier.map { #"{"historyId":2,"kind":"created","text":"\#($0.text)","quote":null,"sourceThreadId":null,"sourceDeleted":false,"at":"\#($0.at)"},"# } ?? ""
         return #"""
-        {"memoryId":"\#(id)","revision":1,"text":"\#(text)","inference":\#(inference),"sourceThreadId":null,"sourceRefs":[],"category":"other","subCategory":"\#(group)","status":"\#(status)","recordedAt":"\#(recordedAt)","updatedAt":"\#(updatedAt ?? recordedAt)","lastUsedAt":\#(used),"importBatchId":null,"history":[\#(older){"historyId":1,"kind":"created","text":"\#(text)","quote":\#(quoted),"sourceThreadId":null,"sourceDeleted":false,"at":"\#(recordedAt)"}]}
+        {"memoryId":"\#(id)","revision":1,"text":"\#(text)","inference":\#(inference),"origin":"\#(from)","sourceThreadId":null,"sourceRefs":[],"category":"other","subCategory":"\#(group)","status":"\#(status)","recordedAt":"\#(recordedAt)","updatedAt":"\#(updatedAt ?? recordedAt)","lastUsedAt":\#(used),"importBatchId":\#(batch),"history":[\#(older){"historyId":1,"kind":"created","text":"\#(text)","quote":\#(quoted),"sourceThreadId":null,"sourceDeleted":false,"at":"\#(recordedAt)"}]}
         """#
     }
 
@@ -1055,9 +1089,22 @@ enum ManageDemo {
             detail = #"{"state":"not_running","since":\#(at(-6)),"alertedAt":\#(at(-4)),"checkEveryMs":60000,"lateAfterMs":120000,"lastPassAt":\#(at(-6)),"nextPassAt":null,"working":null,"workingSince":null,"queue":[{"name":"memory-episode","count":2,"oldestAt":\#(at(-3)),"more":false,"late":true},{"name":"memory-cascade","count":4,"oldestAt":\#(at(-5)),"more":false,"late":true}],"dream":{"state":"due","dueSince":\#(at(-3)),"lastCompletedAt":\#(at(-247)),"ownerMessagesSince":24,"ownerMessagesNeeded":24,"late":true},"retries":[],"completedLastDay":3,"gaveUpLastDay":0,"gaveUpAfterAttempts":3,"checkedAt":\#(at(0))}"#
         }
         let overall = scene == .normal ? "healthy" : "degraded"
-        return #"{"payload":{"live":true,"ready":true,"status":"\#(overall)","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"healthy","reasonCode":null},{"name":"judgment","required":false,"status":"healthy","reasonCode":null},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null},\#(dependency)],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"memoryBackground":\#(detail),"generatedAt":\#(at(0))}}"#
+        return #"{"payload":{"live":true,"ready":true,"status":"\#(overall)","dependencies":[{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"healthy","reasonCode":null},{"name":"judgment","required":false,"status":"healthy","reasonCode":null},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null},\#(dependency)],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"memoryBackground":\#(detail),"generatedAt":\#(at(0))}}"#
     }
-    static let serverStatusModelDown = #"{"payload":{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-26T07:27:00.000Z","alertedAt":"2026-11-26T07:32:00.000Z"},{"name":"judgment","required":false,"status":"degraded","reasonCode":"JUDGMENT_TIMED_OUT","since":"2026-11-26T07:27:00.000Z","alertedAt":null},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"generatedAt":"2026-11-26T08:00:00.000Z"}}"#
+    static func healthStatus(_ health: ManageDemoHealth) -> String {
+        let normal = serverStatus(.normal)
+        return switch health {
+        case .normal: normal
+        case .modelDown: serverStatusModelDown
+        case .recallPickSlow:
+            normal.replacingOccurrences(
+                of: #"{"name":"judgment","required":false,"status":"healthy","reasonCode":null}"#,
+                with: #"{"name":"judgment","required":false,"status":"degraded","reasonCode":"JUDGMENT_TIMED_OUT","affected":["recallPick"]}"#)
+        case .processorBusy: normal.replacingOccurrences(of: #""cpuUsedPercent":12.5"#, with: #""cpuUsedPercent":97"#)
+        }
+    }
+
+    static let serverStatusModelDown = #"{"payload":{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-26T07:27:00.000Z","alertedAt":"2026-11-26T07:32:00.000Z"},{"name":"judgment","required":false,"status":"degraded","reasonCode":"JUDGMENT_TIMED_OUT","since":"2026-11-26T07:27:00.000Z","alertedAt":null},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"generatedAt":"2026-11-26T08:00:00.000Z"}}"#
 
     private static let importPreview = #"{"payload":{"files":[{"name":"MEMORY.md","state":"read","found":4}],"found":4,"items":[{"contentRef":"demo-a","text":"每天早上跑步","from":"MEMORY.md · User Profile","category":"preference","subCategory":null,"flag":null,"selectable":true,"checked":true},{"contentRef":"demo-b","text":"对花生过敏","from":"MEMORY.md · User Profile","category":"health","subCategory":null,"flag":"duplicate","selectable":false,"checked":false},{"contentRef":"demo-c","text":"周五下午和田中开会","from":"MEMORY.md · User Profile","category":"event","subCategory":null,"flag":"similar","selectable":true,"checked":false},{"contentRef":"demo-d","text":"用 pnpm 而不是 npm","from":"MEMORY.md · General Tips","category":"project","subCategory":"Codex","flag":"coding","selectable":true,"checked":false}]}}"#
 
@@ -1073,6 +1120,24 @@ enum ManageDemo {
             memory("m7", "工作", "周三早上去健身房", inference: true, recordedAt: "2026-10-02T03:00:00Z", lastUsedAt: nil, quote: nil, status: "trashed", updatedAt: "2026-11-24T03:00:00Z"),
         ]
         return #"{"payload":{"memories":[\#(items.joined(separator: ","))],"imports":[],"capturePaused":false}}"#
+    }
+
+    static let memoryFileBatch = "memory-import-demo"
+
+    static var memoriesFromEverywhere: String {
+        let told = "2026-12-07T03:00:00Z"
+        let given = "2026-12-13T03:00:00Z"
+        let mailed = "2026-12-10T03:00:00Z"
+        let items = [
+            memory("s1", "关于你", "对花生过敏", inference: false, recordedAt: told, lastUsedAt: nil, quote: "我对花生过敏", origin: .owner),
+            memory("s2", "关于你", "住在东京北区", inference: false, recordedAt: given, lastUsedAt: nil, quote: "我住在东京北区", origin: .file, importBatchId: memoryFileBatch),
+            memory("s3", "关于你", "周末喜欢在河边跑步", inference: false, recordedAt: given, lastUsedAt: nil, quote: "周末喜欢在河边跑步", origin: .file, importBatchId: memoryFileBatch),
+            memory("s4", "出行", "去大阪的航班 12 月 28 日上午 9:40 起飞", inference: false, recordedAt: mailed, lastUsedAt: nil, quote: "出発 12月28日 9:40", origin: .mail),
+            memory("s5", "出行", "从家走到车站约 18 分钟", inference: true, recordedAt: mailed, lastUsedAt: nil, quote: nil),
+        ]
+        let imports = #"{"batchId":"\#(memoryFileBatch)","source":"assistant","itemCount":2,"fileName":"记忆导出.md","createdAt":"\#(given)","undone":false}"#
+        let rechecked = #"{"batchId":"recheck:demo","finishedAt":"\#(hoursAgo(3))","undone":false,"items":[{"memoryId":"s1","text":"对花生过敏","origin":"owner"},{"memoryId":"s4","text":"去大阪的航班 12 月 28 日上午 9:40 起飞","origin":"mail"}]}"#
+        return #"{"payload":{"memories":[\#(items.joined(separator: ","))],"imports":[\#(imports)],"capturePaused":false,"sourceRechecks":[\#(rechecked)]}}"#
     }
 
     private static func hoursAgo(_ hours: Int) -> String {
@@ -1154,20 +1219,22 @@ private actor DemoTransport: DeviceTransport {
     let allowances: Bool
     let memoryCount: Int?
     let batches: Bool
+    let sources: Bool
     let developer: Bool
-    let modelDown: Bool
+    let health: ManageDemoHealth
     let developerMood: DeveloperDemo.Mood
     let skippedMessages: Bool
     let memoryBackground: ManageDemoMemoryBackground
     private var dataExport: ManageDemoDataExport
     private var savedPreferences: JSONValue?
 
-    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) {
+    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) {
         self.allowances = allowances
         self.memoryCount = memoryCount
         self.batches = batches
+        self.sources = sources
         self.developer = developer
-        self.modelDown = modelDown
+        self.health = health
         self.developerMood = developerMood
         self.skippedMessages = skippedMessages
         self.memoryBackground = memoryBackground
@@ -1216,14 +1283,17 @@ private actor DemoTransport: DeviceTransport {
         if type == "developer.screen.read", !developer {
             return DeviceResponse(status: 501, body: Data(#"{"error":{"code":"PORT_OPERATION_NOT_INSTALLED"}}"#.utf8))
         }
-        if type == "server.status.read", modelDown {
-            return DeviceResponse(status: 200, body: Data(ManageDemo.serverStatusModelDown.utf8))
+        if type == "server.status.read", health != .normal {
+            return DeviceResponse(status: 200, body: Data(ManageDemo.healthStatus(health).utf8))
         }
         if type == "server.status.read" {
             return DeviceResponse(status: 200, body: Data(ManageDemo.serverStatus(memoryBackground).utf8))
         }
         if type == "memory.overview.read", let memoryCount {
             return DeviceResponse(status: 200, body: Data(ManageDemo.manyMemories(memoryCount).utf8))
+        }
+        if type == "memory.overview.read", sources {
+            return DeviceResponse(status: 200, body: Data(ManageDemo.memoriesFromEverywhere.utf8))
         }
         if type == "memory.overview.read", batches {
             return DeviceResponse(status: 200, body: Data(ManageDemo.memoriesWithBatches.utf8))

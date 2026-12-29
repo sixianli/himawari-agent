@@ -229,7 +229,6 @@ async function setup(
       runId: RUN_ID,
       toolCallId,
       capabilityRef: APP_ACTION_CAPABILITY_REF,
-      capabilityHandleRef: null,
       arguments: args,
       dataClassification: "private",
       executionDeadlineAt: DEADLINE,

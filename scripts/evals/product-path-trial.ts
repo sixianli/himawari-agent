@@ -31,6 +31,7 @@ import { type RelayExchange, startModelRelay } from "../../test/integration/tool
 import { createEvalBudget, type EvalBudgetExceeded } from "./eval-budget.mjs";
 import {
   assertToolsReachedComputer,
+  closeProjectComputers,
   readComputerWorkspace,
   requireEvalComputers,
 } from "./eval-computer.ts";
@@ -623,8 +624,11 @@ export async function openProductPathBench(build: {
       summary = await installation.taskTreeSummary(mainRunId);
     } finally {
       await attending?.stop().catch(() => undefined);
-      for (const { id } of projects)
-        await computers.closeProject({ ownerId: installation.ownerId, project: id });
+      await closeProjectComputers(
+        computers,
+        installation.ownerId,
+        projects.map(({ id }) => id),
+      );
       await installation.close();
     }
     return {

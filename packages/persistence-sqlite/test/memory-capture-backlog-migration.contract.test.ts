@@ -109,7 +109,11 @@ const openTemplate = databaseBuiltOnce("capture-backlog", async ({ database, dir
   );
   applyMigrations(database, migrations.slice(0, sequence + 1), { snapshot });
   const afterRebuild = dumpLedgerTables(database);
-  applyMigrations(database, migrations, {
+  const beforeTablesRetired = migrations.slice(
+    0,
+    migrations.findIndex(({ name }) => name === "drop_retired_tables"),
+  );
+  applyMigrations(database, beforeTablesRetired, {
     snapshot: await createVerifiedMigrationSnapshot(
       database,
       path.join(directory, "later-snapshot.sqlite"),

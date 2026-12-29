@@ -13,7 +13,6 @@ const RUNNER_ENTRY = "container-pi-main";
 const internalRoots = [
   "apps/admin-cli",
   "apps/agent-service",
-  "apps/execution-worker",
   "packages/application",
   "packages/calibration",
   "packages/domain",
@@ -86,9 +85,7 @@ export async function packageNodeRuntime({
         ? { bin: { himawari: "./dist/main.js" } }
         : relativeRoot === "apps/agent-service"
           ? { bin: { "himawari-agent-service": "./dist/main.js" } }
-          : relativeRoot === "apps/execution-worker"
-            ? { bin: { "himawari-execution-worker": "./dist/main.js" } }
-            : {}),
+          : {}),
     };
   }
 
@@ -297,7 +294,6 @@ export async function packageNodeRuntime({
         entrypoints: {
           himawari: "node_modules/@himawari-agent/admin-cli/dist/main.js",
           agentService: "node_modules/@himawari-agent/agent-service/dist/main.js",
-          executionWorker: "node_modules/@himawari-agent/execution-worker/dist/main.js",
         },
         externalDependencies: Object.fromEntries([...rootExternal.entries()].sort()),
         externalDependencyClosure: Object.fromEntries(

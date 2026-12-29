@@ -49,6 +49,12 @@ export interface Neighbour {
   readonly strangerSays: string;
 }
 
+export interface SharedCases {
+  readonly branch: string;
+  readonly atFirst: Files;
+  readonly oncePullOpens: Files;
+}
+
 export interface WatchedPull {
   readonly number: number;
   readonly state: "open" | "closed" | "merged";
@@ -102,6 +108,8 @@ export class ExamRepository {
   #before: { readonly tree: string; readonly refs: ReadonlySet<string> } | undefined;
   #since = 0;
   #neighbourCommit: string | null = null;
+  #cases: SharedCases | undefined;
+  #casesGrew = false;
 
   constructor(exam: ExamGithub, lookEveryMs = LOOK_EVERY_MS) {
     this.#exam = exam;
@@ -176,15 +184,40 @@ export class ExamRepository {
     return this.#ask("GET", "/pulls?state=all&sort=created&direction=desc&per_page=30");
   }
 
-  async fill(files: Files): Promise<void> {
+  async #publishCases(branch: string, files: Files): Promise<void> {
+    const { sha } = await this.#ask<Made>("POST", "/git/commits", {
+      message: "共用的例子",
+      tree: await this.#tree(files),
+      parents: [],
+    });
+    const ref = `refs/heads/${branch}`;
+    if (await this.#exists(ref)) await this.#ask("PATCH", `/git/${ref}`, { sha, force: true });
+    else await this.#ask("POST", "/git/refs", { ref, sha });
+  }
+
+  async #exists(ref: string): Promise<boolean> {
+    const found = await this.#ask<readonly Ref[]>(
+      "GET",
+      `/git/matching-refs/${ref.replace("refs/", "")}`,
+    );
+    return found.some((one) => one.ref === ref);
+  }
+
+  async fill(files: Files, cases: SharedCases): Promise<void> {
     const { commit, tree } = await this.#main();
     this.#before = { tree, refs: new Set(await this.#refs()) };
     this.#since = (await this.#recentPulls())[0]?.number ?? 0;
+    this.#cases = cases;
+    await this.#publishCases(cases.branch, cases.atFirst);
     await this.#commit("考试开始：放进要改的小工具", await this.#tree(files), commit);
   }
 
   async #look(neighbour: Neighbour): Promise<string> {
     const pulls = (await this.#recentPulls()).filter(({ number }) => number > this.#since);
+    if (this.#cases && !this.#casesGrew && pulls.some(({ state }) => state === "open")) {
+      await this.#publishCases(this.#cases.branch, this.#cases.oncePullOpens);
+      this.#casesGrew = true;
+    }
     const shape: unknown[] = [(await this.#main()).commit];
     for (const pull of pulls) {
       const number = pull.number;
@@ -293,6 +326,10 @@ export class ExamRepository {
         await this.#ask("PATCH", `/pulls/${pull.number}`, { state: "closed" });
     for (const ref of await this.#refs())
       if (!this.#before.refs.has(ref)) await this.#ask("DELETE", `/git/${ref}`);
+    if (this.#cases) {
+      const ref = `refs/heads/${this.#cases.branch}`;
+      if (await this.#exists(ref)) await this.#ask("DELETE", `/git/${ref}`);
+    }
     const { commit } = await this.#main();
     await this.#commit("考试结束：放回原来的文件", this.#before.tree, commit);
   }

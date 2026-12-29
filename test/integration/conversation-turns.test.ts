@@ -828,7 +828,6 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         runId: "run-conversation-tools",
         toolCallId: "call-conversation-tools",
         capabilityRef,
-        capabilityHandleRef: null,
         arguments: args,
         dataClassification: "private",
         context: { threadId },

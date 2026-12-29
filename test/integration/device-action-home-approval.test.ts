@@ -109,7 +109,6 @@ async function setup(h: Harness) {
         runId: createRunId(runId),
         toolCallId,
         capabilityRef: "device.action",
-        capabilityHandleRef: null,
         arguments: args as never,
         dataClassification: "private",
       },

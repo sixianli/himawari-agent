@@ -108,7 +108,6 @@ export function soulProposeDescriptor(): RuntimeToolDescriptor {
   return {
     name: SOUL_PROPOSE_TOOL,
     capabilityRef: SOUL_PROPOSE_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_SOUL_PROPOSE.text,
     parameters: {
       type: "object",

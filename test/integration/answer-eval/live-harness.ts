@@ -509,7 +509,6 @@ function productionToolDescriptors(
     ...(policy.publicFetch ? { publicFetch: policy.publicFetch } : {}),
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
-    peer: unused,
     authority: unused,
     assertRunActive: async () => undefined,
     artifacts: unused,
@@ -523,7 +522,6 @@ function productionToolDescriptors(
 export function liveConfiguration(base: ReturnType<typeof createMagpieLiveConfiguration>) {
   const route = {
     hostId: "host-answer-eval",
-    workerInstanceId: "worker-answer-eval",
     capabilityVersion: "1",
     maximumBytes: 1_048_576,
   };

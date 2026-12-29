@@ -6,8 +6,8 @@
       "id": "authorization_store_outage",
       "assertions": [
         {
-          "source": "test/integration/permission-grants.test.ts",
-          "selector": "fails closed when authorization state cannot be read"
+          "source": "test/integration/authorization-capability-governance.test.ts",
+          "selector": "denies an otherwise allowed read when the authorization store fails in %s"
         }
       ]
     },

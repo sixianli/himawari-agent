@@ -108,7 +108,6 @@ export async function codingAuthorizationScope(operation: "read" | "write") {
     runId: RUN_ID,
     toolCallId: `tool-${operation}`,
     capabilityRef: `${CAPABILITY.ref}.${operation}`,
-    capabilityHandleRef: null,
     arguments: {},
     dataClassification: "private",
     executionDeadlineAt: T2,

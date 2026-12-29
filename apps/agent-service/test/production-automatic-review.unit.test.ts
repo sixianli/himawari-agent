@@ -48,7 +48,6 @@ const AUTHORITY = Object.freeze({
   lease: Object.freeze({ leaseId: LEASE_ID, fencingToken: 1 }),
   agentServiceInstanceId: "agent-service-instance-review-wiring",
   agentServiceBootId: "agent-service-boot-review-wiring",
-  workerInstanceId: "worker-instance-review-wiring",
   workerBootId: "worker-boot-review-wiring",
 });
 const REVIEW_KEK = new Uint8Array(32).fill(7);
