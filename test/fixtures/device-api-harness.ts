@@ -828,6 +828,7 @@ export async function harness(
             voice: {
               open: (request) => voice.calls.open(request),
               usage: (authentication) => voice.calls.usage(authentication),
+              show: (from, picture) => voice.calls.show(from, picture),
               fronts: voice.fronts,
               close: () => voice.calls.close(),
             },

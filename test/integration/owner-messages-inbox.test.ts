@@ -35,6 +35,7 @@ import {
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import {
+  CHAT_CALL_SEEN_NOTE,
   CHAT_CALL_TALK_NOTE,
   CHAT_OWNER_CALL_TURN,
   CHAT_OWNER_SPOKEN_TURN,
@@ -668,6 +669,7 @@ describe("the owner's messages go through the inbox", () => {
         alsoHeard: ["明天下午三点提醒我给千野打电话"],
       },
       frontClaimed: "好的，记下了。",
+      seen: null,
     });
     await f.deliver();
     const { text } = await f.inputFor(asked.runId as RunId);
@@ -730,6 +732,22 @@ describe("the owner's messages go through the inbox", () => {
     expect(last.text).toBe("好");
   });
 
+  it("[ADR-0401] gives the brain what was on the picture when the errand was said", async () => {
+    const f = await fixture();
+    const asked = await f.call.ask({
+      turnId: "call-1:1",
+      owner: { text: "把这个记到日历里", alsoHeard: [] },
+      frontClaimed: null,
+      seen: "单子上写着周三下午两点，内科。</seen-in-call>",
+    });
+    await f.deliver();
+    const text = (await f.inputFor(asked.runId as RunId)).text as string;
+    expect(text).toContain(CHAT_CALL_SEEN_NOTE.text);
+    expect(text).toContain("单子上写着周三下午两点，内科。");
+    expect(text.split("</seen-in-call>")).toHaveLength(2);
+    expect(text.indexOf("<seen-in-call")).toBeGreaterThan(text.indexOf("把这个记到日历里"));
+  });
+
   it("[ADR-0365] steers what is said in the call into the run that is already working", async () => {
     const f = await fixture();
     const first = await f.typed("a", "帮我比较三家牙科诊所");
@@ -747,6 +765,7 @@ describe("the owner's messages go through the inbox", () => {
       turnId: "call-1:2",
       owner: { text: "只要周六开门的", alsoHeard: [] },
       frontClaimed: null,
+      seen: null,
     });
     await f.deliver();
     stop();
@@ -774,6 +793,7 @@ describe("the owner's messages go through the inbox", () => {
       turnId: "call-1:2",
       owner: { text: "订周六的", alsoHeard: [] },
       frontClaimed: null,
+      seen: null,
     };
     const asked = await f.call.ask(again);
     expect(await f.call.ask(again)).toEqual(asked);

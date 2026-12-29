@@ -417,6 +417,7 @@ export interface ProductionHttpCompositionOptions {
   readonly onVoiceReport?: ProductionVoiceOptions["onReport"];
   readonly onVoicePhoneCondition?: ProductionVoiceOptions["onPhoneCondition"];
   readonly voiceEar?: ProductionVoiceOptions["ear"];
+  readonly voicePictures?: ProductionVoiceOptions["voicePictures"];
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
@@ -1829,6 +1830,7 @@ export async function createProductionHttpComposition(
     onReport: options.onVoiceReport,
     onPhoneCondition: options.onVoicePhoneCondition,
     ear: options.voiceEar,
+    voicePictures: options.voicePictures,
     ...(options.voiceFrontHost ? { host: options.voiceFrontHost } : {}),
   });
   const pushPresence = options.webPush?.presence ?? new WebPushPresence();
@@ -2494,6 +2496,7 @@ export async function createProductionHttpComposition(
             voice: {
               open: (request) => voice.calls.open(request),
               usage: (authentication) => voice.calls.usage(authentication),
+              show: (from, picture) => voice.calls.show(from, picture),
               fronts: voice.fronts,
               close: () => voice.calls.close(),
             },
