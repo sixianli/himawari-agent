@@ -266,7 +266,7 @@ struct SelectableTextView: UIViewRepresentable {
         return CGSize(width: width, height: ceil(fitted.height))
     }
 
-    final class Coordinator: NSObject, UITextViewDelegate, UIEditMenuInteractionDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, @preconcurrency UIEditMenuInteractionDelegate {
         var end: () -> Void
         var quote: ((NSRange, String) -> Void)?
         var started = false
