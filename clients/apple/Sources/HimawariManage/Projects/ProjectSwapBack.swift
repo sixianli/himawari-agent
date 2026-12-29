@@ -18,11 +18,15 @@ public struct ProjectSwapBack: View {
 
     public var body: some View {
         if !before.isEmpty, !said {
-            Button(M.projectSwapBack) {
+            Button {
                 said = true
                 say(M.projectSwapBackWords(before))
+            } label: {
+                Text(M.projectSwapBack)
+                    .hmType(DesignTokens.TypeScale.option)
+                    .foregroundStyle(Color.hmText)
             }
-            .buttonStyle(.glass)
+            .buttonStyle(DashedOptionStyle())
             .accessibilityHint(before.joined(separator: "\n"))
             .accessibilityIdentifier("project.swapBack")
         }
