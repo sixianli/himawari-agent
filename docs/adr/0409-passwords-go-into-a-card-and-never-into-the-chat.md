@@ -112,7 +112,7 @@ flowchart LR
 2. 现在认不出的两种，[ADR 0305](0305-recognizing-and-masking-secrets.md#consequences) 写着：“密码本身像普通词的”“先发密码、后说‘这是密码’的，第一次会漏”。
 3. **在聊天里打密码，现在对 Himawari 没用。** 发给模型前换成占位符，模型用工具时，工具收到的也是占位符：`packages/runtime-pi/src/egress-context.ts` 第 37 行只对 `block.type === "text"` 换回原文。2026-12-25 用编造的密码跑过一遍，回答里换回来了，工具参数里没有。ADR 0305 原来写“工具收到的都是原文”，写错了，随本文改正。
 4. 登录网站的卡已经有：[写这份方案时的登录卡](https://github.com/sixianli/himawari-agent/blob/ae41e3220090dc9df56b72342f327ea0b7857e55/clients/apple/Sources/HimawariManage/Vault/BrowserSignInSheet.swift)第 13 行 `@State private var save = false` 是“存进保险箱”开关默认关着。它只在登录页开着时收：`apps/agent-service/src/production-browser-tools.ts` 第 834 行 `BROWSER_SIGN_IN_NOT_PENDING`。
-5. “用到才问”答应过、还没做：保险箱页写着“不先加也行：Himawari 用到一个没存过的网站时会来问你”（`VaultStrings.swift` 第 30 行），[规格](../execution/specs/2026-11-25-secret-vault-design.md)第 143 行写“还没做”。本文做的就是这一件，加上文件和聊天框。
+5. “用到才问”答应过、还没做：保险箱页写着“不先加也行：Himawari 用到一个没存过的网站时会来问你”（`VaultStrings.swift` 第 30 行），[规格](https://github.com/sixianli/himawari-agent/blob/60875e8a0/docs/execution/specs/2026-11-25-secret-vault-design.md)第 143 行写“还没做”。本文做的就是这一件，加上文件和聊天框。
 6. 存了 key 没处用：从保险箱取值的 `requestRelease` 只有浏览器登录一处在调（`production-browser-tools.ts` 第 1796 行），ADR 0288 决定 5 的“出口守门程序”没做。
 7. 有密码的文件现在打不开：在 `apps` 和 `packages` 里没找到任何处理加密 PDF、压缩包的代码。
 8. 没有时限的卡已经有先例：[ADR 0381](0381-carts-stay-in-the-signed-out-browser-and-refusing-sites-open-in-your-mac-chrome.md) 决定 4“留给你的那一步不设时限”。

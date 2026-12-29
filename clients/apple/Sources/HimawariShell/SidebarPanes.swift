@@ -11,6 +11,7 @@ public struct MainChatPane: View {
     private let doors: MainChatDoors
     @State private var lookup: MainThreadLookup
     @State private var lookupAttempt = 0
+    @State private var passwordAsk: PasswordAsk?
     @Environment(\.scenePhase) private var scenePhase
 
     public init(
@@ -19,19 +20,18 @@ public struct MainChatPane: View {
         openApprovals: @escaping () -> Void,
         openMemoryBatch: @escaping @MainActor ([String]) -> Void,
         openModels: @escaping @MainActor () -> Void,
-        openSkill: @escaping @MainActor @Sendable (String) -> Void,
-        openDoneActions: @escaping @MainActor () -> Void
+        openSkill: @escaping @MainActor @Sendable (String) -> Void
     ) {
         self.model = model
         self.chat = chat
-        doors = MainChatDoors(herPage: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, skill: openSkill, doneActions: openDoneActions, project: nil)
+        doors = MainChatDoors(herPage: nil, tasks: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, soul: nil, skill: openSkill, project: nil)
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
     }
 
     public var body: some View {
         Group {
             if let mainThreadId = lookup.threadId {
-                MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors)
+                MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors, passwordAsk: $passwordAsk)
             } else {
                 MainThreadConnecting()
             }

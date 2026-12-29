@@ -26,15 +26,14 @@ import Testing
         #expect(main.selection == .chat)
     }
 
-    @Test func theChatOpensTheWaitingListTheDoubtfulMemoriesAndTheDoneActions() {
+    @Test func theChatOpensTheWaitingListAndTheDoubtfulMemories() {
         let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
         main.openApprovals()
         #expect(main.selection == .her(.approvals))
         main.openMemoryBatch(["batch-1", "batch-2"])
         #expect(main.selection == .her(.memory))
         #expect(main.openedMemoryBatch == ["batch-1", "batch-2"])
-        main.openDoneActions()
-        #expect(main.selection == .her(.doneActions))
+        main.openApprovals()
         #expect(main.openedMemoryBatch == nil)
     }
 
@@ -70,12 +69,16 @@ import Testing
 
     @Test func aPageThatIsNotInTheSidebarStaysOpenWhenTheSidebarHasNothingSelected() {
         let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
-        main.openDoneActions()
+        main.selection = .her(.about)
         #expect(main.sidebarSelection == nil)
         main.sidebarSelection = nil
-        #expect(main.selection == .her(.doneActions))
+        #expect(main.selection == .her(.about))
         main.sidebarSelection = .chat
         #expect(main.selection == .chat)
+    }
+
+    @Test func whatHimawariDidHasItsOwnPlaceInTheSidebar() {
+        #expect(MacDestination.sidebarSections.contains(.doneActions))
     }
 
     @Test func onlyApprovalsCarryABadge() {

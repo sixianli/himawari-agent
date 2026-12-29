@@ -1144,7 +1144,7 @@ export class SqliteGovernedDeletionAdapter {
       ]),
       ...this.#values(
         database,
-        "SELECT summary_ref FROM thread_checkpoint_jobs WHERE thread_id = ? AND summary_ref IS NOT NULL",
+        "SELECT notes_ref FROM thread_message_speech WHERE thread_id = ? AND notes_ref IS NOT NULL",
         [threadId],
       ),
       ...this.#values(
@@ -1331,10 +1331,9 @@ export class SqliteGovernedDeletionAdapter {
       ["run_payload_artifacts", "payload_ref"],
       ["approval_requests", "intent_ref"],
       ["trace_events", "payload_ref"],
-      ["attention_decisions", "decision_ref"],
-      ["inbox_deliveries", "result_ref"],
       ["round_titles", "title_ref"],
       ["file_labels", "title_ref"],
+      ["step_results", "result_ref"],
     ] as const;
     for (const [table, column] of bindings) {
       refs.push(

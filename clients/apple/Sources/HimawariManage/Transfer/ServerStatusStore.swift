@@ -9,6 +9,7 @@ public struct ServerStatus: Decodable, Sendable, Equatable {
         public let reasonCode: String?
         public let since: String?
         public let alertedAt: String?
+        public let affected: [String]?
     }
 
     public struct Deployment: Decodable, Sendable, Equatable {

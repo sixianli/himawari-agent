@@ -6,7 +6,6 @@ approved_version: "6039d08a7442"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr2AXaK1H5A9XceTNYqd8xKZ"
 approved_at: "2026-12-21T20:23:08Z"
 approved_choice: "同意,到期 14 天"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -95,7 +94,7 @@ verified_at: 2e9a8efe5
 | 3 | 已做 | `test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] reports a not-done row with no owner or no due date」；`test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] leaves an old ADR without a table alone, but wants one on a newly added ADR and refuses to drop one」 | |
 | 4 | 已做 | `test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] blocks an overdue row only for a change inside the ADR's covers, the daily main check, and nothing else」；每天的检查是 `.github/workflows/adr-implementation.yml` | |
 | 5 | 已做 | `test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] wants the field to say what the table says」 | |
-| 6 | 没做 | 该补的都补了，main 上 118 份已同意的 ADR 有表，查出的缺口已交协调者派线程。只差 0365，它的表已经在 [PR 1564](https://github.com/sixianli/himawari-agent/pull/1564) 里 | 2027-01-04 |
+| 6 | 已做 | 2026-12-28 核对：运行检查不再提示有没补的 ADR，最后一份 0365 随 [PR 1564](https://github.com/sixianli/himawari-agent/pull/1564) 补上。`npm run check:adr-implementation` | |
 | 7 | 已做 | 2026-12-17 PR 1379 合入：`test/integration/owner-messages-inbox.test.ts`「[ADR-0285] answers three messages sent in a row in one run and completes the others」 | |
 
 <a id="delivery-order"></a>

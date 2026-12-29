@@ -39,9 +39,12 @@ public protocol HTTPExchange: Sendable {
     func send(_ request: URLRequest) async throws -> HTTPExchangeResponse
     func stream(_ request: URLRequest) async throws -> (status: Int, chunks: AsyncThrowingStream<String, Error>)
     func bytes(_ request: URLRequest) async throws -> HTTPByteResponse
+    func withNewConnections() -> HTTPExchange
 }
 
 extension HTTPExchange {
+    public func withNewConnections() -> HTTPExchange { self }
+
     public func bytes(_ request: URLRequest) async throws -> HTTPByteResponse {
         throw HTTPExchangeError.streamingUnsupported
     }
@@ -53,13 +56,31 @@ public enum HTTPExchangeError: Error, Sendable {
 }
 
 public struct URLSessionExchange: HTTPExchange {
-    private let session: URLSession
+    private final class Connections: Sendable {
+        let session: URLSession
 
-    public init(session: URLSession = .shared) {
-        self.session = session
+        init(_ configuration: URLSessionConfiguration) {
+            session = URLSession(configuration: configuration)
+        }
+
+        deinit {
+            session.finishTasksAndInvalidate()
+        }
+    }
+
+    private let connections: Connections
+    private var session: URLSession { connections.session }
+
+    public init(configuration: URLSessionConfiguration = .default) {
+        connections = Connections(configuration)
+    }
+
+    public func withNewConnections() -> HTTPExchange {
+        URLSessionExchange(configuration: session.configuration)
     }
 
     public func send(_ request: URLRequest) async throws -> HTTPExchangeResponse {
+        defer { withExtendedLifetime(connections) {} }
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw HTTPExchangeError.notHTTP }
         var headers: [String: String] = [:]
@@ -73,6 +94,7 @@ public struct URLSessionExchange: HTTPExchange {
         #if canImport(FoundationNetworking)
         throw HTTPExchangeError.streamingUnsupported
         #else
+        defer { withExtendedLifetime(connections) {} }
         let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw HTTPExchangeError.notHTTP }
         let chunks = AsyncThrowingStream<String, Error> { continuation in
@@ -106,6 +128,7 @@ public struct URLSessionExchange: HTTPExchange {
         #if canImport(FoundationNetworking)
         throw HTTPExchangeError.streamingUnsupported
         #else
+        defer { withExtendedLifetime(connections) {} }
         let receiver = ByteReceiver()
         let task = session.dataTask(with: request)
         task.delegate = receiver

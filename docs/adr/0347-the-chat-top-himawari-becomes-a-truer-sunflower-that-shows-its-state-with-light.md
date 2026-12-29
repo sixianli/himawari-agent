@@ -101,7 +101,7 @@ implementation: implemented
 | 1 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「anOpenMouthPaintsDifferentlyFromAClosedOne」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theFaceIsRepaintedOnlyWhenItVisiblyChanges」。前后各 21 片花瓣、13 片小叶是 `AvatarMotion.petalCount`、`bractCount` | |
 | 2 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「iconsUseOnlyWhiteAndTheirDarkOutline」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「everyBusyStateLightsUpBehindTheFlower」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「sleepingClosesTheEyesFoldsThePetalsAndShowsTheIcon」；“在办事”[后来换成小蜜蜂](#working-is-a-bee)：`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「workingShowsABeeInsteadOfAnIcon」 | |
 | 3 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「expressionsSettleWithoutOvershooting」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「preparingNoLongerHopsOnATimer」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「finishingHopsOnceAndThrowsSunlight」 | |
-| 4 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testTheChatAvatarGrowsWithTheTextSizeAndStopsShortOfCrowdingTheChat」 | |
+| 4 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testTheChatAvatarGrowsWithTheTextSizeAndStopsShortOfCrowdingTheChat」；往上翻旧内容时缩到 52 点，见 [ADR 0424](0424-the-chat-himawari-stays-large-at-the-latest-message.md) | |
 | 5 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theSameSeedMovesTheSameWay」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theChatPicksTheMoodFromWhatIsHappening」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「drawingStopsOnlyAfterTheStillFrameIsOnScreen」 | |
 
 <a id="options"></a>

@@ -6,6 +6,7 @@ export const JUDGMENT_KINDS = Object.freeze([
   "taskBrief",
   "webRequest",
   "importDuplicate",
+  "voiceTurn",
   "standingRequest",
   "purchase",
   "runEnding",
@@ -14,6 +15,10 @@ export const JUDGMENT_KINDS = Object.freeze([
   "phoneAgreement",
   "phoneFacts",
   "phoneConfirmation",
+  "memoryEvidence",
+  "saidWhileWorking",
+  "recallPick",
+  "recallUse",
 ] as const);
 export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
 
@@ -23,10 +28,20 @@ export const JUDGMENTS_USED_TOGETHER: readonly (readonly [JudgmentKind, Judgment
     ["runEnding", "runProof"],
   ]);
 
+export const JUDGMENTS_THAT_STOP_FOR_THE_PLAN: readonly JudgmentKind[] = Object.freeze([
+  "recallPick",
+]);
+
+export interface JudgmentPlanLimit {
+  readonly provider: string;
+  readonly stopAtPercent: number;
+}
+
 export interface JudgmentSettings {
   readonly modelRef: string;
   readonly minConfidence: number;
   readonly timeoutMs: number;
+  readonly plan?: JudgmentPlanLimit;
 }
 
 export type JudgmentsConfiguration = Readonly<Partial<Record<JudgmentKind, JudgmentSettings>>>;
@@ -50,6 +65,7 @@ export interface JudgmentQuestion<Choice extends string = string> extends Judgme
 
 export interface JudgmentOfEach<Choice extends string = string> extends JudgmentQuestion<Choice> {
   readonly ids: readonly string[];
+  readonly rule?: string;
 }
 
 export type JudgmentChoices = Readonly<Record<string, string>>;

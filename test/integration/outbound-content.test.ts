@@ -115,7 +115,6 @@ beforeAll(async () => {
     }),
     publicFetch: {
       hostId: "host:test",
-      workerInstanceId: "worker-instance",
       capabilityRef: "web",
       capabilityVersion: "1.0.0",
       maximumBytes: 4096,
@@ -123,7 +122,6 @@ beforeAll(async () => {
     },
     fileRead: {
       binding: async (invocation: RuntimeToolInvocation) => ({
-        workerInstanceId: "worker-instance",
         revision: 1,
         hostId: "host:test",
         capabilityRef: "web",

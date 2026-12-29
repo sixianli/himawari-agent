@@ -91,7 +91,6 @@ export function passwordAskDescriptor(): RuntimeToolDescriptor {
   return {
     name: "password_ask",
     capabilityRef: PASSWORD_ASK_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_PASSWORD_ASK.text,
     parameters: {
       type: "object",

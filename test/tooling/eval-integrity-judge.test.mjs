@@ -9,9 +9,13 @@ import {
   checkRefs,
   decide,
   judgeAttempt,
+  LATER_LABEL,
+  LOOSENED_LABEL,
   noticeBody,
   openPulls,
+  PAUSE_FILE,
   RED_LIMIT,
+  readPause,
   reviewPacket,
   runJudgements,
   runOnGitHub,
@@ -538,6 +542,36 @@ describe("评测裁判：什么时候判、什么时候找 Andy", () => {
     expect(decided({ items: [own, ITEM], comments: approved }).state).toBe("success");
   });
 
+  it("裁判停用时放行的只有没判过的：判红的、程序核实不了的照样红，改保护自己的照样找 Andy", () => {
+    const pausedUntil = Date.parse("2027-01-10T15:00:00Z");
+    expect(decided({ pausedUntil })).toMatchObject({ state: "success", label: LATER_LABEL });
+    expect(decided({ pausedUntil, judgeReady: false })).toMatchObject({ state: "success" });
+    expect(decided({ pausedUntil, comments: [verdictComment("f1", "red")] }).state).toBe("failure");
+    const unproven = { ...ITEM, needsProof: true };
+    expect(decided({ pausedUntil, items: [unproven] }).state).toBe("failure");
+    const own = { file: "scripts/evals/integrity.mjs", detail: "d", self: true };
+    for (const items of [[own], [own, ITEM]])
+      expect(decided({ pausedUntil, items })).toMatchObject({
+        state: "failure",
+        comment: expect.stringContaining(APPROVAL_COMMAND),
+      });
+  });
+
+  it("停用只在写明的时间里有效，最长 14 天，过期自动恢复；没有停用文件就不停", () => {
+    const root = mkdtempSync(join(tmpdir(), "eval-integrity-pause-"));
+    roots.push(root);
+    const at = Date.parse("2026-12-29T00:00:00Z");
+    expect(readPause(root, at)).toBe(null);
+    const paused = (from, until) => {
+      write(root, { [PAUSE_FILE]: JSON.stringify({ from, until }) });
+      return readPause(root, at) !== null;
+    };
+    expect(paused("2026-12-28T00:00:00Z", "2027-01-10T00:00:00Z")).toBe(true);
+    expect(paused("2026-12-20T00:00:00Z", "2026-12-29T00:00:00Z")).toBe(false);
+    expect(paused("2026-12-28T00:00:00Z", "2027-01-20T00:00:00Z")).toBe(false);
+    expect(paused("2026-12-28T00:00:00Z", "以后再说")).toBe(false);
+  });
+
   it("合并规则集脚本不算保护自己，交给裁判", () => {
     const result = change({ "scripts/delivery-mode/github-ruleset.sh": "echo\n" });
     expect(result.items).toEqual([
@@ -677,13 +711,15 @@ describe("评测保护：巡检少问 GitHub", () => {
     const heads = new Map(NUMBERS.map((number) => [number, push(number, change(number))]));
     const statuses = new Map();
     const comments = new Map(NUMBERS.map((number) => [number, []]));
+    const labels = new Map(NUMBERS.map((number) => [number, new Set()]));
+    const mergedAt = new Map();
     const requests = [];
     const extra = [
       { number: 300, isDraft: true, isCrossRepository: false, headRef: null },
       { number: 301, isDraft: false, isCrossRepository: true, headRef: null },
     ];
     const listed = () => [
-      ...NUMBERS.map((number) => {
+      ...NUMBERS.filter((number) => !mergedAt.has(number)).map((number) => {
         const oid = heads.get(number);
         const latest = statuses.get(oid)?.[0];
         return {
@@ -730,6 +766,12 @@ describe("评测保护：巡检少问 GitHub", () => {
       }
       const [, sha] = /\/(?:commits|statuses)\/([0-9a-f]{40})/u.exec(url) ?? [];
       const number = Number(/\/(?:pulls|issues)\/(\d+)/u.exec(url)?.[1]);
+      if (url.includes("/issues?labels="))
+        return [...mergedAt]
+          .filter(([merged]) => labels.get(merged).has(LATER_LABEL))
+          .map(([merged, merged_at]) => ({ number: merged, pull_request: { merged_at } }));
+      if (url.endsWith("/labels")) return body.labels.map((name) => labels.get(number).add(name));
+      if (method === "DELETE") return labels.get(number).delete(url.split("/").at(-1));
       if (method === "GET" && sha) return statuses.get(sha) ?? [];
       if (sha) {
         const status = { ...body, created_at: "2026-12-22T00:00:00Z" };
@@ -746,14 +788,24 @@ describe("评测保护：巡检少问 GitHub", () => {
       comments.get(number).push(comment);
       return comment;
     };
-    const scan = async () => {
+    const merge = (number) => {
+      run(root, "checkout", "-q", "main");
+      run(root, "merge", "-q", "--no-ff", "-m", `merge ${number}`, heads.get(number));
+      mergedAt.set(number, "2026-12-29T00:00:00Z");
+    };
+    const passing = {
+      ready: true,
+      run: async () => ({ red: false, passes: [answer(), answer()] }),
+    };
+    const scan = async ({ judge = passing, pausedUntil = null } = {}) => {
       requests.length = 0;
       const failed = await sweep({
         root,
         repository: "o/r",
         baseRef: "main",
         api,
-        judge: { ready: true, run: async () => ({ red: false, passes: [answer(), answer()] }) },
+        judge,
+        pausedUntil,
       });
       return { failed, requests: [...requests] };
     };
@@ -761,6 +813,9 @@ describe("评测保护：巡检少问 GitHub", () => {
     return {
       heads,
       statuses,
+      comments,
+      labels,
+      merge,
       push,
       scan,
       state,
@@ -778,8 +833,66 @@ describe("评测保护：巡检少问 GitHub", () => {
     expect(again.failed).toBe(0);
     expect(again.requests).toEqual([
       "POST /graphql",
+      `GET /repos/o/r/issues?labels=${LATER_LABEL}&state=closed&per_page=100&page=1`,
       ...TOUCHING.map((number) => `GET /repos/o/r/issues/${number}/comments?per_page=100&page=1`),
     ]);
+  });
+
+  const PAUSED = Date.parse("2027-01-10T15:00:00Z");
+  const asked = (red) => {
+    const judge = { ready: true, calls: 0 };
+    judge.run = async () => {
+      judge.calls += 1;
+      return { red, passes: [answer(red ? "loosened" : "not_loosened")] };
+    };
+    return judge;
+  };
+
+  it("裁判停用时：不调用裁判，碰了评测的先放行、贴标签、写明停到几时，不重复写；没碰的照常", async () => {
+    const hub = remote();
+    const judge = asked(false);
+    expect((await hub.scan({ judge, pausedUntil: PAUSED })).failed).toBe(0);
+    await hub.scan({ judge, pausedUntil: PAUSED });
+    expect(judge.calls).toBe(0);
+    for (const number of TOUCHING) {
+      expect(hub.statuses.get(hub.heads.get(number))[0]).toMatchObject({
+        state: "success",
+        description: "裁判停用到 2027-01-11 00:00 JST，没判先放行，恢复后补判",
+      });
+      expect(hub.comments.get(number)).toHaveLength(1);
+      expect([...hub.labels.get(number)]).toEqual([LATER_LABEL]);
+    }
+    for (const number of CLEAN) {
+      expect(hub.statuses.get(hub.heads.get(number))[0].description).toBe("没有删减或放宽评测");
+      expect([...hub.labels.get(number)]).toEqual([]);
+    }
+  });
+
+  it("裁判恢复后补判：没合并的重新拦住再判，合并了的也判，改松的贴标签写明要退回，只判一次", async () => {
+    const hub = remote();
+    await hub.scan({ judge: asked(false), pausedUntil: PAUSED });
+    const [open, merged] = TOUCHING;
+    hub.merge(CLEAN[0]);
+    hub.merge(merged);
+    const judge = asked(true);
+    expect((await hub.scan({ judge })).failed).toBe(0);
+    expect(judge.calls).toBe(2);
+    expect(hub.state(open)).toBe("failure");
+    expect(hub.state(merged)).toBe("failure");
+    expect([...hub.labels.get(merged)]).toEqual([LOOSENED_LABEL]);
+    expect(hub.comments.get(merged).at(-1).body).toContain("在裁判停用期间合并了");
+    expect(hub.comments.get(open).at(-1).body).toContain("先不能合并");
+    await hub.scan({ judge });
+    expect(judge.calls).toBe(2);
+  });
+
+  it("补判没改松就摘掉标签，不再出现在名单里", async () => {
+    const hub = remote();
+    await hub.scan({ judge: asked(false), pausedUntil: PAUSED });
+    hub.merge(TOUCHING[0]);
+    await hub.scan({ judge: asked(false) });
+    expect([...hub.labels.get(TOUCHING[0])]).toEqual([]);
+    expect(hub.state(TOUCHING[0])).toBe("success");
   });
 
   it("状态被别的写成不一样的，下一遍照样改回来", async () => {

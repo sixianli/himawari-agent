@@ -6,7 +6,6 @@ import path from "node:path";
 import { phoneOf } from "./phone.mjs";
 
 const ORIGIN = "https://browser-walk.invalid";
-const WORKER_TOKEN = "worker-process-token";
 const READY = /^(?=.*"component":"agent-service").*"event":"service\.ready".*\}$/mu;
 const STOP_WITHIN_MS = 30_000;
 const KEPT_POLICY = ["version", "memoryLimit", "browser", "freezeThreadPrompts"];
@@ -50,7 +49,7 @@ export function walkConfiguration(live, { directory, ownerId, model, relayUrl, s
     repositoryAllowlistRefs: [],
     secretReferences: live.secretReferences.filter(
       ({ ref, purpose }) =>
-        needed.has(ref) || ["payload-encryption", "thread-search", "worker-auth"].includes(purpose),
+        needed.has(ref) || ["payload-encryption", "thread-search"].includes(purpose),
     ),
     concurrency: live.concurrency,
     deadlines: live.deadlines,
@@ -114,44 +113,30 @@ export async function startSecondHimawari({
     );
   if (modelsDirectory && existsSync(modelsDirectory))
     cpSync(modelsDirectory, path.join(stateRoot, "models"), { recursive: true });
-  const tokenPath = path.join(configuration.runtimeDirectory, "worker-token.json");
-  writeFileSync(
-    tokenPath,
-    JSON.stringify({ tokenRef: WORKER_TOKEN, tokenValue: randomBytes(16).toString("hex") }),
-    { mode: 0o600 },
-  );
 
   let log = "";
-  const start = (entry) => {
-    const child = spawn(
-      path.join(prefix, "bin", entry),
-      ["--config", configPath, "--worker-token-file", tokenPath, "--profile", "production"],
-      { cwd: directory, env: environment, stdio: ["ignore", "pipe", "pipe"] },
-    );
-    const keep = (chunk) => {
-      log += chunk;
-    };
-    child.stdout.on("data", keep);
-    child.stderr.on("data", keep);
-    child.gone = new Promise((resolve) => child.once("exit", resolve));
-    return child;
+  const agent = spawn(
+    path.join(prefix, "bin", "himawari-agent-service"),
+    ["--config", configPath, "--profile", "production"],
+    { cwd: directory, env: environment, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  const keep = (chunk) => {
+    log += chunk;
   };
-  const agent = start("himawari-agent-service");
-  const worker = start("himawari-execution-worker");
+  agent.stdout.on("data", keep);
+  agent.stderr.on("data", keep);
+  const gone = new Promise((resolve) => agent.once("exit", resolve));
   const stop = async () => {
-    for (const child of [agent, worker]) {
-      child.kill("SIGTERM");
-      const forced = setTimeout(() => child.kill("SIGKILL"), STOP_WITHIN_MS);
-      await child.gone;
-      clearTimeout(forced);
-    }
+    agent.kill("SIGTERM");
+    const forced = setTimeout(() => agent.kill("SIGKILL"), STOP_WITHIN_MS);
+    await gone;
+    clearTimeout(forced);
   };
   try {
     const port = await new Promise((resolve, reject) => {
       const fail = (why) => reject(new Error(`${why}: ${log.slice(-600)}`));
       const timer = setTimeout(() => fail("the second Himawari was not ready"), readyWithinMs);
       agent.once("exit", () => fail("the second Himawari exited"));
-      worker.once("exit", () => fail("its worker exited"));
       agent.stdout.on("data", () => {
         const [line] = READY.exec(log) ?? [];
         if (!line) return;

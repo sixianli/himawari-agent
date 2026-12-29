@@ -1,0 +1,25 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "统筹会不会自己开工、拆得对不对、话归哪个项目、该不该打扰你",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["test/fixtures/project-talk-eval/questions.json"],
+  "watch": [
+    "apps/agent-service/src/production-project-talk.ts",
+    "apps/agent-service/src/production-project-work.ts",
+    "packages/prompt-catalog/src/project-coordinator.ts",
+    "packages/prompt-catalog/src/projects.ts",
+    "scripts/evals/project-talk*",
+    "test/fixtures/project-talk-eval/**"
+  ],
+  "prompts": ["projects."],
+  "weekly": false,
+  "run": {
+    "command": "bash scripts/evals/task-tree-live.sh scripts/evals/project-talk-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 1
+  },
+  "judges": ["scripts/evals/project-talk-score.mjs"]
+}

@@ -37,7 +37,7 @@ interface RunDispatchRecord {
   readonly leaseRevision: number;
 }
 
-export type RunDispatchAction = "start" | "resume" | "deliver_completed" | "resume_tool_result";
+export type RunDispatchAction = "start" | "resume" | "deliver_completed";
 
 export interface RunDispatchCandidate extends RunDispatchRecord {
   readonly action: RunDispatchAction;
@@ -66,18 +66,6 @@ export interface RunExecutionLease {
 
 export interface RunExecutionLeaseReceipt extends RunExecutionLease {
   readonly replayed: boolean;
-}
-
-export interface RunToolResultRecoveryClaim {
-  readonly reservationReleaseDigest?: string;
-  readonly jobId: string;
-  readonly invocationId: string;
-  readonly semanticFingerprint: string;
-  readonly checkpointRevision: number;
-  readonly operationRevision: number;
-  readonly resourceSequence: number;
-  readonly completedStreamOrdinal: number;
-  readonly deadlineAt: string;
 }
 
 export interface RunExecutionLeaseClaim {
@@ -136,7 +124,6 @@ export interface RunDispatchPort {
     readonly throughRunId?: RunId;
   }): Promise<readonly RunReconciliationCandidate[]>;
   claim(input: {
-    readonly toolResultRecovery?: RunToolResultRecoveryClaim;
     readonly runId: RunId;
     readonly expectedRunRevision: number;
     readonly expectedLeaseRevision: number;

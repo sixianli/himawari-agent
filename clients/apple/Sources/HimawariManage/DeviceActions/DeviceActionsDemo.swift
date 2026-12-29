@@ -28,6 +28,10 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.heldFile, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
+    static func demoSoul() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.soul, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+    }
+
     static func demoSignUp() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.signUp, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
@@ -98,6 +102,18 @@ enum DeviceActionsDemo {
             preconditionFailure("demo fixture does not decode: \(error)")
         }
     }
+
+    static let soul: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_soul","revision":1,"status":"pending","semanticSnapshotHash":"h-soul","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-28T06:40:00.000Z","expiresAt":"2027-01-11T06:40:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"改 Himawari 的 Soul","bodyPreview":"改前：想到了先动手：查清、比好、写好草稿，办好一半再开口。\\n改后：想到了先动手，办好一半再开口。订餐厅这类小事直接给一个选择。\\n\\n依据，你说过：\\n“别给我列十家，挑一家就行”\\n“又是一堆，你直接定”","askedBecause":{"kind":"no_rule_allows"}},
+       "intent":{"capabilityRef":"soul.propose","operation":"propose","threadId":"thr_demo_osaka","runId":"run_demo_soul",
+                 "intentId":"always-ask:soul","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]},
+       "confirmLabel":{"zh-CN":"照这样改","en":"Change it","ja":"このとおり変更"},
+       "declineLabel":{"zh-CN":"不改","en":"Don't change","ja":"変更しない"}}
+    ]
+    """)
 
     static let pending: [PendingApproval] = decode("""
     [

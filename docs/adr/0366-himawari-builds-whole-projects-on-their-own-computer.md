@@ -39,8 +39,8 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 
 ```mermaid
 flowchart TB
-  A["你在聊天里说要做什么"] --> B["开工单<br/>做什么、怎么算做完、放哪个仓库、最多花多少"]
-  B -->|"你点一次：开工"| C["主对话拆成几条线，同时做"]
+  A["你在聊天里说要做什么"] --> B["Himawari 自己定计划<br/>做什么、怎么算做完、放哪个仓库"]
+  B -->|"不等你点，直接开工"| C["拆成几条线，同时做"]
   C --> L1["线 1：自己的电脑，里面跑官方 Pi<br/>自己的分支、PR"]
   C --> L2["线 2：同样一套"]
   C --> L3["线 3：同样一套"]
@@ -48,10 +48,10 @@ flowchart TB
   D -->|"没过：看日志、自己改"| C
   D -->|"全过"| E["排队一个一个合进主分支<br/>有冲突自己解，解完重跑检查"]
   E --> F["主分支永远能用<br/>你在手机上打开、看改动、提意见"]
-  E -->|"两边要的正好相反"| G["才问你一句"]
+  E -->|"两边要的正好相反"| G["照你后说的那句"]
 ```
 
-点了“开工”以后，中间不再一步一问；你随时能插话、叫停。
+交代完就开工，中间不一步一问（原来开工前要点一次，2026-12-28 由 [ADR 0414](0414-one-coordinator-runs-a-whole-project-until-the-final-check.md) 决定 4 去掉）；你随时能插话、叫停。
 
 可点原型：[Himawari 写代码做项目](https://claude.ai/artifact/5ss6NMCaKD2e3xCE2g6tJf)。图文讲解：[写代码方案图解](https://claude.ai/artifact/2p4A1FdgAnPutQvAQMpVye)。
 
@@ -152,7 +152,7 @@ Anthropic 自己做长任务的经验：代理爱夸自己做得好，要另设�
 10. “走到下一步之前停、下次接着走”已经有了：[ADR 0351](0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md) 上线交接用的 `pauseForHandover`。
 11. 一棵任务树默认上限 1 美元：[ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md) 决定 6。生产上一次模型调用记账约 0.02 到 0.36 美元（运维运行 50436362179），1 美元只够几次到几十次调用。Anthropic 公布的例子：一个代理单做 20 分钟 9 美元，带验收做 6 小时 200 美元。
 12. 单独的预览地址还在：`himawari-files.siyi.win` 仍指向生产机，现在回 403（2026-12-22 实测）。
-13. 密钥“电脑里只放替身、出口处换成真的”已同意、还没做：[ADR 0288](0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md) 决定 5。
+13. 密钥“电脑里只放替身、出口处换成真的”这条做法来自 [ADR 0288](0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md) 决定 5；给你自己的 API key 用的那一份没做（Andy 2026-12-28 定），GitHub 凭据这一份由本 ADR 自己做。
 14. 从主机连进 gVisor 容器里的端口能不能通：未核实，上线顺序第 1 步先试。
 15. GitHub 已经是登记好的连接，用的是 Andy 自己建的 GitHub App（`scripts/delivery-mode/instances/andy-production.json` 第 64 行起，[ADR 0311](0311-connecting-apps-through-remote-mcp.md)）。这个 App 现在有哪些权限：未核实，上线顺序第 6 步先读；缺的要 Andy 在 GitHub 上点一次批准。
 16. GitHub App 能发只管一个仓库、一小时过期的凭据：“use the repositories or repository_ids body parameters to specify individual repositories”，“Installation tokens expire one hour”（<https://docs.github.com/en/rest/apps/apps>）。
@@ -167,7 +167,7 @@ Anthropic 自己做长任务的经验：代理爱夸自己做得好，要另设�
 
 生产用量来自运维 `tool-context` 运行 50890494769（2026-12-21）和 `computers` 运行 50502941249（2026-12-19）。
 
-**这几处已由 [ADR 0414](0414-one-coordinator-runs-a-whole-project-until-the-final-check.md) 改掉，以那边为准：** 决定 2 里“之后要改验收清单……才再问”，改成你开口要改就直接改；决定 9 里“主对话派活”，改成每个项目的统筹派；决定 12 的项目页，改成顶上一行点开的计划，点进一条线是一段对话；决定 15 里“和现在一样只有主对话”，改成在项目对话里也能说。下面保留你同意时的原文。
+**这几处已由 [ADR 0414](0414-one-coordinator-runs-a-whole-project-until-the-final-check.md) 改掉，以那边为准：** 决定 2 整条，“开工前只问你一次”改成你交代完就开工，不出单子等你点，你开口要改就直接改；决定 8 里“第一次往你已有的仓库推时问你一次”，改成你点名要改这个仓库就算同意；决定 11 的谁点合并，改成全过就自己合，会上线的或者还有别人在用的一段问一次；决定 14 的每单一个上限，改成你只定一次、每个项目都照它；决定 9 里“主对话派活”，改成每个项目的统筹派，“两边要的东西正好相反时才问你”，改成统筹照你后说的那句定；决定 12 的项目页，改成顶上一行点开的计划，点进一条线是一段对话；决定 15 里“和现在一样只有主对话”，改成在项目对话里也能说。下面保留你同意时的原文。
 
 <a id="decision"></a>
 
@@ -234,22 +234,22 @@ Anthropic 自己做长任务的经验：代理爱夸自己做得好，要另设�
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | 从零做：`test/integration/project-github.test.ts`「新建私有仓库，检查跑完才验收，验收里自动带上“没有靠删测试变绿”，都过了自动合进主分支、打上版本标签、删掉自己的分支」；改现有的仓库：`test/integration/project-merge-rules.test.ts`「已有的仓库一开始不自动合；GitHub 不让合就把原话交给用户；仓库有合并队列就照它排」；几件事同时做：`test/integration/project-merging.test.ts`「反向：两个 PR 各自检查都过、合起来会坏的，拦在主分支外面，叫后一个修好再合；主分支每一次都是好的」 | |
-| 2 | 没做 | 开工单只问一次、小改不再出单、放哪个 GitHub 仓库、要不要自动合都做了（`test/integration/project-acceptance.test.ts`、`test/integration/project-merge-rules.test.ts`）。差：聊天里照原型画的那张卡，在第 5 步，没有 PR | 2027-01-05 |
+| 1 | 已做 | 从零做：`test/integration/project-github.test.ts`「新建私有仓库，检查跑完才验收，验收里自动带上“没有靠删测试变绿”，都过了自动合进主分支、打上版本标签、删掉自己的分支」；改现有的仓库：`test/integration/project-merge-rules.test.ts`「用户关掉自动合以后每个都等他点；GitHub 不让合就把原话交给用户；仓库有合并队列就照它排」；几件事同时做：`test/integration/project-merging.test.ts`「反向：两个 PR 各自检查都过、合起来会坏的，拦在主分支外面，叫后一个修好再合；主分支每一次都是好的」 | |
+| 2 | 已做 | 开工单只问一次、小改不再出单、放哪个 GitHub 仓库、要不要自动合都做了（`test/integration/project-acceptance.test.ts`、`test/integration/project-merge-rules.test.ts`）。聊天里的卡：`clients/apple/App/UITests/ChatOptionsTests.swift`「testAProjectHasOneCardUnderItsLatestAnswerThatSaysHowFarItReallyIs」 | |
 | 3 | 已做 | `packages/runtime-sandbox/test/project-computer.unit.test.ts`「项目电脑不能和浏览器、草稿、程序目录混用，也不能只放行几个网站、换掉出口的证书；没配置就直接拒绝」；`packages/runtime-sandbox/test/project-computer.unit.test.ts`「不同的人、项目、线各不相同，也不和平时的电脑重名」；`packages/runtime-sandbox/test/project-computer-host.unit.test.ts`「开着的那台用原来的出口位置和口令接着能问模型；没开过的线照实说没有；磁盘不够时说清是等磁盘」 | |
 | 4 | 已做 | `test/integration/project-pi-remote.test.ts`「派活：Pi 自己跑命令、写文件、答完，过程一步步报回来；同一条线接着上一次的会话」 | |
 | 5 | 已做 | 用官方 Pi 加 `gh`、不装扩展（前提 24）。开 PR、修检查：`test/integration/project-github.test.ts`「检查没过：把没过的几项打回去修，修好了才验收」；解冲突：`test/integration/project-merging.test.ts`「两件事改到同一处、两边都能留：自己解开，两边的要求一起重新验收，线的页上写两边各要什么、怎么合的」 | |
-| 6 | 已做 | `test/integration/project-acceptance.test.ts`「先给用户看开工单，同意以后才开工；做完由另一个从头开始的代理验，全过了存成第 1 版」；`test/integration/project-acceptance.test.ts`「反向：故意留一个坏功能，做的人说做好了也验得出来，打回去改好、换一个代理重新验过才算」；`test/integration/project-acceptance.test.ts`「反向：同一条改了两次还没过，就停下说还差哪一条，不说做完，也不存成一版」；`test/integration/project-acceptance.test.ts`「反向：说“过了”却没有证据，不收；一直拿不出证据就算没验到，不存成一版」；`test/integration/project-acceptance.test.ts`「反向：验的人改了代码再说过了，这次的结果不算数」；`packages/persistence-sqlite/test/acceptance-checks.unit.test.ts`「[ADR-0366-D6][ADR-0369-D7] a piece of work only counts as done when someone else checked this version and showed evidence」 | |
-| 7 | 没做 | 服务器这边能打开跑着的程序了（[PR 1715](https://github.com/sixianli/himawari-agent/pull/1715)，`test/integration/project-program.test.ts`「反向：没登录、过期、拿别的项目的票、用过一次的票、普通聊天、验收的线、不认识的线，都打不开」）。差：App 里的“打开”按钮在第 5 步，没有 PR | 2027-01-05 |
+| 6 | 已做 | `test/integration/project-acceptance.test.ts`「交代完就开工，不弹卡让他再点；做完由另一个从头开始的代理验，全过了存成第 1 版」；`test/integration/project-acceptance.test.ts`「反向：故意留一个坏功能，做的人说做好了也验得出来，打回去改好、换一个代理重新验过才算」；`test/integration/project-acceptance.test.ts`「反向：同一条改了两次还没过，就停下说还差哪一条，不说做完，也不存成一版」；`test/integration/project-acceptance.test.ts`「反向：说“过了”却没有证据，不收；一直拿不出证据就算没验到，不存成一版」；`test/integration/project-acceptance.test.ts`「反向：验的人改了代码再说过了，这次的结果不算数」；`packages/persistence-sqlite/test/acceptance-checks.unit.test.ts`「[ADR-0366-D6][ADR-0369-D7] a piece of work only counts as done when someone else checked this version and showed evidence」 | |
+| 7 | 已做 | 服务器这边能打开跑着的程序了（[PR 1715](https://github.com/sixianli/himawari-agent/pull/1715)，`test/integration/project-program.test.ts`「反向：没登录、过期、拿别的项目的票、用过一次的票、普通聊天、验收的线、不认识的线，都打不开」）。App 里的“打开”：`clients/apple/Tests/HimawariCoreTests/ProjectProgramTunnelTests.swift`「aPageRunningOnlyOnTheComputerOpensAtItsOwnLocalAddressAndCountsAsSecure」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testAFinishedProjectOpensAndShowsItsProofAndAnUnfinishedOneSaysWhatIsMissing」 | |
 | 8 | 已做 | `packages/runtime-sandbox/test/github-egress.unit.test.ts`「真的 git 拉私有仓库、推自己的分支都行，电脑里一直没有凭据；反向：主分支推不动」；`packages/runtime-sandbox/test/github-gate.unit.test.ts`「反向：主分支、别人的分支、标签、藏在后面的第二个分支都推不了，看不懂的也不放」；`test/integration/project-github.test.ts`「新建私有仓库，检查跑完才验收，验收里自动带上“没有靠删测试变绿”，都过了自动合进主分支、打上版本标签、删掉自己的分支」 | |
 | 9 | 已做 | `test/integration/project-merging.test.ts`「反向：两个 PR 各自检查都过、合起来会坏的，拦在主分支外面，叫后一个修好再合；主分支每一次都是好的」；`test/integration/project-merging.test.ts`「反向：两边要的正好相反，停下来问用户，不自己挑；用户定了才接着合」；`test/integration/project-merge-rules.test.ts`「后一件要用前一件的：前一件验收过才开工、从它的分支起步，前一件没合它也不合；没开始的能去掉」；`test/integration/project-merge-rules.test.ts`「主分支自己坏了：单开一条线先修，别的等它；修好了接着合，不重复开」 | |
-| 10 | 没做 | `test/integration/project-github.test.ts`「检查没过：把没过的几项打回去修，修好了才验收」；`test/integration/project-github.test.ts`「反向：同一项检查改了两次还没过就停下，说清卡在哪，不验收、不存成新的一版」；`test/integration/project-github.test.ts`「GitHub 没给检查分到机器（免费额度用完）：不当成代码错，在项目电脑上跑同样的检查，验收多一条，照实告诉用户」；`test/integration/project-github.test.ts`「反向：靠删测试变绿的，检查虽然绿了，验收不过、不算做完」。差：iPhone 和 Mac App 用 GitHub 的苹果机器编译、截图带回来，代码里没找到，由写完整项目的线程做 | 2027-01-05 |
-| 11 | 没做 | 自动合的开关、先问哪几种都做了：`test/integration/project-merge-rules.test.ts`「开着自动合也先问：改了检查配置的、合了会对外发布的；用户说合并才合」；`test/integration/project-merge-rules.test.ts`「已有的仓库一开始不自动合；GitHub 不让合就把原话交给用户；仓库有合并队列就照它排」。差：App 里的开关和合并按钮，在第 5 步，没有 PR | 2027-01-05 |
-| 12 | 没做 | “做过的事”里一次合并一行做了：`apps/agent-service/test/action-entry-project-merge.unit.test.ts`「用户点了合并的写用户点了，开着自动合并的写自动合并，不互相冒充」。差：App 里的项目页，在第 5 步，没有 PR | 2027-01-05 |
+| 10 | 没做 | `test/integration/project-github.test.ts`「检查没过：把没过的几项打回去修，修好了才验收」；`test/integration/project-github.test.ts`「反向：同一项检查改了两次还没过就停下，说清卡在哪，不验收、不存成新的一版」；`test/integration/project-github.test.ts`「GitHub 没给检查分到机器（免费额度用完）：不当成代码错，在项目电脑上跑同样的检查，验收多一条，照实告诉用户」；`test/integration/project-github.test.ts`「反向：靠删测试变绿的，检查虽然绿了，验收不过、不算做完」。差：iPhone 和 Mac App 用 GitHub 的苹果机器编译、截图带回来。代码写好了还没提 PR，排在 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 后面；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
+| 11 | 已做 | 自动合的开关、先问哪几种都做了：`test/integration/project-merge-rules.test.ts`「开着自动合也先问：放松了检查的、合了会对外发布的；在聊天里和在 App 里都能点合并」；`test/integration/project-merge-rules.test.ts`「用户关掉自动合以后每个都等他点；GitHub 不让合就把原话交给用户；仓库有合并队列就照它排」。App 里的合并按钮：`clients/apple/App/UITests/SettingsPagesTests.swift`「testSeveralJobsAreGroupedByWhoTheyWaitForAndOnlyAReadyOneCanBeMerged」 | |
+| 12 | 已做 | “做过的事”里一次合并一行做了：`apps/agent-service/test/action-entry-project-merge.unit.test.ts`「用户点了合并的写用户点了，开着自动合并的写自动合并，不互相冒充」。App 里：`clients/apple/App/UITests/SettingsPagesTests.swift`「testSeveralJobsAreGroupedByWhoTheyWaitForAndOnlyAReadyOneCanBeMerged」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTappingAChangedLineAsksWhatItShouldBecomeAndSendsOnlyOnceThereAreWords」；`test/integration/project-program.test.ts`「打开以前的版本：看到的是那一版的程序，现在的代码不动；再打开现在的，又是现在的」 | |
 | 13 | 已做 | `packages/runtime-sandbox/test/github-egress.unit.test.ts`「真的 git 拉私有仓库、推自己的分支都行，电脑里一直没有凭据；反向：主分支推不动」；`packages/platform-node/test/github-app.unit.test.ts`「换到的凭据只管点名的那一个仓库和要的权限，快过期才重换」；模型的钥匙不进电脑：`apps/agent-service/test/production-project-model-relay.unit.test.ts`「Messages 接口：真钥匙只在往外发时换上，流里的用量记成一笔」 | |
-| 14 | 没做 | 开工单上填上限、加钱要再问（`project_manage` 的 `budget`）、到上限拦住并告诉主对话（`project-lines.test.ts`）都做了。差：到上限自动出“加钱还是停在这里”的卡片，在第 5 步，没有 PR | 2027-01-05 |
-| 15 | 没做 | 差：Himawari 页的“项目”一行，在第 5 步，没有 PR | 2027-01-05 |
-| 16 | 没做 | 不对陌生人公开已经做了：`test/integration/project-program.test.ts`「反向：没登录、过期、拿别的项目的票、用过一次的票、普通聊天、验收的线、不认识的线，都打不开」。差：App 里下载整个项目，在第 5 步，没有 PR | 2027-01-05 |
+| 14 | 没做 | 开工单上填上限、加钱要再问（`project_manage` 的 `budget`）、到上限拦住并告诉主对话（`project-lines.test.ts`）都做了。差：到上限自动出“加钱还是停在这里”的卡片。代码写好了还没提 PR，排在 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 后面；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
+| 15 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheProjectsEntryIsOnTheHimawariPageOnlyWhenThereIsAProject」 | |
+| 16 | 没做 | 不对陌生人公开已经做了：`test/integration/project-program.test.ts`「反向：没登录、过期、拿别的项目的票、用过一次的票、普通聊天、验收的线、不认识的线，都打不开」。差：App 里下载整个项目。代码写好了还没提 PR，排在 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 后面；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
 
 <a id="delivery-order"></a>
 

@@ -31,16 +31,30 @@ public final class ComposerDraft {
     }
 
     public var quoting: String? {
-        didSet { if quoting != oldValue { changed?() } }
+        didSet {
+            guard quoting != oldValue else { return }
+            picked = nil
+            changed?()
+        }
+    }
+
+    public private(set) var picked: PickedWords? {
+        didSet { if picked != oldValue { changed?() } }
+    }
+
+    public func quote(_ messageId: String?, picked words: PickedWords? = nil) {
+        quoting = messageId
+        picked = messageId == nil ? nil : words
     }
 
     public var skill: NamedSkill? {
         didSet { if skill != oldValue { changed?() } }
     }
 
-    public init(text: String = "", quoting: String? = nil, skill: NamedSkill? = nil) {
+    public init(text: String = "", quoting: String? = nil, picked: PickedWords? = nil, skill: NamedSkill? = nil) {
         self.text = text
         self.quoting = quoting
+        self.picked = quoting == nil ? nil : picked
         self.skill = skill
         hasWords = Self.hasWords(text)
     }

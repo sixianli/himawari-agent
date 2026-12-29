@@ -135,6 +135,7 @@ describe("device management gateway messages", () => {
                 reasonCode: null,
                 since: null,
                 alertedAt: null,
+                affected: [],
               },
             ],
           }),

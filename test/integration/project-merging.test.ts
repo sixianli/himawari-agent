@@ -48,9 +48,7 @@ describe("几条线同时做、解冲突、排队合并（真的 Pi 程序、真
         : work.make(asked, "记一笔", "echo a > a.txt");
     };
     await bench.open({ repository: "ledger", also: [alsoDo("深色模式")] });
-    expect(bench.approvals).toHaveLength(1);
-    expect(bench.approvals[0]?.body).toContain("同时另做一件：深色模式");
-    expect(bench.approvals[0]?.body).toContain("检查和验收全过就自动合进主分支");
+    expect(bench.approvals).toHaveLength(0);
     await bench.until(() => work.merged().length === 2);
     expect(work.told("检查没过")).toHaveLength(1);
     const history = await work.mainHistory();
@@ -59,8 +57,8 @@ describe("几条线同时做、解冲突、排队合并（真的 Pi 程序、真
     expect(await github.files(REPOSITORY, "refs/heads/main")).toEqual(
       expect.arrayContaining(["a.txt", "b.txt", "fits.txt"]),
     );
-    await bench.until(async () => (await bench.mainMessages()).includes("是第 2 版"));
-    expect(await bench.mainMessages()).toContain("是第 1 版");
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("是第 2 版"));
+    expect(await bench.coordinatorMessages()).toContain("是第 1 版");
     expect(
       bench.query("SELECT number, version FROM project_merges ORDER BY version"),
     ).toMatchObject([{ version: 1 }, { version: 2 }]);
@@ -92,10 +90,11 @@ describe("几条线同时做、解冲突、排队合并（真的 Pi 程序、真
         : work.make(asked, "先看全年", "echo 先看全年 > home.txt");
     };
     await bench.open({ repository: REPOSITORY, also: [alsoDo("先看这个月")] });
-    expect(bench.approvals[0]?.body).toContain("每个 PR 等你点头才合并");
+    await expect(
+      bench.asCoordinator(PROJECT, { action: "auto_merge", on: true, said: "都自动合" }),
+    ).rejects.toMatchObject({ code: "NEEDS_OWNER_WORDS" });
     await bench.manage({ action: "auto_merge", project: PROJECT, on: true });
-    expect(bench.approvals.at(-1)?.title).toContain("打开自动合并");
-    await bench.until(async () => (await bench.mainMessages()).includes("首页先看哪个"));
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("首页先看哪个"));
     expect(work.merged()).toHaveLength(1);
     const kept = await work.onMain("home.txt");
     const view = (await bench.manage({ action: "view", project: PROJECT })) as {

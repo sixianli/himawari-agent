@@ -24,17 +24,20 @@ public struct ChatFileChanges {
     public let page: @MainActor (MessageFile) -> AnyView
     public let notePage: @MainActor (MessageFile) -> AnyView
     public let undone: @MainActor (MessageFile) -> Bool
+    public let loadUndone: @MainActor () async -> Void
 
     public init(
         counts: @escaping @MainActor (MessageFile) async -> FileChangeCounts?,
         page: @escaping @MainActor (MessageFile) -> AnyView,
         notePage: (@MainActor (MessageFile) -> AnyView)? = nil,
-        undone: @escaping @MainActor (MessageFile) -> Bool = { _ in false }
+        undone: @escaping @MainActor (MessageFile) -> Bool = { _ in false },
+        loadUndone: @escaping @MainActor () async -> Void = {}
     ) {
         self.counts = counts
         self.page = page
         self.notePage = notePage ?? page
         self.undone = undone
+        self.loadUndone = loadUndone
     }
 }
 

@@ -35,7 +35,7 @@ struct ApprovalCard: View {
                         title: approval.title,
                         lines: approval.display?.card == nil ? [approval.display?.bodyPreview].compactMap { $0 } : [],
                         origin: origin,
-                        wholeLines: approval.ordersProject
+                        wholeLines: approval.ordersProject || approval.changesSoul
                     )
                 }
             }
@@ -560,6 +560,7 @@ public struct ApprovalDetailView: View {
     @State private var passwordAsk: PasswordAsk?
     @Environment(\.openBrowserLive) private var openBrowserLive
     @Environment(\.heldFileStore) private var heldFiles
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(model: DeviceActionsModel, approval: PendingApproval, openThread: ((String) -> Void)? = nil, back: @escaping () -> Void) {
         self.model = model
@@ -595,14 +596,29 @@ public struct ApprovalDetailView: View {
                 reason
                 if let origin = approval.display?.origin { from(origin) }
             }
+            if picksAllowance, typeSize.isAccessibilitySize {
+                Section { allowance }
+            }
         }
         .safeAreaInset(edge: .bottom) { answers }
         .modifier(PasswordCardPresentation(model: model, ask: $passwordAsk))
     }
 
+    private var waits: Bool {
+        approval.status == ApprovalStatus.pending.rawValue && model.pending.contains { $0.id == approval.id }
+    }
+
+    private var picksAllowance: Bool {
+        waits && approval.display?.macChrome == nil && approval.display?.handOver == nil && !approval.asksForPassword
+    }
+
+    private var allowance: some View {
+        AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
+            .disabled(model.busy.contains(approval.id))
+    }
+
     @ViewBuilder
     private var answers: some View {
-        let waits = approval.status == ApprovalStatus.pending.rawValue && model.pending.contains { $0.id == approval.id }
         let notice = model.notices[approval.id]
         if waits || notice != nil {
             VStack(spacing: DesignTokens.Allowance.actionsGap) {
@@ -610,9 +626,7 @@ public struct ApprovalDetailView: View {
                 if waits, let macChrome = approval.display?.macChrome {
                     MacChromeActions(model: model, approval: approval, macChrome: macChrome, answered: back)
                 } else if waits {
-                    if approval.display?.handOver == nil, !approval.asksForPassword {
-                        AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
-                    }
+                    if picksAllowance, !typeSize.isAccessibilitySize { allowance }
                     ButtonPair {
                         if approval.display?.passwordAsk != nil {
                             Button(ApprovalWords.confirm(approval)) { passwordAsk = PasswordAsk(approval: approval, takeOver: nil) }.prominentButton()

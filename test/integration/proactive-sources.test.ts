@@ -25,7 +25,7 @@ import {
   readProactiveOverview,
   recordProactiveProgramEntry,
 } from "@himawari-agent/application";
-import { CALIBRATION_GROUPS, CALIBRATION_MAIL_SOURCE } from "@himawari-agent/calibration";
+import { CALIBRATION_GROUPS } from "@himawari-agent/calibration";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
   buildPortableExport,
@@ -436,8 +436,7 @@ describe("[iOS-7] proactive source registry", () => {
     expect(PROACTIVE_SOURCES.has("test_notes")).toBe(false);
   });
 
-  it("[iOS-7] calibration reads the registered Gmail source name and knows every registered evaluation group", () => {
-    expect(CALIBRATION_MAIL_SOURCE).toBe(GMAIL_SOURCE.name);
+  it("[iOS-7] calibration knows every registered evaluation group", () => {
     for (const definition of PROACTIVE_SOURCES.definitions)
       for (const group of definition.evaluation.calibrationGroups)
         expect(CALIBRATION_GROUPS).toContain(group);
@@ -671,23 +670,13 @@ describe("[iOS-7] proactive source registry", () => {
       await h.store.updateInsight({
         ...scope,
         insightId: later.insightId,
-        rating: "unneeded",
+        status: "done",
         now: h.clock.now(),
       }),
     ).toBe(true);
-    expect(
-      await h.store.rateDecision({
-        ...scope,
-        decisionId: now.decision.id,
-        rating: "useful",
-        now: h.clock.now(),
-      }),
-    ).toBe(true);
-    expect(
-      h.query("SELECT thread_id, owner_rating FROM source_insights ORDER BY thread_id"),
-    ).toEqual([
-      { thread_id: "feed-later", owner_rating: "unneeded" },
-      { thread_id: "feed-now", owner_rating: null },
+    expect(h.query("SELECT thread_id, status FROM source_insights ORDER BY thread_id")).toEqual([
+      { thread_id: "feed-later", status: "done" },
+      { thread_id: "feed-now", status: "open" },
     ]);
   });
 

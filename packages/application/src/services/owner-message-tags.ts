@@ -12,9 +12,15 @@ import {
   type AttachmentLoader,
   expandAttachmentTags,
 } from "./attachment-tags.js";
-import { taggedMessages, withoutReplyTags, withSkillTitles } from "./leading-tags.js";
+import {
+  type PickedWords,
+  taggedMessages,
+  withoutReplyTags,
+  withSkillTitles,
+} from "./leading-tags.js";
 
 const REPLY_QUOTE_LIMIT = 1000;
+const PICKED_QUOTE_LIMIT = 8000;
 
 export interface NamedSkill {
   readonly text: string;
@@ -63,16 +69,29 @@ export interface OwnerMessageSources {
   readonly skill: ((name: string) => Promise<NamedSkill | undefined>) | "name-only";
 }
 
-export function quotedWords(text: string): string {
+function plainWords(text: string, limit: number): string {
   const plain = withSkillTitles(withoutReplyTags(text), (title) => `[技能 ${title}]`)
     .replace(ATTACHMENT_TAG, (_tag, name: string) => `[附件 ${name}]`)
     .replaceAll("</reply-to>", "‹/reply-to›")
+    .replaceAll("</user-selected>", "‹/user-selected›")
     .trim();
-  return plain.length > REPLY_QUOTE_LIMIT ? `${plain.slice(0, REPLY_QUOTE_LIMIT)}…` : plain;
+  return plain.length > limit ? `${plain.slice(0, limit)}…` : plain;
 }
 
-function shownQuote(quoted: QuotedMessage): string {
-  return `<reply-to role="${quoted.role}">\n${quotedWords(quoted.text)}\n</reply-to>\n\n`;
+export function quotedWords(text: string): string {
+  return plainWords(text, REPLY_QUOTE_LIMIT);
+}
+
+function shownQuote(quoted: QuotedMessage, picked: PickedWords | undefined): string {
+  const words = picked
+    ? plainWords(quoted.text.slice(picked.from, picked.until), PICKED_QUOTE_LIMIT)
+    : "";
+  return [
+    `<reply-to role="${quoted.role}">`,
+    quotedWords(quoted.text),
+    ...(words ? [`<user-selected>\n${words}\n</user-selected>`] : []),
+    "</reply-to>\n\n",
+  ].join("\n");
 }
 
 function shownSkill(skill: NamedSkill | undefined): string {
@@ -100,12 +119,12 @@ export async function expandOwnerMessages(
     attachments += expanded.tagCount;
     parts.push(expanded.text);
   };
-  for (const { opening, start, end, replyTo, skill } of taggedMessages(text)) {
+  for (const { opening, start, end, replyTo, picked, skill } of taggedMessages(text)) {
     await written(start);
     at = end;
     parts.push(opening);
     const quoted = replyTo === undefined ? undefined : await sources.quoted(replyTo);
-    if (quoted) parts.push(shownQuote(quoted));
+    if (quoted) parts.push(shownQuote(quoted, picked));
     if (!skill) continue;
     const attributes = `name="${skill.name}" title="${skill.title}"`;
     if (sources.skill === "name-only") {

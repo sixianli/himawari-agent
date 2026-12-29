@@ -89,8 +89,7 @@ export class WorkspaceAutoAuthorization {
   private models(): readonly string[] {
     return (this.options.configuration.modelDescriptors ?? [])
       .filter((model) => model.role !== "embedding")
-      .map(configuredModelDisclosureIdentity)
-      .sort();
+      .map(configuredModelDisclosureIdentity);
   }
 
   private binding() {
@@ -102,7 +101,6 @@ export class WorkspaceAutoAuthorization {
       capabilityRef: coding?.capabilityRef ?? null,
       capabilityVersion: coding?.capabilityVersion ?? null,
       operations: [...WORKSPACE_OPERATIONS],
-      models: this.models(),
       allowedDomains: [...this.options.network.allowedDomains].sort(),
       operationNetwork: Object.fromEntries(
         Object.entries(this.options.network.operationNetwork).sort(([left], [right]) =>
@@ -216,7 +214,7 @@ export class WorkspaceAutoAuthorization {
       intent.disclosure !== "named_recipients" ||
       intent.estimatedCostMicros !== 0 ||
       intent.recipients.length !== 1 ||
-      !binding.models.includes(intent.recipients[0] as string) ||
+      !this.models().includes(intent.recipients[0] as string) ||
       !intent.targets.some(
         (target) => target.type === "directory-grant" && target.ref === route.grantId,
       )

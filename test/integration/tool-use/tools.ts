@@ -21,6 +21,7 @@ import { ConversationTurnService, HybridMemoryProvider } from "@himawari-agent/m
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { ContextExternalContent } from "../../../apps/agent-service/src/context-external-content.js";
+import { outsideOriginReader } from "../../../apps/agent-service/src/memory-outside-origins.js";
 import { OwnerScopeAuthorization } from "../../../apps/agent-service/src/owner-scope-authorization.js";
 import { ProductionAppTools } from "../../../apps/agent-service/src/production-app-tools.js";
 import {
@@ -211,8 +212,7 @@ export async function openToolUseWorld(input: {
   database
     .prepare("UPDATE triggers SET payload_ref = ? WHERE thread_id = ?")
     .run(OWNER_MESSAGE_REF, SOURCE_THREAD);
-  if ((input.memories ?? []).length > 0)
-    insertCaseMemoryGeneration(database, { ...scope, threadId: SOURCE_THREAD, today: input.now });
+  if ((input.memories ?? []).length > 0) insertCaseMemoryGeneration(database, scope);
   database.close();
   for (const [index, file] of (input.conversationFiles ?? []).entries()) {
     const bytes = new TextEncoder().encode(file.content);
@@ -299,7 +299,8 @@ export async function openToolUseWorld(input: {
   const turns = new ConversationTurnService({
     store: repository.conversationTurns(),
     threads: repository.threadRepository(),
-    readText: async ({ ref }) => (await readPayload(ref))?.text,
+    readTexts: ({ refs }) =>
+      Promise.allSettled(refs.map(async (ref) => (await readPayload(ref))?.text)),
     embedder,
     embeddableClassifications: ["public", "private"],
     minimumSimilarity: 0,
@@ -348,7 +349,6 @@ export async function openToolUseWorld(input: {
     state: repository,
     authority: () => SERVICE_AUTHORITY.lease,
     source,
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     clock,
     ids,
@@ -443,7 +443,14 @@ export async function openToolUseWorld(input: {
     memoryWrite: {
       limits: MEMORY_WRITE_LIMITS,
       tools: new ProductionMemoryWriteTools({
+        outsideOrigin: outsideOriginReader(productionToolActionRegistry()),
+        files: {
+          import: async () => {
+            throw new Error("no file is imported here");
+          },
+        },
         writer: new ProductionMemoryWriter({
+          timeZone: fixedTimeZone(input.timeZone),
           configuration: scope,
           memory,
           state: repository.productMemoryState(),

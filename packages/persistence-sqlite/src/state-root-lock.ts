@@ -97,8 +97,10 @@ export class StateRootLock {
         { ownerPid: String(current.pid), ownerHost: current.host },
       );
     }
-    await rm(this.lockPath, { recursive: true });
+    const releasedPath = path.join(this.stateRoot, `.himawari-released-lock-${this.owner.token}`);
+    await rename(this.lockPath, releasedPath);
     this.released = true;
+    await rm(releasedPath, { recursive: true });
   }
 }
 

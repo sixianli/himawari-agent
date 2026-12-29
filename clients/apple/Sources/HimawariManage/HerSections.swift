@@ -187,12 +187,7 @@ public struct HerSectionView: View {
     }
 
     private var memoryPage: some View {
-        MemoryRootView(
-            store: workspace.memory,
-            opening: memoryOpening,
-            rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
-            talk: talk
-        )
+        MemoryRootView(store: workspace.memory, opening: memoryOpening)
     }
 
     @ViewBuilder
@@ -293,6 +288,8 @@ public struct HerSectionView: View {
             ServerStatusPage(store: workspace.serverStatus, opensMemoryBackground: true) { path.leave(page) }
         case .memoryBackground:
             MemoryBackgroundPage(store: workspace.serverStatus) { path.leave(page) }
+        case .memoryTidyUps:
+            MemoryTidyUpsPage(store: workspace.memory)
         case .changelog:
             ChangelogPage()
         case .licenses:

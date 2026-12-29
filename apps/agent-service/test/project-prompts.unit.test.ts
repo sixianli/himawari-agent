@@ -9,6 +9,10 @@ import {
   trustedPromptTexts,
 } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
+import {
+  coordinatorToolDescriptor,
+  projectToolDescriptor,
+} from "../src/production-project-work.js";
 
 const isEntry = (value: unknown): value is PromptEntry =>
   typeof value === "object" && value !== null && "id" in value && "segments" in value;
@@ -45,5 +49,31 @@ describe("做项目和验收的提示词", () => {
 
   it("[ADR-0366] 用子线程工具去碰一个项目，退回的话告诉模型该换哪个工具", () => {
     expect(TOOL_RESULT_SUBTHREAD_REJECTED.text).toMatch(/PROJECT_LINE [^；]*project_manage/u);
+  });
+
+  it("[ADR-0414] 主对话和统筹的工具收哪些动作、哪些栏，说明里就逐个讲清怎么用；反向：说明没讲到的收不进来", () => {
+    interface Shape {
+      readonly properties?: Readonly<Record<string, Shape>>;
+      readonly items?: Shape;
+      readonly enum?: readonly string[];
+    }
+    const names = (shape: Shape): string[] => [
+      ...(shape.enum ?? []),
+      ...(shape.items ? names(shape.items) : []),
+      ...Object.entries(shape.properties ?? {}).flatMap(([name, inner]) => [name, ...names(inner)]),
+    ];
+    const tools = [projectToolDescriptor(), coordinatorToolDescriptor()] as unknown as {
+      readonly description: string;
+      readonly parameters: Shape;
+    }[];
+    for (const { description, parameters } of tools) {
+      const accepted = names(parameters);
+      expect(accepted.length).toBeGreaterThan(5);
+      expect(
+        accepted.filter(
+          (name) => !new RegExp(`(?<![a-z_])${name}(?![a-z_])`, "u").test(description),
+        ),
+      ).toEqual([]);
+    }
   });
 });

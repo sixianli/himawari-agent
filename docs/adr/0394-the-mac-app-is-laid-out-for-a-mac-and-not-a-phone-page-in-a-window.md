@@ -116,21 +116,21 @@ Claude 的桌面 App 把几块内容并排放在一个窗口里，原话“Every
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 侧栏还是六项，设置还没有全部移走；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 2 | 没做 | 没有三栏和记住窗口大小；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 3 | 没做 | 主窗口还用手机的字号和尺寸；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 4 | 没做 | 形象还浮在字上面，工具栏里没有状态和“后台在办”；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 5 | 没做 | 没有右边栏；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 6 | 没做 | 缺指着消息出现的按钮、右键菜单、三种带附件的做法；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 7 | 没做 | 聊天已和 iPhone 共用一份拼装，同意卡、复制进剪贴板已由 PR 1647 接通；还差步骤进右边栏和带附件，线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 8 | 没做 | 六类清单还没有共用的三栏组件；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 9 | 没做 | 设置窗口还不是这七页；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 10 | 没做 | 菜单和快捷键还没有从侧栏的清单生成；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 11 | 没做 | 还没去掉左边的形象，底边没写能按的键；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 12 | 没做 | 还没有两步的小窗口；从自己的窗口拖进真的 Chrome 也还没试过，线程“照原型重做 Mac App 界面”先试再做 | 2027-01-06 |
-| 13 | 没做 | Andy 选先只用拖的，不上架商店；还差第 12 条做完、装扩展只剩拖这一种，线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 14 | 没做 | 主窗口还不是每一页都有截图，清单里少一张也不会失败；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 15 | 没做 | PR 1647 已有一条测试查复制真的进系统剪贴板；还差步骤进右边栏、拖文件两条界面测试，和设计检查那一条；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
+| 1 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 2 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 3 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 4 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 5 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 6 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 7 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 8 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 9 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 10 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 11 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 12 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 13 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 14 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 15 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
 
 <a id="entries"></a>
 

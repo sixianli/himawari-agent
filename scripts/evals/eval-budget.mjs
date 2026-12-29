@@ -1,3 +1,5 @@
+import { noteAsk, notingAsks } from "./exam-asks.mjs";
+
 export class EvalBudgetExceeded extends Error {
   constructor(spentUsd, estimateUsd, capUsd) {
     super(
@@ -181,6 +183,7 @@ export async function budgetedFetch(budget, url, init, options = {}) {
   } catch {
     throw new Error("EVAL_BUDGET_JSON_BODY_REQUIRED");
   }
+  if (notingAsks()) return noteAsk(String(url), body);
   const admission = budget.admit({
     requestBytes: Buffer.byteLength(body),
     maxOutputTokens: options.maxOutputTokens ?? parsed.max_tokens ?? parsed.max_completion_tokens,
