@@ -111,11 +111,15 @@ package final class SpeechPipeline: @unchecked Sendable {
         )
     }
 
-    package func start(onPiece: @escaping PieceHandler) async throws {
+    package func start(onStopped: @escaping @Sendable (Error) -> Void = { _ in }, onPiece: @escaping PieceHandler) async throws {
         try await analyzer.start(inputSequence: inputs)
         let drain = drain
         resultsTask = Task {
-            try? await drain(onPiece)
+            do {
+                try await drain(onPiece)
+            } catch {
+                if !Task.isCancelled { onStopped(error) }
+            }
         }
     }
 

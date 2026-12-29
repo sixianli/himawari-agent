@@ -15,6 +15,7 @@ public enum VoiceCaptured: Sendable, Equatable {
     case sound(Data)
     case heard(VoiceHeard)
     case settled(throughMs: Int)
+    case condition(VoiceGearCondition)
 }
 
 public enum VoiceCallUpdate: Sendable, Equatable {
@@ -37,14 +38,16 @@ public struct VoiceCallPatience: Sendable, Equatable {
     public var goodbyeSeconds: TimeInterval
     public var microphoneSeconds: TimeInterval
     public var answerSeconds: TimeInterval
+    public var betterVoiceSeconds: TimeInterval
 
-    public init(giveUpSeconds: TimeInterval = 120, longestPauseSeconds: TimeInterval = 4, backlogMs: Int = 2_000, goodbyeSeconds: TimeInterval = 8, microphoneSeconds: TimeInterval = 10, answerSeconds: TimeInterval = 5) {
+    public init(giveUpSeconds: TimeInterval = 120, longestPauseSeconds: TimeInterval = 4, backlogMs: Int = 2_000, goodbyeSeconds: TimeInterval = 8, microphoneSeconds: TimeInterval = 10, answerSeconds: TimeInterval = 5, betterVoiceSeconds: TimeInterval = 75) {
         self.giveUpSeconds = giveUpSeconds
         self.longestPauseSeconds = longestPauseSeconds
         self.backlogMs = backlogMs
         self.goodbyeSeconds = goodbyeSeconds
         self.microphoneSeconds = microphoneSeconds
         self.answerSeconds = answerSeconds
+        self.betterVoiceSeconds = betterVoiceSeconds
     }
 }
 
@@ -94,6 +97,8 @@ public actor VoiceCallLine {
     private var pumping = false
     private var micMs = 0
     private var unkept: [Heard] = []
+    private var heardByServer: [VoiceHeard] = []
+    private var condition: VoiceGearCondition?
     private var skipsSound = false
     private var reading: Reading?
     private var redials = false
@@ -163,11 +168,14 @@ public actor VoiceCallLine {
         case let .sound(sound):
             sendSound(sound)
         case let .heard(piece):
-            publish.yield(.heard(piece))
+            if !heardByServer.contains(where: { $0.fromMs < piece.middleMs && piece.middleMs < $0.toMs }) { publish.yield(.heard(piece)) }
             if piece.isFinal, !piece.text.isEmpty { unkept.append(Heard(piece: piece, sent: false)) }
             send(.heard(piece))
         case let .settled(throughMs):
             send(.settled(throughMs: throughMs))
+        case let .condition(condition):
+            self.condition = condition
+            send(.condition(condition))
         }
     }
 
@@ -251,6 +259,9 @@ public actor VoiceCallLine {
             publish.yield(live ? .live(voice) : .connecting)
         case let .settle(throughMs):
             settle(throughMs)
+        case let .heard(piece):
+            if piece.isFinal, !piece.text.isEmpty { heardByServer.append(piece) }
+            publish.yield(.heard(piece))
         case let .speaking(reply, readsMessageId, byPhone):
             stopReading()
             skipsSound = false
@@ -343,7 +354,7 @@ public actor VoiceCallLine {
     }
 
     private func startOutbox() {
-        outbox = [.frame(.mic(atMs: micMs))] + unkept.map { .frame(.heard($0.piece)) }
+        outbox = [.frame(.mic(atMs: micMs))] + (condition.map { [.frame(.condition($0))] } ?? []) + unkept.map { .frame(.heard($0.piece)) }
         queuedSoundBytes = 0
         pump()
     }

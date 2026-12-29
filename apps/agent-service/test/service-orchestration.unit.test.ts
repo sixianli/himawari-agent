@@ -843,7 +843,8 @@ function web() {
   const http = {
     app: { addHook: vi.fn(), server: { address: () => ({ port: mockListenPort }) } },
     perception: { reserveModelCost: vi.fn(), prune: vi.fn(async () => undefined) },
-    listen: vi.fn(async () => {
+    listen: vi.fn(async (opening?: () => void) => {
+      opening?.();
       boundary.events.push("http.listen");
       return `http://127.0.0.1:${mockListenPort}`;
     }),
@@ -1198,6 +1199,37 @@ describe("service request readiness and runtime callbacks", () => {
       }
     },
   );
+  it("[I-261229-irsa] is ready and admits product requests from the moment the socket accepts, and not before", async () => {
+    const f = web();
+    const answersAt = async () => {
+      const hook = f.http.app.addHook.mock.calls.find(([event]) => event === "onRequest")?.[1];
+      const reply = { code: vi.fn(), send: vi.fn() };
+      reply.code.mockReturnValue(reply);
+      await hook({ url: "/api/device/v1/config" }, reply);
+      await hook({ url: "/health/ready" }, reply);
+      return {
+        refused: reply.code.mock.calls.length > 0,
+        ready: boundary.http.mock.calls[0]?.[0].health.publicSnapshot().ready,
+      };
+    };
+    const answers: unknown[] = [];
+    f.http.listen.mockImplementation(async (opening?: () => void) => {
+      answers.push(await answersAt());
+      opening?.();
+      answers.push(await answersAt());
+      return `http://127.0.0.1:${mockListenPort}`;
+    });
+    start();
+    await settle();
+    expect(stdout).toContain('"event":"service.ready"');
+    expect(answers).toEqual([
+      { refused: true, ready: false },
+      { refused: false, ready: true },
+    ]);
+    signal?.();
+    await settle();
+    expect(await exit).toBe(0);
+  });
   it.each([
     "/api/device/v1/gateway",
     "/c/thread-1",

@@ -565,7 +565,7 @@ export interface ProductionHttpComposition {
   readonly waiting: Pick<ProductionWaitingControl, "count">;
   readonly perception: Pick<PerceptionService, "reserveModelCost" | "prune">;
   readonly ownerSettings: OwnerSettingsGatewayPort;
-  listen(): Promise<string>;
+  listen(opening?: () => void): Promise<string>;
   stopInbox(): Promise<void>;
   close(): Promise<void>;
 }
@@ -2515,6 +2515,11 @@ export async function createProductionHttpComposition(
     if (request.method === "POST" && reply.statusCode < 300 && DEVICE_COMMAND_PATHS.has(path))
       searchIndexer.kick();
   });
+  const prepareToServe = async () => {
+    await voice?.calls.start();
+    await ensureMainThread();
+    await app.ready();
+  };
   const stopInbox = async () => {
     await memoryInbox?.stop();
     await inbox.loop?.stop();
@@ -2540,17 +2545,17 @@ export async function createProductionHttpComposition(
         fencingToken: authority.fencingToken,
       }),
     }),
-    listen: async () => {
+    listen: async (opening?: () => void) => {
       if (unixSocketPath === undefined) {
         if (httpConfiguration.listenSocketPath !== undefined)
           compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
+        await prepareToServe();
+        opening?.();
         const address = await app.listen({
           host: httpConfiguration.listenHost,
           port: httpConfiguration.listenPort,
         });
         searchIndexer.start();
-        await voice?.calls.start();
-        await ensureMainThread();
         inbox.loop?.start();
         memoryInbox?.start();
         chatApps?.start();
@@ -2559,6 +2564,8 @@ export async function createProductionHttpComposition(
         return address;
       }
       await prepareUnixSocketPath(unixSocketPath, { adoptExistingDirectory: false });
+      await prepareToServe();
+      opening?.();
       await app.listen({ path: unixSocketPath });
       try {
         unixSocketIdentity = await sealUnixSocket(unixSocketPath);
@@ -2568,8 +2575,6 @@ export async function createProductionHttpComposition(
         throw error;
       }
       searchIndexer.start();
-      await voice?.calls.start();
-      await ensureMainThread();
       inbox.loop?.start();
       memoryInbox?.start();
       chatApps?.start();
