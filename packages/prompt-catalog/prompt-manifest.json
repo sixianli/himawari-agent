@@ -445,9 +445,9 @@
     "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "chat.runtime-environment.device-now": {
-    "sha256": "762187278d464417c31ef6637bd010ee343d3b62e41ba2b6b44cfda3474d9087",
+    "sha256": "032e982e2c3fa21bfb848bc8c147ca32cee0e9d314ec0b840f61d7be384d3df2",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "LINE 的聊天请用户导出后分享过来，整份的要读到最后一行"
   },
   "chat.runtime-environment.fetch": {
     "sha256": "73974a08ac6df3a5261dd39a1c6ea5f947c37373d21b8d6b7ac93a3c24a97433",
@@ -810,9 +810,9 @@
     "reason": "新增：真实记忆回忆评测的出题、作答、判分提示词"
   },
   "files.attached.card": {
-    "sha256": "f76402ca0febf3cca1b6b3e920972871942ee89f4a6c6b5fdbd699039c97b732",
-    "changedIn": "ADR 0332",
-    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+    "sha256": "e0f010a0ec4afe969b62eb6e3d3c31824090e716066761da167a1c8a8a4c5a24",
+    "changedIn": "ADR 0427",
+    "reason": "LINE 的聊天请用户导出后分享过来，整份的要读到最后一行"
   },
   "files.attached.more-headings": {
     "sha256": "e011c211b1e34582e2f355ff13ba6ce0e8cb4335fa3a824b851ca0cdd7593665",

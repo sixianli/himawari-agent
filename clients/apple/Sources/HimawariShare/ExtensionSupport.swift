@@ -35,7 +35,7 @@ public struct SharedItems: Sendable {
 }
 
 public enum SharedItemReader {
-    public static func read(_ items: [NSExtensionItem], keepingAtMost limit: Int?) async -> SharedItems {
+    public static func read(_ items: [NSExtensionItem], keepingAtMost limit: Int?, files: HandoverFiles?) async -> SharedItems {
         let providers = items.flatMap { $0.attachments ?? [] }
         let caption = items.compactMap { $0.attributedContentText?.string }.first { !$0.isEmpty }
         if let page = await firstPage(providers) { return SharedItems(contents: [page], count: 1) }
@@ -43,16 +43,18 @@ public enum SharedItemReader {
            let url = await load(URL.self, from: provider, type: .url), !url.isFileURL {
             return SharedItems(contents: [.link(url: url.absoluteString, title: caption)], count: 1)
         }
-        let pictures = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
-        if !pictures.isEmpty {
-            let kept = limit.map { Array(pictures.prefix($0)) } ?? pictures
-            var images: [HandoverContent] = []
+        let things = providers.filter { isPicture($0) || isFile($0) }
+        if !things.isEmpty {
+            let kept = limit.map { Array(things.prefix($0)) } ?? things
+            var contents: [HandoverContent] = []
             for provider in kept {
-                if let image = await imageData(provider) {
-                    images.append(.image(data: image.data, mimeType: image.mimeType, name: provider.suggestedName))
+                if isPicture(provider), let image = await imageData(provider) {
+                    contents.append(.image(data: image.data, mimeType: image.mimeType, name: provider.suggestedName))
+                } else if let files, let file = await file(provider, into: files) {
+                    contents.append(file)
                 }
             }
-            return SharedItems(contents: images, count: images.count + pictures.count - kept.count)
+            return SharedItems(contents: contents, count: contents.count + things.count - kept.count)
         }
         if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) }),
            let text = await load(String.self, from: provider, type: .plainText), !text.isEmpty {
@@ -88,6 +90,31 @@ public enum SharedItemReader {
         }
     }
 
+    static func isPicture(_ provider: NSItemProvider) -> Bool {
+        provider.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+    }
+
+    static func isFile(_ provider: NSItemProvider) -> Bool {
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { return true }
+        let words: [UTType] = [.plainText, .url, .propertyList]
+        return provider.hasItemConformingToTypeIdentifier(UTType.data.identifier)
+            && !words.contains { provider.hasItemConformingToTypeIdentifier($0.identifier) }
+    }
+
+    static func file(_ provider: NSItemProvider, into files: HandoverFiles) async -> HandoverContent? {
+        let type = provider.registeredContentTypes.first { $0.conforms(to: .data) && !$0.conforms(to: .url) } ?? .data
+        let kept: HandoverContent? = await withCheckedContinuation { continuation in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
+                continuation.resume(returning: url.flatMap { try? files.keep(copyOf: $0) })
+            }
+        }
+        if let kept { return kept }
+        guard let url = await load(URL.self, from: provider, type: .fileURL), url.isFileURL else { return nil }
+        let opened = url.startAccessingSecurityScopedResource()
+        defer { if opened { url.stopAccessingSecurityScopedResource() } }
+        return try? files.keep(copyOf: url)
+    }
+
     static func imageData(_ provider: NSItemProvider) async -> (data: Data, mimeType: String)? {
         let types = provider.registeredContentTypes.filter { $0.conforms(to: .image) }
         let pick = types.first { $0.preferredMIMEType.map(HandoverImageTypes.accepted.contains) ?? false } ?? types.first
@@ -113,7 +140,7 @@ public enum HandoverExtension {
         guard let credentials = vault.activeCredentials(), let store = try? vault.handoverStore() else { return nil }
         let http = DeviceHTTPClient()
         http.use(credentials)
-        return HandoverDesk(store: store, courier: HandoverCourier(api: DeviceAPI(http: http), images: UIKitImageFitter()), queuesOffline: vault.sharesStorageWithApp)
+        return HandoverDesk(store: store, courier: HandoverCourier(api: DeviceAPI(http: http), images: UIKitImageFitter(), files: vault.handoverFiles()), queuesOffline: vault.sharesStorageWithApp)
     }
 
     public static func open(_ url: URL, from responder: UIResponder) {
@@ -143,7 +170,7 @@ open class HandoverHostController: UIViewController {
         nonisolated(unsafe) let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
         let desk = HandoverExtension.desk()
         let limit = await desk?.limits()?.perMessage
-        let shared = await SharedItemReader.read(items, keepingAtMost: limit)
+        let shared = await SharedItemReader.read(items, keepingAtMost: limit, files: desk == nil ? nil : SharedVault(bundle: .main).handoverFiles())
         let model = HandoverSheetModel(entry: entry, contents: shared.contents, count: shared.count, limit: limit, desk: desk)
         model.onClose = { [weak self] in self?.finish() }
         model.onOpen = { [weak self] url in

@@ -48,18 +48,19 @@ public enum HandoverContent: Codable, Sendable, Equatable {
     case link(url: String, title: String?)
     case text(String)
     case image(data: Data, mimeType: String, name: String?)
+    case file(id: String, name: String, bytes: Int)
 
     public var host: String? {
         switch self {
         case let .page(url, _, _), let .link(url, _): URL(string: url)?.host
-        case .text, .image: nil
+        case .text, .image, .file: nil
         }
     }
 
     public var title: String? {
         switch self {
         case let .page(_, title, _), let .link(_, title): title.flatMap { $0.isEmpty ? nil : $0 }
-        case .text, .image: nil
+        case .text, .image, .file: nil
         }
     }
 
@@ -137,12 +138,58 @@ extension HandoverOutcome {
 public enum HandoverAttachment: Sendable, Equatable {
     case image(Data, name: String)
     case file(Data, name: String)
+    case kept(ChatFileOnDisk, name: String)
+}
+
+public struct HandoverFiles: Sendable {
+    public static let abandonedAfter: TimeInterval = 24 * 60 * 60
+
+    private let shelf: ChatFileShelf
+
+    public init(directory: URL) {
+        shelf = ChatFileShelf(directory: directory)
+    }
+
+    public func keep(copyOf source: URL) throws -> HandoverContent {
+        guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw ChatFileError.rejected }
+        let id = Handover.newId()
+        do {
+            let kept = try shelf.keep(copyOf: source, id: id)
+            return .file(id: id, name: URL(fileURLWithPath: kept.path).lastPathComponent, bytes: kept.count)
+        } catch {
+            shelf.release(id)
+            throw error
+        }
+    }
+
+    func kept(_ id: String, name: String, bytes: Int) -> ChatFileOnDisk? {
+        let path = folder(id).appendingPathComponent(name).path
+        return FileManager.default.fileExists(atPath: path) ? ChatFileOnDisk(path: path, count: bytes) : nil
+    }
+
+    public func release(_ contents: [HandoverContent]) {
+        for case let .file(id, _, _) in contents { shelf.release(id) }
+    }
+
+    public func releaseAbandoned(keeping waiting: [Handover], at moment: Date) {
+        let wanted = Set(waiting.flatMap(\.contents).compactMap { content -> String? in
+            if case let .file(id, _, _) = content { ChatFileShelf.folderName(id) } else { nil }
+        })
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: shelf.directory.path)) ?? [] where !wanted.contains(name) {
+            let changed = (try? FileManager.default.attributesOfItem(atPath: folder(name).path))?[.modificationDate] as? Date
+            if let changed, moment.timeIntervalSince(changed) > Self.abandonedAfter { shelf.release(name) }
+        }
+    }
+
+    private func folder(_ id: String) -> URL {
+        shelf.directory.appendingPathComponent(ChatFileShelf.folderName(id), isDirectory: true)
+    }
 }
 
 public enum HandoverPlanner {
     public static let nameScalars = 40
 
-    public static func attachment(_ content: HandoverContent, limits: AttachmentLimits) throws -> HandoverAttachment? {
+    public static func attachment(_ content: HandoverContent, limits: AttachmentLimits, files: HandoverFiles? = nil) throws -> HandoverAttachment? {
         let name = displayName(content)
         let text: String
         switch content {
@@ -156,6 +203,11 @@ public enum HandoverPlanner {
             return nil
         case let .text(body):
             text = body
+        case let .file(id, _, bytes):
+            guard let limit = limits.fileBytes else { throw HandoverPlanError.serverOutdated }
+            guard bytes <= limit else { throw HandoverPlanError.tooLarge }
+            guard let kept = files?.kept(id, name: name, bytes: bytes) else { throw ChatFileError.sourceChanged }
+            return .kept(kept, name: name)
         }
         let data = Data(text.utf8)
         guard let limit = limits.fileBytes else { throw HandoverPlanError.serverOutdated }
@@ -166,6 +218,7 @@ public enum HandoverPlanner {
     static func displayName(_ content: HandoverContent) -> String {
         switch content {
         case let .image(_, _, name): return name ?? "image"
+        case let .file(_, name, _): return name
         case .page, .link: return content.title ?? content.host ?? "page"
         case let .text(text):
             let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
@@ -195,10 +248,16 @@ public final class HandoverCourier: Sendable {
 
     private let api: DeviceAPI
     private let images: ImageFitting?
+    private let files: HandoverFiles?
 
-    public init(api: DeviceAPI, images: ImageFitting? = nil) {
+    public init(api: DeviceAPI, images: ImageFitting? = nil, files: HandoverFiles? = nil) {
         self.api = api
         self.images = images
+        self.files = files
+    }
+
+    func release(_ contents: [HandoverContent]) {
+        files?.release(contents)
     }
 
     func fitted(_ content: HandoverContent, limits: AttachmentLimits) -> HandoverContent {
@@ -223,7 +282,7 @@ public final class HandoverCourier: Sendable {
             guard !handover.contents.isEmpty else { return .failed(.rejected) }
             guard handover.contents.count <= limits.perMessage else { return .failed(.tooMany) }
             guard MessageAttachments.fits(text: text, attachments: [], limits: limits) else { return .failed(.tooLarge) }
-            let planned = try handover.contents.map { try HandoverPlanner.attachment(fitted($0, limits: limits), limits: limits) }
+            let planned = try handover.contents.map { try HandoverPlanner.attachment(fitted($0, limits: limits), limits: limits, files: files) }
             let main = try await api.mainThread()
             var tags: [MessageAttachment] = []
             for (index, attachment) in planned.enumerated() {
@@ -254,7 +313,7 @@ public final class HandoverCourier: Sendable {
             return .failed(error.problem)
         } catch let error as DeviceAPIError {
             return Self.outcome(error)
-        } catch ChatFileError.rejected {
+        } catch is ChatFileError {
             return .failed(.rejected)
         } catch {
             return .queued
@@ -266,6 +325,8 @@ public final class HandoverCourier: Sendable {
         switch attachment {
         case let .file(data, name):
             return try await api.uploadFile(ChatFileInMemory(data), name: name, requestId: requestId, threadId: threadId).attachment()
+        case let .kept(file, name):
+            return try await api.uploadFile(file, name: name, requestId: requestId, threadId: threadId).attachment()
         case let .image(shown, name):
             let ref = try await api.uploadImage(shown, name: name, requestId: requestId, threadId: threadId).ref
             guard case let .image(data, mimeType, originalName) = handover.contents[index] else {
@@ -325,7 +386,9 @@ public final class HandoverQueue: @unchecked Sendable {
             switch outcome {
             case .queued, .failed(.serverOutdated): continue
             case .deviceRemoved: return results
-            default: try? remove(handover.id)
+            default:
+                try? remove(handover.id)
+                courier.release(handover.contents)
             }
         }
         return results
@@ -404,13 +467,20 @@ public final class HandoverDesk: @unchecked Sendable {
         HandoverPhrases(store: store).recent(for: contents)
     }
 
+    public func discard(_ contents: [HandoverContent]) {
+        courier.release(contents)
+    }
+
     public func limits() async -> AttachmentLimits? {
         await courier.limits()
     }
 
     public func hand(_ handover: Handover) async -> HandoverOutcome {
         var settings = settings
-        guard settings.isOn(handover.entry) else { return .entryOff(handover.entry) }
+        guard settings.isOn(handover.entry) else {
+            discard(handover.contents)
+            return .entryOff(handover.entry)
+        }
         if handover.entry == .safari, settings.safariUsedAt == nil {
             settings.safariUsedAt = now()
             try? settings.save(to: store)
@@ -418,8 +488,16 @@ public final class HandoverDesk: @unchecked Sendable {
         _ = await queue.drain(using: courier)
         let outcome = await courier.deliver(handover)
         if outcome == .queued {
-            guard queuesOffline else { return .failed(.notSent) }
-            do { try queue.add(handover) } catch { return .failed(.rejected) }
+            guard queuesOffline else {
+                discard(handover.contents)
+                return .failed(.notSent)
+            }
+            do { try queue.add(handover) } catch {
+                discard(handover.contents)
+                return .failed(.rejected)
+            }
+        } else {
+            discard(handover.contents)
         }
         if outcome.keepsWhatWasRead { HandoverPhrases(store: store).remember(handover, at: now()) }
         return outcome

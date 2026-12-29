@@ -61,10 +61,10 @@ import Testing
 
     private let mainJSON = #"{"type":"thread.main_snapshot","payload":{"thread":{"threadId":"thread-main","revision":7}}}"#
 
-    private func courier(_ exchange: RecordingExchange) throws -> HandoverCourier {
+    private func courier(_ exchange: RecordingExchange, files: HandoverFiles? = nil) throws -> HandoverCourier {
         let http = DeviceHTTPClient(exchange: exchange, now: { Date(timeIntervalSince1970: 1_800_000_000) })
         http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
-        return HandoverCourier(api: DeviceAPI(http: http))
+        return HandoverCourier(api: DeviceAPI(http: http), files: files)
     }
 
     private func ok(_ text: String) -> HTTPExchangeResponse {
@@ -347,5 +347,86 @@ import Testing
         #expect(HandoverContent.page(from: ["url": "file:///etc/passwd"]) == nil)
         #expect(HandoverContent.page(from: ["title": "没有地址"]) == nil)
         #expect(HandoverContent.page(from: ["url": 42]) == nil)
+    }
+
+    private func shared(_ text: String, named name: String = "[LINE] 和小林的聊天.txt") throws -> (files: HandoverFiles, directory: URL, content: HandoverContent) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let source = root.appendingPathComponent(name)
+        try Data(text.utf8).write(to: source)
+        let directory = root.appendingPathComponent("kept", isDirectory: true)
+        let files = HandoverFiles(directory: directory)
+        let content = try files.keep(copyOf: source)
+        try FileManager.default.removeItem(at: source)
+        return (files, directory, content)
+    }
+
+    private func left(_ directory: URL) -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    }
+
+    private func textUpload(bytes: Int, pieces: Int) -> [HTTPExchangeResponse] {
+        [created(#"{"uploadId":"\#(String(repeating: "c", count: 40))","received":0,"chunkBytes":16}"#)]
+            + (1...pieces).map { ok(#"{"received":\#(min($0 * 16, bytes))}"#) }
+            + [created(#"{"ref":"payload:chat","original":"payload:orig","name":"[LINE] 和小林的聊天.txt","bytes":\#(bytes),"kind":"text","placed":true}"#)]
+    }
+
+    @Test func anExportedChatIsSentToTheLastByteUnderItsOwnNameAndNothingStaysBehind() async throws {
+        let chat = "2026/12/28(月)\n10:02\t小林\t土曜は7時に駅で\n10:03\tAndy\t好"
+        let bytes = chat.utf8.count
+        let (files, directory, content) = try shared(chat)
+        let pieces = (bytes + 15) / 16
+        let exchange = RecordingExchange([ok(configJSON()), ok(mainJSON)] + textUpload(bytes: bytes, pieces: pieces) + [
+            ok(#"{"type":"thread.command_result","payload":{"threadRevision":8,"replayed":false}}"#),
+        ])
+        let desk = HandoverDesk(store: MemoryLocalStore(), courier: try courier(exchange, files: files), now: { Date(timeIntervalSince1970: 1_800_000_000) })
+        #expect(await desk.hand(handover(content, request: "周六几点见")) == .delivered)
+        let begun = try body(exchange.requests[2])
+        #expect(begun["name"] as? String == "[LINE] 和小林的聊天.txt")
+        #expect(begun["bytes"] as? Int == bytes)
+        let sent = try exchange.requests.filter { $0.url?.path == "/api/device/v1/files/chunk" }.map { try body($0)["data"] as? String }
+        #expect(sent.compactMap { $0.flatMap { Data(base64Encoded: $0) } }.reduce(Data(), +) == Data(chat.utf8))
+        let message = try body(#require(exchange.requests.last))["text"] as? String
+        #expect(message?.hasPrefix("周六几点见\n\n<file name=") == true)
+        #expect(left(directory).isEmpty)
+    }
+
+    @Test func aFileWaitsOnThePhoneWhileOfflineAndGoesOutLater() async throws {
+        let (files, directory, content) = try shared("明天见")
+        let store = MemoryLocalStore()
+        let down = RecordingExchange([HTTPExchangeResponse(status: 503, body: Data())])
+        let desk = HandoverDesk(store: store, courier: try courier(down, files: files), now: { Date(timeIntervalSince1970: 1_800_000_000) })
+        #expect(await desk.hand(handover(content)) == .queued)
+        #expect(left(directory).count == 1)
+        let queue = HandoverQueue(store: store)
+        files.releaseAbandoned(keeping: queue.pending(), at: Date().addingTimeInterval(HandoverFiles.abandonedAfter * 2))
+        #expect(left(directory).count == 1)
+        let up = RecordingExchange([ok(configJSON()), ok(mainJSON)] + textUpload(bytes: 9, pieces: 1) + [
+            ok(#"{"type":"thread.command_result","payload":{"threadRevision":8,"replayed":false}}"#),
+        ])
+        let results = await queue.drain(using: try courier(up, files: files))
+        #expect(Array(results.values) == [.delivered])
+        #expect(left(directory).isEmpty)
+        #expect(queue.pending().isEmpty)
+    }
+
+    @Test func aFileBiggerThanTheServerTakesOrGoneFromThePhoneIsRefusedNotQueued() async throws {
+        let (files, directory, content) = try shared(String(repeating: "a", count: 1001))
+        let desk = HandoverDesk(store: MemoryLocalStore(), courier: try courier(RecordingExchange([ok(configJSON())]), files: files))
+        #expect(await desk.hand(handover(content)) == .failed(.tooLarge))
+        #expect(left(directory).isEmpty)
+        let gone = HandoverDesk(store: MemoryLocalStore(), courier: try courier(RecordingExchange([ok(configJSON())]), files: files))
+        #expect(await gone.hand(handover(.file(id: "gone", name: "a.txt", bytes: 3))) == .failed(.rejected))
+        #expect(gone.queue.pending().isEmpty)
+    }
+
+    @Test func aFileThatWasNeverSentIsClearedAwayAfterADayAndAFolderIsNotTaken() throws {
+        let (files, directory, content) = try shared("x")
+        files.releaseAbandoned(keeping: [], at: Date())
+        #expect(left(directory).count == 1)
+        files.releaseAbandoned(keeping: [], at: Date().addingTimeInterval(HandoverFiles.abandonedAfter * 2))
+        #expect(left(directory).isEmpty)
+        #expect(throws: (any Error).self) { try files.keep(copyOf: directory) }
+        files.release([content])
     }
 }

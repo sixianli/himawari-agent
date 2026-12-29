@@ -369,6 +369,7 @@ enum DemoScene: String, CaseIterable {
     case handoverAppLanguage = "19-senses-6g-share-app-language"
     case handoverSaidBefore = "19-senses-6h-share-said-before"
     case handoverFirstTimeOnASite = "19-senses-6i-share-first-time-on-a-site"
+    case handoverExportedChat = "19-senses-6j-share-exported-chat"
     case safariGuide = "22-gaps-1-safari-guide"
     case safariOn = "22-gaps-1b-safari-on"
     case shareEntry = "19-senses-share-entry"
@@ -835,6 +836,8 @@ struct DemoSceneView: View {
             HandoverDemo.sheet(.saidBefore)
         case .handoverFirstTimeOnASite:
             HandoverDemo.sheet(.firstTimeOnASite)
+        case .handoverExportedChat:
+            HandoverDemo.sheet(.exportedChat)
         case .safariGuide:
             HandoverDemo.entry(.safariGuide)
         case .safariOn:

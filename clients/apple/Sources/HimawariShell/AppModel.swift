@@ -518,11 +518,14 @@ public final class AppModel {
         HandoverLanguage.remember(in: store)
         guard handoverDrain == nil else { return }
         let queue = HandoverQueue(store: store)
-        guard !queue.pending().isEmpty else { return }
+        let files = vault.handoverFiles()
+        let waiting = queue.pending()
+        files.releaseAbandoned(keeping: waiting, at: Date())
+        guard !waiting.isEmpty else { return }
         #if canImport(UIKit)
-        let courier = HandoverCourier(api: api, images: UIKitImageFitter())
+        let courier = HandoverCourier(api: api, images: UIKitImageFitter(), files: files)
         #else
-        let courier = HandoverCourier(api: api)
+        let courier = HandoverCourier(api: api, files: files)
         #endif
         handoverDrain = Task { [weak self] in
             let results = await queue.drain(using: courier)

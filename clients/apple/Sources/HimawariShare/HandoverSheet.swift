@@ -94,6 +94,11 @@ public final class HandoverSheetModel {
         }
     }
 
+    public func cancel() {
+        if phase == .editing { desk?.discard(contents) }
+        onClose()
+    }
+
     public func followUp() {
         if let url = phase.followUpURL(entry) { onOpen(url) } else { onClose() }
     }
@@ -200,7 +205,7 @@ public struct HandoverSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .cancel, action: model.onClose) {
+                    Button(role: .cancel, action: model.cancel) {
                         Label(L.text("compose.cancel"), systemImage: "xmark")
                     }
                     .accessibilityIdentifier("handover.cancel")
@@ -362,12 +367,15 @@ struct HandoverCard: View {
             return text
         case let .image(_, _, name):
             return name ?? L.text("sheet.image")
+        case let .file(_, name, _):
+            return name
         }
     }
 
     private var subtitle: String? {
         switch content {
         case let .page(url, _, _), let .link(url, _): url
+        case let .file(_, _, bytes): ChatFileSize.text(bytes)
         case .text, .image: nil
         }
     }
@@ -376,6 +384,7 @@ struct HandoverCard: View {
         switch content {
         case .image: .photo
         case .text: .fileText
+        case let .file(_, name, _): FileType.icon(forName: name)
         default: .world
         }
     }
