@@ -247,11 +247,29 @@
 ----
 这个网站最近拒绝过云端浏览器，所以这次没有真去打开，免得用户白等。用户点名要用这个网站（给了网址，或者说了名字）时，再 open 一次，where 填 mac，because 填 refused，改在用户 Mac 的 Chrome 里打开，系统会先问用户。用户没点名、只是要答案的，先用联网搜索；搜不到，再照上面那样换到 Mac。用户要你在云端再试一次时，不填 where，再 open 一次同一个网址，那一次会真的去打开。
 
+== tool-result.browser-screenshot-not-shown ==
+用途：browser 截图：这张图只有模型看得到，用户看不到
+位置：tool-result　输出：free-text
+----
+这张截图只有你看得到，用户那边没有，不要说已经发给用户。用户要看图时，用 screenshot 带 send: true 再截一次。
+
+== tool-result.browser-screenshot-shown ==
+用途：browser 截图：图片已经存好，会放在回答下面给用户看
+位置：tool-result　输出：free-text
+----
+截图已经存好，会放在你这条回答下面，用户点开就能看。直接说图在下面，不用报文件位置，也不用再截一次。
+
 == tool-result.browser-screenshot-text-only ==
 用途：browser 截图：当前模型看不了图片，只能读文字
 位置：tool-result　输出：free-text
 ----
 截图已经拍了，但现在用的模型看不了图片。改用 read 读页面文字。
+
+== tool-result.browser-screenshot-unsaved ==
+用途：browser 截图：想给用户看，但图片没存成，用户看不到
+位置：tool-result　输出：free-text
+----
+截图拍了，但没能存下来，用户看不到这张图，照实告诉用户。可以再截一次；还不行就用 read 带 show，让用户直接看这个网页。
 
 == tool-result.browser-secret-on-page ==
 用途：browser 的 screenshot：页面上有验证码或确认链接，不给截图
@@ -353,7 +371,7 @@ sign_up 时，网页上写着注册就等于接受的服务条款、隐私政策
 用途：browser 的 action 参数说明
 位置：tools　输出：free-text
 ----
-要做什么：open 打开 url；read 重新读当前页面（长网页用 offset 接着读）；click 点击 ref（点下载链接或打开 PDF，文件会存进你的电脑，结果里给出位置和文字；网页要选文件时加上 file，把你电脑里的文件交给它）；type 在 ref 里填 text（下拉框填选项的文字）；fill 把 entries 里的几格一次填完，不提交；submit 做有后果的一步：给用户看 card，用户同意后填好 entries 并点 ref 指的按钮；pay 在最后确认那一页付款：ref 指付款按钮，purchase 写这一单，用户同意并刷脸后系统再核对一遍，只按一次；check_payment 付款后对账，order 照抄订单页上的订单号和总价；press 按一个键（key）；back 后退一页；screenshot 给当前页面截图；sign_in 用保险箱里的 item 填 fields 指定的输入框；ask_code 请用户在 iPhone 上输入验证码，填进 ref；sign_up 用你自己的名义注册账号：给用户看 card，用户同意后填好 entries、邮箱地址和新密码，再点 ref 指的按钮；mail_code 把 mail 这封信里的第 number 个验证码填进 ref；mail_link 打开 mail 这封信里的第 number 个链接；hand_over 请用户接手这个浏览器，reason 写为什么，ref 可以指出要用户处理的那一块。read 和 screenshot 只看当前页面，不会联网。
+要做什么：open 打开 url；read 重新读当前页面（长网页用 offset 接着读）；click 点击 ref（点下载链接或打开 PDF，文件会存进你的电脑，结果里给出位置和文字；网页要选文件时加上 file，把你电脑里的文件交给它）；type 在 ref 里填 text（下拉框填选项的文字）；fill 把 entries 里的几格一次填完，不提交；submit 做有后果的一步：给用户看 card，用户同意后填好 entries 并点 ref 指的按钮；pay 在最后确认那一页付款：ref 指付款按钮，purchase 写这一单，用户同意并刷脸后系统再核对一遍，只按一次；check_payment 付款后对账，order 照抄订单页上的订单号和总价；press 按一个键（key）；back 后退一页；screenshot 给当前页面截图，只有你看得到，要发给用户看时加上 send；sign_in 用保险箱里的 item 填 fields 指定的输入框；ask_code 请用户在 iPhone 上输入验证码，填进 ref；sign_up 用你自己的名义注册账号：给用户看 card，用户同意后填好 entries、邮箱地址和新密码，再点 ref 指的按钮；mail_code 把 mail 这封信里的第 number 个验证码填进 ref；mail_link 打开 mail 这封信里的第 number 个链接；hand_over 请用户接手这个浏览器，reason 写为什么，ref 可以指出要用户处理的那一块。read 和 screenshot 只看当前页面，不会联网。
 
 == tools.browser.because ==
 用途：browser 的 because 参数说明：为什么要改在主人 Mac 的 Chrome 里打开
@@ -444,6 +462,12 @@ hand_over 必填，一两句话告诉用户为什么要用户本人来、要做�
 位置：tools　输出：free-text
 ----
 click、type 的目标，submit 最后要点的按钮，pay 的付款按钮：照抄最近一次结果 text 里方括号中的编号，例如 e3 或 f1e2。hand_over 也可以填：要用户处理的那一块（例如验证滑块、验证码输入框）的编号，用户手机上的画面会先放大到那里；页面上没有对应编号就不填。
+
+== tools.browser.send ==
+用途：browser 的 send 参数说明：把这张截图放进对话给主人看
+位置：tools　输出：free-text
+----
+只用于 screenshot。用户要你把截图、画面发给用户看时填 true，图片会放在你这条回答下面，用户点开就能看。只是你自己要看一眼就不填，那张图用户看不到。
 
 == tools.browser.show ==
 用途：browser 的 show 参数说明：主人想自己看、自己用这个网页，网页直接占满主人的屏幕

@@ -46,6 +46,7 @@ import {
   TOOL_BROWSER_PURPOSE,
   TOOL_BROWSER_REASON,
   TOOL_BROWSER_REF,
+  TOOL_BROWSER_SEND,
   TOOL_BROWSER_SHOW,
   TOOL_BROWSER_SUBMIT,
   TOOL_BROWSER_TERMS,
@@ -93,7 +94,10 @@ import {
   TOOL_RESULT_BROWSER_PURCHASE_NOT_READY,
   TOOL_RESULT_BROWSER_REFUSED,
   TOOL_RESULT_BROWSER_REFUSED_LATELY,
+  TOOL_RESULT_BROWSER_SCREENSHOT_NOT_SHOWN,
+  TOOL_RESULT_BROWSER_SCREENSHOT_SHOWN,
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
+  TOOL_RESULT_BROWSER_SCREENSHOT_UNSAVED,
   TOOL_RESULT_BROWSER_SECRET_ON_PAGE,
   TOOL_RESULT_BROWSER_SIGN_UP_SENT,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
@@ -248,7 +252,7 @@ const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freez
   check_payment: ["action", "order"],
   press: ["action", "key"],
   back: ["action"],
-  screenshot: ["action"],
+  screenshot: ["action", "send"],
   sign_in: ["action", "item", "fields", "submit", "purpose"],
   ask_code: ["action", "ref", "submit", "purpose"],
   sign_up: ["action", "entries", "fields", "accepts", "ref", "card"],
@@ -685,6 +689,7 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
           },
           key: { type: "string", description: TOOL_BROWSER_KEY.text },
           show: { type: "boolean", description: TOOL_BROWSER_SHOW.text },
+          send: { type: "boolean", description: TOOL_BROWSER_SEND.text },
           offset: { type: "integer", minimum: 0, description: TOOL_BROWSER_OFFSET.text },
           file: { type: "string", description: TOOL_BROWSER_FILE.text },
           item: { type: "string", description: TOOL_BROWSER_ITEM.text },
@@ -1115,6 +1120,13 @@ export function deviceBrowser(input: {
   };
 }
 
+const SCREENSHOT_TITLE_CHARACTERS = 40;
+
+function screenshotName(title: string, mimeType: string): string {
+  const page = [...title.trim()].slice(0, SCREENSHOT_TITLE_CHARACTERS).join("").trim();
+  return `${page || "screenshot"}.${mimeType === "image/jpeg" ? "jpg" : "png"}`;
+}
+
 function noteOf(response: ProgramResponse, more: readonly string[] = []): Record<string, unknown> {
   const notes = [
     ...(response.popUp ? [TOOL_RESULT_BROWSER_POP_UP.text] : []),
@@ -1394,7 +1406,8 @@ export class ProductionBrowserTools {
         },
       };
     let sites: readonly string[] = [];
-    if (args["show"] !== undefined && typeof args["show"] !== "boolean") throw invalid("show");
+    for (const name of ["show", "send"])
+      if (args[name] !== undefined && typeof args[name] !== "boolean") throw invalid(name);
     if (action === "open") {
       const target = siteOf(args["url"]);
       if (!target) throw invalid("url");
@@ -2117,21 +2130,57 @@ export class ProductionBrowserTools {
         }
       : {};
     if (action !== "screenshot" || !response.screenshot) return { value, ...shown };
-    if (!(await this.#options.acceptsImages(invocation.context?.modelRef ?? "")))
-      return {
-        value: {
-          ...value,
-          note: [value["note"], TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY.text]
-            .filter(Boolean)
-            .join("\n"),
-        },
-        ...shown,
-      };
+    const picture = response.screenshot;
+    const kept =
+      invocation.arguments["send"] === true
+        ? await this.#keepScreenshot(picture, response.page?.title ?? "", hooks)
+        : undefined;
+    const canSee = await this.#options.acceptsImages(invocation.context?.modelRef ?? "");
     return {
-      value,
-      images: [{ mimeType: response.screenshot.mimeType, data: response.screenshot.data }],
+      value: {
+        ...value,
+        ...(kept ? { files: [...files, kept] } : {}),
+        note: [
+          value["note"],
+          canSee ? undefined : TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY.text,
+          kept === undefined
+            ? TOOL_RESULT_BROWSER_SCREENSHOT_NOT_SHOWN.text
+            : "saved" in kept
+              ? TOOL_RESULT_BROWSER_SCREENSHOT_SHOWN.text
+              : TOOL_RESULT_BROWSER_SCREENSHOT_UNSAVED.text,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      },
+      ...(canSee ? { images: [{ mimeType: picture.mimeType, data: picture.data }] } : {}),
       ...shown,
     };
+  }
+
+  async #keepScreenshot(
+    picture: { readonly mimeType: string; readonly data: string },
+    title: string,
+    hooks: BrowserToolHooks,
+  ): Promise<Record<string, string>> {
+    const name = screenshotName(title, picture.mimeType);
+    return this.#keepFile(name, async () => Buffer.from(picture.data, "base64"), hooks);
+  }
+
+  async #keepFile(
+    name: string,
+    read: () => Promise<Uint8Array>,
+    hooks: BrowserToolHooks,
+  ): Promise<Record<string, string>> {
+    try {
+      return { name, saved: await hooks.saveDownload({ name, bytes: await read() }) };
+    } catch (error) {
+      this.#stopping.getStore()?.throwIfAborted();
+      const code =
+        error instanceof Error && "code" in error && typeof error.code === "string"
+          ? error.code
+          : "BROWSER_DOWNLOAD_FAILED";
+      return { name, problem: `not saved: ${code}` };
+    }
   }
 
   async #bringFiles(
@@ -2146,17 +2195,9 @@ export class ProductionBrowserTools {
         files.push({ name, problem: problem ?? "failed" });
         continue;
       }
-      try {
-        const content = await this.#bringFile(id, bytes, turn, deadline);
-        files.push({ name, saved: await hooks.saveDownload({ name, bytes: content }) });
-      } catch (error) {
-        this.#stopping.getStore()?.throwIfAborted();
-        const code =
-          error instanceof Error && "code" in error && typeof error.code === "string"
-            ? error.code
-            : "BROWSER_DOWNLOAD_FAILED";
-        files.push({ name, problem: `not saved: ${code}` });
-      }
+      files.push(
+        await this.#keepFile(name, () => this.#bringFile(id, bytes, turn, deadline), hooks),
+      );
     }
     return files;
   }

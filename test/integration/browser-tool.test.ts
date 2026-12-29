@@ -20,6 +20,7 @@ import {
   resource,
   respond,
   Stopped,
+  savedDownloads,
   use,
 } from "../fixtures/browser-tool-harness.ts";
 import { AGENT_ID, OWNER_ID, RUN_ID } from "../fixtures/sqlite-capability-invocation-fixture.js";
@@ -186,6 +187,37 @@ describe("browser tool in the owner's own computer", () => {
   );
 
   it(
+    "puts a screenshot the user asked for under the answer, and says so when the user cannot see one",
+    async () => {
+      savedDownloads.length = 0;
+      await openPublicly(call("call:shown-open", { action: "open", url: SITE }));
+      const looked = await use(call("call:only-looked", { action: "screenshot" }));
+      expect(savedDownloads).toEqual([]);
+      expect(looked.value).toMatchObject({ note: expect.stringContaining("用户那边没有") });
+      for (const model of ["model-with-images", undefined]) {
+        savedDownloads.length = 0;
+        const shown = await use(
+          call(`call:shown-${model}`, { action: "screenshot", send: true }, model),
+        );
+        expect(savedDownloads).toHaveLength(1);
+        const [picture] = savedDownloads;
+        expect(picture?.name).toMatch(/\.png$/);
+        expect(
+          Buffer.from(picture?.bytes ?? [])
+            .subarray(1, 4)
+            .toString(),
+        ).toBe("PNG");
+        expect(shown.value).toMatchObject({
+          files: [{ name: picture?.name, saved: `saved ${picture?.name}` }],
+          note: expect.stringContaining("放在你这条回答下面"),
+        });
+        expect(JSON.stringify(shown.value)).not.toContain("用户那边没有");
+      }
+    },
+    CALL_MS * 3,
+  );
+
+  it(
     "keeps a picture of the page after each step for the steps page without giving it to the model",
     async () => {
       const step = await use(call("call:step-picture", { action: "read" }));
@@ -212,6 +244,9 @@ describe("browser tool in the owner's own computer", () => {
       { action: "click" },
       { action: "read", url: "https://example.com/" },
       { action: "delete" },
+      { action: "screenshot", show: true },
+      { action: "screenshot", send: "yes" },
+      { action: "read", send: true },
       { action: "open", where: "phone", url: "https://example.com/" },
       { action: "read", where: "mac" },
     ])
