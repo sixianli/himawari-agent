@@ -279,7 +279,7 @@ export class ContextFormationService implements ContextFormationPort {
             (left, right) =>
               left.occurredAt.localeCompare(right.occurredAt) || left.id.localeCompare(right.id),
           );
-    const query = await this.dependencies.trace.record({
+    const recordingQuery = this.dependencies.trace.record({
       ...this.traceScope(request),
       parentEventId: request.parentEventId,
       causationId: request.causationId,
@@ -336,7 +336,12 @@ export class ContextFormationService implements ContextFormationPort {
       () => (request.ownThreadOnly ? undefined : this.findConversations(request, recallSince)),
       () => undefined,
     );
-    const [profile, related, conversations] = await Promise.all([composing, searched, finding]);
+    const [query, profile, related, conversations] = await Promise.all([
+      recordingQuery,
+      composing,
+      searched,
+      finding,
+    ]);
     const listed = new Set<string>(profile.memoryIds);
     const unlisted =
       profile.unlisted?.length === 0
@@ -382,7 +387,7 @@ export class ContextFormationService implements ContextFormationPort {
         reasonCode: "needed_and_classification_allowed" as const,
       }));
     const selectedIds = new Set(selected.map(({ id }) => id));
-    const selectionTrace = await this.dependencies.trace.record({
+    const recordingSelection = this.dependencies.trace.record({
       ...this.traceScope(request),
       parentEventId: candidateTrace.event.id,
       causationId: candidateTrace.event.id,
@@ -408,15 +413,18 @@ export class ContextFormationService implements ContextFormationPort {
         complete: picked.complete,
       },
     });
-    const recalled = await conversations?.attach(picked.turns, picked.complete);
+    const [selectionTrace, recalled] = await Promise.all([
+      recordingSelection,
+      conversations?.attach(picked.turns, picked.complete),
+      this.dependencies.memoriesShown?.(request, [
+        ...related.flatMap(({ id }) => (listed.has(id) ? [id] : [])),
+        ...selectedIds,
+      ]),
+    ]);
     const conversationRecall =
       recalled && classificationRank(recalled.dataClassification) <= VISIBLE_RANK
         ? recalled
         : undefined;
-    await this.dependencies.memoriesShown?.(request, [
-      ...related.flatMap(({ id }) => (listed.has(id) ? [id] : [])),
-      ...selectedIds,
-    ]);
 
     const usage = profile.usage;
     if (

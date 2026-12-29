@@ -512,8 +512,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
       ...(externalContent
         ? {
             resolveProjection: async (request: RuntimeProjectionRequest) => {
-              await externalContent.markRunSource(request.runId);
-              const resolved = await resolvedProjection.resolveProjection(request);
+              const [resolved] = await Promise.all([
+                resolvedProjection.resolveProjection(request),
+                externalContent.markRunSource(request.runId),
+              ]);
               if (resolved.ownerAttachments)
                 await externalContent.mark(request.runId, OWNER_ATTACHMENT_ORIGIN);
               return resolved;

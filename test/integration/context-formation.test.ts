@@ -72,6 +72,14 @@ async function putText(adapters: Adapters, ref: string, text: string): Promise<v
   );
 }
 
+function gate() {
+  let open: () => void = () => undefined;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { open: () => open(), opened };
+}
+
 function foundConversations(
   recalled: ContextConversationRecall,
   turns: FoundConversations["turns"] = [
@@ -908,6 +916,7 @@ describe("[ADR-0412] only what the main model cannot already see is picked and b
     readonly unlisted: readonly string[];
     readonly conversations?: ReturnType<typeof foundConversations>;
     readonly withoutJudge?: boolean;
+    readonly beforeTrace?: (eventType: string) => Promise<void>;
   }) {
     const { adapters } = createService();
     const shown: string[][] = [];
@@ -920,6 +929,14 @@ describe("[ADR-0412] only what the main model cannot already see is picked and b
         dataClassification: "private",
       });
     const search = vi.spyOn(adapters.memory, "search");
+    const recorder = new SessionTraceRecorder({
+      trace: adapters.trace,
+      artifacts: adapters.runPayloadArtifacts,
+      protector: adapters.payloadProtector,
+      audit: adapters.audit,
+      clock: adapters.clock,
+      ids: adapters.ids,
+    });
     const service = new ContextFormationService({
       memory: adapters.memory,
       ...(options.withoutJudge ? {} : { pick: new RecallPickJudgment(judging.judge) }),
@@ -942,13 +959,11 @@ describe("[ADR-0412] only what the main model cannot already see is picked and b
           unlisted: options.unlisted.map((id) => id as never),
         }),
       },
-      trace: new SessionTraceRecorder({
-        trace: adapters.trace,
-        artifacts: adapters.runPayloadArtifacts,
-        protector: adapters.payloadProtector,
-        audit: adapters.audit,
-        clock: adapters.clock,
-        ids: adapters.ids,
+      trace: Object.assign(Object.create(recorder) as SessionTraceRecorder, {
+        record: async (event: Parameters<SessionTraceRecorder["record"]>[0]) => {
+          await options.beforeTrace?.(event.eventType);
+          return recorder.record(event);
+        },
       }),
       artifacts: adapters.runPayloadArtifacts,
       payloads: adapters.payload,
@@ -1023,6 +1038,41 @@ describe("[ADR-0412] only what the main model cannot already see is picked and b
       said: "那他呢",
       before: [{ 用户说: "阿健呢" }, { Himawari说: "阿健在准备考试。" }],
     });
+  });
+
+  it("[I-261229-z7fb] looks for memories while the question is being recorded, and fetches what was picked while the choice is being recorded", async () => {
+    needed = () => true;
+    const found = foundConversations(recalled);
+    const searching = gate();
+    const attaching = gate();
+    const { adapters, service } = await formation({
+      listed: [],
+      unlisted: ["memory-knee"],
+      conversations: {
+        ...found,
+        find: async (request) => {
+          searching.open();
+          const hits = await found.find(request);
+          return {
+            ...hits,
+            attach: async (...picked) => {
+              attaching.open();
+              return hits.attach(...picked);
+            },
+          };
+        },
+      },
+      beforeTrace: async (eventType) => {
+        if (eventType === "memory.query") await searching.opened;
+        if (eventType === "memory.selection") await attaching.opened;
+      },
+    });
+
+    await service.form(request("user_message"));
+
+    expect((await adapters.trace.readRun(RUN_ID, 0, 10)).map(({ eventType }) => eventType)).toEqual(
+      ["memory.query", "memory.candidates", "memory.selection", "context.formed"],
+    );
   });
 
   it("REVERSE: brings no old conversation when none is needed", async () => {
