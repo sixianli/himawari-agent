@@ -39,6 +39,7 @@ export {
   truncationMetadata,
 } from "./model-output-budget.js";
 export { getPiModelPresentation, leastThinkingLevel } from "./model-presentation.js";
+export { OpeningWords, type OpeningWordsPort } from "./opening-words.js";
 export {
   PHONE_TALK_LIMITS,
   type PhoneTalkUsage,

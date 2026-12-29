@@ -1144,6 +1144,16 @@
     "changedIn": "ADR 0382",
     "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
+  "judgment.opening-words": {
+    "sha256": "1ffbc2999ebb55e66bc10c5da15fe3d91e66b6e3697e56d4b7d36497a16596a4",
+    "changedIn": "ADR 0390",
+    "reason": "新增：动手前先说的那句话，在回答写出来以后还有没有用；过期了就从气泡里收掉，拿不准留着"
+  },
+  "judgment.own-record": {
+    "sha256": "9225bc6573469819bda2b20de22c66cd497d68977082db8eb4020480aca67bfb",
+    "changedIn": "ADR 0422",
+    "reason": "新增：一轮改了文件却没提时，判断是不是 Himawari 只给自己记事用的；是就不在聊天里冒一行，拿不准照旧提"
+  },
   "judgment.recall-pick": {
     "sha256": "8742c7a27d70711db2a30303670bf40d7bbc79ec2547d621ddb6d24fc08955eb",
     "changedIn": "ADR 0412",
