@@ -19,15 +19,14 @@ struct MemoryNoticeLine: View {
         switch notice.kind {
         case .dream:
             return L.format("chat.memory.dream.trashed", notice.trashed)
+        case .imported:
+            return L.format("chat.memory.import.stored", notice.stored)
         case .cascade:
             var parts: [String] = []
             let changed = notice.changed + notice.trashed
             if changed > 0 { parts.append(L.format("chat.memory.cascade.changed", changed)) }
             if notice.unsure > 0 { parts.append(L.format(changed > 0 ? "chat.memory.cascade.unsure" : "chat.memory.cascade.unsureOnly", notice.unsure)) }
             if notice.stale > 0 { parts.append(L.format(parts.isEmpty ? "chat.memory.cascade.staleOnly" : "chat.memory.cascade.stale", notice.stale)) }
-            if notice.rulesChanged > 0 { parts.append(L.format("chat.memory.cascade.rulesChanged", notice.rulesChanged)) }
-            if notice.rulesWaiting > 0 { parts.append(L.format("chat.memory.cascade.rulesWaiting", notice.rulesWaiting)) }
-            if notice.rulesUnsure > 0 { parts.append(L.format("chat.memory.cascade.rulesUnsure", notice.rulesUnsure)) }
             return parts.joined(separator: L.text("chat.memory.separator"))
         }
     }

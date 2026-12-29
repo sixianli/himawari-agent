@@ -16,7 +16,8 @@ enum ChatFileChangesLink {
             },
             page: { file in AnyView(MessageFileChangesPage(store: store, fileId: file.fileId)) },
             notePage: notePage,
-            undone: { file in doneActions?.undone(fileId: file.fileId) ?? false }
+            undone: { file in doneActions?.undone(fileId: file.fileId) ?? false },
+            loadUndone: { await doneActions?.loadOnce() }
         )
     }
 }

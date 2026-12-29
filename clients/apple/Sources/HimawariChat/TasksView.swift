@@ -140,13 +140,13 @@ public struct RoundPage: View {
                         .foregroundStyle(Color.hmText)
                         .textSelection(.enabled)
                 } header: {
-                    Text(L.text("tasks.round.asked"))
-                        .foregroundStyle(Color.hmMuted)
+                    Text(L.text("tasks.round.asked")).foregroundStyle(Color.hmMuted)
                 }
             }
             RoundSections(store: store, threadId: threadId, runId: runId, reading: reading)
         }
         .task(id: runId) { await reading.open(runId, in: threadId, store: store) }
+        .readsStepResults(of: store.roundRuns(runId).map { StepResultRun(runId: $0.runId, threadId: threadId) }, from: store)
     }
 }
 
@@ -174,6 +174,11 @@ final class RoundReading {
 }
 
 extension ChatStore {
+    func roundRuns(_ runId: String) -> [TaskTree.RoundRun] {
+        if let runs = taskTrees[runId]?.runs, !runs.isEmpty { return runs.sorted { $0.startedAt < $1.startedAt } }
+        return [TaskTree.RoundRun(runId: runId, startedAt: .distantPast, kind: .owner, causedBy: [])]
+    }
+
     func roundWords(_ runId: String, in threadId: String) -> String? {
         guard let message = messages(in: threadId).first(where: { $0.role == .owner && $0.runId == runId }),
               let text = texts[message.contentRef], !text.isEmpty
@@ -197,11 +202,11 @@ struct RoundSections: View {
                 runRows(run.runId)
             } header: {
                 if run.kind == .owner {
-                    sectionTitle(L.text("tasks.round.steps"))
+                    sectionTitle(tally(run).after(L.text("tasks.round.steps")))
                 } else {
                     HStack(spacing: DesignTokens.Chat.backgroundRowLineGap) {
                         Icon(.arrowBackUp, size: DesignTokens.IconSize.chevron)
-                        sectionTitle(L.format("tasks.round.after", causes(run)))
+                        sectionTitle(tally(run).after(L.format("tasks.round.after", causes(run))))
                     }
                     .foregroundStyle(Color.hmMuted)
                     .accessibilityIdentifier("tasks.round.followUp")
@@ -221,6 +226,8 @@ struct RoundSections: View {
             }
         }
     }
+
+    private func tally(_ run: TaskTree.RoundRun) -> StepTally { StepTally(store.steps(ofRun: run.runId)) }
 
     @ViewBuilder
     private func runRows(_ id: String) -> some View {
@@ -254,10 +261,7 @@ struct RoundSections: View {
 
     private var tree: TaskTree? { store.taskTrees[runId] }
 
-    private var runs: [TaskTree.RoundRun] {
-        if let runs = tree?.runs, !runs.isEmpty { return runs.sorted { $0.startedAt < $1.startedAt } }
-        return [TaskTree.RoundRun(runId: runId, startedAt: .distantPast, kind: .owner, causedBy: [])]
-    }
+    private var runs: [TaskTree.RoundRun] { store.roundRuns(runId) }
 
     private func causes(_ run: TaskTree.RoundRun) -> String {
         run.causedBy.compactMap { tree?.work.subthread($0).map(BackgroundWorkText.name) }.joined(separator: L.text("tasks.round.causeSeparator"))
@@ -278,12 +282,13 @@ struct StepTreeRowLink: View {
     var body: some View {
         switch row {
         case let .step(step, runId):
+            let result = store.stepResults[runId]?[step.id]
             PageLink {
-                StepPage(step: step, picture: picture(runId))
+                StepPage(step: step, result: result, writing: store.writingSteps[runId]?.contains(step.id) == true, picture: picture(runId))
             } label: {
-                StepRow(step: step, picture: picture(runId))
+                StepRow(step: step, result: result, picture: picture(runId))
             }
-            .accessibilityLabel(Text("\(step.said), \(StepLook.took(step))"))
+            .accessibilityLabel(Text("\(step.heading(result)), \(step.ending(result))"))
             .accessibilityIdentifier("tasks.step")
         case let .subthread(subthread, last):
             PageLink {

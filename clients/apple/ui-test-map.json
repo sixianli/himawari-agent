@@ -85,7 +85,7 @@
       ]
     },
     {
-      "feature": "和 Himawari 说话（ADR 0365）：声波圆钮、通话条、插话停在哪、办事和等同意、断线重连、额度用完、锁屏卡片",
+      "feature": "和 Himawari 说话（ADR 0365、0423）：声波圆钮、通话条、插话停在哪、办事和等同意、断线重连、额度用完、锁屏卡片",
       "scenes": [
         "voice-1-entry",
         "voice-2-connecting",
@@ -94,14 +94,16 @@
         "voice-5-asking",
         "voice-6-reconnecting",
         "voice-7-lock-screen",
-        "voice-8-used-up"
+        "voice-8-used-up",
+        "voice-9-phone-only"
       ],
-      "checks": "服务器没开语音时没有声波圆钮，开了它在最右，写了字换成发送；点它就开始，先写正在接通再写在听，输入框换成通话条，能静音、能取消静音、能边通话边打字（这时没有听写）再回来，结束后回到输入框；插话后写着说到哪里停下，插的那句在下面，没插话的没有这行；接通中、等同意、重连各写各的，只有重连时顶上有连接提示；额度用完说一次，关掉后还能打字和听写；锁屏卡片写着说了多久，静音和结束都够 44 点；最大字号下状态在上、按钮在下、都在屏幕里",
+      "checks": "服务器没开语音时没有声波圆钮，开了它在最右，写了字换成发送；点它就开始，不写正在接通，直接写在听，下面一行先写更自然的声音在准备、换好了写一次已换成，一直没有显卡就写先用手机的声音，输入框换成通话条，能静音、能取消静音、能边通话边打字（这时没有听写）再回来，结束后回到输入框；插话后写着说到哪里停下，插的那句在下面，没插话的没有这行；接通中、等同意、重连各写各的，只有重连时顶上有连接提示；额度用完说一次，关掉后还能打字和听写；锁屏卡片写着说了多久，静音和结束都够 44 点；最大字号下状态在上、按钮在下、都在屏幕里",
       "tests": [
         "HimawariUITests/VoiceCallTests/testTheWaveIsOnlyThereWhenTheServerOffersCallsAndSendTakesItsPlaceOnceSomethingIsWritten",
         "HimawariUITests/VoiceCallTests/testACallStartsMutesLetsYouTypeAndEndsWithoutLeavingTheChat",
         "HimawariUITests/VoiceCallTests/testCuttingInShowsWhereTheAnswerStoppedAndAnUninterruptedChatDoesNot",
         "HimawariUITests/VoiceCallTests/testTheCallSaysItIsConnectingWaitingForAnOKOrTryingAgain",
+        "HimawariUITests/VoiceCallTests/testWithoutTheBetterVoiceTheCallGoesOnAndSaysWhichVoiceItUsesAndNeverSaysConnecting",
         "HimawariUITests/VoiceCallTests/testRunningOutOfVoiceTimeSaysSoOnceAndTypingStillWorks",
         "HimawariUITests/VoiceCallTests/testTheLockScreenCardShowsHowLongTheCallIsAndCanMuteAndEndIt",
         "HimawariUITests/VoiceCallTests/testAtTheLargestTextSizeTheCallWordsSitAboveTheButtonsAndNothingIsCutOff"
@@ -243,11 +245,12 @@
       ]
     },
     {
-      "feature": "改了文件之后没说话：这一轮结束系统补一条，列出改了哪些文件，点开看差异、撤回这个文件（ADR 0338 第 5 步）",
-      "scenes": ["next-20-chat-file-note"],
-      "checks": "中途停下的那一轮下面有“系统补充”卡，标题“这一轮改了 1 个文件，Himawari 没提”，文件行写“改了”和加 3 删 2；点开是这一轮的改动和“撤回这个文件”，撤回后关掉回到聊天，那一行写“已撤回”；“在‘做过的事’里看”打开做过的事；改完说过话的那一轮（next-18）没有补充卡",
+      "feature": "改了文件之后没说话：聊天里补一行灰色小字，点开看差异、撤回（ADR 0338 第 5 步、ADR 0422）",
+      "scenes": ["next-20-chat-file-note", "next-20-chat-file-notes"],
+      "checks": "中途停下的那一轮下面只有一行灰字“顺手改了 sunflower-garden.html”，没有“系统补充”、没有行数；点开是这一轮的改动和“撤回这个文件”，撤回后关掉回到聊天，那一行后面写“已撤回”；改了三个文件的写“顺手改了 3 个文件”，点开先列文件名，只撤回一个时那一行不写“已撤回”；改完说过话的那一轮（next-18）没有这一行",
       "tests": [
         "HimawariUITests/ChatComposerTests/testARoundThatChangedAFileAndSaidNothingGetsANoteThatOpensTheChangesAndUndoesIt",
+        "HimawariUITests/ChatComposerTests/testARoundThatChangedSeveralFilesListsThemAndOnlyTheUndoneOneSaysSo",
         "HimawariUITests/ChatComposerTests/testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot"
       ]
     },
@@ -288,23 +291,42 @@
       ]
     },
     {
-      "feature": "每件事的进度只跟着你那句话：旧任务在等你、在做、没做成、后来做完，都留在它自己那句话下面；头像下的小条数在办的事（ADR 0395）",
+      "feature": "每件事的进度只跟着你那句话：旧任务在等你、在做、没做成、后来做完，都留在它自己那句话下面；头像下的小条数在办的事（ADR 0395）；聊天页右上角的“任务”按钮和任务页（ADR 0419）",
       "scenes": [
         "next-23-jobs-waiting",
         "next-23-jobs-working",
         "next-23-jobs-queued",
         "next-23-jobs-failed",
         "next-23-jobs-finished",
-        "next-23-jobs-several"
+        "next-23-jobs-several",
+        "next-25-tasks-quiet"
       ],
-      "checks": "旧任务的那一行在旧问题和新问题之间，不跑到新问题下面；只有一行、只算手上这一步的时间；真要等时写“在排队”，不写“在准备”；没有在办的事时没有小条；后来才到的回答带着你当时那句话，紧跟在问题下面的回答不带；小条点开列出每件事，停掉一件别的照做，点那句话回到聊天里的原处",
+      "checks": "旧任务的那一行在旧问题和新问题之间，不跑到新问题下面；只有一行、只算手上这一步的时间；真要等时写“在排队”，不写“在准备”；没有在办的事时没有小条；后来才到的回答带着你当时那句话，紧跟在问题下面的回答不带；小条点开列出每件事，停掉一件别的照做，点那句话回到聊天里的原处；“任务”按钮不小于 44 点、不压着头像，小条已写几件等你同意时按钮不重复写；从聊天点一下到任务页，点两下到全部定时提醒、全部任务、做过的事、记忆、照片和文件；任务页依次是等你同意、正在做、接下来、今天做完的、做过的事；什么事都没有时写“现在没有事”、没有空分组、按钮没有数字，仍能进那三样",
       "tests": [
+        "HimawariUITests/JobsUnderTheirQuestionTests/testTheTasksButtonOpensWhatIsUnderWayNextAndDone",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testTheTasksPageListsMattersInTheOrderTheyHappen",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testWithNothingGoingTheTasksPageSaysSoAndTheButtonShowsNoNumber",
         "HimawariUITests/JobsUnderTheirQuestionTests/testAnEarlierJobWaitingForYouStaysUnderItsOwnQuestionAndTheStripCountsIt",
         "HimawariUITests/JobsUnderTheirQuestionTests/testAnEarlierJobStillGoingShowsOnlyThisStepUnderItsOwnQuestion",
         "HimawariUITests/JobsUnderTheirQuestionTests/testANewQuestionThatHasToWaitSaysItIsInLineAndNotThatItIsPreparing",
         "HimawariUITests/JobsUnderTheirQuestionTests/testAJobThatFailedSaysWhyUnderItsOwnQuestionAndLeavesNoStrip",
         "HimawariUITests/JobsUnderTheirQuestionTests/testAnAnswerThatComesLaterQuotesYourWordsAndAnOrdinaryAnswerDoesNot",
         "HimawariUITests/JobsUnderTheirQuestionTests/testTheStripOpensEveryJobAndStoppingOneLeavesTheOthersGoing"
+      ]
+    },
+    {
+      "feature": "你中途说的每句话下面有一行回执：插进了哪件、几点，停不下来的那一步，刚好做完，另一件事单独答；点开能看去了哪、能改（ADR 0418）",
+      "scenes": [
+        "next-24-words-joined",
+        "next-24-words-separate",
+        "next-24-words-held",
+        "next-24-words-just-done"
+      ],
+      "checks": "改要求那句下面写“已插进「哪件」· 几点”，点开写从哪一步起照做、之前做好的都留着；问天气那句不写已插进，写“另一件事，单独答”，手上那件照做；两边都能改判断，改完那行字跟着变；还没听到时只写停不下来，不写已插进；自己那句开头的问话下面没有回执",
+      "tests": [
+        "HimawariUITests/WordsReceiptTests/testAChangeSaidMidJobSaysWhichJobTookItAndFromWhichStep",
+        "HimawariUITests/WordsReceiptTests/testAnotherMatterIsNeverSaidToHaveJoinedTheJobAndCanBeMovedIntoIt",
+        "HimawariUITests/WordsReceiptTests/testWordsNotHeardYetSayWhyAndNeverSayTheyJoined"
       ]
     },
     {
@@ -366,12 +388,14 @@
       "feature": "消息里的选项：点选项、显示选了哪一个",
       "scenes": [
         "next-2-chat-options",
+        "next-23-chat-options-two-candidates",
         "next-2-chat-options-chosen",
         "next-2-chat-options-unreachable"
       ],
-      "checks": "点一个选项后整组选项收起，不弹任何提示；没发到服务器时选项回来、还能再点，并弹出“连不上 Himawari，连上后再点一次”；已经选过的回答显示“选了”，旧选项不再显示（演示里选了不会真发出去）",
+      "checks": "点一个选项后整组选项收起，不弹任何提示；没发到服务器时选项回来、还能再点，并弹出“连不上 Himawari，连上后再点一次”；已经选过的回答显示“选了”，旧选项不再显示（演示里选了不会真发出去）；几个选项横着排，放不下才换行，每个至少 44 点高，和回答结尾同一屏、互不遮挡，最大字号下也不出屏",
       "tests": [
         "HimawariUITests/ChatOptionsTests/testPickingAnOptionFoldsAllTheOptionsAway",
+        "HimawariUITests/ChatOptionsTests/testOptionsSitSideBySideUnderTheAnswerOnOneScreenAndEachIsAFingerHigh",
         "HimawariUITests/ChatOptionsTests/testAPickThatCouldNotBeSentSaysWhyAndTheOptionsComeBack",
         "HimawariUITests/ChatOptionsTests/testAnAnsweredChoiceShowsWhatWasPickedAndNoLongerShowsTheOptions"
       ]
@@ -384,6 +408,22 @@
         "HimawariUITests/PhotoUploadTests/testAPhotoBeingSentSaysHowMuchTheServerHas",
         "HimawariUITests/PhotoUploadTests/testAPhotoCutOffByTheNetworkSaysItWillPickUpAndOffersNoResend",
         "HimawariUITests/PhotoUploadTests/testAChatWithoutAPhotoOnItsWayShowsNoUploadLine"
+      ]
+    },
+    {
+      "feature": "记忆从哪来：每条写真实来源、文件存下的一批和撤回、重新核对来源的一批",
+      "scenes": [
+        "next-22-memory-sources",
+        "next-22-memory-from-file",
+        "next-22-memory-from-mail",
+        "next-22-memory-file",
+        "next-22-memory-recheck"
+      ],
+      "checks": "只有自己说的写“你说的”，文件、邮件来的写真实来源；文件来的点文件名能看这份文件存的，有“撤回这批”，邮件来的没有文件可点；重新核对的那一批写明每条来源、能撤回（演示里撤回不会真发出去）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testEachMemorySaysWhereItCameFromAndOnlyTheOwnersWordsSayYouSaid",
+        "HimawariUITests/SettingsPagesTests/testAMemoryFromAFileOpensThatFilesMemoriesWithAnUndo",
+        "HimawariUITests/SettingsPagesTests/testRecheckedSourcesListWhereEachMemoryCameFromWithAnUndo"
       ]
     },
     {
@@ -401,6 +441,7 @@
       "feature": "记忆：列表、详情、编辑、历史版本、回收站",
       "scenes": [
         "05-memory",
+        "05-memory-without-rules",
         "06-memory-detail",
         "18-memory-more-1-edit",
         "next-4-memory-versions",
@@ -410,14 +451,6 @@
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize",
         "HimawariUITests/SettingsPagesTests/testWhatYouTypedIntoAMemoryIsStillThereAfterGoingBackWithoutSaving"
-      ]
-    },
-    {
-      "feature": "记忆页的规矩一组和规则详情",
-      "scenes": ["18-memory-more-3-rule-detail"],
-      "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
-      "tests": [
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
     {
@@ -439,7 +472,7 @@
         "next-22-her-model-jobs-unexamined",
         "next-22-her-model-job"
       ],
-      "checks": "Himawari 页最上面是形象，正在办事时形象在动手、空着时在歇着；默认字号下不用滑就能看到等你同意、记忆、照片和文件（连最近三样的预览）、任务（写正在做几件，没有在做的不写）、做过的事、定时提醒、设置、开发者；个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于都在“设置”里，评测、隐私、后台办事不再出现；Himawari 页、设置和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页点一下就换模型、不用按完成，推理强度只列这个模型有的档位、换到没有这一档的模型用最接近的一档、不能设的写“这个模型不能设”，按模型名或供应商名能搜到、搜不到会说没有找到，供应商拒绝的模型收成一行“暂时用不了”、点开看到原因和供应商原话、全部正常时没有这一行；选了“自动”时写出现在用的是谁，“哪种活用哪个模型”里只有考过的活带成绩、能点开看每个模型答对几道，没考过的不带；各页在最大字号下能滑到最后一行（改名字还没测）",
+      "checks": "Himawari 页最上面是形象，正在办事时形象在动手、空着时在歇着；默认字号下不用滑就能看到记忆、技能、照片和文件、Himawari 的邮箱、设置，等你同意、任务、做过的事、定时提醒不在这一页；个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于都在“设置”里，“开发者”是设置最后一行、只给运营者看，评测、隐私、后台办事不再出现；Himawari 页、设置和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页点一下就换模型、不用按完成，推理强度只列这个模型有的档位、换到没有这一档的模型用最接近的一档、不能设的写“这个模型不能设”，按模型名或供应商名能搜到、搜不到会说没有找到，供应商拒绝的模型收成一行“暂时用不了”、点开看到原因和供应商原话、全部正常时没有这一行；选了“自动”时写出现在用的是谁，“哪种活用哪个模型”里只有考过的活带成绩、能点开看每个模型答对几道，没考过的不带；各页在最大字号下能滑到最后一行（改名字还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariPageOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageShowsItsEntriesAndNoOldOnes",
@@ -579,6 +612,18 @@
       ]
     },
     {
+      "feature": "“关于”页的“服务”：哪里不对、影响什么",
+      "scenes": [
+        "next-23-her-about-recall-pick-slow",
+        "next-23-her-about-processor-busy",
+        "next-23-her-about-model-down"
+      ],
+      "checks": "挑旧对话超时写“能用，1 处不正常”和影响，点开是服务器状态、写挑旧对话不正常；只是处理器忙写“正常”，点开写“一切正常”；模型连不上写“现在不能回答”",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheAboutPageSaysWhatIsWrongWithTheServiceAndStaysQuietWhenNothingIs"
+      ]
+    },
+    {
       "feature": "开发者入口、首页和服务器状态",
       "scenes": [
         "next-14-her-developer",
@@ -614,7 +659,7 @@
         "next-14-her-developer-toolerror",
         "next-14-her-developer-toolerror-none"
       ],
-      "checks": "运营者实例显示“开发者”入口，点进去第一句直接说有几件要看，坏的每件一行、点进那一页；都正常时写“都正常，没有要看的”、一件都不列；四张小图各点进一页；“每一轮”“替你做的事”两组和服务器状态都点得开，没有“后台办事”，没有这个接口的实例不显示入口、“关于”里只有一行服务状态；右上角的时间按钮写着这一页实际的范围，能换档、能自定义，单独一轮、一步、一版没有这个按钮；快不快页点一个点在图下面出那一轮，轮数不到 20 写“还看不出来”、不标坏；花费页每天的柱子点一根，下面换成那天的、不多进一页，能换成本月累计对上限；出错页点一根柱子换成那天，按原因点进去；工具“执行出错”和“没动手就被拦下”分开写，按错误码列原因，点原因列出每一次和工具返回的报错原文第一行，没有就写“这段时间没有”；主动页写看了几件、开口几次、因为什么、回顾没开口；接应用办事页写办成几件、问过你几次、撤回没撤成；后台的活一件一行；记忆找得对不对按直接问、要联想、不相关三类写对几道；改动页写有没有让它变差；全部轮次能按谁的、按最新最慢最贵换；一轮里“过程”和“发给模型的内容”就地换，后者按哪一次、哪一部分看原文；记忆整理页列出最近几次和跳过的消息；App 页、卡死、缓存页、没命中的每一次、服务器和模型服务页照旧；每一页最大字号下能滑到最后一行；工具按需加载时“工具定义”写常驻几个、这一代加载几个，点开有加载方式、重写过几次、每个工具用过几轮，最后一行是可按需加载几个、点开列出是哪些",
+      "checks": "运营者实例显示“开发者”入口，点进去第一句直接说有几件要看，坏的每件一行、点进那一页；都正常时写“都正常，没有要看的”、一件都不列；四张小图各点进一页；“每一轮”“替你做的事”两组和服务器状态都点得开，没有“后台办事”，没有这个接口的实例不显示入口、“关于”里的“服务”点得开服务器状态；右上角的时间按钮写着这一页实际的范围，能换档、能自定义，单独一轮、一步、一版没有这个按钮；快不快页点一个点在图下面出那一轮，轮数不到 20 写“还看不出来”、不标坏；花费页每天的柱子点一根，下面换成那天的、不多进一页，能换成本月累计对上限；出错页点一根柱子换成那天，按原因点进去；工具“执行出错”和“没动手就被拦下”分开写，按错误码列原因，点原因列出每一次和工具返回的报错原文第一行，没有就写“这段时间没有”；主动页写看了几件、开口几次、因为什么、回顾没开口；接应用办事页写办成几件、问过你几次、撤回没撤成；后台的活一件一行；记忆找得对不对按直接问、要联想、不相关三类写对几道；改动页写有没有让它变差；全部轮次能按谁的、按最新最慢最贵换；一轮里“过程”和“发给模型的内容”就地换，后者按哪一次、哪一部分看原文；记忆整理页列出最近几次和跳过的消息；App 页、卡死、缓存页、没命中的每一次、服务器和模型服务页照旧；每一页最大字号下能滑到最后一行；工具按需加载时“工具定义”写常驻几个、这一代加载几个，点开有加载方式、重写过几次、每个工具用过几轮，最后一行是可按需加载几个、点开列出是哪些",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus",
         "HimawariUITests/SettingsPagesTests/testTheDeveloperAppPageComparesBuildsAndOpensAHangDownToItsFrames",
@@ -644,7 +689,7 @@
         "next-8-background-subthread",
         "next-8-background-exchanges"
       ],
-      "checks": "有后台事时聊天顶上出现胶囊、没有时不出现，点开能关；列表里每个子线程（含缩进的下层）点开都有页面、能回来；左滑停一个子线程，它和它下面的一起停，上级和同级不停；往来记录点一下展开、再点收起",
+      "checks": "有后台事时聊天顶上出现胶囊、没有时不出现，点开是任务页，能关；列表里每个子线程（含缩进的下层）点开都有页面、能回来；左滑停一个子线程，它和它下面的一起停，上级和同级不停；往来记录点一下展开、再点收起",
       "tests": [
         "HimawariUITests/BackgroundWorkTests/testTheCapsuleOpensBackgroundWorkAndShowsOnlyWhenThereIsSome",
         "HimawariUITests/BackgroundWorkTests/testEverySubthreadInBackgroundWorkOpensAPageYouCanGoBackFrom",
@@ -777,6 +822,26 @@
         "HimawariUITests/SettingsPagesTests/testASkillCanBeNamedInTheChatAndTakenOutInTwoFormatsAndOneThatIsOffCannotBeNamed",
         "HimawariUITests/SettingsPagesTests/testDeletingASkillAsksFirstAndTakesItOffTheList",
         "HimawariUITests/ChatOptionsTests/testAReplyThatSavedASkillSaysWhichOneAndAnOrdinaryReplyDoesNot"
+      ]
+    },
+    {
+      "feature": "Soul：看全文、编辑、版本、换回旧版、它提议的一句，和聊天里改了以后的撤销",
+      "scenes": [
+        "next-26-her-soul",
+        "next-26-her-soul-too-long",
+        "next-26-her-soul-proposal",
+        "next-26-her-soul-versions",
+        "next-26-her-soul-version",
+        "next-26-chat-soul-changed",
+        "next-26-chat-soul-older"
+      ],
+      "checks": "Soul 页直接看到全文；没改动时“存”点不了，改了能存，存完多出一版；太长时写多了几个字、不能存；没有提议时不出现“它想改一句”，有提议时点开是同意卡，写全改前、改后和凭哪几句话；版本页写每一版怎么来的，在用的那版没有“换回这一版”，旧版点了换回，多出一版“换回第 1 版”；聊天里改了 Soul 的回答下面有“撤销”和“看 Soul”，撤销后说换回来了、按钮消失，已经不在用的那次改动没有“撤销”，普通回答什么都没有（别处同时改过的提示只有 Store 测试）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheSoulPageShowsItsWordsAndSavesAnEditAsANewVersion",
+        "HimawariUITests/SettingsPagesTests/testASoulThatIsTooLongSaysByHowMuchAndCannotBeSaved",
+        "HimawariUITests/SettingsPagesTests/testAnOlderSoulShowsItsWordsAndGoesBackAsANewVersion",
+        "HimawariUITests/SettingsPagesTests/testASuggestedChangeToTheSoulOpensTheCardWithItsReasons",
+        "HimawariUITests/ChatOptionsTests/testAReplyThatChangedTheSoulCanBeTakenBackAndAnOlderOneCannot"
       ]
     },
     {
@@ -938,6 +1003,25 @@
       ]
     },
     {
+      "feature": "项目：和统筹说话的那一页、计划、主对话里的小卡（ADR 0414 决定 12、15）",
+      "scenes": [
+        "next-19-project-talk",
+        "next-19-project-talk-planning",
+        "next-19-project-line-talk",
+        "next-19-project-line-talk-done",
+        "next-19-project-plan",
+        "next-19-project-plan-empty",
+        "next-19-chat-project-led"
+      ],
+      "checks": "项目点开是一段对话，标题下面一行写几件等你、过了几条，点开是计划；在主对话说的话标出来，在这里说的不标；换掉了以前说的话，那句回答下面才有“换回原来说的”，点了就不见；计划里等你的排最上面，总清单点得开，文件分你给的和做出来的，点一个能看；还没有计划时写在定计划，不写等你，也没有打开、全部停下、总清单和文件；点进一件也是一段对话，标题下面写在做哪一步，输入框写和谁说；点开是细节：步骤、换过人没有、和别的件商量的原话；没说过话的写一句提示，没商量过的不出那一行；主对话里是一张小卡，没有大卡的按钮（统筹怎么拆、怎么合由服务器的集成测试测，连真实服务器还没测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testAProjectOpensAsAConversationWithOneLineAboutHowFarItIsAndThePlanBehindIt",
+        "HimawariUITests/SettingsPagesTests/testOneJobOpensAsAConversationWithWhoeverDoesItAndKeepsTheDetailsBehindOneLine",
+        "HimawariUITests/SettingsPagesTests/testThePlanPutsWhatWaitsForTheOwnerFirstAndAnEmptyPlanOffersNothingToOpenOrStop",
+        "HimawariUITests/ChatOptionsTests/testAProjectHasOneCardUnderItsLatestAnswerThatSaysHowFarItReallyIs"
+      ]
+    },
+    {
       "feature": "照片和文件：看一个文件每一版改了什么（ADR 0338 第 1 步）",
       "scenes": [
         "next-18-her-file-changes",
@@ -984,8 +1068,17 @@
       "uncovered": "只显示没有往来记录的子线程，没有可操作的东西；子线程的点开和往来记录由上面一行的测试操作"
     },
     {
-      "feature": "步骤页和聊天里的 JSON：先给看得懂的，再给能折叠的原始数据（ADR 0385）",
-      "scenes": ["next-8-step-json", "next-8-step-words", "next-8-step-failed", "next-5-chat-json"],
+      "feature": "步骤先说做了什么、成没成、结果，数据收进“原始记录”（ADR 0416）",
+      "scenes": ["next-8-step-results", "next-8-step-failed"],
+      "checks": "列表不点开就看得到每步做了什么和结果，没做成的写原因，标题写共几步、几步没做成；没写出结果的只写“做完了”；列表和点进一步都不出现工具名、参数和返回数据；点“原始记录”后工具名和数据一条不少",
+      "tests": [
+        "HimawariUITests/BackgroundWorkTests/testARoundSaysWhatEachStepDidAndHowItEndedWithoutOpeningAnyOfThem",
+        "HimawariUITests/BackgroundWorkTests/testAStepShowsItsResultAndKeepsEverythingElseInTheFullRecord"
+      ]
+    },
+    {
+      "feature": "步骤的“原始记录”和聊天里的 JSON：先给看得懂的，再给能折叠的原始数据（ADR 0385）",
+      "scenes": ["next-8-step-json", "next-8-step-words", "next-5-chat-json"],
       "checks": "网页步骤先出正文、作者、喜欢，“从哪来的”单独一组，给模型看的提醒和分页字段、花括号都不出现；切到“原始数据”后字段一个不少，套在字符串里的 JSON 也拆开了，点“复制”变成“已复制”；结果只是几个字的步骤没有“原始数据”；聊天里挤成一行的 JSON 自动分行，能点开看两种样子，不是 JSON 的代码块没有这个按钮",
       "tests": [
         "HimawariUITests/BackgroundWorkTests/testAStepShowsTheContentFirstAndTheRawDataAsATreeThatFolds",
@@ -1242,11 +1335,34 @@
     {
       "feature": "长对话里跟到最新和看历史不跳：发完马上开始回答、收起键盘后回答结尾仍在输入框上方；往上看旧消息时后面来新消息，正在看的那行不动",
       "scenes": ["next-17-chat-live-long", "next-17-chat-arrivals"],
-      "checks": "120 条的对话里发一条、回答 80 毫秒后就开始写、同时点空白收起键盘，写完后第 24 步整行在输入框上方；120 条的对话往上翻三屏，之后 5 秒里每 2 秒来一条新回答，屏幕中间那行字上下移动不超过 2 点；同一个长对话快速往上滑 14 次、再往下滑 14 次，每条消息只许量一次高度（滑动不掉帧），有一条量了两次以上、或者写完的消息滑动时改了高度就算失败，量到的消息不到 40 条也算失败",
+      "checks": "120 条的对话里发一条、回答 80 毫秒后就开始写、同时点空白收起键盘，写完后第 24 步整行在输入框上方；120 条的对话往上翻三屏，之后 5 秒里每 2 秒来一条新回答，屏幕中间那行字上下移动不超过 2 点；同一个长对话快速往上滑 18 次、再往下滑 18 次，每条消息只许量一次高度（滑动不掉帧），有一条量了两次以上、或者写完的消息滑动时改了高度就算失败，量到的消息不到 40 条也算失败",
       "tests": [
         "HimawariUITests/ChatComposerTests/testInALongChatTheAnswerThatStartsRightAfterSendingEndsInViewAfterTheKeyboardCloses",
         "HimawariUITests/ChatComposerTests/testReadingEarlierMessagesStaysStillWhileNewMessagesArrive",
         "HimawariUITests/ChatRowHeightTests/testScrollingThroughALongChatMeasuresEachRowOnce"
+      ]
+    },
+    {
+      "feature": "聊天排版（ADR 0420）和头像大小（ADR 0424）：长消息、多段落、标题、列表、代码和链接混排；字不贴着头像和“回到底部”按钮",
+      "scenes": ["next-22-chat-mixed-words"],
+      "checks": "停在最新消息、没在做事时头像 87 点，最大字号时 130 点；默认和最大字号各往回翻五次，每次停下来头像是 52 点（最大字号 78 点），头像和按钮两侧 4 点内都没有字；按钮 44 点、在正中间；点按钮回到最新，头像又是 87 点（130 点）",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testHimawariIsLargeAtTheLatestMessageAndMakesRoomForWordsWhileReadingBack",
+        "HimawariUITests/ChatComposerTests/testNoWordsShowRightBesideHimawariOrTheJumpButtonAtTheLargestTextSize"
+      ]
+    },
+    {
+      "feature": "双击消息选字、引用选中的字、右滑回复",
+      "scenes": ["next-17-chat-quoted-words", "next-17-chat-live-slow"],
+      "checks": "单击不选字；双击回答里的“菠萝”就开始选字并弹菜单，点“引用提问”后输入框上方只有“菠萝”；双击自己的消息选一个词，连点三下选整段；回答和自己的消息往右拖过 60 点松手就回复，拖 40 点、往左拖、拖代码框都不回复；回答还在写时双击，写完后仍然选着；开始选字时整条消息的字原地不动；键盘开着时单击消息照样收键盘，双击、连点三下选中的还是手指点的那几个字；点引用里的“第6站”，40 行的长回答滚到第 6 站那一行",
+      "tests": [
+        "HimawariUITests/ChatMessageMenuTests/testDoubleTappingAWordSelectsItAndAskingAboutItQuotesOnlyThatWord",
+        "HimawariUITests/ChatMessageMenuTests/testTheWordsStayWhereTheyAreWhenSelectingStarts",
+        "HimawariUITests/ChatMessageMenuTests/testDoubleTappingYourOwnMessageSelectsAWordAndATripleTapSelectsTheParagraph",
+        "HimawariUITests/ChatMessageMenuTests/testPullingAMessageToTheRightRepliesToItOnlyOnceItIsPulledFarEnough",
+        "HimawariUITests/ChatMessageMenuTests/testWordsSelectedWhileTheAnswerIsStillBeingWrittenStaySelectedUntilItIsDone",
+        "HimawariUITests/ChatMessageMenuTests/testTappingAMessageOnceStillPutsTheKeyboardAwayAndTappingThreeTimesWithItUpPicksTheParagraph",
+        "HimawariUITests/ChatMessageMenuTests/testTappingAQuoteOfAFewWordsGoesToThoseWordsInALongAnswer"
       ]
     },
     {

@@ -12,20 +12,31 @@ public protocol HerListening: AnyObject, Sendable {
 
 public struct HerNow: Sendable {
     let mood: @MainActor @Sendable () -> AvatarMood
-    let runningRounds: @MainActor @Sendable () -> Int
 
-    public init(mood: @escaping @MainActor @Sendable () -> AvatarMood, runningRounds: @escaping @MainActor @Sendable () -> Int) {
+    public init(mood: @escaping @MainActor @Sendable () -> AvatarMood) {
         self.mood = mood
-        self.runningRounds = runningRounds
     }
 
-    static let quiet = HerNow(mood: { .idle }, runningRounds: { 0 })
+    static let quiet = HerNow(mood: { .idle })
 }
 
 public struct HerPage: View {
-    static let screen = "her"
+    enum Root {
+        case himawari
+        case tasks
+
+        var screen: String {
+            switch self {
+            case .himawari: "her"
+            case .tasks: "tasks-now"
+            }
+        }
+    }
 
     enum Page: Hashable {
+        case soul
+        case soulVersions
+        case soulVersion(Int)
         case memory
         case settings
         case skills
@@ -92,6 +103,7 @@ public struct HerPage: View {
         case chatText
         case serverStatus
         case memoryBackground
+        case memoryTidyUps
         case developer
         case developerScreen(DeveloperRoute)
         case yourData
@@ -102,12 +114,23 @@ public struct HerPage: View {
         case files
         case projects
         case project(String)
+        case projectLine(ProjectLinePlace)
         case tasks
         case vault(VaultRoute)
         case permission(String)
 
+        var readsOpening: Bool {
+            switch self {
+            case .memory, .devices, .approvals: true
+            default: false
+            }
+        }
+
         var screen: String {
             switch self {
+            case .soul: "soul"
+            case .soulVersions: "soul-versions"
+            case .soulVersion: "soul-version"
             case .memory: "memory"
             case .settings: "settings"
             case .skills: "skills"
@@ -174,6 +197,7 @@ public struct HerPage: View {
             case .chatText: "chat-text"
             case .serverStatus: "server-status"
             case .memoryBackground: "memory-background"
+            case .memoryTidyUps: "memory-tidy-ups"
             case .developer: "developer"
             case .developerScreen: "developer-screen"
             case .yourData: "your-data"
@@ -184,6 +208,7 @@ public struct HerPage: View {
             case .files: "files"
             case .projects: "projects"
             case .project: "project"
+            case .projectLine: "project-line"
             case .tasks: "tasks"
             case .vault: "vault"
             case .permission: "permission"
@@ -193,6 +218,7 @@ public struct HerPage: View {
 
     @State private var workspace: HerWorkspace
     @State private var path: [Page]
+    @State private var root: Root
     @State private var deletionOpen = false
     private let doors: HerDoors
     private let perceptionDeletion: ((@escaping () -> Void) -> AnyView)?
@@ -206,7 +232,7 @@ public struct HerPage: View {
         actions: DeviceActionsModel? = nil,
         openListening: @escaping () -> Void = {},
         openVoiceprint: @escaping () -> Void = {},
-        senses: HerSenses? = nil,
+        senses: HerSenses?,
         perceptionDeletion: ((@escaping () -> Void) -> AnyView)? = nil,
         talk: @escaping (String) -> Void,
         close: @escaping () -> Void,
@@ -214,7 +240,7 @@ public struct HerPage: View {
         unsentMessages: @escaping () -> Int? = { nil },
         passkeyCeremony: PasskeyCeremony? = nil,
         opening: HerOpening? = nil,
-        tasks: (() -> AnyView)? = nil,
+        work: HerWork? = nil,
         projectLinks: ProjectLinks? = nil,
         doing: HerNow? = nil,
         messageOpener: DeveloperMessageOpener? = nil
@@ -232,13 +258,12 @@ public struct HerPage: View {
                 removedThisDevice: removedThisDevice,
                 unsentMessages: unsentMessages,
                 opening: opening,
-                tasks: tasks,
+                work: work,
                 projectLinks: projectLinks,
                 messageOpener: messageOpener
             ),
             perceptionDeletion: perceptionDeletion,
             doing: doing ?? .quiet,
-            path: opening?.pages ?? [],
             close: close
         )
     }
@@ -248,11 +273,13 @@ public struct HerPage: View {
         doors: HerDoors,
         perceptionDeletion: ((@escaping () -> Void) -> AnyView)? = nil,
         doing: HerNow = .quiet,
+        root: Root = .himawari,
         path: [Page] = [],
         close: @escaping () -> Void = {}
     ) {
         _workspace = State(initialValue: workspace)
-        _path = State(initialValue: path)
+        _path = State(initialValue: doors.opening?.pages ?? path)
+        _root = State(initialValue: doors.opening?.root ?? root)
         self.doors = doors
         self.perceptionDeletion = perceptionDeletion
         self.doing = doing
@@ -262,53 +289,99 @@ public struct HerPage: View {
     public var body: some View {
         MainWork.shared.note("her-view")
         return NavigationStack(path: $path) {
-            GroupedPage(closeSections: true) {
-                Section {
-                    HerPortrait(mood: doing.mood)
-                }
-                if let actions = doors.actions, actions.waitingCount > 0 {
-                    Section {
-                        NavigationLink(value: Page.approvals) {
-                            HerLinkLabel(title: M.approvalsWaiting, icon: .hourglass, value: M.approvalsCount(actions.waitingCount))
-                        }
-                    }
-                }
-                HerEntryRows(groups: HerEntryGroup.onHerPage, workspace: workspace, doors: doors, doing: doing)
-            }
-            .navigationTitle(M.herPage)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text(verbatim: " ").accessibilityHidden(true)
-                }
-            }
-            #else
-            .toolbar(removing: .title)
-            #endif
+            StableContent(key: rootKey) { rootPage }
             .refreshable { await load() }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(M.done, action: close)
                 }
             }
-            .measuresScrollHitches(Self.screen)
+            .measuresScrollHitches(root.screen)
             .pausesAvatarWhileScrolling()
             .navigationDestination(for: Page.self) { page in
-                HerDestination(page: page, workspace: workspace, doors: pageDoors, path: $path)
+                StableContent(key: pageKey(page)) {
+                    HerDestination(page: page, workspace: workspace, doors: pageDoors, path: $path)
+                }
             }
         }
-        .task { await load() }
+        .task(id: root) { await load() }
         .rereadsOnReturn { await workspace.rereadSettings() }
         .sheet(isPresented: $deletionOpen) {
             perceptionDeletion?({ deletionOpen = false })
         }
         .onChange(of: doors.opening) { _, asked in
-            if let asked { path = asked.pages }
+            guard let asked else { return }
+            root = asked.root
+            path = asked.pages
         }
         .onChange(of: path.isEmpty) { _, atRoot in
-            if atRoot { Task { await workspace.recountVault() } }
+            if atRoot, root == .himawari { Task { await workspace.recountVault() } }
         }
+    }
+
+    struct Surroundings: Equatable, Sendable {
+        let listening: ObjectIdentifier?
+        let actions: ObjectIdentifier?
+        let senses: ObjectIdentifier?
+        let hasWork: Bool
+        let hasSteps: Bool
+        let opensMessages: Bool
+        let deletesPerception: Bool
+        let opening: HerOpening?
+    }
+
+    struct Kept<Shown: Equatable & Sendable>: Equatable, Sendable {
+        let shown: Shown
+        let surroundings: Surroundings
+    }
+
+    private func surroundings(opening: HerOpening?) -> Surroundings {
+        Surroundings(
+            listening: doors.listening.map { ObjectIdentifier($0) },
+            actions: doors.actions.map { ObjectIdentifier($0) },
+            senses: doors.senses?.owner,
+            hasWork: doors.work != nil,
+            hasSteps: doors.projectLinks.steps != nil,
+            opensMessages: doors.messageOpener != nil,
+            deletesPerception: perceptionDeletion != nil,
+            opening: opening
+        )
+    }
+
+    private var rootKey: Kept<Root> {
+        Kept(shown: root, surroundings: surroundings(opening: nil))
+    }
+
+    private func pageKey(_ page: Page) -> Kept<Page> {
+        Kept(shown: page, surroundings: surroundings(opening: page.readsOpening ? doors.opening : nil))
+    }
+
+    @ViewBuilder
+    private var rootPage: some View {
+        switch root {
+        case .himawari: himawari
+        case .tasks: HerTasksPage(workspace: workspace, doors: doors) { path.append(.approvals) }
+        }
+    }
+
+    private var himawari: some View {
+        GroupedPage(closeSections: true) {
+            Section {
+                HerPortrait(mood: doing.mood)
+            }
+            HerEntryRows(groups: HerEntryGroup.onHerPage, workspace: workspace, doors: doors)
+        }
+        .navigationTitle(M.herPage)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(verbatim: " ").accessibilityHidden(true)
+            }
+        }
+        #else
+        .toolbar(removing: .title)
+        #endif
     }
 
     private var pageDoors: HerDoors {
@@ -319,8 +392,22 @@ public struct HerPage: View {
     }
 
     private func load() async {
-        async let loaded: Void = workspace.load()
+        async let loaded: Void = loadRoot()
         await doors.actions?.refresh()
         await loaded
+    }
+
+    private func loadRoot() async {
+        switch root {
+        case .himawari: await workspace.loadHimawari()
+        case .tasks:
+            async let work: Void = refreshWork()
+            await workspace.loadTasks()
+            await work
+        }
+    }
+
+    private func refreshWork() async {
+        await doors.work?.refresh()
     }
 }

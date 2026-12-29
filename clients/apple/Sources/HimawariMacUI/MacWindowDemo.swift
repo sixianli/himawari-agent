@@ -28,16 +28,24 @@ enum MacWindowShot {
         case chrome
     }
 
+    enum Project: String, CaseIterable {
+        case talk
+        case line
+    }
+
     case page(MacDestination)
     case asking(Asking)
     case installing
     case projectChanges
+    case projectPlan
+    case project(Project)
     case chat(Chat)
     case settings(MacSettingsTab)
 
     static let all: [MacWindowShot] =
         ([.chat] + HerSection.allCases.map(MacDestination.her)).map(MacWindowShot.page)
-        + Asking.allCases.map(MacWindowShot.asking) + [.installing, .projectChanges]
+        + Asking.allCases.map(MacWindowShot.asking) + [.installing, .projectChanges, .projectPlan]
+        + Project.allCases.map(MacWindowShot.project)
         + Chat.allCases.map(MacWindowShot.chat)
         + MacSettingsTab.all.map(MacWindowShot.settings)
 
@@ -47,6 +55,8 @@ enum MacWindowShot {
         case .asking(let shot): "asking-\(shot.rawValue)"
         case .installing: "skills-installing"
         case .projectChanges: "project-changes"
+        case .projectPlan: "project-plan"
+        case .project(let shot): "project-\(shot.rawValue)"
         case .chat(let shot): "chat-\(shot.rawValue)"
         case .settings(let tab): "settings-\(tab.id)"
         }
@@ -103,7 +113,10 @@ enum MacWindowDemo {
                 guard let window = await prepare(shot, with: delegate) else { continue }
                 guard await staysOpen(shot, in: main) else { continue }
                 await capture(window, as: folder.appendingPathComponent("\(shot.name)-\(look.name).png"))
-                if case .projectChanges = shot { window.close() }
+                switch shot {
+                case .projectChanges, .projectPlan: window.close()
+                default: break
+                }
             }
             settingsWindow?.close()
         }
@@ -137,11 +150,20 @@ enum MacWindowDemo {
             main.go(to: .her(.skills))
             return place(usual)
         case .projectChanges:
-            let pane = NSWindow(contentRect: NSRect(origin: NSPoint(x: 60, y: 60), size: narrow), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            pane.isReleasedWhenClosed = false
-            pane.contentView = NSHostingView(rootView: ProjectsDemo.reading())
-            pane.makeKeyAndOrderFront(nil)
-            return pane
+            return pane(ProjectsDemo.reading())
+        case .projectPlan:
+            return pane(PaneStack { ProjectsDemo.planPage(ProjectsDemo.led) })
+        case .project(let shot):
+            main.side.close()
+            main.selection = .her(.memory)
+            await settle()
+            show(shot == .talk ? DemoChatFixtures.projectTalk() : lineTalk(), in: main.app)
+            await settle()
+            switch shot {
+            case .talk: main.openProject(ProjectsDemo.led)
+            case .line: main.openProjectLine(ProjectLinePlace(projectId: ProjectsDemo.led, threadId: ProjectsDemo.calmLine))
+            }
+            return place(usual)
         case .chat(let shot):
             main.side.close()
             main.selection = .her(.memory)
@@ -157,6 +179,20 @@ enum MacWindowDemo {
             await settle()
             return settingsWindow
         }
+    }
+
+    private static func pane(_ page: some View) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: 60, y: 60), size: narrow), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: page)
+        window.makeKeyAndOrderFront(nil)
+        return window
+    }
+
+    private static func lineTalk() -> DemoChatState {
+        var state = DemoChatFixtures.projectLineTalk()
+        state.details[ProjectsDemo.calmLine] = state.details[DemoChatFixtures.osakaThreadId]
+        return state
     }
 
     private static func actions(_ asking: MacWindowShot.Asking) -> DeviceActionsModel {

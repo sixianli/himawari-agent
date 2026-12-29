@@ -189,7 +189,12 @@ def pool_pairs(rounds, within):
     }
 
 
-def score_reply(calls, gate, link_seconds):
+def is_far(front, near):
+    region = (front.get("place") or {}).get("MODAL_REGION")
+    return bool(region) and not region.startswith(near)
+
+
+def score_reply(calls, gate, link_seconds, far=False):
     measured, spoke_over = [], []
     for call in calls:
         found, over = reply_seconds(call)
@@ -202,7 +207,7 @@ def score_reply(calls, gate, link_seconds):
         "接话",
         len(seconds),
         gate["minimumSamples"],
-        middle <= gate["medianSeconds"] and len(cut) <= gate["cutInsAtMost"],
+        middle <= gate["farMedianSeconds" if far else "medianSeconds"] and len(cut) <= gate["cutInsAtMost"],
         {
             "median": round(middle, 3),
             "slowest": max(seconds, default=None),

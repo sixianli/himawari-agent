@@ -1410,7 +1410,7 @@ async function findMemories({
       Array.isArray(result.output["conversations"]) &&
       result.output["conversations"].length === 0;
     if (empty && auto === true) {
-      const { note: _note, tentativeNote: _tentativeNote, ...rest } = result.output;
+      const { note: _note, referenceNote: _referenceNote, ...rest } = result.output;
       return { output: rest, memoryIds: result.memoryIds, empty };
     }
     return { output: result.output, memoryIds: result.memoryIds, empty };

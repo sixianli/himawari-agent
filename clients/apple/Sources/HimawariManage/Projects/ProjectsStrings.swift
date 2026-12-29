@@ -174,6 +174,89 @@ extension M {
         }
     }
 
+    static var projectPlan: String { text("计划", ja: "計画", en: "Plan") }
+    static var projectOpenThisVersion: String { text("打开现在这一版", ja: "今の版を開く", en: "Open the Current Version") }
+    static var projectStages: String { text("分段", ja: "段階", en: "Stages") }
+    static var projectOtherLines: String { text("其他任务", ja: "そのほかの作業", en: "Other Tasks") }
+    static var projectNotStartedLines: String { text("还没开始", ja: "まだ始めていないもの", en: "Not Started") }
+    static var projectFinishedLines: String { text("做好了", ja: "できたもの", en: "Finished") }
+    static var projectChecklist: String { text("总清单", ja: "全体のリスト", en: "Full Checklist") }
+    static var projectSwapBack: String { text("换回原来说的", ja: "元に戻す", en: "Change It Back") }
+
+    static func projectSwapBackWords(_ before: [String]) -> String {
+        let words = before.map { "“\($0)”" }.joined(separator: "\n")
+        return text("换回原来说的：\(words)", ja: "元に戻して：\(words)", en: "Change it back to: \(words)")
+    }
+
+    static var projectFilesGiven: String { text("你给的", ja: "あなたが渡したもの", en: "From You") }
+    static var projectFilesMade: String { text("做出来的", ja: "できあがったもの", en: "Made for You") }
+    static var projectPlanFiles: String { text("文件", ja: "ファイル", en: "Files") }
+    static var projectCodeAndVersions: String { text("GitHub 和以前的版本", ja: "GitHub と以前の版", en: "GitHub and Earlier Versions") }
+    static var projectCost: String { text("花费", ja: "費用", en: "Cost") }
+    static var projectStopAll: String { text("全部停下", ja: "すべて止める", en: "Stop Everything") }
+    static var projectStopAllWords: String { text("全部停下", ja: "全部止めて", en: "Stop everything") }
+    static var projectStopAllNote: String { text("做好的留着，说“接着做”就从这里继续。", ja: "できたものは残ります。「続けて」と言えばここから再開します。", en: "Finished work is kept. Say “continue” to pick up from here.") }
+
+    static var projectSayToCoordinator: String { text("和统筹说", ja: "まとめ役に話す", en: "Message the Coordinator") }
+    static var projectSayToMaker: String { text("和做这件的说", ja: "この作業の担当に話す", en: "Message Whoever Is Doing This") }
+    static var projectLineEmpty: String { text("要问要改，直接在这里说", ja: "質問や変更は、ここで直接どうぞ", en: "Ask or change anything about this here") }
+    static var projectLineDetails: String { text("细节", ja: "詳細", en: "Details") }
+    static var projectLineSteps: String { text("步骤", ja: "手順", en: "Steps") }
+    static var projectChangedHands: String { text("停住过，换了一个接着做", ja: "途中で止まったため、別の担当が引き継ぎました", en: "Stalled, so Another One Took Over") }
+    static var projectExchange: String { text("商量的原话", ja: "やりとりの原文", en: "What Was Said") }
+
+    static func projectTalkedOver(with other: String, about: String) -> String {
+        text("和“\(other)”商量：\(about)", ja: "「\(other)」と相談：\(about)", en: "With “\(other)”: \(about)")
+    }
+
+    static func projectLetterBy(_ who: String, _ at: Date) -> String {
+        "\(who) · \(at.formatted(.dateTime.month().day().hour().minute()))"
+    }
+
+    static func projectLineProgress(_ state: ProjectState, step: String?, after: String?) -> String {
+        switch state {
+        case .merging: text("写好了，正在合进去", ja: "できあがり、マージ中", en: "Finished, Merging Now")
+        case .done: text("做好了", ja: "できました", en: "Done")
+        case .working: step.map { text("在做：\($0)", ja: "作業中：\($0)", en: "Now: \($0)") } ?? projectLineState(state, after: after)
+        default: projectLineState(state, after: after)
+        }
+    }
+
+    static func projectStage(_ state: ProjectPlan.Stage.State) -> String {
+        switch state {
+        case .passed: text("做好了", ja: "できました", en: "Done")
+        case .now: text("正在做", ja: "作業中", en: "In Progress")
+        case .later: text("还没开始", ja: "まだ始めていません", en: "Not Started")
+        }
+    }
+
+    static func projectProgress(_ page: ProjectPage) -> String {
+        guard let plan = page.plan, !plan.checklist.isEmpty else {
+            return page.lines.isEmpty ? text("正在定计划", ja: "計画を立てています", en: "Making a Plan") : projectPlan
+        }
+        let count = "\(plan.met)/\(plan.checklist.count)"
+        let progress = if let until = plan.waitsUntil {
+            text("\(clock(until)) 接着做", ja: "\(clock(until)) に再開", en: "Continues at \(clock(until))")
+        } else if plan.finalCheck {
+            text("总验过了 \(count) 条", ja: "最終確認 \(count) 件", en: "Final Check \(count)")
+        } else {
+            text("过了 \(count) 条", ja: "\(count) 件クリア", en: "\(count) Passed")
+        }
+        let waiting = page.waitingForYou.count
+        guard waiting > 0 else { return progress }
+        return "\(text("\(waiting) 件等你", ja: "\(waiting) 件があなた待ち", en: "\(waiting) Waiting for You")) · \(progress)"
+    }
+
+    static func projectCostLine(_ page: ProjectPage) -> String {
+        let spent = dollars(page.spentMicros)
+        guard let budget = page.budgetMicros else { return text("\(spent) 美元", ja: "\(spent) ドル", en: "$\(spent)") }
+        return text("\(spent)/\(dollars(budget)) 美元", ja: "\(spent)/\(dollars(budget)) ドル", en: "$\(spent) of $\(dollars(budget))")
+    }
+
+    private static func clock(_ date: Date) -> String {
+        Calendar.current.isDateInToday(date) ? date.formatted(date: .omitted, time: .shortened) : date.formatted(.dateTime.month().day().hour().minute())
+    }
+
     static var projectSee: String { text("看项目", ja: "プロジェクトを見る", en: "View Project") }
     static var projectSeeProgress: String { text("看做到哪了", ja: "進み具合を見る", en: "See Progress") }
     static var projectPeek: String { text("先看看样子", ja: "今の姿を見る", en: "Peek at It Now") }

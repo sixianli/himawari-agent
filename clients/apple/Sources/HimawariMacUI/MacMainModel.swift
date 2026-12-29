@@ -69,7 +69,21 @@ public final class MacMainModel {
             threadId: mainThreadId,
             talk: { [weak self] in self?.talk($0) },
             openChat: { [weak self] in self?.selection = .chat },
-            opening: opening
+            opening: opening,
+            chatDoors: chatDoors
+        )
+    }
+
+    var chatDoors: MacChatDoors {
+        MacChatDoors(
+            approvals: { [weak self] in self?.openApprovals() },
+            memoryBatch: { [weak self] in self?.openMemoryBatch($0) },
+            models: { [weak self] in self?.openModels() },
+            soul: { [weak self] in self?.openSoul() },
+            skill: { [weak self] in self?.openSkill($0) },
+            owed: { [weak self] in self?.openOwed($0) },
+            project: { [weak self] in self?.openProject($0) },
+            projectLine: { [weak self] in self?.openProjectLine($0) }
         )
     }
 
@@ -91,7 +105,7 @@ public final class MacMainModel {
             let waiting = app.actions?.waitingCount ?? 0
             return waiting > 0 ? .count(waiting) : nil
         case .her(.tasks):
-            let running = app.chat?.runningRounds(in: mainThreadId) ?? 0
+            let running = mainThreadId.flatMap { app.chat?.ongoing(in: $0).jobs.count } ?? 0
             return running > 0 ? .words(L.format("sidebar.tasks.running", running)) : nil
         case .her(.mailbox):
             return workspace?.mailboxPausedWords.map(MacBadge.words)
@@ -169,17 +183,21 @@ public final class MacMainModel {
         open(.project(projectId))
     }
 
+    func openProjectLine(_ place: ProjectLinePlace) {
+        open(.projectLine(place))
+    }
+
     func openOwed(_ itemIds: [String]) {
         open(.owed(itemIds))
+    }
+
+    func openSoul() {
+        selection = .her(.soul)
     }
 
     func openModels() {
         opening = HerOpening(.models)
         showSettings(.her(.personalization))
-    }
-
-    func openDoneActions() {
-        selection = .her(.doneActions)
     }
 
     private func open(_ target: HerOpening.Target) {
@@ -193,8 +211,9 @@ public final class MacMainModel {
         case .approvals: .her(.approvals)
         case .memoryBatch: .her(.memory)
         case .skill: .her(.skills)
-        case .project: .her(.projects)
-        case .doneActions: .her(.doneActions)
+        case .project, .projectLine: .her(.projects)
+        case .soul: .her(.soul)
+        case .tasks: .her(.tasks)
         case .owed: .her(.owed)
         case .devices, .dataExport, .models: nil
         }

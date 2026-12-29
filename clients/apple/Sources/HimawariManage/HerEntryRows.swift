@@ -6,7 +6,6 @@ struct HerEntryRows: View {
     let groups: [HerEntryGroup]
     let workspace: HerWorkspace
     let doors: HerDoors
-    var doing = HerNow.quiet
 
     var body: some View {
         ForEach(groups, id: \.self) { group in
@@ -15,9 +14,6 @@ struct HerEntryRows: View {
                 Section {
                     ForEach(shown, id: \.self) { entry in
                         row(entry)
-                        if entry == .files, showsLatestFiles {
-                            LatestFilesStrip(store: workspace.files)
-                        }
                     }
                 } header: {
                     if let title = group.title {
@@ -32,37 +28,17 @@ struct HerEntryRows: View {
         NavigationLink(value: entry.page) {
             HerEntryLabel(entry: entry) { value(entry) }
         }
-        .listRowSeparator(entry == .files && showsLatestFiles ? .hidden : .automatic, edges: .bottom)
-    }
-
-    private var showsLatestFiles: Bool {
-        #if os(iOS)
-        !workspace.files.latest.isEmpty || workspace.files.latestPhase == .loading
-        #else
-        false
-        #endif
     }
 
     private func value(_ entry: HerEntry) -> String? {
-        switch entry {
-        case .tasks:
-            let running = doing.runningRounds()
-            return running > 0 ? M.tasksRunning(running) : nil
-        case .timers:
-            return workspace.timers.nextAt().map { M.dayAndTime($0, now: Date()) }
-        case .mailbox:
-            return workspace.mailboxPausedWords
-        case .owed:
-            return workspace.owedReadyWords
-        default:
-            return nil
-        }
+        entry == .mailbox ? workspace.mailboxPausedWords : nil
     }
 }
 
 extension HerEntry {
     var page: HerPage.Page {
         switch self {
+        case .soul: .soul
         case .memory: .memory
         case .skills: .skills
         case .settings: .settings

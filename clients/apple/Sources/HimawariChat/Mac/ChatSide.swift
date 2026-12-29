@@ -11,7 +11,8 @@ public final class ChatSide {
         case background
         case file(MessageFile)
         case changes(MessageFile)
-        case note(MessageFile)
+        case note(NotedFiles)
+        case receipt(ShownReceipt)
         case why(ShownWhy)
 
         var id: String {
@@ -20,7 +21,8 @@ public final class ChatSide {
             case .background: "background"
             case .file(let file): "file:\(file.fileId)"
             case .changes(let file): "changes:\(file.fileId)"
-            case .note(let file): "note:\(file.fileId)"
+            case .note(let noted): "note:\(noted.id)"
+            case .receipt(let shown): "receipt:\(shown.id)"
             case .why(let shown): "why:\(shown.id)"
             }
         }
@@ -60,27 +62,38 @@ extension EnvironmentValues {
 
 struct ChatSideInspector<Shown: View>: ViewModifier {
     let side: ChatSide
+    let coversTheChat: Bool
     @ViewBuilder let page: (ChatSide.Page) -> Shown
 
     func body(content: Content) -> some View {
-        let shownId = side.page?.id
-        content.inspector(isPresented: Binding(get: { side.isShown }, set: { if !$0 { side.putAway(shownId) } })) {
-            Group {
-                if let shown = side.page {
-                    PaneStack(close: { side.close() }) { page(shown) }
-                        .id(shown.id)
-                }
+        if coversTheChat {
+            content
+                .accessibilityHidden(side.isOpen)
+                .overlay { if side.isOpen { opened } }
+        } else {
+            let shownId = side.page?.id
+            content.inspector(isPresented: Binding(get: { side.isShown }, set: { if !$0 { side.putAway(shownId) } })) {
+                opened
+                    .inspectorColumnWidth(
+                        min: DesignTokens.Mac.inspectorMinWidth,
+                        ideal: DesignTokens.Mac.inspectorWidth,
+                        max: DesignTokens.Mac.inspectorMaxWidth
+                    )
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.hmBackground)
-            .inspectorColumnWidth(
-                min: DesignTokens.Mac.inspectorMinWidth,
-                ideal: DesignTokens.Mac.inspectorWidth,
-                max: DesignTokens.Mac.inspectorMaxWidth
-            )
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("chat.side")
         }
+    }
+
+    private var opened: some View {
+        Group {
+            if let shown = side.page {
+                PaneStack(close: { side.close() }) { page(shown) }
+                    .id(shown.id)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.hmBackground)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("chat.side")
     }
 }
 

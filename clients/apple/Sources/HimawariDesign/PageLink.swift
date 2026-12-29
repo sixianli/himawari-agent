@@ -33,6 +33,14 @@ public struct PageLink<Destination: View, Label: View>: View {
 }
 
 extension View {
+    public func pageDestination<Item: Hashable>(item: Binding<Item?>, @ViewBuilder destination: @escaping (Item) -> some View) -> some View {
+        #if os(macOS)
+        modifier(OpensInPane(item: item, destination: destination))
+        #else
+        navigationDestination(item: item, destination: destination)
+        #endif
+    }
+
     @ViewBuilder
     public func rowButton() -> some View {
         #if os(macOS)
@@ -44,6 +52,20 @@ extension View {
 }
 
 #if os(macOS)
+private struct OpensInPane<Item: Hashable, Destination: View>: ViewModifier {
+    @Binding var item: Item?
+    let destination: (Item) -> Destination
+    @Environment(\.paneDoors) private var doors
+
+    func body(content: Content) -> some View {
+        content.onChange(of: item, initial: true) { _, asked in
+            guard let asked, let doors else { return }
+            item = nil
+            doors.push(AnyView(destination(asked)))
+        }
+    }
+}
+
 private struct RowButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @State private var hovering = false

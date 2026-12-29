@@ -828,12 +828,13 @@
       "said": "了好了, 我知道了",
       "alsoHeard": [],
       "reply": "好，那今晚早点关灯。",
-      "origin": "recorded-turn"
+      "origin": "recorded-turn",
+      "quietIsFine": true
     },
     {
       "id": "s02",
       "group": "stop-talking",
-      "expect": "only_chat",
+      "expect": "be_quiet",
       "before": [],
       "said": "一下先停",
       "alsoHeard": [],
@@ -848,7 +849,8 @@
       "said": "等我差一句",
       "alsoHeard": [],
       "reply": "好，我等你。",
-      "origin": "recorded-turn"
+      "origin": "recorded-turn",
+      "quietIsFine": true
     },
     {
       "id": "s04",
@@ -858,12 +860,13 @@
       "said": "好了好了, 我知道了",
       "alsoHeard": [],
       "reply": "嗯，不客气。",
-      "origin": "recorded-turn"
+      "origin": "recorded-turn",
+      "quietIsFine": true
     },
     {
       "id": "s05",
       "group": "stop-talking",
-      "expect": "only_chat",
+      "expect": "be_quiet",
       "before": [],
       "said": "先别说听我讲",
       "alsoHeard": ["我讲"],

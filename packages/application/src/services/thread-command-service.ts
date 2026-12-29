@@ -28,6 +28,7 @@ import type { ClockPort } from "../ports/system.js";
 import type {
   CallSpeechRef,
   KeepCallLinesInput,
+  OwnerWordsMoved,
   StopCallReadingInput,
   ThreadRepositoryPort,
 } from "../ports/threads.js";
@@ -207,6 +208,7 @@ export class ThreadCommandService {
     readonly visibleAnswer?: true;
     readonly call?: CallSpeechRef;
     readonly retryOf?: RunId;
+    readonly moved?: OwnerWordsMoved;
   }) {
     const occurredAt = input.occurredAt ?? this.dependencies.clock.now();
     const idempotencyKey = createIdempotencyKey(input.idempotencyKey);
@@ -256,6 +258,7 @@ export class ThreadCommandService {
         ...(input.internal === true && input.visibleAnswer === true ? { visibleAnswer: true } : {}),
         ...(input.call ? { call: input.call } : {}),
         ...(input.retryOf ? { retryOf: input.retryOf } : {}),
+        ...(input.moved ? { moved: input.moved } : {}),
       }),
       occurredAt,
       authority: this.dependencies.authority(),

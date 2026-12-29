@@ -34,7 +34,14 @@ private final class WaitingServer: DeviceTransport, Sendable {
 }
 
 @MainActor
-@Suite(.serialized) struct MacPageUseTests {
+@Observable
+private final class Asked {
+    var line: String?
+    var shown: [String] = []
+}
+
+@MainActor
+@Suite(.serialized, .timeLimit(.minutes(2))) struct MacPageUseTests {
     private static let detailLeft = DesignTokens.Mac.sidebarWidth + DesignTokens.Mac.listWidth + DesignTokens.Mac.detailPaddingX
     private static let firstButton = [30, 50].map { detailLeft + $0 }
 
@@ -80,6 +87,25 @@ private final class WaitingServer: DeviceTransport, Sendable {
         if !asked { screen.describe() }
         #expect(asked, "clicking a changed line of a project does nothing on the Mac")
         #expect(said.isEmpty)
+    }
+
+    @Test func aLineNamedInAProjectOpensInThatPaneOnce() async throws {
+        let asked = Asked()
+        let screen = MacScreen(
+            PaneStack {
+                Color.clear.pageDestination(item: Binding(get: { asked.line }, set: { asked.line = $0 })) { line in
+                    Color.clear.onAppear { asked.shown.append(line) }
+                }
+            }
+            .frame(width: DesignTokens.Mac.windowMinWidth, height: DesignTokens.Mac.windowMinHeight)
+        )
+        defer { screen.close() }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(asked.shown.isEmpty)
+        asked.line = "thread-1"
+        for _ in 0..<20 where asked.shown.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(asked.shown == ["thread-1"])
+        #expect(asked.line == nil)
     }
 
     @Test func aListKeepsItsWidthWhileTheWindowGrowsPastItsRows() async throws {

@@ -6,15 +6,12 @@ import SwiftUI
 struct MacMemoryPage: View {
     enum Shown: Hashable {
         case memory(String)
-        case rule(String)
         case batch([String])
         case trash
     }
 
     let store: MemoryStore
-    let rulesShownElsewhere: Set<String>
     let opening: MemoryRootView.Opening?
-    let talk: (String) -> Void
     @State private var selection: Shown?
     @State private var query = ""
     @State private var search = MemoryRootView.SearchState.idle
@@ -24,13 +21,13 @@ struct MacMemoryPage: View {
     private var trimmed: String { MemoryRootView.trimmed(query) }
 
     var body: some View {
-        let groups = store.groups(categoryLabel: M.category, rulesShownElsewhere: rulesShownElsewhere)
+        let groups = store.groups(categoryLabel: M.category)
         ListAndDetail(ids(groups), selection: $selection) {
             if trimmed.isEmpty {
                 ForEach(groups) { group in
                     Section {
-                        ForEach(group.items) { entry in
-                            ListedRow(shown(entry)) { label(entry) }
+                        ForEach(group.items) { item in
+                            ListedRow(Shown.memory(item.memoryId)) { ListedTitle(item.text) }
                         }
                     } header: {
                         ListedHeader(group.label)
@@ -84,7 +81,7 @@ struct MacMemoryPage: View {
 
     private func ids(_ groups: [MemoryGroup]) -> [Shown] {
         guard trimmed.isEmpty else { return hits.map { .memory($0.memoryId) } }
-        let memories = groups.flatMap(\.items).map(shown)
+        let memories = groups.flatMap(\.items).map { Shown.memory($0.memoryId) }
         let batches = batchLists.map(Shown.batch)
         return memories + batches + (store.trashed.isEmpty ? [] : [.trash])
     }
@@ -94,23 +91,18 @@ struct MacMemoryPage: View {
     }
 
     private var batchLists: [[String]] {
-        let opened = openedBatch.flatMap { ids in ids.contains { store.changeBatch($0) != nil } ? ids : nil }
-        return (opened.map { [$0] } ?? []) + store.recentBatches.map { [$0.batchId] }.filter { $0 != opened }
+        let opened = openedBatch.flatMap { ids in ids.contains(where: knows) ? ids : nil }
+        return (opened.map { [$0] } ?? []) + tidyUps.map { [$0.id] }.filter { $0 != opened }
     }
 
-    private func shown(_ entry: MemoryEntry) -> Shown {
-        switch entry {
-        case .memory(let item): .memory(item.memoryId)
-        case .rule(let rule): .rule(rule.ruleId)
-        }
+    private var tidyUps: [MemoryTidyUpsPage.Row] {
+        MemoryTidyUpsPage.rows(batches: store.recentBatches, rechecks: store.recentRechecks)
     }
 
-    @ViewBuilder
-    private func label(_ entry: MemoryEntry) -> some View {
-        switch entry {
-        case .memory(let item): ListedTitle(item.text)
-        case .rule(let rule): ListedTitle(rule.summary, detail: rule.status == "active" && rule.enforced ? nil : M.ruleState(rule))
-        }
+    private func knows(_ batchId: String) -> Bool { batchWords(batchId) != nil }
+
+    private func batchWords(_ batchId: String) -> String? {
+        store.changeBatch(batchId).map(M.batchRow) ?? store.recheck(batchId).map(M.recheckRow) ?? store.fileBatch(batchId).map(M.fileTitle)
     }
 
     @ViewBuilder
@@ -119,8 +111,8 @@ struct MacMemoryPage: View {
         if !lists.isEmpty {
             Section {
                 ForEach(lists, id: \.self) { ids in
-                    if let first = ids.lazy.compactMap({ store.changeBatch($0) }).first {
-                        ListedRow(Shown.batch(ids)) { ListedTitle(M.batchRow(first)) }
+                    if let words = ids.lazy.compactMap(batchWords).first {
+                        ListedRow(Shown.batch(ids)) { ListedTitle(words) }
                     }
                 }
             } header: {
@@ -156,36 +148,12 @@ struct MacMemoryPage: View {
         switch shown {
         case .memory(let id):
             if let item = store.memory(id) {
-                MacMemoryDetail(store: store, item: item, perform: perform)
+                MacMemoryDetail(store: store, item: item, openFile: { selection = .batch([$0]) }, perform: perform)
             }
-        case .rule(let id):
-            if let rule = store.rule(id) { ruleDetail(rule) }
         case .batch(let ids):
-            MemoryBatchPage(store: store, batchIds: ids, openMemory: { selection = .memory($0) }) {}
+            MemoryBatchDestination(store: store, batchIds: ids, openMemory: { selection = .memory($0) }) {}
         case .trash:
             trash
-        }
-    }
-
-    private func ruleDetail(_ rule: RuleSummary) -> some View {
-        DetailPane(rule.summary, note: M.ruleState(rule)) {
-            DetailRows {
-                ForEach(Array(RuleFacts.rows(rule).filter { $0.detail != nil }.enumerated()), id: \.offset) { _, fact in
-                    DetailRow(fact.title, [fact.detail, fact.note].compactMap { $0 }.joined(separator: "\n"))
-                }
-            }
-            DetailButtons {
-                if rule.status == "needs_review", rule.enforced {
-                    Button(M.reconfirmRule) { respond(rule, "reconfirm", M.confirmReconfirmRule) }
-                }
-                Button(M.edit) { talk(M.ruleDraft(rule.summary)) }
-                if let latest = rule.quoteSuperseded == true ? rule.quoteLatestMemoryId : nil, store.memory(latest) != nil {
-                    Button(M.openLatestMemory) { selection = .memory(latest) }
-                }
-                Button(role: .destructive) { respond(rule, "undo", M.confirmUndoRule) } label: {
-                    Text(M.pauseRule).foregroundStyle(Color.hmDanger)
-                }
-            }
         }
     }
 
@@ -199,10 +167,6 @@ struct MacMemoryPage: View {
                 }
             }
         }
-    }
-
-    private func respond(_ rule: RuleSummary, _ action: String, _ reason: String) {
-        Task { _ = await perform { try await store.respond(rule, action: action, reason: reason) } }
     }
 
     private func setRemembering(_ on: Bool) async {
@@ -225,7 +189,6 @@ struct MacMemoryPage: View {
         switch opening {
         case .memory(let id), .edit(let id): selection = .memory(id)
         case .batch(let ids): selection = .batch(ids)
-        case .rule(let id): selection = .rule(id)
         case nil: break
         }
     }
@@ -241,7 +204,7 @@ struct MacMemoryPage: View {
         do {
             let hits = try await store.search(text)
             guard !Task.isCancelled else { return }
-            search = .found(hits.filter { !$0.isRule })
+            search = .found(hits)
         } catch {
             guard !Task.isCancelled else { return }
             search = .failed
@@ -252,6 +215,7 @@ struct MacMemoryPage: View {
 private struct MacMemoryDetail: View {
     let store: MemoryStore
     let item: MemoryItem
+    let openFile: (String) -> Void
     let perform: @MainActor (@MainActor () async throws -> Void) async -> Bool
     @State private var editing = false
     @State private var text = ""
@@ -262,16 +226,19 @@ private struct MacMemoryDetail: View {
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        DetailPane(item.text, note: how) {
+        DetailPane(item.text) {
             if editing { editor }
             DetailRows {
-                if case .said(let date, let quote) = store.basis(item) {
-                    if let quote { DetailRow(M.yourWords, M.quoted(quote)) }
-                    if let date { DetailRow(M.rememberedOn, M.shortDate(date)) }
-                } else if let date = Timestamp.parse(item.recordedAt) {
-                    DetailRow(M.rememberedOn, M.shortDate(date))
+                DetailRow(M.howKnown, M.basis(store.basis(item)))
+                if let date = Timestamp.parse(item.recordedAt) { DetailRow(M.rememberedOn, M.shortDate(date)) }
+                DetailRow(M.lastUsed, M.lastUsed(item.lastUsedAt.flatMap(Timestamp.parse)))
+            }
+            if let batch = store.fileBatch(of: item), let fileName = batch.fileName {
+                DetailButtons {
+                    Button(fileName) { openFile(batch.batchId) }
+                        .help(M.fileStored(batch.itemCount))
+                        .accessibilityIdentifier("memory-file-batch")
                 }
-                DetailRow(M.lastUsed, item.lastUsedAt.flatMap(Timestamp.parse).map(M.shortDate) ?? M.neverUsed)
             }
             earlier
             if !editing {
@@ -293,15 +260,6 @@ private struct MacMemoryDetail: View {
             Text(M.confirmDelete)
         }
         .onAppear { if store.unsavedText(of: item) != nil { startEditing() } }
-    }
-
-    private var how: String {
-        switch store.provenance(item) {
-        case .inferred: M.inferred
-        case .imported(let source): M.imported(source)
-        case .savedBy(let agent): M.savedByAgent(agent)
-        case .toldBy: M.toldBy(nil)
-        }
     }
 
     private var editor: some View {

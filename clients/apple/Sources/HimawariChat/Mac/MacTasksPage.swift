@@ -14,7 +14,6 @@ public struct MacTasksPage: View {
     @State private var selection: Shown?
     @State private var stopping: BackgroundWork.Subthread?
     @State private var stopFailed = false
-    @Environment(\.calendar) private var calendar
     @Environment(\.chatStopBackground) private var stopBackground
 
     public init(store: ChatStore, threadId: String) {
@@ -75,7 +74,7 @@ public struct MacTasksPage: View {
     private var runIds: [String] { store.rounds(in: threadId).compactMap(\.runId) }
 
     private var matters: [BackgroundWork.Matter] {
-        store.ongoing(in: threadId).jobs.flatMap(\.matters) + (store.backgroundWork?.finishedToday(now: Date(), calendar: calendar) ?? [])
+        store.ongoing(in: threadId).jobs.flatMap(\.matters) + store.finishedToday
     }
 
     private func line(_ subthread: BackgroundWork.Subthread) -> String {
@@ -146,6 +145,7 @@ private struct MacRoundDetail: View {
             }
         }
         .task(id: runId) { await reading.open(runId, in: threadId, store: store) }
+        .readsStepResults(of: store.roundRuns(runId).map { StepResultRun(runId: $0.runId, threadId: threadId) }, from: store)
     }
 }
 #endif

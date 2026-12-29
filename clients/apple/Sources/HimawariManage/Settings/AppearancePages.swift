@@ -149,8 +149,7 @@ private struct ChatTextPreview: View {
     }
 
     private func line(_ text: String, language: String) -> some View {
-        Text(verbatim: text)
-            .chatType(DesignTokens.TypeScale.answer, script: ChatScript.of(text))
+        ChatWords(text, DesignTokens.TypeScale.answer)
             .foregroundStyle(Color.hmText)
             .padding(.horizontal, DesignTokens.Chat.bubblePaddingX)
             .padding(.vertical, DesignTokens.Chat.bubblePaddingY)

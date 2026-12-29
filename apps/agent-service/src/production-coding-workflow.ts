@@ -19,6 +19,7 @@ import {
 } from "@himawari-agent/application";
 import { validatePublicFetchUrl } from "@himawari-agent/platform-node";
 import { redactForExternalText, redactForExternalUrl } from "@himawari-agent/sensitive-capture";
+import { callAsFingerprinted } from "./parameter-fingerprint.js";
 import {
   computerWorkspaceTarget,
   isComputerTool,
@@ -61,7 +62,7 @@ const hash = (value: unknown) =>
 function stableCall(call: RuntimeToolInvocation, authority?: WorkflowAuthority) {
   if (!call.context) throw new Error("CODING_CONTEXT_UNAVAILABLE");
   const { executionLease, continuationRef: _continuation, ...context } = call.context;
-  const { executionDeadlineAt: _deadline, toolBatchRef: _batch, ...stable } = call;
+  const stable = callAsFingerprinted(call);
   return {
     ...stable,
     context: {
@@ -148,8 +149,7 @@ export async function executeProductionCodingRequest(
     !call.executionDeadlineAt ||
     `${binding.capabilityRef}.${tool}` !== call.capabilityRef ||
     binding.threadId !== call.context.threadId ||
-    binding.modelRef !== call.context.modelRef ||
-    binding.workerInstanceId !== ctx.workerInstanceId()
+    binding.modelRef !== call.context.modelRef
   )
     return failed("CODING_BINDING_UNAVAILABLE");
   const grant = binding.grant;

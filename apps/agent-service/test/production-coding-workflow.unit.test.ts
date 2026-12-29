@@ -37,7 +37,6 @@ function fixture() {
   const call: RuntimeToolInvocation = {
     ...invocation,
     capabilityRef: "coding.write",
-    capabilityHandleRef: null,
     arguments: { path: "note.txt", content: "hello" },
     executionDeadlineAt: "2026-09-06T00:01:00.000Z",
     context: {
@@ -56,7 +55,6 @@ function fixture() {
     },
   };
   const binding: FileReadBinding = {
-    workerInstanceId: base.options.peer().workerInstanceId,
     revision: 1,
     hostId: "host:test",
     capabilityRef: "coding",
@@ -87,7 +85,6 @@ function fixture() {
     agentId: base.options.agentId,
     now: () => now,
     authorityFence: () => 1,
-    workerInstanceId: () => binding.workerInstanceId,
     assertActive: async () => {},
     load: async (key) => values.get(key),
     save: async (key, value) => {

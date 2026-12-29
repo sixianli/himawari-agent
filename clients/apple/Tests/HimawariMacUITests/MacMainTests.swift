@@ -77,15 +77,15 @@ import Testing
         #expect(chat.drafts.draft(in: DemoChatFixtures.osakaThreadId).text == "把这条记忆改一下")
     }
 
-    @Test func theChatOpensTheWaitingListTheDoubtfulMemoriesAndTheDoneActions() {
+    @Test func theChatOpensTheWaitingListTheDoubtfulMemoriesAndTheSoul() {
         let main = signedOut()
         main.openApprovals()
         #expect(main.selection == .her(.approvals))
         main.openMemoryBatch(["batch-1", "batch-2"])
         #expect(main.selection == .her(.memory))
         #expect(main.opening?.target == .memoryBatch(["batch-1", "batch-2"]))
-        main.openDoneActions()
-        #expect(main.selection == .her(.doneActions))
+        main.openSoul()
+        #expect(main.selection == .her(.soul))
         #expect(main.opening == nil)
     }
 
@@ -97,6 +97,11 @@ import Testing
         #expect(shown == [.her(.personalization)])
         #expect(main.opening?.target == .models)
         #expect(main.selection == .chat)
+    }
+
+    @Test func theSidebarFollowsTheThreeQuestionsAndKeepsTheOperatingPageLast() {
+        #expect(HerSection.allCases == [.approvals, .timers, .tasks, .doneActions, .owed, .soul, .memory, .skills, .files, .projects, .mailbox, .developer])
+        #expect(HerSection.allCases.compactMap(\.entry) == HerEntry.allCases.filter { entry in HerSection.allCases.contains { $0.entry == entry } })
     }
 
     @Test func theChatOpensOneSkillAndLeavingForgetsIt() throws {
@@ -134,6 +139,16 @@ import Testing
         main.openProject("project-1")
         #expect(main.selection == .her(.projects))
         #expect(main.opening?.target == .project("project-1"))
+        main.selection = .chat
+        #expect(main.opening == nil)
+    }
+
+    @Test func aLineNamedInTheChatOpensInItsProjectAndLeavingForgetsIt() throws {
+        let main = try signedIn()
+        let place = ProjectLinePlace(projectId: "project-1", threadId: "thread-1")
+        main.openProjectLine(place)
+        #expect(main.selection == .her(.projects))
+        #expect(main.opening?.target == .projectLine(place))
         main.selection = .chat
         #expect(main.opening == nil)
     }

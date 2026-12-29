@@ -10,18 +10,17 @@ import {
   claimFromRunExecutionLease,
   createApplicationServiceIdentityFactory,
 } from "@himawari-agent/application";
-import { createBeefRestaurantFixture, createV02Fixture } from "@himawari-agent/testing";
+import { createV02Fixture, RUN_IDENTITIES } from "@himawari-agent/testing";
 import { describe, expect, it } from "vitest";
 import type { RunRoom } from "../src/production-background-room.js";
 import { ProductionRunDispatcher } from "../src/production-run-dispatcher.js";
 import { fixedRunRoom } from "./fixed-run-room.js";
 
-const FIXTURE = createBeefRestaurantFixture();
 const IDENTITY = createApplicationServiceIdentityFactory();
 const DEPLOYMENT_ID = createV02Fixture().scope.authority.deploymentId;
 const AUTHORITY_LEASE_ID = IDENTITY.createAuthorityLease({
-  ownerId: FIXTURE.owner.id,
-  agentId: FIXTURE.agent.id,
+  ownerId: RUN_IDENTITIES.ownerId,
+  agentId: RUN_IDENTITIES.agentId,
   leaseId: "authority-dispatch-concurrency",
   holderId: "holder-dispatch-concurrency",
 }).id;
@@ -29,12 +28,12 @@ const NOW = "2026-09-05T00:00:00.000Z";
 
 function candidateFor(name: string, runRevision = 1): RunDispatchCandidate {
   return Object.freeze({
-    ownerId: FIXTURE.owner.id,
-    agentId: FIXTURE.agent.id,
+    ownerId: RUN_IDENTITIES.ownerId,
+    agentId: RUN_IDENTITIES.agentId,
     runId: `run:${name}` as RunDispatchCandidate["runId"],
-    sessionId: FIXTURE.session.id,
-    triggerId: FIXTURE.runs.recommendation.triggerId,
-    threadId: FIXTURE.thread.id,
+    sessionId: RUN_IDENTITIES.sessionId,
+    triggerId: RUN_IDENTITIES.triggerId,
+    threadId: RUN_IDENTITIES.threadId,
     runRevision,
     runStatus: "accepted",
     checkpointPhase: null,
@@ -82,8 +81,8 @@ class QueueDispatch implements RunDispatchPort {
     if (index < 0) throw new Error("UNEXPECTED_CLAIM");
     this.waiting.splice(index, 1);
     const lease = Object.freeze({
-      ownerId: FIXTURE.owner.id,
-      agentId: FIXTURE.agent.id,
+      ownerId: RUN_IDENTITIES.ownerId,
+      agentId: RUN_IDENTITIES.agentId,
       runId: input.runId,
       authorityLeaseId: AUTHORITY_LEASE_ID,
       deploymentId: DEPLOYMENT_ID,
@@ -130,24 +129,22 @@ function completed(runId: RunDispatchCandidate["runId"]): CoordinatedRunResult {
       revision: 2,
       run: {
         id: runId,
-        ownerId: FIXTURE.owner.id,
-        agentId: FIXTURE.agent.id,
-        sessionId: FIXTURE.session.id,
-        triggerId: FIXTURE.runs.recommendation.triggerId,
+        ownerId: RUN_IDENTITIES.ownerId,
+        agentId: RUN_IDENTITIES.agentId,
+        sessionId: RUN_IDENTITIES.sessionId,
+        triggerId: RUN_IDENTITIES.triggerId,
         status: "completed",
       },
     },
     checkpoint: {
       phase: "completed",
       contextRef: null,
-      workerResults: {},
       runtimeEventCount: 0,
       lastTraceEventId: null,
       terminalStatus: "completed",
       output: null,
       diagnosticCode: null,
     },
-    workerResultRefs: [],
     resumed: false,
   };
 }
@@ -184,8 +181,6 @@ function build(
       executionLease: claimFromRunExecutionLease(lease),
       context: {} as ExecuteCoordinatedRunInput["context"],
       runtime: {} as ExecuteCoordinatedRunInput["runtime"],
-      workers: [],
-      delegableCapabilityHandleRefs: [],
       delegableContextRefs: [],
       commands: {} as ExecuteCoordinatedRunInput["commands"],
     }),

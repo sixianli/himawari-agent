@@ -119,6 +119,49 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertGreaterThan(mostInkUnderStatusBar, 0.002, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at eight resting places")
     }
 
+    func testHimawariIsLargeAtTheLatestMessageAndMakesRoomForWordsWhileReadingBack() {
+        checkNothingReadsUnderWhatFloats(textSize: nil, large: 87, small: 52, shots: "mixed-words")
+    }
+
+    func testNoWordsShowRightBesideHimawariOrTheJumpButtonAtTheLargestTextSize() {
+        checkNothingReadsUnderWhatFloats(textSize: DemoApp.largestText, large: 130, small: 78, shots: "mixed-words-largest")
+    }
+
+    private func checkNothingReadsUnderWhatFloats(textSize: String?, large: CGFloat, small: CGFloat, shots: String) {
+        let app = DemoApp.launch("next-22-chat-mixed-words", appearance: "light", textSize: textSize)
+        let puck = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar.")).firstMatch
+        let transcript = app.collectionViews["chat.transcript"]
+        XCTAssertTrue(puck.waitForExistence(timeout: 10) && transcript.waitForExistence(timeout: 10), "the chat is not on screen")
+        XCTAssertEqual(puck.frame.width, large, accuracy: 1, "an idle Himawari at the latest message takes \(puck.frame.width) points")
+        attachScreenshot("\(shots)-latest", app: app)
+        let jump = app.buttons["chat.jumpLatest"].firstMatch
+        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        var checkedJump = 0
+        for (step, distance) in [260.0, 330, 310, 290, 170].enumerated() {
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)))
+            Thread.sleep(forTimeInterval: 1.5)
+            attachScreenshot("\(shots)-back-\(step)", app: app)
+            XCTAssertEqual(puck.frame.width, small, accuracy: 1, "Himawari takes \(puck.frame.width) points over what is being read after \(step + 1) drags")
+            XCTAssertLessThan(inkTouching(puck.frame, in: app), 0.01, "words run up against Himawari after \(step + 1) drags")
+            guard jump.isHittable else { continue }
+            checkedJump += 1
+            XCTAssertEqual(jump.frame.midX, app.windows.firstMatch.frame.midX, accuracy: 1, "the jump button is not in the middle")
+            XCTAssertEqual(jump.frame.width, 44, accuracy: 1)
+            XCTAssertLessThan(inkTouching(jump.frame, in: app), 0.01, "words run up against the jump button after \(step + 1) drags")
+        }
+        XCTAssertGreaterThan(checkedJump, 1, "the jump button hardly ever showed, so nothing was checked around it")
+        jump.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { abs(puck.frame.width - large) < 1 }, "back at the latest message Himawari takes \(puck.frame.width) points")
+        attachScreenshot("\(shots)-back-at-the-latest", app: app)
+    }
+
+    private func inkTouching(_ circle: CGRect, in app: XCUIApplication) -> Double {
+        let window = app.windows.firstMatch
+        guard let image = window.screenshot().image.cgImage else { return .nan }
+        let sides = [(circle.minX - 4)...(circle.minX - 1), (circle.maxX + 1)...(circle.maxX + 4)]
+        return InkSample.share(of: image, in: window.frame, rows: (circle.midY - 6)...(circle.midY + 6), columns: sides)
+    }
+
     func testADemoSceneAskedForTheDarkLookIsDrawnDarkWhateverTheSavedAppearance() {
         let light = DemoApp.launch("04-chat", appearance: "light")
         Thread.sleep(forTimeInterval: 1)
@@ -249,6 +292,7 @@ final class ChatComposerTests: XCTestCase {
             "16-chat-states-11-preparing",
             "16-chat-states-12-thinking",
             "next-16-chat-held",
+            "next-2-chat-table",
         ]
         for scene in scenes {
             let usual = transcriptLineAreas(DemoApp.launch(scene))
@@ -439,12 +483,10 @@ final class ChatComposerTests: XCTestCase {
         let app = DemoApp.launch("next-20-chat-file-note")
         let note = app.descendants(matching: .any)["chat.fileNote.m3"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 10), "a round that changed a file and said nothing shows no note")
-        XCTAssertTrue(app.staticTexts["这一轮改了 1 个文件，Himawari 没提"].exists, "the note does not say how many files changed")
-        let row = app.buttons["chat.fileNote.file.garden-3"]
-        XCTAssertTrue(row.exists, "the note does not list the changed file")
-        XCTAssertTrue(app.waitFor(5) { row.label.contains("改了") && row.label.contains("加了 3 行，删了 2 行") }, "the file row does not count this round's lines: \(row.label)")
+        XCTAssertEqual(note.label, "顺手改了 sunflower-garden.html", "the line does not say which file changed, or says more than that")
+        XCTAssertLessThan(note.frame.height, 60, "the note takes more than one line")
         attachScreenshot("file change note", app: app)
-        row.tap()
+        note.tap()
         let undo = app.buttons["done-action-file-undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 10), "the file opened from the note offers no undo")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "加上第 5 行：<title>向日葵后院</title>")).firstMatch.exists, "the file opened from the note does not show this round's changes")
@@ -452,9 +494,32 @@ final class ChatComposerTests: XCTestCase {
         undo.tap()
         XCTAssertTrue(app.waitFor(10) { !undo.exists }, "undoing the file did not take")
         app.buttons[SourceText.zh("HimawariChat", "chat.file.changes.close")].firstMatch.tap()
-        XCTAssertTrue(app.waitFor(5) { row.label.contains("已撤回") }, "the note does not show the file as undone: \(row.label)")
-        app.buttons["chat.fileNote.doneActions"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["demo.doneActions.opened"].firstMatch.waitForExistence(timeout: 5), "the note's link does not open what Himawari did")
+        XCTAssertTrue(app.waitFor(5) { note.label == "顺手改了 sunflower-garden.html · 已撤回" }, "the line does not show the file as undone: \(note.label)")
+        attachScreenshot("file change note undone", app: app)
+    }
+
+    func testARoundThatChangedSeveralFilesListsThemAndOnlyTheUndoneOneSaysSo() {
+        let app = DemoApp.launch("next-20-chat-file-notes")
+        let note = app.descendants(matching: .any)["chat.fileNote.m3"].firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "a round that changed three files and said nothing shows no note")
+        XCTAssertEqual(note.label, "顺手改了 3 个文件")
+        note.tap()
+        let garden = app.buttons["chat.fileNote.file.garden-3"].firstMatch
+        let cover = app.buttons["chat.fileNote.file.cover-2"].firstMatch
+        XCTAssertTrue(garden.waitForExistence(timeout: 10), "tapping the line does not list the files")
+        XCTAssertTrue(cover.exists && app.buttons["chat.fileNote.file.log-2"].firstMatch.exists, "the list leaves out a changed file")
+        attachScreenshot("file change note list", app: app)
+        garden.tap()
+        let undo = app.buttons["done-action-file-undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 10), "the file opened from the list offers no undo")
+        undo.tap()
+        XCTAssertTrue(app.waitFor(10) { !undo.exists }, "undoing the file did not take")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { garden.exists && garden.label.contains("已撤回") }, "the list does not show the file as undone")
+        XCTAssertFalse(cover.label.contains("已撤回"), "a file that was not undone says it was")
+        app.buttons[SourceText.zh("HimawariChat", "chat.file.changes.close")].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { note.isHittable }, "closing the list did not return to the chat")
+        XCTAssertEqual(note.label, "顺手改了 3 个文件", "the line says undone while two files are still changed")
     }
 
     func testAHeldDeletionShowsItsCardUnderThatRoundWithTheWholeFileAsRemoved() {
@@ -502,7 +567,7 @@ final class ChatComposerTests: XCTestCase {
         }
         let terms = app.descendants(matching: .any)["approval.link"].firstMatch
         XCTAssertTrue(terms.exists, "the terms on the card are not a link")
-        XCTAssertGreaterThanOrEqual(terms.frame.height, 44, "the terms link is too small to tap")
+        XCTAssertTrue(DemoApp.isFingerSized(terms.frame.height), "the terms link is too small to tap")
         XCTAssertTrue(app.buttons["注册"].exists && app.buttons["先不注册"].exists, "the card does not offer to register or hold off")
         attachScreenshot("sign-up card", app: app)
     }

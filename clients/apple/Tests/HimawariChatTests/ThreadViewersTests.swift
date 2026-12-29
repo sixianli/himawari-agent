@@ -21,6 +21,18 @@ struct ThreadViewersTests {
         #expect(viewers.shown == "thread-c")
     }
 
+    @Test func aPageOverTheChatGivesTheChatBackWhenItCloses() {
+        var viewers = ThreadViewers()
+        viewers.look(at: "thread-main", .chat)
+        viewers.look(at: "thread-project", .page("thread-project"))
+        viewers.look(at: "thread-line", .page("thread-line"))
+        #expect(viewers.shown == "thread-line")
+        viewers.leave(.page("thread-project"))
+        #expect(viewers.shown == "thread-line")
+        viewers.leave(.page("thread-line"))
+        #expect(viewers.shown == "thread-main")
+    }
+
     @Test func leavingWithoutHavingLookedChangesNothing() {
         var viewers = ThreadViewers()
         viewers.look(at: "thread-a", .chat)

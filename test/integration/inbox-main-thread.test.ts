@@ -8,6 +8,7 @@ import {
   fixedTimeZone,
   type MemoryReminder,
   type PayloadProtectorPort,
+  saysNothingToAdd,
   ThreadCommandService,
 } from "@himawari-agent/application";
 import {
@@ -816,6 +817,7 @@ describe("outside events in the main conversation", () => {
     const eventText = (await f.text(eventRef ?? "")) ?? "";
     expect(eventText).toContain(INBOX_DEVICE_LATE_READS_PREFACE.text);
     expect(eventText).toContain('"accuracyMeters":30');
+    expect(saysNothingToAdd(/只回复“([^”]+)”/u.exec(eventText)?.[1] ?? "")).toBe(true);
     await f.finish(runId, "你现在在车站附近");
     expect((await handled).status).toBe("done");
     const visible = await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20);
@@ -1123,7 +1125,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId: "call-1",
       capabilityRef: "owner.tell",
-      capabilityHandleRef: null,
       arguments: {
         text: "学校周四开家长会，要我记进日历吗？",
         push: true,
@@ -1286,7 +1287,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId: "call-propose",
       capabilityRef: "owner.tell",
-      capabilityHandleRef: null,
       arguments: {
         text: "东京到大阪的机票降到 4,800 日元了，要我帮你盯着，降到五千以下再告诉你吗？",
         push: false,
@@ -1309,7 +1309,6 @@ describe("outside events in the main conversation", () => {
         runId: createRunId("run:owner-reply"),
         toolCallId: "call-outcome",
         capabilityRef: "owner.options.record-proposal-outcome",
-        capabilityHandleRef: null,
         arguments: { proposal: said.proposal, outcome: "rejected", note: "主人说已经订好了" },
         context: { threadId: main },
       } as never),
@@ -1331,7 +1330,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId: "call-plain",
       capabilityRef: "owner.tell",
-      capabilityHandleRef: null,
       arguments: { text: "学校周四开家长会。", push: false, urgency: "low", reason: "告知" },
     } as never)) as { said: boolean; proposal?: string };
     expect(plain.said).toBe(true);
@@ -1342,7 +1340,6 @@ describe("outside events in the main conversation", () => {
         runId,
         toolCallId: "call-no-basis",
         capabilityRef: "owner.tell",
-        capabilityHandleRef: null,
         arguments: {
           text: "要我把家长会记进日历吗？",
           push: false,
@@ -1366,7 +1363,6 @@ describe("outside events in the main conversation", () => {
         runId: createRunId("run:owner"),
         toolCallId: "call-1",
         capabilityRef: "owner.tell",
-        capabilityHandleRef: null,
         arguments: { text: "你好", push: false, urgency: "normal", reason: "测试" },
       } as never),
     ).rejects.toBeInstanceOf(TellOwnerInputError);
@@ -1385,7 +1381,6 @@ describe("outside events in the main conversation", () => {
           runId,
           toolCallId: `call-${String(urgency)}`,
           capabilityRef: "owner.tell",
-          capabilityHandleRef: null,
           arguments: {
             text: "周五前要回这封",
             push: true,
@@ -1494,7 +1489,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId: "call-after-restart",
       capabilityRef: "owner.tell",
-      capabilityHandleRef: null,
       arguments: { text: "牙医改到周四了", push: true, urgency: "normal", reason: "时间变了" },
     } as never);
     f.setRunStatus(runId, "accepted");
@@ -1996,7 +1990,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId: "call-rent",
       capabilityRef: "owner.tell",
-      capabilityHandleRef: null,
       arguments: {
         text: "交房租的提醒到了，你上午说已经交了，所以没推手机。",
         push: false,
@@ -2065,7 +2058,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId: "call-late",
       capabilityRef: "owner.tell",
-      capabilityHandleRef: null,
       arguments: { text: "该交房租了", push: true, urgency: "normal", reason: "到点了" },
     } as never)) as { alreadyTold?: boolean };
     expect(late.alreadyTold).toBe(true);
@@ -2168,7 +2160,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId,
       capabilityRef: "owner.review",
-      capabilityHandleRef: null,
       arguments: args,
     }) as never;
 
@@ -2227,6 +2218,49 @@ describe("outside events in the main conversation", () => {
         "SELECT verdict, reason_code FROM decision_ledger WHERE kind = 'proactive'",
       ),
     ).toEqual([{ verdict: "silent", reason_code: "kept_silent" }]);
+  });
+
+  it("[I-261228-47ok] reaches the owner when she names the review by the number she was given when she set it, and tells her which numbers fit when she names something else", async () => {
+    const f = await fixture();
+    const set = (await f.reviews.run(
+      call("run:owner-said-flight", "call-review", {
+        at: "2026-11-25T09:30:00+09:00",
+        about: "明早的航班，提醒用户几点出门",
+        basis: "用户说过明早 8:50 起飞",
+      }),
+    )) as { value: { review: string } };
+    f.clock.value = "2026-11-25T00:30:00.000Z";
+    expect(await f.reviews.tick()).toBe(1);
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    const tell = (toolCallId: string, about: readonly string[]) =>
+      f.tellOwner.run({
+        runId,
+        toolCallId,
+        capabilityRef: "owner.tell",
+        arguments: {
+          text: "明早 6:20 前出门",
+          push: false,
+          urgency: "normal",
+          reason: "早班机",
+          about,
+        },
+      } as never);
+    const [event] = f.query<{ id: string }>("SELECT id FROM inbox_events");
+    await expect(tell("call-other", ["review:another-one"])).rejects.toMatchObject({
+      code: "TELL_OWNER_INPUT_INVALID",
+      problems: [{ field: "about", problem: "not_allowed_value" }],
+      events: [event?.id],
+    });
+    const main = await f.mainThread.ensure();
+    expect(await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20)).toHaveLength(0);
+    expect(await tell("call-own", [set.value.review])).toMatchObject({ said: true });
+    expect(await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20)).toHaveLength(1);
+    await f.finish(runId, "提醒了出门时间");
+    await handled;
+    expect(f.query("SELECT outcome FROM inbox_events")).toEqual([{ outcome: "told" }]);
   });
 
   it("REVERSE: a paused or cancelled review does not wake her, and a resumed one wakes her once", async () => {
@@ -2460,7 +2494,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId,
       capabilityRef: tool === "list" ? "owner.ability.list" : `owner.owed.${tool}`,
-      capabilityHandleRef: null,
       arguments: tool === "record" ? { ...STILL_CANNOT, ...args } : args,
     }) as never;
   const calendarOwed = async (f: Awaited<ReturnType<typeof fixture>>) => {
@@ -2508,7 +2541,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId,
       capabilityRef: "owner.options.offer",
-      capabilityHandleRef: null,
       arguments: { options },
       dataClassification: "private",
       context: { threadId: await f.mainThread.ensure() },
@@ -2518,7 +2550,6 @@ describe("outside events in the main conversation", () => {
       runId,
       toolCallId: "call-tell",
       capabilityRef: "owner.tell",
-      capabilityHandleRef: null,
       arguments: { text: words, push: true, urgency: "normal", reason: "欠着的事能办了" },
     } as never)) as { messageId: string };
   const chooseOption = async (

@@ -210,6 +210,38 @@ final class AppReporterTests: XCTestCase {
         ])])
     }
 
+    func testACrashCountsForTheBuildThatCrashedNotTheOneInstalledSince() async throws {
+        let server = ReportServer()
+        let clock = Clock()
+        AppLaunchClock.processLaunched(inForeground: true, uptime: 100)
+        let reports = try reporter(server, clock: clock)
+        await server.fail(true)
+        reports.connectionChanged(online: true, offlineShown: false)
+        reports.diagnosed([AppDiagnosticFinding(
+            kind: .crash,
+            periodStart: Date(timeIntervalSince1970: 1_796_716_800),
+            periodEnd: Date(timeIntervalSince1970: 1_796_803_200),
+            ordinal: 0,
+            durationMs: nil,
+            appVersion: "2026.1208.1",
+            appBuild: "809"
+        )])
+        await settle(reports)
+        await server.fail(false)
+        await settle(reports)
+
+        let delivered = await server.sent
+        let sent = submitted(delivered, "app.report.submit")
+        let builds = sent.map { payload in
+            [payload["appBuild"], payload["appVersion"]]
+        }
+        XCTAssertEqual(builds, [
+            [.string("812"), .string("2026.1209.3")],
+            [.string("809"), .string("2026.1208.1")],
+        ])
+        XCTAssertEqual(entries(delivered).count, 2)
+    }
+
     private func settle(_ reports: AppReporter) async {
         await reports.flush()
     }

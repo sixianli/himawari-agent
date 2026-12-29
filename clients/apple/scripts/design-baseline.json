@@ -1,17 +1,5 @@
 [
   {
-    "file": "Sources/HimawariChat/ChatTranscript.swift",
-    "code": "compared-on-main-only",
-    "count": 1,
-    "why": "聊天列表也只在主线程能比较，和 StableContent 是同一个毛病；弹层改完（PR 1637）合入后的下一个 PR 改，改动总量放不下一起改"
-  },
-  {
-    "file": "Sources/HimawariChat/ChatView.swift",
-    "code": "compared-on-main-only",
-    "count": 1,
-    "why": "聊天列表也只在主线程能比较，和 StableContent 是同一个毛病；弹层改完（PR 1637）合入后的下一个 PR 改，改动总量放不下一起改"
-  },
-  {
     "file": "Sources/HimawariChat/FilePreviewCard.swift",
     "code": "system-secondary-text",
     "count": 1,
@@ -152,6 +140,12 @@
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
+    "file": "Sources/HimawariChat/Receipt.swift",
+    "code": "pressable-button",
+    "count": 1,
+    "why": "气泡下面一行小字当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0418）"
+  },
+  {
     "file": "Sources/HimawariChat/ReplyQuote.swift",
     "code": "pressable-button",
     "count": 1,
@@ -240,12 +234,6 @@
     "why": "“删除记录”打开的是删除确认流程（弹层），不是下一页"
   },
   {
-    "file": "Sources/HimawariManage/Memory/RuleDetailPage.swift",
-    "code": "drill-in-button",
-    "count": 1,
-    "why": "在记忆页自己的跳转里（navigationDestination(item:)），外层导航路径只收 HerPage.Page，要和记忆页一起改；行上已有箭头"
-  },
-  {
     "file": "Sources/HimawariManage/MemoryBatchPage.swift",
     "code": "drill-in-button",
     "count": 1,
@@ -280,5 +268,11 @@
     "code": "page-skeleton",
     "count": 1,
     "why": "它是聊天里的项目卡片，不是总页下面的页面，和聊天里别的卡片用同一个外框"
+  },
+  {
+    "file": "Sources/HimawariManage/Projects/ProjectChatCard.swift",
+    "code": "drill-in-button",
+    "count": 1,
+    "why": "它是聊天里的一整张小卡，点了从主对话打开项目那一页；主对话不在总页的跳转路径里，用不了 NavigationLink(value:)，卡上自己画了箭头"
   }
 ]

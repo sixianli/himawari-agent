@@ -7,6 +7,7 @@ import {
 import type { InboxSourceRegistry } from "./production-inbox.js";
 import type { InboxDeliveryEvent, InboxDeliveryResult } from "./production-inbox-worker.js";
 import type { ProductionOwnerSteering } from "./production-owner-steering.js";
+import type { MeantFor, ProductionSaidWhileWorking } from "./production-said-while-working.js";
 
 type Scope = Parameters<ThreadRepositoryPort["readFoldedOwnerMessages"]>[0];
 type ThreadId = Parameters<ThreadRepositoryPort["listRuns"]>[2];
@@ -38,12 +39,23 @@ export interface ProductionOwnerMessagesOptions {
   readonly agentId: Scope["agentId"];
   readonly threads: Pick<
     ThreadRepositoryPort,
-    "listRuns" | "readCommittedMessagesByIds" | "foldOwnerRuns" | "unfoldOwnerRun" | "setRunAside"
+    | "listRuns"
+    | "readCommittedMessagesByIds"
+    | "foldOwnerRuns"
+    | "unfoldOwnerRun"
+    | "setRunAside"
+    | "decideOwnerWords"
+    | "passOnOwnerRun"
   >;
+  readonly passOn?: (said: {
+    readonly threadId: string;
+    readonly runId: string;
+  }) => Promise<boolean>;
   readonly steering?: Pick<
     ProductionOwnerSteering,
     "listening" | "deliver" | "offer" | "finishingAnswer"
   >;
+  readonly whileWorking?: Pick<ProductionSaidWhileWorking, "meantFor">;
   readonly waitMs?: number;
   readonly limit: () => number;
   readonly clock: { now(): string };
@@ -52,9 +64,17 @@ export interface ProductionOwnerMessagesOptions {
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
 
+interface OwnerSaid {
+  readonly threadId: ThreadId;
+  readonly runId: RunId;
+  readonly messageId: MessageId;
+  readonly saidAt: string;
+  readonly signal: AbortSignal;
+}
+
 interface Placement {
   readonly runId: string;
-  readonly outcome: "answered" | "steered" | "folded" | "cancelled" | "missing";
+  readonly outcome: "answered" | "steered" | "folded" | "cancelled" | "missing" | "passed_on";
 }
 
 function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -110,12 +130,24 @@ export class ProductionOwnerMessages {
         });
         continue;
       }
+      if (await this.#options.passOn?.({ threadId, runId })) {
+        const now = this.#options.clock.now();
+        await threads.passOnOwnerRun({ ownerId, agentId, runId, now });
+        placements.set(entry.id, { runId, outcome: "passed_on" });
+        continue;
+      }
       if (target !== undefined && (await this.#fold(target, runId, false)).folded.length > 0) {
         placements.set(entry.id, { runId: target, outcome: "folded" });
         continue;
       }
       if (target === undefined) {
-        const joined = await this.#join(threadId, runId, entry.createdAt, input.signal);
+        const joined = await this.#place({
+          threadId,
+          runId,
+          messageId: entry.sourceRef as MessageId,
+          saidAt: entry.createdAt,
+          signal: input.signal,
+        });
         if (joined) {
           placements.set(entry.id, joined);
           continue;
@@ -139,15 +171,67 @@ export class ProductionOwnerMessages {
     };
   }
 
+  async #place(said: OwnerSaid): Promise<Placement | null> {
+    const { threadId, runId, saidAt, signal } = said;
+    const meant = await this.#options.whileWorking?.meantFor(said);
+    if (!meant) return this.#join(threadId, runId, saidAt, signal);
+    await this.#decide(said, meant);
+    if (meant.meant === "not_sure") return this.#join(threadId, runId, saidAt, signal);
+    if (meant.meant === "this_job") {
+      const heard = await this.#cutIn(said, meant.job);
+      if (heard === "heard") return { runId: meant.job, outcome: "steered" };
+      await this.#decide(said, {
+        job: meant.job,
+        meant: heard === "job_done" ? "job_done" : "not_sure",
+      });
+    }
+    return this.#join(threadId, runId, saidAt, signal, true);
+  }
+
+  async #cutIn(
+    { threadId, runId, saidAt, signal }: OwnerSaid,
+    job: RunId,
+  ): Promise<"heard" | "job_done" | "not_listening"> {
+    const { ownerId, agentId, threads } = this.#options;
+    for (;;) {
+      if (await this.#push(threadId, job, runId, true)) return "heard";
+      const status = (await threads.listRuns(ownerId, agentId, threadId)).find(
+        (run) => run.runId === job,
+      )?.status;
+      if (status === "awaiting_approval") return "not_listening";
+      if (status !== "running" && status !== "building_context") return "job_done";
+      if (this.#waitedLongEnough(saidAt)) return "not_listening";
+      await this.#pause(signal);
+    }
+  }
+
+  #waitedLongEnough(saidAt: string): boolean {
+    const { clock, waitMs = INBOX_LOOP_DEFAULTS.ownerWaitSeconds * 1000 } = this.#options;
+    return Date.parse(clock.now()) - Date.parse(saidAt) >= waitMs;
+  }
+
+  async #decide({ messageId, saidAt }: OwnerSaid, { job, meant }: MeantFor): Promise<void> {
+    const { ownerId, agentId, threads, clock } = this.#options;
+    await threads.decideOwnerWords({
+      ownerId,
+      agentId,
+      messageId,
+      jobRunId: job,
+      meant,
+      saidAt,
+      now: clock.now(),
+    });
+  }
+
   async #join(
     threadId: ThreadId,
     runId: RunId,
     saidAt: string,
     signal: AbortSignal,
+    atOnce = false,
   ): Promise<Placement | null> {
-    const { clock, steering } = this.#options;
-    const waitMs = this.#options.waitMs ?? INBOX_LOOP_DEFAULTS.ownerWaitSeconds * 1000;
-    const waitedLongEnough = () => Date.parse(clock.now()) - Date.parse(saidAt) >= waitMs;
+    const { steering } = this.#options;
+    const waitedLongEnough = () => atOnce || this.#waitedLongEnough(saidAt);
     for (;;) {
       const before = await this.#fold(undefined, runId, false);
       const head = before.runId;
@@ -156,7 +240,7 @@ export class ProductionOwnerMessages {
       if (before.waitedForOwner || before.head === "closed" || before.head === "open")
         return (await this.#goAhead(threadId, runId, head)) ?? null;
       const offered =
-        before.head === "running"
+        before.head === "running" && !atOnce
           ? steering?.offer({
               threadId,
               runId: head,
@@ -174,7 +258,7 @@ export class ProductionOwnerMessages {
           return (await this.#goAhead(threadId, runId, head)) ?? null;
         continue;
       }
-      if (before.head === "running" && steering?.listening(head))
+      if (before.head === "running" && !atOnce && steering?.listening(head))
         return (
           (await this.#push(threadId, head, runId)) ??
           (await this.#goAhead(threadId, runId, head)) ??
@@ -186,11 +270,17 @@ export class ProductionOwnerMessages {
     }
   }
 
-  async #push(threadId: ThreadId, head: RunId, runId: RunId): Promise<Placement | undefined> {
+  async #push(
+    threadId: ThreadId,
+    head: RunId,
+    runId: RunId,
+    cutsIn = false,
+  ): Promise<Placement | undefined> {
     const { ownerId, agentId, threads, steering } = this.#options;
-    const { folded } = await this.#fold(head, runId, true);
+    if (cutsIn && !steering?.listening(head)) return undefined;
+    const { folded } = await this.#fold(head, runId, true, cutsIn);
     if (folded.length === 0) return undefined;
-    if (await steering?.deliver({ threadId, runId: head, folded }).catch(() => false))
+    if (await steering?.deliver({ threadId, runId: head, folded, cutsIn }).catch(() => false))
       return { runId: head, outcome: "steered" };
     for (const message of folded)
       await threads.unfoldOwnerRun({ ownerId, agentId, runId: head, foldedRunId: message.runId });
@@ -227,7 +317,7 @@ export class ProductionOwnerMessages {
     }
   }
 
-  #fold(head: string | undefined, runId: string, whileRunning: boolean) {
+  #fold(head: string | undefined, runId: string, whileRunning: boolean, meantForIt = false) {
     return this.#options.threads.foldOwnerRuns({
       ownerId: this.#options.ownerId,
       agentId: this.#options.agentId,
@@ -236,6 +326,7 @@ export class ProductionOwnerMessages {
       limit: Math.max(0, this.#options.limit() - 1),
       now: this.#options.clock.now(),
       ...(whileRunning ? { whileRunning: true as const } : {}),
+      ...(meantForIt ? { meantForIt: true as const } : {}),
     });
   }
 }

@@ -27,9 +27,25 @@ export function readSchemas(directory) {
 
 const NOT_DECODED = /\bprivate\b|@State|@Binding|@Environment|\bvar\b[^{]*\{/u;
 
+const SCREEN_START =
+  /^([ \t]*)(?:\w+[ \t]+)*struct\s+\w+(?:<[^{]*>)?\s*:\s*(?:[^{]*,\s*)?View\b[^{]*\{/gmu;
+
+function withoutScreens(swift) {
+  let kept = "";
+  let from = 0;
+  for (const start of swift.matchAll(SCREEN_START)) {
+    if (start.index < from) continue;
+    const end = swift.indexOf(`\n${start[1]}}`, start.index);
+    if (end < 0) break;
+    kept += swift.slice(from, start.index);
+    from = end;
+  }
+  return kept + swift.slice(from);
+}
+
 export function appReader(swift) {
   const declared = new Set(
-    swift
+    withoutScreens(swift)
       .split("\n")
       .filter((line) => !NOT_DECODED.test(line))
       .flatMap((line) => [...line.matchAll(/\b(?:let|var)\s+`?([A-Za-z_]\w*)`?\s*:/gu)])

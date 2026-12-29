@@ -30,7 +30,6 @@ import {
   PRODUCTION_APP_REPORT_OPERATIONS,
   type ProductionAppReportControl,
 } from "./production-app-report-control.js";
-import { createProductionCapabilityLifecycle } from "./production-capability-lifecycle.js";
 import {
   PRODUCTION_DATA_EXPORT_OPERATIONS,
   type ProductionDataExportControl,
@@ -110,6 +109,10 @@ import {
   type ProductionSkillControl,
 } from "./production-skill-control.js";
 import {
+  PRODUCTION_SOUL_OPERATIONS,
+  type ProductionSoulControl,
+} from "./production-soul-control.js";
+import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
   type ProductionSpokenDecisions,
 } from "./production-spoken-decisions.js";
@@ -136,12 +139,6 @@ export const PRODUCTION_APPROVAL_OPERATIONS = Object.freeze([
   "approval.allowance.revoke",
   "search.authorization.read",
   "search.authorization.set",
-] as const);
-
-export const PRODUCTION_CAPABILITY_OPERATIONS = Object.freeze([
-  "capability.list",
-  "capability.detail",
-  "capability.disable",
 ] as const);
 
 export function createProductionApprovalGateway(options: {
@@ -179,6 +176,7 @@ export function createProductionApprovalGateway(options: {
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
   readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
   readonly owedControl?: Pick<ProductionOwedControl, "query" | "execute">;
+  readonly soulControl?: Pick<ProductionSoulControl, "query" | "execute">;
   readonly spokenControl?: Pick<ProductionSpokenDecisions, "query" | "execute">;
   readonly onApprovalResolved?: (approval: ApprovalRequest) => Promise<void>;
   readonly approvalOrigin?: (threadId: string) => Promise<ApprovalDisplayOrigin | null>;
@@ -187,7 +185,6 @@ export function createProductionApprovalGateway(options: {
   const { ownerId, agentId } = options.configuration;
   const { repository, clock } = options;
   const authorization = repository.authorizationStore();
-  const capabilities = repository.capabilityStore(ownerId, agentId);
   const searchAuthorization = new PublicSearchAuthorization({
     configuration: options.configuration,
     repository,
@@ -206,7 +203,6 @@ export function createProductionApprovalGateway(options: {
     ...(options.approvalOrigin ? { approvalOrigin: options.approvalOrigin } : {}),
     ...(options.approvalChatApp ? { approvalChatApp: options.approvalChatApp } : {}),
     authorization,
-    capabilities,
     clock,
     delegate: {
       query: (query, context) =>
@@ -278,13 +274,16 @@ export function createProductionApprovalGateway(options: {
                                                         : query.type === "owed.read" &&
                                                             options.owedControl
                                                           ? options.owedControl.query(query)
-                                                          : query.type.startsWith("projects.") &&
-                                                              options.projectsControl
-                                                            ? options.projectsControl.query(
-                                                                query,
-                                                                context,
-                                                              )
-                                                            : searchAuthorization.query(query),
+                                                          : query.type.startsWith("soul.") &&
+                                                              options.soulControl
+                                                            ? options.soulControl.query(query)
+                                                            : query.type.startsWith("projects.") &&
+                                                                options.projectsControl
+                                                              ? options.projectsControl.query(
+                                                                  query,
+                                                                  context,
+                                                                )
+                                                              : searchAuthorization.query(query),
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;
         while (!signal?.aborted) {
@@ -346,9 +345,6 @@ export function createProductionApprovalGateway(options: {
       },
     },
     dependencies: {
-      listTaskRefsByCapability: async (capabilityRef) =>
-        (await capabilities.listScheduledJobRefs?.(capabilityRef)) ?? [],
-      listTaskRefsByGrant: unsupported,
       trueResultRefForApproval: async (id) => {
         const approval = await authorization.getApproval(id);
         if (!approval || approval.ownerId !== ownerId || approval.agentId !== agentId) return null;
@@ -366,7 +362,6 @@ export function createProductionApprovalGateway(options: {
     ownerId,
     agentId,
     authorization,
-    capabilities,
     clock,
     delegate: {
       execute: async ({ authentication, command }) => {
@@ -426,6 +421,8 @@ export function createProductionApprovalGateway(options: {
           return options.skillControl.execute(command);
         if (command.type === "owed.change" && options.owedControl)
           return options.owedControl.execute(command);
+        if (command.type.startsWith("soul.") && options.soulControl)
+          return options.soulControl.execute(command);
         if (command.type.startsWith("app.") && options.appReportControl)
           return options.appReportControl.execute(command);
         return searchAuthorization.set(command, options.executionAuthority());
@@ -440,11 +437,6 @@ export function createProductionApprovalGateway(options: {
     }),
     audit: repository.auditLedger(),
     recentAuthentication: options.recentAuthentication,
-    capabilityLifecycle: createProductionCapabilityLifecycle({
-      configuration: options.configuration,
-      repository,
-      clock,
-    }),
   });
   return new AgentGatewayV2Service({
     installedOperations: [
@@ -461,7 +453,6 @@ export function createProductionApprovalGateway(options: {
       ...(options.serverStatusControl ? PRODUCTION_SERVER_STATUS_OPERATIONS : []),
       ...(options.developerControl ? PRODUCTION_DEVELOPER_OPERATIONS : []),
       ...(options.appReportControl ? PRODUCTION_APP_REPORT_OPERATIONS : []),
-      ...PRODUCTION_CAPABILITY_OPERATIONS,
       ...(options.deviceControl ? PRODUCTION_DEVICE_OPERATIONS : []),
       ...(options.homeControl ? PRODUCTION_HOME_OPERATIONS : []),
       ...(options.waitingControl ? PRODUCTION_WAITING_OPERATIONS : []),
@@ -478,6 +469,7 @@ export function createProductionApprovalGateway(options: {
       ...(options.actionControl ? PRODUCTION_ACTION_OPERATIONS : []),
       ...(options.skillControl ? PRODUCTION_SKILL_OPERATIONS : []),
       ...(options.owedControl ? PRODUCTION_OWED_OPERATIONS : []),
+      ...(options.soulControl ? PRODUCTION_SOUL_OPERATIONS : []),
       ...(options.spokenControl ? PRODUCTION_SPOKEN_DECISION_OPERATIONS : []),
     ],
     reads,

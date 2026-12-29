@@ -14,45 +14,23 @@ public struct MemoryRootView: View {
         case memory(String)
         case edit(String)
         case batch([String])
-        case rule(String)
     }
 
     @State private var store: MemoryStore
     @State private var selected: MemoryItem?
-    @State private var selectedRule: RuleSummary?
-    @State private var ruleMemory: MemoryItem?
     @State private var editing: MemoryItem?
     @State private var actionFailed = false
     @State private var trashOpen = false
     @State private var tidyUpsOpen = false
-    @State private var tidiedBatch: [String]?
-    @State private var tidiedMemory: MemoryItem?
     @State private var openBatch: [String]?
     @State private var openingDone = false
     @State private var query = ""
     @State private var search = SearchState.idle
-    private let talk: (String) -> Void
     private let opening: Opening?
-    private let rulesShownElsewhere: Set<String>
 
-    public init(api: DeviceAPI, confirmKey: DeviceKeySigner, talk: @escaping (String) -> Void) {
-        let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
-        _store = State(initialValue: MemoryStore(gateway: gateway))
-        self.talk = talk
-        opening = nil
-        rulesShownElsewhere = []
-    }
-
-    init(
-        store: MemoryStore,
-        opening: Opening? = nil,
-        rulesShownElsewhere: Set<String> = [],
-        talk: @escaping (String) -> Void = { _ in }
-    ) {
+    init(store: MemoryStore, opening: Opening? = nil) {
         _store = State(initialValue: store)
         self.opening = opening
-        self.rulesShownElsewhere = rulesShownElsewhere
-        self.talk = talk
     }
 
     public var body: some View {
@@ -77,20 +55,6 @@ public struct MemoryRootView: View {
         .navigationDestination(item: $selected) { item in
             MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { selected = nil }
         }
-        .navigationDestination(item: $selectedRule) { rule in
-            RuleDetailPage(
-                rule: rule,
-                respond: { action in respond(rule, action) },
-                talk: {
-                    selectedRule = nil
-                    talk(M.ruleDraft(rule.summary))
-                },
-                openMemory: { id in ruleMemory = store.memory(id) }
-            )
-            .navigationDestination(item: $ruleMemory) { item in
-                MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { ruleMemory = nil }
-            }
-        }
         .navigationDestination(item: $editing) { item in
             MemoryEditPage(item: item, store: store) { text in await save(item, text) }
         }
@@ -99,23 +63,10 @@ public struct MemoryRootView: View {
             MemoryTrashPage(store: store) { trashOpen = false }
         }
         .navigationDestination(isPresented: $tidyUpsOpen) {
-            MemoryTidyUpsPage(batches: store.recentBatches) { tidiedBatch = [$0] }
-                .navigationDestination(item: $tidiedBatch) { batchIds in
-                    MemoryBatchPage(store: store, batchIds: batchIds, openMemory: { tidiedMemory = store.memory($0) }) { tidiedBatch = nil }
-                        .navigationDestination(item: $tidiedMemory) { item in
-                            MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { tidiedMemory = nil }
-                        }
-                }
+            MemoryTidyUpsPage(store: store)
         }
         .navigationDestination(item: $openBatch) { batchIds in
-            MemoryBatchPage(store: store, batchIds: batchIds, openMemory: openMemory) { openBatch = nil }
-        }
-    }
-
-    private func respond(_ rule: RuleSummary, _ action: String) {
-        Task {
-            let reason = action == "undo" ? M.confirmUndoRule : M.confirmReconfirmRule
-            if await perform({ try await store.respond(rule, action: action, reason: reason) }) { selectedRule = nil }
+            MemoryBatchDestination(store: store, batchIds: batchIds, openMemory: openMemory) { openBatch = nil }
         }
     }
 
@@ -134,7 +85,7 @@ public struct MemoryRootView: View {
         do {
             let hits = try await store.search(text)
             guard !Task.isCancelled else { return }
-            search = .found(hits.filter { !$0.isRule })
+            search = .found(hits)
         } catch {
             guard !Task.isCancelled else { return }
             search = .failed
@@ -147,7 +98,6 @@ public struct MemoryRootView: View {
         case .memory(let id): selected = memories.first { $0.memoryId == id }
         case .edit(let id): editing = memories.first { $0.memoryId == id }
         case .batch(let ids): openBatch = ids
-        case .rule(let id): selectedRule = store.rule(id)
         case nil: break
         }
     }
@@ -177,14 +127,14 @@ public struct MemoryRootView: View {
         case .failed:
             EmptyStateView(Text(M.loadFailed)).fillsPage()
         case .loaded:
-            RememberedList(store: store, rulesShownElsewhere: rulesShownElsewhere, openRule: { selectedRule = $0 }) { selected = $0 }
+            RememberedList(store: store) { selected = $0 }
             Section {
                 if let overview = store.overview {
                     ServerSwitch(isOn: !overview.capturePaused, change: setRemembering) {
                         Text(M.rememberNew).foregroundStyle(Color.hmText)
                     }
                 }
-                if !store.recentBatches.isEmpty {
+                if !store.recentBatches.isEmpty || !store.recentRechecks.isEmpty {
                     MemoryRow(text: M.recentTidyUps) { tidyUpsOpen = true }
                 }
                 if !store.trashed.isEmpty {
@@ -201,18 +151,68 @@ public struct MemoryRootView: View {
     }
 }
 
+struct MemoryBatchDestination: View {
+    let store: MemoryStore
+    let batchIds: [String]
+    let openMemory: (String) -> Void
+    let back: () -> Void
+
+    var body: some View {
+        if let batchId = batchIds.first, store.fileBatch(batchId) != nil {
+            MemoryFilePage(store: store, batchId: batchId, openMemory: openMemory)
+        } else if let batchId = batchIds.first, store.recheck(batchId) != nil {
+            MemoryRecheckPage(store: store, batchId: batchId, openMemory: openMemory)
+        } else {
+            MemoryBatchPage(store: store, batchIds: batchIds, openMemory: openMemory, back: back)
+        }
+    }
+}
+
 struct MemoryTidyUpsPage: View {
-    let batches: [MemoryChangeBatch]
-    let open: (String) -> Void
+    struct Row: Equatable, Identifiable {
+        let id: String
+        let text: String
+        let finishedAt: String
+    }
+
+    let store: MemoryStore
+    @State private var openBatch: [String]?
+    @State private var openMemory: MemoryItem?
 
     var body: some View {
         GroupedPage(M.recentTidyUps) {
-            Section {
-                ForEach(batches) { batch in
-                    MemoryRow(text: M.batchRow(batch)) { open(batch.batchId) }
+            switch store.phase {
+            case .loading:
+                LoadingState().fillsPage()
+            case .failed:
+                EmptyStateView(Text(M.loadFailed)).fillsPage()
+            case .loaded:
+                let rows = Self.rows(batches: store.recentBatches, rechecks: store.recentRechecks)
+                if rows.isEmpty {
+                    EmptyStateView(Text(M.noTidyUps)).fillsPage()
+                } else {
+                    Section {
+                        ForEach(rows) { row in
+                            MemoryRow(text: row.text) { openBatch = [row.id] }
+                        }
+                    }
                 }
             }
         }
+        .refreshable { await store.load() }
+        .task { await store.load() }
+        .navigationDestination(item: $openBatch) { batchIds in
+            MemoryBatchDestination(store: store, batchIds: batchIds, openMemory: { openMemory = store.memory($0) }) { openBatch = nil }
+                .navigationDestination(item: $openMemory) { item in
+                    MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { openMemory = nil }
+                }
+        }
+    }
+
+    static func rows(batches: [MemoryChangeBatch], rechecks: [MemorySourceRecheck]) -> [Row] {
+        let changed = batches.map { Row(id: $0.batchId, text: M.batchRow($0), finishedAt: $0.finishedAt) }
+        let checked = rechecks.map { Row(id: $0.batchId, text: M.recheckRow($0), finishedAt: $0.finishedAt) }
+        return (changed + checked).sorted { $0.finishedAt > $1.finishedAt }
     }
 }
 
@@ -249,53 +249,21 @@ struct MemorySearchList: View {
 
 struct RememberedList: View {
     let store: MemoryStore
-    let rulesShownElsewhere: Set<String>
-    let openRule: (RuleSummary) -> Void
     let open: (MemoryItem) -> Void
 
     var body: some View {
-        let groups = store.groups(categoryLabel: M.category, rulesShownElsewhere: rulesShownElsewhere)
+        let groups = store.groups(categoryLabel: M.category)
         if groups.isEmpty {
             EmptyStateView(Text(M.nothingRemembered)).fillsPage()
         }
         ForEach(groups) { group in
             Section {
-                ForEach(group.items) { entry in
-                    MemoryRow(text: text(entry), detail: detail(entry)) { show(entry) }
+                ForEach(group.items) { item in
+                    MemoryRow(text: item.text, detail: M.provenance(store.provenance(item))) { open(item) }
                 }
             } header: {
                 Text(group.label).foregroundStyle(Color.hmMuted)
             }
-        }
-    }
-
-    private func show(_ entry: MemoryEntry) {
-        switch entry {
-        case .memory(let item): open(item)
-        case .rule(let rule): openRule(rule)
-        }
-    }
-
-    private func text(_ entry: MemoryEntry) -> String {
-        switch entry {
-        case .memory(let item): item.text
-        case .rule(let rule): rule.summary
-        }
-    }
-
-    private func detail(_ entry: MemoryEntry) -> String {
-        switch entry {
-        case .memory(let item): detail(store.provenance(item))
-        case .rule(let rule): M.ruleState(rule)
-        }
-    }
-
-    private func detail(_ provenance: MemoryProvenance) -> String {
-        switch provenance {
-        case .inferred: M.inferred
-        case .imported(let source): M.imported(source)
-        case .savedBy(let agent): M.savedByAgent(agent)
-        case .toldBy(let date): M.toldBy(date.map(M.shortDate))
         }
     }
 }

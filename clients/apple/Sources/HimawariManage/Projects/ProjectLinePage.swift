@@ -50,16 +50,19 @@ struct ProjectLineDetailPage: View {
     let threadId: String
     let title: String
     let links: ProjectLinks
+    var heading: String?
     @State private var line: ProjectLinePage?
     @State private var failed = false
     @State private var merging = false
     @State private var mergeFailed = false
 
     var body: some View {
-        GroupedPage(line?.title ?? title) {
+        GroupedPage(heading ?? line?.title ?? title) {
             if let line {
                 now(line)
                 if let conflict = line.conflict { told(conflict) }
+                if !line.plannedSteps.isEmpty { steps(line) }
+                if line.changedHands || !line.exchanges.isEmpty { course(line) }
                 if !line.fixes.isEmpty { fixes(line.fixes) }
                 if let pull = line.pull { checks(pull) }
                 if !line.requirements.isEmpty {
@@ -119,6 +122,40 @@ struct ProjectLineDetailPage: View {
             }
         } header: {
             Text(conflict.question == nil ? M.projectConflictSolved : M.projectConflictAsks).foregroundStyle(Color.hmMuted)
+        }
+    }
+
+    private func steps(_ line: ProjectLinePage) -> some View {
+        Section {
+            ForEach(Array(line.plannedSteps.enumerated()), id: \.offset) { _, step in
+                Label {
+                    Text(step.text).foregroundStyle(Color.hmText)
+                } icon: {
+                    RowIcon(step.done ? .check : step == line.stepNow ? .pencil : .hourglass)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(M.projectStage(step.done ? .passed : step == line.stepNow ? .now : .later))
+            }
+        } header: {
+            Text(M.projectLineSteps).foregroundStyle(Color.hmMuted)
+        }
+    }
+
+    private func course(_ line: ProjectLinePage) -> some View {
+        Section {
+            if line.changedHands {
+                Text(M.projectChangedHands).foregroundStyle(Color.hmText)
+            }
+            ForEach(Array(line.exchanges.enumerated()), id: \.offset) { _, exchange in
+                PageLink {
+                    ProjectExchangePage(exchange: exchange)
+                } label: {
+                    HerLinkLabel(title: M.projectTalkedOver(with: exchange.with, about: exchange.about))
+                }
+                .accessibilityIdentifier("project.exchange.row")
+            }
+        } header: {
+            Text(M.projectSteps).foregroundStyle(Color.hmMuted)
         }
     }
 
@@ -195,7 +232,7 @@ struct ProjectLineDetailPage: View {
     }
 }
 
-private struct ProjectSaid: View {
+struct ProjectSaid: View {
     let who: String
     let text: String
 

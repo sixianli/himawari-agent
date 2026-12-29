@@ -14,6 +14,7 @@ public enum HerVaultCount: Equatable, Sendable {
 public final class HerWorkspace {
     let settings: SettingsStore
     let memory: MemoryStore
+    let soul: SoulStore
     let skills: SkillsStore
     let quietHours: QuietHoursStore
     let timers: TimersStore
@@ -42,6 +43,7 @@ public final class HerWorkspace {
         server = api.http.currentCredentials?.origin.absoluteString
         settings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
         memory = MemoryStore(gateway: gateway)
+        soul = SoulStore(gateway: gateway)
         skills = SkillsStore(gateway: gateway)
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
@@ -91,6 +93,7 @@ public final class HerWorkspace {
     init(
         settings: SettingsStore,
         memory: MemoryStore,
+        soul: SoulStore? = nil,
         skills: SkillsStore? = nil,
         quietHours: QuietHoursStore,
         gateway: ManageGateway = ManageGateway(transport: NoTransport()),
@@ -111,6 +114,7 @@ public final class HerWorkspace {
     ) {
         self.settings = settings
         self.memory = memory
+        self.soul = soul ?? SoulStore(shelf: nil)
         self.skills = skills ?? SkillsStore(shelf: nil)
         self.quietHours = quietHours
         self.timers = timers ?? TimersStore(timers: nil)
@@ -135,22 +139,33 @@ public final class HerWorkspace {
     }
 
     public func load() async {
-        async let settingsLoaded: Void = read("settings") { await settings.load() }
-        async let memoryLoaded: Void = read("memory") { await memory.load() }
-        async let skillsLoaded: Void = read("skills") { await skills.load() }
-        async let quietLoaded: Void = read("quiet-hours") { await quietHours.load() }
+        async let himawari: Void = loadHimawari()
+        async let tasks: Void = loadTasks()
+        _ = await (himawari, tasks)
+    }
+
+    func loadTasks() async {
         async let timersLoaded: Void = read("timers") { await timers.load() }
-        async let mailboxLoaded: Void = read("mailbox") { await mailbox.load() }
         async let doneActionsLoaded: Void = read("done-actions") { await doneActions.load() }
         async let owedLoaded: Void = read("owed") { await owed.load() }
-        async let filesLoaded: Void = read("files") { await files.loadLatest() }
+        _ = await (timersLoaded, doneActionsLoaded, owedLoaded)
+    }
+
+    func loadHimawari() async {
+        async let settingsLoaded: Void = read("settings") { await settings.load() }
+        async let memoryLoaded: Void = read("memory") { await memory.load() }
+        async let soulLoaded: Void = read("soul") { await soul.load() }
+        async let skillsLoaded: Void = read("skills") { await skills.load() }
+        async let quietLoaded: Void = read("quiet-hours") { await quietHours.load() }
+        async let mailboxLoaded: Void = read("mailbox") { await mailbox.load() }
+        async let filesLoaded: Void = read("files") { await files.load() }
         async let projectsLoaded: Void = read("projects") { await projects.load() }
         async let personalLoaded: Void = read("personal") { await personal.load() }
         async let connectionsLoaded: Void = read("connections") { await connections.load() }
         async let agentsLoaded: Void = read("agents") { await agents.load() }
         async let developerLoaded: Void = read("developer") { await developer.load() }
         await recountVault()
-        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, owedLoaded, filesLoaded, projectsLoaded, personalLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, soulLoaded, skillsLoaded, quietLoaded, mailboxLoaded, filesLoaded, projectsLoaded, personalLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
     }
 
     private func read(_ name: String, _ load: @MainActor () async -> Void) async {
@@ -178,10 +193,6 @@ public final class HerWorkspace {
     public var owedReadyWords: String? {
         owed.ready.isEmpty ? nil : M.owedReadyCount(owed.ready.count)
     }
-
-    var rulesShownInNotifications: Set<String> {
-        Set(quietHours.hours?.rules.map(\.ruleId) ?? [])
-    }
 }
 
 public struct HerDoors {
@@ -195,9 +206,10 @@ public struct HerDoors {
     let removedThisDevice: () -> Void
     let unsentMessages: () -> Int?
     let opening: HerOpening?
-    let tasks: (() -> AnyView)?
+    let work: HerWork?
     let projectLinks: ProjectLinks
     let messageOpener: DeveloperMessageOpener?
+    let openApprovals: (() -> Void)?
     var openDeletion: (() -> Void)?
 
     public init(
@@ -211,9 +223,10 @@ public struct HerDoors {
         removedThisDevice: @escaping () -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
         opening: HerOpening? = nil,
-        tasks: (() -> AnyView)? = nil,
+        work: HerWork? = nil,
         projectLinks: ProjectLinks? = nil,
-        messageOpener: DeveloperMessageOpener? = nil
+        messageOpener: DeveloperMessageOpener? = nil,
+        openApprovals: (() -> Void)? = nil
     ) {
         self.actions = actions
         self.listening = listening
@@ -225,9 +238,10 @@ public struct HerDoors {
         self.removedThisDevice = removedThisDevice
         self.unsentMessages = unsentMessages
         self.opening = opening
-        self.tasks = tasks
+        self.work = work
         self.projectLinks = projectLinks ?? ProjectLinks(say: talk)
         self.messageOpener = messageOpener
+        self.openApprovals = openApprovals
     }
 }
 
@@ -235,9 +249,10 @@ extension HerWorkspace {
     func isAvailable(_ entry: HerEntry, doors: HerDoors) -> Bool {
         switch entry {
         case .files: files.available
+        case .soul: soul.phase != .unsupported
         case .skills: !skills.skills.isEmpty
         case .projects: !projects.projects.isEmpty
-        case .tasks: doors.tasks != nil
+        case .tasks: doors.work != nil
         case .memory, .settings, .personalization, .notifications, .noMoreAsking, .yourData, .devices, .about: true
         case .timers: timers.phase != .unsupported
         case .mailbox: mailbox.mailbox != nil

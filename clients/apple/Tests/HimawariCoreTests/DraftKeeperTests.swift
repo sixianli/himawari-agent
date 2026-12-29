@@ -33,6 +33,28 @@ import Testing
         #expect(back.hasContent)
     }
 
+    @Test func aReplyToAFewWordsComesBackAfterARelaunchAndReplyingToAnotherMessageForgetsThem() async {
+        let keeper = DraftKeeper(store: store, files: nil)
+        let draft = keeper.draft(in: thread)
+        draft.quote("message-1", picked: PickedWords(from: 3, until: 8))
+        await keeper.settled()
+
+        let back = await relaunched()
+        #expect(back.quoting == "message-1")
+        #expect(back.picked == PickedWords(from: 3, until: 8))
+
+        back.quoting = "message-2"
+        #expect(back.picked == nil)
+    }
+
+    @Test func aDraftKeptBeforeWordsCouldBePickedStillOpens() async {
+        try? store.write(DraftDisk.wordsName, Data(#"{"\#(thread)":{"text":"带伞吗","quoting":"message-1","attachments":[]}}"#.utf8))
+        let back = await relaunched()
+        #expect(back.text == "带伞吗")
+        #expect(back.quoting == "message-1")
+        #expect(back.picked == nil)
+    }
+
     @Test func aHeldPasswordIsNotKeptOnDiskAndTheWordsAroundItAre() async {
         let keeper = DraftKeeper(store: store, files: nil)
         let draft = keeper.draft(in: thread)

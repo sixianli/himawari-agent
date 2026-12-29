@@ -3,6 +3,8 @@ import path from "node:path";
 import type {
   ProductConfiguration,
   ThreadCommandService,
+  VoiceCallReport,
+  VoiceEarPort,
   VoicePhoneMessage,
 } from "@himawari-agent/application";
 import { createRunId, createThreadId } from "@himawari-agent/domain";
@@ -24,10 +26,13 @@ import {
   signedRequest,
 } from "./device-api-harness.ts";
 import { startJudgmentService } from "./judgment-service.ts";
+import { QUICK_TALKER, type QuickTalker } from "./quick-talker.ts";
 import { type RecordedVoiceCall, RecordedVoiceFrontHost } from "./recorded-voice-front.ts";
 
 export const VOICE_CREDIT_MICROS = 30_000_000;
 const WAIT_MS = 12_000;
+const MIC_STEP_MS = 80;
+const MIC_BYTES_PER_MS = 32;
 const closers: (() => Promise<void>)[] = [];
 
 export async function closeVoiceCallServers(): Promise<void> {
@@ -35,8 +40,12 @@ export async function closeVoiceCallServers(): Promise<void> {
   await removeDeviceHarnessDirectories();
 }
 
-export function until<T>(what: string, read: () => T | undefined | null | false): Promise<T> {
-  const deadline = Date.now() + WAIT_MS;
+export function until<T>(
+  what: string,
+  read: () => T | undefined | null | false,
+  waitMs = WAIT_MS,
+): Promise<T> {
+  const deadline = Date.now() + waitMs;
   return new Promise((resolve, reject) => {
     const look = () => {
       const found = read();
@@ -48,11 +57,16 @@ export function until<T>(what: string, read: () => T | undefined | null | false)
   });
 }
 
-async function voiceTurnJudge(handOver: (said: string) => boolean) {
+async function voiceTurnJudge(handOver: (said: string, reply: string | null) => boolean) {
   const service = await startJudgmentService({
     kinds: ["voiceTurn"],
     answer: ({ data }) => ({
-      choice: handOver(String(data["said"])) ? "hand_over" : "only_chat",
+      choice: handOver(
+        String(data["said"]),
+        typeof data["reply"] === "string" ? data["reply"] : null,
+      )
+        ? "hand_over"
+        : "only_chat",
       confidence: 97,
     }),
   });
@@ -75,14 +89,20 @@ export async function voiceCallServer(
     readonly classNames?: readonly string[];
     readonly preferFirstSeconds?: number;
     readonly startupSeconds?: number;
-    readonly handOver?: (said: string) => boolean;
+    readonly handOver?: (said: string, reply: string | null) => boolean;
     readonly frontWaitSeconds?: number;
     readonly port?: number;
     readonly missesRunNews?: boolean;
+    readonly talk?: QuickTalker;
+    readonly soul?: () => string;
+    readonly ear?: VoiceEarPort;
+    readonly modal?: { readonly publicOrigin: string; readonly credential: string };
   } = {},
 ) {
   let port = options.port ?? 0;
-  const origin = options.port ? `http://127.0.0.1:${options.port}` : "https://himawari.example";
+  const origin =
+    options.modal?.publicOrigin ??
+    (options.port ? `http://127.0.0.1:${options.port}` : "https://himawari.example");
   const address = () => `ws://127.0.0.1:${port}`;
   const judge = await voiceTurnJudge(options.handOver ?? (() => true));
   const host = new RecordedVoiceFrontHost({
@@ -91,6 +111,8 @@ export async function voiceCallServer(
     ...(options.before ? { before: options.before } : {}),
   });
   const failures: string[] = [];
+  const reports: VoiceCallReport[] = [];
+  const conditions: { readonly microphone: string; readonly words: string }[] = [];
   let commands: ThreadCommandService | undefined;
   let wakes = 0;
   let closeCalls: () => Promise<void> = async () => undefined;
@@ -115,13 +137,15 @@ export async function voiceCallServer(
               secretRef: "voice-front",
             },
             session: { voice: "serena", promptLanguage: "zh", decode: { force_yield_after: 0.8 } },
+            ...(options.talk ? { talkModelRef: QUICK_TALKER } : {}),
             monthlyCreditMicros: VOICE_CREDIT_MICROS,
             frontWaitSeconds: options.frontWaitSeconds ?? 30,
             quietSeconds: 180,
           },
         } as unknown as ProductConfiguration,
         judge: judge.judge,
-        resolveSecret: async (ref) => `${ref}-key`,
+        ...(options.talk ? { voiceTalk: options.talk.talk } : {}),
+        resolveSecret: async (ref) => options.modal?.credential ?? `${ref}-key`,
         store: parts.repository.voiceCalls(),
         threads: parts.repository.threadRepository(),
         commands: parts.commands,
@@ -136,8 +160,12 @@ export async function voiceCallServer(
           wakes += 1;
         },
         stillAllowed: parts.stillAllowed,
+        ear: options.ear,
+        onReport: (_callId, report) => reports.push(report),
+        onPhoneCondition: (_callId, condition) => conditions.push(condition),
         onFailure: (stage, _callId, error) => failures.push(`${stage}: ${String(error)}`),
-        host,
+        ...(options.modal ? {} : { host }),
+        ...(options.soul ? { soul: async () => options.soul?.() } : {}),
       });
       closeCalls = async () => {
         await voice?.calls.close();
@@ -204,6 +232,8 @@ export async function voiceCallServer(
     host,
     judge,
     failures,
+    reports,
+    conditions,
     threadId,
     port,
     calls,
@@ -214,7 +244,8 @@ export async function voiceCallServer(
       threads.readCallSpeech({ ownerId, agentId, messageIds: messageIds as never }),
     wakes: () => wakes,
     stop,
-    dial: (callId: string, device = client) => dial(h, device, port, threadId, callId),
+    dial: (callId: string, device = client, voice = "") =>
+      dial(h, device, port, threadId, `call=${callId}${voice}`),
   };
 }
 
@@ -244,10 +275,10 @@ async function dial(
   client: PairedClient,
   port: number,
   threadId: string,
-  callId: string,
+  query: string,
 ) {
   const path = `/api/device/v1/threads/${threadId}/voice`;
-  const socket = connect(h, client, port, path, `call=${callId}`);
+  const socket = connect(h, client, port, path, query);
   const told: VoicePhoneMessage[] = [];
   let soundBytes = 0;
   socket.on("message", (data, binary) => {
@@ -264,20 +295,35 @@ async function dial(
     hears: <Type extends VoicePhoneMessage["type"]>(
       type: Type,
       matches: (message: Extract<VoicePhoneMessage, { type: Type }>) => boolean = () => true,
+      waitMs?: number,
     ) =>
-      until(type, () =>
-        told.find(
-          (message): message is Extract<VoicePhoneMessage, { type: Type }> =>
-            message.type === type && matches(message as Extract<VoicePhoneMessage, { type: Type }>),
-        ),
+      until(
+        type,
+        () =>
+          told.find(
+            (message): message is Extract<VoicePhoneMessage, { type: Type }> =>
+              message.type === type &&
+              matches(message as Extract<VoicePhoneMessage, { type: Type }>),
+          ),
+        waitMs,
       ),
-    talkLike: (call: RecordedVoiceCall) => {
+    talkLike: (
+      call: Pick<RecordedVoiceCall, "said">,
+      voice: Buffer = Buffer.alloc(0),
+      startsAtMs = 0,
+    ) => {
       const startedAt = Date.now();
+      let sent = 0;
       const mic = setInterval(() => {
-        if (socket.readyState === socket.OPEN) socket.send(Buffer.alloc(80 * 32, 0));
-        else clearInterval(mic);
-      }, 80);
-      tell({ type: "mic", at: 0 });
+        if (socket.readyState !== socket.OPEN) return clearInterval(mic);
+        while (sent < Date.now() - startedAt) {
+          const frame = Buffer.alloc(MIC_STEP_MS * MIC_BYTES_PER_MS);
+          voice.subarray(sent * MIC_BYTES_PER_MS).copy(frame);
+          socket.send(frame);
+          sent += MIC_STEP_MS;
+        }
+      }, MIC_STEP_MS);
+      tell({ type: "mic", at: startsAtMs });
       socket.on("message", (data, binary) => {
         if (binary) return;
         const message = JSON.parse(data.toString()) as VoicePhoneMessage;
@@ -286,8 +332,8 @@ async function dial(
           if (said.to * 1000 <= Date.now() - startedAt)
             tell({
               type: "heard",
-              from: Math.round(said.from * 1000),
-              to: Math.round(said.to * 1000),
+              from: startsAtMs + Math.round(said.from * 1000),
+              to: startsAtMs + Math.round(said.to * 1000),
               text: said.phone,
               final: true,
             });

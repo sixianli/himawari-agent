@@ -6,62 +6,119 @@ typealias StepPictureLoader = @Sendable (Int) async -> StepImage
 
 struct StepRow: View {
     let step: ProcessStep
+    var result: StepResult?
     var picture: StepPictureLoader?
 
     var body: some View {
-        HStack(spacing: DesignTokens.Size.rowGap) {
+        HStack(alignment: .top, spacing: DesignTokens.Size.rowGap) {
             Icon(StepLook.icon(step), size: DesignTokens.IconSize.listRow)
                 .foregroundStyle(Color.hmText)
-            Text(step.said.placeOnOneLine)
-                .hmType(DesignTokens.TypeScale.body)
-                .foregroundStyle(Color.hmText)
-                .lineLimit(step.isOnOwnerMac ? 3 : 2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let sequence = step.imageSequence, let picture {
-                StepPicture(sequence: sequence, load: picture, title: step.said, thumbnail: true)
+            VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
+                Text(step.heading(result).placeOnOneLine)
+                    .hmType(DesignTokens.TypeScale.body)
+                    .foregroundStyle(Color.hmText)
+                Text(step.ending(result))
+                    .hmType(DesignTokens.TypeScale.secondary)
+                    .foregroundStyle(Color.hmMuted)
             }
-            Text(StepLook.took(step))
-                .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(Color.hmMuted)
-                .monospacedDigit()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let sequence = step.imageSequence, let picture {
+                StepPicture(sequence: sequence, load: picture, title: step.heading(result), thumbnail: true)
+            }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(step.said))
-        .accessibilityValue(Text(L.format("tasks.step.took", StepLook.took(step))))
+        .accessibilityLabel(Text(step.heading(result)))
+        .accessibilityValue(Text(step.ending(result)))
     }
 }
 
 struct StepPage: View {
     let step: ProcessStep
+    var result: StepResult?
+    var writing = false
     var picture: StepPictureLoader?
 
     var body: some View {
-        GroupedPage(step.said) {
-            Section {
-                HStack(spacing: DesignTokens.Size.rowGap) {
-                    Icon(StepLook.icon(step), size: DesignTokens.IconSize.listRow)
-                        .foregroundStyle(Color.hmText)
-                    Text(step.said)
+        GroupedPage(step.heading(result)) {
+            if let result {
+                Section {
+                    Text(result.result)
                         .hmType(DesignTokens.TypeScale.body)
                         .foregroundStyle(Color.hmText)
                         .textSelection(.enabled)
+                        .accessibilityIdentifier("tasks.step.result")
+                } header: {
+                    resultTitle
                 }
+            } else if writing {
+                Section {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } header: {
+                    resultTitle
+                }
+            }
+            Section {
                 LabeledContent {
                     Text(StepLook.took(step))
                         .foregroundStyle(Color.hmMuted)
                         .monospacedDigit()
                 } label: {
                     Text(L.text(StepLook.status(step)))
-                        .foregroundStyle(step.phase == .failed ? Color.hmDanger : Color.hmText)
+                        .foregroundStyle(step.outcome == .failed ? Color.hmDanger : Color.hmText)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("tasks.step.status")
             }
             if let sequence = step.imageSequence, let picture {
                 Section {
-                    StepPicture(sequence: sequence, load: picture, title: step.said, thumbnail: false)
+                    StepPicture(sequence: sequence, load: picture, title: step.heading(result), thumbnail: false)
                 } header: {
-                    title("tasks.step.picture")
+                    Text(L.text("tasks.step.picture"))
+                        .foregroundStyle(Color.hmMuted)
+                }
+            }
+            if StepRecordPage.hasContent(step) {
+                Section {
+                    PageLink {
+                        StepRecordPage(step: step)
+                    } label: {
+                        Text(L.text("tasks.step.record"))
+                            .foregroundStyle(Color.hmText)
+                    }
+                    .accessibilityIdentifier("tasks.step.record")
+                }
+            }
+        }
+    }
+
+    private var resultTitle: some View {
+        Text(L.text(step.outcome == .failed ? "tasks.step.why" : "tasks.step.result"))
+            .foregroundStyle(Color.hmMuted)
+    }
+}
+
+struct StepRecordPage: View {
+    let step: ProcessStep
+
+    static func hasContent(_ step: ProcessStep) -> Bool {
+        step.tool != nil || step.output != nil || step.input.map(JSONReading.hasContent) == true
+    }
+
+    var body: some View {
+        GroupedPage(L.text("tasks.step.record")) {
+            if let tool = step.tool {
+                Section {
+                    LabeledContent {
+                        Text(tool)
+                            .foregroundStyle(Color.hmMuted)
+                            .textSelection(.enabled)
+                    } label: {
+                        Text(L.text("tasks.step.tool"))
+                            .foregroundStyle(Color.hmText)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("tasks.step.tool")
                 }
             }
             if let output = step.output {
@@ -71,11 +128,6 @@ struct StepPage: View {
                 ContentSections(L.text("tasks.step.input"), text: input, fields: step.inputFields)
             }
         }
-    }
-
-    private func title(_ key: String) -> some View {
-        Text(L.text(key))
-            .foregroundStyle(Color.hmMuted)
     }
 }
 
@@ -186,10 +238,11 @@ enum StepLook {
     }
 
     static func status(_ step: ProcessStep) -> String {
-        switch step.phase {
-        case .failed, .unavailable: "tasks.step.failed"
-        case .started, .updated, .waiting: "tasks.step.running"
-        default: "tasks.step.done"
+        switch step.outcome {
+        case .failed: "tasks.step.failed"
+        case .underWay: "tasks.step.running"
+        case .stopped: "tasks.step.stopped"
+        case .done: "tasks.step.done"
         }
     }
 

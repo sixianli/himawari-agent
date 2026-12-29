@@ -7,6 +7,7 @@ extension HerWorkspace {
         HerWorkspace(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(batches: true),
+            soul: SoulStore(shelf: .demo()),
             skills: SkillsStore(shelf: skills ? (installing ? .demo() : .demoInstalled()) : nil),
             quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
             gateway: ManageDemo.gateway(),
@@ -19,7 +20,7 @@ extension HerWorkspace {
             gmail: ConnectionsDemo.gmail(),
             personal: ManageDemo.personalStore(),
             files: ManageDemo.latestFileStore(),
-            projects: projects ? ProjectsDemo.store() : nil,
+            projects: projects ? ProjectsDemo.store(listsLed: true) : nil,
             vault: AnyView(EmptyView())
         )
     }

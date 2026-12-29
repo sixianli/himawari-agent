@@ -68,6 +68,24 @@ extension ChatStore {
         }
     }
 
+    public func demoPlaceWords(_ messageId: String, changing jobRunId: String?) {
+        details = details.mapValues { detail in
+            ThreadDetail(thread: detail.thread, messages: detail.messages, runs: detail.runs.map { run in
+                guard let progress = run.progress, progress.messageId == messageId, let receipt = progress.receipt else { return run }
+                var moved = jobRunId == nil
+                    ? DemoChatFixtures.DemoRun.working("\(run.runId):own", for: messageId, .thinking, since: Date())
+                    : DemoChatFixtures.DemoRun(runId: run.runId, question: messageId, status: "cancelled", line: .done)
+                moved.receipt = RoundProgress.Receipt(
+                    kind: jobRunId == nil ? .separate : .joined,
+                    jobRunId: jobRunId ?? receipt.jobRunId,
+                    jobMessageId: receipt.jobMessageId,
+                    heardAt: jobRunId == nil ? nil : DemoChatFixtures.now
+                )
+                return moved.summary(revision: run.revision + 1)
+            }, nextSequence: detail.nextSequence)
+        }
+    }
+
     public func demoStopBackground(_ threadId: String, matter: String?) {
         guard let work = backgroundWork else { return }
         let matters = work.matters.map { item in
@@ -175,6 +193,7 @@ public enum DemoChatFixtures {
         let line: ProcessLine
         var inBackground = false
         var receivedAt = DemoChatFixtures.todayAt(14, 22)
+        var receipt: RoundProgress.Receipt?
 
         static func done(_ runId: String, for question: String?) -> DemoRun {
             DemoRun(runId: runId, question: question, status: "completed", line: .done)
@@ -217,7 +236,7 @@ public enum DemoChatFixtures {
                 runId: runId,
                 revision: revision,
                 status: status,
-                progress: RoundProgress(messageId: question, forMessageId: question, receivedAt: receivedAt, startedAt: line == .queued ? nil : receivedAt, inBackground: inBackground, line: line)
+                progress: RoundProgress(messageId: question, forMessageId: question, receivedAt: receivedAt, startedAt: line == .queued ? nil : receivedAt, inBackground: inBackground, line: line, receipt: receipt)
             )
         }
     }
@@ -415,6 +434,56 @@ public enum DemoChatFixtures {
         )
     }
 
+    static let mixedWhy = """
+    因为微信里「打开文件」那一步不会运行网页脚本，所以想让它能玩，只能给它一个网址。放网址就要找地方托管，我按手头能用的挨个试过：
+
+    - **GitHub 新建仓库**：不行，你的 GitHub 连接没有创建仓库的权限（返回 403）。
+    - **云端浏览器登 GitHub**：没登录，保险箱里也没有 GitHub 账号密码。
+    - **catbox.moe**：最后剩下的路——匿名公开文件站，不用注册，传上去就返回一个 `https://files.catbox.moe/xxx.html` 的链接，微信点链接就是网页，能跑脚本。所以选了它。
+    """
+    static let mixedTrip = """
+    # 周末去箱根，两天一晚的安排
+    我按你说的「不赶、能泡汤、少换车」排了一版（天气看的是周五晚上的预报）。下面先说结论，再说每段怎么走。
+    ## 第一天：新宿出发，中午到强罗
+    1. 坐小田急浪漫特快，从新宿直达箱根汤本，约 85 分钟
+       - 靠左的 A 座能看到富士山，晴天才有
+       - 票在 `EMot` 里买，座位先到先得
+    2. 换登山电车到强罗，车上会折返三次，慢慢爬上去
+    3. 行李交给「箱根のキャリーサービス」，当天送到旅馆
+
+    ## 住哪里，以及为什么没有选最便宜的那一家旅馆
+    > 你上次说过：房间里要有自己的汤池，晚饭不要太晚。
+
+    - **强羅花扇**：每间带露天汤池，18:00 开饭，评分4.7，两人约 9.8 万日元。
+
+    - **箱根湯本ホテル**：便宜一半，但汤池是公用的。
+    - 订单页在 `https://www.odakyu-travel.co.jp/hakone/2027/detail.html`，或者看[官方说明](https://example.com)。
+
+    ### 当天的时间表
+    ```json
+    { "depart": "09:20", "arrive": "10:45", "seat": "A" }
+    ```
+    8. 大涌谷看火山口
+    9. 坐海盗船到元箱根
+    10. 走一段旧街道，约 40 分钟，回到汤本坐车
+    11. 晚上 19:30 前到新宿
+    """
+
+    public static func mixedWords() -> DemoChatState {
+        let start = todayAt(14, 20)
+        let said = [
+            ("owner", "为什么我把这个 HTML 文件转发到微信，然后在微信里面打开的时候就用不了呢？只有一个空白的页面"),
+            ("agent", mixedWhy),
+            ("owner", "好，先这样。周末想去箱根，帮我排一下"),
+            ("agent", mixedTrip),
+        ]
+        return osaka(
+            messages: said.enumerated().map { message("m\($0.offset)", $0.offset + 1, role: $0.element.0, at: start.addingTimeInterval(Double($0.offset) * 90)) },
+            runs: [],
+            texts: Dictionary(uniqueKeysWithValues: said.enumerated().map { ("text:m\($0.offset)", $0.element.1) })
+        )
+    }
+
     public static let changedFileId = "garden-3"
     public static let freshFileId = "rules-1"
 
@@ -436,11 +505,25 @@ public enum DemoChatFixtures {
     public static let fileNoteMessageId = "m3"
 
     public static func fileNote() -> DemoChatState {
+        fileNote([changedNoteFile], text: "这一轮改了 1 个文件，Himawari 没提：sunflower-garden.html")
+    }
+
+    public static func fileNotes() -> DemoChatState {
+        fileNote([
+            changedNoteFile,
+            ["fileId": "cover-2", "name": "cover.png", "kind": "image", "mediaType": "image/png", "sizeBytes": 2_048, "version": 2],
+            ["fileId": "log-2", "name": "travel-log.csv", "kind": "data", "mediaType": "text/csv", "sizeBytes": 3_400_000, "version": 2],
+        ], text: "这一轮改了 3 个文件，Himawari 没提：sunflower-garden.html、cover.png、travel-log.csv")
+    }
+
+    private static var changedNoteFile: [String: Any] {
+        ["fileId": changedFileId, "name": "sunflower-garden.html", "kind": "web", "mediaType": "text/html", "sizeBytes": 4_096, "version": 3]
+    }
+
+    private static func fileNote(_ files: [[String: Any]], text: String) -> DemoChatState {
         let start = todayAt(14, 56)
         var note = message(fileNoteMessageId, 3, role: "system", runId: fileNoteRunId, at: start.addingTimeInterval(120))
-        note["files"] = [
-            ["fileId": changedFileId, "name": "sunflower-garden.html", "kind": "web", "mediaType": "text/html", "sizeBytes": 4_096, "version": 3],
-        ] as [[String: Any]]
+        note["files"] = files
         return osaka(
             messages: [
                 message("m1", 1, role: "owner", runId: fileNoteRunId, at: start),
@@ -451,7 +534,7 @@ public enum DemoChatFixtures {
             texts: [
                 "text:m1": "把向日葵改成晶能塔，再加一个冰塔",
                 "text:m2": "好，我先看一下现在的代码，马上改。",
-                "text:\(fileNoteMessageId)": "这一轮改了 1 个文件，Himawari 没提：sunflower-garden.html",
+                "text:\(fileNoteMessageId)": text,
             ]
         )
     }
@@ -675,12 +758,35 @@ public enum DemoChatFixtures {
         )
     }
 
+    static let quotedStop = "第6站"
+    static let quotedWordsQuestion = "这一站有电梯吗"
+
+    public static func quotedWords() -> DemoChatState {
+        let start = todayAt(14, 58)
+        var state = longTrip()
+        let trip = state.texts["text:m2"] ?? ""
+        let place = (trip as NSString).range(of: quotedStop)
+        let words = PickedWords.find(place, of: trip, in: trip)
+        let before = state.details[osakaThreadId]?.messages ?? []
+        let asked: [ThreadMessage] = [
+            decode(message("m3", 3, role: "owner", at: start)),
+            decode(message("m4", 4, role: "agent", at: start.addingTimeInterval(9))),
+        ]
+        if let detail = state.details[osakaThreadId] {
+            state.details[osakaThreadId] = ThreadDetail(thread: detail.thread, messages: before + asked, runs: detail.runs, nextSequence: nil)
+        }
+        state.texts["text:m3"] = MessageReply.compose(replyingTo: "m2", picked: words, text: quotedWordsQuestion)
+        state.texts["text:m4"] = "有，出站口左手边就是。"
+        return state
+    }
+
     public static func memoryNoticed() -> DemoChatState {
         let start = todayAt(14, 48)
         var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
         reply["memoryNotices"] = [
             ["batchId": "cascade:demo", "kind": "cascade", "changed": 2, "trashed": 0, "unsure": 1, "stale": 0],
             ["batchId": "dream:demo", "kind": "dream", "changed": 1, "trashed": 1, "unsure": 0, "stale": 0],
+            ["batchId": "memory-import-demo", "kind": "import", "stored": 86, "changed": 0, "trashed": 0, "unsure": 0, "stale": 0],
         ]
         var state = osaka(
             messages: [message("m1", 1, role: "owner", at: start), reply],
@@ -722,6 +828,58 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static func projectTalk() -> DemoChatState {
+        let start = todayAt(14, 48)
+        var asked = message("m1", 1, role: "owner", at: start)
+        asked["saidInMainChat"] = true
+        var moved = message("m6", 6, role: "agent", at: start.addingTimeInterval(1_903))
+        moved["moved"] = ["direction": "to_main", "projectId": "project:board", "project": "团队任务板"]
+        return osaka(
+            messages: [
+                asked,
+                message("m2", 2, role: "agent", at: start.addingTimeInterval(13)),
+                message("m3", 3, role: "owner", at: start.addingTimeInterval(1_700)),
+                message("m4", 4, role: "agent", at: start.addingTimeInterval(1_713)),
+                message("m5", 5, role: "owner", at: start.addingTimeInterval(1_900)),
+                moved,
+                message("m7", 7, role: "agent", at: start.addingTimeInterval(9_000), options: options("set-7", state: "open", [
+                    ("o1", "换个时区", nil),
+                ])),
+            ],
+            runs: [],
+            texts: [
+                "text:m5": "明天早上八点提醒我带伞", "text:m6": "转给主对话了。",
+                "text:m7": "又多了两样能用的：评论里能提到人，图片点开就能看。有一处我先定了：旧表格没写时区，按日本时间算。",
+                "text:m1": "做一个团队用的任务板", "text:m2": "开工了，先做能登录、能建任务。",
+                "text:m3": "首页先看我自己的任务", "text:m4": "好，首页改成先看你自己的，拖动卡片不受影响。",
+            ]
+        )
+    }
+
+    public static func projectLineTalk() -> DemoChatState {
+        let start = todayAt(14, 48)
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", at: start),
+                message("m2", 2, role: "agent", at: start.addingTimeInterval(13)),
+            ],
+            runs: [],
+            texts: ["text:m1": "拖动的时候卡片别变透明", "text:m2": "好，拖动时卡片保持原样，只加一点阴影。"]
+        )
+    }
+
+    public static func projectTalkStarted() -> DemoChatState {
+        let start = todayAt(14, 48)
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", at: start),
+                message("m2", 2, role: "agent", at: start.addingTimeInterval(13)),
+            ],
+            runs: [],
+            texts: ["text:m1": "做一个旅行分账的小工具", "text:m2": "收到，先定计划。"]
+        )
+    }
+
     public static func skillSaved() -> DemoChatState {
         let start = todayAt(14, 48)
         var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
@@ -730,6 +888,21 @@ public enum DemoChatFixtures {
             messages: [message("m1", 1, role: "owner", at: start), reply],
             runs: [.done("run:0a", for: "m1")],
             texts: ["text:m1": "把刚才的做法存成技能", "text:m2": "存好了，下次做报销表就照这个来。"]
+        )
+    }
+
+    public static func soulChanged(inUse: Bool = true) -> DemoChatState {
+        let start = todayAt(14, 48)
+        var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
+        reply["soulNotices"] = [[
+            "version": 2,
+            "current": inUse,
+            "changes": [["before": "先给结论，再补必要的细节。简单的事几句话说完，不堆标题和列表。", "after": "只说结论。要细节时再展开。"]],
+        ]]
+        return osaka(
+            messages: [message("m1", 1, role: "owner", at: start), reply],
+            runs: [.done("run:0a", for: "m1")],
+            texts: ["text:m1": "以后跟我说话只说结论，我要细节再问你", "text:m2": "改好了，以后只说结论。"]
         )
     }
 
@@ -841,6 +1014,26 @@ public enum DemoChatFixtures {
             ],
             runs: [],
             texts: ["text:m1": releaseQuestion, "text:m2": releaseAnswer]
+        )
+    }
+
+    static let titlesQuestion = "这两条你觉得哪条该写进我的职业原则？"
+    static let titlesAnswer = "两条都站得住，我更偏向第二条。《复利不只在钱上》讲每天多做一点，十年后差距惊人，适合提醒自己别断。《先问为什么》讲动手前先弄清真问题，你这个月三次返工都是因为跳过了这一步。"
+
+    public static func withTwoCandidates() -> DemoChatState {
+        let start = todayAt(14, 48)
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", at: start),
+                message("m2", 2, role: "agent", at: start.addingTimeInterval(9), options: options("set-3", state: "open", [
+                    ("o1", "采用《先问为什么》", nil),
+                    ("o2", "采用《复利不只在钱上》", nil),
+                    ("o3", "两条都写进去", nil),
+                    (MessageOptions.dismissId, "都不要", nil),
+                ])),
+            ],
+            runs: [],
+            texts: ["text:m1": titlesQuestion, "text:m2": titlesAnswer]
         )
     }
 
@@ -1280,6 +1473,75 @@ public extension DemoChatFixtures {
         case waiting, working, queued, failed, finished, several
     }
 
+    enum Words: Equatable, Sendable {
+        case joined, separate, held, justDone
+    }
+
+    static let gameRunId = "run:own:game"
+    static let wordsRunId = "run:own:words"
+
+    static func words(_ scene: Words) -> DemoChatState {
+        let asked = todayAt(12, 26)
+        let said = todayAt(12, 28)
+        let mail = scene == .held
+        var game: DemoRun = switch scene {
+        case .joined: .step(gameRunId, for: "game", "在改配色和声音", icon: "pencil", since: now.addingTimeInterval(-14))
+        case .separate: .step(gameRunId, for: "game", "在写游戏页面", icon: "pencil", since: now.addingTimeInterval(-130)).aside
+        case .held: .step(gameRunId, for: "game", "正在发出邮件", icon: "mail", since: now.addingTimeInterval(-3))
+        case .justDone: .done(gameRunId, for: "game")
+        }
+        game = game.received(at: asked)
+        var words: DemoRun = switch scene {
+        case .joined: DemoRun(runId: wordsRunId, question: "words", status: "cancelled", line: .done)
+        case .separate: .done(wordsRunId, for: "words")
+        case .held: .queued(wordsRunId, for: "words")
+        case .justDone: .step(wordsRunId, for: "words", "在加计分", icon: "pencil", since: now.addingTimeInterval(-5))
+        }
+        words = words.received(at: said)
+        let kind: RoundProgress.Receipt.Kind = switch scene {
+        case .joined: .joined
+        case .separate: .separate
+        case .held: .waitingForStep
+        case .justDone: .jobDone
+        }
+        words.receipt = RoundProgress.Receipt(
+            kind: kind,
+            jobRunId: gameRunId,
+            jobMessageId: "game",
+            heardAt: scene == .joined ? said : nil
+        )
+        let wordsSaid = switch scene {
+        case .joined: "泡泡要粉色和黄色，戳破要有声音"
+        case .separate: "明天东京几度？"
+        case .held: "改成周六"
+        case .justDone: "加一个计分"
+        }
+        var texts = [
+            "text:game": mail ? "给田中发邮件，说周五见" : "做一个戳泡泡的小游戏，给宝宝玩",
+            "text:words": wordsSaid,
+        ]
+        var messages = [message("game", 1, role: "owner", runId: gameRunId, at: asked)]
+        if scene == .justDone {
+            messages.append(message("game-answer", 2, role: "agent", runId: gameRunId, at: said))
+            texts["text:game-answer"] = "做好了，点开就能玩。"
+        }
+        messages.append(message("words", messages.count + 1, role: "owner", runId: wordsRunId, at: said))
+        if scene == .joined || scene == .separate {
+            let run = scene == .joined ? gameRunId : wordsRunId
+            messages.append(message("words-answer", messages.count + 1, role: "agent", runId: run, at: said.addingTimeInterval(5)))
+            texts["text:words-answer"] = scene == .joined ? "好，换成粉色和黄色，加上声音。写好的玩法留着，从配色那步改起。" : "明天东京 4 到 11 度，晴。"
+        }
+        var state = osaka(messages: messages, runs: [game, words], texts: texts)
+        state.executions[gameRunId] = [
+            ExecutionRecord(id: "game-1", sequence: 1, itemId: "page", kind: .tool, phase: .started, name: "write", occurredAt: asked.addingTimeInterval(20), activity: mail ? "正在发出邮件" : "写游戏页面", activityIcon: mail ? "mail" : "pencil"),
+        ]
+        state.backgroundWork = BackgroundWork(matters: [], rounds: [game].filter(\.inBackground).compactMap { run in
+            let summary = run.summary()
+            return summary.progress.map { BackgroundWork.Round(runId: run.runId, threadId: osakaThreadId, revision: summary.revision, status: summary.status, title: nil, progress: $0) }
+        })
+        return state
+    }
+
     static let sitesRunId = "run:own:sites"
     static let sitesQuestion = "用我登录着的浏览器，依次打开 jal、uniqlo、jreast、yodobashi、trip.com，看哪些能进"
     static let sitesResult = "五个试完了。能进：JAL、JR 东日本、trip.com。进不去：Uniqlo（拒绝访问）、yodobashi（两次都没回应）。"
@@ -1575,6 +1837,7 @@ public extension DemoChatFixtures {
     static let liveAnswer = (1...liveLines).map { "- 第\($0)步：把这一步的时间再核对一遍" }.joined(separator: "\n")
     static let liveSteps = 72
     static let liveInterval: Duration = .milliseconds(120)
+    static let slowInterval: Duration = .milliseconds(400)
     static let tokenAnswer = (1...liveLines).map { "第\($0)步：**先确认**这一步要用的时间、地点和人，再把可能出问题的地方逐条写下来，最后核对一遍再往下走。如果其中有一项定不下来，就先记成待定，写明在等谁、等到什么时候。" }.joined(separator: "\n\n")
     static let tokenCharacters = 4
     static let tokenInterval: Duration = .milliseconds(16)

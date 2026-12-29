@@ -76,6 +76,7 @@ export type MailAttachmentResolution =
 
 export interface MailAttachmentFiles {
   resolve(input: {
+    readonly runId: string;
     readonly threadId: string | null;
     readonly paths: readonly string[];
   }): Promise<MailAttachmentResolution>;
@@ -114,7 +115,6 @@ export function mailSendDescriptor(): RuntimeToolDescriptor {
   return {
     name: "mail_send",
     capabilityRef: MAIL_SEND_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_MAIL_SEND.text,
     parameters: {
       type: "object",
@@ -292,6 +292,7 @@ export class ProductionMailSend {
     if (paths.length > 0) {
       if (!this.#files) return { status: "attachments_unsupported" };
       const found = await this.#files.resolve({
+        runId: invocation.runId,
         threadId: invocation.context?.threadId ?? null,
         paths,
       });

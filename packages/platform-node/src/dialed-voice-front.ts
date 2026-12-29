@@ -142,11 +142,13 @@ export class DialedVoiceFronts implements VoiceFrontPort {
     };
     for (const className of classNames) waiting.add(this.#start(className, events));
     return {
+      begin: (before) => front.begin(before),
       hear: (sound) => front.hear(sound),
       alreadyAsked: (text) => front.alreadyAsked(text),
       answer: (answer, messageId) => front.answer(answer, messageId),
       progress: (text) => front.progress(text),
       asksOwner: (title) => front.asksOwner(title),
+      beQuiet: () => front.beQuiet(),
       close: () => {
         settle();
         front.close();

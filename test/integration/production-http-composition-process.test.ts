@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
+import { PI_CONTAINER_RUNNER_INPUT_VARIABLE } from "@himawari-agent/execution-contracts";
 import {
   type ClientGateway,
   findClientCapability,
@@ -792,13 +793,10 @@ async function writeRelease(name: string): Promise<string> {
     "--no-global-search-paths",
     path.join(repositoryRoot, "test/fixtures/production-service-main-child.mjs"),
   ]);
-  await launch("himawari-execution-worker", [
-    path.join(runtimePrefix, "bin/himawari-execution-worker"),
-  ]);
   return prefix;
 }
 
-async function startSupervisedPair(tokenPath: string, env: NodeJS.ProcessEnv) {
+async function startSupervisedPair(env: NodeJS.ProcessEnv) {
   const handoverFile = path.join(testRoot, "handover.json");
   const supervisor = spawn(
     process.execPath,
@@ -809,7 +807,6 @@ async function startSupervisedPair(tokenPath: string, env: NodeJS.ProcessEnv) {
       ),
       ...["--prefix", await writeRelease("serving")],
       ...["--config", configurationPath],
-      ...["--worker-token-file", tokenPath],
       ...["--handover-file", handoverFile],
     ],
     { cwd: testRoot, stdio: ["pipe", "pipe", "pipe"], env },
@@ -929,7 +926,6 @@ async function openInstalledMain(
       ? {
           coding: {
             hostId: "host-installed",
-            workerInstanceId: `execution-worker:${deploymentId}`,
             grantId: WORKSPACE_GRANT_ID,
             capabilityRef: "installed.coding",
             capabilityVersion: "1.0.0",
@@ -985,7 +981,6 @@ async function openInstalledMain(
       purpose: "model-provider-auth",
       scope: "agent",
     },
-    { ref: "worker-process-token", version: "v1", purpose: "worker-auth", scope: "local-services" },
   ];
   await writeFile(path.join(secretDirectory, "magpie-api-key.v1"), "local-provider-fixture", {
     mode: 0o600,
@@ -1002,23 +997,7 @@ async function openInstalledMain(
     fencingToken: authority.fencingToken,
     transferId: null,
   });
-  const tokenPath = path.join(layout.runtime, "worker-token.json");
-  await writeFile(
-    tokenPath,
-    JSON.stringify({
-      tokenRef: "worker-process-token",
-      tokenValue: "0123456789abcdef0123456789abcdef",
-    }),
-    { mode: 0o600 },
-  );
-  const args = [
-    "--config",
-    configurationPath,
-    "--worker-token-file",
-    tokenPath,
-    "--profile",
-    "production",
-  ];
+  const args = ["--config", configurationPath, "--profile", "production"];
   const env = {
     ...process.env,
     NODE_PATH: "",
@@ -1046,30 +1025,15 @@ async function openInstalledMain(
       mainDiagnostics += chunk.toString("utf8");
       process.stderr.write(`[installed-main-error] ${chunk.toString("utf8")}`);
     });
-    const worker = spawn(path.join(runtimePrefix, "bin/himawari-execution-worker"), args, {
-      cwd: testRoot,
-      stdio: ["pipe", "pipe", "pipe"],
-      env,
-    });
-    children.add(worker);
-    let workerDiagnostic = "";
-    worker.stderr.on("data", (chunk: Buffer) => {
-      workerDiagnostic += chunk.toString("utf8");
-    });
-    const ready = await waitForChildReady(main).catch((error: unknown) => {
-      throw new Error(
-        `${error instanceof Error ? error.message : "SERVICE_START_FAILED"}; Worker: ${workerDiagnostic}`,
-      );
-    });
-    return { main, worker, address: ready.address };
+    const ready = await waitForChildReady(main);
+    return { main, address: ready.address };
   };
-  const pair = options.supervised ? await startSupervisedPair(tokenPath, env) : undefined;
+  const pair = options.supervised ? await startSupervisedPair(env) : undefined;
   let running = pair ? undefined : await start();
   const stop = async () => {
     if (pair) return stopChild(pair.supervisor);
     if (!running) return;
     await stopChild(running.main);
-    await stopChild(running.worker);
   };
   const serving = () => {
     if (!running) throw new Error("SUPERVISED_PAIR_HAS_NO_SEPARATE_PROCESSES");
@@ -1438,10 +1402,6 @@ it("[R2-L5] executes authenticated HTTP requests and persists what each model ca
       restoredDatabase.close();
     }
     expect(providerRequests.filter(isChatCall).length).toBe(chatCallsBeforeRestart);
-    await stopChild(service.running().worker);
-    const unavailable = await httpRequest(service.running().address, "/health/ready");
-    expect(unavailable.status).toBe(503);
-    expect(unavailable.body).not.toMatchObject({ status: "ready" });
   } finally {
     chatReply = undefined;
     await service.stop();
@@ -2004,7 +1964,6 @@ it("[PR-B] renews the frozen prompt once when web search is turned on and once w
     await reconfigure(service, (raw) => {
       raw.runPolicy["publicSearch"] = {
         hostId: "host-installed",
-        workerInstanceId: "worker-installed",
         capabilityRef: "installed.search",
         capabilityVersion: "1.0.0",
         maximumBytes: 4096,
@@ -2311,9 +2270,8 @@ it("[PR-A] [iOS-8] a half sentence prepared while the owner speaks sends the mod
         .filter(([, at]) => at >= 0)
         .sort((a, b) => a[1] - b[1])
         .map(([text]) => text);
-    expect(order(lastCold).length).toBeGreaterThanOrEqual(2);
-    expect(order(lastCold)).not.toContain("主人的牙医是樱井医生");
-    expect(order(outsideSnapshot(lastMessage(warm.request)))).toEqual(order(lastCold));
+    expect(order(lastCold)).toEqual([]);
+    expect(order(outsideSnapshot(lastMessage(warm.request)))).toEqual([]);
     expect(lastCold).toContain(finalWords);
     const withoutRecall = (raw: string) => {
       const header = raw.indexOf(CONVERSATION_RECALL_HEADER.text);
@@ -2497,7 +2455,11 @@ async function settingsConversation(service: Awaited<ReturnType<typeof openInsta
       payload,
     });
   };
-  return { say, read, approve, command };
+  const support = async (actions: readonly string[]) => {
+    const answered = await device("actions/supported", { actions });
+    expect(answered.status, answered.raw).toBe(200);
+  };
+  return { say, read, approve, command, support };
 }
 
 function settingsApprovals() {
@@ -2717,6 +2679,81 @@ it("[ADR 0315][SET-2][reverse] 只问用法不改设置；改名先出同意卡�
     expect(((await chat.read("device.list.read"))["devices"] as unknown[]).length).toBe(
       devices.length,
     );
+  } finally {
+    chatReply = undefined;
+    await service.stop();
+  }
+}, 180_000);
+
+it("[ADR-0374][ADR 0370] 在聊天里说“以后动日历先问我”当场改严，不存成规矩；说“不用问了”先出一张写明哪件事的卡，点了才改松；删日程改不成直接做", async () => {
+  const service = await openInstalledMain();
+  try {
+    const chat = await settingsConversation(service);
+    await chat.support(["calendar.create", "calendar.delete"]);
+    type Ability = { abilityId: string; action: string; choice: string; deviceName: string };
+    const ability = async (action: string) => {
+      const listed = (await chat.read("device.abilities.read"))["abilities"] as Ability[];
+      const found = listed.find((item) => item.action === action);
+      if (!found) throw new Error(`ABILITY_MISSING ${action}`);
+      return found;
+    };
+    const create = await ability("calendar.create");
+    const change = (abilityId: string, choice: string) => ({
+      tool: "settings_change",
+      input: { setting: "device.ability.set", values: { abilityId, choice } },
+    });
+    const memories = (await chat.read("memory.overview.read"))["memories"];
+
+    const listed = await chat.say("以后动日历先问我", [
+      { tool: "settings_list", input: { setting: "device.ability.set" } },
+      change(create.abilityId, "ask"),
+      { text: "改好了，以后往日历里加东西前先问你。" },
+    ]);
+    expect(listed.status).toBe("completed");
+    expect(JSON.stringify(listed.results[0])).toContain(create.abilityId);
+    expect(listed.results[1]).toMatchObject({
+      tier: 1,
+      confirmed: true,
+      before: { choice: "do" },
+      after: { choice: "ask" },
+    });
+    expect((await ability("calendar.create")).choice).toBe("ask");
+    expect((await chat.read("memory.overview.read"))["memories"]).toEqual(memories);
+    expect(settingsApprovals().filter((card) => card["status"] === "pending")).toEqual([]);
+
+    const refused = await chat.say("删日程也不用问我", [
+      change((await ability("calendar.delete")).abilityId, "do"),
+      { text: "删日程改不成不用问，只能先问你或者不许。" },
+    ]);
+    expect(refused.status).toBe("completed");
+    expect(refused.results[0]).toMatchObject({ error: "SETTINGS_REJECTED" });
+    expect(settingsApprovals().filter((card) => card["status"] === "pending")).toEqual([]);
+    expect((await ability("calendar.delete")).choice).toBe("ask");
+
+    const loosened = await chat.say("加日程以后不用问我了", [
+      change(create.abilityId, "do"),
+      { text: "等你同意。" },
+    ]);
+    expect(loosened.status).not.toBe("completed");
+    expect((await ability("calendar.create")).choice).toBe("ask");
+    const card = settingsApprovals().at(-1);
+    expect(card).toMatchObject({
+      status: "pending",
+      display: {
+        displayTitle: `改设置 · 新建日程（${create.deviceName}）`,
+        bodyPreview: "现在是“先问我”，要改成“直接做”",
+      },
+    });
+    await chat.approve(await chat.read("approval.detail", { approvalRequestId: card?.["id"] }));
+    await expect
+      .poll(async () => (await ability("calendar.create")).choice, {
+        timeout: 30_000,
+        interval: 200,
+      })
+      .toBe("do");
+    const done = (await chat.read("actions.read", { threadId: null, before: null }))["entries"];
+    expect(JSON.stringify(done)).toContain(`新建日程（${create.deviceName}）`);
+    expect(JSON.stringify(done)).not.toContain(create.abilityId);
   } finally {
     chatReply = undefined;
     await service.stop();
@@ -3006,7 +3043,6 @@ it("[ADR-0351] a new release with one more tool still continues the round it too
     nextRunPolicy: {
       publicSearch: {
         hostId: "host-installed",
-        workerInstanceId: "worker-installed",
         capabilityRef: "installed.search",
         capabilityVersion: "1.0.0",
         maximumBytes: 4096,
@@ -3082,8 +3118,12 @@ async function openOwnerComputer() {
     [...commands].find(([, entry]) => entry.keep === keep);
   const server = await serveUserComputers(
     {
-      exec: async ({ argv, keep }: UserComputerExecInput) => {
-        const { parametersJson } = JSON.parse(argv.at(-1) ?? "{}") as { parametersJson: string };
+      exec: async ({ env, keep }: UserComputerExecInput) => {
+        const { parametersJson } = JSON.parse(
+          env?.[PI_CONTAINER_RUNNER_INPUT_VARIABLE] ?? "{}",
+        ) as {
+          parametersJson: string;
+        };
         const { command } = JSON.parse(parametersJson) as { command: string };
         if (keep === undefined) throw computerCommandUnknown();
         let settle: (result: UserComputerExecResult) => void = () => {};

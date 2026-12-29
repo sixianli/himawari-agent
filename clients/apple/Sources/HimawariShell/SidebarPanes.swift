@@ -5,6 +5,23 @@ import HimawariManage
 import SwiftUI
 
 #if os(macOS)
+public struct MacChatDoors {
+    let chat: MainChatDoors
+
+    public init(
+        approvals: @escaping () -> Void,
+        memoryBatch: @escaping @MainActor ([String]) -> Void,
+        models: @escaping @MainActor () -> Void,
+        soul: @escaping @MainActor @Sendable () -> Void,
+        skill: @escaping @MainActor @Sendable (String) -> Void,
+        owed: @escaping @MainActor ([String]) -> Void,
+        project: @escaping @MainActor (String) -> Void,
+        projectLine: @escaping @MainActor (ProjectLinePlace) -> Void
+    ) {
+        chat = MainChatDoors(herPage: nil, tasks: nil, approvals: approvals, memoryBatch: memoryBatch, models: models, soul: soul, skill: skill, owed: owed, project: project, projectLine: projectLine)
+    }
+}
+
 public struct MainChatPane: View {
     private let model: AppModel
     private let chat: ChatStore
@@ -13,33 +30,22 @@ public struct MainChatPane: View {
     private let projects: ProjectsStore?
     @State private var lookup: MainThreadLookup
     @State private var lookupAttempt = 0
+    @State private var browserSignIn: PendingApproval?
     @Environment(\.scenePhase) private var scenePhase
 
-    public init(
-        model: AppModel,
-        chat: ChatStore,
-        openApprovals: @escaping () -> Void,
-        openMemoryBatch: @escaping @MainActor ([String]) -> Void,
-        openModels: @escaping @MainActor () -> Void,
-        openSkill: @escaping @MainActor @Sendable (String) -> Void,
-        openDoneActions: @escaping @MainActor () -> Void,
-        openOwed: @escaping @MainActor ([String]) -> Void,
-        openProject: @escaping @MainActor (String) -> Void,
-        projects: ProjectsStore?,
-        foundThread: @escaping (String) -> Void
-    ) {
+    public init(model: AppModel, chat: ChatStore, doors: MacChatDoors, projects: ProjectsStore?, foundThread: @escaping (String) -> Void) {
         self.model = model
         self.chat = chat
+        self.doors = doors.chat
         self.foundThread = foundThread
         self.projects = projects
-        doors = MainChatDoors(herPage: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, skill: openSkill, doneActions: openDoneActions, owed: openOwed, project: openProject)
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
     }
 
     public var body: some View {
         Group {
             if let mainThreadId = lookup.threadId {
-                MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors, sharedProjects: projects)
+                MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors, sharedProjects: projects, browserSignIn: $browserSignIn)
             } else {
                 MainThreadConnecting()
             }
@@ -56,8 +62,20 @@ public struct MainChatPane: View {
     }
 }
 
+private struct ProjectTalkPane: View {
+    let model: AppModel
+    let chat: ChatStore
+    let threadId: String
+    let doors: MainChatDoors
+    @State private var browserSignIn: PendingApproval?
+
+    var body: some View {
+        MainChat(model: model, chat: chat, actions: model.actions, threadId: threadId, covered: false, doors: doors.insidePage, browserSignIn: $browserSignIn)
+    }
+}
+
 extension AppModel {
-    public func macDoors(threadId: String?, talk: @escaping (String) -> Void, openChat: @escaping () -> Void, opening: HerOpening? = nil) -> HerDoors {
+    public func macDoors(threadId: String?, talk: @escaping (String) -> Void, openChat: @escaping () -> Void, opening: HerOpening? = nil, chatDoors: MacChatDoors) -> HerDoors {
         HerDoors(
             actions: actions,
             talk: talk,
@@ -65,30 +83,32 @@ extension AppModel {
             removedThisDevice: { [self] in removedThisDevice() },
             unsentMessages: { [self] in unsentMessages },
             opening: opening,
-            tasks: macTasks(threadId: threadId),
-            projectLinks: macProjectLinks(threadId: threadId, openChat: openChat),
+            work: macWork(threadId: threadId, openChat: openChat),
+            projectLinks: macProjectLinks(threadId: threadId, doors: chatDoors.chat, openChat: openChat),
             messageOpener: { [weak chat] threadId, messageId in
                 guard let chat, chat.canReveal(messageId: messageId, in: threadId) else { return nil }
                 return {
                     chat.reveal(messageId: messageId, in: threadId)
                     openChat()
                 }
-            }
+            },
+            openApprovals: chatDoors.chat.approvals
         )
     }
 
-    private func macProjectLinks(threadId: String?, openChat: @escaping () -> Void) -> ProjectLinks? {
+    private func macProjectLinks(threadId: String?, doors: MainChatDoors, openChat: @escaping () -> Void) -> ProjectLinks? {
         guard let chat, let threadId else { return nil }
-        return .inChat(chat, threadId: threadId, leave: openChat)
+        return .inChat(
+            chat,
+            threadId: threadId,
+            page: { [self] in AnyView(ProjectTalkPane(model: self, chat: chat, threadId: $0, doors: doors).insidePage($1, openMain: openChat)) },
+            leave: openChat
+        )
     }
 
-    private func macTasks(threadId: String?) -> (() -> AnyView)? {
+    private func macWork(threadId: String?, openChat: @escaping () -> Void) -> HerWork? {
         guard let chat, let threadId else { return nil }
-        let stopper = BackgroundWorkStopper(api: api, confirmKey: confirmKey)
-        let stop: @MainActor @Sendable (String, String?) async throws -> Void = { threadId, matter in
-            try await stopper.stop(threadId: threadId, matter: matter)
-        }
-        return { AnyView(MacTasksPage(store: chat, threadId: threadId).environment(\.chatStopBackground, stop)) }
+        return .inChat(chat, threadId: threadId, close: openChat)
     }
 }
 
@@ -98,6 +118,7 @@ public struct HerSectionPane: View {
     private let workspace: HerWorkspace
     private let doors: HerDoors
     private let openChat: () -> Void
+    @State private var browserSignIn: PendingApproval?
 
     public init(model: AppModel, section: HerSection, workspace: HerWorkspace, doors: HerDoors, openChat: @escaping () -> Void) {
         self.model = model
@@ -109,6 +130,8 @@ public struct HerSectionPane: View {
 
     public var body: some View {
         HerSectionView(section: section, workspace: workspace, doors: doors)
+            .modifier(ActsOnWork(model: model, actions: model.actions, browserSignIn: $browserSignIn))
+            .modifier(BrowserSignInPresentation(model: model.actions, approval: $browserSignIn))
             .environment(\.findsFileInChat) { [weak chat = model.chat, openChat] file in
                 guard let chat, let messageId = chat.messageId(showingFile: file.fileId, in: file.threadId) else { return nil }
                 return {

@@ -8,7 +8,7 @@ import SwiftUI
 import Testing
 
 @MainActor
-@Suite(.serialized) struct MacChatUseTests {
+@Suite(.serialized, .timeLimit(.minutes(2))) struct MacChatUseTests {
     private static let threadId = DemoChatFixtures.osakaThreadId
     private static let middle = NSPoint(x: DesignTokens.Mac.windowWidth * 0.6, y: DesignTokens.Mac.windowHeight * 0.5)
     private static let copyColumns = MacScreen.chatColumns([0.034]) + MacScreen.chatColumns(
@@ -81,7 +81,7 @@ import Testing
         let taken = try await screen.wait { screen.drop([file], at: Self.middle) }
         if !taken { screen.describe() }
         try #require(taken, "the chat took no file")
-        let attached = try await screen.wait(seconds: 10) { !draft.attachments.isEmpty }
+        let attached = try await screen.wait { !draft.attachments.isEmpty }
         try #require(attached, "the dropped file did not become an attachment")
         #expect(draft.attachments.map(\.name) == ["quote.txt"])
     }

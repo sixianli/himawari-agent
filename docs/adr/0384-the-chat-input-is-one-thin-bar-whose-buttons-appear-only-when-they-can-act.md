@@ -6,7 +6,6 @@ approved_version: "45f88cdc36f0"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrSYj9rtkdHhrffTo7b1ZB3a"
 approved_at: "2026-12-22T05:27:42Z"
 approved_choice: "同意，照第 1 版改"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -58,10 +57,10 @@ Andy 2026-12-22 14:27 JST 已在语音里同意（原话：“输入框那个设
 1. 三个按钮用的是同一种系统大号圆钮：`clients/apple/Sources/HimawariChat/ChatInputBar.swift` 第 141 行，原文是 `button.buttonStyle(.bordered).foregroundStyle(Color.hmText)`，第 135 行是 `.controlSize(.large)`。
 2. 写了字以后麦克风还在：同一文件第 60 行，原文是 `if voice, trailing != .stopAndSend`。
 3. 输入框下面固定留 30 点，键盘弹出时也留：`clients/apple/Sources/HimawariDesign/Generated/DesignTokens.swift` 第 86 行，原文是 `composerBottom: CGFloat = 30`。
-4. 引用条和附件各自是输入框上面单独的一块玻璃：`ReplyQuote.swift` 的 `ReplyComposerBar` 和 `AttachSheet.swift` 的 `AttachmentChips`。
+4. 改之前，引用条和附件各自是输入框上面单独的一块玻璃：`ReplyQuote.swift` 里的引用条和 `AttachSheet.swift` 里的附件条。
 5. 按 Andy 2026-12-22 12:41 JST 的截图量：输入框高 68 点，圆钮直径 52 点，下面空 30 点，一共占 98 点；能放字的宽度约 173 点，17 点的字一行约 10 个。
 6. 苹果规范：按钮能点的范围至少 44×44 点，突出的按钮一屏一两个（<https://developer.apple.com/design/human-interface-guidelines/buttons>）。
-7. [ADR 0352](0352-apple-apps-drop-the-gold-accent-and-use-system-controls.md) 决定第 7 条：“输入条右边只有一个圆钮，按状态换图标：空的时候是麦克风，有字是发送”。后来为了打字时不丢停止钮，回答期间改成停止和发送并排（`ComposerTrailingTests`），这一点保留。
+7. [ADR 0352](0352-apple-apps-drop-the-gold-accent-and-use-system-controls.md) 决定第 7 条：“输入条右边只有一个圆钮，按状态换图标：空的时候是麦克风，有字是发送”。后来为了打字时不丢停止钮，回答期间改成停止和发送并排，这一点保留。
 8. [ADR 0365](0365-talk-with-himawari-in-full-duplex-voice-through-an-open-voice-front.md) 决定第 3 条：“输入条没打字时，右边是声波圆钮，点一下就开始说”。
 
 <a id="root-cause"></a>
@@ -99,7 +98,7 @@ Andy 2026-12-22 14:27 JST 已在语音里同意（原话：“输入框那个设
 | 6 | 已做 | `clients/apple/App/UITests/ChatInputLayoutTests.swift`「testDictationCanBeDiscardedOrStoppedToEdit」；`clients/apple/Tests/HimawariChatTests/ComposerButtonsTests.swift`「dictatingOffersDiscardFinishAndSendAndHidesTheRest」；`clients/apple/Tests/HimawariCoreTests/DictationDraftTests.swift`「discardingBringsBackWhatWasTypedBeforeAndDropsLateWords」 | |
 | 7 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot」；`clients/apple/App/UITests/EndToEndTests.swift`「testAMessageWrittenOfflineIsSentOnceTheServerIsBack」 | |
 | 8 | 已做 | `clients/apple/Tests/HimawariChatTests/ComposerButtonsTests.swift`「largerTextGrowsTheButtonsUpToTheirLimitAndTheyNeverShrinkBelowTheTouchSize」；`clients/apple/App/UITests/ChatInputLayoutTests.swift`「testAtTheLargestTextSizeTheWordsSitAboveTheButtons」 | |
-| 9 | 没做 | 语音没接通前不出现，已经照做。差：接通以后的声波圆钮，随 [PR 1564](https://github.com/sixianli/himawari-agent/pull/1564) 做 | 2027-01-05 |
+| 9 | 已做 | `clients/apple/App/UITests/VoiceCallTests.swift`「testTheWaveIsOnlyThereWhenTheServerOffersCallsAndSendTakesItsPlaceOnceSomethingIsWritten」 | |
 | 10 | 已做 | `clients/apple/App/UITests/ChatInputLayoutTests.swift`「testTheQuoteAndTheAttachmentsSitInsideTheInputBar」；`clients/apple/App/UITests/ChatComposerTests.swift`「testTypingBringsUpTheSendButton」；`clients/apple/Tests/HimawariChatTests/ComposerButtonsTests.swift`「theMicrophoneIsThereOnlyWhileThereIsNothingToSend」 | |
 
 <a id="options"></a>

@@ -5,14 +5,15 @@ import SwiftUI
 
 public enum HerSection: String, CaseIterable, Hashable, Sendable {
     case approvals
+    case timers
+    case tasks
+    case doneActions
+    case owed
+    case soul
     case memory
     case skills
     case files
     case projects
-    case tasks
-    case doneActions
-    case owed
-    case timers
     case mailbox
     case developer
 
@@ -33,20 +34,28 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
     var entry: HerEntry? {
         switch self {
         case .approvals: nil
+        case .timers: .timers
+        case .tasks: .tasks
+        case .doneActions: .doneActions
+        case .owed: .owed
+        case .soul: .soul
         case .memory: .memory
         case .skills: .skills
         case .files: .files
         case .projects: .projects
-        case .tasks: .tasks
-        case .doneActions: .doneActions
-        case .owed: .owed
-        case .timers: .timers
         case .mailbox: .mailbox
         case .developer: .developer
         }
     }
 
-    public var title: String { entry?.title ?? L.text("approval.title") }
+    public var title: String {
+        switch self {
+        case .approvals: L.text("approval.title")
+        case .tasks: M.tasksTitle
+        default: entry?.title ?? ""
+        }
+    }
+
     public var icon: IconName { entry?.icon ?? .hourglass }
 }
 
@@ -122,8 +131,10 @@ public struct HerSectionView: View {
             if let actions = doors.actions {
                 MacApprovalsPage(model: actions, openChat: doors.openChat)
             }
+        case .soul:
+            MacSoulPage(store: workspace.soul, openApprovals: doors.openApprovals)
         case .memory:
-            MacMemoryPage(store: workspace.memory, rulesShownElsewhere: workspace.rulesShownInNotifications, opening: doors.opening?.memoryOpening, talk: doors.talk)
+            MacMemoryPage(store: workspace.memory, opening: doors.opening?.memoryOpening)
         case .skills:
             MacSkillsPage(store: workspace.skills, connections: workspace.connections, opening: doors.opening, talk: doors.talk)
         case .files:
@@ -131,7 +142,7 @@ public struct HerSectionView: View {
         case .projects:
             MacProjectsPage(store: workspace.projects, links: doors.projectLinks, opening: doors.opening)
         case .tasks:
-            doors.tasks?()
+            doors.work?.rounds()
         case .doneActions:
             MacDoneActionsPage(store: workspace.doneActions, files: workspace.files)
         case .owed:

@@ -2,7 +2,9 @@ import {
   stepTextOnOwnerMac,
   type ThreadExecutionRecord,
   type ThreadRoundProgress,
+  unnamedStepText,
 } from "@himawari-agent/gateway-contracts";
+import { JOB_STEP_ANSWERING, JOB_STEP_THINKING } from "@himawari-agent/prompt-catalog";
 import type { RoundFacts, ThreadRunSummaryRecord } from "../ports/threads.js";
 import {
   isToolPlaceEvent,
@@ -74,7 +76,7 @@ function stepText(
   records: readonly ThreadExecutionRecord[],
   answerLocale: string,
 ): string {
-  const own = step.text || step.name;
+  const own = step.text || unnamedStepText(answerLocale);
   const about = records.filter(({ itemId, kind }) => itemId === step.itemId && kind === "status");
   const place = about.findLast(({ name }) => isToolPlaceEvent(name));
   if (place?.name !== OWNER_MAC_PLACE_RECORD_NAME) return own;
@@ -117,6 +119,21 @@ function doing(
   };
 }
 
+export function recentSteps(
+  facts: RoundFacts,
+  records: readonly ThreadExecutionRecord[],
+  answerLocale: string,
+): readonly string[] {
+  const now = doing(facts, records, answerLocale);
+  const taken = steps([...records].sort((one, other) => one.sequence - other.sequence)).map(
+    (step) => stepText(step, records, answerLocale),
+  );
+  if (now.activity === "step") return taken;
+  return [...taken, (now.activity === "answering" ? JOB_STEP_ANSWERING : JOB_STEP_THINKING).text];
+}
+
+const CHANGES_A_JOB: ReadonlySet<string | undefined> = new Set(["this_job", "job_done"]);
+
 type RoundRun = Pick<ThreadRunSummaryRecord, "status" | "background">;
 
 function lineKind({ status, background }: RoundRun, facts: RoundFacts): Line["kind"] {
@@ -124,7 +141,7 @@ function lineKind({ status, background }: RoundRun, facts: RoundFacts): Line["ki
     case "completed":
       return "done";
     case "cancelled":
-      return "stopped";
+      return CHANGES_A_JOB.has(facts.receipt?.meant) ? "done" : "stopped";
     case "failed":
     case "reconciling_external_result":
       return "failed";
@@ -148,6 +165,26 @@ function failure(run: RoundRun, records: readonly ThreadExecutionRecord[]): Line
     reasonCode: failures.at(-1)?.text || FAILURE_UNKNOWN,
     triedAgain: failures.length > 1,
   };
+}
+
+const JOB_GAVE_UP: ReadonlySet<RoundRun["status"]> = new Set(["failed", "cancelled"]);
+const ANSWERED: ReadonlySet<RoundRun["status"]> = new Set(["completed", "failed", "cancelled"]);
+
+function receipt(run: RoundRun, { receipt: words }: RoundFacts): ThreadRoundProgress["receipt"] {
+  if (!words) return null;
+  const { meant, jobRunId, jobMessageId, jobStatus, heldAt, heardAt } = words;
+  const told = (kind: NonNullable<ThreadRoundProgress["receipt"]>["kind"]) => ({
+    kind,
+    jobRunId,
+    jobMessageId,
+    heardAt,
+  });
+  if (meant === "not_sure") return ANSWERED.has(run.status) ? told("separate") : null;
+  if (meant === "something_else") return told("separate");
+  if (heardAt !== null) return told("joined");
+  if (meant === "job_done") return told("job_done");
+  if (JOB_GAVE_UP.has(jobStatus)) return null;
+  return told(heldAt === null ? "sending" : "waiting_for_step");
 }
 
 export function roundNeedsRecords(run: RoundRun, facts: RoundFacts): boolean {
@@ -174,5 +211,6 @@ export function roundProgress(
         : kind === "failed"
           ? failure(run, records)
           : { kind },
+    receipt: receipt(run, facts),
   };
 }

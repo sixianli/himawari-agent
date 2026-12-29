@@ -88,13 +88,7 @@ struct MacMainView: View {
             MainChatPane(
                 model: main.app,
                 chat: chat,
-                openApprovals: { main.openApprovals() },
-                openMemoryBatch: { main.openMemoryBatch($0) },
-                openModels: { main.openModels() },
-                openSkill: { main.openSkill($0) },
-                openDoneActions: { main.openDoneActions() },
-                openOwed: { main.openOwed($0) },
-                openProject: { main.openProject($0) },
+                doors: main.chatDoors,
                 projects: main.workspace?.projects,
                 foundThread: { main.foundThread($0) }
             )

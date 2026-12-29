@@ -1,5 +1,6 @@
 import { fixedPrompt, slot, templatePrompt, text } from "./entry.js";
 
+const REVIEWS = "apps/agent-service/src/production-reviews.ts";
 const OWED = "apps/agent-service/src/production-owed.ts";
 const RUNTIME_TOOLS = "apps/agent-service/src/production-runtime-tools.ts";
 
@@ -65,7 +66,7 @@ export const TOOL_RESULT_OWED_NOT_OFFERED = fixedPrompt({
   usedBy: [RUNTIME_TOOLS],
   layer: "tools",
   output: "free-text",
-  text: "没有发出：这次是因为多了新本事叫醒你的，只有要问用户某件欠着的事还要不要时才开口。先用 reply_options_create 给每件能办的事做一个选项，在选项的 owed 里写明是哪件、靠哪样本事，成功后再发这条消息；没有真能办的就不发。",
+  text: "没有发出：这次是因为多了新本事叫醒你的，只有要问用户某件欠着的事还要不要时才开口。先用 reply_options_create 给能办的事各做一个选项（一次最多 3 件，其余下次再问），在选项的 owed 里写明是哪件、靠哪样本事，成功后再发这条消息；没有真能办的就不发。",
 });
 
 export const OWED_BOARD_HEADER = fixedPrompt({
@@ -194,7 +195,7 @@ export const OWED_ABILITY_EVENT = templatePrompt({
     text("\n欠着的事：\n"),
     slot("things"),
     text(
-      "\n逐件想：靠新多出来的这几样，现在真的能办成了吗？和哪件都不相干就不出声，最后写一句为什么。看着能办的，先用工具确认真的通了（应用连上了、读得到要的内容、有权限），没真通就别开口，这件接着欠着。真能办的合成一条消息问用户：先用 reply_options_create 给每件做一个选项，选项写要做的事，owed 填这件的编号和靠哪样本事；再用 user_notify 说清用户什么时候要过什么、现在靠什么能办。先把不用用户点头的准备做好再问。早就过时的不来问，用 owed_update 标 outdated 并写明原因。用户点了要，花钱、发给别人（包括打电话问店家）、删外面的东西也照常先走批准。",
+      "\n逐件想：靠新多出来的这几样，现在真的能办成了吗？和哪件都不相干就不出声，最后写一句为什么。看着能办的，先用工具确认真的通了（应用连上了、读得到要的内容、有权限），没真通就别开口，这件接着欠着。真能办的合成一条消息问用户：先用 reply_options_create 给每件做一个选项，一次最多问 3 件，超过就先问最要紧的，其余接着欠、下次再问；选项写要做的事，owed 填这件的编号和靠哪样本事；再用 user_notify 说清用户什么时候要过什么、现在靠什么能办。先把不用用户点头的准备做好再问。早就过时的不来问，用 owed_update 标 outdated 并写明原因。用户点了要，花钱、发给别人（包括打电话问店家）、删外面的东西也照常先走批准。",
     ),
   ],
 });
@@ -290,8 +291,8 @@ export const OWED_REVIEW_UNSETTLED = templatePrompt({
 
 export const OWED_REVIEW_UNSETTLED_NONE = fixedPrompt({
   id: "owed.review.unsettled.none",
-  purpose: "上面那句里，这一轮一个工具都没做成时填的说法",
-  usedBy: [OWED],
+  purpose: "回顾结束前核对时，这一轮一个工具都没做成时填的说法",
+  usedBy: [REVIEWS],
   layer: "last-user-message",
   output: "free-text",
   text: "一步也没有",

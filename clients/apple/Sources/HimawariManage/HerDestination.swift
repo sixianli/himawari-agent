@@ -39,13 +39,10 @@ struct HerDestination: View {
             }
         case .yourData:
             YourDataPage(openDeletion: doors.openDeletion)
+        case .soul, .soulVersions, .soulVersion:
+            SoulPages(store: workspace.soul, page: page) { path.leave(page) }
         case .memory:
-            MemoryRootView(
-                store: workspace.memory,
-                opening: doors.opening?.memoryOpening,
-                rulesShownElsewhere: workspace.rulesShownInNotifications,
-                talk: doors.talk
-            )
+            MemoryRootView(store: workspace.memory, opening: doors.opening?.memoryOpening)
         case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork, .skillImport, .skillImportSkill, .skillImportFile, .skillPackage:
             SkillPages(store: workspace.skills, page: page, talk: doors.talk, open: { path.append($0) }) { path.leave(page) }
         case .notifications:
@@ -131,6 +128,8 @@ struct HerDestination: View {
             ServerStatusPage(store: workspace.serverStatus, opensMemoryBackground: true) { path.leave(page) }
         case .memoryBackground:
             MemoryBackgroundPage(store: workspace.serverStatus) { path.leave(page) }
+        case .memoryTidyUps:
+            MemoryTidyUpsPage(store: workspace.memory)
         case .exportData:
             DataExportPage(store: workspace.dataExport)
         case .importData:
@@ -148,9 +147,11 @@ struct HerDestination: View {
         case .projects:
             ProjectsPage(store: workspace.projects)
         case .project(let projectId):
-            ProjectDetailPage(store: workspace.projects, projectId: projectId, links: doors.projectLinks)
+            ProjectHomePage(store: workspace.projects, projectId: projectId, links: doors.projectLinks)
+        case .projectLine(let place):
+            ProjectMentionedLinePage(store: workspace.projects, place: place, links: doors.projectLinks)
         case .tasks:
-            doors.tasks?()
+            doors.work?.rounds()
         case .name:
             NamePage(store: workspace.personal) { path.leave(page) }
         case .model:

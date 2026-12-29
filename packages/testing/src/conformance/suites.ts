@@ -1,20 +1,10 @@
 import type {
   AgentRuntimePort,
   ApprovalRequest,
-  AttentionDecision,
-  AttentionPort,
-  AttentionStatePort,
   AuditLedgerPort,
   AuthorityLeasePort,
   AuthorizationStorePort,
-  CapabilityDescriptor,
-  CapabilityExecutionHandleStorePort,
-  CapabilityInvocationEvent,
-  CapabilityPort,
-  CapabilityRegistryStorePort,
   ClockPort,
-  DeliveryAttemptResult,
-  DeliveryPort,
   GrantRecord,
   IdGeneratorPort,
   JsonObject,
@@ -25,7 +15,6 @@ import type {
   PayloadStorePort,
   ProductStateRepositoryPort,
   ReliableEventPort,
-  ReliableEventSinkPort,
   RuntimeEvent,
   RuntimeToolDescriptor,
   RuntimeToolExecutionResult,
@@ -35,8 +24,6 @@ import type {
   StateStorePort,
   TraceEvent,
   TraceStorePort,
-  WorkerRunEvent,
-  WorkerRunPort,
 } from "@himawari-agent/application";
 import {
   ApplicationPortError,
@@ -302,38 +289,6 @@ export function productStateRepositoryPortConformance(
           );
         },
       );
-    });
-  });
-}
-
-export function reliableEventSinkPortConformance(
-  harness: PortConformanceHarness<ReliableEventSinkPort>,
-): void {
-  describe("ReliableEventSinkPort conformance", () => {
-    it("deduplicates redelivery by event identity", async () => {
-      await withPort(harness, async (port) => {
-        const event = {
-          id: "event-sink-conformance-01",
-          idempotencyKey: createIdempotencyKey("event-sink-command-01"),
-          topic: "run.accepted",
-          payloadRef: "payload-event-sink-conformance-01",
-          occurredAt: T0,
-          publishedAt: null,
-        } as const;
-
-        await expect(port.publish(event)).resolves.toEqual({
-          eventId: event.id,
-          outcome: "published",
-        });
-        await expect(port.publish(event)).resolves.toEqual({
-          eventId: event.id,
-          outcome: "duplicate",
-        });
-        await expectPortError(
-          () => port.publish({ ...event, payloadRef: "payload-different" }),
-          PORT_ERROR_CODES.CONFLICT,
-        );
-      });
     });
   });
 }
@@ -843,8 +798,6 @@ export function agentRuntimePortConformance(
       modelRef: "model-primary",
       systemInstructionRef: "payload-system-01",
       contextEnvelopeRef: "payload-context-01",
-      workerResultRefs: [],
-      capabilityHandleRefs: ["capability-handle-01"],
       budget: { maxTurns: 3 },
       correlationId: "correlation-01",
       dataClassification: "private",
@@ -879,60 +832,6 @@ export function agentRuntimePortConformance(
   });
 }
 
-export interface WorkerRunPortFixture {
-  readonly events: readonly WorkerRunEvent[];
-}
-
-export function workerRunPortConformance(
-  harness: ConfiguredPortConformanceHarness<WorkerRunPort, WorkerRunPortFixture>,
-): void {
-  describe("WorkerRunPort conformance", () => {
-    const request = {
-      workerRunId: "worker-run-01",
-      idempotencyKey: "worker-command-01",
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      parentRunId: RUN_ID,
-      taskRef: "payload-worker-task-01",
-      selectedModelRef: "model-worker-fixture",
-      allowedModelRefs: ["model-worker-fixture"],
-      outputSchema: { type: "object" },
-      delegatedContextRefs: ["payload-worker-context-01"],
-      capabilityHandleRefs: ["capability-handle-01"],
-      secretRefs: [],
-      dataClassification: "private" as const,
-      budget: { maxDurationMs: 1_000, maxCostMicros: 10_000, maxProgressEvents: 2 },
-      deadlineAt: T2,
-    };
-
-    it("streams scoped progress and replays a duplicate command", async () => {
-      const events: readonly WorkerRunEvent[] = [
-        {
-          type: "worker.progress",
-          workerRunId: request.workerRunId,
-          sequence: 1,
-          payloadRef: "payload-worker-progress-01",
-          occurredAt: T0,
-        },
-        {
-          type: "worker.completed",
-          workerRunId: request.workerRunId,
-          resultRef: "payload-worker-result-01",
-          costMicros: 1_000,
-          durationMs: 500,
-          occurredAt: T1,
-        },
-      ];
-      await withConfiguredPort(harness, { events }, async (port) => {
-        expect(await collect(port.run(request))).toEqual(events);
-        expect(await collect(port.run(request))).toEqual(events);
-        await expect(port.cancel(request.workerRunId, "owner_requested")).resolves.toBeUndefined();
-        await expect(port.cancel(request.workerRunId, "owner_requested")).resolves.toBeUndefined();
-      });
-    });
-  });
-}
-
 export interface RuntimeToolPortFixture {
   readonly descriptors: readonly RuntimeToolDescriptor[];
   readonly execution: RuntimeToolExecutionResult;
@@ -942,10 +841,9 @@ export function runtimeToolPortConformance(
   harness: ConfiguredPortConformanceHarness<RuntimeToolPort, RuntimeToolPortFixture>,
 ): void {
   describe("RuntimeToolPort conformance", () => {
-    it("authorizes exact handles and deduplicates execution by Run and tool call", async () => {
+    it("authorizes listed tools and deduplicates execution by Run and tool call", async () => {
       const descriptor = {
         capabilityRef: "restaurant-search",
-        capabilityHandleRef: "capability-handle-01",
         name: "restaurant_search",
         description: "Search restaurants",
         parameters: { type: "object" },
@@ -958,178 +856,17 @@ export function runtimeToolPortConformance(
         modelContent: "One matching restaurant",
       };
       await withConfiguredPort(harness, { descriptors: [descriptor], execution }, async (port) => {
-        expect(await port.listAuthorized(RUN_ID, [descriptor.capabilityHandleRef])).toEqual([
-          descriptor,
-        ]);
+        expect(await port.listAuthorized(RUN_ID)).toEqual([descriptor]);
         const invocation = {
           runId: RUN_ID,
           toolCallId: "tool-call-01",
           capabilityRef: descriptor.capabilityRef,
-          capabilityHandleRef: descriptor.capabilityHandleRef,
           arguments: { query: "dinner" },
           dataClassification: "private" as const,
         };
         await expect(port.preflight(invocation)).resolves.toMatchObject({ allowed: true });
         expect(await port.execute(invocation)).toEqual(execution);
         expect(await port.execute(invocation)).toEqual(execution);
-      });
-    });
-  });
-}
-
-export interface CapabilityPortFixture {
-  readonly descriptors: readonly CapabilityDescriptor[];
-  readonly events: readonly CapabilityInvocationEvent[];
-}
-
-export function capabilityPortConformance(
-  harness: ConfiguredPortConformanceHarness<CapabilityPort, CapabilityPortFixture>,
-): void {
-  describe("CapabilityPort conformance", () => {
-    it("exposes governed descriptors and reference-only execution events", async () => {
-      const descriptor: CapabilityDescriptor = {
-        ref: "restaurant-search",
-        version: "1.0.0",
-        integrity: "sha256-fixture",
-        lifecycle: "active",
-        permissionRefs: ["permission-network-map"],
-        isolation: "worker",
-      };
-      const events: readonly CapabilityInvocationEvent[] = [
-        {
-          type: "capability.completed",
-          invocationId: "capability-call-01",
-          resultRef: "payload-capability-result-01",
-          occurredAt: T1,
-        },
-      ];
-      await withConfiguredPort(harness, { descriptors: [descriptor], events }, async (port) => {
-        expect(await port.list()).toEqual([descriptor]);
-        const observed = await collect(
-          port.invoke({
-            invocationId: "capability-call-01",
-            ownerId: OWNER_ID,
-            agentId: AGENT_ID,
-            runId: RUN_ID,
-            capabilityRef: descriptor.ref,
-            capabilityHandleRef: "capability-handle-01",
-            operation: "search",
-            inputRef: "payload-capability-input-01",
-            delegatedContextRefs: ["payload-capability-context-01"],
-            secretHandleRefs: ["secret-handle-01"],
-            dataClassification: "private",
-            resourceCeiling: null,
-          }),
-        );
-        expect(observed).toEqual(events);
-        expect(JSON.stringify(observed)).not.toContain("secretValue");
-        await expect(port.cancel("capability-call-01", "owner_requested")).resolves.toBeUndefined();
-        await expect(port.cancel("capability-call-01", "owner_requested")).resolves.toBeUndefined();
-      });
-    });
-  });
-}
-
-export function capabilityRegistryStorePortConformance(
-  harness: PortConformanceHarness<CapabilityRegistryStorePort & CapabilityExecutionHandleStorePort>,
-): void {
-  describe("CapabilityRegistryStorePort conformance", () => {
-    const declaration = {
-      ref: "restaurant-search",
-      displayName: "Restaurant Search",
-      version: "1.0.0",
-      source: { type: "builtin" as const, locator: "builtin:restaurant-search" },
-      integrity: `sha256:${"a".repeat(64)}`,
-      operations: ["search"],
-      permissionRefs: ["network:maps.test"],
-      isolation: "worker" as const,
-    };
-    const record = {
-      ref: declaration.ref,
-      revision: 1,
-      lifecycle: "discovered" as const,
-      declaration,
-      pendingDeclaration: null,
-      permissionExpansion: false,
-      runtimeQualification: null,
-      pendingUpdateAssessment: null,
-      rollbackDeclaration: null,
-      rollbackQualification: null,
-      lastVersionTransition: null,
-      approvalRefs: [],
-      discoveredAt: T0,
-      updatedAt: T0,
-    };
-
-    it("persists revision-checked lifecycle records", async () => {
-      await withPort(harness, async (port) => {
-        expect(await port.create(record)).toEqual(record);
-        const proposed = { ...record, revision: 2, lifecycle: "installation_proposed" as const };
-        expect(await port.save(proposed, 1)).toEqual(proposed);
-        await expectPortError(
-          () => port.save({ ...proposed, revision: 3 }, 1),
-          PORT_ERROR_CODES.CONFLICT,
-        );
-      });
-    });
-
-    it("keeps short-lived handles separate and makes revocation observable", async () => {
-      await withPort(harness, async (port) => {
-        await port.create(record);
-        const handle = {
-          ref: "capability-handle-conformance-01",
-          ownerId: OWNER_ID,
-          agentId: AGENT_ID,
-          runId: RUN_ID,
-          capabilityRef: declaration.ref,
-          capabilityVersion: declaration.version,
-          authorization: { type: "grant" as const, ref: "grant-conformance-01" },
-          operations: ["search"],
-          inputRefs: ["payload-input-01"],
-          delegatedContextRefs: ["payload-context-01"],
-          secretRefs: [],
-          maxDataClassification: "private" as const,
-          issuedAt: T0,
-          expiresAt: T2,
-          revokedAt: null,
-        };
-        await port.createExecutionHandle(handle);
-        expect(await port.getExecutionHandle(handle.ref)).toEqual(handle);
-        expect(await port.revokeExecutionHandle(handle.ref, T1)).toMatchObject({ revokedAt: T1 });
-      });
-    });
-
-    it("atomically switches version authority and revokes handles bound to the previous version", async () => {
-      await withPort(harness, async (port) => {
-        const active = { ...record, lifecycle: "active" as const };
-        await port.create(active);
-        const handle = {
-          ref: "capability-handle-version-switch-01",
-          ownerId: OWNER_ID,
-          agentId: AGENT_ID,
-          runId: RUN_ID,
-          capabilityRef: declaration.ref,
-          capabilityVersion: declaration.version,
-          authorization: { type: "grant" as const, ref: "grant-version-switch-01" },
-          operations: ["search"],
-          inputRefs: ["payload-input-01"],
-          delegatedContextRefs: [],
-          secretRefs: [],
-          maxDataClassification: "private" as const,
-          issuedAt: T0,
-          expiresAt: T2,
-          revokedAt: null,
-        };
-        await port.createExecutionHandle(handle);
-        expect(port.switchCapabilityVersion).toBeTypeOf("function");
-        const switched = {
-          ...active,
-          revision: 2,
-          declaration: { ...declaration, version: "1.1.0", integrity: `sha256:${"b".repeat(64)}` },
-          updatedAt: T1,
-        };
-        await expect(port.switchCapabilityVersion?.(switched, 1, T1)).resolves.toEqual(switched);
-        await expect(port.getExecutionHandle(handle.ref)).resolves.toMatchObject({ revokedAt: T1 });
       });
     });
   });
@@ -1262,201 +999,9 @@ export function schedulerPortConformance(harness: PortConformanceHarness<Schedul
   });
 }
 
-export interface AttentionPortFixture {
-  readonly decision: AttentionDecision;
-}
-
-export function attentionPortConformance(
-  harness: ConfiguredPortConformanceHarness<AttentionPort, AttentionPortFixture>,
-): void {
-  describe("AttentionPort conformance", () => {
-    it("returns a deterministic decision and binds INTERRUPT to explicit authorization", async () => {
-      const decision: AttentionDecision = {
-        candidateId: "attention-01",
-        level: "INTERRUPT",
-        reasonCode: "authorized_urgent_result",
-        interruptAuthorizationRef: "grant-interrupt-01",
-      };
-      await withConfiguredPort(harness, { decision }, async (port) => {
-        const candidate = {
-          id: "attention-01",
-          ownerId: OWNER_ID,
-          agentId: AGENT_ID,
-          runId: RUN_ID,
-          sessionId: SESSION_ID,
-          threadId: THREAD_ID,
-          resultRef: "payload-result-01",
-          dataClassification: "private" as const,
-          urgency: 100,
-          confidence: 95,
-          duplicateKey: "restaurant-alert-01",
-          generatedAt: T0,
-          deviceState: "available" as const,
-          interruptAuthorizationRef: "grant-interrupt-01",
-        };
-        expect(await port.evaluate(candidate)).toEqual(decision);
-        expect(await port.evaluate(candidate)).toEqual(decision);
-      });
-    });
-  });
-}
-
-export function attentionStatePortConformance(
-  harness: PortConformanceHarness<AttentionStatePort>,
-): void {
-  describe("AttentionStatePort conformance", () => {
-    const decision = {
-      candidateId: "attention-state-01",
-      level: "NOTIFY" as const,
-      reasonCode: "notifiable_result",
-      interruptAuthorizationRef: null,
-    };
-    const record = {
-      candidateId: decision.candidateId,
-      candidateFingerprint: "fingerprint-attention-state-01",
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      runId: RUN_ID,
-      duplicateKey: "restaurant-alert-state-01",
-      decision,
-      deliveryRequestId: "delivery-attention-state-01",
-      decidedAt: T0,
-    };
-    const delivery = {
-      id: "delivery-attention-state-01",
-      candidateId: decision.candidateId,
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      runId: RUN_ID,
-      resultRef: "payload-attention-state-01",
-      dataClassification: "private" as const,
-      level: "NOTIFY" as const,
-      status: "pending" as const,
-      assignedClientId: null,
-      attempts: 0,
-      acknowledgementRef: null,
-      lastErrorCode: null,
-      createdAt: T0,
-      updatedAt: T0,
-    };
-
-    it("commits a decision and delivery request under one policy revision", async () => {
-      await withPort(harness, async (port) => {
-        expect(await port.readPolicyState(OWNER_ID, AGENT_ID)).toEqual({
-          revision: 0,
-          decisions: [],
-        });
-        const committed = await port.commitDecision({
-          ownerId: OWNER_ID,
-          agentId: AGENT_ID,
-          expectedRevision: 0,
-          record,
-          delivery,
-        });
-        expect(committed).toMatchObject({
-          state: { revision: 1, decisions: [record] },
-          delivery: { ...delivery, revision: 1 },
-        });
-        await expectPortError(
-          () =>
-            port.commitDecision({
-              ownerId: OWNER_ID,
-              agentId: AGENT_ID,
-              expectedRevision: 0,
-              record: { ...record, candidateId: "attention-state-stale" },
-              delivery: null,
-            }),
-          PORT_ERROR_CODES.CONFLICT,
-        );
-      });
-    });
-
-    it("allows only one client claim and reopens unavailable delivery for retry", async () => {
-      await withPort(harness, async (port) => {
-        const committed = await port.commitDecision({
-          ownerId: OWNER_ID,
-          agentId: AGENT_ID,
-          expectedRevision: 0,
-          record,
-          delivery,
-        });
-        if (!committed.delivery) throw new Error("Expected Delivery Request");
-        const first = await port.claimDelivery(delivery.id, "client-a", T1);
-        expect(first).toMatchObject({ claimed: true, reasonCode: "CLAIMED" });
-        expect(await port.claimDelivery(delivery.id, "client-b", T1)).toMatchObject({
-          claimed: false,
-          reasonCode: "ALREADY_CLAIMED",
-        });
-        const pending = await port.settleDelivery({
-          requestId: delivery.id,
-          expectedRevision: first.request.revision,
-          clientId: "client-a",
-          outcome: "unavailable",
-          acknowledgementRef: null,
-          errorCode: "CLIENT_UNAVAILABLE",
-          settledAt: T1,
-        });
-        expect(pending).toMatchObject({ status: "pending", assignedClientId: null });
-        const retry = await port.claimDelivery(delivery.id, "client-b", T2);
-        const delivered = await port.settleDelivery({
-          requestId: delivery.id,
-          expectedRevision: retry.request.revision,
-          clientId: "client-b",
-          outcome: "delivered",
-          acknowledgementRef: "ack-client-b",
-          errorCode: null,
-          settledAt: T2,
-        });
-        expect(delivered).toMatchObject({
-          status: "delivered",
-          acknowledgementRef: "ack-client-b",
-        });
-        expect(await port.claimDelivery(delivery.id, "client-a", T2)).toMatchObject({
-          claimed: false,
-          reasonCode: "ALREADY_DELIVERED",
-        });
-      });
-    });
-  });
-}
-
-export interface DeliveryPortFixture {
-  readonly results: Readonly<Record<string, DeliveryAttemptResult>>;
-}
-
-export function deliveryPortConformance(
-  harness: ConfiguredPortConformanceHarness<DeliveryPort, DeliveryPortFixture>,
-): void {
-  describe("DeliveryPort conformance", () => {
-    it("returns deterministic client delivery acknowledgements", async () => {
-      const delivered: DeliveryAttemptResult = {
-        outcome: "delivered",
-        acknowledgementRef: "ack-client-a",
-        errorCode: null,
-      };
-      await withConfiguredPort(harness, { results: { "client-a": delivered } }, async (port) => {
-        const request = {
-          id: "delivery-port-01",
-          revision: 2,
-          candidateId: "candidate-delivery-port-01",
-          ownerId: OWNER_ID,
-          agentId: AGENT_ID,
-          runId: RUN_ID,
-          resultRef: "payload-delivery-port-01",
-          dataClassification: "private" as const,
-          level: "NOTIFY" as const,
-          status: "delivering" as const,
-          assignedClientId: "client-a",
-          attempts: 1,
-          acknowledgementRef: null,
-          lastErrorCode: null,
-          createdAt: T0,
-          updatedAt: T1,
-        };
-        expect(await port.deliver({ request, clientId: "client-a" })).toEqual(delivered);
-      });
-    });
-  });
+export interface AuthorityLeasePortHarness {
+  create(clock: ClockPort): AuthorityLeasePort | Promise<AuthorityLeasePort>;
+  dispose?(port: AuthorityLeasePort): void | Promise<void>;
 }
 
 class SuiteClock implements ClockPort {
@@ -1473,11 +1018,6 @@ class SuiteClock implements ClockPort {
   set(now: string): void {
     this.current = now;
   }
-}
-
-export interface AuthorityLeasePortHarness {
-  create(clock: ClockPort): AuthorityLeasePort | Promise<AuthorityLeasePort>;
-  dispose?(port: AuthorityLeasePort): void | Promise<void>;
 }
 
 export function authorityLeasePortConformance(harness: AuthorityLeasePortHarness): void {

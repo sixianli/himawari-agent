@@ -24,6 +24,21 @@ private final class CountedSound: VoiceCallSpeaker, @unchecked Sendable {
     var begun: Int { lock.withLock { replies } }
 }
 
+private final class StagedVoice: VoiceSpeech, @unchecked Sendable {
+    private let lock = NSLock()
+    private var said: [String] = []
+
+    var sentences: [String] { lock.withLock { said } }
+
+    func sound(saying sentence: String) -> AsyncStream<Data> {
+        lock.withLock { said.append(sentence) }
+        return AsyncStream { sounds in
+            sounds.yield(Data(count: 96 * 200))
+            sounds.finish()
+        }
+    }
+}
+
 private final class RecordedGear: VoiceCallGear, @unchecked Sendable {
     let captured: AsyncStream<VoiceCaptured>
     let news = AsyncStream<VoiceGearNews> { _ in }
@@ -39,6 +54,10 @@ private final class RecordedGear: VoiceCallGear, @unchecked Sendable {
     }
 
     var speaker: VoiceCallSpeaker { sound }
+    let voice = StagedVoice()
+    var speech: VoiceSpeech { voice }
+
+    func mayListen() async -> Bool { true }
 
     func open() async throws {
         let microphone = Task { [capture] in
@@ -63,6 +82,8 @@ private final class RecordedGear: VoiceCallGear, @unchecked Sendable {
     func say(_ piece: VoiceHeard) { capture.yield(.heard(piece)) }
     func mute(_ muted: Bool) {}
     func levels() -> [Double] { [] }
+
+    func finishWords() async {}
 
     func close() async {
         lock.withLock { microphone }?.cancel()
@@ -96,8 +117,13 @@ struct VoiceCallServerTests {
         }
     }
 
-    @Test func aWholeCall() async throws {
-        let control = Control(base: try #require(controlURL.flatMap(URL.init(string:))))
+    private struct Paired {
+        let api: DeviceAPI
+        let threadId: String
+        let said: [VoiceHeard]
+    }
+
+    private func pair(_ control: Control) async throws -> Paired {
         let deviceKey = try SoftwareKeySigner()
         let paired = try await control.call("pair", [
             "devicePublicKey": try deviceKey.publicKeySPKI().base64EncodedString(),
@@ -113,6 +139,34 @@ struct VoiceCallServerTests {
         let said = (paired["said"] as? [[String: Any]] ?? []).map { row in
             VoiceHeard(fromMs: row["from"] as? Int ?? 0, toMs: row["to"] as? Int ?? 0, text: row["text"] as? String ?? "", isFinal: true)
         }
+        return Paired(api: api, threadId: threadId, said: said)
+    }
+
+    @Test func aCallWithOnlyThePhonesVoice() async throws {
+        let control = Control(base: try #require(controlURL.flatMap(URL.init(string:))))
+        let paired = try await pair(control)
+        let api = paired.api
+        let gear = RecordedGear(said: [])
+        let conversation = VoiceConversation(
+            connect: { try await api.voiceCall(threadId: $0, callId: $1) },
+            usage: { try await api.voiceUsage() },
+            gear: { gear }
+        )
+        conversation.start(in: paired.threadId)
+        try await until("the reason there is no better voice") { conversation.voiceNote == .phone }
+        gear.say(try #require(paired.said.first))
+        try await until("the reply in the phone's voice") { gear.voice.sentences == ["在呢。", "你说。"] }
+        try await until("the reply on the screen") { conversation.captions.lines.contains { $0.role != .owner && $0.text == "在呢。你说。" } }
+        try await until("the reply to be over") { !conversation.speaking }
+        #expect(gear.sound.played == 2 * 96 * 200)
+        #expect(conversation.status(working: false, ownerAwaited: false) == .listening)
+        conversation.hangUp()
+    }
+
+    @Test func aWholeCall() async throws {
+        let control = Control(base: try #require(controlURL.flatMap(URL.init(string:))))
+        let paired = try await pair(control)
+        let (api, threadId, said) = (paired.api, paired.threadId, paired.said)
         let words = try #require(said.first?.text)
         let gear = RecordedGear(said: said)
         var shown: Set<String> = []
@@ -125,7 +179,7 @@ struct VoiceCallServerTests {
         conversation.isShown = { shown.contains($0) }
 
         conversation.start(in: threadId)
-        #expect(conversation.status(working: false, ownerAwaited: false) == .connecting)
+        #expect(conversation.status(working: false, ownerAwaited: false) == .opening)
         try await until("the call to be live") { conversation.connection == .live }
         try await until("the owner's words on the screen") { conversation.captions.lines.contains { $0.role == .owner && $0.text == words } }
         try await until("the front's voice") { gear.sound.played > 0 }

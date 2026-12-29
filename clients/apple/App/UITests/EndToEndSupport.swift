@@ -137,6 +137,25 @@ struct EndToEndBackend: Sendable {
         return try JSONDecoder().decode(Seeded.self, from: data).messages
     }
 
+    func seedEarlierConversation(_ lines: [String], daysAgo: Int) async throws -> Int {
+        struct Indexed: Decodable { let indexed: Int }
+        var request = URLRequest(url: control.appendingPathComponent("earlier"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 120
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["lines": lines, "daysAgo": daysAgo])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(Indexed.self, from: data).indexed
+    }
+
+    func attachedEarlierConversations() async throws -> [String] {
+        struct Attached: Decodable { let texts: [String] }
+        let attached: Attached = try await call("GET", "attached")
+        return attached.texts
+    }
+
     func approvals() async throws -> [Approval] {
         struct Listed: Decodable { let approvals: [Approval] }
         let listed: Listed = try await call("GET", "approvals")
@@ -354,6 +373,15 @@ extension XCUIApplication {
         buttons["chat.send"].firstMatch
     }
 
+    func openAllTasks() {
+        let door = buttons["chat.tasks"].firstMatch
+        XCTAssertTrue(door.waitForExistence(timeout: 10), "the chat has no tasks button")
+        door.tap()
+        let all = collectionViews.buttons[AppStrings.text("tasks.title")].firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 10), "the tasks page has no row for every task")
+        all.tap()
+    }
+
     var himawariPageList: XCUIElement {
         collectionViews.containing(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("settingsTitle"))).firstMatch
     }
@@ -412,5 +440,36 @@ extension XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+@MainActor
+extension XCUIApplication {
+    func signInIfNeeded(backend: EndToEndBackend, origin: String) async throws {
+        let server = buttons[AppStrings.text("signIn.server.title")].firstMatch
+        let ready = waitFor(90) { composer.exists || server.exists }
+        XCTAssertTrue(ready, "the app showed neither the chat nor the welcome page")
+        if composer.exists { return }
+        server.tap()
+        let address = textFields[AppStrings.text("signIn.server.title")].firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout: 10), "the server sheet has no address field")
+        address.tap()
+        let typed = (address.value as? String) ?? ""
+        address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count + 8))
+        address.typeText(origin)
+        let sheet = navigationBars[AppStrings.text("signIn.server.title")].firstMatch
+        sheet.buttons[AppStrings.text("signIn.done")].firstMatch.tap()
+        let firstTime = buttons[AppStrings.text("signIn.firstTime")].firstMatch
+        XCTAssertTrue(waitFor(20) { !sheet.exists && firstTime.isHittable }, "the server sheet did not accept the test server")
+        firstTime.tap()
+        let field = textFields[AppStrings.text("signIn.code.title")].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the setup code page has no code field")
+        let code = try await backend.setupCode()
+        field.tap()
+        field.typeText(code)
+        let next = navigationBars[AppStrings.text("signIn.code.title")].buttons[AppStrings.text("signIn.code.continue")].firstMatch
+        XCTAssertTrue(waitFor(10) { next.isEnabled }, "continue stayed grey after typing the setup code")
+        next.tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 60), "signing in with the setup code and a passkey did not reach the chat")
     }
 }

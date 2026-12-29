@@ -35,7 +35,7 @@ struct WhyPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: DesignTokens.Chat.answerBlockGap * 2) {
+            VStack(alignment: .leading, spacing: DesignTokens.Chat.cardGroupGap * 2) {
                 if let explanation {
                     explanation
                         .environment(\.collapseExplanation, close)
@@ -45,7 +45,7 @@ struct WhyPage: View {
                 }
             }
             .padding(.horizontal, DesignTokens.Size.pagePaddingX)
-            .padding(.bottom, DesignTokens.Chat.answerBlockGap * 2)
+            .padding(.bottom, DesignTokens.Chat.cardGroupGap * 2)
         }
         .background(Color.hmBackground)
         .notedTitle(L.text("chat.menu.why"))

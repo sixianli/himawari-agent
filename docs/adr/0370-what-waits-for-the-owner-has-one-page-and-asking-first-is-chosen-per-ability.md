@@ -118,7 +118,7 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 | 9 | 已做 | `test/integration/device-action-approval.test.ts`「[ADR 0370] doing it directly still asks after outside content, for a delete, for sending to people and for owner presence」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testDeletingCalendarEventsCanNeverBeDoneWithoutAsking」 | |
 | 10 | 已做 | `test/integration/device-action-approval.test.ts`「[ADR 0370] saying from now on on a card answers for the whole ability, and setting it back to ask first takes that back」；`test/integration/device-action-approval.test.ts`「[ADR 0370] a few days on a card counts for the ability until it ends」 | |
 | 11 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[ADR-0370] the rule command no longer takes the per-rule ask-every-time switch」；`test/integration/tool-action-registry.test.ts`「[ADR-0370] a new revision of a built-in rule renews its standing authorization, and an off switch left by the deleted per-rule switches no longer asks」 | |
-| 12 | 没做 | 照原文先不放：删除刹车的卡片和 Mac 上的助手程序一起做，现在没有东西能触发它。到期时重新看助手程序有没有排上 | 2027-01-05 |
+| 12 | 没做 | 照原文先不放：删除刹车的卡片和助手程序一起做，现在没有东西能触发它。2026-12-28 核对：助手程序（装在 Andy 电脑上、把别的 agent 的记忆推过来的小程序）还没排，要用 Mac；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
 
 <a id="options"></a>
 

@@ -44,7 +44,7 @@ private final class AnswerRecordingServer: HTTPExchange, @unchecked Sendable {
 }
 
 @MainActor
-@Suite(.serialized) struct MacChatApprovalTests {
+@Suite(.serialized, .timeLimit(.minutes(2))) struct MacChatApprovalTests {
     private static let runId = DemoChatFixtures.opensSiteRunId
     private static let redInkOfAFewWords = 40
     private static let confirm: [CGFloat] = [0.06, 0.1]

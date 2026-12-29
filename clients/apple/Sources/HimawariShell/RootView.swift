@@ -114,10 +114,10 @@ struct MainShell: View {
     @State private var lookupAttempt = 0
     @Environment(\.scenePhase) private var scenePhase
     @State private var listening: ListeningController?
-    @State private var herOpen: Bool
+    @State private var herSheet: HerSheet?
     @State private var herListenOpen = false
-    @State private var herOpening: HerOpening?
     @State private var herVoiceprintOpen = false
+    @State private var browserSignIn: PendingApproval?
     #if os(iOS)
     @State private var dictation = ChatDictation()
     #endif
@@ -128,7 +128,7 @@ struct MainShell: View {
         actionsOverride = actions
         fixedThreadId = threadId
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
-        _herOpen = State(initialValue: herOpen)
+        _herSheet = State(initialValue: herOpen ? HerSheet(opening: nil) : nil)
     }
 
     private var actions: DeviceActionsModel? { actionsOverride ?? model.actions }
@@ -137,9 +137,9 @@ struct MainShell: View {
         Group {
             if let threadId = fixedThreadId ?? lookup.threadId {
                 #if os(iOS)
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, dictation: dictation)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, browserSignIn: $browserSignIn, dictation: dictation)
                 #else
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, browserSignIn: $browserSignIn)
                 #endif
             } else {
                 MainThreadConnecting()
@@ -157,13 +157,12 @@ struct MainShell: View {
                 ListenOverlay(controller: listening)
             }
         }
-        .sheet(isPresented: $herOpen) {
-            StableContent(key: herSheetKey) {
-                herPage
+        .sheet(item: $herSheet) { sheet in
+            StableContent(key: herSheetKey(sheet.opening)) {
+                herPage(sheet.opening)
                     .sheetHeights([.large])
                     .presentationDragIndicator(.visible)
             }
-            .equatable()
         }
         #if os(iOS)
         .hmCover(isPresented: Binding(get: { listening?.recordingKitOpen ?? false }, set: { listening?.recordingKitOpen = $0 })) {
@@ -183,13 +182,12 @@ struct MainShell: View {
         .onDisappear { NotificationRouter.shared.mainChatOnScreen = false }
         .onChange(of: herOpen) { _, open in NotificationRouter.shared.mainChatOnScreen = !open }
         .onChange(of: chat.revealRequest) { _, request in
-            if request != nil { herOpen = false }
+            if request != nil { herSheet = nil }
         }
         .onChange(of: NotificationRouter.shared.opening, initial: true) { _, asked in
             guard let asked else { return }
             NotificationRouter.shared.opening = nil
-            herOpening = asked
-            herOpen = true
+            herSheet = HerSheet(opening: asked)
         }
         .agentGrantPrompt(
             api: model.api,
@@ -211,34 +209,49 @@ struct MainShell: View {
 
     private var doors: MainChatDoors {
         MainChatDoors(
-            herPage: { herOpen = true },
+            herPage: {
+                herSheet = HerSheet(opening: nil)
+            },
+            tasks: { openHer(.tasks) },
             approvals: { openHer(.approvals(approvalId: nil)) },
             memoryBatch: { batchIds in openHer(.memoryBatch(batchIds)) },
             models: { openHer(.models) },
+            soul: { openHer(.soul) },
             skill: { name in openHer(.skill(name)) },
-            doneActions: { openHer(.doneActions) },
             owed: { itemIds in openHer(.owed(itemIds)) },
-            project: { projectId in openHer(.project(projectId)) }
+            project: { projectId in openHer(.project(projectId)) },
+            projectLine: { place in openHer(.projectLine(place)) }
         )
     }
 
     private func openHer(_ target: HerOpening.Target) {
-        herOpening = HerOpening(target)
-        herOpen = true
+        herSheet = HerSheet(opening: HerOpening(target))
     }
 
-    private var herSheetKey: HerSheetKey {
+    private var herOpen: Bool { herSheet != nil }
+
+    private func herSheetKey(_ opening: HerOpening?) -> HerSheetKey {
         HerSheetKey(
             listening: listening.map(ObjectIdentifier.init),
             actions: actions.map(ObjectIdentifier.init),
             senses: model.senses.map(ObjectIdentifier.init),
             passkeys: model.passkeyCeremony != nil,
-            opening: herOpening,
+            opening: opening,
             threadId: fixedThreadId ?? lookup.threadId
         )
     }
 
-    private var herPage: some View {
+    private func projectTalk(_ threadId: String, _ words: ProjectChatWords) -> some View {
+        #if os(iOS)
+        MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: false, doors: doors.insidePage, browserSignIn: $browserSignIn, dictation: dictation)
+            .insidePage(words) { herSheet = nil }
+        #else
+        MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: false, doors: doors.insidePage, browserSignIn: $browserSignIn)
+            .insidePage(words) { herSheet = nil }
+        #endif
+    }
+
+    private func herPage(_ opening: HerOpening?) -> some View {
         HerPage(
             api: model.api,
             confirmKey: model.confirmKey,
@@ -251,27 +264,24 @@ struct MainShell: View {
                 { (close: @escaping () -> Void) -> AnyView in AnyView(PerceptionDeletionView(model: PerceptionDeletionModel(senses: senses), close: close)) }
             },
             talk: { text in
-                herOpen = false
+                herSheet = nil
                 chat.drafts.add(text, to: fixedThreadId ?? lookup.threadId)
             },
-            close: { herOpen = false },
+            close: { herSheet = nil },
             removedThisDevice: {
-                herOpen = false
+                herSheet = nil
                 model.removedThisDevice()
             },
             unsentMessages: { model.unsentMessages },
             passkeyCeremony: model.passkeyCeremony,
-            opening: herOpening,
-            tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
+            opening: opening,
+            work: (fixedThreadId ?? lookup.threadId).map { threadId in HerWork.inChat(chat, threadId: threadId) { herSheet = nil } },
             projectLinks: (fixedThreadId ?? lookup.threadId).map { threadId in
-                ProjectLinks.inChat(chat, threadId: threadId) { herOpen = false }
+                ProjectLinks.inChat(chat, threadId: threadId, page: { AnyView(projectTalk($0, $1)) }) { herSheet = nil }
             },
-            doing: HerNow(
-                mood: { [chat, lookup, actions, fixedThreadId] in
-                    chat.herPageMood(in: fixedThreadId ?? lookup.threadId, ownerAwaited: (actions?.waitingCount ?? 0) > 0)
-                },
-                runningRounds: { [chat, lookup, fixedThreadId] in chat.runningRounds(in: fixedThreadId ?? lookup.threadId) }
-            ),
+            doing: HerNow { [chat, lookup, actions, fixedThreadId] in
+                chat.herPageMood(in: fixedThreadId ?? lookup.threadId, ownerAwaited: (actions?.waitingCount ?? 0) > 0)
+            },
             messageOpener: { [chat] threadId, messageId in
                 guard chat.canReveal(messageId: messageId, in: threadId) else { return nil }
                 return { chat.reveal(messageId: messageId, in: threadId) }
@@ -281,8 +291,10 @@ struct MainShell: View {
             guard let messageId = chat.messageId(showingFile: file.fileId, in: file.threadId) else { return nil }
             return { chat.reveal(messageId: messageId, in: file.threadId) }
         }
-        .onDisappear {
-            herOpening = nil
+        .modifier(ActsOnWork(model: model, actions: actions, browserSignIn: $browserSignIn))
+        .environment(\.openBrowserLive) { [chat] opening in
+            herSheet = nil
+            chat.showBrowser(opening)
         }
         .sheet(isPresented: $herListenOpen) {
             if let listening {
@@ -301,26 +313,48 @@ struct MainShell: View {
 
 extension ProjectLinks {
     @MainActor
-    static func inChat(_ chat: ChatStore, threadId: String, leave: @escaping () -> Void) -> ProjectLinks {
+    static func inChat(
+        _ chat: ChatStore,
+        threadId: String,
+        page: @escaping @MainActor (_ threadId: String, _ words: ProjectChatWords) -> AnyView,
+        leave: @escaping () -> Void
+    ) -> ProjectLinks {
         ProjectLinks(
             say: { words in
                 leave()
                 Task { await chat.send(words, in: threadId) }
             },
-            steps: { chat.backgroundWork?.subthread($0) == nil ? nil : AnyView(SubthreadPage(store: chat, subthreadId: $0)) }
+            steps: { chat.backgroundWork?.subthread($0) == nil ? nil : AnyView(SubthreadPage(store: chat, subthreadId: $0)) },
+            chat: page,
+            tell: { threadId, words in Task { await chat.send(words, in: threadId) } }
         )
     }
 }
 
 struct MainChatDoors {
     let herPage: (() -> Void)?
+    let tasks: (() -> Void)?
     let approvals: () -> Void
     let memoryBatch: @MainActor ([String]) -> Void
     let models: @MainActor () -> Void
+    let soul: (@MainActor @Sendable () -> Void)?
     let skill: @MainActor @Sendable (String) -> Void
-    let doneActions: @MainActor () -> Void
     let owed: @MainActor ([String]) -> Void
     let project: (@MainActor (String) -> Void)?
+    let projectLine: (@MainActor (ProjectLinePlace) -> Void)?
+
+    var insidePage: MainChatDoors {
+        MainChatDoors(herPage: nil, tasks: nil, approvals: approvals, memoryBatch: memoryBatch, models: models, soul: soul, skill: skill, owed: owed, project: nil, projectLine: nil)
+    }
+}
+
+extension View {
+    func insidePage(_ words: ProjectChatWords, openMain: @escaping @MainActor () -> Void) -> some View {
+        environment(\.chatInsidePage, true)
+            .environment(\.chatOpensMain, openMain)
+            .environment(\.chatPlaceholder, words.placeholder)
+            .environment(\.chatEmptyNote, words.emptyNote)
+    }
 }
 
 struct MainChat: View {
@@ -331,11 +365,11 @@ struct MainChat: View {
     let covered: Bool
     let doors: MainChatDoors
     var sharedProjects: ProjectsStore? = nil
+    @Binding var browserSignIn: PendingApproval?
     #if os(iOS)
     let dictation: ChatDictation
     #endif
     @Environment(\.stillFrames) private var stillFrames
-    @State fileprivate var browserSignIn: PendingApproval?
     @State private var files: OwnerFilesStore?
     @State private var doneActions: DoneActionsStore?
     @State private var launchAttachments: [ChatAttachment] = []
@@ -343,7 +377,7 @@ struct MainChat: View {
     @State private var projects: ProjectsStore?
 
     var body: some View {
-        ChatView(store: chat, threadId: threadId, openHerPage: doors.herPage, openApprovals: doors.approvals, explainSpoken: explainSpoken, fileChanges: files.map { ChatFileChangesLink.make(store: $0, doneActions: doneActions) })
+        ChatView(store: chat, threadId: threadId, openHerPage: doors.herPage, openTasks: doors.tasks, openApprovals: doors.approvals, explainSpoken: explainSpoken, fileChanges: files.map { ChatFileChangesLink.make(store: $0, doneActions: doneActions) })
             .task {
                 if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) }
                 if mailbox == nil { mailbox = MailboxStore(api: model.api, confirmKey: model.confirmKey) }
@@ -351,14 +385,26 @@ struct MainChat: View {
             }
             .task { if sharedProjects == nil, projects == nil { projects = ProjectsStore(api: model.api, confirmKey: model.confirmKey) } }
             .environment(\.stillFrames, covered || stillFrames)
-            .environment(\.chatStopRun, stopRun)
             .environment(\.chatTryAgain, tryAgain)
-            .environment(\.chatStopBackground, stopBackground)
+            .environment(\.chatPlaceWords, placeWords)
             .environment(\.chatChooseOption, chooseOption)
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
-            .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
-            .environment(\.chatApprovalCard, approvalCard)
+            .environment(\.chatAwaitingOwner, actions?.waitingCount ?? 0)
+            .modifier(ActsOnWork(model: model, actions: actions, browserSignIn: $browserSignIn))
             .environment(\.chatProjectCard, projectCard)
+            .transformEnvironment(\.underMessage) { under in if under == nil { under = underMessage } }
+            .transformEnvironment(\.linkMentions) { link in
+                if link == nil, let projects = shownProjects, doors.projectLine != nil { link = { projects.linkingMentions($0, $1) } }
+            }
+            .transformEnvironment(\.openMention) { open in
+                if open == nil, let openLine = doors.projectLine {
+                    open = { url in
+                        guard let place = ProjectLinePlace(url) else { return false }
+                        openLine(place)
+                        return true
+                    }
+                }
+            }
             .environment(\.heldFileStore, files)
             .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)
@@ -367,8 +413,9 @@ struct MainChat: View {
             .modifier(OpensLetters(mailbox: mailbox))
             .environment(\.chatOpensModels, doors.models)
             .environment(\.chatOpensSkill, doors.skill)
-            .environment(\.chatOpensDoneActions, doors.doneActions)
             .environment(\.chatOpensOwed, doors.owed)
+            .environment(\.chatOpensSoul, doors.soul)
+            .environment(\.chatUndoesSoul, undoSoul)
             .environment(\.chatAttachLimits, model.configuration?.attachments)
             .environment(\.chatStartsWithAttachments, launchAttachments)
             .task { launchAttachments = await E2EAttachment.launched() }
@@ -376,29 +423,33 @@ struct MainChat: View {
             .environment(\.chatVoice, dictation)
             .environment(\.chatCall, model.voiceCall)
             .modifier(E2EShareSheet())
+            #if DEBUG
+            .modifier(E2EPhotoSaves(model: model))
+            #endif
             #endif
             .modifier(BrowserSignInPresentation(model: actions, approval: $browserSignIn))
     }
+
+    private var shownProjects: ProjectsStore? { sharedProjects ?? projects }
 
     private var browserHandBack: BrowserHandBack? {
         guard let actions else { return nil }
         return { opening in await actions.handBack(opening) }
     }
 
-    private var approvalCard: (@MainActor (String, @escaping () -> Void, @escaping () -> Void) -> AnyView)? {
-        guard let actions else { return nil }
-        return { runId, openList, leavePage in
-            AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList) { approval in
-                leavePage()
-                browserSignIn = approval
-            })
+    private var projectCard: (@MainActor (String) -> AnyView)? {
+        guard let projects = shownProjects, let openProject = doors.project else { return nil }
+        return { [chat] projectId in
+            AnyView(ProjectChatCard(store: projects, projectId: projectId, progress: { chat.backgroundWork?.subthread($0) }, openPage: openProject))
         }
     }
 
-    private var projectCard: (@MainActor (String) -> AnyView)? {
-        guard let projects = sharedProjects ?? projects, let openProject = doors.project else { return nil }
-        return { [chat] projectId in
-            AnyView(ProjectChatCard(store: projects, projectId: projectId, progress: { chat.backgroundWork?.subthread($0) }, openPage: openProject))
+    private var underMessage: (@MainActor (String) -> AnyView)? {
+        guard let projects = shownProjects else { return nil }
+        return { [chat, threadId] messageId in
+            AnyView(ProjectSwapBack(store: projects, messageId: messageId) { words in
+                Task { await chat.send(words, in: threadId) }
+            })
         }
     }
 
@@ -410,9 +461,17 @@ struct MainChat: View {
         }
     }
 
-    private var stopRun: @MainActor @Sendable (String, ThreadRunSummary) async throws -> Void {
-        let stopper = ThreadRunStopper(api: model.api, confirmKey: model.confirmKey)
-        return { threadId, run in try await stopper.stop(threadId: threadId, run: run) }
+    private var undoSoul: @MainActor @Sendable (SoulNotice) async throws -> Void {
+        let undoer = SoulUndoer(api: model.api, confirmKey: model.confirmKey)
+        return { [chat, threadId] notice in
+            do {
+                try await undoer.undo(notice)
+            } catch {
+                await chat.load(threadId)
+                throw error
+            }
+            await chat.load(threadId)
+        }
     }
 
     private var tryAgain: @Sendable (String, String) async throws -> Void {
@@ -420,9 +479,9 @@ struct MainChat: View {
         return { threadId, runId in try await retrier.tryAgain(threadId: threadId, runId: runId) }
     }
 
-    private var stopBackground: @MainActor @Sendable (String, String?) async throws -> Void {
-        let stopper = BackgroundWorkStopper(api: model.api, confirmKey: model.confirmKey)
-        return { threadId, matter in try await stopper.stop(threadId: threadId, matter: matter) }
+    private var placeWords: PlaceWords {
+        let placer = ThreadWordsPlacer(api: model.api, confirmKey: model.confirmKey)
+        return { threadId, messageId, jobRunId in try await placer.place(threadId: threadId, messageId: messageId, jobRunId: jobRunId) }
     }
 
     private var chooseOption: @MainActor @Sendable (String, ThreadMessage, MessageOptions.Item) async throws -> Void {

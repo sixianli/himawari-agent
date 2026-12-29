@@ -1,3 +1,4 @@
+import HimawariCore
 import SwiftUI
 
 public struct GroupedPage<Content: View>: View {
@@ -12,13 +13,14 @@ public struct GroupedPage<Content: View>: View {
     }
 
     public var body: some View {
+        let _ = MainWork.shared.note("page-view")
         #if DEBUG
-        let _ = PageBuilds.add()
+        let _ = PageBuilds.add(title ?? "")
         #endif
         #if os(iOS)
         List { content }
             .listStyle(.insetGrouped)
-            .listSectionSpacing(closeSections ? .compact : .default)
+            .listSectionSpacing(closeSections ? .custom(PageLayout.closeSectionGap) : .default)
             .contentMargins(.top, PageLayout.firstGroupTop, for: .scrollContent)
             .pageBackground()
             .modifier(PageTitle(title: title))
@@ -36,8 +38,12 @@ public struct GroupedPage<Content: View>: View {
 @MainActor
 public enum PageBuilds {
     public private(set) static var total = 0
+    public private(set) static var byTitle: [String: Int] = [:]
 
-    static func add() { total += 1 }
+    static func add(_ title: String) {
+        total += 1
+        byTitle[title, default: 0] += 1
+    }
 }
 #endif
 
@@ -81,6 +87,10 @@ private struct PageTitle: ViewModifier {
 }
 
 extension View {
+    public func pageTitle(_ title: String) -> some View {
+        modifier(PageTitle(title: title))
+    }
+
     public func pageSearch(text: Binding<String>, prompt: String) -> some View {
         #if os(iOS)
         searchable(text: text, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt))

@@ -1,4 +1,4 @@
-import CoreGraphics
+import SwiftUI
 
 private func pageType(phone: CGFloat, mac: CGFloat, weight: CGFloat, line: CGFloat? = nil, face: TypeFace = .system, tracking: CGFloat = 0) -> TypeToken {
     #if os(macOS)
@@ -11,6 +11,7 @@ private func pageType(phone: CGFloat, mac: CGFloat, weight: CGFloat, line: CGFlo
 
 public enum PageLayout {
     public static let firstGroupTop: CGFloat = 8
+    public static let closeSectionGap: CGFloat = 8
     public static let pictureSide: CGFloat = 130
     public static let pictureEdge: CGFloat = 0.5
     public static let captionGap: CGFloat = 3
@@ -28,13 +29,8 @@ public enum PageLayout {
 }
 
 public enum HerLayout {
-    public static let portraitSide: CGFloat = 76
+    public static let portraitSide: CGFloat = 64
     public static let portraitGap: CGFloat = 6
-    public static let latestFileHeight: CGFloat = 56
-    public static let latestFileRadius: CGFloat = 10
-    public static let latestFileGap: CGFloat = 10
-    public static let latestFileNameGap: CGFloat = 6
-    public static let latestFilesLeading: CGFloat = 36
 }
 
 public enum ButtonPairLayout {

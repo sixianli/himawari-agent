@@ -48,6 +48,15 @@ describe("[ADR-0392] what the browser in the computer accepts", () => {
     expect(() => validateRequest({ ...common, action: "ask_owner" })).toThrow(refused("waiting"));
   });
 
+  it("[ADR-0415] says a card waits only when it asks the owner, and only by saying so", () => {
+    const card = { ...common, action: "ask_owner", waiting: true, approval: true };
+    expect(validateRequest(card)).toEqual(card);
+    expect(() => validateRequest({ ...card, approval: false })).toThrow(refused("approval"));
+    expect(() => validateRequest({ ...common, action: "read", approval: true })).toThrow(
+      refused("approval"),
+    );
+  });
+
   it("[I-261223-xkg9] takes the job that is acting and the finished one it goes on from, and refuses a name that is no job", () => {
     const acting = { ...common, action: "read", run: "run-later", follows: "run-earlier" };
     expect(validateRequest(acting)).toEqual(acting);

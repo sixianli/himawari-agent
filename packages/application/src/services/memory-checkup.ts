@@ -1,5 +1,10 @@
 import type { AgentId, MemoryGenerationId, MemoryId, OwnerId } from "@himawari-agent/domain";
-import { MEMORY_SOURCE_REF_MAX_LENGTH, memorySourceState } from "@himawari-agent/gateway-contracts";
+import {
+  isReferenceOrigin,
+  MEMORY_SOURCE_REF_MAX_LENGTH,
+  type MemoryOriginName,
+  memorySourceState,
+} from "@himawari-agent/gateway-contracts";
 import {
   ApplicationPortError,
   type MemoryCheckupAction,
@@ -13,6 +18,7 @@ import {
 } from "../ports/index.js";
 import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
 import type { DurableMemoryService } from "./durable-memory-service.js";
+import { isModelVisible } from "./model-visibility.js";
 import { startOfZonedDay } from "./proactive-rules.js";
 
 const DAY_MS = 86_400_000;
@@ -62,6 +68,11 @@ function lastUse(record: ProductMemoryRecord): number {
   return Date.parse(record.lastUsedAt ?? record.recordedAt ?? record.updatedAt);
 }
 
+function referenceOrigin(record: ProductMemoryRecord | undefined): MemoryOriginName | null {
+  const origin = record?.attributes?.origin;
+  return origin !== undefined && isReferenceOrigin(origin) ? origin : null;
+}
+
 function live(record: ProductMemoryRecord | undefined): record is ProductMemoryRecord {
   return record?.status === "active" && (record.attributes?.supersededBy ?? null) === null;
 }
@@ -83,7 +94,7 @@ export function pickMemoryCheckup(input: {
     left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
   const pairs = input.pairs.filter(
     ({ memoryId, relatedMemoryId }) =>
-      byId.get(memoryId)?.attributes?.tentative === true && byId.has(relatedMemoryId),
+      referenceOrigin(byId.get(memoryId)) !== null && byId.has(relatedMemoryId),
   );
   const paired = new Set<string>(
     pairs.flatMap(({ memoryId, relatedMemoryId }) => [memoryId, relatedMemoryId]),
@@ -168,11 +179,44 @@ export function pickMemoryCheckup(input: {
   return taken;
 }
 
+export function memoryCheckupCapacity(budgetSeconds: number, secondsPerItem: number): number {
+  return Math.max(1, Math.floor(budgetSeconds / secondsPerItem));
+}
+
+const TEXT_LIMIT = 200;
+
+function clip(text: string): string {
+  const cleaned = text
+    .replace(/\p{Cc}+/gu, " ")
+    .replace(/[\u202A-\u202E\u2066-\u2069]/gu, "")
+    .trim();
+  let clipped = "";
+  for (const character of cleaned) {
+    if (clipped.length + character.length > TEXT_LIMIT) break;
+    clipped += character;
+  }
+  return clipped;
+}
+
+export interface MemoryCheckupEntry {
+  readonly key: string;
+  readonly reason: MemoryCheckupReason;
+  readonly action: MemoryCheckupAction | null;
+  readonly pickedAt: string;
+  readonly memoryId: MemoryId;
+  readonly text: string;
+  readonly textHidden: boolean;
+  readonly relatedMemoryId: MemoryId | null;
+  readonly relatedText: string;
+  readonly keptMemoryId: MemoryId | null;
+}
+
 export interface MemoryCheckupServiceOptions {
   readonly scope: { readonly ownerId: OwnerId; readonly agentId: AgentId };
   readonly store: MemoryCheckupStorePort;
   readonly state: Pick<ProductMemoryStatePort, "read" | "listActive">;
   readonly memory: Pick<DurableMemoryService, "confirm" | "trash" | "recover" | "revise">;
+  readonly readText: (record: ProductMemoryRecord) => Promise<string | undefined>;
   readonly generationFor: (memoryId: MemoryId) => Promise<MemoryGenerationId>;
   readonly sourceMessageIds: (
     records: readonly ProductMemoryRecord[],
@@ -241,6 +285,39 @@ export class MemoryCheckupService {
     return store.listWeek({ ...scope, weekStart });
   }
 
+  async list(): Promise<readonly MemoryCheckupEntry[]> {
+    return Promise.all(
+      (await this.week()).map(async (item) => {
+        const subject = await this.#text(item.memoryId);
+        const related =
+          item.relatedMemoryId === null ? undefined : await this.#text(item.relatedMemoryId);
+        return {
+          key: item.id,
+          reason: item.reason,
+          action: item.action,
+          pickedAt: item.createdAt,
+          memoryId: item.memoryId,
+          text: subject.text,
+          textHidden: subject.hidden,
+          relatedMemoryId: item.relatedMemoryId,
+          relatedText: related?.text ?? "",
+          keptMemoryId: item.keptMemoryId,
+        };
+      }),
+    );
+  }
+
+  async #text(memoryId: MemoryId): Promise<{ readonly text: string; readonly hidden: boolean }> {
+    const record = await this.#options.state.read(memoryId);
+    if (!record || record.status === "deleted_verified" || record.status === "deletion_pending")
+      return { text: "", hidden: false };
+    if (!isModelVisible(record.dataClassification)) return { text: "", hidden: true };
+    return {
+      text: clip((await this.#options.readText(record).catch(() => undefined)) ?? ""),
+      hidden: false,
+    };
+  }
+
   async #item(id: string): Promise<MemoryCheckupItem> {
     const item = await this.#options.store.read({ ...this.#options.scope, id });
     if (!item)
@@ -263,19 +340,19 @@ export class MemoryCheckupService {
     if (item.action !== null) refuse("conflict", "MEMORY_CHECKUP_ALREADY_HANDLED");
     const now = this.#options.now();
     const subject = await this.#live(item.memoryId);
-    const tentative = subject.attributes?.tentative === true;
-    if (item.reason === "conflict" && !tentative) refuse("invalid", "MEMORY_CHECKUP_STALE");
+    const origin = referenceOrigin(subject);
+    if (item.reason === "conflict" && origin === null) refuse("invalid", "MEMORY_CHECKUP_STALE");
     const { memory, generationFor } = this.#options;
     let before: MemoryCheckupBefore;
     let keptMemoryId: MemoryId | null = null;
     let apply: () => Promise<void>;
     if (input.action === "confirm") {
-      before = { tentative };
+      before = { origin };
       apply = async () => {
-        if (tentative) await memory.confirm(subject.id, await generationFor(subject.id));
+        if (origin !== null) await memory.confirm(subject.id, await generationFor(subject.id));
       };
     } else if (input.action === "delete") {
-      before = { tentative, status: "active" };
+      before = { origin, status: "active" };
       apply = async () => {
         await memory.trash(subject.id, await generationFor(subject.id));
       };
@@ -285,15 +362,15 @@ export class MemoryCheckupService {
         refuse("invalid", "MEMORY_CHECKUP_MERGE_REFUSED");
       const keep = await this.#live(input.keep);
       const drop = await this.#live(input.keep === item.memoryId ? related : item.memoryId);
-      const keepTentative = keep.attributes?.tentative === true;
+      const keepOrigin = referenceOrigin(keep);
       keptMemoryId = keep.id;
       before = {
-        tentative,
+        origin,
         dropMemoryId: drop.id,
         dropStatus: "active",
         dropSupersededBy: drop.attributes?.supersededBy ?? null,
         dropValidTo: drop.attributes?.validTo ?? null,
-        keepTentative,
+        keepOrigin,
       };
       apply = async () => {
         await memory.revise({
@@ -303,7 +380,7 @@ export class MemoryCheckupService {
           attributes: { supersededBy: keep.id, validTo: now },
           generationId: await generationFor(drop.id),
         });
-        if (keepTentative) await memory.confirm(keep.id, await generationFor(keep.id));
+        if (keepOrigin !== null) await memory.confirm(keep.id, await generationFor(keep.id));
       };
     }
     const claimed = await this.#options.store.recordAction({
@@ -339,11 +416,11 @@ export class MemoryCheckupService {
     const { memory, generationFor, state } = this.#options;
     if (item.action === "confirm") {
       const current = await state.read(item.memoryId);
-      if (before.tentative && live(current) && current.attributes?.tentative !== true)
+      if (before.origin && live(current) && current.attributes?.origin !== before.origin)
         await memory.revise({
           memoryId: current.id,
           expectedRevision: current.revision,
-          attributes: { tentative: true },
+          attributes: { origin: before.origin },
           generationId: await generationFor(current.id),
         });
     } else if (item.action === "delete") {
@@ -368,11 +445,11 @@ export class MemoryCheckupService {
           generationId: await generationFor(drop.id),
         });
       const keep = keepId ? await state.read(keepId) : undefined;
-      if (before.keepTentative && live(keep) && keep.attributes?.tentative !== true)
+      if (before.keepOrigin && live(keep) && keep.attributes?.origin !== before.keepOrigin)
         await memory.revise({
           memoryId: keep.id,
           expectedRevision: keep.revision,
-          attributes: { tentative: true },
+          attributes: { origin: before.keepOrigin },
           generationId: await generationFor(keep.id),
         });
     }

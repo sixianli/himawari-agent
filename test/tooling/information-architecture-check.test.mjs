@@ -27,10 +27,13 @@ describe("the Himawari page information architecture check", () => {
   it("fails when the evaluation row comes back as an entry without a row in the table", () => {
     const source = entrySource
       .replace(
-        "    case devices\n    case about\n",
-        "    case devices\n    case about\n    case evaluation\n",
+        "    case about\n    case developer\n",
+        "    case about\n    case developer\n    case evaluation\n",
       )
-      .replace("case .about: .about\n", "case .about: .about\n        case .evaluation: .using\n");
+      .replace(
+        "case .about, .developer: .about\n",
+        "case .about, .developer: .about\n        case .evaluation: .using\n",
+      );
     const errors = checkTable({
       table: table(),
       code: entriesInCode(source),
@@ -90,6 +93,97 @@ describe("the Himawari page information architecture check", () => {
     });
     expect(errors).toEqual([expect.stringMatching(/^IA_HAND_WRITTEN_ROW .*Page\.evaluation/u)]);
   });
+
+  it("fails on the page as it was before ADR 0419, with matters listed under who Himawari is", () => {
+    const own = [
+      "soul",
+      "memory",
+      "skills",
+      "files",
+      "projects",
+      "tasks",
+      "doneActions",
+      "owed",
+      "timers",
+      "mailbox",
+    ];
+    const before = new Map([
+      ...own.map((id) => [id, "own"]),
+      ["settings", "more"],
+      ["developer", "more"],
+    ]);
+    const changed = table();
+    changed.groups = changed.groups.filter((group) => !["matters", "kept"].includes(group.id));
+    for (const entry of changed.entries) entry.group = before.get(entry.id) ?? entry.group;
+    const source = entrySource
+      .replace("    case matters\n    case own\n    case kept\n", "    case own\n")
+      .replace("    static let onTasksPage: [HerEntryGroup] = [.matters]\n", "")
+      .replace("[.own, .kept, .more]", "[.own, .more]")
+      .replace(
+        /case \.timers, \.tasks, \.doneActions, \.owed: \.matters[\s\S]*?case \.settings: \.more/u,
+        `case ${own.map((id) => `.${id}`).join(", ")}: .own\n        case .settings, .developer: .more`,
+      )
+      .replace("case .about, .developer: .about", "case .about: .about");
+    expect(checkTable({ table: changed, code: entriesInCode(source), pageSource })).toEqual(
+      ["timers", "tasks", "doneActions", "owed"].map((id) =>
+        expect.stringMatching(
+          new RegExp(`^IA_QUESTION_MISMATCH ${id}: it answers now, but own answers who`, "u"),
+        ),
+      ),
+    );
+  });
+
+  it("fails when an entry or a group does not say which question it answers", () => {
+    const changed = table();
+    delete changed.entries.find((entry) => entry.id === "timers").question;
+    delete changed.groups.find((group) => group.id === "kept").question;
+    expect(checkTable({ table: changed, code: entriesInCode(entrySource), pageSource })).toEqual([
+      expect.stringMatching(/^IA_GROUP_QUESTION_MISSING kept\b/u),
+      expect.stringMatching(/^IA_ENTRY_QUESTION_MISSING timers\b/u),
+    ]);
+  });
+
+  it("fails when an entry is in two groups or a group is on two pages", () => {
+    const changed = table();
+    changed.entries.push({ ...changed.entries.find((entry) => entry.id === "tasks") });
+    const source = entrySource
+      .replace(
+        "case .files, .projects, .mailbox: .kept",
+        "case .files, .projects, .mailbox: .kept\n        case .timers: .matters",
+      )
+      .replace("[.own, .kept, .more]", "[.own, .kept, .more, .matters]");
+    expect(checkTable({ table: changed, code: entriesInCode(source), pageSource })).toEqual([
+      "IA_ENTRY_TWICE tasks: one entry belongs to one group",
+      "IA_ENTRY_TWICE timers: one entry belongs to one group",
+      "IA_GROUP_TWICE matters: it is on two pages",
+    ]);
+  });
+
+  it("fails when the tasks page gets a hand-written row outside HerEntry", () => {
+    const errors = checkTable({
+      table: table(),
+      code: entriesInCode(entrySource),
+      pageSource,
+      tasksPageSource: 'NavigationLink(value: HerPage.Page.mailbox) { Text("x") }',
+    });
+    expect(errors).toEqual([expect.stringMatching(/^IA_HAND_WRITTEN_ROW .*Page\.mailbox/u)]);
+  });
+
+  it("lets the tasks page link only to entries that HerEntry puts on it", () => {
+    const row = "NavigationLink(value: HerPage.Page.owed) { }";
+    const check = (source) =>
+      checkTable({
+        table: table(),
+        code: entriesInCode(source),
+        pageSource,
+        tasksPageSource: row,
+      }).filter((error) => error.startsWith("IA_HAND_WRITTEN_ROW"));
+    expect(check(entrySource)).toEqual([]);
+    const moved = entrySource
+      .replace(".doneActions, .owed: .matters", ".doneActions: .matters")
+      .replace("case .files, ", "case .owed, .files, ");
+    expect(check(moved)).toEqual([expect.stringMatching(/Page\.owed/u)]);
+  });
 });
 
 describe("where each entry is on the Mac", () => {
@@ -101,7 +195,7 @@ describe("where each entry is on the Mac", () => {
       .replace("        case .tasks: .tasks\n", "")
       .replace("        case .doneActions: .doneActions\n", "");
     expect(checkMacPlaces({ table: table(), mac: macPlaces(first) })).toEqual(
-      ["files", "tasks", "doneActions"].map((id) =>
+      ["tasks", "doneActions", "files"].map((id) =>
         expect.stringMatching(new RegExp(`^IA_MAC_SIDEBAR_MISMATCH ${id}\\b`, "u")),
       ),
     );

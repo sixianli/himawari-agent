@@ -8,6 +8,7 @@ struct MacProjectsPage: View {
     let links: ProjectLinks
     let opening: HerOpening?
     @State private var selection: String?
+    @State private var line: ProjectLinePlace?
 
     var body: some View {
         ListAndDetail(store.projects.map(\.projectId), selection: $selection) {
@@ -17,14 +18,29 @@ struct MacProjectsPage: View {
                 }
             }
         } detail: { projectId in
-            PaneStack { ProjectDetailPage(store: store, projectId: projectId, links: links) }
+            PaneStack {
+                ProjectHomePage(store: store, projectId: projectId, links: links)
+                    .pageDestination(item: lineToOpen(in: projectId)) { ProjectMentionedLinePage(store: store, place: $0, links: links) }
+            }
         } nothing: {
             nothing
         }
         .task { await store.load() }
         .onChange(of: opening, initial: true) { _, opening in
-            if case .project(let projectId) = opening?.target { selection = projectId }
+            switch opening?.target {
+            case .project(let projectId):
+                selection = projectId
+            case .projectLine(let place):
+                line = place
+                selection = place.projectId
+            default:
+                break
+            }
         }
+    }
+
+    private func lineToOpen(in projectId: String) -> Binding<ProjectLinePlace?> {
+        Binding(get: { line?.projectId == projectId ? line : nil }, set: { line = $0 })
     }
 
     @ViewBuilder

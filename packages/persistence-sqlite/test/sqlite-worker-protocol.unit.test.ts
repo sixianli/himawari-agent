@@ -87,8 +87,6 @@ const AUTHORITY_TABLES = [
   "approval_requests",
   "authorization_reservations",
   "authorization_usage",
-  "capability_declarations",
-  "capability_handles",
   "product_state_records",
 ];
 

@@ -1,0 +1,29 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "新消息到时刚好整理完旧对话：先办这条新消息，没回答过的旧话不丢",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/after-compaction-eval/questions.json",
+      "list": "questions",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "packages/runtime-pi/src/compaction-prefix.ts",
+    "packages/runtime-pi/src/turn-start-compaction.ts",
+    "scripts/evals/after-compaction-live.eval.ts",
+    "test/fixtures/after-compaction-eval/**"
+  ],
+  "prompts": ["chat.", "runtime.compaction."],
+  "judges": ["scripts/evals/after-compaction-score.mjs"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/after-compaction-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.4
+  }
+}

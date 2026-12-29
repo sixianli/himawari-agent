@@ -28,7 +28,9 @@ public enum StepImage: Sendable, Equatable {
 public final class ChatStore {
     public internal(set) var threads: [ThreadSummary] = []
     public internal(set) var texts: [String: String] = [:]
-    public internal(set) var details: [String: ThreadDetail] = [:]
+    public internal(set) var details: [String: ThreadDetail] = [:] {
+        didSet { detailsChanges += 1 }
+    }
     public internal(set) var queued: [OutboxItem] = []
     public internal(set) var accepted: [OutgoingMessage] = []
     public internal(set) var preparing: [OutboxItem] = []
@@ -53,6 +55,8 @@ public final class ChatStore {
     public private(set) var loadingThreads = false
     public internal(set) var executions: [String: [ExecutionRecord]] = [:]
     public internal(set) var backgroundWork: BackgroundWork?
+    var stepResults: [String: [String: StepResult]] = [:]
+    var writingSteps: [String: Set<String>] = [:]
     public internal(set) var taskTrees: [String: TaskTree] = [:]
     public internal(set) var onlineComputers: [String: OnlineComputer] = [:]
     private(set) var unreadableOnlineComputers: Set<String> = []
@@ -62,11 +66,14 @@ public final class ChatStore {
     private(set) var startedAgain: [String: Date] = [:]
     public var failedWithdraw = false
     public private(set) var revealRequest: MessageReveal?
+    private(set) var askedBrowser: BrowserLiveOpening?
     public private(set) var pendingReveal: MessageReveal?
 
-    @ObservationIgnored private let api: DeviceAPI
+    @ObservationIgnored let api: DeviceAPI
     @ObservationIgnored private var stepImages = ImageMemory()
-    @ObservationIgnored private var indexes: [String: TranscriptIndex] = [:]
+    @ObservationIgnored private var detailsChanges = 0
+    @ObservationIgnored private var indexes: [String: (index: TranscriptIndex, checkedAt: Int)] = [:]
+    @ObservationIgnored private(set) var indexChecks = 0
     @ObservationIgnored private(set) var readings = RunReadings()
     @ObservationIgnored private let outbox: Outbox
     @ObservationIgnored private let cache: ThreadCache
@@ -81,6 +88,7 @@ public final class ChatStore {
     #if DEBUG
     @ObservationIgnored public var demoSend: (@MainActor (String) async -> Void)?
     @ObservationIgnored public var demoBrowserLive: BrowserLiveConnect?
+    @ObservationIgnored public var demoNow: Date?
     #endif
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var retryFailures = 0
@@ -95,6 +103,7 @@ public final class ChatStore {
     @ObservationIgnored private var listLoads = ReloadGate<Bool>()
     @ObservationIgnored private let heartbeatSeconds: @Sendable () -> TimeInterval
     @ObservationIgnored private var watched: (threadId: String, stream: DeviceEventStream, task: Task<Void, Never>)?
+    @ObservationIgnored let answerLocale: AnswerLocale
     @ObservationIgnored private let images: ImageFitting?
     @ObservationIgnored var attachmentImages = ImageMemory()
     @ObservationIgnored private var preparingWork: [String: PreparedSend] = [:]
@@ -121,6 +130,7 @@ public final class ChatStore {
         api: DeviceAPI,
         store: LocalStore,
         heartbeatSeconds: @escaping @Sendable () -> TimeInterval,
+        answerLocale: AnswerLocale = .matching(preferredLanguages: Locale.preferredLanguages),
         onSessionInvalid: @escaping @MainActor () -> Void,
         onDeviceActions: @escaping @MainActor () -> Void = {},
         images: ImageFitting? = nil,
@@ -132,6 +142,7 @@ public final class ChatStore {
         drafts = DraftKeeper(store: store, files: files)
         self.images = images
         self.heartbeatSeconds = heartbeatSeconds
+        self.answerLocale = answerLocale
         outbox = Outbox(store: store)
         cache = ThreadCache(store: store)
         cacheWriter = ThreadCacheWriter(cache: cache)
@@ -264,6 +275,7 @@ public final class ChatStore {
 
     private func restartConnections() {
         notice?.retrying()
+        api.http.leaveConnections(of: api.http.connectionRound)
         events.restartConnection()
         watched?.stream.restartConnection()
     }
@@ -278,10 +290,13 @@ public final class ChatStore {
 
     func transcriptIndex(in threadId: String) -> TranscriptIndex {
         guard let detail = details[threadId] else { return .empty }
-        if let held = indexes[threadId], held.covers(messages: detail.messages, runs: detail.runs) { return held }
-        let made = TranscriptIndex(messages: detail.messages, runs: detail.runs)
-        indexes[threadId] = made
-        return made
+        let held = indexes[threadId]
+        if let held, held.checkedAt == detailsChanges { return held.index }
+        indexChecks += 1
+        let index = held.map(\.index).flatMap { $0.covers(messages: detail.messages, runs: detail.runs) ? $0 : nil }
+            ?? TranscriptIndex(messages: detail.messages, runs: detail.runs)
+        indexes[threadId] = (index, detailsChanges)
+        return index
     }
 
     public func message(_ messageId: String, in threadId: String) -> ThreadMessage? {
@@ -311,6 +326,14 @@ public final class ChatStore {
         let request = MessageReveal(threadId: threadId, messageId: messageId, nonce: (revealRequest?.nonce ?? 0) + 1)
         revealRequest = request
         pendingReveal = request
+    }
+
+    public func showBrowser(_ opening: BrowserLiveOpening) {
+        askedBrowser = opening
+    }
+
+    func browserShown() {
+        askedBrowser = nil
     }
 
     public func revealShown(_ request: MessageReveal) {
@@ -374,7 +397,9 @@ public final class ChatStore {
     public var serverNow: Date { api.http.correctedNow }
 
     public func latestBrowserRun(in threadId: String) -> String? {
-        details[threadId]?.runs.last { !ProcessStep.inBrowser(executions[$0.runId] ?? []).isEmpty }?.runId
+        details[threadId]?.runs.last { run in
+            executions[run.runId].map { readings.showedAPage(run.runId, records: $0) } ?? false
+        }?.runId
     }
 
     public func pageToShow(in threadId: String, since: Date) -> ProcessStep? {
@@ -553,6 +578,25 @@ public final class ChatStore {
         defer { startedAgain[runId] = nil }
         do {
             try await start(threadId, runId)
+        } catch {
+            await load(threadId)
+            throw error
+        }
+        await load(threadId)
+    }
+
+    public var finishedToday: [BackgroundWork.Matter] {
+        #if DEBUG
+        let now = demoNow ?? serverNow
+        #else
+        let now = serverNow
+        #endif
+        return backgroundWork?.finishedToday(now: now, calendar: .current) ?? []
+    }
+
+    func placeWords(_ messageId: String, changing jobRunId: String?, in threadId: String, by place: PlaceWords) async throws {
+        do {
+            try await place(threadId, messageId, jobRunId)
         } catch {
             await load(threadId)
             throw error

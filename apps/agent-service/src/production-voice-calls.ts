@@ -9,16 +9,21 @@ import {
   VoiceCall,
   type VoiceCallEndReason,
   type VoiceCallPace,
+  type VoiceCallReport,
   type VoiceCallScope,
   type VoiceCallStorePort,
   type VoiceClock,
   VoiceCredit,
   type VoiceCreditState,
+  type VoiceEarPort,
+  type VoiceFrontGoneReason,
   type VoiceFrontHostPort,
   type VoiceFrontPort,
   type VoiceMachine,
   type VoicePhone,
   type VoiceSpending,
+  type VoiceStandIn,
+  type VoiceStandIns,
   type VoiceTranscriptPort,
   type VoiceTurnJudgePort,
 } from "@himawari-agent/application";
@@ -31,6 +36,8 @@ export type VoiceCallsFailureStage =
   | "judge"
   | "keep"
   | "front"
+  | "talk"
+  | "hear"
   | "meter"
   | "record"
   | "brain";
@@ -54,11 +61,20 @@ export interface ProductionVoiceCallsOptions {
   readonly pace: VoiceCallPace;
   readonly clock: ClockPort;
   readonly fronts: (onMachine: (callId: string, machine: VoiceMachine) => void) => VoiceFrontPort;
+  readonly standIns?: (
+    machines: VoiceFrontPort | VoiceFrontGoneReason,
+    onFailure: (callId: string, error: unknown) => void,
+  ) => VoiceStandIns;
   readonly conversation: (place: VoiceCallPlace) => {
     readonly brain: VoiceBrainPort;
     readonly transcript: VoiceTranscriptPort;
   };
   readonly judge: VoiceTurnJudgePort;
+  readonly ear?: VoiceEarPort | undefined;
+  readonly onPhoneCondition?:
+    | ((callId: string, condition: { readonly microphone: string; readonly words: string }) => void)
+    | undefined;
+  readonly onReport?: ((callId: string, report: VoiceCallReport) => void) | undefined;
   readonly stillAllowed: (deviceId: string) => Promise<boolean>;
   readonly onFailure: (
     stage: VoiceCallsFailureStage,
@@ -69,6 +85,9 @@ export interface ProductionVoiceCallsOptions {
 
 interface LiveCall {
   readonly place: VoiceCallPlace;
+  readonly speaksItself: boolean;
+  readonly creditLeft: boolean;
+  standIn: VoiceStandIn | null;
   call: VoiceCall | null;
   line: DeviceVoiceCallLine | null;
   record: Promise<void>;
@@ -76,13 +95,16 @@ interface LiveCall {
 
 const SPENDING_WAIT_MS = 3_000;
 
-const WALL_CLOCK: VoiceClock = {
+export const VOICE_WALL_CLOCK: VoiceClock = {
   now: () => performance.now(),
   after: (milliseconds, run) => {
     const timer = setTimeout(run, milliseconds);
     return () => clearTimeout(timer);
   },
 };
+
+const goneMicrophone = "gone-";
+const phoneHearing = "ready";
 
 function endedLine(reason: VoiceCallEndReason): DeviceVoiceCallLine {
   return {
@@ -174,7 +196,9 @@ export class ProductionVoiceCalls {
     );
     if (thread?.status !== "active")
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "VOICE_CALL_THREAD_NOT_FOUND");
-    if ((await this.#credit.state(null)).usedUp) return endedLine("credit");
+    const speaksItself = request.speaksItself && this.#options.standIns !== undefined;
+    const creditLeft = !(await this.#credit.state(null)).usedUp;
+    if (!creditLeft && !speaksItself) return endedLine("credit");
     const { fresh, endReason } = await store.asked({
       ...scope,
       callId,
@@ -192,6 +216,9 @@ export class ProductionVoiceCalls {
         deviceId,
         authentication,
       },
+      speaksItself,
+      creditLeft,
+      standIn: null,
       call: null,
       line: null,
       record: Promise.resolve(),
@@ -209,6 +236,7 @@ export class ProductionVoiceCalls {
   }
 
   #lineFor(live: LiveCall): DeviceVoiceCallLine {
+    let microphoneGone = false;
     const here = () => live.line === line;
     const line: DeviceVoiceCallLine = {
       joined: (phone) => {
@@ -230,9 +258,17 @@ export class ProductionVoiceCalls {
             text: frame.text,
             final: frame.final,
           });
-        else if (frame.type === "settled") call.phoneSettled(frame.through);
+        else if (frame.type === "condition") {
+          microphoneGone = frame.microphone.startsWith(goneMicrophone);
+          call.phoneListens(frame.words === phoneHearing);
+          this.#options.onPhoneCondition?.(live.place.callId, {
+            microphone: frame.microphone,
+            words: frame.words,
+          });
+        } else if (frame.type === "settled") call.phoneSettled(frame.through);
         else if (frame.type === "stopped") call.phoneStopped(frame.reply, frame.playedMs);
-        else call.end("owner");
+        else if (frame.type === "played") call.phonePlayed(frame.reply, frame.playedMs);
+        else call.end(microphoneGone ? "microphone" : "owner");
       },
       left: () => {
         if (live.line === null && !live.call) this.#over(live, "phone_gone");
@@ -243,32 +279,21 @@ export class ProductionVoiceCalls {
   }
 
   #call(live: LiveCall, phone: VoicePhone): void {
-    const { pace, judge, conversation, onFailure } = this.#options;
+    const { pace, judge, conversation, ear, onFailure, onReport } = this.#options;
     const { callId } = live.place;
     const { brain, transcript } = conversation(live.place);
     const call = new VoiceCall({
       id: callId,
       pace,
       phone,
-      front: {
-        open: (id, handlers) =>
-          this.#fronts.open(id, {
-            ...handlers,
-            onGone: (reason) =>
-              void this.#spendingSoon()
-                .then((spending) => this.#credit.state(spending))
-                .then(({ usedUp }) => handlers.onGone(usedUp ? "credit" : reason))
-                .catch((error: unknown) => {
-                  onFailure("record", callId, error);
-                  handlers.onGone(reason);
-                }),
-          }),
-      },
+      front: live.speaksItself ? this.#standInFor(live) : this.#machines(),
       brain,
       judge,
       transcript,
-      clock: WALL_CLOCK,
+      clock: VOICE_WALL_CLOCK,
+      ear,
       onFailure: (stage, error) => onFailure(stage, callId, error),
+      onReport: (report) => onReport?.(callId, report),
       onEnded: (reason) => {
         clearInterval(checking);
         this.#over(live, reason);
@@ -279,6 +304,39 @@ export class ProductionVoiceCalls {
     const checking = setInterval(check, this.#options.creditCheckMs);
     call.start();
     check();
+  }
+
+  #machines(): VoiceFrontPort {
+    const { onFailure } = this.#options;
+    return {
+      open: (callId, handlers) =>
+        this.#fronts.open(callId, {
+          ...handlers,
+          onGone: (reason) =>
+            void this.#spendingSoon()
+              .then((spending) => this.#credit.state(spending))
+              .then(({ usedUp }) => handlers.onGone(usedUp ? "credit" : reason))
+              .catch((error: unknown) => {
+                onFailure("record", callId, error);
+                handlers.onGone(reason);
+              }),
+        }),
+    };
+  }
+
+  #standInFor(live: LiveCall): VoiceFrontPort {
+    const { standIns, onFailure } = this.#options;
+    if (!standIns) return this.#machines();
+    const port = standIns(live.creditLeft ? this.#machines() : "credit", (callId, error) =>
+      onFailure("talk", callId, error),
+    );
+    return {
+      open: (callId, handlers) => {
+        const standIn = port.open(callId, handlers);
+        live.standIn = standIn;
+        return standIn;
+      },
+    };
   }
 
   async #checkCredit(live: LiveCall): Promise<void> {
@@ -295,7 +353,8 @@ export class ProductionVoiceCalls {
           store.metered({ ...scope, callId, meteredMicros: spending.meteredMicros }),
         );
       const { usedUp }: VoiceCreditState = await this.#credit.state(spending);
-      if (usedUp) live.call?.end("credit");
+      if (usedUp && live.standIn) live.standIn.machineGone("credit");
+      else if (usedUp) live.call?.end("credit");
     } catch (error) {
       onFailure("record", callId, error);
     }

@@ -50,10 +50,6 @@ extension ChatStore {
         )
         return mood.passes ? .idle : mood
     }
-
-    public func runningRounds(in threadId: String?) -> Int {
-        threadId.flatMap { details[$0] }?.runs.filter(\.isWorking).count ?? 0
-    }
 }
 
 extension AvatarStep {
@@ -63,16 +59,27 @@ extension AvatarStep {
     }
 }
 
+struct ChatPuckSides: DynamicProperty {
+    @PuckSide var large: CGFloat
+    @PuckSide(DesignTokens.Chat.puckRestSize, upTo: DesignTokens.Chat.puckRestLargestSize) var small: CGFloat
+
+    init() {}
+
+    func side(atLatest: Bool) -> CGFloat { atLatest ? large : small }
+}
+
 struct ChatPuck: View {
     static let passedFor: Duration = .seconds(4)
     static let failedFor: Duration = .seconds(6)
 
+    var state: TranscriptState?
     let mood: AvatarMood
     let step: AvatarStep
     let open: (() -> Void)?
-    var side: CGFloat?
+    var fixedSide: CGFloat?
     @State private var passing: AvatarMood?
-    @PuckSide private var ownSide: CGFloat
+    private let sides = ChatPuckSides()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -90,6 +97,10 @@ struct ChatPuck: View {
             }
         }
         .accessibilityIdentifier("chat.avatar.\(doing)")
+        .background {
+            if fixedSide == nil { CircleHalo(inner: side / 2, outer: side / 2 + DesignTokens.Chat.edgeHaloRing) }
+        }
+        .animation(.puck(reduceMotion: reduceMotion), value: atLatest)
         .onChange(of: mood) { _, next in
             passing = next.passes ? next : nil
         }
@@ -108,8 +119,53 @@ struct ChatPuck: View {
         shown == .working ? "\(shown.rawValue).\(step.name)" : shown.rawValue
     }
 
+    private var atLatest: Bool { state?.nearLatest ?? true }
+
+    private var side: CGFloat { fixedSide ?? sides.side(atLatest: atLatest) }
+
+    private var fullSide: CGFloat { fixedSide ?? sides.large }
+
     private var disc: some View {
-        GlassAvatar(side: side ?? ownSide, mood: shown, step: step)
+        GlassAvatar(side: fullSide, mood: shown, step: step)
+            .scaleEffect(side / fullSide)
+            .frame(width: side, height: side)
+    }
+}
+
+extension Animation {
+    static func puck(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .smooth(duration: Double(DesignTokens.Chat.puckGrowSeconds))
+    }
+}
+
+#if os(iOS)
+struct HeaderFade: View {
+    let state: TranscriptState
+    private let sides = ChatPuckSides()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { proxy in
+            let inset = proxy.safeAreaInsets.top
+            EdgeFade(.top, height: inset + DesignTokens.Chat.puckTop + sides.side(atLatest: state.nearLatest) / 2, solid: 0)
+                .offset(y: -inset)
+        }
+        .animation(.puck(reduceMotion: reduceMotion), value: state.nearLatest)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+#endif
+
+struct ComposerFade: View {
+    let covered: CGFloat
+
+    var body: some View {
+        let height = covered + DesignTokens.Chat.inputFadeRise
+        EdgeFade(.bottom, height: height, solid: 1 - DesignTokens.Chat.edgeSoft / height)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

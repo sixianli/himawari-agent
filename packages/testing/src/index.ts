@@ -1,4 +1,3 @@
-export * from "./beef-restaurant-fixture.js";
 export * from "./deterministic.js";
 export * from "./device-test-client.js";
 export * from "./in-memory/index.js";
@@ -6,6 +5,7 @@ export * from "./legacy-classification.js";
 export * from "./model-egress.js";
 export * from "./passkey-authenticator.js";
 export * from "./reference-adapters.js";
+export * from "./run-identities.js";
 export * from "./v02-canonical-contract.js";
 export * from "./v02-fixture.js";
 export * from "./vault-phone.js";

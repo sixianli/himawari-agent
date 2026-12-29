@@ -48,7 +48,7 @@ struct ChatNow: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Mac.toolbarGap) {
-            ChatPuck(mood: mood, step: step, open: nil, side: DesignTokens.Mac.toolbarAvatar)
+            ChatPuck(mood: mood, step: step, open: nil, fixedSide: DesignTokens.Mac.toolbarAvatar)
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: "Himawari")
                     .hmType(DesignTokens.TypeScale.macToolbarTitle)

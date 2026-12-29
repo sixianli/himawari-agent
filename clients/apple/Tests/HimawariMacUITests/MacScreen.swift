@@ -98,19 +98,19 @@ struct MacScreen {
         for column in columns {
             for y in stride(from: Self.composerTop, to: host.bounds.height, by: Self.clickEvery) {
                 if reached() { return true }
+                if Task.isCancelled { return false }
                 if !keepingSheets { closeSheets() }
                 try click(NSPoint(x: column, y: y))
-                try await Task.sleep(for: .milliseconds(20))
+                try? await Task.sleep(for: .milliseconds(20))
             }
         }
         return reached()
     }
 
-    func keepClicking(at columns: [CGFloat], keepingSheets: Bool, seconds: Double = 40, until reached: () -> Bool) async throws -> Bool {
-        let deadline = ContinuousClock.now + .seconds(seconds)
-        while ContinuousClock.now < deadline {
+    func keepClicking(at columns: [CGFloat], keepingSheets: Bool, until reached: () -> Bool) async throws -> Bool {
+        while !Task.isCancelled {
             if try await clickUpwards(at: columns, keepingSheets: keepingSheets, until: reached) { return true }
-            try await Task.sleep(for: .milliseconds(200))
+            try? await Task.sleep(for: .milliseconds(200))
         }
         return false
     }
@@ -142,11 +142,10 @@ struct MacScreen {
         return view.registeredDraggedTypes.isEmpty ? inside : inside + [view]
     }
 
-    func wait(seconds: Double = 30, _ reached: () throws -> Bool) async throws -> Bool {
-        let deadline = ContinuousClock.now + .seconds(seconds)
-        while ContinuousClock.now < deadline {
+    func wait(_ reached: () throws -> Bool) async throws -> Bool {
+        while !Task.isCancelled {
             if try reached() { return true }
-            try await Task.sleep(for: .milliseconds(200))
+            try? await Task.sleep(for: .milliseconds(200))
         }
         return false
     }

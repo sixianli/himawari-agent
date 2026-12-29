@@ -115,7 +115,7 @@ Claude 的桌面 App 把几块内容并排放在一个窗口里，原话“Every
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「theSidebarHoldsWhatHimawariHasInOneOrder」；`clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「approvalsAreInTheSidebarOnlyWhileSomethingWaits」 |  |
+| 1 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「theSidebarFollowsTheThreeQuestionsAndKeepsTheOperatingPageLast」；`clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「approvalsAreInTheSidebarOnlyWhileSomethingWaits」 |  |
 | 2 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacColumnsTests.swift`「theUsualWindowHasRoomForAllThree」；`clients/apple/Tests/HimawariMacUITests/MacColumnsTests.swift`「aNarrowingWindowPutsTheInspectorAwayFirstAndTheSidebarAfterIt」；窗口大小由系统的 `Window` 场景记住 |  |
 | 3 | 已做 | `test/tooling/apple-design-check.test.mjs`「refuses an iPhone text size that has no Mac size, and a Mac name nothing uses」；`clients/apple/Tests/HimawariChatTests/ComposerButtonsTests.swift`「onTheMacTheUsualRowIsTheHeightOfAMacTextFieldAndThePicturesKeepTheirSize」 |  |
 | 4 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「theToolbarSaysWhatIsHappeningAndNothingOnceItIsDone」 |  |

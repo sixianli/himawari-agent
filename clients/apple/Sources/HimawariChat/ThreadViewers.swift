@@ -1,6 +1,7 @@
 public struct ThreadViewers: Sendable {
-    public enum Viewer: Sendable {
+    public enum Viewer: Sendable, Equatable {
         case chat
+        case page(String)
         case quickInput
     }
 

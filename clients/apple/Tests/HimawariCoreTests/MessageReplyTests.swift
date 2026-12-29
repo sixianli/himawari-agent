@@ -9,6 +9,18 @@ struct MessageReplyTests {
         #expect(MessageReply.split(raw).text == "要带伞吗？")
     }
 
+    @Test func aReplyToAFewWordsAlsoCarriesWhereTheyAre() {
+        let picked = PickedWords(from: 12, until: 40)
+        let raw = MessageReply.compose(replyingTo: "m1", picked: picked, text: "这天几点出门？")
+        #expect(raw == "<reply to=\"m1\" from=\"12\" until=\"40\"/>\n这天几点出门？")
+        #expect(MessageReply.split(raw).replyTo == "m1")
+        #expect(MessageReply.split(raw).picked == picked)
+        #expect(MessageReply.split(raw).text == "这天几点出门？")
+        #expect(MessageReply.quoteLine(raw) == "这天几点出门？")
+        #expect(MessageReply.split("<reply to=\"m1\"/>\n你好").picked == nil)
+        #expect(MessageReply.split("<reply to=\"m1\" from=\"x\" until=\"40\"/>\n你好").replyTo == nil)
+    }
+
     @Test func aPlainMessageIsNotAReply() {
         #expect(MessageReply.compose(replyingTo: nil, text: "你好") == "你好")
         #expect(MessageReply.split("你好").replyTo == nil)

@@ -20,6 +20,36 @@ export function findAsyncDelegates(source, file) {
   return found;
 }
 
+const APPLE_SOURCES = "clients/apple/Sources";
+
+export const CALLED_ON_THE_MAIN_THREAD = {
+  CLLocationManagerDelegate:
+    "Core Location calls back on the run loop of the thread that made the manager, and these classes make it on the main actor",
+  Equatable: "not a callback: SwiftUI compares views on the main actor",
+  CNContactViewControllerDelegate:
+    "a view controller's delegate, called by UIKit on the main thread",
+  UIEditMenuInteractionDelegate:
+    "UIEditMenuInteraction is a @MainActor class and UIKit is used only from the main thread; the delegate returns the menu to it synchronously",
+};
+
+export function findMainActorCallbacks(source, file) {
+  const found = [];
+  const declarations = /\b(?:class|struct|enum|actor|extension)\s+[^{}]*\{/gu;
+  for (const [declaration] of source.matchAll(declarations)) {
+    for (const [, name] of declaration.matchAll(/[:,]\s*@(?:preconcurrency|MainActor)\s+(\w+)/gu)) {
+      if (Object.hasOwn(CALLED_ON_THE_MAIN_THREAD, name)) continue;
+      found.push({ file, name });
+    }
+  }
+  return found;
+}
+
+export function checkMainActorCallbacks(base = root) {
+  return swiftFiles(path.join(base, APPLE_SOURCES)).flatMap((file) =>
+    findMainActorCallbacks(readFileSync(file, "utf8"), path.relative(base, file)),
+  );
+}
+
 function swiftFiles(directory) {
   const result = [];
   for (const name of readdirSync(directory)) {
@@ -47,6 +77,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(
       "iOS notification delegate methods must use the withCompletionHandler form and call the handler from a MainActor task: the async form calls UIKit's snapshot update from a background thread and the app aborts (I-261202).",
     );
-    process.exit(1);
+    process.exitCode = 1;
+  }
+  const callbacks = checkMainActorCallbacks();
+  for (const { file, name } of callbacks) console.error(`MAIN_ACTOR_CALLBACK ${file}: ${name}`);
+  if (callbacks.length > 0) {
+    console.error(
+      "The system may call these protocols on a background thread, and a main-actor conformance then aborts the App (PHPhotoLibraryChangeObserver did on every new photo). Write the method as nonisolated and hop with Task { @MainActor in … }; only a protocol documented to call back on the main thread may be added to CALLED_ON_THE_MAIN_THREAD.",
+    );
+    process.exitCode = 1;
   }
 }
