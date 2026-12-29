@@ -2,10 +2,14 @@ import { pageOf } from "./browser-place.mjs";
 
 const REPEATABLE = new Set(["GET", "HEAD", "OPTIONS"]);
 const SENT_ON = new Set([307, 308]);
+const TAKEN = new Set([200, 201, 202, 203, 204, 205, 206, 301, 302, 303]);
+const TURNED_AWAY_AT_THE_DOOR = new Set([401, 403]);
 const WITHDRAWN = "net::ERR_ABORTED";
 const OTHERS_MS = 3_000;
 const GIVE_UP_MS = 2_000;
 const SENT_ON_MS = 1_000;
+
+const isClear = (status) => TAKEN.has(status) || TURNED_AWAY_AT_THE_DOOR.has(status);
 
 const hostOf = (request) => new URL(request.url()).host;
 
@@ -14,7 +18,8 @@ const placeOf = (request) => {
   return `${request.method()} ${origin}${pathname}`;
 };
 
-const thingOf = (request) => `${placeOf(request)} ${request.postData() ?? ""}`;
+const thingOf = (request) =>
+  `${placeOf(request)} ${request.postDataBuffer()?.toString("base64") ?? ""}`;
 
 function signal() {
   let give;
@@ -23,6 +28,12 @@ function signal() {
   });
   return { give, given };
 }
+
+const cameWhole = (response) =>
+  response.finished().then(
+    (problem) => problem === null,
+    () => false,
+  );
 
 async function within(work, ms) {
   let timer;
@@ -41,12 +52,18 @@ export class OneSend {
   #sent = new Set();
   #looks = new Set();
   #sending = new Map();
-  #unanswered = new Set();
+  #going = new Map();
+  #unclear = new Set();
   #withdrawn = new Set();
 
   #ended = (request) => {
     this.#sent.delete(request);
     for (const look of this.#looks) look();
+  };
+
+  #heard = (response) => {
+    const going = this.#going.get(response.request());
+    if (going) going.heard = true;
   };
 
   #popup = (page) => this.#opened.add(page);
@@ -59,7 +76,7 @@ export class OneSend {
       return;
     }
     if (REPEATABLE.has(request.method())) await this.#letSendingGoFirst(request);
-    else if (this.#wentUnanswered(request) || !(await this.#onItsOwn(request))) {
+    else if (!(await this.#mayGo(request)) || !(await this.#onItsOwn(request))) {
       await route.abort().catch(() => undefined);
       return;
     }
@@ -77,6 +94,7 @@ export class OneSend {
   async start() {
     this.#context.on("requestfinished", this.#ended);
     this.#context.on("requestfailed", this.#ended);
+    this.#context.on("response", this.#heard);
     this.#page.on("popup", this.#popup);
     await this.#context.route("**/*", this.#route);
   }
@@ -85,6 +103,7 @@ export class OneSend {
     await this.#giveUp([...this.#sending.values()]);
     this.#context.off("requestfinished", this.#ended);
     this.#context.off("requestfailed", this.#ended);
+    this.#context.off("response", this.#heard);
     this.#page.off("popup", this.#popup);
     await this.#context.unroute("**/*", this.#route).catch(() => undefined);
   }
@@ -113,13 +132,31 @@ export class OneSend {
     return request.frame() === this.#page.mainFrame();
   }
 
-  #remember(request) {
+  #lock(request) {
     if (request.failure()?.errorText === WITHDRAWN) this.#withdrawn.add(thingOf(request));
-    else this.#unanswered.add(placeOf(request));
+    else this.#unclear.add(placeOf(request));
   }
 
-  #wentUnanswered(request) {
-    return this.#unanswered.has(placeOf(request)) || this.#withdrawn.has(thingOf(request));
+  #goingTo(place) {
+    return [...this.#going.values()].filter((going) => going.place === place);
+  }
+
+  #isLocked(request) {
+    const thing = thingOf(request);
+    return (
+      this.#unclear.has(placeOf(request)) ||
+      this.#withdrawn.has(thing) ||
+      this.#goingTo(placeOf(request)).some((going) => going.thing === thing)
+    );
+  }
+
+  async #mayGo(request) {
+    const going = this.#goingTo(placeOf(request));
+    const thing = thingOf(request);
+    if (going.some((other) => other.thing === thing && !other.heard)) return false;
+    const heard = going.filter((other) => other.heard);
+    await within(Promise.all(heard.map(({ over }) => over.given)), OTHERS_MS);
+    return !this.#isLocked(request);
   }
 
   #others(host) {
@@ -142,20 +179,38 @@ export class OneSend {
     const ahead = this.#sending.get(host);
     if (ahead) {
       await within(ahead.over.given, OTHERS_MS);
-      if (this.#wentUnanswered(request)) return false;
     }
+    if (this.#isLocked(request)) return false;
+    const going = {
+      place: placeOf(request),
+      thing: thingOf(request),
+      heard: false,
+      over: signal(),
+    };
+    this.#going.set(request, going);
     const sending = this.#sending.get(host) ?? this.#open(host);
     sending.count += 1;
     await sending.line;
-    void this.#answered(request).then((answered) => {
-      if (!answered) this.#remember(request);
-      sending.count -= 1;
-      if (sending.count > 0) return;
-      this.#sending.delete(host);
-      sending.over.give();
-      void sending.line.then((line) => line.release());
-    });
+    void this.#follow(request, going, sending);
     return true;
+  }
+
+  async #follow(request, going, sending) {
+    const response = await this.#answerTo(request);
+    const clear = response !== null && isClear(response.status());
+    if (!clear) this.#lock(request);
+    this.#leaveLine(hostOf(request), sending);
+    if (clear && !(await cameWhole(response))) this.#lock(request);
+    this.#going.delete(request);
+    going.over.give();
+  }
+
+  #leaveLine(host, sending) {
+    sending.count -= 1;
+    if (sending.count > 0) return;
+    this.#sending.delete(host);
+    sending.over.give();
+    void sending.line.then((line) => line.release());
   }
 
   #open(host) {
@@ -168,7 +223,7 @@ export class OneSend {
     return sending;
   }
 
-  async #answered(request) {
+  async #answerTo(request) {
     const next = signal();
     const follow = (other) => {
       if (other.redirectedFrom() === request) next.give();
@@ -176,13 +231,12 @@ export class OneSend {
     this.#context.on("request", follow);
     try {
       const response = await request.response();
-      if (!response) return false;
-      if (!SENT_ON.has(response.status()) || !response.headers().location) return true;
+      if (!response || !SENT_ON.has(response.status())) return response;
       await within(next.given, SENT_ON_MS);
       const sentOn = request.redirectedTo();
-      return sentOn ? this.#answered(sentOn) : true;
+      return sentOn ? this.#answerTo(sentOn) : response;
     } catch {
-      return false;
+      return null;
     } finally {
       this.#context.off("request", follow);
     }

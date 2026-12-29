@@ -19,6 +19,8 @@ import { siteCertificate } from "../fixtures/sign-in-site.ts";
 const TEST_MS = 60_000;
 const SENDS_AGAIN_MS = 1_500;
 const REPLIES = [
+  "answers with a status",
+  "stops halfway through its answer",
   "hangs up",
   "says it took too long",
   "sends it on",
@@ -38,11 +40,21 @@ const CHECKOUT = `<title>checkout</title>
   <form method="post" action="/order" target="_blank"><button>pay in a new window</button></form>
   <button onclick="impatiently('cart=1')">pay impatiently</button>
   <button onclick="impatiently('cart=2')">pay for something else</button>
+  <button onclick="persistently()">pay persistently</button>
   <a href="/orders">my orders</a>
   <script>
     const order = () => fetch("/order", { method: "POST", body: "cart=1" })
       .then((answer) => { document.title = "answered " + answer.status; })
       .catch(() => { document.title = "no answer"; });
+    const persistently = async () => {
+      for (let tries = 0; tries < 4; tries += 1) {
+        const good = await fetch("/order", { method: "POST", body: "cart=1" })
+          .then(async (answer) => answer.ok && (await answer.text()))
+          .catch(() => false);
+        if (good) break;
+      }
+      document.title = "gave up";
+    };
     const impatiently = (body) => {
       document.title = "waiting";
       fetch("/order", { method: "POST", body, signal: AbortSignal.timeout(500) })
@@ -68,6 +80,7 @@ let browser: Browser;
 let context: BrowserContext;
 let once: { start: () => Promise<void>; stop: () => Promise<void> } | null = null;
 let reply: (typeof REPLIES)[number] = "hangs up";
+let status = 200;
 let orders: string[] = [];
 let visits = 0;
 let origin = "";
@@ -100,7 +113,14 @@ function answerAs(request: Http2ServerRequest, response: Http2ServerResponse) {
   orders.push(pathname);
   if (reply === "ordered") page("<title>ordered</title>");
   else if (reply === "hangs up") hangUp();
-  else if (reply === "says it took too long") {
+  else if (reply === "answers with a status") {
+    response.statusCode = status;
+    page("<title>not now</title>");
+  } else if (reply === "stops halfway through its answer") {
+    response.setHeader("content-length", "1000");
+    response.write("half");
+    setTimeout(hangUp, 50);
+  } else if (reply === "says it took too long") {
     response.statusCode = 408;
     page("<title>too long</title>");
   } else if (reply === "sends it to the payment company") {
@@ -322,6 +342,101 @@ describe.each(SHOPS)("[ADR-0398] one yes sends one payment, $protocol", ({ alpn,
       await press(page, "pay by script");
       await expect.poll(() => page.title()).toBe("no answer");
       expect(orders).toEqual(["/order"]);
+    },
+    TEST_MS,
+  );
+
+  const keepsOrdering = async () => {
+    const other = await openTab();
+    const page = await openTab();
+    await payingOn(page, () => lookAtTheShop(other));
+    await press(page, "pay persistently");
+    await expect.poll(() => page.title(), { timeout: 10_000 }).toBe("gave up");
+  };
+
+  it.each(["hangs up", "says it took too long", "stops halfway through its answer"] as const)(
+    "when the shop %s and its own page keeps ordering until it gets a good answer",
+    async (answer) => {
+      reply = answer;
+      await keepsOrdering();
+      expect(orders).toEqual(["/order"]);
+    },
+    TEST_MS,
+  );
+
+  it.each([400, 402, 404, 409, 418, 422, 425, 429, 500, 502, 503, 504, 520, 599])(
+    "when the shop answers %i and its own page keeps ordering until it gets a good answer",
+    async (code) => {
+      reply = "answers with a status";
+      status = code;
+      await keepsOrdering();
+      expect(orders).toEqual(["/order"]);
+    },
+    TEST_MS,
+  );
+
+  it.each([401, 403])(
+    "REVERSE: a shop that turned the order away at the door with %i hears it again",
+    async (code) => {
+      reply = "answers with a status";
+      status = code;
+      await keepsOrdering();
+      expect(orders).toHaveLength(4);
+    },
+    TEST_MS,
+  );
+
+  it(
+    "when the shop's own page sends the order twice at once",
+    async () => {
+      reply = "ordered";
+      const page = await openTab();
+      await payingOn(page);
+      await page.evaluate(() =>
+        Promise.allSettled(
+          [1, 2].map(() => fetch("/order", { method: "POST", body: "cart=1" })),
+        ).then(() => undefined),
+      );
+      expect(orders).toEqual(["/order"]);
+    },
+    TEST_MS,
+  );
+
+  it(
+    "REVERSE: once the shop has answered well, its page may ask the same thing again and again",
+    async () => {
+      reply = "ordered";
+      const page = await openTab();
+      await payingOn(page);
+      const answers = await page.evaluate(async () => {
+        const heard: number[] = [];
+        for (let asked = 0; asked < 40; asked += 1) {
+          const answer = await fetch("/order", { method: "POST", body: "status of B-1" });
+          await answer.text();
+          heard.push(answer.status);
+        }
+        return heard;
+      });
+      expect(new Set(answers)).toEqual(new Set([200]));
+      expect(orders).toHaveLength(40);
+    },
+    TEST_MS,
+  );
+
+  it(
+    "when the shop's own page tries again after the browser had a used line at hand for the first try",
+    async () => {
+      reply = "hangs up";
+      const other = await openTab();
+      const page = await openTab();
+      await payingOn(page, () => lookAtTheShop(other));
+      for (let tries = 0; tries < 3; tries += 1) {
+        await page.evaluate('document.title = "trying"');
+        await press(page, "pay by script");
+        await expect.poll(() => page.title()).not.toBe("trying");
+      }
+      expect(orders).toEqual(["/order"]);
+      expect(await page.title()).toBe("no answer");
     },
     TEST_MS,
   );
