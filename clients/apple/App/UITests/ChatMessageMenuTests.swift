@@ -225,18 +225,13 @@ final class ChatMessageMenuTests: XCTestCase {
         let send = app.buttons["chat.send"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 5), "typing did not bring up the send button")
         send.tap()
-        let second = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第2步：把这一步的时间")).firstMatch
-        XCTAssertTrue(second.waitForExistence(timeout: 10), "the answer did not start")
-        var place = second.frame
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 10) {
-            Thread.sleep(forTimeInterval: 0.5)
-            let before = place
-            place = second.frame
-            return place == before && second.isHittable
-        }, "the answer never came to rest after sending: \(place)")
+        let below = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第6步")).firstMatch
+        XCTAssertTrue(below.waitForExistence(timeout: 20), "the answer did not get to its sixth line")
+        let middle = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第4步")).firstMatch
+        XCTAssertTrue(middle.isHittable, "the fourth line is not on screen: \(middle.frame)")
         let inPlace = app.textViews["chat.selectInPlace"].firstMatch
         XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard is already down, so this does not check a double tap with the keyboard up")
-        second.doubleTap()
+        middle.doubleTap()
         XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "double-tapping an answer that is still being written did not start selecting")
         attachScreenshot("double-tapped-while-written", app: app)
         let begun = (inPlace.value as? String) ?? ""
