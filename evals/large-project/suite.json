@@ -11,6 +11,7 @@
     "apps/agent-service/src/production-project-merging.ts",
     "scripts/evals/project-github-*",
     "scripts/evals/large-project-*",
+    "scripts/evals/large-exam.ts",
     "test/fixtures/large-project-eval/**"
   ],
   "prompts": ["projects."],

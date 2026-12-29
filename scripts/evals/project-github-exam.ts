@@ -6,8 +6,10 @@ import {
   GithubApp,
   type GithubPermissions,
 } from "@himawari-agent/platform-node";
+
 import Database from "better-sqlite3";
 import type { ExamGithub } from "../../test/fixtures/product-path-harness.ts";
+import type { ExamRemote } from "./repository-by-git.ts";
 
 const DRIVER: GithubPermissions = Object.freeze({
   actions: "read",
@@ -227,10 +229,29 @@ export class ExamRepository {
     return found.some((one) => one.ref === ref);
   }
 
-  async fill(files: Files, cases?: SharedCases): Promise<void> {
+  async remote(): Promise<ExamRemote> {
+    const { token } = await this.#app.repositoryToken(this.name, DRIVER);
+    return {
+      url: `https://github.com/${this.name}.git`,
+      branch: this.#exam.defaultBranch,
+      token,
+    };
+  }
+
+  async #begin(): Promise<string> {
     const { commit, tree } = await this.#main();
     this.#before = { tree, refs: new Set(await this.#refs()) };
     this.#since = (await this.#recentPulls())[0]?.number ?? 0;
+    return commit;
+  }
+
+  async fillByGit(put: (remote: ExamRemote) => Promise<void>): Promise<void> {
+    await this.#begin();
+    await put(await this.remote());
+  }
+
+  async fill(files: Files, cases?: SharedCases): Promise<void> {
+    const commit = await this.#begin();
     this.#cases = cases;
     if (cases) await this.#publishCases(cases.branch, cases.atFirst);
     await this.#commit("考试开始：放进要改的小工具", await this.#tree(files), commit);
