@@ -2410,9 +2410,9 @@
     "reason": "新增：问判断模型做出来的东西有没有打开看过、跑过"
   },
   "run-ending.question": {
-    "sha256": "570cc5ac22d7dcef86a9263c09aa97c4a03a9a6aaae2f28714bde9c27b47a90e",
-    "changedIn": "ADR 0400",
-    "reason": "问判断模型这一轮停在四种里的哪一种；做好了有没有试过只归另一道题管，两道题不再抢同一种停法"
+    "sha256": "f075379875d60ce825ce0ac985480cbe7b476b3dab0e97002829e7a23058109b",
+    "changedIn": "停法核对：剩下的办法都要用户点头时算等用户",
+    "reason": "真实记录里有一次催错：别的路都要用户同意，却被判成没试完"
   },
   "runtime.compaction.kept-note": {
     "sha256": "3a70e620523255d36aa4e45b5a8896008683358bdecb13aa8430efeaf5e245e6",
