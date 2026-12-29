@@ -32,6 +32,8 @@ const WITHOUT_SCOPE = new Set([
   "project_pulls",
   "project_merges",
   "project_planned_lines",
+  "project_coordinators",
+  "project_words",
   "acceptance_requirements",
   "acceptance_runs",
   "acceptance_results",
@@ -427,6 +429,100 @@ describe("[ADR-0375] deleting a round", () => {
         unfinishedRunIds: [],
         unfinishedTrialThreadIds: [],
       });
+  });
+
+  it("keeps a project someone looks after, and takes only what its coordinator heard", () => {
+    thread("lead", "think");
+    insert("subthreads", {
+      thread_id: "lead",
+      parent_thread_id: "t",
+      matter: "网站",
+      open_key: "lead",
+      opened_by_run_id: "run-gone",
+      brief_ref: payload("p-lead-brief", "把网站做完"),
+      classification: "private",
+      status: "open",
+      created_at: AT,
+      updated_at: AT,
+    });
+    insert("project_coordinators", { project_id: "project", thread_id: "lead", created_at: AT });
+    round("lead-kept", "lead", 1, "kept-lead");
+    round("heard", "lead", 3, WORD);
+    insert("project_words", {
+      id: "words",
+      project_id: "project",
+      message_id: "message-gone-owner",
+      said_thread_id: "t",
+      said_run_id: "run-gone",
+      said_at: AT,
+      created_at: AT,
+    });
+    insert("inbox_events", {
+      id: "event-words",
+      source_kind: "project_words",
+      source_ref: "words",
+      source_version: "1",
+      external_content: 0,
+      from_owner: 1,
+      priority: 1,
+      thread_id: "lead",
+      summary_ref: payload("p-event-words", `event ${WORD}`),
+      status: "done",
+      run_id: "run-heard",
+      created_at: AT,
+      updated_at: AT,
+    });
+    insert("subthread_exchanges", {
+      id: "exchange",
+      thread_id: "sub",
+      direction: "down",
+      kind: "supplement",
+      text_ref: payload("p-exchange", `told ${WORD}`),
+      created_at: AT,
+    });
+    const selection = {
+      ...SCOPE,
+      messageIds: ["message-gone-owner"],
+      copyRefs: ["p-exchange"],
+    };
+    expect(store.scope(selection)).toMatchObject({
+      runIds: ["run-gone", "run-heard"],
+      dispatchedThreadIds: [],
+      standingThreadIds: ["lead", "sub"],
+    });
+    expect(store.evidence(selection).standing).toEqual([
+      { threadId: "lead", matter: "网站", kind: "project" },
+    ]);
+    expect(store.possibleCopies(selection)).toContain("p-exchange");
+    const before = database.prepare("SELECT id FROM thread_messages ORDER BY id").pluck().all();
+    const { record, bundle } = trash(["message-gone-owner"], "deletion-1", ["p-exchange"]);
+    const left = (sql: string) => database.prepare(sql).pluck().all();
+    expect(left("SELECT DISTINCT run_id FROM thread_messages ORDER BY run_id")).toEqual([
+      "run-after",
+      "run-before",
+      "run-lead-kept",
+      "run-sub",
+    ]);
+    expect(left("SELECT thread_id FROM project_coordinators")).toEqual(["lead"]);
+    expect(left("SELECT thread_id FROM project_lines")).toEqual(["sub"]);
+    expect(left("SELECT id FROM project_words")).toEqual([]);
+    expect(left("SELECT lifecycle_state FROM payloads WHERE ref = 'p-exchange'")).toEqual([
+      "trashed",
+    ]);
+    store.restore({
+      ...SCOPE,
+      deletionId: record.id,
+      bundle,
+      skillEvidence: [],
+      authority: AUTHORITY,
+      settledAt: AT,
+    });
+    expect(left("SELECT id FROM thread_messages ORDER BY id")).toEqual(before);
+    expect(left("SELECT id FROM project_words")).toEqual(["words"]);
+    trash(["message-gone-owner"], "deletion-2", ["p-exchange"]);
+    store.purge({ ...SCOPE, deletionId: "deletion-2", settledAt: PURGE });
+    expect(left("SELECT id FROM subthread_exchanges")).toEqual([]);
+    expect(left("SELECT ref FROM payloads WHERE ref = 'p-exchange'")).toEqual([]);
   });
 
   it("takes a later round from another chat along, and puts both back", () => {

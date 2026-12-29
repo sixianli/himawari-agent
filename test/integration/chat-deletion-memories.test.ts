@@ -889,3 +889,131 @@ describe("[ADR-0375] the owner's words a skill was written from", () => {
     await expect(deletion.restore("deletion")).resolves.toMatchObject({ state: "restored" });
   });
 });
+
+describe("[ADR-0375] the owner's words the way of talking was written from", () => {
+  const CONTENT = "回答先说结论。";
+
+  async function put(ref: string, text: string) {
+    await payloads().put(
+      await protector.protect({
+        ...scope,
+        ref,
+        contentType: "application/json",
+        dataClassification: "private",
+        plaintext: new TextEncoder().encode(text),
+        createdAt: now,
+      }),
+    );
+  }
+
+  async function soulVersion(quotes: readonly Record<string, unknown>[]) {
+    now = new Date(Date.parse(now) + 1_000).toISOString();
+    await put("soul-content", CONTENT);
+    await put("soul-evidence", JSON.stringify({ quotes }));
+    sql((connection) =>
+      connection
+        .prepare(
+          `INSERT INTO soul_versions (owner_id, agent_id, version, content_ref, digest, source,
+            evidence_ref, request_key, created_at)
+          VALUES (?, ?, 1, 'soul-content', ?, 'chat', 'soul-evidence', 'first', ?)`,
+        )
+        .run(OWNER_ID, AGENT_ID, "0".repeat(64), now),
+    );
+  }
+
+  async function proposal(id: string, runId: string, quotes: readonly Record<string, unknown>[]) {
+    now = new Date(Date.parse(now) + 1_000).toISOString();
+    await put(`proposal-${id}`, JSON.stringify({ text: CONTENT, quotes, rules: [] }));
+    sql((connection) =>
+      connection
+        .prepare(
+          `INSERT INTO soul_proposals (id, owner_id, agent_id, kind, subject_digest, content_ref,
+            state, run_id, tool_call_id, expires_at, created_at)
+          VALUES (?, ?, ?, 'noticed', ?, ?, 'waiting', ?, 'call', ?, ?)`,
+        )
+        .run(
+          id,
+          OWNER_ID,
+          AGENT_ID,
+          "0".repeat(64),
+          `proposal-${id}`,
+          runId,
+          "2027-01-31T00:00:00.000Z",
+          now,
+        ),
+    );
+  }
+
+  const heldBy = async (column: string, table: string) => {
+    const ref = sql((connection) =>
+      connection.prepare(`SELECT ${column} FROM ${table}`).pluck().get(),
+    ) as string;
+    return JSON.parse((await read(ref)) ?? "null");
+  };
+  const states = () =>
+    sql((connection) =>
+      connection.prepare("SELECT id, state FROM soul_proposals ORDER BY id").raw().all(),
+    );
+
+  it("go with the round by the time they were said, and what was written stays", async () => {
+    const kept = await say("以后先说结论", "好");
+    const keptAt = now;
+    const gone = await say("以后别提 zyxquartz", "好");
+    const quotes = [
+      { text: "先说结论", saidAt: keptAt },
+      { text: "别提 zyxquartz", saidAt: now },
+    ];
+    await soulVersion(quotes);
+    await remove(gone);
+    expect((await heldBy("evidence_ref", "soul_versions")).quotes).toEqual([quotes[0]]);
+    expect(await read("soul-content")).toBe(CONTENT);
+    await deletion.restore("deletion");
+    expect((await heldBy("evidence_ref", "soul_versions")).quotes).toEqual(quotes);
+    await deletion.delete({
+      deletionId: "again",
+      messageIds: [gone],
+      forgetMemories: true,
+      deleteFiles: true,
+    });
+    await deletion.purge("again");
+    expect(await everywhere("zyxquartz")).toEqual([]);
+    expect(await read(kept)).toBe("以后先说结论");
+  });
+
+  it("leave a suggestion another round made, which still waits for its answer", async () => {
+    const gone = await say("以后别提 zyxquartz", "好");
+    const saidAt = now;
+    await say("今天天气怎么样", "晴");
+    const quotes = [{ messageId: gone, text: "别提 zyxquartz", saidAt }];
+    await proposal("p1", "run-2", quotes);
+    await remove(gone);
+    expect(await heldBy("content_ref", "soul_proposals")).toMatchObject({
+      text: CONTENT,
+      quotes: [],
+    });
+    expect(states()).toEqual([["p1", "waiting"]]);
+    await deletion.restore("deletion");
+    expect((await heldBy("content_ref", "soul_proposals")).quotes).toEqual(quotes);
+  });
+
+  it("bring a suggestion back as withdrawn when a newer one is waiting", async () => {
+    const gone = await say("以后别提 zyxquartz", "好");
+    await proposal("p1", "run-1", []);
+    await remove(gone);
+    expect(states()).toEqual([]);
+    await say("以后短一点", "好");
+    await proposal("p2", "run-2", []);
+    await deletion.restore("deletion");
+    expect(states()).toEqual([
+      ["p1", "withdrawn"],
+      ["p2", "waiting"],
+    ]);
+  });
+
+  it("are the only part of a written version that can change", async () => {
+    await soulVersion([]);
+    expect(() =>
+      sql((connection) => connection.prepare("UPDATE soul_versions SET source = 'factory'").run()),
+    ).toThrow("SOUL_VERSION_IMMUTABLE");
+  });
+});

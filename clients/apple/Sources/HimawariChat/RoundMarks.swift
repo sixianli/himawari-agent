@@ -37,13 +37,14 @@ extension ChatRow {
         case let .message(message): message.role == .system && message.runId == nil ? nil : ChatRounds.id(of: message)
         case let .job(job): job.runId
         case let .approvals(runId, _), let .browser(runId): runId
-        case .streaming, .queued, .sent, .awaiting, .deleted, .caption: nil
+        case .receipt, .streaming, .queued, .sent, .awaiting, .deleted, .caption: nil
         }
     }
 
     fileprivate var asked: String? {
         switch self {
         case let .job(job): Self.id(ofMessage: job.messageId)
+        case let .receipt(receipt): Self.id(ofMessage: receipt.messageId)
         case let .approvals(_, above): above
         default: nil
         }
@@ -51,7 +52,7 @@ extension ChatRow {
 
     private var hangsUnderAMessage: Bool {
         switch self {
-        case .job, .approvals, .browser: true
+        case .receipt, .job, .approvals, .browser: true
         default: false
         }
     }
