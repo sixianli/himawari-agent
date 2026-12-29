@@ -753,6 +753,7 @@ public enum DemoChatFixtures {
         reply["memoryNotices"] = [
             ["batchId": "cascade:demo", "kind": "cascade", "changed": 2, "trashed": 0, "unsure": 1, "stale": 0],
             ["batchId": "dream:demo", "kind": "dream", "changed": 1, "trashed": 1, "unsure": 0, "stale": 0],
+            ["batchId": "memory-import-demo", "kind": "import", "stored": 86, "changed": 0, "trashed": 0, "unsure": 0, "stale": 0],
         ]
         var state = osaka(
             messages: [message("m1", 1, role: "owner", at: start), reply],

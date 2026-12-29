@@ -106,6 +106,7 @@ public struct HerPage: View {
         case chatText
         case serverStatus
         case memoryBackground
+        case memoryTidyUps
         case developer
         case developerScreen(DeveloperRoute)
         case yourData
@@ -189,6 +190,7 @@ public struct HerPage: View {
             case .chatText: "chat-text"
             case .serverStatus: "server-status"
             case .memoryBackground: "memory-background"
+            case .memoryTidyUps: "memory-tidy-ups"
             case .developer: "developer"
             case .developerScreen: "developer-screen"
             case .yourData: "your-data"
@@ -257,7 +259,7 @@ public struct HerPage: View {
         actions: DeviceActionsModel? = nil,
         openListening: @escaping () -> Void = {},
         openVoiceprint: @escaping () -> Void = {},
-        senses: HerSenses? = nil,
+        senses: HerSenses?,
         perceptionDeletion: ((@escaping () -> Void) -> AnyView)? = nil,
         talk: @escaping (String) -> Void,
         close: @escaping () -> Void,
@@ -337,7 +339,7 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, soul: SoulStore? = nil, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), work: HerWork? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, root: Root = .himawari, path: [Page] = [], opening: HerOpening? = nil, close: @escaping () -> Void = {}) {
+    init(settings: SettingsStore, memory: MemoryStore, soul: SoulStore? = nil, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses?, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), work: HerWork? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, root: Root = .himawari, path: [Page] = [], opening: HerOpening? = nil, close: @escaping () -> Void = {}) {
         _settings = State(initialValue: settings)
         _memory = State(initialValue: memory)
         _soul = State(initialValue: soul ?? SoulStore(shelf: nil))
@@ -623,6 +625,8 @@ public struct HerPage: View {
             ServerStatusPage(store: serverStatus, opensMemoryBackground: true) { path.leave(page) }
         case .memoryBackground:
             MemoryBackgroundPage(store: serverStatus) { path.leave(page) }
+        case .memoryTidyUps:
+            MemoryTidyUpsPage(store: memory)
         case .exportData:
             DataExportPage(store: dataExport)
         case .importData:

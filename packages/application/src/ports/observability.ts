@@ -172,9 +172,3 @@ export interface SessionDeletionStatePort {
   get(deletionId: string): Promise<SessionDeletionRecord | undefined>;
   save(record: SessionDeletionRecord, expectedRevision: number): Promise<SessionDeletionRecord>;
 }
-
-export interface SessionDeletionTargetPort {
-  readonly target: DeletionTarget;
-  deleteSession(sessionId: SessionId): Promise<void>;
-  verifySessionDeleted(sessionId: SessionId): Promise<boolean>;
-}

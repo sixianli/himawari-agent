@@ -154,7 +154,6 @@ export interface IdentityConfiguration {
 
 export interface ToolRouteConfiguration {
   readonly hostId: string;
-  readonly workerInstanceId: string;
   readonly grantId: string;
   readonly capabilityRef: string;
   readonly capabilityVersion: string;

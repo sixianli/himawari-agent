@@ -21,6 +21,11 @@
         "clients/apple/Tests/HimawariManageTests/DataTransferTests.swift::testServerStatusRetriesAfterAFailureAndRefreshesEveryFewSecondsWhileReachable"
       ]
     },
+    "Sources/HimawariManage/ManageStrings.swift#连不上模型，恢复后自动继续": {
+      "recovers": [
+        "clients/apple/Tests/HimawariManageTests/DataTransferTests.swift::testServerStatusRetriesAfterAFailureAndRefreshesEveryFewSecondsWhileReachable"
+      ]
+    },
     "Sources/HimawariManage/Transfer/TransferStrings.swift#连不上模型路由": {
       "notAPage": "服务器自检报告里“模型路由”这一项的状态名，页面本身已经读到服务器，跟着服务器状态页一起刷新"
     },

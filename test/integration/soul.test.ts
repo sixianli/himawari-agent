@@ -258,7 +258,6 @@ async function setup(answer: StandingRequestConfirmation = "confirmed") {
       runId: RUN_ID,
       toolCallId,
       capabilityRef,
-      capabilityHandleRef: null,
       arguments: args as RuntimeToolInvocation["arguments"],
       dataClassification: "private",
       executionDeadlineAt: DEADLINE,

@@ -214,6 +214,7 @@
 "chat.memory.cascade.stale" = "%d 件は古くなったかもしれません";
 "chat.memory.cascade.staleOnly" = "古くなったかもしれない記憶が %d 件あります";
 "chat.memory.dream.trashed" = "整理で記憶を %d 件無効にしました";
+"chat.memory.import.stored" = "記憶を %d 件保存しました";
 "chat.memory.separator" = "、";
 "chat.memory.dot" = " · ";
 "chat.memory.view" = "見る";

@@ -84,6 +84,12 @@ jobs:
           [ -s "$exam" ] || { grep -oE 'EXAM_GITHUB_[A-Z0-9_]+' "$log" | head -1 || true; echo "::error::GitHub 转接程序没起来"; exit 1; }
           "$node" -e 'const { repository } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); for (const word of [repository, repository.split("/")[1]]) console.log(`::add-mask::${word}`)' "$exam"
           echo "EVAL_PROJECT_GITHUB=${exam}" >> "$GITHUB_ENV"
+      - name: 套餐额度用到一半就不考，剩下的留给生产
+        if: ${{ inputs.cap_usd != '0' }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+          EVAL_QUOTA_AGREED_UNTIL: "2026-12-31T15:00:00Z"
+        run: node scripts/evals/leave-quota-for-production.mjs
       - name: 真模型在测试仓库里走完整一遍，模型走 OpenCode Go 套餐；成绩不够不算运行失败，考场坏了才算
         env:
           EVAL_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}

@@ -2503,7 +2503,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
                   {
                     name: "uncertain_tool",
                     capabilityRef: "test-tool",
-                    capabilityHandleRef: null,
                     description: "test",
                     parameters: { type: "object", properties: {} },
                   },
@@ -4046,7 +4045,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           {
             name: "uncertain_tool",
             capabilityRef: "test-tool",
-            capabilityHandleRef: null,
             description: "test",
             parameters: { type: "object", properties: {} },
           },
@@ -4216,9 +4214,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
             )
             .get(target.runId),
           lease: db.prepare("SELECT * FROM run_execution_leases WHERE run_id=?").get(target.runId),
-          sandboxRecords: db
-            .prepare("SELECT COUNT(*) AS count FROM sandbox_execution_records WHERE run_id=?")
-            .get(target.runId),
           failedEvents: db
             .prepare(
               "SELECT * FROM reliable_events WHERE topic='run.failed' AND payload_ref=? ORDER BY id",
@@ -4283,7 +4278,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const f = await unknownToolFixture();
     try {
       const target = await f.addUnknown();
-      expect(f.readback(target).sandboxRecords).toEqual({ count: 0 });
       clock.set(new Date(Date.parse(target.deadlineAt) - 1).toISOString());
       const dispatcher = f.compose().dispatcher;
       const recovery = dispatcher.recover();
@@ -5323,7 +5317,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
             {
               name: "run_command",
               capabilityRef: "project.coding.bash",
-              capabilityHandleRef: null,
               description: "Run a shell command",
               parameters: {
                 type: "object",
@@ -5358,7 +5351,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           policyVersion: "bg-test-policy",
           policies: [],
           capabilities: [],
-          capabilityHandleRefs: ["bash-handle"],
           memoryLimit: 5,
         }),
         clock,

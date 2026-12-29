@@ -1544,7 +1544,6 @@ describe("the owner's messages go through the inbox", () => {
           systemInstructionRef: "system",
           contextEnvelopeRef: "context",
           workerResultRefs: [],
-          capabilityHandleRefs: [],
           budget: { maxTurns: 10 },
           correlationId: "correlation",
           dataClassification: "private",

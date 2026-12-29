@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  AUTHENTICATED_UDS_ERROR_CODES,
+  UNIX_SOCKET_ERROR_CODES,
   assertUnixSocketPathLength,
   maximumUnixSocketPathBytes,
   prepareUnixSocketPath,
@@ -69,7 +69,7 @@ describe("[MU-A] unix socket listening helpers shared by the web service", () =>
     try {
       await new Promise((resolve) => child.stdout.once("data", resolve));
       await expect(prepareUnixSocketPath(socketPath)).rejects.toMatchObject({
-        message: AUTHENTICATED_UDS_ERROR_CODES.SOCKET_EXISTS,
+        message: UNIX_SOCKET_ERROR_CODES.SOCKET_EXISTS,
       });
     } finally {
       const exited = new Promise((resolve) => child.once("exit", resolve));
@@ -114,7 +114,7 @@ describe("[MU-A] unix socket listening helpers shared by the web service", () =>
     const socketPath = path.join(directory, "web.sock");
     await writeFile(socketPath, "not a socket");
     await expect(prepareUnixSocketPath(socketPath)).rejects.toMatchObject({
-      message: AUTHENTICATED_UDS_ERROR_CODES.SOCKET_EXISTS,
+      message: UNIX_SOCKET_ERROR_CODES.SOCKET_EXISTS,
     });
   });
 

@@ -14,6 +14,7 @@ import type {
   ThreadRepositoryPort,
   VoiceCallPace,
   VoiceCallStorePort,
+  VoiceEarPort,
   VoiceFrontHostPort,
   VoiceSaid,
   VoiceStandInPace,
@@ -63,6 +64,17 @@ const CALL_PACE: Omit<VoiceCallPace, "quietMs"> = {
   paceLetters: 12,
   lastWordsLetters: 4,
   rememberedExchanges: 2,
+  own: {
+    blockMs: 20,
+    speechMs: 160,
+    pauseMs: 500,
+    againMs: 700,
+    waitForPhoneMs: 1_500,
+    longestMs: 15_000,
+    leadMs: 300,
+    quietestSpeech: 0.003,
+    aboveNoise: 3,
+  },
 };
 const FRONT_PACE: AmphionVoiceFrontPace = {
   progressGapMs: 15_000,
@@ -75,6 +87,7 @@ const SPOKEN_WORDS = {
 };
 const STAND_IN_PACE: VoiceStandInPace = {
   pauseMs: 900,
+  speakingWithoutWordsMs: 2_000,
   quietBeforeSwapMs: 600,
   longestPerLetterMs: 400,
   playedReportMs: 5_000,
@@ -110,8 +123,11 @@ export interface ProductionVoiceOptions {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly wake: () => void;
+  readonly ear?: VoiceEarPort | undefined;
   readonly stillAllowed: ProductionVoiceCallsOptions["stillAllowed"];
   readonly onFailure: ProductionVoiceCallsOptions["onFailure"];
+  readonly onReport?: ProductionVoiceCallsOptions["onReport"];
+  readonly onPhoneCondition?: ProductionVoiceCallsOptions["onPhoneCondition"];
   readonly soul?: () => Promise<string | undefined>;
   readonly host?: VoiceFrontHostPort;
 }
@@ -183,6 +199,9 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
     pace: { ...CALL_PACE, quietMs: voice.quietSeconds * 1000 },
     clock,
     judge,
+    ear: options.ear,
+    onReport: options.onReport,
+    onPhoneCondition: options.onPhoneCondition,
     stillAllowed: options.stillAllowed,
     onFailure,
     fronts: (onMachine) =>

@@ -253,7 +253,9 @@ it(
     vi.stubEnv("EVAL_JUDGE_API_KEY", "eval-key");
     vi.stubEnv("EVAL_JUDGE_MODEL_COST", JUDGE_COST);
     try {
-      const { judgeUnderTest } = await import("../../scripts/evals/judge-under-test.ts");
+      const { failWhenRefused, judgeUnderTest } = await import(
+        "../../scripts/evals/judge-under-test.ts"
+      );
       const tested = judgeUnderTest(["importDuplicate"], (price) =>
         createEvalBudget({ capUsd: 1, price }),
       );
@@ -266,11 +268,13 @@ it(
         });
       await ask();
       expect(tested.described()["unanswered"]).toEqual([]);
+      expect(() => failWhenRefused(tested.refused())).not.toThrow();
       refuse = true;
       await expect(ask()).rejects.toMatchObject({ code: "REFUSED", httpStatus: 429 });
       const unanswered = tested.described()["unanswered"] as readonly string[];
       expect(unanswered[0]).toBe('429 {"error":"usage limit reached"}');
       expect(unanswered.at(-1)).toBe("JUDGMENT_REFUSED_429");
+      expect(() => failWhenRefused(tested.refused())).toThrow("EVAL_VOID_REFUSED");
     } finally {
       vi.unstubAllEnvs();
       server.closeAllConnections();

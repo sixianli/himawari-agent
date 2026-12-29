@@ -159,7 +159,6 @@ async function setup() {
       runId: RUN_ID,
       toolCallId,
       capabilityRef,
-      capabilityHandleRef: null,
       arguments: args,
       dataClassification: "private",
       executionDeadlineAt: new Date(Date.parse(T1) + 600_000).toISOString(),

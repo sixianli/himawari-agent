@@ -197,8 +197,7 @@ export function createProductionFileReadServices(options: {
         claim.authorityEpoch !== authority.product.authorityEpoch ||
         claim.fencingToken !== authority.product.fencingToken ||
         claim.authorityLeaseId !== authority.lease.leaseId ||
-        claim.authorityFencingToken !== authority.lease.fencingToken ||
-        route.workerInstanceId !== authority.workerInstanceId
+        claim.authorityFencingToken !== authority.lease.fencingToken
       )
         return undefined;
       await repository
@@ -231,7 +230,6 @@ export function createProductionFileReadServices(options: {
       if (!model || !isModelVisible(call.dataClassification)) return undefined;
       const common = {
         hostId: route.hostId,
-        workerInstanceId: route.workerInstanceId,
         capabilityRef: route.capabilityRef,
         capabilityVersion: route.capabilityVersion,
         maximumBytes: route.maximumBytes,

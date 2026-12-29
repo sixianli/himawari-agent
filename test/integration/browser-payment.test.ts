@@ -549,6 +549,26 @@ describe("[ADR-0398] the button is pressed once", () => {
   );
 
   it(
+    "reaches a shop once when the shop's own page keeps ordering again after no answer",
+    async () => {
+      shop.reply = "silent";
+      shop.extra = `<script>addEventListener("submit", async (event) => {
+        event.preventDefault();
+        for (let tries = 0; tries < 3; tries += 1)
+          await fetch(event.target.action, { method: "POST" }).catch(() => undefined);
+        document.body.append("no answer");
+      })</script>`;
+      await use(await agreed(), tools).catch(() => undefined);
+      await expect
+        .poll(async () => (await act({ action: "read" })).text, { timeout: 10_000 })
+        .toContain("no answer");
+      expect(shop.orders).toHaveLength(1);
+      expect(await done()).toMatchObject({ state: "unknown" });
+    },
+    CALL_MS,
+  );
+
+  it(
     "only says it was not placed after ten minutes and an order list without it, and then may ask again",
     async () => {
       shop.reply = "silent";

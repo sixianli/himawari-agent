@@ -117,7 +117,6 @@ export function appToolDescriptors(): readonly RuntimeToolDescriptor[] {
     {
       name: "app_action",
       capabilityRef: APP_ACTION_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_APP_ACTION.text,
       parameters: {
         type: "object",

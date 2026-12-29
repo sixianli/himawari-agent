@@ -533,7 +533,6 @@ export async function ingestStore(input: {
           runId: createRunId("run-benchmark-answer"),
           toolCallId: callId,
           capabilityRef,
-          capabilityHandleRef: null,
           arguments: args as never,
           dataClassification: "private",
         });

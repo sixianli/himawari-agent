@@ -58,10 +58,6 @@ export const SERVICE_AUTHORITY: CapabilityInvocationAuthority = {
     leaseId: createAuthorityLeaseId("lease-capability-invocation"),
     fencingToken: 1,
   },
-  agentServiceInstanceId: "agent-service-instance-capability-invocation",
-  agentServiceBootId: "agent-service-boot-capability-invocation",
-  workerInstanceId: "worker-instance-capability-invocation",
-  workerBootId: "worker-boot-capability-invocation",
 };
 
 export async function openRepository(realMessage = false): Promise<{

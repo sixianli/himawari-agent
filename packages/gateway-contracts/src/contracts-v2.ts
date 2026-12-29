@@ -1425,6 +1425,7 @@ const serverStatusSnapshotSchema = object({
         reasonCode: nullable(machineString),
         since: nullable(timestamp),
         alertedAt: nullable(timestamp),
+        affected: array(machineString),
       }),
     ),
     deployment: nullable(

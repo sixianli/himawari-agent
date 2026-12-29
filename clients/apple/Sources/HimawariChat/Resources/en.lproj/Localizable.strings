@@ -214,6 +214,7 @@
 "chat.memory.cascade.stale" = "%d may be out of date";
 "chat.memory.cascade.staleOnly" = "%d memories may be out of date";
 "chat.memory.dream.trashed" = "Tidy-up removed %d memories";
+"chat.memory.import.stored" = "Saved %d memories";
 "chat.memory.separator" = ", ";
 "chat.memory.dot" = " · ";
 "chat.memory.view" = "View";

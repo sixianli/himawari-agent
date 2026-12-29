@@ -390,15 +390,6 @@ export const CHAT_EARLIER_TALK_LEFT_OUT = fixedPrompt({
   text: "[Himawari 系统记录：下面只有最近的问答原文，没有当时用工具查到的内容；更早的对话没有附上。需要更早的内容时，用 conversation_search 搜当时的原话，用 conversation_open 打开前后文。]",
 });
 
-export const CHAT_TURN_ABORTED_LEGACY = fixedPrompt({
-  id: "chat.turn-aborted.legacy",
-  purpose: "从旧格式历史恢复被打断的轮次时追加的说明",
-  usedBy: ["packages/runtime-pi/src/legacy-pi-history.ts"],
-  layer: "appended-message",
-  output: "free-text",
-  text: "<turn_aborted>用户打断了这一轮。旧格式的记录可能缺少部分输出。记录下来的工具结果仍以它为准；打断不会撤销已经产生的效果。处理用户的新请求；只有用户要求时才继续之前的工作。</turn_aborted>",
-});
-
 export const CHAT_TOOL_LOOP_STOPPED = fixedPrompt({
   id: "chat.tool-loop-stopped",
   purpose: "工具反复调用没有进展时，在对话末尾追加的一条说明（不改系统提示、不清空工具）",
