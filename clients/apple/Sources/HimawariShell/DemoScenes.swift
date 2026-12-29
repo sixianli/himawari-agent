@@ -128,6 +128,8 @@ enum DemoScene: String, CaseIterable {
     case herProjectPlanEmpty = "next-19-project-plan-empty"
     case projectTalk = "next-19-project-talk"
     case projectTalkPlanning = "next-19-project-talk-planning"
+    case projectLineTalk = "next-19-project-line-talk"
+    case projectLineTalkDone = "next-19-project-line-talk-done"
     case chatProjectLed = "next-19-chat-project-led"
     case herProjectLineAsking = "next-19-project-line-asking"
     case herProjectLineReady = "next-19-project-line-ready"
@@ -452,6 +454,10 @@ struct DemoSceneView: View {
             projectTalk(ProjectsDemo.led, DemoChatFixtures.projectTalk())
         case .projectTalkPlanning:
             projectTalk(ProjectsDemo.planning, DemoChatFixtures.projectTalkStarted())
+        case .projectLineTalk:
+            projectLineTalk(ProjectsDemo.draggingLine, DemoChatFixtures.projectLineTalk())
+        case .projectLineTalkDone:
+            projectLineTalk(ProjectsDemo.finishedLine, DemoChatFixtures.empty())
         case .chatProjectLed:
             chat(DemoChatFixtures.aboutProject(ProjectsDemo.led))
                 .environment(\.chatProjectCard, ProjectsDemo.chatCard)
@@ -850,10 +856,23 @@ struct DemoSceneView: View {
 
     private func projectTalk(_ projectId: String, _ state: DemoChatState) -> some View {
         NavigationStack {
-            ProjectsDemo.talkPage(projectId) { _ in
-                AnyView(chat(state).environment(\.chatInsidePage, true))
-            }
+            ProjectsDemo.talkPage(projectId) { _, words in insidePage(state, words) }
         }
+    }
+
+    private func projectLineTalk(_ threadId: String, _ state: DemoChatState) -> some View {
+        NavigationStack {
+            ProjectsDemo.lineTalkPage(threadId) { _, words in insidePage(state, words) }
+        }
+    }
+
+    private func insidePage(_ state: DemoChatState, _ words: ProjectChatWords) -> AnyView {
+        AnyView(
+            chat(state)
+                .environment(\.chatInsidePage, true)
+                .environment(\.chatPlaceholder, words.placeholder)
+                .environment(\.chatEmptyNote, words.emptyNote)
+        )
     }
 
     private func chat(_ state: DemoChatState, draft: String = "", keptIn local: LocalStore = MemoryLocalStore()) -> some View {

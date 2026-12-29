@@ -2,16 +2,21 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
+public struct ProjectChatWords: Sendable, Equatable {
+    public let placeholder: String
+    public let emptyNote: String?
+}
+
 public struct ProjectLinks {
     let say: (String) -> Void
     let steps: (@MainActor (_ threadId: String) -> AnyView?)?
-    let chat: (@MainActor (_ threadId: String) -> AnyView)?
+    let chat: (@MainActor (_ threadId: String, _ words: ProjectChatWords) -> AnyView)?
     let tell: (@MainActor (_ threadId: String, _ words: String) -> Void)?
 
     public init(
         say: @escaping (String) -> Void,
         steps: (@MainActor (_ threadId: String) -> AnyView?)? = nil,
-        chat: (@MainActor (_ threadId: String) -> AnyView)? = nil,
+        chat: (@MainActor (_ threadId: String, _ words: ProjectChatWords) -> AnyView)? = nil,
         tell: (@MainActor (_ threadId: String, _ words: String) -> Void)? = nil
     ) {
         self.say = say

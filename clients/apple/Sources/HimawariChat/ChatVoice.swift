@@ -19,6 +19,8 @@ extension EnvironmentValues {
     @Entry public var chatCall: VoiceConversation? = nil
     @Entry public var chatStartsDictating = false
     @Entry public var chatInsidePage = false
+    @Entry public var chatPlaceholder: String? = nil
+    @Entry public var chatEmptyNote: String? = nil
     @Entry public var chatOpensAttachSheet = false
     @Entry public var chatReadsPhotoLibrary = true
     @Entry public var chatStartsWithAttachments: [ChatAttachment] = []

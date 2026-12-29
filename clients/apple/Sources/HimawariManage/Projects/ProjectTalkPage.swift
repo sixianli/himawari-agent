@@ -15,10 +15,10 @@ struct ProjectHomePage: View {
                 NavigationLink {
                     ProjectPlanPage(store: store, projectId: projectId, links: links)
                 } label: {
-                    ProjectStrip(page: page)
+                    ProjectStrip { ProjectProgressText(page: page) }
                 }
                 .accessibilityIdentifier("project.strip")
-                chat(threadId)
+                chat(threadId, ProjectChatWords(placeholder: M.projectSayToCoordinator, emptyNote: nil))
             }
             .background(Color.hmBackground)
             .navigationTitle(page.name)
@@ -39,12 +39,12 @@ struct ProjectHomePage: View {
     }
 }
 
-struct ProjectStrip: View {
-    let page: ProjectPage
+struct ProjectStrip<Words: View>: View {
+    @ViewBuilder let words: Words
 
     var body: some View {
         HStack(spacing: 6) {
-            ProjectProgressText(page: page)
+            words
             Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
                 .accessibilityHidden(true)
         }
@@ -191,7 +191,7 @@ private struct ProjectLineRows: View {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                     if let threadId = line.threadId {
                         NavigationLink {
-                            ProjectLineDetailPage(store: store, project: page, threadId: threadId, title: line.title, links: links)
+                            ProjectLineTalkPage(store: store, project: page, threadId: threadId, title: line.title, links: links)
                         } label: {
                             row(line)
                         }
@@ -221,6 +221,79 @@ private struct ProjectLineRows: View {
         } else {
             HerLinkLabel(title: line.title)
         }
+    }
+}
+
+struct ProjectLineTalkPage: View {
+    let store: ProjectsStore
+    let project: ProjectPage
+    let threadId: String
+    let title: String
+    let links: ProjectLinks
+    @State private var line: ProjectLinePage?
+
+    private var state: ProjectState? {
+        line?.state ?? project.lines.first { $0.threadId == threadId }?.state
+    }
+
+    var body: some View {
+        if let chat = links.chat, let state {
+            VStack(spacing: 0) {
+                NavigationLink {
+                    ProjectLineDetailPage(store: store, project: project, threadId: threadId, title: title, links: links, heading: M.projectLineDetails)
+                } label: {
+                    ProjectStrip { progress(state) }
+                }
+                .accessibilityIdentifier("project.line.strip")
+                chat(threadId, ProjectChatWords(placeholder: state.isAnsweredByTheCoordinator ? M.projectSayToCoordinator : M.projectSayToMaker, emptyNote: M.projectLineEmpty))
+            }
+            .background(Color.hmBackground)
+            .navigationTitle(line?.title ?? title)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .task { await keepCurrent() }
+        } else {
+            ProjectLineDetailPage(store: store, project: project, threadId: threadId, title: title, links: links)
+        }
+    }
+
+    private func progress(_ state: ProjectState) -> some View {
+        HStack(spacing: 6) {
+            if state.group == .needsYou {
+                Circle()
+                    .fill(Color.hmWarning)
+                    .frame(width: DesignTokens.Size.offlineDot, height: DesignTokens.Size.offlineDot)
+                    .accessibilityHidden(true)
+            }
+            Text(M.projectLineProgress(state, step: line?.stepNow?.text, after: line?.after))
+                .lineLimit(2)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func keepCurrent() async {
+        while !Task.isCancelled {
+            if let found = try? await store.line(project.projectId, threadId) { line = found }
+            try? await Task.sleep(for: .seconds(20))
+        }
+    }
+}
+
+struct ProjectExchangePage: View {
+    let exchange: ProjectLinePage.Exchange
+
+    var body: some View {
+        GroupedPage(M.projectExchange) {
+            Section {
+                ForEach(Array(exchange.letters.enumerated()), id: \.offset) { _, letter in
+                    ProjectSaid(who: M.projectLetterBy(letter.from, letter.at), text: letter.text)
+                }
+            } header: {
+                Text(exchange.about).foregroundStyle(Color.hmMuted)
+            }
+        }
+        .accessibilityIdentifier("project.exchange")
     }
 }
 

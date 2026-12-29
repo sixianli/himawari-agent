@@ -29,6 +29,8 @@ public struct ChatView: View {
     @Environment(\.chatStartsReplyTo) private var startsReplyTo
     @Environment(\.chatAttachLimits) private var attachLimits
     @Environment(\.chatInsidePage) private var insidePage
+    @Environment(\.chatPlaceholder) private var pagePlaceholder
+    @Environment(\.chatEmptyNote) private var emptyNote
     @Environment(\.chatStopRun) private var stopRun
     @Environment(\.chatTryAgain) private var startAgain
     @Environment(\.chatPlaceWords) private var placeWords
@@ -272,6 +274,14 @@ public struct ChatView: View {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
             }
+            if store.isEmptyChat(threadId), let emptyNote {
+                Text(emptyNote)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.hmMuted)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, Self.edge)
+                    .accessibilityIdentifier("chat.empty.note")
+            }
             #if os(iOS)
             if !insidePage { headerFade }
             #endif
@@ -434,7 +444,7 @@ public struct ChatView: View {
             answering: store.isAnswering(in: threadId) || (live != nil && store.stoppableRun(in: threadId) != nil),
             quote: replyingTo.map { store.quote(of: $0) },
             voice: voice,
-            placeholder: L.text(live == nil ? "chat.input.placeholder" : "browser.live.say"),
+            placeholder: live == nil ? pagePlaceholder ?? L.text("chat.input.placeholder") : L.text("browser.live.say"),
             dictating: dictating,
             talking: talking,
             offline: store.offlineShown,

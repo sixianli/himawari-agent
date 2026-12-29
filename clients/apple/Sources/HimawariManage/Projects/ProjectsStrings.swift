@@ -171,6 +171,31 @@ extension M {
     static var projectStopAllWords: String { text("全部停下", ja: "全部止めて", en: "Stop everything") }
     static var projectStopAllNote: String { text("做好的留着，说“接着做”就从这里继续。", ja: "できたものは残ります。「続けて」と言えばここから再開します。", en: "Finished work is kept. Say “continue” to pick up from here.") }
 
+    static var projectSayToCoordinator: String { text("和统筹说", ja: "まとめ役に話す", en: "Message the Coordinator") }
+    static var projectSayToMaker: String { text("和做这件的说", ja: "この作業の担当に話す", en: "Message Whoever Is Doing This") }
+    static var projectLineEmpty: String { text("要问要改，直接在这里说", ja: "質問や変更は、ここで直接どうぞ", en: "Ask or change anything about this here") }
+    static var projectLineDetails: String { text("细节", ja: "詳細", en: "Details") }
+    static var projectLineSteps: String { text("步骤", ja: "手順", en: "Steps") }
+    static var projectChangedHands: String { text("停住过，换了一个接着做", ja: "途中で止まったため、別の担当が引き継ぎました", en: "Stalled, so Another One Took Over") }
+    static var projectExchange: String { text("商量的原话", ja: "やりとりの原文", en: "What Was Said") }
+
+    static func projectTalkedOver(with other: String, about: String) -> String {
+        text("和“\(other)”商量：\(about)", ja: "「\(other)」と相談：\(about)", en: "With “\(other)”: \(about)")
+    }
+
+    static func projectLetterBy(_ who: String, _ at: Date) -> String {
+        "\(who) · \(at.formatted(.dateTime.month().day().hour().minute()))"
+    }
+
+    static func projectLineProgress(_ state: ProjectState, step: String?, after: String?) -> String {
+        switch state {
+        case .merging: text("写好了，正在合进去", ja: "できあがり、マージ中", en: "Finished, Merging Now")
+        case .done: text("做好了", ja: "できました", en: "Done")
+        case .working: step.map { text("在做：\($0)", ja: "作業中：\($0)", en: "Now: \($0)") } ?? projectLineState(state, after: after)
+        default: projectLineState(state, after: after)
+        }
+    }
+
     static func projectStage(_ state: ProjectPlan.Stage.State) -> String {
         switch state {
         case .passed: text("做好了", ja: "できました", en: "Done")

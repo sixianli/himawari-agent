@@ -813,6 +813,18 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static func projectLineTalk() -> DemoChatState {
+        let start = todayAt(14, 48)
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", at: start),
+                message("m2", 2, role: "agent", at: start.addingTimeInterval(13)),
+            ],
+            runs: [],
+            texts: ["text:m1": "拖动的时候卡片别变透明", "text:m2": "好，拖动时卡片保持原样，只加一点阴影。"]
+        )
+    }
+
     public static func projectTalkStarted() -> DemoChatState {
         let start = todayAt(14, 48)
         return osaka(

@@ -20,6 +20,13 @@ public enum ProjectState: String, Decodable, Sendable {
 
     public var isBusy: Bool { self == .working || self == .checking }
 
+    public var isAnsweredByTheCoordinator: Bool {
+        switch self {
+        case .notStarted, .waiting, .overBudget, .stopped, .done: true
+        case .working, .checking, .stuck, .unfinished, .asking, .waitingMerge, .merging: false
+        }
+    }
+
     public var group: ProjectLineGroup {
         switch self {
         case .overBudget, .stuck, .stopped, .unfinished, .asking, .waitingMerge: .needsYou
@@ -356,6 +363,40 @@ public struct ProjectLinePage: Decodable, Sendable, Equatable {
         }
     }
 
+    public struct Step: Decodable, Sendable, Equatable {
+        public let text: String
+        public let done: Bool
+
+        public init(text: String, done: Bool) {
+            self.text = text
+            self.done = done
+        }
+    }
+
+    public struct Letter: Decodable, Sendable, Equatable {
+        public let from: String
+        public let to: String
+        public let about: String
+        public let text: String
+        public let at: Date
+        public let answered: Bool
+
+        public init(from: String, to: String, about: String, text: String, at: Date, answered: Bool) {
+            self.from = from
+            self.to = to
+            self.about = about
+            self.text = text
+            self.at = at
+            self.answered = answered
+        }
+    }
+
+    public struct Exchange: Sendable, Equatable {
+        public let with: String
+        public let about: String
+        public let letters: [Letter]
+    }
+
     public let projectId: String
     public let threadId: String
     public let title: String
@@ -366,8 +407,11 @@ public struct ProjectLinePage: Decodable, Sendable, Equatable {
     public let pull: ProjectPull?
     public let conflict: Conflict?
     public let fixes: [Fix]
+    private let steps: [Step]?
+    private let takenOver: Bool?
+    private let letters: [Letter]?
 
-    public init(projectId: String, threadId: String, title: String, state: ProjectState, after: String? = nil, branch: String?, requirements: [ProjectRequirement], pull: ProjectPull?, conflict: Conflict? = nil, fixes: [Fix] = []) {
+    public init(projectId: String, threadId: String, title: String, state: ProjectState, after: String? = nil, branch: String?, requirements: [ProjectRequirement], pull: ProjectPull?, conflict: Conflict? = nil, fixes: [Fix] = [], steps: [Step] = [], takenOver: Bool = false, letters: [Letter] = []) {
         self.projectId = projectId
         self.threadId = threadId
         self.title = title
@@ -378,6 +422,28 @@ public struct ProjectLinePage: Decodable, Sendable, Equatable {
         self.pull = pull
         self.conflict = conflict
         self.fixes = fixes
+        self.steps = steps
+        self.takenOver = takenOver
+        self.letters = letters
+    }
+
+    public var plannedSteps: [Step] { steps ?? [] }
+
+    public var stepNow: Step? { state.isBusy ? plannedSteps.first { !$0.done } : nil }
+
+    public var changedHands: Bool { takenOver ?? false }
+
+    public var exchanges: [Exchange] {
+        var found: [Exchange] = []
+        for letter in letters ?? [] {
+            let other = letter.from == title ? letter.to : letter.from
+            if let index = found.firstIndex(where: { $0.with == other && $0.about == letter.about }) {
+                found[index] = Exchange(with: other, about: letter.about, letters: found[index].letters + [letter])
+            } else {
+                found.append(Exchange(with: other, about: letter.about, letters: [letter]))
+            }
+        }
+        return found
     }
 
     public static func decode(_ data: Data) throws -> ProjectLinePage {

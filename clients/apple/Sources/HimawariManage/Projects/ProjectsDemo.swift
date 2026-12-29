@@ -101,8 +101,12 @@ public enum ProjectsDemo {
         ProjectLineDetailPage(store: store(), project: severalPage, threadId: threadId, title: "", links: ProjectLinks(say: { _ in }))
     }
 
-    public static func talkPage(_ projectId: String, chat: @escaping @MainActor (_ threadId: String) -> AnyView) -> some View {
+    public static func talkPage(_ projectId: String, chat: @escaping @MainActor (_ threadId: String, _ words: ProjectChatWords) -> AnyView) -> some View {
         ProjectHomePage(store: store(), projectId: projectId, links: ProjectLinks(say: { _ in }, chat: chat, tell: { _, _ in }))
+    }
+
+    public static func lineTalkPage(_ threadId: String, chat: @escaping @MainActor (_ threadId: String, _ words: ProjectChatWords) -> AnyView) -> some View {
+        ProjectLineTalkPage(store: store(), project: ledPage, threadId: threadId, title: "", links: ProjectLinks(say: { _ in }, chat: chat, tell: { _, _ in }))
     }
 
     static func planPage(_ projectId: String) -> some View {
@@ -161,6 +165,8 @@ public enum ProjectsDemo {
     static let askingLine = "thread:demo-month"
     static let readyLine = "thread:demo-publish"
     static let solvedLine = "thread:demo-export"
+    public static let draggingLine = "thread:demo-dark"
+    public static let finishedLine = "thread:demo-category"
 
     private static let lines: [String: ProjectLinePage] = [
         "thread:demo-done": ProjectLinePage(
@@ -177,6 +183,23 @@ public enum ProjectsDemo {
             projectId: several, threadId: readyLine, title: "发到网上", state: .waitingMerge, branch: "himawari/publish",
             requirements: [ProjectRequirement(text: "推送主分支就更新网站", outcome: .met, reason: nil, check: key)],
             pull: pull(number: 6, title: "发到网上", mergeCommit: "9c8d7e6")
+        ),
+        draggingLine: ProjectLinePage(
+            projectId: led, threadId: draggingLine, title: "拖动卡片", state: .working, branch: "himawari/drag-cards",
+            requirements: [ProjectRequirement(text: "拖到别的列，刷新以后位置还在", outcome: nil, reason: nil, check: nil)], pull: nil,
+            steps: [
+                ProjectLinePage.Step(text: "做出几列", done: true), ProjectLinePage.Step(text: "能拖动", done: true),
+                ProjectLinePage.Step(text: "记住位置", done: false), ProjectLinePage.Step(text: "跑测试", done: false),
+            ],
+            takenOver: true,
+            letters: [
+                ProjectLinePage.Letter(from: "拖动卡片", to: "导出表格", about: "位置用什么数存", text: "导出的时候要按位置排吗？我打算用小数存位置。", at: ago(0.6), answered: true),
+                ProjectLinePage.Letter(from: "导出表格", to: "拖动卡片", about: "位置用什么数存", text: "要按位置排，小数可以，从小到大就行。", at: ago(0.5), answered: true),
+            ]
+        ),
+        finishedLine: ProjectLinePage(
+            projectId: led, threadId: finishedLine, title: "登录", state: .done, branch: "himawari/sign-in",
+            requirements: [ProjectRequirement(text: "登录以后只看得到自己团队的任务", outcome: .met, reason: nil, check: key)], pull: nil
         ),
         solvedLine: ProjectLinePage(
             projectId: several, threadId: solvedLine, title: "导出表格", state: .merging, branch: "himawari/export-table",

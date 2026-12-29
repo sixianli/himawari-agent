@@ -80,6 +80,25 @@ import Testing
         #expect(line.state.group == .needsYou)
         #expect(line.conflict?.choices == ["先看全年", "先看这个月"])
         #expect(line.fixes == [ProjectLinePage.Fix(checks: ["test"], fixed: true)])
+        #expect(line.plannedSteps.isEmpty && line.exchanges.isEmpty && !line.changedHands)
+    }
+
+    @Test func readsTheStepsOfOneJobAndPutsWhatWasSaidAboutOneThingTogether() throws {
+        let line = try ProjectLinePage.decode(answer(#"""
+        {"projectId":"project:01","threadId":"thread-line-03","title":"导入","state":"working","after":null,"repairsMain":false,"updatedAt":"2026-12-22T05:20:00.000Z","branch":null,"requirements":[],"pull":null,"conflict":null,"fixes":[],
+        "steps":[{"text":"读表格","done":true},{"text":"导附件","done":false},{"text":"跑测试","done":false}],"takenOver":true,
+        "letters":[{"from":"导入","to":"周报","about":"时间","text":"按哪个算","at":"2026-12-22T05:20:00.000Z","answered":true},{"from":"周报","to":"导入","about":"格式","text":"多一列","at":"2026-12-22T05:20:30.000Z","answered":false},{"from":"周报","to":"导入","about":"时间","text":"都按 UTC","at":"2026-12-22T05:21:00.000Z","answered":true}],"generatedAt":"2026-12-22T05:21:00.000Z"}
+        """#))
+        #expect(line.stepNow?.text == "导附件")
+        #expect(line.changedHands)
+        #expect(line.exchanges.map(\.about) == ["时间", "格式"])
+        #expect(line.exchanges.first?.with == "周报")
+        #expect(line.exchanges.first?.letters.map(\.text) == ["按哪个算", "都按 UTC"])
+    }
+
+    @Test func saysWhoAnswersWhatIsSaidInAJob() {
+        #expect([ProjectState.working, .checking, .stuck, .unfinished, .asking, .waitingMerge, .merging].allSatisfy { !$0.isAnsweredByTheCoordinator })
+        #expect([ProjectState.notStarted, .waiting, .overBudget, .stopped, .done].allSatisfy { $0.isAnsweredByTheCoordinator })
     }
 
     @Test func readsTheMainBranchAndAMergeThatDidNotBecomeAVersion() throws {
