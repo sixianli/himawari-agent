@@ -17,7 +17,6 @@ struct ListenEval {
             case "synthesize": try Synthesize(options: options).run()
             case "prepare": try Prepare(options: options).run()
             case "run": try await Run(options: options).run()
-            case "embedder-check": try await EmbedderCheck(options: options).run()
             case "owner-gate": try await OwnerGateRun(options: options).run()
             default: fail(usage)
             }
@@ -30,7 +29,7 @@ struct ListenEval {
     himawari-listen-eval synthesize --out DIR
     himawari-listen-eval prepare --phone DIR --corpora DIR --synthetic DIR --out DIR [--seed 8] [--noise-snr 5] [--far-db 20]
     himawari-listen-eval run --clips DIR [--engines transcriber,dictation] [--out FILE]
-    himawari-listen-eval owner-gate --speakers DIR [--noise DIR] [--count 20] [--sentences 8] [--snr 10] [--seed 7]
+    himawari-listen-eval owner-gate --speakers DIR [--noise DIR] [--count 20] [--sentences 80] [--snr 10] [--seed 7]
     """
 
     static func fail(_ message: String) -> Never {

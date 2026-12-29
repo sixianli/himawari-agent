@@ -13,6 +13,8 @@ package actor CamPlusSpeakerEmbedder: SpeakerEmbedder {
     package static let networkName = "CamPlusPlus_v2.mlmodelc"
     package static let bundledModelNames = [filterbankName, networkName]
 
+    private static let sixteenBitScale: Float = 32_768
+
     private struct Models: @unchecked Sendable {
         let filterbank: MLModel
         let network: MLModel
@@ -21,11 +23,7 @@ package actor CamPlusSpeakerEmbedder: SpeakerEmbedder {
     private var models: Models?
     private var loading: Task<Models, Error>?
 
-    private let units: MLComputeUnits
-
-    package init(units: MLComputeUnits = .cpuOnly) {
-        self.units = units
-    }
+    package init() {}
 
     package enum Failure: Error {
         case tooShort
@@ -45,9 +43,9 @@ package actor CamPlusSpeakerEmbedder: SpeakerEmbedder {
 
     private func loaded() async throws -> Models {
         if let models { return models }
-        let task = loading ?? Task.detached(priority: .userInitiated) { [units] in
+        let task = loading ?? Task.detached(priority: .userInitiated) {
             let settings = MLModelConfiguration()
-            settings.computeUnits = units
+            settings.computeUnits = .cpuOnly
             return Models(
                 filterbank: try MLModel(contentsOf: Self.bundledModelURL(Self.filterbankName), configuration: settings),
                 network: try MLModel(contentsOf: Self.bundledModelURL(Self.networkName), configuration: settings)
@@ -71,7 +69,7 @@ package actor CamPlusSpeakerEmbedder: SpeakerEmbedder {
         let heard = samples.prefix(Int(Self.longestSeconds * sampleRate))
         let sound = try MLMultiArray(shape: [1, NSNumber(value: heard.count)], dataType: .float32)
         sound.withUnsafeMutableBufferPointer(ofType: Float.self) { place, _ in
-            for (index, sample) in heard.enumerated() { place[index] = sample }
+            for (index, sample) in heard.enumerated() { place[index] = sample * Self.sixteenBitScale }
         }
         let bands = try Self.answer(of: models.filterbank, to: sound, named: "waveform", giving: "features")
         try Self.centre(bands)

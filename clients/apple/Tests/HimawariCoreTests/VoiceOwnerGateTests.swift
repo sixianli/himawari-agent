@@ -78,7 +78,7 @@ import Testing
     @Test func doubtIsSettledForTheOwnerWithinTwoSeconds() {
         var gate = VoiceOwnerGate()
         let sound = tone(1, 0) + tone(4) + tone(1, 0)
-        let course = run(sound, likeness: { _ in 0.33 }, gate: &gate)
+        let course = run(sound, likeness: { _ in 0.38 }, gate: &gate)
         #expect(same(course.sound, sound))
         #expect(course.decided == [.owner])
         #expect(gate.speaker(fromMs: 1_000, toMs: 2_000) == .owner)

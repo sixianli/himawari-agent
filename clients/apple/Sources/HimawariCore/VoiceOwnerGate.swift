@@ -6,10 +6,10 @@ public struct VoiceOwnerGate: Sendable {
         public var judgementEvery = 0.5
         public var window = 2.0
         public var longWindow = 1.5
-        public var otherWhenShort: Float = 0.20
-        public var otherWhenLong: Float = 0.30
-        public var surelyOwner: Float = 0.40
-        public var ownerAgain: Float = 0.36
+        public var otherWhenShort: Float = 0.24
+        public var otherWhenLong: Float = 0.36
+        public var surelyOwner: Float = 0.42
+        public var ownerAgain: Float = 0.38
         public var othersInARow = 2
         public var onset = 0.06
         public var quiet = 0.5

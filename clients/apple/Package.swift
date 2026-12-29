@@ -87,7 +87,7 @@ let interfaceTargets: [Target] = [
         resources: [.process("Resources"), .copy("SpeakerModels")]
     ),
     .executableTarget(name: "ListenEval", dependencies: ["HimawariCore", "HimawariListenEngine"]),
-    .testTarget(name: "HimawariListenEngineTests", dependencies: ["HimawariListenEngine"]),
+    .testTarget(name: "HimawariListenEngineTests", dependencies: ["HimawariListenEngine"], resources: [.copy("Reference")]),
 ]
 let interfaceProducts: [Product] = [
     .library(name: "HimawariDesign", targets: ["HimawariDesign"]),

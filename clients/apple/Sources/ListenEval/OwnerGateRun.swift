@@ -1,5 +1,4 @@
 #if os(macOS)
-import CoreML
 import Foundation
 import HimawariCore
 import HimawariListenEngine
@@ -15,12 +14,14 @@ struct OwnerGateRun {
 
     private struct Score {
         var shares: [Double] = []
+        var likeness: [Float] = []
         var mean: Double { shares.isEmpty ? 1 : shares.reduce(0, +) / Double(shares.count) }
         var mostlyWrong: Double { shares.isEmpty ? 1 : Double(shares.count { $0 > 0.5 }) / Double(shares.count) }
     }
 
     private static let speakersNeedFiles = 300
     private static let enrollmentSeconds = 3.2
+    private static let longSeconds = 2.0
     private static let level: Float = 0.05
     private static let mostOwnerLost = 0.02
     private static let mostOthersIn = 0.05
@@ -31,14 +32,13 @@ struct OwnerGateRun {
         let speakers = try Self.speakers(in: options.path("speakers")).prefix(Int(options.number("count", default: 20)))
         let noise = try options.optionalPath("noise").map { try Self.wavs(in: $0).flatMap { try Audio.monoSamples($0) } } ?? []
         let snr = options.number("snr", default: 10)
-        let perSpeaker = Int(options.number("sentences", default: 8))
-        let units = MLComputeUnits(rawValue: Int(options.number("units", default: 0))) ?? .cpuOnly
-        let embedder = CamPlusSpeakerEmbedder(units: units)
+        let perSpeaker = Int(options.number("sentences", default: 80))
+        let embedder = CamPlusSpeakerEmbedder()
         try await embedder.prepare()
         var random = SeededGenerator(seed: UInt64(options.number("seed", default: 7)))
         var scores: [Case.Kind: Score] = [:]
         var judged = 0
-        var alike: [Case.Kind: [Float]] = [:]
+        var long: [Case.Kind: Score] = [:]
         var spent = 0.0
         for (index, speaker) in speakers.enumerated() {
             let files = speaker.files.shuffled(using: &random)
@@ -84,7 +84,7 @@ struct OwnerGateRun {
                             spent += Date().timeIntervalSince(began)
                             judged += 1
                             let likeness = voiceprint.likeness(vector, model: embedder.model)
-                            alike[item.kind, default: []].append(likeness ?? -.infinity)
+                            scores[item.kind, default: Score()].likeness.append(likeness ?? -.infinity)
                             steps += gate.judged(question.id, likeness: likeness)
                         case .someoneSpeaks, .decided, .ended: break
                         }
@@ -93,15 +93,17 @@ struct OwnerGateRun {
                 for case let .sound(more) in gate.finish() { heard += more }
                 guard heard.count == item.sound.count else { throw EvalFailure.synthesisFailed("the gate changed the length of the sound") }
                 let silenced = Double((item.from ..< item.to).count { heard[$0] == 0 && item.sound[$0] != 0 }) / Double(item.to - item.from)
-                scores[item.kind, default: Score()].shares.append(item.kind == .other ? 1 - silenced : silenced)
+                let wrong = item.kind == .other ? 1 - silenced : silenced
+                scores[item.kind, default: Score()].shares.append(wrong)
+                if Double(item.to - item.from) >= Self.longSeconds * Audio.rate { long[item.kind, default: Score()].shares.append(wrong) }
             }
         }
         for kind in [Case.Kind.owner, .other, .ownerAfterOther] {
             let score = scores[kind] ?? Score()
-            print("OWNER_GATE \(kind.rawValue) n=\(score.shares.count) wrong=\(Self.percent(score.mean)) mostlyWrong=\(Self.percent(score.mostlyWrong)) likeness=\(Self.spread(alike[kind] ?? []))")
+            print("OWNER_GATE \(kind.rawValue) n=\(score.shares.count) wrong=\(Self.percent(score.mean)) mostlyWrong=\(Self.percent(score.mostlyWrong)) atLeastTwoSeconds=\(Self.percent((long[kind] ?? Score()).mean))/\((long[kind] ?? Score()).shares.count) likeness=\(Self.spread(score.likeness))")
         }
         print("OWNER_GATE judged=\(judged) milliseconds=\(judged == 0 ? 0 : Int(spent / Double(judged) * 1000))")
-        let passes = (scores[.owner]?.mean ?? 1) <= Self.mostOwnerLost && (scores[.other]?.mean ?? 1) <= Self.mostOthersIn
+        let passes = [scores, long].allSatisfy { ($0[.owner]?.mean ?? 1) <= Self.mostOwnerLost && ($0[.other]?.mean ?? 1) <= Self.mostOthersIn }
         print("OWNER_GATE \(passes ? "PASSED" : "FAILED")")
         if !passes { throw EvalFailure.synthesisFailed("the owner gate is over its limits") }
     }

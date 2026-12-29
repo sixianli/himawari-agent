@@ -71,7 +71,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: 取公开的普通话录音和风声、海浪声（没有用户数据）
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          kept="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=voice-front-owner-sounds&per_page=20" --jq '[.artifacts[] | select(.expired | not) | .id][0] // empty')"
+          if [ -n "$kept" ] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$kept/zip" > kept.zip && unzip -q kept.zip; then
+            tar tf sounds.tar > /dev/null
+            exit 0
+          fi
           fetch() { curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 102400 --speed-time 60 "$1" -o "$2"; }
           for mirror in openslr.elda.org www.openslr.org; do
             fetch "https://$mirror/resources/68/dev_set.tar.gz" speakers.tar.gz && break
@@ -118,6 +125,4 @@ jobs:
         run: |
           swift build --package-path clients/apple -c release --product himawari-listen-eval 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
           tool="$(swift build --package-path clients/apple -c release --show-bin-path)/himawari-listen-eval"
-          "$tool" embedder-check --reference clients/apple/Tests/HimawariListenEngineTests/Reference/campplus.json --speakers "$RUNNER_TEMP/dev" | tee -a "$GITHUB_STEP_SUMMARY" || true
-          for units in 1 2; do "$tool" owner-gate --units "$units" --speakers "$RUNNER_TEMP/dev" --noise "$RUNNER_TEMP/noise" | tee -a "$GITHUB_STEP_SUMMARY" || true; done
           "$tool" owner-gate --speakers "$RUNNER_TEMP/dev" --noise "$RUNNER_TEMP/noise" | tee -a "$GITHUB_STEP_SUMMARY"
