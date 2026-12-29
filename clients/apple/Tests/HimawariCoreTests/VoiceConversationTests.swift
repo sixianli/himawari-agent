@@ -155,6 +155,26 @@ final class VoiceConversationTests: XCTestCase {
         conversation.hangUp()
     }
 
+    func testABetterVoiceIsNotPromisedForever() async {
+        let channel = StagedChannel()
+        let conversation = conversation(gears: [StagedGear()], channels: [channel], patience: VoiceCallPatience(betterVoiceSeconds: 0.1))
+        conversation.start(in: "main")
+        channel.server.yield(.news(.state(live: true, voice: .phone(why: nil))))
+        await until { conversation.voiceNote == .betterComing }
+        await until { conversation.voiceNote == .phone }
+        XCTAssertEqual(conversation.status(working: false, ownerAwaited: false), .listening)
+        conversation.hangUp()
+    }
+
+    func testAMicrophoneThatHandsOverNoSoundIsSaidInTheCallUntilItDoes() async {
+        let conversation = await call()
+        gear.tell.yield(.deaf(true))
+        await until { conversation.voiceNote == .deaf }
+        XCTAssertTrue(conversation.active)
+        gear.tell.yield(.deaf(false))
+        await until { conversation.voiceNote == nil }
+    }
+
     func testAServerThatNeverAnswersIsSaidToBeOutOfReachInsteadOfListening() async {
         let conversation = conversation(gears: [StagedGear()], channels: [], patience: VoiceCallPatience(answerSeconds: 1))
         conversation.start(in: "main")

@@ -149,6 +149,7 @@ export class VoiceCall {
   #stopBrain: () => void = () => undefined;
   #firstWordsMs: number | null = null;
   #firstReplyMs: number | null = null;
+  #phoneSpokeMs = 0;
   #machineMs: number | null = null;
 
   constructor(options: VoiceCallOptions) {
@@ -233,12 +234,15 @@ export class VoiceCall {
   }
 
   phoneStopped(reply: number, playedMs: number): void {
-    this.#stopped.get(reply)?.played.resolve(playedMs);
+    const stopped = this.#stopped.get(reply);
+    if (stopped?.byPhone) this.#phoneSpokeMs += playedMs;
+    stopped?.played.resolve(playedMs);
   }
 
   phonePlayed(reply: number, playedMs: number): void {
     if (this.#ended || this.#reply?.number !== reply || !this.#reply.byPhone) return;
     this.#reply.soundMs = playedMs;
+    this.#phoneSpokeMs += playedMs;
     this.#someoneSpoke();
     this.#front?.phonePlayed?.();
   }
@@ -322,6 +326,7 @@ export class VoiceCall {
       firstWordsMs: this.#firstWordsMs,
       replies: this.#replies,
       firstReplyMs: this.#firstReplyMs,
+      phoneSpokeSeconds: seconds(this.#phoneSpokeMs),
       machineMs: this.#machineMs,
     };
   }
