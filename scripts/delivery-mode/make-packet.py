@@ -1114,6 +1114,11 @@ class Hermes:
     def cleanup(self):
         child = subprocess.run(self.ssh_argv(hermes_cleanup_command(self.work)), capture_output=True, timeout=320, check=False)
         print(('PACKET_HERMES_CLEANED ' if child.returncode == 0 else 'PACKET_HERMES_CLEANUP_FAILED ') + self.work, flush=True)
+        try:
+            swept = subprocess.run(self.ssh_argv(builder_sweep_command(self.settings)), capture_output=True, text=True, timeout=BUILDER_SWEEP_SECONDS + 60, check=False)
+            print('PACKET_BUILDER_SWEPT ' + (swept.stdout.strip() if swept.returncode == 0 else 'failed ' + swept.stderr.strip()[-300:]), flush=True)
+        except subprocess.TimeoutExpired:
+            print('PACKET_BUILDER_SWEPT failed: no answer in time; the next packet sweeps the rest', flush=True)
 
     def fetch_checks(self, packet, commit):
         record = json.loads(self.ssh('cat ' + shlex.quote(self.work + '-checks/record.json')))
@@ -1121,6 +1126,36 @@ class Hermes:
             refuse('PACKET_CHECKS_FAILED', record)
         record.update(commit=commit, host=self.settings['hostname'], checkedAt=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
         (packet / CHECKS_RECORD).write_text(json.dumps(record, indent=2) + '\n')
+
+BUILDER_SWEEP = '''
+import json, os, re, shutil, sys, time
+roots, keep, seconds = json.loads(sys.argv[1]), int(sys.argv[2]), float(sys.argv[3])
+run = re.compile(r"[a-z][a-z0-9]*-[0-9a-f]{8}-([0-9]{8}t[0-9]{6})")
+found = {}
+for root in roots:
+    for name in os.listdir(root) if os.path.isdir(root) else []:
+        match = run.search(name)
+        if match:
+            found.setdefault((match[1], match[0]), []).append(os.path.join(root, name))
+old = sorted(found)[:-keep]
+deadline = time.monotonic() + seconds
+swept = 0
+for key in old:
+    if time.monotonic() > deadline:
+        break
+    for path in found[key]:
+        shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.unlink(path)
+    swept += 1
+print("runs=%d swept=%d left=%d" % (len(found), swept, len(found) - swept))
+'''
+BUILDER_RUNS_KEPT = 5
+BUILDER_SWEEP_SECONDS = 60
+
+
+def builder_sweep_command(settings):
+    roots = [settings[name] for name in ('workRoot', 'scriptRoot', 'evidenceRoot')]
+    return ' '.join(['/usr/bin/nice -n 19 /usr/bin/ionice -c 3 /usr/bin/python3 -I -c', shlex.quote(BUILDER_SWEEP), shlex.quote(json.dumps(roots)), str(BUILDER_RUNS_KEPT), str(BUILDER_SWEEP_SECONDS)])
+
 
 def hermes_cleanup_command(work):
     targets = [work + '/materials', work + '-checks/packet', work + '-inputs/packet.tgz']
