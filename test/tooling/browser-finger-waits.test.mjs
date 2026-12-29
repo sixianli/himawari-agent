@@ -1,11 +1,12 @@
 import { EventEmitter } from "node:events";
 import { chromium } from "playwright-core";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { fingerOn } from "../../packages/runtime-sandbox/computer-image/browser-hand.mjs";
+import { fingerOn, mouseOn } from "../../packages/runtime-sandbox/computer-image/browser-hand.mjs";
 import { Inbox } from "../../packages/runtime-sandbox/computer-image/browser-inbox.mjs";
 import {
   lettingTouchesPass,
   ownSessionOf,
+  stayingOnThePage,
 } from "../../packages/runtime-sandbox/computer-image/browser-playwright.mjs";
 import { Shapes } from "../../packages/runtime-sandbox/computer-image/browser-shape.mjs";
 
@@ -224,6 +225,45 @@ describe("[I-261228-mjnl] a finger the page has no time for", () => {
       "touchMove",
       "touchEnd",
     ]);
+  });
+});
+
+describe("[I-261229-xqas] a mouse that was never pressed", () => {
+  async function drags({ pressed }) {
+    const sent = [];
+    const mouse = mouseOn({ send: async (_, { type, x }) => sent.push([type, x]) });
+    await mouse.hover(10, 5);
+    if (pressed) await mouse.down(10, 5);
+    await mouse.move(40, 5);
+    await mouse.up(40, 5);
+    return sent;
+  }
+
+  it("drags nothing and lets nothing go", async () => {
+    expect(await drags({ pressed: false })).toEqual([["mouseMoved", 10]]);
+  });
+
+  it("REVERSE: drags and lets go once it is pressed", async () => {
+    expect(await drags({ pressed: true })).toEqual([
+      ["mouseMoved", 10],
+      ["mousePressed", 10],
+      ["mouseMoved", 40],
+      ["mouseReleased", 40],
+    ]);
+  });
+});
+
+describe("[I-261229-6y3p] what Playwright turns off in Chromium", () => {
+  it("also covers going back a page on a sideways swipe, and keeps the rest of its list", () => {
+    const list = '"--disable-features=" + disabledFeatures.join(",")';
+    const args = new Function("disabledFeatures", `return [${stayingOnThePage(list)}]`);
+    expect(args(["Translate", "MediaRouter"])).toEqual([
+      "--disable-features=Translate,MediaRouter,OverscrollHistoryNavigation",
+    ]);
+  });
+
+  it("says so when a new Playwright keeps that list elsewhere", () => {
+    expect(() => stayingOnThePage("nothing")).toThrow("BROWSER_PLAYWRIGHT_FEATURES_MOVED");
   });
 });
 

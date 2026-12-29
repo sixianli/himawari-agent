@@ -114,7 +114,7 @@ verified_at: 7fb148a959238813cf0a5a83e344b0e6027d6df9
 | --- | --- | --- | --- |
 | 1 | 已做 | `clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksButtonOpensWhatIsUnderWayNextAndDone」 |  |
 | 2 | 已做 | `clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testWithNothingGoingTheTasksPageSaysSoAndTheButtonShowsNoNumber」；小条已经写了时不重复：`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksButtonOpensWhatIsUnderWayNextAndDone」 |  |
-| 3 | 已做 | `clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksPageListsMattersInTheOrderTheyHappen」，`clients/apple/Tests/HimawariCoreTests/TimersTests.swift`「comingUpIsTodayAndTomorrowOrTheNearestOneAfterThat」；“欠着的事”那一行：`npm run check:information-architecture` |  |
+| 3 | 已做 | 五段和空的时候：`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksPageListsMattersInTheOrderTheyHappen」，`clients/apple/Tests/HimawariCoreTests/TimersTests.swift`「comingUpIsTodayAndTomorrowOrTheNearestOneAfterThat」；“欠着的事”那一行，有才显示：`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheTasksPageHasAnOwedRowOnlyWhenSomethingIsOwed」 |  |
 | 4 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」 |  |
 | 5 | 已做 | 不再出现「LatestFilesStrip」；不再出现「her.latestFile」 |  |
 | 6 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheSettingsPageHoldsTheRarelyChangedEntries」 |  |

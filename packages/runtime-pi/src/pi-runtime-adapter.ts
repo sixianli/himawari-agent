@@ -181,7 +181,7 @@ import { createGovernedPiCodingTools } from "./governed-coding-tools.js";
 import { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
 import { lastSummaryId } from "./history-kept-since.js";
 import { planIdleCompaction, requestAfterCompaction } from "./idle-compaction.js";
-import { withDraft } from "./interrupted-draft.js";
+import { type InterruptedDraft, stoppedThinkingNote, withDraft } from "./interrupted-draft.js";
 import { memorySnapshotAfterCompaction, splitMemorySnapshot } from "./memory-snapshot-block.js";
 import { leastThinkingLevel } from "./model-presentation.js";
 import { himawariBuiltinToolText } from "./pi-builtin-tool-text.js";
@@ -210,6 +210,7 @@ import {
   type ProviderResponse,
   servedModelFromHeaders,
 } from "./provider-response-observation.js";
+import { type ModelRoute, quickerRoute } from "./quicker-route.js";
 import { quotedToolResults } from "./quoted-tool-results.js";
 import { fitRebuiltHistory } from "./rebuilt-history.js";
 import { observeRequestShape } from "./request-shape-observation.js";
@@ -220,6 +221,7 @@ import {
 } from "./runtime-environment-block.js";
 import { skillChangesToAttach } from "./skill-changes.js";
 import { soulToAttach } from "./soul-changes.js";
+import { THINKING_LIMITS, type ThinkingLimits, ThinkingPace } from "./thinking-pace.js";
 import {
   carriesToolActivity,
   processIconsSection,
@@ -381,6 +383,19 @@ function writesWords(
   );
 }
 
+export interface AnswersInTime {
+  readonly applies: (request: RuntimeRequest) => Promise<boolean>;
+  readonly otherRoute: (modelRef: string) => string | undefined;
+  readonly tellThought?: (
+    asked: { readonly question: string; readonly thought: string; readonly modelRef: string },
+    signal: AbortSignal,
+  ) => Promise<string | null>;
+  readonly onThoughtTold?: (request: RuntimeRequest, words: string | null) => void;
+  readonly onOtherRouteAsked?: (request: RuntimeRequest, modelRef: string) => void;
+  readonly onThinkingStopped?: (request: RuntimeRequest) => void;
+  readonly limits?: ThinkingLimits;
+}
+
 export interface PiAgentRuntimeAdapterDependencies {
   readonly egress: ModelEgress;
   readonly toolRefusalLimits?: PiToolRefusalLimits;
@@ -439,6 +454,7 @@ export interface PiAgentRuntimeAdapterDependencies {
   ) => void;
   readonly onModelResponse?: (request: AdmittedRequest, response: ModelResponse) => void;
   readonly modelFallback?: PiModelFallback;
+  readonly answersInTime?: AnswersInTime;
   readonly usage?: {
     readonly store: ModelUsageStorePort;
     readonly texts?: ModelRequestTextKeeperPort;
@@ -740,6 +756,8 @@ const REPLIES_AFTER_TOOLS_REFUSED = 3;
 const TOOL_LOOP_STOPPED_MESSAGE_TYPE = "himawari.tool-loop.stopped";
 const TOOL_PATH_CLOSED_MESSAGE_TYPE = "himawari.tool-path.closed";
 const GO_ON_MESSAGE_TYPE = "himawari.run.go-on";
+const THINKING_STOPPED_MESSAGE_TYPE = "himawari.thinking.stopped";
+const THINKS_AS_LONG_AS_ASKED: ReadonlySet<string | undefined> = new Set(["high", "xhigh", "max"]);
 
 interface RunRound {
   activeAt: number;
@@ -768,6 +786,15 @@ function toolPathClosedMessage() {
 
 function goOnMessage(content: string) {
   return { customType: GO_ON_MESSAGE_TYPE, content, display: false, details: {} };
+}
+
+function thinkingStoppedMessage({ thought }: InterruptedDraft): SteeredMessage {
+  return {
+    customType: THINKING_STOPPED_MESSAGE_TYPE,
+    content: stoppedThinkingNote(thought),
+    display: false,
+    details: {},
+  };
 }
 
 function callsTool(message: AssistantMessage): boolean {
@@ -1500,6 +1527,12 @@ async function fallbackAtStart(
   return { modelRef: fallbackRef, refused };
 }
 
+interface AnsweringRoute {
+  readonly isOther: boolean;
+  readonly left: AbortController;
+  response?: ModelResponse | undefined;
+}
+
 type RunThinking = NonNullable<RuntimeRequest["thinkingLevel"]>;
 
 function fittedThinkingLevel(model: Model<Api>, wanted: string | undefined): RunThinking {
@@ -1520,6 +1553,15 @@ function fittedStreamOptions(
     else fitted.reasoning = level as NonNullable<SimpleStreamOptions["reasoning"]>;
   }
   return fitted;
+}
+
+function withLeastThinking(
+  model: Model<Api>,
+  options: SimpleStreamOptions | undefined,
+): SimpleStreamOptions {
+  const level = fittedThinkingLevel(model, "off");
+  const { reasoning: _reasoning, ...rest } = options ?? {};
+  return level === "off" ? rest : { ...rest, reasoning: level };
 }
 
 function forwardThrough(binding: PiModelBinding): PiStreamFunction {
@@ -2379,6 +2421,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     };
     let finalAssistant: AssistantMessage | undefined;
     let closingWords: string | undefined;
+    const roundStartedAt = performance.now();
+    let pace: ThinkingPace | undefined;
     const shown: ShownAnswer = { request, account: new RunAccount(), writing: undefined };
     this.#shownAnswers.set(request.runId, shown);
     let suspended:
@@ -3166,6 +3210,40 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         cut?.letGo();
         return told;
       };
+      let answerNow = false;
+      let askedOtherRoute = false;
+      const { answersInTime } = this.#dependencies;
+      const inTime =
+        answersInTime !== undefined && (await answersInTime.applies(request))
+          ? answersInTime
+          : undefined;
+      const limits = inTime?.limits ?? THINKING_LIMITS;
+      const stopThinking = () => {
+        const active = this.#activeSessions.get(request.runId);
+        if (!active || compacting || suspended || unknownTool) return;
+        const cut = answerInHand?.cut();
+        if (!cut) return;
+        answerNow = steer(active, thinkingStoppedMessage(cut.draft));
+        cut.letGo();
+        inTime?.onThinkingStopped?.(request);
+      };
+      const tellThought = inTime?.tellThought;
+      if (inTime)
+        pace = new ThinkingPace({
+          limits,
+          startedAt: roundStartedAt,
+          ...(THINKS_AS_LONG_AS_ASKED.has(request.thinkingLevel) ? {} : { stop: stopThinking }),
+          ...(tellThought
+            ? {
+                tell: (thought, signal) =>
+                  tellThought(
+                    { question: projection.prompt.content, thought, modelRef: servingModelRef },
+                    signal,
+                  ),
+              }
+            : {}),
+          show: (words) => inTime.onThoughtTold?.(request, words),
+        });
       let substitute: PiModelBinding | undefined;
       let servingModelRef = request.modelRef;
       const governedRuntime = governedModelRuntime(
@@ -3181,6 +3259,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             options = { ...options, signal: inHand.signalWith(options?.signal) };
           }
           let keepWarm = false;
+          if (answerNow && !summaryContext) {
+            answerNow = false;
+            options = withLeastThinking(model, options);
+          }
           if (!summaryContext) {
             const retention = await this.#dependencies.cacheRetention?.(request);
             if (retention !== undefined) {
@@ -3220,8 +3302,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             this.#dependencies.onCompactionSummaryRequest?.(request, {
               sharedHead: shared !== undefined,
             });
-          const cutMidway = (errorMessage: string | undefined): boolean => {
-            if (options?.signal?.aborted || (!workDone && startedAfresh)) return false;
+          const cutMidway = (
+            errorMessage: string | undefined,
+            signal: AbortSignal | undefined,
+          ): boolean => {
+            if (signal?.aborted || (!workDone && startedAfresh)) return false;
             const code = modelFailureCode(errorMessage, lastModelResponse);
             if (code !== LINE_FAILURE_CODES.cut) return false;
             this.#dependencies.onModelStreamResent?.(request, {
@@ -3231,7 +3316,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             return true;
           };
           const admit = async (...sent: Parameters<typeof send>) =>
-            resentOnceWhenCut(await send(...sent), cutMidway, () => send(...sent));
+            resentOnceWhenCut(
+              await send(...sent),
+              (errorMessage) => cutMidway(errorMessage, sent[2]?.signal),
+              () => send(...sent),
+            );
           const shownToPi = (stream: AssistantMessageEventStream) =>
             inHand ? inHand.follow(stream) : stream;
           const send = async (
@@ -3239,9 +3328,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             targetModel: Model<Api>,
             targetOptions: SimpleStreamOptions | undefined,
             targetForward: PiStreamFunction,
+            route?: AnsweringRoute,
           ) => {
             const sentAt = this.now();
-            lastModelResponse = undefined;
+            if (route) route.response = undefined;
+            if (!route?.isOther) lastModelResponse = undefined;
             const told = summaryContext ? [] : toldNext;
             const stream = await admitPiStream(
               { ...request, dataClassification: this.#visibleOf(request) },
@@ -3259,10 +3350,14 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               bundle?.redactionRuleset,
               summaryContext ? "compaction" : "chat",
               (answeredRequest, response) => {
-                lastModelResponse = response;
+                if (route) route.response = response;
+                if (!route?.isOther) lastModelResponse = response;
                 this.#dependencies.onModelResponse?.(answeredRequest, response);
               },
-              () => this.#runsCancelledForGood.has(request.runId) || inHand?.hungUp === true,
+              () =>
+                this.#runsCancelledForGood.has(request.runId) ||
+                inHand?.hungUp === true ||
+                route?.left.signal.aborted === true,
               "settle_estimate",
               toolLoadingOf,
             );
@@ -3299,7 +3394,62 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                 forwardThrough(replacement),
               ),
             );
-          const first = await admit(binding, model, options, forward);
+          const otherBinding = async (): Promise<PiModelBinding | undefined> => {
+            const ref = binding.descriptor && inTime?.otherRoute(binding.descriptor.ref);
+            if (ref === undefined || (await fallback?.unavailable(ref)) !== undefined)
+              return undefined;
+            return this.#dependencies.models.resolve(ref).catch(() => undefined);
+          };
+          const other = inTime && inHand && !askedOtherRoute ? await otherBinding() : undefined;
+          const routeThrough = (
+            target: PiModelBinding,
+            targetOptions: SimpleStreamOptions | undefined,
+            targetForward: PiStreamFunction,
+            isOther: boolean,
+          ): ModelRoute => {
+            const route: AnsweringRoute = { isOther, left: new AbortController() };
+            const { signal, onResponse } = targetOptions ?? {};
+            const heard: Parameters<NonNullable<SimpleStreamOptions["onResponse"]>>[] = [];
+            return {
+              answer: admit(
+                target,
+                target.model,
+                {
+                  ...targetOptions,
+                  signal: signal ? AbortSignal.any([signal, route.left.signal]) : route.left.signal,
+                  ...(isOther && onResponse
+                    ? { onResponse: (...response) => void heard.push(response) }
+                    : {}),
+                },
+                targetForward,
+                route,
+              ),
+              won: () => {
+                lastModelResponse = route.response;
+                for (const response of heard) void onResponse?.(...response);
+              },
+              lost: () => route.left.abort(),
+            };
+          };
+          const first =
+            inTime && other
+              ? quickerRoute({
+                  first: routeThrough(binding, options, forward, false),
+                  other: () => {
+                    if (options?.signal?.aborted || askedOtherRoute) return undefined;
+                    askedOtherRoute = true;
+                    inTime.onOtherRouteAsked?.(request, other.descriptor?.ref ?? "");
+                    return routeThrough(
+                      other,
+                      fittedStreamOptions(other.model, options),
+                      forwardThrough(other),
+                      true,
+                    );
+                  },
+                  otherAfterMs: limits.otherRouteAfterMs,
+                  failed: () => piErrorEvent(model, "Model request failed"),
+                })
+              : await admit(binding, model, options, forward);
           if (fallback === undefined || startOn !== undefined) return shownToPi(first);
           const refusedOnce = (errorMessage: string | undefined) =>
             modelRefusalOf(errorMessage, lastModelResponse) !== null ||
@@ -3528,6 +3678,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             toldNext = [...toldNext, (details as { readonly ref: string }).ref];
         }
         if (event.type === "tool_execution_start") workDone = true;
+        if (event.type === "message_update" && event.message.role === "assistant")
+          if (event.assistantMessageEvent) pace?.heard(event.assistantMessageEvent);
+        if (event.type === "message_end" && event.message.role === "assistant")
+          pace?.messageEnded();
         if (event.type === "message_start") answerSaid = false;
         if (event.type === "message_end" && event.message.role === "assistant")
           answerSaid =
@@ -3722,6 +3876,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         if (goingOn && stillWorking()) await captureHistory(beforeLastGoOn(session.messages));
         await this.#historyWrites.get(request.runId);
       } finally {
+        pace?.end();
         unsubscribeSteer?.();
         unsubscribeStepEnds?.();
         stepEnds?.close();

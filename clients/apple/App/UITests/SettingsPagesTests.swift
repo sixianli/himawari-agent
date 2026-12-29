@@ -1109,13 +1109,18 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(app.buttons["owed-accept"].exists, "the choice stays after it was made")
     }
 
-    func testSomeoneWhoWasNeverOwedAnythingSeesNoEntry() throws {
-        let never = DemoApp.launch("next-3-her")
-        XCTAssertTrue(never.buttons["做过的事"].firstMatch.waitForExistence(timeout: 10) || owedText(never, containing: "做过的事").exists, "the Himawari page did not show")
+    func testTheTasksPageHasAnOwedRowOnlyWhenSomethingIsOwed() throws {
+        let never = DemoApp.launch("next-25-tasks-quiet")
+        let last = never.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "做过的事")).firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 10), "the tasks page did not show")
         XCTAssertFalse(owedText(never, containing: "欠着的事").exists, "the entry shows although nothing was ever owed")
         never.terminate()
         let some = DemoApp.launch("next-21-her-with-owed")
-        XCTAssertTrue(owedText(some, containing: "欠着的事").waitForExistence(timeout: 10), "the entry is missing although something is owed")
+        let row = some.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "欠着的事")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: some), "the entry is missing although something is owed")
+        attachScreenshot("the owed row on the tasks page", app: some)
+        row.tap()
+        XCTAssertTrue(some.navigationBars["欠着的事"].waitForExistence(timeout: 5), "the row does not open what is owed")
     }
 
     private func modelRow(_ app: XCUIApplication, _ name: String) -> XCUIElement {
