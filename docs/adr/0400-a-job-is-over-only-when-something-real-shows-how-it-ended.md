@@ -115,7 +115,7 @@ flowchart LR
 | 3 | Pi 自带“停下前”的口子，能加一条说明并要求接着做，不用自己写循环 | Pi 1.5.0 的 `docs/extensions.md` 第 665 行：“agent_before_settle is the final actionable boundary: it can append session entries and request one continuation” |
 | 4 | 差本事的事已经有人管，一时出错的没人管 | [ADR 0377](0377-what-himawari-cannot-do-yet-is-owed-and-asked-again-once-it-can.md) 决定 1，不记的里有：“一时断线或出错（本事是有的，接着试）” |
 | 5 | 它自己的电脑里有浏览器，能打开自己做的网页和小游戏 | `packages/runtime-sandbox/computer-image/Dockerfile` 第 1 行，底子是 Playwright 的镜像 |
-| 6 | 已做 | `test/integration/tool-recovery.test.ts`「挂上以后程序自己再试那一步，越隔越久；好了带着原话叫醒主对话，再试的时候不问模型」「挂上的那条回答下面写着在等什么，好了就不写了，并叫手机重新读」；`test/integration/inbox-main-thread.test.ts`「what waits for a broken tool is on the same page」；手机：`clients/apple/App/UITests/SettingsPagesTests.swift` 的 `testWhatWaitsForAToolIsOnTheOwedPageUntilItIsDropped` | — |
+| 6 | 小模型看得出来 | 用 Jev（专做选择题的小模型）重看 327 句有回答的：没验就交的 9 次全认出，没试就停的 7 次认出 6 次。每次约 0.14 秒、0.00008 美元。只给了文字，没给步骤 |
 | 7 | 它也会看错 | 第一版标出 53 次，逐条读过，约 12 次是误报，多数是你在问它自己的事 |
 | 8 | 试跑时发信、花钱、改外部不真做 | [ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md) 决定 8：“一律不真做，只记下打算做什么”。代码写好了，还没合并 |
 
@@ -149,7 +149,7 @@ flowchart LR
 | 3 | 已做 | `test/integration/run-endings.test.ts`「opens what it made in the same answer when it handed it over untested」。Andy 2026-12-29 22:31 JST 在卡上选“打开”，随 [PR 2020](https://github.com/sixianli/himawari-agent/pull/2020) 上线 | — |
 | 4 | 已做 | `test/integration/run-endings.test.ts`「REVERSE: when nothing new comes of it, the owner sees only the first answer」。Andy 2026-12-29 22:31 JST 在卡上选“打开”，随 [PR 2020](https://github.com/sixianli/himawari-agent/pull/2020) 上线 | — |
 | 5 | 已做 | `packages/runtime-pi/test/run-ending-review.compat.test.ts`「[ADR-0400] closes only the step that leads nowhere and lets the run finish another way」 | — |
-| 6 | 没做 | 挂起、自己再试、好了带着原话回来，2026-12-26 已上线（[PR 1867](https://github.com/sixianli/himawari-agent/pull/1867)）：`test/integration/tool-recovery.test.ts`。差：回答下面那一行“在等：… · 查看”，和“欠着的事”同一页，等 [PR 1904](https://github.com/sixianli/himawari-agent/pull/1904) 进 main；Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 6 | 已做 | `test/integration/tool-recovery.test.ts`「挂上以后程序自己再试那一步，越隔越久；好了带着原话叫醒主对话，再试的时候不问模型」「挂上的那条回答下面写着在等什么，好了就不写了，并叫手机重新读」；`test/integration/inbox-main-thread.test.ts`「what waits for a broken tool is on the same page」；手机：`clients/apple/App/UITests/SettingsPagesTests.swift` 的 `testWhatWaitsForAToolIsOnTheOwedPageUntilItIsDropped` | — |
 | 7 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks it to try another way, do what needs no user, open what it made, and settle small choices」 | — |
 | 8 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「标坏：7 天里 2 件接着办过还是没成，上首页，点进去就是那两件」；开发者首页“每一轮”下面的“有没有办到底”，照 Andy 2026-12-24 11:11 JST 同意的原型做 | — |
 | 9 | 没做 | 2026-12-26 已跑过第一遍（[PR 1903](https://github.com/sixianli/himawari-agent/pull/1903)）：办到 11 件、没办到 9 件，花 0.72 美元，没办到的原因已读完并告诉 Andy。程序和测试在 `test/integration/real-jobs.test.ts`。差：每周跑一次、上周办成这周没办成的先重跑；等查出的漏洞修好、题改对，再问 Andy 要不要每周跑 | 2027-01-31 |
