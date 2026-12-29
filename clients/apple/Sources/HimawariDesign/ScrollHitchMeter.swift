@@ -77,11 +77,17 @@ private struct ScrollHitchMeasuring: ViewModifier {
             .onScrollPhaseChange { _, phase in
                 if phase.isScrolling {
                     ScrollHitchMeter.shared.began(screen)
+                    CoveringScroll.shared.began(screen)
                 } else {
-                    ScrollHitchMeter.shared.ended(screen)
+                    stopped()
                 }
             }
-            .onDisappear { ScrollHitchMeter.shared.ended(screen) }
+            .onDisappear { stopped() }
+    }
+
+    private func stopped() {
+        ScrollHitchMeter.shared.ended(screen)
+        CoveringScroll.shared.ended(screen)
     }
 }
 #endif

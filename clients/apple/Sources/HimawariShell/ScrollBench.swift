@@ -508,6 +508,7 @@ final class ScrollDriver: NSObject {
             started = CACurrentMediaTime()
             workSeen = MainWork.shared.totals
             report.cpu.start()
+            if inSheet { CoveringScroll.shared.began(ScrollBench.argument) }
             ScrollBench.markStarted()
             scrollView.delegate?.scrollViewWillBeginDragging?(scrollView)
             let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
@@ -552,6 +553,7 @@ final class ScrollDriver: NSObject {
 
     private func stop(problem: String?) {
         report.cpu.stop()
+        CoveringScroll.shared.ended(ScrollBench.argument)
         if let scrollView { scrollView.delegate?.scrollViewDidEndDragging?(scrollView, willDecelerate: false) }
         link?.invalidate()
         link = nil
