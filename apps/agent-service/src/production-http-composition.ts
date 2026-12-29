@@ -93,7 +93,7 @@ import {
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
   type HttpGatewayClosedConnections,
-  type HttpGatewaySlowRequest,
+  type HttpGatewayFinishedRequest,
   type HttpGatewayPayloadAdmissionPort,
   type HttpGatewayPayloadContentType,
   type HttpGatewayServerOptions,
@@ -416,7 +416,7 @@ export interface ProductionHttpCompositionOptions {
   readonly onVoiceReport?: ProductionVoiceOptions["onReport"];
   readonly onVoicePhoneCondition?: ProductionVoiceOptions["onPhoneCondition"];
   readonly voiceEar?: ProductionVoiceOptions["ear"];
-  readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
+  readonly onRequestFinished?: (request: HttpGatewayFinishedRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
   readonly onSearchIndexDiagnostic?: (event: Record<string, string>) => void;
@@ -2499,7 +2499,7 @@ export async function createProductionHttpComposition(
         ? { prefetch: utterancePrefetch(options.queryPrefetch, perception, agentId) }
         : {}),
     },
-    ...(options.onSlowRequest ? { onSlowRequest: options.onSlowRequest } : {}),
+    ...(options.onRequestFinished ? { onRequestFinished: options.onRequestFinished } : {}),
     ...(options.onClosed ? { onClosed: options.onClosed } : {}),
   });
   if (options.appConnections) registerAppConnectionRoutes(app, options.appConnections);
