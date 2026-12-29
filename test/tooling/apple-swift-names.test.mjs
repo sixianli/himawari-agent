@@ -631,8 +631,9 @@ extension ChatStore {
   ]);
   expect(caught(steps, `#if DEBUG\n${page}\n#endif`)).toEqual([]);
   expect(caught(steps, "func shared() -> ChatStore { ChatStore.shared }")).toEqual([]);
-  expect(caught("Tests/HimawariChatTests/StepTests.swift", page)).toEqual([]);
-  expect(caught("App/UITests/StepTests.swift", page)).toEqual([]);
+  const tested = `@testable import HimawariChat\n${page}`;
+  expect(caught("Tests/HimawariChatTests/StepTests.swift", tested)).toEqual([]);
+  expect(caught("App/UITests/StepTests.swift", tested)).toEqual([]);
 });
 
 it("[I-112] keeps apart an example's nested type and the Apple type of the same name", () => {
@@ -644,4 +645,26 @@ it("[I-112] keeps apart an example's nested type and the Apple type of the same 
         "struct Main {\n    var body: some Scene { WindowGroup {} }\n}",
     }),
   ).toEqual([]);
+});
+
+it("[I-112] finds the 2026-12-30 example page another module could not see", () => {
+  const caught = (access, used = "") =>
+    found({
+      "Sources/HimawariManage/ProjectsDemo.swift": `public enum ProjectsDemo {
+    public static let led = "kakeibo"
+    ${access}static func planPage(_ projectId: String) -> some View { Text(projectId) }
+}
+struct Inside { static let here = planned() }
+func planned() -> String { ProjectsDemo.led }`,
+      "Sources/HimawariManage/ManageDemo.swift":
+        "struct Shown {\n    var body: some View { ProjectsDemo.planPage(ProjectsDemo.led) }\n}",
+      "Sources/HimawariMacUI/MacWindowDemo.swift": `${used}struct Shots {
+    var body: some View { ProjectsDemo.planPage(ProjectsDemo.led) }
+}`,
+    });
+  expect(caught("")).toEqual([
+    "hidden Sources/HimawariMacUI/MacWindowDemo.swift:2 ProjectsDemo.planPage",
+  ]);
+  expect(caught("public ")).toEqual([]);
+  expect(caught("", "@testable import HimawariManage\n")).toEqual([]);
 });

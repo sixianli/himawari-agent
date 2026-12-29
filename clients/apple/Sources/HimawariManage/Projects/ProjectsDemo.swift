@@ -112,7 +112,7 @@ public enum ProjectsDemo {
         ProjectLineTalkPage(store: store(), project: ledPage, threadId: threadId, title: "", links: ProjectLinks(say: { _ in }, chat: chat, tell: { _, _ in }))
     }
 
-    static func planPage(_ projectId: String) -> some View {
+    public static func planPage(_ projectId: String) -> some View {
         ProjectPlanPage(store: store(), projectId: projectId, links: ProjectLinks(say: { _ in }, tell: { _, _ in }))
     }
 
