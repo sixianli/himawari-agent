@@ -277,7 +277,8 @@
     "51723522892",
     "52608614908",
     "52612037786",
-    "52615180384"
+    "52615180384",
+    "52621172246"
   ],
   "current": {
     "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
@@ -449,8 +450,8 @@
           "e2e:HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps",
           "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationSendingKeepsTheMessagesOnScreen"
         ],
-        "state": "running",
-        "run": "52621172246",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
