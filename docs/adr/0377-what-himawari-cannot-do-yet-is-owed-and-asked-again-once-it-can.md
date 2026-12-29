@@ -6,14 +6,12 @@ approved_version: "05eb13a4113a"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr64WgcWT3VdtFQ3Xz6F3wLY"
 approved_at: "2026-12-21T23:37:32Z"
 approved_choice: "同意，照这样做"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0341-himawari-reviews-your-whole-situation-on-times-she-sets-herself.md"
 date: "2026-12-22"
 covers: "apps/agent-service/src/production-owed.ts, apps/agent-service/src/production-abilities.ts, packages/prompt-catalog/src/owed.ts, packages/persistence-sqlite/src/sqlite-owed-operations.ts, apps/agent-service/src/production-reviews.ts, apps/agent-service/src/production-run-policy.ts, apps/agent-service/src/production-condition-tasks.ts, packages/prompt-catalog/src/chat.ts, packages/prompt-catalog/src/proactive.ts, clients/apple/Sources/HimawariManage/HerEntry.swift, clients/apple/information-architecture.json"
 verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
-implementation: in_progress
 ---
 
 # ADR 0377：办不到的事先欠着，差的本事有了，自己回来问一次
@@ -108,7 +106,7 @@ flowchart TD
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 怎么判断写进了提示词（`apps/agent-service/test/owed-prompts.unit.test.ts`「tells the main conversation to record a missing ability in the same turn, and which failures not to record」）。差：真模型会不会该记的记、不该记的不记，评测题在第 3 个 PR，题写好了没放进来。Andy 2026-12-28 说这一件先不做，等他说要做再接着合 | 2027-01-31 |
+| 1 | 已做 | 怎么判断写进了提示词：`apps/agent-service/test/owed-prompts.unit.test.ts`「tells the main conversation to record a missing ability in the same turn, and which failures not to record」；真模型该记的记、不该记的不记：`scripts/evals/owed-live.eval.ts`，25 道题，最近一次 2026-12-25 考 75 次对 74 次（运行 51770751121） | |
 | 2 | 已做 | `test/integration/inbox-main-thread.test.ts`「REVERSE: [ADR-0377] refuses a record that cites nobody, a made-up message, her own words, or a subthread brief」；`test/integration/inbox-main-thread.test.ts`「[ADR-0377] counts each message that asked once, and keeps one thing for the same request」 | |
 | 3 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0377] records what the owner asked for and an ability was missing for, wakes her once when a new ability appears, asks once and does it after the owner taps」；`packages/persistence-sqlite/test/schema-contract.contract.test.ts`「[ADR-0377] keeps the text of owed things in payloads and the ability list to names only」 | |
 | 4 | 已做 | 照真实记录显示、划掉就收起：`test/integration/inbox-main-thread.test.ts`「REVERSE: [ADR-0377] a thing dropped on the page leaves her sight and the line under the answer until it is put back, and only the owner can change it」 | |
