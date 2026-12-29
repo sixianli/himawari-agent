@@ -6,6 +6,7 @@ import { Inbox } from "../../packages/runtime-sandbox/computer-image/browser-inb
 import {
   lettingTouchesPass,
   ownSessionOf,
+  stayingOnThePage,
 } from "../../packages/runtime-sandbox/computer-image/browser-playwright.mjs";
 import { Shapes } from "../../packages/runtime-sandbox/computer-image/browser-shape.mjs";
 
@@ -249,6 +250,20 @@ describe("[I-261229-xqas] a mouse that was never pressed", () => {
       ["mouseMoved", 40],
       ["mouseReleased", 40],
     ]);
+  });
+});
+
+describe("[I-261229-6y3p] what Playwright turns off in Chromium", () => {
+  it("also covers going back a page on a sideways swipe, and keeps the rest of its list", () => {
+    const list = '"--disable-features=" + disabledFeatures.join(",")';
+    const args = new Function("disabledFeatures", `return [${stayingOnThePage(list)}]`);
+    expect(args(["Translate", "MediaRouter"])).toEqual([
+      "--disable-features=Translate,MediaRouter,OverscrollHistoryNavigation",
+    ]);
+  });
+
+  it("says so when a new Playwright keeps that list elsewhere", () => {
+    expect(() => stayingOnThePage("nothing")).toThrow("BROWSER_PLAYWRIGHT_FEATURES_MOVED");
   });
 });
 

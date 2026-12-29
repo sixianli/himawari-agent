@@ -74,6 +74,9 @@ document.addEventListener("mouseup", ({ clientX }) => {
 }, true);
 </script></body></html>`;
 
+const plain = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>plain</title></head>
+<body style="margin:0;height:600px">plain</body></html>`;
+
 const FRAMES = 12;
 const growing = `<!doctype html><title>growing</title><button>add</button><script>
 document.querySelector("button").onclick = () => {
@@ -94,6 +97,8 @@ const pageOf: Record<string, string> = {
   menus: mouseOnly,
   late: lateKnob,
   slow: slowKnob,
+  before: plain,
+  after: plain,
 };
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -298,6 +303,30 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
       }
       expect(places).toEqual(Array.from({ length: SLOW_TURNS }, () => ({ x: 80, moves: 280 })));
       quicken();
+      await live.close();
+    },
+    CALL_MS,
+  );
+
+  it.each([
+    { way: "right", from: 0.2, to: 0.8 },
+    { way: "left", from: 0.8, to: 0.2 },
+  ])(
+    "[I-261229-6y3p] stays on the page when the finger swipes $way across it",
+    async ({ from, to }) => {
+      const place = { locale: "zh-CN", timeZone: "Asia/Tokyo", screen: PHONE };
+      await browser.act({ action: "open", url: "http://before.invalid/", place });
+      const live = await takeOverBusyPage("after", false);
+      live.send({ type: "press", phase: "down", x: from, y: 0.4 });
+      for (let step = 1; step <= 10; step += 1) {
+        await pause(16);
+        live.send({ type: "press", phase: "move", x: from + ((to - from) * step) / 10, y: 0.4 });
+      }
+      live.send({ type: "press", phase: "up", x: to, y: 0.4 });
+      await pause(1_000);
+      live.send({ type: "control", mode: "view" });
+      await live.next(({ type, mode }) => type === "control" && mode === "view");
+      expect(await readPage()).toContain("http://after.invalid/");
       await live.close();
     },
     CALL_MS,
