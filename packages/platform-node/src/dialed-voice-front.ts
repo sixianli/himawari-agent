@@ -148,6 +148,7 @@ export class DialedVoiceFronts implements VoiceFrontPort {
       answer: (answer, messageId) => front.answer(answer, messageId),
       progress: (text) => front.progress(text),
       asksOwner: (title) => front.asksOwner(title),
+      beQuiet: () => front.beQuiet(),
       close: () => {
         settle();
         front.close();

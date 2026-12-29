@@ -1,11 +1,15 @@
 {
   "schema": "himawari-eval-suite.v1",
-  "title": "语音通话：前台没转交的话，该补交给主模型的一句都不漏",
+  "title": "语音通话：每句话是要办事、随口聊，还是叫 Himawari 安静，分得清",
   "features": ["conversation"],
   "set": "capability",
   "cost": "model",
   "judge": "program",
-  "questions": ["test/fixtures/voice-turn-eval/dataset.json"],
+  "questions": [
+    "test/fixtures/voice-turn-eval/dataset.json",
+    "test/fixtures/voice-turn-eval/what-you-meant.json",
+    "test/fixtures/voice-turn-eval/final-check.json"
+  ],
   "watch": [
     "packages/application/src/services/voice-turn-answer.ts",
     "scripts/evals/voice-turn-live.eval.ts",
