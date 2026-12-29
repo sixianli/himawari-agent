@@ -118,4 +118,6 @@ jobs:
         run: |
           swift build --package-path clients/apple -c release --product himawari-listen-eval 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
           tool="$(swift build --package-path clients/apple -c release --show-bin-path)/himawari-listen-eval"
+          "$tool" embedder-check --reference clients/apple/Tests/HimawariListenEngineTests/Reference/campplus.json --speakers "$RUNNER_TEMP/dev" | tee -a "$GITHUB_STEP_SUMMARY" || true
+          for units in 1 2; do "$tool" owner-gate --units "$units" --speakers "$RUNNER_TEMP/dev" --noise "$RUNNER_TEMP/noise" | tee -a "$GITHUB_STEP_SUMMARY" || true; done
           "$tool" owner-gate --speakers "$RUNNER_TEMP/dev" --noise "$RUNNER_TEMP/noise" | tee -a "$GITHUB_STEP_SUMMARY"

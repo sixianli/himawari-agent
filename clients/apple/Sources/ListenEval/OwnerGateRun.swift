@@ -1,4 +1,5 @@
 #if os(macOS)
+import CoreML
 import Foundation
 import HimawariCore
 import HimawariListenEngine
@@ -31,11 +32,13 @@ struct OwnerGateRun {
         let noise = try options.optionalPath("noise").map { try Self.wavs(in: $0).flatMap { try Audio.monoSamples($0) } } ?? []
         let snr = options.number("snr", default: 10)
         let perSpeaker = Int(options.number("sentences", default: 8))
-        let embedder = CamPlusSpeakerEmbedder()
+        let units = MLComputeUnits(rawValue: Int(options.number("units", default: 0))) ?? .cpuOnly
+        let embedder = CamPlusSpeakerEmbedder(units: units)
         try await embedder.prepare()
         var random = SeededGenerator(seed: UInt64(options.number("seed", default: 7)))
         var scores: [Case.Kind: Score] = [:]
         var judged = 0
+        var alike: [Case.Kind: [Float]] = [:]
         var spent = 0.0
         for (index, speaker) in speakers.enumerated() {
             let files = speaker.files.shuffled(using: &random)
@@ -80,7 +83,9 @@ struct OwnerGateRun {
                             let vector = try await embedder.embedding(samples: question.samples, sampleRate: Audio.rate)
                             spent += Date().timeIntervalSince(began)
                             judged += 1
-                            steps += gate.judged(question.id, likeness: voiceprint.likeness(vector, model: embedder.model))
+                            let likeness = voiceprint.likeness(vector, model: embedder.model)
+                            alike[item.kind, default: []].append(likeness ?? -.infinity)
+                            steps += gate.judged(question.id, likeness: likeness)
                         case .someoneSpeaks, .decided, .ended: break
                         }
                     }
@@ -93,7 +98,7 @@ struct OwnerGateRun {
         }
         for kind in [Case.Kind.owner, .other, .ownerAfterOther] {
             let score = scores[kind] ?? Score()
-            print("OWNER_GATE \(kind.rawValue) n=\(score.shares.count) wrong=\(Self.percent(score.mean)) mostlyWrong=\(Self.percent(score.mostlyWrong))")
+            print("OWNER_GATE \(kind.rawValue) n=\(score.shares.count) wrong=\(Self.percent(score.mean)) mostlyWrong=\(Self.percent(score.mostlyWrong)) likeness=\(Self.spread(alike[kind] ?? []))")
         }
         print("OWNER_GATE judged=\(judged) milliseconds=\(judged == 0 ? 0 : Int(spent / Double(judged) * 1000))")
         let passes = (scores[.owner]?.mean ?? 1) <= Self.mostOwnerLost && (scores[.other]?.mean ?? 1) <= Self.mostOthersIn
@@ -130,6 +135,13 @@ struct OwnerGateRun {
         guard loudness > 0 else { return clean }
         let gain = level / loudness / Float(pow(10, snr / 20))
         return zip(clean, part).map { $0 + $1 * gain }
+    }
+
+    private static func spread(_ values: [Float]) -> String {
+        let sorted = values.filter(\.isFinite).sorted()
+        guard !sorted.isEmpty else { return "none" }
+        let points = [0, 0.05, 0.5, 0.95, 1].map { String(format: "%.2f", sorted[Int($0 * Double(sorted.count - 1))]) }
+        return points.joined(separator: "/") + " unreadable=\(values.count - sorted.count)"
     }
 
     private static func percent(_ share: Double) -> String { String(format: "%.1f%%", share * 100) }

@@ -21,7 +21,11 @@ package actor CamPlusSpeakerEmbedder: SpeakerEmbedder {
     private var models: Models?
     private var loading: Task<Models, Error>?
 
-    package init() {}
+    private let units: MLComputeUnits
+
+    package init(units: MLComputeUnits = .cpuOnly) {
+        self.units = units
+    }
 
     package enum Failure: Error {
         case tooShort
@@ -41,9 +45,9 @@ package actor CamPlusSpeakerEmbedder: SpeakerEmbedder {
 
     private func loaded() async throws -> Models {
         if let models { return models }
-        let task = loading ?? Task.detached(priority: .userInitiated) {
+        let task = loading ?? Task.detached(priority: .userInitiated) { [units] in
             let settings = MLModelConfiguration()
-            settings.computeUnits = .cpuOnly
+            settings.computeUnits = units
             return Models(
                 filterbank: try MLModel(contentsOf: Self.bundledModelURL(Self.filterbankName), configuration: settings),
                 network: try MLModel(contentsOf: Self.bundledModelURL(Self.networkName), configuration: settings)

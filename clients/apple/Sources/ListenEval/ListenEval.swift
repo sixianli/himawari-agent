@@ -17,6 +17,7 @@ struct ListenEval {
             case "synthesize": try Synthesize(options: options).run()
             case "prepare": try Prepare(options: options).run()
             case "run": try await Run(options: options).run()
+            case "embedder-check": try await EmbedderCheck(options: options).run()
             case "owner-gate": try await OwnerGateRun(options: options).run()
             default: fail(usage)
             }
