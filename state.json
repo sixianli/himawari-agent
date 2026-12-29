@@ -1009,6 +1009,17 @@
       "red": [],
       "flaky": [],
       "unrun": 337
+    },
+    {
+      "sha": "e23d3c39c987dccbba47058e12230cb799b13ec9",
+      "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
+      "state": "undecided",
+      "at": "2026-12-29T15:33:05.204Z",
+      "startedAt": "2026-12-29T13:35:50.370Z",
+      "units": 340,
+      "red": [],
+      "flaky": [],
+      "unrun": 340
     }
   ],
   "seconds": {
@@ -2124,7 +2135,7 @@
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
-    "head": "e23d3c39c987dccbba47058e12230cb799b13ec9",
+    "head": "1a1ced7d10c7f6ce82a59374e6d18befa6c5bf9b",
     "units": [
       "ui:HimawariUITests/ApprovalsTests/testTheListSwitchesBetweenWaitingAndHandled",
       "ui:HimawariUITests/ApprovalsTests/testOpeningARequestShowsWhyHimawariIsAsking",
@@ -2494,16 +2505,12 @@
       "ui:HimawariUITests/SettingsPagesTests/testAMailSaysWhatEachAddressIsWhenItIsReadOut",
       "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree"
     ],
-    "id": "52531960162",
-    "nightly": false,
-    "at": "2026-12-29T13:35:50.370Z",
+    "id": "52552881017",
+    "nightly": true,
+    "at": "2026-12-29T15:33:05.204Z",
     "macs": 2,
     "claim": "",
-    "runs": [
-      "52532406347",
-      "52534535828",
-      "52537580431"
-    ],
+    "runs": [],
     "tasks": [
       {
         "id": "build-1",
@@ -2511,15 +2518,10 @@
         "units": [
           "build"
         ],
-        "state": "done",
-        "run": "52532406347",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
+        "results": null
       },
       {
         "id": "part-1",
@@ -2527,16 +2529,10 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
         ],
-        "state": "done",
-        "run": "52537580431",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
-        "results": [
-          {
-            "unit": "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize",
-            "state": "passed",
-            "seconds": 1940.247
-          }
-        ]
+        "results": null
       },
       {
         "id": "part-2",
