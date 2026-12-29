@@ -867,31 +867,6 @@ const perceptionHealthQuerySchema = object({
   ...envelope("query", "perception.health.read"),
   payload: object({}),
 });
-const perceptionHealthForInstalledAppsShape = {
-  days: array(
-    object({
-      day: perceptionDaySchema,
-      recordIds: array(machineString),
-      asleepMinutes: nullable(integer(0, 1440)),
-      bedAt: nullable(timestamp),
-      wakeAt: nullable(timestamp),
-      steps: nullable(integer(0)),
-      restingHeartRate: nullable(integer(1, 300)),
-      workouts: array(
-        object({
-          recordId: machineString,
-          startAt: nullable(timestamp),
-          endAt: nullable(timestamp),
-          minutes: numberInRange(0, 1_000_000_000),
-          workoutType: nullable(boundedString(64)),
-        }),
-      ),
-    }),
-  ),
-  shownDays: integer(1),
-  latestDay: nullable(perceptionDaySchema),
-  sleepMissingDays: nullable(integer(1)),
-};
 const perceptionHealthSnapshotSchema = object({
   ...envelope("snapshot", "perception.health.snapshot"),
   payload: object({
@@ -900,7 +875,6 @@ const perceptionHealthSnapshotSchema = object({
       asOf: nullable(timestamp),
       keptDays: integer(1),
     }),
-    ...perceptionHealthForInstalledAppsShape,
     uses: array(
       object({
         runId: machineString,

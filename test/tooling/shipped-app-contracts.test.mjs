@@ -23,14 +23,26 @@ struct HealthDayView: Codable { let day: String }
 func health() { query("perception.health.read") }
 `;
 
+const FIELDS_OF_519 = {
+  days: {
+    type: "array",
+    items: { type: "object", properties: { day: { type: "string" } }, required: ["day"] },
+  },
+  shownDays: { type: "integer" },
+  latestDay: { anyOf: [{ type: "string" }, { type: "null" }] },
+};
+const shipped = structuredClone(current);
+Object.assign(shipped.v2[HEALTH].payload.properties, FIELDS_OF_519);
+shipped.v2[HEALTH].payload.required.push(...Object.keys(FIELDS_OF_519));
+
 function without(change) {
-  const next = structuredClone(current);
+  const next = structuredClone(shipped);
   change(next.v2);
   return next;
 }
 
 const problems = (server, swift = APP_519) =>
-  shippedAppProblems({ shipped: current, current: server, swift });
+  shippedAppProblems({ shipped, current: server, swift });
 
 describe("[I-261224-a864] the server keeps answering TestFlight builds already on the phone", () => {
   it("reports the two fields whose removal left the health page of build 519 unreadable", () => {
@@ -106,7 +118,7 @@ public struct DayStrip: View {
   });
 
   it("[reverse] stays quiet for new answers and for what the build never asks for or reads", () => {
-    expect(problems(current)).toEqual([]);
+    expect(problems(shipped)).toEqual([]);
     const server = without((types) => {
       types[HEALTH].payload.properties.added = { type: "string" };
       delete types[HEALTH].payload.properties.uses;

@@ -269,7 +269,6 @@ export class PerceptionService {
         asOfMs: fallback.asOfMs,
         keptDays: configuration.healthFallbackDays,
       }),
-      days: fallback.days,
       uses: await this.#options.store.listUses({
         ...this.#scope(scope),
         sense: "body",
