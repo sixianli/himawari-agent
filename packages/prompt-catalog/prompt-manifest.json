@@ -4145,9 +4145,9 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.result.settings-list": {
-    "sha256": "f98e664c2277160170beb924b0042e5b971a69550701a3dd8e04a66c91287c67",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "d7283cc871ee73080eee03602493c039e3bc8db852fa5c15a5d97f934ae97ab6",
+    "changedIn": "I-261229-kwek",
+    "reason": "找不到对应的设置时照实说改不了，不许答应以后不问（12-29 生产上答应了却什么都没存）"
   },
   "tools.result.settings-no-session": {
     "sha256": "7cd784f07a044afb63bd03e4afdf2afc48f528304d5911fff2043f9c1246fe7e",
@@ -4170,9 +4170,9 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.result.settings-unknown": {
-    "sha256": "7fa12c54aa28dccc0e0900374a2f3c1c1a51d626d3cb133af3b3772fe425b30a",
-    "changedIn": "ADR 0315",
-    "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
+    "sha256": "179e957ae8abaf8fbd5c78178b238a191eb0503098bb1a554b5e4aca0e23a9eb",
+    "changedIn": "I-261229-kwek",
+    "reason": "找不到对应的设置时照实说改不了，不许答应以后不问（12-29 生产上答应了却什么都没存）"
   },
   "tools.result.subthread.rejected": {
     "sha256": "2a1c0ab6acac390439a2b99f3b0deaa504a1402705b5c5bcaae5a759e642e4d3",

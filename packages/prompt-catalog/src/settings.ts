@@ -71,7 +71,7 @@ export const TOOL_RESULT_SETTINGS_LIST = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "这些是 Himawari 现在的设置。tier 是档位：1 是让 Himawari 更安静的，2 是只影响 Himawari 自己的偏好，这两档直接改；3 会先给用户一张同意卡片；4 还要用户用 Face ID 确认。current 是现在的值，parameters 是 settings_change 的 values 能填的字段。",
+  text: "这些是 Himawari 现在的设置。tier 是档位：1 是让 Himawari 更安静的，2 是只影响 Himawari 自己的偏好，这两档直接改；3 会先给用户一张同意卡片；4 还要用户用 Face ID 确认。current 是现在的值，parameters 是 settings_change 的 values 能填的字段。用户要改的事在这里找不到对应的一项，就是没有改成，也没有存下：照实说现在在对话里还改不了，不要答应“以后不问你了”“以后直接做”，下次该不该问仍由程序决定。",
 });
 
 export const TOOL_RESULT_SETTINGS_CHANGED = fixedPrompt({
@@ -107,7 +107,7 @@ export const TOOL_RESULT_SETTINGS_UNKNOWN = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "没有这项设置，或者没有这个撤销编号。用 settings_list 看现在有哪些设置；iPhone 系统的设置不在这里，改不了。",
+  text: "没有这项设置，或者没有这个撤销编号。用 settings_list 看现在有哪些设置；iPhone 系统的设置不在这里，改不了。没有改成就照实说，不要答应以后会照做。",
 });
 
 export const TOOL_RESULT_SETTINGS_NO_SESSION = fixedPrompt({
