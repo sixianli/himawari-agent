@@ -4425,9 +4425,9 @@
     "reason": "选项最多 3 个加一个由模型写的拒绝，意思不重叠，开放问题不给；以前一次给到 7 个、占满屏幕"
   },
   "tools.result.owed.rejected": {
-    "sha256": "c78446e5d9c50e8edf812ec68f4798aa5320ef7616eef65a55f101e9beed75be",
-    "changedIn": "I-261225-f0qx",
-    "reason": "记下的欠着的事由下一次回顾照用户原话核一次，写明哪句是用户点的选项，逐件交代"
+    "sha256": "ee4e518f413f4adf8f37cf5e98d57294362383f1fd1eca8569ead2b456557f89",
+    "changedIn": "I-261228-47ok",
+    "reason": "退回时说清哪一栏、哪里不对，并叫它改好重发；以前只列一串可能的原因，要它自己猜"
   },
   "tools.result.owner-tell-first": {
     "sha256": "a3f1edcffae736c343024c3176b4d69f1e183144380976460bbaa731676d84df",
@@ -4510,9 +4510,9 @@
     "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
   },
   "tools.result.review.rejected": {
-    "sha256": "06810fc492c6a62d31de33e4971ac19fdc972f5212f9ac2631053c992bd2eabf",
-    "changedIn": "ADR 0341 决定 1–4、8",
-    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+    "sha256": "6729b64e96bdeba3719334149abaaaffba3b363d245d06660823e9793d959f8c",
+    "changedIn": "I-261228-47ok",
+    "reason": "退回时说清哪一栏、哪里不对，并叫它改好重发；以前只列一串可能的原因，要它自己猜"
   },
   "tools.result.settings-changed": {
     "sha256": "7991d19729d8023c6178f60c3a14a10de16919e8ab7805e009d7c071faa73bf7",
