@@ -529,6 +529,7 @@ export const threadMessageSummaryV3Schema = object({
   chosenFrom: nullable(chosenOptionV3Schema),
   spoken: booleanValue,
   call: nullable(messageCallV3Schema),
+  saidInMainChat: booleanValue,
   files: array(messageFileV3Schema),
   memoryNotices: array(messageMemoryNoticeV3Schema),
   letters: array(messageLetterV3Schema),

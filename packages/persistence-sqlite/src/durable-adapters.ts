@@ -780,6 +780,7 @@ export class SqliteDurableAdapters {
       listOwnerMessages: (input) => this.context.read("project.listOwnerMessages", input),
       questionBefore: (input) => this.context.read("project.questionBefore", input),
       noteQuestion: (input) => this.context.write("project.noteQuestion", input),
+      noteSaying: (input) => this.context.write("project.noteSaying", input),
       askedAt: (input) => this.context.read("project.askedAt", input),
       readLimit: (input) => this.context.read("project.readLimit", input),
       setLimit: (input) => this.context.write("project.setLimit", input),

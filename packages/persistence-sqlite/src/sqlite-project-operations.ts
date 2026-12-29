@@ -85,6 +85,8 @@ export class SqliteProjectOperations {
         return this.listOwnerMessages(payload as Input<"listOwnerMessages">);
       case "project.questionBefore":
         return this.questionBefore(payload as Input<"questionBefore">);
+      case "project.noteSaying":
+        return this.noteSaying(payload as Input<"noteSaying">);
       case "project.noteQuestion":
         return this.noteQuestion(payload as Input<"noteQuestion">);
       case "project.askedAt":
@@ -290,6 +292,22 @@ export class SqliteProjectOperations {
       .pluck()
       .get(input) as string | undefined;
     return question ?? null;
+  }
+
+  private noteSaying(input: Input<"noteSaying">): void {
+    if (!validTime(input.now)) this.fail("PORT_INVALID_OPERATION", "Project saying is invalid");
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO project_sayings (message_id, project_id, created_at)
+         SELECT said.id, project.id, @now FROM projects project
+         JOIN thread_messages said ON said.id = @messageId AND said.role = 'agent'
+           AND said.owner_id = project.owner_id AND said.agent_id = project.agent_id
+         WHERE project.id = @projectId AND project.owner_id = @ownerId
+           AND project.agent_id = @agentId
+         ON CONFLICT (message_id) DO NOTHING`,
+      )
+      .run(input);
   }
 
   private noteQuestion(input: Input<"noteQuestion">): void {

@@ -339,6 +339,17 @@ function commandThreadId(command: ThreadGatewayCommand): string {
   return command.payload.threadId;
 }
 
+function inOrder(
+  here: readonly ProductThreadMessage[],
+  fromMainChat: readonly ProductThreadMessage[],
+): readonly ProductThreadMessage[] {
+  if (fromMainChat.length === 0) return here;
+  return [...here, ...fromMainChat].sort(
+    (one, other) =>
+      one.sequence - other.sequence || one.committedAt.localeCompare(other.committedAt),
+  );
+}
+
 export class ProductThreadGatewayAdapter
   implements ThreadGatewayControlPlanePort, ThreadGatewayReadModelPort
 {
@@ -699,6 +710,16 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Map<string, readonly MessageFileV3[]>();
+        const filesFromMainChat = new Map<string, readonly MessageFileV3[]>();
+        const [firstFromMainChat] = result.saidInMainChat;
+        if (this.#dependencies.messageFiles && firstFromMainChat)
+          for (const [messageId, found] of await this.#dependencies.messageFiles.files({
+            ownerId,
+            agentId,
+            threadId: firstFromMainChat.threadId,
+            messages: result.saidInMainChat,
+          }))
+            filesFromMainChat.set(messageId, found);
         const spoken = this.#dependencies.spokenMessages
           ? await this.#dependencies.spokenMessages.spoken({
               ownerId,
@@ -743,7 +764,7 @@ export class ProductThreadGatewayAdapter
           ...responseEnvelope(query, "snapshot", "thread.detail_snapshot"),
           payload: {
             thread: threadSummary(result.thread),
-            messages: result.messages.map((message) => ({
+            messages: inOrder(result.messages, result.saidInMainChat).map((message) => ({
               messageId: message.id,
               sequence: message.sequence,
               role: message.role,
@@ -757,7 +778,8 @@ export class ProductThreadGatewayAdapter
               chosenFrom: decorations.get(message.id)?.chosenFrom ?? null,
               spoken: spoken.has(message.id),
               call: calls.get(message.id) ?? null,
-              files: files.get(message.id) ?? [],
+              saidInMainChat: message.threadId !== result.thread.id,
+              files: files.get(message.id) ?? filesFromMainChat.get(message.id) ?? [],
               memoryNotices: memoryNotices.get(message.id) ?? [],
               letters: letters?.get(message.id) ?? [],
               projects: projects.get(message.id) ?? [],

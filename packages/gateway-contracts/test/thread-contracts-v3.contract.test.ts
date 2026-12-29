@@ -665,6 +665,7 @@ describe("Thread Gateway v3 contracts", () => {
               spoken: false,
               call: { callId: "call-1", cut: true, lastWordsRef: "call-stopped:1" },
               files: [],
+              saidInMainChat: false,
               memoryNotices: [
                 {
                   batchId: "cascade:7",

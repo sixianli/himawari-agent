@@ -184,6 +184,13 @@ export interface ProjectStorePort {
     },
   ): Promise<readonly { readonly messageId: string; readonly sequence: number }[]>;
   questionBefore(input: OwnerRuleScope & { readonly messageId: string }): Promise<string | null>;
+  noteSaying(
+    input: OwnerRuleScope & {
+      readonly projectId: string;
+      readonly messageId: string;
+      readonly now: string;
+    },
+  ): Promise<void>;
   noteQuestion(
     input: OwnerRuleScope & {
       readonly projectId: string;

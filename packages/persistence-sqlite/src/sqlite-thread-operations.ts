@@ -268,6 +268,47 @@ const SHOWN_IN_CHAT_SQL = `(
   )
 )`;
 
+const spokenToOwnerSql = (threadId: string, runId: string) => `(
+  NOT EXISTS (SELECT 1 FROM project_coordinators led WHERE led.thread_id = ${threadId})
+  OR NOT EXISTS (
+    SELECT 1 FROM runs own
+    JOIN triggers t ON t.id = own.trigger_id
+    JOIN thread_messages woke ON woke.id = t.source_id AND woke.run_id = own.id
+    WHERE own.id = ${runId} AND woke.role <> 'owner'
+  )
+  OR EXISTS (
+    SELECT 1 FROM inbox_events heard JOIN project_words words ON words.id = heard.source_ref
+    WHERE heard.run_id = ${runId}
+  )
+)`;
+
+const TALK_ONLY_SQL = `AND (
+  role = 'owner'
+  OR NOT EXISTS (
+    SELECT 1 FROM project_coordinators led WHERE led.thread_id = thread_messages.thread_id
+  )
+  OR (role = 'agent' AND ${spokenToOwnerSql("thread_messages.thread_id", "thread_messages.run_id")})
+)`;
+
+const SAID_IN_MAIN_CHAT_SQL = `SELECT * FROM (
+  SELECT said.*, COALESCE((
+    SELECT MAX(here.sequence) FROM thread_messages here
+    WHERE here.thread_id = @threadId AND here.committed_at <= said.committedAt
+  ), 1) AS place
+  FROM (${MESSAGE_SELECT}) said
+  WHERE said.ownerId = @ownerId AND said.agentId = @agentId AND said.status = 'committed'
+    AND said.id IN (
+      SELECT words.message_id FROM project_words words
+      JOIN project_coordinators led ON led.project_id = words.project_id
+      WHERE led.thread_id = @threadId AND words.said_thread_id <> led.thread_id
+      UNION
+      SELECT saying.message_id FROM project_sayings saying
+      JOIN project_coordinators led ON led.project_id = saying.project_id
+      WHERE led.thread_id = @threadId
+    )
+) WHERE place > @afterSequence AND (@through IS NULL OR place <= @through)
+ORDER BY place, committedAt, id`;
+
 const IN_BACKGROUND_SQL = `r.status NOT IN ('completed', 'failed', 'cancelled')
   AND h.task_ref IS NULL
   AND (
@@ -2453,20 +2494,47 @@ export class SqliteThreadOperations {
       .transaction(() => {
         const thread = this.read(query.ownerId, query.agentId, query.threadId);
         if (!thread || thread.status === "deleted_verified") return undefined;
+        const messages = this.listMessages(
+          query.ownerId,
+          query.agentId,
+          query.threadId,
+          query.afterSequence,
+          query.limit,
+          "transcript",
+        );
         return {
           thread,
-          messages: this.listMessages(
+          messages,
+          saidInMainChat: this.listSaidInMainChat(
+            query,
+            messages.length === query.limit ? (messages.at(-1)?.sequence ?? null) : null,
+          ),
+          runs: this.listRuns(
             query.ownerId,
             query.agentId,
             query.threadId,
-            query.afterSequence,
-            query.limit,
-            "transcript",
+            `${SHOWN_IN_CHAT_SQL} AND ${spokenToOwnerSql("r.thread_id", "r.id")}`,
           ),
-          runs: this.listRuns(query.ownerId, query.agentId, query.threadId),
         };
       })
       .deferred();
+  }
+
+  private listSaidInMainChat(
+    { ownerId, agentId, threadId, afterSequence }: ThreadDetailSnapshotQuery,
+    through: number | null,
+  ): readonly ProductThreadMessage[] {
+    const rows = this.database
+      .prepare(SAID_IN_MAIN_CHAT_SQL)
+      .all({ ownerId, agentId, threadId, afterSequence, through }) as (MessageRow & {
+      readonly place: number;
+    })[];
+    return rows.map(({ place, ...row }) => ({
+      ...this.messageFromRow(row),
+      sequence: place,
+      turnId: null,
+      runId: null,
+    }));
   }
 
   private listMessages(
@@ -2488,6 +2556,7 @@ export class SqliteThreadOperations {
           `${MESSAGE_SELECT} WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
             AND sequence > ? AND ${shown === "transcript" ? "message_status IN ('committed', 'partial')" : "message_status = 'committed'"}
             AND internal = 0
+            ${shown === "transcript" ? TALK_ONLY_SQL : ""}
             ORDER BY sequence LIMIT ?`,
         )
         .all(ownerId, agentId, threadId, afterSequence, limit) as MessageRow[]

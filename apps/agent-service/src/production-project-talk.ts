@@ -192,8 +192,9 @@ export class ProjectTalk {
       invocation.runId,
       invocation.toolCallId,
     ]);
-    if (!RINGS.has(speech)) return;
     const now = this.#options.clock.now();
+    await this.#options.store.noteSaying({ ...this.#scope, projectId: project.id, messageId, now });
+    if (!RINGS.has(speech)) return;
     await this.#options.messenger.push.enqueue({
       ...(this.#scope as Pick<Post, "ownerId" | "agentId">),
       items: [

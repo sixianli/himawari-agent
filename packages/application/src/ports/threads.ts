@@ -469,6 +469,7 @@ export interface ThreadDetailSnapshotQuery {
 export interface ThreadDetailSnapshot {
   readonly thread: ProductThread;
   readonly messages: readonly ProductThreadMessage[];
+  readonly saidInMainChat: readonly ProductThreadMessage[];
   readonly runs: readonly ThreadRunSummaryRecord[];
 }
 

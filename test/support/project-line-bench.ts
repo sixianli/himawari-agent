@@ -10,11 +10,13 @@ import {
   type GovernedApprovalRequest,
   type HostDirectoryGrant,
   type OutboundContentCheckRequest,
+  ProductThreadGatewayAdapter,
   type ProjectStorePort,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
   type ThreadArtifact,
   ThreadCommandService,
+  ThreadQueryService,
 } from "@himawari-agent/application";
 import {
   createAgentId,
@@ -28,7 +30,9 @@ import {
   type GatewayV2Command,
   type GatewayV2Query,
   gatewayV2MessageSchema,
+  type ThreadGatewayMessage,
   type ThreadOnlineComputer,
+  threadGatewayMessageSchema,
 } from "@himawari-agent/gateway-contracts";
 import {
   openQualifiedDatabase,
@@ -216,6 +220,16 @@ export interface ProjectLineBench {
   query<Row>(sql: string, ...parameters: unknown[]): Row[];
   messageProjects(): Promise<ReadonlyMap<string, readonly string[]>>;
   mainMessages(): Promise<string>;
+  shownIn(
+    threadId: string,
+    afterSequence?: number,
+    limit?: number,
+  ): Promise<{
+    readonly lines: readonly string[];
+    readonly sequences: readonly number[];
+    readonly runs: readonly string[];
+    readonly next: number | null;
+  }>;
   coordinatorMessages(project?: string): Promise<string>;
   text(ref: string): Promise<string>;
   home(threadId: string): string;
@@ -1258,6 +1272,39 @@ export async function projectLineBench(
         ...scope,
         messages: messages as never,
       });
+    },
+    shownIn: async (threadId, afterSequence = 0, limit = 200) => {
+      const adapter = new ProductThreadGatewayAdapter({
+        repository: live.threads,
+        queries: new ThreadQueryService(live.threads),
+        clock: { now },
+      } as never);
+      const shown = (await adapter.query({
+        authentication: signedIn(scope.ownerId),
+        query: threadGatewayMessageSchema.parse({
+          schemaVersion: "gateway.thread.v3",
+          kind: "query",
+          type: "thread.detail",
+          messageId: randomUUID(),
+          correlationId: randomUUID(),
+          causationId: null,
+          scope,
+          authority: { deploymentId, authorityEpoch: 1, fencingToken: 1 },
+          actor: { actorType: "client", actorId: "device-projects" },
+          payload: { threadId, afterSequence, limit },
+        }) as never,
+      })) as Extract<ThreadGatewayMessage, { type: "thread.detail_snapshot" }>;
+      return {
+        lines: await Promise.all(
+          shown.payload.messages.map(
+            async (one) =>
+              `${one.saidInMainChat ? "主对话 " : ""}${one.role === "owner" ? "你" : "她"}：${await text(one.contentRef)}`,
+          ),
+        ),
+        sequences: shown.payload.messages.map(({ sequence }) => sequence),
+        runs: shown.payload.runs.map(({ runId }) => runId),
+        next: shown.payload.nextSequence,
+      };
     },
     mainMessages: async () => messagesIn(await live.mainThread.ensure()),
     coordinatorMessages: async (project = "记账网页") => messagesIn(coordinatorOf(project) ?? ""),
