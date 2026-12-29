@@ -284,6 +284,11 @@
     "changedIn": "ADR 0365",
     "reason": "语音通话：告诉主模型两份听写怎么看、通话里先说过的话怎么算、回答会被一字不改念出来，以及附上的闲聊只供理解背景"
   },
+  "chat.call-written-in-thought": {
+    "sha256": "14ed4aa668e5708c8eb5dec84c21a1d92c811fb5443ad9e4d32de7842fe1bbea",
+    "changedIn": "I-261230-8phl",
+    "reason": "新增：工具调用写进思考、没有发出去时停下来，带着写错之前想到的真的去调"
+  },
   "chat.capabilities.header": {
     "sha256": "00eed134b80091d474a19a06b21aa258023925f3019a584a6bf52370e974e837",
     "changedIn": "提示词改版 PR②",
@@ -540,9 +545,9 @@
     "reason": "用户点选项的那句话要写明字是 Himawari 写的"
   },
   "chat.thinking-stopped": {
-    "sha256": "4b7dc2f74d5dec9bab3c84c8a01fe68fa2ac9e3d86950c5bce4e72261f2b309e",
-    "changedIn": "ADR 0426",
-    "reason": "新增：想满 20 秒还没开口就停下来，带着已经想到的往下走（ADR 0426 决定 4）"
+    "sha256": "46db2904f65cf085d16fd7ab98d05772c90557ff23b956142e9efaa8d4827acf",
+    "changedIn": "I-261230-8phl",
+    "reason": "停下来以后不许把没调过工具的事说成查过、做过或没查到"
   },
   "chat.thought-told": {
     "sha256": "eb0d391a8d22eb4c71d5934281b65a41e0ed7e97f18cabadf448a67546eec7b5",

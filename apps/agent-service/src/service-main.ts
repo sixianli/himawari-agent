@@ -4566,6 +4566,12 @@ export async function startTenantRuntime(
             runId: request.runId,
             sharedHead: summary.sharedHead,
           }),
+        onCallWrittenInThought: (request) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "model.call_written_in_thought",
+            runId: request.runId,
+          }),
         onModelStreamResent: (request, failure) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
