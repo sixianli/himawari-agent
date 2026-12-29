@@ -1,0 +1,29 @@
+diff --git a/libs/cua-driver/rust/crates/platform-macos/src/tools/invoke_menu.rs b/libs/cua-driver/rust/crates/platform-macos/src/tools/invoke_menu.rs
+index 62144b1..fff8fac 100644
+--- a/libs/cua-driver/rust/crates/platform-macos/src/tools/invoke_menu.rs
++++ b/libs/cua-driver/rust/crates/platform-macos/src/tools/invoke_menu.rs
+@@ -1227,6 +1227,7 @@ unsafe fn invoke_path_in_background(
+         })();
+         CFRelease(app as CFTypeRef);
+         let Some(action) = bound? else {
++            wait_for_typing_to_stop()?;
+             menus_before = Some(crate::windows::menu_window_ids(pid).unwrap_or_default());
+             return match press_in_opened_menus(pid, window_id, path, shortcut, admission)? {
+                 true => Ok(PressedItem {
+@@ -1281,6 +1282,16 @@ fn disabled_in_background(path: &[String], is_save: bool) -> BackgroundPressErro
+     }
+ }
+ 
++fn wait_for_typing_to_stop() -> Result<(), BackgroundPressError> {
++    use cua_driver_core::user_activity::{wait_until_idle, Outcome, Policy, USER_BUSY_CODE};
++    match wait_until_idle(&Policy::DEFAULT, crate::focus_arbiter::user_activity) {
++        Outcome::Idle { .. } => Ok(()),
++        Outcome::Busy { waited } => Err(BackgroundPressError::Other(format!(
++            "invoke_menu: {USER_BUSY_CODE} for {waited:?}, so no menu was opened"
++        ))),
++    }
++}
++
+ unsafe fn wait_until_enabled(item: AXUIElementRef) {
+     let mut waited = Duration::ZERO;
+     while waited < ENABLE_WAIT && copy_bool_attr(item, "AXEnabled") == Some(false) {

@@ -162,6 +162,7 @@ export interface DeviceActionDefinition {
   readonly usage?: string;
   readonly readsSense?: PerceptionSense;
   readonly answersWithoutDevice?: boolean;
+  readonly returnsOutsideContent?: true;
 }
 
 export interface DeviceActionRequest {
@@ -611,6 +612,8 @@ export class ProductionPerceptionTools {
     }
     if (definition.confirm) await hooks.holdInTrial();
     const outcome = await this.#options.perform(request);
+    if (definition.returnsOutsideContent && outcome.evidence !== undefined)
+      await hooks.markExternalContent();
     if (outcome.state === "succeeded" && definition.readsSense !== undefined)
       await this.#used(invocation, [definition.readsSense]);
     if (definition.answersWithoutDevice && FALLBACK_STATES.includes(outcome.state))

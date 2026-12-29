@@ -59,6 +59,7 @@ struct MacSoftwareTrialReport: Codable {
     var pointerMovedWithoutTheMouse = false
     var memory = Memory()
     var elements: [String: [String]] = [:]
+    var guardedApps: [String] = []
     var problem: String?
 
     func write(to file: URL) throws {

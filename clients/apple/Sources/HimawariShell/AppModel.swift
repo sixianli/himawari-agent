@@ -59,6 +59,7 @@ public final class AppModel {
     @ObservationIgnored private let keychain: KeychainValueStore
     @ObservationIgnored private let releaseChannel: ReleaseChannel
     @ObservationIgnored private let kind: DeviceKind
+    @ObservationIgnored private let alsoDoes: [DeviceActionHandler]
     @ObservationIgnored private var store: FileLocalStore? {
         didSet { if store !== oldValue { onDeviceStoreChange?(store) } }
     }
@@ -73,9 +74,9 @@ public final class AppModel {
 
     public static let launched = AppModel()
 
-    public convenience init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil) {
+    public convenience init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, alsoDoes: [DeviceActionHandler] = []) {
         Self.logUnknownServerValues(subsystem: bundle.bundleIdentifier ?? "himawari")
-        self.init(bundle: bundle, kind: kind, passkeys: passkeys, restoring: true)
+        self.init(bundle: bundle, kind: kind, passkeys: passkeys, alsoDoes: alsoDoes, restoring: true)
     }
 
     private static func logUnknownServerValues(subsystem: String) {
@@ -100,8 +101,9 @@ public final class AppModel {
         #endif
     }
 
-    init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, restoring: Bool) {
+    init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, alsoDoes: [DeviceActionHandler] = [], restoring: Bool) {
         self.kind = kind
+        self.alsoDoes = alsoDoes
         #if DEBUG
         let given: PasskeyCeremony? = passkeys ?? VirtualPasskeys.launched()
         #else
@@ -411,7 +413,7 @@ public final class AppModel {
             let executor = DeviceActionExecutor(
                 transport: api,
                 journal: DeviceActionJournal(store: store),
-                handlers: AppleDeviceActions.handlers(healthIsOn: { SenseSwitches(store: store).state(.health).on }),
+                handlers: AppleDeviceActions.handlers(healthIsOn: { SenseSwitches(store: store).state(.health).on }) + alsoDoes,
                 now: { [http = api.http] in http.correctedNow }
             )
             let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store)

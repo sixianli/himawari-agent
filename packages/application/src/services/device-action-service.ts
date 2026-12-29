@@ -158,6 +158,7 @@ export interface DeviceActionDescription {
   readonly usage?: string;
   readonly readsSense?: PerceptionSense;
   readonly answersWithoutDevice?: boolean;
+  readonly returnsOutsideContent?: true;
 }
 
 export type DeviceActionRequestOutcome =
@@ -274,6 +275,9 @@ export class DeviceActionService {
         ...(registration.answersWithoutDevice === undefined
           ? {}
           : { answersWithoutDevice: registration.answersWithoutDevice }),
+        ...(registration.resultOrigin === "external"
+          ? { returnsOutsideContent: true as const }
+          : {}),
       });
     });
   }
