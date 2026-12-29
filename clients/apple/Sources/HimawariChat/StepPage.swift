@@ -286,7 +286,7 @@ struct StepPicture: View {
             image
                 .resizable()
                 .scaledToFit()
-                .overlay { PickedPhotos(places: picked) }
+                .overlay { PickedPhotos(places: picked).environment(\.colorScheme, .light) }
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius, style: .continuous))
         }
