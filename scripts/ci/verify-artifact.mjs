@@ -47,7 +47,7 @@ const recordSchema = closed({
   contentSha256: digest,
   generatedAt: text,
   files: { type: "array", minItems: 1, items: fileSchema },
-  entrypoints: closed({ himawari: text, agentService: text, executionWorker: text }),
+  entrypoints: closed({ himawari: text, agentService: text }),
   externalDependencyClosure: mapOf(closed({ name: text, version: text })),
   migrations: { type: "array", minItems: 1, uniqueItems: true, items: text },
 });

@@ -376,13 +376,6 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
     expect(`${invalid.stdout}${invalid.stderr}`).not.toContain(repositoryRoot);
   });
 
-  it("[ADR 0411] keeps a program that only waits to be told to stop where the previous supervisor still starts the old worker", async () => {
-    const placeholder = await startService("himawari-execution-worker", "execution-worker", [
-      '"step":"qualified"',
-    ]);
-    expect(await stopService(placeholder, "SIGTERM")).toBe(0);
-  });
-
   it("starts, diagnoses, locks, drains, force-restarts and rejects unsafe profiles", async () => {
     let agent = await startAgent();
 

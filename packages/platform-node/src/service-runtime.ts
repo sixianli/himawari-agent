@@ -24,7 +24,7 @@ export function parseServiceArguments(arguments_: readonly string[]): ServiceArg
     }
     values.set(name, value);
   }
-  const accepted = new Set(["--config", "--worker-token-file", "--profile"]);
+  const accepted = new Set(["--config", "--profile"]);
   if (
     !values.has("--config") ||
     !values.has("--profile") ||

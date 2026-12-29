@@ -101,7 +101,6 @@ export async function installNodeRuntime({
     const entries = {
       himawari: "himawari",
       "himawari-agent-service": "agentService",
-      "himawari-execution-worker": "executionWorker",
     };
     for (const [command, key] of Object.entries(entries)) {
       const target = path.join(binDirectory, command);

@@ -174,7 +174,6 @@ extension M {
         case "service": text("主程序", ja: "メインプログラム", en: "Main program")
         case "model-provider": text("模型连接", ja: "モデルへの接続", en: "Model connection")
         case "judgment": text("自动判断", ja: "自動判断", en: "Automatic checks")
-        case "worker": text("后台执行程序", ja: "バックグラウンド実行プログラム", en: "Background runner")
         case "memory-embedding": text("记忆检索", ja: "記憶の検索", en: "Memory search")
         case "memory-persistence": text("记忆存储", ja: "記憶の保存", en: "Memory storage")
         case "memory-background": memoryBackgroundName

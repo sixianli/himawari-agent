@@ -28,13 +28,6 @@ function entry(
 
 export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
-    "sandbox_queue_authority_bindings",
-    "none",
-    "the old process sandbox was removed (ADR 0298); nothing reads or writes it; kept until the Owner agrees to drop it",
-    "payload_reference",
-    "retain for audit; update and deletion are forbidden",
-  ),
-  entry(
     "automatic_action_reviews",
     "AutomaticReviewStorePort",
     "durable review identity and source, conditionally resolved through original authorization",
@@ -42,73 +35,11 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "retain decisions for audit; cascade with retired Run",
   ),
   entry(
-    "sandbox_admission_queue",
-    "none",
-    "the old process sandbox was removed (ADR 0298); nothing reads or writes it; kept until the Owner agrees to drop it",
-    "payload_reference",
-    "retain while queued; cascade with retired Handle or Run",
-  ),
-  entry(
     "authorization_reservations",
     "AuthorizationStorePort",
     "reserved quota committed at invocation admission or released before dispatch",
     "payload_reference",
     "cascade with grant deletion after execution authority is retired",
-  ),
-  ...[
-    "sandbox_execution_records",
-    "sandbox_operation_observations",
-    "sandbox_execution_observations",
-    "sandbox_workspace_occupancy",
-    "sandbox_execution_intents",
-    "sandbox_legacy_occupancy",
-    "sandbox_release_receipts",
-    "sandbox_workspace_barriers",
-  ].map((table) =>
-    entry(
-      table,
-      "none",
-      "the old process sandbox was removed (ADR 0298); nothing reads or writes it; kept until the Owner agrees to drop it",
-      "payload_reference",
-      "retain while resource or reconciliation obligations exist",
-    ),
-  ),
-  entry(
-    "sandbox_reservation_release_receipts",
-    "none",
-    "the old process sandbox was removed (ADR 0298); nothing reads or writes it; kept until the Owner agrees to drop it",
-    "metadata_only",
-    "retain administrator audit and release proof with the original execution history",
-  ),
-  ...[
-    "execution_jobs",
-    "execution_environments",
-    "execution_environment_stop_intents",
-    "execution_environment_leases",
-    "execution_environment_calls",
-    "execution_environment_release_receipts",
-  ].map((table) =>
-    entry(
-      table,
-      "none",
-      "the old process sandbox was removed (ADR 0298); nothing reads or writes it; kept until the Owner agrees to drop it",
-      "metadata_only",
-      "retain until the environment is released; cascade with Run deletion afterwards",
-    ),
-  ),
-  entry(
-    "sandbox_jobs",
-    "none",
-    "the old process sandbox was removed (ADR 0298); nothing reads or writes it; kept until the Owner agrees to drop it",
-    "payload_reference",
-    "cascade with invocation receipt and Run deletion",
-  ),
-  entry(
-    "sandbox_job_observations",
-    "none",
-    "the old process sandbox was removed (ADR 0298); nothing reads or writes it; kept until the Owner agrees to drop it",
-    "payload_reference",
-    "cascade with sandbox job deletion",
   ),
   entry(
     "schema_migration_ledger",
@@ -403,27 +334,6 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "executing to completed revision-checked receipt",
     "metadata_only",
     "cascade with Agent teardown",
-  ),
-  entry(
-    "capability_declarations",
-    "none",
-    "the old process sandbox was removed (ADR 0298); nothing reads or writes it; kept until the Owner agrees to drop it",
-    "payload_reference",
-    "retain version/integrity tombstone",
-  ),
-  entry(
-    "capability_handles",
-    "none",
-    "the old process sandbox was removed (ADR 0298); nothing reads or writes it; kept until the Owner agrees to drop it",
-    "metadata_only",
-    "cascade with declaration or Run purge",
-  ),
-  entry(
-    "capability_invocation_receipts",
-    "none",
-    "the old process sandbox was removed (ADR 0298); nothing reads or writes it; kept until the Owner agrees to drop it",
-    "metadata_only",
-    "cascade with Run deletion",
   ),
   entry(
     "command_results",
