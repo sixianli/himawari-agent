@@ -62,7 +62,9 @@ const CALL_PACE: Omit<VoiceCallPace, "quietMs"> = {
   millisecondsPerLetter: 210,
   paceLetters: 12,
   lastWordsLetters: 4,
-  rememberedExchanges: 2,
+  rememberedExchanges: 4,
+  rememberedLetters: 300,
+  meaningMs: 1_000,
   own: {
     blockMs: 20,
     speechMs: 160,

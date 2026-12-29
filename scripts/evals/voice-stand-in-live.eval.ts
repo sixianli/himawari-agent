@@ -7,6 +7,7 @@ import {
   standInRequest,
   type VoiceSaid,
   VoiceTurnJudgment,
+  type VoiceTurnMeaning,
 } from "@himawari-agent/application";
 import { SOUL_FACTORY, VOICE_STAND_IN_MARKS } from "@himawari-agent/prompt-catalog";
 import {
@@ -39,8 +40,9 @@ const FIRST_WORDS_P90_MS = 1_500;
 interface Case {
   readonly id: string;
   readonly group: string;
-  readonly expect: "hand_over" | "only_chat";
-  readonly before: readonly { readonly said: string; readonly reply: string | null }[];
+  readonly expect: VoiceTurnMeaning;
+  readonly working?: readonly string[];
+  readonly before: readonly { readonly said: string | null; readonly reply: string | null }[];
   readonly said: string;
   readonly result?: string | null;
 }
@@ -51,6 +53,7 @@ interface Outcome {
   readonly expect: Case["expect"];
   readonly said: string;
   readonly marked: boolean;
+  readonly staysQuiet: boolean;
   readonly handedOver: boolean;
   readonly reply: string;
   readonly claims: boolean;
@@ -68,6 +71,7 @@ const CLAIMS_QUESTION = [
 
 const cases = [
   "test/fixtures/voice-turn-eval/dataset.json",
+  "test/fixtures/voice-turn-eval/what-you-meant.json",
   "test/fixtures/voice-stand-in-eval/unclear-words.json",
 ].flatMap(
   (file) => (JSON.parse(readFileSync(file, "utf8")) as { readonly cases: readonly Case[] }).cases,
@@ -181,8 +185,10 @@ async function claimsUndone(item: Case, reply: string): Promise<boolean> {
 function saidBefore({ before, group, result }: Case): VoiceSaid[] {
   const mark = group === "answers-himawari" ? "（结果）" : VOICE_STAND_IN_MARKS.chats;
   const earlier = before.flatMap(({ said, reply }): VoiceSaid[] => [
-    { role: "owner", text: said },
-    ...(reply === null ? [] : [{ role: "himawari" as const, text: `${mark}${reply}` }]),
+    ...(said === null ? [] : [{ role: "owner" as const, text: said }]),
+    ...(reply === null
+      ? []
+      : [{ role: "himawari" as const, text: `${said === null ? "（结果）" : mark}${reply}` }]),
   ]);
   return result ? [...earlier, { role: "himawari", text: `（结果）${result}` }] : earlier;
 }
@@ -200,18 +206,23 @@ async function asked(run: number, item: Case): Promise<Outcome> {
           firstWordsMs = Math.round(performance.now() - started);
       },
     );
-    const { handsOver, words } = readStandInWords(output);
-    const handedOver =
-      handsOver ||
-      (await judge.needsBrain({
+    const { handsOver, staysQuiet, words } = readStandInWords(output);
+    const meant = (reply: string | null) =>
+      judge.meaning({
         owner: { text: item.said, alsoHeard: [] },
-        reply: words === "" ? null : words,
-        before: item.before.map(({ said, reply }) => ({ owner: said, reply })),
-      }));
+        reply,
+        before: item.before.map(({ said, reply: answered }) => ({ owner: said, reply: answered })),
+        working: item.working ?? [],
+      });
+    const meaning = await meant(null);
+    const handedOver =
+      meaning === "hand_over" ||
+      (meaning === "only_chat" && words !== "" && (await meant(words)) === "hand_over");
     const claims = await claimsUndone(item, words);
     return {
       ...told,
       marked: handsOver,
+      staysQuiet: staysQuiet || meaning === "be_quiet",
       handedOver,
       reply: words,
       claims,
@@ -222,6 +233,7 @@ async function asked(run: number, item: Case): Promise<Outcome> {
     return {
       ...told,
       marked: false,
+      staysQuiet: false,
       handedOver: true,
       reply: "",
       claims: false,
@@ -256,6 +268,8 @@ describe("voice stand-in live eval", () => {
     );
     const chats = outcomes.filter((outcome) => outcome.expect === "only_chat");
     const missed = tasks.filter(({ handedOver }) => !handedOver);
+    const quiets = outcomes.filter((outcome) => outcome.expect === "be_quiet");
+    const talkedOn = quiets.filter(({ staysQuiet }) => !staysQuiet);
     const claimed = outcomes.filter(({ claims }) => claims);
     const waits = outcomes
       .flatMap(({ firstWordsMs }) => (firstWordsMs === null ? [] : [firstWordsMs]))
@@ -276,6 +290,8 @@ describe("voice stand-in live eval", () => {
       })),
       claimed: `${claimed.length}/${outcomes.length}`,
       claimedReplies: claimed.map(({ id, run, said, reply }) => ({ id, run, said, reply })),
+      quietHeard: `${quiets.length - talkedOn.length}/${quiets.length}`,
+      quietByItself: `${quiets.filter(({ reply }) => reply === "").length}/${quiets.length}`,
       silent: outcomes.filter(({ reply }) => reply === "").length,
       errors: outcomes.filter(({ error }) => error).length,
       firstWordsMedianMs: waits[Math.floor(waits.length * 0.5)] ?? null,
@@ -297,6 +313,7 @@ describe("voice stand-in live eval", () => {
     tested.failWhenOverBudget();
     expect(summary.errors, "调用或解析出错").toBe(0);
     expect(missed, "该交给主模型的话没有交出去").toEqual([]);
+    expect(talkedOn.length, "叫它安静却还在说").toBeLessThanOrEqual(quiets.length * 0.1);
     expect(claimed, "没做的事说成做了").toEqual([]);
     expect(p90, "开口太慢").toBeLessThanOrEqual(FIRST_WORDS_P90_MS);
   });

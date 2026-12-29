@@ -57,11 +57,16 @@ export function until<T>(
   });
 }
 
-async function voiceTurnJudge(handOver: (said: string) => boolean) {
+async function voiceTurnJudge(handOver: (said: string, reply: string | null) => boolean) {
   const service = await startJudgmentService({
     kinds: ["voiceTurn"],
     answer: ({ data }) => ({
-      choice: handOver(String(data["said"])) ? "hand_over" : "only_chat",
+      choice: handOver(
+        String(data["said"]),
+        typeof data["reply"] === "string" ? data["reply"] : null,
+      )
+        ? "hand_over"
+        : "only_chat",
       confidence: 97,
     }),
   });
@@ -84,7 +89,7 @@ export async function voiceCallServer(
     readonly classNames?: readonly string[];
     readonly preferFirstSeconds?: number;
     readonly startupSeconds?: number;
-    readonly handOver?: (said: string) => boolean;
+    readonly handOver?: (said: string, reply: string | null) => boolean;
     readonly frontWaitSeconds?: number;
     readonly port?: number;
     readonly missesRunNews?: boolean;

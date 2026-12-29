@@ -400,9 +400,9 @@
     "reason": "输入框点名技能：全文附在那条消息前面，带文件的说明怎么拿，用不了的如实说"
   },
   "chat.owner-call-turn": {
-    "sha256": "92751a1933b8be4afb68e22a7735be434508bfa7de1291a5115c602814db2a09",
-    "changedIn": "ADR 0393",
-    "reason": "名字要写进日程、消息、记录时照写，用不上时才写成对方"
+    "sha256": "7f532a1b63711bb3fb0899904ca8592970531ac9bd9520188a3e376b50899509",
+    "changedIn": "ADR 0365",
+    "reason": "用户在通话里说的话已经被接话的模型答好、没有事要办、或者只是叫安静时，主模型只回“没有要补的”，不再应一声"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -940,9 +940,9 @@
     "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
   },
   "inbox.events.preface.device-late-reads": {
-    "sha256": "19791ed26814de5a285fa50f949e49b82f3212505191a2ead643c1f7b42ea836",
-    "changedIn": "I-261222-gmc4",
-    "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
+    "sha256": "e5ef538c728d47e51fd424abaf2e365d78249350d41d2ce38cff3ce45d72cabd",
+    "changedIn": "ADR 0365",
+    "reason": "晚到的读取结果没有改变已经说过的答案时，只回“没有要补的”，同一件事不说第二遍"
   },
   "inbox.events.preface.owner-mail": {
     "sha256": "4e314c2a268339734b0b073225b6faf6a4d5b86164981a330c4b65899f03ae91",
@@ -4750,13 +4750,13 @@
     "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
   },
   "voice.stand-in": {
-    "sha256": "dc09ce8e0c9282c1acfd9ba19c7b4f193a26a1324bfce4bbb91e26511b9cb58c",
-    "changedIn": "I-261229-dft1",
-    "reason": "先接话的快模型只会接话：没人去记、去查、去办的事，不许说成记下、查到、办好；听到看不出意思的一两个字就请用户再说一遍"
+    "sha256": "cd0e0475f28ae6421102a81b21b04ff1f90529444658ae6e5c930cd38c71be6d",
+    "changedIn": "ADR 0365",
+    "reason": "用户叫它安静时只写【安静】，一个字不说"
   },
   "voice.turn-question": {
-    "sha256": "c6f99060a85a8d85a7273e7645c1f430e47261277e3d395f2438ad8fe54d875f",
+    "sha256": "3c5bf2964c48242c8fc997b176ff23ac6a824822dee89f346f69c2cb4a05b37b",
     "changedIn": "ADR 0365",
-    "reason": "语音通话：前台没转交的话由判断模型看要不要补交给主模型，免得漏办事"
+    "reason": "每句话先判断是要办事、随口聊还是叫安静；告诉判断模型正在办什么、刚念过什么，追问同一件事不再开新任务"
   }
 }

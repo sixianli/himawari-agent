@@ -2171,7 +2171,7 @@ export class SqliteThreadOperations {
 
   commitAssistantMessage(
     input: CommitAssistantMessageInput,
-    options: { readonly keepRunOpen?: boolean } = {},
+    options: { readonly keepRunOpen?: boolean; readonly unshown?: boolean } = {},
   ) {
     this.assertDiskHeadroom();
     const transaction = this.database.transaction(() => {
@@ -2239,7 +2239,9 @@ export class SqliteThreadOperations {
           input.committedAt,
           input.turnId,
           input.runId,
-          this.runStartedInternally(input.ownerId, input.agentId, input.runId) ? 1 : 0,
+          options.unshown || this.runStartedInternally(input.ownerId, input.agentId, input.runId)
+            ? 1
+            : 0,
         );
       this.database
         .prepare("UPDATE turns SET committed_at = ? WHERE id = ?")

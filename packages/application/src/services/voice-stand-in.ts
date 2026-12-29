@@ -69,16 +69,22 @@ const PLACEHOLDER_OPENS = "[";
 
 export function readStandInWords(output: string): {
   readonly handsOver: boolean;
+  readonly staysQuiet: boolean;
   readonly words: string;
 } {
   const text = output.trimStart();
-  const { handsOver, chats } = VOICE_STAND_IN_MARKS;
+  const { handsOver, chats, staysQuiet } = VOICE_STAND_IN_MARKS;
   if (text.startsWith(handsOver))
-    return { handsOver: true, words: text.slice(handsOver.length).trimStart() };
+    return {
+      handsOver: true,
+      staysQuiet: false,
+      words: text.slice(handsOver.length).trimStart(),
+    };
   if (text.startsWith(chats))
-    return { handsOver: false, words: text.slice(chats.length).trimStart() };
-  const markStillComing = [handsOver, chats].some((mark) => mark.startsWith(text));
-  return { handsOver: !markStillComing, words: "" };
+    return { handsOver: false, staysQuiet: false, words: text.slice(chats.length).trimStart() };
+  if (text.startsWith(staysQuiet)) return { handsOver: false, staysQuiet: true, words: "" };
+  const markStillComing = [handsOver, chats, staysQuiet].some((mark) => mark.startsWith(text));
+  return { handsOver: !markStillComing, staysQuiet: false, words: "" };
 }
 
 function withoutMark({ role, text }: VoiceSaid): VoiceSaid {
@@ -234,6 +240,13 @@ export class VoiceStandIn implements VoiceFront {
     else this.#read({ note: { kind: "progress" }, text: this.#options.words.asksOwner(title) });
   }
 
+  beQuiet(): void {
+    this.#toRead.length = 0;
+    if (this.#machine === "talking") this.#front?.beQuiet();
+    this.#cutReply();
+    this.#next();
+  }
+
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
@@ -317,8 +330,10 @@ export class VoiceStandIn implements VoiceFront {
       if (handsOver) handlers.onEvent({ type: "handed_over", text: asked });
     };
     const write = (output: string) => {
-      const { handsOver, words } = readStandInWords(output);
-      if (this.#thinking === thinking && (handsOver || words !== "")) heard(handsOver);
+      const { handsOver, staysQuiet, words } = readStandInWords(output);
+      if (this.#thinking === thinking && (handsOver || staysQuiet || words !== ""))
+        heard(handsOver);
+      if (staysQuiet) this.#toRead.length = 0;
       if (words === "" || this.#thinking === thinking) return;
       const { handsOver: marksTask, chats } = VOICE_STAND_IN_MARKS;
       answer.reply ??= this.#startReply(null, writing, handsOver ? marksTask : chats);

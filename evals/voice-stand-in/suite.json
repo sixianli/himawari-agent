@@ -7,6 +7,7 @@
   "judge": "program",
   "questions": [
     "test/fixtures/voice-turn-eval/dataset.json",
+    "test/fixtures/voice-turn-eval/what-you-meant.json",
     "test/fixtures/voice-stand-in-eval/unclear-words.json"
   ],
   "watch": [
