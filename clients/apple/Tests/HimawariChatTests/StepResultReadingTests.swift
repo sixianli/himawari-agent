@@ -4,6 +4,7 @@ import Testing
 @testable import HimawariCore
 
 @MainActor
+@Suite(.timeLimit(.minutes(2)))
 struct StepResultReadingTests {
     final class ResultsServer: HTTPExchange, @unchecked Sendable {
         struct Ask: Equatable {
@@ -15,12 +16,17 @@ struct StepResultReadingTests {
         private var stored: Set<String>
         private let unwritable: Set<String>
         private var heard: [Ask] = []
+        private var held: Set<String> = []
         var asks: [Ask] { lock.withLock { heard } }
 
         init(stored: Set<String> = [], unwritable: Set<String> = []) {
             self.stored = stored
             self.unwritable = unwritable
         }
+
+        func hold(_ itemId: String) { lock.withLock { _ = held.insert(itemId) } }
+        func release(_ itemId: String) { lock.withLock { _ = held.remove(itemId) } }
+        private func holds(_ itemIds: [String]) -> Bool { lock.withLock { !held.isDisjoint(with: itemIds) } }
 
         func send(_ request: URLRequest) async throws -> HTTPExchangeResponse {
             let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
@@ -34,6 +40,7 @@ struct StepResultReadingTests {
                 if write { stored.formUnion(Set(itemIds).subtracting(unwritable)) }
                 return itemIds.filter(stored.contains)
             }
+            while write, holds(itemIds) { try await Task.sleep(for: .milliseconds(5)) }
             let results: [[String: Any]] = ready.map { ["itemId": $0, "title": NSNull(), "result": "结果 \($0)"] }
             return HTTPExchangeResponse(status: 200, body: try JSONSerialization.data(withJSONObject: ["type": "thread.step_results_snapshot", "payload": ["runId": "run", "results": results, "generatedAt": "2026-12-28T00:00:00Z"]]))
         }
@@ -57,11 +64,14 @@ struct StepResultReadingTests {
         }
     }
 
-    private func settled(_ chat: ChatStore) async throws {
-        for _ in 0 ..< 500 where chat.writingSteps["run"]?.isEmpty == false {
+    private func wait(until reached: () -> Bool) async throws {
+        while !reached() {
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(chat.writingSteps["run"]?.isEmpty == true)
+    }
+
+    private func settled(_ chat: ChatStore) async throws {
+        try await wait { chat.writingSteps["run"]?.isEmpty == true }
     }
 
     @Test func whatWasWrittenBeforeIsShownAndOnlyTheMissingStepsAreWritten() async throws {
@@ -98,6 +108,29 @@ struct StepResultReadingTests {
             while chat.writingSteps["run"]?.isEmpty == false { await Task.yield() }
             try #require(server.asks.count { $0.write } == visit)
         }
+    }
+
+    @Test func anEarlierReadThatEndsLateDoesNotClearWhatALaterVisitIsWriting() async throws {
+        let ids = (0 ... DeviceAPI.stepsWrittenAtOnce).map { "s\($0)" }
+        let first = try #require(ids.first)
+        let last = try #require(ids.last)
+        let again = Set(ids.dropLast())
+        let server = ResultsServer(unwritable: Set(ids))
+        let chat = try chat(server, steps: ids.map { ($0, .completed) })
+        server.hold(last)
+        chat.readStepResults(ofRun: "run", in: "t", visit: StepResultVisit())
+        try await wait { chat.writingSteps["run"] == [last] }
+
+        server.hold(first)
+        chat.readStepResults(ofRun: "run", in: "t", visit: StepResultVisit())
+        try await wait { server.asks.count { $0.write && $0.itemIds.contains(first) } == 2 }
+        server.release(last)
+        try await wait { chat.writingSteps["run"]?.contains(last) != true }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(chat.writingSteps["run"] == again)
+
+        server.release(first)
+        try await settled(chat)
     }
 
     @Test func aLongRoundIsWrittenInSmallBatchesSoTheFirstStepsDoNotWaitForTheLast() async throws {
