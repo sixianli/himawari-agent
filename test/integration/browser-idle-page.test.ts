@@ -107,6 +107,19 @@ describe("[ADR-0415] a page nobody uses is put away, and only the page", () => {
   );
 
   it(
+    "closes the page at once when asked, even with nothing open, and stays signed in",
+    async () => {
+      await open(PAGE, `${SHOP}/sign-in`);
+      expect(await browser.act({ action: "close", session: PAGE })).toMatchObject({ ok: true });
+      expect(await isOpen(PAGE)).toBe(false);
+      expect(await browser.act({ action: "close", session: PAGE })).toMatchObject({ ok: true });
+      const back = JSON.stringify(await browser.act({ action: "read", session: PAGE }));
+      expect(back).toContain("member=andy");
+    },
+    CASE_MS,
+  );
+
+  it(
     "keeps a page the owner still has to act on or is watching, and counts 15 minutes from when that ends",
     async () => {
       const page = {

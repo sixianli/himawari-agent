@@ -183,19 +183,22 @@ export {
   sameClassification,
   storedClassification,
 } from "./services/model-visibility.js";
-export { wordsWorthShowing } from "./services/nothing-to-add.js";
+export { NOTHING_SAID } from "./services/nothing-said.js";
 export { localizeUtcInstants, ownerLocalTimestamp } from "./services/owner-day.js";
 export { fixedTimeZone } from "./services/owner-time-zone-book.js";
 export { textHoldsQuote } from "./services/quoted-words.js";
 export {
   isOwnerTellCall,
+  isReplySkipCall,
   joinedWords,
   OWNER_TELL_TOOL_NAME,
+  REPLY_SKIP_TOOL_NAME,
   RESULTS_NOT_TOLD,
   RunAccount,
   type RunStep,
   type SaidWords,
   saidInMessage,
+  UNLISTED_TOOLS,
 } from "./services/run-account.js";
 export { soulVersionIn, splitSoul } from "./services/soul-section.js";
 export { closestThinkingLevel } from "./services/thinking-levels.js";

@@ -281,6 +281,21 @@ describe("request parts", () => {
     expect(parts?.find(({ name }) => name === "calendar_read")?.weight).toBeGreaterThan(5);
   });
 
+  it("[ADR-0396] a message that only sets how hard to think is nobody's words", () => {
+    const messages = [
+      { role: "user", content: EARLIER_TURN },
+      { role: "assistant", content: [{ type: "text", text: "好的" }] },
+      { role: "user", content: CURRENT_TURN },
+    ];
+    const level = (effort: string) => ({ role: "system", content: [], output_config: { effort } });
+    const [asked, answered, now] = messages;
+    expect(
+      requestPartsOf(
+        JSON.stringify({ messages: [asked, level("medium"), answered, now, level("high")] }),
+      ),
+    ).toEqual(requestPartsOf(JSON.stringify({ messages })));
+  });
+
   it("gives nothing for a body that is not a JSON request", () => {
     expect(requestPartsOf("not json")).toBeUndefined();
     expect(requestPartsOf("[1,2]")).toBeUndefined();

@@ -109,6 +109,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
       }
     };
     this.#heardSoFar = look();
+    const texts = new Map<string, { readonly partId: string; readonly soFar: string }>();
     await Promise.all([
       again(LOOK_FOR_ANSWERS_MS, async () => {
         if (this.#waitingFor.size > 0) await look();
@@ -116,6 +117,16 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
       again(WATCH_AGAIN_MS, async () => {
         await look();
         for await (const event of watch(signal)) {
+          if (event.type === "thread.execution_text") {
+            const { runId, itemId: partId, offset, text } = event.payload;
+            const before = texts.get(runId);
+            const read = before?.partId === partId ? before.soFar.slice(0, offset) : "";
+            if (read.length < offset || over.has(runId)) continue;
+            const soFar = `${read}${text}`;
+            texts.set(runId, { partId, soFar });
+            if (this.#waitingFor.has(runId)) tell({ type: "writing", runId, partId, soFar });
+            continue;
+          }
           if (event.type !== "thread.execution_records") continue;
           const { runId, runStatus } = event.payload;
           await look();

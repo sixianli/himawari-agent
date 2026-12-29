@@ -72,6 +72,10 @@ import {
   type ProductionMemorySearch,
 } from "./production-memory-search.js";
 import {
+  PRODUCTION_OWED_OPERATIONS,
+  type ProductionOwedControl,
+} from "./production-owed-control.js";
+import {
   PRODUCTION_OWNER_PREFERENCE_OPERATIONS,
   type ProductionOwnerPreferencesControl,
 } from "./production-owner-preferences-control.js";
@@ -176,6 +180,7 @@ export function createProductionApprovalGateway(options: {
   readonly phoneControl?: Pick<ProductionPhoneControl, "query" | "execute">;
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
   readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
+  readonly owedControl?: Pick<ProductionOwedControl, "query" | "execute">;
   readonly soulControl?: Pick<ProductionSoulControl, "query" | "execute">;
   readonly spokenControl?: Pick<ProductionSpokenDecisions, "query" | "execute">;
   readonly onApprovalResolved?: (approval: ApprovalRequest) => Promise<void>;
@@ -205,8 +210,10 @@ export function createProductionApprovalGateway(options: {
     authorization,
     clock,
     delegate: {
-      query: (query, context) =>
-        query.type.startsWith("login.") && options.loginDevicesControl
+      query: (query, context) => {
+        if (query.type.startsWith("phone.") && options.phoneControl)
+          return options.phoneControl.query(query);
+        return query.type.startsWith("login.") && options.loginDevicesControl
           ? options.loginDevicesControl.query(query, context)
           : query.type.startsWith("mcp.") && options.mcpConnectionsControl
             ? options.mcpConnectionsControl.query(query, context)
@@ -262,18 +269,18 @@ export function createProductionApprovalGateway(options: {
                                                   : query.type.startsWith("mailbox.") &&
                                                       options.mailboxControl
                                                     ? options.mailboxControl.query(query)
-                                                    : query.type.startsWith("phone.") &&
-                                                        options.phoneControl
-                                                      ? options.phoneControl.query(query)
-                                                      : query.type.startsWith("actions.") &&
-                                                          options.actionControl
-                                                        ? options.actionControl.query(
-                                                            query,
-                                                            context?.authentication,
-                                                          )
-                                                        : query.type.startsWith("skills.") &&
-                                                            options.skillControl
-                                                          ? options.skillControl.query(query)
+                                                    : query.type.startsWith("actions.") &&
+                                                        options.actionControl
+                                                      ? options.actionControl.query(
+                                                          query,
+                                                          context?.authentication,
+                                                        )
+                                                      : query.type.startsWith("skills.") &&
+                                                          options.skillControl
+                                                        ? options.skillControl.query(query)
+                                                        : query.type === "owed.read" &&
+                                                            options.owedControl
+                                                          ? options.owedControl.query(query)
                                                           : query.type.startsWith("soul.") &&
                                                               options.soulControl
                                                             ? options.soulControl.query(query)
@@ -283,7 +290,8 @@ export function createProductionApprovalGateway(options: {
                                                                   query,
                                                                   context,
                                                                 )
-                                                              : searchAuthorization.query(query),
+                                                              : searchAuthorization.query(query);
+      },
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;
         while (!signal?.aborted) {
@@ -421,6 +429,8 @@ export function createProductionApprovalGateway(options: {
           return options.actionControl.execute(command, authentication);
         if (command.type.startsWith("skills.") && options.skillControl)
           return options.skillControl.execute(command);
+        if (command.type === "owed.change" && options.owedControl)
+          return options.owedControl.execute(command);
         if (command.type.startsWith("soul.") && options.soulControl)
           return options.soulControl.execute(command);
         if (command.type.startsWith("app.") && options.appReportControl)
@@ -469,6 +479,7 @@ export function createProductionApprovalGateway(options: {
       ...(options.phoneControl ? PRODUCTION_PHONE_OPERATIONS : []),
       ...(options.actionControl ? PRODUCTION_ACTION_OPERATIONS : []),
       ...(options.skillControl ? PRODUCTION_SKILL_OPERATIONS : []),
+      ...(options.owedControl ? PRODUCTION_OWED_OPERATIONS : []),
       ...(options.soulControl ? PRODUCTION_SOUL_OPERATIONS : []),
       ...(options.spokenControl ? PRODUCTION_SPOKEN_DECISION_OPERATIONS : []),
     ],

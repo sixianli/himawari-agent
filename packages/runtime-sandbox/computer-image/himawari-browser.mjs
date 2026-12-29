@@ -7,7 +7,13 @@ import { freemem, totalmem } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { dragsOnlyByMouse, fingerOn, MOUSE_TAKES_OVER_AFTER, mouseOn } from "./browser-hand.mjs";
+import {
+  dragsOnlyByMouse,
+  EdgeSwipe,
+  fingerOn,
+  MOUSE_TAKES_OVER_AFTER,
+  mouseOn,
+} from "./browser-hand.mjs";
 import { within as answeredWithin, Inbox, PAGE_SILENT_MS, Turn } from "./browser-inbox.mjs";
 import { carryDatabases, leftOver, moveIn } from "./browser-move.mjs";
 import { OneSend } from "./browser-one-send.mjs";
@@ -76,6 +82,7 @@ const ACTIONS = new Set([
   "back",
   "screenshot",
   "status",
+  "close",
   "hand_back",
   "ask_owner",
   "vault_check",
@@ -1584,6 +1591,19 @@ class BrowserSession {
     return loading.catch(() => undefined);
   }
 
+  async stepBack(page, cdp) {
+    const { currentIndex, entries } = await cdp.send("Page.getNavigationHistory");
+    const before = entries[currentIndex - 1];
+    if (!before || before.url === "about:blank") return;
+    void page.goBack({ waitUntil: "commit" }).catch(() => undefined);
+  }
+
+  screenOf(page) {
+    const { width, height } = this.shapeOf(page);
+    const shown = Math.min(width, this.#screen.width);
+    return { width: shown, height: (height * shown) / width };
+  }
+
   touches(page) {
     return this.#shapes ? touched(this.#shapes.of(page)) : false;
   }
@@ -2847,6 +2867,7 @@ export class LiveView {
   #finger = 0;
   #touchedAt = null;
   #lastHand = null;
+  #edge = new EdgeSwipe();
   #control;
   #controlTimers = [];
   #answers = false;
@@ -3327,6 +3348,13 @@ export class LiveView {
       return;
     }
     if (message.type === "press") {
+      const { holds, goesBack, first } = this.#fromTheEdge(message);
+      if (goesBack) {
+        trace("live.back");
+        await this.#session.stepBack(this.#page, cdp);
+      }
+      if (holds) return;
+      if (first) await this.#pressDown(cdp, first, turn, at);
       if (message.phase === "down") await this.#pressDown(cdp, message, turn, at);
       else if (message.phase === "move") await this.#pressMove(cdp, message, turn, at);
       else await this.#pressUp(cdp, message, turn, at);
@@ -3353,6 +3381,12 @@ export class LiveView {
     }
     await turn.until(this.#page.keyboard.press(message.key));
     this.#reportFocus(cdp);
+  }
+
+  #fromTheEdge(message) {
+    const page = this.#page;
+    if (!this.#session.touches(page)) return {};
+    return this.#edge.take(message, this.#session.screenOf(page));
   }
 
   #onPage({ x = 0, y = 0 }) {
@@ -3981,6 +4015,7 @@ class BrowserSessions {
     if (!this.#sessions.has(name) && request.action === "hand_back")
       return { ok: true, inControl: false, operatedSeconds: 0 };
     if (!this.#sessions.has(name) && request.action === "ask_owner") return { ok: true };
+    if (request.action === "close") return this.#closeTab(name);
     const entry = this.#entryOf(request, now);
     const { session } = entry;
     try {
@@ -3990,6 +4025,18 @@ class BrowserSessions {
       await session.keep().catch(() => undefined);
       if (request.keepMs) await this.#expire(now - request.keepMs).catch(() => undefined);
     }
+  }
+
+  async #closeTab(name) {
+    const entry = this.#sessions.get(name);
+    if (entry) await this.#putAway(name, entry, "asked");
+    return { ok: true };
+  }
+
+  async #putAway(name, entry, why) {
+    this.#sessions.delete(name);
+    trace("tab.closed", { why });
+    await entry.session.close();
   }
 
   async #siteAction(request, now) {
@@ -4067,9 +4114,7 @@ class BrowserSessions {
       if (!why) continue;
       await this.inTurn({ session: name }, async () => {
         if (entry.session.inUse() || this.#sessions.get(name) !== entry) return;
-        this.#sessions.delete(name);
-        trace("tab.closed", { why });
-        await entry.session.close();
+        await this.#putAway(name, entry, why);
       });
     }
     if (![...this.#sessions.values()].some(({ own }) => own)) await this.#ownPlace.close();

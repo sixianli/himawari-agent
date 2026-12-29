@@ -41,3 +41,8 @@ export declare function scoreRound(
   };
   reasons: Record<string, string[]>;
 };
+export declare function settleState(counts: {
+  readonly unfinishedRuns: number;
+  readonly awaitingApprovalRuns: number;
+  readonly pendingInbox: number;
+}): "busy" | "quiet" | "waiting_owner";

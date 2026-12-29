@@ -46,7 +46,7 @@ struct ProjectProofPage: View {
         .overlay {
             if proof == nil {
                 if failed {
-                    ContentUnavailableView(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
+                    UnavailableState(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
                 } else {
                     ProgressView()
                 }

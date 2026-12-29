@@ -333,12 +333,12 @@ describe("[ADR-0327] developer cache and money screens", () => {
     ]);
     try {
       const reason = await read("toolerror", "failed|BROWSER_NAVIGATION_FAILED");
-      expect(reason.title).toBe("BROWSER_NAVIGATION_FAILED");
+      expect(reason.title).toBe("执行出错的原因");
       expect(blocks(reason, "headline")[0]?.items).toEqual([
         {
           value: "1 次",
           valueTone: "ink",
-          label: "执行出错",
+          label: "BROWSER_NAVIGATION_FAILED",
           sub: "工具动手了，没成功",
           subTone: "sub",
         },

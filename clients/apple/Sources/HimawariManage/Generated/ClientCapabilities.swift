@@ -125,6 +125,8 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .v2, type: "skills.import.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "skills.import", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "skills.package.change", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
+        ClientCapability(gateway: .v2, type: "owed.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
+        ClientCapability(gateway: .v2, type: "owed.change", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "soul.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "soul.version.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "soul.change", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),

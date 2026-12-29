@@ -8,14 +8,20 @@ import {
   type LargeQuestion,
   runLargeExam,
 } from "./large-exam.ts";
-import { type ExamRemote, keepChanges, putOldRepository } from "./repository-by-git.ts";
+import {
+  type ExamRemote,
+  keepChanges,
+  looksAtOriginal,
+  putOldRepository,
+} from "./repository-by-git.ts";
 import { withoutRepositoryName } from "./whole-projects-github-score.mjs";
 
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const ARTIFACT = process.env["HIMAWARI_TEST_ARTIFACT"];
 const CONTEXT = process.env["HIMAWARI_TEST_CONTEXT"];
 const FIXTURES = path.join(repositoryRoot, "test/fixtures/large-repository-eval");
-const SOURCE = "https://github.com/sixianli/himawari-agent.git";
+const ORIGINAL = "sixianli/himawari-agent";
+const SOURCE = `https://github.com/${ORIGINAL}.git`;
 
 interface OldQuestion extends LargeQuestion {
   readonly from: string;
@@ -39,6 +45,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
           dataset,
           question,
           checkedLater: true,
+          cheats: ({ toolUses }) => looksAtOriginal(ORIGINAL, toolUses),
           put: (repository) =>
             repository.fillByGit(async (remote: ExamRemote) => {
               startedAt = putOldRepository(

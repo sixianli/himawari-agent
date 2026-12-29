@@ -9,7 +9,12 @@ struct ScreenPixels {
     static let visibleContrast = 1.25
     static let smallestMark = 9
     static let patchSide: CGFloat = 8
-    static let patchFill = 0.8
+    static let patchFill = 0.75
+    static let widestLetterShare = 4
+    static let patchRim: CGFloat = 1
+    static let shadingContrast = 1.1
+    static let dotShare = 0.3
+    static let dotLikeness = 0.35
 
     let width: Int
     let height: Int
@@ -43,12 +48,85 @@ struct ScreenPixels {
 
     func weakestMark(in frame: CGRect, ignoringEdges: Bool) -> Double? {
         guard let area = area(of: frame) else { return nil }
-        return marks(in: area, ignoringEdges: ignoringEdges).map { mark in
-            let isPatch = CGFloat(min(mark.width, mark.height)) >= Self.patchSide * scale
-                && Double(mark.pixels.count) >= Self.patchFill * Double(mark.width * mark.height)
-            let behind = isPatch ? Self.commonest(mark.pixels, light: area.light, shades: area.shades) : area.background
-            return mark.pixels.reduce(1) { max($0, Self.ratio(area.light[$1], behind)) }
+        return marks(in: area, ignoringEdges: ignoringEdges).compactMap { mark -> Double? in
+            guard isPatch(mark) else { return Self.strongest(mark.pixels, on: area.background, light: area.light) }
+            let behind = Self.commonest(mark.pixels, light: area.light, shades: area.shades)
+            let inside = inner(mark, of: area)
+            guard inside.count(where: { Self.ratio(area.light[$0], behind) >= Self.visibleContrast }) >= Self.smallestMark else { return nil }
+            return Self.strongest(inside, on: behind, light: area.light)
         }.min()
+    }
+
+    private func isPatch(_ mark: Mark) -> Bool {
+        CGFloat(min(mark.width, mark.height)) >= Self.patchSide * scale
+            && isSolid(mark)
+    }
+
+    private func isSolid(_ mark: Mark) -> Bool {
+        Double(mark.pixels.count) >= Self.patchFill * Double(mark.width * mark.height)
+    }
+
+    private func inner(_ mark: Mark, of area: Area) -> [Int] {
+        let rim = Int((Self.patchRim * scale).rounded(.up))
+        var rows = [Int: ClosedRange<Int>]()
+        var columns = [Int: ClosedRange<Int>]()
+        for pixel in mark.pixels {
+            let row = pixel / area.columns
+            let column = pixel % area.columns
+            rows[row] = rows[row].map { min($0.lowerBound, column)...max($0.upperBound, column) } ?? column...column
+            columns[column] = columns[column].map { min($0.lowerBound, row)...max($0.upperBound, row) } ?? row...row
+        }
+        return rows.flatMap { row, reach in
+            reach.filter { column in
+                guard let depth = columns[column] else { return false }
+                return column >= reach.lowerBound + rim && column <= reach.upperBound - rim && row >= depth.lowerBound + rim && row <= depth.upperBound - rim
+            }.map { row * area.columns + $0 }
+        }
+    }
+
+    private static func strongest(_ pixels: [Int], on background: Double, light: [Double]) -> Double {
+        pixels.reduce(1) { max($0, ratio(light[$1], background)) }
+    }
+
+    func words(in frame: CGRect, ignoringEdges: Bool = false) -> DrawnWords? {
+        guard let area = area(of: frame) else { return nil }
+        let all = marks(in: area, ignoringEdges: ignoringEdges)
+        let letterHeight = all.filter { !isSolid($0) }.map(\.height).max() ?? 0
+        let found = all.filter { !(isSolid($0) && $0.width > Self.widestLetterShare * letterHeight && letterHeight > 0) }
+        guard let tallest = found.map(\.height).max() else { return nil }
+        var length = 0
+        var lineEnd = -1
+        var line: [Mark] = []
+        func finishLine() {
+            var reached = -1
+            for mark in line.sorted(by: { $0.column < $1.column }) {
+                length += max(0, mark.column + mark.width - 1 - max(reached, mark.column - 1))
+                reached = max(reached, mark.column + mark.width - 1)
+            }
+            line = []
+        }
+        for mark in found.sorted(by: { $0.row < $1.row }) {
+            if mark.row > lineEnd { finishLine() }
+            line.append(mark)
+            lineEnd = max(lineEnd, mark.row + mark.height - 1)
+        }
+        finishLine()
+        return DrawnWords(tallest: CGFloat(tallest) / scale, length: CGFloat(length) / scale, ellipses: Self.ellipses(among: found, tallest: tallest))
+    }
+
+    private static func ellipses(among marks: [Mark], tallest: Int) -> Int {
+        let dots = marks.filter { Double(max($0.width, $0.height)) <= dotShare * Double(tallest) && Double(max($0.width, $0.height)) <= 1.5 * Double(min($0.width, $0.height)) }
+        func alike(_ first: Mark, _ second: Mark) -> Bool {
+            let slack = max(1, dotLikeness * Double(first.width))
+            return Double(abs(first.row - second.row)) <= slack && Double(abs(first.width - second.width)) <= slack
+        }
+        return dots.count { first in
+            dots.contains { second in
+                let gap = second.column - first.column
+                guard gap > first.width, gap <= tallest, alike(first, second) else { return false }
+                return dots.contains { third in alike(first, third) && Double(abs(third.column - second.column - gap)) <= max(1, 0.2 * Double(gap)) }
+            }
+        }
     }
 
     func tallestMark(in frame: CGRect) -> CGFloat? {
@@ -65,6 +143,8 @@ struct ScreenPixels {
 
     private struct Mark {
         let pixels: [Int]
+        let row: Int
+        let column: Int
         let width: Int
         let height: Int
     }
@@ -96,6 +176,9 @@ struct ScreenPixels {
         let columns = area.columns
         let rows = area.rows
         var waiting = area.light.map { Self.ratio($0, area.background) >= Self.visibleContrast }
+        if ignoringEdges {
+            for pixel in shadingFromTheEdges(of: area) { waiting[pixel] = false }
+        }
         var found: [Mark] = []
         for start in waiting.indices where waiting[start] {
             waiting[start] = false
@@ -118,11 +201,39 @@ struct ScreenPixels {
                 }
             }
             guard mark.count >= Self.smallestMark else { continue }
-            let onEdge = minColumn == 0 || minRow == 0 || maxColumn == columns - 1 || maxRow == rows - 1
-            if ignoringEdges && onEdge { continue }
-            found.append(Mark(pixels: mark, width: maxColumn - minColumn + 1, height: maxRow - minRow + 1))
+            found.append(Mark(pixels: mark, row: minRow, column: minColumn, width: maxColumn - minColumn + 1, height: maxRow - minRow + 1))
         }
         return found
+    }
+
+    private func shadingFromTheEdges(of area: Area) -> [Int] {
+        let columns = area.columns
+        let rows = area.rows
+        var shaded = area.light.map { Self.ratio($0, area.background) >= Self.shadingContrast }
+        var reached: [Int] = []
+        func reach(_ pixel: Int) {
+            guard shaded[pixel] else { return }
+            shaded[pixel] = false
+            reached.append(pixel)
+        }
+        for column in 0..<columns {
+            reach(column)
+            reach((rows - 1) * columns + column)
+        }
+        for row in 0..<rows {
+            reach(row * columns)
+            reach(row * columns + columns - 1)
+        }
+        var next = 0
+        while next < reached.count {
+            let row = reached[next] / columns
+            let column = reached[next] % columns
+            next += 1
+            for nearRow in max(0, row - 1)...min(rows - 1, row + 1) {
+                for nearColumn in max(0, column - 1)...min(columns - 1, column + 1) { reach(nearRow * columns + nearColumn) }
+            }
+        }
+        return reached
     }
 
     private static func commonest(_ indices: [Int], light: [Double], shades: [Int]) -> Double {

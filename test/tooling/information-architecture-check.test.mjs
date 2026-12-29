@@ -100,6 +100,7 @@ describe("the Himawari page information architecture check", () => {
       "projects",
       "tasks",
       "doneActions",
+      "owed",
       "timers",
       "mailbox",
       "phone",
@@ -117,12 +118,12 @@ describe("the Himawari page information architecture check", () => {
       .replace("    static let onTasksPage: [HerEntryGroup] = [.matters]\n", "")
       .replace("[.own, .kept, .more]", "[.own, .more]")
       .replace(
-        /case \.timers, \.tasks, \.doneActions: \.matters[\s\S]*?case \.settings: \.more/u,
+        /case \.timers, \.tasks, \.doneActions, \.owed: \.matters[\s\S]*?case \.settings: \.more/u,
         `case ${own.map((id) => `.${id}`).join(", ")}: .own\n        case .settings, .developer: .more`,
       )
       .replace("case .about, .developer: .about", "case .about: .about");
     expect(checkTable({ table: changed, code: entriesInCode(source), pageSource })).toEqual(
-      ["timers", "tasks", "doneActions"].map((id) =>
+      ["timers", "tasks", "doneActions", "owed"].map((id) =>
         expect.stringMatching(
           new RegExp(`^IA_QUESTION_MISMATCH ${id}: it answers now, but own answers who`, "u"),
         ),

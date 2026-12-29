@@ -132,7 +132,7 @@ import { createComputerCommands } from "./computer-commands.js";
 import { ContextExternalContent, originsOf } from "./context-external-content.js";
 import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
-import { examCandidates, writeExamCandidates } from "./exam-candidates.js";
+import { examCandidates, readFirstListed, writeExamCandidates } from "./exam-candidates.js";
 import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
@@ -259,6 +259,7 @@ import {
   ProductionMemoryWriter,
   ProductionMemoryWriteTools,
 } from "./production-memory-write.js";
+import { modelMayThinkMore, productionMessageEffort } from "./production-message-effort.js";
 import { ProductionMessageOptions } from "./production-message-options.js";
 import { ProductionMissedRecords } from "./production-missed-records.js";
 import { ModelAllowance } from "./production-model-allowance.js";
@@ -280,6 +281,7 @@ import { ProductionModelRequestTexts } from "./production-model-request-texts.js
 import { ProductionOnlineWork } from "./production-online-work.js";
 import { onlineWorkspace } from "./production-online-workspace.js";
 import { ProductionOwed } from "./production-owed.js";
+import { ProductionOwedControl } from "./production-owed-control.js";
 import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import {
@@ -1546,8 +1548,9 @@ export async function startTenantRuntime(
     const considerModels = async () => {
       await mainModel.consider();
       try {
+        const evals = path.join(configuration.stateRoot, "evals");
         await writeExamCandidates(
-          path.join(configuration.stateRoot, "evals"),
+          evals,
           examCandidates({
             now: clock.now(),
             main: await mainModel.state(),
@@ -1555,8 +1558,12 @@ export async function startTenantRuntime(
               ...examinable(descriptor),
               cost: descriptor.cost,
               thinkingLevels: descriptor.thinkingLevels ?? [],
+              contextWindow: descriptor.contextWindow,
+              maxTokens: descriptor.maxTokens,
+              messagesEndpoint: descriptor.nativeApi === "anthropic-messages",
             })),
             spend: await monthEndSpend(),
+            firstListed: await readFirstListed(evals),
           }),
         );
       } catch (error) {
@@ -2131,6 +2138,19 @@ export async function startTenantRuntime(
         threads: repository.threadRepository(),
         payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
         protector: recallProtector,
+      });
+      const messageEffort = productionMessageEffort({
+        configuration,
+        judge,
+        source: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
+        threads: repository.threadRepository(),
+        payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
+        protector: recallProtector,
+        mayThinkMore: modelMayThinkMore({
+          automaticRef: () => automaticModelRef,
+          main: () => mainModel.current(),
+          catalog: () => modelCatalogEntries,
+        }),
       });
       const unhandledBoard = new ProductionInboxUnhandledBoard({
         ownerId: configuration.ownerId,
@@ -3079,6 +3099,10 @@ export async function startTenantRuntime(
         tellOwner,
         quietRun: (runId) => inboxRuns.quiet(runId),
         talkOnlyRun: (runId) => inboxRuns.talkOnly(runId),
+        mayStaySilent: async (runId) =>
+          inboxRuns.get(runId)
+            ? inboxRuns.mayStaySilent(runId)
+            : (await runSources.read(runId as never))?.viaCall === true,
         reviews: { schedule: reviews, missed: missedRecords },
         owed,
         recovery,
@@ -4604,6 +4628,12 @@ export async function startTenantRuntime(
             runId: request.runId,
             sharedHead: summary.sharedHead,
           }),
+        onCallWrittenInThought: (request) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "model.call_written_in_thought",
+            runId: request.runId,
+          }),
         onModelStreamResent: (request, failure) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -5037,6 +5067,7 @@ export async function startTenantRuntime(
           consider: considerModels,
           afterCompaction: (compactedOn) => mainModel.afterCompaction(compactedOn),
         },
+        ...(messageEffort ? { messageEffort } : {}),
         cwd: configuration.stateRoot,
         agentDir: path.join(configuration.cacheDirectory, "pi-agent"),
         timeZone: ownerTimeZone,
@@ -5164,6 +5195,17 @@ export async function startTenantRuntime(
         actionControl,
         skillControl: skills.control,
         skillNotices: skillNoticesReader(skills.book),
+        owedControl: new ProductionOwedControl({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          store: requireValue(repository).owed(),
+          owed,
+          threads: requireValue(repository).threadRepository(),
+          messageOptions,
+          payloads,
+          protector: requireValue(protector),
+          clock,
+        }),
         soul,
         soulNotices: soulNoticesReader(soul.book, soul.writer),
         ...(computer?.placeFile ? { computer } : {}),
@@ -5370,7 +5412,7 @@ export async function startTenantRuntime(
         },
         modelAvailability: availability,
         modelJobs: {
-          hardMessagesThinkMore: false,
+          hardMessagesJudged: messageEffort !== undefined,
           main: () => mainModel.state(),
           overview: (mainModelRef) => modelJobs.overview(mainModelRef),
         },

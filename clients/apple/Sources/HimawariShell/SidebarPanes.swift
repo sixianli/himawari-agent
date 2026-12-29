@@ -20,11 +20,12 @@ public struct MainChatPane: View {
         openApprovals: @escaping () -> Void,
         openMemoryBatch: @escaping @MainActor ([String]) -> Void,
         openModels: @escaping @MainActor () -> Void,
-        openSkill: @escaping @MainActor @Sendable (String) -> Void
+        openSkill: @escaping @MainActor @Sendable (String) -> Void,
+        openOwed: @escaping @MainActor ([String]) -> Void
     ) {
         self.model = model
         self.chat = chat
-        doors = MainChatDoors(herPage: nil, tasks: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, soul: nil, skill: openSkill, project: nil, projectLine: nil)
+        doors = MainChatDoors(herPage: nil, tasks: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, soul: nil, skill: openSkill, owed: openOwed, project: nil, projectLine: nil)
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
     }
 
@@ -56,8 +57,9 @@ public struct HerSectionPane: View {
     private let opensMemoryBatch: [String]?
     private let opensModels: Bool
     private let opensSkill: String?
+    private let opensOwed: [String]?
 
-    public init(model: AppModel, section: HerSection, workspace: HerWorkspace, talk: @escaping (String) -> Void, openChat: @escaping () -> Void, opensMemoryBatch: [String]? = nil, opensModels: Bool = false, opensSkill: String? = nil) {
+    public init(model: AppModel, section: HerSection, workspace: HerWorkspace, talk: @escaping (String) -> Void, openChat: @escaping () -> Void, opensMemoryBatch: [String]? = nil, opensModels: Bool = false, opensSkill: String? = nil, opensOwed: [String]? = nil) {
         self.model = model
         self.section = section
         self.workspace = workspace
@@ -66,6 +68,7 @@ public struct HerSectionPane: View {
         self.opensMemoryBatch = opensMemoryBatch
         self.opensModels = opensModels
         self.opensSkill = opensSkill
+        self.opensOwed = opensOwed
     }
 
     public var body: some View {
@@ -86,8 +89,9 @@ public struct HerSectionPane: View {
             },
             opensMemoryBatch: opensMemoryBatch,
             opensModels: opensModels,
-            opensSkill: opensSkill
+            opensSkill: opensSkill,
+            opensOwed: opensOwed
         )
-        .id([section.rawValue, opensSkill] + (opensMemoryBatch ?? []))
+        .id([section.rawValue, opensSkill] + (opensMemoryBatch ?? []) + (opensOwed ?? []))
     }
 }

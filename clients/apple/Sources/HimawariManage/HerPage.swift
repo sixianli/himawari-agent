@@ -98,6 +98,9 @@ public struct HerPage: View {
         case doneAction(String)
         case doneActionBatch(String)
         case doneActionFile(String)
+        case owed
+        case owedThing(String)
+        case owedPast
         case about
         case changelog
         case name
@@ -194,6 +197,9 @@ public struct HerPage: View {
             case .doneAction: "done-action"
             case .doneActionBatch: "done-action-batch"
             case .doneActionFile: "done-action-file"
+            case .owed: "owed"
+            case .owedThing: "owed-thing"
+            case .owedPast: "owed-past"
             case .about: "about"
             case .changelog: "changelog"
             case .name: "name"
@@ -235,6 +241,7 @@ public struct HerPage: View {
     @State private var mailbox: MailboxStore
     @State private var phone: PhoneStore
     @State private var doneActions: DoneActionsStore
+    @State private var owed: OwedStore
     @State private var personal: PersonalStore
     @State private var files: OwnerFilesStore
     @State private var projects: ProjectsStore
@@ -305,6 +312,7 @@ public struct HerPage: View {
         _mailbox = State(initialValue: MailboxStore(gateway: gateway))
         _phone = State(initialValue: PhoneStore(gateway: gateway))
         _doneActions = State(initialValue: DoneActionsStore(gateway: gateway))
+        _owed = State(initialValue: OwedStore(gateway: gateway))
         _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() }))
         _files = State(initialValue: OwnerFilesStore(gateway: gateway, api: api))
         _projects = State(initialValue: ProjectsStore(gateway: gateway, api: api))
@@ -358,7 +366,7 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, soul: SoulStore? = nil, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, phone: PhoneStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses?, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), work: HerWork? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, root: Root = .himawari, path: [Page] = [], opening: HerOpening? = nil, close: @escaping () -> Void = {}) {
+    init(settings: SettingsStore, memory: MemoryStore, soul: SoulStore? = nil, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, phone: PhoneStore? = nil, doneActions: DoneActionsStore? = nil, owed: OwedStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses?, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), work: HerWork? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, root: Root = .himawari, path: [Page] = [], opening: HerOpening? = nil, close: @escaping () -> Void = {}) {
         _settings = State(initialValue: settings)
         _memory = State(initialValue: memory)
         _soul = State(initialValue: soul ?? SoulStore(shelf: nil))
@@ -366,6 +374,7 @@ public struct HerPage: View {
         _quietHours = State(initialValue: quietHours)
         _timers = State(initialValue: timers ?? TimersStore(timers: nil))
         _doneActions = State(initialValue: doneActions ?? DoneActionsStore(snapshot: nil))
+        _owed = State(initialValue: owed ?? OwedStore(items: nil))
         let demoGateway = gateway ?? ManageGateway(transport: NoTransport())
         _mailbox = State(initialValue: mailbox ?? MailboxStore(gateway: demoGateway))
         _phone = State(initialValue: phone ?? PhoneStore(gateway: demoGateway))
@@ -401,6 +410,10 @@ public struct HerPage: View {
         countVault = { shown }
         server = "https://himawari.example"
         self.vault = vault.map { shown in { _, _ in shown } }
+    }
+
+    static func owedDetailPath(_ itemIds: [String]) -> [Page] {
+        itemIds.count == 1 ? [.owedThing(itemIds[0])] : []
     }
 
     public var body: some View {
@@ -479,7 +492,7 @@ public struct HerPage: View {
     private var rootPage: some View {
         switch root {
         case .himawari: himawari
-        case .tasks: HerTasksPage(actions: actions, timers: timers, work: work, shown: HerEntry.entries(on: HerEntryGroup.onTasksPage).filter { isAvailable($0) }) { path.append(.approvals) }
+        case .tasks: HerTasksPage(actions: actions, timers: timers, owed: owed, work: work, shown: HerEntry.entries(on: HerEntryGroup.onTasksPage).filter { isAvailable($0) }) { path.append(.approvals) }
         }
     }
 
@@ -545,6 +558,7 @@ public struct HerPage: View {
         case .projects: .projects
         case .tasks: .tasks
         case .doneActions: .doneActions
+        case .owed: .owed
         case .timers: .timers
         case .mailbox: .mailbox
         case .phone: .phone
@@ -573,6 +587,7 @@ public struct HerPage: View {
         case .mailbox: mailbox.mailbox != nil
         case .phone: phone.phone != nil
         case .doneActions: doneActions.phase != .unsupported
+        case .owed: owed.everOwed
         case .voice: listening != nil
         case .dataAndApps: connections.phase != .unavailable || agents.phase != .unavailable || actions != nil || senses != nil
         case .passwords: vault != nil && vaultCount != .unsupported
@@ -682,6 +697,12 @@ public struct HerPage: View {
             DoneActionBatchPage(store: doneActions, runId: runId)
         case .doneActionFile(let id):
             DoneActionFilePage(store: doneActions, files: files, entryId: id)
+        case .owed:
+            OwedPage(store: owed)
+        case .owedThing(let id):
+            OwedThingPage(store: owed, itemId: id, messageOpener: messageOpener)
+        case .owedPast:
+            OwedPastPage(store: owed)
         case .about:
             AboutPage(server: server, status: serverStatus, handover: senses?.handover)
         case .changelog:
@@ -795,9 +816,10 @@ public struct HerPage: View {
     private func loadTasks() async {
         async let timersLoaded: Void = read("timers") { await timers.load() }
         async let doneActionsLoaded: Void = read("done-actions") { await doneActions.load() }
+        async let owedLoaded: Void = read("owed") { await owed.load() }
         async let workLoaded: Void = read("work") { await work?.refresh() }
         await actions?.refresh()
-        _ = await (timersLoaded, doneActionsLoaded, workLoaded)
+        _ = await (timersLoaded, doneActionsLoaded, owedLoaded, workLoaded)
     }
 
     private func loadHimawari() async {

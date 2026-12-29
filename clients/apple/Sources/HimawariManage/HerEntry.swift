@@ -22,6 +22,7 @@ enum HerEntry: String, CaseIterable, Sendable {
     case timers
     case tasks
     case doneActions
+    case owed
     case soul
     case memory
     case skills
@@ -43,7 +44,7 @@ enum HerEntry: String, CaseIterable, Sendable {
 
     var group: HerEntryGroup {
         switch self {
-        case .timers, .tasks, .doneActions: .matters
+        case .timers, .tasks, .doneActions, .owed: .matters
         case .soul, .memory, .skills: .own
         case .files, .projects, .mailbox, .phone: .kept
         case .settings: .more
@@ -62,6 +63,7 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .projects: M.projectsTitle
         case .tasks: M.allTasksTitle
         case .doneActions: M.doneActionsTitle
+        case .owed: M.owedTitle
         case .timers: M.timersTitle
         case .mailbox: M.mailboxTitle
         case .phone: M.phoneTitle
@@ -88,6 +90,7 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .projects: .code
         case .tasks: .listCheck
         case .doneActions: .history
+        case .owed: .receipt
         case .timers: .alarm
         case .mailbox: .mail
         case .phone: .phone
