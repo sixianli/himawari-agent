@@ -130,6 +130,34 @@ describe("一点就聊：手机先陪着说，显卡在后面开", () => {
     expect(s.failures).toEqual([]);
   }, 40_000);
 
+  it("[I-261229-x8tf] neither answers nor keeps words meant for someone else in the room, and goes on with the owner", async () => {
+    const talk = await talker((said) =>
+      said.includes("积木") ? "【闲聊】哇，搭得真高。" : "【闲聊】在呢，你说。",
+    );
+    const s = await voiceCallServer({
+      talk,
+      before: () => new Promise(() => undefined),
+      handOver: () => false,
+      forOthers: (said) => said.includes("积木"),
+    });
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await phone.hears("state", ({ state }) => state === "live");
+    says(phone, 0, "舅舅快看我搭的积木");
+    phone.tell({ type: "settled", through: 2_000 });
+    const dropped = await phone.hears("kept", () => true);
+    expect(dropped).toMatchObject({ ownerMessageId: null, replyMessageId: null });
+    says(phone, 3_000, "在不在");
+    expect(await hearsOut(phone, (text) => text.includes("在呢"))).toBe("在呢，你说。");
+    phone.tell({ type: "settled", through: 5_000 });
+    await phone.hears("kept", ({ ownerMessageId }) => ownerMessageId !== null);
+    expect((await s.messages()).map(({ text }) => text)).toEqual(["在不在", "在呢，你说。"]);
+    expect(
+      phone.told.flatMap((message) => (message.type === "saying" ? [message.text] : [])).join(""),
+    ).toBe("在呢，你说。");
+    expect(JSON.stringify(talk.asked.at(-1))).not.toContain("积木");
+    expect(s.failures).toEqual([]);
+  }, 40_000);
+
   it("[ADR-0417] speaks by the Soul on the phone too, after its own rules, and keeps the same one for the whole call", async () => {
     let soul = "说话\n先给结论。";
     const talk = await talker(() => "【闲聊】在呢。");

@@ -114,6 +114,7 @@ interface Turn {
   meaning: Promise<VoiceTurnMeaning | null | undefined>;
   frontText: string;
   handedOver: string | null;
+  notForYou: boolean;
   reply: Reply | null;
   throughMs: number | null;
 }
@@ -499,6 +500,7 @@ export class VoiceCall {
     if (this.#unclear === turn) this.#unclear = null;
     if (this.#ended || this.#latest !== turn) return;
     if (meaning === "be_quiet") this.#beQuiet(turn);
+    else if (meaning === "not_for_you") this.#ignore(turn);
     else this.#speakAgain();
     this.#release();
   }
@@ -514,6 +516,18 @@ export class VoiceCall {
     turn.answered.resolve();
   }
 
+  #ignore(turn: Turn): void {
+    turn.notForYou = true;
+    if (this.#reply && this.#reply === turn.reply) {
+      this.#dropping = true;
+      this.#endReply();
+      this.#soundUntil = 0;
+    }
+    this.#front?.notForYou?.();
+    turn.decided.resolve();
+    turn.answered.resolve();
+  }
+
   #speakAgain(): void {
     if (!this.#quiet) return;
     this.#quiet = false;
@@ -522,7 +536,7 @@ export class VoiceCall {
 
   #staysUnsaid(event: VoiceFrontEvent): boolean {
     if (event.type === "reply_started") {
-      this.#dropping = this.#quiet;
+      this.#dropping = this.#quiet || (event.reads === null && this.#latest?.notForYou === true);
       return this.#dropping;
     }
     const ofReply =
@@ -586,6 +600,7 @@ export class VoiceCall {
       meaning: Promise.resolve(undefined),
       frontText: "",
       handedOver: null,
+      notForYou: false,
       reply: null,
       throughMs: null,
     };
@@ -762,6 +777,10 @@ export class VoiceCall {
     await turn.decided.promise;
     const words = () => ownerWords(phone, [turn.frontText, turn.handedOver]);
     const meaning = await turn.meaning;
+    if (meaning === "not_for_you") {
+      this.#kept(throughMs, null, turn.reply, null);
+      return;
+    }
     const staysHere = meaning === "only_chat" || meaning === "be_quiet";
     if (turn.handedOver === null || staysHere || words().text === "") {
       await this.#keepWords(turn.id, words, turn.reply, throughMs, meaning);
@@ -799,7 +818,12 @@ export class VoiceCall {
       return;
     }
     const said = await this.#said(reply);
-    if (await this.#needsBrain(words(), said?.text ?? null, meaning))
+    const whole = await this.#wholeMeaning(words(), said?.text ?? null, meaning);
+    if (whole === "not_for_you") {
+      this.#kept(throughMs, null, reply, null);
+      return;
+    }
+    if (whole === null || whole === "hand_over")
       await this.#ask(turnId, words(), said?.text ?? null, throughMs, reply);
     else {
       const kept = await this.#options.transcript.keepExchange({
@@ -835,16 +859,13 @@ export class VoiceCall {
     if (this.#before.length > this.#options.pace.rememberedExchanges) this.#before.shift();
   }
 
-  async #needsBrain(
+  async #wholeMeaning(
     owner: VoiceOwnerWords,
     reply: string | null,
     meaning: VoiceTurnMeaning | null | undefined,
-  ): Promise<boolean> {
-    if (meaning === "be_quiet") return false;
-    if (meaning === "hand_over" || meaning === null) return true;
-    if (meaning === "only_chat" && reply === null) return false;
-    const whole = await this.#meaningOf(owner, reply);
-    return whole === null || whole === "hand_over";
+  ): Promise<VoiceTurnMeaning | null> {
+    const settled = meaning !== undefined && (meaning !== "only_chat" || reply === null);
+    return settled ? meaning : this.#meaningOf(owner, reply);
   }
 
   async #meaningOf(owner: VoiceOwnerWords, reply: string | null): Promise<VoiceTurnMeaning | null> {

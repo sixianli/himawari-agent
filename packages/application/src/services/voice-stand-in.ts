@@ -58,6 +58,11 @@ interface StandInReply {
   written: boolean;
 }
 
+interface Turn {
+  readonly writing: AbortController;
+  readonly saidBefore: number;
+}
+
 interface Thinking {
   readonly asked: string;
   readonly writing: AbortController;
@@ -156,6 +161,7 @@ export class VoiceStandIn implements VoiceFront {
   #wordsAt = 0;
   #pausing = false;
   #thinking: Thinking | null = null;
+  #turn: Turn | null = null;
   #reply: StandInReply | null = null;
   #soul: { readonly text: string | undefined } | null = null;
   #closed = false;
@@ -302,6 +308,16 @@ export class VoiceStandIn implements VoiceFront {
     this.#next();
   }
 
+  notForYou(): void {
+    const turn = this.#turn;
+    if (this.#machine === "talking" || !turn) return;
+    this.#turn = null;
+    turn.writing.abort();
+    if (this.#reply?.writing === turn.writing) this.#cutReply();
+    this.#said.splice(turn.saidBefore);
+    this.#next();
+  }
+
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
@@ -395,6 +411,7 @@ export class VoiceStandIn implements VoiceFront {
       const { handlers } = this.#options;
       this.#thinking = null;
       this.#waiting = "";
+      this.#turn = { writing, saidBefore: this.#said.length };
       this.#said.push({ role: "owner", text: asked });
       handlers.onEvent({ type: "heard", text: asked });
       if (handsOver) handlers.onEvent({ type: "handed_over", text: asked });

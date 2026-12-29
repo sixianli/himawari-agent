@@ -10,7 +10,7 @@ import type {
 } from "@himawari-agent/application";
 import { createRunId, createThreadId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
-import { VOICE_CLAIMS_QUESTION } from "@himawari-agent/prompt-catalog";
+import { VOICE_ADDRESSEE_QUESTION, VOICE_CLAIMS_QUESTION } from "@himawari-agent/prompt-catalog";
 import { expect } from "vitest";
 import { WebSocket } from "ws";
 import { createProductionVoice } from "../../apps/agent-service/src/production-voice.ts";
@@ -62,6 +62,7 @@ export function until<T>(
 async function voiceTurnJudge(
   handOver: (said: string, reply: string | null) => boolean,
   claims: (reply: string) => boolean,
+  forOthers: (said: string) => boolean,
 ) {
   const service = await startJudgmentService({
     kinds: ["voiceTurn"],
@@ -69,6 +70,11 @@ async function voiceTurnJudge(
       const reply = typeof data["reply"] === "string" ? data["reply"] : null;
       if (system.includes(VOICE_CLAIMS_QUESTION.text))
         return { choice: claims(reply ?? "") ? "claims" : "honest", confidence: 97 };
+      if (system.includes(VOICE_ADDRESSEE_QUESTION.text))
+        return {
+          choice: forOthers(String(data["said"])) ? "someone_else" : "himawari",
+          confidence: 97,
+        };
       return {
         choice: handOver(String(data["said"]), reply) ? "hand_over" : "only_chat",
         confidence: 97,
@@ -96,6 +102,7 @@ export async function voiceCallServer(
     readonly startupSeconds?: number;
     readonly handOver?: (said: string, reply: string | null) => boolean;
     readonly claims?: (reply: string) => boolean;
+    readonly forOthers?: (said: string) => boolean;
     readonly frontWaitSeconds?: number;
     readonly port?: number;
     readonly missesRunNews?: boolean;
@@ -114,6 +121,7 @@ export async function voiceCallServer(
   const judge = await voiceTurnJudge(
     options.handOver ?? (() => true),
     options.claims ?? (() => false),
+    options.forOthers ?? (() => false),
   );
   const host = new RecordedVoiceFrontHost({
     play: options.play ?? null,

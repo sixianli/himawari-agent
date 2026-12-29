@@ -547,7 +547,7 @@ describe("when the phone or the front is lost, or nobody speaks", () => {
   });
 
   it("[I-261229-diyc] 边写边念时被打断：后面的不再交给前台，写完后记下你听到哪", async () => {
-    const { call, clock, stoppedReading, front, log, phoneGot, news } = setup();
+    const { clock, stoppedReading, front, log, phoneGot, news } = setup();
     front().onReady();
     const writing = (soFar: string) => news({ type: "writing", runId: "r1", partId: "one", soFar });
     writing("京都是一座很老的城市。冬天");

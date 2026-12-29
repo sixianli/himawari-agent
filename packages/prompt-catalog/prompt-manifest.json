@@ -4764,6 +4764,11 @@
     "changedIn": "ADR 0401",
     "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
   },
+  "voice.addressee-question": {
+    "sha256": "619307e1d3715c7e60604445a8cb3ebf1384c24ac0ac2f717df309891905a3e5",
+    "changedIn": "I-261229-x8tf",
+    "reason": "手机听到的话先看是不是对 Himawari 说的；孩子喊大人、跟身边的人说话、电视声不答也不写进聊天，拿不准就当成用户说的"
+  },
   "voice.claims-question": {
     "sha256": "c46adf31b562b74de52b381d0859aa4f0e244d48ff7de729f6b4b9aad5c14b2e",
     "changedIn": "I-261229-dft1",
@@ -4800,9 +4805,9 @@
     "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
   },
   "voice.stand-in": {
-    "sha256": "ed350e157658d6a04b3a0623407cfc4ab2f7e8516b880fee4e95720300b8a774",
+    "sha256": "9b61ad7a54a40e63e9e2f65f733ae15bb094c1dd786eb62b2a59407eee923581",
     "changedIn": "I-261229-dft1",
-    "reason": "没人去记、去查、去办的事，不许说成记下、查到、办好；用户叫它安静时只写【安静】，一个字不说"
+    "reason": "没人去记、去查、去办的事，不许说成记下、查到、办好；用户叫它安静时只写【安静】，一个字不说；转交的事只说去弄、去看看，不说记上、到点叫你、改成了"
   },
   "voice.turn-question": {
     "sha256": "b3b5ffc93ceba9c20689fc415711c1da91cbb05dfb756d5afcbdf2d5214b33c2",

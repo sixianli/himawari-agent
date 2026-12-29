@@ -122,6 +122,8 @@ public struct VoiceCaptions: Sendable, Equatable {
             for index in said.indices where said[index].becomes == nil && said[index].piece.middleMs <= kept.throughMs {
                 said[index].becomes = owner
             }
+        } else if kept.replyMessageId == nil {
+            said.removeAll { $0.becomes == nil && $0.piece.middleMs <= kept.throughMs }
         }
         if let number = kept.reply {
             if let message = kept.replyMessageId {

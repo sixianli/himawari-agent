@@ -85,6 +85,14 @@ import Testing
         #expect(captions.isEmpty)
     }
 
+    @Test func wordsMeantForSomeoneElseGoAwayAndLaterWordsStay() {
+        var captions = VoiceCaptions()
+        captions.heard(heard(0, 1900, "舅舅快看我搭的积木"))
+        captions.heard(heard(3000, 4900, "在不在"))
+        captions.kept(VoiceKept(throughMs: 2000, ownerMessageId: nil, reply: nil, replyMessageId: nil))
+        #expect(captions.lines.map(\.text) == ["在不在"])
+    }
+
     @Test func aReplyCutShortIsMarked() {
         var captions = VoiceCaptions()
         captions.speaking(reply: 1, atMs: 100)

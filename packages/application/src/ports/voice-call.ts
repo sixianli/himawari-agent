@@ -66,6 +66,7 @@ export interface VoiceFront {
   progress(text: string): void;
   asksOwner(title: string): void;
   beQuiet(): void;
+  notForYou?(): void;
   close(): void;
 }
 
@@ -157,7 +158,7 @@ export interface VoiceBrainPort {
 }
 
 export const VOICE_TURN_MEANINGS = Object.freeze(["hand_over", "only_chat", "be_quiet"] as const);
-export type VoiceTurnMeaning = (typeof VOICE_TURN_MEANINGS)[number];
+export type VoiceTurnMeaning = (typeof VOICE_TURN_MEANINGS)[number] | "not_for_you";
 
 export interface VoiceTurnBefore {
   readonly owner: string | null;
