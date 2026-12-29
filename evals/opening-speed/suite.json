@@ -1,0 +1,18 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "长对话里多久出第一个字、想太久怎么收住（临时，只量数）",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["scripts/evals/opening-speed-questions.json"],
+  "watch": ["scripts/evals/opening-speed-live.eval.ts"],
+  "prompts": ["chat."],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/opening-speed-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 0.4
+  },
+  "judges": ["scripts/evals/opening-speed-live.eval.ts"]
+}
