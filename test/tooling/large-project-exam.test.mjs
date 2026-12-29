@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
+import { ownPort } from "../../packages/runtime-sandbox/test/own-port.ts";
 import { readChecks } from "../../scripts/evals/medium-project-score.mjs";
 import { openInterruptibleGithub } from "../../scripts/evals/project-exam-record.ts";
 
@@ -17,19 +17,11 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-const freePort = () =>
-  new Promise((resolve) => {
-    const server = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-
 async function checked(...breaks) {
   const root = mkdtempSync(path.join(tmpdir(), "large-project-"));
   roots.push(root);
   for (const name of ["old", "new"]) mkdirSync(path.join(root, name));
-  const port = await freePort();
+  const port = await ownPort();
   const site = `"${process.execPath}" "${path.join(FIXTURES, "team-projects.mjs")}"`;
   const { stdout } = await promisify(execFile)(
     process.execPath,
