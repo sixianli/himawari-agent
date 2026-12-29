@@ -18,7 +18,14 @@ import { siteCertificate } from "../fixtures/sign-in-site.ts";
 
 const TEST_MS = 60_000;
 const SENDS_AGAIN_MS = 1_500;
-const REPLIES = ["hangs up", "says it took too long", "sends it on", "thinks", "ordered"] as const;
+const REPLIES = [
+  "hangs up",
+  "says it took too long",
+  "sends it on",
+  "sends it to the payment company",
+  "thinks",
+  "ordered",
+] as const;
 const SHOPS = [
   { protocol: "http/1.1 in the open", scheme: "http", alpn: "http/1.1" },
   { protocol: "http/1.1 over TLS", scheme: "https", alpn: "http/1.1" },
@@ -65,6 +72,8 @@ let orders: string[] = [];
 let visits = 0;
 let origin = "";
 
+const companyOf = (at: string) => at.replace("shop", "pay-company-of-shop");
+
 const listen = (server: Server | Http2SecureServer) =>
   new Promise<number>((resolve) =>
     server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)),
@@ -94,6 +103,12 @@ function answerAs(request: Http2ServerRequest, response: Http2ServerResponse) {
   else if (reply === "says it took too long") {
     response.statusCode = 408;
     page("<title>too long</title>");
+  } else if (reply === "sends it to the payment company") {
+    if (pathname === "/order") {
+      response.statusCode = 307;
+      response.setHeader("location", `${companyOf(origin)}/order-here`);
+      response.end();
+    } else hangUp();
   } else if (reply === "sends it on") {
     if (pathname === "/order") {
       response.statusCode = 307;
@@ -119,9 +134,9 @@ function startShop(alpn: string, scheme: string, certificate: { key: string; cer
   return secure;
 }
 
-async function openTab() {
+async function openTab(at = origin) {
   const page = await context.newPage();
-  await page.goto(`${origin}/checkout`);
+  await page.goto(`${at}/checkout`);
   return page;
 }
 
@@ -252,6 +267,45 @@ describe.each(SHOPS)("[ADR-0398] one yes sends one payment, $protocol", ({ alpn,
       await expect.poll(() => orders).toHaveLength(2);
       await sleep(SENDS_AGAIN_MS);
       expect(orders).toEqual(["/order", "/order-here"]);
+    },
+    TEST_MS,
+  );
+
+  it(
+    "when the shop sends the order on to a payment company the browser already has several lines to",
+    async () => {
+      reply = "sends it to the payment company";
+      const company = await openTab(companyOf(origin));
+      const page = await openTab();
+      await page.evaluate(
+        (at) =>
+          Promise.all([1, 2, 3].map((n) => fetch(`${at}/checkout?${n}`, { mode: "no-cors" }))).then(
+            () => undefined,
+          ),
+        companyOf(origin),
+      );
+      await payingOn(page, () => Promise.all([1, 2, 3].map(() => lookAtTheShop(company))));
+      await press(page);
+      await expect.poll(() => orders).toHaveLength(2);
+      await sleep(SENDS_AGAIN_MS);
+      expect(orders).toEqual(["/order", "/order-here"]);
+    },
+    TEST_MS,
+  );
+
+  it(
+    "when the money is taken on the payment company's own page",
+    async () => {
+      reply = "hangs up";
+      const other = await openTab(companyOf(origin));
+      const page = await openTab();
+      await payingOn(page, () => lookAtTheShop(other));
+      await page.evaluate(`location.href = "${companyOf(origin)}/checkout"`);
+      await page.waitForURL(`${companyOf(origin)}/checkout`);
+      await press(page);
+      await expect.poll(() => orders).toHaveLength(1);
+      await sleep(SENDS_AGAIN_MS);
+      expect(orders).toEqual(["/order"]);
     },
     TEST_MS,
   );
