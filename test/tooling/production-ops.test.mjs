@@ -1165,7 +1165,15 @@ db.exec("CREATE TABLE main_thread_reviews (id TEXT, due_at TEXT, set_by TEXT, st
 db.exec("CREATE TABLE missed_records (run_id TEXT, created_at TEXT)");
 db.exec("CREATE TABLE action_ledger (id TEXT, run_id TEXT, tool TEXT, capability_ref TEXT, title TEXT, undo TEXT, undo_of TEXT, state TEXT, basis TEXT, error_code TEXT, created_at TEXT, settled_at TEXT)");
 db.exec("CREATE TABLE model_budget_allocations (reserved_at TEXT, status TEXT, reason_code TEXT, model_ref TEXT, actual_cost_micros INTEGER, estimated_cost_micros INTEGER)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
 db.exec("INSERT INTO main_threads VALUES ('main-osaka')");
+const tool = db.prepare("INSERT INTO tool_call_observations VALUES (?, ?, ?, 'succeeded', ?)");
+tool.run("run:inbox:aaaaaaaaaaaaaaaaaaaa-tail", "c1", "mail_read", recent(1.003));
+tool.run("run:inbox:aaaaaaaaaaaaaaaaaaaa-tail", "c2", "web_search", recent(1.002));
+tool.run("run:inbox:aaaaaaaaaaaaaaaaaaaa-tail", "c3", "user_notify", recent(1.001));
+tool.run("run:inbox:aaaaaaaaaaaaaaaaaaaa-tail", "c4", "web_fetch", recent(1));
+tool.run("run:inbox:bbbbbbbbbbbbbbbbbbbb-tail", "c1", "user_notify", recent(2));
+tool.run("run:inbox:cccccccccccccccccccc-tail", "c1", "mail_read", recent(2));
 db.prepare("INSERT INTO runs VALUES ('run:inbox:aaaaaaaaaaaaaaaaaaaa-tail', 't1', 'main-osaka', 'completed', ?, ?)").run(recent(1), recent(1));
 db.exec("INSERT INTO triggers VALUES ('t1', 'external_event')");
 const event = db.prepare("INSERT INTO inbox_events VALUES (?, ?, 'mail-from-kei', ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)");
@@ -1210,6 +1218,12 @@ db.prepare("INSERT INTO model_budget_allocations VALUES (?, 'settled', NULL, 'cl
     );
     expect(child.stdout).toContain(
       '"status":"settled","reason":null,"confirmed":1,"n":1,"actual":1200,"estimated":508983',
+    );
+    const spoke = child.stdout.match(/^OPS_DEVFACTS_SPOKE .*$/gmu) ?? [];
+    expect(spoke).toHaveLength(2);
+    expect(spoke[0]).toContain('"run":"run:inbox:bbbbbbbbbbbb","woken_by":null,"before":null');
+    expect(spoke[1]).toContain(
+      '"run":"run:inbox:aaaaaaaaaaaa","woken_by":"mail","before":"mail_read,web_search"',
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["osaka", "Kei", "kei", "action:one", "-tail"])

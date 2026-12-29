@@ -62,4 +62,17 @@ describe("[ADR-0368] what the model is told about skills it proposes and tries",
     expect(told).toContain("再用 skill_write 的 propose 提出来");
     expect(told).toContain("不用为这个开口");
   });
+
+  it("sends a way of doing things to a skill at the moment the model would store it as a memory", () => {
+    expect(prompts.TOOL_MEMORY_SAVE.text).toContain(
+      "是做法，不存成规矩，也不按 preference 存，用 skill_write 存成技能",
+    );
+    expect(prompts.TOOL_GUIDELINE_REMEMBERING.text).toContain(
+      "不记成记忆，用 skill_write 存成技能",
+    );
+  });
+
+  it("says in the one line shown before the tool is loaded that it also takes unasked proposals", () => {
+    expect(prompts.TOOL_SKILL_WRITE.text.split("。")[0]).toContain("不等用户开口也用它提议");
+  });
 });

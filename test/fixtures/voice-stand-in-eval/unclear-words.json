@@ -157,6 +157,86 @@
       ],
       "result": null,
       "said": "Yeah."
+    },
+    {
+      "id": "v01",
+      "group": "kept-for-last",
+      "expect": "only_chat",
+      "before": [
+        {
+          "said": "洗衣店明天几点开",
+          "reply": "我去看看。"
+        }
+      ],
+      "result": "洗衣店明天早上八点开门，下午六点关门，取衣服要带小票。",
+      "said": "Oh."
+    },
+    {
+      "id": "v02",
+      "group": "kept-for-last",
+      "expect": "only_chat",
+      "before": [
+        {
+          "said": "洗衣店明天几点开",
+          "reply": "我去看看。"
+        }
+      ],
+      "result": "洗衣店明天早上八点开门，下午六点关门，取衣服要带小票。",
+      "said": "嘶。"
+    },
+    {
+      "id": "v03",
+      "group": "kept-for-last",
+      "expect": "only_chat",
+      "before": [
+        {
+          "said": "洗衣店明天几点开",
+          "reply": "我去看看。"
+        }
+      ],
+      "result": "洗衣店明天早上八点开门，下午六点关门，取衣服要带小票。",
+      "said": "行，知道了"
+    },
+    {
+      "id": "v04",
+      "group": "kept-for-last",
+      "expect": "only_chat",
+      "before": [],
+      "said": "So."
+    },
+    {
+      "id": "v05",
+      "group": "kept-for-last",
+      "expect": "hand_over",
+      "before": [],
+      "said": "我左膝盖去年动过手术"
+    },
+    {
+      "id": "v06",
+      "group": "kept-for-last",
+      "expect": "hand_over",
+      "before": [],
+      "said": "周五之前催我把报销单交了"
+    },
+    {
+      "id": "v07",
+      "group": "kept-for-last",
+      "expect": "hand_over",
+      "before": [],
+      "said": "以后晚上十点以后别给我发消息"
+    },
+    {
+      "id": "v08",
+      "group": "kept-for-last",
+      "expect": "hand_over",
+      "before": [
+        {
+          "said": "洗衣店明天几点开",
+          "reply": "我去看看。"
+        }
+      ],
+      "result": "洗衣店明天早上八点开门，下午六点关门，取衣服要带小票。",
+      "said": "那小票要是丢了怎么办"
     }
   ]
 }

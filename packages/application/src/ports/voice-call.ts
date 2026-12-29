@@ -29,14 +29,30 @@ export interface VoiceSaid {
   readonly text: string;
 }
 
+export interface VoiceAnswerPart {
+  readonly runId: string;
+  readonly partId: string;
+}
+
 export type VoiceNote =
-  | { readonly kind: "answer"; readonly messageId: string | null }
+  | {
+      readonly kind: "answer";
+      readonly messageId: string | null;
+      readonly part?: VoiceAnswerPart;
+    }
   | { readonly kind: "progress" };
 
 export type VoiceBrainAnswer = {
   readonly outcome: "done" | "failed" | "stopped";
   readonly text: string;
 };
+
+export interface VoiceAnswerPiece {
+  readonly part: VoiceAnswerPart;
+  readonly messageId: string | null;
+  readonly text: string;
+  readonly last: boolean;
+}
 
 export interface VoiceFront {
   begin(before: readonly VoiceSaid[]): void;
@@ -46,9 +62,11 @@ export interface VoiceFront {
   hear(sound: Uint8Array): void;
   alreadyAsked(text: string): void;
   answer(answer: VoiceBrainAnswer, messageId: string | null): void;
+  readOn(piece: VoiceAnswerPiece): void;
   progress(text: string): void;
   asksOwner(title: string): void;
   beQuiet(): void;
+  notForYou?(): void;
   close(): void;
 }
 
@@ -120,6 +138,12 @@ export type VoiceBrainNews =
       readonly messageId: string | null;
       readonly answer: VoiceBrainAnswer;
     }
+  | {
+      readonly type: "writing";
+      readonly runId: string;
+      readonly partId: string;
+      readonly soFar: string;
+    }
   | { readonly type: "over"; readonly runId: string }
   | { readonly type: "doing"; readonly text: string }
   | { readonly type: "asks"; readonly approvalId: string; readonly title: string };
@@ -134,7 +158,7 @@ export interface VoiceBrainPort {
 }
 
 export const VOICE_TURN_MEANINGS = Object.freeze(["hand_over", "only_chat", "be_quiet"] as const);
-export type VoiceTurnMeaning = (typeof VOICE_TURN_MEANINGS)[number];
+export type VoiceTurnMeaning = (typeof VOICE_TURN_MEANINGS)[number] | "not_for_you";
 
 export interface VoiceTurnBefore {
   readonly owner: string | null;
@@ -148,6 +172,14 @@ export interface VoiceTurnJudgePort {
     readonly before: readonly VoiceTurnBefore[];
     readonly working: readonly string[];
   }): Promise<VoiceTurnMeaning>;
+}
+
+export interface VoiceClaimJudgePort {
+  claims(input: {
+    readonly before: readonly VoiceSaid[];
+    readonly said: string;
+    readonly reply: string;
+  }): Promise<boolean>;
 }
 
 export interface VoiceTranscriptPort {

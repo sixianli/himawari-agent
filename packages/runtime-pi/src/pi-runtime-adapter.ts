@@ -189,7 +189,11 @@ import { lastSummaryId } from "./history-kept-since.js";
 import { planIdleCompaction, requestAfterCompaction } from "./idle-compaction.js";
 import { type InterruptedDraft, stoppedThinkingNote, withDraft } from "./interrupted-draft.js";
 import { memorySnapshotAfterCompaction, splitMemorySnapshot } from "./memory-snapshot-block.js";
-import { leastThinkingLevel } from "./model-presentation.js";
+import {
+  leastThinkingLevel,
+  levelHeldByRequestHead,
+  oneLevelMoreThought,
+} from "./model-presentation.js";
 import { himawariBuiltinToolText } from "./pi-builtin-tool-text.js";
 import { nativeHistoryMessages } from "./pi-native-history.js";
 import {
@@ -2493,17 +2497,17 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           this.#dependencies.resources?.resolveAuthorized(request.runId) ??
             Promise.resolve(EMPTY_RESOURCES),
         ]);
-      request =
+      const askedLevel =
         startOn === undefined
-          ? {
-              ...request,
-              thinkingLevel: request.thinkingLevel ?? leastThinkingLevel(binding.model),
-            }
-          : {
-              ...request,
-              modelRef: startOn.modelRef,
-              thinkingLevel: fittedThinkingLevel(binding.model, request.thinkingLevel),
-            };
+          ? (request.thinkingLevel ?? leastThinkingLevel(binding.model))
+          : fittedThinkingLevel(binding.model, request.thinkingLevel);
+      request = {
+        ...request,
+        ...(startOn === undefined ? {} : { modelRef: startOn.modelRef }),
+        thinkingLevel: resolved.needsMoreThought
+          ? oneLevelMoreThought(binding.model, askedLevel)
+          : askedLevel,
+      };
       const chosenModelName =
         startOn === undefined
           ? binding.model.name
@@ -2544,7 +2548,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         identity: {
           toolNames: authorized.map(({ name }) => name),
           modelRef: request.modelRef,
-          thinkingLevel: request.thinkingLevel ?? "off",
+          thinkingLevel: levelHeldByRequestHead(binding.model, request.thinkingLevel ?? "off"),
           answerLocale: projection.answerLocaleRef ?? null,
           promptCatalogVersion: promptCatalogVersion(),
           compactionId: projection.nativeHistory
@@ -3256,7 +3260,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         pace = new ThinkingPace({
           limits,
           startedAt: roundStartedAt,
-          ...(THINKS_AS_LONG_AS_ASKED.has(request.thinkingLevel) ? {} : { stop: stopThinking }),
+          ...(resolved.needsMoreThought || THINKS_AS_LONG_AS_ASKED.has(request.thinkingLevel)
+            ? {}
+            : { stop: stopThinking }),
           ...(tellThought
             ? {
                 tell: (thought, signal) =>

@@ -3,6 +3,7 @@ import {
   readStandInWords,
   type VoiceBrainNews,
   VoiceCall,
+  type VoiceClaimJudgePort,
   type VoiceClock,
   type VoiceFrontGoneReason,
   type VoiceFrontHandlers,
@@ -61,9 +62,11 @@ interface Request {
 async function setup({
   machine = true,
   meaning = "only_chat",
+  claims = async () => false,
 }: {
   machine?: boolean;
   meaning?: VoiceTurnMeaning;
+  claims?: VoiceClaimJudgePort["claims"];
 } = {}) {
   const clock = new HandClock();
   const phone: VoicePhoneMessage[] = [];
@@ -102,6 +105,7 @@ async function setup({
               hear: (sound) => void machineHeard.push(sound.reduce((sum, byte) => sum + byte, 0)),
               alreadyAsked: (text) => void toMachine.push(`already:${text}`),
               answer: ({ text }) => void toMachine.push(`answer:${text}`),
+              readOn: ({ text, last }) => void toMachine.push(`read:${text}${last ? "$" : ""}`),
               progress: (text) => void toMachine.push(`progress:${text}`),
               asksOwner: (title) => void toMachine.push(`asks:${title}`),
               beQuiet: () => void toMachine.push("quiet"),
@@ -111,12 +115,15 @@ async function setup({
         }
       : "credit",
     soul: () => undefined,
+    check: { claims },
     pace: {
       pauseMs: 900,
       speakingWithoutWordsMs: 2_000,
       quietBeforeSwapMs: 600,
       longestPerLetterMs: 400,
       playedReportMs: 5_000,
+      checkMs: 800,
+      moreMs: 1_500,
     },
     words: {
       restIsWritten: "……剩下的写在聊天里了。",
@@ -157,6 +164,7 @@ async function setup({
       },
     },
     clock,
+    words: { restIsWritten: "……剩下的写在聊天里了。" },
     phone: {
       send: (message) => void phone.push(message),
       play: (sound) => void played.push(sound.byteLength),
@@ -347,7 +355,7 @@ describe("手机先陪着聊，显卡在后面开", () => {
     expect(s.latest().messages.at(1)?.content).toMatch(/^【闲聊】从前有一只猫.*说到一半被打断/u);
   });
 
-  it("念过的结果不混进它自己说过的话，免得它学着编结果", async () => {
+  it("[I-261229-dft1] 念过的结果不混进它自己说过的话，也不留成一句没答的话，免得它再念一遍", async () => {
     const s = await setup({ machine: false, meaning: "hand_over" });
     await s.speak("你好");
     await s.clock.pass(900);
@@ -368,6 +376,7 @@ describe("手机先陪着聊，显卡在后面开", () => {
       { role: "user", content: "你好" },
       { role: "assistant", content: "【闲聊】你好。" },
       { role: "user", content: expect.stringMatching(/^（结果）草稿写好了/u) },
+      { role: "assistant", content: "【安静】" },
       { role: "user", content: "发吧" },
     ]);
     s.latest().ends("（结果）已经发给陈晓雯了。");
@@ -376,6 +385,93 @@ describe("手机先陪着聊，显卡在后面开", () => {
     await s.clock.settle();
     expect(s.of("saying").at(-1)?.text).toContain("草稿写好了");
     expect(s.asked.map(({ text }) => text)).toEqual(["你好", "发吧"]);
+  });
+
+  it("[I-261229-dft1] 快模型在回话后面自己编一段结果，不念，也不留在上文里", async () => {
+    const s = await setup({ machine: false, meaning: "hand_over" });
+    await s.speak("信寄了吗");
+    await s.clock.pass(900);
+    s.latest().ends("【转交】我去看看。\n\n（结果）昨天下午寄出去了。");
+    await s.clock.settle();
+    s.settleWords();
+    await s.playOut();
+    expect(s.of("saying").map(({ text }) => text)).toEqual(["我去看看。"]);
+    await s.speak("好的");
+    await s.clock.pass(900);
+    expect(s.latest().messages).toEqual([
+      { role: "user", content: "信寄了吗" },
+      { role: "assistant", content: "【转交】我去看看。" },
+      { role: "user", content: "好的" },
+    ]);
+  });
+
+  it("[I-261229-dft1] 回话说得像已经办好了，就不念，也不留在上文里；事照样交给主模型", async () => {
+    const checked: Parameters<VoiceClaimJudgePort["claims"]>[0][] = [];
+    const s = await setup({
+      machine: false,
+      meaning: "hand_over",
+      claims: async (spoken) => {
+        checked.push(spoken);
+        return spoken.reply.includes("记住了");
+      },
+    });
+    await s.speak("我对虾过敏");
+    await s.clock.pass(900);
+    s.latest().writes("【转交】这个我记");
+    await s.clock.settle();
+    expect(s.of("saying")).toEqual([]);
+    s.latest().ends("【转交】这个我记住了。");
+    await s.clock.settle();
+    s.settleWords();
+    await s.clock.pass(5_000);
+    expect(checked).toEqual([{ before: [], said: "我对虾过敏", reply: "这个我记住了。" }]);
+    expect(s.of("saying")).toEqual([]);
+    expect(s.asked.map(({ text }) => text)).toEqual(["我对虾过敏"]);
+    await s.speak("嗯");
+    await s.clock.pass(900);
+    expect(s.latest().messages).toEqual([
+      { role: "user", content: "我对虾过敏" },
+      { role: "assistant", content: "【转交】" },
+      { role: "user", content: "嗯" },
+    ]);
+    s.latest().ends("【闲聊】嗯，你说。");
+    await s.clock.settle();
+    expect(s.of("saying").map(({ text }) => text)).toEqual(["嗯，你说。"]);
+  });
+
+  it.each([
+    ["迟迟没有回话", () => new Promise<boolean>(() => undefined), []],
+    ["坏了", () => Promise.reject(new Error("CHECK_BROKEN")), ["CHECK_BROKEN"]],
+  ])("[I-261229-dft1] 核对%s，也不让通话哑掉", async (_what, claims, failures) => {
+    const s = await setup({ machine: false, claims });
+    await s.speak("你好");
+    await s.clock.pass(900);
+    s.latest().ends("【闲聊】你好。");
+    await s.clock.settle();
+    await s.clock.pass(800);
+    expect(s.of("saying").map(({ text }) => text)).toEqual(["你好。"]);
+    expect(s.failures).toEqual(failures);
+  });
+
+  it("[I-261229-dft1] 核对到一半用户又开口，那句就不念了，结果也不会插进来", async () => {
+    let settle: (claims: boolean) => void = () => undefined;
+    const s = await setup({
+      machine: false,
+      claims: () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    });
+    await s.speak("你好");
+    await s.clock.pass(900);
+    s.latest().ends("【闲聊】你好。");
+    await s.clock.settle();
+    await s.speak("帮我看个东西");
+    settle(false);
+    await s.clock.settle();
+    expect(s.of("saying")).toEqual([]);
+    await s.clock.pass(900);
+    expect(s.latest().messages.at(1)).toEqual({ role: "assistant", content: "【闲聊】" });
   });
 
   it("[ADR-0365-D1] 叫它安静时快模型还是写了一句客气话，也不念出来", async () => {
@@ -534,6 +630,68 @@ describe("手机先陪着聊，显卡在后面开", () => {
     expect(s.of("saying").at(-1)?.text).not.toContain("*");
   });
 
+  const writing = (soFar: string, partId = "one") =>
+    ({ type: "writing", runId: "r", partId, soFar }) as const;
+  const answered = (text: string) =>
+    ({
+      type: "answered",
+      runId: "r",
+      messageId: "answer-1",
+      answer: { outcome: "done", text },
+    }) as const;
+
+  it("[I-261229-diyc] 主模型第一句一写完就念，后面的接在同一段里，写完不重念", async () => {
+    const s = await setup({ machine: false });
+    s.tell(writing("明天有"));
+    expect(s.of("speaking")).toEqual([]);
+    s.tell(writing("明天有**小雨**。带"));
+    expect(s.of("speaking")).toHaveLength(1);
+    expect(s.of("speaking")[0]).toMatchObject({ readsMessageId: "r", voice: "phone" });
+    expect(s.of("said")).toEqual([]);
+    s.tell(writing("明天有**小雨**。带把伞。气温"));
+    s.tell(answered("明天有**小雨**。带把伞。气温十五度"));
+    expect(s.of("speaking")).toHaveLength(1);
+    expect(s.of("saying").map(({ text }) => text)).toEqual([
+      "明天有 小雨 。",
+      "带把伞。",
+      "气温十五度",
+    ]);
+    expect(s.of("said")).toHaveLength(1);
+  });
+
+  it("[I-261229-diyc] 念到一半你开口，这个回答后面的字就不再念，别的回答照念", async () => {
+    const s = await setup({ machine: false });
+    s.tell(writing("第一家在车站旁边。第二"));
+    await s.speak("先别念了");
+    s.tell(writing("第一家在车站旁边。第二家要排队。"));
+    s.tell(answered("第一家在车站旁边。第二家要排队。"));
+    await s.clock.pass(900);
+    s.latest().ends("【闲聊】好。");
+    await s.clock.settle();
+    await s.playOut();
+    s.tell({ ...answered("快递到了。"), runId: "other" });
+    expect(s.of("saying").map(({ text }) => text)).toEqual([
+      "第一家在车站旁边。",
+      "好。",
+      "快递到了。",
+    ]);
+  });
+
+  it("[I-261229-diyc] 先说一句再去查，查的时候不一直占着，查完接着念答案", async () => {
+    const s = await setup({ machine: false });
+    s.tell(writing("我去查一下末班车。"));
+    await s.clock.pass(1_500);
+    expect(s.of("said")).toHaveLength(1);
+    await s.playOut();
+    s.tell(writing("末班车是零点十分。", "two"));
+    s.tell(answered("末班车是零点十分。"));
+    expect(s.of("saying").map(({ text }) => text)).toEqual([
+      "我去查一下末班车。",
+      "末班车是零点十分。",
+    ]);
+    expect(s.of("said")).toHaveLength(2);
+  });
+
   it("手机一直不报念完，也不会卡在“在说”", async () => {
     const s = await setup({ machine: false });
     await s.speak("你好");
@@ -557,6 +715,9 @@ describe("快模型写的标记", () => {
     ["【安静】好，我不说了", false, true, ""],
     ["没写标记", true, false, ""],
     ["（结果）已经发给陈晓雯了。", true, false, ""],
+    ["【转交】好，我去看看。\n\n（结果）已经发给陈晓雯了。", true, false, "好，我去看看。"],
+    ["【转交】好，我去看看。\n\n（结", true, false, "好，我去看看。"],
+    ["【闲聊】（笑）行啊", false, false, "（笑）行啊"],
   ])("%s", (output, handsOver, staysQuiet, words) => {
     expect(readStandInWords(output)).toEqual({ handsOver, staysQuiet, words });
   });
