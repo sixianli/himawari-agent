@@ -6,7 +6,7 @@ approved_version: "7e7f86aad103"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrXj3RPft3EYYPHtdX5rgwHo"
 approved_at: "2026-12-21T22:06:38Z"
 approved_choice: "同意新版 7e7f86aad103"
-implementation: in_progress
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0293-how-production-deploys-work.md"
@@ -25,6 +25,7 @@ verified_at: e03a8ad6751f13ddcfa56348079cc350039604d3
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [实现说明](#implementation-notes)
 - [放弃的做法](#options)
@@ -97,6 +98,19 @@ ChatGPT、Claude 的上线流程没有公开的一手资料，这里不下结论
 5. **每次上线都量用户能感觉到的断线，超了就算失败。** 上线时生产机上跑一个探针：一直从门口发请求、挂着一条长连接。部署日志写 HANDOFF_GAP：失败请求数、请求最长等了多久、长连接是否收到 `device.reconnect` 并在多久内重连上。门槛是失败请求为 0、长连接重连小于 App 的宽限（从 `OfflineNotice.graceSeconds` 读出，不写死），超了就拦。请求最长等了多久只记录、不拦：App 只在断线超过宽限时显示“正在重连”（`OfflineNotice.connectionChanged` 只看连接），门口接住的请求连接不断，只是这一次回答晚几秒；生产上打出交接用时的两次真交接里，旧版本开始交出写权到新版本就绪用了 2.3 和 2.6 秒，有运行正走到一半时还要等它停在下一步之前（决定 3.1），所以等待会超过 3 秒却不会显示断线。同一个探针在每个 PR 的 Deploy rehearsal（`.github/workflows/deploy-rehearsal.yml`）里跑，过不了就拦合并。
 6. **删掉停服窗口里的旧步骤。** `S2_STOP`、`S3_COPY51`、`S7_SWITCH_START` 换成待命启动、预同步、交接三步；`settleDatabaseAfterStop` 等租约到期只在旧版本被强杀时才需要，保留给回退脚本。生产上正在跑的守护进程还不会交接，所以第一次装上会交接的守护进程的那次上线仍走旧步骤；那次上线读回通过、下一次上线真正交接成功后，旧步骤和它们的测试在下一个改动里删除。
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `scripts/operations/door/test_door.py`「test_requests_sent_while_no_release_listens_wait_and_reach_the_release_that_starts」；`scripts/operations/door/test_door.py`「test_the_door_waits_as_long_as_cloudflare_waits_for_the_origin_minus_the_margin」 | |
+| 2 | 已做 | `test/tooling/pair-supervisor-handover.test.mjs`「starts the new pair beside the running one, then retires the old pair and keeps serving」；`apps/agent-service/test/service-orchestration.unit.test.ts`「[ADR 0351] stands by while the running release holds the state root, then takes over and claims authority once it lets go」 | |
+| 3 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「[ADR-0351] stops before the next tool when the service hands over, and the next service runs it once」；`test/integration/sqlite-run-dispatch-lease.test.ts`「[ADR-0351] resumes a Run paused for handover instead of reconciling it, until it moves on」；`packages/platform-node/test/http-gateway-server.contract.test.ts`「[ADR 0351] tells every open stream to reconnect before the service closes, so the app hands over without showing a disconnect」；`test/tooling/himawari-backup-replica.test.mjs`「[ADR-0351] brings the replica up to this moment without uploading, as the handover's fallback point」；`scripts/delivery-mode/test_make_packet.py`「test_a_new_release_that_stops_answering_while_the_old_one_is_warm_is_handed_back」 | |
+| 4 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_the_new_release_migrates_a_copy_and_the_running_one_opens_it_before_and_after」；`scripts/delivery-mode/test_make_packet.py`「test_a_running_release_that_cannot_open_the_migrated_copy_stops_the_deploy」；`scripts/delivery-mode/test_make_packet.py`「test_a_migration_that_takes_something_away_stops_the_deploy_and_says_to_split_it」；`npm run check:migration-conflicts` | |
+| 5 | 已做 | `scripts/delivery-mode/test_handoff_probe.py`「test_the_report_blocks_a_deploy_the_app_would_notice_and_passes_one_it_would_not」；`scripts/delivery-mode/test_handoff_probe.py`「test_the_threshold_is_the_apps_own_grace_before_it_shows_reconnecting」；`scripts/delivery-mode/test_handoff_probe.py`「test_every_deploy_runs_the_probe_around_the_switch_and_reports_it_whether_it_passed_or_failed」 | |
+| 6 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_the_s6_step_is_the_computer_check_and_no_script_names_the_old_runtime_protection」；`scripts/delivery-mode/test_deploy.py`「test_a_handover_that_failed_after_the_old_release_left_restores_the_old_release」；`npm run check:delivery-deploy` | |
+
 <a id="delivery-order"></a>
 
 ## 上线顺序
@@ -123,6 +137,7 @@ ChatGPT、Claude 的上线流程没有公开的一手资料，这里不下结论
 - **等租约到期在回退脚本里。** 决定 6 写的“等租约到期保留给回退脚本”由 `scripts/delivery-mode/rollback-remote.py` 的 `wait_out_unreleased_lease` 做：启动旧版本之前读 `authority_leases`，没释放的租约等到它到期，最多 60 秒。停服步骤里原来那个函数还会把 `-wal` 并回主文件，回退不需要：旧版本打开数据库时 SQLite 自己会并。
 - **旧步骤删了什么。** `S2_STOP`、`S3_COPY51`、`S7_CONFIG_APPLY`、`S7_SWITCH_START` 和它们的测试，以及只有它们用的整目录复制、停服读回、S9 还原。上线只剩 `S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S1_COPY_CHECK S7_HANDOVER`；正在服务的版本不会交接时，上线停在换版本之前，不再改走停服。
 - **回退只剩两条路。** 配置和服务单元还是旧的，直接启动旧版本；已经换过，先放回原来的再启动。两条都不还原数据库，依据是决定 4 的检查。
+- **先就绪，再监听。** 决定 3.4 的“监听 `active.sock`”是接班的最后一步：上次没挂断的电话清完、主对话在、标成就绪之后才开始监听。先监听再就绪时，门口里排队的请求会在中间那几十毫秒收到 503，门口不会替它重试（事故 I-261229-irsa）。
 - **首次安装不走这里。** 新机器由首装脚本 `scripts/install/first-install.sh` 装，本来就没有旧版本可交接。
 
 <a id="options"></a>

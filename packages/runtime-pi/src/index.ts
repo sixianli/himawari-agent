@@ -6,6 +6,7 @@ export {
 } from "./cache-keepalive.js";
 export { type ShrunkChatImage, shrinkChatImage } from "./chat-image.js";
 export {
+  aheadCompactionTokens,
   approximateTokens,
   compactionTriggerTokens,
   idleCompactionTokens,
@@ -29,15 +30,8 @@ export {
   type GovernedPiCodingToolsOptions,
 } from "./governed-coding-tools.js";
 export { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
-export { executeGovernedPiRead } from "./governed-read-executor.js";
 export { historyKeptSince } from "./history-kept-since.js";
-export {
-  executeHostReadOnlyTool,
-  type HostReadOnlyToolInput,
-  type HostReadOnlyToolName,
-  type HostReadOnlyToolResult,
-} from "./host-read-only-executor.js";
-export { type LegacyPiRunHistory, qualifyLegacyPiHistory } from "./legacy-pi-history.js";
+export { draftNote, type InterruptedDraft } from "./interrupted-draft.js";
 export {
   fitPiResultOutput,
   PI_RESULT_OUTPUT_ENVELOPE_RESERVE,
@@ -45,7 +39,12 @@ export {
   truncationMetadata,
 } from "./model-output-budget.js";
 export { getPiModelPresentation, leastThinkingLevel } from "./model-presentation.js";
-export { createPiFilePreparationPool } from "./pi-file-preparation-pool.js";
+export {
+  PHONE_TALK_LIMITS,
+  type PhoneTalkUsage,
+  PiPhoneTalk,
+  type PiPhoneTalkOptions,
+} from "./phone-talk.js";
 export { type JudgmentUsage, PiJudge, type PiJudgeOptions } from "./pi-judge.js";
 export {
   type PiModelPayloadBoundary,
@@ -62,6 +61,7 @@ export {
   type CacheWarmOutcome,
   type IdleCompactionInput,
   type IdleCompactionOutcome,
+  type ModelFailureCode,
   type ModelResponse,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
@@ -73,14 +73,13 @@ export {
   type PiRuntimeResourcePort,
   type RuntimeToolCallProgress,
 } from "./pi-runtime-adapter.js";
-export { inspectPiToolBatch } from "./pi-tool-batch-continuation.js";
 export {
   boundPictureModel,
   type PictureModel,
   PiPictureGlance,
   type PiPictureGlanceOptions,
 } from "./picture-glance.js";
-export { preparePiFileMutation } from "./prepare-file-mutation.js";
+export { refusedWithoutReason } from "./provider-refusal.js";
 export {
   answeredPricing,
   type ProviderResponse,
@@ -90,9 +89,11 @@ export {
   REMOTE_PI_TOOL_CAPABILITY_PREFIX,
   type RemotePi,
   type RemotePiChunk,
+  type RemotePiPace,
   type RemotePiPrompt,
   RemotePiRuntime,
   type RemotePiRuntimeDependencies,
+  type RemotePiToolProgress,
   type RemotePiToolResult,
 } from "./remote-pi-runtime.js";
 export { executeSandboxedPiCodingTool } from "./sandboxed-coding-executor.js";

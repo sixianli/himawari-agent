@@ -104,13 +104,15 @@ public enum SenseObservations {
         accuracyMeters: Double?,
         arrivedAt: Date?,
         departedAt: Date?,
-        placeName: String?
+        placeName: String?,
+        timeZone: String? = nil
     ) -> SenseObservation {
         var evidence: [String: JSONScalar] = ["latitude": .number(latitude), "longitude": .number(longitude)]
         if let accuracyMeters, accuracyMeters >= 0 { evidence["accuracyMeters"] = .number(accuracyMeters) }
         if let arrivedAt { evidence["arrivedAtMs"] = SenseRecordBuilder.milliseconds(arrivedAt) }
         if let departedAt { evidence["departedAtMs"] = SenseRecordBuilder.milliseconds(departedAt) }
         if let placeName, !placeName.isEmpty { evidence["placeName"] = .string(placeName) }
+        if let timeZone { evidence["timeZone"] = .string(timeZone) }
         return SenseObservation(type: "location.visit", occurredAt: arrivedAt ?? departedAt ?? Date(), evidence: evidence)
     }
 

@@ -7,10 +7,8 @@ import type {
   CompareAndSetStateInput,
   ProductStateRepositoryPort,
   ReliableEvent,
-  ReliableEventDelivery,
   ReliableEventPort,
   ReliableEventRecord,
-  ReliableEventSinkPort,
   StateRecord,
   StateStorePort,
 } from "@himawari-agent/application";
@@ -312,41 +310,5 @@ export class InMemoryProductStateRepository implements ProductStateRepositoryPor
       }
       inputIds.add(event.id);
     }
-  }
-}
-
-export class InMemoryReliableEventSink implements ReliableEventSinkPort {
-  private readonly events = new Map<string, ReliableEventRecord>();
-  private readonly attempts = new Map<string, number>();
-  private readonly failures: FailureScheduler;
-
-  constructor(failures: FailureScheduler = NO_FAILURES) {
-    this.failures = failures;
-  }
-
-  async publish(event: ReliableEventRecord): Promise<ReliableEventDelivery> {
-    this.failures.checkpoint("reliableEventSink.publish");
-    this.attempts.set(event.id, (this.attempts.get(event.id) ?? 0) + 1);
-    const existing = this.events.get(event.id);
-    if (existing) {
-      if (!valuesEqual(existing, event)) {
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.CONFLICT,
-          `Reliable event ${event.id} was redelivered with different content`,
-          { eventId: event.id },
-        );
-      }
-      return Object.freeze({ eventId: event.id, outcome: "duplicate" });
-    }
-    this.events.set(event.id, frozenCopy(event));
-    return Object.freeze({ eventId: event.id, outcome: "published" });
-  }
-
-  deliveredEvents(): readonly ReliableEventRecord[] {
-    return [...this.events.values()].map(frozenCopy);
-  }
-
-  attemptsFor(eventId: string): number {
-    return this.attempts.get(eventId) ?? 0;
   }
 }

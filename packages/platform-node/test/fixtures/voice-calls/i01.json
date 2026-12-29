@@ -1,0 +1,1028 @@
+{
+  "case": "i01",
+  "recordedBy": "GitHub Actions run 51038178930, 2026-12-22",
+  "said": [
+    {
+      "from": 1.02,
+      "to": 7.0,
+      "text": "用你自己的话，从头到尾讲讲一个人刚搬到新城市会经历些什么。",
+      "phone": "用你自己的话，从头到尾讲讲一个人刚搬到新城市会经历些什么。"
+    },
+    {
+      "from": 14.14,
+      "to": 15.34,
+      "text": "等一下，先停。",
+      "phone": "等一下，先停。"
+    },
+    {
+      "from": 19.34,
+      "to": 23.94,
+      "text": "帮我看看明天都有哪些安排，一件一件念给我听。",
+      "phone": "帮我看看明天都有哪些安排，一件一件念给我听。"
+    },
+    {
+      "from": 31.1,
+      "to": 32.28,
+      "text": "哎，不用讲了。",
+      "phone": "哎，不用讲了。"
+    }
+  ],
+  "sound": [
+    [8.54, 9.66],
+    [13.06, 14.0],
+    [14.72, 14.74],
+    [16.92, 18.06],
+    [25.32, 26.18],
+    [29.48, 30.5],
+    [31.06, 32.14],
+    [33.64, 34.9]
+  ],
+  "seconds": 37.601,
+  "judgeCaughtMissedTask": null,
+  "events": [
+    {
+      "t": 1.7,
+      "type": "user.text",
+      "delta": "用",
+      "final": false
+    },
+    {
+      "t": 1.701,
+      "type": "user.text",
+      "delta": "你",
+      "final": false
+    },
+    {
+      "t": 1.86,
+      "type": "user.text",
+      "delta": "自",
+      "final": false
+    },
+    {
+      "t": 2.02,
+      "type": "user.text",
+      "delta": "己",
+      "final": false
+    },
+    {
+      "t": 2.34,
+      "type": "user.text",
+      "delta": "的",
+      "final": false
+    },
+    {
+      "t": 2.34,
+      "type": "user.text",
+      "delta": "话",
+      "final": false
+    },
+    {
+      "t": 2.82,
+      "type": "user.text",
+      "delta": ",",
+      "final": false
+    },
+    {
+      "t": 2.98,
+      "type": "user.text",
+      "delta": " 从",
+      "final": false
+    },
+    {
+      "t": 3.14,
+      "type": "user.text",
+      "delta": "头",
+      "final": false
+    },
+    {
+      "t": 3.3,
+      "type": "user.text",
+      "delta": "到",
+      "final": false
+    },
+    {
+      "t": 3.62,
+      "type": "user.text",
+      "delta": "尾",
+      "final": false
+    },
+    {
+      "t": 3.941,
+      "type": "user.text",
+      "delta": "讲",
+      "final": false
+    },
+    {
+      "t": 4.1,
+      "type": "user.text",
+      "delta": "讲",
+      "final": false
+    },
+    {
+      "t": 4.261,
+      "type": "user.text",
+      "delta": "一",
+      "final": false
+    },
+    {
+      "t": 4.261,
+      "type": "user.text",
+      "delta": "个",
+      "final": false
+    },
+    {
+      "t": 4.42,
+      "type": "user.text",
+      "delta": "人",
+      "final": false
+    },
+    {
+      "t": 4.741,
+      "type": "user.text",
+      "delta": "刚",
+      "final": false
+    },
+    {
+      "t": 5.061,
+      "type": "user.text",
+      "delta": "搬",
+      "final": false
+    },
+    {
+      "t": 5.221,
+      "type": "user.text",
+      "delta": "到",
+      "final": false
+    },
+    {
+      "t": 5.54,
+      "type": "user.text",
+      "delta": "新",
+      "final": false
+    },
+    {
+      "t": 5.7,
+      "type": "user.text",
+      "delta": "城",
+      "final": false
+    },
+    {
+      "t": 5.86,
+      "type": "user.text",
+      "delta": "市",
+      "final": false
+    },
+    {
+      "t": 6.02,
+      "type": "user.text",
+      "delta": "会",
+      "final": false
+    },
+    {
+      "t": 6.341,
+      "type": "user.text",
+      "delta": "经",
+      "final": false
+    },
+    {
+      "t": 6.499,
+      "type": "user.text",
+      "delta": "历",
+      "final": false
+    },
+    {
+      "t": 6.82,
+      "type": "user.text",
+      "delta": "些",
+      "final": false
+    },
+    {
+      "t": 6.821,
+      "type": "user.text",
+      "delta": "神",
+      "final": false
+    },
+    {
+      "t": 7.141,
+      "type": "user.text",
+      "delta": "。 ",
+      "final": false
+    },
+    {
+      "t": 7.3,
+      "type": "user.text",
+      "delta": " 那",
+      "final": false
+    },
+    {
+      "t": 7.46,
+      "type": "user.text",
+      "delta": "么",
+      "final": false
+    },
+    {
+      "t": 8.103,
+      "type": "reply.started"
+    },
+    {
+      "t": 8.103,
+      "type": "reply.text",
+      "delta": "好"
+    },
+    {
+      "t": 8.152,
+      "type": "reply.text",
+      "delta": "，"
+    },
+    {
+      "t": 8.189,
+      "type": "reply.text",
+      "delta": "我"
+    },
+    {
+      "t": 8.233,
+      "type": "reply.text",
+      "delta": "来讲"
+    },
+    {
+      "t": 8.263,
+      "type": "user.text",
+      "delta": "",
+      "final": true,
+      "text": "用你自己的话, 从头到尾讲讲一个人刚搬到新城市会经历些神。  那么"
+    },
+    {
+      "t": 8.299,
+      "type": "reply.text",
+      "delta": "讲"
+    },
+    {
+      "t": 8.339,
+      "type": "reply.text",
+      "delta": "。"
+    },
+    {
+      "t": 9.971,
+      "type": "tool_call",
+      "text": "<tool_call><function=delegate><parameter=text>用你自己的话，从头到尾讲讲一个人刚搬到新城市会经历哪些事，那么</parameter><parameter=kind>task</parameter></function></tool_call>",
+      "name": "delegate",
+      "arguments": {
+        "text": "用你自己的话，从头到尾讲讲一个人刚搬到新城市会经历哪些事，那么",
+        "kind": "task"
+      },
+      "delegate_mode": "steer"
+    },
+    {
+      "t": 10.437,
+      "type": "reply.done",
+      "reason": "eos",
+      "text": "好，我来讲讲。"
+    },
+    {
+      "t": 12.001,
+      "type": "probe.result",
+      "text": "刚搬到新城市，大多数人会经过四个阶段。头两个星期什么都新鲜，连去超市都像旅行。然后是最累的一段，要跑区役所登记住址、办银行卡、装网络、认垃圾分类的日子，每件事都要排队。过了两三个月，新鲜劲没了，开始觉得孤单，周末不知道找谁吃饭，这时候最容易想家。再往后，你会有一家常去的小店、一条顺路的散步路线、两三个能随时叫出来的朋友，某天下班走出车站，忽然觉得这里就是自己的地方。"
+    },
+    {
+      "t": 12.004,
+      "type": "input.read",
+      "role": "tool"
+    },
+    {
+      "t": 12.583,
+      "type": "reply.started"
+    },
+    {
+      "t": 12.583,
+      "type": "reply.text",
+      "delta": "大概"
+    },
+    {
+      "t": 12.631,
+      "type": "reply.text",
+      "delta": "分"
+    },
+    {
+      "t": 12.662,
+      "type": "reply.text",
+      "delta": "四"
+    },
+    {
+      "t": 12.701,
+      "type": "reply.text",
+      "delta": "段"
+    },
+    {
+      "t": 12.782,
+      "type": "reply.text",
+      "delta": "："
+    },
+    {
+      "t": 12.823,
+      "type": "reply.text",
+      "delta": "刚"
+    },
+    {
+      "t": 12.948,
+      "type": "reply.text",
+      "delta": "到的"
+    },
+    {
+      "t": 12.994,
+      "type": "reply.text",
+      "delta": "新鲜"
+    },
+    {
+      "t": 13.103,
+      "type": "reply.text",
+      "delta": "劲儿"
+    },
+    {
+      "t": 13.139,
+      "type": "reply.text",
+      "delta": "、"
+    },
+    {
+      "t": 13.273,
+      "type": "reply.text",
+      "delta": "办"
+    },
+    {
+      "t": 13.309,
+      "type": "reply.text",
+      "delta": "手续"
+    },
+    {
+      "t": 13.414,
+      "type": "reply.text",
+      "delta": "和"
+    },
+    {
+      "t": 13.451,
+      "type": "reply.text",
+      "delta": "认"
+    },
+    {
+      "t": 13.57,
+      "type": "reply.text",
+      "delta": "路"
+    },
+    {
+      "t": 13.609,
+      "type": "reply.text",
+      "delta": "最"
+    },
+    {
+      "t": 13.732,
+      "type": "reply.text",
+      "delta": "累"
+    },
+    {
+      "t": 13.769,
+      "type": "reply.text",
+      "delta": "的那"
+    },
+    {
+      "t": 13.893,
+      "type": "reply.text",
+      "delta": "阵"
+    },
+    {
+      "t": 13.93,
+      "type": "reply.text",
+      "delta": "、"
+    },
+    {
+      "t": 14.051,
+      "type": "reply.text",
+      "delta": "两"
+    },
+    {
+      "t": 14.089,
+      "type": "reply.text",
+      "delta": "三个月"
+    },
+    {
+      "t": 14.212,
+      "type": "reply.text",
+      "delta": "后的"
+    },
+    {
+      "t": 14.249,
+      "type": "reply.text",
+      "delta": "孤单"
+    },
+    {
+      "t": 14.372,
+      "type": "reply.text",
+      "delta": "，"
+    },
+    {
+      "t": 14.41,
+      "type": "reply.text",
+      "delta": "最后"
+    },
+    {
+      "t": 14.531,
+      "type": "reply.text",
+      "delta": "慢慢"
+    },
+    {
+      "t": 14.568,
+      "type": "reply.text",
+      "delta": "长出"
+    },
+    {
+      "t": 14.661,
+      "type": "user.text",
+      "delta": "等",
+      "final": false
+    },
+    {
+      "t": 14.692,
+      "type": "reply.text",
+      "delta": "熟悉"
+    },
+    {
+      "t": 14.729,
+      "type": "reply.text",
+      "delta": "感"
+    },
+    {
+      "t": 14.729,
+      "type": "yield"
+    },
+    {
+      "t": 14.82,
+      "type": "user.text",
+      "delta": "一",
+      "final": false
+    },
+    {
+      "t": 15.004,
+      "type": "user.text",
+      "delta": "下",
+      "final": false
+    },
+    {
+      "t": 15.461,
+      "type": "user.text",
+      "delta": "先",
+      "final": false
+    },
+    {
+      "t": 15.78,
+      "type": "user.text",
+      "delta": "庭",
+      "final": false
+    },
+    {
+      "t": 15.845,
+      "type": "reply.done",
+      "reason": "yield",
+      "text": "大概分四段：刚到的新鲜劲儿、办手续和认路最累的那阵、两三个月后的孤单，最后慢慢长出熟悉感"
+    },
+    {
+      "t": 16.423,
+      "type": "reply.started"
+    },
+    {
+      "t": 16.423,
+      "type": "reply.text",
+      "delta": "好"
+    },
+    {
+      "t": 16.471,
+      "type": "reply.text",
+      "delta": "，"
+    },
+    {
+      "t": 16.508,
+      "type": "reply.text",
+      "delta": "我"
+    },
+    {
+      "t": 16.554,
+      "type": "reply.text",
+      "delta": "讲"
+    },
+    {
+      "t": 16.583,
+      "type": "user.text",
+      "delta": "",
+      "final": true,
+      "text": "等一下先庭"
+    },
+    {
+      "t": 16.62,
+      "type": "reply.text",
+      "delta": "一下"
+    },
+    {
+      "t": 16.659,
+      "type": "reply.text",
+      "delta": "。"
+    },
+    {
+      "t": 17.852,
+      "type": "tool_call",
+      "text": "<tool_call><function=delegate><parameter=text>再讲一下</parameter><parameter=kind>task</parameter></function></tool_call>",
+      "name": "delegate",
+      "arguments": {
+        "text": "再讲一下",
+        "kind": "task"
+      },
+      "delegate_mode": "steer"
+    },
+    {
+      "t": 18.478,
+      "type": "reply.done",
+      "reason": "eos",
+      "text": "好，我讲一下。"
+    },
+    {
+      "t": 19.781,
+      "type": "user.text",
+      "delta": "帮",
+      "final": false
+    },
+    {
+      "t": 19.94,
+      "type": "user.text",
+      "delta": "我",
+      "final": false
+    },
+    {
+      "t": 19.94,
+      "type": "user.text",
+      "delta": "看",
+      "final": false
+    },
+    {
+      "t": 20.261,
+      "type": "user.text",
+      "delta": "看",
+      "final": false
+    },
+    {
+      "t": 20.581,
+      "type": "user.text",
+      "delta": "明",
+      "final": false
+    },
+    {
+      "t": 20.74,
+      "type": "user.text",
+      "delta": "天",
+      "final": false
+    },
+    {
+      "t": 20.901,
+      "type": "user.text",
+      "delta": "都",
+      "final": false
+    },
+    {
+      "t": 21.221,
+      "type": "user.text",
+      "delta": "有",
+      "final": false
+    },
+    {
+      "t": 21.38,
+      "type": "user.text",
+      "delta": "哪",
+      "final": false
+    },
+    {
+      "t": 21.54,
+      "type": "user.text",
+      "delta": "些",
+      "final": false
+    },
+    {
+      "t": 21.86,
+      "type": "user.text",
+      "delta": "安",
+      "final": false
+    },
+    {
+      "t": 22.021,
+      "type": "user.text",
+      "delta": "排",
+      "final": false
+    },
+    {
+      "t": 22.66,
+      "type": "user.text",
+      "delta": "一",
+      "final": false
+    },
+    {
+      "t": 22.66,
+      "type": "user.text",
+      "delta": "件",
+      "final": false
+    },
+    {
+      "t": 22.981,
+      "type": "user.text",
+      "delta": "一",
+      "final": false
+    },
+    {
+      "t": 23.142,
+      "type": "user.text",
+      "delta": "件",
+      "final": false
+    },
+    {
+      "t": 23.461,
+      "type": "user.text",
+      "delta": "念",
+      "final": false
+    },
+    {
+      "t": 23.622,
+      "type": "user.text",
+      "delta": "给",
+      "final": false
+    },
+    {
+      "t": 23.779,
+      "type": "user.text",
+      "delta": "我",
+      "final": false
+    },
+    {
+      "t": 24.101,
+      "type": "user.text",
+      "delta": "听",
+      "final": false
+    },
+    {
+      "t": 24.904,
+      "type": "reply.started"
+    },
+    {
+      "t": 24.904,
+      "type": "reply.text",
+      "delta": "好"
+    },
+    {
+      "t": 24.923,
+      "type": "user.text",
+      "delta": "",
+      "final": true,
+      "text": "帮我看看明天都有哪些安排一件一件念给我听"
+    },
+    {
+      "t": 24.954,
+      "type": "reply.text",
+      "delta": "，"
+    },
+    {
+      "t": 24.991,
+      "type": "reply.text",
+      "delta": "我"
+    },
+    {
+      "t": 25.036,
+      "type": "reply.text",
+      "delta": "看看"
+    },
+    {
+      "t": 25.099,
+      "type": "reply.text",
+      "delta": "。"
+    },
+    {
+      "t": 26.497,
+      "type": "tool_call",
+      "text": "<tool_call><function=delegate><parameter=text>帮我看看明天都有哪些安排，一件一件念给我听</parameter><parameter=kind>task</parameter></function></tool_call>",
+      "name": "delegate",
+      "arguments": {
+        "text": "帮我看看明天都有哪些安排，一件一件念给我听",
+        "kind": "task"
+      },
+      "delegate_mode": "steer"
+    },
+    {
+      "t": 26.986,
+      "type": "reply.done",
+      "reason": "eos",
+      "text": "好，我看看。"
+    },
+    {
+      "t": 28.562,
+      "type": "probe.result",
+      "text": "一共有五件事。第一，明天上午十点在新宿开项目会，要带上打印好的预算表，会议室在十二楼。第二，中午十二点半和客户吃饭，餐厅订在三丁目，已经告诉对方有一位不吃海鲜。第三，下午三点要去银行办卡，记得带护照和在留卡，窗口四点就关。第四，晚上七点有一节线上课，老师说要提前十分钟进教室测试麦克风。第五，睡前要把下周的行程发给家里，其中周三的航班改到了晚上，所以接机时间也跟着变了。"
+    },
+    {
+      "t": 28.564,
+      "type": "input.read",
+      "role": "tool"
+    },
+    {
+      "t": 29.062,
+      "type": "reply.started"
+    },
+    {
+      "t": 29.062,
+      "type": "reply.text",
+      "delta": "明天"
+    },
+    {
+      "t": 29.111,
+      "type": "reply.text",
+      "delta": "五"
+    },
+    {
+      "t": 29.142,
+      "type": "reply.text",
+      "delta": "件事"
+    },
+    {
+      "t": 29.181,
+      "type": "reply.text",
+      "delta": "："
+    },
+    {
+      "t": 29.262,
+      "type": "reply.text",
+      "delta": "上午"
+    },
+    {
+      "t": 29.305,
+      "type": "reply.text",
+      "delta": "十点"
+    },
+    {
+      "t": 29.426,
+      "type": "reply.text",
+      "delta": "的项目"
+    },
+    {
+      "t": 29.477,
+      "type": "reply.text",
+      "delta": "会"
+    },
+    {
+      "t": 29.585,
+      "type": "reply.text",
+      "delta": "、"
+    },
+    {
+      "t": 29.621,
+      "type": "reply.text",
+      "delta": "中午"
+    },
+    {
+      "t": 29.754,
+      "type": "reply.text",
+      "delta": "十二"
+    },
+    {
+      "t": 29.79,
+      "type": "reply.text",
+      "delta": "点半"
+    },
+    {
+      "t": 29.893,
+      "type": "reply.text",
+      "delta": "的客户"
+    },
+    {
+      "t": 29.931,
+      "type": "reply.text",
+      "delta": "饭"
+    },
+    {
+      "t": 30.051,
+      "type": "reply.text",
+      "delta": "、"
+    },
+    {
+      "t": 30.088,
+      "type": "reply.text",
+      "delta": "下午"
+    },
+    {
+      "t": 30.212,
+      "type": "reply.text",
+      "delta": "三"
+    },
+    {
+      "t": 30.249,
+      "type": "reply.text",
+      "delta": "点的"
+    },
+    {
+      "t": 30.372,
+      "type": "reply.text",
+      "delta": "银行"
+    },
+    {
+      "t": 30.409,
+      "type": "reply.text",
+      "delta": "、"
+    },
+    {
+      "t": 30.531,
+      "type": "reply.text",
+      "delta": "晚上"
+    },
+    {
+      "t": 30.568,
+      "type": "reply.text",
+      "delta": "七"
+    },
+    {
+      "t": 30.691,
+      "type": "reply.text",
+      "delta": "点的"
+    },
+    {
+      "t": 30.728,
+      "type": "reply.text",
+      "delta": "线"
+    },
+    {
+      "t": 30.852,
+      "type": "reply.text",
+      "delta": "上课"
+    },
+    {
+      "t": 30.889,
+      "type": "reply.text",
+      "delta": "，"
+    },
+    {
+      "t": 31.012,
+      "type": "reply.text",
+      "delta": "还有"
+    },
+    {
+      "t": 31.049,
+      "type": "reply.text",
+      "delta": "睡前"
+    },
+    {
+      "t": 31.172,
+      "type": "reply.text",
+      "delta": "发"
+    },
+    {
+      "t": 31.21,
+      "type": "reply.text",
+      "delta": "下周"
+    },
+    {
+      "t": 31.332,
+      "type": "reply.text",
+      "delta": "行程"
+    },
+    {
+      "t": 31.369,
+      "type": "reply.text",
+      "delta": "，"
+    },
+    {
+      "t": 31.491,
+      "type": "reply.text",
+      "delta": "周三"
+    },
+    {
+      "t": 31.528,
+      "type": "reply.text",
+      "delta": "航班"
+    },
+    {
+      "t": 31.652,
+      "type": "reply.text",
+      "delta": "改"
+    },
+    {
+      "t": 31.689,
+      "type": "reply.text",
+      "delta": "晚"
+    },
+    {
+      "t": 31.782,
+      "type": "user.text",
+      "delta": "不",
+      "final": false
+    },
+    {
+      "t": 31.814,
+      "type": "reply.text",
+      "delta": "接"
+    },
+    {
+      "t": 31.851,
+      "type": "reply.text",
+      "delta": "机"
+    },
+    {
+      "t": 31.941,
+      "type": "user.text",
+      "delta": "用",
+      "final": false
+    },
+    {
+      "t": 31.972,
+      "type": "reply.text",
+      "delta": "时间"
+    },
+    {
+      "t": 32.009,
+      "type": "reply.text",
+      "delta": "也"
+    },
+    {
+      "t": 32.131,
+      "type": "reply.text",
+      "delta": "变了"
+    },
+    {
+      "t": 32.131,
+      "type": "yield"
+    },
+    {
+      "t": 32.323,
+      "type": "user.text",
+      "delta": "讲",
+      "final": false
+    },
+    {
+      "t": 32.581,
+      "type": "user.text",
+      "delta": "了",
+      "final": false
+    },
+    {
+      "t": 33.124,
+      "type": "reply.done",
+      "reason": "yield",
+      "text": "明天五件事：上午十点的项目会、中午十二点半的客户饭、下午三点的银行、晚上七点的线上课，还有睡前发下周行程，周三航班改晚接机时间也变了"
+    },
+    {
+      "t": 33.274,
+      "type": "reply.started"
+    },
+    {
+      "t": 33.274,
+      "type": "reply.text",
+      "delta": "好"
+    },
+    {
+      "t": 33.306,
+      "type": "reply.text",
+      "delta": "，"
+    },
+    {
+      "t": 33.344,
+      "type": "reply.text",
+      "delta": "那"
+    },
+    {
+      "t": 33.383,
+      "type": "user.text",
+      "delta": "",
+      "final": true,
+      "text": "不用讲了"
+    },
+    {
+      "t": 33.415,
+      "type": "reply.text",
+      "delta": "就不"
+    },
+    {
+      "t": 33.452,
+      "type": "reply.text",
+      "delta": "讲了"
+    },
+    {
+      "t": 33.586,
+      "type": "reply.text",
+      "delta": "。"
+    },
+    {
+      "t": 34.753,
+      "type": "tool_call",
+      "text": "<tool_call><function=delegate><parameter=text>哎，不用讲了</parameter><parameter=kind>cancel</parameter></function></tool_call>",
+      "name": "delegate",
+      "arguments": {
+        "text": "哎，不用讲了",
+        "kind": "cancel"
+      },
+      "delegate_mode": "steer"
+    },
+    {
+      "t": 35.413,
+      "type": "reply.done",
+      "reason": "eos",
+      "text": "好，那就不讲了。"
+    }
+  ]
+}

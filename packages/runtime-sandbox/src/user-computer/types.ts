@@ -69,6 +69,7 @@ export interface UserComputerLiveOpening {
   readonly url: string;
   readonly run: string;
   readonly task: string;
+  readonly own?: true;
   readonly place: {
     readonly locale: string;
     readonly timeZone: string;
@@ -98,8 +99,7 @@ export interface UserComputerCommands {
 
 export interface UserComputerLiveInput {
   readonly ownerId: string;
-  readonly profile: "owner" | "public";
-  readonly session?: string;
+  readonly session: string;
   readonly open?: UserComputerLiveOpening;
   readonly maxWidth: number;
   readonly maxHeight: number;

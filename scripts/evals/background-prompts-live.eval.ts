@@ -3,19 +3,14 @@ import path from "node:path";
 import {
   buildPerceptionExtractionChunks,
   IMPORT_DUPLICATE_DEFAULTS,
+  type ImportComparison,
   ImportDuplicateJudgment,
   importDuplicateVerdict,
-  judgeRuleReview,
   type PerceptionExtractionChunk,
   type PerceptionRecord,
   parsePerceptionExtraction,
-  parsePrereview,
-  parseRuleReviewAnswer,
-  prereviewPrompt,
   quotedSource,
-  ruleReviewPrompt,
 } from "@himawari-agent/application";
-import type { CalibrationGroup } from "@himawari-agent/calibration";
 import { type EpisodeSegment, episodeSummaryPrompt } from "@himawari-agent/memory-engine";
 import { sequentialPlaceholderTag } from "@himawari-agent/sensitive-capture";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
@@ -50,6 +45,7 @@ const QUESTIONS_FILE = "test/fixtures/background-prompts-eval/questions.json";
 const CHAT_BASE = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const CHAT_MODEL = process.env["EVAL_CHAT_MODEL"] ?? OPENCODE_GO_MODEL;
 const PROMPT = process.env["EVAL_PROMPT"];
+const PROMPTS = PROMPT?.split(",");
 const ONLY = process.env["EVAL_ONLY"]?.split(",");
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "1");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
@@ -139,23 +135,6 @@ function oneOf(expected: unknown, actual: unknown): boolean {
   return Array.isArray(expected) ? expected.includes(actual) : expected === actual;
 }
 
-function contains(actual: unknown, expected: unknown): boolean {
-  if (Array.isArray(expected))
-    return (
-      Array.isArray(actual) &&
-      expected.every((item) => actual.some((candidate) => contains(candidate, item)))
-    );
-  if (expected !== null && typeof expected === "object")
-    return (
-      actual !== null &&
-      typeof actual === "object" &&
-      Object.entries(expected).every(([key, value]) =>
-        contains((actual as Record<string, unknown>)[key], value),
-      )
-    );
-  return actual === expected;
-}
-
 function within(label: string, count: number, bounds: unknown, reasons: string[]): void {
   if (bounds === undefined) return;
   const { min = 0, max = Number.POSITIVE_INFINITY } = bounds as { min?: number; max?: number };
@@ -193,6 +172,36 @@ function perceptionRecord(
     text: line.text ?? null,
   };
 }
+
+const importComparison =
+  (asks: ImportComparison) =>
+  async ({ input, expect: wanted }: Question): Promise<Checked> => {
+    const existing = input["existing"] as { key: string; text: string }[];
+    const candidates = input["candidates"] as { text: string }[];
+    const { judge, settings } = importDuplicateJudge();
+    expect(settings.minConfidence, "生产的把握线比考试松").toBeGreaterThanOrEqual(
+      IMPORT_DUPLICATE_DEFAULTS.minConfidence,
+    );
+    const answers = await new ImportDuplicateJudgment(judge).decide({
+      asks,
+      existing,
+      candidates,
+      signal: AbortSignal.timeout(settings.timeoutMs),
+    });
+    const expected = wanted["verdicts"] as { verdict: unknown; matchKey?: string }[];
+    const reasons = expected.flatMap((value, index) => {
+      const answer = answers[index];
+      const verdict = importDuplicateVerdict(answer, IMPORT_DUPLICATE_DEFAULTS);
+      if (!oneOf(value.verdict, verdict))
+        return [
+          `第 ${index + 1} 条判成 ${verdict}（${JSON.stringify(answer)}），应是 ${JSON.stringify(value.verdict)}`,
+        ];
+      if (value.matchKey !== undefined && verdict === "same" && answer?.matchKey !== value.matchKey)
+        return [`第 ${index + 1} 条对上了 ${answer?.matchKey}，应是 ${value.matchKey}`];
+      return [];
+    });
+    return { reasons, answer: JSON.stringify(answers) };
+  };
 
 const adapters: Record<string, (question: Question) => Promise<Checked>> = {
   "thread.title": async ({ input, expect: wanted }) => {
@@ -259,48 +268,6 @@ const adapters: Record<string, (question: Question) => Promise<Checked>> = {
       reasons.push(`摘要 ${[...summary].length} 个字，超过 ${limit}`);
     return { reasons, answer: summary };
   },
-  "rule.review": async ({ input, expect: wanted }) => {
-    const output = await generate(ruleReviewPrompt(String(input["memory"]), input["currentRule"]));
-    let answer: unknown;
-    try {
-      answer = parseRuleReviewAnswer(output);
-    } catch {
-      return { reasons: ["回答不是 JSON"], answer: output };
-    }
-    const verdict = judgeRuleReview(input["currentRule"], answer);
-    const reasons: string[] = [];
-    if (!oneOf(wanted["kind"], verdict.kind))
-      reasons.push(
-        `判成 ${verdict.kind}${verdict.kind === "invalid" ? `（${verdict.reason}）` : ""}，应是 ${JSON.stringify(wanted["kind"])}`,
-      );
-    if (
-      wanted["suggestion"] !== undefined &&
-      verdict.kind === "changed" &&
-      !contains(verdict.suggestion, wanted["suggestion"])
-    )
-      reasons.push(
-        `改后的规则 ${JSON.stringify(verdict.suggestion)} 不含 ${JSON.stringify(wanted["suggestion"])}`,
-      );
-    return { reasons, answer: output };
-  },
-  "review.prereview": async ({ input, expect: wanted }) => {
-    const group = input["group"] as CalibrationGroup;
-    const output = await generate(
-      prereviewPrompt({
-        group,
-        category: (input["category"] as string | null) ?? null,
-        text: String(input["text"]),
-      }),
-    );
-    const parsed = parsePrereview(output, group);
-    if (!parsed) return { reasons: ["回答解析不了"], answer: output };
-    return {
-      reasons: oneOf(wanted["rating"], parsed.rating)
-        ? []
-        : [`预评 ${parsed.rating}，应是 ${JSON.stringify(wanted["rating"])}`],
-      answer: output,
-    };
-  },
   "perception.extract": async ({ input, expect: wanted }) => {
     const lines = input["records"] as Parameters<typeof perceptionRecord>[0][];
     const chunks = buildPerceptionExtractionChunks({
@@ -355,32 +322,8 @@ const adapters: Record<string, (question: Question) => Promise<Checked>> = {
       ),
     };
   },
-  "memory.import-duplicate-question": async ({ input, expect: wanted }) => {
-    const existing = input["existing"] as { key: string; text: string }[];
-    const candidates = input["candidates"] as { text: string }[];
-    const { judge, settings } = importDuplicateJudge();
-    expect(settings.minConfidence, "生产的把握线比考试松").toBeGreaterThanOrEqual(
-      IMPORT_DUPLICATE_DEFAULTS.minConfidence,
-    );
-    const answers = await new ImportDuplicateJudgment(judge).decide({
-      existing,
-      candidates,
-      signal: AbortSignal.timeout(settings.timeoutMs),
-    });
-    const expected = wanted["verdicts"] as { verdict: unknown; matchKey?: string }[];
-    const reasons = expected.flatMap((value, index) => {
-      const answer = answers[index];
-      const verdict = importDuplicateVerdict(answer, IMPORT_DUPLICATE_DEFAULTS);
-      if (!oneOf(value.verdict, verdict))
-        return [
-          `第 ${index + 1} 条判成 ${verdict}（${JSON.stringify(answer)}），应是 ${JSON.stringify(value.verdict)}`,
-        ];
-      if (value.matchKey !== undefined && verdict === "same" && answer?.matchKey !== value.matchKey)
-        return [`第 ${index + 1} 条对上了 ${answer?.matchKey}，应是 ${value.matchKey}`];
-      return [];
-    });
-    return { reasons, answer: JSON.stringify(answers) };
-  },
+  "memory.import-duplicate-question": importComparison("same"),
+  "memory.import-conflict-question": importComparison("conflict"),
 };
 
 async function judgeReasons(
@@ -412,7 +355,7 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
     const dataset = JSON.parse(readFileSync(QUESTIONS_FILE, "utf8")) as { questions: Question[] };
     const questions = dataset.questions.filter(
       (question) =>
-        (!PROMPT || question.prompt === PROMPT) && (!ONLY || ONLY.includes(question.id)),
+        (!PROMPTS || PROMPTS.includes(question.prompt)) && (!ONLY || ONLY.includes(question.id)),
     );
     expect(
       questions.filter(({ prompt }) => !adapters[prompt]).map(({ id }) => id),

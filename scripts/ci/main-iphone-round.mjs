@@ -5,6 +5,8 @@ export const RERUNS = 2;
 const RERUN_TASKS = 8;
 const BROKEN_MACHINES = 2;
 const OVER = new Set(["done", "dropped"]);
+const NEEDS_THE_BUILD = new Set(["tests", "audit"]);
+export const SCROLL_UNIT = "scroll";
 
 const task = (id, kind, units) => ({
   id,
@@ -32,6 +34,28 @@ export function openRound({ plan, nightly = false, run, at, macs = MACS_AT_ONCE 
   );
 }
 
+export function openAudit({ head, shards, run, at, macs = MACS_AT_ONCE }) {
+  const tasks = [
+    task("audit-build", "build", [BUILD_UNIT]),
+    ...shards.map((shard, index) => task(`audit-${index + 1}`, "audit", [`audit:${shard}`])),
+    task(SCROLL_UNIT, "scroll", [SCROLL_UNIT]),
+  ];
+  return {
+    id: String(run),
+    base: null,
+    head,
+    units: tasks.flatMap(({ units }) => units),
+    known: [],
+    nightly: true,
+    onlyReports: true,
+    at,
+    macs,
+    claim: "",
+    runs: [],
+    tasks,
+  };
+}
+
 const isDone = (each) => each.state === "done";
 const ofKind = (round, kind) => round.tasks.filter((each) => each.kind === kind);
 export const buildOf = (round) =>
@@ -42,15 +66,19 @@ export const running = (round) => round.tasks.filter((each) => each.state === "r
 
 export function startable(round) {
   const built = buildOf(round) !== undefined;
-  return round.tasks.filter((each) => each.state === "waiting" && (built || each.kind !== "tests"));
+  return round.tasks.filter(
+    (each) => each.state === "waiting" && (built || !NEEDS_THE_BUILD.has(each.kind)),
+  );
 }
 
 export const usesMac = (each) => each.kind !== "conclude";
 
-export function takeTask(round, run) {
+export const onMacs = (round) => running(round).filter(usesMac).length;
+
+export function takeTask(round, run, macsInUse = onMacs(round)) {
   const next = startable(round)[0];
   if (!next) return null;
-  if (usesMac(next) && running(round).filter(usesMac).length >= round.macs) return null;
+  if (usesMac(next) && macsInUse >= round.macs) return null;
   const taken = { ...next, state: "running", run: String(run) };
   return {
     round: { ...replaced(round, taken), runs: [...new Set([...round.runs, String(run)])] },
@@ -100,7 +128,7 @@ export function redUnits(round) {
 function followUp(round) {
   if (ofKind(round, "conclude").length > 0) return null;
   const conclude = task("conclude", "conclude", []);
-  if (round.claim || round.tasks.length === 0) return conclude;
+  if (round.claim || round.onlyReports || round.tasks.length === 0) return conclude;
   const states = lastStates(round);
   const again = (unit) => {
     const { state, failures } = states.get(unit);
@@ -126,7 +154,7 @@ function followUp(round) {
 
 export function extend(round) {
   const waitsForBuild = (each) =>
-    each.state === "waiting" && each.kind === "tests" && !buildOf(round);
+    each.state === "waiting" && NEEDS_THE_BUILD.has(each.kind) && !buildOf(round);
   if (round.tasks.some((each) => !OVER.has(each.state) && !waitsForBuild(each))) return round;
   const next = followUp(round);
   return next ? { ...round, tasks: [...round.tasks, next] } : round;
@@ -152,5 +180,25 @@ export function resultsOf(round) {
       .flatMap(({ results }) => results ?? []),
     located: located(round),
     claim: round.claim,
+  };
+}
+
+export function auditOutcome(round) {
+  const results = new Map(
+    round.tasks.flatMap((each) => each.results ?? []).map((result) => [result.unit, result]),
+  );
+  const inState = (state) => round.units.filter((unit) => results.get(unit)?.state === state);
+  const listed = (field) => [
+    ...new Set([...results.values()].flatMap((result) => result[field] ?? [])),
+  ];
+  const red = inState("failed");
+  const passed = inState("passed");
+  return {
+    sha: round.head,
+    startedAt: round.at,
+    red,
+    unrun: round.units.filter((unit) => !red.includes(unit) && !passed.includes(unit)),
+    scenes: listed("scenes"),
+    unfinished: listed("unfinished"),
   };
 }

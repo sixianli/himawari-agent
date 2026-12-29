@@ -64,7 +64,6 @@ export function reviewScheduleDescriptor(): RuntimeToolDescriptor {
   return {
     name: REVIEW_SCHEDULE_TOOL,
     capabilityRef: REVIEW_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_REVIEW_SCHEDULE.text,
     parameters: {
       type: "object",
@@ -218,7 +217,7 @@ export class ProductionReviews {
       const basis = await this.#basis(review);
       if (basis === undefined) continue;
       const about = review.aboutRef ? await this.#text(review.aboutRef) : undefined;
-      const owed = await this.#options.owed?.review();
+      const owed = await this.#options.owed?.review(review.id);
       const result = await inbox.submit({
         sourceKind: REVIEW_EVENT_KIND,
         sourceRef: review.id,
@@ -227,13 +226,12 @@ export class ProductionReviews {
           due: localTime(review.dueAt, this.#options.timeZone.current()),
           basis,
           about,
-          owed: owed?.text ?? "",
+          owed: owed ?? "",
         }),
         externalContent: false,
         threadId: null,
       });
       if (!result.accepted) continue;
-      await owed?.reviewed();
       await this.#options.store.change({ ...this.#scope, id: review.id, to: "fired", now });
       submitted += 1;
     }

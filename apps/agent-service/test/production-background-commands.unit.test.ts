@@ -15,7 +15,6 @@ const bash = {
   runId: "run-background",
   toolCallId: "call-tests",
   capabilityRef: "project.coding.bash",
-  capabilityHandleRef: null,
   arguments: { command: "npm test" },
   dataClassification: "private",
   executionDeadlineAt: "2099-01-01T00:00:00.000Z",
@@ -113,6 +112,21 @@ describe("ProductionBackgroundCommands", () => {
     expect(background.running(bash.runId)).toBe(0);
   });
 
+  it("[ADR-0418] the owner speaking sends the command on in the background at once; REVERSE: another command's owner words do not", async () => {
+    const { background, receipt } = commands(60_000);
+    const command = controlled();
+    const running = background.run(bash, undefined, command.execute, receipt);
+    background.makeWayForOwner({ ...bash, toolCallId: "call-other" });
+    expect(await Promise.race([running, Promise.resolve("still waiting")])).toBe("still waiting");
+    background.makeWayForOwner(bash);
+    const moved = await running;
+    expect(moved.modelContent).toContain(taskRefOf(moved));
+    expect(moved.modelContent).toContain("用户");
+    expect(command.signal()?.aborted).toBe(false);
+    expect(background.running(bash.runId)).toBe(1);
+    command.resolve(finished("done"));
+  });
+
   it("[I-261223-xkg9] 结果说好马上交给模型的，就不再转入后台", async () => {
     const { background, receipt, receipts } = commands();
     const command = controlled();
@@ -149,39 +163,6 @@ describe("ProductionBackgroundCommands", () => {
       return true;
     });
     expect(notices.map((notice) => notice.modelContent).join("")).toContain("done early");
-  });
-
-  it("[ADR-0299] says a command is still waiting for the workspace instead of claiming it ran 30 seconds", async () => {
-    const { background, receipt } = commands();
-    const command = controlled();
-    const moved = await background.run(
-      bash,
-      undefined,
-      command.execute,
-      receipt,
-      undefined,
-      async () => true,
-    );
-    expect(moved.modelContent).toContain("还没开始运行");
-    expect(moved.modelContent).toContain("排队");
-    expect(moved.modelContent).not.toContain("命令运行超过");
-    command.resolve(finished("ok"));
-  });
-
-  it("[ADR-0299] REVERSE: says a started command has run past the wait window", async () => {
-    const { background, receipt } = commands();
-    const command = controlled();
-    const moved = await background.run(
-      bash,
-      undefined,
-      command.execute,
-      receipt,
-      undefined,
-      async () => false,
-    );
-    expect(moved.modelContent).toContain("命令运行超过");
-    expect(moved.modelContent).not.toContain("排队");
-    command.resolve(finished("ok"));
   });
 
   it("reports status, withholds output while running and pages it after the end", async () => {

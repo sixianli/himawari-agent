@@ -329,6 +329,7 @@ struct HandoverPicture: View {
 
 struct HandoverCard: View {
     let content: HandoverContent
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap - 2) {
@@ -343,7 +344,7 @@ struct HandoverCard: View {
                     Text(subtitle)
                         .hmType(DesignTokens.TypeScale.caption)
                         .foregroundStyle(Color.hmMuted)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

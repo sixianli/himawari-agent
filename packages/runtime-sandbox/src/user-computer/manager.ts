@@ -11,11 +11,10 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { availableParallelism } from "node:os";
+import { availableParallelism, totalmem } from "node:os";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { REJECTED_PATH_COMPONENT_PREFIX } from "@himawari-agent/execution-contracts";
-import { type DockerCommand, dockerCli } from "../execution-backend/docker-command.ts";
 import type { ProjectComputersConfig, UserComputerConfig } from "./config.ts";
 import {
   type ComputerDisk,
@@ -30,6 +29,7 @@ import {
   hostFreeDiskBytes,
   returnFreedSpace,
 } from "./disk-room.ts";
+import { type DockerCommand, dockerCli } from "./docker-command.ts";
 import { connectToProgram, join } from "./door.ts";
 import {
   applyPendingChange,
@@ -80,6 +80,7 @@ import {
   startKeptCommand,
   watchKeptCommand,
 } from "./kept-commands.ts";
+import { type LineMemoryUse, ProjectMemory, readLineMemory } from "./line-memory.ts";
 import {
   computerMemoryBytes,
   computersThatFit,
@@ -170,6 +171,7 @@ const CAPABILITIES = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "SETUID", "SE
 const CPU_SHARES_BELOW_SERVICES = 512;
 const KILL_AFTER_SECONDS = 2;
 const CLIENT_GRACE_MS = 10_000;
+const KILLED_EXIT_CODE = 137;
 const BROWSER_STOP_SECONDS = 30;
 const LIVE_LINE_LIMIT = 64 * 1024;
 const DRAFT_KEY_MARK = "-draft-";
@@ -180,7 +182,6 @@ const DIRECT_ENVIRONMENT = Object.freeze({
   no_proxy: LOCAL_ADDRESSES,
 });
 const LINE_ENVIRONMENT = Object.freeze({ ...TRUST_ENVIRONMENT, NODE_USE_ENV_PROXY: "1" });
-const LIVE_PROFILES = new Set(["owner", "public"]);
 
 async function dropHostReservedEntries(workspace: string): Promise<void> {
   for (const name of await readdir(workspace))
@@ -198,6 +199,7 @@ export function computerKey(ownerId: string, kind: UserComputerKind = "main"): s
 }
 
 const isLineKey = (key: string) => key.includes("-project-");
+const isBrowserKey = (key: string) => key.endsWith("-browser");
 
 const mebibytes = (bytes: number) => Math.max(0, Math.floor(bytes / (1024 * 1024)));
 
@@ -248,7 +250,11 @@ interface Entry {
   lock: Promise<unknown>;
   browserDataMoved: boolean;
   traffic: EgressTrafficLog | null;
+  lineContainer: string | null;
+  lineUse: LineMemoryUse;
 }
+
+const NOTHING_USED: LineMemoryUse = { usedBytes: 0, ranOut: false };
 
 interface ComputerState {
   readonly ownerKey: string;
@@ -264,6 +270,7 @@ interface ProjectState {
   readonly image: UserComputerConfig["image"];
   readonly egressToken: string;
   readonly sites?: readonly string[];
+  readonly memoryBytes?: number;
 }
 
 interface ProjectBase {
@@ -298,7 +305,7 @@ async function resolveUnder(roots: readonly string[], candidate: string): Promis
 
 interface Inspected {
   readonly Id: string;
-  readonly State: { readonly Running: boolean };
+  readonly State: { readonly Running: boolean; readonly OOMKilled?: boolean };
   readonly Config: { readonly Labels: Record<string, string> | null };
   readonly NetworkSettings?: {
     readonly Networks?: Record<string, { readonly IPAddress?: string }>;
@@ -420,9 +427,7 @@ export function execRequest(
 export function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLiveInput, "ownerId"> {
   if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
-  if (!LIVE_PROFILES.has(input.profile))
-    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "profile");
-  if (input.session !== undefined && typeof input.session !== "string")
+  if (typeof input.session !== "string")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "session");
   if (input.open !== undefined && typeof input.open?.url !== "string")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "open");
@@ -437,8 +442,7 @@ export function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLive
     if (!Number.isSafeInteger(input[name]))
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
   return {
-    profile: input.profile,
-    ...(input.session === undefined ? {} : { session: input.session }),
+    session: input.session,
     ...(input.open === undefined ? {} : { open: input.open }),
     maxWidth: input.maxWidth,
     maxHeight: input.maxHeight,
@@ -464,16 +468,6 @@ function reportsPaths(report: UserComputerDraftNewsInput["report"] | null | unde
     Number.isSafeInteger(report.limit) &&
     report.limit >= 0
   );
-}
-
-function controlMode(line: string): "takeover" | "view" | null {
-  try {
-    const message = JSON.parse(line) as { type?: unknown; mode?: unknown };
-    if (message.type !== "control") return null;
-    return message.mode === "takeover" || message.mode === "view" ? message.mode : null;
-  } catch {
-    return null;
-  }
 }
 
 export class UserComputerManager
@@ -502,6 +496,7 @@ export class UserComputerManager
   private admission: Promise<unknown> = Promise.resolve();
   private systems: Promise<unknown> = Promise.resolve();
   private idleTimer: NodeJS.Timeout | null = null;
+  private memoryTimer: NodeJS.Timeout | null = null;
   private idleCheck: Promise<void> | null = null;
   private closed = false;
 
@@ -518,6 +513,10 @@ export class UserComputerManager
     this.freeDiskBytes = options.freeDiskBytes ?? (() => hostFreeDiskBytes(config.stateDirectory));
   }
 
+  private get sharedMemoryBytes(): number {
+    return Math.floor(this.config.resources.memoryBytes / 2);
+  }
+
   get policyDigest(): string {
     return createHash("sha256")
       .update(
@@ -526,6 +525,7 @@ export class UserComputerManager
           runtime: this.config.runtime,
           resources: this.config.resources,
           cpuShares: CPU_SHARES_BELOW_SERVICES,
+          sharedMemoryBytes: this.sharedMemoryBytes,
           disk: this.config.disk.mode,
           home: COMPUTER_HOME,
         }),
@@ -540,13 +540,62 @@ export class UserComputerManager
       void this.relieveDisk().catch(() => undefined);
     }, this.config.idle.checkIntervalMs);
     this.idleTimer.unref();
+    if (!this.config.projects) return;
+    this.memoryTimer = setInterval(
+      () => void this.watchLineMemory().catch(() => undefined),
+      this.config.admission.pollMs,
+    );
+    this.memoryTimer.unref();
+  }
+
+  async watchLineMemory(): Promise<void> {
+    for (const [key, entry] of this.entries) {
+      if (entry.lineContainer === null) continue;
+      const seen = await readLineMemory(entry.lineContainer);
+      const before = entry.lineUse;
+      if (!seen || (seen.usedBytes <= before.usedBytes && (before.ranOut || !seen.ranOut)))
+        continue;
+      entry.lineUse = {
+        usedBytes: Math.max(before.usedBytes, seen.usedBytes),
+        ranOut: before.ranOut || seen.ranOut,
+      };
+      const state = (await this.readState(key))?.project;
+      if (state)
+        await this.projectMemory(state.line).learn(
+          entry.lineUse,
+          state.memoryBytes ?? this.projects.resources.memoryBytes,
+        );
+    }
+  }
+
+  private projectMemory({ ownerId, project }: ProjectLine): ProjectMemory {
+    const { memory } = this.baseFiles(projectKey(computerOwnerKey(ownerId), project));
+    return new ProjectMemory(memory, {
+      usualBytes: this.projects.resources.memoryBytes,
+      mostBytes: Math.floor((totalmem() - this.config.admission.reserveBytes) / 2),
+    });
+  }
+
+  private async resizeLine(key: string, entry: Entry, ranOut: boolean): Promise<boolean> {
+    const state = (await this.readState(key))?.project;
+    const use = { ...entry.lineUse, ranOut: entry.lineUse.ranOut || ranOut };
+    entry.lineContainer = null;
+    entry.lineUse = NOTHING_USED;
+    if (!state) return false;
+    const before = state.memoryBytes ?? this.projects.resources.memoryBytes;
+    const memoryBytes = await this.projectMemory(state.line).learn(use, before);
+    if (memoryBytes === before) return false;
+    await this.writeState(key, { project: { ...state, memoryBytes } });
+    return true;
   }
 
   async close(): Promise<void> {
     this.closed = true;
     this.reviews.close();
     if (this.idleTimer) clearInterval(this.idleTimer);
+    if (this.memoryTimer) clearInterval(this.memoryTimer);
     this.idleTimer = null;
+    this.memoryTimer = null;
     await this.idleCheck;
     await Promise.all(
       [...this.entries.values()].map(async (entry) => {
@@ -790,7 +839,6 @@ export class UserComputerManager
     const entry = this.entry(ownerKey);
     entry.activeCalls++;
     entry.lastActivityMs = this.now();
-    const opened: { release: (() => void) | null } = { release: null };
     try {
       const running = await this.withLock(entry, async () => {
         const container = await this.inspect(names.container);
@@ -808,7 +856,6 @@ export class UserComputerManager
           stream.end(`${JSON.stringify({ type: "end", reason: "BROWSER_NO_PAGE" })}\n`);
         return;
       }
-      if (first.open !== undefined) opened.release = egress.allowlist.open([ANY_PUBLIC_SITE]);
       const execId = randomUUID();
       const environment: Record<string, string> = {
         [EXEC_ID_VARIABLE]: execId,
@@ -836,7 +883,6 @@ export class UserComputerManager
           },
         );
         let buffer = "";
-        let shown = "";
         let stopping: NodeJS.Timeout | null = null;
         const hangUp = () => {
           if (stopping) return;
@@ -848,20 +894,7 @@ export class UserComputerManager
         child.stdin.on("error", () => undefined);
         child.stdin.write(`${JSON.stringify(first)}\n`);
         child.stdout.on("data", (chunk: Buffer) => {
-          const text = chunk.toString("utf8");
-          shown += text;
-          for (;;) {
-            const end = shown.indexOf("\n");
-            if (end < 0) break;
-            const line = shown.slice(0, end);
-            shown = shown.slice(end + 1);
-            if (line.length <= LIVE_LINE_LIMIT && controlMode(line) === "view") {
-              opened.release?.();
-              opened.release = null;
-            }
-          }
-          if (shown.length > LIVE_LINE_LIMIT) shown = "";
-          if (!stream.destroyed) stream.write(text);
+          if (!stream.destroyed) stream.write(chunk);
         });
         stream.on("data", (chunk) => {
           buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
@@ -870,13 +903,6 @@ export class UserComputerManager
             if (end < 0) break;
             const line = buffer.slice(0, end);
             buffer = buffer.slice(end + 1);
-            const mode = controlMode(line);
-            if (mode === "takeover" && !opened.release)
-              opened.release = egress.allowlist.open([ANY_PUBLIC_SITE]);
-            if (mode === "view") {
-              opened.release?.();
-              opened.release = null;
-            }
             entry.lastActivityMs = this.now();
             child.stdin.write(`${line}\n`);
           }
@@ -891,7 +917,6 @@ export class UserComputerManager
         });
       });
     } finally {
-      opened.release?.();
       entry.activeCalls--;
       entry.lastActivityMs = this.now();
     }
@@ -1400,7 +1425,11 @@ export class UserComputerManager
 
   private baseFiles(key: string) {
     const root = path.join(this.config.stateDirectory, "projects", key);
-    return { disk: path.join(root, "disk.img"), state: path.join(root, "state.json") };
+    return {
+      disk: path.join(root, "disk.img"),
+      state: path.join(root, "state.json"),
+      memory: path.join(root, "memory.json"),
+    };
   }
 
   private async readBase(key: string): Promise<ProjectBase | null> {
@@ -1497,6 +1526,7 @@ export class UserComputerManager
       line,
       image: base?.image ?? settings.image,
       egressToken: newEgressToken(),
+      memoryBytes: await this.projectMemory(line).bytes(),
     };
     await this.writeState(key, { project: state });
     return state;
@@ -1518,7 +1548,7 @@ export class UserComputerManager
       const { trustDirectory } = await this.egressAuthority();
       return {
         home: projectHome(disk),
-        profile: this.projectProfile(state.image, [
+        profile: this.projectProfile(state, [
           ...mounts,
           { source: trustDirectory, target: TRUST_MOUNT, readOnly: true },
         ]),
@@ -1533,15 +1563,16 @@ export class UserComputerManager
   }
 
   private projectProfile(
-    image: UserComputerConfig["image"],
+    { image, memoryBytes: sized }: ProjectState,
     mounts: readonly ProjectMount[],
   ): ComputerProfile {
     const { resources } = this.projects;
+    const memoryBytes = sized ?? resources.memoryBytes;
     const limits = [
       "--memory",
-      String(resources.memoryBytes),
+      String(memoryBytes),
       "--memory-swap",
-      String(resources.memoryBytes),
+      String(memoryBytes),
       "--cpus",
       String(availableParallelism()),
       "--cpu-shares",
@@ -1573,7 +1604,7 @@ export class UserComputerManager
       limits,
       mounts,
       command,
-      startBytes: resources.memoryBytes,
+      startBytes: memoryBytes,
     };
   }
 
@@ -1673,10 +1704,13 @@ export class UserComputerManager
         if (!ownerKey) continue;
         const entry = this.entry(ownerKey);
         if (entry.activeCalls > 0) continue;
-        if (this.now() - entry.lastActivityMs < this.config.idle.stopAfterMs) continue;
+        const stopAfterMs = entry.lineUse.ranOut
+          ? this.projects.keepAfterUseMs
+          : this.stopAfterMs(ownerKey);
+        if (this.now() - entry.lastActivityMs < stopAfterMs) continue;
         await this.withLock(entry, async () => {
           if (entry.activeCalls > 0) return;
-          if (this.now() - entry.lastActivityMs < this.config.idle.stopAfterMs) return;
+          if (this.now() - entry.lastActivityMs < stopAfterMs) return;
           await this.stopComputer(ownerKey, entry);
           stopped.push(ownerKey);
         });
@@ -1693,6 +1727,11 @@ export class UserComputerManager
     return stopped;
   }
 
+  private stopAfterMs(ownerKey: string): number {
+    const { stopAfterMs, browserStopAfterMs } = this.config.idle;
+    return isBrowserKey(ownerKey) ? browserStopAfterMs : stopAfterMs;
+  }
+
   private entry(ownerKey: string): Entry {
     let entry = this.entries.get(ownerKey);
     if (!entry) {
@@ -1704,6 +1743,8 @@ export class UserComputerManager
         lock: Promise.resolve(),
         browserDataMoved: false,
         traffic: null,
+        lineContainer: null,
+        lineUse: NOTHING_USED,
       };
       this.entries.set(ownerKey, entry);
     }
@@ -1804,7 +1845,7 @@ export class UserComputerManager
     entry: Entry,
     deadlineMs: number,
     runtime: string | null,
-  ) {
+  ): Promise<{ readonly containerId: string; readonly gateway: string }> {
     const ownerKey = target.key;
     const names = {
       container: computerNames(ownerKey).container,
@@ -1823,6 +1864,12 @@ export class UserComputerManager
       target.line,
     );
     let container = await this.inspect(names.container);
+    if (
+      target.line &&
+      container?.State.Running === false &&
+      (await this.resizeLine(ownerKey, entry, container.State.OOMKilled === true))
+    )
+      return this.ensureRunning(target, entry, deadlineMs, runtime);
     const labels = container?.Config.Labels ?? {};
     const mountedRuntime = labels[RUNTIME_LABEL] ?? null;
     const keptRuntime =
@@ -1866,6 +1913,7 @@ export class UserComputerManager
       );
       if (target.line) await this.installTrust(ownerKey, entry, container.Id);
     }
+    if (target.line) entry.lineContainer = container.Id;
     await this.ensureEgress(
       target.networkKey,
       this.entry(target.networkKey),
@@ -1909,7 +1957,7 @@ export class UserComputerManager
       },
     );
     entry.egressHost = gateway;
-    if (line)
+    if (line || isBrowserKey(key))
       entry.egress.allowlist.open((await this.readState(key))?.project?.sites ?? [ANY_PUBLIC_SITE]);
   }
 
@@ -1992,6 +2040,8 @@ export class UserComputerManager
         String(CPU_SHARES_BELOW_SERVICES),
         "--pids-limit",
         String(resources.maxProcesses),
+        "--shm-size",
+        String(this.sharedMemoryBytes),
         "--init",
       ],
       mounts: [],
@@ -2006,7 +2056,8 @@ export class UserComputerManager
       const key = container.Config.Labels?.[LABEL] ?? "";
       if (!isLineKey(key)) continue;
       const used = (await computerMemoryBytes(container.Id)) ?? 0;
-      promised += Math.max(0, this.projects.resources.memoryBytes - used);
+      const sized = (await this.readState(key))?.project?.memoryBytes;
+      promised += Math.max(0, (sized ?? this.projects.resources.memoryBytes) - used);
     }
     return promised;
   }
@@ -2386,6 +2437,13 @@ export class UserComputerManager
     if (outcome.state === "done") return outcome.result;
     if (outcome.state === "missing" && startFailure !== undefined)
       throw new UserComputerError("COMPUTER_UNAVAILABLE", startFailure);
+    if (outcome.state === "lost" && startFailure !== undefined)
+      return {
+        exitCode: KILLED_EXIT_CODE,
+        stdout: new Uint8Array(),
+        stderr: new Uint8Array(),
+        truncated: false,
+      };
     throw computerCommandUnknown();
   }
 

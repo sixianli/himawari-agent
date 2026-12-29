@@ -18,6 +18,7 @@ import type {
   PayloadProtectionRequest,
   PayloadProtectorPort,
   PayloadStorePort,
+  PhoneTalkModelPort,
   ProactiveModelInvoker,
   ProductConfiguration,
   RuntimeRequest,
@@ -35,14 +36,22 @@ import {
   admissionCostForConfiguredPiModel,
   ConfiguredPiModelBindingPort,
   type ConfiguredPiModelDescriptor,
+  type JudgmentUsage,
+  PHONE_TALK_LIMITS,
   PiJudge,
   type PiJudgeOptions,
   type PiModelBindingPort,
   type PiModelRuntimeFactory,
   PiModelTransport,
   type PiModelTransportOptions,
+  PiPhoneTalk,
   ProtectedPiModelPayloadBoundary,
 } from "@himawari-agent/runtime-pi";
+import { FILE_LABEL_OUTPUT_TOKENS_PER_FILE } from "./production-file-labels.js";
+import {
+  STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
+  type StepResultCall,
+} from "./production-step-results.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -54,6 +63,7 @@ export type AuxiliaryTextRequest = Pick<
 >;
 
 const JUDGMENT_PURPOSE = "judgment" satisfies ModelUsagePurpose;
+const VOICE_TALK_PURPOSE = "other" satisfies ModelUsagePurpose;
 
 const UNMETERED_PERMIT = Object.freeze({
   assertActive: async () => undefined,
@@ -122,6 +132,19 @@ export interface ProductionModelComposition {
     admission: TrustedModelAdmissionGate,
     again?: boolean,
   ): Promise<string>;
+  generateFileLabels?(
+    request: AuxiliaryTextRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
+    files: number,
+  ): Promise<string>;
+  generateStepResults?(
+    request: AuxiliaryTextRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
+    call: Pick<StepResultCall, "runId" | "key" | "steps">,
+    again?: boolean,
+  ): Promise<string>;
   generateText?(
     request: AuxiliaryTextRequest,
     prompt: string,
@@ -142,6 +165,7 @@ export interface ProductionModelComposition {
     judgments: JudgmentsConfiguration,
     onOutcome: NonNullable<PiJudgeOptions["onOutcome"]>,
   ): JudgmentPort;
+  voiceTalk?(modelRef: string): PhoneTalkModelPort;
   readonly piModels: PiModelBindingPort;
   readonly transport: PiModelTransport;
   readonly payloadBoundary: ProtectedPiModelPayloadBoundary;
@@ -150,6 +174,7 @@ export interface ProductionModelComposition {
 
 export const MODEL_CHECK_PROMPT = "ping";
 export const MODEL_CHECK_TIMEOUT_MS = 20_000;
+export const MODEL_CHECK_OUTPUT_TOKENS = 16;
 
 export interface AuxiliaryTextOptions {
   readonly purpose: ModelUsagePurpose;
@@ -159,6 +184,7 @@ export interface AuxiliaryTextOptions {
   readonly requestTimeoutMs: number;
   readonly errorPrefix: string;
   readonly disableThinking?: boolean;
+  readonly omitThinking?: boolean;
   readonly retryToolCall?: boolean;
 }
 
@@ -381,9 +407,11 @@ export function createProductionModelComposition(
       | "reasoningOutputTokens"
       | "requestTimeoutMs"
       | "disableThinking"
+      | "omitThinking"
     >,
     admission: TrustedModelAdmissionResolver,
     threadId: RuntimeRequest["threadId"] = null,
+    onResponse = options.onModelResponse,
   ): TrustedModelProviderAdapter =>
     new TrustedModelProviderAdapter({
       ownerId: options.ownerId,
@@ -408,12 +436,13 @@ export function createProductionModelComposition(
           descriptor.reasoning ? text.reasoningOutputTokens : text.maxOutputTokens,
         ),
         ...(text.disableThinking === true ? { disableThinking: true } : {}),
+        ...(text.omitThinking === true ? { omitThinking: true } : {}),
         requestTimeoutMs: Math.min(
           options.requestTimeoutMs ?? text.requestTimeoutMs,
           text.requestTimeoutMs,
         ),
         ...(options.fetch ? { fetch: options.fetch } : {}),
-        ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
+        ...(onResponse === undefined ? {} : { onResponse }),
       }),
       clock: options.clock,
       admission,
@@ -499,15 +528,17 @@ export function createProductionModelComposition(
       descriptor,
       {
         purpose: "other",
-        maxOutputTokens: 1,
-        reasoningOutputTokens: 1,
+        maxOutputTokens: MODEL_CHECK_OUTPUT_TOKENS,
+        reasoningOutputTokens: MODEL_CHECK_OUTPUT_TOKENS,
         requestTimeoutMs: MODEL_CHECK_TIMEOUT_MS,
-        disableThinking: true,
+        omitThinking: true,
       },
       () => ({
         context: { ownerId: options.ownerId, agentId: options.agentId, runId },
         begin: async () => ({ disposition: "fresh" as const, permit: UNMETERED_PERMIT }),
       }),
+      null,
+      (response) => options.onModelResponse?.({ ...response, smallestRequest: true }),
     );
     const inputRef = await payloadBoundary.writeText({
       invocationId,
@@ -634,6 +665,42 @@ export function createProductionModelComposition(
     }
   };
 
+  const recordUsage = (purpose: ModelUsagePurpose, name: string) => (usage: JudgmentUsage) => {
+    if (options.usage === undefined) return;
+    const invocationId = `${name}:${randomUUID()}`;
+    void options.usage.store
+      .record({
+        ...usage,
+        ownerId: options.ownerId,
+        agentId: options.agentId,
+        runId: invocationId as RunId,
+        invocationId,
+        purpose,
+        source: "model-port",
+        cacheReported: true,
+        occurredAt: options.clock.now(),
+      })
+      .catch(options.usage.onFailure);
+  };
+
+  const voiceTalk: NonNullable<ProductionModelComposition["voiceTalk"]> = (modelRef) =>
+    new PiPhoneTalk({
+      ...PHONE_TALK_LIMITS,
+      modelRef,
+      binding: () => piModels.resolve(modelRef),
+      egress: options.egress,
+      egressContext: {
+        ownerId: options.ownerId,
+        agentId: options.agentId,
+        threadId: null,
+        source: "chat",
+        purpose: VOICE_TALK_PURPOSE,
+      },
+      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
+      onUsage: recordUsage(VOICE_TALK_PURPOSE, "voice-talk"),
+    });
+
   const judge: NonNullable<ProductionModelComposition["judge"]> = (judgments, onOutcome) =>
     new PiJudge({
       models: piModels,
@@ -649,28 +716,13 @@ export function createProductionModelComposition(
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
       onOutcome,
-      onUsage: (usage) => {
-        if (options.usage === undefined) return;
-        const invocationId = `${JUDGMENT_PURPOSE}:${randomUUID()}`;
-        void options.usage.store
-          .record({
-            ...usage,
-            ownerId: options.ownerId,
-            agentId: options.agentId,
-            runId: invocationId as RunId,
-            invocationId,
-            purpose: JUDGMENT_PURPOSE,
-            source: "model-port",
-            cacheReported: true,
-            occurredAt: options.clock.now(),
-          })
-          .catch(options.usage.onFailure);
-      },
+      onUsage: recordUsage(JUDGMENT_PURPOSE, JUDGMENT_PURPOSE),
     });
 
   return Object.freeze({
     model,
     judge,
+    voiceTalk,
     piModels,
     transport,
     payloadBoundary,
@@ -688,6 +740,37 @@ export function createProductionModelComposition(
         reasoningOutputTokens: 1024,
         requestTimeoutMs: 20000,
         errorPrefix: "THREAD_TITLE",
+      }),
+    generateFileLabels: (
+      request: AuxiliaryTextRequest,
+      prompt: string,
+      gate: TrustedModelAdmissionGate,
+      files: number,
+    ) =>
+      generateText(request, prompt, gate, {
+        purpose: "thread-title",
+        invocationId: `file-labels:${request.runId}`,
+        maxOutputTokens: 128 + files * FILE_LABEL_OUTPUT_TOKENS_PER_FILE,
+        disableThinking: true,
+        reasoningOutputTokens: 1024,
+        requestTimeoutMs: 60000,
+        errorPrefix: "FILE_LABELS",
+      }),
+    generateStepResults: (
+      request: AuxiliaryTextRequest,
+      prompt: string,
+      gate: TrustedModelAdmissionGate,
+      call: Pick<StepResultCall, "runId" | "key" | "steps">,
+      again = false,
+    ) =>
+      generateText(request, prompt, gate, {
+        purpose: "step-result",
+        invocationId: `step-results:${call.runId}:${call.key}${again ? AGAIN_ON_MAIN_MODEL : ""}`,
+        maxOutputTokens: 128 + call.steps * STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
+        disableThinking: true,
+        reasoningOutputTokens: 1024 + call.steps * STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
+        requestTimeoutMs: 30000,
+        errorPrefix: "STEP_RESULTS",
       }),
     generateText,
     proactiveModel,

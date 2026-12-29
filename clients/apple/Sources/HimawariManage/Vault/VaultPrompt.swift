@@ -92,16 +92,19 @@ struct VaultApprovalLink: Identifiable, Equatable {
 public struct VaultPrompt: ViewModifier {
     private let api: DeviceAPI
     private let confirmKey: DeviceKeySigner
+    private let actions: DeviceActionsModel?
     private let requested: Bool
     private let handled: () -> Void
+    @State private var answering = false
     @State private var approval: VaultApprovalLink?
     @State private var code: VaultCodeRequest?
     @State private var closed: Set<String> = []
     @Environment(\.scenePhase) private var scenePhase
 
-    public init(api: DeviceAPI, confirmKey: DeviceKeySigner, requested: Bool, handled: @escaping () -> Void) {
+    public init(api: DeviceAPI, confirmKey: DeviceKeySigner, actions: DeviceActionsModel?, requested: Bool, handled: @escaping () -> Void) {
         self.api = api
         self.confirmKey = confirmKey
+        self.actions = actions
         self.requested = requested
         self.handled = handled
     }
@@ -109,6 +112,7 @@ public struct VaultPrompt: ViewModifier {
     public func body(content: Content) -> some View {
         content
             .task { await refresh() }
+            .task(id: actions?.agreedLogins.added ?? 0) { await awaitAgreedLogin() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await refresh() } }
             }
@@ -140,9 +144,40 @@ public struct VaultPrompt: ViewModifier {
         !closed.contains(id) && (Timestamp.parse(expiresAt).map { $0 > Date() } ?? true)
     }
 
+    private func awaitAgreedLogin() async {
+        while !Task.isCancelled, actions?.agreedLogins.waits(now: Date()) == true {
+            await refresh()
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    private func answer(_ request: VaultPendingRequest) {
+        answering = true
+        let vault = VaultAssembly.model(api: api, confirmKey: confirmKey)
+        Task {
+            do {
+                try await vault.approve(request.id, reason: M.vaultSignUpReason(request.newLogin?.name ?? VaultAssembly.host(request.origin)))
+                Haptics.shared.report(.faceIDSucceeded)
+                closed.insert(request.id)
+                answering = false
+                await refresh()
+            } catch {
+                Haptics.shared.report(.faceIDFailed)
+                answering = false
+                approval = VaultApprovalLink(id: request.id)
+            }
+        }
+    }
+
     private func refresh() async {
-        guard approval == nil, code == nil else { return }
-        if let pending = try? await api.vaultSnapshot().pending.first(where: { live($0.id, $0.expiresAt) }) {
+        guard approval == nil, code == nil, !answering else { return }
+        let waiting = ((try? await api.vaultSnapshot().pending) ?? []).filter { live($0.id, $0.expiresAt) }
+        guard approval == nil, code == nil, !answering else { return }
+        if let agreed = actions?.takeAgreedLogin(waiting) {
+            answer(agreed)
+            return
+        }
+        if let pending = waiting.first {
             approval = VaultApprovalLink(id: pending.id)
             return
         }
@@ -153,8 +188,8 @@ public struct VaultPrompt: ViewModifier {
 }
 
 extension View {
-    public func vaultPrompt(api: DeviceAPI, confirmKey: DeviceKeySigner, requested: Bool, handled: @escaping () -> Void) -> some View {
-        modifier(VaultPrompt(api: api, confirmKey: confirmKey, requested: requested, handled: handled))
+    public func vaultPrompt(api: DeviceAPI, confirmKey: DeviceKeySigner, actions: DeviceActionsModel?, requested: Bool, handled: @escaping () -> Void) -> some View {
+        modifier(VaultPrompt(api: api, confirmKey: confirmKey, actions: actions, requested: requested, handled: handled))
     }
 }
 

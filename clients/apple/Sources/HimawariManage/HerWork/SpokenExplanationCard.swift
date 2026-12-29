@@ -80,7 +80,7 @@ public struct SpokenExplanationCard: View {
     }
 
     private func section(_ title: String, @ViewBuilder _ body: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Chat.answerBlockGap / 2) {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.cardGroupGap / 2) {
             Text(title)
                 .font(.footnote)
                 .foregroundStyle(Color.hmMuted)
@@ -116,7 +116,7 @@ private struct CauseLine: View {
     let decision: SpokenExplanation.Decision
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Chat.answerBlockGap / 4) {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.cardGroupGap / 4) {
             HStack(alignment: .firstTextBaseline) {
                 Text(M.causeKind(decision.cause.kind))
                     .font(.subheadline.weight(.semibold))

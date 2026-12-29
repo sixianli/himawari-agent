@@ -77,6 +77,15 @@ public enum VaultContract {
         return "https://\(host)"
     }
 
+    public static func typedOrigin(_ typed: String) -> String? {
+        let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        let site = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
+        guard let scheme = site.range(of: "://") else { return nil }
+        let host = site[scheme.upperBound...].prefix { !"/?#".contains($0) }
+        guard host.contains(".") else { return nil }
+        return origin(String(site[..<scheme.upperBound]) + String(host))
+    }
+
     public static func fieldsValid(kind: VaultItemKind, fields: [String]) -> Bool {
         let unique = Set(fields)
         let allowed = Set(kind.requiredFields + kind.optionalFields)

@@ -125,7 +125,7 @@ struct HeldFileChangePage: View {
                     removed: change.removed,
                     counts: change.change == .deleted ? AnyView(HeldFileChangeCounts(change: change)) : nil
                 ) { id in
-                    Task { await expand(id, current: change.current) }
+                    Task { await expand(id, change: change) }
                 }
             case .sideBySide: unavailable(change, title: M.diffNoLines)
             case .tooLarge: unavailable(change, title: M.diffTooLarge)
@@ -140,10 +140,10 @@ struct HeldFileChangePage: View {
         }
     }
 
-    private func expand(_ id: Int, current: OwnerFile?) async {
+    private func expand(_ id: Int, change: HeldFileChange) async {
         if beforeLines == nil {
-            guard let current, let data = try? await store.content(of: current) else { return }
-            beforeLines = String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
+            guard let current = change.current, let data = try? await store.content(of: current) else { return }
+            beforeLines = OwnerFileDiff.lines(of: String(decoding: data, as: UTF8.self), count: change.beforeLineCount)
         }
         expanded.insert(id)
     }

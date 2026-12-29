@@ -12,6 +12,7 @@ import {
 } from "../../scripts/ci/check-policy.mjs";
 import { githubExpression } from "../../scripts/ci/contracts.mjs";
 import { gateLock } from "../../scripts/ci/install-gate-dependencies.mjs";
+import { isRetriedCheckout } from "../../scripts/ci/job-budgets.mjs";
 
 const usesGitHubCache = (step) => /^actions\/cache[@/]/u.test(step.uses ?? "");
 
@@ -271,9 +272,11 @@ describe("草稿和被取消的运行不占 runner", () => {
     const { name, steps } = workflow.jobs.required;
     expect(name).toBe(REQUIRED_NAME);
     expect(name).toBe("ci/required");
-    expect(steps.slice(1).map((step) => step.if)).toEqual(
-      steps.slice(1).map(() => REQUIRED_UNLESS_DRAFT),
+    const afterEntry = steps.filter(
+      (_, index) => index > 0 && !isRetriedCheckout(steps, index - 1),
     );
+    expect(afterEntry).toHaveLength(steps.length - 2);
+    expect(afterEntry.map((step) => step.if)).toEqual(afterEntry.map(() => REQUIRED_UNLESS_DRAFT));
   });
 });
 

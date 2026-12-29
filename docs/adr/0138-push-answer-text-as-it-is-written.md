@@ -18,6 +18,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - [背景](#context)
 - [业界做法](#industry)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 - [关联文档](#references)
@@ -55,16 +56,29 @@ Andy 2026-10-31 在生产第二十二版上发现，回答是写完后一整块�
 
 ## 决定
 
-1. **文字直推。** 新增一个进程内的实时消息源 `ExecutionLiveFeed`（`packages/application/src/services/execution-live-feed.ts`）。Pi 运行时每收到一段文字（`text_start`、`text_delta`、`text_end`），就把这条消息到此为止的全文交给它（`PiAgentRuntimeAdapterDependencies.onAssistantText`）。消息源算出“这次比上次多出来的字”和它的起始位置，推送循环用新的事件 `thread.execution_text`（字段 `itemId`、`offset`、`text`）经已有的 SSE 连接推给客户端（现在是 iPhone 和 Mac App；当初是网页，网页已按 ADR 0309 删除）。
+1. **文字直推。** 新增一个进程内的实时消息源 `ExecutionLiveFeed`（`packages/application/src/services/execution-live-feed.ts`）。Pi 运行时每收到一段文字（`text_start`、`text_delta`、`text_end`），就把这条消息到此为止的全文交给它（`PiAgentRuntimeAdapterDependencies.onAssistantText`）。消息源算出“这次比上次多出来的字”和它的起始位置，推送循环用事件 `thread.execution_text`（字段 `itemId`、`offset`、`text`）经已有的 SSE 连接推给 iPhone 和 Mac App。
 2. **推给自己的 App 不遮盖。** 当初这里写的是推出去之前先脱敏、把末尾像密钥开头的部分扣住。2026-11-08 的提交 ce21ff75b 定下内部存储和给主人看的界面一律用原文、只在数据发给外部（模型、搜索服务）时遮盖（[ADR 0305](0305-recognizing-and-masking-secrets.md)），这一步随之删掉；推给主人自己设备的文字不遮盖。
 3. **新记录立刻通知。** 运行时写入过程记录（`TraceStorePort.appendNext`）后立刻叫醒推送循环，不再等 500 毫秒；没有新记录时仍按 500 毫秒检查一次，作为后备。
-4. **客户端接增量。** 客户端把收到的增量接在当前文字后面；位置对不上（中间漏了一段）时不猜，改为拉一次记录；这一轮结束后只认落库的最终回答。当初写的网页按帧刷新已随网页删除，App 怎样按编号追加见 [ADR 0325](0325-run-progress-is-kept-in-memory-and-only-steps-are-stored.md) 第 5、6 条。
-5. **查询结果不再被详情刷新判过期。** 过程记录查询改用独立的编号，只在切换对话、换连接、新建对话时作废。
-6. **不变的：** 落库、审计、提示词和上下文拼装都不动，所以对 KV 缓存（模型服务端对相同前缀的复用）没有影响。
+4. **客户端接增量。** 客户端把收到的增量接在当前文字后面；位置对不上（中间漏了一段）时不猜，改为拉一次记录；这一轮结束后只认落库的最终回答。App 怎样按编号追加见 [ADR 0325](0325-run-progress-is-kept-in-memory-and-only-steps-are-stored.md) 第 5、6 条。
 
-用户主权、边界可逆这两条原则这里不受影响；这个决定服务的是“主动效率”里的速度，同时没有降低记忆和记录的可靠性，因为权威记录仍是落库的快照。
+落库、审计、提示词和上下文拼装都不动，所以对 KV 缓存（模型服务端对相同前缀的复用）没有影响；权威记录仍是落库的快照。当初第 5 条“过程记录查询用独立编号，不被详情刷新判过期”只针对网页的查询代码，网页删除（[ADR 0309](0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)）后不再适用。
 
 [↑ 返回阅读导航](#contents)
+
+<a id="options"></a>
+
+[↑ 返回阅读导航](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/application/test/execution-live-feed.unit.test.ts`「pushes only the new characters of a growing answer」；`packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「hands every growing answer text to the live feed as the model writes it」 | |
+| 2 | 已做 | `packages/application/test/execution-live-feed.unit.test.ts`「[mask-not-block] shows a secret that arrives split across two pieces as written」；不再出现「StreamingMachineSecretRedactor」 | |
+| 3 | 已做 | `packages/application/test/thread-execution-watch.unit.test.ts`「pushes answer text and wakes on new records without waiting for the poll」 | |
+| 4 | 已做 | `clients/apple/Tests/HimawariCoreTests/StreamingReplyTests.swift`「assemblesOutOfOrderChunksByOffset」；`clients/apple/Tests/HimawariCoreTests/ExecutionMergeTests.swift`「aGapAsksToCatchUpInsteadOfGuessing」；`clients/apple/Tests/HimawariCoreTests/StreamingReplyTests.swift`「theLastAnswersTextIsSettledOnceANewQuestionStartsTheNextRun」 | |
 
 <a id="options"></a>
 

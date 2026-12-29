@@ -6,16 +6,21 @@ import {
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   GrantService,
+  type PayloadProtectorPort,
+  type PayloadStorePort,
   ThreadCommandService,
   type VaultStorePort,
 } from "@himawari-agent/application";
 import {
+  type AgentId,
   createAgentId,
   createAuthorityHolderId,
   createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createSessionId,
+  type OwnerId,
+  type ProductAuthorityFence,
   type RunId,
 } from "@himawari-agent/domain";
 import {
@@ -26,12 +31,7 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import {
-  createReferenceAdapterSet,
-  ManualClock,
-  ScriptedWorkerRunPort,
-  testModelEgress,
-} from "@himawari-agent/testing";
+import { createReferenceAdapterSet, ManualClock, testModelEgress } from "@himawari-agent/testing";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
@@ -49,10 +49,13 @@ import {
   type ProductionRuntimeToolsOptions,
 } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
+import type { ProductionToolRecovery } from "../../apps/agent-service/src/production-tool-recovery.ts";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.ts";
 import {
   createFauxModelFixture,
+  createScriptedModelFixture,
   type FauxProviderFailure,
+  type ScriptedReply,
 } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { copyMigratedDatabase } from "./sqlite-migrated-template.ts";
 
@@ -73,6 +76,13 @@ export interface ServiceForTools {
   readonly now: () => string;
   readonly browserMemory: BrowserMemory;
   readonly vaultStore: VaultStorePort;
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly repository: SqliteProductStateRepository;
+  readonly payloads: PayloadStorePort;
+  readonly protector: PayloadProtectorPort;
+  readonly externalContent: ContextExternalContent;
+  readonly authority: () => ProductAuthorityFence;
   readonly leftHandOvers: LeftHandOvers;
 }
 
@@ -80,6 +90,9 @@ export interface RestartableServiceScript {
   readonly toolBatches: readonly (readonly ScriptedToolCall[] | FauxProviderFailure)[];
   readonly answers: readonly (string | FauxProviderFailure)[];
   readonly tools: (service: ServiceForTools) => RestartableServiceTools;
+  readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
+  readonly replies?: readonly ScriptedReply[];
+  readonly recovery?: () => ProductionToolRecovery;
   readonly systemClock?: boolean;
   readonly totalRuns?: number;
 }
@@ -142,7 +155,9 @@ export async function openRestartableService(script: RestartableServiceScript) {
   const adapters = createReferenceAdapterSet({ clock });
   const [firstBatch, ...followingBatches] = script.toolBatches;
   const [answer = "", ...laterAnswers] = script.answers;
-  const model = await createFauxModelFixture(answer, firstBatch, followingBatches, laterAnswers);
+  const model = script.replies
+    ? await createScriptedModelFixture(script.replies)
+    : await createFauxModelFixture(answer, firstBatch, followingBatches, laterAnswers);
   const leases = repository.authorityLeasePort(clock);
   const store = repository.authorizationStore();
   const source = repository.runExecutionSource(ownerId, agentId);
@@ -165,13 +180,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
     );
     const authority = { deploymentId, authorityEpoch: 1, fencingToken: claimed.fencingToken };
     const lease = { leaseId: claimed.lease.id, fencingToken: claimed.fencingToken };
-    const peer = {
-      agentServiceInstanceId: instanceId,
-      agentServiceBootId: `${instanceId}:boot`,
-      workerInstanceId: `execution-worker:${deploymentId}`,
-      workerBootId: `${instanceId}:worker-boot`,
-      ...authority,
-    };
     const externalContent = new ContextExternalContent({
       configuration: { ownerId, agentId },
       state: repository,
@@ -181,11 +189,9 @@ export async function openRestartableService(script: RestartableServiceScript) {
     });
     const tools = new ProductionRuntimeTools({
       ...runtimeToolFixture().options,
-      fileReadEnabled: false,
       ownerId,
       agentId,
-      peer: () => peer,
-      authority: () => ({ ...peer, product: authority, lease }),
+      authority: () => ({ product: authority, lease }),
       artifacts: repository.runPayloadArtifactPort(ownerId, agentId, {
         product: authority,
         lease,
@@ -204,7 +210,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
         state: repository,
         authority: () => lease,
         source,
-        installedCapabilities: { inspect: async () => undefined },
         registry,
         clock,
         ids: adapters.ids,
@@ -224,10 +229,18 @@ export async function openRestartableService(script: RestartableServiceScript) {
             clock,
           }),
           vaultStore: repository.vault(),
+          ownerId,
+          agentId,
+          repository,
+          payloads,
+          protector,
+          externalContent,
+          authority: () => authority,
           leftHandOvers: leftHandOvers({ ownerId, agentId, store }),
         })),
     });
     const composed = createProductionRunComposition({
+      ...(script.onRunSettled ? { onRunSettled: script.onRunSettled } : {}),
       timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       configuration: {
@@ -254,14 +267,13 @@ export async function openRestartableService(script: RestartableServiceScript) {
       protector,
       memory: adapters.memory,
       tools,
-      workers: new ScriptedWorkerRunPort(),
+      ...(script.recovery ? { recovery: script.recovery() } : {}),
       policy: async () => ({
         modelRef: model.descriptor.ref,
         systemInstructionRef: SYSTEM_REF,
         policyVersion: "restartable-policy",
         policies: [],
         capabilities: [],
-        capabilityHandleRefs: [],
         memoryLimit: 5,
       }),
       clock,

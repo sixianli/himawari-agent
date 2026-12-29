@@ -3,6 +3,7 @@ import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   DEVICE_ACTION_REGISTRY,
   type DecisionLedgerPort,
+  type DeviceAbilityStandingPort,
   type DeviceActionAuthorizationPort,
   type DeviceActionContentPort,
   type DeviceActionDeliveryPort,
@@ -42,6 +43,7 @@ export interface ProductionDeviceActionsOptions {
   readonly now: () => string;
   readonly registry?: DeviceActionRegistry;
   readonly authorization?: DeviceActionAuthorizationPort;
+  readonly standing?: DeviceAbilityStandingPort;
   readonly openRequests?: DeviceActionOpenRequestPort;
   readonly lateReads?: DeviceActionLateReadPort;
   readonly onReadFailed?: (failure: DeviceActionReadFailure) => void;
@@ -95,6 +97,7 @@ export function createProductionDeviceActions(options: ProductionDeviceActionsOp
     mirror: (input) => options.perception.listMirror(input),
     authorization: options.authorization ?? new ReadOnlyDeviceActionAuthorization(),
     delivery: options.delivery,
+    ...(options.standing ? { standing: options.standing } : {}),
     ...(options.openRequests ? { openRequests: options.openRequests } : {}),
     ...(options.lateReads ? { lateReads: options.lateReads } : {}),
     ledger: options.ledger,

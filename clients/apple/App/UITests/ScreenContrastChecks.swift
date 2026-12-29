@@ -99,6 +99,56 @@ extension AccessibilityAuditTests {
         XCTAssertTrue(LetterGrowth(standard: usual, largest: largerLetters).grew, "letters twice the size did not count as grown: \(usual) -> \(largerLetters)")
     }
 
+    func testAColorSwatchBesideReadableWordsIsNotTakenForPaleWords() throws {
+        func ratio(_ ink: CGFloat) throws -> Double {
+            let measured = try weakest(on: 28) { context in
+                context.setFillColor(gray(50))
+                context.fillEllipse(in: Self.box(20, 16, 22, 22))
+                write("默认", gray(ink), at: 60)
+            }
+            return try XCTUnwrap(measured)
+        }
+        XCTAssertGreaterThanOrEqual(try ratio(240), Self.passing, "the swatch was measured as if it were a word (nightly audit of 12-29, the bubble color page)")
+        XCTAssertLessThan(try ratio(80), Self.passing, "a swatch excused the pale word beside it")
+    }
+
+    func testPaleWordsInsideADarkBlockStillFail() throws {
+        for (ink, readable) in [(CGFloat(255), true), (CGFloat(90), false)] {
+            let ratio = try weakest(on: white) { context in
+                fill(context, 30, Self.box(60, 14, 120, 32))
+                write("撤回文件", gray(ink), at: 80)
+            }
+            XCTAssertEqual(try XCTUnwrap(ratio) >= Self.passing, readable, "\(ink) on a dark block measured \(String(describing: ratio))")
+        }
+    }
+
+    func testTheShadeAroundAButtonIsNotTakenForPaleWords() throws {
+        func ratio(_ ink: CGFloat) throws -> Double {
+            let measured = try weakest(on: 20, ignoringEdges: true) { context in
+                fill(context, 38, Self.box(0, 0, 300, 2))
+                fill(context, 41, Self.box(0, 2, 300, 2))
+                write("撤回这个文件", gray(ink), at: 60)
+            }
+            return try XCTUnwrap(measured)
+        }
+        XCTAssertGreaterThanOrEqual(try ratio(240), Self.passing, "the bar behind the button was measured as if it were a word (nightly audit of 12-29, next-18-done-action-file)")
+        XCTAssertLessThan(try ratio(70), Self.passing, "the bar behind the button excused pale words")
+    }
+
+    func testCutWordsAreToldFromWholeOnesByTheirDots() throws {
+        func drawn(_ text: String, points: CGFloat) throws -> DrawnWords {
+            let measured = try pixels(on: white) { _ in write(text, gray(black), at: 10, points: points) }.words(in: page)
+            return try XCTUnwrap(measured)
+        }
+        let whole = try drawn("合了先问你", points: 14)
+        XCTAssertEqual(whole.ellipses, 0, "whole words count as cut: \(whole)")
+        XCTAssertTrue(WordGrowth(standard: whole, largest: try drawn("合了先问你", points: 30)).showsEveryWord)
+        let cut = try drawn("合了先问…", points: 30)
+        XCTAssertEqual(cut.ellipses, 1, "the dots at the end were not seen: \(cut)")
+        XCTAssertFalse(WordGrowth(standard: whole, largest: cut).showsEveryWord)
+        XCTAssertFalse(WordGrowth(standard: whole, largest: try drawn("合了", points: 30)).showsEveryWord, "two of five characters passed for all")
+    }
+
     func testAnEmptyFrameProvesNothing() throws {
         let nothing = try weakest(on: white) { _ in }
         XCTAssertNil(nothing)

@@ -6,7 +6,7 @@ approved_version: "e9773c5dfbd4"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrFLTj9RXSKATDmFnJVUhkMY"
 approved_at: "2026-12-16T14:49:52Z"
 approved_choice: "同意(版本 e9773c5dfbd4)"
-implementation: in_progress
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0294-building-on-pi.md, docs/adr/0297-how-model-calls-work.md"
@@ -24,6 +24,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [预计效果](#expected)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
@@ -75,6 +76,21 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 6. **缓存页照实写。** 没命中的钱按原因分五行：缓存过期、发过的内容被改写、换了模型或工具或系统提示、压缩请求没读到、第一次发的新内容；另列保活花了多少。“本该命中却没命中”改成“可以避免的重算”，等于前四行之和。金额 = 重算的 token ×（那次调用实际的写入价 − 读取价）。保留时间用服务方回执里的档位，不写死 5 分钟、1 小时；服务方没公布的模型写“没公布，没有保活”，并照实列出它隔多久还读得到（按间隔分的实际命中次数）。页面改动先出可点原型，你同意后再编码。
 7. **门槛。** 每条决定配一道自动检查：请求带 1 小时标记且位置对；保活请求和上一次真实请求逐字节相同（除输出上限）；缓存还在时连续多次工具调用不改历史；到压缩线时这一轮刚拿到的结果最后才清；开头对不上以后不再发保活；总结请求以上一次请求为开头；缓存页五行加起来等于全部没命中的 token；超过上限的工具结果进上下文的只有开头一段，按段取回拼起来和原文逐字节相同。生产上“同一对话内容没变、还在保留时间内却没读到缓存”继续报警。
 8. **单个工具结果进上下文有上限（所有模型）。** 工具结果超过上限时，全文照旧存着，上下文里只放开头一段和一句怎么取回的说明；取回工具按段给，每段也不超过上限。上限不另设一个数：取压缩后原样保留的那段的大小（Pi 的 `keepRecentTokens`，现在 20,000 token），因为比它大的单条内容压缩也压不掉，只会让压缩连着触发。截不截在结果第一次进上下文时就定下来，之后不再变（不违反决定 4）。用户发来的大附件不在这里处理，由已同意的 [ADR 0332](0332-attached-files-go-whole-into-your-computer-and-himawari-reads-them-on-demand.md) 处理。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/runtime-pi/test/main-thread-cache.compat.test.ts`「sends a Claude model of the main thread to Magpie's Messages endpoint with one-hour marks on tools, system and the last message, and keeps the one-hour write it is told」；`apps/agent-service/test/production-magpie-models.unit.test.ts`「[ADR-0339-D1] sends a model Magpie lists with the Messages endpoint on Pi's Anthropic API, and the rest on Chat Completions」 | |
+| 2 | 已做 | `packages/runtime-pi/test/main-thread-cache.compat.test.ts`「sends a Claude model of the main thread to Magpie's Messages endpoint with one-hour marks on tools, system and the last message, and keeps the one-hour write it is told」；`packages/runtime-pi/test/main-thread-cache.compat.test.ts`「REVERSE: a run outside the main thread on the same model marks the default lifetime only」；`packages/persistence-sqlite/test/model-usage-cache-tiers.unit.test.ts`「stores the five-minute and one-hour writes, leaves both empty when the receipt did not split them, and takes keepalive calls」 | |
+| 3 | 已做 | `packages/runtime-pi/test/cache-keepalive.compat.test.ts`「replays the stored request byte for byte apart from the output limit, records it as keepalive and charges what was read」；`apps/agent-service/test/production-cache-keepalive.unit.test.ts`「replays the stored request at nine tenths of the retention until the keepalive has cost one rewrite」；`packages/runtime-pi/test/cache-keepalive.compat.test.ts`「REVERSE: a model whose receipt does not say how long the cache is kept is remembered for an hour but not kept warm」 | |
+| 4 | 已做 | `packages/runtime-pi/test/tool-result-clearing.unit.test.ts`「keeps every request a continuation of the one before while the cache is alive, even over the clearing line」；`packages/runtime-pi/test/tool-result-clearing.unit.test.ts`「REVERSE: clears the older results at the start of a turn once the one-hour cache has expired」；`packages/runtime-pi/test/tool-result-clearing.unit.test.ts`「at the compaction line clears oldest first down to the clearing line, this turn's results last」 | |
+| 5 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[COMPACT-2] [ADR-0339-D5] starts the summary request with the last request byte for byte, then its reply and the instruction」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「REVERSE: gives up when the system prompt, tools and history do not fit the window」 | |
+| 6 | 已做 | `apps/agent-service/test/cache-misses.unit.test.ts`「the five rows add up to all missed input tokens, chat and compaction together」；`apps/agent-service/test/cache-misses.unit.test.ts`「prices recomputed tokens at that call's write price minus read price, an hour write at twice input」；`apps/agent-service/test/cache-misses.unit.test.ts`「reads retention from the tier the provider reported and lists real reads by gap」 | |
+| 7 | 已做 | 各条的检查见上面每一行；保活的两条：`packages/runtime-pi/test/cache-keepalive.compat.test.ts`「replays the stored request byte for byte apart from the output limit, records it as keepalive and charges what was read」；`packages/runtime-pi/test/cache-keepalive.compat.test.ts`「stops without sending when the model behind the reference is no longer the one that wrote the cache」；`npm run check:prompt-prefix` | |
+| 8 | 已做 | `packages/runtime-pi/test/tool-result-segments.unit.test.ts`「sends only the first segment and a note, and the segments fetched one by one join back byte for byte」；`packages/runtime-pi/test/tool-result-segments.unit.test.ts`「decides once from the content, so the same result looks the same in every later request」 | |
 
 <a id="expected"></a>
 

@@ -1,0 +1,470 @@
+{
+  "case": "c03",
+  "recordedBy": "GitHub Actions run 51038178930, 2026-12-22",
+  "said": [
+    {
+      "from": 1.02,
+      "to": 5.62,
+      "text": "我今天跟同事吵了一架，心情不太好。",
+      "phone": "我今天跟同事吵了一架，心情不太好。"
+    },
+    {
+      "from": 10.52,
+      "to": 12.8,
+      "text": "他总是打断我说话。",
+      "phone": "他总是打断我说话。"
+    },
+    {
+      "from": 18.22,
+      "to": 21.46,
+      "text": "你觉得我应该先跟他道歉吗？",
+      "phone": "你觉得我应该先跟他道歉吗？"
+    }
+  ],
+  "sound": [[7.0, 9.34], [14.34, 17.04], [22.92, 24.08], [24.46, 26.74]],
+  "seconds": 29.441,
+  "judgeCaughtMissedTask": false,
+  "events": [
+    {
+      "t": 1.701,
+      "type": "user.text",
+      "delta": "我",
+      "final": false
+    },
+    {
+      "t": 1.86,
+      "type": "user.text",
+      "delta": "今",
+      "final": false
+    },
+    {
+      "t": 2.021,
+      "type": "user.text",
+      "delta": "天",
+      "final": false
+    },
+    {
+      "t": 2.501,
+      "type": "user.text",
+      "delta": "跟",
+      "final": false
+    },
+    {
+      "t": 2.661,
+      "type": "user.text",
+      "delta": "同",
+      "final": false
+    },
+    {
+      "t": 2.98,
+      "type": "user.text",
+      "delta": "事",
+      "final": false
+    },
+    {
+      "t": 3.3,
+      "type": "user.text",
+      "delta": "炒",
+      "final": false
+    },
+    {
+      "t": 3.621,
+      "type": "user.text",
+      "delta": "了",
+      "final": false
+    },
+    {
+      "t": 3.78,
+      "type": "user.text",
+      "delta": "一",
+      "final": false
+    },
+    {
+      "t": 4.1,
+      "type": "user.text",
+      "delta": "家",
+      "final": false
+    },
+    {
+      "t": 4.74,
+      "type": "user.text",
+      "delta": "心",
+      "final": false
+    },
+    {
+      "t": 4.9,
+      "type": "user.text",
+      "delta": "情",
+      "final": false
+    },
+    {
+      "t": 5.22,
+      "type": "user.text",
+      "delta": "不",
+      "final": false
+    },
+    {
+      "t": 5.54,
+      "type": "user.text",
+      "delta": "太",
+      "final": false
+    },
+    {
+      "t": 5.7,
+      "type": "user.text",
+      "delta": "好",
+      "final": false
+    },
+    {
+      "t": 6.529,
+      "type": "user.text",
+      "delta": "",
+      "final": true,
+      "text": "我今天跟同事炒了一家心情不太好"
+    },
+    {
+      "t": 6.557,
+      "type": "reply.started"
+    },
+    {
+      "t": 6.557,
+      "type": "reply.text",
+      "delta": "听着"
+    },
+    {
+      "t": 6.59,
+      "type": "reply.text",
+      "delta": "就"
+    },
+    {
+      "t": 6.625,
+      "type": "reply.text",
+      "delta": "挺"
+    },
+    {
+      "t": 6.703,
+      "type": "reply.text",
+      "delta": "累的"
+    },
+    {
+      "t": 6.742,
+      "type": "reply.text",
+      "delta": "，"
+    },
+    {
+      "t": 6.872,
+      "type": "reply.text",
+      "delta": "先"
+    },
+    {
+      "t": 6.923,
+      "type": "reply.text",
+      "delta": "别"
+    },
+    {
+      "t": 7.035,
+      "type": "reply.text",
+      "delta": "急着"
+    },
+    {
+      "t": 7.073,
+      "type": "reply.text",
+      "delta": "理"
+    },
+    {
+      "t": 7.189,
+      "type": "reply.text",
+      "delta": "他"
+    },
+    {
+      "t": 7.237,
+      "type": "reply.text",
+      "delta": "。"
+    },
+    {
+      "t": 9.286,
+      "type": "reply.done",
+      "reason": "eos",
+      "text": "听着就挺累的，先别急着理他。"
+    },
+    {
+      "t": 11.141,
+      "type": "user.text",
+      "delta": "他",
+      "final": false
+    },
+    {
+      "t": 11.461,
+      "type": "user.text",
+      "delta": "总",
+      "final": false
+    },
+    {
+      "t": 11.62,
+      "type": "user.text",
+      "delta": "是",
+      "final": false
+    },
+    {
+      "t": 12.102,
+      "type": "user.text",
+      "delta": "打",
+      "final": false
+    },
+    {
+      "t": 12.421,
+      "type": "user.text",
+      "delta": "断",
+      "final": false
+    },
+    {
+      "t": 12.581,
+      "type": "user.text",
+      "delta": "我",
+      "final": false
+    },
+    {
+      "t": 12.741,
+      "type": "user.text",
+      "delta": "说",
+      "final": false
+    },
+    {
+      "t": 12.901,
+      "type": "user.text",
+      "delta": "话",
+      "final": false
+    },
+    {
+      "t": 13.7,
+      "type": "user.text",
+      "delta": "",
+      "final": true,
+      "text": "他总是打断我说话"
+    },
+    {
+      "t": 13.863,
+      "type": "reply.started"
+    },
+    {
+      "t": 13.863,
+      "type": "reply.text",
+      "delta": "那"
+    },
+    {
+      "t": 13.912,
+      "type": "reply.text",
+      "delta": "确实"
+    },
+    {
+      "t": 13.949,
+      "type": "reply.text",
+      "delta": "让人"
+    },
+    {
+      "t": 13.994,
+      "type": "reply.text",
+      "delta": "憋"
+    },
+    {
+      "t": 14.059,
+      "type": "reply.text",
+      "delta": "屈"
+    },
+    {
+      "t": 14.102,
+      "type": "reply.text",
+      "delta": "，"
+    },
+    {
+      "t": 14.228,
+      "type": "reply.text",
+      "delta": "你"
+    },
+    {
+      "t": 14.272,
+      "type": "reply.text",
+      "delta": "当时"
+    },
+    {
+      "t": 14.39,
+      "type": "reply.text",
+      "delta": "怎么"
+    },
+    {
+      "t": 14.441,
+      "type": "reply.text",
+      "delta": "回的"
+    },
+    {
+      "t": 14.549,
+      "type": "reply.text",
+      "delta": "？"
+    },
+    {
+      "t": 16.805,
+      "type": "reply.done",
+      "reason": "eos",
+      "text": "那确实让人憋屈，你当时怎么回的？"
+    },
+    {
+      "t": 18.823,
+      "type": "user.text",
+      "delta": "你",
+      "final": false
+    },
+    {
+      "t": 18.823,
+      "type": "user.text",
+      "delta": "觉",
+      "final": false
+    },
+    {
+      "t": 18.982,
+      "type": "user.text",
+      "delta": "得",
+      "final": false
+    },
+    {
+      "t": 19.463,
+      "type": "user.text",
+      "delta": "我",
+      "final": false
+    },
+    {
+      "t": 19.783,
+      "type": "user.text",
+      "delta": "应",
+      "final": false
+    },
+    {
+      "t": 19.783,
+      "type": "user.text",
+      "delta": "该",
+      "final": false
+    },
+    {
+      "t": 20.262,
+      "type": "user.text",
+      "delta": "先",
+      "final": false
+    },
+    {
+      "t": 20.582,
+      "type": "user.text",
+      "delta": "跟",
+      "final": false
+    },
+    {
+      "t": 20.74,
+      "type": "user.text",
+      "delta": "他",
+      "final": false
+    },
+    {
+      "t": 20.9,
+      "type": "user.text",
+      "delta": "到",
+      "final": false
+    },
+    {
+      "t": 21.22,
+      "type": "user.text",
+      "delta": "歉",
+      "final": false
+    },
+    {
+      "t": 21.38,
+      "type": "user.text",
+      "delta": "吗? ",
+      "final": false
+    },
+    {
+      "t": 22.18,
+      "type": "user.text",
+      "delta": "",
+      "final": true,
+      "text": "你觉得我应该先跟他到歉吗?"
+    },
+    {
+      "t": 22.503,
+      "type": "reply.started"
+    },
+    {
+      "t": 22.503,
+      "type": "reply.text",
+      "delta": "先"
+    },
+    {
+      "t": 22.552,
+      "type": "reply.text",
+      "delta": "别"
+    },
+    {
+      "t": 22.584,
+      "type": "reply.text",
+      "delta": "急着"
+    },
+    {
+      "t": 22.622,
+      "type": "reply.text",
+      "delta": "道歉"
+    },
+    {
+      "t": 22.703,
+      "type": "reply.text",
+      "delta": "，"
+    },
+    {
+      "t": 22.745,
+      "type": "reply.text",
+      "delta": "先"
+    },
+    {
+      "t": 22.866,
+      "type": "reply.text",
+      "delta": "想"
+    },
+    {
+      "t": 22.916,
+      "type": "reply.text",
+      "delta": "清楚"
+    },
+    {
+      "t": 23.025,
+      "type": "reply.text",
+      "delta": "他"
+    },
+    {
+      "t": 23.061,
+      "type": "reply.text",
+      "delta": "到底"
+    },
+    {
+      "t": 23.194,
+      "type": "reply.text",
+      "delta": "在"
+    },
+    {
+      "t": 23.23,
+      "type": "reply.text",
+      "delta": "争"
+    },
+    {
+      "t": 23.333,
+      "type": "reply.text",
+      "delta": "什么"
+    },
+    {
+      "t": 23.371,
+      "type": "reply.text",
+      "delta": "。"
+    },
+    {
+      "t": 26.718,
+      "type": "reply.done",
+      "reason": "eos",
+      "text": "先别急着道歉，先想清楚他到底在争什么。"
+    }
+  ]
+}

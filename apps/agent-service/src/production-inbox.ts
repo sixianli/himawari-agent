@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   type ClockPort,
   type InboxEnqueueOutcome,
+  type InboxReread,
   type InboxStorePort,
   type InboxUsage,
   inboxSettingDefinition,
@@ -36,6 +37,7 @@ export interface InboxSource {
   readonly priority: number;
   readonly verbatim?: true;
   readonly contentInThread?: true;
+  readonly reread?: (sourceRef: string, signal: AbortSignal) => Promise<InboxReread>;
 }
 
 export interface InboxOptions {

@@ -38,7 +38,6 @@ import {
   InMemoryRunLifecycle,
   ManualClock,
   ScriptedAgentRuntime,
-  ScriptedWorkerRunPort,
 } from "@himawari-agent/testing";
 import { describe, expect, it, vi } from "vitest";
 
@@ -65,8 +64,6 @@ function runCommands(suffix: string) {
 async function fixture(
   suffix: string,
   runtime: AgentRuntimePort,
-  workers: ScriptedWorkerRunPort = new ScriptedWorkerRunPort(),
-  resources?: ConstructorParameters<typeof RunCoordinator>[0]["resources"],
   nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"],
   words?: ConstructorParameters<typeof RunCoordinator>[0]["words"],
 ) {
@@ -129,7 +126,6 @@ async function fixture(
     ids: adapters.ids,
   });
   const coordinator = new RunCoordinator({
-    ...(resources ? { resources } : {}),
     ...(nextRound ? { nextRound } : {}),
     ...(words ? { words } : {}),
     clock,
@@ -137,7 +133,6 @@ async function fixture(
     checkpoints: adapters.runCheckpoints,
     context,
     runtime,
-    workers,
     trace,
   });
   const input = {
@@ -187,20 +182,16 @@ async function fixture(
       threadId: thread.id,
       modelRef: "model-primary",
       systemInstructionRef: `payload-system-${suffix}`,
-      capabilityHandleRefs: [] as readonly string[],
       budget: { maxTurns: 3 },
       correlationId: `correlation-${suffix}`,
       dataClassification: "private" as const,
     },
-    workers: [],
-    delegableCapabilityHandleRefs: [] as readonly string[],
-    delegableContextRefs: [] as readonly string[],
     commands: runCommands(suffix),
   };
   return { adapters, coordinator, input, run, runs, trace, context, authority, clock };
 }
 
-describe("Task 13 Run Coordinator and worker orchestration", () => {
+describe("Task 13 Run Coordinator", () => {
   it("persists repeated suspensions and resumes the same Run without restarting the user request", async () => {
     const suffix = "generic-suspension";
     const runId = createRunId(`run-${suffix}`);
@@ -348,7 +339,6 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       checkpoints: setup.adapters.runCheckpoints,
       context: setup.context,
       runtime,
-      workers: new ScriptedWorkerRunPort(),
       trace: setup.trace,
       background: { held: () => [], stop },
     });
@@ -425,7 +415,7 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       const nextRound = vi.fn(async ({ elapsedMs }: { elapsedMs: number }) => ({
         modelContent: `round at ${elapsedMs}`,
       }));
-      const setup = await fixture(suffix, scripted.runtime, undefined, undefined, nextRound);
+      const setup = await fixture(suffix, scripted.runtime, nextRound);
       vi.useFakeTimers();
       try {
         const execution = setup.coordinator.execute({ ...setup.input, roundMs: ROUND_MS });
@@ -484,7 +474,6 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
           checkpoints: setup.adapters.runCheckpoints,
           context: setup.context,
           runtime: scripted.runtime,
-          workers: new ScriptedWorkerRunPort(),
           trace: setup.trace,
           clock: setup.clock,
         });
@@ -525,7 +514,7 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       const runId = createRunId(`run-${suffix}`);
       const scripted = stepping(runId);
       const nextRound = vi.fn(async () => ({ modelContent: "go on" }));
-      const setup = await fixture(suffix, scripted.runtime, undefined, undefined, nextRound);
+      const setup = await fixture(suffix, scripted.runtime, nextRound);
       vi.useFakeTimers();
       try {
         const execution = setup.coordinator
@@ -564,7 +553,7 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       const suffix = "round-check-fails";
       const runId = createRunId(`run-${suffix}`);
       const scripted = stepping(runId);
-      const setup = await fixture(suffix, scripted.runtime, undefined, undefined, async () => {
+      const setup = await fixture(suffix, scripted.runtime, async () => {
         throw new Error("spending could not be read");
       });
       vi.useFakeTimers();
@@ -635,7 +624,6 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       checkpoints: setup.adapters.runCheckpoints,
       context: setup.context,
       runtime,
-      workers: new ScriptedWorkerRunPort(),
       trace: setup.trace,
     });
     expect((await restarted.execute(setup.input)).run.run.status).toBe(
@@ -699,7 +687,7 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
     expect(runtime.observedRequests()).toHaveLength(0);
   });
 
-  it("coordinates context, an explicitly delegated worker, runtime events and terminal Run state", async () => {
+  it("coordinates context, runtime events and terminal Run state", async () => {
     const suffix = "task-13-complete";
     const runId = createRunId(`run-${suffix}`);
     const runtime = new ScriptedAgentRuntime(
@@ -737,70 +725,18 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
         },
       ],
     );
-    const workers = new ScriptedWorkerRunPort([
-      {
-        type: "worker.progress",
-        workerRunId: "worker-ignored",
-        sequence: 1,
-        payloadRef: "payload-worker-progress",
-        occurredAt: T0,
-      },
-      {
-        type: "worker.completed",
-        workerRunId: "worker-ignored",
-        resultRef: "payload-worker-result",
-        costMicros: 100,
-        durationMs: 50,
-        occurredAt: T1,
-      },
-    ]);
-    const setup = await fixture(suffix, runtime, workers);
-    const handleRef = "capability-handle-restaurant";
-    const worker = {
-      workerRunId: "worker-run-restaurant",
-      idempotencyKey: "worker-command-restaurant",
-      ownerId: setup.input.ownerId,
-      agentId: setup.input.agentId,
-      parentRunId: setup.run.id,
-      taskRef: "payload-worker-task",
-      selectedModelRef: "model-worker-fixture",
-      allowedModelRefs: ["model-worker-fixture"],
-      outputSchema: { type: "object" },
-      delegatedContextRefs: [setup.input.context.trigger.payloadRef],
-      capabilityHandleRefs: [handleRef],
-      secretRefs: [] as readonly string[],
-      dataClassification: "private" as const,
-      budget: { maxDurationMs: 1_000, maxCostMicros: 1_000, maxProgressEvents: 2 },
-      deadlineAt: T2,
-    };
+    const setup = await fixture(suffix, runtime);
 
-    const result = await setup.coordinator.execute({
-      ...setup.input,
-      runtime: { ...setup.input.runtime, capabilityHandleRefs: [handleRef] },
-      workers: [{ request: worker }],
-      delegableCapabilityHandleRefs: [handleRef],
-    });
+    const result = await setup.coordinator.execute(setup.input);
 
     expect(result.run.run.status).toBe("completed");
-    expect(result.workerResultRefs).toEqual(["payload-worker-result"]);
     expect(runtime.observedRequests()[0]?.contextEnvelopeRef).toBe(result.checkpoint.contextRef);
-    expect(runtime.observedRequests()[0]?.workerResultRefs).toEqual([
-      { workerRunId: "worker-run-restaurant", resultRef: "payload-worker-result" },
-    ]);
-    expect(workers.observedRequests()[0]).toMatchObject({
-      parentRunId: setup.run.id,
-      capabilityHandleRefs: [handleRef],
-      secretRefs: [],
-    });
     const events = await setup.adapters.trace.readRun(setup.run.id, 0, 30);
     expect(events.map(({ eventType }) => eventType)).toEqual([
       "memory.query",
       "memory.candidates",
       "memory.selection",
       "context.formed",
-      "worker.delegated",
-      "worker.progress",
-      "worker.completed",
       "runtime.model_started",
       "runtime.tool_intent",
       "runtime.tool_result",
@@ -862,114 +798,6 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
     expect(result.checkpoint.lastTraceEventId).toBe(runtimeEvents.at(-1)?.id);
   });
 
-  it("rejects worker authority or context that was not explicitly delegated", async () => {
-    const suffix = "task-13-scope";
-    const runId = createRunId(`run-${suffix}`);
-    const setup = await fixture(
-      suffix,
-      new ScriptedAgentRuntime(
-        () => T0,
-        [
-          {
-            type: "runtime.completed",
-            runId,
-            output: { kind: "assistant-answer", contentRef: "payload-answer" },
-            occurredAt: T1,
-          },
-        ],
-      ),
-      new ScriptedWorkerRunPort(),
-    );
-
-    await expect(
-      setup.coordinator.execute({
-        ...setup.input,
-        workers: [
-          {
-            request: {
-              workerRunId: "worker-run-illegal",
-              idempotencyKey: "worker-command-illegal",
-              ownerId: setup.input.ownerId,
-              agentId: setup.input.agentId,
-              parentRunId: setup.run.id,
-              taskRef: "payload-worker-task-illegal",
-              selectedModelRef: "model-worker-fixture",
-              allowedModelRefs: ["model-worker-fixture"],
-              outputSchema: { type: "object" },
-              delegatedContextRefs: ["payload-not-delegated"],
-              capabilityHandleRefs: ["capability-handle-not-delegated"],
-              secretRefs: [],
-              dataClassification: "private",
-              budget: { maxDurationMs: 1_000, maxCostMicros: 1_000, maxProgressEvents: 1 },
-              deadlineAt: T2,
-            },
-          },
-        ],
-      }),
-    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_AUTHORITATIVE });
-    expect((await setup.runs.readRun(setup.run.id))?.run.status).toBe("running");
-  });
-
-  it("fails the parent Run when a worker exceeds its explicit budget", async () => {
-    const suffix = "task-13-budget";
-    const runId = createRunId(`run-${suffix}`);
-    const workers = new ScriptedWorkerRunPort([
-      {
-        type: "worker.completed",
-        workerRunId: "worker-budget",
-        resultRef: "payload-too-expensive",
-        costMicros: 2_000,
-        durationMs: 50,
-        occurredAt: T1,
-      },
-    ]);
-    const setup = await fixture(
-      suffix,
-      new ScriptedAgentRuntime(
-        () => T0,
-        [
-          {
-            type: "runtime.completed",
-            runId,
-            output: { kind: "assistant-answer", contentRef: "payload-answer" },
-            occurredAt: T2,
-          },
-        ],
-      ),
-      workers,
-    );
-    const result = await setup.coordinator.execute({
-      ...setup.input,
-      workers: [
-        {
-          request: {
-            workerRunId: "worker-budget",
-            idempotencyKey: "worker-command-budget",
-            ownerId: setup.input.ownerId,
-            agentId: setup.input.agentId,
-            parentRunId: setup.run.id,
-            taskRef: "payload-worker-budget",
-            selectedModelRef: "model-worker-fixture",
-            allowedModelRefs: ["model-worker-fixture"],
-            outputSchema: { type: "object" },
-            delegatedContextRefs: [setup.input.context.trigger.payloadRef],
-            capabilityHandleRefs: [],
-            secretRefs: [],
-            dataClassification: "private",
-            budget: { maxDurationMs: 1_000, maxCostMicros: 1_000, maxProgressEvents: 1 },
-            deadlineAt: T2,
-          },
-        },
-      ],
-    });
-
-    expect(result.run.run.status).toBe("failed");
-    expect(result.checkpoint.terminalStatus).toBe("failed");
-    expect(
-      (await setup.adapters.trace.readRun(setup.run.id, 0, 20)).map(({ eventType }) => eventType),
-    ).toContain("worker.failed");
-  });
-
   it("resumes after a crash without repeating an external tool action", async () => {
     const suffix = "task-13-resume";
     const runId = createRunId(`run-${suffix}`);
@@ -977,7 +805,6 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       descriptors: [
         {
           capabilityRef: "restaurant-booking",
-          capabilityHandleRef: "capability-handle-booking",
           name: "restaurant_booking",
           description: "Book a restaurant",
           parameters: { type: "object" },
@@ -996,7 +823,6 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       runId,
       toolCallId: "tool-call-stable-01",
       capabilityRef: "restaurant-booking",
-      capabilityHandleRef: "capability-handle-booking",
       arguments: { restaurant: "Himawari" },
       dataClassification: "private",
     };
@@ -1037,7 +863,6 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       checkpoints: setup.adapters.runCheckpoints,
       context: setup.context,
       runtime: crashingRuntime,
-      workers: new ScriptedWorkerRunPort(),
       trace: setup.trace,
     });
     const result = await restarted.execute(setup.input);
@@ -1099,26 +924,6 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
   });
 });
 
-it.each([true, false])("checks resource release before completing a Run: %s", async (released) => {
-  const suffix = `resources-${released}`;
-  const runtime: AgentRuntimePort = {
-    async *run() {
-      yield {
-        type: "runtime.completed",
-        runId: createRunId(`run-${suffix}`),
-        output: { kind: "assistant-answer", contentRef: "answer" },
-        occurredAt: T0,
-      };
-    },
-    cancel: async () => {},
-  };
-  const stopRun = vi.fn(async () => ({ released }));
-  const f = await fixture(suffix, runtime, undefined, { stopRun });
-  const result = await f.coordinator.execute(f.input);
-  expect(stopRun).toHaveBeenCalledWith(f.input.runId, "run_finished");
-  expect(result.run.run.status).toBe(released ? "completed" : "reconciling_external_result");
-});
-
 describe("[I-261223-74o2] a Run that ends without an answer keeps what it already said", () => {
   const endingWords = () => ({
     stopped: vi.fn(async () => "words-when-stopped"),
@@ -1145,8 +950,6 @@ describe("[I-261223-74o2] a Run that ends without an answer keeps what it alread
           async cancel() {},
         },
         undefined,
-        undefined,
-        undefined,
         words,
       );
       const { transition } = keptOn(f);
@@ -1165,8 +968,6 @@ describe("[I-261223-74o2] a Run that ends without an answer keeps what it alread
     const f = await fixture(
       "ending-words-stopped",
       { run: vi.fn(async function* () {}), cancel: vi.fn(async () => {}) },
-      undefined,
-      undefined,
       undefined,
       words,
     );
@@ -1199,8 +1000,6 @@ describe("[I-261223-74o2] a Run that ends without an answer keeps what it alread
         async cancel() {},
       },
       undefined,
-      undefined,
-      undefined,
       words,
     );
     expect((await done.coordinator.execute(done.input)).run.run.status).toBe("completed");
@@ -1223,18 +1022,15 @@ describe("[I-261223-74o2] a Run that ends without an answer keeps what it alread
         async cancel() {},
       },
       undefined,
-      undefined,
-      undefined,
       unreadable,
     );
     expect((await broken.coordinator.execute(broken.input)).run.run.status).toBe("failed");
   });
 });
 
-it("rechecks cleanup when a cancelled Run receives another stop without restarting it", async () => {
+it("answers another stop of a cancelled Run without restarting it or cancelling it twice", async () => {
   const runtime = { run: vi.fn(async function* () {}), cancel: vi.fn(async () => {}) };
-  const stopRun = vi.fn(async () => ({ released: false }));
-  const f = await fixture("cancel-cleanup-retry", runtime, undefined, { stopRun });
+  const f = await fixture("cancel-cleanup-retry", runtime);
   const command = {
     ownerId: f.input.ownerId,
     agentId: f.input.agentId,
@@ -1244,16 +1040,14 @@ it("rechecks cleanup when a cancelled Run receives another stop without restarti
     reasonCode: "OWNER_REQUESTED",
   };
   await f.coordinator.cancel(command);
-  stopRun.mockResolvedValue({ released: true });
   const repeated = await f.coordinator.cancel(command);
   expect(repeated.run.status).toBe("cancelled");
-  expect(stopRun).toHaveBeenCalledTimes(2);
   expect(runtime.cancel).toHaveBeenCalledTimes(1);
   expect(runtime.run).not.toHaveBeenCalled();
 });
 
 it.each(["reject", "throw"] as const)(
-  "still stops resources when runtime cancellation fails via %s",
+  "cancels the Run even when runtime cancellation fails via %s",
   async (failure) => {
     const error = new Error("runtime stop unavailable");
     const runtime = {
@@ -1263,8 +1057,7 @@ it.each(["reject", "throw"] as const)(
         return Promise.reject(error);
       }),
     };
-    const stopRun = vi.fn(async () => ({ released: false }));
-    const f = await fixture(`cancel-independent-${failure}`, runtime, undefined, { stopRun });
+    const f = await fixture(`cancel-independent-${failure}`, runtime);
     const result = await f.coordinator
       .cancel({
         ownerId: f.input.ownerId,
@@ -1275,7 +1068,6 @@ it.each(["reject", "throw"] as const)(
         reasonCode: "OWNER_REQUESTED",
       })
       .catch((error: unknown) => error);
-    expect(stopRun).toHaveBeenCalledWith(f.input.runId, "run_cancelled");
     expect(result).toBeInstanceOf(AggregateError);
     expect((result as AggregateError).errors).toEqual([error]);
     expect((await f.runs.readRun(f.input.runId))?.run.status).toBe("cancelled");
@@ -1283,14 +1075,13 @@ it.each(["reject", "throw"] as const)(
   },
 );
 
-it("starts resource stopping while runtime cancellation is still pending", async () => {
+it("marks the Run cancelled while runtime cancellation is still pending", async () => {
   let release!: () => void;
   const pending = new Promise<void>((resolve) => {
     release = resolve;
   });
   const runtime = { run: vi.fn(async function* () {}), cancel: vi.fn(() => pending) };
-  const stopRun = vi.fn(async () => ({ released: false }));
-  const f = await fixture("cancel-independent-pending", runtime, undefined, { stopRun });
+  const f = await fixture("cancel-independent-pending", runtime);
   const result = f.coordinator.cancel({
     ownerId: f.input.ownerId,
     agentId: f.input.agentId,
@@ -1300,106 +1091,15 @@ it("starts resource stopping while runtime cancellation is still pending", async
     reasonCode: "OWNER_REQUESTED",
   });
   try {
-    await vi.waitFor(() => expect(stopRun).toHaveBeenCalledWith(f.input.runId, "run_cancelled"));
-    expect((await f.runs.readRun(f.input.runId))?.run.status).toBe("cancelled");
+    await vi.waitFor(async () =>
+      expect((await f.runs.readRun(f.input.runId))?.run.status).toBe("cancelled"),
+    );
   } finally {
     release();
     await result;
   }
   expect(runtime.run).not.toHaveBeenCalled();
 });
-
-it.each([false, true])(
-  "still cancels the active Worker when resource stopping fails, retry=%s",
-  async (retry) => {
-    let ready!: () => void;
-    let release!: () => void;
-    const started = new Promise<void>((resolve) => {
-      ready = resolve;
-    });
-    const pending = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const workers = new ScriptedWorkerRunPort();
-    vi.spyOn(workers, "run").mockImplementation(async function* (request) {
-      ready();
-      await pending;
-      yield {
-        type: "worker.cancelled",
-        workerRunId: request.workerRunId,
-        reasonCode: "OWNER_REQUESTED",
-        occurredAt: T1,
-      };
-    });
-    const workerError = new Error("worker stop unavailable");
-    const cancelWorker = vi.spyOn(workers, "cancel").mockImplementation(async () => {
-      if (retry) throw workerError;
-      release();
-    });
-    const runtime = { run: vi.fn(async function* () {}), cancel: vi.fn(async () => {}) };
-    const error = new Error("resource stop unavailable");
-    const stopRun = vi.fn(async (): Promise<{ released: boolean }> => {
-      throw error;
-    });
-    const f = await fixture("cancel-independent-worker", runtime, workers, { stopRun });
-    const request = {
-      workerRunId: "independent-worker",
-      idempotencyKey: "independent-worker-command",
-      ownerId: f.input.ownerId,
-      agentId: f.input.agentId,
-      parentRunId: f.run.id,
-      taskRef: "worker-task",
-      selectedModelRef: "model-worker-fixture",
-      allowedModelRefs: ["model-worker-fixture"],
-      outputSchema: { type: "object" },
-      delegatedContextRefs: [f.input.context.trigger.payloadRef],
-      capabilityHandleRefs: [],
-      secretRefs: [],
-      dataClassification: "private" as const,
-      budget: { maxDurationMs: 1000, maxCostMicros: 1000, maxProgressEvents: 2 },
-      deadlineAt: T2,
-    };
-    const execution = f.coordinator
-      .execute({ ...f.input, workers: [{ request }] })
-      .catch((error: unknown) => error);
-    try {
-      await started;
-      const result = await f.coordinator
-        .cancel({
-          ownerId: f.input.ownerId,
-          agentId: f.input.agentId,
-          runId: f.input.runId,
-          authority: f.authority,
-          command: f.input.commands.cancelled,
-          reasonCode: "OWNER_REQUESTED",
-        })
-        .catch((error: unknown) => error);
-      expect(cancelWorker).toHaveBeenCalledWith(request.workerRunId, "OWNER_REQUESTED");
-      expect(result).toBeInstanceOf(AggregateError);
-      expect((result as AggregateError).errors).toEqual(retry ? [error, workerError] : [error]);
-      expect((await f.runs.readRun(f.input.runId))?.run.status).toBe("cancelled");
-      if (retry) {
-        stopRun.mockImplementation(async () => ({ released: true }));
-        cancelWorker.mockImplementation(async () => {
-          release();
-        });
-        await f.coordinator.cancel({
-          ownerId: f.input.ownerId,
-          agentId: f.input.agentId,
-          runId: f.input.runId,
-          authority: f.authority,
-          command: f.input.commands.cancelled,
-          reasonCode: "OWNER_REQUESTED",
-        });
-        expect(cancelWorker).toHaveBeenCalledTimes(2);
-      }
-    } finally {
-      release();
-      await execution;
-    }
-    expect(runtime.run).not.toHaveBeenCalled();
-  },
-);
 
 it("retries a failed cancellation of a still-active runtime on a repeated Stop", async () => {
   const suffix = "cancel-runtime-retry";
@@ -1426,8 +1126,7 @@ it("retries a failed cancellation of a still-active runtime on a repeated Stop",
       throw new Error("runtime stop unavailable");
     }),
   };
-  const stopRun = vi.fn(async () => ({ released: false }));
-  const f = await fixture(suffix, runtime, undefined, { stopRun });
+  const f = await fixture(suffix, runtime);
   const command = {
     ownerId: f.input.ownerId,
     agentId: f.input.agentId,
@@ -1451,109 +1150,52 @@ it("retries a failed cancellation of a still-active runtime on a repeated Stop",
   }
 });
 
-it("records synchronous resource stop failures during execution interruption", async () => {
-  let ready!: () => void;
+it("bounds a pending runtime cancellation without pretending cleanup finished", async () => {
   let release!: () => void;
-  const started = new Promise<void>((resolve) => {
-    ready = resolve;
-  });
   const pending = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const runtime: AgentRuntimePort = {
-    async *run(request) {
-      ready();
-      await pending;
-      yield {
-        type: "runtime.cancelled",
-        runId: request.runId,
-        reasonCode: "AUTHORITY_LOST",
-        occurredAt: T1,
-      };
-    },
-    cancel: vi.fn(async () => {
-      release();
-    }),
+  const runtime = {
+    run: vi.fn(async function* () {}),
+    cancel: vi.fn(() => pending),
   };
-  const error = new Error("resource stop unavailable");
-  const stopRun = vi.fn(() => {
-    throw error;
-  });
-  const f = await fixture("interrupt-independent-resource", runtime, undefined, { stopRun });
-  const execution = f.coordinator.execute(f.input);
-  const ended = expect(execution).rejects.toMatchObject({ reasonCode: "AUTHORITY_LOST" });
-  try {
-    await started;
-    const result = await f.coordinator.interruptExecution({
+  const f = await fixture("cancel-timeout-runtime", runtime);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let settled = false;
+  const result = f.coordinator
+    .cancel({
+      ownerId: f.input.ownerId,
+      agentId: f.input.agentId,
       runId: f.input.runId,
-      executionLeaseId: f.input.executionLease.executionLeaseId,
-      reasonCode: "AUTHORITY_LOST",
-    });
-    expect(result).toMatchObject({
-      runtimeCancellationAttempted: true,
-      failures: [{ target: "resource", error }],
-    });
+      authority: f.authority,
+      command: f.input.commands.cancelled,
+      reasonCode: "OWNER_REQUESTED",
+    })
+    .then(
+      (value) => {
+        settled = true;
+        return value;
+      },
+      (error) => {
+        settled = true;
+        return error;
+      },
+    );
+  try {
+    await vi.advanceTimersByTimeAsync(0);
     expect(runtime.cancel).toHaveBeenCalledOnce();
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(settled).toBe(true);
+    expect(await result).toMatchObject({ errors: [new Error("RUN_CLEANUP_TIMEOUT")] });
+    expect((await f.runs.readRun(f.input.runId))?.run.status).toBe("cancelled");
+    expect(runtime.run).not.toHaveBeenCalled();
   } finally {
     release();
-    await ended;
+    await result;
+    vi.useRealTimers();
   }
 });
-
-it.each(["runtime", "resource"] as const)(
-  "bounds a pending %s cancellation without pretending cleanup finished",
-  async (target) => {
-    let release!: () => void;
-    const pending = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const runtime = {
-      run: vi.fn(async function* () {}),
-      cancel: vi.fn(() => (target === "runtime" ? pending : Promise.resolve())),
-    };
-    const stopRun = vi.fn(async () => {
-      if (target === "resource") await pending;
-      return { released: false };
-    });
-    const f = await fixture(`cancel-timeout-${target}`, runtime, undefined, { stopRun });
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    let settled = false;
-    const result = f.coordinator
-      .cancel({
-        ownerId: f.input.ownerId,
-        agentId: f.input.agentId,
-        runId: f.input.runId,
-        authority: f.authority,
-        command: f.input.commands.cancelled,
-        reasonCode: "OWNER_REQUESTED",
-      })
-      .then(
-        (value) => {
-          settled = true;
-          return value;
-        },
-        (error) => {
-          settled = true;
-          return error;
-        },
-      );
-    try {
-      await vi.advanceTimersByTimeAsync(0);
-      expect(runtime.cancel).toHaveBeenCalledOnce();
-      expect(stopRun).toHaveBeenCalledOnce();
-      expect(settled).toBe(false);
-      await vi.advanceTimersByTimeAsync(30_001);
-      expect(settled).toBe(true);
-      expect(await result).toMatchObject({ errors: [new Error("RUN_CLEANUP_TIMEOUT")] });
-      expect((await f.runs.readRun(f.input.runId))?.run.status).toBe("cancelled");
-      expect(runtime.run).not.toHaveBeenCalled();
-    } finally {
-      release();
-      await result;
-      vi.useRealTimers();
-    }
-  },
-);
 
 it("bounds execution interruption when the runtime stop never responds", async () => {
   let ready!: () => void, release!: () => void, finishStop!: () => void;
@@ -1579,8 +1221,7 @@ it("bounds execution interruption when the runtime stop never responds", async (
     },
     cancel: vi.fn(() => stopped),
   };
-  const stopRun = vi.fn(async () => ({ released: false }));
-  const f = await fixture("interrupt-runtime-timeout", runtime, undefined, { stopRun });
+  const f = await fixture("interrupt-runtime-timeout", runtime);
   const execution = f.coordinator.execute(f.input);
   const ended = expect(execution).rejects.toMatchObject({ reasonCode: "AUTHORITY_LOST" });
   await started;
@@ -1598,7 +1239,6 @@ it("bounds execution interruption when the runtime stop never responds", async (
     });
   try {
     await vi.advanceTimersByTimeAsync(0);
-    expect(stopRun).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(30_001);
     expect(settled).toBe(true);
     expect(await result).toMatchObject({
@@ -1613,71 +1253,7 @@ it("bounds execution interruption when the runtime stop never responds", async (
   }
 });
 
-it.each(["pending", "rejected"] as const)(
-  "preserves completed output and enters reconciliation when resource cleanup is %s",
-  async (failure) => {
-    let release!: () => void;
-    const pending = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const runtime = {
-      run: vi.fn(async function* (request: RuntimeRequest) {
-        yield {
-          type: "runtime.completed" as const,
-          runId: request.runId,
-          output: { kind: "assistant-answer" as const, contentRef: "completed-answer" },
-          occurredAt: T1,
-        };
-      }),
-      cancel: vi.fn(async () => {}),
-    };
-    const stopRun = vi.fn(async () => {
-      if (failure === "rejected") throw new Error("resource transport unavailable");
-      await pending;
-      return { released: false };
-    });
-    const f = await fixture(`completion-cleanup-${failure}`, runtime, undefined, { stopRun });
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    let settled = false;
-    const result = f.coordinator.execute(f.input).then(
-      (value) => {
-        settled = true;
-        return value;
-      },
-      (error) => {
-        settled = true;
-        return error;
-      },
-    );
-    try {
-      await vi.advanceTimersByTimeAsync(0);
-      expect(stopRun).toHaveBeenCalledOnce();
-      await vi.advanceTimersByTimeAsync(30_001);
-      expect(settled).toBe(true);
-      expect(await result).toMatchObject({
-        run: { run: { status: "reconciling_external_result" } },
-        checkpoint: {
-          diagnosticCode: "RUN_RESOURCE_CLEANUP_UNCONFIRMED",
-          output: { contentRef: "completed-answer" },
-        },
-      });
-      expect(
-        (await f.adapters.trace.readRun(f.run.id, 0, 30)).map(({ eventType }) => eventType),
-      ).toContain("runtime.resource_cleanup_unconfirmed");
-      release();
-      await vi.advanceTimersByTimeAsync(0);
-      const resumed = await f.coordinator.execute(f.input);
-      expect(resumed.run.run.status).toBe("reconciling_external_result");
-      expect(runtime.run).toHaveBeenCalledOnce();
-    } finally {
-      release();
-      await result;
-      vi.useRealTimers();
-    }
-  },
-);
-
-it("delivers the stored completion after resource cleanup without rerunning expired work", async () => {
+it("delivers the stored completion after a crash before delivery without rerunning expired work", async () => {
   const runtime = {
     run: vi.fn(async function* (request: RuntimeRequest) {
       yield {
@@ -1689,12 +1265,12 @@ it("delivers the stored completion after resource cleanup without rerunning expi
     }),
     cancel: vi.fn(async () => {}),
   };
-  const stopRun = vi.fn(async () => ({ released: false }));
-  const f = await fixture("recover-completed", runtime, undefined, { stopRun });
+  const f = await fixture("recover-completed", runtime);
   const input = { ...f.input, executionDeadlineAt: T1 };
-  expect((await f.coordinator.execute(input)).run.run.status).toBe("reconciling_external_result");
+  vi.spyOn(f.runs, "completeRun").mockRejectedValueOnce(new Error("crash before delivery"));
+  await expect(f.coordinator.execute(input)).rejects.toThrow("crash before delivery");
+  expect((await f.runs.readRun(f.run.id))?.run.status).toBe("running");
   f.clock.set(T2);
-  stopRun.mockResolvedValue({ released: true });
   const recovered = await f.coordinator.recoverCompleted(input);
   expect(recovered.run.run.status).toBe("completed");
   expect(recovered.checkpoint.output).toEqual({
@@ -1703,7 +1279,6 @@ it("delivers the stored completion after resource cleanup without rerunning expi
   });
   expect((await f.coordinator.recoverCompleted(input)).run.run.status).toBe("completed");
   expect(runtime.run).toHaveBeenCalledOnce();
-  expect(stopRun).toHaveBeenCalledOnce();
 });
 
 it.each(["missing-output", "unknown-result", "failed-runtime"] as const)(
@@ -1720,10 +1295,9 @@ it.each(["missing-output", "unknown-result", "failed-runtime"] as const)(
       }),
       cancel: vi.fn(async () => {}),
     };
-    const f = await fixture(`recovery-${failure}`, runtime, undefined, {
-      stopRun: async () => ({ released: false }),
-    });
-    await f.coordinator.execute(f.input);
+    const f = await fixture(`recovery-${failure}`, runtime);
+    vi.spyOn(f.runs, "completeRun").mockRejectedValueOnce(new Error("crash before delivery"));
+    await expect(f.coordinator.execute(f.input)).rejects.toThrow("crash before delivery");
     const current = await f.adapters.runCheckpoints.read(f.run.id);
     if (!current) throw new Error("missing checkpoint");
     await f.adapters.runCheckpoints.compareAndSet({
@@ -1732,14 +1306,19 @@ it.each(["missing-output", "unknown-result", "failed-runtime"] as const)(
       checkpoint: {
         ...current.checkpoint,
         ...(failure === "missing-output" ? { output: null } : {}),
-        ...(failure === "unknown-result" ? { diagnosticCode: "RUNTIME_RESULT_UNKNOWN" } : {}),
+        ...(failure === "unknown-result"
+          ? {
+              phase: "reconciling_external_result" as const,
+              diagnosticCode: "RUNTIME_RESULT_UNKNOWN",
+            }
+          : {}),
         ...(failure === "failed-runtime" ? { terminalStatus: "failed" as const } : {}),
       },
     });
     await expect(f.coordinator.recoverCompleted(f.input)).rejects.toThrow(
       "RUN_COMPLETION_RECOVERY_NOT_ELIGIBLE",
     );
-    expect((await f.runs.readRun(f.run.id))?.run.status).toBe("reconciling_external_result");
+    expect((await f.runs.readRun(f.run.id))?.run.status).toBe("running");
     expect(runtime.run).toHaveBeenCalledOnce();
   },
 );
@@ -1955,7 +1534,6 @@ describe("[ADR-0351] a stopping service hands its Runs over at a step boundary",
       checkpoints: setup.adapters.runCheckpoints,
       context: setup.context,
       runtime: scripted.runtime,
-      workers: new ScriptedWorkerRunPort(),
       trace: setup.trace,
     });
     const resumed = await nextService.execute(setup.input);
@@ -1995,7 +1573,6 @@ describe("[ADR-0351] a stopping service hands its Runs over at a step boundary",
       checkpoints: setup.adapters.runCheckpoints,
       context: setup.context,
       runtime: scripted.runtime,
-      workers: new ScriptedWorkerRunPort(),
       trace: setup.trace,
     });
     const result = await nextService.execute(setup.input);

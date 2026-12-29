@@ -124,6 +124,10 @@ export interface PayloadStorePort {
   delete(ref: PayloadRef): Promise<boolean>;
 }
 
+export interface PayloadBatchPort {
+  getMany(refs: readonly PayloadRef[]): Promise<readonly (PayloadRecord | undefined)[]>;
+}
+
 export interface AuditRecord {
   readonly id: string;
   readonly ownerId: OwnerId;
@@ -167,10 +171,4 @@ export interface SessionDeletionStatePort {
   create(record: SessionDeletionRecord): Promise<SessionDeletionRecord>;
   get(deletionId: string): Promise<SessionDeletionRecord | undefined>;
   save(record: SessionDeletionRecord, expectedRevision: number): Promise<SessionDeletionRecord>;
-}
-
-export interface SessionDeletionTargetPort {
-  readonly target: DeletionTarget;
-  deleteSession(sessionId: SessionId): Promise<void>;
-  verifySessionDeleted(sessionId: SessionId): Promise<boolean>;
 }

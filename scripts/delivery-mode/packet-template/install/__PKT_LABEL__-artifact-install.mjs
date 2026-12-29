@@ -106,15 +106,15 @@ const manifestText = readFileSync(path.join(uiVerified, "artifact-record.json"),
 const { assertArtifactRecord } = await import(pathToFileURL(path.join(checkout, "scripts/ci/verify-artifact.mjs")));
 const manifest = assertArtifactRecord(JSON.parse(manifestText));
 const installationFiles = manifest.files.filter((item) => item.path.startsWith("runtime/")).map((item) => ({ ...item, path: `lib/himawari-agent/${item.path.slice(8)}` }));
-for (const command of ["himawari", "himawari-agent-service", "himawari-execution-worker"]) {
+for (const command of ["himawari", "himawari-agent-service"]) {
   const filename = path.join(prefix, "bin", command), info = lstatSync(filename), bytes = readFileSync(filename);
   fail(info.isFile() && !info.isSymbolicLink() && (info.mode & 0o777) === 0o755, `P5_WRAPPER_UNSAFE:${command}`);
   installationFiles.push({ path: `bin/${command}`, sha256: hash(bytes), bytes: bytes.length, mode: 0o755 });
 }
 installationFiles.sort((a, b) => a.path.localeCompare(b.path));
 const runtime = path.join(prefix, "lib/himawari-agent");
-const { digestSandboxRuntime } = await import(pathToFileURL(path.join(runtime, "node_modules/@himawari-agent/platform-node/dist/capabilities/sandbox-host-verifier.js")));
-const digest = await digestSandboxRuntime(prefix), expectedDigest = hash(JSON.stringify(installationFiles));
+const { collectArtifactFiles, contentDigest } = await import(pathToFileURL(path.join(checkout, "scripts/ci/artifact-files.mjs")));
+const digest = contentDigest(await collectArtifactFiles(prefix)), expectedDigest = hash(JSON.stringify(installationFiles));
 fail(digest === expectedDigest, "P5_INSTALLED_CHECKER_MISMATCH");
 writeFileSync(path.join(evidence, "installed-checker.json"), JSON.stringify({ passed: true, installedRuntime: realpathSync(runtime), prefix, digest, expectedDigest, files: installationFiles.length, checkedAt: new Date().toISOString() }, null, 2) + "\n", { mode: 0o600, flag: "wx" });
 const prefixInfo = lstatSync(prefix);

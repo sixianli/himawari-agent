@@ -93,7 +93,6 @@ function invocation(): RuntimeToolInvocation {
     runId: "run-canary",
     toolCallId: "call-1",
     capabilityRef: "vault.list",
-    capabilityHandleRef: null,
     arguments: {},
   } as unknown as RuntimeToolInvocation;
 }

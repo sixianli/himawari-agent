@@ -333,6 +333,7 @@ describe("subthreads opened by the main conversation", () => {
       account: async (runId) => ({ steps: stepsTaken.get(runId) ?? [] }),
       reminders: async () => reminders,
       commands: () => [],
+      recoveries: async () => [],
     });
     const inboxStore = repository.inbox();
     const inbox = new ProductionInbox({
@@ -507,7 +508,6 @@ describe("subthreads opened by the main conversation", () => {
         capabilityRef: tool.startsWith("plan_item_")
           ? `owner.plan.${tool}`
           : `owner.subthread.${tool}`,
-        capabilityHandleRef: null,
         arguments: args,
         dataClassification: "private",
       } as never;
@@ -1247,7 +1247,6 @@ describe("subthreads opened by the main conversation", () => {
       runId: "run:owner-ticket",
       toolCallId: "call-ticket",
       capabilityRef: "owner.review",
-      capabilityHandleRef: null,
       arguments: {
         at: "2026-11-28T08:00:00+09:00",
         about: "火车票开售，提醒用户去抢",
@@ -1258,7 +1257,6 @@ describe("subthreads opened by the main conversation", () => {
       runId: "run:owner-ticket",
       toolCallId: "call-whole",
       capabilityRef: "owner.review",
-      capabilityHandleRef: null,
       arguments: { at: "2026-11-29T08:00:00+09:00", basis: "周末前整体看一遍" },
     } as never);
     const control = new ProductionTimerControl({
@@ -2024,6 +2022,37 @@ describe("subthreads opened by the main conversation", () => {
     expect(f.cancelFailures).toEqual([]);
     expect(status()).toBe("cancelled");
     await working.handled.catch(() => undefined);
+  });
+
+  it("[ADR-0320] stopping the main conversation's own answer leaves its subthread working", async () => {
+    const f = await fixture();
+    const { subthread, runId } = await f.open();
+    const working = await f.deliverOne();
+    expect(working.threadId).toBe(subthread);
+    const statusOf = (id: string) =>
+      f.query<{ status: string }>("SELECT status FROM runs WHERE id = ?", id)[0]?.status;
+    const before = statusOf(working.runId);
+    expect(["completed", "failed", "cancelled"]).not.toContain(before);
+    const lifecycle = f.repository.runLifecycle(OWNER_ID, AGENT_ID, authority);
+    const answering = await lifecycle.readRun(createRunId(runId));
+    const { payloadRef } = f.query<{ payloadRef: string }>(
+      "SELECT content_ref AS payloadRef FROM thread_messages WHERE run_id = ? LIMIT 1",
+      runId,
+    )[0] ?? { payloadRef: "" };
+    await lifecycle.cancelRun({
+      ...scope,
+      runId: createRunId(runId),
+      authority: { leaseId: LEASE_ID, fencingToken: 1 },
+      expectedRevision: answering?.revision ?? 0,
+      idempotencyKey: createIdempotencyKey("owner-stops-the-answer"),
+      commandFingerprint: "owner-stops-the-answer",
+      payloadRef: payloadRef as never,
+    });
+    expect(statusOf(runId)).toBe("cancelled");
+    expect(statusOf(working.runId)).toBe(before);
+    expect(f.query("SELECT status FROM subthreads")).toEqual([{ status: "open" }]);
+    expect(f.cancelled).toEqual([]);
+    await f.settle(working);
   });
 
   it("forwards new words to the subthread and stops it so nothing more is delivered", async () => {
@@ -3277,7 +3306,7 @@ describe("subthreads opened by the main conversation", () => {
     await handOvers.answered(clearing("card:stuck", "stuck.example"));
     expect(cleared).toEqual(["shop.example"]);
     const [shop, stuck] = await Promise.all(queued().map(({ summary_ref }) => f.text(summary_ref)));
-    expect(shop).toContain("已经把公开浏览器里这个网站留着的东西清掉了");
+    expect(shop).toContain("已经把浏览器里这个网站留着的东西清掉了");
     expect(stuck).toContain("这次没清成");
   });
 

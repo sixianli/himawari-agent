@@ -10,13 +10,15 @@ on:
       - test/qualification/project-computer-qualification.ts
       - apps/agent-service/src/production-project-model-relay.ts
       - test/qualification/vitest.user-computer.config.ts
+      - apps/agent-service/src/computer-commands.ts
       - apps/agent-service/src/production-computer-tools.ts
       - apps/agent-service/src/production-computer-place-script.ts
+      - apps/agent-service/src/production-coding-workflow.ts
       - apps/agent-service/src/production-chat-files.ts
       - apps/agent-service/src/skills/**
       - scripts/operations/computers/install-computers.sh
       - apps/agent-service/src/production-browser-tools.ts
-      - apps/agent-service/src/capability-programs/container-pi-main.ts
+      - apps/agent-service/src/capability-programs/**
       - packages/platform-node/src/files/sandboxed-coding-operations.ts
       - packages/execution-contracts/src/pi-container-runner-v1.ts
       - scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs
@@ -32,13 +34,15 @@ on:
       - test/qualification/project-computer-qualification.ts
       - apps/agent-service/src/production-project-model-relay.ts
       - test/qualification/vitest.user-computer.config.ts
+      - apps/agent-service/src/computer-commands.ts
       - apps/agent-service/src/production-computer-tools.ts
       - apps/agent-service/src/production-computer-place-script.ts
+      - apps/agent-service/src/production-coding-workflow.ts
       - apps/agent-service/src/production-chat-files.ts
       - apps/agent-service/src/skills/**
       - scripts/operations/computers/install-computers.sh
       - apps/agent-service/src/production-browser-tools.ts
-      - apps/agent-service/src/capability-programs/container-pi-main.ts
+      - apps/agent-service/src/capability-programs/**
       - packages/platform-node/src/files/sandboxed-coding-operations.ts
       - packages/execution-contracts/src/pi-container-runner-v1.ts
       - scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs
@@ -52,6 +56,9 @@ concurrency:
 defaults:
   run:
     shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
 jobs:
   qualify:
     name: user-computer/qualify
@@ -78,12 +85,15 @@ jobs:
           sudo systemctl reload docker
           docker info --format '{{json .Runtimes}}' | grep -q runsc
           runsc --version
-      - name: 构建电脑镜像（arm64）
+      - name: 同时构建电脑镜像（arm64）和打包 Himawari 程序目录
         run: |
+          (npm ci --no-audit --no-fund && npm run build:node) &
+          packaging=$!
           docker build --pull=false --target computer -t himawari-computer:ci packages/runtime-sandbox/computer-image
           echo "HIMAWARI_COMPUTER_IMAGE_ID=$(docker image inspect --format '{{.Id}}' himawari-computer:ci)" >> "$GITHUB_ENV"
           docker build --pull=false --target project -t himawari-project-computer:ci packages/runtime-sandbox/computer-image
           echo "HIMAWARI_PROJECT_COMPUTER_IMAGE_ID=$(docker image inspect --format '{{.Id}}' himawari-project-computer:ci)" >> "$GITHUB_ENV"
+          wait "$packaging"
       - name: 在 gVisor 里检查镜像里的工具
         run: |
           docker run --rm --runtime=runsc --network none "$HIMAWARI_COMPUTER_IMAGE_ID" sh -c '
@@ -108,10 +118,6 @@ jobs:
             docker run --rm --runtime=runsc --network none -v "$PWD/$(dirname "$selftest"):/opt/himawari/skill:ro" "$HIMAWARI_COMPUTER_IMAGE_ID" sh /opt/himawari/skill/selftest.sh
           done
           test "$found" -gt 0
-      - name: 安装依赖并打包 Himawari 程序目录
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build:node
       - name: 真实 Docker + gVisor 跑每人一台电脑的资格测试
         run: |
           sudo -E env "PATH=$PATH" \

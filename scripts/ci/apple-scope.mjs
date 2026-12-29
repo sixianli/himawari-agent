@@ -18,7 +18,6 @@ const APPLE_CLIENT = [
 ];
 
 export const PULL_REQUEST_CHECK = "apple/iphone";
-export const AUDIT_BUILD_CHECK = "apple/iphone-accessibility-build";
 
 export const APPLE_ROOT = "clients/apple/";
 const WORKFLOWS = ".github/workflows/";
@@ -262,25 +261,6 @@ export async function pullRequestFiles({
   }
 }
 
-export async function sinceAuditBase({
-  repo = process.env.GITHUB_REPOSITORY,
-  runId = process.env.GITHUB_RUN_ID,
-  find = findLastRanBase,
-} = {}) {
-  try {
-    return await find({
-      repo,
-      workflow: "apple.yml",
-      job: AUDIT_BUILD_CHECK,
-      runId,
-      getJson,
-      getPages,
-    });
-  } catch {
-    return null;
-  }
-}
-
 export async function sinceReleaseBase({
   repo = process.env.GITHUB_REPOSITORY,
   runId = process.env.GITHUB_RUN_ID,
@@ -424,7 +404,6 @@ export async function startedOnTimeTonight({
 }
 
 const nightly = {
-  "--since-audit": { base: sinceAuditBase, workflow: "apple.yml" },
   "--since-release": { base: sinceReleaseBase, workflow: "mac-release.yml" },
 };
 const counted = (files) => (files === null ? "unknown" : files.length);

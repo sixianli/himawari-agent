@@ -24,16 +24,12 @@ interface SecurityRecoveryMatrix {
 
 const REQUIRED_CASE_IDS = [
   "authorization_store_outage",
-  "manifest_tamper",
-  "signature_failure",
-  "source_permission_expansion",
-  "stale_handle",
+  "stale_authority",
   "grant_budget_race",
   "worker_crash",
   "unknown_result",
   "pi_tool_allowlist",
-  "worker_registry_revalidation",
-  "program_mcp_isolation",
+  "computer_isolation",
   "secret_exclusion",
   "trace_causality",
 ] as const;

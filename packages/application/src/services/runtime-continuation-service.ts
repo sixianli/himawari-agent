@@ -50,15 +50,12 @@ const RESUME_MUST_MATCH: Readonly<Record<ContinuationField, boolean>> = {
   thinkingLevel: true,
   systemInstructionRef: true,
   contextEnvelopeRef: true,
-  workerResultRefs: true,
-  capabilityHandleRefs: true,
   budget: true,
   correlationId: true,
   dataClassification: true,
   historyFallback: false,
   modelCallsBefore: false,
   continuationRef: false,
-  knownToolResult: false,
   executionDeadlineAt: false,
   stepLimitMs: false,
 };
@@ -176,7 +173,6 @@ export class RuntimeContinuationService implements RuntimeContinuationPort {
   private scope(request: RuntimeRequest) {
     const {
       continuationRef: _continuation,
-      knownToolResult: _knownToolResult,
       executionDeadlineAt: _executionDeadlineAt,
       stepLimitMs: _stepLimitMs,
       executionLease,

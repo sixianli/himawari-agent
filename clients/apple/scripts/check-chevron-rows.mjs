@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
-const CHEVRON = /chevron:\s*true|\.chevronRight\b/u;
+const CHEVRON = /chevron:\s*true|\.chevronRight\b|\bRowChevron\(/u;
 const PRESENTERS = /\.(?:sheet|fullScreenCover|popover)\(\s*(?:isPresented|item):\s*\$(\w+)/gu;
 
 function swiftFiles(directory, found = []) {

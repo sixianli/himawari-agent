@@ -10,17 +10,12 @@ const object = (properties) => ({
   additionalProperties: false,
 });
 const constant = (value) => ({ const: value });
-const checks = ["scale", "thread-scale", "dependencies", "node-observation", "container"];
+const checks = ["scale", "thread-scale", "dependencies", "node-observation"];
 const timeouts = {
   scale: 60,
   "thread-scale": 60,
   dependencies: 15,
   "node-observation": 15,
-  container: 30,
-};
-const CONTAINER_RUNTIME = {
-  HIMAWARI_CONTAINER_DOCKER_CLI: "/usr/bin/docker",
-  HIMAWARI_CONTAINER_DOCKER_HOST: "unix:///var/run/docker.sock",
 };
 const distribution = object({
   filename: { type: "string", pattern: "^[A-Za-z0-9._-]+$" },
@@ -41,17 +36,6 @@ const validate = ajv.compile(
     timeoutsMinutes: constant(timeouts),
     retentionDays: constant({ reports: 1, diagnostics: 1 }),
     securityFreshnessHours: constant(24),
-    container: object({
-      images: {
-        type: "array",
-        minItems: 1,
-        uniqueItems: true,
-        items: {
-          type: "string",
-          pattern: "^docker\\.io/library/[a-z0-9]+(?:[._-][a-z0-9]+)*@sha256:[a-f0-9]{64}$",
-        },
-      },
-    }),
     nodeObservation: object({
       version: { type: "string", pattern: "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
       scope: { type: "string", minLength: 1 },
@@ -115,17 +99,8 @@ export function validateQualityWorkflow(policy, source, toolchain) {
         "timeout-minutes": policy.timeoutsMinutes[check],
         steps: [
           ...installation(),
-          ...(check === "container"
-            ? [
-                run(policy.container.images.map((image) => `docker pull ${image}`).join("\n")),
-                run(
-                  'echo "HIMAWARI_CONTAINER_RUNNER_IMAGE_ID=$(docker build --pull=false --quiet packages/runtime-sandbox/runner-image | cut -d: -f2)" >> "$GITHUB_ENV"',
-                ),
-              ]
-            : []),
           run(
             `${node} scripts/ci/quality.mjs --check ${check} --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/quality`,
-            check === "container" ? { env: CONTAINER_RUNTIME } : {},
           ),
           run(
             `${node} scripts/ci/publish.mjs --mode quality --input .ci-output/quality --output .ci-output/public --tools .ci-output/tools`,
@@ -166,6 +141,8 @@ export function validateQualityWorkflow(policy, source, toolchain) {
       },
       defaults: { run: { shell: "bash" } },
       env: {
+        GIT_HTTP_LOW_SPEED_LIMIT: 102400,
+        GIT_HTTP_LOW_SPEED_TIME: 60,
         CI_BASE: githubExpression(
           "github.event_name == 'schedule' && github.sha || inputs.base_sha",
         ),

@@ -20,6 +20,10 @@ import {
   ONLINE_PI_INSTRUCTIONS,
   PROJECT_CHECK_INSTRUCTIONS,
   PROJECT_PI_INSTRUCTIONS,
+  PROJECT_STEPS_DESCRIPTION,
+  PROJECT_STEPS_SENT,
+  PROJECT_TELL_DESCRIPTION,
+  PROJECT_TELL_SENT,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import {
@@ -28,9 +32,11 @@ import {
   type ModelResponse,
   type PiModelBinding,
   type PiModelBindingPort,
+  type RemotePiToolProgress,
   type RemotePiToolResult,
 } from "@himawari-agent/runtime-pi";
 import type { ProjectLine, UserComputers } from "@himawari-agent/runtime-sandbox/computers";
+import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import type { AcceptanceEvidence, ProductionAcceptance } from "./production-acceptance.js";
 import { computerOf } from "./production-line-files.js";
 import type { ProductionOnlineWork } from "./production-online-work.js";
@@ -50,6 +56,14 @@ import {
   type ReportedEvidence,
 } from "./project-acceptance-extension.js";
 
+import {
+  PROJECT_LETTER_TOOL,
+  PROJECT_STEPS_TOOL,
+  type ProjectLetter,
+  type ProjectStep,
+  projectLetterExtension,
+} from "./project-letter-extension.js";
+
 export interface ProductionProjectsOptions {
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
@@ -59,7 +73,21 @@ export interface ProductionProjectsOptions {
   readonly egress: ModelEgress;
   readonly acceptance: Pick<ProductionAcceptance, "addRun" | "report">;
   readonly onReportRefused?: (threadId: string, code: string) => void;
+  readonly sessionOf: (line: ProjectLineRecord) => Promise<string | undefined>;
+  readonly onSteps: (input: {
+    readonly threadId: string;
+    readonly runId: string;
+    readonly toolCallId: string;
+    readonly steps: readonly ProjectStep[];
+  }) => Promise<void>;
+  readonly onLetter: (input: {
+    readonly threadId: string;
+    readonly runId: string;
+    readonly toolCallId: string;
+    readonly letter: ProjectLetter;
+  }) => Promise<void>;
   readonly remainingMicros: (threadId: string) => Promise<number>;
+  readonly modelBackAt?: () => Promise<string | null>;
   readonly online?: Pick<ProductionOnlineWork, "enter" | "prepare" | "collect">;
   readonly usage?: {
     readonly store: Pick<ModelUsageStorePort, "record">;
@@ -86,7 +114,28 @@ interface WorkingLine {
   readonly calls: Set<ModelCall>;
   readonly doing: "making" | "checking";
   lastResponse?: ModelResponse;
+  readonly commands: Map<string, ProjectCommand>;
 }
+
+export interface ProjectCommand {
+  readonly id: string;
+  readonly text: string;
+  readonly output: string;
+  readonly state: "running" | "done" | "failed";
+}
+
+const COMMAND_TOOL = "bash";
+const COMMANDS_KEPT = 20;
+const COMMAND_TEXT_KEPT = 4_000;
+const COMMAND_OUTPUT_KEPT = 16_000;
+
+const shownOutput = (result: unknown) =>
+  (
+    (result as { readonly content?: readonly { readonly text?: unknown }[] } | undefined)
+      ?.content ?? []
+  )
+    .flatMap(({ text }) => (typeof text === "string" ? [text] : []))
+    .join("\n");
 
 const ENDPOINT_APIS: Readonly<Record<ProjectModelEndpoint, string>> = Object.freeze({
   messages: "anthropic-messages",
@@ -137,6 +186,12 @@ export const REPORT_WORDING = {
   unknownRequirement: ACCEPTANCE_REPORT_UNKNOWN_REQUIREMENT.text,
   recorded: renderPrompt(ACCEPTANCE_REPORT_RECORDED, { requirement: "{requirement}" }),
 };
+
+const NO_TOOLS = "export default () => {};";
+const LETTERS = projectLetterExtension({
+  letters: { description: PROJECT_TELL_DESCRIPTION.text, sent: PROJECT_TELL_SENT.text },
+  steps: { description: PROJECT_STEPS_DESCRIPTION.text, sent: PROJECT_STEPS_SENT.text },
+});
 
 const EVIDENCE_KINDS: Readonly<Record<string, AcceptanceEvidence["kind"]>> = {
   bash: "command_output",
@@ -226,6 +281,7 @@ export class ProductionProjects {
     if (!line) throw new Error("PROJECT_LINE_MISSING");
     const binding = await this.#options.models.resolve(request.modelRef);
     const check = line.checksThreadId === null ? undefined : await this.#checkOf(line, request);
+    const session = check ? undefined : await this.#options.sessionOf(line);
     const { onWaiting } = this.#options;
     let waitingFor: string | undefined;
     await this.#computerFree(computerOf(line), request);
@@ -233,9 +289,10 @@ export class ProductionProjects {
     this.#working.set(computerOf(line), {
       request,
       binding,
-      payer: line.checksThreadId ?? line.threadId,
+      payer: line.threadId,
       calls: new Set(),
       doing: check ? "checking" : "making",
+      commands: new Map(),
     });
     return new ProjectPi(
       {
@@ -252,7 +309,9 @@ export class ProductionProjects {
       },
       computerLine(request.ownerId, line),
       {
-        ...(check ? { check } : {}),
+        ...(check ? { check: check.at } : {}),
+        ...(session === undefined ? {} : { session }),
+        extension: check?.extension ?? (line.kind === "online" ? NO_TOOLS : LETTERS),
         model: projectPiModel(binding),
         thinkingLevel: request.thinkingLevel ?? leastThinkingLevel(binding.model),
         instructions: `${instructionsOf(line)}\n\n${EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE}`,
@@ -265,10 +324,47 @@ export class ProductionProjects {
     return working?.request.runId === request.runId ? working.lastResponse : undefined;
   }
 
+  commands(lineThreadId: string): readonly ProjectCommand[] {
+    return [...(this.#working.get(lineThreadId)?.commands.values() ?? [])];
+  }
+
+  toolProgress(request: RuntimeRequest, progress: RemotePiToolProgress): void {
+    if (progress.toolName !== COMMAND_TOOL) return;
+    const commands = this.#workingOn(request)?.[1].commands;
+    if (!commands) return;
+    const { toolCallId: id, phase, isError, result } = progress;
+    const { command } = (progress.args ?? {}) as { readonly command?: unknown };
+    commands.set(id, {
+      id,
+      text: redactMachineSecrets(String(command ?? "")).slice(0, COMMAND_TEXT_KEPT),
+      output: redactMachineSecrets(shownOutput(result)).slice(-COMMAND_OUTPUT_KEPT),
+      state: phase !== "ended" ? "running" : isError ? "failed" : "done",
+    });
+    const [oldest] = commands.keys();
+    if (commands.size > COMMANDS_KEPT && oldest !== undefined) commands.delete(oldest);
+  }
+
   async toolResult(request: RuntimeRequest, result: RemotePiToolResult): Promise<void> {
-    if (result.toolName !== ACCEPTANCE_REPORT_TOOL || result.isError) return;
+    if (result.isError) return;
     const line = await this.lineOf(request.threadId);
-    if (!line || line.checksThreadId === null) return;
+    if (!line) return;
+    if (result.toolName === PROJECT_LETTER_TOOL && line.checksThreadId === null)
+      return this.#options.onLetter({
+        threadId: line.threadId,
+        runId: request.runId,
+        toolCallId: result.toolCallId,
+        letter: (result.result as { readonly details: ProjectLetter }).details,
+      });
+    if (result.toolName === PROJECT_STEPS_TOOL && line.checksThreadId === null) {
+      const { steps } = (result.result as { readonly details: { steps: ProjectStep[] } }).details;
+      return this.#options.onSteps({
+        threadId: line.threadId,
+        runId: request.runId,
+        toolCallId: result.toolCallId,
+        steps: steps.map(({ text, done }) => ({ text: redactMachineSecrets(text), done })),
+      });
+    }
+    if (result.toolName !== ACCEPTANCE_REPORT_TOOL || line.checksThreadId === null) return;
     const report = (result.result as { readonly details: AcceptanceReport }).details;
     const answer = await this.#options.acceptance.report({
       id: projectCheckId(line.threadId),
@@ -353,7 +449,10 @@ export class ProductionProjects {
     return online;
   }
 
-  async #checkOf(line: ProjectLineRecord, request: RuntimeRequest): Promise<ProjectPiCheck> {
+  async #checkOf(
+    line: ProjectLineRecord,
+    request: RuntimeRequest,
+  ): Promise<{ readonly at: ProjectPiCheck; readonly extension: string }> {
     const { acceptance } = this.#options;
     const id = projectCheckId(line.threadId);
     const added = await acceptance.addRun(id, request.runId);
@@ -361,8 +460,7 @@ export class ProductionProjects {
     const { version, requirementIds } = added.check;
     if (version === null) throw new Error("ACCEPTANCE_VERSION_MISSING");
     return {
-      name: projectCheckPlace(line.threadId),
-      commit: version,
+      at: { name: projectCheckPlace(line.threadId), commit: version },
       extension: projectAcceptanceExtension({
         requirements: requirementIds.length,
         wording: REPORT_WORDING,
@@ -382,10 +480,12 @@ export class ProductionProjects {
     }
   }
 
+  #workingOn(request: RuntimeRequest) {
+    return [...this.#working].find(([, { request: working }]) => working.runId === request.runId);
+  }
+
   async #lineOver(request: RuntimeRequest): Promise<void> {
-    const taken = [...this.#working].find(
-      ([, { request: working }]) => working.runId === request.runId,
-    );
+    const taken = this.#workingOn(request);
     if (!taken) return;
     const [computer, working] = taken;
     this.#working.delete(computer);
@@ -467,6 +567,13 @@ export class ProductionProjects {
         httpStatus: 402,
         code: "PROJECT_BUDGET_REACHED",
         message: "这件活花到上限了，已经停下等用户决定",
+      };
+    if ((await this.#options.modelBackAt?.()) != null)
+      return {
+        allowed: false,
+        httpStatus: 402,
+        code: "PROJECT_WAITS_FOR_MODEL",
+        message: "剩下的模型额度要留给用户聊天，这件活先停下，恢复了自动接着做",
       };
     const gate = await admission({
       ownerId: request.ownerId,

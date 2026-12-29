@@ -30,12 +30,13 @@ service_uid, service_gid = __PKT_SERVICE_UID__, __PKT_SERVICE_GID__
 ready_budget_seconds = __PKT_STARTUP_READY_BUDGET_MS__ / 1000
 OLD_STILL_SERVING = 11
 HANDED_BACK = 12
-STANDBY_STEPS = {'agent': {'standby', 'sandbox-host-prepared'}, 'worker': {'qualified'}}
+CHILD_COMMANDS = {'agent': 'himawari-agent-service', 'worker': 'himawari-execution-worker'}
+STANDBY_STEPS = {'agent': {'standby'}, 'worker': {'qualified'}}
 WARM_STEPS = {**STANDBY_STEPS, 'agent': STANDBY_STEPS['agent'] | {'memory-embedding-warm'}}
 FAILURE_TERMS = ('failed', 'failure', 'error', 'timeout', 'lost', 'quarantined', 'child_exit', 'child_error', 'retryable')
 NON_FATAL_EVENTS = frozenset({'memory.embedding_catch_up_failed', 'magpie-models.discovery_failed'})
-CONNECTED_STEP = 'worker-connected'
-OWN_FAILURE_EVENTS = frozenset({'service.failed', 'runtime.failed', 'authority.lost', 'authority.lost_handler_failed', 'sandbox_runtime.content_audit_failed', 'sandbox_runtime.content_audit_retryable'})
+BACKGROUND_WORK_STEP = 'workspace-synced'
+OWN_FAILURE_EVENTS = frozenset({'service.failed', 'runtime.failed', 'authority.lost', 'authority.lost_handler_failed'})
 ENVIRONMENT = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
 account = pwd.getpwnam('himawari-prod')
 if sys.argv[1:] != ['--approved-__PKT_LABEL__-handover'] or sys.executable != '/usr/bin/python3' or sys.flags.isolated != 1 or sys.platform != 'linux' or os.getuid() != 0 or socket.gethostname() != '__PKT_HOSTNAME__' or (account.pw_uid, account.pw_gid) != (service_uid, service_gid) or Path(__file__).resolve() != base / 'S7-handover.py':
@@ -128,7 +129,7 @@ def request(action, **fields):
 
 
 def generation_view(entries, request_id):
-    view = {'generation': None, 'pids': {}, 'steps': {'agent': set(), 'worker': set()}, 'ready': set(), 'failures': [], 'backgroundFailures': [], 'retired': False, 'retiringAt': None, 'readyAt': {}, 'migrated': None}
+    view = {'generation': None, 'prefix': None, 'pids': {}, 'steps': {'agent': set(), 'worker': set()}, 'ready': set(), 'failures': [], 'backgroundFailures': [], 'retired': False, 'retiringAt': None, 'readyAt': {}, 'migrated': None}
     for entry, message in entries:
         if message is None:
             continue
@@ -141,6 +142,7 @@ def generation_view(entries, request_id):
     for entry, message in entries:
         if message and message.get('event') == 'pair.child_spawned' and view['generation'] and message.get('generation') == view['generation']:
             view['pids'][message.get('name')] = message.get('pid')
+            view['prefix'] = message.get('prefix')
     by_pid = {str(pid): name for name, pid in view['pids'].items()}
     for entry, message in entries:
         if message is None:
@@ -163,7 +165,7 @@ def generation_view(entries, request_id):
             view['ready'].add(name)
             view['readyAt'][name] = int(entry['__REALTIME_TIMESTAMP']) / 1e6
         if event not in NON_FATAL_EVENTS and any(term in event.lower() for term in FAILURE_TERMS):
-            background = CONNECTED_STEP in view['steps'][name] and event not in OWN_FAILURE_EVENTS
+            background = BACKGROUND_WORK_STEP in view['steps'][name] and event not in OWN_FAILURE_EVENTS
             view['backgroundFailures' if background else 'failures'].append({key: message.get(key) for key in ('component', 'event', 'code', 'step') if isinstance(message.get(key), (str, int))})
     return view
 
@@ -206,10 +208,15 @@ def wait_for(started, request_id, done, code):
         time.sleep(0.2)
 
 
+def shipped_children(prefix):
+    return {name for name, command in CHILD_COMMANDS.items() if prefix and (Path(prefix) / 'bin' / command).exists()}
+
+
 def standing_by(view, wanted=STANDBY_STEPS):
     if view['steps']['agent'] & {'state-opened', 'authority-claimed'}:
         fail('NEW_RELEASE_TOOK_OVER_BEFORE_THE_OLD_ONE_LEFT')
-    return set(view['pids']) == {'agent', 'worker'} and all(view['steps'][name] >= steps for name, steps in wanted.items())
+    children = shipped_children(view['prefix'])
+    return 'agent' in children and set(view['pids']) == children and all(view['steps'][name] >= wanted[name] for name in children)
 
 
 def warmed_up(view):
@@ -217,7 +224,8 @@ def warmed_up(view):
 
 
 def serving(view):
-    return view['ready'] == {'agent', 'worker'} and view['retired']
+    children = shipped_children(view['prefix'])
+    return 'agent' in children and view['ready'] == children and view['retired']
 
 
 def answers_on(socket_path):

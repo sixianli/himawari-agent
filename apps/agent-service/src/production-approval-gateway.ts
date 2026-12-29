@@ -7,7 +7,6 @@ import {
   type ApprovalRequest,
   ApprovalService,
   type AuthorityFence,
-  type CapabilityReactivationVerifierPort,
   type ClockPort,
   type GatewayV2AccessPolicyPort,
   GovernanceGatewayV2ControlPlane,
@@ -31,7 +30,6 @@ import {
   PRODUCTION_APP_REPORT_OPERATIONS,
   type ProductionAppReportControl,
 } from "./production-app-report-control.js";
-import { createProductionCapabilityLifecycle } from "./production-capability-lifecycle.js";
 import {
   PRODUCTION_DATA_EXPORT_OPERATIONS,
   type ProductionDataExportControl,
@@ -86,6 +84,10 @@ import {
   type ProductionProactive,
 } from "./production-proactive.js";
 import {
+  PRODUCTION_PROJECT_OPERATIONS,
+  type ProductionProjectsControl,
+} from "./production-projects-control.js";
+import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   type ProductionQuietHoursControl,
 } from "./production-quiet-hours-control.js";
@@ -103,6 +105,10 @@ import {
   type ProductionSkillControl,
 } from "./production-skill-control.js";
 import {
+  PRODUCTION_SOUL_OPERATIONS,
+  type ProductionSoulControl,
+} from "./production-soul-control.js";
+import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
   type ProductionSpokenDecisions,
 } from "./production-spoken-decisions.js";
@@ -110,6 +116,10 @@ import {
   PRODUCTION_TIMER_OPERATIONS,
   type ProductionTimerControl,
 } from "./production-timer-control.js";
+import {
+  PRODUCTION_WAITING_OPERATIONS,
+  type ProductionWaitingControl,
+} from "./production-waiting.js";
 import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
   type ProductionWebPushControl,
@@ -125,16 +135,6 @@ export const PRODUCTION_APPROVAL_OPERATIONS = Object.freeze([
   "approval.allowance.revoke",
   "search.authorization.read",
   "search.authorization.set",
-] as const);
-
-export const PRODUCTION_CAPABILITY_OPERATIONS = Object.freeze([
-  "capability.list",
-  "capability.detail",
-  "capability.disable",
-] as const);
-
-export const PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS = Object.freeze([
-  "capability.reactivate",
 ] as const);
 
 export function createProductionApprovalGateway(options: {
@@ -156,13 +156,14 @@ export function createProductionApprovalGateway(options: {
   readonly serverStatusControl?: ProductionServerStatusControl;
   readonly developerControl?: Pick<ProductionDeveloperControl, "query">;
   readonly appReportControl?: Pick<ProductionAppReportControl, "execute">;
-  readonly capabilityReactivation?: CapabilityReactivationVerifierPort;
   readonly deviceControl?: Pick<ProductionDeviceControl, "query" | "execute">;
   readonly homeControl?: Pick<ProductionHomeControl, "query">;
+  readonly waitingControl?: Pick<ProductionWaitingControl, "query" | "revision">;
   readonly searchControl?: Pick<ProductionSearchControl, "query">;
   readonly memorySearchControl?: Pick<ProductionMemorySearch, "query">;
   readonly dataExportControl?: ProductionDataExportControl;
   readonly filesControl?: ProductionFilesControl;
+  readonly projectsControl?: ProductionProjectsControl;
   readonly loginDevicesControl?: ProductionLoginDevicesControl;
   readonly mcpConnectionsControl?: ProductionMcpConnectionsControl;
   readonly perceptionControl?: Pick<ProductionPerceptionControl, "query" | "execute">;
@@ -170,6 +171,7 @@ export function createProductionApprovalGateway(options: {
   readonly mailboxControl?: Pick<ProductionMailboxControl, "query" | "execute">;
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
   readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
+  readonly soulControl?: Pick<ProductionSoulControl, "query" | "execute">;
   readonly spokenControl?: Pick<ProductionSpokenDecisions, "query" | "execute">;
   readonly onApprovalResolved?: (approval: ApprovalRequest) => Promise<void>;
   readonly approvalOrigin?: (threadId: string) => Promise<ApprovalDisplayOrigin | null>;
@@ -178,7 +180,6 @@ export function createProductionApprovalGateway(options: {
   const { ownerId, agentId } = options.configuration;
   const { repository, clock } = options;
   const authorization = repository.authorizationStore();
-  const capabilities = repository.capabilityStore(ownerId, agentId);
   const searchAuthorization = new PublicSearchAuthorization({
     configuration: options.configuration,
     repository,
@@ -197,7 +198,6 @@ export function createProductionApprovalGateway(options: {
     ...(options.approvalOrigin ? { approvalOrigin: options.approvalOrigin } : {}),
     ...(options.approvalChatApp ? { approvalChatApp: options.approvalChatApp } : {}),
     authorization,
-    capabilities,
     clock,
     delegate: {
       query: (query, context) =>
@@ -205,66 +205,77 @@ export function createProductionApprovalGateway(options: {
           ? options.loginDevicesControl.query(query, context)
           : query.type.startsWith("mcp.") && options.mcpConnectionsControl
             ? options.mcpConnectionsControl.query(query, context)
-            : (query.type === "decision.spoken.read" || query.type === "decision.stats.read") &&
-                options.spokenControl
-              ? options.spokenControl.query(query)
-              : query.type === "home.read" && options.homeControl
-                ? options.homeControl.query(query)
-                : query.type === "search.ask.read" && options.searchControl
-                  ? options.searchControl.query(query)
-                  : query.type === "memory.search.read" && options.memorySearchControl
-                    ? options.memorySearchControl.query(query)
-                    : (query.type.startsWith("memory.") ||
-                          query.type.startsWith("decision.chain.")) &&
-                        options.memoryControl
-                      ? options.memoryControl.query(query)
-                      : query.type.startsWith("push.") && options.webPushControl
-                        ? options.webPushControl.query(query)
-                        : query.type === "decision.email.read" && options.decisionEmailControl
-                          ? options.decisionEmailControl.query(query)
-                          : query.type.startsWith("proactive.") && options.proactiveControl
-                            ? options.proactiveControl.query(query)
-                            : query.type.startsWith("quiet_hours.") && options.quietHoursControl
-                              ? options.quietHoursControl.query(query)
-                              : query.type.startsWith("owner.preferences.") &&
-                                  options.ownerPreferencesControl
-                                ? options.ownerPreferencesControl.query(query)
-                                : query.type.startsWith("sensitive.interceptions.") &&
-                                    options.sensitiveInterceptionsControl
-                                  ? options.sensitiveInterceptionsControl.query(query)
-                                  : query.type.startsWith("server.status.") &&
-                                      options.serverStatusControl
-                                    ? options.serverStatusControl.query(query)
-                                    : query.type.startsWith("developer.") &&
-                                        options.developerControl
-                                      ? options.developerControl.query(query)
-                                      : query.type.startsWith("data.export.") &&
-                                          options.dataExportControl
-                                        ? options.dataExportControl.query(query)
-                                        : query.type.startsWith("files.") && options.filesControl
-                                          ? options.filesControl.query(query, context)
-                                          : query.type.startsWith("device.") &&
-                                              options.deviceControl
-                                            ? options.deviceControl.query(query)
-                                            : query.type.startsWith("perception.") &&
-                                                options.perceptionControl
-                                              ? options.perceptionControl.query(query)
-                                              : query.type.startsWith("timers.") &&
-                                                  options.timerControl
-                                                ? options.timerControl.query(query)
-                                                : query.type.startsWith("mailbox.") &&
-                                                    options.mailboxControl
-                                                  ? options.mailboxControl.query(query)
-                                                  : query.type.startsWith("actions.") &&
-                                                      options.actionControl
-                                                    ? options.actionControl.query(
-                                                        query,
-                                                        context?.authentication,
-                                                      )
-                                                    : query.type.startsWith("skills.") &&
-                                                        options.skillControl
-                                                      ? options.skillControl.query(query)
-                                                      : searchAuthorization.query(query),
+            : query.type.startsWith("waiting.") && options.waitingControl
+              ? options.waitingControl.query(query)
+              : (query.type === "decision.spoken.read" || query.type === "decision.stats.read") &&
+                  options.spokenControl
+                ? options.spokenControl.query(query)
+                : query.type === "home.read" && options.homeControl
+                  ? options.homeControl.query(query)
+                  : query.type === "search.ask.read" && options.searchControl
+                    ? options.searchControl.query(query)
+                    : query.type === "memory.search.read" && options.memorySearchControl
+                      ? options.memorySearchControl.query(query)
+                      : (query.type.startsWith("memory.") ||
+                            query.type.startsWith("decision.chain.")) &&
+                          options.memoryControl
+                        ? options.memoryControl.query(query)
+                        : query.type.startsWith("push.") && options.webPushControl
+                          ? options.webPushControl.query(query)
+                          : query.type === "decision.email.read" && options.decisionEmailControl
+                            ? options.decisionEmailControl.query(query)
+                            : query.type.startsWith("proactive.") && options.proactiveControl
+                              ? options.proactiveControl.query(query)
+                              : query.type.startsWith("quiet_hours.") && options.quietHoursControl
+                                ? options.quietHoursControl.query(query)
+                                : query.type.startsWith("owner.preferences.") &&
+                                    options.ownerPreferencesControl
+                                  ? options.ownerPreferencesControl.query(query)
+                                  : query.type.startsWith("sensitive.interceptions.") &&
+                                      options.sensitiveInterceptionsControl
+                                    ? options.sensitiveInterceptionsControl.query(query)
+                                    : query.type.startsWith("server.status.") &&
+                                        options.serverStatusControl
+                                      ? options.serverStatusControl.query(query)
+                                      : query.type.startsWith("developer.") &&
+                                          options.developerControl
+                                        ? options.developerControl.query(query)
+                                        : query.type.startsWith("data.export.") &&
+                                            options.dataExportControl
+                                          ? options.dataExportControl.query(query)
+                                          : query.type.startsWith("files.") && options.filesControl
+                                            ? options.filesControl.query(query, context)
+                                            : query.type.startsWith("device.") &&
+                                                options.deviceControl
+                                              ? options.deviceControl.query(query)
+                                              : query.type.startsWith("perception.") &&
+                                                  options.perceptionControl
+                                                ? options.perceptionControl.query(query)
+                                                : query.type.startsWith("timers.") &&
+                                                    options.timerControl
+                                                  ? options.timerControl.query(query)
+                                                  : query.type.startsWith("mailbox.") &&
+                                                      options.mailboxControl
+                                                    ? options.mailboxControl.query(query)
+                                                    : query.type.startsWith("actions.") &&
+                                                        options.actionControl
+                                                      ? options.actionControl.query(
+                                                          query,
+                                                          context?.authentication,
+                                                        )
+                                                      : query.type.startsWith("skills.") &&
+                                                          options.skillControl
+                                                        ? options.skillControl.query(query)
+                                                        : query.type.startsWith("soul.") &&
+                                                            options.soulControl
+                                                          ? options.soulControl.query(query)
+                                                          : query.type.startsWith("projects.") &&
+                                                              options.projectsControl
+                                                            ? options.projectsControl.query(
+                                                                query,
+                                                                context,
+                                                              )
+                                                            : searchAuthorization.query(query),
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;
         while (!signal?.aborted) {
@@ -299,6 +310,7 @@ export function createProductionApprovalGateway(options: {
             authority,
             await searchAuthorization.revision(),
             await options.memoryControl?.revision(),
+            await options.waitingControl?.revision(),
             approvals.count,
             approvals.revisionTotal,
             approvals.pending.map((approval) => [approval.id, now >= approval.expiresAt]),
@@ -325,9 +337,6 @@ export function createProductionApprovalGateway(options: {
       },
     },
     dependencies: {
-      listTaskRefsByCapability: async (capabilityRef) =>
-        (await capabilities.listScheduledJobRefs?.(capabilityRef)) ?? [],
-      listTaskRefsByGrant: unsupported,
       trueResultRefForApproval: async (id) => {
         const approval = await authorization.getApproval(id);
         if (!approval || approval.ownerId !== ownerId || approval.agentId !== agentId) return null;
@@ -345,7 +354,6 @@ export function createProductionApprovalGateway(options: {
     ownerId,
     agentId,
     authorization,
-    capabilities,
     clock,
     delegate: {
       execute: async ({ authentication, command }) => {
@@ -376,6 +384,8 @@ export function createProductionApprovalGateway(options: {
           return options.webPushControl.execute(command);
         if (command.type.startsWith("proactive.") && options.proactiveControl)
           return options.proactiveControl.execute(command);
+        if (command.type.startsWith("projects.") && options.projectsControl)
+          return options.projectsControl.execute(command);
         if (command.type.startsWith("quiet_hours.") && options.quietHoursControl)
           return options.quietHoursControl.execute(command);
         if (command.type.startsWith("owner.preferences.") && options.ownerPreferencesControl)
@@ -401,6 +411,8 @@ export function createProductionApprovalGateway(options: {
           return options.actionControl.execute(command, authentication);
         if (command.type.startsWith("skills.") && options.skillControl)
           return options.skillControl.execute(command);
+        if (command.type.startsWith("soul.") && options.soulControl)
+          return options.soulControl.execute(command);
         if (command.type.startsWith("app.") && options.appReportControl)
           return options.appReportControl.execute(command);
         return searchAuthorization.set(command, options.executionAuthority());
@@ -415,14 +427,7 @@ export function createProductionApprovalGateway(options: {
     }),
     audit: repository.auditLedger(),
     recentAuthentication: options.recentAuthentication,
-    capabilityLifecycle: createProductionCapabilityLifecycle({
-      configuration: options.configuration,
-      repository,
-      clock,
-      ...(options.capabilityReactivation ? { reactivation: options.capabilityReactivation } : {}),
-    }),
   });
-  const capabilityReactivationAvailable = options.capabilityReactivation !== undefined;
   return new AgentGatewayV2Service({
     installedOperations: [
       ...PRODUCTION_APPROVAL_OPERATIONS,
@@ -438,14 +443,14 @@ export function createProductionApprovalGateway(options: {
       ...(options.serverStatusControl ? PRODUCTION_SERVER_STATUS_OPERATIONS : []),
       ...(options.developerControl ? PRODUCTION_DEVELOPER_OPERATIONS : []),
       ...(options.appReportControl ? PRODUCTION_APP_REPORT_OPERATIONS : []),
-      ...PRODUCTION_CAPABILITY_OPERATIONS,
-      ...(capabilityReactivationAvailable ? PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS : []),
       ...(options.deviceControl ? PRODUCTION_DEVICE_OPERATIONS : []),
       ...(options.homeControl ? PRODUCTION_HOME_OPERATIONS : []),
+      ...(options.waitingControl ? PRODUCTION_WAITING_OPERATIONS : []),
       ...(options.searchControl ? PRODUCTION_SEARCH_OPERATIONS : []),
       ...(options.memorySearchControl ? PRODUCTION_MEMORY_SEARCH_OPERATIONS : []),
       ...(options.dataExportControl ? PRODUCTION_DATA_EXPORT_OPERATIONS : []),
       ...(options.filesControl ? PRODUCTION_FILES_OPERATIONS : []),
+      ...(options.projectsControl ? PRODUCTION_PROJECT_OPERATIONS : []),
       ...(options.loginDevicesControl ? PRODUCTION_LOGIN_DEVICE_OPERATIONS : []),
       ...(options.mcpConnectionsControl ? PRODUCTION_MCP_CONNECTION_OPERATIONS : []),
       ...(options.perceptionControl ? PRODUCTION_PERCEPTION_OPERATIONS : []),
@@ -453,6 +458,7 @@ export function createProductionApprovalGateway(options: {
       ...(options.mailboxControl ? PRODUCTION_MAILBOX_OPERATIONS : []),
       ...(options.actionControl ? PRODUCTION_ACTION_OPERATIONS : []),
       ...(options.skillControl ? PRODUCTION_SKILL_OPERATIONS : []),
+      ...(options.soulControl ? PRODUCTION_SOUL_OPERATIONS : []),
       ...(options.spokenControl ? PRODUCTION_SPOKEN_DECISION_OPERATIONS : []),
     ],
     reads,

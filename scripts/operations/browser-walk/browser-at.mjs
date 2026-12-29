@@ -68,7 +68,6 @@ export function browserAt({ socketPath, ownerId, browser, session }) {
               argv: ["himawari-browser"],
               stdin: Buffer.from(
                 JSON.stringify({
-                  profile: "public",
                   session,
                   place: PHONE,
                   timeoutMs: stepMs,
@@ -108,6 +107,7 @@ export function browserAt({ socketPath, ownerId, browser, session }) {
     const view = {
       ready: false,
       frames: 0,
+      framesAt: [],
       url: null,
       ended: null,
       control: null,
@@ -142,6 +142,7 @@ export function browserAt({ socketPath, ownerId, browser, session }) {
         }
         if (message.type === "frame") {
           view.frames += 1;
+          view.framesAt.push(Date.now());
           view.url = message.url ?? null;
           view.frame = message.data;
           socket.write(`${JSON.stringify({ type: "ack" })}\n`);
@@ -151,7 +152,7 @@ export function browserAt({ socketPath, ownerId, browser, session }) {
     });
     socket.once("connect", () =>
       socket.write(
-        `${JSON.stringify({ method: "live", params: { ownerId, profile: "public", session, ...ITS_PICTURE, quality: browser.stepImageQuality, controlLimitMs: 600_000, controlWarnMs: 60_000, maxFileBytes: 1 } })}\n`,
+        `${JSON.stringify({ method: "live", params: { ownerId, session, ...ITS_PICTURE, quality: browser.stepImageQuality, controlLimitMs: 600_000, controlWarnMs: 60_000, maxFileBytes: 1 } })}\n`,
       ),
     );
     return {
@@ -175,7 +176,7 @@ export function browserAt({ socketPath, ownerId, browser, session }) {
               done(
                 reject,
                 new Error(
-                  `live view never showed ${what}: ${JSON.stringify({ ...view, frame: undefined })}`,
+                  `live view never showed ${what}: ${JSON.stringify({ ...view, frame: undefined, framesAt: undefined })}`,
                 ),
               ),
             waitMs,

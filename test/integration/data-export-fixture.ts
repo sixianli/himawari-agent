@@ -101,7 +101,7 @@ interface MemorySeed {
   readonly status?: string;
   readonly classification?: "public" | "private" | "sensitive" | "restricted";
   readonly category?: string;
-  readonly tentative?: boolean;
+  readonly fromOutside?: boolean;
   readonly recordedAt?: string;
   readonly supersededBy?: string | null;
   readonly batch?: string | null;
@@ -120,9 +120,9 @@ export async function seedMemory(side: Side, seed: MemorySeed): Promise<void> {
       `INSERT INTO memory_records (
         id, owner_id, agent_id, revision, status, content_ref, classification, inference,
         confidence_permille, policy_version, updated_at, category, importance_permille,
-        use_count, evidence_verified, recorded_at, tentative, superseded_by,
+        use_count, evidence_verified, recorded_at, tentative, origin, superseded_by,
         import_batch_id, stance, last_used_at, sub_category, valid_from
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 800, 'memory-policy-v1', ?, ?, 600, 3, 1, ?, ?, ?, ?, 'neutral', ?, 'food', ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 800, 'memory-policy-v1', ?, ?, 600, 3, 1, ?, ?, ?, ?, ?, 'neutral', ?, 'food', ?)`,
     )
     .run(
       seed.id,
@@ -135,7 +135,8 @@ export async function seedMemory(side: Side, seed: MemorySeed): Promise<void> {
       seed.recordedAt ?? T0,
       seed.category ?? "preference",
       seed.recordedAt ?? T0,
-      seed.tentative ? 1 : 0,
+      seed.fromOutside ? 1 : 0,
+      seed.fromOutside ? "web" : "owner",
       seed.supersededBy ?? null,
       seed.batch ?? null,
       T0,
@@ -179,7 +180,7 @@ export async function seedMemory(side: Side, seed: MemorySeed): Promise<void> {
 export async function seedEverything(side: Side): Promise<void> {
   const db = side.database;
   db.prepare(
-    "INSERT INTO memory_import_batches (id, owner_id, agent_id, source, item_count, created_at) VALUES ('batch-1', ?, ?, 'codex', 2, ?)",
+    "INSERT INTO memory_import_batches (id, owner_id, agent_id, source, file_name, item_count, created_at) VALUES ('batch-1', ?, ?, 'codex', '别家记忆.md', 2, ?)",
   ).run(side.ownerId, side.agentId, T0);
   db.prepare(
     "INSERT INTO memory_people (id, owner_id, agent_id, name, relation, created_at, updated_at) VALUES ('person-1', ?, ?, '小林', '朋友', ?, ?)",
@@ -230,7 +231,11 @@ export async function seedEverything(side: Side): Promise<void> {
     supersededBy: "m-plain",
   });
   await seedMemory(side, { id: "m-trashed", text: "一条被丢进回收站的记忆", status: "trashed" });
-  await seedMemory(side, { id: "m-tentative", text: "可能喜欢爵士乐（待确认）", tentative: true });
+  await seedMemory(side, {
+    id: "m-outside",
+    text: "可能喜欢爵士乐（网页上看来的）",
+    fromOutside: true,
+  });
   await seedMemory(side, {
     id: "m-pending",
     text: "待删内容-唯一标记-Q1",
@@ -303,7 +308,7 @@ export async function seedEverything(side: Side): Promise<void> {
   );
   reviewChange.run("m-plain", "created", null, null, T0);
   reviewChange.run("m-archived", "superseded", null, null, T0);
-  reviewChange.run("m-tentative", "confirmed", null, null, T0);
+  reviewChange.run("m-outside", "confirmed", null, null, T0);
   reviewChange.run("m-pending", "created", null, null, T0);
   db.prepare(
     "UPDATE memory_conversation_review_changes SET undone_revision = 2 WHERE memory_id = 'm-archived'",
@@ -361,10 +366,6 @@ export async function seedEverything(side: Side): Promise<void> {
     );
     index += 1;
   }
-  db.prepare(
-    `INSERT INTO decision_signals (id, owner_id, agent_id, decision_id, signal, occurred_at, delay_ms, detail, source_ref, recorded_at)
-    VALUES ('sig-1', ?, ?, 'd-proactive', 'opened', '2026-11-01T00:05:00.000Z', 300000, '{"via":"push"}', 'open-1', '2026-11-01T00:05:01.000Z')`,
-  ).run(side.ownerId, side.agentId);
   const input = await putPayload(side, "payload-d-input", `{"mail":"${SECRET_MAIL_BODY}"}`);
   const output = await putPayload(side, "payload-d-output", "判断：重要");
   db.prepare(
@@ -384,64 +385,6 @@ export async function seedEverything(side: Side): Promise<void> {
     `INSERT INTO proactive_processed_messages (owner_id, agent_id, source, message_id, thread_id, decision_id, outcome, header_ref, processed_at)
     VALUES (?, ?, 'gmail', 'gmsg-1', 'gthread-1', 'd-proactive', 'act', ?, ?)`,
   ).run(side.ownerId, side.agentId, header, T0);
-  const prereview = db.prepare(
-    `INSERT INTO decision_prereviews (id, owner_id, agent_id, decision_id, mail_source, message_id, calibration_group, category, status, rating, confidence_permille, history_conflict, failure_code, model_ref, prompt_id, text_digest, data_classification, cost_micros, duration_ms, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'model-a', 'review.prereview@0123456789ab', ?, 'private', ?, 40, ?)`,
-  );
-  prereview.run(
-    "pre-1",
-    side.ownerId,
-    side.agentId,
-    "d-candidate",
-    null,
-    null,
-    "memory_kept",
-    "preference",
-    "done",
-    "useful",
-    920,
-    0,
-    null,
-    "a".repeat(64),
-    310,
-    T0,
-  );
-  prereview.run(
-    "pre-2",
-    side.ownerId,
-    side.agentId,
-    null,
-    "gmail",
-    "gmsg-1",
-    "proactive_silent",
-    null,
-    "done",
-    "missed",
-    640,
-    1,
-    null,
-    "b".repeat(64),
-    320,
-    T0,
-  );
-  prereview.run(
-    "pre-3",
-    side.ownerId,
-    side.agentId,
-    "d-consolidation",
-    null,
-    null,
-    "consolidation",
-    null,
-    "failed",
-    null,
-    null,
-    null,
-    "MODEL_OUTPUT_INVALID",
-    "c".repeat(64),
-    330,
-    T0,
-  );
   await seedRules(side);
 }
 
@@ -486,61 +429,63 @@ export function writeRuleVersion(side: Side, seed: RuleVersionSeed): void {
   ).run(seed.reason ?? null, side.ownerId, side.agentId, seed.ruleId);
 }
 
-export function ownerRuleParameters(
-  type: "mail_must_notify" | "mail_read_whole_thread",
-  params: Record<string, readonly string[]>,
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+const PAGE_SOURCE = "ADR 0244；主人在通知页设的安静时段";
+
+export function quietRuleParameters(
   summary: string,
+  start = "23:00",
+  days: readonly number[] = EVERY_DAY,
 ): Record<string, unknown> {
-  return { type, params, summary };
+  return {
+    type: "push_quiet_hours",
+    params: { periods: [{ days, start, end: "07:00" }] },
+    summary,
+  };
 }
 
 export async function seedRules(side: Side): Promise<void> {
   writeRuleVersion(side, {
-    ruleId: "quiet_hours",
-    parameters: { periods: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }] },
-    source: "ADR 0106；主人的设置“静默时段”",
+    ruleId: "owner:every-night",
+    parameters: quietRuleParameters("每天夜里不推送"),
+    source: PAGE_SOURCE,
+    at: "2026-11-01T03:00:00.000Z",
+  });
+  const weekend = quietRuleParameters("周末夜里不推送", "22:30", [0, 6]);
+  writeRuleVersion(side, {
+    ruleId: "owner:weekend",
+    parameters: weekend,
+    status: "retired",
+    source: PAGE_SOURCE,
     at: "2026-11-01T03:00:00.000Z",
   });
   writeRuleVersion(side, {
-    ruleId: "floor_important_sender",
-    parameters: { senders: ["smbc.co.jp"] },
-    source: "ADR 0106 第 4 条；主人的设置“重要发件人”",
-    at: "2026-11-01T03:00:00.000Z",
-  });
-  writeRuleVersion(side, {
-    ruleId: "floor_important_sender",
-    parameters: { senders: ["boss@example.com", "smbc.co.jp"] },
-    source: "ADR 0106 第 4 条；主人的设置“重要发件人”",
+    ruleId: "owner:weekend",
+    parameters: weekend,
+    source: PAGE_SOURCE,
+    reason: "owner_confirmed",
     at: "2026-11-02T03:00:00.000Z",
   });
   writeRuleVersion(side, {
-    ruleId: "owner:refund-thread",
-    parameters: ownerRuleParameters(
-      "mail_read_whole_thread",
-      { phrases: ["退款"], words: ["refund"] },
-      "涉及退款的邮件先读完整个邮件串",
-    ),
+    ruleId: "owner:said-once",
+    parameters: quietRuleParameters("我睡觉的时候别推送", "00:30"),
     source: "ADR 0213；主人在对话里说的一句话",
     sourceMemoryId: "m-plain",
     reason: "owner_sentence",
     at: "2026-11-03T03:00:00.000Z",
   });
-  const subscription = ownerRuleParameters(
-    "mail_must_notify",
-    { phrases: ["续费"], excludePhrases: ["广告"] },
-    "订阅续费的邮件一定提醒",
-  );
+  const holiday = quietRuleParameters("放假那几天早点安静", "21:00");
   writeRuleVersion(side, {
-    ruleId: "owner:subscription",
-    parameters: subscription,
+    ruleId: "owner:holiday",
+    parameters: holiday,
     source: "ADR 0213；主人在对话里说的一句话",
     sourceMemoryId: "m-verified",
     reason: "owner_sentence",
     at: "2026-11-03T05:00:00.000Z",
   });
   writeRuleVersion(side, {
-    ruleId: "owner:subscription",
-    parameters: subscription,
+    ruleId: "owner:holiday",
+    parameters: holiday,
     status: "retired",
     source: "ADR 0213；主人在对话里说的一句话",
     sourceMemoryId: "m-verified",
@@ -549,11 +494,7 @@ export async function seedRules(side: Side): Promise<void> {
   });
   writeRuleVersion(side, {
     ruleId: "owner:build-key",
-    parameters: ownerRuleParameters(
-      "mail_must_notify",
-      { phrases: [RULE_SECRET_PHRASE] },
-      "提到构建密钥的邮件一定提醒",
-    ),
+    parameters: quietRuleParameters(`跑构建的时候别推送 ${RULE_SECRET_PHRASE}`, "01:00"),
     source: "ADR 0213；主人在对话里说的一句话",
     reason: "owner_sentence",
     at: "2026-11-03T06:00:00.000Z",

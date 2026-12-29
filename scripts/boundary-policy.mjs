@@ -82,16 +82,6 @@ export const allowedInternalDependencies = new Map([
     ]),
   ],
   [
-    "@himawari-agent/execution-worker",
-    new Set([
-      "@himawari-agent/runtime-sandbox",
-      "@himawari-agent/application",
-      "@himawari-agent/execution-contracts",
-      "@himawari-agent/platform-node",
-      "@himawari-agent/testing",
-    ]),
-  ],
-  [
     "@himawari-agent/admin-cli",
     new Set([
       "@himawari-agent/application",
@@ -108,7 +98,6 @@ export const nodeImportAllowedPackages = new Set([
   "@himawari-agent/platform-node",
   "@himawari-agent/testing",
   "@himawari-agent/agent-service",
-  "@himawari-agent/execution-worker",
   "@himawari-agent/admin-cli",
 ]);
 
@@ -142,19 +131,17 @@ export function isNodeImportAllowed(packageName) {
   return nodeImportAllowedPackages.has(packageName);
 }
 
-export const srtDependencyOwner = "@himawari-agent/runtime-sandbox";
+export const egressProxyDependencyOwner = "@himawari-agent/runtime-sandbox";
 
-const agentSandboxSubpaths = new Set([
+const agentComputerSubpaths = new Set([
   "@himawari-agent/runtime-sandbox/computers",
-  "@himawari-agent/runtime-sandbox/control",
-  "@himawari-agent/runtime-sandbox/job-host-limits",
   "@himawari-agent/runtime-sandbox/public-address",
 ]);
 
-export function isSandboxImportAllowed(packageName, specifier) {
+export function isComputerImportAllowed(packageName, specifier) {
   return (
     packageName !== "@himawari-agent/agent-service" ||
     packageSpecifier(specifier) !== "@himawari-agent/runtime-sandbox" ||
-    agentSandboxSubpaths.has(specifier)
+    agentComputerSubpaths.has(specifier)
   );
 }

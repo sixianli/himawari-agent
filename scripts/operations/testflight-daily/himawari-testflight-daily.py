@@ -17,7 +17,7 @@ AT_NIGHT = {
         ("main-iphone.yml", {"nightly": "true"}),
         ("mac-release.yml", {"mode": "nightly"}),
     ),
-    "audit": (("apple.yml", {"nightly": "true"}),),
+    "audit": (("main-iphone.yml", {"audit": "true"}),),
 }
 REF = "main"
 API = "https://api.github.com"

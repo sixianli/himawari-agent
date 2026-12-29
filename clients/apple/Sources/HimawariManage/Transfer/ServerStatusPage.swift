@@ -32,6 +32,11 @@ struct ServerStatusReport: Equatable {
         }
     }
 
+    struct Service: Equatable {
+        let value: String
+        let why: String?
+    }
+
     struct Line: Equatable {
         let title: String
         let detail: String?
@@ -47,13 +52,15 @@ struct ServerStatusReport: Equatable {
     static let stopsChats: Set<String> = ["model-provider"]
     static let redWhenUnavailable: Set<String> = ["model-provider", "memory-background"]
     static let memoryBackground = "memory-background"
+    static let judgment = "judgment"
 
     static let serviceOrder = [
-        "model-provider", "worker", "memory-embedding", "memory-persistence", "memory-background", "sqlite",
+        "model-provider", "judgment", "memory-embedding", "memory-persistence", "memory-background", "sqlite",
         "schema", "payload-keyring", "identity-trust", "recovery", "authority",
     ]
 
     let summary: Summary
+    let service: Service
     let services: [Line]
     let hardware: [Line]
     let deployment: [Line]
@@ -79,7 +86,7 @@ struct ServerStatusReport: Equatable {
                     opensMemoryBackground: true)
             }
             return Line(
-                title: M.statusPartName(dependency.name),
+                title: Self.partName(dependency),
                 detail: level == .good || level == .unchecked ? nil : Self.reason(dependency, now: now),
                 value: M.statusLevelValue(level),
                 level: level)
@@ -87,12 +94,13 @@ struct ServerStatusReport: Equatable {
         self.services = services
 
         var hardware: [Line] = []
+        let processorBusy = (status.host?.cpuUsedPercent ?? 0) >= Self.warnAboveProcessorPercent
         if let host = status.host {
             hardware.append(Line(
                 title: M.statusProcessor,
                 detail: M.statusProcessorDetail(cores: host.cpuCores, load: host.loadAverage),
                 value: M.statusPercent(host.cpuUsedPercent),
-                level: host.cpuUsedPercent >= Self.warnAboveProcessorPercent ? .warning : .good))
+                level: processorBusy ? .warning : .good))
             hardware.append(Line(
                 title: M.statusMemory,
                 detail: nil,
@@ -118,7 +126,8 @@ struct ServerStatusReport: Equatable {
         }
 
         let broken = dependencies.filter { Self.level($0) == .bad || Self.level($0) == .warning }
-        let names = broken.map { M.statusPartName($0.name) }
+        let names = broken.map(Self.partName)
+        let tight = hardware.filter { ($0.level == .warning || $0.level == .bad) && $0.title != M.statusProcessor }
         if !status.live || !status.ready {
             summary = Summary(level: .bad, title: M.statusOverallValue(status.status), detail: names.isEmpty ? nil : M.statusPartsDown(names))
         } else if broken.map(\.name) == [Self.memoryBackground],
@@ -130,12 +139,36 @@ struct ServerStatusReport: Equatable {
             summary = Summary(
                 level: broken.contains { Self.level($0) == .bad } ? .bad : .warning,
                 title: M.statusPartsDown(names),
-                detail: stopping ? M.statusChatsFailUntilBack : M.statusPartsDownDetail)
-        } else if let busy = hardware.first(where: { $0.level == .warning || $0.level == .bad }) {
-            summary = Summary(level: busy.level ?? .warning, title: M.statusHardwareTight(busy.title), detail: nil)
+                detail: stopping ? M.statusChatsFailUntilBack : Self.onlyRecallPick(broken) ? M.statusRecallPickEffect : M.statusPartsDownDetail)
+        } else if let short = tight.first {
+            summary = Summary(level: short.level ?? .warning, title: M.statusHardwareTight(short.title), detail: nil)
         } else {
-            summary = Summary(level: .good, title: M.statusAllNormal, detail: nil)
+            summary = Summary(level: .good, title: M.statusAllNormal, detail: processorBusy ? M.statusProcessorBusy : nil)
         }
+
+        let troubles = broken.count + tight.count
+        if !status.live || !status.ready {
+            service = Service(value: M.aboutServiceCannotAnswer, why: names.isEmpty ? M.statusOverallValue(status.status) : M.statusPartsDown(names))
+        } else if let stopper = broken.first(where: { Self.stopsChats.contains($0.name) }) {
+            service = Service(value: M.aboutServiceCannotAnswer, why: M.aboutServiceModelWhy(stopper.reasonCode))
+        } else if troubles == 0 {
+            service = Service(value: M.aboutServiceNormal, why: nil)
+        } else if troubles == 1 {
+            service = Service(value: M.aboutServiceWorks(except: 1), why: Self.onlyRecallPick(broken) ? M.aboutServiceRecallPickWhy(broken[0].reasonCode) : summary.title)
+        } else {
+            service = Service(value: M.aboutServiceWorks(except: troubles), why: M.statusPartsDown(names + tight.map(\.title)))
+        }
+    }
+
+    static func partName(_ dependency: ServerStatus.Dependency) -> String {
+        guard dependency.name == judgment, let affected = dependency.affected, affected.count == 1, let name = M.judgmentName(affected[0]) else {
+            return M.statusPartName(dependency.name)
+        }
+        return name
+    }
+
+    static func onlyRecallPick(_ broken: [ServerStatus.Dependency]) -> Bool {
+        broken.count == 1 && broken[0].name == judgment && broken[0].affected == ["recallPick"]
     }
 
     static func rank(_ name: String) -> Int {
@@ -158,7 +191,9 @@ struct ServerStatusReport: Equatable {
     }
 
     static func reason(_ dependency: ServerStatus.Dependency, now: Date) -> String? {
-        guard let reason = M.statusReason(dependency.reasonCode) else { return nil }
+        guard var reason = M.statusReason(dependency.reasonCode) else { return nil }
+        let several = (dependency.affected ?? []).compactMap(M.judgmentName)
+        if dependency.name == judgment, several.count > 1 { reason = M.statusReasonFor(several, reason) }
         guard let since = dependency.since.flatMap(Timestamp.parse) else { return reason }
         return M.statusReasonSince(reason, since: M.statusMoment(since, now: now), alerted: dependency.alertedAt != nil)
     }
@@ -181,7 +216,7 @@ struct ServerStatusPage: View {
         SettingsPage(title: M.serverStatusTitle) {
             switch store.phase {
             case .loading:
-                ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+                LoadingState().fillsPage()
             case .failed(let failure):
                 ContentUnavailableView {
                     Label(M.statusFailureTitle(failure), systemImage: Self.failureSymbol(failure))
@@ -192,7 +227,7 @@ struct ServerStatusPage: View {
                     Button(M.tryAgain) { Task { await store.load() } }
                         .buttonStyle(.bordered)
                 }
-                .frame(minHeight: DesignTokens.Size.emptyMinHeight)
+                .fillsPage()
                 lastHealthy
             case .loaded(let status):
                 loaded(status, report: ServerStatusReport(status))

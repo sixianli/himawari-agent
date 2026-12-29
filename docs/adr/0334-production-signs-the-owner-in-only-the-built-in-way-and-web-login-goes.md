@@ -6,12 +6,12 @@ approved_version: "04cfe0bf2ba9"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrRefPks7LhbMponvzq6rDbf"
 approved_at: "2026-12-14T13:01:06Z"
 approved_choice: "同意(版本 04cfe0bf2ba9)"
-implementation: implemented
 supersedes: ""
 superseded_by: ""
 date: "2026-12-14"
 covers: "apps/agent-service/src/production-http-composition.ts, packages/platform-node/src/http-gateway-server.ts, packages/platform-node/src/strict-configuration.ts, packages/application/src/ports/configuration.ts, scripts/delivery-mode/make-packet.py"
 verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
+implementation: implemented
 ---
 
 # ADR 0334：生产服务端不再用 Cloudflare Access 认主人，改成内置登录，网页登录那套全部删掉
@@ -23,6 +23,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [实现说明](#implementation-notes)
 - [放弃的做法](#options)
@@ -71,6 +72,22 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 8. 边缘的 Cloudflare Access（域名前面那层和它的放行路径清单 `scripts/delivery-mode/cloudflare-public-paths.json`）不在本决定范围内，不动。
 9. 库里 Cloudflare 留下的主人绑定那一行不再使用；删这行和删相关表属于删生产数据，另外问 Andy，不随本决定执行。
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR 0334] accepts only the built-in way and exactly one named search key」；`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR 0334] refuses the retired login and web keys as unknown fields」 | |
+| 2 | 已做 | 不再出现「CSRF、CSRF_REJECTED」；`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR 0334] refuses the retired login and web keys as unknown fields」 | |
+| 3 | 已做 | App 里扫码配对的代码 2026-12-23 前已删（提交 15ac813c6）。`test/integration/device-sign-in.test.ts`「creates a passkey with a setup code, registers the device as usable and uses the code up」；`test/integration/device-sign-in.test.ts`「no longer offers the QR pairing routes」；`clients/apple/Tests/HimawariCoreTests/PairingDecisionTests.swift`「aRevokedDeviceIsToldApartFromANetworkFailure」 | |
+| 4 | 已做 | `test/integration/device-sign-in.test.ts`「[ADR 0334] keeps counting wrong codes and the lock after the service restarts」；`packages/persistence-sqlite/test/sign-in-setup-code-attempts.contract.test.ts`「locks on the limit across reopening, clears on a right code and goes with the agent」 | |
+| 5 | 已做 | `apps/agent-service/test/production-http-composition.unit.test.ts`「lets a device request confirmed with Face ID prove the owner is present」 | |
+| 6 | 已做 | `apps/agent-service/test/production-http-composition.unit.test.ts`「reads the conversation search key from the one thread-search secret」 | |
+| 7 | 已做 | `test/integration/device-sign-in.test.ts`「lets a device signed in before passkeys add one, which then signs the next device in」 | |
+| 8 | 已做 | `test/tooling/cloudflare-public-paths.test.mjs`「creates one bypass policy and one application, then opens the paths and keeps the site gated」 | |
+| 9 | 已做 | `packages/persistence-sqlite/test/schema-contract.contract.test.ts`「catalogues exactly the tables the migrations leave behind, so a dropped table leaves the catalogue too」 | |
+
 <a id="delivery-order"></a>
 
 ## 上线顺序
@@ -87,7 +104,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 这一节记录编码时查到的事实和做法细节，不改上面的决定。
 
 - **前提 5 已复现。** `apps/agent-service/test/production-http-composition.unit.test.ts` 的“[ADR 0334]”测试：内置登录下，用 Face ID 确认过的“移除别的登录设备”请求，改前返回 403 `PORT_NOT_AUTHORITATIVE`。修法是内置登录下主人的身份绑定由服务端直接给出，外部身份写成 `built-in:<主人编号>`，和原来内置网页登录发的近期验证证明用同一个写法。
-- **内置登录原来要求有密码账号才能启动。** 启动时检查身份是否就绪，内置分支读的是网页密码账号（[built-in-identity.ts](https://github.com/sixianli/himawari-agent/blob/409377c44c6792ea22e4f23ac90e7f4b2ea914ec/packages/platform-node/src/built-in-identity.ts) 的 `assertReady`）。生产没有密码账号，直接切过去会启动失败、上线退回。第 1 步因此让内置登录的配置可以只写 `recentAuthentication`：这时不注册网页登录地址、不要求密码账号。会话时长和 `csrf` 三个键要么都写要么都不写，第 2 步删掉写的那种。
+- **内置登录原来要求有密码账号才能启动。** 启动时检查身份是否就绪，内置分支读的是网页密码账号（built-in-identity.ts 的 [`assertReady`](https://github.com/sixianli/himawari-agent/blob/409377c44c6792ea22e4f23ac90e7f4b2ea914ec/packages/platform-node/src/built-in-identity.ts)）。生产没有密码账号，直接切过去会启动失败、上线退回。第 1 步因此让内置登录的配置可以只写 `recentAuthentication`：这时不注册网页登录地址、不要求密码账号。会话时长和 `csrf` 三个键要么都写要么都不写，第 2 步删掉写的那种。
 - **换后的配置形状。** `identity` 只剩 `{kind: "built-in", recentAuthentication}`；对话搜索密钥那条密钥条目的 `purpose` 从 `identity-csrf` 改成 `thread-search`，条目名字和密钥文件不动，所以索引不重建；首次绑定用的密钥条目删掉，密钥文件留在机器上。第 2 步要拒绝的键在前提 7 的基础上，多了 `identity` 里原来的会话时长和 `csrf`。
 - **演练和计划的差别。** 计划写的是“在上线演练里用生产形状的 Cloudflare 配置加一台已配对设备演一遍”。上线演练先装旧版本再升级，而旧版本用 Cloudflare 配置启动时要去 Cloudflare 取公钥清单，演练机上没有 Cloudflare Access，旧版本起不来。所以分成三处验证：
   1. 配置变换在上线包的样本检查（`verify-fixtures.mjs`）里用生产的 Cloudflare 形状算一遍，和预期逐项一致。

@@ -14,7 +14,14 @@ import {
 } from "./context.js";
 import { dollars, row, seconds, stamp } from "./format.js";
 import { type Finding, thisRange, verdict } from "./say.js";
-import { compactedRuns, isSlow, SLOW_PARTS, type SlowPart, slowPart } from "./speed.js";
+import {
+  compactedBeforeSpeaking,
+  compactedRuns,
+  isSlow,
+  SLOW_PARTS,
+  type SlowPart,
+  slowPart,
+} from "./speed.js";
 import { mainWakes, SPOKEN, wakeName } from "./wakes.js";
 
 const PAGE = 60;
@@ -121,7 +128,7 @@ function picked(context: ScreenContext, target: string): Chosen | null {
     case "slow": {
       const part = SLOW_PARTS.find((entry) => entry.key === (key as SlowPart));
       if (!part) return null;
-      const compacted = compactedRuns(context);
+      const compacted = compactedBeforeSpeaking(context);
       return {
         title: part.title,
         runs: runsIn(context)

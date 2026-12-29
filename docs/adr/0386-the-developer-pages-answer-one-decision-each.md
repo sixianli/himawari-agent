@@ -179,8 +179,8 @@ verified_at: "880d75be"
 | 3 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「只把当面问过的算成问过你，按规则放行的和没问的分开写；记忆改动不算办事」 | |
 | 4 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「标坏：停在半路等你同意，标题没写就用交代它的第一句话」 | |
 | 5 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「两种 0：没叫它办事是正常的，写上一次；应用断开标坏并上首页」 | |
-| 6 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「没有新答错但有没答对的写说不准，三类题分开，点进去是没答对的原题；检查评分的那套和没标题的不列」 | |
-| 7 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「没有新答错但有没答对的写说不准，三类题分开，点进去是没答对的原题；检查评分的那套和没标题的不列」 | |
+| 6 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「三类题分开，点进去是没答对的原题；以前只比字面像不像的成绩留作对照，不参与好坏；检查评分的那套和没标题的不列」 | |
+| 7 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「三类题分开，点进去是没答对的原题；以前只比字面像不像的成绩留作对照，不参与好坏；检查评分的那套和没标题的不列」 | |
 | 8 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「什么都没有的时候，每一页第一块也是结论，而且没有一页写成坏」 | |
 | 9 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「按谁花的分三段，点一天下面跟着换成那天，没确认的钱单独写、不算已花」 | |
 | 10 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「按谁花的分三段，点一天下面跟着换成那天，没确认的钱单独写、不算已花」 | |
@@ -188,7 +188,7 @@ verified_at: "880d75be"
 | 12 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「分得清回你的和自己跑的，可以只看一种、按最慢最贵排」 | |
 | 13 | 已做 | `apps/agent-service/test/developer-run-screens.unit.test.ts`「opens a run from the list and shows its question, answer, time split, waterfall, money and context」 | |
 | 14 | 已做 | `clients/apple/Tests/HimawariManageTests/DeveloperStoreTests.swift`「testTheRangeButtonNamesTheRangeThePageReallyCovers」 | |
-| 15 | 已做 | `packages/platform-node/test/developer-judgement-configuration.unit.test.ts`「[ADR-0386] reads the developer page thresholds from the run policy and fills the ones left out」 | |
+| 15 | 已做 | `packages/platform-node/test/developer-judgement-configuration.unit.test.ts`「[ADR-0386] reads the developer page thresholds from the run policy and fills the ones left out」。其中记忆那一条从 ADR 0412 决定 6 起改成看考试自己的线：过线标好，没过线标坏 | |
 | 16 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「点得动的每一行打开都有东西，看不见内部代号」 | |
 | 17 | 已做 | `test/integration/developer-pages-readback.test.ts`「用正在服务的版本把开发者每一页打开一遍，说出耗时和结论，不带主人的内容」；上线前后的核对见下面 | |
 
@@ -208,6 +208,8 @@ verified_at: "880d75be"
 - 2026-12-25 用运维命令 `developer-pages`（[运行 51684046765](https://github.com/sixianli/himawari-agent/actions/runs/51684046765)）把正在服务的版本在生产数据上只读打开一遍：打开了 30 种页，没有一页报错，最慢 0.6 秒。另有两种（一次卡住、一次没读到缓存的调用）当时没有能点进去的记录，没打开过。
 
 决定 15 里等 ADR 0395 上线后再加的那条（你的话因为别的活多等了 8 秒以上）已经加上，证明是 `apps/agent-service/test/developer-pages.unit.test.ts`「[ADR-0395] 标坏：你的话因为别的活等过了上限，写明几句、最久多久，点进去就是那几轮」。
+
+2026-12-29 起，“App、服务器、模型服务”和“App”两页里的闪退只按现在用的版本判断（Andy 当天在决策卡上选“照原型改”，[原型第 1 版](https://claude.ai/artifact/PB4cSRMozStp4xQKT4Rn9B)）。同一个原因的闪退（停在 App 自己的同一个函数）归成一组：现在的版本上有，就标坏；没有，就用这组在旧版上每次启动崩几次，乘以之后各版的启动次数，算出“没修好的话本该再崩几次”。照这个数，一次都没崩纯属碰巧的可能不到 5%（也就是本该再崩约 3 次以上），才写“没再出现”，否则写“还看不出来”。5% 用的是已有的 `developerJudgement.confidencePermille`。iPhone 和 Mac 各看各的版本。代码在 `apps/agent-service/src/developer-screens/crashes.ts`，测试是 `apps/agent-service/test/production-developer-control.unit.test.ts`「闪退只按现在用的版本判断」。
 
 <a id="options"></a>
 

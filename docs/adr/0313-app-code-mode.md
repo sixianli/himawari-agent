@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: ""
 superseded_by: ""
 date: "2026-11-27"
-implementation: in_progress
+implementation: implemented
 covers: "apps/agent-service/src/production-app-tools.ts, apps/agent-service/src/app-code-runner.ts, apps/agent-service/src/production-runtime-tools.ts, apps/agent-service/src/owner-scope-authorization.ts, packages/prompt-catalog/src/apps.ts"
 verified_at: "df9b61fae"
 ---
@@ -23,6 +23,7 @@ verified_at: "df9b61fae"
   - [代码在哪里跑、怎样调到工具](#run)
   - [运行中怎样拦下来问 Andy](#approval)
   - [超时、拒绝、出错和结果](#outcomes)
+- [实现对照](#implementation-map)
 - [和大厂不同的地方](#differences)
 - [后果](#consequences)
 
@@ -87,6 +88,26 @@ verified_at: "df9b61fae"
 11. 结果不明：一次调用已经发给应用、还没记下结果时服务器出事，重放到这一步时不重发，以 `APP_ACTION_FAILED` 结束，按前提 9 只对账（提示模型先用只读的工具查现状）。
 12. 工具出错：应用说没做成（`isError`）时，代码里这次调用抛出错误，代码可以自己接住处理（前提 3、4）；工具名不对、应用没连接也一样抛出错误，说明原因。
 13. 结果：工具在代码里返回应用给的文字（多段文字连在一起）。模型只看到代码 `return` 的值和 `console.log` 的输出，再加上调用了哪些工具的清单；总长度沿用 `call` 现有的上限截断。应用返回的内容仍算外来内容。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-1][ADR-0322] runs model-written code in the computer with no network, first runs it as a rehearsal, asks once on one card that lists every call, and after the yes runs each listed call once」；`test/integration/app-action-tool.test.ts`「[APP-1] offers one fixed app_action tool, lists connected apps and their tools, and uses an officially read-only tool without asking」 | |
+| 2 | 已做 | `test/integration/production-http-composition-process.test.ts`「[F9] docs/prompts holds byte for byte the system prompt and tools the main conversation sends${coding ? " with files and commands" : ""}」（工具说明里没有步数门槛，由模型判断） | |
+| 3 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-5] describe gives each tool's code signature from the server's own schema, and without a computer run is refused while call still works」 | |
+| 4 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-1][ADR-0322] runs model-written code in the computer with no network, first runs it as a rehearsal, asks once on one card that lists every call, and after the yes runs each listed call once」；`test/integration/app-code-mode.test.ts`「[CODE-5] describe gives each tool's code signature from the server's own schema, and without a computer run is refused while call still works」 | |
+| 5 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-2][reverse] a no on the card sends none of the listed calls and does not repeat the reads already done」 | |
+| 6 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-3][reverse] code that calls with different arguments on replay is stopped, and a call to an app that asks never goes out without a yes」 | |
+| 7 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-1][ADR-0322] runs model-written code in the computer with no network, first runs it as a rehearsal, asks once on one card that lists every call, and after the yes runs each listed call once」；`test/integration/app-code-mode.test.ts`「[ADR-0322] a call whose arguments only become known after an earlier listed call does not ride on the card: it stops and asks on its own card」 | |
+| 8 | 已做 | `test/integration/app-code-mode.test.ts`「[ADR-0313] an app tool the owner allowed for this task goes out from the code without a new card, each call its own entry in one shared hold window」；`test/integration/app-code-mode.test.ts`「[ADR-0313] the card lists only the calls no allowance covers, and nothing goes out before it is answered」；`test/integration/app-code-mode.test.ts`「[ADR-0313][reverse] a revoked allowance, and a standing one once outside content was read, ask again for the calls in the code」 | |
+| 9 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-2][reverse] a no on the card sends none of the listed calls and does not repeat the reads already done」 | |
+| 10 | 已做 | `test/integration/app-code-mode.test.ts`「[ADR-0313] code that runs past the tool call's own deadline ends as a timeout, with no time limit of its own」 | |
+| 11 | 已做 | `test/integration/app-code-mode.test.ts`「[ADR-0313] a call that went out but whose result was never written down is not sent again on replay」 | |
+| 12 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-4] the code sees app errors as exceptions it can catch, its own errors come back to the model, and bad input never runs」 | |
+| 13 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-1][ADR-0322] runs model-written code in the computer with no network, first runs it as a rehearsal, asks once on one card that lists every call, and after the yes runs each listed call once」；`test/integration/app-code-mode.test.ts`「[CODE-4] the code sees app errors as exceptions it can catch, its own errors come back to the model, and bad input never runs」 | |
 
 <a id="differences"></a>
 

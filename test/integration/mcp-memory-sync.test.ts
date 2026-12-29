@@ -23,6 +23,16 @@ const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
 const NOW = "2026-11-15T03:00:00.000Z";
 const OAUTH = "oauth" as const;
 const HOOK = "service_token" as const;
+const ASK = "ask" as const;
+
+const NOTHING_SAVED_DIRECTLY = {
+  keepDirect: async () => {
+    throw new Error("ASKING_CONNECTION_MUST_NOT_SAVE");
+  },
+  decided: async () => {
+    throw new Error("ASKING_CONNECTION_MUST_NOT_SAVE");
+  },
+};
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -74,6 +84,10 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
       protector: adapters.payloadProtector,
       clock: { now: () => NOW },
       timeZone: fixedTimeZone("Asia/Tokyo"),
+      proposals: NOTHING_SAVED_DIRECTLY,
+      onFailure: (error) => {
+        throw error;
+      },
     });
     const raw = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
     closers.push(async () => {
@@ -99,19 +113,19 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
   it("stores about-owner entries as pending, keeps versions and ignores a resend", async () => {
     const { sync, first, raw } = await setup();
     const one = await sync.sync(
-      { id: first, entry: OAUTH },
+      { id: first, entry: OAUTH, pushPolicy: ASK },
       { entries: [owner("notes/偏好 一.md", "主人喜欢早上开会")] },
     );
     expect(one.entries).toEqual([
       { index: 0, status: "pending", versionTag: sha("主人喜欢早上开会") },
     ]);
     const again = await sync.sync(
-      { id: first, entry: OAUTH },
+      { id: first, entry: OAUTH, pushPolicy: ASK },
       { entries: [owner("notes/偏好 一.md", "主人喜欢早上开会")] },
     );
     expect(again.entries[0]).toMatchObject({ status: "unchanged" });
     const changed = await sync.sync(
-      { id: first, entry: OAUTH },
+      { id: first, entry: OAUTH, pushPolicy: ASK },
       { entries: [owner("notes/偏好 一.md", "主人喜欢下午开会")] },
     );
     expect(changed.entries[0]).toMatchObject({
@@ -137,7 +151,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
   it("stores the business key in three columns and never merges two projects", async () => {
     const { sync, first, raw } = await setup();
     await sync.sync(
-      { id: first, entry: HOOK },
+      { id: first, entry: HOOK, pushPolicy: ASK },
       {
         entries: [
           note("a:b", "第一份笔记 alpha", "项目甲"),
@@ -157,7 +171,10 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
     expect(rows.some((row) => row.project_id === "proj-none")).toBe(true);
     const generated = rows.filter((row) => row.project_id !== "proj-none");
     for (const row of generated) expect(row.project_id).toMatch(/^proj-[0-9a-f]{24}$/u);
-    await sync.sync({ id: first, entry: HOOK }, { entries: [owner("a:b", "无项目的内容 delta")] });
+    await sync.sync(
+      { id: first, entry: HOOK, pushPolicy: ASK },
+      { entries: [owner("a:b", "无项目的内容 delta")] },
+    );
     expect(raw.prepare("SELECT COUNT(*) AS n FROM mcp_sync_entries").get()).toEqual({ n: 4 });
   });
 
@@ -178,7 +195,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
       "",
     ];
     const result = await sync.sync(
-      { id: first, entry: OAUTH },
+      { id: first, entry: OAUTH, pushPolicy: ASK },
       { entries: [...ok, ...bad].map((id, index) => owner(id, `内容 ${index}`)) },
     );
     expect(result.entries.slice(0, ok.length).every((entry) => entry.status === "pending")).toBe(
@@ -230,7 +247,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
     it("keeps ordinary names as plain text and groups NFC variants and padding", async () => {
       const { sync, first, raw } = await setup();
       const result = await sync.sync(
-        { id: first, entry: OAUTH },
+        { id: first, entry: OAUTH, pushPolicy: ASK },
         {
           entries: accepted.map((project, index) => note(`id-${index}`, `笔记 ${index}`, project)),
         },
@@ -246,7 +263,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
       const composed = "café";
       const decomposed = "cafe\u0301";
       await sync.sync(
-        { id: first, entry: OAUTH },
+        { id: first, entry: OAUTH, pushPolicy: ASK },
         {
           entries: [note("n1", "一", composed), note("n2", "二", ` ${decomposed} `)],
         },
@@ -261,7 +278,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
       const { sync, first, raw } = await setup();
       for (const project of refused) {
         const result = await sync.sync(
-          { id: first, entry: OAUTH },
+          { id: first, entry: OAUTH, pushPolicy: ASK },
           { entries: [note("secret-id", "正文", project)] },
         );
         expect(result.entries[0]).toMatchObject({ status: "invalid", reason: "project_invalid" });
@@ -277,7 +294,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
   it("[I-129] checks the category hint and treats health entries like any other", async () => {
     const { sync, first, raw } = await setup();
     const result = await sync.sync(
-      { id: first, entry: OAUTH },
+      { id: first, entry: OAUTH, pushPolicy: ASK },
       {
         entries: [
           owner("a", "没写类别"),
@@ -323,18 +340,18 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
   it("refuses machine secrets and bad batches without storing anything", async () => {
     const { sync, first, raw } = await setup();
     const secret = await sync.sync(
-      { id: first, entry: OAUTH },
+      { id: first, entry: OAUTH, pushPolicy: ASK },
       {
         entries: [owner("k", `token ${["sk", "a1b2".repeat(12)].join("-")}`)],
       },
     );
     expect(secret.entries[0]).toMatchObject({ status: "invalid", reason: "secret" });
-    await expect(sync.sync({ id: first, entry: OAUTH }, {})).rejects.toThrow(
+    await expect(sync.sync({ id: first, entry: OAUTH, pushPolicy: ASK }, {})).rejects.toThrow(
       "MCP_SYNC_REQUEST_INVALID",
     );
     await expect(
       sync.sync(
-        { id: first, entry: OAUTH },
+        { id: first, entry: OAUTH, pushPolicy: ASK },
         {
           entries: Array.from({ length: MCP_SYNC_LIMIT_DEFAULTS.batch_entries + 1 }, (_, i) =>
             owner(`e${i}`, `内容 ${i}`),
@@ -358,7 +375,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
     raw.exec("PRAGMA foreign_keys = ON");
     await expect(
       sync.sync(
-        { id: first, entry: OAUTH },
+        { id: first, entry: OAUTH, pushPolicy: ASK },
         { entries: [owner("one", "第一条"), owner("two", "第二条")] },
       ),
     ).rejects.toThrow(MCP_SYNC_FULL);
@@ -372,7 +389,10 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
 
   it("keeps stored text that a rolled back batch did not use and drops only the unused", async () => {
     const { sync, first, raw } = await setup();
-    await sync.sync({ id: first, entry: OAUTH }, { entries: [owner("kept", "已经存下的内容")] });
+    await sync.sync(
+      { id: first, entry: OAUTH, pushPolicy: ASK },
+      { entries: [owner("kept", "已经存下的内容")] },
+    );
     const before = raw.prepare("SELECT COUNT(*) AS n FROM payloads").get();
     raw.exec("PRAGMA foreign_keys = OFF");
     const insert = raw.prepare(
@@ -385,7 +405,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
     raw.exec("PRAGMA foreign_keys = ON");
     await expect(
       sync.sync(
-        { id: first, entry: OAUTH },
+        { id: first, entry: OAUTH, pushPolicy: ASK },
         { entries: [owner("kept", "已经存下的内容"), owner("new", "没存成的内容")] },
       ),
     ).rejects.toThrow(MCP_SYNC_FULL);
@@ -396,23 +416,23 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
   it("marks only the entry whose kind changed as invalid and still saves the others", async () => {
     const { sync, first, raw } = await setup();
     await sync.sync(
-      { id: first, entry: OAUTH },
+      { id: first, entry: OAUTH, pushPolicy: ASK },
       { entries: [owner("x", "关于主人的一句话", { project: "项目甲" })] },
     );
     const result = await sync.sync(
-      { id: first, entry: OAUTH },
+      { id: first, entry: OAUTH, pushPolicy: ASK },
       { entries: [note("x", "改成项目笔记", "项目甲"), owner("y", "另一条内容")] },
     );
     expect(result.entries[1]).toMatchObject({ index: 1, status: "pending" });
     expect(result.entries[0]).toEqual({ index: 0, status: "invalid", reason: "kind_changed" });
     expect(raw.prepare("SELECT COUNT(*) AS n FROM mcp_sync_entries").get()).toEqual({ n: 2 });
     await sync.sync(
-      { id: first, entry: OAUTH },
+      { id: first, entry: OAUTH, pushPolicy: ASK },
       { entries: [note("z", "项目甲的笔记", "项目甲")] },
     );
     const payloadsBefore = raw.prepare("SELECT COUNT(*) AS n FROM payloads").get();
     const sameProject = await sync.sync(
-      { id: first, entry: OAUTH },
+      { id: first, entry: OAUTH, pushPolicy: ASK },
       { entries: [owner("z", "同编号别的种类", { project: "项目甲" })] },
     );
     expect(sameProject.entries).toEqual([{ index: 0, status: "invalid", reason: "kind_changed" }]);
@@ -422,7 +442,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
   it("refuses a project note with no project and keeps it out of storage", async () => {
     const { sync, first, raw } = await setup();
     const result = await sync.sync(
-      { id: first, entry: OAUTH },
+      { id: first, entry: OAUTH, pushPolicy: ASK },
       { entries: [note("n1", "没有项目的笔记", undefined), note("n2", "空项目名", "   ")] },
     );
     expect(result.entries).toEqual([
@@ -437,7 +457,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
     async function withFour() {
       const harness = await setup();
       const pushed = await harness.sync.sync(
-        { id: harness.first, entry: HOOK },
+        { id: harness.first, entry: HOOK, pushPolicy: ASK },
         {
           entries: ["a", "b", "c", "d"].map((id) =>
             owner(id, `关于主人的内容 ${id}`, { project: "P" }),
@@ -460,7 +480,10 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
 
     it("does not accept deletions that arrive through the OAuth login", async () => {
       const { sync, first, raw, del } = await withFour();
-      const result = await sync.sync({ id: first, entry: OAUTH }, { deletes: [del("a")] });
+      const result = await sync.sync(
+        { id: first, entry: OAUTH, pushPolicy: ASK },
+        { deletes: [del("a")] },
+      );
       expect(result.deletes).toEqual([{ index: 0, status: "not_accepted" }]);
       expect(
         raw.prepare("SELECT COUNT(*) AS n FROM mcp_sync_entries WHERE state = 'active'").get(),
@@ -479,7 +502,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
          WHERE id = (SELECT proposal_id FROM mcp_sync_entries WHERE stable_id = 'b')`,
       );
       const result = await sync.sync(
-        { id: first, entry: HOOK },
+        { id: first, entry: HOOK, pushPolicy: ASK },
         { deletes: [del("a"), del("b"), del("c", sha("旧内容")), del("zzz", tags.get("a"))] },
       );
       expect(result.deletes.map(({ status }) => status)).toEqual([
@@ -501,14 +524,17 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
         { id: "b", state: "active", marked: NOW, status: "committed" },
         { id: "c", state: "active", marked: null, status: "pending" },
       ]);
-      const again = await sync.sync({ id: first, entry: HOOK }, { deletes: [del("a")] });
+      const again = await sync.sync(
+        { id: first, entry: HOOK, pushPolicy: ASK },
+        { deletes: [del("a")] },
+      );
       expect(again.deletes[0]?.status).toBe("deleted");
     });
 
     it("reports a malformed deletion as invalid", async () => {
       const { sync, first } = await withFour();
       const result = await sync.sync(
-        { id: first, entry: HOOK },
+        { id: first, entry: HOOK, pushPolicy: ASK },
         {
           deletes: [
             { project: "P", versionTag: sha("x") },
@@ -522,11 +548,20 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
 
     it("brakes at more than half a day and cannot be walked around with several requests", async () => {
       const { sync, first, raw, del } = await withFour();
-      const two = await sync.sync({ id: first, entry: HOOK }, { deletes: [del("a"), del("b")] });
+      const two = await sync.sync(
+        { id: first, entry: HOOK, pushPolicy: ASK },
+        { deletes: [del("a"), del("b")] },
+      );
       expect(two.deletes.map(({ status }) => status)).toEqual(["deleted", "deleted"]);
-      const third = await sync.sync({ id: first, entry: HOOK }, { deletes: [del("c")] });
+      const third = await sync.sync(
+        { id: first, entry: HOOK, pushPolicy: ASK },
+        { deletes: [del("c")] },
+      );
       expect(third.deletes[0]?.status).toBe("awaiting_owner");
-      const fourth = await sync.sync({ id: first, entry: HOOK }, { deletes: [del("d")] });
+      const fourth = await sync.sync(
+        { id: first, entry: HOOK, pushPolicy: ASK },
+        { deletes: [del("d")] },
+      );
       expect(fourth.deletes[0]?.status).toBe("awaiting_owner");
       expect(
         raw.prepare("SELECT COUNT(*) AS n FROM mcp_sync_entries WHERE state = 'active'").get(),
@@ -537,7 +572,10 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
       expect(raw.prepare("SELECT COUNT(*) AS n FROM mcp_sync_attention_entries").get()).toEqual({
         n: 2,
       });
-      const resent = await sync.sync({ id: first, entry: HOOK }, { deletes: [del("c")] });
+      const resent = await sync.sync(
+        { id: first, entry: HOOK, pushPolicy: ASK },
+        { deletes: [del("c")] },
+      );
       expect(resent.deletes[0]?.status).toBe("awaiting_owner");
       expect(raw.prepare("SELECT COUNT(*) AS n FROM mcp_sync_attention_entries").get()).toEqual({
         n: 2,
@@ -547,7 +585,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
     it("brakes a whole emptied folder in one request and deletes exactly half", async () => {
       const { sync, first, raw, del } = await withFour();
       const all = await sync.sync(
-        { id: first, entry: HOOK },
+        { id: first, entry: HOOK, pushPolicy: ASK },
         { deletes: [del("a"), del("b"), del("c"), del("d")] },
       );
       expect(all.deletes.every(({ status }) => status === "awaiting_owner")).toBe(true);
@@ -559,7 +597,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
     it("deletes only the project that was reported", async () => {
       const { sync, first, raw, tags } = await withFour();
       await sync.sync(
-        { id: first, entry: HOOK },
+        { id: first, entry: HOOK, pushPolicy: ASK },
         {
           entries: [
             owner("a", "关于主人的内容 a", { project: "Q" }),
@@ -569,7 +607,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
         },
       );
       const result = await sync.sync(
-        { id: first, entry: HOOK },
+        { id: first, entry: HOOK, pushPolicy: ASK },
         { deletes: [{ id: "a", project: "P", versionTag: tags.get("a") }] },
       );
       expect(result.deletes[0]?.status).toBe("deleted");
@@ -585,9 +623,12 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
 
   it("keeps one connection's entries invisible to another", async () => {
     const { sync, first, second, raw } = await setup();
-    await sync.sync({ id: first, entry: OAUTH }, { entries: [owner("same", "甲的内容")] });
+    await sync.sync(
+      { id: first, entry: OAUTH, pushPolicy: ASK },
+      { entries: [owner("same", "甲的内容")] },
+    );
     const other = await sync.sync(
-      { id: second, entry: OAUTH },
+      { id: second, entry: OAUTH, pushPolicy: ASK },
       { entries: [owner("same", "乙的内容")] },
     );
     expect(other.entries[0]).toMatchObject({ status: "pending" });
@@ -599,12 +640,12 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
        WHERE connection_id = 'conn-first' AND stable_id = 'same'`,
     );
     const again = await sync.sync(
-      { id: second, entry: OAUTH },
+      { id: second, entry: OAUTH, pushPolicy: ASK },
       { entries: [owner("same", "乙的内容")] },
     );
     expect(again.entries[0]?.status).toBe("unchanged");
     const gone = await sync.sync(
-      { id: first, entry: OAUTH },
+      { id: first, entry: OAUTH, pushPolicy: ASK },
       { entries: [owner("same", "甲的内容")] },
     );
     expect(gone.entries[0]?.status).toBe("owner_deleted");
@@ -612,7 +653,10 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
 
   it("tells the connection when the owner deleted a confirmed memory and does not take it back", async () => {
     const { sync, first, raw } = await setup();
-    await sync.sync({ id: first, entry: OAUTH }, { entries: [owner("m", "要被删掉的")] });
+    await sync.sync(
+      { id: first, entry: OAUTH, pushPolicy: ASK },
+      { entries: [owner("m", "要被删掉的")] },
+    );
     raw.exec("PRAGMA foreign_keys = OFF");
     raw.exec(
       `INSERT INTO memory_records (id, owner_id, agent_id, revision, status, content_ref, classification,
@@ -626,13 +670,13 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
     );
     raw.exec("PRAGMA foreign_keys = ON");
     const result = await sync.sync(
-      { id: first, entry: OAUTH },
+      { id: first, entry: OAUTH, pushPolicy: ASK },
       { entries: [owner("m", "要被删掉的")] },
     );
     expect(result.entries[0]?.status).toBe("owner_deleted");
     const payloadsBeforeChange = raw.prepare("SELECT COUNT(*) AS n FROM payloads").get();
     const changed = await sync.sync(
-      { id: first, entry: OAUTH },
+      { id: first, entry: OAUTH, pushPolicy: ASK },
       { entries: [owner("m", "改过的内容")] },
     );
     expect(changed.entries[0]?.status).toBe("owner_deleted");
@@ -645,7 +689,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
   it("counts every kind of result", async () => {
     const { sync, first } = await setup();
     const result = await sync.sync(
-      { id: first, entry: OAUTH },
+      { id: first, entry: OAUTH, pushPolicy: ASK },
       {
         entries: [owner("a", "内容一"), owner("b", "内容二", { category: "nope" })],
         deletes: [{ id: "q", versionTag: sha("q") }],
@@ -665,45 +709,36 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
     async function pendingNotes() {
       const harness = await setup();
       await harness.sync.sync(
-        { id: harness.first, entry: OAUTH },
+        { id: harness.first, entry: OAUTH, pushPolicy: ASK },
         {
           entries: [note("n1", "项目甲的第一条笔记", "甲"), note("n2", "项目甲的第二条笔记", "甲")],
         },
       );
       const store = harness.repository.mcpMemorySync();
-      const overview = await store.overview({ ...scope, limit: 50 });
+      const overview = await store.overview(scope);
       return { ...harness, store, overview };
     }
 
-    it("lists notes waiting for the project approval, grouped with their connection and project", async () => {
+    it("lists a project waiting for approval with its connection and how many notes it brought", async () => {
       const { overview, first } = await pendingNotes();
-      expect(overview.entriesTotal).toBe(2);
-      expect(overview.entries.map((entry) => entry.state)).toEqual([
-        "awaiting_project_approval",
-        "awaiting_project_approval",
-      ]);
-      expect(overview.entries[0]).toMatchObject({
-        connectionId: first,
-        connectionName: `接入-${first}`,
-        projectName: "甲",
-        kind: "project_note",
-        previousContentRef: null,
-        sourceDeleted: false,
-      });
       expect(overview.projects).toEqual([
         {
           connectionId: first,
           connectionName: `接入-${first}`,
-          projectId: overview.entries[0]?.projectId,
+          connectionStatus: "active",
+          projectId: overview.projects[0]?.projectId,
           projectName: "甲",
           approval: "pending",
+          createdAt: NOW,
+          decidedAt: null,
+          notes: 2,
         },
       ]);
     });
 
     it("approving a project activates its notes and later pushes land active", async () => {
       const { store, overview, first, sync, raw } = await pendingNotes();
-      const projectId = overview.entries[0]?.projectId as string;
+      const projectId = overview.projects[0]?.projectId as string;
       expect(
         await store.decideProject({
           ...scope,
@@ -714,41 +749,40 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
         }),
       ).toEqual({ found: true, changed: 2 });
       expect(stateOf(raw)).toEqual(["active", "active"]);
-      await sync.sync({ id: first, entry: OAUTH }, { entries: [note("n3", "第三条", "甲")] });
+      await sync.sync(
+        { id: first, entry: OAUTH, pushPolicy: ASK },
+        { entries: [note("n3", "第三条", "甲")] },
+      );
       expect(stateOf(raw)).toEqual(["active", "active", "active"]);
-      expect((await store.overview({ ...scope, limit: 50 })).entriesTotal).toBe(0);
+      expect((await store.overview(scope)).projects).toMatchObject([
+        { approval: "approved", decidedAt: NOW, notes: 3 },
+      ]);
     });
 
-    it("declining refuses the notes, keeps them listed and lets the owner restore one", async () => {
-      const { store, overview, first, raw } = await pendingNotes();
-      const projectId = overview.entries[0]?.projectId as string;
-      await store.decideProject({
-        ...scope,
-        connectionId: first,
-        projectId,
-        decision: "decline",
-        now: NOW,
-      });
-      const refused = await store.overview({ ...scope, limit: 50 });
-      expect(refused.entries.map((entry) => entry.state)).toEqual(["refused", "refused"]);
-      const entryId = refused.entries[0]?.entryId as string;
-      expect(await store.decideNote({ ...scope, entryId, decision: "restore", now: NOW })).toEqual({
-        found: true,
-        state: "awaiting_project_approval",
-      });
-      await store.decideProject({
-        ...scope,
-        connectionId: first,
-        projectId,
-        decision: "approve",
-        now: NOW,
-      });
+    it("declining hides the notes, later ones too, and approving again brings them back", async () => {
+      const { store, overview, first, raw, sync } = await pendingNotes();
+      const projectId = overview.projects[0]?.projectId as string;
+      const decide = (decision: "approve" | "decline") =>
+        store.decideProject({ ...scope, connectionId: first, projectId, decision, now: NOW });
+      await decide("decline");
+      expect(stateOf(raw)).toEqual(["refused", "refused"]);
+      await decide("approve");
       expect(stateOf(raw)).toEqual(["active", "active"]);
+      expect(await decide("decline")).toEqual({ found: true, changed: 2 });
+      expect(stateOf(raw)).toEqual(["refused", "refused"]);
+      await sync.sync(
+        { id: first, entry: OAUTH, pushPolicy: ASK },
+        { entries: [note("n3", "第三条", "甲")] },
+      );
+      expect(stateOf(raw)).toEqual(["refused", "refused", "refused"]);
+      expect((await store.overview(scope)).projects).toMatchObject([
+        { approval: "declined", decidedAt: NOW },
+      ]);
     });
 
     it("keeps the connection name on an approved project that has nothing waiting", async () => {
       const { store, overview, first } = await pendingNotes();
-      const projectId = overview.entries[0]?.projectId as string;
+      const projectId = overview.projects[0]?.projectId as string;
       await store.decideProject({
         ...scope,
         connectionId: first,
@@ -756,8 +790,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
         decision: "approve",
         now: NOW,
       });
-      const after = await store.overview({ ...scope, limit: 50 });
-      expect(after.entries).toEqual([]);
+      const after = await store.overview(scope);
       expect(after.projects).toEqual([
         expect.objectContaining({
           connectionId: first,
@@ -770,12 +803,12 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
     it("[I-129] saves a health note as soon as its project is approved, without a second confirmation", async () => {
       const harness = await setup();
       await harness.sync.sync(
-        { id: harness.first, entry: OAUTH },
+        { id: harness.first, entry: OAUTH, pushPolicy: ASK },
         { entries: [note("s1", "体检结果记录", "甲", { category: "health" })] },
       );
       const store = harness.repository.mcpMemorySync();
-      const before = await store.overview({ ...scope, limit: 50 });
-      const projectId = before.entries[0]?.projectId as string;
+      const before = await store.overview(scope);
+      const projectId = before.projects[0]?.projectId as string;
       expect(stateOf(harness.raw)).toEqual(["awaiting_project_approval"]);
       await store.decideProject({
         ...scope,
@@ -786,7 +819,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
       });
       expect(stateOf(harness.raw)).toEqual(["active"]);
       await harness.sync.sync(
-        { id: harness.first, entry: OAUTH },
+        { id: harness.first, entry: OAUTH, pushPolicy: ASK },
         { entries: [note("s2", "另一份体检记录", "甲", { category: "health" })] },
       );
       expect(stateOf(harness.raw)).toEqual(["active", "active"]);
@@ -804,12 +837,6 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
         }),
       ).toEqual({ found: false, changed: 0 });
       expect(
-        await store.decideNote({ ...scope, entryId: "entry-nope", decision: "refuse", now: NOW }),
-      ).toEqual({
-        found: false,
-        state: null,
-      });
-      expect(
         await store.resolveAttention({
           ...scope,
           attentionId: "attn-nope",
@@ -826,7 +853,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
       for (const decision of ["release", "keep"] as const) {
         const harness = await setup();
         const pushed = await harness.sync.sync(
-          { id: harness.first, entry: HOOK },
+          { id: harness.first, entry: HOOK, pushPolicy: ASK },
           {
             entries: ["a", "b", "c", "d"].map((id) =>
               owner(id, `关于主人的内容 ${id}`, { project: "P" }),
@@ -835,7 +862,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
         );
         const tags = pushed.entries.map((entry) => entry.versionTag as string);
         const held = await harness.sync.sync(
-          { id: harness.first, entry: HOOK },
+          { id: harness.first, entry: HOOK, pushPolicy: ASK },
           {
             deletes: ["a", "b", "c"].map((id, index) => ({
               id,
@@ -850,7 +877,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
           "awaiting_owner",
         ]);
         const store = harness.repository.mcpMemorySync();
-        const { attention } = await store.overview({ ...scope, limit: 50 });
+        const { attention } = await store.overview(scope);
         expect(attention).toHaveLength(1);
         expect(attention[0]).toMatchObject({ heldEntries: 3, baseline: 4, projectName: "P" });
         const result = await store.resolveAttention({
@@ -860,7 +887,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
           now: NOW,
         });
         expect(result).toEqual({ found: true, released: decision === "release" ? 3 : 0 });
-        expect((await store.overview({ ...scope, limit: 50 })).attention).toEqual([]);
+        expect((await store.overview(scope)).attention).toEqual([]);
         expect(
           harness.raw
             .prepare(

@@ -18,7 +18,7 @@ CONFIG_SHA256 = 'c' * 64
 UNIT_SHA256 = 'd' * 64
 COMMIT = 'b' * 40
 BINDING = {'host': {'address': '192.0.2.10', 'hostname': 'prod-host'}, 'service': {'unit': 'himawari-prod.service', 'unitFragmentPath': '/etc/systemd/system/himawari-prod.service', 'oldConfigSha256': CONFIG_SHA256, 'oldUnitSha256': UNIT_SHA256}, 'paths': {'stateRoot': '/var/lib/himawari/state', 'config': '/etc/himawari/config.json'}, 'authority': {'authorityEpoch': 1, 'fencingToken': 31}, 'candidate': {'archiveSha256': ARTIFACT_SHA256, 'testedCommit': COMMIT}}
-GOOD_FACTS = 'hostname=prod-host\nactive=active\noptFree=999999999\nstateFree=999999999\nuid=0\nconfigSha256=' + CONFIG_SHA256 + '\nunitSha256=' + UNIT_SHA256 + '\nauthority=1 31\nrootFree=99999999999\ndocumentTools=ok\nrunningKernel=6.8.0-142-generic\nnextBootKernel=6.8.0-142-generic\nsavedBootKernel=6.8.0-142-generic\n'
+GOOD_FACTS = 'hostname=prod-host\nactive=active\noptFree=999999999\nstateFree=999999999\nuid=0\nconfigSha256=' + CONFIG_SHA256 + '\nunitSha256=' + UNIT_SHA256 + '\nauthority=1 31\nrootFree=99999999999\nrunningKernel=6.8.0-142-generic\nnextBootKernel=6.8.0-142-generic\nsavedBootKernel=6.8.0-142-generic\n'
 
 
 def generated_records(commit=COMMIT, failed=()):
@@ -182,44 +182,6 @@ class LocalEmbeddingArtifactPreflightTest(unittest.TestCase):
             self.assertEqual(preflight.local_embedding_target(packet), target)
             (packet / 'packet-parameters.json').write_text(json.dumps({'TARGET_EMBEDDING_JSON': json.dumps({**target, 'provider': 'other-provider'})}))
             self.assertIsNone(preflight.local_embedding_target(packet))
-
-
-class DocumentToolsPreflightTest(unittest.TestCase):
-    def failed(self, **changes):
-        facts = dict(line.split('=', 1) for line in GOOD_FACTS.splitlines())
-        facts.update(changes)
-        return [name for name, passed in preflight.checks(BINDING, facts, 1000) if not passed]
-
-    def test_server_without_document_libraries_or_fonts_is_refused(self):
-        self.assertEqual(self.failed(documentTools='missing'), ['DOCUMENT_TOOLS_INSTALLED'])
-        self.assertEqual(self.failed(documentTools=''), ['DOCUMENT_TOOLS_INSTALLED'])
-
-    def test_remote_script_checks_libraries_pandoc_and_cjk_fonts(self):
-        script = preflight.remote_script(BINDING)
-        for needle in ('import docx, openpyxl, pypdf, pdfminer, weasyprint, markdown', '/usr/bin/pandoc --version', '/usr/bin/fc-list :lang=zh family', 'Noto Sans CJK', 'LXGW WenKai', '/usr/lib/himawari-document-python/bin/python', 'harfbuzz_subset'):
-            self.assertIn(needle, script)
-
-    def test_remote_document_check_passes_only_when_everything_is_present(self):
-        script = preflight.DOCUMENT_TOOLS_CHECK
-        with tempfile.TemporaryDirectory() as directory:
-            fake = Path(directory)
-            for name in ('python3', 'python', 'pandoc', 'fc-list'):
-                (fake / name).write_text('#!/bin/sh\nexit 0\n')
-                (fake / name).chmod(0o755)
-            (fake / 'fc-list').write_text('#!/bin/sh\necho "Noto Sans CJK SC"; echo "LXGW WenKai"\n')
-            (fake / 'grep').symlink_to(shutil.which('grep'))
-            local = script.replace('/usr/bin/', str(fake) + '/').replace('/usr/lib/himawari-document-python/bin/', str(fake) + '/')
-            self.assertEqual(subprocess.run(['/bin/sh', '-c', local], capture_output=True, text=True).stdout.strip(), 'documentTools=ok')
-            (fake / 'fc-list').write_text('#!/bin/sh\necho "DejaVu Sans"\n')
-            self.assertEqual(subprocess.run(['/bin/sh', '-c', local], capture_output=True, text=True).stdout.strip(), 'documentTools=missing')
-            (fake / 'fc-list').write_text('#!/bin/sh\necho "Noto Sans CJK SC"\n')
-            self.assertEqual(subprocess.run(['/bin/sh', '-c', local], capture_output=True, text=True).stdout.strip(), 'documentTools=missing')
-            (fake / 'fc-list').write_text('#!/bin/sh\necho "Noto Sans CJK SC"; echo "LXGW WenKai"\n')
-            (fake / 'python3').write_text('#!/bin/sh\nexit 1\n')
-            self.assertEqual(subprocess.run(['/bin/sh', '-c', local], capture_output=True, text=True).stdout.strip(), 'documentTools=missing')
-            (fake / 'python3').write_text('#!/bin/sh\nexit 0\n')
-            (fake / 'python').write_text('#!/bin/sh\nexit 1\n')
-            self.assertEqual(subprocess.run(['/bin/sh', '-c', local], capture_output=True, text=True).stdout.strip(), 'documentTools=missing')
 
 
 class FrozenStatePreflightTest(unittest.TestCase):
@@ -430,14 +392,10 @@ class HostSystemBootTest(unittest.TestCase):
         self.assertIn('HOST_SYSTEM_FAILED GRUB_TOOL_MISSING grub-set-default', output.getvalue())
         self.assertIn('HOST_SYSTEM_FAILED COMMAND_NOT_RUNNABLE /nonexistent/grub-set-default', output.getvalue())
 
-    def test_the_remote_program_reuses_the_preflight_checks_and_pins_every_document_package(self):
+    def test_the_remote_program_reuses_the_preflight_boot_reader(self):
         settings = self.remote(Path('/nonexistent'))['settings']
-        self.assertEqual(settings['documentCheck'], preflight.DOCUMENT_TOOLS_CHECK)
+        self.assertEqual(set(settings), {'bootReader', 'bootPaths'})
         self.assertEqual(settings['bootReader'], preflight.READ_NEXT_BOOT_KERNEL)
-        lines = [line for line in settings['requirements'].splitlines() if line]
-        self.assertEqual(len(lines), 14)
-        self.assertTrue(all(re.fullmatch(r'[a-z0-9-]+==[0-9.]+( --hash=sha256:[0-9a-f]{64})+', line) for line in lines), lines)
-        self.assertIn('weasyprint==70.0 ', settings['requirements'])
 
 
 class LastFailureReportTest(unittest.TestCase):

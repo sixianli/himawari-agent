@@ -165,7 +165,6 @@ async function setup(
       state: repository,
       authority: () => SERVICE_AUTHORITY.lease,
       source,
-      installedCapabilities: { inspect: async () => undefined },
       registry,
       ledger: announcingHolds(repository.actionLedger(), (threadId) => heldThreads.push(threadId)),
       ...(hold
@@ -227,10 +226,10 @@ async function setup(
     });
   };
   let tools = build();
-  const offered = await tools.listAuthorized(RUN_ID, []);
+  const offered = await tools.listAuthorized(RUN_ID);
   const restart = async () => {
     tools = build();
-    await tools.listAuthorized(RUN_ID, []);
+    await tools.listAuthorized(RUN_ID);
   };
   const ledger = repository.actionLedger();
   const entries = () => ledger.list({ ...scope, limit: 50 });
@@ -240,7 +239,6 @@ async function setup(
       runId: RUN_ID,
       toolCallId,
       capabilityRef: MAIL_SEND_CAPABILITY_REF,
-      capabilityHandleRef: null,
       arguments: args,
       dataClassification: "private",
       executionDeadlineAt: DEADLINE,

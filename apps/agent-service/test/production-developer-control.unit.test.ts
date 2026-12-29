@@ -238,6 +238,7 @@ async function developer(
       protector,
     }),
     ...(resolveFrame ? { symbols: async () => resolveFrame } : {}),
+    models: [],
     contextLimits: contextLimitsOf([]),
   });
   const read = async (
@@ -315,12 +316,15 @@ describe("[ADR-0386] App、服务器、模型服务", () => {
           kind: "verdict",
           judgement: "bad",
           title: "App、服务器、模型服务有问题",
-          detail: "闪退 1 次，意外重启 1 次，出错 25%",
+          detail: "闪退 1 次（1 版），意外重启 1 次，出错 25%",
         },
         {
           kind: "card",
           rows: [
-            row("App", "闪退 1 次", { valueTone: "red", open: { screen: "app", target: null } }),
+            row("App", "闪退 1 次（1 版）", {
+              valueTone: "red",
+              open: { screen: "app", target: null },
+            }),
             row("服务器", "意外重启 1 次", {
               valueTone: "red",
               detail: "2026.1204.2",
@@ -616,13 +620,14 @@ function appWeek(database: ReturnType<typeof openQualifiedDatabase>): void {
     scrollMs: number | null,
     hitchMs: number | null,
     ratio: number,
+    platform: "ios" | "macos" = "ios",
   ) =>
     database
       .prepare(
         `INSERT INTO app_scroll_hitches (owner_id, agent_id, entry_id, source, screen, period_start,
            period_end, scroll_ms, hitch_ms, hitch_ratio_ms_per_s, platform, app_version, app_build,
            os_version, received_at)
-         VALUES ('o', 'a', ?, ?, ?, ?, ?, ?, ?, ?, 'ios', ?, ?, '26.1', ?)`,
+         VALUES ('o', 'a', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '26.1', ?)`,
       )
       .run(
         id,
@@ -633,6 +638,7 @@ function appWeek(database: ReturnType<typeof openQualifiedDatabase>): void {
         scrollMs,
         hitchMs,
         ratio,
+        platform,
         version,
         build,
         end,
@@ -692,28 +698,35 @@ function appWeek(database: ReturnType<typeof openQualifiedDatabase>): void {
     549,
     5.6,
   );
-  scroll(
-    "k482",
-    "metrickit",
-    null,
-    "482",
-    "2026.1208.2",
-    "2026-12-06T12:00:00.000Z",
-    null,
-    null,
-    4.6,
-  );
-  scroll(
-    "k490",
-    "metrickit",
-    null,
-    "490",
-    "2026.1209.1",
-    "2026-12-07T12:00:00.000Z",
-    null,
-    null,
-    7.4,
-  );
+  const byApple = (
+    screen: string | null,
+    build: string,
+    day: string,
+    seconds: number | null,
+    ratio: number,
+    platform: "ios" | "macos" = "ios",
+  ) =>
+    scroll(
+      `k-${platform}-${build}-${screen}`,
+      "metrickit",
+      screen,
+      build,
+      { 471: "2026.1207.1", 482: "2026.1208.2" }[build] ?? "2026.1209.1",
+      `${day}T12:00:00.000Z`,
+      seconds === null ? null : seconds * 1000,
+      null,
+      ratio,
+      platform,
+    );
+  byApple(null, "482", "2026-12-06", null, 4.6);
+  byApple(null, "490", "2026-12-07", null, 3.1);
+  byApple(null, "128", "2026-12-07", null, 0.4, "macos");
+  byApple("chat", "471", "2026-12-02", 13, 30);
+  byApple("chat", "482", "2026-12-06", 930, 2.6);
+  byApple("memory", "482", "2026-12-06", 150, 3.1);
+  byApple("chat", "490", "2026-12-07", 512, 2);
+  byApple("memory", "490", "2026-12-07", 298, 12.4);
+  byApple("about", "490", "2026-12-07", 6, 40);
   scroll(
     "old",
     "metrickit",
@@ -733,14 +746,15 @@ function appWeek(database: ReturnType<typeof openQualifiedDatabase>): void {
     build: string,
     version: string,
     stack: string | null,
+    platform: "ios" | "macos" = "ios",
   ) =>
     database
       .prepare(
         `INSERT INTO app_reports (owner_id, agent_id, entry_id, kind, occurred_at, duration_ms,
            platform, app_version, app_build, os_version, received_at, call_stack)
-         VALUES ('o', 'a', ?, ?, ?, ?, 'ios', ?, ?, '26.1', ?, ?)`,
+         VALUES ('o', 'a', ?, ?, ?, ?, ?, ?, ?, '26.1', ?, ?)`,
       )
-      .run(id, kind, at, ms, version, build, at, stack);
+      .run(id, kind, at, ms, platform, version, build, at, stack);
   report("h1", "hang", "2026-12-07T10:00:00.000Z", 1800, "490", "2026.1209.1", HANG_STACK);
   report("h2", "hang", "2026-12-06T10:00:00.000Z", 1200, "482", "2026.1208.2", null);
   report("off-1", "server_unreachable", "2026-12-05T01:00:00.000Z", 0, "482", "2026.1208.2", null);
@@ -763,6 +777,35 @@ function appWeek(database: ReturnType<typeof openQualifiedDatabase>): void {
     "2026.1209.1",
     null,
   );
+  report(
+    "open-3",
+    "launch_to_usable",
+    "2026-12-07T20:00:00.000Z",
+    1200,
+    "495",
+    "2026.1209.1",
+    null,
+  );
+  report(
+    "open-mac",
+    "launch_to_usable",
+    "2026-12-07T03:00:00.000Z",
+    90,
+    "128",
+    "2026.1209.1",
+    null,
+    "macos",
+  );
+  report(
+    "off-mac",
+    "server_unreachable",
+    "2026-12-06T03:00:00.000Z",
+    0,
+    "128",
+    "2026.1209.1",
+    null,
+    "macos",
+  );
 }
 
 const APP_SYMBOLS: FrameResolver = (frame) =>
@@ -771,7 +814,7 @@ const APP_SYMBOLS: FrameResolver = (frame) =>
     : null;
 
 describe("[ADR-0327] developer app screens", () => {
-  it("shows the newest build's scroll hitches, every build against the one before, and the other app reports", async () => {
+  it("counts scroll hitches only with Apple's figures: iPhone days, pages and builds, never the App's own or the Mac's", async () => {
     const { read, close } = await developer(appWeek);
     try {
       const app = await read("app");
@@ -780,9 +823,9 @@ describe("[ADR-0327] developer app screens", () => {
         kind: "headline",
         items: [
           {
-            value: "7.5 ms/s",
-            valueTone: "red",
-            label: "滚动掉帧 · 2026.1209.1",
+            value: "3.1 ms/s",
+            valueTone: "ink",
+            label: "iPhone 滚动掉帧 · 12 月 7 日",
             sub: "目标 < 5 ms/s",
             subTone: "sub",
           },
@@ -790,9 +833,10 @@ describe("[ADR-0327] developer app screens", () => {
       });
       expect(app.blocks[1]).toMatchObject({
         kind: "timeline",
+        title: "苹果每天统计一次",
         points: [
           { t: Date.parse("2026-12-06T06:00:00.000Z"), v: 4.6 },
-          { t: Date.parse("2026-12-07T06:00:00.000Z"), v: 7.4 },
+          { t: Date.parse("2026-12-07T06:00:00.000Z"), v: 3.1 },
         ],
         dots: true,
         minimum: 0,
@@ -800,33 +844,48 @@ describe("[ADR-0327] developer app screens", () => {
         target: 5,
         redAbove: 5,
       });
-      expect(app.blocks[2]).toEqual({ kind: "section", title: "按版本" });
+      expect(app.blocks[2]).toEqual({ kind: "section", title: "按页面" });
       expect(app.blocks[3]).toEqual({
         kind: "card",
         rows: [
-          row("2026.1209.1 (490)", "7.5 ms/s", {
-            detail: "比上一版多 3.4 · 滚动 10 分钟 · 卡死 1 次",
+          row("记忆", "9.3 ms/s", { detail: "滚动 7 分钟", valueTone: "red" }),
+          row("聊天", "2.6 ms/s", { detail: "滚动 24 分钟" }),
+          row("关于", "—", { detail: "滚动 6 秒，太短不判断", valueTone: "sub" }),
+        ],
+      });
+      expect(app.blocks[4]).toEqual({ kind: "section", title: "按版本" });
+      expect(app.blocks[5]).toEqual({
+        kind: "card",
+        rows: [
+          row("2026.1209.1 (495)", "等苹果的数", {
+            detail: "卡死 0 次",
+            valueTone: "sub",
+            open: { screen: "appbuild", target: "495" },
+          }),
+          row("2026.1209.1 (490)", "6.1 ms/s", {
+            detail: "比上一版多 3.4 · 滚动 14 分钟 · 卡死 1 次",
             detailTone: "red",
             valueTone: "red",
             open: { screen: "appbuild", target: "490" },
           }),
-          row("2026.1208.2 (482)", "4.1 ms/s", {
+          row("2026.1208.2 (482)", "2.7 ms/s", {
             detail: "滚动 18 分钟 · 卡死 1 次",
             open: { screen: "appbuild", target: "482" },
           }),
-          row("2026.1207.1 (471)", "21.5 ms/s", {
-            detail: "滚动 10 分钟 · 卡死 0 次",
-            valueTone: "red",
+          row("2026.1207.1 (471)", "—", {
+            detail: "滚动 13 秒，太短不判断 · 卡死 0 次",
+            valueTone: "sub",
             open: { screen: "appbuild", target: "471" },
           }),
         ],
       });
-      expect(app.blocks.slice(4)).toEqual([
+      expect(app.blocks.slice(6)).toEqual([
         { kind: "section", title: "其他" },
         {
           kind: "card",
           rows: [
-            row("闪退", "0 次"),
+            row("Mac 滚动掉帧", "0.4 ms/s", { detail: "12 月 7 日" }),
+            row("闪退", "0 次", { open: { screen: "crashes", target: null } }),
             row("卡死", "2 次", { valueTone: "red", open: { screen: "hangs", target: null } }),
             row("连不上服务器", "2 次"),
             row("打开到能用", "1.2 秒"),
@@ -835,7 +894,7 @@ describe("[ADR-0327] developer app screens", () => {
       ]);
       const home = (await read("home")).blocks.find((block) => block.kind === "card");
       expect(home?.rows.find((entry) => entry.open?.screen === "app")).toMatchObject({
-        title: "App：滚动掉帧 7.5 ms/s，卡死 2 次",
+        title: "App：滚动掉帧 9.3 ms/s（记忆），卡死 2 次",
       });
     } finally {
       await close();
@@ -852,17 +911,16 @@ describe("[ADR-0327] developer app screens", () => {
           kind: "pairs",
           pairs: [
             { key: "版本", value: "2026.1209.1 (490)", valueTone: "ink" },
-            { key: "滚动", value: "10 分钟", valueTone: "ink" },
-            { key: "掉帧（App 量）", value: "7.5 ms/s", valueTone: "red" },
-            { key: "掉帧（苹果统计）", value: "7.4 ms/s", valueTone: "red" },
+            { key: "滚动掉帧", value: "6.1 ms/s", valueTone: "red" },
           ],
         },
         { kind: "section", title: "按页面" },
         {
           kind: "card",
           rows: [
-            row("聊天", "7.9 ms/s", { detail: "滚动 9 分钟", valueTone: "red" }),
-            row("记忆", "5.6 ms/s", { detail: "滚动 2 分钟", valueTone: "red" }),
+            row("记忆", "12.4 ms/s", { detail: "滚动 5 分钟", valueTone: "red" }),
+            row("聊天", "2.0 ms/s", { detail: "滚动 9 分钟" }),
+            row("关于", "—", { detail: "滚动 6 秒，太短不判断", valueTone: "sub" }),
           ],
         },
         { kind: "section", title: "卡死" },
@@ -947,6 +1005,38 @@ describe("[ADR-0327] developer app screens", () => {
     }
   });
 
+  it("shows no scroll figure and nothing red when only the App measured itself", async () => {
+    const { read, close } = await developer((database) => {
+      database
+        .prepare(
+          `INSERT INTO app_scroll_hitches (owner_id, agent_id, entry_id, source, screen, period_start,
+             period_end, scroll_ms, hitch_ms, hitch_ratio_ms_per_s, platform, app_version, app_build,
+             os_version, received_at)
+           VALUES ('o', 'a', 'own', 'app', 'chat', '2026-12-07T11:00:00.000Z',
+             '2026-12-07T12:00:00.000Z', 90000, 999, 11.1, 'ios', '0.1', '523', '26.1',
+             '2026-12-07T12:00:00.000Z')`,
+        )
+        .run();
+    });
+    try {
+      const { blocks } = await read("app");
+      expect(blocks[0]).toMatchObject({ items: [{ value: "—", valueTone: "ink" }] });
+      expect(blocks[2]).toEqual({
+        kind: "card",
+        rows: [
+          row("0.1 (523)", "等苹果的数", {
+            detail: "卡死 0 次",
+            valueTone: "sub",
+            open: { screen: "appbuild", target: "523" },
+          }),
+        ],
+      });
+      expect(JSON.stringify([blocks, (await read("home")).blocks])).not.toMatch(/11\.1|"red"/u);
+    } finally {
+      await close();
+    }
+  });
+
   it("shows nothing red when nothing was measured", async () => {
     const { read, close } = await developer(null);
     try {
@@ -958,7 +1048,7 @@ describe("[ADR-0327] developer app screens", () => {
             {
               value: "—",
               valueTone: "ink",
-              label: "滚动掉帧",
+              label: "iPhone 滚动掉帧",
               sub: "目标 < 5 ms/s",
               subTone: "sub",
             },
@@ -970,7 +1060,7 @@ describe("[ADR-0327] developer app screens", () => {
         {
           kind: "card",
           rows: [
-            row("闪退", "0 次"),
+            row("闪退", "0 次", { open: { screen: "crashes", target: null } }),
             row("卡死", "0 次", { open: { screen: "hangs", target: null } }),
             row("连不上服务器", "0 次"),
             row("打开到能用", "—"),
@@ -987,6 +1077,205 @@ describe("[ADR-0327] developer app screens", () => {
     } finally {
       await close();
     }
+  });
+});
+
+const crashStack = (uuid: string, offset: number) =>
+  JSON.stringify({
+    callStacks: [
+      {
+        threadAttributed: true,
+        callStackRootFrames: [
+          {
+            binaryName: "libdispatch.dylib",
+            sampleCount: 1,
+            subFrames: [
+              {
+                binaryName: "Himawari",
+                binaryUUID: uuid,
+                offsetIntoBinaryTextSegment: offset,
+                sampleCount: 1,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+const PHOTO_CRASH = "PhotosCollector.photoLibraryDidChange(_:)";
+const CRASH_NAMES: Readonly<Record<string, string>> = {
+  "OLD:10": PHOTO_CRASH,
+  "NEW:90": PHOTO_CRASH,
+  "NEW:50": "Avatar.draw()",
+};
+const CRASH_SYMBOLS: FrameResolver = (frame) => {
+  const name = CRASH_NAMES[`${frame.uuid}:${frame.offset}`];
+  return name ? { name, location: null } : null;
+};
+
+interface UsedBuild {
+  readonly build: string;
+  readonly launches: number;
+  readonly crashes?: number;
+  readonly stack?: string | null;
+  readonly platform?: "ios" | "macos";
+}
+
+const buildsInUse =
+  (builds: readonly UsedBuild[]) => (database: ReturnType<typeof openQualifiedDatabase>) => {
+    for (const { build, launches, crashes = 0, stack = null, platform = "ios" } of builds)
+      for (const [kind, times] of [
+        ["launch_to_usable", launches],
+        ["crash", crashes],
+      ] as const)
+        for (let index = 0; index < times; index += 1)
+          database
+            .prepare(
+              `INSERT INTO app_reports (owner_id, agent_id, entry_id, kind, occurred_at,
+                 duration_ms, platform, app_version, app_build, os_version, received_at, call_stack)
+               VALUES ('o', 'a', ?, ?, '2026-12-06T02:00:00.000Z', ?, ?, '1.0', ?, '26.1',
+                 '2026-12-06T02:00:00.000Z', ?)`,
+            )
+            .run(
+              `${platform}-${build}-${kind}-${index}-${stack?.length ?? 0}`,
+              kind,
+              kind === "crash" ? null : 1000,
+              platform,
+              build,
+              kind === "crash" ? stack : null,
+            );
+  };
+
+async function crashPages(builds: readonly UsedBuild[]) {
+  const { read, close } = await developer(buildsInUse(builds), null, [], CRASH_SYMBOLS);
+  try {
+    const [machine, app, crashes, home] = [
+      await read("machine"),
+      await read("app"),
+      await read("crashes"),
+      await read("home"),
+    ];
+    const rows = (blocks: typeof app.blocks) =>
+      blocks.flatMap((block) => (block.kind === "card" ? block.rows : []));
+    return {
+      verdict: machine.blocks[0],
+      app: rows(machine.blocks).find((entry) => entry.title === "App"),
+      crash: rows(app.blocks).find((entry) => entry.title === "闪退"),
+      causes: rows(crashes.blocks),
+      title: crashes.title,
+      issue: rows(home.blocks).find((entry) => entry.open?.screen === "app"),
+    };
+  } finally {
+    await close();
+  }
+}
+
+const OLD_CRASHES: readonly UsedBuild[] = [
+  { build: "525", launches: 13, crashes: 12, stack: crashStack("OLD", 10) },
+  { build: "526", launches: 26, crashes: 27, stack: crashStack("NEW", 90) },
+];
+const openCrashes = { open: { screen: "crashes", target: null } };
+
+describe("闪退只按现在用的版本判断", () => {
+  it("旧版崩过 39 次、新版启动 6 次一次没崩：不标红，首页不提，写从哪版起没再出现", async () => {
+    const page = await crashPages([
+      ...OLD_CRASHES,
+      { build: "528", launches: 1 },
+      { build: "529", launches: 1 },
+      { build: "534", launches: 3 },
+      { build: "535", launches: 1 },
+    ]);
+    expect(page.verdict).toMatchObject({ judgement: "good", title: "4 样都正常" });
+    expect(page.app).toMatchObject({ value: "正常", valueTone: "sub" });
+    expect(page.issue).toBeUndefined();
+    expect(page.crash).toEqual(
+      row("闪退", "0 次", {
+        detail: "535 版 · 旧版 39 次 · 528 版起没再出现",
+        ...openCrashes,
+      }),
+    );
+    expect(page.title).toBe("闪退");
+    expect(page.causes).toEqual([
+      row(PHOTO_CRASH, "没再出现", {
+        detail: "39 次 · 525、526 版 · 528 版起启动 6 次，0 次闪退",
+      }),
+    ]);
+  });
+
+  it("同一个原因在新版上又崩了：马上标红，说是哪一版", async () => {
+    const page = await crashPages([
+      ...OLD_CRASHES,
+      { build: "528", launches: 9 },
+      { build: "535", launches: 4, crashes: 2, stack: crashStack("NEW", 90) },
+    ]);
+    expect(page.verdict).toMatchObject({
+      judgement: "bad",
+      title: "App有问题",
+      detail: "闪退 2 次（535 版）",
+    });
+    expect(page.app).toMatchObject({ value: "闪退 2 次（535 版）", valueTone: "red" });
+    expect(page.issue).toMatchObject({ title: "App：闪退 2 次（535 版）" });
+    expect(page.crash).toEqual(
+      row("闪退", "2 次", {
+        valueTone: "red",
+        detail: "535 版 · 旧版 39 次",
+        ...openCrashes,
+      }),
+    );
+    expect(page.causes).toEqual([
+      row(PHOTO_CRASH, "又出现了", {
+        valueTone: "red",
+        detail: "41 次 · 525、526、535 版 · 现在的 535 版 2 次",
+      }),
+    ]);
+  });
+
+  it("刚装新包才启动 1 次：不说好了，写还看不出来", async () => {
+    const page = await crashPages([...OLD_CRASHES, { build: "528", launches: 1 }]);
+    expect(page.verdict).toMatchObject({
+      judgement: "unsure",
+      title: "App还看不出来",
+      detail: "闪退修好没有，还看不出来",
+    });
+    expect(page.app).toMatchObject({ value: "还看不出来", valueTone: "sub" });
+    expect(page.issue).toMatchObject({
+      title: "App：闪退修好没有，还看不出来",
+    });
+    expect(page.crash).toEqual(
+      row("闪退", "还看不出来", {
+        valueTone: "sub",
+        detail: "旧版 39 次 · 528 版起启动 1 次，0 次闪退",
+        ...openCrashes,
+      }),
+    );
+  });
+
+  it("换新包不把少见的闪退清零：两个原因分开算，频率低的那个还看不出来", async () => {
+    const page = await crashPages([
+      ...OLD_CRASHES,
+      { build: "528", launches: 10, crashes: 1, stack: crashStack("NEW", 50) },
+      { build: "535", launches: 6 },
+    ]);
+    expect(page.verdict).toMatchObject({ judgement: "unsure" });
+    expect(page.causes.map((cause) => [cause.title, cause.value])).toEqual([
+      ["Avatar.draw()", "还看不出来"],
+      [PHOTO_CRASH, "没再出现"],
+    ]);
+  });
+
+  it("iPhone 和 Mac 各看各的版本，没带调用栈的也算", async () => {
+    const page = await crashPages([
+      { build: "535", launches: 5 },
+      { build: "83", launches: 2, crashes: 1, platform: "macos" },
+    ]);
+    expect(page.app).toMatchObject({ value: "闪退 1 次（Mac 83 版）", valueTone: "red" });
+    expect(page.causes).toEqual([
+      row("没带调用栈", "还在出现", {
+        titleTone: "sub",
+        valueTone: "red",
+        detail: "1 次 · Mac 83 版 · 现在的 Mac 83 版 1 次",
+      }),
+    ]);
   });
 });
 

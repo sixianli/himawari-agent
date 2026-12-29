@@ -18,7 +18,6 @@ export function attemptIn(jobs) {
 export async function lastAttempt({ read, repository, workflow, currentRun }) {
   for (let page = 1; page <= PAGES; page += 1) {
     const query = new URLSearchParams({
-      status: "completed",
       per_page: String(PAGE_SIZE),
       page: String(page),
     });

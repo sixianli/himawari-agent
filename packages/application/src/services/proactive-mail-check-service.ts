@@ -1,7 +1,6 @@
 import type { RunId } from "@himawari-agent/domain";
 import type { DataClassification } from "../ports/common.js";
 import type { ModelPort } from "../ports/intelligence.js";
-import type { OwnerRuleStorePort } from "../ports/owner-rules.js";
 import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
 import {
   type ProactiveConnection,
@@ -26,11 +25,7 @@ import {
   type ProactiveMail,
 } from "../ports/proactive-sources.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
-import type { RuleRecord } from "../rules/rule-book.js";
-import { ruleRef } from "../rules/rule-ref.js";
-import { enforceableOwnerRule, parseOwnerRuleParameters } from "../rules/rule-types.js";
 import { ownerLocalTimestamp } from "./owner-day.js";
-import { mustNotifyHitIds, wholeThreadHitIds } from "./proactive-rules.js";
 
 const LOOKBACK_MS = 3 * 24 * 3_600_000;
 
@@ -78,14 +73,17 @@ export interface ProactiveMailCheckOptions {
   readonly timeZone: OwnerTimeZoneReader;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
-  readonly ownerRules?: readonly RuleRecord[];
-  readonly ownerRuleStore?: Pick<OwnerRuleStorePort, "list">;
   readonly onReadFailed?: (failure: ProactiveMailReadFailure) => void;
 }
 
+export type InboxReread =
+  | { readonly kind: "found"; readonly summary: string }
+  | { readonly kind: "gone" }
+  | { readonly kind: "unreadable" };
+
 export interface ProactiveMailReadFailure {
   readonly source: string;
-  readonly operation: "thread" | "search" | "send";
+  readonly operation: "thread" | "message" | "search" | "send";
   readonly attempts: number;
   readonly error: unknown;
 }
@@ -127,24 +125,13 @@ type Processed = Omit<
   "reviewedAt" | "ownerRating" | "decisionId" | "processedAt"
 > & { readonly receivedAt: string };
 
-interface OwnerMailRule {
-  readonly record: RuleRecord;
-  readonly summary: string;
-}
-
-export function mailInboxSummary(
-  item: ProactiveMail,
-  rules: readonly string[],
-  timeZone: string,
-  account?: string,
-): string {
+export function mailInboxSummary(item: ProactiveMail, timeZone: string, account?: string): string {
   return [
     `邮件 ${item.messageId}（邮件串 ${item.threadId}）`,
     account ? `收件邮箱：${account}` : "",
     `发件人：${item.from}`,
     `标题：${item.subject}`,
     `收到：${ownerLocalTimestamp(item.receivedAt, timeZone)}`,
-    ...rules.map((summary) => `主人立过的规则命中：${summary}`),
     item.attachments.length > 0
       ? `附件：${item.attachments.map(({ filename }) => filename).join("、")}`
       : "",
@@ -177,6 +164,11 @@ export interface FlatMailReader {
         input: Parameters<NonNullable<ProactiveMailReader["thread"]>>[0],
       ) => Promise<readonly ProactiveMail[] | undefined>)
     | undefined;
+  readonly message?:
+    | ((
+        input: Parameters<NonNullable<ProactiveMailReader["message"]>>[0],
+      ) => Promise<ProactiveMail | undefined>)
+    | undefined;
   readonly search?:
     | ((
         input: Parameters<NonNullable<ProactiveMailReader["search"]>>[0],
@@ -193,6 +185,14 @@ export function flatMailReader(reader: ProactiveMailReader): FlatMailReader {
       if (thread === undefined) return undefined;
       return async (input: Parameters<NonNullable<FlatMailReader["thread"]>>[0]) =>
         (await thread(input))?.map(mailOf);
+    },
+    get message() {
+      const message = reader.message;
+      if (message === undefined) return undefined;
+      return async (input: Parameters<NonNullable<FlatMailReader["message"]>>[0]) => {
+        const item = await message(input);
+        return item ? mailOf(item) : undefined;
+      };
     },
     get search() {
       const search = reader.search;
@@ -217,6 +217,14 @@ export function mailReader(flat: FlatMailReader): ProactiveMailReader {
       if (thread === undefined) return undefined;
       return async (input: Parameters<NonNullable<ProactiveMailReader["thread"]>>[0]) =>
         (await thread(input))?.map(mailItem);
+    },
+    get message() {
+      const message = flat.message;
+      if (message === undefined) return undefined;
+      return async (input: Parameters<NonNullable<ProactiveMailReader["message"]>>[0]) => {
+        const item = await message(input);
+        return item ? mailItem(item) : undefined;
+      };
     },
     get search() {
       const search = flat.search;
@@ -363,6 +371,44 @@ export class ProactiveMailCheckService {
       return { kind: "thread", mails: items.map(mailOf), account: entry.email };
     }
     return { kind: outcome };
+  }
+
+  async rereadForInbox(sourceRef: string, signal: AbortSignal): Promise<InboxReread> {
+    const { store, scope, reader } = this.#options;
+    const message = reader.message;
+    if (!message) return { kind: "unreadable" };
+    const candidates = await this.#candidates(undefined);
+    if (candidates.kind !== "accounts") return { kind: "unreadable" };
+    const keyed = candidates.list.filter(({ connection }) =>
+      sourceRef.startsWith(`${connection.accountKey}:`),
+    );
+    if (keyed.length === 0 && sourceRef.includes(":")) return { kind: "unreadable" };
+    const multiple = (await store.listConnections({ ...scope, source: reader.source })).length > 1;
+    let readable = true;
+    for (const entry of keyed.length > 0 ? keyed : candidates.list) {
+      const messageId =
+        keyed.length > 0 ? sourceRef.slice(entry.connection.accountKey.length + 1) : sourceRef;
+      const token = await this.#tokenOf(entry);
+      const item = token
+        ? await this.#onDemand("message", signal, entry, () =>
+            message({ token, messageId, signal }),
+          )
+        : FAILED;
+      if (item === UNAUTHORIZED || item === FAILED) {
+        readable = false;
+        continue;
+      }
+      if (!item) continue;
+      return {
+        kind: "found",
+        summary: mailInboxSummary(
+          mailOf(item),
+          this.#options.timeZone.current(),
+          multiple ? entry.email : undefined,
+        ),
+      };
+    }
+    return { kind: readable ? "gone" : "unreadable" };
   }
 
   async searchMail(
@@ -527,21 +573,6 @@ export class ProactiveMailCheckService {
     }
   }
 
-  async #ownerRules(): Promise<readonly OwnerMailRule[]> {
-    const rules: OwnerMailRule[] = (this.#options.ownerRules ?? []).map((record) => ({
-      record,
-      summary: record.source,
-    }));
-    const store = this.#options.ownerRuleStore;
-    if (!store) return rules;
-    for (const row of await store.list({ ...this.#options.scope, includeRetired: false })) {
-      const record = enforceableOwnerRule(row);
-      if (!record) continue;
-      rules.push({ record, summary: parseOwnerRuleParameters(row.parameters).summary });
-    }
-    return rules;
-  }
-
   async #check(
     connection: ProactiveConnection,
     multiple: boolean,
@@ -594,7 +625,6 @@ export class ProactiveMailCheckService {
       }),
     );
     const items = fetched.items.map(mailOf).filter(({ messageId }) => fresh.has(scoped(messageId)));
-    const rules = items.length > 0 ? await this.#ownerRules() : [];
     const processed: Processed[] = [];
     let handed = 0;
     let failed = 0;
@@ -607,25 +637,12 @@ export class ProactiveMailCheckService {
         processed.push(this.#skip(item, "own_mail", scoped(item.messageId)));
         continue;
       }
-      const records = rules.map(({ record }) => record);
-      const hits = new Set([
-        ...mustNotifyHitIds(item, records),
-        ...wholeThreadHitIds(item, records),
-      ]);
-      const summaries = rules
-        .filter(({ record }) => hits.has(ruleRef(record.id, record.revision)))
-        .map(({ summary }) => summary);
       const submitted = await this.#options.inbox
         .submit({
           sourceKind: MAIL_INBOX_SOURCE_KIND,
           sourceRef: scoped(item.messageId),
           sourceVersion: scoped(item.messageId),
-          summary: mailInboxSummary(
-            item,
-            summaries,
-            this.#options.timeZone.current(),
-            accountEmail,
-          ),
+          summary: mailInboxSummary(item, this.#options.timeZone.current(), accountEmail),
           externalContent: true,
         })
         .catch(() => ({ accepted: false }));

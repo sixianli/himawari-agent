@@ -17,8 +17,6 @@ export const HOST_FILE_ERROR_CODES = Object.freeze({
   TARGET_IDENTITY_CHANGED: "HOST_FILE_IDENTITY_CHANGED",
   TARGET_EXISTS: "HOST_FILE_TARGET_EXISTS",
   TARGET_MISSING: "HOST_FILE_TARGET_MISSING",
-  TARGET_NOT_REGULAR: "HOST_FILE_NOT_REGULAR",
-  READ_LIMIT_EXCEEDED: "HOST_FILE_READ_LIMIT_EXCEEDED",
   STORAGE_RESERVE_REACHED: "HOST_STORAGE_RESERVE_REACHED",
   RECOVERY_REQUIRED: "HOST_RECOVERY_REQUIRED",
 } as const);
@@ -47,19 +45,6 @@ export interface HostFileIdentity {
   readonly linkCount: number;
   readonly sizeBytes: number;
   readonly modifiedAtMillis: number;
-}
-
-export interface ResolvedHostFileReadTarget {
-  readonly hostId: string;
-  readonly grantId: string;
-  readonly grantRevision: number;
-  readonly authorizationRef: string;
-  readonly canonicalRootId: string;
-  readonly requestedPath: string;
-  readonly relativePath: string;
-  readonly identity: HostFileIdentity;
-  readonly maximumBytes: number;
-  readonly observedAt: string;
 }
 
 export interface FileCopyDependency {
@@ -232,16 +217,6 @@ export interface HostFileDigestPort {
   digestCanonical(value: string): string;
 }
 
-export interface HostFileDisclosurePort {
-  protect(input: {
-    readonly grantId: string;
-    readonly relativePath: string;
-    readonly destination: "model" | "worker" | "external_approved";
-    readonly dataClassification: DataClassification;
-    readonly bytes: Uint8Array;
-  }): Promise<PayloadRef>;
-}
-
 export interface GovernedCodingOperationsPort {
   access(absolutePath: string, mode: "read" | "write"): Promise<void>;
   readFile(absolutePath: string): Promise<Uint8Array>;
@@ -301,24 +276,4 @@ export interface HostReadOnlyPort {
     readonly relativePath: string;
     readonly maximumBytes: number;
   }): Promise<Uint8Array>;
-}
-
-export interface HostWorkspaceSnapshotEntry {
-  readonly path: string;
-  readonly kind: "file" | "directory" | "symlink" | "other";
-  readonly size: string;
-  readonly modifiedAtNs: string;
-  readonly inode: string;
-}
-
-export interface HostWorkspaceSnapshot {
-  readonly entries: readonly HostWorkspaceSnapshotEntry[];
-  readonly complete: boolean;
-}
-
-export interface HostWorkspaceSnapshotPort {
-  snapshotWorkspace(input: {
-    readonly grant: HostDirectoryGrant;
-    readonly maximumEntries: number;
-  }): Promise<HostWorkspaceSnapshot>;
 }

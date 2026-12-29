@@ -1,9 +1,11 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { chmod, lstat, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type {
   AuthorityFence,
   PairedDeviceScope,
@@ -272,12 +274,6 @@ describe("production HTTP composition", () => {
         secretSources: secretSources(),
         now: () => new Date(NOW),
         onCommandAccepted: (path) => acceptedCommandPaths.push(path),
-        executionEnvironment: {
-          mode: "strict",
-          unavailableTools: async () => [
-            { toolName: "bash", reasonCode: "SANDBOX_OPERATION_SRT_ONLY" },
-          ],
-        },
       });
       try {
         const mcpRead = await composition.app.inject({
@@ -445,19 +441,6 @@ describe("production HTTP composition", () => {
           await repository.authorizationStore().listGrants(config.ownerId, config.agentId),
         ).toHaveLength(1);
 
-        const environment = await threadQuery("thread.execution_environment", {});
-        expect(environment.statusCode, environment.body).toBe(200);
-        expect(environment.json()).toMatchObject({
-          type: "thread.execution_environment_snapshot",
-          payload: {
-            environment: {
-              mode: "strict",
-              programs: [],
-              unavailableTools: [{ toolName: "bash", reasonCode: "SANDBOX_OPERATION_SRT_ONLY" }],
-            },
-          },
-        });
-
         await composition.close();
         await repository.close();
         repository = await SqliteProductStateRepository.open({
@@ -491,9 +474,6 @@ describe("production HTTP composition", () => {
         expect(restartedDetail.json()).toMatchObject({
           payload: { thread: { revision: 2 }, runs: [{ status: "accepted" }] },
         });
-        const environmentNotInstalled = await threadQuery("thread.execution_environment", {});
-        expect(environmentNotInstalled.statusCode).not.toBe(200);
-        expect(environmentNotInstalled.body).not.toContain("programs");
       } finally {
         await composition.close();
         await repository.close();
@@ -626,7 +606,6 @@ describe("production HTTP composition", () => {
         recall: async () => ({ output: {}, contentClassification: "private", memoryIds: [] }),
         embedOutsideRun: (_context, operation) => operation(),
         reminders: async () => ({ reminders: [], more: false }),
-        settings: () => repository.proactive().readSettings(scope),
       },
       ledger: {
         append: async (write) => {
@@ -1092,6 +1071,7 @@ describe("production HTTP composition", () => {
             required: boolean;
             status: string;
             reasonCode: string | null;
+            affected: string[];
           }[];
           deployment: unknown;
           host: { cpuCores: number; memoryTotalBytes: number; memoryAvailableBytes: number };
@@ -1119,6 +1099,7 @@ describe("production HTTP composition", () => {
           required,
           status,
           reasonCode,
+          affected: [],
           since: null,
           alertedAt: null,
         })),
@@ -1145,9 +1126,12 @@ describe("production HTTP composition", () => {
       expect(homeSnapshot.payload.awaitingCount).toBe(
         homeSnapshot.payload.items.filter(({ awaitsOwner }) => awaitsOwner).length,
       );
-      expect(await running.composition.home.awaitingCount()).toBe(
-        homeSnapshot.payload.awaitingCount,
-      );
+      expect(await running.composition.waiting.count()).toBe(homeSnapshot.payload.awaitingCount);
+      const waitingResponse = await v2(device, "waiting.read", {});
+      expect(waitingResponse.statusCode, waitingResponse.body).toBe(200);
+      const waitingSnapshot = gatewayV2MessageSchema.parseJson(waitingResponse.body);
+      if (waitingSnapshot.type !== "waiting.snapshot") throw new Error(waitingSnapshot.type);
+      expect(waitingSnapshot.payload.count).toBe(homeSnapshot.payload.awaitingCount);
       const exportStart = await v2(device, "data.export.start", {}, "data-export-settings-01");
       expect(exportStart.statusCode, exportStart.body).toBe(200);
       const exportId = (exportStart.json() as { resultRef: string }).resultRef;
@@ -1746,7 +1730,7 @@ describe("production HTTP startup rejection contracts", () => {
         now: () => new Date(NOW),
         listenUnixSocketPath: socketPath,
       });
-    return { repository, create };
+    return { repository, create, databasePath: paths.databasePath };
   }
   function getOverSocket(socketPath: string, requestPath: string): Promise<number> {
     return new Promise((resolve, reject) => {
@@ -1777,6 +1761,34 @@ describe("production HTTP startup rejection contracts", () => {
         await expect(lstat(socketPath)).rejects.toMatchObject({ code: "ENOENT" });
       }
     } finally {
+      await repository.close();
+    }
+  });
+  it("[I-261229-irsa] answers the first request the socket accepts: the main conversation is there and the service was told before it opened", async () => {
+    const socketPath = path.join(
+      await mkdtemp(path.join(tmpdir(), "himawari-open-")),
+      "run",
+      "web.sock",
+    );
+    roots.push(path.dirname(path.dirname(socketPath)));
+    const { repository, create, databasePath } = await unixComposition(socketPath);
+    const composition = await create();
+    const database = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      const mainThreads = () =>
+        database.prepare("SELECT COUNT(*) AS count FROM threads").get()?.["count"];
+      expect(mainThreads()).toBe(0);
+      const opening = vi.fn(() => {
+        expect(existsSync(socketPath)).toBe(false);
+        expect(composition.app.server.listening).toBe(false);
+        expect(mainThreads()).toBe(1);
+      });
+      await composition.listen(opening);
+      expect(opening).toHaveBeenCalledOnce();
+      expect(await getOverSocket(socketPath, "/health/live")).toBeGreaterThan(0);
+    } finally {
+      database.close();
+      await composition.close();
       await repository.close();
     }
   });

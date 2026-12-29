@@ -26,7 +26,8 @@ function skillsMissingSelftest(directory) {
 describe("[I-261204-ug4w] 技能用到的命令，电脑镜像里必须都有", () => {
   it("每个会运行命令的技能都带自检脚本", () => {
     expect(skillsMissingSelftest(skills)).toEqual([]);
-    expect(readdirSync(path.join(skills, "documents"))).toContain(SELFTEST);
+    for (const name of ["documents", "web-pages"])
+      expect(readdirSync(path.join(skills, name))).toContain(SELFTEST);
   });
 
   it("REVERSE: 去掉文档技能的自检脚本（事故时的样子），检查就点名它", () => {
@@ -58,19 +59,12 @@ describe("[I-261204-ug4w] 技能用到的命令，电脑镜像里必须都有", 
     expect(installer).toContain("refuse SKILL_SELFTEST_FAILED");
   });
 
-  it("文档技能的 Python 依赖只锁一份，服务器和电脑镜像装的是同一份", () => {
+  it("文档技能的 Python 依赖锁了版本和校验和，装在电脑镜像里", () => {
     const dockerfile = readFileSync(
       path.join(root, "packages/runtime-sandbox/computer-image/Dockerfile"),
       "utf8",
     );
     expect(dockerfile).toContain("COPY document-python-requirements.txt");
     expect(dockerfile).toContain("--require-hashes");
-    const hostSystem = readFileSync(
-      path.join(root, "scripts/delivery-mode/host-system.py"),
-      "utf8",
-    );
-    expect(hostSystem).toContain(
-      "packages/runtime-sandbox/computer-image/document-python-requirements.txt",
-    );
   });
 });

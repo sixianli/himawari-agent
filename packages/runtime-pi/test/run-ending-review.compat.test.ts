@@ -16,7 +16,7 @@ import {
   CHAT_TOOL_PATH_CLOSED,
   CHAT_TOOL_PATH_REJECTED,
 } from "@himawari-agent/prompt-catalog";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { PiAgentRuntimeAdapter } from "../src/index.js";
 import { createScriptedModelFixture, type ScriptedReply } from "./faux-model-fixture.js";
 import { allowAdmission, fixtureExecutionLease } from "./helpers/admission.js";
@@ -87,7 +87,6 @@ class Tools implements RuntimeToolPort {
     return [
       {
         capabilityRef: "browser.open",
-        capabilityHandleRef: null,
         name: "open_site",
         description: "打开一个网站",
         parameters: { type: "object", properties: { site: { type: "string" } } },
@@ -187,7 +186,6 @@ async function running(
     systemInstructionRef: "system",
     contextEnvelopeRef: "context",
     workerResultRefs: [],
-    capabilityHandleRefs: [],
     budget: { maxTurns: 10 },
     correlationId: "correlation",
     dataClassification: "private",
@@ -287,6 +285,23 @@ it("[ADR-0400] adds the words that clear up how it ended to the same answer", as
     "我不会自己回来，要你再问一次。",
   ]);
   expect(customTypes(round.projection.histories.at(-1))).toEqual(["himawari.run.go-on"]);
+});
+
+it("[I-261225-ymnh] keeps two sentences apart when both are written within one tick of the clock", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
+  try {
+    const round = await running(
+      [{ text: "恢复以后我再告诉你。" }, { text: "我不会自己回来，要你再问一次。" }],
+      [GO_ON, SHOW],
+    );
+    await round.run();
+    expect([...round.shown.values()]).toEqual([
+      "恢复以后我再告诉你。",
+      "我不会自己回来，要你再问一次。",
+    ]);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it("[ADR-0400] keeps the answer when the model fails while going on", async () => {

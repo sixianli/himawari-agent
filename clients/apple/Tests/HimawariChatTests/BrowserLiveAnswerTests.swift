@@ -27,7 +27,7 @@ private final class OpenChannel: BrowserLiveChannel, @unchecked Sendable {
 struct BrowserLiveAnswerTests {
     private func driving(_ channel: OpenChannel, runId: String? = nil, handBack: BrowserHandBack? = nil) async throws -> (BrowserLiveModel, Task<Void, Never>) {
         let model = BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "thread", runId: runId, browser: .public, takeOver: true),
+            opening: BrowserLiveOpening(threadId: "thread", runId: runId, takeOver: true),
             connect: { _, _ in channel },
             handBack: handBack
         )
@@ -79,7 +79,7 @@ struct BrowserLiveAnswerTests {
 
     private func watching(_ channel: OpenChannel, takeOver: Bool = false) async throws -> (BrowserLiveModel, Task<Void, Never>) {
         let model = BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: takeOver),
+            opening: BrowserLiveOpening(threadId: "thread", runId: nil, takeOver: takeOver),
             connect: { _, _ in channel },
             handBack: nil
         )
@@ -177,7 +177,7 @@ struct BrowserLiveAnswerTests {
         var handedBack: [String?] = []
         func opened() async throws -> (BrowserLiveModel, Task<Void, Never>) {
             let model = BrowserLiveModel(
-                opening: BrowserLiveOpening(threadId: "thread", runId: "run", browser: .public, takeOver: true, card: "card"),
+                opening: BrowserLiveOpening(threadId: "thread", runId: "run", takeOver: true, card: "card"),
                 connect: { _, _ in channel },
                 handBack: { handedBack.append($0.card) }
             )

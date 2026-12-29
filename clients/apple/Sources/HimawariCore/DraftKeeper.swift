@@ -3,6 +3,7 @@ import Foundation
 struct KeptDraft: Codable, Sendable, Equatable {
     var text: String
     var quoting: String?
+    var picked: PickedWords?
     var skill: NamedSkill?
     var attachments: [String]
 
@@ -33,7 +34,7 @@ public final class DraftKeeper {
     public func draft(in threadId: String) -> ComposerDraft {
         if let open = drafts[threadId] { return open }
         let last = kept[threadId]
-        let draft = ComposerDraft(text: last?.text ?? "", quoting: last?.quoting, skill: last?.skill)
+        let draft = ComposerDraft(text: last?.text ?? "", quoting: last?.quoting, picked: last?.picked, skill: last?.skill)
         drafts[threadId] = draft
         waitingWords.forEach(draft.add)
         let addedWords = !waitingWords.isEmpty
@@ -75,7 +76,7 @@ public final class DraftKeeper {
     func keepNow() async {
         scheduled = nil
         for (threadId, draft) in drafts {
-            let last = KeptDraft(text: draft.text, quoting: draft.quoting, skill: draft.skill, attachments: (unread[threadId] ?? []) + draft.attachments.map(\.id))
+            let last = KeptDraft(text: draft.wordsToKeep, quoting: draft.quoting, picked: draft.picked, skill: draft.skill, attachments: (unread[threadId] ?? []) + draft.attachments.map(\.id))
             kept[threadId] = last.isEmpty ? nil : last
         }
         await disk.keep(kept, attachments: drafts.values.flatMap(\.attachments))

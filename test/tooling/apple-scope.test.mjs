@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  AUDIT_BUILD_CHECK,
   appleBuildRoots,
   appleInputFilter,
   backendImportsChange,
@@ -16,7 +15,6 @@ import {
   pullRequestFiles,
   pullRequestRunCovered,
   pullRequestScope,
-  sinceAuditBase,
   sinceReleaseBase,
   startedOnTimeTonight,
   TESTED_MARK,
@@ -35,29 +33,7 @@ describe("Apple 工作流按改动决定要不要占 Mac 机器", () => {
     expect(touchesAppleClient(["scripts/ci/apple-scope.mjs"])).toBe(true);
     expect(touchesAppleClient(["scripts/ci/main-green.mjs"])).toBe(true);
   });
-  it("凌晨审计从上次审计过的定时运行算起；查询出错时返回空，照跑", async () => {
-    const seen = [];
-    const find = async (input) => {
-      seen.push(input);
-      return "b".repeat(40);
-    };
-    expect(await sinceAuditBase({ repo: "o/r", runId: "9", find })).toBe("b".repeat(40));
-    expect(seen[0]).toMatchObject({
-      repo: "o/r",
-      workflow: "apple.yml",
-      job: AUDIT_BUILD_CHECK,
-      runId: "9",
-    });
-    expect(
-      await sinceAuditBase({
-        repo: "o/r",
-        runId: "9",
-        find: async () => {
-          throw new Error("HTTP 502");
-        },
-      }),
-    ).toBeNull();
-  });
+
   it("GitHub 的定时晚到几小时时，生产机已经准点触发过就不再跑一遍；没触发过、昨晚的、手动跑的都不算，读不到时照跑", async () => {
     const now = Date.parse("2026-12-23T22:53:00Z");
     const started = (over) => ({
@@ -68,7 +44,7 @@ describe("Apple 工作流按改动决定要不要占 Mac 机器", () => {
     const asked = [];
     const answer = (...runs) =>
       startedOnTimeTonight({
-        workflow: "apple.yml",
+        workflow: "mac-release.yml",
         repo: "o/r",
         now,
         read: async (endpoint) => {
@@ -78,15 +54,15 @@ describe("Apple 工作流按改动决定要不要占 Mac 机器", () => {
       });
     expect(await answer(started())).toBe(true);
     expect(asked[0]).toContain(
-      "workflows/apple.yml/runs?branch=main&event=workflow_dispatch&per_page=",
+      "workflows/mac-release.yml/runs?branch=main&event=workflow_dispatch&per_page=",
     );
     expect(await answer()).toBe(false);
     expect(await answer(started({ created_at: "2026-12-22T15:30:02Z" }))).toBe(false);
-    expect(await answer(started({ display_title: "Apple" }))).toBe(false);
+    expect(await answer(started({ display_title: "Mac release" }))).toBe(false);
     const unreadable = async () => {
       throw new Error("HTTP 502");
     };
-    expect(await startedOnTimeTonight({ workflow: "apple.yml", now, read: unreadable })).toBe(
+    expect(await startedOnTimeTonight({ workflow: "mac-release.yml", now, read: unreadable })).toBe(
       false,
     );
   });
@@ -189,7 +165,6 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
       ".github/workflows/release-acceptance.yml",
       "ci/policy.json",
       "scripts/platform-assumptions.json",
-      "test/fixtures/product-path-device-client.ts",
     ],
     "PR 962 改事故检查脚本": [
       ".claude/rules/incident-gates.md",
@@ -229,6 +204,10 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
     ];
     expect(endToEndPlan(files, workspaces)).toBe("graph");
     expect(await backendImportsChange(files)).toBe(false);
+    expect(await decideEndToEnd(files, { workspaces })).toBe(true);
+  });
+  it("[ADR-0381] 端到端后台里那台 Mac 用到的设备程序，改了照跑", async () => {
+    const files = ["test/fixtures/product-path-device-client.ts"];
     expect(await decideEndToEnd(files, { workspaces })).toBe(true);
   });
   it("按路径提到改动文件的代码，只有它本身在端到端引用链上才算", async () => {

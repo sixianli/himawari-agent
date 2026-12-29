@@ -26,19 +26,16 @@ const descriptors: RuntimeToolDescriptor[] = [
     definition: "builtin-coding" as const,
     name,
     capabilityRef: `host.coding.${name}`,
-    capabilityHandleRef: null,
   })),
   {
     name: "web_fetch",
     capabilityRef: "web.fetch.web_fetch",
-    capabilityHandleRef: null,
     description: "fixture",
     parameters: { type: "object" },
   },
   {
     name: "web_search",
     capabilityRef: "web.search.web_search",
-    capabilityHandleRef: null,
     description: "fixture",
     parameters: { type: "object" },
   },
@@ -72,7 +69,6 @@ async function toolsFor(id: string) {
       toolCallId: `call-${call}`,
       capabilityRef:
         descriptors.find((descriptor) => descriptor.name === name)?.capabilityRef ?? name,
-      capabilityHandleRef: null,
       arguments: args as never,
       dataClassification: "private",
     });
@@ -136,7 +132,6 @@ describe("Answer eval live tools", () => {
       runId: createRunId("run-answer-eval-tools-canned"),
       toolCallId: "call-1",
       capabilityRef: descriptors.find(({ name }) => name === "read")?.capabilityRef ?? "read",
-      capabilityHandleRef: null,
       arguments: { path: "inbox/2026-10-30-amazon-refund.txt" },
     } as never);
     expect(result.outcome).toBe("succeeded");

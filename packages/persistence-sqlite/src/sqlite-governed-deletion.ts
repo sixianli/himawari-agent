@@ -942,6 +942,15 @@ export class SqliteGovernedDeletionAdapter {
         this.#detachThreadTasks(database, objectId);
         payloadRefs.push(...this.#removeDeviceActions(database, runIds));
         payloadRefs.push(...this.#removeOwedThings(database, objectId));
+        payloadRefs.push(
+          ...this.#values(
+            database,
+            `DELETE FROM tool_recovery_waits
+            WHERE message_id IN (SELECT id FROM thread_messages WHERE thread_id = ?)
+            RETURNING content_ref`,
+            [objectId],
+          ),
+        );
         database.prepare("DELETE FROM runs WHERE thread_id = ?").run(objectId);
         if (triggerIds.length > 0) {
           database
@@ -1135,7 +1144,7 @@ export class SqliteGovernedDeletionAdapter {
       ]),
       ...this.#values(
         database,
-        "SELECT summary_ref FROM thread_checkpoint_jobs WHERE thread_id = ? AND summary_ref IS NOT NULL",
+        "SELECT notes_ref FROM thread_message_speech WHERE thread_id = ? AND notes_ref IS NOT NULL",
         [threadId],
       ),
       ...this.#values(
@@ -1322,9 +1331,9 @@ export class SqliteGovernedDeletionAdapter {
       ["run_payload_artifacts", "payload_ref"],
       ["approval_requests", "intent_ref"],
       ["trace_events", "payload_ref"],
-      ["attention_decisions", "decision_ref"],
-      ["inbox_deliveries", "result_ref"],
       ["round_titles", "title_ref"],
+      ["file_labels", "title_ref"],
+      ["step_results", "result_ref"],
     ] as const;
     for (const [table, column] of bindings) {
       refs.push(

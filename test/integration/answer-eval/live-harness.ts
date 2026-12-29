@@ -509,27 +509,19 @@ function productionToolDescriptors(
     ...(policy.publicFetch ? { publicFetch: policy.publicFetch } : {}),
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
-    capabilities: unused,
-    invocations: unused,
-    transport: unused,
-    parents: unused,
-    peer: unused,
     authority: unused,
     assertRunActive: async () => undefined,
-    results: unused,
     artifacts: unused,
     payloads: unused,
     protector: unused,
-    ceiling: unused,
     clock: unused,
     ids: unused,
-  }).listAuthorized(createRunId("run-answer-eval-tools"), []);
+  }).listAuthorized(createRunId("run-answer-eval-tools"));
 }
 
 export function liveConfiguration(base: ReturnType<typeof createMagpieLiveConfiguration>) {
   const route = {
     hostId: "host-answer-eval",
-    workerInstanceId: "worker-answer-eval",
     capabilityVersion: "1",
     maximumBytes: 1_048_576,
   };
@@ -590,7 +582,6 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
       unprotect: (input) => adapters.payloadProtector.unprotect(input),
       rewrap: (input) => adapters.payloadProtector.rewrap(input),
     },
-    handles: { listRunExecutionHandles: async () => [] },
     clock,
     ids: adapters.ids,
     workspaceRoot: async () => workspaceRoot,
@@ -689,8 +680,6 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
       modelRef: policy.modelRef,
       systemInstructionRef: policy.systemInstructionRef,
       contextEnvelopeRef: formed.contextEnvelopeRef,
-      workerResultRefs: [],
-      capabilityHandleRefs: policy.capabilityHandleRefs,
       budget: {},
       correlationId:
         `correlation-answer-eval-${item.id}-${options.trial}` as RuntimeRequest["correlationId"],

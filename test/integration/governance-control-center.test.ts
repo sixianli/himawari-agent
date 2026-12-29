@@ -3,8 +3,6 @@ import {
   ApprovalService,
   actionIntentFingerprint,
   approvalBodyPreview,
-  CapabilityLifecycleService,
-  type CapabilityManifest,
   type GatewayAuthenticationContext,
   type GatewayV2ControlPlanePort,
   type GatewayV2ReadModelPort,
@@ -33,7 +31,6 @@ import {
   createReferenceAdapterSet,
   InMemoryAuditLedger,
   InMemoryAuthorizationStore,
-  InMemoryCapabilityRegistryStore,
   InMemoryGovernanceMutationReceiptStore,
   ManualClock,
 } from "@himawari-agent/testing";
@@ -44,7 +41,6 @@ const AGENT_ID = createAgentId("agent-governance-ui");
 const RUN_ID = createRunId("run-governance-ui");
 const NOW = "2026-08-28T02:00:00.000Z";
 const EXPIRES_AT = "2026-08-28T03:00:00.000Z";
-const HASH = `sha256:${"b".repeat(64)}`;
 const AUTHENTICATION_DEVICE_ID = createDeviceId("device-governance-ui");
 
 const AUTHENTICATION: GatewayAuthenticationContext = {
@@ -84,39 +80,6 @@ const AUTHORITY = {
   authorityEpoch: 4,
   fencingToken: 9,
 } as const;
-
-function manifest(): CapabilityManifest {
-  return {
-    manifestVersion: "capability.v2",
-    ref: "governed-ui-tool",
-    displayName: "Governed UI Tool",
-    version: "1.0.0",
-    source: { type: "tool", locator: "tool:governed-ui-tool:1.0.0" },
-    sourceIdentity: "tool:trusted-publisher",
-    integrity: HASH,
-    artifact: {
-      digest: HASH,
-      signatureStatus: "not_applicable",
-      signerRef: null,
-      rollbackArtifactRef: null,
-    },
-    operations: ["read"],
-    permissionRefs: ["permission:governed-ui-tool"],
-    scopes: {
-      dataClassifications: ["private"],
-      network: [],
-      filesystem: ["workspace:governed-ui"],
-      secrets: ["secret-ref:provider-token"],
-    },
-    isolation: "worker",
-    cost: { currency: "USD", maxMicrosPerInvocation: 2_000 },
-    health: { status: "healthy", checkedAt: NOW },
-    reviewedBy: null,
-    reviewedAt: null,
-    contractCompatibility: ["capability-conformance.v1"],
-    runtime: { kind: "pi_tool", piBuiltinDefinition: "read" },
-  };
-}
 
 function intent(): GovernedActionIntent {
   return {
@@ -210,44 +173,8 @@ async function fixture(
   const clock = new ManualClock(NOW);
   const ids = createReferenceAdapterSet({ clock }).ids;
   const authorization = new InMemoryAuthorizationStore();
-  const capabilities = new InMemoryCapabilityRegistryStore();
   const receipts = new InMemoryGovernanceMutationReceiptStore();
   const audit = new InMemoryAuditLedger();
-  let qualificationAvailable = true;
-  const lifecycle = new CapabilityLifecycleService({
-    store: capabilities,
-    clock,
-    artifacts: {
-      verify: async (candidate) => ({
-        verificationVersion: "capability-artifact-verification.v1",
-        artifactDigest: candidate.integrity,
-        signatureStatus: candidate.artifact.signatureStatus,
-        signerRef: candidate.artifact.signerRef,
-        verified: true,
-        reasonCodes: [],
-        verifiedAt: clock.now(),
-      }),
-    },
-    runtime: {
-      qualify: async (candidate) => ({
-        qualificationVersion: "capability-runtime-qualification.v1",
-        platform: "darwin",
-        runtimeIdentity: "governance-ui-fixture",
-        productionSuitable: qualificationAvailable,
-        artifactDigest: candidate.integrity,
-        enforcement: {
-          filesystem: qualificationAvailable,
-          network: qualificationAvailable,
-          processes: qualificationAvailable,
-          secrets: qualificationAvailable,
-          resourceCeilings: qualificationAvailable,
-          termination: qualificationAvailable,
-        },
-        reasonCodes: qualificationAvailable ? [] : ["fixture_qualification_blocked"],
-        checkedAt: clock.now(),
-      }),
-    },
-  });
   const action = intent();
   const approval: GovernedApprovalRequest = {
     id: "approval-governance-ui",
@@ -279,8 +206,6 @@ async function fixture(
         }),
   };
   await authorization.createApproval(approval);
-  await lifecycle.discover(manifest());
-  await lifecycle.reviewRequired(manifest().ref);
 
   const delegateControl: GatewayV2ControlPlanePort = {
     async execute() {
@@ -294,12 +219,6 @@ async function fixture(
     async *subscribe() {},
   };
   const dependencyReads: GovernanceDependencyReadPort = {
-    async listTaskRefsByCapability() {
-      return ["task-capability-dependent"];
-    },
-    async listTaskRefsByGrant() {
-      return ["task-grant-dependent"];
-    },
     async trueResultRefForApproval(approvalRequestId) {
       return `result:${approvalRequestId}`;
     },
@@ -309,10 +228,8 @@ async function fixture(
     delegate: delegateControl,
     receipts,
     authorization,
-    capabilities,
     approvalService: new ApprovalService({ store: authorization, clock }),
     grantService: grants,
-    capabilityLifecycle: lifecycle,
     audit,
     clock,
     ownerId: OWNER_ID,
@@ -322,7 +239,6 @@ async function fixture(
   const reads = new GovernanceGatewayV2ReadModel({
     delegate: delegateReads,
     authorization,
-    capabilities,
     dependencies: dependencyReads,
     clock,
     ownerId: OWNER_ID,
@@ -336,13 +252,8 @@ async function fixture(
     receipts,
     approval,
     authorization,
-    capabilities,
     control,
     reads,
-    lifecycle,
-    setQualificationAvailable(value: boolean) {
-      qualificationAvailable = value;
-    },
   };
 }
 
@@ -474,6 +385,72 @@ describe("S4 Task 11 governance Control Center boundary", () => {
     expect(legacy).toMatchObject({ payload: { display: null } });
   });
 
+  it("[ADR-0398] pays only for the purchase shown: an answer without it, or naming another shop or amount, approves nothing", async () => {
+    const setup = await fixture();
+    const intent = {
+      ...setup.approval.intentSnapshot,
+      id: "intent-purchase",
+      idempotencyKey: createIdempotencyKey("intent-purchase"),
+    };
+    const purchase = {
+      site: "mame.example",
+      page: "https://mame.example/checkout",
+      shop: "豆の店",
+      items: [{ what: "中焙咖啡豆 200 g，2 包", quote: "中煎り 200g × 2" }],
+      total: "¥3,480",
+      paidWith: "Visa 末尾 4242",
+    };
+    const semanticSnapshotHash = actionIntentFingerprint(intent);
+    await setup.authorization.createApproval({
+      ...setup.approval,
+      id: "approval-purchase",
+      intentId: intent.id,
+      intentSnapshot: intent,
+      semanticSnapshotHash,
+      display: {
+        displayTitle: "付给 豆の店 ¥3,480？",
+        bodyPreview: null,
+        askedBecause: { kind: "no_rule_allows" },
+        origin: null,
+        purchase,
+      },
+    } as typeof setup.approval);
+    const shown = await setup.reads.query(
+      query("approval.detail", "purchase-detail", { approvalRequestId: "approval-purchase" }),
+    );
+    expect(shown).toMatchObject({ payload: { display: { purchase } } });
+    const answer = (name: string, signed: Record<string, unknown>) =>
+      setup.control.execute({
+        authentication: AUTHENTICATION,
+        command: command("approval.respond", `command-${name}`, `idem-${name}`, {
+          approvalRequestId: "approval-purchase",
+          expectedRevision: 1,
+          decision: "approved",
+          semanticSnapshotHash,
+          editedPayloadRef: null,
+          recentAuthenticationRef: AUTHENTICATION.authenticationRef,
+          ...signed,
+        }),
+      });
+    for (const [name, signed] of Object.entries({
+      unsaid: {},
+      nothing: { purchase: null },
+      amount: { purchase: { ...purchase, total: "¥3,481" } },
+      shop: { purchase: { ...purchase, site: "evil.example" } },
+    }))
+      await expect(answer(name, signed)).rejects.toMatchObject({
+        code: PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+      });
+    expect(await setup.authorization.getApproval("approval-purchase")).toMatchObject({
+      status: "pending",
+      grantId: null,
+    });
+    await answer("same", { purchase });
+    expect(await setup.authorization.getApproval("approval-purchase")).toMatchObject({
+      status: "approved",
+    });
+  });
+
   it("[ADR-0285] shows an approval asked from a subthread as coming from the main conversation with its task and subthread named, and leaves other threads as frozen", async () => {
     const setup = await fixture({
       approvalOrigin: async (threadId) =>
@@ -527,31 +504,72 @@ describe("S4 Task 11 governance Control Center boundary", () => {
     });
   });
 
-  it("labels a Grant with the body preview frozen on its source approval, capped at 301 characters", async () => {
-    const setup = await fixture({ bodyPreview: "x".repeat(400) });
-    await setup.control.execute({
-      authentication: AUTHENTICATION,
-      command: command("approval.respond", "command-approve-label", "idem-approve-label", {
-        approvalRequestId: setup.approval.id,
-        expectedRevision: 1,
-        decision: "approved",
-        semanticSnapshotHash: setup.approval.semanticSnapshotHash,
-        editedPayloadRef: null,
-        recentAuthenticationRef: AUTHENTICATION.authenticationRef,
-      }),
+  it("[ADR-0381] records that the owner opens the site themselves as a no, only on a card waiting for the Mac", async () => {
+    const setup = await fixture();
+    const intent = {
+      ...setup.approval.intentSnapshot,
+      id: "intent-mac-away",
+      idempotencyKey: createIdempotencyKey("intent-mac-away"),
+    };
+    const semanticSnapshotHash = actionIntentFingerprint(intent);
+    await setup.authorization.createApproval({
+      ...setup.approval,
+      id: "approval-mac-away",
+      intentId: intent.id,
+      intentSnapshot: intent,
+      semanticSnapshotHash,
+      display: {
+        displayTitle: "这个网站要用你的 Mac，但它现在没连着",
+        bodyPreview: null,
+        askedBecause: { kind: "no_rule_allows" },
+        origin: null,
+        macChrome: {
+          state: "away",
+          site: "sora-air.example",
+          url: "https://sora-air.example/",
+          task: "查票",
+          standingTitle: "用你 Mac 的 Chrome 打开 sora-air.example",
+        },
+      },
+    } as typeof setup.approval);
+    expect(
+      await setup.reads.query(
+        query("approval.detail", "mac-away-detail", { approvalRequestId: "approval-mac-away" }),
+      ),
+    ).toMatchObject({
+      payload: {
+        display: {
+          macChrome: { state: "away", site: "sora-air.example", url: "https://sora-air.example/" },
+        },
+      },
     });
-    const resolved = await setup.authorization.getApproval(setup.approval.id);
-    if (!resolved?.grantId) throw new Error("expected Grant");
-    const grantSnapshot = await setup.reads.query(
-      query("grant.detail", "query-grant-label", { grantId: resolved.grantId }),
-    );
-    expect(grantSnapshot).toMatchObject({
-      type: "grant.snapshot",
-      payload: { label: `${"x".repeat(300)}…` },
+    const opens = (id: string, approvalRequestId: string, hash: string) =>
+      setup.control.execute({
+        authentication: AUTHENTICATION,
+        command: command("approval.respond", id, id, {
+          approvalRequestId,
+          expectedRevision: 1,
+          decision: "owner_opens",
+          semanticSnapshotHash: hash,
+          editedPayloadRef: null,
+          recentAuthenticationRef: null,
+        }),
+      });
+    await opens("open-myself", "approval-mac-away", semanticSnapshotHash);
+    expect(await setup.authorization.getApproval("approval-mac-away")).toMatchObject({
+      status: "denied",
+      grantId: null,
+      ownerOpens: true,
+    });
+    await expect(
+      opens("open-other", setup.approval.id, setup.approval.semanticSnapshotHash),
+    ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
+    expect(await setup.authorization.getApproval(setup.approval.id)).toMatchObject({
+      status: "pending",
     });
   });
 
-  it("projects frozen Approval and Grant truth, then resolves and revokes with revision and idempotency", async () => {
+  it("projects frozen Approval truth, then resolves it with revision and idempotency", async () => {
     const setup = await fixture();
     const approvalBefore = await setup.reads.query(
       query("approval.detail", "query-approval-before", {
@@ -600,176 +618,10 @@ describe("S4 Task 11 governance Control Center boundary", () => {
       recentAuthenticationRef: AUTHENTICATION.authenticationRef,
     });
     if (!resolved?.grantId) throw new Error("expected Grant");
-    const grantSnapshot = await setup.reads.query(
-      query("grant.detail", "query-grant", { grantId: resolved.grantId }),
-    );
-    expect(grantSnapshot).toMatchObject({
-      type: "grant.snapshot",
-      payload: {
-        status: "active",
-        capabilityRef: "governed-ui-tool",
-        capabilityVersion: "1.0.0",
-        affectedTaskRefs: ["task-grant-dependent"],
-        label: null,
-        detail: {
-          "zh-CN": expect.arrayContaining(["会影响 1 个任务"]),
-          en: expect.arrayContaining(["Affects 1 task"]),
-        },
-      },
-    });
-
-    const revoke = command("grant.revoke", "command-revoke", "idem-revoke", {
-      grantId: resolved.grantId,
-      expectedRevision: 1,
-      reasonCode: "owner_revoked",
-    });
-    await expect(
-      setup.control.execute({ authentication: AUTHENTICATION, command: revoke }),
-    ).resolves.toEqual({ resultRef: `grant:${resolved.grantId}:revision-2`, replayed: false });
-    const revoked = await setup.reads.query(
-      query("grant.detail", "query-grant-revoked", { grantId: resolved.grantId }),
-    );
-    expect(revoked).toMatchObject({
-      payload: { revision: 2, status: "revoked", revocationReasonCode: "owner_revoked" },
-    });
-    await expect(
-      setup.control.execute({
-        authentication: AUTHENTICATION,
-        command: command("grant.revoke", "command-revoke-stale", "idem-revoke-stale", {
-          grantId: resolved.grantId,
-          expectedRevision: 1,
-          reasonCode: "different_reason",
-        }),
-      }),
-    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.CONFLICT });
-  });
-
-  it("recovers an installation command after qualification failure without duplicating approval", async () => {
-    const setup = await fixture();
-    const capabilityRef = manifest().ref;
-    const review = command("capability.review", "command-review", "idem-review", {
-      capabilityRef,
-      expectedRevision: 2,
-    });
-    await setup.control.execute({ authentication: AUTHENTICATION, command: review });
-    expect(await setup.lifecycle.authorizedManifests()).toEqual([]);
-
-    setup.setQualificationAvailable(false);
-    const install = command("capability.install.approve", "command-install", "idem-install", {
-      capabilityRef,
-      expectedRevision: 3,
-      approvalRef: "approval-install-governance-ui",
-    });
-    await expect(
-      setup.control.execute({ authentication: AUTHENTICATION, command: install }),
-    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_AUTHORITATIVE });
-    expect(await setup.capabilities.get(capabilityRef)).toMatchObject({
-      lifecycle: "installation_approved",
-      revision: 4,
-      approvalRefs: ["approval-install-governance-ui"],
-    });
-
-    setup.setQualificationAvailable(true);
-    await expect(
-      setup.control.execute({ authentication: AUTHENTICATION, command: install }),
-    ).resolves.toEqual({ resultRef: `capability:${capabilityRef}:revision-5`, replayed: true });
-    expect(await setup.lifecycle.authorizedManifests()).toHaveLength(1);
-
-    const snapshot = await setup.reads.query(
-      query("capability.detail", "query-capability", { capabilityRef }),
-    );
-    expect(snapshot).toMatchObject({
-      type: "capability.snapshot",
-      payload: {
-        revision: 5,
-        lifecycle: "active",
-        secretRefs: ["secret-ref:provider-token"],
-        dependencyTaskRefs: ["task-capability-dependent"],
-        runtimeQualification: { productionSuitable: true },
-      },
-    });
-    expect(JSON.stringify(snapshot)).not.toContain("RAW-SECRET-MATERIAL");
-
-    const disable = command("capability.disable", "command-disable", "idem-disable", {
-      capabilityRef,
-      expectedRevision: 5,
-      reasonCode: "owner_disabled",
-      recentAuthenticationRef: AUTHENTICATION.authenticationRef,
-    });
-    await setup.control.execute({ authentication: AUTHENTICATION, command: disable });
-    expect(await setup.lifecycle.authorizedManifests()).toEqual([]);
-    await expect(
-      setup.control.execute({
-        authentication: AUTHENTICATION,
-        command: command("capability.disable", "command-disable-stale", "idem-disable-stale", {
-          capabilityRef,
-          expectedRevision: 5,
-          reasonCode: "stale_tab",
-          recentAuthenticationRef: AUTHENTICATION.authenticationRef,
-        }),
-      }),
-    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.CONFLICT });
-  });
-
-  it("rejects disabling a capability without matching recent authentication and leaves it active", async () => {
-    const setup = await fixture();
-    const capabilityRef = manifest().ref;
-    await setup.control.execute({
-      authentication: AUTHENTICATION,
-      command: command("capability.review", "command-review-fa", "idem-review-fa", {
-        capabilityRef,
-        expectedRevision: 2,
-      }),
-    });
-    await setup.control.execute({
-      authentication: AUTHENTICATION,
-      command: command("capability.install.approve", "command-install-fa", "idem-install-fa", {
-        capabilityRef,
-        expectedRevision: 3,
-        approvalRef: "approval-install-governance-ui",
-      }),
-    });
-    for (const recentAuthenticationRef of [null, "recent-auth-other-session"]) {
-      await expect(
-        setup.control.execute({
-          authentication: AUTHENTICATION,
-          command: command(
-            "capability.disable",
-            `command-disable-${recentAuthenticationRef}`,
-            `idem-disable-${recentAuthenticationRef}`,
-            {
-              capabilityRef,
-              expectedRevision: 5,
-              reasonCode: "owner_disabled",
-              recentAuthenticationRef,
-            },
-          ),
-        }),
-      ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_AUTHORITATIVE });
-      expect(await setup.capabilities.get(capabilityRef)).toMatchObject({
-        lifecycle: "active",
-        revision: 5,
-      });
-    }
   });
 
   it("rejects changed idempotency semantics and mismatched recent authentication", async () => {
     const setup = await fixture();
-    const first = command("capability.review", "command-review-first", "idem-shared", {
-      capabilityRef: manifest().ref,
-      expectedRevision: 2,
-    });
-    await setup.control.execute({ authentication: AUTHENTICATION, command: first });
-    await expect(
-      setup.control.execute({
-        authentication: AUTHENTICATION,
-        command: command("capability.review", "command-review-changed", "idem-shared", {
-          capabilityRef: manifest().ref,
-          expectedRevision: 3,
-        }),
-      }),
-    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.CONFLICT });
-
     await expect(
       setup.control.execute({
         authentication: AUTHENTICATION,
@@ -783,6 +635,26 @@ describe("S4 Task 11 governance Control Center boundary", () => {
         }),
       }),
     ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_AUTHORITATIVE });
+
+    const respond = (messageId: string, decision: "approved" | "denied") =>
+      command("approval.respond", messageId, "idem-shared", {
+        approvalRequestId: setup.approval.id,
+        expectedRevision: 1,
+        decision,
+        semanticSnapshotHash: setup.approval.semanticSnapshotHash,
+        editedPayloadRef: null,
+        recentAuthenticationRef: AUTHENTICATION.authenticationRef,
+      });
+    await setup.control.execute({
+      authentication: AUTHENTICATION,
+      command: respond("command-respond-first", "denied"),
+    });
+    await expect(
+      setup.control.execute({
+        authentication: AUTHENTICATION,
+        command: respond("command-respond-changed", "approved"),
+      }),
+    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.CONFLICT });
   });
 
   it("refuses an approval that needs the owner present when it arrives without a confirmation, but lets a denial through", async () => {
@@ -854,66 +726,6 @@ describe("governance recovery and read boundaries", () => {
     });
     return result;
   }
-  async function activate(setup: Awaited<ReturnType<typeof fixture>>) {
-    await execute(
-      setup,
-      command("capability.review", "review-before-update", "review-before-update", {
-        capabilityRef: manifest().ref,
-        expectedRevision: 2,
-      }),
-    );
-    await execute(
-      setup,
-      command("capability.install.approve", "install-before-update", "install-before-update", {
-        capabilityRef: manifest().ref,
-        expectedRevision: 3,
-        approvalRef: "approval-install",
-      }),
-    );
-    const installed = await setup.capabilities.get(manifest().ref);
-    if (!installed) throw new Error("Expected installed capability");
-    return installed;
-  }
-  it("recovers source review, completed installation and disable without repeating mutation", async () => {
-    const setup = await fixture();
-    const capabilityRef = manifest().ref;
-    await interruptAfterMutation(
-      setup,
-      command("capability.review", "review-recover", "review-recover", {
-        capabilityRef,
-        expectedRevision: 2,
-      }),
-    );
-    expect(await setup.capabilities.get(capabilityRef)).toMatchObject({
-      revision: 3,
-      lifecycle: "installation_proposed",
-    });
-    await interruptAfterMutation(
-      setup,
-      command("capability.install.approve", "install-recover", "install-recover", {
-        capabilityRef,
-        expectedRevision: 3,
-        approvalRef: "approval-recover-install",
-      }),
-    );
-    expect(await setup.capabilities.get(capabilityRef)).toMatchObject({
-      revision: 5,
-      lifecycle: "active",
-    });
-    await interruptAfterMutation(
-      setup,
-      command("capability.disable", "disable-recover", "disable-recover", {
-        capabilityRef,
-        expectedRevision: 5,
-        reasonCode: "owner_disabled",
-        recentAuthenticationRef: AUTHENTICATION.authenticationRef,
-      }),
-    );
-    expect(await setup.capabilities.get(capabilityRef)).toMatchObject({
-      revision: 6,
-      lifecycle: "disabled",
-    });
-  });
   it.each(["approved", "denied"] as const)(
     "recovers a committed %s approval without creating a second grant",
     async (decision) => {
@@ -935,138 +747,8 @@ describe("governance recovery and read boundaries", () => {
         revision: 2,
         status: decision,
       });
-      if (decision === "approved") {
-        const grant = grants[0];
-        if (!grant) throw new Error("Expected approved grant");
-        await interruptAfterMutation(
-          setup,
-          command("grant.revoke", "grant-recover", "grant-recover", {
-            grantId: grant.id,
-            expectedRevision: 1,
-            reasonCode: "owner_revoked",
-          }),
-        );
-        expect(
-          await setup.reads.query(
-            query("grant.list", "grants-current", {
-              includeRevoked: false,
-              afterCursor: null,
-              limit: 10,
-            }),
-          ),
-        ).toMatchObject({ payload: { itemRefs: [] } });
-        expect(
-          await setup.reads.query(
-            query("grant.list", "grants-all", {
-              includeRevoked: true,
-              afterCursor: null,
-              limit: 10,
-            }),
-          ),
-        ).toMatchObject({ payload: { itemRefs: [grant.id] } });
-      }
     },
   );
-  it.each(["approved", "denied"] as const)(
-    "recovers a committed %s capability update",
-    async (decision) => {
-      const setup = await fixture();
-      const active = await activate(setup);
-      const candidate = { ...manifest(), version: "2.0.0" };
-      const proposed = await setup.lifecycle.proposeUpdate(active.ref, candidate, {
-        policyRef: "owner-update-policy",
-        allowAutomaticCompatibleUpdates: false,
-      });
-      await interruptAfterMutation(
-        setup,
-        command("capability.update.respond", "update-recover", "update-recover", {
-          capabilityRef: active.ref,
-          expectedRevision: proposed.revision,
-          decision,
-          approvalRef: decision === "approved" ? "approval-update" : null,
-        }),
-      );
-      const current = await setup.capabilities.get(active.ref);
-      if (!current) throw new Error("Expected active capability");
-      expect(current).toMatchObject({
-        lifecycle: "active",
-        declaration: { version: decision === "approved" ? "2.0.0" : "1.0.0" },
-        lastVersionTransition: { outcome: decision === "approved" ? "activated" : "rejected" },
-      });
-      if (decision === "approved") {
-        for (const recentAuthenticationRef of [null, "recent-auth-other-session"]) {
-          await expect(
-            setup.control.execute({
-              authentication: AUTHENTICATION,
-              command: command(
-                "capability.rollback",
-                `rollback-auth-${recentAuthenticationRef}`,
-                `rollback-auth-${recentAuthenticationRef}`,
-                {
-                  capabilityRef: active.ref,
-                  expectedRevision: current.revision,
-                  reasonCode: "owner_rollback",
-                  recentAuthenticationRef,
-                },
-              ),
-            }),
-          ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_AUTHORITATIVE });
-          expect(await setup.capabilities.get(active.ref)).toMatchObject({
-            revision: current.revision,
-            declaration: { version: "2.0.0" },
-          });
-        }
-        await interruptAfterMutation(
-          setup,
-          command("capability.rollback", "rollback-recover", "rollback-recover", {
-            capabilityRef: active.ref,
-            expectedRevision: current.revision,
-            reasonCode: "owner_rollback",
-            recentAuthenticationRef: AUTHENTICATION.authenticationRef,
-          }),
-        );
-        expect(await setup.capabilities.get(active.ref)).toMatchObject({
-          declaration: { version: "1.0.0" },
-          lastVersionTransition: { outcome: "rolled_back" },
-        });
-      }
-    },
-  );
-  it("resumes an approved update after transient runtime qualification failure", async () => {
-    const setup = await fixture();
-    const active = await activate(setup);
-    const proposed = await setup.lifecycle.proposeUpdate(
-      active.ref,
-      { ...manifest(), version: "2.0.0" },
-      { policyRef: "owner-update-policy", allowAutomaticCompatibleUpdates: false },
-    );
-    const update = command(
-      "capability.update.respond",
-      "update-qualification",
-      "update-qualification",
-      {
-        capabilityRef: active.ref,
-        expectedRevision: proposed.revision,
-        decision: "approved",
-        approvalRef: "approval-update",
-      },
-    );
-    setup.setQualificationAvailable(false);
-    await expect(execute(setup, update)).rejects.toMatchObject({
-      code: PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-    });
-    expect(await setup.capabilities.get(active.ref)).toMatchObject({
-      lifecycle: "update_approved",
-      revision: proposed.revision + 1,
-    });
-    setup.setQualificationAvailable(true);
-    expect(await execute(setup, update)).toMatchObject({ replayed: true });
-    expect(await setup.capabilities.get(active.ref)).toMatchObject({
-      lifecycle: "active",
-      revision: proposed.revision + 2,
-      declaration: { version: "2.0.0" },
-    });
-  });
   it("paginates a stable approval list and rejects an unknown cursor", async () => {
     const setup = await fixture();
     const otherIntent = {
@@ -1100,40 +782,13 @@ describe("governance recovery and read boundaries", () => {
         query("approval.list", "page-invalid", { status: null, afterCursor: "missing", limit: 1 }),
       ),
     ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_FOUND });
-    expect(
-      await setup.reads.query(
-        query("capability.list", "capability-filter", {
-          lifecycle: "active",
-          afterCursor: null,
-          limit: 10,
-        }),
-      ),
-    ).toMatchObject({ payload: { itemRefs: [] } });
-    expect(
-      await setup.reads.query(
-        query("capability.list", "capability-all", {
-          lifecycle: null,
-          afterCursor: null,
-          limit: 10,
-        }),
-      ),
-    ).toMatchObject({ payload: { itemRefs: [manifest().ref] } });
   });
-  it.each(["approval.detail", "capability.detail", "grant.detail"] as const)(
-    "reports missing %s without fabricating a snapshot",
-    async (type) => {
-      const setup = await fixture();
-      const payload =
-        type === "approval.detail"
-          ? { approvalRequestId: "missing" }
-          : type === "capability.detail"
-            ? { capabilityRef: "missing" }
-            : { grantId: "missing" };
-      await expect(setup.reads.query(query(type, "missing", payload))).rejects.toMatchObject({
-        code: PORT_ERROR_CODES.NOT_FOUND,
-      });
-    },
-  );
+  it("reports a missing approval without fabricating a snapshot", async () => {
+    const setup = await fixture();
+    await expect(
+      setup.reads.query(query("approval.detail", "missing", { approvalRequestId: "missing" })),
+    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_FOUND });
+  });
   it("rejects edited approval content instead of approving an unfrozen intent", async () => {
     const setup = await fixture();
     await expect(
