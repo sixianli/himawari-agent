@@ -44,7 +44,6 @@ import {
   type ToolPlaceMark,
   WEB_FETCH_MAXIMUM_OFFSET,
 } from "@himawari-agent/application";
-import type { ExecutionAdmissionPeerBinding } from "@himawari-agent/execution-contracts";
 import {
   renderPrompt,
   STEP_STOPPED_FOR_OWNER,
@@ -117,6 +116,7 @@ import {
   type OwnerScopeAuthorization,
   type OwnerScopeIntentExtras,
 } from "./owner-scope-authorization.js";
+import { callAsFingerprinted } from "./parameter-fingerprint.js";
 import { type ArgumentProblem, argumentProblems } from "./production-action-arguments.js";
 import {
   APP_ACTION_EXTERNAL_ORIGIN,
@@ -534,7 +534,7 @@ function executionIdentity(
   invocation: RuntimeToolInvocation,
   originalAuthority?: { deploymentId: string; authorityEpoch: number; fencingToken: number },
 ) {
-  const { executionDeadlineAt: _deadline, toolBatchRef: _batch, ...stable } = invocation;
+  const stable = callAsFingerprinted(invocation);
   if (!invocation.context) return stable;
   const { executionLease, continuationRef: _continuation, ...context } = invocation.context;
   return {
@@ -877,7 +877,6 @@ export interface ProductionRuntimeToolsOptions {
   readonly fileRead?: ProductionFileReadServices;
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
-  readonly peer: () => ExecutionAdmissionPeerBinding;
   readonly authority: () => CapabilityInvocationAuthority;
   readonly assertRunActive: (runId: RuntimeRequest["runId"]) => Promise<void>;
   readonly assertAuthority?: () => Promise<void>;
@@ -1033,7 +1032,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           definition: "builtin-coding",
           name,
           capabilityRef: `${coding.capabilityRef}.${name}`,
-          capabilityHandleRef: null,
           ...(this.#options.fileRead?.computer && ["read", "ls", "find", "grep"].includes(name)
             ? { executionMode: "parallel" as const }
             : {}),
@@ -1045,7 +1043,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         showsWebPages: true,
         ...(this.#options.fileRead?.hostWeb ? { executionMode: "parallel" as const } : {}),
         capabilityRef: `${this.#options.publicSearch.capabilityRef}.web_search`,
-        capabilityHandleRef: null,
         description: TOOL_WEB_SEARCH.text,
         parameters: {
           type: "object",
@@ -1063,7 +1060,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         showsWebPages: true,
         ...(this.#options.fileRead?.hostWeb ? { executionMode: "parallel" as const } : {}),
         capabilityRef: `${this.#options.publicFetch.capabilityRef}.web_fetch`,
-        capabilityHandleRef: null,
         description: TOOL_WEB_FETCH.text,
         parameters: {
           type: "object",
@@ -1163,13 +1159,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
 
   #isTaskManagement(invocation: RuntimeToolInvocation) {
-    return (
-      invocation.capabilityHandleRef === null &&
-      MANAGED_TASK_ACTIONS.some((action) => invocation.capabilityRef === `execution.task.${action}`)
+    return MANAGED_TASK_ACTIONS.some(
+      (action) => invocation.capabilityRef === `execution.task.${action}`,
     );
   }
   #contentOrigin(invocation: RuntimeToolInvocation): string | null {
-    if (invocation.capabilityHandleRef !== null) return `authorized:${invocation.capabilityRef}`;
     const named = this.#codingTool(invocation);
     const row = named
       ? this.#registry.forTool(named)
@@ -1207,7 +1201,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
   #workspaceAccess(invocation: RuntimeToolInvocation) {
     const grantId = this.#options.coding?.grantId;
-    if (!grantId || invocation.capabilityHandleRef !== null) return undefined;
+    if (!grantId) return undefined;
     if (
       invocation.capabilityRef === "execution.task.output" &&
       this.#background?.manages(invocation)
@@ -1231,7 +1225,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     );
   }
   #builtinRow(invocation: RuntimeToolInvocation): ToolActionRow | undefined {
-    if (invocation.capabilityHandleRef !== null) return undefined;
     const row = this.#registry.forCapability(invocation.capabilityRef);
     return row?.family === "builtin" ? row : undefined;
   }
@@ -2631,7 +2624,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
 
   #readTool(value: RuntimeToolInvocation): ReadTool | undefined {
-    if (value.capabilityHandleRef !== null) return undefined;
     const named = this.#codingTool(value);
     const row = named
       ? this.#registry.forTool(named)
@@ -2874,7 +2866,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const row = named
       ? this.#registry.forTool(named)
       : this.#registry.forCapability(invocation.capabilityRef);
-    if (row !== undefined && invocation.capabilityHandleRef === null) return undefined;
+    if (row !== undefined) return undefined;
     await this.#options.assertRunActive(invocation.runId);
     return trials.recordAction(trial, invocation, row);
   }
@@ -2971,7 +2963,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         (await this.#carriedAuthorities(invocation.runId)).some(
           (authority) => digest(authority) === digest(previous),
         ),
-      workerInstanceId: () => this.#options.peer().workerInstanceId,
       movedToBackground: () => this.#background?.movedToBackground(invocation) ?? false,
       answerNow: () => this.#background?.answerNow(invocation) ?? true,
       assertActive: async () => {

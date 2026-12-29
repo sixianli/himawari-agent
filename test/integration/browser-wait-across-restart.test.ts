@@ -74,7 +74,6 @@ function step(args: Record<string, unknown>, threadId = LOOKING): RuntimeToolInv
     runId: createRunId("run-browser-look"),
     toolCallId: `look:${JSON.stringify(args)}`,
     capabilityRef: BROWSER_CAPABILITY_REF,
-    capabilityHandleRef: null,
     arguments: args as RuntimeToolInvocation["arguments"],
     dataClassification: "private",
     executionDeadlineAt: new Date(Date.now() + 90_000).toISOString(),

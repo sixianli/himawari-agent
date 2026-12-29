@@ -103,7 +103,6 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
     ...invocation,
     toolCallId,
     capabilityRef,
-    capabilityHandleRef: null,
     arguments: args as RuntimeToolInvocation["arguments"],
   });
 

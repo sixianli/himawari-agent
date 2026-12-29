@@ -18,7 +18,6 @@ const input = (
   runtimeDirectory: path.join(root, "state", "runtime"),
   publicOrigin: "https://himawari.example.test",
   hostId: "host-product-path",
-  workerInstanceId: "worker-product-path",
   grantId: "grant-product-path",
   ...extra,
 });

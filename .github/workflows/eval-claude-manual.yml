@@ -184,6 +184,11 @@ jobs:
       - name: 缓存里没有时现做本机向量模型
         if: ${{ inputs.suite == 'scripts/evals/recall-pick-live.eval.ts' }}
         run: bash scripts/memory-retrieval-eval/ensure-model.sh .ci-output/embedding-state
+      - name: 套餐额度用到一半就不考，剩下的留给生产
+        if: ${{ inputs.suite != 'scripts/evals/browser-hand-over-live.eval.ts' }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs
       - name: 判断题照生产的问法直接问 OpenCode Go 套餐里的判断模型
         env:
           EVAL_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
@@ -214,7 +219,7 @@ jobs:
         if: ${{ always() }}
         run: |
           for file in .ci-output/eval-judgments/*.json; do
-            node -e 'const { outcomes, ...told } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); console.log(JSON.stringify({ ...told, failed: outcomes.filter(({ error, trials }) => error || trials?.some(({ ok }) => !ok)) }, null, 1))' "$file"
+            node -e 'const { outcomes, ...told } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); if (outcomes) console.log(JSON.stringify({ ...told, failed: outcomes.filter(({ error, trials }) => error || trials?.some(({ ok }) => !ok)) }, null, 1))' "$file"
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ always() }}
@@ -264,6 +269,10 @@ jobs:
           79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4  .ci-output/bench/locomo10.json
           d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442  .ci-output/bench/lme_s.json
           SUMS
+      - name: 套餐额度用到一半就不考，剩下的留给生产
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs
       - name: 判断模型从前 100 段里挑出旧对话，整段照放和只留开头各答一遍
         env:
           EVAL_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
@@ -373,6 +382,10 @@ jobs:
           node-version: 22.22.3
       - name: 安装依赖
         run: npm ci --ignore-scripts
+      - name: 套餐额度用到一半就不考，剩下的留给生产
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs
       - name: 整理完旧对话后先办新消息，用聊天现在用的 OpenCode Go 套餐模型
         env:
           EVAL_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
@@ -434,6 +447,10 @@ jobs:
           sudo bash scripts/evals/start-eval-computers.sh "$PWD/.ci-output/tools/bin/node" "$HIMAWARI_EVAL_COMPUTER_IMAGE" "$HIMAWARI_EVAL_PROJECT_IMAGE" "$(id -g)" "$RUNNER_TEMP/computers"
           echo "HIMAWARI_EVAL_COMPUTERS_SOCKET=${RUNNER_TEMP}/computers/socket/computers.sock" >> "$GITHUB_ENV"
           echo "HIMAWARI_EVAL_PROJECT_MODELS_SOCKET=${RUNNER_TEMP}/computers/models/project-models.sock" >> "$GITHUB_ENV"
+      - name: 套餐额度用到一半就不考，剩下的留给生产
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs
       - name: 经真实产品路径跑题集，模型走 OpenCode Go 套餐，接口和生产一样
         env:
           EVAL_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}

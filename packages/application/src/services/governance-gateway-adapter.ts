@@ -13,11 +13,6 @@ import type {
   AuthorizationStorePort,
   GovernedApprovalRequest,
 } from "../ports/authorization.js";
-import type {
-  CapabilityManifest,
-  CapabilityRegistryRecord,
-  CapabilityRegistryStorePort,
-} from "../ports/capabilities.js";
 import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/common.js";
 import type {
   GatewayAuthenticationContext,
@@ -37,45 +32,29 @@ import type { AuditLedgerPort } from "../ports/observability.js";
 import type { RecentAuthenticationGuardPort } from "../ports/recent-authentication.js";
 import type { ClockPort } from "../ports/system.js";
 import type { ApprovalService } from "./approval-service.js";
-import type { CapabilityLifecycleService } from "./capability-lifecycle-service.js";
 import type { GrantService } from "./grant-service.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 
 type GovernanceQuery = Extract<
   GatewayV2Query,
   {
-    readonly type: "approval.list" | "approval.detail" | "capability.list" | "capability.detail";
+    readonly type: "approval.list" | "approval.detail";
   }
 >;
 
 type GovernanceCommand = Extract<
   GatewayV2Command,
   {
-    readonly type:
-      | "approval.respond"
-      | "capability.review"
-      | "capability.install.approve"
-      | "capability.update.respond"
-      | "capability.disable"
-      | "capability.rollback";
+    readonly type: "approval.respond";
   }
 >;
 
 const GOVERNANCE_QUERY_TYPES = new Set<GatewayV2Query["type"]>([
   "approval.list",
   "approval.detail",
-  "capability.list",
-  "capability.detail",
 ]);
 
-const GOVERNANCE_COMMAND_TYPES = new Set<GatewayV2Command["type"]>([
-  "approval.respond",
-  "capability.review",
-  "capability.install.approve",
-  "capability.update.respond",
-  "capability.disable",
-  "capability.rollback",
-]);
+const GOVERNANCE_COMMAND_TYPES = new Set<GatewayV2Command["type"]>(["approval.respond"]);
 
 type GatewayClassification = DataClassification;
 
@@ -108,14 +87,6 @@ function governedApproval(value: ApprovalRequest): value is GovernedApprovalRequ
     intent.contractVersion === "authorization.v2" &&
     typeof candidate.finalRisk === "string" &&
     typeof candidate.recentAuthenticationRequired === "boolean"
-  );
-}
-
-function capabilityManifest(value: unknown): value is CapabilityManifest {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    (value as Partial<CapabilityManifest>).manifestVersion === "capability.v2"
   );
 }
 
@@ -171,7 +142,6 @@ function isGovernanceCommand(command: GatewayV2Command): command is GovernanceCo
 export interface GovernanceGatewayV2ReadModelDependencies {
   readonly delegate: GatewayV2ReadModelPort;
   readonly authorization: AuthorizationStorePort;
-  readonly capabilities: CapabilityRegistryStorePort;
   readonly dependencies: GovernanceDependencyReadPort;
   readonly clock: ClockPort;
   readonly ownerId: OwnerId;
@@ -214,22 +184,6 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
       }
       case "approval.detail":
         return this.#approvalSnapshot(query);
-      case "capability.list": {
-        const records = (await this.#dependencies.capabilities.list()).filter(
-          (record) =>
-            capabilityManifest(record.declaration) &&
-            (query.payload.lifecycle === null || record.lifecycle === query.payload.lifecycle),
-        );
-        return this.#collection(
-          query,
-          "capabilities",
-          distinctSorted(records.map(({ ref }) => ref)),
-          query.payload.afterCursor,
-          query.payload.limit,
-        );
-      }
-      case "capability.detail":
-        return this.#capabilitySnapshot(query);
     }
   }
 
@@ -277,7 +231,7 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
 
   #collection(
     query: GovernanceQuery,
-    category: "approvals" | "capabilities",
+    category: "approvals",
     refs: readonly string[],
     afterCursor: string | null,
     limit: number,
@@ -446,99 +400,14 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
       },
     });
   }
-
-  async #capabilitySnapshot(
-    query: Extract<GovernanceQuery, { readonly type: "capability.detail" }>,
-  ): Promise<GatewayV2Snapshot> {
-    const record = await this.#dependencies.capabilities.get(query.payload.capabilityRef);
-    if (!record || !capabilityManifest(record.declaration)) {
-      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "Governed Capability not found");
-    }
-    const manifest = record.declaration;
-    const taskRefs = distinctSorted(
-      await this.#dependencies.dependencies.listTaskRefsByCapability(record.ref),
-    );
-    const generatedAt = this.#dependencies.clock.now();
-    return parseSnapshot({
-      ...this.#envelope(
-        query,
-        "capability.snapshot",
-        manifest.scopes.dataClassifications.reduce(
-          (classification, value) => maximumClassification(classification, value),
-          "private" as GatewayClassification,
-        ),
-        record.pendingUpdateAssessment ? lowerRisk(record.pendingUpdateAssessment.risk) : "medium",
-      ),
-      payload: {
-        capabilityRef: record.ref,
-        revision: record.revision,
-        lifecycle: record.lifecycle,
-        displayName: manifest.displayName,
-        sourceType: manifest.source.type,
-        sourceLocator: manifest.source.locator,
-        sourceIdentity: manifest.sourceIdentity,
-        version: manifest.version,
-        integrity: manifest.integrity,
-        signatureStatus: manifest.artifact.signatureStatus,
-        signerRef: manifest.artifact.signerRef,
-        operations: manifest.operations,
-        permissionRefs: manifest.permissionRefs,
-        dataClassifications: manifest.scopes.dataClassifications,
-        networkScopes: manifest.scopes.network,
-        filesystemScopes: manifest.scopes.filesystem,
-        secretRefs: manifest.scopes.secrets,
-        isolation: manifest.isolation,
-        currency: manifest.cost.currency,
-        maxMicrosPerInvocation: manifest.cost.maxMicrosPerInvocation,
-        healthStatus: manifest.health.status,
-        healthCheckedAt: manifest.health.checkedAt,
-        reviewedBy: manifest.reviewedBy,
-        reviewedAt: manifest.reviewedAt,
-        approvalRefs: record.approvalRefs,
-        dependencyTaskRefs: taskRefs,
-        runtimeQualification: record.runtimeQualification
-          ? {
-              platform: record.runtimeQualification.platform,
-              runtimeIdentity: record.runtimeQualification.runtimeIdentity,
-              productionSuitable: record.runtimeQualification.productionSuitable,
-              reasonCodes: record.runtimeQualification.reasonCodes,
-              checkedAt: record.runtimeQualification.checkedAt,
-            }
-          : null,
-        pendingVersion: record.pendingDeclaration?.version ?? null,
-        updateAssessment: record.pendingUpdateAssessment
-          ? {
-              ...record.pendingUpdateAssessment,
-              risk: lowerRisk(record.pendingUpdateAssessment.risk),
-            }
-          : null,
-        rollbackVersion: record.rollbackDeclaration?.version ?? null,
-        rollbackAvailable: record.rollbackDeclaration !== null,
-        lastInvalidation: record.lastInvalidation ?? null,
-        lastTransition: record.lastVersionTransition
-          ? {
-              fromVersion: record.lastVersionTransition.fromVersion,
-              toVersion: record.lastVersionTransition.toVersion,
-              outcome: record.lastVersionTransition.outcome,
-              occurredAt: record.lastVersionTransition.occurredAt,
-              externalEffectsRolledBack: false,
-              productStateRolledBack: false,
-            }
-          : null,
-        generatedAt,
-      },
-    });
-  }
 }
 
 export interface GovernanceGatewayV2ControlPlaneDependencies {
   readonly delegate: GatewayV2ControlPlanePort;
   readonly receipts: GovernanceMutationReceiptStorePort;
   readonly authorization: AuthorizationStorePort;
-  readonly capabilities: CapabilityRegistryStorePort;
   readonly approvalService: ApprovalService;
   readonly grantService: GrantService;
-  readonly capabilityLifecycle?: CapabilityLifecycleService;
   readonly audit: AuditLedgerPort;
   readonly clock: ClockPort;
   readonly ownerId: OwnerId;
@@ -563,11 +432,10 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
   async execute(input: GatewayV2CommandExecution): Promise<GatewayCommandResult> {
     if (!isGovernanceCommand(input.command)) return this.#dependencies.delegate.execute(input);
     this.#assertCommand(input.authentication, input.command);
-    await this.#authenticateBeforeFirstReceipt(input.authentication, input.command);
     const attempt = await this.#begin(input.command);
     if (attempt.completedResult) return attempt.completedResult;
 
-    const resultRef = await this.#mutate(input.authentication, input.command, attempt.recovering);
+    const resultRef = await this.#mutate(input.authentication, input.command);
     await this.#appendAudit(input.command, resultRef);
     const completed = await this.#dependencies.receipts.complete(
       {
@@ -583,20 +451,6 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
       resultRef: completed.resultRef as string,
       replayed: attempt.recovering,
     });
-  }
-
-  async #authenticateBeforeFirstReceipt(
-    authentication: GatewayAuthenticationContext,
-    command: GovernanceCommand,
-  ): Promise<void> {
-    if (command.type !== "capability.disable" && command.type !== "capability.rollback") return;
-    const existing = await this.#dependencies.receipts.get(
-      this.#dependencies.ownerId,
-      this.#dependencies.agentId,
-      command.idempotencyKey,
-    );
-    if (existing) return;
-    await this.#assertRecentAuthentication(authentication, command.payload.recentAuthenticationRef);
   }
 
   #assertCommand(authentication: GatewayAuthenticationContext, command: GovernanceCommand): void {
@@ -692,32 +546,11 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
   async #mutate(
     authentication: GatewayAuthenticationContext,
     command: GovernanceCommand,
-    recovering: boolean,
   ): Promise<string> {
     switch (command.type) {
       case "approval.respond":
         return this.#respondApproval(authentication, command);
-      case "capability.review":
-        return this.#reviewCapability(authentication, command, recovering);
-      case "capability.install.approve":
-        return this.#approveCapabilityInstallation(command, recovering);
-      case "capability.update.respond":
-        return this.#respondCapabilityUpdate(command, recovering);
-      case "capability.disable":
-        return this.#disableCapability(authentication, command, recovering);
-      case "capability.rollback":
-        return this.#rollbackCapability(authentication, command, recovering);
     }
-  }
-
-  #capabilityLifecycle(): CapabilityLifecycleService {
-    const lifecycle = this.#dependencies.capabilityLifecycle;
-    if (!lifecycle)
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.INVALID_OPERATION,
-        "Capability lifecycle is not available on this gateway",
-      );
-    return lifecycle;
   }
 
   async #respondApproval(
@@ -819,162 +652,6 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
     return `approval:${resolved.id}:revision-${resolved.revision}`;
   }
 
-  async #reviewCapability(
-    authentication: GatewayAuthenticationContext,
-    command: Extract<GovernanceCommand, { readonly type: "capability.review" }>,
-    recovering: boolean,
-  ): Promise<string> {
-    const current = await this.#requireCapability(command.payload.capabilityRef);
-    if (
-      recovering &&
-      current.revision === command.payload.expectedRevision + 1 &&
-      current.lifecycle === "installation_proposed" &&
-      capabilityManifest(current.declaration) &&
-      current.declaration.reviewedBy === authentication.subjectId
-    ) {
-      return this.#capabilityResult(current);
-    }
-    const reviewed = await this.#capabilityLifecycle().recordSourceReview(
-      current.ref,
-      { reviewer: authentication.subjectId, reviewedAt: this.#dependencies.clock.now() },
-      command.payload.expectedRevision,
-    );
-    return this.#capabilityResult(reviewed);
-  }
-
-  async #approveCapabilityInstallation(
-    command: Extract<GovernanceCommand, { readonly type: "capability.install.approve" }>,
-    recovering: boolean,
-  ): Promise<string> {
-    let current = await this.#requireCapability(command.payload.capabilityRef);
-    if (
-      recovering &&
-      current.revision === command.payload.expectedRevision + 2 &&
-      current.lifecycle === "active" &&
-      current.approvalRefs.includes(command.payload.approvalRef)
-    ) {
-      return this.#capabilityResult(current);
-    }
-    if (
-      recovering &&
-      current.revision === command.payload.expectedRevision + 1 &&
-      current.lifecycle === "installation_approved" &&
-      current.approvalRefs.includes(command.payload.approvalRef)
-    ) {
-      current = await this.#capabilityLifecycle().activate(current.ref, current.revision);
-      return this.#capabilityResult(current);
-    }
-    current = await this.#capabilityLifecycle().approveInstallation(
-      current.ref,
-      command.payload.approvalRef,
-      command.payload.expectedRevision,
-    );
-    current = await this.#capabilityLifecycle().activate(current.ref, current.revision);
-    return this.#capabilityResult(current);
-  }
-
-  async #respondCapabilityUpdate(
-    command: Extract<GovernanceCommand, { readonly type: "capability.update.respond" }>,
-    recovering: boolean,
-  ): Promise<string> {
-    let current = await this.#requireCapability(command.payload.capabilityRef);
-    if (command.payload.decision === "denied") {
-      if (
-        recovering &&
-        current.revision === command.payload.expectedRevision + 1 &&
-        current.lifecycle === "active" &&
-        current.lastVersionTransition?.outcome === "rejected"
-      ) {
-        return this.#capabilityResult(current);
-      }
-      current = await this.#capabilityLifecycle().rejectUpdate(
-        current.ref,
-        command.payload.expectedRevision,
-      );
-      return this.#capabilityResult(current);
-    }
-    const approvalRef = command.payload.approvalRef;
-    if (approvalRef === null) {
-      throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "Approval ref required");
-    }
-    if (
-      recovering &&
-      current.revision === command.payload.expectedRevision + 2 &&
-      current.lifecycle === "active" &&
-      current.approvalRefs.includes(approvalRef) &&
-      current.lastVersionTransition?.outcome === "activated"
-    ) {
-      return this.#capabilityResult(current);
-    }
-    if (
-      recovering &&
-      current.revision === command.payload.expectedRevision + 1 &&
-      current.lifecycle === "update_approved" &&
-      current.approvalRefs.includes(approvalRef)
-    ) {
-      current = await this.#capabilityLifecycle().activateUpdate(current.ref, current.revision);
-      return this.#capabilityResult(current);
-    }
-    current = await this.#capabilityLifecycle().approveUpdate(
-      current.ref,
-      approvalRef,
-      command.payload.expectedRevision,
-    );
-    current = await this.#capabilityLifecycle().activateUpdate(current.ref, current.revision);
-    return this.#capabilityResult(current);
-  }
-
-  async #disableCapability(
-    authentication: GatewayAuthenticationContext,
-    command: Extract<GovernanceCommand, { readonly type: "capability.disable" }>,
-    recovering: boolean,
-  ): Promise<string> {
-    const current = await this.#requireCapability(command.payload.capabilityRef);
-    if (
-      recovering &&
-      current.revision === command.payload.expectedRevision + 1 &&
-      current.lifecycle === "disabled"
-    ) {
-      return this.#capabilityResult(current);
-    }
-    await this.#assertRecentAuthentication(authentication, command.payload.recentAuthenticationRef);
-    const disabled = await this.#capabilityLifecycle().disable(
-      current.ref,
-      command.payload.expectedRevision,
-    );
-    return this.#capabilityResult(disabled);
-  }
-
-  async #rollbackCapability(
-    authentication: GatewayAuthenticationContext,
-    command: Extract<GovernanceCommand, { readonly type: "capability.rollback" }>,
-    recovering: boolean,
-  ): Promise<string> {
-    const current = await this.#requireCapability(command.payload.capabilityRef);
-    if (
-      recovering &&
-      current.revision === command.payload.expectedRevision + 1 &&
-      current.lifecycle === "active" &&
-      current.lastVersionTransition?.outcome === "rolled_back"
-    ) {
-      return this.#capabilityResult(current);
-    }
-    await this.#assertRecentAuthentication(authentication, command.payload.recentAuthenticationRef);
-    const rolledBack = await this.#capabilityLifecycle().rollback(
-      current.ref,
-      command.payload.expectedRevision,
-    );
-    return this.#capabilityResult(rolledBack);
-  }
-
-  async #requireCapability(capabilityRef: string): Promise<CapabilityRegistryRecord> {
-    const record = await this.#dependencies.capabilities.get(capabilityRef);
-    if (!record || !capabilityManifest(record.declaration)) {
-      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "Governed Capability not found");
-    }
-    return record;
-  }
-
   #assertAuthorizationScope(ownerId: OwnerId, agentId: AgentId, kind: string): void {
     if (ownerId !== this.#dependencies.ownerId || agentId !== this.#dependencies.agentId) {
       throw new ApplicationPortError(
@@ -1001,10 +678,6 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
     });
   }
 
-  #capabilityResult(record: CapabilityRegistryRecord): string {
-    return `capability:${record.ref}:revision-${record.revision}`;
-  }
-
   async #appendAudit(command: GovernanceCommand, resultRef: string): Promise<void> {
     try {
       await this.#dependencies.audit.append({
@@ -1027,8 +700,6 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
     switch (command.type) {
       case "approval.respond":
         return command.payload.approvalRequestId;
-      default:
-        return command.payload.capabilityRef;
     }
   }
 }

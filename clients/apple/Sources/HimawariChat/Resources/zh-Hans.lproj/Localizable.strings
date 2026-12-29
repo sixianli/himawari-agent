@@ -214,6 +214,7 @@
 "chat.memory.cascade.stale" = "%d 条可能过时了";
 "chat.memory.cascade.staleOnly" = "有 %d 条记忆可能过时了";
 "chat.memory.dream.trashed" = "整理时作废了 %d 条记忆";
+"chat.memory.import.stored" = "存了 %d 条记忆";
 "chat.memory.separator" = "，";
 "chat.memory.dot" = " · ";
 "chat.memory.view" = "看看";

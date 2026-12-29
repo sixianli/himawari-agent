@@ -64,7 +64,6 @@ export function reviewScheduleDescriptor(): RuntimeToolDescriptor {
   return {
     name: REVIEW_SCHEDULE_TOOL,
     capabilityRef: REVIEW_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_REVIEW_SCHEDULE.text,
     parameters: {
       type: "object",

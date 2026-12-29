@@ -48,6 +48,7 @@ export const APP_SCREEN_NAMES: Readonly<Record<string, string>> = Object.freeze(
   "mailbox-signature": "信末那一行",
   "server-status": "服务器状态",
   "memory-background": "记忆后台整理",
+  "memory-tidy-ups": "最近的整理",
   developer: "开发者",
   "developer-screen": "开发者分页",
   "your-data": "你的数据",

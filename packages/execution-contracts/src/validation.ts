@@ -57,29 +57,6 @@ export const machineString: Schema<string> = {
   },
 };
 
-export const modelRefString: Schema<string> = {
-  parse(input, path = "$") {
-    if (
-      typeof input !== "string" ||
-      input.length > 128 ||
-      !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(input) ||
-      input.includes("//") ||
-      input.endsWith("/") ||
-      /(^|[/:])\.\.?([/:]|$)/.test(input)
-    ) {
-      fail(path, "expected a 1-128 character model reference");
-    }
-    return input;
-  },
-};
-
-export const booleanValue: Schema<boolean> = {
-  parse(input, path = "$") {
-    if (typeof input !== "boolean") fail(path, "expected a boolean");
-    return input;
-  },
-};
-
 export const timestamp: Schema<string> = {
   parse(input, path = "$") {
     if (typeof input !== "string") fail(path, "expected an RFC 3339 timestamp string");
@@ -103,27 +80,6 @@ export function integer(minimum: number, maximum = Number.MAX_SAFE_INTEGER): Sch
         fail(path, `expected an integer from ${minimum} through ${maximum}`);
       }
       return input as number;
-    },
-  };
-}
-
-export function nullable<TValue>(schema: Schema<TValue>): Schema<TValue | null> {
-  return {
-    parse(input, path = "$") {
-      return input === null ? null : schema.parse(input, path);
-    },
-  };
-}
-
-export function array<TValue>(
-  schema: Schema<TValue>,
-  maximumLength = Number.MAX_SAFE_INTEGER,
-): Schema<readonly TValue[]> {
-  return {
-    parse(input, path = "$") {
-      if (!Array.isArray(input)) fail(path, "expected an array");
-      if (input.length > maximumLength) fail(path, `expected at most ${maximumLength} items`);
-      return Object.freeze(input.map((value, index) => schema.parse(value, `${path}[${index}]`)));
     },
   };
 }
@@ -160,14 +116,4 @@ export function object<const TShape extends Shape>(
       }>;
     },
   };
-}
-
-export function parseJson<TValue>(schema: Schema<TValue>, json: string): TValue {
-  let input: unknown;
-  try {
-    input = JSON.parse(json);
-  } catch {
-    fail("$", "expected valid JSON");
-  }
-  return schema.parse(input, "$");
 }

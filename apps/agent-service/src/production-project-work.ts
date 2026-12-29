@@ -335,7 +335,6 @@ export function projectToolDescriptor(): RuntimeToolDescriptor {
   return {
     name: PROJECT_TOOL,
     capabilityRef: PROJECT_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_MANAGE_PROJECT.text,
     parameters: {
       type: "object",

@@ -32,7 +32,6 @@ export function memoryRecallDescriptor(): RuntimeToolDescriptor {
   return {
     name: "memory_search",
     capabilityRef: MEMORY_RECALL_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_RECALL.text,
     parameters: {
       type: "object",

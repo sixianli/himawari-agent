@@ -8,7 +8,6 @@ amends: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871c
 date: "2026-11-24"
 covers: "apps/agent-service/src/production-memory-recall.ts, packages/application/src/services/owner-profile-service.ts, packages/prompt-catalog/src/chat.ts, scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json"
 verified_at: "d18df2a81e93774bf84e3b922665958aecacb83b"
-implementation: in_progress
 ---
 
 # ADR 0286：主模型自己翻旧对话原话、知道自己记着什么、聊天时自己存记忆
@@ -29,7 +28,7 @@ implementation: in_progress
 
 ## 背景
 
-Himawari 现在由程序和单独的模型调用替主模型（和 Andy 对话的那个模型）决定它能看到什么、记什么：每轮程序搜 20 条、最多带 5 条记忆，外加 2000 字的主人资料；旧对话只能搜到每日摘要；记不记由每轮之后另一次模型调用（后台抽取）决定，主模型自己不能存。Andy 2026-11-24 在“重新设计记忆系统”线程里逐项定了新做法，详细设计见[记忆系统重新设计](../execution/specs/2026-11-24-memory-redesign-design.md)。本 ADR 记下改起来代价大、以后会被问“为什么”的几条。
+Himawari 现在由程序和单独的模型调用替主模型（和 Andy 对话的那个模型）决定它能看到什么、记什么：每轮程序搜 20 条、最多带 5 条记忆，外加 2000 字的主人资料；旧对话只能搜到每日摘要；记不记由每轮之后另一次模型调用（后台抽取）决定，主模型自己不能存。Andy 2026-11-24 在“重新设计记忆系统”线程里逐项定了新做法，详细设计见[记忆系统重新设计](https://github.com/sixianli/himawari-agent/blob/e2c97951d06d9c02ab5ec7baf14f0a7a30effd83/docs/execution/specs/2026-11-24-memory-redesign-design.md)。本 ADR 记下改起来代价大、以后会被问“为什么”的几条。
 
 <a id="premises"></a>
 
@@ -39,7 +38,7 @@ Himawari 现在由程序和单独的模型调用替主模型（和 Andy 对话�
 2. 主人资料块：`packages/application/src/services/owner-profile-service.ts` 第 20、24 行是 `OWNER_PROFILE_CHARACTER_BUDGET = 2000`、`PROFILE_MINIMUM_IMPORTANCE = 600`。
 3. 召回给的旧对话只有摘要：`apps/agent-service/src/production-memory-recall.ts` 返回 `{ day, source, summary: text }`，text 是每日摘要正文。
 4. 主模型被告知自己不能记：`packages/prompt-catalog/src/chat.ts` 第 17 行“主人告诉你的事，系统会在本轮回答后尝试整理进长期记忆，但整理可能失败，你看不到结果”。
-5. 以前测过主模型自己存：[ADR 0142](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0142-keep-background-memory-capture.md) 的表里，主模型调 `memory_remember` 记下 93%、92%，误记 6.7%、5%，密钥被记下 2、1 条；那个工具没接后台抽取那条路上的校验。
+5. 以前测过主模型自己存：[ADR 0142](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0142-keep-background-memory-capture.md) 的表里，主模型调当时的存记忆工具记下 93%、92%，误记 6.7%、5%，密钥被记下 2、1 条；那个工具没接后台抽取那条路上的校验。
 6. 发给模型的内容只追加，系统提示和工具按对话冻结：`.agents/instructions/prompt-prefix.md` 第 36 行“已经发给过模型的内容，不得改动、重排或删除，只能在末尾追加”，第 42 行“系统提示和工具按对话冻结”。
 7. 生产对话模型 DeepSeek V4.1 Flash 的上下文窗口：同一配置模板第 87 行 `"contextWindow": 1000000`。
 
@@ -60,7 +59,7 @@ Himawari 现在由程序和单独的模型调用替主模型（和 Andy 对话�
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 主模型自己存、改、作废已做（`test/integration/memory-write-tools.test.ts`「saves a memory with the owner's own words as its source, and a replay does not save twice」；`test/integration/memory-write-tools.test.ts`「updates a memory into a new version and forgets one into the trash」），后台抽取和确认裁判都不再运行，代码 2026-12-29 删掉。差：待补队列的空表 `memory_capture_backlog` 还在，等不再用它的版本上线后由下一个迁移删。线程“删掉项目里没必要存在的东西”做 | 2027-01-31 |
+| 1 | 已做 | 主模型自己存、改、作废已做（`test/integration/memory-write-tools.test.ts`「saves a memory with the owner's own words as its source, and a replay does not save twice」；`test/integration/memory-write-tools.test.ts`「updates a memory into a new version and forgets one into the trash」）；后台抽取和确认裁判的代码 2026-12-29 删掉，待补队列的空表 `memory_capture_backlog` 由迁移 `20261223100340_drop_retired_tables` 删掉 | |
 | 2 | 已做 | `packages/application/test/owner-profile-service.unit.test.ts`「[ADR-0286] puts rules first and lists every current memory by category with its number」；`apps/agent-service/test/production-runtime-tools.unit.test.ts`「[ADR-0286] opens a memory by its number, marks outside content and reports failures」 | |
 | 3 | 已做 | `test/integration/conversation-turns.test.ts`「[ADR-0286] lets the model search past talk by meaning and date and returns who said what on which day」；`test/integration/memory-dream.test.ts`「fills a missed memory, updates an outdated one and merges a duplicate, checking every quote against the owner's words」；`test/integration/memory-dream.test.ts`「undoes the whole batch, and skips a memory the owner changed after the dream」 | |
 | 4 | 已做 | `test/integration/memory-write-tools.test.ts`「refuses what is not safe or not the owner's: a made-up quote, a secret, a long text, no evidence」；不再出现「sensitiveTopic、SENSITIVE_MEMORY_TOPICS」 | |

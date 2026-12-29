@@ -67,6 +67,6 @@ describe("[I-261223-74o2] every stop that waits for the owner first tells what i
   it("[reverse] refuses a list entry whose file is gone", () => {
     expect(
       checkStopsTellFirst({ files: [POLICY_FILE], read: () => "tellFirst?.() .createApproval(" }),
-    ).toHaveLength(3);
+    ).toHaveLength(2);
   });
 });

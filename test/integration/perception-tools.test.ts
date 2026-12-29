@@ -163,7 +163,6 @@ function setup(
     runId: createRunId(runId),
     toolCallId: `call:${++calls}`,
     capabilityRef,
-    capabilityHandleRef: null,
     arguments: args as RuntimeToolInvocation["arguments"],
     dataClassification: "private",
   });

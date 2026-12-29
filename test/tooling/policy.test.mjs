@@ -1195,13 +1195,13 @@ describe("CI policy contract", () => {
   it("rejects tests inside production coverage before collecting coverage", () => {
     const coverage = readJson(path.join(repositoryRoot, "ci/coverage-policy.json"));
     expect(() =>
-      validateTestPlacement(["apps/execution-worker/src/service-main.unit.test.ts"], coverage),
+      validateTestPlacement(["apps/agent-service/src/service-main.unit.test.ts"], coverage),
     ).toThrow("Test file overlaps production coverage");
     expect(() =>
       validateTestPlacement(
         [
-          "apps/execution-worker/src/service-main.ts",
-          "apps/execution-worker/test/service-main.unit.test.ts",
+          "apps/agent-service/src/service-main.ts",
+          "apps/agent-service/test/service-main.unit.test.ts",
           "packages/runtime-pi/test/example.compat.test.ts",
         ],
         coverage,

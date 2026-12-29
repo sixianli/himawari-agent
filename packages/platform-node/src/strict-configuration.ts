@@ -732,12 +732,11 @@ function parseToolRoute(value: unknown, field: string): ToolRouteConfiguration {
   const input = record(value, field);
   rejectUnknown(
     input,
-    ["hostId", "workerInstanceId", "grantId", "capabilityRef", "capabilityVersion", "maximumBytes"],
+    ["hostId", "grantId", "capabilityRef", "capabilityVersion", "maximumBytes"],
     field,
   );
   return Object.freeze({
     hostId: safeReference(input["hostId"], `${field}.hostId`),
-    workerInstanceId: safeReference(input["workerInstanceId"], `${field}.workerInstanceId`),
     grantId: safeReference(input["grantId"], `${field}.grantId`),
     capabilityRef: safeReference(input["capabilityRef"], `${field}.capabilityRef`),
     capabilityVersion: safeReference(input["capabilityVersion"], `${field}.capabilityVersion`),
@@ -810,7 +809,6 @@ function parsePrivateTempWebRoute(
     [
       "scopeSource",
       "hostId",
-      "workerInstanceId",
       "capabilityRef",
       "capabilityVersion",
       "maximumBytes",
@@ -829,7 +827,6 @@ function parsePrivateTempWebRoute(
   return Object.freeze({
     scopeSource: "private_temp" as const,
     hostId: safeReference(input["hostId"], `${field}.hostId`),
-    workerInstanceId: safeReference(input["workerInstanceId"], `${field}.workerInstanceId`),
     capabilityRef: safeReference(input["capabilityRef"], `${field}.capabilityRef`),
     capabilityVersion: safeReference(input["capabilityVersion"], `${field}.capabilityVersion`),
     maximumBytes: integer(input["maximumBytes"], `${field}.maximumBytes`, 1, maximumBytes),
