@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "purpose": "通话里叫 Himawari 安静、追问正在办的事、客气推辞，都不该再开一个任务（I-261229-语音）。句子都是编的。keptForAcceptance 的只用来验收，不拿来改题目说明。",
+  "purpose": "通话里叫 Himawari 安静、追问正在办的事、客气推辞，都不该再开一个任务（I-261229-zavg）。句子都是编的。keptForAcceptance 的只用来验收，不拿来改题目说明。",
   "cases": [
     {
       "id": "q01",
@@ -419,6 +419,50 @@
       "said": "要第一个",
       "alsoHeard": [],
       "reply": "好。"
+    },
+    {
+      "id": "e01",
+      "group": "feelings",
+      "expect": "hand_over",
+      "keptForAcceptance": true,
+      "before": [],
+      "working": [],
+      "said": "我爸周五要去复查心里七上八下的",
+      "alsoHeard": [],
+      "reply": "会没事的。"
+    },
+    {
+      "id": "e02",
+      "group": "feelings",
+      "expect": "hand_over",
+      "keptForAcceptance": true,
+      "before": [],
+      "working": [],
+      "said": "下礼拜我就要转正答辩了好紧张",
+      "alsoHeard": [],
+      "reply": "你准备得那么久，肯定行。"
+    },
+    {
+      "id": "e03",
+      "group": "feelings",
+      "expect": "only_chat",
+      "keptForAcceptance": true,
+      "before": [],
+      "working": [],
+      "said": "最近老是担心这担心那的",
+      "alsoHeard": [],
+      "reply": "抱抱你，慢慢来。"
+    },
+    {
+      "id": "e04",
+      "group": "feelings",
+      "expect": "only_chat",
+      "keptForAcceptance": true,
+      "before": [],
+      "working": [],
+      "said": "唉今天有点提不起劲",
+      "alsoHeard": [],
+      "reply": "那就歇一歇。"
     }
   ]
 }
