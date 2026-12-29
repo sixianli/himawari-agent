@@ -24,7 +24,6 @@ let interfaceProducts: [Product] = []
 let interfaceDependencies: [Package.Dependency] = []
 #else
 let interfaceDependencies: [Package.Dependency] = [
-    .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.3", traits: ["Diarizer"]),
     .package(url: "https://github.com/appstefan/HighlightSwift.git", exact: "1.2.0"),
     .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
 ]
@@ -84,7 +83,6 @@ let interfaceTargets: [Target] = [
         name: "HimawariListenEngine",
         dependencies: [
             "HimawariCore",
-            .product(name: "FluidAudio", package: "FluidAudio", condition: .when(platforms: [.iOS, .macOS])),
         ],
         resources: [.process("Resources"), .copy("SpeakerModels")]
     ),

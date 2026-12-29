@@ -34,6 +34,7 @@ public final class ListeningController {
     public private(set) var levels: [Double] = VoiceLevels.resting
     public private(set) var enrollment: EnrollmentState = .idle
     public private(set) var hasVoiceprint = false
+    public private(set) var voiceprintIsOld = false
     public private(set) var startFailure: EnrollmentFailure?
     public var introShown = false
     public var recordingKitOpen = false
@@ -63,7 +64,7 @@ public final class ListeningController {
     @ObservationIgnored private var capture: AudioCapture?
     @ObservationIgnored private var pipeline: SpeechPipeline?
     @ObservationIgnored private let window = SpeakerAudioWindow(seconds: 30)
-    @ObservationIgnored private let embedder = FluidSpeakerEmbedder()
+    @ObservationIgnored private let embedder = CamPlusSpeakerEmbedder()
     @ObservationIgnored private let inEar = InEarMonitor()
     @ObservationIgnored private let reader = SpokenReplyReader()
     @ObservationIgnored private let activity = ListenActivityController()
@@ -81,8 +82,7 @@ public final class ListeningController {
         session = ListeningSession(policy: policy)
         flow = UtteranceFlow(names: NameCall(names: names))
         meter = ListeningBatteryMeter(day: Self.day(Date()))
-        voiceprint = try? voiceprints.load()
-        hasVoiceprint = voiceprint != nil
+        use(try? voiceprints.load())
         ListenCommandCenter.shared.handler = { [weak self] command in
             await self?.perform(command)
         }
@@ -215,9 +215,30 @@ public final class ListeningController {
 
     public func deleteVoiceprint() throws {
         try voiceprints.delete()
-        voiceprint = nil
-        hasVoiceprint = false
+        use(nil)
     }
+
+    private func use(_ next: Voiceprint?) {
+        #if os(iOS)
+        let fits = next?.model == embedder.model
+        #else
+        let fits = next != nil
+        #endif
+        voiceprint = fits ? next : nil
+        hasVoiceprint = fits
+        voiceprintIsOld = next != nil && !fits
+    }
+
+    #if os(iOS)
+    public func ownerLikeness() -> VoiceOwnerEar.Likeness? {
+        guard let voiceprint else { return nil }
+        Task { [embedder] in try? await embedder.prepare() }
+        return { [embedder] samples in
+            guard let embedding = try? await embedder.embedding(samples: samples, sampleRate: CamPlusSpeakerEmbedder.sampleRate) else { return nil }
+            return voiceprint.likeness(embedding, model: embedder.model)
+        }
+    }
+    #endif
 
     public func beginEnrollment() async {
         guard enrollment != .preparing else { return }
@@ -476,7 +497,7 @@ public final class ListeningController {
         let route = capture?.currentRoute ?? .deviceMicrophone
         let samples = window.slice(from: piece.start, to: piece.end)
         let score = await ownerScore(samples)
-        let loudness = VoiceScore.loudness(dbfs: SpeechLevel.dbfs(samples: samples, sampleRate: FluidSpeakerEmbedder.sampleRate) ?? SpeechLevel.silence)
+        let loudness = VoiceScore.loudness(dbfs: SpeechLevel.dbfs(samples: samples, sampleRate: CamPlusSpeakerEmbedder.sampleRate) ?? SpeechLevel.silence)
         let speech = HeardSpeech(
             text: piece.text,
             startedAt: now.addingTimeInterval(-(piece.end - piece.start)),
@@ -507,7 +528,7 @@ public final class ListeningController {
     private func submitEnrollment(_ segment: SpeechEndDetector.Segment) {
         guard let draft = enrollmentDraft, enrollmentSubmitted < draft.prompts.count, case let .recording(progress) = enrollment else { return }
         let samples = window.slice(from: segment.start, to: segment.end)
-        guard Double(samples.count) >= FluidSpeakerEmbedder.minimumSeconds * FluidSpeakerEmbedder.sampleRate else {
+        guard Double(samples.count) >= CamPlusSpeakerEmbedder.minimumSeconds * CamPlusSpeakerEmbedder.sampleRate else {
             enrollment = .recording(EnrollmentProgress(index: progress.index, total: progress.total, prompt: progress.prompt, levels: levels, tooShort: true))
             return
         }
@@ -529,7 +550,7 @@ public final class ListeningController {
         guard generation == enrollmentGeneration else { return }
         let embedding: [Float]
         do {
-            embedding = try await embedder.embedding(samples: samples, sampleRate: FluidSpeakerEmbedder.sampleRate)
+            embedding = try await embedder.embedding(samples: samples, sampleRate: CamPlusSpeakerEmbedder.sampleRate)
         } catch {
             if generation == enrollmentGeneration { finishEnrollment(.failed(.model)) }
             return
@@ -544,8 +565,7 @@ public final class ListeningController {
         }
         do {
             try voiceprints.save(made)
-            voiceprint = made
-            hasVoiceprint = true
+            use(made)
             finishEnrollment(.idle)
         } catch {
             finishEnrollment(.failed(.save))
@@ -561,7 +581,7 @@ public final class ListeningController {
 
     private func ownerScore(_ samples: [Float]) async -> Int? {
         guard let voiceprint else { return nil }
-        guard let embedding = try? await embedder.embedding(samples: samples, sampleRate: FluidSpeakerEmbedder.sampleRate) else { return nil }
+        guard let embedding = try? await embedder.embedding(samples: samples, sampleRate: CamPlusSpeakerEmbedder.sampleRate) else { return nil }
         return voiceprint.score(embedding, model: embedder.model)
     }
 
