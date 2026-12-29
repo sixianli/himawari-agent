@@ -36,10 +36,8 @@ struct MessageOptionsView: View {
                     .multilineTextAlignment(.leading)
             }
             .foregroundStyle(Color.hmText)
-            .frame(minHeight: DesignTokens.Options.height - 2 * DesignTokens.Options.glassEdge)
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.roundedRectangle(radius: DesignTokens.Options.radius))
+        .buttonStyle(DashedOptionStyle())
         .opacity(item.isOpen ? 1 : DesignTokens.Options.staleOpacity)
         .disabled(!tappable(item))
         .accessibilityHint(item.action?.summary ?? item.reason ?? "")
@@ -60,6 +58,25 @@ struct MessageOptionsView: View {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { answered = false }
             }
         }
+    }
+}
+
+struct DashedOptionStyle: ButtonStyle {
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: DesignTokens.Options.radius, style: .circular)
+        let dashes = StrokeStyle(
+            lineWidth: DesignTokens.Options.lineWidth,
+            dash: [DesignTokens.Options.dash, DesignTokens.Options.dash]
+        )
+        configuration.label
+            .padding(.horizontal, DesignTokens.Options.labelInsetX)
+            .padding(.vertical, DesignTokens.Options.labelInsetY)
+            .frame(minHeight: DesignTokens.Options.height)
+            .background(configuration.isPressed ? Color.hmFill : Color.clear, in: shape)
+            .overlay(shape.strokeBorder(contrast == .increased ? Color.hmMuted : Color.hmOptionLine, style: dashes))
+            .contentShape(shape)
     }
 }
 

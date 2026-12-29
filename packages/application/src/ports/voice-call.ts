@@ -41,6 +41,7 @@ export type VoiceBrainAnswer = {
 export interface VoiceFront {
   begin(before: readonly VoiceSaid[]): void;
   phoneWords?(text: string): void;
+  ownerStillSpeaks?(): void;
   phonePlayed?(): void;
   hear(sound: Uint8Array): void;
   alreadyAsked(text: string): void;
@@ -68,6 +69,13 @@ export type VoiceCallState = "connecting" | "live";
 export type VoicePhoneMessage =
   | ({ readonly type: "state"; readonly state: VoiceCallState } & Partial<VoiceInUse>)
   | { readonly type: "settle"; readonly throughMs: number }
+  | {
+      readonly type: "heard";
+      readonly from: number;
+      readonly to: number;
+      readonly text: string;
+      readonly final: boolean;
+    }
   | {
       readonly type: "speaking";
       readonly reply: number;
@@ -140,6 +148,31 @@ export interface VoiceTranscriptPort {
     readonly cut: boolean;
   }): Promise<{ readonly messageId: string }>;
   stoppedReading(input: { readonly messageId: string; readonly lastWords: string }): Promise<void>;
+}
+
+export interface VoiceEar {
+  writeDown(sound: Uint8Array): Promise<string>;
+  close(): void;
+}
+
+export interface VoiceEarPort {
+  open(): VoiceEar;
+}
+
+export interface VoiceCallReport {
+  readonly reason: VoiceCallEndReason;
+  readonly seconds: number;
+  readonly micSeconds: number;
+  readonly silentSeconds: number;
+  readonly speechSeconds: number;
+  readonly loudestDecibels: number | null;
+  readonly phonePieces: number;
+  readonly ownPieces: number;
+  readonly slowestWritingMs: number;
+  readonly firstWordsMs: number | null;
+  readonly replies: number;
+  readonly firstReplyMs: number | null;
+  readonly machineMs: number | null;
 }
 
 export interface VoiceClock {
