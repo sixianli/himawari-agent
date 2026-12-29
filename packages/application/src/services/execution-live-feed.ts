@@ -55,11 +55,12 @@ export class ExecutionLiveFeed {
 
   readonly #firstEmittedAt = new Map<string, string>();
   readonly #toolProgress = new Map<string, ExecutionLiveToolProgress>();
+  readonly #thoughts = new Map<string, { readonly revision: number; readonly words: string }>();
   readonly #toolContents = new Map<
     string,
     { readonly threadId: string; readonly texts: Map<string, string> }
   >();
-  #toolProgressRevision = 0;
+  #revision = 0;
 
   constructor(now: () => string = () => new Date().toISOString()) {
     this.#now = now;
@@ -128,7 +129,7 @@ export class ExecutionLiveFeed {
     } else {
       this.#toolProgress.delete(input.runId);
       this.#toolProgress.set(input.runId, {
-        revision: ++this.#toolProgressRevision,
+        revision: ++this.#revision,
         emittedAt: this.#now(),
         calls: input.calls.map(({ content: _content, ...call }) => call),
       });
@@ -175,6 +176,36 @@ export class ExecutionLiveFeed {
     for (const change of changes) this.#emit({ kind: "toolContent", threadId, runId, ...change });
   }
 
+  thought(input: {
+    readonly threadId: string | null;
+    readonly runId: string;
+    readonly words: string | null;
+  }): void {
+    if (!input.threadId || this.thoughtOf(input.runId) === input.words) return;
+    this.#thoughts.delete(input.runId);
+    if (input.words !== null)
+      this.#thoughts.set(input.runId, {
+        revision: ++this.#revision,
+        words: input.words,
+      });
+    if (this.#thoughts.size > RETAINED_RUNS) {
+      const oldest = this.#thoughts.keys().next().value;
+      if (oldest !== undefined) this.#thoughts.delete(oldest);
+    }
+    this.#emit({ kind: "changed", runId: input.runId });
+  }
+
+  thoughtOf(runId: string): string | null {
+    return this.#thoughts.get(runId)?.words ?? null;
+  }
+
+  revisionOf(runId: string): number | null {
+    const revisions = [this.#toolProgress.get(runId), this.#thoughts.get(runId)].flatMap((shown) =>
+      shown === undefined ? [] : [shown.revision],
+    );
+    return revisions.length === 0 ? null : Math.max(...revisions);
+  }
+
   toolProgressOf(runId: string): ExecutionLiveToolProgress | null {
     return this.#toolProgress.get(runId) ?? null;
   }
@@ -187,6 +218,7 @@ export class ExecutionLiveFeed {
     this.#texts.delete(runId);
     this.#toolProgress.delete(runId);
     this.#toolContents.delete(runId);
+    this.#thoughts.delete(runId);
   }
 
   current(threadId: string): readonly ExecutionLiveText[] {

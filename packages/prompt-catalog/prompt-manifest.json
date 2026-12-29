@@ -544,6 +544,16 @@
     "changedIn": "I-261225-f0qx",
     "reason": "用户点选项的那句话要写明字是 Himawari 写的"
   },
+  "chat.thinking-stopped": {
+    "sha256": "4b7dc2f74d5dec9bab3c84c8a01fe68fa2ac9e3d86950c5bce4e72261f2b309e",
+    "changedIn": "ADR 0426",
+    "reason": "新增：想满 20 秒还没开口就停下来，带着已经想到的往下走（ADR 0426 决定 4）"
+  },
+  "chat.thought-told": {
+    "sha256": "eb0d391a8d22eb4c71d5934281b65a41e0ed7e97f18cabadf448a67546eec7b5",
+    "changedIn": "ADR 0426",
+    "reason": "新增：还没开口时，等待的那一行写出它在想什么（ADR 0426 决定 3）"
+  },
   "chat.tool-guidelines-header": {
     "sha256": "0ef890121f71aa2b318b6292159fa3401d79e46d3c0fdd45d1ab768cd3851628",
     "changedIn": "ADR 0161",

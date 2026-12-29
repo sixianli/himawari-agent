@@ -410,7 +410,13 @@ export interface ProductionHttpCompositionOptions {
   readonly modelJobs?: DeviceChatModelJobs;
   readonly live?: Pick<
     ExecutionLiveFeed,
-    "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
+    | "subscribe"
+    | "current"
+    | "firstEmittedAt"
+    | "toolProgressOf"
+    | "thoughtOf"
+    | "revisionOf"
+    | "toolContents"
   >;
   readonly appFieldTitles?: AppFieldTitles;
   readonly stepResults?: Pick<
