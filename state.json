@@ -2137,7 +2137,8 @@
     "52560384213",
     "52560380649",
     "52565114435",
-    "52567433307"
+    "52567433307",
+    "52571176721"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -2612,8 +2613,8 @@
           "ui:HimawariUITests/ChatMessageMenuTests/testJSONInAnAnswerIsLaidOutAndOpensInTheSameTwoLooks",
           "ui:HimawariUITests/ChatComposerTests/testAMacThatIsAwayOffersToGoOnLaterOrToOpenTheSiteYourselfAndNeverSaysItIsWorking"
         ],
-        "state": "running",
-        "run": "52571176721",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
