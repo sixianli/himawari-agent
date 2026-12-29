@@ -51,6 +51,7 @@ async function refused(wanted, ...request) {
   return answer;
 }
 
+const signInOf = ({ email, password }) => ({ email, password });
 const person = (name) => ({ name, email: `${name}@example.com`, password: `${name}-secret-1` });
 const ann = person("ann");
 const bob = person("bob");
@@ -1226,7 +1227,7 @@ const closing = [
       for (let time = 0; time < 5; time += 1)
         await refused(401, undefined, "POST", "/login", wrong);
       await refused(429, undefined, "POST", "/login", { email, password });
-      const other = { email: bob.email, password: bob.password };
+      const other = signInOf(bob);
       status(await send(undefined, "POST", "/login", other), 200);
     },
   ],
