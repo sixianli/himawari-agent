@@ -780,7 +780,7 @@ describe("Task 9 Memory and context formation", () => {
     expect(await formWith(whole, "run-context-whole")).toEqual([null]);
   });
 
-  it("[自动原话] reads this conversation's saved history for recall while memory search is still running", async () => {
+  it("[自动原话] reads this conversation's saved history and looks for old conversations while memory search is still running", async () => {
     const adapters = createReferenceAdapterSet({ scope: { ownerId: OWNER_ID, agentId: AGENT_ID } });
     const trace = new SessionTraceRecorder({
       trace: adapters.trace,
@@ -806,15 +806,15 @@ describe("Task 9 Memory and context formation", () => {
       ],
     });
     const steps: string[] = [];
-    let historyRead = () => {};
-    const historyReadSeen = new Promise<void>((resolve) => {
-      historyRead = resolve;
+    let recallStarted = () => {};
+    const recallSeen = new Promise<void>((resolve) => {
+      recallStarted = resolve;
     });
     await new ContextFormationService({
       memory: {
         search: async (input) => {
           steps.push("search.started");
-          await Promise.race([historyReadSeen, new Promise((resolve) => setTimeout(resolve, 300))]);
+          await Promise.race([recallSeen, new Promise((resolve) => setTimeout(resolve, 300))]);
           steps.push("search.finished");
           return adapters.memory.search(input);
         },
@@ -827,7 +827,6 @@ describe("Task 9 Memory and context formation", () => {
       ids: adapters.ids,
       runtimeHistoryKeptSince: (messages) => {
         steps.push("history.read");
-        historyRead();
         return historyKeptSince(messages);
       },
       threads: {
@@ -844,12 +843,13 @@ describe("Task 9 Memory and context formation", () => {
       conversations: {
         find: async () => {
           steps.push("recall.started");
+          recallStarted();
           return undefined;
         },
       },
       profile: { compose: async () => ({ blocks: [], memoryIds: [], unlisted: [] }) },
     }).form({ ...request("user_message"), runId: createRunId("run-context-recall-overlap") });
-    expect(steps).toEqual(["search.started", "history.read", "search.finished", "recall.started"]);
+    expect(steps).toEqual(["search.started", "history.read", "recall.started", "search.finished"]);
   });
 
   it("项目的统筹：不带记忆、常备档案和以前的对话，也不去找；反向：别的对话照旧带", async () => {

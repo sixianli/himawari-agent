@@ -367,8 +367,10 @@ import {
   replaceWaitingCard,
 } from "./production-waiting-cards.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
+import { otherRouteOf, quickestRouteOf } from "./quick-routes.js";
 import { retiredMailAddresses } from "./retired-mail-addresses.js";
 import { ModelOutageBreaker } from "./retry-backoff.js";
+import { thoughtTeller } from "./thought-teller.js";
 import {
   OFFLINE_CODING_NETWORK,
   WorkspaceAutoAuthorization,
@@ -4425,6 +4427,13 @@ export async function startTenantRuntime(
               code: stableErrorCode(error),
             }),
         });
+      const { thoughtTalk } = modelComposition.composition;
+      const tellThought =
+        thoughtTalk &&
+        thoughtTeller({
+          talk: thoughtTalk,
+          modelRefFor: (modelRef) => quickestRouteOf(modelRef, conversationModels()),
+        });
       runs = createProductionRunComposition({
         endings: owedThings.endings(
           reviewEndings({
@@ -4529,6 +4538,23 @@ export async function startTenantRuntime(
                 };
           },
           recheck: (modelRef) => availability.recheck([modelRef]),
+        },
+        answersInTime: {
+          otherRoute: (modelRef) => otherRouteOf(modelRef, conversationModels()),
+          ...(tellThought ? { tellThought } : {}),
+          onOtherRouteAsked: (request, modelRef) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "model.other_route_asked",
+              runId: request.runId,
+              modelRef,
+            }),
+          onThinkingStopped: (request) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "model.thinking_stopped",
+              runId: request.runId,
+            }),
         },
         onModelResponse: reportModelResponse,
         ...(computer?.roomForMore ? { computerRoom: computer.roomForMore } : {}),

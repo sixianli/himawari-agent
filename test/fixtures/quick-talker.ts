@@ -10,6 +10,7 @@ export const QUICK_TALKER = "magpie:opencode-go/quick-talker";
 
 export interface QuickTalker {
   readonly talk: (modelRef: string) => PhoneTalkModelPort;
+  readonly thoughtTalk: (modelRef: string) => PhoneTalkModelPort;
   readonly used: Parameters<ModelUsageStorePort["record"]>[0][];
   readonly asked: { readonly role: string; readonly content: unknown }[][];
   close(): Promise<void>;
@@ -92,10 +93,12 @@ export async function startQuickTalker(
       resolve: async () => "loopback-fixture-key",
     },
   });
-  const { voiceTalk } = models;
-  if (!voiceTalk) throw new Error("the production composition offers no voice talker");
+  const { voiceTalk, thoughtTalk } = models;
+  if (!voiceTalk || !thoughtTalk)
+    throw new Error("the production composition offers no voice talker");
   return {
     talk: voiceTalk,
+    thoughtTalk,
     asked,
     used,
     close: async () => {
