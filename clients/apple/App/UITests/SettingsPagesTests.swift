@@ -582,9 +582,10 @@ final class SettingsPagesTests: XCTestCase {
         let app = DemoApp.launch("next-20-mailbox-accounts")
         let open = app.buttons["mailbox-account-shop.example"]
         XCTAssertTrue(open.waitForExistence(timeout: 10), "the list has no account")
-        XCTAssertNotEqual(open.value as? String, "地址关了", "an open address says it is closed")
+        XCTAssertEqual(open.label, "网站", "VoiceOver hears a bare address instead of what the row is")
+        XCTAssertEqual(open.value as? String, "shop.example", "an open address says something besides its site")
         let closed = app.buttons["mailbox-account-salon.example"]
-        XCTAssertEqual(closed.value as? String, "地址关了", "a closed address does not say so: \(closed.label)")
+        XCTAssertEqual(closed.value as? String, "salon.example, 地址关了", "a closed address does not say so: \(closed.label)")
         open.tap()
         let power = app.buttons["mailbox-account-power"]
         XCTAssertTrue(power.waitForExistence(timeout: 5), "the account page has no close button")

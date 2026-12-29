@@ -144,6 +144,7 @@
 "background.stop" = "停止";
 "background.stopFailed" = "止められませんでした。もう一度お試しください。";
 "background.plan" = "計画";
+"background.plan.pending" = "未着手";
 "background.latest" = "最近の報告";
 "background.process" = "経過";
 "background.run" = "%@ の実行";

@@ -33,7 +33,9 @@ struct ProjectGithubSection: View {
         } header: {
             Text("GitHub").foregroundStyle(Color.hmMuted)
         } footer: {
-            Text(M.projectAutoMergeNote).foregroundStyle(Color.hmMuted)
+            Text(M.projectAutoMergeNote)
+                .foregroundStyle(Color.hmMuted)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .alert(M.projectNotSaved, isPresented: $failed) {}
     }

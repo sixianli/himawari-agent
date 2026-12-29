@@ -63,7 +63,7 @@ struct ProjectChangesPage: View {
     }
 
     private func files(_ files: [ProjectChangedFile]) -> some View {
-        ScrollView {
+        ReadingPage {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
                 Text(M.projectTapALine)
                     .font(.footnote)
@@ -84,6 +84,7 @@ struct ProjectChangesPage: View {
 
 private struct ProjectChangedHeader: View {
     let file: ProjectChangedFile
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -91,13 +92,14 @@ private struct ProjectChangedHeader: View {
                 Text(file.path)
                     .font(.system(.footnote, design: .monospaced))
                     .foregroundStyle(Color.hmText)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     .truncationMode(.head)
+                    .accessibilityLabel(M.fileSpoken(file.path))
                 if let previous = file.previousPath {
                     Text(M.projectRenamed(previous))
                         .font(.caption)
                         .foregroundStyle(Color.hmMuted)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                         .truncationMode(.head)
                 }
             }
@@ -109,7 +111,7 @@ private struct ProjectChangedHeader: View {
         .padding(.horizontal)
         .padding(.vertical, 10)
         .background(Color.hmFill)
-        .background(Color.hmPage)
+        .background(Color.hmPageCard)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -279,7 +281,7 @@ private struct ProjectSourceText: View {
     let lines: [String]
 
     var body: some View {
-        ScrollView {
+        ReadingPage {
             LazyVStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                     Text(line.isEmpty ? " " : line)
