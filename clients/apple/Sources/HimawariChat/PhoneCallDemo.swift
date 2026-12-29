@@ -12,15 +12,17 @@ public enum PhoneCallDemo {
 
     @MainActor
     public static func view(_ scene: Scene) -> some View {
-        let door = door(scene)
+        let clock = Date()
+        let door = door(scene, at: clock)
         return PhoneCallScreen(
-            model: PhoneLiveModel(opening: PhoneCallOpening(callId: "demo", shop: "鮨みなと"), actions: door.actions, gear: door.gear())
+            model: PhoneLiveModel(opening: PhoneCallOpening(callId: "demo", shop: "鮨みなと"), actions: door.actions, gear: door.gear()),
+            clock: clock
         ) {}
     }
 
     @MainActor
-    public static func door(_ scene: Scene) -> PhoneCallDoor {
-        let line = PhoneCallDemoLine(scene)
+    public static func door(_ scene: Scene, at clock: Date = Date()) -> PhoneCallDoor {
+        let line = PhoneCallDemoLine(scene, at: clock)
         return PhoneCallDoor(
             actions: PhoneLiveActions(
                 connect: { _ in line },
@@ -41,15 +43,16 @@ public enum PhoneCallDemo {
 private final class PhoneCallDemoLine: PhoneLiveChannel, @unchecked Sendable {
     private let events: AsyncStream<PhoneLiveEvent>
     private let feed: AsyncStream<PhoneLiveEvent>.Continuation
-    private let since = Date().addingTimeInterval(-34)
+    private let since: Date
     private let lock = NSLock()
     private var said = PhoneCallDemo.said
 
-    init(_ scene: PhoneCallDemo.Scene) {
+    init(_ scene: PhoneCallDemo.Scene, at clock: Date) {
+        since = clock.addingTimeInterval(-34)
         (events, feed) = AsyncStream.makeStream()
         switch scene {
         case .talking: tell()
-        case .question: tell(question: .init(id: "question", answerBy: Date().addingTimeInterval(20), offer: PhoneOffer(date: "2027-01-16", time: "20:30", people: 2)))
+        case .question: tell(question: .init(id: "question", answerBy: clock.addingTimeInterval(20), offer: PhoneOffer(date: "2027-01-16", time: "20:30", people: 2)))
         case .speaking: tell(owner: .yes)
         }
     }

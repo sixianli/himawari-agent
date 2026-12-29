@@ -81,6 +81,7 @@ final class PhoneCallTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(language, in: app), "the Japanese words cannot be reached")
         language.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { opening.label.contains("お忙しいところ") }, "the Japanese words did not show")
+        attachScreenshot("phone-card-opening-in-japanese", app: app)
         XCTAssertFalse(app.staticTexts["approval.warning"].exists, "a call inside the monthly limit warns about it")
         let dial = app.buttons["打过去"]
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(dial, in: app), "the card has no way to agree")
@@ -101,6 +102,7 @@ final class PhoneCallTests: XCTestCase {
         change.tap()
         let tell = app.switches["phone-card-tell-0"]
         XCTAssertTrue(tell.waitForExistence(timeout: 5), "the change page did not open")
+        attachScreenshot("phone-card-change", app: app)
         XCTAssertTrue(DemoApp.flip(tell, to: "0"), "what it may say cannot be turned off")
         app.buttons["完成"].firstMatch.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { tells.exists && !tells.label.contains("过敏") }, "the card still says what was turned off")

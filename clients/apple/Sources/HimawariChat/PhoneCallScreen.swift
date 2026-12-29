@@ -6,13 +6,15 @@ struct PhoneCallScreen: View {
     @State private var model: PhoneLiveModel
     @State private var note = ""
     @FocusState private var writing: Bool
+    private let clock: Date?
     private let close: () -> Void
 
     private static let bottom = "phone.live.bottom"
     private static let stay = Duration.seconds(2)
 
-    init(model: PhoneLiveModel, close: @escaping () -> Void) {
+    init(model: PhoneLiveModel, clock: Date? = nil, close: @escaping () -> Void) {
         _model = State(initialValue: model)
+        self.clock = clock
         self.close = close
     }
 
@@ -66,7 +68,7 @@ struct PhoneCallScreen: View {
         HStack(spacing: DesignTokens.Chat.backgroundRowLineGap) {
             Text(statusWords)
             if model.phase == .live, let since = model.call?.talkingSince {
-                Text(since, style: .timer).monospacedDigit()
+                Text(timerInterval: since...Date.distantFuture, pauseTime: clock, countsDown: false).monospacedDigit()
             }
         }
         .hmType(DesignTokens.TypeScale.caption)
@@ -87,7 +89,7 @@ struct PhoneCallScreen: View {
     private var controls: some View {
         VStack(spacing: DesignTokens.Chat.answerBlockGap) {
             if let question = model.question {
-                PhoneQuestionCard(question: question) { yes in Task { await model.answer(yes) } }
+                PhoneQuestionCard(question: question, clock: clock) { yes in Task { await model.answer(yes) } }
             }
             if let owner = PhoneCallWords.owner(model.call?.ownerOnLine ?? .no, takingOver: model.takingOver) {
                 Text(owner)
@@ -109,7 +111,13 @@ struct PhoneCallScreen: View {
         HStack(spacing: DesignTokens.Chat.answerBlockGap) {
             TextField(L.text("phone.live.tell"), text: $note, axis: .vertical)
                 .lineLimit(1...3)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
+                .hmType(DesignTokens.TypeScale.body)
+                .foregroundStyle(Color.hmText)
+                .padding(.horizontal, DesignTokens.Chat.answerBlockGap)
+                .padding(.vertical, DesignTokens.Size.composerPadding)
+                .frame(minHeight: DesignTokens.Size.minTapTarget)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: DesignTokens.Chat.inputRadius, style: .continuous))
                 .submitLabel(.send)
                 .focused($writing)
                 .onSubmit(send)
@@ -178,6 +186,7 @@ struct PhoneCallScreen: View {
 
 private struct PhoneQuestionCard: View {
     let question: PhoneLiveCall.Question
+    let clock: Date?
     let answer: (Bool) -> Void
 
     var body: some View {
@@ -187,7 +196,7 @@ private struct PhoneQuestionCard: View {
                 .foregroundStyle(Color.hmText)
                 .accessibilityIdentifier("phone.live.question")
             TimelineView(.periodic(from: .now, by: 1)) { moment in
-                Text(L.format("phone.live.ask.wait", max(0, Int(question.answerBy.timeIntervalSince(moment.date).rounded(.up)))))
+                Text(L.format("phone.live.ask.wait", max(0, Int(question.answerBy.timeIntervalSince(clock ?? moment.date).rounded(.up)))))
                     .hmType(DesignTokens.TypeScale.caption)
                     .foregroundStyle(Color.hmMuted)
                     .monospacedDigit()

@@ -115,7 +115,7 @@ private final class PhoneCardDemoServer {
         let mostTries = 5
         let retryAfterMinutes = 30
         let mostYen = 22
-        let monthYen = 11
+        let monthYen: Int
         let mostYenAMonth = 1_500
         let overMonth: Bool
     }
@@ -123,7 +123,7 @@ private final class PhoneCardDemoServer {
     private var shown: Shown
 
     init(callId: String, overMonth: Bool, callsLater: Bool) {
-        shown = Shown(callId: callId, callAt: callsLater ? Self.written(Date().addingTimeInterval(86_400)) : nil, overMonth: overMonth)
+        shown = Shown(callId: callId, callAt: callsLater ? Self.written(Self.tomorrowAfternoon) : nil, monthYen: overMonth ? 1_490 : 11, overMonth: overMonth)
     }
 
     func card() throws -> PhoneCard {
@@ -138,6 +138,13 @@ private final class PhoneCardDemoServer {
         shown.callAt = change.callAt.map(Self.written)
         shown.callAtReason = nil
         shown.tries = change.tries
+    }
+
+    private static var tomorrowAfternoon: Date {
+        var shop = Calendar(identifier: .gregorian)
+        shop.timeZone = TimeZone(identifier: "Asia/Tokyo") ?? .current
+        let tomorrow = shop.startOfDay(for: Date()).addingTimeInterval(86_400)
+        return shop.date(bySettingHour: 15, minute: 0, second: 0, of: tomorrow) ?? tomorrow
     }
 
     private static func written(_ date: Date) -> String { date.formatted(.iso8601) }
