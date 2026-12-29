@@ -30,7 +30,7 @@ describe("[ADR-0381] the card left for the owner", () => {
   });
 
   it.each([
-    ["zh-CN", "等你登录 www.shop.example", "打开网页自己弄"],
+    ["zh-CN", "等你登录 www.shop.example", "去网页自己弄"],
     ["ja", "www.shop.example へのログイン待ち", "ページを開いて自分でする"],
     ["en", "Waiting for you to sign in to www.shop.example", "Open the page myself"],
   ] as const)("a sign-in says once in %s what it waits for and where", (locale, title, open) => {

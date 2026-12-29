@@ -754,7 +754,7 @@
     {
       "feature": "对话里“需要你来一下”：接手 Himawari 的浏览器，画面放大到它指出的滑块，拖过去后交还",
       "scenes": [],
-      "checks": "Himawari 请你接手时对话里出现卡片；那一轮发完卡就答完，卡片还在；点“打开网页自己弄”打开实时画面且你在操作，卡片还没同意；画面自动放大到 Himawari 指出的滑块（没放大时同一个位置拖不到滑块），一根手指按住拖过去，再点“交还”，出一条新回答带出拖过之后的页面标题，卡片消失，服务器记一次同意。公共浏览器的卡片没有“输入账号密码”",
+      "checks": "Himawari 请你接手时对话里出现卡片；那一轮发完卡就答完，卡片还在；点“去网页自己弄”打开实时画面且你在操作，卡片还没同意；画面自动放大到 Himawari 指出的滑块（没放大时同一个位置拖不到滑块），一根手指按住拖过去，再点“交还”，出一条新回答带出拖过之后的页面标题，卡片消失，服务器记一次同意。公共浏览器的卡片没有“输入账号密码”",
       "tests": [
         "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack"
       ]

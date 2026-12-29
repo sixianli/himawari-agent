@@ -599,7 +599,7 @@ public struct ApprovalDetailView: View {
     }
 
     private var picksAllowance: Bool {
-        waits && approval.display?.macChrome == nil && approval.display?.handOver == nil && approval.allowanceLimit != .ownerPresence
+        waits && approval.display?.macChrome == nil && approval.display?.handOver == nil && approval.allowanceLimit == nil
     }
 
     private var allowance: some View {

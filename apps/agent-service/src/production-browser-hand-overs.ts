@@ -60,7 +60,7 @@ const WORDING: Readonly<
     signIn: (host) => `等你登录 ${host}`,
     page: "停在",
     seenAt: "当时看到的时间",
-    takeOver: "打开网页自己弄",
+    takeOver: "去网页自己弄",
     open: "打开网页",
     decline: "先不用",
     clear: "清掉",
