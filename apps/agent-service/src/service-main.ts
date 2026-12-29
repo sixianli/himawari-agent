@@ -4596,7 +4596,11 @@ export async function startTenantRuntime(
                         memory: durableMemory,
                         writer: memoryWriter,
                         evidence: memoryEvidence,
-                        embedder: memoryComposition.projection.embedder,
+                        meaning: memoryComposition.projection.embedder && {
+                          embedder: memoryComposition.projection.embedder,
+                          within: (dataClassification, operation) =>
+                            requireValue(memoryBackgroundEmbed)(dataClassification, operation),
+                        },
                         originOfMark: outsideOriginOfMark(productionToolActionRegistry()),
                         onResult: ({ batchId, origins, unplaced }) => {
                           for (const { files, ...memory } of unplaced)

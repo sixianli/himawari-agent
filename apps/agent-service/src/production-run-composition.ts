@@ -206,7 +206,7 @@ export interface ProductionRunCompositionOptions {
     >;
     readonly recheck?: Pick<
       ProductionMemoryRecheckOptions,
-      "memory" | "writer" | "evidence" | "embedder" | "originOfMark" | "onResult"
+      "memory" | "writer" | "evidence" | "meaning" | "originOfMark" | "onResult"
     >;
     readonly background?: {
       readonly settings: () => MemoryBackgroundSettings;
