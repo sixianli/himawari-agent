@@ -43,6 +43,7 @@ import {
   CHAT_RUNTIME_ENVIRONMENT_SEARCH,
   CHAT_RUNTIME_ENVIRONMENT_WORKSPACE,
   CHAT_SOUL_SECTION,
+  PROJECT_COORDINATOR_IDENTITY,
   renderPrompt,
   SUBTHREAD_IDENTITY,
 } from "@himawari-agent/prompt-catalog";
@@ -81,6 +82,7 @@ export function createProductionRunPolicy(options: {
     contextWindow: number | undefined,
     runId: RunExecutionSource["runId"],
   ) => Promise<string | undefined>;
+  readonly projectBoard?: (threadId: string) => Promise<string | undefined>;
   readonly soul?: () => Promise<{ readonly version: number; readonly text: string } | undefined>;
   readonly runsInSubthread?: (runId: RunExecutionSource["runId"]) => Promise<boolean>;
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
@@ -116,6 +118,7 @@ export function createProductionRunPolicy(options: {
         PORT_ERROR_CODES.INVALID_OPERATION,
         "RUN_POLICY_MODEL_DISCLOSURE_DENIED",
       );
+    const project = source.threadId ? await options.projectBoard?.(source.threadId) : undefined;
     const skillIndex = options.skillIndex
       ? await options.skillIndex(
           "contextWindow" in selected ? selected.contextWindow : undefined,
@@ -191,7 +194,7 @@ export function createProductionRunPolicy(options: {
       source.threadId && options.recoveryBoard
         ? await options.recoveryBoard(source.threadId)
         : undefined;
-    const environment = [
+    const everything = [
       notice,
       board,
       proposals,
@@ -203,18 +206,30 @@ export function createProductionRunPolicy(options: {
       recovery,
       approvals,
       unhandled,
-    ]
+    ];
+    const environment = (
+      project === undefined ? everything : [CHAT_RUNTIME_ENVIRONMENT_DEVICE_NOW.text, project]
+    )
       .filter(Boolean)
       .join("\n\n");
-    const inSubthread = (await options.runsInSubthread?.(source.runId)) === true;
-    const soul = inSubthread ? undefined : await options.soul?.();
-    const sections = [
-      inSubthread ? SUBTHREAD_IDENTITY.text : HIMAWARI_IDENTITY,
-      capabilities,
-      ...(soul
-        ? [renderPrompt(CHAT_SOUL_SECTION, { version: String(soul.version), soul: soul.text })]
-        : []),
-    ];
+    const inSubthread =
+      project === undefined && (await options.runsInSubthread?.(source.runId)) === true;
+    const soul = inSubthread || project !== undefined ? undefined : await options.soul?.();
+    const sections =
+      project === undefined
+        ? [
+            inSubthread ? SUBTHREAD_IDENTITY.text : HIMAWARI_IDENTITY,
+            capabilities,
+            ...(soul
+              ? [
+                  renderPrompt(CHAT_SOUL_SECTION, {
+                    version: String(soul.version),
+                    soul: soul.text,
+                  }),
+                ]
+              : []),
+          ]
+        : [PROJECT_COORDINATOR_IDENTITY.text];
     const identity = {
       runId: source.runId,
       purpose: "context" as const,
@@ -267,6 +282,7 @@ export function createProductionRunPolicy(options: {
       capabilities: [],
       runtimeEnvironmentRef: environmentArtifact.payloadRef,
       memoryLimit: policy.memoryLimit,
+      ...(project === undefined ? {} : { ownThreadOnly: true as const }),
     });
   };
 }

@@ -22,6 +22,7 @@ import { SKILL_TRIAL_EVENT_KIND } from "../production-skill-trial-reports.js";
 import { SOUL_EVENT_KIND } from "../production-soul-reports.js";
 import {
   MAIN_NOTE_EVENT_KIND,
+  PROJECT_WORDS_EVENT_KIND,
   RESULT_BOARD_EVENT_KIND,
   SUBTHREAD_CONTINUE_EVENT_KIND,
   SUBTHREAD_EVENT_KIND,
@@ -54,6 +55,7 @@ export const WAKE_NAMES: Readonly<Record<string, string>> = {
   [MEMORY_SAVED_EVENT_KIND]: "存下了新记忆",
   [PERCEPTION_EPISODE_EVENT_KIND]: "听到或看到的事",
   [TIME_ZONE_CHANGED_EVENT_KIND]: "你换了时区",
+  [PROJECT_WORDS_EVENT_KIND]: "你对项目说的话",
   [SUBTHREAD_EVENT_KIND]: "后台的活有了结果",
   [RESULT_BOARD_EVENT_KIND]: "后台的活有了结果",
   [MAIN_NOTE_EVENT_KIND]: "后台的活留了话",

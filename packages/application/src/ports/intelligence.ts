@@ -582,6 +582,7 @@ export interface RuntimeToolSettledResult {
   readonly displayImageRef?: PayloadRef;
   readonly contentClassification?: DataClassification;
   readonly refused?: true;
+  readonly closingWords?: string;
 }
 
 export interface RuntimeToolSuspendedResult {

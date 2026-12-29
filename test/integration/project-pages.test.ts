@@ -179,25 +179,20 @@ describe(
       expect(await bench.git(line, "status", "--porcelain")).toMatch(/^\?\? /u);
     });
 
-    it("聊天里：派活那次和做完报告那次的回答挂着这个项目，不相干的回答不挂", async () => {
+    it("聊天里：交代项目那句下面的回答和统筹放回来的回答都挂着这个项目，不相干的回答不挂", async () => {
       bench.answer = (asked) => (ranTool(asked) ? { text: "做好了" } : { run: FIRST });
       bench.check = checker({ look: "cat src/sum.txt" });
       await bench.manage({ action: "view" });
-      const line = await bench.open({ done_when: ["能看到三行"] });
+      await bench.open({ done_when: ["能看到三行"] });
       const id = await projectId();
       const answered = () =>
-        bench.query<{ id: string; run_id: string }>(
-          `SELECT message.id, message.run_id FROM thread_messages message
+        bench.query<{ id: string }>(
+          `SELECT message.id FROM thread_messages message
            JOIN project_runs remembered ON remembered.run_id = message.run_id
-           WHERE message.role = 'agent'
-           UNION
-           SELECT message.id, message.run_id FROM thread_messages message
-           JOIN inbox_events event ON event.run_id = message.run_id
-           WHERE message.role = 'agent' AND event.subthread_id = ?
-             AND event.source_ref LIKE 'result:%'`,
-          line,
+           WHERE message.role = 'agent' ORDER BY message.sequence`,
         );
       await bench.until(() => answered().length === 2);
+      expect(answered().at(-1)?.id).toMatch(/^message:project:/u);
       const shown = await bench.messageProjects();
       for (const { id: messageId } of answered()) expect(shown.get(messageId)).toEqual([id]);
       const unrelated = bench.query<{ id: string }>(

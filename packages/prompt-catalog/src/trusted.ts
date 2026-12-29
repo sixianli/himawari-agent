@@ -15,6 +15,7 @@ import * as owed from "./owed.js";
 import * as perception from "./perception.js";
 import * as phone from "./phone.js";
 import * as proactive from "./proactive.js";
+import * as projectCoordinator from "./project-coordinator.js";
 import * as projects from "./projects.js";
 import * as realJobs from "./real-jobs.js";
 import * as runEnding from "./run-ending.js";
@@ -50,6 +51,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     owed,
     phone,
     proactive,
+    projectCoordinator,
     projects,
     runEnding,
     runtime,

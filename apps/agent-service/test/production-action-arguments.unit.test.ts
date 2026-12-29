@@ -2,6 +2,7 @@ import {
   TOOL_MANAGE_PROJECT,
   TOOL_ONLINE_COMPUTER,
   TOOL_RESULT_ONLINE_REJECTED,
+  TOOL_RUN_PROJECT,
 } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import {
@@ -13,6 +14,8 @@ import {
 } from "../src/production-action-arguments.js";
 import { ONLINE_FIELDS, onlineToolDescriptor } from "../src/production-online-work.js";
 import {
+  coordinatorToolDescriptor,
+  MAIN_PROJECT_FIELDS,
   PROJECT_FIELDS,
   ProjectToolError,
   projectToolDescriptor,
@@ -21,7 +24,12 @@ import {
 
 const TOOLS = [
   { descriptor: onlineToolDescriptor(), fields: ONLINE_FIELDS, text: TOOL_ONLINE_COMPUTER.text },
-  { descriptor: projectToolDescriptor(), fields: PROJECT_FIELDS, text: TOOL_MANAGE_PROJECT.text },
+  {
+    descriptor: projectToolDescriptor(),
+    fields: MAIN_PROJECT_FIELDS,
+    text: TOOL_MANAGE_PROJECT.text,
+  },
+  { descriptor: coordinatorToolDescriptor(), fields: PROJECT_FIELDS, text: TOOL_RUN_PROJECT.text },
 ] as const;
 
 const problemsOf = (

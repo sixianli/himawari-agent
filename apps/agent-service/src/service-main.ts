@@ -2705,6 +2705,10 @@ export async function startTenantRuntime(
             acceptance: projectParts.acceptance,
             repository: projectParts.repository,
             ledger: repository.actionLedger(),
+            messenger: {
+              commands: subthreadCommands,
+              push: { enqueue: (input) => requireValue(repository).webPush().enqueue(input) },
+            },
             payloads,
             protector,
             clock: { now: () => clock.now() },
@@ -4808,6 +4812,7 @@ export async function startTenantRuntime(
             recoveryBoard: (threadId) => recovery.board(threadId),
             skillIndex: async (contextWindow, runId) =>
               skills.book.indexText(contextWindow, await trials?.skillIn(runId)),
+            projectBoard: async (threadId) => projectWork?.board(threadId),
             soul: () =>
               soul.book.current().catch((error: unknown) => {
                 writeServiceDiagnostic(errorOutput, {

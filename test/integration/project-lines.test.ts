@@ -49,11 +49,11 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     expect(await exists(line, "a.txt")).toBe(true);
     const said = heard(bench.asked[0] as never);
     expect(said).toContain("做一个记账网页");
-    expect(said).not.toContain("主人的私房话");
+    expect(said).not.toContain("用户的私房话");
     expect(bench.asked.every(({ key }) => key === `Bearer ${REAL_KEY}`)).toBe(true);
     const models = await readFile(path.join(bench.home(line), ".pi/agent/models.json"), "utf8");
     expect(models).not.toContain(REAL_KEY);
-    await bench.until(async () => (await bench.mainMessages()).includes("网页做好了"));
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("网页做好了"));
     const run = bench.runs(line)[0]?.id;
     expect(
       bench.query(
@@ -227,7 +227,7 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     await bench.restart("plain");
     await returned(line);
     expect(bench.runs(line).map((run) => run.status)).toEqual(["failed", "completed"]);
-    await bench.until(async () => (await bench.mainMessages()).includes("补完了"));
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("补完了"));
   });
 
   it.each([
@@ -274,7 +274,7 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     expect(bench.runs(line).map((run) => run.status)).toEqual(["failed", "failed", "failed"]);
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(bench.runs(line)).toHaveLength(3);
-    await bench.until(async () => (await bench.mainMessages()).includes("没有做完"));
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("没有做完"));
   });
 
   it("模型那边只报平安、一个字不答：到时限就断开重问，同一次里接着做完，不用等人叫停", async () => {

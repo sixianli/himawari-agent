@@ -1,11 +1,14 @@
 import type {
   EndedProjectRun,
+  HeardProjectWordsRecord,
   LeftOnlineComputer,
+  ProjectLimitRecord,
   ProjectLineRecord,
   ProjectOrderRecord,
   ProjectRecord,
   ProjectStorePort,
   ProjectVersionRecord,
+  ProjectWordsRecord,
 } from "@himawari-agent/application";
 import { PUBLISHES_NOTHING_REQUIREMENT_ID } from "@himawari-agent/application/acceptance";
 import type Database from "better-sqlite3";
@@ -45,6 +48,10 @@ function validTime(value: unknown): value is string {
   return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
 }
 
+const WORDS_COLUMNS = `words.id, words.project_id AS projectId, words.message_id AS messageId,
+  words.question_message_id AS questionMessageId, words.said_thread_id AS saidThreadId,
+  words.said_run_id AS saidRunId, words.said_at AS saidAt`;
+
 export class SqliteProjectOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -62,6 +69,32 @@ export class SqliteProjectOperations {
 
   execute(operation: string, payload: unknown): unknown {
     switch (operation) {
+      case "project.create":
+        return this.create(payload as Input<"create">);
+      case "project.setCoordinator":
+        return this.setCoordinator(payload as Input<"setCoordinator">);
+      case "project.coordinatedBy":
+        return this.coordinatedBy(payload as Input<"coordinatedBy">);
+      case "project.keepWords":
+        return this.keepWords(payload as Input<"keepWords">);
+      case "project.listWords":
+        return this.listWords(payload as Input<"listWords">);
+      case "project.listOwnerMessages":
+        return this.listOwnerMessages(payload as Input<"listOwnerMessages">);
+      case "project.questionBefore":
+        return this.questionBefore(payload as Input<"questionBefore">);
+      case "project.noteQuestion":
+        return this.noteQuestion(payload as Input<"noteQuestion">);
+      case "project.askedAt":
+        return this.askedAt(payload as Input<"askedAt">);
+      case "project.readLimit":
+        return this.readLimit(payload as Input<"readLimit">);
+      case "project.setLimit":
+        return this.setLimit(payload as Input<"setLimit">);
+      case "project.listHeardWords":
+        return this.listHeardWords(payload as Input<"listHeardWords">);
+      case "project.markAnswered":
+        return this.markAnswered(payload as Input<"markAnswered">);
       case "project.placeOrder":
         return this.placeOrder(payload as Input<"placeOrder">);
       case "project.read":
@@ -103,6 +136,203 @@ export class SqliteProjectOperations {
     }
   }
 
+  private create(input: Input<"create">): ProjectRecord {
+    if (!text(input.projectId, 200) || !text(input.projectName, 128) || !validTime(input.now))
+      this.fail("PORT_INVALID_OPERATION", "Project is invalid");
+    this.assertDiskHeadroom();
+    return this.database.transaction(() => {
+      const { ownerId, agentId, projectName: name } = input;
+      this.addProject(input);
+      return this.read({ ownerId, agentId, name }) ?? this.fail("PORT_CONFLICT", "PROJECT_MISSING");
+    })();
+  }
+
+  private addProject(input: Input<"create">): void {
+    this.database
+      .prepare(
+        `INSERT INTO projects (id, owner_id, agent_id, name, created_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (owner_id, agent_id, name) DO NOTHING`,
+      )
+      .run(input.projectId, input.ownerId, input.agentId, input.projectName, input.now);
+  }
+
+  private setCoordinator(input: Input<"setCoordinator">): void {
+    if (!text(input.threadId, 256) || !validTime(input.now))
+      this.fail("PORT_INVALID_OPERATION", "Project coordinator is invalid");
+    this.assertDiskHeadroom();
+    this.database.transaction(() => {
+      this.database
+        .prepare(
+          `INSERT INTO project_coordinators (project_id, thread_id, created_at)
+           SELECT id, ?, ? FROM projects WHERE owner_id = ? AND agent_id = ? AND id = ?
+           ON CONFLICT (project_id) DO NOTHING`,
+        )
+        .run(input.threadId, input.now, input.ownerId, input.agentId, input.projectId);
+      if (this.coordinatedBy(input)?.id !== input.projectId)
+        this.fail("PORT_CONFLICT", "PROJECT_HAS_A_COORDINATOR");
+    })();
+  }
+
+  private coordinatedBy(input: Input<"coordinatedBy">): ProjectRecord | undefined {
+    const projectId = this.database
+      .prepare(
+        `SELECT project.id FROM project_coordinators coordinator
+         JOIN projects project ON project.id = coordinator.project_id
+         WHERE coordinator.thread_id = ? AND project.owner_id = ? AND project.agent_id = ?`,
+      )
+      .pluck()
+      .get(input.threadId, input.ownerId, input.agentId) as string | undefined;
+    return projectId === undefined
+      ? undefined
+      : this.read({ ownerId: input.ownerId, agentId: input.agentId, projectId });
+  }
+
+  private keepWords(input: Input<"keepWords">): boolean {
+    if (!text(input.id, 128) || !validTime(input.now))
+      this.fail("PORT_INVALID_OPERATION", "Project words are invalid");
+    this.assertDiskHeadroom();
+    const kept = this.database
+      .prepare(
+        `INSERT INTO project_words (
+           id, project_id, message_id, question_message_id, said_thread_id, said_run_id,
+           said_at, created_at
+         )
+         SELECT @id, project.id, said.id, (
+             SELECT question.id FROM thread_messages question
+             WHERE question.id = @questionMessageId AND question.thread_id = said.thread_id
+               AND question.role = 'agent' AND question.sequence < said.sequence
+           ), said.thread_id, run.id, said.committed_at, @now
+         FROM projects project
+         JOIN thread_messages said ON said.id = @messageId AND said.role = 'owner'
+           AND said.owner_id = project.owner_id AND said.agent_id = project.agent_id
+         JOIN runs run ON run.id = @saidRunId AND run.thread_id = said.thread_id
+         WHERE project.id = @projectId AND project.owner_id = @ownerId
+           AND project.agent_id = @agentId
+         ON CONFLICT DO NOTHING`,
+      )
+      .run({ ...input, questionMessageId: input.questionMessageId ?? null });
+    return kept.changes === 1;
+  }
+
+  private listWords(input: Input<"listWords">): readonly ProjectWordsRecord[] {
+    return this.database
+      .prepare(
+        `SELECT ${WORDS_COLUMNS} FROM project_words words
+         JOIN projects project ON project.id = words.project_id
+         WHERE words.project_id = @projectId AND project.owner_id = @ownerId
+           AND project.agent_id = @agentId
+         ORDER BY words.said_at, words.id`,
+      )
+      .all(input) as ProjectWordsRecord[];
+  }
+
+  private listHeardWords(input: Input<"listHeardWords">): readonly HeardProjectWordsRecord[] {
+    return this.database
+      .prepare(
+        `SELECT ${WORDS_COLUMNS}, heard.id AS heardByRunId, heard.status AS heardStatus
+         FROM project_words words
+         JOIN projects project ON project.id = words.project_id
+         JOIN inbox_events event ON event.owner_id = project.owner_id
+           AND event.agent_id = project.agent_id AND event.source_kind = @sourceKind
+           AND event.source_ref = words.id
+         JOIN runs heard ON heard.id = event.run_id
+         WHERE words.answered_at IS NULL
+           AND project.owner_id = @ownerId AND project.agent_id = @agentId
+           AND event.status NOT IN ('queued', 'running')
+           AND heard.status IN ('completed', 'failed', 'cancelled')
+         ORDER BY words.said_at, words.id LIMIT @limit`,
+      )
+      .all({ ...input, limit: ENDED_RUNS_LIMIT }) as HeardProjectWordsRecord[];
+  }
+
+  private listOwnerMessages(input: Input<"listOwnerMessages">) {
+    return this.database
+      .prepare(
+        `SELECT id AS messageId, sequence FROM thread_messages
+         WHERE thread_id = @threadId AND owner_id = @ownerId AND agent_id = @agentId
+           AND role = 'owner' AND message_status = 'committed' AND internal = 0
+           AND (@before IS NULL OR sequence < @before)
+         ORDER BY sequence DESC LIMIT @limit`,
+      )
+      .all(input) as { messageId: string; sequence: number }[];
+  }
+
+  private questionBefore(input: Input<"questionBefore">): string | null {
+    const question = this.database
+      .prepare(
+        `SELECT question.id FROM thread_messages said
+         JOIN thread_messages question ON question.thread_id = said.thread_id
+           AND question.role = 'agent' AND question.message_status = 'committed'
+           AND question.internal = 0 AND question.sequence < said.sequence
+         WHERE said.id = @messageId AND said.owner_id = @ownerId AND said.agent_id = @agentId
+         ORDER BY question.sequence DESC LIMIT 1`,
+      )
+      .pluck()
+      .get(input) as string | undefined;
+    return question ?? null;
+  }
+
+  private noteQuestion(input: Input<"noteQuestion">): void {
+    if (!text(input.subject, 300) || !validTime(input.now))
+      this.fail("PORT_INVALID_OPERATION", "Project question is invalid");
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO project_questions (project_id, subject, asked_at)
+         SELECT id, @subject, @now FROM projects
+         WHERE id = @projectId AND owner_id = @ownerId AND agent_id = @agentId
+         ON CONFLICT (project_id, subject) DO UPDATE SET asked_at = excluded.asked_at`,
+      )
+      .run(input);
+  }
+
+  private askedAt(input: Input<"askedAt">): string | null {
+    const asked = this.database
+      .prepare(
+        `SELECT question.asked_at FROM project_questions question
+         JOIN projects project ON project.id = question.project_id
+         WHERE question.project_id = @projectId AND question.subject = @subject
+           AND project.owner_id = @ownerId AND project.agent_id = @agentId`,
+      )
+      .pluck()
+      .get(input) as string | undefined;
+    return asked ?? null;
+  }
+
+  private readLimit(input: Input<"readLimit">): ProjectLimitRecord | null {
+    const limit = this.database
+      .prepare(
+        `SELECT budget_micros AS budgetMicros FROM project_limits
+         WHERE owner_id = @ownerId AND agent_id = @agentId`,
+      )
+      .get(input) as ProjectLimitRecord | undefined;
+    return limit ?? null;
+  }
+
+  private setLimit(input: Input<"setLimit">): void {
+    if (!validTime(input.now)) this.fail("PORT_INVALID_OPERATION", "Project limit is invalid");
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO project_limits (owner_id, agent_id, budget_micros, updated_at)
+         VALUES (@ownerId, @agentId, @budgetMicros, @now)
+         ON CONFLICT (owner_id, agent_id) DO UPDATE SET
+           budget_micros = coalesce(excluded.budget_micros, budget_micros),
+           updated_at = excluded.updated_at`,
+      )
+      .run(input);
+  }
+
+  private markAnswered(input: Input<"markAnswered">): void {
+    if (!validTime(input.now)) this.fail("PORT_INVALID_OPERATION", "Project words are invalid");
+    this.database
+      .prepare(
+        `UPDATE project_words SET answered_at = ? WHERE id = ? AND answered_at IS NULL
+           AND project_id IN (SELECT id FROM projects WHERE owner_id = ? AND agent_id = ?)`,
+      )
+      .run(input.now, input.id, input.ownerId, input.agentId);
+  }
+
   private placeOrder(input: Input<"placeOrder">): ProjectRecord {
     if (
       !text(input.projectId, 200) ||
@@ -121,12 +351,7 @@ export class SqliteProjectOperations {
       const spentBefore = input.raisesBudgetOnly
         ? (before?.order?.spentBeforeMicros ?? 0)
         : (before?.spentMicros ?? 0);
-      this.database
-        .prepare(
-          `INSERT INTO projects (id, owner_id, agent_id, name, created_at) VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT (owner_id, agent_id, name) DO NOTHING`,
-        )
-        .run(input.projectId, input.ownerId, input.agentId, input.projectName, input.now);
+      this.addProject(input);
       this.database
         .prepare(
           `INSERT INTO project_orders (
@@ -196,11 +421,13 @@ export class SqliteProjectOperations {
       "name" in input ? (["name", input.name] as const) : (["id", input.projectId] as const);
     const row = this.database
       .prepare(
-        `SELECT id, name, created_at AS createdAt FROM projects
+        `SELECT id, name, created_at AS createdAt, (
+           SELECT thread_id FROM project_coordinators WHERE project_id = projects.id
+         ) AS coordinatorThreadId FROM projects
          WHERE owner_id = ? AND agent_id = ? AND kind = 'project' AND ${column} = ?`,
       )
       .get(input.ownerId, input.agentId, value) as
-      | Pick<ProjectRecord, "id" | "name" | "createdAt">
+      | Pick<ProjectRecord, "id" | "name" | "createdAt" | "coordinatorThreadId">
       | undefined;
     if (!row) return undefined;
     const order = this.database
@@ -483,12 +710,15 @@ export class SqliteProjectOperations {
          FROM model_budget_accounts account
          JOIN runs run ON run.owner_id = account.owner_id AND run.agent_id = account.agent_id
            AND run.id = coalesce(account.run_id, account.title_run_id)
-         JOIN project_lines line ON line.thread_id = run.thread_id
-         WHERE account.owner_id = ? AND account.agent_id = ? AND line.project_id = ?
+         WHERE account.owner_id = ? AND account.agent_id = ? AND run.thread_id IN (
+             SELECT thread_id FROM project_lines WHERE project_id = ?
+             UNION ALL
+             SELECT thread_id FROM project_coordinators WHERE project_id = ?
+           )
            AND account.parent_kind IN ('run', 'thread-title')`,
       )
       .pluck()
-      .get(input.ownerId, input.agentId, input.projectId) as number;
+      .get(input.ownerId, input.agentId, input.projectId, input.projectId) as number;
   }
 
   private resumeLine(input: Input<"resumeLine">): void {
@@ -498,7 +728,13 @@ export class SqliteProjectOperations {
         `UPDATE subthreads SET status = 'open', updated_at = ?
          WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
            AND status IN ('returned', 'stopped')
-           AND EXISTS (SELECT 1 FROM project_lines line WHERE line.thread_id = subthreads.thread_id)`,
+           AND (
+             EXISTS (SELECT 1 FROM project_lines line WHERE line.thread_id = subthreads.thread_id)
+             OR EXISTS (
+               SELECT 1 FROM project_coordinators coordinator
+               WHERE coordinator.thread_id = subthreads.thread_id
+             )
+           )`,
       )
       .run(input.now, input.ownerId, input.agentId, input.threadId);
   }

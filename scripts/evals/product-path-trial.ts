@@ -31,12 +31,14 @@ import { type RelayExchange, startModelRelay } from "../../test/integration/tool
 import { createEvalBudget, type EvalBudgetExceeded } from "./eval-budget.mjs";
 import {
   assertToolsReachedComputer,
+  closeProjectComputers,
   readComputerWorkspace,
   requireEvalComputers,
 } from "./eval-computer.ts";
 import { API_KEY, EVAL_MODEL, EVAL_UPSTREAM } from "./eval-model.ts";
 import { type ProjectOutcome, readProjects, unsettledLineEndings } from "./eval-projects.ts";
 import type { OwnerAnswer, OwnerAtHand } from "./owner-at-hand.ts";
+import { type ToolUse, toolUsesIn } from "./project-talk-score.mjs";
 import { settleState } from "./task-tree-score.mjs";
 
 const MESSAGES_ENDPOINT = "/v1/messages";
@@ -72,7 +74,12 @@ export interface TrialInput {
   readonly turns: readonly Turn[];
   readonly approves?: readonly string[];
   readonly settleMs?: number;
-  readonly stopWhen?: (progress: Pick<TrialOutcome, "interjections" | "modelCalls">) => boolean;
+  readonly stopWhen?: (
+    progress: Pick<TrialOutcome, "interjections" | "modelCalls"> & {
+      readonly databasePath: string;
+      readonly sentAt: number;
+    },
+  ) => boolean;
   readonly inspect?: (made: MadeProjects) => Promise<unknown>;
   readonly ownerAtHand?: OwnerAtHand;
   readonly installed?: (
@@ -85,6 +92,7 @@ export interface MadeProjects {
   readonly ownerId: string;
   readonly computers: UserComputerClient;
   readonly projects: readonly ProjectOutcome[];
+  readonly databasePath: string;
 }
 
 export interface TurnMeasure {
@@ -117,6 +125,7 @@ export interface TrialOutcome {
   readonly approvalsPending: readonly string[];
   readonly measures: readonly TurnMeasure[];
   readonly modelCalls: readonly RelayExchange[];
+  readonly toolUses: readonly ToolUse[];
   readonly runs: readonly {
     readonly runId: string;
     readonly threadId: string;
@@ -354,6 +363,7 @@ export async function openProductPathBench(build: {
   let requestDirectory: string | null = null;
   let requestCount = 0;
   let modelCalls: RelayExchange[] = [];
+  let toolUses = new Map<string, ToolUse>();
   const relay = await startModelRelay({
     upstream: EVAL_UPSTREAM,
     apiKey: API_KEY,
@@ -370,8 +380,9 @@ export async function openProductPathBench(build: {
         );
       }
       loadingWatch.observe(bytes);
-      for (const name of requestToolNames(JSON.parse(bytes.toString("utf8"))))
-        offeredTools.add(name);
+      const request = JSON.parse(bytes.toString("utf8"));
+      for (const name of requestToolNames(request)) offeredTools.add(name);
+      for (const use of toolUsesIn(request)) toolUses.set(use.id, use);
     },
     answered: (exchange) => {
       modelCalls.push(exchange);
@@ -404,6 +415,7 @@ export async function openProductPathBench(build: {
   async function run(input: TrialInput): Promise<TrialOutcome> {
     requestCount = 0;
     modelCalls = [];
+    toolUses = new Map();
     const spentBeforeUsd = budget.spentUsd;
     loadingWatch = new ToolLoadingWatch();
     requestDirectory = requestRoot
@@ -503,7 +515,13 @@ export async function openProductPathBench(build: {
           settleMs,
           answerApprovals,
           attending !== null,
-          () => input.stopWhen?.({ interjections, modelCalls }) ?? false,
+          () =>
+            input.stopWhen?.({
+              interjections,
+              modelCalls,
+              databasePath: installation.databasePath,
+              sentAt,
+            }) ?? false,
           input.stillWaiting,
         );
         measures.push({
@@ -596,13 +614,21 @@ export async function openProductPathBench(build: {
       approvalsPending = pendingApprovals(installation.databasePath);
       projects = readProjects(installation.databasePath);
       inspected =
-        (await input.inspect?.({ ownerId: installation.ownerId, computers, projects })) ?? null;
+        (await input.inspect?.({
+          ownerId: installation.ownerId,
+          computers,
+          projects,
+          databasePath: installation.databasePath,
+        })) ?? null;
       await installation.stop();
       summary = await installation.taskTreeSummary(mainRunId);
     } finally {
       await attending?.stop().catch(() => undefined);
-      for (const { id } of projects)
-        await computers.closeProject({ ownerId: installation.ownerId, project: id });
+      await closeProjectComputers(
+        computers,
+        installation.ownerId,
+        projects.map(({ id }) => id),
+      );
       await installation.close();
     }
     return {
@@ -619,6 +645,7 @@ export async function openProductPathBench(build: {
       approvalsPending,
       measures,
       modelCalls,
+      toolUses: [...toolUses.values()],
       runs,
       toolLoading: loadingWatch.seen(),
       approvalsGiven,

@@ -118,6 +118,7 @@ export interface ContextFormationRequest {
   readonly memoryQueryText?: string;
   readonly memoryQueryTerms: readonly string[];
   readonly memoryLimit: number;
+  readonly ownThreadOnly?: true;
   readonly capabilities: readonly ContextCapabilitySummary[];
   readonly runtimeEnvironmentRef?: PayloadRef;
   readonly correlationId: CorrelationId;
@@ -292,14 +293,19 @@ export class ContextFormationService implements ContextFormationPort {
       },
     });
 
-    const composing = this.dependencies.profile
-      ? this.dependencies.profile.compose({
-          ownerId: request.ownerId,
-          agentId: request.agentId,
-          maxClassification: modelVisibleCeiling(),
-          now: this.dependencies.clock.now(),
-        })
-      : Promise.resolve<OwnerProfile>({ blocks: [], memoryIds: [] });
+    const composing =
+      this.dependencies.profile && !request.ownThreadOnly
+        ? this.dependencies.profile.compose({
+            ownerId: request.ownerId,
+            agentId: request.agentId,
+            maxClassification: modelVisibleCeiling(),
+            now: this.dependencies.clock.now(),
+          })
+        : Promise.resolve<OwnerProfile>({
+            blocks: [],
+            memoryIds: [],
+            ...(request.ownThreadOnly ? { unlisted: [] } : {}),
+          });
     const memorySearch: MemorySearchRequest = {
       runId: request.runId,
       ...(request.executionLease ? { executionLease: request.executionLease } : {}),
@@ -313,18 +319,21 @@ export class ContextFormationService implements ContextFormationPort {
       queryTerms: request.memoryQueryTerms,
       limit: request.memoryLimit,
     };
-    const searched = this.dependencies.memory.search(memorySearch);
-    const recallSince = this.dependencies.conversations
-      ? this.threadInContextSince(request, snapshot, eligibleHistory, selectedHistory).catch(
-          (error: unknown) => {
-            if (request.signal?.aborted) throw error;
-            return null;
-          },
-        )
-      : Promise.resolve(null);
+    const searched = request.ownThreadOnly
+      ? Promise.resolve([])
+      : this.dependencies.memory.search(memorySearch);
+    const recallSince =
+      this.dependencies.conversations && !request.ownThreadOnly
+        ? this.threadInContextSince(request, snapshot, eligibleHistory, selectedHistory).catch(
+            (error: unknown) => {
+              if (request.signal?.aborted) throw error;
+              return null;
+            },
+          )
+        : Promise.resolve(null);
     recallSince.catch(() => undefined);
     const finding = searched.then(
-      () => this.findConversations(request, recallSince),
+      () => (request.ownThreadOnly ? undefined : this.findConversations(request, recallSince)),
       () => undefined,
     );
     const [profile, related, conversations] = await Promise.all([composing, searched, finding]);

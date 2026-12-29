@@ -762,6 +762,19 @@ export class SqliteDurableAdapters {
 
   projects(): ProjectStorePort {
     return Object.freeze<ProjectStorePort>({
+      create: (input) => this.context.write("project.create", input),
+      setCoordinator: (input) => this.context.write("project.setCoordinator", input),
+      coordinatedBy: (input) => this.context.read("project.coordinatedBy", input),
+      keepWords: (input) => this.context.write("project.keepWords", input),
+      listWords: (input) => this.context.read("project.listWords", input),
+      listOwnerMessages: (input) => this.context.read("project.listOwnerMessages", input),
+      questionBefore: (input) => this.context.read("project.questionBefore", input),
+      noteQuestion: (input) => this.context.write("project.noteQuestion", input),
+      askedAt: (input) => this.context.read("project.askedAt", input),
+      readLimit: (input) => this.context.read("project.readLimit", input),
+      setLimit: (input) => this.context.write("project.setLimit", input),
+      listHeardWords: (input) => this.context.read("project.listHeardWords", input),
+      markAnswered: (input) => this.context.write("project.markAnswered", input),
       placeOrder: (input) => this.context.write("project.placeOrder", input),
       read: (input) => this.context.read("project.read", input),
       list: (input) => this.context.read("project.list", input),

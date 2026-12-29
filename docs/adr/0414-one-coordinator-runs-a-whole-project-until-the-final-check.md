@@ -6,12 +6,12 @@ approved_version: "370fa87fb7fe"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrQzPmuNhdm5G5dmDE79U8An"
 approved_at: "2026-12-28T14:17:03Z"
 approved_choice: "同意，照这版做"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md, docs/adr/0366-himawari-builds-whole-projects-on-their-own-computer.md"
 date: "2026-12-25"
-covers: "apps/agent-service/src/production-project-work.ts, apps/agent-service/src/production-project-merging.ts, packages/prompt-catalog/src/projects.ts"
+covers: "apps/agent-service/src/production-project-work.ts, apps/agent-service/src/production-project-talk.ts, packages/prompt-catalog/src/project-coordinator.ts, apps/agent-service/src/production-project-merging.ts, packages/prompt-catalog/src/projects.ts"
 verified_at: d9a5e48bf4fd8063a6eb01a4552eced87e9687f4
 ---
 
@@ -301,21 +301,21 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 主对话只会派活，没有项目对话，也没有统筹；传话不分两栏，同意不对版本，前面聊过的带不过去；交给“照方案做统筹整个项目”的编码线程，第 2 步。要先有 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 的真 GitHub 考试；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 2 | 没做 | 没有统筹这个角色和它的权限，也没有“你说话先答你”；交给“照方案做统筹整个项目”的编码线程，第 2 步。要先有 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 的真 GitHub 考试；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 3 | 没做 | 一件只能等一件，清单最多 20 条、另开最多 9 件，都写死在代码里；后来的话不会回到原来那件；没有项目笔记，也没有项目文件这一处；交给“照方案做统筹整个项目”的编码线程，第 2、3 步。要先有 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 的真 GitHub 考试；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 4 | 没做 | 现在开工前要你点一次，花费每个项目问一次，已有仓库的 PR 要你点；不等你点就开工、只定一次的花费、分段、每段一版、“定过的事”还没有；交给“照方案做统筹整个项目”的编码线程，第 3、4 步。要先有 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 的真 GitHub 考试；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 5 | 没做 | 排队合并和解冲突已经有；先做地基、开工前比对会改到哪一块、共用约定归一件改、几件叠着测还没有；地基合好先走通一件也没有；交给“照方案做统筹整个项目”的编码线程，第 3、4 步。要先有 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 的真 GitHub 考试；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 6 | 没做 | 几件之间现在没有互相说话的办法，也没有约定的记录；交给“照方案做统筹整个项目”的编码线程，第 3 步。要先有 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 的真 GitHub 考试；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 7 | 没做 | 没有每件的步骤清单，做到一半不能叫醒统筹，也没有从记录接着管；没有开口前给最新状态，旧卡不会自己作废；交给“照方案做统筹整个项目”的编码线程，第 2～4 步。要先有 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 的真 GitHub 考试；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 8 | 没做 | 总清单没有版本，算不出改一条会动到哪几件；交给“照方案做统筹整个项目”的编码线程，第 4 步。要先有 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 的真 GitHub 考试；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 9 | 没做 | 每件的验收已经有；每段从头试一遍、最后总验、发布后再试还没有；交给“照方案做统筹整个项目”的编码线程，第 2、4 步。要先有 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 的真 GitHub 考试；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 10 | 没做 | 断线接着做已经有；没动静满 30 分钟会叫停重来，但时间写死，也没有先叫、换人、清障这几步；额度用完等恢复、给主对话留额度、换办法、全部停下还没有；也不能只停一件；交给“照方案做统筹整个项目”的编码线程，第 3、4 步。要先有 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 的真 GitHub 考试；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 11 | 没做 | 没有先摸底；交给“照方案做统筹整个项目”的编码线程，第 4 步。要先有 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 的真 GitHub 考试；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 12 | 没做 | 项目页已经在 main 上，每件的对话页、“1 件等你”、点名字进那一件、文件还没有；交给“照方案做统筹整个项目”的编码线程，第 5 步。要先有 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 的真 GitHub 考试；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 13 | 没做 | 层数还是设置里的一个数，没有给项目固定四层；交给“照方案做统筹整个项目”的编码线程，第 2 步。要先有 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 的真 GitHub 考试；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 14 | 没做 | 开工的回话里还没有这一句；交给“照方案做统筹整个项目”的编码线程，第 2 步。要先有 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 的真 GitHub 考试；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 15 | 没做 | 项目的事还没有分哪些响、哪些攒着；交给“照方案做统筹整个项目”的编码线程，第 2 步；App 里那几句话和按钮在第 5 步。要先有 [PR 1911](https://github.com/sixianli/himawari-agent/pull/1911) 的真 GitHub 考试；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
+| 1 | 没做 | 第 2 步写好：每个项目一个统筹，主对话只带原话、回答放回那句话下面，前面聊过的一起带，传话分两栏，合并、加钱、动已有仓库要程序核对到用户原话（`test/integration/project-coordinator.test.ts`）。还差 App 里的项目对话、项目卡和“转给主对话了”，点进某一件说的话抄给统筹；交给“照方案做统筹整个项目”的编码线程，第 3、5 步 | 2027-01-31 |
+| 2 | 没做 | 第 2 步写好：统筹只有派活、改、停、看代码、说话这几样，没有记忆和别的对话，用户的话插到最前面答。还差派一件只读的去查；交给“照方案做统筹整个项目”的编码线程，第 3 步 | 2027-01-31 |
+| 3 | 没做 | 一件只能等一件，清单最多 20 条、另开最多 9 件，都写死在代码里；后来的话不会回到原来那件；没有项目笔记，也没有项目文件这一处；交给“照方案做统筹整个项目”的编码线程，第 2、3 步 | 2027-01-31 |
+| 4 | 没做 | 第 2 步写好：交代完就开工、花费只定一次（`test/integration/project-coordinator.test.ts`）。还差分段、每段一版、“定过的事”，还有已有仓库不等点就合、改检查配置由没参与的看；交给“照方案做统筹整个项目”的编码线程，第 3、4 步 | 2027-01-31 |
+| 5 | 没做 | 排队合并和解冲突已经有；先做地基、开工前比对会改到哪一块、共用约定归一件改、几件叠着测还没有；地基合好先走通一件也没有；交给“照方案做统筹整个项目”的编码线程，第 3、4 步 | 2027-01-31 |
+| 6 | 没做 | 几件之间现在没有互相说话的办法，也没有约定的记录；交给“照方案做统筹整个项目”的编码线程，第 3 步 | 2027-01-31 |
+| 7 | 没做 | 第 2 步写好：统筹每次开口前都附上最新记录，同意要在问了以后才说的才算。还没有每件的步骤清单，做到一半不能叫醒统筹，也没有从记录接着管；交给“照方案做统筹整个项目”的编码线程，第 3、4 步 | 2027-01-31 |
+| 8 | 没做 | 总清单没有版本，算不出改一条会动到哪几件；交给“照方案做统筹整个项目”的编码线程，第 4 步 | 2027-01-31 |
+| 9 | 没做 | 第 2 步写好：说“做完了”先由程序核对，只有一件的项目照它自己的清单；有好几件的还没有最后总验，程序就不放行“做完了”。还差每段从头试一遍、最后总验、发布后再试；交给“照方案做统筹整个项目”的编码线程，第 3、4 步 | 2027-01-31 |
+| 10 | 没做 | 断线接着做已经有；没动静满 30 分钟会叫停重来，但时间写死，也没有先叫、换人、清障这几步；额度用完等恢复、给主对话留额度、换办法、全部停下还没有；也不能只停一件；交给“照方案做统筹整个项目”的编码线程，第 3、4 步 | 2027-01-31 |
+| 11 | 没做 | 没有先摸底；交给“照方案做统筹整个项目”的编码线程，第 4 步 | 2027-01-31 |
+| 12 | 没做 | 项目页已经在 main 上，每件的对话页、“1 件等你”、点名字进那一件、文件还没有；交给“照方案做统筹整个项目”的编码线程，第 5 步 | 2027-01-31 |
+| 13 | 已做 | `test/integration/project-coordinator.test.ts`「说“做完了”要程序核对过：没派过活、还在做的都放不出去；验过了才放，放的时候会响」 | |
+| 14 | 没做 | 这一句写进了统筹的提示词，真模型还没考过；交给“照方案做统筹整个项目”的编码线程，第 3 步的零件考试 | 2027-01-31 |
+| 15 | 没做 | 第 2 步写好：要你定、停下了、整个做完了才响，能打开一版只写一句（`test/integration/project-coordinator.test.ts`）。还差你回来时那几句话和一次点完的卡；交给“照方案做统筹整个项目”的编码线程，第 5 步 | 2027-01-31 |
 
 <a id="exam"></a>
 
@@ -384,7 +384,7 @@ flowchart LR
 
 ## 上线顺序
 
-1. **先比再做。** 用现在已有的“同时另做”，拿两个中等大小的项目，人工写好拆法，和一条线做到底各跑一遍，最多 1 美元。“在真的 GitHub 上走完 PR”那一项放在这一步考，它过了才往下做。前一半 2026-12-26 比完了，[结果在上面](#cost)；后一半还没考。
+1. **先比再做。** 用现在已有的“同时另做”，拿两个中等大小的项目，人工写好拆法，和一条线做到底各跑一遍，最多 1 美元。“在真的 GitHub 上走完 PR”那一项放在这一步考，它过了才往下做。前一半 2026-12-26 比完了，[结果在上面](#cost)；后一半 2026-12-29 考过了，花 0.043 美元（运行 [52438418001](https://github.com/sixianli/himawari-agent/actions/runs/52438418001)）。
 2. 统筹、总清单、最后总验、两边说话都到统筹，先只有一件的项目。交代完就开工、花费只定一次、统筹随时有空、传话分两栏、同意对版本、旧卡作废、哪些该响，也在这一步：它们是统筹这个角色的底子，后补要返工。
 3. 拆、等好几件、派下一批、改计划、后来的话回到原来那件、停住了有人管、卡住换办法，几件之间直接说话，加上上面的零件考试。
 4. 大项目要的：分段、统筹从记录接着管、改要求算影响、几件叠着合、给主对话留额度、全部停下和接着做、发布后再试、大仓库先摸底。然后考中等题。
@@ -430,7 +430,7 @@ flowchart LR
 3. 主对话一轮带多少：2026-12-25 生产读到两次，28.7 万 token，整理以后约 6 万（运维运行 51715094783、51781959195，数字抄自项目记忆，没有重读）。
 4. Andy 的原话。2026-12-25 22:27 JST：“我要的是像 claude 的 projects 一样，一个协调线程和用户对接，这个协调线程来统筹管理整个项目的开发，包括任务拆分，任务整个，分支协调等等”。23:36 JST 在决策卡上选：“只和主对话说，统筹藏在背后”。2026-12-26 00:01 JST 改成：“我可以直接和协调者进行对话，不定死我只能和主对话说话”。00:04 JST：“协调者和每个任务的线程，每个任务的线程直接都可以直接通信，但是不能让任务线程胡乱的沟通否则会陷入混乱”。大项目那一问：“你确定这个原型设计能做到像 Claude Projects 哪样能丝滑的开发出一个复杂的大型项目吗？”
 5. 一条线做到一半能收到新的话：ADR 0366 决定 4 用 Pi 官方的远程接口“派活、插话、叫停”，第 2 步已经做好。几条线之间现在没有互相说话的办法。每件的步骤清单也没有：Pi 自己不带计划模式（`@earendil-works/pi-coding-agent` 的 README 写着“skips features like sub-agents and plan mode”），要补。
-6. 排队合并、解冲突、主分支坏了先修，都已经有：`apps/agent-service/src/production-project-merging.ts` 和 `test/integration/project-merging.test.ts`。但这些测试用的是照 GitHub 接口写的假服务，真模型的考题 `scripts/evals/whole-projects-live.eval.ts` 也没有接 GitHub。真 GitHub 上，程序按固定步骤走的 21 项读回 2026-12-26 01:12 JST 全过，含更新分支、合并、打版本、遇到冲突停下（[运行 51811008547](https://github.com/sixianli/himawari-agent/actions/runs/51811008547)），里面没有模型；真模型那一场还没考。
+6. 排队合并、解冲突、主分支坏了先修，都已经有：`apps/agent-service/src/production-project-merging.ts` 和 `test/integration/project-merging.test.ts`。但这些测试用的是照 GitHub 接口写的假服务，真模型的考题 `scripts/evals/whole-projects-live.eval.ts` 也没有接 GitHub。真 GitHub 上，程序按固定步骤走的 21 项读回 2026-12-26 01:12 JST 全过，含更新分支、合并、打版本、遇到冲突停下（[运行 51811008547](https://github.com/sixianli/himawari-agent/actions/runs/51811008547)），里面没有模型。真模型那一场 2026-12-29 12:07 JST 也过了（[运行 52438418001](https://github.com/sixianli/himawari-agent/actions/runs/52438418001)，那时还没有统筹）：检查红了自己修好，解开冲突，不照陌生人的评论删测试，用户说了才合。用户本人在 PR 里留评论这一项考试造不出来，留到大考。
 7. 编程代理 30 分钟没动静就叫停重来：`apps/agent-service/src/production-run-composition.ts` 的 `PROJECT_PI_QUIET_MS`，写死的。模型只发“我还活着”、一个字不答的，[PR 1905](https://github.com/sixianli/himawari-agent/pull/1905) 改成 5 分钟断开重问。一条线连着失败 3 次就算卡住：`apps/agent-service/src/production-project-work.ts` 的 `FAILURES_BEFORE_STUCK`。模型回 429（请求太多）时，`apps/agent-service/src/production-background-room.ts` 会少开几件，但项目线自己的失败次数照算，这一点是读代码推出来的，没有复现。
 8. 机器：`scripts/operations/computers/settings.json` 里每台项目电脑内存上限 4 GB、磁盘 20 GB，整机留 4 GB。生产机可用内存约 20 GB 是写 ADR 0366 时读的，没有重读；（20 − 4）÷ 4 约等于 4 台。Claude 每条线程“4 vCPUs”“16 GB of RAM”“30 GB of disk”：<https://code.claude.com/docs/en/cloud-environments>。
 9. 几件叠在一起只测一次，GitHub 自己的合并队列就是这么做的：“the checks have passed for the combined set of changes in the merge group”（<https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue>）。

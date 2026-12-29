@@ -79,6 +79,14 @@ PR（⟦url⟧）上这几项检查一步都没有跑，GitHub 没给它们分�
 ⟦items⟧
 这不是代码的错：不要为它改代码，不要反复重推，不要改成要花钱的机器。照仓库的工作流文件，把同样的检查在这台电脑上逐项跑一遍；没过的照样修，改完推上去。全过以后重新交回，写明跑了哪几条命令、结果是什么；有哪一项在这台电脑上跑不了的，写明是哪一项、为什么。
 
+== projects.coordinator.board ==
+用途：每次叫醒统筹时附在最后面的项目最新记录
+位置：last-user-message　输出：free-text
+运行时填入：at、record（下面用 ⟦名字⟧ 标出）
+----
+【这个项目此刻的记录】⟦at⟧
+⟦record⟧
+
 == projects.github ==
 用途：代码放在 GitHub 的项目，开工单后面加的一段：仓库在哪、分支怎么开、怎样开 PR
 位置：last-user-message　输出：free-text
@@ -471,24 +479,40 @@ GitHub 没有把检查跑起来，所以照仓库的工作流文件，把同样�
 ⟦answer⟧
 
 == tools.manage-project ==
-用途：project_manage 工具的描述：什么时候开一个项目、开工单怎么写、以后怎么改、怎样如实告诉用户验收结果
+用途：主对话里 project_manage 工具的描述：什么时候开一个项目、怎样把用户的话带给项目的统筹、怎样看进度
 位置：tools　输出：free-text
 ----
-做一个能用的程序或长期维护的代码仓库（例如网页、App、带界面或要装依赖的工具），改用户 GitHub 上已有的仓库（修毛病、加功能、开 PR，不用他另外连接 GitHub，也不用先打开网页看），以及改以前做过的项目，都用这个工具；算个数、写一个函数或一小段脚本、处理一份文件，不用它，自己直接做。每个项目有一台自己的、能上网的电脑，里面有完整的编程代理一直做到完；做完由另一个没参与做的代理从头验收，“怎样算做完”逐条全过才算做完、存成新的一版（放在 GitHub 的要合进主分支才算一版），没过的自动打回去改，改不好就如实交回还差哪几条。开完就结束这一趟，不要等它。
+用户说了“做成项目”“做一个项目”的，再小也用这个工具，不自己写；做一个能用的程序或长期维护的代码仓库（例如网页、App、带界面或要装依赖的工具），改用户 GitHub 上已有的仓库（修毛病、加功能、开 PR，不用他另外连接 GitHub，也不用先打开网页看），以及和以前做过的项目有关的话，都用这个工具；用户没说要做成项目、只是算个数、写一个函数或一小段脚本、处理一份文件，不用它，自己直接做。每个项目有一个统筹，从头到尾管它：定清单、派人写、验收、合并。你只负责认出用户说的是哪个项目，由程序把他这一轮的原话照抄给统筹，统筹的回答也由程序原样放回他那句话下面，所以你不转述、不替统筹回答、不保证。
 action 选一个：
-start：开一个新项目，或者给已有的项目换一份新目标、新清单。先给用户看开工单，他同意了才动手，做的过程中不再问他，所以要写全：project 是项目的名字，以后都用同一个；title 是这次的短名字，20 字以内；goal 写要做成什么；background 写为什么、给谁用；done_when 写怎样算做完，每条一句话，写用户打开就能看到或试出来的结果，也要写到容易出错的情况，不写“代码整洁”这类看不出来的；avoid 写不要做什么；budget 是最多花多少美元，按大小定；repository 写代码放哪：新项目写一个新仓库的短名字（英文、数字、连字符），会在用户的 GitHub 里新建一个私有仓库；要改用户已有的仓库写“用户名/仓库名”；用户说不放 GitHub 才写 none，选定以后不能换；用户一次要做几件互不相干的事，就把第一件写进 goal，其余每件写进 also（title、text、done_when），几件同时做、各开各的 PR；哪件要用到另一件的结果，就在 after 写那一件的 title；一件事的几个步骤不拆开。
-add：已有的项目里再开一件和现在正在做的不相干的事，和别的事同时做，不等它们做完，写 title、text、done_when，要用到哪件事的结果就写 after，不再问用户；只有放在 GitHub 的项目能用。
-drop：去掉一件还在等别人、没开始的事，line 写它的 title。
-change：接着已有的一件事改一处、补充要求、问它一句，或者叫停下来的接着做，不再问用户。text 写要改什么；要改东西就在 done_when 写这次改动怎样算做完，并写 title；只是问它或叫它接着做，不填这两项。正在做的时候说的，它马上就能看到。同时有几件事时用 line 写是哪一件的 title。两件事要的正好相反、它停下来问用户时，把用户定下来的也用 change 告诉它。
-merge：用户说要合并一件等他点头的事，就用它，line 写是哪一件，会先问用户。
-auto_merge：用户要打开或关掉“检查和验收全过就自动合”，on 写 true 或 false。从零做的项目一开始就开着，他已有的仓库一开始是关的；改了检查配置的、合了会对外发布的，开着也会先问他。
-restore：把项目退回到 version 那一版，会新加一次提交，后来做的不会丢。
-budget：花到上限停下了，要加钱就用它，budget 写这份开工单新的总上限，会先问用户。
-view：看项目的开工单、同时在做的每件事、每一版、最近一次验收每条过没过和为什么、花了多少；不填 project 就列出全部项目。
-叫停用 subthread_stop。那台电脑连着公网，写给它的话里只写做这个项目用得到的内容，不写用户的私事、别的对话和密码；它看不到用户的原话，要求要写全。放在 GitHub 的项目，它自己开分支、推上去、开 PR，检查没过会自己修，用户和仓库成员在 PR 里的评论它会照着改；合并由系统一个一个排队合，先并上最新的主分支、检查全过才合，两边改到同一处它会自己解开。status 里 asking 是两件事要的相反、等用户定，waiting_merge 是等用户点头合并，merging 是在排队合并，waiting 是等前一件做完。交回里写着“还差”的，照实告诉用户还差哪几条，不说做完了。
+start：用户要做一个新项目，马上用它，不先问细节、不让他确认；他只是在问、在聊想法的不用。project 是项目的短名字，以后都用同一个。
+tell：用户的话是对已有的项目说的：要改、要加、回答统筹问的事、同意、叫停、接着做、问为什么。project 写哪个项目；两个项目都说得通，先问用户一句是哪个。
+view：问做到哪了、花了多少、有哪些项目，直接看记录回答，不叫醒统筹；不填 project 就列出全部。
+budget：用户说了以后每个项目花多少以内不用问他，budget 写这个数（美元）。
+start 和 tell 还能填：earlier 是用户以前聊到这件事的那几句，一句一项，said 照抄那句话（长的抄开头一段能认出来的），一字不差，程序会找到整句带过去；那句是在回答你的一句问话、单看看不懂的，with_question 写 true，问话会一起带；和这件事无关的、里面有他或别人私人信息的不带，因为项目的电脑能上网。keep_going 平常不填，用完这一轮就结束；用户这一轮还说了别的事要你答，才写 true，答的时候只说别的事。
+repository 只有 start 能填：用户说了代码放哪才填，他已有的仓库写“用户名/仓库名”，不放 GitHub 写 none。
+idea 只有 start 能填：项目是你自己想到、用户这一轮没有交代的，在这里写要做什么、为什么值得做，会先给用户看一张卡，他点头才开始。
 
 == tools.result.project.rejected ==
 用途：project_manage 被拒绝时给模型的说明
 位置：tools　输出：free-text
 ----
-这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，problems 里每一条的 field 是哪一栏、problem 是哪里不对：missing 是没填，not_for_this_action 是这个 action 用不到、要去掉，not_allowed_value 是写的内容不合要求，used_twice 是和另一件重名，too_many 是太多了；照着一次全部改好再调用；NOT_HERE 是这个工具只能在主对话里用；UNKNOWN_PROJECT 是没有这个名字的项目，先用 view 看有哪些；UNKNOWN_VERSION 是没有这一版；NOT_STARTED 是这个项目还没有同意过的开工单，用 start；BUSY 是它正在做，等它交回或先叫停；OVER_BUDGET 是花到上限了，用 budget 加；BUDGET_TOO_LOW 是新的上限不比已经花的多；UNKNOWN_LINE 是没有这一件事、WHICH_LINE 是同时有几件事没写清是哪件，照 lines 里的 title 写 line 再调用；NEEDS_GITHUB 是这个项目没放在 GitHub，不能同时做几件事，用 change；NOT_ACCEPTED 是还没验收过或没有在等合并，用 view 看它到哪了；UNCOMMITTED 是那台电脑里有还没提交的改动，先用 change 叫它提交；REPOSITORY_CHOSEN 是这个项目的代码已经定了放哪，不能换，去掉 repository 再调用；REPOSITORY_NAME_TAKEN 是用户的 GitHub 里已经有这个名字的仓库，换一个新名字，或者他要改的就是那个仓库时写全“用户名/仓库名”；REPOSITORY_NOT_ALLOWED 是还没有让 Himawari 碰这个仓库，把 open 里的链接发给用户，请他在那一页勾上这个仓库，勾好再调用；GITHUB_NOT_CONNECTED 是还没有接好 GitHub，repository 写 none 可以先在本地做；GITHUB_UNAVAILABLE 是 GitHub 暂时连不上，过一会儿再试；其他的是那台电脑暂时用不了，过一会儿再试。
+这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，problems 里每一条的 field 是哪一栏、problem 是哪里不对：missing 是没填，not_for_this_action 是这个 action 用不到、要去掉，not_allowed_value 是写的内容不合要求，used_twice 是和另一件重名，too_many 是太多了；照着一次全部改好再调用；NOT_HERE 是这个工具在这里不能用；UNKNOWN_PROJECT 是没有这个名字的项目，先用 view 看有哪些；NOTHING_SAID 是用户这一轮没有新的话可以带；UNKNOWN_VERSION 是没有这一版；NOT_STARTED 是这个项目还没有定过计划，先用 plan；BUSY 是它正在做，等它交回或先停下；OVER_BUDGET 是花到上限了，用 budget 加；BUDGET_TOO_LOW 是新的上限不比已经花的多；NEEDS_OWNER_WORDS 是这件事要用户本人同意，而 said 里的话没有、对不上，或者是在问他以前说的：先用 say 的 ask 把这件事问清楚，他答了再把他那句原话写进 said；NOT_DONE 是还不能说做完了，lines 里写了差什么；UNKNOWN_LINE 是没有这一件事、WHICH_LINE 是同时有几件事没写清是哪件，照 lines 里的 title 写 line 再调用；NEEDS_GITHUB 是这个项目没放在 GitHub，不能同时做几件事，用 change；NOT_ACCEPTED 是还没验收过或没有在等合并，用 view 看它到哪了；UNCOMMITTED 是那台电脑里有还没提交的改动，先用 change 叫它提交；REPOSITORY_CHOSEN 是这个项目的代码已经定了放哪，不能换，去掉 repository 再调用；REPOSITORY_NAME_TAKEN 是用户的 GitHub 里已经有这个名字的仓库，换一个新名字，或者他要改的就是那个仓库时写全“用户名/仓库名”；REPOSITORY_NOT_ALLOWED 是还没有让 Himawari 碰这个仓库，把 open 里的链接发给用户，请他在那一页勾上这个仓库，勾好再调用；GITHUB_NOT_CONNECTED 是还没有接好 GitHub，repository 写 none 可以先在本地做；GITHUB_UNAVAILABLE 是 GitHub 暂时连不上，过一会儿再试；其他的是那台电脑暂时用不了，过一会儿再试。
+
+== tools.run-project ==
+用途：统筹用的 project_manage 工具描述：定计划、派活、改、停、合并、花费、看记录和代码、对用户说话
+位置：tools　输出：free-text
+----
+管这个项目。action 选一个：
+plan：定下要做成什么并马上开工；已经做过的项目要换一份新目标、新清单也用它。title 是这次的短名字，20 字以内，写用户看得懂的结果；goal 写要做成什么；background 写为什么、给谁用；done_when 写怎样算做完，每条一句话，写用户打开就能看到或试出来的结果，也要写到容易出错的情况，不写“代码整洁”这类看不出来的；avoid 写不要做什么；repository 写代码放哪：默认写一个新仓库的短名字（英文、数字、连字符），会在用户的 GitHub 里新建一个私有仓库；用户说了要改他已有的仓库，写“用户名/仓库名”；用户说不放 GitHub 才写 none，选定以后不能换；budget 一般不填，用户说过这个项目花多少才填。用户一次要的是几件互不相干的事，第一件写进 goal，其余每件写进 also（title、text、done_when），几件同时做；哪件要用到另一件的结果，就在 after 写那一件的 title；一件事的几个步骤不拆开。用户的原话由程序附给做的那件，你写的是你的理解，不用抄。
+add：再派一件和现在在做的不相干的事，写 title、text、done_when，要用到哪件的结果就写 after；放在 GitHub 的项目才能用。
+drop：去掉一件还没开始的，line 写它的 title。
+change：对已有的一件说话：改一处、补要求、问它一句、停下来的接着做。text 写要改什么；要改东西就在 done_when 写这次怎样算做完，并写 title；只是问它或叫它接着做，不填这两项。同时有几件时用 line 写是哪一件的 title。
+stop：停下；line 写哪一件，不写就全停。
+merge：合并一件在等用户点头的，line 写是哪一件，said 写用户同意的那句原话。
+auto_merge：检查和验收全过就自动合，on 写 true 或 false；打开要写 said。
+restore：退回到 version 那一版，后来做的不会丢。
+budget：改这个项目最多花多少，budget 写新的总上限（美元）；在用户定的数以内直接改，超过的要写 said。用户说的是以后每个项目都这样，再写 every_project 为 true。
+view：看整个项目的记录。
+code：只看代码，不改；path 写哪个文件或文件夹，不写就是最外层，line 写哪一件的。
+say：主动对用户说一句，放进主对话。kind 选一个：ask 是没有他定就走不下去的，会响；usable 是有一版能打开用了；done 是整个项目做完了，程序核对过才放行，会响；stopped 是停下了、要他知道，会响。text 写要说的话。问的是钱，把数写进 budget（以后每个项目都这样的加 every_project）；问的是动他已有的仓库，把仓库写进 repository。用户刚说了话的这一轮不用 say，直接答他。
+said 只能写用户自己说过的一句原话，一字不差，程序会去核对；是问了以后他才说的才算数。没有就先用 say 的 ask 问。

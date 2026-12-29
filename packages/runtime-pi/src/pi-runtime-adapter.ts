@@ -2362,6 +2362,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       toolsStarted: new Set(),
     };
     let finalAssistant: AssistantMessage | undefined;
+    let closingWords: string | undefined;
     const shown: ShownAnswer = { request, account: new RunAccount(), writing: undefined };
     this.#shownAnswers.set(request.runId, shown);
     let suspended:
@@ -3353,6 +3354,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                 throw new Error("RUNTIME_TOOL_EXECUTION_STOPPED");
             },
             mustTellFirst: () => shown.account.mustTellFirst,
+            close: (words) => {
+              closingWords = words;
+            },
             checkpoint: (invocation) =>
               this.#dependencies.continuations
                 ? saveToolCheckpoint(invocation)
@@ -3606,6 +3610,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           if (restored && event.type === "agent_end") settled = true;
           if (event.type === "message_end" && event.message.role === "assistant" && !unshown) {
             finalAssistant = event.message;
+            closingWords = undefined;
           }
           const mapped = await this.mapEvent(
             request,
@@ -3708,6 +3713,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         });
       } else if (!failed && settled) {
         if (
+          closingWords === undefined &&
           finalAssistant &&
           (finalAssistant.content.some((part) => part.type === "toolCall") ||
             (finalAssistant.stopReason !== "stop" && finalAssistant.stopReason !== "toolUse"))
@@ -3725,7 +3731,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           );
           return;
         }
-        const text = joinedWords(shown.account.answered);
+        const text = closingWords ?? joinedWords(shown.account.answered);
         if (!text.trim()) {
           emit(
             request.threadId !== null
@@ -3970,6 +3976,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       settle(toolCallId: string): void;
       assertKnown(toolCallId: string): void;
       mustTellFirst(): boolean;
+      close(words: string): void;
       checkpoint(invocation: RuntimeToolInvocation): Promise<string | undefined>;
       suspend(invocation: RuntimeToolInvocation, approval: RuntimeApprovalWait): Promise<void>;
       pauseForHandover(invocation: RuntimeToolInvocation): Promise<boolean>;
@@ -4184,6 +4191,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         throw new Error("RUNTIME_TOOL_SUSPENDED");
       }
       if (result.outcome === "result_unknown") reconciliation.unknown(invocation, result);
+      if (result.closingWords !== undefined) reconciliation.close(result.closingWords);
       if (result.contentClassification) this.#assertModelVisible(result.contentClassification);
       return {
         content: [
@@ -4208,6 +4216,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           externalActionId: result.externalActionId,
         },
         isError: result.outcome !== "succeeded",
+        ...(result.closingWords === undefined ? {} : { terminate: true }),
       };
     };
     return {

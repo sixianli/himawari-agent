@@ -93,7 +93,10 @@ import { ProductionThreadTasks } from "../../apps/agent-service/src/production-t
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.ts";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.ts";
-import { createFauxModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
+import {
+  createScriptedModelFixture,
+  type ScriptedReply,
+} from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { openEgressAuthority } from "../../packages/runtime-sandbox/src/user-computer/egress-authority.ts";
 import type { EgressTrafficLog } from "../../packages/runtime-sandbox/src/user-computer/egress-traffic.ts";
 import { projectRelay } from "../../packages/runtime-sandbox/src/user-computer/project-relay.ts";
@@ -139,7 +142,7 @@ const signedIn = (subjectId: string) => ({
   authenticatedAt: now(),
   authenticationRef: "session-projects",
 });
-const CHAT_ANSWERS = 40;
+const CHAT_ANSWERS = 200;
 const PROJECT_MODEL = "magpie:project-model";
 const GRANT = { id: "grant-work", displayPath: "/srv/work" } as HostDirectoryGrant;
 export const REAL_KEY = "the-real-model-key";
@@ -187,7 +190,17 @@ export interface ProjectLineBench {
   artifacts(): Promise<readonly ThreadArtifact[]>;
   handedBack(runIds: readonly string[]): Promise<readonly string[]>;
   acceptance(): ProductionAcceptance;
-  talkToMain(): Promise<string>;
+  talkToMain(said?: string): Promise<string>;
+  inMain(
+    said: string,
+    args: Record<string, unknown>,
+  ): Promise<{ readonly value: unknown; readonly closingWords?: string }>;
+  inRun(
+    runId: string,
+    args: Record<string, unknown>,
+  ): Promise<{ readonly value: unknown; readonly closingWords?: string }>;
+  asCoordinator(project: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
+  coordinatorOf(project: string): string | undefined;
   hear(repository: string, signedWith?: string): Promise<number>;
   githubAccess(line: ProjectLine): Promise<GithubAccess | null>;
   ask(type: string, payload: object, ownerId?: string): Promise<Readonly<Record<string, unknown>>>;
@@ -198,6 +211,7 @@ export interface ProjectLineBench {
   query<Row>(sql: string, ...parameters: unknown[]): Row[];
   messageProjects(): Promise<ReadonlyMap<string, readonly string[]>>;
   mainMessages(): Promise<string>;
+  coordinatorMessages(project?: string): Promise<string>;
   text(ref: string): Promise<string>;
   home(threadId: string): string;
   runs(threadId: string): readonly { readonly id: string; readonly status: string }[];
@@ -205,6 +219,8 @@ export interface ProjectLineBench {
   until<T>(what: () => T | undefined | false | Promise<T | undefined | false>): Promise<T>;
   readonly failures: unknown[];
   readonly modelResponses: ModelResponse[];
+  readonly chatSaw: readonly unknown[];
+  board(threadId: string): Promise<string | undefined>;
   close(): Promise<void>;
 }
 
@@ -251,6 +267,7 @@ export async function projectLineBench(
     readonly quietMs?: number;
     readonly modelSilentMs?: number;
     readonly github?: GithubApp;
+    readonly chat?: readonly ScriptedReply[];
   } = {},
 ): Promise<ProjectLineBench> {
   const root = await mkdtemp(path.join(tmpdir(), "project-lines-"));
@@ -424,12 +441,10 @@ export async function projectLineBench(
     }),
     activeKey: { keyRef: "project-lines-key", kekVersion: "v1", dekVersion: "v1" },
   });
-  const chat = await createFauxModelFixture(
-    "好",
-    undefined,
-    [],
-    Array.from({ length: CHAT_ANSWERS }, () => "好"),
-  );
+  const chat = await createScriptedModelFixture([
+    ...(options.chat ?? []),
+    ...Array.from({ length: CHAT_ANSWERS }, () => ({ text: "好" })),
+  ]);
   const price = options.price ?? 1;
   const flatPrice = (each: number) => ({
     input: each,
@@ -559,6 +574,7 @@ export async function projectLineBench(
       acceptance,
       repository: projectFiles,
       ledger: repository.actionLedger(),
+      messenger: { commands, push: repository.webPush() },
       payloads,
       protector,
       clock,
@@ -606,6 +622,7 @@ export async function projectLineBench(
       toolActions,
       subthreads,
       online: onlineWork,
+      projects: work,
       workspaceFiles: browserFiles,
       outboundContent: outboundContentGate({
         answer: (request) => {
@@ -681,16 +698,23 @@ export async function projectLineBench(
       modelRegistry: [chat.descriptor, projectDescriptor],
       protector,
       memory: adapters.memory,
-      tools: {
-        listAuthorized: async () => [],
-        preflight: async () => ({
-          allowed: true,
-          permissionDecisionRef: "test-policy",
-          reasonCode: "test",
-        }),
-        execute: async () => ({ content: [] }) as never,
-        subscribeSteer: (runId, listener) => steering.subscribe(runId, listener),
-      },
+      tools: options.chat
+        ? {
+            listAuthorized: (runId) => tools.listAuthorized(runId),
+            preflight: (invocation) => tools.preflight(invocation),
+            execute: (invocation, given) => tools.execute(invocation, given),
+            subscribeSteer: (runId, listener) => steering.subscribe(runId, listener),
+          }
+        : {
+            listAuthorized: async () => [],
+            preflight: async () => ({
+              allowed: true,
+              permissionDecisionRef: "test-policy",
+              reasonCode: "test",
+            }),
+            execute: async () => ({ content: [] }) as never,
+            subscribeSteer: (runId, listener) => steering.subscribe(runId, listener),
+          },
       policy: async (source) => ({
         modelRef: (await subthreads.isProjectLine(source.threadId ?? ""))
           ? PROJECT_MODEL
@@ -851,7 +875,7 @@ export async function projectLineBench(
   let calls = 0;
   const approvals: ProjectApproval[] = [];
 
-  const ownerRun = async () => {
+  const ownerRun = async (said = "用户的私房话") => {
     calls += 1;
     const ref = `owner:${calls}`;
     const main = await live.mainThread.ensure();
@@ -861,7 +885,7 @@ export async function projectLineBench(
         ref,
         contentType: "text/plain",
         dataClassification: "private",
-        plaintext: new TextEncoder().encode("主人的私房话"),
+        plaintext: new TextEncoder().encode(said),
         createdAt: now(),
       }),
     );
@@ -889,23 +913,61 @@ export async function projectLineBench(
       arguments: args,
       dataClassification: "private",
     } as never)) as { value: Record<string, unknown> };
-  const manage = async (args: Record<string, unknown>) =>
-    (
-      (await live.work.run(
-        {
-          runId: createRunId(await ownerRun()),
-          toolCallId: `call-${calls}`,
-          capabilityRef: PROJECT_CAPABILITY_REF,
-          arguments: args,
-          dataClassification: "private",
-        } as never,
-        {
-          authorize: async (approval) => {
-            if (approval) approvals.push(approval);
-          },
+  const useProjects = async (runId: string, args: Record<string, unknown>) => {
+    calls += 1;
+    return live.work.run(
+      {
+        runId: createRunId(runId),
+        toolCallId: `call-${calls}`,
+        capabilityRef: PROJECT_CAPABILITY_REF,
+        arguments: args,
+        dataClassification: "private",
+      } as never,
+      {
+        authorize: async (approval) => {
+          if (approval) approvals.push(approval);
         },
-      )) as { value: Record<string, unknown> }
-    ).value;
+      },
+    );
+  };
+  const inMain = async (said: string, args: Record<string, unknown>) =>
+    useProjects(await ownerRun(said), args);
+  const coordinatorOf = (project: string) =>
+    query<{ thread_id: string }>(
+      `SELECT c.thread_id FROM project_coordinators c JOIN projects p ON p.id = c.project_id
+       WHERE p.name = ?`,
+      project,
+    )[0]?.thread_id;
+  const asCoordinator = async (project: string, args: Record<string, unknown>) => {
+    const run = await bench.until(
+      () =>
+        query<{ id: string }>(
+          "SELECT id FROM runs WHERE thread_id = ? ORDER BY created_at DESC, id LIMIT 1",
+          coordinatorOf(project),
+        )[0],
+    );
+    return (await useProjects(run.id, args)).value as Record<string, unknown>;
+  };
+  const manage = async ({ said, ...args }: Record<string, unknown>) => {
+    const { action, project, ...rest } = args;
+    if (action === "view" || typeof project !== "string")
+      return (await inMain("做到哪了", args)).value as Record<string, unknown>;
+    const agreeing =
+      (typeof said === "string" ? said : undefined) ??
+      [
+        "同意",
+        ...(rest["repository"] === undefined ? [] : [`代码放 ${rest["repository"]}`]),
+        ...(rest["budget"] === undefined ? [] : [`最多花 ${rest["budget"]} 美元`]),
+      ].join("，");
+    const says = ["start", "merge", "auto_merge", "budget"].includes(action as string);
+    if (says || coordinatorOf(project) === undefined)
+      await inMain(agreeing, { action: action === "start" ? "start" : "tell", project });
+    return asCoordinator(project, {
+      action: action === "start" ? "plan" : action,
+      ...rest,
+      ...(says ? { said: agreeing } : {}),
+    });
+  };
   const heldRun = async () => {
     letChatAnswer();
     chatMayAnswer = new Promise((resolve) => {
@@ -963,16 +1025,30 @@ export async function projectLineBench(
       : "";
   };
 
+  const messagesIn = async (threadId: string) => {
+    const rows = query<{ content_ref: string }>(
+      "SELECT content_ref FROM thread_messages WHERE thread_id = ? ORDER BY sequence",
+      threadId,
+    );
+    return (await Promise.all(rows.map((row) => text(row.content_ref)))).join("\n");
+  };
+
   const bench: ProjectLineBench = {
     asked,
     checks,
     failures,
     modelResponses,
+    chatSaw: chat.observed,
+    board: (threadId) => live.work.board(threadId),
     answer: () => ({ text: "做好了" }),
     check: checker({ look: "ls" }),
     answeredBy: null,
     approvals,
     manage,
+    inMain,
+    inRun: useProjects,
+    asCoordinator,
+    coordinatorOf,
     onlineCall,
     use,
     online,
@@ -1101,11 +1177,20 @@ export async function projectLineBench(
         text: said,
         ...(doneWhen === undefined ? {} : { title: "改一处", done_when: doneWhen }),
       }),
-    talkToMain: ownerRun,
+    talkToMain: (said) => ownerRun(said),
     hear: (repository, signedWith) => live.hear(repository, signedWith),
     githubAccess: (line) =>
       githubAccessOf(live.github as ProjectGithub)(line, new AbortController().signal),
-    stop: (threadId) => call("subthread_stop", { subthread: threadId, reason: "不要了" }),
+    stop: async (threadId) => {
+      const project = query<{ name: string }>(
+        `SELECT p.name FROM project_lines l JOIN projects p ON p.id = l.project_id
+         JOIN project_coordinators c ON c.project_id = p.id WHERE l.thread_id = ?`,
+        threadId,
+      )[0]?.name;
+      return project === undefined
+        ? call("subthread_stop", { subthread: threadId, reason: "不要了" })
+        : asCoordinator(project, { action: "stop", line: threadId });
+    },
     restart: async (kind) => {
       await live.stop(kind);
       instances += 1;
@@ -1122,14 +1207,8 @@ export async function projectLineBench(
         messages: messages as never,
       });
     },
-    mainMessages: async () => {
-      const main = await live.mainThread.ensure();
-      const rows = query<{ content_ref: string }>(
-        "SELECT content_ref FROM thread_messages WHERE thread_id = ? ORDER BY sequence",
-        main,
-      );
-      return (await Promise.all(rows.map((row) => text(row.content_ref)))).join("\n");
-    },
+    mainMessages: async () => messagesIn(await live.mainThread.ensure()),
+    coordinatorMessages: async (project = "记账网页") => messagesIn(coordinatorOf(project) ?? ""),
     home,
     git: async (threadId, ...args) =>
       (
@@ -1142,10 +1221,10 @@ export async function projectLineBench(
       ),
     mainRuns: () =>
       query<{ status: string }>(
-        "SELECT status FROM runs WHERE thread_id NOT IN (SELECT thread_id FROM project_lines)",
+        "SELECT status FROM runs WHERE thread_id NOT IN (SELECT thread_id FROM project_lines UNION SELECT thread_id FROM project_coordinators)",
       ),
     until: async (what) => {
-      const limit = Date.now() + 75_000;
+      const limit = Date.now() + (Number(process.env["BENCH_LIMIT"]) || 75_000);
       for (;;) {
         const value = await what();
         if (value) return value;

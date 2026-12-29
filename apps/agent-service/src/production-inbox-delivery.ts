@@ -64,6 +64,7 @@ import {
 import { REVIEW_EVENT_KIND } from "./production-reviews.js";
 import {
   MAIN_NOTE_EVENT_KIND,
+  PROJECT_WORDS_EVENT_KIND,
   type ProductionSubthreads,
   SUBTHREAD_CONTINUE_EVENT_KIND,
   SUBTHREAD_EVENT_KIND,
@@ -301,6 +302,11 @@ function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
 
 const inTheWay = (run: { readonly status: string; readonly setAside: boolean }): boolean =>
   !TERMINAL.has(run.status) && !run.setAside;
+
+const TOLD_BY_OWNER: ReadonlySet<string> = new Set([
+  MAIN_NOTE_EVENT_KIND,
+  PROJECT_WORDS_EVENT_KIND,
+]);
 
 const projectLineMessage = (events: readonly InboxDeliveryEvent[]): string =>
   events.map(({ summary }) => summary).join("\n\n");
@@ -599,7 +605,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
           projectLine
             ? projectLineMessage(events)
             : (this.#options.subthreads?.subthreadMessage(subthreadEvents(events)) ?? ""),
-          events.every(({ entry }) => entry.sourceKind === MAIN_NOTE_EVENT_KIND),
+          events.every(({ entry }) => TOLD_BY_OWNER.has(entry.sourceKind)),
         );
     if (!heard) return { status: "yield" };
     await this.#markOutside(runId, events);
