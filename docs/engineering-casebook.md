@@ -125,6 +125,7 @@ verified_at: ""
   96. [服务器停顿半分钟，正在办的事就被自己停掉：过期不等于丢了](#case-expired-is-not-lost)
   97. [接手云端浏览器后，网页一忙就完全滑不动：真手机能滑，我们的不能](#case-busy-page-scroll)
   98. [断线后重连还要等一分钟：系统把重连放回了那条死掉的连接](#case-dead-connection-reuse)
+  99. [从 LINE 里找 Agent：平台只给一分钟免费回复，还分不清话是不是主人说的](#case-line-entry)
 - [小案例速查](#small-cases)
 - [业界资料的核对情况](#source-status)
 - [新增案例模板](#case-template)
@@ -156,7 +157,7 @@ verified_at: ""
 | Agent 交互体验：把执行过程如实展示给用户 | [标志“长出来”](#case-sunflower-growth-mark)、[发送后先上屏](#case-optimistic-send)、[22 条界面意见：只给主人需要的信息](#case-ui-batch-1028)、[运行中却显示“已完成”](#case-narration-status)、[记忆管理页重设计](#case-memory-page)、[用到的记忆不在步骤里](#case-memory-steps)、[每一步的时间要准](#case-process-timeline)、[回答下方一行和附件](#case-answer-line-attachments)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[文件和后台命令的“更多”栏](#case-more-panel)、[筛选按钮上的数字要真](#case-filter-counts)、[回答整段像粗体](#case-answer-weight)、[手机输入框整页放大](#case-phone-input-zoom)、[真浏览器检查先找低级错误](#case-ui-batch-1029)、[“相关记忆”其实不相关](#case-memory-relevance-threshold)、[记忆变化画成两条线](#case-memory-history)、[档案改成“每次对话都带上”开关](#case-carried-memories)、[Word、Excel、PDF 直接预览](#case-file-preview)、[审批弹两次、批准后卡住](#case-approval-stall)、[写文件时思考 44 秒一动不动](#case-silent-file-writing)、[结果早就出了，30 分钟后才推送失败](#case-unknown-result-late-settle)、[回答写完才整块出现](#case-streaming-answers) |
 | 用 AI 编码代理做工程、管理多代理协作 | [管住 AI 编码代理](#case-agent-governance)、[快速交付模式](#case-fast-mode)、[按参数生成操作包](#case-packet-generator)、[每个事故落一道自动检查](#case-incident-gates)、[CI 关掉后 main 红了 17 小时](#case-red-main-without-ci)、[云端线程读到哪些规则和技能](#case-cloud-thread-loading)、[AI 代码复核降本](#case-cheaper-code-review) |
 | 多用户 / 多租户隔离和登录方式选择 | [多用户隔离](#case-multi-user)、[改登录方式停服](#case-login-switch-outage)、[验证码后自动进入](#case-silent-access-entry) |
-| 多端接入、主动推送和语音入口 | [要不要做 iOS App](#case-mobile-client)、[推送只留一条路](#case-web-push-only)、[推送反馈记录](#case-push-feedback)、[iPhone 安全区和灰色横条](#case-ios-safe-area-scrollbar)、[主动看邮件不乱打扰](#case-proactive-gmail)、[设置各端同步：版本号防旧设备覆盖](#case-settings-everywhere)、[通知设置点了没反应](#case-push-ready-hang) |
+| 多端接入、主动推送和语音入口 | [从 LINE 里找 Agent](#case-line-entry)、[要不要做 iOS App](#case-mobile-client)、[推送只留一条路](#case-web-push-only)、[推送反馈记录](#case-push-feedback)、[iPhone 安全区和灰色横条](#case-ios-safe-area-scrollbar)、[主动看邮件不乱打扰](#case-proactive-gmail)、[设置各端同步：版本号防旧设备覆盖](#case-settings-everywhere)、[通知设置点了没反应](#case-push-ready-hang) |
 | 系统提示设计、Agent 身份和行为约束、提示注入边界 | [Himawari 身份系统提示](#case-identity-prompt)、[产品愿景定为顶层文档](#case-product-vision) |
 | 产品判断：定位、差异化和用评测证明产品价值 | [产品愿景定为顶层文档](#case-product-vision)、[真模型跑 Jarvis Test](#case-jarvis-test-evals)、[推送反馈记录](#case-push-feedback)、[多用户隔离](#case-multi-user)、[要不要做 iOS App](#case-mobile-client)、[主动看邮件不乱打扰](#case-proactive-gmail)、[记忆要不要改成主模型自己存](#case-memory-capture-eval)、[用真实记忆每周评测](#case-real-memory-eval)、[用公开基准给记忆打分](#case-public-memory-benchmarks) |
 
@@ -6211,6 +6212,58 @@ App 所有请求共用系统的 `URLSession.shared`（苹果网络组件的公�
 
 **面试 30 秒版**
 App 一周报了 38 次“连不上服务器”，但域名解析、加密握手、服务器错误都是零。根因是 App 发现连接断了去重连，系统却把请求放回那条死掉的 HTTP/2 连接，最长等一分钟。我让每轮连接有自己的会话，一判定断线就整轮换掉。同样的断线，重连从 18 到 61 秒降到 0.03 秒。我在 Linux 上的第一次复现结论不完整，是用苹果系统和线上同样的协议重做实验才确认的。
+
+[返回目录](#contents)
+
+<a id="case-line-entry"></a>
+
+## 案例 99：从 LINE 里找 Agent：平台只给一分钟免费回复，还分不清话是不是主人说的
+
+**背景与现象**
+很多事发生在聊天软件里：别人约饭、发来文件。用户要截屏或复制，再切到 App 才能交给 Himawari。用户最常用微信和 LINE，要求在那里直接找它。
+
+**根因**
+难点不在收发消息，在平台的三条限制和 Agent 的做法合不上，都是读官方文档查清的：
+
+- LINE 的免费回复凭证要在收到消息一分钟内用，只能用一次；Agent 办一件事常常超过一分钟。之后主动发要占每月 200 条的免费额度。
+- LINE 的接口没有“这是转发的”标记，程序分不清一句话是用户自己打的，还是转发的别人的话。别人的话里可能藏着指令。
+- LINE 的语音只给声音文件，没有文字。
+
+**我们的方案**
+
+- 共用一层接入，每家聊天软件只写一个适配器（把那家的接口翻译成统一样子的一小块代码）。收到先验签名、存下、马上回 200，再慢慢处理，服务重启不丢。
+- 消息进唯一的主对话，在哪问就回哪。快到一分钟还没答完，先用免费回复说还在做，做完再主动发；额度用完改走 App 推送。
+- 从 LINE 来的每一轮都按“里面可能有别人的话”处理。花钱、外发、删除只能在 App 里点头，在 LINE 里回“同意”不算数。
+- 语音在自己的服务器上用开源模型 SenseVoice 转成文字。每段另开一个程序，转完就退，不长期占内存。
+
+**方案讨论与备选**
+
+- 在 LINE 里也能点头：少切一次 App，但分不清是不是本人说的，放弃。
+- 每家聊天软件各开一个对话：两边互相不知道说过什么，放弃。
+- 进群里被 @：全群的话都会送到服务器，而且 LINE 自己的 AI 已经能做，放弃。
+- 微信走逆向协议：可能封号，放弃。官方入口 ClawBot 在用户的微信里没有，所以微信先不做，也不留半成品代码。
+
+**业界主流做法**
+
+- ✅ [LINE《Receive messages (webhook)》](https://developers.line.biz/en/docs/messaging-api/receiving-messages/)：“We recommend that you process webhook events asynchronously.”；“To detect duplicates, use webhookEventId in the webhook event object.”
+- 📎 [LINE Messaging API 参考](https://developers.line.biz/en/reference/messaging-api/)：回复凭证“must be used within one minute”，写 ADR 0388 时打开过。
+- ✅ [Manus 接 Telegram 的说明](https://manus.im/blog/manus-agents-telegram)：“only has access to the messages you send directly to it in your private chat”，同样只做一对一。
+
+**对比与取舍**
+验签名、先回再处理、去重和 LINE 的建议一样，一对一和 Manus 一样。不同的是点头只留在 App：多切一次，换来别人的话办不成花钱和外发的事。代价还有一个：聊天内容会经过 LINE 的服务器。
+
+**结果数据**
+
+- 生产 ARM 机转语音（[运行 51617362270](https://github.com/sixianli/himawari-agent/actions/runs/51617362270)，公开样音）：每条固定约 2.6 秒，每 10 秒录音再加约 0.6 秒，内存最高 579 MB，不花钱。用户的口音和嘈杂环境未测量。
+- 长录音切成 15 到 25 秒一段时，几种语言混着说会丢大半内容；改成 2 到 8 秒一段后，45 秒的混合录音各句都在（提交 9dd8436745）。
+- 从外面发一条没有 LINE 签名的请求，生产回 403。
+- 真机收发和实际使用条数未测量：截至 2026-12-30，用户还没有开通自己的 LINE 官方账号。
+
+**相关 ADR/PR**
+[ADR 0388](adr/0388-ask-himawari-one-to-one-from-wechat-and-line.md)、[PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)、[PR 1790](https://github.com/sixianli/himawari-agent/pull/1790)、事故 [I-261224-728s](incidents/I-261224-728s.md)。
+
+**面试 30 秒版**
+我把个人 Agent 接进了 LINE。难点是平台只给一分钟免费回复，也不标明哪句是转发的。我让它快到一分钟先说还在做，做完再发，额度用完改走 App 推送；从 LINE 来的话一律当作可能有外来内容，敏感操作只在 App 里点头。语音在自己的服务器上转文字，10 秒录音约 3 秒，不花钱。功能已上线，真机使用数据还没有。
 
 [返回目录](#contents)
 
