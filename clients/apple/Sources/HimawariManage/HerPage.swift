@@ -392,7 +392,6 @@ public struct HerPage: View {
         MainWork.shared.note("her-view")
         return NavigationStack(path: $path) {
             StableContent(key: rootKey) { rootPage }
-            .equatable()
             .refreshable { await load() }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -403,7 +402,6 @@ public struct HerPage: View {
             .pausesAvatarWhileScrolling()
             .navigationDestination(for: Page.self) { page in
                 StableContent(key: pageKey(page)) { destination(page) }
-                    .equatable()
                     .measuresScrollHitches(page.screen)
             }
         }

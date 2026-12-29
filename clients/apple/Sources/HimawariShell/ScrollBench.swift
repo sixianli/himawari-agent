@@ -14,6 +14,7 @@ enum ScrollBench {
     static let speed: CGFloat = 2400
     static let settleSeconds = 3.0
     static let settleChecks = 15
+    static let quietChecks = 3
 
     static let sheetMemories = 120
     static let sheetModels = 40
@@ -219,7 +220,6 @@ private struct SheetScrollBench: View {
             StableContent(key: page) {
                 sheet.presentationDetents([.large])
             }
-            .equatable()
         }
         .task {
             try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
@@ -261,9 +261,11 @@ private struct SheetScrollBench: View {
 
     private func settle(since before: Int) async {
         var seen = before
+        var quiet = 0
         for _ in 0 ..< ScrollBench.settleChecks {
             let now = PageBuilds.total
-            if now == seen, now > before || page == .list { return }
+            quiet = now == seen ? quiet + 1 : 0
+            if quiet >= ScrollBench.quietChecks, now > before || page == .list { return }
             seen = now
             try? await Task.sleep(for: .seconds(1))
         }
@@ -535,6 +537,10 @@ final class ScrollDriver: NSObject {
             if offset.y <= top {
                 report.reachedTop = true
                 goingUp = false
+                if inSheet {
+                    CoveringScroll.shared.ended(ScrollBench.argument)
+                    CoveringScroll.shared.began(ScrollBench.argument)
+                }
             }
         } else {
             offset.y = min(bottom, offset.y + step)
