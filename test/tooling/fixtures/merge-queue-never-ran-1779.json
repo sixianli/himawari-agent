@@ -1,0 +1,404 @@
+{
+  "head": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+  "check_runs": [
+    {
+      "id": 162550704237,
+      "name": "static",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:37Z",
+      "completed_at": "2026-12-29T14:13:28Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715291/job/162550704237",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715291/job/162550704237",
+      "check_suite": {
+        "id": 142078348227
+      }
+    },
+    {
+      "id": 162550671261,
+      "name": "apple/iphone-accessibility-build",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:34Z",
+      "completed_at": "2026-12-29T14:13:28Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715113/job/162550671261",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715113/job/162550671261",
+      "check_suite": {
+        "id": 142078347795
+      }
+    },
+    {
+      "id": 162550663790,
+      "name": "security",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:34Z",
+      "completed_at": "2026-12-29T14:13:28Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715291/job/162550663790",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715291/job/162550663790",
+      "check_suite": {
+        "id": 142078348227
+      }
+    },
+    {
+      "id": 162550660776,
+      "name": "voice-front/phone",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:33Z",
+      "completed_at": "2026-12-29T14:13:27Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714529/job/162550660776",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714529/job/162550660776",
+      "check_suite": {
+        "id": 142078346248
+      }
+    },
+    {
+      "id": 162550609096,
+      "name": "ci/required",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:28Z",
+      "completed_at": "2026-12-29T14:13:28Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715291/job/162550609096",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715291/job/162550609096",
+      "check_suite": {
+        "id": 142078348227
+      }
+    },
+    {
+      "id": 162550608534,
+      "name": "tooling",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:28Z",
+      "completed_at": "2026-12-29T14:13:28Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715291/job/162550608534",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715291/job/162550608534",
+      "check_suite": {
+        "id": 142078348227
+      }
+    },
+    {
+      "id": 162550608520,
+      "name": "apple/scroll",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:28Z",
+      "completed_at": "2026-12-29T14:13:28Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715113/job/162550608520",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715113/job/162550608520",
+      "check_suite": {
+        "id": 142078347795
+      }
+    },
+    {
+      "id": 162550607692,
+      "name": "deploy-rehearsal/old-to-new",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:28Z",
+      "completed_at": "2026-12-29T14:13:28Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714938/job/162550607692",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714938/job/162550607692",
+      "check_suite": {
+        "id": 142078347338
+      }
+    },
+    {
+      "id": 162550607619,
+      "name": "apple/iphone-accessibility ${{ matrix.shard }}",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:28Z",
+      "completed_at": "2026-12-29T14:13:28Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715113/job/162550607619",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715113/job/162550607619",
+      "check_suite": {
+        "id": 142078347795
+      }
+    },
+    {
+      "id": 162550607424,
+      "name": "build / linux-x64",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:28Z",
+      "completed_at": "2026-12-29T14:13:28Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715291/job/162550607424",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715291/job/162550607424",
+      "check_suite": {
+        "id": 142078348227
+      }
+    },
+    {
+      "id": 162550607187,
+      "name": "tests / ${{ matrix.key }}",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:28Z",
+      "completed_at": "2026-12-29T14:13:28Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715291/job/162550607187",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715291/job/162550607187",
+      "check_suite": {
+        "id": 142078348227
+      }
+    },
+    {
+      "id": 162550607034,
+      "name": "apple/iphone",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:28Z",
+      "completed_at": "2026-12-29T14:13:28Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715113/job/162550607034",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715113/job/162550607034",
+      "check_suite": {
+        "id": 142078347795
+      }
+    },
+    {
+      "id": 162550606671,
+      "name": "deploy-rehearsal/replay",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:28Z",
+      "completed_at": "2026-12-29T14:13:27Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714938/job/162550606671",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714938/job/162550606671",
+      "check_suite": {
+        "id": 142078347338
+      }
+    },
+    {
+      "id": 162550605969,
+      "name": "apple/send-bench",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:28Z",
+      "completed_at": "2026-12-29T14:13:27Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714560/job/162550605969",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714560/job/162550605969",
+      "check_suite": {
+        "id": 142078346354
+      }
+    },
+    {
+      "id": 162550605829,
+      "name": "apple/changes",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:28Z",
+      "completed_at": "2026-12-29T14:13:27Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715113/job/162550605829",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715113/job/162550605829",
+      "check_suite": {
+        "id": 142078347795
+      }
+    },
+    {
+      "id": 162550605608,
+      "name": "deploy-rehearsal/scope",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:28Z",
+      "completed_at": "2026-12-29T14:13:27Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714938/job/162550605608",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714938/job/162550605608",
+      "check_suite": {
+        "id": 142078347338
+      }
+    },
+    {
+      "id": 162550605553,
+      "name": "pr-paperwork",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-12-29T14:13:28Z",
+      "completed_at": "2026-12-29T14:13:27Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715122/job/162550605553",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715122/job/162550605553",
+      "check_suite": {
+        "id": 142078347813
+      }
+    },
+    {
+      "id": 162550603389,
+      "name": "adr-numbers",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-29T14:14:22Z",
+      "completed_at": "2026-12-29T14:14:41Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715122/job/162550603389",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715122/job/162550603389",
+      "check_suite": {
+        "id": 142078347813
+      }
+    },
+    {
+      "id": 162550602495,
+      "name": "docs-drift",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-29T14:16:37Z",
+      "completed_at": "2026-12-29T14:17:01Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714920/job/162550602495",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714920/job/162550602495",
+      "check_suite": {
+        "id": 142078347334
+      }
+    },
+    {
+      "id": 162550601968,
+      "name": "pr-paperwork",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-29T14:15:35Z",
+      "completed_at": "2026-12-29T14:16:05Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714495/job/162550601968",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714495/job/162550601968",
+      "check_suite": {
+        "id": 142078346155
+      }
+    },
+    {
+      "id": 162550601433,
+      "name": "adr-numbers",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-29T14:14:05Z",
+      "completed_at": "2026-12-29T14:14:21Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "details_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714495/job/162550601433",
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714495/job/162550601433",
+      "check_suite": {
+        "id": 142078346155
+      }
+    }
+  ],
+  "statuses": [
+    {
+      "context": "eval-integrity",
+      "state": "success",
+      "target_url": "https://github.com/sixianli/himawari-agent/pull/1779#issuecomment-8188544657"
+    }
+  ],
+  "workflow_runs": [
+    {
+      "id": 52538715122,
+      "name": "PR paperwork",
+      "path": ".github/workflows/pr-paperwork.yml",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-29T14:13:27Z",
+      "run_started_at": "2026-12-29T14:13:27Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "check_suite_id": 142078347813,
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715122"
+    },
+    {
+      "id": 52538714495,
+      "name": "PR paperwork",
+      "path": ".github/workflows/pr-paperwork.yml",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-29T14:13:27Z",
+      "run_started_at": "2026-12-29T14:13:27Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "check_suite_id": 142078346155,
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714495"
+    },
+    {
+      "id": 52538715113,
+      "name": "Apple",
+      "path": ".github/workflows/apple.yml",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-12-29T14:13:27Z",
+      "run_started_at": "2026-12-29T14:13:27Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "check_suite_id": 142078347795,
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715113"
+    },
+    {
+      "id": 52538714529,
+      "name": "Voice front phone words",
+      "path": ".github/workflows/voice-front-phone.yml",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-12-29T14:13:27Z",
+      "run_started_at": "2026-12-29T14:13:27Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "check_suite_id": 142078346248,
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714529"
+    },
+    {
+      "id": 52538715291,
+      "name": "CI",
+      "path": ".github/workflows/ci.yml",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-12-29T14:13:27Z",
+      "run_started_at": "2026-12-29T14:13:27Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "check_suite_id": 142078348227,
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538715291"
+    },
+    {
+      "id": 52538714938,
+      "name": "Deploy rehearsal",
+      "path": ".github/workflows/deploy-rehearsal.yml",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-12-29T14:13:27Z",
+      "run_started_at": "2026-12-29T14:13:27Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "check_suite_id": 142078347338,
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714938"
+    },
+    {
+      "id": 52538714560,
+      "name": "Send bench",
+      "path": ".github/workflows/send-bench.yml",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-12-29T14:13:27Z",
+      "run_started_at": "2026-12-29T14:13:27Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "check_suite_id": 142078346354,
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714560"
+    },
+    {
+      "id": 52538714920,
+      "name": "Docs drift reminder",
+      "path": ".github/workflows/docs-drift.yml",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-29T14:13:27Z",
+      "run_started_at": "2026-12-29T14:13:27Z",
+      "head_sha": "913c2cf9e6ed9e4fcfe5a0fda04f4b1129aa51b9",
+      "check_suite_id": 142078347334,
+      "html_url": "https://github.com/sixianli/himawari-agent/actions/runs/52538714920"
+    }
+  ]
+}
