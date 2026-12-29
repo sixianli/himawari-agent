@@ -122,6 +122,10 @@ enum DemoApp {
         barTitle(app) == title && canTap(row, in: app)
     }
 
+    static func isFingerSized(_ length: CGFloat) -> Bool {
+        (length * 1000).rounded() >= 44 * 1000
+    }
+
     static func scrollUntilOnScreen(_ element: XCUIElement, in app: XCUIApplication, swipes: Int = 10) -> Bool {
         let window = app.windows.firstMatch.frame
         for _ in 0..<(swipes * 3) {

@@ -163,7 +163,6 @@ struct MainShell: View {
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
-            .equatable()
         }
         #if os(iOS)
         .hmCover(isPresented: Binding(get: { listening?.recordingKitOpen ?? false }, set: { listening?.recordingKitOpen = $0 })) {

@@ -39,6 +39,10 @@ struct ChatTranscript: View, Equatable {
     }
 
     var body: some View {
+        HoldsWhileCoveringScrolls { transcript }
+    }
+
+    private var transcript: some View {
         let window = state.window(minRowHeight: minRowHeight)
         let (page, models) = MainWork.shared.measure("chat-rows") {
             let page = store.rowPage(in: threadId, approvals: approvals, captions: call?.captionSpots(in: threadId) ?? [], closedBrowsers: state.closedBrowsers, limit: window.rowLimit)

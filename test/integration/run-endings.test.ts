@@ -526,6 +526,14 @@ describe("[ADR-0400] asking how a run ended", () => {
     expect(proof).toContain("让用户自己去试才知道对不对");
   });
 
+  it("counts ways that all need the owner's yes as waiting for the owner, and only a way that needs nobody as untried", async () => {
+    const { judge, askedWords } = await judging(["needs_user"]);
+    await new RunEndingJudgment(judge).check(request);
+    const ending = askedWords().find((words) => !asksForProof(words));
+    expect(ending).toContain("剩下的办法每一条都要用户先点头或亲手做一步");
+    expect(ending).toContain("还有不用等用户点头、也不用用户动手的办法没试");
+  });
+
   it("sends no raw secret from any of the words", async () => {
     const { judge, askedEndings, askedProofs } = await judging(["delivered"]);
     const secret = "我的银行卡密码是 Qz7mWx42Lp ，记一下";

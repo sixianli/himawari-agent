@@ -122,6 +122,13 @@ public struct HerPage: View {
         case vault(VaultRoute)
         case permission(String)
 
+        var readsOpening: Bool {
+            switch self {
+            case .memory, .devices, .approvals: true
+            default: false
+            }
+        }
+
         var screen: String {
             switch self {
             case .soul: "soul"
@@ -386,7 +393,7 @@ public struct HerPage: View {
     public var body: some View {
         MainWork.shared.note("her-view")
         return NavigationStack(path: $path) {
-            rootPage
+            StableContent(key: rootKey) { rootPage }
             .refreshable { await load() }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -396,7 +403,7 @@ public struct HerPage: View {
             .measuresScrollHitches(root.screen)
             .pausesAvatarWhileScrolling()
             .navigationDestination(for: Page.self) { page in
-                destination(page)
+                StableContent(key: pageKey(page)) { destination(page) }
                     .measuresScrollHitches(page.screen)
             }
         }
@@ -413,6 +420,46 @@ public struct HerPage: View {
         .onChange(of: path.isEmpty) { _, atRoot in
             if atRoot, root == .himawari { Task { vaultCount = await countVault() } }
         }
+    }
+
+    struct Surroundings: Equatable, Sendable {
+        let listening: ObjectIdentifier?
+        let actions: ObjectIdentifier?
+        let senses: ObjectIdentifier?
+        let hasWork: Bool
+        let hasSteps: Bool
+        let opensMessages: Bool
+        let deletesPerception: Bool
+        let vaultSupported: Bool
+        let opening: HerOpening?
+    }
+
+    struct Kept<Shown: Equatable & Sendable>: Equatable, Sendable {
+        let shown: Shown
+        let surroundings: Surroundings
+    }
+
+    private func surroundings(vaultSupported: Bool, opening: HerOpening?) -> Surroundings {
+        Surroundings(
+            listening: listening.map { ObjectIdentifier($0) },
+            actions: actions.map { ObjectIdentifier($0) },
+            senses: senses?.owner,
+            hasWork: work != nil,
+            hasSteps: projectLinks.steps != nil,
+            opensMessages: messageOpener != nil,
+            deletesPerception: perceptionDeletion != nil,
+            vaultSupported: vaultSupported,
+            opening: opening
+        )
+    }
+
+    private var rootKey: Kept<Root> {
+        Kept(shown: root, surroundings: surroundings(vaultSupported: vaultCount != .unsupported, opening: nil))
+    }
+
+    private func pageKey(_ page: Page) -> Kept<Page> {
+        let listsVault = page == .settings && vaultCount != .unsupported
+        return Kept(shown: page, surroundings: surroundings(vaultSupported: listsVault, opening: page.readsOpening ? opening : nil))
     }
 
     @ViewBuilder

@@ -23,7 +23,7 @@
 
 6. 系统提示和工具按对话冻结，只在 ADR 0303 列出的条件下换新一次并留记录；改了提示词文字只对新对话和压缩之后的第一轮生效（[ADR 0321](../../docs/adr/0321-prompt-changes-reach-the-main-thread-and-get-evaluated.md)）。
 7. 开头的工具列表按一代冻结；一代内新加的工具（找工具搜到的、授权句柄带来的）在能追加的接口上只追加在对话末尾（`tool_addition`），在不能追加的接口上并进列表、只增不减，代价按 [ADR 0360](../../docs/adr/0360-the-main-thread-carries-only-the-tools-it-keeps-using-and-loads-the-rest-on-demand.md) 决定 1 算。不能用的工具由执行端拒绝，不从开头列表里删。`device_action`、`perception_read`、`app_action`、`skill` 的定义是固定文字，能做什么由它们的 `describe` 或 `read` 结果告诉模型；加设备动作、接新应用、加技能都不改这些定义，也不另加工具。要改这个取舍先出方案。
-8. 同一对话中途不换模型、推理强度、`tool_choice`，也不改变提示里有没有图片。
+8. 同一对话中途不换模型、推理强度、`tool_choice`，也不改变提示里有没有图片。例外只有一处：想满上限收住以后，同一轮里再问的那一次关掉思考（[ADR 0426](../../docs/adr/0426-answer-in-time-when-thinking-runs-long.md) 决定 4）。换路时另一版收到的是逐字相同的请求，不算换。
 9. 同一对话的请求送到同一个服务方。
 
 <a id="deterministic"></a>
