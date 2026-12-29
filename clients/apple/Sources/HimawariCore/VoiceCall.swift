@@ -23,6 +23,7 @@ public enum VoiceCallEnd: String, Sendable, Equatable {
     case owner
     case quiet
     case phoneGone = "phone_gone"
+    case microphone
     case elsewhere
     case credit
     case failed

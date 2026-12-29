@@ -288,12 +288,13 @@ export class VoiceCall {
       await this.#keepLastWords(unfinished, throughMs);
     });
     const goodbye = () => this.#options.phone.send({ type: "ended", reason });
-    if (reason !== "owner") goodbye();
+    const hungUp = reason === "owner" || reason === "microphone";
+    if (!hungUp) goodbye();
     this.#options.onEnded?.(reason);
     const endedMs = this.#sinceStart();
     void lastHeard.then(() => this.#options.onReport?.(this.#report(reason, endedMs)));
     void this.#everythingKept().then(() => {
-      if (reason === "owner") goodbye();
+      if (hungUp) goodbye();
       this.#finished.resolve(reason);
     });
   }
