@@ -18,6 +18,7 @@ import {
   emptyState,
   failedLabel,
   holdLabel,
+  neverRanMarker,
   nudgeMarker,
   processQueue,
   queueLabel,
@@ -254,6 +255,17 @@ class FakeGithub {
     git(this.scratch, ["push", "--quiet", "origin", "HEAD:main"]);
     pr.state = "closed";
     return { merged: true };
+  }
+  async updateBranch(number, head) {
+    this.calls.push(["updateBranch", number, head]);
+    if (this.updateRefused) return { updated: false, message: this.updateRefused };
+    git(this.scratch, ["fetch", "--quiet", "origin", "main"]);
+    git(this.scratch, ["checkout", "--quiet", "-B", "update-work", head]);
+    git(this.scratch, ["merge", "--quiet", "--no-ff", "-m", "update", "origin/main"]);
+    const sha = git(this.scratch, ["rev-parse", "HEAD"]);
+    git(this.scratch, ["push", "--quiet", "origin", `${sha}:refs/pull/${number}/head`]);
+    this.prs.get(number).head.sha = sha;
+    return { updated: true, message: "" };
   }
   async refusalEvidence(number, head) {
     this.calls.push(["refusalEvidence", number, head]);
@@ -843,6 +855,140 @@ describe("合并队列 [ADR-0268]", () => {
     expect(commentsFor(env.fake, 2)).toEqual([]);
     await step(env);
     expect(commentsFor(env.fake, 1)).toHaveLength(1);
+  });
+
+  describe("[I-261230-oetz] 必需检查在最新提交上从没跑过", () => {
+    const real = JSON.parse(
+      readFileSync(
+        path.join(repositoryRoot, "test/tooling/fixtures/merge-queue-never-ran-1779.json"),
+        "utf8",
+      ),
+    );
+    const githubWith = (data) =>
+      createGithub({
+        token: "t",
+        repository,
+        sleep: async () => {},
+        request: async (url) =>
+          new Response(
+            JSON.stringify(
+              url.includes("/check-runs")
+                ? { check_runs: data.check_runs }
+                : url.includes("/actions/runs")
+                  ? { workflow_runs: data.workflow_runs }
+                  : { statuses: data.statuses },
+            ),
+          ),
+      });
+    const statesOf = (data) => githubWith(data).requiredStates(data.head);
+    const waitingPr = async ({ data = real, minutes = 16, mainMoved = true } = {}) => {
+      const env = setup();
+      const head = env.fake.addPr(1779, { "c.txt": "c\n" });
+      if (mainMoved) {
+        git(env.scratch, ["checkout", "--quiet", "-B", "m", "origin/main"]);
+        write(env.scratch, { "z.txt": "z\n" });
+        git(env.scratch, ["add", "-A"]);
+        git(env.scratch, ["commit", "--quiet", "-m", "main moves"]);
+        git(env.scratch, ["push", "--quiet", "origin", "HEAD:main"]);
+      }
+      const now = Date.parse("2026-12-29T15:00:00Z");
+      env.fake.prs.get(1779).updated_at = new Date(now - minutes * 60_000).toISOString();
+      env.fake.requiredStates = () => statesOf(data);
+      env.fake.neverRan = (_, waiting) => githubWith(data).neverRan(data.head, waiting);
+      return { ...env, head, now: () => now };
+    };
+    const updates = (env) => env.fake.calls.filter(([name]) => name === "updateBranch");
+
+    it("PR 1779 的真实记录：CI 整轮按草稿跳过，队列白等 6 小时；现在合进最新 main 换一个提交，并在 PR 上说清楚", async () => {
+      const waiting = (await statesOf(real)).filter((entry) => entry.state !== "success");
+      expect(waiting.map((entry) => entry.name)).toContain("ci/required");
+      expect(await githubWith(real).neverRan(real.head, waiting)).toEqual(
+        waiting.map((entry) => entry.name),
+      );
+      const env = await waitingPr();
+      await step(env, { now: env.now });
+      expect(updates(env)).toEqual([["updateBranch", 1779, env.head]]);
+      const [said, ...more] = commentsFor(env.fake, 1779);
+      expect(more).toEqual([]);
+      expect(said).toContain(neverRanMarker(env.head));
+      expect(said).toContain("ci/required");
+      expect(said).toContain("不用做什么");
+      expect(env.fake.prs.get(1779).labels.map((label) => label.name)).toEqual([queueLabel]);
+    });
+
+    it("换过一次提交还是没跑：不再一直换，只说一次要人处理", async () => {
+      const env = await waitingPr();
+      await step(env, { now: env.now });
+      await step(env, { now: env.now });
+      await step(env, { now: env.now });
+      expect(updates(env)).toHaveLength(1);
+      const said = commentsFor(env.fake, 1779);
+      expect(said).toHaveLength(2);
+      expect(said[1]).toContain("要有人处理");
+    });
+
+    it("GitHub 不肯更新分支时在 PR 上说清楚，每个提交只说一次", async () => {
+      const env = await waitingPr();
+      env.fake.updateRefused = "There are no new commits on the base branch.";
+      await step(env, { now: env.now });
+      await step(env, { now: env.now });
+      const said = commentsFor(env.fake, 1779);
+      expect(said).toHaveLength(1);
+      expect(said[0]).toContain("There are no new commits on the base branch.");
+      expect(said[0]).toContain("要有人处理");
+    });
+
+    it("反向：刚推送不久、真正的一轮正在跑或在排队，都不动分支也不留言", async () => {
+      const fresh = await waitingPr({ minutes: 5 });
+      await step(fresh, { now: fresh.now });
+      const running = {
+        ...real,
+        workflow_runs: [
+          ...real.workflow_runs,
+          ...requiredContexts
+            .filter(({ workflow }) => workflow)
+            .map(({ workflow }, index) => ({
+              id: 60_000_000_000 + index,
+              path: `.github/workflows/${workflow}`,
+              status: index === 0 ? "in_progress" : "queued",
+              conclusion: null,
+              head_sha: real.head,
+            })),
+        ],
+      };
+      const busy = await waitingPr({ data: running, minutes: 300 });
+      await step(busy, { now: busy.now });
+      for (const env of [fresh, busy]) {
+        expect(updates(env)).toEqual([]);
+        expect(commentsFor(env.fake, 1779)).toEqual([]);
+      }
+    });
+
+    it("GitHub 接口：更新分支只认这个提交，被拒时带回原话", async () => {
+      const asked = [];
+      const github = (status, body) =>
+        createGithub({
+          token: "t",
+          repository,
+          sleep: async () => {},
+          request: async (url, options) => {
+            asked.push([options.method, url, JSON.parse(options.body)]);
+            return new Response(JSON.stringify(body), { status });
+          },
+        });
+      expect(await github(202, { message: "Updating" }).updateBranch(7, "a")).toMatchObject({
+        updated: true,
+      });
+      expect(await github(422, { message: "no" }).updateBranch(7, "a")).toEqual({
+        updated: false,
+        message: "no",
+      });
+      expect(asked[0]).toEqual([
+        "PUT",
+        `https://api.github.com/repos/${repository}/pulls/7/update-branch`,
+        { expected_head_sha: "a" },
+      ]);
+    });
   });
 
   it("[I-261222-yuqu] 提醒评论不含会触发评测保护的口令：12-21 队列一次发 12 条提醒，每条都多排了一个 eval-integrity 作业", async () => {
