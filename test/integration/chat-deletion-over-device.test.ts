@@ -44,6 +44,24 @@ function gatewayBody(input: {
   };
 }
 
+async function text(h: Harness, client: PairedClient, content: string) {
+  sequence += 1;
+  const response = await send(
+    h,
+    signedRequest(h, client, {
+      method: "POST",
+      path: "/api/device/v1/payloads/text/new",
+      body: JSON.stringify({
+        idempotencyKey: `device-text-key-${sequence}-padding`,
+        content,
+        dataClassification: "private",
+      }),
+    }),
+  );
+  expect(response.statusCode, response.body).toBe(201);
+  return (response.json() as { payloadRef: string }).payloadRef;
+}
+
 async function challenge(h: Harness, client: PairedClient) {
   const response = await send(
     h,
