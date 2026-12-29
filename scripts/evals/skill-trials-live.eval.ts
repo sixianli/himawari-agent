@@ -53,15 +53,15 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
             const outcome = await bench.run({ ...question, trial });
             if (bench.overBudget) break;
             const { ok, reasons } = scoreSkillQuestion(question, outcome);
-            spent += outcome.ledgerUsd;
-            costliest = Math.max(costliest, outcome.ledgerUsd);
+            spent += outcome.receiptsUsd;
+            costliest = Math.max(costliest, outcome.receiptsUsd);
             trials.push({
               ok,
               reasons,
               ending: outcome.ending,
               turnsSent: outcome.turnsSent,
               toolCalls: outcome.toolCalls,
-              costUsd: outcome.ledgerUsd,
+              costUsd: outcome.receiptsUsd,
               skills: outcome.skills,
               answers: outcome.answers,
               approvalsPending: outcome.approvalsPending,
@@ -74,7 +74,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               )
               .join("；");
             console.log(
-              `${question.id} 第 ${trial} 次 ${ok ? "过" : "不过"}${reasons.length ? ` ${reasons.join("；")}` : ""}（试跑：${tried || "没有"}；这次共 $${outcome.ledgerUsd.toFixed(3)}，累计 $${spent.toFixed(3)}）`,
+              `${question.id} 第 ${trial} 次 ${ok ? "过" : "不过"}${reasons.length ? ` ${reasons.join("；")}` : ""}（试跑：${tried || "没有"}；这次共 $${outcome.receiptsUsd.toFixed(3)}，累计 $${spent.toFixed(3)}）`,
             );
           }
           outcomes.push({ id: question.id, trials });

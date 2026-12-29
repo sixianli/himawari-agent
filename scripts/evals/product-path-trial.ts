@@ -267,8 +267,9 @@ async function settle(
       calm = null;
       return false;
     }
-    if (calm?.state !== state) calm = { state, since: Date.now() };
-    return Date.now() - calm.since >= QUIET_MS;
+    const steady = calm?.state === state ? calm : { state, since: Date.now() };
+    calm = steady;
+    return Date.now() - steady.since >= QUIET_MS;
   }, timeoutMs);
   const last = calm as { state: Exclude<Ending, "timeout">; since: number } | null;
   return done && last
@@ -410,7 +411,7 @@ export async function openProductPathBench(build: {
     budget,
     defaultMaxOutputTokens: MAX_TOKENS,
     fetch: (url, init) =>
-      proxiedFetch(url, { ...(init as never), ...(dispatcher ? { dispatcher } : {}) }) as never,
+      proxiedFetch(url, { ...(init as object), ...(dispatcher ? { dispatcher } : {}) }) as never,
     observe: (bytes) => {
       if (requestDirectory) {
         requestCount += 1;
