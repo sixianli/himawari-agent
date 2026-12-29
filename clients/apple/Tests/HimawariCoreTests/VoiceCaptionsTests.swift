@@ -55,6 +55,28 @@ import Testing
         #expect(captions.isEmpty)
     }
 
+    @Test func someoneElsesWordsStandAsOneLineUntilTheOwnerSpeaksAgain() {
+        var captions = VoiceCaptions()
+        captions.heard(heard(0, 2000, "几点出门合适"))
+        captions.speaking(reply: 1, atMs: 3000)
+        captions.saying(reply: 1, text: "八点五十。")
+        captions.ignored(VoiceIgnored(fromMs: 4000, toMs: 6000, text: "明天降温"))
+        captions.ignored(VoiceIgnored(fromMs: 9000, toMs: 11_000, text: "广告之后回来"))
+        #expect(captions.lines.map(\.role) == [.owner, .agent, .system])
+        captions.kept(VoiceKept(throughMs: 3900, ownerMessageId: "m1", reply: 1, replyMessageId: "r1"))
+        #expect(captions.lines.last?.text == "广告之后回来")
+        captions.kept(VoiceKept(throughMs: 15_000, ownerMessageId: "m2", reply: nil, replyMessageId: nil))
+        #expect(captions.lines.map(\.role) == [.owner, .agent])
+    }
+
+    @Test func claimingTheIgnoredWordsTakesTheLineAway() {
+        var captions = VoiceCaptions()
+        captions.ignored(VoiceIgnored(fromMs: 4000, toMs: 6000, text: "改成下午的"))
+        #expect(captions.claimIgnored() == "改成下午的")
+        #expect(captions.claimIgnored() == nil)
+        #expect(captions.isEmpty)
+    }
+
     @Test func aReplyTheServerDidNotKeepGoesAway() {
         var captions = VoiceCaptions()
         captions.speaking(reply: 1, atMs: 100)

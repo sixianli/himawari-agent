@@ -141,7 +141,7 @@ struct VoicePage: View {
                 Button {
                     if listening.hasVoiceprint { forgetVoiceprint = true } else { openVoiceprint() }
                 } label: {
-                    HerActionLabel(title: M.voiceprint, value: listening.hasVoiceprint ? M.voiceprintKept : M.voiceprintNone)
+                    HerActionLabel(title: M.voiceprint, value: listening.hasVoiceprint ? M.voiceprintKept : listening.voiceprintIsOld ? M.voiceprintOld : M.voiceprintNone)
                 }
             }
         }

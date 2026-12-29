@@ -43,19 +43,25 @@ public struct VoiceCaptions: Sendable, Equatable {
     private var saying: Said?
     private var replies: [Reply] = []
     private var replyStarts: [Int] = []
+    public private(set) var ignored: VoiceIgnored?
 
     public init() {}
 
-    public var isEmpty: Bool { said.isEmpty && saying == nil && replies.isEmpty }
+    public var isEmpty: Bool { said.isEmpty && saying == nil && replies.isEmpty && ignored == nil }
 
     public var lines: [Line] {
         let words = said + (saying.map { [$0] } ?? [])
-        let parts = Set(words.map(\.part)).union(replies.map(\.part)).sorted()
+        let ignoredPart = ignored.map { ignored in replyStarts.count { $0 <= ignored.middleMs } }
+        let parts = Set(words.map(\.part)).union(replies.map(\.part)).union(ignoredPart.map { [$0] } ?? []).sorted()
         return parts.flatMap { part in
             ownerLines(words.filter { $0.part == part }) + replies.filter { $0.part == part && !$0.text.isEmpty }.map { reply in
                 Line(id: "voice-reply-\(reply.number)", role: .agent, text: reply.text, becomes: reply.becomes, cut: reply.cut)
-            }
+            } + (part == ignoredPart ? ignoredLines : [])
         }
+    }
+
+    private var ignoredLines: [Line] {
+        ignored.map { [Line(id: "voice-ignored-\($0.fromMs)", role: .system, text: $0.text, becomes: nil, cut: false)] } ?? []
     }
 
     private func ownerLines(_ words: [Said]) -> [Line] {
@@ -84,6 +90,19 @@ public struct VoiceCaptions: Sendable, Equatable {
         }
     }
 
+    public mutating func ignored(_ words: VoiceIgnored) { ignored = words }
+
+    public mutating func claimIgnored() -> String? {
+        defer { ignored = nil }
+        return ignored?.text
+    }
+
+    public mutating func dropAllButIgnored() {
+        let kept = ignored
+        self = VoiceCaptions()
+        ignored = kept
+    }
+
     public mutating func speaking(reply: Int, atMs: Int) {
         replyStarts.append(atMs)
         replies.append(Reply(number: reply, part: replyStarts.count - 1))
@@ -99,6 +118,7 @@ public struct VoiceCaptions: Sendable, Equatable {
 
     public mutating func kept(_ kept: VoiceKept) {
         if let owner = kept.ownerMessageId {
+            if let last = ignored, last.toMs <= kept.throughMs { ignored = nil }
             for index in said.indices where said[index].becomes == nil && said[index].piece.middleMs <= kept.throughMs {
                 said[index].becomes = owner
             }

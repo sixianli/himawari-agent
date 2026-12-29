@@ -678,6 +678,7 @@ public enum ManageBench {
 @MainActor
 final class DemoListening: HerListening {
     let hasVoiceprint = true
+    let voiceprintIsOld = false
     let isListening = false
     func deleteVoiceprint() {}
     func stop() {}
