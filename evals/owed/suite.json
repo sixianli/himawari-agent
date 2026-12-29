@@ -20,6 +20,7 @@
     "inbox.owed-lookback",
     "inbox.review-due.owed.backfill",
     "inbox.review-due.owed.closed",
+    "inbox.review-due.owed.recheck",
     "tools.ability-list",
     "tools.owed-record",
     "tools.owed-update",

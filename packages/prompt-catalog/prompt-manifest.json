@@ -1005,9 +1005,9 @@
     "reason": "选项最多 3 个加一个由模型写的拒绝，意思不重叠，开放问题不给；以前一次给到 7 个、占满屏幕"
   },
   "inbox.owed-lookback": {
-    "sha256": "4df2bbcca6bf19036fb14a5626f001083b4a945ea9b3da432e174fae148d0f5f",
+    "sha256": "d846476d33cead11dead4d48d1d7ec0de71574f443b6aebc337c21efb2976515",
     "changedIn": "I-261225-f0qx",
-    "reason": "记欠着的事之前先看此刻真有的本事，只认系统里真记着的"
+    "reason": "记下的欠着的事由下一次回顾照用户原话核一次，写明哪句是用户点的选项，逐件交代"
   },
   "inbox.own-mail.from-stranger": {
     "sha256": "a23eeb99eedbb8f8acaf5252abc5a75ef5cef12ba13a3b3cffa6cf47ec8a5324",
@@ -1045,14 +1045,14 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "inbox.review-due.owed": {
-    "sha256": "f2547c2739477cebea2e0a207ca28b1f5e99b605914ee64ac73af52e9bda9198",
+    "sha256": "239ff9eda978032819e3a85b03f52cb3d21a00e188759c4085641e39a92846c8",
     "changedIn": "I-261225-f0qx",
-    "reason": "记欠着的事之前先看此刻真有的本事，只认系统里真记着的"
+    "reason": "记下的欠着的事由下一次回顾照用户原话核一次，写明哪句是用户点的选项，逐件交代"
   },
   "inbox.review-due.owed.backfill": {
-    "sha256": "91158751a5fb7062a8cd21402be038101001ed09f4e4541b180ac334dd7f8144",
+    "sha256": "492220e208b8a42afd44e3f950ab20b0c2e47a384163cccd55fccb2c526050de",
     "changedIn": "I-261225-f0qx",
-    "reason": "记欠着的事之前先看此刻真有的本事，只认系统里真记着的"
+    "reason": "记下的欠着的事由下一次回顾照用户原话核一次，写明哪句是用户点的选项，逐件交代"
   },
   "inbox.review-due.owed.changed": {
     "sha256": "13231050c4b086c45483bc7aeeafc89694c95c45c270f29372888349642ddc32",
@@ -1073,6 +1073,11 @@
     "sha256": "f847b6b7c9e0b9bad4e7f578530c311b15cc3ac66d46819ab9ced93520327c3c",
     "changedIn": "ADR 0377",
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "inbox.review-due.owed.recheck": {
+    "sha256": "5594672342a63b4c19d85b37cc7b46e55024a854000c423c2dfe57b2d511c065",
+    "changedIn": "I-261225-f0qx",
+    "reason": "记下的欠着的事由下一次回顾照用户原话核一次，写明哪句是用户点的选项，逐件交代"
   },
   "inbox.review-due.rules": {
     "sha256": "d53a2a3c3d0494f8b9b787f8c15d5b68d316bd2d61be193cdb1b23aee551c4eb",
@@ -1603,6 +1608,21 @@
     "sha256": "acc6ea386e5e1983687cf205ec5f9818f49dab4a7e32ec2e92562c6c0ea7b4f2",
     "changedIn": "ADR 0377",
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "owed.recheck.line": {
+    "sha256": "bcd5f21e2e86bfecd0d48d027cf9408ec1b04007cf3f09887e1c57438f91dfdd",
+    "changedIn": "I-261225-f0qx",
+    "reason": "记下的欠着的事由下一次回顾照用户原话核一次，写明哪句是用户点的选项，逐件交代"
+  },
+  "owed.recheck.no-words": {
+    "sha256": "715e79e918717141f4d3f94274752239a361fb813401c455e3fc6b1f3c8c8da5",
+    "changedIn": "I-261225-f0qx",
+    "reason": "记下的欠着的事由下一次回顾照用户原话核一次，写明哪句是用户点的选项，逐件交代"
+  },
+  "owed.recheck.words": {
+    "sha256": "d38bbc84a159f7cffc68807ad162625c20c8581c3ba795b80487d6ac48ac3bb4",
+    "changedIn": "I-261225-f0qx",
+    "reason": "记下的欠着的事由下一次回顾照用户原话核一次，写明哪句是用户点的选项，逐件交代"
   },
   "owed.review.unsettled": {
     "sha256": "02e2a738a5aaf91ca7aee7f925efb48e7281f318c6b05c1b37eabeea668e8d80",
@@ -3930,9 +3950,9 @@
     "reason": "记欠着的事之前先看此刻真有的本事，只认系统里真记着的"
   },
   "tools.owed-review-done": {
-    "sha256": "57db41a6cd07a044ce5a7714db62bb287d022653d94da5471034fd39a3dd7e56",
+    "sha256": "3f05f0192ec012119c56832257e4368efcd3264a3d476b2dbcc2f2b3c5225f47",
     "changedIn": "I-261225-f0qx",
-    "reason": "记欠着的事之前先看此刻真有的本事，只认系统里真记着的"
+    "reason": "记下的欠着的事由下一次回顾照用户原话核一次，写明哪句是用户点的选项，逐件交代"
   },
   "tools.owed-update": {
     "sha256": "1996f640a71b876fe4766999c41268ada027300af725a32e0c743df4593ec683",
@@ -4405,9 +4425,9 @@
     "reason": "选项最多 3 个加一个由模型写的拒绝，意思不重叠，开放问题不给；以前一次给到 7 个、占满屏幕"
   },
   "tools.result.owed.rejected": {
-    "sha256": "95f6693f6aa22a0faf34e26e19a51653c1307ce96860e78b560e89135690226b",
+    "sha256": "c78446e5d9c50e8edf812ec68f4798aa5320ef7616eef65a55f101e9beed75be",
     "changedIn": "I-261225-f0qx",
-    "reason": "记欠着的事之前先看此刻真有的本事，只认系统里真记着的"
+    "reason": "记下的欠着的事由下一次回顾照用户原话核一次，写明哪句是用户点的选项，逐件交代"
   },
   "tools.result.owner-tell-first": {
     "sha256": "a3f1edcffae736c343024c3176b4d69f1e183144380976460bbaa731676d84df",
