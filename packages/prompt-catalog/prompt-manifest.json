@@ -384,6 +384,11 @@
     "changedIn": "ADR 0369、0377、0390、0397、0400、0410、0417",
     "reason": "性格和倾向搬进 Soul：“主动”一节改成“你自己想到的事”，只留要遵守的做法；“回答方式”只留两条；“小事拿不准就做完”删掉；说原因要重现过或有出处、自测要在真的程序里跑（I-261228-i0t0）。之前的改动不变"
   },
+  "chat.message-effort-question": {
+    "sha256": "4abcb3fb9228ac188943295374017ba6ca059e258672888b640b9b4ec7cac5e1",
+    "changedIn": "ADR 0396",
+    "reason": "难的那句自动多想一档：判断模型和找记忆同时看用户的话；换成 Claude 判断后要重考，考过才在生产打开"
+  },
   "chat.named-skill.attached": {
     "sha256": "eaa4353c4cd463bd8025ee5bfaf413b03bd1e297870c5c01d2f01a56355b5edb",
     "changedIn": "ADR 0368",
