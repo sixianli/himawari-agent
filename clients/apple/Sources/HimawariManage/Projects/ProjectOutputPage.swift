@@ -16,9 +16,9 @@ struct ProjectOutputPage: View {
             if let commands, !commands.isEmpty {
                 transcript(commands)
             } else if failed {
-                ContentUnavailableView(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
+                UnavailableState(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
             } else if commands != nil {
-                ContentUnavailableView(M.projectNoOutput, systemImage: "terminal")
+                UnavailableState(M.projectNoOutput, systemImage: "terminal")
             } else {
                 ProgressView()
             }

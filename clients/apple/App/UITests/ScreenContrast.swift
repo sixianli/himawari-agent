@@ -10,6 +10,7 @@ struct ScreenPixels {
     static let smallestMark = 9
     static let patchSide: CGFloat = 8
     static let patchFill = 0.75
+    static let widestLetterShare = 4
     static let patchRim: CGFloat = 1
     static let shadingContrast = 1.1
     static let dotShare = 0.3
@@ -58,7 +59,11 @@ struct ScreenPixels {
 
     private func isPatch(_ mark: Mark) -> Bool {
         CGFloat(min(mark.width, mark.height)) >= Self.patchSide * scale
-            && Double(mark.pixels.count) >= Self.patchFill * Double(mark.width * mark.height)
+            && isSolid(mark)
+    }
+
+    private func isSolid(_ mark: Mark) -> Bool {
+        Double(mark.pixels.count) >= Self.patchFill * Double(mark.width * mark.height)
     }
 
     private func inner(_ mark: Mark, of area: Area) -> [Int] {
@@ -85,7 +90,9 @@ struct ScreenPixels {
 
     func words(in frame: CGRect, ignoringEdges: Bool = false) -> DrawnWords? {
         guard let area = area(of: frame) else { return nil }
-        let found = marks(in: area, ignoringEdges: ignoringEdges)
+        let all = marks(in: area, ignoringEdges: ignoringEdges)
+        let letterHeight = all.filter { !isSolid($0) }.map(\.height).max() ?? 0
+        let found = all.filter { !(isSolid($0) && $0.width > Self.widestLetterShare * letterHeight && letterHeight > 0) }
         guard let tallest = found.map(\.height).max() else { return nil }
         var length = 0
         var lineEnd = -1

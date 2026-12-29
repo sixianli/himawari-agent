@@ -77,7 +77,7 @@ struct ProjectLineDetailPage: View {
         .overlay {
             if line == nil {
                 if failed {
-                    ContentUnavailableView(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
+                    UnavailableState(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
                 } else {
                     ProgressView()
                 }

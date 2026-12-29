@@ -34,8 +34,8 @@ struct ProjectsPage: View {
             if store.projects.isEmpty {
                 switch store.phase {
                 case .loading: ProgressView()
-                case .failed: ContentUnavailableView(M.projectsLoadFailed, systemImage: "exclamationmark.triangle")
-                default: ContentUnavailableView(M.projectsEmpty, systemImage: "chevron.left.forwardslash.chevron.right")
+                case .failed: UnavailableState(M.projectsLoadFailed, systemImage: "exclamationmark.triangle")
+                default: UnavailableState(M.projectsEmpty, systemImage: "chevron.left.forwardslash.chevron.right")
                 }
             }
         }
@@ -104,7 +104,7 @@ struct ProjectDetailPage: View {
         .overlay {
             if page == nil {
                 if failed {
-                    ContentUnavailableView(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
+                    UnavailableState(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
                 } else {
                     ProgressView()
                 }

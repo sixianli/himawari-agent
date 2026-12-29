@@ -60,14 +60,14 @@
     "why": "审计误报，同 PR 1231 查清的原因：Apple 的动态字体审计每调一档字号就自己对聊天列表 reloadData，格子里 UIHostingConfiguration 的读屏元素随之失效，两项都是元素为空的“动态字体不支持”。main 夜间审计 52420066573 和定向审计 52454194230 都是 2；定向审计里日期行 y=173，在头像外圈 16 点的淡出（到 171）之外，没有被切到一半。表格的字真的跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测，这个场景已加进去"
   },
   {
-    "key": "next-3-her|light|contrast",
-    "count": 1,
-    "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
-  },
-  {
     "key": "next-5-chat-copied|light|dynamicType",
     "count": 2,
     "why": "审计误报，数是稳的 2，不是随启动时机浮动：运行 50539210305 打印审计前后聊天最上几行的位置（日期行 y=157 在头像下沿 155 之下，对齐好了，前后一致），且这个场景里没有 UITextView（textViews=0），所以此前“代码块没对齐才多报一项”的解释不成立；两项都是元素为空的“动态字体不支持”，同 PR 1231 查清的原因：Apple 的动态字体审计每调一档字号就自己对聊天列表 reloadData，格子里 UIHostingConfiguration 的读屏元素随之失效（真实字号放大由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测）；main 每晚运行 49753163235、PR 运行 50392660793、50528234221、50539210305 都是 2"
+  },
+  {
+    "key": "next-5-chat-rich|light|dynamicType",
+    "count": 2,
+    "why": "审计误报，已查清（PR 1231）：Apple 的动态字体审计每调一档字号就自己对聊天列表调一次 -[UICollectionView reloadData]（调用栈 _axAuditCheckDynamicTextSupport → _axAuditUpdateRowHeightForTableAndCollectionViewsOfElements → reloadData，运行 48969502431），格子里 UIHostingConfiguration 的读屏元素随之失效，于是报“不支持”且元素为空；最小复现（运行 48973593092）：空集合视图放 2 格，UIHostingConfiguration 报 2 项、系统 UIListContentConfiguration 报 0 项；同样的行放进普通 SwiftUI ScrollView 报 0 项（运行 48966596645）。字其实跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测（每行字在最大字号下面积大于默认的 1.5 倍）。Andy 2026-12-12 选定：保留登记写明证据，另加这道真门槛；本场景 PR 1266 的审计运行 49148640221 报 2 项，全是无元素项"
   },
   {
     "key": "next-5-chat-select-text|dark|contrast",
