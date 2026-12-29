@@ -56,6 +56,7 @@ enum DemoScene: String, CaseIterable {
     case chatProjectWorking = "next-19-chat-project-working"
     case chatHeld = "next-16-chat-held"
     case chatLive = "next-17-chat-live"
+    case chatLiveSlow = "next-17-chat-live-slow"
     case chatLiveLong = "next-17-chat-live-long"
     case chatLiveTokens = "next-17-chat-live-tokens"
     case chatArrivals = "next-17-chat-arrivals"
@@ -474,6 +475,8 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.held())
         case .chatLive:
             DemoLiveChat()
+        case .chatLiveSlow:
+            DemoLiveChat(turns: 1, interval: DemoChatFixtures.slowInterval)
         case .chatLiveLong:
             DemoLiveChat(turns: 60, firstWords: .milliseconds(80))
         case .chatLiveTokens:

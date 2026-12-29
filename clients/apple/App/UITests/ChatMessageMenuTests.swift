@@ -145,8 +145,9 @@ final class ChatMessageMenuTests: XCTestCase {
     private func inkRows(in area: CGRect, of app: XCUIApplication) throws -> [Int] {
         let window = app.windows.firstMatch
         let image = try XCTUnwrap(window.screenshot().image.cgImage, "could not take a screenshot of the chat")
+        let onePoint: CGFloat = 1
         return (0..<Int(area.height)).filter { row in
-            PixelSample.count(in: CGRect(x: area.minX, y: area.minY + CGFloat(row), width: area.width, height: 1), of: image, in: window.frame) { $0.red < 90 && $0.green < 90 && $0.blue < 90 } > 0
+            PixelSample.count(in: CGRect(x: area.minX, y: area.minY + CGFloat(row), width: area.width, height: onePoint), of: image, in: window.frame) { $0.red < 90 && $0.green < 90 && $0.blue < 90 } > 0
         }
     }
 
@@ -156,7 +157,7 @@ final class ChatMessageMenuTests: XCTestCase {
         XCTAssertTrue(own.waitForExistence(timeout: 10), "your own message is not on screen")
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { own.isHittable }, "your own message cannot be touched")
         let whole = own.label
-        own.doubleTap()
+        own.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.25)).doubleTap()
         let inPlace = app.textViews["chat.selectInPlace"].firstMatch
         XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "double-tapping your own message did not start selecting")
         ask(in: app)
@@ -208,7 +209,7 @@ final class ChatMessageMenuTests: XCTestCase {
     }
 
     func testWordsSelectedWhileTheAnswerIsStillBeingWrittenStaySelectedUntilItIsDone() {
-        let app = DemoApp.launch("next-17-chat-live")
+        let app = DemoApp.launch("next-17-chat-live-slow")
         let field = app.descendants(matching: .any)["chat.input"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "the chat has no input")
         field.tap()
@@ -216,16 +217,17 @@ final class ChatMessageMenuTests: XCTestCase {
         let send = app.buttons["chat.send"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 5), "typing did not bring up the send button")
         send.tap()
-        let second = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第2步")).firstMatch
+        let second = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第2步：把这一步的时间")).firstMatch
         XCTAssertTrue(second.waitForExistence(timeout: 10), "the answer did not start")
         second.doubleTap()
         let inPlace = app.textViews["chat.selectInPlace"].firstMatch
         XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "double-tapping an answer that is still being written did not start selecting")
         let begun = (inPlace.value as? String) ?? ""
+        XCTAssertTrue(begun.contains("第1步"), "the double tap landed on another message: \(begun.suffix(40))")
         XCTAssertFalse(begun.contains("第24步"), "the answer was already finished when the words were selected, so this checks nothing: \(begun.suffix(40))")
         var last = begun
         var kept = true
-        _ = DemoApp.waitUntil(timeout: 20) {
+        _ = DemoApp.waitUntil(timeout: 60) {
             kept = inPlace.exists
             if kept { last = (inPlace.value as? String) ?? last }
             return !kept || last.contains("第24步")

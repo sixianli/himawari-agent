@@ -119,13 +119,7 @@ enum PressedPoint {
         last
     }
 
-    static func take() -> CGPoint? {
-        defer { last = nil }
-        return last
-    }
-
-    static func takeAnswer(for text: String) -> PressedAnswer? {
-        defer { answer = nil }
+    static func answer(for text: String) -> PressedAnswer? {
         guard let answer, answer.layout.text == text else { return nil }
         return answer
     }
@@ -180,12 +174,17 @@ enum WordAtPoint {
         guard let span,
               let start = view.position(from: view.beginningOfDocument, offset: span.location),
               let end = view.position(from: start, offset: span.length)
-        else { return view.characterRange(byExtending: position, in: .right) }
+        else {
+            let next = view.position(from: position, offset: 1) ?? position
+            return view.textRange(from: position, to: next)
+        }
         return view.textRange(from: start, to: end)
     }
 }
 
 enum SelectionStart {
+    private static let layoutTries = 20
+
     @MainActor
     static func textView(_ attributed: NSAttributedString, coordinator: SelectableTextView.Coordinator) -> UITextView {
         let view = PickingTextView.make()
@@ -216,7 +215,10 @@ enum SelectionStart {
 
     @MainActor
     static func begin(_ view: UITextView, coordinator: SelectableTextView.Coordinator, word: @escaping @MainActor (UITextView) -> UITextRange?) {
-        DispatchQueue.main.async {
+        Task { @MainActor in
+            for _ in 0..<layoutTries where view.window == nil || view.bounds.isEmpty {
+                try? await Task.sleep(for: .milliseconds(8))
+            }
             coordinator.view = view
             PickedRange.picking = coordinator
             view.layoutIfNeeded()
@@ -246,8 +248,7 @@ struct SelectableTextView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UITextView {
         let view = SelectionStart.textView(attributed, coordinator: context.coordinator)
-        view.adjustsFontForContentSizeCategory = true
-        let pressed = PressedPoint.take()
+        let pressed = PressedPoint.peek()
         SelectionStart.begin(view, coordinator: context.coordinator) { view in
             pressed.flatMap { WordAtPoint.range(in: view, at: view.convert($0, from: nil)) }
         }
@@ -370,8 +371,7 @@ struct AnswerSelectionView: UIViewRepresentable {
         let view = SelectionStart.textView(Self.shown(selection.string), coordinator: context.coordinator)
         view.textContainer.widthTracksTextView = false
         view.textContainer.size = CGSize(width: layout.style.width, height: .greatestFiniteMagnitude)
-        let pressed = PressedPoint.takeAnswer(for: text)
-        _ = PressedPoint.take()
+        let pressed = PressedPoint.answer(for: text)
         SelectionStart.begin(view, coordinator: context.coordinator) { view in
             guard let pressed else { return nil }
             let drawn = pressed.layout === layout ? selection : AnswerSelection.make(pressed.layout)

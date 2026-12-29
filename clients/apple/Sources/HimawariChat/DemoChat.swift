@@ -1774,6 +1774,7 @@ public extension DemoChatFixtures {
     static let liveAnswer = (1...liveLines).map { "- 第\($0)步：把这一步的时间再核对一遍" }.joined(separator: "\n")
     static let liveSteps = 72
     static let liveInterval: Duration = .milliseconds(120)
+    static let slowInterval: Duration = .milliseconds(400)
     static let tokenAnswer = (1...liveLines).map { "第\($0)步：**先确认**这一步要用的时间、地点和人，再把可能出问题的地方逐条写下来，最后核对一遍再往下走。如果其中有一项定不下来，就先记成待定，写明在等谁、等到什么时候。" }.joined(separator: "\n\n")
     static let tokenCharacters = 4
     static let tokenInterval: Duration = .milliseconds(16)

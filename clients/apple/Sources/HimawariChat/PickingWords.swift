@@ -115,30 +115,27 @@ enum PickedRange {
 }
 
 final class PickingTextView: UITextView, HoldsStillWhenPulled {
-    private let lines = CentredLines()
+    private var words: NSTextStorage?
 
     static func make() -> PickingTextView {
-        let view = PickingTextView(usingTextLayoutManager: false)
-        view.layoutManager.delegate = view.lines
+        let words = NSTextStorage()
+        let lines = CentredLines()
+        let room = NSTextContainer(size: .zero)
+        words.addLayoutManager(lines)
+        lines.addTextContainer(room)
+        let view = PickingTextView(frame: .zero, textContainer: room)
+        view.words = words
         return view
     }
 }
 
-final class CentredLines: NSObject, NSLayoutManagerDelegate {
-    nonisolated func layoutManager(
-        _ layoutManager: NSLayoutManager,
-        shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<CGRect>,
-        lineFragmentUsedRect: UnsafeMutablePointer<CGRect>,
-        baselineOffset: UnsafeMutablePointer<CGFloat>,
-        in textContainer: NSTextContainer,
-        forGlyphRange glyphRange: NSRange
-    ) -> Bool {
-        let place = layoutManager.characterIndexForGlyph(at: glyphRange.location)
-        guard let text = layoutManager.textStorage, place < text.length,
-              let raise = text.attribute(.lineRaise, at: place, effectiveRange: nil) as? CGFloat, raise > 0
-        else { return false }
-        baselineOffset.pointee -= raise
-        return true
+final class CentredLines: NSLayoutManager {
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
+        guard let text = textStorage, text.length > 0 else { return super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin) }
+        text.enumerateAttribute(.lineRaise, in: characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)) { raise, place, _ in
+            let glyphs = NSIntersectionRange(glyphRange(forCharacterRange: place, actualCharacterRange: nil), glyphsToShow)
+            super.drawGlyphs(forGlyphRange: glyphs, at: CGPoint(x: origin.x, y: origin.y - (raise as? CGFloat ?? 0)))
+        }
     }
 }
 #endif
