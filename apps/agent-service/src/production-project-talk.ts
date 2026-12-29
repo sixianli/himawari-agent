@@ -17,6 +17,8 @@ import {
   PROJECT_COORDINATOR_BRIEF,
   PROJECT_COORDINATOR_EARLIER,
   PROJECT_COORDINATOR_IDEA,
+  PROJECT_COORDINATOR_LINE_ASKED,
+  PROJECT_COORDINATOR_LINE_HEARD,
   PROJECT_COORDINATOR_REPOSITORY,
   PROJECT_COORDINATOR_TAKES_OVER,
   PROJECT_COORDINATOR_WORDS,
@@ -135,6 +137,57 @@ export class ProjectTalk {
         renderPrompt(PROJECT_COORDINATOR_WORDS, { words: this.#lines(now) }),
       ].join("\n\n"),
     });
+    return true;
+  }
+
+  async copyFromLine(input: {
+    readonly project: ProjectRecord;
+    readonly coordinator: string;
+    readonly said: readonly SaidMessage[];
+    readonly title: string;
+    readonly makerHeard: boolean;
+  }): Promise<void> {
+    const { project, coordinator, said, title, makerHeard } = input;
+    const { desk, scope, store, clock } = this.#options;
+    await this.#keep(project, said);
+    const last = said.at(-1);
+    if (!last) return;
+    const words = this.#lines(said);
+    const sourceRef = this.#wordsId(project, last.messageId);
+    if (makerHeard)
+      return desk.say(coordinator, renderPrompt(PROJECT_COORDINATOR_LINE_HEARD, { title, words }), [
+        sourceRef,
+        "heard-in-line",
+      ]);
+    await store.resumeLine({ ...scope, threadId: coordinator, now: clock.now() });
+    await desk.passWords(coordinator, {
+      sourceRef,
+      text: renderPrompt(PROJECT_COORDINATOR_LINE_ASKED, { title, words }),
+    });
+  }
+
+  async sayInLine(
+    project: ProjectRecord,
+    threadId: string,
+    text: string,
+    key: unknown,
+    waiting?: (runId: string) => Promise<boolean>,
+  ): Promise<boolean> {
+    const { store, clock } = this.#options;
+    const words = (await store.listWords({ ...this.#scope, projectId: project.id })).filter(
+      ({ saidThreadId }) => saidThreadId === threadId,
+    );
+    const open = words.filter(({ answeredAt }) => answeredAt === null);
+    const answering = waiting
+      ? (
+          await Promise.all(open.map(async (one) => ((await waiting(one.saidRunId)) ? [one] : [])))
+        ).flat()
+      : open;
+    const last = (waiting ? answering : words).at(-1);
+    if (!last) return false;
+    await this.#post(threadId, last.saidRunId, text, key);
+    for (const { id } of answering)
+      await store.markAnswered({ ...this.#scope, id, now: clock.now() });
     return true;
   }
 

@@ -52,7 +52,8 @@ function validTime(value: unknown): value is string {
 
 const WORDS_COLUMNS = `words.id, words.project_id AS projectId, words.message_id AS messageId,
   words.question_message_id AS questionMessageId, words.said_thread_id AS saidThreadId,
-  words.said_run_id AS saidRunId, words.said_at AS saidAt`;
+  words.said_run_id AS saidRunId, words.said_at AS saidAt,
+  words.answered_at AS answeredAt`;
 
 export class SqliteProjectOperations {
   private readonly database: Database.Database;
@@ -961,6 +962,10 @@ export class SqliteProjectOperations {
            SELECT latest.id FROM runs latest
            WHERE latest.owner_id = line.owner_id AND latest.agent_id = line.agent_id
              AND latest.thread_id = line.thread_id
+             AND (project.kind <> 'project' OR NOT EXISTS (
+               SELECT 1 FROM triggers t
+               WHERE t.id = latest.trigger_id AND t.source_type = 'user_message'
+             ))
            ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1
          )
          WHERE line.owner_id = ? AND line.agent_id = ?

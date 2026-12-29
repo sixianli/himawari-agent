@@ -604,6 +604,12 @@ export interface ThreadRepositoryPort {
     readonly agentId: AgentId;
     readonly runId: RunId;
   }): Promise<readonly UnheardOwnerWords[]>;
+  passOnOwnerRun(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+    readonly now: string;
+  }): Promise<boolean>;
   unfoldOwnerRun(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;

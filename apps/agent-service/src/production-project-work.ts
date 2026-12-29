@@ -42,11 +42,13 @@ import {
   PROJECT_COORDINATOR_BOARD,
   PROJECT_FINDINGS,
   PROJECT_GITHUB_BRIEF,
+  PROJECT_LETTER_OWNER_SILENT,
   PROJECT_LINE_AFTER,
   PROJECT_LINE_BRIEF,
   PROJECT_LINE_CALLED,
   PROJECT_LINE_CONTINUE,
   PROJECT_LINE_LATER_WORDS,
+  PROJECT_LINE_OWNER_WORDS,
   PROJECT_LINE_STEPS_LEFT,
   PROJECT_LINE_STUCK,
   PROJECT_LINE_STUCK_AGAIN,
@@ -65,6 +67,7 @@ import {
   PROJECT_NOTE_ADDED,
   PROJECT_NOTES,
   PROJECT_ORDER_BRIEF,
+  PROJECT_OWNER_CHANGE,
   PROJECT_PULL_BEHIND,
   PROJECT_PULL_CHECKS_ON_COMPUTER,
   PROJECT_PULL_CHECKS_PASSED,
@@ -539,6 +542,15 @@ export interface ProjectPage extends ProjectSummary {
   readonly opens: { readonly threadId: string; readonly version: number | null } | null;
   readonly github: ProjectGithubPage | null;
 }
+
+const NOBODY_WORKS: ReadonlySet<ProjectState> = new Set([
+  "not_started",
+  "over_budget",
+  "stopped",
+  "done",
+]);
+
+const ownerWordsRef = (runId: string) => `project-owner-words:${digest(runId)}`;
 
 export interface ProductionProjectWorkOptions {
   readonly ownerId: OwnerRuleScope["ownerId"];
@@ -2985,6 +2997,60 @@ export class ProductionProjectWork implements ProjectRunEndings {
     return { value: { merged: true, project: project.name, pull_request: landing.url } };
   }
 
+  async ownerSpoke({
+    threadId,
+    runId,
+  }: {
+    readonly threadId: string;
+    readonly runId: string;
+  }): Promise<boolean> {
+    const { desk, github, store } = this.#options;
+    const line = await store.readLine({ ...this.#scope, threadId });
+    if (line?.kind !== "project" || line.checksThreadId !== null) return false;
+    const project = await this.#projectOf(line);
+    const coordinator = project.coordinatorThreadId;
+    if (coordinator === null) return false;
+    const said = await desk.said(runId);
+    const round = await this.#round(line);
+    const state = await this.#lineState(project, line, await github?.latest(line));
+    const makerHeard = !NOBODY_WORKS.has(state) && (await desk.remainingMicros(line.threadId)) > 0;
+    if (makerHeard && said.length > 0) {
+      const words = said.map(({ text }) => text);
+      const changes = words
+        .map((text) => renderPrompt(PROJECT_OWNER_CHANGE, { text }))
+        .filter((text) => !round.changes.includes(text));
+      await this.#put(ownerWordsRef(runId), true);
+      await this.#stopCheck(project, line);
+      await this.#goOn(
+        line,
+        await this.#putRound([threadId, runId, "owner-spoke"], {
+          ...round,
+          changes: [...round.changes, ...changes],
+        }),
+        renderPrompt(PROJECT_LINE_OWNER_WORDS, { words: words.join("\n") }),
+        [threadId, runId, "owner-spoke"],
+      );
+    }
+    await this.#talk.copyFromLine({
+      project,
+      coordinator,
+      said,
+      title: round.title,
+      makerHeard,
+    });
+    return true;
+  }
+
+  async #answerOwnerInLine(line: ProjectLineRecord, runId: string, said: string): Promise<void> {
+    await this.#talk.sayInLine(
+      await this.#projectOf(line),
+      line.threadId,
+      said,
+      [line.threadId, runId, "handed-in"],
+      async (asked) => (await this.#get<boolean>(ownerWordsRef(asked)).catch(() => false)) === true,
+    );
+  }
+
   async letter(input: {
     readonly threadId: string;
     readonly runId: string;
@@ -2995,6 +3061,12 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const line = await this.#options.store.readLine({ ...this.#scope, threadId });
     if (!line) return;
     const project = await this.#projectOf(line);
+    if (letter.to.trim() === "用户") {
+      const id = [threadId, runId, toolCallId, "to-owner"];
+      if (!(await this.#talk.sayInLine(project, threadId, letter.text, id)))
+        await this.#options.desk.say(threadId, PROJECT_LETTER_OWNER_SILENT.text, id);
+      return;
+    }
     await this.#letters.deliver({
       id: digest([threadId, runId, toolCallId], LETTER_ID),
       projectId: project.id,
@@ -3568,6 +3640,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     seen?: PullLook,
   ): Promise<void> {
     const { desk, repository, store } = this.#options;
+    await this.#answerOwnerInLine(line, runId, said);
     if (await this.#conflictTold(line, runId)) return;
     const asked = await this.#round(line);
     await this.#letters.handedIn(line.projectId, line.threadId, asked.title);

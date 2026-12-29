@@ -162,6 +162,12 @@ PR（⟦url⟧）上这几项检查一步都没有跑，GitHub 没给它们分�
 【开工以后又说过的，和上面不一样的照这里】
 ⟦words⟧
 
+== projects.letter.owner-silent ==
+用途：用户没在这一件里说过话，做它的却要写给用户，退回去时说的话
+位置：last-user-message　输出：free-text
+----
+用户没有在这一件里跟你说过话，这句没有送出去。要用户定的事、缺的东西，用 project_tell 写给统筹。
+
 == projects.line ==
 用途：同一个项目里另开一条线做另一件事时，给这条线的开工说明
 位置：last-user-message　输出：free-text
@@ -294,6 +300,22 @@ GitHub 上的检查等了 6 个小时还没有跑完。
 怎样算做完：
 ⟦requirements⟧
 不要做什么：⟦avoid⟧
+
+== projects.owner-change ==
+用途：用户点进这一件直接说的话，记进这件的说明，验收的和换来接着做的都看得到
+位置：last-user-message　输出：free-text
+运行时填入：text（下面用 ⟦名字⟧ 标出）
+----
+用户后来直接对做的说：⟦text⟧
+
+== projects.owner-words ==
+用途：用户点进这一件直接说的话，由程序照抄给做它的
+位置：last-user-message　输出：free-text
+运行时填入：words（下面用 ⟦名字⟧ 标出）
+----
+【用户直接对你说】由程序照抄：
+⟦words⟧
+先用 project_tell 回一句，to 写“用户”。问你的，直接答；要改的，说打算改成什么样，再照这次说的改，和原来的说明不一样时以这次为准。改好了再用它说一句结果。回的话写给不懂技术的人看：说现在能用什么、哪里会变，不写文件名、分支、编号。回完接着做手上的事。统筹那边程序已经抄了一份，不用再转。
 
 == projects.pull.ask ==
 用途：交回给主对话的结果末尾：为什么要用户点头、点头以后怎么合

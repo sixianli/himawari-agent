@@ -58,6 +58,7 @@ export interface ProjectWordsRecord {
   readonly saidThreadId: string;
   readonly saidRunId: string;
   readonly saidAt: string;
+  readonly answeredAt: string | null;
 }
 
 export interface ProjectLimitRecord {

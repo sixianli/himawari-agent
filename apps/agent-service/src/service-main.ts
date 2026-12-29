@@ -5287,6 +5287,12 @@ export async function startTenantRuntime(
               read: (id: string) => requireValue(repository).memoryReminders().read(id),
             },
             steering,
+            ...(projectWork
+              ? {
+                  ownerSpokeInLine: (said: Parameters<typeof projectWork.ownerSpoke>[0]) =>
+                    projectWork.ownerSpoke(said),
+                }
+              : {}),
             wakeRuns: () => runs?.loop.wakeup(),
           },
           onDiagnostic: (event: Record<string, string>) =>

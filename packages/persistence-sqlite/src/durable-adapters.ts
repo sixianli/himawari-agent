@@ -1587,6 +1587,7 @@ export class SqliteDurableAdapters {
       readCarriedOwnerWords: (input) => this.context.read("thread.readCarriedOwnerWords", input),
       carryOwnerWords: (input) => this.context.write("thread.carryOwnerWords", { input }),
       readRetryableQuestion: (input) => this.context.read("thread.readRetryableQuestion", input),
+      passOnOwnerRun: (input) => this.context.write("thread.passOnOwnerRun", { input }),
       unfoldOwnerRun: (input) => this.context.write("thread.unfoldOwnerRun", { input }),
       foldOwnerRuns: (input) => this.context.write("thread.foldOwnerRuns", { input }),
       setRunAside: (input) => this.context.write("thread.setRunAside", { input }),

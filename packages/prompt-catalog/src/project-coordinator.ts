@@ -83,6 +83,37 @@ export const PROJECT_COORDINATOR_WORDS = templatePrompt({
   segments: [text("用户说，由程序照抄：\n"), slot("words")],
 });
 
+export const PROJECT_COORDINATOR_LINE_HEARD = templatePrompt({
+  id: "projects.coordinator.line-heard",
+  purpose: "用户点进某一件直接说的话，抄给统筹一份；做它的已经听到，由它回答",
+  usedBy: [TALK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("【抄给你】用户点进“"),
+    slot("title"),
+    text("”那件直接说的，由程序照抄，做它的已经听到，会在那边回答：\n"),
+    slot("words"),
+    text(
+      "\n你不用回答用户，也不用再转给那一件。只看总清单、别的件和共用约定要不要跟着改：要改就改，不用改就停。",
+    ),
+  ],
+});
+
+export const PROJECT_COORDINATOR_LINE_ASKED = templatePrompt({
+  id: "projects.coordinator.line-asked",
+  purpose: "用户点进一件没有人在做的（还没开始、已经合好、停了），说的话由统筹接",
+  usedBy: [TALK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("用户点进“"),
+    slot("title"),
+    text("”那件说的，由程序照抄。那件现在没有人在做，由你接，你的回答会放回那一件里：\n"),
+    slot("words"),
+  ],
+});
+
 export const PROJECT_COORDINATOR_IDEA = templatePrompt({
   id: "projects.coordinator.idea",
   purpose: "项目是 Himawari 自己想到、用户在卡上点头的，把卡上写的内容带给统筹",

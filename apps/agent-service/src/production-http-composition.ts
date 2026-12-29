@@ -531,6 +531,10 @@ export interface ProductionHttpCompositionOptions {
         ProductionOwnerSteering,
         "listening" | "deliver" | "steer" | "offer" | "finishingAnswer" | "passOn" | "takeBack"
       >;
+      readonly ownerSpokeInLine?: (said: {
+        readonly threadId: string;
+        readonly runId: string;
+      }) => Promise<boolean>;
       readonly wakeRuns: () => void;
     };
     readonly onDiagnostic?: (event: Record<string, string>) => void;
@@ -1341,6 +1345,7 @@ export async function createProductionHttpComposition(
         agentId,
         threads,
         ...(mainThreadInbox.steering ? { steering: mainThreadInbox.steering } : {}),
+        ...(mainThreadInbox.ownerSpokeInLine ? { passOn: mainThreadInbox.ownerSpokeInLine } : {}),
         limit: () =>
           configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun,
         clock: { now: clock },

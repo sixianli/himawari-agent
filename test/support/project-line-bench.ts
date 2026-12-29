@@ -75,6 +75,10 @@ import {
   ProductionOnlineWork,
 } from "../../apps/agent-service/src/production-online-work.ts";
 import { onlineWorkspace } from "../../apps/agent-service/src/production-online-workspace.ts";
+import {
+  ProductionOwnerMessages,
+  registerOwnerMessageSource,
+} from "../../apps/agent-service/src/production-owner-messages.ts";
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
 import {
   githubAccessOf,
@@ -200,6 +204,7 @@ export interface ProjectLineBench {
   acceptance(): ProductionAcceptance;
   budgetOf(threadId: string): ReturnType<ProjectStorePort["readBudget"]>;
   talkToMain(said?: string): Promise<string>;
+  talkIn(threadId: string, said: string): Promise<string>;
   inMain(
     said: string,
     args: Record<string, unknown>,
@@ -522,10 +527,12 @@ export async function projectLineBench(
     const payloads = repository.payloadStore(ownerId, agentId);
     const threads = repository.threadRepository();
     const clock = { now };
+    let wakeInbox = () => {};
     const commands = new ThreadCommandService({
       repository: threads,
       clock,
       authority: () => fence,
+      ownerInbox: { queued: () => wakeInbox() },
     });
     const common = { ...scope, threads, commands, payloads, protector, clock };
     const mainThread = new ProductionMainThread(common);
@@ -783,6 +790,7 @@ export async function projectLineBench(
       clock,
     });
     subthreads.registerSources(inbox.sources);
+    registerOwnerMessageSource(inbox.sources);
     subthreads.attach({
       inbox,
       cancelThreadRuns: cancelSubthreadRuns({
@@ -816,6 +824,16 @@ export async function projectLineBench(
         wakeRuns: () => undefined,
         pollMs: 20,
         subthreads,
+        ownerMessages: new ProductionOwnerMessages({
+          ...scope,
+          threads,
+          steering,
+          passOn: (said) => work.ownerSpoke(said),
+          limit: () => 20,
+          clock,
+          pollMs: 20,
+          released: () => runs.loop.wakeup(),
+        }),
         steerRun: (runId, ref, text) => steering.steer(runId, { ref, modelContent: text }),
         checkpoints: repository.runCheckpointStore(ownerId, agentId, fence),
       }),
@@ -828,6 +846,7 @@ export async function projectLineBench(
           `${now()} ${JSON.stringify(error)} ${String((error as Error)?.stack ?? error)}`,
         ),
     });
+    wakeInbox = () => loop.wake();
     inbox.onQueued(() => loop.wake());
     github?.onHeard(() => loop.wake());
     const gateway = buildHttpGatewayServer({
@@ -919,10 +938,12 @@ export async function projectLineBench(
   let calls = 0;
   const approvals: ProjectApproval[] = [];
 
-  const ownerRun = async (said = "用户的私房话") => {
+  const ownerRun = async (said = "用户的私房话", threadId?: string) => {
     calls += 1;
     const ref = `owner:${calls}`;
-    const main = await live.mainThread.ensure();
+    const main = (threadId ?? (await live.mainThread.ensure())) as Awaited<
+      ReturnType<typeof live.mainThread.ensure>
+    >;
     await live.payloads.put(
       await protector.protect({
         ...scope,
@@ -1244,6 +1265,7 @@ export async function projectLineBench(
         ...(doneWhen === undefined ? {} : { title: "改一处", done_when: doneWhen }),
       }),
     talkToMain: (said) => ownerRun(said),
+    talkIn: (threadId, said) => ownerRun(said, threadId),
     hear: (repository, signedWith) => live.hear(repository, signedWith),
     githubAccess: (line) =>
       githubAccessOf(live.github as ProjectGithub)(line, new AbortController().signal),

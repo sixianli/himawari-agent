@@ -268,6 +268,12 @@ const SHOWN_IN_CHAT_SQL = `(
   )
 )`;
 
+const isMakerSql = (threadId: string) => `EXISTS (
+  SELECT 1 FROM project_lines made JOIN projects project ON project.id = made.project_id
+  JOIN project_coordinators led ON led.project_id = made.project_id
+  WHERE made.thread_id = ${threadId} AND made.checks_thread_id IS NULL AND project.kind = 'project'
+)`;
+
 const spokenToOwnerSql = (threadId: string, runId: string) => `(
   NOT EXISTS (SELECT 1 FROM project_coordinators led WHERE led.thread_id = ${threadId})
   OR NOT EXISTS (
@@ -284,10 +290,16 @@ const spokenToOwnerSql = (threadId: string, runId: string) => `(
 
 const TALK_ONLY_SQL = `AND (
   role = 'owner'
-  OR NOT EXISTS (
-    SELECT 1 FROM project_coordinators led WHERE led.thread_id = thread_messages.thread_id
+  OR (${isMakerSql("thread_messages.thread_id")} AND content_ref LIKE 'project-said:%')
+  OR (
+    NOT ${isMakerSql("thread_messages.thread_id")}
+    AND (
+      NOT EXISTS (
+        SELECT 1 FROM project_coordinators led WHERE led.thread_id = thread_messages.thread_id
+      )
+      OR (role = 'agent' AND ${spokenToOwnerSql("thread_messages.thread_id", "thread_messages.run_id")})
+    )
   )
-  OR (role = 'agent' AND ${spokenToOwnerSql("thread_messages.thread_id", "thread_messages.run_id")})
 )`;
 
 const SAID_IN_MAIN_CHAT_SQL = `SELECT * FROM (
@@ -301,6 +313,7 @@ const SAID_IN_MAIN_CHAT_SQL = `SELECT * FROM (
       SELECT words.message_id FROM project_words words
       JOIN project_coordinators led ON led.project_id = words.project_id
       WHERE led.thread_id = @threadId AND words.said_thread_id <> led.thread_id
+        AND words.said_thread_id NOT IN (SELECT made.thread_id FROM project_lines made)
       UNION
       SELECT saying.message_id FROM project_sayings saying
       JOIN project_coordinators led ON led.project_id = saying.project_id
@@ -394,6 +407,10 @@ export class SqliteThreadOperations {
         return readTakenBackOwnerWords(
           this.database,
           (payload as { input: { ownerId: OwnerId; agentId: AgentId; runId: RunId } }).input,
+        );
+      case "thread.passOnOwnerRun":
+        return this.passOnOwnerRun(
+          (payload as { input: Parameters<ThreadRepositoryPort["passOnOwnerRun"]>[0] }).input,
         );
       case "thread.unfoldOwnerRun":
         return this.unfoldOwnerRun(
@@ -1929,6 +1946,34 @@ export class SqliteThreadOperations {
     }));
   }
 
+  private passOnOwnerRun({
+    ownerId,
+    agentId,
+    runId,
+    now,
+  }: Parameters<ThreadRepositoryPort["passOnOwnerRun"]>[0]): boolean {
+    return this.database
+      .transaction(() => {
+        const { changes } = this.database
+          .prepare(
+            `UPDATE runs SET status = 'completed', revision = revision + 1, updated_at = ?
+             WHERE id = ? AND owner_id = ? AND agent_id = ? AND status = 'accepted'
+               AND EXISTS (
+                 SELECT 1 FROM triggers t
+                 WHERE t.id = runs.trigger_id AND t.source_type = 'user_message'
+               )
+               AND NOT EXISTS (SELECT 1 FROM run_coordination_checkpoints c WHERE c.run_id = runs.id)`,
+          )
+          .run(now, runId, ownerId, agentId);
+        if (changes > 0)
+          this.database
+            .prepare("UPDATE turns SET committed_at = ? WHERE run_id = ? AND committed_at IS NULL")
+            .run(now, runId);
+        return changes > 0;
+      })
+      .immediate();
+  }
+
   private unfoldOwnerRun(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
@@ -2513,7 +2558,7 @@ export class SqliteThreadOperations {
             query.ownerId,
             query.agentId,
             query.threadId,
-            `${SHOWN_IN_CHAT_SQL} AND ${spokenToOwnerSql("r.thread_id", "r.id")}`,
+            `${SHOWN_IN_CHAT_SQL} AND NOT ${isMakerSql("r.thread_id")} AND ${spokenToOwnerSql("r.thread_id", "r.id")}`,
           ),
         };
       })

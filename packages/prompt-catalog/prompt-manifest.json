@@ -1884,6 +1884,16 @@
     "changedIn": "ADR 0414",
     "reason": "要发布的项目，总验过了还要在真的网址上再试一遍才算做完"
   },
+  "projects.coordinator.line-asked": {
+    "sha256": "e1ceb58676c8c7e2c4d9f3d852489f2a988b7316005c262ec5b277434b44d977",
+    "changedIn": "ADR 0414",
+    "reason": "点进某一件直接说话：做它的听到、回他，并抄给统筹"
+  },
+  "projects.coordinator.line-heard": {
+    "sha256": "fa94aa127840280214e32fa10b6d7c85740de9a60bacfa013e1ea5af882777af",
+    "changedIn": "ADR 0414",
+    "reason": "点进某一件直接说话：做它的听到、回他，并抄给统筹"
+  },
   "projects.coordinator.repository": {
     "sha256": "6e8a7024198cdd77a305d1eb5e21613055e764621b0416e2201c60005246ca08",
     "changedIn": "ADR 0414",
@@ -1938,6 +1948,11 @@
     "sha256": "82d5491124d47c42b4b8821d73eeecceb1ec5e786f6ea66fa70bfa81afe08348",
     "changedIn": "ADR 0414",
     "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
+  },
+  "projects.letter.owner-silent": {
+    "sha256": "a2838cad7973a0deece9dc8143f954a16628d0dbc1cd6814c98f2ce3b540b880",
+    "changedIn": "ADR 0414",
+    "reason": "点进某一件直接说话：做它的听到、回他，并抄给统筹"
   },
   "projects.letter.to-coordinator": {
     "sha256": "c86f6b400abee8e4d2828307b1d4c53a24c9d3dab9dc0c1cc37033abd944c8a8",
@@ -2028,6 +2043,16 @@
     "sha256": "ab11f7ad769efe620029fbe1885bf1a27121dbd70b57a5e2a2c3f0ffdb461907",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.owner-change": {
+    "sha256": "8f2766741ce1a5d67bdc7266da0c2c58b449d14f3e5ec072657d1898b1129cdb",
+    "changedIn": "ADR 0414",
+    "reason": "点进某一件直接说话：做它的听到、回他，并抄给统筹"
+  },
+  "projects.owner-words": {
+    "sha256": "142b1432754b311aac9b11171b389e05bfe3de022879f4dd1d8199c240f7f8b2",
+    "changedIn": "ADR 0414",
+    "reason": "点进某一件直接说话：做它的听到、回他，并抄给统筹"
   },
   "projects.pi-instructions": {
     "sha256": "10ad5ebebd8ef57b5311d41fe07984ab6df26514ac0447066d6ea7ab834fdfc9",
@@ -3940,9 +3965,9 @@
     "reason": "每件的步骤存成清单，换人从清单接着做"
   },
   "tools.project-tell": {
-    "sha256": "baf4ebf0ed7d48dc6533ef1b6f1f1b79a631df4c2bdcc149478c138af330769f",
+    "sha256": "09c04d69d5ecb2ef596023de0c37a8f949eabdf954200c70704c201d8d6b8dcb",
     "changedIn": "ADR 0414",
-    "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
+    "reason": "点进某一件直接说话：做它的听到、回他，并抄给统筹"
   },
   "tools.recall": {
     "sha256": "9f2acdd46908a6fed450a84cf7451076bf4b59787486a7823e94bc989e52c192",
