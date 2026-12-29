@@ -2315,7 +2315,8 @@
     "52575581734",
     "52578475968",
     "52582978798",
-    "52584849150"
+    "52584849150",
+    "52589204844"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -3748,8 +3749,8 @@
           "ui:HimawariUITests/ChatComposerTests/testASiteThatRefusesTheCloudBrowserAsksOnceForYourMacWithThreeAnswers",
           "ui:HimawariUITests/SettingsPagesTests/testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone"
         ],
-        "state": "running",
-        "run": "52589204844",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
