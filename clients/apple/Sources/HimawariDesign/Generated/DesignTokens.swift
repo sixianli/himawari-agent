@@ -495,6 +495,8 @@ public enum DesignTokens {
         public static let replyFlashOpacity: CGFloat = 0.18
         public static let replyFlashSeconds: CGFloat = 0.6
         public static let replyQuoteGap: CGFloat = 8
+        public static let replyWordsFlashOwn: CGFloat = 0.45
+        public static let replyWordsFlashSeconds: CGFloat = 1.6
         public static let sentPageGap: CGFloat = 16
         public static let sentPageIcon: CGFloat = 56
         public static let sentStripBorder: CGFloat = 2
@@ -510,6 +512,10 @@ public enum DesignTokens {
         public static let stepOutputLines: CGFloat = 12
         public static let stepThumbHeight: CGFloat = 40
         public static let stepThumbWidth: CGFloat = 64
+        public static let swipeReplyArrow: CGFloat = 32
+        public static let swipeReplyGive: CGFloat = 0.2
+        public static let swipeReplyNeed: CGFloat = 60
+        public static let swipeReplySlack: CGFloat = 12
         public static let tableColumnGap: CGFloat = 16
         public static let tableFontSize: CGFloat = 15
         public static let tableLabelGap: CGFloat = 12

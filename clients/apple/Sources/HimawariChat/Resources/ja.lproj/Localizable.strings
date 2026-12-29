@@ -100,6 +100,7 @@
 "chat.menu.reply" = "返信";
 "chat.menu.copy" = "コピー";
 "chat.menu.select" = "テキストを選択";
+"chat.menu.quote" = "引用して質問";
 "chat.menu.why" = "なぜ伝えたか";
 "chat.menu.steps" = "手順を見る";
 "chat.jumpLatest" = "最新へ";

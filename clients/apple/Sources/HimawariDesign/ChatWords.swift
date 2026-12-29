@@ -47,16 +47,25 @@ public enum ChatSpacing {
 public struct ChatWords: View {
     private let text: String
     private let token: TypeToken
+    private let pointed: NSRange?
     @ChatFace private var face
 
-    public init(_ text: String, _ token: TypeToken) {
+    public init(_ text: String, _ token: TypeToken, pointed: NSRange? = nil) {
         self.text = text
         self.token = token
+        self.pointed = pointed
     }
 
     public var body: some View {
         let script = ChatScript.of(text)
-        Text(ChatSpacing.words(text, font: face.font(token, script: script)))
+        Text(words(ChatSpacing.words(text, font: face.font(token, script: script))))
             .chatType(token, script: script)
+    }
+
+    private func words(_ spaced: AttributedString) -> AttributedString {
+        guard let pointed, let range = Range(pointed, in: spaced) else { return spaced }
+        var marked = spaced
+        marked[range][AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] = .hmReplyBar.opacity(DesignTokens.Chat.replyWordsFlashOwn)
+        return marked
     }
 }

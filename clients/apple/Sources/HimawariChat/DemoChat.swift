@@ -747,6 +747,28 @@ public enum DemoChatFixtures {
         )
     }
 
+    static let quotedStop = "第6站"
+    static let quotedWordsQuestion = "这一站有电梯吗"
+
+    public static func quotedWords() -> DemoChatState {
+        let start = todayAt(14, 58)
+        var state = longTrip()
+        let trip = state.texts["text:m2"] ?? ""
+        let place = (trip as NSString).range(of: quotedStop)
+        let words = PickedWords.find(place, of: trip, in: trip)
+        let before = state.details[osakaThreadId]?.messages ?? []
+        let asked: [ThreadMessage] = [
+            decode(message("m3", 3, role: "owner", at: start)),
+            decode(message("m4", 4, role: "agent", at: start.addingTimeInterval(9))),
+        ]
+        if let detail = state.details[osakaThreadId] {
+            state.details[osakaThreadId] = ThreadDetail(thread: detail.thread, messages: before + asked, runs: detail.runs, nextSequence: nil)
+        }
+        state.texts["text:m3"] = MessageReply.compose(replyingTo: "m2", picked: words, text: quotedWordsQuestion)
+        state.texts["text:m4"] = "有，出站口左手边就是。"
+        return state
+    }
+
     public static func memoryNoticed() -> DemoChatState {
         let start = todayAt(14, 48)
         var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))

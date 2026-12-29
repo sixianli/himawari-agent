@@ -104,6 +104,147 @@ final class ChatMessageMenuTests: XCTestCase {
         }
     }
 
+    func testDoubleTappingAWordSelectsItAndAskingAboutItQuotesOnlyThatWord() {
+        let app = DemoApp.launch("next-17-chat-fruits")
+        let line = answerLine(endingWith: "菠萝", in: app)
+        line.tap()
+        let inPlace = app.textViews["chat.selectInPlace"].firstMatch
+        XCTAssertFalse(inPlace.waitForExistence(timeout: 1.5), "a single tap started selecting")
+        line.doubleTap()
+        XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "double-tapping a word did not start selecting")
+        let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["拷贝", "复制", "Copy"])).firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "double-tapping a word did not show the edit menu")
+        attachScreenshot("double-tapped-word", app: app)
+        ask(in: app)
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !inPlace.exists }, "asking about the words did not end selecting")
+        let quote = replyBar(in: app)
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "asking about the words did not show them above the input")
+        attachScreenshot("quoted-word", app: app)
+        XCTAssertTrue(quote.label.contains("菠萝"), "the quote above the input is not the word that was selected: \(quote.label)")
+        XCTAssertFalse(quote.label.contains("苹果") || quote.label.contains("水果"), "the quote above the input holds more than the selected word: \(quote.label)")
+        app.terminate()
+    }
+
+    func testDoubleTappingYourOwnMessageSelectsAWordAndATripleTapSelectsTheParagraph() {
+        let app = DemoApp.launch("04-chat")
+        let own = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "帮我看下几点出门")).firstMatch
+        XCTAssertTrue(own.waitForExistence(timeout: 10), "your own message is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { own.isHittable }, "your own message cannot be touched")
+        let whole = own.label
+        own.doubleTap()
+        let inPlace = app.textViews["chat.selectInPlace"].firstMatch
+        XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "double-tapping your own message did not start selecting")
+        ask(in: app)
+        let word = replyBar(in: app)
+        XCTAssertTrue(word.waitForExistence(timeout: 5), "asking about a word of your own message did not show it above the input")
+        XCTAssertFalse(word.label.contains(whole), "double-tapping your own message quoted all of it instead of a word: \(word.label)")
+        app.terminate()
+
+        let fruits = DemoApp.launch("next-17-chat-fruits")
+        let title = answerLine(endingWith: "这周的水果：", in: fruits)
+        title.tap(withNumberOfTaps: 3, numberOfTouches: 1)
+        XCTAssertTrue(fruits.textViews["chat.selectInPlace"].firstMatch.waitForExistence(timeout: 5), "tapping three times did not start selecting")
+        Thread.sleep(forTimeInterval: 0.6)
+        attachScreenshot("triple-tapped-paragraph", app: fruits)
+        ask(in: fruits)
+        let paragraph = replyBar(in: fruits)
+        XCTAssertTrue(paragraph.waitForExistence(timeout: 5), "asking about a paragraph did not show it above the input")
+        XCTAssertTrue(paragraph.label.contains("这周的水果"), "tapping three times did not select the whole paragraph: \(paragraph.label)")
+        XCTAssertFalse(paragraph.label.contains("苹果"), "tapping three times selected more than one paragraph: \(paragraph.label)")
+        fruits.terminate()
+    }
+
+    func testPullingAMessageToTheRightRepliesToItOnlyOnceItIsPulledFarEnough() {
+        let app = DemoApp.launch("04-chat")
+        let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch
+        let own = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "帮我看下几点出门")).firstMatch
+        let quote = replyBar(in: app)
+        pullRight(answer, "the answer", by: 40, in: app)
+        XCTAssertFalse(quote.waitForExistence(timeout: 1.5), "pulling an answer 40 points already replied to it")
+        pullRight(answer, "the answer", by: -140, in: app)
+        XCTAssertFalse(quote.waitForExistence(timeout: 1.5), "pulling an answer to the left replied to it")
+        let resting = answer.frame
+        pullRight(answer, "the answer", by: 140, in: app)
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "pulling an answer to the right did not reply to it")
+        attachScreenshot("pulled-to-reply", app: app)
+        XCTAssertTrue(quote.label.contains("会面定在"), "the reply is not to the answer that was pulled: \(quote.label)")
+        XCTAssertEqual(answer.frame.minX, resting.minX, accuracy: 1, "the answer did not go back to its place after the pull")
+        app.buttons[SourceText.zh(module, "chat.reply.cancel")].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !quote.exists }, "cancelling the reply did not take the quote away")
+        pullRight(own, "your own message", by: 90, in: app)
+        XCTAssertTrue(replyBar(in: app, to: "chat.reply.toOwner").waitForExistence(timeout: 5), "pulling your own message to the right did not reply to it")
+        app.terminate()
+
+        let table = DemoApp.launch("next-2-chat-table")
+        let code = table.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "lsof")).firstMatch
+        pullRight(code, "the code block", by: 140, in: table)
+        XCTAssertFalse(replyBar(in: table).waitForExistence(timeout: 1.5), "pulling a code block sideways replied to the message")
+        table.terminate()
+    }
+
+    func testWordsSelectedWhileTheAnswerIsStillBeingWrittenStaySelectedUntilItIsDone() {
+        let app = DemoApp.launch("next-17-chat-live")
+        let field = app.descendants(matching: .any)["chat.input"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the chat has no input")
+        field.tap()
+        field.typeText("帮我排一下")
+        let send = app.buttons["chat.send"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "typing did not bring up the send button")
+        send.tap()
+        let second = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第2步")).firstMatch
+        XCTAssertTrue(second.waitForExistence(timeout: 10), "the answer did not start")
+        second.doubleTap()
+        let inPlace = app.textViews["chat.selectInPlace"].firstMatch
+        XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "double-tapping an answer that is still being written did not start selecting")
+        let begun = (inPlace.value as? String) ?? ""
+        XCTAssertFalse(begun.contains("第24步"), "the answer was already finished when the words were selected, so this checks nothing: \(begun.suffix(40))")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 20) { ((inPlace.exists ? inPlace.value as? String : nil) ?? "").contains("第24步") }, "selecting ended, or the answer stopped growing, while it was being written")
+        Thread.sleep(forTimeInterval: 1)
+        attachScreenshot("selected-through-the-end", app: app)
+        XCTAssertTrue(inPlace.exists, "the selection was lost when the answer was done")
+        app.terminate()
+    }
+
+    func testTappingAQuoteOfAFewWordsGoesToThoseWordsInALongAnswer() {
+        let app = DemoApp.launch("next-17-chat-quoted-words")
+        let question = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "这一站有电梯吗")).firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 10), "the question about the words is not on screen")
+        let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第6站")).matching(NSPredicate(format: "label CONTAINS %@", "先确认")).firstMatch
+        XCTAssertFalse(line.exists && line.isHittable, "the quoted words are already on screen, so this checks nothing")
+        let quote = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "第6站")).firstMatch
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "the question does not show the words it is about")
+        XCTAssertFalse(quote.label.contains("第7站"), "the question shows more than the quoted words: \(quote.label)")
+        quote.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.exists && line.isHittable }, "tapping the quote did not bring the quoted words on screen")
+        attachScreenshot("jumped-to-the-words", app: app)
+        app.terminate()
+    }
+
+    private func answerLine(endingWith words: String, in app: XCUIApplication) -> XCUIElement {
+        let line = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", words)).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the line \(words) is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.isHittable }, "the line \(words) cannot be touched")
+        return line
+    }
+
+    private func ask(in app: XCUIApplication) {
+        let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", SourceText.zh(module, "chat.menu.quote"))).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "the edit menu does not offer to ask about the words")
+        item.tap()
+    }
+
+    private func replyBar(in app: XCUIApplication, to key: String = "chat.reply.toAgent") -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh(module, key))).firstMatch
+    }
+
+    private func pullRight(_ target: XCUIElement, _ name: String, by distance: CGFloat, in app: XCUIApplication) {
+        XCTAssertTrue(target.waitForExistence(timeout: 10), "\(name) is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { target.isHittable }, "\(name) cannot be touched: \(target.frame) in \(app.frame)")
+        let from = target.coordinate(withNormalizedOffset: CGVector(dx: distance < 0 ? 0.7 : 0.2, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: distance, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        Thread.sleep(forTimeInterval: 0.6)
+    }
+
     func testOneOrdinaryLongPressOpensTheMenuOfALongAnswerAsReliablyAsOfAShortOne() {
         let long = singlePresses(scene: "next-17-chat-long-answer", text: "第20站")
         let short = singlePresses(scene: "04-chat", text: "8:50 出门")

@@ -11,6 +11,7 @@ struct MessageMenuActions {
     var reply: (() -> Void)?
     let copy: () -> Void
     let select: () -> Void
+    var quote: ((_ range: NSRange, _ shown: String) -> Void)? = nil
     var why: (() -> Void)? = nil
     var steps: (() -> Void)? = nil
     var sentAt: Date? = nil
@@ -107,6 +108,7 @@ enum PressedPoint {
     private static var answer: PressedAnswer?
 
     static func record(_ touch: UITouch) {
+        TapTrail.began(touch)
         last = touch.location(in: nil)
         var current = touch.view
         while let view = current, !(view is AnswerView) { current = view.superview }
@@ -186,7 +188,7 @@ enum WordAtPoint {
 enum SelectionStart {
     @MainActor
     static func textView(_ attributed: NSAttributedString, coordinator: SelectableTextView.Coordinator) -> UITextView {
-        let view = UITextView()
+        let view = PickingTextView()
         view.isEditable = false
         view.isSelectable = true
         view.isScrollEnabled = false
@@ -198,7 +200,15 @@ enum SelectionStart {
         view.attributedText = attributed
         view.delegate = coordinator
         view.accessibilityIdentifier = "chat.selectInPlace"
-        let menu = UIEditMenuInteraction(delegate: nil)
+        let tap = WordTapRecognizer()
+        tap.cancelsTouchesInView = false
+        tap.delaysTouchesEnded = false
+        tap.picked = { [weak view, weak coordinator] in
+            guard let view, let coordinator, TapTrail.count >= 3 else { return }
+            coordinator.pickParagraph(in: view)
+        }
+        view.addGestureRecognizer(tap)
+        let menu = UIEditMenuInteraction(delegate: coordinator)
         view.addInteraction(menu)
         coordinator.menu = menu
         return view
@@ -209,21 +219,27 @@ enum SelectionStart {
         DispatchQueue.main.async {
             view.layoutIfNeeded()
             view.becomeFirstResponder()
-            if let range = word(view) {
+            let whole = NSRange(location: 0, length: view.attributedText.length)
+            if let kept = PickedRange.kept.map({ NSIntersectionRange($0, whole) }), kept.length > 0 {
+                view.selectedRange = kept
+            } else if let range = word(view) {
                 view.selectedTextRange = range
+                if TapTrail.isPicking, TapTrail.count >= 3 { coordinator.pickParagraph(in: view) }
             } else {
-                view.selectedRange = NSRange(location: 0, length: view.attributedText.length)
+                view.selectedRange = whole
             }
+            PickedRange.kept = view.selectedRange
             coordinator.started = true
-            let rect = view.selectedTextRange.map { view.firstRect(for: $0) } ?? .null
-            let point = rect.isNull || rect.isInfinite ? CGPoint(x: view.bounds.midX, y: view.bounds.minY) : CGPoint(x: rect.midX, y: rect.minY)
-            coordinator.menu?.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+            coordinator.view = view
+            PickedRange.picking = coordinator
+            coordinator.showMenu()
         }
     }
 }
 
 struct SelectableTextView: UIViewRepresentable {
     let attributed: NSAttributedString
+    var quote: ((NSRange, String) -> Void)?
     let end: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(end: end) }
@@ -240,6 +256,7 @@ struct SelectableTextView: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.end = end
+        context.coordinator.quote = quote
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
@@ -249,35 +266,104 @@ struct SelectableTextView: UIViewRepresentable {
         return CGSize(width: width, height: ceil(fitted.height))
     }
 
-    final class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UIEditMenuInteractionDelegate {
         var end: () -> Void
+        var quote: ((NSRange, String) -> Void)?
         var started = false
         var menu: UIEditMenuInteraction?
+        weak var view: UITextView?
+        fileprivate var written: String?
+        private var growing = false
 
         init(end: @escaping () -> Void) {
             self.end = end
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
-            guard started, textView.selectedRange.length == 0 else { return }
+            guard started, !growing else { return }
+            guard textView.selectedRange.length == 0 else {
+                PickedRange.kept = textView.selectedRange
+                return
+            }
+            if TapTrail.isPicking {
+                pickParagraph(in: textView)
+                return
+            }
             started = false
             end()
+        }
+
+        func pickParagraph(in view: UITextView) {
+            guard let kept = PickedRange.kept ?? (view.selectedRange.length > 0 ? view.selectedRange : nil) else { return }
+            let text = view.attributedText.string as NSString
+            guard kept.location < text.length else { return }
+            var paragraph = text.paragraphRange(for: NSRange(location: kept.location, length: 0))
+            while paragraph.length > 0, text.substring(with: NSRange(location: NSMaxRange(paragraph) - 1, length: 1)).first?.isNewline == true { paragraph.length -= 1 }
+            guard paragraph.length > 0 else { return }
+            PickedRange.kept = paragraph
+            if view.selectedRange != paragraph { view.selectedRange = paragraph }
+            showMenu()
+        }
+
+        func showMenu() {
+            guard started, let view, let window = view.window, view.selectedRange.length > 0 else { return }
+            let rect = view.selectedTextRange.map { view.firstRect(for: $0) } ?? .null
+            guard !rect.isNull, !rect.isInfinite else { return }
+            let point = CGPoint(x: rect.midX, y: rect.minY)
+            guard window.bounds.contains(view.convert(point, to: window)) else { return }
+            menu?.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+        }
+
+        fileprivate func grow(_ view: UITextView, to text: String, _ next: () -> NSAttributedString) {
+            guard written != text else { return }
+            written = text
+            let shown = next()
+            let old = view.textStorage.string as NSString
+            let same = min(old.commonPrefix(with: shown.string, options: .literal).utf16.count, old.length)
+            let kept = view.selectedRange
+            growing = true
+            view.textStorage.replaceCharacters(in: NSRange(location: same, length: old.length - same), with: shown.attributedSubstring(from: NSRange(location: same, length: shown.length - same)))
+            let whole = NSRange(location: 0, length: shown.length)
+            if view.selectedRange != kept { view.selectedRange = NSIntersectionRange(kept, whole) }
+            growing = false
+        }
+
+        func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? {
+            view.map { withQuote(suggestedActions, of: $0, range: $0.selectedRange) }
+        }
+
+        func textView(_ textView: UITextView, editMenuForTextInRanges ranges: [NSValue], suggestedActions: [UIMenuElement]) -> UIMenu? {
+            withQuote(suggestedActions, of: textView, range: textView.selectedRange)
+        }
+
+        private func withQuote(_ suggested: [UIMenuElement], of view: UITextView, range: NSRange) -> UIMenu {
+            guard quote != nil, range.length > 0 else { return UIMenu(children: suggested) }
+            let shown = view.attributedText.string
+            let ask = UIAction(title: L.text("chat.menu.quote"), image: MenuGlyph.reply.image) { [weak self] _ in
+                self?.quote?(range, shown)
+            }
+            var children = suggested
+            let copy = children.firstIndex { ($0 as? UIMenu)?.identifier == .standardEdit }
+            children.insert(ask, at: copy.map { $0 + 1 } ?? 0)
+            return UIMenu(children: children)
         }
     }
 }
 
 struct AnswerSelectionView: UIViewRepresentable {
     let text: String
+    var streaming = false
     let muted: Bool
     let width: CGFloat
+    var quote: ((NSRange, String) -> Void)?
     let end: () -> Void
 
     func makeCoordinator() -> SelectableTextView.Coordinator { SelectableTextView.Coordinator(end: end) }
 
     func makeUIView(context: Context) -> UITextView {
-        let style = AnswerStyle.make(width: width, environment: context.environment, muted: muted)
-        let layout = AnswerLayouts.shared.layout(text, streaming: false, style: style)
+        let layout = layout(in: context)
         let selection = AnswerSelection.make(layout)
+        context.coordinator.written = text
         let view = SelectionStart.textView(Self.shown(selection.string), coordinator: context.coordinator)
         view.textContainer.widthTracksTextView = false
         view.textContainer.size = CGSize(width: layout.style.width, height: .greatestFiniteMagnitude)
@@ -294,11 +380,17 @@ struct AnswerSelectionView: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.end = end
+        context.coordinator.quote = quote
+        context.coordinator.grow(view, to: text) { Self.shown(AnswerSelection.make(layout(in: context)).string) }
+    }
+
+    private func layout(in context: Context) -> AnswerLayout {
+        let style = AnswerStyle.make(width: width, environment: context.environment, muted: muted)
+        return AnswerLayouts.shared.layout(text, streaming: streaming, style: style)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        let style = AnswerStyle.make(width: width, environment: context.environment, muted: muted)
-        let layout = AnswerLayouts.shared.layout(text, streaming: false, style: style)
+        let layout = layout(in: context)
         let fitted = uiView.sizeThatFits(CGSize(width: layout.style.width, height: .greatestFiniteMagnitude))
         return CGSize(width: layout.size.width, height: ceil(max(fitted.height, layout.size.height)))
     }

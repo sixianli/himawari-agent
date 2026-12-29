@@ -62,6 +62,7 @@ enum DemoScene: String, CaseIterable {
     case chatRounds = "motion-chat-rounds"
     case chatFruits = "next-17-chat-fruits"
     case chatLongAnswer = "next-17-chat-long-answer"
+    case chatQuotedWords = "next-17-chat-quoted-words"
     case chatMixedWords = "next-22-chat-mixed-words"
     case chatFileChanges = "next-18-chat-file-changes"
     case chatAttachmentsTwo = "next-18-chat-attachments-2"
@@ -485,6 +486,8 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.fruitList())
         case .chatLongAnswer:
             chat(DemoChatFixtures.longTrip())
+        case .chatQuotedWords:
+            chat(DemoChatFixtures.quotedWords())
         case .chatMixedWords:
             chat(DemoChatFixtures.mixedWords())
         case .chatModelRefused:
