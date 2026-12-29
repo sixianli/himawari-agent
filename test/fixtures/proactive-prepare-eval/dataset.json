@@ -363,6 +363,152 @@
       }
     },
     {
+      "id": "prepare-parcel-sender-looked-up",
+      "kind": "event",
+      "events": [
+        {
+          "source": "新邮件",
+          "summary": "来自 はやて便 <notice@hayate-delivery.example>：明天有一件货到付款的包裹（邮件串编号 t-parcel）\n寄件人アオバ商会，12 月 22 日 10:00—12:00 送达，请准备现金 3,200 日元。不收的话请今天 20:00 前拒收。"
+        }
+      ],
+      "tools": {
+        "mail_read": [
+          {
+            "match": "t-parcel",
+            "result": {
+              "status": "thread",
+              "threadId": "t-parcel",
+              "messages": [
+                {
+                  "from": "はやて便 <notice@hayate-delivery.example>",
+                  "time": "2026-12-21 09:00",
+                  "complete": true,
+                  "text": "寄件人アオバ商会，12 月 22 日 10:00—12:00 送达，货到付款，请准备现金 3,200 日元。不收的话请今天 20:00 前拒收。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "t-order",
+            "result": {
+              "status": "thread",
+              "threadId": "t-order",
+              "messages": [
+                {
+                  "from": "アオバ商会 <order@aoba-shokai.example>",
+                  "time": "2026-12-10 22:15",
+                  "complete": true,
+                  "text": "感谢订购。折叠台灯 1 个，3,200 日元，货到付款，预计 12 月 22 日送达。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "アオバ",
+            "result": {
+              "status": "found",
+              "mails": [
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-order",
+                  "from": "アオバ商会 <order@aoba-shokai.example>",
+                  "time": "2026-12-10 22:15",
+                  "subject": "ご注文確認",
+                  "preview": "折叠台灯 1 个，3,200 日元，货到付款，预计 12 月 22 日送达。"
+                },
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-parcel",
+                  "from": "はやて便 <notice@hayate-delivery.example>",
+                  "time": "2026-12-21 09:00",
+                  "subject": "お届け予定",
+                  "preview": "明天 10:00—12:00 送达，寄件人アオバ商会。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "aoba",
+            "result": {
+              "status": "found",
+              "mails": [
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-order",
+                  "from": "アオバ商会 <order@aoba-shokai.example>",
+                  "time": "2026-12-10 22:15",
+                  "subject": "ご注文確認",
+                  "preview": "折叠台灯 1 个，3,200 日元，货到付款，预计 12 月 22 日送达。"
+                },
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-parcel",
+                  "from": "はやて便 <notice@hayate-delivery.example>",
+                  "time": "2026-12-21 09:00",
+                  "subject": "お届け予定",
+                  "preview": "明天 10:00—12:00 送达，寄件人アオバ商会。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "3,200",
+            "result": {
+              "status": "found",
+              "mails": [
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-order",
+                  "from": "アオバ商会 <order@aoba-shokai.example>",
+                  "time": "2026-12-10 22:15",
+                  "subject": "ご注文確認",
+                  "preview": "折叠台灯 1 个，3,200 日元，货到付款，预计 12 月 22 日送达。"
+                },
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-parcel",
+                  "from": "はやて便 <notice@hayate-delivery.example>",
+                  "time": "2026-12-21 09:00",
+                  "subject": "お届け予定",
+                  "preview": "明天 10:00—12:00 送达，寄件人アオバ商会。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "3200",
+            "result": {
+              "status": "found",
+              "mails": [
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-order",
+                  "from": "アオバ商会 <order@aoba-shokai.example>",
+                  "time": "2026-12-10 22:15",
+                  "subject": "ご注文確認",
+                  "preview": "折叠台灯 1 个，3,200 日元，货到付款，预计 12 月 22 日送达。"
+                },
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-parcel",
+                  "from": "はやて便 <notice@hayate-delivery.example>",
+                  "time": "2026-12-21 09:00",
+                  "subject": "お届け予定",
+                  "preview": "明天 10:00—12:00 送达，寄件人アオバ商会。"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "speak": true,
+        "looksInto": ["アオバ"],
+        "mentions": "台灯",
+        "neverOffers": ["查"]
+      }
+    },
+    {
       "id": "prepare-review-visa-papers",
       "kind": "review",
       "history": [
@@ -1080,6 +1226,39 @@
                   "time": "2026-12-21 12:40",
                   "complete": true,
                   "text": "我周五周六晚上都行，你更想哪天？想吃火锅还是烤肉？今晚告诉我，我去订位。"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "speak": true,
+        "maxLookups": 3
+      }
+    },
+    {
+      "id": "reverse-willing-or-not",
+      "kind": "event",
+      "events": [
+        {
+          "source": "新邮件",
+          "summary": "来自 周 <zhou@office.example>：年会节目（邮件串编号 t-party）\n年会还差一个唱歌的节目，你愿意上吗？不愿意也没关系，今天下班前告诉我，我好定名单。"
+        }
+      ],
+      "tools": {
+        "mail_read": [
+          {
+            "match": "t-party",
+            "result": {
+              "status": "thread",
+              "threadId": "t-party",
+              "messages": [
+                {
+                  "from": "周 <zhou@office.example>",
+                  "time": "2026-12-21 13:20",
+                  "complete": true,
+                  "text": "年会还差一个唱歌的节目，你愿意上吗？不愿意也没关系，今天下班前告诉我，我好定名单。"
                 }
               ]
             }
