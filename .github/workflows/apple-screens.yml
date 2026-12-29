@@ -71,7 +71,7 @@ jobs:
     needs: embedding-model
     if: ${{ !cancelled() && (needs.embedding-model.result == 'success' || !inputs.real_models) }}
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -88,8 +88,31 @@ jobs:
         run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens"
       - run: clients/apple/scripts/spotlight-off.sh
         if: ${{ inputs.mac_driver }}
-      - name: 试 Mac App 里操作别的软件的引擎
+      - name: 临时，编 Mac App 并跑它的单元测试
         if: ${{ inputs.mac_driver }}
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/screens"
+          bash clients/apple/scripts/mac-app-and-unit-tests.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/unit" 2>&1 | tee "$RUNNER_TEMP/screens/unit-tests.log"
+      - name: 临时，从源码编带补丁的引擎并换进这一轮
+        if: ${{ !cancelled() && inputs.mac_driver }}
+        timeout-minutes: 40
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/screens/engine"
+          bash clients/apple/scripts/build-mac-driver.sh clients/apple/mac-driver/source.json "$RUNNER_TEMP/screens/engine" 2>&1 | tee "$RUNNER_TEMP/screens/engine/build.log" | tail -40
+          python3 -I - "$RUNNER_TEMP/screens/engine" <<'P'
+          import hashlib, json, pathlib, sys
+          archive = next(pathlib.Path(sys.argv[1]).glob("*.tar.gz"))
+          path = pathlib.Path("clients/apple/mac-driver/pin.json")
+          pin = json.loads(path.read_text())
+          pin.update(url=archive.as_uri(), sha256=hashlib.sha256(archive.read_bytes()).hexdigest(), root=archive.name.removesuffix(".tar.gz"), executable="cua-driver")
+          path.write_text(json.dumps(pin, indent=2) + "\n")
+          print(path.read_text())
+          P
+      - name: 试 Mac App 里操作别的软件的引擎
+        if: ${{ !cancelled() && inputs.mac_driver }}
         timeout-minutes: 45
         env:
           HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
