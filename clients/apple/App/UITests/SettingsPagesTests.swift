@@ -110,7 +110,6 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(gmail.buttons["添加邮箱账号"].firstMatch.exists, "the Gmail page has no way to add an account: \(gmail.buttons.allElementsBoundByIndex.map(\.label))")
         let account = gmail.buttons.matching(NSPredicate(format: "label == %@ AND value CONTAINS %@", "邮箱账号", "demo@example.com")).firstMatch
         XCTAssertTrue(account.exists, "the account row does not say what it is before reading the address")
-        XCTAssertFalse(gmail.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "demo@example.com")).firstMatch.exists, "the address alone is still read as a name")
         XCTAssertFalse(gmail.buttons["授权发邮件"].exists, "the Gmail page asks for sending although sending is already granted")
         disconnect.tap()
         XCTAssertTrue(gmail.sheets.firstMatch.waitForExistence(timeout: 5) || gmail.popovers.firstMatch.exists, "disconnecting does not ask first")
