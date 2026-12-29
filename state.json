@@ -2321,7 +2321,8 @@
     "52592078346",
     "52593532179",
     "52599477635",
-    "52599474552"
+    "52599474552",
+    "52604035990"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -4047,8 +4048,8 @@
           "ui:HimawariUITests/ChatComposerTests/testAShortRoundShowsNoClockAndNoSize",
           "ui:HimawariUITests/SettingsPagesTests/testAFailedExportSaysWhyAndCanStartAgain"
         ],
-        "state": "running",
-        "run": "52604035990",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
