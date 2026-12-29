@@ -54,6 +54,7 @@ on:
           - scripts/evals/memory-use-live.eval.ts
           - scripts/evals/recall-pick-live.eval.ts
           - scripts/evals/recall-use-live.eval.ts
+          - scripts/evals/skill-trials-live.eval.ts
       model:
         description: OpenCode Go 套餐里的模型名；评测保护裁判、看画面、打电话、请用户接手浏览器这几套仍填 Anthropic 模型名
         required: true

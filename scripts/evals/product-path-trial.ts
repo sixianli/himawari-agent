@@ -88,6 +88,16 @@ export interface TrialInput {
   readonly stillWaiting?: (databasePath: string) => boolean;
 }
 
+export interface SkillsOutcome {
+  readonly saved: readonly { readonly name: string; readonly source: string }[];
+  readonly trials: readonly {
+    readonly name: string;
+    readonly source: string;
+    readonly state: string;
+    readonly attemptsUsd: number;
+  }[];
+}
+
 export interface MadeProjects {
   readonly ownerId: string;
   readonly computers: UserComputerClient;
@@ -138,6 +148,7 @@ export interface TrialOutcome {
   readonly projects: readonly ProjectOutcome[];
   readonly inspected: unknown;
   readonly asked: readonly OwnerAnswer[];
+  readonly skills: SkillsOutcome;
 }
 
 const FINISHED_RUNS = ["completed", "failed", "cancelled"];
@@ -150,6 +161,7 @@ function busy(databasePath: string): {
   lineEndings: number;
   subthreads: number;
   toolCalls: number;
+  skillTrials: number;
 } {
   const database = new Database(databasePath, { readonly: true, fileMustExist: true });
   try {
@@ -172,6 +184,7 @@ function busy(databasePath: string): {
       toolCalls: count("SELECT count(*) AS n FROM trace_events WHERE event_type = ?", [
         "runtime.tool_intent",
       ]),
+      skillTrials: count("SELECT count(*) AS n FROM skill_trials WHERE state = ?", ["running"]),
     };
   } finally {
     database.close();
@@ -244,7 +257,7 @@ async function settle(
     const state = settleState({
       unfinishedRuns: counts.runs,
       awaitingApprovalRuns: counts.awaitingApproval,
-      pendingInbox: counts.inbox + counts.lineEndings,
+      pendingInbox: counts.inbox + counts.lineEndings + counts.skillTrials,
     });
     if (
       state === "busy" ||
@@ -305,6 +318,33 @@ function pendingApprovals(databasePath: string): string[] {
       const because = record.display?.askedBecause;
       return `${record.intentSnapshot?.capabilityRef ?? "未知工具"}（${because?.ruleId ?? because?.kind ?? "没写原因"}）`;
     });
+  } finally {
+    database.close();
+  }
+}
+
+function skillsOutcome(databasePath: string): SkillsOutcome {
+  const database = new Database(databasePath, { readonly: true, fileMustExist: true });
+  try {
+    return {
+      saved: database
+        .prepare(
+          `SELECT s.name, v.source FROM owner_skills s
+             JOIN owner_skill_versions v ON v.skill_id = s.id AND v.version = s.current_version
+            ORDER BY s.name`,
+        )
+        .all() as SkillsOutcome["saved"][number][],
+      trials: (
+        database
+          .prepare(
+            `SELECT t.name, t.source, t.state,
+                    coalesce((SELECT sum(g.spent_micros) FROM skill_trial_grades g
+                      WHERE g.trial_id = t.id), 0) AS spent
+               FROM skill_trials t ORDER BY t.created_at, t.id`,
+          )
+          .all() as { name: string; source: string; state: string; spent: number }[]
+      ).map(({ spent, ...trial }) => ({ ...trial, attemptsUsd: spent / 1_000_000 })),
+    };
   } finally {
     database.close();
   }
@@ -460,6 +500,7 @@ export async function openProductPathBench(build: {
     const toolSteps: TrialOutcome["toolSteps"][number][] = [];
     let workspace: Record<string, string> = {};
     let approvalsPending: string[] = [];
+    let skills: SkillsOutcome = { saved: [], trials: [] };
     let runs: TrialOutcome["runs"] = [];
     const measures: TurnMeasure[] = [];
     const approvalsGiven: string[] = [];
@@ -620,6 +661,7 @@ export async function openProductPathBench(build: {
           projects,
           databasePath: installation.databasePath,
         })) ?? null;
+      skills = skillsOutcome(installation.databasePath);
       await installation.stop();
       summary = await installation.taskTreeSummary(mainRunId);
     } finally {
@@ -652,6 +694,7 @@ export async function openProductPathBench(build: {
       projects,
       inspected,
       asked,
+      skills,
     };
   }
 
