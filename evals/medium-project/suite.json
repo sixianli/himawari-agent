@@ -1,0 +1,27 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "中等大小的完整项目（真的 GitHub 仓库）：从零做一个写作网站，一条线做和拆开做各一遍",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["test/fixtures/medium-project-eval/questions.json"],
+  "watch": [
+    "apps/agent-service/src/production-project-work.ts",
+    "apps/agent-service/src/production-project-merging.ts",
+    "scripts/evals/project-github-*",
+    "scripts/evals/medium-project-*",
+    "test/fixtures/medium-project-eval/**"
+  ],
+  "prompts": ["projects."],
+  "weekly": false,
+  "run": {
+    "command": "bash scripts/evals/task-tree-live.sh scripts/evals/medium-project-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 3
+  },
+  "judges": [
+    "scripts/evals/medium-project-score.mjs",
+    "test/fixtures/medium-project-eval/check-writing-site.mjs"
+  ]
+}

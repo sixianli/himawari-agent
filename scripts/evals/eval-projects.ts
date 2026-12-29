@@ -26,6 +26,15 @@ export interface CommandCheck {
 const COMMAND_MS = 120_000;
 const OUTPUT_BYTES = 64 * 1024;
 
+const FROM_MAIN = `
+set -eu
+copy="$(mktemp -d)"
+git clone -q --branch "$2" "https://github.com/$1" "$copy/made"
+cd "$copy/made"
+printf '%s' "$3" > "$copy/check.mjs"
+exec node "$copy/check.mjs" "$4" "$5"
+`;
+
 const RUN_CHECK = `
 set -eu
 copy="$(mktemp -d)"
@@ -112,6 +121,15 @@ export function readProjects(databasePath: string): readonly ProjectOutcome[] {
   }
 }
 
+function said(result: Awaited<ReturnType<UserComputerClient["exec"]>>) {
+  const decoder = new TextDecoder();
+  return {
+    exitCode: result.exitCode,
+    printed: decoder.decode(result.stdout),
+    complained: decoder.decode(result.stderr).slice(-2_000),
+  };
+}
+
 export async function runInProject(
   computers: Pick<UserComputerClient, "exec">,
   place: { readonly ownerId: string; readonly project: string; readonly line: string },
@@ -125,10 +143,38 @@ export async function runInProject(
     deadlineAt: new Date(Date.now() + COMMAND_MS).toISOString(),
     maxOutputBytes: OUTPUT_BYTES,
   });
-  const decoder = new TextDecoder();
-  return {
-    exitCode: result.exitCode,
-    printed: decoder.decode(result.stdout),
-    complained: decoder.decode(result.stderr).slice(-2_000),
-  };
+  return said(result);
+}
+
+export async function checkMainInProject(
+  computers: Pick<UserComputerClient, "exec">,
+  place: { readonly ownerId: string; readonly project: string; readonly line: string },
+  main: { readonly repository: string; readonly branch: string },
+  check: {
+    readonly program: string;
+    readonly origin: string;
+    readonly start: string;
+    readonly withinMs: number;
+  },
+): Promise<{ readonly exitCode: number; readonly printed: string; readonly complained: string }> {
+  const { program, origin, start, withinMs } = check;
+  const result = await computers.exec({
+    ownerId: place.ownerId,
+    project: { project: place.project, line: place.line },
+    argv: [
+      "bash",
+      "-c",
+      FROM_MAIN,
+      "eval-main",
+      main.repository,
+      main.branch,
+      program,
+      origin,
+      start,
+    ],
+    allowedDomains: [ANY_PUBLIC_SITE],
+    deadlineAt: new Date(Date.now() + withinMs).toISOString(),
+    maxOutputBytes: OUTPUT_BYTES,
+  });
+  return said(result);
 }

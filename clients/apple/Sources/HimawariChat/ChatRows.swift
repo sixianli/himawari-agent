@@ -12,8 +12,16 @@ struct JobRow: Equatable {
     var resultId: String?
 }
 
+struct ReceiptRow: Equatable {
+    let messageId: String
+    let kind: RoundProgress.Receipt.Kind
+    let job: String
+    let heardAt: Date?
+}
+
 enum ChatRow: Identifiable, Equatable {
     case message(ThreadMessage)
+    case receipt(ReceiptRow)
     case job(JobRow)
     case streaming(runId: String)
     case queued(OutboxItem)
@@ -45,6 +53,15 @@ enum ChatRow: Identifiable, Equatable {
 
     var messageId: String? {
         if case let .message(message) = self { message.messageId } else { nil }
+    }
+
+    static func selecting(_ picked: String?, in rows: [ChatRow]) -> String? {
+        guard let picked else { return nil }
+        let streaming = id(ofStreaming: picked)
+        return rows.last { row in
+            if case let .message(message) = row { return message.messageId == picked || (message.role == .agent && message.runId == picked) }
+            return row.id == streaming
+        }?.id
     }
 
     static func latestProjects(in rows: [ChatRow]) -> [String: [String]] {
@@ -84,6 +101,7 @@ enum ChatRow: Identifiable, Equatable {
     var id: String {
         switch self {
         case let .message(message): Self.id(ofMessage: message.messageId)
+        case let .receipt(receipt): "receipt:\(receipt.messageId)"
         case let .job(job): Self.id(ofJob: job.messageId)
         case let .streaming(runId): Self.id(ofStreaming: runId)
         case let .queued(item): Self.id(ofMessage: item.message.listedId)
@@ -104,6 +122,8 @@ enum ChatRow: Identifiable, Equatable {
             case .system: .other
             }
             return BubbleEntry(id: id, speaker: speaker, at: BubbleDates.date(message.committedAt))
+        case .receipt:
+            return .receipt(id: id)
         case .job, .awaiting, .browser:
             return .step(id: id)
         case let .approvals(_, above):
@@ -120,7 +140,7 @@ enum ChatRow: Identifiable, Equatable {
     }
 }
 
-struct ChatRowModel: Equatable {
+struct ChatRowModel: Equatable, Sendable {
     let row: ChatRow
     let text: String?
     let quote: BubbleQuote?
@@ -133,6 +153,7 @@ struct ChatRowModel: Equatable {
     var optionsAnswered = false
     var projects: [String] = []
     var selecting = false
+    var pointed: PickedWords?
     var substitution: ModelSubstitution? = nil
 }
 
@@ -140,6 +161,7 @@ struct BubbleQuote: Equatable {
     let targetId: String?
     let fromAgent: Bool
     let line: String
+    var picked: PickedWords?
     var labeled = true
 
     static func missing() -> BubbleQuote {
@@ -172,10 +194,11 @@ struct ChatRowLook: Equatable {
     var herWidth: CGFloat
     var ownerWidth: CGFloat
     var flashing: String?
+    var pointed: PickedWords?
     var selecting: String?
 }
 
-struct ApprovalCards: Equatable {
+struct ApprovalCards: Equatable, Sendable {
     var pending: Set<String> = []
     var shown = true
 }
@@ -212,6 +235,7 @@ extension ChatStore {
         let index = transcriptIndex(in: threadId)
         let cards = approvalPlaces(for: approvals, in: threadId, index: index)
         let browser = browserSpot(closed: closedBrowsers, in: threadId, index: index)
+        let receipts = receipts(in: threadId)
         var shown = Set<String>()
         let sent = acceptedMessages(in: threadId).filter { index.message($0.listedId) == nil && shown.insert($0.listedId).inserted }
         let queued = queuedMessages(in: threadId).filter { index.message($0.message.listedId) == nil && shown.insert($0.message.listedId).inserted }
@@ -227,11 +251,14 @@ extension ChatStore {
             if enough(rows) { break }
             let row: ChatRow? = switch index.entries[position] {
             case let .message(message): stoodInFor.contains(message.messageId) ? nil : .message(message)
-            case let .process(round): jobRow(round, in: threadId).map(ChatRow.job)
+            case let .process(round): receipts[round.messageId]?.isOnItsWay == true ? nil : jobRow(round, in: threadId).map(ChatRow.job)
             }
             guard let row else { continue }
             rows += (cards[position] ?? []).reversed().map { .approvals(runId: $0, under: row.id) }
             if let browser, browser.position == position, browser.underItsStep { rows.append(browser.row) }
+            if case let .message(message) = row, message.role == .owner, let receipt = receipts[message.messageId] {
+                rows.append(.receipt(receiptRow(receipt, of: message.messageId, in: threadId)))
+            }
             rows.append(row)
             if let browser, browser.position == position, !browser.underItsStep { rows.append(browser.row) }
         }
@@ -243,6 +270,7 @@ extension ChatStore {
         let answered = ChatRow.answeredOptions(in: rows)
         let projects = ChatRow.latestProjects(in: rows)
         let quotes = transcriptIndex(in: threadId).quotes
+        let selecting = ChatRow.selecting(look.selecting, in: rows)
         return rows.map { row in
             var text: String?
             var quote: BubbleQuote?
@@ -263,7 +291,7 @@ extension ChatStore {
                 quote = self.quote(inside: message.text, in: threadId)
             case let .streaming(runId):
                 quote = self.quote(ofAnswerBy: runId, in: threadId)
-            case .job, .awaiting, .approvals, .browser, .caption:
+            case .receipt, .job, .awaiting, .approvals, .browser, .caption:
                 break
             }
             let messageId = row.messageId
@@ -279,7 +307,8 @@ extension ChatStore {
                 hasSteps: hasSteps,
                 optionsAnswered: messageId.map(answered.contains) ?? false,
                 projects: messageId.flatMap { projects[$0] } ?? [],
-                selecting: messageId != nil && messageId == look.selecting,
+                selecting: selecting == row.id,
+                pointed: messageId != nil && messageId == look.flashing ? look.pointed : nil,
                 substitution: substitution
             )
         }
@@ -291,18 +320,23 @@ extension ChatStore {
         return steps.isEmpty ? nil : steps
     }
 
-    func quote(of message: ThreadMessage) -> BubbleQuote {
-        BubbleQuote(
+    func quote(of message: ThreadMessage, picked: PickedWords? = nil) -> BubbleQuote {
+        let raw = texts[message.contentRef] ?? ""
+        let words = picked?.line(in: raw)
+        return BubbleQuote(
             targetId: message.messageId,
             fromAgent: message.role == .agent,
-            line: MessageReply.quoteLine(texts[message.contentRef] ?? "")
+            line: words ?? MessageReply.quoteLine(raw),
+            picked: words == nil ? nil : picked
         )
     }
 
     private func quote(inside raw: String?, in threadId: String) -> BubbleQuote? {
-        guard let raw, let target = MessageReply.split(raw).replyTo else { return nil }
+        guard let raw else { return nil }
+        let reply = MessageReply.split(raw)
+        guard let target = reply.replyTo else { return nil }
         guard let original = message(target, in: threadId), original.role != .system, texts[original.contentRef] != nil else { return .missing() }
-        return quote(of: original)
+        return quote(of: original, picked: reply.picked)
     }
 
     private func quote(ofQuestion messageId: String, in threadId: String) -> BubbleQuote? {
@@ -314,7 +348,8 @@ extension ChatStore {
         guard let question = run(runId, in: threadId)?.progress?.forMessageId else { return nil }
         let index = transcriptIndex(in: threadId)
         let newest = acceptedMessages(in: threadId).last { index.message($0.listedId) == nil }?.listedId ?? index.latestQuestion
-        return question == newest ? nil : quote(ofQuestion: question, in: threadId)
+        let joined = details[threadId]?.runs.contains { $0.handedToItsJob && $0.progress?.messageId == newest && $0.progress?.receipt?.jobMessageId == question } ?? false
+        return question == newest || joined ? nil : quote(ofQuestion: question, in: threadId)
     }
 
     private func jobRow(_ round: TranscriptLayout.Round, in threadId: String) -> JobRow? {
@@ -338,13 +373,10 @@ extension ChatStore {
     private func browserSpot(closed: Set<String>, in threadId: String, index: TranscriptIndex) -> BrowserSpot? {
         guard let runId = latestBrowserRun(in: threadId), !closed.contains(runId) else { return nil }
         let row = ChatRow.browser(runId: runId)
-        for (position, entry) in index.entries.enumerated() {
-            if case let .process(round) = entry, round.runId == runId, let job = jobRow(round, in: threadId), job.line != .done {
-                return BrowserSpot(position: position, underItsStep: true, row: row)
-            }
+        if let line = index.line(ofRun: runId), let job = jobRow(line.round, in: threadId), job.line != .done {
+            return BrowserSpot(position: line.position, underItsStep: true, row: row)
         }
-        let answer = index.entries.firstIndex { if case let .message(message) = $0 { message.role == .agent && message.runId == runId } else { false } }
-        return answer.map { BrowserSpot(position: $0, underItsStep: false, row: row) }
+        return index.firstAnswer(ofRun: runId).map { BrowserSpot(position: $0, underItsStep: false, row: row) }
     }
 
     private func approvalPlaces(for approvals: ApprovalCards, in threadId: String, index: TranscriptIndex) -> [Int: [String]] {

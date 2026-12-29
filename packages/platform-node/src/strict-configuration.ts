@@ -20,7 +20,6 @@ import {
   type ConfiguredMemoryWrite,
   type ConfiguredModelDescriptor,
   DEFAULT_HOME_FEED,
-  DEFAULT_REVIEW_PREREVIEW,
   DEFAULT_SEARCH_ASK,
   DEVELOPER_JUDGEMENT_DEFAULTS,
   DEVICE_CONFIGURATION_DEFAULTS,
@@ -40,7 +39,9 @@ import {
   isWebProviderId,
   JUDGMENT_CONFIDENCE_MAXIMUM,
   JUDGMENT_KINDS,
+  JUDGMENTS_THAT_STOP_FOR_THE_PLAN,
   JUDGMENTS_USED_TOGETHER,
+  type JudgmentPlanLimit,
   type JudgmentSettings,
   type JudgmentsConfiguration,
   LOCAL_ONNX_EMBEDDING_PROVIDER,
@@ -48,7 +49,6 @@ import {
   PERCEPTION_CONFIGURATION_DEFAULTS,
   PERCEPTION_CONFIGURATION_RANGES,
   type PerceptionConfiguration,
-  type ProactiveConfiguration,
   type ProductConfiguration,
   type ProjectsGithubConfiguration,
   REAL_EVAL_MODES,
@@ -540,7 +540,7 @@ function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
   const input = record(value, field);
   rejectUnknown(
     input,
-    ["host", "session", "monthlyCreditMicros", "frontWaitSeconds", "quietSeconds"],
+    ["host", "session", "talkModelRef", "monthlyCreditMicros", "frontWaitSeconds", "quietSeconds"],
     field,
   );
   const host = record(input["host"], `${field}.host`);
@@ -580,6 +580,9 @@ function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
       promptLanguage,
       decode: Object.freeze({ ...decode }) as Readonly<Record<string, number>>,
     }),
+    ...(input["talkModelRef"] === undefined
+      ? {}
+      : { talkModelRef: safeReference(input["talkModelRef"], `${field}.talkModelRef`) }),
     monthlyCreditMicros: integer(
       input["monthlyCreditMicros"],
       `${field}.monthlyCreditMicros`,
@@ -731,12 +734,11 @@ function parseToolRoute(value: unknown, field: string): ToolRouteConfiguration {
   const input = record(value, field);
   rejectUnknown(
     input,
-    ["hostId", "workerInstanceId", "grantId", "capabilityRef", "capabilityVersion", "maximumBytes"],
+    ["hostId", "grantId", "capabilityRef", "capabilityVersion", "maximumBytes"],
     field,
   );
   return Object.freeze({
     hostId: safeReference(input["hostId"], `${field}.hostId`),
-    workerInstanceId: safeReference(input["workerInstanceId"], `${field}.workerInstanceId`),
     grantId: safeReference(input["grantId"], `${field}.grantId`),
     capabilityRef: safeReference(input["capabilityRef"], `${field}.capabilityRef`),
     capabilityVersion: safeReference(input["capabilityVersion"], `${field}.capabilityVersion`),
@@ -809,7 +811,6 @@ function parsePrivateTempWebRoute(
     [
       "scopeSource",
       "hostId",
-      "workerInstanceId",
       "capabilityRef",
       "capabilityVersion",
       "maximumBytes",
@@ -828,7 +829,6 @@ function parsePrivateTempWebRoute(
   return Object.freeze({
     scopeSource: "private_temp" as const,
     hostId: safeReference(input["hostId"], `${field}.hostId`),
-    workerInstanceId: safeReference(input["workerInstanceId"], `${field}.workerInstanceId`),
     capabilityRef: safeReference(input["capabilityRef"], `${field}.capabilityRef`),
     capabilityVersion: safeReference(input["capabilityVersion"], `${field}.capabilityVersion`),
     maximumBytes: integer(input["maximumBytes"], `${field}.maximumBytes`, 1, maximumBytes),
@@ -1020,8 +1020,6 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
       "dailyCostMicros",
       "reviewBudgetSeconds",
       "reviewSecondsPerItem",
-      "reviewSilentSharePermille",
-      "reviewPrereview",
       "reviewMemoryUnusedDays",
     ],
     field,
@@ -1042,105 +1040,10 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
     }),
     reviewBudgetSeconds: optional("reviewBudgetSeconds", 120, 10, 3_600),
     reviewSecondsPerItem: optional("reviewSecondsPerItem", 5, 1, 60),
-    reviewSilentSharePermille: optional("reviewSilentSharePermille", 500, 0, 1_000),
-    reviewPrereview: parseReviewPrereview(input["reviewPrereview"], `${field}.reviewPrereview`),
     reviewMemoryUnusedDays: optional("reviewMemoryUnusedDays", 90, 7, 3_650),
     intervalMs: optional("intervalMs", 900_000, 60_000, 86_400_000),
     perCheckMs: optional("perCheckMs", 180_000, 10_000, 900_000),
     dailyCostMicros,
-  });
-}
-
-function parseReviewPrereview(
-  value: unknown,
-  field: string,
-): ProactiveConfiguration["reviewPrereview"] {
-  const input = value === undefined ? {} : record(value, field);
-  rejectUnknown(
-    input,
-    [
-      "enabled",
-      "dailyLimit",
-      "dailyCostMicros",
-      "perRun",
-      "requestTimeoutMs",
-      "historyDays",
-      "historyMinimum",
-      "reduction",
-    ],
-    field,
-  );
-  const reductionField = `${field}.reduction`;
-  const reduction =
-    input["reduction"] === undefined ? {} : record(input["reduction"], reductionField);
-  rejectUnknown(
-    reduction,
-    ["enabled", "hiddenAgreementPermille", "confidencePermille", "auditPermille", "windowDays"],
-    reductionField,
-  );
-  const number = (
-    source: JsonRecord,
-    at: string,
-    key: string,
-    fallback: number,
-    minimum: number,
-    maximum: number,
-  ) =>
-    source[key] === undefined ? fallback : integer(source[key], `${at}.${key}`, minimum, maximum);
-  const flag = (source: JsonRecord, at: string, key: string, fallback: boolean) =>
-    source[key] === undefined ? fallback : boolean(source[key], `${at}.${key}`);
-  const defaults = DEFAULT_REVIEW_PREREVIEW;
-  const off = defaults.reduction;
-  return Object.freeze({
-    enabled: flag(input, field, "enabled", defaults.enabled),
-    dailyLimit: number(input, field, "dailyLimit", defaults.dailyLimit, 1, 500),
-    dailyCostMicros: number(
-      input,
-      field,
-      "dailyCostMicros",
-      defaults.dailyCostMicros,
-      1,
-      10_000_000,
-    ),
-    perRun: number(input, field, "perRun", defaults.perRun, 1, 50),
-    requestTimeoutMs: number(
-      input,
-      field,
-      "requestTimeoutMs",
-      defaults.requestTimeoutMs,
-      5_000,
-      300_000,
-    ),
-    historyDays: number(input, field, "historyDays", defaults.historyDays, 1, 366),
-    historyMinimum: number(input, field, "historyMinimum", defaults.historyMinimum, 1, 100_000),
-    reduction: Object.freeze({
-      enabled: flag(reduction, reductionField, "enabled", off.enabled),
-      hiddenAgreementPermille: number(
-        reduction,
-        reductionField,
-        "hiddenAgreementPermille",
-        off.hiddenAgreementPermille,
-        500,
-        999,
-      ),
-      confidencePermille: number(
-        reduction,
-        reductionField,
-        "confidencePermille",
-        off.confidencePermille,
-        0,
-        1_000,
-      ),
-      auditPermille: number(
-        reduction,
-        reductionField,
-        "auditPermille",
-        off.auditPermille,
-        1,
-        1_000,
-      ),
-      windowDays: number(reduction, reductionField, "windowDays", off.windowDays, 1, 366),
-    }),
   });
 }
 
@@ -1473,6 +1376,17 @@ function parsePerception(value: unknown): PerceptionConfiguration {
   return Object.freeze(parsed);
 }
 
+function parseProjectPace(value: unknown): NonNullable<RunPolicyConfiguration["projectPace"]> {
+  const field = "configuration.runPolicy.projectPace";
+  const input = record(value, field);
+  rejectUnknown(input, ["quietMinutes", "commandMinutes"], field);
+  const quietMinutes = integer(input["quietMinutes"], `${field}.quietMinutes`, 1, 1440);
+  return Object.freeze({
+    quietMinutes,
+    commandMinutes: integer(input["commandMinutes"], `${field}.commandMinutes`, quietMinutes, 1440),
+  });
+}
+
 function parseRunEndings(value: unknown): NonNullable<RunPolicyConfiguration["runEndings"]> {
   const field = "configuration.runPolicy.runEndings";
   const input = record(value, field);
@@ -1526,7 +1440,11 @@ function parseJudgments(value: unknown): JudgmentsConfiguration {
   const judgments: JudgmentsConfiguration = Object.fromEntries(
     JUDGMENT_KINDS.filter((kind) => input[kind] !== undefined).map((kind) => [
       kind,
-      parseJudgmentSettings(input[kind], `${field}.${kind}`),
+      parseJudgmentSettings(
+        input[kind],
+        `${field}.${kind}`,
+        JUDGMENTS_THAT_STOP_FOR_THE_PLAN.includes(kind),
+      ),
     ]),
   );
   for (const [one, other] of JUDGMENTS_USED_TOGETHER)
@@ -1535,9 +1453,26 @@ function parseJudgments(value: unknown): JudgmentsConfiguration {
   return Object.freeze(judgments);
 }
 
-function parseJudgmentSettings(value: unknown, field: string): JudgmentSettings {
+function parseJudgmentPlanLimit(value: unknown, field: string): JudgmentPlanLimit {
   const input = record(value, field);
-  rejectUnknown(input, ["modelRef", "minConfidence", "timeoutMs"], field);
+  rejectUnknown(input, ["provider", "stopAtPercent"], field);
+  return Object.freeze({
+    provider: safeReference(input["provider"], `${field}.provider`),
+    stopAtPercent: integer(input["stopAtPercent"], `${field}.stopAtPercent`, 1, 100),
+  });
+}
+
+function parseJudgmentSettings(
+  value: unknown,
+  field: string,
+  stopsForThePlan: boolean,
+): JudgmentSettings {
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    ["modelRef", "minConfidence", "timeoutMs", ...(stopsForThePlan ? ["plan"] : [])],
+    field,
+  );
   return Object.freeze({
     modelRef: safeReference(input["modelRef"], `${field}.modelRef`),
     minConfidence: integer(
@@ -1547,6 +1482,7 @@ function parseJudgmentSettings(value: unknown, field: string): JudgmentSettings 
       JUDGMENT_CONFIDENCE_MAXIMUM,
     ),
     timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 60_000),
+    ...(stopsForThePlan ? { plan: parseJudgmentPlanLimit(input["plan"], `${field}.plan`) } : {}),
   });
 }
 
@@ -1673,6 +1609,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "automaticReview",
       "applePush",
       "projectsGithub",
+      "projectPace",
       "device",
       "homeFeed",
       "searchAsk",
@@ -1721,6 +1658,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["projectsGithub"] === undefined
       ? {}
       : { projectsGithub: parseProjectsGithub(input["projectsGithub"]) }),
+    ...(input["projectPace"] === undefined
+      ? {}
+      : { projectPace: parseProjectPace(input["projectPace"]) }),
     ...(input["device"] === undefined ? {} : { device: parseDevice(input["device"]) }),
     ...(input["homeFeed"] === undefined ? {} : { homeFeed: parseHomeFeed(input["homeFeed"]) }),
     ...(input["searchAsk"] === undefined ? {} : { searchAsk: parseSearchAsk(input["searchAsk"]) }),

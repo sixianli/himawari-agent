@@ -52,7 +52,6 @@ export function productionFileChangeAsker(options: {
         runId: request.runId as RunId,
         toolCallId: request.toolCallId,
         capabilityRef: FILE_APPLY_CAPABILITY_REF,
-        capabilityHandleRef: null,
         arguments: { path: request.path, kind: request.kind },
         dataClassification: request.dataClassification,
         executionDeadlineAt: request.askUntil,

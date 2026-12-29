@@ -7,15 +7,20 @@ public protocol VoiceCallSpeaker: AnyObject, Sendable {
     func finishPlaying(reply: Int) async
 }
 
+public protocol VoiceSpeech: AnyObject, Sendable {
+    func sound(saying sentence: String) -> AsyncStream<Data>
+}
+
 public enum VoiceCaptured: Sendable, Equatable {
     case sound(Data)
     case heard(VoiceHeard)
     case settled(throughMs: Int)
+    case condition(VoiceGearCondition)
 }
 
 public enum VoiceCallUpdate: Sendable, Equatable {
     case connecting
-    case live
+    case live(VoiceInUse)
     case reconnecting
     case heard(VoiceHeard)
     case speaking(reply: Int, readsMessageId: String?, atMs: Int)
@@ -31,17 +36,25 @@ public struct VoiceCallPatience: Sendable, Equatable {
     public var longestPauseSeconds: TimeInterval
     public var backlogMs: Int
     public var goodbyeSeconds: TimeInterval
+    public var microphoneSeconds: TimeInterval
+    public var answerSeconds: TimeInterval
+    public var betterVoiceSeconds: TimeInterval
 
-    public init(giveUpSeconds: TimeInterval = 120, longestPauseSeconds: TimeInterval = 4, backlogMs: Int = 2_000, goodbyeSeconds: TimeInterval = 8) {
+    public init(giveUpSeconds: TimeInterval = 120, longestPauseSeconds: TimeInterval = 4, backlogMs: Int = 2_000, goodbyeSeconds: TimeInterval = 8, microphoneSeconds: TimeInterval = 10, answerSeconds: TimeInterval = 5, betterVoiceSeconds: TimeInterval = 75) {
         self.giveUpSeconds = giveUpSeconds
         self.longestPauseSeconds = longestPauseSeconds
         self.backlogMs = backlogMs
         self.goodbyeSeconds = goodbyeSeconds
+        self.microphoneSeconds = microphoneSeconds
+        self.answerSeconds = answerSeconds
+        self.betterVoiceSeconds = betterVoiceSeconds
     }
 }
 
 public actor VoiceCallLine {
     public static let micBytesPerMs = 32
+    private static let troubleWaitSeconds: TimeInterval = 0.5
+    private static let troubleWaits = 10
     public typealias Connect = @Sendable (_ callId: String) async throws -> VoiceCallChannel
 
     public nonisolated let updates: AsyncStream<VoiceCallUpdate>
@@ -56,6 +69,15 @@ public actor VoiceCallLine {
         var sent: Bool
     }
 
+    private struct Reading {
+        let reply: Int
+        let shown: Bool
+        let sentences: AsyncStream<String>.Continuation
+        let speaking: Task<Void, Never>
+        var reader = SentenceReader()
+        var text = ""
+    }
+
     private enum Watch {
         case over
         case redial
@@ -64,6 +86,7 @@ public actor VoiceCallLine {
 
     private let connect: Connect
     private let speaker: VoiceCallSpeaker
+    private let speech: VoiceSpeech
     private let settle: @Sendable (_ throughMs: Int) -> Void
     private let patience: VoiceCallPatience
     private let now: @Sendable () -> Date
@@ -76,13 +99,17 @@ public actor VoiceCallLine {
     private var pumping = false
     private var micMs = 0
     private var unkept: [Heard] = []
+    private var heardByServer: [VoiceHeard] = []
+    private var condition: VoiceGearCondition?
     private var skipsSound = false
+    private var reading: Reading?
     private var redials = false
     private var over = false
 
     public init(
         connect: @escaping Connect,
         speaker: VoiceCallSpeaker,
+        speech: VoiceSpeech,
         settle: @escaping @Sendable (_ throughMs: Int) -> Void,
         patience: VoiceCallPatience = VoiceCallPatience(),
         now: @escaping @Sendable () -> Date = { Date() },
@@ -90,6 +117,7 @@ public actor VoiceCallLine {
     ) {
         self.connect = connect
         self.speaker = speaker
+        self.speech = speech
         self.settle = settle
         self.patience = patience
         self.now = now
@@ -104,7 +132,6 @@ public actor VoiceCallLine {
     }
 
     public func run() async {
-        publish.yield(.connecting)
         var failures = 0
         var lostSince = now()
         while !over, !Task.isCancelled {
@@ -143,16 +170,36 @@ public actor VoiceCallLine {
         case let .sound(sound):
             sendSound(sound)
         case let .heard(piece):
-            publish.yield(.heard(piece))
+            if !heardByServer.contains(where: { $0.fromMs < piece.middleMs && piece.middleMs < $0.toMs }) { publish.yield(.heard(piece)) }
             if piece.isFinal, !piece.text.isEmpty { unkept.append(Heard(piece: piece, sent: false)) }
             send(.heard(piece))
         case let .settled(throughMs):
             send(.settled(throughMs: throughMs))
+        case let .condition(condition):
+            self.condition = condition
+            send(.condition(condition))
         }
+    }
+
+    public func hangUp(because trouble: MicrophoneTrouble) async {
+        stopReading()
+        _ = speaker.stop()
+        skipsSound = true
+        var waited = 0
+        repeat {
+            await pause(Self.troubleWaitSeconds)
+            waited += 1
+        } while channel == nil && !over && waited < Self.troubleWaits
+        guard !over else { return }
+        var last = condition ?? VoiceGearCondition()
+        last.microphone = VoiceGearCondition.plain("gone-\(trouble.rawValue)-\(last.microphone)")
+        take(.condition(last))
+        await hangUp()
     }
 
     public func hangUp() async {
         guard !over else { return }
+        stopReading()
         _ = speaker.stop()
         skipsSound = true
         guard channel != nil else {
@@ -167,6 +214,7 @@ public actor VoiceCallLine {
     private func finish(_ reason: VoiceCallEnd) {
         guard !over else { return }
         over = true
+        stopReading()
         _ = speaker.stop()
         publish.yield(.ended(reason))
         publish.finish()
@@ -225,16 +273,28 @@ public actor VoiceCallLine {
 
     private func hear(_ news: VoiceCallNews) {
         switch news {
-        case let .state(live):
-            publish.yield(live ? .live : .connecting)
+        case let .state(live, voice):
+            publish.yield(live ? .live(voice) : .connecting)
         case let .settle(throughMs):
             settle(throughMs)
-        case let .speaking(reply, readsMessageId):
+        case let .heard(piece):
+            if piece.isFinal, !piece.text.isEmpty { heardByServer.append(piece) }
+            publish.yield(.heard(piece))
+        case let .speaking(reply, readsMessageId, byPhone):
+            stopReading()
             skipsSound = false
             speaker.begin(reply: reply)
+            if byPhone { read(reply: reply, shown: readsMessageId == nil) }
             publish.yield(.speaking(reply: reply, readsMessageId: readsMessageId, atMs: micMs))
         case let .saying(reply, text):
-            publish.yield(.saying(reply: reply, text: text))
+            guard reading?.reply == reply else {
+                publish.yield(.saying(reply: reply, text: text))
+                return
+            }
+            if reading?.shown == true { publish.yield(.saying(reply: reply, text: text)) }
+            readMore(text)
+        case let .said(reply) where reading?.reply == reply:
+            finishReading()
         case let .said(reply):
             Task { [speaker, publish] in
                 await speaker.finishPlaying(reply: reply)
@@ -242,6 +302,7 @@ public actor VoiceCallLine {
             }
         case let .stop(reply):
             skipsSound = true
+            stopReading()
             send(.stopped(reply: reply, playedMs: speaker.stop()))
             publish.yield(.stopped(reply: reply))
         case let .kept(kept):
@@ -253,14 +314,65 @@ public actor VoiceCallLine {
                 unkept.removeAll { $0.sent }
                 skipsSound = false
                 redials = true
-            case .owner, .quiet, .elsewhere, .credit, .failed:
+            case .owner, .quiet, .elsewhere, .credit, .failed, .microphone:
                 finish(reason)
             }
         }
     }
 
+    private func read(reply: Int, shown: Bool) {
+        let (sentences, feed) = AsyncStream.makeStream(of: String.self)
+        let speaking = Task { [speech] in
+            for await sentence in sentences {
+                guard !Task.isCancelled else { return }
+                for await sound in speech.sound(saying: sentence) {
+                    guard play(sound, reply: reply) else { return }
+                }
+            }
+            guard !Task.isCancelled else { return }
+            await finishedSaying(reply)
+        }
+        reading = Reading(reply: reply, shown: shown, sentences: feed, speaking: speaking)
+    }
+
+    private func readMore(_ text: String) {
+        guard var next = reading else { return }
+        next.text += text
+        let sentences = next.reader.next(fullText: next.text)
+        reading = next
+        for sentence in sentences { next.sentences.yield(sentence) }
+    }
+
+    private func finishReading() {
+        guard var last = reading else { return }
+        let sentences = last.reader.finish(fullText: last.text)
+        reading = last
+        for sentence in sentences { last.sentences.yield(sentence) }
+        last.sentences.finish()
+    }
+
+    private func stopReading() {
+        reading?.speaking.cancel()
+        reading?.sentences.finish()
+        reading = nil
+    }
+
+    private func play(_ sound: Data, reply: Int) -> Bool {
+        guard reading?.reply == reply else { return false }
+        speaker.play(sound)
+        return true
+    }
+
+    private func finishedSaying(_ reply: Int) async {
+        await speaker.finishPlaying(reply: reply)
+        guard reading?.reply == reply else { return }
+        reading = nil
+        send(.played(reply: reply, playedMs: speaker.stop()))
+        publish.yield(.said(reply: reply))
+    }
+
     private func startOutbox() {
-        outbox = [.frame(.mic(atMs: micMs))] + unkept.map { .frame(.heard($0.piece)) }
+        outbox = [.frame(.mic(atMs: micMs))] + (condition.map { [.frame(.condition($0))] } ?? []) + unkept.map { .frame(.heard($0.piece)) }
         queuedSoundBytes = 0
         pump()
     }

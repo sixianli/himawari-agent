@@ -87,7 +87,6 @@ struct AnswerCodeBlock: View {
     @State private var copied = 0
     @State private var showingCheck = false
 
-    private static let small = DesignTokens.TypeScale.secondary
     private static let label = DesignTokens.TypeScale.caption
 
     var body: some View {
@@ -123,7 +122,7 @@ struct AnswerCodeBlock: View {
             .frame(height: DesignTokens.Size.minTapTarget)
             ScrollView(.horizontal) {
                 Text(shownCode)
-                    .hmType(Self.small, design: .monospaced)
+                    .hmType(.chatCode, design: .monospaced)
                     .foregroundStyle(Color.hmText)
                     .fixedSize(horizontal: true, vertical: false)
                     .padding([.horizontal, .bottom], DesignTokens.Chat.codePadding)

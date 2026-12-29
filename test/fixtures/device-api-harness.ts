@@ -147,11 +147,13 @@ export const authorityLease = {
 const origin = "https://himawari.example";
 export const webToken = "web-session-token-for-device-api-test";
 const temporaryDirectories: string[] = [];
+const running: { close(): Promise<unknown> }[] = [];
 
 export async function removeDeviceHarnessDirectories(): Promise<void> {
-  await Promise.all([
-    ...temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true })),
-  ]);
+  for (const part of running.splice(0).reverse()) await part.close();
+  await Promise.all(
+    temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true })),
+  );
 }
 
 export function sha256Ref(value: string) {
@@ -345,6 +347,7 @@ export async function harness(
     minimumFreeBytes: 0,
     now: () => clock.now(),
   });
+  running.push(repository);
   const chatModelOptions = options.chatModels;
   const modelAvailability = chatModelOptions
     ? new ModelAvailability({
@@ -958,6 +961,7 @@ export async function harness(
       }),
     },
   });
+  running.push(app);
   options.beforeReady?.(app);
   await app.ready();
   return {

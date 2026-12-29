@@ -160,9 +160,11 @@ public final class DeviceEventStream: @unchecked Sendable {
             if let cursor = cursors?.load() { query.append(URLQueryItem(name: "after", value: cursor)) }
             if let report { query += report.query(at: Date()) }
             var ending: StreamEnding
+            let round = http.connectionRound
             lock.withLock { restartRequested = false }
             do {
-                guard let chunks = try await open(DeviceRequest(method: "GET", path: path, query: query)) else {
+                guard let chunks = try await open(DeviceRequest(method: "GET", path: path, query: query), allowance: Self.openAllowance(failures: failures)) else {
+                    http.leaveConnections(of: round)
                     continue
                 }
                 lock.withLock { wakePending = false }
@@ -177,6 +179,7 @@ public final class DeviceEventStream: @unchecked Sendable {
                 ending = try await consume(chunks, deadline: deadline, continuation: continuation)
                 failures = deadline.heard ? 0 : failures + 1
                 if case let .reconnect(reason) = ending {
+                    if reason.connectionInDoubt, !Task.isCancelled { http.leaveConnections(of: round) }
                     let connected = Date().timeIntervalSince(openedAt)
                     StreamDiagnostics.shared.note(.dropped(path: path, reason: reason, connectedSeconds: connected))
                     report = StreamDropReport(reason: reason.rawValue, connectedSeconds: connected, droppedAt: Date())
@@ -190,6 +193,7 @@ public final class DeviceEventStream: @unchecked Sendable {
                 failures += 1
                 ending = .reconnect(.failed)
             } catch {
+                if error is URLError, !Task.isCancelled { http.leaveConnections(of: round) }
                 report = Self.retried(report, StreamDropReport(reason: StreamDropReason.failed.rawValue, networkError: (error as? URLError)?.code.rawValue, droppedAt: Date()))
                 failures += 1
                 ending = .reconnect(.failed)
@@ -265,13 +269,19 @@ public final class DeviceEventStream: @unchecked Sendable {
 
     static let checkNanoseconds: UInt64 = 250_000_000
 
-    private func open(_ request: DeviceRequest) async throws -> AsyncThrowingStream<String, Error>? {
+    static func openAllowance(failures: Int) -> TimeInterval {
+        min(60, pow(2, Double(min(max(failures, 0), 3))) * 10)
+    }
+
+    private func open(_ request: DeviceRequest, allowance: TimeInterval) async throws -> AsyncThrowingStream<String, Error>? {
         try await withThrowingTaskGroup(of: AsyncThrowingStream<String, Error>?.self) { group in
             group.addTask { try await self.http.openStream(request) }
             group.addTask {
+                let askedAt = Date()
                 while !Task.isCancelled {
                     try await Task.sleep(nanoseconds: Self.checkNanoseconds)
                     if self.takeRestart() { return nil }
+                    if Date().timeIntervalSince(askedAt) > allowance { throw URLError(.timedOut) }
                 }
                 throw CancellationError()
             }

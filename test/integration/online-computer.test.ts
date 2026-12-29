@@ -85,7 +85,7 @@ describe("能上网的电脑从派活到收掉（真的 Pi 程序、真的任务
     await returned(line);
     const said = heard(bench.asked[0] as never);
     expect(said).toContain("把两个城市的房租画成图");
-    expect(said).not.toContain("主人的私房话");
+    expect(said).not.toContain("用户的私房话");
     expect(await bench.cards()).toEqual([]);
     expect(bench.projects.limits).toEqual([]);
     const messages = await reported("图画好了");
@@ -416,6 +416,20 @@ describe("能上网的电脑从派活到收掉（真的 Pi 程序、真的任务
     await bench.until(async () => !(await may("https://pages.example.com/publish")));
   });
 
+  it("[I-261228-47ok] 漏填了栏：退回时写明是哪几栏，照着补上就开得成", async () => {
+    const empty = { background: undefined, avoid: undefined };
+    const refused = await bench.use(await bench.onlineCall(empty));
+    expect(JSON.parse(refused.modelContent)).toMatchObject({
+      error: "INPUT_INVALID",
+      problems: [
+        { field: "background", problem: "missing" },
+        { field: "avoid", problem: "missing" },
+      ],
+    });
+    expect(bench.query("SELECT 1 FROM projects")).toEqual([]);
+    expect(await bench.use(await bench.onlineCall())).toMatchObject({ outcome: "succeeded" });
+  });
+
   it("主人不同意发布到网上：一台也不开；没写清楚发到哪、谁能看的不弹卡", async () => {
     const invocation = await bench.onlineCall({
       publish_to: ["pages.example.com"],
@@ -426,7 +440,14 @@ describe("能上网的电脑从派活到收掉（真的 Pi 程序、真的任务
     const [card] = await bench.cards();
     if (card) await bench.answerCard(card, "denied");
     expect(await bench.use(invocation)).toMatchObject({ outcome: "failed" });
-    expect(await refusal({ publish_to: ["pages.example.com"] })).toBe("INPUT_INVALID");
+    const half = await bench.use(await bench.onlineCall({ publish_to: ["pages.example.com"] }));
+    expect(JSON.parse(half.modelContent)).toMatchObject({
+      error: "INPUT_INVALID",
+      problems: [
+        { field: "publish_what", problem: "missing" },
+        { field: "publish_seen_by", problem: "missing" },
+      ],
+    });
     expect(
       await refusal({
         publish_to: ["*.example.com"],

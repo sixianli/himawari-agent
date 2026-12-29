@@ -6,6 +6,7 @@ import type {
   CarryOwnerWordsInput,
   ClaimMainThreadInput,
   CommitAssistantMessageInput,
+  DecideOwnerWordsInput,
   FoldedOwnerMessage,
   FoldOwnerRunsInput,
   FoldOwnerRunsResult,
@@ -13,6 +14,7 @@ import type {
   KeepCallLinesInput,
   MakeWayInput,
   MakeWayResult,
+  MoveOwnerWordsInput,
   PayloadRef,
   PostAgentMessageInput,
   ProductContextRunState,
@@ -32,6 +34,7 @@ import type {
   ThreadDetailSnapshotQuery,
   ThreadGatewayEventRecord,
   ThreadListQuery,
+  ThreadMessageSpansQuery,
   ThreadMutationReceipt,
   ThreadRepositoryPort,
   ThreadRunAnswersQuery,
@@ -83,6 +86,14 @@ import {
   setRunsWaitingForOwnerAside,
 } from "./sqlite-run-set-aside.ts";
 import { noteRunInTheWay, readRoundFacts } from "./sqlite-run-start.ts";
+import {
+  ASKED_OF_JOB_SQL,
+  decideOwnerWords,
+  markOwnerWords,
+  moveOwnerWords,
+  readTakenBackOwnerWords,
+  unheardOwnerWords,
+} from "./sqlite-word-receipts.ts";
 
 interface ThreadRow {
   readonly id: string;
@@ -185,6 +196,9 @@ const THREAD_SELECT = `SELECT id, owner_id AS ownerId, agent_id AS agentId, revi
   pin_order AS pinOrder, answer_locale AS answerLocale,
   message_watermark AS messageWatermark, archived_at AS archivedAt, origin,
   created_at AS createdAt, updated_at AS updatedAt FROM threads`;
+
+const MAXIMUM_MESSAGE_SPANS = 500;
+const PROJECT_MESSAGE_PREFIX = "message:project:";
 
 const MESSAGE_SELECT = `SELECT id, owner_id AS ownerId, agent_id AS agentId,
   thread_id AS threadId, turn_id AS turnId, run_id AS runId, sequence, role,
@@ -321,7 +335,24 @@ export class SqliteThreadOperations {
       case "thread.readRetryableQuestion":
         return retryableQuestion(
           this.database,
-          payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId; runId: RunId },
+          payload as {
+            ownerId: OwnerId;
+            agentId: AgentId;
+            threadId: ThreadId;
+            runId: RunId;
+            moved?: true;
+          },
+        );
+      case "thread.moveOwnerWords":
+        return this.database
+          .transaction(() =>
+            moveOwnerWords(this.database, (payload as { input: MoveOwnerWordsInput }).input),
+          )
+          .immediate();
+      case "thread.readTakenBackOwnerWords":
+        return readTakenBackOwnerWords(
+          this.database,
+          (payload as { input: { ownerId: OwnerId; agentId: AgentId; runId: RunId } }).input,
         );
       case "thread.unfoldOwnerRun":
         return this.unfoldOwnerRun(
@@ -337,6 +368,26 @@ export class SqliteThreadOperations {
         return listSetAside(this.database, (payload as { input: SetAsideLookup }).input);
       case "thread.readRoundFacts":
         return readRoundFacts(this.database, (payload as { query: RoundFactsQuery }).query);
+      case "thread.decideOwnerWords":
+        return this.database
+          .transaction(() =>
+            decideOwnerWords(this.database, (payload as { input: DecideOwnerWordsInput }).input),
+          )
+          .immediate();
+      case "thread.markOwnerWords":
+        return this.database
+          .transaction(() =>
+            markOwnerWords(
+              this.database,
+              (payload as { input: Parameters<typeof markOwnerWords>[1] }).input,
+            ),
+          )
+          .immediate();
+      case "thread.unheardOwnerWords":
+        return unheardOwnerWords(
+          this.database,
+          (payload as { input: Parameters<typeof unheardOwnerWords>[1] }).input,
+        );
       case "thread.makeWay":
         return this.makeWay((payload as { input: MakeWayInput }).input);
       case "thread.foldOwnerRuns":
@@ -365,6 +416,8 @@ export class SqliteThreadOperations {
           input.limit,
         );
       }
+      case "thread.listMessageSpans":
+        return this.listMessageSpans((payload as { query: ThreadMessageSpansQuery }).query);
       case "thread.readLatestRuntimeHistory": {
         const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
         return this.readIdleHead(input.ownerId, input.agentId, input.threadId);
@@ -1998,17 +2051,18 @@ export class SqliteThreadOperations {
           row.folded === 1 ||
           row.sourceType !== "user_message" ||
           chatAppOfProof(row.proof) !== chatAppOfProof(head.proof) ||
-          row.selection !== head.selection ||
+          (row.selection !== head.selection && !input.meantForIt) ||
           row.turnIndex <= head.turnIndex ||
-          (
-            between.all(
-              head.threadId,
-              input.ownerId,
-              input.agentId,
-              head.turnIndex,
-              row.turnIndex,
-            ) as { runId: string }[]
-          ).some(({ runId: middle }) => !joined.has(middle))
+          (!input.meantForIt &&
+            (
+              between.all(
+                head.threadId,
+                input.ownerId,
+                input.agentId,
+                head.turnIndex,
+                row.turnIndex,
+              ) as { runId: string }[]
+            ).some(({ runId: middle }) => !joined.has(middle)))
         )
           return { ...about, head: state, folded: [] };
         joined.add(runId);
@@ -2427,9 +2481,7 @@ export class SqliteThreadOperations {
     if (!Number.isSafeInteger(afterSequence) || afterSequence < 0) {
       this.fail("PORT_INVALID_OPERATION", "Thread message cursor is invalid");
     }
-    const thread = this.read(ownerId, agentId, threadId);
-    if (!thread || ["trashed", "deletion_pending", "deleted_verified"].includes(thread.status))
-      return [];
+    if (!this.hasReadableMessages(ownerId, agentId, threadId)) return [];
     return (
       this.database
         .prepare(
@@ -2440,6 +2492,39 @@ export class SqliteThreadOperations {
         )
         .all(ownerId, agentId, threadId, afterSequence, limit) as MessageRow[]
     ).map((row) => this.messageFromRow(row));
+  }
+
+  private listMessageSpans(
+    query: ThreadMessageSpansQuery,
+  ): readonly (readonly ProductThreadMessage[])[] {
+    if (!Array.isArray(query.spans) || query.spans.length > MAXIMUM_MESSAGE_SPANS)
+      this.fail("PORT_INVALID_OPERATION", "Thread message spans are invalid");
+    const readable = new Map<ThreadId, boolean>();
+    const statement = this.database.prepare(
+      `${MESSAGE_SELECT} WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
+        AND sequence > ? AND message_status = 'committed' AND internal = 0
+        ORDER BY sequence LIMIT ?`,
+    );
+    return query.spans.map(({ threadId, afterSequence, limit }) => {
+      this.assertLimit(limit);
+      if (!Number.isSafeInteger(afterSequence) || afterSequence < 0)
+        this.fail("PORT_INVALID_OPERATION", "Thread message cursor is invalid");
+      const open =
+        readable.get(threadId) ?? this.hasReadableMessages(query.ownerId, query.agentId, threadId);
+      readable.set(threadId, open);
+      if (!open) return [];
+      return (
+        statement.all(query.ownerId, query.agentId, threadId, afterSequence, limit) as MessageRow[]
+      ).map((row) => this.messageFromRow(row));
+    });
+  }
+
+  private hasReadableMessages(ownerId: OwnerId, agentId: AgentId, threadId: ThreadId): boolean {
+    const thread = this.read(ownerId, agentId, threadId);
+    return (
+      thread !== undefined &&
+      !["trashed", "deletion_pending", "deleted_verified"].includes(thread.status)
+    );
   }
 
   private readRunExecutionSource(input: {
@@ -2454,7 +2539,8 @@ export class SqliteThreadOperations {
         t.source_type AS sourceType, t.source_id AS sourceId, t.payload_ref AS payloadRef,
         p.classification AS dataClassification, t.occurred_at AS occurredAt, r.model_selection_json AS modelSelectionJson,
         t.source_proof_ref AS sourceProofRef,
-        again.retry_of_run_id AS retryOf, again.message_id AS retriedMessageId
+        again.retry_of_run_id AS retryOf, again.message_id AS retriedMessageId,
+        again.moved_to AS movedTo, ${ASKED_OF_JOB_SQL} AS movedAskedRef
       FROM runs r
       LEFT JOIN run_retries again ON again.run_id = r.id
       JOIN triggers t ON t.id = r.trigger_id AND t.owner_id = r.owner_id
@@ -2484,15 +2570,31 @@ export class SqliteThreadOperations {
           sourceProofRef: string;
           retryOf: RunId | null;
           retriedMessageId: MessageId | null;
+          movedTo: "own" | "job_done" | null;
+          movedAskedRef: PayloadRef | null;
         })
       | undefined;
     if (!row) return undefined;
-    const { modelSelectionJson, sourceProofRef, retryOf, retriedMessageId, ...source } = row;
+    const {
+      modelSelectionJson,
+      sourceProofRef,
+      retryOf,
+      retriedMessageId,
+      movedTo,
+      movedAskedRef,
+      ...source
+    } = row;
     return {
       ...source,
       ...spokenThrough(sourceProofRef),
       ...(retryOf && retriedMessageId
-        ? { retryOf: { runId: retryOf, messageId: retriedMessageId } }
+        ? {
+            retryOf: {
+              runId: retryOf,
+              messageId: retriedMessageId,
+              ...(movedTo ? { moved: { to: movedTo, askedRef: movedAskedRef } } : {}),
+            },
+          }
         : {}),
       ...(modelSelectionJson ? { modelSelection: JSON.parse(modelSelectionJson) } : {}),
     };
@@ -2688,6 +2790,15 @@ export class SqliteThreadOperations {
       ),
       lateResults: Object.freeze(
         messages.flatMap((message) => {
+          if (message.id.startsWith(PROJECT_MESSAGE_PREFIX))
+            return message.sequence > (base?.turnIndex ?? 0)
+              ? [
+                  Object.freeze({
+                    messageId: message.id,
+                    question: this.readProjectQuestion(message.runId),
+                  }),
+                ]
+              : [];
           const aside = message.runId === null ? undefined : asides.get(message.runId);
           return aside !== undefined &&
             message.role === "agent" &&
@@ -2697,6 +2808,24 @@ export class SqliteThreadOperations {
         }),
       ),
     };
+  }
+
+  private readProjectQuestion(
+    runId: string | null,
+  ): ThreadContextSnapshot["lateResults"][number]["question"] {
+    const row = this.database
+      .prepare(
+        `SELECT m.id AS messageId, m.content_ref AS contentRef,
+                m.classification AS dataClassification
+         FROM project_words w JOIN thread_messages m ON m.id = w.message_id
+         WHERE w.said_run_id = ? ORDER BY m.sequence DESC LIMIT 1`,
+      )
+      .get(runId) as
+      | { messageId: MessageId; contentRef: PayloadRef; dataClassification: RecordedClassification }
+      | undefined;
+    return row
+      ? Object.freeze({ ...row, dataClassification: storedClassification(row.dataClassification) })
+      : null;
   }
 
   private readNativeHistory(

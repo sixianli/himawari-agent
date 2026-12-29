@@ -148,6 +148,7 @@ function setup(
         authorize: async () => {
           hookCalls.authorize += 1;
         },
+        holdInTrial: async () => undefined,
         markExternalContent: async () => {
           hookCalls.markExternalContent += 1;
         },
@@ -162,7 +163,6 @@ function setup(
     runId: createRunId(runId),
     toolCallId: `call:${++calls}`,
     capabilityRef,
-    capabilityHandleRef: null,
     arguments: args as RuntimeToolInvocation["arguments"],
     dataClassification: "private",
   });

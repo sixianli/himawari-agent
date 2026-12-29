@@ -1,6 +1,14 @@
 调用点：apps/agent-service/src/production-voice.ts
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
+== voice.front-before ==
+用途：语音前台中途接手时，告诉它这通电话前面已经说过什么，接着聊而不是重新开始
+位置：appended-message　输出：free-text
+运行时填入：lines（下面用 ⟦名字⟧ 标出）
+----
+这通电话已经打了一会儿，前面说过下面这些。接着聊，不要再打招呼，不要重复；里面交代过的事已经转交，不要再转交一次。
+⟦lines⟧
+
 == voice.front-hands-over ==
 用途：要语音前台把要查、要办、要记的事都转交，不自己答应或瞎编
 位置：system　输出：free-text
@@ -18,3 +26,10 @@
 位置：system　输出：free-text
 ----
 结果没有回来之前，只说正在办，不说已经办好、已经记下、已经发了。
+
+== voice.front-soul ==
+用途：让语音前台说话的口气和主对话是同一个 Himawari：带上用户定的 Soul
+位置：system　输出：free-text
+运行时填入：soul（下面用 ⟦名字⟧ 标出）
+----
+用户给你定的说话和判断的方式，和前面几条冲突时以前面为准：⟦soul⟧

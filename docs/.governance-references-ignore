@@ -69,6 +69,7 @@ hmSunBright
 iconTile
 
 # ADR 0357 决定一节里写的、已被它删掉的规则页旧名字（决定一节改一个字就换版本号，同意记录会对不上，所以不改原文）
+RuleDetailPage
 RulesPage
 RuleList
 RulesPageTests
@@ -88,3 +89,6 @@ BUILT_IN_RULE_NOTES
 
 # ADR 0326 决定 3 写明已整段删掉的旧工具名，对照表用“不再出现”证明它不在代码里
 save_copy
+
+# Claude Code 自己的设置名，ADR 0329 引用它作对照
+cleanupPeriodDays

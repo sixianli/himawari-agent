@@ -6,6 +6,7 @@ import {
   holdPickers,
   hrefOf,
   onceDrawn,
+  scrollsAlong,
   scrollsThePage,
   takesOneCharacter,
   upwards,
@@ -53,6 +54,44 @@ describe("[ADR-0392] what a page tells about the owner's finger", () => {
     const inside = { host: component };
     const knob = { parentNode: inside };
     expect(upwards.call(knob)).toEqual([knob, inside, component, document, view]);
+  });
+});
+
+describe("[I-261228-mjnl] which ways a finger can scroll from where it touched", () => {
+  const box = (across, down, styles = {}, parentElement = null) => ({
+    scrollWidth: across,
+    clientWidth: 400,
+    scrollHeight: down,
+    clientHeight: 700,
+    overflowX: "visible",
+    overflowY: "visible",
+    ...styles,
+    parentElement,
+    getRootNode: () => ({}),
+  });
+  const onPage = (root) => {
+    vi.stubGlobal("document", { scrollingElement: root });
+    vi.stubGlobal("getComputedStyle", (element) => element);
+    return root;
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("up and down on a long page, from anything on it", () => {
+    const page = onPage(box(400, 9_000));
+    expect(scrollsAlong(box(80, 80, {}, page))).toEqual({ x: false, y: true });
+  });
+
+  it("no way on a page that fits, nor on one that holds itself still", () => {
+    expect(scrollsAlong(box(80, 80, {}, onPage(box(400, 700))))).toEqual({ x: false, y: false });
+    const still = onPage(box(400, 9_000, { overflowY: "hidden" }));
+    expect(scrollsAlong(box(80, 80, {}, still))).toEqual({ x: false, y: false });
+  });
+
+  it("sideways inside a strip that scrolls, but not inside one that only spills over", () => {
+    const page = onPage(box(400, 700));
+    expect(scrollsAlong(box(900, 80, { overflowX: "auto" }, page))).toEqual({ x: true, y: false });
+    expect(scrollsAlong(box(900, 80, {}, page))).toEqual({ x: false, y: false });
   });
 });
 

@@ -24,13 +24,12 @@ export interface PortableSnapshot {
   readonly reviews: readonly Row[];
   readonly reviewChanges: readonly Row[];
   readonly decisions: readonly Row[];
-  readonly signals: readonly Row[];
   readonly decisionPayloads: readonly Row[];
   readonly sourceInsights: readonly Row[];
   readonly processedMessages: readonly Row[];
+  readonly soul: readonly Row[];
   readonly rules: readonly Row[];
   readonly ruleHistory: readonly Row[];
-  readonly prereviews: readonly Row[];
   readonly payloads: ReadonlyMap<string, PayloadRecord | { readonly unavailable: true }>;
   readonly omittedMemories: number;
   readonly restrictedMemories: number;
@@ -73,7 +72,7 @@ export function readSnapshot(
         `SELECT id, status, revision, classification, inference, confidence_permille,
           policy_version, updated_at, recorded_at, last_used_at, category,
           sub_category, importance_permille, valid_from, valid_to, superseded_by, use_count,
-          evidence_verified, tentative, stance, import_batch_id, content_ref
+          evidence_verified, origin, stance, import_batch_id, content_ref
         FROM memory_records
         WHERE owner_id = @ownerId AND agent_id = @agentId AND status IN ${EXPORTABLE_STATUSES}
           AND classification != 'restricted'
@@ -131,7 +130,7 @@ export function readSnapshot(
           WHERE owner_id = @ownerId AND agent_id = @agentId AND status = 'open'`,
       );
       const history = all(
-        `SELECT memory_id, kind, content_ref, stance, quote_ref, source_deleted, occurred_at
+        `SELECT memory_id, kind, content_ref, stance, origin, quote_ref, source_deleted, occurred_at
         FROM memory_history_events WHERE ${memberOfMemory}
         ORDER BY memory_id, occurred_at, rowid`,
       );
@@ -164,7 +163,7 @@ export function readSnapshot(
         ORDER BY person_id, alias`,
       );
       const importBatches = all(
-        `SELECT id, source, item_count, created_at, undone_at FROM memory_import_batches
+        `SELECT id, source, file_name, item_count, created_at, undone_at FROM memory_import_batches
         WHERE owner_id = @ownerId AND agent_id = @agentId ORDER BY created_at, id`,
       );
       const pairedDevices = all(
@@ -263,11 +262,6 @@ export function readSnapshot(
         FROM decision_ledger WHERE owner_id = @ownerId AND agent_id = @agentId
         ORDER BY checked_at, id`,
       );
-      const signals = all(
-        `SELECT id, decision_id, signal, occurred_at, delay_ms, detail, source_ref, recorded_at
-        FROM decision_signals WHERE owner_id = @ownerId AND agent_id = @agentId
-        ORDER BY decision_id, occurred_at, id`,
-      );
       const decisionPayloads = withEvidence
         ? all(
             `SELECT decision_id, sequence, role, payload_ref FROM decision_ledger_payloads
@@ -293,6 +287,11 @@ export function readSnapshot(
             ORDER BY processed_at, message_id`,
           )
         : [];
+      const soul = all(
+        `SELECT version, content_ref, source, restored_from, created_at
+        FROM soul_versions WHERE owner_id = @ownerId AND agent_id = @agentId
+        ORDER BY version`,
+      );
       const rules = all(
         `SELECT rule_id, revision, parameters, status, source, source_memory_id, updated_at,
           suspend_reason, suggestion
@@ -305,19 +304,11 @@ export function readSnapshot(
         FROM rule_book_history WHERE owner_id = @ownerId AND agent_id = @agentId
         ORDER BY rule_id, revision`,
       );
-      const prereviews = withEvidence
-        ? all(
-            `SELECT id, decision_id, mail_source, message_id, calibration_group, category, status,
-              rating, confidence_permille, history_conflict, failure_code, model_ref, prompt_id,
-              text_digest, data_classification, cost_micros, duration_ms, created_at
-            FROM decision_prereviews WHERE owner_id = @ownerId AND agent_id = @agentId
-            ORDER BY created_at, id`,
-          )
-        : [];
       const refs = new Set<string>();
       for (const row of [
         ...memories,
         ...history,
+        ...soul,
         ...decisions,
         ...decisionPayloads,
         ...sourceInsights,
@@ -410,13 +401,12 @@ export function readSnapshot(
         reviews,
         reviewChanges,
         decisions,
-        signals,
         decisionPayloads,
         sourceInsights,
         processedMessages,
+        soul,
         rules,
         ruleHistory,
-        prereviews,
         payloads,
         omittedMemories,
         restrictedMemories,

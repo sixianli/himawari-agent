@@ -205,7 +205,6 @@ async function service(options: {
         runId,
         toolCallId: "call-stall",
         capabilityRef: "project.coding.bash",
-        capabilityHandleRef: null,
         arguments: { command: "make" },
         dataClassification: "private",
       } as unknown as RuntimeToolInvocation,
@@ -293,7 +292,6 @@ async function service(options: {
           checkpoint: {
             phase: "runtime_running",
             contextRef: null,
-            workerResults: {},
             runtimeEventCount: 0,
             lastTraceEventId: null,
             terminalStatus: null,

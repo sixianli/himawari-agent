@@ -10,20 +10,32 @@ struct TranscriptDoors {
     #endif
 }
 
-struct ChatTranscript: View, @MainActor Equatable {
-    let store: ChatStore
-    let threadId: String
-    let state: TranscriptState
-    let call: VoiceConversation?
-    let approvals: ApprovalCards
+struct ChatTranscript: View, Equatable {
+    nonisolated let store: ChatStore
+    nonisolated let threadId: String
+    nonisolated let state: TranscriptState
+    nonisolated let call: VoiceConversation?
+    nonisolated let approvals: ApprovalCards
+    nonisolated let offers: ChatRowActions.Offers
     let actions: ChatRowActions
     let doors: TranscriptDoors
     @ScaledMetric(relativeTo: .body) private var minRowHeight: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static func == (lhs: ChatTranscript, rhs: ChatTranscript) -> Bool {
+    init(store: ChatStore, threadId: String, state: TranscriptState, call: VoiceConversation?, approvals: ApprovalCards, actions: ChatRowActions, doors: TranscriptDoors) {
+        self.store = store
+        self.threadId = threadId
+        self.state = state
+        self.call = call
+        self.approvals = approvals
+        self.actions = actions
+        self.doors = doors
+        offers = actions.offers
+    }
+
+    nonisolated static func == (lhs: ChatTranscript, rhs: ChatTranscript) -> Bool {
         lhs.store === rhs.store && lhs.threadId == rhs.threadId && lhs.state === rhs.state && lhs.call === rhs.call
-            && lhs.approvals == rhs.approvals && lhs.actions.offers == rhs.actions.offers
+            && lhs.approvals == rhs.approvals && lhs.offers == rhs.offers
     }
 
     var body: some View {
@@ -73,6 +85,7 @@ struct ChatTranscript: View, @MainActor Equatable {
             herWidth: width > 0 ? width - 2 * DesignTokens.Chat.bubbleEdge : .infinity,
             ownerWidth: width > 0 ? width * DesignTokens.Chat.bubbleOwnerShare : DesignTokens.Size.bubbleMaxWidth,
             flashing: state.flashing,
+            pointed: state.pointed,
             selecting: state.selecting
         )
     }
@@ -85,9 +98,12 @@ struct ChatTranscript: View, @MainActor Equatable {
 
     private func letTheFlashFade() async {
         guard state.flashing != nil else { return }
-        try? await Task.sleep(for: .seconds(DesignTokens.Chat.replyFlashSeconds))
+        try? await Task.sleep(for: .seconds(state.pointed == nil ? DesignTokens.Chat.replyFlashSeconds : DesignTokens.Chat.replyWordsFlashSeconds))
         guard !Task.isCancelled else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { state.flashing = nil }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
+            state.flashing = nil
+            state.pointed = nil
+        }
     }
 }
 
@@ -119,7 +135,7 @@ struct TranscriptStage: View {
     private var topInset: CGFloat {
         DesignTokens.Chat.puckTop + puckSide
             + (reconnecting || store.ongoing(in: threadId).strip != nil ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
-            + DesignTokens.Chat.puckContentGap
+            + DesignTokens.Chat.edgeHaloRing
     }
 
     private func farFromLatest(_ far: Bool) {
@@ -139,6 +155,7 @@ struct TranscriptStage: View {
             latestJumps: state.latestJumps,
             reduceMotion: reduceMotion,
             farFromLatest: farFromLatest,
+            nearLatest: { state.nearLatest = $0 },
             nearTop: { showMore?() },
             scrollsToTopAfter: scrollToTopAfter
         )
@@ -213,6 +230,8 @@ struct TranscriptStage: View {
             max(0, (geometry.contentSize.height - geometry.visibleRect.maxY).rounded())
         } action: { _, gap in
             if atLatest != (gap <= 1) { atLatest = gap <= 1 }
+            let near = gap <= DesignTokens.Chat.edgeLatestWithin
+            if state.nearLatest != near { state.nearLatest = near }
             if !atLatest, !userHasScrolled, !landedOnLatest { position.scrollTo(edge: .bottom) }
         }
         .task(id: atLatest && !models.isEmpty) {
@@ -240,13 +259,11 @@ struct TranscriptStage: View {
 
 struct JumpToLatestSpot: View {
     let state: TranscriptState
-    let edge: CGFloat
 
     var body: some View {
         JumpToLatestButton { state.goToLatest() }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.horizontal, edge)
-            .padding(.bottom, DesignTokens.Chat.listMarkerGap)
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, DesignTokens.Chat.edgeJumpGap)
             .onAppear { MainWork.shared.note(MainWork.jumpButtonBuilt) }
             .opacity(state.farFromLatest ? 1 : 0)
             .disabled(!state.farFromLatest)

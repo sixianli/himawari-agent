@@ -4,9 +4,9 @@ import HimawariCore
 import Photos
 
 @MainActor
-public final class PhotosCollector: NSObject, SenseCollector, @preconcurrency PHPhotoLibraryChangeObserver {
+public final class PhotosCollector: NSObject, SenseCollector {
     public let item = SenseItem.photos
-    static let sinceName = "photos-since"
+    public static let sinceName = "photos-since"
     private var sink: SenseSink?
     private var registered = false
 
@@ -37,10 +37,6 @@ public final class PhotosCollector: NSObject, SenseCollector, @preconcurrency PH
         registered = false
         if let sink { try? sink.localStore.write(Self.sinceName, nil) }
         sink = nil
-    }
-
-    public func photoLibraryDidChange(_ changeInstance: PHChange) {
-        collect()
     }
 
     private func collect() {
@@ -83,6 +79,12 @@ public final class PhotosCollector: NSObject, SenseCollector, @preconcurrency PH
         case .denied: .denied
         @unknown default: .denied
         }
+    }
+}
+
+extension PhotosCollector: PHPhotoLibraryChangeObserver {
+    public nonisolated func photoLibraryDidChange(_ changeInstance: PHChange) {
+        Task { @MainActor in collect() }
     }
 }
 #endif

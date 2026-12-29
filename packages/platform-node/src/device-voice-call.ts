@@ -11,6 +11,7 @@ import {
   type VoicePhoneFrame,
 } from "@himawari-agent/gateway-contracts";
 import { type RawData, type WebSocket, WebSocketServer } from "ws";
+import { dropWhenSilent } from "./socket-heartbeat.js";
 import type { VoiceFrontLines } from "./voice-front-lines.js";
 
 export const DEVICE_VOICE_CALL_PATH =
@@ -28,6 +29,7 @@ export interface DeviceVoiceCallRequest {
   readonly deviceId: string;
   readonly threadId: string;
   readonly callId: string;
+  readonly speaksItself: boolean;
 }
 
 export interface DeviceVoiceCallLine {
@@ -43,10 +45,18 @@ export interface DeviceVoiceCallOptions {
   readonly close: () => Promise<void>;
 }
 
-export function readVoiceCallQuery(rawQuery: string): string | null {
+export function readVoiceCallQuery(
+  rawQuery: string,
+): Pick<DeviceVoiceCallRequest, "callId" | "speaksItself"> | null {
   const parameters = new URLSearchParams(rawQuery);
   const callId = parameters.get("call") ?? "";
-  return parameters.size === 1 && VOICE_CALL_ID_PATTERN.test(callId) ? callId : null;
+  const voices = parameters.getAll("voice");
+  const speaksItself = voices.length === 1 && voices[0] === "phone";
+  return parameters.size === 1 + voices.length &&
+    (voices.length === 0 || speaksItself) &&
+    VOICE_CALL_ID_PATTERN.test(callId)
+    ? { callId, speaksItself }
+    : null;
 }
 
 function bytes(data: RawData): Uint8Array {
@@ -61,25 +71,8 @@ function hangUp(socket: WebSocket, code: number): void {
   socket.once("close", () => clearTimeout(timer));
 }
 
-function dropWhenSilent(socket: WebSocket): void {
-  let answered = true;
-  socket.on("pong", () => {
-    answered = true;
-  });
-  const timer = setInterval(() => {
-    if (!answered) {
-      socket.terminate();
-      return;
-    }
-    answered = false;
-    socket.ping();
-  }, PING_MS);
-  socket.on("close", () => clearInterval(timer));
-  socket.on("error", () => socket.terminate());
-}
-
 function joinPhone(socket: WebSocket, line: DeviceVoiceCallLine): void {
-  dropWhenSilent(socket);
+  dropWhenSilent(socket, PING_MS);
   const open = () => socket.readyState === socket.OPEN;
   socket.on("message", (data, binary) => {
     if (binary) {
@@ -149,7 +142,7 @@ export function deviceVoiceCallUpgrades(
       const line = options.fronts.claim(request.headers.authorization);
       if (!line) return false;
       fronts.handleUpgrade(request, socket, head, (connection) => {
-        dropWhenSilent(connection);
+        dropWhenSilent(connection, PING_MS);
         connection.on("message", (data, binary) =>
           line.received(binary ? bytes(data) : data.toString()),
         );

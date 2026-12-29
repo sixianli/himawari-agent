@@ -90,6 +90,37 @@ describe("EnvelopePayloadProtector", () => {
     ).resolves.toEqual(input.plaintext);
   });
 
+  it("[I-261222-tysi] opens a batch with one read of the key, and reads the key again for the next batch", async () => {
+    const source = new InMemoryDevelopmentSecretSource({ "payload-kek@v1": KEY_V1 });
+    let reads = 0;
+    let missing = false;
+    const counted = new EnvelopePayloadProtector({
+      keys: {
+        kind: source.kind,
+        productionSuitable: source.productionSuitable,
+        resolve: async (ref, version) => {
+          reads += 1;
+          if (missing) throw new Error("fixture key removed");
+          return source.resolve(ref, version);
+        },
+      },
+      activeKey: { keyRef: "payload-kek", kekVersion: "v1", dekVersion: "dek-v1" },
+    });
+    const payload = await counted.protect(request());
+    const open = () =>
+      Promise.allSettled(
+        Array.from({ length: 50 }, () =>
+          counted.unprotect({ ownerId: OWNER_ID, agentId: AGENT_ID, payload }),
+        ),
+      );
+    reads = 0;
+    expect((await open()).every(({ status }) => status === "fulfilled")).toBe(true);
+    expect(reads).toBe(1);
+    missing = true;
+    expect((await open()).every(({ status }) => status === "rejected")).toBe(true);
+    expect(reads).toBe(2);
+  });
+
   it("compresses before encrypting, so repeated text is stored small and still opens", async () => {
     const text = JSON.stringify(
       Array.from({ length: 400 }, (_, index) => ({

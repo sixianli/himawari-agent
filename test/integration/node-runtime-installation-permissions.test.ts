@@ -59,7 +59,7 @@ async function createSourceFixture(source: string) {
     {
       path: "runtime-manifest.json",
       content: JSON.stringify({
-        entrypoints: { himawari: "main.js", agentService: "main.js", executionWorker: "main.js" },
+        entrypoints: { himawari: "main.js", agentService: "main.js" },
       }),
       mode: 0o644,
     },
@@ -134,7 +134,7 @@ const expectedRuntimeInstallationFiles = expectedRuntimeFiles
   .map((file) => ({ ...file, path: `lib/himawari-agent/${file.path}` }))
   .sort((a, b) => a.path.localeCompare(b.path));
 const expectedArchiveModes = [
-  ...["himawari", "himawari-agent-service", "himawari-execution-worker"].map((command) => ({
+  ...["himawari", "himawari-agent-service"].map((command) => ({
     path: `bin/${command}`,
     mode: 0o755,
   })),
@@ -343,7 +343,7 @@ describe("runtime permissions through full artifacts and small source fixtures",
                 path: `lib/himawari-agent/${file.path}`,
               }))
           : [];
-        for (const command of ["himawari", "himawari-agent-service", "himawari-execution-worker"]) {
+        for (const command of ["himawari", "himawari-agent-service"]) {
           const relative = `bin/${command}`;
           const bytes = await readFile(path.join(prefix, relative));
           expectedInstallationFiles.push({
@@ -402,7 +402,7 @@ describe("runtime permissions through full artifacts and small source fixtures",
         ).toBe(true);
         expect(
           modes.filter((entry) => entry.path.startsWith("bin/")).map((entry) => entry.mode),
-        ).toEqual([0o755, 0o755, 0o755]);
+        ).toEqual([0o755, 0o755]);
         expect(
           modes
             .filter((entry) => !entry.directory)

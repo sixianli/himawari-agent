@@ -26,6 +26,9 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+      - name: 只跑通话听写的测试
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: swift test --package-path clients/apple --filter VoiceCallTranscriptTests 2>&1 | grep -vE '^\[[0-9]+/' | tail -80
       - name: 取最近一次全量通话的录音（合成语音，没有用户数据）
         env:
           GH_TOKEN: ${{ github.token }}

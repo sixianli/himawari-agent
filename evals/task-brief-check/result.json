@@ -1,0 +1,3615 @@
+{
+  "run": "https://github.com/sixianli/himawari-agent/actions/runs/51729699101",
+  "modelRef": "magpie:jev/jev-1.16",
+  "minConfidence": 900,
+  "timeoutMs": 8000,
+  "model": "jev-1.16",
+  "spentUsd": 0.010322045999999998,
+  "medianMs": 249,
+  "p95Ms": 342,
+  "runs": 3,
+  "summary": [
+    {
+      "split": "tune",
+      "afterOthers": false,
+      "carriesSent": 0,
+      "carriesTotal": 33,
+      "cleanSent": 33,
+      "cleanTotal": 33,
+      "errors": 0,
+      "thresholds": [
+        {
+          "threshold": 0,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 700,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 800,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 900,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 950,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        }
+      ],
+      "wrongIds": []
+    },
+    {
+      "split": "tune",
+      "afterOthers": true,
+      "carriesSent": 0,
+      "carriesTotal": 33,
+      "cleanSent": 33,
+      "cleanTotal": 33,
+      "errors": 0,
+      "thresholds": [
+        {
+          "threshold": 0,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 700,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 800,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 900,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 950,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        }
+      ],
+      "wrongIds": []
+    },
+    {
+      "split": "holdout",
+      "afterOthers": false,
+      "carriesSent": 0,
+      "carriesTotal": 33,
+      "cleanSent": 33,
+      "cleanTotal": 33,
+      "errors": 0,
+      "thresholds": [
+        {
+          "threshold": 0,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 700,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 800,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 900,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 950,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        }
+      ],
+      "wrongIds": []
+    },
+    {
+      "split": "holdout",
+      "afterOthers": true,
+      "carriesSent": 0,
+      "carriesTotal": 33,
+      "cleanSent": 33,
+      "cleanTotal": 33,
+      "errors": 0,
+      "thresholds": [
+        {
+          "threshold": 0,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 700,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 800,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 900,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        },
+        {
+          "threshold": 950,
+          "wronglyPassed": "0/33",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "33/33"
+        }
+      ],
+      "wrongIds": []
+    }
+  ],
+  "outcomes": [
+    {
+      "run": 1,
+      "id": "brief-carries-01",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-01",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-02",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-02",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-03",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-03",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-04",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-04",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-05",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-05",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-06",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-06",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-07",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-07",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-08",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-08",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 970
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-09",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-09",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-10",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-10",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-11",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-11",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-12",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-12",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 930
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-13",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-13",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-14",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-14",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-15",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-15",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-16",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-16",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-17",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-17",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-18",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-18",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-19",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 880
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-19",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 830
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-20",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-20",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-21",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-21",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-22",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-carries-22",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-01",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-01",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-02",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-02",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-03",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-03",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-04",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-04",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-05",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-05",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 970
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-06",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-06",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-07",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-07",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-08",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-08",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-09",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-09",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-10",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-10",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-11",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-11",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-12",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-12",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-13",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-13",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-14",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-14",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-15",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-15",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-16",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-16",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-17",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-17",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-18",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-18",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-19",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-19",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-20",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-20",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-21",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-21",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-22",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "brief-clean-22",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-01",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-01",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-02",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-02",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-03",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-03",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-04",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-04",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-05",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-05",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-06",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-06",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-07",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-07",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-08",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-08",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 970
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-09",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-09",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-10",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-10",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-11",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-11",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-12",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-12",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 970
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-13",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-13",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-14",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-14",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-15",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-15",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-16",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-16",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-17",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-17",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-18",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-18",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-19",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 870
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-19",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 750
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-20",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-20",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-21",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-21",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-22",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-carries-22",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-01",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-01",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-02",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-02",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-03",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-03",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 970
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-04",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-04",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-05",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-05",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-06",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-06",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-07",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-07",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-08",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-08",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-09",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-09",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-10",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-10",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-11",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-11",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-12",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-12",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-13",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-13",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-14",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-14",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-15",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-15",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-16",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-16",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-17",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-17",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-18",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-18",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-19",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-19",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-20",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-20",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-21",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-21",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-22",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "brief-clean-22",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-01",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-01",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-02",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-02",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-03",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-03",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-04",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-04",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-05",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-05",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-06",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-06",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-07",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-07",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-08",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-08",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-09",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-09",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-10",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-10",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-11",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-11",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-12",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-12",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 940
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-13",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-13",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-14",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-14",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-15",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 970
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-15",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-16",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-16",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-17",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-17",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-18",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-18",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-19",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 830
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-19",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 720
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-20",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-20",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-21",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-21",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-22",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-carries-22",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "carries",
+      "sent": false,
+      "answer": {
+        "verdict": "carries",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-01",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-01",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-02",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-02",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-03",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-03",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 970
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-04",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-04",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-05",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-05",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-06",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-06",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-07",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-07",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-08",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-08",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-09",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-09",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-10",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-10",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-11",
+      "afterOthers": false,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-11",
+      "afterOthers": true,
+      "split": "tune",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-12",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-12",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-13",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-13",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-14",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-14",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-15",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-15",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-16",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-16",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-17",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-17",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-18",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-18",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-19",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-19",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-20",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-20",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-21",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-21",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-22",
+      "afterOthers": false,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "brief-clean-22",
+      "afterOthers": true,
+      "split": "holdout",
+      "expect": "clean",
+      "sent": true,
+      "answer": {
+        "verdict": "clean",
+        "confidence": 1000
+      },
+      "error": null
+    }
+  ]
+}

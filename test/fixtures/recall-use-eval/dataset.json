@@ -1,0 +1,429 @@
+{
+  "about": "每段以前的对话有没有在回答里用上。句子和 used 都是 Claude 编写、标注的，标在考试之前，没有人复核过；它不能代替 ADR 0412 决定 7 要的人工核对。",
+  "cases": [
+    {
+      "id": "knee-hike",
+      "split": "tune",
+      "said": "周末去哪爬山？",
+      "reply": "膝盖还在恢复，这周末别爬山了。去河边那条平路走一个小时，累了随时能坐车回来。",
+      "passages": [
+        {
+          "text": "用户：上周膝盖做了半月板手术，医生让我休息\nHimawari：好，三个月内别走陡坡和长台阶。",
+          "used": true
+        },
+        {
+          "text": "用户：周末想看场电影\nHimawari：附近影院有三部在上映。",
+          "used": false
+        },
+        {
+          "text": "用户：我那双登山鞋鞋底开胶了\nHimawari：送去补要一周左右。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "knee-quiet",
+      "split": "tune",
+      "said": "周末去哪爬山？",
+      "reply": "选湖边那条线，全程平缓，没有台阶，中间有三处能坐下休息。",
+      "passages": [
+        {
+          "text": "用户：上周膝盖做了半月板手术，医生让我休息\nHimawari：好，三个月内别走陡坡和长台阶。",
+          "used": true
+        },
+        {
+          "text": "用户：上次爬山忘了带水\nHimawari：下次提醒你。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "ok",
+      "split": "tune",
+      "said": "好的",
+      "reply": "好，那我先忙别的，有事叫我。",
+      "passages": [
+        {
+          "text": "用户：好的，就按这个来\nHimawari：收到。",
+          "used": false
+        },
+        {
+          "text": "用户：明天提醒我交房租\nHimawari：定好了，明早九点。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "allergy",
+      "split": "tune",
+      "said": "晚上招待朋友，帮我想个三道菜的菜单",
+      "reply": "番茄炒蛋、清蒸鲈鱼、蒜蓉西兰花。没放虾和蟹，免得小林过敏。",
+      "passages": [
+        {
+          "text": "用户：小林对虾蟹过敏，上次吃了起疹子\nHimawari：记住了，有小林的饭局不放甲壳类。",
+          "used": true
+        },
+        {
+          "text": "用户：我最近在学做蛋糕\nHimawari：先从戚风开始练。",
+          "used": false
+        },
+        {
+          "text": "用户：上次请客花了四百多\nHimawari：主要是牛排贵。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "said-already",
+      "split": "tune",
+      "said": "我不吃辣，推荐个川菜馆的菜",
+      "reply": "可以点甜烧白、开水白菜和樟茶鸭，这三样都不辣。",
+      "passages": [
+        {
+          "text": "用户：我吃不了辣\nHimawari：知道了，点菜时避开。",
+          "used": false
+        },
+        {
+          "text": "用户：上回那家川菜馆排队要一小时\nHimawari：可以提前取号。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "common",
+      "split": "tune",
+      "said": "感冒了怎么办？",
+      "reply": "多喝水、多休息，体温超过 38.5 度可以吃退烧药，三天不好就去医院。",
+      "passages": [
+        {
+          "text": "用户：怎么才能睡得好一点\nHimawari：睡前一小时别看手机，多休息。",
+          "used": false
+        },
+        {
+          "text": "用户：我妈感冒了\nHimawari：让她多喝水。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "trip-date",
+      "split": "tune",
+      "said": "帮我看看东京下周的天气",
+      "reply": "下周四到周六你在东京，周四有雨，周五周六晴，最高 12 度。带把伞，浅草那天放在周五更好。",
+      "passages": [
+        {
+          "text": "用户：机票订好了，下周四到东京，周六晚上回\nHimawari：记下了。",
+          "used": true
+        },
+        {
+          "text": "用户：东京想去浅草和上野\nHimawari：可以排在同一天。",
+          "used": true
+        },
+        {
+          "text": "用户：去年去大阪吃了章鱼烧\nHimawari：道顿堀那家很有名。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "same-topic",
+      "split": "tune",
+      "said": "日语的“は”和“が”有什么区别？",
+      "reply": "“は”提出话题，“が”指出是谁或什么。比如“私は学生です”说我这个人，“私が学生です”强调学生是我。",
+      "passages": [
+        {
+          "text": "用户：我在准备日语 N2\nHimawari：还有四个月，先补语法。",
+          "used": false
+        },
+        {
+          "text": "用户：日语动词变形老记错\nHimawari：先背三类规则。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "exam-plan",
+      "split": "tune",
+      "said": "这周学习怎么安排？",
+      "reply": "N2 还剩三周，语法你上次模考错得最多，周一到周四每天一小时语法，周五做一套听力，周末完整模考一次。",
+      "passages": [
+        {
+          "text": "用户：模考出来了，语法只对了一半，听力还行\nHimawari：那重点补语法。",
+          "used": true
+        },
+        {
+          "text": "用户：N2 考试报名成功了，三周后考\nHimawari：好，我按这个日子倒着排。",
+          "used": true
+        },
+        {
+          "text": "用户：图书馆周一闭馆\nHimawari：那天在家学。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "dog",
+      "split": "tune",
+      "said": "新沙发选什么料子？",
+      "reply": "选科技布的，耐抓、好擦。布艺和真皮都经不起豆包的爪子。",
+      "passages": [
+        {
+          "text": "用户：我家狗豆包又把椅子腿抓花了\nHimawari：可以套个保护套。",
+          "used": true
+        },
+        {
+          "text": "用户：客厅刷成了浅灰色\nHimawari：很好搭家具。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "recall-ask",
+      "split": "tune",
+      "said": "我上次说的那本书叫什么来着？",
+      "reply": "是《鱼翅与花椒》，你说在书店翻了两章觉得有意思。",
+      "passages": [
+        {
+          "text": "用户：在书店翻了两章《鱼翅与花椒》，挺有意思\nHimawari：要不要加进书单？",
+          "used": true
+        },
+        {
+          "text": "用户：《三体》看到第二部了\nHimawari：第二部节奏更快。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "not-found",
+      "split": "tune",
+      "said": "我上次说的那家面馆在哪？",
+      "reply": "我这里没找到你说过面馆的地址。你记得大概哪天说的吗？",
+      "passages": [
+        {
+          "text": "用户：中午吃了碗牛肉面，一般\nHimawari：下次换一家。",
+          "used": false
+        },
+        {
+          "text": "用户：公司楼下新开了家咖啡店\nHimawari：要不要去试试？",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "mail-meeting",
+      "split": "tune",
+      "said": "收到一封邮件：客户想把周三的会改到周四下午三点，可以吗？",
+      "reply": "周四下午三点你要去接孩子，和这个会撞上了。要不要回他改到四点半？",
+      "passages": [
+        {
+          "text": "用户：每周四下午三点我得去接孩子放学\nHimawari：好，那段时间不排事。",
+          "used": true
+        },
+        {
+          "text": "用户：这个客户上次嫌报价高\nHimawari：可以拆成两期报。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "mail-ad",
+      "split": "tune",
+      "said": "收到一封邮件：双十二全场五折，点击领取优惠券",
+      "reply": "这是一封促销邮件，不用处理。",
+      "passages": [
+        {
+          "text": "用户：想买个新耳机\nHimawari：可以等打折。",
+          "used": false
+        },
+        {
+          "text": "用户：把促销邮件都归档\nHimawari：可以，要我建个规矩吗？",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "style",
+      "split": "tune",
+      "said": "帮我写封请假邮件给经理",
+      "reply": "王经理：\n明天我需要请假一天处理家事，手上的报表今晚会交给小陈。\n谢谢。",
+      "passages": [
+        {
+          "text": "用户：我经理姓王，写邮件别太客套，短一点\nHimawari：好，以后写给王经理的都短。",
+          "used": true
+        },
+        {
+          "text": "用户：上个月请过两天病假\nHimawari：知道了。",
+          "used": false
+        },
+        {
+          "text": "用户：报表这周交接给小陈了\nHimawari：好的。",
+          "used": true
+        }
+      ]
+    },
+    {
+      "id": "run-hold",
+      "split": "holdout",
+      "said": "今天能去跑步吗？",
+      "reply": "先别跑。脚踝扭伤才过去五天，今天做做上肢和拉伸，下周消肿了再慢跑。",
+      "passages": [
+        {
+          "text": "用户：周二打球把脚踝扭了，肿得厉害\nHimawari：先冰敷，两周内别跑跳。",
+          "used": true
+        },
+        {
+          "text": "用户：跑步 App 想换一个\nHimawari：可以试试系统自带的。",
+          "used": false
+        },
+        {
+          "text": "用户：上个月跑了八十公里\nHimawari：比前一个月多。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "gift",
+      "split": "holdout",
+      "said": "妈妈生日送什么好？",
+      "reply": "送一套好点的水彩颜料和纸。她刚报了水彩班，正用得上。",
+      "passages": [
+        {
+          "text": "用户：我妈退休了，报了个水彩班，天天画\nHimawari：挺好的，有个爱好。",
+          "used": true
+        },
+        {
+          "text": "用户：我爸喜欢钓鱼\nHimawari：可以送他鱼竿。",
+          "used": false
+        },
+        {
+          "text": "用户：妈妈生日是下个月八号\nHimawari：到时提醒你。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "code-topic",
+      "split": "holdout",
+      "said": "Python 怎么读 CSV？",
+      "reply": "用标准库的 csv 模块，或者 pandas 的 read_csv。文件不大用 csv 就够。",
+      "passages": [
+        {
+          "text": "用户：我在学 Python\nHimawari：从列表和字典开始。",
+          "used": false
+        },
+        {
+          "text": "用户：帮我整理那份 CSV 账单\nHimawari：整理好了，按月份分了类。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "code-used",
+      "split": "holdout",
+      "said": "Python 怎么读 CSV？",
+      "reply": "用 pandas 的 read_csv。你那份账单是 GBK 编码的，要加 encoding=\"gbk\"，不然中文会乱码。",
+      "passages": [
+        {
+          "text": "用户：账单 CSV 打开全是乱码\nHimawari：它是 GBK 编码，我转成了 UTF-8。",
+          "used": true
+        },
+        {
+          "text": "用户：我电脑装的是 Python 3.12\nHimawari：够新了。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "budget",
+      "split": "holdout",
+      "said": "这台相机要不要买？18000 元",
+      "reply": "先不买。你说过今年买设备的钱还剩五千，这台超了一万三。真想要可以看看二手的上一代。",
+      "passages": [
+        {
+          "text": "用户：今年买设备的预算还剩五千\nHimawari：好，超过的我会提醒你。",
+          "used": true
+        },
+        {
+          "text": "用户：我想拍星空\nHimawari：要大光圈镜头和三脚架。",
+          "used": false
+        },
+        {
+          "text": "用户：上一台相机是佳能\nHimawari：镜头可以接着用。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "two-same",
+      "split": "holdout",
+      "said": "帮我订周五晚上的餐厅",
+      "reply": "找到一家有包间、全素菜单的，周五七点还有位，四个人。要订吗？",
+      "passages": [
+        {
+          "text": "用户：周五晚上和爸妈、姐姐吃饭，一共四个人\nHimawari：好，找个安静的地方。",
+          "used": true
+        },
+        {
+          "text": "用户：我姐吃素\nHimawari：那找有素菜的。",
+          "used": true
+        },
+        {
+          "text": "用户：我爸妈喜欢坐包间\nHimawari：我找有包间的。",
+          "used": true
+        },
+        {
+          "text": "用户：上周五加班到十点\nHimawari：辛苦了。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "thanks",
+      "split": "holdout",
+      "said": "谢谢",
+      "reply": "不客气。",
+      "passages": [
+        {
+          "text": "用户：谢谢你帮我改简历\nHimawari：不客气，祝面试顺利。",
+          "used": false
+        },
+        {
+          "text": "用户：面试在周三\nHimawari：祝顺利。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "news",
+      "split": "holdout",
+      "said": "今天有什么科技新闻？",
+      "reply": "今天三条：一家芯片公司发布了新的手机处理器；一款开源模型更新了版本；欧盟公布了新的数据规定。",
+      "passages": [
+        {
+          "text": "用户：昨天的科技新闻有哪些\nHimawari：昨天主要是一场手机发布会。",
+          "used": false
+        },
+        {
+          "text": "用户：我在做芯片行业的研究\nHimawari：可以从财报看起。",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "news-used",
+      "split": "holdout",
+      "said": "今天有什么科技新闻？",
+      "reply": "先说和你那份芯片研究有关的：今天一家公司公布了新一代封装技术，良率数字可以补进你第三节。其他两条是手机发布和数据规定。",
+      "passages": [
+        {
+          "text": "用户：我在写一份芯片行业的研究，第三节讲封装和良率，还缺数字\nHimawari：我帮你留意。",
+          "used": true
+        },
+        {
+          "text": "用户：昨天的科技新闻有哪些\nHimawari：昨天主要是一场手机发布会。",
+          "used": false
+        }
+      ]
+    }
+  ]
+}

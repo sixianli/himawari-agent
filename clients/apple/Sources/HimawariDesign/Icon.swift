@@ -42,6 +42,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case compass
     case cloud
     case code
+    case cornerDownRight = "corner-down-right"
     case creditCard = "credit-card"
     case currentLocation = "current-location"
     case deviceLaptop = "device-laptop"
@@ -66,6 +67,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case fileSpreadsheet = "file-spreadsheet"
     case fileText = "file-text"
     case fingerprint
+    case flower
     case folder
     case folderSymlink = "folder-symlink"
     case gitPullRequest = "git-pull-request"
@@ -183,6 +185,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .compass: "location.north.line"
         case .cloud: "cloud"
         case .code: "chevron.left.forwardslash.chevron.right"
+        case .cornerDownRight: "arrow.turn.down.right"
         case .creditCard: "creditcard"
         case .currentLocation: "location"
         case .deviceLaptop: "laptopcomputer"
@@ -207,6 +210,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .fileSpreadsheet: "tablecells"
         case .fileText: "doc.text"
         case .fingerprint: "touchid"
+        case .flower: "camera.macro"
         case .folder: "folder"
         case .folderSymlink: "folder.badge.person.crop"
         case .gitPullRequest: "arrow.triangle.pull"

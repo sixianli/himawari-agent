@@ -77,6 +77,10 @@ describe("device ability choices migration", () => {
         updated_at: T0,
       })),
     );
+    expect(
+      database.prepare("SELECT name FROM sqlite_master WHERE name = 'device_policies'").all(),
+    ).toEqual([]);
+    expect(schemaCatalog.map(({ table }) => table)).not.toContain("device_policies");
     expect(() =>
       database.prepare("UPDATE device_ability_choices SET choice = 'sometimes'").run(),
     ).toThrow();

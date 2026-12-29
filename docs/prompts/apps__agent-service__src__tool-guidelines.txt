@@ -11,7 +11,7 @@
 用途：存、改、删长期记忆用哪个工具（跟着这几个工具出现在系统提示的工具用法里）
 位置：system　输出：free-text
 ----
-存记忆：用户告诉你的、以后还用得上的事，由你自己用 memory_create 存进长期记忆；事实变了用 memory_update 改，用户要你忘掉时用 memory_delete。
+存记忆：用户告诉你的、以后还用得上的事，由你自己用 memory_create 存进长期记忆；用户发来一份文件说要存起来，用 memory_import 整份存；事实变了用 memory_update 改，用户要你忘掉时用 memory_delete。
 
 == tools.guideline.reminding ==
 用途：提醒、定时任务、条件任务、设备提醒事项之间怎么分工（跟着这几个工具出现在系统提示的工具用法里）

@@ -1,4 +1,5 @@
 import { DATA_CLASSIFICATIONS } from "./contracts.js";
+import { PROCESS_STEP_LOCALES } from "./process-step.js";
 import { STEP_FIELD_ROLES } from "./step-fields.js";
 import {
   array,
@@ -38,6 +39,7 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.option.choose",
   "thread.background.stop",
   "thread.run.retry",
+  "thread.words.place",
   "thread.deletion_impact",
   "thread.events",
   "thread.execution_events",
@@ -52,6 +54,8 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.background_work_snapshot",
   "thread.task_tree",
   "thread.task_tree_snapshot",
+  "thread.step_results",
+  "thread.step_results_snapshot",
   "thread.online_computer",
   "thread.online_computer_snapshot",
   "thread.rounds",
@@ -112,6 +116,7 @@ const threadCommandTypeSchema = enumeration([
   "thread.option.choose",
   "thread.background.stop",
   "thread.run.retry",
+  "thread.words.place",
 ]);
 const runStatusSchema = enumeration([
   "accepted",
@@ -226,6 +231,16 @@ const retryThreadRunSchema = object({
   payload: object({
     threadId: machineString,
     runId: machineString,
+    resultRef: machineString,
+  }),
+});
+
+export const placeThreadWordsSchema = object({
+  ...commandEnvelope("thread.words.place"),
+  payload: object({
+    threadId: machineString,
+    messageId: machineString,
+    jobRunId: nullable(machineString),
     resultRef: machineString,
   }),
 });
@@ -460,7 +475,8 @@ export const MESSAGE_FILES_PER_MESSAGE = 20;
 export const messageMemoryNoticeV3Schema = object({
   batchId: machineString,
   batchIds: array(machineString),
-  kind: enumeration(["dream", "cascade"]),
+  kind: enumeration(["dream", "cascade", "import"]),
+  stored: integer(0),
   changed: integer(0),
   trashed: integer(0),
   unsure: integer(0),
@@ -491,6 +507,14 @@ export const messageSkillNoticeV3Schema = object({
 });
 export type MessageSkillNoticeV3 = InferSchema<typeof messageSkillNoticeV3Schema>;
 
+const soulLine = codePointString(100_000, { allowLineBreaks: true });
+export const messageSoulNoticeV3Schema = object({
+  version: integer(1),
+  current: booleanValue,
+  changes: array(object({ before: nullable(soulLine), after: nullable(soulLine) })),
+});
+export type MessageSoulNoticeV3 = InferSchema<typeof messageSoulNoticeV3Schema>;
+
 export const threadMessageSummaryV3Schema = object({
   messageId: machineString,
   sequence: integer(1),
@@ -510,6 +534,7 @@ export const threadMessageSummaryV3Schema = object({
   letters: array(messageLetterV3Schema),
   projects: array(machineString),
   skillNotices: array(messageSkillNoticeV3Schema),
+  soulNotices: array(messageSoulNoticeV3Schema),
   fromChatApp: nullable(boundedString(64)),
   sentToChatApp: nullable(boundedString(64)),
 });
@@ -563,6 +588,13 @@ const roundLineSchema: Schema<RoundLine> = {
   },
 };
 
+const ownerWordsReceiptSchema = object({
+  kind: enumeration(["sending", "waiting_for_step", "joined", "job_done", "separate"]),
+  jobRunId: machineString,
+  jobMessageId: nullable(machineString),
+  heardAt: nullable(timestamp),
+});
+
 export const threadRoundProgressSchema = object({
   messageId: nullable(machineString),
   forMessageId: nullable(machineString),
@@ -571,6 +603,7 @@ export const threadRoundProgressSchema = object({
   waitedForRunId: nullable(machineString),
   inBackground: booleanValue,
   line: roundLineSchema,
+  receipt: nullable(ownerWordsReceiptSchema),
 });
 export type ThreadRoundProgress = InferSchema<typeof threadRoundProgressSchema>;
 
@@ -730,7 +763,6 @@ export const threadExecutionChangedSchema = object({
     runId: machineString,
     runRevision: integer(1),
     traceSequence: integer(0),
-    resourceRevision: nullable(machineString),
     observedAt: timestamp,
   }),
 });
@@ -1082,7 +1114,36 @@ const threadRoundsSnapshotSchema = object({
   payload: object({ rounds: threadRoundsSchema, generatedAt: timestamp }),
 });
 
+const threadStepResultsQuerySchema = object({
+  ...envelope("query", "thread.step_results"),
+  payload: object({
+    threadId: machineString,
+    runId: machineString,
+    locale: enumeration(PROCESS_STEP_LOCALES),
+    itemIds: array(machineString),
+    write: booleanValue,
+  }),
+});
+export const threadStepResultsSchema = array(
+  object({
+    itemId: machineString,
+    title: nullable(boundedString(200)),
+    result: boundedString(300),
+  }),
+);
+export type ThreadStepResults = InferSchema<typeof threadStepResultsSchema>;
+const threadStepResultsSnapshotSchema = object({
+  ...envelope("snapshot", "thread.step_results_snapshot"),
+  payload: object({
+    runId: machineString,
+    results: threadStepResultsSchema,
+    generatedAt: timestamp,
+  }),
+});
+
 const schemasByType = {
+  "thread.step_results": threadStepResultsQuerySchema,
+  "thread.step_results_snapshot": threadStepResultsSnapshotSchema,
   "thread.online_computer": threadOnlineComputerQuerySchema,
   "thread.online_computer_snapshot": threadOnlineComputerSnapshotSchema,
   "thread.rounds": threadRoundsQuerySchema,
@@ -1112,6 +1173,7 @@ const schemasByType = {
   "thread.option.choose": chooseThreadOptionV3CommandSchema,
   "thread.background.stop": stopBackgroundWorkV3CommandSchema,
   "thread.run.retry": retryThreadRunSchema,
+  "thread.words.place": placeThreadWordsSchema,
   "thread.deletion_impact": threadDeletionImpactV3QuerySchema,
   "thread.events": threadEventsV3SubscriptionSchema,
   "thread.execution_events": threadExecutionEventsSubscriptionSchema,

@@ -267,8 +267,6 @@ async function turnWithOneRetry(first: FirstReply, knownRetry = false) {
       modelRef: "loopback-chat",
       systemInstructionRef: "system",
       contextEnvelopeRef: "context",
-      capabilityHandleRefs: [],
-      workerResultRefs: [],
       budget: { maxTurns: 2 },
       correlationId: "refused-call",
       dataClassification: "private",

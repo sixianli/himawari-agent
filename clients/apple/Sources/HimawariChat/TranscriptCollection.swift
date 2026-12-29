@@ -16,6 +16,7 @@ struct TranscriptCollection: UIViewRepresentable {
     let latestJumps: Int
     let reduceMotion: Bool
     let farFromLatest: (Bool) -> Void
+    let nearLatest: (Bool) -> Void
     let nearTop: () -> Void
     let scrollsToTopAfter: Double?
 
@@ -88,13 +89,16 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
     }
     private var landed = false
+    private var holding = false
     private var userHasScrolled = false
     private var lastJump: TranscriptJump?
     private var lastLatestJumps = 0
     private var reduceMotion = false
     private var farFromLatest: (Bool) -> Void = { _ in }
+    private var nearLatest: (Bool) -> Void = { _ in }
     private var nearTop: () -> Void = {}
     private var wasFar = false
+    private var wasNear = true
     private var sizeWatch: NSKeyValueObservation?
     private var nearTopHeight: CGFloat?
     private var userTouched = false
@@ -229,7 +233,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             landed = false
             userHasScrolled = false
             nearTopHeight = nil
+            holding = false
         }
+        holdWhilePicking(transcript.models, in: view)
         followChatTextSize(of: view, environment: environment)
         let look = Look(colorScheme: environment.colorScheme, dynamicType: environment.dynamicTypeSize, font: environment.chatFont, timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
         let lookChanged = self.look != nil && self.look != look
@@ -239,6 +245,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         timeReveal = transcript.timeReveal
         reduceMotion = transcript.reduceMotion
         farFromLatest = transcript.farFromLatest
+        nearLatest = transcript.nearLatest
         nearTop = transcript.nearTop
         let insets = UIEdgeInsets(top: transcript.topInset, left: 0, bottom: transcript.bottomInset, right: 0)
         if view.contentInset != insets {
@@ -301,6 +308,14 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         finishUpdate(transcript)
     }
 
+    private func holdWhilePicking(_ rows: [ChatRowModel], in view: UICollectionView) {
+        let picking = rows.last { $0.selecting }
+        let holds = picking.map { holding || ChatRow.isStreaming($0.row.id) } ?? false
+        guard holds != holding else { return }
+        holding = holds
+        pinned = !holds && latestOffset(in: view) - view.contentOffset.y <= 1
+    }
+
     private func readingAnchor(in view: UICollectionView, keeping ids: Set<String>) -> HeldRow? {
         let visibleTop = view.contentOffset.y + view.adjustedContentInset.top
         let candidates = view.indexPathsForVisibleItems.sorted().compactMap { path -> (id: String, frame: CGRect)? in
@@ -332,7 +347,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             if let index = order.firstIndex(of: jump.rowId) {
                 pinned = false
                 view.layoutIfNeeded()
-                view.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredVertically, animated: !reduceMotion)
+                let path = IndexPath(item: index, section: 0)
+                if let words = jump.words, let target = offset(showing: words, at: path, in: view) {
+                    view.setContentOffset(CGPoint(x: 0, y: target), animated: !reduceMotion)
+                } else {
+                    view.scrollToItem(at: path, at: .centeredVertically, animated: !reduceMotion)
+                }
             }
         }
         if let delay = transcript.scrollsToTopAfter, !topScrollScheduled {
@@ -342,6 +362,26 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 self?.scrollToTop()
             }
         }
+    }
+
+    private func offset(showing words: PickedWords, at path: IndexPath, in view: UICollectionView) -> CGFloat? {
+        let room = view.bounds.inset(by: view.adjustedContentInset)
+        guard let frame = view.layoutAttributesForItem(at: path)?.frame, frame.height > room.height else { return nil }
+        if view.cellForItem(at: path) == nil {
+            view.scrollToItem(at: path, at: .centeredVertically, animated: false)
+            view.layoutIfNeeded()
+        }
+        guard let cell = view.cellForItem(at: path), let answer = Self.answer(in: cell),
+              let first = answer.frames(of: words).first(where: { !$0.isNull })
+        else { return nil }
+        let middle = answer.convert(first, to: view).midY
+        let target = middle - view.adjustedContentInset.top - room.height / 2
+        return min(max(target, -view.adjustedContentInset.top), latestOffset(in: view))
+    }
+
+    private static func answer(in view: UIView) -> AnswerView? {
+        if let answer = view as? AnswerView { return answer }
+        return view.subviews.lazy.compactMap { answer(in: $0) }.first
     }
 
     private static func answerText(_ model: ChatRowModel) -> String? {
@@ -418,10 +458,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         ScrollHitchMeter.shared.ended(Self.screen)
         AnswerPainter.moving = false
         guard let view else { return }
-        pinned = latestOffset(in: view) - view.contentOffset.y <= 1
+        pinned = !holding && latestOffset(in: view) - view.contentOffset.y <= 1
+        PickedRange.rested()
     }
 
     private func contentSizeChanged() {
+        if let view, !pinned { noteWhetherNear(latestOffset(in: view) - view.contentOffset.y) }
         guard view != nil, !userMoving, !settling else { return }
         if !landed {
             scrollToLatest(animated: false)
@@ -456,6 +498,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         RowHeightWatch.shared.draggingBegan()
         #endif
         AnswerPainter.moving = true
+        PickedRange.scrolling()
         userTouched = true
         userHasScrolled = true
     }
@@ -463,7 +506,8 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard let view else { return }
         let gap = latestOffset(in: view) - view.contentOffset.y
-        if userTouched, view.isTracking || view.isDragging || view.isDecelerating { pinned = gap <= 1 }
+        if userTouched, view.isTracking || view.isDragging || view.isDecelerating { pinned = !holding && gap <= 1 }
+        noteWhetherNear(gap)
         let far = gap > view.bounds.height
         if far != wasFar {
             wasFar = far
@@ -475,6 +519,13 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             nearTopHeight = view.contentSize.height
             nearTop()
         }
+    }
+
+    private func noteWhetherNear(_ gap: CGFloat) {
+        let near = pinned || gap <= DesignTokens.Chat.edgeLatestWithin
+        guard near != wasNear else { return }
+        wasNear = near
+        nearLatest(near)
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
@@ -490,7 +541,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         if pinned {
             if !settling, !userMoving { followLatest() }
         } else {
-            pinned = latestOffset(in: view) - view.contentOffset.y <= 1
+            pinned = !holding && latestOffset(in: view) - view.contentOffset.y <= 1
         }
     }
 }

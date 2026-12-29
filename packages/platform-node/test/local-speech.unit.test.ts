@@ -19,6 +19,8 @@ const FIXTURE = path.resolve(
   "../../../test/fixtures/speech",
 );
 const MODEL_FILES = ["model.int8.onnx", "tokens.txt"];
+const LOW = 300;
+const HIGH = 3_000;
 const roots: string[] = [];
 const servers: Server[] = [];
 
@@ -89,6 +91,27 @@ describe("[ADR-0388] a voice message becomes text on this machine", () => {
     const restarted = new LocalSpeech({ stateRoot, source });
     expect(await restarted.transcribe({ bytes, signal: signal() })).toBe("低 高");
     expect(requested).toEqual(MODEL_FILES);
+  });
+
+  it("keeps the model ready while a call lasts and writes down each piece of microphone sound", async () => {
+    const { source, stateRoot } = await modelServer();
+    const ear = new LocalSpeech({ stateRoot, source }).listen();
+    const said = (hertz: number) =>
+      new Uint8Array(
+        Int16Array.from(tone(hertz, 1, SPEECH_SAMPLE_RATE), (sample) => sample * 32_767).buffer,
+      );
+    const [low, high] = [await ear.writeDown(said(LOW)), await ear.writeDown(said(HIGH))];
+    expect([low.split(" ")[0], high.split(" ")[0]]).toEqual(["低", "高"]);
+    ear.close();
+    await expect(ear.writeDown(said(LOW))).rejects.toThrow("SPEECH_EAR_CLOSED");
+  });
+
+  it("REVERSE: a model that cannot be read says so instead of leaving the call waiting", async () => {
+    const { source, stateRoot } = await modelServer();
+    const files = { "tokens.txt": source.files["tokens.txt"] } as SpeechModelSource["files"];
+    const ear = new LocalSpeech({ stateRoot, source: { ...source, files } }).listen();
+    await expect(ear.writeDown(new Uint8Array(32_000))).rejects.toThrow("SPEECH_FAILED");
+    ear.close();
   });
 
   it("REVERSE: a file that is not such a recording gives nothing instead of an error", async () => {

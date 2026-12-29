@@ -41,6 +41,18 @@ const PACE: VoiceCallPace = {
   paceLetters: 12,
   lastWordsLetters: 12,
   rememberedExchanges: 6,
+  own: {
+    blockMs: 20,
+    speechMs: 160,
+    pauseMs: 500,
+    againMs: 700,
+    waitForPhoneMs: 1_500,
+    phoneMissesMs: 3_000,
+    longestMs: 15_000,
+    leadMs: 300,
+    quietestSpeech: 0.003,
+    aboveNoise: 3,
+  },
 };
 
 class ScriptedClock {
@@ -123,6 +135,7 @@ async function replay(name: string) {
             restIsWritten: "后面的写在聊天里了。",
             failed: "这件事没办成，原因写在聊天里了。",
             asksOwner: (title) => `要你同意：${title}`,
+            said: (before) => before.map(({ text }) => text).join("\n"),
           },
           pace: { progressGapMs: 8000, progressSettleMs: 3200, ownerPauseMs: 800 },
           handlers,
