@@ -379,6 +379,24 @@ describe("手机先陪着聊，显卡在后面开", () => {
     expect(s.asked.map(({ text }) => text)).toEqual(["你好", "发吧"]);
   });
 
+  it("[I-261229-dft1] 快模型在回话后面自己编一段结果，不念，也不留在上文里", async () => {
+    const s = await setup({ machine: false, meaning: "hand_over" });
+    await s.speak("信寄了吗");
+    await s.clock.pass(900);
+    s.latest().ends("【转交】我去看看。\n\n（结果）昨天下午寄出去了。");
+    await s.clock.settle();
+    s.settleWords();
+    await s.playOut();
+    expect(s.of("saying").map(({ text }) => text)).toEqual(["我去看看。"]);
+    await s.speak("好的");
+    await s.clock.pass(900);
+    expect(s.latest().messages).toEqual([
+      { role: "user", content: "信寄了吗" },
+      { role: "assistant", content: "【转交】我去看看。" },
+      { role: "user", content: "好的" },
+    ]);
+  });
+
   it("[ADR-0365-D1] 叫它安静时快模型还是写了一句客气话，也不念出来", async () => {
     const s = await setup({ machine: false, meaning: "be_quiet" });
     await s.speak("你先安静");
@@ -558,6 +576,9 @@ describe("快模型写的标记", () => {
     ["【安静】好，我不说了", false, true, ""],
     ["没写标记", true, false, ""],
     ["（结果）已经发给陈晓雯了。", true, false, ""],
+    ["【转交】好，我去看看。\n\n（结果）已经发给陈晓雯了。", true, false, "好，我去看看。"],
+    ["【转交】好，我去看看。\n\n（结", true, false, "好，我去看看。"],
+    ["【闲聊】（笑）行啊", false, false, "（笑）行啊"],
   ])("%s", (output, handsOver, staysQuiet, words) => {
     expect(readStandInWords(output)).toEqual({ handsOver, staysQuiet, words });
   });

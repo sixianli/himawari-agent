@@ -67,6 +67,14 @@ const RESULT_MARK = "（结果）";
 const CUT_MARK = "……（说到一半被打断）";
 const PLACEHOLDER_OPENS = "[";
 
+function beforeAnyResult(text: string): string {
+  const [own = ""] = text.split(RESULT_MARK, 1);
+  const opening = Array.from({ length: RESULT_MARK.length - 1 }, (_, dropped) =>
+    RESULT_MARK.slice(0, RESULT_MARK.length - 1 - dropped),
+  ).find((start) => own.endsWith(start));
+  return own.slice(0, own.length - (opening?.length ?? 0)).trim();
+}
+
 export function readStandInWords(output: string): {
   readonly handsOver: boolean;
   readonly staysQuiet: boolean;
@@ -78,10 +86,14 @@ export function readStandInWords(output: string): {
     return {
       handsOver: true,
       staysQuiet: false,
-      words: text.slice(handsOver.length).trimStart(),
+      words: beforeAnyResult(text.slice(handsOver.length)),
     };
   if (text.startsWith(chats))
-    return { handsOver: false, staysQuiet: false, words: text.slice(chats.length).trimStart() };
+    return {
+      handsOver: false,
+      staysQuiet: false,
+      words: beforeAnyResult(text.slice(chats.length)),
+    };
   if (text.startsWith(staysQuiet)) return { handsOver: false, staysQuiet: true, words: "" };
   const markStillComing = [handsOver, chats, staysQuiet].some((mark) => mark.startsWith(text));
   return { handsOver: !markStillComing, staysQuiet: false, words: "" };
@@ -362,7 +374,7 @@ export class VoiceStandIn implements VoiceFront {
       this.#options.onFailure(error);
     }
     if (this.#thinking === thinking) heard(false);
-    if (answer.reply) this.#written(output || `${answer.reply.mark}${answer.reply.said}`);
+    if (answer.reply) this.#written(`${answer.reply.mark}${answer.reply.said}`);
     else this.#next();
   }
 
