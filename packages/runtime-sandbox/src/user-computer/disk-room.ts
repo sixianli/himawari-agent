@@ -73,5 +73,7 @@ export async function isMountpoint(directory: string): Promise<boolean> {
 }
 
 export async function returnFreedSpace(mountpoint: string, timeoutMs: number): Promise<void> {
-  if (await isMountpoint(mountpoint)) await run("fstrim", [mountpoint], { timeout: timeoutMs });
+  if (!(await isMountpoint(mountpoint))) return;
+  await run("sync", ["--file-system", mountpoint], { timeout: timeoutMs });
+  await run("fstrim", [mountpoint], { timeout: timeoutMs });
 }
