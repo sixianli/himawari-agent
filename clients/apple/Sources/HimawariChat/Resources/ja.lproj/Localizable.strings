@@ -203,6 +203,7 @@
 "tasks.photos.since" = "%@ 以降";
 "tasks.photos.before" = "%@ 以前";
 "tasks.photos.sheet" = "iPhone が先に渡した小さな画像";
+"tasks.photos.sheetElsewhere" = "小さな画像は保存していません。探した iPhone だけが、写真から描き直せます。";
 "tasks.photos.picked" = "枠で囲んだものを選び、その元の画像だけを取り出しました。";
 "tasks.step.pictureGone" = "この画面はもう期限切れで削除されました";
 "tasks.step.pictureUnreadable" = "この画面は今読み込めません";

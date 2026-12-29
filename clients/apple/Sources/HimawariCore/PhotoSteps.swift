@@ -30,6 +30,7 @@ public struct PhotoSearchStep: Sendable, Equatable {
     public let from: Date?
     public let to: Date?
     public let photoIds: [String]
+    public let firstNumber: Int
 
     public init?(_ step: ProcessStep) {
         guard let call = DeviceActionCall(step), call.action == "photos.find" else { return nil }
@@ -39,6 +40,7 @@ public struct PhotoSearchStep: Sendable, Equatable {
         from = call.arguments["from"]?.string.flatMap { DeviceActionTime.localDate($0) }
         to = call.arguments["to"]?.string.flatMap { DeviceActionTime.localDate($0) }
         photoIds = Self.photoIds(in: step.output)
+        firstNumber = Int(max(call.arguments["skip"]?.number ?? 0, 0)) + 1
     }
 
     public func picked(by steps: [ProcessStep]) -> [CGRect] {

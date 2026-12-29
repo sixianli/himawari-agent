@@ -137,7 +137,9 @@ struct PhotoActionTests {
         )
         let search = try #require(PhotoSearchStep(found))
         #expect(search.words == ["机票", "北京"] && search.near == "北京" && search.to == nil)
-        #expect(search.photoIds == ["a", "b", "c", "d"])
+        #expect(search.photoIds == ["a", "b", "c", "d"] && search.firstNumber == 1)
+        #expect(PhotoSearchStep(step(#"{"action":"photos.find","arguments":{"skip":12}}"#))?.firstNumber == 13)
+        #expect(PhotoSearchStep(step(#"{"action":"photos.find"}"#))?.photoIds == [])
         let round = [
             found,
             step(#"{"action":"photos.open","arguments":{"photoId":"d"}}"#),

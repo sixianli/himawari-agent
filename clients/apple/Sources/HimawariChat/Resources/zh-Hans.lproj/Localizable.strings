@@ -203,6 +203,7 @@
 "tasks.photos.since" = "%@ 以后";
 "tasks.photos.before" = "%@ 以前";
 "tasks.photos.sheet" = "手机先给出的小图";
+"tasks.photos.sheetElsewhere" = "小图没有存。只有当时找照片的那台 iPhone 能从相册里重新画出来。";
 "tasks.photos.picked" = "框起来的是挑中的，只取了它的原图。";
 "tasks.step.pictureGone" = "这张截图已经到期删除了";
 "tasks.step.pictureUnreadable" = "这张截图现在读不出来";

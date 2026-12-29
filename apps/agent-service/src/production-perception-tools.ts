@@ -68,9 +68,11 @@ import {
   TOOL_RESULT_PHOTOS_NOT_SEEN,
   TOOL_RESULT_PHOTOS_PARTIAL,
   TOOL_RESULT_PHOTOS_SHEET,
+  TOOL_RESULT_PHOTOS_SHEET_NOT_SEEN,
   TOOL_RESULT_PHOTOS_SWITCHED_OFF,
 } from "@himawari-agent/prompt-catalog";
 import type { DeviceActionBrought, DeviceActionPicture } from "./production-device-action-files.js";
+import type { PhotoLook } from "./production-photo-look.js";
 import { localTimeText } from "./production-reminder-writer.js";
 
 export const PERCEPTION_READ_CAPABILITY_REF = "perception.read";
@@ -202,6 +204,7 @@ export interface ProductionPerceptionToolsOptions {
   readonly offered?: (device: PairedDevice) => Promise<readonly string[]>;
   readonly perform?: (request: DeviceActionRequest) => Promise<DeviceActionOutcome>;
   readonly acceptsImages?: (modelRef: string) => Promise<boolean>;
+  readonly lookAtPhotos?: PhotoLook;
   readonly timeZone: OwnerTimeZoneReader;
   readonly now: () => string;
   readonly recordUse?: (use: {
@@ -658,7 +661,15 @@ export class ProductionPerceptionTools {
     const notes: string[] = [];
     if (outcome.reason === PHOTOS_LOCKED) notes.push(TOOL_RESULT_PHOTOS_LOCKED.text);
     else notes.push(deviceActionNote(outcome.state, outcome.awaitingDevice));
-    const { pictures, originals } = outcome.brought ?? { pictures: [], originals: [] };
+    const { sheets, pictures, originals } = outcome.brought ?? NOTHING_BROUGHT;
+    const modelRef = request.invocation.context?.modelRef ?? "";
+    const [sheet] = sheets;
+    const looked =
+      sheet === undefined
+        ? null
+        : await this.#options
+            .lookAtPhotos?.({ modelRef, asked: photosAsked(request), sheet })
+            .catch(() => null);
     const done = outcome.evidence?.["done"] as Readonly<Record<string, unknown>> | undefined;
     if (outcome.state === "succeeded" && typeof done?.["found"] === "number") {
       const unread = Number(done["unread"] ?? 0);
@@ -666,11 +677,10 @@ export class ProductionPerceptionTools {
         notes.push(renderPrompt(TOOL_RESULT_PHOTOS_PARTIAL, { unread: String(unread) }));
       else if (done["found"] === 0 && !PHOTOS_NOT_ALL_SEARCHED.some((key) => key in done))
         notes.push(TOOL_RESULT_PHOTOS_NONE.text);
-      if (pictures.length > 0) notes.push(TOOL_RESULT_PHOTOS_SHEET.text);
+      if (sheet !== undefined)
+        notes.push((looked ? TOOL_RESULT_PHOTOS_SHEET : TOOL_RESULT_PHOTOS_SHEET_NOT_SEEN).text);
     }
-    const seen =
-      pictures.length > 0 &&
-      (await this.#options.acceptsImages?.(request.invocation.context?.modelRef ?? "")) === true;
+    const seen = pictures.length > 0 && (await this.#options.acceptsImages?.(modelRef)) === true;
     if (done?.["originalMissing"] === true) notes.push(TOOL_RESULT_PHOTOS_FILE_NOT_KEPT.text);
     if (pictures.length > 0 && !seen) notes.push(TOOL_RESULT_PHOTOS_NOT_SEEN.text);
     const files: string[] = [];
@@ -687,6 +697,7 @@ export class ProductionPerceptionTools {
         device,
         ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
         ...(outcome.evidence === undefined ? {} : { evidence: outcome.evidence }),
+        ...(looked ? { looked } : {}),
         ...(files.length === 0 ? {} : { file: files.join("\n") }),
         note: notes.join("\n"),
       },
@@ -752,6 +763,7 @@ const HEALTH_LOCKED = "HEALTH_LOCKED";
 const HEALTH_SWITCHED_OFF = "HEALTH_SWITCHED_OFF";
 const PHOTOS_NOT_ALL_SEARCHED = ["placeNotFound", "unknownScenes", "withoutPlace"] as const;
 const PHOTOS_LOCKED = "PHOTOS_LOCKED";
+const NOTHING_BROUGHT: DeviceActionBrought = { sheets: [], pictures: [], originals: [] };
 const PHOTOS_SWITCHED_OFF = "PHOTOS_SWITCHED_OFF";
 const FALLBACK_STATES: readonly DeviceActionState[] = [
   "queued",
@@ -759,6 +771,10 @@ const FALLBACK_STATES: readonly DeviceActionState[] = [
   "result_unknown",
   "expired",
 ];
+
+function photosAsked({ arguments: { asked, words, scenes, near } }: DeviceActionRequest): string {
+  return JSON.stringify({ asked, words, scenes, near });
+}
 
 function switchedOff(
   device: string,

@@ -17,7 +17,6 @@ public struct PhotoFinder: Sendable {
     static let viewPatience: Duration = .seconds(12)
     static let viewSide: CGFloat = 2048
     static let viewQuality: CGFloat = 0.8
-    static let excerptScalars = 300
     static let openedTextScalars = 8000
 
     private let catalog: URL
@@ -45,7 +44,6 @@ public struct PhotoFinder: Sendable {
             photos = placed.filter { $0.asset.location.map { place.contains($0.coordinate) } ?? false }
         }
         var matches: [String: PhotoMatch] = [:]
-        var texts: [String: String] = [:]
         let database = try PhotoCatalog(creatingAt: catalog)
         if question.looksInside {
             let names = question.scenes.isEmpty ? [] : try PhotoReader.sceneNames()
@@ -61,15 +59,14 @@ public struct PhotoFinder: Sendable {
             photos = PhotoSearch.order(newestFirst: photos.map(\.id), matches: matches).compactMap { byId[$0] }
         }
         let shown = Array(photos.dropFirst(question.skip).prefix(Self.shownAtOnce))
-        for photo in shown { texts[photo.id] = try database.text(of: photo.id) }
-        let pictures = await Self.thumbnails(shown)
+        let pictures = await PhotoLibrary.thumbnails(shown, patience: Self.sheetPatience)
         if locked, !shown.isEmpty, pictures.allSatisfy({ $0 == nil }) { throw PhotoFindError.locked }
         if let sheet = PhotoSheet.draw(pictures.enumerated().map { (question.skip + $0.offset + 1, $0.element) }) {
             try await sender.send(ChatFileInMemory(sheet), as: .sheet, named: "photos.jpg", for: actionId)
         }
         answer["found"] = .number(Double(photos.count))
         answer["photos"] = .array(shown.enumerated().map { index, photo in
-            .object(Self.described(photo, number: question.skip + index + 1, match: matches[photo.id], text: texts[photo.id], words: question.words))
+            .object(Self.described(photo, number: question.skip + index + 1, match: matches[photo.id]))
         })
         return answer
     }
@@ -125,28 +122,16 @@ public struct PhotoFinder: Sendable {
         return waiting.count - read
     }
 
-    private static func thumbnails(_ photos: [PhotoAsset]) async -> [UIImage?] {
-        await withTaskGroup(of: (Int, UIImage?).self) { group in
-            for (index, photo) in photos.enumerated() {
-                group.addTask { (index, await PhotoLibrary.picture(photo, longest: PhotoGrid.cell, network: true, patience: sheetPatience).image) }
-            }
-            var images = [UIImage?](repeating: nil, count: photos.count)
-            for await (index, image) in group { images[index] = image }
-            return images
-        }
-    }
-
     private static func nothing(_ answer: JSONObject) -> JSONObject {
         answer.merging(["found": .number(0), "photos": .array([])]) { $1 }
     }
 
-    private static func described(_ photo: PhotoAsset, number: Int? = nil, match: PhotoMatch? = nil, text: String? = nil, words: [String] = []) -> JSONObject {
+    private static func described(_ photo: PhotoAsset, number: Int? = nil, match: PhotoMatch? = nil) -> JSONObject {
         var item: JSONObject = ["photoId": .string(photo.id), "kind": .string(photo.kind.rawValue)]
         if let number { item["number"] = .number(Double(number)) }
         if let taken = photo.asset.creationDate { item["takenAt"] = .string(DeviceActionTime.localText(taken)) }
         if let match, !match.words.isEmpty { item["matchedWords"] = .strings(match.words) }
         if let match, !match.scenes.isEmpty { item["matchedScenes"] = .strings(match.sceneNames) }
-        if let text, !text.isEmpty { item["text"] = .string(PhotoSearch.excerpt(text, around: words, limit: excerptScalars)) }
         return item
     }
 }

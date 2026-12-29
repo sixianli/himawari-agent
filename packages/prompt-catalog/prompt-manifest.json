@@ -1784,6 +1784,11 @@
     "changedIn": "ADR 0402",
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
   },
+  "photos.look": {
+    "sha256": "222b88fcbab469dad003bd07e68724bd3c7199221bd72ec66bbbc3f412b4fb57",
+    "changedIn": "ADR 0427",
+    "reason": "照片小图单独看一次就丢，不进对话也不存"
+  },
   "projects.budget-raised": {
     "sha256": "197262dc3f46e076de927ae0f476f9f2b5097feb51b3d52c3df0c8fa0d47069c",
     "changedIn": "ADR 0366",
@@ -4315,9 +4320,9 @@
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
   "tools.result.device-action.usage.photos-find": {
-    "sha256": "2ab04d12e1e5b353cb001154bf7ee1d959c4d844f316d7874d6255d0b8057932",
+    "sha256": "aa1f1d1429ae7475d6aa5b1f0236a4ed3e2aa80250d4666575de0c8d91e51271",
     "changedIn": "ADR 0427",
-    "reason": "照片留在手机里，要用时当场去找、去看"
+    "reason": "照片小图单独看一次就丢，不进对话也不存"
   },
   "tools.result.device-action.usage.photos-open": {
     "sha256": "7345b8af6097f30d969364789ced5a2f44547ac4efa47ba5f9e634c7b4a013a7",
@@ -4465,9 +4470,14 @@
     "reason": "照片当场在手机里找、小图由模型自己看，没找到分四种说清；服务器不再记照片时间地点"
   },
   "tools.result.photos.sheet": {
-    "sha256": "2f95f53d287fbb1b711b0817cdd5235a22efcb5052af7732840b23a5fe01a67f",
+    "sha256": "55b6e4dc5c9446c5df8576d6784263d9f76d680c963815c4534d816550b82c31",
     "changedIn": "ADR 0427",
-    "reason": "照片当场在手机里找、小图由模型自己看，没找到分四种说清；服务器不再记照片时间地点"
+    "reason": "照片小图单独看一次就丢，不进对话也不存"
+  },
+  "tools.result.photos.sheet-not-seen": {
+    "sha256": "cdbbf76366f3dca5b3820f168be5c568dbceb308206e83ece2ead9784e9598a4",
+    "changedIn": "ADR 0427",
+    "reason": "照片小图单独看一次就丢，不进对话也不存"
   },
   "tools.result.photos.switched-off": {
     "sha256": "ab047ae7f18e3d8d3b5be02ba94345fef90a73ef099df59f46c88de05756da1f",

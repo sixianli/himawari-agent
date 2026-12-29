@@ -16,6 +16,8 @@ import { chatFileName, chatImageMediaType } from "./production-chat-files.js";
 import { type ShelvedUpload, UploadShelf } from "./upload-shelf.js";
 
 const ORIGINAL: DeviceActionFilePart = "original";
+const SHEET: DeviceActionFilePart = "sheet";
+const SWEEP_MARGIN_MS = 60_000;
 const TAKING_STATES: readonly DeviceActionRecord["state"][] = ["delivered", "result_unknown"];
 
 interface ActionUpload extends ShelvedUpload {
@@ -31,6 +33,7 @@ export interface DeviceActionPicture {
 }
 
 export interface DeviceActionBrought {
+  readonly sheets: readonly DeviceActionPicture[];
   readonly pictures: readonly DeviceActionPicture[];
   readonly originals: readonly { readonly name: string; readonly bytes: Uint8Array }[];
 }
@@ -57,6 +60,7 @@ function uploadIdOf(input: {
 export class ProductionDeviceActionFiles implements DeviceActionFiles {
   readonly #options: ProductionDeviceActionFilesOptions;
   readonly #shelf: UploadShelf<ActionUpload>;
+  #sweeping: NodeJS.Timeout | undefined;
 
   constructor(options: ProductionDeviceActionFilesOptions) {
     this.#options = options;
@@ -67,7 +71,8 @@ export class ProductionDeviceActionFiles implements DeviceActionFiles {
     const action = await this.#options.action(input.actionId);
     if (!action || action.deviceId !== input.deviceId || !TAKING_STATES.includes(action.state))
       throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.FILE_UPLOAD_UNKNOWN, 404);
-    await this.#shelf.sweep(this.#options.now() - this.#options.keptMilliseconds());
+    await this.#sweep();
+    this.#sweepLater();
     const { ownerId } = input.scope;
     const { deviceId, actionId, part, bytes, sha256 } = input;
     const uploadId = uploadIdOf({ ownerId, deviceId, actionId, part });
@@ -87,6 +92,23 @@ export class ProductionDeviceActionFiles implements DeviceActionFiles {
       });
       return { uploadId, received: 0 };
     });
+  }
+
+  clearAbandoned(): void {
+    void this.#sweep().catch(() => undefined);
+  }
+
+  async #sweep(): Promise<void> {
+    await this.#shelf.sweep(this.#options.now() - this.#options.keptMilliseconds());
+  }
+
+  #sweepLater(): void {
+    clearTimeout(this.#sweeping);
+    this.#sweeping = setTimeout(
+      () => this.clearAbandoned(),
+      this.#options.keptMilliseconds() + SWEEP_MARGIN_MS,
+    );
+    this.#sweeping.unref();
   }
 
   chunk(input: DeviceChatFileChunk) {
@@ -124,6 +146,7 @@ export class ProductionDeviceActionFiles implements DeviceActionFiles {
     readonly deviceId: string;
     readonly actionId: string;
   }): Promise<DeviceActionBrought> {
+    const sheets: DeviceActionPicture[] = [];
     const pictures: DeviceActionPicture[] = [];
     const originals: { name: string; bytes: Uint8Array }[] = [];
     for (const part of DEVICE_ACTION_FILE_PARTS) {
@@ -133,12 +156,15 @@ export class ProductionDeviceActionFiles implements DeviceActionFiles {
         if (state?.complete) {
           const bytes = await readFile(this.#shelf.paths(uploadId).part);
           if (state.mediaType)
-            pictures.push({ mimeType: state.mediaType, data: bytes.toString("base64") });
+            (part === SHEET ? sheets : pictures).push({
+              mimeType: state.mediaType,
+              data: bytes.toString("base64"),
+            });
           else originals.push({ name: state.name, bytes });
         }
         await this.#shelf.remove(uploadId);
       });
     }
-    return { pictures, originals };
+    return { sheets, pictures, originals };
   }
 }

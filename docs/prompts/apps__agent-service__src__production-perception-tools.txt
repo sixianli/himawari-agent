@@ -267,10 +267,16 @@ iPhone 锁着，现在读不到照片，这次没有找。照实说现在够不�
 只找了一部分：这个范围里还有 ⟦unread⟧ 张，手机没认过里面的字和画面。没找到时不能说没有，要告诉用户还有这么多张没认到；知道大概时间或地点的话，用它们收窄再找一次，手机会当场认一些。
 
 == tools.result.photos.sheet ==
-用途：photos.find 随结果附了小图时的说明
+用途：photos.find 的小图看过以后的说明
 位置：tool-result　输出：free-text
 ----
-小图附在后面，格子上的编号对应 done.photos 的 number。先看小图再挑。
+looked 是你刚看过小图记下的，编号对应 done.photos 的 number。小图没有留下来。挑中的用 photos.open 看大图再回答；looked 说都不像时，换说法或用 skip 接着找，不拿不相干的凑。
+
+== tools.result.photos.sheet-not-seen ==
+用途：photos.find 给了小图、这次没看成时的说明
+位置：tool-result　输出：free-text
+----
+这次没看成小图，只有对上的字、画面分类和时间。照它们从最像的开始用 photos.open 打开看，看过再回答，不要没看就说是哪张。
 
 == tools.result.photos.switched-off ==
 用途：用户关着“让 Himawari 找你的照片”时的说明

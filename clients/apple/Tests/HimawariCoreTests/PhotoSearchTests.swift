@@ -20,13 +20,6 @@ struct PhotoSearchTests {
         #expect(PhotoSearch.order(newestFirst: ["newer", "none", "new", "scene", "old"], matches: matches) == ["old", "newer", "new", "scene"])
     }
 
-    @Test("摘出对上的那一行和前后一行；没有字要对时从头给，长的截断")
-    func excerpt() {
-        let text = "航班信息\nHND PEK\n确认号 K7Q2MX\n座位 12A\n行李 23kg"
-        #expect(PhotoSearch.excerpt(text, around: ["k7q2mx"], limit: 100) == "HND PEK\n确认号 K7Q2MX\n座位 12A")
-        #expect(PhotoSearch.excerpt(text, around: [], limit: 4) == "航班信息")
-    }
-
     @Test("分类名不分大小写和下划线；手机不认识的单独说出来")
     func scenes() {
         let sorted = PhotoSearch.scenes(["Printed Page", "cat", "CAT", "unicorn"], in: ["cat", "printed_page"])

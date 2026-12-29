@@ -102,18 +102,6 @@ public enum PhotoSearch {
         }
     }
 
-    public static func excerpt(_ text: String, around words: [String], limit: Int) -> String {
-        let lines = text.split(whereSeparator: \.isNewline).map(String.init)
-        let wanted = words.map(folded).filter { !$0.isEmpty }
-        let hits = lines.indices.filter { index in
-            let line = folded(lines[index])
-            return wanted.contains { line.contains($0) }
-        }
-        guard !hits.isEmpty else { return TextBudget.scalarPrefix(lines.joined(separator: "\n"), limit: limit) }
-        let near = Set(hits.flatMap { max($0 - 1, 0) ... min($0 + 1, lines.count - 1) }).sorted()
-        return TextBudget.scalarPrefix(near.map { lines[$0] }.joined(separator: "\n"), limit: limit)
-    }
-
     public static func scenes(_ asked: [String], in names: [String]) -> (known: [String], unknown: [String]) {
         let byKey = Dictionary(names.map { (sceneKey($0), $0) }, uniquingKeysWith: { first, _ in first })
         var known: [String] = []

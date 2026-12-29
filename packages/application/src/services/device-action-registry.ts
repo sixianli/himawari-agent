@@ -376,7 +376,6 @@ const searchTerms = () =>
     maxItems: PHOTO_SEARCH_TERMS_MAXIMUM,
     maxLength: PHOTO_SEARCH_TERM_MAXIMUM,
   }) as const;
-const PHOTO_TERM_KEYS = ["words", "scenes"] as const;
 const never = () => false;
 
 export const HOME_ROUTINE_CATEGORIES: readonly string[] = Object.freeze([
@@ -608,6 +607,7 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
     parameters: {
       from: localTime(false),
       to: localTime(false),
+      asked: text(200),
       near: text(120, false),
       words: searchTerms(),
       scenes: searchTerms(),
@@ -632,18 +632,10 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
     declineLabel: label("不找", "Don't find", "探さない"),
     detail: (args) =>
       detail((locale) => {
-        const terms = PHOTO_TERM_KEYS.flatMap((key) =>
-          Array.isArray(args[key]) ? (args[key] as readonly string[]) : [],
-        );
-        const near = typeof args["near"] === "string" ? [args["near"]] : [];
-        const sought = [...terms, ...near].join(locale === "en" ? ", " : "、");
-        if (locale === "en")
-          return sought === ""
-            ? "Look through Photos on this iPhone"
-            : `Find photos on this iPhone: ${sought}`;
-        if (locale === "ja")
-          return sought === "" ? "この iPhone の写真を見る" : `この iPhone の写真を探す：${sought}`;
-        return sought === "" ? "翻这台 iPhone 的照片" : `在这台 iPhone 的照片里找：${sought}`;
+        const { asked } = args;
+        if (locale === "en") return `Find photos on this iPhone: ${asked}`;
+        if (locale === "ja") return `この iPhone の写真を探す：${asked}`;
+        return `在这台 iPhone 的照片里找：${asked}`;
       }),
   },
   {

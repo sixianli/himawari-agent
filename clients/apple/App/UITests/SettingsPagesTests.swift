@@ -1229,6 +1229,15 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(text("以前").exists, "the step names a condition that was not asked for")
     }
 
+    func testAPhotoSearchStepOnAnotherDeviceSaysTheSmallPicturesWereNotKept() {
+        let app = DemoApp.launch("next-8-step-photos-elsewhere")
+        let gone = app.staticTexts[SourceText.zh("HimawariChat", "tasks.photos.sheetElsewhere")].firstMatch
+        XCTAssertTrue(gone.waitForExistence(timeout: 10), "the step does not say where the small pictures are")
+        XCTAssertFalse(app.buttons["tasks.step.picture"].exists, "a picture is shown on a device that cannot have it")
+        XCTAssertFalse(app.staticTexts[SourceText.zh("HimawariChat", "tasks.photos.picked")].exists, "the step talks about a frame nobody can see")
+        attachScreenshot("photo-search-step-elsewhere", app: app)
+    }
+
     func testTheRemindersPageOffersTheSameThreeAnswers() {
         let app = DemoApp.launch("next-15-her-reminders")
         checkAbility("device_reminder.create", from: "直接做", to: "先问我", in: app)

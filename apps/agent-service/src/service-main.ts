@@ -2285,6 +2285,7 @@ export async function startTenantRuntime(
         now: () => Date.parse(clock.now()),
       });
       const lateFiles = deviceActionFiles;
+      lateFiles.clearAbandoned();
       const placeLatePhotos = ownMailFilePlacer({
         ownerId: configuration.ownerId,
         computer,
@@ -2364,6 +2365,8 @@ export async function startTenantRuntime(
         },
         configuration: perceptionConfiguration,
         acceptsImages: modelAcceptsImages,
+        lookAtPhotos: async (request) =>
+          (await modelComposition?.composition.lookAtPhotos?.(request)) ?? null,
         now: () => clock.now(),
         recordUse: (use) =>
           perceptionStore.recordUse({

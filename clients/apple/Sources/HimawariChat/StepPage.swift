@@ -3,6 +3,11 @@ import HimawariDesign
 import SwiftUI
 
 typealias StepPictureLoader = @Sendable (Int) async -> StepImage
+public typealias PhotoSheetDrawer = @Sendable (_ photoIds: [String], _ firstNumber: Int) async -> Data?
+
+extension EnvironmentValues {
+    @Entry public var chatDrawsPhotoSheet: PhotoSheetDrawer? = nil
+}
 
 struct StepRow: View {
     let step: ProcessStep
@@ -41,7 +46,6 @@ struct StepPage: View {
 
     var body: some View {
         let search = PhotoSearchStep(step)
-        let picked = search?.picked(by: round) ?? []
         GroupedPage(step.heading(result)) {
             if let search { PhotoSearchRows(search: search) }
             if let result {
@@ -74,14 +78,15 @@ struct StepPage: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("tasks.step.status")
             }
+            if let search, !search.photoIds.isEmpty {
+                PhotoSheetSection(search: search, picked: search.picked(by: round), title: step.heading(result))
+            }
             if let sequence = step.imageSequence, let picture {
                 Section {
-                    StepPicture(sequence: sequence, load: picture, title: step.heading(result), thumbnail: false, picked: picked)
+                    StepPicture(sequence: sequence, load: picture, title: step.heading(result), thumbnail: false)
                 } header: {
-                    Text(L.text(search == nil ? "tasks.step.picture" : "tasks.photos.sheet"))
+                    Text(L.text("tasks.step.picture"))
                         .foregroundStyle(Color.hmMuted)
-                } footer: {
-                    if !picked.isEmpty { Text(L.text("tasks.photos.picked")).foregroundStyle(Color.hmMuted) }
                 }
             }
             if StepRecordPage.hasContent(step) {
@@ -176,6 +181,29 @@ private struct PhotoSearchRows: View {
     }
 }
 
+private struct PhotoSheetSection: View {
+    let search: PhotoSearchStep
+    let picked: [CGRect]
+    let title: String
+    @Environment(\.chatDrawsPhotoSheet) private var draw
+    @State private var drawn = false
+
+    var body: some View {
+        Section {
+            StepPicture(sequence: search.firstNumber, load: loader, title: title, thumbnail: false, name: "tasks.photos.sheet", gone: "tasks.photos.sheetElsewhere", picked: picked, drawn: $drawn)
+        } header: {
+            Text(L.text("tasks.photos.sheet")).foregroundStyle(Color.hmMuted)
+        } footer: {
+            if drawn, !picked.isEmpty { Text(L.text("tasks.photos.picked")).foregroundStyle(Color.hmMuted) }
+        }
+    }
+
+    private var loader: StepPictureLoader {
+        let draw = draw, photoIds = search.photoIds
+        return { first in await draw?(photoIds, first).map(StepImage.shown) ?? .gone }
+    }
+}
+
 private struct PickedPhotos: View {
     let places: [CGRect]
 
@@ -198,7 +226,10 @@ struct StepPicture: View {
     let load: StepPictureLoader
     let title: String
     let thumbnail: Bool
+    var name = "tasks.step.picture"
+    var gone = "tasks.step.pictureGone"
     var picked: [CGRect] = []
+    var drawn: Binding<Bool> = .constant(false)
     @State private var image: Image?
     @State private var failure: String?
     @State private var zoomed = false
@@ -212,7 +243,7 @@ struct StepPicture: View {
                 } else {
                     Button { zoomed = true } label: { framed(image) }
                         .buttonStyle(.pressable)
-                        .accessibilityLabel(Text(L.text("tasks.step.picture")))
+                        .accessibilityLabel(Text(L.text(name)))
                         .accessibilityIdentifier("tasks.step.picture")
                         #if os(iOS)
                         .fullScreenCover(isPresented: $zoomed) { AttachmentViewer(image: image, name: title) }
@@ -234,9 +265,9 @@ struct StepPicture: View {
             guard image == nil else { return }
             switch await load(sequence) {
             case let .shown(data):
-                if let decoded = Self.decode(data) { image = decoded } else { failure = "tasks.step.pictureUnreadable" }
+                if let decoded = Self.decode(data) { image = decoded; drawn.wrappedValue = true } else { failure = "tasks.step.pictureUnreadable" }
             case .gone:
-                failure = "tasks.step.pictureGone"
+                failure = gone
             case .unreadable:
                 failure = "tasks.step.pictureUnreadable"
             }

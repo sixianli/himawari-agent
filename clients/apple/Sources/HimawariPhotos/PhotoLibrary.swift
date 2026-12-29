@@ -39,6 +39,15 @@ public enum PhotoLibrary {
         map(PHPhotoLibrary.authorizationStatus(for: .readWrite))
     }
 
+    public static func sheet(of ids: [String], numberedFrom first: Int) async -> Data? {
+        guard [.allowed, .limited].contains(authorization()) else { return nil }
+        let photos = ids.map(asset)
+        guard photos.contains(where: { $0 != nil }) else { return nil }
+        let pictures = await thumbnails(photos, patience: redrawPatience)
+        guard pictures.contains(where: { $0 != nil }) else { return nil }
+        return PhotoSheet.draw(pictures.enumerated().map { (first + $0.offset, $0.element) })
+    }
+
     public static func requestAuthorization() async -> SenseAuthorization {
         map(await PHPhotoLibrary.requestAuthorization(for: .readWrite))
     }
@@ -120,6 +129,18 @@ public enum PhotoLibrary {
         return best
     }
 
+    static func thumbnails(_ photos: [PhotoAsset?], patience: Duration) async -> [UIImage?] {
+        await withTaskGroup(of: (Int, UIImage?).self) { group in
+            for (index, photo) in photos.enumerated() {
+                guard let photo else { continue }
+                group.addTask { (index, await picture(photo, longest: PhotoGrid.cell, network: true, patience: patience).image) }
+            }
+            var images = [UIImage?](repeating: nil, count: photos.count)
+            for await (index, image) in group { images[index] = image }
+            return images
+        }
+    }
+
     static func original(_ photo: PhotoAsset) async throws -> (file: URL, name: String)? {
         guard photo.kind != .video else { return nil }
         let resources = PHAssetResource.assetResources(for: photo.asset)
@@ -159,5 +180,6 @@ public enum PhotoLibrary {
     }
 
     static let nearbyMeters: Double = 1000
+    static let redrawPatience: Duration = .seconds(10)
 }
 #endif

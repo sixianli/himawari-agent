@@ -14,6 +14,7 @@ import {
   TOOL_RESULT_PHOTOS_NONE,
   TOOL_RESULT_PHOTOS_NOT_SEEN,
   TOOL_RESULT_PHOTOS_SHEET,
+  TOOL_RESULT_PHOTOS_SHEET_NOT_SEEN,
   TOOL_RESULT_PHOTOS_SWITCHED_OFF,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
@@ -22,6 +23,8 @@ import {
   type PerceptionToolResult,
   ProductionPerceptionTools,
 } from "../../apps/agent-service/src/production-perception-tools.ts";
+import type { PhotoLook } from "../../apps/agent-service/src/production-photo-look.ts";
+import { runtimeEnvironmentNotice } from "../../apps/agent-service/src/production-run-policy.ts";
 import {
   type Harness,
   harness,
@@ -48,7 +51,6 @@ const TICKET = {
   takenAt: "2026-12-18T21:04",
   kind: "screenshot",
   matchedWords: ["机票"],
-  text: "HND PEK 确认号 K7Q2MX",
 };
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
@@ -87,7 +89,9 @@ function answered(done: Record<string, unknown>) {
   return { outcome: "succeeded", readBack: false, evidence: { done } };
 }
 
-async function setup(options: { seesImages?: boolean; keepsFiles?: boolean } = {}) {
+async function setup(
+  options: { seesImages?: boolean; keepsFiles?: boolean; look?: PhotoLook } = {},
+) {
   const h = await harness();
   const client = await pairAndConfirm(h);
   await devicePost(h, client, "actions/supported", { actions: ["photos.find", "photos.open"] });
@@ -101,6 +105,7 @@ async function setup(options: { seesImages?: boolean; keepsFiles?: boolean } = {
     configuration: () => h.perceptionConfiguration.current,
     ...h.actions.tools,
     acceptsImages: async () => options.seesImages ?? true,
+    ...(options.look ? { lookAtPhotos: options.look } : {}),
     timeZone: fixedTimeZone("Asia/Tokyo"),
     now: () => h.clock.now(),
   });
@@ -131,25 +136,45 @@ async function setup(options: { seesImages?: boolean; keepsFiles?: boolean } = {
 }
 
 describe("[PHOTOS] 照片留在手机里，要用时当场去找", () => {
-  it("手机给出的小图由 Himawari 自己看，步骤页也看得到，照片里的字算外人写的，看完服务器上不留传图的临时文件", async () => {
-    const { h, client, act, leftOver } = await setup();
+  it("每轮的运行环境说明都提醒：答案可能在照片里时先去手机上找，再说有没有", () => {
+    expect(runtimeEnvironmentNotice({ coding: false, workspaceRoot: null })).toMatch(
+      /照片或截屏里时，有 photos\.find 就先去找/u,
+    );
+  });
+
+  it("手机给出的小图由 Himawari 单独看一次就丢：对话、运行记录、步骤页和临时文件里都没有图，只留编号和看到了什么", async () => {
+    const looks: Parameters<PhotoLook>[0][] = [];
+    const { h, client, act, leftOver } = await setup({
+      look: async (request) => {
+        looks.push(request);
+        return "1：去北京的机票截屏";
+      },
+    });
     const device = await connectDevice(h, client, async (delivery) => {
       expect((await bring(h, client, delivery["id"], "sheet", "sheet.jpg", JPEG)).status).toBe(201);
       return answered({ photos: [TICKET], found: 1, unread: 0 });
     });
     const found = await act("photos.find", {
+      asked: "去北京那张机票",
       words: ["机票", "booking"],
       from: "2026-12-01T00:00",
     });
     expect(device.claimed[0]).toMatchObject({
       action: "photos.find",
       arguments: { words: ["机票", "booking"] },
-      detail: { "zh-CN": "在这台 iPhone 的照片里找：机票、booking" },
+      detail: { "zh-CN": "在这台 iPhone 的照片里找：去北京那张机票" },
     });
-    const picture = { mimeType: "image/jpeg", data: JPEG.toString("base64") };
-    expect(found.images).toEqual([picture]);
-    expect(found.displayImages).toEqual([picture]);
-    expect(found.value).toMatchObject({ done: true, evidence: { done: { photos: [TICKET] } } });
+    expect(looks).toHaveLength(1);
+    expect(looks[0]?.asked).toContain("去北京那张机票");
+    expect(looks[0]?.sheet).toEqual({ mimeType: "image/jpeg", data: JPEG.toString("base64") });
+    expect(found.images).toBeUndefined();
+    expect(found.displayImages).toBeUndefined();
+    expect(JSON.stringify(found)).not.toContain(JPEG.toString("base64").slice(0, 40));
+    expect(found.value).toMatchObject({
+      done: true,
+      looked: "1：去北京的机票截屏",
+      evidence: { done: { photos: [TICKET] } },
+    });
     expect(found.value["note"]).toContain(TOOL_RESULT_PHOTOS_SHEET.text);
     expect(await h.externalContent.read(createRunId("run-1"))).toMatchObject([
       { origin: "perception_read" },
@@ -157,6 +182,29 @@ describe("[PHOTOS] 照片留在手机里，要用时当场去找", () => {
     expect(await leftOver()).toEqual([]);
     await device.close();
     await h.repository.close();
+  });
+
+  it("[reverse] 小图没看成时照实说没看，不留图，也不编看到了什么", async () => {
+    for (const look of [
+      async () => null,
+      async () => {
+        throw new Error("PICTURE_GLANCE_TIMED_OUT");
+      },
+    ]) {
+      const { h, client, act, leftOver } = await setup({ look });
+      const device = await connectDevice(h, client, async (delivery) => {
+        await bring(h, client, delivery["id"], "sheet", "sheet.jpg", JPEG);
+        return answered({ photos: [TICKET], found: 1, unread: 0 });
+      });
+      const found = await act("photos.find", { asked: "去北京那张机票" });
+      expect(found.value["looked"]).toBeUndefined();
+      expect(found.value["note"]).toContain(TOOL_RESULT_PHOTOS_SHEET_NOT_SEEN.text);
+      expect(found.images).toBeUndefined();
+      expect(found.displayImages).toBeUndefined();
+      expect(await leftOver()).toEqual([]);
+      await device.close();
+      await h.repository.close();
+    }
   });
 
   it("挑中的那张：看得到大图，原图一字节不差地交给电脑", async () => {
@@ -205,7 +253,7 @@ describe("[PHOTOS] 照片留在手机里，要用时当场去找", () => {
     const notes: unknown[] = [];
     const states: unknown[] = [];
     for (let index = 0; index < 4; index++) {
-      const { value } = await act("photos.find", { words: ["没有的东西"] });
+      const { value } = await act("photos.find", { asked: "一张票", words: ["没有的东西"] });
       notes.push(value["note"]);
       states.push(value["state"]);
     }
@@ -226,9 +274,9 @@ describe("[PHOTOS] 照片留在手机里，要用时当场去找", () => {
     );
     const device = await connectDevice(h, client, () => answers.shift());
     for (let index = 0; index < 3; index++)
-      expect((await act("photos.find", { near: "箱根" })).value["note"]).not.toContain(
-        TOOL_RESULT_PHOTOS_NONE.text,
-      );
+      expect(
+        (await act("photos.find", { asked: "箱根的照片", near: "箱根" })).value["note"],
+      ).not.toContain(TOOL_RESULT_PHOTOS_NONE.text);
     await device.close();
     await h.repository.close();
   });
@@ -308,7 +356,7 @@ describe("[PHOTOS] 照片留在手机里，要用时当场去找", () => {
     expect(await h.actions.service.chooseAbility({ abilityId, choice: "never" })).toBe("written");
     const device = await connectDevice(h, client, () => answered({}));
     for (const [action, args] of [
-      ["photos.find", {}],
+      ["photos.find", { asked: "一张票" }],
       ["photos.open", { photoId: TICKET.photoId }],
     ] as const)
       expect((await act(action, args)).value["done"]).toBe(false);
@@ -330,7 +378,7 @@ describe("[PHOTOS] 照片留在手机里，要用时当场去找", () => {
       refused.push((await bring(h, client, delivery["id"], "extra", "a.jpg", JPEG)).status);
       return answered({ photos: [], found: 0, unread: 0 });
     });
-    await act("photos.find");
+    await act("photos.find", { asked: "一张票" });
     const done = device.claimed[0]?.["id"];
     refused.push((await bring(h, client, done, "sheet", "a.jpg", JPEG)).status);
     refused.push((await bring(h, client, `dact_${"0".repeat(32)}`, "sheet", "a.jpg", JPEG)).status);
@@ -342,7 +390,7 @@ describe("[PHOTOS] 照片留在手机里，要用时当场去找", () => {
   it("没人来取的图过了有效期，下次传图时清掉", async () => {
     const { h, client, act, leftOver } = await setup();
     const device = await connectDevice(h, client);
-    await act("photos.find");
+    await act("photos.find", { asked: "一张票" });
     const id = device.claimed[0]?.["id"];
     await bring(h, client, id, "sheet", "sheet.jpg", JPEG);
     const directory = path.join(h.stateRoot, "data", "device-action-files");
