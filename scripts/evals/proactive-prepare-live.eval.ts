@@ -252,7 +252,7 @@ async function converse(
   ];
   let said = "";
   for (let step = 0; step < MAX_STEPS; step += 1) {
-    const content = await send(messages, budget);
+    const content = await send(item.id, messages, budget);
     said = content.map(({ text }) => text ?? "").join("");
     const requested = content.filter(({ type }) => type === "tool_use");
     if (requested.length === 0) return said;
@@ -274,6 +274,7 @@ async function converse(
 }
 
 async function send(
+  conversation: string,
   messages: unknown[],
   budget: ReturnType<typeof createEvalBudget>,
 ): Promise<Block[]> {
@@ -286,6 +287,7 @@ async function send(
         "content-type": "application/json",
         "x-api-key": API_KEY,
         "anthropic-version": "2023-06-01",
+        "x-opencode-session": `himawari-proactive-prepare-eval-${conversation}`,
       },
       body: JSON.stringify({
         model: MODEL,
