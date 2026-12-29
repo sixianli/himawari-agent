@@ -15,7 +15,7 @@ struct MemoryBackgroundReport: Equatable {
             title: M.memoryBackgroundHeadline(detail),
             detail: M.memoryBackgroundExplanation(detail, now: now))
         var waiting: [ServerStatusReport.Line] = []
-        for name in ["memory-cascade", "memory-dream", "memory-episode"] {
+        for name in ["memory-cascade", "memory-recheck", "memory-dream", "memory-episode"] {
             if name == "memory-dream" {
                 guard let dream = detail.dream else { continue }
                 waiting.append(ServerStatusReport.Line(
@@ -26,6 +26,7 @@ struct MemoryBackgroundReport: Equatable {
                 continue
             }
             guard let item = detail.queue.first(where: { $0.name == name }) else { continue }
+            if name == "memory-recheck", item.count == 0 { continue }
             let note: String
             if let oldest = item.oldestAt.flatMap(Timestamp.parse), item.count > 0 {
                 note = M.memoryQueuedSince(name, at: M.statusMoment(oldest, now: now))
@@ -69,7 +70,7 @@ struct MemoryBackgroundPage: View {
                 LoadingState().fillsPage()
             case .failed(let failure):
                 ContentUnavailableView {
-                    Label(M.statusFailureTitle(failure), systemImage: ServerStatusPage.failureSymbol(failure))
+                    Label(wholeTitle: M.statusFailureTitle(failure), systemImage: ServerStatusPage.failureSymbol(failure))
                 } description: {
                     Text(M.statusFailureDetail(failure, since: store.unreachableSince, retrySeconds: ServerStatusStore.retryAfterFailureSeconds))
                         .foregroundStyle(Color.hmMuted)
@@ -82,7 +83,7 @@ struct MemoryBackgroundPage: View {
                 if let detail = status.memoryBackground {
                     loaded(MemoryBackgroundReport(detail))
                 } else {
-                    ContentUnavailableView(M.statusLevelValue(.unchecked), systemImage: "questionmark.circle")
+                    UnavailableState(M.statusLevelValue(.unchecked), systemImage: "questionmark.circle")
                         .fillsPage()
                 }
             }
@@ -109,7 +110,7 @@ struct MemoryBackgroundPage: View {
         }
         Section {
             ForEach(report.lastDay, id: \.title) { ServerStatusLineRow(line: $0) }
-            NavigationLink(value: HerPage.Page.memory) {
+            NavigationLink(value: HerPage.Page.memoryTidyUps) {
                 Text(M.memoryOpenTidyUps).foregroundStyle(Color.hmText)
             }
             .accessibilityIdentifier("memory-background-tidy-ups")

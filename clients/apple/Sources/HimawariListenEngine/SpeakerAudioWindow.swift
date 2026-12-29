@@ -3,7 +3,7 @@
 import Foundation
 
 package final class SpeakerAudioWindow: @unchecked Sendable {
-    package static let sampleRate = FluidSpeakerEmbedder.sampleRate
+    package static let sampleRate = CamPlusSpeakerEmbedder.sampleRate
 
     private let lock = NSLock()
     private var samples: [Float] = []

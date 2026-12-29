@@ -161,91 +161,170 @@ enum BackgroundWorkText {
     }
 }
 
-public struct BackgroundWorkSheet: View {
+public struct OngoingJobSections: View {
     let store: ChatStore
     let threadId: String
-    let now: () -> Date
-    let jump: ((String) -> Void)?
     let openApprovals: () -> Void
     let close: () -> Void
-    @Environment(\.calendar) private var calendar
-    @Environment(\.chatStopBackground) private var stopBackground
-    @Environment(\.chatStopRun) private var stopRun
-    @Environment(\.chatApprovalCard) private var approvalCard
-    @State private var stopFailed = false
-    @State private var stopping: Set<String> = []
 
-    public init(store: ChatStore, threadId: String, now: @escaping () -> Date = { Date() }, jump: ((String) -> Void)? = nil, openApprovals: @escaping () -> Void = {}, close: @escaping () -> Void) {
+    public init(store: ChatStore, threadId: String, openApprovals: @escaping () -> Void, close: @escaping () -> Void) {
         self.store = store
         self.threadId = threadId
-        self.now = now
-        self.jump = jump
         self.openApprovals = openApprovals
         self.close = close
     }
 
     public var body: some View {
         let jobs = store.ongoing(in: threadId).jobs
-        let finished = store.backgroundWork?.finishedToday(now: now(), calendar: calendar) ?? []
+        ForEach(jobs) { job in
+            Section {
+                OngoingJobRows(store: store, threadId: threadId, job: job, openApprovals: openApprovals, close: close)
+            } header: {
+                if job.id == jobs.first?.id { Text(L.text("background.underWay")).foregroundStyle(Color.hmMuted) }
+            }
+        }
+    }
+}
+
+public struct FinishedTodaySections: View {
+    let store: ChatStore
+
+    public init(store: ChatStore) {
+        self.store = store
+    }
+
+    public var body: some View {
+        let finished = store.finishedToday
+        ForEach(finished) { matter in
+            Section {
+                MatterRow(matter: matter)
+                SubthreadRows(store: store, matter: matter)
+            } header: {
+                if matter.id == finished.first?.id { Text(L.text("background.doneToday")).foregroundStyle(Color.hmMuted) }
+            }
+        }
+    }
+}
+
+#if os(macOS)
+struct BackgroundWorkSheet: View {
+    let store: ChatStore
+    let threadId: String
+    let openApprovals: () -> Void
+    let close: () -> Void
+
+    var body: some View {
         NavigationStack {
             GroupedPage(L.text("background.title")) {
-                if jobs.isEmpty {
-                    ContentUnavailableView(L.text("background.allDone"), systemImage: "checkmark")
+                if store.ongoing(in: threadId).jobs.isEmpty {
+                    UnavailableState(L.text("background.allDone"), systemImage: "checkmark")
                         .listRowBackground(Color.clear)
                 }
-                ForEach(jobs) { job in section(job) }
-                ForEach(finished) { matter in
-                    Section {
-                        MatterRow(matter: matter)
-                        subthreadRows(matter)
-                    } header: {
-                        if matter.id == finished.first?.id { Text(L.text("background.doneToday")).foregroundStyle(Color.hmMuted) }
-                    }
-                }
+                OngoingJobSections(store: store, threadId: threadId, openApprovals: openApprovals, close: close)
+                FinishedTodaySections(store: store)
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     SystemCloseButton(action: close)
                 }
             }
-            .navigationDestination(for: SubthreadRoute.self) { route in
-                SubthreadPage(store: store, subthreadId: route.subthreadId)
-            }
-            .alert(L.text("background.stopFailed"), isPresented: $stopFailed) {}
         }
         .task { await store.refreshBackgroundWork() }
     }
+}
+#endif
 
-    private func section(_ job: OngoingJob) -> some View {
-        Section {
-            JobTitle(words: words(of: job), spent: spent(on: job), jump: job.question.flatMap { question in jump.map { jump in { jump(question) } } })
-            if let round = job.round {
-                NavigationLink {
-                    RoundPage(store: store, threadId: round.threadId, runId: round.run.runId)
-                } label: {
-                    ProcessRowView(line: round.progress.line, step: store.steps(ofRun: round.run.runId).last)
-                }
-                .accessibilityIdentifier("background.job.line")
-                .task(id: round.run.runId) { await store.showExecution(round.run.runId, in: round.threadId) }
+private struct OngoingJobRows: View {
+    let store: ChatStore
+    let threadId: String
+    let job: OngoingJob
+    let openApprovals: () -> Void
+    let close: () -> Void
+    @Environment(\.chatStopBackground) private var stopBackground
+    @Environment(\.chatStopRun) private var stopRun
+    @Environment(\.chatApprovalCard) private var approvalCard
+    @State private var stopFailed = false
+    @State private var stopping = false
+
+    var body: some View {
+        JobTitle(words: words, spent: spent, jump: jump)
+        if let round = job.round {
+            NavigationLink {
+                RoundPage(store: store, threadId: round.threadId, runId: round.run.runId)
+            } label: {
+                ProcessRowView(line: round.progress.line, step: store.steps(ofRun: round.run.runId).last)
             }
-            if let approvalCard {
-                ForEach(job.waitingRuns, id: \.self) { runId in
-                    approvalCard(runId, openApprovals, close)
-                }
+            .accessibilityIdentifier("background.job.line")
+            .task(id: round.run.runId) { await store.showExecution(round.run.runId, in: round.threadId) }
+        }
+        if let approvalCard {
+            ForEach(job.waitingRuns, id: \.self) { runId in
+                approvalCard(runId, openApprovals, close)
             }
-            ForEach(job.matters) { matter in subthreadRows(matter) }
-            if canStop(job) {
-                Button(L.text("background.stopJob"), role: .destructive) { stop(job) }
-                    .foregroundStyle(Color.hmDanger)
-                    .disabled(stopping.contains(job.id))
-                    .accessibilityIdentifier("background.job.stop")
-            }
+        }
+        ForEach(job.matters) { matter in SubthreadRows(store: store, matter: matter) }
+        if canStop {
+            Button(L.text("background.stopJob"), role: .destructive, action: stop)
+                .foregroundStyle(Color.hmDanger)
+                .disabled(stopping)
+                .accessibilityIdentifier("background.job.stop")
+                .alert(L.text("background.stopFailed"), isPresented: $stopFailed) {}
         }
     }
 
-    private func subthreadRows(_ matter: BackgroundWork.Matter) -> some View {
+    private var jump: (() -> Void)? {
+        guard let question = job.question, store.canReveal(messageId: question, in: threadId) else { return nil }
+        return {
+            close()
+            store.reveal(messageId: question, in: threadId)
+        }
+    }
+
+    private var words: String {
+        if let question = job.question.flatMap({ store.message($0, in: threadId) }), let raw = store.texts[question.contentRef] {
+            let shown = MessageReply.quoteLine(raw)
+            if !shown.isEmpty { return shown }
+        }
+        return job.title ?? L.text("background.ownIdea")
+    }
+
+    private var spent: String? {
+        job.matters.isEmpty ? nil : BackgroundWorkText.spent(job.matters.reduce(0) { $0 + $1.spentMicros })
+    }
+
+    private var canStop: Bool {
+        (job.rounds.isEmpty || stopRun != nil) && (job.matters.isEmpty || stopBackground != nil)
+    }
+
+    private func stop() {
+        guard !stopping else { return }
+        stopping = true
+        Haptics.shared.report(.stopPressed)
+        Task {
+            do {
+                for round in job.rounds { try await stopRun?(round.threadId, round.run) }
+                for matter in job.matters { try await stopBackground?(threadId, matter.matter) }
+            } catch {
+                stopFailed = true
+            }
+            await store.load(threadId)
+            await store.refreshBackgroundWork()
+            stopping = false
+        }
+    }
+}
+
+private struct SubthreadRows: View {
+    let store: ChatStore
+    let matter: BackgroundWork.Matter
+    @Environment(\.chatStopBackground) private var stopBackground
+    @State private var failedStop: String?
+
+    var body: some View {
         ForEach(matter.subthreads) { subthread in
-            NavigationLink(value: SubthreadRoute(matter: matter.matter, subthreadId: subthread.subthreadId)) {
+            NavigationLink {
+                SubthreadPage(store: store, subthreadId: subthread.subthreadId)
+            } label: {
                 SubthreadRow(subthread: subthread, icon: icon(for: subthread))
                     .padding(.leading, CGFloat(matter.depth(of: subthread)) * DesignTokens.Chat.backgroundLayerIndent)
             }
@@ -263,43 +342,12 @@ public struct BackgroundWorkSheet: View {
                 guard let run = subthread.runsNewestFirst.first else { return }
                 await store.loadExecution(run.runId, in: subthread.subthreadId)
             }
+            .alert(L.text("background.stopFailed"), isPresented: Binding(get: { failedStop == subthread.subthreadId }, set: { if !$0 { failedStop = nil } })) {}
         }
     }
 
     private func canStop(_ subthread: BackgroundWork.Subthread) -> Bool {
         subthread.status == .open && stopBackground != nil
-    }
-
-    private func words(of job: OngoingJob) -> String {
-        if let question = job.question.flatMap({ store.message($0, in: threadId) }), let raw = store.texts[question.contentRef] {
-            let shown = MessageReply.quoteLine(raw)
-            if !shown.isEmpty { return shown }
-        }
-        return job.title ?? L.text("background.ownIdea")
-    }
-
-    private func spent(on job: OngoingJob) -> String? {
-        job.matters.isEmpty ? nil : BackgroundWorkText.spent(job.matters.reduce(0) { $0 + $1.spentMicros })
-    }
-
-    private func canStop(_ job: OngoingJob) -> Bool {
-        (job.rounds.isEmpty || stopRun != nil) && (job.matters.isEmpty || stopBackground != nil)
-    }
-
-    private func stop(_ job: OngoingJob) {
-        guard stopping.insert(job.id).inserted else { return }
-        Haptics.shared.report(.stopPressed)
-        Task {
-            do {
-                for round in job.rounds { try await stopRun?(round.threadId, round.run) }
-                for matter in job.matters { try await stopBackground?(threadId, matter.matter) }
-            } catch {
-                stopFailed = true
-            }
-            await store.load(threadId)
-            await store.refreshBackgroundWork()
-            stopping.remove(job.id)
-        }
     }
 
     private func stop(_ subthread: BackgroundWork.Subthread) {
@@ -308,7 +356,7 @@ public struct BackgroundWorkSheet: View {
             do {
                 try await stopBackground(subthread.subthreadId, nil)
             } catch {
-                stopFailed = true
+                failedStop = subthread.subthreadId
             }
             await store.refreshBackgroundWork()
         }
@@ -358,16 +406,6 @@ private struct JobTitle: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, DesignTokens.Chat.backgroundRowPaddingY)
-    }
-}
-
-public struct SubthreadRoute: Hashable, Sendable {
-    let matter: String
-    let subthreadId: String
-
-    public init(matter: String, subthreadId: String) {
-        self.matter = matter
-        self.subthreadId = subthreadId
     }
 }
 
@@ -493,6 +531,7 @@ public struct SubthreadPage: View {
         }
         .alert(L.text("background.stopFailed"), isPresented: $stopFailed) {}
         .task(id: subthread?.updatedAt) { await loadOnline() }
+        .readsStepResults(of: (subthread?.runs ?? []).map { StepResultRun(runId: $0.runId, threadId: subthreadId) }, from: store)
     }
 
     private func loadOnline() async {
@@ -601,6 +640,9 @@ public struct SubthreadPage: View {
                     Text(taskText(task))
                         .foregroundStyle(task.status == .completed ? Color.hmMuted : Color.hmText)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(taskText(task))
+                .accessibilityValue(taskState(task.status))
             }
         } header: {
             heading(L.text("background.plan"))
@@ -617,6 +659,14 @@ public struct SubthreadPage: View {
         case .pending:
             Circle().strokeBorder(Color.hmMuted, lineWidth: DesignTokens.IconSize.stroke)
                 .padding(DesignTokens.Chat.backgroundTagPaddingY)
+        }
+    }
+
+    private func taskState(_ status: BackgroundWork.TaskItem.Status) -> String {
+        switch status {
+        case .completed: L.text("background.tag.done")
+        case .inProgress: L.text("background.underWay")
+        case .pending: L.text("background.plan.pending")
         }
     }
 
@@ -644,7 +694,7 @@ public struct SubthreadPage: View {
             Section {
                 runSteps(run)
             } header: {
-                heading(runs.count > 1 ? L.format("background.run", BackgroundWorkText.dayTime(run.startedAt)) : L.text("background.process"))
+                heading(StepTally(store.steps(ofRun: run.runId)).after(runs.count > 1 ? L.format("background.run", BackgroundWorkText.dayTime(run.startedAt)) : L.text("background.process")))
                     .task(id: run.updatedAt) { await store.loadExecution(run.runId, in: subthreadId) }
             }
         }

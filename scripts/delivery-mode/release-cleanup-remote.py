@@ -21,7 +21,9 @@ SCRATCH_NAME = re.compile(r'h[A-Za-z0-9]{4}')
 SCRATCH_OWNER = 'himawari-prod'
 PACKET_COPY_NAME = re.compile(r'.+-change-packet-[0-9]+')
 DATABASE_COPY = re.compile(r'/[^/]*-raw-schema[0-9]+[^/]*/data/')
+RETIRED_STATE_FILES = {'secrets/worker-token.json': 'bin/himawari-execution-worker'}
 STATE_COPY_NAMES = (('data', re.compile(r'pre-migration-[A-Za-z0-9]+')), ('.', re.compile(r'\.raw-restore-.+-original')))
+OPERATIONS_NAME = re.compile(r'[a-z][a-z0-9]*-[0-9]{8}')
 EVIDENCE_NAME = re.compile(r'[a-z][a-z0-9]*-[0-9]{8}-evidence(\..+)?')
 SERVING_UNIT = re.compile(r'ExecStart=\S+ --no-global-search-paths (/\S+)/pair-supervisor\.mjs --prefix (/\S+) ')
 REBUILDABLE_SUBTREES = {'packet', 'validation', 'input', 'materials', 'runtime-tools', 'question-12-downloads', 'node_modules'}
@@ -97,8 +99,9 @@ def configuration_text(plan):
 
 
 def database_references(plan):
-    pattern = re.compile(re.escape(plan['releasesRoot']) + r'/([A-Za-z0-9._-]+)')
-    needles = [plan['releasesRoot'] + '/'] + list(plan.get('targetPaths', []))
+    roots = [plan['releasesRoot'], plan['operationsRoot']]
+    pattern = re.compile('(' + '|'.join(map(re.escape, roots)) + r')/([A-Za-z0-9._-]+)')
+    needles = [root + '/' for root in roots] + list(plan.get('targetPaths', []))
     found = {}
     database = sqlite3.connect('file:' + plan['database'] + '?mode=ro', uri=True)
     try:
@@ -117,7 +120,7 @@ def database_references(plan):
             for row in rows:
                 for column, value in zip(columns, row):
                     for match in pattern.finditer(value or ''):
-                        found.setdefault(plan['releasesRoot'] + '/' + match.group(1), table + '.' + column)
+                        found.setdefault(match.group(0), table + '.' + column)
                     for path in plan.get('targetPaths', []):
                         if mentions(value or '', path):
                             found.setdefault(path, table + '.' + column)
@@ -280,6 +283,11 @@ def cleanup(plan, apply, references, stamp):
     for path in children(plan['operationsRoot']):
         if '.attempt' in Path(path).name and not in_use(path):
             remove(path, 'failed-attempt-operations')
+    serving_labels = {Path(release).name[11:] for release in (current['prefix'], current['rollbackPrefix']) if release}
+    retired = sorted((path for path in children(plan['operationsRoot'], OPERATIONS_NAME) if os.path.isdir(path) and not os.path.islink(path)), key=lambda path: os.lstat(path).st_mtime, reverse=True)
+    for path in retired[plan['keepOperations']:]:
+        if current['recorded'] and path not in (current['operations'], plan['currentOperations']) and Path(path).name.rsplit('-', 1)[0] not in serving_labels and not in_use(path) and not result['unreadableTables']:
+            remove(path, 'retired-operations')
 
     evidence_roots = children(plan['evidenceParent'], EVIDENCE_NAME)
     database_copies = []
@@ -328,6 +336,19 @@ def cleanup(plan, apply, references, stamp):
                 keep(path, reason)
             else:
                 remove(path, 'old-state-copy')
+
+    for name, program in RETIRED_STATE_FILES.items():
+        path = str(Path(plan['stateRoot']) / name)
+        if os.path.islink(path) or not os.path.isfile(path):
+            continue
+        if in_use(path):
+            keep(path, in_use(path))
+        elif any(os.path.lexists(os.path.join(release, program)) for release in (current['prefix'], current['rollbackPrefix']) if release):
+            keep(path, 'read-by-a-release-that-can-still-serve')
+        elif not current['recorded']:
+            keep(path, 'serving-release-has-no-recorded-rollback-target')
+        else:
+            remove(path, 'retired-state-file')
 
     clear_target_paths(plan, current, result, in_use, remove, keep, apply, stamp)
     result['freedBytes'] = sum(item['bytes'] for item in result['deleted'] + result['trimmed'])

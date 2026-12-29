@@ -8,7 +8,10 @@ import {
 
 const GUIDELINES: readonly (readonly [string, readonly string[]])[] = [
   [TOOL_GUIDELINE_LOOKING_BACK.text, ["memory_open", "conversation_search", "memory_search"]],
-  [TOOL_GUIDELINE_REMEMBERING.text, ["memory_create", "memory_update", "memory_delete"]],
+  [
+    TOOL_GUIDELINE_REMEMBERING.text,
+    ["memory_create", "memory_update", "memory_delete", "memory_import"],
+  ],
   [
     TOOL_GUIDELINE_REMINDING.text,
     ["reminder_create", "scheduled_task_create", "condition_task_create"],

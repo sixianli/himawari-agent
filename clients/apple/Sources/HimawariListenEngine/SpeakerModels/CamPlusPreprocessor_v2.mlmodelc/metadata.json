@@ -1,0 +1,71 @@
+[
+  {
+    "metadataOutputVersion" : "3.0",
+    "shortDescription" : "CAM++ Kaldi fbank (Povey, dither 0), FluidAudio #985",
+    "outputSchema" : [
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float32",
+        "formattedType" : "MultiArray (Float32)",
+        "shortDescription" : "",
+        "shape" : "[]",
+        "name" : "features",
+        "type" : "MultiArray"
+      }
+    ],
+    "storagePrecision" : "Float32",
+    "modelParameters" : [
+
+    ],
+    "specificationVersion" : 8,
+    "mlProgramOperationTypeHistogram" : {
+      "Ios17.clip" : 1,
+      "Ios17.conv" : 1,
+      "Ios17.log" : 1,
+      "Ios17.mul" : 2,
+      "Ios17.sliceByIndex" : 2,
+      "Ios17.matmul" : 1,
+      "Ios17.add" : 1,
+      "Ios17.transpose" : 1,
+      "Ios17.expandDims" : 1
+    },
+    "computePrecision" : "Mixed (Float32, Int32)",
+    "isUpdatable" : "0",
+    "stateSchema" : [
+
+    ],
+    "availability" : {
+      "macOS" : "14.0",
+      "tvOS" : "17.0",
+      "visionOS" : "1.0",
+      "watchOS" : "10.0",
+      "iOS" : "17.0",
+      "macCatalyst" : "17.0"
+    },
+    "modelType" : {
+      "name" : "MLModelType_mlProgram"
+    },
+    "inputSchema" : [
+      {
+        "dataType" : "Float32",
+        "hasShapeFlexibility" : "1",
+        "isOptional" : "0",
+        "shapeFlexibility" : "1 × 400...960000",
+        "shapeRange" : "[[1, 1], [400, 960000]]",
+        "formattedType" : "MultiArray (Float32 1 × 64000)",
+        "type" : "MultiArray",
+        "shape" : "[1, 64000]",
+        "name" : "waveform",
+        "shortDescription" : ""
+      }
+    ],
+    "userDefinedMetadata" : {
+      "com.github.apple.coremltools.source_dialect" : "TorchScript",
+      "com.github.apple.coremltools.version" : "8.3.0",
+      "com.github.apple.coremltools.source" : "torch==2.5.1"
+    },
+    "generatedClassName" : "CamPlusPreprocessor_v2",
+    "method" : "predict"
+  }
+]

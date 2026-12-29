@@ -98,6 +98,7 @@ struct EntryHero: View {
                 .font(.system(.title, weight: .semibold))
                 .foregroundStyle(Color.hmText)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             if let purpose {
                 Text(purpose)
                     .font(.subheadline)
@@ -137,6 +138,19 @@ struct EntrySteps: View {
     }
 }
 
+struct EntryPage<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: DesignTokens.Handover.pageGap) { content }
+                .padding(EdgeInsets(top: DesignTokens.Size.sheetPaddingTop, leading: DesignTokens.Size.pagePaddingX, bottom: DesignTokens.Size.sheetPaddingBottom, trailing: DesignTokens.Size.pagePaddingX))
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .himawariScreenBackground()
+    }
+}
+
 public struct SafariEntryView: View {
     @State private var model: HandoverEntryModel
     @Environment(\.scenePhase) private var scenePhase
@@ -162,20 +176,11 @@ public struct SafariEntryView: View {
     }
 
     public var body: some View {
-        VStack(spacing: DesignTokens.Handover.pageGap) {
-            if model.settings.state(.safari) == .notSetUp {
+        EntryPage {
+            if needsSetUp {
                 EntryHero(icon: .brandSafariLarge, title: L.text("safari.hero"))
                 EntrySteps(steps: steps)
                 EntryNote(text: L.text("safari.note"))
-                Spacer(minLength: 0)
-                Button {
-                    openURL(safariURL ?? URL(string: "https://")!)
-                } label: {
-                    Text(L.text("safari.open"))
-                }
-                .prominentButton()
-                .controlSize(.large)
-                .buttonSizing(.flexible)
             } else {
                 GroupedSection {
                     ToggleRow(Text(L.text("safari.toggle")), isOn: Binding(get: { model.isOn(.safari) }, set: { model.set(.safari, on: $0) })) {
@@ -183,15 +188,31 @@ public struct SafariEntryView: View {
                     }
                 }
                 EntrySteps(steps: steps)
-                Spacer(minLength: 0)
             }
         }
-        .padding(EdgeInsets(top: DesignTokens.Size.sheetPaddingTop, leading: DesignTokens.Size.pagePaddingX, bottom: DesignTokens.Size.sheetPaddingBottom, trailing: DesignTokens.Size.pagePaddingX))
-        .himawariScreenBackground()
+        .safeAreaInset(edge: .bottom) {
+            if needsSetUp { openSafari.pinnedBar("safari.open") }
+        }
         .entryTitle(L.text("entry.safari.title"))
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.reload() }
         }
+    }
+
+    private var needsSetUp: Bool { model.settings.state(.safari) == .notSetUp }
+
+    private var openSafari: some View {
+        Button {
+            openURL(safariURL ?? URL(string: "https://")!)
+        } label: {
+            Text(L.text("safari.open"))
+        }
+        .prominentButton()
+        .controlSize(.large)
+        .buttonSizing(.flexible)
+        .padding(.horizontal, DesignTokens.Size.pagePaddingX)
+        .padding(.vertical)
+        .background(.bar)
     }
 }
 
@@ -207,7 +228,7 @@ public struct ShareEntryView: View {
     }
 
     public var body: some View {
-        VStack(spacing: DesignTokens.Handover.pageGap) {
+        EntryPage {
             GroupedSection {
                 ToggleRow(Text(L.text("share.toggle")), isOn: Binding(get: { model.isOn(.share) }, set: { model.set(.share, on: $0) })) {
                     Icon(.share2)
@@ -218,10 +239,7 @@ public struct ShareEntryView: View {
                 (.number2, L.text("share.step2.key"), L.text("share.step2")),
                 (.number3, L.text("share.step3.key"), L.text("share.step3")),
             ])
-            Spacer(minLength: 0)
         }
-        .padding(EdgeInsets(top: DesignTokens.Size.sheetPaddingTop, leading: DesignTokens.Size.pagePaddingX, bottom: DesignTokens.Size.sheetPaddingBottom, trailing: DesignTokens.Size.pagePaddingX))
-        .himawariScreenBackground()
         .entryTitle(L.text("entry.share.title"))
     }
 }

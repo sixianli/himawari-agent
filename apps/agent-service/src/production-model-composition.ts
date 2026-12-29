@@ -18,6 +18,7 @@ import type {
   PayloadProtectionRequest,
   PayloadProtectorPort,
   PayloadStorePort,
+  PhoneTalkModelPort,
   ProactiveModelInvoker,
   ProductConfiguration,
   RuntimeRequest,
@@ -35,15 +36,22 @@ import {
   admissionCostForConfiguredPiModel,
   ConfiguredPiModelBindingPort,
   type ConfiguredPiModelDescriptor,
+  type JudgmentUsage,
+  PHONE_TALK_LIMITS,
   PiJudge,
   type PiJudgeOptions,
   type PiModelBindingPort,
   type PiModelRuntimeFactory,
   PiModelTransport,
   type PiModelTransportOptions,
+  PiPhoneTalk,
   ProtectedPiModelPayloadBoundary,
 } from "@himawari-agent/runtime-pi";
 import { FILE_LABEL_OUTPUT_TOKENS_PER_FILE } from "./production-file-labels.js";
+import {
+  STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
+  type StepResultCall,
+} from "./production-step-results.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -55,6 +63,7 @@ export type AuxiliaryTextRequest = Pick<
 >;
 
 const JUDGMENT_PURPOSE = "judgment" satisfies ModelUsagePurpose;
+const VOICE_TALK_PURPOSE = "other" satisfies ModelUsagePurpose;
 
 const UNMETERED_PERMIT = Object.freeze({
   assertActive: async () => undefined,
@@ -129,6 +138,13 @@ export interface ProductionModelComposition {
     admission: TrustedModelAdmissionGate,
     files: number,
   ): Promise<string>;
+  generateStepResults?(
+    request: AuxiliaryTextRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
+    call: Pick<StepResultCall, "runId" | "key" | "steps">,
+    again?: boolean,
+  ): Promise<string>;
   generateText?(
     request: AuxiliaryTextRequest,
     prompt: string,
@@ -149,6 +165,8 @@ export interface ProductionModelComposition {
     judgments: JudgmentsConfiguration,
     onOutcome: NonNullable<PiJudgeOptions["onOutcome"]>,
   ): JudgmentPort;
+  voiceTalk?(modelRef: string): PhoneTalkModelPort;
+  thoughtTalk?(modelRef: string): PhoneTalkModelPort;
   readonly piModels: PiModelBindingPort;
   readonly transport: PiModelTransport;
   readonly payloadBoundary: ProtectedPiModelPayloadBoundary;
@@ -648,6 +666,44 @@ export function createProductionModelComposition(
     }
   };
 
+  const recordUsage = (purpose: ModelUsagePurpose, name: string) => (usage: JudgmentUsage) => {
+    if (options.usage === undefined) return;
+    const invocationId = `${name}:${randomUUID()}`;
+    void options.usage.store
+      .record({
+        ...usage,
+        ownerId: options.ownerId,
+        agentId: options.agentId,
+        runId: invocationId as RunId,
+        invocationId,
+        purpose,
+        source: "model-port",
+        cacheReported: true,
+        occurredAt: options.clock.now(),
+      })
+      .catch(options.usage.onFailure);
+  };
+
+  const quickWords = (modelRef: string, name: string): PhoneTalkModelPort =>
+    new PiPhoneTalk({
+      ...PHONE_TALK_LIMITS,
+      modelRef,
+      binding: () => piModels.resolve(modelRef),
+      egress: options.egress,
+      egressContext: {
+        ownerId: options.ownerId,
+        agentId: options.agentId,
+        threadId: null,
+        source: "chat",
+        purpose: VOICE_TALK_PURPOSE,
+      },
+      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
+      onUsage: recordUsage(VOICE_TALK_PURPOSE, name),
+    });
+  const voiceTalk = (modelRef: string) => quickWords(modelRef, "voice-talk");
+  const thoughtTalk = (modelRef: string) => quickWords(modelRef, "thought-told");
+
   const judge: NonNullable<ProductionModelComposition["judge"]> = (judgments, onOutcome) =>
     new PiJudge({
       models: piModels,
@@ -663,28 +719,14 @@ export function createProductionModelComposition(
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
       onOutcome,
-      onUsage: (usage) => {
-        if (options.usage === undefined) return;
-        const invocationId = `${JUDGMENT_PURPOSE}:${randomUUID()}`;
-        void options.usage.store
-          .record({
-            ...usage,
-            ownerId: options.ownerId,
-            agentId: options.agentId,
-            runId: invocationId as RunId,
-            invocationId,
-            purpose: JUDGMENT_PURPOSE,
-            source: "model-port",
-            cacheReported: true,
-            occurredAt: options.clock.now(),
-          })
-          .catch(options.usage.onFailure);
-      },
+      onUsage: recordUsage(JUDGMENT_PURPOSE, JUDGMENT_PURPOSE),
     });
 
   return Object.freeze({
     model,
     judge,
+    voiceTalk,
+    thoughtTalk,
     piModels,
     transport,
     payloadBoundary,
@@ -717,6 +759,22 @@ export function createProductionModelComposition(
         reasoningOutputTokens: 1024,
         requestTimeoutMs: 60000,
         errorPrefix: "FILE_LABELS",
+      }),
+    generateStepResults: (
+      request: AuxiliaryTextRequest,
+      prompt: string,
+      gate: TrustedModelAdmissionGate,
+      call: Pick<StepResultCall, "runId" | "key" | "steps">,
+      again = false,
+    ) =>
+      generateText(request, prompt, gate, {
+        purpose: "step-result",
+        invocationId: `step-results:${call.runId}:${call.key}${again ? AGAIN_ON_MAIN_MODEL : ""}`,
+        maxOutputTokens: 128 + call.steps * STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
+        disableThinking: true,
+        reasoningOutputTokens: 1024 + call.steps * STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
+        requestTimeoutMs: 30000,
+        errorPrefix: "STEP_RESULTS",
       }),
     generateText,
     proactiveModel,

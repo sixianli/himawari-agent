@@ -64,7 +64,6 @@ const ANSWERS_A_CARD = "回答一张具体的确认卡或请求，不是设置�
 const ACTS_ON_ONE_ITEM =
   "对一条具体的提醒、记忆、建议或评分做一次操作，不是设置；聊天里已有专门的工具";
 const MEMORY_CONTENT = "改的是记忆内容，不是设置；记忆走记忆工具";
-const OPERATIONS = "装、停、回滚能力是运维操作，只在设置页做";
 const EXPORT_FILE = "导出的文件要在设置页下载，读回要带导出编号；聊天里先不做";
 const ACTS_ON_ONE_PROJECT =
   "对一个具体的项目做一次操作，不是设置；聊天里用 project_manage 工具做同样的事";
@@ -110,9 +109,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   }),
   notSetting("perception.place.name", ACTS_ON_ONE_ITEM),
   notSetting("proactive.insight.respond", ACTS_ON_ONE_ITEM),
-  notSetting("proactive.decision.rate", ACTS_ON_ONE_ITEM),
-  notSetting("proactive.audit.respond", ACTS_ON_ONE_ITEM),
-  notSetting("proactive.review.rate", ACTS_ON_ONE_ITEM),
   notSetting("proactive.review.checkup", ACTS_ON_ONE_ITEM),
   notSetting("projects.merge", ACTS_ON_ONE_PROJECT),
   notSetting("projects.auto_merge.set", ACTS_ON_ONE_PROJECT),
@@ -203,6 +199,10 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     "撤回和取消是主人在“做过的事”里亲手点的；聊天里要补救就直接用对应的工具，照常走同意",
   ),
   notSetting(
+    "owed.change",
+    "划掉和放回去是用户在“欠着的事”里亲手点的；聊天里说一声，由工具 owed_update 照用户的话改（ADR 0377）",
+  ),
+  notSetting(
     "skills.change",
     "聊天里改、停用、恢复和换回技能走技能工具 skill_write；彻底删除只能由用户在技能页上点（ADR 0368 决定 9）",
   ),
@@ -213,6 +213,10 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting(
     "skills.package.change",
     "按包停用是用户在插件包那一页上拨的；聊天里停用走技能工具 skill_write，一个个停",
+  ),
+  notSetting(
+    "soul.change",
+    "聊天里改 Soul 走工具 soul_update，要核对用户的原话；整页编辑和换回旧版由用户在 Soul 页上做（ADR 0417 决定 7、8）",
   ),
   setting(
     "sensitive.interceptions.clear",
@@ -252,6 +256,11 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     en: "Rename a device",
     ja: "デバイス名の変更",
   }),
+  setting("device.ability.set", "device.abilities.read", 3, {
+    zh: "Himawari 能替你做的每件事：直接做、先问我、不许",
+    en: "Each thing Himawari can do for you: do it, ask me first, or never",
+    ja: "Himawari ができること：すぐ実行・先に確認・許可しない",
+  }),
   setting("device.revoke", "device.list.read", 4, {
     zh: "移除一台设备",
     en: "Remove a device",
@@ -280,21 +289,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("memory.import.paste", MEMORY_CONTENT),
   notSetting("memory.import.undo", MEMORY_CONTENT),
   notSetting("memory.mutate", MEMORY_CONTENT),
-  setting(
-    "grant.revoke",
-    { type: "grant.list", payload: { includeRevoked: false, afterCursor: null, limit: 100 } },
-    1,
-    {
-      zh: "收回一项授权",
-      en: "Revoke a grant",
-      ja: "許可を取り消す",
-    },
-  ),
-  notSetting("capability.review", OPERATIONS),
-  notSetting("capability.install.approve", OPERATIONS),
-  notSetting("capability.update.respond", OPERATIONS),
-  notSetting("capability.disable", OPERATIONS),
-  notSetting("capability.rollback", OPERATIONS),
 ]);
 
 export function chatSettingsCommands(): readonly ClientCapabilityEntry[] {

@@ -29,11 +29,12 @@ export interface ProjectPiModel {
 export interface ProjectPiCheck {
   readonly name: string;
   readonly commit: string;
-  readonly extension: string;
 }
 
 export interface ProjectPiSettings {
   readonly check?: ProjectPiCheck;
+  readonly extension: string;
+  readonly session?: string;
   readonly model: ProjectPiModel;
   readonly thinkingLevel: string;
   readonly instructions: string;
@@ -107,14 +108,15 @@ quit() {
 command="$1"; shift
 case "$command" in
   open)
-    settings="$1" model="$2" thinking="$3" instructions="$4" browser="$5" commit="$6" extension="$7"
+    settings="$1" model="$2" thinking="$3" instructions="$4" browser="$5" commit="$6" extension="$7" session="$8"
     end_all left_behind
     if alive && [ "$(cat "$live/settings" 2>/dev/null)" = "$settings" ]; then cat > /dev/null; echo kept; exit 0; fi
     quit
     if [ "$place" = "${WORK_PLACE}" ]; then
       agent="$HOME/.pi/agent"
       folder="$HOME/work"
-      set -- --approve
+      printf '%s' "$extension" > "$state/letters.js"
+      set -- --approve --extension "$state/letters.js"
     else
       agent="$state/agent"
       folder="$HOME/check/$place"
@@ -130,6 +132,9 @@ case "$command" in
       printf '%s' "$extension" > "$state/acceptance.js"
       set -- --no-approve --no-context-files --no-skills --extension "$state/acceptance.js"
     fi
+    for signed in name=Himawari email=himawari@localhost; do
+      git config --global --get "user.\${signed%%=*}" > /dev/null || git config --global "user.\${signed%%=*}" "\${signed#*=}"
+    done
     mkdir -p "$agent"
     cat > "$agent/models.json"
     [ -e "$agent/settings.json" ] || printf '%s' '${PI_SETTINGS}' > "$agent/settings.json"
@@ -140,7 +145,7 @@ case "$command" in
     cd "$folder"
     HIMAWARI_PROJECT_PI="$live" PI_SKIP_VERSION_CHECK=1 GH_TOKEN='${GITHUB_PLACEHOLDER_TOKEN}' PI_CODING_AGENT_DIR="$agent" setsid pi --mode rpc "$@" \
       --provider ${PROVIDER} --model "$model" --thinking "$thinking" \
-      --session-dir "$state/sessions" --session-id himawari \
+      --session-dir "$state/sessions" --session-id "$session" \
       --append-system-prompt "$state/instructions.md" \
       <> "$live/pi.in" >> "$state/pi.events" 2>> "$state/pi.err" &
     pid=$!
@@ -191,6 +196,7 @@ export const projectPiControl = (place: string, argv: readonly string[]): readon
   ...argv,
 ];
 
+const FIRST_SESSION = "himawari";
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const record = (value: Readonly<Record<string, unknown>>) =>
   new TextEncoder().encode(`${JSON.stringify(value)}\n`);
@@ -241,7 +247,8 @@ export class ProjectPi implements RemotePi {
       instructions,
       browser(check ? "direct" : "codemode"),
       check?.commit ?? "",
-      check?.extension ?? "",
+      this.#settings.extension,
+      this.#settings.session ?? FIRST_SESSION,
     ];
     const version = createHash("sha256")
       .update(JSON.stringify([configured, ...opened]))
@@ -264,7 +271,7 @@ export class ProjectPi implements RemotePi {
   }
 
   async steer(prompt: RemotePiPrompt): Promise<void> {
-    await this.#call(["send", prompt.id], {
+    await this.#call(["send", [prompt.id, ...(prompt.alsoCarries ?? [])].join("\n")], {
       stdin: record({
         id: prompt.id,
         type: "prompt",
@@ -273,6 +280,10 @@ export class ProjectPi implements RemotePi {
         ...images(prompt),
       }),
     });
+  }
+
+  async interrupt(id: string): Promise<void> {
+    await this.#call(["send", id], { stdin: record({ id, type: "abort" }) });
   }
 
   async stop(): Promise<void> {

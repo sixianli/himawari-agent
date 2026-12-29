@@ -217,10 +217,11 @@ private struct JSONRowView: View {
             Text(name)
                 .foregroundStyle(Color.hmText)
         }
+        .accessibilityElement(children: .combine)
     }
 
     private func labeled(@ViewBuilder _ value: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Chat.answerBlockGap / 2) {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.cardGroupGap / 2) {
             Text(name)
                 .hmType(DesignTokens.TypeScale.caption)
                 .foregroundStyle(Color.hmMuted)

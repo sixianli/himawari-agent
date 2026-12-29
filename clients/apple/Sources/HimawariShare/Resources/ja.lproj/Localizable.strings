@@ -9,8 +9,8 @@
 "sheet.sendUrl" = "アドレスだけ渡す";
 "sheet.send" = "渡す";
 "sheet.sending" = "渡しています";
-"outcome.answered" = "送りました。会話で返事します";
-"outcome.queued" = "つながっていません。つながったら自動で送ります";
+"outcome.answered" = "渡しました。Himawari が会話で返事します";
+"notice.title" = "Himawari に送れませんでした";
 "outcome.off.share" = "「Himawari に共有」はオフです";
 "outcome.off.safari" = "「Safari のこのページ」はオフです";
 "outcome.off.button" = "オンにする";

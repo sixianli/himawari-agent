@@ -155,6 +155,35 @@ describe("SQLite product schema contract", () => {
     });
   });
 
+  it("[ADR-0365] catalogues what a voice call leaves: words go with the thread, the cost of a call outlives it", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-voice-"));
+    temporaryDirectories.push(directory);
+    const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
+    const whenItsThreadGoes = (table: string) =>
+      (
+        database.prepare(`PRAGMA foreign_key_list(${table})`).all() as {
+          table: string;
+          on_delete: string;
+        }[]
+      ).find((key) => key.table === "threads")?.on_delete;
+    try {
+      expect(whenItsThreadGoes("thread_message_speech")).toBe("CASCADE");
+      expect(whenItsThreadGoes("voice_calls")).toBe("SET NULL");
+    } finally {
+      database.close();
+    }
+    expect(schemaCatalog.find(({ table }) => table === "thread_message_speech")).toMatchObject({
+      productPort: "ThreadRepositoryPort",
+      deletion: expect.stringContaining(
+        "the encrypted note is removed by governed Thread deletion",
+      ),
+    });
+    expect(schemaCatalog.find(({ table }) => table === "voice_calls")).toMatchObject({
+      productPort: "VoiceCallStorePort",
+      deletion: expect.stringContaining("the month's spending stays counted"),
+    });
+  });
+
   it("[ADR-0322] catalogues the list of what Himawari did as a store of its own that only moves forward", () => {
     const ledger = schemaCatalog.find(({ table }) => table === "action_ledger");
     expect(ledger?.productPort).toBe("ActionLedgerStorePort");

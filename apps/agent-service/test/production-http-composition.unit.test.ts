@@ -1,9 +1,11 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { chmod, lstat, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type {
   AuthorityFence,
   PairedDeviceScope,
@@ -556,6 +558,25 @@ describe("production HTTP composition", () => {
           limit: 10,
         });
         expect(detail.json()).toMatchObject({ payload: { runs: [{ status: "accepted" }] } });
+
+        const header = Buffer.from(
+          JSON.stringify({ shareId: "share-extension-share-01", text: "再看看这个", count: 0 }),
+        );
+        const length = Buffer.alloc(4);
+        length.writeUInt32BE(header.length);
+        const whole = await device.request(
+          "POST",
+          "/api/device/v1/shares",
+          Buffer.concat([length, header]),
+        );
+        expect(whole.statusCode, whole.body).toBe(200);
+        expect(whole.json()).toEqual({ state: "sent", threadId: main.payload.thread.threadId });
+        expect(acceptedCommandPaths).toContain("/api/device/v1/shares");
+        const after = await query("thread.main", {});
+        expect(
+          (after.json() as { payload: { thread: { messageWatermark: number } } }).payload.thread
+            .messageWatermark,
+        ).toBe(2);
       } finally {
         await composition.close();
         await repository.close();
@@ -1069,6 +1090,7 @@ describe("production HTTP composition", () => {
             required: boolean;
             status: string;
             reasonCode: string | null;
+            affected: string[];
           }[];
           deployment: unknown;
           host: { cpuCores: number; memoryTotalBytes: number; memoryAvailableBytes: number };
@@ -1096,6 +1118,7 @@ describe("production HTTP composition", () => {
           required,
           status,
           reasonCode,
+          affected: [],
           since: null,
           alertedAt: null,
         })),
@@ -1726,7 +1749,7 @@ describe("production HTTP startup rejection contracts", () => {
         now: () => new Date(NOW),
         listenUnixSocketPath: socketPath,
       });
-    return { repository, create };
+    return { repository, create, databasePath: paths.databasePath };
   }
   function getOverSocket(socketPath: string, requestPath: string): Promise<number> {
     return new Promise((resolve, reject) => {
@@ -1757,6 +1780,34 @@ describe("production HTTP startup rejection contracts", () => {
         await expect(lstat(socketPath)).rejects.toMatchObject({ code: "ENOENT" });
       }
     } finally {
+      await repository.close();
+    }
+  });
+  it("[I-261229-irsa] answers the first request the socket accepts: the main conversation is there and the service was told before it opened", async () => {
+    const socketPath = path.join(
+      await mkdtemp(path.join(tmpdir(), "himawari-open-")),
+      "run",
+      "web.sock",
+    );
+    roots.push(path.dirname(path.dirname(socketPath)));
+    const { repository, create, databasePath } = await unixComposition(socketPath);
+    const composition = await create();
+    const database = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      const mainThreads = () =>
+        database.prepare("SELECT COUNT(*) AS count FROM threads").get()?.["count"];
+      expect(mainThreads()).toBe(0);
+      const opening = vi.fn(() => {
+        expect(existsSync(socketPath)).toBe(false);
+        expect(composition.app.server.listening).toBe(false);
+        expect(mainThreads()).toBe(1);
+      });
+      await composition.listen(opening);
+      expect(opening).toHaveBeenCalledOnce();
+      expect(await getOverSocket(socketPath, "/health/live")).toBeGreaterThan(0);
+    } finally {
+      database.close();
+      await composition.close();
       await repository.close();
     }
   });

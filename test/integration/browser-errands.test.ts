@@ -27,6 +27,7 @@ let computers: SocketServer;
 let formIsBroken = false;
 let fileIsBroken = false;
 let sliderIsBroken = false;
+let articleIsRefused = false;
 const stopped: string[] = [];
 
 const FORM = `<title>form</title><form action="/sent" method="post"><input name="who" aria-label="Your name">
@@ -49,6 +50,7 @@ const PAGES: Readonly<Record<string, string>> = {
   document.addEventListener("mousemove", (event) => { if (from === null) return; const moved = Math.max(0, Math.min(340, event.clientX - from)); knob.style.left = moved + "px"; document.querySelector("#price").value = "$" + Math.round(moved); });
   document.addEventListener("mouseup", () => { from = null; });</script>`,
   "/tick": `<meta name="viewport" content="width=device-width"><title>tick</title><p><input type="checkbox"> first</p><p><input type="checkbox"> second</p>`,
+  "/article": `<meta name="viewport" content="width=device-width"><title>article</title>${Array.from({ length: 200 }, (_, line) => `<p>line ${line}</p>`).join("")}`,
   "/long": `<meta name="viewport" content="width=device-width"><title>long</title><p style="height:2000px">start</p><script>addEventListener("scroll", () => { document.body.insertAdjacentHTML("beforeend", "<p>more</p>"); }, { once: true });</script>`,
   "/plain": "<title>plain</title><p>plain words</p>",
 };
@@ -103,6 +105,8 @@ beforeAll(async () => {
             ? `<title>in</title><script>history.replaceState(null, "", "/inside")</script><p>signed in</p>`
             : "<title>out</title><p>wrong</p>",
         );
+      if (pathname === "/article" && articleIsRefused)
+        return html(response, "<title>refused</title><p>too many requests</p>");
       if (pathname === "/slider")
         return html(
           response,
@@ -185,6 +189,7 @@ const SITES = {
     box: "^checkbox",
     ticked: "\\(checked\\)\\] first[\\s\\S]*\\(unchecked\\)\\] second",
   },
+  article: { url: `${SITE}/article`, text: "line 10" },
   long: { url: `${SITE}/long` },
   stuck: { url: `${SITE}/stuck` },
   plain: { url: `${SITE}/plain`, text: "plain words" },
@@ -271,11 +276,27 @@ describe("the browser errands an operator walks in production", () => {
         "sign_in_by_taking_over",
         "drag_a_small_slider_by_hand",
         "tick_a_small_box_by_hand",
+        "push_a_long_article_up_by_hand",
         "push_a_long_page_up_by_hand",
+        "swipe_back_from_the_left_edge_by_hand",
         "stop_a_stuck_page_then_open_another",
         "picture_comes_back_after_the_app_was_away",
         "use_it_again_after_the_computer_went_to_sleep",
       ]);
+      const felt = output
+        .split("\n")
+        .filter((line) => line.startsWith("OPS_ERRAND_FEEL "))
+        .flatMap((line) => JSON.parse(line.slice(line.indexOf("["))));
+      expect(felt.map(({ what }) => what).sort()).toEqual([
+        "drag",
+        ...Array.from({ length: 6 }, () => "scroll"),
+        "tap",
+        "type",
+      ]);
+      const [dragged] = felt.filter(({ what }) => what === "drag");
+      expect(dragged.pictures).toBeGreaterThan(1);
+      expect(dragged.firstMs).toBeGreaterThan(0);
+      expect(dragged.firstMs).toBeLessThan(5_000);
       expect(output).toContain("OPS_ERRANDS_RESULT failed=0");
       expect(status).toBe(0);
       expect(stopped).toEqual(["stop --time 10 mine"]);
@@ -296,14 +317,21 @@ describe("the browser errands an operator walks in production", () => {
       formIsBroken = true;
       fileIsBroken = true;
       sliderIsBroken = true;
+      articleIsRefused = true;
       const { status, output } = await walk();
       formIsBroken = false;
       fileIsBroken = false;
       sliderIsBroken = false;
+      articleIsRefused = false;
       expect(output).toMatch(/OPS_ERRAND bring_back_a_pdf FAIL .*paper\.pdf is not a PDF/u);
       expect(output).toMatch(/OPS_ERRAND fill_in_and_send_a_form FAIL .*expected|does not say/u);
       expect(output).toMatch(/OPS_ERRAND drag_a_small_slider_by_hand FAIL .*moved 0/u);
-      expect(output).toContain("OPS_ERRANDS_RESULT failed=3");
+      expect(output).toMatch(/OPS_ERRAND_FEEL drag_a_small_slider_by_hand \[/u);
+      expect(output).toMatch(/OPS_ERRAND_PICTURE drag_a_small_slider_by_hand \S{100}/u);
+      expect(output).toMatch(
+        /OPS_ERRAND push_a_long_article_up_by_hand FAIL .*does not say line 10/u,
+      );
+      expect(output).toContain("OPS_ERRANDS_RESULT failed=4");
       expect(status).toBe(1);
     },
     WALK_MS,

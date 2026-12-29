@@ -54,7 +54,6 @@ describe("[ADR-0377] the program reads what Himawari can do from the live source
         {
           name: "web_search",
           capabilityRef: "search",
-          capabilityHandleRef: null,
           description: "搜网页",
           parameters: { type: "object" },
         },
@@ -62,7 +61,6 @@ describe("[ADR-0377] the program reads what Himawari can do from the live source
           definition: "builtin-coding",
           name: "bash",
           capabilityRef: "coding.bash",
-          capabilityHandleRef: null,
         },
       ],
       skills: async () => [{ name: "pdf", description: "处理 PDF" }],

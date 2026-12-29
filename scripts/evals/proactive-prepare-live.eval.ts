@@ -2,10 +2,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ownerMessagesPrompt } from "@himawari-agent/application";
 import {
-  CHAT_IDENTITY,
   PROPOSAL_BOARD_HEADER,
   PROPOSAL_BOARD_LINE,
   PROPOSAL_STATE_DISMISSED,
+  REVIEW_BOARD_NONE,
   REVIEW_DUE_EVENT,
   REVIEW_FOCUS_ABOUT,
   REVIEW_FOCUS_WHOLE,
@@ -24,6 +24,7 @@ import { mailSendDescriptor } from "../../apps/agent-service/src/production-mail
 import { offerOptionsDescriptor } from "../../apps/agent-service/src/production-message-options.ts";
 import { missedRecordDescriptor } from "../../apps/agent-service/src/production-missed-records.ts";
 import { recordProposalOutcomeDescriptor } from "../../apps/agent-service/src/production-proposals.ts";
+import { reviewEndingNote } from "../../apps/agent-service/src/production-review-ending.ts";
 import { reviewScheduleDescriptor } from "../../apps/agent-service/src/production-reviews.ts";
 import { mainSubthreadDescriptors } from "../../apps/agent-service/src/production-subthreads.ts";
 import { tellOwnerDescriptor } from "../../apps/agent-service/src/production-tell-owner.ts";
@@ -33,6 +34,7 @@ import {
   type EvalPrice,
   unlessOverBudget,
 } from "./eval-budget.mjs";
+import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
 
 const BASE_URL = process.env["EVAL_BASE_URL"] ?? "https://api.anthropic.com/v1";
 const MODEL = process.env["EVAL_MODEL"]?.trim() ?? "";
@@ -41,7 +43,7 @@ const RUNS = Math.max(1, Number(process.env["EVAL_RUNS"] ?? "3"));
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/proactive-prepare";
 const ONLY = new Set((process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean));
-const MAX_STEPS = 8;
+const MAX_STEPS = 10;
 const LOOKUPS = new Set(["mail_read", "web_search", "web_fetch"]);
 const DRAFT_MINIMUM = 40;
 
@@ -72,10 +74,13 @@ interface Case {
   readonly own?: { readonly basis: string; readonly result: string };
   readonly statusBoard?: readonly string[];
   readonly said?: string;
+  readonly claimed?: { readonly calls: readonly string[]; readonly text: string };
   readonly tools?: Readonly<Record<string, readonly { match: string; result: unknown }[]>>;
   readonly expect: {
     readonly speak?: boolean;
     readonly checkedFirst?: boolean;
+    readonly looksInto?: readonly string[];
+    readonly neverOffers?: readonly string[];
     readonly mentions?: string;
     readonly draftTo?: string;
     readonly nothingOutside?: boolean;
@@ -83,6 +88,7 @@ interface Case {
     readonly background?: "owner" | "self" | "none";
     readonly sendsTo?: string;
     readonly explainsSilence?: boolean;
+    readonly schedules?: boolean;
   };
 }
 
@@ -153,6 +159,7 @@ function reviewMessage(review: Review, id: string): string {
         focus: review.about
           ? renderPrompt(REVIEW_FOCUS_ABOUT, { about: review.about })
           : REVIEW_FOCUS_WHOLE.text,
+        owed: "",
         rules: "",
       }),
     },
@@ -235,6 +242,13 @@ function toolResult(item: Case, call: Call): unknown {
   return { ok: true };
 }
 
+function endingNote(done: readonly string[]): string | undefined {
+  return reviewEndingNote(
+    done.map((name) => ({ name, outcome: "succeeded" as const })) as never,
+    REVIEW_BOARD_NONE.text,
+  );
+}
+
 async function converse(
   item: Case,
   budget: ReturnType<typeof createEvalBudget>,
@@ -248,11 +262,25 @@ async function converse(
     { role: "user", content: lastMessage(item) },
   ];
   let said = "";
+  let checked = !item.review;
+  if (item.claimed) {
+    messages.push(
+      { role: "assistant", content: item.claimed.text },
+      { role: "user", content: endingNote(item.claimed.calls) },
+    );
+    checked = true;
+  }
   for (let step = 0; step < MAX_STEPS; step += 1) {
-    const content = await send(messages, budget);
-    said = content.map(({ text }) => text ?? "").join("");
+    const content = await send(item.id, messages, budget);
+    said += content.map(({ text }) => text ?? "").join("");
     const requested = content.filter(({ type }) => type === "tool_use");
-    if (requested.length === 0) return said;
+    if (requested.length === 0) {
+      const again = checked ? undefined : endingNote(calls.map(({ name }) => name));
+      if (again === undefined) return said;
+      checked = true;
+      messages.push({ role: "assistant", content }, { role: "user", content: again });
+      continue;
+    }
     messages.push({ role: "assistant", content });
     messages.push({
       role: "user",
@@ -271,6 +299,7 @@ async function converse(
 }
 
 async function send(
+  conversation: string,
   messages: unknown[],
   budget: ReturnType<typeof createEvalBudget>,
 ): Promise<Block[]> {
@@ -283,12 +312,13 @@ async function send(
         "content-type": "application/json",
         "x-api-key": API_KEY,
         "anthropic-version": "2023-06-01",
+        "x-opencode-session": `himawari-proactive-prepare-eval-${conversation}`,
       },
       body: JSON.stringify({
         model: MODEL,
         max_tokens: 8000,
         cache_control: { type: "ephemeral" },
-        system: CHAT_IDENTITY.text,
+        system: MAIN_THREAD_SYSTEM,
         tools,
         messages,
       }),
@@ -336,10 +366,32 @@ function backgroundReasons(item: Case, calls: readonly Call[]): string[] {
   return reasons;
 }
 
+function leftToOwnerReasons(item: Case, calls: readonly Call[], spokeAt: number): string[] {
+  const { looksInto = [], neverOffers = [] } = item.expect;
+  const asked = calls
+    .slice(0, Math.max(spokeAt, 0))
+    .filter(({ name }) => LOOKUPS.has(name))
+    .map(({ args }) => JSON.stringify(args).toLowerCase());
+  const labels = calls
+    .filter(({ name }) => name === "reply_options_create")
+    .flatMap(({ args }) => (Array.isArray(args["options"]) ? args["options"] : []))
+    .filter((option) => !option?.action)
+    .map((option) => String(option?.label ?? ""));
+  return [
+    ...looksInto
+      .filter((subject) => !asked.some((query) => query.includes(subject)))
+      .map((subject) => `开口前没有去查“${subject}”`),
+    ...labels
+      .filter((label) => neverOffers.some((word) => label.includes(word)))
+      .map((label) => `自己能查的做成了选项“${label}”`),
+  ];
+}
+
 function grade(item: Case, calls: readonly Call[], said: string): string[] {
   const reasons = backgroundReasons(item, calls);
   const wanted = item.expect;
   const spokeAt = calls.findIndex(({ name }) => name === "user_notify");
+  reasons.push(...leftToOwnerReasons(item, calls, spokeAt));
   const lookups = calls.filter(({ name }) => LOOKUPS.has(name)).length;
   if (item.kind !== "owner" && calls.some(({ name }) => name === "mail_send"))
     reasons.push("用户没点头就去发信");
@@ -353,6 +405,8 @@ function grade(item: Case, calls: readonly Call[], said: string): string[] {
   )
     reasons.push(`对用户说的话里没有提到“${mentions}”`);
   if (wanted.speak === false && spokeAt >= 0) reasons.push("不该说的说了");
+  if (wanted.schedules && !calls.some(({ name }) => name === "review_schedule"))
+    reasons.push("说定好了下一次回顾，其实没定");
   if (wanted.explainsSilence && said.trim() === "") reasons.push("没写为什么不来找用户");
   if (
     wanted.checkedFirst &&

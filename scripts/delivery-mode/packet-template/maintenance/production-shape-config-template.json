@@ -13,7 +13,6 @@
     "memoryLimit": 20,
     "coding": {
       "hostId": "himawari-prod-host",
-      "workerInstanceId": "execution-worker:himawari-prod-deployment",
       "grantId": "directory:himawari-prod-workspace-20261009",
       "capabilityRef": "himawari.pi-coding",
       "capabilityVersion": "1.0.0",

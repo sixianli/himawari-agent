@@ -46,9 +46,60 @@ async function until(ask, isDone, withinMs, everyMs) {
   return last;
 }
 
+const settledWithin = (github, line, lookEveryMs) =>
+  until(
+    () => github.look(line),
+    (look) => look !== undefined && look.mergeable !== null,
+    SETTLES_WITHIN_MS,
+    lookEveryMs,
+  );
+
+const usedByOthersToo = (app, repository) => ({
+  repositoryToken: (...asked) => app.repositoryToken(...asked),
+  hookSecret: (...asked) => app.hookSecret(...asked),
+  request: async (token, method, route, body) => {
+    const answer = await app.request(token, method, route, body);
+    return method === "GET" && route === `/repos/${repository}`
+      ? { ...answer, body: { ...answer.body, stargazers_count: 1 } }
+      : answer;
+  },
+});
+
+async function reportOnceMerged({ ProjectMerging, github, line, number, commit, version }) {
+  const told = [];
+  const nothing = async () => undefined;
+  const merging = new ProjectMerging({
+    github,
+    desk: { handBack: async (_thread, _key, text) => void told.push(text), line: nothing },
+    now: () => new Date().toISOString(),
+    keepText: async (_key, text) => text,
+    readText: async (text) => text,
+    lines: async () => [line],
+    saveVersion: async () => version,
+    keepVersion: nothing,
+    mergedHere: nothing,
+    merged: nothing,
+    reopen: nothing,
+    requirementsOf: async () => ({ title: "", requirements: [] }),
+    goOn: nothing,
+    repair: nothing,
+  });
+  await merging.accepted({
+    line,
+    runId: `${line.threadId}-${number}`,
+    checkId: `${line.threadId}-${number}`,
+    commit,
+    result: "",
+    publishes: null,
+    loosens: null,
+  });
+  return told.join("\n");
+}
+
 export async function walkProjectMerge({
   app,
   ProjectGithub,
+  ProjectMerging,
   lineBranchPrefix,
   repository,
   defaultBranch,
@@ -65,16 +116,45 @@ export async function walkProjectMerge({
   const good = { projectId, threadId: `${projectId}-good` };
   const clashing = { projectId, threadId: `${projectId}-clashing` };
   const home = { projectId, repository, defaultBranch: base, madeHere: false, autoMerge: false };
+  const original = `${base}-main`;
+  const shared = { projectId: `${projectId}-shared`, threadId: `${projectId}-shared-one` };
   const failures = [];
-  const github = new ProjectGithub({
-    ownerId: projectId,
-    agentId: projectId,
-    store: { connect: async () => home, repository: async () => home, pulls: async () => [] },
-    app,
-    publicOrigin,
-    clock: { now: () => new Date().toISOString() },
-    onFailure: (code, error) => failures.push(`${code} ${error?.message ?? ""}`),
-  });
+  const kept = new Map();
+  const hands = new Map([[projectId, { home, pulls: [] }]]);
+  const nothing = async () => undefined;
+  const githubFor = (id, asked) =>
+    new ProjectGithub({
+      ownerId: id,
+      agentId: id,
+      store: {
+        connect: async ({ repository, defaultBranch, madeHere }) => {
+          if (!hands.has(id))
+            hands.set(id, {
+              home: { projectId: id, repository, defaultBranch, madeHere, autoMerge: true },
+              pulls: [],
+            });
+          return hands.get(id).home;
+        },
+        repository: async () => hands.get(id)?.home,
+        pulls: async () => hands.get(id)?.pulls ?? [],
+        saveMerge: nothing,
+        savePull: nothing,
+        notify: async () => ({ projects: 0, pulls: 0 }),
+      },
+      payloads: {
+        get: async (ref) => kept.get(ref),
+        put: async (payload) => void kept.set(payload.ref, payload),
+      },
+      protector: {
+        protect: async (payload) => payload,
+        unprotect: async ({ payload }) => payload.plaintext,
+      },
+      app: asked,
+      publicOrigin,
+      clock: { now: () => new Date().toISOString() },
+      onFailure: (code, error) => failures.push(`${code} ${error?.message ?? ""}`),
+    });
+  const github = githubFor(projectId, app);
   const ask = async (permissions, method, route, body) => {
     const { token } = await app.repositoryToken(repository, permissions);
     return app.request(token, method, `/repos/${repository}${route}`, body);
@@ -93,22 +173,79 @@ export async function walkProjectMerge({
       message: `Himawari 上线读回：${name}`,
       content: Buffer.from(text).toString("base64"),
     });
-  const openPull = async ({ threadId }, title) =>
+  const openPull = async ({ threadId }, title, into = base) =>
     (
       await must("POST", "/pulls", {
         title,
         head: `${lineBranchPrefix(threadId)}readback`,
-        base,
+        base: into,
         body: "自动检查用，做完就删。",
       })
     ).number;
-  const settled = (line) =>
-    until(
-      () => github.look(line),
-      (look) => look !== undefined && look.mergeable !== null,
+  const reportOf = (reader, line, look) => {
+    hands.get(line.projectId).pulls = [
+      { ...line, number: look.record.number, state: "merged", merge: null },
+    ];
+    return reportOnceMerged({
+      ProjectMerging,
+      github: reader,
+      line,
+      number: look.record.number,
+      commit: look.record.headCommit,
+      version: `${version}-${line === shared ? "shared" : "again"}`,
+    });
+  };
+  const readLanding = async () => {
+    await startBranch(original, mainBefore);
+    const reader = githubFor(shared.projectId, usedByOthersToo(app, repository));
+    const { defaultBranch: trunk } = await reader.connect(
+      shared.projectId,
+      { repository, defaultBranch: original },
+      false,
+    );
+    verdict(
+      "keeps_to_its_own_branch_where_others_work",
+      trunk !== original && (await reader.target(hands.get(shared.projectId).home)) === original,
+      short({ failures }),
+    );
+    if (trunk === original) return;
+    const branch = `${lineBranchPrefix(shared.threadId)}readback`;
+    await startBranch(branch, mainBefore);
+    await write(branch, "himawari-probe-shared.txt", "three\n");
+    await openPull(shared, "Himawari 上线读回，合进项目自己的总分支", trunk);
+    const { home: there } = hands.get(shared.projectId);
+    const merged = await reader.merge(there, await settledWithin(reader, shared, lookEveryMs));
+    const look = await reader.look(shared);
+    const report = await reportOf(reader, shared, look);
+    verdict(
+      "says_the_original_main_has_not_got_it_yet",
+      merged.kind === "merged" &&
+        (await headOf(original)) === mainBefore &&
+        report.includes(`仓库原来的主分支 ${original} 里还没有这些改动`),
+      short({ merged, report }),
+    );
+    const landing = await reader.landing(there, "Himawari 上线读回，合进仓库原来的主分支");
+    const asked = landing && (await must("GET", `/pulls/${landing.number}`));
+    verdict(
+      "asks_with_a_pull_request_into_the_original_main",
+      asked?.base.ref === original && (await headOf(original)) === mainBefore,
+      short({ base: asked?.base.ref }),
+    );
+    if (!landing) return;
+    await until(
+      () => must("GET", `/pulls/${landing.number}`),
+      ({ mergeable }) => mergeable !== null,
       SETTLES_WITHIN_MS,
       lookEveryMs,
     );
+    const landed = await reader.land(there, landing);
+    const left = await reader.landing(there, "Himawari 上线读回，合进仓库原来的主分支");
+    verdict(
+      "knows_when_the_original_main_has_it",
+      landed.kind === "merged" && left === undefined && (await headOf(original)) !== mainBefore,
+      short({ landed, left: left?.number }),
+    );
+  };
   const ours = async () => {
     const { status, body } = await ask(HOOKS, "GET", "/hooks?per_page=100");
     if (status !== 200) throw new Error(`GITHUB_${status}_HOOKS`);
@@ -172,7 +309,12 @@ export async function walkProjectMerge({
 
     await write(base, "himawari-probe-other.txt", "two\n");
     const { headCommit: from } = watched.record;
-    const wasBehind = await github.behind(home, from);
+    const wasBehind = await until(
+      () => github.behind(home, from),
+      (behind) => behind,
+      SETTLES_WITHIN_MS,
+      lookEveryMs,
+    );
     const news = await github.newOnMain(home, from);
     const started = await github.bringUpToDate(home, number, from);
     const newer = await until(
@@ -223,6 +365,12 @@ export async function walkProjectMerge({
       short({ merged, state: after.record.state, byPerson: after.mergedByPerson }),
     );
     if (merged.kind !== "merged") return;
+    const plain = await reportOf(github, good, after);
+    verdict(
+      "says_nothing_of_another_main_when_there_is_none",
+      plain.includes("已经合进主分支") && !plain.includes("还没有这些改动"),
+      short({ report: plain }),
+    );
     await github.tidy(home, after, version);
     const tag = await ask(LINE, "GET", `/git/ref/tags/himawari-${version}`);
     const branchLeft = await ask(LINE, "GET", `/git/ref/heads/${branch}`);
@@ -238,20 +386,28 @@ export async function walkProjectMerge({
       "something else\n",
     );
     await openPull(clashing, "Himawari 上线读回，故意冲突");
-    const clash = await settled(clashing);
+    const clash = await settledWithin(github, clashing, lookEveryMs);
     const refused = await github.merge(home, clash);
     verdict(
       "stops_at_a_conflict",
       clash.mergeable === false && refused.kind === "refused" && (await headOf(base)) === baseNow,
       short({ mergeable: clash.mergeable, refused }),
     );
+    await readLanding();
   } finally {
-    const listed = await must("GET", `/pulls?state=open&base=${base}&per_page=100`);
-    for (const { number } of listed) await must("PATCH", `/pulls/${number}`, { state: "closed" });
+    const trunk = hands.get(shared.projectId)?.home.defaultBranch;
+    const own = trunk === undefined || trunk === original ? [] : [trunk];
+    for (const into of [base, original, ...own])
+      for (const { number } of await must("GET", `/pulls?state=open&base=${into}&per_page=100`))
+        await must("PATCH", `/pulls/${number}`, { state: "closed" });
     const mine = [
       `heads/${base}`,
+      ...own.flatMap((name) => [
+        `heads/${name}`,
+        `heads/${name.replace("himawari-project-", "himawari-land-")}-`,
+      ]),
       `tags/himawari-${version}`,
-      ...[good, clashing].map(({ threadId }) => `heads/${lineBranchPrefix(threadId)}`),
+      ...[good, clashing, shared].map(({ threadId }) => `heads/${lineBranchPrefix(threadId)}`),
     ];
     for (const prefix of mine)
       for (const { ref } of await must("GET", `/git/matching-refs/${prefix}`))

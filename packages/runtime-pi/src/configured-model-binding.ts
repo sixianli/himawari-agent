@@ -245,20 +245,32 @@ function vendorModelOf(descriptor: ConfiguredPiModelDescriptor): string {
   return descriptor.model.slice(descriptor.model.indexOf("/") + 1);
 }
 
-interface ClaudeRequestTraits {
-  readonly forceAdaptiveThinking?: boolean;
-  readonly supportsTemperature?: boolean;
+function isClaude(vendorModel: string): boolean {
+  return vendorModel.startsWith("claude-");
 }
 
-function requestTraitsOf(builtIn: Model<Api> | undefined): ClaudeRequestTraits {
-  const compat = (builtIn?.compat ?? {}) as ClaudeRequestTraits;
+interface MessagesRequestTraits {
+  readonly allowEmptySignature?: boolean;
+  readonly forceAdaptiveThinking?: boolean;
+  readonly supportsTemperature?: boolean;
+  readonly supportsMidConvoEffort?: boolean;
+}
+
+function requestTraitsOf(builtIn: Model<Api> | undefined): MessagesRequestTraits {
+  const compat = (builtIn?.compat ?? {}) as MessagesRequestTraits;
   return {
+    ...(compat.allowEmptySignature === undefined
+      ? {}
+      : { allowEmptySignature: compat.allowEmptySignature }),
     ...(compat.forceAdaptiveThinking === undefined
       ? {}
       : { forceAdaptiveThinking: compat.forceAdaptiveThinking }),
     ...(compat.supportsTemperature === undefined
       ? {}
       : { supportsTemperature: compat.supportsTemperature }),
+    ...(compat.supportsMidConvoEffort === undefined
+      ? {}
+      : { supportsMidConvoEffort: compat.supportsMidConvoEffort }),
   };
 }
 
@@ -288,7 +300,7 @@ function publishedModelIn(runtime: ModelRuntime): PublishedModel {
     const gateway = descriptor.model.slice(0, descriptor.model.indexOf("/"));
     return (
       runtime.getModel(gateway, vendorModel) ??
-      (vendorModel.startsWith("claude-")
+      (isClaude(vendorModel)
         ? builtInClaudeFor(vendorModel, runtime.getModels(PI_CLAUDE_PROVIDER))
         : undefined)
     );
@@ -329,6 +341,7 @@ function providerModel(
       api: "anthropic-messages",
       baseUrl: messagesOrigin(baseUrl),
       compat: {
+        allowEmptySignature: !isClaude(vendorModelOf(descriptor)),
         ...(takesNamedLevels(descriptor, published) ? { forceAdaptiveThinking: true } : {}),
         ...requestTraitsOf(published),
         supportsLongCacheRetention: true,

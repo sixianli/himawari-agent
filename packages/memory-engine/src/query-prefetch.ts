@@ -211,6 +211,7 @@ interface SharedQuery {
   readonly vector: Promise<Float32Array>;
   readonly at: number;
   failed: boolean;
+  awaitsLeader: boolean;
 }
 
 export function sharedQueryEmbedders(
@@ -224,11 +225,19 @@ export function sharedQueryEmbedders(
     for (const [text, entry] of recent)
       if (entry.at < oldest || recent.size > Math.max(0, entries)) recent.delete(text);
   };
-  const embed = (text: string, reuseFailure: boolean) => {
+  const embed = (text: string, by: "leader" | "follower") => {
     forget();
     const known = recent.get(text);
-    if (known && (reuseFailure || !known.failed)) return known.vector;
-    const entry: SharedQuery = { vector: inner.embedQuery(text), at: options.now(), failed: false };
+    if (known && (by === "follower" || known.awaitsLeader || !known.failed)) {
+      if (by === "leader") known.awaitsLeader = false;
+      return known.vector;
+    }
+    const entry: SharedQuery = {
+      vector: inner.embedQuery(text),
+      at: options.now(),
+      failed: false,
+      awaitsLeader: by === "follower",
+    };
     recent.set(text, entry);
     entry.vector.catch(() => {
       entry.failed = true;
@@ -236,15 +245,15 @@ export function sharedQueryEmbedders(
     forget();
     return entry.vector;
   };
-  const view = (reuseFailure: boolean): Embedder => ({
+  const view = (by: "leader" | "follower"): Embedder => ({
     get model() {
       return inner.model;
     },
     get dimensions() {
       return inner.dimensions;
     },
-    embedQuery: (text) => embed(text, reuseFailure),
+    embedQuery: (text) => embed(text, by),
     embedDocument: (text) => inner.embedDocument(text),
   });
-  return Object.freeze({ leader: view(false), follower: view(true) });
+  return Object.freeze({ leader: view("leader"), follower: view("follower") });
 }

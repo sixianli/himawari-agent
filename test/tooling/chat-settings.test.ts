@@ -129,12 +129,12 @@ describe("[ADR 0315] 聊天里改设置的设置目录", () => {
       "CHAT_SETTING_READ_INVALID memory.settings.set memory.settings.set",
     ]);
     const noReadPayload = CHAT_SETTINGS_TABLE.map((row) =>
-      row.type === "grant.revoke" && row.kind === "setting"
+      row.type === "sensitive.interceptions.clear" && row.kind === "setting"
         ? { type: row.type, kind: row.kind, name: row.name, read: row.read, tier: row.tier }
         : row,
     );
     expect(registrationGaps(chatSettingsCommands(), noReadPayload)).toEqual([
-      "CHAT_SETTING_READ_PAYLOAD_INVALID grant.revoke grant.list",
+      "CHAT_SETTING_READ_PAYLOAD_INVALID sensitive.interceptions.clear sensitive.interceptions.read",
     ]);
   });
 
@@ -203,6 +203,16 @@ describe("[ADR 0315] 聊天里改设置的设置目录", () => {
     };
     expect(quiet && chatSettingTier(quiet, { ...hours, enabled: true })).toBe(1);
     expect(quiet && chatSettingTier(quiet, { ...hours, enabled: false })).toBe(2);
+  });
+
+  it("[ADR 0370] 从聊天里把一样能力改成先问我、不许是第 1 档，改成直接做是第 3 档，要同意卡", () => {
+    const ability = findChatSetting("device.ability.set");
+    const abilityId = "dev_AAAAAAAAAAAAAAAAAAAAAA:calendar.create";
+    const tier = (choice: string) =>
+      ability && chatSettingTier(ability, { abilityId, choice } as never);
+    expect(tier("ask")).toBe(1);
+    expect(tier("never")).toBe(1);
+    expect(tier("do")).toBe(3);
   });
 
   it("手机上不要面容的“自己这边的改动”，从聊天里改仍按设置目录自己的档位，不降成第 1 档", () => {

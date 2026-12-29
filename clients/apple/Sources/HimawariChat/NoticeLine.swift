@@ -26,6 +26,15 @@ struct NoticeLine: View {
     }
 }
 
+struct MovedToMainLine: View {
+    @Environment(\.chatOpensMain) private var open
+
+    var body: some View {
+        NoticeLine(text: L.text("chat.moved.to.main"), open: open)
+            .accessibilityIdentifier("chat.moved.to.main")
+    }
+}
+
 struct SkillNoticeLine: View {
     let notice: SkillNotice
     @Environment(\.chatOpensSkill) private var open

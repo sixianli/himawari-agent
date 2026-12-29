@@ -12,7 +12,6 @@ describe("read-only tool offer", () => {
       (row) => ({
         name: row.tool,
         capabilityRef: row.capabilityRef ?? row.tool,
-        capabilityHandleRef: null,
         description: "x",
         parameters: {},
       }),
@@ -40,6 +39,7 @@ describe("read-only tool offer", () => {
       "plan_item_get",
       "plan_item_list",
       "reminder_list",
+      "reply_skip",
       "result_board_read",
       "settings_list",
       "skill",

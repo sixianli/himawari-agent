@@ -1,5 +1,6 @@
 import { fixedPrompt, slot, templatePrompt, text } from "./entry.js";
 
+const REVIEWS = "apps/agent-service/src/production-reviews.ts";
 const OWED = "apps/agent-service/src/production-owed.ts";
 const RUNTIME_TOOLS = "apps/agent-service/src/production-runtime-tools.ts";
 
@@ -38,7 +39,7 @@ export const TOOL_OWED_REVIEW_DONE = fixedPrompt({
   usedBy: [OWED],
   layer: "tools",
   output: "free-text",
-  text: "交代这一遍漏记的欠着的事看完了。只在系统让你回头看有没有漏记时用；平时记一件只用 owed_record。先把漏的一件件用 owed_record 记成功，再交这个：recorded 填这一轮里 owed_record 真的记下的每一件的编号（它返回的 recorded），already 填你查到了、但系统里早就记着或已经了结、所以这次没再记的每一件的编号，照抄系统给你的清单；都是一件没有就填空数组。你觉得以前记过、清单里却找不到编号的，就是没记成，先补记再交。note 写你用哪几种说法查过、查到了却没记的各是为什么。系统会核对 recorded 里的都是这一轮记下的、already 里的都真的存着，对不上就不收；没收下，这一遍就不算看过，以后还要重来。",
+  text: "交代这一遍漏记的欠着的事看完了。只在系统让你回头看有没有漏记时用；平时记一件只用 owed_record。先把漏的一件件用 owed_record 记成功，再交这个：recorded 填这一轮里 owed_record 真的记下的每一件的编号（它返回的 recorded），already 填你查到了、但系统里早就记着或已经了结、所以这次没再记的每一件的编号，照抄系统给你的清单；都是一件没有就填空数组。kept 逐件交代系统这次附上原话要你核的那几件里真该接着欠的：item 填编号，why 写用户哪句原话是要你去办、你还差什么；不该欠的先用 owed_update 收起，就不用填；没有要核的填空数组。你觉得以前记过、清单里却找不到编号的，就是没记成，先补记再交。note 写你用哪几种说法查过、查到了却没记的各是为什么。系统会核对 recorded 里的都是这一轮记下的、already 里的都真的存着、要核的每一件不是收起了就是在 kept 里，对不上就不收；没收下，这一遍就不算看过，以后还要重来。",
 });
 
 export const TOOL_OWED_OPTION = fixedPrompt({
@@ -56,7 +57,7 @@ export const TOOL_RESULT_OWED_REJECTED = fixedPrompt({
   usedBy: [RUNTIME_TOOLS],
   layer: "tools",
   output: "free-text",
-  text: "没有记下：参数不对、编号不存在，引用的消息不是用户发的，缺了该写的原因、该引用的用户消息，closest 里有 ability_list 清单上没有的编号，或者 owed_review_done 里有这一轮没真的记下的编号、系统里查不到的编号，系统这一轮并没有让你回头看。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。",
+  text: "没有记下：参数不对、编号不存在，引用的消息不是用户发的，缺了该写的原因、该引用的用户消息，closest 里有 ability_list 清单上没有的编号，或者 owed_review_done 里有这一轮没真的记下的编号、系统里查不到的编号，要你照原话核的事有没收起、也没在 kept 里交代的，系统这一轮并没有让你回头看。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。",
 });
 
 export const TOOL_RESULT_OWED_NOT_OFFERED = fixedPrompt({
@@ -65,7 +66,7 @@ export const TOOL_RESULT_OWED_NOT_OFFERED = fixedPrompt({
   usedBy: [RUNTIME_TOOLS],
   layer: "tools",
   output: "free-text",
-  text: "没有发出：这次是因为多了新本事叫醒你的，只有要问用户某件欠着的事还要不要时才开口。先用 reply_options_create 给每件能办的事做一个选项，在选项的 owed 里写明是哪件、靠哪样本事，成功后再发这条消息；没有真能办的就不发。",
+  text: "没有发出：这次是因为多了新本事叫醒你的，只有要问用户某件欠着的事还要不要时才开口。先用 reply_options_create 给能办的事各做一个选项（一次最多 3 件，其余下次再问），在选项的 owed 里写明是哪件、靠哪样本事，成功后再发这条消息；没有真能办的就不发。",
 });
 
 export const OWED_BOARD_HEADER = fixedPrompt({
@@ -194,7 +195,7 @@ export const OWED_ABILITY_EVENT = templatePrompt({
     text("\n欠着的事：\n"),
     slot("things"),
     text(
-      "\n逐件想：靠新多出来的这几样，现在真的能办成了吗？和哪件都不相干就不出声，最后写一句为什么。看着能办的，先用工具确认真的通了（应用连上了、读得到要的内容、有权限），没真通就别开口，这件接着欠着。真能办的合成一条消息问用户：先用 reply_options_create 给每件做一个选项，选项写要做的事，owed 填这件的编号和靠哪样本事；再用 user_notify 说清用户什么时候要过什么、现在靠什么能办。先把不用用户点头的准备做好再问。早就过时的不来问，用 owed_update 标 outdated 并写明原因。用户点了要，花钱、发给别人（包括打电话问店家）、删外面的东西也照常先走批准。",
+      "\n逐件想：靠新多出来的这几样，现在真的能办成了吗？和哪件都不相干就不出声，最后写一句为什么。看着能办的，先用工具确认真的通了（应用连上了、读得到要的内容、有权限），没真通就别开口，这件接着欠着。真能办的合成一条消息问用户：先用 reply_options_create 给每件做一个选项，一次最多问 3 件，超过就先问最要紧的，其余接着欠、下次再问；选项写要做的事，owed 填这件的编号和靠哪样本事；再用 user_notify 说清用户什么时候要过什么、现在靠什么能办。先把不用用户点头的准备做好再问。早就过时的不来问，用 owed_update 标 outdated 并写明原因。用户点了要，花钱、发给别人（包括打电话问店家）、删外面的东西也照常先走批准。",
     ),
   ],
 });
@@ -209,6 +210,7 @@ export const OWED_REVIEW = templatePrompt({
     text("\n顺带看欠着的事。"),
     slot("missed"),
     slot("closed"),
+    slot("recheck"),
     text(
       "漏记的都记成功、或者确实没有漏的，就用 owed_review_done 交代结果；只在最后的话里写“补记了”不算，系统里什么也不会有。",
     ),
@@ -227,6 +229,59 @@ export const OWED_REVIEW_CLOSED = templatePrompt({
   layer: "last-user-message",
   output: "free-text",
   segments: [text("\n这几件已经了结，别再记一遍：\n"), slot("things"), text("\n")],
+});
+
+export const OWED_REVIEW_RECHECK = templatePrompt({
+  id: "inbox.review-due.owed.recheck",
+  purpose: "记下以后还没照用户原话核过的那几件，连原话一起列出来，要求逐件核、逐件交代",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text(
+      "\n下面这几件记下以后还没有照用户的原话核过。“你记的”是你自己写的，可能当时就写错了，只有原话算数：\n",
+    ),
+    slot("things"),
+    text(
+      "\n一件件核：从原话看，真是用户要你去办、你差一样本事才没办成的吗？说话人写“用户点了你给的选项”的，那行字是你写的，里面的“我”是你、“发我”是发给你，多半是用户答应自己去做；拿不准就用 conversation_search 找那天前后的话看。用户自己去做的、当初就不该记的、现在能办了的、日子过了的，用 owed_update 标 outdated 并写明原因；光是“这样本事还没有”不算该欠的理由。真该接着欠的，在 owed_review_done 的 kept 里逐件写明凭哪句原话。漏一件系统就不收。\n",
+    ),
+  ],
+});
+
+export const OWED_RECHECK_LINE = templatePrompt({
+  id: "owed.recheck.line",
+  purpose: "照原话核欠着的事时的一件：编号、Himawari 当时怎么记的、用户的原话",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("- "),
+    slot("item"),
+    text("：你记的：“"),
+    slot("what"),
+    text("”，差：“"),
+    slot("missing"),
+    text("”；原话："),
+    slot("said"),
+  ],
+});
+
+export const OWED_RECHECK_WORDS = templatePrompt({
+  id: "owed.recheck.words",
+  purpose: "照原话核欠着的事时的一句原话：哪天、谁写的字、写了什么",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [slot("day"), text(" "), slot("speaker"), text("：“"), slot("text"), text("”")],
+});
+
+export const OWED_RECHECK_NO_WORDS = fixedPrompt({
+  id: "owed.recheck.no-words",
+  purpose: "照原话核欠着的事时，原话已经被用户删掉的说法",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "用户已经把那几句删了",
 });
 
 export const OWED_REVIEW_MISSED = templatePrompt({
@@ -251,7 +306,7 @@ export const OWED_REVIEW_BACKFILL = fixedPrompt({
   usedBy: [OWED],
   layer: "last-user-message",
   output: "free-text",
-  text: `以前的对话还没有好好过过一遍：先用 ability_list 看你此刻真有的本事，再用 conversation_search 换几种说法查（五六种就够；换了说法翻出来的还是那几段，就不再查），找出用户要你办、你因为少一样本事没办成的事。旧对话里的“办不到”只说明当时，现在办不办得到只看清单；仍然没有这样本事、今天补办用户还用得上的，用 owed_record 补上，现在已经能办的、过时的不补。【欠着的事】里已经列着的也这样核一遍：现在其实能办了、日子过了、当初就不该记的，用 owed_update 标 outdated 并写明原因。${OWED_REVIEW_TRUTH}owner_messages 填查到的那几行用户消息的 message。`,
+  text: `以前的对话还没有好好过过一遍：先用 ability_list 看你此刻真有的本事，再用 conversation_search 换几种说法查（五六种就够；换了说法翻出来的还是那几段，就不再查），找出用户要你办、你因为少一样本事没办成的事。旧对话里的“办不到”只说明当时，现在办不办得到只看清单；仍然没有这样本事、今天补办用户还用得上的，用 owed_record 补上，现在已经能办的、过时的不补。${OWED_REVIEW_TRUTH}owner_messages 填查到的那几行用户消息的 message。`,
 });
 
 export const OWED_LOOKBACK_EVENT = templatePrompt({
@@ -264,6 +319,7 @@ export const OWED_LOOKBACK_EVENT = templatePrompt({
     text("这次只做一件事：补上以前漏记的欠着的事。"),
     slot("backfill"),
     slot("closed"),
+    slot("recheck"),
     text(
       "一件件记成功以后，用 owed_review_done 交代结果；只在最后的话里写“补记了”不算，系统里什么也不会有。这次不用告诉用户，用户在欠着的事里看得到。",
     ),
@@ -290,8 +346,8 @@ export const OWED_REVIEW_UNSETTLED = templatePrompt({
 
 export const OWED_REVIEW_UNSETTLED_NONE = fixedPrompt({
   id: "owed.review.unsettled.none",
-  purpose: "上面那句里，这一轮一个工具都没做成时填的说法",
-  usedBy: [OWED],
+  purpose: "回顾结束前核对时，这一轮一个工具都没做成时填的说法",
+  usedBy: [REVIEWS],
   layer: "last-user-message",
   output: "free-text",
   text: "一步也没有",

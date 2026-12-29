@@ -1,5 +1,13 @@
 import { createIdempotencyKey, highestClassification } from "@himawari-agent/domain";
-import { CHAT_OWNER_SPOKEN_TURN, CHAT_ROUND_TRIED_AGAIN } from "@himawari-agent/prompt-catalog";
+import {
+  CHAT_CALL_TALK_NOTE,
+  CHAT_OWNER_CALL_TURN,
+  CHAT_OWNER_SPOKEN_TURN,
+  CHAT_ROUND_TRIED_AGAIN,
+  OWNER_WORDS_MOVED_HERE,
+  OWNER_WORDS_ON_THEIR_OWN,
+  renderPrompt,
+} from "@himawari-agent/prompt-catalog";
 import type {
   AuthorityFence,
   ClockPort,
@@ -20,6 +28,12 @@ import {
   PORT_ERROR_CODES,
 } from "../ports/index.js";
 import { runArtifactKey } from "../ports/run-artifact-registry.js";
+import {
+  type CallOwnerNotes,
+  type CallSpeechReader,
+  type CallTalk,
+  readOwnerMessageCallParts,
+} from "./call-speech.js";
 import type { ExecuteCoordinatedRunInput, RunCoordinatorCommands } from "./run-coordinator.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 
@@ -32,8 +46,8 @@ export interface RunExecutionPolicy {
   readonly answerLocalePolicy?: ExecuteCoordinatedRunInput["context"]["answerLocalePolicy"];
   readonly capabilities: ExecuteCoordinatedRunInput["context"]["capabilities"];
   readonly runtimeEnvironmentRef?: string;
-  readonly capabilityHandleRefs: readonly string[];
   readonly memoryLimit: number;
+  readonly ownThreadOnly?: true;
 }
 
 interface FrozenRunInput {
@@ -56,20 +70,62 @@ export function tappedOption(messageId: string): boolean {
   return messageId.startsWith(OPTION_CHOICE_MESSAGE_PREFIX);
 }
 
-export function ownerMessagesPrompt(
-  messages: readonly {
-    readonly id: string;
-    readonly text: string;
-    readonly viaPhoneVoice?: boolean;
-    readonly chatApp?: string;
-    readonly viaTalk?: boolean;
-  }[],
-): string {
-  const blocks = messages.map(
-    ({ id, text, viaPhoneVoice, chatApp }) =>
-      `<owner-message id="${id}"${tappedOption(id) ? ' source="tapped-option"' : ""}${viaPhoneVoice ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}` : ""}${chatApp ? ` source="chat-app" app="${chatApp}"` : ""}>\n${text.replaceAll("</owner-message>", "‹/owner-message›")}\n</owner-message>`,
-  );
-  if (messages.some(({ viaTalk }) => viaTalk)) blocks.push(CHAT_OWNER_SPOKEN_TURN.text);
+export const VOICE_CALL_SOURCE_ATTRIBUTE = 'source="voice-call"';
+
+export interface OwnerMessagePart {
+  readonly id: string;
+  readonly text: string;
+  readonly viaPhoneVoice?: boolean;
+  readonly chatApp?: string;
+  readonly viaTalk?: boolean;
+  readonly viaCall?: boolean;
+  readonly notes?: CallOwnerNotes | null;
+  readonly talkBefore?: readonly CallTalk[];
+}
+
+function enclosed(tag: string, attributes: string, text: string): string {
+  return `<${tag}${attributes}>\n${text.replaceAll(`</${tag}>`, `‹/${tag}›`)}\n</${tag}>`;
+}
+
+function ownerMessageBlocks(message: OwnerMessagePart): string[] {
+  const { id, text, viaPhoneVoice, chatApp, viaCall, notes, talkBefore } = message;
+  const source = tappedOption(id)
+    ? ' source="tapped-option"'
+    : viaCall
+      ? ` ${VOICE_CALL_SOURCE_ATTRIBUTE}`
+      : viaPhoneVoice
+        ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}`
+        : chatApp
+          ? ` source="chat-app" app="${chatApp}"`
+          : "";
+  return [
+    ...(talkBefore?.length
+      ? [
+          enclosed(
+            "voice-chat",
+            "",
+            [
+              CHAT_CALL_TALK_NOTE.text,
+              ...talkBefore.map(
+                (line) =>
+                  `${line.role === "owner" ? "用户" : "你"}：${line.text.replace(/\s+/gu, " ").trim()}`,
+              ),
+            ].join("\n"),
+          ),
+        ]
+      : []),
+    enclosed("owner-message", ` id="${id}"${source}`, text),
+    ...(notes?.alsoHeard ?? []).map((heard) => enclosed("also-heard", ` of="${id}"`, heard)),
+    ...(notes?.frontClaimed
+      ? [enclosed("said-in-call", ` after="${id}"`, notes.frontClaimed)]
+      : []),
+  ];
+}
+
+export function ownerMessagesPrompt(messages: readonly OwnerMessagePart[]): string {
+  const blocks = messages.flatMap(ownerMessageBlocks);
+  if (messages.some(({ viaCall }) => viaCall)) blocks.push(CHAT_OWNER_CALL_TURN.text);
+  else if (messages.some(({ viaTalk }) => viaTalk)) blocks.push(CHAT_OWNER_SPOKEN_TURN.text);
   return blocks.join("\n\n");
 }
 
@@ -100,7 +156,7 @@ export interface RunExecutionInputServiceOptions {
   readonly artifacts: RunPayloadArtifactPort;
   readonly payloads: Pick<PayloadStorePort, "get"> & Partial<Pick<PayloadStorePort, "put">>;
   readonly protector: PayloadProtectorPort;
-  readonly folds?: Pick<ThreadRepositoryPort, "readFoldedOwnerMessages">;
+  readonly folds?: Pick<ThreadRepositoryPort, "readFoldedOwnerMessages"> & CallSpeechReader;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly dispatch: Pick<RunDispatchPort, "assertHeld">;
@@ -121,9 +177,6 @@ function assertPolicy(policy: RunExecutionPolicy): void {
     !Number.isSafeInteger(policy.memoryLimit) ||
     policy.memoryLimit < 1 ||
     policy.memoryLimit > 1000 ||
-    !Array.isArray(policy.capabilityHandleRefs) ||
-    policy.capabilityHandleRefs.some((ref) => typeof ref !== "string" || !ref) ||
-    new Set(policy.capabilityHandleRefs).size !== policy.capabilityHandleRefs.length ||
     !Array.isArray(policy.policies) ||
     !Array.isArray(policy.capabilities) ||
     (policy.runtimeEnvironmentRef !== undefined &&
@@ -230,6 +283,7 @@ export class RunExecutionInputService {
           : { memoryQueryText: frozen.memoryQueryText }),
         memoryQueryTerms: [],
         memoryLimit: policy.memoryLimit,
+        ...(policy.ownThreadOnly ? { ownThreadOnly: true as const } : {}),
         capabilities: policy.capabilities,
         ...(policy.runtimeEnvironmentRef
           ? { runtimeEnvironmentRef: policy.runtimeEnvironmentRef }
@@ -245,14 +299,10 @@ export class RunExecutionInputService {
         modelRef: policy.modelRef,
         ...(policy.thinkingLevel ? { thinkingLevel: policy.thinkingLevel } : {}),
         systemInstructionRef: policy.systemInstructionRef,
-        capabilityHandleRefs: policy.capabilityHandleRefs,
         budget: {},
         correlationId,
         dataClassification,
       },
-      workers: [],
-      delegableCapabilityHandleRefs: policy.capabilityHandleRefs,
-      delegableContextRefs: [],
       commands,
     };
   }
@@ -315,6 +365,15 @@ export class RunExecutionInputService {
     return this.#freeze(source);
   }
 
+  async #whyAgain(
+    { moved }: NonNullable<RunExecutionSource["retryOf"]>,
+    read: (ref: string) => Promise<string>,
+  ): Promise<string> {
+    if (!moved) return CHAT_ROUND_TRIED_AGAIN.text;
+    if (moved.to === "own" || moved.askedRef === null) return OWNER_WORDS_ON_THEIR_OWN.text;
+    return renderPrompt(OWNER_WORDS_MOVED_HERE, { asked: await read(moved.askedRef) });
+  }
+
   async #foldedMessages(source: RunExecutionSource): Promise<
     | {
         readonly prompt: NonNullable<FrozenRunInput["foldedPrompt"]>;
@@ -330,15 +389,6 @@ export class RunExecutionInputService {
       agentId: source.agentId,
       runId: source.runId,
     });
-    if (
-      folded.length === 0 &&
-      !source.viaPhoneVoice &&
-      !source.viaTalk &&
-      !source.chatApp &&
-      !source.retryOf &&
-      !tappedOption(source.sourceId)
-    )
-      return undefined;
     const read = async (ref: string) => {
       const payload = await payloads.get(ref as never);
       if (!payload) invalid("Folded owner message is unavailable");
@@ -346,13 +396,34 @@ export class RunExecutionInputService {
         await protector.unprotect({ ownerId: source.ownerId, agentId: source.agentId, payload }),
       );
     };
-    const parts = [
+    const askedId = source.retryOf?.messageId ?? source.sourceId;
+    const calls = await readOwnerMessageCallParts({
+      reader: folds,
+      ownerId: source.ownerId,
+      agentId: source.agentId,
+      messageIds: [askedId, ...folded.map(({ messageId }) => messageId)],
+      readText: read,
+    });
+    if (
+      folded.length === 0 &&
+      calls.size === 0 &&
+      !source.viaPhoneVoice &&
+      !source.viaTalk &&
+      !source.viaCall &&
+      !source.chatApp &&
+      !source.retryOf &&
+      !tappedOption(source.sourceId)
+    )
+      return undefined;
+    const parts: OwnerMessagePart[] = [
       {
-        id: source.retryOf?.messageId ?? source.sourceId,
+        id: askedId,
         text: await read(source.payloadRef),
         viaPhoneVoice: source.viaPhoneVoice === true,
         ...(source.chatApp ? { chatApp: source.chatApp } : {}),
         viaTalk: source.viaTalk === true,
+        viaCall: source.viaCall === true,
+        ...calls.get(askedId),
       },
     ];
     for (const message of folded)
@@ -362,15 +433,17 @@ export class RunExecutionInputService {
         viaPhoneVoice: message.viaPhoneVoice === true,
         ...(message.chatApp ? { chatApp: message.chatApp } : {}),
         viaTalk: message.viaTalk === true,
+        viaCall: message.viaCall === true,
+        ...calls.get(message.messageId),
       });
     const text = [
       ownerMessagesPrompt(parts),
-      ...(source.retryOf ? [CHAT_ROUND_TRIED_AGAIN.text] : []),
+      ...(source.retryOf ? [await this.#whyAgain(source.retryOf, read)] : []),
     ].join("\n\n");
-    const dataClassification = highestClassification(
-      source.dataClassification,
-      folded.map(({ dataClassification }) => dataClassification),
-    );
+    const dataClassification = highestClassification(source.dataClassification, [
+      ...folded.map(({ dataClassification }) => dataClassification),
+      ...[...calls.values()].flatMap(({ classifications }) => classifications),
+    ]);
     const ref = `fold-prompt:${source.runId}`;
     if (!(await payloads.get(ref as never)))
       await payloads.put(

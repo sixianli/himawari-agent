@@ -132,7 +132,7 @@ struct HeldFileChangePage: View {
             case .unavailable: unavailable(change, title: M.diffUnavailable)
             }
         } else if failed {
-            ContentUnavailableView(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
+            UnavailableState(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
                 .frame(maxHeight: .infinity)
         } else {
             ProgressView()
@@ -150,7 +150,7 @@ struct HeldFileChangePage: View {
 
     private func unavailable(_ change: HeldFileChange, title: String) -> some View {
         VStack(spacing: 16) {
-            ContentUnavailableView(title, systemImage: "doc.text.magnifyingglass")
+            UnavailableState(title, systemImage: "doc.text.magnifyingglass")
             if let current = change.current, current.canOpen {
                 Button(M.heldOpenCurrent) {
                     Task { opening = try? await store.openCopy(current) }

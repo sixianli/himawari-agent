@@ -1,3 +1,4 @@
+import path from "node:path";
 import {
   type CapabilityAuthorizationFacts,
   type DataClassification,
@@ -13,6 +14,7 @@ import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import {
   OWNER_TELL_CAPABILITY_REF,
+  REPLY_SKIP_CAPABILITY_REF,
   RUNTIME_CONTEXT_EXECUTOR,
   TOOL_RESULT_RECALL_CAPABILITY_REF,
   TOOL_SEARCH_CAPABILITY_REF,
@@ -29,6 +31,7 @@ import { MEMORY_OPEN_CAPABILITY_REF } from "./production-memory-open.js";
 import { MEMORY_RECALL_CAPABILITY_REF } from "./production-memory-recall.js";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_IMPORT_CAPABILITY_REF,
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
@@ -64,6 +67,8 @@ import {
 } from "./production-settings-tools.js";
 import { SKILL_WRITE_CAPABILITY_REF } from "./production-skill-writer.js";
 import { SKILL_CAPABILITY_REF } from "./production-skills.js";
+import { SOUL_PROPOSE_CAPABILITY_REF } from "./production-soul-proposals.js";
+import { SOUL_UPDATE_CAPABILITY_REF } from "./production-soul-writer.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
 import { TELL_OWNER_CAPABILITY_REF } from "./production-tell-owner.js";
 import { THREAD_TASK_CAPABILITY_PREFIX } from "./production-thread-tasks.js";
@@ -128,6 +133,74 @@ function detail(wording: Wording, field?: string): ToolActionRow["detail"] {
     return value.length === 0 ? wording[locale] : `${wording[locale]}: ${value}`;
   };
 }
+
+const MAIL_WORDING: Wording = { zh: "发邮件", en: "Send an email", ja: "メールを送る" };
+
+const MAIL_TO: Readonly<Record<ToolActionLocale, (names: string) => string>> = {
+  zh: (names) => `发邮件给 ${names}`,
+  en: (names) => `${MAIL_WORDING.en} to ${names}`,
+  ja: (names) => `${names} に${MAIL_WORDING.ja}`,
+};
+
+const mailDetail: ToolActionRow["detail"] = (input, locale) => {
+  const to = clip(
+    (Array.isArray(input["to"]) ? input["to"] : [])
+      .filter((address) => typeof address === "string")
+      .join(", "),
+  );
+  return detail({ ...MAIL_WORDING, ...(to ? { [locale]: MAIL_TO[locale](to) } : {}) }, "subject")(
+    input,
+    locale,
+  );
+};
+
+const REMINDER_DUE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?$/u;
+
+const ZONES: ReadonlySet<string> = new Set(Intl.supportedValuesOf("timeZone"));
+
+const REMINDER_WORDING = {
+  create: { zh: "建提醒", en: "Set reminder", ja: "リマインダーを作成" },
+  date: {
+    zh: (month: number, day: number) => `${month}月${day}日`,
+    en: (month: number, day: number) => `${month}/${day}`,
+    ja: (month: number, day: number) => `${month}月${day}日`,
+  },
+  before: {
+    zh: (minutes: number) => `提前 ${minutes} 分钟`,
+    en: (minutes: number) => `${minutes} min early`,
+    ja: (minutes: number) => `${minutes}分前`,
+  },
+  yearly: { zh: "每年", en: "every year", ja: "毎年" },
+} as const;
+
+function zoneName(value: unknown, locale: ToolActionLocale): string {
+  if (typeof value !== "string" || !ZONES.has(value)) return "";
+  const parts = new Intl.DateTimeFormat(locale, {
+    timeZone: value,
+    timeZoneName: "longGeneric",
+  }).formatToParts(0);
+  return parts.find(({ type }) => type === "timeZoneName")?.value ?? "";
+}
+
+const reminderDetail: ToolActionRow["detail"] = (input, locale) => {
+  const due = REMINDER_DUE.exec(typeof input["due"] === "string" ? input["due"].trim() : "");
+  const before = input["remindBefore"];
+  const zone = zoneName(input["timeZone"], locale);
+  const when = due
+    ? [
+        ...(input["repeat"] === "yearly" ? [REMINDER_WORDING.yearly[locale]] : []),
+        REMINDER_WORDING.date[locale](Number(due[2]), Number(due[3])),
+        ...(zone ? [zone] : []),
+        ...(due[4] ? [due[4]] : []),
+        ...(typeof before === "number" && before > 0
+          ? [REMINDER_WORDING.before[locale](before)]
+          : []),
+      ].join(" ")
+    : "";
+  const what = clip(input["text"]);
+  const heading = [REMINDER_WORDING.create[locale], when].filter(Boolean).join(" ");
+  return what.length === 0 ? heading : `${heading}: ${what}`;
+};
 
 const READ_DEFAULTS = {
   actionKind: "READ",
@@ -426,7 +499,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     authorization: "owner_scope",
     executor: "owner_scoped",
     deduplication: "run_and_tool_call",
-    detail: detail({ zh: "发邮件", en: "Send an email", ja: "メールを送る" }, "subject"),
+    detail: mailDetail,
   },
   {
     tool: "phone_call_place",
@@ -491,6 +564,32 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     targetType: "owner-skill",
     standingRuleChange: false,
     detail: skillWriteDetail,
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "soul_update",
+    undo: "program",
+    himawariSideOnly: true,
+    capabilityRef: SOUL_UPDATE_CAPABILITY_REF,
+    operation: "update",
+    targetType: "owner-soul",
+    standingRuleChange: false,
+    detail: detail({ zh: "改 Soul", en: "Change the Soul", ja: "Soul を変更" }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "soul_propose",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: SOUL_PROPOSE_CAPABILITY_REF,
+    operation: "propose",
+    targetType: "owner-soul",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "提议改 Soul",
+      en: "Suggest a Soul change",
+      ja: "Soul の変更を提案",
+    }),
   },
   {
     ...READ_DEFAULTS,
@@ -1001,6 +1100,27 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   },
   {
     ...OWNER_WRITE_DEFAULTS,
+    tool: "memory_import",
+    undo: "program",
+    himawariSideOnly: true,
+    capabilityRef: MEMORY_IMPORT_CAPABILITY_REF,
+    operation: "import",
+    targetType: "owner-memory-write",
+    standingRuleChange: false,
+    detail: (input, locale) => {
+      const wording = {
+        zh: "把文件存成记忆",
+        en: "Save a file as memories",
+        ja: "ファイルを記憶に保存",
+      }[locale];
+      const file = clip(
+        typeof input["path"] === "string" ? path.posix.basename(input["path"]) : "",
+      );
+      return file.length === 0 ? wording : `${wording}: ${file}`;
+    },
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
     tool: "reminder_create",
     undo: "program",
     himawariSideOnly: true,
@@ -1008,7 +1128,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     operation: "set",
     targetType: "owner-reminder",
     standingRuleChange: false,
-    detail: detail({ zh: "建提醒", en: "Set reminder", ja: "リマインダーを作成" }, "text"),
+    detail: reminderDetail,
   },
   {
     ...READ_DEFAULTS,
@@ -1071,6 +1191,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       zh: "先告诉你已有的结果",
       en: "Tell you the results so far",
       ja: "ここまでの結果を伝える",
+    }),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "reply_skip",
+    family: "builtin",
+    capabilityRef: REPLY_SKIP_CAPABILITY_REF,
+    operation: "write",
+    targetType: "conversation-context",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: RUNTIME_CONTEXT_EXECUTOR,
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "这次没有要补充的",
+      en: "Nothing to add this time",
+      ja: "今回は付け加えることなし",
     }),
   },
   {
@@ -1388,13 +1525,9 @@ export function builtInCapabilityFacts(
   const row = registry.forCapability(capabilityRef);
   if (!row || (row.family !== "builtin" && row.authorization !== "owner_scope")) return undefined;
   return Object.freeze({
-    lifecycle: "active",
-    manifest: Object.freeze({
-      version: BUILT_IN_CAPABILITY_VERSION,
-      operations: Object.freeze([row.operation]),
-      health: Object.freeze({ status: "healthy", checkedAt: null }),
-      scopes: Object.freeze({ dataClassifications: ALL_CLASSIFICATIONS }),
-    }),
+    version: BUILT_IN_CAPABILITY_VERSION,
+    operations: Object.freeze([row.operation]),
+    dataClassifications: ALL_CLASSIFICATIONS,
   });
 }
 
@@ -1412,12 +1545,8 @@ export function configuredRouteCapabilityFacts(
   const found = routes.find((entry) => entry?.route.capabilityRef === capabilityRef);
   if (!found) return undefined;
   return Object.freeze({
-    lifecycle: "active",
-    manifest: Object.freeze({
-      version: found.route.capabilityVersion,
-      operations: Object.freeze([...found.operations]),
-      health: Object.freeze({ status: "healthy", checkedAt: null }),
-      scopes: Object.freeze({ dataClassifications: ALL_CLASSIFICATIONS }),
-    }),
+    version: found.route.capabilityVersion,
+    operations: Object.freeze([...found.operations]),
+    dataClassifications: ALL_CLASSIFICATIONS,
   });
 }

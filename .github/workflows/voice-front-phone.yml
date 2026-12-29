@@ -1,0 +1,133 @@
+name: Voice front phone words
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      what:
+        description: 听写，或者声纹认人
+        type: choice
+        options: [words, owner]
+        default: words
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: voice-front-phone-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
+jobs:
+  phone:
+    name: voice-front/phone
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.what != 'owner') || github.event.label.name == 'voice-front-phone' }}
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
+        timeout-minutes: 1
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/ci/pr-rerun-merge.mjs
+      - name: 只跑通话听写的测试
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: swift test --package-path clients/apple --filter VoiceCallTranscriptTests 2>&1 | grep -vE '^\[[0-9]+/' | tail -80
+      - name: 取最近一次全量通话的录音（合成语音，没有用户数据）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired | not) | select(.name | test("^voice-front-[0-9]+$")) | "\(.id) \(.name)"' > artifacts.txt
+          while read -r id name; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > talk.zip
+            if unzip -l talk.zip | grep -q 'calls/t30.wav'; then
+              echo "$name"
+              unzip -q talk.zip -d talk
+              exit 0
+            fi
+          done < artifacts.txt
+          echo "::error::没有全量通话的录音"
+          exit 1
+      - name: 用 App 里同一段听写代码听一遍
+        run: |
+          swiftc -swift-version 6 -parse-as-library -package-name himawari -O \
+            clients/apple/Sources/HimawariListenEngine/SpeechPipeline.swift \
+            scripts/voice-front/phone/PhoneWords.swift -o "$RUNNER_TEMP/phone-words"
+          "$RUNNER_TEMP/phone-words" "$RUNNER_TEMP/talk/calls" "$RUNNER_TEMP/phone.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: voice-front-phone
+          path: ${{ runner.temp }}/phone.json
+          if-no-files-found: error
+          retention-days: 30
+  sounds:
+    name: voice-front/sounds
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.what == 'owner' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: 取公开的普通话录音和风声、海浪声（没有用户数据）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          kept="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=voice-front-owner-sounds&per_page=20" --jq '[.artifacts[] | select(.expired | not) | .id][0] // empty')"
+          if [ -n "$kept" ] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$kept/zip" > kept.zip && unzip -q kept.zip; then
+            tar tf sounds.tar > /dev/null
+            exit 0
+          fi
+          fetch() { curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 102400 --speed-time 60 "$1" -o "$2"; }
+          for mirror in openslr.elda.org www.openslr.org; do
+            fetch "https://$mirror/resources/68/dev_set.tar.gz" speakers.tar.gz && break
+            echo "::warning::$mirror 取不到，换下一个"
+            rm -f speakers.tar.gz
+          done
+          mkdir -p sounds/noise
+          tar xzf speakers.tar.gz -C sounds
+          esc=https://raw.githubusercontent.com/karolpiczak/ESC-50/master
+          fetch "$esc/meta/esc50.csv" esc50.csv
+          for sound in wind sea_waves; do
+            awk -F, -v sound="$sound" '$4 == sound { print $1 }' esc50.csv | head -16 | while read -r file; do
+              fetch "$esc/audio/$file" "sounds/noise/$file"
+            done
+          done
+          test "$(find sounds/dev -name '*.wav' | wc -l)" -gt 11000
+          test "$(find sounds/noise -name '*.wav' | wc -l)" -eq 32
+          tar cf sounds.tar -C sounds dev noise
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: voice-front-owner-sounds
+          path: sounds.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  owner:
+    name: voice-front/owner
+    needs: sounds
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.what == 'owner' }}
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: voice-front-owner-sounds
+          path: ${{ runner.temp }}
+      - name: 摊开录音
+        run: tar xf "$RUNNER_TEMP/sounds.tar" -C "$RUNNER_TEMP"
+      - name: 用 App 里同一段认人代码过一遍
+        run: |
+          swift build --package-path clients/apple -c release --product himawari-listen-eval 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
+          tool="$(swift build --package-path clients/apple -c release --show-bin-path)/himawari-listen-eval"
+          "$tool" owner-gate --speakers "$RUNNER_TEMP/dev" --noise "$RUNNER_TEMP/noise" | tee -a "$GITHUB_STEP_SUMMARY"

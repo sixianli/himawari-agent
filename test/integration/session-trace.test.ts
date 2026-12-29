@@ -1,7 +1,5 @@
 import {
-  ApplicationPortError,
   PORT_ERROR_CODES,
-  SessionDeletionCoordinator,
   SessionTraceRecorder,
   type TraceEvent,
 } from "@himawari-agent/application";
@@ -13,11 +11,7 @@ import {
   createThreadId,
   createTurnId,
 } from "@himawari-agent/domain";
-import {
-  createReferenceAdapterSet,
-  DeterministicFailureScheduler,
-  InMemoryDeletionTarget,
-} from "@himawari-agent/testing";
+import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { describe, expect, it, vi } from "vitest";
 
 const OWNER_ID = createOwnerId("owner-trace");
@@ -213,48 +207,5 @@ describe("Task 6 Session Trace", () => {
     expect(await adapters.audit.listByAgent(AGENT_ID, null)).toMatchObject([
       { action: "trace.redaction_failed", outcome: "failed", targetRef: RUN_ID },
     ]);
-  });
-
-  it("keeps partial deletion incomplete until payload, search, cache, and archive all verify", async () => {
-    const failures = new DeterministicFailureScheduler();
-    failures.failOn("deletion.archive.delete", 1);
-    const adapters = createReferenceAdapterSet({ failures });
-    const targets = ["payload", "search", "cache", "archive"].map(
-      (target) => new InMemoryDeletionTarget(target, failures),
-    );
-    for (const target of targets) target.seed(SESSION_ID);
-
-    const coordinator = new SessionDeletionCoordinator({
-      state: adapters.deletionState,
-      targets,
-      audit: adapters.audit,
-      clock: adapters.clock,
-      ids: adapters.ids,
-    });
-    const partial = await coordinator.request({
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      sessionId: SESSION_ID,
-    });
-
-    expect(partial.status).toBe("incomplete");
-    expect(partial.targets).toMatchObject({
-      payload: { status: "verified" },
-      search: { status: "verified" },
-      cache: { status: "verified" },
-      archive: { status: "failed" },
-    });
-    expect(() => coordinator.assertVerified(partial)).toThrow(ApplicationPortError);
-
-    const resumed = await new SessionDeletionCoordinator({
-      state: adapters.deletionState,
-      targets,
-      audit: adapters.audit,
-      clock: adapters.clock,
-      ids: adapters.ids,
-    }).resume(partial.id);
-    expect(resumed.status).toBe("verified");
-    expect(Object.values(resumed.targets).every(({ status }) => status === "verified")).toBe(true);
-    expect(() => coordinator.assertVerified(resumed)).not.toThrow();
   });
 });

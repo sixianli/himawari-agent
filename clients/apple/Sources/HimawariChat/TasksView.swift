@@ -14,7 +14,7 @@ public struct TasksPage: View {
     public var body: some View {
         GroupedPage(L.text("tasks.title")) {
             if rounds.isEmpty {
-                ContentUnavailableView(L.text("tasks.empty"), systemImage: "list.bullet")
+                UnavailableState(L.text("tasks.empty"), systemImage: "list.bullet")
                     .listRowBackground(Color.clear)
             } else {
                 ForEach(days) { day in
@@ -142,11 +142,11 @@ public struct RoundPage: View {
                     runRows(run.runId)
                 } header: {
                     if run.kind == .owner {
-                        sectionTitle(L.text("tasks.round.steps"))
+                        sectionTitle(tally(run).after(L.text("tasks.round.steps")))
                     } else {
                         HStack(spacing: DesignTokens.Chat.backgroundRowLineGap) {
                             Icon(.arrowBackUp, size: DesignTokens.IconSize.chevron)
-                            sectionTitle(L.format("tasks.round.after", causes(run)))
+                            sectionTitle(tally(run).after(L.format("tasks.round.after", causes(run))))
                         }
                         .foregroundStyle(Color.hmMuted)
                         .accessibilityIdentifier("tasks.round.followUp")
@@ -170,7 +170,10 @@ public struct RoundPage: View {
             await load(runId)
             await loadTree()
         }
+        .readsStepResults(of: runs.map { StepResultRun(runId: $0.runId, threadId: threadId) }, from: store)
     }
+
+    private func tally(_ run: TaskTree.RoundRun) -> StepTally { StepTally(store.steps(ofRun: run.runId)) }
 
     @ViewBuilder
     private func runRows(_ id: String) -> some View {
@@ -246,12 +249,13 @@ struct StepTreeRowLink: View {
     var body: some View {
         switch row {
         case let .step(step, runId):
+            let result = store.stepResults[runId]?[step.id]
             NavigationLink {
-                StepPage(step: step, picture: picture(runId))
+                StepPage(step: step, result: result, writing: store.writingSteps[runId]?.contains(step.id) == true, picture: picture(runId))
             } label: {
-                StepRow(step: step, picture: picture(runId))
+                StepRow(step: step, result: result, picture: picture(runId))
             }
-            .accessibilityLabel(Text("\(step.said), \(StepLook.took(step))"))
+            .accessibilityLabel(Text("\(step.heading(result)), \(step.ending(result))"))
             .accessibilityIdentifier("tasks.step")
         case let .subthread(subthread, last):
             NavigationLink {

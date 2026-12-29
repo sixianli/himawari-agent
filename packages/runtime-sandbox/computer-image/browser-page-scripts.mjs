@@ -747,6 +747,23 @@ export function seenPart() {
   return { width, height, x: offsetLeft, y: offsetTop };
 }
 
+export function scrollsAlong(element) {
+  const root = document.scrollingElement ?? document.documentElement;
+  const along = { x: false, y: false };
+  for (
+    let at = element ?? root;
+    at;
+    at = at.assignedSlot ?? at.parentElement ?? at.getRootNode().host
+  ) {
+    const { overflowX, overflowY } = getComputedStyle(at);
+    const scrolls = (overflow) =>
+      at === root ? overflow !== "hidden" : overflow === "auto" || overflow === "scroll";
+    along.x ||= at.scrollWidth > at.clientWidth && scrolls(overflowX);
+    along.y ||= at.scrollHeight > at.clientHeight && scrolls(overflowY);
+  }
+  return along;
+}
+
 export function scrolledBy() {
   return { x: scrollX, y: scrollY };
 }
@@ -882,6 +899,25 @@ export function feltWithin(held, limitMs) {
   return new Promise((resolve) => {
     addEventListener("pointerdown", () => resolve(held.felt), { capture: true, once: true });
     setTimeout(() => resolve(held.felt), limitMs);
+  });
+}
+
+export function watchPointer(held) {
+  held.pointed = null;
+  if (held.watched) return;
+  held.watched = true;
+  const pointed = ({ clientX: x, clientY: y }) => {
+    held.pointed = { x, y };
+  };
+  addEventListener("pointermove", pointed, true);
+  held.undo.push(() => removeEventListener("pointermove", pointed, true));
+}
+
+export function pointedWithin(held, limitMs) {
+  if (held.pointed) return held.pointed;
+  return new Promise((resolve) => {
+    addEventListener("pointermove", () => resolve(held.pointed), { capture: true, once: true });
+    setTimeout(() => resolve(held.pointed), limitMs);
   });
 }
 

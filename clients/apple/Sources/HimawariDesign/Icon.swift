@@ -42,6 +42,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case compass
     case cloud
     case code
+    case cornerDownRight = "corner-down-right"
     case creditCard = "credit-card"
     case currentLocation = "current-location"
     case deviceLaptop = "device-laptop"
@@ -66,6 +67,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case fileSpreadsheet = "file-spreadsheet"
     case fileText = "file-text"
     case fingerprint
+    case flower
     case folder
     case folderSymlink = "folder-symlink"
     case gitPullRequest = "git-pull-request"
@@ -77,6 +79,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case infoCircle = "info-circle"
     case homeBolt = "home-bolt"
     case key
+    case keyboard
     case listCheck = "list-check"
     case lock
     case mail
@@ -102,6 +105,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case plus
     case point
     case qrcodeOff = "qrcode-off"
+    case receipt
     case refresh
     case scan
     case search
@@ -124,13 +128,14 @@ public enum IconName: String, CaseIterable, Sendable {
     case user
     case users
     case walk
+    case waveform
     case working
     case world
     case worldSearch = "world-search"
     case x
 
     public static let systemGlyphs: Set<IconName> = [
-        .arrowUp, .arrowUpRight, .chevronDown, .chevronLeft, .chevronRight, .playerPause, .playerStop, .point, .send, .stop, .working, .x,
+        .arrowUp, .arrowUpRight, .chevronDown, .chevronLeft, .chevronRight, .playerPause, .playerStop, .point, .send, .stop, .waveform, .working, .x,
     ]
 
     public static let tabler: Set<IconName> = Set(allCases).subtracting(systemGlyphs)
@@ -181,6 +186,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .compass: "location.north.line"
         case .cloud: "cloud"
         case .code: "chevron.left.forwardslash.chevron.right"
+        case .cornerDownRight: "arrow.turn.down.right"
         case .creditCard: "creditcard"
         case .currentLocation: "location"
         case .deviceLaptop: "laptopcomputer"
@@ -205,6 +211,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .fileSpreadsheet: "tablecells"
         case .fileText: "doc.text"
         case .fingerprint: "touchid"
+        case .flower: "camera.macro"
         case .folder: "folder"
         case .folderSymlink: "folder.badge.person.crop"
         case .gitPullRequest: "arrow.triangle.pull"
@@ -216,6 +223,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .infoCircle: "info.circle"
         case .homeBolt: "homekit"
         case .key: "key"
+        case .keyboard: "keyboard"
         case .listCheck: "checklist"
         case .lock: "lock"
         case .mail: "envelope"
@@ -241,6 +249,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .plus: "plus"
         case .point: "circle.fill"
         case .qrcodeOff: "qrcode"
+        case .receipt: "list.bullet.rectangle.portrait"
         case .refresh: "arrow.clockwise"
         case .scan: "viewfinder"
         case .search: "magnifyingglass"
@@ -263,6 +272,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .user: "person"
         case .users: "person.2"
         case .walk: "figure.walk"
+        case .waveform: "waveform"
         case .working: "ellipsis"
         case .world: "globe"
         case .worldSearch: "text.magnifyingglass"
@@ -372,6 +382,16 @@ struct ScaledSymbol: View {
             .font(.system(size: size * unit * Self.glyphShare, weight: weight))
             .symbolRenderingMode(.monochrome)
             .frame(width: size * unit, height: size * unit)
+    }
+}
+
+extension Label where Title == WholeTitle, Icon == Image {
+    public init(wholeTitle: String, systemImage: String) {
+        self.init {
+            WholeTitle(wholeTitle)
+        } icon: {
+            Image(systemName: systemImage)
+        }
     }
 }
 

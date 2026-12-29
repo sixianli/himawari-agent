@@ -21,12 +21,7 @@ import {
   InMemoryDevelopmentSecretSource,
   type TrustedModelAdmissionGate,
 } from "@himawari-agent/platform-node";
-import {
-  createReferenceAdapterSet,
-  ManualClock,
-  ScriptedWorkerRunPort,
-  testModelEgress,
-} from "@himawari-agent/testing";
+import { createReferenceAdapterSet, ManualClock, testModelEgress } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import type { MemoryWorkRequest } from "../../apps/agent-service/src/production-memory-background.ts";
@@ -158,14 +153,12 @@ describe("round titles of the main conversation", () => {
             throw new Error("No tools in this test");
           },
         },
-        workers: new ScriptedWorkerRunPort(),
         policy: async () => ({
           modelRef: model.descriptor.ref,
           systemInstructionRef: "round-titles-system",
           policyVersion: "round-titles-policy",
           policies: [],
           capabilities: [],
-          capabilityHandleRefs: [],
           memoryLimit: 5,
         }),
         clock,

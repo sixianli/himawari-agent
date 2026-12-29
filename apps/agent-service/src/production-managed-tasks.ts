@@ -12,7 +12,6 @@ export const MANAGED_TASK_ACTIONS = ["status", "output", "cancel"] as const;
 export function managedTaskDescriptors(): RuntimeToolDescriptor[] {
   return MANAGED_TASK_ACTIONS.map((action) => ({
     capabilityRef: `execution.task.${action}`,
-    capabilityHandleRef: null,
     name: `background_task_${action}`,
     description:
       action === "status"

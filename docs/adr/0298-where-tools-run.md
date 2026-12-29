@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0025-pi-tools-and-managed-execution-lifecycles.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0026-job-scoped-network-egress.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0029-protected-native-runtime-history.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0030-durable-workspace-release-facts.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0031-isolated-tool-execution.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0032-original-directory-disk-and-sensitive-file-limits.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0033-process-sandbox-default-and-optional-containers.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0036-agent-worker-restart-as-a-pair.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0037-macos-bundled-bash.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0054-readonly-tools-in-host-and-reused-task-sandbox.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0055-bash-uses-system-commands-in-sandbox.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0069-trust-unprotected-runtime-like-claude-code.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0072-linux-pid-namespace-sweep-counts-as-release-confirmed.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0094-stop-job-host-supervision-after-final-result.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0116-reuse-host-file-check-by-file-state.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0156-srt-0-0-81-with-a-locked-seccomp-helper.md"
 superseded_by: ""
 date: "2026-11-26"
-covers: "packages/runtime-sandbox/src/user-computer/manager.ts, scripts/operations/computers/install-computers.sh, scripts/operations/computers/settings.json, apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/production-browser-tools.ts, packages/runtime-sandbox/computer-image/himawari-browser.mjs, packages/runtime-sandbox/computer-image/Dockerfile, apps/agent-service/src/capability-programs/container-pi-main.ts, apps/execution-worker/src/service-main.ts"
+covers: "packages/runtime-sandbox/src/user-computer/manager.ts, scripts/operations/computers/install-computers.sh, scripts/operations/computers/settings.json, apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/production-browser-tools.ts, packages/runtime-sandbox/computer-image/himawari-browser.mjs, packages/runtime-sandbox/computer-image/Dockerfile, apps/agent-service/src/capability-programs/container-pi-main.ts"
 verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 ---
 
@@ -71,7 +71,7 @@ Andy 2026-11-26 同意的方案是给每个用户一台用 gVisor 隔离的长�
 - 产出的文件：每一轮在自己的草稿层上跑（宿主机用 overlayfs 把主人家目录叠一层草稿再绑进这一轮的电脑，见 [ADR 0338](0338-himawari-asks-before-touching-your-files-it-was-not-asked-to.md)）。`write`、`edit`、`bash` 每跑完一次（成功失败都算），服务器把草稿收进真文件，同时拿到这一步新建、改了、删了哪些文件（工作目录里，跳过 `.git`、`node_modules` 等），逐个用 `cat` 读出来（单个最大 32MB），登记成这一轮的产物并存一份加密副本，删了的标成这一步删的，每个文件记一条“做过的事”，能一键撤回（`apps/agent-service/src/production-file-changes.ts` 的 `ProductionFileChanges`，收进和读写走 `production-computer-tools.ts` 的 `createProductionComputerFiles`，草稿层在 `packages/runtime-sandbox/src/user-computer/drafts.ts`）。同一路径内容没变不重复登记。每个产物版本由服务器自动挂在同一轮里、写完它以后第一句主人看得见的话下面（`thread.detail` 每条消息的 `files`，`apps/agent-service/src/production-message-files.ts`；这一轮说过的话按运行编号从库里读，和分页无关），写完以后这一轮没再说话就不在对话里挂，不依赖模型有没有提到文件名（事故 I-261216-dq00）；iPhone 在回答下面显示文件卡片，点开后网页文件在 App 里直接运行，其他文件用系统预览，都能分享。所有产物和上传的文件也都在“照片和文件”页，按文件名或文件里的文字都能搜到（`production-files-control.ts`，只扫文字类文件，上限 400 个、24MB）。
 - 一次调用发到电脑之后服务重启、没拿到结果的，下次报“结果未知”，不自动重做。`bash` 的工具说明换成电脑版（`tools.builtin.bash.computer`），写明家目录里的东西关机后还在、`apt` 装的关机就没了；按对话冻结的规则，只对新对话生效。
 - 生产安装：自动上线在服务读回就绪之后，以 root 运行 `scripts/operations/computers/install-computers.sh ensure --release <正在运行的版本>`（`scripts/delivery-mode/ci-deploy.sh`）。构建镜像后先在 runsc 里跑每个技能的 `selftest.sh`，跑不过报 `SKILL_SELFTEST_FAILED`。`install-computers.sh prepare` 只跑到用镜像试跑为止，不写配置、不动服务，可以手动用来在切换之前查装不上的问题（[ADR 0293](0293-how-production-deploys-work.md)）。它可以重复跑：缺 Docker 就装，装 `scripts/operations/computers/settings.json` 里锁定版本和校验值的 gVisor 并登记为 Docker 运行时，在本机构建电脑镜像、用镜像 ID 当摘要，写 `/etc/himawari-computers/config.json` 和 `himawari-computers.service`（用正在运行那一版里的 `host-main.js`），套接字归服务账号的组。所有数值都在 `settings.json` 里。出包时按实例文件 `configTargets.computers` 在生产配置里加上 `runPolicy.userComputers` 和 `runPolicy.browser`（`make-packet.py` 的 `run_policy_target()`），回滚还原原配置时一起去掉。这一步失败时主服务照常运行，上线结果记为失败（`CI_DEPLOY_REFUSED COMPUTERS_FAILED`）。
-- 退回上一版镜像：`install-computers.sh ensure` 换镜像时记下换之前在跑的那一个，清理旧镜像时留着它；`install-computers.sh go-back --release <正在运行的版本>` 把配置换回那个镜像并重启电脑服务，没有可退的报 `NOTHING_TO_GO_BACK_TO`。上线后浏览器走查变差时自动用它（[ADR 0293](0293-how-production-deploys-work.md)）。
+- 退回上一版镜像：`install-computers.sh ensure` 换镜像时记下换之前在跑的那一个，清理旧镜像时留着它（清理由 `prune-images.py` 做：从在用的、有标签的镜像往下数，数不到的无名镜像才删，问不出清单就什么都不删）；`install-computers.sh go-back --release <正在运行的版本>` 把配置换回那个镜像并重启电脑服务，没有可退的报 `NOTHING_TO_GO_BACK_TO`。上线后浏览器走查变差时自动用它（[ADR 0293](0293-how-production-deploys-work.md)）。
 
 <a id="browser"></a>
 
@@ -92,7 +92,7 @@ Andy 2026-11-26 同意的方案是给每个用户一台用 gVisor 隔离的长�
 
 ### 进程和历史
 
-- 生产上 Agent 服务和执行进程（`apps/execution-worker`）仍是一个重启单位：任一进程退出，就停掉另一个再一起重启，先停 Agent 服务再停执行进程。执行进程里现在一个工具都没有，只剩启动、握手和存活检查。
+- 生产上只有 Agent 服务一个进程。原来的执行进程和数据库里 22 张旧沙箱的表已经删掉，见 [ADR 0411](0411-remove-the-idle-worker-process-and-the-old-sandbox-tables.md)。
 - 运行历史由 Himawari 受保护地持久化：Pi 的原生消息作为不可变的加密载荷，快照保存有序引用。模型调用和工具执行之前先等需要的历史写完，写不进去就终止继续执行。展示用的过程记录和规范运行历史分开保存。
 
 <a id="implementation-map"></a>
@@ -111,8 +111,6 @@ Andy 2026-11-26 同意的方案是给每个用户一台用 gVisor 隔离的长�
 
 ## 还没做到的
 
-- 执行进程已经没有工作可做，整个删掉要改上线时两个版本交接的步骤，另行决定。
-- 数据库里旧沙箱用过的表还在，删表要 Andy 另外同意。
 - 30 天没用的电脑在聊天里先问再删还没接上。
 
 <a id="rejected"></a>

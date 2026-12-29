@@ -6,10 +6,15 @@ import {
   holdPickers,
   hrefOf,
   onceDrawn,
+  pointedWithin,
+  releasePickers,
+  scrollsAlong,
   scrollsThePage,
   takesOneCharacter,
   upwards,
+  watchPointer,
 } from "../../packages/runtime-sandbox/computer-image/browser-page-scripts.mjs";
+import { onceItLands } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
 
 describe("[ADR-0392] what a page tells about the owner's finger", () => {
   let page;
@@ -17,7 +22,9 @@ describe("[ADR-0392] what a page tells about the owner's finger", () => {
   beforeEach(() => {
     page = new EventTarget();
     vi.stubGlobal("addEventListener", page.addEventListener.bind(page));
-    vi.stubGlobal("removeEventListener", page.removeEventListener.bind(page));
+    vi.stubGlobal("removeEventListener", (type, listener, capture) =>
+      page.removeEventListener(type, listener, { capture }),
+    );
     vi.stubGlobal("HTMLInputElement", class {});
     vi.stubGlobal("HTMLSelectElement", class {});
   });
@@ -46,6 +53,24 @@ describe("[ADR-0392] what a page tells about the owner's finger", () => {
     expect(await answer).toEqual({ x: 250, y: 212.5 });
   });
 
+  it("[I-261229-xqas] tells where the mouse is before it presses, forgets it before another look, and stops listening afterwards", async () => {
+    const move = (clientX, clientY) =>
+      page.dispatchEvent(Object.assign(new Event("pointermove"), { clientX, clientY }));
+    const held = holdPickers(null);
+    watchPointer(held);
+    move(125, 175);
+    expect(await pointedWithin(held, 5)).toEqual({ x: 125, y: 175 });
+    watchPointer(held);
+    expect(await pointedWithin(held, 5)).toBe(null);
+    const answer = pointedWithin(held, 1_000);
+    move(250, 350);
+    expect(await answer).toEqual({ x: 250, y: 350 });
+    watchPointer(held);
+    releasePickers(held);
+    move(1, 1);
+    expect(await pointedWithin(held, 5)).toBe(null);
+  });
+
   it("goes from the touched thing out of its component up to the window", () => {
     const view = {};
     const document = { defaultView: view };
@@ -53,6 +78,76 @@ describe("[ADR-0392] what a page tells about the owner's finger", () => {
     const inside = { host: component };
     const knob = { parentNode: inside };
     expect(upwards.call(knob)).toEqual([knob, inside, component, document, view]);
+  });
+});
+
+describe("[I-261229-xqas] the mouse that takes over from a finger", () => {
+  async function takesOver(landings) {
+    const did = [];
+    const lands = await onceItLands({
+      where: async () => landings.shift(),
+      aside: (landed) => landed !== "on the knob",
+      setRight: async (landed) => did.push(landed),
+    });
+    return { lands, putRight: did.length, notAsked: landings.length };
+  }
+
+  it("has the page put right until it lands where the finger was", async () => {
+    expect(await takesOver(["half way", "on the knob", "half way"])).toEqual({
+      lands: true,
+      putRight: 1,
+      notAsked: 1,
+    });
+  });
+
+  it("does not press at all when the page still lands it elsewhere after eight times", async () => {
+    expect(await takesOver(Array(12).fill("half way"))).toEqual({
+      lands: false,
+      putRight: 8,
+      notAsked: 3,
+    });
+  });
+
+  it("presses at once when the page cannot tell", async () => {
+    expect(await takesOver([undefined, "a"])).toEqual({ lands: true, putRight: 0, notAsked: 1 });
+  });
+});
+
+describe("[I-261228-mjnl] which ways a finger can scroll from where it touched", () => {
+  const box = (across, down, styles = {}, parentElement = null) => ({
+    scrollWidth: across,
+    clientWidth: 400,
+    scrollHeight: down,
+    clientHeight: 700,
+    overflowX: "visible",
+    overflowY: "visible",
+    ...styles,
+    parentElement,
+    getRootNode: () => ({}),
+  });
+  const onPage = (root) => {
+    vi.stubGlobal("document", { scrollingElement: root });
+    vi.stubGlobal("getComputedStyle", (element) => element);
+    return root;
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("up and down on a long page, from anything on it", () => {
+    const page = onPage(box(400, 9_000));
+    expect(scrollsAlong(box(80, 80, {}, page))).toEqual({ x: false, y: true });
+  });
+
+  it("no way on a page that fits, nor on one that holds itself still", () => {
+    expect(scrollsAlong(box(80, 80, {}, onPage(box(400, 700))))).toEqual({ x: false, y: false });
+    const still = onPage(box(400, 9_000, { overflowY: "hidden" }));
+    expect(scrollsAlong(box(80, 80, {}, still))).toEqual({ x: false, y: false });
+  });
+
+  it("sideways inside a strip that scrolls, but not inside one that only spills over", () => {
+    const page = onPage(box(400, 700));
+    expect(scrollsAlong(box(900, 80, { overflowX: "auto" }, page))).toEqual({ x: true, y: false });
+    expect(scrollsAlong(box(900, 80, {}, page))).toEqual({ x: false, y: false });
   });
 });
 

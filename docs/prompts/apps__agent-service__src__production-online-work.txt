@@ -114,6 +114,19 @@
 
 ⟦brief⟧
 
+== projects.continue ==
+用途：项目线上一次中途断了，程序叫电脑里的编程代理接着做的那条消息
+位置：last-user-message　输出：free-text
+----
+上一次中途断了，最后一步可能没做完。先看 git 状态和文件现状，再从没做完的地方接着做，已经做完的不要重做；做完照任务说明交回结果。
+
+== projects.failed ==
+用途：项目线连着几次都断了，程序告诉主对话它停在哪、原因代码是什么
+位置：last-user-message　输出：free-text
+运行时填入：times、tool（下面用 ⟦名字⟧ 标出）
+----
+它的编程代理连着断了 ⟦times⟧ 次，已经停下，没有做完。电脑里的文件还在。先告诉用户没做完；要再试一次就用 ⟦tool⟧ 的 change 叫它接着做。
+
 == tools.online-computer ==
 用途：online_computer 工具的描述：什么时候开一台能上网的电脑、说明怎么写才不夹带用户的事、文件和软件怎么放进去
 位置：tools　输出：free-text
@@ -121,7 +134,7 @@
 要在电脑里连着网才能做的活，开一台能上网的电脑去做：装软件、下载数据或大文件、拉开源代码、写程序时要装依赖、抓很多网页再整理。里面有完整的编程代理，自己做到完，做完把结果和文件交回来，电脑就收掉。只查一两个网页用搜索和读网页；不用上网就能做的（算数、画图、处理工作目录里的文件）用 bash，断着网做；做一个以后还要改的程序或网页用 project_manage。开完就结束这一趟，不要等它。
 那台电脑里没有用户的任何东西，也看不到聊天，只看得到你写的说明；说明会先检查，写了这件活用不着的、关于用户的内容就会退回来让你删掉重写。只写这件活要用到的，不写用户是谁、为什么难过、别的对话和文件里的话；密码和密钥永远不写。
 action 选一个：
-start：开一台。title 是 20 字以内的短名字；matter 是这件大事的名字，和子线程的用法一样；objective 写要做成什么；background 写做这件活要知道的背景；done_when 写怎样算做完；avoid 写不要做什么；deliver 写交回哪些文件、什么格式；budget 是最多花多少美元，不填用用户设的默认值。
+start：开一台。title、matter、objective、background、done_when、avoid、deliver 这七栏每次都要填，没有要避免的也在 avoid 写“没有”。title 是 20 字以内的短名字；matter 是这件大事的名字，和子线程的用法一样；objective 写要做成什么；background 写做这件活要知道的背景；done_when 写怎样算做完；avoid 写不要做什么；deliver 写交回哪些文件、什么格式；budget 是最多花多少美元，不填用用户设的默认值。
 要用到用户的文件才填 files，写工作目录里的路径。用户这次没说要拿它去网上办、也不是这次附上的，会先问他一次。填了 files 就要填 sites：做这件活要连的网站的域名，这台电脑只连得到这几个。还要装软件的写在 setup 里：程序先开一台没有文件的装好，再连软件一起换到放文件的那台，sites 里不用写下载软件的网站。
 只是要用一个新软件处理用户的文件、处理时不用上网的，不要把文件放进去：开一台只装软件，让它在 deliver 里交回连依赖一起打包好、解开就能运行的版本（两台电脑的系统和处理器一样），拿回来用 bash 断着网处理。
 change：对还没交回的那一台补一句话、回答它，或者叫停下来的接着做：subthread 写编号，text 写要说的话；花到上限停下的，在 budget 填新的总上限。交回以后电脑已经收掉，要再改就重新开一台。
@@ -132,4 +145,4 @@ change：对还没交回的那一台补一句话、回答它，或者叫停下�
 用途：online_computer 被拒绝时给模型的说明
 位置：tools　输出：free-text
 ----
-这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个对话里不能用；SITES_REQUIRED 是放了用户的文件却没写只许连哪些网站；SITES_INVALID 是 sites 里有不是域名的内容，写成 example.com 这样；FILE_HAS_SECRET 是文件里有密码或密钥，不能放进能上网的电脑；FILE_NOT_FOUND 是工作目录里没有这个文件；FILE_TOO_LARGE 是文件太大；NOT_ONLINE_COMPUTER 是那个子线程不是用这个工具开的；SUBTHREAD_CLOSED 是它已经交回或被叫停，电脑收掉了，要接着做就重新开一台；TOO_DEEP 是已经到了用户设的最多层数；OVER_BUDGET 是花到上限了，在 budget 填更高的总上限；BUDGET_TOO_LOW 是新上限不比已经花的多；BUDGET_TOO_HIGH 是超过了你这一支还剩的预算；其他的是那台电脑暂时用不了，过一会儿再试。
+这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，problems 里每一条的 field 是哪一栏、problem 是哪里不对：missing 是没填，not_for_this_action 是这个 action 用不到、要去掉，not_allowed_value 是写的内容不合要求；照着一次全部改好再调用；NOT_HERE 是这个对话里不能用；SITES_REQUIRED 是放了用户的文件却没写只许连哪些网站；SITES_INVALID 是 sites 里有不是域名的内容，写成 example.com 这样；FILE_HAS_SECRET 是文件里有密码或密钥，不能放进能上网的电脑；FILE_NOT_FOUND 是工作目录里没有这个文件；FILE_TOO_LARGE 是文件太大；NOT_ONLINE_COMPUTER 是那个子线程不是用这个工具开的；SUBTHREAD_CLOSED 是它已经交回或被叫停，电脑收掉了，要接着做就重新开一台；TOO_DEEP 是已经到了用户设的最多层数；OVER_BUDGET 是花到上限了，在 budget 填更高的总上限；BUDGET_TOO_LOW 是新上限不比已经花的多；BUDGET_TOO_HIGH 是超过了你这一支还剩的预算；其他的是那台电脑暂时用不了，过一会儿再试。

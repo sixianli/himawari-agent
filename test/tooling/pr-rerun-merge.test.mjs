@@ -142,7 +142,11 @@ describe("[I-261219-0hdp] PR 检查重跑时测合在最新 main 上的代码", 
       if (!triggers.includes("pull_request")) continue;
       for (const [job, definition] of Object.entries(workflow.jobs ?? {})) {
         if (!String(definition["runs-on"] ?? "").startsWith("macos")) continue;
-        if (/github\.event_name != 'pull_request'(?! \|\|)/u.test(String(definition.if ?? "")))
+        const condition = String(definition.if ?? "");
+        const onlyByHand =
+          !condition.includes("||") &&
+          condition.includes("github.event_name == 'workflow_dispatch'");
+        if (onlyByHand || /github\.event_name != 'pull_request'(?! \|\|)/u.test(condition))
           continue;
         macJobs += 1;
         const steps = definition.steps ?? [];

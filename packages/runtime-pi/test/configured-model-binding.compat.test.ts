@@ -158,6 +158,26 @@ describe("ConfiguredPiModelBindingPort", () => {
     await plain.close();
   });
 
+  it("[ADR-0396] says which levels can rise for one message, and none when the model cannot change level midway", async () => {
+    const binding = new ConfiguredPiModelBindingPort({
+      descriptors: [modelDescriptor("primary", { reasoning: true })],
+      secretSource: { productionSuitable: true, resolve: async () => SECRET },
+    });
+    const primary = await binding.resolve(PRIMARY_REF);
+    const raisable = (supportsMidConvoEffort: boolean) =>
+      getPiModelPresentation({
+        ...primary,
+        model: {
+          ...primary.model,
+          compat: { ...primary.model.compat, supportsMidConvoEffort },
+        } as typeof primary.model,
+      }).raisableThinkingLevels;
+    expect(raisable(true)).toEqual(["low", "high"]);
+    expect(raisable(false)).toEqual([]);
+    expect(getPiModelPresentation(primary).raisableThinkingLevels).toEqual([]);
+    await binding.close();
+  });
+
   it("offers only the reasoning efforts DeepSeek V4.1 Flash really distinguishes", async () => {
     const binding = new ConfiguredPiModelBindingPort({
       descriptors: [modelDescriptor("primary", { reasoning: true })],
@@ -329,6 +349,30 @@ describe("ConfiguredPiModelBindingPort", () => {
     expect(primary.modelRuntime).toBe(same.modelRuntime);
     await binding.close();
   });
+  it.each([
+    [
+      "a DeepSeek model, whose thinking never carries a signature",
+      "opencode-go/deepseek-v4.1-flash",
+      true,
+    ],
+    ["a model Pi itself lists as unsigned", "opencode-go/qwen3.8-flash", true],
+    ["a model Pi has never heard of", "opencode-go/not-in-any-catalog", true],
+    ["a Claude model, which signs its thinking", "claude-2/claude-haiku-5-5", false],
+    ["a Claude model Pi has never heard of", "claude-2/claude-haiku-9-9", false],
+  ])(
+    "[THINKING-REPLAY] tells Pi whether %s may go back unsigned",
+    async (_name, model, unsigned) => {
+      const binding = new ConfiguredPiModelBindingPort({
+        descriptors: [modelDescriptor("primary", { model, nativeApi: "anthropic-messages" })],
+        secretSource: { productionSuitable: true, resolve: async () => SECRET },
+      });
+      const { model: bound } = await binding.resolve(PRIMARY_REF);
+      const compat = (bound as { readonly compat?: { readonly allowEmptySignature?: boolean } })
+        .compat;
+      expect(compat?.allowEmptySignature ?? false).toBe(unsigned);
+      await binding.close();
+    },
+  );
   it("[D4] declares host-managed auth to the real Pi runtime without reading or storing the secret", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "ambient-environment-value");
     const reads: string[] = [];

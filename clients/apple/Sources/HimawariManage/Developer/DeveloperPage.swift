@@ -58,7 +58,7 @@ struct DeveloperPage: View {
                 ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
             case .unsupported, .failed:
                 ContentUnavailableView {
-                    Label(M.developerUnavailable, systemImage: "exclamationmark.icloud")
+                    Label(wholeTitle: M.developerUnavailable, systemImage: "exclamationmark.icloud")
                 } actions: {
                     Button(M.tryAgain) { Task { await store.load(current) } }
                         .buttonStyle(.bordered)

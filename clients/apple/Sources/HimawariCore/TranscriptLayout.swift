@@ -27,6 +27,8 @@ public enum TranscriptLayout {
             rounds[question, default: []].append(run)
         }
         let answers = answers(messages, askedBy: askedBy)
+        let joined = joinedJobs(messages, runs: runs, asked: asked)
+        let lastJoined = Dictionary(joined.map { ($0.value, asked[$0.key] ?? 0) }, uniquingKeysWith: max)
         var entries: [Entry] = []
         var quotes: [String: String] = [:]
         var question: String?
@@ -46,12 +48,31 @@ public enum TranscriptLayout {
             }
             entries.append(.message(message))
             if message.role == .owner {
-                question = message.messageId
-                if rounds[message.messageId] != nil { open = (message.messageId, position) }
+                let job = joined[message.messageId] ?? message.messageId
+                question = job
+                if rounds[job] != nil, lastJoined[job].map({ $0 == position }) ?? true { open = (job, position) }
             }
         }
         close()
         return Page(entries: entries, quotes: quotes)
+    }
+
+    private static func joinedJobs(_ messages: [ThreadMessage], runs: [ThreadRunSummary], asked: [String: Int]) -> [String: String] {
+        var direct: [String: String] = [:]
+        for run in runs {
+            guard let progress = run.progress, let said = progress.messageId, let at = asked[said] else { continue }
+            if run.handedToItsJob, let job = progress.receipt?.jobMessageId, let from = asked[job], from < at {
+                direct[said] = job
+            } else {
+                direct[said] = nil
+            }
+        }
+        var joined: [String: String] = [:]
+        for message in messages {
+            guard let job = direct[message.messageId] else { continue }
+            joined[message.messageId] = joined[job] ?? job
+        }
+        return joined
     }
 
     private static func shown(_ rounds: [ThreadRunSummary]) -> ThreadRunSummary? {

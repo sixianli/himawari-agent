@@ -1,0 +1,38 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "存记忆写对来源：你说的、你给的文件、邮件网页分得清，不该存的不存",
+  "features": ["memory"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/memory-source-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "apps/agent-service/src/production-memory-write.ts",
+    "packages/application/src/services/owner-profile-service.ts",
+    "scripts/evals/chat-tool-client.ts"
+  ],
+  "prompts": [
+    "chat.identity",
+    "memory.snapshot.header",
+    "memory.snapshot.reference",
+    "tools.memory-save",
+    "tools.memory-import"
+  ],
+  "judges": [
+    "scripts/evals/main-thread-eval.ts",
+    "scripts/evals/memory-source-live.eval.ts",
+    "scripts/evals/memory-source-score.ts"
+  ],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/memory-source-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.4
+  }
+}

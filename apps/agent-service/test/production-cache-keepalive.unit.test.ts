@@ -378,6 +378,18 @@ describe("[ADR-0387-D1] the main thread compacts while you are away", () => {
     await keepalive.stop();
   });
 
+  it("[ADR-0396-D1] shortens and warms the conversation on the model that answered in it", async () => {
+    const f = await fixture([{ outcome: "warmed", costMicros: 7 }]);
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot({ modelRef: "magpie:answered-here" }));
+    await f.fire(minutesAfter(SENT, 54));
+    expect(f.compactions.map(({ modelRef }) => modelRef)).toEqual(["magpie:answered-here"]);
+    expect(f.warms.map(({ modelRef }) => modelRef)).toEqual(["magpie:answered-here"]);
+    expect(f.failures).toEqual([]);
+    await keepalive.stop();
+  });
+
   it("REVERSE: a conversation that does not need it is only warmed, and is not asked again", async () => {
     const warmed = { outcome: "warmed", costMicros: 7 } as const;
     const f = await fixture([warmed, warmed]);

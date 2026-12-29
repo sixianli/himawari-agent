@@ -7,7 +7,6 @@ import {
   fixedTimeZone,
   IMPORT_DUPLICATE_DEFAULTS,
   type ImportDuplicateAnswer,
-  type MemoryExtractionAuditRecord,
   type MemoryProviderProjectionPort,
   OwnerProfileService,
   type ProductMemoryRecord,
@@ -19,6 +18,7 @@ import {
   gatewayV2MessageSchema,
   MEMORY_SOURCE_REF_MAX_LENGTH,
   memorySourceState,
+  RETIRED_OWNER_RULE_ACTIONS,
 } from "@himawari-agent/gateway-contracts";
 import {
   openQualifiedDatabase,
@@ -26,7 +26,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet, legacyClassification } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ProductionMemoryClassifier } from "../../apps/agent-service/src/production-memory-classification.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
 import { ProductionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.ts";
@@ -167,9 +167,9 @@ describe("memory page, reminders and rules", () => {
       workerId: "memory-capture-test",
       now: () => T0,
     });
-    const audits: MemoryExtractionAuditRecord[] = [];
     const writes: MemoryWriteAuditRecord[] = [];
     const writer = new ProductionMemoryWriter({
+      timeZone: fixedTimeZone("Asia/Shanghai"),
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       memory,
       state: repository.productMemoryState(),
@@ -183,7 +183,13 @@ describe("memory page, reminders and rules", () => {
     });
     const writeTools = new ProductionMemoryWriteTools({
       writer,
+      files: {
+        import: async () => {
+          throw new Error("no file is imported here");
+        },
+      },
       onAudit: (record) => writes.push(record),
+      outsideOrigin: () => undefined,
     });
     let toolCalls = 0;
     const tool =
@@ -283,19 +289,6 @@ describe("memory page, reminders and rules", () => {
       }) as unknown as RuntimeRequest;
     await turn("owner", message, "run-memory-capture");
     const clock = { value: T0 };
-    const actionRules = {
-      list: vi.fn(async () => [
-        {
-          ruleId: "action_preauthorize_owner_data",
-          revision: 1,
-          outcome: "allow_preauthorized" as const,
-          examplesHit: 2,
-          examplesMiss: 6,
-          askFirst: false,
-        },
-      ]),
-      setAskFirst: vi.fn(async () => undefined),
-    };
     const classifyOutputs: string[] = [];
     const classifyPrompts: string[] = [];
     const classifyFailures: unknown[] = [];
@@ -339,7 +332,6 @@ describe("memory page, reminders and rules", () => {
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       state: repository.productMemoryState(),
       jobs: repository.memoryProjectionJobs(),
-      actionRules,
       unitOfWork: repository.unitOfWork(),
       memory,
       reminders: repository.memoryReminders(),
@@ -363,7 +355,6 @@ describe("memory page, reminders and rules", () => {
       protector: adapters.payloadProtector,
       clock: { now: () => clock.value },
       timeZone: fixedTimeZone("Asia/Shanghai"),
-      onAudit: (record) => audits.push(record),
     });
     const reminderTools = new ProductionReminderTools({
       writer: new ProductionReminderWriter({
@@ -438,14 +429,12 @@ describe("memory page, reminders and rules", () => {
       numberOf,
       memoryIdOf,
       control,
-      actionRules,
       reminderTools,
       protector: adapters.payloadProtector,
       protect,
       request: requestFor("run-memory-capture"),
       requestFor,
       turn,
-      audits,
       classifyOutputs,
       classifyPrompts,
       classifyFailures,
@@ -977,7 +966,6 @@ describe("memory page, reminders and rules", () => {
       runId: createRunId("run-memory-capture"),
       toolCallId: "call-report",
       capabilityRef: "reminder.set",
-      capabilityHandleRef: null,
       arguments: {
         text: "主人答应老板周五下午三点前交季度报告",
         due: "2026-10-30T15:00",
@@ -1086,7 +1074,6 @@ describe("memory page, reminders and rules", () => {
       runId: createRunId(`run-${"r".repeat(120)}`),
       toolCallId: `call-${"c".repeat(120)}`,
       capabilityRef: "reminder.set",
-      capabilityHandleRef: null,
       arguments: { text: "周五交周报", due: "2026-10-30T15:00", repeat: "none" },
       dataClassification: "private",
       context: { threadId: THREAD_ID },
@@ -1124,7 +1111,6 @@ describe("memory page, reminders and rules", () => {
       runId: createRunId("run-sleep-reminder"),
       toolCallId: "call-sleep",
       capabilityRef: "reminder.set",
-      capabilityHandleRef: null,
       arguments: { text: "该睡觉了", due: "2026-10-30T15:00", repeat: "none" },
       dataClassification: "private",
       context: { threadId: THREAD_ID },
@@ -1145,7 +1131,6 @@ describe("memory page, reminders and rules", () => {
         runId: createRunId("run-reminder-tool"),
         toolCallId: id,
         capabilityRef: `reminder.${name}`,
-        capabilityHandleRef: null,
         arguments: args,
         dataClassification: "private",
         context: { threadId: THREAD_ID },
@@ -1336,7 +1321,6 @@ describe("memory page, reminders and rules", () => {
         runId: createRunId(runId),
         toolCallId: "call-1",
         capabilityRef: "reminder.set",
-        capabilityHandleRef: null,
         arguments: { text, due: "2026-10-30T09:00", repeat: "none" },
         dataClassification: "private",
         context: { threadId: THREAD_ID },
@@ -1493,7 +1477,6 @@ describe("memory page, reminders and rules", () => {
         runId: createRunId("run-external-marks"),
         toolCallId,
         capabilityRef,
-        capabilityHandleRef: null,
         arguments: args,
         dataClassification: "private",
         context: { threadId: THREAD_ID },
@@ -1531,7 +1514,7 @@ describe("memory page, reminders and rules", () => {
     expect(plainMemory?.sourceRefs).toEqual([expect.stringMatching(/^memory-content:reminder:/u)]);
   });
 
-  it("[ADR-0257] shows the built-in action rules on the rule list and switches one through the rule command", async () => {
+  it("[ADR-0370] the rule list names no built-in rules", async () => {
     const context = await setup("请记住，我最喜欢的颜色是蓝色。");
     const snapshot = await context.control.query({
       ...envelope,
@@ -1539,37 +1522,24 @@ describe("memory page, reminders and rules", () => {
       type: "memory.rules.read",
       payload: {},
     } as never);
-    if (snapshot.type !== "memory.rules.snapshot") throw new Error("snapshot");
     const { idempotencyKey: _, ...parsable } = snapshot as Record<string, unknown>;
     gatewayV2MessageSchema.parse(parsable);
-    expect(snapshot.payload.builtIn).toEqual([
-      expect.objectContaining({ ruleId: "action_preauthorize_owner_data", askFirst: false }),
-    ]);
-    await command(
-      context.control,
-      "memory.rule.respond",
-      { target: "action_preauthorize_owner_data", action: "ask_first" },
-      "ask-first",
-    );
-    await command(
-      context.control,
-      "memory.rule.respond",
-      { target: "action_preauthorize_owner_data", action: "allow_directly" },
-      "allow-directly",
-    );
-    expect(context.actionRules.setAskFirst.mock.calls).toEqual([
-      ["action_preauthorize_owner_data", true],
-      ["action_preauthorize_owner_data", false],
-    ]);
-    await expect(
-      command(
-        context.control,
-        "memory.rule.respond",
-        { target: "action_preauthorize_owner_data", action: "future_action" },
-        "unknown-action",
-      ),
-    ).rejects.toThrow("MEMORY_RULE_ACTION_UNSUPPORTED");
-    expect(context.actionRules.setAskFirst).toHaveBeenCalledTimes(2);
+    expect(snapshot.payload).toMatchObject({ rules: [] });
+    expect(snapshot.payload).not.toHaveProperty("builtIn");
+  });
+
+  it("[ADR-0370] the rule command no longer takes the per-rule ask-every-time switch", async () => {
+    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
+    for (const action of [...RETIRED_OWNER_RULE_ACTIONS, "future_action"])
+      await expect(
+        command(
+          context.control,
+          "memory.rule.respond",
+          { target: "action_preauthorize_owner_data", action },
+          `switch-${action}`,
+        ),
+        action,
+      ).rejects.toThrow("MEMORY_RULE_ACTION_UNSUPPORTED");
   });
 
   it("[P4-1] flags a three-level chain after an edit, leaves an unrelated memory alone and counts what the Owner agreed with", async () => {
@@ -1738,7 +1708,6 @@ describe("memory page, reminders and rules", () => {
         runId: createRunId("run-reminder-more"),
         toolCallId: id,
         capabilityRef: `reminder.${name}`,
-        capabilityHandleRef: null,
         arguments: args,
         dataClassification: "private",
         context: { threadId: THREAD_ID },
@@ -1764,7 +1733,6 @@ describe("memory page, reminders and rules", () => {
       runId: createRunId("run-memory-capture"),
       toolCallId: "call-birthday",
       capabilityRef: "reminder.set",
-      capabilityHandleRef: null,
       arguments: { text: "主人妈妈的生日是 5 月 12 日", due: "2027-05-12T09:00", repeat: "yearly" },
       dataClassification: "private",
       context: { threadId: THREAD_ID },
@@ -1839,7 +1807,6 @@ describe("memory page, reminders and rules", () => {
       runId: createRunId("run-memory-capture"),
       toolCallId: "call-house",
       capabilityRef: "reminder.set",
-      capabilityHandleRef: null,
       arguments: { text: "主人 11 月 3 日下午 3 点和房东视频看房", due: "2026-11-03T15:00" },
       dataClassification: "private",
       context: { threadId: THREAD_ID },
@@ -2495,6 +2462,7 @@ describe("memory page, reminders and rules", () => {
       {
         batchId: "memory-import-codex-1",
         source: "codex",
+        fileName: null,
         itemCount: 2,
         createdAt: T0,
         undone: false,
@@ -2660,37 +2628,44 @@ describe("memory page, reminders and rules", () => {
     });
   });
 
+  let previews = 0;
+  async function previewOf(context: Awaited<ReturnType<typeof setup>>, texts: readonly string[]) {
+    previews += 1;
+    const contentRef = `payload-preview-${previews}`;
+    await context.protect(contentRef, texts.join("\n"));
+    const snapshot = await context.control.query({
+      ...envelope,
+      kind: "query",
+      type: "memory.import.preview.read",
+      payload: { source: "assistant", files: [{ name: "memories.md", contentRef }] },
+    } as never);
+    if (snapshot.type !== "memory.import.preview.snapshot") throw new Error("snapshot");
+    return snapshot.payload.items.map(({ text, category, flag }) => [text, category, flag]);
+  }
+  const sortedAs = (...categories: readonly string[]) =>
+    JSON.stringify({ items: categories.map((category, id) => ({ id: String(id), category })) });
+
   it("[A4] judges an imported entry against the owner's private memories with the model and never compares words", async () => {
     const context = await setup("请记住，我对乳制品不耐受。");
     await context.remember("主人对乳制品不耐受", { quote: "我对乳制品不耐受" });
-    await context.protect("payload-d1", "喝不了牛奶");
-    await context.protect("payload-d2", "对乳制品不耐受，每次喝都难受");
-    await context.protect("payload-d3", "我的密码是 Tr0ub4dor&3xyz");
-    await context.protect("payload-d4", "我得了抑郁症", "sensitive");
-    const duplicates = async (contentRefs: readonly string[]) => {
-      const snapshot = await context.control.query({
-        ...envelope,
-        kind: "query",
-        type: "memory.import.duplicates.read",
-        payload: { contentRefs },
-      } as never);
-      if (snapshot.type !== "memory.import.duplicates.snapshot") throw new Error("snapshot");
-      return snapshot.payload.items.map(({ contentRef, verdict, memoryId }) => [
-        contentRef,
-        verdict,
-        memoryId === null ? null : memoryId.length > 0,
-      ]);
-    };
+    context.classifyOutputs.push(sortedAs("health", "health", "health"));
     context.duplicateAnswers.push(
       { matchKey: "m0", confidence: 920 },
       { matchKey: null, confidence: 0 },
       { matchKey: null, confidence: 0 },
     );
-    expect(await duplicates(["payload-d1", "payload-d2", "payload-d3", "payload-d4"])).toEqual([
-      ["payload-d1", "same", true],
-      ["payload-d2", "different", null],
-      ["payload-d3", "skipped", null],
-      ["payload-d4", "different", null],
+    expect(
+      await previewOf(context, [
+        "喝不了牛奶",
+        "对乳制品不耐受，每次喝都难受",
+        "我的密码是 Tr0ub4dor&3xyz",
+        "我得了抑郁症",
+      ]),
+    ).toEqual([
+      ["喝不了牛奶", "health", "duplicate"],
+      ["对乳制品不耐受，每次喝都难受", "health", null],
+      ["我的密码是 Tr0ub4dor&3xyz", "other", "secret"],
+      ["我得了抑郁症", "health", null],
     ]);
     expect(context.duplicateRequests).toHaveLength(1);
     const request = context.duplicateRequests[0];
@@ -2701,22 +2676,6 @@ describe("memory page, reminders and rules", () => {
       "我得了抑郁症",
     ]);
     expect(JSON.stringify(context.duplicateRequests)).not.toContain("Tr0ub4dor");
-    await context.protect("payload-d5", "我最近总睡不好");
-    context.classifyOutputs.push(
-      JSON.stringify({
-        items: [{ id: "0", category: "health", classification: "sensitive", topic: "health" }],
-      }),
-    );
-    await context.control.query({
-      ...envelope,
-      kind: "query",
-      type: "memory.classify.read",
-      payload: { contentRefs: ["payload-d5"] },
-    } as never);
-    const before = context.duplicateRequests.length;
-    context.duplicateAnswers.push({ matchKey: null, confidence: 0 });
-    expect(await duplicates(["payload-d5"])).toEqual([["payload-d5", "different", null]]);
-    expect(context.duplicateRequests).toHaveLength(before + 1);
   });
 
   it("[A4] never calls an entry different when older memories were left out of the comparison", async () => {
@@ -2734,106 +2693,47 @@ describe("memory page, reminders and rules", () => {
       "import-two",
     );
     context.duplicateSettings.maximumExistingMemories = 1;
-    await context.protect("payload-t2", "喜欢吃辣");
+    context.classifyOutputs.push(sortedAs("preference"));
     context.duplicateAnswers.push({ matchKey: null, confidence: 0 });
-    const snapshot = await context.control.query({
-      ...envelope,
-      kind: "query",
-      type: "memory.import.duplicates.read",
-      payload: { contentRefs: ["payload-t2"] },
-    } as never);
-    if (snapshot.type !== "memory.import.duplicates.snapshot") throw new Error("snapshot");
-    expect(snapshot.payload.items.map(({ verdict }) => verdict)).toEqual(["skipped"]);
+    expect(await previewOf(context, ["喜欢吃辣"])).toEqual([
+      ["喜欢吃辣", "preference", "unchecked"],
+    ]);
     expect(context.duplicateRequests[0]?.existing).toHaveLength(1);
   });
 
-  it("[A4][I-129] answers without asking the model when a password was the only thing said, and never counts it against the limit", async () => {
+  it("[A4][I-129] answers without asking the model when there is nothing to compare with", async () => {
     const context = await setup("我月薪三万。");
-    await context.protect("payload-s2", "喜欢蓝色");
-    const snapshot = await context.control.query({
-      ...envelope,
-      kind: "query",
-      type: "memory.import.duplicates.read",
-      payload: { contentRefs: ["payload-s2"] },
-    } as never);
-    if (snapshot.type !== "memory.import.duplicates.snapshot") throw new Error("snapshot");
-    expect(snapshot.payload.items.map(({ verdict }) => verdict)).toEqual(["different"]);
+    context.classifyOutputs.push(sortedAs("preference"));
+    expect(await previewOf(context, ["喜欢蓝色"])).toEqual([["喜欢蓝色", "preference", null]]);
     expect(context.duplicateRequests).toHaveLength(0);
-    await context.protect("payload-s3", "每周跑三次步");
-    await command(
-      context.control,
-      "memory.import.commit",
-      {
-        batchId: "memory-import-a-private",
-        source: "assistant",
-        items: [{ contentRef: "payload-s3", category: "other", subCategory: null }],
-      },
-      "import-a-private",
-    );
-    context.duplicateSettings.maximumExistingMemories = 1;
-    context.duplicateAnswers.push({ matchKey: null, confidence: 0 });
-    const limited = await context.control.query({
-      ...envelope,
-      kind: "query",
-      type: "memory.import.duplicates.read",
-      payload: { contentRefs: ["payload-s2"] },
-    } as never);
-    if (limited.type !== "memory.import.duplicates.snapshot") throw new Error("snapshot");
-    expect(limited.payload.items.map(({ verdict }) => verdict)).toEqual(["different"]);
-    expect(context.duplicateRequests[0]?.existing).toHaveLength(1);
   });
 
-  it("[T5][I-129] sorts hand-added memories with the model, keeps passwords away from it and treats a broken answer as unsorted", async () => {
+  it("[T5][I-129] sorts imported memories with the model, keeps passwords away from it and treats a broken answer as unsorted", async () => {
     const context = await setup("请记住，我最喜欢的颜色是蓝色。");
-    await context.protect("payload-c1", "我不吃药，身体一直很好");
-    await context.protect("payload-c2", "每天早上吃一片降压药");
-    await context.protect("payload-c3", "我的身份证号是 110101199003071234");
-    await context.protect("payload-c4", "回答不要用表情符号");
-    await context.protect("payload-c6", "我的密码是 Tr0ub4dor&3xyz");
-    const classify = async (contentRefs: readonly string[]) => {
-      const snapshot = await context.control.query({
-        ...envelope,
-        kind: "query",
-        type: "memory.classify.read",
-        payload: { contentRefs },
-      } as never);
-      if (snapshot.type !== "memory.classify.snapshot") throw new Error("snapshot");
-      return snapshot.payload.items;
-    };
-    const sorted = (contentRef: string, category: string, failed = false) => ({
-      contentRef,
-      category,
-      failed,
-    });
-    context.classifyOutputs.push(
-      JSON.stringify({
-        items: [
-          { id: "0", category: "preference" },
-          { id: "1", category: "health", classification: "sensitive", topic: "health" },
-          { id: "2", category: "identity" },
-          { id: "3", category: "made-up" },
-        ],
-      }),
-    );
+    context.classifyOutputs.push(sortedAs("preference", "health", "identity", "made-up"));
     expect(
-      await classify(["payload-c1", "payload-c2", "payload-c3", "payload-c4", "payload-c6"]),
+      await previewOf(context, [
+        "我不吃药，身体一直很好",
+        "每天早上吃一片降压药",
+        "我的身份证号是 110101199003071234",
+        "回答不要用表情符号",
+        "我的密码是 Tr0ub4dor&3xyz",
+      ]),
     ).toEqual([
-      sorted("payload-c1", "preference"),
-      sorted("payload-c2", "health"),
-      sorted("payload-c3", "identity"),
-      sorted("payload-c4", "other"),
-      sorted("payload-c6", "other"),
+      ["我不吃药，身体一直很好", "preference", null],
+      ["每天早上吃一片降压药", "health", null],
+      ["我的身份证号是 110101199003071234", "identity", null],
+      ["回答不要用表情符号", "other", null],
+      ["我的密码是 Tr0ub4dor&3xyz", "other", "secret"],
     ]);
     expect(context.classifyPrompts).toHaveLength(1);
     expect(context.classifyPrompts[0]).toContain("我不吃药，身体一直很好");
     expect(context.classifyPrompts[0]).toContain("110101199003071234");
     expect(context.classifyPrompts[0]).not.toContain("Tr0ub4dor");
-    await context.protect("payload-c5", "我最近心情很低落", "sensitive");
-    context.classifyOutputs.push(JSON.stringify({ items: [{ id: "0", category: "health" }] }));
-    expect(await classify(["payload-c5"])).toEqual([sorted("payload-c5", "health")]);
-    expect(context.classifyPrompts).toHaveLength(2);
     context.classifyOutputs.push("not json", '{"items":"nope"}');
-    expect(await classify(["payload-c1"])).toEqual([sorted("payload-c1", "other", true)]);
+    expect(await previewOf(context, ["我喜欢爬山"])).toEqual([
+      ["我喜欢爬山", "other", "unclassified"],
+    ]);
     expect(context.classifyFailures).toHaveLength(1);
   });
 

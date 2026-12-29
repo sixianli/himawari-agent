@@ -19,6 +19,25 @@ final class ShareToHimawariTests: XCTestCase {
         XCTAssertTrue(DemoApp.flip(toggle, to: "1"), "tapping the \(title) switch again did not turn it back on")
     }
 
+    func testAtTheLargestTextSizeTheEntryPagesStartBelowTheTitleAndScrollToTheLastStep() {
+        for (scene, last) in [("19-senses-share-entry", "share.step3"), ("22-gaps-1-safari-guide", "safari.note")] {
+            let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
+            let bar = app.navigationBars.firstMatch
+            XCTAssertTrue(bar.waitForExistence(timeout: 10), "\(scene) has no title bar")
+            let first = app.scrollViews.firstMatch.descendants(matching: .any).matching(NSPredicate(format: "label != ''")).firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 5), "\(scene) does not scroll")
+            XCTAssertGreaterThanOrEqual(first.frame.minY, bar.frame.maxY - 1, "\(scene) starts under the title bar")
+            let end = app.staticTexts[SourceText.zh(module, last)].firstMatch
+            var drags = 0
+            while !(end.exists && end.isHittable), drags < 8 {
+                DemoApp.drag(app, contentUp: true)
+                drags += 1
+            }
+            XCTAssertTrue(end.exists && end.isHittable, "\(scene) never shows its last words")
+            app.terminate()
+        }
+    }
+
     func testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords() {
         let app = DemoApp.launch("19-senses-6-share-sheet")
         let picture = app.images["handover.picture"].firstMatch
@@ -58,7 +77,7 @@ final class ShareToHimawariTests: XCTestCase {
         XCTAssertEqual(phrases.allElementsBoundByIndex.map { $0.label }, ["翻译一下", "收藏"], "the sheet offers something else than this site's own phrases, newest first")
         XCTAssertTrue(app.staticTexts["handover.said"].firstMatch.exists, "the phrases have no heading")
         let first = phrases.firstMatch
-        XCTAssertGreaterThanOrEqual(first.frame.height, 44, "the phrase is smaller than a finger")
+        XCTAssertTrue(DemoApp.isFingerSized(first.frame.height), "the phrase is smaller than a finger")
         XCTAssertTrue(first.isHittable, "the keyboard covers the phrases")
         first.tap()
         let field = app.descendants(matching: .any)["handover.request"].firstMatch

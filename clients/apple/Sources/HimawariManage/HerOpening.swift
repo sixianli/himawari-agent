@@ -1,15 +1,19 @@
 import Foundation
+import HimawariCore
 
 public struct HerOpening: Equatable, Sendable {
     public enum Target: Equatable, Sendable {
+        case tasks
         case approvals(approvalId: String?)
         case devices(highlighted: String?)
         case memoryBatch([String])
         case dataExport
         case models
+        case soul
         case skill(String)
-        case doneActions
+        case owed([String])
         case project(String)
+        case projectLine(ProjectLinePlace)
     }
 
     public let target: Target
@@ -19,16 +23,26 @@ public struct HerOpening: Equatable, Sendable {
         self.target = target
     }
 
+    var root: HerPage.Root {
+        switch target {
+        case .tasks, .approvals, .owed: .tasks
+        case .devices, .memoryBatch, .dataExport, .models, .soul, .skill, .project, .projectLine: .himawari
+        }
+    }
+
     var pages: [HerPage.Page] {
         switch target {
+        case .tasks: []
         case .approvals: [.approvals]
         case .devices: [.devices]
         case .memoryBatch: [.memory]
         case .dataExport: [.yourData, .exportData]
         case .models: [.model]
+        case .soul: [.soul]
         case .skill(let name): [.skills, .skill(name)]
-        case .doneActions: [.doneActions]
+        case .owed(let itemIds): [.owed] + HerPage.owedDetailPath(itemIds)
         case .project(let projectId): [.projects, .project(projectId)]
+        case .projectLine(let place): [.projects, .project(place.projectId), .projectLine(place)]
         }
     }
 

@@ -57,6 +57,7 @@ const REAL_KEY = `real-${Math.random().toString(36).slice(2)}${Math.random().toS
 const MODEL = "test-model";
 const ANSWER = "PROJECT-LINE-ANSWER";
 const PI_SETTINGS: ProjectPiSettings = {
+  extension: "export default () => {};",
   model: {
     id: MODEL,
     api: "openai-completions",
@@ -501,8 +502,8 @@ projectDescribe("项目电脑（真实 Docker）", () => {
         check: {
           name: "check-0123456789ab",
           commit: prepared.stdout.trim(),
-          extension: projectAcceptanceExtension({ requirements: 1, wording: REPORT_WORDING }),
         },
+        extension: projectAcceptanceExtension({ requirements: 1, wording: REPORT_WORDING }),
       }),
       "CHECK[https://example.com/]",
       {
@@ -700,6 +701,32 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     expect(woken.stdout).toContain("install ok installed");
   }, 300_000);
 
+  it("[ADR-0414-D11] 用得多的，下次开机给大一点，文件都在；反向：没用多少的别的项目还是平常那么大", async () => {
+    const given = async (line: ProjectLine) =>
+      Number(
+        (await run(docker, ["inspect", "--format", "{{.HostConfig.Memory}}", container(line)]))
+          .stdout,
+      ) / MIB;
+    const other: ProjectLine = { ownerId, project: "small", line: "one" };
+    await shell(other, "true");
+    expect(await given(first)).toBe(2048);
+    const busy = shell(
+      first,
+      `python3 -c "import time; held = b'x' * ${1500 * MIB}; time.sleep(8)"`,
+    );
+    const watched = setInterval(() => void manager.watchLineMemory(), 500);
+    expect((await busy).exitCode).toBe(0);
+    clearInterval(watched);
+    clock += 16 * 60 * 1000;
+    await manager.stopIdle();
+    const woken = await shell(first, 'cat "$HOME/work/private.txt"');
+    expect(woken.stdout).toContain("line-one-only");
+    expect(await given(first)).toBeGreaterThan(2048);
+    await shell(other, "true");
+    expect(await given(other)).toBe(2048);
+    expect(await client.closeProject({ ownerId, project: "small" })).toEqual({ closed: 1 });
+  }, 300_000);
+
   it("正向：留作起点以后，新开的线不用重装；反向：新线改的东西不影响原来那条，收掉一条线不影响别的", async () => {
     await shell(second, 'rm -f "$HOME/work/private.txt"');
     expect(await client.keepProjectLine(first)).toEqual({ kept: true });
@@ -833,6 +860,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     const states = new Map((await manager.status()).map((each) => [each.ownerKey, each.state]));
     expect(states.get(key(growing))).toBe("stopped");
     expect(states.get(key(quiet))).toBe("running");
+    expect((await shell(quiet, "echo late > ~/late.txt; sync")).exitCode).toBe(0);
     expect(await manager.relieveDisk()).toBeNull();
     await expect(shell(growing, "true")).rejects.toMatchObject({
       code: "COMPUTER_WAITING_FOR_DISK",
@@ -843,7 +871,11 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     const image = path.join(idle, key(growing), "disk.img");
     const before = (await stat(image)).blocks * 512;
     freeDisk = 1023 * MIB;
-    await shell(growing, "dd if=/dev/urandom of=$HOME/small bs=1M count=20 2>/dev/null; sync");
+    expect(await manager.relieveDisk()).toBeNull();
+    await shell(
+      growing,
+      "dd if=/dev/urandom of=$HOME/more bs=1M count=360 2>/dev/null; sync; rm ~/more; sync",
+    );
     expect(await manager.relieveDisk()).toBe(key(growing));
     expect(before - (await stat(image)).blocks * 512).toBeGreaterThan(200 * MIB);
     freeDisk = Number.MAX_SAFE_INTEGER;

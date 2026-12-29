@@ -11,7 +11,6 @@ public enum HandoverDemo {
     public enum Sheet: Sendable {
         case typing
         case tooMany
-        case queued
         case entryOff
         case removed
         case unpaired
@@ -49,7 +48,6 @@ public enum HandoverDemo {
         let model: HandoverSheetModel = switch kind {
         case .typing: HandoverSheetModel(demo: .share, contents: one, request: "", phase: .editing)
         case .tooMany: HandoverSheetModel(demo: .share, contents: [screenshot(0), screenshot(1)], count: 3, limit: 2, request: "", phase: .editing)
-        case .queued: HandoverSheetModel(demo: .share, contents: one, request: "", phase: .finished(.queued))
         case .entryOff: HandoverSheetModel(demo: .share, contents: one, request: "", phase: .finished(.entryOff(.share)))
         case .removed: HandoverSheetModel(demo: .share, contents: one, request: "", phase: .finished(.deviceRemoved))
         case .unpaired: HandoverSheetModel(demo: .share, contents: one, request: "", phase: .unpaired)

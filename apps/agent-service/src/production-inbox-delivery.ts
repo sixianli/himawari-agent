@@ -63,6 +63,8 @@ import {
 } from "./production-reminder-inbox.js";
 import { REVIEW_EVENT_KIND } from "./production-reviews.js";
 import {
+  MAIN_NOTE_EVENT_KIND,
+  PROJECT_WORDS_EVENT_KIND,
   type ProductionSubthreads,
   SUBTHREAD_CONTINUE_EVENT_KIND,
   SUBTHREAD_EVENT_KIND,
@@ -89,6 +91,8 @@ const LETTER_UNOPENED = "letter_unopened";
 const INBOX_RUN_PREFIX = "run:inbox:";
 const DAY_MS = 86_400_000;
 const REMINDER_GRACE_MS = 90_000;
+
+export const isInboxRun = (runId: string): boolean => runId.startsWith(INBOX_RUN_PREFIX);
 
 export interface InboxRunEvent {
   readonly entryId: string;
@@ -123,6 +127,15 @@ export class InboxRunRegistry {
   quiet(runId: string): boolean {
     const run = this.#runs.get(runId);
     return run !== undefined && run.answering !== true;
+  }
+
+  mayStaySilent(runId: string): boolean {
+    const run = this.#runs.get(runId);
+    return (
+      run !== undefined &&
+      (run.answering !== true ||
+        run.events.every(({ sourceKind }) => sourceKind === DEVICE_LATE_READ_EVENT_KIND))
+    );
   }
 
   talkOnly(runId: string): boolean {
@@ -268,7 +281,7 @@ export interface InboxDeliveryOptions {
     | "isProjectLine"
     | "settleProjectRuns"
   >;
-  readonly steerRun?: (runId: string, ref: string, text: string) => boolean;
+  readonly steerRun?: (runId: string, ref: string, text: string, fromAbove: boolean) => boolean;
   readonly checkpoints?: Pick<RunCheckpointStore, "read">;
   readonly reminders?: Pick<ProductionReminderInbox, "ensureTold">;
   readonly reminderGraceMs?: number;
@@ -300,6 +313,11 @@ function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
 
 const inTheWay = (run: { readonly status: string; readonly setAside: boolean }): boolean =>
   !TERMINAL.has(run.status) && !run.setAside;
+
+const TOLD_BY_OWNER: ReadonlySet<string> = new Set([
+  MAIN_NOTE_EVENT_KIND,
+  PROJECT_WORDS_EVENT_KIND,
+]);
 
 const projectLineMessage = (events: readonly InboxDeliveryEvent[]): string =>
   events.map(({ summary }) => summary).join("\n\n");
@@ -598,6 +616,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
           projectLine
             ? projectLineMessage(events)
             : (this.#options.subthreads?.subthreadMessage(subthreadEvents(events)) ?? ""),
+          events.every(({ entry }) => TOLD_BY_OWNER.has(entry.sourceKind)),
         );
     if (!heard) return { status: "yield" };
     await this.#markOutside(runId, events);
@@ -709,7 +728,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
 
   async #earlierRun(events: readonly InboxDeliveryEvent[]): Promise<RunId | undefined> {
     const runId = events[0]?.entry.runId as RunId | null | undefined;
-    if (!runId?.startsWith(INBOX_RUN_PREFIX)) return undefined;
+    if (!runId || !isInboxRun(runId)) return undefined;
     return (await this.#options.runs.readRun(runId)) ? runId : undefined;
   }
 

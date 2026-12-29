@@ -19,6 +19,7 @@ export const MODEL_JOB_NEEDS = Object.freeze({
   },
   "memory-dream": { suite: "memory-dream", usesTools: false, someoneWaits: false },
   "memory-cascade": { suite: "memory-cascade", usesTools: false, someoneWaits: false },
+  "step-results": { suite: "step-results", usesTools: false, someoneWaits: true },
 });
 
 export type ModelJob = keyof typeof MODEL_JOB_NEEDS;

@@ -6,6 +6,7 @@ export interface WalkAnswer {
 export function walkProjectMerge(options: {
   readonly app: unknown;
   readonly ProjectGithub: unknown;
+  readonly ProjectMerging: unknown;
   readonly lineBranchPrefix: (threadId: string) => string;
   readonly repository: string;
   readonly defaultBranch: string;

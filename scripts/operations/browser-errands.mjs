@@ -16,7 +16,11 @@ const FINGER_MOVES = 15;
 const FINGER_MOVE_MS = 16;
 const FINGER_RESTS_MS = 500;
 const FINGER_PUSHES = 3;
+const FEEL_FOR_MS = 1_500;
 const PICTURE_LINE = 6_000;
+const LEFT_EDGE = 0.01;
+const MIDDLE = 0.3;
+const SWIPE_ACROSS = 0.6;
 
 function expectPage(answer, { url, text }) {
   if (url && !new RegExp(url, "iu").test(answer.page?.url ?? ""))
@@ -81,6 +85,38 @@ function numberIn(answer, pattern) {
   const found = new RegExp(pattern, "u").exec(answer.text ?? "");
   if (!found) throw new Error(`page ${answer.page?.url} shows no ${pattern}`);
   return Number(found[1]);
+}
+
+const felt = [];
+
+function showPicture(name, { stepImage, screenshot }) {
+  const picture = (stepImage ?? screenshot)?.data ?? "";
+  for (let at = 0; at < picture.length; at += PICTURE_LINE)
+    console.log(`OPS_ERRAND_PICTURE ${name} ${picture.slice(at, at + PICTURE_LINE)}`);
+}
+
+async function feel(what, live, act) {
+  const startedAt = Date.now();
+  await act();
+  const endedAt = Date.now();
+  await pause(FEEL_FOR_MS);
+  const seen = live.view.framesAt.filter((at) => at > startedAt);
+  const during = seen.filter((at) => at <= endedAt);
+  const stops = [startedAt, ...during, endedAt];
+  felt.push({
+    what,
+    firstMs: seen.length > 0 ? seen[0] - startedAt : null,
+    behindMs: seen.length > 0 ? Math.max(0, seen[seen.length - 1] - endedAt) : null,
+    longestStopMs: Math.max(...stops.slice(1).map((at, index) => at - stops[index])),
+    pictures: seen.length,
+  });
+}
+
+async function pushUp(live) {
+  for (let push = 0; push < FINGER_PUSHES; push += 1) {
+    await feel("scroll", live, () => drag(live, { x: 0.5, y: 0.8 }, { x: 0.5, y: 0.2 }));
+    await pause(FINGER_RESTS_MS);
+  }
 }
 
 const errands = {
@@ -164,7 +200,7 @@ const errands = {
         throw new Error(`Himawari could act during the takeover: ${refused.failure ?? "ok"}`);
       const handedBack = step({ action: "hand_back" });
       live.send({ type: "tap", x: x + width / 2, y: y + height / 2 });
-      live.send({ type: "text", text: shown.name });
+      await feel("type", live, async () => live.send({ type: "text", text: shown.name }));
       live.send({ type: "key", key: "Tab" });
       live.send({ type: "text", text: shown.word });
       live.send({ type: "key", key: "Enter" });
@@ -185,7 +221,7 @@ const errands = {
     const before = numberIn(page, value);
     const after = await byHand(refOf(page, handle), (live, spot) => {
       const from = middleOf(spot);
-      return drag(live, from, { ...from, x: from.x + across });
+      return feel("drag", live, () => drag(live, from, { ...from, x: from.x + across }));
     });
     const moved = numberIn(after, value) - before;
     if (moved < least) throw new Error(`the slider moved ${moved}, expected at least ${least}`);
@@ -194,21 +230,37 @@ const errands = {
   async tick_a_small_box_by_hand() {
     const page = await step({ action: "open", url: sites.tick.url });
     const after = await byHand(refOf(page, sites.tick.box), async (live, spot) =>
-      live.send({ type: "tap", ...middleOf(spot) }),
+      feel("tap", live, async () => live.send({ type: "tap", ...middleOf(spot) })),
     );
     return expectPage(after, { text: sites.tick.ticked });
   },
+  async push_a_long_article_up_by_hand() {
+    expectPage(await step({ action: "open", url: sites.article.url }), sites.article);
+    const after = await byHand(null, pushUp);
+    if (felt.some(({ pictures }) => pictures === 0))
+      throw new Error("pushing the article up showed nothing new");
+    return after;
+  },
   async push_a_long_page_up_by_hand() {
     const page = await step({ action: "open", url: sites.long.url });
-    const after = await byHand(null, async (live) => {
-      for (let push = 0; push < FINGER_PUSHES; push += 1) {
-        await drag(live, { x: 0.5, y: 0.8 }, { x: 0.5, y: 0.2 });
-        await pause(FINGER_RESTS_MS);
-      }
-    });
+    const after = await byHand(null, pushUp);
     if (after.text.length <= page.text.length)
       throw new Error("pushing the page up brought nothing more to read");
     return after;
+  },
+  async swipe_back_from_the_left_edge_by_hand() {
+    const first = await step({ action: "open", url: sites.tick.url });
+    const second = await step({ action: "open", url: sites.tab.url });
+    if (first.page.url === second.page.url) throw new Error(`still on ${first.page.url}`);
+    const swipeFrom = (x) =>
+      byHand(null, (live) => drag(live, { x, y: 0.5 }, { x: x + SWIPE_ACROSS, y: 0.5 }));
+    const stayed = await swipeFrom(MIDDLE);
+    if (stayed.page.url !== second.page.url)
+      throw new Error(`a swipe in the middle left for ${stayed.page.url}`);
+    const back = await swipeFrom(LEFT_EDGE);
+    if (back.page.url !== first.page.url)
+      throw new Error(`a swipe from the left edge stayed on ${back.page.url}`);
+    return back;
   },
   async stop_a_stuck_page_then_open_another() {
     const stopped = await exec(
@@ -248,20 +300,21 @@ let failed = 0;
 for (const [name, errand] of Object.entries(errands)) {
   const started = Date.now();
   const seconds = () => Number(((Date.now() - started) / 1000).toFixed(1));
+  felt.length = 0;
   try {
     const page = await errand();
     console.log(
       `OPS_ERRAND ${name} PASS ${JSON.stringify({ seconds: seconds(), url: page.page?.url, title: page.page?.title })}`,
     );
-    const picture = page.stepImage?.data ?? "";
-    for (let at = 0; at < picture.length; at += PICTURE_LINE)
-      console.log(`OPS_ERRAND_PICTURE ${name} ${picture.slice(at, at + PICTURE_LINE)}`);
+    showPicture(name, page);
   } catch (error) {
     failed += 1;
     console.log(
       `OPS_ERRAND ${name} FAIL ${JSON.stringify({ seconds: seconds(), why: String(error?.message ?? error).slice(0, 400) })}`,
     );
+    showPicture(name, await step({ action: "screenshot" }).catch(() => ({})));
   }
+  if (felt.length > 0) console.log(`OPS_ERRAND_FEEL ${name} ${JSON.stringify(felt)}`);
 }
 console.log(`OPS_ERRANDS_RESULT failed=${failed}`);
 process.exitCode = failed === 0 ? 0 : 1;

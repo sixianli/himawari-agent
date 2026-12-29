@@ -42,6 +42,7 @@ interface RunState {
   readonly covered: ReadonlySet<RunId>;
 }
 
+const MESSAGES_PER_READ = 64;
 const LOADED_LIMIT = 64;
 const PREPARED_LIMIT = 8;
 
@@ -263,17 +264,25 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
     const list = await this.dependencies.artifacts.readConversation(head);
     const messages: unknown[] = [];
     const entries: Entry[] = [];
-    for (const item of list.items) {
-      if (classificationRank(item.dataClassification) > classificationRank(classification))
-        throw new Error("RUNTIME_HISTORY_CLASSIFICATION_DENIED");
-      const message = await this.readPayload(item.payloadRef);
-      messages.push(message);
-      entries.push({
-        serialized: JSON.stringify(message),
-        dataClassification: item.dataClassification,
-        messageRunId: item.messageRunId,
-        operationKey: item.operationKey,
-        payloadRef: item.payloadRef,
+    if (
+      list.items.some(
+        (item) => classificationRank(item.dataClassification) > classificationRank(classification),
+      )
+    )
+      throw new Error("RUNTIME_HISTORY_CLASSIFICATION_DENIED");
+    for (let start = 0; start < list.items.length; start += MESSAGES_PER_READ) {
+      const page = list.items.slice(start, start + MESSAGES_PER_READ);
+      const read = await Promise.all(page.map(({ payloadRef }) => this.readPayload(payloadRef)));
+      page.forEach((item, index) => {
+        const message = read[index];
+        messages.push(message);
+        entries.push({
+          serialized: JSON.stringify(message),
+          dataClassification: item.dataClassification,
+          messageRunId: item.messageRunId,
+          operationKey: item.operationKey,
+          payloadRef: item.payloadRef,
+        });
       });
     }
     return { messages, entries, coveredRunIds: list.coveredRunIds };

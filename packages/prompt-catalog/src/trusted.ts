@@ -10,20 +10,22 @@ import * as files from "./files.js";
 import * as inbox from "./inbox.js";
 import * as judgment from "./judgment.js";
 import * as memory from "./memory.js";
+import * as messageEffort from "./message-effort.js";
 import * as online from "./online.js";
 import * as owed from "./owed.js";
 import * as perception from "./perception.js";
 import * as phone from "./phone.js";
 import * as proactive from "./proactive.js";
+import * as projectCoordinator from "./project-coordinator.js";
 import * as projects from "./projects.js";
 import * as realJobs from "./real-jobs.js";
-import * as review from "./review.js";
 import * as runEnding from "./run-ending.js";
 import * as runtime from "./runtime.js";
 import * as settings from "./settings.js";
 import * as sitePost from "./site-post.js";
 import * as skillTrials from "./skill-trials.js";
 import * as skills from "./skills.js";
+import * as soul from "./soul.js";
 import * as subthreads from "./subthreads.js";
 import * as toolRecovery from "./tool-recovery.js";
 import * as tools from "./tools.js";
@@ -45,13 +47,14 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     inbox,
     judgment,
     memory,
+    messageEffort,
     online,
     perception,
     owed,
     phone,
     proactive,
+    projectCoordinator,
     projects,
-    review,
     runEnding,
     runtime,
     settings,
@@ -59,6 +62,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     realJobs,
     skillTrials,
     skills,
+    soul,
     subthreads,
     toolRecovery,
     tools,
