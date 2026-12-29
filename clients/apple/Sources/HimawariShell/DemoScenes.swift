@@ -870,6 +870,7 @@ struct DemoSceneView: View {
         AnyView(
             chat(state)
                 .environment(\.chatInsidePage, true)
+                .environment(\.chatOpensMain) {}
                 .environment(\.chatPlaceholder, words.placeholder)
                 .environment(\.chatEmptyNote, words.emptyNote)
         )

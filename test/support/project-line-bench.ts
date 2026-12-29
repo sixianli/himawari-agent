@@ -70,6 +70,7 @@ import { ProjectLineFiles } from "../../apps/agent-service/src/production-line-f
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { messageProjectsReader } from "../../apps/agent-service/src/production-message-projects.ts";
 import { ModelAllowance } from "../../apps/agent-service/src/production-model-allowance.ts";
+import { movedWordsReader } from "../../apps/agent-service/src/production-moved-words.ts";
 import {
   ONLINE_CAPABILITY_REF,
   ProductionOnlineWork,
@@ -1315,6 +1316,11 @@ export async function projectLineBench(
         repository: live.threads,
         queries: new ThreadQueryService(live.threads),
         clock: { now },
+        movedWords: movedWordsReader({
+          store: live.repository.projects(),
+          threads: live.threads,
+          mainThread: () => live.mainThread.ensure(),
+        }),
       } as never);
       const shown = (await adapter.query({
         authentication: signedIn(scope.ownerId),
@@ -1335,7 +1341,7 @@ export async function projectLineBench(
         lines: await Promise.all(
           shown.payload.messages.map(
             async (one) =>
-              `${one.saidInMainChat ? "主对话 " : ""}${one.role === "owner" ? "你" : "她"}：${await text(one.contentRef)}`,
+              `${one.saidInMainChat ? "主对话 " : ""}${one.role === "owner" ? "你" : "她"}：${await text(one.contentRef)}${one.moved ? `（${one.moved.direction === "to_main" ? "转给主对话" : `在${one.moved.project}里说的`}）` : ""}`,
           ),
         ),
         sequences: shown.payload.messages.map(({ sequence }) => sequence),

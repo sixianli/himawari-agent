@@ -132,6 +132,7 @@ import {
 import { type WaitingCardScope, withdrawApprovals } from "./production-waiting-cards.js";
 
 type Create = Parameters<ThreadCommandService["create"]>[0];
+type OwnerWordsAdmission = Parameters<ThreadCommandService["admitOwnerMessage"]>[0];
 type MessagesQuery = Parameters<ThreadRepositoryPort["readCommittedMessagesByIds"]>[0];
 
 export const SUBTHREAD_CAPABILITY_PREFIX = "owner.subthread.";
@@ -167,7 +168,29 @@ export const PROJECT_WORDS_EVENT_KIND = "project_words";
 const PROJECT_MESSAGE_PREFIX = "message:project:";
 export const projectMessageId = (key: string) => PROJECT_MESSAGE_PREFIX + key;
 export const isProjectMessage = (id: string) => id.startsWith(PROJECT_MESSAGE_PREFIX);
+
+const FROM_PROJECT_PREFIX = "message:from-project:";
+const PROJECT_ID_PREFIX = "project:";
+export type MovedShare = "whole" | "part";
+export const movedToMainId = (projectId: string, messageId: string, share: MovedShare) =>
+  `${FROM_PROJECT_PREFIX}${share}:${projectId.slice(PROJECT_ID_PREFIX.length)}:${createHash(
+    "sha256",
+  )
+    .update(messageId)
+    .digest("hex")
+    .slice(0, 32)}`;
+export const movedFromProject = (
+  messageId: string,
+): { readonly projectId: string; readonly share: MovedShare } | undefined => {
+  if (!messageId.startsWith(FROM_PROJECT_PREFIX)) return undefined;
+  const [share, project] = messageId.slice(FROM_PROJECT_PREFIX.length).split(":");
+  return {
+    projectId: `${PROJECT_ID_PREFIX}${project}`,
+    share: share === "whole" ? "whole" : "part",
+  };
+};
 const TIMER_TICK_MS = 10_000;
+const MOVE_ATTEMPTS = 5;
 const NOT_PASSED_ON = {
   not_in_background: "UNKNOWN_JOB",
   finished: "JOB_FINISHED",
@@ -687,6 +710,7 @@ export interface ProductionSubthreadsOptions {
     ThreadRepositoryPort,
     | "readCommittedMessagesByIds"
     | "listRunAnswers"
+    | "read"
     | "listRuns"
     | "listRoundsInBackground"
     | "readRunOwnerMessages"
@@ -699,7 +723,7 @@ export interface ProductionSubthreadsOptions {
     meantFor?(runId: string, words: readonly CarriedOwnerWord[]): Promise<void>;
     wakeRuns(): void;
   };
-  readonly commands: Pick<ThreadCommandService, "create">;
+  readonly commands: Pick<ThreadCommandService, "create" | "admitOwnerMessage">;
   readonly store: SubthreadStorePort;
   readonly tasks: Pick<ProductionThreadTasks, "tasks" | "content">;
   readonly externalContent: Pick<ContextExternalContent, "readThread" | "markThread">;
@@ -792,6 +816,7 @@ export interface ProjectDesk {
     threadId: string,
     words: { readonly sourceRef: string; readonly text: string },
   ): Promise<void>;
+  moveToMain(threadId: string, messageId: string, movedId: string): Promise<void>;
   answered(
     threadId: string,
     runIds: readonly string[],
@@ -1481,6 +1506,7 @@ export class ProductionSubthreads {
           externalContent: false,
         });
       },
+      moveToMain: (threadId, messageId, movedId) => this.#moveToMain(threadId, messageId, movedId),
       answered: async (threadId, runIds) => {
         const last = new Map<string, string>();
         for (const { runId, id, internal } of await this.#options.threads.listRunAnswers({
@@ -2105,6 +2131,46 @@ export class ProductionSubthreads {
       subthreadId: input.subthreadId ?? null,
     });
     if (!submitted.accepted) throw new SubthreadToolError("INPUT_INVALID");
+  }
+
+  async #moveToMain(threadId: string, messageId: string, movedId: string): Promise<void> {
+    const { threads, commands, mainThread, clock } = this.#options;
+    const scope = this.#scope as Pick<MessagesQuery, "ownerId" | "agentId">;
+    const main = (await mainThread.read()) as MessagesQuery["threadId"] | undefined;
+    const [said] = await threads.readCommittedMessagesByIds({
+      ...scope,
+      threadId: threadId as MessagesQuery["threadId"],
+      messageIds: [messageId] as unknown as MessagesQuery["messageIds"],
+    });
+    if (main === undefined || said?.role !== "owner" || said.internal)
+      throw new SubthreadToolError("INPUT_INVALID");
+    for (let attempt = 1; ; attempt += 1) {
+      const thread = await threads.read(scope.ownerId, scope.agentId, main);
+      if (!thread) throw new Error("PROJECT_MAIN_THREAD_MISSING");
+      try {
+        await commands.admitOwnerMessage({
+          ...scope,
+          threadId: main,
+          expectedThreadRevision: thread.revision,
+          sessionId: `session:${movedId}` as OwnerWordsAdmission["sessionId"],
+          idempotencyKey: movedId,
+          contentRef: said.contentRef,
+          sourceProofRef: `moved:${messageId}`,
+          dataClassification: said.dataClassification as OwnerWordsAdmission["dataClassification"],
+          resultRef: said.contentRef,
+          messageId: movedId as OwnerWordsAdmission["messageId"] & string,
+          occurredAt: clock.now(),
+        });
+        break;
+      } catch (error) {
+        if (
+          attempt === MOVE_ATTEMPTS ||
+          (error as { readonly code?: unknown }).code !== "PORT_CONFLICT"
+        )
+          throw error;
+      }
+    }
+    this.#attached?.inbox.wake();
   }
 
   async #marked(threadId: string): Promise<boolean> {

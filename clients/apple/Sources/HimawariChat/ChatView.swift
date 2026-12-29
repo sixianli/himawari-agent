@@ -41,6 +41,8 @@ public struct ChatView: View {
     @Environment(\.chatApprovalCard) private var approvalCard
     @Environment(\.chatProjectCard) private var projectCard
     @Environment(\.underMessage) private var underMessage
+    @Environment(\.linkMentions) private var linkMentions
+    @Environment(\.openMention) private var openMention
     @Environment(\.chatApprovalRuns) private var approvalRuns
     @Environment(\.chatBrowserHandBack) private var browserHandBack
     @Environment(\.chatKeepsSecret) private var keepsSecret
@@ -844,6 +846,7 @@ public struct ChatView: View {
         #if os(iOS)
         TranscriptDoors(
             openLink: { url in
+                if openMention?(url) == true { return .handled }
                 guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .systemAction }
                 safari = SafariLink(url: url)
                 return .handled
@@ -852,7 +855,7 @@ public struct ChatView: View {
             lift: lift
         )
         #else
-        TranscriptDoors(openLink: { _ in .systemAction }, openBrowser: { showLive($0) })
+        TranscriptDoors(openLink: { openMention?($0) == true ? .handled : .systemAction }, openBrowser: { showLive($0) })
         #endif
     }
 
@@ -896,6 +899,7 @@ public struct ChatView: View {
             approvalCard: approvalCard.map { make in { runId in make(runId, { openApprovals?() }, {}) } },
             projectCard: projectCard,
             underMessage: underMessage,
+            linkMentions: linkMentions,
             browserPreview: { [store, threadId] runId in
                 let opening = BrowserLiveOpening(threadId: threadId, runId: runId, takeOver: false, waitsForBrowser: true)
                 return AnyView(BrowserLiveCard(
@@ -1196,6 +1200,7 @@ struct ChatRowActions {
     let approvalCard: ((String) -> AnyView)?
     let projectCard: (@MainActor (String) -> AnyView)?
     let underMessage: (@MainActor (_ messageId: String) -> AnyView)?
+    let linkMentions: (@MainActor (_ text: String, _ projectIds: [String]) -> String)?
     let browserPreview: ((String) -> AnyView)?
     let openSteps: (String) -> Void
     let openReceipt: (String) -> Void
@@ -1332,13 +1337,15 @@ struct ChatRowView: View, Equatable {
     private func messageRow(_ message: ThreadMessage) -> some View {
         let text = model.text ?? ""
         switch message.role {
+        case .agent where message.moved?.direction == .toMain:
+            MovedToMainLine()
         case .agent:
             VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
                 VStack(spacing: DesignTokens.Chat.bubbleGroupGap) {
                     if let app = message.sentToChatApp {
                         ChatAppCaption(text: L.format("chat.sent.to.app", app), side: .her)
                     }
-                    HerBubble(text: text, quote: model.quote, jump: actions.jump, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                    HerBubble(text: actions.linkMentions?(text, message.projects) ?? text, quote: model.quote, jump: actions.jump, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
                 }
                 if let ending = message.call?.ending {
                     VoiceCutLine(ending: ending)
@@ -1386,7 +1393,13 @@ struct ChatRowView: View, Equatable {
                 if message.saidInMainChat {
                     ChatAppCaption(text: L.text("chat.said.in.main"), side: .owner)
                 }
+                if let moved = message.moved, moved.direction == .fromProject {
+                    ChatAppCaption(text: L.format("chat.said.in.project", moved.project), side: .owner)
+                }
                 OwnerBubble(text: text, quote: model.quote, jump: actions.jump, maxWidth: model.ownerWidth, menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                if message.moved?.direction == .toMain {
+                    MovedToMainLine()
+                }
             }
         case .system where !message.files.isEmpty:
             FileChangeNote(message: message, changes: actions.noteChanges, open: actions.openNote)

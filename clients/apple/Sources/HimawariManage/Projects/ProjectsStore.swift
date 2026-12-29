@@ -174,6 +174,10 @@ public final class ProjectsStore {
         return page
     }
 
+    public func linkingMentions(_ text: String, _ projectIds: [String]) -> String {
+        MentionedPlaces.linking(text, projectIds.compactMap { seen[$0] }.flatMap(\.mentionedPlaces))
+    }
+
     func replacedWords(toldIn messageId: String) -> [String] {
         seen.values.flatMap { $0.plan?.replaced ?? [] }.filter { $0.messageId == messageId }.map(\.text)
     }

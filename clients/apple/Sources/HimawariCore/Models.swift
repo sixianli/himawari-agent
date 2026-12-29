@@ -403,6 +403,7 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var spoken = false
     public var call: MessageCall? = nil
     public var saidInMainChat = false
+    public var moved: MovedWords? = nil
     public var files: [MessageFile] = []
     public var memoryNotices: [MemoryNotice] = []
     public var letters: [MessageLetter] = []
@@ -412,6 +413,17 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var fromChatApp: String? = nil
     public var sentToChatApp: String? = nil
     public var id: String { messageId }
+}
+
+public struct MovedWords: Codable, Sendable, Equatable {
+    public enum Direction: String, Codable, Sendable {
+        case toMain = "to_main"
+        case fromProject = "from_project"
+    }
+
+    public let direction: Direction
+    public let projectId: String
+    public let project: String
 }
 
 public struct MessageLetter: Codable, Sendable, Equatable, Identifiable {
@@ -501,6 +513,7 @@ extension ThreadMessage {
         spoken = (try? container.decodeIfPresent(Bool.self, forKey: .spoken)) ?? false
         call = try? container.decodeIfPresent(MessageCall.self, forKey: .call)
         saidInMainChat = (try? container.decodeIfPresent(Bool.self, forKey: .saidInMainChat)) ?? false
+        moved = try? container.decodeIfPresent(MovedWords.self, forKey: .moved)
         files = (try? container.decodeIfPresent([MessageFile].self, forKey: .files)) ?? []
         memoryNotices = (try? container.decodeIfPresent([MemoryNotice].self, forKey: .memoryNotices)) ?? []
         letters = (try? container.decodeIfPresent([MessageLetter].self, forKey: .letters)) ?? []

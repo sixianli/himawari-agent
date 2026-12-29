@@ -6,6 +6,7 @@ struct ProjectHomePage: View {
     let store: ProjectsStore
     let projectId: String
     let links: ProjectLinks
+    @State private var mentioned: ProjectLinePlace?
 
     private var page: ProjectPage? { store.seen[projectId] }
 
@@ -22,9 +23,15 @@ struct ProjectHomePage: View {
                     .environment(\.underMessage) { messageId in
                         AnyView(ProjectSwapBack(store: store, messageId: messageId) { links.tell?(threadId, $0) })
                     }
+                    .environment(\.linkMentions) { [store, projectId] text, _ in store.linkingMentions(text, [projectId]) }
+                    .environment(\.openMention) { url in
+                        mentioned = ProjectLinePlace(url)
+                        return mentioned != nil
+                    }
             }
             .background(Color.hmBackground)
             .navigationTitle(page.name)
+            .navigationDestination(item: $mentioned) { ProjectMentionedLinePage(store: store, place: $0, links: links) }
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -38,6 +45,23 @@ struct ProjectHomePage: View {
         while !Task.isCancelled {
             _ = try? await store.page(projectId)
             try? await Task.sleep(for: .seconds(20))
+        }
+    }
+}
+
+struct ProjectMentionedLinePage: View {
+    let store: ProjectsStore
+    let place: ProjectLinePlace
+    let links: ProjectLinks
+
+    var body: some View {
+        if let project = store.seen[place.projectId] {
+            ProjectLineTalkPage(store: store, project: project, threadId: place.threadId, title: project.lines.first { $0.threadId == place.threadId }?.title ?? "", links: links)
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.hmBackground)
+                .task { _ = try? await store.page(place.projectId) }
         }
     }
 }

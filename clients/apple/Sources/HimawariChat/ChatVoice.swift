@@ -45,6 +45,7 @@ extension EnvironmentValues {
     @Entry public var chatStopBackground: (@MainActor @Sendable (_ threadId: String, _ matter: String?) async throws -> Void)? = nil
     @Entry public var chatOpensMemoryBatch: (@MainActor (_ batchIds: [String]) -> Void)? = nil
     @Entry public var chatOpensLetters: (@MainActor (_ letters: [MessageLetter]) -> Void)? = nil
+    @Entry public var chatOpensMain: (@MainActor () -> Void)? = nil
     @Entry public var chatOpensModels: (@MainActor () -> Void)? = nil
     @Entry public var chatOpensSoul: (@MainActor @Sendable () -> Void)? = nil
     @Entry public var chatUndoesSoul: (@MainActor @Sendable (_ notice: SoulNotice) async throws -> Void)? = nil

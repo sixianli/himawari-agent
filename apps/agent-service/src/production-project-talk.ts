@@ -26,7 +26,13 @@ import {
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import type { ProjectDesk, SaidMessage } from "./production-subthreads.js";
-import { PROJECT_WORDS_EVENT_KIND, projectMessageId } from "./production-subthreads.js";
+import {
+  type MovedShare,
+  movedFromProject,
+  movedToMainId,
+  PROJECT_WORDS_EVENT_KIND,
+  projectMessageId,
+} from "./production-subthreads.js";
 
 type Post = Parameters<ThreadCommandService["postAgentMessage"]>[0];
 
@@ -196,7 +202,49 @@ export class ProjectTalk {
   }
 
   async hearOwnThread(project: ProjectRecord, runId: string): Promise<void> {
-    await this.#keep(project, await this.#options.desk.said(runId));
+    const said = await this.#options.desk.said(runId);
+    const moved = await this.#moved(project, said, "whole");
+    await this.#keep(
+      project,
+      said.filter(({ messageId }) => !moved.has(messageId)),
+    );
+  }
+
+  async moveToMain(
+    project: ProjectRecord,
+    coordinator: string,
+    runId: string,
+    share: MovedShare,
+  ): Promise<boolean> {
+    const { desk } = this.#options;
+    const said = await desk.said(runId);
+    if (said.length === 0) return false;
+    const before = new Set([
+      ...(await this.#moved(project, said, "whole")),
+      ...(await this.#moved(project, said, "part")),
+    ]);
+    for (const { messageId } of said)
+      if (!before.has(messageId))
+        await desk.moveToMain(coordinator, messageId, movedToMainId(project.id, messageId, share));
+    if (share === "part") await this.hearOwnThread(project, runId);
+    return true;
+  }
+
+  async #moved(
+    project: ProjectRecord,
+    said: readonly SaidMessage[],
+    share: MovedShare,
+  ): Promise<ReadonlySet<string>> {
+    const main = said.length === 0 ? undefined : await this.#options.desk.mainThread();
+    if (main === undefined) return new Set();
+    const copies = new Map(
+      said.map(({ messageId }) => [movedToMainId(project.id, messageId, share), messageId]),
+    );
+    const there = await this.#options.desk.messages(
+      main,
+      [...copies.keys()].map((messageId) => ({ messageId })),
+    );
+    return new Set(there.flatMap(({ messageId }) => copies.get(messageId) ?? []));
   }
 
   async column(project: ProjectRecord, since?: string): Promise<string | undefined> {
@@ -307,6 +355,8 @@ export class ProjectTalk {
     const { store, clock } = this.#options;
     const kept: string[] = [];
     for (const { messageId, question, runId } of said) {
+      const from = movedFromProject(messageId);
+      if (from?.projectId === project.id && from.share === "part") continue;
       const id = this.#wordsId(project, messageId);
       const fresh = await store.keepWords({
         ...this.#scope,

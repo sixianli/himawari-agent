@@ -230,6 +230,7 @@ import { threadMessageFilesReader } from "./production-message-files.js";
 import { messageProjectsReader } from "./production-message-projects.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
+import { movedWordsReader } from "./production-moved-words.js";
 import type { ProductionOwed } from "./production-owed.js";
 import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import type { ProductionOwnMailbox } from "./production-own-mailbox.js";
@@ -1160,6 +1161,11 @@ export async function createProductionHttpComposition(
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches(), repository.memoryBook()),
     ...(options.ownMailbox ? { letters: lettersInChatReader(options.ownMailbox.mailbox) } : {}),
     messageProjects: messageProjectsReader(repository.projects()),
+    movedWords: movedWordsReader({
+      store: repository.projects(),
+      threads,
+      mainThread: () => mainThread.read(),
+    }),
     ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
     ...(options.soulNotices ? { soulNotices: options.soulNotices } : {}),
     chatAppTitle,

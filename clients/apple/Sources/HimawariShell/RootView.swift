@@ -219,7 +219,8 @@ struct MainShell: View {
             models: { openHer(.models) },
             soul: { openHer(.soul) },
             skill: { name in openHer(.skill(name)) },
-            project: { projectId in openHer(.project(projectId)) }
+            project: { projectId in openHer(.project(projectId)) },
+            projectLine: { place in openHer(.projectLine(place)) }
         )
     }
 
@@ -241,15 +242,17 @@ struct MainShell: View {
     }
 
     private func chatInsidePage(_ threadId: String, _ words: ProjectChatWords) -> some View {
-        let inside = MainChatDoors(herPage: nil, tasks: nil, approvals: doors.approvals, memoryBatch: doors.memoryBatch, models: doors.models, soul: doors.soul, skill: doors.skill, project: nil)
+        let inside = MainChatDoors(herPage: nil, tasks: nil, approvals: doors.approvals, memoryBatch: doors.memoryBatch, models: doors.models, soul: doors.soul, skill: doors.skill, project: nil, projectLine: nil)
         #if os(iOS)
         return MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: false, doors: inside, browserSignIn: $browserSignIn, dictation: dictation)
             .environment(\.chatInsidePage, true)
+            .environment(\.chatOpensMain) { herSheet = nil }
             .environment(\.chatPlaceholder, words.placeholder)
             .environment(\.chatEmptyNote, words.emptyNote)
         #else
         return MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: false, doors: inside, browserSignIn: $browserSignIn)
             .environment(\.chatInsidePage, true)
+            .environment(\.chatOpensMain) { herSheet = nil }
             .environment(\.chatPlaceholder, words.placeholder)
             .environment(\.chatEmptyNote, words.emptyNote)
         #endif
@@ -332,6 +335,7 @@ struct MainChatDoors {
     let soul: (@MainActor @Sendable () -> Void)?
     let skill: @MainActor @Sendable (String) -> Void
     let project: (@MainActor (String) -> Void)?
+    let projectLine: (@MainActor (ProjectLinePlace) -> Void)?
 }
 
 struct MainChat: View {
@@ -369,6 +373,18 @@ struct MainChat: View {
             .modifier(ActsOnWork(model: model, actions: actions, browserSignIn: $browserSignIn))
             .environment(\.chatProjectCard, projectCard)
             .transformEnvironment(\.underMessage) { under in if under == nil { under = underMessage } }
+            .transformEnvironment(\.linkMentions) { link in
+                if link == nil, let projects, doors.projectLine != nil { link = { projects.linkingMentions($0, $1) } }
+            }
+            .transformEnvironment(\.openMention) { open in
+                if open == nil, let openLine = doors.projectLine {
+                    open = { url in
+                        guard let place = ProjectLinePlace(url) else { return false }
+                        openLine(place)
+                        return true
+                    }
+                }
+            }
             .environment(\.heldFileStore, files)
             .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)

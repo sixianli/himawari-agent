@@ -196,6 +196,7 @@ export const PROJECT_ACTIONS = [
   "view",
   "code",
   "say",
+  "to_main",
 ] as const;
 type ProjectAction = (typeof PROJECT_ACTIONS)[number];
 const CHANGES_THE_RESERVE: ReadonlySet<ProjectAction> = new Set([
@@ -242,6 +243,7 @@ const PATH_LIMIT = 400;
 
 const opened = (name: string) => `“${name}”开始了，先做什么马上告诉你。`;
 const passedOn = (name: string) => `带给“${name}”了。`;
+const MOVED_TO_MAIN = "转给主对话了。";
 const NOTHING_BEFORE: ReadyToStart = { before: undefined, findings: [] };
 const NOT_IN_MAIN = "还没合进主分支，或者主分支的检查还没过";
 const NOBODY_ON_IT = "还没有件去做";
@@ -675,6 +677,7 @@ export function coordinatorToolDescriptor(): RuntimeToolDescriptor {
     kind: { type: "string", enum: [...PROJECT_SPEECHES] },
     said: field(SAID_LIMIT),
     publish: { type: "boolean" },
+    keep_going: { type: "boolean" },
     url: field(PATH_LIMIT),
   });
 }
@@ -707,6 +710,7 @@ export const PROJECT_FIELDS: Readonly<Record<ProjectAction, ActionFields>> = {
   view: { required: [], optional: [] },
   code: { required: [], optional: ["line", "path"] },
   say: { required: ["kind", "text"], optional: ["budget", "every_project", "repository"] },
+  to_main: { required: [], optional: ["keep_going"] },
 };
 
 function siteArgument(value: unknown): string | undefined {
@@ -895,6 +899,15 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const { action, args } = actionArguments(invocation.arguments, PROJECT_FIELDS);
     await hooks.authorize();
     const project = await this.#projectById(conversation.coordinates);
+    if (action === "to_main") {
+      const share = args["keep_going"] === true ? "part" : "whole";
+      if (!(await this.#talk.moveToMain(project, conversation.threadId, invocation.runId, share)))
+        throw new ProjectToolError("NOTHING_SAID");
+      return {
+        value: { moved_to_main_chat: true },
+        ...(share === "whole" ? { closingWords: MOVED_TO_MAIN } : {}),
+      };
+    }
     await this.#talk.hearOwnThread(project, invocation.runId);
     const result = await this.#coordinate(invocation, project, conversation.threadId, action, args);
     if (CHANGES_THE_RESERVE.has(action)) await this.#keepForFinal(project.id);
@@ -905,7 +918,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     invocation: RuntimeToolInvocation,
     project: ProjectRecord,
     coordinator: string,
-    action: ProjectAction,
+    action: Exclude<ProjectAction, "to_main">,
     args: Readonly<Record<string, unknown>>,
   ): Promise<ProjectToolResult> {
     switch (action) {

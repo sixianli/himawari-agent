@@ -116,6 +116,7 @@ public struct HerPage: View {
         case files
         case projects
         case project(String)
+        case projectLine(ProjectLinePlace)
         case tasks
         case vault(VaultRoute)
         case permission(String)
@@ -198,6 +199,7 @@ public struct HerPage: View {
             case .files: "files"
             case .projects: "projects"
             case .project: "project"
+            case .projectLine: "project-line"
             case .tasks: "tasks"
             case .vault: "vault"
             case .permission: "permission"
@@ -639,6 +641,8 @@ public struct HerPage: View {
             ProjectsPage(store: projects)
         case .project(let projectId):
             ProjectHomePage(store: projects, projectId: projectId, links: projectLinks)
+        case .projectLine(let place):
+            ProjectMentionedLinePage(store: projects, place: place, links: projectLinks)
         case .tasks:
             work?.rounds()
         case .name:

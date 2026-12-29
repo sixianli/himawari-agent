@@ -2770,6 +2770,7 @@ export async function startTenantRuntime(
         repository: repository.threadRepository(),
         clock: { now: () => clock.now() },
         authority: () => activeAuthority.authorityFence(),
+        ownerInbox: { queued: () => undefined },
       });
       const threadOfRun = async (runId: string) =>
         (await runSources.read(runId as never))?.threadId;

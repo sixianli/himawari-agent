@@ -20,6 +20,7 @@ import {
   type MessageOptionsV3,
   type MessageSkillNoticeV3,
   type MessageSoulNoticeV3,
+  type MovedWordsV3,
   type ThreadBackgroundRounds,
   type ThreadExecutionEventsSubscription,
   type ThreadExecutionStreamEvent,
@@ -116,6 +117,15 @@ export interface ThreadMessageProjectsPort {
   }): Promise<ReadonlyMap<string, readonly string[]>>;
 }
 
+export interface ThreadMovedWordsPort {
+  moved(input: {
+    readonly ownerId: ReturnType<typeof createOwnerId>;
+    readonly agentId: ReturnType<typeof createAgentId>;
+    readonly threadId: string;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, MovedWordsV3>>;
+}
+
 export interface ThreadSkillNoticesPort {
   notices(input: {
     readonly ownerId: string;
@@ -148,6 +158,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly memoryNotices?: ThreadMemoryNoticesPort;
   readonly letters?: ThreadLettersPort;
   readonly messageProjects?: ThreadMessageProjectsPort;
+  readonly movedWords?: ThreadMovedWordsPort;
   readonly skillNotices?: ThreadSkillNoticesPort;
   readonly soulNotices?: ThreadSoulNoticesPort;
   readonly chatAppTitle?: (app: string) => string;
@@ -743,6 +754,14 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Map<string, readonly string[]>();
+        const moved = this.#dependencies.movedWords
+          ? await this.#dependencies.movedWords.moved({
+              ownerId,
+              agentId,
+              threadId: result.thread.id,
+              messages: result.messages,
+            })
+          : new Map<string, MovedWordsV3>();
         const skillNotices = this.#dependencies.skillNotices
           ? await this.#dependencies.skillNotices.notices({
               ownerId,
@@ -779,6 +798,7 @@ export class ProductThreadGatewayAdapter
               spoken: spoken.has(message.id),
               call: calls.get(message.id) ?? null,
               saidInMainChat: message.threadId !== result.thread.id,
+              moved: moved.get(message.id) ?? null,
               files: files.get(message.id) ?? filesFromMainChat.get(message.id) ?? [],
               memoryNotices: memoryNotices.get(message.id) ?? [],
               letters: letters?.get(message.id) ?? [],

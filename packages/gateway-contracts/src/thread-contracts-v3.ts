@@ -515,6 +515,13 @@ export const messageSoulNoticeV3Schema = object({
 });
 export type MessageSoulNoticeV3 = InferSchema<typeof messageSoulNoticeV3Schema>;
 
+export const movedWordsV3Schema = object({
+  direction: enumeration(["to_main", "from_project"]),
+  projectId: machineString,
+  project: boundedString(200),
+});
+export type MovedWordsV3 = InferSchema<typeof movedWordsV3Schema>;
+
 export const threadMessageSummaryV3Schema = object({
   messageId: machineString,
   sequence: integer(1),
@@ -530,6 +537,7 @@ export const threadMessageSummaryV3Schema = object({
   spoken: booleanValue,
   call: nullable(messageCallV3Schema),
   saidInMainChat: booleanValue,
+  moved: nullable(movedWordsV3Schema),
   files: array(messageFileV3Schema),
   memoryNotices: array(messageMemoryNoticeV3Schema),
   letters: array(messageLetterV3Schema),
