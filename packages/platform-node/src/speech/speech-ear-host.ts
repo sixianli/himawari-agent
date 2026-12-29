@@ -1,3 +1,4 @@
+import { type HumanVoice, loadHumanVoice } from "./human-voice.ts";
 import { loadSenseVoiceModel, type SpeechModel } from "./sense-voice-model.ts";
 import { SPEECH_CODE } from "./speech-error.ts";
 import { SPEECH_SAMPLE_RATE } from "./speech-features.ts";
@@ -5,6 +6,7 @@ import { SPEECH_SAMPLE_RATE } from "./speech-features.ts";
 export interface SpeechEarRequest {
   readonly directory: string;
   readonly threads: number;
+  readonly humanVoice: string | null;
 }
 
 export interface SpeechEarSound {
@@ -30,12 +32,16 @@ function samplesOf(sound: Uint8Array): Float32Array {
 }
 
 let model: Promise<SpeechModel> | undefined;
+let humanVoice: Promise<HumanVoice | null> = Promise.resolve(null);
 let line: Promise<void> = Promise.resolve();
 
 async function answer({ id, sound }: SpeechEarSound): Promise<SpeechEarReply> {
   try {
     if (!model) throw new Error("SPEECH_EAR_NOT_STARTED");
-    const text = await (await model).transcribe(samplesOf(sound), SPEECH_SAMPLE_RATE);
+    const samples = samplesOf(sound);
+    const voice = await humanVoice;
+    if (voice && !(await voice.heardIn(samples))) return { id, ok: true, text: "" };
+    const text = await (await model).transcribe(samples, SPEECH_SAMPLE_RATE);
     return { id, ok: true, text };
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
@@ -47,6 +53,8 @@ process.on("message", (message: SpeechEarRequest | SpeechEarSound) => {
   if ("directory" in message) {
     model = loadSenseVoiceModel(message.directory, message.threads);
     model.catch(() => undefined);
+    if (message.humanVoice !== null) humanVoice = loadHumanVoice(message.humanVoice);
+    humanVoice.catch(() => undefined);
     return;
   }
   line = line.then(async () => {

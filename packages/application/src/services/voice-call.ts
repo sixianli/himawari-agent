@@ -143,6 +143,7 @@ export class VoiceCall {
   #open: Turn | null = null;
   #latest: Turn | null = null;
   #reply: Reply | null = null;
+  #soundUntil = 0;
   #turns = 0;
   #replies = 0;
   #line: Promise<void> = Promise.resolve();
@@ -160,6 +161,7 @@ export class VoiceCall {
       bytesPerMs: MIC_BYTES_PER_MS,
       pace: options.pace.own,
       clock: options.clock,
+      himawariSpeaks: () => this.#himawariSpeaks(),
       onPiece: (piece) => {
         if (!this.#ended) this.#showHeard(piece);
         this.#heard(piece);
@@ -204,6 +206,10 @@ export class VoiceCall {
     if (!this.#frontReady || !this.#frontListens) return;
     this.#front?.hear(sound);
     this.#micFedUntil += milliseconds;
+  }
+
+  phoneListens(listens: boolean): void {
+    this.#own.phoneListens(listens);
   }
 
   phoneHeard(piece: VoiceHeardPiece): void {
@@ -323,6 +329,7 @@ export class VoiceCall {
       loudestDecibels: heard.loudest > 0 ? Math.round(20 * Math.log10(heard.loudest)) : null,
       phonePieces: heard.phonePieces,
       ownPieces: heard.ownPieces,
+      withheldPieces: heard.withheldPieces,
       slowestWritingMs: Math.round(heard.slowestWritingMs),
       firstWordsMs: this.#firstWordsMs,
       replies: this.#replies,
@@ -427,7 +434,13 @@ export class VoiceCall {
       reply.soundMs += sound.byteLength / SOUND_BYTES_PER_MS;
       reply.firstSoundAt ??= this.#options.clock.now();
     }
+    this.#soundUntil =
+      Math.max(this.#soundUntil, this.#options.clock.now()) + sound.byteLength / SOUND_BYTES_PER_MS;
     if (this.#phoneHere) this.#options.phone.play(sound);
+  }
+
+  #himawariSpeaks(): boolean {
+    return this.#reply !== null || this.#options.clock.now() < this.#soundUntil;
   }
 
   #hearFromFront(event: VoiceFrontEvent): void {
@@ -558,6 +571,7 @@ export class VoiceCall {
     const reply = this.#reply;
     if (!reply || this.#stopped.has(reply.number)) return;
     this.#options.phone.send({ type: "stop", reply: reply.number });
+    this.#soundUntil = 0;
     this.#stopped.set(reply.number, reply);
     const heardMs = this.#heardMs(reply);
     this.#after(`stop:${reply.number}`, this.#options.pace.stopReportMs, () =>
