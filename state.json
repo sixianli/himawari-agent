@@ -329,7 +329,8 @@
     "runs": [
       "52608614908",
       "52612037786",
-      "52615180384"
+      "52615180384",
+      "52621172246"
     ],
     "tasks": [
       {
@@ -448,8 +449,8 @@
           "e2e:HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps",
           "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationSendingKeepsTheMessagesOnScreen"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52621172246",
         "failures": 0,
         "results": null
       },
