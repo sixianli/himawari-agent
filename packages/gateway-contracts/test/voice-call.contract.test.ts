@@ -82,6 +82,21 @@ describe("what the phone and the server say to each other during a voice call", 
     expect(parseVoicePictureLabel(picture)).toMatchObject({ orientation: "up", covered: [] });
   });
 
+  it("[ADR-0401-D14] reads the picture details exactly as the iPhone writes them", () => {
+    expect(
+      parseVoicePictureLabel(
+        "call=0b8f6f0e-3c0e-4d1a-9a55-5d2f6f0c1a2b&at=1800000000250&width=600&height=800&scale=0.012500&up=up&covered=30%2C50%2C320%2C50%3B0%2C0%2C5%2C6",
+      ),
+    ).toMatchObject({
+      takenAtMs: 1_800_000_000_250,
+      scale: 0.0125,
+      covered: [
+        { x: 30, y: 50, width: 320, height: 50 },
+        { x: 0, y: 0, width: 5, height: 6 },
+      ],
+    });
+  });
+
   it.each([
     ["no call number", "at=1&width=10&height=10&scale=1"],
     ["a call number that is not one", "call=1&at=1&width=10&height=10&scale=1"],
