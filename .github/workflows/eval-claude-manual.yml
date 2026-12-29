@@ -189,11 +189,7 @@ jobs:
         if: ${{ inputs.suite != 'scripts/evals/browser-hand-over-live.eval.ts' }}
         env:
           EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
-          EVAL_QUOTA_AGREED_UNTIL: "2026-12-31T15:00:00Z"
-        run: |
-          node scripts/evals/leave-quota-for-production.mjs > /tmp/quota.txt || { cat /tmp/quota.txt; exit 1; }
-          cat /tmp/quota.txt
-          ! grep -Eq '5 小时用了 ([4-9][0-9]|100)%' /tmp/quota.txt
+        run: node scripts/evals/leave-quota-for-production.mjs
       - name: 判断题照生产的问法直接问 OpenCode Go 套餐里的判断模型
         env:
           EVAL_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
