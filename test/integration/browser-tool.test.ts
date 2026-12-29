@@ -218,6 +218,20 @@ describe("browser tool in the owner's own computer", () => {
   );
 
   it(
+    "closes the page without asking or opening anything, whether or not one is open",
+    async () => {
+      const closing = (id: string) => use(call(id, { action: "close" }));
+      await openPublicly(call("call:close-open", { action: "open", url: SITE }));
+      const [before, cards] = [asked, await pendingCount()];
+      expect((await closing("call:close-1")).value).toMatchObject({ outcome: "closed" });
+      expect((await closing("call:close-2")).value).toMatchObject({ outcome: "closed" });
+      expect(asked).toBe(before);
+      expect(await pendingCount()).toBe(cards);
+    },
+    CALL_MS * 2,
+  );
+
+  it(
     "keeps a picture of the page after each step for the steps page without giving it to the model",
     async () => {
       const step = await use(call("call:step-picture", { action: "read" }));

@@ -76,6 +76,7 @@ const ACTIONS = new Set([
   "back",
   "screenshot",
   "status",
+  "close",
   "hand_back",
   "ask_owner",
   "vault_check",
@@ -3981,6 +3982,7 @@ class BrowserSessions {
     if (!this.#sessions.has(name) && request.action === "hand_back")
       return { ok: true, inControl: false, operatedSeconds: 0 };
     if (!this.#sessions.has(name) && request.action === "ask_owner") return { ok: true };
+    if (request.action === "close") return this.#closeTab(name);
     const entry = this.#entryOf(request, now);
     const { session } = entry;
     try {
@@ -3990,6 +3992,18 @@ class BrowserSessions {
       await session.keep().catch(() => undefined);
       if (request.keepMs) await this.#expire(now - request.keepMs).catch(() => undefined);
     }
+  }
+
+  async #closeTab(name) {
+    const entry = this.#sessions.get(name);
+    if (entry) await this.#putAway(name, entry, "asked");
+    return { ok: true };
+  }
+
+  async #putAway(name, entry, why) {
+    this.#sessions.delete(name);
+    trace("tab.closed", { why });
+    await entry.session.close();
   }
 
   async #siteAction(request, now) {
@@ -4067,9 +4081,7 @@ class BrowserSessions {
       if (!why) continue;
       await this.inTurn({ session: name }, async () => {
         if (entry.session.inUse() || this.#sessions.get(name) !== entry) return;
-        this.#sessions.delete(name);
-        trace("tab.closed", { why });
-        await entry.session.close();
+        await this.#putAway(name, entry, why);
       });
     }
     if (![...this.#sessions.values()].some(({ own }) => own)) await this.#ownPlace.close();

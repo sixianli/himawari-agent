@@ -58,6 +58,8 @@ import {
   TOOL_RESULT_BROWSER_CARD_OWNERS_STEP,
   TOOL_RESULT_BROWSER_CARD_PAGE_INSTRUCTS,
   TOOL_RESULT_BROWSER_CARD_WANTED,
+  TOOL_RESULT_BROWSER_CLOSE_ON_MAC,
+  TOOL_RESULT_BROWSER_CLOSED,
   TOOL_RESULT_BROWSER_FILE_NOT_READ,
   TOOL_RESULT_BROWSER_FILE_ON_MAC,
   TOOL_RESULT_BROWSER_FILE_WANTED,
@@ -227,6 +229,7 @@ const MODEL_ACTIONS = [
   "press",
   "back",
   "screenshot",
+  "close",
   "sign_in",
   "ask_code",
   "sign_up",
@@ -253,6 +256,7 @@ const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freez
   press: ["action", "key"],
   back: ["action"],
   screenshot: ["action", "send"],
+  close: ["action"],
   sign_in: ["action", "item", "fields", "submit", "purpose"],
   ask_code: ["action", "ref", "submit", "purpose"],
   sign_up: ["action", "entries", "fields", "accepts", "ref", "card"],
@@ -768,6 +772,7 @@ const BODIES: Readonly<Record<ModelAction, Readonly<Record<BrowserLocale, string
     press: { "zh-CN": "按键", en: "Press a key", ja: "キーを押す" },
     back: { "zh-CN": "后退", en: "Go back", ja: "戻る" },
     screenshot: { "zh-CN": "截图", en: "Screenshot", ja: "スクリーンショット" },
+    close: { "zh-CN": "关掉网页", en: "Close the page", ja: "ページを閉じる" },
     sign_in: { "zh-CN": "用保险箱登录", en: "Sign in from the vault", ja: "金庫でログイン" },
     ask_code: { "zh-CN": "填验证码", en: "Enter a code", ja: "コードを入力" },
     sign_up: { "zh-CN": "注册账号", en: "Sign up", ja: "アカウント登録" },
@@ -1382,6 +1387,7 @@ export class ProductionBrowserTools {
     if (!deadline || !Number.isFinite(Date.parse(deadline))) throw invalid("deadline");
     const request = this.#request(action, args);
     await this.restore();
+    if (action === "close") return this.#closePage(invocation, deadline);
     const own = ownTabFor(action, args);
     const macAsk = action === "open" && !own ? await this.#macAskOf(invocation, hooks) : undefined;
     const turn = await this.turnOf(invocation, action === "open" || action === "mail_link", own);
@@ -2890,6 +2896,31 @@ export class ProductionBrowserTools {
     );
     this.#arrive(session, response);
     return this.#sites.get(session) ?? null;
+  }
+
+  async #closePage(
+    invocation: RuntimeToolInvocation,
+    deadline: string,
+  ): Promise<BrowserToolResult> {
+    const closed = { value: { outcome: "closed", note: TOOL_RESULT_BROWSER_CLOSED.text } };
+    const turn = await this.turnOf(invocation, false).catch((error: unknown) => {
+      if (error instanceof BrowserToolError && error.code === "BROWSER_NO_PAGE") return undefined;
+      throw error;
+    });
+    if (!turn) return closed;
+    const { session } = turn;
+    if (this.#onMac.has(session))
+      return {
+        value: {
+          outcome: "ask_owner",
+          where: OWNER_MAC_PLACE,
+          note: TOOL_RESULT_BROWSER_CLOSE_ON_MAC.text,
+        },
+      };
+    this.#cards.movedOn(session, false);
+    await this.#exec({ action: "close", ...turn, ...this.#limits(deadline) }, deadline);
+    this.#forgetPage(session);
+    return closed;
   }
 
   async #settleTab(

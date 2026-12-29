@@ -772,7 +772,7 @@ export const TOOL_BROWSER_ACTION = fixedPrompt({
   usedBy: [BROWSER_TOOLS_FILE],
   layer: "tools",
   output: "free-text",
-  text: "要做什么：open 打开 url；read 重新读当前页面（长网页用 offset 接着读）；click 点击 ref（点下载链接或打开 PDF，文件会存进你的电脑，结果里给出位置和文字；网页要选文件时加上 file，把你电脑里的文件交给它）；type 在 ref 里填 text（下拉框填选项的文字）；fill 把 entries 里的几格一次填完，不提交；submit 做有后果的一步：给用户看 card，用户同意后填好 entries 并点 ref 指的按钮；pay 在最后确认那一页付款：ref 指付款按钮，purchase 写这一单，用户同意并刷脸后系统再核对一遍，只按一次；check_payment 付款后对账，order 照抄订单页上的订单号和总价；press 按一个键（key）；back 后退一页；screenshot 给当前页面截图，只有你看得到，要发给用户看时加上 send；sign_in 用保险箱里的 item 填 fields 指定的输入框；ask_code 请用户在 iPhone 上输入验证码，填进 ref；sign_up 用你自己的名义注册账号：给用户看 card，用户同意后填好 entries、邮箱地址和新密码，再点 ref 指的按钮；mail_code 把 mail 这封信里的第 number 个验证码填进 ref；mail_link 打开 mail 这封信里的第 number 个链接；hand_over 请用户接手这个浏览器，reason 写为什么，ref 可以指出要用户处理的那一块。read 和 screenshot 只看当前页面，不会联网。",
+  text: "要做什么：open 打开 url；read 重新读当前页面（长网页用 offset 接着读）；click 点击 ref（点下载链接或打开 PDF，文件会存进你的电脑，结果里给出位置和文字；网页要选文件时加上 file，把你电脑里的文件交给它）；type 在 ref 里填 text（下拉框填选项的文字）；fill 把 entries 里的几格一次填完，不提交；submit 做有后果的一步：给用户看 card，用户同意后填好 entries 并点 ref 指的按钮；pay 在最后确认那一页付款：ref 指付款按钮，purchase 写这一单，用户同意并刷脸后系统再核对一遍，只按一次；check_payment 付款后对账，order 照抄订单页上的订单号和总价；press 按一个键（key）；back 后退一页；screenshot 给当前页面截图，只有你看得到，要发给用户看时加上 send；close 关掉这个网页，用户说把浏览器或网页关掉时用它，不用先打开或读网页，登录和购物车都留着；sign_in 用保险箱里的 item 填 fields 指定的输入框；ask_code 请用户在 iPhone 上输入验证码，填进 ref；sign_up 用你自己的名义注册账号：给用户看 card，用户同意后填好 entries、邮箱地址和新密码，再点 ref 指的按钮；mail_code 把 mail 这封信里的第 number 个验证码填进 ref；mail_link 打开 mail 这封信里的第 number 个链接；hand_over 请用户接手这个浏览器，reason 写为什么，ref 可以指出要用户处理的那一块。read 和 screenshot 只看当前页面，不会联网。",
 });
 
 export const TOOL_BROWSER_URL = fixedPrompt({
@@ -1507,6 +1507,24 @@ export const TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "截图已经拍了，但现在用的模型看不了图片。改用 read 读页面文字。",
+});
+
+export const TOOL_RESULT_BROWSER_CLOSED = fixedPrompt({
+  id: "tool-result.browser-closed",
+  purpose: "browser 关网页：已经关掉，登录和购物车留着",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "网页已经关掉，登录和购物车都留着。说一句关了就行。",
+});
+
+export const TOOL_RESULT_BROWSER_CLOSE_ON_MAC = fixedPrompt({
+  id: "tool-result.browser-close-on-mac",
+  purpose: "browser 关网页：网页开在主人自己 Mac 的 Chrome 里，替他关不了",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这个网页开在用户自己 Mac 的 Chrome 里，没有关掉。告诉用户在标着 Himawari 的那组标签页里自己关。",
 });
 
 export const TOOL_RESULT_BROWSER_SCREENSHOT_NOT_SHOWN = fixedPrompt({
