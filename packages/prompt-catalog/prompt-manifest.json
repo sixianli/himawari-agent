@@ -4795,9 +4795,9 @@
     "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
   },
   "voice.stand-in": {
-    "sha256": "fae399ee66ebfed6d029c470fa9bc3856af40a89f1e57f1394c2dcf70bb69514",
-    "changedIn": "ADR 0423",
-    "reason": "显卡没好之前由套餐里的快模型接话：只管听、说、寒暄和转交，要查要办的一律交给主模型；事情还没开始办，不许说成办好了，也不许自己编“（结果）”"
+    "sha256": "cd0e0475f28ae6421102a81b21b04ff1f90529444658ae6e5c930cd38c71be6d",
+    "changedIn": "I-261229-dft1",
+    "reason": "没人去记、去查、去办的事，不许说成记下、查到、办好；用户叫它安静时只写【安静】，一个字不说"
   },
   "voice.turn-question": {
     "sha256": "b3b5ffc93ceba9c20689fc415711c1da91cbb05dfb756d5afcbdf2d5214b33c2",
