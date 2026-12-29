@@ -630,8 +630,9 @@ final class SettingsPagesTests: XCTestCase {
         for (name, address) in [("从", "someone@example.net"), ("寄到", "himawari@example.com")] {
             let line = app.staticTexts.matching(NSPredicate(format: "label == %@ AND value == %@", name, address)).firstMatch
             XCTAssertTrue(line.waitForExistence(timeout: 10), "VoiceOver reads \(address) without saying it is \(name)")
+            let itself = NSPredicate(format: "label == %@", address)
+            XCTAssertEqual(app.staticTexts.matching(itself).count, line.staticTexts.matching(itself).count, "\(address) is read out a second time, outside its row")
         }
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label == %@", "someone@example.net")).firstMatch.exists, "the address is read out a second time on its own")
     }
 
     func testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine() throws {
@@ -755,7 +756,7 @@ final class SettingsPagesTests: XCTestCase {
             XCTAssertTrue(page.staticTexts[heading].firstMatch.waitForExistence(timeout: 5), "no group says \(heading)")
         }
         XCTAssertFalse(app.buttons["撤销"].exists, "a list row still carries a take-back button that is easy to hit by accident")
-        let hold = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "发出前等几秒")).firstMatch
+        let hold = app.buttons["allowances-hold"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(hold, in: app), "the wait before sending is not on this page")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "10 秒", "10 秒")).firstMatch.exists, "the wait does not show the current 10 seconds")
         app.swipeDown()
