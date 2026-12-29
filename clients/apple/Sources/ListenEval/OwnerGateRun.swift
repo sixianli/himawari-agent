@@ -43,10 +43,12 @@ struct OwnerGateRun {
             var own: [[Float]] = []
             for file in files where enrolled.count < 3 || own.count < perSpeaker {
                 let sound = try Audio.monoSamples(file)
-                if enrolled.count < 3, Double(sound.count) > Self.enrollmentSeconds * Audio.rate {
-                    enrolled.append(try await embedder.embedding(samples: Self.spoken(sound), sampleRate: Audio.rate))
+                let said = Self.spoken(sound)
+                let enrolls = Double(sound.count) > Self.enrollmentSeconds * Audio.rate && Double(said.count) >= CamPlusSpeakerEmbedder.minimumSeconds * Audio.rate
+                if enrolled.count < 3, enrolls {
+                    enrolled.append(try await embedder.embedding(samples: said, sampleRate: Audio.rate))
                 } else if own.count < perSpeaker {
-                    own.append(Self.spoken(sound))
+                    own.append(said)
                 }
             }
             guard let voiceprint = Voiceprint(model: embedder.model, samples: enrolled, enrolledAt: Date()) else { throw EvalFailure.noEnrollment }
