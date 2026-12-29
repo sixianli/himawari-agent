@@ -53,6 +53,8 @@ public struct VoiceCallPatience: Sendable, Equatable {
 
 public actor VoiceCallLine {
     public static let micBytesPerMs = 32
+    private static let troubleWaitSeconds: TimeInterval = 0.5
+    private static let troubleWaits = 10
     public typealias Connect = @Sendable (_ callId: String) async throws -> VoiceCallChannel
 
     public nonisolated let updates: AsyncStream<VoiceCallUpdate>
@@ -179,6 +181,22 @@ public actor VoiceCallLine {
         }
     }
 
+    public func hangUp(because trouble: MicrophoneTrouble) async {
+        stopReading()
+        _ = speaker.stop()
+        skipsSound = true
+        var waited = 0
+        repeat {
+            await pause(Self.troubleWaitSeconds)
+            waited += 1
+        } while channel == nil && !over && waited < Self.troubleWaits
+        guard !over else { return }
+        var last = condition ?? VoiceGearCondition()
+        last.microphone = VoiceGearCondition.plain("gone-\(trouble.rawValue)-\(last.microphone)")
+        take(.condition(last))
+        await hangUp()
+    }
+
     public func hangUp() async {
         guard !over else { return }
         stopReading()
@@ -296,7 +314,7 @@ public actor VoiceCallLine {
                 unkept.removeAll { $0.sent }
                 skipsSound = false
                 redials = true
-            case .owner, .quiet, .elsewhere, .credit, .failed:
+            case .owner, .quiet, .elsewhere, .credit, .failed, .microphone:
                 finish(reason)
             }
         }

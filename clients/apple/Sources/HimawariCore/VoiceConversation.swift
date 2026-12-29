@@ -24,6 +24,14 @@ public protocol VoiceCallGear: AnyObject, Sendable {
 public enum VoiceCallProblem: Error, Sendable, Equatable {
     case microphoneDenied
     case microphoneFailed
+    case microphoneSilent
+}
+
+public enum MicrophoneTrouble: String, Sendable, Equatable, CaseIterable {
+    case failed
+    case silent
+    case late
+    case lost
 }
 
 public enum VoiceNote: String, Sendable, Equatable, CaseIterable {
@@ -186,35 +194,48 @@ public final class VoiceConversation {
         )
         self.line = line
         let closing = closing
-        let opening = Task { [patience] in
+        let allowed = Task {
             guard await gear.mayListen() else { throw VoiceCallProblem.microphoneDenied }
+        }
+        let opening = Task { [patience] in
+            try await allowed.value
             let late = Task { [weak self] in
                 try await Task.sleep(for: .seconds(patience.microphoneSeconds))
-                self?.fail(VoiceCallProblem.microphoneFailed, call: started)
+                self?.lose(.late, call: started)
             }
             defer { late.cancel() }
             await closing?.value
+            try Task.checkCancellation()
             try await gear.open()
         }
         self.opening = opening
         let linger = lingerSeconds
         Task { [weak self] in
-            await self?.talk(on: line, with: gear, once: opening, call: started)
+            await self?.talk(on: line, with: gear, once: allowed, opening: opening, call: started)
             try? await Task.sleep(for: .seconds(linger))
             guard let self, self.call == started else { return }
             self.captions = VoiceCaptions()
         }
     }
 
-    private func talk(on line: VoiceCallLine, with gear: VoiceCallGear, once opening: Task<Void, Error>, call started: Int) async {
+    private func talk(on line: VoiceCallLine, with gear: VoiceCallGear, once allowed: Task<Void, Error>, opening: Task<Void, Error>, call started: Int) async {
         do {
-            try await opening.value
+            try await allowed.value
         } catch {
-            fail(error, call: started)
+            guard started == call, active else { return }
+            leave()
+            notice = .microphoneDenied
             return
         }
         guard call == started, active else { return }
-        listenBeforeAnswer(call: started)
+        Task { [weak self] in
+            do {
+                try await opening.value
+                self?.listenOnceHeard(call: started)
+            } catch {
+                self?.lose(error as? VoiceCallProblem == .microphoneSilent ? .silent : .failed, call: started)
+            }
+        }
         let feeding = Task.detached {
             for await captured in gear.captured { await line.take(captured) }
         }
@@ -228,8 +249,10 @@ public final class VoiceConversation {
         listening.cancel()
     }
 
-    private func listenBeforeAnswer(call started: Int) {
+    private func listenOnceHeard(call started: Int) {
+        guard started == call, active else { return }
         connection = .live
+        guard !answered else { return }
         let seconds = patience.answerSeconds
         unanswered = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
@@ -273,8 +296,7 @@ public final class VoiceConversation {
         case let .deaf(deaf):
             self.deaf = deaf
         case .lost:
-            hangUp()
-            notice = .microphoneFailed
+            lose(.lost, call: started)
         }
     }
 
@@ -303,10 +325,11 @@ public final class VoiceConversation {
         captions.drop(where: isShown)
     }
 
-    private func fail(_ error: Error, call started: Int) {
-        guard started == call, active else { return }
+    private func lose(_ trouble: MicrophoneTrouble, call started: Int) {
+        guard started == call, active, let line else { return }
         leave()
-        notice = error as? VoiceCallProblem == .microphoneDenied ? .microphoneDenied : .microphoneFailed
+        notice = .microphoneFailed
+        Task { await line.hangUp(because: trouble) }
     }
 
     private func leave() {
@@ -319,6 +342,7 @@ public final class VoiceConversation {
         unanswered?.cancel()
         voiceSettles?.cancel()
         voiceJustChanged = false
+        opening?.cancel()
         let closing = Task { [opening, gear] in
             _ = try? await opening?.value
             await gear?.close()
@@ -339,15 +363,15 @@ public final class VoiceConversation {
         case .connecting:
             if active {
                 answered = true
-                connection = .connecting
+                if connection != .opening { connection = .connecting }
             }
         case let .live(voice):
             guard active else { return }
             answered = true
-            connection = .live
+            if connection != .opening { connection = .live }
             inUse(voice)
         case .reconnecting:
-            guard active else { return }
+            guard active, connection != .opening else { return }
             connection = .reconnecting
             speakingReply = nil
         case let .heard(piece):
@@ -397,7 +421,7 @@ public final class VoiceConversation {
             }
         case .failed:
             notice = .failed
-        case .owner, .quiet, .phoneGone, .elsewhere, .closing:
+        case .owner, .quiet, .phoneGone, .elsewhere, .closing, .microphone:
             break
         }
     }
