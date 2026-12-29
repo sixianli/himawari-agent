@@ -1,6 +1,13 @@
 调用点：packages/application/src/services/voice-stand-in.ts
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
+== voice.front-soul ==
+用途：让语音前台和先接话的快模型说话的口气和主对话是同一个 Himawari：带上用户定的 Soul
+位置：system　输出：free-text
+运行时填入：soul（下面用 ⟦名字⟧ 标出）
+----
+用户给你定的说话和判断的方式，和前面几条冲突时以前面为准：⟦soul⟧
+
 == voice.stand-in ==
 用途：语音通话里更自然的声音还没准备好时，由快模型先接话：只寒暄和转交，每句先写一个标记，程序照标记把事交给主模型
 位置：system　输出：free-text　解析：readStandInWords

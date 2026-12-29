@@ -121,6 +121,39 @@ export function readProjects(databasePath: string): readonly ProjectOutcome[] {
   }
 }
 
+export function refuseToOutlastTheTest(settleMs: number, testMs: number | undefined): void {
+  if (testMs && settleMs >= testMs)
+    throw new Error(
+      `EVAL_WAITS_LONGER_THAN_ITS_TEST 这道题最多等 ${settleMs / 60_000} 分钟，可这场测试 ${testMs / 60_000} 分钟就断，断了成绩全丢`,
+    );
+}
+
+export function projectProgress(databasePath: string): readonly string[] {
+  const database = new Database(databasePath, { readonly: true, fileMustExist: true });
+  try {
+    const runs = database
+      .prepare("SELECT status, count(*) AS n FROM runs GROUP BY status ORDER BY status")
+      .all() as { status: string; n: number }[];
+    const { waiting } = database
+      .prepare("SELECT count(*) AS waiting FROM project_planned_lines")
+      .get() as { waiting: number };
+    const { latest } = database.prepare("SELECT max(updated_at) AS latest FROM runs").get() as {
+      latest: string | null;
+    };
+    return [
+      ...readProjects(databasePath).map(
+        ({ orders, versions, checks }) =>
+          `单子 ${orders} 张，版本 ${versions} 个，验收 ${checks.map(({ status }) => status).join("、") || "还没有"}`,
+      ),
+      `等着开工 ${waiting} 件`,
+      `各轮 ${runs.map(({ status, n }) => `${status} ${n}`).join("、") || "还没有"}`,
+      `最后一次变动 ${latest ?? "还没有"}`,
+    ];
+  } finally {
+    database.close();
+  }
+}
+
 function said(result: Awaited<ReturnType<UserComputerClient["exec"]>>) {
   const decoder = new TextDecoder();
   return {

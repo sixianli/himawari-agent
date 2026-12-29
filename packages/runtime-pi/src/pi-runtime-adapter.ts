@@ -97,6 +97,7 @@ import {
   storedClassification,
   TOOL_USAGE_WINDOW_DAYS,
   toolResultOutcome,
+  wordsWorthShowing,
 } from "@himawari-agent/application/runtime-port";
 import {
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
@@ -3775,7 +3776,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           );
           return;
         }
-        const text = closingWords ?? joinedWords(shown.account.answered);
+        const text = closingWords ?? joinedWords(wordsWorthShowing(shown.account.answered));
         if (!text.trim()) {
           emit(
             request.threadId !== null

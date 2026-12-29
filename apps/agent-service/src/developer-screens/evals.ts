@@ -26,6 +26,8 @@ const VOID_REASONS: Readonly<Record<EvalVoidReason, string>> = {
   quota: "套餐额度用完，题没答完，不算成绩",
 };
 
+const NAMED_BY_ID = /^(?:该找回 |不该找回任何记忆，)/u;
+
 const HISTORY_ROUNDS = 5;
 
 export type QuestionKind = "new" | "flaky" | "broke" | "always";
@@ -395,8 +397,8 @@ export function suiteScreen(context: ScreenContext): DeveloperBlock[] {
             title: entry.title ?? "这道题没写标题",
             detail: [
               `${KIND_LABELS[kind]}${kind === "flaky" ? `（最近 ${standing.history.length} 版错 ${misses(entry.id)} 次）` : ""}`,
-              ...(entry.reason ? [`错成：${entry.reason}`] : []),
-            ].join(" · "),
+              ...(entry.reason && !NAMED_BY_ID.test(entry.reason) ? [entry.reason] : []),
+            ].join("\n"),
             detailTone: kind === "new" ? "red" : "sub",
           }),
         ),

@@ -49,6 +49,18 @@ document.addEventListener("mouseup", ({ clientX }) => { if (held) fetch("/at?x="
 fetch("/go").then(() => { const until = Date.now() + ${BUSY_WHILE_HELD_MS}; while (Date.now() < until); fetch("/done"); });
 </script></body></html>`;
 
+const TURN = 6;
+const lateKnob = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>late</title>
+<style>body{margin:0;font:14px serif}#knob{position:absolute;left:200px;top:300px;width:100px;height:100px;background:#06f}</style></head>
+<body><div id="knob"></div><p id="turns">0</p><script>
+document.addEventListener("mousedown", ({ clientX, clientY }) => fetch("/at?x=" + Math.round(clientX) + "&moves=" + Math.round(clientY)), true);
+const busy = () => { const until = performance.now() + 350; while (performance.now() < until); };
+fetch("/turns").then(async (answer) => {
+  const told = answer.body.getReader();
+  while (!(await told.read()).done) { document.getElementById("turns").textContent += "."; setTimeout(busy); }
+});
+</script></body></html>`;
+
 const FRAMES = 12;
 const growing = `<!doctype html><title>growing</title><button>add</button><script>
 document.querySelector("button").onclick = () => {
@@ -62,13 +74,20 @@ class TellingBrowser extends LiveBrowser {
   }
 }
 
-const pageOf: Record<string, string> = { slider, growing, knob: mouseOnly, menus: mouseOnly };
+const pageOf: Record<string, string> = {
+  slider,
+  growing,
+  knob: mouseOnly,
+  menus: mouseOnly,
+  late: lateKnob,
+};
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself", () => {
   const browser = new LiveBrowser();
   let letGo: () => void = () => undefined;
+  let turnBusy: () => void = () => undefined;
   let doneAt = 0;
   let doneSaid: () => void = () => undefined;
   let done = Promise.resolve();
@@ -79,7 +98,11 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
       browser.start((request, response) => {
         const { pathname, searchParams } = new URL(request.url ?? "/", "http://page.invalid");
         if (pathname === "/go") letGo = () => response.end("go");
-        else if (pathname === "/done") {
+        else if (pathname === "/turns") {
+          response.writeHead(200);
+          response.flushHeaders();
+          turnBusy = () => response.write("x");
+        } else if (pathname === "/done") {
           doneAt = Date.now();
           doneSaid();
           response.end("ok");
@@ -208,6 +231,34 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
         .poll(() => places, { timeout: 10_000 })
         .toEqual([{ x: Math.round(0.7 * PHONE.width), moves: 0 }]);
       await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261229-xqas] puts the mouse down where the finger was, though the page was too busy to draw itself again after a sharp picture",
+    async () => {
+      places = [];
+      const live = await takeOverBusyPage("late", false);
+      const looking = live.picturesUntilStill(TURN * 4_000).catch(() => undefined);
+      const y = 350 / PHONE.height;
+      for (let turn = 0; turn < TURN; turn += 1) {
+        turnBusy();
+        await pause(turn * 70);
+        turnBusy();
+        await pause(60);
+        live.send({ type: "press", phase: "down", x: 250 / PHONE.width, y });
+        for (let step = 1; step <= 8; step += 1) {
+          await pause(30);
+          live.send({ type: "press", phase: "move", x: (250 + step * 12) / PHONE.width, y });
+        }
+        live.send({ type: "press", phase: "up", x: 346 / PHONE.width, y });
+        await expect.poll(() => places.length, { timeout: 10_000 }).toBe(turn + 1);
+        await pause(700);
+      }
+      expect(places).toEqual(Array.from({ length: TURN }, () => ({ x: 250, moves: 350 })));
+      await live.close();
+      await looking;
     },
     CALL_MS,
   );

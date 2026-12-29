@@ -45,7 +45,12 @@ export interface ProductionOwnerMessagesOptions {
     | "unfoldOwnerRun"
     | "setRunAside"
     | "decideOwnerWords"
+    | "passOnOwnerRun"
   >;
+  readonly passOn?: (said: {
+    readonly threadId: string;
+    readonly runId: string;
+  }) => Promise<boolean>;
   readonly steering?: Pick<
     ProductionOwnerSteering,
     "listening" | "deliver" | "offer" | "finishingAnswer"
@@ -69,7 +74,7 @@ interface OwnerSaid {
 
 interface Placement {
   readonly runId: string;
-  readonly outcome: "answered" | "steered" | "folded" | "cancelled" | "missing";
+  readonly outcome: "answered" | "steered" | "folded" | "cancelled" | "missing" | "passed_on";
 }
 
 function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -123,6 +128,12 @@ export class ProductionOwnerMessages {
           runId,
           outcome: own?.status === "completed" ? "folded" : "cancelled",
         });
+        continue;
+      }
+      if (await this.#options.passOn?.({ threadId, runId })) {
+        const now = this.#options.clock.now();
+        await threads.passOnOwnerRun({ ownerId, agentId, runId, now });
+        placements.set(entry.id, { runId, outcome: "passed_on" });
         continue;
       }
       if (target !== undefined && (await this.#fold(target, runId, false)).folded.length > 0) {

@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   fixedTimeZone,
   type RunEndingReviewPort,
+  type RuntimeToolDescriptor,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
   ThreadCommandService,
@@ -45,7 +46,10 @@ export interface ProductionTurnScript {
   readonly prompt: string;
   readonly answer: string;
   readonly toolBatches: readonly (readonly FauxToolCall[])[];
-  readonly execute: (invocation: RuntimeToolInvocation) => RuntimeToolExecutionResult;
+  readonly execute: (
+    invocation: RuntimeToolInvocation,
+  ) => RuntimeToolExecutionResult | Promise<RuntimeToolExecutionResult>;
+  readonly tools?: readonly RuntimeToolDescriptor[];
   readonly observe: boolean;
   readonly beforeRun?: (databasePath: string) => void;
   readonly replies?: readonly ScriptedReply[];
@@ -173,6 +177,7 @@ export async function runProductionTurn(
             required: ["city"],
           },
         },
+        ...(script.tools ?? []),
       ],
       preflight: async () => ({
         allowed: true,

@@ -16,6 +16,7 @@ import {
   type ModelInvocationAdmissionDescriptor,
   type ModelInvocationAdmissionResolver,
   ModelInvocationAdmissionService,
+  maySayNothingToAdd,
   modelVisibleCeiling,
   type NamedSkillPort,
   OwnerProfileService,
@@ -673,7 +674,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
             threadId: request.threadId,
             runId: request.runId,
             timestamp: message.timestamp,
-            text: recallCitations.liveText(message.text),
+            text: maySayNothingToAdd(message.text) ? "" : recallCitations.liveText(message.text),
           }),
         onToolCallProgress: (request: RuntimeRequest, progress: RuntimeToolCallProgress) =>
           options.live?.toolProgress({
@@ -1211,6 +1212,13 @@ export function createProductionRunComposition(options: ProductionRunComposition
     words: {
       stopped: (runId) => reportedWords(runId, endingWords.stopped(runId)),
       failed: failedAnswer,
+    },
+    answerText: async (contentRef) => {
+      const payload = await payloads.get(contentRef);
+      if (!payload) throw new Error("RUN_ANSWER_MISSING");
+      return new TextDecoder("utf-8", { fatal: true }).decode(
+        await protector.unprotect({ ownerId, agentId, payload }),
+      );
     },
     runtime: timings.runtime(titledRuntime, "runtime"),
     trace,

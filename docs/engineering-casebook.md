@@ -124,6 +124,7 @@ verified_at: ""
   95. [等用户点同意的时候上了线，用户一点同意任务就失败：区分“换了执行者”和“换了一件事”](#case-approval-across-deploy)
   96. [服务器停顿半分钟，正在办的事就被自己停掉：过期不等于丢了](#case-expired-is-not-lost)
   97. [接手云端浏览器后，网页一忙就完全滑不动：真手机能滑，我们的不能](#case-busy-page-scroll)
+  98. [断线后重连还要等一分钟：系统把重连放回了那条死掉的连接](#case-dead-connection-reuse)
 - [小案例速查](#small-cases)
 - [业界资料的核对情况](#source-status)
 - [新增案例模板](#case-template)
@@ -150,7 +151,7 @@ verified_at: ""
 | Agent 安全：沙箱、权限、提示注入防护、外发网络控制 | [工具隔离架构](#case-tool-isolation)、[授权核对](#case-authority-checks)、[搜索供应商链](#case-web-providers)、[多用户隔离](#case-multi-user)、[命令可写工作目录并留档](#case-bash-workspace-write)、[生产机防火墙](#case-prod-firewall)、[最低 TLS 改 1.2](#case-min-tls)、[不放宽安全策略显示 Word](#case-file-preview)、[发给模型的敏感信息统一遮盖](#case-model-egress-redaction)、[自己写的指令不该被当成外来内容检查](#case-trusted-prompt-text)、[沙箱保护不能静默失效](#case-srt-locked-seccomp-helper) |
 | 延迟优化和性能分析 | [49 秒拆耗时](#case-search-latency)、[做 Word 要 50 秒：服务器没装文档库](#case-document-tools)、[沙箱冷启动](#case-sandbox-cold-start)、[授权核对](#case-authority-checks)、[每轮系统空档](#case-run-gaps)、[每一步的时间要准](#case-process-timeline)、[发送后先上屏](#case-optimistic-send)、[找记忆的向量化绕路](#case-memory-embedding-route)、[启动时逐个查权限](#case-startup-permission-audit)、[工具前后空等](#case-tool-gap-host-check)、[简单问题也要 10 秒](#case-conversation-speed)、[回答写完才整块出现](#case-streaming-answers)、[提前收尾抢掉迟到结果恢复](#case-unknown-settle-vs-late-recovery)、[网页一忙就滑不动](#case-busy-page-scroll) |
 | 模型接入、路由、上下文管理、成本 | [模型网关](#case-model-gateway)、[上下文窗口](#case-context-window)、[删掉预算上限](#case-budget-removal)、[每轮 token 和附件](#case-answer-line-attachments)、[资料放在上下文的哪里](#case-owner-material-position)、[评测裁判花钱超过生产](#case-no-expensive-models)、[评测花超拖垮生产](#case-eval-budget-outage)、[经 Magpie 用已付费套餐](#case-magpie-subscriptions)、[按实测首字定路由顺序](#case-conversation-speed)、[缓存命中的尺子](#case-cache-usage-ruler)、[搜索索引放到后台](#case-search-index-background)、[读和写挤在同一条数据库队里](#case-read-write-lanes)、[所有模型请求只走一个出口](#case-model-egress-redaction)、[发给模型的内容只追加](#case-append-only-prefix)、[Pi 升到 1.5.0](#case-pi-1-5-upgrade)、[模型预评什么时候能少给主人看](#case-model-prereview) |
-| 可靠性：失败恢复、回退、熔断 | [停顿半分钟就误停任务](#case-expired-is-not-lost)、[等同意时上线就失败](#case-approval-across-deploy)、[搜索供应商链](#case-web-providers)、[搜索开关空转](#case-search-toggle-spin)、[第十次上线](#case-tenth-deploy)、[搜索被判失联](#case-sandbox-lost-race)、[任务宿主被误杀](#case-job-host-heartbeat-after-result)、[改登录方式停服](#case-login-switch-outage)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[主动看邮件不乱打扰](#case-proactive-gmail)、[命令和主服务断联](#case-command-disconnect)、[执行进程卡住没人发现](#case-command-hang-heartbeat)、[对话并发](#case-concurrent-dispatch) |
+| 可靠性：失败恢复、回退、熔断 | [断线后重连用回死连接](#case-dead-connection-reuse)、[停顿半分钟就误停任务](#case-expired-is-not-lost)、[等同意时上线就失败](#case-approval-across-deploy)、[搜索供应商链](#case-web-providers)、[搜索开关空转](#case-search-toggle-spin)、[第十次上线](#case-tenth-deploy)、[搜索被判失联](#case-sandbox-lost-race)、[任务宿主被误杀](#case-job-host-heartbeat-after-result)、[改登录方式停服](#case-login-switch-outage)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[主动看邮件不乱打扰](#case-proactive-gmail)、[命令和主服务断联](#case-command-disconnect)、[执行进程卡住没人发现](#case-command-hang-heartbeat)、[对话并发](#case-concurrent-dispatch) |
 | 上线、回滚和事故复盘 | [第十次上线](#case-tenth-deploy)、[搜索被判失联](#case-sandbox-lost-race)、[旧前端事故](#case-static-root)、[快速交付模式](#case-fast-mode)、[第十一、十二次上线](#case-eleventh-twelfth-deploy)、[按参数生成操作包](#case-packet-generator)、[任务宿主被误杀](#case-job-host-heartbeat-after-result)、[改登录方式停服](#case-login-switch-outage)、[第十八次上线启动超时](#case-startup-permission-audit)、[每个事故落一道自动检查](#case-incident-gates)、[手机输入框整页放大](#case-phone-input-zoom)、[评测花超拖垮生产](#case-eval-budget-outage)、[检查脚本读了没写的字段](#case-s6-report-contract)、[上线只装不拆磁盘不够](#case-release-cleanup) |
 | Agent 交互体验：把执行过程如实展示给用户 | [标志“长出来”](#case-sunflower-growth-mark)、[发送后先上屏](#case-optimistic-send)、[22 条界面意见：只给主人需要的信息](#case-ui-batch-1028)、[运行中却显示“已完成”](#case-narration-status)、[记忆管理页重设计](#case-memory-page)、[用到的记忆不在步骤里](#case-memory-steps)、[每一步的时间要准](#case-process-timeline)、[回答下方一行和附件](#case-answer-line-attachments)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[文件和后台命令的“更多”栏](#case-more-panel)、[筛选按钮上的数字要真](#case-filter-counts)、[回答整段像粗体](#case-answer-weight)、[手机输入框整页放大](#case-phone-input-zoom)、[真浏览器检查先找低级错误](#case-ui-batch-1029)、[“相关记忆”其实不相关](#case-memory-relevance-threshold)、[记忆变化画成两条线](#case-memory-history)、[档案改成“每次对话都带上”开关](#case-carried-memories)、[Word、Excel、PDF 直接预览](#case-file-preview)、[审批弹两次、批准后卡住](#case-approval-stall)、[写文件时思考 44 秒一动不动](#case-silent-file-writing)、[结果早就出了，30 分钟后才推送失败](#case-unknown-result-late-settle)、[回答写完才整块出现](#case-streaming-answers) |
 | 用 AI 编码代理做工程、管理多代理协作 | [管住 AI 编码代理](#case-agent-governance)、[快速交付模式](#case-fast-mode)、[按参数生成操作包](#case-packet-generator)、[每个事故落一道自动检查](#case-incident-gates)、[CI 关掉后 main 红了 17 小时](#case-red-main-without-ci)、[云端线程读到哪些规则和技能](#case-cloud-thread-loading)、[AI 代码复核降本](#case-cheaper-code-review) |
@@ -6163,6 +6164,53 @@ Himawari 的服务和它正在办的每件事都各拿一张 30 秒的凭证（�
 
 **面试 30 秒版**
 用户接手云端浏览器时，网页一忙就完全滑不动。根因是自动化接口送触摸要等网页主线程，自动化库又给每个网页挂了要拦截触摸的监听，把本来独立的滚动绑回了主线程。我改成网页 100 毫秒不回应就换一条不等主线程的输入路径，并去掉那几个监听。网页忙时一次滑动从 7.8 秒降到 0.2 秒，用真浏览器的测试守住。
+
+[返回目录](#contents)
+
+<a id="case-dead-connection-reuse"></a>
+
+## 案例 98：断线后重连还要等一分钟：系统把重连放回了那条死掉的连接
+
+**背景与现象**
+2026-12-20 到 12-27 这 7 天，iPhone App 记了 38 次“连不上服务器”，其中 11 次断了 10 秒以上。服务器那边没有对应的故障。
+
+**根因**
+先读记录，再猜原因：38 次里解析域名失败、加密握手失败、服务器 5xx（服务器自己出错的状态码）都是 0 次；8 次是客户端自己等到超时；19 次没有网络错误码，第一次重连就成功；11 次对不上重连记录。所以不是服务器连不上，而是手机这边等错了地方。
+
+App 所有请求共用系统的 `URLSession.shared`（苹果网络组件的公用会话，连接由它保管和复用）。App 靠心跳判断连接断了、发起重连，系统却不知道那条连接已经死了，又把新请求放回去。打开长连接也没有自己的时限，只能等系统默认的 60 秒。
+
+第一次复现是在 Linux 上做的，苹果的测试不同意：苹果系统走 HTTP/1.1 时自己会换连接。于是在 GitHub 的 Mac 上用线上真正用的 HTTP/2 重做实验，才证实。生产上那 38 次是否每一次都由它引起，仍是推断。
+
+**我们的方案**
+
+- 每一轮连接有自己的会话。App 判定断了，就整轮换新会话，连接池跟着换掉；两条长连接同时断，只换一次。
+- 切回 App、换网络时不等判定，马上换。
+- 打开长连接自己限时，10、20、40、60 秒逐次放宽，网慢的地方不会一直被掐。
+- 服务器正常回了错误码，说明连接是好的，不换。
+
+**方案讨论与备选**
+
+- 只把超时改短：每次重连仍先撞一次死连接，只是少等几秒，放弃。
+- 关掉连接复用：每个请求都重新握手，平时变慢，放弃。
+- 只在切回 App 时换：漏掉用着用着断线的情况，放弃。
+
+**业界主流做法**
+
+- ✅ [gRPC 官方文档《Keepalive》](https://grpc.io/docs/guides/keepalive/)（gRPC 是谷歌开源的远程调用框架，同样跑在 HTTP/2 上）：发出去的心跳到时没有回应，“it will close the connection”。判断连接死了和关掉连接是同一个动作。
+
+**对比与取舍**
+原则和 gRPC 一样：谁发现连接死了，谁就让它不能再被用到。区别是 `URLSession` 不让 App 关掉某一条连接，所以换掉整个会话。代价是换的那一刻要重新握手。
+
+**结果数据**
+苹果网络组件、HTTP/2，断线后重连用时（[运行 52229030723](https://github.com/sixianli/himawari-agent/actions/runs/52229030723)，每种一次）：网络包全丢时，沿用原会话约 18 秒后超时，换新会话 0.03 秒；对方不再回答时，沿用原会话 61 秒后超时，或 39 秒后才连上，换新会话 0.02 秒。去掉这项修复，8 条测试里 5 条失败。
+
+生产读回（运维运行 52511271888，2026-12-29 20:39 JST）：带修复的版本只启动过 5 次，记到 1 次断线，0.3 秒恢复。次数太少，还不能说改善了多少。
+
+**相关 ADR/PR**
+[PR 1927](https://github.com/sixianli/himawari-agent/pull/1927)、事故 [I-261228-9gnc](incidents/I-261228-9gnc.md)。
+
+**面试 30 秒版**
+App 一周报了 38 次“连不上服务器”，但域名解析、加密握手、服务器错误都是零。根因是 App 发现连接断了去重连，系统却把请求放回那条死掉的 HTTP/2 连接，最长等一分钟。我让每轮连接有自己的会话，一判定断线就整轮换掉。同样的断线，重连从 18 到 61 秒降到 0.03 秒。我在 Linux 上的第一次复现结论不完整，是用苹果系统和线上同样的协议重做实验才确认的。
 
 [返回目录](#contents)
 

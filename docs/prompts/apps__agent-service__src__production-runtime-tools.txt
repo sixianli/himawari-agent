@@ -220,6 +220,12 @@
 ----
 没有记下：参数不对，或者引用的消息、记忆不存在，或者时刻不在将来。按工具说明改好再试，不要编造编号。
 
+== tools.result.tell-owner.invalid ==
+用途：user_notify 的参数没写对时给模型的说明：哪一栏不对、这一轮的事件编号有哪些
+位置：tools　输出：free-text
+----
+这句话没有发出去，用户现在什么都没收到。参数不对，problems 里每一条的 field 是哪一栏、problem 是哪里不对：missing 是没填，not_for_this_action 是没有这一栏、要去掉，not_allowed_value 是写的内容不合要求。about 不对时，lines 是这一轮真正送来的事的编号，只能从里面选；到点的提醒要单独说，about 只填它一个；填了 proposal 的，summary 和 basis 都要写。还要对用户说的，照着改好，马上再调用一次 user_notify：在这一轮里，你最后写的话用户看不到。
+
 == tools.web-fetch ==
 用途：web_fetch 工具的描述（固定文字，服务商和单次上限见运行环境说明）
 位置：tools　输出：free-text

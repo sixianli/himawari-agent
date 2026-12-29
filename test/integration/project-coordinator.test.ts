@@ -155,6 +155,49 @@ describe("每个项目一个统筹（真的 Pi 程序、真的任务树和账本
     });
   });
 
+  it("项目自己的对话里：主对话说的话、对他说的话都在，按先后排；反向：件交回来的、统筹自己看结果那几轮都不出现，别的对话不受影响", async () => {
+    making();
+    await bench.inMain("做个记账网页", { action: "start", project: PROJECT });
+    const coordinator = bench.coordinatorOf(PROJECT) as string;
+    await bench.asCoordinator(PROJECT, PLAN);
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("记账做好了"));
+    await bench.asCoordinator(PROJECT, { action: "say", kind: "usable", text: "能记一笔了" });
+    await bench.inMain("合计放最上面", { action: "tell", project: PROJECT });
+    const answersIn = (threadId: string) =>
+      bench.query(
+        "SELECT 1 FROM thread_messages WHERE thread_id = ? AND role = 'agent' AND internal = 0",
+        threadId,
+      ).length;
+    const shown = await bench.until(async () => {
+      const seen = await bench.shownIn(coordinator);
+      return seen.lines.length === 5 && answersIn(coordinator) > 2 ? seen : undefined;
+    });
+    expect(shown.lines).toEqual([
+      "主对话 你：做个记账网页",
+      "她：好",
+      "主对话 她：能记一笔了",
+      "主对话 你：合计放最上面",
+      "她：好",
+    ]);
+    expect(shown.runs).toHaveLength(2);
+    expect([...shown.sequences].sort((one, other) => one - other)).toEqual(shown.sequences);
+
+    const paged: string[] = [];
+    let after: number | null = 0;
+    while (after !== null) {
+      const page = await bench.shownIn(coordinator, after, 1);
+      paged.push(...page.lines);
+      after = page.next;
+    }
+    expect(paged).toEqual(shown.lines);
+
+    const main = await bench.shownIn(mainOf(coordinator));
+    expect(main.lines.filter((line) => line.startsWith("主对话"))).toEqual([]);
+    expect(main.lines).toEqual(
+      expect.arrayContaining(["你：做个记账网页", "她：能记一笔了", "你：合计放最上面"]),
+    );
+  });
+
   it("钱：定过的数以内不问；超过的，没有他的原话、数对不上、早于问话的“好”都不行；问了再答才行", async () => {
     await bench.inMain("做个记账网页", { action: "start", project: PROJECT });
     const over = { ...PLAN, budget: 30 };

@@ -58,6 +58,7 @@ async function setup(
   hold?: HoldOptions,
   withFiles = false,
   ownerAddresses: readonly string[] = [],
+  trialFiles: Readonly<Record<string, Uint8Array>> | undefined = undefined,
 ) {
   const sent: ProactiveMailOutgoing[] = [];
   const launches: string[] = [];
@@ -90,6 +91,7 @@ async function setup(
     bytes: Uint8Array,
     mediaType = "application/pdf",
     deleted = false,
+    threadId = "thread-capability-invocation",
   ) => {
     const ref = `payload-mail-file-${++fileSequence}`;
     await repository.payloadStore(OWNER_ID, AGENT_ID).put(
@@ -108,7 +110,7 @@ async function setup(
       agentId: AGENT_ID,
       artifact: {
         id: `thread-artifact:00000000-0000-4000-8000-00000000000${fileSequence}`,
-        threadId: "thread-capability-invocation",
+        threadId,
         runId: RUN_ID,
         toolCallId: `call-file-${fileSequence}`,
         source: "bash",
@@ -126,7 +128,7 @@ async function setup(
       await repository.threadArtifacts().markDeleted({
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
-        threadId: "thread-capability-invocation",
+        threadId,
         paths: [filePath],
         runId: "run-capability-invocation",
         toolCallId: "call-delete",
@@ -206,6 +208,7 @@ async function setup(
               artifacts: repository.threadArtifacts(),
               payloads: repository.payloadStore(OWNER_ID, AGENT_ID),
               protector,
+              trialFile: async (_runId, name) => trialFiles?.[name] ?? null,
             })
           : undefined,
         async () => ownerAddresses,
@@ -642,6 +645,60 @@ it("[MAIL-ATT-1] a file from the conversation goes on the approval card with its
   expect(file?.mediaType).toBe("application/pdf");
   expect(Buffer.from(file?.bytes ?? []).equals(Buffer.from(bytes))).toBe(true);
   expect(s.sent[0]?.body).toBe(longBody);
+});
+
+it.each([
+  ["the full path a command prints", "/home/himawari/workspace/report/見積書.pdf"],
+  ["a path that starts here", "./report/見積書.pdf"],
+])("[MAIL-ATT-3] %s finds the same file", async (_name, given) => {
+  const s = await setup(undefined, undefined, true);
+  await s.addFile("report/見積書.pdf", new Uint8Array(2048));
+  const waiting = await s.tools.execute(
+    s.inThread(s.call("call:att:path", { ...letter, attachments: [given] })),
+  );
+  expect(waiting.outcome).toBe("awaiting_approval");
+  const [pending] = await s.approvals();
+  expect(pending?.display?.bodyPreview).toContain("附件：見積書.pdf（2 KB）");
+});
+
+it("[MAIL-ATT-4] a file a helper thread made can be attached", async () => {
+  const s = await setup(undefined, undefined, true);
+  await s.addFile("旅行.pdf", new Uint8Array(4096), "application/pdf", false, "thread-helper");
+  const waiting = await s.tools.execute(
+    s.inThread(s.call("call:att:helper", { ...letter, attachments: ["旅行.pdf"] })),
+  );
+  expect(waiting.outcome).toBe("awaiting_approval");
+  const [pending] = await s.approvals();
+  expect(pending?.display?.bodyPreview).toContain("附件：旅行.pdf（4 KB）");
+});
+
+it("[MAIL-ATT-5] in a trial run the file it just wrote is found", async () => {
+  const s = await setup(undefined, undefined, true, [], { "表.csv": new Uint8Array(1024) });
+  const waiting = await s.tools.execute(
+    s.inThread(
+      s.call("call:att:trial", {
+        ...letter,
+        attachments: ["/home/himawari/workspace/表.csv"],
+      }),
+    ),
+  );
+  expect(waiting.outcome).toBe("awaiting_approval");
+  const [pending] = await s.approvals();
+  expect(pending?.display?.bodyPreview).toContain("附件：表.csv（1 KB）");
+});
+
+it.each([
+  ["a part of the name", "書.pdf"],
+  ["a path that leaves the workspace", "../workspace/../見積書.pdf"],
+  ["a file another thread deleted", "gone.pdf"],
+])("[MAIL-ATT-6][reverse] %s is not found", async (_name, given) => {
+  const s = await setup(undefined, undefined, true);
+  await s.addFile("見積書.pdf", new Uint8Array(10));
+  await s.addFile("gone.pdf", new Uint8Array(10), "application/pdf", true, "thread-helper");
+  const missing = await s.tools.execute(
+    s.inThread(s.call("call:att:not", { ...letter, attachments: [given] })),
+  );
+  expect(parsed(missing)).toEqual({ status: "attachment_not_found", paths: [given] });
 });
 
 it("[MAIL-ATT-2][reverse] a file that is not in this conversation, was deleted, or is too big never reaches the approval card or Gmail", async () => {
