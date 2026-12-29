@@ -87,8 +87,11 @@ struct WordGrowth {
 
     private static let wholeShare: CGFloat = 0.75
 
-    var showsEveryWord: Bool {
-        LetterGrowth(standard: standard.tallest, largest: largest.tallest).grew
+    var showsEveryWord: Bool { showsEveryWord(inSystemBar: false) }
+
+    func showsEveryWord(inSystemBar: Bool) -> Bool {
+        let letters = LetterGrowth(standard: standard.tallest, largest: largest.tallest)
+        return (letters.grew || (inSystemBar && letters.grewAsFarAsASystemBarLets))
             && cutsNothingShort
             && largest.length >= standard.length * largest.tallest / standard.tallest * Self.wholeShare
     }

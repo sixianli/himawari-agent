@@ -28,12 +28,12 @@ struct ProjectChangesPage: View {
         Group {
             if let changes {
                 if changes.isEmpty {
-                    ContentUnavailableView(M.projectNoChanges, systemImage: "equal")
+                    UnavailableState(M.projectNoChanges, systemImage: "equal")
                 } else {
                     files(changes)
                 }
             } else if failed {
-                ContentUnavailableView(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
+                UnavailableState(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
             } else {
                 ProgressView()
             }
@@ -225,7 +225,7 @@ struct ProjectPlacePage: View {
             if let place {
                 content(place)
             } else if failed {
-                ContentUnavailableView(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
+                UnavailableState(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
             } else {
                 ProgressView()
             }
@@ -250,7 +250,7 @@ struct ProjectPlacePage: View {
     private func content(_ place: ProjectPlace) -> some View {
         switch place.kind {
         case .directory where place.entries.isEmpty, .missing where path.isEmpty:
-            ContentUnavailableView(M.projectFolderEmpty, systemImage: "folder")
+            UnavailableState(M.projectFolderEmpty, systemImage: "folder")
         case .directory:
             GroupedPage {
                 ForEach(place.entries) { entry in
@@ -268,11 +268,11 @@ struct ProjectPlacePage: View {
         case .text:
             ProjectSourceText(lines: (place.text ?? "").components(separatedBy: "\n"))
         case .binary:
-            ContentUnavailableView(M.projectBinary, systemImage: "doc")
+            UnavailableState(M.projectBinary, systemImage: "doc")
         case .tooLarge:
-            ContentUnavailableView(M.projectFileTooLarge, systemImage: "doc")
+            UnavailableState(M.projectFileTooLarge, systemImage: "doc")
         case .missing:
-            ContentUnavailableView(M.projectFileMissing, systemImage: "doc")
+            UnavailableState(M.projectFileMissing, systemImage: "doc")
         }
     }
 }

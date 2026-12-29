@@ -35,7 +35,7 @@ export interface VoiceSpokenWords {
   readonly failed: string;
 }
 
-const SPOKEN_LETTERS = 600;
+export const SPOKEN_LETTERS = 600;
 
 export function spokenAnswer(answer: VoiceBrainAnswer, words: VoiceSpokenWords): string {
   if (answer.outcome === "stopped") return "";

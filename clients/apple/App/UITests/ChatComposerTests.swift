@@ -293,6 +293,7 @@ final class ChatComposerTests: XCTestCase {
             "16-chat-states-12-thinking",
             "next-16-chat-held",
             "next-2-chat-table",
+            "next-5-chat-rich",
         ]
         for scene in scenes {
             let usual = transcriptLineAreas(DemoApp.launch(scene))
@@ -567,7 +568,7 @@ final class ChatComposerTests: XCTestCase {
         }
         let terms = app.descendants(matching: .any)["approval.link"].firstMatch
         XCTAssertTrue(terms.exists, "the terms on the card are not a link")
-        XCTAssertGreaterThanOrEqual(terms.frame.height, 44, "the terms link is too small to tap")
+        XCTAssertTrue(DemoApp.isFingerSized(terms.frame.height), "the terms link is too small to tap")
         XCTAssertTrue(app.buttons["注册"].exists && app.buttons["先不注册"].exists, "the card does not offer to register or hold off")
         attachScreenshot("sign-up card", app: app)
     }

@@ -506,6 +506,11 @@ export const messageSkillNoticeV3Schema = object({
   version: integer(1),
 });
 export type MessageSkillNoticeV3 = InferSchema<typeof messageSkillNoticeV3Schema>;
+export const messageOwedNoticeV3Schema = object({
+  itemId: machineString,
+  missing: codePointString(60),
+});
+export type MessageOwedNoticeV3 = InferSchema<typeof messageOwedNoticeV3Schema>;
 
 const soulLine = codePointString(100_000, { allowLineBreaks: true });
 export const messageSoulNoticeV3Schema = object({
@@ -514,6 +519,13 @@ export const messageSoulNoticeV3Schema = object({
   changes: array(object({ before: nullable(soulLine), after: nullable(soulLine) })),
 });
 export type MessageSoulNoticeV3 = InferSchema<typeof messageSoulNoticeV3Schema>;
+
+export const movedWordsV3Schema = object({
+  direction: enumeration(["to_main", "from_project"]),
+  projectId: machineString,
+  project: boundedString(200),
+});
+export type MovedWordsV3 = InferSchema<typeof movedWordsV3Schema>;
 
 export const threadMessageSummaryV3Schema = object({
   messageId: machineString,
@@ -529,6 +541,8 @@ export const threadMessageSummaryV3Schema = object({
   chosenFrom: nullable(chosenOptionV3Schema),
   spoken: booleanValue,
   call: nullable(messageCallV3Schema),
+  saidInMainChat: booleanValue,
+  moved: nullable(movedWordsV3Schema),
   files: array(messageFileV3Schema),
   memoryNotices: array(messageMemoryNoticeV3Schema),
   letters: array(messageLetterV3Schema),
@@ -537,6 +551,7 @@ export const threadMessageSummaryV3Schema = object({
   soulNotices: array(messageSoulNoticeV3Schema),
   fromChatApp: nullable(boundedString(64)),
   sentToChatApp: nullable(boundedString(64)),
+  owedNotices: array(messageOwedNoticeV3Schema),
 });
 
 const displayText: Schema<string> = {

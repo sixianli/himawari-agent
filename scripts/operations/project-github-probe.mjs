@@ -149,13 +149,21 @@ async function rehearseMerge({ appId, key, publicOrigin }, about) {
   const { ProjectGithub, lineBranchPrefix } = await load(
     "agent-service/dist/production-project-github.js",
   );
+  const { ProjectMerging } = await load("agent-service/dist/production-project-merging.js");
   const app = new GithubApp({
     appId,
     privateKey: Buffer.from(key.export({ type: "pkcs8", format: "pem" })),
     requestTimeoutMs: 30_000,
     origin,
   });
-  await walkProjectMerge({ app, ProjectGithub, lineBranchPrefix, publicOrigin, ...about });
+  await walkProjectMerge({
+    app,
+    ProjectGithub,
+    ProjectMerging,
+    lineBranchPrefix,
+    publicOrigin,
+    ...about,
+  });
 }
 
 let failed = 0;
@@ -195,7 +203,7 @@ async function main() {
     );
     verdict("clones_the_test_repository", cloned.said.includes(before), cloned);
     const pushed = await onComputer(
-      `cd "$HOME/work" && git config user.name Himawari && git config user.email himawari@users.noreply.github.com && git switch -q -c ${branch} && date -u > himawari-probe.txt && git add himawari-probe.txt && git commit -q -m "Himawari 上线读回，用完就删" && git push -q origin ${branch} && git rev-parse HEAD`,
+      `cd "$HOME/work" && git config user.name Himawari && git config user.email himawari@localhost && git switch -q -c ${branch} && date -u > himawari-probe.txt && git add himawari-probe.txt && git commit -q -m "Himawari 上线读回，用完就删" && git push -q origin ${branch} && git rev-parse HEAD`,
     );
     const arrived = await headOf(branch).catch(() => "");
     verdict("pushes_its_own_branch", arrived !== "" && pushed.said.includes(arrived), pushed);

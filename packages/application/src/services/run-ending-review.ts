@@ -5,7 +5,6 @@ import {
   RUN_GAP_UNPROVEN,
   RUN_GAP_UNTRIED,
   RUN_GO_ON,
-  RUN_GO_ON_NOTHING_TO_ADD,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import type { RuntimeRequest } from "../ports/intelligence.js";
@@ -122,10 +121,6 @@ function madeNewStep(steps: readonly RunStep[], stepsAtNote: number): boolean {
   });
 }
 
-function nothingToAdd(words: string): boolean {
-  return words.replace(/[\s\p{P}]/gu, "") === RUN_GO_ON_NOTHING_TO_ADD;
-}
-
 function failureCode(error: unknown): string {
   return error instanceof Error && /^[A-Z][A-Z0-9_]{2,63}$/.test(error.message)
     ? error.message
@@ -162,13 +157,13 @@ export class RunEndingReviewer implements RunEndingReviewPort {
     const broughtNothing =
       unshownReply === null
         ? stepsAtNote !== null && !madeNewStep(steps, stepsAtNote)
-        : nothingToAdd(unshownReply);
+        : unshownReply.trim() === "";
     const earlier = this.#gaps.get(input.request.runId);
     if (broughtNothing && earlier) {
       await this.#record(input, facts.waiting, earlier);
       return STOP;
     }
-    if (broughtNothing) return STOP;
+    if (broughtNothing || (input.skipped === true && input.reply.trim() === "")) return STOP;
     let judged: JudgedEnding;
     try {
       judged = judgeRunEnding(

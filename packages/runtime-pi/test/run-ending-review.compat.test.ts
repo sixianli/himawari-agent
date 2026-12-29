@@ -10,11 +10,12 @@ import type {
   RuntimeToolExecutionResult,
   RuntimeToolPort,
 } from "@himawari-agent/application/runtime-port";
-import { fixedTimeZone } from "@himawari-agent/application/runtime-port";
+import { fixedTimeZone, NOTHING_SAID } from "@himawari-agent/application/runtime-port";
 import {
   CHAT_TOOL_LOOP_STOPPED,
   CHAT_TOOL_PATH_CLOSED,
   CHAT_TOOL_PATH_REJECTED,
+  REPLY_SKIP_OWNER_WAITS,
 } from "@himawari-agent/prompt-catalog";
 import { expect, it, vi } from "vitest";
 import { PiAgentRuntimeAdapter } from "../src/index.js";
@@ -82,9 +83,26 @@ class Tools implements RuntimeToolPort {
   readonly calls: string[] = [];
   listener: ((note: RuntimeSteerNote) => boolean) | undefined;
   approvalFor: string | undefined;
+  answering = false;
+  maySkip = false;
 
   async listAuthorized(): Promise<readonly RuntimeToolDescriptor[]> {
     return [
+      ...(this.answering
+        ? [
+            {
+              definition: "reply-skip" as const,
+              name: "reply_skip" as const,
+              capabilityRef: "context.reply_skip",
+            },
+            {
+              capabilityRef: "owner.options.offer",
+              name: "reply_options_create",
+              description: "挂选项",
+              parameters: { type: "object", properties: { answer_done: { type: "boolean" } } },
+            },
+          ]
+        : []),
       {
         capabilityRef: "browser.open",
         name: "open_site",
@@ -94,13 +112,28 @@ class Tools implements RuntimeToolPort {
     ];
   }
 
-  async preflight() {
+  async preflight(invocation: Parameters<RuntimeToolPort["preflight"]>[0]) {
+    if (invocation.capabilityRef === "context.reply_skip" && !invocation.ownerAnswered)
+      return {
+        allowed: this.maySkip,
+        permissionDecisionRef: "skip",
+        reasonCode: "REPLY_SKIP_OWNER_WAITS",
+      };
     return { allowed: true, permissionDecisionRef: "allowed", reasonCode: "grant_allows" };
   }
 
   async execute(
     invocation: Parameters<RuntimeToolPort["execute"]>[0],
   ): Promise<RuntimeToolExecutionResult> {
+    if (invocation.capabilityRef === "owner.options.offer")
+      return {
+        outcome: "succeeded",
+        resultRef: null,
+        errorCode: null,
+        externalActionId: null,
+        modelContent: "挂上了",
+        ...(invocation.arguments["answer_done"] === true ? { answerDone: true as const } : {}),
+      };
     const { site } = invocation.arguments as { site: string };
     if (site === this.approvalFor) {
       this.approvalFor = undefined;
@@ -139,10 +172,12 @@ class Tools implements RuntimeToolPort {
 async function running(
   replies: readonly ScriptedReply[],
   verdicts: readonly (RunEndingVerdict | (() => RunEndingVerdict))[],
+  answering = false,
 ) {
   const model = await createScriptedModelFixture(replies);
   const projection = new Projection();
   const tools = new Tools();
+  tools.answering = answering;
   const reviews: RunEndingReview[] = [];
   const shown = new Map<unknown, string>();
   const saved = new Map<string, unknown>();
@@ -249,6 +284,110 @@ it("[ADR-0400] goes on in the same answer when the run stopped short, and stops 
   const [, answered, goingOn] = round.model.observed as { transcript: unknown[] }[];
   expect(goingOn?.transcript.slice(0, answered?.transcript.length)).toEqual(answered?.transcript);
   expect(JSON.stringify(goingOn?.transcript.at(-1))).toContain(NOTE);
+});
+
+const skip = (id: string) => ({ name: "reply_skip", id, arguments: {} });
+const offer = (id: string, answerDone: boolean) => ({
+  name: "reply_options_create",
+  id,
+  arguments: { answer_done: answerDone },
+});
+
+it("[I-261229-zavg] 结果在回答写完时才到、没有改变答案：模型调用 reply_skip，用户只看到原来的回答", async () => {
+  const round = await running(
+    [
+      { tools: [open("route", "route")] },
+      {
+        text: "6:15 起床，最迟 6:30。",
+        before: () =>
+          round.tools.listener?.({ ref: "late", modelContent: "位置到了", fromSystem: true }),
+      },
+      { text: "无需补充。", tools: [skip("nothing")] },
+    ],
+    [STOP],
+    true,
+  );
+  const events = await round.run();
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  expect(round.projection.answers).toEqual(["6:15 起床，最迟 6:30。"]);
+  expect([...round.shown.values()].filter(Boolean)).toEqual(["6:15 起床，最迟 6:30。"]);
+  expect(round.model.observed).toHaveLength(3);
+  expect(round.reviews).toMatchObject([{ reply: "6:15 起床，最迟 6:30。", skipped: true }]);
+});
+
+it("[I-261229-zavg] 接着办时没有要补的：只调用 reply_skip，回答不变，也不当成新的一步", async () => {
+  const round = await running(
+    [{ text: "没查到。" }, { text: "无需补充。", tools: [skip("nothing")] }],
+    [GO_ON, STOP],
+    true,
+  );
+  const events = await round.run();
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  expect(round.projection.answers).toEqual(["没查到。"]);
+  expect([...round.shown.values()].filter(Boolean)).toEqual(["没查到。"]);
+  expect(saidEvents(events)).toEqual(["shown", "unshown"]);
+  expect(round.reviews[1]).toMatchObject({ unshownReply: "", steps: [] });
+  expect(round.model.observed).toHaveLength(2);
+});
+
+it("[I-261229-zavg] 一句话都没说就跳过：存下的是程序自己的记号，不是模型写的字", async () => {
+  const round = await running([{ tools: [skip("nothing")] }], [STOP], true);
+  round.tools.maySkip = true;
+  const events = await round.run();
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  expect(round.projection.answers).toEqual([NOTHING_SAID]);
+});
+
+it("[I-261229-zavg] 反向：用户问的还没答，reply_skip 不管用，要接着把回答写出来", async () => {
+  const round = await running(
+    [{ text: "无需补充。", tools: [skip("nothing")] }, { text: "6:15 起床。" }],
+    [STOP],
+    true,
+  );
+  const events = await round.run();
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  expect(round.projection.answers).toEqual(["6:15 起床。"]);
+  expect(JSON.stringify(round.model.observed[1])).toContain(REPLY_SKIP_OWNER_WAITS.text);
+});
+
+it("[I-261229-zavg] 反向：答完以后用户又说了话，这句没答就不能跳过", async () => {
+  const round = await running(
+    [
+      {
+        text: "6:15 起床。",
+        before: () => round.tools.listener?.({ ref: "message-2", modelContent: "坐地铁呢" }),
+      },
+      { tools: [skip("nothing")] },
+      { text: "坐地铁要 5:40。" },
+    ],
+    [STOP],
+    true,
+  );
+  await round.run();
+  expect(round.projection.answers).toEqual(["6:15 起床。\n\n坐地铁要 5:40。"]);
+});
+
+it("[I-261229-zavg] 回答写完、挂上选项，这一轮就结束，不再逼模型多说一遍", async () => {
+  const round = await running(
+    [{ text: "6:15 起床，最迟 6:30。", tools: [offer("remind", true)] }],
+    [STOP],
+    true,
+  );
+  const events = await round.run();
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  expect(round.projection.answers).toEqual(["6:15 起床，最迟 6:30。"]);
+  expect(round.model.observed).toHaveLength(1);
+  expect(round.reviews).toMatchObject([{ reply: "6:15 起床，最迟 6:30。", unshownReply: null }]);
+});
+
+it.each([
+  ["说了回答还没写完", { text: "先看这几个。", tools: [offer("remind", false)] }],
+  ["一个字也没写", { tools: [offer("remind", true)] }],
+])("[I-261229-zavg] 反向：%s，挂上选项以后还要接着答", async (_name, first) => {
+  const round = await running([first, { text: "6:15 起床。" }], [STOP], true);
+  await round.run();
+  expect(round.projection.answers.at(-1)).toContain("6:15 起床。");
+  expect(round.model.observed).toHaveLength(2);
 });
 
 it("[ADR-0400] shows nothing and remembers nothing when going on brought no new step", async () => {

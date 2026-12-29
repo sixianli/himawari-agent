@@ -16,23 +16,23 @@
 == inbox.owed-lookback ==
 用途：以前的对话还没过过一遍时，单独叫醒主对话去补漏记的欠着的事
 位置：last-user-message　输出：free-text
-运行时填入：backfill、closed（下面用 ⟦名字⟧ 标出）
+运行时填入：backfill、closed、recheck（下面用 ⟦名字⟧ 标出）
 ----
-这次只做一件事：补上以前漏记的欠着的事。⟦backfill⟧⟦closed⟧一件件记成功以后，用 owed_review_done 交代结果；只在最后的话里写“补记了”不算，系统里什么也不会有。这次不用告诉用户，用户在欠着的事里看得到。
+这次只做一件事：补上以前漏记的欠着的事。⟦backfill⟧⟦closed⟧⟦recheck⟧一件件记成功以后，用 owed_review_done 交代结果；只在最后的话里写“补记了”不算，系统里什么也不会有。这次不用告诉用户，用户在欠着的事里看得到。
 
 == inbox.review-due.owed ==
 用途：回顾正文里关于欠着的事的那段：补漏记、找别的路、看说明变了的本事
 位置：last-user-message　输出：free-text
-运行时填入：missed、closed、others、changed（下面用 ⟦名字⟧ 标出）
+运行时填入：missed、closed、recheck、others、changed（下面用 ⟦名字⟧ 标出）
 ----
 
-顺带看欠着的事。⟦missed⟧⟦closed⟧漏记的都记成功、或者确实没有漏的，就用 owed_review_done 交代结果；只在最后的话里写“补记了”不算，系统里什么也不会有。⟦others⟧⟦changed⟧
+顺带看欠着的事。⟦missed⟧⟦closed⟧⟦recheck⟧漏记的都记成功、或者确实没有漏的，就用 owed_review_done 交代结果；只在最后的话里写“补记了”不算，系统里什么也不会有。⟦others⟧⟦changed⟧
 
 == inbox.review-due.owed.backfill ==
 用途：以前的对话还没有好好过过一遍时，要求过一遍、补记漏掉的那几句
 位置：last-user-message　输出：free-text
 ----
-以前的对话还没有好好过过一遍：先用 ability_list 看你此刻真有的本事，再用 conversation_search 换几种说法查（五六种就够；换了说法翻出来的还是那几段，就不再查），找出用户要你办、你因为少一样本事没办成的事。旧对话里的“办不到”只说明当时，现在办不办得到只看清单；仍然没有这样本事、今天补办用户还用得上的，用 owed_record 补上，现在已经能办的、过时的不补。【欠着的事】里已经列着的也这样核一遍：现在其实能办了、日子过了、当初就不该记的，用 owed_update 标 outdated 并写明原因。记没记过只看系统的清单：【欠着的事】里列着的才算记过；你以前的话、总结或步骤里说过记下了、补记了，清单里却没有的，就是没记成，照漏的补。owner_messages 填查到的那几行用户消息的 message。
+以前的对话还没有好好过过一遍：先用 ability_list 看你此刻真有的本事，再用 conversation_search 换几种说法查（五六种就够；换了说法翻出来的还是那几段，就不再查），找出用户要你办、你因为少一样本事没办成的事。旧对话里的“办不到”只说明当时，现在办不办得到只看清单；仍然没有这样本事、今天补办用户还用得上的，用 owed_record 补上，现在已经能办的、过时的不补。记没记过只看系统的清单：【欠着的事】里列着的才算记过；你以前的话、总结或步骤里说过记下了、补记了，清单里却没有的，就是没记成，照漏的补。owner_messages 填查到的那几行用户消息的 message。
 
 == inbox.review-due.owed.changed ==
 用途：回顾里列出上次以来说明变了的本事，看欠着的事是不是因此能办了
@@ -64,6 +64,17 @@
 位置：last-user-message　输出：free-text
 ----
 已经欠着的那几件，想想有没有别的路：公开的接口、自己写一个技能、换一个现有的工具。找到了先试通，再用 reply_options_create（选项的 owed 写哪件、靠哪样本事）和 user_notify 问用户还要不要；问过还没回的不再问。早就过时的用 owed_update 标 outdated 并写明原因。
+
+== inbox.review-due.owed.recheck ==
+用途：记下以后还没照用户原话核过的那几件，连原话一起列出来，要求逐件核、逐件交代
+位置：last-user-message　输出：free-text
+运行时填入：things（下面用 ⟦名字⟧ 标出）
+----
+
+下面这几件记下以后还没有照用户的原话核过。“你记的”是你自己写的，可能当时就写错了，只有原话算数：
+⟦things⟧
+一件件核：从原话看，真是用户要你去办、你差一样本事才没办成的吗？说话人写“用户点了你给的选项”的，那行字是你写的，里面的“我”是你、“发我”是发给你，多半是用户答应自己去做；拿不准就用 conversation_search 找那天前后的话看。用户自己去做的、当初就不该记的、现在能办了的、日子过了的，用 owed_update 标 outdated 并写明原因；光是“这样本事还没有”不算该欠的理由。真该接着欠的，在 owed_review_done 的 kept 里逐件写明凭哪句原话。漏一件系统就不收。
+
 
 == owed.board.empty ==
 用途：主对话最后一条消息里，一件欠着的事都没有时的说法
@@ -116,18 +127,32 @@
 ----
 （另有 ⟦count⟧ 条没列在这里）
 
+== owed.recheck.line ==
+用途：照原话核欠着的事时的一件：编号、Himawari 当时怎么记的、用户的原话
+位置：last-user-message　输出：free-text
+运行时填入：item、what、missing、said（下面用 ⟦名字⟧ 标出）
+----
+- ⟦item⟧：你记的：“⟦what⟧”，差：“⟦missing⟧”；原话：⟦said⟧
+
+== owed.recheck.no-words ==
+用途：照原话核欠着的事时，原话已经被用户删掉的说法
+位置：last-user-message　输出：free-text
+----
+用户已经把那几句删了
+
+== owed.recheck.words ==
+用途：照原话核欠着的事时的一句原话：哪天、谁写的字、写了什么
+位置：last-user-message　输出：free-text
+运行时填入：day、speaker、text（下面用 ⟦名字⟧ 标出）
+----
+⟦day⟧ ⟦speaker⟧：“⟦text⟧”
+
 == owed.review.unsettled ==
 用途：回头看漏记的欠着的事的那一轮要结束了，却没有成功交代 owed_review_done 时，让它在同一轮里真的做完
 位置：last-user-message　输出：free-text
 运行时填入：done（下面用 ⟦名字⟧ 标出）
 ----
 这一轮还不能结束：系统没有收到成功的 owed_review_done，漏记的欠着的事不算看过。这一轮真正做成的步骤只有：⟦done⟧。你刚才的话里说已经做了、这里却没有的，都没有发生。还该做的现在就用工具真的做（漏记的用 owed_record，该告诉用户的用 user_notify），不该做的就不做；然后用 owed_review_done 交代结果，最后照实写一句。
-
-== owed.review.unsettled.none ==
-用途：上面那句里，这一轮一个工具都没做成时填的说法
-位置：last-user-message　输出：free-text
-----
-一步也没有
 
 == owed.state.done ==
 用途：列出已经了结的欠着的事时，办成了的那一条后面加的说明
@@ -163,7 +188,7 @@
 用途：owed_review_done 工具的描述：回头看有没有漏记的欠着的事，看完交代结果，系统核对过才算看完
 位置：tools　输出：free-text
 ----
-交代这一遍漏记的欠着的事看完了。只在系统让你回头看有没有漏记时用；平时记一件只用 owed_record。先把漏的一件件用 owed_record 记成功，再交这个：recorded 填这一轮里 owed_record 真的记下的每一件的编号（它返回的 recorded），already 填你查到了、但系统里早就记着或已经了结、所以这次没再记的每一件的编号，照抄系统给你的清单；都是一件没有就填空数组。你觉得以前记过、清单里却找不到编号的，就是没记成，先补记再交。note 写你用哪几种说法查过、查到了却没记的各是为什么。系统会核对 recorded 里的都是这一轮记下的、already 里的都真的存着，对不上就不收；没收下，这一遍就不算看过，以后还要重来。
+交代这一遍漏记的欠着的事看完了。只在系统让你回头看有没有漏记时用；平时记一件只用 owed_record。先把漏的一件件用 owed_record 记成功，再交这个：recorded 填这一轮里 owed_record 真的记下的每一件的编号（它返回的 recorded），already 填你查到了、但系统里早就记着或已经了结、所以这次没再记的每一件的编号，照抄系统给你的清单；都是一件没有就填空数组。kept 逐件交代系统这次附上原话要你核的那几件里真该接着欠的：item 填编号，why 写用户哪句原话是要你去办、你还差什么；不该欠的先用 owed_update 收起，就不用填；没有要核的填空数组。你觉得以前记过、清单里却找不到编号的，就是没记成，先补记再交。note 写你用哪几种说法查过、查到了却没记的各是为什么。系统会核对 recorded 里的都是这一轮记下的、already 里的都真的存着、要核的每一件不是收起了就是在 kept 里，对不上就不收；没收下，这一遍就不算看过，以后还要重来。
 
 == tools.owed-update ==
 用途：owed_update 工具的描述：改欠着的事的状态、说法或进展

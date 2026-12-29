@@ -161,9 +161,18 @@ describe("every action the workflow offers can be run", () => {
   });
 
   it("[ADR-0392] walks the browser every day without anyone starting it", () => {
-    expect(workflow.on.schedule).toHaveLength(1);
-    expect(step.env.ACTION).toMatch(/inputs\.action \|\| 'browser-walk'/u);
+    expect(workflow.on.schedule).toHaveLength(2);
+    expect(step.env.ACTION).toMatch(/inputs\.action \|\| .*\|\| 'browser-walk' \}\}$/u);
     expect(actions).toContain("browser-walk");
+  });
+
+  it("looks through the day every night on its own schedule, with the exam key and the time it was given", () => {
+    const [, nightly] = workflow.on.schedule;
+    expect(step.env.ACTION).toContain(`github.event.schedule == '${nightly.cron}' && 'day-review'`);
+    expect(actions).toContain("day-review");
+    const looked = runStep({ answers: [0], action: "day-review" });
+    expect(looked.heard).toBe("exam-key\n\n");
+    expect(looked.stdout).not.toContain("exam-key");
   });
 });
 

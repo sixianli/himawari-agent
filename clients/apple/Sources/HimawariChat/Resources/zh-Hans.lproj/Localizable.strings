@@ -231,6 +231,9 @@
 "chat.model.reason.gone" = "模型已下架";
 "chat.skill.saved" = "存成了技能“%@”";
 "chat.skill.changed" = "改了技能“%@”，现在是第 %d 版";
+"chat.owed.recorded" = "欠着了，差：%@";
+"chat.owed.view" = "查看";
+"chat.owed.separator" = "、";
 "chat.soul.before" = "改前";
 "chat.soul.after" = "改后";
 "chat.soul.undo" = "撤销";
@@ -348,6 +351,9 @@
 "chat.file.changes.close" = "关闭";
 "chat.from.app" = "来自 %@";
 "chat.sent.to.app" = "发回了 %@";
+"chat.said.in.main" = "在主对话说的";
+"chat.said.in.project" = "在“%@”里说的";
+"chat.moved.to.main" = "转给主对话了";
 "chat.fileNote.changed.one" = "顺手改了 %@";
 "chat.fileNote.created.one" = "顺手新建了 %@";
 "chat.fileNote.changed.many" = "顺手改了 %d 个文件";
@@ -376,6 +382,8 @@
 "voice.status.reconnecting" = "连不上，正在重连";
 "voice.cut" = "说到这里停下了";
 "voice.cut.reading" = "念到一半停下了";
+"voice.ignored" = "听到别人说话，没理";
+"voice.ignored.mine" = "是我说的";
 "voice.usedUp.title" = "这个月的语音用完了";
 "voice.usedUp.body" = "送的额度用完了，没有扣你的钱。打字和听写照常用，下个月恢复。";
 "voice.usedUp.bodySpoken" = "送的额度用完了，这个月说了 %@，没有扣你的钱。打字和听写照常用，下个月恢复。";

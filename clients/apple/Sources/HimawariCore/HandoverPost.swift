@@ -1,0 +1,257 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+public struct HandoverShare: Sendable, Equatable {
+    static let lengthBytes = 4
+
+    let id: String
+    let text: String
+    let attachments: [HandoverAttachment]
+
+    private enum Picture: Encodable {
+        case theFile
+        case bytes(Int)
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            switch self {
+            case .theFile: try container.encode("file")
+            case let .bytes(count): try container.encode(count)
+            }
+        }
+    }
+
+    private struct Header: Encodable {
+        let shareId: String
+        let text: String
+        let count: Int
+        var index: Int?
+        var name: String?
+        var fileName: String?
+        var picture: Picture?
+    }
+
+    func requests() throws -> [Data] {
+        guard !attachments.isEmpty else {
+            return [try Self.body(Header(shareId: id, text: text, count: 0), [])]
+        }
+        return try attachments.enumerated().map { index, attachment in
+            let same = attachment.picture == attachment.file
+            let header = Header(
+                shareId: id,
+                text: text,
+                count: attachments.count,
+                index: index,
+                name: attachment.name,
+                fileName: attachment.fileName,
+                picture: attachment.picture.map { same ? .theFile : .bytes($0.count) }
+            )
+            return try Self.body(header, same ? [attachment.file] : [attachment.picture, attachment.file].compactMap { $0 })
+        }
+    }
+
+    private static func body(_ header: Header, _ parts: [Data]) throws -> Data {
+        let encoded = try JSONEncoder().encode(header)
+        var body = withUnsafeBytes(of: UInt32(encoded.count).bigEndian) { Data($0) }
+        body.reserveCapacity(lengthBytes + encoded.count + parts.reduce(0) { $0 + $1.count })
+        body.append(encoded)
+        for part in parts { body.append(part) }
+        return body
+    }
+}
+
+public struct HandoverPart: Sendable, Equatable {
+    public let shareId: String
+    public let index: Int
+    public let sharedAt: Date
+
+    public var name: String { "\(Int64((sharedAt.timeIntervalSince1970 * 1000).rounded()))-\(shareId)-\(index)" }
+
+    init(shareId: String, index: Int, sharedAt: Date) {
+        self.shareId = shareId
+        self.index = index
+        self.sharedAt = sharedAt
+    }
+
+    init?(name: String) {
+        guard
+            let first = name.firstIndex(of: "-"),
+            let last = name.lastIndex(of: "-"),
+            first < last,
+            let milliseconds = Int64(name[..<first]),
+            let index = Int(name[name.index(after: last)...])
+        else { return nil }
+        self.init(
+            shareId: String(name[name.index(after: first)..<last]),
+            index: index,
+            sharedAt: Date(timeIntervalSince1970: Double(milliseconds) / 1000)
+        )
+    }
+}
+
+public final class HandoverOutbox: Sendable {
+    private let directory: URL
+
+    public init(directory: URL) throws {
+        self.directory = directory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var url = directory
+        try? url.setResourceValues(values)
+    }
+
+    func add(_ share: HandoverShare, at moment: Date) throws -> [HandoverPart] {
+        do {
+            return try share.requests().enumerated().map { index, body in
+                let part = HandoverPart(shareId: share.id, index: index, sharedAt: moment)
+                #if os(iOS)
+                try body.write(to: file(part), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                #else
+                try body.write(to: file(part), options: [.atomic])
+                #endif
+                return part
+            }
+        } catch {
+            remove(shareId: share.id)
+            throw error
+        }
+    }
+
+    public func pending() -> [HandoverPart] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
+            .compactMap(HandoverPart.init(name:))
+            .sorted { ($0.sharedAt, $0.shareId, $0.index) < ($1.sharedAt, $1.shareId, $1.index) }
+    }
+
+    func holds(_ part: HandoverPart) -> Bool {
+        FileManager.default.fileExists(atPath: file(part).path)
+    }
+
+    func file(_ part: HandoverPart) -> URL {
+        directory.appendingPathComponent(part.name)
+    }
+
+    func remove(_ part: HandoverPart) {
+        try? FileManager.default.removeItem(at: file(part))
+    }
+
+    func remove(shareId: String) {
+        for part in pending() where part.shareId == shareId { remove(part) }
+    }
+}
+
+public enum HandoverAnswer: Sendable, Equatable {
+    case kept
+    case sent
+    case tryAgain
+    case deviceRemoved
+    case refused(HandoverProblem)
+
+    static func read(status: Int, body: Data) -> HandoverAnswer {
+        do {
+            _ = try DeviceHTTPClient.check(HTTPExchangeResponse(status: status, body: body))
+            return status == 200 ? .sent : .kept
+        } catch {
+            return (error as? DeviceAPIError).map(read) ?? .tryAgain
+        }
+    }
+
+    static func read(_ error: DeviceAPIError) -> HandoverAnswer {
+        guard case let .server(status, code, _) = error else { return .tryAgain }
+        if error.isRevoked || code == "DEVICE_NOT_PAIRED" { return .deviceRemoved }
+        if error.isPending || code == "DEVICE_SIGNATURE_CLOCK_SKEW" { return .tryAgain }
+        if status == 413 { return .refused(.tooLarge) }
+        if status == 404 || status == 408 || status == 429 || status >= 500 { return .tryAgain }
+        return .refused(.rejected)
+    }
+}
+
+public protocol HandoverTransport: Sendable {
+    func upload(_ request: URLRequest, from file: URL, label: String, notBefore: Date?)
+}
+
+public final class HandoverPost: Sendable {
+    static let shortestWait: TimeInterval = 15
+    static let longestWait: TimeInterval = 15 * 60
+
+    public let outbox: HandoverOutbox
+    private let http: DeviceHTTPClient
+    private let transport: HandoverTransport?
+    private let now: @Sendable () -> Date
+    private let refused: @Sendable (_ shareId: String, _ outcome: HandoverOutcome) async -> Void
+
+    public init(
+        outbox: HandoverOutbox,
+        http: DeviceHTTPClient,
+        transport: HandoverTransport?,
+        now: @escaping @Sendable () -> Date = Date.init,
+        refused: @escaping @Sendable (_ shareId: String, _ outcome: HandoverOutcome) async -> Void
+    ) {
+        self.outbox = outbox
+        self.http = http
+        self.transport = transport
+        self.now = now
+        self.refused = refused
+    }
+
+    func take(_ share: HandoverShare, at moment: Date) async throws -> HandoverOutcome {
+        guard transport != nil else { return try await sendWhileWaiting(share) }
+        let parts = try outbox.add(share, at: moment)
+        do {
+            for part in parts { try await start(part) }
+        } catch {
+            outbox.remove(shareId: share.id)
+            throw error
+        }
+        return .handedOver
+    }
+
+    public func start(_ part: HandoverPart, notBefore: Date? = nil) async throws {
+        guard let transport else { return }
+        let file = outbox.file(part)
+        var request = try await http.signedRequest(Self.request(try Data(contentsOf: file)))
+        request.httpBody = nil
+        transport.upload(request, from: file, label: part.name, notBefore: notBefore)
+    }
+
+    public func answered(_ label: String, status: Int?, body: Data) async {
+        guard let part = HandoverPart(name: label), outbox.holds(part) else { return }
+        switch status.map({ HandoverAnswer.read(status: $0, body: body) }) ?? .tryAgain {
+        case .kept:
+            outbox.remove(part)
+        case .sent:
+            outbox.remove(shareId: part.shareId)
+        case .tryAgain:
+            http.learnClock(from: body)
+            let waited = min(Self.longestWait, max(Self.shortestWait, now().timeIntervalSince(part.sharedAt)))
+            try? await start(part, notBefore: now().addingTimeInterval(waited))
+        case .deviceRemoved:
+            await refused(part.shareId, .deviceRemoved)
+        case let .refused(problem):
+            outbox.remove(shareId: part.shareId)
+            await refused(part.shareId, .failed(problem))
+        }
+    }
+
+    private func sendWhileWaiting(_ share: HandoverShare) async throws -> HandoverOutcome {
+        for body in try share.requests() {
+            do {
+                _ = try await http.send(Self.request(body))
+            } catch let error as DeviceAPIError {
+                switch HandoverAnswer.read(error) {
+                case .deviceRemoved: return .deviceRemoved
+                case let .refused(problem): return .failed(problem)
+                case .kept, .sent, .tryAgain: return .failed(.notSent)
+                }
+            }
+        }
+        return .handedOver
+    }
+
+    private static func request(_ body: Data) -> DeviceRequest {
+        DeviceRequest(method: "POST", path: "shares", body: body, contentType: "application/octet-stream")
+    }
+}

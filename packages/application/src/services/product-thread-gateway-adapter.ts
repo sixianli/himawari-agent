@@ -18,8 +18,10 @@ import {
   type MessageLetterV3,
   type MessageMemoryNoticeV3,
   type MessageOptionsV3,
+  type MessageOwedNoticeV3,
   type MessageSkillNoticeV3,
   type MessageSoulNoticeV3,
+  type MovedWordsV3,
   type ThreadBackgroundRounds,
   type ThreadExecutionEventsSubscription,
   type ThreadExecutionStreamEvent,
@@ -116,12 +118,29 @@ export interface ThreadMessageProjectsPort {
   }): Promise<ReadonlyMap<string, readonly string[]>>;
 }
 
+export interface ThreadMovedWordsPort {
+  moved(input: {
+    readonly ownerId: ReturnType<typeof createOwnerId>;
+    readonly agentId: ReturnType<typeof createAgentId>;
+    readonly threadId: string;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, MovedWordsV3>>;
+}
+
 export interface ThreadSkillNoticesPort {
   notices(input: {
     readonly ownerId: string;
     readonly agentId: string;
     readonly messages: readonly ProductThreadMessage[];
   }): Promise<ReadonlyMap<string, readonly MessageSkillNoticeV3[]>>;
+}
+
+export interface ThreadOwedNoticesPort {
+  notices(input: {
+    readonly ownerId: string;
+    readonly agentId: string;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly MessageOwedNoticeV3[]>>;
 }
 
 export interface ThreadSoulNoticesPort {
@@ -148,9 +167,11 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly memoryNotices?: ThreadMemoryNoticesPort;
   readonly letters?: ThreadLettersPort;
   readonly messageProjects?: ThreadMessageProjectsPort;
+  readonly movedWords?: ThreadMovedWordsPort;
   readonly skillNotices?: ThreadSkillNoticesPort;
   readonly soulNotices?: ThreadSoulNoticesPort;
   readonly chatAppTitle?: (app: string) => string;
+  readonly owedNotices?: ThreadOwedNoticesPort;
   readonly execution?: {
     readState?(input: {
       ownerId: string;
@@ -337,6 +358,17 @@ function commandThreadId(command: ThreadGatewayCommand): string {
   if (command.type === "thread.create") return command.payload.threadId;
   if (command.type === "thread.fork") return command.payload.targetThreadId;
   return command.payload.threadId;
+}
+
+function inOrder(
+  here: readonly ProductThreadMessage[],
+  fromMainChat: readonly ProductThreadMessage[],
+): readonly ProductThreadMessage[] {
+  if (fromMainChat.length === 0) return here;
+  return [...here, ...fromMainChat].sort(
+    (one, other) =>
+      one.sequence - other.sequence || one.committedAt.localeCompare(other.committedAt),
+  );
 }
 
 export class ProductThreadGatewayAdapter
@@ -682,7 +714,7 @@ export class ProductThreadGatewayAdapter
               ownerId,
               agentId,
               threadId: result.thread.id,
-              messages: result.messages,
+              messages: [...result.messages, ...result.saidInMainChat],
             })
           : new Map();
         const nextSequence =
@@ -699,6 +731,16 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Map<string, readonly MessageFileV3[]>();
+        const filesFromMainChat = new Map<string, readonly MessageFileV3[]>();
+        const [firstFromMainChat] = result.saidInMainChat;
+        if (this.#dependencies.messageFiles && firstFromMainChat)
+          for (const [messageId, found] of await this.#dependencies.messageFiles.files({
+            ownerId,
+            agentId,
+            threadId: firstFromMainChat.threadId,
+            messages: result.saidInMainChat,
+          }))
+            filesFromMainChat.set(messageId, found);
         const spoken = this.#dependencies.spokenMessages
           ? await this.#dependencies.spokenMessages.spoken({
               ownerId,
@@ -722,6 +764,14 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Map<string, readonly string[]>();
+        const moved = this.#dependencies.movedWords
+          ? await this.#dependencies.movedWords.moved({
+              ownerId,
+              agentId,
+              threadId: result.thread.id,
+              messages: result.messages,
+            })
+          : new Map<string, MovedWordsV3>();
         const skillNotices = this.#dependencies.skillNotices
           ? await this.#dependencies.skillNotices.notices({
               ownerId,
@@ -738,12 +788,19 @@ export class ProductThreadGatewayAdapter
           : new Map<string, readonly MessageSoulNoticeV3[]>();
         const chatAppTitle = (app: string | undefined) =>
           app === undefined ? null : (this.#dependencies.chatAppTitle?.(app) ?? app);
+        const owedNotices = this.#dependencies.owedNotices
+          ? await this.#dependencies.owedNotices.notices({
+              ownerId,
+              agentId,
+              messages: result.messages,
+            })
+          : new Map<string, readonly MessageOwedNoticeV3[]>();
         const rounds = await this.#progress(ownerId, agentId, result.thread, result.runs);
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.detail_snapshot"),
           payload: {
             thread: threadSummary(result.thread),
-            messages: result.messages.map((message) => ({
+            messages: inOrder(result.messages, result.saidInMainChat).map((message) => ({
               messageId: message.id,
               sequence: message.sequence,
               role: message.role,
@@ -757,7 +814,9 @@ export class ProductThreadGatewayAdapter
               chosenFrom: decorations.get(message.id)?.chosenFrom ?? null,
               spoken: spoken.has(message.id),
               call: calls.get(message.id) ?? null,
-              files: files.get(message.id) ?? [],
+              saidInMainChat: message.threadId !== result.thread.id,
+              moved: moved.get(message.id) ?? null,
+              files: files.get(message.id) ?? filesFromMainChat.get(message.id) ?? [],
               memoryNotices: memoryNotices.get(message.id) ?? [],
               letters: letters?.get(message.id) ?? [],
               projects: projects.get(message.id) ?? [],
@@ -765,6 +824,7 @@ export class ProductThreadGatewayAdapter
               soulNotices: soulNotices.get(message.id) ?? [],
               fromChatApp: chatAppTitle(message.fromChatApp),
               sentToChatApp: chatAppTitle(message.sentToChatApp),
+              owedNotices: owedNotices.get(message.id) ?? [],
             })),
             runs: result.runs.flatMap(({ setAside: _setAside, ...run }) => {
               const progress = rounds.get(run.runId);

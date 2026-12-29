@@ -4,7 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 app=""
 loads="realistic,plain"
-all_loads="baseline,realistic,realistic-systemfont,plain,plain-systemfont,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,sheet-list-alone,sheet-models-still,sheet-her-still,sheet-memory-still,idle-realistic,idle-realistic-still,idle-answering,idle-background"
+all_loads="baseline,realistic,realistic-systemfont,plain,plain-systemfont,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,sheet-list-alone,sheet-models-still,sheet-her-still,sheet-stack,sheet-memory-still,idle-realistic,idle-realistic-still,idle-answering,idle-background"
 runs=2
 max_ratio=""
 max_worst_ms=""

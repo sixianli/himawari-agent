@@ -8,6 +8,7 @@
     "apps/**/*.tsx",
     "packages/**/*.ts",
     "test/**/*.ts",
+    "scripts/evals/skill-trials-live.eval.ts",
     "vitest.workspace.ts"
   ]
 }

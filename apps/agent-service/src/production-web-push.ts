@@ -96,10 +96,36 @@ type RiskLevel = keyof (typeof WEB_PUSH_TEXT)["en"]["risk"];
 
 export class WebPushPresence {
   readonly #seen = new Map<string, number>();
+  readonly #leftOn: (clientId: string, now: number) => boolean;
+  #came: () => void = () => undefined;
+  #lookedAt = 0;
+
+  constructor(leftOn: (clientId: string, now: number) => boolean = () => false) {
+    this.#leftOn = leftOn;
+  }
+
+  whenOwnerComes(came: () => void): void {
+    this.#came = came;
+  }
+
+  ownerLooking(now: string): boolean {
+    const at = Date.parse(now);
+    return [...this.#seen].some(
+      ([clientId, seen]) => at - seen <= PRESENCE_WINDOW_MS && !this.#leftOn(clientId, at),
+    );
+  }
 
   beat(clientId: string, visible: boolean, now: string): void {
     if (visible) this.#seen.set(clientId, Date.parse(now));
     else this.#seen.delete(clientId);
+    const at = Date.parse(now);
+    if (!this.ownerLooking(now)) {
+      this.#lookedAt = 0;
+      return;
+    }
+    const came = at - this.#lookedAt > PRESENCE_WINDOW_MS;
+    this.#lookedAt = at;
+    if (came) this.#came();
   }
 
   anyVisible(now: string): boolean {

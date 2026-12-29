@@ -4,6 +4,7 @@ import {
   developerScreenSnapshotPayloadSchema,
 } from "./developer-screens.js";
 import { MEMORY_ORIGIN_NAMES } from "./memory-source.js";
+import { messageOptionsV3Schema } from "./thread-contracts-v3.js";
 import {
   array,
   booleanValue,
@@ -168,6 +169,9 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "skills.import.snapshot",
   "skills.import",
   "skills.package.change",
+  "owed.read",
+  "owed.snapshot",
+  "owed.change",
   "soul.read",
   "soul.snapshot",
   "soul.version.read",
@@ -1271,6 +1275,55 @@ const actionsHoldSetCommandSchema = object({
   ...commandEnvelope("actions.hold.set"),
   payload: object({ seconds: integer(0) }),
 });
+export const OWED_ITEM_STATUSES = [
+  "owed",
+  "asked",
+  "doing",
+  "done",
+  "dropped",
+  "outdated",
+] as const;
+export const OWED_REQUEST_TEXT_LIMIT = 500;
+const owedItemSchema = object({
+  itemId: machineString,
+  status: enumeration(OWED_ITEM_STATUSES),
+  what: codePointString(500),
+  missing: codePointString(60),
+  progress: codePointString(1000),
+  note: nullable(codePointString(500)),
+  requests: array(
+    object({
+      messageId: machineString,
+      threadId: machineString,
+      saidAt: timestamp,
+      text: nullable(codePointString(OWED_REQUEST_TEXT_LIMIT + 1, { allowLineBreaks: true })),
+      tapped: booleanValue,
+    }),
+  ),
+  question: nullable(
+    object({
+      threadId: machineString,
+      messageId: machineString,
+      optionId: machineString,
+      options: messageOptionsV3Schema,
+    }),
+  ),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+const owedQuerySchema = object({ ...envelope("query", "owed.read"), payload: object({}) });
+const owedSnapshotSchema = object({
+  ...envelope("snapshot", "owed.snapshot"),
+  payload: object({
+    items: array(owedItemSchema),
+    more: booleanValue,
+    generatedAt: timestamp,
+  }),
+});
+const owedChangeCommandSchema = object({
+  ...commandEnvelope("owed.change"),
+  payload: object({ itemId: machineString, action: enumeration(["drop", "restore"]) }),
+});
 export const SERVER_STATUS_OVERALL = ["healthy", "degraded", "not_ready", "not_live"] as const;
 export const SERVER_STATUS_DEPENDENCY = ["healthy", "degraded", "blocked", "unavailable"] as const;
 export const MEMORY_BACKGROUND_STATES = [
@@ -2139,6 +2192,7 @@ export const PROJECT_PLACE_KINDS = ["directory", "text", "binary", "too_large", 
 export const PROJECT_PULL_STATES = ["open", "merged", "closed"] as const;
 export const PROJECT_PULL_CHECKS = ["none", "running", "passed", "failed", "not_started"] as const;
 export const PROJECT_PULL_CHECK_STATES = ["running", "passed", "failed", "not_started"] as const;
+export const PROJECT_STAGE_STATES = ["passed", "now", "later"] as const;
 export const PROJECT_EVIDENCE_KINDS = ["screenshot", "command_output", "text", "file"] as const;
 const projectRequirementsSchema = array(
   object({
@@ -2192,6 +2246,14 @@ const projectsPageQuerySchema = object({
   ...envelope("query", "projects.page.read"),
   payload: object({ projectId: machineString }),
 });
+const projectFilesSchema = array(
+  object({
+    artifactId: machineString,
+    threadId: machineString,
+    name: boundedString(1024),
+    sizeBytes: integer(0),
+  }),
+);
 const projectsPageSnapshotSchema = object({
   ...envelope("snapshot", "projects.page.snapshot"),
   payload: object({
@@ -2223,6 +2285,23 @@ const projectsPageSnapshotSchema = object({
     spentMicros: integer(0),
     orderSpentMicros: integer(0),
     budgetMicros: nullable(integer(0)),
+    plan: object({
+      talkThreadId: nullable(machineString),
+      waitsUntil: nullable(timestamp),
+      finalCheck: booleanValue,
+      stages: array(
+        object({ title: boundedString(256), state: enumeration(PROJECT_STAGE_STATES) }),
+      ),
+      checklist: array(
+        object({
+          text: boundedString(4096),
+          met: booleanValue,
+          stage: nullable(integer(0)),
+        }),
+      ),
+      replaced: array(object({ messageId: machineString, text: boundedString(4096) })),
+    }),
+    files: object({ given: projectFilesSchema, made: projectFilesSchema }),
     generatedAt: timestamp,
   }),
 });
@@ -2318,6 +2397,18 @@ const projectsLineSnapshotSchema = object({
       }),
     ),
     fixes: array(object({ checks: array(boundedString(1024)), fixed: booleanValue })),
+    steps: array(object({ text: boundedString(1024), done: booleanValue })),
+    takenOver: booleanValue,
+    letters: array(
+      object({
+        from: boundedString(256),
+        to: boundedString(256),
+        about: boundedString(4096),
+        text: boundedString(65_536),
+        at: timestamp,
+        answered: booleanValue,
+      }),
+    ),
     generatedAt: timestamp,
   }),
 });
@@ -4042,6 +4133,9 @@ const schemasByType = {
   "skills.import.snapshot": skillsImportSnapshotSchema,
   "skills.import": skillsImportCommandSchema,
   "skills.package.change": skillsPackageChangeCommandSchema,
+  "owed.read": owedQuerySchema,
+  "owed.snapshot": owedSnapshotSchema,
+  "owed.change": owedChangeCommandSchema,
   "soul.read": soulQuerySchema,
   "soul.snapshot": soulSnapshotSchema,
   "soul.version.read": soulVersionQuerySchema,

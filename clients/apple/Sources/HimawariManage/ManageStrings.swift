@@ -448,6 +448,7 @@ enum M {
     static var voiceprint: String { text("我的声纹", ja: "自分の声紋", en: "My voiceprint") }
     static var voiceprintKept: String { text("已录", ja: "登録済み", en: "Recorded") }
     static var voiceprintNone: String { text("没录", ja: "未登録", en: "Not recorded") }
+    static var voiceprintOld: String { text("要重录", ja: "録り直しが必要", en: "Record again") }
     static var forgetVoiceprint: String { text("删掉我的声纹？", ja: "声紋を削除しますか？", en: "Delete your voiceprint?") }
     static var forgetVoiceprintConfirm: String { text("删掉", ja: "削除", en: "Delete") }
     static var forgetVoiceprintDetail: String {
@@ -682,7 +683,7 @@ enum M {
         case "preference": text("喜好", ja: "好み", en: "Preferences")
         case "relationship": text("人", ja: "人", en: "People")
         case "goal": text("目标", ja: "目標", en: "Goals")
-        case "project": text("工作", ja: "仕事", en: "Work")
+        case "project", "project-line": text("工作", ja: "仕事", en: "Work")
         case "rule": text("规矩", ja: "決まりごと", en: "House rules")
         case "health": text("身体", ja: "からだ", en: "Health")
         case "finance": text("钱", ja: "お金", en: "Money")

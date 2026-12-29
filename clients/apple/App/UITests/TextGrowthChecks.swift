@@ -62,6 +62,7 @@ extension AccessibilityAuditTests {
         let photo = box(72.3, 193.3, 74, 74)
         XCTAssertTrue(Self.picture(box(60, 193.3, 98.7, 74), fills: photo), "a sent photo was taken for words that have to grow (run 51637163219, next-18-chat-attachments-10)")
         XCTAssertFalse(Self.picture(box(80, 200, 19, 19), fills: photo), "an icon beside words excused the words from growing")
+        XCTAssertTrue(Self.picture(box(342, 72, 44, 44), fills: box(326, 56, 76, 76)), "a button that is only an icon was taken for words (run 52519343839, next-23-jobs-waiting)")
     }
 
     func testARowThatOnlyWrapsItsWordsIsJudgedByTheWords() {
@@ -93,6 +94,13 @@ extension AccessibilityAuditTests {
         XCTAssertTrue(WordGrowth(standard: DrawnWords(tallest: 11, length: 219, ellipses: 1), largest: DrawnWords(tallest: 38.7, length: 760, ellipses: 1)).showsEveryWord, "words written with … were taken for cut")
     }
 
+    func testWordsInASystemBarGrowOnlyAsFarAsTheBarLetsThem() {
+        let growth = WordGrowth(standard: DrawnWords(tallest: 14.3, length: 23.7, ellipses: 0), largest: DrawnWords(tallest: 17.3, length: 28.7, ellipses: 0))
+        XCTAssertTrue(growth.showsEveryWord(inSystemBar: true), "the bar's own limit was taken for cut words (run 52519343839)")
+        XCTAssertFalse(growth.showsEveryWord(inSystemBar: false), "words on the page passed without growing")
+        XCTAssertFalse(WordGrowth(standard: growth.standard, largest: DrawnWords(tallest: 17.3, length: 26, ellipses: 1)).showsEveryWord(inSystemBar: true), "words cut short in a bar passed")
+    }
+
     func testOfTwoButtonsWithTheSameNameTheOneFartherFromTheEdgeIsMeasured() {
         func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
             CGRect(origin: CGPoint(x: x, y: y), size: CGSize(width: width, height: height))
@@ -105,10 +113,11 @@ extension AccessibilityAuditTests {
         XCTAssertEqual(Self.wholest(nil, covered, in: window), covered)
     }
 
-    func testOnlyTheSystemsOwnMenuMayDrawItsWordsItsWay() {
-        XCTAssertTrue(Self.isDrawnBySystemMenu(.menuItem))
-        XCTAssertFalse(Self.isDrawnBySystemMenu(.button))
-        XCTAssertFalse(Self.isDrawnBySystemMenu(.staticText))
+    func testOnlyTheSystemsOwnControlsMayDrawTheirWordsTheirWay() {
+        XCTAssertTrue(Self.isDrawnBySystem(.menuItem))
+        XCTAssertTrue(Self.isDrawnBySystem(.segmentedControl), "the system draws a segmented control at one size (run 52519343839)")
+        XCTAssertFalse(Self.isDrawnBySystem(.button))
+        XCTAssertFalse(Self.isDrawnBySystem(.staticText))
     }
 
     func testOnlyWordsHaveToGrow() {

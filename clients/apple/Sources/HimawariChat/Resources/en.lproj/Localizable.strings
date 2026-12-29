@@ -231,6 +231,9 @@
 "chat.model.reason.gone" = "model gone";
 "chat.skill.saved" = "Saved as the skill “%@”";
 "chat.skill.changed" = "Changed the skill “%@” (version %d)";
+"chat.owed.recorded" = "Still owed. Missing: %@";
+"chat.owed.view" = "View";
+"chat.owed.separator" = ", ";
 "chat.soul.before" = "Before";
 "chat.soul.after" = "After";
 "chat.soul.undo" = "Undo";
@@ -348,6 +351,9 @@
 "chat.file.changes.close" = "Close";
 "chat.from.app" = "From %@";
 "chat.sent.to.app" = "Sent to %@";
+"chat.said.in.main" = "Said in the Main Chat";
+"chat.said.in.project" = "Said in “%@”";
+"chat.moved.to.main" = "Moved to the Main Chat";
 "chat.fileNote.changed.one" = "Also changed %@";
 "chat.fileNote.created.one" = "Also created %@";
 "chat.fileNote.changed.many" = "Also changed %d files";
@@ -376,6 +382,8 @@
 "voice.status.reconnecting" = "Can’t connect, trying again";
 "voice.cut" = "Stopped here";
 "voice.cut.reading" = "Stopped partway through reading";
+"voice.ignored" = "Heard someone else, ignored it";
+"voice.ignored.mine" = "That was me";
 "voice.usedUp.title" = "This month’s voice time is used up";
 "voice.usedUp.body" = "The free credit is used up and you were not charged. Typing and dictation still work. Voice is back next month.";
 "voice.usedUp.bodySpoken" = "The free credit is used up. You talked for %@ this month and were not charged. Typing and dictation still work. Voice is back next month.";

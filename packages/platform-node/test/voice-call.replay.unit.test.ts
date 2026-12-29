@@ -8,6 +8,7 @@ import {
   type VoiceExchange,
   type VoiceOwnerWords,
   type VoicePhoneMessage,
+  type VoiceTurnMeaning,
 } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
 import { AmphionVoiceFront } from "../src/amphion-voice-front.js";
@@ -41,6 +42,8 @@ const PACE: VoiceCallPace = {
   paceLetters: 12,
   lastWordsLetters: 12,
   rememberedExchanges: 6,
+  rememberedLetters: 300,
+  meaningMs: 1_000,
   own: {
     blockMs: 20,
     speechMs: 160,
@@ -84,10 +87,11 @@ class ScriptedClock {
   }
 }
 
-async function replay(name: string) {
+async function replay(name: string, meant: Readonly<Record<string, VoiceTurnMeaning>> = {}) {
   const call = JSON.parse(
     readFileSync(new URL(`./fixtures/voice-calls/${name}.json`, import.meta.url), "utf8"),
   ) as RecordedCall;
+  const delegates = call.events.some(({ type }) => type === "tool_call");
   const clock = new ScriptedClock();
   const toPhone: (VoicePhoneMessage & { at: number })[] = [];
   const asked: { owner: VoiceOwnerWords; claimed: string | null; at: number }[] = [];
@@ -103,6 +107,7 @@ async function replay(name: string) {
     id: name,
     pace: PACE,
     clock,
+    words: { restIsWritten: "后面的写在聊天里了。" },
     phone: {
       send(message) {
         toPhone.push({ ...message, at: clock.now() });
@@ -155,7 +160,7 @@ async function replay(name: string) {
     brain: {
       async ask({ owner, frontClaimed }) {
         asked.push({ owner, claimed: frontClaimed, at: clock.now() });
-        return { messageId: `owner-${asked.length}` };
+        return { messageId: `owner-${asked.length}`, runId: `run-${asked.length}` };
       },
       listen(listener) {
         tellBrainNews = listener;
@@ -163,9 +168,12 @@ async function replay(name: string) {
       },
     },
     judge: {
-      async needsBrain({ owner, reply }) {
+      async meaning({ owner, reply }) {
         judged.push({ owner: owner.text, reply });
-        return call.judgeCaughtMissedTask === true;
+        const known = Object.keys(meant).find((words) => owner.text.includes(words));
+        if (known !== undefined) return meant[known] as VoiceTurnMeaning;
+        if (delegates) return "hand_over";
+        return call.judgeCaughtMissedTask && reply !== null ? "hand_over" : "only_chat";
       },
     },
     transcript: {
@@ -229,7 +237,7 @@ describe("a call replayed from what the real voice front sent", () => {
         "把和里思远的会议从周四上午十点到改到周五下午两点。",
       ],
     });
-    expect(call.judged).toEqual([]);
+    expect(call.judged.map(({ reply }) => reply)).toEqual([null]);
     expect(call.replies).toEqual([{ text: "好，我改一下。", cut: false }]);
     expect(call.exchanges).toEqual([]);
     expect(call.failures).toEqual([]);
@@ -239,6 +247,7 @@ describe("a call replayed from what the real voice front sent", () => {
     const call = await replay("t02");
 
     expect(call.judged).toEqual([
+      { owner: expect.stringContaining("后天早上八点半给王建国打电话"), reply: null },
       { owner: "提醒我后天早上8:30给王建国打电话", reply: "好，我记下了。" },
     ]);
     expect(call.asked).toEqual([
@@ -282,6 +291,23 @@ describe("a call replayed from what the real voice front sent", () => {
     expect(call.stopped.map(({ messageId }) => messageId)).toEqual(["answer-1", "answer-2"]);
     for (const { lastWords } of call.stopped) expect(lastWords.length).toBeGreaterThan(0);
     expect(call.replies.every(({ cut }) => !cut)).toBe(true);
+  });
+
+  it("[ADR-0365-D4] 叫它停：照录下来的那通重放，不再回一句，也不开任务", async () => {
+    const call = await replay("i01", { 先庭: "be_quiet", 不用讲了: "be_quiet" });
+
+    expect(call.asked.map(({ owner }) => owner.text)).toEqual([
+      "用你自己的话，从头到尾讲讲一个人刚搬到新城市会经历些什么。",
+      "帮我看看明天都有哪些安排，一件一件念给我听。",
+    ]);
+    expect(call.exchanges.map(({ owner, reply }) => [owner.text, reply])).toEqual([
+      ["等一下，先停。", null],
+      ["哎，不用讲了。", null],
+    ]);
+    const said = call.toPhone.flatMap((message) =>
+      message.type === "saying" ? [message.text] : [],
+    );
+    expect(said.join("")).not.toContain("那就不讲了");
   });
 
   it("[ADR-0365-D1] tells the front only what the brain answered, word for word", async () => {

@@ -2,13 +2,27 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
+public struct ProjectChatWords: Sendable, Equatable {
+    public let placeholder: String
+    public let emptyNote: String?
+}
+
 public struct ProjectLinks {
     let say: (String) -> Void
     let steps: (@MainActor (_ threadId: String) -> AnyView?)?
+    let chat: (@MainActor (_ threadId: String, _ words: ProjectChatWords) -> AnyView)?
+    let tell: (@MainActor (_ threadId: String, _ words: String) -> Void)?
 
-    public init(say: @escaping (String) -> Void, steps: (@MainActor (_ threadId: String) -> AnyView?)? = nil) {
+    public init(
+        say: @escaping (String) -> Void,
+        steps: (@MainActor (_ threadId: String) -> AnyView?)? = nil,
+        chat: (@MainActor (_ threadId: String, _ words: ProjectChatWords) -> AnyView)? = nil,
+        tell: (@MainActor (_ threadId: String, _ words: String) -> Void)? = nil
+    ) {
         self.say = say
         self.steps = steps
+        self.chat = chat
+        self.tell = tell
     }
 }
 
@@ -34,8 +48,8 @@ struct ProjectsPage: View {
             if store.projects.isEmpty {
                 switch store.phase {
                 case .loading: ProgressView()
-                case .failed: ContentUnavailableView(M.projectsLoadFailed, systemImage: "exclamationmark.triangle")
-                default: ContentUnavailableView(M.projectsEmpty, systemImage: "chevron.left.forwardslash.chevron.right")
+                case .failed: UnavailableState(M.projectsLoadFailed, systemImage: "exclamationmark.triangle")
+                default: UnavailableState(M.projectsEmpty, systemImage: "chevron.left.forwardslash.chevron.right")
                 }
             }
         }
@@ -79,19 +93,7 @@ struct ProjectDetailPage: View {
                 if let github = page.github {
                     ProjectGithubSection(store: store, page: page, github: github, links: links, reload: load)
                 }
-                if !page.versions.isEmpty {
-                    Section {
-                        ForEach(page.newestFirst) { version in
-                            NavigationLink {
-                                ProjectVersionPage(store: store, page: page, version: version, links: links)
-                            } label: {
-                                ProjectVersionRow(version: version)
-                            }
-                        }
-                    } header: {
-                        Text(M.projectVersions).foregroundStyle(Color.hmMuted)
-                    }
-                }
+                ProjectVersionsSection(store: store, page: page, links: links)
                 Section {
                     HerLinkLabel(title: M.projectSpent(page), icon: .hourglass)
                 } header: {
@@ -104,7 +106,7 @@ struct ProjectDetailPage: View {
         .overlay {
             if page == nil {
                 if failed {
-                    ContentUnavailableView(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
+                    UnavailableState(M.projectLoadFailed, systemImage: "exclamationmark.triangle")
                 } else {
                     ProgressView()
                 }
@@ -247,6 +249,28 @@ enum ProjectOutcomeLook {
         case .met: .check
         case .unmet, .unchecked: .alertTriangle
         case nil: .hourglass
+        }
+    }
+}
+
+struct ProjectVersionsSection: View {
+    let store: ProjectsStore
+    let page: ProjectPage
+    let links: ProjectLinks
+
+    var body: some View {
+        if !page.versions.isEmpty {
+            Section {
+                ForEach(page.newestFirst) { version in
+                    NavigationLink {
+                        ProjectVersionPage(store: store, page: page, version: version, links: links)
+                    } label: {
+                        ProjectVersionRow(version: version)
+                    }
+                }
+            } header: {
+                Text(M.projectVersions).foregroundStyle(Color.hmMuted)
+            }
         }
     }
 }

@@ -5,6 +5,10 @@ import {
   lineBranchPrefix,
   ProjectGithub,
 } from "../../apps/agent-service/src/production-project-github.ts";
+import {
+  ProjectMerging,
+  type ProjectMergingOptions,
+} from "../../apps/agent-service/src/production-project-merging.ts";
 import { walkProjectMerge } from "../../scripts/operations/project-merge-walk.mjs";
 import { type FakeGithub, fakeGithub } from "../support/fake-github.ts";
 
@@ -46,11 +50,16 @@ describe("[ADR-0366] 上线后在测试仓库的临时分支上把合并整条�
     await github.close();
   });
 
-  const walk = async (log = BROKEN_LOG) => {
+  const walk = async (
+    log = BROKEN_LOG,
+    Merging: unknown = ProjectMerging,
+    Github: unknown = ProjectGithub,
+  ) => {
     const verdicts: Record<string, boolean> = {};
     await walkProjectMerge({
       app: github.app,
-      ProjectGithub,
+      ProjectGithub: Github,
+      ProjectMerging: Merging,
       lineBranchPrefix,
       repository: REPOSITORY,
       defaultBranch: "main",
@@ -93,7 +102,7 @@ describe("[ADR-0366] 上线后在测试仓库的临时分支上把合并整条�
   it("通知、检查、更新、合并、冲突都读回一遍，主分支没动，什么都不留下", async () => {
     const verdicts = await walk();
     expect(failing(verdicts)).toEqual([]);
-    expect(Object.keys(verdicts)).toHaveLength(12);
+    expect(Object.keys(verdicts)).toHaveLength(17);
     await nothingLeft();
   });
 
@@ -128,6 +137,39 @@ describe("[ADR-0366] 上线后在测试仓库的临时分支上把合并整条�
     expect(failing(await walk())).toEqual([
       "refuses_to_merge_a_commit_nobody_looked_at",
       "merges_and_reads_back_the_merge",
+    ]);
+    await nothingLeft();
+  });
+
+  it("[I-261230-rkn0] 刚写完提交，GitHub 头一次还说没落后，再看一次才算数", async () => {
+    let asked = 0;
+    class SeesTheCommitLate extends ProjectGithub {
+      override async behind(...input: Parameters<ProjectGithub["behind"]>) {
+        asked += 1;
+        return asked > 1 && (await super.behind(...input));
+      }
+    }
+    expect(failing(await walk(BROKEN_LOG, ProjectMerging, SeesTheCommitLate))).toEqual([]);
+    expect(asked).toBeGreaterThan(1);
+    await nothingLeft();
+  });
+
+  it("反向：合进项目自己的总分支却没说清主分支还没有，读回判没过", async () => {
+    class SaysItIsInMain extends ProjectMerging {
+      constructor(options: ProjectMergingOptions) {
+        const { desk } = options;
+        super({
+          ...options,
+          desk: {
+            line: (threadId) => desk.line(threadId),
+            handBack: (threadId, key, text) =>
+              desk.handBack(threadId, key, text.replace(/\n这里说的主分支.*$/su, "")),
+          },
+        });
+      }
+    }
+    expect(failing(await walk(BROKEN_LOG, SaysItIsInMain))).toEqual([
+      "says_the_original_main_has_not_got_it_yet",
     ]);
     await nothingLeft();
   });

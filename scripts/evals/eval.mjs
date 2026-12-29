@@ -41,12 +41,13 @@ const FLAG_OPTIONS = new Set([
   "dry-run",
   "inputs",
   "carry",
+  "exam",
 ]);
 
 function usage(message) {
   console.error(`EVAL_USAGE ${message}`);
   console.error(
-    "用法：npm run eval -- --list | --suite <名字> | --changed [--base <分支>] | --weekly，另可加 --allow-cost、--max-usd <美元>、--record、--record-to <文件>、--dry-run；--suite 跑不进仓库的私有题时加 --questions-file <题文件> --record-to <文件>",
+    "用法：npm run eval -- --list | --suite <名字> | --changed [--base <分支>] | --weekly，另可加 --allow-cost、--max-usd <美元>、--record、--record-to <文件>、--dry-run；考模型用 --suite <名字> --exam --max-usd <美元>；--suite 跑不进仓库的私有题时加 --questions-file <题文件> --record-to <文件>",
   );
   process.exit(2);
 }
@@ -71,6 +72,11 @@ function parse(argv) {
   const modes = ["list", "suite", "changed", "weekly"].filter((mode) => options.has(mode));
   if (modes.length !== 1) usage("--list、--suite、--changed、--weekly 正好选一个");
   if (options.has("record") && options.has("record-to")) usage("--record 和 --record-to 只选一个");
+  if (options.has("exam")) {
+    if (!options.has("suite")) usage("--exam 一次考一套题，和 --suite 一起用");
+    if (!options.has("max-usd")) usage("--exam 要用 --max-usd 写明这一次最多花多少美元");
+    if (options.has("questions-file")) usage("--exam 只考仓库里的题");
+  }
   if (options.has("questions-file")) {
     if (!options.has("suite")) usage("--questions-file 只能和 --suite 一起用");
     if (options.has("record")) usage("私有题的成绩不写进仓库，用 --record-to <文件>");
@@ -234,11 +240,13 @@ for (const entry of selected) {
     );
   else runnable.push(entry);
 }
-const planned = runnable.reduce((sum, entry) => sum + entry.manifest.run.budgetUsd, 0);
 const cap = Number(
   options.get("max-usd") ?? (options.has("weekly") ? budget.weeklyUsd : budget.perRunUsd),
 );
 if (!(cap >= 0)) usage("--max-usd 要跟一个不小于 0 的美元数");
+const exam = options.has("exam");
+const budgetOf = (entry) => (exam ? cap : entry.manifest.run.budgetUsd);
+const planned = runnable.reduce((sum, entry) => sum + budgetOf(entry), 0);
 if (planned > cap) {
   console.error(
     `EVAL_OVER_BUDGET 选中的题集预算合计 ${planned.toFixed(2)} 美元，超过这次的上限 ${cap} 美元；先问 Andy，或者用 --suite 分开跑`,
@@ -278,8 +286,9 @@ for (const entry of runnable) {
       EVAL_SUITE: entry.id,
       EVAL_OUT: `evals/${entry.id}`,
       EVAL_RUNS: String(run.trials),
-      EVAL_CONFIRM_COST: String(run.budgetUsd),
+      EVAL_CONFIRM_COST: String(budgetOf(entry)),
       EVAL_RESULT: resultFile,
+      ...(exam ? { EVAL_EXAM: "1" } : {}),
       ...(privateQuestions ? { EVAL_QUESTIONS_FILE: privateQuestions } : {}),
     },
   });
@@ -312,11 +321,12 @@ for (const entry of runnable) {
     ...(privateQuestions ? {} : { inputsSha256: inputsOf(entry) }),
     command: run.command,
     trials: run.trials,
-    budgetUsd: run.budgetUsd,
+    budgetUsd: budgetOf(entry),
     exitCode,
     passed,
     score: outcome.result ? scoreOfResult(outcome.result) : null,
     questions: outcome.result ? outcome.result.questions : null,
+    ...(outcome.result?.exam ? { exam: outcome.result.exam } : {}),
     durationMs: Date.now() - started,
   };
   if (options.has("record") || options.has("record-to")) record(entry, round);

@@ -149,6 +149,17 @@ extension AccessibilityAuditTests {
         XCTAssertFalse(WordGrowth(standard: whole, largest: try drawn("合了", points: 30)).showsEveryWord, "two of five characters passed for all")
     }
 
+    func testALineUnderTheWordsIsNotCountedAsWords() throws {
+        func length(line: Bool) throws -> CGFloat {
+            let measured = try pixels(on: white) { context in
+                write("ask", gray(black), at: 10)
+                if line { fill(context, black, Self.box(5, 34, 190, 3)) }
+            }.words(in: page)
+            return try XCTUnwrap(measured).length
+        }
+        XCTAssertEqual(try length(line: true), try length(line: false), accuracy: 1, "a progress bar was counted as words (run 52519343839)")
+    }
+
     func testAnEmptyFrameProvesNothing() throws {
         let nothing = try weakest(on: white) { _ in }
         XCTAssertNil(nothing)

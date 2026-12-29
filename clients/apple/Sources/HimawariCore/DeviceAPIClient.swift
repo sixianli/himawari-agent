@@ -107,6 +107,11 @@ public final class DeviceHTTPClient: @unchecked Sendable {
         lock.withLock { now().addingTimeInterval(clockOffset) }
     }
 
+    public func learnClock(from body: Data) {
+        guard let serverTime = Self.serverTime(body) else { return }
+        lock.withLock { clockOffset = serverTime.timeIntervalSince(now()) }
+    }
+
     public var currentCredentials: DeviceCredentials? {
         lock.withLock { credentials }
     }

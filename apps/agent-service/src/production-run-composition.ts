@@ -11,6 +11,7 @@ import {
   isEarlierAuthority,
   latestRunStop,
   type MemoryPort,
+  type MessageEffortPort,
   type ModelEgress,
   type ModelInvocationAdmissionDescriptor,
   type ModelInvocationAdmissionResolver,
@@ -45,6 +46,7 @@ import { processStepWritesWholeFile } from "@himawari-agent/gateway-contracts";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import type { TrustedModelAdmissionGate } from "@himawari-agent/platform-node";
 import {
+  type AnswersInTime,
   type CacheWarmOutcome,
   historyKeptSince,
   type IdleCompactionOutcome,
@@ -86,6 +88,7 @@ import {
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import type { FailureSource } from "./production-failure-isolation.js";
 import { ProductionFileLabels } from "./production-file-labels.js";
+import { isInboxRun } from "./production-inbox-delivery.js";
 import {
   DEFAULT_MEMORY_BACKGROUND_SETTINGS,
   type MemoryBackgroundSettings,
@@ -237,6 +240,7 @@ export interface ProductionRunCompositionOptions {
   readonly protector: PayloadProtectorPort;
   readonly memory: Pick<MemoryPort, "search">;
   readonly conversationRecall?: ContextConversationRecallPort;
+  readonly messageEffort?: MessageEffortPort;
   readonly recallPick?: RecallPickPort;
   readonly answeredWithRecall?: (answered: AnsweredWithRecall) => void;
   readonly namedSkills?: NamedSkillPort;
@@ -244,7 +248,8 @@ export interface ProductionRunCompositionOptions {
   readonly backgroundCommands?: ProductionBackgroundCommands;
   readonly resumeBackgroundCommands?: ProductionBackgroundRunsOptions["resume"];
   readonly nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"];
-  readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed" | "toolProgress">;
+  readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed" | "toolProgress" | "thought">;
+  readonly answersInTime?: Omit<AnswersInTime, "applies" | "onThoughtTold">;
   readonly modelUsage?: ModelUsageRecording;
   readonly runObservations?: RunObservationRecording;
   readonly onModelAdmissionFailed?: (
@@ -262,6 +267,7 @@ export interface ProductionRunCompositionOptions {
     request: RuntimeRequest,
     summary: { readonly sharedHead: boolean },
   ) => void;
+  readonly onCallWrittenInThought?: (request: RuntimeRequest) => void;
   readonly onModelStreamResent?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
@@ -434,6 +440,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     new ContextFormationService({
       history,
       profile,
+      ...(options.messageEffort ? { effort: options.messageEffort } : {}),
       memory: {
         search: (request) =>
           timings.measure(request.runId, "memory.search", () => options.memory.search(request)),
@@ -736,7 +743,23 @@ export function createProductionRunComposition(options: ProductionRunComposition
     now: () => clock.now(),
     logicalSlot: (_request, ordinal) => `agent-stream:${ordinal}`,
     ...liveProgress,
+    ...(options.answersInTime
+      ? {
+          answersInTime: {
+            ...options.answersInTime,
+            applies: async ({ runId, threadId }: RuntimeRequest) =>
+              threadId !== null &&
+              !isInboxRun(runId) &&
+              (await repository.threadRepository().readMain(ownerId, agentId)) === threadId,
+            onThoughtTold: ({ runId, threadId }: RuntimeRequest, words: string | null) =>
+              options.live?.thought({ threadId, runId, words }),
+          },
+        }
+      : {}),
     ...(options.onModelStreamFailed ? { onModelStreamFailed: options.onModelStreamFailed } : {}),
+    ...(options.onCallWrittenInThought
+      ? { onCallWrittenInThought: options.onCallWrittenInThought }
+      : {}),
     ...(options.onModelStreamResent ? { onModelStreamResent: options.onModelStreamResent } : {}),
     cacheRetention: async (request: RuntimeRequest) =>
       request.threadId !== null &&
@@ -1208,6 +1231,13 @@ export function createProductionRunComposition(options: ProductionRunComposition
     words: {
       stopped: (runId) => reportedWords(runId, endingWords.stopped(runId)),
       failed: failedAnswer,
+    },
+    answerText: async (contentRef) => {
+      const payload = await payloads.get(contentRef);
+      if (!payload) throw new Error("RUN_ANSWER_MISSING");
+      return new TextDecoder("utf-8", { fatal: true }).decode(
+        await protector.unprotect({ ownerId, agentId, payload }),
+      );
     },
     runtime: timings.runtime(titledRuntime, "runtime"),
     trace,

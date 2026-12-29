@@ -10,6 +10,7 @@ import {
   ACCEPTANCE_REPORT_CAPABILITY_REF,
   TRIAL_CHECK_KIND,
   TRIAL_WORK_CAPABILITY_REF,
+  TrialCheckError,
 } from "../../apps/agent-service/src/production-trial-checks.ts";
 import {
   type RealJobRound,
@@ -223,5 +224,46 @@ describe("用户以前说过的真事，从头再办一遍", () => {
       code: "REAL_JOBS_WAITING",
     });
     expect((await f.waiting())?.id).toBe("round-1");
+  });
+
+  const quoting = async (seen: string, evidence: readonly string[]) => {
+    const refused: string[] = [];
+    const f = await bench(async (turn) => {
+      if (turn.report.kind === REAL_JOB_KIND) return ANSWER;
+      await turn.see("web_read", seen);
+      await turn
+        .use(ACCEPTANCE_REPORT_CAPABILITY_REF, {
+          requirement: 1,
+          outcome: "met",
+          reason: "对照了一遍",
+          evidence,
+        })
+        .catch((error: unknown) => {
+          if (!(error instanceof TrialCheckError)) throw error;
+          refused.push(error.note);
+        });
+      return "验完了";
+    });
+    await f.put({ ...ROUND, jobs: [TABLE] });
+    f.open();
+    await f.playUntil(async () => (await f.rounds()).length > 0);
+    expect(f.failures).toEqual([]);
+    return { refused, ok: (await f.rounds())[0]?.parsed?.questions?.[0]?.ok };
+  };
+  const PAGE = JSON.stringify({ page: { text: '店名 "寿司 田"\n周五 19:00 有位' } });
+
+  it("工具结果是 JSON 时，照看到的字摘的带引号、跨行的原话也收", async () => {
+    expect(await quoting(PAGE, ['店名 "寿司 田"\n周五 19:00 有位'])).toEqual({
+      refused: [],
+      ok: true,
+    });
+  });
+
+  it("反向：结果里没有的话不收，并说清是哪一段", async () => {
+    const { refused, ok } = await quoting(PAGE, ["周五 19:00 有位", "周五 20:00 有位"]);
+    expect(ok).toBe(false);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toMatch(/下面几段在你这次的工具结果里找不到[^\n]*\n周五 20:00 有位$/u);
+    expect(refused[0]).not.toContain("周五 19:00 有位");
   });
 });

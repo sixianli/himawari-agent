@@ -122,6 +122,10 @@ enum DemoApp {
         barTitle(app) == title && canTap(row, in: app)
     }
 
+    static func isFingerSized(_ length: CGFloat) -> Bool {
+        (length * 1000).rounded() >= 44 * 1000
+    }
+
     static func scrollUntilOnScreen(_ element: XCUIElement, in app: XCUIApplication, swipes: Int = 10) -> Bool {
         let window = app.windows.firstMatch.frame
         for _ in 0..<(swipes * 3) {
@@ -153,24 +157,27 @@ enum DemoApp {
         transcript.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: height)).withOffset(CGVector(dx: -8, dy: 0))
     }
 
-    static func drag(_ app: XCUIApplication, contentUp: Bool) {
+    static let longStride: CGFloat = 0.75
+    private static let pageSide: CGFloat = 0.98
+
+    static func drag(_ app: XCUIApplication, contentUp: Bool, fromSide: Bool = false) {
         let transcript = app.collectionViews["chat.transcript"].firstMatch
         let chatIsOnTop = transcript.exists && transcript.isHittable
         func point(_ height: CGFloat) -> XCUICoordinate {
-            chatIsOnTop ? blankSide(of: transcript, atHeight: height) : app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: height))
+            chatIsOnTop ? blankSide(of: transcript, atHeight: height) : app.coordinate(withNormalizedOffset: CGVector(dx: fromSide ? pageSide : 0.5, dy: height))
         }
         let start = point(contentUp ? 0.7 : 0.3)
         let end = point(contentUp ? 0.3 : 0.7)
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 
-    static func dragAlmostAScreen(_ app: XCUIApplication, within clear: CGRect, contentUp: Bool) {
+    static func dragAlmostAScreen(_ app: XCUIApplication, within clear: CGRect, contentUp: Bool, fromSide: Bool = false, share stride: CGFloat = longStride) {
         func point(_ share: CGFloat) -> XCUICoordinate {
             app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: clear.midX, dy: clear.minY + clear.height * share))
+                .withOffset(CGVector(dx: fromSide ? clear.minX + clear.width * pageSide : clear.midX, dy: clear.minY + clear.height * share))
         }
-        point(contentUp ? 0.85 : 0.1)
-            .press(forDuration: 0.05, thenDragTo: point(contentUp ? 0.1 : 0.85), withVelocity: .fast, thenHoldForDuration: 0.3)
+        point(contentUp ? 0.1 + stride : 0.1)
+            .press(forDuration: 0.05, thenDragTo: point(contentUp ? 0.1 : 0.1 + stride), withVelocity: .fast, thenHoldForDuration: 0.3)
     }
 
     static func swipeBackFromTheLeftEdge(_ app: XCUIApplication) {

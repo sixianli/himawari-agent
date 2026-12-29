@@ -779,6 +779,7 @@ export class SqliteDurableAdapters {
       listOwnerMessages: (input) => this.context.read("project.listOwnerMessages", input),
       questionBefore: (input) => this.context.read("project.questionBefore", input),
       noteQuestion: (input) => this.context.write("project.noteQuestion", input),
+      noteSaying: (input) => this.context.write("project.noteSaying", input),
       askedAt: (input) => this.context.read("project.askedAt", input),
       readLimit: (input) => this.context.read("project.readLimit", input),
       setLimit: (input) => this.context.write("project.setLimit", input),
@@ -1028,6 +1029,8 @@ export class SqliteDurableAdapters {
       change: (input) => this.context.write("owed.change", input),
       undo: (input) => this.context.write("owed.undo", input),
       readChange: (input) => this.context.read("owed.readChange", input),
+      restore: (input) => this.context.write("owed.restore", input),
+      recordedInRuns: (input) => this.context.read("owed.recordedInRuns", input),
       read: (input) => this.context.read("owed.read", input),
       list: (input) => this.context.read("owed.list", input),
       requests: (input) => this.context.read("owed.requests", input),
@@ -1039,6 +1042,8 @@ export class SqliteDurableAdapters {
       markSeen: (input) => this.context.write("owed.markSeen", input),
       spokeBeforeKeeping: (input) => this.context.read("owed.spokeBeforeKeeping", input),
       readReview: (input) => this.context.read("owed.readReview", input),
+      lastReviewedAt: (input) => this.context.read("owed.lastReviewedAt", input),
+      unchecked: (input) => this.context.read("owed.unchecked", input),
       settleReview: (input) => this.context.write("owed.settleReview", input),
     });
   }
@@ -1585,6 +1590,7 @@ export class SqliteDurableAdapters {
       readCarriedOwnerWords: (input) => this.context.read("thread.readCarriedOwnerWords", input),
       carryOwnerWords: (input) => this.context.write("thread.carryOwnerWords", { input }),
       readRetryableQuestion: (input) => this.context.read("thread.readRetryableQuestion", input),
+      passOnOwnerRun: (input) => this.context.write("thread.passOnOwnerRun", { input }),
       unfoldOwnerRun: (input) => this.context.write("thread.unfoldOwnerRun", { input }),
       foldOwnerRuns: (input) => this.context.write("thread.foldOwnerRuns", { input }),
       setRunAside: (input) => this.context.write("thread.setRunAside", { input }),

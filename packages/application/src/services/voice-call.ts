@@ -15,8 +15,11 @@ import type {
   VoiceOwnerWords,
   VoicePhone,
   VoiceTranscriptPort,
+  VoiceTurnBefore,
   VoiceTurnJudgePort,
+  VoiceTurnMeaning,
 } from "../ports/voice-call.js";
+import { VoiceAnswerReader } from "./voice-answer-reader.js";
 import {
   lastSpokenLetters,
   type VoiceHeardPiece,
@@ -24,6 +27,7 @@ import {
   VoiceSpeakingPace,
 } from "./voice-hearing.js";
 import { VoiceOwnHearing, type VoiceOwnHearingPace } from "./voice-own-hearing.js";
+import type { VoiceSpokenWords } from "./voice-spoken-text.js";
 
 export const VOICE_MIC_RATE = 16_000;
 export const VOICE_SOUND_RATE = 48_000;
@@ -44,6 +48,8 @@ export interface VoiceCallPace {
   readonly paceLetters: number;
   readonly lastWordsLetters: number;
   readonly rememberedExchanges: number;
+  readonly rememberedLetters: number;
+  readonly meaningMs: number;
   readonly own: VoiceOwnHearingPace;
 }
 
@@ -56,6 +62,7 @@ export interface VoiceCallOptions {
   readonly front: VoiceFrontPort;
   readonly brain: VoiceBrainPort;
   readonly judge: VoiceTurnJudgePort;
+  readonly words: Pick<VoiceSpokenWords, "restIsWritten">;
   readonly transcript: VoiceTranscriptPort;
   readonly clock: VoiceClock;
   readonly ear?: VoiceEarPort | undefined;
@@ -94,12 +101,20 @@ interface Reply {
   firstSoundAt: number | null;
 }
 
+interface Reading {
+  readonly reader: VoiceAnswerReader;
+  messageId: string | null;
+  heard: string | null;
+}
+
 interface Turn {
   readonly id: string;
   readonly decided: Settled<void>;
   readonly answered: Settled<void>;
+  meaning: Promise<VoiceTurnMeaning | null | undefined>;
   frontText: string;
   handedOver: string | null;
+  notForYou: boolean;
   reply: Reply | null;
   throughMs: number | null;
 }
@@ -125,10 +140,12 @@ export class VoiceCall {
   readonly #silence: Uint8Array;
   readonly #timers = new Map<string, () => void>();
   readonly #settleWaits = new Set<() => void>();
-  readonly #before: { readonly owner: string; readonly reply: string | null }[] = [];
+  readonly #before: VoiceTurnBefore[] = [];
+  readonly #working = new Map<string, string>();
   readonly #askedBeforeFront: string[] = [];
   readonly #heldNews: VoiceBrainNews[] = [];
   readonly #asked = new Set<string>();
+  readonly #readings = new Map<string, Reading>();
   readonly #stopped = new Map<number, Reply>();
   readonly #finished = settled<VoiceCallEndReason>();
   #front: VoiceFront | null = null;
@@ -137,6 +154,10 @@ export class VoiceCall {
   #frontReady = false;
   #frontListens = false;
   #phoneHere = true;
+  #quiet = false;
+  #dropping = false;
+  #unclear: Turn | null = null;
+  #held: (VoiceFrontEvent | Uint8Array)[] | null = null;
   #ended = false;
   #micMs = 0;
   #micFedUntil = 0;
@@ -429,6 +450,11 @@ export class VoiceCall {
 
   #play(sound: Uint8Array): void {
     if (this.#ended) return;
+    if (this.#held) {
+      this.#held.push(sound);
+      return;
+    }
+    if (this.#quiet || this.#dropping) return;
     const reply = this.#reply;
     if (reply) {
       reply.soundMs += sound.byteLength / SOUND_BYTES_PER_MS;
@@ -445,6 +471,86 @@ export class VoiceCall {
 
   #hearFromFront(event: VoiceFrontEvent): void {
     if (this.#ended) return;
+    if (!this.#held && this.#waitsForMeaning(event)) this.#hold();
+    if (this.#held) this.#held.push(event);
+    else this.#take(event);
+  }
+
+  #waitsForMeaning(event: VoiceFrontEvent): boolean {
+    return event.type === "reply_started" && this.#unclear !== null;
+  }
+
+  #hold(): void {
+    this.#held = [];
+    this.#after("meaning", this.#options.pace.meaningMs, () => this.#release());
+  }
+
+  #release(): void {
+    this.#cancel("meaning");
+    this.#unclear = null;
+    const held = this.#held ?? [];
+    this.#held = null;
+    for (const item of held) {
+      if (item instanceof Uint8Array) this.#play(item);
+      else this.#hearFromFront(item);
+    }
+  }
+
+  #understood(turn: Turn, meaning: VoiceTurnMeaning | null | undefined): void {
+    if (this.#unclear === turn) this.#unclear = null;
+    if (this.#ended || this.#latest !== turn) return;
+    if (meaning === "be_quiet") this.#beQuiet(turn);
+    else if (meaning === "not_for_you") this.#ignore(turn);
+    else this.#speakAgain();
+    this.#release();
+  }
+
+  #beQuiet(turn: Turn): void {
+    this.#quiet = true;
+    this.#dropping ||= this.#reply !== null;
+    this.#endReply();
+    this.#soundUntil = 0;
+    for (const { reader } of this.#readings.values()) reader.stop();
+    this.#front?.beQuiet();
+    turn.decided.resolve();
+    turn.answered.resolve();
+  }
+
+  #ignore(turn: Turn): void {
+    turn.notForYou = true;
+    if (this.#reply && this.#reply === turn.reply) {
+      this.#dropping = true;
+      this.#endReply();
+      this.#soundUntil = 0;
+    }
+    this.#front?.notForYou?.();
+    turn.decided.resolve();
+    turn.answered.resolve();
+  }
+
+  #speakAgain(): void {
+    if (!this.#quiet) return;
+    this.#quiet = false;
+    this.#tellHeldNews();
+  }
+
+  #staysUnsaid(event: VoiceFrontEvent): boolean {
+    if (event.type === "reply_started") {
+      this.#dropping = this.#quiet || (event.reads === null && this.#latest?.notForYou === true);
+      return this.#dropping;
+    }
+    const ofReply =
+      event.type === "reply_text" ||
+      event.type === "reply_written" ||
+      event.type === "reply_stopped" ||
+      event.type === "reply_done";
+    if (!ofReply || !this.#dropping) return false;
+    if (event.type === "reply_done") this.#dropping = false;
+    return true;
+  }
+
+  #take(event: VoiceFrontEvent): void {
+    if (this.#staysUnsaid(event)) return;
     switch (event.type) {
       case "hearing":
         this.#someoneSpoke();
@@ -491,8 +597,10 @@ export class VoiceCall {
       id: this.#newTurnId(),
       decided: settled(),
       answered: settled(),
+      meaning: Promise.resolve(undefined),
       frontText: "",
       handedOver: null,
+      notForYou: false,
       reply: null,
       throughMs: null,
     };
@@ -508,13 +616,23 @@ export class VoiceCall {
     this.#open = null;
     turn.frontText = text;
     turn.throughMs = this.#micMs;
+    const closedBefore = this.#closedThroughMs;
     this.#closedThroughMs = this.#micMs;
     if (!turn.reply)
       this.#after(`turn:${turn.id}`, this.#options.pace.noReplyMs, () => {
         turn.answered.resolve();
         if (!turn.reply) turn.decided.resolve();
       });
+    this.#understand(turn, closedBefore);
     this.#inOrder("keep", () => this.#keepTurn(turn, turn.throughMs ?? 0));
+  }
+
+  #understand(turn: Turn, afterMs: number): void {
+    const words = ownerWords(this.#hearing.waiting(afterMs), [turn.frontText]);
+    if (words.text === "") return;
+    this.#unclear = turn;
+    turn.meaning = this.#meaningOf(words, null);
+    void turn.meaning.then((meaning) => this.#understood(turn, meaning));
   }
 
   #startReply(reads: VoiceNote | null): void {
@@ -539,7 +657,8 @@ export class VoiceCall {
     this.#options.phone.send({
       type: "speaking",
       reply: reply.number,
-      readsMessageId: reads?.kind === "answer" ? reads.messageId : null,
+      readsMessageId:
+        reads?.kind === "answer" ? (reads.messageId ?? reads.part?.runId ?? null) : null,
       ...(this.#inUse ? { voice: this.#inUse.voice } : {}),
     });
     if (turn) {
@@ -607,13 +726,27 @@ export class VoiceCall {
   }
 
   #keepHeardPart(reply: Reply, text: string): void {
+    const part = reply.reads?.kind === "answer" ? reply.reads.part : undefined;
+    const reading = part && this.#readings.get(part.runId);
+    reading?.reader.stop(part?.partId);
     void reply.played.promise.then((playedMs) => {
       this.#stopped.delete(reply.number);
       const heard = this.#paceOf(reply).heardPart(text, playedMs);
       reply.finished.resolve({ text: heard, cut: true });
-      if (heard !== "" && reply.reads?.kind === "answer" && reply.reads.messageId)
+      if (heard === "") return;
+      if (reading) {
+        reading.heard = heard;
+        this.#keepWhereReadingStopped(reading);
+      } else if (reply.reads?.kind === "answer" && reply.reads.messageId)
         this.#keepWhereItStopped(reply.reads.messageId, heard);
     });
+  }
+
+  #keepWhereReadingStopped(reading: Reading): void {
+    const { reader, messageId, heard } = reading;
+    if (messageId === null || heard === null || !reader.stoppedInAnswer) return;
+    reading.heard = null;
+    this.#keepWhereItStopped(messageId, heard);
   }
 
   #keepUnasked(reply: Reply): void {
@@ -643,8 +776,14 @@ export class VoiceCall {
     const phone = await this.#phoneWords(throughMs);
     await turn.decided.promise;
     const words = () => ownerWords(phone, [turn.frontText, turn.handedOver]);
-    if (turn.handedOver === null || words().text === "") {
-      await this.#keepWords(turn.id, words, turn.reply, throughMs);
+    const meaning = await turn.meaning;
+    if (meaning === "not_for_you") {
+      this.#kept(throughMs, null, turn.reply, null);
+      return;
+    }
+    const staysHere = meaning === "only_chat" || meaning === "be_quiet";
+    if (turn.handedOver === null || staysHere || words().text === "") {
+      await this.#keepWords(turn.id, words, turn.reply, throughMs, meaning);
       return;
     }
     const messageId = await this.#ask(turn.id, words(), null, null);
@@ -672,13 +811,19 @@ export class VoiceCall {
     words: () => VoiceOwnerWords,
     reply: Reply | null,
     throughMs: number,
+    meaning?: VoiceTurnMeaning | null,
   ): Promise<void> {
     if (words().text === "") {
       if (reply) await this.#keepReply(turnId, reply, throughMs);
       return;
     }
     const said = await this.#said(reply);
-    if (await this.#needsBrain(words(), said?.text ?? null))
+    const whole = await this.#wholeMeaning(words(), said?.text ?? null, meaning);
+    if (whole === "not_for_you") {
+      this.#kept(throughMs, null, reply, null);
+      return;
+    }
+    if (whole === null || whole === "hand_over")
       await this.#ask(turnId, words(), said?.text ?? null, throughMs, reply);
     else {
       const kept = await this.#options.transcript.keepExchange({
@@ -706,17 +851,34 @@ export class VoiceCall {
     });
   }
 
-  #remember(owner: string, reply: string | null): void {
-    this.#before.push({ owner, reply });
+  #remember(owner: string | null, reply: string | null): void {
+    this.#before.push({
+      owner,
+      reply: reply?.slice(-this.#options.pace.rememberedLetters) ?? null,
+    });
     if (this.#before.length > this.#options.pace.rememberedExchanges) this.#before.shift();
   }
 
-  async #needsBrain(owner: VoiceOwnerWords, reply: string | null): Promise<boolean> {
+  async #wholeMeaning(
+    owner: VoiceOwnerWords,
+    reply: string | null,
+    meaning: VoiceTurnMeaning | null | undefined,
+  ): Promise<VoiceTurnMeaning | null> {
+    const settled = meaning !== undefined && (meaning !== "only_chat" || reply === null);
+    return settled ? meaning : this.#meaningOf(owner, reply);
+  }
+
+  async #meaningOf(owner: VoiceOwnerWords, reply: string | null): Promise<VoiceTurnMeaning | null> {
     try {
-      return await this.#options.judge.needsBrain({ owner, reply, before: [...this.#before] });
+      return await this.#options.judge.meaning({
+        owner,
+        reply,
+        before: [...this.#before],
+        working: [...this.#working.values()],
+      });
     } catch (error) {
       this.#options.onFailure("judge", error);
-      return true;
+      return null;
     }
   }
 
@@ -728,7 +890,8 @@ export class VoiceCall {
     reply: Reply | null = null,
   ): Promise<string | null> {
     try {
-      const { messageId } = await this.#options.brain.ask({ turnId, owner, frontClaimed });
+      const { messageId, runId } = await this.#options.brain.ask({ turnId, owner, frontClaimed });
+      this.#working.set(runId, owner.text);
       if (keptThroughMs !== null) this.#kept(keptThroughMs, messageId, reply, null);
       return messageId;
     } catch (error) {
@@ -765,22 +928,53 @@ export class VoiceCall {
 
   #hearFromBrain(news: VoiceBrainNews): void {
     if (this.#ended) return;
-    if (this.#frontReady && this.#phoneHere) this.#tellFront(news);
-    else if (news.type !== "doing") this.#heldNews.push(news);
+    if (news.type === "answered" || news.type === "over") this.#working.delete(news.runId);
+    if (news.type === "over") return;
+    if (news.type === "answered" && news.answer.text !== "") this.#remember(null, news.answer.text);
+    if (this.#quiet && news.type !== "asks") return;
+    if (this.#frontReady && this.#phoneHere && !this.#quiet) this.#tellFront(news);
+    else if (news.type !== "doing" && news.type !== "writing") this.#heldNews.push(news);
   }
 
   #tellHeldNews(): void {
-    if (!this.#frontReady || !this.#phoneHere) return;
+    if (!this.#frontReady || !this.#phoneHere || this.#quiet) return;
     for (const news of this.#heldNews.splice(0)) this.#tellFront(news);
   }
 
   #tellFront(news: VoiceBrainNews): void {
-    if (news.type === "answered") this.#front?.answer(news.answer, news.messageId);
+    if (news.type === "over") return;
+    if (news.type === "writing") this.#readWriting(news);
+    else if (news.type === "answered") this.#readAnswered(news);
     else if (news.type === "doing") this.#front?.progress(news.text);
     else if (!this.#asked.has(news.approvalId)) {
       this.#asked.add(news.approvalId);
       this.#front?.asksOwner(news.title);
     }
+  }
+
+  #readWriting({ runId, partId, soFar }: Extract<VoiceBrainNews, { type: "writing" }>): void {
+    let reading = this.#readings.get(runId);
+    if (!reading) {
+      const reader = new VoiceAnswerReader(this.#options.words.restIsWritten);
+      reading = { reader, messageId: null, heard: null };
+      this.#readings.set(runId, reading);
+    }
+    const text = reading.reader.writing(partId, soFar);
+    if (text !== "")
+      this.#front?.readOn({ part: { runId, partId }, messageId: null, text, last: false });
+  }
+
+  #readAnswered({ runId, messageId, answer }: Extract<VoiceBrainNews, { type: "answered" }>): void {
+    const reading = this.#readings.get(runId);
+    if (!reading?.reader.begun || answer.outcome !== "done") {
+      this.#front?.answer(answer, messageId);
+      return;
+    }
+    const { partId, text } = reading.reader.written(answer.text);
+    reading.messageId = messageId;
+    this.#keepWhereReadingStopped(reading);
+    if (!reading.reader.stoppedInAnswer)
+      this.#front?.readOn({ part: { runId, partId }, messageId, text, last: true });
   }
 
   #someoneSpoke(): void {

@@ -34,7 +34,7 @@ struct SkillImportPage: View {
             ProgressView()
         case .refused(let problem):
             ContentUnavailableView {
-                Label(M.skillImportRefused, systemImage: "doc.badge.ellipsis")
+                Label(wholeTitle: M.skillImportRefused, systemImage: "doc.badge.ellipsis")
             } description: {
                 if let problem { Text(problem).foregroundStyle(Color.hmMuted) }
             }

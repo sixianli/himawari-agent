@@ -20,7 +20,7 @@ import type {
   VoiceStandInPace,
   VoiceStandInWords,
 } from "@himawari-agent/application";
-import { VoiceStandIns, VoiceTurnJudgment } from "@himawari-agent/application";
+import { VoiceStandIns, VoiceTurnJudgment, voiceSoul } from "@himawari-agent/application";
 import {
   type ThreadExecutionEventsSubscription,
   type ThreadGatewayCommand,
@@ -40,7 +40,6 @@ import {
   VOICE_FRONT_HANDS_OVER,
   VOICE_FRONT_NAME,
   VOICE_FRONT_NEVER_CLAIMS,
-  VOICE_FRONT_SOUL,
 } from "@himawari-agent/prompt-catalog";
 import { redactForExternalText, sequentialPlaceholderTag } from "@himawari-agent/sensitive-capture";
 import { resolveConfiguredSecretRequirement } from "./production-model-composition.js";
@@ -63,7 +62,9 @@ const CALL_PACE: Omit<VoiceCallPace, "quietMs"> = {
   millisecondsPerLetter: 210,
   paceLetters: 12,
   lastWordsLetters: 4,
-  rememberedExchanges: 2,
+  rememberedExchanges: 4,
+  rememberedLetters: 300,
+  meaningMs: 1_000,
   own: {
     blockMs: 20,
     speechMs: 160,
@@ -92,6 +93,8 @@ const STAND_IN_PACE: VoiceStandInPace = {
   quietBeforeSwapMs: 600,
   longestPerLetterMs: 400,
   playedReportMs: 5_000,
+  checkMs: 800,
+  moreMs: 1_500,
 };
 const STAND_IN_WORDS: VoiceStandInWords = {
   ...SPOKEN_WORDS,
@@ -168,15 +171,10 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
   const front = [VOICE_FRONT_NAME, VOICE_FRONT_HANDS_OVER, VOICE_FRONT_NEVER_CLAIMS].map(
     ({ text }) => text,
   );
-  let guidelines: readonly string[] = front;
+  let soul: string | undefined;
   const carrySoul = async () => {
     try {
-      const soul = await options.soul?.();
-      if (soul !== undefined)
-        guidelines = [
-          ...front,
-          renderPrompt(VOICE_FRONT_SOUL, { soul: soul.replace(/\n+/gu, " ") }),
-        ];
+      soul = (await options.soul?.()) ?? soul;
     } catch (error) {
       onFailure("front", "soul", error);
     }
@@ -198,6 +196,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
     copies: voice.host.classNames.length,
     creditCheckMs: CREDIT_CHECK_MS,
     pace: { ...CALL_PACE, quietMs: voice.quietSeconds * 1000 },
+    words: SPOKEN_WORDS,
     clock,
     judge,
     ear: options.ear,
@@ -217,7 +216,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
         session: {
           ...voice.session,
           get guidelines() {
-            return guidelines;
+            return soul === undefined ? front : [...front, voiceSoul(soul)];
           },
         },
         words: FRONT_WORDS,
@@ -234,6 +233,8 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
           standIns: (machines, whenFailed) =>
             new VoiceStandIns({
               talk,
+              soul: () => soul,
+              check: judge,
               machines,
               pace: STAND_IN_PACE,
               words: STAND_IN_WORDS,

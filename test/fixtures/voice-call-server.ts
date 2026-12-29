@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import type {
+  ExecutionLiveFeed,
   ProductConfiguration,
   ThreadCommandService,
   VoiceCallReport,
@@ -9,6 +10,7 @@ import type {
 } from "@himawari-agent/application";
 import { createRunId, createThreadId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { VOICE_ADDRESSEE_QUESTION, VOICE_CLAIMS_QUESTION } from "@himawari-agent/prompt-catalog";
 import { expect } from "vitest";
 import { WebSocket } from "ws";
 import { createProductionVoice } from "../../apps/agent-service/src/production-voice.ts";
@@ -57,13 +59,27 @@ export function until<T>(
   });
 }
 
-async function voiceTurnJudge(handOver: (said: string) => boolean) {
+async function voiceTurnJudge(
+  handOver: (said: string, reply: string | null) => boolean,
+  claims: (reply: string) => boolean,
+  forOthers: (said: string) => boolean,
+) {
   const service = await startJudgmentService({
     kinds: ["voiceTurn"],
-    answer: ({ data }) => ({
-      choice: handOver(String(data["said"])) ? "hand_over" : "only_chat",
-      confidence: 97,
-    }),
+    answer: ({ system, data }) => {
+      const reply = typeof data["reply"] === "string" ? data["reply"] : null;
+      if (system.includes(VOICE_CLAIMS_QUESTION.text))
+        return { choice: claims(reply ?? "") ? "claims" : "honest", confidence: 97 };
+      if (system.includes(VOICE_ADDRESSEE_QUESTION.text))
+        return {
+          choice: forOthers(String(data["said"])) ? "someone_else" : "himawari",
+          confidence: 97,
+        };
+      return {
+        choice: handOver(String(data["said"]), reply) ? "hand_over" : "only_chat",
+        confidence: 97,
+      };
+    },
   });
   closers.push(() => service.close());
   return service;
@@ -84,12 +100,15 @@ export async function voiceCallServer(
     readonly classNames?: readonly string[];
     readonly preferFirstSeconds?: number;
     readonly startupSeconds?: number;
-    readonly handOver?: (said: string) => boolean;
+    readonly handOver?: (said: string, reply: string | null) => boolean;
+    readonly claims?: (reply: string) => boolean;
+    readonly forOthers?: (said: string) => boolean;
     readonly frontWaitSeconds?: number;
     readonly port?: number;
     readonly missesRunNews?: boolean;
     readonly talk?: QuickTalker;
     readonly soul?: () => string;
+    readonly live?: ExecutionLiveFeed;
     readonly ear?: VoiceEarPort;
     readonly modal?: { readonly publicOrigin: string; readonly credential: string };
   } = {},
@@ -99,7 +118,11 @@ export async function voiceCallServer(
     options.modal?.publicOrigin ??
     (options.port ? `http://127.0.0.1:${options.port}` : "https://himawari.example");
   const address = () => `ws://127.0.0.1:${port}`;
-  const judge = await voiceTurnJudge(options.handOver ?? (() => true));
+  const judge = await voiceTurnJudge(
+    options.handOver ?? (() => true),
+    options.claims ?? (() => false),
+    options.forOthers ?? (() => false),
+  );
   const host = new RecordedVoiceFrontHost({
     play: options.play ?? null,
     address,
@@ -113,6 +136,7 @@ export async function voiceCallServer(
   let closeCalls: () => Promise<void> = async () => undefined;
   const h = await harness({
     origin,
+    ...(options.live ? { live: options.live } : {}),
     voice: (parts) => {
       commands = parts.commands;
       const voice = createProductionVoice({
@@ -221,6 +245,8 @@ export async function voiceCallServer(
       resultRef: contentRef as never,
     });
   };
+  const writes = async (text: string) =>
+    options.live?.assistantText({ threadId, runId: await askedRun(), timestamp: 1, text });
   return {
     h,
     client,
@@ -234,6 +260,7 @@ export async function voiceCallServer(
     calls,
     messages,
     answer,
+    writes,
     fail,
     speech: (messageIds: readonly string[]) =>
       threads.readCallSpeech({ ownerId, agentId, messageIds: messageIds as never }),

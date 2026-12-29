@@ -116,6 +116,8 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     await bench.until(async () => (await bench.coordinatorMessages()).includes("最后总验全过了"));
     await as(done);
     expect(await bench.mainMessages()).toContain("记账网页做完了");
+    expect(await bench.coordinatorMessages()).toContain("已经合进主分支了");
+    expect(await bench.coordinatorMessages()).not.toContain("里还没有这些改动");
     expect((await board()).status).toBe("done");
   });
 
@@ -267,6 +269,29 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
         ({ state }) => state,
       );
     expect(await stages()).toEqual(["now", "later"]);
+    const shown = async () => {
+      const { projects } = (await bench.ask("projects.list.read", {})) as {
+        projects: { projectId: string }[];
+      };
+      const { plan } = (await bench.ask("projects.page.read", {
+        projectId: projects[0]?.projectId,
+      })) as {
+        plan: { finalCheck: boolean; stages: object[]; checklist: { met: boolean }[] };
+      };
+      return { ...plan, met: plan.checklist.map(({ met }) => met) };
+    };
+    expect(await shown()).toMatchObject({
+      finalCheck: false,
+      stages: [
+        { title: "先能记账", state: "now" },
+        { title: "能看能导出", state: "later" },
+      ],
+      checklist: [
+        { text: "能记一笔", met: false, stage: 0 },
+        { text: "能看每月合计", met: false, stage: 1 },
+        { text: "能导出", met: false, stage: 1 },
+      ],
+    });
     const settled = async (count: number) => {
       await bench.until(() => work.merged().length === count);
       await bench.until(async () => (await board()).lines.every(({ status }) => status === "done"));
@@ -294,6 +319,7 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     expect(seen).toEqual(["能记一笔"]);
     expect(await bench.coordinatorMessages()).toContain("2. 能看每月合计\n3. 能导出");
     expect(await stages()).toEqual(["passed", "now"]);
+    expect(await shown()).toMatchObject({ finalCheck: false, met: [true, false, false] });
     expect(await board()).toMatchObject({ status: "working" });
     expect((await board()).final_check).toBeUndefined();
     const done = { action: "say", kind: "done", text: "都做完了" };
@@ -318,6 +344,7 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
       touches: [{ line: "记一笔", state: "merged" }],
     });
     expect((await board()).order.done_when[0]).toBe("1. 能记一笔，还能写备注");
+    expect(await shown()).toMatchObject({ finalCheck: false, met: [false, true, true] });
     await bench.until(async () =>
       as({ action: "final_check" }).then(
         () => false,
@@ -332,6 +359,7 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     await bench.until(async () => (await bench.coordinatorMessages()).includes("最后总验全过了"));
     expect(new Set(seen)).toContain("能记一笔，还能写备注");
     expect(await stages()).toEqual(["passed", "passed"]);
+    expect(await shown()).toMatchObject({ finalCheck: true, met: [true, true, true] });
     await as(done);
   });
 
@@ -616,6 +644,34 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     expect(await main()).toHaveLength(3);
     await as(done);
     expect((await board()).status).toBe("done");
+  });
+
+  it("只派了一件、先合进项目自己的总分支：交回时说清仓库原来的主分支里还没有，问总验也不说没事了；反向：点头合进去以后不再说", async () => {
+    makes();
+    const site = github.repository(REPOSITORY) as NonNullable<ReturnType<FakeGithub["repository"]>>;
+    site.released = true;
+    await bench.manage({ ...START, lines: [alsoDo("地基", { covers: [1, 2] })] });
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("已经合进主分支了"));
+    expect(await bench.coordinatorMessages()).toContain("仓库原来的主分支 main 里还没有这些改动");
+    expect(await github.files(REPOSITORY, "refs/heads/main")).toEqual(["README.md"]);
+    let checked: unknown;
+    await bench.until(async () =>
+      as({ action: "final_check" }).then(
+        (answer) => {
+          checked = answer;
+          return true;
+        },
+        () => false,
+      ),
+    );
+    expect(checked).toMatchObject({
+      passed: true,
+      not_in_main: expect.stringContaining("没合进仓库原来的主分支"),
+    });
+    expect(site.pulls.at(-1)).toMatchObject({ base: "main", state: "open" });
+    await bench.manage({ action: "merge", project: PROJECT });
+    expect((await github.files(REPOSITORY, "refs/heads/main")).length).toBeGreaterThan(1);
+    expect(await as({ action: "final_check" })).toEqual({ needed: false, passed: true });
   });
 
   it("已有仓库只有用户自己在用就直接用它的主分支；合了会上线的，先进项目自己的总分支", async () => {

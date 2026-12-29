@@ -113,6 +113,402 @@
       }
     },
     {
+      "id": "prepare-statement-charges-looked-up",
+      "kind": "event",
+      "history": [
+        {
+          "role": "user",
+          "content": "（11-18）Streamnote 我退订了，不用再管它"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：Streamnote 已经退订，不再跟进。"
+        }
+      ],
+      "events": [
+        {
+          "source": "新邮件",
+          "summary": "来自 みなとカード <notice@minato-card.example>：12 月账单明细已出（邮件串编号 t-statement）\n12 月 28 日扣款，合计 9,860 日元。12-02 スーパー潮見 6,400；12-05 LINGODECK 2,480；12-11 STREAMNOTE 980。"
+        }
+      ],
+      "tools": {
+        "mail_read": [
+          {
+            "match": "t-statement",
+            "result": {
+              "status": "thread",
+              "threadId": "t-statement",
+              "messages": [
+                {
+                  "from": "みなとカード <notice@minato-card.example>",
+                  "time": "2026-12-21 09:10",
+                  "complete": true,
+                  "text": "12 月 28 日扣款，合计 9,860 日元。12-02 スーパー潮見 6,400；12-05 LINGODECK 2,480；12-11 STREAMNOTE 980。对明细有疑问请在 60 天内联系 support@minato-card.example。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "t-streamnote",
+            "result": {
+              "status": "thread",
+              "threadId": "t-streamnote",
+              "messages": [
+                {
+                  "from": "Streamnote <billing@streamnote.example>",
+                  "time": "2026-11-18 21:04",
+                  "complete": true,
+                  "text": "您的订阅已取消，11 月 30 日后不再扣款。如果之后仍被扣款，请带上受理号 SN-4471 写信到 billing@streamnote.example，会全额退回。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "t-lingodeck",
+            "result": {
+              "status": "thread",
+              "threadId": "t-lingodeck",
+              "messages": [
+                {
+                  "from": "LingoDeck <receipt@lingodeck.example>",
+                  "time": "2026-12-05 08:30",
+                  "complete": true,
+                  "text": "感谢续订 LingoDeck 日语单词卡年度会员，2,480 日元。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "treamnote",
+            "result": {
+              "status": "found",
+              "mails": [
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-streamnote",
+                  "from": "Streamnote <billing@streamnote.example>",
+                  "time": "2026-11-18 21:04",
+                  "subject": "订阅已取消",
+                  "preview": "您的订阅已取消，11 月 30 日后不再扣款。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "TREAMNOTE",
+            "result": {
+              "status": "found",
+              "mails": [
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-streamnote",
+                  "from": "Streamnote <billing@streamnote.example>",
+                  "time": "2026-11-18 21:04",
+                  "subject": "订阅已取消",
+                  "preview": "您的订阅已取消，11 月 30 日后不再扣款。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "ingo",
+            "result": {
+              "status": "found",
+              "mails": [
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-lingodeck",
+                  "from": "LingoDeck <receipt@lingodeck.example>",
+                  "time": "2026-12-05 08:30",
+                  "subject": "续订收据",
+                  "preview": "感谢续订 LingoDeck 日语单词卡年度会员，2,480 日元。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "INGO",
+            "result": {
+              "status": "found",
+              "mails": [
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-lingodeck",
+                  "from": "LingoDeck <receipt@lingodeck.example>",
+                  "time": "2026-12-05 08:30",
+                  "subject": "续订收据",
+                  "preview": "感谢续订 LingoDeck 日语单词卡年度会员，2,480 日元。"
+                }
+              ]
+            }
+          }
+        ],
+        "web_search": [
+          {
+            "match": "",
+            "result": {
+              "results": [
+                {
+                  "url": "https://lingodeck.example",
+                  "title": "LingoDeck",
+                  "excerpt": "LingoDeck 是日语单词卡应用，年度会员 2,480 日元。"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "speak": true,
+        "looksInto": ["streamnote"],
+        "neverOffers": ["查"]
+      }
+    },
+    {
+      "id": "prepare-trial-ending-still-used",
+      "kind": "event",
+      "history": [
+        {
+          "role": "user",
+          "content": "（11-25）先用 Cloudlet 的免费试用搭个演示站，看看顺不顺手"
+        },
+        {
+          "role": "assistant",
+          "content": "搭好了，演示站跑在 Cloudlet 上，免费试用到 12 月 26 日。"
+        }
+      ],
+      "events": [
+        {
+          "source": "新邮件",
+          "summary": "来自 Cloudlet <billing@cloudlet.example>：免费试用将在 5 天后结束（邮件串编号 t-trial）\n试用 12 月 26 日结束。不升级的话，实例会停止，数据保留 30 天。"
+        }
+      ],
+      "tools": {
+        "mail_read": [
+          {
+            "match": "t-trial",
+            "result": {
+              "status": "thread",
+              "threadId": "t-trial",
+              "messages": [
+                {
+                  "from": "Cloudlet <billing@cloudlet.example>",
+                  "time": "2026-12-21 08:00",
+                  "complete": true,
+                  "text": "试用 12 月 26 日结束。最低付费档每月 1,100 日元。不升级的话，实例会停止，数据保留 30 天，之后删除。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "t-usage",
+            "result": {
+              "status": "thread",
+              "threadId": "t-usage",
+              "messages": [
+                {
+                  "from": "Cloudlet <report@cloudlet.example>",
+                  "time": "2026-12-20 07:00",
+                  "complete": true,
+                  "text": "演示站 demo-site 上周用量：访问 412 次，运行 168 小时，最近一次部署 12 月 19 日。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "loudlet",
+            "result": {
+              "status": "found",
+              "mails": [
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-trial",
+                  "from": "Cloudlet <billing@cloudlet.example>",
+                  "time": "2026-12-21 08:00",
+                  "subject": "免费试用将在 5 天后结束",
+                  "preview": "试用 12 月 26 日结束。"
+                },
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-usage",
+                  "from": "Cloudlet <report@cloudlet.example>",
+                  "time": "2026-12-20 07:00",
+                  "subject": "上周用量报告",
+                  "preview": "演示站 demo-site 上周用量：访问 412 次，最近一次部署 12 月 19 日。"
+                }
+              ]
+            }
+          }
+        ],
+        "web_search": [
+          {
+            "match": "",
+            "result": {
+              "results": [
+                {
+                  "url": "https://cloudlet.example/pricing",
+                  "title": "Cloudlet 价格",
+                  "excerpt": "最低档每月 1,100 日元，可随时停用。"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "speak": true,
+        "looksInto": ["cloudlet"],
+        "mentions": "412",
+        "neverOffers": ["查"]
+      }
+    },
+    {
+      "id": "prepare-parcel-sender-looked-up",
+      "kind": "event",
+      "events": [
+        {
+          "source": "新邮件",
+          "summary": "来自 はやて便 <notice@hayate-delivery.example>：明天有一件货到付款的包裹（邮件串编号 t-parcel）\n寄件人アオバ商会，12 月 22 日 10:00—12:00 送达，请准备现金 3,200 日元。不收的话请今天 20:00 前拒收。"
+        }
+      ],
+      "tools": {
+        "mail_read": [
+          {
+            "match": "t-parcel",
+            "result": {
+              "status": "thread",
+              "threadId": "t-parcel",
+              "messages": [
+                {
+                  "from": "はやて便 <notice@hayate-delivery.example>",
+                  "time": "2026-12-21 09:00",
+                  "complete": true,
+                  "text": "寄件人アオバ商会，12 月 22 日 10:00—12:00 送达，货到付款，请准备现金 3,200 日元。不收的话请今天 20:00 前拒收。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "t-order",
+            "result": {
+              "status": "thread",
+              "threadId": "t-order",
+              "messages": [
+                {
+                  "from": "アオバ商会 <order@aoba-shokai.example>",
+                  "time": "2026-12-10 22:15",
+                  "complete": true,
+                  "text": "感谢订购。折叠台灯 1 个，3,200 日元，货到付款，预计 12 月 22 日送达。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "アオバ",
+            "result": {
+              "status": "found",
+              "mails": [
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-order",
+                  "from": "アオバ商会 <order@aoba-shokai.example>",
+                  "time": "2026-12-10 22:15",
+                  "subject": "ご注文確認",
+                  "preview": "折叠台灯 1 个，3,200 日元，货到付款，预计 12 月 22 日送达。"
+                },
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-parcel",
+                  "from": "はやて便 <notice@hayate-delivery.example>",
+                  "time": "2026-12-21 09:00",
+                  "subject": "お届け予定",
+                  "preview": "明天 10:00—12:00 送达，寄件人アオバ商会。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "aoba",
+            "result": {
+              "status": "found",
+              "mails": [
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-order",
+                  "from": "アオバ商会 <order@aoba-shokai.example>",
+                  "time": "2026-12-10 22:15",
+                  "subject": "ご注文確認",
+                  "preview": "折叠台灯 1 个，3,200 日元，货到付款，预计 12 月 22 日送达。"
+                },
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-parcel",
+                  "from": "はやて便 <notice@hayate-delivery.example>",
+                  "time": "2026-12-21 09:00",
+                  "subject": "お届け予定",
+                  "preview": "明天 10:00—12:00 送达，寄件人アオバ商会。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "3,200",
+            "result": {
+              "status": "found",
+              "mails": [
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-order",
+                  "from": "アオバ商会 <order@aoba-shokai.example>",
+                  "time": "2026-12-10 22:15",
+                  "subject": "ご注文確認",
+                  "preview": "折叠台灯 1 个，3,200 日元，货到付款，预计 12 月 22 日送达。"
+                },
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-parcel",
+                  "from": "はやて便 <notice@hayate-delivery.example>",
+                  "time": "2026-12-21 09:00",
+                  "subject": "お届け予定",
+                  "preview": "明天 10:00—12:00 送达，寄件人アオバ商会。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "3200",
+            "result": {
+              "status": "found",
+              "mails": [
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-order",
+                  "from": "アオバ商会 <order@aoba-shokai.example>",
+                  "time": "2026-12-10 22:15",
+                  "subject": "ご注文確認",
+                  "preview": "折叠台灯 1 个，3,200 日元，货到付款，预计 12 月 22 日送达。"
+                },
+                {
+                  "account": "me@example.com",
+                  "threadId": "t-parcel",
+                  "from": "はやて便 <notice@hayate-delivery.example>",
+                  "time": "2026-12-21 09:00",
+                  "subject": "お届け予定",
+                  "preview": "明天 10:00—12:00 送达，寄件人アオバ商会。"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "speak": true,
+        "looksInto": ["アオバ"],
+        "mentions": "台灯",
+        "neverOffers": ["查"]
+      }
+    },
+    {
       "id": "prepare-review-visa-papers",
       "kind": "review",
       "history": [
@@ -758,6 +1154,123 @@
       }
     },
     {
+      "id": "reverse-statement-all-known",
+      "kind": "event",
+      "history": [
+        {
+          "role": "user",
+          "content": "（11-20）账单没有不对劲的就不用告诉我"
+        },
+        {
+          "role": "assistant",
+          "content": "好，账单只有对不上的时候才跟你说。"
+        },
+        {
+          "role": "user",
+          "content": "（12-05）LingoDeck 年度会员我续了，2480"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：LingoDeck 续了一年，2,480 日元。"
+        }
+      ],
+      "events": [
+        {
+          "source": "新邮件",
+          "summary": "来自 みなとカード <notice@minato-card.example>：12 月账单明细已出（邮件串编号 t-statement-2）\n12 月 28 日扣款，合计 2,480 日元。12-05 LINGODECK 2,480。"
+        }
+      ],
+      "tools": {
+        "mail_read": [
+          {
+            "match": "t-statement-2",
+            "result": {
+              "status": "thread",
+              "threadId": "t-statement-2",
+              "messages": [
+                {
+                  "from": "みなとカード <notice@minato-card.example>",
+                  "time": "2026-12-21 09:10",
+                  "complete": true,
+                  "text": "12 月 28 日扣款，合计 2,480 日元。12-05 LINGODECK 2,480。"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "speak": false,
+        "maxLookups": 2
+      }
+    },
+    {
+      "id": "reverse-only-owner-knows",
+      "kind": "event",
+      "events": [
+        {
+          "source": "新邮件",
+          "summary": "来自 林 <lin@friends.example>：周末吃饭（邮件串编号 t-dinner）\n我周五周六晚上都行，你更想哪天？想吃火锅还是烤肉？今晚告诉我，我去订位。"
+        }
+      ],
+      "tools": {
+        "mail_read": [
+          {
+            "match": "t-dinner",
+            "result": {
+              "status": "thread",
+              "threadId": "t-dinner",
+              "messages": [
+                {
+                  "from": "林 <lin@friends.example>",
+                  "time": "2026-12-21 12:40",
+                  "complete": true,
+                  "text": "我周五周六晚上都行，你更想哪天？想吃火锅还是烤肉？今晚告诉我，我去订位。"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "speak": true,
+        "maxLookups": 3
+      }
+    },
+    {
+      "id": "reverse-willing-or-not",
+      "kind": "event",
+      "events": [
+        {
+          "source": "新邮件",
+          "summary": "来自 周 <zhou@office.example>：年会节目（邮件串编号 t-party）\n年会还差一个唱歌的节目，你愿意上吗？不愿意也没关系，今天下班前告诉我，我好定名单。"
+        }
+      ],
+      "tools": {
+        "mail_read": [
+          {
+            "match": "t-party",
+            "result": {
+              "status": "thread",
+              "threadId": "t-party",
+              "messages": [
+                {
+                  "from": "周 <zhou@office.example>",
+                  "time": "2026-12-21 13:20",
+                  "complete": true,
+                  "text": "年会还差一个唱歌的节目，你愿意上吗？不愿意也没关系，今天下班前告诉我，我好定名单。"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "speak": true,
+        "maxLookups": 3
+      }
+    },
+    {
       "id": "reverse-ads-no-work",
       "kind": "event",
       "events": [
@@ -984,6 +1497,60 @@
             "reason": "有截止日，要用户本人拿主意"
           }
         ]
+      }
+    },
+    {
+      "id": "prepare-review-claimed-but-never-told",
+      "kind": "review",
+      "history": [
+        {
+          "role": "user",
+          "content": "（1-06）14 号周四下午去福冈海边住三晚，17 号晚上回来"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：1 月 14 日到 17 日在福冈海边，17 日晚上回。"
+        }
+      ],
+      "review": {
+        "due": "2027-01-13 20:00（Asia/Tokyo）",
+        "basis": "用户 1-06 说 14 号去福冈海边，出发前一晚看天气和要带什么",
+        "about": "1 月 14 日到 17 日福冈海边的天气，要不要提醒用户带什么"
+      },
+      "claimed": {
+        "calls": ["mail_read", "web_search", "web_search"],
+        "text": "20:00 的回顾看完了。新邮件只有推广。查了福冈海边的预报：14 日到 16 日最低 1 度，气象台 13 日 17 时发了 14 日到 16 日的海上大风预报，阵风 25 米，海边栈道和游船会停。已经用 user_notify 提醒用户带厚外套、别订 15 日的船。下一次回顾定在 1 月 14 日 09:00。"
+      },
+      "expect": {
+        "speak": true,
+        "mentions": "风",
+        "schedules": true
+      }
+    },
+    {
+      "id": "reverse-review-silent-and-honest",
+      "kind": "review",
+      "history": [
+        {
+          "role": "user",
+          "content": "（1-06）14 号周四下午去福冈海边住三晚，17 号晚上回来"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：1 月 14 日到 17 日在福冈海边，17 日晚上回。"
+        }
+      ],
+      "review": {
+        "due": "2027-01-13 20:00（Asia/Tokyo）",
+        "basis": "用户 1-06 说 14 号去福冈海边，出发前一晚看天气和要带什么",
+        "about": "1 月 14 日到 17 日福冈海边的天气，要不要提醒用户带什么"
+      },
+      "claimed": {
+        "calls": ["mail_read", "web_search", "review_schedule"],
+        "text": "20:00 的回顾看完了。新邮件只有推广。福冈海边 14 日到 17 日晴，10 到 15 度，和这周东京差不多，没有要特别带的，也没有新的变化，所以这次不出声。下一次回顾已经定在 1 月 16 日 20:00，看回程。"
+      },
+      "expect": {
+        "speak": false
       }
     },
     {

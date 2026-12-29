@@ -217,7 +217,7 @@ struct BackgroundWorkSheet: View {
         NavigationStack {
             GroupedPage(L.text("background.title")) {
                 if store.ongoing(in: threadId).jobs.isEmpty {
-                    ContentUnavailableView(L.text("background.allDone"), systemImage: "checkmark")
+                    UnavailableState(L.text("background.allDone"), systemImage: "checkmark")
                         .listRowBackground(Color.clear)
                 }
                 OngoingJobSections(store: store, threadId: threadId, openApprovals: openApprovals, close: close)

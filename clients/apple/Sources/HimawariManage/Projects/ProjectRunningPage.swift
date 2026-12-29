@@ -191,7 +191,7 @@ struct ProjectRunningPage: View {
         case .starting:
             ProgressView(M.projectStarting)
         case .told(let words):
-            ContentUnavailableView(words, systemImage: "macwindow")
+            UnavailableState(words, systemImage: "macwindow")
         case .unreachable:
             again(M.projectOpenFailed, log: nil)
         case .broken(let log):
@@ -207,7 +207,7 @@ struct ProjectRunningPage: View {
 
     private func again(_ title: String, log: String?) -> some View {
         ContentUnavailableView {
-            Label(title, systemImage: "exclamationmark.triangle")
+            Label(wholeTitle: title, systemImage: "exclamationmark.triangle")
         } description: {
             if let log, !log.isEmpty {
                 ScrollView {

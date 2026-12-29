@@ -45,6 +45,7 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
     private var ownerMuted = false
     private var interrupted = false
     private var open = false
+    private var paused = false
     private var course = MicrophoneCourse(way: VoiceCallSound.firstWay)
     private var ticked = DispatchTime.now()
     private var waiting: CheckedContinuation<Void, Error>?
@@ -129,7 +130,22 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
             rig.player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
                 self?.played(ticket, level: level)
             }
-            if !rig.player.isPlaying { rig.player.play() }
+            if !rig.player.isPlaying, !paused { rig.player.play() }
+        }
+    }
+
+    func pause() {
+        queue.async { [self] in
+            paused = true
+            rig?.player.pause()
+        }
+    }
+
+    func resume() {
+        queue.async { [self] in
+            guard paused else { return }
+            paused = false
+            if let rig, rig.engine.isRunning, lock.withLock({ playback.isPlaying }) { rig.player.play() }
         }
     }
 
@@ -139,6 +155,7 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
                 saidLevels = []
                 return playback.stop()
             }
+            paused = false
             rig?.player.stop()
             return playedMs
         }
@@ -271,6 +288,7 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
     }
 
     private func quieten() {
+        paused = false
         lock.withLock {
             _ = playback.stop()
             heardLevels = []

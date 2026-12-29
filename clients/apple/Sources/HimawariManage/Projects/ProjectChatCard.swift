@@ -34,10 +34,34 @@ public struct ProjectChatCard: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            if let page { card(page) }
+            if let page {
+                if page.plan?.talkThreadId != nil { ledCard(page) } else { card(page) }
+            }
         }
         .task(id: live) { await load() }
         .projectRunning($running, access: store.program)
+    }
+
+    private func ledCard(_ page: ProjectPage) -> some View {
+        Button { openPage(page.projectId) } label: {
+            HStack(spacing: 12) {
+                RowIcon(.code)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(page.name)
+                        .hmType(DesignTokens.TypeScale.navTitle)
+                        .foregroundStyle(Color.hmText)
+                    ProjectProgressText(page: page)
+                        .hmType(DesignTokens.TypeScale.secondary)
+                        .foregroundStyle(Color.hmMuted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
+                    .foregroundStyle(Color.hmMuted)
+                    .accessibilityHidden(true)
+            }
+            .modifier(ProjectCardFrame())
+        }
+        .accessibilityIdentifier("project.card")
     }
 
     private func card(_ page: ProjectPage) -> some View {
@@ -74,7 +98,7 @@ public struct ProjectChatCard: View {
             }
             buttons(page)
         }
-        .himawariCard()
+        .modifier(ProjectCardFrame())
         .accessibilityIdentifier("project.card")
     }
 
@@ -117,5 +141,11 @@ public struct ProjectChatCard: View {
         guard !canOpenNow else { return }
         let view = try? await store.program.look(threadId, nil)
         canOpenNow = view?.programs.isEmpty == false
+    }
+}
+
+private struct ProjectCardFrame: ViewModifier {
+    func body(content: Content) -> some View {
+        content.himawariCard()
     }
 }

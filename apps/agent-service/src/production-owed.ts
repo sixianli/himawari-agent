@@ -6,6 +6,7 @@ import {
   OWED_STATUSES,
   type OwedAsk,
   type OwedChangeState,
+  type OwedRequest,
   type OwedStatus,
   type OwedStorePort,
   type OwedThing,
@@ -19,6 +20,7 @@ import {
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
+import { conversationSpeaker } from "@himawari-agent/memory-engine";
 import {
   OWED_ABILITY_EVENT,
   OWED_BOARD_EMPTY,
@@ -26,14 +28,17 @@ import {
   OWED_BOARD_LINE,
   OWED_LOOKBACK_EVENT,
   OWED_MORE,
+  OWED_RECHECK_LINE,
+  OWED_RECHECK_NO_WORDS,
+  OWED_RECHECK_WORDS,
   OWED_REVIEW,
   OWED_REVIEW_BACKFILL,
   OWED_REVIEW_CHANGED,
   OWED_REVIEW_CLOSED,
   OWED_REVIEW_MISSED,
   OWED_REVIEW_OTHERS,
+  OWED_REVIEW_RECHECK,
   OWED_REVIEW_UNSETTLED,
-  OWED_REVIEW_UNSETTLED_NONE,
   OWED_STATE_AGREED,
   OWED_STATE_ASKED,
   OWED_STATE_DOING,
@@ -51,7 +56,7 @@ import { messageText } from "./owner-quotes.js";
 import type { PresentAbility, ProductionAbilities } from "./production-abilities.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 import type { InboxRunEvent, InboxRunRegistry } from "./production-inbox-delivery.js";
-import { REVIEW_EVENT_KIND } from "./production-reviews.js";
+import { REVIEW_EVENT_KIND, stepsDone } from "./production-reviews.js";
 import { localTime } from "./production-subthreads.js";
 
 export const OWED_EVENT_KIND = "owed";
@@ -92,10 +97,12 @@ const RECORD_ARGUMENTS = [
   "item",
 ];
 const UPDATE_ARGUMENTS = ["item", "status", "what", "missing", "progress", "note", "owner_message"];
-const REVIEW_DONE_ARGUMENTS = ["recorded", "already", "note"];
+const REVIEW_DONE_ARGUMENTS = ["recorded", "already", "kept", "note"];
+const KEPT_ARGUMENTS = ["item", "why"];
+const WORDS_LIMIT = 300;
 const REVIEW_NOTE_LIMIT = 2000;
 const LOOKBACK_REF = "past-conversations";
-const LOOKBACK_VERSION = "2";
+const FIRST_LOOKBACK = "first";
 const CLOSED_OWED_STATUSES = OWED_STATUSES.filter(
   (status) => !OPEN_OWED_STATUSES.includes(status as never),
 );
@@ -150,6 +157,7 @@ export class OwedInputError extends Error {
     | "OWED_ABILITY_UNKNOWN"
     | "OWED_NOT_WAITING"
     | "OWED_NOT_RECORDED"
+    | "OWED_NOT_CHECKED"
     | "OWED_NO_REVIEW_OPEN"
     | "OWED_ALREADY_ASKED"
     | "OWED_NOT_AGREED";
@@ -243,9 +251,19 @@ export function owedToolDescriptors(): RuntimeToolDescriptor[] {
         properties: {
           recorded: { type: "array", items: item, maxItems: OPEN_LIMIT, uniqueItems: true },
           already: { type: "array", items: item, maxItems: OPEN_LIMIT, uniqueItems: true },
+          kept: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { item, why: reason },
+              required: [...KEPT_ARGUMENTS],
+              additionalProperties: false,
+            },
+            maxItems: OPEN_LIMIT,
+          },
           note: { type: "string", minLength: 1, maxLength: REVIEW_NOTE_LIMIT },
         },
-        required: ["recorded", "already", "note"],
+        required: ["recorded", "already", "kept", "note"],
         additionalProperties: false,
       },
     },
@@ -302,6 +320,22 @@ function itemsArgument(value: unknown): readonly string[] {
   if (!Array.isArray(value) || value.length > OPEN_LIMIT)
     throw new OwedInputError("OWED_INPUT_INVALID");
   return value.map(itemArgument);
+}
+
+function keptArgument(value: unknown): readonly string[] {
+  if (!Array.isArray(value) || value.length > OPEN_LIMIT)
+    throw new OwedInputError("OWED_INPUT_INVALID");
+  return value.map((entry: unknown) => {
+    if (
+      typeof entry !== "object" ||
+      entry === null ||
+      Object.keys(entry).some((name) => !KEPT_ARGUMENTS.includes(name))
+    )
+      throw new OwedInputError("OWED_INPUT_INVALID");
+    const { item, why } = entry as Record<string, unknown>;
+    textArgument(why, REASON_LIMIT);
+    return itemArgument(item);
+  });
 }
 
 function messageArgument(value: unknown): string {
@@ -556,10 +590,11 @@ export class ProductionOwed {
     const { accepted } = await inbox.submit({
       sourceKind: OWED_LOOKBACK_EVENT_KIND,
       sourceRef: LOOKBACK_REF,
-      sourceVersion: LOOKBACK_VERSION,
+      sourceVersion: (await this.#options.store.lastReviewedAt(this.#scope)) ?? FIRST_LOOKBACK,
       summary: renderPrompt(OWED_LOOKBACK_EVENT, {
         backfill: OWED_REVIEW_BACKFILL.text,
         closed: await this.#closed(null),
+        recheck: await this.#recheck(null),
       }),
       externalContent: false,
       threadId: null,
@@ -595,15 +630,21 @@ export class ProductionOwed {
       throw new OwedInputError("OWED_INPUT_INVALID");
     const recorded = itemsArgument(args["recorded"]);
     const already = itemsArgument(args["already"]);
+    const kept = keptArgument(args["kept"]);
     textArgument(args["note"], REVIEW_NOTE_LIMIT);
     const reviews = this.#reviewsIn(invocation.runId);
     const latest = reviews.toSorted((left, right) =>
       left.createdAt < right.createdAt ? 1 : -1,
     )[0];
     if (!latest) throw new OwedInputError("OWED_NO_REVIEW_OPEN");
-    for (const id of already)
+    for (const id of [...already, ...kept])
       if (!(await this.#options.store.read({ ...this.#scope, id })))
         throw new OwedInputError("OWED_NOT_RECORDED");
+    const record = await this.#options.store.readReview(this.#scope);
+    const unchecked = await this.#unchecked(record?.lastReviewedAt ?? null);
+    const accounted = new Set([...recorded, ...kept]);
+    if (unchecked.some(({ id, updatedAt }) => updatedAt <= latest.createdAt && !accounted.has(id)))
+      throw new OwedInputError("OWED_NOT_CHECKED");
     const outcome = await this.#options.store.settleReview({
       ...this.#scope,
       runId: invocation.runId,
@@ -636,17 +677,7 @@ export class ProductionOwed {
       this.#fail(error);
       return undefined;
     }
-    const done = new Map<string, number>();
-    for (const { name, outcome } of input.steps)
-      if (outcome === "succeeded") done.set(name, (done.get(name) ?? 0) + 1);
-    return {
-      goOn: renderPrompt(OWED_REVIEW_UNSETTLED, {
-        done:
-          done.size === 0
-            ? OWED_REVIEW_UNSETTLED_NONE.text
-            : [...done].map(([name, times]) => `${name} ${times} 次`).join("、"),
-      }),
-    };
+    return { goOn: renderPrompt(OWED_REVIEW_UNSETTLED, { done: stepsDone(input.steps) }) };
   }
 
   async #record(invocation: RuntimeToolInvocation): Promise<{ readonly value: unknown }> {
@@ -707,7 +738,7 @@ export class ProductionOwed {
     const id = itemArgument(args["item"]);
     const current = await this.#options.store.read({ ...this.#scope, id });
     if (!current) throw new OwedInputError("OWED_ITEM_NOT_FOUND");
-    const before = await this.#content(current.contentRef);
+    const before = await this.content(current.contentRef);
     if (!before) throw new OwedInputError("OWED_ITEM_NOT_FOUND");
     const status = args["status"];
     if (status !== undefined && !UPDATE_STATUSES.includes(status as never))
@@ -765,7 +796,7 @@ export class ProductionOwed {
     });
     if (!found) return undefined;
     const state = async (at: OwedChangeState): Promise<OwedState | null> => {
-      const content = await this.#content(at.contentRef);
+      const content = await this.content(at.contentRef);
       return content ? { ...content, status: at.status } : null;
     };
     const now = await state(found);
@@ -778,14 +809,19 @@ export class ProductionOwed {
       : undefined;
   }
 
+  async #words(request: OwedRequest): Promise<string | undefined> {
+    const found = await this.#plain(request.contentRef);
+    const text = found && messageText(found.contentType, found.text);
+    return text ? oneLine(text) : undefined;
+  }
+
   async #said(id: string): Promise<OwedSaid | null> {
     const requests = await this.#options.store.requests({ ...this.#scope, ids: [id] });
     const last = requests.at(-1);
-    const found = last ? await this.#plain(last.contentRef) : undefined;
-    const text = found && messageText(found.contentType, found.text);
+    const text = last && (await this.#words(last));
     return last && text
       ? {
-          text: oneLine(text),
+          text,
           day: ownerLocalDay(last.saidAt, this.#options.timeZone.at(last.saidAt)),
         }
       : null;
@@ -898,6 +934,7 @@ export class ProductionOwed {
           })
         : OWED_REVIEW_BACKFILL.text,
       closed: await this.#closed(record?.lastReviewedAt ?? null),
+      recheck: await this.#recheck(record?.lastReviewedAt ?? null),
       others: open.length === 0 ? "" : OWED_REVIEW_OTHERS.text,
       changed:
         open.length === 0 || changed.length === 0
@@ -909,7 +946,46 @@ export class ProductionOwed {
   async #agreed(id: string): Promise<OwedResume | undefined> {
     const thing = await this.#options.store.read({ ...this.#scope, id });
     if (!thing || !OPEN_OWED_STATUSES.some((status) => status === thing.status)) return undefined;
-    return (await this.#content(thing.contentRef))?.resume;
+    return (await this.content(thing.contentRef))?.resume;
+  }
+
+  async #unchecked(since: string | null): Promise<readonly Listed[]> {
+    return (
+      await this.#withContent(await this.#options.store.unchecked({ ...this.#scope, since }))
+    ).filter(({ content }) => !content.resume);
+  }
+
+  async #recheck(since: string | null): Promise<string> {
+    const things = await this.#unchecked(since);
+    if (things.length === 0) return "";
+    const requests = await this.#options.store.requests({
+      ...this.#scope,
+      ids: things.map(({ id }) => id),
+    });
+    const lines: string[] = [];
+    for (const { id, content } of things) {
+      const said: string[] = [];
+      for (const request of requests.filter(({ owedId }) => owedId === id)) {
+        const text = await this.#words(request);
+        if (text)
+          said.push(
+            renderPrompt(OWED_RECHECK_WORDS, {
+              day: ownerLocalDay(request.saidAt, this.#options.timeZone.at(request.saidAt)),
+              speaker: conversationSpeaker({ role: "owner", messageId: request.messageId }),
+              text: [...text].slice(0, WORDS_LIMIT).join(""),
+            }),
+          );
+      }
+      lines.push(
+        renderPrompt(OWED_RECHECK_LINE, {
+          item: id,
+          what: content.what,
+          missing: content.missing,
+          said: said.length === 0 ? OWED_RECHECK_NO_WORDS.text : said.join("；"),
+        }),
+      );
+    }
+    return renderPrompt(OWED_REVIEW_RECHECK, { things: lines.join("\n") });
   }
 
   async #closed(since: string | null): Promise<string> {
@@ -934,9 +1010,13 @@ export class ProductionOwed {
       statuses,
       limit: OPEN_LIMIT,
     });
+    return this.#withContent(things);
+  }
+
+  async #withContent(things: readonly OwedThing[]): Promise<readonly Listed[]> {
     const listed: Listed[] = [];
     for (const thing of things) {
-      const content = await this.#content(thing.contentRef);
+      const content = await this.content(thing.contentRef);
       if (content) listed.push({ ...thing, content });
     }
     return listed;
@@ -1022,7 +1102,7 @@ export class ProductionOwed {
     };
   }
 
-  async #content(ref: string): Promise<OwedContent | undefined> {
+  async content(ref: string): Promise<OwedContent | undefined> {
     const found = await this.#plain(ref);
     return found && (JSON.parse(found.text) as OwedContent);
   }

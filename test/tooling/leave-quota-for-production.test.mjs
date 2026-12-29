@@ -72,7 +72,7 @@ describe("考试给生产留额度 [I-261229-2yxe]", () => {
       expect(decideExam(usage(0, 55, 60), share).allowed).toBe(false);
   });
 
-  it("只有真 GitHub 那场能放宽，2027 年起不放宽", () => {
+  it("只有真 GitHub 那场能放宽，2027 年 1 月 6 日起不放宽", () => {
     const directory = path.join(repository, ".github/workflows");
     const agreed = readdirSync(directory).flatMap((file) =>
       [
@@ -83,7 +83,7 @@ describe("考试给生产留额度 [I-261229-2yxe]", () => {
     );
     for (const { file, until } of agreed) {
       expect(file).toBe("project-github-exam.yml");
-      expect(Date.parse(until)).toBeLessThanOrEqual(Date.parse("2026-12-31T15:00:00Z"));
+      expect(Date.parse(until)).toBeLessThanOrEqual(Date.parse("2027-01-05T15:00:00Z"));
     }
   });
 

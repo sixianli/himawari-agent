@@ -67,7 +67,20 @@ describe("评测用哪个模型从环境里读", () => {
         EVAL_MODEL_COST: JSON.stringify(cost),
         EVAL_MODEL_API: "anthropic-messages",
       }),
-    ).toEqual({ model: "some-model", cost, messagesEndpoint: true });
+    ).toEqual({
+      model: "some-model",
+      cost,
+      messagesEndpoint: true,
+      contextWindow: 1_048_576,
+      maxTokens: 32_768,
+      thinkingLevels: [],
+    });
+    expect(
+      evalModel({
+        EVAL_MODEL_ABILITIES:
+          '{"contextWindow":200000,"maxTokens":8000,"thinkingLevels":["low","high"]}',
+      }),
+    ).toMatchObject({ contextWindow: 200_000, maxTokens: 8_000, thinkingLevels: ["low", "high"] });
   });
 
   it("[reverse] 价格缺一项就不开跑", () => {
