@@ -338,7 +338,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 | `device_ability_choices` | 设备、动作、选择（直接做、先问我、不许）、版本、更新时间。只有 Andy 能改，在 App 的能力清单里改（[ADR 0370](../../adr/0370-what-waits-for-the-owner-has-one-page-and-asking-first-is-chosen-per-ability.md)）。Mac 允许打开的文件夹和 App 存在 Mac 上，不在这张表里 |
 | `device_upload_grants`  | 上传凭据的哈希、设备、文件摘要、记录编号范围、过期时间、使用时间                                                                                                                                                                                                |
 | `device_pairing_codes`  | 配对码哈希、过期时间、使用时间、发起的会话                                                                                                                                                                                                                      |
-| `device_request_nonces` | 设备编号、随机值、过期时间（只为挡重放，过期即删）；设备编号加随机值是主键，“用没用过”就靠插入这一行成不成功来判断，不先查再写                                                                                                                                  |
+| `device_request_nonces` | 设备编号、随机值、过期时间（只为挡重放，过期即删）；设备编号加随机值是主键，“用没用过”由服务进程在内存里判断，随即攒批存进这张表，不让请求等硬盘；进程重启后从这张表读回来接着判断（2026-12-30，事故 I-261230-eatk） |
 
 [返回阅读导航](#contents)
 

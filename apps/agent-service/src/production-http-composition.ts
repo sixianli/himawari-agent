@@ -93,10 +93,10 @@ import {
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
   type HttpGatewayClosedConnections,
+  type HttpGatewaySlowRequest,
   type HttpGatewayPayloadAdmissionPort,
   type HttpGatewayPayloadContentType,
   type HttpGatewayServerOptions,
-  type HttpGatewaySlowRequest,
   PairedDeviceService,
   type PairedDeviceWarning,
   type PerceptionLimitWarning,
@@ -1778,7 +1778,6 @@ export async function createProductionHttpComposition(
     : undefined;
   const pairedDevices = new PairedDeviceService({
     store: repository.pairedDevices(),
-    sessions: sessionsState,
     configuration: () => deviceConfiguration,
     ownerActive: async (scope) => {
       if (scope.ownerId !== ownerId || scope.agentId !== agentId) return false;
@@ -2612,6 +2611,7 @@ export async function createProductionHttpComposition(
         threadDeletionRetry.stop(),
         dataExportJobs.close(),
       ]);
+      await pairedDevices.settled();
       if (unixSocketPath !== undefined && unixSocketIdentity !== undefined) {
         const identity = unixSocketIdentity;
         unixSocketIdentity = undefined;
