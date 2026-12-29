@@ -18,7 +18,7 @@ import type {
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
-import { classificationRank, supportedTimeZone } from "@himawari-agent/application";
+import { classificationRank, dateTimeFormat, supportedTimeZone } from "@himawari-agent/application";
 import { storedClassification } from "@himawari-agent/application/runtime-port";
 import { MACHINE_STRING_MAX_LENGTH } from "@himawari-agent/gateway-contracts";
 import { localDayStart } from "@himawari-agent/memory-engine";
@@ -538,7 +538,7 @@ export class ProductionReminderWriter {
 }
 
 export function sameWallClock(instant: string, from: string, to: string): string | null {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = dateTimeFormat("en-CA", {
     timeZone: from,
     hourCycle: "h23",
     year: "numeric",
@@ -562,7 +562,7 @@ export function sameWallClock(instant: string, from: string, to: string): string
 }
 
 export function localTimeText(instant: string, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = dateTimeFormat("en-CA", {
     timeZone,
     hourCycle: "h23",
     year: "numeric",

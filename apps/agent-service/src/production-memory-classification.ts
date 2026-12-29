@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DataClassification, OwnerTimeZoneReader } from "@himawari-agent/application";
+import { dateTimeFormat } from "@himawari-agent/application";
 import { MEMORY_CATEGORY_NAMES } from "@himawari-agent/gateway-contracts";
 import { MEMORY_CLASSIFICATION, MEMORY_IMPORT_SPLIT } from "@himawari-agent/prompt-catalog";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
@@ -208,7 +209,7 @@ export class ProductionMemoryClassifier {
   }
 
   #today(): string {
-    return new Intl.DateTimeFormat("en-CA", {
+    return dateTimeFormat("en-CA", {
       timeZone: this.#options.timeZone.current(),
       year: "numeric",
       month: "2-digit",

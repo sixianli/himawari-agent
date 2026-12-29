@@ -44,6 +44,7 @@ import {
   ApplicationPortError,
   classificationRank,
   type DurableSchedule,
+  dateTimeFormat,
   evaluateDurableSchedule,
   executionToolItemId,
   highestClassification,
@@ -446,7 +447,7 @@ type TimerSchedule =
   | (Omit<DailySchedule, "timeZone"> & { readonly timeZone?: string });
 
 export function localTime(iso: string, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = dateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",

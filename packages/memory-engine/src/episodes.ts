@@ -2,6 +2,7 @@ import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ApplicationPortError,
   type DataClassification,
+  dateTimeFormat,
   highestClassification,
   isModelVisible,
   type MemoryEpisode,
@@ -105,7 +106,7 @@ export interface RecentDaySummary {
 }
 
 export function localDay(instant: string, zone: OwnerTimeZoneReader): string {
-  return new Intl.DateTimeFormat("en-CA", {
+  return dateTimeFormat("en-CA", {
     timeZone: zone.at(instant),
     year: "numeric",
     month: "2-digit",

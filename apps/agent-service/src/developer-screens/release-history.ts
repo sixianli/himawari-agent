@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { dateTimeFormat } from "@himawari-agent/application";
 
 export interface MainCommit {
   readonly sha: string;
@@ -38,7 +39,7 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 
 function day(at: string, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
+  return dateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",
