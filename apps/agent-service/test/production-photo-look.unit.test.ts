@@ -1,4 +1,3 @@
-import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import { PHOTOS_LOOK } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
 import { expect, it } from "vitest";
@@ -24,8 +23,8 @@ function looking() {
   const adapters = createReferenceAdapterSet();
   const composition = createProductionModelComposition({
     egress: testModelEgress(),
-    ownerId: createOwnerId("owner:photo-look"),
-    agentId: createAgentId("agent:photo-look"),
+    ownerId: "owner:photo-look" as never,
+    agentId: "agent:photo-look" as never,
     descriptors: [
       { ...auxiliaryModelDescriptor(SEES), model: "sees", input: ["text", "image"] },
       { ...auxiliaryModelDescriptor(BLIND), model: "blind", priority: 2 },
