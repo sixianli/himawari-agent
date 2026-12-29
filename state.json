@@ -2702,7 +2702,8 @@
       "52475242668",
       "52478388635",
       "52478371146",
-      "52484783408"
+      "52484783408",
+      "52486712449"
     ],
     "tasks": [
       {
@@ -2727,8 +2728,8 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52486712449",
         "failures": 0,
         "results": null
       },
