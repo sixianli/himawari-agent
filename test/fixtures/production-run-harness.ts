@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  type ExecutionLiveFeed,
   fixedTimeZone,
   type RunEndingReviewPort,
   type RuntimeToolDescriptor,
@@ -53,6 +54,11 @@ export interface ProductionTurnScript {
   readonly observe: boolean;
   readonly beforeRun?: (databasePath: string) => void;
   readonly replies?: readonly ScriptedReply[];
+  readonly tokensPerSecond?: number;
+  readonly inMainThread?: boolean;
+  readonly otherModelRef?: string;
+  readonly answersInTime?: Parameters<typeof createProductionRunComposition>[0]["answersInTime"];
+  readonly live?: ExecutionLiveFeed;
   readonly endings?: (turn: {
     readonly ownerId: typeof ownerId;
     readonly agentId: typeof agentId;
@@ -133,8 +139,19 @@ export async function runProductionTurn(
   const adapters = createReferenceAdapterSet({ clock });
   const [firstBatch, ...followingBatches] = script.toolBatches;
   const model = script.replies
-    ? await createScriptedModelFixture(script.replies)
+    ? await createScriptedModelFixture(script.replies, script.tokensPerSecond)
     : await createFauxModelFixture(script.answer, firstBatch, followingBatches);
+  const { otherModelRef } = script;
+  const otherDescriptor = otherModelRef && { ...model.descriptor, ref: otherModelRef };
+  const models: typeof model.models = {
+    resolve: async (ref, ...rest) =>
+      otherDescriptor && ref === otherDescriptor.ref
+        ? {
+            ...(await model.models.resolve(model.descriptor.ref, ...rest)),
+            descriptor: otherDescriptor,
+          }
+        : model.models.resolve(ref, ...rest),
+  };
   const recordingFailure = vi.fn();
   const failure = vi.fn();
   const endings = script.endings?.({
@@ -146,6 +163,8 @@ export async function runProductionTurn(
   });
   const composed = createProductionRunComposition({
     ...(endings ? { endings } : {}),
+    ...(script.answersInTime ? { answersInTime: script.answersInTime } : {}),
+    ...(script.live ? { live: script.live } : {}),
     timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     configuration: {
@@ -161,8 +180,8 @@ export async function runProductionTurn(
       assertActive: async () => undefined,
       isAccepting: () => true,
     },
-    models: model.models,
-    modelRegistry: [model.descriptor],
+    models,
+    modelRegistry: [model.descriptor, ...(otherDescriptor ? [otherDescriptor] : [])],
     protector,
     memory: adapters.memory,
     tools: {
@@ -218,6 +237,13 @@ export async function runProductionTurn(
     idempotencyKey: "production-turn-thread",
     resultRef: "production-turn-prompt",
   });
+  if (script.inMainThread)
+    await repository.threadRepository().claimMain({
+      ownerId,
+      agentId,
+      threadId: created.thread.id,
+      claimedAt: clock.now(),
+    });
   const admitted = await commands.admitOwnerMessage({
     ownerId,
     agentId,

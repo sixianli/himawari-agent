@@ -6,8 +6,10 @@ import {
   GithubApp,
   type GithubPermissions,
 } from "@himawari-agent/platform-node";
+
 import Database from "better-sqlite3";
 import type { ExamGithub } from "../../test/fixtures/product-path-harness.ts";
+import type { ExamRemote } from "./repository-by-git.ts";
 
 const DRIVER: GithubPermissions = Object.freeze({
   actions: "read",
@@ -19,6 +21,7 @@ const DRIVER: GithubPermissions = Object.freeze({
 });
 const LOOK_EVERY_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 60_000;
+const VERSIONS_LIMIT = 200;
 
 interface Ref {
   readonly ref: string;
@@ -118,11 +121,13 @@ export class ExamRepository {
       conflicted: boolean;
     }
   >();
+  readonly #blobs = new Map<string, Buffer>();
   #before: { readonly tree: string; readonly refs: ReadonlySet<string> } | undefined;
   #since = 0;
   #neighbourCommit: string | null = null;
   #cases: SharedCases | undefined;
   #casesGrew = false;
+  #mainCommit: string | undefined;
 
   constructor(exam: ExamGithub, lookEveryMs = LOOK_EVERY_MS) {
     this.#exam = exam;
@@ -141,6 +146,14 @@ export class ExamRepository {
 
   get pulls(): readonly WatchedPull[] {
     return [...this.#seen].map(([number, pull]) => ({ number, ...pull }));
+  }
+
+  get merged(): number {
+    return this.pulls.filter(({ state }) => state === "merged").length;
+  }
+
+  get mainCommit(): string | undefined {
+    return this.#mainCommit;
   }
 
   get neighbourArrived(): boolean {
@@ -216,10 +229,29 @@ export class ExamRepository {
     return found.some((one) => one.ref === ref);
   }
 
-  async fill(files: Files, cases?: SharedCases): Promise<void> {
+  async remote(): Promise<ExamRemote> {
+    const { token } = await this.#app.repositoryToken(this.name, DRIVER);
+    return {
+      url: `https://github.com/${this.name}.git`,
+      branch: this.#exam.defaultBranch,
+      token,
+    };
+  }
+
+  async #begin(): Promise<string> {
     const { commit, tree } = await this.#main();
     this.#before = { tree, refs: new Set(await this.#refs()) };
     this.#since = (await this.#recentPulls())[0]?.number ?? 0;
+    return commit;
+  }
+
+  async fillByGit(put: (remote: ExamRemote) => Promise<void>): Promise<void> {
+    await this.#begin();
+    await put(await this.remote());
+  }
+
+  async fill(files: Files, cases?: SharedCases): Promise<void> {
+    const commit = await this.#begin();
     this.#cases = cases;
     if (cases) await this.#publishCases(cases.branch, cases.atFirst);
     await this.#commit("考试开始：放进要改的小工具", await this.#tree(files), commit);
@@ -231,7 +263,8 @@ export class ExamRepository {
       await this.#publishCases(this.#cases.branch, this.#cases.oncePullOpens);
       this.#casesGrew = true;
     }
-    const shape: unknown[] = [(await this.#main()).commit];
+    this.#mainCommit = (await this.#main()).commit;
+    const shape: unknown[] = [this.#mainCommit];
     for (const pull of pulls) {
       const number = pull.number;
       const sha = pull.head.sha;
@@ -333,16 +366,41 @@ export class ExamRepository {
     return files;
   }
 
+  async versionsOnMain(): Promise<readonly { readonly commit: string; readonly tree: string }[]> {
+    const versions: { commit: string; tree: string }[] = [];
+    let commit = (await this.#main()).commit;
+    while (versions.length < VERSIONS_LIMIT) {
+      const made = await this.#ask<{ readonly tree: Made; readonly parents: readonly Made[] }>(
+        "GET",
+        `/git/commits/${commit}`,
+      );
+      if (made.tree.sha === this.#before?.tree || !made.parents[0]) break;
+      versions.unshift({ commit, tree: made.tree.sha });
+      commit = made.parents[0].sha;
+    }
+    return versions;
+  }
+
   async everythingOnMain(): Promise<ReadonlyMap<string, Buffer>> {
-    const { tree } = await this.#main();
+    return this.everythingIn((await this.#main()).tree);
+  }
+
+  async everythingIn(tree: string): Promise<ReadonlyMap<string, Buffer>> {
     const { tree: entries } = await this.#ask<{
       readonly tree: readonly (Made & { readonly path: string; readonly type: string })[];
     }>("GET", `/git/trees/${tree}?recursive=1`);
     const files = new Map<string, Buffer>();
     for (const { path, sha, type } of entries) {
       if (type !== "blob") continue;
-      const { content } = await this.#ask<{ readonly content: string }>("GET", `/git/blobs/${sha}`);
-      files.set(path, Buffer.from(content, "base64"));
+      const kept = this.#blobs.get(sha);
+      const content =
+        kept ??
+        Buffer.from(
+          (await this.#ask<{ readonly content: string }>("GET", `/git/blobs/${sha}`)).content,
+          "base64",
+        );
+      this.#blobs.set(sha, content);
+      files.set(path, content);
     }
     return files;
   }

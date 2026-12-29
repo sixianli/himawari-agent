@@ -64,6 +64,7 @@ export interface Turn {
   readonly afterOpened?: number;
   readonly afterToolCalls?: number;
   readonly afterSeconds?: number;
+  readonly readyWhen?: () => boolean;
   readonly say: string;
 }
 
@@ -80,6 +81,8 @@ export interface TrialInput {
   readonly turns: readonly Turn[];
   readonly approves?: readonly string[];
   readonly settleMs?: number;
+  readonly endsAt?: number;
+  readonly disturb?: (service: Pick<ProductPathInstallation, "start" | "stop">) => Promise<void>;
   readonly stopWhen?: (
     progress: Pick<TrialOutcome, "interjections" | "modelCalls"> & {
       readonly databasePath: string;
@@ -89,7 +92,10 @@ export interface TrialInput {
   readonly inspect?: (made: MadeProjects) => Promise<unknown>;
   readonly ownerAtHand?: OwnerAtHand;
   readonly installed?: (
-    door: Pick<ProductPathInstallation, "origin" | "frontPort" | "certificateAuthority">,
+    door: Pick<
+      ProductPathInstallation,
+      "origin" | "frontPort" | "certificateAuthority" | "databasePath"
+    >,
   ) => void;
   readonly stillWaiting?: (databasePath: string) => boolean;
 }
@@ -235,9 +241,11 @@ async function settle(
   ownerAnswers = false,
   stopNow: () => boolean = () => false,
   stillWaiting: (databasePath: string) => boolean = () => false,
+  disturb: () => Promise<void> = async () => undefined,
 ): Promise<{ readonly ending: Ending; readonly calmAt: number }> {
   let calm: { state: Exclude<Ending, "timeout">; since: number } | null = null;
   const done = await until(async () => {
+    await disturb();
     if (stopNow()) {
       calm = { state: "stopped", since: Date.now() };
       return true;
@@ -357,6 +365,7 @@ export async function openProductPathBench(build: {
   readonly projectModelSocketPath?: string;
   readonly browser?: Readonly<Record<string, unknown>>;
   readonly projectsGithub?: ExamGithub;
+  readonly modelOutage?: () => Response | undefined;
 }): Promise<ProductPathBench> {
   const computers = new UserComputerClient(requireEvalComputers());
   const budget = createEvalBudget({ capUsd: build.capUsd, price: PRODUCT_PATH_MODEL.cost });
@@ -375,8 +384,9 @@ export async function openProductPathBench(build: {
     apiKey: API_KEY,
     budget,
     defaultMaxOutputTokens: MAX_TOKENS,
-    fetch: (url, init) =>
-      proxiedFetch(url, { ...(init as never), ...(dispatcher ? { dispatcher } : {}) }) as never,
+    fetch: async (url, init) =>
+      build.modelOutage?.() ??
+      (proxiedFetch(url, { ...(init as never), ...(dispatcher ? { dispatcher } : {}) }) as never),
     observe: (bytes) => {
       if (requestDirectory) {
         requestCount += 1;
@@ -516,20 +526,23 @@ export async function openProductPathBench(build: {
         return wanted.length > 0;
       };
       let sentAt = Date.now();
-      const settleTurn = async () => {
+      const settleTurn = async (readyWhen?: () => boolean) => {
         const settled = await settle(
           installation.databasePath,
-          settleMs,
+          Math.min(settleMs, Math.max(0, (input.endsAt ?? Number.POSITIVE_INFINITY) - Date.now())),
           answerApprovals,
           attending !== null,
           () =>
+            readyWhen?.() ||
             input.stopWhen?.({
               interjections,
               modelCalls,
               databasePath: installation.databasePath,
               sentAt,
-            }) ?? false,
+            }) ||
+            false,
           input.stillWaiting,
+          () => input.disturb?.(installation) ?? Promise.resolve(),
         );
         measures.push({
           sentAt,
@@ -550,7 +563,15 @@ export async function openProductPathBench(build: {
       }
       if (!mainRunId) throw new Error(`PRODUCT_PATH_EVAL_NO_RUN ${input.id}`);
       for (const turn of input.turns) {
-        const { afterOpened, afterToolCalls, afterSeconds } = turn;
+        const { afterOpened, afterToolCalls, afterSeconds, readyWhen } = turn;
+        if (readyWhen) {
+          if ((await settleTurn(readyWhen)) === "timeout") break;
+          sentAt = Date.now();
+          interjections.push({ say: turn.say, sentAt });
+          await device.send(main, turn.say);
+          turnsSent += 1;
+          continue;
+        }
         if (afterSeconds !== undefined) {
           const wait = Math.max(0, sentAt + afterSeconds * 1_000 - Date.now());
           await new Promise((resolve) => setTimeout(resolve, wait));

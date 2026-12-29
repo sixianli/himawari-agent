@@ -56,6 +56,7 @@ export {
   type ProtectedPiModelPayloadBoundaryOptions,
 } from "./pi-model-transport.js";
 export {
+  type AnswersInTime,
   type AuthorizedPiResources,
   type CacheWarmInput,
   type CacheWarmOutcome,
