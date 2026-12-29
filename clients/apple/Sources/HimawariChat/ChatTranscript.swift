@@ -85,6 +85,7 @@ struct ChatTranscript: View, Equatable {
             herWidth: width > 0 ? width - 2 * DesignTokens.Chat.bubbleEdge : .infinity,
             ownerWidth: width > 0 ? width * DesignTokens.Chat.bubbleOwnerShare : DesignTokens.Size.bubbleMaxWidth,
             flashing: state.flashing,
+            pointed: state.pointed,
             selecting: state.selecting
         )
     }
@@ -97,9 +98,12 @@ struct ChatTranscript: View, Equatable {
 
     private func letTheFlashFade() async {
         guard state.flashing != nil else { return }
-        try? await Task.sleep(for: .seconds(DesignTokens.Chat.replyFlashSeconds))
+        try? await Task.sleep(for: .seconds(state.pointed == nil ? DesignTokens.Chat.replyFlashSeconds : DesignTokens.Chat.replyWordsFlashSeconds))
         guard !Task.isCancelled else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { state.flashing = nil }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
+            state.flashing = nil
+            state.pointed = nil
+        }
     }
 }
 

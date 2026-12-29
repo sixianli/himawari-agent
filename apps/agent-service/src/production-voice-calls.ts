@@ -103,6 +103,8 @@ export const VOICE_WALL_CLOCK: VoiceClock = {
   },
 };
 
+const goneMicrophone = "gone-";
+
 function endedLine(reason: VoiceCallEndReason): DeviceVoiceCallLine {
   return {
     joined: (phone) => phone.send({ type: "ended", reason }),
@@ -233,6 +235,7 @@ export class ProductionVoiceCalls {
   }
 
   #lineFor(live: LiveCall): DeviceVoiceCallLine {
+    let microphoneGone = false;
     const here = () => live.line === line;
     const line: DeviceVoiceCallLine = {
       joined: (phone) => {
@@ -254,15 +257,16 @@ export class ProductionVoiceCalls {
             text: frame.text,
             final: frame.final,
           });
-        else if (frame.type === "condition")
+        else if (frame.type === "condition") {
+          microphoneGone = frame.microphone.startsWith(goneMicrophone);
           this.#options.onPhoneCondition?.(live.place.callId, {
             microphone: frame.microphone,
             words: frame.words,
           });
-        else if (frame.type === "settled") call.phoneSettled(frame.through);
+        } else if (frame.type === "settled") call.phoneSettled(frame.through);
         else if (frame.type === "stopped") call.phoneStopped(frame.reply, frame.playedMs);
         else if (frame.type === "played") call.phonePlayed(frame.reply, frame.playedMs);
-        else call.end("owner");
+        else call.end(microphoneGone ? "microphone" : "owner");
       },
       left: () => {
         if (live.line === null && !live.call) this.#over(live, "phone_gone");

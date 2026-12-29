@@ -51,7 +51,7 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
         do {
             try await sound.start()
         } catch {
-            throw VoiceCallProblem.microphoneFailed
+            throw error as? VoiceCallProblem ?? .microphoneFailed
         }
     }
 
