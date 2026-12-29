@@ -1794,6 +1794,49 @@ add.run("web_fetch", null, process.argv[2]);`,
     expect(calls).not.toMatch(/api-key|authorization/iu);
   });
 
+  it("disk-use says which folders, which part of the release packets and which Docker images take the disk, and never names a file inside a computer or a conversation", () => {
+    const directory = temporary();
+    const disk = path.join(directory, "disk");
+    const deployBase = path.join(disk, "deploy");
+    const stateRoot = path.join(disk, "himawari");
+    const computers = path.join(disk, "computers");
+    const fill = (file, kilobytes) => {
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, Buffer.alloc(kilobytes * 1024, 1));
+    };
+    fill(path.join(deployBase, "production/one-change-packet-01/materials/big"), 3072);
+    fill(path.join(deployBase, "production/two-change-packet-01/materials/big"), 2048);
+    fill(path.join(stateRoot, "workspace/thread-1/secret-dinner/big"), 2048);
+    fill(path.join(computers, "computers/secret-owner/big"), 2048);
+    const computersConfig = path.join(directory, "computers.json");
+    writeFileSync(computersConfig, JSON.stringify({ stateDirectory: computers }));
+    const docker = path.join(directory, "docker");
+    writeFileSync(
+      docker,
+      '#!/bin/bash\ncase "$1 $2" in "system df") echo "type=Images total=4 active=2 size=9GB reclaimable=5GB" ;; "image ls") echo "himawari/project:abc id=1 size=4GB created=2026" ;; *) exit 3 ;; esac\n',
+    );
+    chmodSync(docker, 0o755);
+    const { child } = run("disk-use", directory, {
+      HIMAWARI_OPS_DISK_USE_ROOT: disk,
+      HIMAWARI_OPS_DISK_USE_FLOOR: "1048576",
+      HIMAWARI_OPS_DEPLOY_BASE: deployBase,
+      HIMAWARI_OPS_STATE_ROOT: stateRoot,
+      HIMAWARI_OPS_COMPUTERS_CONFIG: computersConfig,
+      HIMAWARI_OPS_DOCKER: docker,
+    });
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toMatch(/OPS_DISK_USE_ROOT total_mb=\d+ used_mb=\d+ free_mb=\d+/);
+    expect(child.stdout).toMatch(/OPS_DISK_USE mb=5 folders=2 \S+\/deploy\/production\n/);
+    expect(child.stdout).toContain("OPS_DISK_USE_PACKETS mb=5 packets=2 materials");
+    expect(child.stdout).toMatch(/OPS_DISK_USE mb=2 folders=1 \S+\/workspace\/thread-1\n/);
+    expect(child.stdout).toMatch(/OPS_DISK_USE mb=2 folders=1 \S+\/computers\/computers\n/);
+    expect(child.stdout).not.toContain("secret");
+    expect(child.stdout).toContain("OPS_DISK_USE_DOCKER type=Images total=4 active=2 size=9GB");
+    expect(child.stdout).toContain("OPS_DISK_USE_IMAGE himawari/project:abc id=1 size=4GB");
+    expect(child.stdout).toContain("OPS_DISK_USE_VOLUME unavailable exit=3");
+    expect(child.stdout).toContain("OPS_DONE");
+  });
+
   it("db-size reports file size, the largest tables, payload bytes by purpose, day, trace event type and operation kind, without any conversation text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");

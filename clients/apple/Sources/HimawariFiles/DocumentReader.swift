@@ -63,7 +63,7 @@ public struct DocumentReader: FileReading {
         ]
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return .unreadable }
-        return .read(try PhotoReader.words(in: image))
+        return .read(try PhotoReader.wordsBlockingThisThread(in: image))
     }
 
     private func pages(_ data: Data, _ isStopped: () -> Bool) throws -> FileWords {
@@ -81,7 +81,7 @@ public struct DocumentReader: FileReading {
         guard let page else { return "" }
         if let words = page.string, words.contains(where: { !$0.isWhitespace }) { return words }
         guard let drawing = page.pageRef else { return "" }
-        return try drawn(drawing).map { try PhotoReader.words(in: $0) } ?? ""
+        return try drawn(drawing).map { try PhotoReader.wordsBlockingThisThread(in: $0) } ?? ""
     }
 
     private func drawn(_ page: CGPDFPage) -> CGImage? {

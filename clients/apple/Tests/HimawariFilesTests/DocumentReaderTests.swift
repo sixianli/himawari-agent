@@ -45,41 +45,41 @@ struct DocumentReaderTests {
         return file
     }
 
-    private func words(_ file: URL, isStopped: () -> Bool = { false }) throws -> String? {
-        guard case let .read(text) = try DocumentReader().words(in: file, isStopped: isStopped) else { return nil }
+    private func words(_ file: URL, isStopped: @escaping @Sendable () -> Bool = { false }) async throws -> String? {
+        guard case let .read(text) = try await PhoneFiles.aside({ try DocumentReader().words(in: file, isStopped: isStopped) }) else { return nil }
         return PhotoSearch.folded(text)
     }
 
     @Test("PDF 里的字读得出；扫描出来的 PDF 和图片，认图里的字")
-    func documents() throws {
-        #expect(try words(try pdf("typed.pdf") { write("解约须提前六十天", in: $0, height: 800) })?.contains("解约须提前六十天") == true)
+    func documents() async throws {
+        #expect(try await words(try pdf("typed.pdf") { write("解约须提前六十天", in: $0, height: 800) })?.contains("解约须提前六十天") == true)
         let scan = try picture("Boarding gate 42")
-        #expect(try words(try pdf("scan.pdf") { $0.draw(scan, in: CGRect(x: 0, y: 0, width: 1200, height: 800)) })?.contains("boardinggate42") == true)
+        #expect(try await words(try pdf("scan.pdf") { $0.draw(scan, in: CGRect(x: 0, y: 0, width: 1200, height: 800)) })?.contains("boardinggate42") == true)
         let file = place.appendingPathComponent("shot.png")
         let target = try #require(CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil))
         CGImageDestinationAddImage(target, scan, nil)
         #expect(CGImageDestinationFinalize(target))
-        #expect(try words(file)?.contains("boardinggate42") == true)
+        #expect(try await words(file)?.contains("boardinggate42") == true)
     }
 
     @Test("不是 UTF-8 的文字也读得出，网页只留字")
-    func encodings() throws {
+    func encodings() async throws {
         let japanese = place.appendingPathComponent("トーク.txt")
         try #require("[LINE] 田中さんとのトーク履歴です。明日は十時に駅前で会いましょう。".data(using: .shiftJIS)).write(to: japanese)
-        #expect(try words(japanese)?.contains("駅前") == true)
+        #expect(try await words(japanese)?.contains("駅前") == true)
         let page = place.appendingPathComponent("a.html")
         try Data("<p class=\"secret\">房租 98000</p>".utf8).write(to: page)
-        #expect(try words(page) == "房租98000")
+        #expect(try await words(page) == "房租98000")
     }
 
     @Test("[reverse] 坏掉的 PDF 说读不出；读到一半被叫停就不算读过；文件不在就报错")
-    func refusals() throws {
+    func refusals() async throws {
         let broken = place.appendingPathComponent("broken.pdf")
         try Data("not a pdf".utf8).write(to: broken)
-        #expect(try words(broken) == nil)
+        #expect(try await words(broken) == nil)
         let typed = try pdf("typed.pdf") { write("a", in: $0, height: 800) }
-        #expect(throws: CancellationError.self) { try words(typed, isStopped: { true }) }
-        #expect(throws: (any Error).self) { try words(place.appendingPathComponent("gone.txt")) }
+        await #expect(throws: CancellationError.self) { try await words(typed, isStopped: { true }) }
+        await #expect(throws: (any Error).self) { try await words(place.appendingPathComponent("gone.txt")) }
     }
 
     @Test("哪些能读字、哪些只能按名字找、哪些本来就没字，按系统的文件类型分")

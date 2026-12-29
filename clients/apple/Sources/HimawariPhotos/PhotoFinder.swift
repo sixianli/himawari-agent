@@ -46,7 +46,7 @@ public struct PhotoFinder: Sendable {
         var matches: [String: PhotoMatch] = [:]
         let database = try PhotoCatalog(creatingAt: catalog)
         if question.looksInside {
-            let names = question.scenes.isEmpty ? [] : try PhotoReader.sceneNames()
+            let names = question.scenes.isEmpty ? [] : try await PhotoReader.sceneNames()
             let scenes = PhotoSearch.scenes(question.scenes, in: names)
             if !scenes.unknown.isEmpty {
                 answer["unknownScenes"] = .strings(scenes.unknown)
