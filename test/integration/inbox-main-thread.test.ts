@@ -3108,7 +3108,10 @@ describe("outside events in the main conversation", () => {
     const { messageId } = await tell(f, second.runId, "现在能整理进 Notion 了");
     await f.finish(second.runId, "问了");
     await second.handled;
-    await chooseOption(f, messageId, setId, "dismiss");
+    await expect(chooseOption(f, messageId, setId, "dismiss")).rejects.toThrow();
+    expect(statusOf(f, item)).toBe("asked");
+    const no = await ownerSays(f, "no", "Notion 那件不要了");
+    await f.owed.run(owedCall("update", "call-no", { item, status: "dropped", owner_message: no }));
     expect(statusOf(f, item)).toBe("dropped");
     const back = await ownerSays(f, "back", "Notion 那件还是要");
     await f.owed.run(
