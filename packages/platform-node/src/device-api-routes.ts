@@ -7,6 +7,7 @@ import {
   type AgentThreadGatewayPort,
   ApplicationPortError,
   type AuditLedgerPort,
+  type CallPicture,
   type ChatAppConnectionStatus,
   type ChatAppField,
   DEVICE_ACTION_ID_PATTERN,
@@ -50,11 +51,13 @@ import {
   CHAT_IMAGE_DATA_URL_CHARACTERS,
   DATA_EXPORT_ID_PATTERN,
   HOME_LOCALES,
+  parseVoicePictureLabel,
   THREAD_GATEWAY_SCHEMA_VERSION,
   type ThreadExecutionEventsSubscription,
   type ThreadGatewayEvent,
   type ThreadGatewaySubscription,
   threadGatewayMessageSchema,
+  type VoicePictureLabel,
   type VoiceUsage,
 } from "@himawari-agent/gateway-contracts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -164,6 +167,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "threads/{threadId}/program", signed: true },
   { method: "POST", path: "threads/{threadId}/program/open", signed: true },
   { method: "GET", path: "threads/{threadId}/program/connection", signed: true },
+  { method: "POST", path: "voice/pictures", signed: true },
   { method: "POST", path: "payloads/text", signed: true },
   { method: "POST", path: "attachments", signed: true },
   { method: "POST", path: "files/begin", signed: true },
@@ -573,6 +577,7 @@ export interface DeviceApiRouteOptions {
   readonly voiceGates?: () => VoiceGates;
   readonly prefetch?: UtterancePrefetchPort;
   readonly speech?: SpeechSynthesisPort;
+  readonly showInVoiceCall?: ShowInVoiceCall;
   readonly voiceUsage?: (authentication: GatewayAuthenticationContext) => Promise<VoiceUsage>;
   readonly threadGateway: AgentThreadGatewayPort;
   readonly gateways: DeviceGateways;
@@ -877,6 +882,22 @@ const CHAT_FILE_NAME_BYTES = 255;
 const CHAT_FILE_CHUNK_ENVELOPE_BYTES = 512;
 const BASE64_GROUP_BYTES = 3;
 const BASE64_GROUP_CHARACTERS = 4;
+
+export type ShowInVoiceCall = (
+  from: {
+    readonly authentication: GatewayAuthenticationContext;
+    readonly deviceId: string;
+    readonly callId: string;
+  },
+  picture: CallPicture,
+) => boolean;
+
+const JPEG_START = Buffer.from([0xff, 0xd8, 0xff]);
+const JPEG_END = Buffer.from([0xff, 0xd9]);
+
+function isWholeJpeg(bytes: Buffer): boolean {
+  return bytes.subarray(0, 3).equals(JPEG_START) && bytes.subarray(-2).equals(JPEG_END);
+}
 
 const CHAT_IMAGE_PREFIX_CHARACTERS = "data:image/jpeg;base64,".length;
 
@@ -1648,6 +1669,33 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         const { authentication } = await authenticate(request);
         if (!options.voiceUsage) return options.sendJson(reply, 503, { code: "VOICE_UNAVAILABLE" });
         return options.sendJson(reply, 200, await options.voiceUsage(authentication));
+      });
+
+      device.post("/voice/pictures", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const { showInVoiceCall } = options;
+        if (!showInVoiceCall)
+          return options.sendJson(reply, 503, { code: "VOICE_SIGHT_UNAVAILABLE" });
+        let label: VoicePictureLabel;
+        try {
+          label = parseVoicePictureLabel(rawQuery(request));
+        } catch {
+          return options.rejectBody(400);
+        }
+        const bytes = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+        if (header(request, "content-type") !== "image/jpeg" || !isWholeJpeg(bytes))
+          return options.rejectBody(415);
+        const { callId, ...picture } = label;
+        const shown = showInVoiceCall(
+          {
+            authentication: authenticated.authentication,
+            deviceId: authenticated.device.id,
+            callId,
+          },
+          { ...picture, mimeType: "image/jpeg", bytes: new Uint8Array(bytes) },
+        );
+        if (!shown) return options.sendJson(reply, 409, { code: "VOICE_CALL_NOT_LIVE" });
+        return reply.code(204).send();
       });
 
       device.post("/speech", async (request, reply) => {
