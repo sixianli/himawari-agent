@@ -45,6 +45,7 @@ export function candidateFailure(run, failed) {
 export const holdLabel = "hold";
 export const nudgeMarker = "<!-- merge-queue-nudge -->";
 export const blockedMarker = (head) => `<!-- merge-queue-blocked:${head} -->`;
+export const neverRanMarker = (head) => `<!-- merge-queue-never-ran:${head} -->`;
 export const requiredContexts = [
   {
     name: requiredJobName,
@@ -434,7 +435,8 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         const named = runs.filter((run) => run.name === name && !drafts.has(runOf(run)));
         if (named.length === 0 && optional && !runs.some((run) => run.name === entryJob))
           return { name, state: "success", note: `no ${entryJob} run on this commit` };
-        if (named.length === 0) return { name, state: optional ? "pending" : "missing" };
+        if (named.length === 0)
+          return { name, state: optional ? "pending" : "missing", nothingYet: true };
         const decided = named.filter(
           (run) => run.status === "completed" && !["skipped", "cancelled"].includes(run.conclusion),
         );
@@ -469,6 +471,24 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
           ? { name: entry.name, state: "failure", url: hiding.html_url, hidden: true }
           : entry;
       });
+    },
+    async neverRan(sha, waiting) {
+      const unseen = waiting.filter((entry) => entry.nothingYet).map((entry) => entry.name);
+      if (unseen.length === 0) return [];
+      const { workflow_runs: started = [] } = await get(
+        `/actions/runs?head_sha=${sha}&event=pull_request&per_page=100`,
+      );
+      const underWay = new Set(
+        started
+          .filter((run) => run.head_sha === sha && run.status !== "completed")
+          .map((run) => run.path),
+      );
+      return requiredContexts
+        .filter(
+          ({ name, workflow }) =>
+            unseen.includes(name) && !underWay.has(`.github/workflows/${workflow}`),
+        )
+        .map(({ name }) => name);
     },
     async listOpenPulls() {
       const pulls = [];
@@ -564,6 +584,15 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
           state: entry.state,
         })),
       };
+    },
+    async updateBranch(number, head) {
+      const { status, data } = await send(
+        "PUT",
+        `/pulls/${number}/update-branch`,
+        { expected_head_sha: head },
+        { allow: [403, 422] },
+      );
+      return { updated: status === 202, message: data?.message ?? "" };
     },
     cancel: (runId) => send("POST", `/actions/runs/${runId}/cancel`, undefined, { allow: [409] }),
     async merge(number, sha) {
@@ -886,6 +915,26 @@ export async function processQueue({
     return mergeCandidate(state.candidate, ci, main);
   };
 
+  const startOverWhatNeverRan = async (pr, waiting) => {
+    const { number } = pr;
+    const head = pr.head.sha;
+    if (!(now() - Date.parse(pr.updated_at) > runGraceMs)) return;
+    if (await github.hasComment(number, neverRanMarker(head))) return;
+    const names = (await github.neverRan(head, waiting)).map((name) => `\`${name}\``);
+    if (names.length === 0) return;
+    const [before] = repo.parents(head);
+    const triedBefore = before && (await github.hasComment(number, neverRanMarker(before)));
+    const { updated, message } = triedBefore
+      ? { updated: false, message: "上一个提交已经补过一次，还是没有跑" }
+      : await github.updateBranch(number, head);
+    log(`MQ_NEVER_RAN #${number} ${names.join(",")} updated=${updated} ${message}`);
+    const missing = `合并队列在等 ${names.join("、")}，可是最新提交 ${head} 上它们没有真正跑过，也没有正在跑的。常见原因是标成准备合并和推送挨得太近，GitHub 把这次推送当草稿处理，整轮都跳过了。`;
+    const outcome = updated
+      ? "队列已经把最新 main 合进这个分支，换了一个提交让检查重新开始，不用做什么，过了会自动排队。要接着改这个分支，先把它拉下来。"
+      : `队列没能自己补跑（${message.slice(0, 200)}），它会一直等下去，要有人处理：把最新 main 合进来再推一次；main 已经是最新的，就先转回草稿、再标成准备合并。`;
+    await github.comment(number, `${neverRanMarker(head)}\n${missing}${outcome}`);
+  };
+
   const readiness = async (number, main) => {
     const pr = await github.pull(number);
     const problem = livePrProblem(pr, github.repository);
@@ -907,6 +956,7 @@ export async function processQueue({
           `${blockedMarker(head)}\n合并队列在等这个提交上的 ${failing.map((entry) => `\`${entry.name}\`（${entry.url}）`).join("、")}，但它们的结果是失败，队列在它们变成功之前不会往下走。\`apple/iphone\` 因为 Mac 机器容量不够、排队超时被取消的，系统会自动重跑，不用处理；测试真的失败，请修好后重新推送；\`eval-integrity\` 红了先看 PR 里评测保护那条评论：说评测改松了就照理由改，说要 Andy 同意就把链接发给协调者。这条提示每个提交只发一次。`,
         );
       }
+      await startOverWhatNeverRan(pr, waiting);
       return { skip: true };
     }
     return { ready: { number, head }, solo: touchesGateFiles(changed).length > 0 };

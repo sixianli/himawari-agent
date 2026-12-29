@@ -9,6 +9,7 @@ const PAUSED = new Set(["runtime.suspended", "runtime.handover_paused"]);
 const PLAN_REFUSES = new Set([401, 402, 403, 429]);
 const LONGEST = { said: 900, answer: 1800, arguments: 260, result: 260 };
 const MOST_CHARACTERS = 240_000;
+const TRIAL_THREAD = /^thread:(?:trial|trial-bench):/u;
 const JOB_THREAD = /^thread:(?:subthread|trial|trial-bench):/u;
 const QUOTA_WITHIN_MS = 15_000;
 const ANSWER_WITHIN_MS = 300_000;
@@ -36,6 +37,7 @@ const RULES = `你在替一个个人助手（Himawari）的开发团队看昨天
 怎么看：
 - 先弄清用户那句话要什么，再看最后得到了没有、花了多久、费了几句话。连着看前后几轮：用户又说一遍、换个说法再问、说“还是不行”“没有啊”，都说明上一轮没办好，问题记在没办好的那一轮。
 - “说做了”要和步骤对得上。步骤里没有这个动作，或动作失败了，却说做好了，就是问题。被截短或写着“扣留”的内容你看不到，不能凭看不到就说没做。
+- 说“还在办”“弄好了告诉你”，先看这一轮标题：写着结束时还有别的轮在跑，就可能真在办，不算 said_not_done；没写有别的轮在跑，又没有别的动作在等，才算。
 - 只记有凭据的。每条都要抄一句记录里的原话当凭据，一字不改。
 - “按钮”是回答下面给用户点的，“系统提示”是程序自己写进聊天的，都逐个看：没有它行不行，看得懂、分得清吗，能不能少点一次。答不上来的记成 extra，用户没抱怨也记。
 - 除了 extra，用户没有不舒服、只是你自己觉得可以更好的，不记。正常的一轮不记。一天里一条都没有也很正常，那就交空清单。
@@ -102,7 +104,17 @@ function pausesIn(run) {
   });
 }
 
-export function roundText(run, name) {
+export function stillRunningAt(run, others) {
+  return others.filter(
+    (other) =>
+      other.id !== run.id &&
+      !TRIAL_THREAD.test(other.threadId ?? "") &&
+      other.createdAt < run.updatedAt &&
+      other.updatedAt > run.updatedAt,
+  );
+}
+
+export function roundText(run, name, alongside = "") {
   const { calls, results } = callsIn(run);
   const lines = [];
   for (const message of run.messages ?? []) {
@@ -135,7 +147,7 @@ export function roundText(run, name) {
   lines.sort((one, other) => String(one.at).localeCompare(String(other.at)));
   const from = [...new Set((run.inbox ?? []).map(({ sourceKind }) => sourceKind))].join("、");
   return [
-    `## ${name} ${clock(run.createdAt)} 起，共 ${seconds(run.createdAt, run.updatedAt)} 秒，${run.status}${from ? `，来自 ${from}` : ""}`,
+    `## ${name} ${clock(run.createdAt)} 起，共 ${seconds(run.createdAt, run.updatedAt)} 秒，${run.status}${from ? `，来自 ${from}` : ""}${alongside}`,
     ...lines.map(({ at, line }) => `[${clock(at).slice(6)}] ${line}`),
   ].join("\n");
 }
@@ -146,6 +158,12 @@ export function dayOf(traces, mostCharacters = MOST_CHARACTERS) {
   const runs = [...seen.values()].sort((one, other) =>
     one.createdAt.localeCompare(other.createdAt),
   );
+  const alongside = (run) => {
+    const still = stillRunningAt(run, runs);
+    return still.length === 0
+      ? ""
+      : `，这一轮结束时还有 ${still.length} 轮在跑（${still.map(({ createdAt }) => `${clock(createdAt).slice(6)} 开始`).join("、")}）`;
+  };
   const rounds = [];
   let quiet = 0;
   let jobs = 0;
@@ -155,7 +173,7 @@ export function dayOf(traces, mostCharacters = MOST_CHARACTERS) {
       continue;
     }
     const name = `R${rounds.length + 1}`;
-    const text = roundText(run, name);
+    const text = roundText(run, name, alongside(run));
     if (text === null) quiet += 1;
     else rounds.push({ name, id: run.id, text });
   }

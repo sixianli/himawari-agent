@@ -159,6 +159,24 @@ class ReleaseCleanupTest(CleanupCase):
         self.assertTrue(self.unrelated.exists() and self.unrelated_lib.exists())
         self.assertGreater(result['freedBytes'], 10 * MEBIBYTE)
 
+    def test_operations_of_releases_that_are_gone_are_removed_but_never_the_ones_that_can_serve_or_are_in_use(self):
+        old = self.first['operations'].parent
+        gone = [old / ('c%d-20261001' % number) for number in range(3)]
+        for path in gone:
+            self.tree.file(path / 'materials/source-build-inputs.json')
+            os.utime(path, (1, 1))
+        self.tree.record('started by ' + str(gone[2]) + '/pair-supervisor.mjs')
+        self.run_cleanup(keepOperations=0, references=['node ' + str(gone[1]) + '/pair-supervisor.mjs'])
+        self.assertEqual([path.exists() for path in gone], [False, True, True])
+        self.assertTrue(self.serving['operations'].exists())
+        self.assertTrue(self.previous['operations'].exists())
+
+    def test_the_newest_operations_stay(self):
+        old = self.tree.file(self.first['operations'].parent / 'c1-20261001/pair-supervisor.mjs').parent
+        os.utime(old, (1, 1))
+        self.run_cleanup(keepOperations=99)
+        self.assertTrue(old.exists())
+
     def test_failed_attempt_evidence_moves_aside_for_the_retry_and_keeps_only_small_files(self):
         self.run_cleanup()
         self.assertFalse(self.failed['evidence'].exists())
