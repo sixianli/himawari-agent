@@ -2133,7 +2133,8 @@
     "52537580431",
     "52539888038",
     "52552881017",
-    "52558212364"
+    "52558212364",
+    "52560384213"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -2541,8 +2542,8 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
         ],
-        "state": "running",
-        "run": "52560384213",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
