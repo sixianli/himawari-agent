@@ -855,6 +855,33 @@ export const OWNER_TELL_FIRST = fixedPrompt({
   text: "这一步还没有执行，也还没有去问用户。它会让你停下来等用户，可能要等几小时；而你上次对用户说话以后，又有步骤做完了，结果用户还不知道。现在先用 user_tell 告诉用户已经有的结果，成的、没成的都说，再说接下来要用户做什么；然后在同一次回复里，用同样的参数重新发起这一步。子线程里没有 user_tell，改用 main_thread_notify 告诉主对话。前面的步骤里确实没有用户想知道的，就直接重新发起这一步。",
 });
 
+export const REPLY_SKIP = fixedPrompt({
+  id: "tools.reply-skip",
+  purpose: "reply_skip 工具的描述：这一轮没有要对用户说的话时，给程序的明确信号",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "没有要对用户说的话时调用，这一轮就此结束，用户什么也不会看到或听到。用在：你已经答过了，后来送到的结果没有改变答案；系统让你接着办，而你已经没有要补的；语音通话里用户只是叫你别说话，或者那句话已经被答好了。只调用它，同一次回复里一个字也不写。用户刚问的事还没答，不能用。",
+});
+
+export const REPLY_SKIP_DONE = fixedPrompt({
+  id: "tools.result.reply-skip.done",
+  purpose: "reply_skip 的结果：这一轮结束，没有给用户显示新的话",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "好，没有给用户显示新的话。",
+});
+
+export const REPLY_SKIP_OWNER_WAITS = fixedPrompt({
+  id: "tools.policy-blocked.reply-skip-owner-waits",
+  purpose: "用户问的事还没答就调用 reply_skip 时的结果：先把回答写出来",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "没有跳过：用户还在等这件事的回答，和这次调用写在一起的话也没有显示给用户。现在把给用户的回答写出来。",
+});
+
 export const TOOL_RESULT_TRUNCATED_NOTE = templatePrompt({
   id: "runtime.tool-result-truncated.note",
   purpose:

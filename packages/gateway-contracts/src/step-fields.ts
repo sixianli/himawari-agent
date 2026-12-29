@@ -55,6 +55,7 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = {
   value: words("值", "Value", "値"),
   values: words("值", "Values", "値"),
   answer: words("回答", "Answer", "回答"),
+  answer_done: words("回答写完了", "Answer is finished", "回答は書き終わった"),
   query: words("搜的内容", "Search", "検索内容"),
   pattern: words("找的内容", "Pattern", "探す内容"),
   oldText: words("改之前", "Before", "変更前"),

@@ -40,8 +40,6 @@ export const RUN_PROOF_QUESTION = fixedPrompt({
   ].join("\n"),
 });
 
-export const RUN_GO_ON_NOTHING_TO_ADD = "没有要补的";
-
 export const RUN_GO_ON = templatePrompt({
   id: "run-ending.go-on",
   purpose:
@@ -53,7 +51,7 @@ export const RUN_GO_ON = templatePrompt({
     text("这件事现在还不算停下。"),
     slot("gap"),
     text(
-      `现在就接着办，写的话会接在刚才的回答后面：第一句说你接下来换成怎么做，前面说过的不重复。要花钱、对外发送、删改外面的东西，照样先问用户；用户没要的不多做，也不把用户要的换成更省事的。\n如果刚才的回答里有话说错了或者办不到，只写一两句说清。如果其实已经办完了，或者真的只能等用户，就不调用工具，只回复“${RUN_GO_ON_NOTHING_TO_ADD}”，用户不会看到这句。`,
+      `现在就接着办，写的话会接在刚才的回答后面：第一句说你接下来换成怎么做，前面说过的不重复。要花钱、对外发送、删改外面的东西，照样先问用户；用户没要的不多做，也不把用户要的换成更省事的。\n如果刚才的回答里有话说错了或者办不到，只写一两句说清。如果其实已经办完了，或者真的只能等用户，就只调用 reply_skip，一个字也不写。`,
     ),
   ],
 });

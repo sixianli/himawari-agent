@@ -3066,6 +3066,10 @@ export async function startTenantRuntime(
         tellOwner,
         quietRun: (runId) => inboxRuns.quiet(runId),
         talkOnlyRun: (runId) => inboxRuns.talkOnly(runId),
+        mayStaySilent: async (runId) =>
+          inboxRuns.get(runId)
+            ? inboxRuns.mayStaySilent(runId)
+            : (await runSources.read(runId as never))?.viaCall === true,
         reviews: { schedule: reviews, missed: missedRecords },
         owed,
         recovery,
