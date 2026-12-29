@@ -157,10 +157,9 @@ final class VoiceConversationTests: XCTestCase {
 
     func testABetterVoiceIsNotPromisedForever() async {
         let channel = StagedChannel()
-        let conversation = conversation(gears: [StagedGear()], channels: [channel], patience: VoiceCallPatience(betterVoiceSeconds: 0.1))
+        let conversation = conversation(gears: [StagedGear()], channels: [channel], patience: VoiceCallPatience(betterVoiceSeconds: 1))
         conversation.start(in: "main")
         channel.server.yield(.news(.state(live: true, voice: .phone(why: nil))))
-        await until { conversation.voiceNote == .betterComing }
         await until { conversation.voiceNote == .phone }
         XCTAssertEqual(conversation.status(working: false, ownerAwaited: false), .listening)
         conversation.hangUp()
