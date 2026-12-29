@@ -29,6 +29,7 @@
   --color-muted: rgba(86, 91, 80, 1);
   --color-on-bubble-owner: rgba(37, 41, 33, 1);
   --color-on-text: rgba(252, 252, 251, 1);
+  --color-option-line: rgba(188, 192, 183, 1);
   --color-scrim: rgba(0, 0, 0, 0.28);
   --color-separator: rgba(37, 41, 33, 0.09);
   --color-speak: rgba(37, 41, 33, 1);
@@ -288,6 +289,7 @@
     --color-muted: rgba(180, 180, 174, 1);
     --color-on-bubble-owner: rgba(228, 228, 225, 1);
     --color-on-text: rgba(30, 30, 30, 1);
+    --color-option-line: rgba(90, 90, 86, 1);
     --color-scrim: rgba(0, 0, 0, 0.5);
     --color-separator: rgba(228, 228, 225, 0.1);
     --color-speak: rgba(12, 12, 12, 1);

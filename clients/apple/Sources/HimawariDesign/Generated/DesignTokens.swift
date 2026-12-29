@@ -32,6 +32,7 @@ public enum DesignTokens {
         public static let muted = PaletteToken(light: RGBA(red: 86 / 255, green: 91 / 255, blue: 80 / 255, alpha: 1), dark: RGBA(red: 180 / 255, green: 180 / 255, blue: 174 / 255, alpha: 1))
         public static let onBubbleOwner = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 1), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 1))
         public static let onText = PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 30 / 255, green: 30 / 255, blue: 30 / 255, alpha: 1))
+        public static let optionLine = PaletteToken(light: RGBA(red: 188 / 255, green: 192 / 255, blue: 183 / 255, alpha: 1), dark: RGBA(red: 90 / 255, green: 90 / 255, blue: 86 / 255, alpha: 1))
         public static let scrim = PaletteToken(light: RGBA(red: 0 / 255, green: 0 / 255, blue: 0 / 255, alpha: 0.28), dark: RGBA(red: 0 / 255, green: 0 / 255, blue: 0 / 255, alpha: 0.5))
         public static let separator = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.09), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 0.1))
         public static let speak = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 1), dark: RGBA(red: 12 / 255, green: 12 / 255, blue: 12 / 255, alpha: 1))
@@ -574,11 +575,14 @@ public enum DesignTokens {
         public static let afterMessage: CGFloat = 14
         public static let chosenCaptionGap: CGFloat = 4
         public static let chosenCaptionInset: CGFloat = 8
+        public static let dash: CGFloat = 2.5
         public static let gap: CGFloat = 8
-        public static let glassEdge: CGFloat = 7
         public static let height: CGFloat = 44
         public static let icon: CGFloat = 16
         public static let iconGap: CGFloat = 8
+        public static let labelInsetX: CGFloat = 15
+        public static let labelInsetY: CGFloat = 8
+        public static let lineWidth: CGFloat = 1.2
         public static let paddingVertical: CGFloat = 10
         public static let paddingHorizontal: CGFloat = 16
         public static let radius: CGFloat = 22

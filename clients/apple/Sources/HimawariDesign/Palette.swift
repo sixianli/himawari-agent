@@ -219,6 +219,7 @@ extension Color {
     public static var hmGlass: Color { DesignTokens.Colors.glass.color }
     public static var hmGlassLine: Color { DesignTokens.Colors.glassLine.color }
     public static var hmLink: Color { DesignTokens.Colors.link.color }
+    public static var hmOptionLine: Color { DesignTokens.Colors.optionLine.color }
     public static var hmReplyBar: Color { DesignTokens.Colors.replyBar.color }
 }
 
