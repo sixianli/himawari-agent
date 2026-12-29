@@ -1395,6 +1395,9 @@ struct ChatRowView: View, Equatable {
                 if !message.owedNotices.isEmpty {
                     OwedNoticeLine(notices: message.owedNotices)
                 }
+                if !message.waitNotices.isEmpty {
+                    WaitNoticeLine(notices: message.waitNotices)
+                }
                 ForEach(message.soulNotices) { notice in
                     SoulNoticeCard(notice: notice)
                         .frame(maxWidth: model.herWidth, alignment: .leading)

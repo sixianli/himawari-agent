@@ -512,6 +512,12 @@ export const messageOwedNoticeV3Schema = object({
 });
 export type MessageOwedNoticeV3 = InferSchema<typeof messageOwedNoticeV3Schema>;
 
+export const messageWaitNoticeV3Schema = object({
+  itemId: machineString,
+  tool: codePointString(128),
+});
+export type MessageWaitNoticeV3 = InferSchema<typeof messageWaitNoticeV3Schema>;
+
 const soulLine = codePointString(100_000, { allowLineBreaks: true });
 export const messageSoulNoticeV3Schema = object({
   version: integer(1),
@@ -552,6 +558,7 @@ export const threadMessageSummaryV3Schema = object({
   fromChatApp: nullable(boundedString(64)),
   sentToChatApp: nullable(boundedString(64)),
   owedNotices: array(messageOwedNoticeV3Schema),
+  waitNotices: array(messageWaitNoticeV3Schema),
 });
 
 const displayText: Schema<string> = {

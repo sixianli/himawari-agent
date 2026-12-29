@@ -28,4 +28,18 @@ struct OwedNoticeTests {
         #expect(line.components(separatedBy: "打电话").count == 2)
         #expect(line.contains("自己的邮箱"))
     }
+
+    @Test func aReplyCarriesTheToolItWaitsForAndAnOrdinaryOneDoesNot() throws {
+        let json = #"{"messageId":"m1","sequence":2,"role":"agent","contentRef":"text:m1","status":"committed","runId":"run-1","committedAt":"2026-12-22T01:00:00Z","waitNotices":[{"itemId":"r-0123456789","tool":"联网搜索"}]}"#
+        #expect(try JSONDecoder().decode(ThreadMessage.self, from: Data(json.utf8)).waitNotices == [WaitNotice(itemId: "r-0123456789", tool: "联网搜索")])
+        #expect(try message(nil).waitNotices.isEmpty)
+    }
+
+    @Test func theWaitLineNamesEachToolOnce() {
+        let line = WaitNoticeLine.summary([
+            WaitNotice(itemId: "a", tool: "联网搜索"),
+            WaitNotice(itemId: "b", tool: "联网搜索"),
+        ])
+        #expect(line.components(separatedBy: "联网搜索").count == 2)
+    }
 }

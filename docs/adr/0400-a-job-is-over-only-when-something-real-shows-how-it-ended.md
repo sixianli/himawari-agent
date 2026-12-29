@@ -115,7 +115,7 @@ flowchart LR
 | 3 | Pi 自带“停下前”的口子，能加一条说明并要求接着做，不用自己写循环 | Pi 1.5.0 的 `docs/extensions.md` 第 665 行：“agent_before_settle is the final actionable boundary: it can append session entries and request one continuation” |
 | 4 | 差本事的事已经有人管，一时出错的没人管 | [ADR 0377](0377-what-himawari-cannot-do-yet-is-owed-and-asked-again-once-it-can.md) 决定 1，不记的里有：“一时断线或出错（本事是有的，接着试）” |
 | 5 | 它自己的电脑里有浏览器，能打开自己做的网页和小游戏 | `packages/runtime-sandbox/computer-image/Dockerfile` 第 1 行，底子是 Playwright 的镜像 |
-| 6 | 小模型看得出来 | 用 Jev（专做选择题的小模型）重看 327 句有回答的：没验就交的 9 次全认出，没试就停的 7 次认出 6 次。每次约 0.14 秒、0.00008 美元。只给了文字，没给步骤 |
+| 6 | 已做 | `test/integration/tool-recovery.test.ts`「挂上以后程序自己再试那一步，越隔越久；好了带着原话叫醒主对话，再试的时候不问模型」「挂上的那条回答下面写着在等什么，好了就不写了，并叫手机重新读」；`test/integration/inbox-main-thread.test.ts`「what waits for a broken tool is on the same page」；手机：`clients/apple/App/UITests/SettingsPagesTests.swift` 的 `testWhatWaitsForAToolIsOnTheOwedPageUntilItIsDropped` | — |
 | 7 | 它也会看错 | 第一版标出 53 次，逐条读过，约 12 次是误报，多数是你在问它自己的事 |
 | 8 | 试跑时发信、花钱、改外部不真做 | [ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md) 决定 8：“一律不真做，只记下打算做什么”。代码写好了，还没合并 |
 
