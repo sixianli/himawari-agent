@@ -42,6 +42,7 @@ import {
   parseProposal,
   RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
 } from "./production-proposals.js";
+import { isProjectMessage } from "./production-subthreads.js";
 
 type Admission = Parameters<ThreadCommandService["admitOwnerMessage"]>[0];
 type OwnerId = Admission["ownerId"];
@@ -71,6 +72,7 @@ const WRITE_ATTEMPTS = 3;
 const ADMIT_ATTEMPTS = 3;
 const SET_PREFIX = "message-options:set:";
 const RUN_PREFIX = "message-options:run:";
+const MESSAGE_PREFIX = "message-options:message:";
 const CHOICE_PREFIX = "message-options:choice:";
 const GRANT_PREFIX = "message-options:grant:";
 const GRANT_USE_PREFIX = "message-options:grant-use:";
@@ -170,6 +172,8 @@ interface StoredSet {
   readonly createdAt: string;
   readonly items: readonly StoredItem[];
   readonly decline?: string;
+  readonly plain?: true;
+  readonly alsoIn?: string;
 }
 
 interface StoredChoice {
@@ -333,6 +337,42 @@ export class ProductionMessageOptions {
     };
   }
 
+  async offerUnder(input: {
+    readonly messageId?: string;
+    readonly runId: string;
+    readonly threadId: string;
+    readonly alsoIn?: string;
+    readonly labels: readonly string[];
+  }): Promise<void> {
+    const { messageId, runId, threadId, alsoIn, labels } = input;
+    const setId = `set:${digest([messageId ?? runId, labels], 24)}`;
+    const value: StoredSet = {
+      setId,
+      threadId,
+      runId,
+      createdAt: this.#options.clock.now(),
+      items: labels.map((label, index) => ({
+        optionId: `o${index + 1}`,
+        label: clip(label, LABEL_LIMIT),
+        reason: null,
+        action: null,
+      })),
+      plain: true,
+      ...(alsoIn === undefined ? {} : { alsoIn }),
+    };
+    await this.#writeOnce(`${SET_PREFIX}${setId}`, value as unknown as JsonObject);
+    await this.#put(
+      messageId === undefined ? `${RUN_PREFIX}${runId}` : `${MESSAGE_PREFIX}${messageId}`,
+      { setId },
+      "message_options.run",
+    );
+  }
+
+  async labelsOfRun(runId: string): Promise<readonly string[]> {
+    const set = await this.#pointed(`${RUN_PREFIX}${runId}`);
+    return set?.plain ? set.items.map(({ label }) => label) : [];
+  }
+
   async offerLaunch(
     invocation: RuntimeToolInvocation,
     launch: MessageOptionLaunch,
@@ -445,8 +485,19 @@ export class ProductionMessageOptions {
     if (input.ownerId !== this.#options.ownerId || input.agentId !== this.#options.agentId)
       return decorations;
     const lastByRun = new Map<string, ProductThreadMessage>();
-    for (const message of input.messages)
-      if (message.role === "agent" && message.runId) lastByRun.set(message.runId, message);
+    for (const message of input.messages) {
+      if (message.role !== "agent") continue;
+      if (!isProjectMessage(message.id)) {
+        if (message.runId) lastByRun.set(message.runId, message);
+        continue;
+      }
+      const set = await this.#pointed(`${MESSAGE_PREFIX}${message.id}`);
+      if (set && [set.threadId, set.alsoIn].includes(input.threadId))
+        decorations.set(message.id, {
+          options: await this.#view(set, message),
+          chosenFrom: null,
+        });
+    }
     for (const [runId, message] of lastByRun) {
       const set = await this.#setForRun(runId);
       if (!set || set.threadId !== input.threadId) continue;
@@ -477,11 +528,11 @@ export class ProductionMessageOptions {
     if (ownerId !== this.#options.ownerId || agentId !== this.#options.agentId)
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "OPTION_SCOPE_MISMATCH");
     const set = await this.#set(input.setId);
-    if (!set || set.threadId !== threadId) notFound("OPTION_SET_NOT_FOUND");
+    if (!set || ![set.threadId, set.alsoIn].includes(threadId)) notFound("OPTION_SET_NOT_FOUND");
     const [message] = await this.#options.threads.readCommittedMessagesByIds({
       ownerId,
       agentId,
-      threadId,
+      threadId: set.threadId as ThreadId,
       messageIds: [input.messageId as MessageId],
     });
     if (!message || message.role !== "agent" || message.runId !== set.runId)
@@ -656,16 +707,20 @@ export class ProductionMessageOptions {
       setId: set.setId,
       items: [
         ...items,
-        {
-          optionId: MESSAGE_OPTION_DISMISS_ID,
-          label: declineLabel(set),
-          reason: null,
-          action: null,
-          ownerPresence: false,
-          launch: null,
-          chatDeletion: null,
-          state: "open" as const,
-        },
+        ...(set.plain
+          ? []
+          : [
+              {
+                optionId: MESSAGE_OPTION_DISMISS_ID,
+                label: declineLabel(set),
+                reason: null,
+                action: null,
+                ownerPresence: false,
+                launch: null,
+                chatDeletion: null,
+                state: "open" as const,
+              },
+            ]),
       ],
     };
   }
@@ -699,8 +754,12 @@ export class ProductionMessageOptions {
     return all("open");
   }
 
-  async #setForRun(runId: string): Promise<StoredSet | undefined> {
-    const pointer = await this.#read(`${RUN_PREFIX}${runId}`);
+  #setForRun(runId: string): Promise<StoredSet | undefined> {
+    return this.#pointed(`${RUN_PREFIX}${runId}`);
+  }
+
+  async #pointed(key: string): Promise<StoredSet | undefined> {
+    const pointer = await this.#read(key);
     const setId = pointer?.value["setId"];
     return typeof setId === "string" ? this.#set(setId) : undefined;
   }

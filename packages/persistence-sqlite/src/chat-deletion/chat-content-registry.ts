@@ -78,7 +78,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   run_message_folds: follows("thread_messages"),
   message_urgency: follows("thread_messages"),
   ...all(
-    "run_retries run_carried_words chat_app_messages owed_requests tool_recovery_waits thread_message_speech owner_word_receipts project_words",
+    "run_retries run_carried_words chat_app_messages owed_requests tool_recovery_waits thread_message_speech owner_word_receipts project_words project_sayings",
     follows("thread_messages"),
   ),
   thread_search_projection: follows("thread_messages"),

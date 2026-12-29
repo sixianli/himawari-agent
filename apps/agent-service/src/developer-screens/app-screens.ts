@@ -64,6 +64,7 @@ export const APP_SCREEN_NAMES: Readonly<Record<string, string>> = Object.freeze(
   "tasks-now": "任务",
   projects: "项目",
   project: "一个项目",
+  "project-line": "项目里的一件",
   vault: "密码",
   permission: "权限",
   "done-actions": "做过的事",

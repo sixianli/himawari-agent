@@ -32,6 +32,7 @@ export interface ProjectLineFilesOptions {
   readonly now: () => string;
   readonly retryMs?: number;
   readonly unreachableMs?: number;
+  readonly root?: "work" | "files";
 }
 
 type Line = Pick<ProjectLineRecord, "projectId" | "threadId"> &
@@ -49,12 +50,13 @@ const TOO_LARGE_EXIT = 45;
 
 const COMMANDS = String.raw`
 set -eu
-command="$1"; target="$HOME/work/$2"
+root="$HOME/$1"; shift
+command="$1"; target="$root/$2"
 case "$command" in
   start) mkdir -p "$(dirname "$target")"; cat > "$target" ;;
   more) truncate -s "$3" -- "$target"; cat >> "$target" ;;
   finish)
-    if [ -e "$target" ]; then mv -f -- "$target" "$HOME/work/$3"; else [ -e "$HOME/work/$3" ]; fi
+    if [ -e "$target" ]; then mv -f -- "$target" "$root/$3"; else [ -e "$root/$3" ]; fi
     ;;
   take)
     if [ -L "$target" ] || [ ! -f "$target" ]; then exit ${NOT_FOUND_EXIT}; fi
@@ -168,13 +170,13 @@ export class ProjectLineFiles {
       readonly signal?: AbortSignal | undefined;
     },
   ) {
-    const { computers, ownerId, now, retryMs, unreachableMs } = this.#options;
+    const { computers, ownerId, now, retryMs, unreachableMs, root = "work" } = this.#options;
     const result = await reachComputer(
       () =>
         computers.exec({
           ownerId,
           project: { project: line.projectId, line: computerOf(line) },
-          argv: ["bash", "-c", COMMANDS, "himawari-files", ...argv],
+          argv: ["bash", "-c", COMMANDS, "himawari-files", root, ...argv],
           ...(options.stdin ? { stdin: options.stdin } : {}),
           allowedDomains: [ANY_PUBLIC_SITE],
           deadlineAt: new Date(Date.parse(now()) + CALL_MS).toISOString(),

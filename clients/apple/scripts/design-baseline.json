@@ -298,5 +298,11 @@
     "code": "page-skeleton",
     "count": 1,
     "why": "它是聊天里的项目卡片，不是总页下面的页面，和聊天里别的卡片用同一个外框"
+  },
+  {
+    "file": "Sources/HimawariManage/Projects/ProjectChatCard.swift",
+    "code": "drill-in-button",
+    "count": 1,
+    "why": "它是聊天里的一整张小卡，点了从主对话打开项目那一页；主对话不在总页的跳转路径里，用不了 NavigationLink(value:)，卡上自己画了箭头"
   }
 ]

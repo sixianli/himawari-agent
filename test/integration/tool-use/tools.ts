@@ -501,6 +501,7 @@ export async function openToolUseWorld(input: {
         },
       }),
       productionMailAttachmentFiles({
+        trialFile: async () => null,
         ...scope,
         artifacts: repository.threadArtifacts(),
         payloads,

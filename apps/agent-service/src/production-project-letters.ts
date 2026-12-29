@@ -58,6 +58,15 @@ export function relatedPieces(one: LetterPiece, other: LetterPiece): boolean {
   );
 }
 
+export interface ShownLetter {
+  readonly from: string;
+  readonly to: string;
+  readonly about: string;
+  readonly text: string;
+  readonly at: string;
+  readonly unanswered?: true;
+}
+
 export class ProjectLetters {
   readonly #options: ProjectLettersOptions;
 
@@ -161,8 +170,13 @@ export class ProjectLetters {
     projectId: string,
     titleOf: (threadId: string) => string,
     limit: number,
-  ): Promise<readonly object[]> {
-    return (await this.#all(projectId)).slice(-limit).map(({ fromThreadId, letter, ...one }) => ({
+    threadId?: string,
+  ): Promise<readonly ShownLetter[]> {
+    const letters = (await this.#all(projectId)).filter(
+      (one) =>
+        threadId === undefined || one.fromThreadId === threadId || one.toThreadId === threadId,
+    );
+    return letters.slice(-limit).map(({ fromThreadId, letter, ...one }) => ({
       from: titleOf(fromThreadId),
       to: one.toThreadId === null ? COORDINATOR : titleOf(one.toThreadId),
       about: letter.about,

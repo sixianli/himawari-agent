@@ -272,6 +272,60 @@ const SHOWN_IN_CHAT_SQL = `(
   )
 )`;
 
+const isMakerSql = (threadId: string) => `EXISTS (
+  SELECT 1 FROM project_lines made JOIN projects project ON project.id = made.project_id
+  JOIN project_coordinators led ON led.project_id = made.project_id
+  WHERE made.thread_id = ${threadId} AND made.checks_thread_id IS NULL AND project.kind = 'project'
+)`;
+
+const spokenToOwnerSql = (threadId: string, runId: string) => `(
+  NOT EXISTS (SELECT 1 FROM project_coordinators led WHERE led.thread_id = ${threadId})
+  OR NOT EXISTS (
+    SELECT 1 FROM runs own
+    JOIN triggers t ON t.id = own.trigger_id
+    JOIN thread_messages woke ON woke.id = t.source_id AND woke.run_id = own.id
+    WHERE own.id = ${runId} AND woke.role <> 'owner'
+  )
+  OR EXISTS (
+    SELECT 1 FROM inbox_events heard JOIN project_words words ON words.id = heard.source_ref
+    WHERE heard.run_id = ${runId}
+  )
+)`;
+
+const TALK_ONLY_SQL = `AND (
+  role = 'owner'
+  OR (${isMakerSql("thread_messages.thread_id")} AND content_ref LIKE 'project-said:%')
+  OR (
+    NOT ${isMakerSql("thread_messages.thread_id")}
+    AND (
+      NOT EXISTS (
+        SELECT 1 FROM project_coordinators led WHERE led.thread_id = thread_messages.thread_id
+      )
+      OR (role = 'agent' AND ${spokenToOwnerSql("thread_messages.thread_id", "thread_messages.run_id")})
+    )
+  )
+)`;
+
+const SAID_IN_MAIN_CHAT_SQL = `SELECT * FROM (
+  SELECT said.*, COALESCE((
+    SELECT MAX(here.sequence) FROM thread_messages here
+    WHERE here.thread_id = @threadId AND here.committed_at <= said.committedAt
+  ), 1) AS place
+  FROM (${MESSAGE_SELECT}) said
+  WHERE said.ownerId = @ownerId AND said.agentId = @agentId AND said.status = 'committed'
+    AND said.id IN (
+      SELECT words.message_id FROM project_words words
+      JOIN project_coordinators led ON led.project_id = words.project_id
+      WHERE led.thread_id = @threadId AND words.said_thread_id <> led.thread_id
+        AND words.said_thread_id NOT IN (SELECT made.thread_id FROM project_lines made)
+      UNION
+      SELECT saying.message_id FROM project_sayings saying
+      JOIN project_coordinators led ON led.project_id = saying.project_id
+      WHERE led.thread_id = @threadId
+    )
+) WHERE place > @afterSequence AND (@through IS NULL OR place <= @through)
+ORDER BY place, committedAt, id`;
+
 const IN_BACKGROUND_SQL = `r.status NOT IN ('completed', 'failed', 'cancelled')
   AND h.task_ref IS NULL
   AND (
@@ -357,6 +411,10 @@ export class SqliteThreadOperations {
         return readTakenBackOwnerWords(
           this.database,
           (payload as { input: { ownerId: OwnerId; agentId: AgentId; runId: RunId } }).input,
+        );
+      case "thread.passOnOwnerRun":
+        return this.passOnOwnerRun(
+          (payload as { input: Parameters<ThreadRepositoryPort["passOnOwnerRun"]>[0] }).input,
         );
       case "thread.unfoldOwnerRun":
         return this.unfoldOwnerRun(
@@ -1893,6 +1951,34 @@ export class SqliteThreadOperations {
     }));
   }
 
+  private passOnOwnerRun({
+    ownerId,
+    agentId,
+    runId,
+    now,
+  }: Parameters<ThreadRepositoryPort["passOnOwnerRun"]>[0]): boolean {
+    return this.database
+      .transaction(() => {
+        const { changes } = this.database
+          .prepare(
+            `UPDATE runs SET status = 'completed', revision = revision + 1, updated_at = ?
+             WHERE id = ? AND owner_id = ? AND agent_id = ? AND status = 'accepted'
+               AND EXISTS (
+                 SELECT 1 FROM triggers t
+                 WHERE t.id = runs.trigger_id AND t.source_type = 'user_message'
+               )
+               AND NOT EXISTS (SELECT 1 FROM run_coordination_checkpoints c WHERE c.run_id = runs.id)`,
+          )
+          .run(now, runId, ownerId, agentId);
+        if (changes > 0)
+          this.database
+            .prepare("UPDATE turns SET committed_at = ? WHERE run_id = ? AND committed_at IS NULL")
+            .run(now, runId);
+        return changes > 0;
+      })
+      .immediate();
+  }
+
   private unfoldOwnerRun(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
@@ -2176,7 +2262,7 @@ export class SqliteThreadOperations {
 
   commitAssistantMessage(
     input: CommitAssistantMessageInput,
-    options: { readonly keepRunOpen?: boolean } = {},
+    options: { readonly keepRunOpen?: boolean; readonly unshown?: boolean } = {},
   ) {
     this.assertDiskHeadroom();
     const transaction = this.database.transaction(() => {
@@ -2244,7 +2330,9 @@ export class SqliteThreadOperations {
           input.committedAt,
           input.turnId,
           input.runId,
-          this.runStartedInternally(input.ownerId, input.agentId, input.runId) ? 1 : 0,
+          options.unshown || this.runStartedInternally(input.ownerId, input.agentId, input.runId)
+            ? 1
+            : 0,
         );
       this.database
         .prepare("UPDATE turns SET committed_at = ? WHERE id = ?")
@@ -2458,20 +2546,47 @@ export class SqliteThreadOperations {
       .transaction(() => {
         const thread = this.read(query.ownerId, query.agentId, query.threadId);
         if (!thread || thread.status === "deleted_verified") return undefined;
+        const messages = this.listMessages(
+          query.ownerId,
+          query.agentId,
+          query.threadId,
+          query.afterSequence,
+          query.limit,
+          "transcript",
+        );
         return {
           thread,
-          messages: this.listMessages(
+          messages,
+          saidInMainChat: this.listSaidInMainChat(
+            query,
+            messages.length === query.limit ? (messages.at(-1)?.sequence ?? null) : null,
+          ),
+          runs: this.listRuns(
             query.ownerId,
             query.agentId,
             query.threadId,
-            query.afterSequence,
-            query.limit,
-            "transcript",
+            `${SHOWN_IN_CHAT_SQL} AND NOT ${isMakerSql("r.thread_id")} AND ${spokenToOwnerSql("r.thread_id", "r.id")}`,
           ),
-          runs: this.listRuns(query.ownerId, query.agentId, query.threadId),
         };
       })
       .deferred();
+  }
+
+  private listSaidInMainChat(
+    { ownerId, agentId, threadId, afterSequence }: ThreadDetailSnapshotQuery,
+    through: number | null,
+  ): readonly ProductThreadMessage[] {
+    const rows = this.database
+      .prepare(SAID_IN_MAIN_CHAT_SQL)
+      .all({ ownerId, agentId, threadId, afterSequence, through }) as (MessageRow & {
+      readonly place: number;
+    })[];
+    return rows.map(({ place, ...row }) => ({
+      ...this.messageFromRow(row),
+      sequence: place,
+      turnId: null,
+      runId: null,
+    }));
   }
 
   private listMessages(
@@ -2493,6 +2608,7 @@ export class SqliteThreadOperations {
           `${MESSAGE_SELECT} WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
             AND sequence > ? AND ${shown === "transcript" ? "message_status IN ('committed', 'partial')" : "message_status = 'committed'"}
             AND internal = 0
+            ${shown === "transcript" ? TALK_ONLY_SQL : ""}
             ORDER BY sequence LIMIT ?`,
         )
         .all(ownerId, agentId, threadId, afterSequence, limit) as MessageRow[]

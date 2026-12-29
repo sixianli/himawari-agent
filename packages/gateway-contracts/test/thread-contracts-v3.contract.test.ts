@@ -668,6 +668,8 @@ describe("Thread Gateway v3 contracts", () => {
               spoken: false,
               call: { callId: "call-1", cut: true, lastWordsRef: "call-stopped:1" },
               files: [],
+              saidInMainChat: false,
+              moved: { direction: "to_main", projectId: "project:1", project: "记账网页" },
               memoryNotices: [
                 {
                   batchId: "cascade:7",

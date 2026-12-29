@@ -39,6 +39,10 @@ struct ChatTranscript: View, Equatable {
     }
 
     var body: some View {
+        HoldsWhileCoveringScrolls { transcript }
+    }
+
+    private var transcript: some View {
         let window = state.window(minRowHeight: minRowHeight)
         let (page, models) = MainWork.shared.measure("chat-rows") {
             let page = store.rowPage(in: threadId, approvals: approvals, captions: call?.captionSpots(in: threadId) ?? [], closedBrowsers: state.closedBrowsers, limit: window.rowLimit)
@@ -119,6 +123,7 @@ struct TranscriptStage: View {
     let showMore: (() -> Void)?
     @PuckSide private var puckSide: CGFloat
     @Environment(\.transcriptScrollsToTopAfter) private var scrollToTopAfter
+    @Environment(\.chatInsidePage) private var insidePage
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @State private var timeReveal = TimeReveal()
@@ -135,7 +140,10 @@ struct TranscriptStage: View {
     #endif
 
     private var topInset: CGFloat {
-        DesignTokens.Chat.puckTop + puckSide
+        guard !insidePage else {
+            return DesignTokens.Chat.puckTop + (reconnecting ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
+        }
+        return DesignTokens.Chat.puckTop + puckSide
             + (reconnecting || store.ongoing(in: threadId).strip != nil ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
             + DesignTokens.Chat.edgeHaloRing
     }

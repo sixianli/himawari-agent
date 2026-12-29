@@ -17,6 +17,8 @@ import {
   PROJECT_COORDINATOR_BRIEF,
   PROJECT_COORDINATOR_EARLIER,
   PROJECT_COORDINATOR_IDEA,
+  PROJECT_COORDINATOR_LINE_ASKED,
+  PROJECT_COORDINATOR_LINE_HEARD,
   PROJECT_COORDINATOR_REPOSITORY,
   PROJECT_COORDINATOR_TAKES_OVER,
   PROJECT_COORDINATOR_WORDS,
@@ -24,7 +26,13 @@ import {
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import type { ProjectDesk, SaidMessage } from "./production-subthreads.js";
-import { PROJECT_WORDS_EVENT_KIND, projectMessageId } from "./production-subthreads.js";
+import {
+  type MovedShare,
+  movedFromProject,
+  movedToMainId,
+  PROJECT_WORDS_EVENT_KIND,
+  projectMessageId,
+} from "./production-subthreads.js";
 
 type Post = Parameters<ThreadCommandService["postAgentMessage"]>[0];
 
@@ -53,6 +61,19 @@ export interface ProjectTalkOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
+  readonly told: (projectId: string, runId: string, messageId: string) => Promise<void>;
+  readonly choices: ProjectChoices | undefined;
+}
+
+export interface ProjectChoices {
+  readonly under: (input: {
+    readonly messageId?: string;
+    readonly runId: string;
+    readonly threadId: string;
+    readonly alsoIn?: string;
+    readonly labels: readonly string[];
+  }) => Promise<void>;
+  readonly ofRun: (runId: string) => Promise<readonly string[]>;
 }
 
 export interface ProjectQuote {
@@ -60,7 +81,12 @@ export interface ProjectQuote {
   readonly after: string;
 }
 
+const saidId = (key: unknown) => projectMessageId(digest(key));
+
 const flat = (value: string) => value.replace(/\s+/gu, "");
+
+export const wordsWithFiles = ({ text, files }: Pick<SaidMessage, "text" | "files">): string =>
+  files === undefined ? text : `${text}（附了文件：${files.join("、")}）`;
 
 export class ProjectTalk {
   readonly #options: ProjectTalkOptions;
@@ -138,8 +164,101 @@ export class ProjectTalk {
     return true;
   }
 
+  async copyFromLine(input: {
+    readonly project: ProjectRecord;
+    readonly coordinator: string;
+    readonly said: readonly SaidMessage[];
+    readonly title: string;
+    readonly makerHeard: boolean;
+  }): Promise<void> {
+    const { project, coordinator, said, title, makerHeard } = input;
+    const { desk, scope, store, clock } = this.#options;
+    await this.#keep(project, said);
+    const last = said.at(-1);
+    if (!last) return;
+    const words = this.#lines(said);
+    const sourceRef = this.#wordsId(project, last.messageId);
+    if (makerHeard)
+      return desk.say(coordinator, renderPrompt(PROJECT_COORDINATOR_LINE_HEARD, { title, words }), [
+        sourceRef,
+        "heard-in-line",
+      ]);
+    await store.resumeLine({ ...scope, threadId: coordinator, now: clock.now() });
+    await desk.passWords(coordinator, {
+      sourceRef,
+      text: renderPrompt(PROJECT_COORDINATOR_LINE_ASKED, { title, words }),
+    });
+  }
+
+  async sayInLine(
+    project: ProjectRecord,
+    threadId: string,
+    text: string,
+    key: unknown,
+    waiting?: (runId: string) => Promise<boolean>,
+  ): Promise<boolean> {
+    const { store, clock } = this.#options;
+    const words = (await store.listWords({ ...this.#scope, projectId: project.id })).filter(
+      ({ saidThreadId }) => saidThreadId === threadId,
+    );
+    const open = words.filter(({ answeredAt }) => answeredAt === null);
+    const answering = waiting
+      ? (
+          await Promise.all(open.map(async (one) => ((await waiting(one.saidRunId)) ? [one] : [])))
+        ).flat()
+      : open;
+    const last = (waiting ? answering : words).at(-1);
+    if (!last) return false;
+    await this.#post(threadId, last.saidRunId, text, key);
+    for (const { id } of answering)
+      await store.markAnswered({ ...this.#scope, id, now: clock.now() });
+    return true;
+  }
+
   async hearOwnThread(project: ProjectRecord, runId: string): Promise<void> {
-    await this.#keep(project, await this.#options.desk.said(runId));
+    const said = await this.#options.desk.said(runId);
+    const moved = await this.#moved(project, said, "whole");
+    await this.#keep(
+      project,
+      said.filter(({ messageId }) => !moved.has(messageId)),
+    );
+  }
+
+  async moveToMain(
+    project: ProjectRecord,
+    coordinator: string,
+    runId: string,
+    share: MovedShare,
+  ): Promise<boolean> {
+    const { desk } = this.#options;
+    const said = await desk.said(runId);
+    if (said.length === 0) return false;
+    const before = new Set([
+      ...(await this.#moved(project, said, "whole")),
+      ...(await this.#moved(project, said, "part")),
+    ]);
+    for (const { messageId } of said)
+      if (!before.has(messageId))
+        await desk.moveToMain(coordinator, messageId, movedToMainId(project.id, messageId, share));
+    if (share === "part") await this.hearOwnThread(project, runId);
+    return true;
+  }
+
+  async #moved(
+    project: ProjectRecord,
+    said: readonly SaidMessage[],
+    share: MovedShare,
+  ): Promise<ReadonlySet<string>> {
+    const main = said.length === 0 ? undefined : await this.#options.desk.mainThread();
+    if (main === undefined) return new Set();
+    const copies = new Map(
+      said.map(({ messageId }) => [movedToMainId(project.id, messageId, share), messageId]),
+    );
+    const there = await this.#options.desk.messages(
+      main,
+      [...copies.keys()].map((messageId) => ({ messageId })),
+    );
+    return new Set(there.flatMap(({ messageId }) => copies.get(messageId) ?? []));
   }
 
   async column(project: ProjectRecord, since?: string): Promise<string | undefined> {
@@ -174,10 +293,11 @@ export class ProjectTalk {
 
   async speak(
     project: ProjectRecord,
-    invocation: Pick<RuntimeToolInvocation, "runId" | "toolCallId">,
+    invocation: { readonly runId: string; readonly toolCallId: string },
     speech: ProjectSpeech | "waiting",
     text: string,
-  ): Promise<void> {
+    labels: readonly string[] = [],
+  ): Promise<string> {
     const main = await this.#options.desk.mainThread();
     const last = (await this.#options.store.listWords({ ...this.#scope, projectId: project.id }))
       .filter(({ saidThreadId }) => saidThreadId === main)
@@ -188,12 +308,20 @@ export class ProjectTalk {
         : await this.#options.desk.line(project.coordinatorThreadId);
     const runId = last?.saidRunId ?? opened?.openedByRunId;
     if (main === undefined || runId === undefined) throw new Error("PROJECT_MAIN_RUN_MISSING");
-    const messageId = await this.#post(main, runId, text, [
-      invocation.runId,
-      invocation.toolCallId,
-    ]);
-    if (!RINGS.has(speech)) return;
+    const key = [invocation.runId, invocation.toolCallId];
+    if (labels.length > 0)
+      await this.#options.choices?.under({
+        messageId: saidId(key),
+        runId,
+        threadId: main,
+        ...(project.coordinatorThreadId === null ? {} : { alsoIn: project.coordinatorThreadId }),
+        labels,
+      });
+    const messageId = await this.#post(main, runId, text, key);
     const now = this.#options.clock.now();
+    await this.#options.store.noteSaying({ ...this.#scope, projectId: project.id, messageId, now });
+    await this.#options.told(project.id, invocation.runId, messageId);
+    if (!RINGS.has(speech)) return messageId;
     await this.#options.messenger.push.enqueue({
       ...(this.#scope as Pick<Post, "ownerId" | "agentId">),
       items: [
@@ -210,6 +338,7 @@ export class ProjectTalk {
       cursor: null,
       now,
     });
+    return messageId;
   }
 
   async putAnswersBack(answer: (runId: string) => Promise<string | undefined>): Promise<void> {
@@ -227,7 +356,17 @@ export class ProjectTalk {
             ? await answer(last.heardByRunId)
             : PROJECT_ANSWER_FAILED;
         if (said === undefined) throw new Error("PROJECT_ANSWER_MISSING");
-        await this.#post(last.saidThreadId, last.saidRunId, said, [last.heardByRunId, "answer"]);
+        const key = [last.heardByRunId, "answer"];
+        const labels = (await this.#options.choices?.ofRun(last.heardByRunId)) ?? [];
+        if (labels.length > 0)
+          await this.#options.choices?.under({
+            messageId: saidId(key),
+            runId: last.saidRunId,
+            threadId: last.saidThreadId,
+            labels,
+          });
+        const messageId = await this.#post(last.saidThreadId, last.saidRunId, said, key);
+        await this.#options.told(last.projectId, last.heardByRunId, messageId);
       }
       for (const { id } of together)
         await store.markAnswered({ ...this.#scope, id, now: clock.now() });
@@ -246,6 +385,8 @@ export class ProjectTalk {
     const { store, clock } = this.#options;
     const kept: string[] = [];
     for (const { messageId, question, runId } of said) {
+      const from = movedFromProject(messageId);
+      if (from?.projectId === project.id && from.share === "part") continue;
       const id = this.#wordsId(project, messageId);
       const fresh = await store.keepWords({
         ...this.#scope,
@@ -277,8 +418,8 @@ export class ProjectTalk {
   #lines(said: readonly SaidMessage[]): string {
     return said
       .map(
-        ({ at, text, question }) =>
-          `- ${at}${question === undefined ? "" : `（在答这句：${question.text}）`}：${text}`,
+        (one) =>
+          `- ${one.at}${one.question === undefined ? "" : `（在答这句：${one.question.text}）`}：${wordsWithFiles(one)}`,
       )
       .join("\n");
   }
@@ -298,7 +439,7 @@ export class ProjectTalk {
           createdAt: clock.now(),
         }),
       );
-    const messageId = projectMessageId(id);
+    const messageId = saidId(key);
     await messenger.commands.postAgentMessage({
       ...(this.#scope as Pick<Post, "ownerId" | "agentId">),
       threadId: threadId as Post["threadId"],

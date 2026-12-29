@@ -135,6 +135,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herProjectLines = "next-19-project-lines"
     case herProjectLineAsking = "next-19-project-line-asking"
     case herProjectLineReady = "next-19-project-line-ready"
+    case herProjectPlan = "next-19-project-plan"
+    case herProjectPlanEmpty = "next-19-project-plan-empty"
     case herFilesPhotos = "next-15-her-files-photos"
     case herFilesWorking = "next-15-her-files-working"
     case herFileInfo = "next-15-her-file-info"
@@ -194,6 +196,7 @@ public struct ManageDemoView: View {
     let opening: SenseItem?
     private let opened: DemoOpened?
     var doing = HerNow { .working }
+    var deeper: HerOpening? = nil
 
     private struct DemoOpened {
         let opening: HerOpening?
@@ -213,6 +216,11 @@ public struct ManageDemoView: View {
     init(_ screen: ManageDemoScreen, doing: HerNow) {
         self.init(screen, senses: nil)
         self.doing = doing
+    }
+
+    init(_ screen: ManageDemoScreen, deeper: HerOpening?) {
+        self.init(screen, senses: nil)
+        self.deeper = deeper
     }
 
     public init(senses: HerSenses, opening: SenseItem?) {
@@ -516,6 +524,10 @@ public struct ManageDemoView: View {
             NavigationStack { ProjectsDemo.linePage(ProjectsDemo.askingLine) }
         case .herProjectLineReady:
             NavigationStack { ProjectsDemo.linePage(ProjectsDemo.readyLine) }
+        case .herProjectPlan:
+            NavigationStack { ProjectsDemo.planPage(ProjectsDemo.led) }
+        case .herProjectPlanEmpty:
+            NavigationStack { ProjectsDemo.planPage(ProjectsDemo.planning) }
         case .herProjectOutput:
             NavigationStack { ProjectsDemo.outputPage() }
         case .herProjectChanges:
@@ -537,7 +549,7 @@ public struct ManageDemoView: View {
         case .herDoneActionMemory:
             her([.doneActions, .doneAction(DoneActionsStore.demoMemoryUpdateId)])
         case .herSkills:
-            her([.skills])
+            her([.skills], opening: deeper)
         case .herSkill:
             her([.skills, .skill(SkillShelf.expenseName)])
         case .herSkillBundled:
@@ -597,7 +609,7 @@ public struct ManageDemoView: View {
                 projects: projects,
                 gateway: ManageDemo.gateway(developer: developer, health: health, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport, chatDeletions: chatDeletions),
                 memoryImport: memoryImport,
-                listening: DemoListening(),
+                listening: DemoListening.shared,
                 actions: kept,
                 senses: senses,
                 work: work,
@@ -682,10 +694,25 @@ public enum ManageBench {
     public static func herPage(busy: @escaping @MainActor @Sendable () -> Int) -> some View {
         ManageDemoView(.her, doing: HerNow { busy().isMultiple(of: 2) ? .thinking : .working })
     }
+
+    public static let deeperPage = HerOpening(.skill(SkillShelf.expenseName))
+
+    public static func stackedPages(deeper: @escaping @MainActor () -> HerOpening?) -> some View {
+        StackedDemoPages(deeper: deeper)
+    }
+}
+
+private struct StackedDemoPages: View {
+    let deeper: @MainActor () -> HerOpening?
+
+    var body: some View {
+        ManageDemoView(.herSkills, deeper: deeper())
+    }
 }
 
 @MainActor
 final class DemoListening: HerListening {
+    static let shared = DemoListening()
     let hasVoiceprint = true
     let isListening = false
     func deleteVoiceprint() {}

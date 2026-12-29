@@ -10,6 +10,7 @@ public struct HerSenses {
     let screen: @MainActor (SenseItem, AnyView?, @escaping () -> Void) -> AnyView
     let refresh: @MainActor () async -> Void
     let handover: AnyView?
+    let owner: ObjectIdentifier?
 
     public init(
         items: [SenseItem],
@@ -18,8 +19,10 @@ public struct HerSenses {
         label: @escaping @MainActor (SenseItem, String?) -> AnyView,
         screen: @escaping @MainActor (SenseItem, AnyView?, @escaping () -> Void) -> AnyView,
         refresh: @escaping @MainActor () async -> Void,
-        handover: AnyView? = nil
+        handover: AnyView? = nil,
+        owner: AnyObject? = nil
     ) {
+        self.owner = owner.map(ObjectIdentifier.init)
         self.items = items
         self.opens = opens
         self.state = state
