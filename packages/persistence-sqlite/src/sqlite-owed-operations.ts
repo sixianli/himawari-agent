@@ -106,6 +106,8 @@ export class SqliteOwedOperations {
         return this.readReview(payload as Input<"readReview">);
       case "owed.lastReviewedAt":
         return this.lastReviewedAt(payload as Input<"lastReviewedAt">);
+      case "owed.unchecked":
+        return this.unchecked(payload as Input<"unchecked">);
       case "owed.settleReview":
         return this.settleReview(payload as Input<"settleReview">);
       default:
@@ -697,6 +699,24 @@ export class SqliteOwedOperations {
       )
       .get(input.ownerId, input.agentId) as { at: string } | undefined;
     return row?.at;
+  }
+
+  private unchecked(input: Input<"unchecked">): readonly OwedThing[] {
+    const since = input.since === null ? "" : this.time(input.since);
+    return this.database
+      .prepare(
+        `SELECT ${columns} FROM ${things}
+         WHERE t.owner_id = ? AND t.agent_id = ? AND t.status = 'owed' AND t.updated_at > ?
+           AND NOT EXISTS (
+             SELECT 1 FROM owed_changes back
+             JOIN owed_changes away ON away.owed_id = back.owed_id
+               AND away.revision = back.revision - 1
+             WHERE back.owed_id = t.id AND back.status = 'owed'
+               AND away.status IN ('dropped', 'outdated')
+               AND (back.run_id IS NULL OR back.owner_message_id IS NOT NULL))
+         ORDER BY t.created_at, t.id`,
+      )
+      .all(input.ownerId, input.agentId, since) as OwedThing[];
   }
 
   private settleReview(input: Input<"settleReview">): OwedSettleResult {

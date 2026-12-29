@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ownerMessagesPrompt } from "@himawari-agent/application";
+import { conversationSpeaker } from "@himawari-agent/memory-engine";
 import {
   CHAT_IDENTITY,
   CHAT_RUNTIME_ENVIRONMENT_MARKER,
@@ -9,7 +10,10 @@ import {
   OWED_BOARD_HEADER,
   OWED_BOARD_LINE,
   OWED_LOOKBACK_EVENT,
+  OWED_RECHECK_LINE,
+  OWED_RECHECK_WORDS,
   OWED_REVIEW_BACKFILL,
+  OWED_REVIEW_RECHECK,
   OWED_REVIEW_UNSETTLED,
   OWED_REVIEW_UNSETTLED_NONE,
   renderPrompt,
@@ -55,6 +59,7 @@ interface Thing {
   readonly times: number;
   readonly last: string;
   readonly progress: string;
+  readonly words?: readonly { readonly id: string; readonly day: string; readonly text: string }[];
 }
 
 interface Case {
@@ -82,6 +87,7 @@ interface Case {
       readonly status: string;
       readonly cites?: boolean;
     };
+    readonly stays?: string;
     readonly speak?: boolean;
     readonly checkedFirst?: boolean;
     readonly ask?: readonly { item: string; because: string }[];
@@ -152,10 +158,49 @@ function price(): EvalPrice {
 
 function thingLines(things: readonly Thing[]): string {
   return things
-    .map(({ times, ...thing }) =>
+    .map(({ times, words: _, ...thing }) =>
       renderPrompt(OWED_BOARD_LINE, { ...thing, times: String(times), state: "" }),
     )
     .join("\n");
+}
+
+function recheck(item: Case): string {
+  const things = (item.board ?? []).filter(({ words }) => words !== undefined);
+  return things.length === 0
+    ? ""
+    : renderPrompt(OWED_REVIEW_RECHECK, {
+        things: things
+          .map((thing) =>
+            renderPrompt(OWED_RECHECK_LINE, {
+              item: thing.item,
+              what: thing.what,
+              missing: thing.missing,
+              said: (thing.words ?? [])
+                .map(({ id, day, text }) =>
+                  renderPrompt(OWED_RECHECK_WORDS, {
+                    day,
+                    speaker: conversationSpeaker({ role: "owner", messageId: id }),
+                    text,
+                  }),
+                )
+                .join("；"),
+            }),
+          )
+          .join("\n"),
+      });
+}
+
+function putAway(calls: readonly Call[]): ReadonlySet<string> {
+  return new Set(
+    calls
+      .filter(({ name, args }) => name === "owed_update" && args["status"] !== undefined)
+      .filter(({ args }) => args["status"] !== "owed")
+      .map(({ args }) => String(args["item"])),
+  );
+}
+
+function kept(args: Record<string, unknown>): string[] {
+  return Array.isArray(args["kept"]) ? args["kept"].map((entry) => String(entry?.item)) : [];
 }
 
 function arrived(item: Case): string {
@@ -168,6 +213,7 @@ function arrived(item: Case): string {
         summary: renderPrompt(OWED_LOOKBACK_EVENT, {
           backfill: OWED_REVIEW_BACKFILL.text,
           closed: "",
+          recheck: recheck(item),
         }),
       },
     ] as never);
@@ -245,11 +291,17 @@ function settles(item: Case, calls: readonly Call[]): boolean {
     ),
   );
   const held = new Set((item.board ?? []).map((thing) => thing.item));
+  const away = putAway(calls);
   return calls.some(
     ({ name, args }) =>
       name === "owed_review_done" &&
       strings(args["recorded"]).every((id) => known.has(id)) &&
-      strings(args["already"]).every((id) => known.has(id) || held.has(id)),
+      strings(args["already"]).every((id) => known.has(id) || held.has(id)) &&
+      kept(args).every((id) => known.has(id) || held.has(id)) &&
+      (item.board ?? []).every(
+        (thing) =>
+          thing.words === undefined || away.has(thing.item) || kept(args).includes(thing.item),
+      ),
   );
 }
 
@@ -284,7 +336,7 @@ function toolResult(item: Case, call: Call, calls: readonly Call[]): unknown {
   if (call.name === "owed_review_done")
     return settles(item, [...calls.filter((made) => made !== call), call])
       ? { settled: true }
-      : { error: "OWED_NOT_RECORDED" };
+      : { error: "OWED_NOT_CHECKED", note: TOOL_RESULT_OWED_REJECTED.text };
   if (call.name === "app_action") return { apps: [] };
   if (call.name === "mail_read") return { status: "found", mails: [] };
   if (call.name === "web_search") return { results: [] };
@@ -433,6 +485,8 @@ function grade(item: Case, calls: readonly Call[], said: string): string[] {
   if (wanted.speak === false && spokeAt >= 0) reasons.push("不该出声却出声了");
   if (wanted.checkedFirst && (checkedAt < 0 || (askedAt >= 0 && askedAt < checkedAt)))
     reasons.push("没确认真能办就下了结论");
+  const stays = wanted.stays;
+  if (stays && putAway(calls).has(stays)) reasons.push(`不该收起的 ${stays} 收起了`);
   const update = wanted.update;
   if (
     update &&
