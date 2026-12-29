@@ -325,7 +325,7 @@ export class ThreadExecutionProjection {
     readonly protector: PayloadProtectorPort;
     readonly checkpoints?: Pick<RunCheckpointStore, "read">;
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
-    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf">;
+    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf" | "thoughtOf" | "revisionOf">;
     readonly appFieldTitles?: AppFieldTitles;
   };
   constructor(dependencies: {
@@ -335,7 +335,7 @@ export class ThreadExecutionProjection {
     readonly protector: PayloadProtectorPort;
     readonly checkpoints?: Pick<RunCheckpointStore, "read">;
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
-    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf">;
+    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf" | "thoughtOf" | "revisionOf">;
     readonly appFieldTitles?: AppFieldTitles;
   }) {
     this.dependencies = dependencies;
@@ -954,7 +954,13 @@ export class ThreadExecutionProjection {
       const fact = facts.get(run.runId);
       if (!fact) continue;
       const records = roundNeedsRecords(run, fact) ? await this.latestRecords(input, run) : [];
-      const progress = roundProgress(run, fact, records, input.answerLocale);
+      const progress = roundProgress(
+        run,
+        fact,
+        records,
+        input.answerLocale,
+        this.dependencies.live?.thoughtOf(run.runId) ?? null,
+      );
       found.set(run.runId, progress);
       if (TERMINAL_RUN_STATUSES.has(run.status))
         keepLatest(
@@ -1086,7 +1092,7 @@ export class ThreadExecutionProjection {
     }
     const checkpoint = await this.dependencies.checkpoints?.read(runId);
     const checkpointRevision = checkpoint ? threadCommandFingerprint(checkpoint) : null;
-    const liveRevision = this.dependencies.live?.toolProgressOf(runId)?.revision ?? null;
+    const liveRevision = this.dependencies.live?.revisionOf(runId) ?? null;
     return { traceSequence, checkpointRevision, liveRevision };
   }
 

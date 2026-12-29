@@ -191,11 +191,15 @@ export function roundNeedsRecords(run: RoundRun, facts: RoundFacts): boolean {
   return run.status === "failed" || lineKind(run, facts) === "working";
 }
 
+const withThought = (now: Doing, thought: string | null): Doing =>
+  now.activity === "thinking" ? { ...now, text: thought } : now;
+
 export function roundProgress(
   run: RoundRun,
   facts: RoundFacts,
   records: readonly ThreadExecutionRecord[],
   answerLocale: string,
+  thought: string | null = null,
 ): ThreadRoundProgress {
   const kind = lineKind(run, facts);
   return {
@@ -207,7 +211,7 @@ export function roundProgress(
     inBackground: facts.setAside,
     line:
       kind === "working"
-        ? { kind, doing: doing(facts, records, answerLocale) }
+        ? { kind, doing: withThought(doing(facts, records, answerLocale), thought) }
         : kind === "failed"
           ? failure(run, records)
           : { kind },

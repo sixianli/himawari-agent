@@ -1,13 +1,17 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
-implementation: not_started
+decision_status: accepted
+approved_version: "75600aec1a47"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrXexRZHhCXGZtbHGWnGiesf"
+approved_at: "2026-12-29T12:32:16Z"
+approved_choice: "同意，照方案改"
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0396-the-main-conversation-keeps-one-model-and-only-self-contained-jobs-pick-their-own.md, docs/adr/0410-say-first-and-never-stop-to-compact.md"
 date: "2026-12-29"
-covers: "packages/runtime-pi/src/cuttable-stream.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, apps/agent-service/src/plan-usage-brake.ts"
+covers: "packages/runtime-pi/src/cuttable-stream.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/quicker-route.ts, packages/runtime-pi/src/thinking-pace.ts, apps/agent-service/src/quick-routes.ts, apps/agent-service/src/thought-teller.ts, apps/agent-service/src/plan-usage-brake.ts"
 verified_at: 7cc43ba877ac9ad779f47134ecf973c35806a8e0
 ---
 
@@ -90,15 +94,40 @@ verified_at: 7cc43ba877ac9ad779f47134ecf973c35806a8e0
 4. **连着想满 20 秒就收住。** 停下来，把已经想到的带上，关掉思考再问一次：能答就答，要查要做就先说一句再动手。同一轮最多收住一次。你自己选了“高”或“最高”时不收。
 5. **上线满 3 天读回。** 看四个数：10 秒内开口的占比（推算 80%，目标仍是 90%）、10 秒内看到字的占比（90%）、最慢一次（40 秒以内）、快速版每天用掉多少套餐。达不到就接着查，不算做完。
 
+<a id="stop-line"></a>
+
+## 停线改成 80%
+
+决定 1 写的是 85%。Andy 同一时刻（12-29 21:32 JST）在“挑旧对话的自动停线”那张卡（cmsg_01EE1hey9cboYNfwFnBv5dgrNSB3Ew4ZTeC5uE1t8XJyAC）上选了“改成 80%”。快速版和挑旧对话读同一条停线（`apps/agent-service/src/plan-usage-brake.ts`），所以快速版也停在 80%。“决定”一节保留他同意时的原文，不改版本号。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 差：考 12 道难题，考过才把主对话换成快速版。照 80% 停线，2027-01-24 17:08 JST 套餐重算以前快速版几乎用不上，所以等重算后再考 | 2027-01-31 |
+| 2 | 已做 | `packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] asks the other route when the first one stays silent, and shows one answer」；`packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] sends one request when the first route reacts in time」 | |
+| 3 | 已做 | `packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] tells what it is thinking while it has said nothing, and takes it back once it speaks」；`test/integration/round-progress.test.ts`「[ADR-0426] says what it is thinking about once that is known, tells a watching App, and REVERSE: a step in progress and the plain line stay as they are」 | |
+| 4 | 已做 | `packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] stops thinking at the limit once and goes on from the thought」；`packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] thinks as long as it needs when the owner chose high」 | |
+| 5 | 没做 | 差：上线满 3 天的读回（运维 `run-timeline`、`developer-numbers`，诊断日志 `model.other_route_asked`、`model.thinking_stopped`） | 2027-01-05 |
+
+编码时定的细节：
+
+- 只有主对话里你在等的轮次这样做。邮件这类外来的事、子线程照旧。
+- “另一版”从网关给的型号名单里找：同名加 `-fast` 的那个。名单里没有就不换路，“在想什么”用原来那一版写。
+- 收住以后再问的那一次，前面的内容一字不变，只在末尾加已经想到的，所以缓存还读得到。
+
 <a id="cost"></a>
 
 ## 代价
 
 - 额度：聊天这一项约翻倍。按 12-26 到 12-29 的用法，每天约多 0.3 美元，用满到 1 月 24 日重算约多用每月额度的 8%。
-- 到 1 月 24 日的总账（都是估算）：现在已用 66%，写作网站考试最多 6%，聊天和各种判断约 21%，快速版约 8%，挑旧对话约 22%，全加起来约 123%，放不下。
-  - 所以约 1 月 5 日会碰到 85%：快速版和挑旧对话都停，只剩普通版聊天，到 24 日约用到 100%，没有余量。用得多的话，最后几天聊天可能断。
-  - 不换快速版，也约在 1 月 6 日碰到 85%，到 24 日同样约 100%。多用的大头是挑旧对话和考试，不是快速版。
-  - 每周那一档更早：现在也是 66%，约 12 月 31 日就可能到 85%，快速版会先停到 1 月 4 日重算。
+- 照 80% 停线重算到 1 月 24 日（估算；21:23 JST 读到每周 69%、每月 67%，每天用量取自生产账：聊天约 0.7%、挑旧对话约 0.9%、其他判断约 0.2%，快速版再加约 0.3%，写作网站考试最多 6%）：
+  - 每周那档约 12 月 30 到 31 日到 80%，快速版和挑旧对话停到 1 月 4 日 09:00 JST 重算。
+  - 每月那档约 1 月 4 到 5 日到 80%，之后停到 1 月 24 日 17:08 JST 重算。
+  - 所以 1 月 24 日前快速版几乎用不上，这段时间 10 秒内开口按不换快速版算，约 70%。聊天到 24 日约用到 98%，聊得比平时多就可能提前用完。
+- 换路的那一次，两份请求都算额度：快速版没有这段对话的缓存，10 万 token 的对话约 3 美分（按上面的单价推算）。换了几次，看诊断日志 `model.other_route_asked`，读回时一起算。
 - 收住以后，要重读一遍整段对话，约多 1.5 秒、1 到 2 美分的额度。
 - 收住的答案可能不如想完的好。最近 125 轮里，开口前想超过 20 秒的有 3 到 6 轮。
 
@@ -118,6 +147,6 @@ verified_at: 7cc43ba877ac9ad779f47134ecf973c35806a8e0
 
 - 正向：让模型 5 秒没反应，另一版答上，你只看到一个回答。反向：3 秒有反应，只发一份请求。
 - 正向：让它一直想，6 秒后那一行写出它在想什么，20 秒后开始回答。反向：4 秒就开口的，那一行不变，也不多问模型。
-- 正向：用量到 85%，下一句走普通版，照常回答。反向：84% 不换。
+- 正向：用量到停线（现在 80%），下一句走普通版，照常回答。反向：差 1% 到停线时不换。
 - 反向：选了“高”，想 30 秒也不收住。
 - 界面在 TestFlight 真机上截图验收。
