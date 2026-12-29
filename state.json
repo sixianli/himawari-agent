@@ -318,10 +318,26 @@
         "units": [
           "audit:7/10"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52466811269",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "audit:7/10",
+            "state": "failed",
+            "scenes": [
+              "next-14-her-developer-toolerror",
+              "next-15-her-waiting",
+              "next-16-done-action-batch",
+              "next-19-project-done",
+              "next-20-mailbox-letter-sent",
+              "next-23-her-skill-import",
+              "next-5-chat-select-text",
+              "online-computer-blocked"
+            ],
+            "unfinished": []
+          }
+        ]
       },
       {
         "id": "audit-9",
@@ -2119,7 +2135,8 @@
     "52452947257",
     "52458187734",
     "52458428355",
-    "52462894007"
+    "52462894007",
+    "52466811269"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
