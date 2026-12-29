@@ -2292,6 +2292,47 @@ describe("outside events in the main conversation", () => {
     expect(f.query("SELECT outcome FROM inbox_events")).toEqual([{ outcome: "told" }]);
   });
 
+  it("[I-261228-47ok] a review, a missed record or an owed thing she cannot write down says which part is wrong", async () => {
+    const f = await fixture();
+    await f.mainThread.ensure();
+    const at = "2026-11-26T09:00:00+09:00";
+    const problem = (field: string, why: string) => ({ problems: [{ field, problem: why }] });
+    const review = (args: Record<string, unknown>) =>
+      f.reviews.run(call("run:owner", `call-${JSON.stringify(args)}`, args));
+    await expect(review({ at: "明天早上", basis: "x" })).rejects.toMatchObject(
+      problem("at", "not_allowed_value"),
+    );
+    await expect(review({ at: "2026-11-24T09:00:00+09:00", basis: "x" })).rejects.toMatchObject({
+      code: "REVIEW_TIME_NOT_FUTURE",
+      ...problem("at", "not_allowed_value"),
+    });
+    await expect(review({ at })).rejects.toMatchObject(problem("basis", "missing"));
+    await expect(review({ at, basis: "x", every: 5 })).rejects.toMatchObject(
+      problem("every", "not_for_this_action"),
+    );
+    const missed = (args: Record<string, unknown>) =>
+      f.missed.run(call("run:owner", `call-${JSON.stringify(args)}`, { what: "w", ...args }));
+    await expect(missed({ should_have_said: "早上" })).rejects.toMatchObject(
+      problem("owner_messages", "missing"),
+    );
+    await expect(
+      missed({ should_have_said: "早上", owner_messages: ["message:nope"] }),
+    ).rejects.toMatchObject(problem("owner_messages", "not_allowed_value"));
+    await expect(missed({ should_have_said: "早上", memories: [99] })).rejects.toMatchObject(
+      problem("memories", "not_allowed_value"),
+    );
+    await expect(
+      f.owed.run(
+        owedCall("review-done", "call-kept", {
+          recorded: [],
+          already: [],
+          kept: [{ item: "not-an-item", why: "还要" }],
+          note: "看过了",
+        }),
+      ),
+    ).rejects.toMatchObject(problem("kept.item", "not_allowed_value"));
+  });
+
   it("REVERSE: a paused or cancelled review does not wake her, and a resumed one wakes her once", async () => {
     const f = await fixture();
     const set = (await f.reviews.run(
@@ -3459,15 +3500,18 @@ describe("outside events in the main conversation", () => {
       progress: "11-30 查过，手机没有这一项",
       owner_messages: [said],
     };
-    for (const [toolCallId, given] of [
-      ["call-unnamed", { closest: undefined }],
-      ["call-empty", { closest: [] }],
-      ["call-no-reason", { why_not: " " }],
-      ["call-not-wanted", { still_wanted: undefined }],
+    for (const [toolCallId, given, field] of [
+      ["call-unnamed", { closest: undefined }, "closest"],
+      ["call-empty", { closest: [] }, "closest"],
+      ["call-no-reason", { why_not: " " }, "why_not"],
+      ["call-not-wanted", { still_wanted: undefined }, "still_wanted"],
     ] as const)
       await expect(
         f.owed.run(owedCall("record", toolCallId, { ...calendar, ...given })),
-      ).rejects.toMatchObject({ code: "OWED_INPUT_INVALID" });
+      ).rejects.toMatchObject({
+        code: "OWED_INPUT_INVALID",
+        problems: [{ field, problem: "missing" }],
+      });
     await expect(
       f.owed.run(
         owedCall("record", "call-made-up", {
