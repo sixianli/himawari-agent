@@ -181,6 +181,7 @@ describe("一点就聊：手机先陪着说，显卡在后面开", () => {
       machineMs: null,
     });
     expect(report?.speechSeconds).toBeGreaterThan(0.5);
+    expect(report?.phoneSpokeSeconds).toBe(1);
     expect(report?.ownPieces).toBeGreaterThan(0);
     expect(s.failures).toEqual([]);
   }, 30_000);

@@ -172,6 +172,7 @@ export interface VoiceCallReport {
   readonly firstWordsMs: number | null;
   readonly replies: number;
   readonly firstReplyMs: number | null;
+  readonly phoneSpokeSeconds: number;
   readonly machineMs: number | null;
 }
 

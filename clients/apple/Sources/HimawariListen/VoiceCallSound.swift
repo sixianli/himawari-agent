@@ -3,6 +3,7 @@
 import Foundation
 import HimawariCore
 import HimawariListenEngine
+import Synchronization
 
 final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
     private struct Rig {
@@ -10,6 +11,13 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
         let player: AVAudioPlayerNode
         let ring: SoundRing
         let rate: Double
+        let channels: UInt32
+        let hearsItself: Bool
+    }
+
+    private enum Capture: String {
+        case processed
+        case direct
     }
 
     private static let readEveryMs = 20
@@ -22,6 +30,7 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
     private let speakerFormat = AVAudioFormat(standardFormatWithSampleRate: Double(VoicePCM.speakerRate), channels: 1)
     private let onMicrophone: @Sendable (_ samples: [Float], _ rate: Double) -> Void
     private let tell: @Sendable (VoiceGearNews) -> Void
+    private let condition: @Sendable (String) -> Void
 
     private let lock = NSLock()
     private var playback = VoicePlayback(framesPerSecond: VoicePCM.speakerRate)
@@ -34,10 +43,14 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
     private var ownerMuted = false
     private var interrupted = false
     private var open = false
+    private var capture = VoiceCallSound.firstCapture
+    private var watch = MicrophoneWatch()
+    private var restarts = 0
 
-    init(onMicrophone: @escaping @Sendable (_ samples: [Float], _ rate: Double) -> Void, tell: @escaping @Sendable (VoiceGearNews) -> Void) {
+    init(onMicrophone: @escaping @Sendable (_ samples: [Float], _ rate: Double) -> Void, tell: @escaping @Sendable (VoiceGearNews) -> Void, condition: @escaping @Sendable (String) -> Void) {
         self.onMicrophone = onMicrophone
         self.tell = tell
+        self.condition = condition
     }
 
     func start() async throws {
@@ -132,17 +145,17 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
 
     private func build() throws {
         takeDown()
-        try session.setCategory(.playAndRecord, mode: .videoChat, options: [.allowBluetoothHFP, .defaultToSpeaker])
+        try session.setCategory(.playAndRecord, mode: capture == .processed ? .videoChat : .default, options: [.allowBluetoothHFP, .defaultToSpeaker])
+        if capture == .direct, session.isEchoCancelledInputAvailable { try? session.setPrefersEchoCancelledInput(true) }
         try? session.setPreferredIOBufferDuration(Double(Self.readEveryMs) / 1000)
         try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
         try session.setActive(true, options: [])
         let engine = AVAudioEngine()
         let microphone = engine.inputNode
-        #if !targetEnvironment(simulator)
-        try microphone.setVoiceProcessingEnabled(true)
-        #endif
-        let heard = microphone.outputFormat(forBus: 0)
-        guard let speakerFormat, heard.sampleRate > 0, heard.channelCount > 0, heard.commonFormat == .pcmFormatFloat32, !heard.isInterleaved || heard.channelCount == 1 else {
+        if capture == .processed { try microphone.setVoiceProcessingEnabled(true) }
+        let offered = microphone.outputFormat(forBus: 0)
+        let heard = capture == .processed ? AVAudioFormat(standardFormatWithSampleRate: offered.sampleRate, channels: 1) : offered
+        guard let speakerFormat, let heard, heard.sampleRate > 0, heard.channelCount > 0, heard.commonFormat == .pcmFormatFloat32, !heard.isInterleaved || heard.channelCount == 1 else {
             throw VoiceCallProblem.microphoneFailed
         }
         let ring = SoundRing(capacity: Int(heard.sampleRate * Self.ringSeconds))
@@ -154,7 +167,39 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
         engine.connect(player, to: engine.mainMixerNode, format: speakerFormat)
         engine.prepare()
         try engine.start()
-        rig = Rig(engine: engine, player: player, ring: ring, rate: heard.sampleRate)
+        rig = Rig(engine: engine, player: player, ring: ring, rate: heard.sampleRate, channels: offered.channelCount, hearsItself: capture == .direct && !session.isEchoCancelledInputEnabled && speaksAloud)
+    }
+
+    private static var firstCapture: Capture {
+        #if targetEnvironment(simulator)
+        .direct
+        #else
+        workingCapture.withLock { $0 }
+        #endif
+    }
+
+    private static let workingCapture = Mutex(Capture.processed)
+
+    private var speaksAloud: Bool {
+        session.currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
+    }
+
+    private func listen(to samples: [Float]) {
+        guard let finding = watch.read(samples, passedMs: Self.readEveryMs, muted: ownerMuted || interrupted) else { return }
+        let how = [capture.rawValue, rig.map { "\(Int($0.rate))-\($0.channels)" } ?? "none", finding == .hears ? "heard" : "silent", "\(restarts)"].joined(separator: "-")
+        condition(how)
+        switch finding {
+        case .hears:
+            Self.workingCapture.withLock { $0 = capture }
+            tell(.deaf(false))
+        case .silent where capture == .processed:
+            capture = .direct
+            watch = MicrophoneWatch()
+            rebuild()
+        case .silent:
+            tell(.deaf(true))
+            watch = MicrophoneWatch(patienceMs: .max)
+        }
     }
 
     private func takeDown() {
@@ -188,10 +233,10 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
     }
 
     private func readMicrophone() {
-        guard let rig else { return }
-        let heard = rig.ring.takeAll()
-        guard !heard.isEmpty else { return }
-        let silenced = ownerMuted || interrupted
+        let heard = rig?.ring.takeAll() ?? []
+        listen(to: heard)
+        guard let rig, !heard.isEmpty else { return }
+        let silenced = ownerMuted || interrupted || (rig.hearsItself && lock.withLock { playback.isPlaying })
         lock.withLock { heardLevels = silenced ? [] : VoiceLevel.lastFour(heardLevels + [Self.level(of: heard)]) }
         onMicrophone(silenced ? [Float](repeating: 0, count: heard.count) : heard, rig.rate)
     }
@@ -237,6 +282,11 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
 
     private func engineChanged() {
         guard !interrupted, let rig, !rig.engine.isRunning else { return }
+        restarts += 1
+        if rig.engine.inputNode.outputFormat(forBus: 0).sampleRate == rig.rate {
+            rig.engine.prepare()
+            if (try? rig.engine.start()) != nil, rig.engine.isRunning { return }
+        }
         rebuild()
     }
 
