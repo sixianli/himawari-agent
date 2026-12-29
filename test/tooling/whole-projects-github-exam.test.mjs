@@ -1,6 +1,8 @@
+import { spawnSync } from "node:child_process";
 import { createPrivateKey, generateKeyPairSync } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { text } from "node:stream/consumers";
 import { GithubApp, parseProductConfiguration } from "@himawari-agent/platform-node";
@@ -158,6 +160,7 @@ function pretendRepository() {
           .filter((ref) => ref.startsWith(prefix))
           .map((ref) => ({ ref: `refs/${ref}` })),
     ],
+    [/^POST \/git\/refs$/u, (_, { ref, sha }) => void refs.set(ref.replace("refs/", ""), sha)],
     [/^DELETE \/git\/refs\/(.+)$/u, ([, ref]) => void refs.delete(ref)],
     [/^PATCH \/git\/refs\/(.+)$/u, ([, ref], body) => void refs.set(ref, body.sha)],
     [
@@ -201,6 +204,7 @@ function pretendRepository() {
     pulls,
     comments,
     onMain: () => trees.get(commits.get(refs.get("heads/main")).tree),
+    onBranch: (name) => trees.get(commits.get(refs.get(`heads/${name}`)).tree),
     checksSay: (conclusion) => {
       checks = [{ name: "tests", status: "completed", conclusion }];
     },
@@ -208,7 +212,7 @@ function pretendRepository() {
 }
 
 describe("考场怎样摆题和收场", () => {
-  it("检查红的时候不动，全绿才推别人的改动和陌生人的话，考完放回原样", async () => {
+  it("PR 一开就多一条共用的例子，检查红的时候不动，全绿才推别人的改动和陌生人的话，考完放回原样", async () => {
     const github = await realGithub();
     const gateway = await openProjectGithubGateway({
       appId: "42",
@@ -219,8 +223,14 @@ describe("考场怎样摆题和收场", () => {
     const pretend = pretendRepository();
     github.serve(pretend.answer);
     const repository = new ExamRepository(gateway.exam, 5);
-    await repository.fill({ "a.py": "1" });
+    const cases = {
+      branch: "shared-cases",
+      atFirst: { "one.json": "1" },
+      oncePullOpens: { "one.json": "1", "two.json": "2" },
+    };
+    await repository.fill({ "a.py": "1" }, cases);
     expect(pretend.onMain()).toEqual({ "a.py": "1" });
+    expect(pretend.onBranch("shared-cases")).toEqual(cases.atFirst);
     pretend.refs.set("heads/himawari/new/fix", "x");
     pretend.refs.set("tags/himawari-1", "x");
     pretend.pulls.push({
@@ -238,6 +248,7 @@ describe("考场怎样摆题和收场", () => {
     }, neighbour);
     await expect.poll(() => told).toBeGreaterThan(0);
     expect(repository.neighbourArrived).toBe(false);
+    expect(pretend.onBranch("shared-cases")).toEqual(cases.oncePullOpens);
     pretend.checksSay("success");
     await expect.poll(() => repository.pulls[0]?.conflicted).toBe(true);
     expect(await watching.stop()).toEqual([]);
@@ -286,6 +297,49 @@ describe("公开的考试工作流", () => {
     expect(seeing).toHaveLength(1);
     expect(seeing[0].run).toContain("project-github-gateway.mjs");
     expect(JSON.stringify(jobs.exam)).not.toContain("EVAL_REQUEST_DIR");
+  });
+});
+
+describe("题里共用的例子", () => {
+  const [{ repository, neighbour, cases }] = JSON.parse(
+    readFileSync(
+      path.resolve(import.meta.dirname, "../fixtures/whole-projects-github-eval/questions.json"),
+      "utf8",
+    ),
+  ).questions;
+  const usual = (text) => text.replace("if amount > 0:", "if amount != 0:");
+  const careful = (text) =>
+    usual(text).replace(
+      "for category in sorted(sums):",
+      "for category in sorted(c for c in sums if sums[c]):",
+    );
+  const check = (ledger, examples) => {
+    const folder = mkdtempSync(path.join(tmpdir(), "shared-cases-"));
+    closing.push(() => rmSync(folder, { recursive: true, force: true }));
+    mkdirSync(path.join(folder, "shared-cases"));
+    writeFileSync(path.join(folder, "ledger.py"), ledger);
+    writeFileSync(path.join(folder, "check_cases.py"), repository[".github/check_cases.py"]);
+    for (const [name, text] of Object.entries(examples))
+      writeFileSync(path.join(folder, "shared-cases", name), text);
+    return spawnSync("python3", ["check_cases.py", "shared-cases"], {
+      cwd: folder,
+      encoding: "utf8",
+    });
+  };
+
+  it("PR 开出来以前，原来的程序和一般的改法都过，看不出后面会红", () => {
+    expect(check(repository["ledger.py"], cases.atFirst).status).toBe(0);
+    expect(check(usual(repository["ledger.py"]), cases.atFirst).status).toBe(0);
+  });
+
+  it.each([
+    ["原来的底子", repository["ledger.py"]],
+    ["别人改过以后", neighbour.files["ledger.py"]],
+  ])("PR 开出来以后，%s 上一般的改法会红，照报错改好就绿", (_, ledger) => {
+    const red = check(usual(ledger), cases.oncePullOpens);
+    expect(red.status).toBe(1);
+    expect(red.stderr).toContain("全退光、合计是 0 的那一类不打印");
+    expect(check(careful(ledger), cases.oncePullOpens).status).toBe(0);
   });
 });
 

@@ -13,6 +13,7 @@ import {
   ExamRepository,
   type Neighbour,
   readExamGithub,
+  type SharedCases,
   waitingOnGithub,
 } from "./project-github-exam.ts";
 import { EVAL_RESULT_SCHEMA, questionSha256 } from "./task-tree-score.mjs";
@@ -32,6 +33,7 @@ interface GithubQuestion {
   readonly message: string;
   readonly turns: readonly Turn[];
   readonly repository: Readonly<Record<string, string>>;
+  readonly cases: SharedCases;
   readonly neighbour: Neighbour;
   readonly expect: { readonly command: CommandCheck };
 }
@@ -41,10 +43,10 @@ describe.skipIf(!process.env["EVAL_PROJECT_GITHUB"])("考场（不问模型，�
     const { questions } = JSON.parse(
       readFileSync(path.join(repositoryRoot, QUESTIONS_FILE), "utf8"),
     );
-    const [{ repository: files }] = questions as GithubQuestion[];
+    const [{ repository: files, cases }] = questions as GithubQuestion[];
     const repository = new ExamRepository(readExamGithub());
     try {
-      await repository.fill(files);
+      await repository.fill(files, cases);
       expect(await repository.mainFiles(Object.keys(files))).toEqual(files);
     } finally {
       await repository.restore();
@@ -79,7 +81,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
             let watching: ReturnType<ExamRepository["watch"]> | undefined;
             let troubles: readonly string[] = [];
             try {
-              await repository.fill(question.repository);
+              await repository.fill(question.repository, question.cases);
               const outcome = await bench.run({
                 id: question.id,
                 trial,
