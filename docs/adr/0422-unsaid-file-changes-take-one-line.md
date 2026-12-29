@@ -2,10 +2,10 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "49630afac16a"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDeuGw1JjMh7xZxqA3mUKDK"
-approved_at: "2026-12-28T09:06:56Z"
-approved_choice: "同意，照原型改"
+approved_version: "8cae35d59b77"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr8hjwjgRYVMtrz4FLuuK6sJ"
+approved_at: "2026-12-29T22:40:19Z"
+approved_choice: "同意，写进去并上线"
 implementation: implemented
 supersedes: ""
 superseded_by: ""
