@@ -274,3 +274,97 @@ describe("每人一台电脑的生产安装", () => {
     }
   });
 });
+
+describe("[I-261230-rkn0] 上线后只留还用得上的镜像", () => {
+  const prune = path.join(root, "scripts/operations/computers/prune-images.py");
+  const FAKE_DOCKER = `import json, sys
+store = json.load(open(sys.argv[1]))
+command = sys.argv[2:]
+images = store["images"]
+def save():
+    json.dump(store, open(sys.argv[1], "w"))
+if command[:2] == ["image", "ls"]:
+    for image in images:
+        for tag in image["tags"] or ["<none>:<none>"]:
+            print(tag, image["Id"])
+elif command[0] == "ps":
+    print("\\n".join(store["containers"]))
+elif command[:2] == ["container", "inspect"]:
+    print(store["containers"][command[-1]])
+elif command[:2] == ["image", "inspect"]:
+    print(json.dumps([{key: image[key] for key in ("Id", "Parent") if key in image} for image in images if image["Id"] in command[2:]]))
+elif command[:3] == ["image", "rm", "--no-prune"]:
+    named = [image for image in images if command[3] in image["tags"]]
+    if named:
+        named[0]["tags"].remove(command[3])
+    else:
+        store["images"] = [image for image in images if image["Id"] != command[3]]
+    save()
+else:
+    sys.exit("unexpected " + " ".join(command))
+`;
+
+  it("旧版本和它中间的几层都删掉；现在的、上一版的、有容器在用的，连同它们下面的几层都留着", () => {
+    const directory = mkdtempSync(path.join(os.tmpdir(), "prune-images-"));
+    directories.push(directory);
+    const store = path.join(directory, "store.json");
+    const image = (Id, Parent, ...tags) => ({ Id, tags, ...(Parent ? { Parent } : {}) });
+    writeFileSync(
+      store,
+      JSON.stringify({
+        images: [
+          image("base", undefined, "mcr/base:1"),
+          image("apt", "base"),
+          image("old-copy", "apt"),
+          image("old", "old-copy", "computer:old"),
+          image("old-tools", "old"),
+          image("old-project", "old-tools", "project:old"),
+          image("used-copy", "apt"),
+          image("used", "used-copy", "computer:used"),
+          image("previous", "apt", "computer:previous"),
+          image("now", "apt", "computer:now", "computer:earlier-with-the-same-content"),
+          image("tools", "now"),
+          image("project", "tools", "project:now"),
+          image("lost", "never-seen"),
+        ],
+        containers: { somebody: "used" },
+      }),
+    );
+    writeFileSync(path.join(directory, "fake.py"), FAKE_DOCKER);
+    const docker = path.join(directory, "docker");
+    writeFileSync(docker, `#!/bin/bash\nexec python3 '${directory}/fake.py' '${store}' "$@"\n`, {
+      mode: 0o755,
+    });
+    const pruned = () =>
+      spawnSync(
+        "/usr/bin/python3",
+        ["-I", prune, docker, "computer,project", "now", "project", "previous"],
+        { encoding: "utf8" },
+      );
+    const first = pruned();
+    expect(first.status, first.stderr).toBe(0);
+    expect(first.stdout).toBe("COMPUTERS_IMAGES_PRUNED removed=5 left=0 kept=8\n");
+    const left = JSON.parse(readFileSync(store, "utf8")).images.map(({ Id }) => Id);
+    expect(left).toEqual([
+      "base",
+      "apt",
+      "used-copy",
+      "used",
+      "previous",
+      "now",
+      "tools",
+      "project",
+    ]);
+    expect(pruned().stdout).toBe("COMPUTERS_IMAGES_PRUNED removed=0 left=0 kept=8\n");
+  });
+
+  it("反向：问不出镜像清单就什么都不删", () => {
+    const refused = spawnSync(
+      "/usr/bin/python3",
+      ["-I", prune, "/bin/false", "computer", "now", "project", ""],
+      { encoding: "utf8" },
+    );
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain("COMPUTERS_IMAGES_UNREADABLE");
+  });
+});
