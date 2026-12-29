@@ -860,6 +860,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     const states = new Map((await manager.status()).map((each) => [each.ownerKey, each.state]));
     expect(states.get(key(growing))).toBe("stopped");
     expect(states.get(key(quiet))).toBe("running");
+    expect((await shell(quiet, "echo late > ~/late.txt; sync")).exitCode).toBe(0);
     expect(await manager.relieveDisk()).toBeNull();
     await expect(shell(growing, "true")).rejects.toMatchObject({
       code: "COMPUTER_WAITING_FOR_DISK",
@@ -870,6 +871,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     const image = path.join(idle, key(growing), "disk.img");
     const before = (await stat(image)).blocks * 512;
     freeDisk = 1023 * MIB;
+    expect(await manager.relieveDisk()).toBeNull();
     await shell(growing, "dd if=/dev/urandom of=$HOME/small bs=1M count=20 2>/dev/null; sync");
     expect(await manager.relieveDisk()).toBe(key(growing));
     expect(before - (await stat(image)).blocks * 512).toBeGreaterThan(200 * MIB);
