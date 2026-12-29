@@ -189,10 +189,21 @@
         "units": [
           "audit:2/10"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52413399506",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "audit:2/10",
+            "state": "failed",
+            "scenes": [
+              "next-20-mailbox-account",
+              "next-22-browser-working",
+              "next-3-her-connect-agent"
+            ],
+            "unfinished": []
+          }
+        ]
       },
       {
         "id": "audit-4",
@@ -2029,7 +2040,8 @@
     "52409614899",
     "52411082722",
     "52413396542",
-    "52415712280"
+    "52415712280",
+    "52413399506"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
