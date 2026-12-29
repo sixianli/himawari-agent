@@ -2740,7 +2740,8 @@
     "macs": 2,
     "claim": "",
     "runs": [
-      "52532406347"
+      "52532406347",
+      "52534535828"
     ],
     "tasks": [
       {
@@ -2765,8 +2766,8 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52534535828",
         "failures": 0,
         "results": null
       },
