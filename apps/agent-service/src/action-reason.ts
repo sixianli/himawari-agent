@@ -26,8 +26,7 @@ export function withActionReason(
   descriptors: readonly RuntimeToolDescriptor[],
 ): RuntimeToolDescriptor[] {
   return descriptors.map((descriptor) => {
-    if (descriptor.definition !== undefined || descriptor.capabilityHandleRef !== null)
-      return descriptor;
+    if (descriptor.definition !== undefined) return descriptor;
     const existing = properties(descriptor.parameters);
     if (
       !existing ||
@@ -57,7 +56,6 @@ export function takeActionReason(
   invocation: RuntimeToolInvocation,
 ): RuntimeToolInvocation {
   if (
-    invocation.capabilityHandleRef !== null ||
     !(ACTION_REASON_ARGUMENT in invocation.arguments) ||
     !listed(registry.forCapability(invocation.capabilityRef))
   )

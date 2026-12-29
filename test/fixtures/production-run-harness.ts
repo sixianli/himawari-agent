@@ -166,7 +166,6 @@ export async function runProductionTurn(
         {
           name: "weather",
           capabilityRef: "test.weather",
-          capabilityHandleRef: null,
           description: "Read the weather for a city",
           parameters: {
             type: "object",

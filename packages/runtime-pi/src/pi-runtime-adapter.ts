@@ -820,7 +820,6 @@ function withRetiredTools(
           description,
           parameters,
           capabilityRef: RETIRED_TOOL_CAPABILITY_REF,
-          capabilityHandleRef: null,
           executionMode: "parallel",
         },
     ),
@@ -4046,7 +4045,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               ).toISOString(),
             }),
         capabilityRef: descriptor.capabilityRef,
-        capabilityHandleRef: descriptor.capabilityHandleRef,
         arguments: safeArguments(parameters),
         dataClassification: request.dataClassification,
       };

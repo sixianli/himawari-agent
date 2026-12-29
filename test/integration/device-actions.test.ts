@@ -107,7 +107,6 @@ function setup(h: Harness) {
           runId: createRunId(runId),
           toolCallId: toolCallId ?? `call:${++calls}`,
           capabilityRef: "device.action",
-          capabilityHandleRef: null,
           arguments: args as never,
           dataClassification: "private",
         },

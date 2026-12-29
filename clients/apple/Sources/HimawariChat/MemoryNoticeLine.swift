@@ -19,6 +19,8 @@ struct MemoryNoticeLine: View {
         switch notice.kind {
         case .dream:
             return L.format("chat.memory.dream.trashed", notice.trashed)
+        case .imported:
+            return L.format("chat.memory.import.stored", notice.stored)
         case .cascade:
             var parts: [String] = []
             let changed = notice.changed + notice.trashed

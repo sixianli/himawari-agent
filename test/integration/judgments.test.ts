@@ -577,12 +577,13 @@ describe("[ADR-0403] judgments that keep going unanswered", () => {
     expect(seen.at(-1)).toMatchObject({
       status: "degraded",
       reasonCode: "MODEL_SERVICE_REFUSED_402",
+      affected: ["ownerIntent"],
     });
     await ask("outsideEffect");
     expect(seen.at(-1)).toMatchObject({ status: "degraded" });
     up = true;
     await ask("ownerIntent");
-    expect(seen.at(-1)).toMatchObject({ status: "healthy", reasonCode: null });
+    expect(seen.at(-1)).toMatchObject({ status: "healthy", reasonCode: null, affected: [] });
   });
 
   it("count several asked at the same moment as one, so one slow round is not trouble but three are", async () => {
@@ -612,7 +613,11 @@ describe("[ADR-0403] judgments that keep going unanswered", () => {
     await round();
     expect(seen.at(-1)).toMatchObject({ status: "healthy", reasonCode: null });
     await round();
-    expect(seen.at(-1)).toMatchObject({ status: "degraded", reasonCode: "JUDGMENT_TIMED_OUT" });
+    expect(seen.at(-1)).toMatchObject({
+      status: "degraded",
+      reasonCode: "JUDGMENT_TIMED_OUT",
+      affected: ["recallPick"],
+    });
   });
 });
 

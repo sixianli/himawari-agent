@@ -65,7 +65,6 @@ class Tools implements RuntimeToolPort {
     return [
       {
         capabilityRef: "file.write",
-        capabilityHandleRef: null,
         name: "save_page",
         description: "保存网页",
         parameters: {
@@ -147,7 +146,6 @@ async function working(replies: readonly ScriptedReply[]) {
       systemInstructionRef: "system",
       contextEnvelopeRef: "context",
       workerResultRefs: [],
-      capabilityHandleRefs: [],
       budget: { maxTurns: 10 },
       correlationId: "correlation",
       dataClassification: "private",

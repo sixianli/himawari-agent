@@ -116,7 +116,6 @@ const tools = [
     description,
     parameters,
     capabilityRef: name,
-    capabilityHandleRef: null,
   })),
   { name: "web_search", description: TOOL_WEB_SEARCH.text, parameters: words(["query"]) },
   { name: "web_fetch", description: TOOL_WEB_FETCH.text, parameters: words(["url"]) },

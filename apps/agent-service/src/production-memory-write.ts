@@ -186,7 +186,6 @@ export function memoryWriteToolDescriptors(
     {
       name: "memory_create",
       capabilityRef: MEMORY_SAVE_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_MEMORY_SAVE.text,
       quoteArgument: "quote",
       parameters: {
@@ -206,7 +205,6 @@ export function memoryWriteToolDescriptors(
     {
       name: "memory_update",
       capabilityRef: MEMORY_UPDATE_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_MEMORY_UPDATE.text,
       quoteArgument: "quote",
       parameters: {
@@ -226,7 +224,6 @@ export function memoryWriteToolDescriptors(
     {
       name: "memory_delete",
       capabilityRef: MEMORY_FORGET_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_MEMORY_FORGET.text,
       parameters: {
         type: "object",
@@ -238,7 +235,6 @@ export function memoryWriteToolDescriptors(
     {
       name: "memory_import",
       capabilityRef: MEMORY_IMPORT_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_MEMORY_IMPORT.text,
       parameters: {
         type: "object",

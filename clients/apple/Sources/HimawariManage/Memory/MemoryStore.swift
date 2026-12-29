@@ -99,14 +99,46 @@ public final class MemoryStore {
     }
 
     public func undoBatch(_ batch: MemoryChangeBatch, reason: String) async throws -> Int {
+        try await undo("memory.batch.undo", batchId: batch.batchId, reason: reason)
+        return changeBatch(batch.batchId)?.keptAfterUndo ?? 0
+    }
+
+    public var recentRechecks: [MemorySourceRecheck] {
+        (overview?.sourceRechecks ?? []).filter { !$0.undone }.sorted { $0.finishedAt > $1.finishedAt }
+    }
+
+    public func recheck(_ id: String) -> MemorySourceRecheck? {
+        overview?.sourceRechecks?.first { $0.batchId == id }
+    }
+
+    public func undoRecheck(_ recheck: MemorySourceRecheck, reason: String) async throws {
+        try await undo("memory.batch.undo", batchId: recheck.batchId, reason: reason)
+    }
+
+    public func fileBatch(_ id: String) -> MemoryImport? {
+        overview?.imports.first { $0.batchId == id }
+    }
+
+    public func fileBatch(of item: MemoryItem) -> MemoryImport? {
+        MemoryOrganizer.batch(of: item, in: overview?.imports ?? []).flatMap { $0.fileName == nil ? nil : $0 }
+    }
+
+    public func memories(in batch: MemoryImport) -> [MemoryItem] {
+        (overview?.memories ?? []).filter { $0.importBatchId == batch.batchId && $0.status == "active" }
+    }
+
+    public func undoFileBatch(_ batch: MemoryImport, reason: String) async throws {
+        try await undo("memory.import.undo", batchId: batch.batchId, reason: reason)
+    }
+
+    private func undo(_ command: String, batchId: String, reason: String) async throws {
         _ = try await gateway.command(
             .v2,
-            "memory.batch.undo",
-            payload: ["batchId": .string(batch.batchId)],
+            command,
+            payload: ["batchId": .string(batchId)],
             options: ManageCommandOptions(confirmReason: reason)
         )
         await load()
-        return changeBatch(batch.batchId)?.keptAfterUndo ?? 0
     }
 
     public var trashed: [MemoryItem] {

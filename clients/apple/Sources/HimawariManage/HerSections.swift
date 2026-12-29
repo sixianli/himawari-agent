@@ -288,6 +288,8 @@ public struct HerSectionView: View {
             ServerStatusPage(store: workspace.serverStatus, opensMemoryBackground: true) { path.leave(page) }
         case .memoryBackground:
             MemoryBackgroundPage(store: workspace.serverStatus) { path.leave(page) }
+        case .memoryTidyUps:
+            MemoryTidyUpsPage(store: workspace.memory)
         case .changelog:
             ChangelogPage()
         case .licenses:

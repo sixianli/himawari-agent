@@ -92,7 +92,6 @@ export function toolRecoveryDescriptors(): RuntimeToolDescriptor[] {
     {
       name: "recovery_wait_create",
       capabilityRef: RECOVERY_WAIT_CREATE_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_RECOVERY_WAIT_CREATE.text,
       parameters: {
         type: "object",
@@ -109,7 +108,6 @@ export function toolRecoveryDescriptors(): RuntimeToolDescriptor[] {
     {
       name: "recovery_wait_cancel",
       capabilityRef: RECOVERY_WAIT_CANCEL_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_RECOVERY_WAIT_CANCEL.text,
       parameters: {
         type: "object",
@@ -597,7 +595,6 @@ export class ProductionToolRecovery {
       runId: request.runId,
       toolCallId: `recovery:${wait.id}:${wait.tries}`,
       capabilityRef: step.capabilityRef,
-      capabilityHandleRef: null,
       arguments: step.arguments,
       dataClassification: request.dataClassification,
       context: {

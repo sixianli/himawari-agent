@@ -765,9 +765,12 @@ describe.each(["worker", "direct"] as const)(
               .get(name)
           )
             continue;
-          const columns = (
-            old.prepare(`PRAGMA table_info("${name}")`).all() as { name: string }[]
-          ).map((x) => x.name);
+          const columnsOf = (database: typeof old) =>
+            (database.prepare(`PRAGMA table_info("${name}")`).all() as { name: string }[]).map(
+              (x) => x.name,
+            );
+          const kept = new Set(columnsOf(current));
+          const columns = columnsOf(old).filter((column) => kept.has(column));
           const rows = current
             .prepare(`SELECT ${columns.map((c) => `"${c}"`).join(",")} FROM "${name}"`)
             .all() as Record<string, unknown>[];

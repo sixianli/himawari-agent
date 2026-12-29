@@ -77,7 +77,6 @@ export function phoneCallPlaceDescriptor(): RuntimeToolDescriptor {
   return {
     name: "phone_call_place",
     capabilityRef: PHONE_CALL_PLACE_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_PHONE_CALL_PLACE.text,
     parameters: {
       type: "object",
@@ -154,7 +153,6 @@ export function phoneCallStopDescriptor(): RuntimeToolDescriptor {
   return {
     name: "phone_call_stop",
     capabilityRef: PHONE_CALL_STOP_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_PHONE_CALL_STOP.text,
     parameters: {
       type: "object",

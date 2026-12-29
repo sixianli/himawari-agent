@@ -378,7 +378,6 @@ const descriptorOf = (
 ): RuntimeToolDescriptor => ({
   name: PROJECT_TOOL,
   capabilityRef: PROJECT_CAPABILITY_REF,
-  capabilityHandleRef: null,
   description,
   parameters: {
     type: "object",

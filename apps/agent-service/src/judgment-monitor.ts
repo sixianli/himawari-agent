@@ -36,14 +36,15 @@ export class JudgmentMonitor {
   }
 
   #publish(): void {
-    const reported = [...this.#failing.values()].find(
-      ({ times }) => times >= JUDGMENT_FAILURES_BEFORE_NOTICE,
+    const reported = [...this.#failing].filter(
+      ([, { times }]) => times >= JUDGMENT_FAILURES_BEFORE_NOTICE,
     );
     this.#observe({
       name: JUDGMENT_DEPENDENCY,
       required: false,
-      status: reported ? "degraded" : "healthy",
-      reasonCode: reported?.reason ?? null,
+      status: reported.length > 0 ? "degraded" : "healthy",
+      reasonCode: reported[0]?.[1].reason ?? null,
+      affected: reported.map(([kind]) => kind),
     });
   }
 }

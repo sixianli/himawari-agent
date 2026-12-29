@@ -287,7 +287,6 @@ function descriptor(
   return {
     name,
     capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}${name}`,
-    capabilityHandleRef: null,
     description,
     parameters,
     ...handling,

@@ -190,9 +190,6 @@ describe("automatic review durable arbitration", () => {
     const f = await fixture();
     expect(await f.store().claim(f.start)).toMatchObject({ claimed: true });
     expect(await f.approvalStore().listGrants(OWNER_ID, AGENT_ID)).toEqual([]);
-    expect(f.db.prepare("SELECT count(*) AS n FROM sandbox_workspace_occupancy").get()).toEqual({
-      n: 0,
-    });
     await f.reopen();
     expect(
       await f.store().claim({ ...f.start, request: { ...f.request, reviewId: "duplicate" } }),
@@ -213,9 +210,6 @@ describe("automatic review durable arbitration", () => {
       uses: 0,
       maxUses: 1,
       scope: { operations: ["read"], resourcePrefixes: [], exactResourceRef: f.intent.resourceRef },
-    });
-    expect(f.db.prepare("SELECT count(*) AS n FROM capability_invocation_receipts").get()).toEqual({
-      n: 0,
     });
     await expect(f.finish("deny")).rejects.toThrow("Automatic review result changed");
   });
@@ -621,9 +615,6 @@ it.each(["approve", "deny", "cancelled", "cancelled-with-usage"] as const)(
     expect(await f.approvalStore().listGrants(OWNER_ID, AGENT_ID)).toHaveLength(
       mode === "approve" ? 1 : 0,
     );
-    expect(f.db.prepare("SELECT count(*) AS n FROM capability_invocation_receipts").get()).toEqual({
-      n: 0,
-    });
   },
 );
 

@@ -114,7 +114,6 @@ export function perceptionToolDescriptors(): readonly RuntimeToolDescriptor[] {
     {
       name: "device_action",
       capabilityRef: DEVICE_ACTION_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_DEVICE_ACTION.text,
       parameters: {
         type: "object",
@@ -130,7 +129,6 @@ export function perceptionToolDescriptors(): readonly RuntimeToolDescriptor[] {
     {
       name: "perception_read",
       capabilityRef: PERCEPTION_READ_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_PERCEPTION_READ.text,
       parameters: {
         type: "object",

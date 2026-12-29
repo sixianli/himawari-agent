@@ -29,23 +29,12 @@ export const invocation = {
   runId: RUN_IDENTITIES.runId,
   toolCallId: "call:tools",
   capabilityRef: "capability:tools",
-  capabilityHandleRef: null,
   arguments: { inputRef: "input:tools" },
   dataClassification: "private",
 } satisfies RuntimeToolInvocation;
 export function runtimeToolFixture() {
-  const peer = {
-    agentServiceInstanceId: "agent-instance",
-    agentServiceBootId: "agent-boot",
-    workerInstanceId: "worker-instance",
-    workerBootId: "worker-boot",
-    deploymentId,
-    authorityEpoch: 1,
-    fencingToken: 1,
-  };
   const authority = {
-    ...peer,
-    product: { deploymentId: peer.deploymentId, authorityEpoch: 1, fencingToken: 1 },
+    product: { deploymentId, authorityEpoch: 1, fencingToken: 1 },
     lease: { leaseId: leaseId, fencingToken: 1 },
   };
   const payloads = new Map<string, PayloadRecord>();
@@ -56,7 +45,6 @@ export function runtimeToolFixture() {
     outboundContent: outboundContentGate(),
     ownerId: RUN_IDENTITIES.ownerId,
     agentId: RUN_IDENTITIES.agentId,
-    peer: () => peer,
     authority: () => authority,
     assertRunActive: vi.fn(async () => {}),
     artifacts: {

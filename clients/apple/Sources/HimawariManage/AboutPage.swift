@@ -14,11 +14,11 @@ struct AboutPage: View {
         return "\(version) (\(build))"
     }
 
-    static func serviceLine(_ phase: ServerStatusStore.Phase) -> String {
+    static func service(_ phase: ServerStatusStore.Phase) -> ServerStatusReport.Service {
         switch phase {
-        case .loading: "-"
-        case .loaded(let status): ServerStatusReport(status).summary.level == .good ? M.aboutServiceNormal : M.aboutServiceTrouble
-        case .failed(let failure): M.statusFailureTitle(failure)
+        case .loading: ServerStatusReport.Service(value: "-", why: nil)
+        case .loaded(let status): ServerStatusReport(status).service
+        case .failed(let failure): ServerStatusReport.Service(value: M.statusFailureTitle(failure), why: nil)
         }
     }
 
@@ -34,7 +34,10 @@ struct AboutPage: View {
                 if server == nil {
                     DetailFact(M.aboutServer, M.aboutNotConnected)
                 } else if let status {
-                    DetailFact(M.aboutService, Self.serviceLine(status.phase))
+                    NavigationLink(value: HerPage.Page.serverStatus) {
+                        AboutServiceLabel(service: Self.service(status.phase))
+                    }
+                    .accessibilityIdentifier("about-service")
                 }
             }
             if let handover {
@@ -50,6 +53,20 @@ struct AboutPage: View {
                 }
             }
         }
-        .task { await status?.load() }
+        .task { await status?.keepFresh() }
+    }
+}
+
+struct AboutServiceLabel: View {
+    let service: ServerStatusReport.Service
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HerLinkLabel(title: M.aboutService, value: service.value)
+            if let why = service.why {
+                Text(why).font(.subheadline).foregroundStyle(Color.hmMuted)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }

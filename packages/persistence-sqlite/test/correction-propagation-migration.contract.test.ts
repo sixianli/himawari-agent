@@ -322,7 +322,11 @@ describe("[P4-1] migration 0095 keeps existing data", () => {
       database,
       path.join(directory, "snapshot.sqlite"),
     );
-    applyMigrations(database, migrations, { snapshot });
+    const beforeTablesRetired = migrations.slice(
+      0,
+      migrations.findIndex(({ name }) => name === "drop_retired_tables"),
+    );
+    applyMigrations(database, beforeTablesRetired, { snapshot });
     expect(ruleRow(database)).toMatchObject({
       status: "needs_review",
       reviewAfter: T1,

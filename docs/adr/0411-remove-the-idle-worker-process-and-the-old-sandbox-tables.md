@@ -6,7 +6,7 @@ approved_version: "2d5348d8e28f"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrLgyqrnGwVRtEMmjWoBrPtF"
 approved_at: "2026-12-25T06:30:32Z"
 approved_choice: "两样都拿掉"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0298-where-tools-run.md, docs/adr/0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md"
@@ -68,9 +68,9 @@ verified_at: a3f705d778276632dab441d539cb70d267a7d51c
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 服务不再等执行进程、守护进程看包里有没有它；接着重启、删代码。线程「删掉旧进程沙箱整套代码」 | 2027-01-08 |
-| 2 | 没做 | 和决定 1 第一次上线同一个 PR | 2027-01-08 |
-| 3 | 没做 | 等 PR 1864 上线后推删表迁移 | 2027-01-08 |
+| 1 | 已做 | `test/integration/production-http-composition-process.test.ts`「[I-261223-a0mi] the old release leaves by itself while the Mac's Chrome stays connected」：两个都不带执行进程的版本，靠守护进程换手 |  |
+| 2 | 已做 | `test/tooling/pair-supervisor-handover.test.mjs`「[ADR 0411] runs only the agent of a release that ships no worker, and both programs again after going back to one that does」 |  |
+| 3 | 已做 | `packages/persistence-sqlite/test/drop-old-sandbox-tables-migration.contract.test.ts`「[ADR 0411] drops the old sandbox tables and keeps every reservation, its index and its revision triggers」 |  |
 | 4 | 没做 | 第二次上线后读回 | 2027-01-08 |
 
 <a id="options"></a>

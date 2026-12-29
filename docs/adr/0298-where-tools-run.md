@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0025-pi-tools-and-managed-execution-lifecycles.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0026-job-scoped-network-egress.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0029-protected-native-runtime-history.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0030-durable-workspace-release-facts.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0031-isolated-tool-execution.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0032-original-directory-disk-and-sensitive-file-limits.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0033-process-sandbox-default-and-optional-containers.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0036-agent-worker-restart-as-a-pair.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0037-macos-bundled-bash.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0054-readonly-tools-in-host-and-reused-task-sandbox.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0055-bash-uses-system-commands-in-sandbox.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0069-trust-unprotected-runtime-like-claude-code.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0072-linux-pid-namespace-sweep-counts-as-release-confirmed.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0094-stop-job-host-supervision-after-final-result.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0116-reuse-host-file-check-by-file-state.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0156-srt-0-0-81-with-a-locked-seccomp-helper.md"
 superseded_by: ""
 date: "2026-11-26"
-covers: "packages/runtime-sandbox/src/user-computer/manager.ts, scripts/operations/computers/install-computers.sh, scripts/operations/computers/settings.json, apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/production-browser-tools.ts, packages/runtime-sandbox/computer-image/himawari-browser.mjs, packages/runtime-sandbox/computer-image/Dockerfile, apps/agent-service/src/capability-programs/container-pi-main.ts, apps/execution-worker/src/service-main.ts"
+covers: "packages/runtime-sandbox/src/user-computer/manager.ts, scripts/operations/computers/install-computers.sh, scripts/operations/computers/settings.json, apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/production-browser-tools.ts, packages/runtime-sandbox/computer-image/himawari-browser.mjs, packages/runtime-sandbox/computer-image/Dockerfile, apps/agent-service/src/capability-programs/container-pi-main.ts"
 verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 ---
 
@@ -92,7 +92,7 @@ Andy 2026-11-26 同意的方案是给每个用户一台用 gVisor 隔离的长�
 
 ### 进程和历史
 
-- 生产上 Agent 服务和执行进程（`apps/execution-worker`）仍是一个重启单位：任一进程退出，就停掉另一个再一起重启，先停 Agent 服务再停执行进程。执行进程里现在一个工具都没有，只剩启动、握手和存活检查。
+- 生产上只有 Agent 服务一个进程。原来的执行进程和数据库里 22 张旧沙箱的表已经删掉，见 [ADR 0411](0411-remove-the-idle-worker-process-and-the-old-sandbox-tables.md)。
 - 运行历史由 Himawari 受保护地持久化：Pi 的原生消息作为不可变的加密载荷，快照保存有序引用。模型调用和工具执行之前先等需要的历史写完，写不进去就终止继续执行。展示用的过程记录和规范运行历史分开保存。
 
 <a id="implementation-map"></a>
@@ -111,8 +111,6 @@ Andy 2026-11-26 同意的方案是给每个用户一台用 gVisor 隔离的长�
 
 ## 还没做到的
 
-- 执行进程已经没有工作可做，整个删掉要改上线时两个版本交接的步骤，另行决定。
-- 数据库里旧沙箱用过的表还在，删表要 Andy 另外同意。
 - 30 天没用的电脑在聊天里先问再删还没接上。
 
 <a id="rejected"></a>
