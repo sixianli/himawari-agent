@@ -5,6 +5,7 @@ import {
   type InferSchema,
   integer,
   literal,
+  machineString,
   nullable,
   object,
   parseJson,
@@ -33,6 +34,11 @@ export const voicePhoneFrameSchemas = {
   settled: object({ type: literal("settled"), through: integer(0) }),
   stopped: object({ type: literal("stopped"), reply: integer(1), playedMs: integer(0) }),
   played: object({ type: literal("played"), reply: integer(1), playedMs: integer(0) }),
+  condition: object({
+    type: literal("condition"),
+    microphone: machineString,
+    words: machineString,
+  }),
   end: object({ type: literal("end") }),
 } as const;
 

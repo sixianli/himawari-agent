@@ -5,7 +5,9 @@ import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import { setPriority } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { SpeechError } from "./speech-error.js";
 import { SPEECH_MODEL_FILE, SPEECH_TOKENS_FILE } from "./sense-voice-model.js";
+import { SpeechEar } from "./speech-ear.js";
 import type { SpeechReply, SpeechRequest } from "./speech-host.js";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -31,15 +33,6 @@ export const SENSE_VOICE_SOURCE: SpeechModelSource = Object.freeze({
     },
   },
 });
-
-class SpeechError extends Error {
-  readonly code: string;
-  constructor(code: string) {
-    super(code);
-    this.name = "SpeechError";
-    this.code = code;
-  }
-}
 
 export const SPEECH_THREADS = 2;
 export const SPEECH_HOST_PRIORITY = 10;
@@ -92,6 +85,14 @@ export class LocalSpeech {
     });
     this.#queue = next.catch(() => undefined);
     return next;
+  }
+
+  listen(): SpeechEar {
+    return new SpeechEar({
+      directory: this.#directory,
+      threads: SPEECH_THREADS,
+      prepare: () => this.#prepare(),
+    });
   }
 
   async #install(): Promise<void> {

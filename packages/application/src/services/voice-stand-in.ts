@@ -16,6 +16,7 @@ import { spokenAnswer, type VoiceSpokenWords } from "./voice-spoken-text.js";
 
 export interface VoiceStandInPace {
   readonly pauseMs: number;
+  readonly speakingWithoutWordsMs: number;
   readonly quietBeforeSwapMs: number;
   readonly longestPerLetterMs: number;
   readonly playedReportMs: number;
@@ -103,6 +104,8 @@ export class VoiceStandIn implements VoiceFront {
   #machineMaySpeak = false;
   #machineReplyDropped = false;
   #waiting = "";
+  #wordsAt = 0;
+  #pausing = false;
   #thinking: Thinking | null = null;
   #reply: StandInReply | null = null;
   #closed = false;
@@ -164,13 +167,30 @@ export class VoiceStandIn implements VoiceFront {
     this.#thinking = null;
     this.#cancel("rest");
     if (words === "") {
+      this.#pausing = false;
       this.#cancel("pause");
       this.#next();
       return;
     }
     this.#options.handlers.onEvent({ type: "hearing" });
     this.#cutReply();
-    this.#after("pause", this.#options.pace.pauseMs, () => void this.#think(words));
+    this.#wordsAt = this.#options.clock.now();
+    this.#thinkAfterPause(words);
+  }
+
+  ownerStillSpeaks(): void {
+    if (!this.#pausing) return;
+    const { clock, pace } = this.#options;
+    if (clock.now() - this.#wordsAt < pace.speakingWithoutWordsMs)
+      this.#thinkAfterPause(this.#waiting);
+  }
+
+  #thinkAfterPause(words: string): void {
+    this.#pausing = true;
+    this.#after("pause", this.#options.pace.pauseMs, () => {
+      this.#pausing = false;
+      void this.#think(words);
+    });
   }
 
   phonePlayed(): void {

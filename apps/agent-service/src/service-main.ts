@@ -5171,6 +5171,25 @@ export async function startTenantRuntime(
         onCommandAccepted: () => {
           runs?.loop.wakeup();
         },
+        voiceEar: { open: () => speech.listen() },
+        onVoicePhoneCondition: (callId, condition) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "voice_call.phone",
+            callId,
+            ...condition,
+          }),
+        onVoiceReport: (callId, report) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "voice_call.ended",
+            callId,
+            ...report,
+            loudestDecibels: report.loudestDecibels ?? "none",
+            firstWordsMs: report.firstWordsMs ?? "none",
+            firstReplyMs: report.firstReplyMs ?? "none",
+            machineMs: report.machineMs ?? "none",
+          }),
         onVoiceFailure: (stage, callId, error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -5314,8 +5333,25 @@ export async function startTenantRuntime(
           ...siteField(error),
         }),
       );
-      if (authorityLost) throw authorityLossError;
-      await http.listen();
+      const serving = health;
+      await http.listen(() => {
+        if (authorityLost) throw authorityLossError;
+        serving.setLive(true);
+        for (const name of [
+          ...REQUIRED_HEALTH_DEPENDENCIES,
+          "identity-trust",
+          "run-dispatch",
+          "memory-consumer",
+        ])
+          serving.observe({
+            name,
+            required: true,
+            status: "healthy",
+            reasonCode: null,
+          });
+        serving.setAuthorityActive(true);
+        lifecycle.ready();
+      });
       const listenSocketPath =
         input.listen?.kind === "unix" ? input.listen.path : configuration.http?.listenSocketPath;
       if (listenSocketPath !== undefined) {
@@ -5326,22 +5362,9 @@ export async function startTenantRuntime(
           throw new Error("HTTP_LISTENER_ADDRESS_UNAVAILABLE");
         boundListenPort = listenAddress.port;
       }
-      health.setLive(true);
-      for (const name of [
-        ...REQUIRED_HEALTH_DEPENDENCIES,
-        "identity-trust",
-        "run-dispatch",
-        "memory-consumer",
-      ])
-        health.observe({
-          name,
-          required: true,
-          status: "healthy",
-          reasonCode: null,
-        });
-      health.setAuthorityActive(true);
+    } else {
+      lifecycle.ready();
     }
-    lifecycle.ready();
     writeServiceDiagnostic(output, {
       component: "agent-service",
       event: "service.ready",

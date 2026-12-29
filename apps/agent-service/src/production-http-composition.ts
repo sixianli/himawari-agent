@@ -414,6 +414,9 @@ export interface ProductionHttpCompositionOptions {
   readonly onWordsNotJudged?: (error: unknown) => void;
   readonly voiceFrontHost?: ProductionVoiceOptions["host"];
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
+  readonly onVoiceReport?: ProductionVoiceOptions["onReport"];
+  readonly onVoicePhoneCondition?: ProductionVoiceOptions["onPhoneCondition"];
+  readonly voiceEar?: ProductionVoiceOptions["ear"];
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
@@ -562,7 +565,7 @@ export interface ProductionHttpComposition {
   readonly waiting: Pick<ProductionWaitingControl, "count">;
   readonly perception: Pick<PerceptionService, "reserveModelCost" | "prune">;
   readonly ownerSettings: OwnerSettingsGatewayPort;
-  listen(): Promise<string>;
+  listen(opening?: () => void): Promise<string>;
   stopInbox(): Promise<void>;
   close(): Promise<void>;
 }
@@ -1803,6 +1806,9 @@ export async function createProductionHttpComposition(
     wake: () => options.onCommandAccepted?.(VOICE_COMMAND_PATH),
     stillAllowed: (deviceId) => pairedDevices.stillActive(deviceId),
     onFailure: (stage, callId, error) => options.onVoiceFailure?.(stage, callId, error),
+    onReport: options.onVoiceReport,
+    onPhoneCondition: options.onVoicePhoneCondition,
+    ear: options.voiceEar,
     ...(options.voiceFrontHost ? { host: options.voiceFrontHost } : {}),
   });
   const pushPresence = options.webPush?.presence ?? new WebPushPresence();
@@ -2509,6 +2515,11 @@ export async function createProductionHttpComposition(
     if (request.method === "POST" && reply.statusCode < 300 && DEVICE_COMMAND_PATHS.has(path))
       searchIndexer.kick();
   });
+  const prepareToServe = async () => {
+    await voice?.calls.start();
+    await ensureMainThread();
+    await app.ready();
+  };
   const stopInbox = async () => {
     await memoryInbox?.stop();
     await inbox.loop?.stop();
@@ -2534,17 +2545,17 @@ export async function createProductionHttpComposition(
         fencingToken: authority.fencingToken,
       }),
     }),
-    listen: async () => {
+    listen: async (opening?: () => void) => {
       if (unixSocketPath === undefined) {
         if (httpConfiguration.listenSocketPath !== undefined)
           compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
+        await prepareToServe();
+        opening?.();
         const address = await app.listen({
           host: httpConfiguration.listenHost,
           port: httpConfiguration.listenPort,
         });
         searchIndexer.start();
-        await voice?.calls.start();
-        await ensureMainThread();
         inbox.loop?.start();
         memoryInbox?.start();
         chatApps?.start();
@@ -2553,6 +2564,8 @@ export async function createProductionHttpComposition(
         return address;
       }
       await prepareUnixSocketPath(unixSocketPath, { adoptExistingDirectory: false });
+      await prepareToServe();
+      opening?.();
       await app.listen({ path: unixSocketPath });
       try {
         unixSocketIdentity = await sealUnixSocket(unixSocketPath);
@@ -2562,8 +2575,6 @@ export async function createProductionHttpComposition(
         throw error;
       }
       searchIndexer.start();
-      await voice?.calls.start();
-      await ensureMainThread();
       inbox.loop?.start();
       memoryInbox?.start();
       chatApps?.start();

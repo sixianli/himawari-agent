@@ -3,6 +3,8 @@ import path from "node:path";
 import type {
   ProductConfiguration,
   ThreadCommandService,
+  VoiceCallReport,
+  VoiceEarPort,
   VoicePhoneMessage,
 } from "@himawari-agent/application";
 import { createRunId, createThreadId } from "@himawari-agent/domain";
@@ -88,6 +90,7 @@ export async function voiceCallServer(
     readonly missesRunNews?: boolean;
     readonly talk?: QuickTalker;
     readonly soul?: () => string;
+    readonly ear?: VoiceEarPort;
     readonly modal?: { readonly publicOrigin: string; readonly credential: string };
   } = {},
 ) {
@@ -103,6 +106,8 @@ export async function voiceCallServer(
     ...(options.before ? { before: options.before } : {}),
   });
   const failures: string[] = [];
+  const reports: VoiceCallReport[] = [];
+  const conditions: { readonly microphone: string; readonly words: string }[] = [];
   let commands: ThreadCommandService | undefined;
   let wakes = 0;
   let closeCalls: () => Promise<void> = async () => undefined;
@@ -150,6 +155,9 @@ export async function voiceCallServer(
           wakes += 1;
         },
         stillAllowed: parts.stillAllowed,
+        ear: options.ear,
+        onReport: (_callId, report) => reports.push(report),
+        onPhoneCondition: (_callId, condition) => conditions.push(condition),
         onFailure: (stage, _callId, error) => failures.push(`${stage}: ${String(error)}`),
         ...(options.modal ? {} : { host }),
         ...(options.soul ? { soul: async () => options.soul?.() } : {}),
@@ -219,6 +227,8 @@ export async function voiceCallServer(
     host,
     judge,
     failures,
+    reports,
+    conditions,
     threadId,
     port,
     calls,
