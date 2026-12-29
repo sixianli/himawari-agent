@@ -111,6 +111,10 @@ public struct ChatView: View {
     }
 
     public var body: some View {
+        HoldsWhileCoveringScrolls { measured }
+    }
+
+    private var measured: some View {
         MainWork.shared.note("chat-view")
         return MainWork.shared.measure("chat-body") { withFeed }
     }
