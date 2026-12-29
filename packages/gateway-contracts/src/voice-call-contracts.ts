@@ -2,6 +2,7 @@ import {
   booleanValue,
   ContractValidationError,
   codePointString,
+  enumeration,
   type InferSchema,
   integer,
   literal,
@@ -39,6 +40,7 @@ export const voicePhoneFrameSchemas = {
     microphone: machineString,
     words: machineString,
   }),
+  view: object({ type: literal("view"), state: enumeration(["unchanged", "closed"]) }),
   end: object({ type: literal("end") }),
 } as const;
 
@@ -59,6 +61,65 @@ const frameType: Schema<keyof typeof voicePhoneFrameSchemas> = {
 export function parseVoicePhoneFrame(json: string): VoicePhoneFrame {
   const type = parseJson(frameType, json);
   return parseJson<VoicePhoneFrame>(voicePhoneFrameSchemas[type], json);
+}
+
+const PICTURE_SIDE = 8192;
+const COVERED_AREAS = 64;
+const pictureSchema = object({
+  callId: codePointString(64),
+  takenAtMs: integer(0),
+  width: integer(1, PICTURE_SIDE),
+  height: integer(1, PICTURE_SIDE),
+  orientation: enumeration(["up", "down", "left", "right"]),
+});
+
+export interface VoicePictureLabel extends InferSchema<typeof pictureSchema> {
+  readonly scale: number;
+  readonly covered: readonly {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  }[];
+}
+
+const PICTURE_PARAMETERS = ["call", "at", "width", "height", "scale", "up", "covered"];
+
+export function parseVoicePictureLabel(rawQuery: string): VoicePictureLabel {
+  const given = new URLSearchParams(rawQuery);
+  const names = [...given.keys()];
+  if (
+    new Set(names).size !== names.length ||
+    names.some((name) => !PICTURE_PARAMETERS.includes(name))
+  )
+    throw new ContractValidationError("$", "has an unknown or repeated picture detail");
+  const whole = (value: string | null | undefined) =>
+    /^\d{1,15}$/u.test(value ?? "") ? Number(value) : null;
+  const label = pictureSchema.parse({
+    callId: given.get("call"),
+    takenAtMs: whole(given.get("at")),
+    width: whole(given.get("width")),
+    height: whole(given.get("height")),
+    orientation: given.get("up") ?? "up",
+  });
+  if (!VOICE_CALL_ID_PATTERN.test(label.callId))
+    throw new ContractValidationError("$.call", "is not a voice call number");
+  const scale = /^(?:1|0?\.\d{1,6})$/u.test(given.get("scale") ?? "")
+    ? Number(given.get("scale"))
+    : 0;
+  if (scale === 0) throw new ContractValidationError("$.scale", "must be above 0 and at most 1");
+  const areas = (given.get("covered") ?? "").split(";").filter((area) => area !== "");
+  if (areas.length > COVERED_AREAS)
+    throw new ContractValidationError("$.covered", "has too many areas");
+  const covered = areas.map((area) => {
+    const [x, y, width, height, ...rest] = area.split(",").map(whole);
+    if (x == null || y == null || !width || !height || rest.length > 0)
+      throw new ContractValidationError("$.covered", "has an area that is not x,y,width,height");
+    if (x + width > label.width || y + height > label.height)
+      throw new ContractValidationError("$.covered", "has an area outside the picture");
+    return { x, y, width, height };
+  });
+  return { ...label, scale, covered };
 }
 
 export const voiceUsageSchema = object({

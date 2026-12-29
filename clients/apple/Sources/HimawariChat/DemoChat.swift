@@ -211,8 +211,8 @@ public enum DemoChatFixtures {
             DemoRun(runId: runId, question: question, status: "accepted", line: .queued)
         }
 
-        static func working(_ runId: String, for question: String?, _ activity: ProcessLine.Doing.Activity, since: Date) -> DemoRun {
-            DemoRun(runId: runId, question: question, status: "running", line: .working(.init(activity: activity, startedAt: since)))
+        static func working(_ runId: String, for question: String?, _ activity: ProcessLine.Doing.Activity, about: String? = nil, since: Date) -> DemoRun {
+            DemoRun(runId: runId, question: question, status: "running", line: .working(.init(activity: activity, text: about, startedAt: since)))
         }
 
         static func step(_ runId: String, for question: String?, _ text: String, icon: String, since: Date, again: Bool = false) -> DemoRun {
@@ -1227,11 +1227,11 @@ public enum DemoChatFixtures {
         beforeAnswering(.preparing)
     }
 
-    private static func beforeAnswering(_ activity: ProcessLine.Doing.Activity) -> DemoChatState {
+    private static func beforeAnswering(_ activity: ProcessLine.Doing.Activity, about: String? = nil) -> DemoChatState {
         let start = now.addingTimeInterval(-4)
         var state = osaka(
             messages: [message("m1", 1, role: "owner", at: start)],
-            runs: [.working("run:0d", for: "m1", activity, since: start.addingTimeInterval(activity == .thinking ? 2 : 1))],
+            runs: [.working("run:0d", for: "m1", activity, about: about, since: start.addingTimeInterval(activity == .thinking ? 2 : 1))],
             texts: ["text:m1": question]
         )
         state.executions["run:0d"] = [
@@ -1241,8 +1241,8 @@ public enum DemoChatFixtures {
         return state
     }
 
-    public static func thinking() -> DemoChatState {
-        var state = beforeAnswering(.thinking)
+    public static func thinking(about: String? = nil) -> DemoChatState {
+        var state = beforeAnswering(.thinking, about: about)
         let start = now.addingTimeInterval(-4)
         state.executions["run:0d", default: []].append(
             ExecutionRecord(id: "run:0d-2:thinking", sequence: 3, itemId: "thinking", kind: .status, phase: .updated, name: "runtime.thinking.started", occurredAt: start.addingTimeInterval(2))

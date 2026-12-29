@@ -79,7 +79,7 @@ function heard({ phone, alsoHeard }: Case): string {
       id: "message:eval-said",
       text: phone,
       viaCall: true,
-      notes: { alsoHeard, frontClaimed: null },
+      notes: { alsoHeard, frontClaimed: null, seen: null },
     },
   ]);
   return `<himawari-context>\n${CHAT_RUNTIME_ENVIRONMENT_MARKER.text}\n${NOW}\n</himawari-context>\n${message}`;

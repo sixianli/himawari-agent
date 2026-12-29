@@ -113,6 +113,7 @@ export * from "./voice-command.js";
 export * from "./voice-credit.js";
 export * from "./voice-hearing.js";
 export * from "./voice-own-hearing.js";
+export * from "./voice-sight.js";
 export * from "./voice-sight-decision.js";
 export * from "./voice-spoken-text.js";
 export * from "./voice-stand-in.js";
