@@ -16,7 +16,8 @@ export const RUN_LOG_RETENTION_DAYS = Object.freeze({ normal: 14, problem: 90 })
 
 const SAME_RUN_TOOLS =
   "同一轮的工具执行、宕机续跑和诊断（apps/agent-service/src/production-runtime-tools.ts）";
-const SAME_RUN_SANDBOX = "同一轮的沙箱执行和续跑（apps/agent-service/src/production-sandbox-*.ts）";
+const RETIRED_SANDBOX =
+  "旧进程沙箱写的，写和读它的代码已随 ADR 0298 删掉；留着登记，过期清理才认得旧行并按保存期删掉";
 
 export const RUN_ARTIFACT_KINDS = {
   "trace-event": {
@@ -69,7 +70,7 @@ export const RUN_ARTIFACT_KINDS = {
     purpose: "trace",
     prefix: "runtime-tool-recovered-result:",
     retention: "run_log",
-    reader: SAME_RUN_TOOLS,
+    reader: RETIRED_SANDBOX,
   },
   "runtime-tool-output": {
     purpose: "trace",
@@ -94,7 +95,7 @@ export const RUN_ARTIFACT_KINDS = {
     purpose: "trace",
     prefix: "runtime-sandbox-delivery:",
     retention: "run_log",
-    reader: SAME_RUN_TOOLS,
+    reader: RETIRED_SANDBOX,
   },
   "runtime-file-read": {
     purpose: "trace",
@@ -162,73 +163,73 @@ export const RUN_ARTIFACT_KINDS = {
     purpose: "trace",
     prefix: "sandbox-control:",
     retention: "run_log",
-    reader: `${SAME_RUN_SANDBOX}；运维 diagnose`,
+    reader: RETIRED_SANDBOX,
   },
   "sandbox-scope": {
     purpose: "trace",
     prefix: "sandbox-scope:",
     retention: "run_log",
-    reader: SAME_RUN_SANDBOX,
+    reader: RETIRED_SANDBOX,
   },
   "sandbox-stream-page": {
     purpose: "trace",
     prefix: "sandbox-stream-page:",
     retention: "run_log",
-    reader: SAME_RUN_SANDBOX,
+    reader: RETIRED_SANDBOX,
   },
   "sandbox-stream-chunk": {
     purpose: "trace",
     prefix: "sandbox-stream-chunk:",
     retention: "run_log",
-    reader: SAME_RUN_SANDBOX,
+    reader: RETIRED_SANDBOX,
   },
   "sandbox-stream-end": {
     purpose: "trace",
     prefix: "sandbox-stream-end:",
     retention: "run_log",
-    reader: SAME_RUN_SANDBOX,
+    reader: RETIRED_SANDBOX,
   },
   "sandbox-stream-cursor": {
     purpose: "trace",
     prefix: "sandbox-stream-cursor:",
     retention: "run_log",
-    reader: SAME_RUN_SANDBOX,
+    reader: RETIRED_SANDBOX,
   },
   "sandbox-output-page": {
     purpose: "trace",
     prefix: "sandbox-output-page:",
     retention: "run_log",
-    reader: SAME_RUN_SANDBOX,
+    reader: RETIRED_SANDBOX,
   },
   "sandbox-readiness": {
     purpose: "trace",
     prefix: "sandbox-readiness:",
     retention: "run_log",
-    reader: SAME_RUN_SANDBOX,
+    reader: RETIRED_SANDBOX,
   },
   "sandbox-output-cursor": {
     purpose: "trace",
     prefix: "sandbox-output-cursor:",
     retention: "run_log",
-    reader: SAME_RUN_SANDBOX,
+    reader: RETIRED_SANDBOX,
   },
   "sandbox-tool-result-lost": {
     purpose: "trace",
     prefix: "sandbox-tool-result-lost:",
     retention: "run_log",
-    reader: SAME_RUN_SANDBOX,
+    reader: RETIRED_SANDBOX,
   },
   "sandbox-tool-result-unrecoverable": {
     purpose: "trace",
     prefix: "sandbox-tool-result-unrecoverable:",
     retention: "run_log",
-    reader: SAME_RUN_SANDBOX,
+    reader: RETIRED_SANDBOX,
   },
   "pi-file-recovery": {
     purpose: "trace",
     prefix: "pi-file-recovery:",
     retention: "run_log",
-    reader: SAME_RUN_SANDBOX,
+    reader: RETIRED_SANDBOX,
   },
   "managed-task": {
     purpose: "trace",

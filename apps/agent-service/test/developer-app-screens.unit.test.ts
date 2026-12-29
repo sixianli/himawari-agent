@@ -16,10 +16,12 @@ async function swiftScreens(): Promise<string[]> {
     path.join(root, "clients/apple/Sources/HimawariChat/TranscriptCollection.swift"),
     "utf8",
   );
-  const pages = her.slice(her.indexOf("var screen: String {"));
-  const cases = [
-    ...pages.slice(0, pages.indexOf("\n        }\n")).matchAll(/case \.\w+: "([^"]+)"/g),
-  ];
+  const cases = her
+    .split("var screen: String {")
+    .slice(1)
+    .flatMap((body) => [
+      ...body.slice(0, body.indexOf("\n        }\n")).matchAll(/case \.\w+: "([^"]+)"/g),
+    ]);
   const fixed = [...`${her}\n${chat}`.matchAll(/static let screen = "([^"]+)"/g)];
   return [...cases, ...fixed].map((match) => match[1] as string);
 }
@@ -29,6 +31,7 @@ describe("developer app screens", () => {
     const screens = await swiftScreens();
     expect(screens).toContain("chat");
     expect(screens).toContain("her");
+    expect(screens).toContain("tasks-now");
     expect(screens).toContain("memory");
     expect(screens.length).toBeGreaterThan(30);
     expect(screens.filter((screen) => !Object.hasOwn(APP_SCREEN_NAMES, screen))).toEqual([]);

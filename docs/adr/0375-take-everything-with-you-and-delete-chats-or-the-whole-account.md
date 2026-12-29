@@ -136,10 +136,10 @@ flowchart LR
 | 7 | 已做 | `clients/apple/App/UITests/ChatMessageMenuTests.swift`「testDeletingARoundTakesBothMessagesAwayAndPuttingItBackBringsThemBack」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testATrashedChatCanBePutBackOrDeletedForGoodAndLeavesTheList」；`test/integration/chat-deletion-memories.test.ts`「empties the trash by itself once the seven days are over」；`test/integration/chat-deletion-files.test.ts`「leaves the word nowhere once it is purged, sent files and project history included」；`clients/apple/Tests/HimawariChatTests/HeldMessagesTests.swift`「roundsDeletedOnTheServerLeaveThePhoneToo」 | |
 | 8 | 已做 | `packages/persistence-sqlite/test/chat-deletion-store.contract.test.ts`「keeps what was done and spent, without the words」；`packages/persistence-sqlite/test/chat-deletion-store.contract.test.ts`「keeps a timer the round set up, without the owner's words, and takes only its own report」；`test/integration/chat-deletion-files.test.ts`「leaves a file changed later, and one that was there before the round」；`test/integration/chat-deletion-memories.test.ts`「go with the round and come back with it, and the skill stays」 | |
 | 9 | 已做 | `packages/persistence-sqlite/test/chat-content-registry.contract.test.ts`「stops a new table that nobody registered」；`packages/persistence-sqlite/test/chat-deletion-store.contract.test.ts`「leaves the deleted word nowhere but in the trash, and keeps the other rounds」；`packages/persistence-sqlite/test/chat-deletion-store.contract.test.ts`「leaves nothing after purging, and cannot be put back」；`test/integration/chat-deletion-real-flow.test.ts`「事件、回执和没开口的理由都不再留着这句话，手机要读的新进展没有断；放回来原样接上，彻底删掉就没了」 | |
-| 10 | 没做 | 备份最多留 30 天和从旧备份恢复时照名单再删，排在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782) 后面，还没有 PR。删现有旧备份之前先给 Andy 看清单 | 2027-01-05 |
+| 10 | 没做 | 备份最多留 30 天和从旧备份恢复时照名单再删，排在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782) 后面。删现有旧备份之前先给 Andy 看清单 | 2027-01-31 |
 | 11 | 已做 | `packages/persistence-sqlite/test/chat-deletion-store.contract.test.ts`「takes a later round's shortened history with it, gives it back, and purges it」；`packages/persistence-sqlite/test/chat-deletion-store.contract.test.ts`「does not bring back a history that still holds another deleted round」；`test/integration/chat-deletion-memories.test.ts`「throws away the prompt kept for the next model call when rounds go or come back」 | |
-| 12 | 没做 | 删账号是最后一步，还没有 PR | 2027-01-05 |
-| 13 | 没做 | 删账号是最后一步，还没有 PR | 2027-01-05 |
+| 12 | 没做 | 删账号是最后一步，排在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782) 后面，还没有 PR | 2027-01-31 |
+| 13 | 没做 | 删账号是最后一步，排在 [PR 1782](https://github.com/sixianli/himawari-agent/pull/1782) 后面，还没有 PR | 2027-01-31 |
 
 <a id="limits"></a>
 

@@ -107,12 +107,12 @@ function setup(h: Harness) {
           runId: createRunId(runId),
           toolCallId: toolCallId ?? `call:${++calls}`,
           capabilityRef: "device.action",
-          capabilityHandleRef: null,
           arguments: args as never,
           dataClassification: "private",
         },
         {
           authorize: async () => undefined,
+          holdInTrial: async () => undefined,
           markExternalContent: () => h.externalContent.mark(createRunId(runId), "perception_read"),
         },
       )) as { value: Record<string, unknown> }

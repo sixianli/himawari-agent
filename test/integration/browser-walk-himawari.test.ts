@@ -309,7 +309,6 @@ beforeAll(async () => {
   for (const [name, entry] of [
     ["himawari", entrypoints.himawari],
     ["himawari-agent-service", entrypoints.agentService],
-    ["himawari-execution-worker", entrypoints.executionWorker],
   ]) {
     const file = path.join(release, "bin", name);
     await writeFile(

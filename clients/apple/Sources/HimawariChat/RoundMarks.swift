@@ -37,7 +37,7 @@ extension ChatRow {
         case let .message(message): message.role == .system && message.runId == nil ? nil : ChatRounds.id(of: message)
         case let .job(job): job.runId
         case let .approvals(runId, _), let .browser(runId): runId
-        case .streaming, .queued, .sent, .awaiting, .deleted: nil
+        case .streaming, .queued, .sent, .awaiting, .deleted, .caption: nil
         }
     }
 

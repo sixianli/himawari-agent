@@ -1,16 +1,17 @@
 import type { AgentId, MemoryId, OwnerId } from "@himawari-agent/domain";
+import type { MemoryOriginName } from "@himawari-agent/gateway-contracts";
 
 export type MemoryCheckupReason = "conflict" | "unused" | "low_confidence" | "source_unavailable";
 export type MemoryCheckupAction = "confirm" | "delete" | "merge";
 
 export interface MemoryCheckupBefore {
-  readonly tentative: boolean;
+  readonly origin?: MemoryOriginName | null;
   readonly status?: "active" | "archived";
   readonly dropMemoryId?: MemoryId;
   readonly dropStatus?: "active" | "archived";
   readonly dropSupersededBy?: MemoryId | null;
   readonly dropValidTo?: string | null;
-  readonly keepTentative?: boolean;
+  readonly keepOrigin?: MemoryOriginName | null;
 }
 
 export interface MemoryCheckupItem {

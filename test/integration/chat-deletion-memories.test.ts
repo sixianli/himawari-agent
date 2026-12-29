@@ -23,6 +23,7 @@ import {
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chatDeletionListFile } from "../../apps/agent-service/src/chat-deletion-list-file.ts";
+import { outsideOriginReader } from "../../apps/agent-service/src/memory-outside-origins.ts";
 import { ProductionChatDays } from "../../apps/agent-service/src/production-chat-days.ts";
 import { ProductionChatDeletion } from "../../apps/agent-service/src/production-chat-deletion.ts";
 import { ProductionChatDeletionControl } from "../../apps/agent-service/src/production-chat-deletion-control.ts";
@@ -33,6 +34,7 @@ import {
   ProductionMemoryWriter,
   ProductionMemoryWriteTools,
 } from "../../apps/agent-service/src/production-memory-write.ts";
+import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 
 const OWNER_ID = createOwnerId("owner-chat-deletion");
@@ -240,7 +242,14 @@ async function open() {
     clock,
   };
   tools = new ProductionMemoryWriteTools({
+    files: {
+      import: async () => {
+        throw new Error("no file is imported here");
+      },
+    },
+    outsideOrigin: outsideOriginReader(productionToolActionRegistry()),
     writer: new ProductionMemoryWriter({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       ...shared,
       threads: repository.threadRepository(),
       limits: { maximumCharacters: 300, maximumWritesPerRun: 50 },

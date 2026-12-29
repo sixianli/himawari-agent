@@ -31,6 +31,21 @@ export function readRoundScope(
       .pluck()
       .all({ ownerId: input.ownerId, agentId: input.agentId }) as string[],
   );
+  const inProjects = new Set(
+    database
+      .prepare(
+        `SELECT coordinator.thread_id FROM project_coordinators coordinator
+          JOIN projects project ON project.id = coordinator.project_id
+          WHERE project.owner_id = @ownerId AND project.agent_id = @agentId
+        UNION SELECT line.thread_id FROM project_lines line
+          JOIN project_coordinators coordinator ON coordinator.project_id = line.project_id
+          JOIN projects project ON project.id = line.project_id
+          WHERE project.owner_id = @ownerId AND project.agent_id = @agentId`,
+      )
+      .pluck()
+      .all({ ownerId: input.ownerId, agentId: input.agentId }) as string[],
+  );
+  for (const threadId of inProjects) working.add(threadId);
   const above = new Set(
     listed(
       `WITH RECURSIVE parents (thread_id) AS (
@@ -118,6 +133,19 @@ export function readRoundScope(
       if (threadId !== null) threads.add(threadId);
       if (runId !== null) runs.add(runId);
     }
+    const heard = listed(
+      `SELECT DISTINCT event.run_id AS runId FROM thread_messages message
+      JOIN project_words words ON words.message_id = message.id
+      JOIN inbox_events event ON event.owner_id = message.owner_id
+        AND event.agent_id = message.agent_id AND event.source_kind = 'project_words'
+        AND event.source_ref = words.id
+      WHERE message.owner_id = @ownerId AND message.agent_id = @agentId
+        AND event.run_id IS NOT NULL
+        AND (message.id IN (SELECT value FROM json_each(@values))
+          OR message.run_id IN (SELECT value FROM json_each(@values)))`,
+      [...input.messageIds, ...runs],
+    ) as { runId: string }[];
+    for (const { runId } of heard) runs.add(runId);
     const reporting = listed(
       `SELECT e.subthread_id AS threadId, s.opened_by_run_id AS openedBy, (
           SELECT r.id FROM runs r
@@ -131,7 +159,7 @@ export function readRoundScope(
       [...runs],
     ) as { threadId: string; openedBy: string; reportedBy: string | null }[];
     for (const { threadId, openedBy, reportedBy } of reporting) {
-      if (threads.has(threadId)) continue;
+      if (threads.has(threadId) || inProjects.has(threadId)) continue;
       if (!working.has(threadId)) runs.add(openedBy);
       else if (reportedBy !== null) runs.add(reportedBy);
     }

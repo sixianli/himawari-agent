@@ -14,6 +14,7 @@ import {
   type DeletedFile,
   type DurableMemoryService,
   type FileDeletionPlan,
+  type HeldQuote,
   type ListedChatDeletion,
   type MemoryBookStorePort,
   type MemoryDeletionPlan,
@@ -24,20 +25,19 @@ import {
   type ProductMemoryStatePort,
   planFileDeletion,
   planMemoryDeletion,
-  type RemovedSkillQuotes,
-  type RewrittenSkillEvidence,
-  type SkillDeletionPlan,
+  type QuoteDeletionPlan,
+  type QuoteHolder,
+  type RemovedQuotes,
+  type RewrittenQuotes,
   type SkillTrialSelection,
-  type SkillVersionEvidence,
   type ThreadCreateInput,
-  withoutSkillQuotes,
-  withSkillQuotes,
+  textHoldsQuote,
+  withoutQuotesOf,
+  withQuotesBack,
 } from "@himawari-agent/application";
 import type { ChatDeletionList } from "./chat-deletion-list-file.js";
 import { type ProductionChatFiles, placedPathsOfCard } from "./production-chat-files.js";
 import type { ProductionComputerTrash } from "./production-computer-tools.js";
-import { quoteFromOwnerMessage } from "./production-memory-candidates.js";
-import { parseSkillEvidence, type SkillEvidence } from "./production-skill-book.js";
 import type { ProductionSkillTrials } from "./production-skill-trials.js";
 import { uploadedArtifact, uploadedFiles } from "./production-uploaded-files.js";
 
@@ -84,7 +84,10 @@ export interface ChatDeletionPreview {
   readonly running: boolean;
   readonly memories: readonly { readonly memoryId: string; readonly text: string }[];
   readonly files: readonly DeletedFile[];
-  readonly kept: readonly { readonly kind: "reminder" | "rule" | "timer"; readonly text: string }[];
+  readonly kept: readonly {
+    readonly kind: "reminder" | "rule" | "timer" | "project";
+    readonly text: string;
+  }[];
 }
 
 export interface DeleteRoundsInput {
@@ -99,6 +102,12 @@ type SelectedRounds = DeleteRoundsInput & {
   readonly copyRefs: readonly string[];
   readonly skillTrials: SkillTrialSelection;
 };
+
+const EXCHANGE_TEXT_PREFIX = "subthread-exchange:";
+
+interface QuotingDocument extends Readonly<Record<string, unknown>> {
+  readonly quotes: readonly HeldQuote[];
+}
 
 const NO_SKILL_TRIALS: SkillTrialSelection = Object.freeze({
   ids: [],
@@ -132,12 +141,12 @@ export class ProductionChatDeletion {
       const text = await textOf(memoryId);
       if (text) memories.push({ memoryId, text });
     }
-    const kept: { kind: "reminder" | "rule" | "timer"; text: string }[] = [];
+    const kept: { kind: "reminder" | "rule" | "timer" | "project"; text: string }[] = [];
     for (const { memoryId, as } of plan.stays) {
       const text = await textOf(memoryId);
       if (text) kept.push({ kind: as, text });
     }
-    for (const { matter } of evidence.standing) kept.push({ kind: "timer", text: matter });
+    for (const { kind, matter } of evidence.standing) kept.push({ kind, text: matter });
     return {
       threadId: evidence.scope.threadId,
       rounds: evidence.scope.roundCount,
@@ -301,7 +310,12 @@ export class ProductionChatDeletion {
           }),
         ),
       );
-      copies.push(...refs.filter((_, index) => isCopy(texts[index] ?? "")));
+      copies.push(
+        ...refs.filter((ref, index) => {
+          const text = texts[index] ?? "";
+          return isCopy(ref.startsWith(EXCHANGE_TEXT_PREFIX) ? `${threadId}\n${text}` : text);
+        }),
+      );
     }
     return { copyRefs: copies, skillTrials };
   }
@@ -346,38 +360,45 @@ export class ProductionChatDeletion {
   }
 
   async #withoutQuotes(
-    { scope, skills: versions }: ChatDeletionEvidence,
+    { scope, skills: versions, saidAt }: ChatDeletionEvidence,
     at: string,
   ): Promise<{
-    readonly skills: SkillDeletionPlan;
-    readonly skillEvidence: readonly RewrittenSkillEvidence[];
+    readonly skills: QuoteDeletionPlan;
+    readonly skillEvidence: readonly RewrittenQuotes[];
   }> {
-    const messageIds = new Set(scope.messageIds);
-    const removed: RemovedSkillQuotes[] = [];
-    const skillEvidence: RewrittenSkillEvidence[] = [];
+    const deleted = { ids: new Set(scope.messageIds), saidAt: new Set(saidAt) };
+    const removed: RemovedQuotes[] = [];
+    const skillEvidence: RewrittenQuotes[] = [];
     for (const version of versions) {
       const evidence = await this.#skillEvidence(version);
-      const { quotes, kept } = withoutSkillQuotes(evidence?.quotes ?? [], messageIds);
+      const { quotes, kept } = withoutQuotesOf(evidence?.quotes ?? [], deleted);
       if (!evidence || quotes.length === 0) continue;
-      removed.push({ skillId: version.skillId, version: version.version, quotes });
+      removed.push({
+        holder: version.holder,
+        holderId: version.holderId,
+        version: version.version,
+        quotes,
+      });
       skillEvidence.push(await this.#rewritten(version, { ...evidence, quotes: kept }, at));
     }
     return { skills: { versions, removed }, skillEvidence };
   }
 
-  async #withQuotes(bundle: string, at: string): Promise<readonly RewrittenSkillEvidence[]> {
-    const { skills } = JSON.parse(bundle) as { readonly skills: SkillDeletionPlan["removed"] };
+  async #withQuotes(bundle: string, at: string): Promise<readonly RewrittenQuotes[]> {
+    const { skills } = JSON.parse(bundle) as { readonly skills: QuoteDeletionPlan["removed"] };
     if (skills.length === 0) return [];
-    const versions = await this.#options.store.skillEvidence({ ...this.#scope(), since: null });
-    const skillEvidence: RewrittenSkillEvidence[] = [];
-    for (const { skillId, version, quotes } of skills) {
-      const current = versions.find((each) => each.skillId === skillId && each.version === version);
+    const versions = await this.#options.store.quoteHolders({ ...this.#scope(), since: null });
+    const skillEvidence: RewrittenQuotes[] = [];
+    for (const { holder, holderId, version, quotes } of skills) {
+      const current = versions.find(
+        (each) => each.holder === holder && each.holderId === holderId && each.version === version,
+      );
       const evidence = current && (await this.#skillEvidence(current));
       if (current && evidence)
         skillEvidence.push(
           await this.#rewritten(
             current,
-            { ...evidence, quotes: withSkillQuotes(evidence.quotes, quotes) },
+            { ...evidence, quotes: withQuotesBack(evidence.quotes, quotes) },
             at,
           ),
         );
@@ -385,17 +406,17 @@ export class ProductionChatDeletion {
     return skillEvidence;
   }
 
-  async #skillEvidence({ evidenceRef }: SkillVersionEvidence): Promise<SkillEvidence | undefined> {
+  async #skillEvidence({ evidenceRef }: QuoteHolder): Promise<QuotingDocument | undefined> {
     const stored = await this.#read(evidenceRef);
-    return stored === undefined ? undefined : parseSkillEvidence(stored);
+    return stored === undefined ? undefined : (JSON.parse(stored) as QuotingDocument);
   }
 
   async #rewritten(
-    version: SkillVersionEvidence,
-    evidence: SkillEvidence,
+    version: QuoteHolder,
+    evidence: QuotingDocument,
     at: string,
-  ): Promise<RewrittenSkillEvidence> {
-    const ref = `skill-evidence:${randomUUID()}`;
+  ): Promise<RewrittenQuotes> {
+    const ref = `${version.holder}-evidence:${randomUUID()}`;
     return { ...version, payload: await this.#seal(ref, JSON.stringify(evidence), at) };
   }
 
@@ -656,7 +677,7 @@ export class ProductionChatDeletion {
       {
         deletedMessages,
         read: (ref) => texts.get(ref),
-        quoteFrom: quoteFromOwnerMessage,
+        quoteFrom: textHoldsQuote,
       },
       wanted.forgetMemories,
     );

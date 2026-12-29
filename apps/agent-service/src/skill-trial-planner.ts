@@ -59,7 +59,6 @@ const squeezed = (text: string) => text.replace(/\s+/gu, " ").trim();
 const descriptor: RuntimeToolDescriptor = {
   name: SKILL_TRIAL_PLAN_TOOL,
   capabilityRef: SKILL_TRIAL_PLAN_CAPABILITY_REF,
-  capabilityHandleRef: null,
   alwaysResident: true,
   description: TOOL_SKILL_TRIAL_PLAN.text,
   parameters: {

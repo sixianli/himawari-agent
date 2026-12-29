@@ -10,7 +10,6 @@ export function ownerTellDescriptor(): RuntimeToolDescriptor {
     definition: "owner-tell",
     name: "user_tell",
     capabilityRef: OWNER_TELL_CAPABILITY_REF,
-    capabilityHandleRef: null,
   };
 }
 
@@ -19,7 +18,6 @@ export function toolResultRecallDescriptor(): RuntimeToolDescriptor {
     definition: "tool-result-recall",
     name: "tool_result_get",
     capabilityRef: TOOL_RESULT_RECALL_CAPABILITY_REF,
-    capabilityHandleRef: null,
   };
 }
 
@@ -28,6 +26,5 @@ export function toolSearchDescriptor(): RuntimeToolDescriptor {
     definition: "tool-search",
     name: "tool_search",
     capabilityRef: TOOL_SEARCH_CAPABILITY_REF,
-    capabilityHandleRef: null,
   };
 }

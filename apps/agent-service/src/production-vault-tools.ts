@@ -21,7 +21,6 @@ export function vaultToolDescriptors(): readonly RuntimeToolDescriptor[] {
     {
       name: "vault_list",
       capabilityRef: VAULT_LIST_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_VAULT_LIST.text,
       parameters: { type: "object", properties: {}, additionalProperties: false },
     },

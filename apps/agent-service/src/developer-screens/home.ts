@@ -164,15 +164,12 @@ function failedTile(context: ScreenContext, list: readonly Slot[]): Tile {
 
 function recallTile(context: ScreenContext): Tile {
   const score = recallScore(context);
-  const same = score
-    ? score.rounds.length - 1 - score.rounds.findLastIndex((right) => right !== score.rounds.at(-1))
-    : 0;
   return {
     title: "记忆找得对不对",
     value: score ? String(score.right) : "—",
-    valueTone: "ink",
+    valueTone: score?.failed ? "red" : "ink",
     suffix: score ? `/ ${score.total}` : null,
-    caption: score ? (same > 1 ? `最近 ${same} 次考试都一样` : "刚变过") : "还没有成绩",
+    caption: score?.day ?? "还没有成绩",
     chart:
       score && score.rounds.length > 1
         ? {

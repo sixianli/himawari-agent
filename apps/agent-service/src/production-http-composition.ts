@@ -6,7 +6,6 @@ import type {
   CancelCoordinatedRunInput,
   ChatAppAdapter,
   DurableMemoryService,
-  MemoryExtractionAuditRecord,
   OwnerScreenBook,
   OwnerTimeZoneBook,
   PayloadProtectionRequest,
@@ -15,6 +14,7 @@ import type {
   ThreadCreateInput,
   ThreadGatewayInboundMessage,
   ThreadSkillNoticesPort,
+  ThreadSoulNoticesPort,
 } from "@himawari-agent/application";
 import {
   AgentThreadGatewayService,
@@ -51,6 +51,7 @@ import {
   ProductThreadGatewayAdapter,
   perceptionSearchEvidenceText,
   RecentAuthenticationGuard,
+  RUN_THINKING_LEVELS,
   RunAccountReader,
   type RunLifecyclePort,
   type SessionDeviceStatePort,
@@ -136,7 +137,6 @@ import { ProductionApprovalAnswers } from "./production-approval-answers.js";
 import {
   createProductionApprovalGateway,
   PRODUCTION_APPROVAL_OPERATIONS,
-  PRODUCTION_CAPABILITY_OPERATIONS,
 } from "./production-approval-gateway.js";
 import {
   handedBackTo,
@@ -196,6 +196,7 @@ import { PRODUCTION_HOME_OPERATIONS, ProductionHomeControl } from "./production-
 import {
   inboxApprovalWaitMs,
   makeWayAfter,
+  ownerHeardWithinMs,
   productionInbox,
 } from "./production-inbox-composition.js";
 import { type InboxRunRegistry, ProductionInboxDelivery } from "./production-inbox-delivery.js";
@@ -281,6 +282,7 @@ import type { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import type { ProductionReviews } from "./production-reviews.js";
 import { ProductionRoundRetry } from "./production-round-retry.js";
 import { configuredWorkspaceGrant } from "./production-run-policy.js";
+import { ProductionSaidWhileWorking } from "./production-said-while-working.js";
 import {
   PRODUCTION_SEARCH_OPERATIONS,
   ProductionSearchControl,
@@ -307,12 +309,18 @@ import {
   type ProductionSkillControl,
 } from "./production-skill-control.js";
 import { skillTrialAnswered, withdrawSkillTrialCards } from "./production-skill-trial-reports.js";
+import type { SoulServices } from "./production-soul-composition.js";
+import { PRODUCTION_SOUL_OPERATIONS } from "./production-soul-control.js";
 import { createProductionSpeech } from "./production-speech.js";
 import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
   ProductionSpokenDecisions,
   spokenMessagesReader,
 } from "./production-spoken-decisions.js";
+import {
+  ProductionStepResults,
+  type ProductionStepResultsOptions,
+} from "./production-step-results.js";
 import {
   cancelSubthreadRuns,
   localTime,
@@ -328,6 +336,7 @@ import {
 import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import type { ProductionTrials } from "./production-trials.js";
 import type { ProductionUntoldResults } from "./production-untold-results.js";
+import { createProductionVoice, type ProductionVoiceOptions } from "./production-voice.js";
 import { PRODUCTION_WAITING_OPERATIONS, ProductionWaitingControl } from "./production-waiting.js";
 import { cancellingWithCards } from "./production-waiting-cards.js";
 import { WebPushPresence } from "./production-web-push.js";
@@ -335,6 +344,7 @@ import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
   ProductionWebPushControl,
 } from "./production-web-push-control.js";
+import { ProductionWordsPlacement } from "./production-words-placement.js";
 import type { ModelOutageBreaker } from "./retry-backoff.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
@@ -368,6 +378,8 @@ const DEVICE_COMMAND_PATHS: ReadonlySet<string> = new Set(
   ),
 );
 
+const VOICE_COMMAND_PATH = "/api/device/v1/voice";
+
 export interface ProductionHttpCompositionSecretSources {
   readonly provider: HostProviderSecretSource;
   readonly keys: HostSecretMaterialSource;
@@ -400,12 +412,24 @@ export interface ProductionHttpCompositionOptions {
     "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
   >;
   readonly appFieldTitles?: AppFieldTitles;
+  readonly stepResults?: Pick<
+    ProductionStepResultsOptions,
+    "externalTag" | "generate" | "onFailure"
+  >;
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
   ) => Promise<void>;
   readonly pauseCompaction?: () => CompactionPause;
   readonly untoldResults?: Pick<ProductionUntoldResults, "registerSources" | "attach">;
   readonly onCommandAccepted?: (path: string) => void;
+  readonly judge?: ProductionVoiceOptions["judge"];
+  readonly voiceTalk?: ProductionVoiceOptions["voiceTalk"];
+  readonly onWordsNotJudged?: (error: unknown) => void;
+  readonly voiceFrontHost?: ProductionVoiceOptions["host"];
+  readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
+  readonly onVoiceReport?: ProductionVoiceOptions["onReport"];
+  readonly onVoicePhoneCondition?: ProductionVoiceOptions["onPhoneCondition"];
+  readonly voiceEar?: ProductionVoiceOptions["ear"];
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
@@ -419,6 +443,8 @@ export interface ProductionHttpCompositionOptions {
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
   readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
   readonly skillNotices?: ThreadSkillNoticesPort;
+  readonly soul?: Pick<SoulServices, "book" | "control" | "proposals" | "reports" | "start">;
+  readonly soulNotices?: ThreadSoulNoticesPort;
   readonly threadSignals?: ThreadSignalHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly macChromeCards?: Pick<MacChromeCards, "registerSource" | "attach" | "answered">;
@@ -484,7 +510,6 @@ export interface ProductionHttpCompositionOptions {
     readonly importDuplicates?: NonNullable<
       ConstructorParameters<typeof ProductionMemoryControl>[0]["importDuplicates"]
     >;
-    readonly onAudit: (record: MemoryExtractionAuditRecord) => void;
   };
   readonly webPush?: {
     readonly presence: WebPushPresence;
@@ -522,7 +547,7 @@ export interface ProductionHttpCompositionOptions {
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<
         ProductionOwnerSteering,
-        "listening" | "deliver" | "steer" | "offer" | "finishingAnswer"
+        "listening" | "deliver" | "steer" | "offer" | "finishingAnswer" | "passOn" | "takeBack"
       >;
       readonly wakeRuns: () => void;
     };
@@ -555,7 +580,7 @@ export interface ProductionHttpComposition {
   readonly waiting: Pick<ProductionWaitingControl, "count">;
   readonly perception: Pick<PerceptionService, "reserveModelCost" | "prune">;
   readonly ownerSettings: OwnerSettingsGatewayPort;
-  listen(): Promise<string>;
+  listen(opening?: () => void): Promise<string>;
   stopInbox(): Promise<void>;
   close(): Promise<void>;
 }
@@ -908,6 +933,7 @@ function routeOptions(
   timersAvailable: boolean,
   actionsAvailable: boolean,
   skillsAvailable: boolean,
+  soulAvailable: boolean,
   mailboxAvailable: boolean,
   projectsAvailable: boolean,
 ): HttpGatewayServerOptions {
@@ -935,7 +961,6 @@ function routeOptions(
         ...PRODUCTION_SERVER_STATUS_OPERATIONS,
         ...(operatorInstance ? PRODUCTION_DEVELOPER_OPERATIONS : []),
         ...PRODUCTION_APP_REPORT_OPERATIONS,
-        ...PRODUCTION_CAPABILITY_OPERATIONS,
         ...PRODUCTION_DEVICE_OPERATIONS,
         ...PRODUCTION_HOME_OPERATIONS,
         ...PRODUCTION_WAITING_OPERATIONS,
@@ -951,6 +976,7 @@ function routeOptions(
         ...(timersAvailable ? PRODUCTION_TIMER_OPERATIONS : []),
         ...(actionsAvailable ? PRODUCTION_ACTION_OPERATIONS : []),
         ...(skillsAvailable ? PRODUCTION_SKILL_OPERATIONS : []),
+        ...(soulAvailable ? PRODUCTION_SOUL_OPERATIONS : []),
         ...(mailboxAvailable ? PRODUCTION_MAILBOX_OPERATIONS : []),
         ...(projectsAvailable ? PRODUCTION_PROJECT_OPERATIONS : []),
       ],
@@ -1066,7 +1092,7 @@ export async function createProductionHttpComposition(
     authority: () => authorityForConfiguration(configuration, options.authority()),
     ...(options.inbox?.mainThread ? { ownerInbox: { queued: () => wakeInbox() } } : {}),
   });
-  const roundRetry = new ProductionRoundRetry({
+  const answeringAgain = {
     ownerId,
     agentId,
     threads,
@@ -1075,6 +1101,12 @@ export async function createProductionHttpComposition(
       ((await deviceModels?.ownerChoice({ ownerId, agentId })) as RunModelSelection | null) ?? null,
     wakeRuns: () => options.inbox?.mainThread?.wakeRuns(),
     clock: { now: clock },
+  };
+  const roundRetry = new ProductionRoundRetry(answeringAgain);
+  const wordsPlacement = new ProductionWordsPlacement({
+    ...answeringAgain,
+    ...(options.inbox?.mainThread?.steering ? { steering: options.inbox.mainThread.steering } : {}),
+    ...(cancelWithCards ? { cancelRun: cancelWithCards } : {}),
   });
   const threadDeletion = new ThreadDeletionCoordinationService({
     repository: threads,
@@ -1101,20 +1133,6 @@ export async function createProductionHttpComposition(
     protector: payloadProtector,
     ...(options.live ? { live: options.live } : {}),
     ...(options.appFieldTitles ? { appFieldTitles: options.appFieldTitles } : {}),
-    resources: {
-      readInventory: async (scope) => {
-        if (scope.ownerId !== ownerId || scope.agentId !== agentId)
-          throw new ApplicationPortError(
-            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-            "THREAD_EXECUTION_RESOURCE_SCOPE_MISMATCH",
-          );
-        return repository
-          .sandboxExecutionPreparations(ownerId, agentId)
-          .readRunInventory({ runId: scope.runId });
-      },
-      now: clock,
-      digest: (bytes) => createHash("sha256").update(bytes).digest("hex"),
-    },
   });
   const messageFiles = threadMessageFilesReader(repository.threadArtifacts(), threads);
   const chatAppTitle = (app: string) =>
@@ -1127,6 +1145,20 @@ export async function createProductionHttpComposition(
     protector: payloadProtector,
   });
   const threadAdapter = new ProductThreadGatewayAdapter({
+    ...(options.stepResults
+      ? {
+          stepResults: new ProductionStepResults({
+            ...options.stepResults,
+            ownerId,
+            agentId,
+            store: repository.stepResults(),
+            execution,
+            payloads: repository.payloadStore(ownerId, agentId),
+            protector: payloadProtector,
+            clock: { now: clock },
+          }),
+        }
+      : {}),
     ...(backgroundWork
       ? {
           backgroundWork: {
@@ -1142,10 +1174,11 @@ export async function createProductionHttpComposition(
       : {}),
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
-    memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
+    memoryNotices: memoryNoticesReader(repository.memoryChangeBatches(), repository.memoryBook()),
     ...(options.ownMailbox ? { letters: lettersInChatReader(options.ownMailbox.mailbox) } : {}),
     messageProjects: messageProjectsReader(repository.projects()),
     ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
+    ...(options.soulNotices ? { soulNotices: options.soulNotices } : {}),
     chatAppTitle,
     messageFiles,
     validateModelSelection: (selection, classification) => {
@@ -1197,6 +1230,9 @@ export async function createProductionHttpComposition(
     },
     execution,
     retryRun: (input) => roundRetry.retry(input),
+    ...(ownerHeardWithinMs(configuration) === undefined
+      ? {}
+      : { placeWords: (input) => wordsPlacement.place(input) }),
     repository: threads,
     commands: threadCommands,
     queries: new ThreadQueryService(threads),
@@ -1330,6 +1366,31 @@ export async function createProductionHttpComposition(
           configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun,
         clock: { now: clock },
         waitMs: makeWayAfter(configuration).ownerWaitMs,
+        ...(ownerHeardWithinMs(configuration) === undefined
+          ? {}
+          : {
+              whileWorking: new ProductionSaidWhileWorking({
+                ownerId,
+                agentId,
+                threads,
+                payloads: memoryPayloads,
+                protector: payloadProtector,
+                judge: options.judge,
+                steps: async (threadId, run) => {
+                  const thread = await threads.read(ownerId, agentId, threadId);
+                  return thread
+                    ? execution.recentSteps({
+                        ownerId,
+                        agentId,
+                        threadId,
+                        answerLocale: thread.answerLocale,
+                        run,
+                      })
+                    : [];
+                },
+                onFailure: (error) => options.onWordsNotJudged?.(error),
+              }),
+            }),
         released: () => {
           ownerSpoke();
           mainThreadInbox.wakeRuns();
@@ -1359,8 +1420,14 @@ export async function createProductionHttpComposition(
         ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
         ...(mainThreadInbox.steering
           ? {
-              steerRun: (runId, ref, text) =>
-                mainThreadInbox.steering?.steer(runId, { ref, modelContent: text }) ?? false,
+              steerRun: (runId, ref, text, fromAbove) =>
+                mainThreadInbox.steering?.steer(runId, {
+                  ref,
+                  modelContent: text,
+                  ...(fromAbove && ownerHeardWithinMs(configuration) !== undefined
+                    ? { cutsIn: true as const }
+                    : {}),
+                }) ?? false,
             }
           : {}),
         checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
@@ -1614,6 +1681,12 @@ export async function createProductionHttpComposition(
     skillTrials.reports.attach(inbox.inbox);
     skillTrials.trials.wake();
   }
+  const soul = mainThreadInbox ? options.soul : undefined;
+  if (soul) {
+    soul.reports.registerSource(inbox.inbox.sources);
+    soul.reports.attach(inbox.inbox);
+    soul.start();
+  }
   mainThreadInbox?.realJobs?.wake();
   const proactive = options.proactive;
   if (proactive) {
@@ -1701,7 +1774,6 @@ export async function createProductionHttpComposition(
         ...(options.memory.importDuplicates
           ? { importDuplicates: options.memory.importDuplicates }
           : {}),
-        onAudit: options.memory.onAudit,
       })
     : undefined;
   const pairedDevices = new PairedDeviceService({
@@ -1724,6 +1796,38 @@ export async function createProductionHttpComposition(
       const wipe = await options.webPush?.applePush?.prepareWipe(deviceId).catch(report);
       return wipe ? () => wipe().catch(report) : undefined;
     },
+  });
+  const voice = createProductionVoice({
+    configuration,
+    judge: options.judge,
+    voiceTalk: options.voiceTalk,
+    resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
+    ...(options.soul ? { soul: async () => (await options.soul?.book.current())?.text } : {}),
+    store: repository.voiceCalls(),
+    threads,
+    commands: threadCommands,
+    approvals: repository.authorizationStore(),
+    gateway: threadGateway,
+    authority: () => ({
+      deploymentId: configuration.deploymentId,
+      authorityEpoch: authority.authorityEpoch,
+      fencingToken: authority.fencingToken,
+    }),
+    modelSelection: async () => {
+      const choice = await deviceModels?.ownerChoice({ ownerId, agentId });
+      const thinkingLevel = RUN_THINKING_LEVELS.find((level) => level === choice?.thinkingLevel);
+      return choice && thinkingLevel ? { modelRef: choice.modelRef, thinkingLevel } : null;
+    },
+    payloads: repository.payloadStore(ownerId, agentId),
+    protector: payloadProtector,
+    clock: { now: clock },
+    wake: () => options.onCommandAccepted?.(VOICE_COMMAND_PATH),
+    stillAllowed: (deviceId) => pairedDevices.stillActive(deviceId),
+    onFailure: (stage, callId, error) => options.onVoiceFailure?.(stage, callId, error),
+    onReport: options.onVoiceReport,
+    onPhoneCondition: options.onVoicePhoneCondition,
+    ear: options.voiceEar,
+    ...(options.voiceFrontHost ? { host: options.voiceFrontHost } : {}),
   });
   const pushPresence = options.webPush?.presence ?? new WebPushPresence();
   const applePush = options.webPush?.applePush;
@@ -2031,12 +2135,14 @@ export async function createProductionHttpComposition(
     browserHandOvers ||
     macChromeCards ||
     options.heldFiles ||
+    soul ||
     skillTrials
       ? {
           onApprovalResolved: async (approval) => {
             if (await browserHandOvers?.answered(approval)) return;
             if (await macChromeCards?.answered(approval)) return;
             await approvalAnswers?.answered(approval);
+            if (await soul?.proposals.answered(approval)) return;
             await options.deviceActions?.service.reconcile(approval.id);
             await options.heldFiles?.(approval);
             if (skillTrials) await skillTrialAnswered(approval, skillTrials.trials);
@@ -2100,6 +2206,7 @@ export async function createProductionHttpComposition(
     }),
     ...(options.actionControl ? { actionControl: options.actionControl } : {}),
     ...(options.skillControl ? { skillControl: options.skillControl } : {}),
+    ...(options.soul ? { soulControl: options.soul.control } : {}),
     ...(ownMailbox
       ? {
           mailboxControl: new ProductionMailboxControl({
@@ -2228,6 +2335,7 @@ export async function createProductionHttpComposition(
               payloads: memoryPayloads,
               protector: payloadProtector,
             }),
+            ...(voice ? { voiceUsage: () => voice.calls.month() } : {}),
             models: configuration.modelDescriptors,
             contextLimits: contextLimitsOf(
               configuration.modelDescriptors.map((descriptor) => ({
@@ -2331,6 +2439,7 @@ export async function createProductionHttpComposition(
       Boolean(options.inbox?.mainThread?.subthreads),
       Boolean(options.actionControl),
       Boolean(options.skillControl),
+      Boolean(options.soul),
       Boolean(ownMailbox),
       Boolean(options.projects),
     ),
@@ -2474,6 +2583,16 @@ export async function createProductionHttpComposition(
         : {}),
       voiceGates: () => DEFAULT_VOICE_GATES,
       ...(speech ? { speech } : {}),
+      ...(voice
+        ? {
+            voice: {
+              open: (request) => voice.calls.open(request),
+              usage: (authentication) => voice.calls.usage(authentication),
+              fronts: voice.fronts,
+              close: () => voice.calls.close(),
+            },
+          }
+        : {}),
       ...(options.queryPrefetch
         ? { prefetch: utterancePrefetch(options.queryPrefetch, perception, agentId) }
         : {}),
@@ -2497,6 +2616,10 @@ export async function createProductionHttpComposition(
       onFailure: options.mcpRead.onAuthorizationFailure,
     });
   }
+  if (voice)
+    app.addHook("preClose", async () => {
+      await voice.calls.close();
+    });
   const onCommandAccepted = options.onCommandAccepted;
   if (onCommandAccepted)
     app.addHook("onResponse", async (request, reply) => {
@@ -2509,6 +2632,11 @@ export async function createProductionHttpComposition(
     if (request.method === "POST" && reply.statusCode < 300 && DEVICE_COMMAND_PATHS.has(path))
       searchIndexer.kick();
   });
+  const prepareToServe = async () => {
+    await voice?.calls.start();
+    await ensureMainThread();
+    await app.ready();
+  };
   const stopInbox = async () => {
     await memoryInbox?.stop();
     await inbox.loop?.stop();
@@ -2534,17 +2662,18 @@ export async function createProductionHttpComposition(
         fencingToken: authority.fencingToken,
       }),
     }),
-    listen: async () => {
+    listen: async (opening?: () => void) => {
       await chatDeletion?.redoListed();
       if (unixSocketPath === undefined) {
         if (httpConfiguration.listenSocketPath !== undefined)
           compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
+        await prepareToServe();
+        opening?.();
         const address = await app.listen({
           host: httpConfiguration.listenHost,
           port: httpConfiguration.listenPort,
         });
         searchIndexer.start();
-        await ensureMainThread();
         inbox.loop?.start();
         memoryInbox?.start();
         chatApps?.start();
@@ -2554,6 +2683,8 @@ export async function createProductionHttpComposition(
         return address;
       }
       await prepareUnixSocketPath(unixSocketPath, { adoptExistingDirectory: false });
+      await prepareToServe();
+      opening?.();
       await app.listen({ path: unixSocketPath });
       try {
         unixSocketIdentity = await sealUnixSocket(unixSocketPath);
@@ -2563,7 +2694,6 @@ export async function createProductionHttpComposition(
         throw error;
       }
       searchIndexer.start();
-      await ensureMainThread();
       inbox.loop?.start();
       memoryInbox?.start();
       chatApps?.start();

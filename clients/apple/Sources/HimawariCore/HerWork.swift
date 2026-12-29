@@ -297,7 +297,6 @@ public struct OwnerFileVersions: Decodable, Sendable, Equatable {
 }
 
 public enum OwnerFileQuery: Hashable, Sendable {
-    case finished
     case section(OwnerFile.Section)
     case search(String)
 
@@ -308,7 +307,6 @@ public enum OwnerFileQuery: Hashable, Sendable {
 
     public var payload: (section: String?, search: String?) {
         switch self {
-        case .finished: ("finished", nil)
         case .section(let section): (section.rawValue, nil)
         case .search(let words): (nil, words)
         }

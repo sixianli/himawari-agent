@@ -4,7 +4,7 @@ import path from "node:path";
 import {
   NO_FILE_CHANGES,
   NO_MEMORY_CHANGES,
-  NO_SKILL_CHANGES,
+  NO_QUOTE_CHANGES,
   type PayloadRecord,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
@@ -242,13 +242,13 @@ function trash(
     copyRefs,
     memories: NO_MEMORY_CHANGES,
     files: NO_FILE_CHANGES,
-    skills: NO_SKILL_CHANGES,
+    skills: NO_QUOTE_CHANGES,
   });
   const record = store.trash({
     ...SCOPE,
     memories: NO_MEMORY_CHANGES,
     files: NO_FILE_CHANGES,
-    skills: NO_SKILL_CHANGES,
+    skills: NO_QUOTE_CHANGES,
     messageIds,
     copyRefs,
     deletionId,
@@ -875,7 +875,7 @@ describe("[ADR-0375] deleting a round", () => {
         ...SCOPE,
         memories: NO_MEMORY_CHANGES,
         files: NO_FILE_CHANGES,
-        skills: NO_SKILL_CHANGES,
+        skills: NO_QUOTE_CHANGES,
         messageIds: ["message-live-owner"],
       }),
     ).toThrow("CHAT_DELETION_ROUND_RUNNING");
@@ -885,7 +885,7 @@ describe("[ADR-0375] deleting a round", () => {
         ...SCOPE,
         memories: NO_MEMORY_CHANGES,
         files: NO_FILE_CHANGES,
-        skills: NO_SKILL_CHANGES,
+        skills: NO_QUOTE_CHANGES,
         messageIds: ["message-gone-owner"],
         deletionId: "stale",
         digest: "stale",
@@ -906,7 +906,7 @@ describe("[ADR-0375] deleting a round", () => {
         ...SCOPE,
         memories: NO_MEMORY_CHANGES,
         files: NO_FILE_CHANGES,
-        skills: NO_SKILL_CHANGES,
+        skills: NO_QUOTE_CHANGES,
         messageIds: ["message-unknown"],
       }),
     ).toThrow("CHAT_DELETION_NOT_FOUND");

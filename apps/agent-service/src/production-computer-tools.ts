@@ -12,6 +12,7 @@ import {
   type ProductConfiguration,
 } from "@himawari-agent/application";
 import {
+  PI_CONTAINER_RUNNER_INPUT_VARIABLE,
   PI_CONTAINER_RUNNER_PATH,
   piContainerRunnerInputSchema,
 } from "@himawari-agent/execution-contracts";
@@ -35,6 +36,7 @@ import {
   type UserComputerTrialDrafts,
   type UserComputerWorkspaces,
 } from "@himawari-agent/runtime-sandbox/computers";
+import type { ComputerCommands } from "./computer-commands.js";
 import { createDataPackComputer, type DataPackComputer } from "./data-pack/pack-computer.js";
 import { COMPUTER_PLACE_FILE_SCRIPT } from "./production-computer-place-script.js";
 import {
@@ -149,6 +151,11 @@ export interface ProductionComputerTools {
     input: Pick<ProductionComputerPlaceSkillInput, "ownerId" | "files" | "deadlineAt">,
   ): Promise<readonly ProductionScriptProblem[]>;
   computerPath?(hostPath: string): string | null;
+  commands?(input: {
+    readonly ownerId: string;
+    readonly candidates: readonly string[];
+    readonly deadlineAt: string;
+  }): Promise<ComputerCommands>;
   roomForMore?(
     runs: readonly { readonly ownerId: string; readonly runId: string }[],
   ): Promise<number>;
@@ -214,11 +221,7 @@ export interface ProductionComputerFiles {
   readChange(
     input: ProductionDraftPath & { readonly maxBytes: number },
   ): Promise<Uint8Array | null>;
-  reader(
-    ownerId: string,
-    deadlineAt: string,
-    draft?: string,
-  ): Pick<HostReadOnlyPort, "readFile" | "inspectEntry">;
+  reader(ownerId: string, deadlineAt: string, draft?: string): ProductionComputerFileReader;
   writer(ownerId: string, deadlineAt: string): ProductionComputerFileWriter;
   trash(ownerId: string, deadlineAt: string): ProductionComputerTrash;
 }
@@ -227,6 +230,14 @@ export interface ProductionComputerTrash {
   hold(key: string, files: readonly ComputerFileRemoval[]): Promise<readonly string[]>;
   putBack(key: string): Promise<void>;
   purge(key: string): Promise<void>;
+}
+
+export interface ProductionComputerFileReader {
+  readFile(input: {
+    readonly relativePath: string;
+    readonly maximumBytes: number;
+  }): Promise<Uint8Array>;
+  inspectEntry: HostReadOnlyPort["inspectEntry"];
 }
 
 export interface ProductionComputerFileWriter {
@@ -257,6 +268,10 @@ const PLACE_CARD_SHARE = 4;
 const SKILL_DIGEST_CHARACTERS = 12;
 const PLACE_OUTPUT_BYTES_PER_TOKEN = 12;
 const PLACE_OUTPUT_OVERHEAD_BYTES = 64 * 1024;
+
+const COMMANDS_OUTPUT_LIMIT_BYTES = 64 * 1024;
+const COMMANDS_PRESENT_SCRIPT =
+  'for name in "$@"; do if command -v "$name" >/dev/null 2>&1; then printf "%s\\n" "$name"; fi; done';
 
 const RESERVED_ROOTS = [COMPUTER_HOME, COMPUTER_RUNTIME, "/proc", "/sys", "/dev"];
 
@@ -302,6 +317,10 @@ async function* placeChunks(source: ComputerPlaceSource): AsyncGenerator<Uint8Ar
   }
 }
 
+class ComputerCommandsUnreadable extends Error {
+  readonly code = "COMPUTER_COMMANDS_UNREADABLE";
+}
+
 function placeFailure(stderr: Uint8Array): ComputerPlaceError {
   return new ComputerPlaceError(new TextDecoder().decode(stderr).trim().slice(-300));
 }
@@ -328,6 +347,8 @@ const NOTHING_SETTLED: ProductionDraftSettled = Object.freeze({
 
 const ownDraft: ProductionDraftOf = async (runId) => runId;
 
+const SIGNALLED_EXIT_CODE = 128;
+
 function computerToolResult(executed: UserComputerExecResult): ProductionComputerToolResult {
   const output = new TextDecoder().decode(executed.stdout);
   if (executed.truncated)
@@ -342,6 +363,13 @@ function computerToolResult(executed: UserComputerExecResult): ProductionCompute
   } catch {
     parsed = null;
   }
+  if (!parsed && executed.exitCode > SIGNALLED_EXIT_CODE)
+    return {
+      modelContent:
+        "跑这一步的程序中途被结束了，没有留下结果：PI_RUNNER_ENDED。常见原因是命令里的 pkill 或 kill 把它自己也关掉了。前面的步骤可能已经生效，先看清现状，再决定要不要重做。",
+      isError: true,
+      errorCode: "PI_RUNNER_ENDED",
+    };
   if (!parsed || typeof parsed.isError !== "boolean")
     return {
       modelContent: "工具在你的电脑里没有返回结果：PI_RUNNER_EXECUTION_FAILED",
@@ -666,6 +694,21 @@ export function createProductionComputerTools(options: {
       }
       return computerRuntimePath(resolved, hostPath);
     },
+    async commands({ ownerId, candidates, deadlineAt }) {
+      const executed = await options.computers.exec({
+        ownerId,
+        argv: ["sh", "-c", COMMANDS_PRESENT_SCRIPT, "himawari-commands", ...candidates],
+        allowedDomains: [],
+        deadlineAt,
+        maxOutputBytes: COMMANDS_OUTPUT_LIMIT_BYTES,
+      });
+      if (executed.exitCode !== 0 || executed.truncated) throw new ComputerCommandsUnreadable();
+      const present = new Set(new TextDecoder().decode(executed.stdout).split("\n"));
+      return {
+        available: candidates.filter((name) => present.has(name)),
+        unavailable: candidates.filter((name) => !present.has(name)),
+      };
+    },
     async removePlacedFiles(input) {
       const removed = await options.computers.exec({
         ownerId: input.ownerId,
@@ -797,9 +840,8 @@ export function createProductionComputerTools(options: {
             alias,
             COMPUTER_WORKSPACE,
             PI_CONTAINER_RUNNER_PATH,
-            JSON.stringify(runnerInput),
           ]
-        : ["node", PI_CONTAINER_RUNNER_PATH, JSON.stringify(runnerInput)];
+        : ["node", PI_CONTAINER_RUNNER_PATH];
       try {
         const executed = await options.computers.exec({
           ownerId: input.ownerId,
@@ -807,6 +849,7 @@ export function createProductionComputerTools(options: {
           ...(input.tool === "bash" ? { keep: input.toolCallId } : {}),
           ...(input.heard?.length ? { draftHeard: input.heard } : {}),
           argv,
+          env: { [PI_CONTAINER_RUNNER_INPUT_VARIABLE]: JSON.stringify(runnerInput) },
           cwd: COMPUTER_WORKSPACE,
           allowedDomains: [],
           deadlineAt: input.deadlineAt,

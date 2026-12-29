@@ -39,10 +39,12 @@ extension M {
     static var deletionNotCounted: String { text("没算出会一起删掉什么，请再试一次。", ja: "いっしょに削除されるものを確認できませんでした。もう一度お試しください。", en: "Couldn't work out what else goes with it. Try again.") }
     static func deletionKeeps(_ kept: [ChatDeletionPreview.Kept]) -> String? {
         let rules = kept.count { $0.kind == "rule" }
-        let timers = kept.count - rules
+        let projects = kept.count { $0.kind == "project" }
+        let timers = kept.count - rules - projects
         let parts = [
             timers > 0 ? text("\(timers) 个已经建好的提醒", ja: "設定済みのリマインダー \(timers) 件", en: "\(timers) \(timers == 1 ? "reminder" : "reminders") already set up") : nil,
             rules > 0 ? text("\(rules) 条规则", ja: "ルール \(rules) 件", en: "\(rules) \(rules == 1 ? "rule" : "rules")") : nil,
+            projects > 0 ? text("\(projects) 个项目", ja: "プロジェクト \(projects) 件", en: "\(projects) \(projects == 1 ? "project" : "projects")") : nil,
         ].compactMap { $0 }
         guard !parts.isEmpty else { return nil }
         return text("\(parts.joined(separator: "、"))会留着。", ja: "\(parts.joined(separator: "、"))は残ります。", en: "\(parts.joined(separator: " and ")) will stay.")

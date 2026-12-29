@@ -1,0 +1,23 @@
+调用点：apps/agent-service/src/production-soul-reports.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== inbox.soul-accepted ==
+用途：用户同意了改 Soul 的提议，程序已经改好，让主对话回一句
+位置：last-user-message　输出：free-text
+运行时填入：version、changes（下面用 ⟦名字⟧ 标出）
+----
+用户点了“照这样改”，程序已经把 Soul 改成第 ⟦version⟧ 版：
+⟦changes⟧
+用一句话告诉用户改好了，从这一句起就照新的来。不复述全文。
+
+== inbox.soul-factory ==
+用途：产品更新了出厂的 Soul，让主对话去提议
+位置：last-user-message　输出：free-text
+----
+系统更新后，出厂的 Soul 有了新改动，用户正在用的那一份没有动。用 soul_propose 提一条，reason 填 factory。提好后用一句话告诉用户出厂的写法有更新、改不改由用户定。
+
+== inbox.soul-rules ==
+用途：Soul 刚上线，让主对话看看现有的规矩里有没有讲说话方式的，有就提议搬过去
+位置：last-user-message　输出：free-text
+----
+从现在起，你怎么说话、怎么判断、什么事主动，单独写在 Soul 里，用户在 Himawari 页能看能改。看一遍“用户的要求”里现在在用的规矩：有讲你怎么说话、怎么判断、什么事主动的，用 soul_propose 提一条，reason 填 rules，把它们一次列全；讲某一类事怎么办的不动。一条都没有就什么都不做，也不用对用户说话。

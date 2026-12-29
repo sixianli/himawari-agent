@@ -263,6 +263,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Forgetting a memory",
     ja: "記憶を取り消す",
   }),
+  memory_import: entry("pencil-plus", "diary.tick", {
+    "zh-CN": "把整份文件存成记忆",
+    en: "Saving a file as memories",
+    ja: "ファイルを記憶に保存",
+  }),
   conversation_search: entry(
     "message-2",
     "bubble.find",
@@ -635,6 +640,16 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Recording a check result",
     ja: "確認の結果を記録",
   }),
+  soul_update: entry("bulb", "scroll.edit", {
+    "zh-CN": "改 Soul",
+    en: "Changing the Soul",
+    ja: "Soul を変更",
+  }),
+  soul_propose: entry("bulb", "scroll.ask", {
+    "zh-CN": "提议改 Soul",
+    en: "Suggesting a Soul change",
+    ja: "Soul の変更を提案",
+  }),
   skill_write: {
     ...entry(
       "bulb",
@@ -795,6 +810,12 @@ function mention(value: unknown, shape: Shape): string {
   return characters.length > MENTION_LIMIT
     ? `${characters.slice(0, MENTION_LIMIT).join("")}…`
     : line;
+}
+
+const UNNAMED_STEP: Words = { "zh-CN": "在做一步", en: "Working on a step", ja: "作業中" };
+
+export function unnamedStepText(locale: string): string {
+  return UNNAMED_STEP[processStepLocale(locale)];
 }
 
 export function processStepWritesWholeFile(toolName: string): boolean {

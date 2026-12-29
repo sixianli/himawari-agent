@@ -329,6 +329,7 @@ describe("[ADR 0335] reminders follow the owner unless they belong to a place", 
       dueAt: "2026-11-13T23:00:00.000Z",
       timeZone: "Asia/Tokyo",
     });
+    await expect.poll(() => told.summaries().then((all) => all.length)).toBe(2);
   });
 
   it("lets the model pin a reminder to a real zone and refuses a made-up one", async () => {
@@ -344,7 +345,6 @@ describe("[ADR 0335] reminders follow the owner unless they belong to a place", 
         runId: "run-time-zone-reminder",
         toolCallId,
         capabilityRef: "reminder.set",
-        capabilityHandleRef: null,
         arguments: args,
         dataClassification: "private",
         context: { threadId: null },

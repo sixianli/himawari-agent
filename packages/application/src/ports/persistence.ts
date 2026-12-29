@@ -88,12 +88,3 @@ export interface ProductStateRepositoryPort {
   findCommandCommit(lookup: CommandResultLookup): Promise<CommitStateAndEventsResult | undefined>;
   commitStateAndEvents(input: CommitStateAndEventsInput): Promise<CommitStateAndEventsResult>;
 }
-
-export interface ReliableEventDelivery {
-  readonly eventId: string;
-  readonly outcome: "published" | "duplicate";
-}
-
-export interface ReliableEventSinkPort {
-  publish(event: ReliableEventRecord): Promise<ReliableEventDelivery>;
-}

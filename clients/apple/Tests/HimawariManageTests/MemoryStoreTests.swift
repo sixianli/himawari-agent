@@ -56,8 +56,8 @@ private actor MemoryServer: DeviceTransport {
     }
 
     static let overview = #"{"payload":{"memories":[\#(memory("m1", category: "health", status: "active")),\#(memory("m2", category: "health", status: "active")),\#(memory("m3", category: "work", status: "active")),\#(memory("m4", category: "work", status: "deleted"))],"imports":[],"capturePaused":false}}"#
-    static let search = #"{"payload":{"query":"过敏","results":[{"kind":"rule","memoryId":"m9","ruleId":"r1","text":"晚上别推","category":"rule","tentative":false,"updatedAt":"2026-10-21T03:00:00.000Z"},{"kind":"memory","memoryId":"m1","ruleId":null,"text":"t","category":"health","tentative":true,"updatedAt":"2026-10-21T03:00:00.000Z"}],"generatedAt":"2026-11-26T03:00:00.000Z"}}"#
-    static let rules = #"{"payload":{"rules":[{"ruleId":"r1","type":"push_quiet_hours","summary":"晚上别推","status":"active","enforced":true,"updatedAt":"2026-10-21T03:00:00.000Z","quote":null,"changes":null,"lastUsed":null}]}}"#
+    static let search = #"{"payload":{"query":"过敏","results":[{"kind":"rule","memoryId":"m9","text":"晚上别推","category":"rule","tentative":false,"updatedAt":"2026-10-21T03:00:00.000Z"},{"kind":"memory","memoryId":"m1","text":"t","category":"health","tentative":true,"updatedAt":"2026-10-21T03:00:00.000Z"}],"generatedAt":"2026-11-26T03:00:00.000Z"}}"#
+    static let rules = #"{"payload":{"rules":[]}}"#
 }
 
 @MainActor
@@ -67,8 +67,7 @@ final class MemoryStoreTests: XCTestCase {
         let store = MemoryStore(gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }))
         await store.load()
         let hits = try await store.search("  我对什么过敏 ")
-        XCTAssertEqual(hits.map(\.id), ["rule:m9", "memory:m1"])
-        XCTAssertEqual(store.rule(hits[0].ruleId)?.ruleId, "r1")
+        XCTAssertEqual(hits.map(\.id), ["m9", "m1"])
         XCTAssertEqual(store.memory(hits[1].memoryId)?.memoryId, "m1")
         XCTAssertNil(store.memory("m4"))
         let sent = await server.sent.last

@@ -164,6 +164,7 @@ struct LiftsOnLongPress: ViewModifier {
 final class LiftPressRecognizer: UILongPressGestureRecognizer {
     var pressing: (Bool) -> Void = { _ in }
     var ready: () -> Void = {}
+    private(set) static var lifting = false
     private var held = false
     private var readying: Task<Void, Never>?
 
@@ -190,7 +191,12 @@ final class LiftPressRecognizer: UILongPressGestureRecognizer {
 
     override func reset() {
         super.reset()
+        Self.lifting = false
         if held { letGo() }
+    }
+
+    override var state: UIGestureRecognizer.State {
+        didSet { if state == .began { Self.lifting = true } }
     }
 
     private func letGo() {

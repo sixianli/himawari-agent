@@ -32,7 +32,7 @@ export interface FakeComment {
 interface FakePull {
   readonly number: number;
   readonly head: string;
-  readonly base: string;
+  base: string;
   readonly title: string;
   readonly created_at: string;
   state: "open" | "closed";
@@ -53,6 +53,8 @@ interface FakeRepository {
   mergeQueue: boolean;
   refuseMerge: string | null;
   refuseRules: string | null;
+  people: readonly string[];
+  released: boolean;
   readonly hooks: {
     readonly id: number;
     config: Record<string, string>;
@@ -126,6 +128,8 @@ export async function fakeGithub(): Promise<FakeGithub> {
       directory,
       pulls: [],
       hooks: [],
+      people: ["andy"],
+      released: false,
       madeByGithub: new Set<string>(),
       mergeQueue: false,
       refuseMerge: null,
@@ -227,15 +231,37 @@ export async function fakeGithub(): Promise<FakeGithub> {
     pull.merged_at = iso();
     pull.merged_by = by;
     pull.merge_commit_sha = commit;
+    for (const other of repository.pulls.filter(
+      (one) => one.state === "open" && one.base === pull.base,
+    )) {
+      await refresh(repository, other);
+      const inBase = await inside(
+        repository,
+        "merge-base",
+        "--is-ancestor",
+        other.sha,
+        commit,
+      ).then(
+        () => true,
+        () => false,
+      );
+      if (!inBase) continue;
+      other.state = "closed";
+      other.merged_at = iso();
+      other.merged_by = by;
+      other.merge_commit_sha = commit;
+    }
     return [200, { sha: commit, merged: true }];
+  };
+  const tell = ({ fullName, hooks }: FakeRepository) => {
+    if (hooks.length > 0) setImmediate(() => void fake.notify?.(fullName).catch(() => undefined));
   };
   const act = async (
     repository: FakeRepository,
     ...asked: Parameters<typeof change> extends [unknown, ...infer Rest] ? Rest : never
   ): ReturnType<typeof change> => {
     const answer = await change(repository, ...asked);
-    if (answer[0] < 300 && repository.hooks.length > 0)
-      setImmediate(() => void fake.notify?.(repository.fullName).catch(() => undefined));
+    if (answer[0] < 300) tell(repository);
     return answer;
   };
   const about = async (
@@ -257,6 +283,10 @@ export async function fakeGithub(): Promise<FakeGithub> {
         200,
         {
           ahead_by: await count(`${from}..${to}`),
+          files: (await inside(repository, "diff", "--name-only", `${from}...${to}`))
+            .split("\n")
+            .filter(Boolean)
+            .map((filename) => ({ filename })),
           behind_by: await count(`${to}..${from}`),
           commits: listed
             .split("\n")
@@ -267,6 +297,10 @@ export async function fakeGithub(): Promise<FakeGithub> {
     }
     const [, ref] = /^\/commits\/([^/]+)$/u.exec(rest) ?? [];
     if (ref) {
+      const known = await inside(repository, "rev-parse", "--verify", `${ref}^{commit}`).catch(
+        () => undefined,
+      );
+      if (known === undefined) return [422, { message: `No commit found for SHA: ${ref}` }];
       const [sha = "", ...parents] = (
         await inside(repository, "log", "-1", "--format=%H %P", ref)
       ).split(" ");
@@ -279,6 +313,14 @@ export async function fakeGithub(): Promise<FakeGithub> {
           committer: { login: own ? "web-flow" : "someone" },
           commit: { verification: { verified: own } },
         },
+      ];
+    }
+    const [, branch] = /^\/git\/trees\/([^/?]+)$/u.exec(rest) ?? [];
+    if (branch) {
+      const names = await inside(repository, "ls-tree", "-r", "--name-only", branch);
+      return [
+        200,
+        { truncated: false, tree: names.split("\n").map((path) => ({ path, type: "blob" })) },
       ];
     }
     if (/^\/rules\/branches\/[^/]+$/u.test(rest)) {
@@ -481,6 +523,27 @@ export async function fakeGithub(): Promise<FakeGithub> {
       await inside(repository, "update-ref", String(body["ref"]), String(body["sha"]));
       return [201, {}];
     }
+    if (rest === "/contributors")
+      return [200, repository.people.map((login) => ({ login, type: "User" }))];
+    if (rest === "/deployments") return [200, repository.released ? [{ id: 1 }] : []];
+    if (rest === "/merges" && method === "POST") {
+      const into = `refs/heads/${String(body["base"])}`;
+      const known = await inside(
+        repository,
+        "merge-base",
+        "--is-ancestor",
+        String(body["head"]),
+        into,
+      ).then(
+        () => true,
+        () => false,
+      );
+      if (known) return [204];
+      const commit = await merged(repository, into, String(body["head"]));
+      if (commit === null) return [409, { message: "Merge conflict" }];
+      await inside(repository, "update-ref", into, commit);
+      return [201, { sha: commit }];
+    }
     const [, gone] = /^\/git\/(refs\/(?:heads|tags)\/.+)$/u.exec(rest) ?? [];
     if (gone && method === "DELETE") {
       await inside(repository, "update-ref", "-d", decodeURIComponent(gone));
@@ -489,8 +552,11 @@ export async function fakeGithub(): Promise<FakeGithub> {
     const found = method === "GET" ? await about(repository, rest) : undefined;
     if (found) return found;
     for (const one of repository.pulls) await refresh(repository, one);
-    if (rest === "/pulls" && method === "POST")
-      return [201, { number: (await open(repository, body)).number }];
+    if (rest === "/pulls" && method === "POST") {
+      const { number } = await open(repository, body);
+      tell(repository);
+      return [201, { number }];
+    }
     if (rest === "/pulls" && method === "GET") {
       const [state, base] = ["state", "base"].map((name) => url.searchParams.get(name));
       const wanted = repository.pulls.filter(
@@ -504,7 +570,7 @@ export async function fakeGithub(): Promise<FakeGithub> {
     const pull = repository.pulls.find((one) => String(one.number) === number);
     if (kind && !pull) return [404];
     if (pull) {
-      if (tail === undefined && method === "PATCH") pull.state = body["state"] as FakePull["state"];
+      if (tail === undefined && method === "PATCH") Object.assign(pull, body);
       if (tail === undefined) return [200, await shown(repository, pull)];
       if (method === "PUT") return act(repository, pull, tail, body);
       if (tail === "files")

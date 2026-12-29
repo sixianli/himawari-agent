@@ -128,6 +128,7 @@ import type {
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionOwnerPreferencesControl } from "../../apps/agent-service/src/production-owner-preferences-control.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
+import type { ProductionVoice } from "../../apps/agent-service/src/production-voice.ts";
 import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
 
@@ -146,11 +147,13 @@ export const authorityLease = {
 const origin = "https://himawari.example";
 export const webToken = "web-session-token-for-device-api-test";
 const temporaryDirectories: string[] = [];
+const running: { close(): Promise<unknown> }[] = [];
 
 export async function removeDeviceHarnessDirectories(): Promise<void> {
-  await Promise.all([
-    ...temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true })),
-  ]);
+  for (const part of running.splice(0).reverse()) await part.close();
+  await Promise.all(
+    temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true })),
+  );
 }
 
 export function sha256Ref(value: string) {
@@ -265,6 +268,14 @@ export async function harness(
     readonly speech?: NonNullable<
       Parameters<typeof buildHttpGatewayServer>[0]["devices"]
     >["speech"];
+    readonly voice?: (parts: {
+      readonly repository: SqliteProductStateRepository;
+      readonly protector: EnvelopePayloadProtector;
+      readonly threadGateway: AgentThreadGatewayService;
+      readonly commands: ThreadCommandService;
+      readonly clock: ManualClock;
+      readonly stillAllowed: (deviceId: string) => Promise<boolean>;
+    }) => ProductionVoice | null;
     readonly chatAttachments?: { readonly images: boolean };
     readonly chatFiles?: (input: {
       readonly repository: SqliteProductStateRepository;
@@ -341,6 +352,7 @@ export async function harness(
     minimumFreeBytes: 0,
     now: () => clock.now(),
   });
+  running.push(repository);
   const chatModelOptions = options.chatModels;
   const modelAvailability = chatModelOptions
     ? new ModelAvailability({
@@ -737,6 +749,14 @@ export async function harness(
       };
     },
   });
+  const voice = options.voice?.({
+    repository,
+    protector,
+    threadGateway,
+    commands,
+    clock,
+    stillAllowed: (deviceId) => pairedDevices.stillActive(deviceId),
+  });
   const app = buildHttpGatewayServer({
     publicOrigin,
     threadGateway,
@@ -793,6 +813,16 @@ export async function harness(
         return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
       },
       service: pairedDevices,
+      ...(voice
+        ? {
+            voice: {
+              open: (request) => voice.calls.open(request),
+              usage: (authentication) => voice.calls.usage(authentication),
+              fronts: voice.fronts,
+              close: () => voice.calls.close(),
+            },
+          }
+        : {}),
       configuration: () => configuration.current,
       audit: repository.auditLedger(),
       push: new DevicePushService({
@@ -939,6 +969,7 @@ export async function harness(
       }),
     },
   });
+  running.push(app);
   options.beforeReady?.(app);
   await app.ready();
   return {

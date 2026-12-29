@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 import HimawariCore
 import SwiftUI
@@ -17,7 +18,10 @@ public struct DemoStepPage: View {
 
     public var body: some View {
         NavigationStack {
-            StepPage(step: Self.step(kind))
+            switch kind {
+            case .page, .words: StepRecordPage(step: Self.step(kind))
+            case .failed: StepPage(step: Self.step(kind), result: StepResult(itemId: "demo-step", result: "对方服务器说没有这一页"))
+            }
         }
     }
 
@@ -34,7 +38,7 @@ public struct DemoStepPage: View {
 
     private static func step(_ title: String, _ icon: ProcessIcon, _ phase: ExecutionPhase, input: String, inputFields: [JSONField], output: String, outputFields: [JSONField]) -> ProcessStep {
         let start = Date(timeIntervalSince1970: 1_796_000_000)
-        return ProcessStep(id: "demo-step", title: title, icon: icon, phase: phase, startedAt: start, endedAt: start.addingTimeInterval(1.6), input: input, inputFields: inputFields, output: output, outputFields: outputFields)
+        return ProcessStep(id: "demo-step", title: title, icon: icon, phase: phase, startedAt: start, endedAt: start.addingTimeInterval(1.6), input: input, inputFields: inputFields, tool: icon == .terminal2 ? "bash" : "web_read", output: output, outputFields: outputFields)
     }
 
     private static let page = #"""
@@ -56,3 +60,58 @@ public struct DemoStepPage: View {
         JSONField(key: "truncated", label: "", role: .model),
     ]
 }
+
+public struct DemoStepResults: View {
+    private static let runId = "run:step-results"
+
+    @State private var store = Self.store()
+
+    public init() {}
+
+    public var body: some View {
+        NavigationStack {
+            RoundPage(store: store, threadId: DemoChatFixtures.osakaThreadId, runId: Self.runId)
+        }
+    }
+
+    private struct Step {
+        let id: String
+        let tool: String
+        let activity: String
+        let icon: String
+        let seconds: Double
+        var phase = ExecutionPhase.completed
+        let input: String
+        let output: String
+        var title: String?
+        let result: String?
+    }
+
+    private static let steps = [
+        Step(id: "abilities", tool: "device_action", activity: "", icon: "", seconds: 0.6, input: #"{"action":"list"}"#, output: #"{"actions":["alarm.list","alarm.set","calendar.read","contact.search"]}"#, title: "看看手机能办哪些事", result: "手机能办闹钟、日历、联系人这几样事"),
+        Step(id: "where", tool: "device_location", activity: "读你手机现在的定位", icon: "map-pin", seconds: 1.6, input: #"{"accuracy":"area"}"#, output: #"{"area":"大阪市北区梅田"}"#, result: "你在大阪梅田一带"),
+        Step(id: "hours", tool: "weather", activity: "查梅田接下来六小时的气温", icon: "cloud", seconds: 2.2, input: #"{"place":"大阪梅田","hours":6}"#, output: #"{"hours":[{"at":"18:00","celsius":9},{"at":"23:00","celsius":6}],"sky":"多云"}"#, result: "晚上 6 点 9°C，到 11 点降到 6°C，一直多云"),
+        Step(id: "official", tool: "web_read", activity: "核对大阪今晚的官方预报", icon: "world", seconds: 6.6, phase: .failed, input: #"{"url":"https://weather.example.com/osaka"}"#, output: #"{"error":"UPSTREAM_TIMEOUT","waitedMs":6000}"#, result: "预报网站 6 秒没有回应"),
+        Step(id: "warning", tool: "web_search", activity: "查大阪今晚有没有天气警报", icon: "world-search", seconds: 0.7, input: #"{"query":"大阪 今晚 警报"}"#, output: #"{"results":[]}"#, result: nil),
+    ]
+
+    @MainActor
+    private static func store() -> ChatStore {
+        var records: [ExecutionRecord] = []
+        var at = DemoChatFixtures.now
+        for step in steps {
+            records.append(ExecutionRecord(id: "\(step.id)-a", sequence: records.count + 1, itemId: step.id, kind: .tool, phase: .started, name: step.tool, occurredAt: at, activity: step.activity, activityIcon: step.icon, input: step.input))
+            at = at.addingTimeInterval(step.seconds)
+            records.append(ExecutionRecord(id: "\(step.id)-b", sequence: records.count + 1, itemId: step.id, kind: .tool, phase: step.phase, name: step.tool, occurredAt: at, output: step.output))
+        }
+        var state = DemoChatState()
+        state.executions[runId] = records
+        state.taskTrees[runId] = TaskTree(work: BackgroundWork(matters: []), runs: [TaskTree.RoundRun(runId: runId, startedAt: DemoChatFixtures.now, kind: .owner, causedBy: [])])
+        let store = ChatStore.demo(state)
+        store.stepResults[runId] = Dictionary(uniqueKeysWithValues: steps.compactMap { step in
+            step.result.map { (step.id, StepResult(itemId: step.id, title: step.title, result: $0)) }
+        })
+        return store
+    }
+}
+#endif

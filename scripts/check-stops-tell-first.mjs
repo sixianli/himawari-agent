@@ -11,7 +11,6 @@ const NOT_PRODUCT = ["packages/testing/", "packages/persistence-sqlite/"];
 export const POLICY_FILE = "packages/application/src/services/action-policy-service.ts";
 export const APPROVAL_CREATORS = Object.freeze({
   [POLICY_FILE]: "先看 tellFirst，再决定要不要发同意卡",
-  "packages/application/src/services/permission-service.ts": "旧的批准服务，运行里没有用到",
   "apps/agent-service/src/owner-policy-authorization.ts":
     "用户立过规则、自动通过的那种，不停下来等",
 });

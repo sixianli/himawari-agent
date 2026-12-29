@@ -2,6 +2,7 @@ import type { RoundFacts, RoundFactsQuery } from "@himawari-agent/application";
 import type { AgentId, MessageId, OwnerId, RunId, ThreadId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { BLOCKS_LATER_RUNS_SQL } from "./sqlite-run-set-aside.ts";
+import { receiptFacts } from "./sqlite-word-receipts.ts";
 
 interface RunScope {
   readonly ownerId: OwnerId;
@@ -106,6 +107,8 @@ export function readRoundFacts(
     )
     .all(scope) as { runId: string; messageId: MessageId | null; distance: number }[])
     if (messageId && !askedIn.has(runId)) askedIn.set(runId, { messageId, distance });
+  const receiptOf = (messageId: MessageId) =>
+    receiptFacts(database, { ownerId, agentId, messageId });
   return Object.freeze(
     (
       database
@@ -126,7 +129,7 @@ export function readRoundFacts(
             AND r.id IN (SELECT value FROM json_each(@runIds))
           ORDER BY r.created_at, r.id`,
         )
-        .all(scope) as (Omit<RoundFacts, "messageId" | "forMessageId" | "setAside"> & {
+        .all(scope) as (Omit<RoundFacts, "messageId" | "forMessageId" | "setAside" | "receipt"> & {
         setAside: number;
         replaced: number;
       })[]
@@ -134,6 +137,7 @@ export function readRoundFacts(
       const asked = replaced === 1 ? undefined : askedIn.get(row.runId);
       return Object.freeze({
         ...row,
+        receipt: asked?.distance === 0 ? receiptOf(asked.messageId) : null,
         setAside: row.setAside === 1,
         messageId: asked?.distance === 0 ? asked.messageId : null,
         forMessageId: asked?.messageId ?? null,

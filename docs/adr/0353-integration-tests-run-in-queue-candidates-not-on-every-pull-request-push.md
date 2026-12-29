@@ -77,7 +77,7 @@ covers: ".github/workflows/ci.yml, ci/policy.json, scripts/ci/check-policy.mjs, 
 | 3 | 已做 | `test/tooling/merge-queue.test.mjs`「[ADR-0353] 单个 PR 因集成测试没过被移出队列时，留言点名没过的作业和日志，并说明集成测试只在候选上跑」；`test/tooling/merge-queue.test.mjs`「多个 PR 的候选失败后拆成两半分别测；单个 PR 的候选失败才移出队列」 | |
 | 4 | 已做 | `test/tooling/policy.test.mjs`「仓库里的 ci.yml 照策略写：PR 上不起集成测试，候选上起齐每一片」 | |
 | 5 | 已做 | `test/tooling/policy.test.mjs`「反向：当前分支把集成测试拆漏了，基准再完整也被拒」；`test/tooling/policy.test.mjs`「仓库里的 ci.yml 照策略写：PR 上不起集成测试，候选上起齐每一片」 | |
-| 6 | 没做 | 2026-12-22 量过：候选作业等机器的中位数 0.1 分钟、整轮中位数 26 分钟，都达标；因集成测试被移出队列的 PR 12-18 有 3 个、12-19 有 2 个、12-20 有 3 个（JST），超过“每天不超过 2 个”。差：按这条要回来重看前提。还没派线程，协调者排在后面 | 2027-01-05 |
+| 6 | 没做 | 2026-12-28 又量一次（JST）：候选整轮中位 12 分钟，达标；因集成测试失败的候选 12-25 有 2 轮、12-26 有 6 轮、12-28 有 6 轮，超过“每天不超过 2 个”。照这条要重看前提：先分清是真毛病还是偶发假红，再出方案给 Andy，由盯合并队列的线程做 | 2027-01-31 |
 
 <a id="options"></a>
 

@@ -28,10 +28,6 @@ import type {
   RuntimeRoundNote,
   StoredRun,
   StoredRunCheckpoint,
-  TraceEventId,
-  WorkerRunEvent,
-  WorkerRunPort,
-  WorkerRunRequest,
 } from "../ports/index.js";
 import {
   ApplicationPortError,
@@ -60,11 +56,6 @@ export interface RunCoordinatorCommands {
   readonly cancelled: RunTransitionCommand;
 }
 
-export interface WorkerDelegation {
-  readonly request: WorkerRunRequest;
-  readonly parentTraceEventId?: TraceEventId;
-}
-
 export interface ExecuteCoordinatedRunInput {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
@@ -75,22 +66,14 @@ export interface ExecuteCoordinatedRunInput {
   readonly context: ContextFormationRequest;
   readonly runtime: Omit<
     RuntimeRequest,
-    | "contextEnvelopeRef"
-    | "workerResultRefs"
-    | "executionLease"
-    | "executionDeadlineAt"
-    | "stepLimitMs"
+    "contextEnvelopeRef" | "executionLease" | "executionDeadlineAt" | "stepLimitMs"
   >;
-  readonly workers: readonly WorkerDelegation[];
-  readonly delegableCapabilityHandleRefs: readonly string[];
-  readonly delegableContextRefs: readonly PayloadRef[];
   readonly commands: RunCoordinatorCommands;
 }
 
 export interface CoordinatedRunResult {
   readonly run: StoredRun;
   readonly checkpoint: RunCheckpoint;
-  readonly workerResultRefs: readonly PayloadRef[];
   readonly resumed: boolean;
   readonly parked?: boolean;
 }
@@ -111,8 +94,7 @@ export interface InterruptCoordinatedRunInput {
 }
 
 export interface ExecutionInterruptionFailure {
-  readonly target: "runtime" | "worker";
-  readonly workerRunId?: string;
+  readonly target: "runtime";
   readonly error: unknown;
 }
 
@@ -121,7 +103,6 @@ export interface ExecutionInterruptionResult {
   readonly executionLeaseId: RunExecutionLeaseId;
   readonly reasonCode: string;
   readonly runtimeCancellationAttempted: boolean;
-  readonly workerRunIds: readonly string[];
   readonly failures: readonly ExecutionInterruptionFailure[];
 }
 
@@ -163,7 +144,6 @@ export interface RunCoordinatorDependencies {
   readonly checkpoints: RunCheckpointStore;
   readonly context: ContextFormationPort;
   readonly runtime: AgentRuntimePort;
-  readonly workers?: WorkerRunPort;
   readonly trace: SessionTraceRecorder;
   readonly words?: Pick<RunEndingWords, "stopped" | "failed">;
   readonly nextRound?: (finished: FinishedRound) => Promise<RuntimeRoundNote | undefined>;
@@ -177,7 +157,6 @@ function defaultCheckpoint(): RunCheckpoint {
   return Object.freeze({
     phase: "accepted",
     contextRef: null,
-    workerResults: Object.freeze({}),
     runtimeEventCount: 0,
     lastTraceEventId: null,
     terminalStatus: null,
@@ -194,7 +173,6 @@ interface ExecutionAttempt {
   readonly cancellation: AbortController;
   readonly runId: RunId;
   readonly executionLeaseId: RunExecutionLeaseId;
-  readonly activeWorkerRunIds: Set<string>;
   activeAt: number;
   stallTimer?: ReturnType<typeof setTimeout>;
   roundTimer?: ReturnType<typeof setInterval>;
@@ -204,7 +182,6 @@ interface ExecutionAttempt {
   runtimeActive: boolean;
   runtimeCancellationIssued: boolean;
   pausedForHandover: boolean;
-  readonly cancelledWorkerRunIds: Set<string>;
 }
 
 function executionAuthority(lease: ExecuteCoordinatedRunInput["executionLease"]) {
@@ -225,7 +202,6 @@ const LONGEST_ROUND_MS = 86_400_000;
 
 export class RunCoordinator {
   private readonly dependencies: RunCoordinatorDependencies;
-  private readonly activeWorkers = new Map<RunId, Set<string>>();
   private readonly cancelledRuns = new Set<RunId>();
   private readonly executionAttempts = new Map<RunId, ExecutionAttempt>();
   private readonly handoverWaiters = new Set<() => void>();
@@ -289,7 +265,6 @@ export class RunCoordinator {
     attempt.cancellation.abort();
     const cancellations: Promise<unknown>[] = [];
     const failures: ExecutionInterruptionFailure[] = [];
-    const workerRunIds = [...attempt.activeWorkerRunIds];
     if (attempt.runtimeActive && !attempt.runtimeCancellationIssued) {
       attempt.runtimeCancellationIssued = true;
       cancellations.push(
@@ -300,24 +275,12 @@ export class RunCoordinator {
         }),
       );
     }
-    for (const workerRunId of workerRunIds) {
-      if (attempt.cancelledWorkerRunIds.has(workerRunId)) continue;
-      attempt.cancelledWorkerRunIds.add(workerRunId);
-      cancellations.push(
-        this.requestCleanup(() =>
-          this.requireWorkers().cancel(workerRunId, input.reasonCode),
-        ).catch((error: unknown) => {
-          failures.push({ target: "worker", workerRunId, error });
-        }),
-      );
-    }
     attempt.interruption = Promise.all(cancellations).then(() => {
       attempt.interruptionResult = Object.freeze({
         runId: input.runId,
         executionLeaseId: input.executionLeaseId,
         reasonCode: input.reasonCode,
         runtimeCancellationAttempted: attempt.runtimeCancellationIssued,
-        workerRunIds: Object.freeze(workerRunIds),
         failures: Object.freeze([...failures]),
       });
       return undefined;
@@ -339,11 +302,9 @@ export class RunCoordinator {
       cancellation: new AbortController(),
       runId: input.runId,
       executionLeaseId: executionLease.executionLeaseId,
-      activeWorkerRunIds: new Set(),
       runtimeActive: false,
       runtimeCancellationIssued: false,
       pausedForHandover: false,
-      cancelledWorkerRunIds: new Set(),
       activeAt: performance.now(),
     };
     this.executionAttempts.set(input.runId, attempt);
@@ -451,15 +412,6 @@ export class RunCoordinator {
       attempt.runId,
       attempt.interrupted?.reasonCode ?? "EXECUTION_INTERRUPTED",
     );
-  }
-
-  private requireWorkers(): WorkerRunPort {
-    if (!this.dependencies.workers)
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.INVALID_OPERATION,
-        "WORKER_SUBTASK_ADAPTER_UNAVAILABLE",
-      );
-    return this.dependencies.workers;
   }
 
   private executionNow(): number {
@@ -589,13 +541,6 @@ export class RunCoordinator {
     }
 
     this.assertExecutionActive(attempt);
-    const workerOutcome =
-      storedCheckpoint.checkpoint.terminalStatus === null
-        ? await this.runWorkers(input, storedRun, storedCheckpoint, attempt)
-        : { run: storedRun, checkpoint: storedCheckpoint };
-    this.assertExecutionActive(attempt);
-    storedRun = workerOutcome.run;
-    storedCheckpoint = workerOutcome.checkpoint;
     if (
       isTerminalStatus(storedRun.run.status) ||
       storedRun.run.status === "reconciling_external_result"
@@ -843,8 +788,8 @@ export class RunCoordinator {
       );
     if (isTerminalStatus(existing.run.status)) {
       if (existing.run.status === "cancelled" || existing.run.status === "failed")
-        await this.cancelExecutionTargets(
-          input,
+        await this.cancelRuntime(
+          input.runId,
           this.executionAttempts.get(input.runId)?.runtimeActive === true
             ? existing.run.status === "cancelled"
               ? "run_cancelled"
@@ -871,7 +816,7 @@ export class RunCoordinator {
     if (storedRun.run.status !== "cancelled") return storedRun;
     this.cancelledRuns.add(input.runId);
     this.executionAttempts.get(input.runId)?.cancellation.abort();
-    await this.cancelExecutionTargets(input, "run_cancelled");
+    await this.cancelRuntime(input.runId, "run_cancelled");
     return storedRun;
   }
 
@@ -920,185 +865,20 @@ export class RunCoordinator {
     });
   }
 
-  private async cancelExecutionTargets(
-    input: Pick<CancelCoordinatedRunInput, "runId" | "reasonCode">,
+  private async cancelRuntime(
+    runId: RunId,
     runtimeReason: RuntimeCancelReason | null,
   ): Promise<void> {
-    const { background } = this.dependencies;
+    const { background, runtime } = this.dependencies;
     const stops: (() => Promise<unknown>)[] = [
-      ...(background ? [() => background.stop(input.runId)] : []),
-      ...(runtimeReason === null
-        ? []
-        : [() => this.dependencies.runtime.cancel(input.runId, runtimeReason)]),
-      ...[...(this.activeWorkers.get(input.runId) ?? [])].map(
-        (workerRunId) => () => this.requireWorkers().cancel(workerRunId, input.reasonCode),
-      ),
+      ...(background ? [() => background.stop(runId)] : []),
+      ...(runtimeReason === null ? [] : [() => runtime.cancel(runId, runtimeReason)]),
     ];
     const results = await Promise.allSettled(stops.map((stop) => this.requestCleanup(stop)));
     const failures = results.flatMap((result) =>
       result.status === "rejected" ? [result.reason] : [],
     );
     if (failures.length) throw new AggregateError(failures, "Run cancellation cleanup incomplete");
-  }
-
-  private async runWorkers(
-    input: ExecuteCoordinatedRunInput,
-    initialRun: StoredRun,
-    initialCheckpoint: StoredRunCheckpoint,
-    attempt: ExecutionAttempt,
-  ): Promise<{ readonly run: StoredRun; readonly checkpoint: StoredRunCheckpoint }> {
-    let storedRun = initialRun;
-    let storedCheckpoint = initialCheckpoint;
-    const active = this.activeWorkers.get(input.runId) ?? new Set<string>();
-    this.activeWorkers.set(input.runId, active);
-
-    for (const delegation of input.workers) {
-      this.assertExecutionActive(attempt);
-      const request = delegation.request;
-      if (storedCheckpoint.checkpoint.workerResults[request.workerRunId]) continue;
-      this.assertWorkerDelegation(input, request);
-      active.add(request.workerRunId);
-      const delegated = await this.dependencies.trace.record({
-        ...this.traceScope(input),
-        parentEventId:
-          delegation.parentTraceEventId ?? storedCheckpoint.checkpoint.lastTraceEventId,
-        causationId: storedCheckpoint.checkpoint.lastTraceEventId,
-        eventType: "worker.delegated",
-        payload: request,
-      });
-      this.assertExecutionActive(attempt);
-      storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
-        ...storedCheckpoint.checkpoint,
-        phase: "workers_running",
-        lastTraceEventId: delegated.event.id,
-      });
-      this.assertExecutionActive(attempt);
-      let progressCount = 0;
-      let terminal: WorkerRunEvent | undefined;
-      try {
-        this.assertExecutionActive(attempt);
-        attempt.activeWorkerRunIds.add(request.workerRunId);
-        this.assertExecutionActive(attempt);
-        for await (const event of this.requireWorkers().run(request)) {
-          this.assertExecutionActive(attempt);
-          if (event.workerRunId !== request.workerRunId) {
-            throw new ApplicationPortError(
-              PORT_ERROR_CODES.INVALID_OPERATION,
-              `Worker event scope does not match ${request.workerRunId}`,
-              { eventWorkerRunId: event.workerRunId, workerRunId: request.workerRunId },
-            );
-          }
-          if (event.type === "worker.progress") {
-            progressCount += 1;
-            if (progressCount > request.budget.maxProgressEvents) {
-              await this.requireWorkers().cancel(request.workerRunId, "WORKER_PROGRESS_BUDGET");
-              terminal = {
-                type: "worker.failed",
-                workerRunId: request.workerRunId,
-                errorCode: "WORKER_PROGRESS_BUDGET_EXCEEDED",
-                occurredAt: event.occurredAt,
-              };
-              break;
-            }
-          } else {
-            terminal = event;
-          }
-          const recorded = await this.dependencies.trace.record({
-            ...this.traceScope(input),
-            parentEventId: storedCheckpoint.checkpoint.lastTraceEventId,
-            causationId: delegated.event.id,
-            eventType: event.type,
-            occurredAt: event.occurredAt,
-            payload: event,
-          });
-          this.assertExecutionActive(attempt);
-          storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
-            ...storedCheckpoint.checkpoint,
-            lastTraceEventId: recorded.event.id,
-          });
-          this.assertExecutionActive(attempt);
-          if (terminal) break;
-        }
-      } finally {
-        attempt.activeWorkerRunIds.delete(request.workerRunId);
-        active.delete(request.workerRunId);
-      }
-
-      this.assertExecutionActive(attempt);
-      if (!terminal) {
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.INVALID_OPERATION,
-          `Worker ${request.workerRunId} ended without a terminal event`,
-        );
-      }
-      if (
-        terminal.type === "worker.completed" &&
-        (terminal.costMicros > request.budget.maxCostMicros ||
-          terminal.durationMs > request.budget.maxDurationMs)
-      ) {
-        terminal = {
-          type: "worker.failed",
-          workerRunId: request.workerRunId,
-          errorCode: "WORKER_BUDGET_EXCEEDED",
-          occurredAt: terminal.occurredAt,
-        };
-      }
-      if (
-        terminal.type === "worker.failed" &&
-        (terminal.errorCode === "WORKER_PROGRESS_BUDGET_EXCEEDED" ||
-          terminal.errorCode === "WORKER_BUDGET_EXCEEDED")
-      ) {
-        this.assertExecutionActive(attempt);
-        const recorded = await this.dependencies.trace.record({
-          ...this.traceScope(input),
-          parentEventId: storedCheckpoint.checkpoint.lastTraceEventId,
-          causationId: delegated.event.id,
-          eventType: terminal.type,
-          occurredAt: terminal.occurredAt,
-          payload: terminal,
-        });
-        this.assertExecutionActive(attempt);
-        storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
-          ...storedCheckpoint.checkpoint,
-          lastTraceEventId: recorded.event.id,
-        });
-        this.assertExecutionActive(attempt);
-      }
-      if (terminal.type === "worker.completed") {
-        this.assertExecutionActive(attempt);
-        storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
-          ...storedCheckpoint.checkpoint,
-          workerResults: Object.freeze({
-            ...storedCheckpoint.checkpoint.workerResults,
-            [request.workerRunId]: terminal.resultRef,
-          }),
-        });
-        this.assertExecutionActive(attempt);
-      } else if (terminal.type === "worker.result_unknown") {
-        this.assertExecutionActive(attempt);
-        storedRun = await this.transition(input, storedRun, "reconciling_external_result");
-        this.assertExecutionActive(attempt);
-        storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
-          ...storedCheckpoint.checkpoint,
-          phase: "reconciling_external_result",
-        });
-        this.assertExecutionActive(attempt);
-        return { run: storedRun, checkpoint: storedCheckpoint };
-      } else {
-        const nextStatus = terminal.type === "worker.cancelled" ? "cancelled" : "failed";
-        this.assertExecutionActive(attempt);
-        storedRun = await this.transition(input, storedRun, nextStatus);
-        this.assertExecutionActive(attempt);
-        storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
-          ...storedCheckpoint.checkpoint,
-          phase: nextStatus,
-          terminalStatus: nextStatus,
-        });
-        this.assertExecutionActive(attempt);
-        return { run: storedRun, checkpoint: storedCheckpoint };
-      }
-    }
-    return { run: storedRun, checkpoint: storedCheckpoint };
   }
 
   private async runRuntime(
@@ -1126,9 +906,6 @@ export class RunCoordinator {
         ? {}
         : { executionDeadlineAt: this.stepDeadline(input.roundMs), stepLimitMs: input.roundMs }),
       contextEnvelopeRef: storedCheckpoint.checkpoint.contextRef as PayloadRef,
-      workerResultRefs: Object.entries(storedCheckpoint.checkpoint.workerResults).map(
-        ([workerRunId, resultRef]) => ({ workerRunId, resultRef }),
-      ),
     };
     this.assertExecutionActive(attempt);
     attempt.activeAt = performance.now();
@@ -1300,41 +1077,6 @@ export class RunCoordinator {
     }
   }
 
-  private assertWorkerDelegation(
-    input: ExecuteCoordinatedRunInput,
-    worker: WorkerRunRequest,
-  ): void {
-    const budgetValues = [
-      worker.budget.maxDurationMs,
-      worker.budget.maxCostMicros,
-      worker.budget.maxProgressEvents,
-    ];
-    const validBudget = budgetValues.every((value) => Number.isSafeInteger(value) && value >= 0);
-    const allowedHandles = new Set(input.delegableCapabilityHandleRefs);
-    const allowedContext = new Set([
-      ...input.delegableContextRefs,
-      ...input.context.threadMessages.map(({ payloadRef }) => payloadRef),
-      input.context.trigger.payloadRef,
-    ]);
-    const valid =
-      worker.ownerId === input.ownerId &&
-      worker.agentId === input.agentId &&
-      worker.parentRunId === input.runId &&
-      worker.capabilityHandleRefs.every((ref) => allowedHandles.has(ref)) &&
-      worker.delegatedContextRefs.every((ref) => allowedContext.has(ref)) &&
-      worker.secretRefs.length === 0 &&
-      worker.allowedModelRefs.includes(worker.selectedModelRef) &&
-      validBudget &&
-      !Number.isNaN(Date.parse(worker.deadlineAt));
-    if (!valid) {
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-        `Worker ${worker.workerRunId} exceeds its explicit delegation`,
-        { workerRunId: worker.workerRunId, runId: input.runId },
-      );
-    }
-  }
-
   private async transition(
     input: ExecuteCoordinatedRunInput,
     stored: StoredRun,
@@ -1479,7 +1221,6 @@ export class RunCoordinator {
     return Object.freeze({
       run,
       checkpoint,
-      workerResultRefs: Object.freeze(Object.values(checkpoint.workerResults)),
       resumed,
     });
   }

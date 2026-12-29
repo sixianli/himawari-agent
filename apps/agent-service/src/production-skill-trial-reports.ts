@@ -137,7 +137,6 @@ export function skillTrialAsker(options: {
         runId: trial.runId as never,
         toolCallId: trial.toolCallId,
         capabilityRef: SKILL_WRITE_CAPABILITY_REF,
-        capabilityHandleRef: null,
         arguments: { action: "propose", name: trial.name, title },
         dataClassification: "private",
         executionDeadlineAt: askUntil,
