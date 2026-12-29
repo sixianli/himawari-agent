@@ -71,6 +71,8 @@ public struct HerPage: View {
         case gmail
         case app(String)
         case addApp
+        case addAppByUrl
+        case appClient(AppClientRequest)
         case chatApp(String)
         case devices
         case device(String)
@@ -165,6 +167,8 @@ public struct HerPage: View {
             case .gmail: "gmail"
             case .app: "app"
             case .addApp: "add-app"
+            case .addAppByUrl: "add-app-by-url"
+            case .appClient: "app-client"
             case .chatApp: "chat-app"
             case .devices: "devices"
             case .device: "device"
@@ -630,7 +634,11 @@ public struct HerPage: View {
         case .app(let name):
             AppConnectionPage(store: connections, name: name) { path.leave(page) }
         case .addApp:
+            OfferedAppsPage(store: connections, connected: { path.replace(page, with: .app($0)) }, needsClient: { path.append(.appClient($0)) })
+        case .addAppByUrl:
             addApp(on: page)
+        case .appClient(let request):
+            AppClientPage(store: connections, request: request) { path.replace(page, with: .app($0)) }
         case .addSkillApp(let name, let url):
             addApp(on: page, NewAppConnection(serverUrl: url, title: name))
         case .chatApp(let name):

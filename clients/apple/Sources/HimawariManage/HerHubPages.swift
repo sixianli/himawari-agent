@@ -185,7 +185,7 @@ struct DataAndAppsPage: View {
             }
             if connections.phase == .loaded {
                 Section {
-                    ForEach(connections.shown) { connection in
+                    ForEach(connections.joined) { connection in
                         NavigationLink(value: connection.name == GmailStore.source ? HerPage.Page.gmail : HerPage.Page.app(connection.name)) {
                             ConnectionLabel(connection: connection)
                         }

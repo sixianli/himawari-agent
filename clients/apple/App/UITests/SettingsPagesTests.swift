@@ -118,6 +118,40 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "移除")).firstMatch.exists, "a built-in app offers to be removed")
     }
 
+    func testAppsNotConnectedYetAreOnlyUnderAddAppAndTheURLFormComesAfterThem() throws {
+        let data = DemoApp.launch("next-3-her-data")
+        let page = data.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the data page has no list")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(page.buttons["添加应用"].firstMatch, in: data), "the data page cannot add an app")
+        XCTAssertFalse(page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Google 云端硬盘")).firstMatch.exists, "an app that is not connected is listed as one of yours")
+        data.terminate()
+
+        let app = DemoApp.launch("next-20-her-offered-apps")
+        let drive = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Google 云端硬盘")).firstMatch
+        XCTAssertTrue(drive.waitForExistence(timeout: 10), "the ready app is not offered")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "GitHub")).firstMatch.exists, "a connected app is offered again")
+        let byURL = app.buttons["填网址添加"].firstMatch
+        XCTAssertTrue(byURL.exists, "there is no way to add an app by its URL")
+        XCTAssertGreaterThan(byURL.frame.minY, drive.frame.minY, "the URL form comes before the ready apps")
+        byURL.tap()
+        XCTAssertTrue(app.textFields["网址"].firstMatch.waitForExistence(timeout: 10), "adding by URL opens no form")
+    }
+
+    func testAnAppThatNeedsItsOwnClientShowsTheCallbackAndWaitsForTheID() throws {
+        let app = DemoApp.launch("next-20-her-app-client")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "https://himawari.example/api/connections/v1/callback")).firstMatch.waitForExistence(timeout: 10), "the page shows no callback address")
+        XCTAssertFalse(app.buttons["已复制"].exists, "the page says copied before anything was copied")
+        app.buttons["复制"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["已复制"].firstMatch.waitForExistence(timeout: 5), "copying the address shows nothing")
+        let connect = app.buttons["连接 Google 云端硬盘"].firstMatch
+        XCTAssertTrue(connect.exists, "there is no way to go on")
+        XCTAssertFalse(connect.isEnabled, "it can go on without an ID")
+        let id = app.textFields["客户端编号"].firstMatch
+        id.tap()
+        id.typeText("demo-id")
+        XCTAssertTrue(connect.isEnabled, "the ID is there and the button is still off")
+    }
+
     func testConnectingLineWaitsForBothValuesAndAConnectedOneShowsWhatIsLeft() throws {
         let app = DemoApp.launch("next-3-her-data")
         let page = app.collectionViews.firstMatch

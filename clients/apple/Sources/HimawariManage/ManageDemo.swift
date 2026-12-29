@@ -107,6 +107,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDeveloperServer = "next-14-her-developer-server"
     case herChatApp = "next-20-her-chat-app"
     case herChatAppSetup = "next-20-her-chat-app-setup"
+    case herOfferedApps = "next-20-her-offered-apps"
+    case herAppClient = "next-20-her-app-client"
     case herDeveloperCalm = "next-14-her-developer-calm"
     case herDeveloperFirstTextFew = "next-14-her-developer-ttft-few"
     case herDeveloperRunSent = "next-14-her-developer-run-sent"
@@ -295,6 +297,10 @@ public struct ManageDemoView: View {
             her([.dataAndApps, .app("github")])
         case .herChatApp:
             her([.dataAndApps, .chatApp(ChatAppsStore.demoName)], chatApps: .demoConnected())
+        case .herOfferedApps:
+            her([.dataAndApps, .addApp])
+        case .herAppClient:
+            her([.dataAndApps, .addApp, .appClient(ConnectionsDemo.client)])
         case .herChatAppSetup:
             her([.dataAndApps, .chatApp(ChatAppsStore.demoName)])
         case .herYourData:

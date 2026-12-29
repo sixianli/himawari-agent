@@ -824,6 +824,19 @@ enum M {
         }
     }
     static var connectionAdd: String { text("添加应用", ja: "アプリを追加", en: "Add App") }
+    static var connectionAddByUrl: String { text("填网址添加", ja: "URL で追加", en: "Add by URL") }
+    static var connectionOfferedNote: String { text("点一下就去登录。", ja: "タップするとログインに進みます。", en: "Tap one to sign in.") }
+    static var connectionStepSetup: String { text("第 1 步：去对方那边建一个登录凭据", ja: "ステップ 1：相手側でログイン用の認証情報を作る", en: "Step 1: create sign-in credentials with the service") }
+    static var connectionStepFill: String { text("第 2 步：把拿到的编号和密钥填进来", ja: "ステップ 2：もらった ID とシークレットを入れる", en: "Step 2: paste the ID and secret it gives you") }
+    static var connectionCallback: String { text("回调地址", ja: "コールバック URL", en: "Callback URL") }
+    static var connectionOpenSetup: String { text("打开对方的设置页", ja: "相手の設定ページを開く", en: "Open the setup page") }
+    static var connectionSetupNote: String {
+        text(
+            "对方要登记过的 App 才让登录，只用做这一次。建的时候把上面的地址填进回调地址。",
+            ja: "相手は登録済みのアプリだけにログインを許可します。作業は一度だけです。作るときに上のアドレスをコールバック URL に入れてください。",
+            en: "The service only lets registered apps sign in. You do this once. Use the address above as the callback URL."
+        )
+    }
     static var connectionAddAddress: String { text("网址", ja: "URL", en: "URL") }
     static var connectionAddName: String { text("名字", ja: "名前", en: "Name") }
     static var connectionAddNamePrompt: String { text("可不填", ja: "任意", en: "Optional") }

@@ -362,11 +362,22 @@ export interface DeviceFileDownload extends Pick<DeviceDownload, "mediaType" | "
 
 export type DeviceConnectionAuthorizationStart =
   | { readonly kind: "browser"; readonly authorizationUrl: string }
-  | { readonly kind: "client_required"; readonly redirectUri: string };
+  | {
+      readonly kind: "client_required";
+      readonly redirectUri: string;
+      readonly serverUrl?: string;
+      readonly setupUrl?: string | null;
+    };
+
+export interface DeviceConnectionTitles {
+  readonly en: string;
+  readonly ja: string;
+}
 
 export interface DeviceConnection {
   readonly name: string;
   readonly title: string;
+  readonly titles?: DeviceConnectionTitles;
   readonly status: "disconnected" | "connected" | "needs_reconnect";
   readonly account: string | null;
   readonly connectedAt: string | null;

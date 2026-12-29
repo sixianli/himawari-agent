@@ -4139,6 +4139,11 @@
     "changedIn": "ADR 0311",
     "reason": "新增：通用连接的 app_action 工具，Himawari 用主人连接的应用时看到的说明"
   },
+  "tools.result.app-action.unsupported": {
+    "sha256": "9a0195ee69181f0a070147d57441603618f3b1e88262141929f4f1a9d4326f03",
+    "changedIn": "ADR 0427",
+    "reason": "应用要用户填的不是一句同意时，照实说没做"
+  },
   "tools.result.app-code.error": {
     "sha256": "81db7fa6209ad2d36f293f29bf930745abc46cbaf218ec9b56172ab87c2934ff",
     "changedIn": "提示词改版 PR②",

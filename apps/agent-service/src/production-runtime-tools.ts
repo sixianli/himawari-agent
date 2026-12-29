@@ -44,6 +44,7 @@ import {
   type ToolPlaceMark,
   WEB_FETCH_MAXIMUM_OFFSET,
 } from "@himawari-agent/application";
+import type { AppConfirmation } from "@himawari-agent/platform-node";
 import {
   renderPrompt,
   STEP_STOPPED_FOR_OWNER,
@@ -568,6 +569,24 @@ function appApproval(access: AppCallAccess, step?: string): OwnerScopeIntentExtr
     display: async () => ({
       displayTitle: `${access.title} · ${access.tool}`,
       bodyPreview: appCallPreview(access),
+      origin: null,
+    }),
+  };
+}
+
+function appConfirmationApproval(
+  access: AppCallAccess,
+  confirmation: AppConfirmation,
+  step: string,
+): OwnerScopeIntentExtras {
+  const { message, question } = confirmation;
+  return {
+    step: `${step}:${digest([message, question])}`,
+    targets: appCallTargets(access),
+    alwaysAsk: true,
+    display: async () => ({
+      displayTitle: question || `${access.title} · ${access.tool}`,
+      bodyPreview: approvalBodyPreview(message, APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS),
       origin: null,
     }),
   };
@@ -1310,7 +1329,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-vault" && this.#options.vault)
       return (invocation, gate) => this.#vault(invocation, gate);
     if (row.targetType === "owner-app" && this.#options.apps)
-      return (invocation, gate) => this.#app(invocation, row, gate);
+      return (invocation, gate, gateFor) =>
+        this.#app(invocation, row, gate, gateFor?.({ ...row, undo: "not_listed" }));
     if (row.targetType === "owner-browser" && this.#options.browser)
       return (invocation, _gate, gateFor, signal, tellFirst, webHistory) =>
         this.#browser(
@@ -1468,6 +1488,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     invocation: RuntimeToolInvocation,
     row: ToolActionRow,
     gate: OwnerScopeGate,
+    confirmGate: OwnerScopeGate,
   ): Promise<RuntimeToolExecutionResult> {
     const apps = this.#options.apps;
     return this.#ownerScoped(
@@ -1485,6 +1506,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 });
                 if (stopped && batch !== undefined && stopped.errorCode === OWNER_WITHDREW_REASON)
                   throw new AppToolError(ACTION_WITHDRAWN_ERROR_CODE, stopped.modelContent);
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+              confirm: async (access, confirmation, step, declined) => {
+                if (!confirmGate) reject();
+                const stopped = await confirmGate(
+                  appConfirmationApproval(access, confirmation, step),
+                );
+                if (stopped && stopped.outcome !== "awaiting_approval") await declined();
                 if (stopped) throw new OwnerScopeStop(stopped);
               },
               coveredByAllowance: async (access, step) =>
