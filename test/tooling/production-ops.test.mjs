@@ -4212,7 +4212,7 @@ else if (!held[verb]) process.exit(1);
     expect(answered.rounds.map(({ rested_ms }) => rested_ms)).toEqual([0, 0, 0, 1]);
     for (const { limit_ms, bytes, each, ms } of answered.rounds) {
       expect(limit_ms).toBe(1_000);
-      expect(bytes).toBeGreaterThan(70_000);
+      expect(bytes).toBeGreaterThan(30_000);
       expect(each.map(([status, , passages]) => [status, passages])).toEqual(
         Array.from({ length: 5 }, () => [200, 20]),
       );

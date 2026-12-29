@@ -146,6 +146,25 @@ describe("一点就聊：手机先陪着说，显卡在后面开", () => {
     expect(await older.hears("state")).toEqual({ type: "state", state: "connecting" });
   }, 40_000);
 
+  it("keeps a call the phone's microphone ended apart from one he hung up", async () => {
+    const talk = await talker(() => "【闲聊】在呢。");
+    const s = await voiceCallServer({ talk, before: () => new Promise(() => undefined) });
+    const microphone = "gone-lost-direct-nothing-restarts-3-build-NSOSStatusErrorDomain--10875";
+    for (const [last, reason] of [
+      [microphone, "microphone"],
+      ["processed-heard-restarts-1-48000-1", "owner"],
+    ] as const) {
+      const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+      await phone.hears("state", ({ state }) => state === "live");
+      phone.tell({ type: "condition", microphone: last, words: "ready" });
+      phone.tell({ type: "end" });
+      expect(await phone.hears("ended")).toMatchObject({ reason });
+    }
+    await until("both reports", () => s.reports.length === 2);
+    expect(s.reports.map(({ reason }) => reason)).toEqual(["microphone", "owner"]);
+    expect(s.conditions[0]).toEqual({ microphone, words: "ready" });
+  }, 30_000);
+
   it("still hears and answers when the phone writes nothing down and no graphics card ever comes", async () => {
     const talk = await talker((said) =>
       said.includes("低") ? "【闲聊】听见了，你说低和高。" : "【闲聊】没听清。",

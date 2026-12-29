@@ -24,8 +24,12 @@ private final class StagedGear: VoiceCallGear, @unchecked Sendable {
     let tell: AsyncStream<VoiceGearNews>.Continuation
     private let neverOpens: Bool
     private let neverFinishesWords: Bool
+    private let trouble: VoiceCallProblem?
+    private let firstSound: AsyncStream<Void>?
 
-    init(neverOpens: Bool = false, neverFinishesWords: Bool = false) {
+    init(neverOpens: Bool = false, neverFinishesWords: Bool = false, trouble: VoiceCallProblem? = nil, firstSound: AsyncStream<Void>? = nil) {
+        self.trouble = trouble
+        self.firstSound = firstSound
         self.neverOpens = neverOpens
         self.neverFinishesWords = neverFinishesWords
         (captured, microphone) = AsyncStream.makeStream(of: VoiceCaptured.self)
@@ -35,7 +39,14 @@ private final class StagedGear: VoiceCallGear, @unchecked Sendable {
     var speaker: VoiceCallSpeaker { sound }
     var speech: VoiceSpeech { SilentVoice() }
     func mayListen() async -> Bool { true }
-    func open() async throws { if neverOpens { await Self.forever() } }
+    func open() async throws {
+        if neverOpens { await Self.forever() }
+        if let firstSound { for await _ in firstSound { break } }
+        if let trouble {
+            microphone.yield(.condition(VoiceGearCondition(microphone: "direct-nothing-build-refused--10875", words: "ready")))
+            throw trouble
+        }
+    }
     func settle(throughMs: Int) {}
     func mute(_ muted: Bool) {}
     func levels() -> [Double] { [] }
@@ -51,9 +62,15 @@ private final class StagedChannel: VoiceCallChannel, @unchecked Sendable {
     private let arrivals: AsyncStream<VoiceCallArrival>
     let server: AsyncStream<VoiceCallArrival>.Continuation
 
-    init() { (arrivals, server) = AsyncStream.makeStream(of: VoiceCallArrival.self) }
+    let frames: AsyncStream<VoiceCallFrame>
+    private let sent: AsyncStream<VoiceCallFrame>.Continuation
 
-    func send(_ frame: VoiceCallFrame) async throws {}
+    init() {
+        (arrivals, server) = AsyncStream.makeStream(of: VoiceCallArrival.self)
+        (frames, sent) = AsyncStream.makeStream(of: VoiceCallFrame.self)
+    }
+
+    func send(_ frame: VoiceCallFrame) async throws { sent.yield(frame) }
     func send(sound: Data) async throws {}
     func receive() async throws -> VoiceCallArrival? {
         for await arrival in arrivals { return arrival }
@@ -180,6 +197,37 @@ final class VoiceConversationTests: XCTestCase {
         await until { conversation.connection == .live }
         await until { conversation.status(working: false, ownerAwaited: false) == .reconnecting }
         conversation.hangUp()
+    }
+
+    func testItDoesNotSayItListensBeforeTheMicrophoneGivesSound() async {
+        let channel = StagedChannel()
+        let sound = AsyncStream<Void>.makeStream()
+        let conversation = conversation(gears: [StagedGear(firstSound: sound.stream)], channels: [channel])
+        conversation.start(in: "main")
+        channel.server.yield(.news(.state(live: true, voice: .phone(why: nil))))
+        await until { conversation.voice == .phone(why: nil) }
+        XCTAssertEqual(conversation.status(working: false, ownerAwaited: false), .opening)
+        XCTAssertNil(conversation.voiceNote)
+        sound.continuation.yield()
+        await until { conversation.status(working: false, ownerAwaited: false) == .listening }
+        XCTAssertEqual(conversation.voiceNote, .betterComing)
+        conversation.hangUp()
+    }
+
+    func testAMicrophoneThatFailsTellsTheServerWhichWayAndWhyBeforeHangingUp() async {
+        for (trouble, name) in [(VoiceCallProblem.microphoneFailed, "failed"), (.microphoneSilent, "silent")] {
+            let channel = StagedChannel()
+            let conversation = conversation(gears: [StagedGear(trouble: trouble)], channels: [channel])
+            conversation.start(in: "main")
+            await until { !conversation.active }
+            XCTAssertEqual(conversation.notice, .microphoneFailed)
+            var last = ""
+            for await frame in channel.frames {
+                if case let .condition(condition) = frame { last = condition.microphone }
+                if case .end = frame { break }
+            }
+            XCTAssertEqual(last, "gone-\(name)-direct-nothing-build-refused--10875")
+        }
     }
 
     func testAMicrophoneThatNeverOpensEndsTheCallAndSaysSo() async {
