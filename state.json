@@ -2707,7 +2707,8 @@
       "52578475968",
       "52582978798",
       "52584849150",
-      "52589204844"
+      "52589204844",
+      "52590617487"
     ],
     "tasks": [
       {
@@ -3795,8 +3796,8 @@
           "ui:HimawariUITests/ChatComposerTests/testTheMovingHimawariAtTheTopAddsNothingToTheAccessibilityTree",
           "ui:HimawariUITests/PhotoUploadTests/testAPhotoBeingSentSaysHowMuchTheServerHas"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52590617487",
         "failures": 0,
         "results": null
       },
