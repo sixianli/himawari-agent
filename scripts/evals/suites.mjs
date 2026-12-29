@@ -6,6 +6,8 @@ import path from "node:path";
 export const SUITE_SCHEMA = "himawari-eval-suite.v1";
 export const ROUND_SCHEMA = "himawari-eval-round.v3";
 export const CARRIED_SCHEMA = "himawari-eval-carried.v1";
+export const VOID_SCHEMA = "himawari-eval-void.v1";
+export const VOID_REASONS = ["quota"];
 export const RESULT_SCHEMA = "himawari-eval-result.v1";
 export const PRODUCTION_CONFIG = "scripts/delivery-mode/instances/andy-production.json";
 const EVALS_DIRECTORY = "evals";
