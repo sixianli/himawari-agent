@@ -104,6 +104,7 @@ function setup(judge: (turn: Turn) => Promise<VoiceTurnMeaning> = async () => "o
     id: "call",
     pace: PACE,
     clock,
+    words: { restIsWritten: "……剩下的写在聊天里了。" },
     phone,
     front: {
       open(_callId, handlers) {
@@ -115,6 +116,8 @@ function setup(judge: (turn: Turn) => Promise<VoiceTurnMeaning> = async () => "o
           },
           alreadyAsked: (text) => void log.push(`already:${text}`),
           answer: ({ outcome, text }) => void log.push(`answer:${outcome}:${text}`),
+          readOn: ({ part, text, last }) =>
+            void log.push(`read:${part.partId}:${text}${last ? "$" : ""}`),
           progress: (text) => void log.push(`progress:${text}`),
           asksOwner: (title) => void log.push(`asks:${title}`),
           beQuiet: () => void log.push("be quiet"),
@@ -541,6 +544,40 @@ describe("when the phone or the front is lost, or nobody speaks", () => {
 
     expect(exchanges).toEqual([{ owner: "讲讲京都", reply: "京都，是一座" }]);
     expect(stoppedReading).toEqual([]);
+  });
+
+  it("[I-261229-diyc] 边写边念时被打断：后面的不再交给前台，写完后记下你听到哪", async () => {
+    const { call, clock, stoppedReading, front, log, phoneGot, news } = setup();
+    front().onReady();
+    const writing = (soFar: string) => news({ type: "writing", runId: "r1", partId: "one", soFar });
+    writing("京都是一座很老的城市。冬天");
+    front().onEvent({
+      type: "reply_started",
+      reads: { kind: "answer", messageId: null, part: { runId: "r1", partId: "one" } },
+    });
+    front().onSound(new Uint8Array(96 * 3000));
+    await clock.pass(1000);
+    front().onEvent({ type: "reply_stopped" });
+    front().onEvent({ type: "reply_done", text: "京都是一座很老的城市。", cut: true });
+    await clock.pass(1000);
+    writing("京都是一座很老的城市。冬天很冷。");
+    await clock.settle();
+    expect(stoppedReading).toEqual([]);
+    news({
+      type: "answered",
+      runId: "r1",
+      messageId: "m1",
+      answer: { outcome: "done", text: "京都是一座很老的城市。冬天很冷。" },
+    });
+    await clock.settle();
+
+    expect(phoneGot.find(({ type }) => type === "speaking")).toMatchObject({
+      readsMessageId: "r1",
+    });
+    expect(log.filter((line) => /^(read|answer):/u.test(line))).toEqual([
+      "read:one:京都是一座很老的城市。",
+    ]);
+    expect(stoppedReading).toEqual([{ messageId: "m1", lastWords: "都是一座" }]);
   });
 
   it("[ADR-0365-D3] ends at once when the owner cuts in and hangs up before the phone says how much it played", async () => {

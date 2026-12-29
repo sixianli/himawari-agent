@@ -29,14 +29,30 @@ export interface VoiceSaid {
   readonly text: string;
 }
 
+export interface VoiceAnswerPart {
+  readonly runId: string;
+  readonly partId: string;
+}
+
 export type VoiceNote =
-  | { readonly kind: "answer"; readonly messageId: string | null }
+  | {
+      readonly kind: "answer";
+      readonly messageId: string | null;
+      readonly part?: VoiceAnswerPart;
+    }
   | { readonly kind: "progress" };
 
 export type VoiceBrainAnswer = {
   readonly outcome: "done" | "failed" | "stopped";
   readonly text: string;
 };
+
+export interface VoiceAnswerPiece {
+  readonly part: VoiceAnswerPart;
+  readonly messageId: string | null;
+  readonly text: string;
+  readonly last: boolean;
+}
 
 export interface VoiceFront {
   begin(before: readonly VoiceSaid[]): void;
@@ -46,6 +62,7 @@ export interface VoiceFront {
   hear(sound: Uint8Array): void;
   alreadyAsked(text: string): void;
   answer(answer: VoiceBrainAnswer, messageId: string | null): void;
+  readOn(piece: VoiceAnswerPiece): void;
   progress(text: string): void;
   asksOwner(title: string): void;
   beQuiet(): void;
@@ -119,6 +136,12 @@ export type VoiceBrainNews =
       readonly runId: string;
       readonly messageId: string | null;
       readonly answer: VoiceBrainAnswer;
+    }
+  | {
+      readonly type: "writing";
+      readonly runId: string;
+      readonly partId: string;
+      readonly soFar: string;
     }
   | { readonly type: "over"; readonly runId: string }
   | { readonly type: "doing"; readonly text: string }

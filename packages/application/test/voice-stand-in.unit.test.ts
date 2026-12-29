@@ -105,6 +105,7 @@ async function setup({
               hear: (sound) => void machineHeard.push(sound.reduce((sum, byte) => sum + byte, 0)),
               alreadyAsked: (text) => void toMachine.push(`already:${text}`),
               answer: ({ text }) => void toMachine.push(`answer:${text}`),
+              readOn: ({ text, last }) => void toMachine.push(`read:${text}${last ? "$" : ""}`),
               progress: (text) => void toMachine.push(`progress:${text}`),
               asksOwner: (title) => void toMachine.push(`asks:${title}`),
               beQuiet: () => void toMachine.push("quiet"),
@@ -122,6 +123,7 @@ async function setup({
       longestPerLetterMs: 400,
       playedReportMs: 5_000,
       checkMs: 800,
+      moreMs: 1_500,
     },
     words: {
       restIsWritten: "……剩下的写在聊天里了。",
@@ -162,6 +164,7 @@ async function setup({
       },
     },
     clock,
+    words: { restIsWritten: "……剩下的写在聊天里了。" },
     phone: {
       send: (message) => void phone.push(message),
       play: (sound) => void played.push(sound.byteLength),
@@ -625,6 +628,68 @@ describe("手机先陪着聊，显卡在后面开", () => {
     expect(s.of("speaking").at(-1)).toMatchObject({ readsMessageId: "answer-1", voice: "phone" });
     expect(s.of("saying").at(-1)?.text).toContain("八点");
     expect(s.of("saying").at(-1)?.text).not.toContain("*");
+  });
+
+  const writing = (soFar: string, partId = "one") =>
+    ({ type: "writing", runId: "r", partId, soFar }) as const;
+  const answered = (text: string) =>
+    ({
+      type: "answered",
+      runId: "r",
+      messageId: "answer-1",
+      answer: { outcome: "done", text },
+    }) as const;
+
+  it("[I-261229-diyc] 主模型第一句一写完就念，后面的接在同一段里，写完不重念", async () => {
+    const s = await setup({ machine: false });
+    s.tell(writing("明天有"));
+    expect(s.of("speaking")).toEqual([]);
+    s.tell(writing("明天有**小雨**。带"));
+    expect(s.of("speaking")).toHaveLength(1);
+    expect(s.of("speaking")[0]).toMatchObject({ readsMessageId: "r", voice: "phone" });
+    expect(s.of("said")).toEqual([]);
+    s.tell(writing("明天有**小雨**。带把伞。气温"));
+    s.tell(answered("明天有**小雨**。带把伞。气温十五度"));
+    expect(s.of("speaking")).toHaveLength(1);
+    expect(s.of("saying").map(({ text }) => text)).toEqual([
+      "明天有 小雨 。",
+      "带把伞。",
+      "气温十五度",
+    ]);
+    expect(s.of("said")).toHaveLength(1);
+  });
+
+  it("[I-261229-diyc] 念到一半你开口，这个回答后面的字就不再念，别的回答照念", async () => {
+    const s = await setup({ machine: false });
+    s.tell(writing("第一家在车站旁边。第二"));
+    await s.speak("先别念了");
+    s.tell(writing("第一家在车站旁边。第二家要排队。"));
+    s.tell(answered("第一家在车站旁边。第二家要排队。"));
+    await s.clock.pass(900);
+    s.latest().ends("【闲聊】好。");
+    await s.clock.settle();
+    await s.playOut();
+    s.tell({ ...answered("快递到了。"), runId: "other" });
+    expect(s.of("saying").map(({ text }) => text)).toEqual([
+      "第一家在车站旁边。",
+      "好。",
+      "快递到了。",
+    ]);
+  });
+
+  it("[I-261229-diyc] 先说一句再去查，查的时候不一直占着，查完接着念答案", async () => {
+    const s = await setup({ machine: false });
+    s.tell(writing("我去查一下末班车。"));
+    await s.clock.pass(1_500);
+    expect(s.of("said")).toHaveLength(1);
+    await s.playOut();
+    s.tell(writing("末班车是零点十分。", "two"));
+    s.tell(answered("末班车是零点十分。"));
+    expect(s.of("saying").map(({ text }) => text)).toEqual([
+      "我去查一下末班车。",
+      "末班车是零点十分。",
+    ]);
+    expect(s.of("said")).toHaveLength(2);
   });
 
   it("手机一直不报念完，也不会卡在“在说”", async () => {

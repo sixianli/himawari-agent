@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ExecutionLiveFeed } from "@himawari-agent/application";
 import { VOICE_STAND_IN, VOICE_STAND_IN_MARKS } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { type QuickTalker, startQuickTalker } from "../fixtures/quick-talker.ts";
@@ -102,6 +103,30 @@ describe("一点就聊：手机先陪着说，显卡在后面开", () => {
       "assistant",
       "user",
     ]);
+    expect(s.failures).toEqual([]);
+  }, 40_000);
+
+  it("[I-261229-diyc] reads the first sentence aloud while the answer is still being written, and never twice", async () => {
+    const talk = await talker(() => "【转交】好，我看一下。");
+    const s = await voiceCallServer({
+      talk,
+      live: new ExecutionLiveFeed(),
+      before: () => new Promise(() => undefined),
+    });
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await phone.hears("state", ({ state }) => state === "live");
+    says(phone, 0, "周六上野有什么展");
+    await hearsOut(phone, (text) => text.includes("看一下"));
+    phone.tell({ type: "settled", through: 2_000 });
+    await until("the errand", () => s.wakes() === 1);
+    await s.writes("周六有两个展。第一个");
+    const early = await phone.hears("saying", ({ text }) => text.includes("两个展"));
+    expect(early.text).toBe("周六有两个展。");
+    expect((await s.messages()).some(({ text }) => text?.includes("两个展"))).toBe(false);
+    await s.writes("周六有两个展。第一个是浮世绘。");
+    await s.answer("周六有两个展。第一个是浮世绘。");
+    const whole = await hearsOut(phone, (text) => text.includes("浮世绘"));
+    expect(whole).toBe("周六有两个展。第一个是浮世绘。");
     expect(s.failures).toEqual([]);
   }, 40_000);
 

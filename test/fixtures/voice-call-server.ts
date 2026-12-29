@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import type {
+  ExecutionLiveFeed,
   ProductConfiguration,
   ThreadCommandService,
   VoiceCallReport,
@@ -100,6 +101,7 @@ export async function voiceCallServer(
     readonly missesRunNews?: boolean;
     readonly talk?: QuickTalker;
     readonly soul?: () => string;
+    readonly live?: ExecutionLiveFeed;
     readonly ear?: VoiceEarPort;
     readonly modal?: { readonly publicOrigin: string; readonly credential: string };
   } = {},
@@ -126,6 +128,7 @@ export async function voiceCallServer(
   let closeCalls: () => Promise<void> = async () => undefined;
   const h = await harness({
     origin,
+    ...(options.live ? { live: options.live } : {}),
     voice: (parts) => {
       commands = parts.commands;
       const voice = createProductionVoice({
@@ -234,6 +237,8 @@ export async function voiceCallServer(
       resultRef: contentRef as never,
     });
   };
+  const writes = async (text: string) =>
+    options.live?.assistantText({ threadId, runId: await askedRun(), timestamp: 1, text });
   return {
     h,
     client,
@@ -247,6 +252,7 @@ export async function voiceCallServer(
     calls,
     messages,
     answer,
+    writes,
     fail,
     speech: (messageIds: readonly string[]) =>
       threads.readCallSpeech({ ownerId, agentId, messageIds: messageIds as never }),

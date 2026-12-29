@@ -19,6 +19,7 @@ import type {
   VoiceTurnJudgePort,
   VoiceTurnMeaning,
 } from "../ports/voice-call.js";
+import { VoiceAnswerReader } from "./voice-answer-reader.js";
 import {
   lastSpokenLetters,
   type VoiceHeardPiece,
@@ -26,6 +27,7 @@ import {
   VoiceSpeakingPace,
 } from "./voice-hearing.js";
 import { VoiceOwnHearing, type VoiceOwnHearingPace } from "./voice-own-hearing.js";
+import type { VoiceSpokenWords } from "./voice-spoken-text.js";
 
 export const VOICE_MIC_RATE = 16_000;
 export const VOICE_SOUND_RATE = 48_000;
@@ -60,6 +62,7 @@ export interface VoiceCallOptions {
   readonly front: VoiceFrontPort;
   readonly brain: VoiceBrainPort;
   readonly judge: VoiceTurnJudgePort;
+  readonly words: Pick<VoiceSpokenWords, "restIsWritten">;
   readonly transcript: VoiceTranscriptPort;
   readonly clock: VoiceClock;
   readonly ear?: VoiceEarPort | undefined;
@@ -96,6 +99,12 @@ interface Reply {
   text: string;
   soundMs: number;
   firstSoundAt: number | null;
+}
+
+interface Reading {
+  readonly reader: VoiceAnswerReader;
+  messageId: string | null;
+  heard: string | null;
 }
 
 interface Turn {
@@ -135,6 +144,7 @@ export class VoiceCall {
   readonly #askedBeforeFront: string[] = [];
   readonly #heldNews: VoiceBrainNews[] = [];
   readonly #asked = new Set<string>();
+  readonly #readings = new Map<string, Reading>();
   readonly #stopped = new Map<number, Reply>();
   readonly #finished = settled<VoiceCallEndReason>();
   #front: VoiceFront | null = null;
@@ -498,6 +508,7 @@ export class VoiceCall {
     this.#dropping ||= this.#reply !== null;
     this.#endReply();
     this.#soundUntil = 0;
+    for (const { reader } of this.#readings.values()) reader.stop();
     this.#front?.beQuiet();
     turn.decided.resolve();
     turn.answered.resolve();
@@ -631,7 +642,8 @@ export class VoiceCall {
     this.#options.phone.send({
       type: "speaking",
       reply: reply.number,
-      readsMessageId: reads?.kind === "answer" ? reads.messageId : null,
+      readsMessageId:
+        reads?.kind === "answer" ? (reads.messageId ?? reads.part?.runId ?? null) : null,
       ...(this.#inUse ? { voice: this.#inUse.voice } : {}),
     });
     if (turn) {
@@ -699,13 +711,27 @@ export class VoiceCall {
   }
 
   #keepHeardPart(reply: Reply, text: string): void {
+    const part = reply.reads?.kind === "answer" ? reply.reads.part : undefined;
+    const reading = part && this.#readings.get(part.runId);
+    reading?.reader.stop(part?.partId);
     void reply.played.promise.then((playedMs) => {
       this.#stopped.delete(reply.number);
       const heard = this.#paceOf(reply).heardPart(text, playedMs);
       reply.finished.resolve({ text: heard, cut: true });
-      if (heard !== "" && reply.reads?.kind === "answer" && reply.reads.messageId)
+      if (heard === "") return;
+      if (reading) {
+        reading.heard = heard;
+        this.#keepWhereReadingStopped(reading);
+      } else if (reply.reads?.kind === "answer" && reply.reads.messageId)
         this.#keepWhereItStopped(reply.reads.messageId, heard);
     });
+  }
+
+  #keepWhereReadingStopped(reading: Reading): void {
+    const { reader, messageId, heard } = reading;
+    if (messageId === null || heard === null || !reader.stoppedInAnswer) return;
+    reading.heard = null;
+    this.#keepWhereItStopped(messageId, heard);
   }
 
   #keepUnasked(reply: Reply): void {
@@ -886,7 +912,7 @@ export class VoiceCall {
     if (news.type === "answered" && news.answer.text !== "") this.#remember(null, news.answer.text);
     if (this.#quiet && news.type !== "asks") return;
     if (this.#frontReady && this.#phoneHere && !this.#quiet) this.#tellFront(news);
-    else if (news.type !== "doing") this.#heldNews.push(news);
+    else if (news.type !== "doing" && news.type !== "writing") this.#heldNews.push(news);
   }
 
   #tellHeldNews(): void {
@@ -896,12 +922,38 @@ export class VoiceCall {
 
   #tellFront(news: VoiceBrainNews): void {
     if (news.type === "over") return;
-    if (news.type === "answered") this.#front?.answer(news.answer, news.messageId);
+    if (news.type === "writing") this.#readWriting(news);
+    else if (news.type === "answered") this.#readAnswered(news);
     else if (news.type === "doing") this.#front?.progress(news.text);
     else if (!this.#asked.has(news.approvalId)) {
       this.#asked.add(news.approvalId);
       this.#front?.asksOwner(news.title);
     }
+  }
+
+  #readWriting({ runId, partId, soFar }: Extract<VoiceBrainNews, { type: "writing" }>): void {
+    let reading = this.#readings.get(runId);
+    if (!reading) {
+      const reader = new VoiceAnswerReader(this.#options.words.restIsWritten);
+      reading = { reader, messageId: null, heard: null };
+      this.#readings.set(runId, reading);
+    }
+    const text = reading.reader.writing(partId, soFar);
+    if (text !== "")
+      this.#front?.readOn({ part: { runId, partId }, messageId: null, text, last: false });
+  }
+
+  #readAnswered({ runId, messageId, answer }: Extract<VoiceBrainNews, { type: "answered" }>): void {
+    const reading = this.#readings.get(runId);
+    if (!reading?.reader.begun || answer.outcome !== "done") {
+      this.#front?.answer(answer, messageId);
+      return;
+    }
+    const { partId, text } = reading.reader.written(answer.text);
+    reading.messageId = messageId;
+    this.#keepWhereReadingStopped(reading);
+    if (!reading.reader.stoppedInAnswer)
+      this.#front?.readOn({ part: { runId, partId }, messageId, text, last: true });
   }
 
   #someoneSpoke(): void {

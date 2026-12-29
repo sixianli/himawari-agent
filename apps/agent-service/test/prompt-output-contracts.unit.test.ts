@@ -98,6 +98,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "run-ending.question",
         "chat.said-while-working.question",
         "voice.sight-question",
+        "voice.claims-question",
         "voice.turn-question",
       ].sort(),
     );

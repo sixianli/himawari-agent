@@ -94,6 +94,7 @@ const STAND_IN_PACE: VoiceStandInPace = {
   longestPerLetterMs: 400,
   playedReportMs: 5_000,
   checkMs: 800,
+  moreMs: 1_500,
 };
 const STAND_IN_WORDS: VoiceStandInWords = {
   ...SPOKEN_WORDS,
@@ -195,6 +196,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
     copies: voice.host.classNames.length,
     creditCheckMs: CREDIT_CHECK_MS,
     pace: { ...CALL_PACE, quietMs: voice.quietSeconds * 1000 },
+    words: SPOKEN_WORDS,
     clock,
     judge,
     ear: options.ear,
