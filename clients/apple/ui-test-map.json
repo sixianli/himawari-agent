@@ -1304,11 +1304,11 @@
       ]
     },
     {
-      "feature": "聊天排版（ADR 0420）：长消息、多段落、标题、列表、代码和链接混排；字不贴着头像和“回到底部”按钮",
+      "feature": "聊天排版（ADR 0420）和头像大小（ADR 0424）：长消息、多段落、标题、列表、代码和链接混排；字不贴着头像和“回到底部”按钮",
       "scenes": ["next-22-chat-mixed-words"],
-      "checks": "平时头像不到 60 点宽，最大字号时不到 80 点；默认和最大字号各往回翻五次，每次停下来头像和按钮两侧 4 点内都没有字；按钮 44 点、在正中间",
+      "checks": "停在最新消息、没在做事时头像 87 点，最大字号时 130 点；默认和最大字号各往回翻五次，每次停下来头像是 52 点（最大字号 78 点），头像和按钮两侧 4 点内都没有字；按钮 44 点、在正中间；点按钮回到最新，头像又是 87 点（130 点）",
       "tests": [
-        "HimawariUITests/ChatComposerTests/testNoWordsShowRightBesideHimawariOrTheJumpButtonAndHimawariIsSmallWhenIdle",
+        "HimawariUITests/ChatComposerTests/testHimawariIsLargeAtTheLatestMessageAndMakesRoomForWordsWhileReadingBack",
         "HimawariUITests/ChatComposerTests/testNoWordsShowRightBesideHimawariOrTheJumpButtonAtTheLargestTextSize"
       ]
     },
