@@ -392,12 +392,14 @@
         "next-2-chat-options",
         "next-23-chat-options-two-candidates",
         "next-2-chat-options-chosen",
-        "next-2-chat-options-unreachable"
+        "next-2-chat-options-unreachable",
+        "next-27-chat-real-length"
       ],
-      "checks": "点一个选项后整组选项收起，不弹任何提示；没发到服务器时选项回来、还能再点，并弹出“连不上 Himawari，连上后再点一次”；已经选过的回答显示“选了”，旧选项不再显示（演示里选了不会真发出去）；几个选项横着排，放不下才换行，每个至少 44 点高，和回答结尾同一屏、互不遮挡，最大字号下也不出屏",
+      "checks": "点一个选项后整组选项收起，不弹任何提示；没发到服务器时选项回来、还能再点，并弹出“连不上 Himawari，连上后再点一次”；已经选过的回答显示“选了”，旧选项不再显示（演示里选了不会真发出去）；几个选项横着排，放不下才换行，每个至少 44 点高，和回答结尾同一屏、互不遮挡，最大字号下也不出屏；一条和真实对话一样长的回答（带表格、两个写了几点的提醒、改了长名字的文件）里，两个提醒分得开、不出屏，灰字在选项下面",
       "tests": [
         "HimawariUITests/ChatOptionsTests/testPickingAnOptionFoldsAllTheOptionsAway",
         "HimawariUITests/ChatOptionsTests/testOptionsSitSideBySideUnderTheAnswerOnOneScreenAndEachIsAFingerHigh",
+        "HimawariUITests/ChatOptionsTests/testAnAnswerAsLongAsARealOneKeepsItsTwoRemindersApartAndTheLineAboutTheFileReadable",
         "HimawariUITests/ChatOptionsTests/testAPickThatCouldNotBeSentSaysWhyAndTheOptionsComeBack",
         "HimawariUITests/ChatOptionsTests/testAnAnsweredChoiceShowsWhatWasPickedAndNoLongerShowsTheOptions"
       ]
@@ -752,7 +754,7 @@
     {
       "feature": "对话里“需要你来一下”：接手 Himawari 的浏览器，画面放大到它指出的滑块，拖过去后交还",
       "scenes": [],
-      "checks": "Himawari 请你接手时对话里出现卡片；那一轮发完卡就答完，卡片还在；点“我来操作”打开实时画面且你在操作，卡片还没同意；画面自动放大到 Himawari 指出的滑块（没放大时同一个位置拖不到滑块），一根手指按住拖过去，再点“交还”，出一条新回答带出拖过之后的页面标题，卡片消失，服务器记一次同意。公共浏览器的卡片没有“输入账号密码”",
+      "checks": "Himawari 请你接手时对话里出现卡片；那一轮发完卡就答完，卡片还在；点“打开网页自己弄”打开实时画面且你在操作，卡片还没同意；画面自动放大到 Himawari 指出的滑块（没放大时同一个位置拖不到滑块），一根手指按住拖过去，再点“交还”，出一条新回答带出拖过之后的页面标题，卡片消失，服务器记一次同意。公共浏览器的卡片没有“输入账号密码”",
       "tests": [
         "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack"
       ]
@@ -1240,7 +1242,7 @@
         "motion-browser-opening",
         "next-22-browser-working"
       ],
-      "checks": "正在打开时写网站名和已等的秒数、秒数会走、没有“再试一次”；一直没回应时写等了多久、点“再试一次”后重新打开、网页回来后按钮消失；不让进时画面还在、写明是哪个网站；网站不让进或没回应时能“用手机打开”，手机上开的是同一个网址、写明 Himawari 看不见，点“给它看这一页”才给文字，能换回云端浏览器，正常的网页在菜单里也能换；没有“我来接手”，点一下网页就归你、写“我停手了”，点“让它继续”还回去；右上角菜单能换成电脑版、再换回来",
+      "checks": "正在打开时网站名只写在顶上一次、中间写已等的秒数、秒数会走、没有“再试一次”；一直没回应时写等了多久、点“再试一次”后重新打开、网页回来后按钮消失；不让进时画面还在、写明是哪个网站；网站不让进或没回应时能“用手机打开”，手机上开的是同一个网址、写明 Himawari 看不见，点“给它看这一页”才给文字，能换回云端浏览器，正常的网页在菜单里也能换；没有“我来接手”，点一下网页就归你、写“我停手了”，点“让它继续”还回去；右上角菜单能换成电脑版、再换回来",
       "tests": [
         "HimawariUITests/BrowserSightTests/testASiteThatNeverAnsweredSaysSoAndTryingAgainBringsThePage",
         "HimawariUITests/BrowserSightTests/testAnOpeningPageCountsTheWaitAndARefusedOneKeepsItsPictureWithTheReason",

@@ -52,6 +52,7 @@ enum DemoScene: String, CaseIterable {
     case memoryRecheck = "next-22-memory-recheck"
     case chatMemoryNotice = "next-13-chat-memory-notice"
     case chatOwed = "next-21-chat-owed"
+    case chatRealLength = "next-27-chat-real-length"
     case herOwed = "next-21-her-owed"
     case herOwedReady = "next-21-her-owed-ready"
     case herOwedThing = "next-21-her-owed-thing"
@@ -502,6 +503,8 @@ struct DemoSceneView: View {
         case .chatOwed:
             chat(DemoChatFixtures.owed())
                 .environment(\.chatOpensOwed, { _ in })
+        case .chatRealLength:
+            DemoFileNoteChat(DemoChatFixtures.realLength())
         case .chatHeld:
             chat(DemoChatFixtures.held())
         case .chatLive:

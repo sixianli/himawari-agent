@@ -11,10 +11,12 @@ struct AllowancePicker: View {
 
     var body: some View {
         if let limit = approval.allowanceLimit {
-            Text(Self.reason(limit))
-                .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(Color.hmMuted)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if let reason = Self.reason(limit) {
+                Text(reason)
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         } else if typeSize.isAccessibilitySize {
             Picker(L.text("allowance.title"), selection: $selection) { options }
                 .pickerStyle(.menu)
@@ -42,11 +44,11 @@ struct AllowancePicker: View {
         }
     }
 
-    static func reason(_ limit: ApprovalAllowanceLimit) -> String {
+    static func reason(_ limit: ApprovalAllowanceLimit) -> String? {
         switch limit {
         case .spending: L.text("allowance.locked.spending")
         case .credential: L.text("allowance.locked.credential")
-        case .ownerPresence: L.text("allowance.locked.ownerPresence")
+        case .ownerPresence: nil
         case .asksEveryTime: L.text("allowance.locked.asksEveryTime")
         }
     }

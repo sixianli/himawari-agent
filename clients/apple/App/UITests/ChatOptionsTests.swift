@@ -49,6 +49,24 @@ final class ChatOptionsTests: XCTestCase {
         }
     }
 
+    func testAnAnswerAsLongAsARealOneKeepsItsTwoRemindersApartAndTheLineAboutTheFileReadable() {
+        let app = DemoApp.launch("next-27-chat-real-length")
+        let labels = ["周三 20:00 提醒我定旅馆", "周六 10:00 提醒我给豆腐料理排号"]
+        let options = labels.map { app.buttons[$0].firstMatch }
+        XCTAssertTrue(options[0].waitForExistence(timeout: 10), "the long answer has no options")
+        let screen = app.windows.firstMatch.frame
+        for (label, option) in zip(labels, options) {
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(option, in: app), "could not scroll to the option \(label)")
+            XCTAssertTrue(option.frame.minX >= screen.minX && option.frame.maxX <= screen.maxX, "the option \(label) runs off the side: \(option.frame)")
+        }
+        XCTAssertFalse(options[0].frame.intersects(options[1].frame), "the two reminders cover each other")
+        let note = app.descendants(matching: .any)["chat.fileNote.m3"].firstMatch
+        XCTAssertTrue(note.exists, "the line about the changed file is missing")
+        XCTAssertGreaterThanOrEqual(note.frame.minY, options.map(\.frame.maxY).max() ?? 0, "the line about the file covers the options")
+        XCTAssertTrue(note.frame.maxX <= screen.maxX, "the long file name runs off the side: \(note.frame)")
+        attachScreenshot("an answer as long as a real one", app: app)
+    }
+
     func testAPickThatCouldNotBeSentSaysWhyAndTheOptionsComeBack() {
         let app = DemoApp.launch("next-2-chat-options-unreachable")
         let option = app.buttons["发售前一天提醒我"].firstMatch

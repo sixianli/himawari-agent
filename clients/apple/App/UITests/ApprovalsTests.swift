@@ -243,6 +243,10 @@ final class ApprovalsTests: XCTestCase {
         let app = DemoApp.launch("next-20-chat-hand-over-live")
         let signIn = app.buttons["handOver.signIn"].firstMatch
         XCTAssertTrue(signIn.waitForExistence(timeout: 10), "the chat shows no hand-over card offering to type the login")
+        XCTAssertTrue(app.staticTexts["等你登录 sign-in.example.com"].exists, "the card does not say what it waits for")
+        for repeated in [SourceText.zh("HimawariChat", "process.waiting"), SourceText.zh("HimawariChat", "browser.live.waiting")] {
+            XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", repeated)).firstMatch.exists, "the chat says again beside the card: \(repeated)")
+        }
         let username = app.textFields["browserSignIn.username"].firstMatch
         XCTAssertFalse(username.exists, "the login form is open before anyone pressed the button")
         attachScreenshot("hand-over card before pressing", app: app)
