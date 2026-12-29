@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { PictureGlanceRequest } from "@himawari-agent/application/runtime-port";
 import {
+  PICTURE_DESCRIBE,
   PICTURE_EYE,
   PICTURE_THINK,
   promptCatalogEntries,
@@ -186,6 +187,16 @@ describe("the eye looks at what the phone shows", () => {
     );
   });
 
+  it("[ADR-0401-D6] tells the eye to say it cannot make a blurred thing out before naming anything", async () => {
+    const server = await listening(answers("看不清是什么。"));
+
+    await (await eye(server.baseUrl)).look(ASKED, forever());
+
+    const [head] = (server.seen[0] as Body)["system"] as readonly { text: string }[];
+    expect(head?.text).toContain("糊得认不出是什么东西时，第一句就直说看不清是什么");
+    expect(head?.text).toContain("这样的大类，也要看清了轮廓才说");
+  });
+
   it("asks for a short answer without thinking", async () => {
     const server = await listening(answers("好。"));
 
@@ -212,7 +223,7 @@ describe("the eye looks at what the phone shows", () => {
 
   it("has its words listed for the developer pages and known as our own when sensitive text is masked", () => {
     const listed = promptCatalogEntries().map(({ id }) => id);
-    for (const { id, text } of [PICTURE_EYE, PICTURE_THINK]) {
+    for (const { id, text } of [PICTURE_EYE, PICTURE_THINK, PICTURE_DESCRIBE]) {
       expect(listed).toContain(id);
       expect(TRUSTED_PROMPT_TEXTS).toContain(text);
     }

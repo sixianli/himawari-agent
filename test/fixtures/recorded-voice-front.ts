@@ -123,6 +123,11 @@ export class RecordedVoiceFrontHost implements VoiceFrontHostPort {
     return this.hourly;
   }
 
+  says(event: Readonly<Record<string, unknown>>): void {
+    for (const socket of this.#sockets)
+      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(event));
+  }
+
   leave(): void {
     for (const socket of this.#sockets) socket.terminate();
   }
