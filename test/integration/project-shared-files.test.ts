@@ -59,7 +59,7 @@ describe(
           bench.query(
             "SELECT 1 FROM subthread_exchanges WHERE thread_id = ? AND kind = 'result'",
             thread,
-          ).length > 0,
+          ).length >= times,
       );
     const say = async (thread: string, said: string, name?: string) => {
       const run = await bench.talkIn(thread, said);
