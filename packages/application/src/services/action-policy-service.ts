@@ -17,11 +17,10 @@ import type {
 } from "../ports/authorization.js";
 import { ACTION_KINDS, ACTION_RISK_LEVELS } from "../ports/authorization.js";
 import {
-  type CapabilityManifest,
-  type CapabilityRegistryLifecycle,
-  capabilityLifecycleHasActiveAuthority,
-} from "../ports/capabilities.js";
-import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/common.js";
+  ApplicationPortError,
+  type DataClassification,
+  PORT_ERROR_CODES,
+} from "../ports/common.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
 import {
   approvalMatchesIntent,
@@ -195,53 +194,10 @@ export function freezeGovernedActionIntent(intent: GovernedActionIntent): Govern
   return copy;
 }
 
-export interface ActionIntentClarification {
-  readonly complete: false;
-  readonly missingFields: readonly string[];
-}
-
-export function assessActionIntentCompleteness(
-  candidate: Partial<GovernedActionIntent>,
-): { readonly complete: true; readonly intent: GovernedActionIntent } | ActionIntentClarification {
-  const missing: string[] = [];
-  for (const field of [
-    "targets",
-    "resourceRefs",
-    "capabilityRef",
-    "capabilityVersion",
-    "operation",
-    "frequency",
-    "estimatedCostMicros",
-    "disclosure",
-    "recipients",
-  ] as const) {
-    const value = candidate[field];
-    if (
-      value === undefined ||
-      value === null ||
-      value === "" ||
-      (Array.isArray(value) && value.length === 0 && field !== "recipients")
-    ) {
-      missing.push(field);
-    }
-  }
-  if (missing.length > 0)
-    return Object.freeze({ complete: false, missingFields: Object.freeze(missing) });
-  try {
-    return Object.freeze({
-      complete: true,
-      intent: freezeGovernedActionIntent(candidate as GovernedActionIntent),
-    });
-  } catch {
-    return Object.freeze({ complete: false, missingFields: Object.freeze(["invalid_semantics"]) });
-  }
-}
-
 export interface CapabilityAuthorizationFacts {
-  readonly lifecycle: CapabilityRegistryLifecycle;
-  readonly manifest: Pick<CapabilityManifest, "version" | "operations" | "health"> & {
-    readonly scopes: Pick<CapabilityManifest["scopes"], "dataClassifications">;
-  };
+  readonly version: string;
+  readonly operations: readonly string[];
+  readonly dataClassifications: readonly DataClassification[];
 }
 
 export interface CapabilityAuthorizationFactsPort {
@@ -276,13 +232,11 @@ export function capabilityDenial(
   intent: GovernedActionIntent,
 ): string | null {
   if (!facts) return "capability_not_registered";
-  if (!capabilityLifecycleHasActiveAuthority(facts.lifecycle)) return "capability_not_active";
-  if (facts.manifest.health.status !== "healthy") return "capability_not_healthy";
-  if (facts.manifest.version !== intent.capabilityVersion) return "capability_version_mismatch";
-  if (!facts.manifest.operations.includes(intent.operation)) return "operation_not_declared";
+  if (facts.version !== intent.capabilityVersion) return "capability_version_mismatch";
+  if (!facts.operations.includes(intent.operation)) return "operation_not_declared";
   if (
     !isModelVisible(intent.dataClassification) &&
-    !facts.manifest.scopes.dataClassifications.includes(intent.dataClassification)
+    !facts.dataClassifications.includes(intent.dataClassification)
   ) {
     return "data_scope_not_declared";
   }
@@ -594,6 +548,20 @@ export class ActionPolicyService {
       bodyPreview: input.bodyPreview,
       origin: input.origin,
       askedBecause: Object.freeze(askedBecause ?? { kind: "no_rule_allows" as const }),
+      ...(input.purchase
+        ? {
+            purchase: Object.freeze({
+              site: input.purchase.site,
+              page: input.purchase.page,
+              shop: input.purchase.shop,
+              items: Object.freeze(
+                input.purchase.items.map(({ what, quote }) => Object.freeze({ what, quote })),
+              ),
+              total: input.purchase.total,
+              paidWith: input.purchase.paidWith,
+            }),
+          }
+        : {}),
       ...(input.card
         ? {
             card: Object.freeze({
@@ -606,14 +574,24 @@ export class ActionPolicyService {
               ),
               confirm: input.card.confirm,
               decline: input.card.decline,
+              ...(input.card.newLogin
+                ? {
+                    newLogin: Object.freeze({
+                      name: input.card.newLogin.name,
+                      username: input.card.newLogin.username,
+                    }),
+                  }
+                : {}),
             }),
           }
         : {}),
+      ...(input.macChrome ? { macChrome: Object.freeze({ ...input.macChrome }) } : {}),
       ...(input.handOver
         ? {
             handOver: Object.freeze({
               browser: input.handOver.browser,
               url: input.handOver.url,
+              ...(input.handOver.own ? { own: input.handOver.own } : {}),
               ...(input.handOver.clears ? { clears: input.handOver.clears } : {}),
               ...(input.handOver.spot ? { spot: input.handOver.spot } : {}),
               ...(input.handOver.signIn

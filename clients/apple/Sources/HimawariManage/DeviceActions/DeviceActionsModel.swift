@@ -1,3 +1,4 @@
+import Accessibility
 import Foundation
 import HimawariCore
 import HimawariDesign
@@ -11,26 +12,42 @@ public struct PermissionState: Identifiable, Equatable, Sendable {
     public let status: DevicePermissionStatus
 }
 
+public struct ApprovalNotice: Equatable, Sendable {
+    public let runId: String
+    public let text: String
+}
+
 @MainActor
 @Observable
 public final class DeviceActionsModel {
     public internal(set) var pending: [PendingApproval] = []
     public internal(set) var handled: [PendingApproval] = []
     public internal(set) var recent: [DeviceActionView] = []
-    public internal(set) var policy: DevicePolicyView?
     public internal(set) var permissions: [PermissionState] = []
     public internal(set) var sourceNames: [String: String] = [:]
     public internal(set) var permissionOfAction: [String: String] = [:]
+    public internal(set) var readOnlyActions: Set<String> = []
     public internal(set) var approvalsAvailable = true
     public internal(set) var allowanceDays: Int?
     public internal(set) var busy: Set<String> = []
     public internal(set) var problem: String?
+    public private(set) var agreedLogins = VaultAgreedLogins()
+    public private(set) var notices: [String: ApprovalNotice] = [:]
+    private var pendingRead = ReadPhase.loading
+    private var handledRead = ReadPhase.loading
+    public let waiting: WaitingStore
+    public let abilityStore: AbilitiesStore
+
+    typealias Send = @MainActor (_ approval: PendingApproval, _ answer: ApprovalAnswer, _ allowFor: ApprovalAllowFor, _ days: Int?) async throws -> ApprovalResponse
 
     @ObservationIgnored private let api: DeviceAPI?
+    @ObservationIgnored private let send: Send?
     @ObservationIgnored private let executor: DeviceActionExecutor?
     @ObservationIgnored private let confirm: DeviceKeySigner?
     @ObservationIgnored private let store: LocalStore?
     @ObservationIgnored private var sources: [String: DevicePermission] = [:]
+    @ObservationIgnored private(set) var reading: Task<Void, Never>?
+    @ObservationIgnored private var answered: Set<String> = []
     @ObservationIgnored private var runner: DeviceActionRunner?
 
     static let recentWindow: TimeInterval = 24 * 3600
@@ -40,24 +57,57 @@ public final class DeviceActionsModel {
         self.executor = executor
         self.confirm = confirm
         self.store = store
+        send = { approval, answer, allowFor, days in
+            try await api.respond(to: approval, answer: answer, allowFor: allowFor, days: days, confirm: confirm, reason: approval.title)
+        }
+        let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirm))
+        waiting = WaitingStore(gateway: gateway)
+        abilityStore = AbilitiesStore(gateway: gateway) { api.http.currentCredentials?.deviceId }
         runner = DeviceActionRunner(executor: executor) { [weak self] in await self?.refresh() }
     }
 
-    init(pending: [PendingApproval], handled: [PendingApproval], recent: [DeviceActionView], policy: DevicePolicyView?, permissions: [PermissionState], sourceNames: [String: String] = [:], allowanceDays: Int? = nil) {
+    init(pending: [PendingApproval], handled: [PendingApproval], recent: [DeviceActionView], abilityStore: AbilitiesStore, permissions: [PermissionState], sourceNames: [String: String] = [:], permissionOfAction: [String: String] = [:], readOnlyActions: Set<String> = [], allowanceDays: Int? = nil, waiting: WaitingStore? = nil, send: Send? = nil) {
         api = nil
+        self.send = send
         executor = nil
         confirm = nil
         store = nil
         self.pending = pending
         self.handled = handled
         self.recent = recent
-        self.policy = policy
+        self.abilityStore = abilityStore
         self.permissions = permissions
         self.sourceNames = sourceNames
+        self.permissionOfAction = permissionOfAction
+        self.readOnlyActions = readOnlyActions
         self.allowanceDays = allowanceDays
+        self.waiting = waiting ?? WaitingStore(snapshot: nil)
+        pendingRead = .loaded
+        handledRead = .loaded
     }
 
-    public var waitingCount: Int { pending.count }
+    var pendingPhase: ReadPhase { pendingRead.and(waiting.phase) }
+    var handledPhase: ReadPhase { handledRead.and(waiting.handledPhase) }
+
+    func tryAgain() async {
+        pendingRead.tryAgain()
+        handledRead.tryAgain()
+        waiting.tryAgain()
+        await readAgain().value
+        await loadHandled()
+    }
+
+    public var waitingCount: Int { waiting.count ?? pending.count }
+    var knownWaitingCount: Int? { waiting.count ?? (pendingPhase == .loaded ? pending.count : nil) }
+
+    public var runsToShow: Set<String> { Set(pending.map(\.intent.runId) + notices.values.map(\.runId)) }
+
+    func noticesWithoutRequest(in runId: String? = nil) -> [String] {
+        let left = notices.filter { id, notice in
+            !pending.contains { $0.id == id } && (runId == nil || notice.runId == runId)
+        }
+        return Set(left.values.map(\.text)).sorted()
+    }
 
     public func source(of approval: PendingApproval) -> String? {
         sourceNames[approval.intent.operation]
@@ -67,35 +117,72 @@ public final class DeviceActionsModel {
         runner?.signal()
     }
 
+    @discardableResult
+    func readAgain() -> Task<Void, Never> {
+        let task = Task { await refresh() }
+        reading = task
+        return task
+    }
+
     public func refresh() async {
+        await waiting.load()
+        await abilityStore.load()
         guard let api else { return }
         await refreshPermissions()
         do {
-            pending = try await api.approvals(status: .pending)
+            let listed = try await api.approvals(status: .pending)
+            pending = listed.filter { !answered.contains($0.id) }
             approvalsAvailable = true
+            pendingRead.finish(true)
         } catch DeviceAPIError.server(let status, _, _) where status == 404 || status == 503 {
             approvalsAvailable = false
-        } catch {}
+            pendingRead.finish(status == 404)
+        } catch {
+            pendingRead.finish(false)
+        }
         if let views = try? await api.actionViews(finishedSince: api.http.correctedNow.addingTimeInterval(-Self.recentWindow)) {
             recent = views.sorted { $0.updatedAt > $1.updatedAt }
         }
-        if let policy = try? await api.actionPolicy() { self.policy = policy }
-        allowanceDays = try? await api.allowanceDays()
+        if let days = try? await api.allowanceDays() { allowanceDays = days }
     }
 
     public func accessState(_ permission: PermissionState) -> SenseState? {
-        guard let policy else { return nil }
-        let anyAllowed = policy.actions.contains { $0.allowed && permissionOfAction[$0.name] == permission.id }
+        guard abilityStore.abilities != nil else { return nil }
+        let anyAllowed = abilities(under: permission.id).contains { $0.choice != .never }
         return SenseStateRule.state(permission: permission.status, anyAbilityAllowed: anyAllowed)
     }
 
+    func abilities(under permissionId: String) -> [DeviceAbility] {
+        (abilityStore.abilities ?? []).filter { permissionOfAction[$0.action] == permissionId }
+    }
+
+    var abilitiesWithoutPermission: [DeviceAbility] {
+        let known = Set(permissions.map(\.id))
+        return (abilityStore.abilities ?? []).filter { ability in permissionOfAction[ability.action].map { !known.contains($0) } ?? true }
+    }
+
+    func usableAbilities(under permissionId: String) -> [DeviceAbility] {
+        guard permissions.first(where: { $0.id == permissionId })?.status == .authorized else { return [] }
+        return abilities(under: permissionId)
+    }
+
     public func loadHandled() async {
-        guard let api, approvalsAvailable else { return }
-        var all: [PendingApproval] = []
-        for status in [ApprovalStatus.approved, .denied, .expired] {
-            all += (try? await api.approvals(status: status)) ?? []
+        await waiting.loadHandled()
+        guard let api else { return }
+        guard approvalsAvailable else {
+            handledRead = pendingRead
+            return
         }
-        handled = all.sorted { ($0.decidedAt ?? $0.requestedAt) > ($1.decidedAt ?? $1.requestedAt) }
+        do {
+            var all: [PendingApproval] = []
+            for status in [ApprovalStatus.approved, .denied, .expired] {
+                all += try await api.approvals(status: status)
+            }
+            handled = all.sorted { ($0.decidedAt ?? $0.requestedAt) > ($1.decidedAt ?? $1.requestedAt) }
+            handledRead.finish(true)
+        } catch {
+            handledRead.finish(false)
+        }
     }
 
     public func refreshPermissions() async {
@@ -115,6 +202,7 @@ public final class DeviceActionsModel {
         let names = Dictionary(uniqueKeysWithValues: states.map { ($0.id, $0.name) })
         let ids = await executor.permissionIds()
         permissionOfAction = ids
+        readOnlyActions = await executor.readOnlyActions()
         sourceNames = ids.compactMapValues { names[$0] }
     }
 
@@ -125,22 +213,55 @@ public final class DeviceActionsModel {
         deviceActionsChanged()
     }
 
-    public func respond(_ approval: PendingApproval, approved: Bool, allowFor: ApprovalAllowFor = .once) async {
-        guard let api, !busy.contains(approval.id) else { return }
+    @discardableResult
+    public func respond(_ approval: PendingApproval, approved: Bool, allowFor: ApprovalAllowFor = .once) async -> Bool {
+        await respond(approval, answer: approved ? .approved : .denied, allowFor: allowFor)
+    }
+
+    @discardableResult
+    public func ownerOpens(_ approval: PendingApproval) async -> Bool {
+        await respond(approval, answer: .ownerOpens, allowFor: .once)
+    }
+
+    private func respond(_ approval: PendingApproval, answer: ApprovalAnswer, allowFor: ApprovalAllowFor) async -> Bool {
+        let approved = answer == .approved
+        guard let send, !busy.contains(approval.id) else { return false }
         busy.insert(approval.id)
-        defer { busy.remove(approval.id) }
         problem = nil
+        notices = notices.filter { id, _ in id != approval.id && pending.contains { $0.id == id } }
+        let notice: String?
         do {
-            let reply = try await api.respond(to: approval, approved: approved, allowFor: allowFor, days: allowanceDays, confirm: confirm, reason: approval.title)
+            let reply = try await send(approval, answer, allowFor, allowanceDays)
             if approved && approval.recentAuthenticationRequired { Haptics.shared.report(.faceIDSucceeded) }
-            if reply == .changed { problem = DeviceActionsText.changed }
-            if reply == .allowanceNotSaved { problem = DeviceActionsText.allowanceNotSaved }
-            pending.removeAll { $0.id == approval.id }
+            switch reply {
+            case .recorded: notice = nil
+            case .changed: notice = DeviceActionsText.changed
+            case .allowanceNotSaved: notice = DeviceActionsText.allowanceNotSaved
+            }
+            if approved && reply != .changed { agreedLogins.add(approval, now: Date()) }
+            remove(approval, answered: reply != .changed)
         } catch {
             if approved && approval.recentAuthenticationRequired { Haptics.shared.report(.faceIDFailed) }
-            problem = DeviceActionsText.notSent
+            notice = DeviceActionsText.notSent
         }
-        await refresh()
+        if let notice {
+            notices[approval.id] = ApprovalNotice(runId: approval.intent.runId, text: notice)
+            AccessibilityNotification.Announcement(AttributedString(notice)).post()
+        }
+        busy.remove(approval.id)
+        readAgain()
+        return notice == nil
+    }
+
+    private func remove(_ approval: PendingApproval, answered settled: Bool) {
+        if settled { answered.insert(approval.id) }
+        guard pending.contains(where: { $0.id == approval.id }) else { return }
+        pending.removeAll { $0.id == approval.id }
+        if settled { waiting.oneFewer() }
+    }
+
+    func takeAgreedLogin(_ waiting: [VaultPendingRequest]) -> VaultPendingRequest? {
+        agreedLogins.take(waiting, now: Date())
     }
 
     public func handBack(_ opening: BrowserLiveOpening) async {
@@ -200,26 +321,8 @@ public final class DeviceActionsModel {
         await refresh()
     }
 
-    public func setAllowed(_ name: String, allowed: Bool) async {
-        guard let api, let confirm, let policy else { return }
-        var blocked = policy.blocked
-        if allowed { blocked.remove(name) } else { blocked.insert(name) }
-        problem = nil
-        do {
-            switch try await api.changeActionPolicy(expectedRevision: policy.revision, blocked: Array(blocked), confirm: confirm, reason: DeviceActionsText.policyReason) {
-            case let .written(updated):
-                self.policy = updated
-                Haptics.shared.report(.faceIDSucceeded)
-            case let .conflict(latest):
-                self.policy = latest
-                problem = DeviceActionsText.changed
-            case .ownerPresenceRequired:
-                problem = DeviceActionsText.needsFace
-            }
-        } catch {
-            Haptics.shared.report(.faceIDFailed)
-            problem = DeviceActionsText.notSent
-        }
+    func choose(_ ability: DeviceAbility, _ choice: DeviceAbilityChoice) async {
+        await abilityStore.choose(ability, choice)
         deviceActionsChanged()
     }
 }

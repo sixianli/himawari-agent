@@ -30,15 +30,8 @@ export {
   type GovernedPiCodingToolsOptions,
 } from "./governed-coding-tools.js";
 export { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
-export { executeGovernedPiRead } from "./governed-read-executor.js";
 export { historyKeptSince } from "./history-kept-since.js";
-export {
-  executeHostReadOnlyTool,
-  type HostReadOnlyToolInput,
-  type HostReadOnlyToolName,
-  type HostReadOnlyToolResult,
-} from "./host-read-only-executor.js";
-export { type LegacyPiRunHistory, qualifyLegacyPiHistory } from "./legacy-pi-history.js";
+export { draftNote, type InterruptedDraft } from "./interrupted-draft.js";
 export {
   fitPiResultOutput,
   PI_RESULT_OUTPUT_ENVELOPE_RESERVE,
@@ -46,6 +39,12 @@ export {
   truncationMetadata,
 } from "./model-output-budget.js";
 export { getPiModelPresentation, leastThinkingLevel } from "./model-presentation.js";
+export {
+  PHONE_TALK_LIMITS,
+  type PhoneTalkUsage,
+  PiPhoneTalk,
+  type PiPhoneTalkOptions,
+} from "./phone-talk.js";
 export { type JudgmentUsage, PiJudge, type PiJudgeOptions } from "./pi-judge.js";
 export {
   type PiModelPayloadBoundary,
@@ -57,11 +56,13 @@ export {
   type ProtectedPiModelPayloadBoundaryOptions,
 } from "./pi-model-transport.js";
 export {
+  type AnswersInTime,
   type AuthorizedPiResources,
   type CacheWarmInput,
   type CacheWarmOutcome,
   type IdleCompactionInput,
   type IdleCompactionOutcome,
+  type ModelFailureCode,
   type ModelResponse,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
@@ -73,7 +74,6 @@ export {
   type PiRuntimeResourcePort,
   type RuntimeToolCallProgress,
 } from "./pi-runtime-adapter.js";
-export { inspectPiToolBatch } from "./pi-tool-batch-continuation.js";
 export {
   boundPictureModel,
   type PictureModel,
@@ -90,9 +90,11 @@ export {
   REMOTE_PI_TOOL_CAPABILITY_PREFIX,
   type RemotePi,
   type RemotePiChunk,
+  type RemotePiPace,
   type RemotePiPrompt,
   RemotePiRuntime,
   type RemotePiRuntimeDependencies,
+  type RemotePiToolProgress,
   type RemotePiToolResult,
 } from "./remote-pi-runtime.js";
 export { executeSandboxedPiCodingTool } from "./sandboxed-coding-executor.js";

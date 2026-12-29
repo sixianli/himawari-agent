@@ -22,7 +22,6 @@ export interface ProductPathConfigurationInput {
   readonly runtimeDirectory: string;
   readonly publicOrigin: string;
   readonly hostId: string;
-  readonly workerInstanceId: string;
   readonly grantId: string;
   readonly approval?: "workspace_auto" | "ask" | undefined;
   readonly webSearch?: boolean | undefined;
@@ -33,6 +32,7 @@ export interface ProductPathConfigurationInput {
     | { readonly socketPath: string; readonly projectModelSocketPath?: string }
     | undefined;
   readonly browser?: Readonly<Record<string, unknown>> | undefined;
+  readonly projectsGithub?: { readonly secretRef: string; readonly appId: string } | undefined;
 }
 
 export interface ProductPathPrimaryModel {
@@ -48,16 +48,7 @@ export interface ProductPathPrimaryModel {
 }
 
 export function buildProductPathConfiguration(input: ProductPathConfigurationInput) {
-  const {
-    deploymentId,
-    ownerId,
-    agentId,
-    stateRoot,
-    publicOrigin,
-    hostId,
-    workerInstanceId,
-    grantId,
-  } = input;
+  const { deploymentId, ownerId, agentId, stateRoot, publicOrigin, hostId, grantId } = input;
   const codingTools = PRODUCT_PATH_CODING_TOOLS;
   const options = { approval: input.approval, webSearch: input.webSearch };
 
@@ -83,7 +74,6 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
   const webRoute = (capabilityRef: string, maximumBytes: number) => ({
     scopeSource: "private_temp",
     hostId,
-    workerInstanceId,
     capabilityRef,
     capabilityVersion: "1.0.0",
     maximumBytes,
@@ -128,12 +118,16 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
         purpose: "model-provider-auth",
         scope: "agent",
       },
-      {
-        ref: "worker-process-token",
-        version: "v1",
-        purpose: "worker-auth",
-        scope: "local-services",
-      },
+      ...(input.projectsGithub
+        ? [
+            {
+              ref: input.projectsGithub.secretRef,
+              version: "v1",
+              purpose: "projects-github",
+              scope: "agent",
+            },
+          ]
+        : []),
     ],
     concurrency: { totalRuns: 4, foregroundReserved: 1, perCategory: { foreground: 2 } },
     deadlines: { runMs: 900_000, workerRequestMs: 300_000, providerRequestMs: 120_000 },
@@ -142,7 +136,6 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
       memoryLimit: 5,
       coding: {
         hostId,
-        workerInstanceId,
         grantId,
         capabilityRef: "himawari.pi-coding",
         capabilityVersion: "1.0.0",
@@ -158,6 +151,7 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
         : {}),
       ...(input.userComputers ? { userComputers: input.userComputers } : {}),
       ...(input.browser ? { browser: input.browser } : {}),
+      ...(input.projectsGithub ? { projectsGithub: input.projectsGithub } : {}),
     },
   };
 }

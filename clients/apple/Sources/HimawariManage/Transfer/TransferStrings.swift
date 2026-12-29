@@ -71,6 +71,7 @@ extension M {
     static var exportUnreachable: String { text("读不到导出的情况", ja: "エクスポートの状況を読み込めません", en: "Can't load your export") }
 
     static var importGroup: String { text("导入记忆", ja: "記憶をインポート", en: "Import memories") }
+    static var importFrom: String { text("从哪来", ja: "どこから", en: "From") }
     static func importSource(_ source: MemoryImportSource) -> String {
         switch source {
         case .codex: text("Codex 的记忆文件", ja: "Codex の記憶ファイル", en: "Codex memory files")
@@ -174,7 +175,6 @@ extension M {
         case "service": text("主程序", ja: "メインプログラム", en: "Main program")
         case "model-provider": text("模型连接", ja: "モデルへの接続", en: "Model connection")
         case "judgment": text("自动判断", ja: "自動判断", en: "Automatic checks")
-        case "worker": text("后台执行程序", ja: "バックグラウンド実行プログラム", en: "Background runner")
         case "memory-embedding": text("记忆检索", ja: "記憶の検索", en: "Memory search")
         case "memory-persistence": text("记忆存储", ja: "記憶の保存", en: "Memory storage")
         case "memory-background": memoryBackgroundName
@@ -182,9 +182,37 @@ extension M {
         case "schema": text("数据库结构", ja: "データベースの構造", en: "Database structure")
         case "payload-keyring": text("加密钥匙", ja: "暗号鍵", en: "Encryption keys")
         case "identity-trust": text("登录验证", ja: "サインインの確認", en: "Sign-in check")
+        case "isolated-failures": text("单个任务", ja: "個別の作業", en: "Individual jobs")
+        case "run-dispatch": text("任务派发", ja: "作業の割り当て", en: "Starting jobs")
+        case "memory-consumer": text("记忆写入", ja: "記憶の書き込み", en: "Writing memories")
         case "recovery": text("中断恢复", ja: "中断からの復旧", en: "Recovery")
         case "authority": text("运行权", ja: "実行権", en: "Run lock")
         default: name
+        }
+    }
+    static func judgmentName(_ kind: String) -> String? {
+        switch kind {
+        case "ownerIntent": text("认出你要什么", ja: "頼みごとの見分け", en: "Reading what you asked for")
+        case "outsideEffect": text("看会不会动到外面", ja: "外への影響の確認", en: "Checking for outside effects")
+        case "browserSubmission": text("网页提交前的检查", ja: "ウェブ送信前の確認", en: "Checks before web forms are sent")
+        case "outboundContent": text("外发内容的检查", ja: "送信内容の確認", en: "Checks on what goes out")
+        case "taskBrief": text("派任务前的检查", ja: "作業を任せる前の確認", en: "Checks before handing off a task")
+        case "webRequest": text("上网请求的检查", ja: "ウェブへのリクエストの確認", en: "Checks on web requests")
+        case "importDuplicate": text("导入记忆查重", ja: "取り込む記憶の重複確認", en: "Finding duplicate imported memories")
+        case "voiceTurn": text("通话里补交漏掉的事", ja: "通話で漏れた用件の確認", en: "Catching missed requests in calls")
+        case "standingRequest": text("核对你立的规矩", ja: "決まりごとの確認", en: "Confirming your standing rules")
+        case "purchase": text("付款前的检查", ja: "支払い前の確認", en: "Checks before paying")
+        case "runEnding": text("看事情办完没有", ja: "用件が終わったかの確認", en: "Checking whether a job is done")
+        case "runProof": text("看成品检查过没有", ja: "できあがりを確かめたかの確認", en: "Checking whether results were tested")
+        case "voiceSight": text("通话时看画面", ja: "通話中の画面の確認", en: "Looking at your screen in calls")
+        case "phoneAgreement": text("打电话时答应的事", ja: "電話での約束の確認", en: "Checking what's agreed to on calls")
+        case "phoneFacts": text("打电话时说的信息", ja: "電話で伝える情報の確認", en: "Checking what's said on calls")
+        case "phoneConfirmation": text("电话里订好没有", ja: "電話での予約成立の確認", en: "Checking that a booking is confirmed")
+        case "memoryEvidence": text("核对记忆的出处", ja: "記憶の根拠の確認", en: "Checking where memories come from")
+        case "saidWhileWorking": text("认出干活时的插话", ja: "作業中の一言の見分け", en: "Reading what you say mid-job")
+        case "recallPick": text("挑旧对话", ja: "過去の会話選び", en: "Picking past chats")
+        case "recallUse": text("看旧对话用上没有", ja: "過去の会話が役立ったかの確認", en: "Checking whether past chats helped")
+        default: nil
         }
     }
     static func statusLevelValue(_ level: ServerStatusLevel) -> String {
@@ -206,6 +234,7 @@ extension M {
         case "JUDGMENT_NOT_SENT": return text("内容含密钥，没有发出去", ja: "内容に鍵が含まれるため送信しませんでした", en: "Not sent because the content contains a key")
         case "JUDGMENT_ANSWER_INVALID": return text("连着三次没给出能用的答案", ja: "3 回続けて使える答えが返りませんでした", en: "No usable answer, three times in a row")
         case "MODEL_SERVICE_QUOTA_EXCEEDED": return text("模型供应商说额度用完了，要去它那里充值或调高花费上限", ja: "モデルの提供元が枠を使い切ったと言っています。チャージするか利用上限を上げてください", en: "The model provider says the quota is used up. Add credit or raise the spend limit there")
+        case "RECENT_ISOLATED_FAILURES": return text("最近有任务出错停下，没影响别的", ja: "最近エラーで止まった作業がありますが、ほかには影響していません", en: "A recent job failed and stopped; nothing else was affected")
         case "MODEL_SERVICE_REFUSED": return text("模型服务拒绝了请求", ja: "モデルサービスがリクエストを拒否しました", en: "The model service refused the request")
         default:
             if code.hasPrefix("MODEL_SERVICE_REFUSED_"), let status = Int(code.dropFirst("MODEL_SERVICE_REFUSED_".count)) {
@@ -235,6 +264,14 @@ extension M {
             ? text("\(reason) · 从 \(since) 起，已推送提醒", ja: "\(reason) · \(since) から。通知済み", en: "\(reason) · since \(since), alert sent")
             : text("\(reason) · 从 \(since) 起", ja: "\(reason) · \(since) から", en: "\(reason) · since \(since)")
     }
+    static func statusReasonFor(_ names: [String], _ reason: String) -> String {
+        let joined = names.joined(separator: text("、", ja: "、", en: ", "))
+        return text("\(joined)：\(reason)", ja: "\(joined)：\(reason)", en: "\(joined): \(reason)")
+    }
+    static var statusRecallPickEffect: String {
+        text("聊天照常。旧对话没自动带上，Himawari 仍能自己去搜。", ja: "会話は普段どおりです。過去の会話は自動で添えられませんが、Himawari が自分で探せます。", en: "Chats work as usual. Past chats aren't added on their own, but Himawari can still search them.")
+    }
+    static var statusProcessorBusy: String { text("处理器正忙，不影响使用。", ja: "プロセッサが混み合っていますが、利用に影響はありません。", en: "The processor is busy. This doesn't affect use.") }
     static var statusChatsFailUntilBack: String {
         text("对话和记忆整理会失败，恢复后自动继续", ja: "会話と記憶の整理は失敗します。復旧すると自動で再開します", en: "Chats and memory upkeep will fail until it's back, then pick up on their own")
     }

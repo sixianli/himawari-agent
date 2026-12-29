@@ -29,6 +29,7 @@
   --color-muted: rgba(86, 91, 80, 1);
   --color-on-bubble-owner: rgba(37, 41, 33, 1);
   --color-on-text: rgba(252, 252, 251, 1);
+  --color-option-line: rgba(188, 192, 183, 1);
   --color-scrim: rgba(0, 0, 0, 0.28);
   --color-separator: rgba(37, 41, 33, 0.09);
   --color-speak: rgba(37, 41, 33, 1);
@@ -69,7 +70,6 @@
   --size-context-item-bar: 4px;
   --size-empty-mark: 92px;
   --size-empty-min-height: 300px;
-  --size-fade-composer: 130px;
   --size-fade-top: 134px;
   --size-fade-top-solid: 102px;
   --size-glass-button: 48px;
@@ -136,18 +136,18 @@
   --handover-sheet-gap: 18px;
   --handover-steps-gap: 18px;
   --handover-steps-padding: 20px;
-  --type-answer-size: 17px;
+  --type-answer-size: 16px;
   --type-answer-weight: 400;
-  --type-answer-line-height: 1.45;
+  --type-answer-line-height: 1.6;
   --type-badge-size: 12px;
   --type-badge-weight: 700;
   --type-badge-line-height: normal;
   --type-body-size: 17px;
   --type-body-weight: 400;
   --type-body-line-height: 1.35;
-  --type-bubble-size: 17px;
+  --type-bubble-size: 16px;
   --type-bubble-weight: 400;
-  --type-bubble-line-height: 1.45;
+  --type-bubble-line-height: 1.5;
   --type-caption-size: 13px;
   --type-caption-weight: 400;
   --type-caption-line-height: 1.4;
@@ -211,7 +211,7 @@
   --type-offline-banner-size: 14px;
   --type-offline-banner-weight: 400;
   --type-offline-banner-line-height: normal;
-  --type-option-size: 16px;
+  --type-option-size: 15px;
   --type-option-weight: 400;
   --type-option-line-height: 1.35;
   --type-row-action-size: 15px;
@@ -289,6 +289,7 @@
     --color-muted: rgba(180, 180, 174, 1);
     --color-on-bubble-owner: rgba(228, 228, 225, 1);
     --color-on-text: rgba(30, 30, 30, 1);
+    --color-option-line: rgba(90, 90, 86, 1);
     --color-scrim: rgba(0, 0, 0, 0.5);
     --color-separator: rgba(228, 228, 225, 0.1);
     --color-speak: rgba(12, 12, 12, 1);

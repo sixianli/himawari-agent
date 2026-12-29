@@ -310,7 +310,6 @@ async function world(answer: (model: string) => Answer, probeAnswer = answer) {
       systemInstructionRef: "payload-system",
       contextEnvelopeRef: "payload-context",
       workerResultRefs: [],
-      capabilityHandleRefs: [],
       budget: { maxTurns: 4 },
       correlationId: "correlation-fallback",
       dataClassification: "private",

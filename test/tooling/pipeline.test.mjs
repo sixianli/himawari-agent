@@ -63,7 +63,7 @@ const context = {
   initialization: true,
 };
 const runtime = {
-  entrypoints: { himawari: "cli.js", agentService: "service.js", executionWorker: "worker.js" },
+  entrypoints: { himawari: "cli.js", agentService: "service.js" },
   externalDependencyClosure: {},
 };
 async function put(filename, content) {

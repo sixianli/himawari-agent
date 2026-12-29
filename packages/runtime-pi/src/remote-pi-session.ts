@@ -21,13 +21,15 @@ export type RemotePiStep =
     }
   | {
       readonly kind: "tool";
-      readonly phase: "started" | "ended";
+      readonly phase: "started" | "updated" | "ended";
       readonly toolCallId: string;
       readonly toolName: string;
+      readonly args: unknown;
       readonly result?: unknown;
       readonly isError?: boolean;
     }
-  | { readonly kind: "settled" };
+  | { readonly kind: "settled" }
+  | { readonly kind: "replied"; readonly id: string };
 
 export type RemotePiEnding =
   | { readonly kind: "answered"; readonly text: string }
@@ -51,6 +53,13 @@ function record(line: string): Fields | undefined {
 const isAssistant = (message: RemotePiMessage): message is AssistantMessage =>
   message.role === "assistant";
 
+export const wordsIn = ({ content }: RemotePiMessage): string =>
+  typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content.map((block) => fields(block)?.["text"] ?? "").join("")
+      : "";
+
 const textOf = (message: AssistantMessage): string =>
   message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
 
@@ -58,6 +67,7 @@ export class RemotePiSession {
   readonly #messages: RemotePiMessage[] = [];
   readonly #answers: string[] = [];
   readonly #waiting = new Set<string>();
+  readonly #toolArguments = new Map<string, unknown>();
   #streaming: AssistantMessage | undefined;
   #last: AssistantMessage | undefined;
   #turn = 0;
@@ -66,6 +76,7 @@ export class RemotePiSession {
   #settled = false;
   #aborted = false;
   #refused: string | undefined;
+  #answering = false;
 
   get messages(): readonly RemotePiMessage[] {
     return this.#messages;
@@ -81,8 +92,31 @@ export class RemotePiSession {
       .join("\n\n");
   }
 
+  get answering(): boolean {
+    return this.#answering;
+  }
+
+  get usingTools(): boolean {
+    return this.#toolArguments.size > 0;
+  }
+
+  get commandSeconds(): readonly number[] {
+    return [...this.#toolArguments.values()].flatMap((args) => {
+      const seconds = fields(args)?.["timeout"];
+      return typeof seconds === "number" && seconds > 0 ? [seconds] : [];
+    });
+  }
+
+  get stoppedMidway(): AssistantMessage | undefined {
+    return this.#last?.stopReason === "aborted" ? this.#last : undefined;
+  }
+
   expect(id: string): void {
     this.#waiting.add(id);
+  }
+
+  forget(id: string): void {
+    this.#waiting.delete(id);
   }
 
   ending(): RemotePiEnding {
@@ -99,19 +133,22 @@ export class RemotePiSession {
     const event = record(line);
     switch (event?.["type"]) {
       case "response":
-        this.#answered(event);
-        return [];
+        return this.#answered(event);
       case "agent_start":
+        if (this.stoppedMidway) this.#answers.push(textOf(this.stoppedMidway));
+        this.#last = undefined;
         this.#begun = true;
         this.#settled = false;
         this.#aborted = false;
         return [{ kind: "started" }];
       case "agent_settled":
         this.#settled = true;
+        this.#answering = false;
         this.#aborted = event["aborted"] === true;
         return [{ kind: "settled" }];
       case "turn_start":
         this.#turn += 1;
+        this.#answering = true;
         return [{ kind: "turn", phase: "started", index: this.#turn }];
       case "turn_end":
         return [{ kind: "turn", phase: "ended", index: this.#turn }];
@@ -121,21 +158,25 @@ export class RemotePiSession {
       case "message_update":
         return this.#update(event);
       case "tool_execution_start":
+        return this.#tool(event, "started");
+      case "tool_execution_update":
+        return this.#tool(event, "updated");
       case "tool_execution_end":
-        return this.#tool(event, event["type"] === "tool_execution_end");
+        return this.#tool(event, "ended");
       default:
         return [];
     }
   }
 
-  #answered(event: Fields): void {
+  #answered(event: Fields): readonly RemotePiStep[] {
     const id = event["id"];
-    if (typeof id !== "string" || !this.#waiting.delete(id)) return;
+    if (typeof id !== "string" || !this.#waiting.delete(id)) return [];
     if (event["success"] !== true) {
       if (!this.#begun) this.#refused = String(event["error"] ?? "refused");
-      return;
+      return [];
     }
     if (fields(event["data"])?.["disposition"] === "started") this.#settled = false;
+    return [{ kind: "replied", id }];
   }
 
   #message(event: Fields, ended: boolean): readonly RemotePiStep[] {
@@ -146,6 +187,7 @@ export class RemotePiSession {
       this.#streaming = ended ? undefined : { ...message, content: [...message.content] };
       if (ended) {
         this.#last = message;
+        this.#answering = false;
         if (message.stopReason === "stop" || message.stopReason === "toolUse")
           this.#answers.push(textOf(message));
       }
@@ -197,16 +239,23 @@ export class RemotePiSession {
     ];
   }
 
-  #tool(event: Fields, ended: boolean): readonly RemotePiStep[] {
+  #tool(event: Fields, phase: "started" | "updated" | "ended"): readonly RemotePiStep[] {
     const { toolCallId, toolName } = event;
     if (typeof toolCallId !== "string" || typeof toolName !== "string") return [];
+    if (phase === "started") this.#toolArguments.set(toolCallId, event["args"]);
+    const args = this.#toolArguments.get(toolCallId);
+    if (phase === "ended") this.#toolArguments.delete(toolCallId);
     return [
       {
         kind: "tool",
-        phase: ended ? "ended" : "started",
+        phase,
         toolCallId,
         toolName,
-        ...(ended ? { result: event["result"], isError: event["isError"] === true } : {}),
+        args,
+        ...(phase === "updated" ? { result: event["partialResult"] } : {}),
+        ...(phase === "ended"
+          ? { result: event["result"], isError: event["isError"] === true }
+          : {}),
       },
     ];
   }

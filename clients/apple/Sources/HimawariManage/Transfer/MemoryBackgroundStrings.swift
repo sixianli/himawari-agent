@@ -20,6 +20,7 @@ extension M {
     static func memoryWorkName(_ name: String) -> String {
         switch name {
         case "memory-cascade": text("连带修改", ja: "連動修正", en: "Linked changes")
+        case "memory-recheck": text("重新核对来源", ja: "出どころの再確認", en: "Source recheck")
         case "memory-dream": text("做梦", ja: "夢", en: "Dreaming")
         case "memory-episode": text("对话片段总结", ja: "会話のまとめ", en: "Conversation summaries")
         default: name
@@ -30,6 +31,8 @@ extension M {
         switch name {
         case "memory-cascade":
             text("一条记忆改了以后，跟着改相关的记忆", ja: "記憶が変わったとき、関連する記憶も合わせて直します", en: "When a memory changes, related memories are updated to match")
+        case "memory-recheck":
+            text("把以前没核对清楚的记忆，按这句话是谁说的重新核对一遍", ja: "以前確認しきれなかった記憶を、誰の言葉かで確認し直します", en: "Checks memories that weren't settled before, by who said them")
         case "memory-episode":
             text("把聊完的一段对话总结成一段经历", ja: "終わった会話をひとつの出来事としてまとめます", en: "Turns a finished stretch of chat into one remembered episode")
         default: ""

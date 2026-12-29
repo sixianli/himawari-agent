@@ -5,7 +5,7 @@ public protocol DeviceActionTransport: Sendable {
     func reopenActions() async throws -> [DeviceActionDelivery]
     func reportAction(_ report: DeviceActionReport) async throws -> DeviceActionReportReply
     func reportSupportedActions(_ names: [String]) async throws -> [String]
-    func actionPolicy() async throws -> DevicePolicyView
+    func abilities() async throws -> [DeviceAbility]
 }
 
 extension DeviceAPI: DeviceActionTransport {
@@ -39,8 +39,11 @@ extension DeviceAPI: DeviceActionTransport {
         return try decode(Reply.self, data).actions
     }
 
-    public func actionPolicy() async throws -> DevicePolicyView {
-        try decode(DevicePolicyView.self, try await http.send(DeviceRequest(method: "GET", path: "actions/policy")))
+    public func abilities() async throws -> [DeviceAbility] {
+        struct Reply: Decodable { let payload: DeviceAbilityList }
+        guard let deviceId = http.currentCredentials?.deviceId else { throw DeviceAPIError.server(status: 401, code: "DEVICE_NOT_PAIRED") }
+        let reply = try decode(Reply.self, try await gatewayCall("device.abilities.read", [String: String]()))
+        return reply.payload.abilities.filter { $0.deviceId == deviceId }
     }
 
     public func issueConfirmChallenge() async throws -> String {
@@ -62,20 +65,6 @@ extension DeviceAPI: DeviceActionTransport {
             return .notFound
         } catch let DeviceAPIError.server(status, _, _) where status == 409 {
             return .notUndoable
-        }
-    }
-
-    public func changeActionPolicy(expectedRevision: Int, blocked: [String], confirm: DeviceKeySigner, reason: String) async throws -> DevicePolicyChange {
-        struct Body: Encodable { let expectedRevision: Int; let blockedActions: [String] }
-        let body = try JSONEncoder().encode(Body(expectedRevision: expectedRevision, blockedActions: blocked.sorted()))
-        do {
-            let challenge = try await issueConfirmChallenge()
-            let data = try await http.send(DeviceRequest(method: "POST", path: "actions/policy", body: body, nonce: challenge, confirmSigner: confirm, confirmReason: reason))
-            return .written(try decode(DevicePolicyView.self, data))
-        } catch let DeviceAPIError.server(status, _, _) where status == 403 {
-            return .ownerPresenceRequired
-        } catch let DeviceAPIError.server(status, _, _) where status == 409 {
-            return .conflict(try await actionPolicy())
         }
     }
 
@@ -121,9 +110,10 @@ extension DeviceAPI: DeviceActionTransport {
         let decision: String
         let semanticSnapshotHash: String
         let recentAuthenticationRef = "device"
+        let purchase: PendingApproval.Purchase?
 
         enum CodingKeys: String, CodingKey {
-            case approvalRequestId, expectedRevision, decision, semanticSnapshotHash, editedPayloadRef, recentAuthenticationRef
+            case approvalRequestId, expectedRevision, decision, semanticSnapshotHash, editedPayloadRef, recentAuthenticationRef, purchase
         }
 
         func encode(to encoder: Encoder) throws {
@@ -134,6 +124,7 @@ extension DeviceAPI: DeviceActionTransport {
             try container.encode(semanticSnapshotHash, forKey: .semanticSnapshotHash)
             try container.encodeNil(forKey: .editedPayloadRef)
             try container.encode(recentAuthenticationRef, forKey: .recentAuthenticationRef)
+            try container.encodeIfPresent(purchase, forKey: .purchase)
         }
     }
 
@@ -188,15 +179,17 @@ extension DeviceAPI: DeviceActionTransport {
         return try decode(Snapshot.self, try await gatewayCall("memory.rules.read", [String: String]())).payload.allowanceDays
     }
 
-    public func respond(to approval: PendingApproval, approved: Bool, allowFor: ApprovalAllowFor = .once, days: Int? = nil, confirm: DeviceKeySigner?, reason: String?) async throws -> ApprovalResponse {
+    public func respond(to approval: PendingApproval, answer: ApprovalAnswer, allowFor: ApprovalAllowFor = .once, days: Int? = nil, confirm: DeviceKeySigner?, reason: String?) async throws -> ApprovalResponse {
         guard let confirm else { throw DeviceAPIError.server(status: 403, code: "CONFIRM_REQUIRED") }
+        let approved = answer == .approved
         let allowance = approved && allowFor != .once && approval.allowanceChoices(days: days).contains(allowFor) ? allowFor : nil
         let signer = allowance == nil ? confirm : confirm.held()
         let payload = RespondPayload(
             approvalRequestId: approval.id,
             expectedRevision: approval.revision,
-            decision: approved ? "approved" : "denied",
-            semanticSnapshotHash: approval.semanticSnapshotHash
+            decision: answer.rawValue,
+            semanticSnapshotHash: approval.semanticSnapshotHash,
+            purchase: approval.display?.purchase
         )
         do {
             if approved && (approval.recentAuthenticationRequired || allowance != nil) {

@@ -5,7 +5,7 @@ import {
   fixedTimeZone,
   NO_FILE_CHANGES,
   NO_MEMORY_CHANGES,
-  NO_SKILL_CHANGES,
+  NO_QUOTE_CHANGES,
   type PayloadRecord,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createThreadId } from "@himawari-agent/domain";
@@ -148,14 +148,14 @@ function remove(...rounds: readonly number[]) {
       messageIds,
       memories: NO_MEMORY_CHANGES,
       files: NO_FILE_CHANGES,
-      skills: NO_SKILL_CHANGES,
+      skills: NO_QUOTE_CHANGES,
     });
     bundles.set(deletionId, bundle);
     store.trash({
       ...SCOPE,
       memories: NO_MEMORY_CHANGES,
       files: NO_FILE_CHANGES,
-      skills: NO_SKILL_CHANGES,
+      skills: NO_QUOTE_CHANGES,
       messageIds,
       deletionId,
       digest,
@@ -281,6 +281,7 @@ beforeEach(async () => {
   });
   turns = new ConversationTurnService({
     ...shared,
+    readTexts: ({ refs }) => Promise.allSettled(refs.map((ref) => readText({ ref }))),
     store: repository.conversationTurns(),
     embeddableClassifications: ["private"],
     minimumSimilarity: 0.5,

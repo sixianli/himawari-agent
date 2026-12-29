@@ -7,6 +7,7 @@ import type {
   PairedDevice,
   RuntimeToolDescriptor,
 } from "@himawari-agent/application";
+import { MAC_CHROME_ABILITY } from "./production-mac-chrome-cards.js";
 
 export interface Ability {
   readonly key: string;
@@ -334,7 +335,7 @@ export function builtInAbilitySources(input: {
       name: "mac-chrome",
       read: async () =>
         input.browserOnMac()
-          ? [{ key: "browser:mac", label: "用户 Mac 上的 Chrome", definition: "mac" }]
+          ? [{ key: MAC_CHROME_ABILITY, label: "用户 Mac 上的 Chrome", definition: "mac" }]
           : [],
     },
     {

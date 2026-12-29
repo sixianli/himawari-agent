@@ -21,6 +21,8 @@ export const REQUIRED_REDACTION_CALLS = Object.freeze([
     required: "passwordsSeen: recorder.passwordsSeen",
   },
   { file: "packages/runtime-pi/src/picture-glance.ts", required: "exchange.wrapFetch(" },
+  { file: "packages/runtime-pi/src/phone-talk.ts", required: "exchange.wrapFetch<FetchFunction>(" },
+  { file: "packages/runtime-pi/src/phone-talk.ts", required: "exchange.restore(" },
   { file: "packages/runtime-pi/src/pi-judge.ts", required: ".wrapFetch<FetchFunction>(" },
   { file: "packages/memory-engine/src/embedding.ts", required: "exchange.wrapFetch(" },
   {
@@ -82,6 +84,7 @@ export const ALLOWED_EGRESS_FILES = Object.freeze(
   new Map([
     ["packages/runtime-pi/src/pi-model-transport.ts", ["model stream call"]],
     ["packages/runtime-pi/src/picture-glance.ts", ["model stream call"]],
+    ["packages/runtime-pi/src/phone-talk.ts", ["model stream call"]],
     ["packages/runtime-pi/src/pi-judge.ts", ["classifier call"]],
     ["packages/memory-engine/src/embedding.ts", ["embeddings request"]],
     ["apps/agent-service/src/production-project-model-relay.ts", ["chat completions request"]],
@@ -99,6 +102,10 @@ export const EXTERNAL_EGRESS_PATTERNS = Object.freeze([
   { name: "DashScope speech request", pattern: /multimodal-generation\/generation/u },
   { name: "GitHub App request", pattern: /https:\/\/api\.github\.com/u },
 ]);
+
+export const SHARED_EXTERNAL_TRANSPORTS = Object.freeze(
+  new Map([["packages/platform-node/src/decision-gateway.ts", ["AI Gateway decision request"]]]),
+);
 
 export const ALLOWED_EXTERNAL_EGRESS_FILES = Object.freeze(
   new Map([
@@ -236,6 +243,7 @@ export function findEgressViolations(root = repositoryRoot) {
       }
       for (const { name, pattern } of EXTERNAL_EGRESS_PATTERNS) {
         if (!pattern.test(text)) continue;
+        if (SHARED_EXTERNAL_TRANSPORTS.get(relative)?.includes(name)) continue;
         if (ALLOWED_EXTERNAL_EGRESS_FILES.get(relative)?.includes(name)) {
           for (const required of REQUIRED_EXTERNAL_REDACTION_CALLS.get(relative) ?? [])
             if (!new RegExp(`\\b${required}\\(`, "u").test(text))

@@ -142,37 +142,32 @@ public struct ChatDeletionSheet: View {
     }
 
     private var buttons: some View {
-        HStack(spacing: SL.rowGap) {
-            Button {
-                close()
-                chooseMore?()
-            } label: {
-                Text(chooseMore == nil ? M.deletionCancel : M.deletionChooseMore)
-                    .foregroundStyle(Color.hmText)
-                    .frame(maxWidth: .infinity)
-            }
-            .disabled(store.deleting)
+        ButtonPair {
             Button(role: .destructive) {
                 Task {
                     if let gone = await store.delete(reason: title) { deleted(gone) }
                 }
             } label: {
-                Group {
-                    if store.deleting {
-                        ProgressView()
-                    } else {
-                        Text(M.deletionConfirm).fontWeight(.semibold).foregroundStyle(Color.hmDanger)
-                    }
+                if store.deleting {
+                    ProgressView()
+                } else {
+                    Text(M.deletionConfirm).fontWeight(.semibold).foregroundStyle(Color.hmDanger)
                 }
-                .frame(maxWidth: .infinity)
             }
             .disabled(!ready || store.deleting || store.counting)
             .accessibilityLabel(Text(M.deletionConfirm))
             .accessibilityIdentifier("chat.deletion.confirm")
+        } other: {
+            Button {
+                close()
+                chooseMore?()
+            } label: {
+                Text(chooseMore == nil ? M.deletionCancel : M.deletionChooseMore).foregroundStyle(Color.hmText)
+            }
+            .disabled(store.deleting)
         }
         .buttonStyle(.bordered)
         .buttonBorderShape(.capsule)
-        .controlSize(.large)
     }
 
     private func shows(_ problem: ChatDeletionStore.Problem) -> Binding<Bool> {

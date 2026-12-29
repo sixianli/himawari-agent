@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, request, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -6,7 +6,6 @@ import { Worker } from "node:worker_threads";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseUserComputerConfig } from "../src/user-computer/config.ts";
 import { openEgressAuthority } from "../src/user-computer/egress-authority.ts";
-import { EgressTrafficLog } from "../src/user-computer/egress-traffic.ts";
 import {
   computerKey,
   computerOwnerKey,
@@ -24,6 +23,7 @@ import {
 import { projectSubnets } from "../src/user-computer/project-network.ts";
 import { projectRelay } from "../src/user-computer/project-relay.ts";
 import { openReviewedEgress } from "../src/user-computer/reviewed-egress.ts";
+import { trafficLogClosedAfterTest } from "./traffic-log.ts";
 
 const MIB = 1024 * 1024;
 const LINE = { ownerId: "owner-1", project: "shop", line: "one" };
@@ -180,6 +180,51 @@ describe("[ADR-0376] 放了文件的线只能连同意过的网站", () => {
   });
 });
 
+describe("[ADR-0414-D11] 量到的内存用在后面开的电脑上", () => {
+  const roomAfterOpening = async (learned: Record<string, number>) => {
+    const root = await directory();
+    const executable = path.join(root, "docker");
+    const containers = path.join(root, "containers.json");
+    const key = projectLineKey(computerOwnerKey(LINE.ownerId), LINE.project, LINE.line);
+    await writeFile(
+      executable,
+      `#!/bin/sh\ncase "$2" in ls) echo line ;; inspect) cat '${containers}' ;; *) exit 1 ;; esac\n`,
+    );
+    await chmod(executable, 0o755);
+    await writeFile(
+      containers,
+      JSON.stringify({
+        Id: "line",
+        State: { Running: true },
+        Config: { Labels: { "io.himawari.computer": key } },
+      }),
+    );
+    const config = computerConfig(root, projectSettings);
+    const manager = new UserComputerManager(
+      parseUserComputerConfig({
+        ...config,
+        docker: { executable, host: null },
+        disk: { ...config.disk, mode: "directory" },
+      }),
+      { availableMemoryBytes: async () => 8193 * MIB },
+    );
+    cleanups.push(() => manager.close());
+    for (const [project, lineBytes] of Object.entries(learned)) {
+      const kept = path.join(root, "projects", projectKey(computerOwnerKey(LINE.ownerId), project));
+      await mkdir(kept, { recursive: true });
+      await writeFile(path.join(kept, "memory.json"), JSON.stringify({ lineBytes }));
+    }
+    await manager.limitProjectLine({ ...LINE, sites: [] });
+    return (await manager.roomForMore({ drafts: [] })).more;
+  };
+
+  it("同一个项目后面开的线按量到的给，也按这么多替它留着；反向：没量过的、别的项目量到的，还是平常那么大", async () => {
+    expect(await roomAfterOpening({})).toBe(28);
+    expect(await roomAfterOpening({ other: 2048 * MIB })).toBe(28);
+    expect(await roomAfterOpening({ [LINE.project]: 2048 * MIB })).toBe(24);
+  });
+});
+
 describe("每条线自己的名字和网段", () => {
   it("不同的人、项目、线各不相同，也不和平时的电脑重名", () => {
     const owner = computerOwnerKey("owner-1");
@@ -245,7 +290,10 @@ describe("模型请求从出口转给 Himawari", () => {
       authority,
       allows: () => false,
       review: async () => ({ action: "deny", reason: "NOT_JUDGED" }),
-      traffic: await EgressTrafficLog.open(path.join(await directory(), "traffic.jsonl")),
+      traffic: await trafficLogClosedAfterTest(
+        path.join(await directory(), "traffic.jsonl"),
+        cleanups,
+      ),
       relay: projectRelay({
         line: LINE,
         socketPath,

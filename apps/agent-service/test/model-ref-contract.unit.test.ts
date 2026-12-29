@@ -1,4 +1,3 @@
-import { modelRefString as executionModelRef } from "@himawari-agent/execution-contracts";
 import { modelRefString as gatewayModelRef } from "@himawari-agent/gateway-contracts";
 import { describe, expect, it } from "vitest";
 import { expandConfigurationWithMagpieModels } from "../src/production-magpie-models.js";
@@ -55,7 +54,7 @@ describe("[I-73] every model the list offers can be sent", () => {
     "plain-model",
   ];
 
-  it("accepts the reference of every offered model in both contract packages", async () => {
+  it("accepts the reference of every offered model in the client contract", async () => {
     const diagnostics: Record<string, string | number>[] = [];
     const expansion = await expandConfigurationWithMagpieModels(configuration, {
       resolveSecret: async () => "key",
@@ -68,7 +67,6 @@ describe("[I-73] every model the list offers can be sent", () => {
     expect(refs.length).toBe(ids.length + 1);
     for (const ref of refs) {
       expect(gatewayModelRef.parse(ref), ref).toBe(ref);
-      expect(executionModelRef.parse(ref), ref).toBe(ref);
     }
     expect(
       diagnostics.some(({ event }) => event === "magpie-models.ref_rejected_by_contract"),
@@ -94,43 +92,10 @@ describe("[I-73] every model the list offers can be sent", () => {
   it("refuses references that could rewrite a path or a web address", () => {
     for (const value of ["a//b", "a/", "a/../b", "magpie:../x", "magpie://evil/x", "a/./b"]) {
       expect(() => gatewayModelRef.parse(value), value).toThrow();
-      expect(() => executionModelRef.parse(value), value).toThrow();
     }
     for (const value of ["a".repeat(128), `a/${"b".repeat(126)}`, "a..b", "v1.2/model-x"]) {
       expect(gatewayModelRef.parse(value)).toBe(value);
     }
     expect(() => gatewayModelRef.parse("a".repeat(129))).toThrow();
-  });
-
-  it("keeps the two contract packages' model-reference rules identical", () => {
-    const values = [
-      "a/b",
-      "a b",
-      "/a",
-      "a·b",
-      "a".repeat(129),
-      "a".repeat(127) + "/",
-      `a/${"b".repeat(126)}`,
-      "",
-      "a:b/c-d.e_f",
-      "a//b",
-      "a/",
-      "a/../b",
-      "magpie:../x",
-      "a/./b",
-      "a..b",
-      "v1.2/model",
-    ];
-    for (const value of values) {
-      const accepted = (schema: { parse(input: unknown): unknown }) => {
-        try {
-          schema.parse(value);
-          return true;
-        } catch {
-          return false;
-        }
-      };
-      expect(accepted(gatewayModelRef), value).toBe(accepted(executionModelRef));
-    }
   });
 });

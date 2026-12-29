@@ -137,6 +137,7 @@ export const PERCEPTION_RECORD_TYPES = Object.freeze({
     arrivedAtMs: optionalMilliseconds,
     departedAtMs: optionalMilliseconds,
     placeName: optionalSearchText(128),
+    timeZone: optionalText(64),
   }),
   "location.region": recordType("location", "none", {
     regionId: text(128),
@@ -949,6 +950,26 @@ export interface PerceptionStorePort {
     readonly limitReached: number;
   }>;
   countTrackPoints(input: PerceptionScope & { readonly day: string }): Promise<number>;
+  listTrackPoints(
+    input: PerceptionScope & { readonly fromMs: number; readonly toMs: number },
+  ): Promise<
+    readonly {
+      readonly atMs: number;
+      readonly latitude: number;
+      readonly longitude: number;
+      readonly accuracyMeters: number | null;
+    }[]
+  >;
+  latestRecordBefore(
+    input: PerceptionScope & { readonly beforeMs: number; readonly type: PerceptionRecordType },
+  ): Promise<number | null>;
+  namePlaces(
+    input: PerceptionScope & {
+      readonly recordIds: readonly string[];
+      readonly name: string | null;
+      readonly now: string;
+    },
+  ): Promise<number>;
   createUploadGrant(
     input: PerceptionScope & Omit<UploadGrant, "usedAt" | "result" | "createdAt"> & { now: string },
   ): Promise<"created" | "batch_used">;

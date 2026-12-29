@@ -15,7 +15,6 @@ const bash = {
   runId: "run-background",
   toolCallId: "call-tests",
   capabilityRef: "project.coding.bash",
-  capabilityHandleRef: null,
   arguments: { command: "npm test" },
   dataClassification: "private",
   executionDeadlineAt: "2099-01-01T00:00:00.000Z",
@@ -111,6 +110,21 @@ describe("ProductionBackgroundCommands", () => {
     expect(notices[0]?.modelContent).toContain("Tests 42 passed");
     expect(notices[0]?.modelContent).toContain("命令：npm test");
     expect(background.running(bash.runId)).toBe(0);
+  });
+
+  it("[ADR-0418] the owner speaking sends the command on in the background at once; REVERSE: another command's owner words do not", async () => {
+    const { background, receipt } = commands(60_000);
+    const command = controlled();
+    const running = background.run(bash, undefined, command.execute, receipt);
+    background.makeWayForOwner({ ...bash, toolCallId: "call-other" });
+    expect(await Promise.race([running, Promise.resolve("still waiting")])).toBe("still waiting");
+    background.makeWayForOwner(bash);
+    const moved = await running;
+    expect(moved.modelContent).toContain(taskRefOf(moved));
+    expect(moved.modelContent).toContain("用户");
+    expect(command.signal()?.aborted).toBe(false);
+    expect(background.running(bash.runId)).toBe(1);
+    command.resolve(finished("done"));
   });
 
   it("[I-261223-xkg9] 结果说好马上交给模型的，就不再转入后台", async () => {

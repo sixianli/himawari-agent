@@ -353,6 +353,44 @@ describe("judgeCoreChanges narrowing", () => {
       "CORE_CHANGE_UNTESTED src/x.ts reverted, yet every test this PR changed still passes",
     ]);
   });
+
+  it("runs again without stopping early when both copies of a red test were cut off unfinished, and REVERSE: a skipped test is no reason to (the PR 1935 case)", async () => {
+    const runs = [];
+    const judge = (stoppedEarly, undone) => {
+      let undoing = false;
+      runs.length = 0;
+      return judgeCoreChanges({
+        changes: [
+          { file: "src/x.ts", before: "export const x = 1;", after: "export const x = 2;" },
+        ],
+        tests: ["t/a.test.ts"],
+        declared: new Map(),
+        runTests: (_files, { stopAtFirstFailure = false } = {}) => {
+          runs.push([undoing, stopAtFirstFailure]);
+          if (!undoing) return new Map([["t/a.test.ts::a", "passed"]]);
+          return new Map([["t/a.test.ts::a", stopAtFirstFailure ? stoppedEarly : undone]]);
+        },
+        swap: async (_change, run) => {
+          undoing = true;
+          const outcomes = await run();
+          undoing = false;
+          return outcomes;
+        },
+      });
+    };
+    const caught = await judge("pending", "failed");
+    expect(caught.errors).toEqual([]);
+    expect(caught.notices).toEqual(["CORE_CHANGE_CAUGHT src/x.ts by t/a.test.ts::a"]);
+    expect(runs.slice(0, 2)).toEqual([
+      [true, true],
+      [true, false],
+    ]);
+    expect((await judge("pending", "passed")).errors).toEqual([
+      "CORE_CHANGE_UNTESTED src/x.ts reverted, yet every test this PR changed still passes",
+    ]);
+    await judge("skipped", "failed");
+    expect(runs).not.toContainEqual([true, false]);
+  });
 });
 
 describe("judgeCoreChanges order", () => {
@@ -802,6 +840,21 @@ it("notices", () => expect(x).toBe(2));
       "CORE_CHANGE_CAUGHT packages/a/src/x.ts by packages/b/test/other.unit.test.ts::notices",
     );
     expect(seen).toEqual([]);
+  });
+
+  it("runs a whole quick file before any case in a slow file, however likely the slow one looks (the 12 minute PR 1950 case)", async () => {
+    const old = "toBeGreaterThan(0)";
+    const likely = "test/integration/x.test.ts";
+    const { errors, notices, seen, slowRan } = await scenario(quickTest("toBe(2)"), {
+      existing: { [likely]: bigTest({ old }) },
+      later: { [likely]: bigTest({ old: "toBeLessThan(9)", added: "" }) },
+    });
+    expect(errors).toEqual([]);
+    expect(notices).toContain(
+      "CORE_CHANGE_CAUGHT packages/a/src/x.ts by packages/a/test/x.unit.test.ts::x (v2) is what callers expect",
+    );
+    expect(seen).toEqual([]);
+    expect(slowRan).toBe(false);
   });
 
   it("REVERSE: goes on to whole files when the added cases do not notice, so an older case in the same file still counts", async () => {

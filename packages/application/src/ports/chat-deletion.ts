@@ -8,7 +8,7 @@ import type {
   MemoryDeletionEvidence,
   MemoryDeletionPlan,
 } from "../services/chat-deletion-memories.js";
-import type { SkillDeletionPlan, SkillVersionEvidence } from "../services/chat-deletion-skills.js";
+import type { QuoteDeletionPlan, QuoteHolder } from "../services/chat-deletion-quotes.js";
 import type { PayloadRecord } from "./observability.js";
 
 export const CHAT_DELETION_ERROR_CODES = Object.freeze({
@@ -94,17 +94,22 @@ export interface ChatDeletionEvidence {
   readonly deletedMessageRefs: readonly string[];
   readonly memories: readonly MemoryDeletionEvidence[];
   readonly files: readonly FileVersionEvidence[];
-  readonly standing: readonly { readonly threadId: string; readonly matter: string }[];
-  readonly skills: readonly SkillVersionEvidence[];
+  readonly standing: readonly {
+    readonly threadId: string;
+    readonly matter: string;
+    readonly kind: "timer" | "project";
+  }[];
+  readonly skills: readonly QuoteHolder[];
+  readonly saidAt: readonly string[];
 }
 
 export interface CollectRoundsInput extends ChatDeletionSelection {
   readonly memories: MemoryDeletionPlan;
   readonly files: FileDeletionPlan;
-  readonly skills: SkillDeletionPlan;
+  readonly skills: QuoteDeletionPlan;
 }
 
-export interface RewrittenSkillEvidence extends SkillVersionEvidence {
+export interface RewrittenQuotes extends QuoteHolder {
   readonly payload: PayloadRecord;
 }
 
@@ -124,7 +129,7 @@ export interface TrashRoundsInput extends CollectRoundsInput {
   readonly digest: string;
   readonly bundle: PayloadRecord;
   readonly emptyPayload: PayloadRecord;
-  readonly skillEvidence: readonly RewrittenSkillEvidence[];
+  readonly skillEvidence: readonly RewrittenQuotes[];
   readonly requestedAt: string;
   readonly purgeAt: string;
 }
@@ -150,9 +155,9 @@ export interface ChatDeletionFileMove {
 export interface ChatDeletionStorePort {
   rounds(input: ChatDeletionScope & { readonly until: string }): Promise<readonly ChatRoundStart[]>;
   evidence(input: ChatDeletionSelection): Promise<ChatDeletionEvidence>;
-  skillEvidence(
+  quoteHolders(
     input: ChatDeletionScope & { readonly since: string | null },
-  ): Promise<readonly SkillVersionEvidence[]>;
+  ): Promise<readonly QuoteHolder[]>;
   possibleCopies(input: ChatDeletionSelection): Promise<readonly string[]>;
   collect(input: CollectRoundsInput): Promise<CollectedRounds>;
   trash(input: TrashRoundsInput): Promise<ChatDeletionRecord>;
@@ -161,7 +166,7 @@ export interface ChatDeletionStorePort {
       readonly deletionId: string;
       readonly authority: ProductAuthorityFence;
       readonly bundle: string;
-      readonly skillEvidence: readonly RewrittenSkillEvidence[];
+      readonly skillEvidence: readonly RewrittenQuotes[];
       readonly settledAt: string;
     },
   ): Promise<ChatDeletionRecord>;

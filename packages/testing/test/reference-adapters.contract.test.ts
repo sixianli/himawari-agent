@@ -7,36 +7,29 @@ import {
   createOwner,
 } from "@himawari-agent/domain";
 import {
+  createReferenceAdapterSet,
+  DeterministicFailureScheduler,
+  DeterministicIdGenerator,
+  ManualClock,
+} from "@himawari-agent/testing";
+import {
   agentRuntimePortConformance,
-  attentionPortConformance,
-  attentionStatePortConformance,
   auditLedgerPortConformance,
-  authorizationStorePortConformance,
   authorityLeasePortConformance,
-  capabilityPortConformance,
-  capabilityRegistryStorePortConformance,
+  authorizationStorePortConformance,
   clockPortConformance,
-  deliveryPortConformance,
   idGeneratorPortConformance,
   memoryPortConformance,
   modelPortConformance,
   payloadStorePortConformance,
   productStateRepositoryPortConformance,
   reliableEventPortConformance,
-  reliableEventSinkPortConformance,
   runtimeToolPortConformance,
   schedulerPortConformance,
   secretPortConformance,
   stateStorePortConformance,
   traceStorePortConformance,
-  workerRunPortConformance,
 } from "@himawari-agent/testing/conformance";
-import {
-  DeterministicFailureScheduler,
-  DeterministicIdGenerator,
-  ManualClock,
-  createReferenceAdapterSet,
-} from "@himawari-agent/testing";
 import { describe, expect, it } from "vitest";
 
 stateStorePortConformance({ create: () => createReferenceAdapterSet().state });
@@ -58,7 +51,6 @@ productStateRepositoryPortConformance({
     };
   },
 });
-reliableEventSinkPortConformance({ create: () => createReferenceAdapterSet().eventSink });
 traceStorePortConformance({ create: () => createReferenceAdapterSet().trace });
 payloadStorePortConformance({ create: () => createReferenceAdapterSet().payload });
 auditLedgerPortConformance({ create: () => createReferenceAdapterSet().audit });
@@ -73,24 +65,8 @@ agentRuntimePortConformance({
 runtimeToolPortConformance({
   create: (runtimeTools) => createReferenceAdapterSet({ runtimeTools }).runtimeTools,
 });
-workerRunPortConformance({
-  create: (workers) => createReferenceAdapterSet({ workers }).workers,
-});
-capabilityPortConformance({
-  create: (capability) => createReferenceAdapterSet({ capability }).capability,
-});
-capabilityRegistryStorePortConformance({
-  create: () => createReferenceAdapterSet().capabilityRegistry,
-});
 secretPortConformance({ create: () => createReferenceAdapterSet().secret });
 schedulerPortConformance({ create: () => createReferenceAdapterSet().scheduler });
-attentionPortConformance({
-  create: (attention) => createReferenceAdapterSet({ attention }).attention,
-});
-attentionStatePortConformance({ create: () => createReferenceAdapterSet().attentionState });
-deliveryPortConformance({
-  create: (delivery) => createReferenceAdapterSet({ delivery }).delivery,
-});
 authorityLeasePortConformance({
   create: (clock) => createReferenceAdapterSet({ clock }).authority,
 });

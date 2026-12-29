@@ -84,7 +84,7 @@ function ledgerWrite(
 }
 
 const PROFILE_TEXT: Record<string, string> = {
-  "memory-rule-long": "回答时先给结论再给理由，涉及金额一律写到日元个位并注明是否含税和手续费",
+  "memory-project-long": "回答时先给结论再给理由，涉及金额一律写到日元个位并注明是否含税和手续费",
   "memory-pin-name": "主人叫 Andy",
   "memory-pin-tea": "主人只喝无糖绿茶",
   "memory-fact-city": "主人住在东京",
@@ -111,12 +111,18 @@ function profileMemory(
     providerRecordId: null,
     lastUsedAt: null,
     updatedAt: T0,
-    attributes: { ...DEFAULT_MEMORY_ATTRIBUTES, category, importancePermille, validTo: null },
+    attributes: {
+      ...DEFAULT_MEMORY_ATTRIBUTES,
+      origin: "owner",
+      category,
+      importancePermille,
+      validTo: null,
+    },
   };
 }
 
 const PROFILE_RECORDS = [
-  profileMemory("memory-rule-long", "rule", 900),
+  profileMemory("memory-project-long", "project", 600),
   profileMemory("memory-pin-name", "identity", 300),
   profileMemory("memory-pin-tea", "preference", 300),
   profileMemory("memory-fact-city", "identity", 800),
@@ -184,20 +190,12 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
       insertPayload.run(ref, OWNER_ID, AGENT_ID, `sha256:${ref}`, T0);
     database
       .prepare(
-        `INSERT INTO thread_checkpoint_jobs (
-          id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-          policy_version, status, attempt_count, requested_at
-        ) VALUES ('checkpoint-ledger', ?, ?, ?, ?, 1, 1, 'memory-policy-v1', 'completed', 1, ?)`,
-      )
-      .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID, T0);
-    database
-      .prepare(
         `INSERT INTO memory_generations (
-          id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
+          id, owner_id, agent_id, status,
           model_descriptor_ref, policy_version, output_ref
-        ) VALUES (?, 'checkpoint-ledger', ?, ?, ?, 'completed', 'model-fixture', 'memory-policy-v1', NULL)`,
+        ) VALUES (?, ?, ?, 'completed', 'model-fixture', 'memory-policy-v1', NULL)`,
       )
-      .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID);
+      .run(GENERATION_ID, OWNER_ID, AGENT_ID);
     database.close();
     const repository = await SqliteProductStateRepository.open({
       stateRoot,
@@ -362,22 +360,13 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
     }
   });
 
-  it("[P0-6] lists unrated rows and rows rated today, leaves out older ones, and rates a batch all-or-nothing", async () => {
+  it("[P0-6] rates a batch all-or-nothing", async () => {
     const { repository } = await fixture();
     try {
       const ledger = repository.decisionLedger();
-      const day = "2026-10-31T00:00:00.000Z";
       await ledger.append(ledgerWrite("open-1"));
       await ledger.append(ledgerWrite("open-2"));
-      await ledger.append(ledgerWrite("old-rated"));
       await ledger.append(ledgerWrite("rated-today"));
-      await ledger.append(ledgerWrite("too-old", { decidedAt: "2026-10-01T00:00:00.000Z" }));
-      await ledger.rate({
-        ...scope,
-        decisionId: "old-rated",
-        rating: "useful",
-        now: "2026-10-30T10:00:00.000Z",
-      });
       expect(
         await ledger.rateMany({
           ...scope,
@@ -388,14 +377,8 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
           now: "2026-10-31T01:00:00.000Z",
         }),
       ).toBe(2);
-      const pool = await ledger.listReviewPool({
-        ...scope,
-        since: "2026-10-24T00:00:00.000Z",
-        ratedSince: day,
-        limit: 100,
-      });
-      expect(pool.map(({ id }) => id).sort()).toEqual(["open-1", "open-2", "rated-today"]);
-      expect(pool.find(({ id }) => id === "open-1")).toMatchObject({
+      const rated = await ledger.list({ ...scope, since: SINCE, limit: 100 });
+      expect(rated.find(({ id }) => id === "open-1")).toMatchObject({
         ownerRating: "unneeded",
         ratedAt: "2026-10-31T01:00:00.000Z",
       });
@@ -426,98 +409,6 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
           now: "2026-10-31T02:00:00.000Z",
         }),
       ).rejects.toThrow();
-    } finally {
-      await repository.close();
-    }
-  });
-
-  it("finds the last proactive decision that used each rule, by exact rule id with or without a revision", async () => {
-    const { repository } = await fixture();
-    try {
-      const ledger = repository.decisionLedger();
-      const proactive = repository.proactive();
-      const use = (id: string, checkedAt: string, ruleIds: string[]) =>
-        proactive.record({
-          ...scope,
-          decision: {
-            id,
-            scenario: "gmail",
-            checkedAt,
-            counts: {
-              fetched: 0,
-              skipped: 0,
-              judged: 0,
-              act: 0,
-              know: 0,
-              check: 0,
-              ignore: 0,
-              floorRaised: 0,
-              pushed: 0,
-            },
-            verdict: "silent",
-            reasonCode: "nothing_new",
-            pushSourceKey: null,
-            costMicros: 0,
-            durationMs: 1,
-            ownerRating: null,
-            ratedAt: null,
-          },
-          inputs: {
-            ruleIds,
-            sourceIds: [],
-            floorHits: {},
-            memoryInjected: false,
-            memoryIds: [],
-            usedMemoryIds: [],
-            tentativeMemoryIds: [],
-            memoryByMail: {},
-            memoryRecall: "off",
-          },
-          modelPayloads: [],
-          processed: [],
-          insights: [],
-          repliedThreads: [],
-          push: null,
-          cursor: null,
-        });
-      await use("use-old", "2026-10-31T01:00:00.000Z", ["owner:aaaa@1", "floor_money_words@2"]);
-      await use("use-new", "2026-10-31T05:00:00.000Z", ["owner:aaaa@2"]);
-      await use("other-rule", "2026-10-31T09:00:00.000Z", ["owner:aaaab@1", "owner:bbbb"]);
-      await ledger.append(
-        ledgerWrite("review-only", {
-          kind: "rule_review",
-          outcome: "needs_review",
-          decidedAt: "2026-10-31T11:00:00.000Z",
-          inputs: { memoryIds: [], ruleIds: ["owner:aaaa@2", "owner:cccc"] },
-        } as never),
-      );
-      await ledger.append(ledgerWrite("no-rules", { decidedAt: "2026-10-31T10:00:00.000Z" }));
-      expect(
-        await ledger.lastRuleUses({
-          ...scope,
-          ruleIds: ["owner:aaaa", "owner:bbbb", "owner:cccc", "owner:aaa"],
-        }),
-      ).toEqual([
-        {
-          ruleId: "owner:aaaa",
-          decisionId: "use-new",
-          kind: "proactive",
-          decidedAt: "2026-10-31T05:00:00.000Z",
-        },
-        {
-          ruleId: "owner:bbbb",
-          decisionId: "other-rule",
-          kind: "proactive",
-          decidedAt: "2026-10-31T09:00:00.000Z",
-        },
-      ]);
-      expect(
-        await ledger.lastRuleUses({
-          ownerId: createOwnerId("another-owner"),
-          agentId: AGENT_ID,
-          ruleIds: ["owner:aaaa"],
-        }),
-      ).toEqual([]);
     } finally {
       await repository.close();
     }
@@ -964,7 +855,7 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
       const { profile, form } = profileFormation(repository, settings);
       const request = { ...scope, maxClassification: "private" as const, now: T0 };
       const first = await profile.outline(request);
-      expect(first.usage.queued).toContain("memory-rule-long");
+      expect(first.usage.queued).toContain("memory-project-long");
       expect(first.usage.used).toBeLessThanOrEqual(70);
       await form();
       const formed = await profile.compose(request);
@@ -986,7 +877,7 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
         contentRef: null,
         reasonRef: null,
       });
-      expect(JSON.stringify(rows[0])).not.toContain(PROFILE_TEXT["memory-rule-long"]);
+      expect(JSON.stringify(rows[0])).not.toContain(PROFILE_TEXT["memory-project-long"]);
 
       await form();
       expect(await profileRows(list)).toHaveLength(1);
@@ -1023,7 +914,7 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
       expect(composed.memoryIds).toEqual(
         expect.arrayContaining(["memory-pin-name", "memory-pin-tea", "memory-fact-job"]),
       );
-      expect(composed.memoryIds).not.toContain("memory-rule-long");
+      expect(outline.usage.queued).toContain("memory-project-long");
       await form();
       await form();
       const rows = await profileRows(list);
@@ -1031,7 +922,7 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
       expect(rows[0]).toMatchObject({
         reasonCode: PROFILE_PINNED_OVER_BUDGET,
         inputs: {
-          memoryIds: ["memory-fact-city", "memory-rule-long"],
+          memoryIds: ["memory-fact-city", "memory-project-long"],
           profileBudget: { limit: 20, used: outline.usage.pinned, pinned: outline.usage.pinned },
         },
       });

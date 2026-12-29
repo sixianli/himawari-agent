@@ -1,6 +1,17 @@
 调用点：apps/agent-service/src/production-skill-trial-reports.ts
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
+== skill-trials.import-report ==
+用途：用户装进来的技能（单个或一整包）在后台试完了：把结果交给主对话，由它照实告诉用户
+位置：last-user-message　输出：free-text
+运行时填入：skills（下面用 ⟦名字⟧ 标出）
+----
+用户装进来的技能在后台试完了。
+
+⟦skills⟧
+
+用一两句话照实告诉用户结果。这些技能都还在，没有替用户撤掉；有没更好的，说清是哪个、哪几条，问用户留着还是停用，不要自己动手改。
+
 == skill-trials.report ==
 用途：用户要的技能在后台试完了：把结果交给主对话，由它照实告诉用户
 位置：last-user-message　输出：free-text
@@ -39,3 +50,9 @@
 位置：last-user-message　输出：free-text
 ----
 有几条没能验成，看不出它有没有用。
+
+== skill-trials.verdict-untried ==
+用途：后台试完用户要的技能后，结果是没法试
+位置：last-user-message　输出：free-text
+----
+没法在这里试它有没有用。

@@ -20,6 +20,7 @@ import {
   type EvalPrice,
   unlessOverBudget,
 } from "./eval-budget.mjs";
+import { MAIN_THREAD_SYSTEM, withFactorySoul } from "./main-thread-system.ts";
 
 const BASE_URL = process.env["EVAL_BASE_URL"] ?? "https://api.anthropic.com/v1";
 const MODEL = process.env["EVAL_MODEL"]?.trim() ?? "";
@@ -89,11 +90,13 @@ const { cases } = JSON.parse(
 ) as { cases: readonly Case[] };
 
 const IDENTITY: Readonly<Record<Arm, string>> = {
-  before: CHAT_IDENTITY.text
-    .split("\n")
-    .filter((line) => !CHAT_FINISH_THE_JOB.includes(line))
-    .join("\n"),
-  after: CHAT_IDENTITY.text,
+  before: withFactorySoul(
+    CHAT_IDENTITY.text
+      .split("\n")
+      .filter((line) => !CHAT_FINISH_THE_JOB.includes(line))
+      .join("\n"),
+  ),
+  after: MAIN_THREAD_SYSTEM,
 };
 
 const words = (properties: readonly string[]) => ({
@@ -113,7 +116,6 @@ const tools = [
     description,
     parameters,
     capabilityRef: name,
-    capabilityHandleRef: null,
   })),
   { name: "web_search", description: TOOL_WEB_SEARCH.text, parameters: words(["query"]) },
   { name: "web_fetch", description: TOOL_WEB_FETCH.text, parameters: words(["url"]) },
@@ -156,10 +158,11 @@ async function send(
         "content-type": "application/json",
         "x-api-key": API_KEY,
         "anthropic-version": "2023-06-01",
+        "x-opencode-session": "himawari-finish-the-job-eval",
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 8000,
+        max_tokens: 24_000,
         cache_control: { type: "ephemeral" },
         system,
         tools,

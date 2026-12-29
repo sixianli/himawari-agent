@@ -1,3 +1,4 @@
+import CoreText
 import HimawariCore
 import HimawariDesign
 import SwiftUI
@@ -8,6 +9,7 @@ struct AnswerText: View {
     var muted = false
     var copyCode: (String) -> Void = { _ in }
 
+    @ChatFace private var face
     private static let voice = DesignTokens.TypeScale.answer
 
     private var script: ChatScript {
@@ -16,12 +18,14 @@ struct AnswerText: View {
 
     var body: some View {
         let blocks = AnswerMarkdown.blocks(text, streaming: streaming)
-        VStack(alignment: .leading, spacing: DesignTokens.Chat.answerBlockGap) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 view(for: block, trailingDot: streaming && index == blocks.count - 1)
+                    .padding(.top, index == 0 ? 0 : AnswerLayoutEngine.gap(after: blocks[index - 1], before: block))
             }
             if streaming, blocks.isEmpty || !Self.carriesDot(blocks.last) {
                 StreamingDot.text
+                    .padding(.top, blocks.isEmpty ? 0 : DesignTokens.Chat.answerBlockGap)
             }
         }
         .foregroundStyle(muted ? Color.hmMuted : Color.hmText)
@@ -65,7 +69,7 @@ struct AnswerText: View {
         blocks.flatMap { block -> [String] in
             switch block {
             case let .paragraph(source), let .heading(_, source), let .quote(source): [source]
-            case let .bullets(items), let .numbered(_, items): items
+            case let .list(items): items.map(\.text)
             case let .table(header, rows): header + rows.flatMap { $0 }
             case .code, .rule: []
             }
@@ -88,49 +92,75 @@ struct AnswerText: View {
 
     private static let styledMemo = TextMemo<Text>(limit: 2000)
 
-    static func styled(_ source: String) -> Text {
-        styledMemo.value(for: source, make: makeStyled)
+    static func styled(_ source: String, font: CTFont, spaced: Bool = true) -> Text {
+        styledMemo.value(for: "\(ChatSpacing.key(of: font))|\(spaced)|\(source)") { _ in makeStyled(source, font: font, spaced: spaced) }
     }
 
-    private static func makeStyled(_ source: String) -> Text {
-        let attributed = inline(source)
-        var pieces: [Text] = []
-        for run in attributed.runs {
-            let piece = Text(AttributedString(attributed[run.range]))
-            if run.inlinePresentationIntent?.contains(.code) == true {
-                pieces.append(Text("\u{2009}\(piece.font(.system(.body, design: .monospaced)).customAttribute(InlineCodeMark()))\u{2009}"))
-            } else {
-                pieces.append(piece)
-            }
+    private static func makeStyled(_ source: String, font: CTFont, spaced: Bool) -> Text {
+        let codeFont = Font(AnswerLayoutEngine.codeFont(beside: font))
+        let pieces = padded(source, font: font, spaced: spaced)
+        return pieces.runs.reduce(Text(verbatim: "")) { text, run in
+            let piece = Text(AttributedString(pieces[run.range]))
+            guard run.inlinePresentationIntent?.contains(.code) == true else { return Text("\(text)\(piece)") }
+            return Text("\(text)\(piece.font(codeFont).customAttribute(InlineCodeMark()))")
         }
-        return pieces.reduce(Text(verbatim: "")) { Text("\($0)\($1)") }
     }
 
-    private func line(_ source: String, dot: Bool) -> Text {
-        let body = Self.styled(source)
-        return dot ? Text("\(body) \(StreamingDot.text)") : body
+    private static func padded(_ source: String, font: CTFont, spaced: Bool) -> AttributedString {
+        let parsed = inline(source)
+        var words = AttributedString()
+        var boxes: [NSRange] = []
+        var length = 0
+        for run in parsed.runs {
+            let piece = AttributedString(parsed[run.range])
+            let code = run.inlinePresentationIntent?.contains(.code) == true
+            let start = length
+            if code { words.append(pad(font: font, spaced: spaced)) }
+            words.append(piece)
+            if code { words.append(pad(font: font, spaced: spaced)) }
+            length += String(piece.characters).utf16.count + (code ? 2 * AnswerLayoutEngine.thinSpace.utf16.count : 0)
+            if code { boxes.append(NSRange(location: start, length: length - start)) }
+        }
+        if spaced { ChatSpacing.space(&words, code: boxes, font: font) }
+        return words
+    }
+
+    private static func pad(font: CTFont, spaced: Bool) -> AttributedString {
+        var pad = AttributedString(AnswerLayoutEngine.thinSpace)
+        if spaced {
+            let width = DesignTokens.Chat.answerCodeMargin + DesignTokens.Chat.answerCodePadding
+            pad[AttributeScopes.SwiftUIAttributes.KerningAttribute.self] = width - ChatSpacing.advance(of: AnswerLayoutEngine.thinSpace, font: font)
+        }
+        return pad
+    }
+
+    private func words(_ source: String, _ token: TypeToken = AnswerText.voice, semibold: Bool = false) -> Text {
+        Self.styled(source, font: face.font(token, semibold: semibold, script: script))
+    }
+
+    private func line(_ body: Text, dot: Bool) -> Text {
+        dot ? Text("\(body) \(StreamingDot.text)") : body
     }
 
     @ViewBuilder
     private func view(for block: AnswerBlock, trailingDot: Bool) -> some View {
         switch block {
         case let .paragraph(source):
-            line(source, dot: trailingDot)
+            line(words(source), dot: trailingDot)
                 .chatType(Self.voice, script: script)
-        case let .heading(_, source):
-            line(source, dot: trailingDot)
-                .chatType(Self.voice, semibold: true, script: script)
+        case let .heading(level, source):
+            let token = TypeToken.chatHeading(level: level)
+            line(words(source, token, semibold: true), dot: trailingDot)
+                .chatType(token, semibold: true, script: script)
                 .accessibilityAddTraits(.isHeader)
-        case let .bullets(items):
-            list(items.map { ("•", $0) })
-        case let .numbered(start, items):
-            list(items.enumerated().map { ("\(start + $0.offset).", $0.element) })
+        case let .list(items):
+            list(items)
         case let .quote(source):
             HStack(alignment: .top, spacing: DesignTokens.Chat.quoteGap) {
                 Capsule()
                     .fill(Color.hmSeparator)
                     .frame(width: DesignTokens.Chat.quoteBar)
-                Self.styled(source)
+                words(source)
                     .chatType(Self.voice, script: script)
                     .foregroundStyle(Color.hmMuted)
             }
@@ -145,67 +175,144 @@ struct AnswerText: View {
         }
     }
 
-    private func list(_ items: [(String, String)]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func list(_ items: [AnswerListItem]) -> some View {
+        let columns = AnswerLayoutEngine.columns(of: items, font: face.font(Self.voice, script: script))
+        return VStack(alignment: .leading, spacing: DesignTokens.Chat.answerItemGap) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Chat.listMarkerGap) {
-                    Text(verbatim: item.0)
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(verbatim: item.sign)
                         .chatType(Self.voice, script: script)
-                    Self.styled(item.1)
+                        .fixedSize()
+                        .padding(item.isBullet ? .leading : .trailing, item.isBullet ? DesignTokens.Chat.answerBulletInset : DesignTokens.Chat.answerNumberGap)
+                        .frame(width: columns[item.depth], alignment: item.isBullet ? .leading : .trailing)
+                    words(item.text)
                         .chatType(Self.voice, script: script)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .padding(.leading, columns.prefix(item.depth).reduce(0, +))
             }
         }
-        .padding(.leading, DesignTokens.Chat.listIndent)
     }
 }
 
 struct AnswerTable: View {
     let header: [String]
     let rows: [[String]]
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    @State private var width: CGFloat?
+    @ChatFace private var face
+
+    private static let rounding: CGFloat = 1
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            grid
-            ScrollView(.horizontal) {
-                grid
-                    .fixedSize(horizontal: true, vertical: false)
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear
+                .frame(height: .zero)
+                .frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            if let width {
+                switch shape(within: width) {
+                case let .columns(widths):
+                    ViewThatFits(in: .horizontal) {
+                        columnsAsTheSystemMeasuresThem
+                        columns(widths)
+                    }
+                case let .records(labelWidth): records(labelWidth)
+                }
             }
-            .contentMargins(.horizontal, DesignTokens.Chat.bubbleEdge, for: .scrollContent)
-            .scrollIndicators(.hidden)
-            .padding(.horizontal, -DesignTokens.Chat.bubbleEdge)
         }
     }
 
-    private var grid: some View {
-        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-            GridRow {
-                ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-                    cellView(cell)
-                        .fontWeight(.semibold)
-                        .background { Rectangle().fill(Color.hmFill) }
-                }
+    private func shape(within width: CGFloat) -> TableShape {
+        let room = max(width - Self.rounding * CGFloat(header.count), 1)
+        let style = AnswerStyle(width: room, smallScale: TextScale.ratio(for: dynamicType, style: DesignTokens.TypeScale.secondary.textStyle))
+        return AnswerLayoutEngine.tableShape(header: header, rows: rows, style: style)
+    }
+
+    private var columnsAsTheSystemMeasuresThem: some View {
+        Grid(alignment: .topLeading, horizontalSpacing: DesignTokens.Chat.tableColumnGap, verticalSpacing: 0) {
+            gridRow(header)
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.hmMuted)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, cells in
+                Divider().overlay(Color.hmSeparator)
+                    .gridCellUnsizedAxes(.horizontal)
+                gridRow(cells)
             }
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                Divider().overlay(Color.hmSeparator).gridCellUnsizedAxes(.horizontal)
-                GridRow {
-                    ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                        cellView(cell)
+        }
+    }
+
+    private func gridRow(_ cells: [String]) -> some View {
+        GridRow {
+            ForEach(Array(cells.prefix(header.count).enumerated()), id: \.offset) { index, cell in
+                text(cell)
+                    .frame(maxWidth: index == header.count - 1 ? .infinity : nil, alignment: .leading)
+                    .padding(.vertical, DesignTokens.Chat.tableRowPadding)
+            }
+        }
+    }
+
+    private func columns(_ widths: [CGFloat]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            row(header, widths)
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.hmMuted)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, cells in
+                Divider().overlay(Color.hmSeparator)
+                row(cells, widths)
+            }
+        }
+    }
+
+    private func row(_ cells: [String], _ widths: [CGFloat]) -> some View {
+        HStack(alignment: .top, spacing: DesignTokens.Chat.tableColumnGap) {
+            ForEach(Array(zip(cells, widths).enumerated()), id: \.offset) { _, cell in
+                text(cell.0)
+                    .frame(width: cell.1 + Self.rounding, alignment: .leading)
+            }
+        }
+        .padding(.vertical, DesignTokens.Chat.tableRowPadding)
+    }
+
+    private func records(_ labelWidth: CGFloat?) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.tableRecordPadding) {
+            if rows.isEmpty {
+                ForEach(Array(header.enumerated()), id: \.offset) { _, name in label(name) }
+            }
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, cells in
+                if index > 0 { Divider().overlay(Color.hmSeparator) }
+                VStack(alignment: .leading, spacing: 0) {
+                    if let title = cells.first, !title.isEmpty { text(title).fontWeight(.semibold) }
+                    ForEach(Array(zip(header, cells).enumerated().dropFirst()), id: \.offset) { _, pair in
+                        if !pair.1.isEmpty { value(pair.1, named: pair.0, labelWidth) }
                     }
                 }
             }
         }
-        .himawariCard(padding: EdgeInsets())
-        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
     }
 
-    private func cellView(_ source: String) -> some View {
-        AnswerText.styled(source)
+    @ViewBuilder
+    private func value(_ source: String, named name: String, _ labelWidth: CGFloat?) -> some View {
+        if let labelWidth {
+            HStack(alignment: .top, spacing: DesignTokens.Chat.tableLabelGap) {
+                label(name).frame(width: labelWidth + Self.rounding, alignment: .leading)
+                text(source)
+            }
+        } else {
+            if !name.isEmpty { label(name) }
+            text(source)
+        }
+    }
+
+    private func label(_ name: String) -> some View {
+        text(name)
+            .foregroundStyle(Color.hmMuted)
+    }
+
+    private func text(_ source: String) -> some View {
+        AnswerText.styled(source, font: face.font(DesignTokens.TypeScale.secondary), spaced: false)
             .hmType(DesignTokens.TypeScale.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, DesignTokens.Chat.tableCellPaddingVertical)
-            .padding(.horizontal, DesignTokens.Chat.tableCellPaddingHorizontal)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -226,9 +333,9 @@ struct InlineCodeRenderer: TextRenderer {
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {
             for run in line where run[InlineCodeMark.self] != nil {
-                let bounds = run.typographicBounds.rect.insetBy(dx: -DesignTokens.Chat.inlineCodePadding, dy: 0)
+                let bounds = run.typographicBounds.rect.insetBy(dx: -DesignTokens.Chat.answerCodePadding, dy: 0)
                 context.fill(
-                    Path(roundedRect: bounds, cornerRadius: DesignTokens.Chat.inlineCodeRadius, style: .continuous),
+                    Path(roundedRect: bounds, cornerRadius: DesignTokens.Chat.answerCodeRadius, style: .continuous),
                     with: .color(Color.hmFill)
                 )
             }

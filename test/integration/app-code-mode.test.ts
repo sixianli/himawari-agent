@@ -187,7 +187,6 @@ async function setup(
     state: repository,
     authority: () => SERVICE_AUTHORITY.lease,
     source,
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     ledger: repository.actionLedger(),
     ...(options.hold
@@ -230,7 +229,6 @@ async function setup(
       runId: RUN_ID,
       toolCallId,
       capabilityRef: APP_ACTION_CAPABILITY_REF,
-      capabilityHandleRef: null,
       arguments: args,
       dataClassification: "private",
       executionDeadlineAt: DEADLINE,

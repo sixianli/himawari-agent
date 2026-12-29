@@ -1,0 +1,27 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "步骤页上每一步的结果说得对、说得明白",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/step-results-eval/dataset.json",
+      "list": "rounds",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "scripts/evals/step-results-live.eval.ts",
+    "apps/agent-service/src/production-step-results.ts"
+  ],
+  "prompts": ["steps.results"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/step-results-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.1
+  },
+  "judges": ["scripts/evals/step-results-live.eval.ts"]
+}

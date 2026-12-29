@@ -1,3 +1,4 @@
+import path from "node:path";
 import {
   type CapabilityAuthorizationFacts,
   type DataClassification,
@@ -11,13 +12,13 @@ import { DATA_CLASSIFICATIONS } from "@himawari-agent/gateway-contracts";
 import { ONE_TAP_UNDO_CAPABILITY_REFS } from "./action-undo.js";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
+import { CHAT_DELETION_OFFER_CAPABILITY_REF } from "./production-chat-deletion-offer.js";
 import {
   OWNER_TELL_CAPABILITY_REF,
   RUNTIME_CONTEXT_EXECUTOR,
   TOOL_RESULT_RECALL_CAPABILITY_REF,
   TOOL_SEARCH_CAPABILITY_REF,
 } from "./production-context-recall.js";
-import { CHAT_DELETION_OFFER_CAPABILITY_REF } from "./production-chat-deletion-offer.js";
 import {
   CONVERSATION_OPEN_CAPABILITY_REF,
   CONVERSATION_SEARCH_CAPABILITY_REF,
@@ -30,6 +31,7 @@ import { MEMORY_OPEN_CAPABILITY_REF } from "./production-memory-open.js";
 import { MEMORY_RECALL_CAPABILITY_REF } from "./production-memory-recall.js";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_IMPORT_CAPABILITY_REF,
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
@@ -37,15 +39,11 @@ import { OFFER_OPTIONS_CAPABILITY_REF } from "./production-message-options.js";
 import { MISSED_RECORD_CAPABILITY_REF } from "./production-missed-records.js";
 import { ONLINE_CAPABILITY_REF } from "./production-online-work.js";
 import {
+  ABILITY_LIST_CAPABILITY_REF,
   OWED_RECORD_CAPABILITY_REF,
   OWED_REVIEW_DONE_CAPABILITY_REF,
   OWED_UPDATE_CAPABILITY_REF,
 } from "./production-owed.js";
-import {
-  RULE_LIST_CAPABILITY_REF,
-  RULE_SET_CAPABILITY_REF,
-  RULE_UNDO_CAPABILITY_REF,
-} from "./production-owner-rules.js";
 import {
   DEVICE_ACTION_CAPABILITY_REF,
   PERCEPTION_READ_CAPABILITY_REF,
@@ -69,9 +67,15 @@ import {
 } from "./production-settings-tools.js";
 import { SKILL_WRITE_CAPABILITY_REF } from "./production-skill-writer.js";
 import { SKILL_CAPABILITY_REF } from "./production-skills.js";
+import { SOUL_PROPOSE_CAPABILITY_REF } from "./production-soul-proposals.js";
+import { SOUL_UPDATE_CAPABILITY_REF } from "./production-soul-writer.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
 import { TELL_OWNER_CAPABILITY_REF } from "./production-tell-owner.js";
 import { THREAD_TASK_CAPABILITY_PREFIX } from "./production-thread-tasks.js";
+import {
+  RECOVERY_WAIT_CANCEL_CAPABILITY_REF,
+  RECOVERY_WAIT_CREATE_CAPABILITY_REF,
+} from "./production-tool-recovery.js";
 import {
   ACCEPTANCE_REPORT_CAPABILITY_REF,
   TRIAL_WORK_CAPABILITY_REF,
@@ -81,6 +85,7 @@ import {
   SKILL_CHOICE_CAPABILITY_REF,
   SKILL_DESCRIPTION_CAPABILITY_REF,
 } from "./skill-reading-test.js";
+import { SKILL_TRIAL_PLAN_CAPABILITY_REF } from "./skill-trial-planner.js";
 
 export const BUILT_IN_CAPABILITY_VERSION = "1.0.0";
 export const WEB_SEND_CAPABILITY_REF = "web.send";
@@ -493,6 +498,32 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     detail: skillWriteDetail,
   },
   {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "soul_update",
+    undo: "program",
+    himawariSideOnly: true,
+    capabilityRef: SOUL_UPDATE_CAPABILITY_REF,
+    operation: "update",
+    targetType: "owner-soul",
+    standingRuleChange: false,
+    detail: detail({ zh: "改 Soul", en: "Change the Soul", ja: "Soul を変更" }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "soul_propose",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: SOUL_PROPOSE_CAPABILITY_REF,
+    operation: "propose",
+    targetType: "owner-soul",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "提议改 Soul",
+      en: "Suggest a Soul change",
+      ja: "Soul の変更を提案",
+    }),
+  },
+  {
     ...READ_DEFAULTS,
     tool: "trial_work",
     family: "builtin",
@@ -527,6 +558,16 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   },
   {
     ...TRIAL_ANSWER_DEFAULTS,
+    tool: "skill_trial_plan",
+    capabilityRef: SKILL_TRIAL_PLAN_CAPABILITY_REF,
+    detail: detail({
+      zh: "给技能出试跑的题",
+      en: "Write a skill's trial tasks",
+      ja: "スキルの試し課題を作る",
+    }),
+  },
+  {
+    ...TRIAL_ANSWER_DEFAULTS,
     tool: "skill_description",
     capabilityRef: SKILL_DESCRIPTION_CAPABILITY_REF,
     detail: detail({
@@ -552,6 +593,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       },
       "what",
     ),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "ability_list",
+    family: "builtin",
+    capabilityRef: ABILITY_LIST_CAPABILITY_REF,
+    operation: "list",
+    targetType: "owner-owed",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: "owner_scoped",
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "看自己现在会什么",
+      en: "Check what it can do right now",
+      ja: "いまできることを確認",
+    }),
   },
   {
     ...OWNER_WRITE_DEFAULTS,
@@ -583,6 +641,34 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
         ja: "できなかったことを更新",
       },
       "note",
+    ),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "recovery_wait_create",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: RECOVERY_WAIT_CREATE_CAPABILITY_REF,
+    operation: "create",
+    targetType: "owner-recovery",
+    standingRuleChange: false,
+    detail: detail(
+      { zh: "等工具恢复再接着办", en: "Wait for a tool to work again", ja: "ツールの復旧を待つ" },
+      "what",
+    ),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "recovery_wait_cancel",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: RECOVERY_WAIT_CANCEL_CAPABILITY_REF,
+    operation: "cancel",
+    targetType: "owner-recovery",
+    standingRuleChange: false,
+    detail: detail(
+      { zh: "不再等工具恢复", en: "Stop waiting for a tool", ja: "ツールの復旧待ちをやめる" },
+      "reason",
     ),
   },
   {
@@ -961,6 +1047,27 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   },
   {
     ...OWNER_WRITE_DEFAULTS,
+    tool: "memory_import",
+    undo: "program",
+    himawariSideOnly: true,
+    capabilityRef: MEMORY_IMPORT_CAPABILITY_REF,
+    operation: "import",
+    targetType: "owner-memory-write",
+    standingRuleChange: false,
+    detail: (input, locale) => {
+      const wording = {
+        zh: "把文件存成记忆",
+        en: "Save a file as memories",
+        ja: "ファイルを記憶に保存",
+      }[locale];
+      const file = clip(
+        typeof input["path"] === "string" ? path.posix.basename(input["path"]) : "",
+      );
+      return file.length === 0 ? wording : `${wording}: ${file}`;
+    },
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
     tool: "reminder_create",
     undo: "program",
     himawariSideOnly: true,
@@ -995,39 +1102,6 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       { zh: "取消提醒", en: "Cancel reminder", ja: "リマインダーを取り消す" },
       "reminderId",
     ),
-  },
-  {
-    ...OWNER_WRITE_DEFAULTS,
-    tool: "rule_create",
-    undo: "program",
-    capabilityRef: RULE_SET_CAPABILITY_REF,
-    operation: "set",
-    targetType: "owner-rule",
-    standingRuleChange: true,
-    detail: detail({ zh: "立规则", en: "Set rule", ja: "ルールを設定" }, "text"),
-  },
-  {
-    ...READ_DEFAULTS,
-    tool: "rule_list",
-    family: "builtin",
-    capabilityRef: RULE_LIST_CAPABILITY_REF,
-    operation: "list",
-    targetType: "owner-rule",
-    resultOrigin: "owner_data",
-    authorization: "read",
-    executor: "owner_scoped",
-    deduplication: "run_and_tool_call",
-    detail: detail({ zh: "列出规则", en: "List rules", ja: "ルールを一覧" }),
-  },
-  {
-    ...OWNER_WRITE_DEFAULTS,
-    tool: "rule_revoke",
-    undo: "program",
-    capabilityRef: RULE_UNDO_CAPABILITY_REF,
-    operation: "undo",
-    targetType: "owner-rule",
-    standingRuleChange: true,
-    detail: detail({ zh: "撤销规则", en: "Undo rule", ja: "ルールを取り消す" }, "ruleId"),
   },
   {
     ...READ_DEFAULTS,
@@ -1255,6 +1329,23 @@ export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
   };
 }
 
+export function browserMacAwayRow(row: ToolActionRow): ToolActionRow {
+  return {
+    ...row,
+    reversible: true,
+    sideEffect: "none",
+    undo: "not_listed",
+    detail: detail(
+      {
+        zh: "等你的 Mac 连上",
+        en: "Wait for your Mac",
+        ja: "Mac がつながるのを待つ",
+      },
+      "purpose",
+    ),
+  };
+}
+
 function browserPageRow(row: ToolActionRow, signedIn: boolean): ToolActionRow {
   return {
     ...row,
@@ -1328,6 +1419,15 @@ export function browserStepRow(
     : { ...page, outsideEffect: "judged", asksWithCard: true };
 }
 
+export function browserPaymentRow(row: ToolActionRow): ToolActionRow {
+  return {
+    ...row,
+    actionKind: "PURCHASE_OR_FUNDS",
+    ownerPresenceRequired: true,
+    detail: detail({ zh: "付款", en: "Pay", ja: "支払う" }),
+  };
+}
+
 export function browserCardRow(row: ToolActionRow, signedIn: boolean): ToolActionRow {
   return {
     ...row,
@@ -1355,13 +1455,9 @@ export function builtInCapabilityFacts(
   const row = registry.forCapability(capabilityRef);
   if (!row || (row.family !== "builtin" && row.authorization !== "owner_scope")) return undefined;
   return Object.freeze({
-    lifecycle: "active",
-    manifest: Object.freeze({
-      version: BUILT_IN_CAPABILITY_VERSION,
-      operations: Object.freeze([row.operation]),
-      health: Object.freeze({ status: "healthy", checkedAt: null }),
-      scopes: Object.freeze({ dataClassifications: ALL_CLASSIFICATIONS }),
-    }),
+    version: BUILT_IN_CAPABILITY_VERSION,
+    operations: Object.freeze([row.operation]),
+    dataClassifications: ALL_CLASSIFICATIONS,
   });
 }
 
@@ -1379,12 +1475,8 @@ export function configuredRouteCapabilityFacts(
   const found = routes.find((entry) => entry?.route.capabilityRef === capabilityRef);
   if (!found) return undefined;
   return Object.freeze({
-    lifecycle: "active",
-    manifest: Object.freeze({
-      version: found.route.capabilityVersion,
-      operations: Object.freeze([...found.operations]),
-      health: Object.freeze({ status: "healthy", checkedAt: null }),
-      scopes: Object.freeze({ dataClassifications: ALL_CLASSIFICATIONS }),
-    }),
+    version: found.route.capabilityVersion,
+    operations: Object.freeze([...found.operations]),
+    dataClassifications: ALL_CLASSIFICATIONS,
   });
 }

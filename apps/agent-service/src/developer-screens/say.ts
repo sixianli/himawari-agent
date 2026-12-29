@@ -106,7 +106,10 @@ export function slots(context: ScreenContext): Slot[] {
     });
   }
   const daily = (from: number) =>
-    localDays(from, context.to, context.timeZone).filter((day) => day.start >= from);
+    localDays(from, context.to, context.timeZone).map((day) => ({
+      ...day,
+      start: Math.max(day.start, from),
+    }));
   const both = context.earlier ? daily(context.from - span) : [];
   const days = both.length && both.length <= SLOTS_LIMIT ? both : daily(context.from);
   return days.slice(-SLOTS_LIMIT).map((day) => ({

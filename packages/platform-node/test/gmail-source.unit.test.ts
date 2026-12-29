@@ -186,6 +186,18 @@ describe("[PG-11] Gmail read-only source", () => {
     expect(fake.calls[1]).toMatchObject({ url: "https://oauth2.googleapis.com/revoke" });
   });
 
+  it("tells what the owner granted from Google's own answer, asking Google once after a restart", async () => {
+    const fake = fakeGoogle(() =>
+      json({ access_token: "access-new", scope: GMAIL_READONLY_SCOPE }),
+    );
+    const client = oauth(fake.fetch);
+    expect(await client.grantedScopes("refresh-kept")).toEqual([GMAIL_READONLY_SCOPE]);
+    expect(await client.grantedScopes("refresh-kept")).toEqual([GMAIL_READONLY_SCOPE]);
+    expect(fake.calls).toHaveLength(1);
+    const silent = oauth(fakeGoogle(() => json({ access_token: "access-new" })).fetch);
+    expect(await silent.grantedScopes("refresh-kept")).toEqual([]);
+  });
+
   it("[PG-10] never calls the Calendar API or any Gmail write endpoint", async () => {
     const fake = google();
     const reader = flatMailReader(
@@ -237,6 +249,32 @@ describe("[PG-11] Gmail read-only source", () => {
       "?format=full",
     ]);
     for (const call of gmailCalls) expect(call.method).toBe("GET");
+  });
+
+  it("reads one message by its number, and says nothing is there when it was deleted or thrown away", async () => {
+    const fake = fakeGoogle((url) => {
+      if (url.href === "https://oauth2.googleapis.com/token")
+        return json({ access_token: "access-1", expires_in: 3600 });
+      if (url.pathname.endsWith("/messages/m1")) return json(message("m1", ["INBOX"]));
+      if (url.pathname.endsWith("/messages/m2")) return json(message("m2", ["TRASH"]));
+      if (url.pathname.endsWith("/messages/m3")) return json({}, 500);
+      return json({}, 404);
+    });
+    const reader = flatMailReader(
+      createGmailReader({ oauth: oauth(fake.fetch), fetch: fake.fetch }),
+    );
+    const read = (messageId: string) =>
+      reader.message?.({
+        token: "refresh-1",
+        messageId,
+        signal: new AbortController().signal,
+      });
+    expect(await read("m1")).toMatchObject({ messageId: "m1", body: "body m1" });
+    expect(await read("m2")).toBeUndefined();
+    expect(await read("missing")).toBeUndefined();
+    await expect(read("m3")).rejects.toThrow();
+    for (const call of fake.calls.filter(({ url }) => url.includes("gmail.googleapis.com")))
+      expect(call.method).toBe("GET");
   });
 
   it("searches the mailbox with the owner's Gmail query using read-only calls", async () => {

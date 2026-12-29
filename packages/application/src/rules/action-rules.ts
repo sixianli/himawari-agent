@@ -105,7 +105,7 @@ export const BUILT_IN_ACTION_RULES: readonly RuleRecord[] = Object.freeze([
     outcome: "allow_preauthorized",
     origin: "built_in",
     source:
-      "ADR 0257 决定 3；愿景“常规判断应由规则手册预先授权”；ADR 0285 决定 7：花钱、发给别人、删外部数据，没读过外来内容也不直接做；ADR 0392 决定 9：你登录着的网站不在此列",
+      "ADR 0257 决定 3；ADR 0285 决定 7：花钱、发给别人、删外部数据，没读过外来内容也不直接做；ADR 0392 决定 9：你登录着的网站不在此列",
     status: "active",
     examples: Object.freeze([
       example(true, {}),

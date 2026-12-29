@@ -1,6 +1,7 @@
 import { fixedPrompt, slot, templatePrompt, text } from "./entry.js";
 
 const REVIEWS = "apps/agent-service/src/production-reviews.ts";
+const REVIEW_ENDING = "apps/agent-service/src/production-review-ending.ts";
 const MISSED = "apps/agent-service/src/production-missed-records.ts";
 
 export const REVIEW_DUE_EVENT = templatePrompt({
@@ -18,7 +19,7 @@ export const REVIEW_DUE_EVENT = templatePrompt({
     text("）。\n"),
     slot("focus"),
     text(
-      "\n有用户现在该知道、该拿主意、或你有把握能替他办的，先把能做的准备做完（查清楚、写好草稿、你自己这边能撤回的先做），再用 user_notify 说，带上为什么现在说，下一步用 reply_options_create 做成点一下就办；没有就不出声，最后写一句你这次看了什么、为什么不说。宁可闭嘴：拿不准、不要紧的不出声。\n这次专门看的每件事都要有个结果：现在说，现在先替用户办（要查很多、跑很多步的，用 subthread_open 开到后台办，started_by 填 self，办好了会再叫你来决定说不说），或者确认用户已经办好、说过不用管。没查过就推到下一次不算结果，没有新邮件、新消息也不算结果：要看这件事现在有没有着落、再晚一点用户还来不来得及办。用户只说其中一件不用管的，别的照样看。只有晚一点说对用户更好、而且到那时用户还来得及办，才推到下一次，并写明为什么。\n结束前用 review_schedule 定下一次回顾，定在什么时候、看什么，按接下来的安排判断；正在跟的事各自定在该看的时刻。\n再看上次回顾以来你做完的事：有没有以后还会再做、步骤多、走了弯路才找到对的做法、或者用户纠正过做法的。有就先看已有的技能，再用 skill_write 的 propose 提出来，能改进旧的就不新建，不用为这个开口；没有就不提，不要凑数。",
+      "\n有用户现在该知道、该拿主意、或你有把握能替他办的，先把能做的准备做完（查清楚、写好草稿、你自己这边能撤回的先做），再用 user_notify 说，带上为什么现在说，下一步用 reply_options_create 做成点一下就办；没有就不出声，最后写一句你这次看了什么、为什么不说。宁可闭嘴：拿不准、不要紧的不出声。\n这次专门看的每件事都要有个结果：现在说，现在先替用户办（要查很多、跑很多步的，用 subthread_open 开到后台办，started_by 填 self，办好了会再叫你来决定说不说），或者确认用户已经办好、说过不用管。没查过就推到下一次不算结果，没有新邮件、新消息也不算结果：要看这件事现在有没有着落、再晚一点用户还来不来得及办。用户只说其中一件不用管的，别的照样看。只有晚一点说对用户更好、而且到那时用户还来得及办，才推到下一次，并写明为什么。\n结束前用 review_schedule 定下一次回顾，定在什么时候、看什么，按接下来的安排判断；正在跟的事各自定在该看的时刻。\n用户最近反复纠正你同一种说话方式、判断或主动程度的，可以用 soul_propose 提议改 Soul；没有就不提。\n再看上次回顾以来你做完的事：有没有以后还会再做、步骤多、走了弯路才找到对的做法、或者用户纠正过做法的。有就先看已有的技能，再用 skill_write 的 propose 提出来，能改进旧的就不新建，不用为这个开口；没有就不提，不要凑数。",
     ),
     slot("owed"),
     slot("rules"),
@@ -78,6 +79,47 @@ export const REVIEW_CARRIED_ON_BASIS = templatePrompt({
     text("上一次回顾（定的时间："),
     slot("last"),
     text("）过去以后没有定下一次，那次要看的事也可能没看完，所以系统补上这一次，不是你定的"),
+  ],
+});
+
+export const REVIEW_ENDING_CHECK = templatePrompt({
+  id: "reviews.ending.check",
+  purpose:
+    "回顾那一轮要结束了，却没有告诉过用户、或者没有定下新的回顾时，把系统记录的事实给它看一次，让说了却没做的事真的做",
+  usedBy: [REVIEW_ENDING],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("结束这次回顾之前，和系统的记录对一下。这一轮真正做成的步骤只有："),
+    slot("done"),
+    text("。"),
+    slot("untold"),
+    slot("unscheduled"),
+    text(
+      "\n你刚才的话里说已经做了、这里却没有的，都没有发生：现在就用工具真的做，不要只改口。本来就决定不出声、本来就不用再定的，不用因为这句话改主意，也不用补做什么，照实写一句就结束。",
+    ),
+  ],
+});
+
+export const REVIEW_ENDING_UNTOLD = fixedPrompt({
+  id: "reviews.ending.untold",
+  purpose: "回顾结束前核对时，这一轮没有成功的 user_notify 就陈述这个事实",
+  usedBy: [REVIEW_ENDING],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "\n没有成功的 user_notify，用户这一轮什么都没收到。",
+});
+
+export const REVIEW_ENDING_UNSCHEDULED = templatePrompt({
+  id: "reviews.ending.unscheduled",
+  purpose:
+    "回顾结束前核对时，这一轮没有成功的 review_schedule 就陈述这个事实，并列出真正排着的回顾",
+  usedBy: [REVIEW_ENDING],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("\n没有成功的 review_schedule，这一轮没有定下新的回顾。现在真正排着的只有这些：\n"),
+    slot("board"),
   ],
 });
 

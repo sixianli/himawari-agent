@@ -1,5 +1,6 @@
 import type {
   AcceptanceOutcome,
+  AcceptanceSubject,
   OwnerRuleScope,
   PayloadProtectorPort,
   PayloadStorePort,
@@ -37,6 +38,7 @@ const OUTCOMES = ["met", "unmet", "unchecked"] as const satisfies readonly Accep
 const REASON_LIMIT = 2000;
 const QUOTE_LIMIT = 2000;
 const QUOTES_LIMIT = 10;
+const SHOWN_QUOTE = 80;
 const EVIDENCE_CHARACTERS = 20_000;
 const EVIDENCE_IMAGES = 3;
 const TRACE_PAGE = 1000;
@@ -51,21 +53,24 @@ const NOTES = {
 export class TrialCheckError extends Error {
   readonly code: keyof typeof NOTES;
   readonly note: string;
-  constructor(code: TrialCheckError["code"]) {
+  constructor(code: TrialCheckError["code"], quotes: readonly string[] = []) {
     super(code);
     this.name = "TrialCheckError";
     this.code = code;
-    this.note = NOTES[code].text;
+    this.note = [NOTES[code].text, ...quotes.map((quote) => quote.slice(0, SHOWN_QUOTE))].join(
+      "\n",
+    );
   }
 }
 
 export interface StartTrialCheckInput {
   readonly made: string;
+  readonly subjectKind: AcceptanceSubject["kind"];
   readonly title: string;
   readonly goal: string;
   readonly requirements: readonly AcceptanceRequirement[];
   readonly budgetMicros: number;
-  readonly hiddenSkill: string;
+  readonly hiddenSkill?: string;
 }
 
 export interface TrialCheckResult {
@@ -103,6 +108,19 @@ const squeezed = (text: string) => text.replace(/\s+/gu, " ").trim();
 const fields = (value: unknown): Fields =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Fields) : {};
 
+function stringsIn(value: unknown): readonly string[] {
+  if (typeof value === "string") return [value];
+  return value && typeof value === "object" ? Object.values(value).flatMap(stringsIn) : [];
+}
+
+function readings(text: string): readonly string[] {
+  try {
+    return [text, ...stringsIn(JSON.parse(text))].map(squeezed);
+  } catch {
+    return [squeezed(text)];
+  }
+}
+
 function clipped(text: string): string {
   if (text.length <= EVIDENCE_CHARACTERS) return text;
   const half = EVIDENCE_CHARACTERS / 2;
@@ -120,7 +138,6 @@ export function trialCheckDescriptors(): readonly RuntimeToolDescriptor[] {
     {
       name: TRIAL_WORK_TOOL,
       capabilityRef: TRIAL_WORK_CAPABILITY_REF,
-      capabilityHandleRef: null,
       alwaysResident: true,
       description: TOOL_TRIAL_WORK.text,
       parameters: { type: "object", properties: {}, additionalProperties: false },
@@ -128,7 +145,6 @@ export function trialCheckDescriptors(): readonly RuntimeToolDescriptor[] {
     {
       name: ACCEPTANCE_REPORT_TOOL,
       capabilityRef: ACCEPTANCE_REPORT_CAPABILITY_REF,
-      capabilityHandleRef: null,
       alwaysResident: true,
       description: TOOL_ACCEPTANCE_REPORT.text,
       parameters: {
@@ -165,7 +181,7 @@ export class ProductionTrialChecks {
     if (!made?.settledAt || makerRunId === undefined) throw new Error("TRIAL_CHECK_NOTHING_MADE");
     await acceptance.begin({
       id: checkIdOf(input.made),
-      subject: { kind: "skill_trial", id: input.made },
+      subject: { kind: input.subjectKind, id: input.made },
       version: null,
       makerRunId,
       requirements: input.requirements,
@@ -184,7 +200,9 @@ export class ProductionTrialChecks {
       },
       budgetMicros: input.budgetMicros,
       files: await this.#files(made),
-      skill: { name: input.hiddenSkill, files: null },
+      ...(input.hiddenSkill === undefined
+        ? {}
+        : { skill: { name: input.hiddenSkill, files: null } }),
     });
   }
 
@@ -308,9 +326,9 @@ export class ProductionTrialChecks {
     for (const runId of [...runIds].reverse()) {
       if (wanted.size === 0) break;
       for (const result of (await this.#results(runId)).reverse()) {
-        const text = squeezed(result.text);
+        const texts = readings(result.text);
         for (const quote of wanted) {
-          if (!text.includes(quote)) continue;
+          if (!texts.some((text) => text.includes(quote))) continue;
           wanted.delete(quote);
           const inRun = cited.get(runId) ?? new Map();
           const found = inRun.get(result.toolCallId) ?? { result, quotes: [] };
@@ -319,7 +337,7 @@ export class ProductionTrialChecks {
         }
       }
     }
-    if (wanted.size > 0) throw new TrialCheckError("ACCEPTANCE_QUOTE_NOT_FOUND");
+    if (wanted.size > 0) throw new TrialCheckError("ACCEPTANCE_QUOTE_NOT_FOUND", [...wanted]);
     return new Map(
       [...cited].map(([runId, results]) => [
         runId,

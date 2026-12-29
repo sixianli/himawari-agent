@@ -106,6 +106,26 @@ describe("execution live feed", () => {
     expect(feed.toolProgressOf("run-2")).toBeNull();
   });
 
+  it("[ADR-0426] keeps what a run is thinking about until it is taken back, and tells watchers each time it changes", () => {
+    const { feed, events } = recorded();
+    const say = (words: string | null, runId = "run-1") =>
+      feed.thought({ threadId: "thread-1", runId, words });
+    say("在比较三条路线");
+    say("在比较三条路线");
+    const first = feed.revisionOf("run-1");
+    expect(feed.thoughtOf("run-1")).toBe("在比较三条路线");
+    say("在算换乘时间");
+    expect(feed.revisionOf("run-1")).toBeGreaterThan(first ?? Number.POSITIVE_INFINITY);
+    say(null);
+    say(null);
+    expect(feed.thoughtOf("run-1")).toBeNull();
+    expect(feed.revisionOf("run-1")).toBeNull();
+    expect(events).toEqual(Array(3).fill({ kind: "changed", runId: "run-1" }));
+    say("在想", "run-2");
+    feed.finished("run-2");
+    expect(feed.thoughtOf("run-2")).toBeNull();
+  });
+
   it("pushes only the new text of a file being written, keeps the latest for late watchers, and never stores it as progress", () => {
     const { feed, events } = recorded();
     const call = { id: "call-1", name: "write", arguments: { path: "brief.html" } };

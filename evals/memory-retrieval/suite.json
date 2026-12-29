@@ -41,6 +41,7 @@
   },
   "judges": [
     "evals/memory-retrieval/baseline.json",
+    "evals/memory-retrieval/recorded-picks.json",
     "test/integration/memory-retrieval-eval/gate.ts",
     "scripts/memory-retrieval-eval/score.mjs"
   ]

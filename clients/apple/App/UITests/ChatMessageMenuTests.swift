@@ -4,9 +4,6 @@ import XCTest
 @MainActor
 final class ChatMessageMenuTests: XCTestCase {
     private let module = "HimawariChat"
-    private let fruitQuestion = "这周买哪些水果"
-    private let fruitAnswer = "苹果、葡萄和橘子"
-    private let otherRounds = ["8:50 出门", "明天不下雨"]
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -105,6 +102,218 @@ final class ChatMessageMenuTests: XCTestCase {
             XCTAssertEqual((field.value as? String) ?? "", word, "long-pressing \(word) and choosing select text selected something else")
             app.terminate()
         }
+    }
+
+    func testDoubleTappingAWordSelectsItAndAskingAboutItQuotesOnlyThatWord() {
+        let app = DemoApp.launch("next-17-chat-fruits")
+        let line = answerLine(endingWith: "菠萝", in: app)
+        line.tap()
+        let inPlace = app.textViews["chat.selectInPlace"].firstMatch
+        XCTAssertFalse(inPlace.waitForExistence(timeout: 1.5), "a single tap started selecting")
+        let tapped = line.frame
+        line.doubleTap()
+        XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "double-tapping a word did not start selecting")
+        let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["拷贝", "复制", "Copy"])).firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "double-tapping a word did not show the edit menu")
+        XCTAssertFalse(copy.frame.intersects(tapped), "the edit menu covers the selected word: menu \(copy.frame), word \(tapped)")
+        attachScreenshot("double-tapped-word", app: app)
+        ask(in: app)
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !inPlace.exists }, "asking about the words did not end selecting")
+        let quote = replyBar(in: app)
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "asking about the words did not show them above the input")
+        attachScreenshot("quoted-word", app: app)
+        XCTAssertTrue(quote.label.contains("菠萝"), "the quote above the input is not the word that was selected: \(quote.label)")
+        XCTAssertFalse(quote.label.contains("苹果") || quote.label.contains("水果"), "the quote above the input holds more than the selected word: \(quote.label)")
+        app.terminate()
+    }
+
+    func testTheWordsStayWhereTheyAreWhenSelectingStarts() throws {
+        for (scene, tapped, watched, awayFromTheSelection) in [("next-17-chat-fruits", "这周的水果：", "桃子", false), ("04-chat", "帮我看下几点出门合适", "帮我看下几点出门合适", true)] {
+            let app = DemoApp.launch(scene)
+            let line = answerLine(endingWith: tapped, in: app)
+            let whole = answerLine(endingWith: watched, in: app).frame
+            let area = awayFromTheSelection ? CGRect(x: whole.midX, y: whole.minY, width: whole.width / 2, height: whole.height / 2) : whole
+            let before = try inkRows(in: area, of: app)
+            let spot = line.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2))
+            let pressed = spot.screenPoint
+            spot.doubleTap()
+            XCTAssertTrue(app.textViews["chat.selectInPlace"].firstMatch.waitForExistence(timeout: 5), "double-tapping \(tapped) did not start selecting")
+            Thread.sleep(forTimeInterval: 0.6)
+            let after = try inkRows(in: area, of: app)
+            attachScreenshot("selecting-\(scene)", app: app)
+            let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["拷贝", "复制", "Copy"])).firstMatch
+            XCTAssertTrue(copy.waitForExistence(timeout: 5), "selecting near the top of the chat did not show the edit menu")
+            XCTAssertFalse(copy.frame.minY < pressed.y && pressed.y < copy.frame.maxY, "the edit menu covers the selected word in \(scene): menu \(copy.frame), word at \(pressed)")
+            XCTAssertGreaterThan(before.count, 5, "no words were found where \(watched) is")
+            XCTAssertEqual(Double(before.last ?? 0), Double(after.last ?? 0), accuracy: 1, "\(watched) moved up or down in \(scene) when selecting started: \(before) then \(after)")
+            app.terminate()
+        }
+    }
+
+    private func inkRows(in area: CGRect, of app: XCUIApplication) throws -> [Int] {
+        let window = app.windows.firstMatch
+        let image = try XCTUnwrap(window.screenshot().image.cgImage, "could not take a screenshot of the chat")
+        let onePoint: CGFloat = 1
+        return (0..<Int(area.height)).filter { row in
+            PixelSample.count(in: CGRect(x: area.minX, y: area.minY + CGFloat(row), width: area.width, height: onePoint), of: image, in: window.frame) { $0.red < 90 && $0.green < 90 && $0.blue < 90 } > 0
+        }
+    }
+
+    func testDoubleTappingYourOwnMessageSelectsAWordAndATripleTapSelectsTheParagraph() {
+        let app = DemoApp.launch("04-chat")
+        let own = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "帮我看下几点出门")).firstMatch
+        XCTAssertTrue(own.waitForExistence(timeout: 10), "your own message is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { own.isHittable }, "your own message cannot be touched")
+        let whole = own.label
+        own.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.25)).doubleTap()
+        let inPlace = app.textViews["chat.selectInPlace"].firstMatch
+        XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "double-tapping your own message did not start selecting")
+        ask(in: app)
+        let word = replyBar(in: app, to: "chat.reply.toOwner")
+        XCTAssertTrue(word.waitForExistence(timeout: 5), "asking about a word of your own message did not show it above the input")
+        XCTAssertFalse(word.label.contains(whole), "double-tapping your own message quoted all of it instead of a word: \(word.label)")
+        app.terminate()
+
+        let fruits = DemoApp.launch("next-17-chat-fruits")
+        let title = answerLine(endingWith: "这周的水果：", in: fruits)
+        title.tap(withNumberOfTaps: 3, numberOfTouches: 1)
+        XCTAssertTrue(fruits.textViews["chat.selectInPlace"].firstMatch.waitForExistence(timeout: 5), "tapping three times did not start selecting")
+        Thread.sleep(forTimeInterval: 0.6)
+        attachScreenshot("triple-tapped-paragraph", app: fruits)
+        ask(in: fruits)
+        let paragraph = replyBar(in: fruits)
+        XCTAssertTrue(paragraph.waitForExistence(timeout: 5), "asking about a paragraph did not show it above the input")
+        XCTAssertTrue(paragraph.label.contains("这周的水果"), "tapping three times did not select the whole paragraph: \(paragraph.label)")
+        XCTAssertFalse(paragraph.label.contains("苹果"), "tapping three times selected more than one paragraph: \(paragraph.label)")
+        fruits.terminate()
+    }
+
+    func testPullingAMessageToTheRightRepliesToItOnlyOnceItIsPulledFarEnough() {
+        let app = DemoApp.launch("04-chat")
+        let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch
+        let own = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "帮我看下几点出门")).firstMatch
+        let quote = replyBar(in: app)
+        pullRight(answer, "the answer", by: 40, in: app)
+        XCTAssertFalse(quote.waitForExistence(timeout: 1.5), "pulling an answer 40 points already replied to it")
+        pullRight(answer, "the answer", by: -140, in: app)
+        XCTAssertFalse(quote.waitForExistence(timeout: 1.5), "pulling an answer to the left replied to it")
+        let resting = answer.frame
+        pullRight(answer, "the answer", by: 140, in: app)
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "pulling an answer to the right did not reply to it")
+        attachScreenshot("pulled-to-reply", app: app)
+        XCTAssertTrue(quote.label.contains("会面定在"), "the reply is not to the answer that was pulled: \(quote.label)")
+        app.buttons[SourceText.zh(module, "chat.reply.cancel")].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !quote.exists }, "cancelling the reply did not take the quote away")
+        XCTAssertEqual(answer.frame.minX, resting.minX, accuracy: 1, "the answer did not go back to its place after the pull")
+        pullRight(own, "your own message", by: 90, in: app)
+        XCTAssertTrue(replyBar(in: app, to: "chat.reply.toOwner").waitForExistence(timeout: 5), "pulling your own message to the right did not reply to it")
+        app.terminate()
+
+        let table = DemoApp.launch("next-2-chat-table")
+        let code = table.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "lsof")).firstMatch
+        pullRight(code, "the code block", by: 140, in: table)
+        XCTAssertFalse(replyBar(in: table).waitForExistence(timeout: 1.5), "pulling a code block sideways replied to the message")
+        table.terminate()
+    }
+
+    func testWordsSelectedWhileTheAnswerIsStillBeingWrittenStaySelectedUntilItIsDone() {
+        let app = DemoApp.launch("next-17-chat-live-slow")
+        let field = app.descendants(matching: .any)["chat.input"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the chat has no input")
+        field.tap()
+        field.typeText("帮我排一下")
+        let send = app.buttons["chat.send"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "typing did not bring up the send button")
+        send.tap()
+        let below = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第6步")).firstMatch
+        XCTAssertTrue(below.waitForExistence(timeout: 20), "the answer did not get to its sixth line")
+        let middle = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第4步")).firstMatch
+        XCTAssertTrue(middle.isHittable, "the fourth line is not on screen: \(middle.frame)")
+        let inPlace = app.textViews["chat.selectInPlace"].firstMatch
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard is already down, so this does not check a double tap with the keyboard up")
+        middle.doubleTap()
+        XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "double-tapping an answer that is still being written did not start selecting")
+        attachScreenshot("double-tapped-while-written", app: app)
+        let begun = (inPlace.value as? String) ?? ""
+        XCTAssertTrue(begun.contains("第1步"), "the double tap landed on another message: \(begun.suffix(40))")
+        XCTAssertFalse(begun.contains("第24步"), "the answer was already finished when the words were selected, so this checks nothing: \(begun.suffix(40))")
+        var last = begun
+        var kept = true
+        _ = DemoApp.waitUntil(timeout: 60) {
+            kept = inPlace.exists
+            if kept { last = (inPlace.value as? String) ?? last }
+            return !kept || last.contains("第24步")
+        }
+        XCTAssertTrue(kept, "selecting ended while the answer was being written, after \(last.suffix(40))")
+        XCTAssertTrue(last.contains("第24步"), "the selected answer stopped growing at \(last.suffix(40))")
+        Thread.sleep(forTimeInterval: 1)
+        attachScreenshot("selected-through-the-end", app: app)
+        XCTAssertTrue(inPlace.exists, "the selection was lost when the answer was done")
+        app.terminate()
+    }
+
+    func testTappingAQuoteOfAFewWordsGoesToThoseWordsInALongAnswer() {
+        let app = DemoApp.launch("next-17-chat-quoted-words")
+        let question = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "这一站有电梯吗")).firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 10), "the question about the words is not on screen")
+        let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第6站")).matching(NSPredicate(format: "label CONTAINS %@", "先确认")).firstMatch
+        XCTAssertFalse(line.exists && line.isHittable, "the quoted words are already on screen, so this checks nothing")
+        let quote = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "第6站")).firstMatch
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "the question does not show the words it is about")
+        XCTAssertFalse(quote.label.contains("第7站"), "the question shows more than the quoted words: \(quote.label)")
+        quote.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.exists && line.isHittable }, "tapping the quote did not bring the quoted words on screen")
+        attachScreenshot("jumped-to-the-words", app: app)
+        app.terminate()
+    }
+
+    func testTappingAMessageOnceStillPutsTheKeyboardAwayAndTappingThreeTimesWithItUpPicksTheParagraph() {
+        let app = DemoApp.launch("next-17-chat-fruits")
+        let field = app.descendants(matching: .any)["chat.input"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the chat has no input")
+        field.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "tapping the input did not bring up the keyboard")
+        let line = answerLine(endingWith: "菠萝", in: app)
+        line.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !keyboard.exists }, "tapping a message once no longer puts the keyboard away")
+        field.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "the keyboard did not come back")
+        answerLine(endingWith: "菠萝", in: app).tap(withNumberOfTaps: 3, numberOfTouches: 1)
+        XCTAssertTrue(app.textViews["chat.selectInPlace"].firstMatch.waitForExistence(timeout: 5), "tapping three times with the keyboard up did not start selecting")
+        Thread.sleep(forTimeInterval: 1)
+        attachScreenshot("triple-tapped-with-keyboard", app: app)
+        ask(in: app)
+        let quote = replyBar(in: app)
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "asking about the paragraph did not show it above the input")
+        XCTAssertTrue(quote.label.contains("菠萝"), "the taps landed on another line: \(quote.label)")
+        XCTAssertFalse(quote.label.contains("芒果") || quote.label.contains("柠檬"), "tapping three times selected more than one line: \(quote.label)")
+        app.terminate()
+    }
+
+    private func answerLine(endingWith words: String, in app: XCUIApplication) -> XCUIElement {
+        let line = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", words)).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the line \(words) is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.isHittable }, "the line \(words) cannot be touched")
+        return line
+    }
+
+    private func ask(in app: XCUIApplication) {
+        let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", SourceText.zh(module, "chat.menu.quote"))).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "the edit menu does not offer to ask about the words")
+        item.tap()
+    }
+
+    private func replyBar(in app: XCUIApplication, to key: String = "chat.reply.toAgent") -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh(module, key))).firstMatch
+    }
+
+    private func pullRight(_ target: XCUIElement, _ name: String, by distance: CGFloat, in app: XCUIApplication) {
+        XCTAssertTrue(target.waitForExistence(timeout: 10), "\(name) is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { target.isHittable }, "\(name) cannot be touched: \(target.frame) in \(app.frame)")
+        let from = target.coordinate(withNormalizedOffset: CGVector(dx: distance < 0 ? 0.7 : 0.2, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: distance, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        Thread.sleep(forTimeInterval: 0.6)
     }
 
     func testOneOrdinaryLongPressOpensTheMenuOfALongAnswerAsReliablyAsOfAShortOne() {
@@ -350,117 +559,6 @@ final class ChatMessageMenuTests: XCTestCase {
         attachScreenshot("long-answer-lifted-whole", app: app)
     }
 
-    func testAskingToDeleteOpensTheSameSheetAndOnlyTheOwnersTapDeletes() {
-        let app = DemoApp.launch("next-21-chat-delete-offered")
-        let offer = app.buttons["看看会删掉什么"].firstMatch
-        XCTAssertTrue(offer.waitForExistence(timeout: 10), "the answer has no button to the deletion sheet")
-        let deleted = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "这周买哪些水果")).firstMatch
-        XCTAssertTrue(deleted.exists, "the round was gone before the owner deleted it")
-        attachScreenshot("chat-deletion-offered", app: app)
-        offer.tap()
-        let title = app.staticTexts["删除这一轮聊天"].firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 5), "the button does not open the deletion sheet")
-        app.buttons["取消"].firstMatch.tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !title.exists }, "cancelling leaves the sheet open")
-        XCTAssertTrue(deleted.exists, "cancelling deleted the round")
-        XCTAssertTrue(offer.isEnabled, "the button cannot be tapped again after cancelling")
-        offer.tap()
-        XCTAssertTrue(title.waitForExistence(timeout: 5), "the button opens the sheet only once")
-        app.buttons["chat.deletion.confirm"].firstMatch.tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !deleted.exists }, "the round is still shown after it was deleted")
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !offer.exists }, "the button still offers what is already deleted")
-        XCTAssertTrue(app.buttons["chat.deleted.putBack"].firstMatch.waitForExistence(timeout: 5), "the deleted round cannot be put back from the chat")
-        attachScreenshot("chat-deletion-offered-deleted", app: app)
-    }
-
-    func testDeletingARoundTakesBothMessagesAwayAndPuttingItBackBringsThemBack() {
-        let app = DemoApp.launch("next-21-chat-delete-rounds")
-        openDeletionSheet(app)
-        XCTAssertTrue(app.staticTexts["删除这一轮聊天"].firstMatch.waitForExistence(timeout: 5), "the sheet does not say how much is deleted")
-        for choice in ["一起忘掉 2 条记忆", "一起删 1 个文件"] {
-            let toggle = app.switches[choice].firstMatch
-            XCTAssertTrue(toggle.waitForExistence(timeout: 5), "\(choice) is not offered")
-            XCTAssertEqual(toggle.value as? String, "1", "\(choice) does not start on")
-        }
-        let footer = app.staticTexts["chat.deletion.footer"].firstMatch
-        XCTAssertTrue(footer.label.contains("7 天内可以从回收站放回"), "the sheet does not say it can be put back, it reads \(footer.label)")
-        XCTAssertTrue(footer.label.contains("提醒会留着"), "the sheet does not say the reminder stays, it reads \(footer.label)")
-        let confirm = app.buttons["chat.deletion.confirm"].firstMatch
-        XCTAssertLessThanOrEqual(footer.frame.maxY, confirm.frame.minY, "the buttons cover the line that says what stays, line \(footer.frame), button \(confirm.frame)")
-        attachScreenshot("chat-deletion-sheet", app: app)
-        let memory = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "不喜欢太早的新干线")).firstMatch
-        XCTAssertFalse(memory.exists, "the memories are listed before anyone asked to see them")
-        app.buttons.matching(identifier: "chat.deletion.lines").firstMatch.tap()
-        XCTAssertTrue(memory.waitForExistence(timeout: 5), "tapping the line does not show which memories are forgotten")
-        XCTAssertEqual(app.switches["一起忘掉 2 条记忆"].firstMatch.value as? String, "1", "looking at the memories turned the switch off")
-        let mention = app.buttons["chat.deletion.mention"].firstMatch
-        XCTAssertTrue(mention.waitForExistence(timeout: 5), "the later mention is not listed")
-        XCTAssertTrue(mention.label.contains("后面还有 1 处说到同一件事") && mention.label.contains("大阪那趟改成周六去了"), "the later mention does not say what it is, it reads \(mention.label)")
-        XCTAssertFalse(mention.isSelected, "the later mention is ticked before anyone chose it")
-        mention.tap()
-        XCTAssertTrue(app.staticTexts["删除这 2 轮聊天"].firstMatch.waitForExistence(timeout: 5), "ticking the later mention did not add its round")
-        XCTAssertTrue(mention.isSelected, "the ticked mention does not read as ticked")
-        XCTAssertLessThanOrEqual(footer.frame.maxY, confirm.frame.minY, "opening the memories pushes the line under the buttons, line \(footer.frame), button \(confirm.frame)")
-        attachScreenshot("chat-deletion-mention-ticked", app: app)
-        mention.tap()
-        XCTAssertTrue(app.staticTexts["删除这一轮聊天"].firstMatch.waitForExistence(timeout: 5), "unticking the later mention still deletes its round")
-        app.buttons["chat.deletion.confirm"].firstMatch.tap()
-        let putBack = app.buttons["chat.deleted.putBack"].firstMatch
-        XCTAssertTrue(putBack.waitForExistence(timeout: 5), "deleting left no way to put it back")
-        XCTAssertTrue(text("删掉了 1 轮", in: app).exists, "the chat does not say what was deleted")
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !self.text(self.fruitQuestion, in: app).exists && !self.text(self.fruitAnswer, in: app).exists }, "part of the deleted round is still on screen")
-        for other in otherRounds { XCTAssertTrue(text(other, in: app).exists, "\(other) went away with a round it is not part of") }
-        attachScreenshot("chat-deleted-line", app: app)
-        putBack.tap()
-        XCTAssertTrue(text(fruitQuestion, in: app).waitForExistence(timeout: 5), "putting back did not bring the question back")
-        XCTAssertTrue(text(fruitAnswer, in: app).exists, "putting back did not bring the answer back")
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !putBack.exists }, "the deleted line stayed after putting back")
-    }
-
-    func testPickingMoreRoundsCountsWholeRoundsAndCancellingDeletesNothing() {
-        let app = DemoApp.launch("next-21-chat-pick-rounds")
-        let count = app.staticTexts["chat.pick.count"].firstMatch
-        XCTAssertTrue(count.waitForExistence(timeout: 10), "picking rounds has no count")
-        XCTAssertEqual(count.label, picked(1))
-        let rows = app.buttons.matching(identifier: "chat.round.pick")
-        XCTAssertEqual(rows.count, 3, "each round should have exactly one circle")
-        rows.element(boundBy: 2).tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { count.label == self.picked(2) }, "tapping a question did not pick its round, it reads \(count.label)")
-        attachScreenshot("chat-pick-rounds", app: app)
-        app.buttons.matching(identifier: "chat.round.part").element(boundBy: 2).tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { count.label == self.picked(1) }, "tapping the answer did not unpick the same round, it reads \(count.label)")
-        rows.element(boundBy: 2).tap()
-        let delete = app.buttons["chat.pick.delete"].firstMatch
-        delete.tap()
-        XCTAssertTrue(app.staticTexts["删除这 2 轮聊天"].firstMatch.waitForExistence(timeout: 5), "the sheet does not say two rounds")
-        XCTAssertFalse(app.buttons["多选几轮"].exists, "the sheet offers to pick more while already picking")
-        app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "取消", "chat.pick.cancel")).firstMatch.tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { delete.isHittable }, "cancelling the sheet did not go back to picking")
-        rows.element(boundBy: 1).tap()
-        rows.element(boundBy: 2).tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !delete.isEnabled }, "nothing is picked but it can still be deleted")
-        app.buttons["chat.pick.cancel"].firstMatch.tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !count.exists }, "cancelling did not end picking")
-        for line in otherRounds + [fruitQuestion, fruitAnswer] { XCTAssertTrue(text(line, in: app).exists, "\(line) is gone although nothing was deleted") }
-        XCTAssertFalse(app.buttons["chat.deleted.putBack"].exists, "the chat says something was deleted")
-        openDeletionSheet(app)
-        app.buttons["多选几轮"].firstMatch.tap()
-        XCTAssertTrue(count.waitForExistence(timeout: 5), "choosing more from the sheet did not start picking")
-        XCTAssertEqual(count.label, picked(1))
-    }
-
-    private func picked(_ count: Int) -> String {
-        SourceText.zh(module, "chat.pick.count").replacingOccurrences(of: "%d", with: "\(count)")
-    }
-
-    private func text(_ text: String, in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
-    }
-
-    private func openDeletionSheet(_ app: XCUIApplication) {
-        choose("chat.menu.delete", fromTheMenuOf: fruitAnswer, in: app)
-    }
-
     func testTheTimeOfAMessageStaysOffTheScreenUntilTheChatIsPulledAside() {
         let resting = DemoApp.launch("04-chat")
         XCTAssertEqual(markedPixels(besideTheMessagesOf: resting, from: 14, to: 0), 0, "part of a message's time shows at the edge of the screen before the chat is pulled aside")
@@ -468,6 +566,30 @@ final class ChatMessageMenuTests: XCTestCase {
         let pulled = DemoApp.launch("next-5-chat-sent-times")
         XCTAssertGreaterThan(markedPixels(besideTheMessagesOf: pulled, from: 78, to: 16), 0, "pulling the chat aside does not show when the messages were sent")
         XCTAssertEqual(markedPixels(besideTheMessagesOf: pulled, from: 14, to: 0), 0, "the time of a message is cut off by the edge of the screen")
+    }
+
+    func testPullingATableOrACodeBlockSidewaysLeavesTheMessagesWhereTheyAre() {
+        let app = DemoApp.launch("next-2-chat-table", arguments: ["-himawari.chat.pulled", "1"])
+        let farthest = app.descendants(matching: .any)["chat.transcript.pulled"].firstMatch
+        let table = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "身为日本人的我自己也")).firstMatch
+        let code = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "lsof")).firstMatch
+        let words = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "所以整句的主张是")).firstMatch
+        XCTAssertTrue(farthest.waitForExistence(timeout: 15), "the chat does not report how far it was pulled aside")
+        attachScreenshot("table", app: app)
+        pull(table, "the table", in: app)
+        XCTAssertEqual(farthest.value as? String, "0", "pulling the table sideways moved the messages")
+        pull(code, "the code block", in: app)
+        XCTAssertEqual(farthest.value as? String, "0", "pulling the code block sideways moved the messages")
+        pull(words, "the words", in: app)
+        XCTAssertGreaterThan(Int(farthest.value as? String ?? "") ?? 0, 20, "pulling the words sideways no longer shows when the messages were sent")
+    }
+
+    private func pull(_ target: XCUIElement, _ name: String, in app: XCUIApplication) {
+        XCTAssertTrue(target.waitForExistence(timeout: 10), "\(name) is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { target.isHittable }, "\(name) cannot be touched: \(target.frame) in \(app.frame)")
+        let from = target.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -160, dy: 0)))
+        Thread.sleep(forTimeInterval: 0.6)
     }
 
     private func markedPixels(besideTheMessagesOf app: XCUIApplication, from far: CGFloat, to near: CGFloat) -> Int {
@@ -492,6 +614,21 @@ final class ChatMessageMenuTests: XCTestCase {
         let item = app.buttons[SourceText.zh(module, key)].firstMatch
         XCTAssertTrue(DemoApp.longPress(answer, for: 1.5, until: item), "long-pressing the answer did not offer \(SourceText.zh(module, key))")
         item.tap()
+    }
+
+    private func text(_ words: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    func testJSONInAnAnswerIsLaidOutAndOpensInTheSameTwoLooks() throws {
+        let app = DemoApp.launch("next-5-chat-json")
+        let open = app.buttons.matching(identifier: "chat.openCode")
+        XCTAssertTrue(open.firstMatch.waitForExistence(timeout: 10), "the JSON in the answer cannot be opened")
+        XCTAssertEqual(open.count, 1, "a code block that is not JSON offers the JSON page")
+        XCTAssertTrue(text("  \"city\": \"大阪\"", in: app).exists, "the JSON is still on one line")
+        open.firstMatch.tap()
+        XCTAssertTrue(app.buttons["看得懂的"].firstMatch.waitForExistence(timeout: 5), "the JSON page did not open")
+        XCTAssertTrue(app.buttons["原始数据"].firstMatch.exists, "the JSON page has no raw data")
     }
 }
 

@@ -1,4 +1,10 @@
-import type { WebSearchCandidate } from "./web.js";
+export interface WebSearchCandidate {
+  readonly url: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly resultRank: number;
+  readonly openedResourceId: string | null;
+}
 
 export const WEB_PROVIDER_IDS = ["exa-public", "deepseek"] as const;
 export type WebProviderId = (typeof WEB_PROVIDER_IDS)[number];

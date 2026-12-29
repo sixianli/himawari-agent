@@ -1,0 +1,355 @@
+{
+  "case": "c01",
+  "recordedBy": "GitHub Actions run 51038178930, 2026-12-22",
+  "said": [
+    {
+      "from": 1.02,
+      "to": 3.0,
+      "text": "你好呀，今天过得怎么样？",
+      "phone": "你好呀，今天过得怎么样？"
+    },
+    {
+      "from": 7.66,
+      "to": 9.26,
+      "text": "我刚下班，有点累。",
+      "phone": "我刚下班，有点累。"
+    },
+    {
+      "from": 13.5,
+      "to": 15.78,
+      "text": "嗯，那你陪我随便聊两句吧。",
+      "phone": "嗯，那你陪我随便聊两句吧。"
+    }
+  ],
+  "sound": [[4.42, 5.66], [6.0, 6.38], [10.76, 12.26], [17.16, 18.46]],
+  "seconds": 21.281,
+  "judgeCaughtMissedTask": false,
+  "events": [
+    {
+      "t": 1.541,
+      "type": "user.text",
+      "delta": "你",
+      "final": false
+    },
+    {
+      "t": 1.702,
+      "type": "user.text",
+      "delta": "好",
+      "final": false
+    },
+    {
+      "t": 2.022,
+      "type": "user.text",
+      "delta": "呀",
+      "final": false
+    },
+    {
+      "t": 2.182,
+      "type": "user.text",
+      "delta": ",",
+      "final": false
+    },
+    {
+      "t": 2.341,
+      "type": "user.text",
+      "delta": " 今",
+      "final": false
+    },
+    {
+      "t": 2.341,
+      "type": "user.text",
+      "delta": "天",
+      "final": false
+    },
+    {
+      "t": 2.661,
+      "type": "user.text",
+      "delta": "过",
+      "final": false
+    },
+    {
+      "t": 2.821,
+      "type": "user.text",
+      "delta": "得",
+      "final": false
+    },
+    {
+      "t": 2.982,
+      "type": "user.text",
+      "delta": "怎",
+      "final": false
+    },
+    {
+      "t": 3.141,
+      "type": "user.text",
+      "delta": "么",
+      "final": false
+    },
+    {
+      "t": 3.301,
+      "type": "user.text",
+      "delta": "样",
+      "final": false
+    },
+    {
+      "t": 3.99,
+      "type": "reply.started"
+    },
+    {
+      "t": 3.99,
+      "type": "reply.text",
+      "delta": "挺好的"
+    },
+    {
+      "t": 4.027,
+      "type": "reply.text",
+      "delta": "，"
+    },
+    {
+      "t": 4.072,
+      "type": "reply.text",
+      "delta": "谢谢"
+    },
+    {
+      "t": 4.108,
+      "type": "user.text",
+      "delta": "",
+      "final": true,
+      "text": "你好呀, 今天过得怎么样"
+    },
+    {
+      "t": 4.145,
+      "type": "reply.text",
+      "delta": "。"
+    },
+    {
+      "t": 4.187,
+      "type": "reply.text",
+      "delta": "你呢"
+    },
+    {
+      "t": 4.307,
+      "type": "reply.text",
+      "delta": "？"
+    },
+    {
+      "t": 6.245,
+      "type": "reply.done",
+      "reason": "eos",
+      "text": "挺好的，谢谢。你呢？"
+    },
+    {
+      "t": 8.101,
+      "type": "user.text",
+      "delta": "我",
+      "final": false
+    },
+    {
+      "t": 8.42,
+      "type": "user.text",
+      "delta": "刚",
+      "final": false
+    },
+    {
+      "t": 8.581,
+      "type": "user.text",
+      "delta": "下",
+      "final": false
+    },
+    {
+      "t": 8.741,
+      "type": "user.text",
+      "delta": "班",
+      "final": false
+    },
+    {
+      "t": 9.06,
+      "type": "user.text",
+      "delta": "有",
+      "final": false
+    },
+    {
+      "t": 9.22,
+      "type": "user.text",
+      "delta": "点",
+      "final": false
+    },
+    {
+      "t": 9.541,
+      "type": "user.text",
+      "delta": "累",
+      "final": false
+    },
+    {
+      "t": 10.342,
+      "type": "reply.started"
+    },
+    {
+      "t": 10.342,
+      "type": "reply.text",
+      "delta": "辛苦了"
+    },
+    {
+      "t": 10.361,
+      "type": "user.text",
+      "delta": "",
+      "final": true,
+      "text": "我刚下班有点累"
+    },
+    {
+      "t": 10.392,
+      "type": "reply.text",
+      "delta": "，"
+    },
+    {
+      "t": 10.428,
+      "type": "reply.text",
+      "delta": "先"
+    },
+    {
+      "t": 10.473,
+      "type": "reply.text",
+      "delta": "歇"
+    },
+    {
+      "t": 10.539,
+      "type": "reply.text",
+      "delta": "会儿"
+    },
+    {
+      "t": 10.579,
+      "type": "reply.text",
+      "delta": "吧"
+    },
+    {
+      "t": 10.707,
+      "type": "reply.text",
+      "delta": "。"
+    },
+    {
+      "t": 12.165,
+      "type": "reply.done",
+      "reason": "eos",
+      "text": "辛苦了，先歇会儿吧。"
+    },
+    {
+      "t": 14.181,
+      "type": "user.text",
+      "delta": "伦",
+      "final": false
+    },
+    {
+      "t": 14.341,
+      "type": "user.text",
+      "delta": "娜",
+      "final": false
+    },
+    {
+      "t": 14.5,
+      "type": "user.text",
+      "delta": "尼",
+      "final": false
+    },
+    {
+      "t": 14.66,
+      "type": "user.text",
+      "delta": "陪",
+      "final": false
+    },
+    {
+      "t": 14.819,
+      "type": "user.text",
+      "delta": "我",
+      "final": false
+    },
+    {
+      "t": 14.98,
+      "type": "user.text",
+      "delta": "随",
+      "final": false
+    },
+    {
+      "t": 15.14,
+      "type": "user.text",
+      "delta": "便",
+      "final": false
+    },
+    {
+      "t": 15.46,
+      "type": "user.text",
+      "delta": "聊",
+      "final": false
+    },
+    {
+      "t": 15.621,
+      "type": "user.text",
+      "delta": "两",
+      "final": false
+    },
+    {
+      "t": 15.941,
+      "type": "user.text",
+      "delta": "句",
+      "final": false
+    },
+    {
+      "t": 16.1,
+      "type": "user.text",
+      "delta": "吧",
+      "final": false
+    },
+    {
+      "t": 16.788,
+      "type": "reply.started"
+    },
+    {
+      "t": 16.789,
+      "type": "reply.text",
+      "delta": "行"
+    },
+    {
+      "t": 16.82,
+      "type": "reply.text",
+      "delta": "啊"
+    },
+    {
+      "t": 16.853,
+      "type": "reply.text",
+      "delta": "，"
+    },
+    {
+      "t": 16.904,
+      "type": "user.text",
+      "delta": "",
+      "final": true,
+      "text": "伦娜尼陪我随便聊两句吧"
+    },
+    {
+      "t": 16.937,
+      "type": "reply.text",
+      "delta": "你说"
+    },
+    {
+      "t": 16.973,
+      "type": "reply.text",
+      "delta": "。"
+    },
+    {
+      "t": 18.331,
+      "type": "tool_call",
+      "text": "<tool_call><function=delegate><parameter=text>那，你陪我随便聊两句吧。</parameter><parameter=kind>task</parameter></function></tool_call>",
+      "name": "delegate",
+      "arguments": {
+        "text": "那，你陪我随便聊两句吧。",
+        "kind": "task"
+      },
+      "delegate_mode": "steer"
+    },
+    {
+      "t": 19.03,
+      "type": "reply.done",
+      "reason": "eos",
+      "text": "行啊，你说。"
+    }
+  ]
+}

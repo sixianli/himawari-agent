@@ -4,6 +4,7 @@
   "windowHours": 72,
   "minimumRounds": 15,
   "conversationWindowHours": 30,
+  "wordsHeardMs": 5000,
   "groups": [
     {
       "name": "用户发的消息",
@@ -21,6 +22,11 @@
       "waitedForOthersMs": 68000
     }
   ],
+  "recallPick": {
+    "countRoundsFrom": "2026-12-29T08:30:00Z",
+    "medianMs": 850,
+    "p90Ms": 1000
+  },
   "firstWords": {
     "idPrefix": "run:",
     "exceptPrefixes": ["run:inbox:"],

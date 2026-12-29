@@ -62,6 +62,27 @@ const phone = {
   sessionId: "session-phone",
 };
 
+const CHANGE: ToolActionRow = {
+  tool: "change_demo",
+  capabilityRef: "owner.demo.change",
+  family: "builtin",
+  operation: "set",
+  targetType: "owner-demo",
+  actionKind: "CREATE_OR_UPDATE",
+  reversible: true,
+  sideEffect: "reversible",
+  undo: "none",
+  disclosure: "none",
+  ownerPresenceRequired: false,
+  standingRuleChange: false,
+  resultOrigin: "owner_data",
+  mayFollowExternalContent: true,
+  authorization: "owner_scope",
+  executor: "owner_scoped",
+  deduplication: "run_and_tool_call",
+  detail: ({ text }) => `改一件事: ${String(text)}`,
+};
+
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 const directories: string[] = [];
 const closers: (() => Promise<void>)[] = [];
@@ -119,7 +140,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     clock: { now },
   });
   const lease = () => ({ leaseId: LEASE_ID, fencingToken: 1 });
-  const registry = productionToolActionRegistry(extraRows);
+  const registry = productionToolActionRegistry([CHANGE, ...extraRows]);
   let mainId: string | undefined;
   const chats = new ProductionChatDays({
     configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
@@ -139,7 +160,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
         {
           name: "tools",
           read: async () => [
-            { key: "tool:rule_create", label: "工具 rule_create", definition: "v1" },
+            { key: `tool:${CHANGE.tool}`, label: `工具 ${CHANGE.tool}`, definition: "v1" },
           ],
         },
       ],
@@ -185,7 +206,6 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     state: repository,
     authority: lease,
     source: repository.runExecutionSource(OWNER_ID, AGENT_ID),
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     clock: { now },
     ids: { next: (scope: string) => `${scope}:options:${++sequence}` },
@@ -273,13 +293,17 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     listed: unknown,
     call = "call-1",
     proposal?: unknown,
+    decline?: unknown,
   ) =>
     options.offer({
       runId,
       toolCallId: call,
       capabilityRef: "owner.options.offer",
-      capabilityHandleRef: null,
-      arguments: { options: listed, ...(proposal === undefined ? {} : { proposal }) } as never,
+      arguments: {
+        options: listed,
+        ...(proposal === undefined ? {} : { proposal }),
+        ...(decline === undefined ? {} : { decline }),
+      } as never,
       dataClassification: "private",
       context: { threadId: main } as never,
     }) as Promise<{
@@ -296,7 +320,6 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
       runId,
       toolCallId: call,
       capabilityRef: "owner.options.record-proposal-outcome",
-      capabilityHandleRef: null,
       arguments: args as never,
       dataClassification: "private",
       context: { threadId: main } as never,
@@ -318,7 +341,6 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
       runId,
       toolCallId: "call-deletion",
       capabilityRef: "owner.chat.deletion.offer",
-      capabilityHandleRef: null,
       arguments: args as never,
       dataClassification: "private",
       ...(threadId ? { context: { threadId } as never } : {}),
@@ -368,29 +390,27 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     if (!message) throw new Error("answer missing");
     return message as { messageId: string; options: { items: Record<string, unknown>[] } | null };
   };
-  const rule = registry.forTool("rule_create");
-  if (!rule) throw new Error("rule_create row missing");
-  const authorize = (runId: string, text: string, call = "call-rule") =>
+  const change = registry.forTool(CHANGE.tool);
+  if (!change) throw new Error("change row missing");
+  const authorize = (runId: string, text: string, call = "call-change") =>
     ownerScope.authorize(
       {
         runId: createRunId(runId),
         toolCallId: call,
-        capabilityRef: rule.capabilityRef as string,
-        capabilityHandleRef: null,
+        capabilityRef: change.capabilityRef as string,
         arguments: { text },
         dataClassification: "private",
         context: { threadId: main } as never,
       },
-      rule,
+      change,
       async (_key, value) => value,
     );
-  const chose = (runId: string, args: Record<string, unknown>, tool = "rule_create") =>
+  const chose = (runId: string, args: Record<string, unknown>, tool = CHANGE.tool) =>
     options.ownerChose(
       {
         runId: createRunId(runId),
         toolCallId: "call-chose",
-        capabilityRef: rule.capabilityRef as string,
-        capabilityHandleRef: null,
+        capabilityRef: change.capabilityRef as string,
         arguments: args as never,
         dataClassification: "private",
         context: { threadId: main } as never,
@@ -406,12 +426,14 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
       runId,
       toolCallId: "call-owe",
       capabilityRef: "owner.owed.record",
-      capabilityHandleRef: null,
       arguments: {
-        what: "立一条规则",
-        missing: "立规则",
-        progress: "写好了规则的话",
+        what: "改一件事",
+        missing: "改这件事",
+        progress: "写好了要改成什么",
         owner_messages: [said],
+        closest: [`tool:${CHANGE.tool}`],
+        why_not: "当时还没有这样本事",
+        still_wanted: "用户还想改",
       },
     } as never);
     return (recorded.value as { recorded: string }).recorded;
@@ -433,7 +455,6 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
           runId,
           toolCallId: call,
           capabilityRef: "owner.mail.send",
-          capabilityHandleRef: null,
           arguments: {} as never,
           dataClassification: "private",
           context: { threadId: main } as never,
@@ -705,14 +726,14 @@ describe("options under her messages", () => {
     const offered = await f.offer(run, [
       {
         label: "好的",
-        action: { tool: "rule_create", arguments: { text: "工作日晚上十点后不推送" } },
+        action: { tool: CHANGE.tool, arguments: { text: "工作日晚上十点后不推送" } },
       },
     ]);
-    await f.answer(run, "要我立这条规则吗？");
+    await f.answer(run, "要我这么改吗？");
     const message = await f.agentMessage(run);
     expect(message.options?.items[0]).toMatchObject({
-      label: "立规则: 工作日晚上十点后不推送",
-      action: { tool: "rule_create" },
+      label: "改一件事: 工作日晚上十点后不推送",
+      action: { tool: CHANGE.tool },
       state: "open",
     });
     expect((await f.choose(message.messageId, offered.setId, "o1", "tap-1")).kind).toBe("result");
@@ -736,11 +757,11 @@ describe("options under her messages", () => {
     const offered = await f.offer(run, [
       {
         label: "好的",
-        action: { tool: "rule_create", arguments: { text: "工作日晚上十点后不推送" } },
+        action: { tool: CHANGE.tool, arguments: { text: "工作日晚上十点后不推送" } },
       },
       { label: "再想想" },
     ]);
-    await f.answer(run, "要我立这条规则吗？");
+    await f.answer(run, "要我这么改吗？");
     const message = await f.agentMessage(run);
     expect(message.options?.items.map((item) => item["ownerPresence"])).toEqual([
       false,
@@ -753,9 +774,8 @@ describe("options under her messages", () => {
   });
 
   it("[OPTIONS-FACE-1] shows a high-stakes action option as needing presence and refuses a tap that lacks it", async () => {
-    const rule = productionToolActionRegistry().forTool("rule_create") as ToolActionRow;
     const pay: ToolActionRow = {
-      ...rule,
+      ...CHANGE,
       tool: "pay_demo",
       capabilityRef: "owner.demo.pay",
       actionKind: "PURCHASE_OR_FUNDS",
@@ -778,7 +798,7 @@ describe("options under her messages", () => {
   });
 
   it("[OPTIONS-NO-FACE-2] asks for owner presence only when the action itself is high-stakes", () => {
-    const base = productionToolActionRegistry().forTool("rule_create") as ToolActionRow;
+    const base: ToolActionRow = CHANGE;
     expect(optionActionNeedsPresence(base)).toBe(false);
     expect(optionActionNeedsPresence({ ...base, actionKind: "PURCHASE_OR_FUNDS" })).toBe(true);
     expect(optionActionNeedsPresence({ ...base, actionKind: "CREDENTIAL_OR_ACCESS" })).toBe(true);
@@ -795,9 +815,9 @@ describe("options under her messages", () => {
 
   it("[OPTIONS-4] greys out an action once the owner typed something else, and refuses a late tap", async () => {
     const f = await fixture();
-    const run = await f.ownerSays("帮我立条规则");
+    const run = await f.ownerSays("帮我改一下");
     const offered = await f.offer(run, [
-      { label: "x", action: { tool: "rule_create", arguments: { text: "周末不推送" } } },
+      { label: "x", action: { tool: CHANGE.tool, arguments: { text: "周末不推送" } } },
       { label: "再想想" },
     ]);
     await f.answer(run, "这样可以吗？");
@@ -811,15 +831,15 @@ describe("options under her messages", () => {
 
   it("[ADR-0377] a button for an owed thing still works after the owner talked about something else, as the owner's words instead of a prior yes to the action", async () => {
     const f = await fixture();
-    const run = await f.ownerSays("帮我立条规则");
+    const run = await f.ownerSays("帮我改一件事");
     const item = await f.owe(run);
     const offered = await f.offer(run, [
       {
         label: "x",
-        action: { tool: "rule_create", arguments: { text: "周末不推送" } },
-        owed: { item, because: "tool:rule_create" },
+        action: { tool: CHANGE.tool, arguments: { text: "周末不推送" } },
+        owed: { item, because: `tool:${CHANGE.tool}` },
       },
-      { label: "y", action: { tool: "rule_create", arguments: { text: "晚上不推送" } } },
+      { label: "y", action: { tool: CHANGE.tool, arguments: { text: "晚上不推送" } } },
     ]);
     await f.answer(run, "现在能办了，还要吗？");
     await f.ownerSays("算了，换个话题");
@@ -846,6 +866,81 @@ describe("options under her messages", () => {
     await expect(f.offer(run, [])).rejects.toBeInstanceOf(OfferOptionsInputError);
   });
 
+  it("[ADR-0421] takes at most three options and hands more back instead of dropping any", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("这两张图给个标题");
+    const labels = ["采用标题一", "采用标题二", "两张都采用", "先讲讲标题一"];
+    await expect(
+      f.offer(
+        run,
+        labels.map((label) => ({ label })),
+      ),
+    ).rejects.toBeInstanceOf(OfferOptionsInputError);
+    expect(f.query("SELECT 1 FROM runs WHERE id LIKE 'run:option:%'")).toEqual([]);
+    const offered = await f.offer(
+      run,
+      labels.slice(0, 3).map((label) => ({ label })),
+      "call-2",
+    );
+    expect(offered.options.map(({ label }) => label)).toEqual([...labels.slice(0, 3), "不用了"]);
+  });
+
+  it("[ADR-0421] shows the model's own way to decline once, last, and still counts a tap on it as a rejection", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("这两张图给个标题");
+    const offered = await f.offer(
+      run,
+      [{ label: "采用标题一" }, { label: "采用标题二" }],
+      "call-1",
+      SLEEP,
+      "都不要",
+    );
+    expect(offered.options.map(({ label }) => label)).toEqual([
+      "采用标题一",
+      "采用标题二",
+      "都不要",
+    ]);
+    await f.answer(run, "两个标题写好了。");
+    const message = await f.agentMessage(run);
+    expect(message.options?.items.at(-1)).toMatchObject({ optionId: "dismiss", label: "都不要" });
+    await f.choose(message.messageId, offered.setId, "dismiss");
+    expect(await f.board()).toContain("用户点了拒绝的按钮，算拒绝。");
+    const said = (await f.detail()).find(({ chosenFrom }) => chosenFrom);
+    expect(await f.text(String(said?.["contentRef"]))).toBe("都不要");
+  });
+
+  it("[ADR-0421] refuses a way to decline that is empty, not text, or already one of the options", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("这两张图给个标题");
+    const offer = (label: string, decline?: unknown) =>
+      f.offer(run, [{ label }], "call-1", undefined, decline);
+    await expect(offer("采用标题一", "  ")).rejects.toBeInstanceOf(OfferOptionsInputError);
+    await expect(offer("采用标题一", 3)).rejects.toBeInstanceOf(OfferOptionsInputError);
+    await expect(offer("都不要", "都不要")).rejects.toBeInstanceOf(OfferOptionsInputError);
+    await expect(offer("不用了")).rejects.toBeInstanceOf(OfferOptionsInputError);
+  });
+
+  it("[ADR-0421] still shows every option of an older set that had more than three", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("这两张图给个标题");
+    await f.offer(run, [{ label: "采用标题一" }]);
+    await f.answer(run, "两个标题写好了。");
+    const labels = ["一", "二", "三", "四", "五", "六"];
+    f.query(
+      "UPDATE product_state_records SET value_json = json_set(value_json, '$.items', json(?)) WHERE key LIKE 'message-options:set:%' RETURNING key",
+      JSON.stringify(
+        labels.map((label, index) => ({
+          optionId: `o${index + 1}`,
+          label,
+          reason: null,
+          action: null,
+        })),
+      ),
+    );
+    const message = await f.agentMessage(run);
+    expect(message.options?.items.map(({ label }) => label)).toEqual([...labels, "不用了"]);
+  });
+
   it("[OPTIONS-7] rejects a tap on a set that is not under that message", async () => {
     const f = await fixture();
     const run = await f.ownerSays("你好");
@@ -856,12 +951,12 @@ describe("options under her messages", () => {
     });
   });
 
-  it("[OPTIONS-8] counts a rule as the owner's own only in the run the tap started and only with the arguments shown", async () => {
+  it("[OPTIONS-8] counts a tapped action as the owner's own only in the run the tap started and only with the arguments shown", async () => {
     const f = await fixture();
     const run = await f.ownerSays("入管局的邮件别漏了");
-    const shown = { quote: "入管局的邮件别漏了", inferred: true, type: "mail_must_notify" };
+    const shown = { text: "入管局的邮件别漏了", category: "rule" };
     const offered = await f.offer(run, [
-      { label: "立规则", action: { tool: "rule_create", arguments: shown } },
+      { label: "记下", action: { tool: CHANGE.tool, arguments: shown } },
     ]);
     await f.answer(run, "要我以后一律提醒你入管局的邮件吗？");
     expect(await f.chose(run, shown)).toBe(false);
@@ -870,7 +965,7 @@ describe("options under her messages", () => {
     const chosenRun = f.query<{ id: string }>("SELECT id FROM runs WHERE id LIKE 'run:option:%'")[0]
       ?.id as string;
     expect(await f.chose(chosenRun, shown)).toBe(true);
-    expect(await f.chose(chosenRun, { ...shown, type: "soft" })).toBe(false);
+    expect(await f.chose(chosenRun, { ...shown, category: "other" })).toBe(false);
     expect(await f.chose(chosenRun, shown, "reminder_create")).toBe(false);
     expect(await f.chose(run, shown)).toBe(false);
   });
@@ -925,7 +1020,7 @@ describe("options under her messages", () => {
     const message = await f.agentMessage(run);
     await f.choose(message.messageId, offered.setId, "dismiss");
     const board = await f.board();
-    expect(board).toContain("用户点了“不用了”，算拒绝。");
+    expect(board).toContain("用户点了拒绝的按钮，算拒绝。");
     expect(board).not.toContain("用户没有回应。");
   });
 
@@ -943,7 +1038,7 @@ describe("options under her messages", () => {
       [
         {
           label: "好",
-          action: { tool: "rule_create", arguments: { text: "每晚八点发睡眠报告" } },
+          action: { tool: CHANGE.tool, arguments: { text: "每晚八点发睡眠报告" } },
         },
       ],
       "call-2",
@@ -988,7 +1083,7 @@ describe("options under her messages", () => {
         "call-z",
       ),
     ).rejects.toMatchObject({ code: "PROPOSAL_OUTCOME_INVALID" });
-    expect(await f.board()).toContain("用户点了“不用了”，算拒绝。");
+    expect(await f.board()).toContain("用户点了拒绝的按钮，算拒绝。");
   });
 
   it("[PROPOSAL-6] leaves a proposal replaced in the same run off the record", async () => {

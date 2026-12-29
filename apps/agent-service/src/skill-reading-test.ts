@@ -114,7 +114,6 @@ function describedAs(files: readonly SkillFile[], description: string): readonly
 const choice: RuntimeToolDescriptor = {
   name: SKILL_CHOICE_TOOL,
   capabilityRef: SKILL_CHOICE_CAPABILITY_REF,
-  capabilityHandleRef: null,
   alwaysResident: true,
   description: TOOL_SKILL_CHOICE.text,
   parameters: {
@@ -142,7 +141,6 @@ const choice: RuntimeToolDescriptor = {
 const description: RuntimeToolDescriptor = {
   name: SKILL_DESCRIPTION_TOOL,
   capabilityRef: SKILL_DESCRIPTION_CAPABILITY_REF,
-  capabilityHandleRef: null,
   alwaysResident: true,
   description: TOOL_SKILL_DESCRIPTION.text,
   parameters: {

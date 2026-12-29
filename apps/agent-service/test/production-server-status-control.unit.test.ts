@@ -129,7 +129,6 @@ describe("server status", () => {
       "schema",
       "sqlite",
       "payload-keyring",
-      "worker",
       "memory-persistence",
       "recovery",
     ])
@@ -163,7 +162,7 @@ describe("server status", () => {
     ).toMatchObject({ reasonCode: "MODEL_ROUTE_UNREACHABLE" });
   });
 
-  it("passes on when a part started failing and when its alert went out, and null for parts without them", async () => {
+  it("passes on when a part started failing, when its alert went out and which judgments stopped, and nothing for parts without them", async () => {
     const control = new ProductionServerStatusControl({
       configuration: { ownerId: "owner" as never, agentId: "agent" as never },
       health: {
@@ -172,7 +171,7 @@ describe("server status", () => {
           ready: true,
           status: "degraded",
           dependencies: [
-            { name: "worker", required: true, status: "healthy", reasonCode: null },
+            { name: "authority", required: true, status: "healthy", reasonCode: null },
             {
               name: "model-provider",
               required: false,
@@ -180,6 +179,13 @@ describe("server status", () => {
               reasonCode: "MODEL_SERVICE_REFUSED_403",
               since: "2026-11-26T07:27:00.000Z",
               alertedAt: "2026-11-26T07:32:00.000Z",
+            },
+            {
+              name: "judgment",
+              required: false,
+              status: "degraded",
+              reasonCode: "JUDGMENT_TIMED_OUT",
+              affected: ["recallPick"],
             },
           ],
         }),
@@ -192,12 +198,13 @@ describe("server status", () => {
     const snapshot = await control.query(query);
     expect((snapshot.payload as unknown as { dependencies: unknown[] }).dependencies).toEqual([
       {
-        name: "worker",
+        name: "authority",
         required: true,
         status: "healthy",
         reasonCode: null,
         since: null,
         alertedAt: null,
+        affected: [],
       },
       {
         name: "model-provider",
@@ -206,6 +213,16 @@ describe("server status", () => {
         reasonCode: "MODEL_SERVICE_REFUSED_403",
         since: "2026-11-26T07:27:00.000Z",
         alertedAt: "2026-11-26T07:32:00.000Z",
+        affected: [],
+      },
+      {
+        name: "judgment",
+        required: false,
+        status: "degraded",
+        reasonCode: "JUDGMENT_TIMED_OUT",
+        since: null,
+        alertedAt: null,
+        affected: ["recallPick"],
       },
     ]);
   });
@@ -218,7 +235,9 @@ describe("server status", () => {
           live: true,
           ready: true,
           status: "healthy",
-          dependencies: [{ name: "worker", required: true, status: "healthy", reasonCode: null }],
+          dependencies: [
+            { name: "authority", required: true, status: "healthy", reasonCode: null },
+          ],
         }),
       },
       clock: { now: () => "2026-11-26T08:00:00.000Z" as never },

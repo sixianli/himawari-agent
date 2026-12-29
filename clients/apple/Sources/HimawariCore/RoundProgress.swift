@@ -139,6 +139,28 @@ extension ProcessLine: Codable {
 }
 
 public struct RoundProgress: Codable, Sendable, Equatable {
+    public struct Receipt: Codable, Sendable, Equatable {
+        public enum Kind: String, Codable, Sendable {
+            case sending, joined, separate
+            case waitingForStep = "waiting_for_step"
+            case jobDone = "job_done"
+        }
+
+        public let kind: Kind
+        public let jobRunId: String
+        public let jobMessageId: String?
+        public let heardAt: Date?
+
+        public init(kind: Kind, jobRunId: String, jobMessageId: String?, heardAt: Date? = nil) {
+            self.kind = kind
+            self.jobRunId = jobRunId
+            self.jobMessageId = jobMessageId
+            self.heardAt = heardAt
+        }
+
+        public var isOnItsWay: Bool { kind == .sending || kind == .waitingForStep }
+    }
+
     public let messageId: String?
     public let forMessageId: String?
     public let receivedAt: Date
@@ -146,8 +168,9 @@ public struct RoundProgress: Codable, Sendable, Equatable {
     public let waitedForRunId: String?
     public let inBackground: Bool
     public let line: ProcessLine
+    public let receipt: Receipt?
 
-    public init(messageId: String?, forMessageId: String?, receivedAt: Date, startedAt: Date? = nil, waitedForRunId: String? = nil, inBackground: Bool = false, line: ProcessLine) {
+    public init(messageId: String?, forMessageId: String?, receivedAt: Date, startedAt: Date? = nil, waitedForRunId: String? = nil, inBackground: Bool = false, line: ProcessLine, receipt: Receipt? = nil) {
         self.messageId = messageId
         self.forMessageId = forMessageId
         self.receivedAt = receivedAt
@@ -155,6 +178,7 @@ public struct RoundProgress: Codable, Sendable, Equatable {
         self.waitedForRunId = waitedForRunId
         self.inBackground = inBackground
         self.line = line
+        self.receipt = receipt
     }
 
     func isNewer(than other: RoundProgress) -> Bool {

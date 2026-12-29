@@ -7,6 +7,49 @@ extension M {
     static var skillsBundled: String { text("自带", ja: "標準", en: "Built In") }
     static var skillsLoadFailed: String { text("读不到技能", ja: "スキルを読み込めません", en: "Couldn't Load Skills") }
     static var skillAdd: String { text("和 Himawari 说一个", ja: "Himawari に話して追加", en: "Tell Himawari One") }
+    static var skillAddMenu: String { text("添加技能", ja: "スキルを追加", en: "Add a Skill") }
+    static var skillInstall: String { text("装技能或插件包", ja: "スキルやプラグインを入れる", en: "Install a Skill or Plugin") }
+    static func skillImportTitle(_ package: SkillImportPreview.Package?) -> String {
+        guard let package, package.format != .skill else { return text("装技能", ja: "スキルを入れる", en: "Install Skill") }
+        return text("装插件包", ja: "プラグインを入れる", en: "Install Plugin")
+    }
+    static func skillImportInside(_ count: Int) -> String { text("里面有 \(count) 个技能", ja: "スキル \(count) 個", en: count == 1 ? "1 Skill Inside" : "\(count) Skills Inside") }
+    static func skillImportState(_ skill: SkillImportPreview.Skill) -> String? {
+        switch skill.state {
+        case .new: nil
+        case .changed: text("会换掉现在的“\(skill.replaces ?? skill.title)”，点开看改了什么", ja: "今の「\(skill.replaces ?? skill.title)」と入れ替わります。変更点を見られます", en: "Replaces your “\(skill.replaces ?? skill.title)”. Open to see what changes")
+        case .same: text("已经装着，没有变", ja: "導入済み、変更なし", en: "Already installed, no changes")
+        }
+    }
+    static var skillImportConnections: String { text("要连的应用", ja: "つなぐアプリ", en: "Apps to Connect") }
+    static var skillImportConnectLater: String { text("装好以后你自己登录", ja: "入れたあとで自分でログイン", en: "You sign in yourself after installing") }
+    static var skillImportConnect: String { text("去连接", ja: "つなぐ", en: "Connect") }
+    static var skillImportLeftOut: String { text("不装", ja: "入れないもの", en: "Not Installed") }
+    static func skillImportLeftOut(_ item: SkillImportPreview.LeftOut) -> String {
+        let count = item.count
+        return switch item.kind {
+        case .automaticCommand: text("\(count) 条自动运行的命令", ja: "自動で動くコマンド \(count) 件", en: count == 1 ? "1 command that runs by itself" : "\(count) commands that run by themselves")
+        case .command: text("\(count) 个斜杠命令", ja: "スラッシュコマンド \(count) 件", en: count == 1 ? "1 slash command" : "\(count) slash commands")
+        case .agent: text("\(count) 个另外的助手", ja: "別のアシスタント \(count) 件", en: count == 1 ? "1 separate assistant" : "\(count) separate assistants")
+        case .interface: text("\(count) 处对界面的改动", ja: "画面の変更 \(count) 件", en: count == 1 ? "1 change to the interface" : "\(count) changes to the interface")
+        case .localProgram: text("\(count) 个要在本机跑程序的连接", ja: "端末でプログラムを動かす接続 \(count) 件", en: count == 1 ? "1 connection that runs a program locally" : "\(count) connections that run programs locally")
+        }
+    }
+    static var skillImportNote: String { text("技能照样先试跑。有新版本不会自动换，先给你看改了什么。", ja: "スキルはまず試します。新しいバージョンは自動では入れ替えず、変更点を先に見せます。", en: "Skills are tried first. New versions never replace these on their own; you see what changes first.") }
+    static var skillImportNothingNew: String { text("都已经装着，没有要换的。", ja: "すべて導入済みで、変更はありません。", en: "Everything is already installed.") }
+    static var skillImportInstall: String { text("装上", ja: "入れる", en: "Install") }
+    static func skillImportReason(_ title: String) -> String { text("装上“\(title)”", ja: "「\(title)」を入れる", en: "Install “\(title)”") }
+    static var skillImportRefused: String { text("这个文件装不了", ja: "このファイルは入れられません", en: "This File Can't Be Installed") }
+    static var skillImportTooLarge: String { text("文件太大", ja: "ファイルが大きすぎます", en: "The file is too large") }
+    static var skillImportFailed: String { text("读不到这个文件", ja: "ファイルを読めません", en: "Couldn't Read the File") }
+    static var skillInstallFailed: String { text("没装上，再试一次", ja: "入れられませんでした。もう一度", en: "Couldn't Install. Try Again") }
+    static var skillPackage: String { text("来自插件包", ja: "プラグイン", en: "From Plugin") }
+    static func skillPackageReason(_ title: String, enabled: Bool) -> String {
+        enabled
+            ? text("启用插件包“\(title)”", ja: "プラグイン「\(title)」を使う", en: "Turn on the plugin “\(title)”")
+            : text("停用插件包“\(title)”", ja: "プラグイン「\(title)」をオフにする", en: "Turn off the plugin “\(title)”")
+    }
+    static var skillPackageVersion: String { text("版本", ja: "バージョン", en: "Version") }
     static var skillAddDraft: String { text("存成技能，以后这类事都这样做：", ja: "スキルとして保存して。今後こういうときは：", en: "Save this as a skill. From now on, when it comes to ") }
     static func skillEditDraft(_ title: String) -> String { text("改一下技能“\(title)”：", ja: "スキル「\(title)」を直して：", en: "Change the skill “\(title)”: ") }
     static var skillOff: String { text("已停用", ja: "オフ", en: "Off") }

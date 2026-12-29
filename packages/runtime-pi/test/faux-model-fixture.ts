@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   getCurrentSystemPrompt,
   getCurrentTools,
@@ -62,16 +63,22 @@ export async function createFauxModelFixture(
 }
 
 export interface ScriptedReply {
+  readonly thinking?: string;
   readonly text?: string;
   readonly tools?: readonly FauxTool[];
   readonly failsWith?: string;
   readonly before?: () => void;
+  readonly silentForMs?: number;
 }
 
-export async function createScriptedModelFixture(replies: readonly ScriptedReply[]) {
+export async function createScriptedModelFixture(
+  replies: readonly ScriptedReply[],
+  tokensPerSecond?: number,
+  { reasoning = false }: { readonly reasoning?: boolean } = {},
+) {
   const ai = (await import("@earendil-works/pi-ai")) as unknown as {
     InMemoryCredentialStore: new () => unknown;
-    fauxProvider(): {
+    fauxProvider(options?: { tokensPerSecond?: number; models?: readonly unknown[] }): {
       provider: unknown;
       getModel(): unknown;
       setResponses(responses: readonly unknown[]): void;
@@ -81,7 +88,10 @@ export async function createScriptedModelFixture(replies: readonly ScriptedReply
       options?: { stopReason?: string; errorMessage?: string; timestamp?: number },
     ): unknown;
   };
-  const faux = ai.fauxProvider();
+  const faux = ai.fauxProvider({
+    ...(tokensPerSecond === undefined ? {} : { tokensPerSecond }),
+    ...(reasoning ? { models: [{ id: "faux-1", name: "Faux", reasoning }] } : {}),
+  });
   const observed: unknown[] = [];
   let lastWritten = 0;
   const writtenAt = () => {
@@ -89,23 +99,27 @@ export async function createScriptedModelFixture(replies: readonly ScriptedReply
     return lastWritten;
   };
   faux.setResponses(
-    replies.map(({ text, tools = [], failsWith, before }) => (context: unknown) => {
+    replies.map((reply) => async (context: unknown, options?: { signal?: AbortSignal }) => {
+      const { thinking, text, tools = [], failsWith, before, silentForMs } = reply;
       observed.push(observedRequest(context));
       before?.();
+      if (silentForMs !== undefined)
+        await sleep(silentForMs, undefined, { signal: options?.signal }).catch(() => undefined);
       if (failsWith !== undefined)
         return ai.fauxAssistantMessage(text ?? "", {
           stopReason: "error",
           errorMessage: failsWith,
           timestamp: writtenAt(),
         });
-      if (tools.length === 0)
+      if (tools.length === 0 && thinking === undefined)
         return ai.fauxAssistantMessage(text ?? "", { timestamp: writtenAt() });
       return ai.fauxAssistantMessage(
         [
+          ...(thinking === undefined ? [] : [{ type: "thinking", thinking }]),
           ...(text === undefined ? [] : [{ type: "text", text }]),
           ...tools.map((call) => ({ type: "toolCall", ...call })),
         ],
-        { stopReason: "toolUse", timestamp: writtenAt() },
+        { stopReason: tools.length === 0 ? "stop" : "toolUse", timestamp: writtenAt() },
       );
     }),
   );

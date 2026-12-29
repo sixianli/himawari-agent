@@ -1,5 +1,7 @@
 import type { DataClassification, OwnerTimeZoneReader } from "@himawari-agent/application";
 
+export const DAILY_LIMIT_REACHED = "BACKGROUND_MODEL_DAILY_LIMIT";
+
 export interface PlainTextModel {
   estimateMicros(prompt: string, maxOutputTokens: number): number;
   generate(input: {
@@ -28,7 +30,7 @@ export class BudgetedModel {
 
   async ask(prompt: string, maxOutputTokens: number, invocationId: string): Promise<string> {
     const estimate = this.#options.model.estimateMicros(prompt, maxOutputTokens);
-    if (!this.#reserve(estimate)) throw new Error("BACKGROUND_MODEL_DAILY_LIMIT");
+    if (!this.#reserve(estimate)) throw new Error(DAILY_LIMIT_REACHED);
     let cost = estimate;
     try {
       const result = await this.#options.model.generate({

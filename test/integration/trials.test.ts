@@ -335,7 +335,6 @@ describe("[ADR-0369] 试跑", () => {
         runId: createRunId(runId),
         toolCallId: `call:${capabilityRef}`,
         capabilityRef,
-        capabilityHandleRef: null,
         arguments: args,
         dataClassification: "private",
       }) as never;

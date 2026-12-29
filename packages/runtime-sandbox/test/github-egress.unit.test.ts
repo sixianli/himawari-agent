@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:https";
-import { type AddressInfo, createServer as createPlainServer, type LookupFunction } from "node:net";
+import type { AddressInfo, LookupFunction } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -13,7 +13,6 @@ import { UserComputerClient } from "../src/user-computer/client.ts";
 import { parseUserComputerConfig } from "../src/user-computer/config.ts";
 import { openEgressAuthority } from "../src/user-computer/egress-authority.ts";
 import { type EgressReview, EgressReviewDesk } from "../src/user-computer/egress-review.ts";
-import { EgressTrafficLog } from "../src/user-computer/egress-traffic.ts";
 import {
   GITHUB_PLACEHOLDER_TOKEN,
   type GithubAccessOf,
@@ -21,6 +20,8 @@ import {
 import { UserComputerManager } from "../src/user-computer/manager.ts";
 import { serveUserComputers } from "../src/user-computer/protocol.ts";
 import { openReviewedEgress } from "../src/user-computer/reviewed-egress.ts";
+import { ownPort } from "./own-port.ts";
+import { trafficLogClosedAfterTest } from "./traffic-log.ts";
 
 const run = promisify(execFile);
 const LINE = { ownerId: "owner-1", project: "ledger", line: "one" };
@@ -125,14 +126,6 @@ const nobodyJudges: EgressReview = async () => ({
 
 const MIB = 1024 * 1024;
 
-async function freePort() {
-  const server = createPlainServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
-
 const managed = (stateDirectory: string, executable: string, image: object, proxyPort: number) =>
   parseUserComputerConfig({
     schemaVersion: "user-computers.v1",
@@ -175,7 +168,10 @@ const managed = (stateDirectory: string, executable: string, image: object, prox
 async function computer(access: GithubAccessOf, review: EgressReview = nobodyJudges) {
   const hub = await github();
   const { authority, trustDirectory } = await openEgressAuthority(await directory(), Date.now());
-  const traffic = await EgressTrafficLog.open(path.join(await directory(), "traffic.jsonl"));
+  const traffic = await trafficLogClosedAfterTest(
+    path.join(await directory(), "traffic.jsonl"),
+    cleanups,
+  );
   const proxy = await openReviewedEgress({
     host: "127.0.0.1",
     port: 0,
@@ -342,7 +338,7 @@ describe("[ADR-0366] 项目电脑连 GitHub：凭据只在出口换上", () => {
 
   it("真的电脑管理重新接上一台开着的项目电脑后，它的 GitHub 请求照样问主程序、照样拦合并", async () => {
     const state = await directory();
-    const port = await freePort();
+    const port = await ownPort();
     const token = "c".repeat(64);
     const image = { reference: null, digest: `sha256:${"b".repeat(64)}` };
     const docker = path.join(state, "docker");
