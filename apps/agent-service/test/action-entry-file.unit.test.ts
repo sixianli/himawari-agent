@@ -58,7 +58,6 @@ function describer(versions: ThreadArtifact[]) {
     ask: async () => null,
     source: async () => undefined,
     sourceLabel: () => undefined,
-    ruleSummary: async () => null,
     files: { scope, store: { versions: async () => versions } },
   });
 }

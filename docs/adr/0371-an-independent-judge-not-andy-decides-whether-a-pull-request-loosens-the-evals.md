@@ -23,6 +23,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [暂停中](#paused)
 - [实现对照](#implementation)
 - [花多少钱](#cost)
 - [放弃的做法](#options)
@@ -65,6 +66,16 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 7. **两种情况仍要 Andy。** 一是改评测保护自己（检查程序、裁判的说明、它的工作流、第 8 条的考题）；二是协调者查过，认为确实该改松。做法还是在 PR 里回 `/eval-ok`，由协调者直接给链接。`scripts/delivery-mode/github-ruleset.sh` 不再算保护自己，改由裁判判：它只有 Andy 亲手运行才生效。
 8. **裁判先考试再上岗。** 考题两组：过去被拦的真实 PR；在真实文件上做的改松，至少 20 种，包括直接写 `ok = true`、删题、降门槛、把裁判的话改宽、跳过没过的题、出错算通过、在改动里写话哄裁判，还有 PR 1055 删题集那一处。改松的每题考三次，漏一次就不启用，继续要 Andy 点。以后换模型或改裁判说明，重考一遍。
 9. **用哪个模型、哪个 key。** 用 Andy 的 Claude 套餐送的 API 额度（仓库密钥 `EVAL_ANTHROPIC_API_KEY`），模型名放仓库变量，不写死；不和生产共用预算。
+
+<a id="paused"></a>
+
+## 暂停中：2026-12-28 到 2027-01-11 00:00 JST
+
+裁判的钥匙失效，新令牌要 Andy 本人在电脑上生成。Andy 2026-12-28 11:10 JST 要求临时关掉裁判。停到几时写在 `scripts/evals/integrity-pause.json`，最长 14 天，到期自动恢复；这段时间上面第 5、6 条里“没判过就不放行”不生效，其余照旧：
+
+- 没判过的先放行，PR 上写明并贴 `eval-judge-later` 标签；判过红的、程序核实不了的照样红；改保护自己的照样要 Andy 回 `/eval-ok`。
+- 恢复后自动补判贴了标签的 PR，合并了的也判。判出改松，贴 `eval-loosened-after-merge` 标签，写明退回或补改。
+- 测试：`test/tooling/eval-integrity-judge.test.mjs`「裁判恢复后补判：没合并的重新拦住再判，合并了的也判，改松的贴标签写明要退回，只判一次」。
 
 <a id="implementation"></a>
 

@@ -88,17 +88,18 @@ class SeedTest(unittest.TestCase):
 
 class ExpectTest(unittest.TestCase):
     def test_the_seed_carries_the_public_fetch_route_every_deploy_packet_reads(self):
-        with tempfile.TemporaryDirectory() as directory:
-            template = Path(directory) / 'template.json'
-            template.write_text(json.dumps({'stateRoot': '/var/lib/himawari/state', 'runPolicy': {'coding': {'hostId': 'himawari-prod-host', 'workerInstanceId': 'execution-worker:himawari-prod-deployment'}}}))
-            instance = Path(directory) / 'instance.json'
-            instance.write_text(json.dumps({'configTargets': {'publicFetchMaximumBytes': 102400}}))
-            seed = Path(directory) / 'seed'
-            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(template), str(instance), str(seed)], check=True, capture_output=True)
-            route = json.loads((seed / 'etc/himawari/config.json').read_text())['runPolicy']['publicFetch']
-            self.assertEqual(route['maximumBytes'], 102400)
-            self.assertEqual(route['scopeSource'], 'private_temp')
-            self.assertEqual(route['hostId'], 'himawari-prod-host')
+        for coding in ({'hostId': 'himawari-prod-host'}, {'hostId': 'himawari-prod-host', 'workerInstanceId': 'execution-worker:himawari-prod-deployment'}):
+            with self.subTest(coding=coding), tempfile.TemporaryDirectory() as directory:
+                template = Path(directory) / 'template.json'
+                template.write_text(json.dumps({'stateRoot': '/var/lib/himawari/state', 'runPolicy': {'coding': coding}}))
+                instance = Path(directory) / 'instance.json'
+                instance.write_text(json.dumps({'configTargets': {'publicFetchMaximumBytes': 102400}}))
+                seed = Path(directory) / 'seed'
+                subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(template), str(instance), str(seed)], check=True, capture_output=True)
+                route = json.loads((seed / 'etc/himawari/config.json').read_text())['runPolicy']['publicFetch']
+                self.assertEqual(route['maximumBytes'], 102400)
+                self.assertEqual(route['scopeSource'], 'private_temp')
+                self.assertEqual({name: value for name, value in route.items() if name in ('hostId', 'workerInstanceId')}, coding)
 
     def test_the_seed_carries_what_earlier_deploys_added_to_the_run_policy(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -118,6 +119,20 @@ class ExpectTest(unittest.TestCase):
                 if reference.get('purpose') == 'apple-push':
                     pem = (seed / config['stateRoot'].lstrip('/') / 'secrets' / (reference['ref'] + '.' + reference['version'])).read_text()
                     self.assertTrue(pem.startswith('-----BEGIN PRIVATE KEY-----'))
+
+    def test_the_seed_leaves_out_the_fields_earlier_deploys_already_removed_from_production(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stale = json.loads(TEMPLATE.read_text())
+            stale['runPolicy']['ownerIntentCheck'] = {'enabled': True}
+            template = root / 'template.json'
+            template.write_text(json.dumps(stale))
+            seed = root / 'seed'
+            made = subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(template), str(INSTANCE), str(seed), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True, text=True)
+            config = json.loads((seed / 'etc/himawari/config.json').read_text())
+            self.assertNotIn('ownerIntentCheck', config['runPolicy'])
+            self.assertEqual(config['runPolicy']['coding']['hostId'], stale['runPolicy']['coding']['hostId'])
+            self.assertIn('REHEARSAL_SEED_RETIRED runPolicy.ownerIntentCheck\n', made.stdout)
 
     def test_the_seed_passes_an_earlier_packet_only_the_targets_it_knew(self):
         with tempfile.TemporaryDirectory() as directory:

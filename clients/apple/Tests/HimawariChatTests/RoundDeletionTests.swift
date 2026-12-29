@@ -44,6 +44,15 @@ struct RoundDeletionTests {
         #expect(RoundMark.marks(in: rows, picking: nil).isEmpty)
     }
 
+    @Test func theLineUnderWordsHandedToAnotherJobGoesWithTheRoundThatSaidThem() throws {
+        let receipt = ChatRow.receipt(ReceiptRow(messageId: "m5", kind: .joined, job: "订票", heardAt: nil))
+        let rows = try [rows()[2], receipt, rows()[3]]
+        let marks = RoundMark.marks(in: rows, picking: RoundPicking(rounds: ["run:c"]))
+        #expect(rows.map { marks[$0.id]?.picked } == [true, true, true])
+        #expect(rows.map { marks[$0.id]?.leads } == [true, false, false])
+        #expect(ChatRow.placing(try deleted(at: 9), in: [rows[0], receipt]).map(\.id).last == "deleted")
+    }
+
     @Test func tappingARoundTwiceLeavesItUnpickedAndRoundsThatLeftAreForgotten() {
         var picking = RoundPicking(rounds: ["run:a"])
         picking.toggle("run:b")

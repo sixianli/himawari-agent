@@ -8,10 +8,7 @@ import {
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import { parseProductConfiguration } from "@himawari-agent/platform-node";
-import {
-  InMemoryAuthorizationStore,
-  InMemoryCapabilityRegistryStore,
-} from "@himawari-agent/testing";
+import { InMemoryAuthorizationStore } from "@himawari-agent/testing";
 import { describe, expect, it, vi } from "vitest";
 import { executeProductionCodingRequest } from "../src/production-coding-workflow.js";
 import type { ProductionComputerTools } from "../src/production-computer-tools.js";
@@ -67,7 +64,6 @@ async function fixture(automaticReview?: AutomaticActionReviewPort) {
   const authority = base.options.authority();
   const call = {
     ...invocation,
-    capabilityHandleRef: null,
     capabilityRef: `${ROUTE.capabilityRef}.read`,
     arguments: { path: "note.txt" },
     executionDeadlineAt: "2026-09-06T00:01:00.000Z",
@@ -98,7 +94,7 @@ async function fixture(automaticReview?: AutomaticActionReviewPort) {
       agentId,
       runPolicy: {
         ...parsed.runPolicy,
-        coding: { ...ROUTE, workerInstanceId: authority.workerInstanceId },
+        coding: { ...ROUTE },
       },
     },
     repository: {
@@ -106,7 +102,6 @@ async function fixture(automaticReview?: AutomaticActionReviewPort) {
         key === hostDirectoryGrantStateKey(grant.id)
           ? { key, revision: grant.revision, value: grant }
           : undefined,
-      capabilityStore: () => new InMemoryCapabilityRegistryStore(undefined, store),
       authorizationStore: () => store,
       runExecutionSource: () => ({ read: readSource }),
       runDispatch: () => ({ assertHeld }),
@@ -133,7 +128,6 @@ async function fixture(automaticReview?: AutomaticActionReviewPort) {
         agentId,
         now: clock.now,
         authorityFence: () => authority.lease.fencingToken,
-        workerInstanceId: () => authority.workerInstanceId,
         assertActive: async () => {},
         load: async (key) => saved.get(key),
         save: async (key, value) => {

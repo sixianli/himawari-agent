@@ -79,6 +79,10 @@ export function parseSiteRegistry(value: unknown): readonly RegisteredSite[] {
   });
 }
 
+export function registrableSite(host: string): string | null {
+  return getDomain(host);
+}
+
 const secure = (url: string) => url.replace(/^http:/iu, "https:");
 
 export function registeredSite(

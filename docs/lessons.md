@@ -626,7 +626,7 @@ verified_at: ""
   - 2026-10-19 05:5x D-52：Worker 的常驻和容器路径在绑定之前失败时，`run` 的 `catch` 因诊断阶段从未赋值而直接返回“结果未知”，不写诊断、不释放预约，工作区一直被本 Run 占着；一次性路径同样的失败会写诊断并按“从未启动”结束（第五次，`.ci-output/handoff/2026-10-19-r2p2-d52-diag-stop.md`）。
 - 第三次的根因：每段共用逻辑写的时候只有一个后端，分支条件和证据要求是隐含的；加常驻后端时靠人逐处找调用点，没有任何东西在“某个后端没走到某段共用逻辑”时失败。测试按后端分别写，常驻路径的测试只覆盖了新写的代码，没有对共用逻辑逐项重跑。
 - 硬约束（2026-10-19，随 D-51 的提交）：
-  - 产品在 `packages/execution-contracts/src/execution-environment-v1.ts` 导出后端清单 `SANDBOX_EXECUTION_BACKEND_REFS`（现在是 `srt` 和 `srt-task-environment`）。
+  - 产品在 [execution-environment-v1.ts](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/packages/execution-contracts/src/execution-environment-v1.ts) 导出后端清单 `SANDBOX_EXECUTION_BACKEND_REFS`（当时是 `srt` 和 `srt-task-environment`，2026-12-25 随旧沙箱一起删了）。
   - 集成测试 [test/integration/sqlite-sandbox-execution-v2.test.ts](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/test/integration/sqlite-sandbox-execution-v2.test.ts) 的 `[R2-P2] sandbox backend parity` 里，按后端分别跑的两行（`it.each`）直接遍历这份清单，对每个后端各跑一遍：到期结果恢复用各自的证据、另一个 Run 未确认占用工作区时得到可排队的 `WORKSPACE_OCCUPIED`、释放后准入。另有一行守卫检查测试里的后端对照表和产品清单完全一致；产品加了后端而测试没跟上时，守卫或新后端那一行会失败。
   - 验证：工作区排队那一行套在不带 D-51 产品改动的树上（运行号 `stack-parity-red-01`，Hermes），一次性后端那一行通过，常驻后端那一行在断言原因码处失败（期望 `WORKSPACE_OCCUPIED`，实际 `WORKSPACE_QUEUED`，被请求自己的排队记录挡住）；带上 D-51 后两行都通过（`stack-parity-green-03`）。证据在 Hermes `/data/hermes/himawari/tool-audit-round2/r2-p2/stack/` 下对应运行号的目录。
   - 这张表在存储层，管不到 Worker 层：D-52 那样只在 Worker 某一条路径里漏掉的共用处理，它发现不了。

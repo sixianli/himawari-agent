@@ -34,9 +34,10 @@ package final class SpeechPipeline: @unchecked Sendable {
     private let inputBuilder: AsyncStream<AnalyzerInput>.Continuation
     private let lock = NSLock()
     private var converter: AVAudioConverter?
+    private var fedFrames: AVAudioFramePosition = 0
     private var resultsTask: Task<Void, Never>?
 
-    package static func make(preferred locale: Locale, sensitivity: SpeechDetector.SensitivityLevel, engine: SpeechEngine = .transcriber, farField: Bool = false) async throws -> SpeechPipeline {
+    package static func make(preferred locale: Locale, sensitivity: SpeechDetector.SensitivityLevel, engine: SpeechEngine = .transcriber, farField: Bool = false, keepsEverySound: Bool = false) async throws -> SpeechPipeline {
         let detector = SpeechDetector(detectionOptions: SpeechDetector.DetectionOptions(sensitivityLevel: sensitivity), reportResults: false)
         let supported: Locale
         let module: any SpeechModule
@@ -80,16 +81,16 @@ package final class SpeechPipeline: @unchecked Sendable {
             try await request.downloadAndInstall()
         }
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules) else { throw SpeechPipelineError.noAudioFormat }
-        return SpeechPipeline(locale: supported, engine: engine, drain: drain, analyzer: SpeechAnalyzer(modules: modules), format: format)
+        return SpeechPipeline(locale: supported, engine: engine, drain: drain, analyzer: SpeechAnalyzer(modules: modules), format: format, keepsEverySound: keepsEverySound)
     }
 
-    private init(locale: Locale, engine: SpeechEngine, drain: @escaping @Sendable (@escaping PieceHandler) async throws -> Void, analyzer: SpeechAnalyzer, format: AVAudioFormat) {
+    private init(locale: Locale, engine: SpeechEngine, drain: @escaping @Sendable (@escaping PieceHandler) async throws -> Void, analyzer: SpeechAnalyzer, format: AVAudioFormat, keepsEverySound: Bool) {
         self.locale = locale
         self.engine = engine
         self.drain = drain
         self.analyzer = analyzer
         self.format = format
-        (inputs, inputBuilder) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingNewest(128))
+        (inputs, inputBuilder) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: keepsEverySound ? .unbounded : .bufferingNewest(128))
     }
 
     static func piece(text: AttributedString, isFinal: Bool, range: CMTimeRange) -> TranscriptPiece {
@@ -110,23 +111,61 @@ package final class SpeechPipeline: @unchecked Sendable {
         )
     }
 
-    package func start(onPiece: @escaping PieceHandler) async throws {
+    package func start(onStopped: @escaping @Sendable (Error) -> Void = { _ in }, onPiece: @escaping PieceHandler) async throws {
         try await analyzer.start(inputSequence: inputs)
         let drain = drain
         resultsTask = Task {
-            try? await drain(onPiece)
+            do {
+                try await drain(onPiece)
+            } catch {
+                if !Task.isCancelled { onStopped(error) }
+            }
         }
     }
 
     package func feed(_ buffer: AVAudioPCMBuffer) {
         guard let converted = convert(buffer) else { return }
+        lock.withLock { fedFrames += AVAudioFramePosition(converted.frameLength) }
         inputBuilder.yield(AnalyzerInput(buffer: converted))
     }
 
+    package func finalize(through seconds: TimeInterval) async {
+        let asked = AVAudioFramePosition(seconds * format.sampleRate)
+        let reachable = min(asked, lock.withLock { fedFrames })
+        guard reachable > 0 else { return }
+        try? await analyzer.finalize(through: CMTime(value: reachable, timescale: CMTimeScale(format.sampleRate)))
+    }
+
+    package func endInput() { inputBuilder.finish() }
+
     package func finish() async {
-        inputBuilder.finish()
+        endInput()
         try? await analyzer.finalizeAndFinishThroughEndOfInput()
         await resultsTask?.value
+    }
+
+    package func finish(within limit: Duration) async {
+        if await Self.ends(within: limit, { await self.finish() }) { return }
+        _ = await Self.ends(within: limit) { await self.cancel() }
+    }
+
+    package func finalize(through seconds: TimeInterval, within limit: Duration) async {
+        _ = await Self.ends(within: limit) { await self.finalize(through: seconds) }
+    }
+
+    private static func ends(within limit: Duration, _ work: @escaping @Sendable () async -> Void) async -> Bool {
+        let (ends, end) = AsyncStream.makeStream(of: Bool.self)
+        Task {
+            await work()
+            end.yield(true)
+        }
+        let late = Task {
+            try? await Task.sleep(for: limit)
+            end.yield(false)
+        }
+        defer { late.cancel() }
+        for await inTime in ends { return inTime }
+        return false
     }
 
     package func cancel() async {

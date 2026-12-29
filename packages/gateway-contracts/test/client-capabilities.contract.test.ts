@@ -49,11 +49,10 @@ describe("[第11批] 客户端能力表", () => {
     for (const entry of CLIENT_CAPABILITY_TABLE) {
       if (entry.tier === "not_on_phone") expect(entry.reason?.length ?? 0).toBeGreaterThan(0);
       else expect(entry.reason).toBeUndefined();
-      if (entry.tightenPayload || entry.tightenEveryItem) {
+      if (entry.tightenPayload) {
         expect(entry.kind).toBe("command");
         expect(entry.tier).toBe("change");
       }
-      if (entry.tightenPayload && entry.tightenEveryItem) expect.fail(entry.type);
     }
   });
 
@@ -75,9 +74,6 @@ describe("[第11批] 客户端能力表", () => {
   it("Himawari 自己这边、能撤回的主动、偏好和设备改名不要面容，仍写审计", () => {
     for (const type of [
       "proactive.insight.respond",
-      "proactive.decision.rate",
-      "proactive.audit.respond",
-      "proactive.review.rate",
       "proactive.review.checkup",
       "proactive.settings.set",
       "proactive.source.settings.set",
@@ -119,30 +115,38 @@ describe("[第11批] 客户端能力表", () => {
     expect(give && requiredClientTier(give, {})).toBe("change");
   });
 
-  it("外部记忆整批全是拒绝且不带改写文字才算收紧，有一条留下或改写就算改", () => {
-    const external = findClientCapability("v2", "memory.external.respond");
-    const reject = (proposalId: string) => ({ proposalId, decision: "reject", editedText: null });
-    const tier = (payload: unknown) => external && requiredClientTier(external, payload);
-    expect(tier({ items: [reject("a")] })).toBe("tighten");
-    expect(tier({ items: [reject("a"), reject("b")] })).toBe("tighten");
-    expect(
-      tier({ items: [reject("a"), { proposalId: "b", decision: "keep", editedText: null }] }),
-    ).toBe("change");
-    expect(tier({ items: [{ proposalId: "a", decision: "keep", editedText: "改过" }] })).toBe(
-      "change",
-    );
-    expect(tier({ items: [{ proposalId: "a", decision: "reject", editedText: "改过" }] })).toBe(
-      "change",
-    );
-    expect(tier({ items: [{ proposalId: "a", decision: "reject" }] })).toBe("change");
-    expect(
-      tier({ items: [{ proposalId: "a", decision: "reject", editedText: null, extra: 1 }] }),
-    ).toBe("change");
-    expect(tier({ items: [] })).toBe("change");
-    expect(tier({ items: reject("a") })).toBe("change");
-    expect(tier({ items: [reject("a")], extra: true })).toBe("change");
-    expect(tier({})).toBe("change");
-    expect(tier(null)).toBe("change");
+  it("别的 agent 送来的记忆整批不要、不让项目笔记进来算收紧，留下任何一条或字段不对就算改", () => {
+    const tier = (type: string, payload: unknown) => {
+      const entry = findClientCapability("v2", type);
+      return entry && requiredClientTier(entry, payload);
+    };
+    const batch = { connectionId: "conn-a", through: 9, total: 3, except: [] };
+    const respond = (payload: unknown) => tier("memory.external.respond", payload);
+    expect(respond({ ...batch, keep: false })).toBe("tighten");
+    expect(respond({ ...batch, keep: true })).toBe("change");
+    expect(respond({ ...batch, keep: true, except: ["a", "b"] })).toBe("change");
+    expect(respond({ ...batch, keep: false, extra: 1 })).toBe("change");
+    expect(respond({ keep: false })).toBe("change");
+    expect(respond({})).toBe("change");
+    expect(respond(null)).toBe("change");
+    const project = { connectionId: "conn-a", projectId: "proj-a" };
+    const decide = (payload: unknown) => tier("memory.mcpSync.projectDecide", payload);
+    expect(decide({ ...project, approve: false })).toBe("tighten");
+    expect(decide({ ...project, approve: true })).toBe("change");
+    expect(decide({ approve: false })).toBe("change");
+  });
+
+  it("[ADR 0370] 一样能力改成先问或不许算收紧，改成直接做要面容", () => {
+    const entry = findClientCapability("v2", "device.ability.set");
+    const tier = (payload: unknown) => entry && requiredClientTier(entry, payload);
+    const abilityId = "dev_a:calendar.create";
+    expect(tier({ abilityId, choice: "ask" })).toBe("tighten");
+    expect(tier({ abilityId, choice: "never" })).toBe("tighten");
+    expect(tier({ abilityId, choice: "do" })).toBe("change");
+    expect(tier({ abilityId, choice: "whatever" })).toBe("change");
+    expect(tier({ abilityId, choice: ["ask"] })).toBe("change");
+    expect(tier({ choice: "ask" })).toBe("change");
+    expect(tier({ abilityId, choice: "ask", extra: true })).toBe("change");
   });
 
   it("设备管理、导出和登录设备的登记档位", () => {
@@ -154,6 +158,12 @@ describe("[第11批] 客户端能力表", () => {
       "login.devices.read",
       "files.list.read",
       "files.versions.read",
+      "projects.list.read",
+      "projects.page.read",
+      "projects.check.read",
+      "projects.changes.read",
+      "projects.files.read",
+      "projects.output.read",
       "data.export.status.read",
       "chat.deletion.days.read",
       "chat.deletion.preview.read",
@@ -245,6 +255,5 @@ describe("[第11批] 客户端能力表", () => {
       );
     }
     expect(findClientCapability("v2", "approval.respond")?.tier).toBe("tighten");
-    expect(findClientCapability("v2", "capability.list")?.tier).toBe("read");
   });
 });

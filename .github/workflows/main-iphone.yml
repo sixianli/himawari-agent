@@ -28,6 +28,8 @@ defaults:
   run:
     shell: bash
 env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
   MAIN_IPHONE_STATE_BRANCH: ${{ github.ref == 'refs/heads/main' && 'main-iphone-state' || 'main-iphone-rehearsal' }}
   ONLY: ${{ github.ref != 'refs/heads/main' && inputs.only || '' }}
 jobs:

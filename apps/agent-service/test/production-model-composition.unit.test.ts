@@ -23,7 +23,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { parseProductConfiguration } from "@himawari-agent/platform-node";
-import { SUBTHREAD_IDENTITY } from "@himawari-agent/prompt-catalog";
+import { PROJECT_COORDINATOR_IDENTITY, SUBTHREAD_IDENTITY } from "@himawari-agent/prompt-catalog";
 import type {
   ConfiguredPiModelDescriptor,
   PiModelRuntime,
@@ -590,12 +590,10 @@ it("selects trusted Run policy and binds instruction content across configuratio
     dataClassification: "private",
     occurredAt: "2026-09-10T23:04:00.000Z",
   };
-  const list = vi.fn(async () => []);
   const options = {
     configuration,
     artifacts: adapters.runPayloadArtifacts,
     protector: adapters.payloadProtector,
-    handles: { getExecutionHandle: async () => undefined, listRunExecutionHandles: list },
     clock: adapters.clock,
     ids: adapters.ids,
   };
@@ -605,7 +603,6 @@ it("selects trusted Run policy and binds instruction content across configuratio
   expect(first).toMatchObject({
     modelRef: "model-primary",
     policyVersion: "policy-v1",
-    capabilityHandleRefs: [],
   });
   const instructionText = new TextDecoder().decode(protect.mock.calls[0]?.[0].plaintext);
   expect(instructionText.startsWith(`${HIMAWARI_IDENTITY}\n\n`)).toBe(true);
@@ -624,7 +621,6 @@ it("selects trusted Run policy and binds instruction content across configuratio
     "用户本轮明确指定的语言；用户的要求里定下的语言；用户本轮提问用的语言；都没有时用简体中文。用户只是换了一种语言提问，不算明确指定。调用工具之前或之间写给用户看的说明也用这种语言",
   );
   expect(instructionText).not.toContain("沙箱没有外网");
-  expect(list).toHaveBeenCalledWith(source.runId, adapters.clock.now());
   expect((await policy(source)).systemInstructionRef).toBe(first.systemInstructionRef);
   const threadSource = {
     ...source,
@@ -655,6 +651,55 @@ it("selects trusted Run policy and binds instruction content across configuratio
   );
 });
 
+it("项目的统筹只带自己的身份和这个项目的记录，不带主对话的提示、技能和提醒；别的对话照旧", async () => {
+  const adapters = createReferenceAdapterSet();
+  const configuration = {
+    ...selectedEmbeddingConfiguration(temporaryDirectory),
+    runPolicy: { version: "policy-v1", memoryLimit: 10 },
+  };
+  const written = vi.spyOn(adapters.payloadProtector, "protect");
+  const policy = createProductionRunPolicy({
+    configuration,
+    artifacts: adapters.runPayloadArtifacts,
+    protector: adapters.payloadProtector,
+    clock: adapters.clock,
+    ids: adapters.ids,
+    proposalBoard: async () => "主对话的提议",
+    projectBoard: async (threadId) => (threadId === "coordinator" ? "项目的记录" : undefined),
+    runsInSubthread: async () => true,
+  });
+  const said = async (threadId: string) => {
+    written.mockClear();
+    const made = await policy({
+      ownerId: configuration.ownerId,
+      agentId: configuration.agentId,
+      runId: `run-${threadId}` as RunExecutionSource["runId"],
+      sessionId: "session" as RunExecutionSource["sessionId"],
+      threadId: threadId as NonNullable<RunExecutionSource["threadId"]>,
+      triggerId: "trigger" as RunExecutionSource["triggerId"],
+      sourceType: "external_event",
+      sourceId: "event",
+      payloadRef: "content",
+      dataClassification: "private",
+      occurredAt: "2026-09-10T23:04:00.000Z",
+    });
+    const [system, environment] = written.mock.calls.map(([{ plaintext }]) =>
+      new TextDecoder().decode(plaintext),
+    );
+    return { made, system, environment };
+  };
+  const coordinator = await said("coordinator");
+  expect(coordinator.system).toBe(PROJECT_COORDINATOR_IDENTITY.text);
+  expect(coordinator.environment).toContain("项目的记录");
+  expect(coordinator.environment).not.toContain("主对话的提议");
+  expect(coordinator.made.ownThreadOnly).toBe(true);
+  const other = await said("other");
+  expect(other.system?.startsWith(SUBTHREAD_IDENTITY.text)).toBe(true);
+  expect(other.environment).toContain("主对话的提议");
+  expect(other.environment).not.toContain("项目的记录");
+  expect(other.made.ownThreadOnly).toBeUndefined();
+});
+
 it("keeps a conversation on the model the owner chose, and falls back to the default only when that model is gone", async () => {
   const adapters = createReferenceAdapterSet();
   const configuration = {
@@ -678,7 +723,6 @@ it("keeps a conversation on the model the owner chose, and falls back to the def
     configuration,
     artifacts: adapters.runPayloadArtifacts,
     protector: adapters.payloadProtector,
-    handles: { listRunExecutionHandles: async () => [] },
     clock: adapters.clock,
     ids: adapters.ids,
   });
@@ -723,7 +767,6 @@ it("[ADR-0396-D3] runs “自动” on the examined model, REVERSE never touches
     mainModel: { forRun: async () => automatic },
     artifacts: adapters.runPayloadArtifacts,
     protector: adapters.payloadProtector,
-    handles: { listRunExecutionHandles: async () => [] },
     clock: adapters.clock,
     ids: adapters.ids,
   });
@@ -784,7 +827,6 @@ it("[S1] gives a subthread run its own system prompt, and REVERSE keeps the main
     configuration,
     artifacts: adapters.runPayloadArtifacts,
     protector: adapters.payloadProtector,
-    handles: { listRunExecutionHandles: async () => [] },
     clock: adapters.clock,
     ids: adapters.ids,
     runsInSubthread: async (runId) => runId === "subthread-run",
@@ -828,9 +870,9 @@ it("[ADR-0285] puts the subthread status board only in the main conversation's r
     configuration,
     artifacts: adapters.runPayloadArtifacts,
     protector: adapters.payloadProtector,
-    handles: { listRunExecutionHandles: async () => [] },
     clock: adapters.clock,
     ids: adapters.ids,
+    soul: async () => ({ version: 3, text: "说话\n只说结论。" }),
     proposalBoard: async (threadId) => `【提案记录】\n- for ${threadId}`,
     unneededBoard: async (threadId) =>
       threadId === "thread:main" ? "【不该做记录】\n- said" : undefined,
@@ -847,8 +889,11 @@ it("[ADR-0285] puts the subthread status board only in the main conversation's r
     new TextDecoder().decode(call.plaintext),
   );
   expect(instruction).not.toContain("后台在办");
-  expect(instruction).toContain("要不要开口，看后果轻重");
+  expect(instruction).toContain("什么事该主动、什么事该克制，照 Soul");
   expect(instruction).toContain("“不该做”记录");
+  expect(instruction).toMatch(
+    /\n# Soul 第 3 版\n[^#]+\n说话\n只说结论。\n\n（Soul 到这里结束）[^\n]+$/u,
+  );
   expect(environment).toContain("联网搜索：本轮没有。");
   expect(
     environment?.endsWith(

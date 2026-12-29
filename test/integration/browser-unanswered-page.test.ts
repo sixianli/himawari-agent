@@ -43,6 +43,8 @@ function html(response: ServerResponse, body: string) {
   response.end(`<!doctype html>${body}`);
 }
 
+let refusals = 0;
+
 beforeAll(async () => {
   pageServer = createServer((request, response) => {
     if (!request.headers["proxy-authorization"]) {
@@ -51,6 +53,7 @@ beforeAll(async () => {
       return;
     }
     const { pathname } = new URL(request.url ?? "/", SITE);
+    if (pathname === "/shut") refusals += 1;
     if (request.method === "POST") orders += 1;
     if (pathname === "/sign-in")
       return void setTimeout(() => {
@@ -238,14 +241,29 @@ describe("a page that answers late or never", () => {
     "[ADR-0392] tells the model a site refused the cloud browser instead of leaving it to guess",
     async () => {
       const { value } = await use(
-        call("call:shut", { action: "open", url: `${SITE}/shut` }),
+        call("call:shut", { action: "open", url: "http://shut.invalid/shut" }),
         browserTools(),
       );
       expect(value).toMatchObject({
         page: { title: "shut" },
-        browser: { phase: "refused", status: 403, site: "errands.invalid" },
-        note: expect.stringContaining("网站拒绝了云端浏览器"),
+        browser: { phase: "refused", status: 403, site: "shut.invalid" },
+        note: expect.stringMatching(/网站拒绝了云端浏览器[\s\S]*用手机打开/u),
       });
+      const again = await use(
+        call("call:shut-again", { action: "open", url: "http://shut.invalid/shut" }),
+        browserTools(),
+      ).catch((error: unknown) => error);
+      expect(again).toMatchObject({
+        code: "BROWSER_SITE_REFUSED_LATELY",
+        note: expect.stringMatching(/最近拒绝过云端浏览器[\s\S]*用手机打开/u),
+      });
+      expect(refusals).toBe(1);
+      const insisted = await use(
+        call("call:shut-insisted", { action: "open", url: "http://shut.invalid/shut" }),
+        browserTools(),
+      );
+      expect(insisted.value).toMatchObject({ browser: { phase: "refused", status: 403 } });
+      expect(refusals).toBe(2);
     },
     CALL_MS,
   );

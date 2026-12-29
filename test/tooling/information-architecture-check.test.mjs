@@ -2,12 +2,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  ENTRY_PATH,
-  PAGE_PATH,
-  TABLE_PATH,
   checkRepository,
   checkTable,
+  ENTRY_PATH,
   entriesInCode,
+  PAGE_PATH,
+  TABLE_PATH,
 } from "../../clients/apple/scripts/check-information-architecture.mjs";
 
 const root = path.join(import.meta.dirname, "../..");
@@ -24,10 +24,13 @@ describe("the Himawari page information architecture check", () => {
   it("fails when the evaluation row comes back as an entry without a row in the table", () => {
     const source = entrySource
       .replace(
-        "    case devices\n    case about\n",
-        "    case devices\n    case about\n    case evaluation\n",
+        "    case about\n    case developer\n",
+        "    case about\n    case developer\n    case evaluation\n",
       )
-      .replace("case .about: .about\n", "case .about: .about\n        case .evaluation: .using\n");
+      .replace(
+        "case .about, .developer: .about\n",
+        "case .about, .developer: .about\n        case .evaluation: .using\n",
+      );
     const errors = checkTable({
       table: table(),
       code: entriesInCode(source),
@@ -86,5 +89,79 @@ describe("the Himawari page information architecture check", () => {
       pageSource: `${pageSource}\nNavigationLink(value: Page.evaluation) { Text("x") }`,
     });
     expect(errors).toEqual([expect.stringMatching(/^IA_HAND_WRITTEN_ROW .*Page\.evaluation/u)]);
+  });
+
+  it("fails on the page as it was before ADR 0419, with matters listed under who Himawari is", () => {
+    const own = [
+      "soul",
+      "memory",
+      "skills",
+      "files",
+      "projects",
+      "tasks",
+      "doneActions",
+      "timers",
+      "mailbox",
+    ];
+    const before = new Map([
+      ...own.map((id) => [id, "own"]),
+      ["settings", "more"],
+      ["developer", "more"],
+    ]);
+    const changed = table();
+    changed.groups = changed.groups.filter((group) => !["matters", "kept"].includes(group.id));
+    for (const entry of changed.entries) entry.group = before.get(entry.id) ?? entry.group;
+    const source = entrySource
+      .replace("    case matters\n    case own\n    case kept\n", "    case own\n")
+      .replace("    static let onTasksPage: [HerEntryGroup] = [.matters]\n", "")
+      .replace("[.own, .kept, .more]", "[.own, .more]")
+      .replace(
+        /case \.timers, \.tasks, \.doneActions: \.matters[\s\S]*?case \.settings: \.more/u,
+        `case ${own.map((id) => `.${id}`).join(", ")}: .own\n        case .settings, .developer: .more`,
+      )
+      .replace("case .about, .developer: .about", "case .about: .about");
+    expect(checkTable({ table: changed, code: entriesInCode(source), pageSource })).toEqual(
+      ["timers", "tasks", "doneActions"].map((id) =>
+        expect.stringMatching(
+          new RegExp(`^IA_QUESTION_MISMATCH ${id}: it answers now, but own answers who`, "u"),
+        ),
+      ),
+    );
+  });
+
+  it("fails when an entry or a group does not say which question it answers", () => {
+    const changed = table();
+    delete changed.entries.find((entry) => entry.id === "timers").question;
+    delete changed.groups.find((group) => group.id === "kept").question;
+    expect(checkTable({ table: changed, code: entriesInCode(entrySource), pageSource })).toEqual([
+      expect.stringMatching(/^IA_GROUP_QUESTION_MISSING kept\b/u),
+      expect.stringMatching(/^IA_ENTRY_QUESTION_MISSING timers\b/u),
+    ]);
+  });
+
+  it("fails when an entry is in two groups or a group is on two pages", () => {
+    const changed = table();
+    changed.entries.push({ ...changed.entries.find((entry) => entry.id === "tasks") });
+    const source = entrySource
+      .replace(
+        "case .files, .projects, .mailbox: .kept",
+        "case .files, .projects, .mailbox: .kept\n        case .timers: .matters",
+      )
+      .replace("[.own, .kept, .more]", "[.own, .kept, .more, .matters]");
+    expect(checkTable({ table: changed, code: entriesInCode(source), pageSource })).toEqual([
+      "IA_ENTRY_TWICE tasks: one entry belongs to one group",
+      "IA_ENTRY_TWICE timers: one entry belongs to one group",
+      "IA_GROUP_TWICE matters: it is on two pages",
+    ]);
+  });
+
+  it("fails when the tasks page gets a hand-written row outside HerEntry", () => {
+    const errors = checkTable({
+      table: table(),
+      code: entriesInCode(entrySource),
+      pageSource,
+      tasksPageSource: 'NavigationLink(value: HerPage.Page.mailbox) { Text("x") }',
+    });
+    expect(errors).toEqual([expect.stringMatching(/^IA_HAND_WRITTEN_ROW .*Page\.mailbox/u)]);
   });
 });

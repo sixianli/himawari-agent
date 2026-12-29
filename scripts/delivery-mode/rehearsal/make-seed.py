@@ -31,16 +31,18 @@ def secret_material(purpose):
     return secrets.token_hex(32)
 
 
+ROUTE_IDENTITY = ('hostId', 'workerInstanceId')
+
+
 def with_public_fetch(config, targets):
     run_policy = config.setdefault('runPolicy', {})
     maximum = targets.get('publicFetchMaximumBytes')
     coding = run_policy.get('coding') or {}
-    if 'publicFetch' in run_policy or not isinstance(maximum, int) or not coding.get('hostId') or not coding.get('workerInstanceId'):
+    if 'publicFetch' in run_policy or not isinstance(maximum, int) or not coding.get('hostId'):
         return
     run_policy['publicFetch'] = {
         'scopeSource': 'private_temp',
-        'hostId': coding['hostId'],
-        'workerInstanceId': coding['workerInstanceId'],
+        **{name: coding[name] for name in ROUTE_IDENTITY if name in coding},
         'capabilityRef': 'himawari.public-fetch',
         'capabilityVersion': '1.0.0',
         'maximumBytes': maximum,
@@ -70,6 +72,8 @@ TARGETS_BY_PARAMETER = {
     'apple_push': 'applePush',
     'operator': 'operator',
     'projects_github': 'projectsGithub',
+    'voice_call': 'voiceCall',
+    'project_pace': 'projectPace',
 }
 
 
@@ -100,6 +104,18 @@ def with_earlier_deploy_targets(config, targets, make_packet):
     return sorted(additions)
 
 
+def without_what_earlier_deploys_retired(config, make_packet):
+    dropped = []
+    for section, names in getattr(packet_maker(make_packet), 'RETIRED_CONFIGURATION', {}).items():
+        holder = config
+        for step in section.split('.'):
+            holder = holder.get(step) if isinstance(holder, dict) else None
+        for name in names if isinstance(holder, dict) else []:
+            if holder.pop(name, None) is not None:
+                dropped.append(section + '.' + name)
+    return sorted(dropped)
+
+
 def with_door(config, instance):
     socket_path = (instance.get('door') or {}).get('socket')
     if not socket_path:
@@ -125,6 +141,7 @@ def main():
     if door:
         print('REHEARSAL_SEED_DOOR ' + door)
     if len(sys.argv) == 5:
+        print('REHEARSAL_SEED_RETIRED ' + ','.join(without_what_earlier_deploys_retired(config, Path(sys.argv[4]))))
         print('REHEARSAL_SEED_RUN_POLICY ' + ','.join(with_earlier_deploy_targets(config, targets, Path(sys.argv[4]))))
     config_path = seed / 'etc/himawari/config.json'
     config_path.parent.mkdir(parents=True, exist_ok=True)

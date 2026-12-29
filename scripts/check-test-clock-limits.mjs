@@ -16,12 +16,53 @@ const MEASURED_IN_PLACE = new RegExp(
 );
 const MEASURED_BEFORE = new RegExp(String.raw`\bconst (\w+)(?:: \w+)? =\s*${CLOCK}\s*-`, "g");
 
+const WAITED_EXACTLY = new RegExp(
+  String.raw`expect(?:\.soft)?\(\s*${CLOCK}\s*-[^;]*?\)\s*\.\s*toBeGreaterThan(?:OrEqual)?\([^;]*?[A-Za-z][^;]*?\);`,
+  "g",
+);
+
+export function exactWaits(text) {
+  return [...text.matchAll(WAITED_EXACTLY)].map(
+    (match) => text.slice(0, match.index).split("\n").length,
+  );
+}
+
 const REAL_MACHINE = "test/integration/";
 const FAST_ENOUGH =
   /expect(?:\.soft)?\(\s*(?:perSecond|\w+PerSecond)\s*\)\s*\.\s*toBeGreaterThan(?:OrEqual)?\(/g;
 
 export function speedLimits(file, text) {
   return file.startsWith(REAL_MACHINE) ? [...text.matchAll(FAST_ENOUGH)].length : 0;
+}
+
+const DECLARED = /\bfunction (\w+)\(|\bconst (\w+) = (?:async )?\([^)]*\)[^=\n]*=>/g;
+const READS_THE_CLOCK = new RegExp(CLOCK);
+
+function helpersWithAClock(text) {
+  return [...text.matchAll(DECLARED)]
+    .filter((declared) => {
+      const start = text.slice(declared.index).search(declared[1] ? /\{\n/ : /=>/);
+      const from = declared.index + start + (declared[1] ? 0 : 2);
+      const body = text.slice(from).match(/^\s*/)[0].length + from;
+      return start >= 0 && READS_THE_CLOCK.test(loopBody(text, body));
+    })
+    .map((declared) => declared[1] ?? declared[2]);
+}
+
+function measuredByAHelper(text) {
+  return helpersWithAClock(text).reduce(
+    (total, name) =>
+      total +
+      [
+        ...text.matchAll(
+          new RegExp(
+            String.raw`expect(?:\.soft)?\(\s*(?:await\s+)?${name}\([^;]*?\)\s*\)\s*${AT_MOST}`,
+            "g",
+          ),
+        ),
+      ].length,
+    0,
+  );
 }
 
 export function clockLimits(text) {
@@ -36,15 +77,26 @@ export function clockLimits(text) {
       ].length,
     0,
   );
-  return [...text.matchAll(MEASURED_IN_PLACE)].length + named;
+  return [...text.matchAll(MEASURED_IN_PLACE)].length + named + measuredByAHelper(text);
 }
 
 const SWIFT_TESTS = "clients/apple/Tests/";
 const SWIFT_AT_MOST =
   /#(?:expect|require)\([^\n]*?(?:<=?\s*(?:Duration)?\.(?:seconds|milliseconds)\(|\btimeIntervalSince(?:Now)?\b[^\n]*?\s<=?\s)/gu;
+const SWIFT_SHORT_PATIENCE =
+  /\b\w*Patience\([^()]*?(?:Seconds: 0?\.\d|\.milliseconds\(|\.seconds\(0?\.\d)/gu;
+
+const SWIFT_CLOCK = String.raw`(?:\bDate\(\)|\b\w*[cC]lock\.now\b)`;
+const SWIFT_WAIT_WITH_A_DEADLINE = new RegExp(
+  String.raw`^[^\n#]*(?:${SWIFT_CLOCK} [<>]=? |[<>]=? ${SWIFT_CLOCK}|\bfor _ in 0 ?\.\.[.<] ?[\d_]+ where !)`,
+  "gmu",
+);
 
 export function swiftClockLimits(text) {
-  return [...text.matchAll(SWIFT_AT_MOST)].length;
+  return [SWIFT_AT_MOST, SWIFT_SHORT_PATIENCE, SWIFT_WAIT_WITH_A_DEADLINE].reduce(
+    (total, shape) => total + [...text.matchAll(shape)].length,
+    0,
+  );
 }
 
 const COUNTED_LOOP =
@@ -84,6 +136,8 @@ export function check(files, readSource, allowlist) {
   const problems = sources.flatMap(([file, text]) =>
     turnCountWaits(text).map((line) => `TEST_TURN_COUNT_WAIT ${file}:${line}`),
   );
+  for (const [file, text] of sources)
+    problems.push(...exactWaits(text).map((line) => `TEST_EXACT_WAIT ${file}:${line}`));
   for (const [file, count] of found) {
     const allowed = allowlist[file] ?? 0;
     if (count > allowed)
@@ -117,9 +171,13 @@ function main() {
       process.stderr.write(
         "TEST_TURN_COUNT_WAIT_HELP 测试不许用“转够多少圈”来等真实的读写：假时钟一圈只要几十微秒，机器一忙，圈数用完时程序的文件还没写好，就误红。改成按真实时间等，写法见 apps/agent-service/test/service-orchestration.unit.test.ts 的 advanceUntil\n",
       );
+    if (problems.some((problem) => problem.startsWith("TEST_EXACT_WAIT")))
+      process.stderr.write(
+        "TEST_EXACT_WAIT_HELP 测试不许用时钟断言“等了至少这么久”，又拿定时器自己的时长当下限：定时器和时钟各自取整，差不到 1 毫秒就误红（500 不大于 500）。改成核对先后，写法见 apps/execution-worker/test/service-main.unit.test.ts 的 gaveUpWhileStandingBy\n",
+      );
     if (problems.some((problem) => problem.startsWith("TEST_CLOCK_LIMIT")))
       process.stderr.write(
-        `TEST_CLOCK_LIMIT_HELP 测试不许断言“某一步在几秒内做完”或“每秒至少几次”：机器一忙就误红，会把别人的 PR 踢出合并队列。要证明“没有干等”，就把那个等待设得比测试自己的时限还长，真的干等时测试自己会超时失败（Swift 写 @Test(.timeLimit(.minutes(1)))，照 LocationReadingTests.swift）；或者核对只有没干等才会出现的结果；要证明“够快”，用假的时钟单独测。${ALLOWLIST_PATH} 里是还没改的旧写法，只许减少：改掉了就把数字改小或删掉那一行\n`,
+        `TEST_CLOCK_LIMIT_HELP 测试不许断言“某一步在几秒内做完”或“每秒至少几次”：机器一忙就误红，会把别人的 PR 踢出合并队列。要证明“没有干等”，就把那个等待设得比测试自己的时限还长，真的干等时测试自己会超时失败（Swift 写 @Test(.timeLimit(.minutes(1)))，照 LocationReadingTests.swift）；Swift 测试传给产品代码的耐心（…Patience）也不许短于一秒：机器一忙它先到，结果就变了，改成由测试控制那次等待，照 VoiceCallLineTests.swift 的 endingTellsTheServerAndWaitsForItsGoodbye；或者核对只有没干等才会出现的结果；Swift 测试等一件事发生，也不许自己限几秒或转多少圈（Date() > deadline、for _ in 0 ..< 400 where !met()），改成那件事一发生就叫醒测试，照 VoiceCallLineTests.swift 的 Happenings；要证明“够快”，用假的时钟单独测。${ALLOWLIST_PATH} 里是还没改的旧写法，只许减少：改掉了就把数字改小或删掉那一行\n`,
       );
     process.exit(1);
   }

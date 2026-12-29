@@ -38,6 +38,21 @@ final class PerceptionDeletionTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5), "switching back to episodes did not list them again")
     }
 
+    func testTappingADayAsksBeforeDeletingItAndCancelKeepsIt() {
+        let app = DemoApp.launch("next-7-delete-perception-days")
+        let today = SourceText.zh(module, "delete.today")
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", today)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the list by day has no row for today")
+        XCTAssertTrue(app.staticTexts[SourceText.zh(module, "delete.confirmBody")].firstMatch.exists, "the page does not say that deleting cannot be undone")
+        row.tap()
+        let question = SourceText.zh(module, "delete.confirmDay").replacingOccurrences(of: "%@", with: today)
+        XCTAssertTrue(app.staticTexts[question].waitForExistence(timeout: 5), "tapping a day did not ask \(question)")
+        dismissWithoutDeleting(in: app)
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !app.staticTexts[question].exists }, "cancel did not close the question")
+        XCTAssertFalse(deletedNotice(in: app).waitForExistence(timeout: 2), "cancel still deleted the day")
+        XCTAssertTrue(row.exists, "cancel removed the day from the list")
+    }
+
     func testDeletingAWholeEpisodeAsksFirst() {
         let app = DemoApp.launch("next-7-delete-perception-episode")
         let whole = app.buttons[SourceText.zh(module, "delete.wholeEpisode")].firstMatch

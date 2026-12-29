@@ -125,6 +125,43 @@ final class AppReporterTests: XCTestCase {
         ])])
     }
 
+    func testAnOutageNobodyCouldSeeIsNotReported() async throws {
+        let server = ReportServer()
+        let clock = Clock()
+        let reports = try reporter(server, clock: clock)
+
+        reports.screenChanged(onScreen: false)
+        reports.connectionChanged(online: false, offlineShown: true)
+        clock.date = clock.date.addingTimeInterval(900)
+        reports.connectionChanged(online: true, offlineShown: false)
+        await settle(reports)
+
+        let delivered = await server.sent
+        XCTAssertEqual(entries(delivered), [])
+    }
+
+    func testAnOutageIsCountedOnlyWhileItIsOnScreen() async throws {
+        let server = ReportServer()
+        let clock = Clock()
+        let reports = try reporter(server, clock: clock)
+
+        reports.connectionChanged(online: false, offlineShown: true)
+        clock.date = clock.date.addingTimeInterval(5)
+        reports.screenChanged(onScreen: false)
+        clock.date = clock.date.addingTimeInterval(900)
+        reports.screenChanged(onScreen: true)
+        clock.date = clock.date.addingTimeInterval(7)
+        reports.connectionChanged(online: true, offlineShown: false)
+        await settle(reports)
+
+        let delivered = await server.sent
+        let lasted = entries(delivered).compactMap { entry -> JSONValue? in
+            guard case let .object(fields) = entry else { return nil }
+            return fields["durationMs"]
+        }
+        XCTAssertEqual(lasted, [.number(5000), .number(7000)])
+    }
+
     func testEntriesThatCouldNotBeSentAreKeptAcrossRestartsAndSentLater() async throws {
         let server = ReportServer()
         await server.fail(true)
@@ -171,6 +208,38 @@ final class AppReporterTests: XCTestCase {
             "occurredAt": .string("2026-12-09T08:00:00.000Z"),
             "durationMs": .null,
         ])])
+    }
+
+    func testACrashCountsForTheBuildThatCrashedNotTheOneInstalledSince() async throws {
+        let server = ReportServer()
+        let clock = Clock()
+        AppLaunchClock.processLaunched(inForeground: true, uptime: 100)
+        let reports = try reporter(server, clock: clock)
+        await server.fail(true)
+        reports.connectionChanged(online: true, offlineShown: false)
+        reports.diagnosed([AppDiagnosticFinding(
+            kind: .crash,
+            periodStart: Date(timeIntervalSince1970: 1_796_716_800),
+            periodEnd: Date(timeIntervalSince1970: 1_796_803_200),
+            ordinal: 0,
+            durationMs: nil,
+            appVersion: "2026.1208.1",
+            appBuild: "809"
+        )])
+        await settle(reports)
+        await server.fail(false)
+        await settle(reports)
+
+        let delivered = await server.sent
+        let sent = submitted(delivered, "app.report.submit")
+        let builds = sent.map { payload in
+            [payload["appBuild"], payload["appVersion"]]
+        }
+        XCTAssertEqual(builds, [
+            [.string("812"), .string("2026.1209.3")],
+            [.string("809"), .string("2026.1208.1")],
+        ])
+        XCTAssertEqual(entries(delivered).count, 2)
     }
 
     private func settle(_ reports: AppReporter) async {

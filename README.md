@@ -66,7 +66,6 @@ TypeScript monorepo（npm workspaces），Node.js `>=22.22.3`，Agent 循环用 
 | 目录 | 放什么 |
 | --- | --- |
 | `apps/agent-service` | 主服务：对话调度、工具、收件箱、记忆、推送，把各个包组装起来 |
-| `apps/execution-worker` | 和主服务一起启动的独立进程，只剩启动握手，不执行任何工具 |
 | `apps/admin-cli` | 服务器上的 `himawari` 管理命令：建库和升级、备份恢复、诊断 |
 | `packages/domain` | 领域对象和必须始终成立的规则 |
 | `packages/application` | 产品的接口定义和应用服务，不碰数据库和 Node.js |
@@ -78,7 +77,7 @@ TypeScript monorepo（npm workspaces），Node.js `>=22.22.3`，Agent 循环用 
 | `packages/runtime-sandbox` | 每人一台电脑的管理程序、电脑镜像和网络出口 |
 | `packages/sensitive-capture` | 识别并遮盖密码、密钥 |
 | `packages/calibration` | 判断门槛的统计 |
-| `packages/gateway-contracts`、`packages/execution-contracts` | 客户端协议和执行进程协议 |
+| `packages/gateway-contracts`、`packages/execution-contracts` | 客户端协议，和主人电脑里运行工具的程序收到的输入格式 |
 | `packages/testing` | 测试用的参考实现 |
 | `clients/apple` | iPhone 和 Mac 的原生 App（SwiftUI），见[它的说明](clients/apple/README.md) |
 | `clients/chrome-extension` | 让 Himawari 借用你 Mac 上 Chrome 的扩展 |

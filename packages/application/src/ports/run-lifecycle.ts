@@ -54,6 +54,7 @@ export interface RunCompletionInput extends RunCommandContext {
   readonly output: RuntimeSuccessfulOutput;
   readonly dataClassification: DataClassification;
   readonly background?: { readonly holds: readonly RunBackgroundHold[] };
+  readonly unshown?: true;
   readonly recoveryCheckpointRevision?: number;
 }
 
@@ -95,7 +96,6 @@ export interface BackgroundRunRecord {
   readonly holds: readonly RunBackgroundHold[];
   readonly runStatus: RunStatus;
   readonly leaseLive: boolean;
-  readonly resourcesReleased: boolean;
 }
 
 export interface UnattendedRunRecord {

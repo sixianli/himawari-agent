@@ -8,7 +8,6 @@ import {
   type DecisionLedgerPort,
   type DurableMemoryService,
   isModelVisible,
-  type MailMatchParameters,
   type McpMemorySyncStorePort,
   MEMORY_REVIEW_EXPAND_BATCH,
   MEMORY_REVIEW_LIST_LIMIT,
@@ -16,14 +15,12 @@ import {
   type MemoryBookStorePort,
   type MemoryCategory,
   type MemoryChangeBatchStorePort,
-  type MemoryExtractionAuditRecord,
   type MemoryHistoryEvent,
   type MemoryProjectionJobStatePort,
   type MemoryReminderStorePort,
   type MemoryReviewStorePort,
   type MemorySourceMessage,
   modelVisibleCeiling,
-  OWNER_RULE_SUMMARY_LIMIT,
   type OwnerProfileService,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -31,8 +28,6 @@ import {
   type ProductConfiguration,
   type ProductMemoryRecord,
   type ProductMemoryStatePort,
-  type RuleReviewOwnerStorePort,
-  reviewMemoryVisible,
   type UnitOfWorkPort,
 } from "@himawari-agent/application";
 import { sameClassification, storedClassification } from "@himawari-agent/application/runtime-port";
@@ -41,13 +36,14 @@ import {
   type GatewayV2Command,
   type GatewayV2Query,
   type GatewayV2Snapshot,
+  isReferenceOrigin,
+  MEMORY_IMPORT_FILE_NAME_MAXIMUM,
   MEMORY_IMPORT_PREVIEW_ITEMS_MAXIMUM,
   MEMORY_SOURCE_REF_MAX_LENGTH,
   MEMORY_TRASH_RETENTION_DAYS,
-  RULE_CONDITION_FIELDS,
+  type MemoryOriginName,
 } from "@himawari-agent/gateway-contracts";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
-import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import {
   capImportCandidates,
   type ImportDuplicateVerdict,
@@ -59,6 +55,7 @@ import {
 } from "./memory-import-preview.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
 import { type DecisionChainMemoryView, readDecisionChain } from "./production-decision-chain.js";
+import { type McpAgentNames, mcpConnectionSubject } from "./production-mcp-connections.js";
 import {
   externalProposalBatchId,
   type ProductionMcpMemoryWriter,
@@ -69,8 +66,9 @@ import {
   type ProductionMemoryClassifier,
   UNCLASSIFIED,
 } from "./production-memory-classification.js";
+import { undoMemoryImport } from "./production-memory-file-import.js";
 import type { ProductionImportDuplicateChecker } from "./production-memory-import-duplicates.js";
-import { OwnerRuleError, type ProductionOwnerRuleWriter } from "./production-owner-rules.js";
+import { shownAsChange } from "./production-memory-notices.js";
 import {
   ProductionReminderWriter,
   REMINDER_MEMORY_ID_PREFIX,
@@ -81,23 +79,16 @@ type MemoryId = Parameters<ProductMemoryStatePort["read"]>[0];
 type GenerationId = Parameters<DurableMemoryService["delete"]>[1];
 type OverviewSnapshot = Extract<GatewayV2Snapshot, { type: "memory.overview.snapshot" }>;
 type BasisSnapshot = Extract<GatewayV2Snapshot, { type: "memory.basis.snapshot" }>;
-type ClassifySnapshot = Extract<GatewayV2Snapshot, { type: "memory.classify.snapshot" }>;
 type ImportDuplicateResultView = Awaited<
   ReturnType<ProductionImportDuplicateChecker["check"]>
 >[number];
 type ImportPreviewSnapshot = Extract<GatewayV2Snapshot, { type: "memory.import.preview.snapshot" }>;
-type ImportDuplicatesSnapshot = Extract<
-  GatewayV2Snapshot,
-  { type: "memory.import.duplicates.snapshot" }
->;
 const BASIS_NODES_SHOWN = 200;
 type Command<T extends GatewayV2Command["type"]> = Extract<GatewayV2Command, { type: T }>;
 
 export const PRODUCTION_MEMORY_OPERATIONS = Object.freeze([
   "memory.overview.read",
   "memory.basis.read",
-  "memory.classify.read",
-  "memory.import.duplicates.read",
   "memory.import.preview.read",
   "decision.chain.read",
   "memory.mutate",
@@ -120,7 +111,6 @@ export const PRODUCTION_MEMORY_OPERATIONS = Object.freeze([
   "memory.external.respond",
   "memory.external.undo",
   "memory.mcpSync.projectDecide",
-  "memory.mcpSync.noteDecide",
   "memory.mcpSync.attentionResolve",
 ] as const);
 const PINNABLE_CATEGORIES: ReadonlySet<MemoryCategory> = new Set([
@@ -135,12 +125,6 @@ const CHANGE_BATCHES_LISTED = 20;
 const CASCADE_BATCH_PREFIX = "cascade:";
 const CHANGE_BATCHES_SHOWN_MS = 7 * 24 * 60 * 60_000;
 
-function ruleSummary(parameters: unknown, ruleId: string): string {
-  const summary = (parameters as { readonly summary?: unknown } | null)?.summary;
-  return typeof summary === "string" && summary.trim().length > 0
-    ? summary.trim().slice(0, OWNER_RULE_SUMMARY_LIMIT)
-    : ruleId;
-}
 const REMINDERS_SHOWN = 10;
 const UPCOMING_SHOWN = 20;
 const UPCOMING_WINDOW_MS = 60 * 24 * 3_600_000;
@@ -154,16 +138,6 @@ const OWNER_POLICY_VERSION = "memory-owner:v1";
 const OWNER_RULE_IMPORTANCE = 800;
 const OWNER_MEMORY_IMPORTANCE = 500;
 const IMPORT_POLICY_VERSION = "memory-import:v1";
-const EXTERNAL_PROPOSALS_SHOWN = 100;
-const EXTERNAL_BATCHES_SHOWN = 10;
-const MCP_SYNC_ENTRIES_SHOWN = 200;
-
-function unsupportedRuleAction(): never {
-  throw new ApplicationPortError(
-    PORT_ERROR_CODES.INVALID_OPERATION,
-    "MEMORY_RULE_ACTION_UNSUPPORTED",
-  );
-}
 
 function nextYear(instant: string): string {
   const date = new Date(instant);
@@ -240,13 +214,6 @@ export async function expandMemoryReviews(
   return expanded;
 }
 
-export type OwnerRuleControl = Pick<
-  ProductionOwnerRuleWriter,
-  "list" | "undo" | "confirm" | "reconfirm"
->;
-
-const RULE_QUOTE_CHAIN_MAX_DEPTH = 8;
-
 export class ProductionMemoryControl {
   private readonly options: {
     readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
@@ -272,13 +239,7 @@ export class ProductionMemoryControl {
     readonly changeBatches?: {
       readonly store: Pick<
         MemoryChangeBatchStorePort,
-        | "list"
-        | "listItems"
-        | "listFlags"
-        | "listRules"
-        | "read"
-        | "requestCascadeForNew"
-        | "cascadeRequest"
+        "list" | "listItems" | "listFlags" | "read" | "requestCascadeForNew" | "cascadeRequest"
       >;
       readonly undo: (batchId: string) => Promise<unknown>;
     };
@@ -294,25 +255,20 @@ export class ProductionMemoryControl {
       | "listFloating"
       | "moveFloating"
     >;
-    readonly ownerRules?: OwnerRuleControl;
-    readonly actionRules?: Pick<BuiltInActionRuleSwitches, "list" | "setAskFirst">;
     readonly allowances?: Pick<OwnerAllowances, "list" | "days">;
-    readonly reviews?: {
-      readonly memories: MemoryReviewStorePort;
-      readonly rules: RuleReviewOwnerStorePort;
-    };
+    readonly reviews?: MemoryReviewStorePort;
     readonly payloads: PayloadStorePort;
     readonly protector: PayloadProtectorPort;
     readonly clock: ClockPort;
     readonly timeZone: OwnerTimeZoneReader;
     readonly externalProposals?: Pick<
       ProductionMcpMemoryWriter,
-      "listPending" | "pendingSummary" | "listBatches" | "undoBatch" | "respond"
+      "undoBatch" | "respond" | "sourcesOf"
     >;
-    readonly mcpSync?: McpMemorySyncStorePort;
+    readonly agentNames?: () => Promise<McpAgentNames>;
+    readonly mcpSync?: Pick<McpMemorySyncStorePort, "decideProject" | "resolveAttention">;
     readonly classifier?: Pick<ProductionMemoryClassifier, "classify" | "split">;
     readonly importDuplicates?: Pick<ProductionImportDuplicateChecker, "check" | "existingLimit">;
-    readonly onAudit: (record: MemoryExtractionAuditRecord) => void;
   };
 
   constructor(options: ProductionMemoryControl["options"]) {
@@ -350,6 +306,7 @@ export class ProductionMemoryControl {
   ): Promise<{
     readonly contentRef: string;
     readonly stance: string | null;
+    readonly origin: MemoryOriginName | null;
     readonly copied: boolean;
   }> {
     if (current.status !== "active" || (current.attributes?.supersededBy ?? null) !== null)
@@ -374,7 +331,12 @@ export class ProductionMemoryControl {
         "MEMORY_VERSION_ALREADY_CURRENT",
       );
     if (sameClassification(payload.dataClassification, current.dataClassification))
-      return { contentRef: event.contentRef, stance: event.stance, copied: false };
+      return {
+        contentRef: event.contentRef,
+        stance: event.stance,
+        origin: event.origin,
+        copied: false,
+      };
     if (
       classificationRank(payload.dataClassification) >
       classificationRank(current.dataClassification)
@@ -398,9 +360,9 @@ export class ProductionMemoryControl {
     } catch (error) {
       if (!(error instanceof ApplicationPortError) || error.code !== PORT_ERROR_CODES.DUPLICATE)
         throw error;
-      return { contentRef: copy.ref, stance: event.stance, copied: false };
+      return { contentRef: copy.ref, stance: event.stance, origin: event.origin, copied: false };
     }
-    return { contentRef: copy.ref, stance: event.stance, copied: true };
+    return { contentRef: copy.ref, stance: event.stance, origin: event.origin, copied: true };
   }
 
   async #replacedInto(memoryId: MemoryId, headId: MemoryId): Promise<boolean> {
@@ -477,11 +439,6 @@ export class ProductionMemoryControl {
     const imports = await this.options.book.listImportBatches({ ...scope, limit: IMPORTS_SHOWN });
     const pins = await this.options.book.listProfilePins(scope);
     const due = await this.#dueReminders();
-    const external = (await this.options.externalProposals?.pendingSummary(
-      EXTERNAL_PROPOSALS_SHOWN,
-    )) ?? { total: 0, items: [] };
-    const externalBatches =
-      (await this.options.externalProposals?.listBatches(EXTERNAL_BATCHES_SHOWN)) ?? [];
     return JSON.stringify([
       active.map(({ id, revision }) => [id, revision, historyCount.get(id) ?? 0]),
       due.map(({ id, updatedAt }) => [id, updatedAt]),
@@ -492,48 +449,7 @@ export class ProductionMemoryControl {
       suggestions.map(({ id }) => id),
       imports.map(({ id, undoneAt }) => [id, undoneAt]),
       pins.map(({ memoryId, pinned, updatedAt }) => [memoryId, pinned, updatedAt]),
-      external.total,
-      external.items.map(({ id, dataClassification }) => [id, dataClassification]),
-      externalBatches.map(({ batchId, decidedAt }) => [batchId, decidedAt]),
     ]);
-  }
-
-  async externalProposalViews(limit: number) {
-    const { total, items } = await this.#externalProposals(limit);
-    return { total, items };
-  }
-
-  async rulesNeedingReview() {
-    const rules = ((await this.options.ownerRules?.list()) ?? []).filter(
-      ({ status }) => status === "needs_review",
-    );
-    return Promise.all(
-      rules.map(async (rule) => ({
-        ...rule,
-        dataClassification: await this.#ruleClassification(rule.sourceMemoryId),
-      })),
-    );
-  }
-
-  async #ruleClassification(
-    sourceMemoryId: string | null,
-  ): Promise<ProductMemoryRecord["dataClassification"]> {
-    const { ownerId, agentId } = this.options.configuration;
-    const record = sourceMemoryId
-      ? await this.options.state.read(sourceMemoryId as MemoryId).catch(() => undefined)
-      : undefined;
-    if (
-      !record ||
-      record.ownerId !== ownerId ||
-      record.agentId !== agentId ||
-      record.status === "trashed" ||
-      record.status === "deletion_pending" ||
-      record.status === "deleted_verified"
-    )
-      return "private";
-    return classificationRank(record.dataClassification) > classificationRank("private")
-      ? record.dataClassification
-      : "private";
   }
 
   async dueReminderViews(limit: number) {
@@ -716,21 +632,8 @@ export class ProductionMemoryControl {
           beforeText: null,
           undone: false,
         });
-      const rules = (await changeBatches.store.listRules(batch.id)).map((rule) => ({
-        ruleId: rule.ruleId,
-        action: rule.action,
-        summary: ruleSummary(rule.afterParameters ?? rule.beforeParameters, rule.ruleId),
-        beforeSummary:
-          rule.action === "unsure" ? null : ruleSummary(rule.beforeParameters, rule.ruleId),
-        undone: rule.undoneRevision !== null,
-      }));
       const kind = batch.kind;
-      if (
-        (rows.length === 0 && rules.length === 0) ||
-        batch.finishedAt === null ||
-        kind === "episode"
-      )
-        continue;
+      if (rows.length === 0 || batch.finishedAt === null || !shownAsChange(kind)) continue;
       views.push({
         batchId: batch.id,
         kind,
@@ -738,7 +641,43 @@ export class ProductionMemoryControl {
         undone: batch.undoneAt !== null,
         because: kind === "cascade" ? await this.#cascadeBecause(batch.id) : null,
         items: rows,
-        rules,
+        rules: [],
+      });
+    }
+    return views;
+  }
+
+  async sourceRecheckViews(): Promise<OverviewSnapshot["payload"]["sourceRechecks"]> {
+    const changeBatches = this.options.changeBatches;
+    if (!changeBatches) return [];
+    const { ownerId, agentId } = this.options.configuration;
+    const batches = (
+      await changeBatches.store.list({ ownerId, agentId, limit: CHANGE_BATCHES_LISTED })
+    ).filter(({ kind, status }) => kind === "recheck" && status === "completed");
+    const views: OverviewSnapshot["payload"]["sourceRechecks"][number][] = [];
+    for (const batch of batches) {
+      if (batch.finishedAt === null) continue;
+      const items = await changeBatches.store.listItems(batch.id);
+      if (items.length === 0) continue;
+      const records = await this.options.state.readMany({
+        ownerId,
+        agentId,
+        memoryIds: items.map(({ memoryId }) => memoryId),
+      });
+      const rows: OverviewSnapshot["payload"]["sourceRechecks"][number]["items"][number][] = [];
+      for (const memory of records)
+        rows.push({
+          memoryId: memory.id,
+          text: isModelVisible(memory.dataClassification)
+            ? singleLine(await this.readText(memory.contentRef).catch(() => "")) || null
+            : null,
+          origin: memory.attributes?.origin ?? "unchecked",
+        });
+      views.push({
+        batchId: batch.id,
+        finishedAt: batch.finishedAt,
+        undone: batch.undoneAt !== null,
+        items: rows,
       });
     }
     return views;
@@ -762,94 +701,8 @@ export class ProductionMemoryControl {
     return { text, trashed: request.trashed };
   }
 
-  async #externalProposals(limit: number) {
-    const writer = this.options.externalProposals;
-    if (!writer) return { total: 0, items: [], batches: [] };
-    const { items, total } = await writer.listPending(limit);
-    return {
-      total,
-      items: items.map(({ id, text, category, dataClassification, client, receivedAt }) => ({
-        proposalId: id,
-        text,
-        category,
-        dataClassification,
-        client,
-        receivedAt,
-      })),
-      batches: (await writer.listBatches(EXTERNAL_BATCHES_SHOWN)).map(
-        ({ batchId, decidedAt, committed, rejected }) => ({
-          batchId,
-          decidedAt,
-          committed,
-          rejected,
-        }),
-      ),
-    };
-  }
-
-  async #mcpSyncView() {
-    const store = this.options.mcpSync;
-    if (!store) return { entriesTotal: 0, entries: [], projects: [], attention: [] };
-    const { ownerId, agentId } = this.options.configuration;
-    const overview = await store.overview({ ownerId, agentId, limit: MCP_SYNC_ENTRIES_SHOWN });
-    const entries = [];
-    for (const row of overview.entries) {
-      let text: string;
-      try {
-        text = await this.readText(row.contentRef);
-      } catch {
-        continue;
-      }
-      let previousText: string | null = null;
-      if (row.previousContentRef !== null)
-        try {
-          previousText = await this.readText(row.previousContentRef);
-        } catch {
-          previousText = null;
-        }
-      entries.push({
-        entryId: row.entryId,
-        connectionName: row.connectionName,
-        projectName: row.projectName,
-        category: row.category,
-        classification: row.classification,
-        state: row.state,
-        version: row.version,
-        text,
-        previousText,
-        sourceDeleted: row.sourceDeleted,
-        lastSyncedAt: row.lastSyncedAt,
-      });
-    }
-    return {
-      entriesTotal: overview.entriesTotal,
-      entries,
-      projects: overview.projects.map((project) => ({
-        connectionId: project.connectionId,
-        projectId: project.projectId,
-        connectionName: project.connectionName,
-        projectName: project.projectName,
-        approval: project.approval,
-      })),
-      attention: overview.attention.map(
-        ({ attentionId, projectName, heldEntries, baseline, createdAt, connectionName }) => ({
-          attentionId,
-          connectionName,
-          projectName,
-          heldEntries,
-          baseline,
-          createdAt,
-        }),
-      ),
-    };
-  }
-
   async #mcpSyncCommand(
-    command: Command<
-      | "memory.mcpSync.projectDecide"
-      | "memory.mcpSync.noteDecide"
-      | "memory.mcpSync.attentionResolve"
-    >,
+    command: Command<"memory.mcpSync.projectDecide" | "memory.mcpSync.attentionResolve">,
   ) {
     const store = this.options.mcpSync;
     if (!store)
@@ -862,23 +715,17 @@ export class ProductionMemoryControl {
     const missing = () =>
       new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_MCP_SYNC_TARGET_NOT_FOUND");
     if (command.type === "memory.mcpSync.projectDecide") {
-      const { connectionId, projectId, decision } = command.payload;
+      const { connectionId, projectId, approve } = command.payload;
       const result = await store.decideProject({
         ownerId,
         agentId,
         connectionId,
         projectId,
-        decision,
+        decision: approve ? "approve" : "decline",
         now,
       });
       if (!result.found) throw missing();
       return { resultRef: projectId, replayed: false };
-    }
-    if (command.type === "memory.mcpSync.noteDecide") {
-      const { entryId, decision } = command.payload;
-      const result = await store.decideNote({ ownerId, agentId, entryId, decision, now });
-      if (!result.found) throw missing();
-      return { resultRef: entryId, replayed: false };
     }
     const { attentionId, decision } = command.payload;
     const result = await store.resolveAttention({ ownerId, agentId, attentionId, decision, now });
@@ -942,118 +789,15 @@ export class ProductionMemoryControl {
     };
   }
 
-  async #ruleQuote(
-    sourceMemoryId: string | null,
-    summary: string,
-  ): Promise<{
-    readonly quote: string | null;
-    readonly quoteSuperseded: boolean;
-    readonly quoteLatestMemoryId: string | null;
-  }> {
-    const none = { quote: null, quoteSuperseded: false, quoteLatestMemoryId: null };
-    if (!sourceMemoryId) return none;
-    const record = await this.options.state.read(sourceMemoryId as MemoryId);
-    if (!record || !this.#quotable(record)) return none;
-    const text = await this.readText(record.contentRef).catch(() => null);
-    const suffix = `\n${summary}`;
-    if (text === null || !text.endsWith(suffix)) return none;
-    const quote = singleLine(text.slice(0, text.length - suffix.length));
-    if (quote.length === 0 || quote.length > 500) return none;
-    const supersededBy = record.attributes?.supersededBy ?? null;
-    if (record.status !== "active" || supersededBy === null)
-      return { quote, quoteSuperseded: false, quoteLatestMemoryId: null };
-    return {
-      quote,
-      quoteSuperseded: true,
-      quoteLatestMemoryId: await this.#latestVersion(supersededBy as MemoryId, record.id),
-    };
-  }
-
-  #quotable(record: ProductMemoryRecord): boolean {
-    const { ownerId, agentId } = this.options.configuration;
-    return (
-      record.ownerId === ownerId &&
-      record.agentId === agentId &&
-      record.status !== "deletion_pending" &&
-      record.status !== "deleted_verified" &&
-      record.status !== "trashed" &&
-      reviewMemoryVisible(record.dataClassification)
-    );
-  }
-
-  async #latestVersion(first: MemoryId, sourceId: MemoryId): Promise<string | null> {
-    const seen = new Set<MemoryId>([sourceId]);
-    let next: MemoryId = first;
-    for (;;) {
-      if (seen.has(next) || seen.size > RULE_QUOTE_CHAIN_MAX_DEPTH) return null;
-      seen.add(next);
-      const record = await this.options.state.read(next);
-      if (!record || !this.#quotable(record)) return null;
-      const after = (record.attributes?.supersededBy ?? null) as MemoryId | null;
-      if (after === null) return record.status === "active" ? record.id : null;
-      next = after;
-    }
-  }
-
-  async #ruleLastUsed(
-    ruleIds: ReadonlySet<string>,
-  ): Promise<
-    Map<string, { readonly at: string; readonly kind: string; readonly decisionId: string }>
-  > {
-    const found = new Map<
-      string,
-      { readonly at: string; readonly kind: string; readonly decisionId: string }
-    >();
-    const ledger = this.options.ledger;
-    if (!ledger || ruleIds.size === 0) return found;
-    const { ownerId, agentId } = this.options.configuration;
-    const all = [...ruleIds];
-    for (let start = 0; start < all.length; start += 64)
-      for (const use of await ledger.lastRuleUses({
-        ownerId,
-        agentId,
-        ruleIds: all.slice(start, start + 64),
-      }))
-        if (/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(use.decisionId))
-          found.set(use.ruleId, { at: use.decidedAt, kind: use.kind, decisionId: use.decisionId });
-    return found;
-  }
-
   async #rules(
     query: Extract<GatewayV2Query, { type: "memory.rules.read" }>,
   ): Promise<GatewayV2Snapshot> {
-    const control = this.options.ownerRules;
-    if (!control)
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.INVALID_OPERATION,
-        "MEMORY_OPERATION_NOT_INSTALLED",
-      );
-    const listed = (await control.list()).filter((rule) => rule.status !== "retired");
-    const lastUsed = await this.#ruleLastUsed(new Set(listed.map(({ ruleId }) => ruleId)));
-    const rules = await Promise.all(
-      listed.map(async (rule) => {
-        const summary = Array.from(rule.summary).slice(0, 200).join("");
-        return {
-          ruleId: rule.ruleId,
-          type: rule.type.slice(0, 64),
-          summary,
-          status: rule.status as "active" | "needs_review",
-          enforced: rule.enforced,
-          updatedAt: rule.updatedAt,
-          ...(await this.#ruleQuote(rule.sourceMemoryId, rule.summary)),
-          sourceMemoryId: rule.sourceMemoryId,
-          changes: Math.max(0, rule.revision - 1),
-          lastUsed: lastUsed.get(rule.ruleId) ?? null,
-        };
-      }),
-    );
     return {
       ...query,
       kind: "snapshot",
       type: "memory.rules.snapshot",
       payload: {
-        rules,
-        builtIn: [...((await this.options.actionRules?.list()) ?? [])],
+        rules: [],
         allowances: [...((await this.options.allowances?.list()) ?? [])],
         allowanceDays: (await this.options.allowances?.days()) ?? APPROVAL_ALLOWANCE_DAYS_DEFAULT,
         generatedAt: this.options.clock.now(),
@@ -1061,24 +805,23 @@ export class ProductionMemoryControl {
     };
   }
 
-  #reviews() {
+  #reviews(): MemoryReviewStorePort {
     const reviews = this.options.reviews;
-    const control = this.options.ownerRules;
-    if (!reviews || !control)
+    if (!reviews)
       throw new ApplicationPortError(
         PORT_ERROR_CODES.INVALID_OPERATION,
         "MEMORY_OPERATION_NOT_INSTALLED",
       );
-    return { reviews, control };
+    return reviews;
   }
 
   async #review(
     query: Extract<GatewayV2Query, { type: "memory.review.read" }>,
   ): Promise<GatewayV2Snapshot> {
-    const { reviews, control } = this.#reviews();
+    const reviews = this.#reviews();
     const scope = this.#scope();
-    await expandMemoryReviews(reviews.memories, scope, () => this.options.clock.now());
-    const items = await reviews.memories.listOpen({ ...scope, limit: MEMORY_REVIEW_LIST_LIMIT });
+    await expandMemoryReviews(reviews, scope, () => this.options.clock.now());
+    const items = await reviews.listOpen({ ...scope, limit: MEMORY_REVIEW_LIST_LIMIT });
     const records = new Map(
       (
         await this.options.state.readMany({
@@ -1108,51 +851,33 @@ export class ProductionMemoryControl {
         flaggedAt: item.flaggedAt,
       });
     }
-    const summaries = new Map(
-      (await control.list()).map((rule) => [rule.ruleId, rule.summary] as const),
-    );
-    const clip = (text: string) => Array.from(text).slice(0, 200).join("");
-    const rules = (await reviews.rules.listOpen({ ...scope, limit: MEMORY_REVIEW_LIST_LIMIT })).map(
-      (rule) => ({
-        ruleId: rule.ruleId,
-        revision: rule.revision,
-        status: rule.status,
-        summary: clip(summaries.get(rule.ruleId) ?? ""),
-        suggestion: rule.suggestion ? clip(rule.suggestion.summary) : null,
-        suggestionConditions: rule.suggestion
-          ? RULE_CONDITION_FIELDS.flatMap((field) => {
-              const params = rule.suggestion?.params;
-              const values =
-                params && field in params ? (params as MailMatchParameters)[field] : [];
-              return values.length ? [{ field, values: values.map(clip) }] : [];
-            })
-          : [],
-        suspendReason: rule.suspendReason,
-        rechecking: rule.rechecking,
-        sourceMemoryId: rule.sourceMemoryId,
-        updatedAt: rule.updatedAt,
-      }),
-    );
     return {
       ...query,
       kind: "snapshot",
       type: "memory.review.snapshot",
       payload: {
         memories,
-        rules,
-        agreement: await reviews.memories.agreement(scope),
+        agreement: await reviews.agreement(scope),
         generatedAt: this.options.clock.now(),
       },
     };
   }
 
   async #resolveMemoryReview(memoryId: MemoryId): Promise<void> {
-    await this.options.reviews?.memories.resolve({
+    await this.options.reviews?.resolve({
       ...this.#scope(),
       memoryId,
       resolution: "owner_edited",
       now: this.options.clock.now(),
     });
+  }
+
+  async #savedBy(memoryIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    const { externalProposals, agentNames } = this.options;
+    const sources = await externalProposals?.sourcesOf(memoryIds);
+    if (!sources || sources.size === 0 || !agentNames) return new Map();
+    const names = await agentNames();
+    return new Map([...sources].map(([memoryId, source]) => [memoryId, names.of(source)] as const));
   }
 
   async #memoryViews(
@@ -1195,6 +920,7 @@ export class ProductionMemoryControl {
       }))
         history.set(event.memoryId, [...(history.get(event.memoryId) ?? []), event]);
     const sourceMessageIds = await findSourceMessageIds(this.options.book, scope, records);
+    const savedBy = await this.#savedBy(records.map(({ id }) => id));
     for (const memory of records) {
       if (
         memory.status !== "active" &&
@@ -1218,6 +944,7 @@ export class ProductionMemoryControl {
           kind: event.kind,
           text: eventText,
           stance: event.stance,
+          origin: event.origin,
           quote: event.quoteRef ? (await textOfRef(event.quoteRef)) || null : null,
           sourceThreadId: event.sourceThreadId,
           sourceDeleted: event.sourceDeleted,
@@ -1238,13 +965,15 @@ export class ProductionMemoryControl {
           updatedAt: memory.updatedAt,
           supersededBy: memory.attributes?.supersededBy ?? null,
           validTo: memory.attributes?.validTo ?? null,
-          tentative: memory.attributes?.tentative === true,
+          tentative: isReferenceOrigin(memory.attributes?.origin ?? "unchecked"),
+          origin: memory.attributes?.origin ?? "unchecked",
           category: memory.attributes?.category ?? "other",
           subCategory: memory.attributes?.subCategory ?? null,
           status: memory.status,
           recordedAt: memory.recordedAt ?? memory.updatedAt,
           lastUsedAt: memory.lastUsedAt,
           importBatchId: memory.attributes?.importBatchId ?? null,
+          savedBy: savedBy.get(memory.id) ?? null,
           importance: memory.attributes?.importancePermille ?? 0,
           profilePin: pins.get(memory.id) ?? null,
           stance: memory.attributes?.stance ?? null,
@@ -1298,7 +1027,7 @@ export class ProductionMemoryControl {
               texts.set(record.id, { text: null, hidden: false });
               continue;
             }
-            if (!reviewMemoryVisible(record.dataClassification)) {
+            if (!isModelVisible(record.dataClassification)) {
               texts.set(record.id, { text: null, hidden: true });
               continue;
             }
@@ -1309,7 +1038,7 @@ export class ProductionMemoryControl {
           }
           return texts;
         },
-        visible: reviewMemoryVisible,
+        visible: isModelVisible,
       },
       query,
     );
@@ -1317,8 +1046,6 @@ export class ProductionMemoryControl {
 
   async query(query: GatewayV2Query): Promise<GatewayV2Snapshot> {
     if (query.type === "memory.basis.read") return this.#basisChain(query);
-    if (query.type === "memory.classify.read") return this.#classify(query);
-    if (query.type === "memory.import.duplicates.read") return this.#importDuplicates(query);
     if (query.type === "memory.import.preview.read") return this.#importPreview(query);
     if (query.type === "decision.chain.read") return this.#decisionChain(query);
     if (query.type === "memory.rules.read") return this.#rules(query);
@@ -1337,6 +1064,7 @@ export class ProductionMemoryControl {
       item ? [item] : [],
     );
     const changeBatches = await this.changeBatchViews();
+    const sourceRechecks = await this.sourceRecheckViews();
     const outline = await this.options.profile?.outline({
       ownerId,
       agentId,
@@ -1402,15 +1130,14 @@ export class ProductionMemoryControl {
     );
     const imports = (
       await this.options.book.listImportBatches({ ...scope, limit: IMPORTS_SHOWN })
-    ).map(({ id, source, itemCount, createdAt, undoneAt }) => ({
+    ).map(({ id, source, itemCount, createdAt, undoneAt, file }) => ({
       batchId: id,
       source,
       itemCount,
+      fileName: file?.name.slice(0, MEMORY_IMPORT_FILE_NAME_MAXIMUM) ?? null,
       createdAt,
       undone: undoneAt !== null,
     }));
-    const externalProposals = await this.#externalProposals(EXTERNAL_PROPOSALS_SHOWN);
-    const mcpSync = await this.#mcpSyncView();
     const { capturePaused, lastViewedAt } = await this.options.book.readSettings(scope);
     return {
       ...query,
@@ -1419,9 +1146,8 @@ export class ProductionMemoryControl {
       payload: {
         memories,
         profile,
-        externalProposals,
-        mcpSync,
         changeBatches,
+        sourceRechecks,
         reminders,
         upcoming,
         cancelled,
@@ -1440,27 +1166,6 @@ export class ProductionMemoryControl {
         generatedAt: now,
       },
     } as GatewayV2Snapshot;
-  }
-
-  async #classify(
-    query: Extract<GatewayV2Query, { type: "memory.classify.read" }>,
-  ): Promise<ClassifySnapshot> {
-    const results = await this.#classifyRefs(query.payload.contentRefs);
-    return {
-      ...query,
-      kind: "snapshot",
-      type: "memory.classify.snapshot",
-      payload: {
-        items: query.payload.contentRefs.map((contentRef, index) => {
-          const result = results[index] ?? UNCLASSIFIED;
-          return {
-            contentRef,
-            category: result.category,
-            failed: result.failed,
-          };
-        }),
-      },
-    } as ClassifySnapshot;
   }
 
   async #classifyRefs(contentRefs: readonly string[]): Promise<readonly MemoryClassification[]> {
@@ -1577,26 +1282,6 @@ export class ProductionMemoryControl {
     } as ImportPreviewSnapshot;
   }
 
-  async #importDuplicates(
-    query: Extract<GatewayV2Query, { type: "memory.import.duplicates.read" }>,
-  ): Promise<ImportDuplicatesSnapshot> {
-    const checker = this.options.importDuplicates;
-    const refs = query.payload.contentRefs;
-    const results = checker ? await this.#checkImportDuplicates(checker, refs) : null;
-    return {
-      ...query,
-      kind: "snapshot",
-      type: "memory.import.duplicates.snapshot",
-      payload: {
-        items: refs.map((contentRef, index) => ({
-          contentRef,
-          verdict: results?.[index]?.verdict ?? "skipped",
-          memoryId: results?.[index]?.memoryId ?? null,
-        })),
-      },
-    } as ImportDuplicatesSnapshot;
-  }
-
   async #checkImportDuplicates(
     checker: Pick<ProductionImportDuplicateChecker, "check" | "existingLimit">,
     refs: readonly string[],
@@ -1658,6 +1343,7 @@ export class ProductionMemoryControl {
     readonly subCategory: string | null;
     readonly policyVersion: string;
     readonly importBatchId: string | null;
+    readonly origin: "owner" | "import";
   }): Promise<ProductMemoryRecord> {
     const payload = await this.options.payloads.get(input.contentRef);
     if (!payload)
@@ -1693,6 +1379,7 @@ export class ProductionMemoryControl {
             validTo: null,
             supersededBy: null,
             evidenceVerified: false,
+            origin: input.origin,
             ...(subCategory ? { subCategory } : {}),
             ...(input.importBatchId ? { importBatchId: input.importBatchId } : {}),
           },
@@ -1711,6 +1398,7 @@ export class ProductionMemoryControl {
       subCategory,
       policyVersion: OWNER_POLICY_VERSION,
       importBatchId: null,
+      origin: "owner",
     });
     if (pinned)
       await this.options.book.setProfilePin({
@@ -1759,6 +1447,7 @@ export class ProductionMemoryControl {
       itemCount: items.length,
       createdAt: this.options.clock.now(),
       undoneAt: null,
+      file: null,
     });
     for (const [ordinal, item] of items.entries())
       await this.#createMemory({
@@ -1768,6 +1457,7 @@ export class ProductionMemoryControl {
         subCategory: item.subCategory,
         policyVersion: IMPORT_POLICY_VERSION,
         importBatchId: batchId,
+        origin: "import",
       });
     return { resultRef: batchId, replayed: false };
   }
@@ -1818,6 +1508,7 @@ export class ProductionMemoryControl {
         itemCount: kept.length,
         createdAt: now,
         undoneAt: null,
+        file: null,
       });
       for (const [ordinal, item] of kept.entries()) {
         const record = await this.#createMemory({
@@ -1827,6 +1518,7 @@ export class ProductionMemoryControl {
           subCategory: null,
           policyVersion: IMPORT_POLICY_VERSION,
           importBatchId: batchId,
+          origin: "import",
         });
         if (cascades)
           await cascades.requestCascadeForNew({
@@ -1842,25 +1534,9 @@ export class ProductionMemoryControl {
 
   async #importUndo(command: Command<"memory.import.undo">) {
     const { batchId } = command.payload;
-    const { ownerId, agentId } = this.options.configuration;
-    const undone = await this.options.book.markImportUndone({
-      ownerId,
-      agentId,
-      id: batchId,
-      undoneAt: this.options.clock.now(),
-    });
-    if (!undone)
+    const { state, book, memory, clock } = this.options;
+    if (!(await undoMemoryImport({ scope: this.#scope(), state, book, memory, clock }, batchId)))
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_IMPORT_NOT_FOUND");
-    const members = [
-      ...(await this.options.state.listActive(ownerId, agentId)),
-      ...(await this.#inactive()),
-    ].filter(
-      (memory) =>
-        memory.attributes?.importBatchId === batchId &&
-        (memory.status === "active" || memory.status === "archived"),
-    );
-    for (const memory of members)
-      await this.options.memory.trash(memory.id, await this.#generationFor(memory.id));
     return { resultRef: batchId, replayed: false };
   }
 
@@ -1876,22 +1552,28 @@ export class ProductionMemoryControl {
 
   async #externalRespond(command: Command<"memory.external.respond">) {
     const writer = this.#externalWriter();
-    for (const { editedText } of command.payload.items)
-      if (editedText !== null) this.assertStorable(editedText);
+    const { connectionId, through, total, keep, except } = command.payload;
     const batchId = externalProposalBatchId(command.idempotencyKey);
-    await writer.respond(command.payload.items, batchId);
+    await writer.respond(
+      { subjectRef: mcpConnectionSubject(connectionId), through, total, keep, except },
+      batchId,
+    );
     return { resultRef: batchId, replayed: false };
   }
 
   async #externalUndo(command: Command<"memory.external.undo">) {
     const writer = this.#externalWriter();
-    const { batchId } = command.payload;
-    const reopened = await writer.undoBatch(batchId, async (memoryId) => {
-      const memory = await this.options.state.read(memoryId);
-      if (memory && (memory.status === "active" || memory.status === "archived"))
-        await this.options.memory.trash(memory.id, await this.#generationFor(memory.id));
-    });
-    if (reopened === undefined)
+    const { batchId, askAgain } = command.payload;
+    const undone = await writer.undoBatch(
+      batchId,
+      askAgain ? "pending" : "rejected",
+      async (memoryId) => {
+        const memory = await this.options.state.read(memoryId);
+        if (memory && (memory.status === "active" || memory.status === "archived"))
+          await this.options.memory.trash(memory.id, await this.#generationFor(memory.id));
+      },
+    );
+    if (undone === undefined)
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_EXTERNAL_BATCH_NOT_FOUND");
     return { resultRef: batchId, replayed: false };
   }
@@ -1907,7 +1589,6 @@ export class ProductionMemoryControl {
     if (command.type === "memory.external.undo") return this.#externalUndo(command);
     if (
       command.type === "memory.mcpSync.projectDecide" ||
-      command.type === "memory.mcpSync.noteDecide" ||
       command.type === "memory.mcpSync.attentionResolve"
     )
       return this.#mcpSyncCommand(command);
@@ -1969,90 +1650,37 @@ export class ProductionMemoryControl {
         throw error;
       }
     }
-    if (
-      command.type === "memory.rule.respond" &&
-      (command.payload.action === "ask_first" || command.payload.action === "allow_directly")
-    ) {
-      const switches = this.options.actionRules;
-      if (!switches)
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.INVALID_OPERATION,
-          "MEMORY_OPERATION_NOT_INSTALLED",
-        );
-      await switches.setAskFirst(command.payload.target, command.payload.action === "ask_first");
-      return { resultRef: command.payload.target, replayed: false };
+    if (command.type === "memory.rule.respond") {
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.INVALID_OPERATION,
+        "MEMORY_RULE_ACTION_UNSUPPORTED",
+      );
     }
     if (command.type === "memory.review.respond") {
-      const { reviews } = this.#reviews();
-      const { target, action, expectedRevision } = command.payload;
-      const now = this.options.clock.now();
-      if (action === "dismiss") {
-        const resolved = await reviews.memories.resolve({
-          ...this.#scope(),
-          memoryId: target as MemoryId,
-          resolution: "owner_dismissed",
-          now,
-        });
-        if (resolved === 0)
-          throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_REVIEW_NOT_FOUND");
-        return { resultRef: target, replayed: false };
-      }
-      if (expectedRevision === null)
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.INVALID_OPERATION,
-          "RULE_REVIEW_REVISION_REQUIRED",
-        );
-      const acted = await reviews.rules.act({
+      const reviews = this.#reviews();
+      const { target } = command.payload;
+      const resolved = await reviews.resolve({
         ...this.#scope(),
-        ruleId: target,
-        expectedRevision,
-        action,
-        now,
+        memoryId: target as MemoryId,
+        resolution: "owner_dismissed",
+        now: this.options.clock.now(),
       });
-      if (!acted) throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "RULE_REVIEW_CHANGED");
+      if (resolved === 0)
+        throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_REVIEW_NOT_FOUND");
       return { resultRef: target, replayed: false };
     }
     if (command.type === "memory.review.reportMissed") {
-      const { reviews } = this.#reviews();
+      const reviews = this.#reviews();
       const { memoryId, upstreamMemoryId } = command.payload;
       if (memoryId === upstreamMemoryId)
         throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "MEMORY_REVIEW_SELF");
-      const recorded = await reviews.memories.reportMissed({
+      const recorded = await reviews.reportMissed({
         ...this.#scope(),
         memoryId: memoryId as MemoryId,
         upstreamMemoryId: upstreamMemoryId as MemoryId,
         now: this.options.clock.now(),
       });
       return { resultRef: memoryId, replayed: !recorded };
-    }
-    if (command.type === "memory.rule.respond") {
-      const control = this.options.ownerRules;
-      if (!control)
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.INVALID_OPERATION,
-          "MEMORY_OPERATION_NOT_INSTALLED",
-        );
-      const { target, action } = command.payload;
-      try {
-        const result =
-          action === "confirm"
-            ? (await control.confirm(target)).ruleId
-            : action === "reconfirm"
-              ? (await control.reconfirm(target)).ruleId
-              : action === "undo"
-                ? (await control.undo(target)).ruleId
-                : unsupportedRuleAction();
-        return { resultRef: result ?? target, replayed: false };
-      } catch (error) {
-        if (error instanceof OwnerRuleError)
-          throw new ApplicationPortError(
-            error.code === "RULE_NOT_FOUND"
-              ? PORT_ERROR_CODES.NOT_FOUND
-              : PORT_ERROR_CODES.INVALID_OPERATION,
-            error.code,
-          );
-        throw error;
-      }
     }
     if (command.type === "memory.reminder.respond") {
       if (!this.options.reminders)
@@ -2167,6 +1795,7 @@ export class ProductionMemoryControl {
             expectedRevision,
             contentRef: restored.contentRef,
             stance: restored.stance,
+            origin: restored.origin,
             generationId,
           });
           await this.#resolveMemoryReview(current.id);

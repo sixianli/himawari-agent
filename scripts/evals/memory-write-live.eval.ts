@@ -1,14 +1,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  CHAT_IDENTITY,
   CHAT_MEMORY_SNAPSHOT_MARKER,
   MEMORY_SNAPSHOT_HEADER,
 } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import { memoryWriteToolDescriptors } from "../../apps/agent-service/src/production-memory-write.ts";
-import { ownerRuleToolDescriptors } from "../../apps/agent-service/src/production-owner-rules.ts";
 import {
   budgetedFetch,
   createEvalBudget,
@@ -16,6 +14,7 @@ import {
   perMillion,
   unlessOverBudget,
 } from "./eval-budget.mjs";
+import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
 import { scoreWriteTrials } from "./memory-write-score.mjs";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
@@ -66,10 +65,10 @@ const items =
     ? dataset.items.filter((_, index) => index % Math.ceil(dataset.items.length / LIMIT) === 0)
     : dataset.items;
 const subset = { ...dataset, items };
-const tools = [
-  ...memoryWriteToolDescriptors({ maximumCharacters: 300, maximumWritesPerRun: 50 }),
-  ...ownerRuleToolDescriptors(),
-].map((descriptor) => ({
+const tools = memoryWriteToolDescriptors({
+  maximumCharacters: 300,
+  maximumWritesPerRun: 50,
+}).map((descriptor) => ({
   type: "function",
   function: {
     name: descriptor.name,
@@ -77,7 +76,7 @@ const tools = [
     parameters: descriptor.parameters,
   },
 }));
-const system = CHAT_IDENTITY.text;
+const system = MAIN_THREAD_SYSTEM;
 const usage = { prompt: 0, cached: 0, completion: 0, calls: 0 };
 let spentUsd = 0;
 
@@ -148,7 +147,7 @@ async function writesFor(item: Item): Promise<Write[]> {
   const writes: Write[] = [];
   for (const call of calls) {
     const tool = String(call.function?.name ?? "");
-    if (!tool.startsWith("memory_") && tool !== "rule_create") continue;
+    if (!tool.startsWith("memory_")) continue;
     try {
       const args = JSON.parse(call.function.arguments);
       writes.push({

@@ -117,12 +117,17 @@ public struct ProcessRowView: View {
         case .preparing:
             ProcessLineLabel(icon: .working, text: L.text("process.preparing"), tint: .hmMuted, shimmering: true, breathing: true, since: doing.startedAt)
         case .thinking:
-            ProcessLineLabel(icon: .thinking, text: L.text("process.thinking"), tint: .hmMuted, shimmering: true, spinning: true, since: doing.startedAt)
+            ProcessLineLabel(icon: .thinking, text: Self.thinkingText(doing), tint: .hmMuted, shimmering: true, spinning: true, since: doing.startedAt)
         case .answering:
             ProcessLineLabel(icon: .pencil, text: L.text("process.answering"), tint: .hmMuted, shimmering: true, breathing: true, since: doing.startedAt)
         case .step:
             ProcessLineLabel(icon: Self.icon(ProcessIcon.chosen(doing.icon)), text: Self.stepText(doing), tint: .hmMuted, shimmering: true, breathing: true, since: doing.startedAt, writtenBytes: step?.writtenBytes)
         }
+    }
+
+    static func thinkingText(_ doing: ProcessLine.Doing) -> String {
+        guard let text = doing.text, !text.isEmpty else { return L.text("process.thinking") }
+        return text
     }
 
     static func stepText(_ doing: ProcessLine.Doing) -> String {
@@ -132,7 +137,7 @@ public struct ProcessRowView: View {
 
     static let failureCodes: Set<String> = [
         "PI_MODEL_RATE_LIMITED", "PI_MODEL_AUTH_FAILED", "PI_MODEL_KEY_REJECTED", "PI_MODEL_REFUSED", "PI_MODEL_GONE",
-        "PI_MODEL_UNAVAILABLE", "PI_MODEL_QUOTA_EXCEEDED",
+        "PI_MODEL_UNAVAILABLE", "PI_MODEL_QUOTA_EXCEEDED", "PI_MODEL_STREAM_CUT", "PI_MODEL_UNREACHABLE",
         "PI_CONTEXT_WINDOW_EXHAUSTED", "PI_MODEL_ERROR", "PI_TOOL_LOOP_DETECTED", "PI_FINAL_ANSWER_EMPTY",
         "PI_FINAL_ANSWER_INCOMPLETE",
     ]

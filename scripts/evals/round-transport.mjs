@@ -10,12 +10,24 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { RESULT_SCHEMA, ROUND_SCHEMA, resultProblems } from "./suites.mjs";
+import { gunzipSync, gzipSync } from "node:zlib";
+import {
+  CARRIED_SCHEMA,
+  RESULT_SCHEMA,
+  ROUND_SCHEMA,
+  resultProblems,
+  VOID_REASONS,
+  VOID_SCHEMA,
+} from "./suites.mjs";
 
 export const PAYLOAD_LIMIT = 2 * 1024 * 1024;
 export const DEFAULT_PUBLIC_KEY = "scripts/operations/eval-record.pub.pem";
 const SUITE = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const COMMIT = /^[0-9a-f]{40}$/u;
+const SHA256 = /^[0-9a-f]{64}$/u;
+const CARRIED_FIELDS = ["schema", "suite", "commit", "recordedAt", "inputsSha256"];
+const VOID_FIELDS = ["schema", "suite", "commit", "recordedAt", "reason"];
+const GZIP_MAGIC = 0x1f8b;
 const NOTE_FIELDS = ["title", "reason"];
 
 function boundTo(round) {
@@ -26,7 +38,12 @@ export function roundProblems(round, { sealed = false } = {}) {
   if (round === null || typeof round !== "object" || Array.isArray(round))
     return ["一轮成绩必须是一个对象"];
   const problems = [];
-  if (round.schema !== ROUND_SCHEMA) problems.push(`schema 必须是 ${ROUND_SCHEMA}`);
+  const carried = round.schema === CARRIED_SCHEMA;
+  const voided = round.schema === VOID_SCHEMA;
+  if (!carried && !voided && round.schema !== ROUND_SCHEMA)
+    problems.push(`schema 必须是 ${ROUND_SCHEMA}、${CARRIED_SCHEMA} 或 ${VOID_SCHEMA}`);
+  if ((carried || round.inputsSha256 !== undefined) && !SHA256.test(String(round.inputsSha256)))
+    problems.push("inputsSha256 必须是 64 位十六进制");
   if (typeof round.suite !== "string" || !SUITE.test(round.suite))
     problems.push("suite 必须是小写字母、数字和连字符组成的题集名");
   if (typeof round.commit !== "string" || !COMMIT.test(round.commit))
@@ -37,6 +54,18 @@ export function roundProblems(round, { sealed = false } = {}) {
     new Date(round.recordedAt).toISOString() !== round.recordedAt
   )
     problems.push("recordedAt 必须是 ISO 时间");
+  if (voided) {
+    if (!VOID_REASONS.includes(round.reason))
+      problems.push(`reason 必须是 ${VOID_REASONS.join("、")} 之一`);
+    for (const key of Object.keys(round))
+      if (!VOID_FIELDS.includes(key)) problems.push(`没考成的一行里不认识的字段 ${key}`);
+    return problems;
+  }
+  if (carried) {
+    for (const key of Object.keys(round))
+      if (!CARRIED_FIELDS.includes(key)) problems.push(`沿用旧成绩的一行里不认识的字段 ${key}`);
+    return problems;
+  }
   if (round.private !== undefined && round.private !== true)
     problems.push("private 只能不写或写 true");
   if (round.questions !== null) {
@@ -141,13 +170,22 @@ export function openPayload(payload, privateKeyPem) {
 }
 
 export function encodePayload(payload) {
-  return Buffer.from(JSON.stringify(payload), "utf8").toString("base64");
+  return gzipSync(Buffer.from(JSON.stringify(payload), "utf8")).toString("base64");
+}
+
+function plainBytes(bytes) {
+  if (bytes.length > PAYLOAD_LIMIT) throw new Error("一轮成绩太大");
+  if (bytes.length < 2 || bytes.readUInt16BE(0) !== GZIP_MAGIC) return bytes;
+  try {
+    return gunzipSync(bytes, { maxOutputLength: PAYLOAD_LIMIT });
+  } catch (error) {
+    throw new Error(error.code === "ERR_BUFFER_TOO_LARGE" ? "一轮成绩太大" : "成绩解压不开");
+  }
 }
 
 export function decodePayload(token) {
-  const text = Buffer.from(token, "base64").toString("utf8");
-  if (Buffer.byteLength(text) > PAYLOAD_LIMIT) throw new Error("一轮成绩太大");
-  return JSON.parse(text);
+  const bytes = Buffer.from(token, "base64");
+  return JSON.parse(plainBytes(bytes).toString("utf8"));
 }
 
 function fail(code, message) {

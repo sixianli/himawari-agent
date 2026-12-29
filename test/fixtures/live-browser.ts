@@ -44,6 +44,8 @@ export type LiveMessage = {
     readonly ms?: number;
     readonly slowMs?: number;
     readonly driver?: string | null;
+    readonly url?: string;
+    readonly why?: string;
     readonly loading?: { readonly site: string; readonly ms: number };
   };
   readonly options?: readonly {

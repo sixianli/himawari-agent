@@ -1,19 +1,34 @@
 import HimawariDesign
 
 enum HerEntryGroup: String, CaseIterable, Sendable {
-    case files
+    case matters
+    case own
+    case kept
+    case more
     case using
     case guarding
     case about
-    case developer
+
+    static let onTasksPage: [HerEntryGroup] = [.matters]
+    static let onHerPage: [HerEntryGroup] = [.own, .kept, .more]
+    static let inSettings: [HerEntryGroup] = [.using, .guarding, .about]
+
+    var title: String? {
+        self == .guarding ? M.safetyAndPrivacyTitle : nil
+    }
 }
 
 enum HerEntry: String, CaseIterable, Sendable {
-    case files
+    case timers
     case tasks
     case doneActions
-    case timers
+    case soul
+    case memory
+    case skills
+    case files
+    case projects
     case mailbox
+    case settings
     case personalization
     case notifications
     case voice
@@ -27,21 +42,29 @@ enum HerEntry: String, CaseIterable, Sendable {
 
     var group: HerEntryGroup {
         switch self {
-        case .files, .tasks, .doneActions, .timers, .mailbox: .files
+        case .timers, .tasks, .doneActions: .matters
+        case .soul, .memory, .skills: .own
+        case .files, .projects, .mailbox: .kept
+        case .settings: .more
         case .personalization, .notifications, .voice, .dataAndApps: .using
         case .passwords, .noMoreAsking, .yourData, .devices: .guarding
-        case .about: .about
-        case .developer: .developer
+        case .about, .developer: .about
         }
     }
 
     var title: String {
         switch self {
+        case .soul: M.soulTitle
+        case .memory: M.memoryTitle
+        case .skills: M.skillsTitle
         case .files: M.filesTitle
-        case .tasks: M.tasksTitle
+        case .projects: M.projectsTitle
+        case .tasks: M.allTasksTitle
         case .doneActions: M.doneActionsTitle
         case .timers: M.timersTitle
         case .mailbox: M.mailboxTitle
+        case .settings: M.settingsTitle
+        case .developer: M.developerTitle
         case .personalization: M.personalizationTitle
         case .notifications: M.notificationsTitle
         case .voice: M.voiceTitle
@@ -51,17 +74,22 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .yourData: M.yourDataTitle
         case .devices: M.devicesTitle
         case .about: M.aboutTitle
-        case .developer: M.developerTitle
         }
     }
 
     var icon: IconName {
         switch self {
+        case .soul: .flower
+        case .memory: .brain
+        case .skills: .book
         case .files: .photo
+        case .projects: .code
         case .tasks: .listCheck
         case .doneActions: .history
         case .timers: .alarm
         case .mailbox: .mail
+        case .settings: .settings
+        case .developer: .code
         case .personalization: .user
         case .notifications: .bell
         case .voice: .microphone
@@ -71,8 +99,11 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .yourData: .download
         case .devices: .deviceMobilePlain
         case .about: .infoCircle
-        case .developer: .code
         }
+    }
+
+    static func entries(on page: [HerEntryGroup]) -> [HerEntry] {
+        page.flatMap { entries(in: $0) }
     }
 
     static func entries(in group: HerEntryGroup) -> [HerEntry] {

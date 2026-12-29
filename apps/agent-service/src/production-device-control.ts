@@ -1,6 +1,7 @@
 import {
   ApplicationPortError,
   type ClockPort,
+  type DeviceActionService,
   type DeviceConfiguration,
   type GatewayAuthenticationContext,
   type PairedDevice,
@@ -23,12 +24,15 @@ export const PRODUCTION_DEVICE_OPERATIONS = Object.freeze([
   "device.list.read",
   "device.rename",
   "device.revoke",
+  "device.abilities.read",
+  "device.ability.set",
 ] as const);
 
 export interface ProductionDeviceControlOptions {
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
   readonly devices: Pick<PairedDeviceService, "list" | "rename" | "revoke">;
   readonly deviceConfiguration: () => DeviceConfiguration;
+  readonly abilities?: Pick<DeviceActionService, "abilities" | "chooseAbility">;
   readonly clock: ClockPort;
 }
 
@@ -64,7 +68,40 @@ export class ProductionDeviceControl {
     }
   }
 
+  async #abilities(
+    query: Extract<GatewayV2Query, { type: "device.abilities.read" }>,
+  ): Promise<GatewayV2Snapshot> {
+    return {
+      ...query,
+      kind: "snapshot",
+      type: "device.abilities.snapshot",
+      actor: { actorType: "system", actorId: "agent-service" },
+      payload: {
+        abilities: ((await this.#options.abilities?.abilities()) ?? []).map((ability) => ({
+          ...ability,
+          choices: [...ability.choices],
+        })),
+        generatedAt: this.#options.clock.now(),
+      },
+    };
+  }
+
+  async #chooseAbility(
+    payload: Extract<GatewayV2Command, { type: "device.ability.set" }>["payload"],
+  ): Promise<{ resultRef: string; replayed: boolean }> {
+    const outcome = (await this.#options.abilities?.chooseAbility(payload)) ?? "not_found";
+    if (outcome === "not_found")
+      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "DEVICE_ABILITY_NOT_FOUND");
+    if (outcome === "not_offered")
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.INVALID_OPERATION,
+        "DEVICE_ABILITY_CHOICE_NOT_OFFERED",
+      );
+    return { resultRef: `device-ability:${payload.abilityId}`, replayed: false };
+  }
+
   async query(query: GatewayV2Query): Promise<GatewayV2Snapshot> {
+    if (query.type === "device.abilities.read") return this.#abilities(query);
     if (query.type !== "device.list.read") throw new Error("DEVICE_OPERATION_NOT_INSTALLED");
     const scope = this.#scope();
     const devices = await this.#options.devices.list(scope);
@@ -119,6 +156,8 @@ export class ProductionDeviceControl {
           () => this.#options.devices.revoke({ ...scope, ...command.payload }),
           (device) => device.status === "revoked",
         );
+      case "device.ability.set":
+        return this.#chooseAbility(command.payload);
       default:
         throw new Error("DEVICE_OPERATION_NOT_INSTALLED");
     }

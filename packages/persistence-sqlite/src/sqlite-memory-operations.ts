@@ -33,6 +33,7 @@ import {
   storedClassification,
   storedValuesAtMost,
 } from "@himawari-agent/domain";
+import type { MemoryOriginName } from "@himawari-agent/gateway-contracts";
 import type Database from "better-sqlite3";
 import { NOT_IN_CHAT_TRASH } from "./chat-deletion/memory-evidence.ts";
 import {
@@ -72,7 +73,7 @@ interface MemoryRow {
   readonly useCount: number;
   readonly evidenceVerified: number;
   readonly recordedAt: string | null;
-  readonly tentative: number;
+  readonly origin: MemoryOriginName | null;
   readonly subCategory: string | null;
   readonly importBatchId: string | null;
   readonly stance: string | null;
@@ -84,6 +85,7 @@ interface MemoryHistoryRow {
   readonly kind: MemoryHistoryEvent["kind"];
   readonly contentRef: string;
   readonly stance: string | null;
+  readonly origin: MemoryOriginName | null;
   readonly quoteRef: string | null;
   readonly sourceThreadId: string | null;
   readonly sourceDeleted: number;
@@ -91,7 +93,7 @@ interface MemoryHistoryRow {
 }
 
 const memoryHistorySelect = `SELECT h.rowid AS id, h.memory_id AS memoryId, h.kind,
-  h.content_ref AS contentRef, h.stance, h.quote_ref AS quoteRef,
+  h.content_ref AS contentRef, h.stance, h.origin, h.quote_ref AS quoteRef,
   h.source_thread_id AS sourceThreadId, h.source_deleted AS sourceDeleted,
   h.occurred_at AS occurredAt
 FROM memory_history_events h JOIN memory_records m ON m.id = h.memory_id`;
@@ -103,6 +105,7 @@ function memoryHistoryEvent(row: MemoryHistoryRow): MemoryHistoryEvent {
     kind: row.kind,
     contentRef: row.contentRef,
     stance: row.stance,
+    origin: row.origin,
     quoteRef: row.quoteRef,
     sourceThreadId: row.sourceThreadId as ThreadId | null,
     sourceDeleted: row.sourceDeleted === 1,
@@ -173,6 +176,7 @@ const DEFAULT_MEMORY_ATTRIBUTES: ProductMemoryAttributes = Object.freeze({
   validTo: null,
   supersededBy: null,
   evidenceVerified: false,
+  origin: "unchecked",
 });
 const MODEL_VISIBLE_CLASSIFICATIONS = new Set<string>(storedValuesAtMost("private"));
 const CLASSIFICATIONS = new Set<string>(storedValuesAtMost("restricted"));
@@ -249,7 +253,7 @@ const memorySelect = `SELECT id, owner_id AS ownerId, agent_id AS agentId, revis
   category, importance_permille AS importancePermille, valid_from AS validFrom,
   valid_to AS validTo, superseded_by AS supersededBy, use_count AS useCount,
   evidence_verified AS evidenceVerified,
-  recorded_at AS recordedAt, tentative, sub_category AS subCategory,
+  recorded_at AS recordedAt, origin, sub_category AS subCategory,
   import_batch_id AS importBatchId, stance
   FROM memory_records`;
 
@@ -261,8 +265,9 @@ const indexCandidateColumns = `m.id AS memoryId, m.revision AS revision,
 
 const indexScope = `m.owner_id = @ownerId AND m.agent_id = @agentId AND m.status = 'active'
   AND i.memory_revision = m.revision
-  AND (@includeTentative = 1 OR m.tentative = 0)
-  AND (@tentativeOnly = 0 OR m.tentative = 1)
+  AND (@includeReference = 1 OR m.origin IN (SELECT origin FROM memory_origins WHERE reference_only = 0))
+  AND (@referenceOnly = 0 OR m.origin IN (SELECT origin FROM memory_origins WHERE reference_only = 1))
+  AND (@among IS NULL OR m.id IN (SELECT value FROM json_each(@among)))
   AND (@includeHistory = 1 OR m.valid_to IS NULL OR m.valid_to > @now)`;
 
 const projectionJobSelect = `SELECT id, memory_id AS memoryId,
@@ -335,10 +340,6 @@ export class SqliteMemoryOperations {
         return this.listActive(payload as { ownerId: OwnerId; agentId: AgentId });
       case "memory.markUsed":
         return this.markUsed(payload as { memoryIds: readonly MemoryId[]; usedAt: string });
-      case "memory.appendHistory":
-        return this.appendHistory(
-          payload as { memoryId: MemoryId; note: MemoryHistoryNote; occurredAt: string },
-        );
       case "memory.listHistory":
         return this.listHistory(
           payload as { ownerId: OwnerId; agentId: AgentId; memoryIds: readonly MemoryId[] },
@@ -412,8 +413,9 @@ export class SqliteMemoryOperations {
             minimumSimilarity: number;
             now: string;
             includeHistory?: boolean;
-            includeTentative?: boolean;
-            tentativeOnly?: boolean;
+            includeReference?: boolean;
+            referenceOnly?: boolean;
+            among?: readonly string[];
           },
         );
       case "memoryEpisode.upsert":
@@ -524,7 +526,7 @@ export class SqliteMemoryOperations {
         validTo: row.validTo,
         supersededBy: row.supersededBy as MemoryId | null,
         evidenceVerified: row.evidenceVerified === 1,
-        ...(row.tentative === 1 ? { tentative: true } : {}),
+        origin: row.origin ?? "unchecked",
         ...(row.subCategory ? { subCategory: row.subCategory } : {}),
         ...(row.importBatchId ? { importBatchId: row.importBatchId } : {}),
         ...(row.stance ? { stance: row.stance } : {}),
@@ -749,8 +751,9 @@ export class SqliteMemoryOperations {
               source_thread_id, inference, confidence_permille, policy_version,
               provider_record_id, last_used_at, updated_at, category, importance_permille,
               valid_from, valid_to, superseded_by, evidence_verified,
-              recorded_at, tentative, sub_category, import_batch_id, stance
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              recorded_at, origin, tentative, sub_category, import_batch_id, stance
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+              COALESCE((SELECT reference_only FROM memory_origins WHERE origin = ?), 0), ?, ?, ?)`,
           )
           .run(
             input.memory.id,
@@ -774,7 +777,8 @@ export class SqliteMemoryOperations {
             attributes.supersededBy,
             attributes.evidenceVerified ? 1 : 0,
             input.memory.updatedAt,
-            attributes.tentative === true ? 1 : 0,
+            input.memory.attributes?.origin ?? null,
+            input.memory.attributes?.origin ?? null,
             attributes.subCategory ?? null,
             attributes.importBatchId ?? null,
             attributes.stance ?? null,
@@ -796,7 +800,9 @@ export class SqliteMemoryOperations {
               classification = ?, source_thread_id = ?, inference = ?, confidence_permille = ?,
               policy_version = ?, provider_record_id = ?, last_used_at = ?, updated_at = ?,
               category = ?, importance_permille = ?, valid_from = ?, valid_to = ?,
-              superseded_by = ?, evidence_verified = ?, tentative = ?,
+              superseded_by = ?, evidence_verified = ?, origin = COALESCE(@origin, origin),
+              tentative = (SELECT reference_only FROM memory_origins
+                WHERE memory_origins.origin = COALESCE(@origin, memory_records.origin)),
               sub_category = ?, stance = ?
             WHERE id = ?`,
           )
@@ -818,10 +824,10 @@ export class SqliteMemoryOperations {
             attributes.validTo,
             attributes.supersededBy,
             attributes.evidenceVerified ? 1 : 0,
-            attributes.tentative === true ? 1 : 0,
             attributes.subCategory ?? null,
             attributes.stance ?? null,
             input.memory.id,
+            { origin: input.memory.attributes?.origin ?? null },
           );
       }
       const history =
@@ -918,35 +924,19 @@ export class SqliteMemoryOperations {
     this.database
       .prepare(
         `INSERT INTO memory_history_events (
-          memory_id, kind, content_ref, stance, quote_ref, source_thread_id, occurred_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          memory_id, kind, content_ref, stance, origin, quote_ref, source_thread_id, occurred_at
+        ) VALUES (?, ?, ?, ?, (SELECT origin FROM memory_records WHERE id = ?), ?, ?, ?)`,
       )
       .run(
         memory.id,
         note.kind,
         memory.contentRef,
         memory.attributes?.stance ?? null,
+        memory.id,
         note.quoteRef ?? null,
         sourceExists ? sourceThreadId : null,
         occurredAt,
       );
-  }
-
-  private appendHistory(input: {
-    memoryId: MemoryId;
-    note: MemoryHistoryNote;
-    occurredAt: string;
-  }): void {
-    this.assertDiskHeadroom();
-    this.database
-      .transaction(() => {
-        const memory = this.read(input.memoryId);
-        if (!memory) this.fail("PORT_NOT_FOUND", `Memory ${input.memoryId} not found`);
-        if (memory.status !== "active")
-          this.fail("PORT_INVALID_OPERATION", `Memory ${input.memoryId} is not active`);
-        this.insertHistory(memory, input.note, input.occurredAt);
-      })
-      .immediate();
   }
 
   private listHistory(input: {
@@ -1209,8 +1199,9 @@ export class SqliteMemoryOperations {
     minimumSimilarity: number;
     now: string;
     includeHistory?: boolean;
-    includeTentative?: boolean;
-    tentativeOnly?: boolean;
+    includeReference?: boolean;
+    referenceOnly?: boolean;
+    among?: readonly string[];
   }): MemoryIndexSearchResult {
     if (
       !Number.isSafeInteger(input.limit) ||
@@ -1226,8 +1217,9 @@ export class SqliteMemoryOperations {
       agentId: input.agentId,
       now: input.now,
       includeHistory: input.includeHistory === true ? 1 : 0,
-      includeTentative: input.includeTentative === true || input.tentativeOnly === true ? 1 : 0,
-      tentativeOnly: input.tentativeOnly === true ? 1 : 0,
+      includeReference: input.includeReference === true || input.referenceOnly === true ? 1 : 0,
+      referenceOnly: input.referenceOnly === true ? 1 : 0,
+      among: input.among ? JSON.stringify(input.among) : null,
     };
     let vector: MemoryIndexCandidate[] = [];
     let vectorEngine: MemoryIndexSearchResult["vectorEngine"] = "none";

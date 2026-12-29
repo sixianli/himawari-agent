@@ -24,6 +24,9 @@ import type { DecisionLedgerPort } from "../ports/decision-ledger.js";
 import {
   DEVICE_ACTION_ID_PATTERN,
   DEVICE_ACTION_REPORT_OUTCOMES,
+  type DeviceAbilityChoice,
+  type DeviceAbilityChoiceRecord,
+  type DeviceAbilityStandingPort,
   type DeviceActionAuthorization,
   type DeviceActionAuthorizationPort,
   type DeviceActionDeliveryMode,
@@ -36,12 +39,17 @@ import {
   type DeviceActionRecordState,
   type DeviceActionReportOutcome,
   type DeviceActionStorePort,
-  type DevicePolicy,
 } from "../ports/device-actions.js";
 import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
 import type { PairedDevice, PairedDeviceScope } from "../ports/paired-devices.js";
 import type { DeviceMirrorItem, DeviceMirrorKind, PerceptionSense } from "../ports/perception.js";
 import { computeActionRisk } from "./action-policy-service.js";
+import {
+  deviceAbilityDefault,
+  deviceAbilityId,
+  deviceAbilityKey,
+  deviceAbilityOptions,
+} from "./device-abilities.js";
 import {
   DEVICE_ACTION_LOCALES,
   type DeviceActionArguments,
@@ -112,6 +120,7 @@ export interface DeviceActionServiceOptions {
   ) => Promise<readonly DeviceMirrorItem[]>;
   readonly authorization: DeviceActionAuthorizationPort;
   readonly delivery: DeviceActionDeliveryPort;
+  readonly standing?: DeviceAbilityStandingPort;
   readonly openRequests?: DeviceActionOpenRequestPort;
   readonly lateReads?: DeviceActionLateReadPort;
   readonly ledger: Pick<DecisionLedgerPort, "append">;
@@ -121,6 +130,17 @@ export interface DeviceActionServiceOptions {
   readonly now: () => string;
   readonly newId: () => string;
   readonly onReadFailed?: (failure: DeviceActionReadFailure) => void;
+}
+
+export interface DeviceAbilityView {
+  readonly abilityId: string;
+  readonly deviceId: string;
+  readonly deviceName: string;
+  readonly action: string;
+  readonly title: DeviceActionDetail;
+  readonly choice: DeviceAbilityChoice;
+  readonly choices: readonly DeviceAbilityChoice[];
+  readonly until: string | null;
 }
 
 export interface DeviceActionReadFailure {
@@ -220,7 +240,12 @@ const RECONCILE_BATCH = 100;
 
 export class ReadOnlyDeviceActionAuthorization implements DeviceActionAuthorizationPort {
   async authorize(intent: DeviceActionIntent): Promise<DeviceActionAuthorization> {
-    if (intent.actionKind === "READ" && intent.risk === "LOW" && !intent.ownerPresence)
+    if (
+      intent.actionKind === "READ" &&
+      intent.risk === "LOW" &&
+      !intent.ownerPresence &&
+      intent.ownerChoice?.choice !== "ask"
+    )
       return { decision: "allow", ownerPresent: false };
     return { decision: "deny", reasonCode: "approval_not_connected" };
   }
@@ -254,17 +279,10 @@ export class DeviceActionService {
   }
 
   async offered(device: PairedDevice): Promise<readonly string[]> {
-    const policy = await this.#options.store.readPolicy({
-      ...this.#options.scope,
-      deviceId: device.id,
-    });
-    return this.#allowed(device, policy);
-  }
-
-  #allowed(device: PairedDevice, policy: DevicePolicy): readonly string[] {
+    const choices = await this.#choices(device.id);
     return this.#options.registry
       .supportedBy(device.kind, device.supportedActions)
-      .filter((name) => !policy.blockedActions.includes(name));
+      .filter((name) => choices.get(name)?.choice !== "never");
   }
 
   #localTime = (milliseconds: number): string => {
@@ -434,6 +452,7 @@ export class DeviceActionService {
     readonly device: PairedDevice;
     readonly action: string;
     readonly arguments: Readonly<Record<string, unknown>>;
+    readonly ownerTapped?: boolean;
   }): Promise<DeviceActionRequestOutcome> {
     const { scope, store, registry } = this.#options;
     await this.settle();
@@ -483,7 +502,7 @@ export class DeviceActionService {
       expiresAt,
     });
     const detail = registration.detail(args, context);
-    const policy = await store.readPolicy({ ...scope, deviceId: input.device.id });
+    const chosen = (await this.#choices(input.device.id)).get(input.action);
     const supported = registry
       .supportedBy(input.device.kind, input.device.supportedActions)
       .includes(input.action);
@@ -504,6 +523,14 @@ export class DeviceActionService {
       reversible: registration.reversible,
       undoable: registration.undo !== undefined,
       ownerPresence,
+      ownerChoice:
+        chosen === undefined || chosen.choice === "never" || input.ownerTapped
+          ? null
+          : {
+              choice: chosen.choice,
+              key: deviceAbilityKey(chosen),
+              revision: chosen.revision,
+            },
       title: registration.title,
       detail,
       dataClassification: input.dataClassification,
@@ -512,7 +539,7 @@ export class DeviceActionService {
     };
     const decision: DeviceActionAuthorization = !supported
       ? { decision: "deny", reasonCode: "device_unsupported" }
-      : policy.blockedActions.includes(input.action)
+      : chosen?.choice === "never"
         ? { decision: "deny", reasonCode: "device_policy" }
         : await this.#options.authorization.authorize(intent);
     const verdict: DeviceActionAuthorization =
@@ -840,74 +867,97 @@ export class DeviceActionService {
     return kept;
   }
 
-  async policy(device: PairedDevice): Promise<{
-    readonly revision: number;
-    readonly actions: readonly {
-      readonly name: string;
-      readonly title: DeviceActionDetail;
-      readonly allowed: boolean;
-    }[];
-  }> {
-    const policy = await this.#options.store.readPolicy({
-      ...this.#options.scope,
-      deviceId: device.id,
-    });
-    return {
-      revision: policy.revision,
-      actions: this.#options.registry
-        .supportedBy(device.kind, device.supportedActions)
-        .map((name) => ({
-          name,
-          title: this.#options.registry.get(name)?.title ?? EMPTY_DETAIL,
-          allowed: !policy.blockedActions.includes(name),
-        })),
-    };
+  async abilities(): Promise<readonly DeviceAbilityView[]> {
+    const { registry, scope } = this.#options;
+    const views: DeviceAbilityView[] = [];
+    for (const device of await this.#activeDevices()) {
+      const choices = await this.#choices(device.id);
+      for (const action of registry.supportedBy(device.kind, device.supportedActions)) {
+        const registration = registry.get(action) as DeviceActionRegistration;
+        const ability = { ...scope, deviceId: device.id, action };
+        const options = deviceAbilityOptions(registration);
+        const chosen = choices.get(action)?.choice ?? deviceAbilityDefault(registration);
+        const standing =
+          chosen === "ask" && options.includes("do")
+            ? ((await this.#options.standing?.active(ability)) ?? null)
+            : null;
+        views.push(
+          Object.freeze({
+            abilityId: deviceAbilityId(ability),
+            deviceId: device.id,
+            deviceName: device.name,
+            action,
+            title: registration.title,
+            choice: standing ? "do" : chosen,
+            choices: options,
+            until: standing?.until ?? null,
+          }),
+        );
+      }
+    }
+    return views;
   }
 
-  async changePolicy(input: {
-    readonly device: PairedDevice;
-    readonly ownerPresent: boolean;
-    readonly expectedRevision: unknown;
-    readonly blockedActions: unknown;
-  }): Promise<"written" | "invalid" | "owner_presence_required" | "revision_conflict"> {
-    if (!input.ownerPresent) return "owner_presence_required";
+  async chooseAbility(input: {
+    readonly abilityId: string;
+    readonly choice: DeviceAbilityChoice;
+  }): Promise<"written" | "not_found" | "not_offered"> {
     const { registry, store, scope } = this.#options;
+    const separator = input.abilityId.indexOf(":");
+    const deviceId = input.abilityId.slice(0, Math.max(separator, 0));
+    const action = input.abilityId.slice(separator + 1);
+    const device = (await this.#activeDevices()).find(({ id }) => id === deviceId);
+    const registration = registry.get(action);
     if (
-      !Number.isSafeInteger(input.expectedRevision) ||
-      (input.expectedRevision as number) < 0 ||
-      !Array.isArray(input.blockedActions) ||
-      input.blockedActions.some((name) => typeof name !== "string" || !registry.get(name)) ||
-      new Set(input.blockedActions).size !== input.blockedActions.length
+      !device ||
+      !registration ||
+      !registry.supportedBy(device.kind, device.supportedActions).includes(action)
     )
-      return "invalid";
+      return "not_found";
+    if (!deviceAbilityOptions(registration).includes(input.choice)) return "not_offered";
     const now = this.#options.now();
-    const written = await store.writePolicy({
+    const written = await store.writeAbilityChoice({
       ...scope,
-      deviceId: input.device.id,
-      expectedRevision: input.expectedRevision as number,
-      blockedActions: input.blockedActions as string[],
+      deviceId,
+      action,
+      choice: input.choice,
       now,
     });
-    if (written.kind === "revision_conflict") return "revision_conflict";
+    await this.#options.standing?.withdraw({ deviceId, action });
     for (const record of written.rejected) {
       await this.#ledger(record);
       this.#options.delivery.settled(record.id);
     }
-    await this.#options.ledger.append({
-      id: `ledger:device-policy:${input.device.id}:${written.policy.revision}`,
-      ...scope,
-      kind: "device_action",
-      decidedAt: now,
-      outcome: "policy_changed",
-      reasonCode: "device_policy_owner_change",
-      subjectRef: input.device.id,
-      inputs: { memoryIds: [], ruleIds: [] },
-      reasonRef: null,
-      contentRef: null,
-      costMicros: 0,
-      durationMs: 0,
-    });
+    if (written.changed)
+      await this.#options.ledger.append({
+        id: `ledger:device-ability:${deviceAbilityId({ deviceId, action })}:${written.record.revision}`,
+        ...scope,
+        kind: "device_action",
+        decidedAt: now,
+        outcome: "policy_changed",
+        reasonCode: "device_policy_owner_change",
+        subjectRef: deviceId,
+        inputs: { memoryIds: [], ruleIds: [] },
+        reasonRef: null,
+        contentRef: null,
+        costMicros: 0,
+        durationMs: 0,
+      });
     return "written";
+  }
+
+  async #activeDevices(): Promise<readonly PairedDevice[]> {
+    return (await this.#options.devices(this.#options.scope)).filter(
+      ({ status }) => status === "active",
+    );
+  }
+
+  async #choices(deviceId: string): Promise<ReadonlyMap<string, DeviceAbilityChoiceRecord>> {
+    const records = await this.#options.store.listAbilityChoices({
+      ...this.#options.scope,
+      deviceId,
+    });
+    return new Map(records.map((record) => [record.action, record]));
   }
 
   async decide(input: {
@@ -1028,6 +1078,7 @@ export class DeviceActionService {
       device: input.device,
       action: plan.action,
       arguments: plan.arguments,
+      ownerTapped: true,
     });
   }
 

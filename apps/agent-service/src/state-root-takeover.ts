@@ -1,4 +1,3 @@
-import { rm, writeFile } from "node:fs/promises";
 import {
   SQLITE_PERSISTENCE_ERROR_CODES,
   type SqliteProductStateRepository,
@@ -18,27 +17,20 @@ export function writeStartupStep(output: NodeJS.WritableStream, step: string): v
 
 export async function takeOverStateRoot(input: {
   readonly repository: SqliteProductStateRepository;
-  readonly marker: string;
   readonly output: NodeJS.WritableStream;
 }): Promise<void> {
   let standing = false;
-  try {
-    for (;;) {
-      try {
-        await input.repository.promote();
-        return;
-      } catch (error) {
-        if (stableErrorCode(error) !== SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCKED)
-          throw error;
-      }
-      if (!standing) {
-        standing = true;
-        await writeFile(input.marker, `${process.pid}\n`, { mode: 0o600 });
-        writeStartupStep(input.output, "standby");
-      }
-      await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
+  for (;;) {
+    try {
+      await input.repository.promote();
+      return;
+    } catch (error) {
+      if (stableErrorCode(error) !== SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCKED) throw error;
     }
-  } finally {
-    if (standing) await rm(input.marker, { force: true });
+    if (!standing) {
+      standing = true;
+      writeStartupStep(input.output, "standby");
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
   }
 }

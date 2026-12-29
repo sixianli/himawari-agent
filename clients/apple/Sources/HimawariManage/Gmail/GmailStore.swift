@@ -119,8 +119,7 @@ public final class GmailStore {
 
     private func loadOverview() async {
         do {
-            let data = try await gateway.read(.v2, "proactive.overview.read")
-            let loaded = try JSONDecoder().decode(Snapshot<GmailOverview>.self, from: data).payload
+            let loaded = try await gateway.snapshot(.v2, "proactive.overview.read", as: GmailOverview.self)
             guard loaded.source == Self.source else {
                 overview = nil
                 phase = .unavailable
@@ -181,8 +180,7 @@ public final class GmailStore {
             let sources: [Source]
         }
         do {
-            let data = try await gateway.read(.v2, "proactive.sources.read")
-            let gmail = try JSONDecoder().decode(Snapshot<Sources>.self, from: data).payload.sources.first { $0.source == Self.source }
+            let gmail = try await gateway.snapshot(.v2, "proactive.sources.read", as: Sources.self).sources.first { $0.source == Self.source }
             watching = gmail.map { GmailWatching(on: $0.enabled, perDay: $0.perDay.limit, perCheck: $0.perCheck.limit) }
         } catch {
             return

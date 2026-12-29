@@ -9,6 +9,7 @@ import {
 import {
   type ConversationLine,
   type ConversationTurnService,
+  conversationSpeaker,
   type EmbedWithin,
   localDay,
   requestedTimeScope,
@@ -45,7 +46,6 @@ export function conversationToolDescriptors(): RuntimeToolDescriptor[] {
     {
       name: "conversation_search",
       capabilityRef: CONVERSATION_SEARCH_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_CONVERSATION_SEARCH.text,
       parameters: {
         type: "object",
@@ -62,7 +62,6 @@ export function conversationToolDescriptors(): RuntimeToolDescriptor[] {
     {
       name: "conversation_open",
       capabilityRef: CONVERSATION_OPEN_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_CONVERSATION_OPEN.text,
       parameters: {
         type: "object",
@@ -154,7 +153,7 @@ export class ProductionConversationTools {
     return {
       ...(line.role === "owner" ? { message: line.messageId } : {}),
       sequence: line.sequence,
-      speaker: line.role === "owner" ? "用户" : "你",
+      speaker: conversationSpeaker(line),
       time: line.committedAt,
       text: shown.text,
       ...(shown.truncated ? { truncated: true } : {}),

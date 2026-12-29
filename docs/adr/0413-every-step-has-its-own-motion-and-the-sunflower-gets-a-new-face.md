@@ -6,13 +6,12 @@ approved_version: "4f38b810cc27"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrWYKZUVfT8odw3yED6Bx4aR"
 approved_at: "2026-12-25T07:07:49Z"
 approved_choice: "同意"
-implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0347-the-chat-top-himawari-becomes-a-truer-sunflower-that-shows-its-state-with-light.md"
 date: "2026-12-25"
-covers: "clients/apple/Sources/HimawariDesign/Avatar/**, clients/apple/Sources/HimawariChat/ChatPuck.swift, clients/apple/Tests/HimawariChatTests/AvatarTests.swift, packages/gateway-contracts/src/process-step.ts, test/tooling/apple-avatar-cargo.test.ts"
-verified_at: 5258c20748d2ffed4ba165e62991782dc613e8a7
+covers: "clients/apple/Sources/HimawariDesign/Avatar/**, clients/apple/Sources/HimawariChat/ChatPuck.swift, clients/apple/Tests/HimawariChatTests/AvatarTests.swift, packages/gateway-contracts/src/process-step.ts, scripts/check-step-motions.mjs, test/tooling/step-motions.test.mjs"
+verified_at: d18df2a81e93774bf84e3b922665958aecacb83b
 ---
 
 # ADR 0413：每个步骤都有自己的动效，向日葵换成新造型
@@ -46,10 +45,10 @@ verified_at: 5258c20748d2ffed4ba165e62991782dc613e8a7
 ## 前提
 
 1. Andy 2026-12-25 15:29 JST 看过第 3 版后的原话：“定住这一版，还可以。所有的动作都要有对应的动效，现在只有三个完全不够”“我要的是每个步骤或是动作都有对应的动效！”。15:47 在第 4 版的卡上选了“动效可以，照原图”。
-2. App 里叼什么只分四种：`clients/apple/Sources/HimawariChat/ChatPuck.swift` 的 `AvatarCargo` 里，网页、邮件、文件各一种，`default` 是花粉球。
+2. 做这件事之前，App 里叼什么只分四种：[那时的 ChatPuck.swift](https://github.com/sixianli/himawari-agent/blob/5258c20748d2ffed4ba165e62991782dc613e8a7/clients/apple/Sources/HimawariChat/ChatPuck.swift#L39-L64) 里，网页、邮件、文件各一种，`default` 是花粉球。
 3. 登记表现在有 90 种步骤（工具，加上同一个工具里分开写字的动作），在 main 的 `5258c2074` 上用程序数出来。
 4. 服务器发给 App 的每条工具记录已经带文字和图标：`packages/application/src/services/thread-execution-projection.ts` 的 `shownToolActivity`。图标可以由模型自己挑（同一文件的 `modelToolActivity`），所以动效不能跟着图标走。
-5. 你点停下以后，形象现在回到平时的样子：`ChatPuck.swift` 的 `AvatarMood.chat` 对 `.stopped` 走到 `.idle`。
+5. 做这件事之前，你点停下以后形象直接回到平时的样子（同一份旧文件的第 6～34 行）。
 6. 只用向日葵和小蜜蜂、蜜蜂叼不同的东西、不要锤子：[ADR 0347](0347-the-chat-top-himawari-becomes-a-truer-sunflower-that-shows-its-state-with-light.md#working-is-a-bee) 记的 Andy 2026-12-22 的决定。
 7. 未核实：真 iPhone 上的流畅度、耗电和颜色。原型只在网页里量过。
 
@@ -70,12 +69,12 @@ verified_at: 5258c20748d2ffed4ba165e62991782dc613e8a7
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | App 里还是奶油色圆脸；交给“把新向日葵和步骤动效做进 App”的编码线程 | 2027-01-08 |
-| 2 | 没做 | App 只会画四样东西；交给同一个编码线程 | 2027-01-08 |
-| 3 | 没做 | 登记表里还没有动效，也没有检查；交给同一个编码线程 | 2027-01-08 |
-| 4 | 没做 | 点停下以后还是显示平时；交给同一个编码线程 | 2027-01-08 |
-| 5 | 没做 | 换工具要等蜜蜂飞下一趟才换；交给同一个编码线程 | 2027-01-08 |
-| 6 | 没做 | 新模型还没进 App，没有新的上限测试；交给同一个编码线程 | 2027-01-08 |
+| 1 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theRestingFlowerHasNineteenUnevenPetalsTwoLeavesAndTurnsALittleToTheLeft」；用 App 的代码在 Linux 上出图，十种状态逐张对过原型第 4 版 |  |
+| 2 | 已做 | `test/tooling/step-motions.test.mjs`「passes on the real list and the real App」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「everyDeedMovesTheFlowerInItsOwnWay」 |  |
+| 3 | 已做 | 登记和重样由 `npm run check:step-motions` 拦，少填由 `npm run typecheck` 拦；`packages/application/test/thread-execution-state.unit.test.ts`「turns a streamed file write into a step that names the file, has the write icon, and the bytes written so far」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「aStepTheAppDoesNotKnowIsCarriedAsPollen」 |  |
+| 4 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「pressingStopNodsQuietlyWithoutTheBee」；`clients/apple/App/UITests/ChatComposerTests.swift`「testTheAvatarFollowsEachStepThenNodsAtAStopAndRests」 |  |
+| 5 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「aNewStepPutsAwayTheOldThingAtOnceAndFetchesTheNewOne」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「aStillFlowerShowsTheThingInItsLeavesForEveryStep」 |  |
+| 6 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theFlowerAndItsWorkStayWithinWhatTheFlowerBeforeCost」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「onlyTheThingInUseIsBuiltAndNothingIsKeptAfterwards」；真 iPhone 上的流畅度和耗电还没量，进 TestFlight 后看 |  |
 
 <a id="motion-table"></a>
 
@@ -141,7 +140,7 @@ verified_at: 5258c20748d2ffed4ba165e62991782dc613e8a7
 
 ## 后果
 
-- 登记表的每一条、发给 App 的工具记录、App 的形象模型和动作都要改；`test/tooling/apple-avatar-cargo.test.ts` 换成查登记表和 App 会画的东西、动作是否对得上。
+- 登记表的每一条、发给 App 的工具记录、App 的形象模型和动作都要改；[原来那份 App 里的对应关系检查](https://github.com/sixianli/himawari-agent/blob/5258c20748d2ffed4ba165e62991782dc613e8a7/test/tooling/apple-avatar-cargo.test.ts) 换成 `test/tooling/step-motions.test.mjs`，查登记表和 App 会画的东西、动作是否对得上。
 - 网页原型在小圆大小上量到：“在办事”最重的一样东西是 159398 个三角形、124 次绘制，现在 App 用的那版原型是 162266 和 103；平时是 91896 和 71，原来是 90224 和 67。真 iPhone 上要在 TestFlight 再量，明显更卡或更费电就先减面，不减步骤。
 - 原型的源文件在项目文件夹 /mnt/project-files/avatar-girl/sunflower-2026-12-25/v4/src/（东西、动作、对应表分三个文件）。照它移植，不加图片素材。
 - 带小圆的界面截图要重新生成；`docs/ui-ux-design-guide.md` 第 35 条和第 63 条里形象的样子、状态数，在编码的 PR 里一起改。

@@ -333,6 +333,7 @@ describe("subthreads opened by the main conversation", () => {
       account: async (runId) => ({ steps: stepsTaken.get(runId) ?? [] }),
       reminders: async () => reminders,
       commands: () => [],
+      recoveries: async () => [],
     });
     const inboxStore = repository.inbox();
     const inbox = new ProductionInbox({
@@ -507,7 +508,6 @@ describe("subthreads opened by the main conversation", () => {
         capabilityRef: tool.startsWith("plan_item_")
           ? `owner.plan.${tool}`
           : `owner.subthread.${tool}`,
-        capabilityHandleRef: null,
         arguments: args,
         dataClassification: "private",
       } as never;
@@ -1247,7 +1247,6 @@ describe("subthreads opened by the main conversation", () => {
       runId: "run:owner-ticket",
       toolCallId: "call-ticket",
       capabilityRef: "owner.review",
-      capabilityHandleRef: null,
       arguments: {
         at: "2026-11-28T08:00:00+09:00",
         about: "火车票开售，提醒用户去抢",
@@ -1258,7 +1257,6 @@ describe("subthreads opened by the main conversation", () => {
       runId: "run:owner-ticket",
       toolCallId: "call-whole",
       capabilityRef: "owner.review",
-      capabilityHandleRef: null,
       arguments: { at: "2026-11-29T08:00:00+09:00", basis: "周末前整体看一遍" },
     } as never);
     const control = new ProductionTimerControl({

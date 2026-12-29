@@ -4,7 +4,6 @@ import type { ConversationHead } from "@himawari-agent/application/runtime-port"
 import { describe, expect, it } from "vitest";
 import {
   capturePiToolBatch,
-  inspectPiToolBatch,
   type PiToolBatchContinuation,
   piToolBatchSessionManager,
   restorePiToolBatch,
@@ -249,12 +248,6 @@ describe("tool-batch persisted-state integrity", () => {
       expect(() => piToolBatchSessionManager(obsolete, stored(f.messages), "/workspace")).toThrow(
         "PI_CONTINUATION_VERSION_INVALID",
       );
-      expect(inspectPiToolBatch(obsolete)).toBeUndefined();
-      expect(inspectPiToolBatch(saved)).toEqual({
-        completedStreamOrdinal: 1,
-        completedToolCallIds: ["first"],
-        waitingToolCallId: "waiting",
-      });
     },
   );
   it("[ADR-0329] refuses a v3 checkpoint once the one-time conversion has run", () => {
@@ -273,7 +266,6 @@ describe("tool-batch persisted-state integrity", () => {
     expect(() => piToolBatchSessionManager(legacy, undefined, "/workspace")).toThrow(
       "PI_CONTINUATION_VERSION_INVALID",
     );
-    expect(inspectPiToolBatch(legacy)).toBeUndefined();
   });
   it("does not consume a result when a caller supplies a mismatched tool name", () => {
     const f = state();

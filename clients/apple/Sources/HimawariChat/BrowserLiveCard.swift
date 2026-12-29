@@ -7,6 +7,7 @@ struct BrowserLiveCard: View {
     let connect: BrowserLiveConnect
     let standing: () -> BrowserLiveStanding
     let paused: () -> Bool
+    let phoneAddress: () -> URL?
     let open: () -> Void
     let gone: () -> Void
     @State private var model: BrowserLiveModel?
@@ -79,12 +80,12 @@ struct BrowserLiveCard: View {
             BrowserSightClock(model: model) { words in
                 let shown = BrowserLiveView.status(model, words: words, standing: standing)
                 HStack(spacing: 8) {
-                    Text(shown.host ?? shown.whole)
+                    Text(shown.host ?? (phoneAddress() == nil ? shown.whole : model.host ?? shown.whole))
                         .foregroundStyle(Color.hmText)
                         .lineLimit(1)
                         .truncationMode(.head)
                     Spacer(minLength: 0)
-                    Text((shown.host == nil ? nil : shown.state) ?? (words == nil && model.frame != nil ? L.text("browser.live.openHere") : ""))
+                    Text(phoneAddress() != nil ? OwnDevice.text("browser.phone.opened") : (shown.host == nil ? nil : shown.state) ?? (words == nil && model.frame != nil ? L.text("browser.live.openHere") : ""))
                         .foregroundStyle(Color.hmMuted)
                         .lineLimit(1)
                 }

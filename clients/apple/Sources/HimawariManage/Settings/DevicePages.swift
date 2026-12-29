@@ -25,30 +25,30 @@ struct DevicePage: View {
                         draftName = device.name
                         renaming = true
                     } label: {
-                        LabeledContent(M.deviceName, value: device.name)
+                        LabeledContent(M.deviceName) {
+                            Text(device.name).foregroundStyle(Color.hmMuted)
+                        }
                     }
                     .foregroundStyle(Color.hmText)
                     presenceRow(store.presence(device))
                     if let signedIn = Timestamp.parse(device.pairedAt) {
-                        LabeledContent(M.signedInOn, value: M.pairedDay(signedIn))
+                        LabeledContent(M.signedInOn) {
+                            Text(M.pairedDay(signedIn)).foregroundStyle(Color.hmMuted)
+                        }
                     }
                     if let channel = M.channel(device.releaseChannel) {
-                        LabeledContent(M.deviceVersion, value: channel)
+                        LabeledContent(M.deviceVersion) {
+                            Text(channel).foregroundStyle(Color.hmMuted)
+                        }
                     }
                 }
                 if let actions, store.isThisDevice(device) {
                     DeviceAbilitiesSection(model: actions)
                 }
-                Section {
-                    if store.isThisDevice(device) {
-                        Button(M.signOut, role: .destructive) { signingOut = true }
-                            .foregroundStyle(Color.hmDanger)
-                            .frame(maxWidth: .infinity)
-                    } else {
-                        Button(M.removeDevice, role: .destructive) { removing = device }
-                            .foregroundStyle(Color.hmDanger)
-                            .frame(maxWidth: .infinity)
-                    }
+                if store.isThisDevice(device) {
+                    DestructiveRow(title: M.signOut, consequence: M.signOutExplain(device.kind, unsent: unsentMessages())) { signingOut = true }
+                } else {
+                    DestructiveRow(title: M.removeDevice, consequence: M.removeExplain) { removing = device }
                 }
             }
         }

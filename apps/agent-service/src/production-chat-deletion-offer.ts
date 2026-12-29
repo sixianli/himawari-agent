@@ -36,7 +36,6 @@ export function chatDeletionOfferDescriptor(): RuntimeToolDescriptor {
   return {
     name: "chat_deletion_offer",
     capabilityRef: CHAT_DELETION_OFFER_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_CHAT_DELETION_OFFER.text,
     parameters: {
       type: "object",

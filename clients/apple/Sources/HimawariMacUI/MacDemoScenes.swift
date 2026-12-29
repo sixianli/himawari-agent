@@ -23,13 +23,14 @@ enum MacDemoScene: String, CaseIterable {
     case pairing = "mac-7-pairing"
     case chatApproval = "mac-8-chat-approval"
     case chatNothingToApprove = "mac-8b-chat-nothing-to-approve"
+    case chatTable = "mac-8d-chat-table"
     case chatApprovalBehind = "mac-8c-chat-approval-behind-another-window"
 
     var inFront: Bool { self != .chatApprovalBehind }
 
     var settles: TimeInterval {
         switch self {
-        case .chatApproval, .chatNothingToApprove, .chatApprovalBehind: 3
+        case .chatApproval, .chatNothingToApprove, .chatApprovalBehind, .chatTable: 3
         default: 0.4
         }
     }
@@ -115,8 +116,8 @@ enum MacDemo {
             .frame(width: DesignTokens.Mac.windowMinWidth + DesignTokens.Mac.sidebarWidth, height: DesignTokens.Mac.windowMinHeight)
     }
 
-    private static func chatWindow(waiting: Bool) -> AnyView {
-        let main = try? signedInMac(chat: .demo(DemoChatFixtures.opensSite(waiting: waiting))) { _, _ in
+    private static func chatWindow(waiting: Bool, chat: DemoChatState? = nil) -> AnyView {
+        let main = try? signedInMac(chat: .demo(chat ?? DemoChatFixtures.opensSite(waiting: waiting))) { _, _ in
             .demoOpensSite(runId: DemoChatFixtures.opensSiteRunId, waiting: waiting)
         }
         return main.map { AnyView(mainWindow($0)) } ?? AnyView(EmptyView())
@@ -169,6 +170,8 @@ enum MacDemo {
             return AnyView(MacSignInWindow(model: app))
         case .chatApproval, .chatNothingToApprove, .chatApprovalBehind:
             return chatWindow(waiting: scene != .chatNothingToApprove)
+        case .chatTable:
+            return chatWindow(waiting: false, chat: DemoChatFixtures.phraseTable())
         }
     }
 

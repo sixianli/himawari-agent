@@ -11,13 +11,14 @@ import AppKit
 public struct ChatView: View {
     private let store: ChatStore
     private let openHerPage: (() -> Void)?
+    private let openTasks: (() -> Void)?
     private let openApprovals: (() -> Void)?
     private let threadId: String
     private let draft: ComposerDraft
     @State private var transcriptState = TranscriptState()
     @FocusState private var inputFocused: Bool
-    @PuckSide private var puckSide: CGFloat
     @Environment(\.chatVoice) private var voice
+    @Environment(\.chatCall) private var call
     @Environment(\.chatStartsDictating) private var startsDictating
     @Environment(\.chatOpensAttachSheet) private var opensAttachSheet
     @Environment(\.chatReadsPhotoLibrary) private var readsPhotoLibrary
@@ -26,15 +27,23 @@ public struct ChatView: View {
     @Environment(\.chatShowsCopied) private var showsCopied
     @Environment(\.chatStartsReplyTo) private var startsReplyTo
     @Environment(\.chatAttachLimits) private var attachLimits
+    @Environment(\.chatInsidePage) private var insidePage
+    @Environment(\.chatPlaceholder) private var pagePlaceholder
+    @Environment(\.chatEmptyNote) private var emptyNote
     @Environment(\.chatStopRun) private var stopRun
     @Environment(\.chatRoundDeletion) private var roundDeletion
     @Environment(\.chatStartsPicking) private var startsPicking
     @Environment(\.chatTryAgain) private var startAgain
+    @Environment(\.chatPlaceWords) private var placeWords
     @Environment(\.chatChooseOption) private var chooseOption
     @Environment(\.chatLaunchOption) private var launchOption
     @State private var shownWhy: ShownWhy?
-    @Environment(\.chatOwnerAwaited) private var ownerAwaited
+    @Environment(\.chatAwaitingOwner) private var awaitingOwner
     @Environment(\.chatApprovalCard) private var approvalCard
+    @Environment(\.chatProjectCard) private var projectCard
+    @Environment(\.underMessage) private var underMessage
+    @Environment(\.linkMentions) private var linkMentions
+    @Environment(\.openMention) private var openMention
     @Environment(\.chatApprovalRuns) private var approvalRuns
     @Environment(\.chatBrowserHandBack) private var browserHandBack
     @Environment(\.chatKeepsSecret) private var keepsSecret
@@ -48,6 +57,7 @@ public struct ChatView: View {
     @State private var liveAfter: String?
     @State private var lookingSince: Date = .distantFuture
     @State private var pagesShown: Set<String> = []
+    @State private var phone: PhoneBrowser?
     @State private var bottomBarHeight: CGFloat = 0
     @State private var stopping = false
     @State private var stopWanted = false
@@ -61,12 +71,17 @@ public struct ChatView: View {
     @State private var dictating = false
     @State private var microphoneDenied = false
     @State private var dictation = DictationDraft()
+    @State private var typingInCall = false
+    @State private var voiceUsedUp: VoiceUsedUp?
     @State private var shownSteps: ShownSteps?
+    @State private var shownReceipt: ShownReceipt?
     @State private var toastCount = 0
     @State private var toast: String?
     @State private var keeping: SecretToKeep?
     @State private var askingToDelete: ChatDeletionPick?
+    #if os(macOS)
     @State private var backgroundOpen = false
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @State private var safari: SafariLink?
@@ -77,12 +92,13 @@ public struct ChatView: View {
     private let explainSpoken: ((ThreadMessage) -> AnyView)?
     private let fileChanges: ChatFileChanges?
     @State private var changing: MessageFile?
-    @State private var noting: MessageFile?
+    @State private var noting: NotedFiles?
 
     public init(
         store: ChatStore,
         threadId: String,
         openHerPage: (() -> Void)? = nil,
+        openTasks: (() -> Void)? = nil,
         openApprovals: (() -> Void)? = nil,
         explainSpoken: ((ThreadMessage) -> AnyView)? = nil,
         fileChanges: ChatFileChanges? = nil
@@ -91,13 +107,19 @@ public struct ChatView: View {
         self.explainSpoken = explainSpoken
         self.fileChanges = fileChanges
         self.openHerPage = openHerPage
+        self.openTasks = openTasks
         self.openApprovals = openApprovals ?? openHerPage
         self.threadId = threadId
         draft = store.drafts.draft(in: threadId)
     }
 
     public var body: some View {
-        withFeed
+        HoldsWhileCoveringScrolls { measured }
+    }
+
+    private var measured: some View {
+        MainWork.shared.note("chat-view")
+        return MainWork.shared.measure("chat-body") { withFeed }
     }
 
     private var stage: some View {
@@ -137,6 +159,50 @@ public struct ChatView: View {
         return Task { await closing.putAway() }
     }
 
+    private func openOnPhone(_ address: URL, runId: String?) {
+        inputFocused = false
+        closeLive()
+        if let runId { transcriptState.openedOnPhone[runId] = address }
+        let opened = PhoneBrowser(address)
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) {
+            phone = opened
+            transcriptState.pictureOpen = true
+        }
+    }
+
+    private func closePhone() {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) {
+            phone = nil
+            transcriptState.pictureOpen = false
+        }
+    }
+
+    private func backToCloud() {
+        closePhone()
+        guard let runId = store.latestBrowserRun(in: threadId) else { return }
+        transcriptState.openedOnPhone[runId] = nil
+        showLive(BrowserLiveOpening(threadId: threadId, runId: runId, takeOver: false, waitsForBrowser: true))
+    }
+
+    private var givePhonePage: ((PhonePage) -> Void)? {
+        guard !store.isPreparing(in: threadId) else { return nil }
+        return { page in
+            let id = OutgoingMessage.newId()
+            guard let shelf = try? ChatFileShelf.applicationSupport(),
+                  let file = try? shelf.keep(Data(page.fileText.utf8), named: page.fileName, id: id)
+            else { return show(.fileUnreadable) }
+            let attachment = ChatAttachment(id: id, name: page.fileName, content: .file(file), originalBytes: file.count)
+            transcriptState.goToLatest()
+            Task {
+                do {
+                    try await store.send(L.text("browser.phone.giveWords"), attachments: [attachment], requestId: OutgoingMessage.newId(), in: threadId)
+                } catch {
+                    if let problem = error as? ChatAttachmentProblem { show(problem) }
+                }
+            }
+        }
+    }
+
     private var pageAskedFor: ProcessStep? {
         guard looking else { return nil }
         return store.pageToShow(in: threadId, since: lookingSince)
@@ -144,7 +210,7 @@ public struct ChatView: View {
 
     private func showPageAskedFor() {
         guard let step = pageAskedFor, let runId = store.latestBrowserRun(in: threadId), pagesShown.insert(step.id).inserted else { return }
-        guard live == nil else { return }
+        guard live == nil, phone == nil else { return }
         showLive(BrowserLiveOpening(threadId: threadId, runId: runId, takeOver: false, waitsForBrowser: true), keepsTyping: draft.hasContent)
     }
 
@@ -182,10 +248,23 @@ public struct ChatView: View {
                 bottomInset: live.typing ? 0 : bottomBarHeight,
                 close: { closeLive() },
                 resume: liveResume,
-                card: liveCard
+                card: liveCard,
+                openOnPhone: { openOnPhone($0, runId: live.opening.runId) }
             )
             .environment(\.openBrowserLive, openFromPage)
             .id(ObjectIdentifier(live))
+            .ignoresSafeArea(.container, edges: .bottom)
+            .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
+        }
+        if let phone {
+            BrowserPhoneView(
+                browser: phone,
+                bottomInset: DesignTokens.Size.composerBottom,
+                close: closePhone,
+                backToCloud: backToCloud,
+                give: givePhonePage
+            )
+            .id(ObjectIdentifier(phone))
             .ignoresSafeArea(.container, edges: .bottom)
             .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
         }
@@ -193,18 +272,33 @@ public struct ChatView: View {
 
     private var layers: some View {
         ZStack {
-            ChatTranscript(store: store, threadId: threadId, state: transcriptState, approvals: approvals, actions: rowActions, doors: doors)
+            ChatTranscript(store: store, threadId: threadId, state: transcriptState, call: call, approvals: approvals, actions: rowActions, doors: doors)
                 .equatable()
                 .chatTextSetting()
-                .accessibilityHidden(live != nil)
-            if store.isEmptyChat(threadId) {
+                .accessibilityHidden(showsBrowser)
+            if let call {
+                VoiceCaptionKeeper(call: call, store: store, threadId: threadId)
+            }
+            if store.isEmptyChat(threadId), !inCall, !insidePage {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
             }
+            if store.isEmptyChat(threadId), let emptyNote {
+                Text(emptyNote)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.hmMuted)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, Self.edge)
+                    .accessibilityIdentifier("chat.empty.note")
+            }
             #if os(iOS)
-            headerFade
+            if !insidePage { HeaderFade(state: transcriptState) }
             #endif
             livePage
+            if showsBottomBar {
+                ComposerFade(covered: transcriptState.picking == nil ? bottomCovered : transcriptState.bottomInset)
+                    .ignoresSafeArea(.container, edges: .bottom)
+            }
             chrome
                 .ignoresSafeArea(.container, edges: .bottom)
             #if DEBUG
@@ -218,36 +312,28 @@ public struct ChatView: View {
                 .allowsHitTesting(false)
             RowHeightProbe()
                 .allowsHitTesting(false)
+            PulledAsideProbe()
+                .allowsHitTesting(false)
             #endif
         }
         #if os(iOS)
-        .simultaneousGesture(TapGesture().onEnded { transcriptState.selecting = nil }, including: transcriptState.selecting == nil ? .subviews : .all)
+        .simultaneousGesture(TapGesture().onEnded { if !TapTrail.isPicking { transcriptState.selecting = nil } }, including: transcriptState.selecting == nil ? .subviews : .all)
         #endif
     }
 
-    #if os(iOS)
-    private var headerFade: some View {
-        GeometryReader { proxy in
-            let inset = proxy.safeAreaInsets.top
-            let height = inset + DesignTokens.Chat.puckTop + puckSide / 2
-            EdgeFade(.top, height: height, solid: 0)
-                .offset(y: -inset)
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-    #endif
+    private var showsBrowser: Bool { live != nil || phone != nil }
+    private var showsBottomBar: Bool { live?.typing != true && phone == nil }
 
     private var chrome: some View {
         VStack(spacing: 0) {
             if let picking = transcriptState.picking {
                 RoundPickHeader(count: picking.rounds.count) { stopPicking() }
                     .padding(.top, DesignTokens.Chat.puckTop)
-            } else if live == nil {
+            } else if !showsBrowser {
                 header
             }
             Spacer(minLength: 0)
-            if live == nil { JumpToLatestSpot(state: transcriptState, edge: Self.edge) }
+            if !showsBrowser { JumpToLatestSpot(state: transcriptState) }
             if let toast {
                 ChatToast(text: toast)
                     .padding(.bottom, DesignTokens.Chat.copiedToastLift)
@@ -255,7 +341,7 @@ public struct ChatView: View {
             }
             if let picking = transcriptState.picking {
                 pickBar(picking)
-            } else if live?.typing != true {
+            } else if showsBottomBar {
                 bottomBar
             }
         }
@@ -266,12 +352,12 @@ public struct ChatView: View {
             .padding(.horizontal, Self.edge)
             .padding(.bottom, composerBottom)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptState.bottomInset = $0 + DesignTokens.Chat.inputTranscriptGap }
-            .background(alignment: .bottom) { EdgeFade(.bottom, height: DesignTokens.Size.fadeComposer, solid: 0.4).ignoresSafeArea() }
     }
 
     #if os(macOS)
     private static let edge = DesignTokens.Size.composerInsetX
-    private static let composerRoom: CGFloat = 110
+    private static let composerRoom = DesignTokens.Size.composerHeight + DesignTokens.Size.composerBottom + DesignTokens.Chat.inputTranscriptGap
+    private var bottomCovered: CGFloat { bottomBarHeight }
 
     private var composerBottom: CGFloat { DesignTokens.Size.composerBottom }
 
@@ -282,7 +368,7 @@ public struct ChatView: View {
                 heldSecret
                 skillOffers
                 if let replyingTo {
-                    ReplyComposerBar(quote: store.quote(of: replyingTo)) { draft.quoting = nil }
+                    ReplyComposerBar(quote: store.quote(of: replyingTo, picked: draft.picked)) { draft.quoting = nil }
                         .padding(.horizontal, Self.edge)
                         .padding(.bottom, DesignTokens.Chat.listMarkerGap)
                         .transition(reduceMotion ? .identity : .opacity)
@@ -293,7 +379,6 @@ public struct ChatView: View {
                 .chatTextSetting()
                 .padding(.horizontal, Self.edge)
                 .padding(.bottom, DesignTokens.Size.composerBottom)
-                .background(alignment: .bottom) { EdgeFade(.bottom, height: DesignTokens.Size.fadeComposer, solid: 0.4).ignoresSafeArea() }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomBarHeight = $0 }
     }
@@ -303,6 +388,8 @@ public struct ChatView: View {
     private var composerBottom: CGFloat {
         keyboardUp ? DesignTokens.Chat.inputKeyboardGap : DesignTokens.Chat.inputBottom
     }
+
+    private var bottomCovered: CGFloat { composerHeight + composerBottom }
 
     private var bottomBar: some View {
         VStack(spacing: 0) {
@@ -315,11 +402,7 @@ public struct ChatView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
         .padding(.bottom, composerBottom)
-        .background(alignment: .bottom) {
-            EdgeFade(.bottom, height: DesignTokens.Size.minTapTarget + composerBottom + DesignTokens.Chat.inputFadeRise, solid: 0.4)
-                .ignoresSafeArea()
-        }
-        .onChange(of: composerHeight + composerBottom, initial: true) { _, taken in
+        .onChange(of: bottomCovered, initial: true) { _, taken in
             transcriptState.bottomInset = taken + DesignTokens.Chat.inputTranscriptGap
             bottomBarHeight = taken
         }
@@ -373,10 +456,11 @@ public struct ChatView: View {
             focused: $inputFocused,
             sending: store.isPreparing(in: threadId),
             answering: store.isAnswering(in: threadId) || (live != nil && store.stoppableRun(in: threadId) != nil),
-            quote: replyingTo.map { store.quote(of: $0) },
+            quote: replyingTo.map { store.quote(of: $0, picked: draft.picked) },
             voice: voice,
-            placeholder: L.text(live == nil ? "chat.input.placeholder" : "browser.live.say"),
+            placeholder: live == nil ? pagePlaceholder ?? L.text("chat.input.placeholder") : L.text("browser.live.say"),
             dictating: dictating,
+            talking: talking,
             offline: store.offlineShown,
             openAttach: attachAction,
             stop: live == nil ? stopAction : stopFromPicture,
@@ -388,22 +472,70 @@ public struct ChatView: View {
         )
     }
 
+    private var inCall: Bool { call?.active(in: threadId) ?? false }
+
+    private var reconnecting: Bool {
+        store.offlineShown || (inCall && call?.connection == .reconnecting)
+    }
+
+    private var callStatus: VoiceStatus? {
+        guard let call, inCall else { return nil }
+        return call.status(working: store.isAnswering(in: threadId), ownerAwaited: awaitingOwner > 0)
+    }
+
+    private var talking: ComposerTalk? {
+        guard let call else { return nil }
+        return ComposerTalk(call: call, inCall: inCall, typing: typingInCall, status: callStatus ?? .connecting, talk: talk, type: typeInCall)
+    }
+
+    private func talk() {
+        guard let call else { return }
+        inputFocused = false
+        typingInCall = false
+        guard !inCall else { return }
+        transcriptState.goToLatest()
+        call.start(in: threadId)
+    }
+
+    private func typeInCall() {
+        typingInCall = true
+        Task { inputFocused = true }
+    }
+
+    private func show(_ notice: VoiceConversation.Notice?) {
+        switch notice {
+        case let .usedUp(spokenSeconds):
+            voiceUsedUp = VoiceUsedUp(spokenSeconds: spokenSeconds)
+            return
+        case .microphoneDenied:
+            microphoneDenied = true
+        case .microphoneFailed:
+            attachProblem = L.text("voice.problem.microphone")
+        case .failed:
+            attachProblem = L.text("voice.problem.failed")
+        case nil:
+            return
+        }
+        call?.notice = nil
+    }
+
     private var replyingTo: ThreadMessage? {
         draft.quoting.flatMap { store.message($0, in: threadId) }
     }
 
     private var avatarMood: AvatarMood {
-        .chat(
+        if let callStatus { return callStatus.mood }
+        return .chat(
             line: store.newestLine(in: threadId),
             offline: store.offlineShown,
             awaitingReply: store.awaitsReply(in: threadId),
             composing: inputFocused && draft.hasWords,
-            ownerAwaited: ownerAwaited
+            ownerAwaited: awaitingOwner > 0
         )
     }
 
-    private var avatarCargo: AvatarCargo {
-        .chat(line: store.newestLine(in: threadId), tool: store.newestTool(in: threadId))
+    private var avatarStep: AvatarStep {
+        .chat(line: store.newestLine(in: threadId), motion: store.newestMotion(in: threadId))
     }
 
     private var attachAction: (() -> Void)? {
@@ -414,9 +546,15 @@ public struct ChatView: View {
         }
     }
 
+    private func showAskedBrowser() {
+        guard let asked = store.askedBrowser, asked.threadId == threadId else { return }
+        store.browserShown()
+        showLive(asked)
+    }
+
     private var withLifecycle: some View {
         stage
-            .animation(.easeInOut(duration: 0.2), value: store.offlineShown)
+            .animation(.easeInOut(duration: 0.2), value: reconnecting)
             .alert(L.text("held.failed"), isPresented: Binding(get: { store.failedWithdraw }, set: { store.failedWithdraw = $0 })) {}
             .himawariScreenBackground()
             .task(id: threadId) {
@@ -424,15 +562,16 @@ public struct ChatView: View {
                 transcriptState.deleted = nil
                 transcriptState.picking = startsPicking.map { RoundPicking(rounds: $0) }
                 MainThreadWatch.start()
-                store.watch(threadId)
+                if insidePage { store.watchOver(threadId) } else { store.watch(threadId) }
                 await store.load(threadId)
                 await store.refreshHeld(threadId)
             }
             .onDisappear {
-                store.unwatch()
+                if insidePage { store.leaveOver(threadId) } else { store.unwatch() }
                 transcriptState.deleted = nil
                 if dictating { finishDictation(thenType: false) } else { Task { await voice?.cancel() } }
             }
+            .onChange(of: store.askedBrowser, initial: true) { _, _ in showAskedBrowser() }
             .onChange(of: startsWithAttachments, initial: true) { _, chosen in
                 if draft.attachments.isEmpty, !chosen.isEmpty { draft.attachments = chosen }
             }
@@ -485,8 +624,20 @@ public struct ChatView: View {
     }
     #endif
 
-    private var withFeed: some View {
+    private var withCall: some View {
         withAlerts
+            .onChange(of: call?.notice, initial: true) { _, notice in show(notice) }
+            .onChange(of: inCall) { _, _ in typingInCall = false }
+            .sheet(item: $voiceUsedUp, onDismiss: { call?.notice = nil }) { shown in
+                VoiceUsedUpSheet(spokenSeconds: shown.spokenSeconds) { voiceUsedUp = nil }
+                    .presentationDetents([.medium, .large])
+                    .presentationCornerRadius(DesignTokens.Radius.sheetTop)
+                    .presentationBackground(Color.hmBackground)
+            }
+    }
+
+    private var withFeed: some View {
+        withCall
             .onChange(of: store.messages(in: threadId).count) { _, _ in
                 transcriptState.picking?.keep(Set(store.messages(in: threadId).map(ChatRounds.id)))
             }
@@ -527,10 +678,10 @@ public struct ChatView: View {
                     .presentationBackground(Color.hmBackground)
                 }
             }
-            .sheet(item: $noting) { file in
+            .sheet(item: $noting) { noted in
                 if let fileChanges {
                     NavigationStack {
-                        fileChanges.notePage(file)
+                        NotedFilesPage(noted: noted, changes: fileChanges)
                             .toolbar {
                                 ToolbarItem(placement: .cancellationAction) {
                                     Button(L.text("chat.file.changes.close")) { noting = nil }
@@ -540,6 +691,13 @@ public struct ChatView: View {
                     .roomOnMac()
                     .presentationBackground(Color.hmBackground)
                 }
+            }
+            .sheet(item: $shownReceipt) { shown in
+                ReceiptSheet(store: store, threadId: threadId, messageId: shown.id, place: placeWords) { shownReceipt = nil }
+                    .roomOnMac()
+                    .presentationDetents([.medium, .large])
+                    .presentationCornerRadius(DesignTokens.Radius.sheetTop)
+                    .presentationBackground(Color.hmBackground)
             }
             .sheet(item: $shownSteps) { shown in
                 RoundSheet(store: store, threadId: threadId, runId: shown.runId) { shownSteps = nil }
@@ -587,13 +745,16 @@ public struct ChatView: View {
         return MessageMenuActions(
             reply: { startReply(to: message) },
             copy: { copyToPasteboard(MessageCopy.text(raw, fromAgent: fromAgent)) },
-            select: { transcriptState.selecting = message.messageId },
+            select: { select(message.messageId) },
+            quote: { range, shown in quote(range, of: shown, in: message, written: raw) },
             why: explains(message) ? { shownWhy = ShownWhy(message: message, spoken: explainsSpoken(message)) } : nil,
             steps: stepsAction(for: message),
-            delete: roundDeletion == nil ? nil : { askToDelete([ChatRounds.id(of: message)]) },
+            delete: !deletesRounds ? nil : { askToDelete([ChatRounds.id(of: message)]) },
             sentAt: BubbleDates.date(message.committedAt)
         )
     }
+
+    private var deletesRounds: Bool { roundDeletion != nil && !insidePage }
 
     private func askToDelete(_ rounds: Set<String>) {
         inputFocused = false
@@ -673,9 +834,22 @@ public struct ChatView: View {
         }
     }
 
-    private func startReply(to message: ThreadMessage) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { draft.quoting = message.messageId }
+    private func startReply(to message: ThreadMessage, picked: PickedWords? = nil) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { draft.quote(message.messageId, picked: picked) }
         inputFocused = true
+    }
+
+    private func select(_ id: String) {
+        #if os(iOS)
+        PickedRange.kept = nil
+        #endif
+        transcriptState.selecting = id
+    }
+
+    private func quote(_ range: NSRange, of shown: String, in message: ThreadMessage, written: String) {
+        let body = message.role == .agent ? nil : MessageCopy.text(written, fromAgent: false)
+        transcriptState.selecting = nil
+        startReply(to: message, picked: PickedWords.find(range, of: shown, in: written, body: body))
     }
 
     private func codeMenu(for message: ThreadMessage) -> (String) -> MessageMenuActions? {
@@ -695,17 +869,18 @@ public struct ChatView: View {
     private var header: some View {
         ZStack(alignment: .top) {
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
-                ChatPuck(mood: avatarMood, cargo: avatarCargo, open: openHerPage)
-                    .background { CircleHalo(inner: puckSide / 2, outer: puckSide / 2 + DesignTokens.Chat.puckContentGap) }
-                let strip = store.ongoing(in: threadId).strip
-                if store.offlineShown || strip != nil {
+                if !insidePage {
+                    ChatPuck(state: transcriptState, mood: avatarMood, step: avatarStep, open: openHerPage)
+                }
+                let strip = insidePage ? nil : store.ongoing(in: threadId).strip
+                if reconnecting || strip != nil {
                     VStack(spacing: DesignTokens.Chat.puckBannerGap) {
-                        if store.offlineShown {
+                        if reconnecting {
                             ConnectionCapsule.reconnecting
                                 .transition(reduceMotion ? .identity : .opacity)
                         }
                         if let strip {
-                            BackgroundWorkCapsule(strip: strip, overBudget: store.backgroundWork?.overBudgetCount ?? 0) { backgroundOpen = true }
+                            BackgroundWorkCapsule(strip: strip, overBudget: store.backgroundWork?.overBudgetCount ?? 0, open: openOngoing)
                                 .transition(reduceMotion ? .identity : .opacity)
                         }
                     }
@@ -717,25 +892,44 @@ public struct ChatView: View {
         }
         .padding(.top, DesignTokens.Chat.puckTop)
         .frame(maxWidth: .infinity)
+        #if os(iOS)
+        .overlay(alignment: .topTrailing) {
+            if let openTasks {
+                TasksButton(waiting: waitingOnTheButton, open: openTasks)
+                    .padding(.top, TasksButton.top)
+                    .padding(.trailing, TasksButton.trailing)
+            }
+        }
+        #else
         .sheet(isPresented: $backgroundOpen) {
-            BackgroundWorkSheet(store: store, threadId: threadId, jump: { messageId in
-                backgroundOpen = false
-                jump(to: messageId)
-            }, openApprovals: {
+            BackgroundWorkSheet(store: store, threadId: threadId, openApprovals: {
                 backgroundOpen = false
                 openApprovals?()
             }) { backgroundOpen = false }
                 .roomOnMac()
-                .presentationDetents([.medium, .large])
-                .presentationCornerRadius(DesignTokens.Radius.sheetTop)
-                .presentationBackground(Color.hmBackground)
         }
+        #endif
     }
+
+    private var openOngoing: () -> Void {
+        #if os(iOS)
+        { openTasks?() }
+        #else
+        { backgroundOpen = true }
+        #endif
+    }
+
+    #if os(iOS)
+    private var waitingOnTheButton: Int {
+        if case .waiting = store.ongoing(in: threadId).strip { 0 } else { awaitingOwner }
+    }
+    #endif
 
     private var doors: TranscriptDoors {
         #if os(iOS)
         TranscriptDoors(
             openLink: { url in
+                if openMention?(url) == true { return .handled }
                 guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .systemAction }
                 safari = SafariLink(url: url)
                 return .handled
@@ -744,7 +938,7 @@ public struct ChatView: View {
             lift: lift
         )
         #else
-        TranscriptDoors(openLink: { _ in .systemAction }, openBrowser: { showLive($0) })
+        TranscriptDoors(openLink: { openMention?($0) == true ? .handled : .systemAction }, openBrowser: { showLive($0) })
         #endif
     }
 
@@ -752,9 +946,13 @@ public struct ChatView: View {
         ApprovalCards(pending: approvalRuns, shown: approvalCard != nil)
     }
 
-    private func jump(to messageId: String) {
-        guard let rows = store.rowsFromEnd(ofMessage: messageId, in: threadId, approvals: approvals, closedBrowsers: transcriptState.closedBrowsers) else { return }
-        transcriptState.jump(to: messageId, rowsFromEnd: rows)
+    private func jump(to messageId: String, words: PickedWords? = nil) {
+        guard let rows = store.rowsFromEnd(ofMessage: messageId, in: threadId, approvals: approvals, captions: call?.captionSpots(in: threadId) ?? [], closedBrowsers: transcriptState.closedBrowsers) else { return }
+        transcriptState.jump(to: messageId, words: words, rowsFromEnd: rows)
+    }
+
+    private func jump(_ quote: BubbleQuote) {
+        if let target = quote.targetId { jump(to: target, words: quote.picked) }
     }
 
     #if os(iOS)
@@ -775,6 +973,7 @@ public struct ChatView: View {
             copyCode: copyToPasteboard,
             choose: { choose(for: $0) },
             jump: { jump(to: $0) },
+            jumpToQuote: jump,
             retry: { id in Task { await store.retry(id) } },
             tryAgain: startAgain.map { start in { runId in tryAgain(runId, by: start) } },
             discard: { id in Task { await store.discard(id) } },
@@ -782,10 +981,13 @@ public struct ChatView: View {
             openFile: { openFile($0, in: $1) },
             fileChanges: fileChanges.map { changes in changes.counts },
             openFileChanges: fileChanges == nil ? nil : { changing = $0 },
-            noteUndone: fileChanges.map { changes in changes.undone },
-            openNoteFile: fileChanges == nil ? nil : { noting = $0 },
+            noteChanges: fileChanges,
+            openNote: fileChanges == nil ? nil : { noting = $0 },
             openApprovals: openApprovals,
             approvalCard: approvalCard.map { make in { runId in make(runId, { openApprovals?() }, {}) } },
+            projectCard: projectCard,
+            underMessage: underMessage,
+            linkMentions: linkMentions,
             browserPreview: { [store, threadId] runId in
                 let opening = BrowserLiveOpening(threadId: threadId, runId: runId, takeOver: false, waitsForBrowser: true)
                 return AnyView(BrowserLiveCard(
@@ -793,16 +995,23 @@ public struct ChatView: View {
                     connect: store.browserLiveConnect,
                     standing: { store.latestBrowserRun(in: threadId) == runId ? store.browserLiveStanding(in: threadId, watching: runId) : .idle },
                     paused: { [transcriptState] in transcriptState.pictureOpen },
-                    open: { showLive(opening) },
+                    phoneAddress: { [transcriptState] in transcriptState.openedOnPhone[runId] },
+                    open: { [transcriptState] in
+                        if let address = transcriptState.openedOnPhone[runId] { openOnPhone(address, runId: runId) } else { showLive(opening) }
+                    },
                     gone: { [transcriptState] in transcriptState.closedBrowsers.insert(runId) }
                 ))
             },
             openSteps: { runId in shownSteps = ShownSteps(id: runId, runId: runId) },
-            streamingBubble: { [store, threadId] runId, quote, width in
-                AnyView(StreamingBubble(store: store, threadId: threadId, runId: runId, quote: quote, jump: { jump(to: $0) }, maxWidth: width))
+            openReceipt: { shownReceipt = ShownReceipt(id: $0) },
+            streamingBubble: { [store, threadId, transcriptState] runId, quote, width, selecting in
+                AnyView(StreamingBubble(store: store, threadId: threadId, runId: runId, quote: quote, jump: jump, maxWidth: width, selecting: selecting, select: { select(runId) }, endSelect: { transcriptState.selecting = nil }))
+            },
+            captionBubble: call.map { call in
+                { spot, herWidth, ownerWidth in AnyView(VoiceCaptionBubble(call: call, spot: spot, herWidth: herWidth, ownerWidth: ownerWidth)) }
             },
             endSelect: { transcriptState.selecting = nil },
-            pick: roundDeletion == nil ? nil : { transcriptState.picking?.toggle($0) },
+            pick: !deletesRounds ? nil : { transcriptState.picking?.toggle($0) },
             putBack: putBack
         )
     }
@@ -948,7 +1157,8 @@ public struct ChatView: View {
         let handingBack = fromComposer ? closeLive() : nil
         let written = text
         let replyTo = fromComposer ? replyingTo?.messageId : nil
-        let text = MessageReply.compose(replyingTo: replyTo, text: NamedSkill.compose(naming, text: text))
+        let picked = replyTo == nil ? nil : draft.picked
+        let text = MessageReply.compose(replyingTo: replyTo, picked: picked, text: NamedSkill.compose(naming, text: text))
         if fromComposer {
             draft.quoting = nil
             draft.skill = nil
@@ -973,7 +1183,7 @@ public struct ChatView: View {
                 if draft.text.isEmpty {
                     draft.text = written
                     if draft.skill == nil { draft.skill = naming }
-                    if draft.quoting == nil { draft.quoting = replyTo }
+                    if draft.quoting == nil { draft.quote(replyTo, picked: picked) }
                 }
                 if let problem = error as? ChatAttachmentProblem { show(problem) }
             }
@@ -1071,6 +1281,7 @@ struct ChatRowActions {
     let copyCode: (String) -> Void
     let choose: (ThreadMessage) -> (@MainActor (MessageOptions.Item) async throws -> Void)?
     let jump: (String) -> Void
+    let jumpToQuote: (BubbleQuote) -> Void
     let retry: (String) -> Void
     let tryAgain: ((String) -> Void)?
     let discard: (String) -> Void
@@ -1078,18 +1289,23 @@ struct ChatRowActions {
     let openFile: (_ file: MessageFile, _ group: [MessageFile]) -> Void
     let fileChanges: (@MainActor (MessageFile) async -> FileChangeCounts?)?
     let openFileChanges: ((MessageFile) -> Void)?
-    let noteUndone: (@MainActor (MessageFile) -> Bool)?
-    let openNoteFile: ((MessageFile) -> Void)?
+    let noteChanges: ChatFileChanges?
+    let openNote: ((NotedFiles) -> Void)?
     let openApprovals: (() -> Void)?
     let approvalCard: ((String) -> AnyView)?
+    let projectCard: (@MainActor (String) -> AnyView)?
+    let underMessage: (@MainActor (_ messageId: String) -> AnyView)?
+    let linkMentions: (@MainActor (_ text: String, _ projectIds: [String]) -> String)?
     let browserPreview: ((String) -> AnyView)?
     let openSteps: (String) -> Void
-    let streamingBubble: (_ runId: String, _ quote: BubbleQuote?, _ width: CGFloat) -> AnyView
+    let openReceipt: (String) -> Void
+    let streamingBubble: (_ runId: String, _ quote: BubbleQuote?, _ width: CGFloat, _ selecting: Bool) -> AnyView
+    let captionBubble: ((_ spot: VoiceCaptions.Spot, _ herWidth: CGFloat, _ ownerWidth: CGFloat) -> AnyView)?
     let endSelect: () -> Void
     let pick: ((String) -> Void)?
     let putBack: () -> Void
 
-    struct Offers: Equatable {
+    struct Offers: Equatable, Sendable {
         let fileChanges: Bool
         let openFileChanges: Bool
         let openApprovals: Bool
@@ -1110,12 +1326,12 @@ struct ChatRowActions {
     }
 }
 
-struct ChatRowView: View, @MainActor Equatable {
-    let model: ChatRowModel
+struct ChatRowView: View, Equatable {
+    nonisolated let model: ChatRowModel
     let actions: ChatRowActions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static func == (lhs: ChatRowView, rhs: ChatRowView) -> Bool {
+    nonisolated static func == (lhs: ChatRowView, rhs: ChatRowView) -> Bool {
         lhs.model == rhs.model
     }
 
@@ -1143,6 +1359,14 @@ struct ChatRowView: View, @MainActor Equatable {
         }
     }
 
+    private var flashesWhole: Bool {
+        #if os(iOS)
+        model.flashing && model.pointed == nil
+        #else
+        model.flashing
+        #endif
+    }
+
     @ViewBuilder
     private var content: some View {
         switch model.row {
@@ -1150,12 +1374,14 @@ struct ChatRowView: View, @MainActor Equatable {
             messageRow(message)
                 .background {
                     RoundedRectangle(cornerRadius: DesignTokens.Chat.bubbleRadius, style: .continuous)
-                        .fill(Color.hmReplyBar.opacity(model.flashing ? DesignTokens.Chat.replyFlashOpacity : 0))
+                        .fill(Color.hmReplyBar.opacity(flashesWhole ? DesignTokens.Chat.replyFlashOpacity : 0))
                         .padding(-DesignTokens.Chat.replyQuoteGap)
                 }
                 .task(id: message.messageId) {
                     if message.role == .agent, let runId = message.runId { await actions.showExecution(runId) }
                 }
+        case let .receipt(receipt):
+            ReceiptLine(receipt: receipt, maxWidth: model.ownerWidth) { actions.openReceipt(receipt.messageId) }
         case let .job(job):
             if job.line.isFailed, let tryAgain = actions.tryAgain {
                 VStack(alignment: .leading, spacing: DesignTokens.ProcessRow.gap) {
@@ -1183,7 +1409,11 @@ struct ChatRowView: View, @MainActor Equatable {
                 card(runId)
             }
         case let .streaming(runId):
-            actions.streamingBubble(runId, model.quote, model.herWidth)
+            actions.streamingBubble(runId, model.quote, model.herWidth, model.selecting)
+        case let .caption(spot):
+            if let bubble = actions.captionBubble {
+                bubble(spot, model.herWidth, model.ownerWidth)
+            }
         case let .queued(item):
             QueuedMessageRow(item: item, online: model.online, quote: model.quote, maxWidth: model.ownerWidth) {
                 actions.retry(item.id)
@@ -1220,20 +1450,34 @@ struct ChatRowView: View, @MainActor Equatable {
     private func messageRow(_ message: ThreadMessage) -> some View {
         let text = model.text ?? ""
         switch message.role {
+        case .agent where message.moved?.direction == .toMain:
+            MovedToMainLine()
         case .agent:
             VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
                 VStack(spacing: DesignTokens.Chat.bubbleGroupGap) {
                     if let app = message.sentToChatApp {
                         ChatAppCaption(text: L.format("chat.sent.to.app", app), side: .her)
                     }
-                    HerBubble(text: text, quote: model.quote, jump: actions.jump, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                    HerBubble(text: actions.linkMentions?(text, message.projects) ?? text, quote: model.quote, jump: actions.jumpToQuote, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, pointed: model.pointed, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                }
+                if let ending = message.call?.ending {
+                    VoiceCutLine(ending: ending)
                 }
                 if !message.files.isEmpty {
                     MessageFilesView(files: message.files, open: actions.openFile, changes: actions.fileChanges, openChanges: actions.openFileChanges)
                         .frame(maxWidth: model.herWidth, alignment: .leading)
                 }
+                if let card = actions.projectCard {
+                    ForEach(model.projects, id: \.self) { card($0) }
+                }
+                if let under = actions.underMessage {
+                    under(message.messageId)
+                }
                 ForEach(message.memoryNotices) { notice in
                     MemoryNoticeLine(notice: notice)
+                }
+                if !message.letters.isEmpty {
+                    LettersLine(letters: message.letters)
                 }
                 if let substitution = model.substitution {
                     ModelSubstitutionLine(substitution: substitution)
@@ -1241,6 +1485,10 @@ struct ChatRowView: View, @MainActor Equatable {
                 }
                 ForEach(message.skillNotices) { notice in
                     SkillNoticeLine(notice: notice)
+                }
+                ForEach(message.soulNotices) { notice in
+                    SoulNoticeCard(notice: notice)
+                        .frame(maxWidth: model.herWidth, alignment: .leading)
                 }
                 if let options = message.options, !model.optionsAnswered {
                     MessageOptionsView(options: options, choose: actions.choose(message))
@@ -1255,10 +1503,19 @@ struct ChatRowView: View, @MainActor Equatable {
                 if let app = message.fromChatApp {
                     ChatAppCaption(text: L.format("chat.from.app", app), side: .owner)
                 }
-                OwnerBubble(text: text, quote: model.quote, jump: actions.jump, maxWidth: model.ownerWidth, menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                if message.saidInMainChat {
+                    ChatAppCaption(text: L.text("chat.said.in.main"), side: .owner)
+                }
+                if let moved = message.moved, moved.direction == .fromProject {
+                    ChatAppCaption(text: L.format("chat.said.in.project", moved.project), side: .owner)
+                }
+                OwnerBubble(text: text, quote: model.quote, jump: actions.jumpToQuote, maxWidth: model.ownerWidth, menu: actions.menu(message), selecting: model.selecting, pointed: model.pointed, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                if message.moved?.direction == .toMain {
+                    MovedToMainLine()
+                }
             }
         case .system where !message.files.isEmpty:
-            FileChangeNote(message: message, counts: actions.fileChanges, undone: actions.noteUndone, open: actions.openNoteFile)
+            FileChangeNote(message: message, changes: actions.noteChanges, open: actions.openNote)
                 .frame(maxWidth: model.herWidth, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .system:
@@ -1275,12 +1532,26 @@ struct StreamingBubble: View {
     let threadId: String
     let runId: String
     let quote: BubbleQuote?
-    let jump: (String) -> Void
+    let jump: (BubbleQuote) -> Void
     let maxWidth: CGFloat
+    var selecting = false
+    var select: () -> Void = {}
+    var endSelect: () -> Void = {}
+    @State private var paced: (text: String, at: Date)?
+
+    private static let pace: TimeInterval = 0.3
 
     var body: some View {
         let text = store.streamingText(ofRun: runId, in: threadId) ?? ""
-        HerBubble(text: text, quote: quote, jump: jump, streaming: true, maxWidth: maxWidth)
+        HerBubble(text: selecting ? paced?.text ?? text : text, quote: quote, jump: jump, streaming: true, maxWidth: maxWidth, pickWord: select, selecting: selecting, endSelect: endSelect)
+            .onChange(of: selecting ? text : "") { _, new in
+                let now = Date()
+                if new.isEmpty {
+                    paced = nil
+                } else if paced.map({ now.timeIntervalSince($0.at) >= Self.pace }) ?? true {
+                    paced = (new, now)
+                }
+            }
             #if DEBUG
             .onAppear { E2ETiming.shared.streamed(text) }
             .onChange(of: text) { _, new in E2ETiming.shared.streamed(new) }
@@ -1291,14 +1562,16 @@ struct StreamingBubble: View {
 struct HerBubble: View {
     let text: String
     var quote: BubbleQuote?
-    var jump: (String) -> Void = { _ in }
+    var jump: (BubbleQuote) -> Void = { _ in }
     var streaming = false
     var failed = false
     let maxWidth: CGFloat
     var copyCode: (String) -> Void = { _ in }
     var codeMenu: (String) -> MessageMenuActions? = { _ in nil }
     var menu: MessageMenuActions?
+    var pickWord: (() -> Void)?
     var selecting = false
+    var pointed: PickedWords?
     var endSelect: () -> Void = {}
     var sentAt: Date?
     #if os(iOS)
@@ -1307,6 +1580,9 @@ struct HerBubble: View {
 
     var body: some View {
         content
+            #if os(iOS)
+            .swipesToReply(selecting || streaming ? nil : menu?.reply)
+            #endif
             .frame(maxWidth: maxWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .sentTime(sentAt)
@@ -1319,7 +1595,7 @@ struct HerBubble: View {
         #if os(iOS)
         if selecting {
             quoted(lifted: true) {
-                AnswerSelectionView(text: text, muted: failed, width: AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize), end: endSelect)
+                AnswerSelectionView(text: text, streaming: streaming, muted: failed, width: AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize), quote: menu?.quote, end: endSelect)
             }
             .bubble(.her)
         } else {
@@ -1334,7 +1610,7 @@ struct HerBubble: View {
         #if os(iOS)
         let width = AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize)
         return quoted(lifted: false) {
-            AnswerBody(text: text, streaming: streaming, muted: failed, width: width, copyCode: copyCode, codeMenu: codeMenu)
+            AnswerBody(text: text, streaming: streaming, muted: failed, width: width, copyCode: copyCode, codeMenu: codeMenu, pickWord: pickWord ?? menu?.select, pointed: pointed)
         }
         .bubble(.her, menu: menu, lifted: AnyView(quoted(lifted: true) { AnswerBody(text: text, muted: failed, width: width) }))
         #else
@@ -1349,8 +1625,8 @@ struct HerBubble: View {
     private func quoted<Words: View>(lifted: Bool, @ViewBuilder _ words: () -> Words) -> some View {
         if let quote {
             VStack(alignment: .leading, spacing: DesignTokens.Chat.listGap) {
-                if let target = quote.targetId, !lifted {
-                    Button { jump(target) } label: { ReplyQuoteView(quote: quote, lines: 1).frame(minHeight: DesignTokens.Size.minTapTarget).contentShape(Rectangle()) }
+                if quote.targetId != nil, !lifted {
+                    Button { jump(quote) } label: { ReplyQuoteView(quote: quote, lines: 1).frame(minHeight: DesignTokens.Size.minTapTarget).contentShape(Rectangle()) }
                         .buttonStyle(.pressable)
                         .accessibilityHint(Text(L.text("process.question.hint")))
                         .accessibilityIdentifier("chat.answer.question")
@@ -1368,13 +1644,14 @@ struct HerBubble: View {
 struct OwnerBubble: View {
     let text: String
     var quote: BubbleQuote?
-    var jump: (String) -> Void = { _ in }
+    var jump: (BubbleQuote) -> Void = { _ in }
     var maxWidth: CGFloat = DesignTokens.Size.bubbleMaxWidth
     var menu: MessageMenuActions?
     var selecting = false
+    var pointed: PickedWords?
     var endSelect: () -> Void = {}
     var sentAt: Date?
-    @Environment(\.chatFont) private var chatFont
+    @ChatFace private var face
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -1391,6 +1668,9 @@ struct OwnerBubble: View {
                     .frame(maxWidth: maxWidth, alignment: .trailing)
             }
         }
+        #if os(iOS)
+        .swipesToReply(selecting ? nil : menu?.reply)
+        #endif
         .frame(maxWidth: .infinity, alignment: .trailing)
         .sentTime(sentAt)
         .accessibilityElement(children: .contain)
@@ -1402,8 +1682,8 @@ extension OwnerBubble {
     fileprivate func words(_ shown: String, lifted: Bool) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Chat.listGap) {
             if let quote {
-                if let target = quote.targetId, !lifted {
-                    Button { jump(target) } label: { ReplyQuoteView(quote: quote, lines: 2, onInk: true) }
+                if quote.targetId != nil, !lifted {
+                    Button { jump(quote) } label: { ReplyQuoteView(quote: quote, lines: 2, onInk: true) }
                         .buttonStyle(.pressable)
                         .padding(.bottom, DesignTokens.Chat.listGap)
                 } else {
@@ -1416,7 +1696,7 @@ extension OwnerBubble {
             }
             if !shown.isEmpty {
                 if lifted {
-                    Text(shown).chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
+                    ChatWords(shown, DesignTokens.TypeScale.bubble)
                 } else {
                     ownerText(shown)
                 }
@@ -1430,13 +1710,17 @@ extension OwnerBubble {
     fileprivate func ownerText(_ shown: String) -> some View {
         #if os(iOS)
         if selecting {
-            SelectableTextView(attributed: SelectableText.owner(shown, color: .hmOnBubbleOwner, font: chatFont, textSize: dynamicTypeSize), end: endSelect)
+            SelectableTextView(attributed: SelectableText.owner(shown, color: .hmOnBubbleOwner, face: face, textSize: dynamicTypeSize), quote: menu?.quote, end: endSelect)
         } else {
-            Text(shown).chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
+            let words = ChatWords(shown, DesignTokens.TypeScale.bubble, pointed: pointed.flatMap { $0.shown(in: shown, written: text, body: shown) })
+            if let menu {
+                words.gesture(WordTap { if TapTrail.count == 2 { menu.select() } })
+            } else {
+                words
+            }
         }
         #else
-        Text(shown)
-            .chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
+        ChatWords(shown, DesignTokens.TypeScale.bubble)
             .textSelection(.enabled)
         #endif
     }

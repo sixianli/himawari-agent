@@ -25,6 +25,19 @@ import Testing
         #expect(ProcessStep.all(in: records).map(\.tool) == ["memory_search", nil])
     }
 
+    @Test func aStepKeepsTheMotionItStartedWithAndTakesTheMoreExactOneThatFollows() throws {
+        let line = #"{"id":"a","sequence":1,"itemId":"call-1","kind":"tool","phase":"started","name":"browser","text":"","motion":"window.read","occurredAt":"2026-12-25T00:00:00Z"}"#
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let started = try decoder.decode(ExecutionRecord.self, from: Data(line.utf8))
+        let fromAnOlderServer = try decoder.decode(ExecutionRecord.self, from: Data(line.replacingOccurrences(of: #""motion":"window.read","#, with: "").utf8))
+        let exact = ExecutionRecord(id: "b", sequence: 2, itemId: "call-1", kind: .tool, phase: .updated, name: "browser", occurredAt: started.occurredAt, motion: "window.edit")
+        let ended = ExecutionRecord(id: "c", sequence: 3, itemId: "call-1", kind: .tool, phase: .completed, name: "browser", occurredAt: started.occurredAt, motion: "")
+        #expect(ProcessStep.all(in: [started]).map(\.motion) == ["window.read"])
+        #expect(ProcessStep.all(in: [started, exact, ended]).map(\.motion) == ["window.edit"])
+        #expect(ProcessStep.all(in: [fromAnOlderServer]).map(\.motion) == [nil])
+    }
+
     @Test func aBrowserStepPointsAtThePictureTakenThenAndOtherStepsHaveNone() {
         let at = Date(timeIntervalSince1970: 1_800_000_000)
         let records = [
@@ -40,16 +53,20 @@ import Testing
         #expect(steps.last?.imageSequence == nil)
     }
 
-    @Test func theInputIsShownAsReadableFieldsNotRawJSON() {
-        let fields = StepInputField.fields(of: #"{"url":"https://nhk.or.jp","query":"  东京  ","pages":["a","b"],"limit":5,"empty":""}"#)
-        #expect(fields == [
-            StepInputField(key: "limit", value: "5"),
-            StepInputField(key: "pages", value: "a\nb"),
-            StepInputField(key: "query", value: "东京"),
-            StepInputField(key: "url", value: "https://nhk.or.jp"),
-        ])
-        #expect(StepInputField.fields(of: "not json").isEmpty)
-        #expect(StepInputField.fields(of: nil).isEmpty)
+    @Test func aStepKeepsTheNamesOfWhatWentInApartFromTheNamesOfWhatCameBack() throws {
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        let went = [JSONField(key: "url", label: "网址")]
+        let came = [JSONField(key: "markdown", label: "正文"), JSONField(key: "url", label: "网址", role: .origin)]
+        let step = try #require(ProcessStep.all(in: [
+            ExecutionRecord(id: "a", sequence: 1, itemId: "call-1", kind: .tool, phase: .updated, name: "web_fetch", occurredAt: at, input: #"{"url":"https://nhk.or.jp"}"#, fields: went),
+            ExecutionRecord(id: "b", sequence: 2, itemId: "call-1", kind: .tool, phase: .completed, name: "web_fetch", occurredAt: at, output: #"{"url":"https://nhk.or.jp","markdown":"晴"}"#, fields: came),
+            ExecutionRecord(id: "c", sequence: 3, itemId: "call-1", kind: .tool, phase: .completed, name: "web_fetch", occurredAt: at, fields: []),
+        ]).first)
+        #expect(step.inputFields == went)
+        #expect(step.outputFields == came)
+        #expect(JSONReading.of(try #require(step.input), fields: step.inputFields)?.content.map(\.name) == [.label("网址")])
+        let older = try #require(ProcessStep.all(in: [ExecutionRecord(id: "a", sequence: 1, itemId: "call-1", kind: .tool, phase: .updated, name: "web_fetch", occurredAt: at, input: "{}")]).first)
+        #expect(older.inputFields.isEmpty)
     }
 }
 

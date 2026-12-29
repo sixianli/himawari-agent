@@ -1,5 +1,6 @@
 import { decodedRecording } from "./aac-decoder.ts";
 import { loadSenseVoiceModel } from "./sense-voice-model.ts";
+import { SPEECH_CODE } from "./speech-error.ts";
 
 export interface SpeechRequest {
   readonly directory: string;
@@ -28,7 +29,7 @@ process.once("message", (request: SpeechRequest) => {
     (text) => answer({ ok: true, text }),
     (error: unknown) => {
       const code = error instanceof Error ? error.message : "";
-      answer({ ok: false, code: /^SPEECH_[A-Z_]{1,60}$/u.test(code) ? code : "SPEECH_FAILED" });
+      answer({ ok: false, code: SPEECH_CODE.test(code) ? code : "SPEECH_FAILED" });
     },
   );
 });

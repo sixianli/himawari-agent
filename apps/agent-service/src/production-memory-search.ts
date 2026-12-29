@@ -6,9 +6,9 @@ import type {
 import {
   type GatewayV2Query,
   type GatewayV2Snapshot,
+  isReferenceOrigin,
   MEMORY_CATEGORY_NAMES,
 } from "@himawari-agent/gateway-contracts";
-import type { ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import type { MailEmbeddingContext } from "./production-run-memory.js";
 
 type SearchSnapshot = Extract<GatewayV2Snapshot, { type: "memory.search.snapshot" }>;
@@ -23,7 +23,6 @@ export interface ProductionMemorySearchOptions {
   readonly agentId: ProductMemoryRecord["agentId"];
   readonly provider: Pick<MemoryProviderProjectionPort, "search">;
   readonly state: Pick<ProductMemoryStatePort, "readMany">;
-  readonly rules?: Pick<ProductionOwnerRuleWriter, "list">;
   readonly readText: (record: ProductMemoryRecord) => Promise<string | undefined>;
   readonly embedOutsideRun: <T>(
     context: MailEmbeddingContext,
@@ -94,22 +93,16 @@ export class ProductionMemorySearch {
           query: asked,
           limit: MEMORY_SEARCH_DEPTH,
           relevanceCutoff: true,
-          includeTentative: true,
+          includeReference: true,
         }),
     );
     if (hits.length === 0) return [];
-    const [records, rules] = await Promise.all([
-      this.#options.state.readMany({
-        ownerId,
-        agentId,
-        memoryIds: hits.map(({ productMemoryId }) => productMemoryId),
-      }),
-      this.#options.rules ? this.#options.rules.list() : Promise.resolve([]),
-    ]);
+    const records = await this.#options.state.readMany({
+      ownerId,
+      agentId,
+      memoryIds: hits.map(({ productMemoryId }) => productMemoryId),
+    });
     const byId = new Map(records.map((record) => [record.id as string, record]));
-    const ruleBySource = new Map<string, string>();
-    for (const rule of rules)
-      if (rule.sourceMemoryId !== null) ruleBySource.set(rule.sourceMemoryId, rule.ruleId);
     const results: Result[] = [];
     const seen = new Set<string>();
     for (const hit of [...hits].sort((left, right) => right.score - left.score)) {
@@ -126,14 +119,13 @@ export class ProductionMemorySearch {
       if (text.length === 0) continue;
       seen.add(memory.id);
       const category = categoryOf(memory);
-      const ruleId = ruleBySource.get(memory.id) ?? null;
       results.push({
-        kind: category === "rule" || ruleId !== null ? "rule" : "memory",
+        kind: category === "rule" ? "rule" : "memory",
         memoryId: memory.id,
-        ruleId,
         text: clip(text),
         category,
-        tentative: memory.attributes?.tentative === true,
+        tentative: isReferenceOrigin(memory.attributes?.origin ?? "unchecked"),
+        origin: memory.attributes?.origin ?? "unchecked",
         updatedAt: memory.updatedAt,
       });
     }

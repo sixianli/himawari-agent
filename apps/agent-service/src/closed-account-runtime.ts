@@ -1,4 +1,3 @@
-import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   type ClockPort,
@@ -11,7 +10,6 @@ import {
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
   AccountDeletion,
-  agentServiceStandbyMarker,
   buildHttpGatewayServer,
   createGoogleOAuth,
   DeviceSignInService,
@@ -130,7 +128,6 @@ export async function startClosedAccountRuntime(
   const report = (event: string, fields: Readonly<Record<string, string | number>> = {}) =>
     writeServiceDiagnostic(output, { component: "agent-service", event, ...fields });
   const layout = await initializeStateRoot(configuration.stateRoot, configuration.runtimeDirectory);
-  const standbyMarker = agentServiceStandbyMarker(layout);
   const repository = await SqliteProductStateRepository.open({
     standby: input.standby === true,
     stateRoot: configuration.stateRoot,
@@ -148,12 +145,9 @@ export async function startClosedAccountRuntime(
     await listener?.close();
     await checking;
     await repository.close();
-    await rm(standbyMarker, { force: true });
   };
   try {
-    if (input.standby === true)
-      await takeOverStateRoot({ repository, marker: standbyMarker, output });
-    await writeFile(standbyMarker, `${process.pid}\n`, { mode: 0o600 });
+    if (input.standby === true) await takeOverStateRoot({ repository, output });
     report("account.devices_signed_out", {
       devices: await signOutEveryDevice(repository, configuration, clock.now()),
     });

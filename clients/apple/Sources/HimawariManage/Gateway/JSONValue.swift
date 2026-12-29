@@ -46,16 +46,6 @@ public enum JSONValue: Sendable, Hashable, Codable {
         guard case .object(let fields) = self else { return [] }
         return Set(fields.keys)
     }
-
-    public func flags(ignoring ignored: [String] = []) -> [String: Bool]? {
-        guard case .object(let fields) = self else { return nil }
-        var result: [String: Bool] = [:]
-        for (key, value) in fields where !ignored.contains(key) {
-            guard case .bool(let flag) = value else { return nil }
-            result[key] = flag
-        }
-        return result
-    }
 }
 
 extension JSONValue: ExpressibleByNilLiteral, ExpressibleByBooleanLiteral, ExpressibleByIntegerLiteral,

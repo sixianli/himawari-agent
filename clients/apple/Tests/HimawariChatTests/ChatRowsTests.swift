@@ -35,15 +35,11 @@ struct ChatRowsTests {
         ExecutionRecord(id: "\(runId)-\(sequence)", sequence: sequence, itemId: "\(runId)-tool", kind: .tool, phase: phase, name: "web_search", occurredAt: Date(timeIntervalSince1970: 1_797_000_000 + Double(sequence)), activity: "查新干线")
     }
 
-    private func fill(_ store: ChatStore, messages: [ThreadMessage], runs: [ThreadRunSummary], removals: Int = 0) throws {
-        store.details[threadId] = try detail(messages: messages, runs: runs, removals: removals)
-        for message in messages { store.texts[message.contentRef] = "说的话 \(message.messageId)" }
-    }
-
-    private func detail(messages: [ThreadMessage], runs: [ThreadRunSummary], removals: Int) throws -> ThreadDetail {
-        let json = #"{"threadId":"t","revision":\#(removals + 1),"removalRevision":\#(removals),"status":"active","titleRef":null,"pinOrder":null,"answerLocale":"zh-Hans","messageWatermark":1,"createdAt":"2026-12-22T00:00:00Z","updatedAt":"2026-12-22T00:00:00Z"}"#
+    private func fill(_ store: ChatStore, messages: [ThreadMessage], runs: [ThreadRunSummary]) throws {
+        let json = #"{"threadId":"t","revision":1,"status":"active","titleRef":null,"pinOrder":null,"answerLocale":"zh-Hans","messageWatermark":1,"createdAt":"2026-12-22T00:00:00Z","updatedAt":"2026-12-22T00:00:00Z"}"#
         let thread = try JSONDecoder().decode(ThreadSummary.self, from: Data(json.utf8))
-        return ThreadDetail(thread: thread, messages: messages, runs: runs, nextSequence: nil)
+        store.details[threadId] = ThreadDetail(thread: thread, messages: messages, runs: runs, nextSequence: nil)
+        for message in messages { store.texts[message.contentRef] = "说的话 \(message.messageId)" }
     }
 
     private func talk(_ store: ChatStore, rounds: Int) throws {
@@ -87,6 +83,32 @@ struct ChatRowsTests {
         #expect(store.readings.worked == first + 1)
     }
 
+    @Test("I-117") func aLongChatIsGoneThroughOnceForEachChangeToItNotOnceForEachRow() throws {
+        for rounds in [100, 1500] {
+            let store = try store()
+            try talk(store, rounds: rounds)
+            _ = draw(store, limit: screenful)
+            #expect(store.indexChecks == 1, "\(rounds) rounds: went through the chat \(store.indexChecks) times to draw \(screenful) rows")
+            store.executions["r1"]?.append(step("r1", 3, .updated))
+            store.texts["ref-q1"] = "改过的话"
+            _ = draw(store, limit: screenful)
+            #expect(store.indexChecks == 1)
+            try talk(store, rounds: rounds)
+            _ = draw(store, limit: screenful)
+            _ = draw(store, limit: screenful)
+            #expect(store.indexChecks == 2, "\(rounds) rounds: a chat read again unchanged was gone through \(store.indexChecks - 1) times")
+        }
+    }
+
+    @Test("I-117") func aNewMessageOrRunIsDrawnRightAfterItArrives() throws {
+        let store = try store()
+        try talk(store, rounds: 3)
+        #expect(ids(store).last == "message:a2")
+        try talk(store, rounds: 4)
+        #expect(ids(store).last == "message:a3")
+        #expect(store.run("r3", in: threadId)?.status == "completed")
+    }
+
     @Test func onlyTheAnswerGivenByTheDefaultModelCarriesTheSubstitutionNote() throws {
         let store = try store()
         try talk(store, rounds: 3)
@@ -126,62 +148,6 @@ struct ChatRowsTests {
         picked.flashing = "q4"
         let after = store.rowModels(of: rows, in: threadId, look: picked)
         #expect(zip(before, after).filter { $0 != $1 }.map(\.0.row.id) == ["message:a2", "message:q4"])
-    }
-
-    @Test func theLineForDeletedRoundsSitsWhereTheyWereAndOnlyWhenThatPlaceIsShown() throws {
-        let store = try store()
-        try talk(store, rounds: 5)
-        let all = store.messages(in: threadId)
-        let pick = try #require(ChatRoundPick(threadId: threadId, rounds: ["r2"], messages: all))
-        let deleted = DeletedRounds(pick: .rounds(pick), rounds: 1)
-        let page = { (limit: Int) in store.rowPage(in: self.threadId, approvals: ApprovalCards(), limit: limit) }
-        #expect(!store.rows(on: page(screenful), marking: deleted, in: threadId).map(\.id).contains("deleted"))
-        try fill(store, messages: all.filter { $0.runId != "r2" }, runs: [])
-        #expect(store.rows(on: page(screenful), marking: deleted, in: threadId).map(\.id) == ["message:q0", "message:a0", "message:q1", "message:a1", "deleted", "message:q3", "message:a3", "message:q4", "message:a4"])
-        #expect(store.rows(on: page(2), marking: deleted, in: threadId).map(\.id) == ["message:q4", "message:a4"])
-        #expect(store.rows(on: page(screenful), marking: nil, in: threadId) == page(screenful).rows)
-    }
-
-    @Test func pickingARoundMarksEveryRowOfItAndPutsOneCircleOnTheFirst() throws {
-        let store = try store()
-        try talk(store, rounds: 3)
-        let rows = store.rowPage(in: threadId, approvals: ApprovalCards(), limit: screenful).rows
-        #expect(store.rowModels(of: rows, in: threadId, look: look).allSatisfy { $0.mark == nil })
-        var picking = look
-        picking.picking = RoundPicking(rounds: ["r1"])
-        let marks = store.rowModels(of: rows, in: threadId, look: picking).compactMap(\.mark)
-        #expect(marks.map(\.picked) == [false, false, true, true, false, false])
-        #expect(marks.map(\.leads) == [true, false, true, false, true, false])
-    }
-
-    @Test func theLineOfWorkUnderAQuestionIsPickedWithThatQuestionEvenAfterStartingAgain() throws {
-        let store = try store()
-        try fill(store, messages: [message("q1", 1, .owner, run: "r1"), message("q2", 2, .owner, run: "r2")], runs: [round("r1", of: "q1", .failed(RunFailure(reasonCode: "PI_MODEL_UNAVAILABLE", triedAgain: false))), round("r1-again", of: "q1", working), round("r2", of: "q2", working)])
-        let rows = store.rowPage(in: threadId, approvals: ApprovalCards(), limit: screenful).rows
-        #expect(rows.map(\.id) == ["message:q1", "job:q1", "message:q2", "job:q2"])
-        let marks = RoundMark.marks(in: rows, picking: RoundPicking(rounds: ["r1"]))
-        #expect(rows.map { marks[$0.id]?.round } == ["r1", "r1", "r2", "r2"])
-        #expect(rows.map { marks[$0.id]?.picked } == [true, true, false, false])
-        #expect(rows.map { marks[$0.id]?.leads } == [true, false, true, false])
-    }
-
-    @Test func theLineForDeletedRoundsNeverComesBetweenAQuestionAndTheWorkUnderIt() throws {
-        let store = try store()
-        let gone = message("q9", 9, .owner, run: "r9")
-        try fill(store, messages: [message("q1", 1, .owner, run: "r1")], runs: [round("r1", of: "q1", working)])
-        let pick = try #require(ChatRoundPick(threadId: threadId, rounds: ["r9"], messages: [gone]))
-        let page = store.rowPage(in: threadId, approvals: ApprovalCards(), limit: screenful)
-        #expect(store.rows(on: page, marking: DeletedRounds(pick: .rounds(pick), rounds: 1), in: threadId).map(\.id) == ["message:q1", "job:q1", "deleted"])
-    }
-
-    @Test func deletingARoundStillBeingAnsweredTakesItsHalfWrittenAnswerAndLeavesTheOtherRoundWriting() async throws {
-        let store = try store()
-        let left = message("q2", 2, .owner, run: "r2")
-        try fill(store, messages: [message("q1", 1, .owner, run: "r1"), left], runs: [round("r1", of: "q1", working), round("r2", of: "q2", working)])
-        for runId in ["r1", "r2"] { store.stream(StreamingReply(runId: runId), in: threadId) }
-        await store.take(try detail(messages: [left], runs: [round("r2", of: "q2", working)], removals: 1), in: threadId, acceptedBefore: []) { _ in }
-        #expect(store.messages(in: threadId).map(\.messageId) == ["q2"])
-        #expect(store.streaming[threadId]?.map(\.runId) == ["r2"])
     }
 
     @Test func aReplyQuotesAMessageThatIsTooFarBackToBeShown() throws {
@@ -292,6 +258,45 @@ struct ChatRowsTests {
         }
         #expect(jobs.map(\.step?.title) == ["查新干线", nil])
         #expect(jobs.map(\.line) == [working, .queued])
+    }
+
+    private func said(_ kind: RoundProgress.Receipt.Kind, run runId: String = "r2", status: String, line: ProcessLine) -> ThreadRunSummary {
+        ThreadRunSummary(runId: runId, revision: 2, status: status, progress: RoundProgress(messageId: "pink", forMessageId: "pink", receivedAt: start, line: line, receipt: .init(kind: kind, jobRunId: "r1", jobMessageId: "game", heardAt: kind == .joined ? start : nil)))
+    }
+
+    @Test("ADR 0418") func theReceiptSitsRightUnderTheWordsItIsForAndNowhereElse() throws {
+        let store = try store()
+        let talk = [message("game", 1, .owner, run: "r1"), message("pink", 2, .owner, run: "r2")]
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working), said(.joined, status: "cancelled", line: .done)])
+        #expect(ids(store) == ["message:game", "message:pink", "receipt:pink", "job:game"])
+        for kind in [RoundProgress.Receipt.Kind.sending, .waitingForStep] {
+            try fill(store, messages: talk, runs: [round("r1", of: "game", working), said(kind, status: "accepted", line: .queued)])
+            #expect(ids(store) == ["message:game", "job:game", "message:pink", "receipt:pink"], "words on their way also say they are in line")
+        }
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working, inBackground: true), said(.separate, status: "running", line: working)])
+        #expect(ids(store) == ["message:game", "job:game", "message:pink", "receipt:pink", "job:pink"])
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working), round("r2", of: "pink", working)])
+        #expect(!ids(store).contains { $0.hasPrefix("receipt:") }, "words nobody judged carry a receipt")
+    }
+
+    @Test("ADR 0418") func correctingAReceiptOffersEveryJobGoingOnAndTellsTheServerWhichOne() async throws {
+        let store = try store()
+        let talk = [message("game", 1, .owner, run: "r1"), message("letter", 2, .owner, run: "r3"), message("pink", 3, .owner, run: "r2")]
+        let own = said(.separate, status: "running", line: working)
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working, inBackground: true), round("r3", of: "letter", working, inBackground: true), own])
+        let receipt = try #require(store.receipts(in: threadId)["pink"])
+        #expect(store.jobsTheseWordsMayChange("pink", receipt: receipt, in: threadId) == [ReceiptJob(id: "r1", name: "说的话 game"), ReceiptJob(id: "r3", name: "说的话 letter")])
+        try fill(store, messages: talk, runs: [round("r1", of: "game", .done), round("r3", of: "letter", .done), own])
+        #expect(store.jobsTheseWordsMayChange("pink", receipt: receipt, in: threadId).map(\.id) == ["r1"], "a job that is over cannot be named any more")
+        actor Asked { var words: [String?] = []; func add(_ word: String?) { words.append(word) } }
+        let asked = Asked()
+        try await store.placeWords("pink", changing: "r1", in: threadId) { threadId, messageId, job in
+            for word in [threadId, messageId, job] { await asked.add(word) }
+        }
+        #expect(await asked.words == [threadId, "pink", "r1"])
+        await #expect(throws: CancellationError.self) {
+            try await store.placeWords("pink", changing: nil, in: threadId) { _, _, _ in throw CancellationError() }
+        }
     }
 
     private func browsing(_ runId: String) -> [ExecutionRecord] { page(runId, on: .ownComputer) }
@@ -461,5 +466,34 @@ struct ChatRowsTests {
         #expect(store.isEmptyChat(threadId))
         store.queued = [OutboxItem(message: outgoing("m-1"), state: .waiting, attempts: 0, lastErrorCode: nil)]
         #expect(!store.isEmptyChat(threadId))
+    }
+
+    private func spot(_ id: String, _ role: MessageRole, becomes: String? = nil) -> VoiceCaptions.Spot {
+        VoiceCaptions.Spot(id: id, role: role, becomes: becomes, cut: false)
+    }
+
+    private func ids(_ store: ChatStore, captions: [VoiceCaptions.Spot]) -> [String] {
+        store.rowPage(in: threadId, approvals: ApprovalCards(pending: []), captions: captions, limit: 60).rows.map(\.id)
+    }
+
+    @Test func whatIsBeingSaidSitsBelowTheChatUntilItsMessageCanBeRead() throws {
+        let store = try store()
+        let kept = [message("q", 1, .owner), message("a", 2, .agent)]
+        try fill(store, messages: kept, runs: [])
+        let said = [spot("o1", .owner, becomes: "m3"), spot("r1", .agent)]
+        #expect(ids(store, captions: said) == ["message:q", "message:a", "caption:o1", "caption:r1"])
+
+        try fill(store, messages: kept + [message("m3", 3, .owner)], runs: [])
+        store.texts["ref-m3"] = nil
+        #expect(ids(store, captions: said) == ["message:q", "message:a", "caption:o1", "caption:r1"])
+
+        store.texts["ref-m3"] = "明天提醒我"
+        #expect(ids(store, captions: said) == ["message:q", "message:a", "message:m3", "caption:r1"])
+        #expect(ids(store, captions: []) == ["message:q", "message:a", "message:m3"])
+    }
+
+    @Test func aCaptionTurningIntoItsMessageDoesNotRiseAgain() {
+        #expect(TranscriptArrivals.atTheEnd(from: ["message:a", "caption:o1"], to: ["message:a", "message:m3"]) == nil)
+        #expect(TranscriptArrivals.atTheEnd(from: ["message:a", "caption:o1"], to: ["message:a", "caption:o1", "caption:r1"]) == [2])
     }
 }

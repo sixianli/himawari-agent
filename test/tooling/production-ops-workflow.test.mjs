@@ -16,7 +16,13 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-function runStep({ answers, attempts = 30, action = "diagnose", payload = "sealed" }) {
+function runStep({
+  answers,
+  attempts = 30,
+  action = "diagnose",
+  payload = "sealed",
+  refusal = "",
+}) {
   const directory = mkdtempSync(path.join(os.tmpdir(), "ops-workflow-"));
   directories.push(directory);
   const calls = path.join(directory, "calls");
@@ -31,6 +37,7 @@ n=$(wc -l < ${JSON.stringify(calls)})
 codes=(${answers.join(" ")})
 code=\${codes[$((n - 1))]:-\${codes[-1]}}
 [ "$code" = 75 ] && echo "OPS_REFUSED BUSY: a deploy holds the lock"
+[ "$code" = 64 ] && echo "OPS_REFUSED ${refusal}: not run"
 [ "$code" = 0 ] && echo "OPS_MODEL_GATEWAY now {}" && echo "OPS_DONE diagnose"
 exit "$code"
 `,
@@ -50,6 +57,8 @@ exit "$code"
         PROD_HOST: "example.invalid",
         HEALTHCHECK_URL: "https://example.invalid/ping",
         TESTFLIGHT_DAILY_TOKEN: "unused",
+        MODAL_TOKEN_ID: "unused",
+        MODAL_TOKEN_SECRET: "unused",
         HIMAWARI_PROJECTS_APP_KEY: "unused",
         EVAL_OPENCODE_API_KEY: "exam-key",
         OPS_BUSY_ATTEMPTS: String(attempts),
@@ -91,6 +100,25 @@ describe("Production ops waits for a deploy instead of failing", () => {
   });
 });
 
+describe("[I-261225-c2ru] a mistyped input is not a production failure that blocks every pull request", () => {
+  it.each(["RUN_TRACE_AT_INVALID", "TOOLCTX_SINCE_INVALID", "GATEWAY_MODELS_INPUT_INVALID"])(
+    "says nothing was run for %s and leaves no failed run to claim",
+    (refusal) => {
+      const result = runStep({ answers: [64], action: "run-trace", refusal });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("::warning::派的时候输入写错了");
+      expect(result.summary).toContain(`OPS_REFUSED ${refusal}`);
+      expect(result.summary).not.toContain("OPS_DONE");
+    },
+  );
+
+  it("REVERSE: every other refusal and every real failure stays red", () => {
+    expect(runStep({ answers: [64], refusal: "ACTION_INVALID" }).status).toBe(64);
+    expect(runStep({ answers: [70], refusal: "RUN_TRACE_AT_INVALID" }).status).toBe(70);
+    expect(runStep({ answers: [1] }).status).toBe(1);
+  });
+});
+
 describe("every action the workflow offers can be run", () => {
   const actions = workflow.on.workflow_dispatch.inputs.action.options;
 
@@ -124,6 +152,12 @@ describe("every action the workflow offers can be run", () => {
     expect(walked.stdout).not.toContain("exam-key");
     expect(runStep({ answers: [0], action: "browser-errands" }).heard).toBe("");
     expect(step.env.EVAL_OPENCODE_API_KEY).toMatch(/secrets\.EVAL_OPENCODE_API_KEY/u);
+  });
+
+  it("[ADR-0400] hands real-jobs the sealed list, and nothing when only looking", () => {
+    const sent = runStep({ answers: [0], action: "real-jobs", payload: "c2VhbGVk" });
+    expect(sent.heard).toBe("c2VhbGVk\n");
+    expect(runStep({ answers: [0], action: "real-jobs", payload: "" }).heard).toBe("\n");
   });
 
   it("[ADR-0392] walks the browser every day without anyone starting it", () => {

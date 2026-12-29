@@ -10,7 +10,11 @@ import type {
   RuntimeToolPort,
 } from "@himawari-agent/application/runtime-port";
 import { fixedTimeZone } from "@himawari-agent/application/runtime-port";
-import { CHAT_IDENTITY, CHAT_SPEAK_FIRST_REMINDER } from "@himawari-agent/prompt-catalog";
+import {
+  CHAT_IDENTITY,
+  CHAT_SPEAK_FIRST_REMINDER,
+  COMPACTION_SUMMARY_CLOSING,
+} from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type CacheKeepaliveSnapshot,
@@ -187,12 +191,6 @@ class Projection implements RuntimeProjectionPort {
 }
 
 class Tools implements RuntimeToolPort {
-  readonly #handleRef: string | null;
-
-  constructor(handleRef: string | null) {
-    this.#handleRef = handleRef;
-  }
-
   async preflight() {
     return { allowed: true, permissionDecisionRef: "permission", reasonCode: "grant_allows" };
   }
@@ -211,7 +209,6 @@ class Tools implements RuntimeToolPort {
     return [
       {
         capabilityRef: "web-search",
-        capabilityHandleRef: this.#handleRef,
         name: "web_search",
         description: "Search the web",
         parameters: {
@@ -262,6 +259,7 @@ async function setup(
     readonly warmUntil?: number;
     readonly contextWindow?: number;
     readonly defaultModel?: string;
+    readonly summaryFromRecord?: () => Promise<string | undefined>;
   } = {},
 ) {
   const server = await magpie(receipts, kept.defaultModel === undefined ? undefined : model);
@@ -281,7 +279,7 @@ async function setup(
   const adapter = new PiAgentRuntimeAdapter({
     egress: testModelEgress(),
     projection,
-    tools: new Tools(saved ? null : "handle-web-search"),
+    tools: new Tools(),
     models,
     cwd: process.cwd(),
     timeZone: fixedTimeZone("Asia/Tokyo"),
@@ -308,6 +306,7 @@ async function setup(
             recheck: async () => undefined,
           },
         }),
+    ...(kept.summaryFromRecord ? { summaryFromRecord: kept.summaryFromRecord } : {}),
     cacheRetention: async (request) => (request.threadId === MAIN_THREAD ? "long" : undefined),
     cacheKeepalive: {
       turnStarted: () => () => undefined,
@@ -343,8 +342,6 @@ async function setup(
       modelRef: `magpie:${model}`,
       systemInstructionRef: "payload-system",
       contextEnvelopeRef: "payload-context",
-      workerResultRefs: [],
-      capabilityHandleRefs: ["handle-web-search"],
       budget: { maxTurns: 4 },
       correlationId: "correlation-cache",
       dataClassification: "private",
@@ -565,7 +562,10 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
     );
     expect(summarized?.body["system"]).toEqual(asked?.body["system"]);
     expect(summarized?.body["tools"]).toEqual(asked?.body["tools"]);
-    expect(result.messages[0]).toMatchObject({ role: "compactionSummary", summary: SUMMARY });
+    expect(result.messages[0]).toMatchObject({
+      role: "compactionSummary",
+      summary: `${SUMMARY}\n\n${COMPACTION_SUMMARY_CLOSING.text}`,
+    });
     expect(JSON.stringify(result.messages)).not.toContain("旧问题0");
     expect(result.messages.at(-1)).toMatchObject({
       role: "assistant",
@@ -663,10 +663,35 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
       promptTokens: snapshot.promptTokens,
     });
     if (result.outcome !== "compacted") throw new Error(JSON.stringify(result));
-    expect(result.messages[0]).toMatchObject({ role: "compactionSummary", summary: SUMMARY });
+    expect(result.messages[0]).toMatchObject({
+      role: "compactionSummary",
+      summary: `${SUMMARY}\n\n${COMPACTION_SUMMARY_CLOSING.text}`,
+    });
     expect(JSON.stringify(result.messages)).not.toContain("旧问题0");
     expect(f.usages.map(({ purpose }) => purpose)).toEqual(["chat", "compaction"]);
   });
+
+  it.each([
+    ["从记录接着管", 1, "从记录接着管"],
+    [undefined, 2, "问过明天要不要带伞"],
+  ])(
+    "while idle, a kept record (%s) replaces the summary the model would write",
+    async (record, requests, summary) => {
+      const f = await setup(MODEL, MAIN_THREAD, [LARGE], OWNER_THINKING_LEVEL, longHistory, {
+        summaryFromRecord: async () => record,
+      });
+      const snapshot = f.remembered[0];
+      if (snapshot === undefined) throw new Error("nothing remembered");
+      const result = await f.adapter.compactWhileIdle({
+        ...f.replay(snapshot),
+        history: f.projection.saved ?? [],
+        promptTokens: snapshot.promptTokens,
+      });
+      if (result.outcome !== "compacted") throw new Error(JSON.stringify(result));
+      expect(f.seen).toHaveLength(requests);
+      expect(JSON.stringify(result.messages[0])).toContain(summary);
+    },
+  );
 
   it("REVERSE: leaves a conversation below the idle line alone", async () => {
     const f = await away([{ read: 0, write5m: 0, write1h: 90_000 }]);
@@ -842,7 +867,10 @@ describe("[ADR-0410-D3] the main chat is summarized behind the talk instead of i
     await f.turn("写摘要时说的第一条");
     await f.turn("写摘要时说的第二条");
     const messages = result.messagesLater(f.projection.saved ?? []) ?? [];
-    expect(messages[0]).toMatchObject({ role: "compactionSummary", summary: SUMMARY });
+    expect(messages[0]).toMatchObject({
+      role: "compactionSummary",
+      summary: `${SUMMARY}\n\n${COMPACTION_SUMMARY_CLOSING.text}`,
+    });
     const kept = JSON.stringify(messages);
     expect(kept).not.toContain("旧问题0");
     expect(kept).toContain("写摘要时说的第一条");

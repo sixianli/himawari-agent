@@ -8,7 +8,6 @@ import type {
   ProactiveSourceSettings,
 } from "./proactive-sources.js";
 export type ProactiveResult = "act" | "know" | "check" | "ignore";
-export type ProactiveConfidence = "sure" | "unsure";
 export type ProactivePriority = "high" | "medium" | "low";
 export type ProactiveVerdict =
   | "pushed"
@@ -27,18 +26,8 @@ export interface ProactiveScope {
   readonly agentId: AgentId;
 }
 
-export interface ProactiveQuietPeriod {
-  readonly days: readonly number[];
-  readonly start: string;
-  readonly end: string;
-}
-
 export interface ProactiveSettings {
   readonly enabled: boolean;
-  readonly quietHours: readonly ProactiveQuietPeriod[];
-  readonly quietHoursRevision: number;
-  readonly importantSenders: readonly string[];
-  readonly importantSendersRevision: number;
   readonly updatedAt: string | null;
 }
 
@@ -154,59 +143,7 @@ export interface ProactiveModelPayload {
   readonly role: ProactiveModelPayloadRole;
 }
 
-export interface ProactiveMemoryHit {
-  readonly id: string;
-  readonly text: string;
-  readonly score: number;
-  readonly tentative?: boolean;
-  readonly dataClassification: DataClassification;
-}
-
-export interface ProactiveMemoryQuery {
-  readonly messageId: string;
-  readonly query: string;
-}
-
-export interface ProactiveMemoryRecallResult {
-  readonly hits: ReadonlyMap<string, readonly ProactiveMemoryHit[]>;
-  readonly costMicros: number;
-  readonly failedQueries: number;
-}
-
-export interface ProactiveMemoryRecall {
-  recall(input: {
-    readonly queries: readonly ProactiveMemoryQuery[];
-    readonly deadlineAt: string;
-    readonly signal: AbortSignal;
-  }): Promise<ProactiveMemoryRecallResult>;
-}
-
 export type ProactiveMemoryRecallStatus = "off" | "ok" | "partial" | "failed";
-
-export interface ProactiveRecentSummary {
-  readonly id: string;
-  readonly day: string;
-  readonly text: string;
-  readonly dataClassification: DataClassification;
-}
-
-export interface ProactiveRecentSummaries {
-  catchUp(input: {
-    readonly days: number;
-    readonly limit: number;
-    readonly deadlineAt: string;
-    readonly signal: AbortSignal;
-    readonly generate: (prompt: string, dataClassification: DataClassification) => Promise<string>;
-  }): Promise<{
-    readonly generated: number;
-    readonly costMicros: number;
-    readonly failed: boolean;
-  }>;
-  recent(input: {
-    readonly days: number;
-    readonly limit: number;
-  }): Promise<{ readonly summaries: readonly ProactiveRecentSummary[]; readonly partial: boolean }>;
-}
 
 export type ProactiveSummaryReadStatus = "off" | "ok" | "partial" | "failed";
 
@@ -275,14 +212,6 @@ export interface ProactiveRecordResult {
 
 export interface ProactiveStorePort {
   readSettings(input: ProactiveScope): Promise<ProactiveSettings>;
-  writeSettings(
-    input: ProactiveScope & {
-      readonly enabled: boolean;
-      readonly quietHours: readonly ProactiveQuietPeriod[];
-      readonly importantSenders: readonly string[];
-      readonly now: string;
-    },
-  ): Promise<void>;
   setEnabled(
     input: ProactiveScope & { readonly enabled: boolean; readonly now: string },
   ): Promise<void>;
@@ -350,37 +279,13 @@ export interface ProactiveStorePort {
       readonly limit: number;
     },
   ): Promise<readonly ProactiveProcessedMessage[]>;
-  reviewedCount(input: ProactiveScope): Promise<number>;
   updateInsight(
     input: ProactiveScope & {
       readonly insightId: string;
       readonly status?: ProactiveInsightStatus;
-      readonly rating?: ProactiveRating | null;
       readonly now: string;
     },
   ): Promise<boolean>;
-  rateDecision(
-    input: ProactiveScope & {
-      readonly decisionId: string;
-      readonly rating: ProactiveRating | null;
-      readonly now: string;
-    },
-  ): Promise<boolean>;
-  rateProcessed(
-    input: ProactiveScope & {
-      readonly source: ProactiveSource;
-      readonly messageId: string;
-      readonly rating: ProactiveRating | null;
-      readonly now: string;
-    },
-  ): Promise<boolean>;
-  markReviewed(
-    input: ProactiveScope & {
-      readonly source: ProactiveSource;
-      readonly messageIds: readonly string[];
-      readonly now: string;
-    },
-  ): Promise<number>;
   pendingPush(
     input: ProactiveScope & { readonly readyAt: string },
   ): Promise<ProactivePush | undefined>;
@@ -485,6 +390,13 @@ export interface ProactiveMailReader extends ProactiveSourceReader<ProactiveMail
         readonly signal: AbortSignal;
       }) => Promise<readonly ProactiveMailItem[] | undefined>)
     | undefined;
+  message?:
+    | ((input: {
+        readonly token: string;
+        readonly messageId: string;
+        readonly signal: AbortSignal;
+      }) => Promise<ProactiveMailItem | undefined>)
+    | undefined;
   search?:
     | ((input: {
         readonly token: string;
@@ -499,25 +411,4 @@ export interface ProactiveMailReader extends ProactiveSourceReader<ProactiveMail
 export interface ProactiveSourceRunner {
   readonly source: ProactiveSource;
   run(): Promise<ProactiveDecision | readonly ProactiveDecision[] | undefined>;
-}
-
-export interface ProactiveObservation {
-  readonly source: ProactiveSource;
-  readonly sourceId: string;
-  readonly sourceVersion: string;
-  readonly trust: "owner" | "external";
-  readonly provenance: {
-    readonly kind: string;
-    readonly author: string | null;
-    readonly occurredAt: string;
-  };
-  readonly what: string;
-  readonly contentRef: string;
-  readonly insightId: string;
-  readonly decisionId: string;
-  readonly observedAt: string;
-}
-
-export interface ProactiveObservationPort {
-  receive(observations: readonly ProactiveObservation[]): Promise<void>;
 }

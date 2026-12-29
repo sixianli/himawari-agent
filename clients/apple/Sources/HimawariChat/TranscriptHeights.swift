@@ -39,12 +39,12 @@ final class TranscriptHeights {
     static func fixedByModel(_ model: ChatRowModel) -> Bool {
         switch model.row {
         case let .message(message):
-            message.files.isEmpty && (message.options == nil || model.optionsAnswered)
-        case .sent, .queued, .deleted:
+            message.files.isEmpty && model.projects.isEmpty && (message.options == nil || model.optionsAnswered)
+        case .sent, .queued, .receipt, .deleted:
             true
         case let .job(job):
             !job.line.isUnderWay
-        case .streaming, .awaiting, .approvals, .browser:
+        case .streaming, .awaiting, .approvals, .browser, .caption:
             false
         }
     }

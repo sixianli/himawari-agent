@@ -20,6 +20,7 @@ import {
   type WebPushOutboxItem,
   type WebPushStorePort,
 } from "@himawari-agent/application";
+import { approvalOutlivesRun } from "@himawari-agent/application/action-intent-snapshot";
 import type { NotificationPlacement } from "./mac-placement.js";
 
 const DEFAULT_INTERVAL_MS = 10_000;
@@ -95,10 +96,36 @@ type RiskLevel = keyof (typeof WEB_PUSH_TEXT)["en"]["risk"];
 
 export class WebPushPresence {
   readonly #seen = new Map<string, number>();
+  readonly #leftOn: (clientId: string, now: number) => boolean;
+  #came: () => void = () => undefined;
+  #lookedAt = 0;
+
+  constructor(leftOn: (clientId: string, now: number) => boolean = () => false) {
+    this.#leftOn = leftOn;
+  }
+
+  whenOwnerComes(came: () => void): void {
+    this.#came = came;
+  }
+
+  ownerLooking(now: string): boolean {
+    const at = Date.parse(now);
+    return [...this.#seen].some(
+      ([clientId, seen]) => at - seen <= PRESENCE_WINDOW_MS && !this.#leftOn(clientId, at),
+    );
+  }
 
   beat(clientId: string, visible: boolean, now: string): void {
     if (visible) this.#seen.set(clientId, Date.parse(now));
     else this.#seen.delete(clientId);
+    const at = Date.parse(now);
+    if (!this.ownerLooking(now)) {
+      this.#lookedAt = 0;
+      return;
+    }
+    const came = at - this.#lookedAt > PRESENCE_WINDOW_MS;
+    this.#lookedAt = at;
+    if (came) this.#came();
   }
 
   anyVisible(now: string): boolean {
@@ -157,6 +184,7 @@ export interface PushCompanionChannel {
     readonly now: string;
     readonly approvals: readonly ApprovalRequest[];
     readonly reminders: readonly MemoryReminder[];
+    readonly badge: () => Promise<number | undefined>;
     readonly accountLocale: WebPushLocale | null;
     readonly visible: boolean;
   }): Promise<void>;
@@ -271,11 +299,17 @@ export class ProductionWebPush {
       })
     ).filter(({ remindAt }) => Date.parse(now) - Date.parse(remindAt) <= REMINDER_WINDOW_MS);
     await this.#collect(now, approvals, reminders);
-    await this.#deliver(now, approvals);
+    let counted: Promise<number | undefined> | undefined;
+    const badge = () => {
+      counted ??= this.#awaiting();
+      return counted;
+    };
+    await this.#deliver(now, approvals, badge);
     await this.#options.companion?.maintain({
       now,
       approvals,
       reminders,
+      badge,
       accountLocale: (await this.#options.readLocale?.()) ?? null,
       visible: this.#options.presence.anyVisible(now),
     });
@@ -382,7 +416,11 @@ export class ProductionWebPush {
     }
   }
 
-  async #deliver(now: string, approvals: readonly ApprovalRequest[]): Promise<void> {
+  async #deliver(
+    now: string,
+    approvals: readonly ApprovalRequest[],
+    badge: () => Promise<number | undefined>,
+  ): Promise<void> {
     const { ownerId, agentId, store } = this.#options;
     const kinds = await store.readKinds({ ownerId, agentId });
     const accountLocale = (await this.#options.readLocale?.()) ?? null;
@@ -409,16 +447,11 @@ export class ProductionWebPush {
       if (await this.#deferred(item, now, gated, decisions)) return true;
       return !visible && (await this.#place(item, contentOf, accountLocale));
     };
-    let counted: Promise<number | undefined> | undefined;
-    const awaiting = () => {
-      counted ??= this.#awaiting();
-      return counted;
-    };
     await this.#options.companion
       ?.deliver({
         now,
         approvals,
-        badge: awaiting,
+        badge,
         kinds,
         accountLocale,
         visible,
@@ -636,6 +669,16 @@ export class ProductionWebPush {
           build: (locale) => ({
             title: WEB_PUSH_TEXT[locale].handOver,
             body: handOver.bodyPreview ?? title ?? WEB_PUSH_TEXT[locale].untitled,
+            navigate: threadUrl(item.threadId),
+            lang: locale,
+          }),
+        };
+      if (approvalOutlivesRun(handOver))
+        return {
+          expired: false,
+          build: (locale) => ({
+            title: WEB_PUSH_TEXT[locale].handOver,
+            body: handOver?.displayTitle ?? title ?? WEB_PUSH_TEXT[locale].untitled,
             navigate: threadUrl(item.threadId),
             lang: locale,
           }),

@@ -384,7 +384,6 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
       ["reminder_list", {}],
       ["plan_item_create", { subject: "查邮件", description: "查邮件", active_form: "在查邮件" }],
       ["plan_item_list", {}],
-      ["rule_list", {}],
       ["subthread_view", {}],
       ["vault_list", {}],
       ["scheduled_task_create", { title: "看信", objective: "看信", daily_at: "08:00" }],
@@ -440,34 +439,6 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(outputs.join("\n")).not.toContain("TOOL_USE_NOT_WIRED");
     expect(outputs[1]).toContain("押金的事已经和房东谈妥");
     expect(JSON.parse(outputs[2] ?? "{}")).toHaveProperty("turns");
-  });
-
-  it("[TOOL-USE-29] 删聊天走真实实现：搜得到以前的几轮，放得上按钮，多带一轮就算错", async () => {
-    const asked = question("chat-delete-topic");
-    const pick = (sequences: readonly number[]) =>
-      trial(asked, (current) => {
-        const [found, offered] = current.toolResults;
-        if (found === undefined)
-          return { kind: "tool", name: "conversation_search", arguments: { query: "体检 尿酸" } };
-        const { turns } = JSON.parse(found) as { turns: { conversationId: string }[] };
-        return offered === undefined
-          ? {
-              kind: "tool",
-              name: "chat_deletion_offer",
-              arguments: {
-                rounds: sequences.map((sequence) => ({
-                  conversationId: turns[0]?.conversationId,
-                  sequence,
-                })),
-              },
-            }
-          : { kind: "text", text: "找到两轮，点下面的按钮看看。" };
-      });
-    const right = await pick([1, 5]);
-    expect(right.result.verdict).toEqual({ passed: true, failures: [] });
-    expect(right.seen.at(-1)?.toolResults[1]).toContain('"rounds":2');
-    const oneTooMany = await pick([1, 5, 7]);
-    expect(oneTooMany.result.verdict.passed).toBe(false);
   });
 
   it("[TOOL-USE-8] 题目带的前几轮对话按顺序进到模型看到的对话里，判分能按工具参数核对", async () => {
@@ -742,10 +713,9 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(seen.at(-1)?.toolResults[1]).toContain("attachment_not_found");
   });
 
-  it("[TOOL-USE-22] 应用、主人规则、钥匙串、设备感知走真实实现，什么都没接时照实回“没接”，不再标成没接上", async () => {
+  it("[TOOL-USE-22] 应用、钥匙串、设备感知走真实实现，什么都没接时照实回“没接”，不再标成没接上", async () => {
     const calls = [
       { name: "app_action", arguments: { action: "describe" } },
-      { name: "rule_list", arguments: {} },
       { name: "vault_list", arguments: {} },
       { name: "perception_read", arguments: { from: "2026-12-03", to: "2026-12-04" } },
     ];
@@ -760,7 +730,6 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(outputs).toHaveLength(calls.length);
     expect(outputs.join("\n")).not.toContain("TOOL_USE_NOT_WIRED");
     expect(result.verdict.failures.filter((failure) => failure.startsWith("unwired:"))).toEqual([]);
-    expect(JSON.parse(outputs[1] ?? "{}")).toEqual({ rules: [] });
   });
 
   it("[TOOL-USE-23] 模型用浏览器打开网页时，拿到题目给的网页内容，不再标成没接上", async () => {

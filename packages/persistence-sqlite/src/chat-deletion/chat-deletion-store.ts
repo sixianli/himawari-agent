@@ -14,10 +14,10 @@ import type {
   ComputerFileRemoval,
   ListedChatDeletion,
   PayloadRecord,
-  RemovedSkillQuotes,
-  RewrittenSkillEvidence,
+  QuoteHolder,
+  RemovedQuotes,
+  RewrittenQuotes,
   RoundScope,
-  SkillVersionEvidence,
   TrashRoundsInput,
 } from "@himawari-agent/application";
 import { createThreadId, type ProductAuthorityFence } from "@himawari-agent/domain";
@@ -30,6 +30,7 @@ import {
 } from "./chat-content-registry.ts";
 import { keptUploadUses, makeRoomForVersions, readFileEvidence } from "./file-evidence.ts";
 import { readMemoryEvidence } from "./memory-evidence.ts";
+import { besideWaitingProposal, pointAtQuotes, readQuoteHolders } from "./quote-holders.ts";
 import {
   dropEmptyRebuilds,
   joinedRanges,
@@ -47,7 +48,6 @@ import {
   type StoredRow,
   type StoredValue,
 } from "./row-bundle.ts";
-import { pointSkillEvidence, readSkillEvidence } from "./skill-evidence.ts";
 
 export class ChatDeletionError extends Error {
   readonly code: ChatDeletionErrorCode;
@@ -70,7 +70,7 @@ interface SealedRounds {
   readonly quotes: readonly DetachedReference[];
   readonly pointers: readonly DetachedReference[];
   readonly titles: readonly ChatTitle[];
-  readonly skills: readonly RemovedSkillQuotes[];
+  readonly skills: readonly RemovedQuotes[];
 }
 
 const DELETED_LABEL = JSON.stringify({
@@ -79,7 +79,7 @@ const DELETED_LABEL = JSON.stringify({
   ja: "内容はチャットと一緒に削除されました",
 });
 
-const COPY_TABLES = new Set(["run_payload_artifacts", "trace_events"]);
+const COPY_TABLES = new Set(["run_payload_artifacts", "trace_events", "subthread_exchanges"]);
 
 const HISTORY_TABLES = new Set([
   "conversation_heads",
@@ -131,15 +131,27 @@ export class ChatDeletionStore {
         ...readMemoryEvidence(this.#database, input, scope),
         files: readFileEvidence(this.#database, input, scope),
         standing: this.#standing(scope.standingThreadIds),
-        skills: readSkillEvidence(this.#database, input, this.#saidBetween(scope).from),
+        skills: readQuoteHolders(
+          this.#database,
+          input,
+          this.#saidBetween(scope).from,
+          scope.runIds,
+        ),
+        saidAt: this.#database
+          .prepare(
+            `SELECT DISTINCT committed_at FROM thread_messages
+            WHERE id IN (SELECT value FROM json_each(?)) AND role = 'owner' ORDER BY 1`,
+          )
+          .pluck()
+          .all(JSON.stringify(scope.messageIds)) as string[],
       };
     })();
   }
 
-  skillEvidence(
+  quoteHolders(
     input: ChatDeletionScope & { readonly since: string | null },
-  ): readonly SkillVersionEvidence[] {
-    return readSkillEvidence(this.#database, input, input.since);
+  ): readonly QuoteHolder[] {
+    return readQuoteHolders(this.#database, input, input.since);
   }
 
   collect(input: CollectRoundsInput): CollectedRounds {
@@ -164,6 +176,9 @@ export class ChatDeletionStore {
           UNION SELECT ref FROM payloads
           WHERE owner_id = @ownerId AND agent_id = @agentId AND created_at >= @since
             AND ref >= 'conversation-recall:' AND ref < 'conversation-recall;'
+          UNION SELECT text_ref FROM subthread_exchanges
+          WHERE owner_id = @ownerId AND agent_id = @agentId AND created_at >= @since
+            AND thread_id IN (SELECT value FROM json_each(@besides))
           ORDER BY ref`,
         )
         .pluck()
@@ -173,6 +188,10 @@ export class ChatDeletionStore {
           since: this.#saidBetween(scope).from,
           later: JSON.stringify(scope.laterRunIds),
           deleted: JSON.stringify(scope.runIds),
+          besides: JSON.stringify([
+            ...scope.standingThreadIds,
+            ...scope.elsewhere.map(({ threadId }) => threadId),
+          ]),
         }) as string[];
     })();
   }
@@ -187,7 +206,12 @@ export class ChatDeletionStore {
       if (scope.unfinishedRunIds.length + scope.unfinishedTrialThreadIds.length > 0)
         throw new ChatDeletionError("CHAT_DELETION_ROUND_RUNNING");
       this.#checkSkillTrials(input, scope);
-      const versions = readSkillEvidence(this.#database, input, this.#saidBetween(scope).from);
+      const versions = readQuoteHolders(
+        this.#database,
+        input,
+        this.#saidBetween(scope).from,
+        scope.runIds,
+      );
       if (JSON.stringify(versions) !== JSON.stringify(input.skills.versions))
         throw new ChatDeletionError("CHAT_DELETION_CHANGED");
       const found: Omit<SealedRounds, "pointers"> = {
@@ -203,6 +227,14 @@ export class ChatDeletionStore {
               input.agentId,
               JSON.stringify(input.skillTrials?.ids ?? []),
             ],
+          },
+          {
+            table: "inbox_events",
+            where: `owner_id = ? AND agent_id = ? AND run_id IS NULL
+              AND source_kind = 'tool_recovered' AND source_ref IN (
+                SELECT id FROM tool_recovery_waits
+                WHERE message_id IN (SELECT value FROM json_each(?)))`,
+            parameters: [input.ownerId, input.agentId, JSON.stringify(scope.messageIds)],
           },
           {
             table: "memory_history_events",
@@ -306,7 +338,7 @@ export class ChatDeletionStore {
       this.#rows.remove(sealed.rows);
       for (const { table, key, columns } of sealed.quotes) this.#clearQuote(table, key, columns);
       for (const title of sealed.titles) this.#setTitle({ ...title, titleRef: null });
-      this.#rewriteSkillEvidence(input, input.skillEvidence, new Set(mentioned));
+      this.#rewriteQuotes(input, input.skillEvidence, new Set(mentioned));
       for (const { table, key } of sealed.cleared) this.#clear(table, key, input.emptyPayload.ref);
       for (const { table, key } of sealed.pointers)
         this.#pointElsewhere(table, key, input.emptyPayload.ref);
@@ -333,7 +365,7 @@ export class ChatDeletionStore {
       readonly deletionId: string;
       readonly authority: ProductAuthorityFence;
       readonly bundle: string;
-      readonly skillEvidence: readonly RewrittenSkillEvidence[];
+      readonly skillEvidence: readonly RewrittenQuotes[];
       readonly settledAt: string;
     },
   ): ChatDeletionRecord {
@@ -357,7 +389,17 @@ export class ChatDeletionStore {
       this.#rows.restore({
         tables: sealed.rows.tables
           .filter(({ table }) => historyIsWhole || !HISTORY_TABLES.has(table))
-          .map((bundled) => this.#withoutPurgedCopies(bundled)),
+          .map((bundled) => this.#withoutPurgedCopies(bundled))
+          .map(({ table, rows }) =>
+            table === "soul_proposals"
+              ? {
+                  table,
+                  rows: rows.map((row) =>
+                    besideWaitingProposal(this.#database, row, input.settledAt),
+                  ),
+                }
+              : { table, rows },
+          ),
         detached: [
           ...sealed.rows.detached,
           ...sealed.cleared,
@@ -366,7 +408,7 @@ export class ChatDeletionStore {
         ],
       });
       for (const title of sealed.titles) this.#setTitle(title);
-      this.#rewriteSkillEvidence(input, input.skillEvidence);
+      this.#rewriteQuotes(input, input.skillEvidence);
       this.#markSources(this.#restoredMessageIds(sealed), 0);
       this.#database
         .prepare("UPDATE chat_deletion_memories SET applied_at = NULL WHERE deletion_id = ?")
@@ -626,15 +668,15 @@ export class ChatDeletionStore {
       this.#database.prepare("DELETE FROM payloads WHERE ref = ?").run(unused);
   }
 
-  #rewriteSkillEvidence(
+  #rewriteQuotes(
     scope: ChatDeletionScope,
-    rewritten: readonly RewrittenSkillEvidence[],
+    rewritten: readonly RewrittenQuotes[],
     held: ReadonlySet<string> = new Set(),
   ): void {
     const remove = this.#database.prepare("DELETE FROM payloads WHERE ref = ?");
     for (const { payload, ...version } of rewritten) {
       this.#addPayload(scope, payload);
-      if (!pointSkillEvidence(this.#database, version, payload.ref))
+      if (!pointAtQuotes(this.#database, version, payload.ref))
         throw new ChatDeletionError("CHAT_DELETION_CHANGED");
       if (
         !held.has(version.evidenceRef) &&
@@ -692,10 +734,19 @@ export class ChatDeletionStore {
   #standing(threadIds: readonly string[]): ChatDeletionEvidence["standing"] {
     return this.#database
       .prepare(
-        `SELECT thread_id AS threadId, matter FROM subthreads
-        WHERE thread_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, thread_id`,
+        `SELECT thread_id AS threadId, matter, CASE
+            WHEN thread_id IN (SELECT thread_id FROM project_coordinators) THEN 'project'
+            ELSE 'timer' END AS kind
+        FROM subthreads
+        WHERE thread_id IN (SELECT value FROM json_each(?))
+          AND thread_id NOT IN (SELECT thread_id FROM project_lines)
+        ORDER BY created_at, thread_id`,
       )
-      .all(JSON.stringify(threadIds)) as { threadId: string; matter: string }[];
+      .all(JSON.stringify(threadIds)) as {
+      threadId: string;
+      matter: string;
+      kind: "timer" | "project";
+    }[];
   }
 
   #announce(
@@ -867,6 +918,12 @@ export class ChatDeletionStore {
       .prepare(
         `DELETE FROM run_payload_artifacts
         WHERE payload_ref IN (SELECT value FROM json_each(?))`,
+      )
+      .run(wanted);
+    this.#database
+      .prepare(
+        `DELETE FROM subthread_exchanges
+        WHERE text_ref IN (SELECT value FROM json_each(?))`,
       )
       .run(wanted);
     this.#database

@@ -96,7 +96,7 @@ function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
   for (const [id, source, state, at] of [
     ["kept", "self_proposed", "better", "2026-12-14T00:10:00.000Z"],
     ["dropped", "owner_asked", "not_better", "2026-12-14T01:10:00.000Z"],
-    ["halted", "owner_asked", "stopped", "2026-12-14T02:10:00.000Z"],
+    ["halted", "imported", "stopped", "2026-12-14T02:10:00.000Z"],
   ] as const)
     database
       .prepare(
@@ -114,7 +114,16 @@ function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
     .run("2026-12-01T00:00:00.000Z", "2026-12-12T00:00:00.000Z");
 }
 
-async function developer() {
+const VOIDED_EXAM = (commit: string, recordedAt: string) =>
+  JSON.stringify({
+    schema: "himawari-eval-void.v1",
+    suite: "recall-pick",
+    commit,
+    recordedAt,
+    reason: "quota",
+  });
+
+async function developer(laterLines: readonly string[] = []) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-server-"));
   directories.push(stateRoot);
   await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
@@ -218,20 +227,21 @@ async function developer() {
   await writeFile(
     path.join(stateRoot, "evals", "rounds.jsonl"),
     [
-      round("memory-retrieval", "记忆检索", ["memory"], OLD, "2026-12-13T01:00:00.000Z", [
+      round("recall-pick", "记忆检索", ["memory"], OLD, "2026-12-13T01:00:00.000Z", [
         ["q1", true],
         ["q2", true],
         ["q3", false],
       ]),
-      round("memory-retrieval", "记忆检索", ["memory"], LIVE, "2026-12-14T01:00:00.000Z", [
+      round("recall-pick", "记忆检索", ["memory"], LIVE, "2026-12-14T01:00:00.000Z", [
         ["q1", true],
         ["q2", false, "找回了别的店"],
-        ["q3", false],
+        ["q3", false, "该找回 ramen-shop，实际什么都没找回"],
       ]),
       round("owner-rule", "主人规则", ["proactive"], LIVE, "2026-12-14T01:10:00.000Z", [
         ["r1", true],
         ["r2", true],
       ]),
+      ...laterLines,
     ].join("\n"),
   );
   const control = new ProductionDeveloperControl({
@@ -343,7 +353,7 @@ describe("I-261215-8jxi: server, model, recall and version pages show recorded f
         ["主人规则", null, "2 / 2", "ink"],
       ]);
 
-      const suite = await read("suite", "memory-retrieval");
+      const suite = await read("suite", "recall-pick");
       expect(suite.title).toBe("记忆检索");
       expect(blocks(suite, "headline")[0]?.items[0]).toMatchObject({
         value: "1 / 3",
@@ -355,7 +365,7 @@ describe("I-261215-8jxi: server, model, recall and version pages show recorded f
           card.rows.map((entry) => [entry.title, entry.detail, entry.detailTone, entry.value]),
         ),
       ).toEqual([
-        ["那家拉面店叫什么", "这一版新错 · 错成：找回了别的店", "red", null],
+        ["那家拉面店叫什么", "这一版新错\n找回了别的店", "red", null],
         ["这道题没写标题", "一直错", "sub", null],
         ["其余 1 题", null, "sub", "最近 2 版都对"],
       ]);
@@ -370,6 +380,50 @@ describe("I-261215-8jxi: server, model, recall and version pages show recorded f
       expect(rows(unknown)).toEqual([["找不到这套评测的成绩", null, null, "ink"]]);
     } finally {
       await close();
+    }
+  });
+
+  it("[I-261229-2yxe] 额度用完没考成的那场不当成绩：好坏、逐题、上一版都看前后考成的，记录还在并写明没考成", async () => {
+    const { read, close } = await developer([VOIDED_EXAM(LIVE, "2026-12-14T01:00:00.000Z")]);
+    try {
+      const recall = await read("recall");
+      expect(recall.blocks[0]).toMatchObject({
+        judgement: "good",
+        title: "3 道题答对 2 道，过线",
+        detail: "12-13 考的",
+      });
+      expect(rows(recall).slice(0, 3)).toEqual([
+        ["没答对的", null, "1 / 3", "ink"],
+        ["没考成", "12-14，1 次，套餐额度用完，题没答完，不算成绩", null, "ink"],
+        ["2 / 3", "12-13，1 次", null, "ink"],
+      ]);
+      const suite = JSON.stringify(await read("suite", "recall-pick"));
+      expect(suite).toContain("2 / 3");
+      expect(suite).toContain("还没有上一版可比");
+      expect(suite).not.toContain("这一版新错");
+      expect(suite).not.toContain("少对");
+      expect(JSON.stringify(await read("home"))).not.toContain("新答错了");
+      const version = await read("version", `${LIVE_START}|${LIVE_RELEASE}`);
+      expect(rows(version)[0]).toEqual(["评测", null, "没有退步", "ink"]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("[I-261229-2yxe] REVERSE: 别的提交没考成、或者没考成之后同一个提交重考过，成绩照算", async () => {
+    for (const line of [
+      VOIDED_EXAM(WAITING, "2026-12-15T01:00:00.000Z"),
+      VOIDED_EXAM(LIVE, "2026-12-14T00:59:59.000Z"),
+    ]) {
+      const { read, close } = await developer([line]);
+      try {
+        expect((await read("recall")).blocks[0]).toMatchObject({
+          judgement: "bad",
+          detail: "3 道题答对 1 道",
+        });
+      } finally {
+        await close();
+      }
     }
   });
 
@@ -392,7 +446,7 @@ describe("I-261215-8jxi: server, model, recall and version pages show recorded f
       ).toEqual([
         ["服务器：最近一次上线失败", null, "red", "server"],
         ["有轮次失败", "2 轮", "red", "failed"],
-        ["记忆检索：有新答错的", "1 题", "red", "suite"],
+        ["记忆检索：1 道题新答错了", "1 题", "red", "suite"],
         ["接应用办事：gmail 要重新授权", "断了", "red", "errands"],
         ["后台的活：停在半路", "1 件", "red", "jobs"],
       ]);

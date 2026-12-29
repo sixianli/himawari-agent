@@ -20,6 +20,7 @@ import type {
   ProductionComputerPlaceInput,
 } from "../../apps/agent-service/src/production-computer-tools.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
+import { lettersInChatReader } from "../../apps/agent-service/src/production-letters-in-chat.ts";
 import { ProductionMailboxControl } from "../../apps/agent-service/src/production-mailbox-control.ts";
 import { ProductionOwnMailbox } from "../../apps/agent-service/src/production-own-mailbox.ts";
 import {
@@ -271,6 +272,35 @@ describe("Himawari's own mailbox", () => {
     expect(told[0]?.text).not.toContain("只看，不自己回信");
   });
 
+  it("[ADR-0382] each answer says which letters she opened for it, and an answer that opened none says nothing", async () => {
+    const { mailbox, query } = await fixture();
+    await mailbox.accept({
+      to: MAIN,
+      raw: letter({ id: "one", from: "Andy <andy@gmail.com>", headers: [PASS] }),
+    });
+    await mailbox.accept({ to: MAIN, raw: letter({ id: "two" }) });
+    const ids = Object.fromEntries(
+      query("SELECT id, sender FROM own_mails").map(({ id, sender }) => [sender, id as string]),
+    ) as Record<"owner" | "other", string>;
+    await mailbox.opened("run-letter", [ids.owner]);
+    await mailbox.opened("run-both", [ids.other, ids.owner]);
+    const message = (id: string, role: string, runId: string | null) => ({ id, role, runId });
+    const letters = await lettersInChatReader(mailbox).letters({
+      messages: [
+        message("asked", "owner", "run-letter"),
+        message("first-words", "agent", "run-letter"),
+        message("answer", "agent", "run-letter"),
+        message("answer-both", "agent", "run-both"),
+        message("weather", "agent", "run-weather"),
+        message("greeting", "agent", null),
+      ] as never,
+    });
+    expect([...letters.keys()].sort()).toEqual(["answer", "answer-both"]);
+    expect(letters.get("answer")).toEqual([{ mailId: ids.owner, sender: "owner" }]);
+    expect(letters.get("answer-both")).toHaveLength(2);
+    expect(letters.get("answer-both")).toContainEqual({ mailId: ids.other, sender: "other" });
+  });
+
   it("[I-261223-bvaa] a letter from the owner that ended in silence is put to her again, once", async () => {
     const { mailbox, attach, events, change } = await fixture();
     await attach();
@@ -368,6 +398,83 @@ describe("Himawari's own mailbox", () => {
     expect((await retiredMailAddresses(directory))(MAIN)).toBe(false);
     await writeFile(path.join(directory, RETIRED_MAIL_ADDRESSES_FILE), "{}");
     await expect(retiredMailAddresses(directory)).rejects.toThrow("RETIRED_MAIL_ADDRESSES_INVALID");
+  });
+
+  describe("what a website sent for one registration", () => {
+    const REGISTERED = "2026-12-22T01:00:00.000Z";
+    async function registering() {
+      const built = await fixture();
+      const { mailbox, clock } = built;
+      const site = await mailbox.addressForSite("shop.example");
+      const other = await mailbox.addressForSite("other.example");
+      clock.value = REGISTERED;
+      await mailbox.startRegistration("shop.example");
+      const got = async (to: string, body: string, id: string) => {
+        await mailbox.accept({ to, raw: letter({ id, subject: "Finish signing up", body }) });
+        const [newest] = (await mailbox.listed("received", null, 1)).mails;
+        return newest?.id ?? "";
+      };
+      return { ...built, site, other, got };
+    }
+    const BODY = `Your code is 482913.\r\nOr open https://shop.example/confirm?token=${SECRET}`;
+    const wanted = { site: "shop.example" };
+
+    it("[ADR-0382] the program gets the code and the link by number; the model sees neither", async () => {
+      const { mailbox, site, got } = await registering();
+      const mailId = await got(site, BODY, "a");
+      expect(await mailbox.siteSecret({ ...wanted, mailId, kind: "code", number: 1 })).toEqual({
+        kind: "found",
+        value: "482913",
+      });
+      expect(await mailbox.siteSecret({ ...wanted, mailId, kind: "link", number: 1 })).toEqual({
+        kind: "found",
+        value: `https://shop.example/confirm?token=${SECRET}`,
+      });
+      const given = JSON.stringify([
+        await mailbox.searchMail("signing", 20, signal),
+        await mailbox.readMailThread(mailId, signal),
+      ]);
+      expect(given).toContain("[验证码 1]");
+      expect(given).not.toContain("482913");
+      expect(given).not.toContain(SECRET);
+    });
+
+    it("[ADR-0382] REVERSE: another site's mail, one from before, one to the main address and a number that is not there give nothing", async () => {
+      const { mailbox, site, other, got } = await registering();
+      const ask = (mailId: string, more = {}) =>
+        mailbox.siteSecret({ ...wanted, mailId, kind: "code", number: 1, ...more });
+      expect(await ask(await got(other, BODY, "o"))).toEqual({ kind: "another_site" });
+      expect(await ask(await got(MAIN, BODY, "m"))).toEqual({ kind: "another_site" });
+      const mine = await got(site, BODY, "s");
+      expect(await ask(mine, { number: 2 })).toEqual({ kind: "not_there" });
+      expect(await ask("own-mail:none")).toEqual({ kind: "not_there" });
+      await mailbox.setAddressClosed(site, true);
+      expect(await ask(mine)).toEqual({ kind: "address_closed" });
+    });
+
+    it("[ADR-0382] REVERSE: a site that is not being registered gives nothing, nor does a mail that came before", async () => {
+      const { mailbox, other, got, clock } = await registering();
+      const mailId = await got(other, BODY, "early");
+      const ask = () =>
+        mailbox.siteSecret({ site: "other.example", mailId, kind: "code", number: 1 });
+      expect(await ask()).toEqual({ kind: "not_registering" });
+      clock.value = "2026-12-22T01:00:00.001Z";
+      await mailbox.startRegistration("other.example");
+      expect(await ask()).toEqual({ kind: "before_registration" });
+    });
+
+    it("[ADR-0382] the second page of one registration keeps its start, and it is over after a day", async () => {
+      const { mailbox, site, got, clock } = await registering();
+      const mailId = await got(site, BODY, "first page");
+      const ask = () => mailbox.siteSecret({ ...wanted, mailId, kind: "code", number: 1 });
+      clock.value = "2026-12-22T01:05:00.000Z";
+      await mailbox.startRegistration("shop.example");
+      expect(await ask()).toMatchObject({ kind: "found" });
+      clock.value = "2026-12-23T01:00:00.001Z";
+      expect(await ask()).toEqual({ kind: "not_registering" });
+      await mailbox.startRegistration("shop.example");
+      expect(await ask()).toEqual({ kind: "before_registration" });
+    });
   });
 
   it("[ADR-0382] links that carry a secret never reach the model, and none do from a website's own address", async () => {
@@ -580,8 +687,45 @@ describe("Himawari's own mailbox", () => {
         domainExpiresAt: "2027-09-10T04:43:41.000Z",
         ownerMailboxes: [{ address: "andy@gmail.com" }],
         signature: null,
+        accounts: [],
         generatedAt: START,
       });
+    });
+
+    it("[ADR-0382] lists the websites it registered on, and the owner closes and reopens the address of one", async () => {
+      const { mailbox, ask, read } = await page();
+      const shop = await mailbox.addressForSite("shop.example");
+      const other = await mailbox.addressForSite("other.example");
+      await mailbox.startRegistration("shop.example");
+      const account = { site: "shop.example", address: shop, passwordKept: false };
+      expect((await read("mailbox.read"))["accounts"]).toEqual([{ ...account, closed: false }]);
+
+      await ask(envelope("command", "mailbox.address.change", { address: shop, action: "close" }));
+      expect((await read("mailbox.read"))["accounts"]).toEqual([{ ...account, closed: true }]);
+      const mail = letter({ from: "spam@shop.example" });
+      expect(await mailbox.accept({ to: shop, raw: mail })).toEqual({ kind: "closed" });
+      expect(await mailbox.accept({ to: other, raw: mail })).toEqual({ kind: "stored" });
+
+      await ask(envelope("command", "mailbox.address.change", { address: shop, action: "open" }));
+      expect((await read("mailbox.read"))["accounts"]).toEqual([{ ...account, closed: false }]);
+      expect(await mailbox.accept({ to: shop, raw: mail })).toEqual({ kind: "stored" });
+    });
+
+    it("[ADR-0382] REVERSE: the main address, an unknown one and another owner's cannot be closed", async () => {
+      const { mailbox, control, read } = await page();
+      const shop = await mailbox.addressForSite("shop.example");
+      const close = (address: string, as?: string) =>
+        control.execute(
+          envelope("command", "mailbox.address.change", { address, action: "close" }, as),
+        );
+      await expect(close(MAIN)).rejects.toThrow("MAILBOX_ADDRESS_NOT_FOUND");
+      await expect(close("never@mail.example")).rejects.toThrow("MAILBOX_ADDRESS_NOT_FOUND");
+      await expect(close(shop, "owner-else")).rejects.toMatchObject({
+        code: "PORT_NOT_AUTHORITATIVE",
+      });
+      expect((await read("mailbox.read"))["accounts"]).toEqual([]);
+      expect(await mailbox.accept({ to: MAIN, raw: letter({}) })).toEqual({ kind: "stored" });
+      expect(await mailbox.accept({ to: shop, raw: letter({}) })).toEqual({ kind: "stored" });
     });
 
     it("[ADR-0382] the owner changes whose name ends a mail, and takes it back by leaving it empty", async () => {

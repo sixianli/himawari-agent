@@ -1,10 +1,9 @@
-import { copyFile, mkdir, stat } from "node:fs/promises";
+import { copyFile, mkdir } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import path from "node:path";
 import { createProactiveSeal, type ProductConfiguration } from "@himawari-agent/application";
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
-  agentServiceStandbyMarker,
   GOOGLE_REVOKE_ENDPOINT,
   initializeStateRoot,
   readAccountDeletion,
@@ -294,8 +293,6 @@ describe("[ADR-0375] closing the account", () => {
     await closeAccount(h, phone, true);
     h.clock.set("2026-11-18T23:59:00.000Z");
     const closed = await startClosed(h);
-
-    expect((await stat(agentServiceStandbyMarker(closed.layout))).isFile()).toBe(true);
     const info = await closed.ask("GET", "/api/device/v1/sign-in");
     expect(info.body).toMatchObject({
       account: { closing: { eraseAt: ERASE_AT, erasing: false }, erasedAt: null },

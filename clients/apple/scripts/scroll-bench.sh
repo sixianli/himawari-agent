@@ -4,7 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 app=""
 loads="realistic,plain"
-all_loads="baseline,realistic,realistic-systemfont,plain,plain-systemfont,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,sheet-list-alone,sheet-models-still,sheet-her-still,sheet-memory-still,idle-realistic,idle-realistic-still,idle-answering,idle-background"
+all_loads="baseline,realistic,realistic-systemfont,plain,plain-systemfont,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,sheet-list-alone,sheet-models-still,sheet-her-still,sheet-stack,sheet-memory-still,idle-realistic,idle-realistic-still,idle-answering,idle-background"
 runs=2
 max_ratio=""
 max_worst_ms=""
@@ -63,8 +63,9 @@ started="$(dirname "$result")/himawari-scroll-bench.started"
 bench() {
   local load="$1" label="$2" trace="$3"
   rm -f "$result" "$started"
-  local launched pid recorder=""
-  launched="$(xcrun simctl launch --terminate-running-process "$udid" "$bundle" -HimawariScrollBench "$load" -AppleLanguages "(zh-Hans)" -AppleLocale zh_CN)"
+  local launched pid recorder="" seconds=0
+  [ -z "$trace" ] || seconds=40
+  launched="$(xcrun simctl launch --terminate-running-process "$udid" "$bundle" -HimawariScrollBench "$load" -HimawariScrollSeconds "$seconds" -AppleLanguages "(zh-Hans)" -AppleLocale zh_CN)"
   pid="${launched##*: }"
   if [ -n "$trace" ]; then
     rm -f "$trace"
@@ -87,7 +88,9 @@ bench() {
 IFS=',' read -r -a chosen <<< "$loads"
 for load in "${chosen[@]}"; do
   bench "$load" "$load-warmup" ""
-  for run in $(seq 1 "$runs"); do
+done
+for run in $(seq 1 "$runs"); do
+  for load in "${chosen[@]}"; do
     bench "$load" "$load-$run" ""
   done
 done

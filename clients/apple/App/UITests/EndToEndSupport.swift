@@ -53,9 +53,24 @@ struct EndToEndBackend: Sendable {
         let notBooked: String
         let submitBooking: String
         let keepBooking: String
+        let payRequest: String
+        let payConfirm: String
+        let payDecline: String
+        let paid: String
+        let notPaid: String
+        let paidEntry: String
+        let shopName: String
+        let shopTotal: String
         let fillRequest: String
         let filled: String
         let notFilled: String
+        let refusingRequest: String
+        let refusingSite: String
+        let macAway: String
+        let macWaits: String
+        let macBack: String
+        let macNotUsed: String
+        let seatsFound: String
     }
 
     struct Login: Decodable, Sendable {
@@ -122,10 +137,35 @@ struct EndToEndBackend: Sendable {
         return try JSONDecoder().decode(Seeded.self, from: data).messages
     }
 
+    func seedEarlierConversation(_ lines: [String], daysAgo: Int) async throws -> Int {
+        struct Indexed: Decodable { let indexed: Int }
+        var request = URLRequest(url: control.appendingPathComponent("earlier"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 120
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["lines": lines, "daysAgo": daysAgo])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(Indexed.self, from: data).indexed
+    }
+
+    func attachedEarlierConversations() async throws -> [String] {
+        struct Attached: Decodable { let texts: [String] }
+        let attached: Attached = try await call("GET", "attached")
+        return attached.texts
+    }
+
     func approvals() async throws -> [Approval] {
         struct Listed: Decodable { let approvals: [Approval] }
         let listed: Listed = try await call("GET", "approvals")
         return listed.approvals
+    }
+
+    func orders() async throws -> [String] {
+        struct Placed: Decodable { let orders: [String] }
+        let placed: Placed = try await call("GET", "orders")
+        return placed.orders
     }
 
     func startBackgroundRound(saying text: String) async throws {
@@ -162,6 +202,16 @@ struct EndToEndBackend: Sendable {
         let _: State = try await call("POST", "online")
     }
 
+    func connectMac() async throws {
+        struct State: Decodable { let connected: Bool }
+        let _: State = try await call("POST", "mac-chrome/connect", timeout: 60)
+    }
+
+    func disconnectMac() async throws {
+        struct State: Decodable { let connected: Bool }
+        let _: State = try await call("POST", "mac-chrome/disconnect", timeout: 60)
+    }
+
     func firstCharacterArrival(of text: String) async throws -> Date {
         struct Arrival: Decodable { let at: Double }
         let arrival: Arrival = try await call(
@@ -171,12 +221,12 @@ struct EndToEndBackend: Sendable {
         return Date(timeIntervalSince1970: arrival.at / 1000)
     }
 
-    private func call<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = []) async throws -> T {
+    private func call<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], timeout: TimeInterval = 20) async throws -> T {
         var components = URLComponents(url: control.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { components.queryItems = query }
         var request = URLRequest(url: components.url!)
         request.httpMethod = method
-        request.timeoutInterval = 20
+        request.timeoutInterval = timeout
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
             throw URLError(.badServerResponse)
@@ -209,7 +259,7 @@ enum AppStrings {
 
     private static let manageTable: [String: String] = {
         let module = appleRoot.appendingPathComponent("Sources/HimawariManage")
-        guard let pattern = try? NSRegularExpression(pattern: #"static var ([A-Za-z]+): String \{\s*text\("([^"\\]+)""#),
+        guard let pattern = try? NSRegularExpression(pattern: #"static var ([A-Za-z]+): String \{\s*text\(\s*"([^"\\]+)""#),
               let enumerator = FileManager.default.enumerator(at: module, includingPropertiesForKeys: nil)
         else { return [:] }
         let files = enumerator.compactMap { $0 as? URL }
@@ -323,8 +373,17 @@ extension XCUIApplication {
         buttons["chat.send"].firstMatch
     }
 
+    func openAllTasks() {
+        let door = buttons["chat.tasks"].firstMatch
+        XCTAssertTrue(door.waitForExistence(timeout: 10), "the chat has no tasks button")
+        door.tap()
+        let all = collectionViews.buttons[AppStrings.text("tasks.title")].firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 10), "the tasks page has no row for every task")
+        all.tap()
+    }
+
     var himawariPageList: XCUIElement {
-        collectionViews.containing(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("personalizationTitle"))).firstMatch
+        collectionViews.containing(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("settingsTitle"))).firstMatch
     }
 
     func shows(_ element: XCUIElement) -> Bool {
@@ -381,5 +440,36 @@ extension XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+@MainActor
+extension XCUIApplication {
+    func signInIfNeeded(backend: EndToEndBackend, origin: String) async throws {
+        let server = buttons[AppStrings.text("signIn.server.title")].firstMatch
+        let ready = waitFor(90) { composer.exists || server.exists }
+        XCTAssertTrue(ready, "the app showed neither the chat nor the welcome page")
+        if composer.exists { return }
+        server.tap()
+        let address = textFields[AppStrings.text("signIn.server.title")].firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout: 10), "the server sheet has no address field")
+        address.tap()
+        let typed = (address.value as? String) ?? ""
+        address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count + 8))
+        address.typeText(origin)
+        let sheet = navigationBars[AppStrings.text("signIn.server.title")].firstMatch
+        sheet.buttons[AppStrings.text("signIn.done")].firstMatch.tap()
+        let firstTime = buttons[AppStrings.text("signIn.firstTime")].firstMatch
+        XCTAssertTrue(waitFor(20) { !sheet.exists && firstTime.isHittable }, "the server sheet did not accept the test server")
+        firstTime.tap()
+        let field = textFields[AppStrings.text("signIn.code.title")].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the setup code page has no code field")
+        let code = try await backend.setupCode()
+        field.tap()
+        field.typeText(code)
+        let next = navigationBars[AppStrings.text("signIn.code.title")].buttons[AppStrings.text("signIn.code.continue")].firstMatch
+        XCTAssertTrue(waitFor(10) { next.isEnabled }, "continue stayed grey after typing the setup code")
+        next.tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 60), "signing in with the setup code and a passkey did not reach the chat")
     }
 }

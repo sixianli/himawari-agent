@@ -21,6 +21,7 @@ SCRATCH_NAME = re.compile(r'h[A-Za-z0-9]{4}')
 SCRATCH_OWNER = 'himawari-prod'
 PACKET_COPY_NAME = re.compile(r'.+-change-packet-[0-9]+')
 DATABASE_COPY = re.compile(r'/[^/]*-raw-schema[0-9]+[^/]*/data/')
+RETIRED_STATE_FILES = {'secrets/worker-token.json': 'bin/himawari-execution-worker'}
 STATE_COPY_NAMES = (('data', re.compile(r'pre-migration-[A-Za-z0-9]+')), ('.', re.compile(r'\.raw-restore-.+-original')))
 EVIDENCE_NAME = re.compile(r'[a-z][a-z0-9]*-[0-9]{8}-evidence(\..+)?')
 SERVING_UNIT = re.compile(r'ExecStart=\S+ --no-global-search-paths (/\S+)/pair-supervisor\.mjs --prefix (/\S+) ')
@@ -328,6 +329,19 @@ def cleanup(plan, apply, references, stamp):
                 keep(path, reason)
             else:
                 remove(path, 'old-state-copy')
+
+    for name, program in RETIRED_STATE_FILES.items():
+        path = str(Path(plan['stateRoot']) / name)
+        if os.path.islink(path) or not os.path.isfile(path):
+            continue
+        if in_use(path):
+            keep(path, in_use(path))
+        elif any(os.path.lexists(os.path.join(release, program)) for release in (current['prefix'], current['rollbackPrefix']) if release):
+            keep(path, 'read-by-a-release-that-can-still-serve')
+        elif not current['recorded']:
+            keep(path, 'serving-release-has-no-recorded-rollback-target')
+        else:
+            remove(path, 'retired-state-file')
 
     clear_target_paths(plan, current, result, in_use, remove, keep, apply, stamp)
     result['freedBytes'] = sum(item['bytes'] for item in result['deleted'] + result['trimmed'])

@@ -56,6 +56,11 @@ import {
   skillReadingKeys,
 } from "./skill-reading-test.js";
 import type { SkillTrialTaskPlan } from "./skill-trial-plan.js";
+import {
+  SKILL_PLANNING_KIND,
+  type SkillTrialPlanner,
+  skillPlanningKey,
+} from "./skill-trial-planner.js";
 import { trialAnswerRef } from "./trial-answers.js";
 
 export const SKILL_TRIAL_KIND = "skill_trial";
@@ -108,6 +113,12 @@ export interface SkillTrialResult {
   readonly verdict: SkillTrialVerdict | "stopped";
   readonly checks: readonly (SkillTrialJudgement["checks"][number] & { readonly text: string })[];
   readonly reading: SkillReadingResult | null;
+  readonly untried?: string;
+}
+
+interface SkillTrialPlanned {
+  readonly dossier: SkillTrialDossier | null;
+  readonly untried: string | null;
 }
 
 export interface OpenSkillTrialInput {
@@ -115,7 +126,7 @@ export interface OpenSkillTrialInput {
   readonly name: string;
   readonly title: string;
   readonly source: OwnerSkillSource;
-  readonly plan: SkillTrialTaskPlan;
+  readonly plan: SkillTrialTaskPlan | null;
   readonly base: readonly SkillFile[] | null;
   readonly baseVersion: number | null;
   readonly contentRef: string;
@@ -186,6 +197,7 @@ export interface ProductionSkillTrialsOptions {
   readonly trials: Pick<ProductionTrials, "start" | "listBySubject" | "fileContent" | "stop">;
   readonly checks: Pick<ProductionTrialChecks, "start" | "of" | "finish">;
   readonly reading: Pick<SkillReadingTest, "next" | "spending">;
+  readonly planner: Pick<SkillTrialPlanner, "next" | "spending">;
   readonly book: Pick<ProductionSkillBook, "find" | "save" | "savedInRuns" | "evidence">;
   readonly ledger: Pick<ActionLedgerStorePort, "record" | "settle">;
   readonly threadOf: (runId: string) => Promise<string | null | undefined>;
@@ -200,7 +212,7 @@ export interface ProductionSkillTrialsOptions {
   readonly timeZone: OwnerTimeZoneReader;
   readonly clock: ClockPort;
   readonly limits: SkillTrialLimits;
-  readonly report: (outcome: SkillTrialOutcome) => Promise<void>;
+  readonly report: (outcomes: readonly SkillTrialOutcome[]) => Promise<void>;
   readonly ask: (request: SkillTrialAsk) => Promise<void>;
   readonly onFailure: (error: unknown) => void;
 }
@@ -219,6 +231,8 @@ const attemptVersion = (taskId: string, arm: SkillTrialArm) => `${arm}:${taskId}
 const attemptKey = (trialId: string, version: string) => `${trialId}:${version}`;
 const taskPrefix = (trialId: string) => `${trialId}/`;
 const READING_TASK = "reading";
+const PLANNING_TASK = "planning";
+const STAGE_TASKS: readonly string[] = [READING_TASK, PLANNING_TASK];
 
 class DailyBudgetSpent extends Error {}
 
@@ -261,14 +275,14 @@ export class ProductionSkillTrials {
     if (known) return known;
     const earlier = await store.list({ ...this.#scope, name: input.name, state: null });
     for (const trial of earlier) if (trial.state === "running") await this.#stop(trial);
-    const own = ownTasksOf(id, input.plan);
+    const own = input.plan ? ownTasksOf(id, input.plan) : [];
     const redone = await this.#earlierTasks(earlier);
     const dossier: SkillTrialDossier = {
       title: input.title,
       tasks: [...own, ...redone],
       ownTasks: own.length,
-      readFor: input.plan.readFor,
-      notFor: input.plan.notFor,
+      readFor: input.plan?.readFor ?? [],
+      notFor: input.plan?.notFor ?? [],
       base: input.base === null ? null : encodeSkillFiles(input.base),
     };
     const planRef = `skill-trial-plan:${input.key}`;
@@ -302,7 +316,21 @@ export class ProductionSkillTrials {
   }
 
   async #dossier(trial: SkillTrial): Promise<SkillTrialDossier | undefined> {
-    return this.#get<SkillTrialDossier>(trial.planRef);
+    const opened = await this.#get<SkillTrialDossier>(trial.planRef);
+    if (!opened || opened.ownTasks > 0) return opened;
+    return (await this.#planned(trial))?.dossier ?? opened;
+  }
+
+  async #planned(trial: SkillTrial): Promise<SkillTrialPlanned | undefined> {
+    const grade = (await this.#options.store.grades({ ...this.#scope, id: trial.id })).find(
+      ({ taskId }) => taskId === PLANNING_TASK,
+    );
+    return grade && this.#get<SkillTrialPlanned>(grade.gradeRef);
+  }
+
+  async files(id: string): Promise<readonly SkillFile[] | undefined> {
+    const trial = await this.#options.store.read({ ...this.#scope, id });
+    return trial && this.#files(trial.contentRef);
   }
 
   async kept(id: string): Promise<KeptSkill | undefined> {
@@ -425,6 +453,7 @@ export class ProductionSkillTrials {
         ...attempts,
         ...attempts.map(({ threadId }) => trialThreadsOf(TRIAL_CHECK_KIND, threadId)),
         ...skillReadingKeys(trial.id).map((key) => trialThreadsOf(SKILL_READING_KIND, key)),
+        trialThreadsOf(SKILL_PLANNING_KIND, skillPlanningKey(trial.id)),
       ];
       working.push(...opened.map(({ threadId }) => threadId));
       threadIds.push(...opened.flatMap(({ threadId, benchId }) => [threadId, benchId]));
@@ -526,6 +555,7 @@ export class ProductionSkillTrials {
     const dossier = await this.#dossier(trial);
     if (!dossier) throw new Error("SKILL_TRIAL_PLAN_MISSING");
     if (trial.source !== "self_proposed" && !(await this.#inUse(trial))) return this.#stop(trial);
+    if (dossier.ownTasks === 0) return this.#plan(trial, dossier);
     const reports = await this.#options.trials.listBySubject(SKILL_TRIAL_KIND, trial.id);
     const grades = await this.#grades(trial);
     const attempts = dossier.tasks.flatMap(({ id: taskId }) =>
@@ -566,6 +596,43 @@ export class ProductionSkillTrials {
       }
     }
     if (graded) this.#again = true;
+  }
+
+  async #plan(trial: SkillTrial, opened: SkillTrialDossier): Promise<void> {
+    const planned = await this.#planned(trial);
+    if (planned)
+      return this.#settle(trial, opened, "undecided", {
+        verdict: "undecided",
+        compared: false,
+        checks: [],
+        reading: null,
+        untried: planned.untried ?? "",
+      });
+    const step = await this.#options.planner.next({
+      trialId: trial.id,
+      name: trial.name,
+      title: opened.title,
+      files: await this.#files(trial.contentRef),
+      budgetMicros: this.#options.limits.attemptMicros,
+      withinBudget: () => this.#withinToday(),
+    });
+    if (step.kind === "wait") return;
+    const { plan } = step.planned;
+    const own = plan ? ownTasksOf(trial.id, plan) : [];
+    const made: SkillTrialPlanned = plan
+      ? {
+          untried: null,
+          dossier: {
+            ...opened,
+            tasks: [...own, ...opened.tasks],
+            ownTasks: own.length,
+            readFor: plan.readFor,
+            notFor: plan.notFor,
+          },
+        }
+      : { untried: step.planned.untried, dossier: null };
+    await this.#payStage(trial, PLANNING_TASK, made, step.spentMicros);
+    this.#again = true;
   }
 
   async #attempt(
@@ -611,6 +678,7 @@ export class ProductionSkillTrials {
         await this.#withinToday();
         await checks.start({
           made: made.trial,
+          subjectKind: "skill_trial",
           title: dossier.title,
           goal: [task.objective, task.materials, task.deliver].join("\n\n"),
           requirements: task.checks.map(({ id, text }) => ({ id, text })),
@@ -756,7 +824,7 @@ export class ProductionSkillTrials {
   async #payStage(
     trial: SkillTrial,
     taskId: string,
-    made: SkillReadingResult,
+    made: SkillReadingResult | SkillTrialPlanned,
     spentMicros: number,
   ): Promise<void> {
     const gradeRef = `skill-trial-grade:${hashed(`${trial.id}:${taskId}`)}`;
@@ -813,7 +881,10 @@ export class ProductionSkillTrials {
       const checking = await this.#options.checks.of(report.trial);
       if (checking && !checking.settledAt) await this.#options.trials.stop(checking.trial);
     }
-    for (const asked of await this.#options.reading.spending(trial.id))
+    for (const asked of [
+      ...(await this.#options.planner.spending(trial.id)),
+      ...(await this.#options.reading.spending(trial.id)),
+    ])
       if (!asked.settledAt) await this.#options.trials.stop(asked.trial);
     const dossier = await this.#dossier(trial);
     await this.#settle(trial, dossier, "stopped", {
@@ -833,7 +904,9 @@ export class ProductionSkillTrials {
     const resultRef = `skill-trial-result:${hashed(trial.id)}`;
     await this.#put(resultRef, result);
     const outcome = { trial, title: dossier?.title ?? trial.name, state, result };
-    if (state !== "stopped" && trial.source === "owner_asked") await this.#options.report(outcome);
+    if (state !== "stopped" && trial.source === "owner_asked")
+      await this.#options.report([outcome]);
+    if (trial.source === "imported") await this.#reportImport(outcome);
     if (state === "undecided" && trial.source === "self_proposed")
       await this.#options.ask({ ...outcome, files: await this.#files(trial.contentRef) });
     await this.#options.store.settle({
@@ -845,13 +918,32 @@ export class ProductionSkillTrials {
     });
   }
 
+  async #reportImport(last: SkillTrialOutcome): Promise<void> {
+    const others = (
+      await this.#options.store.list({ ...this.#scope, name: null, state: null })
+    ).filter(({ id, runId }) => runId === last.trial.runId && id !== last.trial.id);
+    if (others.some(({ state }) => state === "running")) return;
+    const outcomes = await Promise.all(
+      others.map(async (trial): Promise<SkillTrialOutcome | undefined> => {
+        const result = trial.resultRef && (await this.#get<SkillTrialResult>(trial.resultRef));
+        if (!result || trial.state === "running") return undefined;
+        const title = (await this.#dossier(trial))?.title ?? trial.name;
+        return { trial, title, state: trial.state, result };
+      }),
+    );
+    const settled = [...outcomes, last].filter(
+      (outcome) => outcome !== undefined && outcome.state !== "stopped",
+    ) as SkillTrialOutcome[];
+    if (settled.length > 0) await this.#options.report(settled);
+  }
+
   async #grades(trial: SkillTrial): Promise<ReadonlyMap<string, SkillTrialGradeContent>> {
     const grades = new Map<string, SkillTrialGradeContent>();
     for (const { taskId, arm, gradeRef } of await this.#options.store.grades({
       ...this.#scope,
       id: trial.id,
     })) {
-      if (taskId === READING_TASK) continue;
+      if (STAGE_TASKS.includes(taskId)) continue;
       const content = await this.#get<SkillTrialGradeContent>(gradeRef);
       if (!content) throw new Error("SKILL_TRIAL_GRADE_MISSING");
       grades.set(attemptVersion(taskId, arm), content);
@@ -871,7 +963,7 @@ export class ProductionSkillTrials {
   }
 
   async #withinToday(): Promise<void> {
-    const { store, trials, checks, reading, limits } = this.#options;
+    const { store, trials, checks, reading, planner, limits } = this.#options;
     const since = this.#dayStart();
     let committed = await store.spentMicros({ ...this.#scope, since });
     for (const trial of await store.list({ ...this.#scope, state: "running", name: null })) {
@@ -886,9 +978,13 @@ export class ProductionSkillTrials {
         const checking = await checks.of(made.trial);
         if (checking) committed += reserved(checking, limits.attemptMicros, since);
       }
-      if (!graded.has(attemptVersion(READING_TASK, "candidate")))
-        for (const asked of await reading.spending(trial.id))
-          committed += reserved(asked, limits.attemptMicros, since);
+      for (const [taskId, stage] of [
+        [READING_TASK, reading],
+        [PLANNING_TASK, planner],
+      ] as const)
+        if (!graded.has(attemptVersion(taskId, "candidate")))
+          for (const asked of await stage.spending(trial.id))
+            committed += reserved(asked, limits.attemptMicros, since);
     }
     if (committed + limits.attemptMicros > limits.dailyMicros) throw new DailyBudgetSpent();
   }

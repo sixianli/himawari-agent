@@ -76,7 +76,7 @@ struct RoundPickBar: View {
             Text(L.format("chat.pick.delete", count))
                 .fontWeight(.semibold)
                 .foregroundStyle(Color.hmDanger)
-                .opacity(count == 0 ? DesignTokens.Opacity.unavailable : 1)
+                .opacity(count == 0 ? DesignTokens.Options.staleOpacity : 1)
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.glass)

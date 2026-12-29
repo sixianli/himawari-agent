@@ -11,7 +11,9 @@ import {
   CHAT_SPEAK_FIRST_REMINDER,
   CHAT_SPEAK_FIRST_REMINDER_MARKER,
   CONVERSATION_RECALL_LINE_DAY,
+  CONVERSATION_RECALL_MORE,
   CONVERSATION_RECALL_TURN,
+  CONVERSATION_RECALL_UNFINISHED,
   type PromptEntry,
   RECALLED_CONVERSATIONS_CLEARED,
   RECALLED_LINES_ALREADY_ATTACHED,
@@ -183,7 +185,7 @@ export function materialToAttach(
     return last === notice ? [] : [notice];
   });
   const fresh = sent
-    .filter((text) => attached.get(identityOf(text)) !== text)
+    .filter((text) => attached.get(identityOf(text)) !== text || saysOnlyThisTurn(text))
     .map((text) =>
       kindOf(identityOf(text)) === RECALLED_KIND ? onlyNewRecalledLines(text, messages) : text,
     );
@@ -248,6 +250,27 @@ function withoutOwnDay(line: string): string {
   return end < 0 ? line : line.slice(end + after.length);
 }
 
+function openingOnly(line: string): string | undefined {
+  const [before, after] = markerTexts(CONVERSATION_RECALL_MORE);
+  const end = line.endsWith(after) ? line.lastIndexOf(before) : -1;
+  return end < 0 ? undefined : line.slice(0, end);
+}
+
+function alreadySays(attached: string | undefined, wanted: string | undefined): boolean {
+  if (attached === undefined || wanted === undefined) return false;
+  if (attached === wanted) return true;
+  const opening = openingOnly(wanted);
+  return (
+    opening !== undefined && openingOnly(attached) === undefined && attached.startsWith(opening)
+  );
+}
+
+function saysOnlyThisTurn(sent: string): boolean {
+  return (
+    kindOf(identityOf(sent)) === RECALLED_KIND && sent.includes(CONVERSATION_RECALL_UNFINISHED.text)
+  );
+}
+
 function recallBlocks(message: unknown): string[] {
   if (!record(message) || message["role"] !== "user") return [];
   return userTexts(message).flatMap((text) =>
@@ -269,7 +292,7 @@ function longestAttachedRun(
       while (
         from + length < lines.length &&
         start + length < source.length &&
-        source[start + length] === lines[from + length]
+        alreadySays(source[start + length], lines[from + length])
       )
         length++;
       if (length > (best?.length ?? 0)) best = { length, sequence };

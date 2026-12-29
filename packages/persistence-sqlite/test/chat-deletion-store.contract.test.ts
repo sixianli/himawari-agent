@@ -4,7 +4,7 @@ import path from "node:path";
 import {
   NO_FILE_CHANGES,
   NO_MEMORY_CHANGES,
-  NO_SKILL_CHANGES,
+  NO_QUOTE_CHANGES,
   type PayloadRecord,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
@@ -12,6 +12,7 @@ import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ChatDeletionStore } from "../src/chat-deletion/chat-deletion-store.ts";
 import { openQualifiedDatabase } from "../src/index.ts";
+import { SqliteActionLedgerOperations } from "../src/sqlite-action-ledger-operations.ts";
 import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const AT = "2026-12-22T00:00:00.000Z";
@@ -31,6 +32,8 @@ const WITHOUT_SCOPE = new Set([
   "project_pulls",
   "project_merges",
   "project_planned_lines",
+  "project_coordinators",
+  "project_words",
   "acceptance_requirements",
   "acceptance_runs",
   "acceptance_results",
@@ -241,13 +244,13 @@ function trash(
     copyRefs,
     memories: NO_MEMORY_CHANGES,
     files: NO_FILE_CHANGES,
-    skills: NO_SKILL_CHANGES,
+    skills: NO_QUOTE_CHANGES,
   });
   const record = store.trash({
     ...SCOPE,
     memories: NO_MEMORY_CHANGES,
     files: NO_FILE_CHANGES,
-    skills: NO_SKILL_CHANGES,
+    skills: NO_QUOTE_CHANGES,
     messageIds,
     copyRefs,
     deletionId,
@@ -426,6 +429,100 @@ describe("[ADR-0375] deleting a round", () => {
         unfinishedRunIds: [],
         unfinishedTrialThreadIds: [],
       });
+  });
+
+  it("keeps a project someone looks after, and takes only what its coordinator heard", () => {
+    thread("lead", "think");
+    insert("subthreads", {
+      thread_id: "lead",
+      parent_thread_id: "t",
+      matter: "网站",
+      open_key: "lead",
+      opened_by_run_id: "run-gone",
+      brief_ref: payload("p-lead-brief", "把网站做完"),
+      classification: "private",
+      status: "open",
+      created_at: AT,
+      updated_at: AT,
+    });
+    insert("project_coordinators", { project_id: "project", thread_id: "lead", created_at: AT });
+    round("lead-kept", "lead", 1, "kept-lead");
+    round("heard", "lead", 3, WORD);
+    insert("project_words", {
+      id: "words",
+      project_id: "project",
+      message_id: "message-gone-owner",
+      said_thread_id: "t",
+      said_run_id: "run-gone",
+      said_at: AT,
+      created_at: AT,
+    });
+    insert("inbox_events", {
+      id: "event-words",
+      source_kind: "project_words",
+      source_ref: "words",
+      source_version: "1",
+      external_content: 0,
+      from_owner: 1,
+      priority: 1,
+      thread_id: "lead",
+      summary_ref: payload("p-event-words", `event ${WORD}`),
+      status: "done",
+      run_id: "run-heard",
+      created_at: AT,
+      updated_at: AT,
+    });
+    insert("subthread_exchanges", {
+      id: "exchange",
+      thread_id: "sub",
+      direction: "down",
+      kind: "supplement",
+      text_ref: payload("p-exchange", `told ${WORD}`),
+      created_at: AT,
+    });
+    const selection = {
+      ...SCOPE,
+      messageIds: ["message-gone-owner"],
+      copyRefs: ["p-exchange"],
+    };
+    expect(store.scope(selection)).toMatchObject({
+      runIds: ["run-gone", "run-heard"],
+      dispatchedThreadIds: [],
+      standingThreadIds: ["lead", "sub"],
+    });
+    expect(store.evidence(selection).standing).toEqual([
+      { threadId: "lead", matter: "网站", kind: "project" },
+    ]);
+    expect(store.possibleCopies(selection)).toContain("p-exchange");
+    const before = database.prepare("SELECT id FROM thread_messages ORDER BY id").pluck().all();
+    const { record, bundle } = trash(["message-gone-owner"], "deletion-1", ["p-exchange"]);
+    const left = (sql: string) => database.prepare(sql).pluck().all();
+    expect(left("SELECT DISTINCT run_id FROM thread_messages ORDER BY run_id")).toEqual([
+      "run-after",
+      "run-before",
+      "run-lead-kept",
+      "run-sub",
+    ]);
+    expect(left("SELECT thread_id FROM project_coordinators")).toEqual(["lead"]);
+    expect(left("SELECT thread_id FROM project_lines")).toEqual(["sub"]);
+    expect(left("SELECT id FROM project_words")).toEqual([]);
+    expect(left("SELECT lifecycle_state FROM payloads WHERE ref = 'p-exchange'")).toEqual([
+      "trashed",
+    ]);
+    store.restore({
+      ...SCOPE,
+      deletionId: record.id,
+      bundle,
+      skillEvidence: [],
+      authority: AUTHORITY,
+      settledAt: AT,
+    });
+    expect(left("SELECT id FROM thread_messages ORDER BY id")).toEqual(before);
+    expect(left("SELECT id FROM project_words")).toEqual(["words"]);
+    trash(["message-gone-owner"], "deletion-2", ["p-exchange"]);
+    store.purge({ ...SCOPE, deletionId: "deletion-2", settledAt: PURGE });
+    expect(left("SELECT id FROM subthread_exchanges")).toEqual([]);
+    expect(left("SELECT ref FROM payloads WHERE ref = 'p-exchange'")).toEqual([]);
   });
 
   it("takes a later round from another chat along, and puts both back", () => {
@@ -874,7 +971,7 @@ describe("[ADR-0375] deleting a round", () => {
         ...SCOPE,
         memories: NO_MEMORY_CHANGES,
         files: NO_FILE_CHANGES,
-        skills: NO_SKILL_CHANGES,
+        skills: NO_QUOTE_CHANGES,
         messageIds: ["message-live-owner"],
       }),
     ).toThrow("CHAT_DELETION_ROUND_RUNNING");
@@ -884,7 +981,7 @@ describe("[ADR-0375] deleting a round", () => {
         ...SCOPE,
         memories: NO_MEMORY_CHANGES,
         files: NO_FILE_CHANGES,
-        skills: NO_SKILL_CHANGES,
+        skills: NO_QUOTE_CHANGES,
         messageIds: ["message-gone-owner"],
         deletionId: "stale",
         digest: "stale",
@@ -905,12 +1002,89 @@ describe("[ADR-0375] deleting a round", () => {
         ...SCOPE,
         memories: NO_MEMORY_CHANGES,
         files: NO_FILE_CHANGES,
-        skills: NO_SKILL_CHANGES,
+        skills: NO_QUOTE_CHANGES,
         messageIds: ["message-unknown"],
       }),
     ).toThrow("CHAT_DELETION_NOT_FOUND");
     database.prepare("UPDATE runs SET status = 'running' WHERE id = 'run-live'").run();
     expect(dump()).toEqual(before);
+  });
+
+  it("does not write the words back when a payment in a deleted round is confirmed later", () => {
+    const settled = (run: string) => {
+      new SqliteActionLedgerOperations(
+        database,
+        (_code, message) => {
+          throw new Error(message);
+        },
+        () => undefined,
+      ).execute("actionLedger.confirm", {
+        ...SCOPE,
+        runId: run,
+        toolCallId: `call-${run}`,
+        step: "pay",
+        state: "done",
+        title: `付好了 ${WORD}`,
+        preview: WORD,
+        at: LATER,
+      });
+      return database
+        .prepare("SELECT state, title, preview FROM action_ledger WHERE id = ?")
+        .get(`pay-${run}`);
+    };
+    const row = database.prepare("SELECT * FROM action_ledger WHERE run_id = 'run-gone'").get();
+    for (const run of ["run-gone", "run-after"])
+      insert("action_ledger", {
+        ...(row as Record<string, string>),
+        id: `pay-${run}`,
+        run_id: run,
+        tool_call_id: `call-${run}`,
+        step: "pay",
+        state: "unknown",
+        settled_at: AT,
+      });
+    trash(["message-gone-owner"]);
+    expect(settled("run-gone")).toEqual({ state: "done", title: null, preview: null });
+    expect(settled("run-after")).toMatchObject({ state: "done", preview: WORD });
+  });
+
+  it("takes the title made from the chat off a file that stays, and puts it back", () => {
+    insert("thread_artifacts", {
+      id: "file",
+      thread_id: "t",
+      run_id: "run-gone",
+      tool_call_id: "call-file",
+      source: "write",
+      path: "list.md",
+      kind: "document",
+      media_type: "text/markdown",
+      size_bytes: 1,
+      version: 1,
+      overlapped: 0,
+      created_at: AT,
+    });
+    insert("file_labels", {
+      artifact_id: "file",
+      run_id: "run-gone",
+      title_ref: payload("p-file-title", `title ${WORD}`),
+      role: "result",
+      created_at: AT,
+    });
+    const labels = () => database.prepare("SELECT title_ref FROM file_labels").pluck().all();
+    const { record, bundle } = trash(["message-gone-owner"]);
+    expect(labels()).toEqual([]);
+    expect(placesHolding(WORD)).toEqual([]);
+    expect(database.prepare("SELECT id FROM thread_artifacts").pluck().all()).toEqual(["file"]);
+    store.restore({
+      ...SCOPE,
+      deletionId: record.id,
+      bundle,
+      skillEvidence: [],
+      authority: AUTHORITY,
+      settledAt: AT,
+    });
+    expect(labels()).toEqual(["p-file-title"]);
+    expect(placesHolding(WORD)).toContain("payloads.ciphertext");
   });
 
   it("still refuses to rewrite the record of a round nobody deleted", () => {
