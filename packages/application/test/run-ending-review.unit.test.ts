@@ -216,19 +216,16 @@ describe("[ADR-0400] reviewing how a run ends", () => {
     expect(asked).toHaveLength(2);
   });
 
-  it.each(["没有要补的", "没有要补的。", " “没有要补的” "])(
-    "keeps the way out %j to itself without asking again",
-    async (words) => {
-      const { service, asked, records } = reviewer([answer("stopped_short")]);
-      await service.review(review());
-      expect(await service.review(review({ stepsAtNote: 1, unshownReply: words }))).toEqual({
-        goOn: null,
-        showReply: false,
-      });
-      expect(asked).toHaveLength(1);
-      expect(records.at(-1)).toMatchObject({ ending: "untried", wentOn: false });
-    },
-  );
+  it("[I-261229-zavg] stays quiet without asking again when going on ended without words", async () => {
+    const { service, asked, records } = reviewer([answer("stopped_short")]);
+    await service.review(review());
+    expect(await service.review(review({ stepsAtNote: 1, unshownReply: "" }))).toEqual({
+      goOn: null,
+      showReply: false,
+    });
+    expect(asked).toHaveLength(1);
+    expect(records.at(-1)).toMatchObject({ ending: "untried", wentOn: false });
+  });
 
   it("shows words written while going on only when they clear up how it ended", async () => {
     const { service, asked, records } = reviewer([

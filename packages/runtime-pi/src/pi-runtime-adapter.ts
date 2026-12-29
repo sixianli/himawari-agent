@@ -84,12 +84,15 @@ import {
   failureCause,
   isModelVisible,
   isOwnerTellCall,
+  isReplySkipCall,
   joinedWords,
   localizeUtcInstants,
   ModelEgressRefusedError,
   modelVisibleCeiling,
+  NOTHING_SAID,
   OWNER_TELL_TOOL_NAME,
   ownerLocalTimestamp,
+  REPLY_SKIP_TOOL_NAME,
   RESULTS_NOT_TOLD,
   RunAccount,
   saidInMessage,
@@ -97,7 +100,7 @@ import {
   storedClassification,
   TOOL_USAGE_WINDOW_DAYS,
   toolResultOutcome,
-  wordsWorthShowing,
+  UNLISTED_TOOLS,
 } from "@himawari-agent/application/runtime-port";
 import {
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
@@ -119,6 +122,9 @@ import {
   OWNER_TELL_DONE,
   OWNER_TELL_QUIET_RUN,
   OWNER_TELL_WORDS,
+  REPLY_SKIP,
+  REPLY_SKIP_DONE,
+  REPLY_SKIP_OWNER_WAITS,
   renderPrompt,
   TOOL_ACTIVITY_ICON_PARAMETER_NAME,
   TOOL_ACTIVITY_PARAMETER_NAME,
@@ -383,7 +389,8 @@ function writesWords(
   return (
     ["text_start", "text_delta", "text_end"].includes(event.type) ||
     (["toolcall_start", "toolcall_delta", "toolcall_end"].includes(event.type) &&
-      isOwnerTellCall(content[event.contentIndex ?? -1]))
+      (isOwnerTellCall(content[event.contentIndex ?? -1]) ||
+        isReplySkipCall(content[event.contentIndex ?? -1])))
   );
 }
 
@@ -580,7 +587,7 @@ export function toolCallProgress(message: { readonly role: string }): RuntimeToo
       call.type !== "toolCall" ||
       typeof call.id !== "string" ||
       typeof call.name !== "string" ||
-      call.name === OWNER_TELL_TOOL_NAME
+      UNLISTED_TOOLS.has(call.name)
     )
       continue;
     const content = writtenContent(message, call.id);
@@ -746,6 +753,7 @@ const POLICY_BLOCKED_TEXT: Readonly<Record<string, string>> = {
   FILE_READ_AUTHORIZATION_UNAVAILABLE: TOOL_POLICY_BLOCKED_FILE_AUTHORIZATION.text,
   GOVERNED_HANDLE_INVALID: TOOL_POLICY_BLOCKED_HANDLE.text,
   OWNER_TELL_QUIET_RUN: OWNER_TELL_QUIET_RUN.text,
+  REPLY_SKIP_OWNER_WAITS: REPLY_SKIP_OWNER_WAITS.text,
   TALK_ONLY_RUN: TOOL_TALK_ONLY_RUN.text,
 };
 
@@ -804,6 +812,18 @@ function thinkingStoppedMessage({ thought }: InterruptedDraft): SteeredMessage {
 function callsTool(message: AssistantMessage): boolean {
   return message.content.some((part) => part.type === "toolCall");
 }
+
+function onlySkipsReply(message: AssistantMessage): boolean {
+  return (
+    callsTool(message) &&
+    message.content.every((part) => part.type !== "toolCall" || isReplySkipCall(part))
+  );
+}
+
+type EndedByTool =
+  | { readonly how: "closed"; readonly words: string }
+  | { readonly how: "answered" }
+  | { readonly how: "skipped" };
 
 function beforeLastGoOn(messages: AgentSession["messages"]): AgentSession["messages"] {
   const note = messages.findLastIndex(
@@ -893,7 +913,7 @@ function followUpMessage(note: RuntimeSteerNote): SteeredMessage {
         ]
       : note.modelContent,
     display: false,
-    details: { ref: note.ref },
+    details: { ref: note.ref, ...(note.fromSystem ? { fromSystem: true } : {}) },
   };
 }
 
@@ -2424,7 +2444,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       toolsStarted: new Set(),
     };
     let finalAssistant: AssistantMessage | undefined;
-    let closingWords: string | undefined;
+    let endedByTool: EndedByTool | undefined;
+    let ownerAnswered = false;
     const roundStartedAt = performance.now();
     let pace: ThinkingPace | undefined;
     const shown: ShownAnswer = { request, account: new RunAccount(), writing: undefined };
@@ -2706,8 +2727,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           !endings ||
           !stillWorking() ||
           round?.refuseTools !== undefined ||
-          last?.stopReason !== "stop" ||
-          callsTool(last)
+          last === undefined ||
+          (endedByTool === undefined || endedByTool.how === "closed"
+            ? last.stopReason !== "stop" || callsTool(last)
+            : last.stopReason !== "stop" && last.stopReason !== "toolUse")
         )
           return undefined;
         const verdict = await this.#measure(request.runId, "pi.run_ending", () =>
@@ -2718,6 +2741,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             tools: descriptors.map(({ name }) => name),
             stepsAtNote,
             unshownReply: unshown ? saidInMessage(unshown.content) : null,
+            ...(endedByTool?.how === "skipped" ? { skipped: true as const } : {}),
           }),
         );
         if (!stillWorking()) return undefined;
@@ -3551,8 +3575,20 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                 throw new Error("RUNTIME_TOOL_EXECUTION_STOPPED");
             },
             mustTellFirst: () => shown.account.mustTellFirst,
-            close: (words) => {
-              closingWords = words;
+            ownerAnswered: () => ownerAnswered,
+            answersWith: (toolCallId) => {
+              const asking = session.messages.findLast(
+                (message) =>
+                  message.role === "assistant" &&
+                  message.content.some(
+                    (part) => part.type === "toolCall" && part.id === toolCallId,
+                  ),
+              );
+              return asking?.role === "assistant" && saidInMessage(asking.content).trim() !== "";
+            },
+            close: (ending) => {
+              endedByTool = ending;
+              if (ending.how !== "skipped") ownerAnswered = true;
             },
             checkpoint: (invocation) =>
               this.#dependencies.continuations
@@ -3740,13 +3776,23 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         ) {
           goingOn = undefined;
           stepsAtNote = null;
+          if ((event.message.details as { readonly fromSystem?: true }).fromSystem !== true)
+            ownerAnswered = false;
         }
+        if (
+          event.type === "message_end" &&
+          event.message.role === "assistant" &&
+          event.message.stopReason === "stop" &&
+          !callsTool(event.message) &&
+          saidInMessage(event.message.content).trim() !== ""
+        )
+          ownerAnswered = true;
         if (
           goingOn &&
           (event.type === "message_update" || event.type === "message_end") &&
           event.message.role === "assistant"
         ) {
-          if (callsTool(event.message)) {
+          if (callsTool(event.message) && !onlySkipsReply(event.message)) {
             goingOn = undefined;
             show(event.message);
           } else if (event.type === "message_end") goingOn.unshownReply = event.message;
@@ -3811,7 +3857,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           if (restored && event.type === "agent_end") settled = true;
           if (event.type === "message_end" && event.message.role === "assistant" && !unshown) {
             finalAssistant = event.message;
-            closingWords = undefined;
+            endedByTool = undefined;
           }
           const mapped = await this.mapEvent(
             request,
@@ -3915,7 +3961,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         });
       } else if (!failed && settled) {
         if (
-          closingWords === undefined &&
+          endedByTool === undefined &&
           finalAssistant &&
           (finalAssistant.content.some((part) => part.type === "toolCall") ||
             (finalAssistant.stopReason !== "stop" && finalAssistant.stopReason !== "toolUse"))
@@ -3933,7 +3979,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           );
           return;
         }
-        const text = closingWords ?? joinedWords(wordsWorthShowing(shown.account.answered));
+        const answered = joinedWords(shown.account.answered);
+        const text =
+          endedByTool?.how === "closed"
+            ? endedByTool.words
+            : endedByTool?.how === "skipped" && request.threadId !== null && !answered.trim()
+              ? NOTHING_SAID
+              : answered;
         if (!text.trim()) {
           emit(
             request.threadId !== null
@@ -4069,6 +4121,17 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           additionalProperties: false,
         } as unknown as ToolDefinition["parameters"],
       };
+    if (descriptor.definition === "reply-skip")
+      return {
+        name: REPLY_SKIP_TOOL_NAME,
+        label: REPLY_SKIP_TOOL_NAME,
+        description: REPLY_SKIP.text,
+        parameters: {
+          type: "object",
+          properties: {},
+          additionalProperties: false,
+        } as unknown as ToolDefinition["parameters"],
+      };
     if (descriptor.definition === "tool-result-recall")
       return {
         name: TOOL_RESULT_RECALL_TOOL_NAME,
@@ -4161,8 +4224,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     for (const name of calledRecently) if (offered.has(name)) resident.add(name);
     if (definitions.some(({ name }) => name !== TOOL_SEARCH_TOOL_NAME && !resident.has(name)))
       resident.add(TOOL_SEARCH_TOOL_NAME);
-    if (definitions.some(({ name }) => name === OWNER_TELL_TOOL_NAME))
-      resident.add(OWNER_TELL_TOOL_NAME);
+    for (const name of [OWNER_TELL_TOOL_NAME, REPLY_SKIP_TOOL_NAME])
+      if (offered.has(name)) resident.add(name);
     return resident;
   }
 
@@ -4179,7 +4242,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       settle(toolCallId: string): void;
       assertKnown(toolCallId: string): void;
       mustTellFirst(): boolean;
-      close(words: string): void;
+      ownerAnswered(): boolean;
+      answersWith(toolCallId: string): boolean;
+      close(ending: EndedByTool): void;
       checkpoint(invocation: RuntimeToolInvocation): Promise<string | undefined>;
       suspend(invocation: RuntimeToolInvocation, approval: RuntimeApprovalWait): Promise<void>;
       pauseForHandover(invocation: RuntimeToolInvocation): Promise<boolean>;
@@ -4248,6 +4313,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               ).toISOString(),
             }),
         capabilityRef: descriptor.capabilityRef,
+        ...(descriptor.definition === "reply-skip"
+          ? { ownerAnswered: reconciliation.ownerAnswered() }
+          : {}),
         arguments: safeArguments(parameters),
         dataClassification: request.dataClassification,
       };
@@ -4304,9 +4372,18 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           isError: false,
         };
       }
-      if (descriptor.definition === "owner-tell")
+      if (descriptor.definition === "reply-skip") reconciliation.close({ how: "skipped" });
+      if (descriptor.definition === "owner-tell" || descriptor.definition === "reply-skip")
         return {
-          content: [{ type: "text", text: OWNER_TELL_DONE.text }],
+          content: [
+            {
+              type: "text",
+              text:
+                descriptor.definition === "reply-skip"
+                  ? REPLY_SKIP_DONE.text
+                  : OWNER_TELL_DONE.text,
+            },
+          ],
           details: {
             productOutcome: "succeeded",
             dispatchState: "accepted",
@@ -4316,6 +4393,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             externalActionId: null,
           },
           isError: false,
+          ...(descriptor.definition === "reply-skip" ? { terminate: true } : {}),
         };
       if (descriptor.definition === "tool-result-recall") {
         const recalled = recallToolResult(
@@ -4394,7 +4472,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         throw new Error("RUNTIME_TOOL_SUSPENDED");
       }
       if (result.outcome === "result_unknown") reconciliation.unknown(invocation, result);
-      if (result.closingWords !== undefined) reconciliation.close(result.closingWords);
+      const ending: EndedByTool | undefined =
+        result.closingWords !== undefined
+          ? { how: "closed", words: result.closingWords }
+          : result.answerDone && reconciliation.answersWith(toolCallId)
+            ? { how: "answered" }
+            : undefined;
+      if (ending) reconciliation.close(ending);
       if (result.contentClassification) this.#assertModelVisible(result.contentClassification);
       return {
         content: [
@@ -4419,7 +4503,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           externalActionId: result.externalActionId,
         },
         isError: result.outcome !== "succeeded",
-        ...(result.closingWords === undefined ? {} : { terminate: true }),
+        ...(ending ? { terminate: true } : {}),
       };
     };
     return {

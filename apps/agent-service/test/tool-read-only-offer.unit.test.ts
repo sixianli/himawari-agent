@@ -39,6 +39,7 @@ describe("read-only tool offer", () => {
       "plan_item_get",
       "plan_item_list",
       "reminder_list",
+      "reply_skip",
       "result_board_read",
       "settings_list",
       "skill",
