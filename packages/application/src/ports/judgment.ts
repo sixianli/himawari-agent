@@ -28,10 +28,20 @@ export const JUDGMENTS_USED_TOGETHER: readonly (readonly [JudgmentKind, Judgment
     ["runEnding", "runProof"],
   ]);
 
+export const JUDGMENTS_THAT_STOP_FOR_THE_PLAN: readonly JudgmentKind[] = Object.freeze([
+  "recallPick",
+]);
+
+export interface JudgmentPlanLimit {
+  readonly provider: string;
+  readonly stopAtPercent: number;
+}
+
 export interface JudgmentSettings {
   readonly modelRef: string;
   readonly minConfidence: number;
   readonly timeoutMs: number;
+  readonly plan?: JudgmentPlanLimit;
 }
 
 export type JudgmentsConfiguration = Readonly<Partial<Record<JudgmentKind, JudgmentSettings>>>;

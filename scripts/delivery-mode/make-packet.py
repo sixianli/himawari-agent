@@ -570,6 +570,24 @@ JUDGMENT_SETTINGS = {
 }
 
 
+JUDGMENT_PLAN = {
+    'provider': JUDGMENT_SETTINGS['modelRef'],
+    'stopAtPercent': lambda value: type(value) is int and 1 <= value <= 100,
+}
+
+
+def accepted(settings, shape):
+    return isinstance(settings, dict) and set(settings) == set(shape) and all(accept(settings[key]) for key, accept in shape.items())
+
+
+def judgments_that_stop_for_the_plan():
+    declared = re.search(r'export const JUDGMENTS_THAT_STOP_FOR_THE_PLAN\b.*?Object\.freeze\(\[(.*?)\]\);', JUDGMENT_KINDS_SOURCE.read_text(), re.S)
+    kinds = re.findall(r'"([A-Za-z]+)"', declared.group(1)) if declared else []
+    if not kinds:
+        refuse('PACKET_JUDGMENT_PLAN_KINDS_UNREADABLE', str(JUDGMENT_KINDS_SOURCE))
+    return frozenset(kinds)
+
+
 def judgment_kinds():
     declared = re.search(r'export const JUDGMENT_KINDS = Object\.freeze\(\[(.*?)\] as const\);', JUDGMENT_KINDS_SOURCE.read_text(), re.S)
     kinds = re.findall(r'"([A-Za-z]+)"', declared.group(1)) if declared else []
@@ -591,8 +609,10 @@ def judgments_target(target):
         return None
     if not isinstance(target, dict) or not target or not set(target) <= judgment_kinds() or any((one in target) != (other in target) for one, other in judgments_used_together()):
         refuse('PACKET_JUDGMENTS_TARGET_INVALID', target)
+    planned = judgments_that_stop_for_the_plan()
     for kind, settings in target.items():
-        if not isinstance(settings, dict) or set(settings) != set(JUDGMENT_SETTINGS) or not all(accept(settings[key]) for key, accept in JUDGMENT_SETTINGS.items()):
+        shape = {**JUDGMENT_SETTINGS, 'plan': lambda plan: accepted(plan, JUDGMENT_PLAN)} if kind in planned else JUDGMENT_SETTINGS
+        if not accepted(settings, shape):
             refuse('PACKET_JUDGMENTS_TARGET_INVALID', {kind: settings})
     return target
 
