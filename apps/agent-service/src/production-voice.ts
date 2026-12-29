@@ -230,7 +230,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
           standIns: (machines, whenFailed) =>
             new VoiceStandIns({
               talk,
-              soul: () => soul,
+              soul: () => undefined,
               machines,
               pace: STAND_IN_PACE,
               words: STAND_IN_WORDS,

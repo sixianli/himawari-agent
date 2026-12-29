@@ -466,7 +466,7 @@ export class VoiceCall {
   }
 
   #waitsForMeaning(event: VoiceFrontEvent): boolean {
-    return event.type === "reply_started" && this.#unclear !== null && !this.#phoneTalks();
+    return event.type === "reply_started" && this.#unclear !== null;
   }
 
   #hold(): void {

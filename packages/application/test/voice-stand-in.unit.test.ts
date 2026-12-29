@@ -378,6 +378,19 @@ describe("手机先陪着聊，显卡在后面开", () => {
     expect(s.asked.map(({ text }) => text)).toEqual(["你好", "发吧"]);
   });
 
+  it("[ADR-0365-D1] 叫它安静时快模型还是写了一句客气话，也不念出来", async () => {
+    const s = await setup({ machine: false, meaning: "be_quiet" });
+    await s.speak("你先安静");
+    await s.clock.pass(900);
+    s.latest().ends("【闲聊】好，我不说了。");
+    await s.clock.settle();
+    s.settleWords();
+    await s.clock.pass(5_000);
+
+    expect(s.of("saying")).toEqual([]);
+    expect(s.asked).toEqual([]);
+  });
+
   it("[ADR-0365-D1] 叫它安静：快模型只写标记，一个字不说；排着没念的结果也不念", async () => {
     const s = await setup({ machine: false, meaning: "be_quiet" });
     await s.speak("你先安静");
