@@ -12,7 +12,7 @@ superseded_by: ""
 amends: "docs/adr/0396-the-main-conversation-keeps-one-model-and-only-self-contained-jobs-pick-their-own.md, docs/adr/0410-say-first-and-never-stop-to-compact.md"
 date: "2026-12-29"
 covers: "packages/runtime-pi/src/cuttable-stream.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/quicker-route.ts, packages/runtime-pi/src/thinking-pace.ts, apps/agent-service/src/quick-routes.ts, apps/agent-service/src/thought-teller.ts, apps/agent-service/src/plan-usage-brake.ts"
-verified_at: 7cc43ba877ac9ad779f47134ecf973c35806a8e0
+verified_at: b431489f0280b81463ce323fb355bdd2b485e4f8
 ---
 
 # ADR 0426：10 秒内看到它在想什么，想太久就收住，卡住就换路
@@ -107,7 +107,7 @@ verified_at: 7cc43ba877ac9ad779f47134ecf973c35806a8e0
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 没做 | 差：考 12 道难题，考过才把主对话换成快速版。照 80% 停线，2027-01-24 17:08 JST 套餐重算以前快速版几乎用不上，所以等重算后再考 | 2027-01-31 |
-| 2 | 已做 | `packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] asks the other route when the first one stays silent, and shows one answer」；`packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] sends one request when the first route reacts in time」 | |
+| 2 | 已做 | `packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] asks the other route when the first one stays silent, and shows one answer」；`packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] sends one request when the first route reacts in time」；`test/integration/answers-in-time.test.ts`「keeps two requests of one round open at once, records both, and finishes with one answer」 | |
 | 3 | 已做 | `packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] tells what it is thinking while it has said nothing, and takes it back once it speaks」；`test/integration/round-progress.test.ts`「[ADR-0426] says what it is thinking about once that is known, tells a watching App, and REVERSE: a step in progress and the plain line stay as they are」 | |
 | 4 | 已做 | `packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] stops thinking at the limit once and goes on from the thought」；`packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] thinks as long as it needs when the owner chose high」 | |
 | 5 | 没做 | 差：上线满 3 天的读回（运维 `run-timeline`、`developer-numbers`，诊断日志 `model.other_route_asked`、`model.thinking_stopped`） | 2027-01-05 |
