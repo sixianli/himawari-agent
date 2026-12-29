@@ -276,5 +276,133 @@
     "51714632348",
     "51723522892"
   ],
-  "current": null
+  "current": {
+    "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
+    "head": "938035d4404cece180ab3da956bfdd6f13ace224",
+    "units": [
+      "e2e:HimawariUITests/EndToEndTests/testSendingShowsTheAnswerWhileItIsStillArriving",
+      "e2e:HimawariUITests/EndToEndTests/testALongAnswerNeverCoversTheQuestionAndItsNewestLineStaysInViewFromTheFirstWordToTheEnd",
+      "e2e:HimawariUITests/EndToEndTests/testTappingSendTwiceQuicklySendsTheMessageOnce",
+      "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
+      "e2e:HimawariUITests/EndToEndTests/testAMessageWrittenOfflineIsSentOnceTheServerIsBack",
+      "e2e:HimawariUITests/EndToEndTests/testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart",
+      "e2e:HimawariUITests/EndToEndTests/testLongPressOnAMessageOpensItsMenu",
+      "e2e:HimawariUITests/EndToEndTests/testLongPressOnAnAnswerThatUsedAToolOpensItsSteps",
+      "e2e:HimawariUITests/EndToEndTests/testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture",
+      "e2e:HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps",
+      "e2e:HimawariUITests/EndToEndTests/testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage",
+      "e2e:HimawariUITests/EndToEndTests/testALongConversationScrollsToItsStartAndBack",
+      "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationSendingKeepsTheMessagesOnScreen",
+      "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly",
+      "e2e:HimawariUITests/EndToEndTests/testANinetyMessageConversationKeepsItsHistoryOnScreenWhileAnswering",
+      "e2e:HimawariUITests/EndToEndTests/testEveryRowOnTheHimawariPageOpensAndSwipesBack",
+      "e2e:HimawariUITests/EndToEndTests/testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping",
+      "e2e:HimawariUITests/EndToEndTests/testAStopButtonShowsWhileAnsweringAndStopsTheAnswer",
+      "e2e:HimawariUITests/EndToEndTests/testAgreeingOnTheApprovalCardInTheChatLetsTheWaitingStepFinish",
+      "e2e:HimawariUITests/EndToEndTests/testDecliningOnTheApprovalCardInTheChatLeavesTheStepUndone",
+      "e2e:HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack",
+      "e2e:HimawariUITests/EndToEndTests/testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite",
+      "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
+      "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
+      "e2e:HimawariUITests/EndToEndTests/testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted",
+      "e2e:HimawariUITests/EndToEndTests/testANoSubmitsNoBookingAndAPageThatOrdersHimawariAboutGetsNeitherTheEmailNorACard",
+      "e2e:HimawariUITests/EndToEndTests/testOneYesOnThePaymentCardPlacesOneOrderAndANoPlacesNone",
+      "e2e:HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
+      "e2e:HimawariUITests/EndToEndTests/testAddingByHandTakesOnlyWebsitePasswords",
+      "e2e:HimawariUITests/EndToEndTests/testWhatABackgroundRoundWritesStaysOutOfTheMainConversation",
+      "e2e:HimawariUITests/EndToEndTests/testAFileHimawariWroteOpensFromItsAnswer",
+      "e2e:HimawariUITests/EndToEndTests/testABigFileIsSentWholeAndTheServerKeepsEveryByte",
+      "e2e:HimawariUITests/EndToEndTests/testAFileOverTheServerLimitIsRefusedWithBothSizesAndNothingIsSent",
+      "e2e:HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway",
+      "e2e:HimawariUITests/EndToEndTests/testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot",
+      "e2e:HimawariUITests/EndToEndTests/testTenPicturesLandingInThePhotoLibraryWhileThePhotosSenseIsOnNeverCloseTheApp"
+    ],
+    "known": [],
+    "id": "52608614908",
+    "nightly": true,
+    "at": "2026-12-29T20:37:04.865Z",
+    "macs": 1,
+    "claim": "",
+    "runs": [],
+    "tasks": [
+      {
+        "id": "build-1",
+        "kind": "build",
+        "units": [
+          "build"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "part-1",
+        "kind": "tests",
+        "units": [
+          "e2e:HimawariUITests/EndToEndTests/testABigFileIsSentWholeAndTheServerKeepsEveryByte",
+          "e2e:HimawariUITests/EndToEndTests/testAddingByHandTakesOnlyWebsitePasswords",
+          "e2e:HimawariUITests/EndToEndTests/testAgreeingOnTheApprovalCardInTheChatLetsTheWaitingStepFinish",
+          "e2e:HimawariUITests/EndToEndTests/testAMessageWrittenOfflineIsSentOnceTheServerIsBack",
+          "e2e:HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway",
+          "e2e:HimawariUITests/EndToEndTests/testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot",
+          "e2e:HimawariUITests/EndToEndTests/testAStopButtonShowsWhileAnsweringAndStopsTheAnswer",
+          "e2e:HimawariUITests/EndToEndTests/testLongPressOnAMessageOpensItsMenu",
+          "e2e:HimawariUITests/EndToEndTests/testSendingShowsTheAnswerWhileItIsStillArriving",
+          "e2e:HimawariUITests/EndToEndTests/testTappingSendTwiceQuicklySendsTheMessageOnce",
+          "e2e:HimawariUITests/EndToEndTests/testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping",
+          "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "part-2",
+        "kind": "tests",
+        "units": [
+          "e2e:HimawariUITests/EndToEndTests/testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture",
+          "e2e:HimawariUITests/EndToEndTests/testAFileHimawariWroteOpensFromItsAnswer",
+          "e2e:HimawariUITests/EndToEndTests/testALongAnswerNeverCoversTheQuestionAndItsNewestLineStaysInViewFromTheFirstWordToTheEnd",
+          "e2e:HimawariUITests/EndToEndTests/testANinetyMessageConversationKeepsItsHistoryOnScreenWhileAnswering",
+          "e2e:HimawariUITests/EndToEndTests/testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage",
+          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
+          "e2e:HimawariUITests/EndToEndTests/testDecliningOnTheApprovalCardInTheChatLeavesTheStepUndone",
+          "e2e:HimawariUITests/EndToEndTests/testLongPressOnAnAnswerThatUsedAToolOpensItsSteps",
+          "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
+          "e2e:HimawariUITests/EndToEndTests/testTenPicturesLandingInThePhotoLibraryWhileThePhotosSenseIsOnNeverCloseTheApp",
+          "e2e:HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps",
+          "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationSendingKeepsTheMessagesOnScreen"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "part-3",
+        "kind": "tests",
+        "units": [
+          "e2e:HimawariUITests/EndToEndTests/testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite",
+          "e2e:HimawariUITests/EndToEndTests/testAFileOverTheServerLimitIsRefusedWithBothSizesAndNothingIsSent",
+          "e2e:HimawariUITests/EndToEndTests/testALongConversationScrollsToItsStartAndBack",
+          "e2e:HimawariUITests/EndToEndTests/testANoSubmitsNoBookingAndAPageThatOrdersHimawariAboutGetsNeitherTheEmailNorACard",
+          "e2e:HimawariUITests/EndToEndTests/testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted",
+          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
+          "e2e:HimawariUITests/EndToEndTests/testEveryRowOnTheHimawariPageOpensAndSwipesBack",
+          "e2e:HimawariUITests/EndToEndTests/testOneYesOnThePaymentCardPlacesOneOrderAndANoPlacesNone",
+          "e2e:HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack",
+          "e2e:HimawariUITests/EndToEndTests/testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart",
+          "e2e:HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
+          "e2e:HimawariUITests/EndToEndTests/testWhatABackgroundRoundWritesStaysOutOfTheMainConversation"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      }
+    ],
+    "replacedRuns": []
+  }
 }
