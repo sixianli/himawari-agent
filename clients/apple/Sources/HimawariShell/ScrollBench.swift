@@ -69,6 +69,7 @@ enum ScrollBench {
         case memory
         case models
         case her
+        case stack
         case list
     }
 
@@ -191,6 +192,7 @@ private struct ChatScrollBench: View {
 @Observable
 private final class BenchWork {
     var rounds = 1
+    var deeper: HerOpening?
 }
 
 private struct SheetScrollBench: View {
@@ -226,6 +228,12 @@ private struct SheetScrollBench: View {
             open = true
             let opening = await IdleDriver(seconds: ScrollBench.settleSeconds).run()
             await settle(since: buildsBeforeOpening)
+            if page == .stack {
+                var report = await goDeeper()
+                report.opening = opening.up
+                ScrollBench.write(report, load: label)
+                return
+            }
             let redrawing = parentRedraws
             let ticking = Task {
                 while redrawing, !Task.isCancelled {
@@ -239,6 +247,16 @@ private struct SheetScrollBench: View {
             ticking.cancel()
             ScrollBench.write(report, load: label)
         }
+    }
+
+    private func goDeeper() async -> ScrollReport {
+        let covered = PageBuilds.byTitle
+        work.deeper = ManageBench.deeperPage
+        var report = await IdleDriver(seconds: ScrollBench.settleSeconds).run()
+        report.cpu.coveredPageBuilds = covered.reduce(0) { $0 + PageBuilds.byTitle[$1.key, default: 0] - $1.value }
+        report.reachedTop = PageBuilds.byTitle.count > covered.count
+        if !report.reachedTop { report.problem = "no deeper page opened" }
+        return report
     }
 
     private func settle(since before: Int) async {
@@ -256,6 +274,7 @@ private struct SheetScrollBench: View {
         case .memory: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
         case .models: ManageBench.modelPage(count: ScrollBench.sheetModels)
         case .her: ManageBench.herPage { [work] in work.rounds }
+        case .stack: ManageBench.stackedPages { [work] in work.deeper }
         case .list:
             List(0..<ScrollBench.baselineRows, id: \.self) { row in
                 Text("Row \(row)")
@@ -338,6 +357,9 @@ struct CPUSpan {
     var answerLayoutsBuilt = 0
     var mostSizingsOfOneRow = 0
     var pageBuilds = 0
+    var coveredPageBuilds: Int?
+    var chatViewBuilds = 0
+    private var chatViewsAtStart = 0
     var mostRowsBuiltForOlder: Int?
     var jumpButtonsBuilt = 0
     private var jumpButtonsAtStart = 0
@@ -356,6 +378,7 @@ struct CPUSpan {
         jumpButtonsAtStart = Self.jumpButtonsSoFar
         answerLayoutsAtStart = cost.answerLayoutsBuiltWhileShowing
         pageBuildsAtStart = PageBuilds.total
+        chatViewsAtStart = Self.chatViewsSoFar
         started = (CPUClock.mainThread(), CPUClock.process(), CACurrentMediaTime())
     }
 
@@ -367,6 +390,7 @@ struct CPUSpan {
         wallSeconds = CACurrentMediaTime() - started.wall
         self.started = nil
         pageBuilds = PageBuilds.total - pageBuildsAtStart
+        chatViewBuilds = Self.chatViewsSoFar - chatViewsAtStart
         jumpButtonsBuilt = Self.jumpButtonsSoFar - jumpButtonsAtStart
         if let cellsAtStart {
             let cost = TranscriptCost.shared
@@ -387,6 +411,11 @@ struct CPUSpan {
         MainWork.shared.totals.notes[MainWork.jumpButtonBuilt, default: 0]
     }
 
+    @MainActor
+    private static var chatViewsSoFar: Int {
+        MainWork.shared.totals.notes["chat-view", default: 0]
+    }
+
     var json: [String: Any] {
         let per = { (seconds: Double) in wallSeconds > 0 ? ((seconds * 1000 / wallSeconds) * 10).rounded() / 10 : 0 }
         var counted: [String: Any] = [
@@ -402,8 +431,10 @@ struct CPUSpan {
             "jumpButtonsBuilt": jumpButtonsBuilt,
             "cellLayoutMsPerS": per(layoutSeconds),
             "pageBuilds": pageBuilds,
+            "chatViewBuilds": chatViewBuilds,
             "cellLongestLayoutMs": (longestLayoutSeconds * 1000 * 10).rounded() / 10,
         ]
+        if let coveredPageBuilds { counted["coveredPageBuilds"] = coveredPageBuilds }
         if let mostRowsBuiltForOlder { counted["mostRowsBuiltForOlder"] = mostRowsBuiltForOlder }
         return counted
     }
