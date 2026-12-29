@@ -7,7 +7,6 @@ public struct SharedVault: Sendable {
     public static let service = "himawari.device"
     public static let recordAccount = "pairing-record"
     public static let handoverStoreName = "himawari-handover"
-    public static let handoverFilesName = "himawari-handover-files"
 
     public let keychainGroup: String?
     public let appGroup: String?
@@ -52,22 +51,22 @@ public struct SharedVault: Sendable {
     }
 
     public var sharesStorageWithApp: Bool {
-        sharedDirectory != nil
+        guard let appGroup else { return false }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) != nil
     }
 
     public func handoverStore() throws -> FileLocalStore {
-        if let sharedDirectory {
-            return try FileLocalStore(directory: sharedDirectory.appendingPathComponent(Self.handoverStoreName, isDirectory: true))
-        }
-        return try FileLocalStore.applicationSupport(named: Self.handoverStoreName)
+        try FileLocalStore(directory: handoverDirectory())
     }
 
-    public func handoverFiles() -> HandoverFiles {
-        HandoverFiles(directory: (sharedDirectory ?? FileManager.default.temporaryDirectory).appendingPathComponent(Self.handoverFilesName, isDirectory: true))
+    public func handoverOutbox() throws -> HandoverOutbox {
+        try HandoverOutbox(directory: handoverDirectory().appendingPathComponent("outbox", isDirectory: true))
     }
 
-    private var sharedDirectory: URL? {
-        appGroup.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
+    private func handoverDirectory() throws -> URL {
+        let shared = appGroup.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
+        let base = try shared ?? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        return base.appendingPathComponent(Self.handoverStoreName, isDirectory: true)
     }
 }
 #endif

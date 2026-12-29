@@ -114,18 +114,18 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 照片做好了（第 1 步）。还差：iPhone 文件夹和 Google Drive（第 2 步）、Mac（第 3 步）。交给编码线程 | 2027-01-12 |
+| 1 | 没做 | 照片（第 1 步）、iPhone 文件夹和 Google Drive（第 2 步）写好了。还差：Mac（第 3 步）。交给编码线程 | 2027-01-12 |
 | 2 | 已做 | `test/integration/device-photos.test.ts`「手机给出的小图由 Himawari 单独看一次就丢：对话、运行记录、步骤页和临时文件里都没有图，只留编号和看到了什么」；`test/integration/device-photos.test.ts`「挑中的那张：看得到大图，原图一字节不差地交给电脑」；`clients/apple/Tests/HimawariCoreTests/PhotoActionTests.swift`「question」 | |
 | 3 | 已做 | `clients/apple/Tests/HimawariCoreTests/PhotoSearchTests.swift`「plan」；`clients/apple/Tests/HimawariCoreTests/PhotoSearchTests.swift`「languages」；`clients/apple/Tests/HimawariCoreTests/PhotoSearchTests.swift`「reopening」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testThePhotosPageSaysHowFarItReadAndForgetsItWhenTurnedOff」 | |
 | 4 | 已做 | `test/integration/device-photos.test.ts`「照片的时间和地点不再往服务器记：旧版 App 送来的被拒收，别的记录照收」；`packages/persistence-sqlite/test/drop-photo-perception-migration.contract.test.ts`「removes only the stored photo times and places, and leaves every other record alone」 | |
-| 5 | 没做 | 还差：iPhone 在第 2 步，Mac 在第 3 步。交给编码线程 | 2027-01-12 |
-| 6 | 没做 | 还差：第 2 步，要 Andy 在谷歌那边点一次。交给编码线程 | 2027-01-12 |
+| 5 | 没做 | iPhone 写好了（第 2 步）：`test/integration/device-files.test.ts`、`clients/apple/Tests/HimawariCoreTests/FolderFilesTests.swift`。还差：Mac 在第 3 步。交给编码线程 | 2027-01-12 |
+| 6 | 没做 | 代码写好了（第 2 步）。还差：要 Andy 在谷歌那边点一次，再真登录、真找一份文件。交给编码线程 | 2027-01-12 |
 | 7 | 没做 | 还差：第 3 步，等 PR 1901。交给编码线程 | 2027-01-12 |
 | 8 | 没做 | 还差：第 3 步。交给编码线程 | 2027-01-12 |
-| 9 | 没做 | 截屏按图里的字找，做好了（第 1 步）。还差：LINE 导出后分享，在第 2 步试。交给编码线程 | 2027-01-12 |
-| 10 | 没做 | 照片的四种说清了（第 1 步）。还差：文件和信息的，在第 2、3 步。交给编码线程 | 2027-01-12 |
-| 11 | 没做 | 照片里的字当外人写的（第 1 步）。还差：文件和信息的，在第 2、3 步。交给编码线程 | 2027-01-12 |
-| 12 | 没做 | 照片、家庭列好了（第 1 步）。还差：文件在第 2 步，“你的 Mac 上的”在第 3 步。交给编码线程 | 2027-01-12 |
+| 9 | 没做 | 截屏按图里的字找（第 1 步）、LINE 导出后整份分享过来（第 2 步）写好了：`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「anExportedChatGoesOutToTheLastByteUnderItsOwnName」。还差：真机上从 LINE 导出试一次。交给编码线程 | 2027-01-12 |
+| 10 | 没做 | 照片和文件的四种说清了（第 1、2 步）。还差：信息的，在第 3 步。交给编码线程 | 2027-01-12 |
+| 11 | 没做 | 照片和文件里的字当外人写的（第 1、2 步）。还差：信息的，在第 3 步。交给编码线程 | 2027-01-12 |
+| 12 | 没做 | 照片、家庭、文件列好了（第 1、2 步）。还差：“你的 Mac 上的”在第 3 步。交给编码线程 | 2027-01-12 |
 
 <a id="uses"></a>
 

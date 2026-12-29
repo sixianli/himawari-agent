@@ -1297,7 +1297,6 @@
     {
       "feature": "分享给 Himawari：排队、入口关闭、设备被移除、未登录",
       "scenes": [
-        "19-senses-6c-share-queued",
         "19-senses-6d-share-entry-off",
         "19-senses-6e-share-removed",
         "19-senses-6f-share-unpaired"

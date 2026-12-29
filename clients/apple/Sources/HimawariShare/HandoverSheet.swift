@@ -23,8 +23,8 @@ public final class HandoverSheetModel {
     let phrases: [String]
 
     @ObservationIgnored private let desk: HandoverDesk?
+    @ObservationIgnored private let prepared: Task<[HandoverAttachment], Error>?
     @ObservationIgnored private let now: () -> Date
-    @ObservationIgnored public var closeDelay: Duration = HandoverSheetPhase.closeDelay
     @ObservationIgnored public var onClose: () -> Void = {}
     @ObservationIgnored public var onOpen: (URL) -> Void = { _ in }
 
@@ -42,6 +42,7 @@ public final class HandoverSheetModel {
         self.limit = limit
         self.desk = desk
         self.phrases = desk?.phrases(for: contents) ?? []
+        self.prepared = contents.isEmpty || limit.map { count > $0 } ?? false ? nil : desk?.prepare(contents)
         self.now = now
         if desk == nil { phase = .unpaired }
         else if contents.isEmpty { phase = .unreadable }
@@ -55,6 +56,7 @@ public final class HandoverSheetModel {
         self.limit = limit
         self.desk = nil
         self.phrases = phrases
+        self.prepared = nil
         self.now = Date.init
         self.request = request
         self.phase = phase
@@ -81,22 +83,9 @@ public final class HandoverSheetModel {
         phase = .sending
         let handover = Handover(entry: entry, contents: contents, request: request, createdAt: now())
         Task {
-            let outcome = await desk.hand(handover)
-            if outcome == .delivered {
-                onClose()
-                return
-            }
-            phase = .finished(outcome)
-            if phase.closesItself {
-                try? await Task.sleep(for: closeDelay)
-                onClose()
-            }
+            let outcome = await desk.hand(handover, prepared: prepared)
+            if outcome == .handedOver { onClose() } else { phase = .finished(outcome) }
         }
-    }
-
-    public func cancel() {
-        if phase == .editing { desk?.discard(contents) }
-        onClose()
     }
 
     public func followUp() {
@@ -119,8 +108,7 @@ extension HandoverSheetPhase {
         case .unreadable: return L.text("outcome.unreadable")
         case let .finished(outcome):
             switch outcome {
-            case .delivered: return nil
-            case .queued: return L.text("outcome.queued")
+            case .handedOver: return nil
             case let .entryOff(entry): return L.text(entry == .share ? "outcome.off.share" : "outcome.off.safari")
             case .deviceRemoved: return L.text("outcome.removed")
             case let .failed(problem): return L.text("outcome.\(problem.rawValue)")
@@ -144,16 +132,8 @@ extension HandoverSheetPhase {
         }
     }
 
-    var closesItself: Bool {
-        switch self {
-        case .finished(.delivered), .finished(.queued): true
-        default: false
-        }
-    }
-
     var isDone: Bool {
-        if case .finished(.delivered) = self { return true }
-        return false
+        self == .finished(.handedOver)
     }
 }
 
@@ -205,7 +185,7 @@ public struct HandoverSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .cancel, action: model.cancel) {
+                    Button(role: .cancel, action: model.onClose) {
                         Label(L.text("compose.cancel"), systemImage: "xmark")
                     }
                     .accessibilityIdentifier("handover.cancel")
@@ -367,7 +347,7 @@ struct HandoverCard: View {
             return text
         case let .image(_, _, name):
             return name ?? L.text("sheet.image")
-        case let .file(_, name, _):
+        case let .file(_, name):
             return name
         }
     }
@@ -375,7 +355,7 @@ struct HandoverCard: View {
     private var subtitle: String? {
         switch content {
         case let .page(url, _, _), let .link(url, _): url
-        case let .file(_, _, bytes): ChatFileSize.text(bytes)
+        case let .file(data, _): ChatFileSize.text(data.count)
         case .text, .image: nil
         }
     }
@@ -384,7 +364,7 @@ struct HandoverCard: View {
         switch content {
         case .image: .photo
         case .text: .fileText
-        case let .file(_, name, _): FileType.icon(forName: name)
+        case let .file(_, name): FileType.icon(forName: name)
         default: .world
         }
     }

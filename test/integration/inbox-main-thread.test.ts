@@ -2483,7 +2483,12 @@ describe("outside events in the main conversation", () => {
     expect(text).not.toContain("只在真有新东西");
   });
 
-  const ownerSays = async (f: Awaited<ReturnType<typeof fixture>>, key: string, words: string) => {
+  const ownerSays = async (
+    f: Awaited<ReturnType<typeof fixture>>,
+    key: string,
+    words: string,
+    messageId?: string,
+  ) => {
     const main = await f.mainThread.ensure();
     const thread = await f.threads.read(OWNER_ID, AGENT_ID, main);
     await f.write(`owner-${key}`, words);
@@ -2499,6 +2504,7 @@ describe("outside events in the main conversation", () => {
       dataClassification: "private",
       resultRef: `owner-${key}` as never,
       runId: createRunId(`run:owner-${key}`),
+      ...(messageId ? { messageId: messageId as never } : {}),
     });
     const said = f.query<{ id: string }>(
       "SELECT id FROM thread_messages WHERE role = 'owner' AND content_ref = ?",
@@ -3222,12 +3228,18 @@ describe("outside events in the main conversation", () => {
     runId: string,
     recorded: readonly string[] = [],
     already: readonly string[] = [],
+    kept: readonly string[] = [],
   ) =>
     f.owed.run(
       owedCall(
         "review-done",
         "call-review-done",
-        { recorded, already, note: "用三种说法查过，没有漏的" },
+        {
+          recorded,
+          already,
+          kept: kept.map((item) => ({ item, why: "用户原话就是要办这件，还差这样本事" })),
+          note: "用三种说法查过，没有漏的",
+        },
         runId,
       ),
     );
@@ -3371,6 +3383,73 @@ describe("outside events in the main conversation", () => {
     expect(later.text).not.toContain("这几件已经了结");
   });
 
+  it("[I-261225-f0qx] what is held is checked once against the owner's own words, showing which were an option she wrote, and leaving one out does not count", async () => {
+    const f = await fixture();
+    const tap = await ownerSays(f, "tap", "从 App 导出 JSON 发我", "message:option:export");
+    const record = async (toolCallId: string, what: string, said: string) =>
+      (
+        (await f.owed.run(
+          owedCall("record", toolCallId, {
+            what,
+            missing: "读手机 App 内数据",
+            progress: "没有入口",
+            owner_messages: [said],
+          }),
+        )) as { value: { recorded: string } }
+      ).value.recorded;
+    const wrong = await record("call-tapped", "从你的 App 里导出 JSON", tap);
+    const typed = await ownerSays(f, "coffee", "帮我下单美式");
+    const right = await record("call-typed", "在手机 App 里下单", typed);
+    const woken = await reviewAt(f, "2026-11-25T09:30:00+09:00", "call-first");
+    expect(woken.text).toContain(
+      `- ${wrong}：你记的：“从你的 App 里导出 JSON”，差：“读手机 App 内数据”；原话：2026-11-25 用户点了你给的选项：“从 App 导出 JSON 发我”`,
+    );
+    expect(woken.text).toContain(`- ${right}：`);
+    expect(woken.text).toContain("原话：2026-11-25 用户：“帮我下单美式”");
+    await expect(settle(f, woken.runId, [], [wrong, right])).rejects.toThrow("OWED_NOT_CHECKED");
+    await expect(settle(f, woken.runId, [], [], [right])).rejects.toThrow("OWED_NOT_CHECKED");
+    await f.owed.run(
+      owedCall(
+        "update",
+        "call-wrong",
+        { item: wrong, status: "outdated", note: "用户说的是自己导出来发我" },
+        woken.runId,
+      ),
+    );
+    expect(await settle(f, woken.runId, [], [], [right])).toMatchObject({
+      value: { settled: true },
+    });
+    await f.finish(woken.runId, "核过了");
+    await woken.handled;
+    expect([statusOf(f, wrong), statusOf(f, right)]).toEqual(["outdated", "owed"]);
+    const next = await reviewAt(f, "2026-11-25T10:30:00+09:00", "call-second");
+    expect(next.text).not.toContain("原话：");
+    await settle(f, next.runId);
+    await f.finish(next.runId, "看过了");
+    await next.handled;
+  });
+
+  it("REVERSE: [I-261225-f0qx] a thing the owner put back themself is not checked away again", async () => {
+    const f = await fixture();
+    const { item } = await calendarOwed(f);
+    await f.owed.run(
+      owedCall("update", "call-away", { item, status: "outdated", note: "以为不用了" }),
+    );
+    await f.repository.owed().restore({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      id: item,
+      changeKey: "page:back",
+      now: f.clock.value,
+    } as never);
+    expect(statusOf(f, item)).toBe("owed");
+    const woken = await reviewAt(f, "2026-11-25T09:30:00+09:00", "call-first");
+    expect(woken.text).not.toContain("原话：");
+    expect(await settle(f, woken.runId)).toMatchObject({ value: { settled: true } });
+    await f.finish(woken.runId, "看过了");
+    await woken.handled;
+  });
+
   it("[I-261225-f0qx] nothing is written down as owed on memory alone: the closest things she can do right now, read live, have to be named", async () => {
     const f = await fixture();
     const said = await ownerSays(f, "calendar", "建一个日程，明天九点考试");
@@ -3442,10 +3521,17 @@ describe("outside events in the main conversation", () => {
     await expect(settle(f, "run:owner-said")).rejects.toThrow("OWED_NO_REVIEW_OPEN");
     const woken = await reviewAt(f, "2026-11-25T09:30:00+09:00", "call-first");
     await expect(settle(f, woken.runId, [item])).rejects.toThrow("OWED_NOT_RECORDED");
-    await expect(settle(f, woken.runId, ["o-0123456789"])).rejects.toThrow("OWED_NOT_RECORDED");
+    await expect(settle(f, woken.runId, ["o-0123456789"], [], [item])).rejects.toThrow(
+      "OWED_NOT_RECORDED",
+    );
     await expect(
       f.owed.run(
-        owedCall("review-done", "call-no-note", { recorded: [], already: [] }, woken.runId),
+        owedCall(
+          "review-done",
+          "call-no-note",
+          { recorded: [], already: [], kept: [] },
+          woken.runId,
+        ),
       ),
     ).rejects.toThrow("OWED_INPUT_INVALID");
     await f.finish(woken.runId, "都补好了");

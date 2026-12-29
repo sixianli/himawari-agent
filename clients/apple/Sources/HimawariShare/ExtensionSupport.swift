@@ -4,6 +4,7 @@ import HimawariDesign
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import UserNotifications
 
 public struct UIKitImageFitter: ImageFitting {
     public static let qualities: [CGFloat] = [0.85, 0.7, 0.55, 0.4]
@@ -35,7 +36,7 @@ public struct SharedItems: Sendable {
 }
 
 public enum SharedItemReader {
-    public static func read(_ items: [NSExtensionItem], keepingAtMost limit: Int?, files: HandoverFiles?) async -> SharedItems {
+    public static func read(_ items: [NSExtensionItem], keepingAtMost limit: Int?) async -> SharedItems {
         let providers = items.flatMap { $0.attachments ?? [] }
         let caption = items.compactMap { $0.attributedContentText?.string }.first { !$0.isEmpty }
         if let page = await firstPage(providers) { return SharedItems(contents: [page], count: 1) }
@@ -50,7 +51,7 @@ public enum SharedItemReader {
             for provider in kept {
                 if isPicture(provider), let image = await imageData(provider) {
                     contents.append(.image(data: image.data, mimeType: image.mimeType, name: provider.suggestedName))
-                } else if let files, let file = await file(provider, into: files) {
+                } else if let file = await file(provider) {
                     contents.append(file)
                 }
             }
@@ -101,18 +102,29 @@ public enum SharedItemReader {
             && !words.contains { provider.hasItemConformingToTypeIdentifier($0.identifier) }
     }
 
-    static func file(_ provider: NSItemProvider, into files: HandoverFiles) async -> HandoverContent? {
+    static func file(_ provider: NSItemProvider) async -> HandoverContent? {
         let type = provider.registeredContentTypes.first { $0.conforms(to: .data) && !$0.conforms(to: .url) } ?? .data
-        let kept: HandoverContent? = await withCheckedContinuation { continuation in
+        let loaded: HandoverContent? = await withCheckedContinuation { continuation in
             _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
-                continuation.resume(returning: url.flatMap { try? files.keep(copyOf: $0) })
+                continuation.resume(returning: url.flatMap { try? HandoverContent.file(at: $0) })
             }
         }
-        if let kept { return kept }
+        if let loaded { return loaded }
         guard let url = await load(URL.self, from: provider, type: .fileURL), url.isFileURL else { return nil }
+        return copy(of: url)
+    }
+
+    private static func copy(of url: URL) -> HandoverContent? {
         let opened = url.startAccessingSecurityScopedResource()
         defer { if opened { url.stopAccessingSecurityScopedResource() } }
-        return try? files.keep(copyOf: url)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let own = folder.appendingPathComponent(url.lastPathComponent)
+        guard
+            (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
+            (try? FileManager.default.copyItem(at: url, to: own)) != nil
+        else { return nil }
+        return try? HandoverContent.file(at: own)
     }
 
     static func imageData(_ provider: NSItemProvider) async -> (data: Data, mimeType: String)? {
@@ -133,6 +145,58 @@ public enum HandoverImageTypes {
     public static let accepted: Set<String> = ["image/png", "image/jpeg", "image/webp", "image/gif"]
 }
 
+enum HandoverNotice {
+    static func tell(_ shareId: String, _ outcome: HandoverOutcome) async {
+        guard let reason = HandoverSheetPhase.finished(outcome).line else { return }
+        let content = UNMutableNotificationContent()
+        content.title = L.text("notice.title")
+        content.body = reason
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "handover-\(shareId)", content: content, trigger: nil))
+    }
+}
+
+@MainActor
+public enum HandoverDelivery {
+    private static let uploads = HandoverUploads(appGroup: SharedVault(bundle: .main).appGroup, runsInAnExtension: HandoverLanguage.runsInAnExtension)
+    private static var resuming: Task<Void, Never>?
+
+    static func post(_ vault: SharedVault, _ http: DeviceHTTPClient) -> HandoverPost? {
+        guard let outbox = try? vault.handoverOutbox() else { return nil }
+        let outlivesThisProcess = vault.sharesStorageWithApp || !HandoverLanguage.runsInAnExtension
+        let post = HandoverPost(outbox: outbox, http: http, transport: outlivesThisProcess ? uploads : nil, refused: HandoverNotice.tell)
+        uploads.tell(post.answered)
+        return post
+    }
+
+    private static func post() -> HandoverPost? {
+        let vault = SharedVault(bundle: .main)
+        let http = DeviceHTTPClient()
+        http.use(vault.activeCredentials())
+        return post(vault, http)
+    }
+
+    public static func resume() {
+        guard resuming == nil else { return }
+        resuming = Task {
+            defer { resuming = nil }
+            guard let post = post() else { return }
+            let waiting = post.outbox.pending()
+            guard !waiting.isEmpty else { return }
+            let underway = await uploads.underway(waiting)
+            let stillWaiting = Set(post.outbox.pending().map(\.name))
+            for part in waiting where !underway.contains(part.name) && stillWaiting.contains(part.name) {
+                try? await post.start(part)
+            }
+        }
+    }
+
+    public static func woken(for identifier: String, finished: @escaping @MainActor @Sendable () -> Void) -> Bool {
+        guard HandoverUploads.owns(identifier), post() != nil else { return false }
+        uploads.woken(for: identifier, finished: finished)
+        return true
+    }
+}
+
 @MainActor
 public enum HandoverExtension {
     public static func desk(bundle: Bundle = .main) -> HandoverDesk? {
@@ -140,7 +204,7 @@ public enum HandoverExtension {
         guard let credentials = vault.activeCredentials(), let store = try? vault.handoverStore() else { return nil }
         let http = DeviceHTTPClient()
         http.use(credentials)
-        return HandoverDesk(store: store, courier: HandoverCourier(api: DeviceAPI(http: http), images: UIKitImageFitter(), files: vault.handoverFiles()), queuesOffline: vault.sharesStorageWithApp)
+        return HandoverDelivery.post(vault, http).map { HandoverDesk(store: store, api: DeviceAPI(http: http), post: $0, images: UIKitImageFitter()) }
     }
 
     public static func open(_ url: URL, from responder: UIResponder) {
@@ -169,8 +233,8 @@ open class HandoverHostController: UIViewController {
     private func load() async {
         nonisolated(unsafe) let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
         let desk = HandoverExtension.desk()
-        let limit = await desk?.limits()?.perMessage
-        let shared = await SharedItemReader.read(items, keepingAtMost: limit, files: desk == nil ? nil : SharedVault(bundle: .main).handoverFiles())
+        let limit = await Self.limit(desk)
+        let shared = await SharedItemReader.read(items, keepingAtMost: limit)
         let model = HandoverSheetModel(entry: entry, contents: shared.contents, count: shared.count, limit: limit, desk: desk)
         model.onClose = { [weak self] in self?.finish() }
         model.onOpen = { [weak self] url in
@@ -190,6 +254,12 @@ open class HandoverHostController: UIViewController {
             host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         host.didMove(toParent: self)
+    }
+
+    private static func limit(_ desk: HandoverDesk?) async -> Int? {
+        guard let known = desk?.knownLimits else { return await desk?.askLimits()?.perMessage }
+        Task { await desk?.askLimits() }
+        return known.perMessage
     }
 
     private func finish() {

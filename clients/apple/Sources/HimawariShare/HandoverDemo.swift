@@ -11,7 +11,6 @@ public enum HandoverDemo {
     public enum Sheet: Sendable {
         case typing
         case tooMany
-        case queued
         case entryOff
         case removed
         case unpaired
@@ -50,14 +49,13 @@ public enum HandoverDemo {
         let model: HandoverSheetModel = switch kind {
         case .typing: HandoverSheetModel(demo: .share, contents: one, request: "", phase: .editing)
         case .tooMany: HandoverSheetModel(demo: .share, contents: [screenshot(0), screenshot(1)], count: 3, limit: 2, request: "", phase: .editing)
-        case .queued: HandoverSheetModel(demo: .share, contents: one, request: "", phase: .finished(.queued))
         case .entryOff: HandoverSheetModel(demo: .share, contents: one, request: "", phase: .finished(.entryOff(.share)))
         case .removed: HandoverSheetModel(demo: .share, contents: one, request: "", phase: .finished(.deviceRemoved))
         case .unpaired: HandoverSheetModel(demo: .share, contents: one, request: "", phase: .unpaired)
         case .appLanguage: languageModel(one)
         case .saidBefore: phraseModel("https://x.com/lena_sleep/status/1")
         case .firstTimeOnASite: phraseModel("https://example.com/notes")
-        case .exportedChat: HandoverSheetModel(demo: .share, contents: [.file(id: "demo", name: "[LINE] 和小林的聊天.txt", bytes: 482_304)], request: "", phase: .editing)
+        case .exportedChat: HandoverSheetModel(demo: .share, contents: [.file(Data(count: 482_304), name: "[LINE] 和小林的聊天.txt")], request: "", phase: .editing)
         }
         return HandoverDemoBackdrop(model: model)
     }

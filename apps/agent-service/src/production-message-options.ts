@@ -295,6 +295,8 @@ export class ProductionMessageOptions {
     const threadId = invocation.context?.threadId;
     if (!threadId) throw new OfferOptionsInputError("OFFER_OPTIONS_NOT_AVAILABLE");
     const items = listed.map((entry, index) => this.#item(entry, index));
+    if (new Set(items.map(({ label }) => label)).size < items.length)
+      throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
     const decline = this.#decline(args["decline"], items);
     const proposal = parseProposal(args["proposal"]);
     const setId = `set:${digest([invocation.runId, invocation.toolCallId], 24)}`;

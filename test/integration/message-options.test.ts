@@ -749,6 +749,14 @@ describe("options under her messages", () => {
     expect(offered.options.map(({ label }) => label)).toEqual([...labels.slice(0, 3), "不用了"]);
   });
 
+  it("[ADR-0421] refuses two options whose buttons would read the same", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("这两张图给个标题");
+    await expect(
+      f.offer(run, [{ label: "采用标题" }, { label: "采用标题" }]),
+    ).rejects.toBeInstanceOf(OfferOptionsInputError);
+  });
+
   it("[ADR-0421] shows the model's own way to decline once, last, and still counts a tap on it as a rejection", async () => {
     const f = await fixture();
     const run = await f.ownerSays("这两张图给个标题");
