@@ -366,6 +366,7 @@
 "voice.note.betterComing" = "より自然な声を準備中";
 "voice.note.phone" = "iPhone の声で話しています";
 "voice.note.phoneNoTime" = "利用枠を使い切ったため iPhone の声です";
+"voice.note.deaf" = "マイクの音が届いていません。切ってかけ直してください";
 "voice.status.opening" = "マイクを準備しています";
 "voice.status.connecting" = "接続中、先に話せます";
 "voice.status.listening" = "聞いています";

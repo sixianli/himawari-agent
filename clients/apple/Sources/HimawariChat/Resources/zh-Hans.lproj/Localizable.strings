@@ -366,6 +366,7 @@
 "voice.note.betterComing" = "更自然的声音在准备";
 "voice.note.phone" = "先用手机的声音";
 "voice.note.phoneNoTime" = "额度用完，先用手机的声音";
+"voice.note.deaf" = "没收到麦克风的声音，挂断再打一次";
 "voice.status.opening" = "正在打开麦克风";
 "voice.status.connecting" = "正在接通，可以先说";
 "voice.status.listening" = "在听";

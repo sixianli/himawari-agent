@@ -262,6 +262,33 @@ private struct Rig {
         #expect(channel.frames.allSatisfy { if case .played = $0 { false } else { true } })
     }
 
+    @Test func whatTheServerHeardForThePhoneIsShownOnceEvenIfThePhoneWritesItDownLater() async throws {
+        let rig = Rig()
+        let channel = try await rig.exchange.channel(0)
+        channel.tell(#"{"type":"heard","from":100,"to":1100,"text":"听得见吗","final":true}"#)
+        let shown = VoiceHeard(fromMs: 100, toMs: 1100, text: "听得见吗", isFinal: true)
+        try await until { await rig.updates.all.contains(.heard(shown)) }
+        let late = VoiceHeard(fromMs: 150, toMs: 1000, text: "听得见嘛", isFinal: true)
+        let next = VoiceHeard(fromMs: 2000, toMs: 2600, text: "你好", isFinal: true)
+        await rig.line.take(.heard(late))
+        await rig.line.take(.heard(next))
+        try await until { await rig.updates.all.contains(.heard(next)) }
+        #expect(await !rig.updates.all.contains(.heard(late)))
+        try await until { channel.frames.contains(.heard(late)) }
+    }
+
+    @Test func thePhoneTellsTheServerHowItsMicrophoneAndDictationAreDoingAndSaysItAgainAfterALostConnection() async throws {
+        let rig = Rig()
+        let condition = VoiceGearCondition(microphone: "direct-48000-1-heard-1", words: "ready")
+        let first = try await rig.exchange.channel(0)
+        await rig.line.take(.condition(condition))
+        try await until { first.frames.contains(.condition(condition)) }
+        #expect(try VoiceCallFrame.condition(condition).encoded() == #"{"microphone":"direct-48000-1-heard-1","type":"condition","words":"ready"}"#)
+        first.drop()
+        let second = try await rig.exchange.channel(1)
+        try await until { second.frames.contains(.condition(condition)) }
+    }
+
     @Test func theServerSaysWhichVoiceIsInUseAndWhy() {
         let read = { (json: String) in VoiceCallNews.decode(Data(json.utf8)) }
         #expect(read(#"{"type":"state","state":"live","voice":"phone","why":null}"#) == .state(live: true, voice: .phone(why: nil)))

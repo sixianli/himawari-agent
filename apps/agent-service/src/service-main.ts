@@ -5420,8 +5420,25 @@ export async function startTenantRuntime(
           ...siteField(error),
         }),
       );
-      if (authorityLost) throw authorityLossError;
-      await http.listen();
+      const serving = health;
+      await http.listen(() => {
+        if (authorityLost) throw authorityLossError;
+        serving.setLive(true);
+        for (const name of [
+          ...REQUIRED_HEALTH_DEPENDENCIES,
+          "identity-trust",
+          "run-dispatch",
+          "memory-consumer",
+        ])
+          serving.observe({
+            name,
+            required: true,
+            status: "healthy",
+            reasonCode: null,
+          });
+        serving.setAuthorityActive(true);
+        lifecycle.ready();
+      });
       const listenSocketPath =
         input.listen?.kind === "unix" ? input.listen.path : configuration.http?.listenSocketPath;
       if (listenSocketPath !== undefined) {
@@ -5432,22 +5449,9 @@ export async function startTenantRuntime(
           throw new Error("HTTP_LISTENER_ADDRESS_UNAVAILABLE");
         boundListenPort = listenAddress.port;
       }
-      health.setLive(true);
-      for (const name of [
-        ...REQUIRED_HEALTH_DEPENDENCIES,
-        "identity-trust",
-        "run-dispatch",
-        "memory-consumer",
-      ])
-        health.observe({
-          name,
-          required: true,
-          status: "healthy",
-          reasonCode: null,
-        });
-      health.setAuthorityActive(true);
+    } else {
+      lifecycle.ready();
     }
-    lifecycle.ready();
     writeServiceDiagnostic(output, {
       component: "agent-service",
       event: "service.ready",

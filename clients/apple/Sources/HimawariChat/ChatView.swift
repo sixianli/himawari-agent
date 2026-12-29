@@ -17,7 +17,6 @@ public struct ChatView: View {
     private let draft: ComposerDraft
     @State private var transcriptState = TranscriptState()
     @FocusState private var inputFocused: Bool
-    @PuckSide(DesignTokens.Chat.puckRestSize, upTo: DesignTokens.Chat.puckRestLargestSize) private var puckSide: CGFloat
     @Environment(\.chatVoice) private var voice
     @Environment(\.chatCall) private var call
     @Environment(\.chatStartsDictating) private var startsDictating
@@ -286,7 +285,7 @@ public struct ChatView: View {
                     .accessibilityIdentifier("chat.empty.note")
             }
             #if os(iOS)
-            if !insidePage { headerFade }
+            if !insidePage { HeaderFade(state: transcriptState) }
             #endif
             livePage
             if showsBottomBar {
@@ -314,19 +313,6 @@ public struct ChatView: View {
         .simultaneousGesture(TapGesture().onEnded { transcriptState.selecting = nil }, including: transcriptState.selecting == nil ? .subviews : .all)
         #endif
     }
-
-    #if os(iOS)
-    private var headerFade: some View {
-        GeometryReader { proxy in
-            let inset = proxy.safeAreaInsets.top
-            let height = inset + DesignTokens.Chat.puckTop + puckSide / 2
-            EdgeFade(.top, height: height, solid: 0)
-                .offset(y: -inset)
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-    #endif
 
     private var showsBrowser: Bool { live != nil || phone != nil }
     private var showsBottomBar: Bool { live?.typing != true && phone == nil }

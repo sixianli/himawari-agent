@@ -366,6 +366,7 @@
 "voice.note.betterComing" = "A more natural voice is on its way";
 "voice.note.phone" = "Using the iPhone voice";
 "voice.note.phoneNoTime" = "Voice time used up, using the iPhone voice";
+"voice.note.deaf" = "No sound from the microphone. Hang up and call again";
 "voice.status.opening" = "Opening the microphone";
 "voice.status.connecting" = "Connecting, go ahead and talk";
 "voice.status.listening" = "Listening";

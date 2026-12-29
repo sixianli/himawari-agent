@@ -26,7 +26,8 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
         let (news, tell) = AsyncStream.makeStream(of: VoiceGearNews.self)
         self.captured = captured
         self.news = news
-        let transcript = VoiceCallTranscript { capture.yield($0) }
+        let condition = ConditionReport { capture.yield(.condition($0)) }
+        let transcript = VoiceCallTranscript(tell: { capture.yield($0) }, condition: { words in condition.change { $0.words = VoiceGearCondition.plain(words) } })
         let packer = VoiceMicrophonePacker()
         self.transcript = transcript
         sound = VoiceCallSound(
@@ -35,7 +36,8 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
                 if !packed.isEmpty { capture.yield(.sound(packed)) }
                 transcript.take(samples, rate: rate)
             },
-            tell: { tell.yield($0) }
+            tell: { tell.yield($0) },
+            condition: { microphone in condition.change { $0.microphone = VoiceGearCondition.plain(microphone) } }
         )
     }
 
@@ -65,6 +67,24 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
     }
 
     public func finishWords() async { await transcript.finish() }
+}
+
+private final class ConditionReport: @unchecked Sendable {
+    private let lock = NSLock()
+    private let tell: @Sendable (VoiceGearCondition) -> Void
+    private var now = VoiceGearCondition()
+
+    init(tell: @escaping @Sendable (VoiceGearCondition) -> Void) {
+        self.tell = tell
+    }
+
+    func change(_ edit: (inout VoiceGearCondition) -> Void) {
+        lock.withLock {
+            let before = now
+            edit(&now)
+            if now != before { tell(now) }
+        }
+    }
 }
 
 private final class VoiceMicrophonePacker: @unchecked Sendable {
