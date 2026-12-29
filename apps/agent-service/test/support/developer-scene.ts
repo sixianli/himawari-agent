@@ -532,6 +532,7 @@ export async function developerWorld(now: string) {
       readonly asksModel?: boolean;
       readonly passed?: boolean;
       readonly stillStandsAt?: string;
+      readonly voided?: "quota";
       readonly suite: string;
       readonly title: string | null;
       readonly at: string;
@@ -551,6 +552,7 @@ export async function developerWorld(now: string) {
         inputsSha256: null,
         asksModel: seed.asksModel ?? false,
         stillStandsAt: seed.stillStandsAt ?? null,
+        voided: seed.voided ?? null,
         passed: seed.passed ?? seed.questions.every((entry) => entry.ok),
         questions: seed.questions.map((entry) => ({
           id: entry.id,
