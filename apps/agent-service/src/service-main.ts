@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import type {
   ApprovalRequest,
   ModelInvocationAdmissionResolver,
@@ -1004,7 +1005,9 @@ export async function startTenantRuntime(
     resolveAuthorityLoss?.();
   };
   const runtimeTimers = new Set<NodeJS.Timeout>();
-  const speed = new ServiceSpeedBook();
+  const mainThreadDelay = monitorEventLoopDelay();
+  mainThreadDelay.enable();
+  const speed = new ServiceSpeedBook(undefined, mainThreadDelay);
   const speedTimer = setInterval(
     () =>
       writeServiceDiagnostic(output, {
