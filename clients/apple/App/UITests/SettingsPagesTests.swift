@@ -420,6 +420,93 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(merge.exists, "Merge can be tapped again after it was tapped")
     }
 
+    func testAProjectOpensAsAConversationWithOneLineAboutHowFarItIsAndThePlanBehindIt() throws {
+        let app = DemoApp.launch("next-19-project-talk")
+        let strip = app.buttons["project.strip"]
+        XCTAssertTrue(strip.waitForExistence(timeout: 10), "a project's conversation does not say how far it is")
+        XCTAssertTrue(strip.label.contains("1 件等你") && strip.label.contains("过了 2/5 条"), "the line says \(strip.label)")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "在主对话说的")).count, 1, "only what was said in the main chat may be marked so")
+        let moved = app.buttons.matching(identifier: "chat.moved.to.main")
+        XCTAssertTrue(moved.firstMatch.waitForExistence(timeout: 10), "words that belong elsewhere do not say where they went")
+        XCTAssertEqual(moved.count, 1, "only the words that left may say so")
+        XCTAssertFalse(app.staticTexts["转给主对话了。"].exists, "a line about words that left is also shown as an answer")
+        XCTAssertTrue(app.buttons["换个时区"].exists, "what was decided for the Owner cannot be changed from the line that says so")
+        XCTAssertFalse(app.buttons["不用了"].exists, "news that asks nothing offers a way to decline")
+        let swapBack = app.buttons.matching(identifier: "project.swapBack")
+        XCTAssertTrue(swapBack.firstMatch.waitForExistence(timeout: 10), "words that replaced earlier ones cannot be changed back")
+        XCTAssertEqual(swapBack.count, 1, "an answer that replaced nothing offers to change it back")
+        swapBack.firstMatch.tap()
+        XCTAssertTrue(swapBack.firstMatch.waitForNonExistence(timeout: 5), "changing back can be tapped twice")
+        strip.tap()
+        XCTAssertTrue(app.staticTexts["几个人一起用"].waitForExistence(timeout: 10), "the plan does not list its stages")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(strip.waitForExistence(timeout: 5), "going back from the plan does not return to the conversation")
+        let mention = app.links.matching(NSPredicate(format: "label CONTAINS %@", "拖动卡片"))
+        XCTAssertEqual(mention.count, 1, "a job named in an answer cannot be opened from there, or words that name no job can")
+        mention.firstMatch.tap()
+        XCTAssertTrue(app.buttons["project.line.strip"].waitForExistence(timeout: 10), "a job named in an answer does not open")
+        app.terminate()
+
+        let planning = DemoApp.launch("next-19-project-talk-planning")
+        let calm = planning.buttons["project.strip"]
+        XCTAssertTrue(calm.waitForExistence(timeout: 10), "a project without a plan yet has no line")
+        XCTAssertTrue(calm.label.contains("正在定计划"), "a project without a plan says \(calm.label)")
+        XCTAssertFalse(calm.label.contains("等你"), "a project that needs nothing says it waits for the Owner")
+        XCTAssertFalse(planning.staticTexts["在主对话说的"].exists, "words said here are marked as said in the main chat")
+    }
+
+    func testOneJobOpensAsAConversationWithWhoeverDoesItAndKeepsTheDetailsBehindOneLine() throws {
+        let app = DemoApp.launch("next-19-project-line-talk")
+        let strip = app.buttons["project.line.strip"]
+        XCTAssertTrue(strip.waitForExistence(timeout: 10), "one job's conversation does not say where it is")
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "在做：记住位置"), evaluatedWith: strip)
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR placeholderValue CONTAINS %@", "和做这件的说", "和做这件的说")).firstMatch.exists, "a job under way does not say who answers")
+        XCTAssertFalse(app.staticTexts["chat.empty.note"].exists, "a conversation with words still shows the empty note")
+        strip.tap()
+        let exchange = app.buttons["project.exchange.row"]
+        XCTAssertTrue(exchange.waitForExistence(timeout: 10), "the details do not say what the jobs agreed on")
+        XCTAssertTrue(app.staticTexts["停住过，换了一个接着做"].exists, "the details do not say that another one took over")
+        exchange.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "小数可以")).firstMatch.waitForExistence(timeout: 5), "the original words cannot be read")
+        app.terminate()
+
+        let done = DemoApp.launch("next-19-project-line-talk-done")
+        XCTAssertTrue(done.staticTexts["chat.empty.note"].waitForExistence(timeout: 10), "an empty conversation does not say what it is for")
+        XCTAssertTrue(done.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR placeholderValue CONTAINS %@", "和统筹说", "和统筹说")).firstMatch.exists, "a finished job does not say that the coordinator answers")
+        done.buttons["project.line.strip"].tap()
+        XCTAssertTrue(done.descendants(matching: .any)["project.line.page"].waitForExistence(timeout: 10), "the details do not open")
+        XCTAssertFalse(done.buttons["project.exchange.row"].exists, "a job that talked with nobody shows an exchange")
+    }
+
+    func testThePlanPutsWhatWaitsForTheOwnerFirstAndAnEmptyPlanOffersNothingToOpenOrStop() throws {
+        let app = DemoApp.launch("next-19-project-plan")
+        let asking = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "邀请同事", "等你定")).firstMatch
+        XCTAssertTrue(asking.waitForExistence(timeout: 10), "the job that waits for the Owner is not on the plan")
+        let open = app.buttons["project.open"]
+        XCTAssertTrue(open.exists && asking.frame.maxY < open.frame.minY, "what waits for the Owner is not first")
+        let checklist = app.buttons["project.checklist"]
+        for _ in 0..<4 where !checklist.isHittable { app.swipeUp() }
+        checklist.tap()
+        XCTAssertTrue(app.staticTexts["建一个任务，刷新以后还在"].waitForExistence(timeout: 10), "the full checklist does not open")
+        app.navigationBars.buttons.firstMatch.tap()
+        let files = app.buttons["project.files.open"]
+        for _ in 0..<4 where !files.isHittable { app.swipeUp() }
+        files.tap()
+        XCTAssertTrue(app.staticTexts["你给的"].waitForExistence(timeout: 10), "what the Owner gave is not listed")
+        XCTAssertTrue(app.staticTexts["做出来的"].exists, "what was made is not listed")
+        app.buttons.matching(identifier: "project.file").matching(NSPredicate(format: "label CONTAINS %@", "怎么邀请同事")).firstMatch.tap()
+        XCTAssertTrue(app.texts(containing: "把链接发给同事").firstMatch.waitForExistence(timeout: 15), "a finished file does not open")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-19-project-plan-empty")
+        XCTAssertTrue(empty.staticTexts["花费"].waitForExistence(timeout: 10), "the plan of a new project does not open")
+        XCTAssertFalse(empty.buttons["project.open"].exists, "a project with nothing made offers to open it")
+        XCTAssertFalse(empty.buttons["project.stopAll"].exists, "a project with nothing running offers to stop it")
+        XCTAssertFalse(empty.buttons["project.files.open"].exists, "a project without files offers them")
+        XCTAssertFalse(empty.buttons["project.checklist"].exists, "a project without a checklist offers one")
+    }
+
     func testTappingAChangedLineAsksWhatItShouldBecomeAndSendsOnlyOnceThereAreWords() throws {
         let app = DemoApp.launch("next-19-project-changes")
         let line = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "save(entries);")).firstMatch
@@ -543,8 +630,9 @@ final class SettingsPagesTests: XCTestCase {
         for (name, address) in [("从", "someone@example.net"), ("寄到", "himawari@example.com")] {
             let line = app.staticTexts.matching(NSPredicate(format: "label == %@ AND value == %@", name, address)).firstMatch
             XCTAssertTrue(line.waitForExistence(timeout: 10), "VoiceOver reads \(address) without saying it is \(name)")
+            let itself = NSPredicate(format: "label == %@", address)
+            XCTAssertEqual(app.staticTexts.matching(itself).count, line.staticTexts.matching(itself).count, "\(address) is read out a second time, outside its row")
         }
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label == %@", "someone@example.net")).firstMatch.exists, "the address is read out a second time on its own")
     }
 
     func testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine() throws {
@@ -668,7 +756,7 @@ final class SettingsPagesTests: XCTestCase {
             XCTAssertTrue(page.staticTexts[heading].firstMatch.waitForExistence(timeout: 5), "no group says \(heading)")
         }
         XCTAssertFalse(app.buttons["撤销"].exists, "a list row still carries a take-back button that is easy to hit by accident")
-        let hold = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "发出前等几秒")).firstMatch
+        let hold = app.buttons["allowances-hold"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(hold, in: app), "the wait before sending is not on this page")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "10 秒", "10 秒")).firstMatch.exists, "the wait does not show the current 10 seconds")
         app.swipeDown()

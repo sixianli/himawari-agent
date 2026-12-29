@@ -144,7 +144,7 @@ export const developerScreenRouteSchema = object({
 export const developerRowSchema = object({
   title: text,
   titleTone: tone,
-  detail: optionalText,
+  detail: nullable(codePointString(MAX_TEXT, { allowLineBreaks: true })),
   detailTone: tone,
   value: optionalText,
   valueTone: tone,

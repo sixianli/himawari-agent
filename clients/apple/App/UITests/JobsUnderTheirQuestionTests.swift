@@ -103,7 +103,7 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
         let app = DemoApp.launch("next-23-jobs-several")
         let button = app.buttons["chat.tasks"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 10), "the chat has no tasks button")
-        XCTAssertTrue(button.frame.width >= 44 && button.frame.height >= 44, "the tasks button is smaller than a fingertip: \(button.frame)")
+        XCTAssertTrue(DemoApp.isFingerSized(button.frame.width) && DemoApp.isFingerSized(button.frame.height), "the tasks button is smaller than a fingertip: \(button.frame)")
         XCTAssertEqual(button.label, SourceText.zh(module, "tasks.door"), "the strip already says what waits, and the button says it again")
         let puck = app.buttons[SourceText.zh(module, "chat.herPage")].firstMatch
         XCTAssertFalse(button.frame.intersects(puck.frame), "the tasks button covers Himawari")

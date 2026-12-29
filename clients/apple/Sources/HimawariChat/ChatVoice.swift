@@ -18,6 +18,9 @@ extension EnvironmentValues {
     @Entry public var chatVoice: (any ChatVoiceInput)? = nil
     @Entry public var chatCall: VoiceConversation? = nil
     @Entry public var chatStartsDictating = false
+    @Entry public var chatInsidePage = false
+    @Entry public var chatPlaceholder: String? = nil
+    @Entry public var chatEmptyNote: String? = nil
     @Entry public var chatOpensAttachSheet = false
     @Entry public var chatReadsPhotoLibrary = true
     @Entry public var chatStartsWithAttachments: [ChatAttachment] = []
@@ -42,6 +45,7 @@ extension EnvironmentValues {
     @Entry public var chatStopBackground: (@MainActor @Sendable (_ threadId: String, _ matter: String?) async throws -> Void)? = nil
     @Entry public var chatOpensMemoryBatch: (@MainActor (_ batchIds: [String]) -> Void)? = nil
     @Entry public var chatOpensLetters: (@MainActor (_ letters: [MessageLetter]) -> Void)? = nil
+    @Entry public var chatOpensMain: (@MainActor () -> Void)? = nil
     @Entry public var chatOpensModels: (@MainActor () -> Void)? = nil
     @Entry public var chatOpensSoul: (@MainActor @Sendable () -> Void)? = nil
     @Entry public var chatUndoesSoul: (@MainActor @Sendable (_ notice: SoulNotice) async throws -> Void)? = nil

@@ -682,7 +682,7 @@ enum M {
         case "preference": text("喜好", ja: "好み", en: "Preferences")
         case "relationship": text("人", ja: "人", en: "People")
         case "goal": text("目标", ja: "目標", en: "Goals")
-        case "project": text("工作", ja: "仕事", en: "Work")
+        case "project", "project-line": text("工作", ja: "仕事", en: "Work")
         case "rule": text("规矩", ja: "決まりごと", en: "House rules")
         case "health": text("身体", ja: "からだ", en: "Health")
         case "finance": text("钱", ja: "お金", en: "Money")

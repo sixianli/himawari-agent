@@ -50,6 +50,12 @@
 ----
 现在没有新事。把你对用户的整体了解过一遍：接下来几天有什么要发生、有什么截止、有什么用户说过还没下文、有什么你能替他做的。
 
+== owed.review.unsettled.none ==
+用途：回顾结束前核对时，这一轮一个工具都没做成时填的说法
+位置：last-user-message　输出：free-text
+----
+一步也没有
+
 == reviews.board.header ==
 用途：主对话最后一条消息里列出她排着的回顾的开头
 位置：last-user-message　输出：free-text

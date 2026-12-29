@@ -33,7 +33,6 @@ import {
   OWED_REVIEW_MISSED,
   OWED_REVIEW_OTHERS,
   OWED_REVIEW_UNSETTLED,
-  OWED_REVIEW_UNSETTLED_NONE,
   OWED_STATE_AGREED,
   OWED_STATE_ASKED,
   OWED_STATE_DOING,
@@ -51,7 +50,7 @@ import { messageText } from "./owner-quotes.js";
 import type { PresentAbility, ProductionAbilities } from "./production-abilities.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 import type { InboxRunEvent, InboxRunRegistry } from "./production-inbox-delivery.js";
-import { REVIEW_EVENT_KIND } from "./production-reviews.js";
+import { REVIEW_EVENT_KIND, stepsDone } from "./production-reviews.js";
 import { localTime } from "./production-subthreads.js";
 
 export const OWED_EVENT_KIND = "owed";
@@ -636,17 +635,7 @@ export class ProductionOwed {
       this.#fail(error);
       return undefined;
     }
-    const done = new Map<string, number>();
-    for (const { name, outcome } of input.steps)
-      if (outcome === "succeeded") done.set(name, (done.get(name) ?? 0) + 1);
-    return {
-      goOn: renderPrompt(OWED_REVIEW_UNSETTLED, {
-        done:
-          done.size === 0
-            ? OWED_REVIEW_UNSETTLED_NONE.text
-            : [...done].map(([name, times]) => `${name} ${times} 次`).join("、"),
-      }),
-    };
+    return { goOn: renderPrompt(OWED_REVIEW_UNSETTLED, { done: stepsDone(input.steps) }) };
   }
 
   async #record(invocation: RuntimeToolInvocation): Promise<{ readonly value: unknown }> {

@@ -350,6 +350,9 @@
 "chat.file.changes.close" = "关闭";
 "chat.from.app" = "来自 %@";
 "chat.sent.to.app" = "发回了 %@";
+"chat.said.in.main" = "在主对话说的";
+"chat.said.in.project" = "在“%@”里说的";
+"chat.moved.to.main" = "转给主对话了";
 "chat.fileNote.changed.one" = "顺手改了 %@";
 "chat.fileNote.created.one" = "顺手新建了 %@";
 "chat.fileNote.changed.many" = "顺手改了 %d 个文件";

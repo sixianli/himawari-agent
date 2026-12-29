@@ -115,6 +115,7 @@ public final class ChatStore {
     @ObservationIgnored private let files: ChatFileShelf?
     @ObservationIgnored public let drafts: DraftKeeper
     @ObservationIgnored private var wantedThreadId: String?
+    @ObservationIgnored private var openedOver: (threadId: String, resting: String?)?
     @ObservationIgnored private var streamConnections: Int?
     @ObservationIgnored private var notice: OfflineNotice?
     @ObservationIgnored private var networkWatch: NetworkChangeWatch?
@@ -252,6 +253,17 @@ public final class ChatStore {
     public func unwatch() {
         wantedThreadId = nil
         closeWatchedStream()
+    }
+
+    func watchOver(_ threadId: String) {
+        openedOver = (threadId, openedOver == nil ? wantedThreadId : openedOver?.resting)
+        watch(threadId)
+    }
+
+    func leaveOver(_ threadId: String) {
+        guard let openedOver, openedOver.threadId == threadId else { return }
+        self.openedOver = nil
+        if let resting = openedOver.resting { watch(resting) } else { unwatch() }
     }
 
     private func closeWatchedStream() {

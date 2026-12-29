@@ -350,6 +350,9 @@
 "chat.file.changes.close" = "Close";
 "chat.from.app" = "From %@";
 "chat.sent.to.app" = "Sent to %@";
+"chat.said.in.main" = "Said in the Main Chat";
+"chat.said.in.project" = "Said in “%@”";
+"chat.moved.to.main" = "Moved to the Main Chat";
 "chat.fileNote.changed.one" = "Also changed %@";
 "chat.fileNote.created.one" = "Also created %@";
 "chat.fileNote.changed.many" = "Also changed %d files";
