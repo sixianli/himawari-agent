@@ -11,6 +11,7 @@ import {
   isEarlierAuthority,
   latestRunStop,
   type MemoryPort,
+  type MessageEffortPort,
   type ModelEgress,
   type ModelInvocationAdmissionDescriptor,
   type ModelInvocationAdmissionResolver,
@@ -240,6 +241,7 @@ export interface ProductionRunCompositionOptions {
   readonly protector: PayloadProtectorPort;
   readonly memory: Pick<MemoryPort, "search">;
   readonly conversationRecall?: ContextConversationRecallPort;
+  readonly messageEffort?: MessageEffortPort;
   readonly recallPick?: RecallPickPort;
   readonly answeredWithRecall?: (answered: AnsweredWithRecall) => void;
   readonly namedSkills?: NamedSkillPort;
@@ -439,6 +441,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     new ContextFormationService({
       history,
       profile,
+      ...(options.messageEffort ? { effort: options.messageEffort } : {}),
       memory: {
         search: (request) =>
           timings.measure(request.runId, "memory.search", () => options.memory.search(request)),

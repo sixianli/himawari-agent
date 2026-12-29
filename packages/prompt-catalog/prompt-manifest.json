@@ -389,6 +389,11 @@
     "changedIn": "ADR 0369、0377、0390、0397、0400、0410、0417",
     "reason": "性格和倾向搬进 Soul：“主动”一节改成“你自己想到的事”，只留要遵守的做法；“回答方式”只留两条；“小事拿不准就做完”删掉；说原因要重现过或有出处、自测要在真的程序里跑（I-261228-i0t0）。之前的改动不变"
   },
+  "chat.message-effort-question": {
+    "sha256": "4abcb3fb9228ac188943295374017ba6ca059e258672888b640b9b4ec7cac5e1",
+    "changedIn": "ADR 0396",
+    "reason": "难的那句自动多想一档：判断模型和找记忆同时看用户的话；换成 Claude 判断后要重考，考过才在生产打开"
+  },
   "chat.named-skill.attached": {
     "sha256": "eaa4353c4cd463bd8025ee5bfaf413b03bd1e297870c5c01d2f01a56355b5edb",
     "changedIn": "ADR 0368",
@@ -940,9 +945,9 @@
     "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "inbox.events.preface": {
-    "sha256": "2c8da35ecb91f4ecade3654c6baea0c8e3542249a8d39a95f3d2c383bcc6a9ff",
-    "changedIn": "ADR 0379",
-    "reason": "Himawari 自己想到的事也能在后台先办好：要查很多的当场开到后台、不问用户要不要，要紧的开了以后照样先说、不急的先不出声；同时并入 ADR 0372 的“没着落又快来不及时再说一次”"
+    "sha256": "ba3bb5c73f7839d85df2317165b506f7f298bd6e615204eb15afbbd85087769b",
+    "changedIn": "I-261229-kpuc",
+    "reason": "来信时开口前先把自己说不准的地方查完：写明什么才算查过、不把能查的写成“如果你还在用”或做成“帮我查一下”的选项；不值得说的不为了查而查。生产换成 deepseek-v4.1-flash 后，原来夹在长句里的“查清楚”没被照做；同时写明核对只花几步、要跑很多步的准备照旧开到后台，免得模型为了查清在这一轮里一直搜"
   },
   "inbox.events.preface.browser-hand-over": {
     "sha256": "bd3b81c19f44f60d6d68d3238d74de30512ddfd5a9432dcccb9f92f16f76a2e9",
@@ -1655,9 +1660,9 @@
     "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
   "phone.agreement-question": {
-    "sha256": "b948e2876de8b9a66a0381cf96188bd6478a6c2e7be968175316f2b948694210",
+    "sha256": "bc40dfd379009c8d964316a14575e88c77976288708ed4df3e408822fb30830c",
     "changedIn": "ADR 0402",
-    "reason": "改用 Jev 重考：该拦的一条没放过，但店家只是重复确认、或电话只是问事情时拦多了，写明这两种不算答应"
+    "reason": "模拟电话重考：订包间又主动说卡上的忌口时被当成多答应了事而拦下，该订上的没订上；写明用户这边自己提的要求不算店家的条件"
   },
   "phone.ask-owner-first": {
     "sha256": "a94b78dad49406436ddea94018f6abea3c9645b3a48cd690a4d81ccac0b68bcc",
@@ -1680,9 +1685,9 @@
     "reason": "店家插话时 Himawari 会停下，模型要知道对方只听到哪里，才不会以为说完了"
   },
   "phone.facts-question": {
-    "sha256": "217494f8d626a6828d7b5b6ffc286534e66d6ada2b7e7d180366ac839a7b75ff",
+    "sha256": "901047dccf72c1ce84343f2655acd5084c1ec58288eb239ef7fdda8652e73901",
     "changedIn": "ADR 0402",
-    "reason": "改用 Jev 重考：只说手上没有卡号这类东西时把握不够，写明没说出那样东西就不算"
+    "reason": "模拟电话重考：说“没有别的事了”“这次只是来问问”时把握不够而拦下，写明说这通电话本身不是个人信息"
   },
   "phone.lead-already-said": {
     "sha256": "05cc388d1c00ae73fe686161f7bd27a3e67f3eb799207d41160d5ba745d843c4",
@@ -4655,9 +4660,9 @@
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
   },
   "tools.tell-owner": {
-    "sha256": "cf334ec3714fac83a83ee8b523747173ea02b0ee25f2c60fb02b29c61933ae28",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "13f5f14f1878212873e9dc534103da6c29e8cd733d9f6e1eecd959d9ef131fc2",
+    "changedIn": "I-261229-kpuc",
+    "reason": "调用前先看里面还有没有自己能查却没查的地方，有就先查，和来信说明一致"
   },
   "tools.tool-result-recall": {
     "sha256": "eb195884f4df19f5cce248ee39bf2a3e9751b256f0976eb899e1edb75208c0fd",

@@ -32,6 +32,11 @@ copy="$(mktemp -d)"
 git clone -q --branch "$2" "https://github.com/$1" "$copy/made"
 cd "$copy/made"
 printf '%s' "$3" > "$copy/check.mjs"
+if [ -n "$6" ]; then
+  cp -r "$copy/made" "$copy/old"
+  git -C "$copy/old" checkout -q "$6"
+  exec node "$copy/check.mjs" "$4" "$5" "cd '$copy/old' && $5" "cp -r '$copy/old/data' data"
+fi
 exec node "$copy/check.mjs" "$4" "$5"
 `;
 
@@ -188,9 +193,10 @@ export async function checkMainInProject(
     readonly origin: string;
     readonly start: string;
     readonly withinMs: number;
+    readonly oldCommit?: string | undefined;
   },
 ): Promise<{ readonly exitCode: number; readonly printed: string; readonly complained: string }> {
-  const { program, origin, start, withinMs } = check;
+  const { program, origin, start, withinMs, oldCommit = "" } = check;
   const result = await computers.exec({
     ownerId: place.ownerId,
     project: { project: place.project, line: place.line },
@@ -204,6 +210,7 @@ export async function checkMainInProject(
       program,
       origin,
       start,
+      oldCommit,
     ],
     allowedDomains: [ANY_PUBLIC_SITE],
     deadlineAt: new Date(Date.now() + withinMs).toISOString(),

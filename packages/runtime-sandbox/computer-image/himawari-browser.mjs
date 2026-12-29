@@ -115,6 +115,7 @@ const ATTACH_AGAIN_MS = 50;
 const DRAWN_WITHIN_MS = 2_000;
 const FELT_WITHIN_MS = 100;
 const PRESSES_AGAIN = 3;
+const MOUSE_PUT_RIGHT = 8;
 const FELT_ASIDE = 4;
 const FINGER_DRAGS_AFTER = 15;
 const DOWNLOAD_LOOK_MS = 100;
@@ -3447,16 +3448,22 @@ export class LiveView {
     if (this.#movesThePage(pressed, x, y)) return;
     const mouse = mouseOn(cdp);
     this.#lastHand = mouse;
+    const wanted = () =>
+      lifted ? this.#pressed === null && this.#lastHand === mouse : this.#pressed === pressed;
     const switching = finger
       .letGo()
-      .then(() => this.#mouseDown(mouse, held, from))
+      .then(() => (lifted && wanted() ? this.#picture?.fingerDown() : undefined))
+      .then(() => this.#mouseDown(mouse, held, from, wanted))
       .then(() => mouse.move(x, y))
-      .then(() => (lifted ? mouse.up(x, y) : undefined));
+      .then(() => (lifted ? mouse.up(x, y) : undefined))
+      .finally(() => {
+        if (lifted && wanted()) this.#picture?.fingerUp();
+      });
     Object.assign(pressed, { hand: mouse, switching, settling: switching });
     switching.catch(() => undefined);
   }
 
-  async #mouseDown(mouse, { hold, aimed }, { x, y }) {
+  async #mouseDown(mouse, { hold, aimed }, { x, y }, wanted) {
     const page = this.#page;
     const { limitMs } = this.#control;
     const lookWhere = () =>
@@ -3465,7 +3472,7 @@ export class LiveView {
         .then(() => mouse.hover(x, y))
         .then(() => hold.evaluate(pointedWithin, FELT_WITHIN_MS))
         .catch(() => undefined);
-    await onceItLands({
+    const lands = await onceItLands({
       where: async () => (aimed ? this.#session.unlessLeaving(lookWhere(), limitMs) : undefined),
       aside: (pointed) => pointed === null || this.#feltAside(pointed, { aimed }),
       setRight: async (pointed) => {
@@ -3473,10 +3480,10 @@ export class LiveView {
         this.#picture?.fingerUp();
         const redrawing = this.#session.redraw(page, this.#cdp).catch(() => undefined);
         await this.#session.unlessLeaving(redrawing, limitMs);
-        if (this.#pressed && page === this.#page) await this.#picture?.fingerDown();
+        if (wanted() && page === this.#page) await this.#picture?.fingerDown();
       },
     });
-    if (page === this.#page) await mouse.down(x, y);
+    if (lands && wanted() && page === this.#page) await mouse.down(x, y);
   }
 
   #isFar({ from }, x, y) {
@@ -3635,7 +3642,8 @@ export class LiveView {
     const mouse = mouseOn(cdp);
     pressed.hand = mouse;
     this.#lastHand = mouse;
-    pressed.switching = finger.letGo().then(() => this.#mouseDown(mouse, held, from));
+    const wanted = () => this.#pressed === pressed;
+    pressed.switching = finger.letGo().then(() => this.#mouseDown(mouse, held, from, wanted));
     await pressed.switching;
   }
 
@@ -3845,9 +3853,10 @@ function takePage(held, run) {
 }
 
 export async function onceItLands({ where, aside, setRight }) {
-  for (let again = 0; again < PRESSES_AGAIN; again += 1) {
+  for (let again = 0; ; again += 1) {
     const landed = await where();
-    if (landed === undefined || !aside(landed)) return;
+    if (landed === undefined || !aside(landed)) return true;
+    if (again === MOUSE_PUT_RIGHT) return false;
     await setRight(landed);
   }
 }

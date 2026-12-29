@@ -49,13 +49,14 @@ on:
           - scripts/evals/voice-sight-live.eval.ts
           - scripts/evals/browser-errands-live.eval.ts
           - scripts/evals/browser-hand-over-live.eval.ts
+          - scripts/evals/message-effort-live.eval.ts
           - scripts/evals/said-while-working-live.eval.ts
           - scripts/evals/interrupted-draft-live.eval.ts
           - scripts/evals/memory-use-live.eval.ts
           - scripts/evals/recall-pick-live.eval.ts
           - scripts/evals/recall-use-live.eval.ts
       model:
-        description: OpenCode Go 套餐里的模型名；评测保护裁判、看画面、打电话这几套仍填 Anthropic 模型名
+        description: OpenCode Go 套餐里的模型名；评测保护裁判、看画面这几套仍填 Anthropic 模型名
         required: true
         type: string
       cost:
@@ -159,7 +160,7 @@ jobs:
           retention-days: 30
   judgments:
     name: eval/judgments
-    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/task-brief-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/step-results-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/standing-request-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts","scripts/evals/browser-mac-live.eval.ts","scripts/evals/voice-turn-live.eval.ts","scripts/evals/voice-stand-in-live.eval.ts","scripts/evals/memory-use-live.eval.ts","scripts/evals/recall-pick-live.eval.ts","scripts/evals/recall-use-live.eval.ts","scripts/evals/said-while-working-live.eval.ts","scripts/evals/interrupted-draft-live.eval.ts"]'), inputs.suite) }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/message-effort-live.eval.ts","scripts/evals/task-brief-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/step-results-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/standing-request-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts","scripts/evals/browser-mac-live.eval.ts","scripts/evals/voice-turn-live.eval.ts","scripts/evals/voice-stand-in-live.eval.ts","scripts/evals/memory-use-live.eval.ts","scripts/evals/recall-pick-live.eval.ts","scripts/evals/recall-use-live.eval.ts","scripts/evals/said-while-working-live.eval.ts","scripts/evals/interrupted-draft-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -207,8 +208,7 @@ jobs:
           SUITE: ${{ inputs.suite }}
         run: |
           case "$SUITE" in
-            */phone-call-live.eval.ts)
-              [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; } ;;
+            */phone-call-live.eval.ts) export EVAL_API_KEY="$EVAL_JUDGE_API_KEY" ;;
           esac
           [ -n "$EVAL_JUDGE_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
@@ -410,7 +410,7 @@ jobs:
           retention-days: 30
   eval:
     name: eval/claude-manual
-    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/live-view-live.eval.ts' && inputs.suite != 'scripts/evals/after-compaction-live.eval.ts' && inputs.suite != 'scripts/evals/recall-openings-live.eval.ts' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/task-brief-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/step-results-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/standing-request-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts","scripts/evals/browser-mac-live.eval.ts","scripts/evals/voice-turn-live.eval.ts","scripts/evals/voice-stand-in-live.eval.ts","scripts/evals/memory-use-live.eval.ts","scripts/evals/recall-pick-live.eval.ts","scripts/evals/recall-use-live.eval.ts","scripts/evals/said-while-working-live.eval.ts","scripts/evals/interrupted-draft-live.eval.ts"]'), inputs.suite) }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/live-view-live.eval.ts' && inputs.suite != 'scripts/evals/after-compaction-live.eval.ts' && inputs.suite != 'scripts/evals/recall-openings-live.eval.ts' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/message-effort-live.eval.ts","scripts/evals/task-brief-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/step-results-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/standing-request-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts","scripts/evals/browser-mac-live.eval.ts","scripts/evals/voice-turn-live.eval.ts","scripts/evals/voice-stand-in-live.eval.ts","scripts/evals/memory-use-live.eval.ts","scripts/evals/recall-pick-live.eval.ts","scripts/evals/recall-use-live.eval.ts","scripts/evals/said-while-working-live.eval.ts","scripts/evals/interrupted-draft-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:

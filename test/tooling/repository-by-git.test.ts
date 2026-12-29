@@ -1,0 +1,81 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { keepChanges, putOldRepository } from "../../scripts/evals/repository-by-git.ts";
+
+let root = "";
+const git = (directory: string, ...args: string[]) =>
+  execFileSync(
+    "git",
+    [
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
+    { cwd: directory, encoding: "utf8" },
+  ).trim();
+
+function repository(name: string, files: Readonly<Record<string, string>>): string {
+  const place = path.join(root, name);
+  mkdirSync(place, { recursive: true });
+  git(place, "init", "--quiet", "-b", "main");
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(place, file)), { recursive: true });
+    writeFileSync(path.join(place, file), content);
+  }
+  git(place, "add", ".");
+  git(place, "commit", "--quiet", "-m", "first");
+  return place;
+}
+
+beforeEach(() => {
+  root = mkdtempSync(path.join(tmpdir(), "repository-by-git-"));
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+it("把旧版放进考试仓库，去掉不该给的，加上说明，不带以后的历史；考完留下每次合并的改动", () => {
+  const source = repository("source", {
+    ".github/workflows/ci.yml": "on: push\n",
+    "src/a.ts": "old\n",
+  });
+  const commit = git(source, "rev-parse", "HEAD");
+  writeFileSync(path.join(source, "src/a.ts"), "后来做好的答案\n");
+  git(source, "commit", "--quiet", "-am", "answer");
+  repository("seed", { "README.md": "原来的考试仓库\n" });
+  git(root, "clone", "--quiet", "--bare", "seed", "exam.git");
+  const remote = { url: path.join(root, "exam.git"), branch: "main" };
+  const doc = path.join(root, "interface.md");
+  writeFileSync(doc, "对外的样子\n");
+
+  const startedAt = putOldRepository(
+    { source, commit, removed: [".github"], added: { "docs/接口.md": doc } },
+    remote,
+  );
+
+  git(root, "clone", "--quiet", "exam.git", "work");
+  const work = path.join(root, "work");
+  expect(git(work, "-c", "core.quotepath=off", "ls-files").split("\n")).toEqual([
+    "docs/接口.md",
+    "src/a.ts",
+  ]);
+  expect(readFileSync(path.join(work, "src/a.ts"), "utf8")).toBe("old\n");
+  expect(git(work, "log", "--all", "-p")).not.toContain("后来做好的答案");
+
+  for (const content of ["一半\n", "做完\n"]) {
+    writeFileSync(path.join(work, "src/a.ts"), content);
+    git(work, "commit", "--quiet", "-am", content.trim());
+    git(work, "push", "--quiet", "origin", "main");
+  }
+  const kept = path.join(root, "kept");
+  expect(keepChanges(remote, startedAt, kept, (text) => text)).toBe(2);
+  expect(readdirSync(kept)).toEqual(["001.patch", "002.patch"]);
+  git(source, "checkout", "--quiet", commit);
+  git(source, "apply", path.join(kept, "002.patch"));
+  expect(readFileSync(path.join(source, "src/a.ts"), "utf8")).toBe("做完\n");
+});

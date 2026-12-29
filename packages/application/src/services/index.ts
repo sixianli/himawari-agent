@@ -36,6 +36,7 @@ export * from "./memory-checkup.js";
 export * from "./memory-evidence-judgment.js";
 export * from "./memory-import-duplicates.js";
 export * from "./memory-origin-label.js";
+export * from "./message-effort-answer.js";
 export * from "./model-action-reviewer.js";
 export * from "./model-egress.js";
 export * from "./model-invocation-admission-service.js";

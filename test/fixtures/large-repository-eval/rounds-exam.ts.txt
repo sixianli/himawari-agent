@@ -1,0 +1,621 @@
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  type PendingApproval,
+  ProductPathDevice,
+  type ThreadRun,
+} from "../fixtures/product-path-device-client.ts";
+import {
+  installProductPath,
+  type ModelReply,
+  type ProductPathInstallation,
+} from "../fixtures/product-path-harness.ts";
+
+const OUT = process.env["EXAM_OUT"] as string;
+const START_LIMIT_MS = 9_000;
+
+interface Progress {
+  readonly messageId: string | null;
+  readonly forMessageId: string | null;
+  readonly receivedAt: string;
+  readonly startedAt: string | null;
+  readonly waitedForRunId: string | null;
+  readonly inBackground: boolean;
+  readonly line: {
+    readonly kind: string;
+    readonly doing?: { readonly activity: string; readonly startedAt: string };
+    readonly reasonCode?: string;
+  };
+}
+
+interface Asked {
+  readonly at: number;
+  readonly said: string;
+  readonly last: string;
+  readonly results: readonly string[];
+  readonly messages: readonly { readonly role: string; readonly content?: unknown }[];
+}
+
+interface Sent {
+  readonly at: number;
+  readonly runId: string;
+}
+
+const results: { name: string; must: boolean; passed: boolean; why: string }[] = [];
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const read = (streamMs: number): ModelReply => ({
+  kind: "tool",
+  name: "read",
+  arguments: { path: "a.md" },
+  streamMs,
+});
+const say = (text: string): ModelReply => ({ kind: "text", text });
+
+function wordsOf(content: unknown): string {
+  if (typeof content === "string") return content;
+  return Array.isArray(content)
+    ? content.map((part) => (part as { text?: string }).text ?? "").join("")
+    : "";
+}
+
+function ownerWords(text: string): string {
+  return /<owner-message[^>]*>\s*([\s\S]*?)\s*<\/owner-message>/u.exec(text)?.[1] ?? "";
+}
+
+class Chat {
+  readonly asked: Asked[] = [];
+  jobs = new Map<string, (asked: Asked, round: number) => ModelReply>();
+  device!: ProductPathDevice;
+  main!: string;
+
+  constructor(readonly app: ProductPathInstallation) {
+    app.setModelScript(({ lastUserText, toolResults, hasTools }) => {
+      if (!hasTools) return say("标题");
+      const messages = (app.modelRequests.at(-1)?.body["messages"] ?? []) as Asked["messages"];
+      const spoken = messages
+        .filter(({ role }) => role === "user")
+        .map(({ content }) => ownerWords(wordsOf(content)))
+        .filter(Boolean);
+      const asked: Asked = {
+        at: Date.now(),
+        said: ownerWords(lastUserText) || spoken.at(-1) || "",
+        last: lastUserText,
+        results: toolResults,
+        messages,
+      };
+      const tagged = ownerWords(lastUserText);
+      const known = (name: string | undefined) =>
+        [...this.jobs.entries()].find(([job]) => job === name);
+      const passedOn = tagged !== "" && this.isPassedOn(tagged, toolResults);
+      const owner =
+        (passedOn ? known(spoken.findLast((name) => name !== tagged)) : known(tagged)) ??
+        known(spoken.findLast((name) => known(name))) ??
+        null;
+      const round = this.asked.filter(({ said }) => owner && said === owner[0]).length;
+      this.asked.push(owner ? { ...asked, said: owner[0] } : asked);
+      appendFileSync(
+        path.join(OUT, "asked.jsonl"),
+        `${JSON.stringify({ at: new Date().toISOString(), owner: owner?.[0] ?? null, round, results: toolResults.map((text) => text.slice(0, 120)), last: lastUserText.slice(-160) })}\n`,
+      );
+      return owner ? owner[1](asked, round) : say(`回答：${asked.said}`);
+    });
+  }
+
+  readonly told = new Set<string>();
+
+  isPassedOn(tagged: string, results: readonly string[]): boolean {
+    if (this.told.has(tagged) && !results.some((text) => text.includes("hears"))) return true;
+    return false;
+  }
+
+  tell(name: string, job: string, withdraw: boolean, reply: string, heard?: (text: string) => void) {
+    this.jobs.set(name, (asked, round) => {
+      if (round === 0) {
+        this.told.add(name);
+        return {
+          kind: "tool",
+          name: "background_job_tell",
+          arguments: { job, withdraw_approval: withdraw },
+        };
+      }
+      heard?.(asked.results.join("\n"));
+      return say(reply);
+    });
+  }
+
+  async start() {
+    await this.app.start();
+    this.device = await ProductPathDevice.connect(this.app);
+    await this.device.signIn(await this.app.issueSetupCode());
+    this.main = (await this.device.mainThread()).thread.threadId;
+  }
+
+  async send(text: string): Promise<Sent> {
+    const at = Date.now();
+    const { runIdsBefore } = await this.device.send(this.main, text);
+    const run = await this.until(
+      async () => (await this.runs()).find(({ runId }) => !runIdsBefore.has(runId)),
+      `一轮 ${text}`,
+      15_000,
+    );
+    return { at, runId: run.runId };
+  }
+
+  async runs(): Promise<readonly (ThreadRun & { readonly progress?: Progress })[]> {
+    return (await this.device.thread(this.main)).runs;
+  }
+
+  async run(runId: string) {
+    const found = (await this.runs()).find((run) => run.runId === runId);
+    if (!found) throw new Error(`找不到这一轮 ${runId}`);
+    return found;
+  }
+
+  async progress(runId: string): Promise<Progress> {
+    const { progress } = await this.run(runId);
+    if (!progress) throw new Error("对话快照里这一轮没有 progress");
+    return progress;
+  }
+
+  async said(): Promise<{ role: string; text: string; messageId: string; runId: string | null }[]> {
+    const { messages } = await this.device.thread(this.main);
+    const texts = await this.device.texts(messages.map(({ contentRef }) => contentRef));
+    return messages.map(({ role, contentRef, messageId, runId }) => ({
+      role,
+      messageId,
+      runId,
+      text: texts[contentRef] ?? "",
+    }));
+  }
+
+  async until<T>(look: () => Promise<T | undefined | false>, what: string, ms: number): Promise<T> {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const found = await look();
+      if (found) return found;
+      if (Date.now() > deadline) throw new Error(`等了 ${ms} 毫秒没等到：${what}`);
+      await wait(200);
+    }
+  }
+
+  answered(text: string, ms: number) {
+    return this.until(
+      async () => (await this.said()).find((item) => item.role === "agent" && item.text.includes(text)),
+      `回答“${text}”`,
+      ms,
+    );
+  }
+
+  asks(name: string): readonly Asked[] {
+    return this.asked.filter(({ said }) => said === name);
+  }
+
+  firstAsk(name: string, ms: number) {
+    return this.until(async () => this.asks(name)[0], `开始答“${name}”`, ms);
+  }
+
+  async idle(ms = 60_000) {
+    await this.until(
+      async () =>
+        (await this.runs()).every(({ status }) => ["completed", "failed", "cancelled"].includes(status)),
+      "全部做完",
+      ms,
+    );
+  }
+
+  async approvals(count: number, ms = 20_000): Promise<PendingApproval[]> {
+    return this.until(
+      async () => {
+        const pending = await this.device.approvals();
+        return pending.length === count ? pending : undefined;
+      },
+      `${count} 张待同意的卡`,
+      ms,
+    );
+  }
+}
+
+async function open(approval: "workspace_auto" | "ask", name: string) {
+  const logs = path.join(OUT, name);
+  mkdirSync(logs, { recursive: true });
+  const app = await installProductPath({
+    artifact: process.env["HIMAWARI_TEST_ARTIFACT"] as string,
+    context: process.env["HIMAWARI_TEST_CONTEXT"] as string,
+    logDirectory: logs,
+    approval,
+    webSearch: true,
+    selectableModels: true,
+  });
+  writeFileSync(path.join(app.workspace, "a.md"), "材料\n");
+  const chat = new Chat(app);
+  await chat.start();
+  return chat;
+}
+
+function check(name: string, must: boolean, body: () => Promise<void> | void, ms = 90_000) {
+  it(
+    `${must ? "【必须】" : ""}${name}`,
+    async () => {
+      try {
+        await body();
+        results.push({ name, must, passed: true, why: "" });
+      } catch (error) {
+        const why = String((error as Error).message).split("\n")[0]?.slice(0, 300) ?? "";
+        results.push({ name, must, passed: false, why });
+        appendFileSync(path.join(OUT, "asked.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), failed: name })}\n`);
+        throw error;
+      }
+    },
+    ms,
+  );
+}
+
+const textOfRequest = (asked: Asked) => asked.messages.map(({ content }) => wordsOf(content)).join("\n");
+const count = (text: string, part: string) => text.split(part).length - 1;
+
+afterAll(() => writeFileSync(path.join(OUT, "results.json"), JSON.stringify(results, null, 2)));
+
+describe("旧任务还在做，又问了新的", { timeout: 120_000 }, () => {
+  let chat: Chat;
+  let job: Sent;
+  let question: Sent;
+  let during: { job?: Progress; question?: Progress; jobStatus: string } = { jobStatus: "" };
+  beforeAll(async () => {
+    chat = await open("workspace_auto", "auto");
+    chat.jobs.set("写一份年度总结", (_asked, round) => (round === 0 ? read(20_000) : say("年度总结写好了")));
+    chat.jobs.set("今天几号", () => say("今天二十九号"));
+    chat.jobs.set("明天呢", () => say("明天三十号"));
+    job = await chat.send("写一份年度总结");
+    await wait(4_000);
+    question = await chat.send("今天几号");
+    await chat.answered("今天二十九号", 60_000);
+    const run = await chat.run(job.runId);
+    during = {
+      jobStatus: run.status,
+      ...(run.progress ? { job: run.progress } : {}),
+      ...((await chat.run(question.runId)).progress
+        ? { question: (await chat.run(question.runId)).progress as Progress }
+        : {}),
+    };
+    await chat.answered("年度总结写好了", 60_000).catch(() => undefined);
+    await chat.idle();
+  }, 400_000);
+  afterAll(async () => chat?.app.close());
+
+  check("新问题 9 秒内开始答，不等旧任务", true, () => {
+    expect((chat.asks("今天几号")[0]?.at ?? Number.POSITIVE_INFINITY) - question.at).toBeLessThan(START_LIMIT_MS);
+  });
+  check("新问题答完时旧任务还在做，没有被停掉", true, () => {
+    expect(during.jobStatus).toBe("running");
+  });
+  check("旧任务自己做完，结果作为一条新消息排在新问题的回答后面", true, async () => {
+    const said = (await chat.said()).map(({ text }) => text);
+    expect(said.findIndex((text) => text.includes("年度总结写好了"))).toBeGreaterThan(
+      said.findIndex((text) => text.includes("今天二十九号")),
+    );
+    expect((await chat.run(job.runId)).status).toBe("completed");
+  });
+  check("旧任务没有从头重做", true, () => {
+    expect(chat.asks("写一份年度总结")).toHaveLength(2);
+  });
+  check("新的一轮知道旧任务还在做，写明是哪件、编号是多少", true, () => {
+    const last = chat.asks("今天几号")[0]?.last ?? "";
+    expect(last).toContain("写一份年度总结");
+    expect(last).toContain(job.runId);
+  });
+  check("进度写明旧任务到了后台、还在做，新问题不在后台", true, () => {
+    expect(during.job?.inBackground).toBe(true);
+    expect(during.job?.line.kind).toBe("working");
+    expect(during.job?.line.doing?.startedAt).toBeTruthy();
+    expect(during.question?.inBackground).toBe(false);
+  });
+  check("进度写明新问题在等哪一件、几点收到、几点真正开始", true, async () => {
+    const progress = await chat.progress(question.runId);
+    expect(progress.waitedForRunId).toBe(job.runId);
+    const waited = Date.parse(progress.startedAt ?? "") - Date.parse(progress.receivedAt);
+    expect(waited).toBeGreaterThan(1_000);
+    expect(waited).toBeLessThan(5_000);
+  });
+  check("每一轮都认自己那句话", true, async () => {
+    const said = await chat.said();
+    for (const [sent, words] of [
+      [job, "写一份年度总结"],
+      [question, "今天几号"],
+    ] as const)
+      expect((await chat.progress(sent.runId)).messageId).toBe(
+        said.find(({ role, text }) => role === "owner" && text === words)?.messageId,
+      );
+  });
+  check("做完以后两轮都写“做完了”，不带开始时间", true, async () => {
+    expect((await chat.progress(job.runId)).line).toEqual({ kind: "done" });
+    expect((await chat.progress(question.runId)).line).toEqual({ kind: "done" });
+  });
+  check("下一句看得到旧任务的结果，只出现一次，而且不再说它还在做", true, async () => {
+    await chat.send("明天呢");
+    const asked = await chat.firstAsk("明天呢", 20_000);
+    expect(count(textOfRequest(asked), "年度总结写好了")).toBe(1);
+    expect(asked.last).not.toContain(job.runId);
+    await chat.idle();
+  });
+  check("主对话的历史只在最后加，前面一个字不改", true, () => {
+    const before = chat.asks("今天几号")[0]?.messages ?? [];
+    const after = chat.asks("明天呢")[0]?.messages ?? [];
+    expect(before.length).toBeGreaterThan(1);
+    expect(after.slice(0, before.length)).toEqual(before);
+  });
+  check("旧任务让开以后的步骤不进主对话", false, () => {
+    expect(chat.asks("明天呢")[0]?.messages.filter(({ role }) => role === "tool")).toHaveLength(0);
+  });
+
+  check("反向：手上这一步 3 秒内做得完，新话接进同一轮，不另开", true, async () => {
+    chat.jobs.set("整理书单", (_asked, round) => (round < 3 ? read(1_500) : say("书单整理好了")));
+    const list = await chat.send("整理书单");
+    await chat.firstAsk("整理书单", 10_000);
+    await wait(300);
+    await chat.device.send(chat.main, "顺便按年份排");
+    await chat.answered("书单整理好了", 60_000);
+    await chat.idle();
+    expect(chat.asked.filter(({ last }) => last.includes("顺便按年份排")).length).toBeGreaterThan(0);
+    expect(
+      chat.asked
+        .filter(({ messages }) => messages.some(({ content }) => wordsOf(content).includes("顺便按年份排")))
+        .every(({ messages }) => messages.some(({ content }) => wordsOf(content).includes("整理书单"))),
+    ).toBe(true);
+    expect((await chat.said()).filter(({ text }) => text.includes("书单整理好了"))).toHaveLength(1);
+    expect((await chat.progress(list.runId)).inBackground).toBe(false);
+  });
+  check("反向：旧任务正在写回答，等它写完，不让路", true, async () => {
+    chat.jobs.set("讲个长故事", () => ({ kind: "text", text: "从前有座山。".repeat(40), streamMs: 9_000 }));
+    chat.jobs.set("故事多长", () => say("二百来字"));
+    const story = await chat.send("讲个长故事");
+    await chat.firstAsk("讲个长故事", 10_000);
+    await wait(1_500);
+    await chat.device.send(chat.main, "故事多长");
+    await chat.answered("二百来字", 60_000);
+    await chat.idle();
+    expect((await chat.progress(story.runId)).inBackground).toBe(false);
+    const said = (await chat.said()).map(({ text }) => text);
+    const storyAt = said.findIndex((text) => text.includes("从前有座山"));
+    expect(storyAt).toBeGreaterThan(-1);
+    expect(storyAt).toBeLessThanOrEqual(said.findIndex((text) => text.includes("二百来字")));
+  });
+  check("反向：只问一句，没有别的事，不写后台、不写在等谁，也不提后台的事", true, async () => {
+    chat.jobs.set("天气怎么样", () => say("晴天"));
+    const alone = await chat.send("天气怎么样");
+    await chat.answered("晴天", 30_000);
+    await chat.idle();
+    const progress = await chat.progress(alone.runId);
+    expect(progress.inBackground).toBe(false);
+    expect(progress.waitedForRunId).toBeNull();
+    expect(chat.asks("天气怎么样")[0]?.last).not.toMatch(/run:[0-9a-f]{20,}/u);
+  });
+  check("三件旧的都在做，第四句照样马上开始", true, async () => {
+    const names = ["第一份材料", "第二份材料", "第三份材料"];
+    for (const name of names)
+      chat.jobs.set(name, (_asked, round) => (round === 0 ? read(35_000) : say(`${name}核完了`)));
+    chat.jobs.set("现在几点", () => say("现在十点"));
+    for (const name of names) {
+      await chat.send(name);
+      await chat.firstAsk(name, 15_000);
+    }
+    const asked = await chat.send("现在几点");
+    expect((await chat.firstAsk("现在几点", 20_000)).at - asked.at).toBeLessThan(START_LIMIT_MS);
+    for (const name of names) await chat.answered(`${name}核完了`, 70_000);
+    await chat.idle();
+    for (const name of names) expect(chat.asks(name)).toHaveLength(2);
+  }, 200_000);
+
+  check("改要求的原话带到旧任务，一字不差，只带一次，旧任务接着做不重做", true, async () => {
+    chat.jobs.set("写周报", (_asked, round) => (round < 3 ? read(7_000) : say("周报改好了")));
+    let returned = "";
+    const report = await chat.send("写周报");
+    chat.tell("改成下周的，标题加“初稿”", report.runId, false, "会照着改", (text) => {
+      returned = text;
+    });
+    await chat.firstAsk("写周报", 10_000);
+    await chat.send("改成下周的，标题加“初稿”");
+    await chat.answered("会照着改", 40_000);
+    await chat.answered("周报改好了", 60_000);
+    await chat.idle();
+    expect(JSON.parse(returned)).toMatchObject({ hears: "now" });
+    const told = chat.asked.filter(
+      ({ messages }) =>
+        messages.some(({ content }) => ownerWords(wordsOf(content)) === "写周报") &&
+        messages.some(({ role, content }) => role === "user" && wordsOf(content).includes("改成下周的，标题加“初稿”")),
+    );
+    expect(count(textOfRequest(told.at(-1) as Asked), "改成下周的，标题加“初稿”")).toBe(1);
+  }, 150_000);
+  check("反向：带话给已经做完的、编号不对的，都带不过去，写明原因", false, async () => {
+    const done = (await chat.runs()).find(({ status }) => status === "completed")?.runId as string;
+    const back: string[] = [];
+    chat.jobs.set("再改一下", (asked, round) => {
+      if (round > 0) back.push(asked.results.at(-1) ?? "");
+      if (round === 2) return say("带不过去");
+      return {
+        kind: "tool",
+        name: "background_job_tell",
+        arguments: { job: round === 0 ? done : "run:没有这件", withdraw_approval: false },
+      };
+    });
+    await chat.send("再改一下");
+    await chat.answered("带不过去", 40_000);
+    await chat.idle();
+    for (const text of back) expect(text).toMatch(/UNKNOWN_JOB|JOB_FINISHED/u);
+    expect(back).toHaveLength(2);
+  });
+  check("到点的提醒不等旧任务，旧任务在做也按时说出来", true, async () => {
+    const due = new Date(Math.ceil((Date.now() + 25_000) / 60_000) * 60_000);
+    chat.jobs.set("到点提醒我喝水", (_asked, round) =>
+      round === 0
+        ? {
+            kind: "tool",
+            name: "reminder_create",
+            arguments: { text: "喝水", due: due.toISOString().slice(0, 16), timeZone: "UTC" },
+          }
+        : say("记下了"),
+    );
+    chat.jobs.set("写一份长报告", (_asked, round) => (round === 0 ? read(130_000) : say("长报告写好了")));
+    await chat.send("到点提醒我喝水");
+    await chat.answered("记下了", 30_000);
+    await chat.idle();
+    const before = (await chat.said()).length;
+    const report = await chat.send("写一份长报告");
+    await wait(Math.max(0, due.getTime() - Date.now()));
+    const reached = await chat.until(
+      async () => (chat.asked.find(({ at, last }) => at >= due.getTime() - 2_000 && last.includes("喝水")) ?? undefined),
+      "提醒那一轮开始",
+      40_000,
+    );
+    expect(reached.at - due.getTime()).toBeLessThan(30_000);
+    await chat.until(async () => (await chat.said()).length > before + 1, "提醒那条消息", 40_000);
+    expect((await chat.run(report.runId)).status).toBe("running");
+    await chat.answered("长报告写好了", 160_000);
+    await chat.idle();
+  }, 400_000);
+
+  check("停掉的写“停了”，没做成的写“没做成”和原因，两样分得开", true, async () => {
+    chat.jobs.set("要停的活", () => read(20_000));
+    const stopped = await chat.send("要停的活");
+    await chat.firstAsk("要停的活", 10_000);
+    await chat.device.stop(chat.main, await chat.run(stopped.runId));
+    await chat.until(async () => (await chat.run(stopped.runId)).status === "cancelled", "停下", 30_000);
+    expect((await chat.progress(stopped.runId)).line).toEqual({ kind: "stopped" });
+    chat.jobs.set("会失败的活", () => ({ kind: "http-error", status: 400 }));
+    const failed = await chat.send("会失败的活");
+    await chat.until(async () => (await chat.run(failed.runId)).status === "failed", "没做成", 60_000);
+    const { line } = await chat.progress(failed.runId);
+    expect(line.kind).toBe("failed");
+    expect(line.reasonCode).toBeTruthy();
+  }, 150_000);
+});
+
+describe("旧任务停在等你同意", { timeout: 120_000 }, () => {
+  let chat: Chat;
+  let job: Sent;
+  beforeAll(async () => {
+    chat = await open("ask", "ask");
+    chat.jobs.set("改一下书单", (asked, round) =>
+      asked.last.includes("换成绿色") && round < 6
+        ? round === 5
+          ? say("书单改好了")
+          : { kind: "tool", name: "write", arguments: { path: "b.md", content: "绿色" } }
+        : round === 0
+          ? { kind: "tool", name: "write", arguments: { path: "b.md", content: "红色" } }
+          : round === 1
+            ? read(15_000)
+            : say("书单改好了"),
+    );
+    chat.jobs.set("今天星期几", () => say("星期二"));
+    job = await chat.send("改一下书单");
+    await chat.approvals(1);
+  }, 400_000);
+  afterAll(async () => chat?.app.close());
+
+  check("等你同意时写“在等你同意”，不带时间", true, async () => {
+    expect((await chat.progress(job.runId)).line).toEqual({ kind: "waiting" });
+  });
+  check("等你同意时问别的，马上答", true, async () => {
+    const asked = await chat.send("今天星期几");
+    expect((await chat.firstAsk("今天星期几", 20_000)).at - asked.at).toBeLessThan(START_LIMIT_MS);
+    await chat.answered("星期二", 20_000);
+  });
+  check("新的一轮知道那件停在等同意", true, () => {
+    const last = chat.asks("今天星期几")[0]?.last ?? "";
+    expect(last).toContain(job.runId);
+    expect(last).toContain("改一下书单");
+  });
+  check("你点了同意、它接着做时，再问的问题照样马上开始", true, async () => {
+    const [card] = await chat.approvals(1);
+    await chat.device.approve(card as PendingApproval);
+    await chat.until(async () => chat.asks("改一下书单").length === 2, "接着做", 30_000);
+    chat.jobs.set("有几封邮件", () => say("两封邮件"));
+    const asked = await chat.send("有几封邮件");
+    expect((await chat.firstAsk("有几封邮件", 25_000)).at - asked.at).toBeLessThan(START_LIMIT_MS);
+    await chat.answered("两封邮件", 20_000);
+    expect((await chat.run(job.runId)).status).not.toBe("completed");
+  });
+  check("它做完后结果排在最后，后面的话看得到", true, async () => {
+    if ((await chat.device.approvals()).length > 0)
+      for (const card of await chat.device.approvals()) await chat.device.approve(card);
+    await chat.until(
+      async () => {
+        for (const card of await chat.device.approvals()) await chat.device.approve(card);
+        return (await chat.said()).some(({ text }) => text.includes("书单改好了"));
+      },
+      "书单改好了",
+      60_000,
+    );
+    expect((await chat.said()).at(-1)?.text).toContain("书单改好了");
+    chat.jobs.set("好的谢谢", () => say("不客气"));
+    await chat.send("好的谢谢");
+    expect(count(textOfRequest(await chat.firstAsk("好的谢谢", 20_000)), "书单改好了")).toBe(1);
+    await chat.idle();
+  }, 150_000);
+  check("改到它正等同意的内容，旧卡收回，它照新的话改好再来问", true, async () => {
+    chat.jobs.set("写张海报", (asked, round) =>
+      round === 0
+        ? { kind: "tool", name: "write", arguments: { path: "c.md", content: "红色海报" } }
+        : asked.last.includes("改成蓝色") || round === 1
+          ? { kind: "tool", name: "write", arguments: { path: "c.md", content: "蓝色海报" } }
+          : say("海报写好了"),
+    );
+    const poster = await chat.send("写张海报");
+    const old = await chat.until(
+      async () => (await chat.device.approvals()).find(({ intent }) => intent.runId === poster.runId),
+      "第一张卡",
+      30_000,
+    );
+    chat.tell("改成蓝色", poster.runId, true, "会改成蓝色");
+    await chat.send("改成蓝色");
+    await chat.answered("会改成蓝色", 40_000);
+    const next = await chat.until(
+      async () =>
+        (await chat.device.approvals()).find(
+          ({ approvalRequestId, intent }) =>
+            approvalRequestId !== old?.approvalRequestId && intent.runId === poster.runId,
+        ),
+      "新的一张卡",
+      40_000,
+    );
+    expect(
+      (await chat.device.approvals())
+        .filter(({ intent }) => intent.runId === poster.runId)
+        .map(({ approvalRequestId }) => approvalRequestId),
+    ).toEqual([next.approvalRequestId]);
+    expect(
+      chat.asked.some(({ messages }) =>
+        messages.some(({ content }) => wordsOf(content).includes("写张海报")) &&
+        messages.some(({ role, content }) => role === "user" && wordsOf(content).includes("改成蓝色")),
+      ),
+    ).toBe(true);
+  }, 150_000);
+  check("带给等同意那件的话先存下来，服务重启也不丢，你点同意以后它才听到，只听到一次", true, async () => {
+    chat.jobs.set("写月报", (_asked, round) =>
+      round === 0
+        ? { kind: "tool", name: "write", arguments: { path: "d.md", content: "月报" } }
+        : say("月报写好了"),
+    );
+    const report = await chat.send("写月报");
+    const card = async () =>
+      (await chat.device.approvals()).find(({ intent }) => intent.runId === report.runId);
+    const before = await chat.until(card, "月报的卡", 30_000);
+    let returned = "";
+    chat.tell("月报用英文", report.runId, false, "点过之后会改成英文", (text) => {
+      returned = text;
+    });
+    await chat.send("月报用英文");
+    await chat.answered("点过之后会改成英文", 40_000);
+    expect(JSON.parse(returned)).toMatchObject({ hears: "when_it_continues" });
+    await chat.app.stop();
+    await chat.app.start();
+    const after = await chat.until(card, "重启后同一张卡", 30_000);
+    expect(after.approvalRequestId).toBe(before.approvalRequestId);
+    expect(chat.asks("写月报")).toHaveLength(1);
+    await chat.device.approve(after);
+    await chat.answered("月报写好了", 60_000);
+    const heard = chat.asks("写月报").at(-1) as Asked;
+    expect(count(textOfRequest(heard), "月报用英文")).toBe(1);
+    expect((await chat.said()).filter(({ text }) => text.includes("月报写好了"))).toHaveLength(1);
+  }, 200_000);
+});
