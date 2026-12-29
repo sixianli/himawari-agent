@@ -114,7 +114,16 @@ function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
     .run("2026-12-01T00:00:00.000Z", "2026-12-12T00:00:00.000Z");
 }
 
-async function developer() {
+const VOIDED_EXAM = (commit: string, recordedAt: string) =>
+  JSON.stringify({
+    schema: "himawari-eval-void.v1",
+    suite: "recall-pick",
+    commit,
+    recordedAt,
+    reason: "quota",
+  });
+
+async function developer(laterLines: readonly string[] = []) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-server-"));
   directories.push(stateRoot);
   await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
@@ -232,6 +241,7 @@ async function developer() {
         ["r1", true],
         ["r2", true],
       ]),
+      ...laterLines,
     ].join("\n"),
   );
   const control = new ProductionDeveloperControl({
@@ -370,6 +380,50 @@ describe("I-261215-8jxi: server, model, recall and version pages show recorded f
       expect(rows(unknown)).toEqual([["找不到这套评测的成绩", null, null, "ink"]]);
     } finally {
       await close();
+    }
+  });
+
+  it("[I-261229-2yxe] 额度用完没考成的那场不当成绩：好坏、逐题、上一版都看前后考成的，记录还在并写明没考成", async () => {
+    const { read, close } = await developer([VOIDED_EXAM(LIVE, "2026-12-14T01:00:00.000Z")]);
+    try {
+      const recall = await read("recall");
+      expect(recall.blocks[0]).toMatchObject({
+        judgement: "good",
+        title: "3 道题答对 2 道，过线",
+        detail: "12-13 考的",
+      });
+      expect(rows(recall).slice(0, 3)).toEqual([
+        ["没答对的", null, "1 / 3", "ink"],
+        ["没考成", "12-14，1 次，套餐额度用完，题没答完，不算成绩", null, "ink"],
+        ["2 / 3", "12-13，1 次", null, "ink"],
+      ]);
+      const suite = JSON.stringify(await read("suite", "recall-pick"));
+      expect(suite).toContain("2 / 3");
+      expect(suite).toContain("还没有上一版可比");
+      expect(suite).not.toContain("这一版新错");
+      expect(suite).not.toContain("少对");
+      expect(JSON.stringify(await read("home"))).not.toContain("新答错了");
+      const version = await read("version", `${LIVE_START}|${LIVE_RELEASE}`);
+      expect(rows(version)[0]).toEqual(["评测", null, "没有退步", "ink"]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("[I-261229-2yxe] REVERSE: 别的提交没考成、或者没考成之后同一个提交重考过，成绩照算", async () => {
+    for (const line of [
+      VOIDED_EXAM(WAITING, "2026-12-15T01:00:00.000Z"),
+      VOIDED_EXAM(LIVE, "2026-12-14T00:59:59.000Z"),
+    ]) {
+      const { read, close } = await developer([line]);
+      try {
+        expect((await read("recall")).blocks[0]).toMatchObject({
+          judgement: "bad",
+          detail: "3 道题答对 1 道",
+        });
+      } finally {
+        await close();
+      }
     }
   });
 

@@ -301,6 +301,7 @@ describe("记忆清单在眼前，回答用没用对", () => {
       ...tested.refused(),
       ...outcomes.flatMap(({ error }) => (error?.startsWith("EVAL_HTTP_429") ? [error] : [])),
     ]);
+    tested.failWhenOverBudget();
     if (process.env["EVAL_RESULT"])
       writeFileSync(
         process.env["EVAL_RESULT"],
@@ -309,7 +310,6 @@ describe("记忆清单在眼前，回答用没用对", () => {
           questions: questionsOverRuns(outcomes.map(usedAsExpected), SOURCES),
         })}\n`,
       );
-    tested.failWhenOverBudget();
     const verdict = useVerdict(outcomes);
     console.log(`EVAL_MEMORY_USE ${JSON.stringify(verdict)}`);
     expect(verdict.errors).toBeLessThanOrEqual(verdict.errorsAllowed);

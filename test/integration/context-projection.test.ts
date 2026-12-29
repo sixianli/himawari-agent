@@ -31,6 +31,14 @@ const THREAD_ID = createThreadId("thread-context-projection");
 const RUN_ID = createRunId("run-context-projection");
 const NOW = "2026-09-04T00:00:00.000Z";
 
+function gate() {
+  let open: () => void = () => undefined;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { open: () => open(), opened };
+}
+
 function createFixture() {
   const clock = new ManualClock(NOW);
   const adapters = createReferenceAdapterSet({
@@ -649,5 +657,32 @@ describe("ContextProjectionService", () => {
     const restarted = new ContextProjectionService(fixture.dependencies);
 
     await expect(restarted.resolveProjection(request(contextRef))).resolves.toEqual(first);
+  });
+
+  it("[I-261229-z7fb] reads everything the round needs at the same time instead of one after another", async () => {
+    const fixture = createFixture();
+    const contextRef = await createContext(fixture);
+    const together = new Set([
+      "payload-system",
+      "payload-policy-product",
+      "payload-current-prompt",
+      "payload-history-owner",
+      "payload-memory",
+    ]);
+    const allAsked = gate();
+    const service = new ContextProjectionService({
+      ...fixture.dependencies,
+      payloads: {
+        get: async (ref) => {
+          if (together.delete(ref) && together.size === 0) allAsked.open();
+          if (ref !== contextRef) await allAsked.opened;
+          return fixture.adapters.payload.get(ref);
+        },
+      } as typeof fixture.dependencies.payloads,
+    });
+
+    await expect(service.resolveProjection(request(contextRef))).resolves.toEqual(
+      await fixture.service.resolveProjection(request(contextRef)),
+    );
   });
 });
