@@ -87,6 +87,9 @@ struct AnswerLink: Sendable {
     let text: String
     let rects: [CGRect]
     let underlines: [CGRect]
+    private static let reach: CGFloat = 4
+
+    var touchAreas: [CGRect] { rects.map { $0.insetBy(dx: -Self.reach, dy: -Self.reach) } }
 
     var spoken: String {
         let shown = text.trimmingCharacters(in: .whitespacesAndNewlines)

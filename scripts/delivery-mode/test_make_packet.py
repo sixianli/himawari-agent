@@ -1431,9 +1431,16 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertIn('purchase', judgments)
         self.assertEqual(json.loads(packet_maker.run_policy_target(None, judgments=judgments)), {'judgments': judgments})
 
+    def test_picking_old_conversations_must_say_when_it_stops_for_the_plan(self):
+        planned = {'recallPick': {**self.JUDGMENT_SETTINGS, 'plan': {'provider': 'opencode-go', 'stopAtPercent': 85}}}
+        self.assertEqual(packet_maker.judgments_target(planned), planned)
+
     def test_a_judgments_target_outside_the_supported_shape_is_refused(self):
         valid = self.JUDGMENT_SETTINGS
+        plan = {'provider': 'opencode-go', 'stopAtPercent': 85}
         for candidate in (
+            {'recallPick': valid}, {'importDuplicate': {**valid, 'plan': plan}},
+            *({'recallPick': {**valid, 'plan': wrong}} for wrong in (None, {}, {**plan, 'stopAtPercent': 101}, {**plan, 'stopAtPercent': '85'}, {**plan, 'x': 1})),
             {}, [], {'ownerIntent': valid}, {'outsideEffect': valid}, {'runEnding': valid}, {'runProof': valid}, {'other': valid}, {'importDuplicate': None},
             *({'importDuplicate': {**valid, **change}} for change in ({'modelRef': ''}, {'reasonFirst': True}, {'minConfidence': 1001}, {'minConfidence': True}, {'timeoutMs': 499}, {'secretRef': 'x'})),
             {'importDuplicate': {key: value for key, value in valid.items() if key != 'timeoutMs'}},

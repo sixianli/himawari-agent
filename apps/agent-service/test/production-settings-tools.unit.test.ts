@@ -120,3 +120,22 @@ it("[ADR-0374][ADR 0370] whether to ask first is changed per ability: the card n
     { name: { zh: "新建日程（小葵）" }, before: { zh: "先问我" }, after: { zh: "直接做" } },
   ]);
 });
+
+it("[I-261229-kwek] when nothing in the settings covers what the user asked for, the model is told it is not done, not to keep it as a standing request and not to promise there will be no more cards", async () => {
+  const s = setup("session:owner-phone");
+  const listed = JSON.stringify(await s.run(invocation(SETTINGS_LIST_CAPABILITY_REF, {})));
+  expect(listed).toContain("找不到对应的一项，就是没有改成");
+  expect(listed).toContain("不要改用 memory_create 存成规矩");
+  expect(listed).toContain("不要答应以后不弹、不问");
+  await expect(
+    s.run(
+      invocation(SETTINGS_CHANGE_CAPABILITY_REF, {
+        setting: "file.write.ask.set",
+        values: { ask: false },
+      }),
+    ),
+  ).rejects.toMatchObject({
+    code: "SETTINGS_UNKNOWN",
+    note: expect.stringContaining("不要答应以后会照做"),
+  });
+});

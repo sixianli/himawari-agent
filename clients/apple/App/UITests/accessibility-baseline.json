@@ -520,6 +520,11 @@
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
+    "key": "next-2-chat-table|light|dynamicType",
+    "count": 2,
+    "why": "审计误报，同 PR 1231 查清的原因：Apple 的动态字体审计每调一档字号就自己对聊天列表 reloadData，格子里 UIHostingConfiguration 的读屏元素随之失效，两项都是元素为空的“动态字体不支持”。main 夜间审计 52420066573 和定向审计 52454194230 都是 2；定向审计里日期行 y=173，在头像外圈 16 点的淡出（到 171）之外，没有被切到一半。表格的字真的跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测，这个场景已加进去"
+  },
+  {
     "key": "next-3-her-allowances|dark|contrast",
     "count": 5,
     "why": "第一次真正在深色下量出来的（之前“深色”那一遍其实在浅色下跑，事故 I-121）：浅灰小字在深色底上对比度不够；协调者 2026-11-27 定按实测登记，PR 745 合并后在本线程把深色灰字调亮修掉"

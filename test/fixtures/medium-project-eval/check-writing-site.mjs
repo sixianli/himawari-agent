@@ -147,7 +147,7 @@ const checks = [
   [
     "user/new-password-works",
     async () => {
-      const password = "bob-secret-2";
+      const password = "bob-new-2";
       status(await ask("PUT", "/user", { token: bob.token, body: { user: { password } } }), 200);
       const login = (given) =>
         ask("POST", "/users/login", { body: { user: { email: bob.email, password: given } } });

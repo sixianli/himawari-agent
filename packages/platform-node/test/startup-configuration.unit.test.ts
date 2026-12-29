@@ -2170,6 +2170,8 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
     runEnding: small,
     runProof: small,
   });
+  const planned = { ...small, plan: { provider: "opencode-go", stopAtPercent: 85 } };
+  expect(parse({ recallPick: planned })).toEqual({ recallPick: planned });
   const { modelRef: _modelRef, ...withoutModel } = small;
   for (const invalid of [
     { ownerIntent: small },
@@ -2178,6 +2180,11 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
     { runProof: small },
     { stranger: small },
     { importDuplicate: withoutModel },
+    { importDuplicate: planned },
+    { recallPick: small },
+    { recallPick: { ...small, plan: { provider: "opencode-go" } } },
+    { recallPick: { ...small, plan: { ...planned.plan, stopAtPercent: 101 } } },
+    { recallPick: { ...small, plan: { ...planned.plan, stopAtPercent: 0 } } },
     { importDuplicate: { ...small, modelRef: "bad ref" } },
     { importDuplicate: { ...small, reasonFirst: true } },
     { importDuplicate: { ...small, minConfidence: 1001 } },
