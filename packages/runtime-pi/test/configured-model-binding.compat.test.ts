@@ -158,6 +158,26 @@ describe("ConfiguredPiModelBindingPort", () => {
     await plain.close();
   });
 
+  it("[ADR-0396] says which levels can rise for one message, and none when the model cannot change level midway", async () => {
+    const binding = new ConfiguredPiModelBindingPort({
+      descriptors: [modelDescriptor("primary", { reasoning: true })],
+      secretSource: { productionSuitable: true, resolve: async () => SECRET },
+    });
+    const primary = await binding.resolve(PRIMARY_REF);
+    const raisable = (supportsMidConvoEffort: boolean) =>
+      getPiModelPresentation({
+        ...primary,
+        model: {
+          ...primary.model,
+          compat: { ...primary.model.compat, supportsMidConvoEffort },
+        } as typeof primary.model,
+      }).raisableThinkingLevels;
+    expect(raisable(true)).toEqual(["low", "high"]);
+    expect(raisable(false)).toEqual([]);
+    expect(getPiModelPresentation(primary).raisableThinkingLevels).toEqual([]);
+    await binding.close();
+  });
+
   it("offers only the reasoning efforts DeepSeek V4.1 Flash really distinguishes", async () => {
     const binding = new ConfiguredPiModelBindingPort({
       descriptors: [modelDescriptor("primary", { reasoning: true })],

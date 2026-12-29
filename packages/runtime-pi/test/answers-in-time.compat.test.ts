@@ -26,6 +26,11 @@ const LIMITS = {
 
 class Projection implements RuntimeProjectionPort {
   histories: (readonly { readonly role: string }[])[] = [];
+  readonly needsMoreThought: boolean;
+
+  constructor(needsMoreThought: boolean) {
+    this.needsMoreThought = needsMoreThought;
+  }
 
   async resolveProjection(): Promise<RuntimeProjection> {
     return {
@@ -33,6 +38,7 @@ class Projection implements RuntimeProjectionPort {
       history: [],
       prompt: { id: "prompt", content: "做一个小游戏", occurredAt: NOW },
       contextBlocks: [],
+      ...(this.needsMoreThought ? { needsMoreThought: true as const } : {}),
     };
   }
 
@@ -79,12 +85,13 @@ async function asked(
     readonly answersInTime?: Partial<AnswersInTime>;
     readonly thinkingLevel?: string;
     readonly tokensPerSecond?: number;
+    readonly needsMoreThought?: boolean;
   } = {},
 ) {
   const model = await createScriptedModelFixture(replies, options.tokensPerSecond ?? 2_000, {
     reasoning: options.thinkingLevel !== undefined,
   });
-  const projection = new Projection();
+  const projection = new Projection(options.needsMoreThought ?? false);
   const resolved: string[] = [];
   const otherRoutes: string[] = [];
   const told: (string | null)[] = [];
@@ -223,6 +230,16 @@ it("[ADR-0426] stops thinking at the limit once and goes on from the thought", a
 it("[ADR-0426] thinks as long as it needs when the owner chose high", async () => {
   const round = await asked([{ thinking: LONG, text: "想完了" }], {
     thinkingLevel: "high",
+    answersInTime: { otherRoute: () => undefined },
+  });
+  expect(round.answer).toBe("answer:想完了");
+  expect(round.observed).toHaveLength(1);
+  expect(round.stopped()).toBe(0);
+});
+
+it("[ADR-0396] thinks as long as it needs on a message judged hard", async () => {
+  const round = await asked([{ thinking: LONG, text: "想完了" }], {
+    needsMoreThought: true,
     answersInTime: { otherRoute: () => undefined },
   });
   expect(round.answer).toBe("answer:想完了");

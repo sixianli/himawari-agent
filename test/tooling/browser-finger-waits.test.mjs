@@ -1,7 +1,11 @@
 import { EventEmitter } from "node:events";
 import { chromium } from "playwright-core";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { fingerOn, mouseOn } from "../../packages/runtime-sandbox/computer-image/browser-hand.mjs";
+import {
+  EdgeSwipe,
+  fingerOn,
+  mouseOn,
+} from "../../packages/runtime-sandbox/computer-image/browser-hand.mjs";
 import { Inbox } from "../../packages/runtime-sandbox/computer-image/browser-inbox.mjs";
 import {
   lettingTouchesPass,
@@ -250,6 +254,42 @@ describe("[I-261229-xqas] a mouse that was never pressed", () => {
       ["mouseMoved", 40],
       ["mouseReleased", 40],
     ]);
+  });
+});
+
+describe("[I-261229-6y3p] swiping in from the left edge of the phone", () => {
+  const screen = { width: 400, height: 800 };
+  const swipe = (...places) => {
+    const edge = new EdgeSwipe();
+    return places.map(([x, y], at) => {
+      const phase = at === 0 ? "down" : at === places.length - 1 ? "up" : "move";
+      return edge.take({ phase, x: x / screen.width, y: y / screen.height }, screen);
+    });
+  };
+  const held = { holds: true };
+
+  it("goes back a page once the finger lifts far enough in, and the page never feels it", () => {
+    expect(swipe([4, 400], [40, 404], [90, 410], [90, 410])).toEqual([
+      held,
+      held,
+      held,
+      { holds: true, goesBack: true },
+    ]);
+  });
+
+  it("stays when the finger lifts too early or goes back to the edge", () => {
+    expect(swipe([4, 400], [60, 400], [60, 400]).at(-1)).toEqual({ holds: true, goesBack: false });
+    expect(swipe([4, 400], [200, 400], [10, 400]).at(-1)).toEqual({ holds: true, goesBack: false });
+  });
+
+  it("gives the page everything when the finger scrolls or only taps at the edge", () => {
+    const first = { phase: "down", x: 0.01, y: 0.5 };
+    expect(swipe([4, 400], [6, 380], [200, 100], [200, 100])).toEqual([held, { first }, {}, {}]);
+    expect(swipe([4, 400], [4, 400])).toEqual([held, { first }]);
+  });
+
+  it("REVERSE: leaves a swipe that starts further in to the page", () => {
+    expect(swipe([17, 400], [200, 400], [300, 400])).toEqual([{}, {}, {}]);
   });
 });
 
