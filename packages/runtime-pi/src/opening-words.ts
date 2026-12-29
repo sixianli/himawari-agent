@@ -1,4 +1,8 @@
-import type { RunAccount, RuntimeRequest, SaidWords } from "@himawari-agent/application";
+import type {
+  RunAccount,
+  RuntimeRequest,
+  SaidWords,
+} from "@himawari-agent/application/runtime-port";
 
 export interface OpeningWordsPort {
   readonly expired: (request: RuntimeRequest, text: string) => Promise<boolean>;

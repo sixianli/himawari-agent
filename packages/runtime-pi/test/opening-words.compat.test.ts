@@ -1,12 +1,8 @@
-import {
-  type ExecutionLiveEvent,
-  ExecutionLiveFeed,
-  type RuntimeEvent,
-  type RuntimeRequest,
-} from "@himawari-agent/application";
 import type {
+  RuntimeEvent,
   RuntimeProjection,
   RuntimeProjectionPort,
+  RuntimeRequest,
   RuntimeToolPort,
 } from "@himawari-agent/application/runtime-port";
 import { fixedTimeZone } from "@himawari-agent/application/runtime-port";
@@ -73,14 +69,12 @@ async function round(options: {
       modelContent: "15:00 牙医",
     }),
   };
-  const live = new ExecutionLiveFeed(() => NOW);
-  const shown = new Map<string, string>();
+  const shown = new Map<unknown, string>();
   const atOnce: string[] = [];
-  live.subscribe((event: ExecutionLiveEvent) => {
-    if (event.kind !== "text") return;
-    shown.set(event.itemId, (shown.get(event.itemId) ?? "").slice(0, event.offset) + event.text);
+  const show = (timestamp: unknown, text: string) => {
+    shown.set(timestamp, text);
     atOnce.push([...shown.values()].filter(Boolean).join("\n\n"));
-  });
+  };
   const judged: string[] = [];
   const { expired } = options;
   const adapter = new PiAgentRuntimeAdapter({
@@ -93,8 +87,7 @@ async function round(options: {
     now: () => NOW,
     admission: async (scope) => allowAdmission(scope),
     logicalSlot: (_request, ordinal) => `opening:${ordinal}`,
-    onAssistantText: ({ threadId, runId }, { timestamp, text }) =>
-      live.assistantText({ threadId, runId, timestamp, text }),
+    onAssistantText: (_request, { timestamp, text }) => show(timestamp, text),
     ...(expired
       ? {
           openingWords: {
@@ -102,8 +95,7 @@ async function round(options: {
               judged.push(text);
               return expired(text);
             },
-            withdrawn: ({ threadId, runId }, { timestamp }) =>
-              live.withdraw({ threadId, runId, timestamp }),
+            withdrawn: (_request, { timestamp }) => show(timestamp, ""),
           },
         }
       : {}),
