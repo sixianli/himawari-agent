@@ -202,7 +202,7 @@ describe("[ADR-0398] a payment has one line to the shop and no other", () => {
     const { ask } = visitorOf(relay);
     await relay.oneLine(SHOP);
     await expect(ask(SHOP, "POST")).rejects.toMatchObject({ code: "ECONNRESET" });
-    expect(await ask(SHOP, "POST")).toBe(502);
+    await expect(ask(SHOP, "POST")).rejects.toMatchObject({ code: "ECONNRESET" });
     expect(await ask(SHOP)).toBe(200);
     expect(orders).toHaveLength(1);
   });
