@@ -387,10 +387,11 @@ describe("到期后清空整个账号", () => {
     const { closing } = overdue();
     const host = await machine({ closing });
     const before = everyFile(host.dataRoot).sort();
+    const askedAt = Math.floor(Date.now() / 1000) * 1000;
 
     expect(host.check().text).toContain("ACCOUNT_ERASE_WAITING ");
     const { firstSeenAt } = host.progress();
-    expect(Date.now() - Date.parse(firstSeenAt)).toBeLessThan(60_000);
+    expect(Date.parse(firstSeenAt)).toBeGreaterThanOrEqual(askedAt);
     expect(host.check().status).toBe(0);
 
     expect(host.progress().firstSeenAt).toBe(firstSeenAt);
