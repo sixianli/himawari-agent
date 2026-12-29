@@ -192,7 +192,10 @@ const magpieModelOf = (configuration: ProductConfiguration) => {
 
 export async function readMagpieQuotas(
   configuration: ProductConfiguration,
-  options: Pick<MagpieModelDiscoveryOptions, "resolveSecret" | "fetch" | "timeoutMs">,
+  options: Pick<MagpieModelDiscoveryOptions, "resolveSecret" | "fetch"> & {
+    readonly kept?: boolean;
+    readonly signal?: AbortSignal;
+  },
 ): Promise<unknown> {
   const found = magpieModelOf(configuration);
   const secret =
@@ -200,10 +203,10 @@ export async function readMagpieQuotas(
   if (!found || !secret) return undefined;
   const key = (await options.resolveSecret(secret.secretRef, secret.secretVersion)).trim();
   const response = await (options.fetch ?? fetch)(
-    new URL("/v1/magpie/quotas?kept=1", found.baseUrl).href,
+    new URL(`/v1/magpie/quotas${options.kept ? "?kept=1" : ""}`, found.baseUrl).href,
     {
       headers: { authorization: `Bearer ${key}` },
-      signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      signal: options.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
       redirect: "error",
     },
   );

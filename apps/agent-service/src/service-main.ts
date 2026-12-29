@@ -1563,6 +1563,7 @@ export async function startTenantRuntime(
     const modelAllowance = new ModelAllowance({
       quotas: () =>
         readMagpieQuotas(configuration, {
+          kept: true,
           resolveSecret: (secretRef, secretVersion) =>
             sources.provider.resolve(secretRef, secretVersion),
         }),

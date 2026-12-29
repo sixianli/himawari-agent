@@ -48,6 +48,7 @@ async function gateway(stopAtPercent = 85) {
       {
         ref: "main",
         role: "primary",
+        api: "openai-completions",
         provider: "magpie",
         baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/`,
         secretRef: "magpie-key",

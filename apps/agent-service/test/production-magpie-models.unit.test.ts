@@ -489,6 +489,7 @@ describe("Magpie model discovery", () => {
     calls.length = 0;
     const read = (given: unknown, status = 200) =>
       readMagpieQuotas(given as never, {
+        kept: true,
         resolveSecret: async () => " key ",
         fetch: jsonFetch({ quotas: ["kept"] }, status),
       });
