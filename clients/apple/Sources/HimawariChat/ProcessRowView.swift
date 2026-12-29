@@ -117,12 +117,17 @@ public struct ProcessRowView: View {
         case .preparing:
             ProcessLineLabel(icon: .working, text: L.text("process.preparing"), tint: .hmMuted, shimmering: true, breathing: true, since: doing.startedAt)
         case .thinking:
-            ProcessLineLabel(icon: .thinking, text: L.text("process.thinking"), tint: .hmMuted, shimmering: true, spinning: true, since: doing.startedAt)
+            ProcessLineLabel(icon: .thinking, text: Self.thinkingText(doing), tint: .hmMuted, shimmering: true, spinning: true, since: doing.startedAt)
         case .answering:
             ProcessLineLabel(icon: .pencil, text: L.text("process.answering"), tint: .hmMuted, shimmering: true, breathing: true, since: doing.startedAt)
         case .step:
             ProcessLineLabel(icon: Self.icon(ProcessIcon.chosen(doing.icon)), text: Self.stepText(doing), tint: .hmMuted, shimmering: true, breathing: true, since: doing.startedAt, writtenBytes: step?.writtenBytes)
         }
+    }
+
+    static func thinkingText(_ doing: ProcessLine.Doing) -> String {
+        guard let text = doing.text, !text.isEmpty else { return L.text("process.thinking") }
+        return text
     }
 
     static func stepText(_ doing: ProcessLine.Doing) -> String {
