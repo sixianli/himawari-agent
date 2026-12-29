@@ -22,6 +22,7 @@ describe("what the phone and the server say to each other during a voice call", 
     { type: "heard", from: 0, to: 0, text: "", final: true },
     { type: "settled", through: 2000 },
     { type: "stopped", reply: 1, playedMs: 340 },
+    { type: "condition", microphone: "processed-48000-1-silent", words: "downloading" },
     { type: "end" },
   ])("reads $type", (frame) => {
     expect(parseVoicePhoneFrame(JSON.stringify(frame))).toEqual(frame);
@@ -39,6 +40,10 @@ describe("what the phone and the server say to each other during a voice call", 
     [
       "a transcript over the limit",
       { type: "heard", from: 0, to: 1, text: "字".repeat(4001), final: true },
+    ],
+    [
+      "words of the owner inside the phone's own report",
+      { type: "condition", microphone: "明天 九点", words: "ready" },
     ],
     ["a reply that was never numbered", { type: "stopped", reply: 0, playedMs: 1 }],
   ])("refuses %s", (_name, frame) => {

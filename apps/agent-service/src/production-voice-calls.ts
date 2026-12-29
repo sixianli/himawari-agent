@@ -9,11 +9,13 @@ import {
   VoiceCall,
   type VoiceCallEndReason,
   type VoiceCallPace,
+  type VoiceCallReport,
   type VoiceCallScope,
   type VoiceCallStorePort,
   type VoiceClock,
   VoiceCredit,
   type VoiceCreditState,
+  type VoiceEarPort,
   type VoiceFrontGoneReason,
   type VoiceFrontHostPort,
   type VoiceFrontPort,
@@ -35,6 +37,7 @@ export type VoiceCallsFailureStage =
   | "keep"
   | "front"
   | "talk"
+  | "hear"
   | "meter"
   | "record"
   | "brain";
@@ -67,6 +70,11 @@ export interface ProductionVoiceCallsOptions {
     readonly transcript: VoiceTranscriptPort;
   };
   readonly judge: VoiceTurnJudgePort;
+  readonly ear?: VoiceEarPort | undefined;
+  readonly onPhoneCondition?:
+    | ((callId: string, condition: { readonly microphone: string; readonly words: string }) => void)
+    | undefined;
+  readonly onReport?: ((callId: string, report: VoiceCallReport) => void) | undefined;
   readonly stillAllowed: (deviceId: string) => Promise<boolean>;
   readonly onFailure: (
     stage: VoiceCallsFailureStage,
@@ -246,6 +254,11 @@ export class ProductionVoiceCalls {
             text: frame.text,
             final: frame.final,
           });
+        else if (frame.type === "condition")
+          this.#options.onPhoneCondition?.(live.place.callId, {
+            microphone: frame.microphone,
+            words: frame.words,
+          });
         else if (frame.type === "settled") call.phoneSettled(frame.through);
         else if (frame.type === "stopped") call.phoneStopped(frame.reply, frame.playedMs);
         else if (frame.type === "played") call.phonePlayed(frame.reply, frame.playedMs);
@@ -260,7 +273,7 @@ export class ProductionVoiceCalls {
   }
 
   #call(live: LiveCall, phone: VoicePhone): void {
-    const { pace, judge, conversation, onFailure } = this.#options;
+    const { pace, judge, conversation, ear, onFailure, onReport } = this.#options;
     const { callId } = live.place;
     const { brain, transcript } = conversation(live.place);
     const call = new VoiceCall({
@@ -272,7 +285,9 @@ export class ProductionVoiceCalls {
       judge,
       transcript,
       clock: VOICE_WALL_CLOCK,
+      ear,
       onFailure: (stage, error) => onFailure(stage, callId, error),
+      onReport: (report) => onReport?.(callId, report),
       onEnded: (reason) => {
         clearInterval(checking);
         this.#over(live, reason);
