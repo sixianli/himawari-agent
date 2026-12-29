@@ -12,6 +12,7 @@ import path from "node:path";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import Database from "better-sqlite3";
 import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
+import { getCurrentTest } from "vitest/suite";
 import { ProductPathDevice } from "../../test/fixtures/product-path-device-client.ts";
 import {
   type ExamGithub,
@@ -36,7 +37,12 @@ import {
   requireEvalComputers,
 } from "./eval-computer.ts";
 import { API_KEY, EVAL_MODEL, EVAL_UPSTREAM } from "./eval-model.ts";
-import { type ProjectOutcome, readProjects, unsettledLineEndings } from "./eval-projects.ts";
+import {
+  type ProjectOutcome,
+  readProjects,
+  refuseToOutlastTheTest,
+  unsettledLineEndings,
+} from "./eval-projects.ts";
 import type { OwnerAnswer, OwnerAtHand } from "./owner-at-hand.ts";
 import { type ToolUse, toolUsesIn } from "./project-talk-score.mjs";
 import { settleState } from "./task-tree-score.mjs";
@@ -466,6 +472,7 @@ export async function openProductPathBench(build: {
     let projects: readonly ProjectOutcome[] = [];
     let inspected: unknown = null;
     const settleMs = input.settleMs ?? SETTLE_TIMEOUT_MS;
+    refuseToOutlastTheTest(settleMs, getCurrentTest()?.timeout);
     const asked: OwnerAnswer[] = [];
     let attending: ReturnType<typeof attend> | null = null;
     try {

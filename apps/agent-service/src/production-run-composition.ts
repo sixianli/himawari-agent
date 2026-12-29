@@ -15,6 +15,7 @@ import {
   type ModelInvocationAdmissionDescriptor,
   type ModelInvocationAdmissionResolver,
   ModelInvocationAdmissionService,
+  maySayNothingToAdd,
   modelVisibleCeiling,
   type NamedSkillPort,
   OwnerProfileService,
@@ -45,6 +46,7 @@ import { processStepWritesWholeFile } from "@himawari-agent/gateway-contracts";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import type { TrustedModelAdmissionGate } from "@himawari-agent/platform-node";
 import {
+  type AnswersInTime,
   type CacheWarmOutcome,
   historyKeptSince,
   type IdleCompactionOutcome,
@@ -86,6 +88,7 @@ import {
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import type { FailureSource } from "./production-failure-isolation.js";
 import { ProductionFileLabels } from "./production-file-labels.js";
+import { isInboxRun } from "./production-inbox-delivery.js";
 import {
   DEFAULT_MEMORY_BACKGROUND_SETTINGS,
   type MemoryBackgroundSettings,
@@ -244,7 +247,8 @@ export interface ProductionRunCompositionOptions {
   readonly backgroundCommands?: ProductionBackgroundCommands;
   readonly resumeBackgroundCommands?: ProductionBackgroundRunsOptions["resume"];
   readonly nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"];
-  readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed" | "toolProgress">;
+  readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed" | "toolProgress" | "thought">;
+  readonly answersInTime?: Omit<AnswersInTime, "applies" | "onThoughtTold">;
   readonly modelUsage?: ModelUsageRecording;
   readonly runObservations?: RunObservationRecording;
   readonly onModelAdmissionFailed?: (
@@ -670,7 +674,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
             threadId: request.threadId,
             runId: request.runId,
             timestamp: message.timestamp,
-            text: recallCitations.liveText(message.text),
+            text: maySayNothingToAdd(message.text) ? "" : recallCitations.liveText(message.text),
           }),
         onToolCallProgress: (request: RuntimeRequest, progress: RuntimeToolCallProgress) =>
           options.live?.toolProgress({
@@ -736,6 +740,19 @@ export function createProductionRunComposition(options: ProductionRunComposition
     now: () => clock.now(),
     logicalSlot: (_request, ordinal) => `agent-stream:${ordinal}`,
     ...liveProgress,
+    ...(options.answersInTime
+      ? {
+          answersInTime: {
+            ...options.answersInTime,
+            applies: async ({ runId, threadId }: RuntimeRequest) =>
+              threadId !== null &&
+              !isInboxRun(runId) &&
+              (await repository.threadRepository().readMain(ownerId, agentId)) === threadId,
+            onThoughtTold: ({ runId, threadId }: RuntimeRequest, words: string | null) =>
+              options.live?.thought({ threadId, runId, words }),
+          },
+        }
+      : {}),
     ...(options.onModelStreamFailed ? { onModelStreamFailed: options.onModelStreamFailed } : {}),
     ...(options.onModelStreamResent ? { onModelStreamResent: options.onModelStreamResent } : {}),
     cacheRetention: async (request: RuntimeRequest) =>
@@ -1208,6 +1225,13 @@ export function createProductionRunComposition(options: ProductionRunComposition
     words: {
       stopped: (runId) => reportedWords(runId, endingWords.stopped(runId)),
       failed: failedAnswer,
+    },
+    answerText: async (contentRef) => {
+      const payload = await payloads.get(contentRef);
+      if (!payload) throw new Error("RUN_ANSWER_MISSING");
+      return new TextDecoder("utf-8", { fatal: true }).decode(
+        await protector.unprotect({ ownerId, agentId, payload }),
+      );
     },
     runtime: timings.runtime(titledRuntime, "runtime"),
     trace,

@@ -10,11 +10,13 @@ import {
   type GovernedApprovalRequest,
   type HostDirectoryGrant,
   type OutboundContentCheckRequest,
+  ProductThreadGatewayAdapter,
   type ProjectStorePort,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
   type ThreadArtifact,
   ThreadCommandService,
+  ThreadQueryService,
 } from "@himawari-agent/application";
 import {
   createAgentId,
@@ -28,7 +30,9 @@ import {
   type GatewayV2Command,
   type GatewayV2Query,
   gatewayV2MessageSchema,
+  type ThreadGatewayMessage,
   type ThreadOnlineComputer,
+  threadGatewayMessageSchema,
 } from "@himawari-agent/gateway-contracts";
 import {
   openQualifiedDatabase,
@@ -64,14 +68,21 @@ import {
 } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProjectLineFiles } from "../../apps/agent-service/src/production-line-files.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { ProductionMessageOptions } from "../../apps/agent-service/src/production-message-options.ts";
 import { messageProjectsReader } from "../../apps/agent-service/src/production-message-projects.ts";
 import { ModelAllowance } from "../../apps/agent-service/src/production-model-allowance.ts";
+import { movedWordsReader } from "../../apps/agent-service/src/production-moved-words.ts";
 import {
   ONLINE_CAPABILITY_REF,
   ProductionOnlineWork,
 } from "../../apps/agent-service/src/production-online-work.ts";
 import { onlineWorkspace } from "../../apps/agent-service/src/production-online-workspace.ts";
+import {
+  ProductionOwnerMessages,
+  registerOwnerMessageSource,
+} from "../../apps/agent-service/src/production-owner-messages.ts";
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
+import { ProductionProjectFiles } from "../../apps/agent-service/src/production-project-files.ts";
 import {
   githubAccessOf,
   ProjectGithub,
@@ -93,6 +104,7 @@ import {
 } from "../../apps/agent-service/src/production-subthreads.ts";
 import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
+import { WebPushPresence } from "../../apps/agent-service/src/production-web-push.ts";
 import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.ts";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.ts";
 import {
@@ -196,6 +208,7 @@ export interface ProjectLineBench {
   acceptance(): ProductionAcceptance;
   budgetOf(threadId: string): ReturnType<ProjectStorePort["readBudget"]>;
   talkToMain(said?: string): Promise<string>;
+  talkIn(threadId: string, said: string): Promise<string>;
   inMain(
     said: string,
     args: Record<string, unknown>,
@@ -216,6 +229,24 @@ export interface ProjectLineBench {
   query<Row>(sql: string, ...parameters: unknown[]): Row[];
   messageProjects(): Promise<ReadonlyMap<string, readonly string[]>>;
   mainMessages(): Promise<string>;
+  ownerLooks(looking: boolean): void;
+  tap(threadId: string, label: string): Promise<void>;
+  shownIn(
+    threadId: string,
+    afterSequence?: number,
+    limit?: number,
+  ): Promise<{
+    readonly lines: readonly string[];
+    readonly buttons: readonly {
+      readonly messageId: string;
+      readonly setId: string;
+      readonly labels: readonly string[];
+      readonly optionIds: readonly string[];
+    }[];
+    readonly sequences: readonly number[];
+    readonly runs: readonly string[];
+    readonly next: number | null;
+  }>;
   coordinatorMessages(project?: string): Promise<string>;
   text(ref: string): Promise<string>;
   home(threadId: string): string;
@@ -508,10 +539,12 @@ export async function projectLineBench(
     const payloads = repository.payloadStore(ownerId, agentId);
     const threads = repository.threadRepository();
     const clock = { now };
+    let wakeInbox = () => {};
     const commands = new ThreadCommandService({
       repository: threads,
       clock,
       authority: () => fence,
+      ownerInbox: { queued: () => wakeInbox() },
     });
     const common = { ...scope, threads, commands, payloads, protector, clock };
     const mainThread = new ProductionMainThread(common);
@@ -529,6 +562,16 @@ export async function projectLineBench(
       store,
       conversation: (runId) => subthreads.conversation(runId),
     });
+    const shelf = new ProductionProjectFiles({
+      ...scope,
+      store: repository.projects(),
+      artifacts: repository.threadArtifacts(),
+      files: new ProjectLineFiles({ ownerId, computers, now, root: "files" }),
+      payloads,
+      protector,
+      now,
+      onFailure: (code, error) => failures.push({ code, error: String(error) }),
+    });
     const subthreads: ProductionSubthreads = new ProductionSubthreads({
       ...common,
       timeZone: fixedTimeZone("Asia/Tokyo"),
@@ -538,6 +581,7 @@ export async function projectLineBench(
       externalContent,
       threadOf: async (runId) => (await runSources.read(createRunId(runId)))?.threadId,
       projects: repository.projects(),
+      attached: (threadId, runId) => shelf.attached(threadId, runId),
     });
     const steering = new ProductionOwnerSteering({
       ...scope,
@@ -585,12 +629,27 @@ export async function projectLineBench(
       now,
       onFailure: (error) => failures.push({ allowance: String(error) }),
     });
+    const presence = new WebPushPresence();
+    const messageOptions = new ProductionMessageOptions({
+      ...common,
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      state: repository,
+      authority: () => lease,
+      registry: productionToolActionRegistry(),
+      mainThread: { read: () => mainThread.ensure() },
+    });
     const work = new ProductionProjectWork({
       modelBackAt: () => allowance.backAt(),
+      ownerWatching: () => phone === undefined || presence.ownerLooking(now()),
+      choices: {
+        under: (input) => messageOptions.offerUnder(input),
+        ofRun: (runId) => messageOptions.labelsOfRun(runId),
+      },
       ...(github ? { github } : {}),
       ...scope,
       store: repository.projects(),
       desk: subthreads.projectDesk,
+      files: shelf,
       acceptance,
       repository: projectFiles,
       ledger: repository.actionLedger(),
@@ -601,6 +660,7 @@ export async function projectLineBench(
       onFailure: (code, error) => failures.push({ code, error: String(error) }),
     });
     subthreads.attachProjects(work);
+    presence.whenOwnerComes(() => void work.ownerCame());
     const browserFiles = new ProductionBrowserFiles({
       ownerId,
       computer: createProductionComputerTools({
@@ -672,6 +732,7 @@ export async function projectLineBench(
       }),
     });
     const lines = new ProductionProjects({
+      files: shelf,
       ...scope,
       online: onlineWork,
       acceptance,
@@ -769,6 +830,7 @@ export async function projectLineBench(
       clock,
     });
     subthreads.registerSources(inbox.sources);
+    registerOwnerMessageSource(inbox.sources);
     subthreads.attach({
       inbox,
       cancelThreadRuns: cancelSubthreadRuns({
@@ -802,6 +864,16 @@ export async function projectLineBench(
         wakeRuns: () => undefined,
         pollMs: 20,
         subthreads,
+        ownerMessages: new ProductionOwnerMessages({
+          ...scope,
+          threads,
+          steering,
+          passOn: (said) => work.ownerSpoke(said),
+          limit: () => 20,
+          clock,
+          pollMs: 20,
+          released: () => runs.loop.wakeup(),
+        }),
         steerRun: (runId, ref, text) => steering.steer(runId, { ref, modelContent: text }),
         checkpoints: repository.runCheckpointStore(ownerId, agentId, fence),
       }),
@@ -814,6 +886,7 @@ export async function projectLineBench(
           `${now()} ${JSON.stringify(error)} ${String((error as Error)?.stack ?? error)}`,
         ),
     });
+    wakeInbox = () => loop.wake();
     inbox.onQueued(() => loop.wake());
     github?.onHeard(() => loop.wake());
     const gateway = buildHttpGatewayServer({
@@ -842,6 +915,8 @@ export async function projectLineBench(
       mainThread,
       subthreads,
       work,
+      presence,
+      messageOptions,
       tools,
       github,
       hear: async (
@@ -878,6 +953,7 @@ export async function projectLineBench(
           configuration: scope,
           work,
           ...(github ? { github } : {}),
+          files: shelf,
           repository: projectFiles,
           lines,
           clock,
@@ -901,14 +977,17 @@ export async function projectLineBench(
   }
 
   let instances = 1;
+  let phone: boolean | undefined;
   let live = await service("service-1");
   let calls = 0;
   const approvals: ProjectApproval[] = [];
 
-  const ownerRun = async (said = "用户的私房话") => {
+  const ownerRun = async (said = "用户的私房话", threadId?: string) => {
     calls += 1;
     const ref = `owner:${calls}`;
-    const main = await live.mainThread.ensure();
+    const main = (threadId ?? (await live.mainThread.ensure())) as Awaited<
+      ReturnType<typeof live.mainThread.ensure>
+    >;
     await live.payloads.put(
       await protector.protect({
         ...scope,
@@ -1227,6 +1306,7 @@ export async function projectLineBench(
         ...(doneWhen === undefined ? {} : { title: "改一处", done_when: doneWhen }),
       }),
     talkToMain: (said) => ownerRun(said),
+    talkIn: (threadId, said) => ownerRun(said, threadId),
     hear: (repository, signedWith) => live.hear(repository, signedWith),
     githubAccess: (line) =>
       githubAccessOf(live.github as ProjectGithub)(line, new AbortController().signal),
@@ -1255,6 +1335,76 @@ export async function projectLineBench(
         ...scope,
         messages: messages as never,
       });
+    },
+    shownIn: async (threadId, afterSequence = 0, limit = 200) => {
+      const adapter = new ProductThreadGatewayAdapter({
+        repository: live.threads,
+        queries: new ThreadQueryService(live.threads),
+        clock: { now },
+        messageOptions: live.messageOptions,
+        movedWords: movedWordsReader({
+          store: live.repository.projects(),
+          threads: live.threads,
+          mainThread: () => live.mainThread.ensure(),
+        }),
+      } as never);
+      const shown = (await adapter.query({
+        authentication: signedIn(scope.ownerId),
+        query: threadGatewayMessageSchema.parse({
+          schemaVersion: "gateway.thread.v3",
+          kind: "query",
+          type: "thread.detail",
+          messageId: randomUUID(),
+          correlationId: randomUUID(),
+          causationId: null,
+          scope,
+          authority: { deploymentId, authorityEpoch: 1, fencingToken: 1 },
+          actor: { actorType: "client", actorId: "device-projects" },
+          payload: { threadId, afterSequence, limit },
+        }) as never,
+      })) as Extract<ThreadGatewayMessage, { type: "thread.detail_snapshot" }>;
+      return {
+        lines: await Promise.all(
+          shown.payload.messages.map(
+            async (one) =>
+              `${one.saidInMainChat ? "主对话 " : ""}${one.role === "owner" ? "你" : "她"}：${await text(one.contentRef)}${one.moved ? `（${one.moved.direction === "to_main" ? "转给主对话" : `在${one.moved.project}里说的`}）` : ""}`,
+          ),
+        ),
+        buttons: shown.payload.messages.flatMap(({ messageId, options: shownOptions }) =>
+          shownOptions
+            ? [
+                {
+                  messageId,
+                  setId: shownOptions.setId,
+                  labels: shownOptions.items.map(({ label }) => label),
+                  optionIds: shownOptions.items.map(({ optionId }) => optionId),
+                },
+              ]
+            : [],
+        ),
+        sequences: shown.payload.messages.map(({ sequence }) => sequence),
+        runs: shown.payload.runs.map(({ runId }) => runId),
+        next: shown.payload.nextSequence,
+      };
+    },
+    ownerLooks: (looking) => {
+      phone = looking;
+      live.presence.beat("device:phone", looking, now());
+    },
+    tap: async (threadId, label) => {
+      const { buttons } = await bench.shownIn(threadId);
+      const found = buttons.findLast(({ labels }) => labels.includes(label));
+      const at = found?.labels.indexOf(label) ?? -1;
+      if (!found || at < 0) throw new Error(`没有“${label}”这个按钮：${JSON.stringify(buttons)}`);
+      await live.messageOptions.choose({
+        ...scope,
+        threadId,
+        messageId: found.messageId,
+        setId: found.setId,
+        optionId: found.optionIds[at],
+        idempotencyKey: randomUUID(),
+        authentication: signedIn(scope.ownerId),
+      } as never);
     },
     mainMessages: async () => messagesIn(await live.mainThread.ensure()),
     coordinatorMessages: async (project = "记账网页") => messagesIn(coordinatorOf(project) ?? ""),

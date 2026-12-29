@@ -230,6 +230,7 @@ import { threadMessageFilesReader } from "./production-message-files.js";
 import { messageProjectsReader } from "./production-message-projects.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
+import { movedWordsReader } from "./production-moved-words.js";
 import type { ProductionOwed } from "./production-owed.js";
 import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import type { ProductionOwnMailbox } from "./production-own-mailbox.js";
@@ -397,7 +398,13 @@ export interface ProductionHttpCompositionOptions {
   readonly modelJobs?: DeviceChatModelJobs;
   readonly live?: Pick<
     ExecutionLiveFeed,
-    "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
+    | "subscribe"
+    | "current"
+    | "firstEmittedAt"
+    | "toolProgressOf"
+    | "thoughtOf"
+    | "revisionOf"
+    | "toolContents"
   >;
   readonly appFieldTitles?: AppFieldTitles;
   readonly stepResults?: Pick<
@@ -534,6 +541,10 @@ export interface ProductionHttpCompositionOptions {
         ProductionOwnerSteering,
         "listening" | "deliver" | "steer" | "offer" | "finishingAnswer" | "passOn" | "takeBack"
       >;
+      readonly ownerSpokeInLine?: (said: {
+        readonly threadId: string;
+        readonly runId: string;
+      }) => Promise<boolean>;
       readonly wakeRuns: () => void;
     };
     readonly onDiagnostic?: (event: Record<string, string>) => void;
@@ -1159,6 +1170,11 @@ export async function createProductionHttpComposition(
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches(), repository.memoryBook()),
     ...(options.ownMailbox ? { letters: lettersInChatReader(options.ownMailbox.mailbox) } : {}),
     messageProjects: messageProjectsReader(repository.projects()),
+    movedWords: movedWordsReader({
+      store: repository.projects(),
+      threads,
+      mainThread: () => mainThread.read(),
+    }),
     ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
     ...(options.soulNotices ? { soulNotices: options.soulNotices } : {}),
     chatAppTitle,
@@ -1344,6 +1360,7 @@ export async function createProductionHttpComposition(
         agentId,
         threads,
         ...(mainThreadInbox.steering ? { steering: mainThreadInbox.steering } : {}),
+        ...(mainThreadInbox.ownerSpokeInLine ? { passOn: mainThreadInbox.ownerSpokeInLine } : {}),
         limit: () =>
           configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun,
         clock: { now: clock },

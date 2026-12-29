@@ -175,6 +175,11 @@ export class AmphionVoiceFront implements VoiceFront {
     this.#waitWithProgress(this.#options.words.asksOwner(title), this.#options.now());
   }
 
+  beQuiet(): void {
+    this.#answers = [];
+    this.#progress = null;
+  }
+
   close(): void {
     if (this.#closed) return;
     this.#send({ type: "session.end" });

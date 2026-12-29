@@ -10,6 +10,8 @@ public enum ProjectsDemo {
     public static let lacking = "project-demo-lacking"
     public static let working = "project-demo-working"
     public static let several = "project-demo-several"
+    public static let led = "project-demo-led"
+    public static let planning = "project-demo-planning"
 
     @MainActor
     private final class Lines {
@@ -27,7 +29,7 @@ public enum ProjectsDemo {
                 ProjectSummary(projectId: working, name: "旅行地图", state: .working, updatedAt: ago(0.2)),
                 ProjectSummary(projectId: lacking, name: "照片整理工具", state: .unfinished, updatedAt: ago(26)),
             ],
-            pages: [done: donePage, lacking: lackingPage, working: workingPage, several: severalPage],
+            pages: [done: donePage, lacking: lackingPage, working: workingPage, several: severalPage, led: ledPage, planning: planningPage],
             proofs: [
                 key: ProjectProof(
                     text: "记一笔账，刷新以后还在",
@@ -87,7 +89,8 @@ public enum ProjectsDemo {
                     projectId: line.projectId, threadId: line.threadId, title: line.title, state: .merging, branch: line.branch,
                     requirements: line.requirements, pull: line.pull.map { pull(number: $0.number, title: $0.title) }
                 )
-            }
+            },
+            shared: OwnerFilesStore(files: ManageDemo.latestFiles(), contents: ["f-notes-1": Data("在“成员”里点“邀请”，把链接发给同事。".utf8)])
         )
     }
 
@@ -97,6 +100,18 @@ public enum ProjectsDemo {
 
     static func linePage(_ threadId: String) -> some View {
         ProjectLineDetailPage(store: store(), project: severalPage, threadId: threadId, title: "", links: ProjectLinks(say: { _ in }))
+    }
+
+    public static func talkPage(_ projectId: String, chat: @escaping @MainActor (_ threadId: String, _ words: ProjectChatWords) -> AnyView) -> some View {
+        ProjectHomePage(store: store(), projectId: projectId, links: ProjectLinks(say: { _ in }, chat: chat, tell: { _, _ in }))
+    }
+
+    public static func lineTalkPage(_ threadId: String, chat: @escaping @MainActor (_ threadId: String, _ words: ProjectChatWords) -> AnyView) -> some View {
+        ProjectLineTalkPage(store: store(), project: ledPage, threadId: threadId, title: "", links: ProjectLinks(say: { _ in }, chat: chat, tell: { _, _ in }))
+    }
+
+    static func planPage(_ projectId: String) -> some View {
+        ProjectPlanPage(store: store(), projectId: projectId, links: ProjectLinks(say: { _ in }, tell: { _, _ in }))
     }
 
     static func outputPage() -> some View {
@@ -152,6 +167,8 @@ public enum ProjectsDemo {
     static let askingLine = "thread:demo-month"
     static let readyLine = "thread:demo-publish"
     static let solvedLine = "thread:demo-export"
+    public static let draggingLine = "thread:demo-dark"
+    public static let finishedLine = "thread:demo-category"
 
     private static let lines: [String: ProjectLinePage] = [
         "thread:demo-done": ProjectLinePage(
@@ -168,6 +185,23 @@ public enum ProjectsDemo {
             projectId: several, threadId: readyLine, title: "发到网上", state: .waitingMerge, branch: "himawari/publish",
             requirements: [ProjectRequirement(text: "推送主分支就更新网站", outcome: .met, reason: nil, check: key)],
             pull: pull(number: 6, title: "发到网上", mergeCommit: "9c8d7e6")
+        ),
+        draggingLine: ProjectLinePage(
+            projectId: led, threadId: draggingLine, title: "拖动卡片", state: .working, branch: "himawari/drag-cards",
+            requirements: [ProjectRequirement(text: "拖到别的列，刷新以后位置还在", outcome: nil, reason: nil, check: nil)], pull: nil,
+            steps: [
+                ProjectLinePage.Step(text: "做出几列", done: true), ProjectLinePage.Step(text: "能拖动", done: true),
+                ProjectLinePage.Step(text: "记住位置", done: false), ProjectLinePage.Step(text: "跑测试", done: false),
+            ],
+            takenOver: true,
+            letters: [
+                ProjectLinePage.Letter(from: "拖动卡片", to: "导出表格", about: "位置用什么数存", text: "导出的时候要按位置排吗？我打算用小数存位置。", at: ago(0.6), answered: true),
+                ProjectLinePage.Letter(from: "导出表格", to: "拖动卡片", about: "位置用什么数存", text: "要按位置排，小数可以，从小到大就行。", at: ago(0.5), answered: true),
+            ]
+        ),
+        finishedLine: ProjectLinePage(
+            projectId: led, threadId: finishedLine, title: "登录", state: .done, branch: "himawari/sign-in",
+            requirements: [ProjectRequirement(text: "登录以后只看得到自己团队的任务", outcome: .met, reason: nil, check: key)], pull: nil
         ),
         solvedLine: ProjectLinePage(
             projectId: several, threadId: solvedLine, title: "导出表格", state: .merging, branch: "himawari/export-table",
@@ -196,6 +230,48 @@ public enum ProjectsDemo {
         opens: ProjectOpens(threadId: "thread:demo-category", version: 2),
         github: github("kakeibo", nil),
         spentMicros: 2_300_000, orderSpentMicros: 2_300_000, budgetMicros: 5_000_000
+    )
+
+    private static let ledPage = ProjectPage(
+        projectId: led, name: "团队任务板", state: .asking, updatedAt: ago(0.1), threadId: "thread:demo-several", program: "web",
+        requirements: [],
+        lines: [
+            ProjectLine(threadId: askingLine, title: "邀请同事", state: .asking, updatedAt: ago(0.1)),
+            ProjectLine(threadId: "thread:demo-dark", title: "拖动卡片", state: .working, updatedAt: ago(0.1)),
+            ProjectLine(threadId: solvedLine, title: "导出表格", state: .merging, updatedAt: ago(0.1)),
+            ProjectLine(threadId: nil, title: "手机上也好用", state: .waiting, after: "拖动卡片", updatedAt: ago(0.1)),
+            ProjectLine(threadId: "thread:demo-category", title: "登录", state: .done, updatedAt: ago(0.4)),
+        ],
+        versions: [ProjectVersion(number: 1, title: "能登录", backTo: nil, createdAt: ago(4), program: "web", threadId: "thread:demo-category")],
+        opens: ProjectOpens(threadId: "thread:demo-category", version: 1),
+        github: github("team-board", nil),
+        spentMicros: 2_300_000, orderSpentMicros: 2_300_000, budgetMicros: 15_000_000,
+        plan: ProjectPlan(
+            talkThreadId: "thread-device-0000000000000000000000000000000a",
+            stages: [
+                ProjectPlan.Stage(title: "能登录，能建任务", state: .passed),
+                ProjectPlan.Stage(title: "几个人一起用", state: .now),
+                ProjectPlan.Stage(title: "手机上也好用", state: .later),
+            ],
+            checklist: [
+                ProjectPlan.Item(text: "登录以后只看得到自己团队的任务", met: true, stage: 0),
+                ProjectPlan.Item(text: "建一个任务，刷新以后还在", met: true, stage: 0),
+                ProjectPlan.Item(text: "两个人同时看，一个人拖动，另一个人马上看到", met: false, stage: 1),
+                ProjectPlan.Item(text: "手机宽度下不用左右滑", met: false, stage: 2),
+                ProjectPlan.Item(text: "哪一页都没有报错", met: false),
+            ],
+            replaced: [ProjectPlan.Replaced(messageId: "m4", text: "首页先看全队的任务")]
+        ),
+        files: ProjectFiles(
+            given: [ProjectFiles.File(artifactId: "f-old-tasks", name: "旧任务表格.csv")],
+            made: [ProjectFiles.File(artifactId: "f-notes-1", name: "怎么邀请同事.txt")]
+        )
+    )
+
+    private static let planningPage = ProjectPage(
+        projectId: planning, name: "旅行分账", state: .working, updatedAt: ago(0), threadId: nil, program: nil,
+        requirements: [], versions: [], spentMicros: 0, orderSpentMicros: 0, budgetMicros: 10_000_000,
+        plan: ProjectPlan(talkThreadId: "thread-device-0000000000000000000000000000000a")
     )
 
     private static let lackingPage = ProjectPage(

@@ -20,6 +20,13 @@ public enum ProjectState: String, Decodable, Sendable {
 
     public var isBusy: Bool { self == .working || self == .checking }
 
+    public var isAnsweredByTheCoordinator: Bool {
+        switch self {
+        case .notStarted, .waiting, .overBudget, .stopped, .done: true
+        case .working, .checking, .stuck, .unfinished, .asking, .waitingMerge, .merging: false
+        }
+    }
+
     public var group: ProjectLineGroup {
         switch self {
         case .overBudget, .stuck, .stopped, .unfinished, .asking, .waitingMerge: .needsYou
@@ -202,6 +209,106 @@ public struct ProjectOpens: Decodable, Sendable, Equatable {
     }
 }
 
+public struct ProjectPlan: Decodable, Sendable, Equatable {
+    public struct Stage: Decodable, Sendable, Equatable {
+        public enum State: String, Decodable, Sendable {
+            case passed
+            case now
+            case later
+
+            public init(from decoder: any Decoder) throws {
+                self = State(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .later
+            }
+        }
+
+        public let title: String
+        public let state: State
+
+        public init(title: String, state: State) {
+            self.title = title
+            self.state = state
+        }
+    }
+
+    public struct Item: Decodable, Sendable, Equatable {
+        public let text: String
+        public let met: Bool
+        public let stage: Int?
+
+        public init(text: String, met: Bool, stage: Int? = nil) {
+            self.text = text
+            self.met = met
+            self.stage = stage
+        }
+    }
+
+    public struct Replaced: Decodable, Sendable, Equatable {
+        public let messageId: String
+        public let text: String
+
+        public init(messageId: String, text: String) {
+            self.messageId = messageId
+            self.text = text
+        }
+    }
+
+    public struct Chapter: Sendable, Equatable {
+        public let title: String?
+        public let items: [Item]
+    }
+
+    public let talkThreadId: String?
+    public let waitsUntil: Date?
+    public let finalCheck: Bool
+    public let stages: [Stage]
+    public let checklist: [Item]
+    public let replaced: [Replaced]?
+
+    public init(talkThreadId: String?, waitsUntil: Date? = nil, finalCheck: Bool = false, stages: [Stage] = [], checklist: [Item] = [], replaced: [Replaced]? = nil) {
+        self.replaced = replaced
+        self.talkThreadId = talkThreadId
+        self.waitsUntil = waitsUntil
+        self.finalCheck = finalCheck
+        self.stages = stages
+        self.checklist = checklist
+    }
+
+    public var met: Int { checklist.filter(\.met).count }
+
+    public var chapters: [Chapter] {
+        guard !stages.isEmpty else { return checklist.isEmpty ? [] : [Chapter(title: nil, items: checklist)] }
+        let staged = stages.enumerated().map { index, stage in
+            Chapter(title: stage.title, items: checklist.filter { $0.stage == index })
+        }
+        let rest = checklist.filter { item in item.stage.map { !stages.indices.contains($0) } ?? true }
+        return (staged + [Chapter(title: nil, items: rest)]).filter { !$0.items.isEmpty }
+    }
+}
+
+public struct ProjectFiles: Decodable, Sendable, Equatable {
+    public struct File: Decodable, Sendable, Equatable, Identifiable {
+        public let artifactId: String
+        public let name: String
+
+        public init(artifactId: String, name: String) {
+            self.artifactId = artifactId
+            self.name = name
+        }
+
+        public var id: String { artifactId }
+    }
+
+    public let given: [File]
+    public let made: [File]
+
+    public init(given: [File] = [], made: [File] = []) {
+        self.given = given
+        self.made = made
+    }
+
+    public var isEmpty: Bool { given.isEmpty && made.isEmpty }
+}
+
 public struct ProjectPage: Decodable, Sendable, Equatable {
     public let projectId: String
     public let name: String
@@ -217,8 +324,12 @@ public struct ProjectPage: Decodable, Sendable, Equatable {
     public let spentMicros: Int
     public let orderSpentMicros: Int
     public let budgetMicros: Int?
+    public let plan: ProjectPlan?
+    public let files: ProjectFiles?
 
-    public init(projectId: String, name: String, state: ProjectState, updatedAt: Date, threadId: String?, program: String?, requirements: [ProjectRequirement], lines: [ProjectLine] = [], versions: [ProjectVersion], opens: ProjectOpens? = nil, github: ProjectGithub? = nil, spentMicros: Int, orderSpentMicros: Int, budgetMicros: Int?) {
+    public init(projectId: String, name: String, state: ProjectState, updatedAt: Date, threadId: String?, program: String?, requirements: [ProjectRequirement], lines: [ProjectLine] = [], versions: [ProjectVersion], opens: ProjectOpens? = nil, github: ProjectGithub? = nil, spentMicros: Int, orderSpentMicros: Int, budgetMicros: Int?, plan: ProjectPlan? = nil, files: ProjectFiles? = nil) {
+        self.plan = plan
+        self.files = files
         self.lines = lines
         self.opens = opens
         self.projectId = projectId
@@ -244,6 +355,14 @@ public struct ProjectPage: Decodable, Sendable, Equatable {
     public var allMet: Bool { state == .done && !requirements.isEmpty && lacking == 0 }
 
     public var newestFirst: [ProjectVersion] { versions.sorted { $0.number > $1.number } }
+
+    public var waitingForYou: [ProjectLine] { lines.filter { [.asking, .waitingMerge, .overBudget].contains($0.state) } }
+
+    public var underWay: [ProjectLine] { lines.filter { [.working, .checking, .merging, .stuck, .unfinished].contains($0.state) } }
+
+    public var notStarted: [ProjectLine] { lines.filter { [.notStarted, .waiting, .stopped].contains($0.state) } }
+
+    public var finished: [ProjectLine] { lines.filter { $0.state == .done } }
 
     public var hasSeveralLines: Bool { lines.count > 1 }
 
@@ -282,6 +401,40 @@ public struct ProjectLinePage: Decodable, Sendable, Equatable {
         }
     }
 
+    public struct Step: Decodable, Sendable, Equatable {
+        public let text: String
+        public let done: Bool
+
+        public init(text: String, done: Bool) {
+            self.text = text
+            self.done = done
+        }
+    }
+
+    public struct Letter: Decodable, Sendable, Equatable {
+        public let from: String
+        public let to: String
+        public let about: String
+        public let text: String
+        public let at: Date
+        public let answered: Bool
+
+        public init(from: String, to: String, about: String, text: String, at: Date, answered: Bool) {
+            self.from = from
+            self.to = to
+            self.about = about
+            self.text = text
+            self.at = at
+            self.answered = answered
+        }
+    }
+
+    public struct Exchange: Sendable, Equatable {
+        public let with: String
+        public let about: String
+        public let letters: [Letter]
+    }
+
     public let projectId: String
     public let threadId: String
     public let title: String
@@ -292,8 +445,11 @@ public struct ProjectLinePage: Decodable, Sendable, Equatable {
     public let pull: ProjectPull?
     public let conflict: Conflict?
     public let fixes: [Fix]
+    private let steps: [Step]?
+    private let takenOver: Bool?
+    private let letters: [Letter]?
 
-    public init(projectId: String, threadId: String, title: String, state: ProjectState, after: String? = nil, branch: String?, requirements: [ProjectRequirement], pull: ProjectPull?, conflict: Conflict? = nil, fixes: [Fix] = []) {
+    public init(projectId: String, threadId: String, title: String, state: ProjectState, after: String? = nil, branch: String?, requirements: [ProjectRequirement], pull: ProjectPull?, conflict: Conflict? = nil, fixes: [Fix] = [], steps: [Step] = [], takenOver: Bool = false, letters: [Letter] = []) {
         self.projectId = projectId
         self.threadId = threadId
         self.title = title
@@ -304,6 +460,28 @@ public struct ProjectLinePage: Decodable, Sendable, Equatable {
         self.pull = pull
         self.conflict = conflict
         self.fixes = fixes
+        self.steps = steps
+        self.takenOver = takenOver
+        self.letters = letters
+    }
+
+    public var plannedSteps: [Step] { steps ?? [] }
+
+    public var stepNow: Step? { state.isBusy ? plannedSteps.first { !$0.done } : nil }
+
+    public var changedHands: Bool { takenOver ?? false }
+
+    public var exchanges: [Exchange] {
+        var found: [Exchange] = []
+        for letter in letters ?? [] {
+            let other = letter.from == title ? letter.to : letter.from
+            if let index = found.firstIndex(where: { $0.with == other && $0.about == letter.about }) {
+                found[index] = Exchange(with: other, about: letter.about, letters: found[index].letters + [letter])
+            } else {
+                found.append(Exchange(with: other, about: letter.about, letters: [letter]))
+            }
+        }
+        return found
     }
 
     public static func decode(_ data: Data) throws -> ProjectLinePage {

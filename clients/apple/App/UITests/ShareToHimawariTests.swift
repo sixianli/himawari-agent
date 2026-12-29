@@ -77,7 +77,7 @@ final class ShareToHimawariTests: XCTestCase {
         XCTAssertEqual(phrases.allElementsBoundByIndex.map { $0.label }, ["翻译一下", "收藏"], "the sheet offers something else than this site's own phrases, newest first")
         XCTAssertTrue(app.staticTexts["handover.said"].firstMatch.exists, "the phrases have no heading")
         let first = phrases.firstMatch
-        XCTAssertGreaterThanOrEqual(first.frame.height, 44, "the phrase is smaller than a finger")
+        XCTAssertTrue(DemoApp.isFingerSized(first.frame.height), "the phrase is smaller than a finger")
         XCTAssertTrue(first.isHittable, "the keyboard covers the phrases")
         first.tap()
         let field = app.descendants(matching: .any)["handover.request"].firstMatch

@@ -166,6 +166,7 @@ export interface ProductionModelComposition {
     onOutcome: NonNullable<PiJudgeOptions["onOutcome"]>,
   ): JudgmentPort;
   voiceTalk?(modelRef: string): PhoneTalkModelPort;
+  thoughtTalk?(modelRef: string): PhoneTalkModelPort;
   readonly piModels: PiModelBindingPort;
   readonly transport: PiModelTransport;
   readonly payloadBoundary: ProtectedPiModelPayloadBoundary;
@@ -683,7 +684,7 @@ export function createProductionModelComposition(
       .catch(options.usage.onFailure);
   };
 
-  const voiceTalk: NonNullable<ProductionModelComposition["voiceTalk"]> = (modelRef) =>
+  const quickWords = (modelRef: string, name: string): PhoneTalkModelPort =>
     new PiPhoneTalk({
       ...PHONE_TALK_LIMITS,
       modelRef,
@@ -698,8 +699,10 @@ export function createProductionModelComposition(
       },
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
-      onUsage: recordUsage(VOICE_TALK_PURPOSE, "voice-talk"),
+      onUsage: recordUsage(VOICE_TALK_PURPOSE, name),
     });
+  const voiceTalk = (modelRef: string) => quickWords(modelRef, "voice-talk");
+  const thoughtTalk = (modelRef: string) => quickWords(modelRef, "thought-told");
 
   const judge: NonNullable<ProductionModelComposition["judge"]> = (judgments, onOutcome) =>
     new PiJudge({
@@ -723,6 +726,7 @@ export function createProductionModelComposition(
     model,
     judge,
     voiceTalk,
+    thoughtTalk,
     piModels,
     transport,
     payloadBoundary,

@@ -1,3 +1,4 @@
+import HimawariCore
 import SwiftUI
 
 public struct GroupedPage<Content: View>: View {
@@ -12,8 +13,9 @@ public struct GroupedPage<Content: View>: View {
     }
 
     public var body: some View {
+        let _ = MainWork.shared.note("page-view")
         #if DEBUG
-        let _ = PageBuilds.add()
+        let _ = PageBuilds.add(title ?? "")
         #endif
         List { content }
             #if os(iOS)
@@ -33,8 +35,12 @@ public struct GroupedPage<Content: View>: View {
 @MainActor
 public enum PageBuilds {
     public private(set) static var total = 0
+    public private(set) static var byTitle: [String: Int] = [:]
 
-    static func add() { total += 1 }
+    static func add(_ title: String) {
+        total += 1
+        byTitle[title, default: 0] += 1
+    }
 }
 #endif
 
