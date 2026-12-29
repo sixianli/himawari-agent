@@ -23,7 +23,7 @@ import {
   type MemoryOriginName,
   mergedOutsideOrigin,
 } from "@himawari-agent/gateway-contracts";
-import type { Embedder } from "@himawari-agent/memory-engine";
+import type { Embedder, EmbedWithin } from "@himawari-agent/memory-engine";
 import type {
   MemoryWorkBacklog,
   MemoryWorkRequest,
@@ -65,7 +65,10 @@ export interface ProductionMemoryRecheckOptions {
   readonly book: Pick<MemoryBookStorePort, "directGeneration">;
   readonly writer: Pick<ProductionMemoryWriter, "conversationAt">;
   readonly evidence: (question: MemoryEvidenceQuestion) => Promise<MemoryEvidenceAnswer>;
-  readonly embedder?: Pick<Embedder, "embedQuery" | "embedDocument"> | null;
+  readonly meaning?: {
+    readonly embedder: Pick<Embedder, "embedQuery" | "embedDocument">;
+    readonly within: EmbedWithin;
+  } | null;
   readonly originOfMark: (mark: string) => MemoryOriginName | undefined;
   readonly payloads: Pick<PayloadStorePort, "get" | "put">;
   readonly protector: PayloadProtectorPort;
@@ -116,6 +119,7 @@ interface ReadFile
 interface Subject {
   readonly text: string;
   readonly quote: string | undefined;
+  readonly dataClassification: ProductMemoryRecord["dataClassification"];
   readonly owners: MemoryConversation["owners"];
   readonly files: readonly ReadFile[];
   readonly ask: ProductionMemoryRecheckOptions["evidence"];
@@ -255,13 +259,20 @@ export class ProductionMemoryRecheck {
     this.#meanings.clear();
     const settled: { readonly memory: ProductMemoryRecord; readonly found: Settled }[] = [];
     let unanswered = 0;
+    let failure: { readonly error: unknown } | undefined;
     for (const memory of due) {
-      if (this.#stopping) return;
-      const found = await this.#settle(memory);
-      if (found === "unanswered") unanswered += 1;
-      else settled.push({ memory, found });
+      if (this.#stopping) break;
+      try {
+        const found = await this.#settle(memory);
+        if (found === "unanswered") unanswered += 1;
+        else settled.push({ memory, found });
+      } catch (error) {
+        failure = { error };
+        break;
+      }
     }
     if (settled.length > 0) await this.#apply(request, settled);
+    if (failure) throw failure.error;
     if (unanswered > 0) throw new MemoryRecheckUnansweredError();
   }
 
@@ -391,6 +402,7 @@ export class ProductionMemoryRecheck {
     const subject: Subject = {
       text,
       quote,
+      dataClassification: memory.dataClassification,
       owners,
       files: await Promise.all(files.map((file) => this.#readFile(file, quote))),
       ask: (question) => {
@@ -462,17 +474,22 @@ export class ProductionMemoryRecheck {
     return undefined;
   }
 
-  #meaningsOf(pieces: readonly string[]): Promise<readonly Float32Array[]> {
+  #meaningsOf(
+    pieces: readonly string[],
+    { dataClassification }: Subject,
+  ): Promise<readonly Float32Array[]> {
     const key = digest(pieces);
     const known = this.#meanings.get(key);
     if (known) return known;
-    const { embedder } = this.#options;
+    const { meaning } = this.#options;
     const read = (async () => {
       const meanings: Float32Array[] = [];
-      if (embedder)
+      if (meaning)
         for (const piece of pieces) {
           if (this.#stopping) throw new MemoryRecheckUnansweredError();
-          meanings.push(await embedder.embedDocument(piece));
+          meanings.push(
+            await meaning.within(dataClassification, () => meaning.embedder.embedDocument(piece)),
+          );
         }
       return meanings;
     })();
@@ -482,37 +499,40 @@ export class ProductionMemoryRecheck {
 
   async #rankings(
     pieces: readonly string[],
-    points: readonly string[],
+    subject: Subject,
   ): Promise<readonly (readonly number[])[]> {
-    const { embedder } = this.#options;
+    const { meaning } = this.#options;
     const ranked = (scores: readonly number[]) =>
       scores
         .map((score, index) => ({ score, index }))
         .filter(({ score }) => score > 0)
         .toSorted((left, right) => right.score - left.score || left.index - right.index)
         .map(({ index }) => index);
-    const meanings = await this.#meaningsOf(pieces);
+    const meanings = await this.#meaningsOf(pieces, subject);
     const rankings: (readonly number[])[] = [];
-    for (const point of points) {
+    for (const point of pointsOf(subject.text)) {
       const wanted = pairs(point);
       rankings.push(ranked(pieces.map((piece) => shared(wanted, piece))));
-      if (!embedder) continue;
-      const meaning = await embedder.embedQuery(point);
-      rankings.push(ranked(meanings.map((piece) => likeness(meaning, piece))));
+      if (!meaning) continue;
+      const wantedMeaning = await meaning.within(subject.dataClassification, () =>
+        meaning.embedder.embedQuery(point),
+      );
+      rankings.push(ranked(meanings.map((piece) => likeness(wantedMeaning, piece))));
     }
     return rankings;
   }
 
   async #passages(
-    { text, quote }: Subject,
+    subject: Subject,
     { lines, holdsQuote }: ReadFile,
   ): Promise<ReadonlyMap<string, string>> {
+    const { text, quote } = subject;
     const quoted =
       quote === undefined || !holdsQuote
         ? undefined
         : (lines.find((line) => textHoldsQuote(quote, line)) ?? closest(quote, lines, 1)[0]);
     const pieces = piecesOf(lines);
-    const together = composed(pieces, await this.#rankings(pieces, pointsOf(text)));
+    const together = composed(pieces, await this.#rankings(pieces, subject));
     const near = closest(text, lines, PASSAGE_LINES).join("\n");
     return new Map([
       ...(quoted === undefined

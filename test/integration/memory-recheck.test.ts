@@ -9,7 +9,12 @@ import {
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import type { MemoryOriginName } from "@himawari-agent/gateway-contracts";
-import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
+import {
+  type Embedder,
+  type EmbeddingBoundary,
+  type EmbedWithin,
+  HybridMemoryProvider,
+} from "@himawari-agent/memory-engine";
 import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
@@ -25,7 +30,13 @@ import {
   ProductionMemoryRecheck,
 } from "../../apps/agent-service/src/production-memory-recheck.js";
 import { ProductionMemoryWriter } from "../../apps/agent-service/src/production-memory-write.js";
+import { createProductionRunMemory } from "../../apps/agent-service/src/production-run-memory.js";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.js";
+import {
+  LOCAL_EMBEDDING_MODEL,
+  localEmbeddingDescriptor,
+  localEmbeddingResponse,
+} from "../../apps/agent-service/test/local-embedding.fixture.js";
 
 const OWNER_ID = createOwnerId("owner-recheck");
 const AGENT_ID = createAgentId("agent-recheck");
@@ -75,6 +86,53 @@ const embedder: Embedder = {
   embedQuery: meaningOf,
   embedDocument: meaningOf,
 };
+const EMBEDDING = { ...localEmbeddingDescriptor(), dimensions: 2 };
+
+function guardedEmbedding() {
+  let guard: EmbeddingBoundary | undefined;
+  const runMemory = createProductionRunMemory({
+    configuration: {
+      ...scope,
+      deadlines: { providerRequestMs: 30_000 },
+      memory: { dimensions: EMBEDDING.dimensions },
+      secretReferences: [],
+      modelDescriptors: [EMBEDDING],
+    } as never,
+    projection: {
+      bindEmbeddingBoundary: (boundary) => {
+        guard = boundary;
+      },
+    },
+    payloads: { get: async () => undefined },
+    memory: { search: async () => [] },
+    admission: async () => undefined,
+    budget: {} as never,
+    assertActive: async () => {},
+    now: () => NOW,
+  });
+  const embed = async (text: string) => {
+    if (!guard) throw new Error("the embedding boundary is missing");
+    const response = await guard(
+      {
+        identity: LOCAL_EMBEDDING_MODEL,
+        model: LOCAL_EMBEDDING_MODEL,
+        input: text,
+        dimensions: EMBEDDING.dimensions,
+      },
+      async () => localEmbeddingResponse([...(await meaningOf(text))]),
+    );
+    return Float32Array.from(response.data[0]?.embedding ?? []);
+  };
+  const guarded: Embedder = {
+    model: LOCAL_EMBEDDING_MODEL,
+    dimensions: EMBEDDING.dimensions,
+    embedQuery: embed,
+    embedDocument: embed,
+  };
+  const within: EmbedWithin = (dataClassification, operation) =>
+    runMemory.embedForMaintenance({ deadlineAt: at(22, 59), dataClassification }, operation);
+  return { embedder: guarded, within };
+}
 
 const answers: Readonly<Record<string, (question: MemoryEvidenceQuestion) => boolean>> = {
   meaning: (question) =>
@@ -282,7 +340,7 @@ describe("[ADR-0378] memories that were waiting to be confirmed get their real s
     });
     const store = repository.memoryChangeBatches();
     const asked: MemoryEvidenceQuestion[] = [];
-    const judge = { silent: false };
+    const judge = { silent: false, breaksOn: "" };
     const recheck = (onResult: (result: MemoryRecheckResult) => void = () => {}) =>
       new ProductionMemoryRecheck({
         onResult,
@@ -292,9 +350,11 @@ describe("[ADR-0378] memories that were waiting to be confirmed get their real s
         store,
         book,
         writer,
-        embedder,
+        meaning: guardedEmbedding(),
         evidence: async (question): Promise<MemoryEvidenceAnswer> => {
           asked.push(question);
+          if (judge.breaksOn && "memory" in question && question.memory.includes(judge.breaksOn))
+            throw new Error("JUDGE_BROKEN");
           if (judge.silent) return "unanswered";
           return answers[question.asks]?.(question) ? "confirmed" : "not_confirmed";
         },
@@ -529,6 +589,26 @@ describe("[ADR-0378] memories that were waiting to be confirmed get their real s
     await f.recheck().runDue(f.request);
     expect(await f.origins()).toEqual({ peanut: "owner" });
     expect(await f.recheck().backlog(scope)).toMatchObject({ count: 0 });
+  });
+
+  it("[I-261229-qqxp] keeps what it already placed when a later memory fails, and asks again only about that one", async () => {
+    const f = await fixture();
+    await f.waiting("peanut", "主人对花生过敏", { at: at(7, 1), marks: ["web_search"] });
+    await f.waiting("coffee", "主人每天早上喝手冲咖啡", {
+      at: at(13, 3),
+      marks: ["owner_attachment"],
+    });
+    f.judge.breaksOn = "花生";
+    await expect(f.recheck().runDue(f.request)).rejects.toThrow("JUDGE_BROKEN");
+    expect(await f.origins()).toEqual({ peanut: "unchecked", coffee: "file" });
+
+    f.judge.breaksOn = "";
+    f.asked.length = 0;
+    await f.recheck().runDue(f.request);
+    expect(await f.origins()).toEqual({ peanut: "owner", coffee: "file" });
+    expect(
+      f.asked.filter((question) => "memory" in question && question.memory.includes("手冲咖啡")),
+    ).toEqual([]);
   });
 
   it("[I-261229-qqxp] says in numbers why a memory could not be placed, without any of its words", async () => {
