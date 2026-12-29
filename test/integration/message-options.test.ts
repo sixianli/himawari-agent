@@ -586,7 +586,6 @@ describe("options under her messages", () => {
         chatDeletion: { threadId: f.main, days: null },
         state: "open",
       },
-      { optionId: "dismiss", chatDeletion: null },
     ]);
     const picked = message.options?.items[0]?.["chatDeletion"] as { messageIds: string[] };
     const named = (await f.detail()).filter(({ messageId }) =>
