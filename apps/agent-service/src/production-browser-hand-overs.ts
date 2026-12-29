@@ -119,7 +119,7 @@ export function handOverDisplay(
           label: wording.page,
           value: approvalBodyPreview(place, APPROVAL_CARD_TEXT_MAX_CHARACTERS) ?? "",
         },
-        { label: wording.seenAt, value: clockText(locale, seenAt, timeZone) },
+        ...(card ? [{ label: wording.seenAt, value: clockText(locale, seenAt, timeZone) }] : []),
       ],
       warnings: card ? [...card.also] : [],
       fields: [],

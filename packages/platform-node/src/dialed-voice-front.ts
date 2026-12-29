@@ -146,6 +146,7 @@ export class DialedVoiceFronts implements VoiceFrontPort {
       hear: (sound) => front.hear(sound),
       alreadyAsked: (text) => front.alreadyAsked(text),
       answer: (answer, messageId) => front.answer(answer, messageId),
+      readOn: (piece) => front.readOn(piece),
       progress: (text) => front.progress(text),
       asksOwner: (title) => front.asksOwner(title),
       beQuiet: () => front.beQuiet(),

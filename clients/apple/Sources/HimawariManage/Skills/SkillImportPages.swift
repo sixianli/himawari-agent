@@ -22,7 +22,7 @@ struct SkillImportPage: View {
         }
         .overlay { state }
         .safeAreaInset(edge: .bottom) {
-            if let package { buttons(package) }
+            if let package { buttons(package).pinnedBar("skill-import.answers") }
         }
         .alert(M.skillInstallFailed, isPresented: $installFailed) {}
     }
@@ -34,7 +34,7 @@ struct SkillImportPage: View {
             ProgressView()
         case .refused(let problem):
             ContentUnavailableView {
-                Label(M.skillImportRefused, systemImage: "doc.badge.ellipsis")
+                Label(wholeTitle: M.skillImportRefused, systemImage: "doc.badge.ellipsis")
             } description: {
                 if let problem { Text(problem).foregroundStyle(Color.hmMuted) }
             }
@@ -94,6 +94,7 @@ struct SkillImportPage: View {
                 .prominentButton(.secondary)
         }
         .padding()
+        .background(.bar)
     }
 
     private func lines(_ title: String, _ details: [String]) -> some View {

@@ -17,6 +17,11 @@
     "opencode-go": "https://opencode.ai/inference/go/v1",
     "jev": "https://opencode.ai/inference/go/systemone/v1"
   },
+  "dayReview": {
+    "mostUsd": 0.05,
+    "keepForChatFromPercent": 90,
+    "usdPerMillionTokens": { "deepseek-v4.1-flash": { "input": 0.15, "output": 0.6 } }
+  },
   "sentencesPerDay": 2,
   "modelRequestsPerDay": 40,
   "readyWithinMs": 90000

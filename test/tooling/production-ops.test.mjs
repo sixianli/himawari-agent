@@ -1165,7 +1165,15 @@ db.exec("CREATE TABLE main_thread_reviews (id TEXT, due_at TEXT, set_by TEXT, st
 db.exec("CREATE TABLE missed_records (run_id TEXT, created_at TEXT)");
 db.exec("CREATE TABLE action_ledger (id TEXT, run_id TEXT, tool TEXT, capability_ref TEXT, title TEXT, undo TEXT, undo_of TEXT, state TEXT, basis TEXT, error_code TEXT, created_at TEXT, settled_at TEXT)");
 db.exec("CREATE TABLE model_budget_allocations (reserved_at TEXT, status TEXT, reason_code TEXT, model_ref TEXT, actual_cost_micros INTEGER, estimated_cost_micros INTEGER)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
 db.exec("INSERT INTO main_threads VALUES ('main-osaka')");
+const tool = db.prepare("INSERT INTO tool_call_observations VALUES (?, ?, ?, 'succeeded', ?)");
+tool.run("run:inbox:aaaaaaaaaaaaaaaaaaaa-tail", "c1", "mail_read", recent(1.003));
+tool.run("run:inbox:aaaaaaaaaaaaaaaaaaaa-tail", "c2", "web_search", recent(1.002));
+tool.run("run:inbox:aaaaaaaaaaaaaaaaaaaa-tail", "c3", "user_notify", recent(1.001));
+tool.run("run:inbox:aaaaaaaaaaaaaaaaaaaa-tail", "c4", "web_fetch", recent(1));
+tool.run("run:inbox:bbbbbbbbbbbbbbbbbbbb-tail", "c1", "user_notify", recent(2));
+tool.run("run:inbox:cccccccccccccccccccc-tail", "c1", "mail_read", recent(2));
 db.prepare("INSERT INTO runs VALUES ('run:inbox:aaaaaaaaaaaaaaaaaaaa-tail', 't1', 'main-osaka', 'completed', ?, ?)").run(recent(1), recent(1));
 db.exec("INSERT INTO triggers VALUES ('t1', 'external_event')");
 const event = db.prepare("INSERT INTO inbox_events VALUES (?, ?, 'mail-from-kei', ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)");
@@ -1210,6 +1218,12 @@ db.prepare("INSERT INTO model_budget_allocations VALUES (?, 'settled', NULL, 'cl
     );
     expect(child.stdout).toContain(
       '"status":"settled","reason":null,"confirmed":1,"n":1,"actual":1200,"estimated":508983',
+    );
+    const spoke = child.stdout.match(/^OPS_DEVFACTS_SPOKE .*$/gmu) ?? [];
+    expect(spoke).toHaveLength(2);
+    expect(spoke[0]).toContain('"run":"run:inbox:bbbbbbbbbbbb","woken_by":null,"before":null');
+    expect(spoke[1]).toContain(
+      '"run":"run:inbox:aaaaaaaaaaaa","woken_by":"mail","before":"mail_read,web_search"',
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["osaka", "Kei", "kei", "action:one", "-tail"])
@@ -1778,6 +1792,49 @@ add.run("web_fetch", null, process.argv[2]);`,
     const calls = readFileSync(curlCalls, "utf8");
     expect(calls).toContain("https://api.anthropic.com/v1/messages");
     expect(calls).not.toMatch(/api-key|authorization/iu);
+  });
+
+  it("disk-use says which folders, which part of the release packets and which Docker images take the disk, and never names a file inside a computer or a conversation", () => {
+    const directory = temporary();
+    const disk = path.join(directory, "disk");
+    const deployBase = path.join(disk, "deploy");
+    const stateRoot = path.join(disk, "himawari");
+    const computers = path.join(disk, "computers");
+    const fill = (file, kilobytes) => {
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, Buffer.alloc(kilobytes * 1024, 1));
+    };
+    fill(path.join(deployBase, "production/one-change-packet-01/materials/big"), 3072);
+    fill(path.join(deployBase, "production/two-change-packet-01/materials/big"), 2048);
+    fill(path.join(stateRoot, "workspace/thread-1/secret-dinner/big"), 2048);
+    fill(path.join(computers, "computers/secret-owner/big"), 2048);
+    const computersConfig = path.join(directory, "computers.json");
+    writeFileSync(computersConfig, JSON.stringify({ stateDirectory: computers }));
+    const docker = path.join(directory, "docker");
+    writeFileSync(
+      docker,
+      '#!/bin/bash\ncase "$1 $2" in "system df") echo "type=Images total=4 active=2 size=9GB reclaimable=5GB" ;; "image ls") echo "himawari/project:abc id=1 size=4GB created=2026" ;; *) exit 3 ;; esac\n',
+    );
+    chmodSync(docker, 0o755);
+    const { child } = run("disk-use", directory, {
+      HIMAWARI_OPS_DISK_USE_ROOT: disk,
+      HIMAWARI_OPS_DISK_USE_FLOOR: "1048576",
+      HIMAWARI_OPS_DEPLOY_BASE: deployBase,
+      HIMAWARI_OPS_STATE_ROOT: stateRoot,
+      HIMAWARI_OPS_COMPUTERS_CONFIG: computersConfig,
+      HIMAWARI_OPS_DOCKER: docker,
+    });
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toMatch(/OPS_DISK_USE_ROOT total_mb=\d+ used_mb=\d+ free_mb=\d+/);
+    expect(child.stdout).toMatch(/OPS_DISK_USE mb=5 folders=2 \S+\/deploy\/production\n/);
+    expect(child.stdout).toContain("OPS_DISK_USE_PACKETS mb=5 packets=2 materials");
+    expect(child.stdout).toMatch(/OPS_DISK_USE mb=2 folders=1 \S+\/workspace\/thread-1\n/);
+    expect(child.stdout).toMatch(/OPS_DISK_USE mb=2 folders=1 \S+\/computers\/computers\n/);
+    expect(child.stdout).not.toContain("secret");
+    expect(child.stdout).toContain("OPS_DISK_USE_DOCKER type=Images total=4 active=2 size=9GB");
+    expect(child.stdout).toContain("OPS_DISK_USE_IMAGE himawari/project:abc id=1 size=4GB");
+    expect(child.stdout).toContain("OPS_DISK_USE_VOLUME unavailable exit=3");
+    expect(child.stdout).toContain("OPS_DONE");
   });
 
   it("db-size reports file size, the largest tables, payload bytes by purpose, day, trace event type and operation kind, without any conversation text", () => {

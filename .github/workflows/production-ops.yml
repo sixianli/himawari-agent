@@ -2,6 +2,7 @@ name: Production ops
 on:
   schedule:
     - cron: "50 19 * * *"
+    - cron: "20 20 * * *"
   workflow_dispatch:
     inputs:
       action:
@@ -22,6 +23,7 @@ on:
           project-github-probe 用一个测试项目的电脑，在 GitHub App 唯一装着的那个测试仓库上真的推一个分支、开一个草稿 PR，再试推主分支、推别人的分支、合并、写别的仓库是不是都被拦住、电脑里看不看得到真凭据，查完关掉 PR、删掉分支，日志里不写仓库名；
           browser-errands 用测试用户的云端浏览器在公开网站上真的办一遍事：搜索并点开结果、填表并提交、点开新标签页、登录接手（用练习网站自己写在页面上的公开账号）、点停一个打不开的网页后再开别的、手机画面断开后重连、电脑休眠后再用，每件打印过没过和一张截图；
           browser-walk 用测试用户的云端浏览器，把最近 30 天你真正用过的网站和公开热门榜上随机几个网站各开一遍，像手机一样看：有没有说正在打开、画面是不是空白、点一下有没有反应，再数一遍上次走查以后你自己用时出过几次空白超过 8 秒、打不开或浏览器重启，日志里只有第几个网站和毫秒数，网址和截图只用 scripts/operations/eval-export.pub.pem 加密后打印；
+          day-review 用正在服务的版本只读导出 at 起 24 小时（不填是最近 24 小时）的每一轮，在生产机上让聊天用的那个模型从头看一遍，挑出用户用得不舒服的地方，日志里只有每一类几条，内容和原话只用 scripts/operations/eval-export.pub.pem 加密后打印；
           draft-layer-probe 照一台现有电脑的 gVisor 运行环境、镜像和权限另开一台临时电脑（自带一块 1 GB 临时盘，不碰任何人的文件），试“每一轮在草稿层上改文件”：能不能叠上草稿层、真文件是否不变、草稿里改删的样子、能不能逃出草稿层、把草稿收进真文件、重启后草稿还在不在，以及各种操作慢多少，只打印试验结果，用完删掉；
           deploy-host 只读列出上线每一步依赖的目录、属主、权限、程序版本、配置里有哪些字段（不含值），上一次失败的上线留在机器上的报错位置，以及最近 20 次上线换版本时失败的请求（回了什么、等了多久、多少毫秒后就有正常回答）；
           phone-line-status 只读看电话线路程序在不在跑、有没有登上号码公司、正在打几通、占多少内存，不含号码；
@@ -49,6 +51,7 @@ on:
           developer-pages 用正在服务的版本，把开发者页一页页在生产数据上只读打开一遍：每页用了多少毫秒、有几块、判的是好是坏和那句结论，哪一页打不开，不含对话内容；
           tool-context 只读汇总最近 30 天主对话每次模型调用的上下文：各部分大小的分布、以前的对话按种类的大小、估算和实际输入 token 的比、每次带几个工具、最近一次请求里每个工具定义的大小，以及每个工具被几轮调用过、调了几次、失败几次，每天各有几组回答下面的选项、一组几个（日本时间，不算拒绝的那个），不含任何对话内容；
           developer-numbers 只读汇总最近 14 天按版本的任务数、成功和失败、开始出字和完成用时、缓存命中率、每天按模型的花费和按用途的输入 token，以及失败、被停、被拒、绕圈、太慢、卡住的任务的编号和时间，以及最近 30 天 App 按版本的闪退、卡死、连不上和启动用时、各页面滚动时的掉帧、全部闪退按停在哪里归类、每次连不上时 App 自己记的断线原因、最近 20 次闪退或卡死时主线程停在哪个函数，不含任何对话内容；
+          disk-use 只读量生产机的磁盘给了谁：哪些目录最大、上线材料每一部分合计多大、Docker 的镜像、容器和卷；项目电脑和对话的目录只写到第一层名字；
           db-size 只读量产品库：文件大小和空闲页、每张表的行数、占空间最多的 25 张表和索引、加密内容按用途和最近 21 天按天的条数和字节数、最近 21 天每天的运行数，不含任何对话内容；
           model-wait 只读量等模型的时间：从生产机向 Claude 接口发几次不带密钥的空请求看网络往返（不调模型、不花钱），逐条列出转发服务自己记的每次请求的等待毫秒数和大小，以及最近 10 天每个工具每天的耗时，不含任何对话内容；
           chat-apps 只读列出接上的聊天软件、每天收到几条消息、送出去成没成，不含任何对话内容；
@@ -82,6 +85,7 @@ on:
           - project-github-probe
           - browser-errands
           - browser-walk
+          - day-review
           - draft-layer-probe
           - deploy-host
           - phone-line-status
@@ -109,6 +113,7 @@ on:
           - developer-pages
           - tool-context
           - developer-numbers
+          - disk-use
           - db-size
           - model-wait
           - chat-apps
@@ -128,7 +133,7 @@ on:
         required: false
         type: string
       at:
-        description: 给 run-timeline、run-trace、tool-context、request-shapes-restore 和 masking-gap 用；masking-gap 只读把全部历史对话和记忆用 at 那个提交的遮盖规则和正在服务的规则各认一遍，只打印旧规则漏、新规则遮的条数、日期（日本时间）、在哪一方、属于哪种漏法，不含任何原文或片段，填要比较的旧规则所在的完整提交号；tool-context 填一个 UTC 时间就只汇总从这一刻起的调用（例如上线后），不填是最近 30 天；request-shapes-restore 填快照编号或“编号:apply”；run-trace 必填，从这一刻起导出 3 小时内的轮。run-timeline 可不填。填一个 UTC 时间（例如 2026-12-07T00:00Z），就改为列出从这一刻起 3 小时内的每一轮（最多 40 轮），以及这段时间里子线程的开启和交回、要不要告诉用户的判定、待送达的结果、主对话和子线程每条消息落库的时间和大小、日志里每轮失败的事件名和错误码、模型网关回的 HTTP 状态码，都不含对话内容；不填就照旧列最近 24 小时最新 3 轮
+        description: 给 day-review、run-timeline、run-trace、tool-context、request-shapes-restore 和 masking-gap 用；masking-gap 只读把全部历史对话和记忆用 at 那个提交的遮盖规则和正在服务的规则各认一遍，只打印旧规则漏、新规则遮的条数、日期（日本时间）、在哪一方、属于哪种漏法，不含任何原文或片段，填要比较的旧规则所在的完整提交号；tool-context 填一个 UTC 时间就只汇总从这一刻起的调用（例如上线后），不填是最近 30 天；request-shapes-restore 填快照编号或“编号:apply”；run-trace 必填，从这一刻起导出 3 小时内的轮。run-timeline 可不填。填一个 UTC 时间（例如 2026-12-07T00:00Z），就改为列出从这一刻起 3 小时内的每一轮（最多 40 轮），以及这段时间里子线程的开启和交回、要不要告诉用户的判定、待送达的结果、主对话和子线程每条消息落库的时间和大小、日志里每轮失败的事件名和错误码、模型网关回的 HTTP 状态码，都不含对话内容；不填就照旧列最近 24 小时最新 3 轮
         required: false
         type: string
         default: ""
@@ -171,7 +176,7 @@ jobs:
       - name: 在生产机上运行
         env:
           PROD_HOST: ${{ vars.PROD_HOST }}
-          ACTION: ${{ inputs.action || 'browser-walk' }}
+          ACTION: ${{ inputs.action || (github.event.schedule == '20 20 * * *' && 'day-review') || 'browser-walk' }}
           TIMELINE_AT: ${{ inputs.at }}
           HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL }}
           TESTFLIGHT_DAILY_TOKEN: ${{ secrets.TESTFLIGHT_DAILY_TOKEN }}
@@ -215,6 +220,9 @@ jobs:
             elif [ "$ACTION" = browser-walk ]; then
               printf '%s\n' "$EVAL_OPENCODE_API_KEY" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
               status="${PIPESTATUS[1]}"
+            elif [ "$ACTION" = day-review ]; then
+              printf '%s\n%s\n' "$EVAL_OPENCODE_API_KEY" "$TIMELINE_AT" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
+              status="${PIPESTATUS[1]}"
             elif [ "$ACTION" = run-timeline ] || [ "$ACTION" = run-trace ] || [ "$ACTION" = request-shapes-restore ] || [ "$ACTION" = tool-context ] || [ "$ACTION" = masking-gap ]; then
               printf '%s\n' "$TIMELINE_AT" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
               status="${PIPESTATUS[1]}"
@@ -228,7 +236,7 @@ jobs:
             attempt=$((attempt + 1))
           done
           set -e
-          { echo '```'; grep -E '^OPS_(BUSY_WAIT|DB_|KEEPALIVE|FROM|SERVICE|HOST|JOURNAL|RUNS|RESTARTED|REFUSED|DONE|CONFIG|OWNER|MODEL|WEB|SEALED_END|SEALED_FAILED|TIMELINE|TREE|RULES|MEMTENT|TOOLCTX|BUDGET|EVAL|HEARTBEAT|TESTFLIGHT|VOICE_FRONT|COMPUTERS|PROBE|ERRAND |ERRANDS|WALK|ASK|OWN_USE|DRAFT|DEPLOY|BACKUP|PUSH|PHONE_LINE|CHAT_APPS|SPEECH|CONNECTION|CACHE_PROBE|JUDGE|RESTORE)' ops.log | cut -c1-2000 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; grep -E '^OPS_(BUSY_WAIT|DB_|KEEPALIVE|FROM|SERVICE|HOST|JOURNAL|RUNS|RESTARTED|REFUSED|DONE|CONFIG|OWNER|MODEL|WEB|SEALED_END|SEALED_FAILED|TIMELINE|TREE|RULES|MEMTENT|TOOLCTX|BUDGET|EVAL|HEARTBEAT|TESTFLIGHT|VOICE_FRONT|COMPUTERS|PROBE|ERRAND |ERRANDS|WALK|ASK|OWN_USE|DAY_REVIEW|DRAFT|DEPLOY|BACKUP|PUSH|PHONE_LINE|CHAT_APPS|SPEECH|CONNECTION|CACHE_PROBE|JUDGE|RESTORE)' ops.log | cut -c1-2000 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" = 64 ] && grep -qE '^OPS_REFUSED [A-Z_]+_(AT|SINCE|INPUT)_INVALID:' ops.log; then
             echo "::warning::派的时候输入写错了，生产机上什么都没有执行，也没有结果，照 OPS_REFUSED 那一行改好重派。它不是生产故障，所以不记成失败去拦别的 PR（事故 I-261225-c2ru）"
             exit 0
