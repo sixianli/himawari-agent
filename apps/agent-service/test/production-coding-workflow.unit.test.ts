@@ -37,7 +37,6 @@ function fixture() {
   const call: RuntimeToolInvocation = {
     ...invocation,
     capabilityRef: "coding.write",
-    capabilityHandleRef: null,
     arguments: { path: "note.txt", content: "hello" },
     executionDeadlineAt: "2026-09-06T00:01:00.000Z",
     context: {

@@ -64,7 +64,6 @@ async function fixture(automaticReview?: AutomaticActionReviewPort) {
   const authority = base.options.authority();
   const call = {
     ...invocation,
-    capabilityHandleRef: null,
     capabilityRef: `${ROUTE.capabilityRef}.read`,
     arguments: { path: "note.txt" },
     executionDeadlineAt: "2026-09-06T00:01:00.000Z",

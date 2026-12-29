@@ -25,7 +25,6 @@ export function memoryOpenDescriptor(): RuntimeToolDescriptor {
   return {
     name: "memory_open",
     capabilityRef: MEMORY_OPEN_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_MEMORY_OPEN.text,
     parameters: {
       type: "object",

@@ -1489,7 +1489,6 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
         runId: "run-browser-qualification",
         toolCallId,
         capabilityRef: BROWSER_CAPABILITY_REF,
-        capabilityHandleRef: null,
         arguments: args,
         dataClassification: "private",
         executionDeadlineAt: new Date(Date.now() + 120_000).toISOString(),

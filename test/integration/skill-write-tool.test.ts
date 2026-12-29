@@ -206,7 +206,6 @@ async function setup(limits?: { readonly maximumBytes: number }) {
       runId: RUN_ID,
       toolCallId,
       capabilityRef,
-      capabilityHandleRef: null,
       arguments: args as RuntimeToolInvocation["arguments"],
       dataClassification: "private",
       executionDeadlineAt: DEADLINE,
