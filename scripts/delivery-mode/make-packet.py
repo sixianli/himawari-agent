@@ -27,11 +27,10 @@ PLACEHOLDER = re.compile(r'__PKT_[A-Z0-9_]+?__')
 SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4']
 FIRST_INSTALL_LABEL = 'firstinstall'
 LABEL_SHAPE = re.compile(r'[a-z][a-z0-9]{2,39}')
-RETIRED_CONFIGURATION = {'http': ['previewOrigin', 'maximumStaticAssetBytes', 'sessionCookieName'], 'memory': ['adapter'], 'runPolicy': ['webPush', 'museIntake', 'homeUrgency', 'mcpRead', 'maxMemoryClassification', 'deliveryTiming', 'maxSelectedMemories', 'voiceAddressee', 'systemInstruction', 'timeZone', 'ownerIntentCheck'], 'runPolicy.importDuplicates': ['model', 'secretRef', 'yesAtLeastPermille', 'noAtMostPermille', 'requestTimeoutMs'], 'runPolicy.proactive': ['demoInbox', 'backoffThreshold', 'memoryMinimumSimilarity', 'perCheckCostMicros', 'bodyCharactersPerMail', 'bodyCharactersPerBatch', 'relatedMailsPerMail', 'relatedCharactersPerMail', 'relatedCharactersPerRelatedMail', 'relatedRequestsPerCheck', 'wholeThreadMailsPerMail', 'wholeThreadCharactersPerMail', 'reviewSilentSharePermille', 'reviewPrereview']}
+RETIRED_CONFIGURATION = {'runPolicy.coding': ['workerInstanceId'], 'runPolicy.publicSearch': ['workerInstanceId'], 'runPolicy.publicFetch': ['workerInstanceId'], 'http': ['previewOrigin', 'maximumStaticAssetBytes', 'sessionCookieName'], 'memory': ['adapter'], 'runPolicy': ['webPush', 'museIntake', 'homeUrgency', 'mcpRead', 'maxMemoryClassification', 'deliveryTiming', 'maxSelectedMemories', 'voiceAddressee', 'systemInstruction', 'timeZone', 'ownerIntentCheck'], 'runPolicy.importDuplicates': ['model', 'secretRef', 'yesAtLeastPermille', 'noAtMostPermille', 'requestTimeoutMs'], 'runPolicy.proactive': ['demoInbox', 'backoffThreshold', 'memoryMinimumSimilarity', 'perCheckCostMicros', 'bodyCharactersPerMail', 'bodyCharactersPerBatch', 'relatedMailsPerMail', 'relatedCharactersPerMail', 'relatedCharactersPerRelatedMail', 'relatedRequestsPerCheck', 'wholeThreadMailsPerMail', 'wholeThreadCharactersPerMail', 'reviewSilentSharePermille', 'reviewPrereview']}
 MIGRATIONS = 'packages/persistence-sqlite/src/migrations'
 MIGRATION_ENGINE = 'packages/persistence-sqlite/src/migration-engine.ts'
-MIGRATION_COMPARED_TABLES = ('capability_declarations', 'product_state_records', 'execution_environment_release_receipts')
-WORKER_SERVICE_MAIN = 'apps/execution-worker/src/service-main.ts'
+MIGRATION_COMPARED_TABLES = ('product_state_records',)
 S0_SCRIPTS = ('s0-db/read-s0-db.mjs', 'acceptance/helpers/observe-production-npm.py')
 S0_OUTPUTS = ('s0-db-readback', 'npm-observed')
 FREEZE_OUTPUTS = ('inputs/bindings.json', 'inputs/bindings.reviewed.json', 'freeze-manifest.json')
@@ -168,16 +167,10 @@ def target_schema(commit):
     return len(target_migration_ids(commit))
 
 
-def startup_ready_budget(instance, worker_source):
-    seconds, margin = instance.get('startupReadyBudgetSeconds'), instance.get('startupReadyMarginSeconds')
-    if type(seconds) is not int or seconds <= 0 or type(margin) is not int or margin <= 0:
-        refuse('PACKET_STARTUP_BUDGET_INVALID', str(seconds) + '/' + str(margin))
-    found = re.findall(r'^const DEFAULT_STARTUP_WAIT_TIMEOUT_MS = ([0-9_]+);$', worker_source, re.M)
-    if len(found) != 1:
-        refuse('PACKET_WORKER_STARTUP_WAIT_NOT_READABLE', WORKER_SERVICE_MAIN)
-    wait = int(found[0].replace('_', ''))
-    if (seconds + margin) * 1000 > wait:
-        refuse('PACKET_STARTUP_BUDGET_LEAVES_NO_MARGIN', 'budgetMs=' + str(seconds * 1000) + ' marginMs=' + str(margin * 1000) + ' workerWaitMs=' + str(wait))
+def startup_ready_budget(instance):
+    seconds = instance.get('startupReadyBudgetSeconds')
+    if type(seconds) is not int or seconds <= 0:
+        refuse('PACKET_STARTUP_BUDGET_INVALID', str(seconds))
     return seconds * 1000
 
 
@@ -425,6 +418,7 @@ def speech_target(target):
 
 
 VOICE_CALL_TARGET_RANGES = {'frontWaitSeconds': (10, 1800), 'quietSeconds': (10, 3600)}
+VOICE_CALL_TALK_MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}')
 VOICE_CALL_SECRET_PURPOSE = 'voice-front-host'
 VOICE_CALL_SECRET_SCOPE = 'agent'
 VOICE_FRONT_SETTINGS = REPO / 'scripts/voice-front/front.json'
@@ -433,7 +427,8 @@ VOICE_FRONT_SETTINGS = REPO / 'scripts/voice-front/front.json'
 def voice_call_target(target):
     if target is None:
         return None, []
-    if not isinstance(target, dict) or set(target) != set(VOICE_CALL_TARGET_RANGES) or any(type(target[key]) is not int or not low <= target[key] <= high for key, (low, high) in VOICE_CALL_TARGET_RANGES.items()):
+    talk = {} if not isinstance(target, dict) or 'talkModelRef' not in target else {'talkModelRef': target['talkModelRef']}
+    if not isinstance(target, dict) or set(target) - set(talk) != set(VOICE_CALL_TARGET_RANGES) or not all(isinstance(value, str) and VOICE_CALL_TALK_MODEL.fullmatch(value) for value in talk.values()) or any(type(target[key]) is not int or not low <= target[key] <= high for key, (low, high) in VOICE_CALL_TARGET_RANGES.items()):
         refuse('PACKET_VOICE_CALL_TARGET_INVALID', target)
     front = json.loads(VOICE_FRONT_SETTINGS.read_text())
     host, session = front['host'], front['session']
@@ -443,6 +438,7 @@ def voice_call_target(target):
         'monthlyCreditMicros': front['monthlyCapUsd'] * 1_000_000,
         'frontWaitSeconds': target['frontWaitSeconds'],
         'quietSeconds': target['quietSeconds'],
+        **talk,
     }
     return voice_call, [{**host['secret'], 'purpose': VOICE_CALL_SECRET_PURPOSE, 'scope': VOICE_CALL_SECRET_SCOPE}]
 
@@ -717,7 +713,7 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub'), targets.get('voiceCall')),
         'TARGET_HTTP_SOCKET_JSON': json.dumps((instance.get('door') or {}).get('socket')),
         'TARGET_RUNTIME_DIRECTORY_JSON': json.dumps('/var/lib/himawari/state/runtime/' + label + '-' + date.replace('-', '') if (instance.get('door') or {}).get('socket') else None),
-        'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance, git('show', commit + ':' + WORKER_SERVICE_MAIN)),
+        'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance),
     }
 
 

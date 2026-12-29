@@ -413,7 +413,6 @@ export async function skillTrialBench(input: {
       runId: createRunId(runId),
       toolCallId: id,
       capabilityRef,
-      capabilityHandleRef: null,
       arguments: args,
       dataClassification: "private",
     }) as never;

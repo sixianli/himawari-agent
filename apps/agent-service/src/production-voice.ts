@@ -7,6 +7,7 @@ import type {
   JudgmentPort,
   PayloadProtectorPort,
   PayloadStorePort,
+  PhoneTalkModelPort,
   ProductConfiguration,
   RunModelSelection,
   ThreadCommandService,
@@ -14,8 +15,11 @@ import type {
   VoiceCallPace,
   VoiceCallStorePort,
   VoiceFrontHostPort,
+  VoiceSaid,
+  VoiceStandInPace,
+  VoiceStandInWords,
 } from "@himawari-agent/application";
-import { VoiceTurnJudgment } from "@himawari-agent/application";
+import { VoiceStandIns, VoiceTurnJudgment } from "@himawari-agent/application";
 import {
   type ThreadExecutionEventsSubscription,
   type ThreadGatewayCommand,
@@ -31,6 +35,7 @@ import {
 } from "@himawari-agent/platform-node";
 import {
   renderPrompt,
+  VOICE_FRONT_BEFORE,
   VOICE_FRONT_HANDS_OVER,
   VOICE_FRONT_NAME,
   VOICE_FRONT_NEVER_CLAIMS,
@@ -42,6 +47,7 @@ import { ProductionVoiceBrain } from "./production-voice-brain.js";
 import {
   ProductionVoiceCalls,
   type ProductionVoiceCallsOptions,
+  VOICE_WALL_CLOCK,
 } from "./production-voice-calls.js";
 import { ProductionVoiceThread } from "./production-voice-thread.js";
 
@@ -63,16 +69,35 @@ const FRONT_PACE: AmphionVoiceFrontPace = {
   progressSettleMs: 2_000,
   ownerPauseMs: 1_200,
 };
-const FRONT_WORDS: AmphionVoiceFrontWords = {
+const SPOKEN_WORDS = {
   restIsWritten: "……剩下的写在聊天里了。",
   failed: "这件事没办成，我把情况写在聊天里了。",
+};
+const STAND_IN_PACE: VoiceStandInPace = {
+  pauseMs: 900,
+  quietBeforeSwapMs: 600,
+  longestPerLetterMs: 400,
+  playedReportMs: 5_000,
+};
+const STAND_IN_WORDS: VoiceStandInWords = {
+  ...SPOKEN_WORDS,
+  asksOwner: (title) => `在等你同意：${title}。你说同意，或者在手机上点同意都行。`,
+};
+const FRONT_WORDS: AmphionVoiceFrontWords = {
+  ...SPOKEN_WORDS,
+  said: (before) => renderPrompt(VOICE_FRONT_BEFORE, { lines: before.map(spokenLine).join("\n") }),
   asksOwner: (title) => `在等用户同意：${title}。用户说同意，或者在手机上点同意都行。`,
 };
 const CREDIT_CHECK_MS = 60_000;
 
+function spokenLine({ role, text }: VoiceSaid): string {
+  return `${role === "owner" ? "用户" : "你"}：${text}`;
+}
+
 export interface ProductionVoiceOptions {
   readonly configuration: ProductConfiguration;
   readonly judge?: JudgmentPort | undefined;
+  readonly voiceTalk?: ((modelRef: string) => PhoneTalkModelPort) | undefined;
   readonly resolveSecret: (secretRef: string, secretVersion: string) => Promise<string>;
   readonly store: VoiceCallStorePort;
   readonly threads: ThreadRepositoryPort;
@@ -119,6 +144,9 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
       credential: secret(voice.host.secretRef),
     });
   const judge = new VoiceTurnJudgment(options.judge);
+  const { talkModelRef } = voice;
+  const talk = talkModelRef === undefined ? undefined : options.voiceTalk?.(talkModelRef);
+  if (talkModelRef !== undefined && !talk) throw new Error("VOICE_CALL_TALK_REQUIRED");
   const lines = new VoiceFrontLines();
   const front = [VOICE_FRONT_NAME, VOICE_FRONT_HANDS_OVER, VOICE_FRONT_NEVER_CLAIMS].map(
     ({ text }) => text,
@@ -181,6 +209,19 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
         onMachine,
         onFailure: (callId, error) => onFailure("front", callId, error),
       }),
+    ...(talk
+      ? {
+          standIns: (machines, whenFailed) =>
+            new VoiceStandIns({
+              talk,
+              machines,
+              pace: STAND_IN_PACE,
+              words: STAND_IN_WORDS,
+              clock: VOICE_WALL_CLOCK,
+              onFailure: whenFailed,
+            }),
+        }
+      : {}),
     conversation: ({ callId, threadId, sessionId, deviceId, authentication }) => {
       void carrySoul();
       const thread = new ProductionVoiceThread({

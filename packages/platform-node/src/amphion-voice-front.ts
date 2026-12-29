@@ -1,16 +1,16 @@
 import {
-  clipSpokenText,
-  plainSpokenText,
+  spokenAnswer,
   VOICE_MIC_RATE,
   VOICE_SOUND_RATE,
   type VoiceBrainAnswer,
   type VoiceFront,
   type VoiceFrontHandlers,
   type VoiceNote,
+  type VoiceSaid,
+  type VoiceSpokenWords,
 } from "@himawari-agent/application";
 
 const NOTE_LETTERS = 4000;
-const SPOKEN_LETTERS = 600;
 const MIC_BYTES_PER_SECOND = VOICE_MIC_RATE * 2;
 
 export interface AmphionVoiceFrontSession {
@@ -20,9 +20,8 @@ export interface AmphionVoiceFrontSession {
   readonly guidelines: readonly string[];
 }
 
-export interface AmphionVoiceFrontWords {
-  readonly restIsWritten: string;
-  readonly failed: string;
+export interface AmphionVoiceFrontWords extends VoiceSpokenWords {
+  said(before: readonly VoiceSaid[]): string;
   asksOwner(title: string): string;
 }
 
@@ -91,15 +90,23 @@ export class AmphionVoiceFront implements VoiceFront {
       return;
     }
     this.#link = link;
+    this.#options.handlers.onConnected();
+  }
+
+  begin(before: readonly VoiceSaid[]): void {
     const { voice, promptLanguage, decode, guidelines } = this.#options.session;
+    const known =
+      before.length === 0
+        ? guidelines
+        : [...guidelines, clipMiddle(this.#outgoing(this.#options.words.said(before)))];
     this.#send({
       type: "session.start",
       mode: "delegation",
       voice,
       prompt_language: promptLanguage,
       decode,
-      memories: guidelines,
-      scene_instructions: guidelines.map((line) => `- ${line}`).join("\n"),
+      memories: known,
+      scene_instructions: known.map((line) => `- ${line}`).join("\n"),
     });
   }
 
@@ -149,8 +156,7 @@ export class AmphionVoiceFront implements VoiceFront {
       return;
     }
     const body = this.#outgoing(answer.text);
-    const plain = answer.outcome === "failed" ? words.failed : plainSpokenText(body);
-    const spoken = clipSpokenText(plain, SPOKEN_LETTERS, words.restIsWritten);
+    const spoken = spokenAnswer({ ...answer, text: body }, words);
     this.#answers.push({
       note,
       frame: {

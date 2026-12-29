@@ -538,7 +538,7 @@ function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
   const input = record(value, field);
   rejectUnknown(
     input,
-    ["host", "session", "monthlyCreditMicros", "frontWaitSeconds", "quietSeconds"],
+    ["host", "session", "talkModelRef", "monthlyCreditMicros", "frontWaitSeconds", "quietSeconds"],
     field,
   );
   const host = record(input["host"], `${field}.host`);
@@ -578,6 +578,9 @@ function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
       promptLanguage,
       decode: Object.freeze({ ...decode }) as Readonly<Record<string, number>>,
     }),
+    ...(input["talkModelRef"] === undefined
+      ? {}
+      : { talkModelRef: safeReference(input["talkModelRef"], `${field}.talkModelRef`) }),
     monthlyCreditMicros: integer(
       input["monthlyCreditMicros"],
       `${field}.monthlyCreditMicros`,
@@ -729,12 +732,11 @@ function parseToolRoute(value: unknown, field: string): ToolRouteConfiguration {
   const input = record(value, field);
   rejectUnknown(
     input,
-    ["hostId", "workerInstanceId", "grantId", "capabilityRef", "capabilityVersion", "maximumBytes"],
+    ["hostId", "grantId", "capabilityRef", "capabilityVersion", "maximumBytes"],
     field,
   );
   return Object.freeze({
     hostId: safeReference(input["hostId"], `${field}.hostId`),
-    workerInstanceId: safeReference(input["workerInstanceId"], `${field}.workerInstanceId`),
     grantId: safeReference(input["grantId"], `${field}.grantId`),
     capabilityRef: safeReference(input["capabilityRef"], `${field}.capabilityRef`),
     capabilityVersion: safeReference(input["capabilityVersion"], `${field}.capabilityVersion`),
@@ -807,7 +809,6 @@ function parsePrivateTempWebRoute(
     [
       "scopeSource",
       "hostId",
-      "workerInstanceId",
       "capabilityRef",
       "capabilityVersion",
       "maximumBytes",
@@ -826,7 +827,6 @@ function parsePrivateTempWebRoute(
   return Object.freeze({
     scopeSource: "private_temp" as const,
     hostId: safeReference(input["hostId"], `${field}.hostId`),
-    workerInstanceId: safeReference(input["workerInstanceId"], `${field}.workerInstanceId`),
     capabilityRef: safeReference(input["capabilityRef"], `${field}.capabilityRef`),
     capabilityVersion: safeReference(input["capabilityVersion"], `${field}.capabilityVersion`),
     maximumBytes: integer(input["maximumBytes"], `${field}.maximumBytes`, 1, maximumBytes),

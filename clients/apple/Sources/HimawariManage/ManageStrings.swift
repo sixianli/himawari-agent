@@ -475,6 +475,7 @@ enum M {
         return text("\(days) 天后自动删掉。", ja: "\(days)日後に自動で消えます。", en: "Deleted for good after \(days) days.")
     }
     static var recentTidyUps: String { text("最近的整理", ja: "最近の整理", en: "Recent tidy-ups") }
+    static var noTidyUps: String { text("最近没有整理过", ja: "最近の整理はありません", en: "No recent tidy-ups") }
     static func batchRow(_ batch: MemoryChangeBatch) -> String {
         let day = Timestamp.parse(batch.finishedAt).map(pairedDay) ?? ""
         switch batch.kind {
@@ -540,7 +541,8 @@ enum M {
         switch basis {
         case .inferred: return text("从记录看出来的。", ja: "記録から読み取りました。", en: "Inferred from records.")
         case .imported(let source): return imported(source) + text("。", ja: "。", en: ".")
-        case .savedBy(let agent): return savedByAgent(agent) + text("。", ja: "。", en: ".")
+        case .savedBy(let agent): return savedBy(agent) + text("。", ja: "。", en: ".")
+        case .written(let origin, let date, let quote): return written(origin, date.map(shortDate), quote)
         case .said(let date, let quote):
             let day = date.map(shortDate)
             switch (day, quote) {
@@ -556,6 +558,90 @@ enum M {
         }
     }
 
+    private static func written(_ origin: MemoryOrigin, _ date: String?, _ quote: String?) -> String {
+        let place = switch origin {
+        case .file: text("你给的文件里", ja: "あなたが渡したファイル", en: "a file you gave me")
+        case .mail: text("一封邮件里", ja: "メール", en: "an email")
+        case .web: text("网页里", ja: "ウェブページ", en: "a web page")
+        case .app: text("接入的应用里", ja: "連携アプリ", en: "a connected app")
+        case .document: text("一份文件里", ja: "ファイル", en: "a document")
+        case .perception: text("感知记录里", ja: "感知の記録", en: "what was sensed")
+        default: text("外面来的内容里", ja: "外部の内容", en: "outside content")
+        }
+        guard origin != .unchecked, origin != .reminder else { return self.origin(origin) + text("。", ja: "。", en: ".") }
+        let ending = quote.map { text("写的：“\($0)”。", ja: "に書かれていました：「\($0)」。", en: ": \"\($0)\".") }
+            ?? text("写的。", ja: "に書かれていました。", en: ".")
+        guard let date else { return text("\(place)\(ending)", ja: "\(place)\(ending)", en: "Written in \(place)\(ending)") }
+        let joined = [.mail, .web, .document, .perception].contains(origin) ? "\(date)的\(place)" : "\(date)\(place)"
+        return text("\(joined)\(ending)", ja: "\(date)の\(place)\(ending)", en: "On \(date), written in \(place)\(ending)")
+    }
+
+    static func origin(_ origin: MemoryOrigin) -> String {
+        switch origin {
+        case .owner: toldBy(nil)
+        case .file: text("你给的文件", ja: "あなたが渡したファイル", en: "A file you gave me")
+        case .imported: imported(nil)
+        case .agent: savedBy(nil)
+        case .reminder: text("建提醒时记的", ja: "リマインダー作成時に記録", en: "Noted when setting a reminder")
+        case .inferred: inferred
+        case .mail: text("来自邮件", ja: "メールから", en: "From email")
+        case .web: text("来自网页", ja: "ウェブページから", en: "From a web page")
+        case .app: text("来自接入的应用", ja: "連携アプリから", en: "From a connected app")
+        case .document: text("来自文件", ja: "ファイルから", en: "From a document")
+        case .perception: text("来自感知记录", ja: "感知の記録から", en: "From sensing records")
+        case .outside: text("来自外部内容", ja: "外部の内容から", en: "From outside content")
+        case .unchecked: text("来源还没核对", ja: "出どころは未確認", en: "Source not checked yet")
+        }
+    }
+
+    static func provenance(_ provenance: MemoryProvenance) -> String {
+        switch provenance {
+        case .inferred: inferred
+        case .imported(let source): imported(source)
+        case .savedBy(let agent): savedBy(agent)
+        case .toldBy(let date): toldBy(date.map(shortDate))
+        case .written(let origin, let date):
+            date.map { "\(self.origin(origin)) · \(shortDate($0))" } ?? self.origin(origin)
+        }
+    }
+
+    static func savedBy(_ agent: String?) -> String {
+        agent.map(savedByAgent) ?? text("别的助手存进来的", ja: "ほかのアシスタントが保存", en: "Saved by another assistant")
+    }
+
+    static func fileStored(_ count: Int) -> String {
+        text("存了 \(count) 条", ja: "\(count) 件を保存", en: "\(count) \(count == 1 ? "memory" : "memories") saved")
+    }
+
+    static func fileTitle(_ batch: MemoryImport) -> String {
+        batch.fileName ?? imported(batch.source)
+    }
+
+    static func fileHeader(_ batch: MemoryImport) -> String {
+        let stored = fileStored(batch.itemCount)
+        return Timestamp.parse(batch.createdAt).map { "\(shortDate($0)) · \(stored)" } ?? stored
+    }
+
+    static var undoFile: String { text("撤回这批", ja: "このまとまりを取り消す", en: "Undo this batch") }
+    static var undoFileDetail: String {
+        text("这份文件存下的记忆都会拿掉，文件还在“照片和文件”里。", ja: "このファイルから保存した記憶をすべて外します。ファイルは「写真とファイル」に残ります。", en: "Every memory saved from this file is removed. The file stays in Photos & Files.")
+    }
+    static var confirmUndoFile: String { text("撤回这份文件存下的记忆", ja: "このファイルから保存した記憶を取り消す", en: "Undo the memories saved from this file") }
+    static var fileUndone: String { text("这份文件存的都撤回了", ja: "このファイルから保存したものはすべて取り消しました", en: "Everything saved from this file was undone") }
+
+    static var recheckTitle: String { text("重新核对来源", ja: "出どころの再確認", en: "Sources rechecked") }
+    static func recheckRow(_ recheck: MemorySourceRecheck) -> String {
+        let day = Timestamp.parse(recheck.finishedAt).map(pairedDay) ?? ""
+        let count = recheck.items.count
+        return text("\(day) · 重新核对来源 · \(count) 条", ja: "\(day) · 出どころの再確認 · \(count) 件", en: "\(day) · Sources rechecked · \(count)")
+    }
+    static var recheckFoot: String {
+        text("以前没核对清楚的，按这句话是谁说的重新核对了一遍。", ja: "以前確認しきれなかったものを、誰の言葉かで確認し直しました。", en: "Memories that weren't settled before were checked again by who said them.")
+    }
+    static var undoRecheckDetail: String {
+        text("这些记忆的来源会变回核对以前的样子，内容不变。", ja: "出どころが再確認の前に戻ります。内容は変わりません。", en: "Their sources go back to how they were before. The text stays the same.")
+    }
+
     static func lastUsed(_ date: Date?) -> String {
         guard let date else { return neverUsed }
         return shortDate(date)
@@ -566,7 +652,8 @@ enum M {
         return text("你说的 · \(date)", ja: "あなたが言った · \(date)", en: "You said · \(date)")
     }
 
-    static func imported(_ source: String) -> String {
+    static func imported(_ source: String?) -> String {
+        guard let source else { return text("导入的", ja: "インポートした記憶", en: "Imported") }
         let name = switch source {
         case "codex": "Codex"
         case "assistant": text("别的助手", ja: "ほかのアシスタント", en: "Another assistant")

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { readFileSync, lstatSync, realpathSync, readdirSync, readlinkSync } from "node:fs";
+import { existsSync, readFileSync, lstatSync, realpathSync, readdirSync, readlinkSync } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -52,12 +52,12 @@ async function loadCatalogReader() {
 function startupFailureEvents(records) {
   const nonFatal = new Set(["memory.embedding_catch_up_failed", "magpie-models.discovery_failed"]);
   const ownFailures = new Set(["service.failed", "runtime.failed", "authority.lost", "authority.lost_handler_failed"]);
-  const connected = new Set();
+  const running = new Set();
   const failures = [];
   for (const item of records) {
-    if (item.event === "startup.step" && item.step === "worker-connected") connected.add(item._PID);
+    if (item.event === "startup.step" && item.step === "workspace-synced") running.add(item._PID);
     if (nonFatal.has(item.event) || !/(?:failed|failure|error|timeout|lost|quarantined|child_exit|child_error|retryable)/i.test(String(item.event))) continue;
-    if (!connected.has(item._PID) || ownFailures.has(item.event)) failures.push(String(item.event));
+    if (!running.has(item._PID) || ownFailures.has(item.event)) failures.push(String(item.event));
   }
   return failures;
 }
@@ -115,41 +115,27 @@ async function inspect(invocationId, generation) {
   assert.deepEqual(startupFailureEvents(records), [], "__PKT_LABEL_UPPER___STARTUP_FAILURE_EVENT_OBSERVED");
   const configuration = await new platform.JsonFileConfigurationPort(configurationPath).load();
   assert.equal(configuration.stateRoot, stateRoot, "__PKT_LABEL_UPPER___STARTUP_LOADED_STATE_ROOT_CHANGED");
-  const layout = { root: stateRoot, data: stateRoot + "/data", runtime: configuration.runtimeDirectory, cache: stateRoot + "/cache", payloadCiphertext: stateRoot + "/data/payload-ciphertext", authorityFile: stateRoot + "/authority.json", agentServiceBootBindingFile: configuration.runtimeDirectory + "/agent-service.boot.json" };
-  const [authority, agent, worker] = await Promise.all([platform.readAuthorityFile(layout), platform.readAgentServiceBootBinding(layout), platform.readWorkerServiceBootBinding(layout)]);
+  const layout = { root: stateRoot, data: stateRoot + "/data", runtime: configuration.runtimeDirectory, cache: stateRoot + "/cache", payloadCiphertext: stateRoot + "/data/payload-ciphertext", authorityFile: stateRoot + "/authority.json" };
+  const authority = await platform.readAuthorityFile(layout);
   assert.equal(authority.status, "active", "__PKT_LABEL_UPPER___STARTUP_AUTHORITY_NOT_ACTIVE");
   assert.equal(authority.authorityEpoch, binding.authority.authorityEpoch, "__PKT_LABEL_UPPER___STARTUP_AUTHORITY_EPOCH_CHANGED");
   assert(Number.isSafeInteger(authority.fencingToken) && authority.fencingToken > binding.authority.fencingToken, "__PKT_LABEL_UPPER___STARTUP_NEW_LEASE_FENCE_REQUIRED");
   assert.deepEqual(catalog.authority, { deploymentId: authority.id, ownerId: authority.ownerId, agentId: authority.agentId, status: authority.status, authorityEpoch: authority.authorityEpoch, fencingToken: authority.fencingToken }, "__PKT_LABEL_UPPER___STARTUP_LIVE_DB_AUTHORITY_CHANGED");
-  for (const value of [authority, agent, worker]) {
-    assert.equal(value.deploymentId ?? value.id, binding.identity.deploymentId, "__PKT_LABEL_UPPER___STARTUP_DEPLOYMENT_CHANGED");
-    assert.equal(value.ownerId, binding.identity.ownerId, "__PKT_LABEL_UPPER___STARTUP_OWNER_CHANGED");
-    assert.equal(value.agentId, binding.identity.agentId, "__PKT_LABEL_UPPER___STARTUP_AGENT_CHANGED");
-    assert.equal(value.authorityEpoch, authority.authorityEpoch, "__PKT_LABEL_UPPER___STARTUP_BOOT_EPOCH_MISMATCH");
-    assert.equal(value.fencingToken, authority.fencingToken, "__PKT_LABEL_UPPER___STARTUP_BOOT_FENCE_MISMATCH");
-  }
-  assert.equal(agent.workerInstanceId, worker.workerInstanceId, "__PKT_LABEL_UPPER___STARTUP_WORKER_INSTANCE_MISMATCH");
-  assert.equal(agent.workerBootId, worker.workerBootId, "__PKT_LABEL_UPPER___STARTUP_WORKER_BOOT_MISMATCH");
-  assert.equal(agent.agentServiceInstanceId, "agent-service:" + configuration.deploymentId, "__PKT_LABEL_UPPER___STARTUP_AGENT_INSTANCE_CHANGED");
-  assert.equal(worker.workerInstanceId, "execution-worker:" + configuration.deploymentId, "__PKT_LABEL_UPPER___STARTUP_WORKER_INSTANCE_CHANGED");
+  assert.equal(authority.id, binding.identity.deploymentId, "__PKT_LABEL_UPPER___STARTUP_DEPLOYMENT_CHANGED");
+  assert.equal(authority.ownerId, binding.identity.ownerId, "__PKT_LABEL_UPPER___STARTUP_OWNER_CHANGED");
+  assert.equal(authority.agentId, binding.identity.agentId, "__PKT_LABEL_UPPER___STARTUP_AGENT_CHANGED");
   const agentReady = records.filter((item) => item.component === "agent-service" && item.event === "service.ready");
-  const workerReady = records.filter((item) => item.component === "execution-worker" && item.event === "service.ready");
   assert.equal(agentReady.length, 1, "__PKT_LABEL_UPPER___STARTUP_AGENT_READY_MISSING_OR_REPEATED");
-  assert.equal(workerReady.length, 1, "__PKT_LABEL_UPPER___STARTUP_WORKER_READY_MISSING_OR_REPEATED");
-  for (const value of [agentReady[0], workerReady[0]]) {
-    assert.equal(value.deploymentId, configuration.deploymentId, "__PKT_LABEL_UPPER___STARTUP_READY_DEPLOYMENT_CHANGED");
-    assert.equal(value.authorityEpoch, authority.authorityEpoch, "__PKT_LABEL_UPPER___STARTUP_READY_EPOCH_CHANGED");
-    assert.equal(value.fencingToken, authority.fencingToken, "__PKT_LABEL_UPPER___STARTUP_READY_FENCE_CHANGED");
-  }
-  assert.equal(agentReady[0].workerSchemaVersion, "execution.v2", "__PKT_LABEL_UPPER___STARTUP_HANDSHAKE_SCHEMA_CHANGED");
-  assert.equal(workerReady[0].schemaVersion, "execution.v2", "__PKT_LABEL_UPPER___STARTUP_WORKER_SCHEMA_CHANGED");
-  assert.equal(workerReady[0].adapterRegistry, "tools-disabled", "__PKT_LABEL_UPPER___STARTUP_WORKER_REGISTRY_CHANGED");
+  assert.equal(agentReady[0].deploymentId, configuration.deploymentId, "__PKT_LABEL_UPPER___STARTUP_READY_DEPLOYMENT_CHANGED");
+  assert.equal(agentReady[0].authorityEpoch, authority.authorityEpoch, "__PKT_LABEL_UPPER___STARTUP_READY_EPOCH_CHANGED");
+  assert.equal(agentReady[0].fencingToken, authority.fencingToken, "__PKT_LABEL_UPPER___STARTUP_READY_FENCE_CHANGED");
   assert.equal(agentReady[0].publicMode, configuration.publicMode, "__PKT_LABEL_UPPER___STARTUP_PUBLIC_MODE_CHANGED");
   assert.equal(agentReady[0].modelPath, "pi-production", "__PKT_LABEL_UPPER___STARTUP_MODEL_PATH_CHANGED");
   assert.equal(agentReady[0].memoryPath, "memory-engine-production", "__PKT_LABEL_UPPER___STARTUP_MEMORY_PATH_CHANGED");
   const spawned = records.filter((item) => item.event === "pair.child_spawned");
-  assert.deepEqual(spawned.map((item) => item.name), ["worker", "agent"], "__PKT_LABEL_UPPER___STARTUP_PAIR_CHILDREN_CHANGED");
-  assert.equal(spawned[0].pairRunId, spawned[1].pairRunId, "__PKT_LABEL_UPPER___STARTUP_PAIR_RUN_MISMATCH");
+  const shipsWorker = existsSync(binding.paths.newPrefix + "/bin/himawari-execution-worker");
+  assert.deepEqual(spawned.map((item) => item.name), shipsWorker ? ["worker", "agent"] : ["agent"], "__PKT_LABEL_UPPER___STARTUP_PAIR_CHILDREN_CHANGED");
+  assert(spawned.every((item) => item.pairRunId === spawned[0].pairRunId), "__PKT_LABEL_UPPER___STARTUP_PAIR_RUN_MISMATCH");
   const processes = spawned.map((item) => processRecord(item.pid, item.name));
   const mainPid = Number(execFileSync("/usr/bin/systemctl", ["show", "himawari-prod.service", "--property=MainPID", "--value"], { encoding: "utf8", timeout: 5000 }).trim());
   assert(mainPid > 1 && processes.every((item) => item.parentPid === mainPid), "__PKT_LABEL_UPPER___STARTUP_PAIR_PARENT_MISMATCH");
@@ -179,9 +165,7 @@ async function inspect(invocationId, generation) {
       }
     assert(listeners.length > 0 && listeners.every((item) => ["0100007F", "00000000000000000000000001000000"].includes(item.address) && item.uid === __PKT_SERVICE_UID__ && socketInodes.has(item.inode)), "__PKT_LABEL_UPPER___STARTUP_LISTENER_NOT_OWNED_LOOPBACK");
   }
-  const socket = lstatSync(configuration.runtimeDirectory + "/execution.sock");
-  assert(socket.isSocket() && socket.uid === __PKT_SERVICE_UID__ && socket.gid === __PKT_SERVICE_GID__ && (socket.mode & 0o7777) === 0o600, "__PKT_LABEL_UPPER___STARTUP_EXECUTION_SOCKET_CHANGED");
-  return { schemaVersion: "himawari.__PKT_LABEL__-change-startup-verification.v1", passed: true, checkedAt: new Date().toISOString(), scope: "startup-readback-only-no-paid-request", configurationSha256: hash(configurationBytes), invocationId, pairRunId: spawned[0].pairRunId, mainPid, processes, authority: { ...authority, deploymentId: authority.id }, currentEpoch: authority.authorityEpoch, currentFencingToken: authority.fencingToken, agentBinding: agent, workerBinding: worker, agentReady: agentReady[0], workerReady: workerReady[0], generation, listeners, catalog, actualSystemdCrashRestartVerified: false };
+  return { schemaVersion: "himawari.__PKT_LABEL__-change-startup-verification.v1", passed: true, checkedAt: new Date().toISOString(), scope: "startup-readback-only-no-paid-request", configurationSha256: hash(configurationBytes), invocationId, pairRunId: spawned[0].pairRunId, mainPid, processes, authority: { ...authority, deploymentId: authority.id }, currentEpoch: authority.authorityEpoch, currentFencingToken: authority.fencingToken, agentReady: agentReady[0], generation, listeners, catalog, actualSystemdCrashRestartVerified: false };
 }
 
 try {

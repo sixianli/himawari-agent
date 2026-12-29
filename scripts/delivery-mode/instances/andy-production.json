@@ -84,11 +84,6 @@
         "minConfidence": 800,
         "timeoutMs": 10000
       },
-      "recallPick": {
-        "modelRef": "magpie:jev/jev-1.16",
-        "minConfidence": 0,
-        "timeoutMs": 1000
-      },
       "recallUse": {
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 0,
@@ -102,7 +97,8 @@
     },
     "voiceCall": {
       "frontWaitSeconds": 180,
-      "quietSeconds": 180
+      "quietSeconds": 180,
+      "talkModelRef": "magpie:opencode-go/deepseek-v4.1-flash-fast"
     },
     "modelRef": "deepseek-primary",
     "contextWindow": 1000000,
@@ -193,7 +189,6 @@
     "maxBytes": 1073741824
   },
   "startupReadyBudgetSeconds": 90,
-  "startupReadyMarginSeconds": 15,
   "handoffProbe": {
     "intervalSeconds": 0.25,
     "cloudflareOriginTimeoutSeconds": 125,

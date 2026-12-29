@@ -24,6 +24,30 @@ final class ChatOptionsTests: XCTestCase {
         XCTAssertEqual(app.alerts.count, 0, "a pick that worked shows an alert")
     }
 
+    func testOptionsSitSideBySideUnderTheAnswerOnOneScreenAndEachIsAFingerHigh() {
+        let labels = ["采用《先问为什么》", "采用《复利不只在钱上》", "两条都写进去", "都不要"]
+        for textSize in [nil, DemoApp.largestText] {
+            let app = DemoApp.launch("next-23-chat-options-two-candidates", textSize: textSize)
+            let options = labels.map { app.buttons[$0].firstMatch }
+            XCTAssertTrue(options[0].waitForExistence(timeout: 10), "the answer has no options")
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { options.allSatisfy(\.exists) }, "not every option is shown")
+            let frames = options.map(\.frame)
+            let screen = app.windows.firstMatch.frame
+            for (index, frame) in frames.enumerated() {
+                XCTAssertGreaterThanOrEqual(frame.height, 44, "the option \(labels[index]) is only \(frame.height) points high")
+                XCTAssertTrue(frame.minX >= screen.minX && frame.maxX <= screen.maxX, "the option \(labels[index]) runs off the side: \(frame)")
+                XCTAssertFalse(frames.dropFirst(index + 1).contains { $0.intersects(frame) }, "the option \(labels[index]) covers another")
+            }
+            guard textSize == nil else { continue }
+            XCTAssertTrue(options.allSatisfy(\.isHittable), "not every option is on screen at once")
+            XCTAssertLessThan(frames[0].height, 50, "an option with one line is \(frames[0].height) points high")
+            XCTAssertLessThan(Set(frames.map { $0.minY.rounded() }).count, labels.count, "every option takes a row of its own")
+            let answer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "三次返工")).firstMatch
+            XCTAssertTrue(answer.exists, "the answer is not shown with its options")
+            XCTAssertLessThanOrEqual(answer.frame.maxY, frames[0].minY + 1, "the options cover the end of the answer")
+        }
+    }
+
     func testAPickThatCouldNotBeSentSaysWhyAndTheOptionsComeBack() {
         let app = DemoApp.launch("next-2-chat-options-unreachable")
         let option = app.buttons["发售前一天提醒我"].firstMatch
@@ -64,6 +88,7 @@ final class ChatOptionsTests: XCTestCase {
         let app = DemoApp.launch("next-13-chat-memory-notice")
         XCTAssertTrue(app.buttons["顺带改了 2 条记忆，1 条可能要改"].firstMatch.waitForExistence(timeout: 10), "the reply does not say the cascade changed memories")
         XCTAssertTrue(app.buttons["整理时作废了 1 条记忆"].firstMatch.exists, "the reply does not say the tidy-up removed a memory")
+        XCTAssertTrue(app.buttons["存了 86 条记忆"].firstMatch.exists, "the reply does not say how many memories the file stored")
         app.terminate()
         let plain = DemoApp.launch("04-chat")
         XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")

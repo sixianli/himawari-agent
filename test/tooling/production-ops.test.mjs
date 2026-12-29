@@ -1250,9 +1250,21 @@ db.exec("INSERT INTO memory_change_batches VALUES ('dream:0123456789abcdef', 'dr
       { encoding: "utf8" },
     );
     expect(seeded.stderr).toBe("");
+    const journal = path.join(directory, "journalctl-recheck");
+    writeFileSync(
+      journal,
+      `#!/usr/bin/env bash
+cat <<'LINES'
+{"timestamp":"2026-12-29T05:00:00.000Z","component":"agent-service","event":"memory-recheck.unplaced","origin":"outside","category":"preference","quote":"nowhere","ownerMessages":40,"images":2,"asked":9,"files":"text/original/9120/1/3","note":"osaka"}
+{"timestamp":"2026-12-29T05:00:01.000Z","component":"agent-service","event":"memory-recheck.completed","batchId":"secret-thread","origin_file":20,"origin_outside":1}
+LINES
+`,
+      { mode: 0o755 },
+    );
     const { child } = run("memory-tentative", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
       HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_JOURNALCTL: journal,
     });
     expect(child.status).toBe(0);
     expect(child.stdout.match(/OPS_MEMTENT_RECORD/gu)).toHaveLength(1);
@@ -1264,6 +1276,10 @@ db.exec("INSERT INTO memory_change_batches VALUES ('dream:0123456789abcdef', 'dr
       'OPS_MEMTENT_ORIGINS [{"origin":"outside","status":"active","n":1},{"origin":"owner","status":"active","n":1}]',
     );
     expect(child.stdout).toContain("OPS_MEMTENT_RECHECKS []");
+    expect(child.stdout.match(/^OPS_MEMTENT_RECHECKED .*$/gmu)).toEqual([
+      "OPS_MEMTENT_RECHECKED timestamp:2026-12-29T05:00:00.000Z event:memory-recheck.unplaced origin:outside category:preference quote:nowhere ownerMessages:40 images:2 asked:9 files:text/original/9120/1/3",
+      "OPS_MEMTENT_RECHECKED timestamp:2026-12-29T05:00:01.000Z event:memory-recheck.completed origin_file:20 origin_outside:1",
+    ]);
     expect(child.stdout).toContain('"external_origins":["other","web_fetch"]');
     expect(child.stdout).toContain(
       '"history":[{"kind":"created","occurred_at":"2026-12-13T13:40:57.000Z","quoted":1}]',
@@ -1358,6 +1374,45 @@ db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:d
       expect(refused.status, wrong).toBe(64);
       expect(refused.stderr, wrong).toContain("OPS_REFUSED TOOLCTX_SINCE_INVALID");
     }
+  });
+
+  it("tool-context counts how many options each set under a reply had, by Tokyo day, without the words on them", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE product_state_records (key TEXT PRIMARY KEY, value_json TEXT)");
+const put = (key, value) => db.prepare("INSERT INTO product_state_records VALUES (?, ?)").run(key, JSON.stringify(value));
+const items = (count) => Array.from({ length: count }, (_, index) => ({ optionId: "o" + index, label: "Osaka title" }));
+put("message-options:set:a", { createdAt: "2026-12-27T16:00:00.000Z", items: items(6) });
+put("message-options:set:b", { createdAt: "2026-12-28T03:00:00.000Z", items: items(2), decline: "Osaka none" });
+put("message-options:set:c", { createdAt: "2026-12-28T04:00:00.000Z", items: items(2) });
+put("message-options:set:old", { createdAt: "2026-12-01T04:00:00.000Z", items: items(9) });
+put("message-options:run:a", { setId: "a" });`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status, seeded.stderr).toBe(0);
+    const { child } = run(
+      "tool-context",
+      directory,
+      { HIMAWARI_OPS_NODE: process.execPath, HIMAWARI_OPS_DATABASE: database },
+      "2026-12-20T00:00:00Z\n",
+    );
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      `OPS_TOOLCTX_REPLY_OPTIONS ${JSON.stringify([
+        { day: "2026-12-28", options: 2, sets: 2, own_decline: 1 },
+        { day: "2026-12-28", options: 6, sets: 1, own_decline: 0 },
+      ])}\n`,
+    );
+    expect(child.stdout).not.toContain("Osaka");
   });
 
   it("tool-context lists, per model, how much cache was left right after a tool was appended mid-round", () => {
@@ -1762,13 +1817,7 @@ db.prepare("INSERT INTO web_push_outbox VALUES ('run', 'apns', ?)").run(at);
 db.exec("INSERT INTO web_push_outbox VALUES ('reminder', 'web_push', '2026-10-01T00:00:00.000Z')");
 db.exec("CREATE TABLE web_push_attempts (channel TEXT, status TEXT, updated_at TEXT)");
 db.prepare("INSERT INTO web_push_attempts VALUES ('apns', 'sent', ?)").run(at);
-db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T00:00:00.000Z')");
-db.exec("CREATE TABLE thread_checkpoint_jobs (id TEXT, status TEXT, policy_version TEXT, requested_at TEXT, summary_ref TEXT)");
-db.exec("INSERT INTO thread_checkpoint_jobs VALUES ('job-secret', 'completed', 'v1', '2026-11-20T00:00:00.000Z', NULL), ('job-2', 'completed', 'v1', '2026-12-06T00:00:00.000Z', 'p1')");
-db.exec("CREATE TABLE memory_generations (id TEXT, checkpoint_job_id TEXT, output_ref TEXT)");
-db.exec("INSERT INTO memory_generations VALUES ('g1', 'job-secret', NULL), ('g2', 'job-2', 'p2'), ('direct', NULL, NULL)");
-db.exec("CREATE TABLE memory_projection_jobs (id TEXT, generation_id TEXT)");
-db.exec("INSERT INTO memory_projection_jobs VALUES ('j1', 'g1'), ('j2', 'direct')");`,
+db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T00:00:00.000Z')");`,
         database,
         now,
       ],
@@ -1790,12 +1839,8 @@ db.exec("INSERT INTO memory_projection_jobs VALUES ('j1', 'g1'), ('j2', 'direct'
       "OPS_DB_RUN_LOGS expired_runs=absent trace_rows=1 oldest_trace=",
     );
     expect(child.stdout).toContain(
-      "OPS_DB_TABLE_ROWS memory_generations=3 memory_projection_jobs=2 payloads=7 run_payload_artifacts=7 runs=1 thread_checkpoint_jobs=2 trace_events=1 web_push_attempts=2 web_push_outbox=2",
+      "OPS_DB_TABLE_ROWS payloads=7 run_payload_artifacts=7 runs=1 trace_events=1 web_push_attempts=2 web_push_outbox=2",
     );
-    expect(child.stdout).toContain(
-      "OPS_DB_OLD_DISTILLATION jobs=completed/v1/2026-11-20..2026-12-06/summary_refs:1=2 generations_with_job=2 generations_with_output=1 projection_jobs_under_them=1",
-    );
-    expect(child.stdout).not.toContain("job-secret");
     expect(child.stdout).toMatch(/OPS_DB_OBJECT payloads 7\.\dMB/);
     expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE trace rows=2 5.0MB");
     expect(child.stdout).toContain(`OPS_DB_PAYLOAD_DAY ${now.slice(0, 10)} trace rows=2 5.0MB`);

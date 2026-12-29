@@ -59,7 +59,7 @@ Himawari 每做一个判断（提醒不提醒、记不记、整理时改不改�
 3. **推送送达记录**
 
    - 每条至少送达一台设备的推送写一行 `web_push_feedback`：发了什么、什么时候第一次送到、送到几台。不存推送正文。发送队列过期清掉以后，这一行是唯一留下的送达证据。
-   - 不记主人点没点开、划没划掉、撤没撤销、回没回邮件。旧表 `decision_signals` 不再读写，数据导出也不带它；生产库里它是空的（2026-12-23 读数），由后面的迁移删掉。
+   - 不记主人点没点开、划没划掉、撤没撤销、回没回邮件。旧表 `decision_signals` 已由迁移 `20261223100340_drop_retired_tables` 删掉。
 
 <a id="calibration"></a>
 
@@ -79,7 +79,7 @@ Himawari 每做一个判断（提醒不提醒、记不记、整理时改不改�
 | --- | --- | --- | --- |
 | 1 | 已做 | `test/integration/decision-ledger.test.ts`「writes and reads back every decision kind, filtered by kind」；`test/integration/decision-ledger.test.ts`「writes the ledger row and the memory change in one transaction」；`test/integration/decision-ledger.test.ts`「[P2-5] records an overlong profile once per set of dropped memories and never drops a pinned one」 | |
 | 2 | 已做 | `test/integration/decision-chain.test.ts`「[P1-3] reads the whole chain of a Gmail decision: rule, memory with original words and source, basis chain, rating」；`test/integration/decision-email.test.ts`「resolves a Gmail mail id to its judgment, rules and memories」 | |
-| 3 | 已做 | `test/integration/push-channels.test.ts`「[SAID-1] puts her own words on the iPhone lock screen and records the push as sent in both push tables」；`test/integration/decision-signals.test.ts`「[negative] undoing a pushed reminder reopens it without writing a signal」；不再出现「ProductionObservation、LedgerObservationPort、recordDecisionSignal、WebPushReaction、buildReport」 | |
+| 3 | 已做 | `test/integration/push-channels.test.ts`「[SAID-1] puts her own words on the iPhone lock screen and records the push as sent in both push tables」；`test/integration/proactive-insight-status.test.ts`「undoing a finished reminder reopens it」；不再出现「ProductionObservation、LedgerObservationPort、recordDecisionSignal、WebPushReaction、buildReport」 | |
 | 4 | 已做 | `test/integration/decision-ledger.test.ts`「accepts the three ratings, lets the owner clear one, and refuses anything else」；不再出现「proactive.review.rate、proactive.decision.rate、proactive.audit.respond、ReviewPrereviewService」 | |
 
 [返回目录](#contents)

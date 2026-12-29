@@ -114,7 +114,6 @@ export function mailSendDescriptor(): RuntimeToolDescriptor {
   return {
     name: "mail_send",
     capabilityRef: MAIL_SEND_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_MAIL_SEND.text,
     parameters: {
       type: "object",

@@ -12,6 +12,10 @@ private final class StagedSound: VoiceCallSpeaker, @unchecked Sendable {
     }
 }
 
+private final class SilentVoice: VoiceSpeech {
+    func sound(saying sentence: String) -> AsyncStream<Data> { AsyncStream { $0.finish() } }
+}
+
 private final class StagedGear: VoiceCallGear, @unchecked Sendable {
     let captured: AsyncStream<VoiceCaptured>
     let news: AsyncStream<VoiceGearNews>
@@ -29,6 +33,7 @@ private final class StagedGear: VoiceCallGear, @unchecked Sendable {
     }
 
     var speaker: VoiceCallSpeaker { sound }
+    var speech: VoiceSpeech { SilentVoice() }
     func mayListen() async -> Bool { true }
     func open() async throws { if neverOpens { await Self.forever() } }
     func settle(throughMs: Int) {}
@@ -116,7 +121,8 @@ final class VoiceConversationTests: XCTestCase {
             },
             usage: { VoiceUsage(spokenSeconds: 0, leftSeconds: nil, usedMicros: 0, creditMicros: 0, usedUp: false, resetsAt: "") },
             gear: { gears.removeFirst() },
-            patience: patience
+            patience: patience,
+            lingerSeconds: 0.2
         )
     }
 
@@ -129,6 +135,32 @@ final class VoiceConversationTests: XCTestCase {
             await until { conversation.connection == .live }
             conversation.hangUp()
         }
+    }
+
+    func testItIsListeningAsSoonAsTheMicrophoneIsOpenAndSaysWhichVoiceItUses() async {
+        let channel = StagedChannel()
+        let conversation = conversation(gears: [StagedGear()], channels: [channel])
+        conversation.start(in: "main")
+        XCTAssertEqual(conversation.status(working: false, ownerAwaited: false), .opening)
+        await until { conversation.status(working: false, ownerAwaited: false) == .listening }
+        XCTAssertNil(conversation.voiceNote)
+        channel.server.yield(.news(.state(live: true, voice: .phone(why: nil))))
+        await until { conversation.voiceNote == .betterComing }
+        channel.server.yield(.news(.state(live: true, voice: .machine)))
+        await until { conversation.voiceNote == .better }
+        await until { conversation.voiceNote == nil }
+        channel.server.yield(.news(.state(live: true, voice: .phone(why: .credit))))
+        await until { conversation.voiceNote == .phoneNoTime }
+        XCTAssertEqual(conversation.status(working: false, ownerAwaited: false), .listening)
+        conversation.hangUp()
+    }
+
+    func testAServerThatNeverAnswersIsSaidToBeOutOfReachInsteadOfListening() async {
+        let conversation = conversation(gears: [StagedGear()], channels: [], patience: VoiceCallPatience(answerSeconds: 1))
+        conversation.start(in: "main")
+        await until { conversation.connection == .live }
+        await until { conversation.status(working: false, ownerAwaited: false) == .reconnecting }
+        conversation.hangUp()
     }
 
     func testAMicrophoneThatNeverOpensEndsTheCallAndSaysSo() async {

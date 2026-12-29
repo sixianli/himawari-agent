@@ -15,7 +15,6 @@ const bash = {
   runId: "run-background",
   toolCallId: "call-tests",
   capabilityRef: "project.coding.bash",
-  capabilityHandleRef: null,
   arguments: { command: "npm test" },
   dataClassification: "private",
   executionDeadlineAt: "2099-01-01T00:00:00.000Z",

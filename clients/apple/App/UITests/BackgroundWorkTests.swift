@@ -152,11 +152,12 @@ final class BackgroundWorkTests: XCTestCase {
         let toggle = exchangesButton(in: closed)
         XCTAssertFalse(closed.staticTexts.matching(shown).firstMatch.exists, "the exchanges are open before tapping")
         toggle.tap()
-        XCTAssertTrue(closed.staticTexts.matching(shown).firstMatch.waitForExistence(timeout: 5), "tapping the exchanges row did not open them")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(closed.staticTexts.matching(shown).firstMatch, in: closed), "tapping the exchanges row did not open them")
         closed.terminate()
         let open = DemoApp.launch("next-8-background-exchanges")
         let header = exchangesButton(in: open)
-        XCTAssertTrue(open.staticTexts.matching(shown).firstMatch.waitForExistence(timeout: 5), "the exchanges page did not open with the exchanges showing")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(open.staticTexts.matching(shown).firstMatch, in: open), "the exchanges page did not open with the exchanges showing")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(header, in: open), "could not scroll back to the exchanges row")
         header.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !open.staticTexts.matching(shown).firstMatch.exists }, "tapping the exchanges row did not close them")
     }
@@ -169,7 +170,7 @@ final class BackgroundWorkTests: XCTestCase {
         entry.tap()
         XCTAssertTrue(shown("www.e-stat.go.jp", in: round).waitForExistence(timeout: 5), "the page does not name a site it reached")
         XCTAssertTrue(shown("东京房租.csv", in: round).exists, "the page does not name a file it brought back")
-        XCTAssertTrue(shown(SourceText.zh(module, "online.putAway"), in: round).exists, "the page does not say the computer was put away")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(shown(SourceText.zh(module, "online.putAway"), in: round), in: round), "the page does not say the computer was put away")
         XCTAssertFalse(shown(SourceText.zh(module, "online.blocked"), in: round).exists, "nothing was blocked, yet the page has a blocked section")
     }
 
@@ -206,8 +207,8 @@ final class BackgroundWorkTests: XCTestCase {
     private func exchangesButton(in app: XCUIApplication) -> XCUIElement {
         let prefix = SourceText.zh(module, "background.exchanges.count").components(separatedBy: "%d")[0]
         let button = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 10), "the subthread page has no exchanges row")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(button, in: app), "could not scroll to the exchanges row")
+        XCTAssertTrue(app.descendants(matching: .any)["subthread.crumbs"].firstMatch.waitForExistence(timeout: 10), "the subthread page did not open")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(button, in: app), "the subthread page has no exchanges row")
         return button
     }
 

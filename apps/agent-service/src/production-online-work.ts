@@ -179,7 +179,6 @@ export function onlineToolDescriptor(): RuntimeToolDescriptor {
   return {
     name: ONLINE_TOOL,
     capabilityRef: ONLINE_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_ONLINE_COMPUTER.text,
     parameters: {
       type: "object",

@@ -88,6 +88,7 @@
 "enroll.failed.save" = "声纹没存下来，请重试。";
 "enroll.retry" = "重试";
 "enroll.openSettings" = "打开设置";
+"live.call.opening" = "正在打开麦克风";
 "live.call.connecting" = "正在接通";
 "live.call.listening" = "在听";
 "live.call.speaking" = "在说";

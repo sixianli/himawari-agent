@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { RuntimeToolInvocation } from "@himawari-agent/application";
 
 function stable(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
@@ -12,4 +13,9 @@ function stable(value: unknown): string {
 
 export function parameterFingerprint(input: unknown): string {
   return createHash("sha256").update(stable(input)).digest("hex");
+}
+
+export function callAsFingerprinted(call: RuntimeToolInvocation) {
+  const { executionDeadlineAt: _deadline, toolBatchRef: _batch, ...stable } = call;
+  return { ...stable, capabilityHandleRef: null };
 }

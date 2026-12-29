@@ -10,7 +10,7 @@ import { assertJudgmentDataFits } from "./judgment-data.js";
 const OWNER_MESSAGE_CHARACTERS = 4_000;
 const HIMAWARI_BEFORE_CHARACTERS = 2_000;
 const TURN_CHARACTERS = 1_500;
-const PASSAGE_CHARACTERS = 4_000;
+export const MEMORY_PASSAGE_CHARACTERS = 4_000;
 const FILE_START_CHARACTERS = 500;
 const MEMORY_EVIDENCE_CHOICES = Object.freeze(["yes", "no"] as const);
 
@@ -39,13 +39,13 @@ function questionData(question: MemoryEvidenceQuestion): Readonly<Record<string,
           text: text.slice(0, TURN_CHARACTERS),
         })),
         fileName: question.fileName,
-        passage: question.passage?.slice(0, PASSAGE_CHARACTERS) ?? null,
+        passage: question.passage?.slice(0, MEMORY_PASSAGE_CHARACTERS) ?? null,
       };
     case "passage":
       return {
         fileName: question.fileName,
         fileStart: question.fileStart.slice(0, FILE_START_CHARACTERS),
-        passage: question.passage.slice(0, PASSAGE_CHARACTERS),
+        passage: question.passage.slice(0, MEMORY_PASSAGE_CHARACTERS),
         memory: question.memory,
       };
   }

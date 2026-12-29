@@ -154,7 +154,6 @@ export interface IdentityConfiguration {
 
 export interface ToolRouteConfiguration {
   readonly hostId: string;
-  readonly workerInstanceId: string;
   readonly grantId: string;
   readonly capabilityRef: string;
   readonly capabilityVersion: string;
@@ -571,6 +570,7 @@ export interface VoiceCallConfiguration {
     readonly promptLanguage: "zh" | "en";
     readonly decode: Readonly<Record<string, number>>;
   };
+  readonly talkModelRef?: string;
   readonly monthlyCreditMicros: number;
   readonly frontWaitSeconds: number;
   readonly quietSeconds: number;

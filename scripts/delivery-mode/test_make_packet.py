@@ -58,6 +58,8 @@ INTENDED_CHANGES = {
     'steps/transport-packet.py',
     'steps/verify-steps.py',
     'systemd/OWNED-SHA256SUMS',
+    'systemd/fixtures/verify-doctor.test.mjs',
+    'systemd/verify-doctor.mjs',
     'systemd/S7-startup-readback.mjs',
     'systemd/himawari-prod.service.draft',
     'systemd/pair-supervisor.mjs',
@@ -86,7 +88,7 @@ def production_facts(running='eleventh', date='2026-10-26', public_fetch=102400,
         'serviceGid': 988,
         'nodeSha256': 'e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2',
         'active': 'active',
-        'execStart': ['ExecStart=/opt/himawari/node/bin/node --no-global-search-paths /opt/himawari/operations/' + running + '-' + compact + '/pair-supervisor.mjs --prefix ' + prefix + ' --config /etc/himawari/config.json --worker-token-file /var/lib/himawari/state/secrets/worker-token.json'],
+        'execStart': ['ExecStart=/opt/himawari/node/bin/node --no-global-search-paths /opt/himawari/operations/' + running + '-' + compact + '/pair-supervisor.mjs --prefix ' + prefix + ' --config /etc/himawari/config.json --handover-file /etc/himawari/handover.json'],
         'staticRoot': prefix + '/share/control-center',
         'modelCount': 1,
         'model': {'contextWindow': context_window, 'maxTokens': max_tokens},
@@ -149,12 +151,24 @@ class HandoverScriptTest(RenderedPacket):
         path = self.render() / 'systemd' / 'S7-handover.py'
         source = path.read_text()
         compile(source, str(path), 'exec')
-        names = {'fail', 'generation_view', 'leaving_view', 'standing_by', 'warmed_up', 'serving'}
-        constants = {'STANDBY_STEPS', 'WARM_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS', 'CONNECTED_STEP', 'OWN_FAILURE_EVENTS'}
+        names = {'fail', 'generation_view', 'leaving_view', 'shipped_children', 'standing_by', 'warmed_up', 'serving'}
+        constants = {'CHILD_COMMANDS', 'STANDBY_STEPS', 'WARM_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS', 'BACKGROUND_WORK_STEP', 'OWN_FAILURE_EVENTS'}
         nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in names or isinstance(node, ast.Assign) and {target.id for target in node.targets if isinstance(target, ast.Name)} & constants]
-        namespace = {'json': json}
+        namespace = {'json': json, 'Path': Path}
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
         return namespace
+
+    def release(self, *commands):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        for command in commands:
+            path = Path(directory.name) / 'bin' / command
+            path.parent.mkdir(exist_ok=True)
+            path.touch()
+        return directory.name
+
+    def release_with_worker(self):
+        return self.release('himawari-agent-service', 'himawari-execution-worker')
 
     def journal(self, *events):
         entries = []
@@ -166,10 +180,11 @@ class HandoverScriptTest(RenderedPacket):
         return {'component': 'pair-supervisor', 'event': event, **fields}
 
     def standby_journal(self, *extra):
+        prefix = self.release_with_worker()
         return self.journal(
             (1, 100, self.supervisor('pair.handover_received', requestId='r1', action='start-next')),
-            (1, 100, self.supervisor('pair.child_spawned', name='worker', generation='new', pid=201)),
-            (1, 100, self.supervisor('pair.child_spawned', name='agent', generation='new', pid=202)),
+            (1, 100, self.supervisor('pair.child_spawned', name='worker', generation='new', prefix=prefix, pid=201)),
+            (1, 100, self.supervisor('pair.child_spawned', name='agent', generation='new', prefix=prefix, pid=202)),
             (1, 100, self.supervisor('pair.next_started', requestId='r1', generation='new', current='old')),
             (2, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'standby'}),
             (2, 102, {'component': 'agent-service', 'event': 'sqlite.authority_renew'}),
@@ -184,6 +199,33 @@ class HandoverScriptTest(RenderedPacket):
         warmed = handover['generation_view'](self.standby_journal((4, 201, {'component': 'execution-worker', 'event': 'startup.step', 'step': 'qualified'})), 'r1')
         self.assertTrue(handover['standing_by'](warmed))
         self.assertEqual(warmed['failures'], [])
+
+    def test_a_release_that_ships_no_worker_is_waited_for_and_taken_over_with_its_agent_alone(self):
+        handover = self.handover()
+        prefix = self.release('himawari-agent-service')
+        spawned = (
+            (1, 100, self.supervisor('pair.child_spawned', name='agent', generation='new', prefix=prefix, pid=202)),
+            (1, 100, self.supervisor('pair.next_started', requestId='r1', generation='new', current='old')),
+        )
+        standby = (2, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'standby'})
+        self.assertFalse(handover['standing_by'](handover['generation_view'](self.journal(*spawned), 'r1')))
+        self.assertTrue(handover['standing_by'](handover['generation_view'](self.journal(*spawned, standby), 'r1')))
+        retired = (6, 100, self.supervisor('pair.retired', generation='old', current='new'))
+        self.assertFalse(handover['serving'](handover['generation_view'](self.journal(*spawned, standby, retired), 'r1')))
+        ready = (8, 202, {'component': 'agent-service', 'event': 'service.ready'})
+        self.assertTrue(handover['serving'](handover['generation_view'](self.journal(*spawned, standby, retired, ready), 'r1')))
+
+    def test_a_release_that_ships_a_worker_is_not_accepted_with_its_agent_alone(self):
+        handover = self.handover()
+        view = handover['generation_view'](self.journal(
+            (1, 100, self.supervisor('pair.child_spawned', name='agent', generation='new', prefix=self.release_with_worker(), pid=202)),
+            (1, 100, self.supervisor('pair.next_started', requestId='r1', generation='new', current='old')),
+            (2, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'standby'}),
+            (6, 100, self.supervisor('pair.retired', generation='old', current='new')),
+            (8, 202, {'component': 'agent-service', 'event': 'service.ready'}),
+        ), 'r1')
+        self.assertFalse(handover['standing_by'](view))
+        self.assertFalse(handover['serving'](view))
 
     def standby_wait(self, *model_events):
         handover = self.handover()
@@ -275,14 +317,14 @@ class HandoverScriptTest(RenderedPacket):
 
     def test_a_background_job_failing_once_the_new_release_runs_does_not_roll_the_deploy_back(self):
         title = {'component': 'agent-service', 'event': 'thread-title.failed', 'code': 'PORT_CONFLICT'}
-        connected = (44, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'worker-connected'})
-        view, _ = self.takeover_wait(connected, (45, 202, title), ready_at=50)
+        running = (44, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'workspace-synced'})
+        view, _ = self.takeover_wait(running, (45, 202, title), ready_at=50)
         self.assertEqual((view['ready'], view['failures'], view['backgroundFailures']), ({'agent', 'worker'}, [], [title]))
         with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*thread-title.failed'):
-            self.takeover_wait((43, 202, title), connected, ready_at=50)
+            self.takeover_wait((43, 202, title), running, ready_at=50)
         for event in ('service.failed', 'runtime.failed', 'authority.lost'):
             with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*' + event):
-                self.takeover_wait(connected, (45, 202, {'component': 'agent-service', 'event': event}), ready_at=50)
+                self.takeover_wait(running, (45, 202, {'component': 'agent-service', 'event': event}), ready_at=50)
 
     def takeover_wait(self, *leaving_events, ready_at):
         handover = self.handover()
@@ -329,13 +371,14 @@ class HandoverScriptTest(RenderedPacket):
         path = self.render() / 'systemd' / 'S7-handover.py'
         node = next(node for node in ast.parse(path.read_text()).body if isinstance(node, ast.FunctionDef) and node.name == 'observe')
         sent = []
+        prefix = self.release_with_worker()
         serving_new = self.journal(
             (1, 100, self.supervisor('pair.next_started', requestId='r1', generation='new', current='old')),
-            (1, 100, self.supervisor('pair.child_spawned', name='worker', generation='new', pid=201)),
-            (1, 100, self.supervisor('pair.child_spawned', name='agent', generation='new', pid=202)),
+            (1, 100, self.supervisor('pair.child_spawned', name='worker', generation='new', prefix=prefix, pid=201)),
+            (1, 100, self.supervisor('pair.child_spawned', name='agent', generation='new', prefix=prefix, pid=202)),
             (9, 100, self.supervisor('pair.next_started', requestId='r9', generation='back', current='new')),
-            (9, 100, self.supervisor('pair.child_spawned', name='worker', generation='back', pid=301)),
-            (9, 100, self.supervisor('pair.child_spawned', name='agent', generation='back', pid=302)),
+            (9, 100, self.supervisor('pair.child_spawned', name='worker', generation='back', prefix=prefix, pid=301)),
+            (9, 100, self.supervisor('pair.child_spawned', name='agent', generation='back', prefix=prefix, pid=302)),
             *fallback_events,
         )
 
@@ -646,7 +689,7 @@ const file = process.argv[2];
 const Database = sqliteDriver();
 const running = new Database(file);
 running.pragma("journal_mode=WAL");
-running.exec("CREATE TABLE schema_metadata(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE schema_migration_ledger(sequence INTEGER PRIMARY KEY,name TEXT,phase TEXT,digest TEXT,applied_at TEXT); CREATE TABLE capability_declarations(id TEXT,version TEXT,status TEXT,revision INTEGER,integrity TEXT,record_json TEXT); CREATE TABLE product_state_records(key TEXT PRIMARY KEY,revision INTEGER,value_json TEXT); CREATE TABLE execution_environment_release_receipts(environment_id TEXT,basis TEXT,stop_fence INTEGER,accepted_at TEXT,proof_json TEXT,authority_json TEXT); INSERT INTO schema_metadata VALUES('current_sequence','1'),('minimum_writer_sequence','1');");
+running.exec("CREATE TABLE schema_metadata(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE schema_migration_ledger(sequence INTEGER PRIMARY KEY,name TEXT,phase TEXT,digest TEXT,applied_at TEXT); CREATE TABLE product_state_records(key TEXT PRIMARY KEY,revision INTEGER,value_json TEXT); INSERT INTO schema_metadata VALUES('current_sequence','1'),('minimum_writer_sequence','1');");
 for (const table of historyTables) running.exec(`CREATE TABLE "${table}"(id TEXT PRIMARY KEY);`);
 running.exec("INSERT INTO schema_migration_ledger VALUES(1,'first','expand','a','b')");
 running.pragma("wal_checkpoint(TRUNCATE)");
@@ -835,16 +878,11 @@ class TemplateTest(RenderedPacket):
         self.assertNotRegex(source, r'publicMode,\s*false')
         self.assertIn('assert.equal(agentReady[0].publicMode, configuration.publicMode, "TWELFTH_STARTUP_PUBLIC_MODE_CHANGED");', source)
 
-    def test_startup_budget_leaves_the_worker_wait_a_margin(self):
-        worker = lambda wait: 'const DEFAULT_STARTUP_WAIT_TIMEOUT_MS = ' + wait + ';\n'
-        self.assertEqual(packet_maker.startup_ready_budget(INSTANCE, worker('105_000')), 90000)
-        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_STARTUP_BUDGET_LEAVES_NO_MARGIN budgetMs=90000 marginMs=15000 workerWaitMs=45000'):
-            packet_maker.startup_ready_budget(INSTANCE, worker('45_000'))
-        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_WORKER_STARTUP_WAIT_NOT_READABLE'):
-            packet_maker.startup_ready_budget(INSTANCE, 'const STARTUP_WAIT = 45_000;\n')
-        for key, invalid in (('startupReadyBudgetSeconds', None), ('startupReadyBudgetSeconds', 0), ('startupReadyMarginSeconds', -1), ('startupReadyMarginSeconds', 1.5), ('startupReadyBudgetSeconds', '30')):
+    def test_startup_budget_must_be_a_positive_whole_number_of_seconds(self):
+        self.assertEqual(packet_maker.startup_ready_budget(INSTANCE), 90000)
+        for invalid in (None, 0, -1, 1.5, '30'):
             with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_STARTUP_BUDGET_INVALID'):
-                packet_maker.startup_ready_budget({**INSTANCE, key: invalid}, worker('105_000'))
+                packet_maker.startup_ready_budget({**INSTANCE, 'startupReadyBudgetSeconds': invalid})
 
     def test_a_missing_parameter_is_refused(self):
         parameters = dict(TWELFTH)
@@ -941,7 +979,7 @@ class TemplateTest(RenderedPacket):
     def test_a_unit_written_by_first_install_is_recognized(self):
         prefix = '/opt/himawari/releases/2026-11-25-0a1b2c3d'
         facts = production_facts(
-            execStart=['ExecStart=/opt/himawari/node/bin/node --no-global-search-paths /opt/himawari/operations/first-install/pair-supervisor.mjs --prefix ' + prefix + ' --config /etc/himawari/config.json --worker-token-file /var/lib/himawari/state/secrets/worker-token.json'],
+            execStart=['ExecStart=/opt/himawari/node/bin/node --no-global-search-paths /opt/himawari/operations/first-install/pair-supervisor.mjs --prefix ' + prefix + ' --config /etc/himawari/config.json --handover-file /etc/himawari/handover.json'],
             staticRoot=prefix + '/share/control-center',
         )
         derived = packet_maker.interpret_discovery(facts, INSTANCE, 'twelfth')
@@ -1454,6 +1492,8 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(voice_call['host'], {'app': front['app'], 'classNames': ['VoiceFront', 'VoiceFrontFar'], 'preferFirstSeconds': front['machine']['preferFirstSeconds'], 'startupSeconds': front['machine']['startupSeconds'], 'method': 'serve', 'secretRef': 'voice-front-host'})
         self.assertEqual(voice_call['session'], {'voice': front['session']['voice'], 'promptLanguage': front['session']['prompt_language'], 'decode': front['session']['decode']})
         self.assertEqual(voice_call['monthlyCreditMicros'], front['monthlyCapUsd'] * 1_000_000)
+        self.assertNotIn('talkModelRef', voice_call)
+        self.assertEqual(packet_maker.voice_call_target({**self.VOICE_CALL_TARGET, 'talkModelRef': 'magpie:opencode-go/fast'})[0], {**voice_call, 'talkModelRef': 'magpie:opencode-go/fast'})
         self.assertEqual(secrets, [{'ref': 'voice-front-host', 'version': 'v1', 'purpose': 'voice-front-host', 'scope': 'agent'}])
         packet = self.render(TARGET_VOICE_CALL_JSON=json.dumps(voice_call), TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(None, voice_call=self.VOICE_CALL_TARGET))
         original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
@@ -1466,7 +1506,7 @@ class DerivedExpectationsTest(RenderedPacket):
     def test_a_voice_call_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.voice_call_target(None), (None, []))
         valid = self.VOICE_CALL_TARGET
-        for candidate in ({**valid, 'judgeTimeoutMs': 5000}, {**valid, 'quietSeconds': 5}, {**valid, 'frontWaitSeconds': True}, {**valid, 'model': 'x'}, {'quietSeconds': 180}, 'voice', []):
+        for candidate in ({**valid, 'judgeTimeoutMs': 5000}, {**valid, 'quietSeconds': 5}, {**valid, 'frontWaitSeconds': True}, {**valid, 'model': 'x'}, {**valid, 'talkModelRef': ''}, {**valid, 'talkModelRef': None}, {'quietSeconds': 180}, 'voice', []):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_VOICE_CALL_TARGET_INVALID'):
                 packet_maker.voice_call_target(candidate)
 
@@ -1692,7 +1732,7 @@ class ProductionRehearsalTest(unittest.TestCase):
         frozen, s0 = self.inputs(self.grant())
         with tempfile.TemporaryDirectory() as directory:
             configuration = Path(directory) / 'config.json'
-            configuration.write_text('{"runPolicy": {"coding": {"workerInstanceId": "worker-1"}}}')
+            configuration.write_text('{"runPolicy": {"coding": {"hostId": "host-1"}}}')
             configuration.chmod(0o600)
             frozen['service']['oldConfigSha256'] = binding.digest(configuration.read_bytes())
             check = lambda uid: binding.check_production_authorization(frozen, s0, configuration_path=str(configuration), service_uid=uid, service_gid=os.getgid())[1]
@@ -2404,7 +2444,7 @@ class RetiredConfigurationTest(unittest.TestCase):
         retired = packet_maker.RETIRED_CONFIGURATION
         function = source[start:source.index('\n}\n', start) + 3].replace('export function', 'function').replace('__PKT_RETIRED_CONFIGURATION_JSON__', json.dumps(retired))
         self.assertNotIn('__PKT_', function)
-        aged = {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'importDuplicates': {'pairsPerCall': 8}, 'proactive': {'modelRef': 'm'}}}
+        aged = {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'importDuplicates': {'pairsPerCall': 8}, 'proactive': {'modelRef': 'm'}, 'coding': {'grantRef': 'g'}, 'publicSearch': {'providers': ['exa-public']}, 'publicFetch': {'maximumBytes': 1}}}
         for path, keys in retired.items():
             section = aged
             for part in path.split('.'):
@@ -2421,7 +2461,7 @@ class RetiredConfigurationTest(unittest.TestCase):
         self.assertEqual(removed, [path + '.' + key for path, keys in retired.items() for key in keys])
         for known in ('runPolicy.museIntake', 'runPolicy.homeUrgency', 'runPolicy.proactive.demoInbox', 'runPolicy.proactive.backoffThreshold'):
             self.assertIn(known, removed)
-        self.assertEqual(configuration, {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'importDuplicates': {'pairsPerCall': 8}, 'proactive': {'modelRef': 'm'}}})
+        self.assertEqual(configuration, {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'importDuplicates': {'pairsPerCall': 8}, 'proactive': {'modelRef': 'm'}, 'coding': {'grantRef': 'g'}, 'publicSearch': {'providers': ['exa-public']}, 'publicFetch': {'maximumBytes': 1}}})
         self.assertEqual(untouched, {'runPolicy': {'version': '1'}})
 
     def test_I120_the_retired_field_list_is_written_once_and_rendered_into_the_packet(self):
@@ -2473,7 +2513,7 @@ class MaintenanceImportsTest(unittest.TestCase):
 
 class StartupFailureEventTest(unittest.TestCase):
     RELATIVE = 'systemd/S7-handover.py'
-    ASSIGNMENTS = {'FAILURE_TERMS', 'NON_FATAL_EVENTS', 'CONNECTED_STEP', 'OWN_FAILURE_EVENTS'}
+    ASSIGNMENTS = {'FAILURE_TERMS', 'NON_FATAL_EVENTS', 'BACKGROUND_WORK_STEP', 'OWN_FAILURE_EVENTS'}
 
     def failures(self, *messages):
         namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, {'generation_view'}, assignments=self.ASSIGNMENTS), {})
@@ -2505,15 +2545,15 @@ class StartupFailureEventTest(unittest.TestCase):
         terms = re.search(r'/\(\?:([a-z_|]+)\)/i\.test', readback).group(1).split('|')
         step = re.search(r'item\.event === "startup\.step" && item\.step === "([a-z-]+)"', readback).group(1)
         namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, set(), assignments=self.ASSIGNMENTS), {})
-        self.assertEqual((listed, terms, step), ({'nonFatal': set(namespace['NON_FATAL_EVENTS']), 'ownFailures': set(namespace['OWN_FAILURE_EVENTS'])}, list(namespace['FAILURE_TERMS']), namespace['CONNECTED_STEP']))
+        self.assertEqual((listed, terms, step), ({'nonFatal': set(namespace['NON_FATAL_EVENTS']), 'ownFailures': set(namespace['OWN_FAILURE_EVENTS'])}, list(namespace['FAILURE_TERMS']), namespace['BACKGROUND_WORK_STEP']))
         self.assertIn('assert.deepEqual(startupFailureEvents(records), [], ', readback)
         fixtures = subprocess.run([shutil.which('node'), str(PACKET_TEMPLATE / 'systemd' / 'verify-startup-failure-events-fixtures.mjs')], capture_output=True, text=True, check=False)
         self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
 
-    def test_the_service_connects_its_worker_before_any_background_work_and_names_its_own_failures(self):
+    def test_the_service_reports_its_last_startup_step_before_any_background_work_and_names_its_own_failures(self):
         namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, set(), assignments=self.ASSIGNMENTS), {})
         service = (HERE.parent.parent / 'apps/agent-service/src/service-main.ts').read_text()
-        marker = 'writeStartupStep(output, "' + namespace['CONNECTED_STEP'] + '")'
+        marker = 'writeStartupStep(output, "' + namespace['BACKGROUND_WORK_STEP'] + '")'
         self.assertEqual(service.count(marker), 1)
         for start in ('proactive?.start()', 'webPush?.start()', 'runs.loop.start()', 'runs.memoryBackground?.start()', 'runs.roundTitleBackground?.start()'):
             self.assertGreater(service.index(start), service.index(marker), start)
@@ -2523,8 +2563,7 @@ class StartupFailureEventTest(unittest.TestCase):
 
 class ProductionStartupBudgetTest(unittest.TestCase):
     def test_production_budget_has_headroom_over_measured_starts(self):
-        worker = (HERE.parent.parent / packet_maker.WORKER_SERVICE_MAIN).read_text()
-        budget_ms = packet_maker.startup_ready_budget(INSTANCE, worker)
+        budget_ms = packet_maker.startup_ready_budget(INSTANCE)
         self.assertGreaterEqual(budget_ms, 2 * 37700)
 
 

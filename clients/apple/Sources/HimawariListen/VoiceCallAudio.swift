@@ -7,6 +7,7 @@ import HimawariListenEngine
 public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
     public let captured: AsyncStream<VoiceCaptured>
     public let news: AsyncStream<VoiceGearNews>
+    public let speech: VoiceSpeech = PhoneVoice()
     private let sound: VoiceCallSound
     private let transcript: VoiceCallTranscript
     private let locale: Locale
@@ -73,21 +74,8 @@ private final class VoiceMicrophonePacker: @unchecked Sendable {
     func pack(_ samples: [Float], rate: Double) -> Data {
         guard let format, let heard = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1), let input = AVAudioPCMBuffer.holding(samples, format: heard) else { return Data() }
         if converter?.inputFormat != heard { converter = AVAudioConverter(from: heard, to: format) }
-        let room = AVAudioFrameCount(Double(samples.count) * format.sampleRate / rate) + 64
-        guard let converter, let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: room) else { return Data() }
-        nonisolated(unsafe) var supplied = false
-        var problem: NSError?
-        converter.convert(to: output, error: &problem) { _, status in
-            guard !supplied else {
-                status.pointee = .noDataNow
-                return nil
-            }
-            supplied = true
-            status.pointee = .haveData
-            return input
-        }
-        guard problem == nil, let packed = output.int16ChannelData?[0] else { return Data() }
-        return Data(bytes: packed, count: Int(output.frameLength) * MemoryLayout<Int16>.size)
+        guard let converter else { return Data() }
+        return converter.packed(input, format: format)
     }
 }
 #endif

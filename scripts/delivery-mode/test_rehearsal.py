@@ -88,17 +88,18 @@ class SeedTest(unittest.TestCase):
 
 class ExpectTest(unittest.TestCase):
     def test_the_seed_carries_the_public_fetch_route_every_deploy_packet_reads(self):
-        with tempfile.TemporaryDirectory() as directory:
-            template = Path(directory) / 'template.json'
-            template.write_text(json.dumps({'stateRoot': '/var/lib/himawari/state', 'runPolicy': {'coding': {'hostId': 'himawari-prod-host', 'workerInstanceId': 'execution-worker:himawari-prod-deployment'}}}))
-            instance = Path(directory) / 'instance.json'
-            instance.write_text(json.dumps({'configTargets': {'publicFetchMaximumBytes': 102400}}))
-            seed = Path(directory) / 'seed'
-            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(template), str(instance), str(seed)], check=True, capture_output=True)
-            route = json.loads((seed / 'etc/himawari/config.json').read_text())['runPolicy']['publicFetch']
-            self.assertEqual(route['maximumBytes'], 102400)
-            self.assertEqual(route['scopeSource'], 'private_temp')
-            self.assertEqual(route['hostId'], 'himawari-prod-host')
+        for coding in ({'hostId': 'himawari-prod-host'}, {'hostId': 'himawari-prod-host', 'workerInstanceId': 'execution-worker:himawari-prod-deployment'}):
+            with self.subTest(coding=coding), tempfile.TemporaryDirectory() as directory:
+                template = Path(directory) / 'template.json'
+                template.write_text(json.dumps({'stateRoot': '/var/lib/himawari/state', 'runPolicy': {'coding': coding}}))
+                instance = Path(directory) / 'instance.json'
+                instance.write_text(json.dumps({'configTargets': {'publicFetchMaximumBytes': 102400}}))
+                seed = Path(directory) / 'seed'
+                subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(template), str(instance), str(seed)], check=True, capture_output=True)
+                route = json.loads((seed / 'etc/himawari/config.json').read_text())['runPolicy']['publicFetch']
+                self.assertEqual(route['maximumBytes'], 102400)
+                self.assertEqual(route['scopeSource'], 'private_temp')
+                self.assertEqual({name: value for name, value in route.items() if name in ('hostId', 'workerInstanceId')}, coding)
 
     def test_the_seed_carries_what_earlier_deploys_added_to_the_run_policy(self):
         with tempfile.TemporaryDirectory() as directory:

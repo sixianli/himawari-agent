@@ -151,20 +151,15 @@ secrets_source=$seed/$state_root/secrets
 install -d -m 0700 -o "$service_user" -g "$service_user" "$secrets_target"
 for entry in "$secrets_source"/*; do
   name=$(basename "$entry")
-  [[ "$name" == worker-token.json ]] && continue
   install -m 0600 -o "$service_user" -g "$service_user" "$entry" "$secrets_target/$name"
 done
-token=$(python3 -I -c 'import secrets; print(secrets.token_hex(32))')
-printf '{"tokenRef":"worker-token:first-install","tokenValue":"%s"}\n' "$token" > "$secrets_target/worker-token.json"
-chown "$service_user:$service_user" "$secrets_target/worker-token.json"
-chmod 0600 "$secrets_target/worker-token.json"
 echo "FIRST_INSTALL_SECRET_NAMES $(ls "$secrets_target" | tr '\n' ' ')"
 
 step service
 unit=/etc/systemd/system/himawari-prod.service
 cat > "$unit" <<UNIT
 [Unit]
-Description=Himawari production Agent and Worker pair
+Description=Himawari production service
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=60s
@@ -186,7 +181,7 @@ RuntimeDirectoryPreserve=yes
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
-ExecStart=$node_prefix/bin/node --no-global-search-paths $operations/pair-supervisor.mjs --prefix $prefix --config $config --worker-token-file $secrets_target/worker-token.json --handover-file $config_dir/handover.json
+ExecStart=$node_prefix/bin/node --no-global-search-paths $operations/pair-supervisor.mjs --prefix $prefix --config $config --handover-file $config_dir/handover.json
 Restart=on-failure
 RestartSec=10s
 KillMode=mixed

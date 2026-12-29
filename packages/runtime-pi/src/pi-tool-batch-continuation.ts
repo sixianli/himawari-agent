@@ -161,17 +161,6 @@ export function restorePiToolBatch(session: BatchSession, batch: RestoredPiToolB
   };
 }
 
-export function inspectPiToolBatch(value: unknown) {
-  const version = (value as { version?: unknown } | null)?.version;
-  if (version !== PI_TOOL_BATCH_VERSION) return undefined;
-  const saved = checkedSaved(value as PiToolBatchContinuation);
-  return {
-    completedStreamOrdinal: saved.completedStreamOrdinal,
-    completedToolCallIds: [...saved.completedToolCallIds],
-    waitingToolCallId: saved.waitingToolCallId,
-  };
-}
-
 function restoredSession(
   prefix: readonly unknown[],
   cwd: string,
