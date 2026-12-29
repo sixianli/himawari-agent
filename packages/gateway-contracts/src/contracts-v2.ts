@@ -3041,7 +3041,6 @@ export const MEMORY_CATEGORY_NAMES = [
   "event",
   "other",
 ] as const;
-export const MEMORY_SENSITIVE_CATEGORY_NAMES = ["health", "finance"] as const;
 export const MEMORY_EXTERNAL_CATEGORY_NAMES = MEMORY_CATEGORY_NAMES.filter(
   (category): category is Exclude<(typeof MEMORY_CATEGORY_NAMES)[number], "rule"> =>
     category !== "rule",

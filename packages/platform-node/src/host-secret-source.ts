@@ -357,27 +357,3 @@ export class InMemoryDevelopmentSecretSource implements HostSecretMaterialSource
     return new Uint8Array(value);
   }
 }
-
-export class EnvironmentDevelopmentSecretSource implements HostSecretMaterialSource {
-  readonly kind = "environment-development" as const;
-  readonly productionSuitable = false;
-  readonly #prefix: string;
-
-  constructor(prefix = "HIMAWARI_DEV_SECRET_") {
-    this.#prefix = prefix;
-  }
-
-  async resolve(secretRef: string, secretVersion: string): Promise<Uint8Array> {
-    assertReferencePart(secretRef, "reference");
-    assertReferencePart(secretVersion, "version");
-    const name = `${this.#prefix}${secretRef}_${secretVersion}`.replace(/[^A-Za-z0-9_]/g, "_");
-    const value = process.env[name];
-    if (!value) {
-      throw new HostSecretError(HOST_SECRET_ERROR_CODES.NOT_FOUND, "Secret material is missing", {
-        secretRef,
-        secretVersion,
-      });
-    }
-    return decodeKeyMaterial(new TextEncoder().encode(value));
-  }
-}

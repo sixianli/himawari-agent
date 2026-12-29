@@ -28,8 +28,6 @@ export interface ReleaseHistory {
   readonly attempts: readonly DeployAttempt[];
 }
 
-export const EMPTY_RELEASE_HISTORY: ReleaseHistory = { commits: [], releases: {}, attempts: [] };
-
 const SHA = /^[0-9a-f]{40}$/u;
 const RELEASE_COMMIT = /-c([0-9a-f]{12,40})$/u;
 

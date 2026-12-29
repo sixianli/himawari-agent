@@ -158,7 +158,6 @@ export const SUBTHREAD_SIDE_TOOLS = [
   "result_board_post",
   "result_board_wait",
 ] as const;
-export const SHARED_SUBTHREAD_TOOLS = ["result_board_read"] as const;
 export const SUBTHREAD_EVENT_KIND = "subthread";
 export const MAIN_NOTE_EVENT_KIND = "main_note";
 export const RESULT_BOARD_EVENT_KIND = "result_board";

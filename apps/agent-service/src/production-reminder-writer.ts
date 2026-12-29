@@ -34,11 +34,6 @@ import { reminderSchedule } from "./production-reminder-schedule.js";
 export const REMINDER_SET_CAPABILITY_REF = "reminder.set";
 export const REMINDER_LIST_CAPABILITY_REF = "reminder.list";
 export const REMINDER_CANCEL_CAPABILITY_REF = "reminder.cancel";
-export const REMINDER_CAPABILITY_REFS: readonly string[] = [
-  REMINDER_SET_CAPABILITY_REF,
-  REMINDER_LIST_CAPABILITY_REF,
-  REMINDER_CANCEL_CAPABILITY_REF,
-];
 
 const REMINDER_POLICY_VERSION = "memory-reminder:v1";
 const REMINDER_IMPORTANCE = 500;
@@ -401,15 +396,6 @@ export class ProductionReminderWriter {
       repeat: reminder.repeat,
       live: reminder.status === "scheduled" && memory.status === "active",
     };
-  }
-
-  schedulePreview(due: string, repeat: "none" | "yearly") {
-    return reminderSchedule(
-      due,
-      repeat,
-      this.#options.clock.now(),
-      this.#options.timeZone.current(),
-    );
   }
 
   async moveSchedule(input: {

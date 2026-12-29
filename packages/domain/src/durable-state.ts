@@ -161,15 +161,6 @@ export interface BrowserSessionState {
   readonly revokedAt: string | null;
 }
 
-export interface DeviceState {
-  readonly id: DeviceId;
-  readonly ownerId: OwnerId;
-  readonly label: string;
-  readonly status: "active" | "revoked";
-  readonly firstSeenAt: string;
-  readonly lastSeenAt: string;
-}
-
 export function revokeBrowserSession(
   session: BrowserSessionState,
   revokedAt: string,

@@ -1228,7 +1228,6 @@ export type ThreadExecutionEventsSubscription = Extract<
   ThreadGatewayMessage,
   { type: "thread.execution_events" }
 >;
-export type ThreadGatewaySnapshot = Extract<ThreadGatewayMessage, { kind: "snapshot" }>;
 export type ThreadGatewayEvent = Extract<ThreadGatewayMessage, { type: "thread.event" }>;
 export type ThreadExecutionChangedEvent = Extract<
   ThreadGatewayMessage,
