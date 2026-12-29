@@ -338,6 +338,13 @@ const chosenRunsSql = (only: ThreadRunSelection) =>
             AND updated_at >= @changedSince`,
         ]),
     ...(only.runIds === undefined ? [] : ["SELECT value FROM json_each(@runIds)"]),
+    ...(only.started === undefined
+      ? []
+      : [
+          `SELECT id FROM runs WHERE thread_id = @threadId
+            ${only.started.after === null ? "" : "AND created_at > @startedAfter"}
+            ${only.started.through === null ? "" : "AND created_at <= @startedThrough"}`,
+        ]),
   ].join(" UNION ALL ") || "SELECT NULL";
 
 const IN_BACKGROUND_SQL = `r.status NOT IN ('completed', 'failed', 'cancelled')
@@ -2577,6 +2584,13 @@ export class SqliteThreadOperations {
           query.limit,
           "transcript",
         );
+        const last = messages.at(-1);
+        const more =
+          last !== undefined &&
+          messages.length === query.limit &&
+          last.sequence < thread.messageWatermark;
+        const before = this.committedThrough(query.threadId, query.afterSequence);
+        const said = messages.flatMap(({ runId }) => (runId ? [runId] : []));
         return {
           thread,
           messages,
@@ -2586,10 +2600,27 @@ export class SqliteThreadOperations {
           ),
           runs: this.listRuns(query.ownerId, query.agentId, query.threadId, {
             which: `${SHOWN_IN_CHAT_SQL} AND NOT ${isMakerSql("r.thread_id")} AND ${spokenToOwnerSql("r.thread_id", "r.id")}`,
+            ...(more
+              ? { only: { runIds: said, started: { after: before, through: last.committedAt } } }
+              : query.runs === "page" && before
+                ? { only: { runIds: said, changedSince: before, unfinished: true as const } }
+                : {}),
           }),
         };
       })
       .deferred();
+  }
+
+  private committedThrough(threadId: ThreadId, sequence: number): string | null {
+    return (
+      (this.database
+        .prepare(
+          `SELECT committed_at FROM thread_messages WHERE thread_id = ? AND sequence <= ?
+            ORDER BY sequence DESC LIMIT 1`,
+        )
+        .pluck()
+        .get(threadId, sequence) as string | undefined) ?? null
+    );
   }
 
   private listSaidInMainChat(
@@ -3133,6 +3164,8 @@ export class SqliteThreadOperations {
       threadId,
       ...(only?.changedSince === undefined ? {} : { changedSince: only.changedSince }),
       ...(only?.runIds === undefined ? {} : { runIds: JSON.stringify(only.runIds) }),
+      ...(only?.started?.after ? { startedAfter: only.started.after } : {}),
+      ...(only?.started?.through ? { startedThrough: only.started.through } : {}),
     };
     const rows = this.database
       .prepare(

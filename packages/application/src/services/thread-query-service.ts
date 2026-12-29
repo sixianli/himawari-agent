@@ -15,6 +15,7 @@ export class ThreadQueryService {
     threadId: ThreadId,
     afterSequence = 0,
     limit = 1000,
+    runs?: "page",
   ) {
     const snapshot = await this.repository.readDetailSnapshot({
       ownerId,
@@ -22,6 +23,7 @@ export class ThreadQueryService {
       threadId,
       afterSequence,
       limit,
+      ...(runs ? { runs } : {}),
     });
     if (!snapshot || snapshot.thread.status === "deleted_verified") {
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, `Thread ${threadId} not found`);

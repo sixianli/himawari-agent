@@ -17,13 +17,13 @@ struct HeldMessagesTests {
     @Test func aFreshFetchNeverDropsMessagesAlreadyHeld() throws {
         let held = ThreadDetail(thread: try summary(), messages: [try message("a", 1), try message("b", 2), try message("c", 3)], runs: [], nextSequence: nil)
         let fetched = ThreadDetail(thread: try summary(), messages: [try message("c", 3)], runs: [], nextSequence: nil)
-        #expect(HeldMessages.keeping(held, in: fetched).messages.map(\.messageId) == ["a", "b", "c"])
+        #expect(HeldMessages.keeping(held, in: fetched, readWhole: true).messages.map(\.messageId) == ["a", "b", "c"])
     }
 
     @Test func fetchedMessagesReplaceHeldOnesWithTheSameId() throws {
         let held = ThreadDetail(thread: try summary(), messages: [try message("a", 1, status: "partial")], runs: [], nextSequence: nil)
         let fetched = ThreadDetail(thread: try summary(), messages: [try message("a", 1)], runs: [], nextSequence: nil)
-        let merged = HeldMessages.keeping(held, in: fetched)
+        let merged = HeldMessages.keeping(held, in: fetched, readWhole: true)
         #expect(merged.messages.count == 1)
         #expect(merged.messages[0].status == .committed)
     }
@@ -31,7 +31,7 @@ struct HeldMessagesTests {
     @Test func anEmptyFetchKeepsEverythingHeld() throws {
         let held = ThreadDetail(thread: try summary(), messages: [try message("a", 1), try message("b", 2)], runs: [], nextSequence: nil)
         let fetched = ThreadDetail(thread: try summary(), messages: [], runs: [], nextSequence: nil)
-        #expect(HeldMessages.keeping(held, in: fetched).messages.count == 2)
+        #expect(HeldMessages.keeping(held, in: fetched, readWhole: true).messages.count == 2)
     }
 
     @Test func aSlowOlderAnswerNeverTurnsAFinishedRoundBackIntoARunningOne() throws {
@@ -39,7 +39,7 @@ struct HeldMessagesTests {
         let started = ThreadRunSummary(runId: "r2", revision: 1, status: "running")
         let held = ThreadDetail(thread: try summary(revision: 5), messages: [], runs: [finished, started], nextSequence: nil)
         let older = ThreadDetail(thread: try summary(revision: 4), messages: [], runs: [ThreadRunSummary(runId: "r1", revision: 7, status: "running")], nextSequence: nil)
-        let merged = HeldMessages.keeping(held, in: older)
+        let merged = HeldMessages.keeping(held, in: older, readWhole: true)
         #expect(merged.runs == [finished, started])
         #expect(merged.thread.revision == 5)
     }
@@ -47,7 +47,18 @@ struct HeldMessagesTests {
     @Test func aNewerAnswerReplacesTheRoundsAndTheThread() throws {
         let held = ThreadDetail(thread: try summary(revision: 4), messages: [], runs: [ThreadRunSummary(runId: "r1", revision: 7, status: "running")], nextSequence: nil)
         let newer = ThreadDetail(thread: try summary(revision: 5), messages: [], runs: [ThreadRunSummary(runId: "r1", revision: 8, status: "succeeded")], nextSequence: nil)
-        #expect(HeldMessages.keeping(held, in: newer) == newer)
+        #expect(HeldMessages.keeping(held, in: newer, readWhole: true) == newer)
+    }
+
+    @Test func readingOnlyTheEndKeepsTheEarlierRoundsAndUpdatesTheOnesItBrings() throws {
+        let first = ThreadRunSummary(runId: "r1", revision: 3, status: "completed")
+        let working = ThreadRunSummary(runId: "r2", revision: 1, status: "running")
+        let held = ThreadDetail(thread: try summary(revision: 4), messages: [], runs: [first, working], nextSequence: nil)
+        let ended = ThreadRunSummary(runId: "r2", revision: 2, status: "completed")
+        let asked = ThreadRunSummary(runId: "r3", revision: 1, status: "accepted")
+        let end = ThreadDetail(thread: try summary(revision: 5), messages: [], runs: [ended, asked], nextSequence: nil)
+        #expect(HeldMessages.keeping(held, in: end, readWhole: false).runs == [first, ended, asked])
+        #expect(HeldMessages.keeping(held, in: end, readWhole: true).runs == [ended, asked])
     }
 
     @Test func theRecentReadStartsRightBeforeTheLastMessagesHeld() throws {

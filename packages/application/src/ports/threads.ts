@@ -411,6 +411,7 @@ export interface ThreadRunSelection {
   readonly unfinished?: true;
   readonly changedSince?: string;
   readonly runIds?: readonly RunId[];
+  readonly started?: { readonly after: string | null; readonly through: string | null };
 }
 
 export interface ThreadGatewayEventRecord {
@@ -470,6 +471,7 @@ export interface ThreadDetailSnapshotQuery {
   readonly threadId: ThreadId;
   readonly afterSequence: number;
   readonly limit: number;
+  readonly runs?: "page";
 }
 
 export interface ThreadDetailSnapshot {

@@ -687,6 +687,22 @@ public struct ThreadRunSummary: Codable, Sendable, Equatable {
     }
 }
 
+extension [ThreadRunSummary] {
+    public func updated(by newer: [ThreadRunSummary]) -> [ThreadRunSummary] {
+        var merged = self
+        var places = Dictionary(enumerated().map { ($0.element.runId, $0.offset) }, uniquingKeysWith: { _, last in last })
+        for run in newer {
+            if let place = places[run.runId] {
+                merged[place] = run.following(merged[place])
+            } else {
+                places[run.runId] = merged.count
+                merged.append(run)
+            }
+        }
+        return merged
+    }
+}
+
 public struct ThreadCollection: Codable, Sendable, Equatable {
     public let threads: [ThreadSummary]
     public let nextCursor: String?

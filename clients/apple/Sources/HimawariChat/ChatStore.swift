@@ -483,7 +483,7 @@ public final class ChatStore {
         let acceptedBefore = Set(accepted.filter { $0.threadId == threadId }.map(\.messageId))
         do {
             let fetched = try await api.fullThread(threadId, afterSequence: start)
-            await take(fetched, in: threadId, acceptedBefore: acceptedBefore) { await self.loadTexts($0) }
+            await take(fetched, readWhole: start == 0, in: threadId, acceptedBefore: acceptedBefore) { await self.loadTexts($0) }
             persist()
             return true
         } catch {
@@ -492,8 +492,8 @@ public final class ChatStore {
         }
     }
 
-    func take(_ fetched: ThreadDetail, in threadId: String, acceptedBefore: Set<String>, texts fetchTexts: ([String]) async -> Void) async {
-        let detail = HeldMessages.keeping(details[threadId], in: fetched)
+    func take(_ fetched: ThreadDetail, readWhole: Bool = true, in threadId: String, acceptedBefore: Set<String>, texts fetchTexts: ([String]) async -> Void) async {
+        let detail = HeldMessages.keeping(details[threadId], in: fetched, readWhole: readWhole)
         for message in detail.messages where texts[message.contentRef] == nil {
             if let sent = sentMessage(listedAs: message.messageId) { texts[message.contentRef] = sent.text }
         }

@@ -741,6 +741,7 @@ export class ProductThreadGatewayAdapter
           createThreadId(query.payload.threadId),
           query.payload.afterSequence,
           query.payload.limit,
+          query.payload.runs,
         );
         const lastMessage = result.messages.at(-1);
         const decorations = this.#dependencies.messageOptions

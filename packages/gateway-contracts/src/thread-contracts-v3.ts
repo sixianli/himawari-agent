@@ -15,6 +15,7 @@ import {
   modelRefString,
   nullable,
   object,
+  optional,
   parseJson,
   type Schema,
   timestamp,
@@ -369,7 +370,12 @@ export const listThreadsV3QuerySchema = object({
 });
 export const threadDetailV3QuerySchema = object({
   ...envelope("query", "thread.detail"),
-  payload: object({ threadId: machineString, afterSequence: integer(0), limit: integer(1, 1000) }),
+  payload: object({
+    threadId: machineString,
+    afterSequence: integer(0),
+    limit: integer(1, 1000),
+    runs: optional(literal("page")),
+  }),
 });
 export const mainThreadV3QuerySchema = object({
   ...envelope("query", "thread.main"),

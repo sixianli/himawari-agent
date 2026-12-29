@@ -421,6 +421,75 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
     ).toEqual([]);
   });
 
+  it("a page of a long talk brings only its own rounds, the pages together bring all of them, and the last page still brings all unless only its own were asked for", async () => {
+    const f = await chat();
+    const early = await f.ask("第一件");
+    f.setStatus(early.runId, "completed");
+    clock.advance(60_000);
+    const stuck = await f.ask("一直没办完的");
+    f.setStatus(stuck.runId, "running");
+    clock.advance(60_000);
+    const silent = await f.ask("没留下消息的");
+    f.setStatus(silent.runId, "completed");
+    control.prepare("DELETE FROM thread_messages WHERE id = ?").run(silent.messageId);
+    clock.advance(60_000);
+    const third = await f.ask("第三件");
+    f.setStatus(third.runId, "completed");
+    clock.advance(60_000);
+    const last = await f.ask("最后一件");
+    f.setStatus(last.runId, "completed");
+    const page = async (afterSequence: number, more: { runs?: "page" } = {}) => {
+      const detail = await f.gateway(f.projection()).query({
+        authentication: f.authentication,
+        query: f.envelope("query", "thread.detail", {
+          threadId: f.threadId,
+          afterSequence,
+          limit: 2,
+          ...more,
+        }) as never,
+      });
+      if (detail.type !== "thread.detail_snapshot") throw new Error("expected a snapshot");
+      return {
+        runs: detail.payload.runs.map(({ runId }) => runId),
+        next: detail.payload.nextSequence,
+      };
+    };
+
+    const first = await page(0);
+    expect(first).toEqual({ runs: [early.runId, stuck.runId], next: 2 });
+    expect(await page(0, { runs: "page" })).toEqual(first);
+    expect(await page(2, { runs: "page" })).toEqual({
+      runs: [stuck.runId, silent.runId, third.runId, last.runId],
+      next: null,
+    });
+    expect(await page(4, { runs: "page" })).toEqual({
+      runs: [stuck.runId, third.runId, last.runId],
+      next: null,
+    });
+    expect(await page(4)).toEqual({
+      runs: [early.runId, stuck.runId, silent.runId, third.runId, last.runId],
+      next: null,
+    });
+
+    control
+      .prepare("UPDATE thread_messages SET run_id = ? WHERE id = ?")
+      .run(early.runId, last.messageId);
+    expect((await page(4, { runs: "page" })).runs).toEqual([
+      early.runId,
+      stuck.runId,
+      third.runId,
+      last.runId,
+    ]);
+    control.prepare("UPDATE runs SET updated_at = ? WHERE id = ?").run(clock.now(), silent.runId);
+    expect((await page(4, { runs: "page" })).runs).toEqual([
+      early.runId,
+      stuck.runId,
+      silent.runId,
+      third.runId,
+      last.runId,
+    ]);
+  });
+
   it("writes down which round a queued one waits for, only while it has not started", async () => {
     const f = await chat();
     const first = await f.ask("第一件");
