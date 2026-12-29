@@ -263,7 +263,7 @@ describe("用户以前说过的真事，从头再办一遍", () => {
     const { refused, ok } = await quoting(PAGE, ["周五 19:00 有位", "周五 20:00 有位"]);
     expect(ok).toBe(false);
     expect(refused).toHaveLength(1);
-    expect(refused[0]).toContain("周五 20:00 有位");
+    expect(refused[0]).toMatch(/下面几段在你这次的工具结果里找不到[^\n]*\n周五 20:00 有位$/u);
     expect(refused[0]).not.toContain("周五 19:00 有位");
   });
 });

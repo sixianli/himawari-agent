@@ -6,7 +6,7 @@ import type {
   ThreadArtifactScope,
   ThreadArtifactStorePort,
 } from "@himawari-agent/application";
-import { COMPUTER_HOME, COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox";
+import { COMPUTER_HOME, COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
 import {
   MAIL_ATTACHMENT_TOTAL_BYTES,
   type MailAttachmentFiles,
