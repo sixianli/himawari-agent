@@ -31,6 +31,7 @@ import {
   outFromUnder,
   paymentTarget,
   pickerOf,
+  pointedWithin,
   pressedAfterLifting,
   releasePickers,
   scrolledBy,
@@ -40,6 +41,7 @@ import {
   snapshotScript,
   takesOneCharacter,
   textWindow,
+  watchPointer,
 } from "./browser-page-scripts.mjs";
 import {
   paymentOn,
@@ -3447,11 +3449,34 @@ export class LiveView {
     this.#lastHand = mouse;
     const switching = finger
       .letGo()
-      .then(() => mouse.down(from.x, from.y))
+      .then(() => this.#mouseDown(mouse, held, from))
       .then(() => mouse.move(x, y))
       .then(() => (lifted ? mouse.up(x, y) : undefined));
     Object.assign(pressed, { hand: mouse, switching, settling: switching });
     switching.catch(() => undefined);
+  }
+
+  async #mouseDown(mouse, { hold, aimed }, { x, y }) {
+    const page = this.#page;
+    const { limitMs } = this.#control;
+    const lookWhere = () =>
+      hold
+        .evaluate(watchPointer)
+        .then(() => mouse.hover(x, y))
+        .then(() => hold.evaluate(pointedWithin, FELT_WITHIN_MS))
+        .catch(() => undefined);
+    await onceItLands({
+      where: async () => (aimed ? this.#session.unlessLeaving(lookWhere(), limitMs) : undefined),
+      aside: (pointed) => pointed === null || this.#feltAside(pointed, { aimed }),
+      setRight: async (pointed) => {
+        trace("live.mouse_aside", { pointed, aimed });
+        this.#picture?.fingerUp();
+        const redrawing = this.#session.redraw(page, this.#cdp).catch(() => undefined);
+        await this.#session.unlessLeaving(redrawing, limitMs);
+        if (this.#pressed && page === this.#page) await this.#picture?.fingerDown();
+      },
+    });
+    if (page === this.#page) await mouse.down(x, y);
   }
 
   #isFar({ from }, x, y) {
@@ -3610,7 +3635,7 @@ export class LiveView {
     const mouse = mouseOn(cdp);
     pressed.hand = mouse;
     this.#lastHand = mouse;
-    pressed.switching = finger.letGo().then(() => mouse.down(from.x, from.y));
+    pressed.switching = finger.letGo().then(() => this.#mouseDown(mouse, held, from));
     await pressed.switching;
   }
 
@@ -3817,6 +3842,14 @@ function takePage(held, run) {
   if (held.displaced.size > DISPLACED_RUNS_LIMIT)
     held.displaced.delete(held.displaced.values().next().value);
   held.run = run;
+}
+
+export async function onceItLands({ where, aside, setRight }) {
+  for (let again = 0; again < PRESSES_AGAIN; again += 1) {
+    const landed = await where();
+    if (landed === undefined || !aside(landed)) return;
+    await setRight(landed);
+  }
 }
 
 export function whyPutAway({ unusedMs, awaitsOwner, usedLast, lowOnMemory }) {

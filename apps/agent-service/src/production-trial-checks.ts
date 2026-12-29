@@ -38,6 +38,7 @@ const OUTCOMES = ["met", "unmet", "unchecked"] as const satisfies readonly Accep
 const REASON_LIMIT = 2000;
 const QUOTE_LIMIT = 2000;
 const QUOTES_LIMIT = 10;
+const SHOWN_QUOTE = 80;
 const EVIDENCE_CHARACTERS = 20_000;
 const EVIDENCE_IMAGES = 3;
 const TRACE_PAGE = 1000;
@@ -52,11 +53,13 @@ const NOTES = {
 export class TrialCheckError extends Error {
   readonly code: keyof typeof NOTES;
   readonly note: string;
-  constructor(code: TrialCheckError["code"]) {
+  constructor(code: TrialCheckError["code"], quotes: readonly string[] = []) {
     super(code);
     this.name = "TrialCheckError";
     this.code = code;
-    this.note = NOTES[code].text;
+    this.note = [NOTES[code].text, ...quotes.map((quote) => quote.slice(0, SHOWN_QUOTE))].join(
+      "\n",
+    );
   }
 }
 
@@ -104,6 +107,19 @@ const checkIdOf = (made: string) => `check:${made}`;
 const squeezed = (text: string) => text.replace(/\s+/gu, " ").trim();
 const fields = (value: unknown): Fields =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Fields) : {};
+
+function stringsIn(value: unknown): readonly string[] {
+  if (typeof value === "string") return [value];
+  return value && typeof value === "object" ? Object.values(value).flatMap(stringsIn) : [];
+}
+
+function readings(text: string): readonly string[] {
+  try {
+    return [text, ...stringsIn(JSON.parse(text))].map(squeezed);
+  } catch {
+    return [squeezed(text)];
+  }
+}
 
 function clipped(text: string): string {
   if (text.length <= EVIDENCE_CHARACTERS) return text;
@@ -310,9 +326,9 @@ export class ProductionTrialChecks {
     for (const runId of [...runIds].reverse()) {
       if (wanted.size === 0) break;
       for (const result of (await this.#results(runId)).reverse()) {
-        const text = squeezed(result.text);
+        const texts = readings(result.text);
         for (const quote of wanted) {
-          if (!text.includes(quote)) continue;
+          if (!texts.some((text) => text.includes(quote))) continue;
           wanted.delete(quote);
           const inRun = cited.get(runId) ?? new Map();
           const found = inRun.get(result.toolCallId) ?? { result, quotes: [] };
@@ -321,7 +337,7 @@ export class ProductionTrialChecks {
         }
       }
     }
-    if (wanted.size > 0) throw new TrialCheckError("ACCEPTANCE_QUOTE_NOT_FOUND");
+    if (wanted.size > 0) throw new TrialCheckError("ACCEPTANCE_QUOTE_NOT_FOUND", [...wanted]);
     return new Map(
       [...cited].map(([runId, results]) => [
         runId,
