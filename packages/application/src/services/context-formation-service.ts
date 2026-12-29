@@ -332,10 +332,10 @@ export class ContextFormationService implements ContextFormationPort {
           )
         : Promise.resolve(null);
     recallSince.catch(() => undefined);
-    const finding = searched.then(
-      () => (request.ownThreadOnly ? undefined : this.findConversations(request, recallSince)),
-      () => undefined,
-    );
+    const finding = request.ownThreadOnly
+      ? Promise.resolve(undefined)
+      : this.findConversations(request, recallSince);
+    finding.catch(() => undefined);
     const [query, profile, related, conversations] = await Promise.all([
       recordingQuery,
       composing,

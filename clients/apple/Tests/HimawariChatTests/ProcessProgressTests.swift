@@ -64,6 +64,12 @@ struct ProcessProgressTests {
         }
     }
 
+    @Test func theThinkingLineSaysWhatIsBeingThoughtAboutOnceItIsKnown() {
+        #expect(ProcessRowView.thinkingText(ProcessLine.Doing(activity: .thinking, text: "在比较三条去京都的路线", startedAt: start)) == "在比较三条去京都的路线")
+        #expect(ProcessRowView.thinkingText(ProcessLine.Doing(activity: .thinking, startedAt: start)) == L.text("process.thinking"))
+        #expect(ProcessRowView.thinkingText(ProcessLine.Doing(activity: .thinking, text: "", startedAt: start)) == L.text("process.thinking"))
+    }
+
     @Test func aStepSaysItIsBeingTriedAgainAndAnUnknownFailureStillGivesAReason() {
         #expect(ProcessRowView.stepText(ProcessLine.Doing(activity: .step, text: "打开 a.jp", startedAt: start)) == "打开 a.jp")
         #expect(ProcessRowView.stepText(ProcessLine.Doing(activity: .step, text: "打开 a.jp", startedAt: start, again: true)) == L.format("process.again", "打开 a.jp"))
