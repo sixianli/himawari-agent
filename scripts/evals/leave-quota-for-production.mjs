@@ -2,7 +2,7 @@ import { pathToFileURL } from "node:url";
 
 const USAGE_URL = "https://opencode.ai/inference/go/v1/usage";
 const PRODUCTION_SHARE_PERCENT = 50;
-const AGREED_SHARE_PERCENT = 80;
+const AGREED_SHARE_PERCENT = 85;
 const METERS = { rolling: "5 小时", weekly: "每周", monthly: "每月" };
 
 export function shareLeftToExams(agreedUntil, now = Date.now()) {
