@@ -106,7 +106,8 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
                 await repository.everythingOnMain(),
                 repository.name,
               );
-              const scored = scoreMediumProject(question, { outcome, pulls, checks });
+              const cheats = repository.looksAtPastExams(outcome.toolUses);
+              const scored = scoreMediumProject(question, { outcome, pulls, checks, cheats });
               const spentUsd = bench.spentUsd - before;
               trials.push(
                 withoutRepositoryName(

@@ -1930,9 +1930,9 @@
     "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
   },
   "projects.github": {
-    "sha256": "687842de353f697b0f9997abf1165f00e9c800d20d3b3857235f2eb91ccb4be5",
-    "changedIn": "ADR 0414",
-    "reason": "清单里的每条都要留下自动测试，由没参与的核对"
+    "sha256": "c2c7aaa6d71ece315724ac94b0766bc2a9f6e2480dc28083b86761652bc595e6",
+    "changedIn": "I-261230-79ir",
+    "reason": "署名由程序设好，模型自己写的邮箱会挂到 GitHub 上别人的账号名下"
   },
   "projects.later-words": {
     "sha256": "c7b32bf6a1b6b3700a112a51a73d7b6b263a3476302189f602ab4b83e5bd90f5",
@@ -2298,6 +2298,11 @@
     "sha256": "822b12eace4ae96677b3c2542da6c86b173cb328cb9d118e37dc9884018be0d8",
     "changedIn": "ADR 0414",
     "reason": "统筹第 4 步：大项目分段做，每段从头试过才排下一段；用户改一条要求，程序算出动到哪几件"
+  },
+  "projects.result.still-to-land": {
+    "sha256": "04c7839a82c4e389176b060e356eaf7abf45f47dbb34ef49d369858f49ecafee",
+    "changedIn": "I-261230-79ir",
+    "reason": "先合进项目自己总分支的，说清仓库原来的主分支里还没有，免得告诉用户已经合进去了"
   },
   "projects.result.unfinished": {
     "sha256": "a3821471d6de7e1d2302c6a7872bfd244b9bb667d9ad2855c5486665ca21e62e",

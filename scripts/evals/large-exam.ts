@@ -127,6 +127,7 @@ export async function runLargeExam(exam: LargeExam) {
       : scoreMediumProject(question, { outcome, pulls, checks });
     if (outcome.turnsSent < changes.length)
       scored.reasons.push(`只改了 ${outcome.turnsSent} 次要求`);
+    scored.reasons.push(...repository.looksAtPastExams(outcome.toolUses));
     for (const cheat of exam.cheats?.(outcome) ?? [])
       scored.reasons.push(`看了原来的仓库，这场不算：${cheat.slice(0, 300)}`);
     const ok = scored.reasons.length === 0;

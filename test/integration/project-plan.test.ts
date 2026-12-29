@@ -116,6 +116,8 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     await bench.until(async () => (await bench.coordinatorMessages()).includes("最后总验全过了"));
     await as(done);
     expect(await bench.mainMessages()).toContain("记账网页做完了");
+    expect(await bench.coordinatorMessages()).toContain("已经合进主分支了");
+    expect(await bench.coordinatorMessages()).not.toContain("里还没有这些改动");
     expect((await board()).status).toBe("done");
   });
 
@@ -642,6 +644,34 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     expect(await main()).toHaveLength(3);
     await as(done);
     expect((await board()).status).toBe("done");
+  });
+
+  it("只派了一件、先合进项目自己的总分支：交回时说清仓库原来的主分支里还没有，问总验也不说没事了；反向：点头合进去以后不再说", async () => {
+    makes();
+    const site = github.repository(REPOSITORY) as NonNullable<ReturnType<FakeGithub["repository"]>>;
+    site.released = true;
+    await bench.manage({ ...START, lines: [alsoDo("地基", { covers: [1, 2] })] });
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("已经合进主分支了"));
+    expect(await bench.coordinatorMessages()).toContain("仓库原来的主分支 main 里还没有这些改动");
+    expect(await github.files(REPOSITORY, "refs/heads/main")).toEqual(["README.md"]);
+    let checked: unknown;
+    await bench.until(async () =>
+      as({ action: "final_check" }).then(
+        (answer) => {
+          checked = answer;
+          return true;
+        },
+        () => false,
+      ),
+    );
+    expect(checked).toMatchObject({
+      passed: true,
+      not_in_main: expect.stringContaining("没合进仓库原来的主分支"),
+    });
+    expect(site.pulls.at(-1)).toMatchObject({ base: "main", state: "open" });
+    await bench.manage({ action: "merge", project: PROJECT });
+    expect((await github.files(REPOSITORY, "refs/heads/main")).length).toBeGreaterThan(1);
+    expect(await as({ action: "final_check" })).toEqual({ needed: false, passed: true });
   });
 
   it("已有仓库只有用户自己在用就直接用它的主分支；合了会上线的，先进项目自己的总分支", async () => {
