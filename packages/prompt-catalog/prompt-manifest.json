@@ -2889,6 +2889,16 @@
     "changedIn": "ADR 0398",
     "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
   },
+  "tool-result.browser-close-on-mac": {
+    "sha256": "6b43f16cf4a54106f8e05d97c4d2cbf36b7e90d6d621071fb2611bed7f7bbef4",
+    "changedIn": "I-261230-rkiq",
+    "reason": "用户说关掉浏览器，没有关的动作，模型反而去打开网页并弹出同意卡：加 close，关了就说关了；同一次还加了 send（I-261230-2y8u），截图能放在回答下面"
+  },
+  "tool-result.browser-closed": {
+    "sha256": "21c16a3a9ca0d76deac1d0f070128107d110fb435e797c48493ac696e1e27512",
+    "changedIn": "I-261230-rkiq",
+    "reason": "用户说关掉浏览器，没有关的动作，模型反而去打开网页并弹出同意卡：加 close，关了就说关了；同一次还加了 send（I-261230-2y8u），截图能放在回答下面"
+  },
   "tool-result.browser-file-not-read": {
     "sha256": "2343cc545b2078fbae46a431d3ac796e59d2b5da571201b1916de7b55e2a9b68",
     "changedIn": "事故 I-261220-qou7",
@@ -3069,10 +3079,25 @@
     "changedIn": "ADR 0381 决定 7",
     "reason": "最近拒绝过、没真去打开的网站，用户点了名就照 ADR 0381 换到 Mac 的 Chrome，和当场被拒一样"
   },
+  "tool-result.browser-screenshot-not-shown": {
+    "sha256": "9c95c3f9dbd62b79b3896a883790132593f0b15146e93501ee5afef561957ed7",
+    "changedIn": "I-261230-2y8u",
+    "reason": "截图只给了模型看，模型却说发给用户了：screenshot 加 send，图片放在回答下面；没加时写明用户看不到，没存成照实说"
+  },
+  "tool-result.browser-screenshot-shown": {
+    "sha256": "2fa800fd20a42db65fa3dadaf321604bbb8b8e21b81593b68b647641792b0442",
+    "changedIn": "I-261230-2y8u",
+    "reason": "截图只给了模型看，模型却说发给用户了：screenshot 加 send，图片放在回答下面；没加时写明用户看不到，没存成照实说"
+  },
   "tool-result.browser-screenshot-text-only": {
     "sha256": "def9aa2d6934585a7262471cd29031968d659c59995cb5c28e5ab21c5d581173",
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
+  },
+  "tool-result.browser-screenshot-unsaved": {
+    "sha256": "a3b56bf57199bb6342b0a02b5ec3154814b4d3fb6a28258967419737ea2bd064",
+    "changedIn": "I-261230-2y8u",
+    "reason": "截图只给了模型看，模型却说发给用户了：screenshot 加 send，图片放在回答下面；没加时写明用户看不到，没存成照实说"
   },
   "tool-result.browser-secret-on-page": {
     "sha256": "74ac6e71e30d5bc1f80add92b5c6e199d7bc923889828a0ae51e344d0a077088",
@@ -3570,9 +3595,9 @@
     "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tools.browser.action": {
-    "sha256": "f92e2a6091052eea63f5369672f1a52401981169b3a4e34ac3fb4e0b6f42d333",
-    "changedIn": "ADR 0382",
-    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+    "sha256": "df3d52a09717e11fda986bd1ea07281aa5f00dca59fc15a69a219fcc6249034d",
+    "changedIn": "I-261230-rkiq",
+    "reason": "用户说关掉浏览器，没有关的动作，模型反而去打开网页并弹出同意卡：加 close，关了就说关了；同一次还加了 send（I-261230-2y8u），截图能放在回答下面"
   },
   "tools.browser.because": {
     "sha256": "d2459f157af1e0937b533a8b3586461229cebdab4af6621945ed05ca89095f93",
@@ -3648,6 +3673,11 @@
     "sha256": "d197df5c6d5664e8aadb9cc8c4a50bfa0783ba5d9f13d4397e5c70f7893ecbd8",
     "changedIn": "ADR 0398",
     "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
+  },
+  "tools.browser.send": {
+    "sha256": "10cbfacf670fdd827aea550ddba3a00841ae20d15c0563a0baeee5e44e136b57",
+    "changedIn": "I-261230-2y8u",
+    "reason": "截图只给了模型看，模型却说发给用户了：screenshot 加 send，图片放在回答下面；没加时写明用户看不到，没存成照实说"
   },
   "tools.browser.show": {
     "sha256": "6c50b0eccbe808c516dd3b54b5b06969f7a259952cca38d622ee525f24fbdeb9",

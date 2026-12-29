@@ -772,7 +772,7 @@ export const TOOL_BROWSER_ACTION = fixedPrompt({
   usedBy: [BROWSER_TOOLS_FILE],
   layer: "tools",
   output: "free-text",
-  text: "要做什么：open 打开 url；read 重新读当前页面（长网页用 offset 接着读）；click 点击 ref（点下载链接或打开 PDF，文件会存进你的电脑，结果里给出位置和文字；网页要选文件时加上 file，把你电脑里的文件交给它）；type 在 ref 里填 text（下拉框填选项的文字）；fill 把 entries 里的几格一次填完，不提交；submit 做有后果的一步：给用户看 card，用户同意后填好 entries 并点 ref 指的按钮；pay 在最后确认那一页付款：ref 指付款按钮，purchase 写这一单，用户同意并刷脸后系统再核对一遍，只按一次；check_payment 付款后对账，order 照抄订单页上的订单号和总价；press 按一个键（key）；back 后退一页；screenshot 给当前页面截图；sign_in 用保险箱里的 item 填 fields 指定的输入框；ask_code 请用户在 iPhone 上输入验证码，填进 ref；sign_up 用你自己的名义注册账号：给用户看 card，用户同意后填好 entries、邮箱地址和新密码，再点 ref 指的按钮；mail_code 把 mail 这封信里的第 number 个验证码填进 ref；mail_link 打开 mail 这封信里的第 number 个链接；hand_over 请用户接手这个浏览器，reason 写为什么，ref 可以指出要用户处理的那一块。read 和 screenshot 只看当前页面，不会联网。",
+  text: "要做什么：open 打开 url；read 重新读当前页面（长网页用 offset 接着读）；click 点击 ref（点下载链接或打开 PDF，文件会存进你的电脑，结果里给出位置和文字；网页要选文件时加上 file，把你电脑里的文件交给它）；type 在 ref 里填 text（下拉框填选项的文字）；fill 把 entries 里的几格一次填完，不提交；submit 做有后果的一步：给用户看 card，用户同意后填好 entries 并点 ref 指的按钮；pay 在最后确认那一页付款：ref 指付款按钮，purchase 写这一单，用户同意并刷脸后系统再核对一遍，只按一次；check_payment 付款后对账，order 照抄订单页上的订单号和总价；press 按一个键（key）；back 后退一页；screenshot 给当前页面截图，只有你看得到，要发给用户看时加上 send；close 关掉这个网页，用户说把浏览器或网页关掉时用它，不用先打开或读网页，登录和购物车都留着；sign_in 用保险箱里的 item 填 fields 指定的输入框；ask_code 请用户在 iPhone 上输入验证码，填进 ref；sign_up 用你自己的名义注册账号：给用户看 card，用户同意后填好 entries、邮箱地址和新密码，再点 ref 指的按钮；mail_code 把 mail 这封信里的第 number 个验证码填进 ref；mail_link 打开 mail 这封信里的第 number 个链接；hand_over 请用户接手这个浏览器，reason 写为什么，ref 可以指出要用户处理的那一块。read 和 screenshot 只看当前页面，不会联网。",
 });
 
 export const TOOL_BROWSER_URL = fixedPrompt({
@@ -809,6 +809,15 @@ export const TOOL_BROWSER_SHOW = fixedPrompt({
   layer: "tools",
   output: "free-text",
   text: "只用于 open 和 read。用户这句话只是要网页，想自己看、自己用时填 true，例如“打开百度”“浏览器打开谷歌”“让我看看那个页面”；网页已经开着时用 read 加 show。用户正看着这个对话时，网页会直接占满用户的屏幕，用户能直接在上面点、滑、打字；用户不在时，对话里留一张带画面的卡，点开就是全屏。用户这句话还要你告诉什么、去查、去办、去填时不填，说了“用浏览器打开”也不填，例如“用浏览器打开天气网，看看明天下不下雨”：用户要的是答案，照样能在对话里看到你操作的画面。填了 true，就不要再把网页内容念一遍，说一句打开了就行。",
+});
+
+export const TOOL_BROWSER_SEND = fixedPrompt({
+  id: "tools.browser.send",
+  purpose: "browser 的 send 参数说明：把这张截图放进对话给主人看",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tools",
+  output: "free-text",
+  text: "只用于 screenshot。用户要你把截图、画面发给用户看时填 true，图片会放在你这条回答下面，用户点开就能看。只是你自己要看一眼就不填，那张图用户看不到。",
 });
 
 export const TOOL_BROWSER_SUBMIT = fixedPrompt({
@@ -1498,6 +1507,51 @@ export const TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "截图已经拍了，但现在用的模型看不了图片。改用 read 读页面文字。",
+});
+
+export const TOOL_RESULT_BROWSER_CLOSED = fixedPrompt({
+  id: "tool-result.browser-closed",
+  purpose: "browser 关网页：已经关掉，登录和购物车留着",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "网页已经关掉，登录和购物车都留着。说一句关了就行。",
+});
+
+export const TOOL_RESULT_BROWSER_CLOSE_ON_MAC = fixedPrompt({
+  id: "tool-result.browser-close-on-mac",
+  purpose: "browser 关网页：网页开在主人自己 Mac 的 Chrome 里，替他关不了",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这个网页开在用户自己 Mac 的 Chrome 里，没有关掉。告诉用户在标着 Himawari 的那组标签页里自己关。",
+});
+
+export const TOOL_RESULT_BROWSER_SCREENSHOT_NOT_SHOWN = fixedPrompt({
+  id: "tool-result.browser-screenshot-not-shown",
+  purpose: "browser 截图：这张图只有模型看得到，用户看不到",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这张截图只有你看得到，用户那边没有，不要说已经发给用户。用户要看图时，用 screenshot 带 send: true 再截一次。",
+});
+
+export const TOOL_RESULT_BROWSER_SCREENSHOT_SHOWN = fixedPrompt({
+  id: "tool-result.browser-screenshot-shown",
+  purpose: "browser 截图：图片已经存好，会放在回答下面给用户看",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "截图已经存好，会放在你这条回答下面，用户点开就能看。直接说图在下面，不用报文件位置，也不用再截一次。",
+});
+
+export const TOOL_RESULT_BROWSER_SCREENSHOT_UNSAVED = fixedPrompt({
+  id: "tool-result.browser-screenshot-unsaved",
+  purpose: "browser 截图：想给用户看，但图片没存成，用户看不到",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "截图拍了，但没能存下来，用户看不到这张图，照实告诉用户。可以再截一次；还不行就用 read 带 show，让用户直接看这个网页。",
 });
 
 export const TOOL_SKILL = fixedPrompt({
