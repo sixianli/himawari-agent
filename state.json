@@ -239,10 +239,23 @@
         "units": [
           "audit:4/10"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52441485751",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "audit:4/10",
+            "state": "failed",
+            "scenes": [
+              "19-senses-6i-share-first-time-on-a-site",
+              "next-16-done-action-try",
+              "next-19-project-line-ready",
+              "next-20-mailbox-forwarded",
+              "next-9-timer-recurring"
+            ],
+            "unfinished": []
+          }
+        ]
       },
       {
         "id": "audit-6",
@@ -2065,7 +2078,8 @@
     "52432395956",
     "52432393316",
     "52439355072",
-    "52439352617"
+    "52439352617",
+    "52441485751"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
