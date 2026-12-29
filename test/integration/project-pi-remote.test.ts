@@ -58,10 +58,13 @@ function reply(response: ServerResponse, body: ReturnType<typeof answer>, asks: 
   response.writeHead(200, { "content-type": "text/event-stream" });
   if ("slowly" in body) {
     const words = [...body.slowly];
+    response.once("close", () => {
+      if (!response.writableEnded) hungUp += 1;
+    });
     const next = setInterval(() => {
       if (response.closed || words.length === 0) clearInterval(next);
-      if (response.closed) hungUp += 1;
-      else if (words.length > 0)
+      if (response.closed) return;
+      if (words.length > 0)
         response.write(chunk({ role: "assistant", content: words.shift() }, null));
       else {
         response.write(chunk({}, "stop"));

@@ -305,7 +305,7 @@ final class AnswerView: UIView {
             linkElement.open = { [weak self] in self?.open($0) }
             linkElement.accessibilityLabel = link.spoken
             linkElement.accessibilityTraits = .link
-            let union = link.rects.reduce(CGRect.null) { $0.union($1) }
+            let union = link.touchAreas.reduce(CGRect.null) { $0.union($1) }
             linkElement.accessibilityFrameInContainerSpace = union.offsetBy(dx: box.frame.minX, dy: box.frame.minY)
             elements.append(linkElement)
         }
@@ -399,7 +399,7 @@ final class AnswerView: UIView {
         for piece in shown.pieces {
             guard case let .text(box) = piece, box.frame.insetBy(dx: -4, dy: -4).contains(point) else { continue }
             let local = CGPoint(x: point.x - box.frame.minX, y: point.y - box.frame.minY)
-            for link in box.links where link.rects.contains(where: { $0.insetBy(dx: -4, dy: -4).contains(local) }) {
+            for link in box.links where link.touchAreas.contains(where: { $0.contains(local) }) {
                 return link.url
             }
         }
