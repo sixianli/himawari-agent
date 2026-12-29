@@ -345,6 +345,7 @@
 "chat.file.changes.close" = "閉じる";
 "chat.from.app" = "%@ から";
 "chat.sent.to.app" = "%@ に返信済み";
+"chat.said.in.main" = "メインの会話で言ったこと";
 "chat.fileNote.changed.one" = "ついでに %@ を変更";
 "chat.fileNote.created.one" = "ついでに %@ を作成";
 "chat.fileNote.changed.many" = "ついでに %d 個のファイルを変更";

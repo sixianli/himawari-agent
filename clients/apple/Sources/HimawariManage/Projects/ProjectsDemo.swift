@@ -10,6 +10,8 @@ public enum ProjectsDemo {
     public static let lacking = "project-demo-lacking"
     public static let working = "project-demo-working"
     public static let several = "project-demo-several"
+    public static let led = "project-demo-led"
+    public static let planning = "project-demo-planning"
 
     @MainActor
     private final class Lines {
@@ -27,7 +29,7 @@ public enum ProjectsDemo {
                 ProjectSummary(projectId: working, name: "旅行地图", state: .working, updatedAt: ago(0.2)),
                 ProjectSummary(projectId: lacking, name: "照片整理工具", state: .unfinished, updatedAt: ago(26)),
             ],
-            pages: [done: donePage, lacking: lackingPage, working: workingPage, several: severalPage],
+            pages: [done: donePage, lacking: lackingPage, working: workingPage, several: severalPage, led: ledPage, planning: planningPage],
             proofs: [
                 key: ProjectProof(
                     text: "记一笔账，刷新以后还在",
@@ -97,6 +99,14 @@ public enum ProjectsDemo {
 
     static func linePage(_ threadId: String) -> some View {
         ProjectLineDetailPage(store: store(), project: severalPage, threadId: threadId, title: "", links: ProjectLinks(say: { _ in }))
+    }
+
+    public static func talkPage(_ projectId: String, chat: @escaping @MainActor (_ threadId: String) -> AnyView) -> some View {
+        ProjectHomePage(store: store(), projectId: projectId, links: ProjectLinks(say: { _ in }, chat: chat, tell: { _, _ in }))
+    }
+
+    static func planPage(_ projectId: String) -> some View {
+        ProjectPlanPage(store: store(), projectId: projectId, links: ProjectLinks(say: { _ in }, tell: { _, _ in }))
     }
 
     static func outputPage() -> some View {
@@ -195,6 +205,43 @@ public enum ProjectsDemo {
         opens: ProjectOpens(threadId: "thread:demo-category", version: 2),
         github: github("kakeibo", nil),
         spentMicros: 2_300_000, orderSpentMicros: 2_300_000, budgetMicros: 5_000_000
+    )
+
+    private static let ledPage = ProjectPage(
+        projectId: led, name: "团队任务板", state: .asking, updatedAt: ago(0.1), threadId: "thread:demo-several", program: "web",
+        requirements: [],
+        lines: [
+            ProjectLine(threadId: askingLine, title: "邀请同事", state: .asking, updatedAt: ago(0.1)),
+            ProjectLine(threadId: "thread:demo-dark", title: "拖动卡片", state: .working, updatedAt: ago(0.1)),
+            ProjectLine(threadId: solvedLine, title: "导出表格", state: .merging, updatedAt: ago(0.1)),
+            ProjectLine(threadId: nil, title: "手机上也好用", state: .waiting, after: "拖动卡片", updatedAt: ago(0.1)),
+            ProjectLine(threadId: "thread:demo-category", title: "登录", state: .done, updatedAt: ago(0.4)),
+        ],
+        versions: [ProjectVersion(number: 1, title: "能登录", backTo: nil, createdAt: ago(4), program: "web", threadId: "thread:demo-category")],
+        opens: ProjectOpens(threadId: "thread:demo-category", version: 1),
+        github: github("team-board", nil),
+        spentMicros: 2_300_000, orderSpentMicros: 2_300_000, budgetMicros: 15_000_000,
+        plan: ProjectPlan(
+            talkThreadId: "thread-device-0000000000000000000000000000000a",
+            stages: [
+                ProjectPlan.Stage(title: "能登录，能建任务", state: .passed),
+                ProjectPlan.Stage(title: "几个人一起用", state: .now),
+                ProjectPlan.Stage(title: "手机上也好用", state: .later),
+            ],
+            checklist: [
+                ProjectPlan.Item(text: "登录以后只看得到自己团队的任务", met: true, stage: 0),
+                ProjectPlan.Item(text: "建一个任务，刷新以后还在", met: true, stage: 0),
+                ProjectPlan.Item(text: "两个人同时看，一个人拖动，另一个人马上看到", met: false, stage: 1),
+                ProjectPlan.Item(text: "手机宽度下不用左右滑", met: false, stage: 2),
+                ProjectPlan.Item(text: "哪一页都没有报错", met: false),
+            ]
+        )
+    )
+
+    private static let planningPage = ProjectPage(
+        projectId: planning, name: "旅行分账", state: .working, updatedAt: ago(0), threadId: nil, program: nil,
+        requirements: [], versions: [], spentMicros: 0, orderSpentMicros: 0, budgetMicros: 10_000_000,
+        plan: ProjectPlan(talkThreadId: "thread-device-0000000000000000000000000000000a")
     )
 
     private static let lackingPage = ProjectPage(

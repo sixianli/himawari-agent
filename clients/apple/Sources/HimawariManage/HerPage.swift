@@ -638,7 +638,7 @@ public struct HerPage: View {
         case .projects:
             ProjectsPage(store: projects)
         case .project(let projectId):
-            ProjectDetailPage(store: projects, projectId: projectId, links: projectLinks)
+            ProjectHomePage(store: projects, projectId: projectId, links: projectLinks)
         case .tasks:
             work?.rounds()
         case .name:

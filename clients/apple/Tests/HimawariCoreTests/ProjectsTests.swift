@@ -51,6 +51,27 @@ import Testing
         #expect(found?.pull?.items.last?.url == nil)
     }
 
+    @Test func readsThePlanAndSortsTheChecklistByStage() throws {
+        #expect(try page(state: "done", outcomes: []).plan == nil)
+        let page = try ProjectPage.decode(answer(#"""
+        {"projectId":"project:01","name":"任务板","state":"working","updatedAt":"2026-12-22T05:20:00.000Z","threadId":null,"program":null,"requirements":[],"versions":[],"opens":null,
+        "lines":[{"threadId":"thread-line-02","title":"邀请","state":"waiting_merge","after":null,"repairsMain":false,"updatedAt":"2026-12-22T05:20:00.000Z"},{"threadId":"thread-line-03","title":"拖动","state":"stuck","after":null,"repairsMain":false,"updatedAt":"2026-12-22T05:20:00.000Z"},{"threadId":null,"title":"手机","state":"waiting","after":"拖动","repairsMain":false,"updatedAt":"2026-12-22T05:20:00.000Z"}],
+        "plan":{"talkThreadId":"thread-led-01","waitsUntil":"2026-12-22T09:00:00.000Z","finalCheck":false,"stages":[{"title":"能登录","state":"passed"},{"title":"一起用","state":"now"},{"title":"以后","state":"something_new"}],
+        "checklist":[{"text":"总的","met":false,"stage":null},{"text":"登录","met":true,"stage":0},{"text":"同步","met":false,"stage":1}]},
+        "spentMicros":0,"orderSpentMicros":0,"budgetMicros":null}
+        """#))
+        let plan = try #require(page.plan)
+        #expect(plan.talkThreadId == "thread-led-01")
+        #expect(plan.waitsUntil != nil)
+        #expect(plan.met == 1)
+        #expect(plan.stages.map(\.state) == [.passed, .now, .later])
+        #expect(plan.chapters.map(\.title) == ["能登录", "一起用", nil])
+        #expect(page.waitingForYou.map(\.title) == ["邀请"])
+        #expect(page.underWay.map(\.title) == ["拖动"])
+        #expect(page.notStarted.map(\.title) == ["手机"])
+        #expect(page.finished.isEmpty)
+    }
+
     @Test func readsWhatOneJobIsDoingAndWhatTheTwoSidesWanted() throws {
         let line = try ProjectLinePage.decode(answer(#"""
         {"projectId":"project:01","threadId":"thread-line-02","title":"首页先看这个月","state":"asking","after":null,"repairsMain":false,"updatedAt":"2026-12-22T05:20:00.000Z","branch":"himawari/0a1b2c3d/month","requirements":[],"pull":null,

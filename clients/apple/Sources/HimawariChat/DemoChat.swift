@@ -794,6 +794,37 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static func projectTalk() -> DemoChatState {
+        let start = todayAt(14, 48)
+        var asked = message("m1", 1, role: "owner", at: start)
+        asked["saidInMainChat"] = true
+        return osaka(
+            messages: [
+                asked,
+                message("m2", 2, role: "agent", at: start.addingTimeInterval(13)),
+                message("m3", 3, role: "owner", at: start.addingTimeInterval(1_700)),
+                message("m4", 4, role: "agent", at: start.addingTimeInterval(1_713)),
+            ],
+            runs: [],
+            texts: [
+                "text:m1": "做一个团队用的任务板", "text:m2": "开工了，先做能登录、能建任务。",
+                "text:m3": "首页先看我自己的任务", "text:m4": "好，首页改成先看你自己的，别人的在旁边切换。",
+            ]
+        )
+    }
+
+    public static func projectTalkStarted() -> DemoChatState {
+        let start = todayAt(14, 48)
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", at: start),
+                message("m2", 2, role: "agent", at: start.addingTimeInterval(13)),
+            ],
+            runs: [],
+            texts: ["text:m1": "做一个旅行分账的小工具", "text:m2": "收到，先定计划。"]
+        )
+    }
+
     public static func skillSaved() -> DemoChatState {
         let start = todayAt(14, 48)
         var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))

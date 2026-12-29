@@ -28,6 +28,7 @@ public struct ChatView: View {
     @Environment(\.chatShowsCopied) private var showsCopied
     @Environment(\.chatStartsReplyTo) private var startsReplyTo
     @Environment(\.chatAttachLimits) private var attachLimits
+    @Environment(\.chatInsidePage) private var insidePage
     @Environment(\.chatStopRun) private var stopRun
     @Environment(\.chatTryAgain) private var startAgain
     @Environment(\.chatPlaceWords) private var placeWords
@@ -267,12 +268,12 @@ public struct ChatView: View {
             if let call {
                 VoiceCaptionKeeper(call: call, store: store, threadId: threadId)
             }
-            if store.isEmptyChat(threadId), !inCall {
+            if store.isEmptyChat(threadId), !inCall, !insidePage {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
             }
             #if os(iOS)
-            headerFade
+            if !insidePage { headerFade }
             #endif
             livePage
             if showsBottomBar {
@@ -535,12 +536,12 @@ public struct ChatView: View {
             .task(id: threadId) {
                 transcriptState.showOnlyTheLatest()
                 MainThreadWatch.start()
-                store.watch(threadId)
+                if insidePage { store.watchOver(threadId) } else { store.watch(threadId) }
                 await store.load(threadId)
                 await store.refreshHeld(threadId)
             }
             .onDisappear {
-                store.unwatch()
+                if insidePage { store.leaveOver(threadId) } else { store.unwatch() }
                 if dictating { finishDictation(thenType: false) } else { Task { await voice?.cancel() } }
             }
             .onChange(of: store.askedBrowser, initial: true) { _, _ in showAskedBrowser() }
@@ -772,8 +773,10 @@ public struct ChatView: View {
     private var header: some View {
         ZStack(alignment: .top) {
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
-                ChatPuck(state: transcriptState, mood: avatarMood, step: avatarStep, open: openHerPage)
-                let strip = store.ongoing(in: threadId).strip
+                if !insidePage {
+                    ChatPuck(state: transcriptState, mood: avatarMood, step: avatarStep, open: openHerPage)
+                }
+                let strip = insidePage ? nil : store.ongoing(in: threadId).strip
                 if reconnecting || strip != nil {
                     VStack(spacing: DesignTokens.Chat.puckBannerGap) {
                         if reconnecting {
@@ -1363,6 +1366,9 @@ struct ChatRowView: View, Equatable {
             VStack(spacing: DesignTokens.Chat.bubbleGroupGap) {
                 if let app = message.fromChatApp {
                     ChatAppCaption(text: L.format("chat.from.app", app), side: .owner)
+                }
+                if message.saidInMainChat {
+                    ChatAppCaption(text: L.text("chat.said.in.main"), side: .owner)
                 }
                 OwnerBubble(text: text, quote: model.quote, jump: actions.jump, maxWidth: model.ownerWidth, menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
             }

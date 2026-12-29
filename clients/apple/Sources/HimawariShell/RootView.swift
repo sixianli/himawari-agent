@@ -240,6 +240,17 @@ struct MainShell: View {
         )
     }
 
+    private func chatInsidePage(_ threadId: String) -> some View {
+        let inside = MainChatDoors(herPage: nil, tasks: nil, approvals: doors.approvals, memoryBatch: doors.memoryBatch, models: doors.models, soul: doors.soul, skill: doors.skill, project: nil)
+        #if os(iOS)
+        return MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: false, doors: inside, browserSignIn: $browserSignIn, dictation: dictation)
+            .environment(\.chatInsidePage, true)
+        #else
+        return MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: false, doors: inside, browserSignIn: $browserSignIn)
+            .environment(\.chatInsidePage, true)
+        #endif
+    }
+
     private func herPage(_ opening: HerOpening?) -> some View {
         HerPage(
             api: model.api,
@@ -271,7 +282,9 @@ struct MainShell: View {
                         herSheet = nil
                         Task { await chat.send(words, in: threadId) }
                     },
-                    steps: { chat.backgroundWork?.subthread($0) == nil ? nil : AnyView(SubthreadPage(store: chat, subthreadId: $0)) }
+                    steps: { chat.backgroundWork?.subthread($0) == nil ? nil : AnyView(SubthreadPage(store: chat, subthreadId: $0)) },
+                    chat: { AnyView(chatInsidePage($0)) },
+                    tell: { threadId, words in Task { await chat.send(words, in: threadId) } }
                 )
             },
             doing: HerNow { [chat, lookup, actions, fixedThreadId] in

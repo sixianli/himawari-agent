@@ -402,6 +402,7 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var chosenFrom: ChosenOption? = nil
     public var spoken = false
     public var call: MessageCall? = nil
+    public var saidInMainChat = false
     public var files: [MessageFile] = []
     public var memoryNotices: [MemoryNotice] = []
     public var letters: [MessageLetter] = []
@@ -499,6 +500,7 @@ extension ThreadMessage {
         chosenFrom = try? container.decodeIfPresent(ChosenOption.self, forKey: .chosenFrom)
         spoken = (try? container.decodeIfPresent(Bool.self, forKey: .spoken)) ?? false
         call = try? container.decodeIfPresent(MessageCall.self, forKey: .call)
+        saidInMainChat = (try? container.decodeIfPresent(Bool.self, forKey: .saidInMainChat)) ?? false
         files = (try? container.decodeIfPresent([MessageFile].self, forKey: .files)) ?? []
         memoryNotices = (try? container.decodeIfPresent([MemoryNotice].self, forKey: .memoryNotices)) ?? []
         letters = (try? container.decodeIfPresent([MessageLetter].self, forKey: .letters)) ?? []

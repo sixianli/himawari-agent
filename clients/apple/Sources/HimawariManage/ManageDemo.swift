@@ -122,6 +122,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herProjectLines = "next-19-project-lines"
     case herProjectLineAsking = "next-19-project-line-asking"
     case herProjectLineReady = "next-19-project-line-ready"
+    case herProjectPlan = "next-19-project-plan"
+    case herProjectPlanEmpty = "next-19-project-plan-empty"
     case herFilesPhotos = "next-15-her-files-photos"
     case herFilesWorking = "next-15-her-files-working"
     case herFileInfo = "next-15-her-file-info"
@@ -470,6 +472,10 @@ public struct ManageDemoView: View {
             NavigationStack { ProjectsDemo.linePage(ProjectsDemo.askingLine) }
         case .herProjectLineReady:
             NavigationStack { ProjectsDemo.linePage(ProjectsDemo.readyLine) }
+        case .herProjectPlan:
+            NavigationStack { ProjectsDemo.planPage(ProjectsDemo.led) }
+        case .herProjectPlanEmpty:
+            NavigationStack { ProjectsDemo.planPage(ProjectsDemo.planning) }
         case .herProjectOutput:
             NavigationStack { ProjectsDemo.outputPage() }
         case .herProjectChanges:

@@ -202,6 +202,70 @@ public struct ProjectOpens: Decodable, Sendable, Equatable {
     }
 }
 
+public struct ProjectPlan: Decodable, Sendable, Equatable {
+    public struct Stage: Decodable, Sendable, Equatable {
+        public enum State: String, Decodable, Sendable {
+            case passed
+            case now
+            case later
+
+            public init(from decoder: any Decoder) throws {
+                self = State(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .later
+            }
+        }
+
+        public let title: String
+        public let state: State
+
+        public init(title: String, state: State) {
+            self.title = title
+            self.state = state
+        }
+    }
+
+    public struct Item: Decodable, Sendable, Equatable {
+        public let text: String
+        public let met: Bool
+        public let stage: Int?
+
+        public init(text: String, met: Bool, stage: Int? = nil) {
+            self.text = text
+            self.met = met
+            self.stage = stage
+        }
+    }
+
+    public struct Chapter: Sendable, Equatable {
+        public let title: String?
+        public let items: [Item]
+    }
+
+    public let talkThreadId: String?
+    public let waitsUntil: Date?
+    public let finalCheck: Bool
+    public let stages: [Stage]
+    public let checklist: [Item]
+
+    public init(talkThreadId: String?, waitsUntil: Date? = nil, finalCheck: Bool = false, stages: [Stage] = [], checklist: [Item] = []) {
+        self.talkThreadId = talkThreadId
+        self.waitsUntil = waitsUntil
+        self.finalCheck = finalCheck
+        self.stages = stages
+        self.checklist = checklist
+    }
+
+    public var met: Int { checklist.filter(\.met).count }
+
+    public var chapters: [Chapter] {
+        guard !stages.isEmpty else { return checklist.isEmpty ? [] : [Chapter(title: nil, items: checklist)] }
+        let staged = stages.enumerated().map { index, stage in
+            Chapter(title: stage.title, items: checklist.filter { $0.stage == index })
+        }
+        let rest = checklist.filter { item in item.stage.map { !stages.indices.contains($0) } ?? true }
+        return (staged + [Chapter(title: nil, items: rest)]).filter { !$0.items.isEmpty }
+    }
+}
+
 public struct ProjectPage: Decodable, Sendable, Equatable {
     public let projectId: String
     public let name: String
@@ -217,8 +281,10 @@ public struct ProjectPage: Decodable, Sendable, Equatable {
     public let spentMicros: Int
     public let orderSpentMicros: Int
     public let budgetMicros: Int?
+    public let plan: ProjectPlan?
 
-    public init(projectId: String, name: String, state: ProjectState, updatedAt: Date, threadId: String?, program: String?, requirements: [ProjectRequirement], lines: [ProjectLine] = [], versions: [ProjectVersion], opens: ProjectOpens? = nil, github: ProjectGithub? = nil, spentMicros: Int, orderSpentMicros: Int, budgetMicros: Int?) {
+    public init(projectId: String, name: String, state: ProjectState, updatedAt: Date, threadId: String?, program: String?, requirements: [ProjectRequirement], lines: [ProjectLine] = [], versions: [ProjectVersion], opens: ProjectOpens? = nil, github: ProjectGithub? = nil, spentMicros: Int, orderSpentMicros: Int, budgetMicros: Int?, plan: ProjectPlan? = nil) {
+        self.plan = plan
         self.lines = lines
         self.opens = opens
         self.projectId = projectId
@@ -244,6 +310,14 @@ public struct ProjectPage: Decodable, Sendable, Equatable {
     public var allMet: Bool { state == .done && !requirements.isEmpty && lacking == 0 }
 
     public var newestFirst: [ProjectVersion] { versions.sorted { $0.number > $1.number } }
+
+    public var waitingForYou: [ProjectLine] { lines.filter { [.asking, .waitingMerge, .overBudget].contains($0.state) } }
+
+    public var underWay: [ProjectLine] { lines.filter { [.working, .checking, .merging, .stuck, .unfinished].contains($0.state) } }
+
+    public var notStarted: [ProjectLine] { lines.filter { [.notStarted, .waiting, .stopped].contains($0.state) } }
+
+    public var finished: [ProjectLine] { lines.filter { $0.state == .done } }
 
     public var hasSeveralLines: Bool { lines.count > 1 }
 

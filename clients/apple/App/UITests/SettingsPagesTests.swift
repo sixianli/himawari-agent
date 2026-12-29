@@ -420,6 +420,45 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(merge.exists, "Merge can be tapped again after it was tapped")
     }
 
+    func testAProjectOpensAsAConversationWithOneLineAboutHowFarItIsAndThePlanBehindIt() throws {
+        let app = DemoApp.launch("next-19-project-talk")
+        let strip = app.buttons["project.strip"]
+        XCTAssertTrue(strip.waitForExistence(timeout: 10), "a project's conversation does not say how far it is")
+        XCTAssertTrue(strip.label.contains("1 件等你") && strip.label.contains("过了 2/5 条"), "the line says \(strip.label)")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "在主对话说的")).count, 1, "only what was said in the main chat may be marked so")
+        strip.tap()
+        XCTAssertTrue(app.staticTexts["几个人一起用"].waitForExistence(timeout: 10), "the plan does not list its stages")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(strip.waitForExistence(timeout: 5), "going back from the plan does not return to the conversation")
+        app.terminate()
+
+        let planning = DemoApp.launch("next-19-project-talk-planning")
+        let calm = planning.buttons["project.strip"]
+        XCTAssertTrue(calm.waitForExistence(timeout: 10), "a project without a plan yet has no line")
+        XCTAssertTrue(calm.label.contains("正在定计划"), "a project without a plan says \(calm.label)")
+        XCTAssertFalse(calm.label.contains("等你"), "a project that needs nothing says it waits for the Owner")
+        XCTAssertFalse(planning.staticTexts["在主对话说的"].exists, "words said here are marked as said in the main chat")
+    }
+
+    func testThePlanPutsWhatWaitsForTheOwnerFirstAndAnEmptyPlanOffersNothingToOpenOrStop() throws {
+        let app = DemoApp.launch("next-19-project-plan")
+        let asking = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "邀请同事", "等你定")).firstMatch
+        XCTAssertTrue(asking.waitForExistence(timeout: 10), "the job that waits for the Owner is not on the plan")
+        let open = app.buttons["project.open"]
+        XCTAssertTrue(open.exists && asking.frame.maxY < open.frame.minY, "what waits for the Owner is not first")
+        let checklist = app.buttons["project.checklist"]
+        for _ in 0..<4 where !checklist.isHittable { app.swipeUp() }
+        checklist.tap()
+        XCTAssertTrue(app.staticTexts["建一个任务，刷新以后还在"].waitForExistence(timeout: 10), "the full checklist does not open")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-19-project-plan-empty")
+        XCTAssertTrue(empty.staticTexts["花费"].waitForExistence(timeout: 10), "the plan of a new project does not open")
+        XCTAssertFalse(empty.buttons["project.open"].exists, "a project with nothing made offers to open it")
+        XCTAssertFalse(empty.buttons["project.stopAll"].exists, "a project with nothing running offers to stop it")
+        XCTAssertFalse(empty.buttons["project.checklist"].exists, "a project without a checklist offers one")
+    }
+
     func testTappingAChangedLineAsksWhatItShouldBecomeAndSendsOnlyOnceThereAreWords() throws {
         let app = DemoApp.launch("next-19-project-changes")
         let line = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "save(entries);")).firstMatch
