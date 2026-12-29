@@ -80,6 +80,12 @@ final class ChatOptionsTests: XCTestCase {
         XCTAssertTrue(lacking.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "照片整理工具还差 1 条")).firstMatch.waitForExistence(timeout: 10), "an unfinished project's card does not say how many are missing")
         XCTAssertFalse(lacking.buttons["打开"].exists, "an unfinished project with nothing to open offers Open")
         lacking.terminate()
+        let led = DemoApp.launch("next-19-chat-project-led")
+        let small = led.buttons["project.card"].firstMatch
+        XCTAssertTrue(small.waitForExistence(timeout: 10), "a led project has no card in the chat")
+        XCTAssertTrue(small.label.contains("团队任务板") && small.label.contains("1 件等你"), "the small card says \(small.label)")
+        XCTAssertFalse(led.buttons["看项目"].exists, "the small card still has the buttons of the large one")
+        led.terminate()
         let working = DemoApp.launch("next-19-chat-project-working")
         XCTAssertTrue(working.buttons["看做到哪了"].waitForExistence(timeout: 10), "a project in progress has no card")
         XCTAssertFalse(working.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "做好了")).allElementsBoundByIndex.contains { $0.label.contains("旅行地图") }, "a project in progress says it is done")

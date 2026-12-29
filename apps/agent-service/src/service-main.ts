@@ -298,6 +298,7 @@ import {
   proactiveCostEstimator,
   proactiveRedirectUri,
 } from "./production-proactive.js";
+import { ProductionProjectFiles } from "./production-project-files.js";
 import { githubAccessOf, productionProjectGithub } from "./production-project-github.js";
 import { serveProjectModelRelay } from "./production-project-model-relay.js";
 import { ProductionProjectProgram } from "./production-project-program.js";
@@ -318,6 +319,7 @@ import { ProductionRecallUse } from "./production-recall-use.js";
 import { recordReleaseStart, runningRelease } from "./production-release-start.js";
 import { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import { ProductionReminderTools, ProductionReminderWriter } from "./production-reminder-writer.js";
+import { reviewEndings } from "./production-review-ending.js";
 import { ProductionReviews } from "./production-reviews.js";
 import { createProductionRunComposition } from "./production-run-composition.js";
 import type { ProductionRunDispatchLoop } from "./production-run-dispatch-loop.js";
@@ -959,7 +961,9 @@ export async function startTenantRuntime(
   let realEval: ProductionRealEval | RealEvalSampleExpiry | undefined;
   let perceptionExtraction: ProductionPerceptionExtraction | undefined;
   let perceptionInbox: ProductionPerceptionInbox | undefined;
-  const webPushPresence = new WebPushPresence();
+  const webPushPresence = new WebPushPresence((clientId, at) =>
+    devicePresence.idle(clientId.replace(/^device:/u, ""), at, MAC_PRESENCE_WINDOW_SECONDS * 1_000),
+  );
   let durableMemory: DurableMemoryService | undefined;
   let protector: PayloadProtectorPort | undefined;
   let authorityLost = false;
@@ -2645,9 +2649,55 @@ export async function startTenantRuntime(
         repository: repository.threadRepository(),
         clock: { now: () => clock.now() },
         authority: () => activeAuthority.authorityFence(),
+        ownerInbox: { queued: () => undefined },
       });
       const threadOfRun = async (runId: string) =>
         (await runSources.read(runId as never))?.threadId;
+      const projectComputers = configuration.runPolicy?.userComputers;
+      const projectMachines = projectComputers?.projectModelSocketPath
+        ? new UserComputerClient(projectComputers.socketPath)
+        : undefined;
+      const projectParts = projectMachines
+        ? {
+            computers: projectMachines,
+            repository: new ProjectRepository({
+              ownerId: configuration.ownerId,
+              computers: projectMachines,
+              now: () => clock.now(),
+            }),
+            acceptance: new ProductionAcceptance({
+              ownerId: configuration.ownerId,
+              agentId: configuration.agentId,
+              store: repository.acceptance(),
+              payloads,
+              protector,
+              clock: { now: () => clock.now() },
+            }),
+          }
+        : undefined;
+      const projectFiles = projectParts
+        ? new ProductionProjectFiles({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            store: repository.projects(),
+            artifacts: repository.threadArtifacts(),
+            files: new ProjectLineFiles({
+              ownerId: configuration.ownerId,
+              computers: projectParts.computers,
+              now: () => clock.now(),
+              root: "files",
+            }),
+            payloads,
+            protector,
+            now: () => clock.now(),
+            onFailure: (event, error) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: `project-files.${event.toLowerCase()}`,
+                code: error instanceof Error ? error.message : "UNKNOWN",
+              }),
+          })
+        : undefined;
       const subthreads: ProductionSubthreads = new ProductionSubthreads({
         account: (runId) => accounts.read(runId as never),
         ownerId: configuration.ownerId,
@@ -2687,6 +2737,9 @@ export async function startTenantRuntime(
           wakeRuns: () => runs?.loop.wakeup(),
         },
         threadOf: threadOfRun,
+        ...(projectFiles
+          ? { attached: (threadId, runId) => projectFiles.attached(threadId, runId) }
+          : {}),
         payloads,
         protector,
         clock: { now: () => clock.now() },
@@ -2715,28 +2768,6 @@ export async function startTenantRuntime(
           }),
       });
       timerSubthreads = subthreads;
-      const projectComputers = configuration.runPolicy?.userComputers;
-      const projectMachines = projectComputers?.projectModelSocketPath
-        ? new UserComputerClient(projectComputers.socketPath)
-        : undefined;
-      const projectParts = projectMachines
-        ? {
-            computers: projectMachines,
-            repository: new ProjectRepository({
-              ownerId: configuration.ownerId,
-              computers: projectMachines,
-              now: () => clock.now(),
-            }),
-            acceptance: new ProductionAcceptance({
-              ownerId: configuration.ownerId,
-              agentId: configuration.agentId,
-              store: repository.acceptance(),
-              payloads,
-              protector,
-              clock: { now: () => clock.now() },
-            }),
-          }
-        : undefined;
       const projectGithub = projectParts
         ? await productionProjectGithub({
             configuration,
@@ -2759,6 +2790,7 @@ export async function startTenantRuntime(
             agentId: configuration.agentId,
             store: repository.projects(),
             desk: subthreads.projectDesk,
+            ...(projectFiles ? { files: projectFiles } : {}),
             acceptance: projectParts.acceptance,
             repository: projectParts.repository,
             ledger: repository.actionLedger(),
@@ -2770,6 +2802,11 @@ export async function startTenantRuntime(
             protector,
             clock: { now: () => clock.now() },
             modelBackAt: () => modelAllowance.backAt(),
+            ownerWatching: () => webPushPresence.ownerLooking(clock.now()),
+            choices: {
+              under: (input) => messageOptions.offerUnder(input),
+              ofRun: (runId) => messageOptions.labelsOfRun(runId),
+            },
             onFailure: (event, error) =>
               writeServiceDiagnostic(errorOutput, {
                 component: "agent-service",
@@ -2778,7 +2815,10 @@ export async function startTenantRuntime(
               }),
           })
         : undefined;
-      if (projectWork) subthreads.attachProjects(projectWork);
+      if (projectWork) {
+        subthreads.attachProjects(projectWork);
+        webPushPresence.whenOwnerComes(() => void projectWork.ownerCame());
+      }
       trials = new ProductionTrials({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -4278,6 +4318,7 @@ export async function startTenantRuntime(
       const projects =
         projectParts && projectModelSocketPath
           ? new ProductionProjects({
+              ...(projectFiles ? { files: projectFiles } : {}),
               ownerId: configuration.ownerId,
               agentId: configuration.agentId,
               store: activeRepository.projects(),
@@ -4371,7 +4412,19 @@ export async function startTenantRuntime(
             }),
         });
       runs = createProductionRunComposition({
-        endings: owedThings.endings(endings),
+        endings: owedThings.endings(
+          reviewEndings({
+            runs: inboxRuns,
+            reviews: requireValue(reviews),
+            others: endings,
+            onFailure: (error) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "reviews.ending_failed",
+                code: stableErrorCode(error),
+              }),
+          }),
+        ),
         recovery,
         searchText: ({ runId }) => inboxSearchTexts.get(runId),
         ...(projects
@@ -5109,6 +5162,7 @@ export async function startTenantRuntime(
               projects: {
                 work: projectWork,
                 ...(projectGithub ? { github: projectGithub } : {}),
+                ...(projectFiles ? { files: projectFiles } : {}),
                 repository: projectParts.repository,
                 lines: projects,
               },
@@ -5180,6 +5234,12 @@ export async function startTenantRuntime(
               read: (id: string) => requireValue(repository).memoryReminders().read(id),
             },
             steering,
+            ...(projectWork
+              ? {
+                  ownerSpokeInLine: (said: Parameters<typeof projectWork.ownerSpoke>[0]) =>
+                    projectWork.ownerSpoke(said),
+                }
+              : {}),
             wakeRuns: () => runs?.loop.wakeup(),
           },
           onDiagnostic: (event: Record<string, string>) =>

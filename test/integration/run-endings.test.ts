@@ -8,7 +8,14 @@ import {
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProductionOwed } from "../../apps/agent-service/src/production-owed.ts";
+import { reviewEndings } from "../../apps/agent-service/src/production-review-ending.ts";
+import {
+  ProductionReviews,
+  REVIEW_CAPABILITY_REF,
+  reviewScheduleDescriptor,
+} from "../../apps/agent-service/src/production-reviews.ts";
 import { productionRunEndings } from "../../apps/agent-service/src/production-run-ending.ts";
+import { tellOwnerDescriptor } from "../../apps/agent-service/src/production-tell-owner.ts";
 import { startJudgmentService } from "../fixtures/judgment-service.ts";
 import { runProductionTurn } from "../fixtures/production-run-harness.ts";
 
@@ -335,6 +342,152 @@ describe("[I-261225-k1df] a look back over what was left owed is done only once 
     expect(ignored.requests).toHaveLength(2);
     expect(ignored.requests[1]).toContain("这一轮真正做成的步骤只有：一步也没有");
     const mail = await lookBack([{ text: "这封不要紧。" }], "mail");
+    expect(mail.requests).toHaveLength(1);
+  });
+});
+
+describe("[I-261225-k1df] a review ends only after what it says it did has been held against what really happened", () => {
+  const notify = (id: string) => ({
+    name: "user_notify",
+    id,
+    arguments: {
+      text: "三亚 25 到 27 日有大风",
+      push: false,
+      urgency: "normal",
+      reason: "要带外套",
+    },
+  });
+  const schedule = (id: string) => ({
+    name: "review_schedule",
+    id,
+    arguments: { at: "2026-12-26T10:00:00+09:00", basis: "明早看住宿定了没有" },
+  });
+
+  async function reviewing(
+    replies: NonNullable<Parameters<typeof runProductionTurn>[0]["replies"]>,
+    { sourceKind = "review", answering = false, refused = "" } = {},
+  ) {
+    let reviews: ProductionReviews | undefined;
+    const ran = await runProductionTurn(
+      {
+        prompt: "你给自己定的回顾到了",
+        answer: "",
+        toolBatches: [],
+        replies,
+        tools: [tellOwnerDescriptor(), reviewScheduleDescriptor()],
+        execute: async (invocation) => {
+          if (invocation.capabilityRef === REVIEW_CAPABILITY_REF) await reviews?.run(invocation);
+          const failed = refused !== "" && invocation.toolCallId === refused;
+          return {
+            outcome: failed ? ("failed" as const) : ("succeeded" as const),
+            resultRef: null,
+            errorCode: failed ? "TELL_OWNER_INPUT_INVALID" : null,
+            externalActionId: null,
+            modelContent: failed ? "没有送出" : "好了",
+          };
+        },
+        observe: true,
+        endings: ({ ownerId, agentId, repository, protector, now }) => {
+          reviews = new ProductionReviews({
+            ownerId,
+            agentId,
+            store: repository.mainThreadReviews(),
+            payloads: repository.payloadStore(ownerId, agentId),
+            protector,
+            clock: { now },
+            timeZone: fixedTimeZone("Asia/Tokyo"),
+            mainThread: { read: async () => "thread:main" },
+            onFailure: (error) => {
+              throw error;
+            },
+          });
+          return reviewEndings({
+            runs: {
+              get: (runId) => ({
+                runId,
+                threadId: "thread:main",
+                answering,
+                events: [
+                  {
+                    entryId: "inbox:review",
+                    sourceKind,
+                    sourceRef: "review:first",
+                    sourceVersion: "1",
+                    createdAt: "2026-12-25T01:00:05.762Z",
+                  },
+                ],
+              }),
+            },
+            reviews,
+            onFailure: (error) => {
+              throw error;
+            },
+          });
+        },
+      },
+      cleanups,
+    );
+    return { ...ran, requests: ran.modelRequests.map((asked) => JSON.stringify(asked)) };
+  }
+
+  it("tells a review that only wrote it had warned the owner and set the next one that neither happened, and lets it do both in the same run", async () => {
+    const ran = await reviewing([
+      { tools: [look("call-look", "三亚")] },
+      { text: "已经用 user_notify 提醒了大风，下一次回顾定在 12/26 09:00。" },
+      { tools: [notify("call-tell"), schedule("call-next")] },
+      { text: "刚才没有真的发，现在发了，下一次也定好了。" },
+    ]);
+    expect(ran.failure).not.toHaveBeenCalled();
+    expect(ran.status).toBe("completed");
+    expect(ran.requests).toHaveLength(4);
+    expect(ran.requests[2]).toContain("这一轮真正做成的步骤只有：weather 1 次");
+    expect(ran.requests[2]).toContain("用户这一轮什么都没收到");
+    expect(ran.requests[2]).toContain("这一轮没有定下新的回顾");
+  });
+
+  it("shows what is really lined up when only the next review is missing, and says nothing about telling the owner", async () => {
+    const ran = await reviewing([
+      { tools: [notify("call-tell")] },
+      { text: "提醒了，下一次回顾定在明早。" },
+      { text: "没有定成。" },
+    ]);
+    expect(ran.requests).toHaveLength(3);
+    expect(ran.requests[2]).toContain("现在真正排着的只有这些");
+    expect(ran.requests[2]).not.toContain("用户这一轮什么都没收到");
+  });
+
+  it("does not count a refused user_notify as having told the owner", async () => {
+    const ran = await reviewing(
+      [
+        { tools: [notify("call-tell"), schedule("call-next")] },
+        { text: "已经提醒了。" },
+        { text: "没有送出去。" },
+      ],
+      { refused: "call-tell" },
+    );
+    expect(ran.requests).toHaveLength(3);
+    expect(ran.requests[2]).toContain("用户这一轮什么都没收到");
+    expect(ran.requests[2]).not.toContain("这一轮没有定下新的回顾");
+  });
+
+  it("REVERSE: a review that told the owner and set the next one ends without another question", async () => {
+    const ran = await reviewing([
+      { tools: [notify("call-tell"), schedule("call-next")] },
+      { text: "说了，下一次也定好了。" },
+    ]);
+    expect(ran.status).toBe("completed");
+    expect(ran.requests).toHaveLength(2);
+  });
+
+  it("REVERSE: asks a silent review only once, and leaves mail alone", async () => {
+    const silent = await reviewing([
+      { tools: [schedule("call-next")] },
+      { text: "没有要说的。" },
+      { text: "照旧，不出声。" },
+    ]);
+    expect(silent.status).toBe("completed");
+    expect(silent.requests).toHaveLength(3);
+    const mail = await reviewing([{ text: "这封不要紧。" }], { sourceKind: "mail" });
     expect(mail.requests).toHaveLength(1);
   });
 });

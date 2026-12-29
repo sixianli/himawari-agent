@@ -50,6 +50,7 @@ it("[ADR-0366] 每一张项目和验收的表都登记了归谁管、怎么加�
       "project_questions",
       "project_repositories",
       "project_runs",
+      "project_sayings",
       "project_versions",
       "project_words",
       "projects",

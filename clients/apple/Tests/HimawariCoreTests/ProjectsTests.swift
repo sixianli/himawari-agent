@@ -51,6 +51,31 @@ import Testing
         #expect(found?.pull?.items.last?.url == nil)
     }
 
+    @Test func readsThePlanAndSortsTheChecklistByStage() throws {
+        #expect(try page(state: "done", outcomes: []).plan == nil)
+        let page = try ProjectPage.decode(answer(#"""
+        {"projectId":"project:01","name":"任务板","state":"working","updatedAt":"2026-12-22T05:20:00.000Z","threadId":null,"program":null,"requirements":[],"versions":[],"opens":null,
+        "lines":[{"threadId":"thread-line-02","title":"邀请","state":"waiting_merge","after":null,"repairsMain":false,"updatedAt":"2026-12-22T05:20:00.000Z"},{"threadId":"thread-line-03","title":"拖动","state":"stuck","after":null,"repairsMain":false,"updatedAt":"2026-12-22T05:20:00.000Z"},{"threadId":null,"title":"手机","state":"waiting","after":"拖动","repairsMain":false,"updatedAt":"2026-12-22T05:20:00.000Z"}],
+        "plan":{"talkThreadId":"thread-led-01","waitsUntil":"2026-12-22T09:00:00.000Z","finalCheck":false,"stages":[{"title":"能登录","state":"passed"},{"title":"一起用","state":"now"},{"title":"以后","state":"something_new"}],
+        "checklist":[{"text":"总的","met":false,"stage":null},{"text":"登录","met":true,"stage":0},{"text":"同步","met":false,"stage":1}],"replaced":[{"messageId":"m-1","text":"不登录也能看"}]},
+        "files":{"given":[{"artifactId":"a-1","threadId":"t","name":"旧表格.csv","sizeBytes":3}],"made":[]},
+        "spentMicros":0,"orderSpentMicros":0,"budgetMicros":null}
+        """#))
+        let plan = try #require(page.plan)
+        #expect(page.files == ProjectFiles(given: [ProjectFiles.File(artifactId: "a-1", name: "旧表格.csv")]))
+        #expect(page.files?.isEmpty == false)
+        #expect(plan.replaced == [ProjectPlan.Replaced(messageId: "m-1", text: "不登录也能看")])
+        #expect(plan.talkThreadId == "thread-led-01")
+        #expect(plan.waitsUntil != nil)
+        #expect(plan.met == 1)
+        #expect(plan.stages.map(\.state) == [.passed, .now, .later])
+        #expect(plan.chapters.map(\.title) == ["能登录", "一起用", nil])
+        #expect(page.waitingForYou.map(\.title) == ["邀请"])
+        #expect(page.underWay.map(\.title) == ["拖动"])
+        #expect(page.notStarted.map(\.title) == ["手机"])
+        #expect(page.finished.isEmpty)
+    }
+
     @Test func readsWhatOneJobIsDoingAndWhatTheTwoSidesWanted() throws {
         let line = try ProjectLinePage.decode(answer(#"""
         {"projectId":"project:01","threadId":"thread-line-02","title":"首页先看这个月","state":"asking","after":null,"repairsMain":false,"updatedAt":"2026-12-22T05:20:00.000Z","branch":"himawari/0a1b2c3d/month","requirements":[],"pull":null,
@@ -59,6 +84,25 @@ import Testing
         #expect(line.state.group == .needsYou)
         #expect(line.conflict?.choices == ["先看全年", "先看这个月"])
         #expect(line.fixes == [ProjectLinePage.Fix(checks: ["test"], fixed: true)])
+        #expect(line.plannedSteps.isEmpty && line.exchanges.isEmpty && !line.changedHands)
+    }
+
+    @Test func readsTheStepsOfOneJobAndPutsWhatWasSaidAboutOneThingTogether() throws {
+        let line = try ProjectLinePage.decode(answer(#"""
+        {"projectId":"project:01","threadId":"thread-line-03","title":"导入","state":"working","after":null,"repairsMain":false,"updatedAt":"2026-12-22T05:20:00.000Z","branch":null,"requirements":[],"pull":null,"conflict":null,"fixes":[],
+        "steps":[{"text":"读表格","done":true},{"text":"导附件","done":false},{"text":"跑测试","done":false}],"takenOver":true,
+        "letters":[{"from":"导入","to":"周报","about":"时间","text":"按哪个算","at":"2026-12-22T05:20:00.000Z","answered":true},{"from":"周报","to":"导入","about":"格式","text":"多一列","at":"2026-12-22T05:20:30.000Z","answered":false},{"from":"周报","to":"导入","about":"时间","text":"都按 UTC","at":"2026-12-22T05:21:00.000Z","answered":true}],"generatedAt":"2026-12-22T05:21:00.000Z"}
+        """#))
+        #expect(line.stepNow?.text == "导附件")
+        #expect(line.changedHands)
+        #expect(line.exchanges.map(\.about) == ["时间", "格式"])
+        #expect(line.exchanges.first?.with == "周报")
+        #expect(line.exchanges.first?.letters.map(\.text) == ["按哪个算", "都按 UTC"])
+    }
+
+    @Test func saysWhoAnswersWhatIsSaidInAJob() {
+        #expect([ProjectState.working, .checking, .stuck, .unfinished, .asking, .waitingMerge, .merging].allSatisfy { !$0.isAnsweredByTheCoordinator })
+        #expect([ProjectState.notStarted, .waiting, .overBudget, .stopped, .done].allSatisfy { $0.isAnsweredByTheCoordinator })
     }
 
     @Test func readsTheMainBranchAndAMergeThatDidNotBecomeAVersion() throws {

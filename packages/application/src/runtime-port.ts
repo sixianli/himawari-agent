@@ -183,6 +183,7 @@ export {
   sameClassification,
   storedClassification,
 } from "./services/model-visibility.js";
+export { wordsWorthShowing } from "./services/nothing-to-add.js";
 export { localizeUtcInstants, ownerLocalTimestamp } from "./services/owner-day.js";
 export { fixedTimeZone } from "./services/owner-time-zone-book.js";
 export { textHoldsQuote } from "./services/quoted-words.js";
