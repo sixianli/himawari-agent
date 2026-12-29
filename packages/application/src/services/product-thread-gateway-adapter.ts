@@ -704,7 +704,7 @@ export class ProductThreadGatewayAdapter
               ownerId,
               agentId,
               threadId: result.thread.id,
-              messages: result.messages,
+              messages: [...result.messages, ...result.saidInMainChat],
             })
           : new Map();
         const nextSequence =

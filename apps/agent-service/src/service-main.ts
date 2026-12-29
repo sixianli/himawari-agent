@@ -1045,7 +1045,9 @@ export async function startTenantRuntime(
   let realEval: ProductionRealEval | RealEvalSampleExpiry | undefined;
   let perceptionExtraction: ProductionPerceptionExtraction | undefined;
   let perceptionInbox: ProductionPerceptionInbox | undefined;
-  const webPushPresence = new WebPushPresence();
+  const webPushPresence = new WebPushPresence((clientId, at) =>
+    devicePresence.idle(clientId.replace(/^device:/u, ""), at, MAC_PRESENCE_WINDOW_SECONDS * 1_000),
+  );
   let durableMemory: DurableMemoryService | undefined;
   let protector: PayloadProtectorPort | undefined;
   let authorityLost = false;
@@ -2923,6 +2925,11 @@ export async function startTenantRuntime(
             protector,
             clock: { now: () => clock.now() },
             modelBackAt: () => modelAllowance.backAt(),
+            ownerWatching: () => webPushPresence.ownerLooking(clock.now()),
+            choices: {
+              under: (input) => messageOptions.offerUnder(input),
+              ofRun: (runId) => messageOptions.labelsOfRun(runId),
+            },
             onFailure: (event, error) =>
               writeServiceDiagnostic(errorOutput, {
                 component: "agent-service",
@@ -2931,7 +2938,10 @@ export async function startTenantRuntime(
               }),
           })
         : undefined;
-      if (projectWork) subthreads.attachProjects(projectWork);
+      if (projectWork) {
+        subthreads.attachProjects(projectWork);
+        webPushPresence.whenOwnerComes(() => void projectWork.ownerCame());
+      }
       trials = new ProductionTrials({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,

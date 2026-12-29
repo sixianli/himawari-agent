@@ -156,6 +156,7 @@ import { type ProjectRepository, versionTag } from "./production-project-reposit
 import {
   COORDINATOR_LAYERS,
   PROJECT_SPEECHES,
+  type ProjectChoices,
   type ProjectMessenger,
   type ProjectSpeech,
   ProjectTalk,
@@ -196,6 +197,7 @@ export const PROJECT_ACTIONS = [
   "view",
   "code",
   "say",
+  "choices",
   "to_main",
 ] as const;
 type ProjectAction = (typeof PROJECT_ACTIONS)[number];
@@ -351,6 +353,15 @@ export interface ProjectOrder {
   readonly held?: readonly string[];
   readonly waits?: ModelWaits;
   readonly live?: LiveSite;
+  readonly untold?: UntoldNews;
+}
+
+interface UntoldNews {
+  readonly text: string;
+  readonly options: readonly string[];
+  readonly runId: string;
+  readonly toolCallId: string;
+  readonly since: readonly string[];
 }
 
 interface WholeCheck {
@@ -574,11 +585,15 @@ export interface ProductionProjectWorkOptions {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly modelBackAt?: () => Promise<string | null>;
+  readonly ownerWatching?: () => boolean;
+  readonly choices?: ProjectChoices;
   readonly onFailure?: (code: string, error: unknown) => void;
 }
 
 const field = (maxLength: number) => ({ type: "string", minLength: 1, maxLength }) as const;
 const WORDS = { type: "string", minLength: 1 } as const;
+const OPTION_LIMIT = 30;
+const OPTIONS_LIMIT = 3;
 const NUMBERS = { type: "array", items: { type: "integer", minimum: 1 }, minItems: 1 } as const;
 
 const descriptorOf = (
@@ -678,6 +693,7 @@ export function coordinatorToolDescriptor(): RuntimeToolDescriptor {
     said: field(SAID_LIMIT),
     publish: { type: "boolean" },
     keep_going: { type: "boolean" },
+    options: { type: "array", items: field(OPTION_LIMIT), minItems: 1, maxItems: OPTIONS_LIMIT },
     url: field(PATH_LIMIT),
   });
 }
@@ -709,7 +725,11 @@ export const PROJECT_FIELDS: Readonly<Record<ProjectAction, ActionFields>> = {
   budget: { required: ["budget"], optional: ["every_project", "said"] },
   view: { required: [], optional: [] },
   code: { required: [], optional: ["line", "path"] },
-  say: { required: ["kind", "text"], optional: ["budget", "every_project", "repository"] },
+  say: {
+    required: ["kind", "text"],
+    optional: ["budget", "every_project", "repository", "options"],
+  },
+  choices: { required: ["options"], optional: [] },
   to_main: { required: [], optional: ["keep_going"] },
 };
 
@@ -719,6 +739,13 @@ function siteArgument(value: unknown): string | undefined {
   if (!URL.canParse(site) || new URL(site).protocol !== "https:")
     throw wrongArgument("url", "not_allowed_value");
   return new URL(site).href;
+}
+
+function optionsArgument(value: unknown): readonly string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length === 0 || value.length > OPTIONS_LIMIT)
+    throw wrongArgument("options", "not_allowed_value");
+  return [...new Set(value.map((item) => oneLine(textArgument(item, OPTION_LIMIT))))];
 }
 
 function requirementsArgument(value: unknown): readonly AcceptanceRequirement[] {
@@ -813,6 +840,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
   readonly #talk: ProjectTalk;
   readonly #letters: ProjectLetters;
   #rewriting: Promise<unknown> = Promise.resolve();
+  #telling: Promise<unknown> = Promise.resolve();
 
   constructor(options: ProductionProjectWorkOptions) {
     this.#options = options;
@@ -821,6 +849,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       ...options,
       scope: this.#scope,
       told: (projectId, runId, messageId) => this.#toldReplaced(projectId, runId, messageId),
+      choices: options.choices,
     });
     this.#letters = new ProjectLetters({
       scope: this.#scope,
@@ -909,6 +938,14 @@ export class ProductionProjectWork implements ProjectRunEndings {
       };
     }
     await this.#talk.hearOwnThread(project, invocation.runId);
+    if (action === "choices") {
+      await this.#options.choices?.under({
+        runId: invocation.runId,
+        threadId: conversation.threadId,
+        labels: optionsArgument(args["options"]),
+      });
+      return { value: { shown_under_your_answer: true } };
+    }
     const result = await this.#coordinate(invocation, project, conversation.threadId, action, args);
     if (CHANGES_THE_RESERVE.has(action)) await this.#keepForFinal(project.id);
     return result;
@@ -918,7 +955,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     invocation: RuntimeToolInvocation,
     project: ProjectRecord,
     coordinator: string,
-    action: Exclude<ProjectAction, "to_main">,
+    action: Exclude<ProjectAction, "to_main" | "choices">,
     args: Readonly<Record<string, unknown>>,
   ): Promise<ProjectToolResult> {
     switch (action) {
@@ -1240,7 +1277,26 @@ export class ProductionProjectWork implements ProjectRunEndings {
       const lacking = await this.#lackingAtLast(project);
       if (lacking.length > 0) throw new ProjectToolError("NOT_DONE", undefined, lacking);
     }
-    await this.#talk.speak(project, invocation, kind, text);
+    const options = optionsArgument(args["options"]);
+    if (kind === "done" && options.length > 0)
+      throw wrongArgument("options", "not_for_this_action");
+    if (kind === "usable" && project.order && this.#options.ownerWatching?.() === false) {
+      const { runId, toolCallId } = invocation;
+      await this.#rewriteOrder(project, [runId, toolCallId, "untold"], (order) => ({
+        ...order,
+        untold: {
+          text,
+          options,
+          runId,
+          toolCallId,
+          since: [...new Set([...(order.untold?.since ?? []), runId])],
+        },
+      }));
+      return { value: { said: false, waits_until_user_is_back: true } };
+    }
+    if (kind === "ask" || kind === "stopped") await this.#tellUntold(project);
+    const messageId = await this.#talk.speak(project, invocation, kind, text, options);
+    if (kind === "usable" || kind === "done") await this.#clearUntold(project, messageId);
     const subjects = [
       ...(budgetMicros === undefined ? [] : [budgetSubject(budgetMicros, everyProject)]),
       ...(args["repository"] === undefined
@@ -1256,6 +1312,41 @@ export class ProductionProjectWork implements ProjectRunEndings {
       });
     if (everyProject) await this.#setLimit(null);
     return { value: { said: true } };
+  }
+
+  async ownerCame(): Promise<void> {
+    for (const project of await this.#options.store.list(this.#scope))
+      try {
+        await this.#tellUntold(project);
+      } catch (error) {
+        this.#options.onFailure?.("UNTOLD_NEWS_FAILED", error);
+      }
+  }
+
+  async #untold(projectId: string): Promise<UntoldNews | undefined> {
+    const project = await this.#options.store.read({ ...this.#scope, projectId });
+    return project?.order ? (await this.#orderOf(project)).untold : undefined;
+  }
+
+  #tellUntold(project: ProjectRecord): Promise<void> {
+    const told = this.#telling.then(async () => {
+      const news = await this.#untold(project.id);
+      if (!news) return;
+      const messageId = await this.#talk.speak(project, news, "usable", news.text, news.options);
+      await this.#clearUntold(project, messageId, news);
+    });
+    this.#telling = told.catch(() => undefined);
+    return told;
+  }
+
+  async #clearUntold(project: ProjectRecord, messageId: string, told?: UntoldNews): Promise<void> {
+    const news = await this.#untold(project.id);
+    if (!news) return;
+    for (const runId of news.since) await this.#toldReplaced(project.id, runId, messageId);
+    await this.#rewriteOrder(project, [project.id, messageId, "told-news"], (order) => {
+      const { untold, ...rest } = order;
+      return told && untold?.toolCallId !== told.toolCallId ? order : rest;
+    });
   }
 
   async #lacking(project: ProjectRecord): Promise<readonly string[]> {
@@ -3500,6 +3591,16 @@ export class ProductionProjectWork implements ProjectRunEndings {
                   }
                 : {}),
               budget_dollars: dollars(order.budgetMicros),
+              ...(content.untold
+                ? {
+                    not_told_yet: {
+                      text: content.untold.text,
+                      ...(content.untold.options.length > 0
+                        ? { options: content.untold.options }
+                        : {}),
+                    },
+                  }
+                : {}),
               ...(content.waits?.told && content.waits.until > this.#options.clock.now()
                 ? { waits_for_model_until: this.#options.desk.localTime(content.waits.until) }
                 : {}),

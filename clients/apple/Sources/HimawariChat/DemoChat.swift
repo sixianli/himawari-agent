@@ -808,10 +808,14 @@ public enum DemoChatFixtures {
                 message("m4", 4, role: "agent", at: start.addingTimeInterval(1_713)),
                 message("m5", 5, role: "owner", at: start.addingTimeInterval(1_900)),
                 moved,
+                message("m7", 7, role: "agent", at: start.addingTimeInterval(9_000), options: options("set-7", state: "open", [
+                    ("o1", "换个时区", nil),
+                ])),
             ],
             runs: [],
             texts: [
                 "text:m5": "明天早上八点提醒我带伞", "text:m6": "转给主对话了。",
+                "text:m7": "又多了两样能用的：评论里能提到人，图片点开就能看。有一处我先定了：旧表格没写时区，按日本时间算。",
                 "text:m1": "做一个团队用的任务板", "text:m2": "开工了，先做能登录、能建任务。",
                 "text:m3": "首页先看我自己的任务", "text:m4": "好，首页改成先看你自己的，拖动卡片不受影响。",
             ]

@@ -430,6 +430,8 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(moved.firstMatch.waitForExistence(timeout: 10), "words that belong elsewhere do not say where they went")
         XCTAssertEqual(moved.count, 1, "only the words that left may say so")
         XCTAssertFalse(app.staticTexts["转给主对话了。"].exists, "a line about words that left is also shown as an answer")
+        XCTAssertTrue(app.buttons["换个时区"].exists, "what was decided for the Owner cannot be changed from the line that says so")
+        XCTAssertFalse(app.buttons["不用了"].exists, "news that asks nothing offers a way to decline")
         let swapBack = app.buttons.matching(identifier: "project.swapBack")
         XCTAssertTrue(swapBack.firstMatch.waitForExistence(timeout: 10), "words that replaced earlier ones cannot be changed back")
         XCTAssertEqual(swapBack.count, 1, "an answer that replaced nothing offers to change it back")

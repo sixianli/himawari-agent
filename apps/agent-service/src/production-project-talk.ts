@@ -62,12 +62,26 @@ export interface ProjectTalkOptions {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly told: (projectId: string, runId: string, messageId: string) => Promise<void>;
+  readonly choices: ProjectChoices | undefined;
+}
+
+export interface ProjectChoices {
+  readonly under: (input: {
+    readonly messageId?: string;
+    readonly runId: string;
+    readonly threadId: string;
+    readonly alsoIn?: string;
+    readonly labels: readonly string[];
+  }) => Promise<void>;
+  readonly ofRun: (runId: string) => Promise<readonly string[]>;
 }
 
 export interface ProjectQuote {
   readonly text: string;
   readonly after: string;
 }
+
+const saidId = (key: unknown) => projectMessageId(digest(key));
 
 const flat = (value: string) => value.replace(/\s+/gu, "");
 
@@ -279,10 +293,11 @@ export class ProjectTalk {
 
   async speak(
     project: ProjectRecord,
-    invocation: Pick<RuntimeToolInvocation, "runId" | "toolCallId">,
+    invocation: { readonly runId: string; readonly toolCallId: string },
     speech: ProjectSpeech | "waiting",
     text: string,
-  ): Promise<void> {
+    labels: readonly string[] = [],
+  ): Promise<string> {
     const main = await this.#options.desk.mainThread();
     const last = (await this.#options.store.listWords({ ...this.#scope, projectId: project.id }))
       .filter(({ saidThreadId }) => saidThreadId === main)
@@ -293,14 +308,20 @@ export class ProjectTalk {
         : await this.#options.desk.line(project.coordinatorThreadId);
     const runId = last?.saidRunId ?? opened?.openedByRunId;
     if (main === undefined || runId === undefined) throw new Error("PROJECT_MAIN_RUN_MISSING");
-    const messageId = await this.#post(main, runId, text, [
-      invocation.runId,
-      invocation.toolCallId,
-    ]);
+    const key = [invocation.runId, invocation.toolCallId];
+    if (labels.length > 0)
+      await this.#options.choices?.under({
+        messageId: saidId(key),
+        runId,
+        threadId: main,
+        ...(project.coordinatorThreadId === null ? {} : { alsoIn: project.coordinatorThreadId }),
+        labels,
+      });
+    const messageId = await this.#post(main, runId, text, key);
     const now = this.#options.clock.now();
     await this.#options.store.noteSaying({ ...this.#scope, projectId: project.id, messageId, now });
     await this.#options.told(project.id, invocation.runId, messageId);
-    if (!RINGS.has(speech)) return;
+    if (!RINGS.has(speech)) return messageId;
     await this.#options.messenger.push.enqueue({
       ...(this.#scope as Pick<Post, "ownerId" | "agentId">),
       items: [
@@ -317,6 +338,7 @@ export class ProjectTalk {
       cursor: null,
       now,
     });
+    return messageId;
   }
 
   async putAnswersBack(answer: (runId: string) => Promise<string | undefined>): Promise<void> {
@@ -335,6 +357,14 @@ export class ProjectTalk {
             : PROJECT_ANSWER_FAILED;
         if (said === undefined) throw new Error("PROJECT_ANSWER_MISSING");
         const key = [last.heardByRunId, "answer"];
+        const labels = (await this.#options.choices?.ofRun(last.heardByRunId)) ?? [];
+        if (labels.length > 0)
+          await this.#options.choices?.under({
+            messageId: saidId(key),
+            runId: last.saidRunId,
+            threadId: last.saidThreadId,
+            labels,
+          });
         const messageId = await this.#post(last.saidThreadId, last.saidRunId, said, key);
         await this.#options.told(last.projectId, last.heardByRunId, messageId);
       }
@@ -409,7 +439,7 @@ export class ProjectTalk {
           createdAt: clock.now(),
         }),
       );
-    const messageId = projectMessageId(id);
+    const messageId = saidId(key);
     await messenger.commands.postAgentMessage({
       ...(this.#scope as Pick<Post, "ownerId" | "agentId">),
       threadId: threadId as Post["threadId"],

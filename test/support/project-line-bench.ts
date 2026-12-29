@@ -68,6 +68,7 @@ import {
 } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProjectLineFiles } from "../../apps/agent-service/src/production-line-files.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { ProductionMessageOptions } from "../../apps/agent-service/src/production-message-options.ts";
 import { messageProjectsReader } from "../../apps/agent-service/src/production-message-projects.ts";
 import { ModelAllowance } from "../../apps/agent-service/src/production-model-allowance.ts";
 import { movedWordsReader } from "../../apps/agent-service/src/production-moved-words.ts";
@@ -103,6 +104,7 @@ import {
 } from "../../apps/agent-service/src/production-subthreads.ts";
 import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
+import { WebPushPresence } from "../../apps/agent-service/src/production-web-push.ts";
 import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.ts";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.ts";
 import {
@@ -227,12 +229,20 @@ export interface ProjectLineBench {
   query<Row>(sql: string, ...parameters: unknown[]): Row[];
   messageProjects(): Promise<ReadonlyMap<string, readonly string[]>>;
   mainMessages(): Promise<string>;
+  ownerLooks(looking: boolean): void;
+  tap(threadId: string, label: string): Promise<void>;
   shownIn(
     threadId: string,
     afterSequence?: number,
     limit?: number,
   ): Promise<{
     readonly lines: readonly string[];
+    readonly buttons: readonly {
+      readonly messageId: string;
+      readonly setId: string;
+      readonly labels: readonly string[];
+      readonly optionIds: readonly string[];
+    }[];
     readonly sequences: readonly number[];
     readonly runs: readonly string[];
     readonly next: number | null;
@@ -619,8 +629,22 @@ export async function projectLineBench(
       now,
       onFailure: (error) => failures.push({ allowance: String(error) }),
     });
+    const presence = new WebPushPresence();
+    const messageOptions = new ProductionMessageOptions({
+      ...common,
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      state: repository,
+      authority: () => lease,
+      registry: productionToolActionRegistry(),
+      mainThread: { read: () => mainThread.ensure() },
+    });
     const work = new ProductionProjectWork({
       modelBackAt: () => allowance.backAt(),
+      ownerWatching: () => phone === undefined || presence.ownerLooking(now()),
+      choices: {
+        under: (input) => messageOptions.offerUnder(input),
+        ofRun: (runId) => messageOptions.labelsOfRun(runId),
+      },
       ...(github ? { github } : {}),
       ...scope,
       store: repository.projects(),
@@ -636,6 +660,7 @@ export async function projectLineBench(
       onFailure: (code, error) => failures.push({ code, error: String(error) }),
     });
     subthreads.attachProjects(work);
+    presence.whenOwnerComes(() => void work.ownerCame());
     const browserFiles = new ProductionBrowserFiles({
       ownerId,
       computer: createProductionComputerTools({
@@ -890,6 +915,8 @@ export async function projectLineBench(
       mainThread,
       subthreads,
       work,
+      presence,
+      messageOptions,
       tools,
       github,
       hear: async (
@@ -950,6 +977,7 @@ export async function projectLineBench(
   }
 
   let instances = 1;
+  let phone: boolean | undefined;
   let live = await service("service-1");
   let calls = 0;
   const approvals: ProjectApproval[] = [];
@@ -1316,6 +1344,7 @@ export async function projectLineBench(
         repository: live.threads,
         queries: new ThreadQueryService(live.threads),
         clock: { now },
+        messageOptions: live.messageOptions,
         movedWords: movedWordsReader({
           store: live.repository.projects(),
           threads: live.threads,
@@ -1344,10 +1373,41 @@ export async function projectLineBench(
               `${one.saidInMainChat ? "主对话 " : ""}${one.role === "owner" ? "你" : "她"}：${await text(one.contentRef)}${one.moved ? `（${one.moved.direction === "to_main" ? "转给主对话" : `在${one.moved.project}里说的`}）` : ""}`,
           ),
         ),
+        buttons: shown.payload.messages.flatMap(({ messageId, options: shownOptions }) =>
+          shownOptions
+            ? [
+                {
+                  messageId,
+                  setId: shownOptions.setId,
+                  labels: shownOptions.items.map(({ label }) => label),
+                  optionIds: shownOptions.items.map(({ optionId }) => optionId),
+                },
+              ]
+            : [],
+        ),
         sequences: shown.payload.messages.map(({ sequence }) => sequence),
         runs: shown.payload.runs.map(({ runId }) => runId),
         next: shown.payload.nextSequence,
       };
+    },
+    ownerLooks: (looking) => {
+      phone = looking;
+      live.presence.beat("device:phone", looking, now());
+    },
+    tap: async (threadId, label) => {
+      const { buttons } = await bench.shownIn(threadId);
+      const found = buttons.findLast(({ labels }) => labels.includes(label));
+      const at = found?.labels.indexOf(label) ?? -1;
+      if (!found || at < 0) throw new Error(`没有“${label}”这个按钮：${JSON.stringify(buttons)}`);
+      await live.messageOptions.choose({
+        ...scope,
+        threadId,
+        messageId: found.messageId,
+        setId: found.setId,
+        optionId: found.optionIds[at],
+        idempotencyKey: randomUUID(),
+        authentication: signedIn(scope.ownerId),
+      } as never);
     },
     mainMessages: async () => messagesIn(await live.mainThread.ensure()),
     coordinatorMessages: async (project = "记账网页") => messagesIn(coordinatorOf(project) ?? ""),
