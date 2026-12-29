@@ -108,7 +108,7 @@ function dispatch(
 async function fixture(
   options: {
     readonly migrationLimit?: number;
-    readonly contextPhase?: "accepted" | "context_formed" | "workers_running" | "runtime_running";
+    readonly contextPhase?: "accepted" | "context_formed" | "runtime_running";
     readonly status?: "accepted" | "building_context" | "running";
   } = {},
 ) {
@@ -382,7 +382,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           const checkpoint = {
             phase: "awaiting_approval" as const,
             contextRef: "payload-run-dispatch",
-            workerResults: {},
             runtimeEventCount: 3,
             lastTraceEventId: null,
             terminalStatus: null,
@@ -588,7 +587,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: first.revision,
             executionLeaseId: first.executionLeaseId,
-            at: "2026-09-04T00:10:01.000Z",
           }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
       } finally {
@@ -624,7 +622,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: claimed.revision,
             executionLeaseId: claimed.executionLeaseId,
-            at: LATER,
           }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
       } finally {
@@ -651,7 +648,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               runId: resource.runId,
               expectedLeaseRevision: claimed.revision,
               executionLeaseId: claimed.executionLeaseId,
-              at: NOW,
             });
             database
               .prepare(
@@ -728,7 +724,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               runId: resource.runId,
               expectedLeaseRevision: claimed.revision,
               executionLeaseId: claimed.executionLeaseId,
-              at: "2026-09-04T00:00:01.500Z",
             });
             database
               .prepare("UPDATE runs SET updated_at = ? WHERE id = ?")
@@ -827,7 +822,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: first.revision,
             executionLeaseId: first.executionLeaseId,
-            at: NOW,
           }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
       } finally {
@@ -881,7 +875,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: claimed.revision,
             executionLeaseId: claimed.executionLeaseId,
-            at: "2026-09-04T00:02:00.000Z",
           }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
         await expect(
@@ -954,7 +947,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: claimed.revision,
             executionLeaseId: claimed.executionLeaseId,
-            at: "2026-09-04T00:02:00.000Z",
           }),
         ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
         await expect(
@@ -1193,7 +1185,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           const checkpoint = {
             phase: "runtime_running" as const,
             contextRef: "payload-run-dispatch",
-            workerResults: {},
             runtimeEventCount: 1,
             lastTraceEventId: "trace-handover-paused",
             terminalStatus: null,
@@ -1354,25 +1345,27 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       }
     });
 
-    it("does not re-dispatch ambiguous workers or checkpointless running Runs", async () => {
-      const workers = await fixture({ contextPhase: "workers_running" });
+    it("does not re-dispatch interrupted runtimes or checkpointless running Runs", async () => {
+      const interrupted = await fixture({ contextPhase: "runtime_running" });
       const checkpointless = await fixture({ status: "running" });
-      const workersDatabase = openQualifiedDatabase(workers.databasePath);
+      const interruptedDatabase = openQualifiedDatabase(interrupted.databasePath);
       const checkpointlessDatabase = openQualifiedDatabase(checkpointless.databasePath);
       try {
-        const workersDispatch = dispatch(workersDatabase, scope("consumer-workers"));
+        const interruptedDispatch = dispatch(interruptedDatabase, scope("consumer-interrupted"));
         const checkpointlessDispatch = dispatch(
           checkpointlessDatabase,
           scope("consumer-checkpointless"),
         );
-        await expect(workersDispatch.listClaimable({ now: NOW, limit: 10 })).resolves.toEqual([]);
+        await expect(interruptedDispatch.listClaimable({ now: NOW, limit: 10 })).resolves.toEqual(
+          [],
+        );
         await expect(
-          workersDispatch.listReconciliationRequired({ now: NOW, limit: 10 }),
+          interruptedDispatch.listReconciliationRequired({ now: NOW, limit: 10 }),
         ).resolves.toEqual([
           expect.objectContaining({
-            runId: workers.runId,
+            runId: interrupted.runId,
             action: "reconcile",
-            checkpointPhase: "workers_running",
+            checkpointPhase: "runtime_running",
           }),
         ]);
         await expect(
@@ -1388,7 +1381,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           }),
         ]);
       } finally {
-        workersDatabase.close();
+        interruptedDatabase.close();
         checkpointlessDatabase.close();
       }
     });
@@ -1567,7 +1560,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: lease.revision,
             executionLeaseId: lease.executionLeaseId,
-            at: NOW,
           }),
         ).rejects.toBeInstanceOf(ApplicationPortError);
         expect(
@@ -1628,7 +1620,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
     });
 
     it("rejects stale revisions and revoked authority", async () => {
-      const resource = await fixture({ contextPhase: "workers_running" });
+      const resource = await fixture({ contextPhase: "runtime_running" });
       const db = openQualifiedDatabase(resource.databasePath);
       try {
         const recovery = dispatch(db, scope("recovery"));
@@ -1645,7 +1637,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         await expect(
           recovery.quarantine({ ...input, expectedLeaseRevision: 1 }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
-        db.prepare("UPDATE authority_leases SET expires_at = ?").run(NOW);
+        db.prepare("UPDATE deployments SET fencing_token = fencing_token + 1").run();
         await expect(recovery.quarantine(input)).rejects.toMatchObject({
           code: "PORT_NOT_AUTHORITATIVE",
         });
@@ -1691,7 +1683,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: lease.revision,
             executionLeaseId: lease.executionLeaseId,
-            at: NOW,
           }),
         ).resolves.toBeDefined();
       } finally {

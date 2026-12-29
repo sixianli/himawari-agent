@@ -72,7 +72,7 @@ final class RecentPhotos: NSObject {
 
     func chooseMore() {
         guard let presenter = Self.topController() else { return }
-        PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: presenter) { _ in }
+        PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: presenter) { @Sendable _ in }
     }
 
     static func id(of asset: PHAsset) -> String {

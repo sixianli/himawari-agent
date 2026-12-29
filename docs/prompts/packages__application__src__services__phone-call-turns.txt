@@ -1,0 +1,8 @@
+调用点：packages/application/src/services/phone-call-turns.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== phone.not-heard ==
+用途：店家出了声、但一个字都没听写出来时，放在店家的话的位置，免得当成没人说话
+位置：appended-message　输出：free-text
+----
+（聞き取れない）

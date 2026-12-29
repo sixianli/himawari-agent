@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process";
 import { SUITE_STATE_BRANCH as STATE_BRANCH } from "../check-incident-runs.mjs";
 
 export { STATE_BRANCH };
-const STATE_REF = "refs/main-iphone/state";
 const ROUNDS_KEPT = 200;
 const RUNS_KEPT = 5000;
 const DAY_MS = 24 * 3600 * 1000;
@@ -20,6 +19,8 @@ export function emptyState() {
     reverts: [],
     settledRuns: [],
     current: null,
+    audits: [],
+    audit: null,
   };
 }
 
@@ -31,7 +32,7 @@ export function checkedState(value) {
     typeof value.seconds !== "object"
   )
     throw new Error("MAIN_IPHONE_STATE_INVALID");
-  return value;
+  return { audits: [], audit: null, ...value };
 }
 
 export function trimmedState(state, now) {
@@ -55,7 +56,11 @@ export function createStateStore({
   cwd = process.cwd(),
   remote = "origin",
   branch = process.env.MAIN_IPHONE_STATE_BRANCH || STATE_BRANCH,
+  empty = emptyState,
+  check = checkedState,
+  message = "main iPhone suite state",
 } = {}) {
+  const reference = `refs/program-state/${branch}`;
   const git = (args, { allowFail = false, input } = {}) => {
     const result = spawnSync("git", args, {
       cwd,
@@ -79,31 +84,25 @@ export function createStateStore({
   const store = {
     load() {
       const fetched = git(
-        ["fetch", "--quiet", "--no-tags", remote, `+refs/heads/${branch}:${STATE_REF}`],
+        ["fetch", "--quiet", "--no-tags", remote, `+refs/heads/${branch}:${reference}`],
         { allowFail: true },
       );
       if (fetched.status !== 0) {
         if (!/couldn't find remote ref/u.test(fetched.stderr))
           throw new Error(`MAIN_IPHONE_STATE_FETCH ${fetched.stderr.trim().slice(0, 300)}`);
-        return { state: emptyState(), parent: null };
+        return { state: empty(), parent: null };
       }
       return {
-        state: checkedState(JSON.parse(git(["show", `${STATE_REF}:state.json`]))),
-        parent: git(["rev-parse", STATE_REF]),
+        state: check(JSON.parse(git(["show", `${reference}:state.json`]))),
+        parent: git(["rev-parse", reference]),
       };
     },
     save(state, parent) {
       const blob = git(["hash-object", "-w", "--stdin"], {
-        input: `${JSON.stringify(checkedState(state), null, 2)}\n`,
+        input: `${JSON.stringify(check(state), null, 2)}\n`,
       });
       const tree = git(["mktree"], { input: `100644 blob ${blob}\tstate.json\n` });
-      const commit = git([
-        "commit-tree",
-        tree,
-        ...(parent ? ["-p", parent] : []),
-        "-m",
-        "main iPhone suite state",
-      ]);
+      const commit = git(["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", message]);
       git(["push", "--quiet", remote, `${commit}:refs/heads/${branch}`]);
       return commit;
     },

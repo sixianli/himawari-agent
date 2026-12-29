@@ -88,6 +88,12 @@ async function computer() {
     }
   };
   const files = {
+    trials: {
+      inspect: async () => ({ changes: [], truncated: false }),
+      read: async () => null,
+      put: async () => undefined,
+      drop: async () => undefined,
+    },
     settle: (input) =>
       settleDraft({
         lower,
@@ -181,7 +187,6 @@ async function setup(outsideEvent: boolean) {
     state: repository,
     authority: () => SERVICE_AUTHORITY.lease,
     source,
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     ledger: repository.actionLedger(),
     clock,
@@ -314,6 +319,7 @@ async function setup(outsideEvent: boolean) {
       contentSearch: { payloads: () => repository.payloadStore(OWNER_ID, AGENT_ID), protector },
       configuration: scope,
       store: artifacts,
+      labels: repository.fileLabels(),
       threadTitle: async () => null,
       clock: { now: () => at },
     });

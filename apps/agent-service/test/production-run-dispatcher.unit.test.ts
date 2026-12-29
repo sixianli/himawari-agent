@@ -15,22 +15,22 @@ import {
   PORT_ERROR_CODES,
   RunHandoverPausedError,
 } from "@himawari-agent/application";
-import { createBeefRestaurantFixture, createV02Fixture } from "@himawari-agent/testing";
-import { describe, expect, it } from "vitest";
+import { createV02Fixture, RUN_IDENTITIES } from "@himawari-agent/testing";
+import { describe, expect, it, vi } from "vitest";
 import { FailureIsolation, type FailureSource } from "../src/production-failure-isolation.js";
 import {
   ProductionRunDispatcher,
   type ProductionRunInputFactory,
   ProductionRunUnknownResultError,
 } from "../src/production-run-dispatcher.js";
+import { fixedRunRoom } from "./fixed-run-room.js";
 
-const FIXTURE = createBeefRestaurantFixture();
 const IDENTITY = createApplicationServiceIdentityFactory();
-const OWNER_ID = FIXTURE.owner.id;
-const AGENT_ID = FIXTURE.agent.id;
-const RUN_ID = FIXTURE.runs.recommendation.id;
-const SESSION_ID = FIXTURE.session.id;
-const TRIGGER_ID = FIXTURE.runs.recommendation.triggerId;
+const OWNER_ID = RUN_IDENTITIES.ownerId;
+const AGENT_ID = RUN_IDENTITIES.agentId;
+const RUN_ID = RUN_IDENTITIES.runId;
+const SESSION_ID = RUN_IDENTITIES.sessionId;
+const TRIGGER_ID = RUN_IDENTITIES.triggerId;
 const DEPLOYMENT_ID = createV02Fixture().scope.authority.deploymentId;
 const AUTHORITY_LEASE_ID = IDENTITY.createAuthorityLease({
   ownerId: OWNER_ID,
@@ -52,7 +52,7 @@ function candidate(action: RunDispatchCandidate["action"] = "start"): RunDispatc
     runId: RUN_ID,
     sessionId: SESSION_ID,
     triggerId: TRIGGER_ID,
-    threadId: FIXTURE.thread.id,
+    threadId: RUN_IDENTITIES.threadId,
     runRevision: 1,
     runStatus: "accepted",
     checkpointPhase: null,
@@ -96,6 +96,8 @@ class DispatchFixture implements RunDispatchPort {
       this.resolveRenewAttempt = resolve;
     });
   }
+
+  async noteWaitingFor() {}
 
   async listSetAside() {
     return [];
@@ -190,9 +192,6 @@ function inputFor(
     executionLease: claimFromRunExecutionLease(currentLease),
     context: {} as ExecuteCoordinatedRunInput["context"],
     runtime: {} as ExecuteCoordinatedRunInput["runtime"],
-    workers: [],
-    delegableCapabilityHandleRefs: [],
-    delegableContextRefs: [],
     commands: {} as ExecuteCoordinatedRunInput["commands"],
   };
 }
@@ -229,14 +228,12 @@ function result(status: RunStatus): CoordinatedRunResult {
     checkpoint: {
       phase: status === "completed" ? "completed" : "reconciling_external_result",
       contextRef: null,
-      workerResults: {},
       runtimeEventCount: 0,
       lastTraceEventId: null,
       terminalStatus: status === "completed" ? "completed" : null,
       output: null,
       diagnosticCode: null,
     },
-    workerResultRefs: [],
     resumed: false,
   };
 }
@@ -253,7 +250,6 @@ function dispatcher(
     readonly executionLeaseDurationMs?: number;
     readonly executionLeaseRenewalIntervalMs?: number;
     readonly input?: ProductionRunInputFactory;
-    readonly prepareToolResultRecovery?: (candidate: RunDispatchCandidate) => Promise<undefined>;
     readonly background?: {
       adopt(lease: RunExecutionLease): void;
       recover(): Promise<number>;
@@ -286,12 +282,10 @@ function dispatcher(
     ...(options.executionLeaseRenewalIntervalMs === undefined
       ? {}
       : { executionLeaseRenewalIntervalMs: options.executionLeaseRenewalIntervalMs }),
-    maximumRunsPerPump: 4,
+    room: fixedRunRoom(4),
+    recoveryPageSize: 4,
     instanceId: "production-dispatch-test",
     nextExecutionLeaseId: () => EXECUTION_LEASE_ID,
-    ...(options.prepareToolResultRecovery
-      ? { prepareToolResultRecovery: options.prepareToolResultRecovery }
-      : {}),
     ...(options.background ? { background: options.background } : {}),
     ...(options.isolation
       ? {
@@ -517,9 +511,9 @@ describe("ProductionRunDispatcher", () => {
     expect(dispatch.renewals[0]?.expiresAt).toBe("2026-09-05T00:00:00.100Z");
   });
 
-  it("interrupts the claimed attempt once when renewal fails and reconciles as unknown", async () => {
+  it("interrupts the claimed attempt once when its lease was taken and reconciles as unknown", async () => {
     const dispatch = new DispatchFixture([candidate()]);
-    dispatch.renewError = new Error("LEASE_RENEWAL_FAILED");
+    dispatch.renewError = new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "LEASE_TAKEN");
     const interruptions: string[] = [];
     const reconciled: string[] = [];
     let executions = 0;
@@ -558,9 +552,51 @@ describe("ProductionRunDispatcher", () => {
     expect(reconciled).toEqual(["EXECUTION_LEASE_RENEWAL_FAILED"]);
   });
 
-  it("does not start the coordinator after renewal fails while input is waiting", async () => {
+  it.each([
+    ["the connection to the database broke", new Error("SQLITE_IOERR")],
+    [
+      "another process held the database",
+      new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "busy", { sqliteCode: "SQLITE_BUSY" }),
+    ],
+  ])("keeps the job and renews again when %s", async (_reason, error) => {
     const dispatch = new DispatchFixture([candidate()]);
-    dispatch.renewError = new Error("LEASE_RENEWAL_FAILED");
+    dispatch.renewError = error;
+    const interruptions: string[] = [];
+    let releaseExecution!: () => void;
+    const executionReleased = new Promise<void>((resolve) => {
+      releaseExecution = resolve;
+    });
+    const service = dispatcher(
+      dispatch,
+      {
+        execute: async () => {
+          await executionReleased;
+          return result("completed");
+        },
+        interruptExecution: async ({ reasonCode }) => {
+          interruptions.push(reasonCode);
+          return undefined;
+        },
+      },
+      async () => {
+        throw new Error("a job that still holds its lease must not be reconciled");
+      },
+      { executionLeaseDurationMs: 100, executionLeaseRenewalIntervalMs: 5 },
+    );
+
+    const operation = service.pump();
+    await dispatch.renewAttempted;
+    dispatch.renewError = undefined;
+    await vi.waitFor(() => expect(dispatch.renewals.length).toBeGreaterThan(1));
+    releaseExecution();
+
+    await expect(operation).resolves.toMatchObject({ claimed: 1, settled: 1, unknown: 0 });
+    expect(interruptions).toEqual([]);
+  });
+
+  it("does not start the coordinator after its lease was taken while input is waiting", async () => {
+    const dispatch = new DispatchFixture([candidate()]);
+    dispatch.renewError = new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "LEASE_TAKEN");
     const interruptions: string[] = [];
     let executions = 0;
     let inputStarted!: () => void;
@@ -627,28 +663,6 @@ describe("[R2-P2] per-record failure isolation", () => {
     );
     await expect(service.pump()).resolves.toMatchObject({ claimed: 1, unknown: 1 });
     expect(quarantined).toEqual(["RUN_EXECUTION_FAILED_WITHOUT_RESULT"]);
-  });
-
-  it("[R2-P2] records a tool-result recovery failure without surfacing it as a service failure", async () => {
-    const dispatch = new DispatchFixture([candidate("resume_tool_result")]);
-    const quarantined: string[] = [];
-    const service = dispatcher(
-      dispatch,
-      {
-        execute: async () => result("completed"),
-      },
-      async ({ reasonCode }) => {
-        quarantined.push(reasonCode);
-      },
-      {
-        isolation: isolation(),
-        prepareToolResultRecovery: async () => {
-          throw new Error("SANDBOX_CONTROL_BINDING_UNAVAILABLE");
-        },
-      },
-    );
-    await expect(service.pump()).resolves.toMatchObject({ claimed: 0 });
-    expect(quarantined).toEqual(["TOOL_RESULT_RECOVERY_FAILED"]);
   });
 
   it.each([

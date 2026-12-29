@@ -73,11 +73,34 @@ running_commit() {
   git -C "$repo" rev-parse --verify --quiet "$short^{commit}"
 }
 
+free_room() {
+  local free
+  free="$(remote "/usr/bin/df --output=avail -B1 / | /usr/bin/tail -n 1 | /usr/bin/tr -d ' '")" || return 1
+  [[ "$free" =~ ^[0-9]+$ ]] || return 1
+  echo "$free"
+}
+
+report_room() {
+  local free wanted
+  wanted="$(/usr/bin/python3 -I -c 'import json, sys; disk = json.load(open(sys.argv[1]))["computer"]["projects"]["disk"]; print(disk["startBytes"] + disk["reserveBytes"])' "$repo/scripts/operations/computers/settings.json")" || return 0
+  free="$(free_room)" || return 0
+  if ((free < wanted)); then
+    echo "CI_DEPLOY_ROOM_LOW free=$free wanted=$wanted: a project computer cannot start below this" >&2
+  else
+    echo "CI_DEPLOY_ROOM_ENOUGH free=$free wanted=$wanted"
+  fi
+}
+
 ensure_computers() {
-  local running_release
+  local running_release installed status
   running_release="$(remote "grep -o -m1 -E '$release_pattern' '$unit_path'")" || refuse COMPUTERS_RELEASE_UNREADABLE "cannot read the running release from $unit_path on $host" 7
   echo "CI_DEPLOY_COMPUTERS $running_release"
-  remote "bash '$repo/scripts/operations/computers/install-computers.sh' ensure --release '$running_release'" || refuse COMPUTERS_FAILED "the service is up, but each user's computer service did not install or start; see journalctl -u himawari-computers on $host" 7
+  installed="$(remote "bash '$repo/scripts/operations/computers/install-computers.sh' ensure --release '$running_release'")"
+  status=$?
+  echo "$installed"
+  browser_unchanged=0
+  [[ "$installed" != *COMPUTERS_BROWSER_UNCHANGED* ]] || browser_unchanged=1
+  [[ "$status" == 0 ]] || refuse COMPUTERS_FAILED "the service is up, but each user's computer service did not install or start; see journalctl -u himawari-computers on $host" 7
 }
 
 walk_browser() {
@@ -94,6 +117,13 @@ check_browser() {
     return 0
   fi
   [[ "$walked" == 3 ]] || refuse BROWSER_NOT_CHECKED "the release runs, but the browser walk itself stopped with $walked; see the OPS_REFUSED line above" 10
+  if [[ "$browser_unchanged" == 1 ]]; then
+    echo "CI_DEPLOY_BROWSER_UNCHANGED: this release runs the same browser as the one before it, so there is nothing to go back to; the same sites are walked once more" >&2
+    walk_browser --same-questions
+    again=$?
+    [[ "$again" == 0 || "$again" == 1 ]] && return 0
+    refuse BROWSER_BROKEN "the release runs with the same browser as before, but that browser did worse twice on sites it used to open" 10
+  fi
   if ! remote "bash '$repo/scripts/operations/computers/install-computers.sh' go-back --release '$1'"; then
     refuse BROWSER_BROKEN "the release runs, but the browser got worse and there was no earlier browser to go back to" 10
   fi
@@ -170,6 +200,7 @@ remote "/usr/bin/python3 -I - ${previous_packet:+'$previous_packet'}" < "$here/l
 
 writeback_background="${HIMAWARI_DEPLOY_DIRTY_BACKGROUND_BYTES:-4194304}"
 writeback_ceiling="${HIMAWARI_DEPLOY_DIRTY_BYTES:-16777216}"
+room_to_deploy="${HIMAWARI_DEPLOY_ROOM_BYTES:-12884901888}"
 backup_wait_seconds="${HIMAWARI_DEPLOY_BACKUP_WAIT_SECONDS:-2700}"
 
 echo "CI_DEPLOY_STALE_BACKUP"
@@ -215,11 +246,18 @@ echo "CI_DEPLOY_NODE_OWNERSHIP"
 remote "chown -R root:root /opt/himawari/node && chmod -R go-w /opt/himawari/node" || refuse NODE_OWNERSHIP_FAILED "cannot make /opt/himawari/node root-owned on $host" 3
 
 echo "CI_DEPLOY_HOST_SYSTEM"
-/usr/bin/python3 -I "$here/host-system.py" | remote "/usr/bin/python3 -I -" || refuse HOST_SYSTEM_FAILED "could not install the document tools or pin the next boot to the running kernel on $host; see the HOST_SYSTEM_FAILED line above" 3
+/usr/bin/python3 -I "$here/host-system.py" | remote "/usr/bin/python3 -I -" || refuse HOST_SYSTEM_FAILED "could not pin the next boot to the running kernel on $host; see the HOST_SYSTEM_FAILED line above" 3
 
 if [[ -n "$previous_packet" && -f "$previous_packet/inputs/bindings.json" && -f "$previous_packet/freeze-manifest.json" ]]; then
   echo "CI_DEPLOY_PREVIOUS_CLEANUP $previous_packet"
   /usr/bin/python3 -I "$here/release-cleanup.py" "$previous_packet" apply || echo "CI_DEPLOY_PREVIOUS_CLEANUP_INCOMPLETE: leftovers of the last attempt may still block this one; see the CLEANUP_ lines above" >&2
+fi
+
+/usr/bin/python3 -I "$here/../disk-hygiene/prune-rebuildable.py" --apply --min-age-hours 1 "$(dirname "$output_root")" || echo "CI_DEPLOY_PRUNE_FAILED: materials of earlier attempts may still take room" >&2
+free_bytes="$(free_room)" || refuse ROOM_UNREADABLE "cannot read how much room is left on $host" 3
+echo "CI_DEPLOY_ROOM free=$free_bytes stopsBelow=$room_to_deploy"
+if ((free_bytes < room_to_deploy)) && [[ "${HIMAWARI_DEPLOY_FORCE:-0}" != 1 ]]; then
+  refuse ROOM_TOO_SMALL "$host has $((free_bytes / 1024 ** 2)) MiB left and a deploy only starts with $((room_to_deploy / 1024 ** 2)) MiB, so nothing was deployed and automatic deploys pause; see what takes the room with the disk-use action of production-ops, and deploy once by hand with force=1 when the fix itself has to be deployed" 11
 fi
 
 echo "CI_DEPLOY_PREPARE $commit"
@@ -284,6 +322,7 @@ for attempt in $(seq 1 24); do
     handoff_noticed=0
     handoff_finish || handoff_noticed=1
     ensure_computers
+    report_room
     check_browser "$(remote "grep -o -m1 -E '$release_pattern' '$unit_path'")"
     [[ "$handoff_noticed" -eq 0 ]] || refuse HANDOFF_GAP_OVER "the new release runs, but the app would have noticed the switch; see the HANDOFF_GAP line above" 9
     exit 0

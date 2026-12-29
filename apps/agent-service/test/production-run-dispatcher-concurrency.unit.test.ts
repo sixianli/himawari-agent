@@ -10,16 +10,17 @@ import {
   claimFromRunExecutionLease,
   createApplicationServiceIdentityFactory,
 } from "@himawari-agent/application";
-import { createBeefRestaurantFixture, createV02Fixture } from "@himawari-agent/testing";
+import { createV02Fixture, RUN_IDENTITIES } from "@himawari-agent/testing";
 import { describe, expect, it } from "vitest";
+import type { RunRoom } from "../src/production-background-room.js";
 import { ProductionRunDispatcher } from "../src/production-run-dispatcher.js";
+import { fixedRunRoom } from "./fixed-run-room.js";
 
-const FIXTURE = createBeefRestaurantFixture();
 const IDENTITY = createApplicationServiceIdentityFactory();
 const DEPLOYMENT_ID = createV02Fixture().scope.authority.deploymentId;
 const AUTHORITY_LEASE_ID = IDENTITY.createAuthorityLease({
-  ownerId: FIXTURE.owner.id,
-  agentId: FIXTURE.agent.id,
+  ownerId: RUN_IDENTITIES.ownerId,
+  agentId: RUN_IDENTITIES.agentId,
   leaseId: "authority-dispatch-concurrency",
   holderId: "holder-dispatch-concurrency",
 }).id;
@@ -27,12 +28,12 @@ const NOW = "2026-09-05T00:00:00.000Z";
 
 function candidateFor(name: string, runRevision = 1): RunDispatchCandidate {
   return Object.freeze({
-    ownerId: FIXTURE.owner.id,
-    agentId: FIXTURE.agent.id,
+    ownerId: RUN_IDENTITIES.ownerId,
+    agentId: RUN_IDENTITIES.agentId,
     runId: `run:${name}` as RunDispatchCandidate["runId"],
-    sessionId: FIXTURE.session.id,
-    triggerId: FIXTURE.runs.recommendation.triggerId,
-    threadId: FIXTURE.thread.id,
+    sessionId: RUN_IDENTITIES.sessionId,
+    triggerId: RUN_IDENTITIES.triggerId,
+    threadId: RUN_IDENTITIES.threadId,
     runRevision,
     runStatus: "accepted",
     checkpointPhase: null,
@@ -47,7 +48,11 @@ class QueueDispatch implements RunDispatchPort {
   readonly released: string[] = [];
   readonly ownRoom = new Set<string>();
   readonly setAside = new Set<string>();
-  listedLimits: number[] = [];
+  readonly waitingFor = new Map<string, string>();
+
+  async noteWaitingFor(input: Parameters<RunDispatchPort["noteWaitingFor"]>[0]) {
+    for (const runId of input.runIds) this.waitingFor.set(runId, input.waitedForRunId);
+  }
 
   async listSetAside(input: { readonly runIds: readonly RunDispatchCandidate["runId"][] }) {
     return input.runIds.filter((runId) => this.setAside.has(runId));
@@ -57,7 +62,6 @@ class QueueDispatch implements RunDispatchPort {
     readonly limit: number;
     readonly needsRoom?: boolean;
   }): Promise<readonly RunDispatchCandidate[]> {
-    if (input.needsRoom) this.listedLimits.push(input.limit);
     return this.waiting
       .filter(({ runId }) => this.ownRoom.has(runId) !== input.needsRoom)
       .slice(0, input.limit);
@@ -77,8 +81,8 @@ class QueueDispatch implements RunDispatchPort {
     if (index < 0) throw new Error("UNEXPECTED_CLAIM");
     this.waiting.splice(index, 1);
     const lease = Object.freeze({
-      ownerId: FIXTURE.owner.id,
-      agentId: FIXTURE.agent.id,
+      ownerId: RUN_IDENTITIES.ownerId,
+      agentId: RUN_IDENTITIES.agentId,
       runId: input.runId,
       authorityLeaseId: AUTHORITY_LEASE_ID,
       deploymentId: DEPLOYMENT_ID,
@@ -125,24 +129,22 @@ function completed(runId: RunDispatchCandidate["runId"]): CoordinatedRunResult {
       revision: 2,
       run: {
         id: runId,
-        ownerId: FIXTURE.owner.id,
-        agentId: FIXTURE.agent.id,
-        sessionId: FIXTURE.session.id,
-        triggerId: FIXTURE.runs.recommendation.triggerId,
+        ownerId: RUN_IDENTITIES.ownerId,
+        agentId: RUN_IDENTITIES.agentId,
+        sessionId: RUN_IDENTITIES.sessionId,
+        triggerId: RUN_IDENTITIES.triggerId,
         status: "completed",
       },
     },
     checkpoint: {
       phase: "completed",
       contextRef: null,
-      workerResults: {},
       runtimeEventCount: 0,
       lastTraceEventId: null,
       terminalStatus: "completed",
       output: null,
       diagnosticCode: null,
     },
-    workerResultRefs: [],
     resumed: false,
   };
 }
@@ -158,7 +160,7 @@ function gate() {
 function build(
   dispatch: QueueDispatch,
   execute: (input: ExecuteCoordinatedRunInput) => Promise<CoordinatedRunResult>,
-  concurrency: number,
+  room: number | RunRoom,
   onCapacityFreed?: () => void,
 ) {
   return new ProductionRunDispatcher({
@@ -179,15 +181,14 @@ function build(
       executionLease: claimFromRunExecutionLease(lease),
       context: {} as ExecuteCoordinatedRunInput["context"],
       runtime: {} as ExecuteCoordinatedRunInput["runtime"],
-      workers: [],
-      delegableCapabilityHandleRefs: [],
       delegableContextRefs: [],
       commands: {} as ExecuteCoordinatedRunInput["commands"],
     }),
     reconcile: async () => undefined,
     clock: { now: () => NOW },
     executionLeaseDurationMs: 60_000,
-    maximumRunsPerPump: concurrency,
+    room: typeof room === "number" ? fixedRunRoom(room) : room,
+    recoveryPageSize: 4,
     instanceId: "dispatch-concurrency-test",
     ...(onCapacityFreed ? { onCapacityFreed } : {}),
   });
@@ -253,7 +254,7 @@ describe("ProductionRunDispatcher concurrency", () => {
     await service.fill();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(started).toEqual(["run:a", "run:b"]);
-    expect(dispatch.listedLimits).toEqual([2]);
+    expect([...dispatch.waitingFor]).toEqual([["run:c", "run:a"]]);
 
     gates.get("run:b")?.open();
     await new Promise((resolve) => setTimeout(resolve, 40));
@@ -341,6 +342,69 @@ describe("ProductionRunDispatcher concurrency", () => {
     expect(started).toEqual(["run:old", "run:next"]);
 
     oldGate.open();
+    await service.drain(1000);
+  });
+
+  it("[ADR-0369] starts the owner's question before it works out how much room the rest has", async () => {
+    const dispatch = new QueueDispatch();
+    dispatch.waiting.push(candidateFor("job-1"), candidateFor("job-2"), candidateFor("question"));
+    dispatch.ownRoom.add("run:question");
+    const done = gate();
+    const events: string[] = [];
+    const service = build(
+      dispatch,
+      async (input) => {
+        await done.opened;
+        return completed(input.runId);
+      },
+      {
+        entered: ({ runId }) => events.push(`${runId} entered`),
+        left: ({ runId }) => events.push(`${runId} left`),
+        more: ({ background, waiting }) => {
+          events.push(`background ${background}, waiting ${waiting}`);
+          return 1;
+        },
+        shortage: () => null,
+      },
+    );
+
+    await expect(service.fill()).resolves.toMatchObject({ claimed: 2 });
+    expect(events).toEqual([
+      "run:question entered",
+      "background 0, waiting 2",
+      "run:job-1 entered",
+    ]);
+    done.open();
+    await service.drain(1000);
+    expect(events.slice(3).sort()).toEqual(["run:job-1 left", "run:question left"]);
+  });
+
+  it("[ADR-0369] REVERSE: says nothing is waited for until it knows there is no room", async () => {
+    const dispatch = new QueueDispatch();
+    dispatch.waiting.push(candidateFor("job-1"), candidateFor("job-2"));
+    const done = gate();
+    let short = false;
+    const service = build(
+      dispatch,
+      async (input) => {
+        await done.opened;
+        return completed(input.runId);
+      },
+      {
+        entered: () => undefined,
+        left: () => undefined,
+        more: ({ background }) => 1 - background,
+        shortage: () => (short ? "memory" : null),
+      },
+    );
+
+    await service.fill();
+    await service.fill();
+    expect(dispatch.waitingFor.size).toBe(0);
+    short = true;
+    await service.fill();
+    expect([...dispatch.waitingFor]).toEqual([["run:job-2", "run:job-1"]]);
+    done.open();
     await service.drain(1000);
   });
 

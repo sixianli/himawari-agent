@@ -66,7 +66,7 @@ struct FileViewerPage: View {
             .controlSize(.large)
         case .failed:
             ContentUnavailableView {
-                Label(FileViewerText.text("failed"), systemImage: "exclamationmark.triangle")
+                Label(wholeTitle: FileViewerText.text("failed"), systemImage: "exclamationmark.triangle")
             } description: {
                 Text(FileViewerText.text("failedDetail"))
                     .foregroundStyle(Color.hmMuted)
@@ -75,17 +75,9 @@ struct FileViewerPage: View {
                     .prominentButton(.bordered)
             }
         case .deleted:
-            ContentUnavailableView(
-                FileViewerText.text("deleted"),
-                systemImage: "trash",
-                description: Text(FileViewerText.text("deletedDetail")).foregroundStyle(Color.hmMuted)
-            )
+            UnavailableState(FileViewerText.text("deleted"), systemImage: "trash", detail: FileViewerText.text("deletedDetail"))
         case .empty:
-            ContentUnavailableView(
-                FileViewerText.text("empty"),
-                systemImage: "doc",
-                description: Text(FileViewerText.text("emptyDetail")).foregroundStyle(Color.hmMuted)
-            )
+            UnavailableState(FileViewerText.text("empty"), systemImage: "doc", detail: FileViewerText.text("emptyDetail"))
         case let .ready(url):
             FileViewerContent(
                 item: item,
@@ -155,6 +147,10 @@ struct FileViewerContent: View {
             FileTextBody(url: url, opener: opener) { result in
                 SourceTextView(text: result.text, id: item.id, find: find)
             }
+        case .json:
+            FileTextBody(url: url, opener: opener) { result in
+                FileJSONPage(result: result, id: item.id, showsSource: showsSource, find: find)
+            }
         case .csv:
             FileTextBody(url: url, opener: opener) { result in
                 CSVTableView(rows: CSVRows.parse(result.text))
@@ -186,6 +182,44 @@ struct FileViewerContent: View {
     }
 }
 
+private struct FileJSONPage: View {
+    private struct Layout {
+        let source: String
+        let isJSON: Bool
+    }
+
+    let result: FileTextPreview.Result
+    let id: String
+    let showsSource: Bool
+    let find: FileFindHandle
+    @State private var layout: Layout?
+
+    var body: some View {
+        if let layout {
+            if layout.isJSON, !showsSource {
+                GroupedPage {
+                    ContentSections(nil, text: whole, alwaysOffersRaw: true)
+                }
+            } else {
+                SourceTextView(text: layout.source, id: id, find: find)
+            }
+        } else {
+            ProgressView()
+                .controlSize(.large)
+                .task { await lay() }
+        }
+    }
+
+    private var whole: String { result.truncated ? result.text + JSONNode.cutMark : result.text }
+
+    private func lay() async {
+        let text = result.text, whole = whole
+        layout = await Task.detached(priority: .userInitiated) {
+            Layout(source: JSONNode.laidOut(text) ?? text, isJSON: JSONNode.document(whole) != nil)
+        }.value
+    }
+}
+
 struct FileTextBody<Content: View>: View {
     let url: URL
     let opener: OpenInHandle
@@ -199,14 +233,10 @@ struct FileTextBody<Content: View>: View {
             case nil:
                 ProgressView().controlSize(.large)
             case .empty:
-                ContentUnavailableView(
-                    FileViewerText.text("empty"),
-                    systemImage: "doc",
-                    description: Text(FileViewerText.text("emptyDetail")).foregroundStyle(Color.hmMuted)
-                )
+                UnavailableState(FileViewerText.text("empty"), systemImage: "doc", detail: FileViewerText.text("emptyDetail"))
             case .unreadable:
                 ContentUnavailableView {
-                    Label(FileViewerText.text("unreadable"), systemImage: "doc.questionmark")
+                    Label(wholeTitle: FileViewerText.text("unreadable"), systemImage: "doc.questionmark")
                 } description: {
                     Text(FileViewerText.text("unreadableDetail"))
                         .foregroundStyle(Color.hmMuted)
@@ -352,7 +382,7 @@ struct FileImagePage: View {
                 ZoomableImageView(image: image, onTap: toggleChrome)
                     .ignoresSafeArea()
             } else if failed {
-                ContentUnavailableView(FileViewerText.text("failed"), systemImage: "photo")
+                UnavailableState(FileViewerText.text("failed"), systemImage: "photo")
                     .environment(\.colorScheme, .dark)
             } else {
                 ProgressView().controlSize(.large).tint(.white)
@@ -491,7 +521,7 @@ struct FilePDFPage: View {
                         .allowsHitTesting(false)
                 }
             } else if checked {
-                ContentUnavailableView(FileViewerText.text("failed"), systemImage: "doc.questionmark")
+                UnavailableState(FileViewerText.text("failed"), systemImage: "doc.questionmark")
             } else {
                 ProgressView().controlSize(.large)
             }
@@ -605,7 +635,7 @@ struct FileSystemPage: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label(item.name, systemImage: "doc")
+            Label(wholeTitle: item.name, systemImage: "doc")
         } description: {
             Text(FileViewerText.text("systemTitle"))
                 .foregroundStyle(Color.hmMuted)

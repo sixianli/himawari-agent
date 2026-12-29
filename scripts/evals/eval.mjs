@@ -1,12 +1,22 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
+  askedInputsSha256,
+  CARRIED_SCHEMA,
   changedPromptIds,
+  examInputsSha256,
   gateFailures,
   PROMPT_MANIFEST_PATH,
   questionsSha256,
@@ -22,12 +32,22 @@ import {
 const scriptRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const root = path.resolve(process.env.EVAL_REPOSITORY_ROOT ?? scriptRoot);
 const VALUE_OPTIONS = new Set(["suite", "base", "max-usd", "record-to", "questions-file"]);
-const FLAG_OPTIONS = new Set(["list", "changed", "weekly", "allow-cost", "record", "dry-run"]);
+const FLAG_OPTIONS = new Set([
+  "list",
+  "changed",
+  "weekly",
+  "allow-cost",
+  "record",
+  "dry-run",
+  "inputs",
+  "carry",
+  "exam",
+]);
 
 function usage(message) {
   console.error(`EVAL_USAGE ${message}`);
   console.error(
-    "用法：npm run eval -- --list | --suite <名字> | --changed [--base <分支>] | --weekly，另可加 --allow-cost、--max-usd <美元>、--record、--record-to <文件>、--dry-run；--suite 跑不进仓库的私有题时加 --questions-file <题文件> --record-to <文件>",
+    "用法：npm run eval -- --list | --suite <名字> | --changed [--base <分支>] | --weekly，另可加 --allow-cost、--max-usd <美元>、--record、--record-to <文件>、--dry-run；考模型用 --suite <名字> --exam --max-usd <美元>；--suite 跑不进仓库的私有题时加 --questions-file <题文件> --record-to <文件>",
   );
   process.exit(2);
 }
@@ -52,10 +72,18 @@ function parse(argv) {
   const modes = ["list", "suite", "changed", "weekly"].filter((mode) => options.has(mode));
   if (modes.length !== 1) usage("--list、--suite、--changed、--weekly 正好选一个");
   if (options.has("record") && options.has("record-to")) usage("--record 和 --record-to 只选一个");
+  if (options.has("exam")) {
+    if (!options.has("suite")) usage("--exam 一次考一套题，和 --suite 一起用");
+    if (!options.has("max-usd")) usage("--exam 要用 --max-usd 写明这一次最多花多少美元");
+    if (options.has("questions-file")) usage("--exam 只考仓库里的题");
+  }
   if (options.has("questions-file")) {
     if (!options.has("suite")) usage("--questions-file 只能和 --suite 一起用");
     if (options.has("record")) usage("私有题的成绩不写进仓库，用 --record-to <文件>");
   }
+  if ((options.has("inputs") || options.has("carry")) && !options.has("suite"))
+    usage("--inputs 和 --carry 只能和 --suite 一起用");
+  if (options.has("carry") && !options.has("record-to")) usage("--carry 要写明 --record-to <文件>");
   return options;
 }
 
@@ -160,6 +188,49 @@ for (const promptId of unclaimedPrompts(suites, changedPrompts))
   console.log(
     `EVAL_PROMPT_UNCLAIMED ${promptId} 改了，但没有任何题集在 suite.json 的 prompts 里认领它`,
   );
+function asksOf({ id, manifest: { run } }) {
+  const directory = mkdtempSync(path.join(tmpdir(), "himawari-eval-asks-"));
+  const file = path.join(directory, "asks");
+  writeFileSync(file, "");
+  const { status } = spawnSync(run.command, {
+    cwd: root,
+    shell: true,
+    stdio: ["ignore", process.stderr.fd, process.stderr.fd],
+    env: {
+      ...process.env,
+      EVAL_ASKS_FILE: file,
+      EVAL_SUITE: id,
+      EVAL_RUNS: "1",
+      EVAL_CONFIRM_COST: String(run.budgetUsd),
+      EVAL_RESULT: "",
+    },
+  });
+  const asked = readFileSync(file, "utf8").split("\n").filter(Boolean);
+  rmSync(directory, { recursive: true, force: true });
+  if (status === 0 && asked.length > 0) return asked;
+  console.error(`EVAL_ASKS_NOT_NOTED ${id} 没能把要问的题目过一遍，算不出指纹`);
+  process.exit(2);
+}
+function inputsOf(entry) {
+  if (entry.manifest.run?.fingerprint !== "asks")
+    return examInputsSha256(root, entry.manifest, tracked());
+  return process.env.EVAL_INPUTS_SHA256 || askedInputsSha256(root, entry.manifest, asksOf(entry));
+}
+const tracked = () => (git("ls-files", "-z") ?? "").split("\0").filter(Boolean);
+if (options.has("inputs") || options.has("carry")) {
+  const [entry] = selected;
+  const inputsSha256 = inputsOf(entry);
+  if (options.has("inputs")) console.log(inputsSha256);
+  else
+    record(entry, {
+      schema: CARRIED_SCHEMA,
+      suite: entry.id,
+      commit: git("rev-parse", "HEAD")?.trim() || null,
+      recordedAt: new Date().toISOString(),
+      inputsSha256,
+    });
+  process.exit(0);
+}
 const allowCost = options.has("allow-cost");
 const runnable = [];
 for (const entry of selected) {
@@ -169,11 +240,13 @@ for (const entry of selected) {
     );
   else runnable.push(entry);
 }
-const planned = runnable.reduce((sum, entry) => sum + entry.manifest.run.budgetUsd, 0);
 const cap = Number(
   options.get("max-usd") ?? (options.has("weekly") ? budget.weeklyUsd : budget.perRunUsd),
 );
 if (!(cap >= 0)) usage("--max-usd 要跟一个不小于 0 的美元数");
+const exam = options.has("exam");
+const budgetOf = (entry) => (exam ? cap : entry.manifest.run.budgetUsd);
+const planned = runnable.reduce((sum, entry) => sum + budgetOf(entry), 0);
 if (planned > cap) {
   console.error(
     `EVAL_OVER_BUDGET 选中的题集预算合计 ${planned.toFixed(2)} 美元，超过这次的上限 ${cap} 美元；先问 Andy，或者用 --suite 分开跑`,
@@ -213,8 +286,9 @@ for (const entry of runnable) {
       EVAL_SUITE: entry.id,
       EVAL_OUT: `evals/${entry.id}`,
       EVAL_RUNS: String(run.trials),
-      EVAL_CONFIRM_COST: String(run.budgetUsd),
+      EVAL_CONFIRM_COST: String(budgetOf(entry)),
       EVAL_RESULT: resultFile,
+      ...(exam ? { EVAL_EXAM: "1" } : {}),
       ...(privateQuestions ? { EVAL_QUESTIONS_FILE: privateQuestions } : {}),
     },
   });
@@ -244,13 +318,15 @@ for (const entry of runnable) {
     questionsSha256: privateQuestions
       ? privateQuestionsSha256(privateQuestions)
       : questionsSha256(root, entry.manifest),
+    ...(privateQuestions ? {} : { inputsSha256: inputsOf(entry) }),
     command: run.command,
     trials: run.trials,
-    budgetUsd: run.budgetUsd,
+    budgetUsd: budgetOf(entry),
     exitCode,
     passed,
     score: outcome.result ? scoreOfResult(outcome.result) : null,
     questions: outcome.result ? outcome.result.questions : null,
+    ...(outcome.result?.exam ? { exam: outcome.result.exam } : {}),
     durationMs: Date.now() - started,
   };
   if (options.has("record") || options.has("record-to")) record(entry, round);

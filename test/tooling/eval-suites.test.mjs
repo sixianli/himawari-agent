@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   changedPromptIds,
@@ -11,6 +11,7 @@ import {
   questionEntries,
   questionSha256,
   readSuites,
+  resultProblems,
   selectSuites,
   unclaimedPrompts,
 } from "../../scripts/evals/suites.mjs";
@@ -196,6 +197,20 @@ describe("suite manifests", () => {
       }),
     );
     expect(codes(errors).sort()).toEqual(["EVAL_SUITE_QUESTIONS", "EVAL_SUITE_WATCH"]);
+  });
+
+  it("[I-261224-0ayh] REVERSE: rejects two question lists taken from one file", () => {
+    const file = "evals/recall/questions.json";
+    const questions = [
+      { file, list: "asked", id: "id" },
+      { file, list: "answered", id: "id" },
+    ];
+    const text = JSON.stringify({ asked: [{ id: "a" }], answered: [{ id: "b" }] });
+    const { errors } = readSuites(
+      fixture({ suites: { recall: suite({ questions }) }, files: { [file]: text } }),
+    );
+    expect(codes(errors)).toEqual(["EVAL_SUITE_QUESTIONS"]);
+    expect(errors[0]).toContain("写了两次");
   });
 
   it("requires a budget for model suites and none for free suites", () => {
@@ -626,6 +641,79 @@ describe("npm run eval", () => {
     expect(result.stderr).toContain("私有题的成绩不写进仓库");
   });
 
+  it("--exam 按写明的上限考一个模型，成绩里带考的是谁和每题的用时花费", () => {
+    const result = {
+      schema: "himawari-eval-result.v1",
+      questions: [{ id: "q1", sha256: "a".repeat(64), ok: true, ms: 120, usd: 0.002 }],
+      exam: { model: "small", thinkingLevel: "low", questionsInSet: 2, spentUsd: 0.3 },
+    };
+    const root = fixture({
+      suites: {
+        recall: suite({
+          cost: "model",
+          run: { command: "node run.mjs", trials: 3, budgetUsd: 0.05 },
+        }),
+      },
+      files: {
+        "run.mjs": [
+          'import { writeFileSync } from "node:fs";',
+          'if (process.env.EVAL_EXAM !== "1" || process.env.EVAL_CONFIRM_COST !== "0.4") process.exit(9);',
+          `writeFileSync(process.env.EVAL_RESULT, ${JSON.stringify(JSON.stringify(result))});`,
+        ].join("\n"),
+      },
+    });
+    const file = join(root, "exam.jsonl");
+    const sat = run(
+      root,
+      "--suite",
+      "recall",
+      "--exam",
+      "--allow-cost",
+      "--max-usd",
+      "0.4",
+      "--record-to",
+      file,
+    );
+    expect(sat.status, sat.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({
+      budgetUsd: 0.4,
+      questions: result.questions,
+      exam: result.exam,
+    });
+  });
+
+  it("REVERSE: --exam 不写上限、不指名题集都不开考；考试的题没写用时就不算成绩", () => {
+    const root = fixture({ files: { "run.mjs": "process.exit(0);\n" } });
+    expect(run(root, "--suite", "recall", "--exam").stderr).toContain("--max-usd");
+    expect(run(root, "--weekly", "--exam", "--max-usd", "1").stderr).toContain("--suite");
+    expect(
+      resultProblems({
+        schema: "himawari-eval-result.v1",
+        questions: [{ id: "q1", sha256: "a".repeat(64), ok: true }],
+        exam: { model: "small", thinkingLevel: "", questionsInSet: 0 },
+      }),
+    ).toEqual([
+      "exam.thinkingLevel 必须是非空字符串或 null",
+      "exam.questionsInSet 是整套题的题数，不能比考了的题少",
+      "exam.spentUsd 是这一次真实花的美元，不能小于 0",
+      "questions[0] 是考试的题，要写用时 ms 和花费 usd",
+    ]);
+  });
+
+  it("takes the kind of a question and rejects one it does not know", () => {
+    const root = reporting({
+      schema: "himawari-eval-result.v1",
+      questions: [
+        { id: "q1", sha256: HASH, ok: true, kind: "inferential" },
+        { id: "q2", sha256: HASH, ok: true, kind: "hard" },
+      ],
+    });
+    const result = run(root, "--suite", "recall");
+    expect(result.status).toBe(1);
+    expect(result.stderr).not.toContain("questions[0]");
+    expect(result.stderr).toContain("questions[1].kind 只能是 direct、inferential、unrelated");
+  });
+
   it("rejects a title or reason that is empty, too long, or a reason on a passed question", () => {
     const root = reporting({
       schema: "himawari-eval-result.v1",
@@ -708,6 +796,86 @@ describe("npm run eval", () => {
     expect(changed.stdout).toContain("EVAL_WOULD_RUN recall");
     expect(changed.stdout).toContain("EVAL_PROMPT_UNCLAIMED memory.capture");
     expect(changed.stdout).not.toContain("EVAL_PROMPT_UNCLAIMED chat.file-safety");
+  });
+
+  it("[ADR-0412-D6] the fingerprint of an exam moves with its code, prompt, production setting and questions, and with nothing else", () => {
+    const configuration = "scripts/delivery-mode/instances/andy-production.json";
+    const settings = (timeoutMs) =>
+      JSON.stringify({ configTargets: { judgments: { pick: { timeoutMs }, other: timeoutMs } } });
+    const root = fixture({
+      suites: {
+        recall: suite({ prompts: ["chat."], production: ["judgments.pick.timeoutMs"] }),
+      },
+      files: { ...PROMPT_MANIFEST_FILES, [configuration]: settings(1000), "README.md": "一" },
+    });
+    spawnSync("git", ["add", "-A"], { cwd: root });
+    const print = () => run(root, "--suite", "recall", "--inputs").stdout.trim();
+    const first = print();
+    expect(first).toMatch(/^[0-9a-f]{64}$/u);
+    writeFileSync(join(root, "README.md"), "二");
+    const manifestPath = join(root, "packages/prompt-catalog/prompt-manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    manifest["memory.capture"].sha256 = "e".repeat(64);
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    expect(print()).toBe(first);
+    manifest["chat.file-safety"].sha256 = "d".repeat(64);
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    const reworded = print();
+    writeFileSync(join(root, configuration), settings(2000));
+    const retimed = print();
+    writeFileSync(join(root, "src/memory/index.ts"), "export const changed = true;\n");
+    expect(new Set([first, reworded, retimed, print()]).size).toBe(4);
+    const rounds = join(root, "rounds.jsonl");
+    expect(run(root, "--suite", "recall", "--record-to", rounds).status).toBe(0);
+    expect(run(root, "--suite", "recall", "--carry", "--record-to", rounds).status).toBe(0);
+    const [taken, carried] = readFileSync(rounds, "utf8").trim().split("\n").map(JSON.parse);
+    expect(taken.inputsSha256).toBe(print());
+    expect(carried).toMatchObject({
+      schema: "himawari-eval-carried.v1",
+      suite: "recall",
+      inputsSha256: taken.inputsSha256,
+    });
+  });
+
+  it("[I-261229-2yxe] an exam that prints its asks is retaken only when what the model is asked moves, not when code around it does", () => {
+    const root = fixture({
+      suites: {
+        recall: suite({
+          cost: "model",
+          judge: "model",
+          judges: ["score.mjs"],
+          run: { command: "node ask.mjs", trials: 3, budgetUsd: 1, fingerprint: "asks" },
+        }),
+      },
+      files: {
+        "score.mjs": "export const line = 1;\n",
+        "ask.mjs": `import { readFileSync } from "node:fs";
+import { budgetedFetch } from "${pathToFileURL(join(repositoryRoot, "scripts/evals/eval-budget.mjs"))}";
+const body = JSON.stringify({ questions: JSON.parse(readFileSync("asked.json", "utf8")) });
+const answered = await budgetedFetch(null, "http://127.0.0.1:9/", { body });
+if ((await answered.json()).answers.one.choice !== "no") process.exit(1);
+`,
+        "asked.json": JSON.stringify({ one: { criteria: { yes: "", no: "" } } }),
+      },
+    });
+    spawnSync("git", ["add", "-A"], { cwd: root });
+    const print = () => run(root, "--suite", "recall", "--inputs").stdout.trim();
+    const first = print();
+    expect(first).toMatch(/^[0-9a-f]{64}$/u);
+    writeFileSync(join(root, "src/memory/index.ts"), "export const timed = true;\n");
+    expect(print()).toBe(first);
+    writeFileSync(
+      join(root, "asked.json"),
+      JSON.stringify({ one: { instructions: "换了说法", criteria: { yes: "", no: "" } } }),
+    );
+    const reworded = print();
+    writeFileSync(join(root, "score.mjs"), "export const line = 2;\n");
+    expect(new Set([first, reworded, print()]).size).toBe(3);
+    writeFileSync(join(root, "ask.mjs"), "process.exit(1);\n");
+    const failed = run(root, "--suite", "recall", "--inputs");
+    expect(failed.status).toBe(2);
+    expect(failed.stdout).toBe("");
+    expect(failed.stderr).toContain("EVAL_ASKS_NOT_NOTED recall");
   });
 
   it("skips a model suite unless spending is allowed, and passes its budget when it is", () => {

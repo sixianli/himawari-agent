@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-const dependencyKeys = ["authority", "schema", "sqlite", "payload", "worker", "memory", "identity"];
+const dependencyKeys = ["authority", "schema", "sqlite", "payload", "memory", "identity"];
 const resultKeys = ["schemaVersion", "command", "deploymentId", "configurationSchema", "ready", "dependencies"];
 
 export function verifyDoctor(result, deploymentId) {

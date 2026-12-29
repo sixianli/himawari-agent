@@ -1,14 +1,16 @@
 import { ACTION_KINDS, ACTION_RISK_LEVELS } from "@himawari-agent/application/authorization";
 import { DECISION_KINDS } from "@himawari-agent/application/decision-ledger";
 import {
+  DEVICE_ABILITY_CHOICES,
   DEVICE_ACTION_REASON_CODES,
   DEVICE_ACTION_RECORD_STATES,
 } from "@himawari-agent/application/device-actions";
 import { PROACTIVE_SOURCE_NAME_PATTERN } from "@himawari-agent/application/proactive-sources";
 import { storedValuesAtMost } from "@himawari-agent/domain";
+import { MEMORY_ORIGIN_NAMES } from "@himawari-agent/gateway-contracts";
 import type { JsonSchema } from "./schema.js";
 
-export const FORMAT_VERSION = "himawari.data-export.v7" as const;
+export const FORMAT_VERSION = "himawari.data-export.v10" as const;
 
 const CLASSIFICATIONS = storedValuesAtMost("restricted");
 const MODEL_VISIBLE_CLASSIFICATIONS = storedValuesAtMost("private");
@@ -94,7 +96,7 @@ export const MEMORY_SCHEMA: JsonSchema = objectOf(
     supersededBy: nullable(text(1, 512)),
     useCount: integer(0),
     evidenceVerified: bool,
-    tentative: bool,
+    origin: enumOf(MEMORY_ORIGIN_NAMES),
     stance: nullable(text(1, 16)),
     importBatchId: nullable(text(1, 512)),
     content: EXPORTED_TEXT_SCHEMA,
@@ -104,6 +106,7 @@ export const MEMORY_SCHEMA: JsonSchema = objectOf(
         kind: enumOf(["created", "updated", "reaffirmed", "edited", "restored"]),
         content: EXPORTED_TEXT_SCHEMA,
         stance: nullable(text(1, 16)),
+        origin: nullable(enumOf(MEMORY_ORIGIN_NAMES)),
         quote: nullableText,
         sourceDeleted: bool,
         occurredAt: timestamp,
@@ -144,7 +147,8 @@ export const IMPORT_BATCH_SCHEMA: JsonSchema = objectOf(
   {
     id: text(1, 512),
     source: enumOf(["codex", "assistant", "himawari"]),
-    itemCount: integer(1, 500),
+    fileName: nullable(text(1, 4096)),
+    itemCount: integer(1),
     createdAt: timestamp,
     undoneAt: nullable(timestamp),
   },
@@ -215,6 +219,18 @@ export const EXTERNAL_PROPOSAL_SCHEMA: JsonSchema = objectOf(
   },
   [],
   "其他 agent 通过 MCP 提议的一条记忆和它的处理结果。content 为 null 表示正文已按规则删掉（拒绝满 30 天，或被替换）。content 被扣留时 textSha256 为 null，摘要和原文一起在密封文件里。keys 是各客户端的固定编号现在指向这一条的；unkeyedClients 是不带编号送过这段正文的客户端。",
+);
+
+export const SOUL_VERSION_SCHEMA: JsonSchema = objectOf(
+  {
+    version: integer(1),
+    source: text(1, 64),
+    restoredFrom: nullable(integer(1)),
+    createdAt: timestamp,
+    content: EXPORTED_TEXT_SCHEMA,
+  },
+  [],
+  "Himawari 的 Soul（它怎么说话、怎么判断）的一版，从第 1 版到现在用的每一版都在。source 是怎么来的：factory 出厂，owner_edit 在 App 里改，chat 在聊天里说，proposal 是它提议、用户同意，restored 是换回 restoredFrom 那一版。",
 );
 
 const exportedPayload = nullable({ type: "object" });
@@ -305,14 +321,25 @@ export const LIMIT_USAGE_SCHEMA: JsonSchema = objectOf(
   "某个上限在某一天的已用量；deviceId 有值的是设备自己报的数。只供查看，导入时不恢复。",
 );
 
-export const DEVICE_POLICY_SCHEMA: JsonSchema = objectOf(
+export const HEALTH_FALLBACK_DAY_SCHEMA: JsonSchema = objectOf(
+  {
+    day: text(10, 10),
+    asOf: nullable(timestamp),
+    figures: { type: "object", additionalProperties: true },
+  },
+  [],
+  "读不到手机时用的健康备用，每天一行，figures 里每种健康数据一个数；asOf 是手机最近一次读的时间。只供查看，导入时不恢复。",
+);
+
+export const DEVICE_ABILITY_SCHEMA: JsonSchema = objectOf(
   {
     deviceId: text(1, 64),
-    blockedActions: { type: "array", items: text(3, 64) },
+    action: text(3, 64),
+    choice: enumOf(DEVICE_ABILITY_CHOICES),
     updatedAt: timestamp,
   },
   [],
-  "主人在某台设备上关掉的动作。只供查看，导入时不恢复。",
+  "主人给某台设备上一样能力选的做法：直接做、先问、不许。只供查看，导入时不恢复。",
 );
 
 export const DEVICE_ACTION_SCHEMA: JsonSchema = objectOf(
@@ -424,21 +451,9 @@ export const DECISION_SCHEMA: JsonSchema = objectOf(
     category: nullable(enumOf(CATEGORIES)),
     confidencePermille: nullable(permille),
     inferred: nullable(bool),
-    signals: {
-      type: "array",
-      items: objectOf({
-        id: text(1, 128),
-        signal: enumOf(["opened", "undone", "replied"]),
-        occurredAt: timestamp,
-        delayMs: integer(0),
-        detail: { type: "object" },
-        sourceRef: text(1, 256),
-        recordedAt: timestamp,
-      }),
-    },
   },
   [],
-  "一条决策记录：系统每次由模型做出的门槛决策，以及你的评价和之后的反应。成本和耗时对应模型调用部分：costMicros 是这次调用的花费（百万分之一美元），durationMs 是耗时；模型输入输出原文属于证据，默认不导出。",
+  "一条决策记录：系统每次由模型做出的门槛决策，以及你的评价。成本和耗时对应模型调用部分：costMicros 是这次调用的花费（百万分之一美元），durationMs 是耗时；模型输入输出原文属于证据，默认不导出。",
 );
 
 const RULE_STATUSES = ["active", "needs_review", "suspended", "retired"] as const;
@@ -531,35 +546,6 @@ export const EVIDENCE_SCHEMA: JsonSchema = objectOf(
         receivedAt: nullable(timestamp),
       }),
     },
-    prereviews: {
-      type: "array",
-      items: objectOf({
-        id: text(1, 128),
-        decisionId: nullable(text(1, 128)),
-        mailSource: nullable(proactiveSourceName),
-        messageId: nullable(text(1, 256)),
-        group: enumOf([
-          "proactive_pushed",
-          "proactive_silent",
-          "memory_skipped",
-          "memory_kept",
-          "consolidation",
-        ]),
-        category: nullable(text(1, 64)),
-        status: enumOf(["done", "failed"]),
-        rating: nullable(enumOf(["useful", "unneeded", "missed", "unsure"])),
-        confidencePermille: nullable(permille),
-        historyConflict: nullable(bool),
-        failureCode: nullable(text(1, 128)),
-        modelRef: text(1, 256),
-        promptId: text(1, 128),
-        textDigest: { type: "string", pattern: "^[0-9a-f]{64}$" },
-        dataClassification: enumOf(MODEL_VISIBLE_CLASSIFICATIONS),
-        costMicros: integer(0),
-        durationMs: integer(0, 86_400_000),
-        createdAt: timestamp,
-      }),
-    },
   },
   [],
   "证据：模型输入输出原文、邮件检查结果。只放在密封文件里。",
@@ -600,15 +586,16 @@ export const MANIFEST_SCHEMA: JsonSchema = objectOf({
       trackPoints: integer(0),
       perceptionSettings: integer(0),
       limitUsage: integer(0),
-      devicePolicies: integer(0),
+      healthFallbackDays: integer(0),
+      deviceAbilities: integer(0),
       deviceActions: integer(0),
       consolidations: integer(0),
       consolidationChanges: integer(0),
       conversationReviews: integer(0),
       conversationReviewChanges: integer(0),
       decisions: integer(0),
-      decisionSignals: integer(0),
       markdownMemories: integer(0),
+      soulVersions: integer(0),
       rules: integer(0),
       enforcedRules: integer(0),
       externalProposals: integer(0),
@@ -628,15 +615,16 @@ export const MANIFEST_SCHEMA: JsonSchema = objectOf({
       "trackPoints",
       "perceptionSettings",
       "limitUsage",
-      "devicePolicies",
+      "healthFallbackDays",
+      "deviceAbilities",
       "deviceActions",
       "consolidations",
       "consolidationChanges",
       "conversationReviews",
       "conversationReviewChanges",
       "decisions",
-      "decisionSignals",
       "markdownMemories",
+      "soulVersions",
       "rules",
       "enforcedRules",
       "externalProposals",
@@ -669,9 +657,10 @@ export const SCHEMA_FILES: readonly { readonly path: string; readonly schema: Js
     { path: "schema/decisions.schema.json", schema: DECISION_SCHEMA },
     { path: "schema/device-actions.schema.json", schema: DEVICE_ACTION_SCHEMA },
     { path: "schema/device-mirror-items.schema.json", schema: DEVICE_MIRROR_ITEM_SCHEMA },
-    { path: "schema/device-policies.schema.json", schema: DEVICE_POLICY_SCHEMA },
+    { path: "schema/device-abilities.schema.json", schema: DEVICE_ABILITY_SCHEMA },
     { path: "schema/evidence.schema.json", schema: EVIDENCE_SCHEMA },
     { path: "schema/external-memory-proposals.schema.json", schema: EXTERNAL_PROPOSAL_SCHEMA },
+    { path: "schema/health-fallback-days.schema.json", schema: HEALTH_FALLBACK_DAY_SCHEMA },
     { path: "schema/import-batches.schema.json", schema: IMPORT_BATCH_SCHEMA },
     { path: "schema/limit-usage.schema.json", schema: LIMIT_USAGE_SCHEMA },
     { path: "schema/manifest.schema.json", schema: MANIFEST_SCHEMA },
@@ -682,6 +671,7 @@ export const SCHEMA_FILES: readonly { readonly path: string; readonly schema: Js
     { path: "schema/perception-records.schema.json", schema: PERCEPTION_RECORD_SCHEMA },
     { path: "schema/perception-settings.schema.json", schema: PERCEPTION_SETTINGS_SCHEMA },
     { path: "schema/rules.schema.json", schema: RULE_SCHEMA },
+    { path: "schema/soul.schema.json", schema: SOUL_VERSION_SCHEMA },
     { path: "schema/track-points.schema.json", schema: TRACK_POINT_SCHEMA },
   ]);
 
@@ -696,11 +686,13 @@ export const DATA_FILES = Object.freeze({
   trackPoints: "data/track-points.jsonl",
   perceptionSettings: "data/perception-settings.jsonl",
   limitUsage: "data/limit-usage.jsonl",
-  devicePolicies: "data/device-policies.jsonl",
+  healthFallbackDays: "data/health-fallback-days.jsonl",
+  deviceAbilities: "data/device-abilities.jsonl",
   deviceActions: "data/device-actions.jsonl",
   consolidations: "data/consolidations.jsonl",
   conversationReviews: "data/conversation-reviews.jsonl",
   decisions: "data/decisions.jsonl",
+  soul: "data/soul.jsonl",
   rules: "data/rules.jsonl",
   externalProposals: "data/external-memory-proposals.jsonl",
 } as const);
@@ -712,7 +704,8 @@ export const PERCEPTION_FILE_KEYS = [
   "trackPoints",
   "perceptionSettings",
   "limitUsage",
-  "devicePolicies",
+  "healthFallbackDays",
+  "deviceAbilities",
   "deviceActions",
 ] as const;
 export type PerceptionFileKey = (typeof PERCEPTION_FILE_KEYS)[number];
@@ -725,7 +718,8 @@ export const PERCEPTION_FILE_SCHEMAS: Readonly<Record<PerceptionFileKey, JsonSch
     trackPoints: TRACK_POINT_SCHEMA,
     perceptionSettings: PERCEPTION_SETTINGS_SCHEMA,
     limitUsage: LIMIT_USAGE_SCHEMA,
-    devicePolicies: DEVICE_POLICY_SCHEMA,
+    healthFallbackDays: HEALTH_FALLBACK_DAY_SCHEMA,
+    deviceAbilities: DEVICE_ABILITY_SCHEMA,
     deviceActions: DEVICE_ACTION_SCHEMA,
   });
 

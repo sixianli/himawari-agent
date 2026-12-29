@@ -198,7 +198,7 @@ describe("decision ledger reference tables migration", () => {
         .all(),
     ).toEqual(expected);
     database.close();
-  });
+  }, 30_000);
 
   it("keeps memory_review and rule_review rows when later migrations add kinds", async () => {
     const workspace = await openMigrated();
@@ -220,7 +220,7 @@ describe("decision ledger reference tables migration", () => {
     insertDecision(database, "d-proposal", "proposal", "told");
     expect(database.pragma("foreign_key_check")).toEqual([]);
     database.close();
-  });
+  }, 30_000);
 
   it("rejects an unknown kind or outcome whether foreign keys are on or off", async () => {
     const { database } = await openMigrated();

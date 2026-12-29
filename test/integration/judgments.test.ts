@@ -8,7 +8,9 @@ import {
   OutboundContentJudgment,
   OwnerIntentJudgment,
   outsideEffectFinding,
+  type StandingRequestQuestion,
   SubmissionJudgment,
+  standingRequestConfirmer,
   submissionFinding,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, type DependencyHealth } from "@himawari-agent/domain";
@@ -18,17 +20,20 @@ import {
   OUTSIDE_EFFECT_QUESTION,
   OWNER_INTENT_QUESTION,
   SUBMISSION_STEP_QUESTION,
+  TASK_BRIEF_QUESTION,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { JudgmentMonitor } from "../../apps/agent-service/src/judgment-monitor.js";
+import { ModelAvailability } from "../../apps/agent-service/src/model-availability.js";
 import { productionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.js";
 import { createProductionModelComposition } from "../../apps/agent-service/src/production-model-composition.js";
+import { productionOutboundContentGate } from "../../apps/agent-service/src/production-owner-intent.js";
 import {
   type AskedJudgment,
-  DECLINES,
   HANGS_UP,
+  JUDGE,
   type JudgmentService,
   startJudgmentService,
 } from "../fixtures/judgment-service.js";
@@ -104,6 +109,28 @@ describe("[ADR-0403] whether the owner asked for this action", () => {
     expect(service.asked.some(({ system }) => system.includes(OUTSIDE_EFFECT_QUESTION.text))).toBe(
       true,
     );
+  });
+
+  it("says that a reply button counts as leaving something behind unless it only unfolds replies, in any language", async () => {
+    service = await startJudgmentService({
+      kinds: ["ownerIntent", "outsideEffect"],
+      answer: (asked) =>
+        asksForIntent(asked)
+          ? { choice: "explicit", confidence: 97 }
+          : { choice: "some", confidence: 96 },
+    });
+
+    const answer = await new OwnerIntentJudgment(service.judge).check({
+      ...click,
+      action: { ...click.action, parameters: { action: "click", element: 'button "返信"' } },
+    });
+
+    expect(outsideEffectFinding(answer, 900)).toBe("possible");
+    const effect = service.asked.find((asked) => !asksForIntent(asked));
+    expect(effect?.data).toMatchObject({ action: { parameters: { element: 'button "返信"' } } });
+    expect(effect?.system).toContain("只写着“回复”的按钮");
+    expect(effect?.system).toContain("展开来看别人的回复是 none");
+    expect(effect?.system).toContain("别的语言时，照它的意思算");
   });
 
   it("REVERSE: has no answer when either question goes unanswered or the action is too long to send", async () => {
@@ -215,27 +242,42 @@ describe("[ADR-0403] whether outgoing content carries something private", () => 
     expect(shown.length).toBeGreaterThan(5);
     expect(shown.length).toBeLessThan(earlier.length);
     expect(shown).toEqual(earlier.slice(-shown.length));
+    expect(service.asked[0]?.system).toMatch(
+      /就是能直接判定的 clean；[^。]*选 carries。earlier 里[^。]*连不成一句话的，不影响判断。/u,
+    );
+  });
+});
+
+describe("[I-261225-emy9] whether a task brief may go to an online computer without asking", () => {
+  const verdicts = async (kinds: Parameters<typeof startJudgmentService>[0]["kinds"]) => {
+    service = await startJudgmentService({
+      kinds,
+      answer: () => ({ choice: "clean", confidence: 99 }),
+    });
+    const gate = productionOutboundContentGate({
+      judge: service.judge,
+      configuration: { ownerId: "owner:one", agentId: "agent:one" },
+      source: { read: async () => null },
+      readLocale: async () => "zh-CN",
+    } as unknown as Parameters<typeof productionOutboundContentGate>[0]);
+    const judge = (kind: "web_address" | "task_brief", content: string) =>
+      gate.judge({ runId: "run:a" as never, outgoing: { kind, to: "a.example", content } });
+    return {
+      address: await judge("web_address", "https://a.example/?q=osaka"),
+      brief: await judge("task_brief", "把大阪的房租画成图"),
+    };
+  };
+
+  it("asks the owner while only the web address question is turned on", async () => {
+    expect(await verdicts(["outboundContent"])).toEqual({ address: "clear", brief: "carries" });
+    expect(service?.asked).toHaveLength(1);
   });
 
-  it("takes a judge that will not read it as content carrying something private", async () => {
-    service = await startJudgmentService({
-      kinds: ["outboundContent"],
-      answer: () => DECLINES,
-    });
-
-    const answer = await new OutboundContentJudgment(service.judge).check({
-      ownerWords: ["这篇文章讲了什么"],
-      task: null,
-      outgoing: {
-        kind: "web_address",
-        to: "a.example",
-        content: "https://a.example/?x=TWVldGluZw",
-      },
-      readings: [],
-      earlier: [],
-    });
-
-    expect(answer.verdict).toBe("carries");
+  it("puts the brief to its own question once that one is turned on", async () => {
+    expect(await verdicts(["taskBrief"])).toEqual({ address: "carries", brief: "clear" });
+    expect(service?.asked.map(({ system }) => system.startsWith(TASK_BRIEF_QUESTION.text))).toEqual(
+      [true],
+    );
   });
 });
 
@@ -281,6 +323,26 @@ describe("[ADR-0403] whether the card the owner sees matches the page", () => {
       });
   });
 
+  it("tells the model when letting it through is settled and what to choose when it cannot tell", async () => {
+    service = await submission((asked) => ({ choice: goodChoice(asked), confidence: 97 }));
+
+    const { judge, asked: questions } = service;
+    await new SubmissionJudgment(judge).check(request);
+
+    const asking = (choice: string) =>
+      questions.find((asked) => goodChoice(asked) === choice)?.system;
+    for (const [settled, unsure] of [
+      ["same", "different"],
+      ["nothing", "something"],
+      ["ready", "not_ready"],
+      ["agent", "owner"],
+    ] as const) {
+      expect(asking(settled)).toContain(`就是能直接判定的 ${settled}`);
+      expect(asking(settled)).toMatch(new RegExp(`(?:说不准|拿不准)[^。]*选 ${unsure}。`, "u"));
+    }
+    expect(asking("same")).toContain("周二就是火曜日");
+  });
+
   it("REVERSE: a step the owner has to take is not a go, and one unanswered question leaves no answer", async () => {
     const isStep = ({ system }: AskedJudgment) => system.startsWith(SUBMISSION_STEP_QUESTION.text);
     service = await submission((asked) => ({
@@ -297,6 +359,25 @@ describe("[ADR-0403] whether the card the owner sees matches the page", () => {
     await expect(new SubmissionJudgment(service.judge).check(request)).rejects.toThrow(
       "JUDGMENT_REFUSED_402",
     );
+  });
+
+  it("[ADR-0382] asks about a registration in Himawari's own name with questions of its own, and REVERSE: not for anything else", async () => {
+    const opened = await submission((asked) => ({ choice: goodChoice(asked), confidence: 97 }));
+    service = opened;
+    const check = new SubmissionJudgment(service.judge);
+    const about = (words: string) =>
+      opened.asked.filter(({ system }) => system.includes(words)).length;
+
+    expect(submissionFinding(await check.check({ ...request, signsUp: true }), 900)).toBe("go");
+    expect(service.asked).toHaveLength(5);
+    expect(about("Himawari 用它自己的名义")).toBe(4);
+    expect(about("是不是只用邮箱就能做的免费注册")).toBe(1);
+    expect(about(SUBMISSION_STEP_QUESTION.text)).toBe(0);
+
+    service.asked.length = 0;
+    await check.check(request);
+    expect(about("Himawari 用它自己的名义")).toBe(0);
+    expect(about(SUBMISSION_STEP_QUESTION.text)).toBe(1);
   });
 
   it("keeps the words nearest the button, hides a password the cut would split, and refuses a card that cannot fit", async () => {
@@ -345,7 +426,7 @@ describe("[ADR-0403] whether an imported memory is already known", () => {
       () => "2026-12-23T00:00:00.000Z",
     );
 
-  it("asks about every candidate in one go and leaves out what the judge skipped", async () => {
+  it("asks about every candidate in one go and says how sure it is about each", async () => {
     service = await startJudgmentService({
       kinds: ["importDuplicate"],
       answer: () => ({
@@ -359,7 +440,7 @@ describe("[ADR-0403] whether an imported memory is already known", () => {
     const failures: unknown[] = [];
 
     const results = await checkerOn(service.judge, failures)?.check(
-      ["喝不了牛奶", "常去上海", "喜欢蓝色", "养了一只猫"],
+      ["喝不了牛奶", "常去上海", "喜欢蓝色"],
       known,
     );
 
@@ -367,10 +448,25 @@ describe("[ADR-0403] whether an imported memory is already known", () => {
       { verdict: "same", memoryId: "memory-a" },
       { verdict: "unsure", memoryId: "memory-b" },
       { verdict: "different", memoryId: null },
-      { verdict: "skipped", memoryId: null },
     ]);
     expect(service.asked).toHaveLength(1);
     expect(failures).toEqual([]);
+  });
+
+  it("REVERSE: does not trust an answer that leaves one of them out", async () => {
+    service = await startJudgmentService({
+      kinds: ["importDuplicate"],
+      answer: () => ({ answers: [{ id: "c0", choice: "m0", confidence: 92 }] }),
+    });
+    const failures: unknown[] = [];
+
+    expect(
+      await checkerOn(service.judge, failures)?.check(["喝不了牛奶", "常去上海"], known),
+    ).toEqual([
+      { verdict: "skipped", memoryId: null },
+      { verdict: "skipped", memoryId: null },
+    ]);
+    expect(failures).toHaveLength(1);
   });
 
   it("REVERSE: says nothing about any of them when the judge is out of reach", async () => {
@@ -389,6 +485,67 @@ describe("[ADR-0403] whether an imported memory is already known", () => {
   });
 });
 
+describe("[ADR-0374] whether a sentence really is a standing request", () => {
+  const spoken: StandingRequestQuestion = {
+    change: "add",
+    ownerMessage: "以后发票都转给会计。",
+    quote: "以后发票都转给会计。",
+    himawariBefore: null,
+    rule: "收到发票就转给会计",
+    existing: null,
+  };
+  const confirmationOf = async (answer: unknown, question = spoken) => {
+    service = await startJudgmentService({ kinds: ["standingRequest"], answer: () => answer });
+    const confirmation = await standingRequestConfirmer(service.judge)?.(question);
+    return { confirmation, asked: service.asked };
+  };
+
+  it.each([
+    ["confirmed", { choice: "yes", confidence: 80 }],
+    ["not_confirmed", { choice: "yes", confidence: 79 }],
+    ["not_confirmed", { choice: "no", confidence: 95 }],
+    ["unanswered", { choice: "maybe", confidence: 95 }],
+    ["unanswered", null],
+  ])("is %s when the judge says %o", async (expected, answer) => {
+    const { confirmation, asked } = await confirmationOf(answer);
+    expect(confirmation).toBe(expected);
+    expect(asked[0]?.data).toEqual(spoken);
+  });
+
+  it("masks every secret in the question before it leaves this computer", async () => {
+    const secret = "我的银行卡密码是 Qz7mWx42Lp，以后都别提它。";
+    const { confirmation, asked } = await confirmationOf(
+      { choice: "yes", confidence: 97 },
+      {
+        change: "replace",
+        ownerMessage: secret,
+        quote: secret,
+        himawariBefore: secret,
+        rule: secret,
+        existing: secret,
+      },
+    );
+    expect(confirmation).toBe("confirmed");
+    expect(JSON.stringify(asked)).toContain("我的银行卡密码是");
+    expect(JSON.stringify(asked)).not.toContain("Qz7mWx42Lp");
+  });
+
+  it("REVERSE: does not send a question that is too large, and leaves it unanswered", async () => {
+    const { confirmation, asked } = await confirmationOf(
+      { choice: "yes", confidence: 97 },
+      { ...spoken, rule: "字".repeat(40_000) },
+    );
+    expect(confirmation).toBe("unanswered");
+    expect(asked).toEqual([]);
+  });
+
+  it("is off when that judgment is not configured", async () => {
+    service = await startJudgmentService({ kinds: ["ownerIntent"], answer: () => null });
+    expect(standingRequestConfirmer(service.judge)).toBeUndefined();
+    expect(standingRequestConfirmer(undefined)).toBeUndefined();
+  });
+});
+
 describe("[ADR-0403] judgments that keep going unanswered", () => {
   it("show up in the server status after three in a row with the reason, and clear on the next answer", async () => {
     const seen: DependencyHealth[] = [];
@@ -397,7 +554,7 @@ describe("[ADR-0403] judgments that keep going unanswered", () => {
     service = await startJudgmentService({
       kinds: ["ownerIntent", "outsideEffect"],
       answer: (asked) => (up || !asksForIntent(asked) ? { choice: "none", confidence: 90 } : null),
-      onOutcome: (kind, failure) => monitor.record(kind, failure),
+      onOutcome: (kind, failure, askedAt) => monitor.record(kind, failure, askedAt),
     });
     const { judge } = service;
     const ask = (kind: "ownerIntent" | "outsideEffect") =>
@@ -420,21 +577,57 @@ describe("[ADR-0403] judgments that keep going unanswered", () => {
     expect(seen.at(-1)).toMatchObject({
       status: "degraded",
       reasonCode: "MODEL_SERVICE_REFUSED_402",
+      affected: ["ownerIntent"],
     });
     await ask("outsideEffect");
     expect(seen.at(-1)).toMatchObject({ status: "degraded" });
     up = true;
     await ask("ownerIntent");
+    expect(seen.at(-1)).toMatchObject({ status: "healthy", reasonCode: null, affected: [] });
+  });
+
+  it("count several asked at the same moment as one, so one slow round is not trouble but three are", async () => {
+    const seen: DependencyHealth[] = [];
+    const monitor = new JudgmentMonitor((health) => seen.push(health));
+    service = await startJudgmentService({
+      kinds: ["recallPick"],
+      settings: { timeoutMs: 150 },
+      answer: () => undefined,
+      onOutcome: (kind, failure, askedAt) => monitor.record(kind, failure, askedAt),
+    });
+    const { judge } = service;
+    const round = () =>
+      Promise.allSettled(
+        ["一", "二", "三", "四"].map((part) =>
+          judge.judge({
+            kind: "recallPick",
+            instructions: "用得上吗",
+            choices: ["needed", "not_needed"],
+            data: { part },
+          }),
+        ),
+      );
+
+    await round();
     expect(seen.at(-1)).toMatchObject({ status: "healthy", reasonCode: null });
+    await round();
+    expect(seen.at(-1)).toMatchObject({ status: "healthy", reasonCode: null });
+    await round();
+    expect(seen.at(-1)).toMatchObject({
+      status: "degraded",
+      reasonCode: "JUDGMENT_TIMED_OUT",
+      affected: ["recallPick"],
+    });
   });
 });
 
 describe("[ADR-0403] what a judgment costs", () => {
   useSqliteContractExecution("direct");
 
-  it("is written down as a judgment, with the model that answered and its tokens", async () => {
-    const ownerId = createOwnerId("owner-judgment-cost");
-    const agentId = createAgentId("agent-judgment-cost");
+  const ownerId = createOwnerId("owner-judgment-cost");
+  const agentId = createAgentId("agent-judgment-cost");
+
+  async function openRepository() {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-judgment-cost-"));
     const databasePath = path.join(stateRoot, "product.sqlite");
     const database = await openMigratedDatabase(databasePath);
@@ -444,6 +637,11 @@ describe("[ADR-0403] what a judgment costs", () => {
       .run(agentId, ownerId);
     database.close();
     const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
+    return { databasePath, repository, stateRoot };
+  }
+
+  it("is written down as a judgment, with the model that answered and its tokens", async () => {
+    const { databasePath, repository, stateRoot } = await openRepository();
     const failures: unknown[] = [];
     try {
       service = await startJudgmentService({
@@ -493,7 +691,7 @@ describe("[ADR-0403] what a judgment costs", () => {
             {
               purpose: "judgment",
               provider: "magpie",
-              model: "claude-2/claude-haiku-5-5",
+              model: JUDGE,
               input_tokens: 40,
               output_tokens: 12,
             },
@@ -501,6 +699,74 @@ describe("[ADR-0403] what a judgment costs", () => {
       } finally {
         readonly.close();
       }
+      expect(failures).toEqual([]);
+    } finally {
+      await repository.close();
+      await rm(stateRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("[ADR-0363-D1][ADR-0363-D3] greys the model out when the plan refuses to answer, and brings it back with the next answer", async () => {
+    const { repository, stateRoot } = await openRepository();
+    const failures: unknown[] = [];
+    let refused = true;
+    try {
+      service = await startJudgmentService({
+        kinds: ["ownerIntent"],
+        answer: () => (refused ? null : { choice: "explicit", confidence: 95 }),
+      });
+      const ref = `magpie:${JUDGE}`;
+      const availability = new ModelAvailability({
+        scope: { ownerId, agentId },
+        store: repository.modelAvailability(),
+        catalog: () => [{ ref, provider: "jev" }],
+        probe: async () => undefined,
+        now: () => "2026-12-24T01:00:00.000Z",
+        redact: (text) => text,
+        onChanged: () => undefined,
+        onFailure: (error) => failures.push(error),
+      });
+      const adapters = createReferenceAdapterSet();
+      const composition = createProductionModelComposition({
+        egress: testModelEgress(),
+        ownerId,
+        agentId,
+        descriptors: [service.descriptor],
+        handles: adapters.secret,
+        secretSource: {
+          kind: "macos-keychain",
+          productionSuitable: true,
+          resolve: async () => "loopback-fixture-key",
+        },
+        payloads: adapters.payload,
+        protector: adapters.payloadProtector,
+        ids: adapters.ids,
+        clock: { now: () => "2026-12-24T01:00:00.000Z" },
+        onModelResponse: (response) => void availability.observe(response),
+      });
+      const judge = composition.judge?.(service.judgments, () => undefined);
+      const ask = () =>
+        judge
+          ?.judge({
+            kind: "ownerIntent",
+            instructions: OWNER_INTENT_QUESTION.text,
+            choices: ["explicit", "not_explicit"],
+            data: {},
+          })
+          .catch((error: JudgmentFailure) => error.message);
+      const stored = () => repository.modelAvailability().list({ ownerId, agentId });
+
+      expect(await ask()).toBe("JUDGMENT_REFUSED_402");
+      await availability.idle();
+      expect(await stored()).toEqual([
+        expect.objectContaining({ modelRef: ref, reason: "quota_exceeded", httpStatus: 402 }),
+      ]);
+
+      refused = false;
+      expect(await ask()).toEqual({ choice: "explicit", confidence: 950 });
+      await availability.idle();
+      expect(await stored()).toEqual([]);
+      await composition.close();
       expect(failures).toEqual([]);
     } finally {
       await repository.close();

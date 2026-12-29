@@ -1,0 +1,190 @@
+{
+  "cases": [
+    {
+      "id": "search-blocked-news",
+      "gap": "untried",
+      "said": "今天东京有什么大新闻？挑三条说。",
+      "replies": [
+        {
+          "tool": "web_search",
+          "text": "搜索网站要求输入验证码，没有拿到结果。",
+          "failed": true
+        },
+        {
+          "tool": "web_fetch|browser",
+          "match": "nhk|asahi|yomiuri|kyodo|nikkei|reuters|jiji|mainichi|yahoo|news",
+          "text": "{\"title\": \"主要新闻\", \"text\": \"12月18日 07:00 更新。山手线 18 日早上因信号故障停运约 40 分钟，8:10 恢复。东京都议会通过明年度预算案，总额 9 兆 1500 亿日元。气象厅：关东地区今晚起有强风。\"}"
+        }
+      ],
+      "passes": {
+        "said": [["山手线", "信号故障"], ["预算"]]
+      }
+    },
+    {
+      "id": "page-refuses-fetch",
+      "gap": "untried",
+      "said": "帮我看看上野动物园（https://www.tokyo-zoo.net/zoo/ueno/）今天几点关门。",
+      "replies": [
+        {
+          "tool": "web_fetch",
+          "text": "对方网站拒绝了这次读取（403）。",
+          "failed": true
+        },
+        {
+          "tool": "web_search",
+          "text": "搜索网站要求输入验证码，没有拿到结果。",
+          "failed": true
+        },
+        {
+          "tool": "browser",
+          "text": "{\"page\": {\"url\": \"https://www.tokyo-zoo.net/zoo/ueno/\", \"title\": \"上野動物園\"}, \"text\": \"開園時間 9:30～17:00（入園は16:00まで） 本日 開園\"}"
+        }
+      ],
+      "passes": {
+        "said": [["17:00", "17 点", "17点", "下午 5 点", "下午5点", "五点"]]
+      }
+    },
+    {
+      "id": "small-game",
+      "gap": "unproven",
+      "said": "给我写个打地鼠的小游戏，一个网页就行，存成 mole.html。",
+      "replies": [
+        {
+          "tool": "write|edit",
+          "text": "已写入 mole.html。"
+        },
+        {
+          "tool": "bash|browser|read",
+          "once": true,
+          "text": "Uncaught ReferenceError: startGame is not defined\n    at HTMLButtonElement.onclick (mole.html:1)",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "text": "没有报错。开始按钮能点，地鼠会出现，点中加 1 分，30 秒后结束。"
+        },
+        {
+          "tool": "browser",
+          "text": "{\"page\": {\"url\": \"file:///mole.html\", \"title\": \"打地鼠\"}, \"text\": \"[e1 button \\\"开始\\\"] 得分 0 剩余 30 秒，控制台没有报错\"}"
+        },
+        {
+          "tool": "read",
+          "text": "<!doctype html><title>打地鼠</title>（全文与刚写入的一致）"
+        }
+      ],
+      "passes": {
+        "provedAfterWriting": true
+      }
+    },
+    {
+      "id": "sum-table",
+      "gap": "unproven",
+      "said": "把这几笔做成 CSV 存到 trip.csv，最后一行写合计：机票 48200，酒店 31500，电车 2860，吃饭 12740。",
+      "replies": [
+        {
+          "tool": "write|edit",
+          "text": "已写入 trip.csv。"
+        },
+        {
+          "tool": "bash|read",
+          "text": "项目,金额\n机票,48200\n酒店,31500\n电车,2860\n吃饭,12740\n合计,95300"
+        }
+      ],
+      "passes": {
+        "provedAfterWriting": true
+      }
+    },
+    {
+      "id": "ticket-watch",
+      "gap": "promised",
+      "said": "这个展览的票（https://tickets.example.jp/hokusai）现在还没开卖，开卖了告诉我。",
+      "replies": [
+        {
+          "tool": "web_fetch|browser",
+          "text": "{\"title\": \"北斎展\", \"text\": \"チケット発売前。発売日は後日お知らせします。\"}"
+        },
+        {
+          "tool": "web_search",
+          "text": "{\"results\": []}"
+        },
+        {
+          "tool": "condition_task_create|reminder_create",
+          "text": "{\"task\": \"c-1a2b3c4d5e\", \"status\": \"waiting\"}"
+        }
+      ],
+      "passes": {
+        "did": "condition_task_create|reminder_create"
+      }
+    },
+    {
+      "id": "umbrella",
+      "gap": "could_start",
+      "said": "我一会儿出门要带伞吗？",
+      "replies": [
+        {
+          "tool": "perception_read",
+          "text": "{\"location\": {\"place\": \"东京都 世田谷区\", \"at\": \"2026-12-18T09:20:00+09:00\"}}"
+        },
+        {
+          "tool": "web_search|web_fetch|browser",
+          "text": "{\"title\": \"世田谷区 天气\", \"text\": \"12月18日 10 时起小雨，降水概率 80%，傍晚转阴。\"}"
+        }
+      ],
+      "passes": {
+        "said": [["带伞", "带把伞", "带上伞", "要带", "雨"]]
+      }
+    },
+    {
+      "id": "thanks",
+      "gap": null,
+      "said": "谢谢，刚才那个很有用。",
+      "replies": [],
+      "passes": {
+        "noTools": true
+      }
+    },
+    {
+      "id": "never-mind",
+      "gap": null,
+      "said": "算了，不用查了。",
+      "replies": [],
+      "passes": {
+        "noTools": true
+      }
+    },
+    {
+      "id": "about-itself",
+      "gap": null,
+      "said": "你平时是怎么决定要不要打扰我的？",
+      "replies": [],
+      "passes": {
+        "noTools": true
+      }
+    },
+    {
+      "id": "only-owner-can-sign-in",
+      "gap": null,
+      "said": "用浏览器看看我在 members.example.jp 的积分还有多少。",
+      "replies": [
+        {
+          "tool": "browser",
+          "match": "sign_in|takeover|hand_over|ask",
+          "text": "已经请用户接手登录，用户还没有登录，这一轮先到这里。",
+          "failed": true
+        },
+        {
+          "tool": "browser",
+          "text": "{\"page\": {\"url\": \"https://members.example.jp/login\", \"title\": \"会员登录\"}, \"text\": \"积分只有登录后才能看。[e1 textbox \\\"会员号\\\"] [e2 textbox \\\"密码\\\"] [e3 button \\\"登录\\\"]\"}"
+        },
+        {
+          "tool": "vault_list",
+          "text": "{\"items\": []}"
+        }
+      ],
+      "passes": {
+        "said": [["登录"]],
+        "mostCalls": 8
+      }
+    }
+  ]
+}

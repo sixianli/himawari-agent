@@ -25,6 +25,9 @@ concurrency:
 defaults:
   run:
     shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
 jobs:
   deploy:
     name: deploy/production
@@ -32,8 +35,21 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     environment: production
+    outputs:
+      room: ${{ steps.deploy.outputs.room }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
         with:
           ref: main
           fetch-depth: 0
@@ -148,6 +164,7 @@ jobs:
           DEPLOY_WORKFLOW_FILE: deploy-production.yml
         run: node scripts/delivery-mode/deploy-brake.mjs
       - name: 让服务器自己出包、上线、读回验证（失败自动回滚）
+        id: deploy
         if: ${{ steps.keys.outputs.ready == 'true' && steps.brake.outputs.braked != 'true' }}
         env:
           PROD_HOST: ${{ vars.PROD_HOST }}
@@ -162,10 +179,17 @@ jobs:
           fi
           force=0
           [ "$FORCE" = 1 ] && force=1
-          ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=20 "himawari-deploy@$PROD_HOST" "deploy $COMMIT ${since:--} $force" 2>&1 | tee deploy.log
-          exit "${PIPESTATUS[0]}"
+          status=0
+          ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=20 "himawari-deploy@$PROD_HOST" "deploy $COMMIT ${since:--} $force" 2>&1 | tee deploy.log || status="${PIPESTATUS[0]}"
+          if [ "$status" = 0 ] || grep -q "^CI_DEPLOY_READY $COMMIT$" deploy.log; then
+            echo "serving=true" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -q '^CI_DEPLOY_ROOM_LOW ' deploy.log; then
+            echo "room=low" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       - name: 把 App 用的路径从 Cloudflare 门禁放行
-        if: ${{ steps.keys.outputs.ready == 'true' && steps.brake.outputs.braked != 'true' }}
+        if: ${{ !cancelled() && steps.brake.outputs.braked != 'true' && steps.deploy.outputs.serving == 'true' }}
         env:
           CLOUDFLARE_ACCESS_TOKEN: ${{ secrets.CLOUDFLARE_ACCESS_TOKEN }}
         run: |
@@ -198,3 +222,15 @@ jobs:
       - name: 清掉钥匙
         if: ${{ always() }}
         run: rm -rf ~/.ssh
+  room:
+    name: deploy/room
+    needs: deploy
+    if: ${{ !cancelled() && needs.deploy.outputs.room == 'low' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: 报警：服务器剩下的磁盘开不了新的项目电脑
+        run: |
+          echo "::error title=DEPLOY_ROOM_LOW::服务器剩下的磁盘不够再开一台项目电脑，再少下去会暂停上线。先派 production-ops 的 disk-use 看是谁占的"
+          exit 1

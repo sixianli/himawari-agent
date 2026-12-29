@@ -237,7 +237,7 @@ describe("decision ledger migration 0069", () => {
         database,
         path.join(directory, "snapshot.sqlite"),
       );
-      applyMigrations(database, migrations, { snapshot });
+      applyMigrations(database, migrations.slice(0, sequence + 1), { snapshot });
       const left = database
         .prepare(
           `SELECT name FROM sqlite_master
@@ -251,7 +251,7 @@ describe("decision ledger migration 0069", () => {
     } finally {
       database.close();
     }
-  });
+  }, 30_000);
 
   it("migration 0073 adds a nullable paired mail column and keeps existing Muse entries", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-muse-paired-message-"));

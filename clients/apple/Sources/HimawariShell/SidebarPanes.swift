@@ -11,6 +11,7 @@ public struct MainChatPane: View {
     private let doors: MainChatDoors
     @State private var lookup: MainThreadLookup
     @State private var lookupAttempt = 0
+    @State private var browserSignIn: PendingApproval?
     @Environment(\.scenePhase) private var scenePhase
 
     public init(
@@ -18,18 +19,20 @@ public struct MainChatPane: View {
         chat: ChatStore,
         openApprovals: @escaping () -> Void,
         openMemoryBatch: @escaping @MainActor ([String]) -> Void,
-        openDoneActions: @escaping @MainActor () -> Void
+        openModels: @escaping @MainActor () -> Void,
+        openSkill: @escaping @MainActor @Sendable (String) -> Void,
+        openOwed: @escaping @MainActor ([String]) -> Void
     ) {
         self.model = model
         self.chat = chat
-        doors = MainChatDoors(herPage: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, doneActions: openDoneActions)
+        doors = MainChatDoors(herPage: nil, tasks: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, soul: nil, skill: openSkill, owed: openOwed, project: nil, projectLine: nil)
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
     }
 
     public var body: some View {
         Group {
             if let mainThreadId = lookup.threadId {
-                MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors)
+                MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors, browserSignIn: $browserSignIn)
             } else {
                 MainThreadConnecting()
             }
@@ -51,14 +54,20 @@ public struct HerSectionPane: View {
     private let talk: (String) -> Void
     private let openChat: () -> Void
     private let opensMemoryBatch: [String]?
+    private let opensModels: Bool
+    private let opensSkill: String?
+    private let opensOwed: [String]?
 
-    public init(model: AppModel, section: HerSection, workspace: HerWorkspace, talk: @escaping (String) -> Void, openChat: @escaping () -> Void, opensMemoryBatch: [String]? = nil) {
+    public init(model: AppModel, section: HerSection, workspace: HerWorkspace, talk: @escaping (String) -> Void, openChat: @escaping () -> Void, opensMemoryBatch: [String]? = nil, opensModels: Bool = false, opensSkill: String? = nil, opensOwed: [String]? = nil) {
         self.model = model
         self.section = section
         self.workspace = workspace
         self.talk = talk
         self.openChat = openChat
         self.opensMemoryBatch = opensMemoryBatch
+        self.opensModels = opensModels
+        self.opensSkill = opensSkill
+        self.opensOwed = opensOwed
     }
 
     public var body: some View {
@@ -77,8 +86,11 @@ public struct HerSectionPane: View {
                     openChat()
                 }
             },
-            opensMemoryBatch: opensMemoryBatch
+            opensMemoryBatch: opensMemoryBatch,
+            opensModels: opensModels,
+            opensSkill: opensSkill,
+            opensOwed: opensOwed
         )
-        .id(section)
+        .id([section.rawValue, opensSkill] + (opensMemoryBatch ?? []) + (opensOwed ?? []))
     }
 }

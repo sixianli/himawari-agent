@@ -34,6 +34,7 @@ import {
   removeDeviceHarnessDirectories,
 } from "../fixtures/device-api-harness.ts";
 import { ingest, perceptionScope, utterance } from "../fixtures/perception-test-client.ts";
+import { unreportedTimeZone } from "../fixtures/unreported-time-zone.ts";
 
 afterEach(removeDeviceHarnessDirectories);
 
@@ -59,8 +60,13 @@ interface Scripted {
   estimateMicros: number;
 }
 
-async function setup(options: { readonly withGeneration?: boolean } = {}) {
+async function setup(
+  options: { readonly withGeneration?: boolean; readonly withoutTimeZone?: boolean } = {},
+) {
   const h = await harness();
+  const timeZone = options.withoutTimeZone
+    ? await unreportedTimeZone(perceptionScope)
+    : fixedTimeZone("Asia/Tokyo");
   const client = await pairAndConfirm(h);
   h.voiceGates.current = ownerSpokenAt(800);
   if (options.withGeneration !== false) {
@@ -75,20 +81,12 @@ async function setup(options: { readonly withGeneration?: boolean } = {}) {
         .run(THREAD_ID, ownerId, agentId, now, now);
       database
         .prepare(
-          `INSERT INTO thread_checkpoint_jobs (
-            id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-            policy_version, status, attempt_count, requested_at
-          ) VALUES ('checkpoint-perception', ?, ?, ?, ?, 1, 1, 'memory-policy-v1', 'completed', 1, ?)`,
-        )
-        .run(GENERATION_ID, ownerId, agentId, THREAD_ID, now);
-      database
-        .prepare(
           `INSERT INTO memory_generations (
-            id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
+            id, owner_id, agent_id, status,
             model_descriptor_ref, policy_version, output_ref
-          ) VALUES (?, 'checkpoint-perception', ?, ?, ?, 'completed', 'model-fixture', 'memory-policy-v1', NULL)`,
+          ) VALUES (?, ?, ?, 'completed', 'model-fixture', 'memory-policy-v1', NULL)`,
         )
-        .run(GENERATION_ID, ownerId, agentId, THREAD_ID);
+        .run(GENERATION_ID, ownerId, agentId);
     } finally {
       database.close();
     }
@@ -122,7 +120,7 @@ async function setup(options: { readonly withGeneration?: boolean } = {}) {
     payloads,
     protector: h.protector,
     clock: h.clock,
-    timeZone: fixedTimeZone("Asia/Tokyo"),
+    timeZone,
   });
   const scripted: Scripted = { prompts: [], replies: [], costMicros: 120, estimateMicros: 200 };
   const model: PerceptionExtractionModel = {
@@ -147,7 +145,7 @@ async function setup(options: { readonly withGeneration?: boolean } = {}) {
   const episodes = new ProductionPerceptionInbox({
     scope: perceptionScope,
     store: h.repository.perception(),
-    timeZone: fixedTimeZone("Asia/Tokyo"),
+    timeZone,
     clock: h.clock,
   });
   episodes.registerSource(inbox.sources);
@@ -171,7 +169,7 @@ async function setup(options: { readonly withGeneration?: boolean } = {}) {
     tag: async () => sequentialPlaceholderTag(),
     configuration: () => configuration.current,
     deviceConfiguration: () => h.configuration.current,
-    timeZone: fixedTimeZone("Asia/Tokyo"),
+    timeZone,
     clock: h.clock,
   });
   const closeEpisode = () =>
@@ -280,7 +278,7 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
       episodes: 1,
       done: 1,
       memories: 1,
-      tentative: 0,
+      reference: 0,
       costMicros: 120,
     });
     expect(s.scripted.prompts[0]).toContain("我不吃香菜，以后点菜都别放");
@@ -288,7 +286,7 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
     expect(memory?.id.startsWith("memory:perception:")).toBe(true);
     expect(memory?.sourceRefs).toEqual([said.id]);
     expect(memory?.sourceTypes).toEqual({ [said.id]: "perception" });
-    expect(memory?.attributes?.tentative).toBeUndefined();
+    expect(memory?.attributes?.origin).toBe("owner");
     expect(await s.h.readText(memory?.contentRef ?? "")).toBe("主人不吃香菜");
     expect((await s.ledger()).map(({ outcome, reasonCode }) => ({ outcome, reasonCode }))).toEqual([
       { outcome: "kept", reasonCode: PERCEPTION_REASON_CODES.committed },
@@ -300,7 +298,7 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
     expect(s.scripted.prompts).toHaveLength(1);
   });
 
-  it("keeps things that were not said by the owner, or scored low, only as tentative memories", async () => {
+  it("keeps things that were not said by the owner, or scored low, only as reference material from perception", async () => {
     const s = await setup();
     const mine = owner(s.h, "我可能想换一份工作吧");
     const other = utterance(s.h, "他下个月要搬去大阪", {
@@ -323,10 +321,10 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
       }),
     );
     const report = await s.service.runOnce();
-    expect(report).toMatchObject({ memories: 0, tentative: 2 });
+    expect(report).toMatchObject({ memories: 0, reference: 2 });
     const memories = await s.memories();
     expect(memories).toHaveLength(2);
-    expect(memories.every(({ attributes }) => attributes?.tentative === true)).toBe(true);
+    expect(memories.every(({ attributes }) => attributes?.origin === "perception")).toBe(true);
     expect((await s.ledger()).map(({ reasonCode }) => reasonCode).sort()).toEqual([
       PERCEPTION_REASON_CODES.belowThreshold,
       PERCEPTION_REASON_CODES.keptTentative,
@@ -349,7 +347,7 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
       }),
     );
     const report = await s.service.runOnce();
-    expect(report).toMatchObject({ memories: 0, tentative: 0, discarded: 3 });
+    expect(report).toMatchObject({ memories: 0, discarded: 3 });
     expect(await s.memories()).toEqual([]);
     expect((await s.ledger()).map(({ outcome, reasonCode }) => ({ outcome, reasonCode }))).toEqual(
       [1, 2, 3].map(() => ({
@@ -371,7 +369,7 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
     );
     const report = await s.service.runOnce();
     expect(s.scripted.prompts[0]).not.toContain("Qz7mWx42Lp");
-    expect(report).toMatchObject({ memories: 0, tentative: 0, discarded: 1 });
+    expect(report).toMatchObject({ memories: 0, discarded: 1 });
     expect(await s.memories()).toEqual([]);
   });
 
@@ -693,6 +691,32 @@ describe("[ADR-0285] a finished episode goes to the main conversation's inbox", 
     s.scripted.replies.push(reply({}));
     await s.service.runOnce();
     expect(s.inboxRows()).toHaveLength(1);
+  });
+
+  const spokenEpisode = async (withoutTimeZone: boolean) => {
+    const s = await setup({ withoutTimeZone });
+    await ingest(s.h, s.client, [owner(s.h, "我不吃香菜，以后点菜都别放")]);
+    s.closeEpisode();
+    s.scripted.replies.push(reply({}));
+    await s.service.runOnce();
+    return {
+      event: (await s.h.readText(s.inboxRows()[0]?.summaryRef ?? "")) ?? "",
+      prompt: s.scripted.prompts[0] ?? "",
+    };
+  };
+
+  it("[ADR-0335] says the owner's time zone is not known yet, in the inbox event and to the extraction model, before a device reports one", async () => {
+    const unknown = await spokenEpisode(true);
+    expect(unknown.event).toContain("（用户在哪个时区还不知道，这里的时间都按 UTC 给）");
+    expect(unknown.event).not.toContain("用户当地时间");
+    expect(unknown.prompt.endsWith("用户在哪个时区还不知道，这里的时间都按 UTC 给")).toBe(true);
+  });
+
+  it("[ADR-0335] REVERSE: gives the owner's local time, and never calls the time zone unknown, once a device has reported one", async () => {
+    const known = await spokenEpisode(false);
+    expect(known.event).toContain("（用户当地时间）");
+    expect(known.prompt).not.toBe("");
+    expect(known.prompt).not.toContain("用户在哪个时区还不知道");
   });
 
   it("REVERSE: while perception is paused, no episode enters the inbox", async () => {

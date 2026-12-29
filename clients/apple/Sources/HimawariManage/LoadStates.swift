@@ -1,4 +1,28 @@
+import HimawariDesign
 import SwiftUI
+
+public enum ReadPhase: Equatable, Sendable {
+    case loading
+    case loaded
+    case failed
+
+    func and(_ other: ReadPhase) -> ReadPhase {
+        if self == .failed || other == .failed { return .failed }
+        return self == .loaded && other == .loaded ? .loaded : .loading
+    }
+
+    mutating func finish(_ read: Bool) {
+        if read {
+            self = .loaded
+        } else if self != .loaded, !Task.isCancelled {
+            self = .failed
+        }
+    }
+
+    mutating func tryAgain() {
+        if self == .failed { self = .loading }
+    }
+}
 
 struct EmptyState: View {
     let title: String
@@ -7,7 +31,7 @@ struct EmptyState: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label(title, systemImage: systemImage)
+            Label(wholeTitle: title, systemImage: systemImage)
         } description: {
             if let detail {
                 Text(detail)
@@ -23,10 +47,23 @@ struct LoadFailedState: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label(title, systemImage: "exclamationmark.icloud")
+            Label(wholeTitle: title, systemImage: "exclamationmark.icloud")
         } actions: {
             Button(M.tryAgain) { Task { await retry() } }
                 .buttonStyle(.bordered)
         }
+    }
+}
+
+struct LoadingState: View {
+    var body: some View {
+        ProgressView().controlSize(.large)
+    }
+}
+
+extension View {
+    func fillsPage() -> some View {
+        frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+            .outsideRowCard()
     }
 }

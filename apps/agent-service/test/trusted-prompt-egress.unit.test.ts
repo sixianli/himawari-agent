@@ -8,7 +8,8 @@ import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import * as promptCatalog from "@himawari-agent/prompt-catalog";
 import {
-  REVIEW_PREREVIEW,
+  PERCEPTION_EXTRACT,
+  RUN_GAP_UNTRIED,
   renderPrompt,
   TRUSTED_PROMPT_TEXTS,
   trustedPromptTexts,
@@ -18,7 +19,7 @@ import { createProductionModelEgress } from "../src/production-model-egress.js";
 
 const PLACEHOLDER = /\[(?:密码|验证码|证件号|银行卡 尾号\d{4})#[a-z]{8}\]|\[密钥\]/u;
 const CONFIDENCE = "0 到 1000 的整数";
-const FIXED = REVIEW_PREREVIEW.text;
+const FIXED = PERCEPTION_EXTRACT.text;
 const fixedWithData = (ownerMessage: string) =>
   [FIXED, JSON.stringify({ ownerMessage })].join("\n");
 
@@ -136,6 +137,13 @@ describe("Himawari's own fixed prompt text on the way to the model", () => {
 
   it("[I-78] trusts every fixed text of every catalog module, so a new module cannot be left out", () => {
     expect(TRUSTED_PROMPT_TEXTS).toEqual(trustedPromptTexts(Object.values(promptCatalog)));
+  });
+
+  it("[ADR-0400] keeps the reason to go on readable when it follows words about a code", async () => {
+    const goOn = `验证码：${RUN_GAP_UNTRIED.text}123456`;
+    expect(TRUSTED_PROMPT_TEXTS).toContain(RUN_GAP_UNTRIED.text);
+    const { messages } = await sent([{ role: "user", content: goOn }]);
+    expect(messages[0]?.content).toContain(RUN_GAP_UNTRIED.text);
   });
 
   it("[I-78] does not let a keyword in the fixed text reach a number in the data right after it", async () => {

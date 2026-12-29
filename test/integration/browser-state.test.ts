@@ -10,6 +10,7 @@ const WAITS = { slowAfterMs: 500, reopenAfterMs: REOPEN_MS, giveUpAfterMs: REOPE
 
 const browser = new LiveBrowser();
 const asked = new Map<string, number>();
+let finishLate: () => void = () => undefined;
 
 function html(response: ServerResponse, body: string, status = 200, headers = {}) {
   response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers });
@@ -27,7 +28,20 @@ const site: RequestListener = (request, response) => {
     response.write(`<!doctype html><title>white</title>${" ".repeat(4096)}`);
     return;
   }
+  if (pathname === "/late") {
+    response.writeHead(200, { "content-type": "text/html" });
+    response.write(`<!doctype html><title>late</title>${" ".repeat(4096)}`);
+    finishLate = () =>
+      response.end("<button onclick=\"this.textContent='hit'\">late page</button>");
+    return;
+  }
+  if (pathname === "/leads-on")
+    return html(
+      response,
+      `<title>leads on</title><style>*{margin:0}a{position:fixed;inset:0}</style><a href="/late">go on</a>`,
+    );
   if (pathname === "/hangs-up") return void request.socket.destroy();
+  if (pathname === "/shut-without-a-word") return void response.writeHead(403).end();
   if (pathname === "/shut") return html(response, "<title>no</title>Access Denied", 403);
   if (pathname === "/check")
     return html(response, "<title>wait</title>Verify", 403, { "cf-mitigated": "challenge" });
@@ -109,6 +123,9 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
     "tells apart a site that refuses, one that wants the owner and one that hangs up",
     async () => {
       expect(stateOf(await open("/shut"))).toMatchObject({ phase: "refused", status: 403 });
+      const wordless = await open("/shut-without-a-word");
+      expect(wordless).toMatchObject({ ok: false });
+      expect(stateOf(wordless)).toMatchObject({ phase: "refused", status: 403 });
       expect(stateOf(await open("/check"))).toMatchObject({ phase: "needs_you" });
       expect(stateOf(await open("/hangs-up"))).toMatchObject({ phase: "failed" });
       expect(stateOf(await open("/fine"))).toMatchObject({ phase: "shown" });
@@ -164,6 +181,42 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
   );
 
   it(
+    "leaves the page the owner pressed on in view until the next one has something to show, and lets no press through meanwhile",
+    async () => {
+      await open("/leads-on");
+      await watching(async (live) => {
+        await live.next(inPhase("shown"));
+        await live.frame();
+        live.send({ type: "control", mode: "takeover" });
+        await live.next((message) => message.type === "control");
+        await live.picturesUntilStill(400);
+        live.messages.splice(0);
+        live.send({ type: "tap", x: 0.5, y: 0.5 });
+        await expect.poll(() => asked.get("/late")).toBe(1);
+        await new Promise((resolve) => setTimeout(resolve, REOPEN_MS));
+        live.send({ type: "tap", x: 0.05, y: 0.02 });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const said = live.messages.filter(({ type }) => type === "state");
+        expect(said.length).toBeGreaterThan(0);
+        expect(said.map(({ state }) => state)).toEqual(
+          said.map(() => expect.objectContaining({ phase: "shown", loading: expect.anything() })),
+        );
+        live.messages.splice(0);
+        finishLate();
+        const { state } = await live.next(
+          (message) => message.type === "state" && message.state?.loading === undefined,
+        );
+        expect(state).toMatchObject({ phase: "shown" });
+        await live.next(({ type, url }) => type === "frame" && url === `${SITE}/late`);
+      });
+      const read = JSON.stringify(await browser.act({ action: "read" }));
+      expect(read).toContain("late page");
+      expect(read).not.toContain("hit");
+    },
+    CALL_MS,
+  );
+
+  it(
     "opens the page again when the owner asks for it on the phone",
     async () => {
       asked.delete("/never");
@@ -185,7 +238,7 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
   );
 
   it(
-    "keeps the picture on the phone when the browser has to start over for another site",
+    "goes to another site through another way out without starting over, and shows the phone the new page even when it looks the same",
     async () => {
       await open("/one-door");
       await watching(async (live) => {
@@ -197,6 +250,7 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
         await live.next(inPhase("shown"));
         await live.next((message) => message.type === "frame" && message.url === url);
         expect(live.messages.filter((message) => message.type === "end")).toEqual([]);
+        expect(await browser.log()).not.toContain('"event":"browser.lost"');
       });
     },
     CALL_MS,
@@ -216,11 +270,11 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
   );
 
   it(
-    "says the browser stopped by itself, and opens the page afresh when asked to try again",
+    "says the browser stopped by itself, and puts the page back by itself, once a minute at most",
     async () => {
-      for (const [lost, part] of [
-        ["page.lost", "renderer"],
-        ["browser.lost", "browser"],
+      for (const [lost, part, byItself] of [
+        ["page.lost", "renderer", true],
+        ["browser.lost", "browser", false],
       ] as const) {
         await open("/first");
         await watching(async (live) => {
@@ -230,7 +284,11 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
           browser.kill(part);
           const over = (await live.next(inPhase("failed"))).state;
           expect(over).toMatchObject({ site: NAME, why: "stopped" });
-          live.send({ type: "again" });
+          if (!byItself) {
+            await new Promise((resolve) => setTimeout(resolve, 1_000));
+            expect(live.messages.filter(inPhase("shown"))).toEqual([]);
+            live.send({ type: "again" });
+          }
           await live.next(inPhase("shown"));
           await live.frame();
         });

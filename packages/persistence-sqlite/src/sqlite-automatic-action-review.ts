@@ -120,7 +120,6 @@ export class SqliteAutomaticActionReview {
       runId: intent.runId,
       executionLeaseId: lease.executionLeaseId,
       expectedLeaseRevision: lease.expectedLeaseRevision,
-      at: now,
     });
     const run = this.db
       .prepare(

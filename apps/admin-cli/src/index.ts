@@ -28,13 +28,11 @@ import {
   stableErrorCode,
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
-import { runCapabilitiesCommand } from "./capabilities-command.js";
 import { runDataCommand } from "./data-command.js";
 import { runDiagnoseCommand } from "./diagnose-command.js";
 import { runInitializeCommand } from "./initialize-command.js";
 import { runMemoryCommand } from "./memory-command.js";
 import { runPushCommand } from "./push-command.js";
-import { runSandboxCommand } from "./sandbox-command.js";
 import { runSignInCommand } from "./sign-in-command.js";
 import { lockStoppedTarget } from "./stopped-target-lock.js";
 import { runThreadCommand } from "./thread-command.js";
@@ -266,18 +264,13 @@ function stateLayout(stateRoot: string, runtimeDirectory: string) {
     cache: path.join(stateRoot, "cache"),
     payloadCiphertext: path.join(stateRoot, "data", "payload-ciphertext"),
     authorityFile: path.join(stateRoot, "authority.json"),
-    agentServiceBootBindingFile: path.join(runtimeDirectory, "agent-service.boot.json"),
   });
 }
 
-async function resourceStatus(
-  resourcePath: string,
-  expected: "directory" | "socket",
-): Promise<"available" | "missing" | "unsafe"> {
+async function directoryStatus(resourcePath: string): Promise<"available" | "missing" | "unsafe"> {
   const info = await lstat(resourcePath).catch(() => undefined);
   if (!info) return "missing";
-  const expectedType = expected === "directory" ? info.isDirectory() : info.isSocket();
-  return expectedType && (info.mode & 0o077) === 0 ? "available" : "unsafe";
+  return info.isDirectory() && (info.mode & 0o077) === 0 ? "available" : "unsafe";
 }
 
 async function doctor(configurationPath: string) {
@@ -294,9 +287,8 @@ async function doctor(configurationPath: string) {
         : "unavailable",
     schema: sqlite?.managed ? "available" : "unavailable",
     sqlite: sqlite?.quickCheck === "ok" ? "available" : "unavailable",
-    payload: await resourceStatus(layout.payloadCiphertext, "directory"),
-    worker: await resourceStatus(path.join(layout.runtime, "execution.sock"), "socket"),
-    memory: await resourceStatus(configuration.memory.storagePath, "directory"),
+    payload: await directoryStatus(layout.payloadCiphertext),
+    memory: await directoryStatus(configuration.memory.storagePath),
     identity: configuration.identity || configuration.publicMode ? "unavailable" : "not-required",
   });
   const ready = Object.entries(dependencies).every(
@@ -791,10 +783,6 @@ export async function runAdminCli(
   errorOutput: NodeJS.WritableStream = process.stderr,
 ): Promise<number> {
   try {
-    if (arguments_[0] === "capabilities") {
-      output.write(`${JSON.stringify(await runCapabilitiesCommand(arguments_))}\n`);
-      return 0;
-    }
     if (arguments_[0] === "workspace") {
       output.write(`${JSON.stringify(await runWorkspaceCommand(arguments_))}\n`);
       return 0;
@@ -825,10 +813,6 @@ export async function runAdminCli(
     }
     if (arguments_[0] === "memory") {
       output.write(`${JSON.stringify(await runMemoryCommand(arguments_, output))}\n`);
-      return 0;
-    }
-    if (arguments_[0] === "sandbox") {
-      output.write(`${JSON.stringify(await runSandboxCommand(arguments_, output))}\n`);
       return 0;
     }
     const parsed = parseArguments(arguments_);

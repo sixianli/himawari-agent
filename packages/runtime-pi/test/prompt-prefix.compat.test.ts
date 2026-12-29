@@ -23,15 +23,22 @@ import {
 } from "@himawari-agent/application/runtime-port";
 import {
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
+  CHAT_CAPABILITIES_SKILLS,
   CHAT_MATERIAL_NOW_EMPTY,
+  CHAT_SKILL_CHANGES_MARKER,
+  CHAT_SKILL_CHANGES_NONE,
+  CHAT_SOUL_CHANGED_MARKER,
+  CHAT_SOUL_SECTION,
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_MATERIAL_RULES,
+  COMPACTION_SUMMARY_CLOSING,
+  COMPACTION_TEXT_SUMMARY_FOCUS,
   CONVERSATION_RECALL_TURN,
   RECALLED_LINES_ALREADY_ATTACHED,
   REVIEW_BOARD_HEADER,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   approximateTokens,
   COMPACTION_TRIGGER_CAP_TOKENS,
@@ -48,6 +55,7 @@ import {
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
 } from "../src/index.js";
+import { requestPartsOf } from "../src/request-parts.js";
 import { requestShapeOf } from "../src/request-shape-observation.js";
 import { allowAdmission, fixtureExecutionLease } from "./helpers/admission.js";
 import { testModelEgress } from "./helpers/model-egress.js";
@@ -73,8 +81,11 @@ afterEach(async () => {
 });
 
 type Reply =
-  | { readonly text: string }
+  | { readonly text: string; readonly cut?: true; readonly unsignedThinking?: string }
   | {
+      readonly cut?: true;
+      readonly unsignedThinking?: string;
+      readonly said?: string;
       readonly tool: string;
       readonly input: string;
       readonly also?: readonly { readonly tool: string; readonly input: string }[];
@@ -91,32 +102,34 @@ function messagesStream(index: number, answer: Exclude<Reply, { status: number }
   const event = (type: string, data: Record<string, unknown>) =>
     `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
   const calls = "tool" in answer ? [answer, ...(answer.also ?? [])] : [];
-  const blocks =
-    "tool" in answer
-      ? calls.flatMap(({ tool, input }, at) => [
-          event("content_block_start", {
-            index: at,
-            content_block: {
-              type: "tool_use",
-              id: at === 0 ? `toolu_${index}` : `toolu_${index}_${at}`,
-              name: tool,
-              input: {},
-            },
-          }),
-          event("content_block_delta", {
-            index: at,
-            delta: { type: "input_json_delta", partial_json: input },
-          }),
-          event("content_block_stop", { index: at }),
-        ])
+  const said = "tool" in answer ? answer.said : answer.text;
+  const contents = [
+    ...(answer.unsignedThinking === undefined
+      ? []
       : [
-          event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
-          event("content_block_delta", {
-            index: 0,
-            delta: { type: "text_delta", text: answer.text },
-          }),
-          event("content_block_stop", { index: 0 }),
-        ];
+          {
+            block: { type: "thinking", thinking: "", signature: "" },
+            delta: { type: "thinking_delta", thinking: answer.unsignedThinking },
+          },
+        ]),
+    ...(said === undefined
+      ? []
+      : [{ block: { type: "text", text: "" }, delta: { type: "text_delta", text: said } }]),
+    ...calls.map(({ tool, input }, at) => ({
+      block: {
+        type: "tool_use",
+        id: at === 0 ? `toolu_${index}` : `toolu_${index}_${at}`,
+        name: tool,
+        input: {},
+      },
+      delta: { type: "input_json_delta", partial_json: input },
+    })),
+  ];
+  const blocks = contents.flatMap(({ block, delta }, at) => [
+    event("content_block_start", { index: at, content_block: block }),
+    event("content_block_delta", { index: at, delta }),
+    event("content_block_stop", { index: at }),
+  ]);
   return [
     event("message_start", {
       message: {
@@ -195,9 +208,17 @@ async function loopback(reply: (index: number, body: string) => Reply) {
           ],
         }),
       );
+      if (answer.cut) {
+        response.end();
+        return;
+      }
       response.write(frame({}, "tool_calls"));
     } else {
       response.write(frame({ role: "assistant", content: answer.text }));
+      if (answer.cut) {
+        response.end();
+        return;
+      }
       response.write(frame({}, "stop"));
     }
     response.end("data: [DONE]\n\n");
@@ -215,6 +236,8 @@ interface Turn {
   readonly systemInstruction?: string;
   readonly sessionId?: string;
   readonly threadId?: string;
+  readonly thinkingLevel?: RuntimeRequest["thinkingLevel"];
+  readonly needsMoreThought?: true;
 }
 
 class ConversationProjection implements RuntimeProjectionPort {
@@ -232,6 +255,7 @@ class ConversationProjection implements RuntimeProjectionPort {
         : {}),
       prompt: { id: "prompt", content: this.turn.prompt, occurredAt: this.turn.occurredAt ?? NOW },
       contextBlocks: this.turn.blocks ?? [],
+      ...(this.turn.needsMoreThought ? { needsMoreThought: true as const } : {}),
     };
   }
 
@@ -282,7 +306,6 @@ class SearchTools implements RuntimeToolPort {
     return [
       {
         capabilityRef: "web-search",
-        capabilityHandleRef: "handle-web-search",
         name: "web_search",
         description: "Search the web",
         parameters: {
@@ -294,7 +317,6 @@ class SearchTools implements RuntimeToolPort {
       },
       {
         capabilityRef: "reminder.set",
-        capabilityHandleRef: null,
         name: "reminder_create",
         description: "Set a reminder for the owner",
         parameters: {
@@ -333,7 +355,6 @@ class PerceptionTools extends SearchTools {
       ...(await super.listAuthorized()),
       {
         capabilityRef: "device.action",
-        capabilityHandleRef: null,
         name: "device_action",
         description: "Do one thing on the owner's device",
         parameters: {
@@ -345,7 +366,6 @@ class PerceptionTools extends SearchTools {
       },
       {
         capabilityRef: "perception.read",
-        capabilityHandleRef: null,
         name: "perception_read",
         description: "Read what the owner's devices recorded",
         parameters: {
@@ -452,40 +472,18 @@ function runRequest(runId: string): RuntimeRequest {
     modelRef: "loopback-primary",
     systemInstructionRef: "payload-system",
     contextEnvelopeRef: "payload-context",
-    workerResultRefs: [],
-    capabilityHandleRefs: ["handle-web-search"],
     budget: { maxTurns: 4 },
     correlationId: "correlation-prefix",
     dataClassification: "private",
   } as unknown as RuntimeRequest;
 }
 
-class TaskHandleTools extends SearchTools {
-  override async listAuthorized(runId?: string): Promise<readonly RuntimeToolDescriptor[]> {
-    const [, reminder] = await super.listAuthorized();
-    const task = (action: string): RuntimeToolDescriptor => ({
-      capabilityRef: `execution.task.${action}`,
-      capabilityHandleRef: null,
-      handleBound: true,
-      name: `background_task_${action}`,
-      description: `Task ${action}`,
-      parameters: {
-        type: "object",
-        properties: { resourceRef: { type: "string" } },
-        required: ["resourceRef"],
-        additionalProperties: false,
-      },
-    });
-    return runId === "run-prefix-2"
-      ? [reminder as RuntimeToolDescriptor]
-      : [
-          reminder as RuntimeToolDescriptor,
-          task("status"),
-          task("output"),
-          task("cancel"),
-          task("start"),
-        ];
-  }
+function gate() {
+  let open: () => void = () => undefined;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { open: () => open(), opened };
 }
 
 async function conversation(
@@ -495,6 +493,7 @@ async function conversation(
   dependencies: Partial<PiAgentRuntimeAdapterDependencies> = {},
   expectCompleted = true,
   nativeApi?: "anthropic-messages",
+  model?: string,
 ) {
   const server = await loopback(reply);
   const models = new ConfiguredPiModelBindingPort({
@@ -504,13 +503,13 @@ async function conversation(
         routingClass: "primary",
         priority: 1,
         provider: "magpie",
-        model: "group/main",
+        model: model ?? "group/main",
         version: "v1",
         name: "loopback",
         api: "openai-completions",
         ...(nativeApi === undefined ? {} : { nativeApi }),
         baseUrl: server.baseUrl,
-        reasoning: false,
+        reasoning: model !== undefined,
         input: ["text"],
         cost:
           nativeApi === undefined
@@ -550,6 +549,7 @@ async function conversation(
       modelRef: "loopback-primary",
       ...(turn.sessionId === undefined ? {} : { sessionId: turn.sessionId }),
       ...(turn.threadId === undefined ? {} : { threadId: turn.threadId }),
+      ...(turn.thinkingLevel === undefined ? {} : { thinkingLevel: turn.thinkingLevel }),
     } as RuntimeRequest))
       events.push(event);
     if (expectCompleted)
@@ -567,36 +567,40 @@ async function conversation(
   };
 }
 
-const OVER_THE_LINE_SAVED: readonly unknown[] = [
-  ["第一问", "alpha bravo ", 20_000],
-  ["第二问", "charlie delta ", 90_000],
-].flatMap(([question, filler, input], index) => {
-  const at = Date.parse("2026-11-02T00:10:00.000Z") + index * 60_000;
-  return [
-    {
-      role: "user",
-      content: [{ type: "text", text: `${question}${String(filler).repeat(9_000)}` }],
-      timestamp: at,
-    },
-    {
-      role: "assistant",
-      api: "openai-completions",
-      provider: "magpie",
-      model: "group/main",
-      content: [{ type: "text", text: `旧回答${index}` }],
-      usage: {
-        input,
-        output: 1,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: Number(input) + 1,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+const overTheLineSaved = (repeats: number): readonly unknown[] =>
+  [
+    ["第一问", "alpha bravo ", 20_000],
+    ["第二问", "charlie delta ", 90_000],
+  ].flatMap(([question, filler, input], index) => {
+    const at = Date.parse("2026-11-02T00:10:00.000Z") + index * 60_000;
+    return [
+      {
+        role: "user",
+        content: [{ type: "text", text: `${question}${String(filler).repeat(repeats)}` }],
+        timestamp: at,
       },
-      stopReason: "stop",
-      timestamp: at + 1_000,
-    },
-  ];
-});
+      {
+        role: "assistant",
+        api: "openai-completions",
+        provider: "magpie",
+        model: "group/main",
+        content: [{ type: "text", text: `旧回答${index}` }],
+        usage: {
+          input,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: Number(input) + 1,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: "stop",
+        timestamp: at + 1_000,
+      },
+    ];
+  });
+
+const OVER_THE_LINE_SAVED = overTheLineSaved(9_000);
+const TOO_LONG_TO_REPEAT_SAVED = overTheLineSaved(14_000);
 
 const memoryBlock = (content: string, ref = "memory-1"): RuntimeProjectionContextBlock => ({
   authority: "non-authoritative",
@@ -675,6 +679,56 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(bodies[1]).toContain("明天是否需要带伞");
     expect(bodies[1]).toContain("主人住在东京都北区");
     expect(bodies[2]).toContain("2026-11-02T09:50:00+09:00");
+  });
+
+  it("[THINKING-REPLAY] sends an unsigned model's earlier thinking back as thinking, never as something it said", async () => {
+    const thinking = "用户想知道要不要带伞，先查天气再回答。";
+    const said = "我先查一下明天的天气。";
+    const { bodies, requestsPerTurn } = await conversation(
+      THREE_TURNS,
+      (index) =>
+        index === 0
+          ? {
+              unsignedThinking: thinking,
+              said,
+              tool: "web_search",
+              input: JSON.stringify({ query: "明天天气" }),
+            }
+          : { unsignedThinking: `${thinking}${index}`, text: `回答${index}` },
+      undefined,
+      undefined,
+      true,
+      "anthropic-messages",
+    );
+    expect(requestsPerTurn).toEqual([2, 1, 1]);
+    const replies = (
+      JSON.parse(bodies.at(-1) as string).messages as {
+        readonly role: string;
+        readonly content: readonly Record<string, unknown>[];
+      }[]
+    ).filter(({ role }) => role === "assistant");
+    expect(
+      replies.map(({ content }) =>
+        content.map(({ type, text, thinking: thought, signature }) =>
+          type === "thinking" ? [type, thought, signature] : [type, text],
+        ),
+      ),
+    ).toEqual([
+      [
+        ["thinking", thinking, ""],
+        ["text", said],
+        ["tool_use", undefined],
+      ],
+      [
+        ["thinking", `${thinking}1`, ""],
+        ["text", "回答1"],
+      ],
+      [
+        ["thinking", `${thinking}2`, ""],
+        ["text", "回答2"],
+      ],
+    ]);
+    expect(findConversationBreak(bodies)).toBeNull();
   });
 
   it("[MEMORY-DATE] writes each memory's date after it in the configured time zone and keeps later turns append-only", async () => {
@@ -815,7 +869,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       const names = (JSON.parse(body).tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       );
-      expect(names).toEqual(["reminder_create", "web_search"]);
+      expect(names).toEqual(["web_search", "reminder_create"]);
     }
     expect(bodies[2]).toContain("2026-11-06 15:00（Asia/Tokyo）");
   });
@@ -831,7 +885,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       (JSON.parse(bodies[0] ?? "").tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       ),
-    ).toEqual(["reminder_create", "device_action", "perception_read", "web_search"]);
+    ).toEqual(["web_search", "reminder_create", "device_action", "perception_read"]);
     expect(bodies[0]).not.toContain(PERCEPTION_MARKER);
     expect(bodies[1]).not.toContain(PERCEPTION_MARKER);
     expect(bodies[2]).not.toContain(PERCEPTION_MARKER);
@@ -919,6 +973,20 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       (index) => ({ text: `回答${index}` }),
     );
     expect(bodies.join("")).not.toContain(PASSWORD);
+    expect(findConversationBreak(bodies)).toBeNull();
+  });
+
+  it("[I-261224-jhvy] masks a password sent after its label in the message before, append-only from the first request", async () => {
+    const turns = [
+      { prompt: "我的网银密码：", blocks: [ownerProfile] },
+      { prompt: PASSWORD, blocks: [ownerProfile] },
+      { prompt: "刚才那个密码有几位？", blocks: [ownerProfile] },
+    ];
+    const { bodies } = await conversation(turns, (index) => ({ text: `回答${index}` }));
+    expect(bodies).toHaveLength(3);
+    expect(bodies.join("")).not.toContain(PASSWORD);
+    expect(bodies[0]).toContain("我的网银密码：\\n</owner-message>");
+    expect(bodies[1]).toMatch(/<owner-message>\\n\[密码#[a-z]{8}\]\\n<\/owner-message>/u);
     expect(findConversationBreak(bodies)).toBeNull();
   });
 
@@ -1293,10 +1361,120 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(bodies[2]).toContain("你是 Himawari。请用中文回答。");
     expect(bodies[2]).not.toContain("语气更轻松");
     expect(bundles.resolved.map(({ identity }) => identity.toolNames)).toEqual([
-      ["reminder_create"],
-      ["reminder_create"],
-      ["reminder_create"],
+      ["web_search", "reminder_create"],
+      ["web_search", "reminder_create"],
+      ["web_search", "reminder_create"],
     ]);
+  });
+
+  describe("[ADR-0368] a skill saved during a conversation leaves the request head alone", () => {
+    const instruction = (...lines: readonly string[]) =>
+      `你是 Himawari。\n${renderPrompt(CHAT_CAPABILITIES_SKILLS, { skills: lines.join("\n") })}\n- 联网搜索照常。`;
+    const documents = "  - documents：做文档时使用。";
+    const report = (version: number) => `  - expense-report（第 ${version} 版）：做报销表时使用。`;
+    const run = async (instructions: readonly string[]) => {
+      const { bodies } = await conversation(
+        instructions.map((systemInstruction, index) => ({
+          prompt: `第${index}轮`,
+          blocks: [ownerProfile],
+          systemInstruction,
+        })),
+        (index) => ({ text: `回答${index}` }),
+        () => undefined,
+        { promptBundles: new FrozenPromptBundles() },
+      );
+      return {
+        bodies,
+        last: bodies.map((body) =>
+          JSON.stringify((JSON.parse(body) as { messages: unknown[] }).messages.at(-1)),
+        ),
+      };
+    };
+
+    it("attaches the new skill once at the end, the next version once, and says once when it is gone", async () => {
+      const { bodies, last } = await run([
+        instruction(documents),
+        instruction(documents, report(1)),
+        instruction(documents, report(1)),
+        instruction(documents, report(2)),
+        instruction(documents),
+        instruction(documents),
+        instruction(report(2)),
+      ]);
+      expect(findConversationBreak(bodies)).toBeNull();
+      const marked = last.map((text) => (text ?? "").includes(CHAT_SKILL_CHANGES_MARKER.text));
+      expect(marked).toEqual([false, true, false, true, true, false, true]);
+      expect(last[1]).toContain(report(1));
+      expect(last[1]).not.toContain(documents);
+      expect(last[3]).toContain(report(2));
+      expect(last[4]).toContain(CHAT_SKILL_CHANGES_NONE.text);
+      expect(last[6]).toContain("不再列出的技能");
+      expect(last[6]).toContain("  - documents");
+      const materials = (body: string | undefined) =>
+        requestPartsOf(body ?? "")
+          ?.filter(({ section }) => section === "material")
+          .map(({ kind }) => kind);
+      expect(materials(bodies[1])).toContain("skill-changes");
+      expect(materials(bodies[2])).not.toContain("skill-changes");
+    });
+
+    it("REVERSE: an unchanged list attaches nothing", async () => {
+      const { last } = await run([instruction(documents), instruction(documents)]);
+      for (const text of last) expect(text).not.toContain(CHAT_SKILL_CHANGES_MARKER.text);
+    });
+  });
+
+  describe("[ADR-0417] changing the Soul during a conversation leaves the request head alone", () => {
+    const FRONT = "你是 Himawari。\n\n# 本轮能力\n- 联网搜索照常。";
+    const soulOf = (version: number, soul: string) =>
+      `${FRONT}\n\n${renderPrompt(CHAT_SOUL_SECTION, { version: String(version), soul })}`;
+    const run = async (instructions: readonly string[]) => {
+      const { bodies } = await conversation(
+        instructions.map((systemInstruction, index) => ({
+          prompt: `第${index}轮`,
+          blocks: [ownerProfile],
+          systemInstruction,
+        })),
+        (index) => ({ text: `回答${index}` }),
+        () => undefined,
+        { promptBundles: new FrozenPromptBundles() },
+      );
+      return bodies.map((body) => ({ body, parts: requestPartsOf(body) ?? [] }));
+    };
+    const first = soulOf(1, "说话\n先给结论。");
+    const second = soulOf(2, "说话\n只说结论。");
+
+    it("keeps the Soul last in the system prompt and attaches each new version once, in full", async () => {
+      const sent = await run([first, second, second, soulOf(3, "说话\n先给结论。")]);
+      expect(findConversationBreak(sent.map(({ body }) => body))).toBeNull();
+      const system = sent[0]?.parts.filter(({ section }) => section === "system") ?? [];
+      expect(system.at(-1)).toMatchObject({ kind: "soul", name: "Soul 第 1 版" });
+      const { messages } = JSON.parse(sent[0]?.body ?? "{}") as { messages: { content: string }[] };
+      expect(messages[0]?.content.endsWith(first.split("\n").at(-1) as string)).toBe(true);
+      const attached = sent.map(({ parts }) =>
+        parts
+          .filter(({ section, kind }) => section === "material" && kind === "soul")
+          .map(({ name }) => name),
+      );
+      expect(attached).toEqual([[], ["Soul 第 2 版"], [], ["Soul 第 3 版"]]);
+      const last = (JSON.parse(sent[1]?.body ?? "{}") as { messages: unknown[] }).messages.at(-1);
+      expect(JSON.stringify(last)).toContain(CHAT_SOUL_CHANGED_MARKER.text);
+      expect(JSON.stringify(last)).toContain("只说结论。");
+    });
+
+    it("changing the Soul leaves the other material word for word, and REVERSE an unchanged Soul attaches nothing", async () => {
+      const [same, changed] = await Promise.all([run([first, first]), run([first, second])]);
+      const others = (sent: Awaited<ReturnType<typeof run>>) =>
+        sent.map(({ parts }) =>
+          parts
+            .filter(
+              ({ kind, section }) => !["soul", "time"].includes(kind) && section !== "history",
+            )
+            .map(({ name, digest }) => [name, digest]),
+        );
+      expect(others(changed)).toEqual(others(same));
+      expect(same[1]?.body).not.toContain(CHAT_SOUL_CHANGED_MARKER.text);
+    });
   });
 
   it("[ADR-0321] marks the compaction point from the saved history, and keeps it until the next compaction", async () => {
@@ -1402,35 +1580,6 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     });
   });
 
-  it("appends tools granted by a handle after the frozen tools and reports them for measurement", async () => {
-    const bundles = new FrozenPromptBundles();
-    const handles: unknown[] = [];
-    const { bodies } = await conversation(
-      THREE_TURNS,
-      (index) => ({ text: `回答${index}` }),
-      () => undefined,
-      {
-        promptBundles: bundles,
-        onHandleTools: (request, observation) => handles.push([request.runId, observation]),
-      },
-    );
-    expect(findConversationBreak(bodies)).toBeNull();
-    for (const body of bodies) {
-      const names = (JSON.parse(body).tools as { function: { name: string } }[]).map(
-        (tool) => tool.function.name,
-      );
-      expect(names).toEqual(["reminder_create", "web_search"]);
-    }
-    expect(JSON.parse(bundles.frozen?.tools ?? "[]")).toEqual([
-      expect.objectContaining({ name: "reminder_create" }),
-    ]);
-    expect(handles).toEqual([
-      ["run-prefix-1", { generation: 1, handleTools: 1 }],
-      ["run-prefix-2", { generation: 1, handleTools: 1 }],
-      ["run-prefix-3", { generation: 1, handleTools: 1 }],
-    ]);
-  });
-
   it("[D1] sends the frozen tool declarations through Pi's request hook, not the live ones", async () => {
     const { bodies } = await conversation(
       THREE_TURNS,
@@ -1485,12 +1634,69 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     );
     expect(bodies).toHaveLength(0);
     expect(turnEvents[0]?.filter((event) => event.type === "runtime.failed")).toEqual([
-      expect.objectContaining({ errorCode: "PI_MODEL_ERROR" }),
+      expect.objectContaining({ errorCode: "PI_REQUEST_HEAD_DIVERGED" }),
     ]);
     expect(JSON.stringify(projection.saved)).toContain("PI_REQUEST_HEAD_DIVERGED");
   });
 
-  it("[COMPACT-1] lets Pi's automatic summary request out under frozen tools and keeps the next turn going", async () => {
+  it("[ADR-0414-D7] a conversation whose record is kept elsewhere starts over from that record, and no model is asked to summarize it", async () => {
+    const asked: string[] = [];
+    const { bodies } = await conversation(
+      [{ prompt: "第三问" }],
+      () => {
+        PROMPT_TOKENS = 30_000;
+        return { text: "好" };
+      },
+      (projection) => {
+        projection.saved = OVER_THE_LINE_SAVED;
+      },
+      {
+        promptBundles: new FrozenPromptBundles(),
+        summaryFromRecord: async (threadId) => {
+          asked.push(threadId);
+          return "从记录接着管：先能记账";
+        },
+      },
+    );
+    expect(asked).toHaveLength(1);
+    expect(bodies).toHaveLength(1);
+    const [answered] = bodies.map((body) => JSON.parse(body));
+    expect(JSON.stringify(answered.messages[1])).toContain("从记录接着管：先能记账");
+    expect(JSON.stringify(answered)).not.toContain("第一问alpha bravo");
+    expect(JSON.stringify(answered.messages.at(-1))).toContain("第三问");
+  });
+
+  it("[COMPACT-6] [I-261224-vdw1] a summary written when a new message arrives repeats the conversation, asks in our own words, and the new message follows a note that it comes first", async () => {
+    const shared: boolean[] = [];
+    const { bodies, turnEvents } = await conversation(
+      [{ prompt: "第三问" }, { prompt: "第四问" }],
+      (index, body) => {
+        PROMPT_TOKENS = 30_000;
+        return { text: body.includes("不要接着对话") ? "摘要：已聊过。" : `回答${index}` };
+      },
+      (projection) => {
+        projection.saved = OVER_THE_LINE_SAVED;
+      },
+      {
+        promptBundles: new FrozenPromptBundles(),
+        onCompactionSummaryRequest: (_request, summary) => shared.push(summary.sharedHead),
+      },
+    );
+    expect(shared).toEqual([true]);
+    const [summary, answered, next] = bodies.map((body) => JSON.parse(body));
+    expect(JSON.stringify(summary)).not.toContain("context summarization assistant");
+    expect(summary.messages[0]).toEqual(answered.messages[0]);
+    expect(answered.tools).toEqual(expect.arrayContaining(summary.tools));
+    expect(JSON.stringify(summary.messages[1])).toContain("第一问alpha bravo");
+    expect(JSON.stringify(summary.messages.at(-1))).toMatch(/最后 \d+ 条消息会原样留在对话里/);
+    expect(JSON.stringify(summary.messages.at(-1))).toContain("第三问");
+    expect(JSON.stringify(answered.messages[1])).toContain(COMPACTION_SUMMARY_CLOSING.text);
+    expect(JSON.stringify(answered.messages.at(-1))).toContain("第三问");
+    expect(next.messages.slice(0, answered.messages.length)).toEqual(answered.messages);
+    expect(turnEvents[0]?.some(({ type }) => type === "runtime.compaction_proposed")).toBe(true);
+  });
+
+  it("[COMPACT-1] [I-261224-vdw1] falls back to Pi's text summary when the conversation cannot be repeated whole, asks it to keep unanswered words apart, and keeps the next turn going", async () => {
     const turns: Turn[] = [{ prompt: "第三问" }, { prompt: "第四问" }];
     const failures: { code: string; message: string }[] = [];
     const purposes: string[] = [];
@@ -1502,7 +1708,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         return { text: body.includes("<conversation>") ? "摘要：已聊过。" : `回答${index}` };
       },
       (projection) => {
-        projection.saved = OVER_THE_LINE_SAVED;
+        projection.saved = TOO_LONG_TO_REPEAT_SAVED;
       },
       {
         promptBundles: new FrozenPromptBundles(),
@@ -1528,7 +1734,11 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       expect(parsed.tools).toBeUndefined();
       expect(parsed.messages[0]).toMatchObject({ role: "system" });
       expect(parsed.messages[0].content).toContain("context summarization assistant");
+      expect(JSON.stringify(parsed.messages.at(-1))).toContain(COMPACTION_TEXT_SUMMARY_FOCUS.text);
+      expect(JSON.stringify(parsed.messages.at(-1))).toContain("第三问");
     }
+    const afterSummary = bodies.find((body) => body.includes("摘要：已聊过。"));
+    expect(afterSummary).toContain(COMPACTION_SUMMARY_CLOSING.text);
     expect(failures).toEqual([]);
     expect(turnEvents.flat().some((event) => event.type === "runtime.compaction_proposed")).toBe(
       true,
@@ -1542,7 +1752,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       turns,
       (index, body) => {
         PROMPT_TOKENS = 30_000;
-        if (body.includes("<conversation>")) return { status: 503 };
+        if (body.includes("不要接着对话")) return { status: 503 };
         return { text: `回答${index}` };
       },
       (projection) => {
@@ -1630,6 +1840,56 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(purposes).toContain("compaction");
   });
 
+  it.each([
+    ["the owner answers back meanwhile", true],
+    ["REVERSE: nobody says anything", false],
+  ])(
+    "[ADR-0395] tidying the conversation after the answer never holds back a reply: %s",
+    async (_name, repliesMeanwhile) => {
+      let abandonTidying: (() => void) | null = null;
+      const seen: boolean[] = [];
+      class TidyingTools extends SearchTools {
+        followStepEnds() {
+          return {
+            take: async () => [],
+            answering: () => undefined,
+            tidying: (abandon: (() => void) | null) => {
+              abandonTidying = abandon;
+              seen.push(abandon !== null);
+            },
+            close: () => undefined,
+          };
+        }
+      }
+      const failures: string[] = [];
+      const { bodies, turnEvents } = await conversation(
+        [
+          { prompt: `第一问${"alpha bravo ".repeat(9000)}` },
+          { prompt: `第二问${"charlie delta ".repeat(8000)}` },
+        ],
+        (index, body) => {
+          PROMPT_TOKENS = index === 1 ? 90_000 : 30_000;
+          if (!body.includes("不要接着对话")) return { text: `回答${index}` };
+          if (repliesMeanwhile) abandonTidying?.();
+          return { text: "摘要：已聊过。" };
+        },
+        () => undefined,
+        {
+          promptBundles: new FrozenPromptBundles(),
+          tools: new TidyingTools(),
+          onModelStreamFailed: (_request, failure) => failures.push(failure.code),
+        },
+      );
+      expect(bodies.filter((body) => body.includes("不要接着对话"))).toHaveLength(1);
+      expect(seen).toEqual([true, false]);
+      expect(turnEvents[1]?.at(-1)).toMatchObject({ type: "runtime.completed" });
+      expect(turnEvents[1]?.some(({ type }) => type === "runtime.compaction_proposed")).toBe(
+        !repliesMeanwhile,
+      );
+      expect(failures).toEqual([]);
+    },
+  );
+
   it("[COMPACT-3] never runs a tool when the shared summary request comes back as a tool call, and reports the failed compaction", async () => {
     const executed: string[] = [];
     class CountingTools extends SearchTools {
@@ -1667,85 +1927,6 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(failures.map((failure) => failure.code)).toContain("PI_COMPACTION_FAILED");
   });
 
-  it("keeps the frozen tools unchanged when task tools come and go with a task handle", async () => {
-    const bundles = new FrozenPromptBundles();
-    const handles: unknown[] = [];
-    const { bodies } = await conversation(
-      THREE_TURNS,
-      (index) => ({ text: `回答${index}` }),
-      () => undefined,
-      {
-        tools: new TaskHandleTools(),
-        promptBundles: bundles,
-        onHandleTools: (request, observation) => handles.push([request.runId, observation]),
-      },
-    );
-    expect(bundles.resolved.map(({ identity }) => identity.toolNames)).toEqual([
-      ["reminder_create"],
-      ["reminder_create"],
-      ["reminder_create"],
-    ]);
-    expect(bundles.frozen?.generation).toBe(1);
-    expect(JSON.parse(bundles.frozen?.tools ?? "[]")).toEqual([
-      expect.objectContaining({ name: "reminder_create" }),
-    ]);
-    const names = bodies.map((body) =>
-      (JSON.parse(body).tools as { function: { name: string } }[]).map(
-        (tool) => tool.function.name,
-      ),
-    );
-    expect(names[1]).toEqual(["reminder_create"]);
-    expect(names[2]).toEqual([
-      "reminder_create",
-      "background_task_status",
-      "background_task_output",
-      "background_task_cancel",
-      "background_task_start",
-    ]);
-    expect(handles).toEqual([
-      ["run-prefix-1", { generation: 1, handleTools: 4 }],
-      ["run-prefix-3", { generation: 1, handleTools: 4 }],
-    ]);
-  });
-
-  class LateGrantTools extends SearchTools {
-    override async listAuthorized(runId?: string): Promise<readonly RuntimeToolDescriptor[]> {
-      const [search, reminder] = (await super.listAuthorized()) as [
-        RuntimeToolDescriptor,
-        RuntimeToolDescriptor,
-      ];
-      const status: RuntimeToolDescriptor = {
-        capabilityRef: "execution.task.status",
-        capabilityHandleRef: null,
-        handleBound: true,
-        name: "background_task_status",
-        description: "Task status",
-        parameters: {
-          type: "object",
-          properties: { resourceRef: { type: "string" } },
-          required: ["resourceRef"],
-          additionalProperties: false,
-        },
-      };
-      if (runId === "run-prefix-1") return [reminder];
-      if (runId === "run-prefix-2") return [search, reminder];
-      return [search, reminder, status];
-    }
-  }
-
-  const messagesConversation = (bundles = new FrozenPromptBundles()) =>
-    conversation(
-      THREE_TURNS,
-      (index) =>
-        index === 1
-          ? { tool: "web_search", input: JSON.stringify({ query: "傍晚天气" }) }
-          : { text: `回答${index}` },
-      () => undefined,
-      { tools: new LateGrantTools(), promptBundles: bundles },
-      true,
-      "anthropic-messages",
-    );
-
   const requestTools = (body: string) =>
     (JSON.parse(body).tools as { name: string }[]).map(({ name }) => name);
 
@@ -1761,70 +1942,101 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         : [],
     );
 
-  it("[ADR-0360] on an interface that takes tool changes mid-conversation, tools that come and go are appended at the end and every request starts with the one before it", async () => {
-    const bundles = new FrozenPromptBundles();
-    const { bodies, betas, requestsPerTurn } = await messagesConversation(bundles);
-    expect(bundles.frozen?.generation).toBe(1);
-    expect(requestsPerTurn).toEqual([1, 2, 1]);
-    expect(findConversationBreak(bodies)).toBeNull();
-    for (const body of bodies)
-      expect(requestTools(body)).toEqual(["reminder_create", "__pi_deferred_placeholder__"]);
-    expect(bodies.map(toolChanges)).toEqual([
-      [],
-      ["tool_addition:web_search"],
-      ["tool_addition:web_search"],
-      ["tool_addition:web_search", "tool_addition:background_task_status"],
-    ]);
-    expect(
-      new Set(betas.map((beta) => beta?.split(",").includes("inline-tools-2026-09-15"))),
-    ).toEqual(new Set([true]));
+  const pickedForTheSecondTurn = (index: number) => ({
+    thinkingLevel: index === 1 ? ("high" as const) : ("medium" as const),
   });
 
-  it("[ADR-0360] a model that refuses tool changes mid-conversation gets the tool merged into its list on the same request, and is not asked again", async () => {
-    const { bodies, requestsPerTurn, turnEvents } = await conversation(
-      THREE_TURNS,
-      (index, body) =>
-        body.includes('"tool_addition"')
-          ? { status: 400 }
-          : index === 1
-            ? { tool: "web_search", input: JSON.stringify({ query: "傍晚天气" }) }
-            : { text: `回答${index}` },
+  const judgedHardInTheSecondTurn = (index: number) => ({
+    thinkingLevel: "medium" as const,
+    ...(index === 1 ? { needsMoreThought: true as const } : {}),
+  });
+
+  const leveledConversation = (
+    model: string,
+    levels: (index: number) => Pick<Turn, "thinkingLevel" | "needsMoreThought">,
+  ) => {
+    const bundles = new FrozenPromptBundles();
+    return conversation(
+      THREE_TURNS.map((turn, index) => ({ ...turn, ...levels(index) })),
+      (index) =>
+        index === 1
+          ? { tool: "web_search", input: JSON.stringify({ query: "傍晚天气" }) }
+          : { text: `回答${index}` },
       () => undefined,
-      { tools: new LateGrantTools() },
+      { promptBundles: bundles },
       true,
       "anthropic-messages",
+      model,
+    ).then((result) => ({ ...result, bundles }));
+  };
+
+  const effortsOf = (body: string) =>
+    (JSON.parse(body).messages as { output_config?: { effort: string } }[]).flatMap((message) =>
+      message.output_config === undefined ? [] : [message.output_config.effort],
     );
-    expect(bodies.filter((body) => body.includes('"tool_addition"'))).toHaveLength(1);
-    expect(bodies.map(toolChanges).slice(2)).toEqual([[], []]);
-    expect(requestTools(bodies[2] ?? "{}")).toContain("web_search");
-    expect(requestTools(bodies.at(-1) ?? "{}")).toEqual(
-      expect.arrayContaining(["reminder_create", "web_search", "background_task_status"]),
+
+  it.each([
+    ["claude-2/claude-sonnet-5-5", "picked", pickedForTheSecondTurn],
+    ["claude-2/claude-sonnet-5-6", "judged hard", judgedHardInTheSecondTurn],
+    ["claude-2/claude-opus-5-6", "judged hard", judgedHardInTheSecondTurn],
+  ] as const)(
+    "[ADR-0396] on %s one turn (%s) can think harder and the next go back, and every request still starts with the one before it",
+    async (model, _reason, levels) => {
+      const { bodies, betas, requestsPerTurn, bundles } = await leveledConversation(model, levels);
+      expect(requestsPerTurn).toEqual([1, 2, 1]);
+      expect(findConversationBreak(bodies)).toBeNull();
+      expect(bodies.map(effortsOf)).toEqual([
+        ["medium"],
+        ["medium", "high"],
+        ["medium", "high", "high"],
+        ["medium", "high", "high", "medium"],
+      ]);
+      expect(new Set(bodies.map((body) => JSON.stringify(JSON.parse(body).output_config)))).toEqual(
+        new Set(['{"effort":"low"}']),
+      );
+      expect(JSON.parse(bodies[0] ?? "{}").thinking).toMatchObject({
+        type: "adaptive",
+        block_binding: { prefix_mismatch_behavior: "drop_block" },
+      });
+      for (const beta of betas)
+        expect(beta?.split(",")).toEqual(
+          expect.arrayContaining([
+            "mid-conversation-output-config-2026-07-01",
+            "thinking-binding-controls-2026-08-01",
+          ]),
+        );
+      expect(new Set(bundles.resolved.map(({ identity }) => identity.thinkingLevel))).toEqual(
+        new Set(["each-message"]),
+      );
+    },
+  );
+
+  it("[ADR-0396] REVERSE: on a model that takes one level per request, a change of level is still a change of the request's head", async () => {
+    const { bodies, bundles } = await leveledConversation(
+      "claude-2/claude-sonnet-4-6",
+      pickedForTheSecondTurn,
     );
-    expect(requestsPerTurn).toEqual([1, 2, 1]);
-    expect(turnEvents.flat().filter((event) => event.type === "runtime.failed")).toEqual([]);
+    expect(bodies.flatMap(effortsOf)).toEqual([]);
+    expect(findConversationBreak(bodies)).toMatchObject({ where: "field:output_config" });
+    expect(bundles.resolved.map(({ identity }) => identity.thinkingLevel)).toEqual([
+      "medium",
+      "high",
+      "medium",
+    ]);
   });
 
-  it("[ADR-0360] REVERSE: the check fails when a tool loaded mid-conversation is written into the opening tool list", async () => {
-    const { bodies } = await messagesConversation();
-    const late = JSON.parse(bodies.at(-1) ?? "{}") as {
-      tools: { name: string }[];
-      messages: { role: string; content: unknown }[];
-    };
-    const definitions = late.messages.flatMap((message) =>
-      message.role === "system" && Array.isArray(message.content)
-        ? (message.content as { tool: { definition?: { name: string } } }[]).flatMap(({ tool }) =>
-            tool.definition ? [tool.definition] : [],
-          )
-        : [],
+  it("[ADR-0396] REVERSE: a hard message does not raise the level on a model where that would throw the cache away", async () => {
+    const { bodies, bundles } = await leveledConversation(
+      "claude-2/claude-sonnet-4-6",
+      judgedHardInTheSecondTurn,
     );
-    const rewritten = JSON.stringify({
-      ...late,
-      tools: [...late.tools.slice(0, 1), definitions[0], ...late.tools.slice(1)],
-    });
-    expect(findConversationBreak([...bodies.slice(0, -1), rewritten])).toMatchObject({
-      where: "field:tools",
-      request: bodies.length - 1,
-    });
+    expect(findConversationBreak(bodies)).toBeNull();
+    expect(new Set(bodies.map((body) => JSON.stringify(JSON.parse(body).output_config)))).toEqual(
+      new Set(['{"effort":"medium"}']),
+    );
+    expect(new Set(bundles.resolved.map(({ identity }) => identity.thinkingLevel))).toEqual(
+      new Set(["medium"]),
+    );
   });
 
   class SearchableTools extends SearchTools {
@@ -1837,7 +2049,6 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         reminder,
         {
           capabilityRef: "calendar.read",
-          capabilityHandleRef: null,
           name: "calendar_read",
           description: "读主人的日历。查某天有什么安排时用。",
           parameters: {
@@ -1851,7 +2062,6 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
           definition: "tool-search",
           name: "tool_search",
           capabilityRef: "context.tool_search",
-          capabilityHandleRef: null,
         } as RuntimeToolDescriptor,
       ];
     }
@@ -1859,18 +2069,31 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
 
   const usageStore = (
     toolRuns: Record<string, number>,
-    calledSinceEarlierCompaction: readonly string[] = [],
+    {
+      recorded = [],
+      calledSinceEarlierCompaction = [],
+      appendOutcomes = { kept: 0, lost: 0 },
+      months = 1,
+    }: {
+      readonly recorded?: ModelUsageObservation[];
+      readonly calledSinceEarlierCompaction?: readonly string[];
+      readonly appendOutcomes?: { readonly kept: number; readonly lost: number };
+      readonly months?: number;
+    } = {},
   ) => ({
     store: {
-      record: async () => undefined,
+      record: async (observation: ModelUsageObservation) => {
+        recorded.push(observation);
+      },
       toolsCalledSinceEarlierCompaction: async () => calledSinceEarlierCompaction,
+      toolAppendOutcomes: async () => appendOutcomes,
       toolUsageStats: async () => ({
-        runs: 100,
-        modelCalls: 220,
-        inputTokens: 220 * 100_000,
-        compactions: 4,
-        compactionInputTokens: 600_000,
-        compactionOutputTokens: 12_000,
+        runs: 100 * months,
+        modelCalls: 220 * months,
+        inputTokens: 220 * 100_000 * months,
+        compactions: 4 * months,
+        compactionInputTokens: 600_000 * months,
+        compactionOutputTokens: 12_000 * months,
         toolRuns,
       }),
     },
@@ -1880,6 +2103,8 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
   const searchConversation = (
     toolRuns: Record<string, number>,
     nativeApi: "anthropic-messages" | null = "anthropic-messages",
+    recorded: ModelUsageObservation[] = [],
+    learned: { appendOutcomes?: { kept: number; lost: number }; months?: number } = {},
   ) =>
     conversation(
       THREE_TURNS,
@@ -1893,7 +2118,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       {
         tools: new SearchableTools(),
         promptBundles: new FrozenPromptBundles(),
-        usage: usageStore(toolRuns),
+        usage: usageStore(toolRuns, { recorded, ...learned }),
       },
       true,
       nativeApi ?? undefined,
@@ -1922,6 +2147,77 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       .map(({ content }) => JSON.stringify(content))
       .join("");
     expect(results).toContain("已加载下面这些工具");
+  });
+
+  it("[ADR-0360] a model that refuses tool changes mid-conversation gets the tool merged into its list on the same request, and is not asked again", async () => {
+    const { bodies, requestsPerTurn, turnEvents } = await conversation(
+      THREE_TURNS,
+      (index, body) =>
+        body.includes('"tool_addition"')
+          ? { status: 400 }
+          : index === 1
+            ? { tool: "tool_search", input: JSON.stringify({ query: "calendar" }) }
+            : { text: `回答${index}` },
+      () => undefined,
+      {
+        tools: new SearchableTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: usageStore({ reminder_create: 60 }),
+      },
+      true,
+      "anthropic-messages",
+    );
+    expect(bodies.filter((body) => body.includes('"tool_addition"'))).toHaveLength(1);
+    expect(bodies.map(toolChanges)).toEqual([[], [], ["tool_addition:calendar_read"], [], []]);
+    for (const body of bodies.slice(3))
+      expect(requestTools(body)).toEqual(
+        expect.arrayContaining(["reminder_create", "tool_search", "calendar_read"]),
+      );
+    expect(requestsPerTurn).toEqual([1, 3, 1]);
+    expect(turnEvents.flat().filter((event) => event.type === "runtime.failed")).toEqual([]);
+  });
+
+  it("[ADR-0360] REVERSE: the check fails when a tool loaded mid-conversation is written into the opening tool list", async () => {
+    const { bodies } = await searchConversation({ reminder_create: 60 });
+    const late = JSON.parse(bodies.at(-1) ?? "{}") as {
+      tools: { name: string }[];
+      messages: { role: string; content: unknown }[];
+    };
+    const definitions = late.messages.flatMap((message) =>
+      message.role === "system" && Array.isArray(message.content)
+        ? (message.content as { tool: { definition?: { name: string } } }[]).flatMap(({ tool }) =>
+            tool.definition ? [tool.definition] : [],
+          )
+        : [],
+    );
+    const rewritten = JSON.stringify({
+      ...late,
+      tools: [...late.tools.slice(0, 1), definitions[0], ...late.tools.slice(1)],
+    });
+    expect(findConversationBreak([...bodies.slice(0, -1), rewritten])).toMatchObject({
+      where: "field:tools",
+      request: bodies.length - 1,
+    });
+  });
+
+  it("[ADR-0360] a model whose cache was lost each time a tool was appended keeps its used tools resident and gets later ones merged into its list", async () => {
+    const lost = { appendOutcomes: { kept: 1, lost: 4 }, months: 10 };
+    const used = await searchConversation({ calendar_read: 1 }, "anthropic-messages", [], lost);
+    for (const body of used.bodies) expect(requestTools(body)).toContain("calendar_read");
+    expect(used.bodies.flatMap(toolChanges)).toEqual([]);
+    const unused = await searchConversation({}, "anthropic-messages", [], lost);
+    expect(unused.bodies.flatMap(toolChanges)).toEqual([]);
+    expect(requestTools(unused.bodies[0] ?? "{}")).not.toContain("calendar_read");
+    expect(requestTools(unused.bodies[2] ?? "{}")).toContain("calendar_read");
+  });
+
+  it("[ADR-0360] REVERSE: a model whose cache survived the appended tools still gets them at the end", async () => {
+    const { bodies } = await searchConversation({ calendar_read: 1 }, "anthropic-messages", [], {
+      appendOutcomes: { kept: 4, lost: 1 },
+      months: 10,
+    });
+    expect(requestTools(bodies[0] ?? "{}")).not.toContain("calendar_read");
+    expect(bodies.at(-1)).toContain('"tool_addition"');
   });
 
   const calledBeforeLoading = (
@@ -2009,7 +2305,12 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       {
         tools: new SearchableTools(),
         promptBundles: new FrozenPromptBundles(),
-        usage: usageStore({ reminder_create: 60 }, ["calendar_read", "no_longer_offered"]),
+        usage: usageStore(
+          { reminder_create: 60 },
+          {
+            calledSinceEarlierCompaction: ["calendar_read", "no_longer_offered"],
+          },
+        ),
       },
       true,
       "anthropic-messages",
@@ -2025,6 +2326,79 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     ).toEqual(["succeeded"]);
   });
 
+  it.each([
+    ["an interface that takes tool changes mid-conversation", "anthropic-messages"],
+    ["an interface that does not", undefined],
+  ] as const)(
+    "[COMPACT-6] a turn that loaded a tool and then compacts midway keeps going with that tool, on %s",
+    async (_name, nativeApi) => {
+      const failures: { code: string; message: string }[] = [];
+      const recorded: ModelUsageObservation[] = [];
+      const { bodies, turnEvents } = await conversation(
+        [
+          { prompt: `第一问${"alpha bravo ".repeat(9000)}` },
+          { prompt: `第二问${"charlie delta ".repeat(9000)}` },
+          { prompt: "第三问" },
+        ],
+        (index, body) => {
+          PROMPT_TOKENS = index === 2 ? 90_000 : 30_000;
+          if (body.includes("不要接着对话")) return { text: "摘要：已聊过。" };
+          if (index === 1)
+            return { tool: "tool_search", input: JSON.stringify({ query: "calendar" }) };
+          if (index === 2 || index === 4)
+            return { tool: "calendar_read", input: JSON.stringify({ day: "2026-11-03" }) };
+          return { text: `回答${index}` };
+        },
+        () => undefined,
+        {
+          tools: new SearchableTools(),
+          promptBundles: new FrozenPromptBundles(),
+          usage: usageStore({ reminder_create: 60 }, { recorded }),
+          onModelStreamFailed: (_request, failure) => failures.push(failure),
+        },
+        false,
+        nativeApi,
+      );
+      expect(failures).toEqual([]);
+      expect(turnEvents.map((events) => events.at(-1)?.type)).toEqual([
+        "runtime.completed",
+        "runtime.completed",
+        "runtime.completed",
+      ]);
+      const summaryAt = bodies.findIndex((body) => body.includes("不要接着对话"));
+      expect(summaryAt).toBe(3);
+      const offered = (index: number) =>
+        (
+          JSON.parse(bodies[index] ?? "{}").tools as {
+            name?: string;
+            function?: { name: string };
+          }[]
+        )
+          .map((tool) => tool.function?.name ?? tool.name)
+          .filter((name) => name !== "__pi_deferred_placeholder__");
+      expect(bodies).toHaveLength(7);
+      const listed = [2, 4, 5].map(offered);
+      const appended = [2, 4, 5].map((index) => toolChanges(bodies[index] ?? "{}"));
+      if (nativeApi === undefined) {
+        expect(listed).toEqual(
+          listed.map(() => ["reminder_create", "tool_search", "calendar_read"]),
+        );
+        expect(appended.flat()).toEqual([]);
+      } else {
+        expect(listed).toEqual(listed.map(() => ["reminder_create", "tool_search"]));
+        expect(appended).toEqual(appended.map(() => ["tool_addition:calendar_read"]));
+      }
+      expect(offered(6)).toEqual(["reminder_create", "tool_search"]);
+      expect(toolChanges(bodies[6] ?? "{}")).toEqual([]);
+      expect(findConversationBreak(bodies.slice(4, 6))).toBeNull();
+      expect(
+        recorded
+          .filter(({ purpose }) => purpose === "chat")
+          .map(({ toolLoading }) => toolLoading?.reloads),
+      ).toEqual(nativeApi === undefined ? [0, 0, 1, 0, 0, 0] : [0, 0, 0, 0, 0, 0]);
+    },
+  );
+
   it("[I-261223-cpcw] a tool every conversation it is offered to must call is in the opening list and runs on the first call, while other unused tools still wait to be loaded", async () => {
     class HandBackTools extends SearchableTools {
       override async listAuthorized() {
@@ -2032,7 +2406,6 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
           ...(await super.listAuthorized()),
           {
             capabilityRef: "subthread.hand_back",
-            capabilityHandleRef: null,
             name: "hand_back",
             description: "把结果交回主对话。事情做完时用。",
             parameters: {
@@ -2102,7 +2475,48 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(findConversationBreak(bodies.slice(2))).toBeNull();
   });
 
+  const CHAT_ONLY = ({ purpose }: ModelUsageObservation) => purpose === "chat";
+  const definitionsOf = (observation: ModelUsageObservation, section: string) =>
+    (observation.requestParts ?? [])
+      .filter((part) => part.section === section && (section === "tools" || part.kind === "tool"))
+      .map(({ name }) => name);
+
+  it("[ADR-0360] what is recorded about each call's tools is what the request really carried: opening list, tools left out, tools appended later", async () => {
+    const recorded: ModelUsageObservation[] = [];
+    const { bodies } = await searchConversation(
+      { reminder_create: 60 },
+      "anthropic-messages",
+      recorded,
+    );
+    const calls = recorded.filter(CHAT_ONLY);
+    expect(calls).toHaveLength(bodies.length);
+    calls.forEach((call, index) => {
+      const sent = requestTools(bodies[index] ?? "{}");
+      expect(definitionsOf(call, "tools")).toEqual(sent);
+      expect(call.toolLoading).toMatchObject({
+        opening: sent.filter((name) => name !== "__pi_deferred_placeholder__"),
+        deferred: [{ name: "calendar_read" }],
+        appended: true,
+        reloads: 0,
+      });
+      expect(call.toolLoading?.deferred[0]?.weight).toBeGreaterThan(0);
+      const added = toolChanges(bodies[index] ?? "{}").map((change) => change.split(":")[1]);
+      expect([...definitionsOf(call, "history"), ...definitionsOf(call, "steps")]).toEqual(added);
+    });
+  });
+
+  it("[ADR-0360] when found tools join the list, each call records how many times this generation's list was rewritten", async () => {
+    const recorded: ModelUsageObservation[] = [];
+    const { bodies } = await searchConversation({ reminder_create: 60 }, null, recorded);
+    const calls = recorded.filter(CHAT_ONLY);
+    expect(calls).toHaveLength(bodies.length);
+    expect(calls.map(({ toolLoading }) => toolLoading?.appended)).toEqual(bodies.map(() => false));
+    expect(calls.map(({ toolLoading }) => toolLoading?.reloads)).toEqual([0, 0, 1, 1, 1]);
+    expect(calls.map((call) => definitionsOf(call, "tools").length)).toEqual([2, 2, 3, 3, 3]);
+  });
+
   it("[ADR-0360] REVERSE: when every tool is used in most turns all stay in the opening list and tool_search is not offered", async () => {
+    const recorded: ModelUsageObservation[] = [];
     const { bodies, requestsPerTurn } = await conversation(
       THREE_TURNS,
       (index) => ({ text: `回答${index}` }),
@@ -2110,7 +2524,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       {
         tools: new SearchableTools(),
         promptBundles: new FrozenPromptBundles(),
-        usage: usageStore({ reminder_create: 60, calendar_read: 60 }),
+        usage: usageStore({ reminder_create: 60, calendar_read: 60 }, { recorded }),
       },
       true,
       "anthropic-messages",
@@ -2126,6 +2540,8 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(system).not.toContain("- calendar_read:");
     expect(system).not.toContain("tool_search");
     expect(bodies.flatMap(toolChanges)).toEqual([]);
+    expect(recorded).toHaveLength(bodies.length);
+    expect(recorded.filter(({ toolLoading }) => toolLoading !== undefined)).toEqual([]);
   });
 
   it("[ADR-0360] the tool list chosen when a generation starts stays for its later turns, even when the usage records change in between", async () => {
@@ -2170,6 +2586,52 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         "calendar_read",
         "__pi_deferred_placeholder__",
       ]);
+  });
+
+  it("[I-261229-z7fb] works out the offered tools while the round's material is being read, asking the usage records together", async () => {
+    const reading = gate();
+    const asked = new Set(["stats", "outcomes", "called"]);
+    const allAsked = gate();
+    const { store, onFailure } = usageStore({ reminder_create: 60 });
+    const waiting =
+      <T>(name: string, answer: () => Promise<T>) =>
+      async () => {
+        asked.delete(name);
+        if (asked.size === 0) allAsked.open();
+        await Promise.all([allAsked.opened, reading.opened]);
+        return answer();
+      };
+    const { requestsPerTurn } = await conversation(
+      THREE_TURNS.slice(0, 1),
+      () => ({ text: "好" }),
+      (projection) => {
+        const read = projection.resolveProjection.bind(projection);
+        projection.resolveProjection = async (...input) => {
+          reading.open();
+          await allAsked.opened;
+          return read(...input);
+        };
+      },
+      {
+        tools: new SearchableTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: {
+          store: {
+            ...store,
+            toolUsageStats: waiting("stats", store.toolUsageStats),
+            toolAppendOutcomes: waiting("outcomes", store.toolAppendOutcomes),
+            toolsCalledSinceEarlierCompaction: waiting(
+              "called",
+              store.toolsCalledSinceEarlierCompaction,
+            ),
+          },
+          onFailure,
+        },
+      },
+      true,
+      "anthropic-messages",
+    );
+    expect(requestsPerTurn).toEqual([1]);
   });
 
   it("[ADR-0360] REVERSE: the check fails when a tool change is sent as a system message with text", () => {
@@ -2271,18 +2733,131 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(findPrefixBreak(server.bodies[0] ?? "", server.bodies[4] ?? "")).toBeNull();
   });
 
+  const lineCutConversation = async (reply: (index: number, body: string) => Reply) => {
+    const resent: { code: string; message: string }[] = [];
+    const said: { timestamp: unknown; text: string }[] = [];
+    const tools = new SearchTools();
+    const execute = vi.spyOn(tools, "execute");
+    const outcome = await conversation(
+      [{ prompt: "写个小游戏" }],
+      reply,
+      () => undefined,
+      {
+        tools,
+        onModelStreamResent: (_request, failure) => resent.push(failure),
+        onAssistantText: (_request, message) => said.push(message),
+      },
+      false,
+    );
+    return { ...outcome, resent, said, ran: execute.mock.calls.length };
+  };
+  const SEARCH = { tool: "web_search", input: JSON.stringify({ query: "打砖块" }) } as const;
+
+  it("[LINE-CUT] a line that drops while the model writes its next tool call is taken up again with the same bytes, and nothing runs twice", async () => {
+    const { bodies, turnEvents, resent, ran, projection } = await lineCutConversation((index) =>
+      index === 0
+        ? SEARCH
+        : index === 1
+          ? { ...SEARCH, input: '{"query":"写到一', cut: true }
+          : index === 2
+            ? SEARCH
+            : { text: "写好了" },
+    );
+    expect(turnEvents[0]?.at(-1)?.type).toBe("runtime.completed");
+    expect(bodies).toHaveLength(4);
+    expect(bodies[2]).toBe(bodies[1]);
+    expect(ran).toBe(2);
+    expect(resent).toEqual([
+      { code: "PI_MODEL_STREAM_CUT", message: "Stream ended without finish_reason" },
+    ]);
+    expect(JSON.stringify(projection.saved)).not.toContain("写到一");
+    expect(turnEvents[0]?.filter(({ type }) => type === "runtime.failed")).toEqual([]);
+  });
+
+  it("[LINE-CUT] words already shown are replaced in place, not said twice", async () => {
+    const { turnEvents, said, projection } = await lineCutConversation((index) =>
+      index === 0
+        ? SEARCH
+        : index === 1
+          ? { text: "我先把球", cut: true }
+          : { text: "写好了，可以玩了。" },
+    );
+    expect(turnEvents[0]?.at(-1)?.type).toBe("runtime.completed");
+    expect([...new Set(said.map(({ text }) => text))]).toEqual(["我先把球", "写好了，可以玩了。"]);
+    expect(said.at(-1)?.text).toBe("写好了，可以玩了。");
+    expect(new Set(said.map(({ timestamp }) => timestamp)).size).toBe(1);
+    expect(JSON.stringify(projection.saved)).not.toContain("我先把球");
+  });
+
+  it("REVERSE [LINE-CUT] a line that drops twice in a row fails, and says the line dropped", async () => {
+    const { bodies, turnEvents, resent } = await lineCutConversation((index) =>
+      index === 0 ? SEARCH : { text: "我先", cut: true },
+    );
+    expect(bodies).toHaveLength(3);
+    expect(resent).toHaveLength(1);
+    expect(turnEvents[0]).toContainEqual(
+      expect.objectContaining({ type: "runtime.failed", errorCode: "PI_MODEL_STREAM_CUT" }),
+    );
+  });
+
+  it("[LINE-CUT] the half already shown never shrinks while the same request is written again, also when that drops too", async () => {
+    const lengths = (said: readonly { text: string }[]) => said.map(({ text }) => text.length);
+    const failed = await lineCutConversation((index) =>
+      index === 0
+        ? SEARCH
+        : index === 1
+          ? { text: "我先把球和板子写好", cut: true }
+          : { text: "我先", cut: true },
+    );
+    expect(failed.turnEvents[0]?.some(({ type }) => type === "runtime.failed")).toBe(true);
+    expect(failed.said.at(-1)?.text).toBe("我先把球和板子写好");
+    expect(lengths(failed.said)).toEqual(lengths(failed.said).toSorted((a, b) => a - b));
+    const finished = await lineCutConversation((index) =>
+      index === 0
+        ? SEARCH
+        : index === 1
+          ? { text: "我先把球和板子写好", cut: true }
+          : { text: "写好了。" },
+    );
+    expect(finished.turnEvents[0]?.at(-1)?.type).toBe("runtime.completed");
+    expect(JSON.stringify(finished.projection.saved)).not.toContain("我先把球和板子");
+    expect(JSON.stringify(finished.projection.saved)).toContain("写好了。");
+  });
+
+  it("REVERSE [LINE-CUT] before any tool ran the whole turn is started over by the coordinator, so nothing is resent here", async () => {
+    const { bodies, turnEvents, resent } = await lineCutConversation(() => ({
+      text: "我先",
+      cut: true,
+    }));
+    expect(bodies).toHaveLength(1);
+    expect(resent).toEqual([]);
+    expect(turnEvents[0]).toContainEqual(
+      expect.objectContaining({ type: "runtime.failed", errorCode: "PI_MODEL_STREAM_CUT" }),
+    );
+  });
+
+  it("REVERSE [LINE-CUT] a request the provider turned down is not sent again", async () => {
+    const { bodies, resent } = await lineCutConversation((index) =>
+      index === 0 ? SEARCH : { status: 400 },
+    );
+    expect(bodies).toHaveLength(2);
+    expect(resent).toEqual([]);
+  });
+
   it("[RETRY-429] a rate-limited request is resent once the provider allows it and the turn completes", async () => {
     const server = await loopback((index) =>
       index === 1 ? { status: 429, retryAfter: "0" } : { text: `回答 ${index}` },
     );
     const rejections: { status: number; retryAfter: string | null; host: string | null }[] = [];
     const outcomes = await retryAdapter(server, {
-      onModelRequestRejected: (_request, rejection) =>
-        rejections.push({
-          status: rejection.status,
-          retryAfter: rejection.retryAfter,
-          host: rejection.host,
-        }),
+      onModelResponse: (_request, response) => {
+        if (response.status !== 200)
+          rejections.push({
+            status: response.status,
+            retryAfter: response.retryAfter,
+            host: response.host,
+          });
+      },
     }).runTurns();
     expect(outcomes).toEqual(["runtime.completed", "runtime.completed", "runtime.completed"]);
     expect(server.bodies).toHaveLength(4);
@@ -2391,7 +2966,6 @@ class PageTools extends SearchTools {
         definition: "tool-result-recall",
         name: "tool_result_get",
         capabilityRef: "context.tool_result_get",
-        capabilityHandleRef: null,
       },
     ];
   }

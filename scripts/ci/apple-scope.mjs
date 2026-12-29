@@ -7,6 +7,7 @@ import {
   getJson,
   getPages,
   jobMatches,
+  markFromAnyAttempt,
   NIGHTLY_RUN_TITLE,
 } from "./main-green.mjs";
 
@@ -17,7 +18,6 @@ const APPLE_CLIENT = [
 ];
 
 export const PULL_REQUEST_CHECK = "apple/iphone";
-export const AUDIT_BUILD_CHECK = "apple/iphone-accessibility-build";
 
 export const APPLE_ROOT = "clients/apple/";
 const WORKFLOWS = ".github/workflows/";
@@ -261,25 +261,6 @@ export async function pullRequestFiles({
   }
 }
 
-export async function sinceAuditBase({
-  repo = process.env.GITHUB_REPOSITORY,
-  runId = process.env.GITHUB_RUN_ID,
-  find = findLastRanBase,
-} = {}) {
-  try {
-    return await find({
-      repo,
-      workflow: "apple.yml",
-      job: AUDIT_BUILD_CHECK,
-      runId,
-      getJson,
-      getPages,
-    });
-  } catch {
-    return null;
-  }
-}
-
 export async function sinceReleaseBase({
   repo = process.env.GITHUB_REPOSITORY,
   runId = process.env.GITHUB_RUN_ID,
@@ -302,11 +283,12 @@ export async function sinceReleaseBase({
 
 export const TESTED_TITLE = "apple-tested";
 export const TESTED_MARK = /^APPLE_TESTED ([0-9a-f]{40})$/u;
+const SCOPE_JOB = "apple/changes";
 const PULL_REQUEST_RUNS_LOOKED_AT = 20;
 const PULL_REQUEST_FILES_LIMIT = 3000;
 
 export function pullRequestRunCovered(jobs) {
-  const changes = jobs.filter((job) => job.name === "apple/changes");
+  const changes = jobs.filter((job) => job.name === SCOPE_JOB);
   const iphone = jobs.filter((job) => jobMatches(job.name, PULL_REQUEST_CHECK));
   return (
     changes.length === 1 &&
@@ -355,12 +337,13 @@ export async function findPullRequestCovered({
       (page) => page.jobs,
     );
     if (!pullRequestRunCovered(jobs)) continue;
-    const changes = jobs.find((job) => job.name === "apple/changes");
-    const annotations = await readPages(
-      `repos/${repo}/check-runs/${changes.id}/annotations?per_page=100`,
-      (page) => page,
-    );
-    const tested = testedCommit(annotations);
+    const tested = await markFromAnyAttempt({
+      repo,
+      runId: run.id,
+      job: SCOPE_JOB,
+      read: testedCommit,
+      pages: readPages,
+    });
     if (tested) return { runId: String(run.id), tested };
   }
   return null;
@@ -421,7 +404,6 @@ export async function startedOnTimeTonight({
 }
 
 const nightly = {
-  "--since-audit": { base: sinceAuditBase, workflow: "apple.yml" },
   "--since-release": { base: sinceReleaseBase, workflow: "mac-release.yml" },
 };
 const counted = (files) => (files === null ? "unknown" : files.length);

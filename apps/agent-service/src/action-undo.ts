@@ -13,14 +13,11 @@ import { undoEntryId } from "./action-undo-id.js";
 import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_IMPORT_CAPABILITY_REF,
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
-import {
-  RULE_SET_CAPABILITY_REF,
-  RULE_UNDO_CAPABILITY_REF,
-  ruleKeyFor,
-} from "./production-owner-rules.js";
+import { OWED_RECORD_CAPABILITY_REF, OWED_UPDATE_CAPABILITY_REF } from "./production-owed.js";
 import { DEVICE_ACTION_CAPABILITY_REF } from "./production-perception-tools.js";
 import {
   REMINDER_CANCEL_CAPABILITY_REF,
@@ -30,6 +27,8 @@ import {
   SETTINGS_CHANGE_CAPABILITY_REF,
   SETTINGS_UNDO_CAPABILITY_REF,
 } from "./production-settings-tools.js";
+import { SKILL_WRITE_CAPABILITY_REF } from "./production-skill-writer.js";
+import { SOUL_UPDATE_CAPABILITY_REF } from "./production-soul-writer.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
 
 export interface ActionUndoTarget {
@@ -199,10 +198,9 @@ export const ONE_TAP_UNDO_CAPABILITY_REFS: ReadonlySet<string> = new Set([
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
   MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_IMPORT_CAPABILITY_REF,
   REMINDER_SET_CAPABILITY_REF,
   REMINDER_CANCEL_CAPABILITY_REF,
-  RULE_SET_CAPABILITY_REF,
-  RULE_UNDO_CAPABILITY_REF,
   `${SUBTHREAD_CAPABILITY_PREFIX}scheduled_task_create`,
   `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_create`,
   `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_update`,
@@ -211,6 +209,10 @@ export const ONE_TAP_UNDO_CAPABILITY_REFS: ReadonlySet<string> = new Set([
   SETTINGS_CHANGE_CAPABILITY_REF,
   SETTINGS_UNDO_CAPABILITY_REF,
   FILE_CHANGE_CAPABILITY_REF,
+  OWED_RECORD_CAPABILITY_REF,
+  OWED_UPDATE_CAPABILITY_REF,
+  SKILL_WRITE_CAPABILITY_REF,
+  SOUL_UPDATE_CAPABILITY_REF,
 ]);
 
 type Wording = Readonly<{ zh: string; en: string; ja: string }>;
@@ -251,6 +253,22 @@ export const ACTION_UNDO_WORDING: ReadonlyMap<string, ActionUndoWording> = new M
     ),
   ],
   [
+    MEMORY_IMPORT_CAPABILITY_REF,
+    wording(
+      {
+        zh: "删除这批记忆",
+        en: "Delete these memories",
+        ja: "これらの記憶を削除",
+      },
+      {
+        zh: "已删除从这份文件存下的记忆",
+        en: "The memories from this file were deleted",
+        ja: "このファイルから保存した記憶を削除しました",
+      },
+      true,
+    ),
+  ],
+  [
     REMINDER_SET_CAPABILITY_REF,
     wording(
       { zh: "删除这个提醒", en: "Delete this reminder", ja: "このリマインダーを削除" },
@@ -271,21 +289,6 @@ export const ACTION_UNDO_WORDING: ReadonlyMap<string, ActionUndoWording> = new M
         en: "Restored. You'll be reminded as planned.",
         ja: "戻しました。予定どおり通知します。",
       },
-    ),
-  ],
-  [
-    RULE_SET_CAPABILITY_REF,
-    wording(
-      { zh: "撤销这条规则", en: "Remove this rule", ja: "このルールを取り消す" },
-      { zh: "已撤销这条规则", en: "This rule was removed", ja: "このルールは取り消しました" },
-      true,
-    ),
-  ],
-  [
-    RULE_UNDO_CAPABILITY_REF,
-    wording(
-      { zh: "恢复这条规则", en: "Restore this rule", ja: "このルールを戻す" },
-      { zh: "已恢复这条规则", en: "This rule was restored", ja: "このルールを戻しました" },
     ),
   ],
   [
@@ -345,10 +348,52 @@ export const ACTION_UNDO_WORDING: ReadonlyMap<string, ActionUndoWording> = new M
     ),
   ],
   [
+    OWED_RECORD_CAPABILITY_REF,
+    wording(
+      { zh: "不用记着了", en: "No need to keep this", ja: "もう記録しなくていい" },
+      {
+        zh: "已不再记着这件事",
+        en: "No longer kept as owed",
+        ja: "この件の記録をやめました",
+      },
+      true,
+    ),
+  ],
+  [
+    OWED_UPDATE_CAPABILITY_REF,
+    wording({ zh: "改回原来的样子", en: "Change it back", ja: "元に戻す" }, CHANGED_BACK),
+  ],
+  [
     FILE_CHANGE_CAPABILITY_REF,
     wording(
       { zh: "把文件改回去", en: "Restore the file", ja: "ファイルを元に戻す" },
       { zh: "已把文件改回去", en: "The file was restored", ja: "ファイルを元に戻しました" },
+    ),
+  ],
+  [
+    SKILL_WRITE_CAPABILITY_REF,
+    wording(
+      {
+        zh: "撤回这次对技能的改动",
+        en: "Undo this skill change",
+        ja: "このスキルの変更を取り消す",
+      },
+      {
+        zh: "已撤回，技能回到这次之前的样子",
+        en: "Undone. The skill is back to how it was before.",
+        ja: "取り消しました。スキルはこの前の状態に戻りました。",
+      },
+    ),
+  ],
+  [
+    SOUL_UPDATE_CAPABILITY_REF,
+    wording(
+      { zh: "换回改之前的 Soul", en: "Restore the Soul", ja: "変更前の Soul に戻す" },
+      {
+        zh: "已换回改之前的 Soul",
+        en: "The Soul is back to how it was before.",
+        ja: "変更前の Soul に戻しました。",
+      },
     ),
   ],
 ]);
@@ -368,13 +413,10 @@ export function actionUndoHandlers(options: {
     planUndoUpdate(key: string, number: number): Promise<ActionUndoPlan>;
     planUndoForget(number: number): Promise<ActionUndoPlan>;
   };
+  readonly memoryImports?: { planUndo(batchId: string): Promise<ActionUndoPlan> };
   readonly reminders?: {
     planUndoCreate(reminderId: string, settledAt: string): Promise<ActionUndoPlan>;
     planUndoCancel(reminderId: string, settledAt: string): Promise<ActionUndoPlan>;
-  };
-  readonly rules?: {
-    planUndoCreate(key: string, settledAt: string): Promise<ActionUndoPlan>;
-    planUndoRevoke(ruleId: string, settledAt: string): Promise<ActionUndoPlan>;
   };
   readonly tasks?: {
     planUndoSchedule(runId: string, toolCallId: string): Promise<ActionUndoPlan>;
@@ -397,13 +439,30 @@ export function actionUndoHandlers(options: {
       readonly sessionId: string | undefined;
     }): Promise<ActionUndoPlan>;
   };
+  readonly skills?: {
+    planUndo(output: unknown): Promise<ActionUndoPlan>;
+  };
+  readonly soul?: {
+    planUndo(output: unknown): Promise<ActionUndoPlan>;
+  };
   readonly files?: {
     planUndo(entry: ActionLedgerEntry): Promise<ActionUndoPlan>;
   };
+  readonly owed?: {
+    planUndo(runId: string, toolCallId: string): Promise<ActionUndoPlan>;
+  };
 }): ReadonlyMap<string, ActionUndoHandler> {
   const handlers = new Map<string, ActionUndoHandler>();
-  const { memory, reminders, rules, tasks, devices, settings, files } = options;
+  const { memory, memoryImports, reminders, tasks, devices, settings, files, owed, skills, soul } =
+    options;
+  if (soul)
+    handlers.set(SOUL_UPDATE_CAPABILITY_REF, async ({ output }) => soul.planUndo(await output()));
+  if (skills)
+    handlers.set(SKILL_WRITE_CAPABILITY_REF, async ({ output }) => skills.planUndo(await output()));
   if (files) handlers.set(FILE_CHANGE_CAPABILITY_REF, async ({ entry }) => files.planUndo(entry));
+  if (owed)
+    for (const ref of [OWED_RECORD_CAPABILITY_REF, OWED_UPDATE_CAPABILITY_REF])
+      handlers.set(ref, async ({ entry }) => owed.planUndo(entry.runId, entry.toolCallId));
   if (memory) {
     handlers.set(MEMORY_SAVE_CAPABILITY_REF, async ({ entry }) =>
       memory.planUndoSave(`${entry.runId}:${entry.toolCallId}`),
@@ -419,6 +478,11 @@ export function actionUndoHandlers(options: {
       return number === undefined ? "gone" : memory.planUndoForget(number);
     });
   }
+  if (memoryImports)
+    handlers.set(MEMORY_IMPORT_CAPABILITY_REF, async ({ output }) => {
+      const batch = field(await output(), "batch");
+      return typeof batch === "string" ? memoryImports.planUndo(batch) : "gone";
+    });
   if (reminders) {
     const reminder =
       (undo: (id: string, settledAt: string) => Promise<ActionUndoPlan>): ActionUndoHandler =>
@@ -436,19 +500,6 @@ export function actionUndoHandlers(options: {
       REMINDER_CANCEL_CAPABILITY_REF,
       reminder((id, at) => reminders.planUndoCancel(id, at)),
     );
-  }
-  if (rules) {
-    handlers.set(RULE_SET_CAPABILITY_REF, async ({ entry }) =>
-      entry.settledAt === null
-        ? "gone"
-        : rules.planUndoCreate(ruleKeyFor(entry.runId, entry.toolCallId), entry.settledAt),
-    );
-    handlers.set(RULE_UNDO_CAPABILITY_REF, async ({ entry, output }) => {
-      const ruleId = field(field(await output(), "undone"), "ruleId");
-      return typeof ruleId === "string" && entry.settledAt !== null
-        ? rules.planUndoRevoke(ruleId, entry.settledAt)
-        : "gone";
-    });
   }
   if (tasks) {
     handlers.set(`${SUBTHREAD_CAPABILITY_PREFIX}scheduled_task_create`, async ({ entry }) =>

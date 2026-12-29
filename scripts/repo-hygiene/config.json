@@ -38,11 +38,19 @@
     },
     {
       "path": "clients/apple/Sources/HimawariListenEngine/SpeakerModels/",
-      "reason": "声纹用的两个说话人模型（pyannote 分段 MIT、WeSpeaker v2 CC-BY-4.0，共约 13MB，固定在 HuggingFace 修订 7eab74f）；原先点录声纹时才联网下载、没有上限，界面一直转圈（I-261129-030c），所以随 App 打包"
+      "reason": "声纹用的 CAM++ 中文模型（Apache 2.0，苹果版分两个文件，共约 29MB，固定在 HuggingFace 修订 f316edb，ADR 0425）；原先点录声纹时才联网下载、没有上限，界面一直转圈（I-261129-030c），所以随 App 打包"
     },
     {
       "path": "clients/apple/App/Brand.xcassets/",
       "reason": "App 图标和开屏图（ADR 0314）：1024 点的 105 粒种子图，立体金珠版单张约 0.55MB，改回平面后会变小，由 clients/apple/scripts/make-app-icons.mjs 生成，只在改图标时重写"
+    },
+    {
+      "path": "test/fixtures/live-view-eval/photos/",
+      "reason": "看画面考试（ADR 0401）的 121 张照片：要真手机照片才考得出反光、糊字和小字，压到长边 1024 像素、每张最多约 160KB，共约 6.7MB；都是可再发布的许可，出处写在同目录 dataset.json，只在换题时重写"
+    },
+    {
+      "path": "test/fixtures/speech/silero-vad.int8.onnx",
+      "reason": "服务器代听先确认是人声用的 Silero 人声检测模型（MIT，约 640KB，固定在 HuggingFace onnx-community/silero-vad 修订 e71cae9），和生产机下载的是同一份、测试核对校验和；测试要用真模型考风声和人声，不能用假替身（I-261229-dft1）"
     }
   ]
 }

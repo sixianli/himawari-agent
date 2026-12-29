@@ -6,16 +6,43 @@ const defaultConfig = path.resolve(import.meta.dirname, "cloudflare-public-paths
 const apiBase = process.env.CLOUDFLARE_API_BASE ?? "https://api.cloudflare.com/client/v4";
 const probeAttempts = Number(process.env.HIMAWARI_PUBLIC_PATHS_PROBE_ATTEMPTS ?? 12);
 const probeDelayMs = Number(process.env.HIMAWARI_PUBLIC_PATHS_PROBE_DELAY_MS ?? 5000);
+const retryDelaysMs = (
+  process.env.HIMAWARI_PUBLIC_PATHS_RETRY_DELAYS_MS ?? "5000,10000,20000,40000"
+)
+  .split(",")
+  .map(Number);
 
 class SyncFailure extends Error {
-  constructor(code, detail) {
+  constructor(code, detail, passing = false) {
     super(`${code} ${detail}`);
     this.code = code;
+    this.passing = passing;
   }
 }
 
-function fail(code, detail) {
-  throw new SyncFailure(code, detail);
+function fail(code, detail, passing) {
+  throw new SyncFailure(code, detail, passing);
+}
+
+async function reach(url, options) {
+  try {
+    return await fetch(url, options);
+  } catch (error) {
+    fail("UNREACHABLE", `${url} ${error.cause?.code ?? error.message}`, true);
+  }
+}
+
+async function untilAnswered(work) {
+  for (const delay of retryDelaysMs) {
+    try {
+      return await work();
+    } catch (error) {
+      if (!error.passing) throw error;
+      console.log(`PUBLIC_PATHS_RETRY ${delay}ms ${error.message}`);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  return work();
 }
 
 function isStringList(value) {
@@ -96,7 +123,7 @@ function coveredBy(desiredParts, part) {
 
 function client(token) {
   async function call(method, route, body) {
-    const response = await fetch(`${apiBase}${route}`, {
+    const response = await reach(`${apiBase}${route}`, {
       method,
       headers: {
         authorization: `Bearer ${token}`,
@@ -109,6 +136,7 @@ function client(token) {
       fail(
         "CLOUDFLARE_API",
         `${method} ${route} ${response.status} ${JSON.stringify(payload?.errors ?? [])}`,
+        response.status >= 500 || response.status === 429,
       );
     }
     return payload;
@@ -137,7 +165,7 @@ function isEveryoneBypass(policy) {
 }
 
 async function blockedByAccess(url) {
-  const response = await fetch(url, { redirect: "manual" });
+  const response = await reach(url, { redirect: "manual" });
   const location = response.headers.get("location") ?? "";
   await response.body?.cancel();
   return {
@@ -273,10 +301,12 @@ const args = process.argv.slice(2);
 const planOnly = args.includes("--plan");
 const configArgument = args.find((arg) => !arg.startsWith("--"));
 try {
-  await sync({
-    configFile: configArgument ? path.resolve(configArgument) : defaultConfig,
-    planOnly,
-  });
+  await untilAnswered(() =>
+    sync({
+      configFile: configArgument ? path.resolve(configArgument) : defaultConfig,
+      planOnly,
+    }),
+  );
 } catch (error) {
   if (error instanceof SyncFailure) {
     console.log(`PUBLIC_PATHS_FAILED ${error.message}`);

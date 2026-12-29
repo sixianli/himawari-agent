@@ -75,20 +75,32 @@ function rootConfigFiles(root) {
     .map((entry) => entry.name);
 }
 
-export function findExpensiveModels({ root = repositoryRoot } = {}) {
+export function findInRepository({ root, directories = SCANNED_DIRECTORIES, patterns, skip }) {
   const files = rootConfigFiles(root);
-  for (const directory of SCANNED_DIRECTORIES) scannedFiles(root, directory, files);
+  for (const directory of directories) scannedFiles(root, directory, files);
   const findings = [];
   for (const file of files) {
-    if (file === OWN_TEST || HISTORICAL_RECORDS.some((pattern) => pattern.test(file))) continue;
+    if (skip(file)) continue;
     const lines = readFileSync(path.join(root, file), "utf8").split("\n");
     lines.forEach((line, index) => {
-      for (const pattern of EXPENSIVE_MODEL_PATTERNS)
+      for (const pattern of patterns)
         for (const match of line.matchAll(pattern))
-          findings.push({ file, line: index + 1, model: match[0] });
+          findings.push({ file, line: index + 1, found: match[0] });
     });
   }
   return { files: files.length, findings };
+}
+
+export function findExpensiveModels({ root = repositoryRoot } = {}) {
+  const { files, findings } = findInRepository({
+    root,
+    patterns: EXPENSIVE_MODEL_PATTERNS,
+    skip: (file) => file === OWN_TEST || HISTORICAL_RECORDS.some((pattern) => pattern.test(file)),
+  });
+  return {
+    files,
+    findings: findings.map(({ file, line, found }) => ({ file, line, model: found })),
+  };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -99,7 +111,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     );
   if (findings.length > 0)
     process.stderr.write(
-      "Claude、OpenAI 等贵模型禁止出现在代码、脚本、评测和配置里（Andy 2026-10-29 决定，ADR 0111、事故 I-19）。改用 test/fixtures/answer-eval/models.json 等集中配置里的低价模型。\n",
+      "Claude、OpenAI 等贵模型禁止出现在代码、脚本、评测和配置里（Andy 2026-10-29 决定，ADR 0111、事故 I-19）。模型名从配置或运行时的环境变量读，例如 EVAL_MODEL。\n",
     );
   process.stdout.write(
     `EXPENSIVE_MODELS ${findings.length === 0 ? "passed" : "failed"} files=${files} findings=${findings.length}\n`,

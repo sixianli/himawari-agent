@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -13,6 +13,26 @@ const realConfig = path.resolve(
   import.meta.dirname,
   "../../scripts/delivery-mode/cloudflare-public-paths.json",
 );
+const repositoryRoot = path.resolve(import.meta.dirname, "../..");
+const serverSources = ["apps/agent-service/src/**/*.ts", "packages/platform-node/src/**/*.ts"];
+const pathsOnOtherServers = ["/api/v1/services/aigc/multimodal-generation/generation"];
+
+function pathsTheServerAnswers() {
+  const sources = globSync(serverSources, { cwd: repositoryRoot })
+    .map((file) => readFileSync(path.join(repositoryRoot, file), "utf8"))
+    .join("\n");
+  const found = [...sources.matchAll(/["'`](\/(?:api|\.well-known)\/[^"'`$?]+)/gu)];
+  return [...new Set(found.map(([, entry]) => entry))].filter(
+    (entry) => !pathsOnOtherServers.includes(entry),
+  );
+}
+
+function shutOut(answered, opened) {
+  return answered.filter(
+    (entry) => !opened.some((open) => entry === open || entry.startsWith(`${open}/`)),
+  );
+}
+
 const account = "0123456789abcdef0123456789abcdef";
 const host = "himawari.example.test";
 const cleanups = [];
@@ -43,6 +63,7 @@ function cloudflare(initialApps = [], options = {}) {
     apps: initialApps.map((app) => ({ ...app })),
     policies: [],
     writes: [],
+    asked: [],
     nextId: 1,
   };
   const prefix = `/client/v4/accounts/${account}/access`;
@@ -62,6 +83,14 @@ function cloudflare(initialApps = [], options = {}) {
     const url = new URL(request.url, "http://x");
     const route = url.pathname.slice(prefix.length);
     const body = await readBody(request);
+    state.asked.push(`${request.method} ${route}`);
+    const refusals = options.refuse?.[`${request.method} ${route}`];
+    if (refusals?.length > 0) {
+      const { status, afterDoing } = refusals.shift();
+      if (!afterDoing) return reply(response, status, null);
+      state.policies.push({ ...body, id: `policy-${state.nextId++}` });
+      return reply(response, status, null);
+    }
     if (request.method !== "GET") state.writes.push(`${request.method} ${route}`);
     if (route === "/apps" && request.method === "GET") return reply(response, 200, state.apps);
     if (route === "/policies" && request.method === "GET")
@@ -155,6 +184,7 @@ async function setup({ apps = [], config = {}, apiOptions, siteOptions } = {}) {
             HIMAWARI_PUBLIC_PATHS_PROBE_BASE: siteOrigin,
             HIMAWARI_PUBLIC_PATHS_PROBE_ATTEMPTS: "2",
             HIMAWARI_PUBLIC_PATHS_PROBE_DELAY_MS: "10",
+            HIMAWARI_PUBLIC_PATHS_RETRY_DELAYS_MS: "10,10",
           },
         },
         (error, stdout) => resolve({ status: error ? error.code : 0, stdout }),
@@ -264,6 +294,39 @@ describe("Cloudflare Access public paths", () => {
     );
   });
 
+  it("[I-261219-jupm] a gateway error from Cloudflare is waited out instead of failing the deploy", async () => {
+    const { state, run } = await setup({
+      apiOptions: { refuse: { "GET /apps": [{ status: 504 }, { status: 429 }] } },
+    });
+    const result = await run();
+    expect(result.stdout).toContain("PUBLIC_PATHS_OK");
+    expect(result.status).toBe(0);
+    expect(state.apps).toHaveLength(1);
+  });
+
+  it("[I-261219-jupm] a write that went through behind a gateway error is not done twice", async () => {
+    const { state, run } = await setup({
+      apiOptions: { refuse: { "POST /policies": [{ status: 504, afterDoing: true }] } },
+    });
+    const result = await run();
+    expect(result.status).toBe(0);
+    expect(state.policies).toHaveLength(1);
+    expect(state.apps).toHaveLength(1);
+  });
+
+  it("[I-261219-jupm] still fails when Cloudflare keeps answering 504, and never retries a refusal", async () => {
+    const down = await setup({
+      apiOptions: { refuse: { "GET /apps": Array.from({ length: 9 }, () => ({ status: 504 })) } },
+    });
+    const stillDown = await down.run();
+    expect(stillDown.status).toBe(1);
+    expect(stillDown.stdout).toContain("PUBLIC_PATHS_FAILED CLOUDFLARE_API GET");
+    expect(down.state.asked).toHaveLength(3);
+    const refused = await setup({ apiOptions: { refuse: { "GET /apps": [{ status: 403 }] } } });
+    expect((await refused.run()).status).toBe(1);
+    expect(refused.state.asked).toHaveLength(1);
+  });
+
   it("only reports the plan with --plan", async () => {
     const { state, run } = await setup();
     const result = await run(["--plan"]);
@@ -315,5 +378,19 @@ describe("Cloudflare Access public paths", () => {
     for (const entry of config.paths) {
       expect(entry).toMatch(/^\/[^?#*\s]+$/);
     }
+  });
+
+  it("[I-261224-5qkv] every path the server answers from outside is opened, so nobody is turned away at the gate", () => {
+    const { paths } = JSON.parse(readFileSync(realConfig, "utf8"));
+    const answered = pathsTheServerAnswers();
+    expect(answered).toContain("/api/github/events");
+    expect(shutOut(answered, paths)).toEqual([]);
+    expect(paths.filter((entry) => !answered.includes(entry))).toEqual([]);
+    expect(
+      shutOut(
+        answered,
+        paths.filter((entry) => entry !== "/api/github/events"),
+      ),
+    ).toEqual(["/api/github/events"]);
   });
 });

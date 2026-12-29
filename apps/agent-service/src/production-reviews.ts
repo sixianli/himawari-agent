@@ -1,20 +1,24 @@
 import { createHash } from "node:crypto";
 import type {
   ClockPort,
+  LapsedMainThreadReviews,
   MainThreadReview,
   MainThreadReviewStorePort,
   OwnerTimeZoneReader,
   PayloadProtectorPort,
   PayloadStorePort,
+  RunEndingReview,
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import {
+  OWED_REVIEW_UNSETTLED_NONE,
   REVIEW_BOARD_HEADER,
   REVIEW_BOARD_LINE,
   REVIEW_BOARD_NONE,
   REVIEW_BOARD_PAUSED,
   REVIEW_BOARD_WHOLE,
+  REVIEW_CARRIED_ON_BASIS,
   REVIEW_DUE_EVENT,
   REVIEW_FOCUS_ABOUT,
   REVIEW_FOCUS_WHOLE,
@@ -26,6 +30,7 @@ import {
   TOOL_REVIEW_SCHEDULE,
 } from "@himawari-agent/prompt-catalog";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
+import type { ProductionOwed } from "./production-owed.js";
 import { localTime } from "./production-subthreads.js";
 
 export const REVIEW_EVENT_KIND = "review";
@@ -61,7 +66,6 @@ export function reviewScheduleDescriptor(): RuntimeToolDescriptor {
   return {
     name: REVIEW_SCHEDULE_TOOL,
     capabilityRef: REVIEW_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_REVIEW_SCHEDULE.text,
     parameters: {
       type: "object",
@@ -106,6 +110,7 @@ export interface ProductionReviewsOptions {
   readonly timeZone: OwnerTimeZoneReader;
   readonly mainThread: { readonly read: () => Promise<string | undefined> };
   readonly rules?: () => Promise<readonly string[]>;
+  readonly owed?: Pick<ProductionOwed, "review">;
   readonly intervalMs?: number;
   readonly onFailure?: (error: unknown) => void;
 }
@@ -127,6 +132,21 @@ function textArgument(value: unknown, limit: number): string {
   if (trimmed.length === 0 || [...trimmed].length > limit)
     throw new ReviewInputError("REVIEW_INPUT_INVALID");
   return trimmed;
+}
+
+export function stepsDone(steps: RunEndingReview["steps"]): string {
+  const done = new Map<string, number>();
+  for (const { name, outcome } of steps)
+    if (outcome === "succeeded") done.set(name, (done.get(name) ?? 0) + 1);
+  return done.size === 0
+    ? OWED_REVIEW_UNSETTLED_NONE.text
+    : [...done].map(([name, times]) => `${name} ${times} 次`).join("、");
+}
+
+function ownPaceMs(lapsed: LapsedMainThreadReviews): number {
+  const until = lapsed.lastOwnFiredAt ?? lapsed.last.firedAt ?? lapsed.last.dueAt;
+  const span = Date.parse(until) - Date.parse(lapsed.firstCreatedAt);
+  return Math.max(0, span) / Math.max(1, lapsed.ownCount);
 }
 
 export class ProductionReviews {
@@ -201,12 +221,14 @@ export class ProductionReviews {
     const inbox = this.#inbox;
     if (!inbox) return 0;
     const now = this.#options.clock.now();
+    await this.#carryOn(now);
     const due = await this.#options.store.listDue({ ...this.#scope, now, limit: DUE_BATCH });
     let submitted = 0;
     for (const review of due) {
       const basis = await this.#basis(review);
       if (basis === undefined) continue;
       const about = review.aboutRef ? await this.#text(review.aboutRef) : undefined;
+      const owed = await this.#options.owed?.review(review.id);
       const result = await inbox.submit({
         sourceKind: REVIEW_EVENT_KIND,
         sourceRef: review.id,
@@ -215,6 +237,7 @@ export class ProductionReviews {
           due: localTime(review.dueAt, this.#options.timeZone.current()),
           basis,
           about,
+          owed: owed ?? "",
         }),
         externalContent: false,
         threadId: null,
@@ -226,10 +249,38 @@ export class ProductionReviews {
     return submitted;
   }
 
+  async #carryOn(now: string): Promise<void> {
+    const lapsed = await this.#options.store.readLapsed(this.#scope);
+    if (!lapsed) return;
+    const { last } = lapsed;
+    const lastWasCarriedOn = last.setBy === "himawari" && last.createdByRunId === null;
+    const nextAt = lastWasCarriedOn
+      ? Date.parse(last.firedAt ?? last.dueAt) + ownPaceMs(lapsed)
+      : Date.parse(now);
+    const key = digest(["carried-on", last.id]);
+    const basisRef = `review-basis:${key}`;
+    await this.#write(
+      basisRef,
+      renderPrompt(REVIEW_CARRIED_ON_BASIS, {
+        last: localTime(last.dueAt, this.#options.timeZone.current()),
+      }),
+    );
+    await this.#options.store.create({
+      ...this.#scope,
+      id: `${REVIEW_ID_PREFIX}${key}`,
+      dueAt: new Date(Math.max(Date.parse(now), nextAt)).toISOString(),
+      aboutRef: lastWasCarriedOn ? null : last.aboutRef,
+      basisRef,
+      createdByRunId: null,
+      now,
+    });
+  }
+
   async #event(input: {
     readonly due: string;
     readonly basis: string;
     readonly about: string | undefined;
+    readonly owed: string;
   }): Promise<string> {
     const rules = (await this.#options.rules?.()) ?? [];
     return renderPrompt(REVIEW_DUE_EVENT, {
@@ -239,6 +290,7 @@ export class ProductionReviews {
         input.about === undefined
           ? REVIEW_FOCUS_WHOLE.text
           : renderPrompt(REVIEW_FOCUS_ABOUT, { about: input.about }),
+      owed: input.owed,
       rules:
         rules.length === 0
           ? ""

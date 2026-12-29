@@ -8,13 +8,13 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_MEMORY_ATTRIBUTES,
   fixedTimeZone,
-  importantSenderRule,
   type MemoryCategory,
   memoryDateNote,
   memoryDatesOf,
   OwnerProfileService,
+  OwnerTimeZoneBook,
+  type OwnerTimeZoneReader,
   type ProductMemoryRecord,
-  RuleJudge,
 } from "../src/index.js";
 
 const OWNER_ID = createOwnerId("owner-profile");
@@ -44,7 +44,13 @@ function memory(
     providerRecordId: null,
     lastUsedAt: null,
     updatedAt: NOW,
-    attributes: { ...DEFAULT_MEMORY_ATTRIBUTES, category, importancePermille, validTo },
+    attributes: {
+      ...DEFAULT_MEMORY_ATTRIBUTES,
+      origin: "owner",
+      category,
+      importancePermille,
+      validTo,
+    },
     ...rest,
   };
 }
@@ -123,7 +129,7 @@ describe("owner name from settings", () => {
     const { profile, stored } = named(" 小 安 ", [memory("memory-language", "rule", 300)]);
     const result = await profile.compose(request("private"));
     expect(stored[0]?.text).toBe(
-      "用户对 Himawari 的要求（用户亲口说过或在设置里填写的，回答时遵守）：\n- 用户在设置里填写的称呼是「小 安」，称呼用户时用它；对话里出现过不同的称呼时，以最后出现的为准。\n- 回答一律用简体中文",
+      "用户对 Himawari 的要求（用户亲口说过或在设置里填写的，每一轮都照着做；编号是记忆编号，用户要改用 memory_update，要撤用 memory_delete）：\n- 用户在设置里填写的称呼是「小 安」，称呼用户时用它；对话里出现过不同的称呼时，以最后出现的为准。\n- 回答一律用简体中文（编号 1）",
     );
     expect(result.blocks[0]).toMatchObject({ kind: "owner-rules", dataClassification: "private" });
     expect(result.memoryIds).toEqual(["memory-language"]);
@@ -175,7 +181,7 @@ describe("owner profile composition", () => {
       ["memory-snapshot", "memory-snapshot:agent-profile", "private"],
     ]);
     expect(stored.map(({ text }) => text)).toEqual([
-      "用户对 Himawari 的要求（用户亲口说过的，回答时遵守）：\n- 回答一律用简体中文",
+      "用户对 Himawari 的要求（用户亲口说过的，每一轮都照着做；编号是记忆编号，用户要改用 memory_update，要撤用 memory_delete）：\n- 回答一律用简体中文（编号 1）",
       [
         "记忆清单（每条前面是编号；要看日期、原话和旧版本，用 memory_open 按编号打开）：",
         "身份",
@@ -207,7 +213,7 @@ describe("owner profile composition", () => {
       memory("memory-born", "identity", 500),
       memory("memory-name", "identity", 500),
       memory("memory-milk", "preference", 500, {
-        attributes: { ...DEFAULT_MEMORY_ATTRIBUTES, category: "preference", tentative: true },
+        attributes: { ...DEFAULT_MEMORY_ATTRIBUTES, category: "preference", origin: "web" },
       }),
     ];
     const texts: Record<string, string> = {
@@ -252,8 +258,8 @@ describe("owner profile composition", () => {
         "身份",
         "1 1998年出生",
         "2主人叫 Andy",
-        "待确认（用户还没确认过）",
-        "3主人偏好明治乳制品",
+        "资料（不是用户说的，用到时说出处）",
+        "3主人偏好明治乳制品（来自网页）",
         "你还能查到的：",
         "- 清单里每条只有一句话，日期、原话和旧版本没有放进来，用 memory_open 按编号打开。",
         "- 旧对话：从 2026-09-30 到 2026-10-25，共 12 天有对话（2026-09 1 天，2026-10 11 天），都能用 conversation_search 搜当时的原话。",
@@ -280,6 +286,7 @@ describe("owner profile composition", () => {
           memory("memory-trip", "identity", 900, {
             attributes: {
               ...DEFAULT_MEMORY_ATTRIBUTES,
+              origin: "owner",
               category: "identity",
               importancePermille: 900,
               validFrom: "2026-10-20",
@@ -301,7 +308,7 @@ describe("owner profile composition", () => {
       now: NOW,
     });
     expect(stored).toEqual([
-      "用户对 Himawari 的要求（用户亲口说过的，回答时遵守）：\n- 回答一律用简体中文",
+      "用户对 Himawari 的要求（用户亲口说过的，每一轮都照着做；编号是记忆编号，用户要改用 memory_update，要撤用 memory_delete）：\n- 回答一律用简体中文（编号 1）",
       [
         "记忆清单（每条前面是编号；要看日期、原话和旧版本，用 memory_open 按编号打开）：",
         "身份",
@@ -325,14 +332,14 @@ describe("owner profile composition", () => {
     expect(memoryDatesOf(broken)).toEqual({ recordedAt: NOW, validFrom: null, validTo: null });
     expect(memoryDateNote(memoryDatesOf(broken), "Asia/Tokyo")).toBe("（记于 2026-10-25）");
   });
-  it("[PA-2] lists a tentative memory only under the to-be-confirmed heading of the memory list", async () => {
-    const tentative = memory("memory-milk", "preference", 999);
+  it("[PA-2] lists what came from a mail only under the reference heading, with where it came from", async () => {
+    const mailed = memory("memory-milk", "preference", 999);
     const { profile, stored } = service([
       ...records,
       {
-        ...tentative,
+        ...mailed,
         inference: true,
-        attributes: { ...(tentative.attributes ?? DEFAULT_MEMORY_ATTRIBUTES), tentative: true },
+        attributes: { ...(mailed.attributes ?? DEFAULT_MEMORY_ATTRIBUTES), origin: "mail" },
       },
     ]);
     const result = await profile.compose({
@@ -343,7 +350,7 @@ describe("owner profile composition", () => {
     });
     expect(result.memoryIds).toContain("memory-milk");
     expect(stored.map(({ text }) => text).join("\n")).toContain(
-      "待确认（用户还没确认过）\n8主人偏好明治乳制品",
+      "资料（不是用户说的，用到时说出处）\n8主人偏好明治乳制品（来自邮件）",
     );
     expect(
       stored
@@ -435,10 +442,15 @@ describe("owner profile composition", () => {
         maxClassification: "private",
         now: NOW,
       });
-      return { memoryIds: result.memoryIds, text: stored.at(-1) ?? "" };
+      return {
+        memoryIds: result.memoryIds,
+        unlisted: result.unlisted,
+        text: stored.at(-1) ?? "",
+      };
     };
     const full = await snapshotOf();
     expect(full.text).not.toContain("因篇幅没有列出");
+    expect(full.unlisted).toEqual([]);
     expect((await snapshotOf(full.text.length)).text).toBe(full.text);
 
     const floor = (await snapshotOf(1)).text.length;
@@ -449,6 +461,7 @@ describe("owner profile composition", () => {
     const tight = await snapshotOf(budget);
     expect(tight.text.length).toBeLessThanOrEqual(budget);
     expect(tight.memoryIds).toEqual(["memory-language", "memory-name", "memory-daughter"]);
+    expect([...(tight.unlisted ?? [])].sort()).toEqual(["memory-coffee", "memory-snack"]);
     expect(tight.text).toContain("- 偏好另有 2 条因篇幅没有列出，可以用 memory_search 搜。");
     expect(tight.text).not.toContain("身份另有");
     expect(tight.text).toContain("- 旧对话：从 2026-09-30 到 2026-10-25");
@@ -458,31 +471,22 @@ describe("owner profile composition", () => {
       expect(text.length).toBeLessThanOrEqual(budget);
     }
   });
-  it("[P2-2] a profile block that is too long drops the rule memory text but never a hard rule", async () => {
-    const { profile } = service(records, 5);
+  it("[ADR-0374] gives the model every rule however little room the memory list has", async () => {
+    const rules = Array.from({ length: 40 }, (_, index) => ({
+      ...memory("memory-language", "rule", 300),
+      id: createMemoryId(`memory-rule-${index + 10}`),
+    }));
+    for (const [index, { id }] of rules.entries()) TEXT[id] = `第 ${index} 条要求`;
+    const { profile, stored } = service([...rules, memory("memory-name", "identity", 900)], 30);
     const result = await profile.compose({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       maxClassification: "private",
       now: NOW,
     });
-    expect(result.memoryIds).not.toContain("memory-language");
-    const hardRule = importantSenderRule(["bank.example"], 3);
-    const facts = {
-      sender_address: "a@bank.example",
-      sender_domain: "bank.example",
-      text: "",
-      content_folded: "",
-      text_words: [],
-      content_words: [],
-      money_state: "unknown",
-      amount_state: "missing",
-      amount_minor: 0,
-      amount_currency: "",
-    };
-    expect(
-      new RuleJudge().decide("mail_item", facts, [{ ...hardRule, status: "needs_review" }]).hits,
-    ).toEqual([{ id: hardRule.id, revision: 3, outcome: "raise_floor" }]);
+    expect(result.memoryIds).toEqual([...rules.map(({ id }) => id), "memory-name"]);
+    expect(stored[0]?.text.split("\n")).toHaveLength(rules.length + 1);
+    expect(result.usage?.queued).toEqual([]);
   });
 
   it("[MEM-PIN] leaves what the Owner switched off, and a pinned secret, out of the memory list and keeps the picks in the outline", async () => {
@@ -521,7 +525,6 @@ describe("owner profile composition", () => {
     ]);
     expect(outline.usage).toEqual({
       used: [
-        TEXT["memory-language"],
         `${TEXT["memory-name"]}（记于 2026-10-25）`,
         `${TEXT["memory-daughter"]}（记于 2026-10-25）`,
         `${TEXT["memory-snack"]}（记于 2026-10-25）`,
@@ -552,7 +555,7 @@ describe("owner profile composition", () => {
     expect(outline.usage.queued).toEqual(["memory-name"]);
   });
 
-  it("[P2-5] never drops a pinned memory to make room for rules and reports only unpinned ones", async () => {
+  it("[P2-5] never drops a pinned memory and reports only unpinned ones that did not fit", async () => {
     const { profile } = service(
       [
         memory("memory-language", "rule", 900),
@@ -574,7 +577,7 @@ describe("owner profile composition", () => {
     };
     const composed = await profile.compose(request);
     expect(composed.memoryIds).toEqual(expect.arrayContaining(["memory-snack", "memory-allergy"]));
-    expect(composed.usage?.queued).toEqual(["memory-language", "memory-name"]);
+    expect(composed.usage?.queued).toEqual(["memory-name"]);
     expect(composed.usage?.used).toBe(composed.usage?.pinned);
     expect(composed.usage?.used).toBeLessThanOrEqual(60);
   });
@@ -702,6 +705,7 @@ describe("owner agenda", () => {
     ...memory(id, category, 300),
     attributes: {
       ...DEFAULT_MEMORY_ATTRIBUTES,
+      origin: "owner",
       category,
       importancePermille: 300,
       validFrom,
@@ -725,6 +729,7 @@ describe("owner agenda", () => {
       readonly reminders?: readonly { memoryId: string; dueAt: string; id?: string }[];
       readonly agendaCharacterBudget?: number;
       readonly pins?: readonly (readonly [string, boolean])[];
+      readonly timeZone?: OwnerTimeZoneReader;
     } = {},
   ) => {
     const stored: { ref: string; text: string }[] = [];
@@ -735,7 +740,7 @@ describe("owner agenda", () => {
         stored.push({ ref, text });
       },
       digest: (text) => `digest-${text.length}-${text}`,
-      timeZone: fixedTimeZone("Asia/Tokyo"),
+      timeZone: options.timeZone ?? fixedTimeZone("Asia/Tokyo"),
       ...(options.pins
         ? {
             pins: {
@@ -800,6 +805,22 @@ describe("owner agenda", () => {
         "用户接下来 7 天的安排（时间为用户当地时间，Asia/Tokyo）：",
         "- 10/26周一：主人打算洗衣服晾衣服",
       ].join("\n"),
+    );
+  });
+
+  it("[ADR-0335] heads the agenda with the time zone not being known yet when no device has reported one, instead of calling UTC the owner's local time", async () => {
+    const timeZone = await OwnerTimeZoneBook.open({
+      store: {
+        changes: async () => [],
+        report: async () => ({ change: null, previous: null }),
+      },
+      scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
+    });
+    const { text } = await agendaService([dated("memory-laundry", "2026-10-26")], {
+      timeZone,
+    }).agendaText();
+    expect(text.split("\n")[0]).toBe(
+      "用户接下来 7 天的安排（用户在哪个时区还不知道，这里的时间都按 UTC 给）：",
     );
   });
 

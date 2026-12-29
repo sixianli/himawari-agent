@@ -22,12 +22,16 @@ extension AccessibilityAuditTests {
         context.fill(frame)
     }
 
-    private func write(_ text: String, _ color: CGColor, at x: CGFloat) {
-        let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 15), .foregroundColor: UIColor(cgColor: color)]
+    private func write(_ text: String, _ color: CGColor, at x: CGFloat, points: CGFloat = 15) {
+        let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: points), .foregroundColor: UIColor(cgColor: color)]
         NSAttributedString(string: text, attributes: attributes).draw(at: CGPoint(x: x, y: 20))
     }
 
     private func weakest(on background: CGFloat, ignoringEdges: Bool = false, _ draw: (CGContext) -> Void) throws -> Double? {
+        try pixels(on: background, draw).weakestMark(in: page, ignoringEdges: ignoringEdges)
+    }
+
+    private func pixels(on background: CGFloat, _ draw: (CGContext) -> Void) throws -> ScreenPixels {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
         format.opaque = true
@@ -37,8 +41,7 @@ extension AccessibilityAuditTests {
             draw(context.cgContext)
         }
         let picture = try XCTUnwrap(image.cgImage)
-        let pixels = try XCTUnwrap(ScreenPixels(picture, pointWidth: page.width))
-        return pixels.weakestMark(in: page, ignoringEdges: ignoringEdges)
+        return try XCTUnwrap(ScreenPixels(picture, pointWidth: page.width))
     }
 
     func testReadableTextPassesAndPaleTextDoesNot() throws {
@@ -78,6 +81,83 @@ extension AccessibilityAuditTests {
             }
             XCTAssertEqual(try XCTUnwrap(ratio) >= Self.passing, readable)
         }
+    }
+
+    func testTheTallestLetterIsMeasuredWhateverTheSizeOfTheButtonAroundIt() throws {
+        func tallest(_ points: CGFloat, button: CGRect) throws -> CGFloat {
+            let drawn = try pixels(on: white) { context in
+                fill(context, 220, button)
+                write("打开 LINE", gray(80), at: 40, points: points)
+            }
+            return try XCTUnwrap(drawn.tallestMark(in: button))
+        }
+        let usual = try tallest(12, button: Self.box(10, 4, 280, 52))
+        let sameLetters = try tallest(12, button: Self.box(4, 0, 292, 60))
+        let largerLetters = try tallest(24, button: Self.box(10, 4, 280, 52))
+        XCTAssertGreaterThan(usual, 6)
+        XCTAssertFalse(LetterGrowth(standard: usual, largest: sameLetters).grew, "a bigger button passed for bigger letters")
+        XCTAssertTrue(LetterGrowth(standard: usual, largest: largerLetters).grew, "letters twice the size did not count as grown: \(usual) -> \(largerLetters)")
+    }
+
+    func testAColorSwatchBesideReadableWordsIsNotTakenForPaleWords() throws {
+        func ratio(_ ink: CGFloat) throws -> Double {
+            let measured = try weakest(on: 28) { context in
+                context.setFillColor(gray(50))
+                context.fillEllipse(in: Self.box(20, 16, 22, 22))
+                write("默认", gray(ink), at: 60)
+            }
+            return try XCTUnwrap(measured)
+        }
+        XCTAssertGreaterThanOrEqual(try ratio(240), Self.passing, "the swatch was measured as if it were a word (nightly audit of 12-29, the bubble color page)")
+        XCTAssertLessThan(try ratio(80), Self.passing, "a swatch excused the pale word beside it")
+    }
+
+    func testPaleWordsInsideADarkBlockStillFail() throws {
+        for (ink, readable) in [(CGFloat(255), true), (CGFloat(90), false)] {
+            let ratio = try weakest(on: white) { context in
+                fill(context, 30, Self.box(60, 14, 120, 32))
+                write("撤回文件", gray(ink), at: 80)
+            }
+            XCTAssertEqual(try XCTUnwrap(ratio) >= Self.passing, readable, "\(ink) on a dark block measured \(String(describing: ratio))")
+        }
+    }
+
+    func testTheShadeAroundAButtonIsNotTakenForPaleWords() throws {
+        func ratio(_ ink: CGFloat) throws -> Double {
+            let measured = try weakest(on: 20, ignoringEdges: true) { context in
+                fill(context, 38, Self.box(0, 0, 300, 2))
+                fill(context, 41, Self.box(0, 2, 300, 2))
+                write("撤回这个文件", gray(ink), at: 60)
+            }
+            return try XCTUnwrap(measured)
+        }
+        XCTAssertGreaterThanOrEqual(try ratio(240), Self.passing, "the bar behind the button was measured as if it were a word (nightly audit of 12-29, next-18-done-action-file)")
+        XCTAssertLessThan(try ratio(70), Self.passing, "the bar behind the button excused pale words")
+    }
+
+    func testCutWordsAreToldFromWholeOnesByTheirDots() throws {
+        func drawn(_ text: String, points: CGFloat) throws -> DrawnWords {
+            let measured = try pixels(on: white) { _ in write(text, gray(black), at: 10, points: points) }.words(in: page)
+            return try XCTUnwrap(measured)
+        }
+        let whole = try drawn("合了先问你", points: 14)
+        XCTAssertEqual(whole.ellipses, 0, "whole words count as cut: \(whole)")
+        XCTAssertTrue(WordGrowth(standard: whole, largest: try drawn("合了先问你", points: 30)).showsEveryWord)
+        let cut = try drawn("合了先问…", points: 30)
+        XCTAssertEqual(cut.ellipses, 1, "the dots at the end were not seen: \(cut)")
+        XCTAssertFalse(WordGrowth(standard: whole, largest: cut).showsEveryWord)
+        XCTAssertFalse(WordGrowth(standard: whole, largest: try drawn("合了", points: 30)).showsEveryWord, "two of five characters passed for all")
+    }
+
+    func testALineUnderTheWordsIsNotCountedAsWords() throws {
+        func length(line: Bool) throws -> CGFloat {
+            let measured = try pixels(on: white) { context in
+                write("ask", gray(black), at: 10)
+                if line { fill(context, black, Self.box(5, 34, 190, 3)) }
+            }.words(in: page)
+            return try XCTUnwrap(measured).length
+        }
+        XCTAssertEqual(try length(line: true), try length(line: false), accuracy: 1, "a progress bar was counted as words (run 52519343839)")
     }
 
     func testAnEmptyFrameProvesNothing() throws {

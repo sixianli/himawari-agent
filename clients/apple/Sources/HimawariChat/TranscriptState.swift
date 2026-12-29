@@ -1,19 +1,27 @@
 import Foundation
+import HimawariCore
+import HimawariDesign
 import Observation
 
 struct TranscriptJump: Equatable {
     let rowId: String
     let nonce: Int
     let widens: Bool
+    var words: PickedWords?
 }
 
 @MainActor
 @Observable
 final class TranscriptState {
     var bottomInset: CGFloat = 0
+    var pillsHeight: CGFloat = DesignTokens.Avatar.backgroundPillHeight
     var farFromLatest = false
+    var nearLatest = true
     var pictureOpen = false
+    var closedBrowsers: Set<String> = []
+    var openedOnPhone: [String: URL] = [:]
     var flashing: String?
+    var pointed: PickedWords?
     var selecting: String?
     private(set) var width: CGFloat = 0
     private(set) var tallest: CGFloat = 1000
@@ -50,10 +58,11 @@ final class TranscriptState {
         latestJumps += 1
     }
 
-    func jump(to messageId: String, rowsFromEnd: Int) {
+    func jump(to messageId: String, words: PickedWords? = nil, rowsFromEnd: Int) {
         let widens = rowsFromEnd > reach
         if widens { reach = rowsFromEnd }
-        jump = TranscriptJump(rowId: ChatRow.id(ofMessage: messageId), nonce: (jump?.nonce ?? 0) + 1, widens: widens)
+        jump = TranscriptJump(rowId: ChatRow.id(ofMessage: messageId), nonce: (jump?.nonce ?? 0) + 1, widens: widens, words: words)
         flashing = messageId
+        pointed = words
     }
 }

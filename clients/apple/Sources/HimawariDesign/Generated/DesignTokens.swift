@@ -11,9 +11,11 @@ public enum DesignTokens {
         public static let chartMaterials = PaletteToken(light: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1), dark: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1))
         public static let chartMessage = PaletteToken(light: RGBA(red: 0 / 255, green: 138 / 255, blue: 23 / 255, alpha: 1), dark: RGBA(red: 0 / 255, green: 138 / 255, blue: 23 / 255, alpha: 1))
         public static let chartPrep = PaletteToken(light: RGBA(red: 142 / 255, green: 139 / 255, blue: 132 / 255, alpha: 1), dark: RGBA(red: 142 / 255, green: 139 / 255, blue: 132 / 255, alpha: 1))
+        public static let chartSecond = PaletteToken(light: RGBA(red: 155 / 255, green: 155 / 255, blue: 161 / 255, alpha: 1), dark: RGBA(red: 138 / 255, green: 138 / 255, blue: 143 / 255, alpha: 1))
         public static let chartSteps = PaletteToken(light: RGBA(red: 106 / 255, green: 76 / 255, blue: 226 / 255, alpha: 1), dark: RGBA(red: 106 / 255, green: 76 / 255, blue: 226 / 255, alpha: 1))
         public static let chartSummary = PaletteToken(light: RGBA(red: 0 / 255, green: 184 / 255, blue: 148 / 255, alpha: 1), dark: RGBA(red: 0 / 255, green: 184 / 255, blue: 148 / 255, alpha: 1))
         public static let chartSystem = PaletteToken(light: RGBA(red: 244 / 255, green: 114 / 255, blue: 48 / 255, alpha: 1), dark: RGBA(red: 244 / 255, green: 114 / 255, blue: 48 / 255, alpha: 1))
+        public static let chartThird = PaletteToken(light: RGBA(red: 208 / 255, green: 208 / 255, blue: 213 / 255, alpha: 1), dark: RGBA(red: 87 / 255, green: 87 / 255, blue: 91 / 255, alpha: 1))
         public static let chartTool = PaletteToken(light: RGBA(red: 201 / 255, green: 162 / 255, blue: 39 / 255, alpha: 1), dark: RGBA(red: 212 / 255, green: 176 / 255, blue: 60 / 255, alpha: 1))
         public static let chartTools = PaletteToken(light: RGBA(red: 37 / 255, green: 125 / 255, blue: 224 / 255, alpha: 1), dark: RGBA(red: 37 / 255, green: 125 / 255, blue: 224 / 255, alpha: 1))
         public static let chartWait = PaletteToken(light: RGBA(red: 227 / 255, green: 215 / 255, blue: 168 / 255, alpha: 1), dark: RGBA(red: 227 / 255, green: 215 / 255, blue: 168 / 255, alpha: 1))
@@ -30,6 +32,7 @@ public enum DesignTokens {
         public static let muted = PaletteToken(light: RGBA(red: 86 / 255, green: 91 / 255, blue: 80 / 255, alpha: 1), dark: RGBA(red: 180 / 255, green: 180 / 255, blue: 174 / 255, alpha: 1))
         public static let onBubbleOwner = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 1), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 1))
         public static let onText = PaletteToken(light: RGBA(red: 252 / 255, green: 252 / 255, blue: 251 / 255, alpha: 1), dark: RGBA(red: 30 / 255, green: 30 / 255, blue: 30 / 255, alpha: 1))
+        public static let optionLine = PaletteToken(light: RGBA(red: 188 / 255, green: 192 / 255, blue: 183 / 255, alpha: 1), dark: RGBA(red: 90 / 255, green: 90 / 255, blue: 86 / 255, alpha: 1))
         public static let scrim = PaletteToken(light: RGBA(red: 0 / 255, green: 0 / 255, blue: 0 / 255, alpha: 0.28), dark: RGBA(red: 0 / 255, green: 0 / 255, blue: 0 / 255, alpha: 0.5))
         public static let separator = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.09), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 0.1))
         public static let speak = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 1), dark: RGBA(red: 12 / 255, green: 12 / 255, blue: 12 / 255, alpha: 1))
@@ -82,7 +85,6 @@ public enum DesignTokens {
         public static let budgetChartHeight: CGFloat = 172
         public static let budgetHeadroom: CGFloat = 1.08
         public static let cardPaddingX: CGFloat = 20
-        public static let chartHeight: CGFloat = 160
         public static let chatPaddingX: CGFloat = 20
         public static let composerBottom: CGFloat = 30
         public static let composerButton: CGFloat = 46
@@ -95,7 +97,6 @@ public enum DesignTokens {
         public static let contextItemBar: CGFloat = 4
         public static let emptyMark: CGFloat = 92
         public static let emptyMinHeight: CGFloat = 300
-        public static let fadeComposer: CGFloat = 130
         public static let fadeTop: CGFloat = 134
         public static let fadeTopSolid: CGFloat = 102
         public static let glassButton: CGFloat = 48
@@ -115,14 +116,10 @@ public enum DesignTokens {
         public static let rowGap: CGFloat = 14
         public static let rowMinHeight: CGFloat = 60
         public static let scatterDot: CGFloat = 6
-        public static let scatterDotPicked: CGFloat = 9
         public static let segmentBar: CGFloat = 12
-        public static let segmentBarThin: CGFloat = 6
         public static let sheetPaddingTop: CGFloat = 16
         public static let sheetPaddingHorizontal: CGFloat = 16
         public static let sheetPaddingBottom: CGFloat = 40
-        public static let sparkHeight: CGFloat = 28
-        public static let sparkWidth: CGFloat = 56
         public static let speakButton: CGFloat = 64
         public static let stackLabelWidth: CGFloat = 64
         public static let stackTotalWidth: CGFloat = 44
@@ -172,10 +169,6 @@ public enum DesignTokens {
     }
 
     public enum Opacity {
-        public static let chartBand: Double = 0.05
-        public static let chartDot: Double = 0.75
-        public static let chartDotDim: Double = 0.2
-        public static let chartPick: Double = 0.18
         public static let chartThreshold: Double = 0.5
         public static let emptyMark: Double = 0.55
         public static let watchHalo: Double = 0.3
@@ -345,7 +338,24 @@ public enum DesignTokens {
     }
 
     public enum Chat {
-        public static let answerBlockGap: CGFloat = 10
+        public static let answerBlockGap: CGFloat = 12
+        public static let answerBulletInset: CGFloat = 3
+        public static let answerCodeHeight: CGFloat = 1.35
+        public static let answerCodeLine: CGFloat = 1.45
+        public static let answerCodeMargin: CGFloat = 2
+        public static let answerCodePadding: CGFloat = 4
+        public static let answerCodeRadius: CGFloat = 6
+        public static let answerCodeShare: CGFloat = 0.875
+        public static let answerHeadingBottom: CGFloat = 6
+        public static let answerHeadingLastLine: CGFloat = 3
+        public static let answerHeadingLine: CGFloat = 1.4
+        public static let answerHeadingTop: CGFloat = 20
+        public static let answerItemColumn: CGFloat = 20
+        public static let answerItemGap: CGFloat = 6
+        public static let answerNumberGap: CGFloat = 6
+        public static let answerSectionStep: CGFloat = 2
+        public static let answerStretchMost: CGFloat = 1.25
+        public static let answerTitleStep: CGFloat = 4
         public static let attachCloseButton: CGFloat = 48
         public static let attachRecentCheck: CGFloat = 24
         public static let attachRecentCount: CGFloat = 30
@@ -386,6 +396,13 @@ public enum DesignTokens {
         public static let bubbleStepGap: CGFloat = 6
         public static let bubbleTimePaddingY: CGFloat = 6
         public static let bubbleUnderStepGap: CGFloat = 12
+        public static let callBarGap: CGFloat = 3
+        public static let callBarWidth: CGFloat = 3
+        public static let callBars: CGFloat = 9
+        public static let callCutEdge: CGFloat = 14
+        public static let callWaveGap: CGFloat = 2
+        public static let callWaveHeight: CGFloat = 14
+        public static let cardGroupGap: CGFloat = 10
         public static let codeHeaderPaddingTop: CGFloat = 8
         public static let codePadding: CGFloat = 12
         public static let codeRadius: CGFloat = 12
@@ -394,6 +411,11 @@ public enum DesignTokens {
         public static let copiedToastPaddingHorizontal: CGFloat = 14
         public static let copiedToastPaddingVertical: CGFloat = 7
         public static let copiedToastSeconds: CGFloat = 1.2
+        public static let edgeHaloRing: CGFloat = 16
+        public static let edgeJump: CGFloat = 44
+        public static let edgeJumpGap: CGFloat = 8
+        public static let edgeLatestWithin: CGFloat = 60
+        public static let edgeSoft: CGFloat = 22
         public static let emptyFadeSeconds: CGFloat = 0.4
         public static let emptyMark: CGFloat = 120
         public static let emptyWordmarkGap: CGFloat = 14
@@ -402,12 +424,10 @@ public enum DesignTokens {
         public static let fileTile: CGFloat = 44
         public static let fileTileLabelShrink: CGFloat = 0.7
         public static let fileTileRadius: CGFloat = 10
-        public static let inlineCodePadding: CGFloat = 3
-        public static let inlineCodeRadius: CGFloat = 4
         public static let inputBottom: CGFloat = 30
         public static let inputDotInset: CGFloat = 6
         public static let inputDotMax: CGFloat = 48
-        public static let inputFadeRise: CGFloat = 32
+        public static let inputFadeRise: CGFloat = 22
         public static let inputIconShare: CGFloat = 0.6875
         public static let inputInsetX: CGFloat = 16
         public static let inputKeyboardGap: CGFloat = 8
@@ -424,7 +444,7 @@ public enum DesignTokens {
         public static let inputTileRemove: CGFloat = 20
         public static let inputTileRemoveIcon: CGFloat = 10
         public static let inputTileRemoveInset: CGFloat = 4
-        public static let inputTranscriptGap: CGFloat = 12
+        public static let inputTranscriptGap: CGFloat = 24
         public static let inputWaveFloor: CGFloat = 0.25
         public static let inputWaveSeconds: CGFloat = 0.1
         public static let inputWaveShare: CGFloat = 0.55
@@ -445,31 +465,29 @@ public enum DesignTokens {
         public static let liftPressShrink: CGFloat = 8
         public static let liftReadySeconds: CGFloat = 0.15
         public static let listGap: CGFloat = 4
-        public static let listIndent: CGFloat = 4
         public static let listMarkerGap: CGFloat = 6
         public static let liveActivityButton: CGFloat = 44
         public static let liveActivityIslandMark: CGFloat = 18
         public static let liveActivityIslandTrailing: CGFloat = 52
         public static let liveActivityMark: CGFloat = 40
         public static let liveCalendarWidth: CGFloat = 320
-        public static let liveChatRoom: CGFloat = 140
+        public static let liveCardPicture: CGFloat = 210
+        public static let liveCardQuality: CGFloat = 50
+        public static let liveCardRadius: CGFloat = 22
         public static let liveDoubleTapZoom: CGFloat = 2.5
-        public static let liveFrameRadius: CGFloat = 18
         public static let liveHostRoom: CGFloat = 72
-        public static let livePageRatio: CGFloat = 0.5625
-        public static let livePageShare: CGFloat = 0.55
         public static let livePointsPerPagePixel: CGFloat = 2
         public static let liveQuality: CGFloat = 70
         public static let liveSpotPadding: CGFloat = 12
-        public static let liveThumbHeight: CGFloat = 44
-        public static let liveThumbQuality: CGFloat = 40
-        public static let liveThumbWidth: CGFloat = 64
+        public static let pickMenuGap: CGFloat = 14
         public static let placeMapMeters: CGFloat = 600
         public static let puckBannerGap: CGFloat = 8
-        public static let puckContentGap: CGFloat = 12
+        public static let puckGrowSeconds: CGFloat = 0.3
         public static let puckLargestSize: CGFloat = 130
         public static let puckLine: CGFloat = 0.5
         public static let puckMark: CGFloat = 72
+        public static let puckRestLargestSize: CGFloat = 78
+        public static let puckRestSize: CGFloat = 52
         public static let puckSeeds: CGFloat = 105
         public static let puckSize: CGFloat = 87
         public static let puckTop: CGFloat = 6
@@ -479,6 +497,8 @@ public enum DesignTokens {
         public static let replyFlashOpacity: CGFloat = 0.18
         public static let replyFlashSeconds: CGFloat = 0.6
         public static let replyQuoteGap: CGFloat = 8
+        public static let replyWordsFlashOwn: CGFloat = 0.45
+        public static let replyWordsFlashSeconds: CGFloat = 1.6
         public static let sentPageGap: CGFloat = 16
         public static let sentPageIcon: CGFloat = 56
         public static let sentStripBorder: CGFloat = 2
@@ -487,13 +507,22 @@ public enum DesignTokens {
         public static let sentTileColumns: CGFloat = 4
         public static let sentTileGap: CGFloat = 6
         public static let sentTileRadius: CGFloat = 14
+        public static let skillOffersMaxHeight: CGFloat = 264
+        public static let skillTagIcon: CGFloat = 12
+        public static let skillTagOnBubbleOpacity: CGFloat = 0.18
         public static let stepFieldLines: CGFloat = 6
         public static let stepOutputLines: CGFloat = 12
         public static let stepThumbHeight: CGFloat = 40
         public static let stepThumbWidth: CGFloat = 64
-        public static let tableCellPaddingVertical: CGFloat = 10
-        public static let tableCellPaddingHorizontal: CGFloat = 14
+        public static let swipeReplyArrow: CGFloat = 32
+        public static let swipeReplyGive: CGFloat = 0.2
+        public static let swipeReplyNeed: CGFloat = 60
+        public static let swipeReplySlack: CGFloat = 12
+        public static let tableColumnGap: CGFloat = 16
         public static let tableFontSize: CGFloat = 15
+        public static let tableLabelGap: CGFloat = 12
+        public static let tableRecordPadding: CGFloat = 10
+        public static let tableRowPadding: CGFloat = 8
         public static let uploadRingSize: CGFloat = 38
         public static let uploadRingStroke: CGFloat = 3
         public static let uploadTrackOpacity: CGFloat = 0.35
@@ -553,11 +582,14 @@ public enum DesignTokens {
         public static let afterMessage: CGFloat = 14
         public static let chosenCaptionGap: CGFloat = 4
         public static let chosenCaptionInset: CGFloat = 8
+        public static let dash: CGFloat = 2.5
         public static let gap: CGFloat = 8
         public static let height: CGFloat = 44
         public static let icon: CGFloat = 16
         public static let iconGap: CGFloat = 8
-        public static let maxWidth: CGFloat = 330
+        public static let labelInsetX: CGFloat = 14
+        public static let labelInsetY: CGFloat = 8
+        public static let lineWidth: CGFloat = 1.2
         public static let paddingVertical: CGFloat = 10
         public static let paddingHorizontal: CGFloat = 16
         public static let radius: CGFloat = 22
@@ -587,10 +619,10 @@ public enum DesignTokens {
     }
 
     public enum TypeScale {
-        public static let answer = TypeToken(size: 17, weight: 400, lineHeight: 17 * 1.45, face: .system, tracking: 0)
+        public static let answer = TypeToken(size: 16, weight: 400, lineHeight: 16 * 1.6, face: .system, tracking: 0)
         public static let badge = TypeToken(size: 12, weight: 700, lineHeight: nil, face: .system, tracking: 0)
         public static let body = TypeToken(size: 17, weight: 400, lineHeight: 17 * 1.35, face: .system, tracking: 0)
-        public static let bubble = TypeToken(size: 17, weight: 400, lineHeight: 17 * 1.45, face: .system, tracking: 0)
+        public static let bubble = TypeToken(size: 16, weight: 400, lineHeight: 16 * 1.5, face: .system, tracking: 0)
         public static let caption = TypeToken(size: 13, weight: 400, lineHeight: 13 * 1.4, face: .system, tracking: 0)
         public static let emptyTitle = TypeToken(size: 24, weight: 600, lineHeight: nil, face: .system, tracking: 0)
         public static let groupLabel = TypeToken(size: 15, weight: 400, lineHeight: nil, face: .system, tracking: 0)
@@ -612,7 +644,7 @@ public enum DesignTokens {
         public static let macSmall = TypeToken(size: 12.5, weight: 400, lineHeight: nil, face: .system, tracking: 0)
         public static let navTitle = TypeToken(size: 17, weight: 600, lineHeight: nil, face: .system, tracking: 0)
         public static let offlineBanner = TypeToken(size: 14, weight: 400, lineHeight: nil, face: .system, tracking: 0)
-        public static let option = TypeToken(size: 16, weight: 400, lineHeight: 16 * 1.35, face: .system, tracking: 0)
+        public static let option = TypeToken(size: 15, weight: 400, lineHeight: 15 * 1.35, face: .system, tracking: 0)
         public static let rowAction = TypeToken(size: 15, weight: 600, lineHeight: nil, face: .system, tracking: 0)
         public static let secondary = TypeToken(size: 15, weight: 400, lineHeight: 15 * 1.45, face: .system, tracking: 0)
         public static let senseTime = TypeToken(size: 15, weight: 600, lineHeight: nil, face: .rounded, tracking: 0)

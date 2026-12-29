@@ -3,7 +3,6 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ownerMessagesPrompt } from "@himawari-agent/application";
 import {
-  CHAT_IDENTITY,
   CHAT_RUNTIME_ENVIRONMENT_MARKER,
   CONDITION_BOARD_HEADER,
   CONDITION_BOARD_LINE,
@@ -39,6 +38,7 @@ import {
   type EvalBudget,
   unlessOverBudget,
 } from "./eval-budget.mjs";
+import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
 
 const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MODEL =
@@ -134,7 +134,7 @@ const tools = [
   type: "function",
   function: { name, description, parameters },
 }));
-const system = CHAT_IDENTITY.text;
+const system = MAIN_THREAD_SYSTEM;
 let evalBudget: EvalBudget | undefined;
 function budget(): EvalBudget {
   evalBudget ??= createEvalBudget({ capUsd: CAP_USD, price: COST });
@@ -209,6 +209,7 @@ function userMessage(item: Case): string {
                 item.review.about === undefined
                   ? REVIEW_FOCUS_WHOLE.text
                   : renderPrompt(REVIEW_FOCUS_ABOUT, { about: item.review.about }),
+              owed: "",
               rules: "",
             }),
           },

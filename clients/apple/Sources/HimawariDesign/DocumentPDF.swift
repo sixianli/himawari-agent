@@ -241,10 +241,8 @@ public enum MarkdownHTML {
             "<p>\(inline(text))</p>"
         case let .heading(level, text):
             "<h\(min(max(level, 1), 6))>\(inline(text))</h\(min(max(level, 1), 6))>"
-        case let .bullets(items):
-            "<ul>" + items.map { "<li>\(inline($0))</li>" }.joined() + "</ul>"
-        case let .numbered(start, items):
-            "<ol start=\"\(start)\">" + items.map { "<li>\(inline($0))</li>" }.joined() + "</ol>"
+        case let .list(items):
+            list(items[...])
         case let .quote(text):
             "<blockquote>\(inline(text))</blockquote>"
         case let .code(_, text):
@@ -256,6 +254,19 @@ public enum MarkdownHTML {
         case .rule:
             "<hr>"
         }
+    }
+
+    private static func list(_ items: ArraySlice<AnswerListItem>) -> String {
+        guard let first = items.first else { return "" }
+        var html = ""
+        var rest = items
+        while let item = rest.popFirst() {
+            let under = rest.prefix { $0.depth > item.depth }
+            rest = rest.dropFirst(under.count)
+            html += "<li>\(inline(item.text))\(list(under))</li>"
+        }
+        if case let .number(start) = first.marker { return "<ol start=\"\(start)\">\(html)</ol>" }
+        return "<ul>\(html)</ul>"
     }
 
     static func inline(_ source: String) -> String {

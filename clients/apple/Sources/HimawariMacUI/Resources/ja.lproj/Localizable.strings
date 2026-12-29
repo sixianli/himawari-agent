@@ -99,3 +99,12 @@
 "move.moving" = "Himawari を「アプリケーション」に移動しています…";
 "move.failed" = "Himawari を「アプリケーション」に移動できませんでした";
 "move.failed.detail" = "Himawari を終了し、Finder で %@ にドラッグしてから開いてください。";
+"trial.title" = "Himawari の試用";
+"trial.ready" = "Himawari がテキストエディットに入力し、計算機のボタンを押します。「開始」をクリックして、完了と表示されるまでここに入力し続けてください。";
+"trial.waiting" = "Himawari による「%@」の操作の許可を待っています";
+"trial.working" = "「%@」を操作中です。ここに入力を続けてください";
+"trial.pause" = "「%@」で保存します。数秒間、入力を止めてください";
+"trial.done" = "完了しました。結果は記録しました。このウインドウは閉じてかまいません";
+"trial.stopped" = "一部うまくいきませんでした。原因は記録しました。このウインドウは閉じてかまいません";
+"trial.typeHere" = "ここに入力";
+"trial.start" = "開始";

@@ -1,4 +1,6 @@
 import { DATA_CLASSIFICATIONS } from "./contracts.js";
+import { PROCESS_STEP_LOCALES } from "./process-step.js";
+import { STEP_FIELD_ROLES } from "./step-fields.js";
 import {
   array,
   booleanValue,
@@ -36,6 +38,8 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.task.resolve",
   "thread.option.choose",
   "thread.background.stop",
+  "thread.run.retry",
+  "thread.words.place",
   "thread.deletion_impact",
   "thread.events",
   "thread.execution_events",
@@ -46,12 +50,14 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.execution_snapshot",
   "thread.execution_state",
   "thread.execution_state_snapshot",
-  "thread.execution_environment",
-  "thread.execution_environment_snapshot",
   "thread.background_work",
   "thread.background_work_snapshot",
   "thread.task_tree",
   "thread.task_tree_snapshot",
+  "thread.step_results",
+  "thread.step_results_snapshot",
+  "thread.online_computer",
+  "thread.online_computer_snapshot",
   "thread.rounds",
   "thread.rounds_snapshot",
   "thread.search",
@@ -109,6 +115,8 @@ const threadCommandTypeSchema = enumeration([
   "thread.task.resolve",
   "thread.option.choose",
   "thread.background.stop",
+  "thread.run.retry",
+  "thread.words.place",
 ]);
 const runStatusSchema = enumeration([
   "accepted",
@@ -191,7 +199,9 @@ export const submitConfiguredThreadMessageSchema = object({
   ...commandEnvelope("thread.message.submit_configured"),
   payload: object({
     modelRef: modelRefString,
-    thinkingLevel: enumeration(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
+    thinkingLevel: nullable(
+      enumeration(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
+    ),
     threadId: machineString,
     expectedRevision: integer(1),
     messageId: machineString,
@@ -212,6 +222,25 @@ const cancelThreadRunSchema = object({
     threadId: machineString,
     runId: machineString,
     expectedRunRevision: integer(1),
+    resultRef: machineString,
+  }),
+});
+
+const retryThreadRunSchema = object({
+  ...commandEnvelope("thread.run.retry"),
+  payload: object({
+    threadId: machineString,
+    runId: machineString,
+    resultRef: machineString,
+  }),
+});
+
+export const placeThreadWordsSchema = object({
+  ...commandEnvelope("thread.words.place"),
+  payload: object({
+    threadId: machineString,
+    messageId: machineString,
+    jobRunId: nullable(machineString),
     resultRef: machineString,
   }),
 });
@@ -446,7 +475,8 @@ export const MESSAGE_FILES_PER_MESSAGE = 20;
 export const messageMemoryNoticeV3Schema = object({
   batchId: machineString,
   batchIds: array(machineString),
-  kind: enumeration(["dream", "cascade"]),
+  kind: enumeration(["dream", "cascade", "import"]),
+  stored: integer(0),
   changed: integer(0),
   trashed: integer(0),
   unsure: integer(0),
@@ -456,6 +486,46 @@ export const messageMemoryNoticeV3Schema = object({
   rulesUnsure: integer(0),
 });
 export type MessageMemoryNoticeV3 = InferSchema<typeof messageMemoryNoticeV3Schema>;
+
+export const messageCallV3Schema = object({
+  callId: machineString,
+  cut: booleanValue,
+  lastWordsRef: nullable(machineString),
+});
+export type MessageCallV3 = InferSchema<typeof messageCallV3Schema>;
+
+export const messageLetterV3Schema = object({
+  mailId: machineString,
+  sender: enumeration(["owner", "site", "other", "delivery"]),
+});
+export type MessageLetterV3 = InferSchema<typeof messageLetterV3Schema>;
+
+export const messageSkillNoticeV3Schema = object({
+  name: machineString,
+  title: codePointString(200),
+  version: integer(1),
+});
+export type MessageSkillNoticeV3 = InferSchema<typeof messageSkillNoticeV3Schema>;
+export const messageOwedNoticeV3Schema = object({
+  itemId: machineString,
+  missing: codePointString(60),
+});
+export type MessageOwedNoticeV3 = InferSchema<typeof messageOwedNoticeV3Schema>;
+
+const soulLine = codePointString(100_000, { allowLineBreaks: true });
+export const messageSoulNoticeV3Schema = object({
+  version: integer(1),
+  current: booleanValue,
+  changes: array(object({ before: nullable(soulLine), after: nullable(soulLine) })),
+});
+export type MessageSoulNoticeV3 = InferSchema<typeof messageSoulNoticeV3Schema>;
+
+export const movedWordsV3Schema = object({
+  direction: enumeration(["to_main", "from_project"]),
+  projectId: machineString,
+  project: boundedString(200),
+});
+export type MovedWordsV3 = InferSchema<typeof movedWordsV3Schema>;
 
 export const threadMessageSummaryV3Schema = object({
   messageId: machineString,
@@ -470,9 +540,87 @@ export const threadMessageSummaryV3Schema = object({
   options: nullable(messageOptionsV3Schema),
   chosenFrom: nullable(chosenOptionV3Schema),
   spoken: booleanValue,
+  call: nullable(messageCallV3Schema),
+  saidInMainChat: booleanValue,
+  moved: nullable(movedWordsV3Schema),
   files: array(messageFileV3Schema),
   memoryNotices: array(messageMemoryNoticeV3Schema),
+  letters: array(messageLetterV3Schema),
+  projects: array(machineString),
+  skillNotices: array(messageSkillNoticeV3Schema),
+  soulNotices: array(messageSoulNoticeV3Schema),
+  fromChatApp: nullable(boundedString(64)),
+  sentToChatApp: nullable(boundedString(64)),
+  owedNotices: array(messageOwedNoticeV3Schema),
 });
+
+const displayText: Schema<string> = {
+  parse(value, path = "$") {
+    if (typeof value !== "string" || value.length > 65536)
+      throw new ContractValidationError(path, "expected bounded display text");
+    return value;
+  },
+};
+
+const roundLineSchemas = {
+  queued: object({ kind: literal("queued") }),
+  working: object({
+    kind: literal("working"),
+    doing: object({
+      activity: enumeration(["preparing", "thinking", "answering", "step"]),
+      text: nullable(displayText),
+      icon: displayText,
+      startedAt: timestamp,
+      again: booleanValue,
+    }),
+  }),
+  waiting: object({ kind: literal("waiting") }),
+  failed: object({
+    kind: literal("failed"),
+    reasonCode: machineString,
+    triedAgain: booleanValue,
+  }),
+  stopped: object({ kind: literal("stopped") }),
+  done: object({ kind: literal("done") }),
+};
+
+type RoundLine = {
+  [TKind in keyof typeof roundLineSchemas]: InferSchema<(typeof roundLineSchemas)[TKind]>;
+}[keyof typeof roundLineSchemas];
+
+const roundLineSchema: Schema<RoundLine> = {
+  describe: () => ({
+    anyOf: Object.values(roundLineSchemas).map((schema) => schema.describe?.()),
+  }),
+  parse(input, path = "$") {
+    const kind =
+      input !== null && typeof input === "object" && !Array.isArray(input)
+        ? (input as { kind?: unknown }).kind
+        : undefined;
+    if (typeof kind !== "string" || !Object.hasOwn(roundLineSchemas, kind))
+      throw new ContractValidationError(`${path}.kind`, "expected a known round line");
+    return roundLineSchemas[kind as keyof typeof roundLineSchemas].parse(input, path) as RoundLine;
+  },
+};
+
+const ownerWordsReceiptSchema = object({
+  kind: enumeration(["sending", "waiting_for_step", "joined", "job_done", "separate"]),
+  jobRunId: machineString,
+  jobMessageId: nullable(machineString),
+  heardAt: nullable(timestamp),
+});
+
+export const threadRoundProgressSchema = object({
+  messageId: nullable(machineString),
+  forMessageId: nullable(machineString),
+  receivedAt: timestamp,
+  startedAt: nullable(timestamp),
+  waitedForRunId: nullable(machineString),
+  inBackground: booleanValue,
+  line: roundLineSchema,
+  receipt: nullable(ownerWordsReceiptSchema),
+});
+export type ThreadRoundProgress = InferSchema<typeof threadRoundProgressSchema>;
 
 export const threadRunSummaryV3Schema = object({
   runId: machineString,
@@ -501,6 +649,7 @@ export const threadRunSummaryV3Schema = object({
       noticeRunId: nullable(machineString),
     }),
   ),
+  progress: threadRoundProgressSchema,
 });
 
 export const threadCollectionSnapshotV3Schema = object({
@@ -622,14 +771,6 @@ export const threadEventV3Schema = object({
   }),
 });
 
-const displayText: Schema<string> = {
-  parse(value, path = "$") {
-    if (typeof value !== "string" || value.length > 65536)
-      throw new ContractValidationError(path, "expected bounded display text");
-    return value;
-  },
-};
-
 export const threadExecutionChangedSchema = object({
   ...envelope("event", "thread.execution_changed"),
   payload: object({
@@ -637,7 +778,6 @@ export const threadExecutionChangedSchema = object({
     runId: machineString,
     runRevision: integer(1),
     traceSequence: integer(0),
-    resourceRevision: nullable(machineString),
     observedAt: timestamp,
   }),
 });
@@ -687,6 +827,10 @@ export const threadExecutionRecordSchema = object({
   output: displayText,
   activity: displayText,
   activityIcon: displayText,
+  fields: array(
+    object({ key: displayText, label: displayText, role: enumeration(STEP_FIELD_ROLES) }),
+  ),
+  motion: displayText,
   occurredAt: timestamp,
 });
 export type ThreadExecutionRecord = InferSchema<typeof threadExecutionRecordSchema>;
@@ -701,6 +845,7 @@ export const threadExecutionRecordsSchema = object({
     afterSequence: integer(0),
     traceSequence: integer(0),
     records: array(threadExecutionRecordSchema),
+    progress: threadRoundProgressSchema,
     observedAt: timestamp,
   }),
 });
@@ -783,33 +928,6 @@ const threadExecutionStateSnapshotSchema = object({
   }),
 });
 
-export const threadExecutionEnvironmentSchema = object({
-  mode: enumeration(["srt", "strict"]),
-  programs: array(
-    object({
-      threadId: nullable(machineString),
-      kind: enumeration(["background", "service"]),
-      toolName: machineString,
-      startedAt: timestamp,
-    }),
-  ),
-  unavailableTools: array(
-    object({
-      toolName: machineString,
-      reasonCode: enumeration(["SANDBOX_OPERATION_SRT_ONLY", "SANDBOX_BINDING_SRT_ONLY"]),
-    }),
-  ),
-});
-export type ThreadExecutionEnvironment = InferSchema<typeof threadExecutionEnvironmentSchema>;
-const threadExecutionEnvironmentQuerySchema = object({
-  ...envelope("query", "thread.execution_environment"),
-  payload: object({}),
-});
-const threadExecutionEnvironmentSnapshotSchema = object({
-  ...envelope("snapshot", "thread.execution_environment_snapshot"),
-  payload: object({ environment: threadExecutionEnvironmentSchema, generatedAt: timestamp }),
-});
-
 export const threadBackgroundWorkSchema = object({
   matters: array(
     object({
@@ -819,8 +937,10 @@ export const threadBackgroundWorkSchema = object({
           subthreadId: machineString,
           parentSubthreadId: nullable(machineString),
           openedByRunId: machineString,
+          forMessageId: nullable(machineString),
           openedByStepId: nullable(machineString),
           layer: integer(2),
+          onlineComputer: booleanValue,
           waitingApproval: booleanValue,
           doing: nullable(object({ text: nullable(displayText), icon: displayText })),
           status: enumeration(["open", "returned", "stopped"]),
@@ -841,6 +961,14 @@ export const threadBackgroundWorkSchema = object({
           spentMicros: integer(0),
           budgetMicros: integer(1),
           title: nullable(boundedString(20)),
+          startedBy: enumeration(["owner", "self"]),
+          own: nullable(
+            object({
+              basis: nullable(codePointString(500, { allowLineBreaks: true })),
+              told: nullable(booleanValue),
+              reason: nullable(codePointString(2000, { allowLineBreaks: true })),
+            }),
+          ),
           runs: array(
             object({
               runId: machineString,
@@ -889,13 +1017,29 @@ export const threadBackgroundWorkSchema = object({
   ),
 });
 export type ThreadBackgroundWork = InferSchema<typeof threadBackgroundWorkSchema>;
+export const threadBackgroundRoundsSchema = array(
+  object({
+    runId: machineString,
+    threadId: machineString,
+    revision: integer(1),
+    status: runStatusSchema,
+    title: nullable(boundedString(120)),
+    startedBy: enumeration(["owner", "self", "other"]),
+    progress: threadRoundProgressSchema,
+  }),
+);
+export type ThreadBackgroundRounds = InferSchema<typeof threadBackgroundRoundsSchema>;
 const threadBackgroundWorkQuerySchema = object({
   ...envelope("query", "thread.background_work"),
   payload: object({}),
 });
 const threadBackgroundWorkSnapshotSchema = object({
   ...envelope("snapshot", "thread.background_work_snapshot"),
-  payload: object({ work: threadBackgroundWorkSchema, generatedAt: timestamp }),
+  payload: object({
+    work: threadBackgroundWorkSchema,
+    rounds: threadBackgroundRoundsSchema,
+    generatedAt: timestamp,
+  }),
 });
 
 const threadTaskTreeQuerySchema = object({
@@ -921,6 +1065,53 @@ const threadTaskTreeSnapshotSchema = object({
   }),
 });
 
+const onlineSiteName = codePointString(300);
+export const threadOnlineComputerSchema = object({
+  putAway: booleanValue,
+  onlyTheseSites: array(onlineSiteName),
+  files: array(
+    object({
+      name: codePointString(1024),
+      sizeBytes: integer(0),
+      because: enumeration(["agreed", "attached", "from_online"]),
+    }),
+  ),
+  traffic: nullable(
+    object({
+      sites: array(object({ host: onlineSiteName, submitted: booleanValue, agreed: booleanValue })),
+      blocked: array(
+        object({
+          host: onlineSiteName,
+          method: nullable(codePointString(32)),
+          path: nullable(codePointString(300)),
+          reason: enumeration([
+            "LEAVES_SOMETHING_BEHIND",
+            "NOT_JUDGED",
+            "BODY_NOT_SHOWN",
+            "SITE_NOT_ALLOWED",
+          ]),
+        }),
+      ),
+      more: booleanValue,
+    }),
+  ),
+  back: array(object({ path: codePointString(4096), sizeBytes: integer(0) })),
+  left: array(object({ name: codePointString(1024), reason: codePointString(300) })),
+});
+export type ThreadOnlineComputer = InferSchema<typeof threadOnlineComputerSchema>;
+const threadOnlineComputerQuerySchema = object({
+  ...envelope("query", "thread.online_computer"),
+  payload: object({ subthreadId: machineString }),
+});
+const threadOnlineComputerSnapshotSchema = object({
+  ...envelope("snapshot", "thread.online_computer_snapshot"),
+  payload: object({
+    subthreadId: machineString,
+    computer: threadOnlineComputerSchema,
+    generatedAt: timestamp,
+  }),
+});
+
 const threadRoundsQuerySchema = object({
   ...envelope("query", "thread.rounds"),
   payload: object({ runIds: array(machineString) }),
@@ -938,7 +1129,38 @@ const threadRoundsSnapshotSchema = object({
   payload: object({ rounds: threadRoundsSchema, generatedAt: timestamp }),
 });
 
+const threadStepResultsQuerySchema = object({
+  ...envelope("query", "thread.step_results"),
+  payload: object({
+    threadId: machineString,
+    runId: machineString,
+    locale: enumeration(PROCESS_STEP_LOCALES),
+    itemIds: array(machineString),
+    write: booleanValue,
+  }),
+});
+export const threadStepResultsSchema = array(
+  object({
+    itemId: machineString,
+    title: nullable(boundedString(200)),
+    result: boundedString(300),
+  }),
+);
+export type ThreadStepResults = InferSchema<typeof threadStepResultsSchema>;
+const threadStepResultsSnapshotSchema = object({
+  ...envelope("snapshot", "thread.step_results_snapshot"),
+  payload: object({
+    runId: machineString,
+    results: threadStepResultsSchema,
+    generatedAt: timestamp,
+  }),
+});
+
 const schemasByType = {
+  "thread.step_results": threadStepResultsQuerySchema,
+  "thread.step_results_snapshot": threadStepResultsSnapshotSchema,
+  "thread.online_computer": threadOnlineComputerQuerySchema,
+  "thread.online_computer_snapshot": threadOnlineComputerSnapshotSchema,
   "thread.rounds": threadRoundsQuerySchema,
   "thread.rounds_snapshot": threadRoundsSnapshotSchema,
   "thread.background_work": threadBackgroundWorkQuerySchema,
@@ -950,8 +1172,6 @@ const schemasByType = {
   "thread.execution": threadExecutionQuerySchema,
   "thread.execution_state": threadExecutionStateQuerySchema,
   "thread.execution_state_snapshot": threadExecutionStateSnapshotSchema,
-  "thread.execution_environment": threadExecutionEnvironmentQuerySchema,
-  "thread.execution_environment_snapshot": threadExecutionEnvironmentSnapshotSchema,
   "thread.execution_snapshot": threadExecutionSnapshotSchema,
   "thread.create": createThreadV3CommandSchema,
   "thread.message.submit": submitThreadMessageV3CommandSchema,
@@ -967,6 +1187,8 @@ const schemasByType = {
   "thread.task.resolve": resolveThreadTaskV3CommandSchema,
   "thread.option.choose": chooseThreadOptionV3CommandSchema,
   "thread.background.stop": stopBackgroundWorkV3CommandSchema,
+  "thread.run.retry": retryThreadRunSchema,
+  "thread.words.place": placeThreadWordsSchema,
   "thread.deletion_impact": threadDeletionImpactV3QuerySchema,
   "thread.events": threadEventsV3SubscriptionSchema,
   "thread.execution_events": threadExecutionEventsSubscriptionSchema,

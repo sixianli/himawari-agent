@@ -99,6 +99,10 @@ export function phoneOf({ origin, port, WebSocket }) {
       deviceId = finished.device.id;
     },
 
+    async saysWhatItIs({ screen, timeZone }) {
+      await post("time-zone", { screen, timeZone, usedAt: new Date().toISOString() });
+    },
+
     async mainThread() {
       const { payload } = await post("gateway", {
         gateway: "thread-v3",
@@ -149,7 +153,7 @@ export function phoneOf({ origin, port, WebSocket }) {
       (async () => {
         while (!left) {
           const { url, headers } = signed("GET", `threads/${threadId}/browser/live`, {
-            query: `browser=public&maxHeight=${maxHeight}&maxWidth=${maxWidth}&quality=${quality}`,
+            query: `maxHeight=${maxHeight}&maxWidth=${maxWidth}&quality=${quality}`,
           });
           const { host, pathname, search } = new URL(url);
           await new Promise((resolve) => {

@@ -2,6 +2,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import type { Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Duplex } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
 import { UserComputerClient } from "../src/user-computer/client.ts";
 import { parseUserComputerConfig } from "../src/user-computer/config.ts";
@@ -59,7 +60,17 @@ if (group === "container" && verb === "start") {
   fs.writeFileSync(file, JSON.stringify(current));
   process.exit(0);
 }
-if (group === "exec" && verb === "--interactive") {
+if (group === "exec" && args[args.length - 1] === "live") {
+  let head = "";
+  process.stdin.on("data", (chunk) => {
+    if (head.includes("\\n")) return;
+    head += chunk;
+    if (!head.includes("\\n")) return;
+    log({ kind: "live", execId: process.env.HIMAWARI_EXEC_ID, request: JSON.parse(head.split("\\n")[0]) });
+    process.stdout.write(JSON.stringify({ type: "ready" }) + "\\n");
+  });
+  process.stdin.on("end", () => process.exit(0));
+} else if (group === "exec" && verb === "--interactive") {
   const inner = spawn("sleep", ["30"], { stdio: "ignore" });
   log({ kind: "run", execId: process.env.HIMAWARI_EXEC_ID, pid: inner.pid });
   inner.on("exit", (code) => process.exit(code ?? 137));
@@ -78,10 +89,11 @@ if (group === "exec" && verb === "--interactive") {
 }
 
 interface LogEntry {
-  readonly kind: "run" | "stop";
+  readonly kind: "run" | "stop" | "live";
   readonly execId: string;
   readonly pid?: number;
   readonly script?: string;
+  readonly request?: unknown;
 }
 
 async function readLog(directory: string): Promise<LogEntry[]> {
@@ -146,6 +158,7 @@ async function managerWithFakeDocker() {
     admission: { startBytes: MIB, reserveBytes: MIB, waitMs: 1000, pollMs: 100 },
     idle: {
       stopAfterMs: 900_000,
+      browserStopAfterMs: 259_200_000,
       checkIntervalMs: 60_000,
       staleAfterMs: 2_592_000_000,
       draftAbandonAfterMs: 86_400_000,
@@ -192,6 +205,68 @@ describe("点停时停掉电脑里正在跑的命令", () => {
   }, 20_000);
 });
 
+describe("[ADR-0381] 手机来看浏览器画面时，浏览器电脑已经关机", () => {
+  const PICTURE = { ownerId: "owner-1", profile: "public", session: "thread-1" } as const;
+  const SIZE = {
+    maxWidth: 640,
+    maxHeight: 480,
+    quality: 50,
+    controlLimitMs: 600_000,
+    controlWarnMs: 60_000,
+    maxFileBytes: MIB,
+  } as const;
+  const OPENING = {
+    url: "https://shop.example.com/cart",
+    run: "run-1",
+    task: "0123456789abcdef",
+    place: { locale: "ja-JP", timeZone: "Asia/Tokyo" },
+    timeoutMs: 30_000,
+    navigationTimeoutMs: 20_000,
+    actionTimeoutMs: 5_000,
+    settleMs: 500,
+    slowAfterMs: 5_000,
+    reopenAfterMs: 10_000,
+    giveUpAfterMs: 20_000,
+    maxTextChars: 20_000,
+  } as const;
+
+  function phone() {
+    const seen: string[] = [];
+    const connection = new Duplex({
+      read: () => undefined,
+      write(chunk: Buffer, _encoding, done) {
+        seen.push(chunk.toString("utf8"));
+        done();
+      },
+    });
+    return { connection, hangUp: () => connection.destroy(), seen: () => seen.join("") };
+  }
+
+  it("从卡片点开的网页会先开机，再把网址交给浏览器程序", async () => {
+    const { manager, directory } = await managerWithFakeDocker();
+    const { connection, hangUp, seen } = phone();
+    const watching = manager.live({ ...PICTURE, ...SIZE, open: OPENING }, connection);
+    const live = await waitFor(async () =>
+      (await readLog(directory)).find((entry) => entry.kind === "live"),
+    );
+    expect(live.request).toMatchObject({ session: "thread-1", open: OPENING });
+    await waitFor(async () => (seen().includes('"ready"') ? true : undefined));
+    hangUp();
+    await watching;
+  }, 20_000);
+
+  it("只是来看画面、没有要打开的网页，就不开机，说现在没有网页", async () => {
+    const { manager, directory } = await managerWithFakeDocker();
+    const { connection, seen } = phone();
+    await manager.live({ ...PICTURE, ...SIZE }, connection);
+    await waitFor(async () => (seen().includes("BROWSER_NO_PAGE") ? true : undefined));
+    expect(await readLog(directory)).toEqual([]);
+    expect(await readFile(path.join(directory, "container.json"), "utf8").catch(() => null)).toBe(
+      null,
+    );
+  }, 20_000);
+});
+
 describe("点停经过客户端和服务端传到电脑", () => {
   async function serve(computers: UserComputers & UserComputerWorkspaces) {
     const directory = await mkdtemp(path.join(tmpdir(), "computer-socket-"));
@@ -208,6 +283,9 @@ describe("点停经过客户端和服务端传到电脑", () => {
         applyDraftChange: unused,
         dropDraftChange: unused,
         readDraftChange: unused,
+        inspectTrialDraft: unused,
+        readTrialDraftFile: unused,
+        dropTrialDraft: unused,
       },
       socketPath,
     );

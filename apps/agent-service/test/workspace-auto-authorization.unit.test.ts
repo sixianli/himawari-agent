@@ -3,8 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  type ApprovalPurchase,
+  ApprovalService,
   type AuthorityFence,
   type GovernedActionIntent,
+  type GovernedApprovalRequest,
+  type GovernedGrantRecord,
   type HostDirectoryGrant,
   hostDirectoryGrantStateKey,
   type ProductConfiguration,
@@ -17,6 +21,7 @@ import {
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
+import { ProductionModelCatalog } from "../src/production-model-catalog.js";
 import { configuredModelDisclosureIdentity } from "../src/production-model-disclosure.js";
 import {
   type CodingNetworkFacts,
@@ -80,7 +85,6 @@ const OFFLINE_NETWORK: CodingNetworkFacts = {
 function codingRoute(approval?: "workspace_auto" | "ask") {
   return {
     hostId: HOST_ID,
-    workerInstanceId: "worker-workspace-auto",
     grantId: GRANT_ID,
     capabilityRef: CAPABILITY_REF,
     capabilityVersion: CAPABILITY_VERSION,
@@ -181,6 +185,7 @@ async function fixture(options: {
   readonly approval?: "workspace_auto" | "ask";
   readonly network?: CodingNetworkFacts;
   readonly grant?: HostDirectoryGrant;
+  readonly configuration?: ReturnType<typeof configuration>;
 }) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-workspace-auto-"));
   const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
@@ -268,7 +273,7 @@ async function fixture(options: {
   let counter = 0;
   const ids = { next: (scope: string) => `${scope}:${++counter}` };
   const workspaceAuto = new WorkspaceAutoAuthorization({
-    configuration: configuration(options.approval),
+    configuration: options.configuration ?? configuration(options.approval),
     repository,
     clock: { now: () => NOW },
     ids,
@@ -363,6 +368,56 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
     },
   );
 
+  it.each(["write", "edit", "bash"])(
+    "[I-261229-kwek] %s in Himawari's own files still needs no asking after the model list changes while running",
+    async (operation) => {
+      const added = {
+        ...MODEL,
+        ref: "model-listed-later",
+        model: "listed-later",
+      } as unknown as ProductConfiguration["modelDescriptors"][number];
+      const addedIdentity = configuredModelDisclosureIdentity(added);
+      const started = configuration() as ProductConfiguration;
+      const listing = {
+        prices: new Map(),
+        automaticRefs: new Set<string>(),
+        owners: new Map(),
+        listed: true,
+      };
+      const catalog = new ProductionModelCatalog({
+        initial: {
+          ...listing,
+          configuration: started,
+          rediscover: async () => ({
+            ...listing,
+            configuration: { ...started, modelDescriptors: [...started.modelDescriptors, added] },
+            rediscover: async () => {
+              throw new Error("listed once");
+            },
+          }),
+        },
+        apply: async () => undefined,
+        onFailure: (error) => {
+          throw error;
+        },
+      });
+      const { workspaceAuto, store } = await fixture({ configuration: catalog.configuration });
+      await workspaceAuto.sync(AUTHORITY);
+      const early = intent({ operation, recipients: [addedIdentity] });
+      await workspaceAuto.authorize(early);
+      expect(await policyApprovals(store)).toHaveLength(0);
+
+      await catalog.refresh();
+      await workspaceAuto.authorize(intent({ operation }));
+      expect(await policyApprovals(store)).toHaveLength(1);
+      await workspaceAuto.authorize(
+        intent({ operation, id: `${operation}:listed-later`, recipients: [addedIdentity] }),
+      );
+      const approvals = await policyApprovals(store);
+      expect(approvals.map(({ status }) => status)).toEqual(["approved", "approved"]);
+    },
+  );
+
   it("[R2-T2] records the applied-policy audit with the approval id", async () => {
     const { workspaceAuto, store, repository } = await fixture({});
     await workspaceAuto.sync(AUTHORITY);
@@ -383,6 +438,60 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
     await workspaceAuto.authorize(action);
     expect(await policyApprovals(store)).toHaveLength(1);
     expect(await store.listGrants(OWNER_ID, AGENT_ID)).toHaveLength(1);
+  });
+
+  it("[I-261226-6u5i] a step a policy lets through is never listed as a card waiting for the owner", async () => {
+    const { repository, workspaceAuto, store } = await fixture({});
+    await workspaceAuto.sync(AUTHORITY);
+    const waiting: string[] = [];
+    const watched = new Proxy({} as typeof store, {
+      get(_target, name) {
+        const value = Reflect.get(store, name) as unknown;
+        if (typeof value !== "function") return value;
+        return async (...args: unknown[]) => {
+          const result: unknown = await Reflect.apply(value, store, args);
+          const listed = await store.listApprovals(OWNER_ID, AGENT_ID, { status: "pending" });
+          waiting.push(...listed.map(({ id }) => id));
+          return result;
+        };
+      },
+    });
+    const acting = new WorkspaceAutoAuthorization({
+      configuration: configuration(),
+      repository: new Proxy(repository, {
+        get(target, name) {
+          if (name === "authorizationStore") return () => watched;
+          const value = Reflect.get(target, name) as unknown;
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+      clock: { now: () => NOW },
+      ids: { next: (scope: string) => `${scope}:watched` },
+      network: OFFLINE_NETWORK,
+    });
+    await acting.authorize(intent({ operation: "read" }));
+    expect((await policyApprovals(store)).map(({ status }) => status)).toEqual(["approved"]);
+    expect(waiting).toEqual([]);
+  });
+
+  it("[I-261226-6u5i] lets no policy answer for a payment or a step that needs the owner's face", async () => {
+    const { workspaceAuto, store } = await fixture({});
+    await workspaceAuto.sync(AUTHORITY);
+    await workspaceAuto.authorize(intent({ operation: "read" }));
+    const [request] = (await policyApprovals(store)) as GovernedApprovalRequest[];
+    const [grant] = (await store.listGrants(OWNER_ID, AGENT_ID)) as GovernedGrantRecord[];
+    if (!request || !grant) throw new Error("the policy let nothing through");
+    const approvals = new ApprovalService({
+      store,
+      clock: { now: () => NOW },
+    });
+    expect(approvals.approvedOnCreation(request, grant)).toEqual({ decidedAt: NOW, grant });
+    const purchase = { total: "¥3,480" } as ApprovalPurchase;
+    for (const ownersOwn of [
+      { ...request, recentAuthenticationRequired: true },
+      { ...request, display: { ...request.display, purchase } } as GovernedApprovalRequest,
+    ])
+      expect(() => approvals.approvedOnCreation(ownersOwn, grant)).toThrow("Only the Owner");
   });
 
   it("[R2-T2] never overrides a pending or denied human approval", async () => {
@@ -413,6 +522,43 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
       expect(existing?.policyAuthorization).toBeUndefined();
       expect(await store.listGrants(OWNER_ID, AGENT_ID)).toHaveLength(0);
     }
+  });
+
+  it("[ADR-0369] 试跑的草稿授权自己记一份状态：主人设成“先问”时它照样开着，也不会把真文件的自动放行打开", async () => {
+    const asking = await fixture({ approval: "ask" });
+    await asking.workspaceAuto.sync(AUTHORITY);
+    const drafts = new WorkspaceAutoAuthorization({
+      configuration: configuration("ask"),
+      repository: asking.repository,
+      clock: { now: () => NOW },
+      ids: { next: (scope: string) => `${scope}:trial` },
+      network: OFFLINE_NETWORK,
+      use: "trial_draft",
+    });
+    await drafts.sync(AUTHORITY);
+    expect((await readState(asking.repository))?.value["enabled"]).toBe(false);
+    await asking.workspaceAuto.authorize(intent({ operation: "write" }));
+    expect(await policyApprovals(asking.store)).toHaveLength(0);
+    await drafts.authorize(intent({ operation: "write" }));
+    const approvals = await policyApprovals(asking.store);
+    expect(approvals.map(({ status }) => status)).toEqual(["approved"]);
+    expect(approvals[0]?.policyAuthorization?.key).toMatch(/^trial-draft-authorization:/u);
+  });
+
+  it("[ADR-0369] REVERSE: 试跑的草稿授权不放行联网的命令和删除", async () => {
+    const { repository, store } = await fixture({});
+    const drafts = new WorkspaceAutoAuthorization({
+      configuration: configuration(),
+      repository,
+      clock: { now: () => NOW },
+      ids: { next: (scope: string) => `${scope}:trial` },
+      network: { allowedDomains: ["example.com:443"], operationNetwork: { bash: "grant_targets" } },
+      use: "trial_draft",
+    });
+    await drafts.sync(AUTHORITY);
+    await drafts.authorize(intent({ operation: "bash" }));
+    await drafts.authorize(intent({ operation: "write", actionKind: "DELETE" }));
+    expect(await policyApprovals(store)).toHaveLength(0);
   });
 
   it("[R2-T2] stays silent when the policy state is absent, disabled, or bound to other facts", async () => {

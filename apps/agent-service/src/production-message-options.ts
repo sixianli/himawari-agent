@@ -8,6 +8,7 @@ import {
   type GatewayAuthenticationContext,
   type IdempotentAgentCommand,
   type JsonObject,
+  OPTION_CHOICE_MESSAGE_PREFIX,
   type PayloadProtectorPort,
   type PayloadStorePort,
   PORT_ERROR_CODES,
@@ -17,6 +18,7 @@ import {
   type ThreadRepositoryPort,
   type ToolActionRegistry,
   type ToolActionRow,
+  tappedOption,
 } from "@himawari-agent/application";
 import {
   MESSAGE_OPTION_DISMISS_ID,
@@ -28,14 +30,18 @@ import {
   OPTION_DISMISS_LABEL,
   OPTION_LAUNCH_CONNECT_GMAIL_LABEL,
   TOOL_OFFER_OPTIONS,
+  TOOL_OFFER_OPTIONS_ANSWER_DONE,
+  TOOL_OWED_OPTION,
 } from "@himawari-agent/prompt-catalog";
 import { isConflict } from "./context-external-content.js";
 import { parameterFingerprint } from "./parameter-fingerprint.js";
+import { OWED_ID_PATTERN, type OwedOption, type ProductionOwed } from "./production-owed.js";
 import {
   ProductionProposals,
   parseProposal,
   RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF,
 } from "./production-proposals.js";
+import { isProjectMessage } from "./production-subthreads.js";
 
 type Admission = Parameters<ThreadCommandService["admitOwnerMessage"]>[0];
 type OwnerId = Admission["ownerId"];
@@ -45,24 +51,26 @@ type MessageId = NonNullable<Admission["messageId"]>;
 type ProductThreadMessage = Awaited<ReturnType<ThreadRepositoryPort["listMessages"]>>[number];
 
 export const OFFER_OPTIONS_CAPABILITY_REF = "owner.options.offer";
-export const OPTION_CHOICE_MESSAGE_PREFIX = "message:option:";
 
 const LABEL_LIMIT = 200;
 const REASON_LIMIT = 500;
 const SUMMARY_LIMIT = 1000;
+const BECAUSE_LIMIT = 300;
 type MessageOptionLaunch = (typeof MESSAGE_OPTION_LAUNCHES)[number];
 
 const OPTION_LAUNCH_LABELS: Readonly<Record<MessageOptionLaunch, { readonly text: string }>> = {
   connect_gmail: OPTION_LAUNCH_CONNECT_GMAIL_LABEL,
 };
 
-const OPTION_LIMIT = 50;
+const OPTION_LIMIT = 3;
+const DECLINE_LIMIT = 20;
 const ARGUMENT_LIMIT = 8000;
 const LATER_MESSAGES = 200;
 const WRITE_ATTEMPTS = 3;
 const ADMIT_ATTEMPTS = 3;
 const SET_PREFIX = "message-options:set:";
 const RUN_PREFIX = "message-options:run:";
+const MESSAGE_PREFIX = "message-options:message:";
 const CHOICE_PREFIX = "message-options:choice:";
 const GRANT_PREFIX = "message-options:grant:";
 const GRANT_USE_PREFIX = "message-options:grant-use:";
@@ -84,7 +92,6 @@ export function offerOptionsDescriptor(): RuntimeToolDescriptor {
   return {
     name: "reply_options_create",
     capabilityRef: OFFER_OPTIONS_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_OFFER_OPTIONS.text,
     parameters: {
       type: "object",
@@ -107,6 +114,16 @@ export function offerOptionsDescriptor(): RuntimeToolDescriptor {
             properties: {
               label: { type: "string", minLength: 1, maxLength: LABEL_LIMIT },
               reason: { type: "string", minLength: 1, maxLength: REASON_LIMIT },
+              owed: {
+                type: "object",
+                description: TOOL_OWED_OPTION.text,
+                properties: {
+                  item: { type: "string", pattern: OWED_ID_PATTERN.source },
+                  because: { type: "string", minLength: 1, maxLength: BECAUSE_LIMIT },
+                },
+                required: ["item", "because"],
+                additionalProperties: false,
+              },
               action: {
                 type: "object",
                 properties: {
@@ -121,8 +138,10 @@ export function offerOptionsDescriptor(): RuntimeToolDescriptor {
             additionalProperties: false,
           },
         },
+        decline: { type: "string", minLength: 1, maxLength: DECLINE_LIMIT },
+        answer_done: { type: "boolean", description: TOOL_OFFER_OPTIONS_ANSWER_DONE.text },
       },
-      required: ["options"],
+      required: ["options", "answer_done"],
       additionalProperties: false,
     },
   };
@@ -141,6 +160,7 @@ interface StoredItem {
   readonly reason: string | null;
   readonly action: StoredAction | null;
   readonly launch?: MessageOptionLaunch;
+  readonly owed?: OwedOption;
 }
 
 interface StoredSet {
@@ -149,6 +169,9 @@ interface StoredSet {
   readonly runId: string;
   readonly createdAt: string;
   readonly items: readonly StoredItem[];
+  readonly decline?: string;
+  readonly plain?: true;
+  readonly alsoIn?: string;
 }
 
 interface StoredChoice {
@@ -185,6 +208,7 @@ export interface ProductionMessageOptionsOptions {
   readonly clock: ClockPort;
   readonly mainThread: { readonly read: () => Promise<string | undefined> };
   readonly timeZone: OwnerTimeZoneReader;
+  readonly owed?: () => Pick<ProductionOwed, "ask" | "chose" | "awaitingAnswer"> | undefined;
 }
 
 function clip(text: string, limit: number): string {
@@ -192,6 +216,10 @@ function clip(text: string, limit: number): string {
   return characters.length <= limit
     ? characters.join("")
     : `${characters.slice(0, limit - 1).join("")}…`;
+}
+
+function declineLabel(set: Pick<StoredSet, "decline">): string {
+  return set.decline ?? OPTION_DISMISS_LABEL.text;
 }
 
 function plainObject(value: unknown): value is JsonObject {
@@ -256,7 +284,9 @@ export class ProductionMessageOptions {
     const args = invocation.arguments;
     const listed = args["options"];
     if (
-      Object.keys(args).some((name) => name !== "options" && name !== "proposal") ||
+      Object.keys(args).some(
+        (name) => !["options", "proposal", "decline", "answer_done"].includes(name),
+      ) ||
       !Array.isArray(listed) ||
       listed.length === 0 ||
       listed.length > OPTION_LIMIT
@@ -265,14 +295,24 @@ export class ProductionMessageOptions {
     const threadId = invocation.context?.threadId;
     if (!threadId) throw new OfferOptionsInputError("OFFER_OPTIONS_NOT_AVAILABLE");
     const items = listed.map((entry, index) => this.#item(entry, index));
+    if (new Set(items.map(({ label }) => label)).size < items.length)
+      throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
+    const decline = this.#decline(args["decline"], items);
     const proposal = parseProposal(args["proposal"]);
     const setId = `set:${digest([invocation.runId, invocation.toolCallId], 24)}`;
+    const asks = items.flatMap(({ optionId, owed }) => (owed ? [{ ...owed, optionId }] : []));
+    if (asks.length > 0) {
+      const owed = this.#options.owed?.();
+      if (!owed) throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
+      await owed.ask({ runId: invocation.runId, setId, asks });
+    }
     const value: StoredSet = {
       setId,
       threadId,
       runId: invocation.runId,
       createdAt: this.#options.clock.now(),
       items,
+      ...(decline ? { decline } : {}),
     };
     await this.#writeOnce(`${SET_PREFIX}${setId}`, value as unknown as JsonObject);
     await this.#put(`${RUN_PREFIX}${invocation.runId}`, { setId }, "message_options.run");
@@ -292,9 +332,45 @@ export class ProductionMessageOptions {
           label,
           action: action ? action.tool : null,
         })),
-        { optionId: MESSAGE_OPTION_DISMISS_ID, label: OPTION_DISMISS_LABEL.text, action: null },
+        { optionId: MESSAGE_OPTION_DISMISS_ID, label: declineLabel(value), action: null },
       ],
     };
+  }
+
+  async offerUnder(input: {
+    readonly messageId?: string;
+    readonly runId: string;
+    readonly threadId: string;
+    readonly alsoIn?: string;
+    readonly labels: readonly string[];
+  }): Promise<void> {
+    const { messageId, runId, threadId, alsoIn, labels } = input;
+    const setId = `set:${digest([messageId ?? runId, labels], 24)}`;
+    const value: StoredSet = {
+      setId,
+      threadId,
+      runId,
+      createdAt: this.#options.clock.now(),
+      items: labels.map((label, index) => ({
+        optionId: `o${index + 1}`,
+        label: clip(label, LABEL_LIMIT),
+        reason: null,
+        action: null,
+      })),
+      plain: true,
+      ...(alsoIn === undefined ? {} : { alsoIn }),
+    };
+    await this.#writeOnce(`${SET_PREFIX}${setId}`, value as unknown as JsonObject);
+    await this.#put(
+      messageId === undefined ? `${RUN_PREFIX}${runId}` : `${MESSAGE_PREFIX}${messageId}`,
+      { setId },
+      "message_options.run",
+    );
+  }
+
+  async labelsOfRun(runId: string): Promise<readonly string[]> {
+    const set = await this.#pointed(`${RUN_PREFIX}${runId}`);
+    return set?.plain ? set.items.map(({ label }) => label) : [];
   }
 
   async offerLaunch(
@@ -324,10 +400,20 @@ export class ProductionMessageOptions {
     return true;
   }
 
+  #decline(value: unknown, items: readonly StoredItem[]): string | undefined {
+    if (value !== undefined && typeof value !== "string")
+      throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
+    const decline = value === undefined ? undefined : clip(value, DECLINE_LIMIT);
+    const shown = decline ?? OPTION_DISMISS_LABEL.text;
+    if (shown.length === 0 || items.some(({ label }) => label === shown))
+      throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
+    return decline;
+  }
+
   #item(entry: unknown, index: number): StoredItem {
     const invalid = () => new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
     if (!plainObject(entry)) throw invalid();
-    if (Object.keys(entry).some((name) => !["label", "reason", "action"].includes(name)))
+    if (Object.keys(entry).some((name) => !["label", "reason", "action", "owed"].includes(name)))
       throw invalid();
     const label = entry["label"];
     const reason = entry["reason"];
@@ -336,9 +422,11 @@ export class ProductionMessageOptions {
     if (reason !== undefined && (typeof reason !== "string" || reason.trim().length === 0))
       throw invalid();
     const optionId = `o${index + 1}`;
+    const owed = this.#owedOption(entry["owed"]);
     const base = {
       optionId,
       reason: typeof reason === "string" ? clip(reason, REASON_LIMIT) : null,
+      ...(owed ? { owed } : {}),
     };
     if (action === undefined) return { ...base, label: clip(label, LABEL_LIMIT), action: null };
     if (
@@ -368,6 +456,23 @@ export class ProductionMessageOptions {
     };
   }
 
+  #owedOption(value: unknown): OwedOption | undefined {
+    if (value === undefined) return undefined;
+    const item = plainObject(value) ? value["item"] : undefined;
+    const because = plainObject(value) ? value["because"] : undefined;
+    if (
+      !plainObject(value) ||
+      Object.keys(value).some((name) => !["item", "because"].includes(name)) ||
+      typeof item !== "string" ||
+      !OWED_ID_PATTERN.test(item) ||
+      typeof because !== "string" ||
+      because.length === 0 ||
+      because.length > BECAUSE_LIMIT
+    )
+      throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
+    return { item, because };
+  }
+
   async decorate(input: {
     readonly ownerId: string;
     readonly agentId: string;
@@ -378,8 +483,19 @@ export class ProductionMessageOptions {
     if (input.ownerId !== this.#options.ownerId || input.agentId !== this.#options.agentId)
       return decorations;
     const lastByRun = new Map<string, ProductThreadMessage>();
-    for (const message of input.messages)
-      if (message.role === "agent" && message.runId) lastByRun.set(message.runId, message);
+    for (const message of input.messages) {
+      if (message.role !== "agent") continue;
+      if (!isProjectMessage(message.id)) {
+        if (message.runId) lastByRun.set(message.runId, message);
+        continue;
+      }
+      const set = await this.#pointed(`${MESSAGE_PREFIX}${message.id}`);
+      if (set && [set.threadId, set.alsoIn].includes(input.threadId))
+        decorations.set(message.id, {
+          options: await this.#view(set, message),
+          chosenFrom: null,
+        });
+    }
     for (const [runId, message] of lastByRun) {
       const set = await this.#setForRun(runId);
       if (!set || set.threadId !== input.threadId) continue;
@@ -389,8 +505,7 @@ export class ProductionMessageOptions {
       });
     }
     for (const message of input.messages) {
-      if (message.role !== "owner" || !message.id.startsWith(OPTION_CHOICE_MESSAGE_PREFIX))
-        continue;
+      if (message.role !== "owner" || !tappedOption(message.id)) continue;
       const choice = await this.#choice(message.id);
       if (choice) decorations.set(message.id, { options: null, chosenFrom: choice });
     }
@@ -411,11 +526,11 @@ export class ProductionMessageOptions {
     if (ownerId !== this.#options.ownerId || agentId !== this.#options.agentId)
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "OPTION_SCOPE_MISMATCH");
     const set = await this.#set(input.setId);
-    if (!set || set.threadId !== threadId) notFound("OPTION_SET_NOT_FOUND");
+    if (!set || ![set.threadId, set.alsoIn].includes(threadId)) notFound("OPTION_SET_NOT_FOUND");
     const [message] = await this.#options.threads.readCommittedMessagesByIds({
       ownerId,
       agentId,
-      threadId,
+      threadId: set.threadId as ThreadId,
       messageIds: [input.messageId as MessageId],
     });
     if (!message || message.role !== "agent" || message.runId !== set.runId)
@@ -425,7 +540,9 @@ export class ProductionMessageOptions {
       ? undefined
       : set.items.find(({ optionId }) => optionId === input.optionId);
     if (!dismiss && !item) notFound("OPTION_NOT_FOUND");
-    const action = item?.action ?? null;
+    let action = item?.action ?? null;
+    if (action && item?.owed && !(await this.#actionOpen(set, message, input.optionId)))
+      action = null;
     if (
       action &&
       !input.authentication.recentAuthenticationEvidence &&
@@ -440,13 +557,13 @@ export class ProductionMessageOptions {
       : digest(["say", set.setId, input.optionId, input.idempotencyKey]);
     const ownerMessageId = `${OPTION_CHOICE_MESSAGE_PREFIX}${key}`;
     const runId = `run:option:${key}`;
-    if (action && !(await this.#choice(ownerMessageId))) {
-      const current = await this.#setForRun(set.runId);
-      if (current?.setId !== set.setId) stale();
-      const states = await this.#states(set, message);
-      if (states.get(input.optionId) !== "open") stale();
-    }
-    const label = item ? item.label : OPTION_DISMISS_LABEL.text;
+    if (
+      action &&
+      !(await this.#choice(ownerMessageId)) &&
+      !(await this.#actionOpen(set, message, input.optionId))
+    )
+      stale();
+    const label = item ? item.label : declineLabel(set);
     const contentRef = `option-content:${key}`;
     const resultRef = `option-result:${key}`;
     const dataClassification = await this.#write(contentRef, label);
@@ -461,6 +578,12 @@ export class ProductionMessageOptions {
       accepted: action !== null,
       label,
     });
+    if (set.items.some(({ owed }) => owed))
+      await this.#options.owed?.()?.chose({
+        setId: set.setId,
+        optionId: dismiss ? null : input.optionId,
+        key,
+      });
     if (action)
       await this.#writeOnce(`${GRANT_PREFIX}${runId}`, {
         tool: action.tool,
@@ -499,6 +622,15 @@ export class ProductionMessageOptions {
     throw lastError;
   }
 
+  async #actionOpen(
+    set: StoredSet,
+    message: ProductThreadMessage,
+    optionId: string,
+  ): Promise<boolean> {
+    if ((await this.#setForRun(set.runId))?.setId !== set.setId) return false;
+    return (await this.#states(set, message)).get(optionId) === "open";
+  }
+
   async ownerChose(invocation: RuntimeToolInvocation, tool: string): Promise<boolean> {
     const record = await this.#read(`${GRANT_PREFIX}${invocation.runId}`);
     const grant = record?.value as Partial<StoredGrant> | undefined;
@@ -535,9 +667,17 @@ export class ProductionMessageOptions {
   }
 
   async #view(set: StoredSet, message: ProductThreadMessage): Promise<MessageOptionsV3> {
-    const states = set.items.some(({ action }) => action)
-      ? await this.#states(set, message)
-      : new Map<string, "open" | "chosen" | "stale">();
+    const states = new Map(
+      set.items.some(({ action }) => action) ? await this.#states(set, message) : [],
+    );
+    for (const { optionId, action, owed } of set.items)
+      if (
+        action &&
+        owed &&
+        states.get(optionId) === "stale" &&
+        (await this.#options.owed?.()?.awaitingAnswer(owed.item))
+      )
+        states.set(optionId, "open");
     return {
       setId: set.setId,
       items: [
@@ -552,15 +692,19 @@ export class ProductionMessageOptions {
           launch: item.launch ?? null,
           state: item.action ? (states.get(item.optionId) ?? "stale") : ("open" as const),
         })),
-        {
-          optionId: MESSAGE_OPTION_DISMISS_ID,
-          label: OPTION_DISMISS_LABEL.text,
-          reason: null,
-          action: null,
-          ownerPresence: false,
-          launch: null,
-          state: "open" as const,
-        },
+        ...(set.plain
+          ? []
+          : [
+              {
+                optionId: MESSAGE_OPTION_DISMISS_ID,
+                label: declineLabel(set),
+                reason: null,
+                action: null,
+                ownerPresence: false,
+                launch: null,
+                state: "open" as const,
+              },
+            ]),
       ],
     };
   }
@@ -580,9 +724,7 @@ export class ProductionMessageOptions {
     );
     const owner = later.find(({ role }) => role === "owner");
     if (owner) {
-      const choice = owner.id.startsWith(OPTION_CHOICE_MESSAGE_PREFIX)
-        ? await this.#choice(owner.id)
-        : undefined;
+      const choice = tappedOption(owner.id) ? await this.#choice(owner.id) : undefined;
       const chosen = choice?.setId === set.setId ? choice.optionId : undefined;
       return new Map(actions.map((id) => [id, id === chosen ? "chosen" : "stale"] as const));
     }
@@ -596,8 +738,12 @@ export class ProductionMessageOptions {
     return all("open");
   }
 
-  async #setForRun(runId: string): Promise<StoredSet | undefined> {
-    const pointer = await this.#read(`${RUN_PREFIX}${runId}`);
+  #setForRun(runId: string): Promise<StoredSet | undefined> {
+    return this.#pointed(`${RUN_PREFIX}${runId}`);
+  }
+
+  async #pointed(key: string): Promise<StoredSet | undefined> {
+    const pointer = await this.#read(key);
     const setId = pointer?.value["setId"];
     return typeof setId === "string" ? this.#set(setId) : undefined;
   }

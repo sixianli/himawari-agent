@@ -1,6 +1,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,10 @@ def load(name, filename):
 expect = load('rehearsal_expect', 'expect.py')
 TEMPLATE = HERE / 'packet-template/maintenance/production-shape-config-template.json'
 INSTANCE = HERE / 'instances/andy-production.json'
+
+
+def key_facts(path):
+    return subprocess.run(['openssl', 'pkey', '-in', str(path), '-noout', '-text'], check=True, capture_output=True, text=True).stdout
 
 
 def workflow_jobs():
@@ -45,7 +50,7 @@ class SeedTest(unittest.TestCase):
             wanted = {entry['ref'] + '.' + entry['version'] for entry in config['secretReferences']}
             targets = json.loads(INSTANCE.read_text())['configTargets']
             wanted |= {connection['clientSecret']['ref'] + '.' + connection['clientSecret']['version'] for connection in targets['appConnections']}
-            wanted.add(targets['applePush']['secret']['ref'] + '.' + targets['applePush']['secret']['version'])
+            wanted |= {targets[key]['secret']['ref'] + '.' + targets[key]['secret']['version'] for key in ('applePush', 'projectsGithub')}
             self.assertEqual(names, wanted)
             self.assertTrue(all(len((secrets / name).read_text()) == 64 for name in names))
 
@@ -83,17 +88,18 @@ class SeedTest(unittest.TestCase):
 
 class ExpectTest(unittest.TestCase):
     def test_the_seed_carries_the_public_fetch_route_every_deploy_packet_reads(self):
-        with tempfile.TemporaryDirectory() as directory:
-            template = Path(directory) / 'template.json'
-            template.write_text(json.dumps({'stateRoot': '/var/lib/himawari/state', 'runPolicy': {'coding': {'hostId': 'himawari-prod-host', 'workerInstanceId': 'execution-worker:himawari-prod-deployment'}}}))
-            instance = Path(directory) / 'instance.json'
-            instance.write_text(json.dumps({'configTargets': {'publicFetchMaximumBytes': 102400}}))
-            seed = Path(directory) / 'seed'
-            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(template), str(instance), str(seed)], check=True, capture_output=True)
-            route = json.loads((seed / 'etc/himawari/config.json').read_text())['runPolicy']['publicFetch']
-            self.assertEqual(route['maximumBytes'], 102400)
-            self.assertEqual(route['scopeSource'], 'private_temp')
-            self.assertEqual(route['hostId'], 'himawari-prod-host')
+        for coding in ({'hostId': 'himawari-prod-host'}, {'hostId': 'himawari-prod-host', 'workerInstanceId': 'execution-worker:himawari-prod-deployment'}):
+            with self.subTest(coding=coding), tempfile.TemporaryDirectory() as directory:
+                template = Path(directory) / 'template.json'
+                template.write_text(json.dumps({'stateRoot': '/var/lib/himawari/state', 'runPolicy': {'coding': coding}}))
+                instance = Path(directory) / 'instance.json'
+                instance.write_text(json.dumps({'configTargets': {'publicFetchMaximumBytes': 102400}}))
+                seed = Path(directory) / 'seed'
+                subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(template), str(instance), str(seed)], check=True, capture_output=True)
+                route = json.loads((seed / 'etc/himawari/config.json').read_text())['runPolicy']['publicFetch']
+                self.assertEqual(route['maximumBytes'], 102400)
+                self.assertEqual(route['scopeSource'], 'private_temp')
+                self.assertEqual({name: value for name, value in route.items() if name in ('hostId', 'workerInstanceId')}, coding)
 
     def test_the_seed_carries_what_earlier_deploys_added_to_the_run_policy(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -113,6 +119,57 @@ class ExpectTest(unittest.TestCase):
                 if reference.get('purpose') == 'apple-push':
                     pem = (seed / config['stateRoot'].lstrip('/') / 'secrets' / (reference['ref'] + '.' + reference['version'])).read_text()
                     self.assertTrue(pem.startswith('-----BEGIN PRIVATE KEY-----'))
+
+    def test_the_seed_leaves_out_the_fields_earlier_deploys_already_removed_from_production(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stale = json.loads(TEMPLATE.read_text())
+            stale['runPolicy']['ownerIntentCheck'] = {'enabled': True}
+            template = root / 'template.json'
+            template.write_text(json.dumps(stale))
+            seed = root / 'seed'
+            made = subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(template), str(INSTANCE), str(seed), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True, text=True)
+            config = json.loads((seed / 'etc/himawari/config.json').read_text())
+            self.assertNotIn('ownerIntentCheck', config['runPolicy'])
+            self.assertEqual(config['runPolicy']['coding']['hostId'], stale['runPolicy']['coding']['hostId'])
+            self.assertIn('REHEARSAL_SEED_RETIRED runPolicy.ownerIntentCheck\n', made.stdout)
+
+    def test_the_seed_passes_an_earlier_packet_only_the_targets_it_knew(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            earlier = root / 'make-packet.py'
+            earlier.write_text('import json\ndef run_policy_target(target, app_connections=None):\n    return json.dumps({"kept": app_connections})\ndef secret_references_target(app_connections):\n    return "[]"\n')
+            instance = json.loads(INSTANCE.read_text())
+            instance['configTargets']['projectsGithub'] = {'appId': '7', 'secret': {'ref': 'projects-github', 'version': 'v1'}}
+            changed = root / 'instance.json'
+            changed.write_text(json.dumps(instance))
+            seed = root / 'seed'
+            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(TEMPLATE), str(changed), str(seed), str(earlier)], check=True, capture_output=True)
+            config = json.loads((seed / 'etc/himawari/config.json').read_text())
+            self.assertEqual(config['runPolicy']['kept'], instance['configTargets']['appConnections'])
+            again = root / 'again'
+            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(TEMPLATE), str(changed), str(again), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True)
+            config = json.loads((again / 'etc/himawari/config.json').read_text())
+            self.assertEqual(config['runPolicy']['projectsGithub'], {'secretRef': 'projects-github', 'appId': '7'})
+            key = again / config['stateRoot'].lstrip('/') / 'secrets/projects-github.v1'
+            self.assertIn('modulus', key_facts(key))
+
+    def test_the_seed_holds_the_secrets_the_new_version_will_ask_for(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shutil.copytree(REPO / 'scripts', root / 'new/scripts')
+            instance = json.loads(INSTANCE.read_text())
+            instance['configTargets']['projectsGithub'] = {'appId': '7', 'secret': {'ref': 'projects-github', 'version': 'v1'}}
+            (root / 'new/scripts/delivery-mode/instances/andy-production.json').write_text(json.dumps(instance))
+            del instance['configTargets']['projectsGithub']
+            old = root / 'old.json'
+            old.write_text(json.dumps(instance))
+            seed = root / 'seed'
+            subprocess.run([sys.executable, '-I', str(root / 'new/scripts/delivery-mode/rehearsal/make-seed.py'), str(TEMPLATE), str(old), str(seed), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True)
+            config = json.loads((seed / 'etc/himawari/config.json').read_text())
+            self.assertNotIn('projects-github', [reference['ref'] for reference in config['secretReferences']])
+            key = seed / config['stateRoot'].lstrip('/') / 'secrets/projects-github.v1'
+            self.assertIn('modulus', key_facts(key))
 
     def test_the_magpie_catalog_lists_every_magpie_model_of_the_seed(self):
         import socket

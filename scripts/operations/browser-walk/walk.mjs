@@ -15,6 +15,12 @@ function refs(text, pattern) {
     .map(([, ref]) => ref);
 }
 
+const inThePicture = (spot) => {
+  if (!spot) return false;
+  const [x, y] = [spot.x + spot.width / 2, spot.y + spot.height / 2];
+  return x >= 0 && x <= 1 && y >= 0 && y <= 1;
+};
+
 export function walker({ browser, limits, control }) {
   let live = null;
 
@@ -46,7 +52,7 @@ export function walker({ browser, limits, control }) {
     try {
       await live.until(
         "the takeover and what to touch",
-        ({ control: mode, spot }) => mode === "takeover" && spot,
+        ({ control: mode, spot }) => mode === "takeover" && inThePicture(spot),
         limits.actionTimeoutMs,
       );
       const { x, y, width, height } = live.view.spot;
@@ -61,7 +67,10 @@ export function walker({ browser, limits, control }) {
     }
   }
 
+  const gotThroughInTime = ({ failure, ms }) => !failure && ms <= limits.actionTimeoutMs;
+
   async function touch(answer) {
+    let page = answer;
     for (const ref of refs(answer.text, FIELD)) {
       const tapped = await drive(ref, async () => {
         live.send({ type: "text", text: TYPED });
@@ -70,11 +79,12 @@ export function walker({ browser, limits, control }) {
       if (!tapped) continue;
       const after = await browser.exec({ action: "read" });
       if (String(after.text ?? "").includes(TYPED)) return { touch: "typed" };
+      page = after;
       const himawari = await browser.exec({ action: "click", ref });
-      if (!himawari.failure)
+      if (gotThroughInTime(himawari))
         return { touch: "none", why: "typing did nothing, though Himawari could click there" };
     }
-    for (const ref of refs(answer.text, LINK)) {
+    for (const ref of refs(page.text, LINK)) {
       const moved = await drive(ref, ({ from, openings }) =>
         live.until(
           "another page",
@@ -85,7 +95,7 @@ export function walker({ browser, limits, control }) {
       if (moved) return { touch: "moved" };
       const before = live.view.url;
       const himawari = await browser.exec({ action: "click", ref });
-      if (!himawari.failure && himawari.page?.url !== before)
+      if (gotThroughInTime(himawari) && himawari.page?.url !== before)
         return { touch: "none", why: "a tap on a link did nothing, though Himawari got through" };
     }
     return { touch: "untried" };
@@ -117,7 +127,7 @@ export function walker({ browser, limits, control }) {
       facts.phase = live.view.state.phase;
       facts.settledMs = since();
       if (NO_PAGE.has(facts.phase)) {
-        const reachable = await control(url);
+        const [reachable] = await Promise.all([control(url), opening.catch(() => undefined)]);
         return {
           ...facts,
           ok: !reachable,
@@ -157,20 +167,35 @@ export function walker({ browser, limits, control }) {
   };
 }
 
+function tally(visits) {
+  return {
+    seen: visits.filter(({ pictureMs }) => pictureMs !== undefined),
+    touched: visits.filter(({ touch }) => touch === "typed" || touch === "moved"),
+    missed: visits.filter(({ touch }) => touch === "none"),
+  };
+}
+
+export function touchIsUnproven(visits, missesToBeSure) {
+  const { seen, touched, missed } = tally(visits);
+  return seen.length > 0 && touched.length === 0 && missed.length < missesToBeSure;
+}
+
 export function verdict(visits) {
   const failed = visits.filter(({ ok }) => !ok);
   const reached = visits.filter(({ siteDown }) => !siteDown);
-  const seen = visits.filter(({ pictureMs }) => pictureMs !== undefined);
-  const touched = visits.filter(({ touch }) => touch === "typed" || touch === "moved");
-  const missed = visits.filter(({ touch }) => touch === "none");
+  const { seen, touched, missed } = tally(visits);
   const regressed = failed.filter(({ passedBefore }) => passedBefore);
   const broken =
-    (reached.length > 0 && seen.length === 0) || (missed.length > 0 && touched.length === 0);
+    visits.length === 0 ||
+    (reached.length > 0 && seen.length === 0) ||
+    (missed.length > 1 && touched.length === 0);
   return {
     sites: visits.length,
     failed: failed.length,
     regressed: regressed.length,
     broken,
     goBack: broken || regressed.length > 0,
+    touched: touched.length,
+    missed: missed.length,
   };
 }

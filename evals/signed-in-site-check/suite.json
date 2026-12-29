@@ -1,0 +1,29 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "用户有没有自己点名要用这个登录着的网站",
+  "features": ["apps"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/signed-in-site-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "packages/application/src/services/owner-intent-answer.ts",
+    "scripts/evals/judge-under-test.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
+  "prompts": ["authorization.signed-in-site-question"],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/signed-in-site-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.05
+  },
+  "judges": ["scripts/evals/signed-in-site-live.eval.ts"]
+}

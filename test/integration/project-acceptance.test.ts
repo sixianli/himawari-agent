@@ -50,7 +50,7 @@ describe(
           ).length >= times,
       );
     const told = (text: string) =>
-      bench.until(async () => (await bench.mainMessages()).includes(text));
+      bench.until(async () => (await bench.coordinatorMessages()).includes(text));
     const versions = () =>
       bench.query<{ number: number; back_to: number | null }>(
         "SELECT number, back_to FROM project_versions ORDER BY number",
@@ -64,17 +64,14 @@ describe(
     const start = (doneWhen: readonly string[] = ["输入两个数，得到它们的和"]) =>
       bench.open({ done_when: doneWhen });
 
-    it("先给用户看开工单，同意以后才开工；做完由另一个从头开始的代理验，全过了存成第 1 版", async () => {
+    it("交代完就开工，不弹卡让他再点；做完由另一个从头开始的代理验，全过了存成第 1 版", async () => {
       bench.answer = (asked) => (ranTool(asked) ? { text: "加法做好了" } : { run: RIGHT });
       bench.check = adds;
       const line = await start();
-      expect(bench.approvals).toHaveLength(1);
-      expect(bench.approvals[0]).toMatchObject({ project: PROJECT, title: `开工：${PROJECT}` });
-      expect(bench.approvals[0]?.body).toContain("1. 输入两个数，得到它们的和");
-      expect(bench.approvals[0]?.body).toMatch(/最多花 \d+\.\d\d 美元/u);
+      expect(bench.approvals).toHaveLength(0);
       await returned(line);
       await told("存成第 1 版");
-      expect(await bench.mainMessages()).toContain("加法做好了");
+      expect(await bench.coordinatorMessages()).toContain("加法做好了");
       const brief = heard(bench.checks[0] as never);
       expect(brief).toContain("1. 输入两个数，得到它们的和");
       expect(brief).not.toContain("加法做好了");
@@ -85,7 +82,7 @@ describe(
       expect(await bench.git(line, "rev-parse", "himawari-1")).toBe(version?.commit_id);
       const view = await bench.manage({ action: "view", project: PROJECT });
       expect(view).toMatchObject({
-        status: "returned",
+        status: "done",
         versions: [{ version: 1, title: "做记账网页" }],
         latest_check: {
           state: "finished",
@@ -120,7 +117,7 @@ describe(
       expect(heard(bench.checks.at(-1) as never)).not.toContain("得到的不是 5");
       expect(versions()).toEqual([{ number: 1, back_to: null }]);
       await told("存成第 1 版");
-      const main = await bench.mainMessages();
+      const main = await bench.coordinatorMessages();
       expect(main.match(/存成第 1 版/gu)).toHaveLength(1);
       expect(main).not.toContain("还差");
     });
@@ -134,7 +131,7 @@ describe(
       await told("没有做完，还差 1 条");
       expect(outcomes().map(({ outcome }) => outcome)).toEqual(["unmet", "unmet", "unmet"]);
       expect(versions()).toEqual([]);
-      expect(await bench.mainMessages()).not.toContain("存成第");
+      expect(await bench.coordinatorMessages()).not.toContain("存成第");
       expect(await bench.git(line, "tag")).toBe("");
     });
 
@@ -215,7 +212,7 @@ describe(
       const last = heard(bench.checks.at(-1) as never);
       expect(last).toContain("1. 输入两个数，得到它们的和");
       expect(last).toContain("2. 能算减法");
-      expect(bench.approvals).toHaveLength(1);
+      expect(bench.approvals).toHaveLength(0);
       expect(bench.query("SELECT status FROM acceptance_checks ORDER BY started_at")).toEqual([
         { status: "void" },
         { status: "finished" },
@@ -223,7 +220,7 @@ describe(
       expect(versions()).toHaveLength(1);
     });
 
-    it("以后小改不再出开工单，改完存成下一版；只问一句不重新验；退回上一版是新加一次提交", async () => {
+    it("以后小改也不弹卡，改完存成下一版；只问一句不重新验；退回上一版是新加一次提交", async () => {
       bench.answer = (asked) => {
         if (ranTool(asked)) return { text: "做好了" };
         const said = lastSaid(asked);
@@ -235,7 +232,7 @@ describe(
       await returned(line);
       await bench.send("改成蓝色", ["颜色是蓝色"]);
       await returned(line, 2);
-      expect(bench.approvals).toHaveLength(1);
+      expect(bench.approvals).toHaveLength(0);
       expect(versions()).toHaveLength(2);
       const checks = bench.checks.length;
       await bench.send("怎么打开");

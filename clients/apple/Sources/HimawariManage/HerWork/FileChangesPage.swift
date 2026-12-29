@@ -10,7 +10,7 @@ struct FileVersionsPage: View {
     @State private var failed = false
 
     var body: some View {
-        GroupedPage(file.name) {
+        GroupedPage(file.shownName) {
             if let versions {
                 Section {
                     ForEach(Array(versions.enumerated()), id: \.element.fileId) { index, version in
@@ -34,7 +34,7 @@ struct FileVersionsPage: View {
         .overlay {
             if versions == nil {
                 if failed {
-                    ContentUnavailableView(M.fileVersionsLoadFailed, systemImage: "exclamationmark.triangle")
+                    UnavailableState(M.fileVersionsLoadFailed, systemImage: "exclamationmark.triangle")
                 } else {
                     ProgressView()
                 }
@@ -145,14 +145,14 @@ struct FileChangesPage: View {
             }
             content
         }
-        .navigationTitle(file.name)
+        .navigationTitle(file.shownName)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text(file.name)
+                    Text(file.shownName)
                         .font(.headline)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -192,7 +192,7 @@ struct FileChangesPage: View {
             case .unavailable: unavailable(diff, title: M.diffUnavailable, detail: nil)
             }
         } else if failed {
-            ContentUnavailableView(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
+            UnavailableState(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
                 .frame(maxHeight: .infinity)
         } else {
             ProgressView()
@@ -214,13 +214,13 @@ struct FileChangesPage: View {
     private func expand(_ id: Int, diff: OwnerFileDiff) async {
         if afterLines == nil {
             guard let data = try? await store.content(of: diff.after) else { return }
-            afterLines = String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
+            afterLines = OwnerFileDiff.lines(of: String(decoding: data, as: UTF8.self), count: diff.afterLineCount)
         }
         expanded.insert(id)
     }
 
     private func sideBySide(_ diff: OwnerFileDiff) -> some View {
-        ScrollView {
+        ReadingPage {
             if diff.after.kind == .image {
                 HStack(alignment: .top, spacing: 12) {
                     DiffImage(store: store, file: diff.before, label: M.diffBefore, tint: DiffPalette.removedText)
@@ -234,22 +234,40 @@ struct FileChangesPage: View {
     }
 
     private func unavailable(_ diff: OwnerFileDiff, title: String, detail: String?) -> some View {
-        VStack(spacing: 16) {
-            EmptyState(title: title, systemImage: "doc.text.magnifyingglass", detail: detail)
-            if diff.kind != .unavailable {
-                HStack(spacing: 12) {
-                    if let before = diff.before, before.canOpen {
-                        Button(M.diffOpenBefore) { open(before) }
-                            .buttonStyle(.bordered)
+        ReadingPage {
+            VStack(spacing: 16) {
+                ContentUnavailableView {
+                    Label(wholeTitle: title, systemImage: "doc.text.magnifyingglass")
+                } description: {
+                    if let detail {
+                        Text(detail).foregroundStyle(Color.hmMuted)
                     }
-                    if diff.after.canOpen {
-                        Button(M.diffOpenAfter) { open(diff.after) }
-                            .buttonStyle(.bordered)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                if diff.kind != .unavailable {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { versionButtons(diff) }
+                        VStack(spacing: 12) { versionButtons(diff) }
                     }
                 }
             }
+            .frame(maxWidth: .infinity)
+            .padding()
         }
-        .frame(maxHeight: .infinity)
+        .defaultScrollAnchor(.center, for: .alignment)
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    @ViewBuilder
+    private func versionButtons(_ diff: OwnerFileDiff) -> some View {
+        if let before = diff.before, before.canOpen {
+            Button(M.diffOpenBefore) { open(before) }
+                .buttonStyle(.bordered)
+        }
+        if diff.after.canOpen {
+            Button(M.diffOpenAfter) { open(diff.after) }
+                .buttonStyle(.bordered)
+        }
     }
 
     private func open(_ version: OwnerFile) {
@@ -280,10 +298,10 @@ struct DiffLinesList: View {
             .padding(.bottom, 8)
             Divider()
             if rows.isEmpty {
-                ContentUnavailableView(M.diffNothing, systemImage: "equal")
+                UnavailableState(M.diffNothing, systemImage: "equal")
                     .frame(maxHeight: .infinity)
             } else {
-                ScrollView {
+                ReadingPage {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(rows) { row in
                             switch row {
@@ -310,9 +328,10 @@ struct DiffLinesList: View {
     }
 }
 
-private struct DiffLineRow: View {
+struct DiffLineRow: View {
     let line: OwnerFileDiff.Line
     let digits: Int
+    var selectable = true
     @ScaledMetric(relativeTo: .footnote) private var digitWidth = DesignTokens.Her.diffDigitWidth
 
     var body: some View {
@@ -322,9 +341,11 @@ private struct DiffLineRow: View {
             Text(sign)
                 .foregroundStyle(signColor)
                 .frame(width: digitWidth, alignment: .center)
-            Text(attributed)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
+            if selectable {
+                content.textSelection(.enabled)
+            } else {
+                content
+            }
         }
         .font(.system(.footnote, design: .monospaced))
         .padding(.vertical, 2)
@@ -334,6 +355,11 @@ private struct DiffLineRow: View {
         .accessibilityLabel(M.diffLineSpoken(line))
         .accessibilityAddTraits(.isStaticText)
         .accessibilityRespondsToUserInteraction(false)
+    }
+
+    private var content: some View {
+        Text(attributed)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func number(_ value: Int?) -> some View {
@@ -428,7 +454,7 @@ public struct MessageFileChangesPage: View {
             if let file {
                 FileChangesPage(store: store, file: file, base: nil, offersScope: true)
             } else if failed {
-                ContentUnavailableView(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
+                UnavailableState(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
             } else {
                 ProgressView()
             }

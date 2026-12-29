@@ -9,6 +9,7 @@ struct InputBarView: View {
     @Bindable var model: InputBarModel
     let shortcutLabel: String?
     let submit: () -> Void
+    @Environment(\.chatKeepsSecret) private var keepsSecret
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -18,14 +19,22 @@ struct InputBarView: View {
                     chips
                 }
                 inputRow
-                if let problem = model.problem {
+                if let held = model.held {
+                    HeldSecretBar(place: held.place) {
+                        model.send(checked: true)
+                    } keep: {
+                        model.keeping = SecretToKeep(password: held.value)
+                    }
+                    .padding(.horizontal, DesignTokens.Mac.inputInnerPaddingX)
+                    .padding(.bottom, DesignTokens.Mac.inputBarPaddingY)
+                } else if let problem = model.problem {
                     Text(Self.text(for: problem))
                         .hmType(DesignTokens.TypeScale.macSmall)
                         .foregroundStyle(Color.hmDanger)
                         .padding(.horizontal, DesignTokens.Mac.inputInnerPaddingX)
                         .padding(.bottom, DesignTokens.Mac.inputBarPaddingY)
-                } else if model.queuedOffline {
-                    Text(L.text("input.offline"))
+                } else if model.queuedOffline || model.justKept {
+                    Text(model.queuedOffline ? L.text("input.offline") : HeldSecretWords.kept)
                         .hmType(DesignTokens.TypeScale.macSmall)
                         .foregroundStyle(Color.hmMuted)
                         .padding(.horizontal, DesignTokens.Mac.inputInnerPaddingX)
@@ -44,6 +53,9 @@ struct InputBarView: View {
             return true
         }
         .onAppear { focused = true }
+        .sheet(item: $model.keeping) { secret in
+            keepsSecret?(secret.password, model.secretKept) { model.keeping = nil }
+        }
     }
 
     private var chips: some View {
@@ -85,7 +97,7 @@ struct InputBarView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Mac.panelGap) {
             Divider().overlay(Color.hmSeparator)
             if let line = model.runningProcess {
-                ProcessRowView(line: line, failed: false)
+                ProcessRowView(line: line)
             }
             if let text = model.answer {
                 ScrollView {

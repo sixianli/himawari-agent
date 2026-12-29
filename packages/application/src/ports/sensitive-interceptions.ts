@@ -107,6 +107,7 @@ export interface SensitiveInterceptionStorePort {
   record(input: SensitiveInterceptionRecordInput): Promise<SensitiveInterceptionRecordResult>;
   list(input: SensitiveInterceptionListInput): Promise<SensitiveInterceptionPage>;
   summarize(input: SensitiveInterceptionScope): Promise<SensitiveInterceptionSummary>;
+  passwordFingerprints(input: SensitiveInterceptionScope): Promise<readonly string[]>;
   clear(input: SensitiveInterceptionScope): Promise<{ readonly cleared: number }>;
   threadOfRun(input: SensitiveInterceptionRunInput): Promise<ThreadId | null>;
 }

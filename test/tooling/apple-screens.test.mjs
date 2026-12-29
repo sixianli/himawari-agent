@@ -303,3 +303,14 @@ describe("PR 的 Mac 检查里顺手截图（ADR 0373）", () => {
     } else expect(result.stdout).toContain(`--until ${5000 + expected}\n`);
   });
 });
+
+it("[I-112] 手动截图的工作流只填 release，就照出包的方式归档一次，不截图也不上传", () => {
+  const { steps } = parse(
+    readFileSync(path.join(repositoryRoot, ".github/workflows/apple-screens.yml"), "utf8"),
+  ).jobs.screens;
+  const release = steps.find((step) => step.run?.includes("testflight.sh"));
+  const shoot = steps.find((step) => step.run?.includes("/ui-review.sh"));
+  expect(release.run).toBe("clients/apple/scripts/testflight.sh archive");
+  expect(release.if).toContain("inputs.scenes == 'release'");
+  expect(shoot.if).toContain("inputs.scenes != 'release'");
+});

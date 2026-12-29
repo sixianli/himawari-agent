@@ -32,7 +32,10 @@ public struct HomeItem: Codable, Sendable, Equatable, Identifiable {
 public struct HomeSnapshot: Codable, Sendable, Equatable {
     public let items: [HomeItem]
     public let awaitingCount: Int
+    public let incompleteSources: [String]?
     public let revision: String
+
+    public var knownAwaitingCount: Int? { incompleteSources?.contains("waiting") == true ? nil : awaitingCount }
 
     public var mostPressing: HomeItem? {
         items.first { $0.awaitsOwner && $0.sentence?.isEmpty == false && !$0.shownActions.isEmpty }

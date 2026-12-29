@@ -23,6 +23,7 @@ export interface MagpieModelEntry {
   readonly toolCall: boolean;
   readonly acceptsText: boolean;
   readonly messagesEndpoint: boolean;
+  readonly ownedBy: string | null;
   readonly price?: ModelListPrice & { readonly cacheRead: number; readonly cacheWrite: number };
 }
 
@@ -30,6 +31,9 @@ export interface MagpieModelExpansion {
   readonly configuration: ProductConfiguration;
   readonly prices: ReadonlyMap<string, ModelListPrice>;
   readonly automaticRefs: ReadonlySet<string>;
+  readonly owners: ReadonlyMap<string, string>;
+  readonly listed: boolean;
+  readonly rediscover: () => Promise<MagpieModelExpansion>;
 }
 
 export interface MagpieModelDiscoveryOptions {
@@ -42,6 +46,8 @@ export interface MagpieModelDiscoveryOptions {
 const THINKING_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const DEFAULT_TIMEOUT_MS = 5000;
 const MESSAGES_ENDPOINT = "/v1/messages";
+
+export const isRouteGroup = (model: string): boolean => model.startsWith("group/");
 
 const sendableRef = (id: string): boolean => {
   try {
@@ -85,6 +91,7 @@ export function parseMagpieModelList(body: unknown): readonly MagpieModelEntry[]
     const prompt = perMillion(pricing?.["prompt"]);
     const completion = perMillion(pricing?.["completion"]);
     const label = entry["magpie_label"] ?? entry["display_name"];
+    const ownedBy = entry["owned_by"];
     entries.push({
       id,
       label: typeof label === "string" && label.trim().length > 0 ? label.trim() : id,
@@ -92,7 +99,10 @@ export function parseMagpieModelList(body: unknown): readonly MagpieModelEntry[]
       maxOutputTokens,
       reasoningLevels:
         entry["reasoning"] === true
-          ? THINKING_LEVELS.filter((level) => levels.includes(level))
+          ? [
+              ...(levels.includes("none") || levels.includes("off") ? ["off"] : []),
+              ...THINKING_LEVELS.filter((level) => levels.includes(level)),
+            ]
           : [],
       acceptsImages: inputs.includes("image"),
       acceptsText: inputs.includes("text"),
@@ -100,6 +110,10 @@ export function parseMagpieModelList(body: unknown): readonly MagpieModelEntry[]
       messagesEndpoint:
         Array.isArray(entry["native_endpoints"]) &&
         entry["native_endpoints"].includes(MESSAGES_ENDPOINT),
+      ownedBy:
+        typeof ownedBy === "string" && /^[\w.-]{1,128}$/u.test(ownedBy.trim())
+          ? ownedBy.trim()
+          : null,
       ...(prompt === undefined || completion === undefined
         ? {}
         : {
@@ -166,20 +180,56 @@ export function priceTiers(
   );
 }
 
-export async function expandConfigurationWithMagpieModels(
-  configuration: ProductConfiguration,
-  options: MagpieModelDiscoveryOptions,
-): Promise<MagpieModelExpansion> {
-  const unchanged: MagpieModelExpansion = {
-    configuration,
-    prices: new Map(),
-    automaticRefs: new Set(),
-  };
+const magpieModelOf = (configuration: ProductConfiguration) => {
   const primary = configuration.modelDescriptors.find(
     (descriptor): descriptor is ConfiguredCompletionsGenerationModelDescriptor =>
       descriptor.role === "primary" && descriptor.api === "openai-completions",
   );
-  if (!primary || primary.provider !== "magpie" || primary.baseUrl === undefined) return unchanged;
+  return primary?.provider === "magpie" && primary.baseUrl !== undefined
+    ? { primary, baseUrl: primary.baseUrl }
+    : undefined;
+};
+
+export async function readMagpieQuotas(
+  configuration: ProductConfiguration,
+  options: Pick<MagpieModelDiscoveryOptions, "resolveSecret" | "fetch"> & {
+    readonly kept?: boolean;
+    readonly signal?: AbortSignal;
+  },
+): Promise<unknown> {
+  const found = magpieModelOf(configuration);
+  const secret =
+    found && resolveConfiguredSecretRequirement(configuration, found.primary.secretRef);
+  if (!found || !secret) return undefined;
+  const key = (await options.resolveSecret(secret.secretRef, secret.secretVersion)).trim();
+  const response = await (options.fetch ?? fetch)(
+    new URL(`/v1/magpie/quotas${options.kept ? "?kept=1" : ""}`, found.baseUrl).href,
+    {
+      headers: { authorization: `Bearer ${key}` },
+      signal: options.signal ?? AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+      redirect: "error",
+    },
+  );
+  if (!response.ok) throw new Error(`MAGPIE_QUOTAS_HTTP_${response.status}`);
+  return response.json();
+}
+
+export async function expandConfigurationWithMagpieModels(
+  configuration: ProductConfiguration,
+  options: MagpieModelDiscoveryOptions,
+): Promise<MagpieModelExpansion> {
+  const rediscover = () => expandConfigurationWithMagpieModels(configuration, options);
+  const unchanged: MagpieModelExpansion = {
+    configuration,
+    prices: new Map(),
+    automaticRefs: new Set(),
+    owners: new Map(),
+    listed: false,
+    rediscover,
+  };
+  const found = magpieModelOf(configuration);
+  if (!found) return unchanged;
+  const { primary, baseUrl } = found;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   let entries: readonly MagpieModelEntry[];
   try {
@@ -195,10 +245,11 @@ export async function expandConfigurationWithMagpieModels(
       (async () => {
         const key = (await options.resolveSecret(secret.secretRef, secret.secretVersion)).trim();
         if (key === "") throw new Error("MAGPIE_MODEL_LIST_EMPTY_KEY");
-        const response = await (options.fetch ?? fetch)(
-          `${primary.baseUrl?.replace(/\/$/u, "")}/models`,
-          { headers: { authorization: `Bearer ${key}` }, signal: deadline, redirect: "error" },
-        );
+        const response = await (options.fetch ?? fetch)(`${baseUrl.replace(/\/$/u, "")}/models`, {
+          headers: { authorization: `Bearer ${key}` },
+          signal: deadline,
+          redirect: "error",
+        });
         if (!response.ok) throw new Error(`MAGPIE_MODEL_LIST_HTTP_${response.status}`);
         const parsed = parseMagpieModelList(await response.json());
         if (parsed.length === 0) throw new Error("MAGPIE_MODEL_LIST_EMPTY");
@@ -238,7 +289,7 @@ export async function expandConfigurationWithMagpieModels(
       (entry) =>
         sendableRef(entry.id) &&
         !entry.id.startsWith("auto/") &&
-        !entry.id.startsWith("group/") &&
+        !isRouteGroup(entry.id) &&
         !known.has(entry.id) &&
         entry.toolCall &&
         entry.acceptsText,
@@ -273,10 +324,13 @@ export async function expandConfigurationWithMagpieModels(
     prices,
     automaticRefs: new Set(
       configuration.modelDescriptors.flatMap((descriptor) =>
-        descriptor.role === "primary" && descriptor.model.startsWith("group/")
-          ? [descriptor.ref]
-          : [],
+        descriptor.role === "primary" && isRouteGroup(descriptor.model) ? [descriptor.ref] : [],
       ),
     ),
+    owners: new Map(
+      entries.flatMap((entry) => (entry.ownedBy ? [[`magpie:${entry.id}`, entry.ownedBy]] : [])),
+    ),
+    listed: true,
+    rediscover,
   };
 }

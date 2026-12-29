@@ -15,14 +15,18 @@ import {
   herWordsPushKey,
   isMessageUrgency,
   MESSAGE_URGENCIES,
+  type MessageUrgency,
   SPOKEN_REASON_CODES,
 } from "@himawari-agent/application";
 import { TOOL_TELL_OWNER } from "@himawari-agent/prompt-catalog";
+import { type ArgumentProblem, missingArguments } from "./production-action-arguments.js";
 import {
   decisionDurationMs,
+  type InboxRunEvent,
   type InboxRunRegistry,
   spokenDecisionId,
 } from "./production-inbox-delivery.js";
+import type { ProductionOwed } from "./production-owed.js";
 import {
   type ProductionProposals,
   type ProposalInput,
@@ -32,27 +36,68 @@ import { isReminderEvent, reminderMessageId } from "./production-reminder-inbox.
 
 type Post = Parameters<ThreadCommandService["postAgentMessage"]>[0];
 
+export const TELL_OWNER_TOOL = "user_notify";
 export const TELL_OWNER_CAPABILITY_REF = "owner.tell";
 const TEXT_LIMIT = 4000;
 const REASON_LIMIT = 1000;
 const ARGUMENTS = ["text", "push", "urgency", "about", "reason", "proposal"];
+const REQUIRED_ARGUMENTS = ["text", "push", "urgency", "reason"];
 const PUSH_WINDOW_MS = 24 * 3_600_000;
 
 export class TellOwnerInputError extends Error {
-  readonly code: "TELL_OWNER_INPUT_INVALID" | "TELL_OWNER_NOT_AVAILABLE";
+  readonly code:
+    | "TELL_OWNER_INPUT_INVALID"
+    | "TELL_OWNER_NOT_AVAILABLE"
+    | "TELL_OWNER_OWED_NOT_OFFERED";
+  readonly problems: readonly ArgumentProblem[];
+  readonly events: readonly string[];
 
-  constructor(code: TellOwnerInputError["code"]) {
+  constructor(code: "TELL_OWNER_NOT_AVAILABLE" | "TELL_OWNER_OWED_NOT_OFFERED");
+  constructor(
+    code: "TELL_OWNER_INPUT_INVALID",
+    problems: readonly [ArgumentProblem, ...ArgumentProblem[]],
+    events?: readonly string[],
+  );
+  constructor(
+    code: TellOwnerInputError["code"],
+    problems: readonly ArgumentProblem[] = [],
+    events: readonly string[] = [],
+  ) {
     super(code);
     this.name = "TellOwnerInputError";
     this.code = code;
+    this.problems = problems;
+    this.events = events;
   }
+}
+
+function argumentProblems(args: Readonly<Record<string, unknown>>): readonly ArgumentProblem[] {
+  const { text, push, urgency, reason, about } = args;
+  const missing = missingArguments(args, REQUIRED_ARGUMENTS);
+  const fits: Readonly<Record<string, boolean>> = {
+    text: typeof text === "string" && [...text].length <= TEXT_LIMIT,
+    push: typeof push === "boolean",
+    urgency: isMessageUrgency(urgency),
+    reason: typeof reason === "string" && [...reason].length <= REASON_LIMIT,
+    about:
+      about === undefined ||
+      (Array.isArray(about) && about.length > 0 && about.every((id) => typeof id === "string")),
+  };
+  return [
+    ...missing,
+    ...Object.keys(fits)
+      .filter((field) => !fits[field] && !missing.some((problem) => problem.field === field))
+      .map((field) => ({ field, problem: "not_allowed_value" as const })),
+    ...Object.keys(args)
+      .filter((field) => !ARGUMENTS.includes(field))
+      .map((field) => ({ field, problem: "not_for_this_action" as const })),
+  ];
 }
 
 export function tellOwnerDescriptor(): RuntimeToolDescriptor {
   return {
-    name: "user_notify",
+    name: TELL_OWNER_TOOL,
     capabilityRef: TELL_OWNER_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_TELL_OWNER.text,
     parameters: {
       type: "object",
@@ -82,6 +127,14 @@ export function tellOwnerDescriptor(): RuntimeToolDescriptor {
   };
 }
 
+interface TellOwnerArguments {
+  readonly text: string;
+  readonly push: boolean;
+  readonly reason: string;
+  readonly urgency: MessageUrgency;
+  readonly about?: readonly string[];
+}
+
 export interface ProductionTellOwnerOptions {
   readonly ownerId: string;
   readonly agentId: string;
@@ -94,6 +147,8 @@ export interface ProductionTellOwnerOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
+  readonly owed?: Pick<ProductionOwed, "mayTell">;
+  readonly answersInChatApp: (runId: string) => Promise<boolean>;
   readonly messageExists?: (threadId: string, messageId: string) => Promise<boolean>;
 }
 
@@ -106,39 +161,31 @@ export class ProductionTellOwner {
 
   async run(invocation: RuntimeToolInvocation): Promise<unknown> {
     const args = invocation.arguments;
-    const text = args["text"];
-    const push = args["push"];
-    const reason = args["reason"];
-    const about = args["about"];
-    const urgency = args["urgency"];
-    if (
-      !isMessageUrgency(urgency) ||
-      typeof text !== "string" ||
-      text.trim().length === 0 ||
-      [...text].length > TEXT_LIMIT ||
-      typeof push !== "boolean" ||
-      typeof reason !== "string" ||
-      reason.trim().length === 0 ||
-      [...reason].length > REASON_LIMIT ||
-      (about !== undefined &&
-        (!Array.isArray(about) ||
-          about.length === 0 ||
-          !about.every((id) => typeof id === "string") ||
-          new Set(about).size !== about.length)) ||
-      Object.keys(args).some((name) => !ARGUMENTS.includes(name))
-    )
-      throw new TellOwnerInputError("TELL_OWNER_INPUT_INVALID");
+    const [problem, ...others] = argumentProblems(args);
+    if (problem) throw new TellOwnerInputError("TELL_OWNER_INPUT_INVALID", [problem, ...others]);
+    const { text, push, reason, urgency, about } = args as unknown as TellOwnerArguments;
     const proposal = this.#proposal(args["proposal"]);
     const run = this.#options.registry.get(invocation.runId);
     if (!run) throw new TellOwnerInputError("TELL_OWNER_NOT_AVAILABLE");
-    const named = about as readonly string[] | undefined;
-    const targets = named
-      ? run.events.filter((event) => named.includes(event.entryId))
+    if (
+      this.#options.owed &&
+      !(await this.#options.owed.mayTell({ runId: invocation.runId, events: run.events }))
+    )
+      throw new TellOwnerInputError("TELL_OWNER_OWED_NOT_OFFERED");
+    const offered = run.events.map(({ entryId }) => entryId);
+    const isNamed = (event: InboxRunEvent, id: string) =>
+      event.entryId === id || event.sourceRef === id;
+    const unknown = about?.some((id) => !run.events.some((event) => isNamed(event, id)));
+    const targets = about
+      ? run.events.filter((event) => about.some((id) => isNamed(event, id)))
       : run.events;
-    if (named && targets.length !== named.length)
-      throw new TellOwnerInputError("TELL_OWNER_INPUT_INVALID");
     const reminder = targets.find(isReminderEvent);
-    if (reminder && targets.length !== 1) throw new TellOwnerInputError("TELL_OWNER_INPUT_INVALID");
+    if (unknown || (reminder && targets.length !== 1))
+      throw new TellOwnerInputError(
+        "TELL_OWNER_INPUT_INVALID",
+        [{ field: "about", problem: about ? "not_allowed_value" : "missing" }],
+        offered,
+      );
     const { ownerId, agentId, clock, commands, ledger } = this.#options;
     const key = createHash("sha256")
       .update(JSON.stringify([invocation.runId, invocation.toolCallId]))
@@ -171,7 +218,8 @@ export class ProductionTellOwner {
       now,
     });
     const only = targets.length === 1 ? targets[0] : undefined;
-    const pushSourceKey = push
+    const pushed = push && !(await this.#options.answersInChatApp(invocation.runId));
+    const pushSourceKey = pushed
       ? await herWordsPushKey({
           messageId,
           ...(only
@@ -207,8 +255,8 @@ export class ProductionTellOwner {
         agentId: agentId as Post["agentId"],
         scenario: event.sourceKind,
         decidedAt: now,
-        verdict: push ? "pushed" : "silent",
-        reasonCode: push ? SPOKEN_REASON_CODES.pushed : SPOKEN_REASON_CODES.inApp,
+        verdict: pushed ? "pushed" : "silent",
+        reasonCode: pushed ? SPOKEN_REASON_CODES.pushed : SPOKEN_REASON_CODES.inApp,
         subjectRef: event.entryId,
         runId: invocation.runId,
         messageId,
@@ -228,7 +276,7 @@ export class ProductionTellOwner {
     return {
       said: true,
       messageId,
-      pushed: push,
+      pushed,
       urgency,
       ...(proposalId ? { proposal: proposalId } : {}),
     };
@@ -238,7 +286,9 @@ export class ProductionTellOwner {
     try {
       return parseProposal(value);
     } catch {
-      throw new TellOwnerInputError("TELL_OWNER_INPUT_INVALID");
+      throw new TellOwnerInputError("TELL_OWNER_INPUT_INVALID", [
+        { field: "proposal", problem: "not_allowed_value" },
+      ]);
     }
   }
 

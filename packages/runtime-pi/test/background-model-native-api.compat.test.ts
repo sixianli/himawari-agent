@@ -11,11 +11,13 @@ import {
   ConfiguredPiModelBindingPort,
   type PiModelPayloadBoundary,
   PiModelTransport,
+  type PiModelTransportOptions,
 } from "../src/index.js";
 import { testModelEgress } from "./helpers/model-egress.js";
 
 const NOW = "2026-12-17T05:00:00.000Z";
 const MODEL = "claude-2/claude-sonnet-5-5";
+const MODEL_THAT_CAN_STOP_THINKING = "claude-2/claude-haiku-5-5";
 const servers: Server[] = [];
 
 afterEach(async () => {
@@ -112,11 +114,18 @@ async function strictMessagesServer() {
   return { baseUrl: `http://127.0.0.1:${port}/v1`, seen };
 }
 
-async function messagesServer(refusal: { readonly status: number; readonly message: string }) {
+async function messagesServer(refusal: {
+  readonly status: number;
+  readonly message: string;
+  readonly provider?: string;
+}) {
   const seen: Record<string, unknown>[] = [];
   const server = createServer(async (incoming, response) => {
     seen.push(JSON.parse(await readBody(incoming)) as Record<string, unknown>);
-    response.writeHead(refusal.status, { "content-type": "application/json" });
+    response.writeHead(refusal.status, {
+      "content-type": "application/json",
+      ...(refusal.provider ? { "x-magpie-provider": refusal.provider } : {}),
+    });
     response.end(
       JSON.stringify({
         type: "error",
@@ -130,15 +139,15 @@ async function messagesServer(refusal: { readonly status: number; readonly messa
   return { baseUrl: `http://127.0.0.1:${port}/v1`, seen };
 }
 
-function descriptor(baseUrl: string) {
+function descriptor(baseUrl: string, model = MODEL) {
   return {
-    ref: `magpie:${MODEL}`,
+    ref: `magpie:${model}`,
     routingClass: "primary" as const,
     priority: 1,
     provider: "magpie" as const,
-    model: MODEL,
+    model,
     version: "v1",
-    name: MODEL,
+    name: model,
     api: "openai-completions" as const,
     nativeApi: "anthropic-messages" as const,
     baseUrl,
@@ -159,8 +168,13 @@ const payloads: PiModelPayloadBoundary = {
   writeText: async (input) => `payload-out-${input.sequence}`,
 };
 
-async function invoke(baseUrl: string, disableThinking: boolean) {
-  const configured = descriptor(baseUrl);
+async function invoke(
+  baseUrl: string,
+  disableThinking: boolean,
+  model = MODEL,
+  onResponse?: PiModelTransportOptions["onResponse"],
+) {
+  const configured = descriptor(baseUrl, model);
   const models = new ConfiguredPiModelBindingPort({
     descriptors: [configured],
     secretSource: { productionSuitable: true, resolve: async () => "loopback-fixture-key" },
@@ -172,6 +186,7 @@ async function invoke(baseUrl: string, disableThinking: boolean) {
     clock: { now: () => NOW },
     maxOutputTokens: 4096,
     ...(disableThinking ? { disableThinking: true } : {}),
+    ...(onResponse ? { onResponse } : {}),
   });
   const request: ModelInvocationRequest = {
     invocationId: "memory-episode:invocation-1",
@@ -198,13 +213,33 @@ describe("a background call on a model reached through its native Messages API",
   it("[I-261217-6bjw] asks for thinking off without a Chat Completions field the Messages API refuses, so memory and title calls are answered", async () => {
     const server = await strictMessagesServer();
 
-    const events = await invoke(server.baseUrl, true);
+    const events = await invoke(server.baseUrl, true, MODEL_THAT_CAN_STOP_THINKING);
 
     expect(events.at(-1), JSON.stringify(events)).toMatchObject({ type: "model.completed" });
     expect(server.seen).toHaveLength(1);
     expect(server.seen[0]).not.toHaveProperty("reasoning_effort");
     expect(server.seen[0]?.["thinking"]).toEqual({ type: "disabled" });
   });
+
+  it.each([
+    "claude-2/claude-sonnet-5-5",
+    "claude-2/claude-sonnet-5-6",
+    "claude-2/claude-opus-5-6",
+    "claude-2/claude-sonnet-5-99",
+  ])(
+    "asks %s, which cannot stop thinking, for its least effort instead of off or the default high",
+    async (model) => {
+      const server = await strictMessagesServer();
+
+      const events = await invoke(server.baseUrl, true, model);
+
+      expect(events.at(-1), JSON.stringify(events)).toMatchObject({ type: "model.completed" });
+      expect(server.seen).toHaveLength(1);
+      expect(server.seen[0]?.["thinking"]).toMatchObject({ type: "adaptive" });
+      expect(server.seen[0]?.["output_config"]).toEqual({ effort: "low" });
+      expect(server.seen[0]).not.toHaveProperty("reasoning_effort");
+    },
+  );
 
   it("REVERSE: a background call that may think sends no thinking field, so the model's own default applies", async () => {
     const server = await strictMessagesServer();
@@ -246,5 +281,34 @@ describe("a background call on a model reached through its native Messages API",
       "thinking.type: disabled is not supported for this model",
     );
     expect(String(entry?.["detail"])).not.toContain("把这段对话");
+  });
+
+  it("[ADR-0363] hands every answer to the availability record with the model, the answering provider and its words", async () => {
+    const server = await messagesServer({
+      status: 403,
+      message: "The OpenCode Go subscription for this API key's workspace has ended.",
+      provider: "opencode-go",
+    });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const answers: Parameters<NonNullable<PiModelTransportOptions["onResponse"]>>[0][] = [];
+
+    const events = await invoke(server.baseUrl, false, MODEL, (answer) => answers.push(answer));
+
+    expect(events.at(-1)).toMatchObject({
+      type: "model.failed",
+      errorCode: "AI_GATEWAY_AUTH_REJECTED",
+    });
+    expect(answers).toHaveLength(1);
+    expect(answers[0]).toMatchObject({
+      modelRef: `magpie:${MODEL}`,
+      status: 403,
+      provider: "opencode-go",
+    });
+    expect(answers[0]?.detail).toContain("subscription for this API key's workspace has ended");
+
+    const accepted: typeof answers = [];
+    const fine = await strictMessagesServer();
+    await invoke(fine.baseUrl, false, MODEL, (answer) => accepted.push(answer));
+    expect(accepted).toEqual([expect.objectContaining({ status: 200, detail: "" })]);
   });
 });

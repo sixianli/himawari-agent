@@ -10,12 +10,18 @@ import type {
   RuntimeToolPort,
 } from "@himawari-agent/application/runtime-port";
 import { fixedTimeZone } from "@himawari-agent/application/runtime-port";
+import {
+  CHAT_IDENTITY,
+  CHAT_SPEAK_FIRST_REMINDER,
+  COMPACTION_SUMMARY_CLOSING,
+} from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type CacheKeepaliveSnapshot,
   ConfiguredPiModelBindingPort,
   PiAgentRuntimeAdapter,
 } from "../src/index.js";
+import { requestPartsOf } from "../src/request-parts.js";
 import { allowAdmission, fixtureExecutionLease } from "./helpers/admission.js";
 import { testModelEgress } from "./helpers/model-egress.js";
 
@@ -53,7 +59,7 @@ interface Receipt {
 const WRITE_1H: Receipt = { read: 0, write5m: 0, write1h: 3000 };
 const READ: Receipt = { read: 3000, write5m: 0, write1h: 0 };
 
-async function magpie(receipts: Receipt[]) {
+async function magpie(receipts: Receipt[], refusedModel?: string) {
   const seen: Seen[] = [];
   const server = createServer(async (incoming, response) => {
     const body = JSON.parse(await readBody(incoming)) as Record<string, unknown>;
@@ -63,6 +69,11 @@ async function magpie(receipts: Receipt[]) {
       path,
       body,
     });
+    if (body["model"] === refusedModel) {
+      response.writeHead(403, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { message: "subscription has ended" } }));
+      return;
+    }
     response.writeHead(200, { "content-type": "text/event-stream" });
     if (path === "/v1/messages") {
       const event = (type: string, data: Record<string, unknown>) =>
@@ -108,6 +119,8 @@ async function magpie(receipts: Receipt[]) {
       response.end(event("message_stop", {}));
       return;
     }
+    const receipt = receipts[Math.min(seen.length - 1, receipts.length - 1)] ?? WRITE_1H;
+    const prompt = receipt.read + receipt.write5m + receipt.write1h;
     const frame = (delta: Record<string, unknown>, finish?: string) =>
       `data: ${JSON.stringify({
         id: "chatcmpl",
@@ -116,14 +129,14 @@ async function magpie(receipts: Receipt[]) {
         ...(finish
           ? {
               usage: {
-                prompt_tokens: 20,
+                prompt_tokens: prompt,
                 completion_tokens: 2,
                 prompt_tokens_details: { cached_tokens: 0 },
               },
             }
           : {}),
       })}\n\n`;
-    response.write(frame({ role: "assistant", content: "好的" }));
+    response.write(frame({ role: "assistant", content: reply }));
     response.write(frame({}, "stop"));
     response.end("data: [DONE]\n\n");
   });
@@ -136,12 +149,19 @@ async function magpie(receipts: Receipt[]) {
 class Projection implements RuntimeProjectionPort {
   saved: readonly unknown[] | undefined;
   question = "明天要带伞吗";
+  systemInstruction = "你是 Himawari，主人的个人助手。";
+  outside = false;
 
   async resolveProjection(): Promise<RuntimeProjection> {
     return {
-      systemInstruction: "你是 Himawari，主人的个人助手。",
+      systemInstruction: this.systemInstruction,
       history: [],
-      prompt: { id: "prompt", content: this.question, occurredAt: NOW },
+      prompt: {
+        id: "prompt",
+        content: this.question,
+        occurredAt: NOW,
+        ...(this.outside ? { from: "outside" as const } : {}),
+      },
       contextBlocks: [],
       ...(this.saved ? { nativeHistory: { messages: this.saved, coveredRunIds: [] } } : {}),
     };
@@ -171,12 +191,6 @@ class Projection implements RuntimeProjectionPort {
 }
 
 class Tools implements RuntimeToolPort {
-  readonly #handleRef: string | null;
-
-  constructor(handleRef: string | null) {
-    this.#handleRef = handleRef;
-  }
-
   async preflight() {
     return { allowed: true, permissionDecisionRef: "permission", reasonCode: "grant_allows" };
   }
@@ -195,7 +209,6 @@ class Tools implements RuntimeToolPort {
     return [
       {
         capabilityRef: "web-search",
-        capabilityHandleRef: this.#handleRef,
         name: "web_search",
         description: "Search the web",
         parameters: {
@@ -242,9 +255,15 @@ async function setup(
   receipts: Receipt[],
   thinkingLevel = OWNER_THINKING_LEVEL,
   saved?: readonly unknown[],
-  kept: { readonly warmUntil?: number; readonly contextWindow?: number } = {},
+  kept: {
+    readonly warmUntil?: number;
+    readonly contextWindow?: number;
+    readonly defaultModel?: string;
+    readonly summaryFromRecord?: () => Promise<string | undefined>;
+  } = {},
 ) {
-  const server = await magpie(receipts);
+  const server = await magpie(receipts, kept.defaultModel === undefined ? undefined : model);
+  const answered: { readonly modelRef: string; readonly status: number }[] = [];
   const projection = new Projection();
   projection.saved = saved;
   const usages: ModelUsageObservation[] = [];
@@ -253,20 +272,41 @@ async function setup(
     descriptors: [
       descriptor(server.baseUrl, "claude-2/claude-sonnet-5-5", true, kept.contextWindow),
       descriptor(server.baseUrl, "claude-2/claude-haiku-4-5", true),
-      descriptor(server.baseUrl, "opencode-go/deepseek-v4.1-flash", false),
+      descriptor(server.baseUrl, "opencode-go/deepseek-v4.1-flash", false, kept.contextWindow),
     ],
     secretSource: { productionSuitable: true, resolve: async () => "loopback-fixture-key" },
   });
   const adapter = new PiAgentRuntimeAdapter({
     egress: testModelEgress(),
     projection,
-    tools: new Tools(saved ? null : "handle-web-search"),
+    tools: new Tools(),
     models,
     cwd: process.cwd(),
     timeZone: fixedTimeZone("Asia/Tokyo"),
     now: () => NOW,
     admission: async (scope) => allowAdmission(scope),
     logicalSlot: (run, ordinal) => `${run.runId}:cache:${ordinal}`,
+    onModelResponse: (_request, { modelRef, status }) => {
+      answered.push({ modelRef, status });
+    },
+    ...(kept.defaultModel === undefined
+      ? {}
+      : {
+          modelFallback: {
+            fallbackRef: () => `magpie:${kept.defaultModel}`,
+            unavailable: async (modelRef: string) =>
+              answered.some((answer) => answer.modelRef === modelRef && answer.status === 403)
+                ? {
+                    provider: "opencode-go",
+                    reason: "refused" as const,
+                    httpStatus: 403,
+                    detail: "subscription has ended",
+                  }
+                : undefined,
+            recheck: async () => undefined,
+          },
+        }),
+    ...(kept.summaryFromRecord ? { summaryFromRecord: kept.summaryFromRecord } : {}),
     cacheRetention: async (request) => (request.threadId === MAIN_THREAD ? "long" : undefined),
     cacheKeepalive: {
       turnStarted: () => () => undefined,
@@ -302,8 +342,6 @@ async function setup(
       modelRef: `magpie:${model}`,
       systemInstructionRef: "payload-system",
       contextEnvelopeRef: "payload-context",
-      workerResultRefs: [],
-      capabilityHandleRefs: ["handle-web-search"],
       budget: { maxTurns: 4 },
       correlationId: "correlation-cache",
       dataClassification: "private",
@@ -326,7 +364,17 @@ async function setup(
   });
   const warm = (snapshot: CacheKeepaliveSnapshot, modelRef?: string) =>
     adapter.warmCache(replay(snapshot, modelRef));
-  return { seen: server.seen, usages, remembered, warm, adapter, projection, replay, turn };
+  return {
+    seen: server.seen,
+    usages,
+    remembered,
+    warm,
+    adapter,
+    projection,
+    replay,
+    turn,
+    answered,
+  };
 }
 
 describe("[ADR-0339-D3] the main thread's last request is kept warm between turns", () => {
@@ -362,6 +410,28 @@ describe("[ADR-0339-D3] the main thread's last request is kept warm between turn
     expect(usages.map(({ purpose }) => purpose)).toEqual(["chat", "cache-keepalive"]);
   });
 
+  it("[ADR-0363-D6] keeps the default model's cache warm when the chosen model was refused and the default answered", async () => {
+    const { remembered, warm, answered } = await setup(
+      "opencode-go/deepseek-v4.1-flash",
+      MAIN_THREAD,
+      [WRITE_1H, WRITE_1H, READ],
+      "off",
+      undefined,
+      { defaultModel: "claude-2/claude-sonnet-5-5" },
+    );
+    expect(remembered.map(({ modelRef }) => modelRef)).toEqual([
+      "magpie:claude-2/claude-sonnet-5-5",
+    ]);
+    const snapshot = remembered[0];
+    if (snapshot === undefined) throw new Error("nothing remembered");
+    expect(await warm(snapshot)).toMatchObject({ outcome: "warmed" });
+    expect(answered).toEqual([
+      { modelRef: "magpie:opencode-go/deepseek-v4.1-flash", status: 403 },
+      { modelRef: "magpie:claude-2/claude-sonnet-5-5", status: 200 },
+      { modelRef: "magpie:claude-2/claude-sonnet-5-5", status: 200 },
+    ]);
+  });
+
   it("[I-261216-3h52] asks a Claude that thinks only adaptively for adaptive thinking at the owner's level, so the main chat with thinking on is kept warm", async () => {
     const { seen, remembered, warm } = await setup(
       "claude-2/claude-sonnet-5-5",
@@ -369,20 +439,25 @@ describe("[ADR-0339-D3] the main thread's last request is kept warm between turn
       [WRITE_1H, READ],
       "medium",
     );
-    expect(seen[0]?.body["thinking"]).toEqual({ type: "adaptive", display: "summarized" });
-    expect(seen[0]?.body["output_config"]).toEqual({ effort: "medium" });
+    expect(seen[0]?.body["thinking"]).toMatchObject({ type: "adaptive", display: "summarized" });
+    expect((seen[0]?.body["messages"] as unknown[]).at(-1)).toEqual({
+      role: "system",
+      content: [],
+      output_config: { effort: "medium" },
+    });
     expect(remembered).toHaveLength(1);
     const snapshot = remembered[0];
     if (snapshot === undefined) throw new Error("nothing remembered");
     expect(await warm(snapshot)).toEqual({ outcome: "warmed", costMicros: 634 });
     expect(seen[1]?.body["thinking"]).toEqual(seen[0]?.body["thinking"]);
     expect(seen[1]?.body["output_config"]).toEqual(seen[0]?.body["output_config"]);
+    expect(seen[1]?.body["messages"]).toEqual(seen[0]?.body["messages"]);
   });
 
-  it("REVERSE: a Claude that thinks on a token budget, with thinking on, is not kept warm because the replay's output limit would change the budget", async () => {
+  it("REVERSE: a Claude that thinks on a token budget, with thinking on, is remembered but not kept warm because the replay's output limit would change the budget", async () => {
     const { seen, remembered } = await setup("claude-2/claude-haiku-4-5", MAIN_THREAD, [WRITE_1H]);
     expect(seen[0]?.body["thinking"]).toMatchObject({ type: "enabled" });
-    expect(remembered).toEqual([]);
+    expect(remembered).toMatchObject([{ request: { keepWarm: false } }]);
   });
 
   it("stops when the replay wrote the cache again instead of reading it", async () => {
@@ -408,14 +483,22 @@ describe("[ADR-0339-D3] the main thread's last request is kept warm between turn
     expect(seen).toHaveLength(1);
   });
 
-  it("REVERSE: a model whose receipt does not say how long the cache is kept is not kept warm", async () => {
+  it("REVERSE: a model whose receipt does not say how long the cache is kept is remembered for an hour but not kept warm", async () => {
     const { remembered } = await setup(
       "opencode-go/deepseek-v4.1-flash",
       MAIN_THREAD,
       [WRITE_1H],
       "off",
     );
-    expect(remembered).toEqual([]);
+    expect(remembered).toMatchObject([
+      {
+        modelRef: "magpie:opencode-go/deepseek-v4.1-flash",
+        retentionMs: 3_600_000,
+        nextAt: "2026-12-17T00:54:00.000Z",
+        promptTokens: 3_000,
+        request: { keepWarm: false },
+      },
+    ]);
   });
 
   it("REVERSE: a conversation that is not the main thread is not kept warm", async () => {
@@ -484,7 +567,10 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
     );
     expect(summarized?.body["system"]).toEqual(asked?.body["system"]);
     expect(summarized?.body["tools"]).toEqual(asked?.body["tools"]);
-    expect(result.messages[0]).toMatchObject({ role: "compactionSummary", summary: SUMMARY });
+    expect(result.messages[0]).toMatchObject({
+      role: "compactionSummary",
+      summary: `${SUMMARY}\n\n${COMPACTION_SUMMARY_CLOSING.text}`,
+    });
     expect(JSON.stringify(result.messages)).not.toContain("旧问题0");
     expect(result.messages.at(-1)).toMatchObject({
       role: "assistant",
@@ -496,7 +582,9 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
     f.projection.saved = JSON.parse(JSON.stringify(result.messages));
     await f.turn("那后天呢");
     const [, , cached, answered] = f.seen;
-    const primed = contents(cached?.body);
+    const sent = contents(cached?.body);
+    expect(sent.at(-1)).toEqual({ role: "system", content: [] });
+    const primed = sent.slice(0, -1);
     expect(primed.at(-1)?.role).toBe("user");
     expect(contents(answered?.body).slice(0, primed.length)).toEqual(primed);
     expect(answered?.body["system"]).toEqual(cached?.body["system"]);
@@ -566,6 +654,52 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
     expect(contents(answered?.body).slice(0, primed.length)).toEqual(primed);
   });
 
+  it("compacts for a model that never says how long it keeps its cache", async () => {
+    const f = await setup(
+      "opencode-go/deepseek-v4.1-flash",
+      MAIN_THREAD,
+      [LARGE],
+      "off",
+      longHistory,
+    );
+    const snapshot = f.remembered[0];
+    if (snapshot === undefined) throw new Error("nothing remembered");
+    const result = await f.adapter.compactWhileIdle({
+      ...f.replay(snapshot),
+      history: f.projection.saved ?? [],
+      promptTokens: snapshot.promptTokens,
+    });
+    if (result.outcome !== "compacted") throw new Error(JSON.stringify(result));
+    expect(result.messages[0]).toMatchObject({
+      role: "compactionSummary",
+      summary: `${SUMMARY}\n\n${COMPACTION_SUMMARY_CLOSING.text}`,
+    });
+    expect(JSON.stringify(result.messages)).not.toContain("旧问题0");
+    expect(f.usages.map(({ purpose }) => purpose)).toEqual(["chat", "compaction"]);
+  });
+
+  it.each([
+    ["从记录接着管", 1, "从记录接着管"],
+    [undefined, 2, "问过明天要不要带伞"],
+  ])(
+    "while idle, a kept record (%s) replaces the summary the model would write",
+    async (record, requests, summary) => {
+      const f = await setup(MODEL, MAIN_THREAD, [LARGE], OWNER_THINKING_LEVEL, longHistory, {
+        summaryFromRecord: async () => record,
+      });
+      const snapshot = f.remembered[0];
+      if (snapshot === undefined) throw new Error("nothing remembered");
+      const result = await f.adapter.compactWhileIdle({
+        ...f.replay(snapshot),
+        history: f.projection.saved ?? [],
+        promptTokens: snapshot.promptTokens,
+      });
+      if (result.outcome !== "compacted") throw new Error(JSON.stringify(result));
+      expect(f.seen).toHaveLength(requests);
+      expect(JSON.stringify(result.messages[0])).toContain(summary);
+    },
+  );
+
   it("REVERSE: leaves a conversation below the idle line alone", async () => {
     const f = await away([{ read: 0, write5m: 0, write1h: 90_000 }]);
     expect(await f.adapter.compactWhileIdle(f.idle)).toEqual({ outcome: "not_needed" });
@@ -599,6 +733,203 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
     const compacting = f.adapter.compactWhileIdle({ ...f.idle, signal: arrived.signal });
     arrived.abort();
     expect(await compacting).toEqual({ outcome: "abandoned" });
+  });
+});
+
+describe("[ADR-0410-D1] the reminder to speak first reaches the model only when it is needed", () => {
+  const MODEL = "opencode-go/deepseek-v4.1-flash";
+  const at = Date.parse("2026-12-16T00:00:00.000Z");
+  const reply = (content: unknown[], stopReason: string, timestamp: number) => ({
+    role: "assistant",
+    api: "openai-completions",
+    provider: "magpie",
+    model: MODEL,
+    content,
+    usage: {
+      input: 10,
+      output: 1,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 11,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason,
+    timestamp,
+  });
+  const look = { type: "toolCall", id: "seen-0", name: "web_search", arguments: { query: "q" } };
+  const lookedUp = (...before: unknown[]) => [
+    {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "<himawari-context>\n时间\n</himawari-context>\n\n<owner-message>\n查天气\n</owner-message>",
+        },
+      ],
+      timestamp: at,
+    },
+    reply([...before, look], "toolUse", at + 1),
+    {
+      role: "toolResult",
+      toolCallId: "seen-0",
+      toolName: "web_search",
+      content: [{ type: "text", text: "晴" }],
+      isError: false,
+      timestamp: at + 2,
+    },
+    reply([{ type: "text", text: "晴天" }], "stop", at + 3),
+  ];
+  const spoke = { type: "text", text: "我查下天气。" };
+
+  async function asked(
+    history: readonly unknown[],
+    change: (projection: Projection) => void = () => undefined,
+  ) {
+    const f = await setup(MODEL, MAIN_THREAD, [WRITE_1H], "off", history);
+    f.projection.saved = history;
+    f.projection.systemInstruction = CHAT_IDENTITY.text;
+    change(f.projection);
+    await f.turn("明天呢");
+    return f.seen.at(-1)?.body as { messages: { role: string; content: unknown }[] };
+  }
+  const newest = async (...input: Parameters<typeof asked>) =>
+    JSON.stringify((await asked(...input)).messages.at(-1));
+
+  it("is named on its own in the parts the developer page lists", async () => {
+    const parts = requestPartsOf(JSON.stringify(await asked(lookedUp())));
+    expect(parts?.filter(({ section }) => section === "material").at(-1)?.kind).toBe(
+      "speak-first-reminder",
+    );
+  });
+
+  it("is part of the newest message while a silent round is still in view", async () => {
+    expect(await newest(lookedUp())).toContain(CHAT_SPEAK_FIRST_REMINDER.text);
+  });
+
+  it("REVERSE: is not sent when the rounds in view spoke first, or when an outside event woke it", async () => {
+    expect(await newest(lookedUp(spoke))).not.toContain(CHAT_SPEAK_FIRST_REMINDER.text);
+    expect(
+      await newest(lookedUp(), (projection) => {
+        projection.outside = true;
+      }),
+    ).not.toContain(CHAT_SPEAK_FIRST_REMINDER.text);
+  });
+});
+
+describe("[ADR-0410-D3] the main chat is summarized behind the talk instead of in the middle of it", () => {
+  const MODEL = "opencode-go/deepseek-v4.1-flash";
+  const receiptOf = (tokens: number): Receipt => ({ read: 0, write5m: 0, write1h: tokens });
+  const rounds = (lastPromptTokens: number) =>
+    [0, 1, 2].flatMap((index) => {
+      const at = Date.parse("2026-12-16T00:00:00.000Z") + index * 60_000;
+      const input = index === 2 ? lastPromptTokens : 10;
+      return [
+        {
+          role: "user",
+          content: [{ type: "text", text: `旧问题${index} ${"alpha bravo ".repeat(6_000)}` }],
+          timestamp: at,
+        },
+        {
+          role: "assistant",
+          api: "openai-completions",
+          provider: "magpie",
+          model: MODEL,
+          content: [{ type: "text", text: `旧回答${index}` }],
+          usage: {
+            input,
+            output: 1,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: input + 1,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          stopReason: "stop",
+          timestamp: at + 1_000,
+        },
+      ];
+    });
+  const purposes = (f: Awaited<ReturnType<typeof setup>>) => f.usages.map(({ purpose }) => purpose);
+
+  async function nearTheLine(tokens: number) {
+    const f = await setup(MODEL, MAIN_THREAD, [receiptOf(tokens)], "off", rounds(10));
+    const snapshot = f.remembered[0];
+    if (snapshot === undefined) throw new Error("nothing remembered");
+    return {
+      ...f,
+      snapshot,
+      ahead: {
+        ...f.replay(snapshot),
+        ahead: true,
+        history: f.projection.saved ?? [],
+        promptTokens: snapshot.promptTokens,
+      },
+    };
+  }
+
+  it("keeps what was said while the summary was written, word for word, after it", async () => {
+    const f = await nearTheLine(150_000);
+    expect(f.snapshot.compactAhead).toBe(true);
+    const result = await f.adapter.compactWhileIdle(f.ahead);
+    if (result.outcome !== "compacted") throw new Error(JSON.stringify(result));
+    await f.turn("写摘要时说的第一条");
+    await f.turn("写摘要时说的第二条");
+    const messages = result.messagesLater(f.projection.saved ?? []) ?? [];
+    expect(messages[0]).toMatchObject({
+      role: "compactionSummary",
+      summary: `${SUMMARY}\n\n${COMPACTION_SUMMARY_CLOSING.text}`,
+    });
+    const kept = JSON.stringify(messages);
+    expect(kept).not.toContain("旧问题0");
+    expect(kept).toContain("写摘要时说的第一条");
+    expect(kept).toContain("写摘要时说的第二条");
+    expect(messages.slice(-4)).toEqual((f.projection.saved ?? []).slice(-4));
+
+    f.projection.saved = JSON.parse(JSON.stringify(messages));
+    await f.turn("换上以后的一句");
+    const asked = JSON.stringify(f.seen.at(-1)?.body["messages"]);
+    expect(asked).toContain("写摘要时说的第二条");
+    expect(asked).not.toContain("旧问题0");
+    expect(purposes(f)).toEqual(["chat", "compaction", "chat", "chat", "chat"]);
+  });
+
+  it("REVERSE: gives nothing to swap in when the history is no longer the one it summarized", async () => {
+    const f = await nearTheLine(150_000);
+    const result = await f.adapter.compactWhileIdle(f.ahead);
+    if (result.outcome !== "compacted") throw new Error(JSON.stringify(result));
+    expect(result.messagesLater((f.projection.saved ?? []).slice(2))).toBeUndefined();
+    expect(result.messagesLater([...(f.projection.saved ?? []), ...result.messages])).toBe(
+      undefined,
+    );
+  });
+
+  it("REVERSE: does not ask for a summary before four fifths of the line", async () => {
+    const f = await nearTheLine(140_000);
+    expect(f.snapshot.compactAhead).toBe(false);
+    expect(await f.adapter.compactWhileIdle(f.ahead)).toEqual({ outcome: "not_needed" });
+    expect(purposes(f)).toEqual(["chat"]);
+  });
+
+  it.each([
+    ["the main chat goes on past the line", MAIN_THREAD, 320_000, 1_000_000, ["chat"]],
+    [
+      "the main chat stops once the window is full",
+      MAIN_THREAD,
+      190_000,
+      200_000,
+      ["compaction", "chat"],
+    ],
+    [
+      "another conversation still stops at the line",
+      "thread-other",
+      320_000,
+      1_000_000,
+      ["compaction", "chat"],
+    ],
+  ])("%s", async (_name, thread, tokens, contextWindow, expected) => {
+    const f = await setup(MODEL, thread, [receiptOf(5_000)], "off", rounds(tokens), {
+      contextWindow,
+    });
+    expect(purposes(f)).toEqual(expected);
   });
 });
 

@@ -80,7 +80,7 @@ public final class VaultSession: Sendable {
         guard let manifest = snapshot.manifest else {
             guard snapshot.items.isEmpty else { throw VaultSessionError.manifestInvalid }
             guard floor.highest() == 0 else { throw VaultSessionError.manifestRolledBack }
-            return (VaultVerifiedState(manifestVersion: 0, items: [], pending: []), try keyring(.current))
+            return (VaultVerifiedState(manifestVersion: 0, items: [], pending: Self.answerable(snapshot)), try keyring(.current))
         }
         var keyring = try keyring(.current)
         if keyring.map({ !$0.manifestValid(manifest, items: sealed) }) ?? true,
@@ -95,11 +95,15 @@ public final class VaultSession: Sendable {
         guard keyring.manifestValid(manifest, items: sealed) else { throw VaultSessionError.manifestInvalid }
         guard manifest.version >= floor.highest() else { throw VaultSessionError.manifestRolledBack }
         floor.record(manifest.version)
+        return (VaultVerifiedState(manifestVersion: manifest.version, items: snapshot.items.sorted { ($0.name, $0.id) < ($1.name, $1.id) }, pending: Self.answerable(snapshot)), keyring)
+    }
+
+    private static func answerable(_ snapshot: VaultSnapshot) -> [VaultPendingRequest] {
         let known = Dictionary(snapshot.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let pending = snapshot.pending.filter { request in
-            request.itemIds.count == request.itemVersions.count && zip(request.itemIds, request.itemVersions).allSatisfy { known[$0.0]?.version == $0.1 }
+        return snapshot.pending.filter { request in
+            if request.newLogin != nil, request.itemVersions == [1], let id = request.itemIds.first, request.itemIds.count == 1, known[id] == nil { return true }
+            return request.itemIds.count == request.itemVersions.count && zip(request.itemIds, request.itemVersions).allSatisfy { known[$0.0]?.version == $0.1 }
         }
-        return (VaultVerifiedState(manifestVersion: manifest.version, items: snapshot.items.sorted { ($0.name, $0.id) < ($1.name, $1.id) }, pending: pending), keyring)
     }
 
     public func load() async throws -> VaultVerifiedState {
@@ -115,9 +119,13 @@ public final class VaultSession: Sendable {
         return try keyring.open(item.sealed).values["username"]
     }
 
-    private func submit(_ state: VaultVerifiedState, keyring: VaultKeyring, items: [VaultSealedItem], upserts: [VaultSealedItem], deletes: [String], rotation: Bool) async throws {
+    private func signed(_ state: VaultVerifiedState, keyring: VaultKeyring, items: [VaultSealedItem], upserts: [VaultSealedItem], deletes: [String], rotation: Bool) -> VaultChange {
         let manifest = keyring.manifestSignature(version: state.manifestVersion + 1, items: items)
-        let change = VaultChange(expectedManifestVersion: state.manifestVersion, manifest: manifest, upserts: upserts, deletes: deletes, rotation: rotation)
+        return VaultChange(expectedManifestVersion: state.manifestVersion, manifest: manifest, upserts: upserts, deletes: deletes, rotation: rotation)
+    }
+
+    private func submit(_ state: VaultVerifiedState, keyring: VaultKeyring, items: [VaultSealedItem], upserts: [VaultSealedItem], deletes: [String], rotation: Bool) async throws {
+        let change = signed(state, keyring: keyring, items: items, upserts: upserts, deletes: deletes, rotation: rotation)
         switch try await transport.change(change) {
         case .applied(let applied):
             floor.record(applied.version)
@@ -126,17 +134,17 @@ public final class VaultSession: Sendable {
         }
     }
 
+    private func usable(_ existing: VaultKeyring?, for state: VaultVerifiedState) throws -> VaultKeyring {
+        if let existing { return existing }
+        guard state.manifestVersion == 0 else { throw VaultSessionError.keyMissing }
+        let fresh = VaultKeyring.newMasterKey()
+        try keys.write(.current, fresh)
+        return try VaultKeyring(masterKey: fresh)
+    }
+
     public func add(_ values: VaultItemValues) async throws {
         let (state, existing) = try verified(try await transport.snapshot())
-        let keyring: VaultKeyring
-        if let existing {
-            keyring = existing
-        } else {
-            guard state.manifestVersion == 0 else { throw VaultSessionError.keyMissing }
-            let fresh = VaultKeyring.newMasterKey()
-            try keys.write(.current, fresh)
-            keyring = try VaultKeyring(masterKey: fresh)
-        }
+        let keyring = try usable(existing, for: state)
         let item: VaultSealedItem
         do { item = try keyring.seal(id: VaultContract.newItemId(), item: values, version: 1) } catch { throw VaultSessionError.invalidValue }
         try await submit(state, keyring: keyring, items: state.items.map(\.sealed) + [item], upserts: [item], deletes: [], rotation: false)
@@ -191,12 +199,23 @@ public final class VaultSession: Sendable {
     }
 
     public func approve(requestId: String, reason: String) async throws {
-        let (state, keyring) = try verified(try await transport.snapshot())
-        guard let keyring else { throw VaultSessionError.keyMissing }
-        guard let request = state.pending.first(where: { $0.id == requestId }) else { throw VaultSessionError.requestGone }
+        let (state, existing) = try verified(try await transport.snapshot())
+        guard let request = state.pending.first(where: { $0.id == requestId }) else {
+            if existing == nil { throw VaultSessionError.keyMissing }
+            throw VaultSessionError.requestGone
+        }
+        let keyring = try usable(existing, for: state)
+        var items = state.items.map(\.sealed)
+        var change: VaultChange?
+        if let login = request.newLogin, let id = request.itemIds.first, !items.contains(where: { $0.id == id }) {
+            let item: VaultSealedItem
+            do { item = try keyring.seal(id: id, item: try login.values(for: request.origin), version: 1) } catch { throw VaultSessionError.requestMismatch }
+            items.append(item)
+            change = signed(state, keyring: keyring, items: items, upserts: [item], deletes: [], rotation: false)
+        }
         let sealed: [VaultSealedRelease]
-        do { sealed = try keyring.release(request: request, items: state.items.map(\.sealed), now: now()) } catch { throw VaultSessionError.requestMismatch }
-        if try await transport.approve(VaultApproval(request: request, deviceId: deviceId, sealed: sealed), reason: reason) == .gone {
+        do { sealed = try keyring.release(request: request, items: items, now: now()) } catch { throw VaultSessionError.requestMismatch }
+        if try await transport.approve(VaultApproval(request: request, deviceId: deviceId, sealed: sealed, change: change), reason: reason) == .gone {
             throw VaultSessionError.requestGone
         }
     }

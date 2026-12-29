@@ -27,9 +27,10 @@ async function activeRuns({ repo, api }) {
 
 const stillWants = (workflow, jobs) => {
   const macs = jobs.filter(needsMac);
-  return workflow === TESTFLIGHT_WORKFLOW
-    ? !macs.some(({ status }) => ["in_progress", "completed"].includes(status))
-    : macs.some(({ status }) => status === "queued");
+  if (workflow === TESTFLIGHT_WORKFLOW)
+    return !macs.some(({ status }) => ["in_progress", "completed"].includes(status));
+  const stillDeciding = macs.length === 0 && !jobs.every(({ status }) => status === "completed");
+  return stillDeciding || macs.some(({ status }) => status === "queued");
 };
 
 export async function macQueue({ repo, onlyPackages, api = ghApi }) {
@@ -43,8 +44,8 @@ export async function macQueue({ repo, onlyPackages, api = ghApi }) {
       waiting.push(run.id);
   return {
     waiting,
-    suiteRunsNotStarted: runs.filter(
-      (run) => workflowOf(run) === SUITE_WORKFLOW && run.status === "queued",
-    ).length,
+    queuedSuiteRuns: runs
+      .filter((run) => workflowOf(run) === SUITE_WORKFLOW && run.status === "queued")
+      .map(({ id }) => String(id)),
   };
 }

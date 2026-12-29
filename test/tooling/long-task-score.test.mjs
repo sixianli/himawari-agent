@@ -4,9 +4,12 @@ import { describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import {
   datasetProblems,
+  firstShownAt,
+  heldByBudgetSeconds,
   longTaskResultQuestion,
   questionSha256,
   scoreLongTask,
+  scoreReply,
 } from "../../scripts/evals/long-task-score.mjs";
 import { resultProblems } from "../../scripts/evals/suites.mjs";
 
@@ -484,6 +487,58 @@ describe("长任务多轮题判分", () => {
       "库存/2026-11-30.csv 缺 B,SKU-104,38 或 B, SKU-104, 38",
       "仓库/11月流水.csv 不该写 2026-11-18,出库,B,SKU-104,12",
     ]);
+  });
+
+  it("插话多久答上：从问出去以后，第一次在回答里露出答案算起，拆成几段送来的也认", () => {
+    const exchanges = [
+      { shown: [{ at: 900, text: "是 54,600 日元" }] },
+      {
+        shown: [
+          { at: 1_500, text: "350 美元是 54," },
+          { at: 1_700, text: "600 日元。" },
+          { at: 9_000, text: "回信都写完了。" },
+        ],
+      },
+      { shown: [{ at: 4_000, text: "前面说过，54,600 日元" }] },
+      {},
+    ];
+    expect(firstShownAt(exchanges, 1_000, ["54,600", "54600"])).toBe(1_700);
+    expect(firstShownAt(exchanges, 2_000, ["54,600"])).toBe(4_000);
+    expect(firstShownAt(exchanges, 1_000, ["61,000"])).toBeNull();
+  });
+
+  it("只量插话时，8 秒内答上、答的那一轮没去动旧活才算过", () => {
+    const measured = { replySeconds: 8, stepsInReplyRound: 0, heldSeconds: 0, withinSeconds: 8 };
+    expect(scoreReply(measured)).toEqual({ ok: true, reasons: [] });
+  });
+
+  it("REVERSE: 插话以后的调用被花费上限压住过，数字不算数，只说要提高上限", () => {
+    const exchanges = [
+      { askedAt: 500, sentAt: 9_500 },
+      { askedAt: 1_000, sentAt: 1_000 },
+      { askedAt: 1_200, sentAt: 23_050 },
+    ];
+    expect(heldByBudgetSeconds(exchanges, 1_000)).toBe(21.9);
+    expect(heldByBudgetSeconds(exchanges.slice(0, 2), 1_000)).toBe(0);
+    const { ok, reasons } = scoreReply({
+      replySeconds: 29,
+      stepsInReplyRound: 0,
+      heldSeconds: 21.9,
+      withinSeconds: 8,
+    });
+    expect(ok).toBe(false);
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain("上限");
+  });
+
+  it("REVERSE: 插话答晚了、没答上，或者答的那一轮把旧活重做了，都不算过", () => {
+    const failed = [
+      { replySeconds: 30.6, stepsInReplyRound: 0 },
+      { replySeconds: null, stepsInReplyRound: 0 },
+      { replySeconds: 1, stepsInReplyRound: 6 },
+    ].map((measured) => scoreReply({ ...measured, heldSeconds: 0, withinSeconds: 8 }));
+    expect(failed.map(({ ok }) => ok)).toEqual([false, false, false]);
+    expect(failed.map(({ reasons }) => reasons.length)).toEqual([1, 1, 1]);
   });
 
   it("题里用到的裁判规则都要在校准文件里，校准样本每条规则都有过和不过两种", () => {

@@ -138,7 +138,6 @@ async function setup() {
     state: repository,
     authority: () => SERVICE_AUTHORITY.lease,
     source,
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     clock,
     ids,
@@ -156,13 +155,12 @@ async function setup() {
     toolActions: registry,
     clock,
   });
-  const offered = await tools.listAuthorized(RUN_ID, []);
+  const offered = await tools.listAuthorized(RUN_ID);
   const call = (toolCallId: string, args: RuntimeToolInvocation["arguments"]) =>
     ({
       runId: RUN_ID,
       toolCallId,
       capabilityRef: APP_ACTION_CAPABILITY_REF,
-      capabilityHandleRef: null,
       arguments: args,
       dataClassification: "private",
       executionDeadlineAt: DEADLINE,

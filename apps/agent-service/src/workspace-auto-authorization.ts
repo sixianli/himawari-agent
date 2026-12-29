@@ -44,8 +44,16 @@ export const OFFLINE_CODING_NETWORK: CodingNetworkFacts = Object.freeze({
   ),
 });
 
+export type WorkspaceAuthorizationUse = "own_files" | "trial_draft";
+
+const STATE_PREFIX: Readonly<Record<WorkspaceAuthorizationUse, string>> = Object.freeze({
+  own_files: "workspace-authorization",
+  trial_draft: "trial-draft-authorization",
+});
+
 export class WorkspaceAutoAuthorization {
   private readonly key: string;
+  private readonly use: WorkspaceAuthorizationUse;
   private readonly options: {
     readonly configuration: Pick<
       ProductConfiguration,
@@ -58,11 +66,13 @@ export class WorkspaceAutoAuthorization {
     readonly clock: ClockPort;
     readonly ids: IdGeneratorPort;
     readonly network: CodingNetworkFacts;
+    readonly use?: WorkspaceAuthorizationUse;
   };
 
   constructor(options: WorkspaceAutoAuthorization["options"]) {
     this.options = options;
-    this.key = `workspace-authorization:${digest([
+    this.use = options.use ?? "own_files";
+    this.key = `${STATE_PREFIX[this.use]}:${digest([
       options.configuration.ownerId,
       options.configuration.agentId,
     ])}`;
@@ -70,16 +80,16 @@ export class WorkspaceAutoAuthorization {
 
   private enabledFromConfiguration(): boolean {
     return (
+      this.use === "trial_draft" ||
       (this.options.configuration.runPolicy?.coding?.approval ?? "workspace_auto") ===
-      "workspace_auto"
+        "workspace_auto"
     );
   }
 
   private models(): readonly string[] {
     return (this.options.configuration.modelDescriptors ?? [])
       .filter((model) => model.role !== "embedding")
-      .map(configuredModelDisclosureIdentity)
-      .sort();
+      .map(configuredModelDisclosureIdentity);
   }
 
   private binding() {
@@ -91,7 +101,6 @@ export class WorkspaceAutoAuthorization {
       capabilityRef: coding?.capabilityRef ?? null,
       capabilityVersion: coding?.capabilityVersion ?? null,
       operations: [...WORKSPACE_OPERATIONS],
-      models: this.models(),
       allowedDomains: [...this.options.network.allowedDomains].sort(),
       operationNetwork: Object.fromEntries(
         Object.entries(this.options.network.operationNetwork).sort(([left], [right]) =>
@@ -122,7 +131,7 @@ export class WorkspaceAutoAuthorization {
       current.value["bindingDigest"] === bindingDigest
     )
       return;
-    const idempotencyKey = `workspace-authorization-sync:${digest([
+    const idempotencyKey = `${STATE_PREFIX[this.use]}-sync:${digest([
       enabled,
       bindingDigest,
       current?.revision ?? null,
@@ -205,7 +214,7 @@ export class WorkspaceAutoAuthorization {
       intent.disclosure !== "named_recipients" ||
       intent.estimatedCostMicros !== 0 ||
       intent.recipients.length !== 1 ||
-      !binding.models.includes(intent.recipients[0] as string) ||
+      !this.models().includes(intent.recipients[0] as string) ||
       !intent.targets.some(
         (target) => target.type === "directory-grant" && target.ref === route.grantId,
       )

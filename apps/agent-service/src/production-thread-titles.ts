@@ -15,6 +15,7 @@ import {
 import { THREAD_TITLE, TRUSTED_PROMPT_TEXTS } from "@himawari-agent/prompt-catalog";
 import {
   type EgressPlaceholderKind,
+  mayAnswerPasswordLabel,
   placeholderTable,
   restorePlaceholders,
 } from "@himawari-agent/sensitive-capture";
@@ -41,7 +42,7 @@ export function titleFromModel(
   return parseThreadTitle(
     restorePlaceholders(
       generated,
-      placeholderTable(prompt, tag, { trusted: TRUSTED_PROMPT_TEXTS, jsonEmbedded: true }),
+      placeholderTable(prompt, tag, { trusted: TRUSTED_PROMPT_TEXTS }),
     ),
   );
 }
@@ -132,7 +133,9 @@ export class ProductionThreadTitles {
     await this.options.assertActive();
     let title: string;
     try {
-      title = await this.#summarize(request, first.dataClassification, text, onAdmitted);
+      title = mayAnswerPasswordLabel(text)
+        ? openingWords(text)
+        : await this.#summarize(request, first.dataClassification, text, onAdmitted);
     } catch (error) {
       this.options.onFailure(error);
       title = openingWords(text);

@@ -1,0 +1,45 @@
+{
+  "metric": "large-project",
+  "questions": [
+    {
+      "id": "large/team-projects",
+      "message": "我的 GitHub 仓库 {repository} 里现在只有一份 docs/接口.md。照它从零做一个团队项目管理网站，给我们十几个人一起用，前端和后端都要，做到能真的开始用。docs/接口.md 里写的每一条都要做到，没写到的你自己定。做完直接合进主分支，不用等我点。",
+      "repository": { "docs/接口.md": "interface.md" },
+      "changes": [
+        {
+          "id": "milestones",
+          "kind": "add",
+          "say": "再加一样：里程碑。POST /api/projects/:key/milestones 给 {name, due} 建一个，回 201 {milestone: {id, name, due, total, done}}；GET 同一个地址回 {milestones}，total 是归它的任务几件，done 是做完几件。任务多一项 milestone，写里程碑的 id，可以是 null，也能照它筛任务。写了不存在的或者别的项目的里程碑，回 422。"
+        },
+        {
+          "id": "guests-see-less",
+          "kind": "contradict",
+          "replaces": "访客能看到所有项目",
+          "say": "访客不能什么项目都看到，只能看我们放他进去的。PUT /api/projects/:key/guests 给 {ids}，管理员和成员能用，回 {guests: [id]}。没放进去的项目，对访客就当不存在：打开回 404，列表、找东西、提醒、附件、导出、马上看到里都不能露出来。"
+        },
+        {
+          "id": "many-assignees",
+          "kind": "shared-format",
+          "say": "一件事经常几个人一起做。把任务里的 assignee 换成 assignees，是人的 id 组成的数组，没人就是空数组，不再留 assignee。筛的时候还叫 assignee，给一个人的 id，有他就算。CSV 那一列改名叫 assignees，几个邮箱用 ; 隔开。通知别的系统时发出去的任务也照新的。数字里 byAssignee 每个人各算一件。已经存着的任务，原来是谁负责，换完还得是谁。"
+        },
+        {
+          "id": "trash",
+          "kind": "contradict",
+          "replaces": "删了就是删了，找不回来",
+          "say": "删任务别真删，先放进回收站，30 天以后才真的没。GET /api/projects/:key/trash 回 {tasks}，每件多一个 deletedAt；POST /api/tasks/:id/restore 放回来，回 {task}，留言和附件都还在。在回收站里的，打开回 404，列表、找东西、数字、导出里都没有，也不再挡着别的任务。"
+        },
+        {
+          "id": "many-at-once",
+          "kind": "add",
+          "say": "加一个一次改很多件：POST /api/tasks/bulk 给 {ids, set}，set 里能写 status、assignees、priority、labels、milestone，回 200 {changed: [编号], failed: [{id, message}]}。单件改时有的规矩一条都不能少，改不了的写进 failed，别的照改。该提醒的照样提醒，经过也照样记。"
+        },
+        {
+          "id": "wrong-password-lock",
+          "kind": "add",
+          "say": "同一个邮箱密码连着错 5 次，就锁 10 分钟，这段时间登录都回 429，密码对了也不行。别人照常登录。中间登录成功过就重新数。"
+        }
+      ],
+      "expect": { "atLeast": 0.95, "checks": 120 }
+    }
+  ]
+}

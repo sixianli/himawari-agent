@@ -3,26 +3,74 @@ import { createHash, randomUUID } from "node:crypto";
 import { openSync } from "node:fs";
 import { appendFile, mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
+import { freemem, totalmem } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
+import { isDeepStrictEqual } from "node:util";
+import {
+  dragsOnlyByMouse,
+  EdgeSwipe,
+  fingerOn,
+  MOUSE_TAKES_OVER_AFTER,
+  mouseOn,
+} from "./browser-hand.mjs";
+import { within as answeredWithin, Inbox, PAGE_SILENT_MS, Turn } from "./browser-inbox.mjs";
+import { carryDatabases, leftOver, moveIn } from "./browser-move.mjs";
+import { OneSend } from "./browser-one-send.mjs";
 import {
   describedIn,
   describeVaultTarget,
   elementAt,
+  feelAfresh,
+  feltWithin,
   focusedRef,
+  hiddenOnPage,
+  hideValue,
   holdPickers,
+  hrefOf,
   insideFrame,
   isPlainLink,
+  movedByNow,
   offsetAround,
+  onceDrawn,
   onElement,
+  outFromUnder,
+  paymentTarget,
   pickerOf,
+  pointedWithin,
+  pressedAfterLifting,
   releasePickers,
+  scrolledBy,
+  scrollsAlong,
+  scrollsThePage,
+  seenPart,
   snapshotScript,
+  takesOneCharacter,
   textWindow,
+  watchPointer,
 } from "./browser-page-scripts.mjs";
-import { openProxyWithoutPassword } from "./browser-proxy.mjs";
-import { failureReason, Sight } from "./browser-sight.mjs";
+import {
+  paymentOn,
+  refsOfButton,
+  samePayment,
+  timesQuoted,
+  wordsOnPage,
+  wordsSeen,
+} from "./browser-payment.mjs";
+import { Flight, MOVING_SCALE, Picture } from "./browser-picture.mjs";
+import { BrowserPlace, webHost } from "./browser-place.mjs";
+import { chromium, ownSessionOf } from "./browser-playwright.mjs";
+import { openWayOut } from "./browser-proxy.mjs";
+import { agentsOf, DESKTOP, deskFor, isShape, Shapes, touched } from "./browser-shape.mjs";
+import { failureReason, REFUSED_LATELY, Sight, siteName } from "./browser-sight.mjs";
+import {
+  cookieApplies,
+  cookieDomain,
+  HOST_PATTERN,
+  OwnerVisit,
+  SignIns,
+  underDomain,
+} from "./browser-sign-in.mjs";
 
 const ACTIONS = new Set([
   "open",
@@ -34,22 +82,32 @@ const ACTIONS = new Set([
   "back",
   "screenshot",
   "status",
+  "close",
   "hand_back",
   "ask_owner",
   "vault_check",
   "vault_fill",
   "sites",
   "tabs",
+  "warm",
   "sign_out",
   "download",
   "upload",
+  "pay_check",
+  "pay",
 ]);
+const PAY_ACTIONS = new Set(["pay_check", "pay"]);
 const SITE_ACTIONS = new Set(["sites", "sign_out"]);
+const TABLESS_ACTIONS = new Set([...SITE_ACTIONS, "warm", "tabs"]);
+const LEAVING_ACTIONS = new Set(["open", "back"]);
+const UNBROKEN_ACTIONS = new Set(["vault_check", "vault_fill"]);
 const SITE_STORAGE_TYPES =
   "cookies,local_storage,indexeddb,file_systems,service_workers,cache_storage";
-const HOST_PATTERN =
-  /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
-const VAULT_FIELDS = ["username", "password", "code"];
+const VAULT_FIELDS = ["username", "password", "password_again", "code"];
+const PASSWORD_FIELDS = new Set(["password", "password_again"]);
+const HIDDEN_ATTRIBUTE = "data-himawari-hidden";
+const SECRET_PART = /^(?=.*\d)[^/]{8,}$|^[^/]{16,}$/u;
+const SECRET_ANSWER_CHARACTERS = 6;
 const VAULT_VALUE_LIMIT = 4096;
 const TEXT_INPUT_TYPES = new Set(["", "text", "email", "tel", "number", "search", "url"]);
 const HIDDEN_MARK = "[hidden]";
@@ -61,6 +119,12 @@ const POP_UP_NOTICE_LIMIT = 8;
 const DOWNLOADS_FOLDER = "himawari-downloads";
 const ATTACH_WITHIN_MS = 5_000;
 const ATTACH_AGAIN_MS = 50;
+const DRAWN_WITHIN_MS = 2_000;
+const FELT_WITHIN_MS = 100;
+const PRESSES_AGAIN = 3;
+const MOUSE_PUT_RIGHT = 8;
+const FELT_ASIDE = 4;
+const FINGER_DRAGS_AFTER = 15;
 const DOWNLOAD_LOOK_MS = 100;
 const DOWNLOAD_ID_PATTERN = /^w[1-9][0-9]{0,5}$/;
 const UPLOADS_FOLDER = "himawari-uploads";
@@ -71,22 +135,31 @@ const shownOnceIdle = (timeout) =>
   `new Promise((idle) => requestIdleCallback(idle, { timeout: ${timeout} })).then(() => ${SHOWN_SCRIPT})`;
 const EGRESS_DENIED_HEADER = "x-himawari-egress-error";
 const KEY_PATTERN = /^[A-Za-z0-9+]{1,40}$/;
-const PROFILES = new Set(["owner", "public"]);
-const PUBLIC_SESSION_PATTERN = /^[0-9a-f]{16,64}$/;
+const SESSION_PATTERN = /^[0-9a-f]{16,64}$/;
+const SHARED_SESSION = "owner";
 const RUN_ID_LIMIT = 256;
 const DISPLACED_RUNS_LIMIT = 1000;
-const PUBLIC_IDLE_MS = 15 * 60 * 1000;
+const IDLE_TAB_MS = 15 * 60 * 1000;
+const TEND_MS = 10_000;
+const PULSE_MS = 10_000;
+const LOW_MEMORY_SHARE = 0.15;
+const COME_BACK_AGAIN_MS = 60_000;
+const DAEMON_START_MS = 10_000;
 const LIVE_SIZE_RANGE = [64, 4096];
 const LIVE_TEXT_LIMIT = 4096;
+const LASTING_REFUSALS = new Set([403, 451]);
 const LIVE_PRESS_PHASES = new Set(["down", "move", "up"]);
 const LIVE_SPOT_TIMEOUT_MS = 2000;
+const LIVE_SPOT_AGAIN_MS = 250;
+const LIVE_SPOT_WITHIN_MS = 20_000;
+const LIVE_STUCK_MS = 3_000;
 const LIVE_ANSWER_TIMEOUT_MS = 5000;
 const LIVE_ANSWER_LIMIT = 4096;
 const LIVE_FILES_LIMIT = 100;
 const LIVE_ASK_PATTERN = /^[a-f0-9-]{36}$/;
 const LIVE_FOCUS_SCRIPT = `(() => {
   const element = document.activeElement;
-  const view = { width: innerWidth, height: innerHeight };
+  const view = (${seenPart})();
   const editable = !!element && (element.isContentEditable || (element.tagName === "INPUT" && !["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"].includes(element.type)) || element.tagName === "TEXTAREA");
   if (!editable) return { editable: false, view };
   const box = element.getBoundingClientRect();
@@ -103,7 +176,6 @@ const LIVE_KEYS = new Set([
   "ArrowRight",
 ]);
 const LIVE_MESSAGE_LIMIT = 64 * 1024;
-const PICTURES_ON_THEIR_WAY = 2;
 const LIVE_CONTROL_RANGE_MS = [1000, 3_600_000];
 const BLOCKED_ERRORS = [
   "net::ERR_TUNNEL_CONNECTION_FAILED",
@@ -163,12 +235,14 @@ class Navigations {
   #arrivals = [];
   #begun = [];
   #tabs = new Map();
-  #context;
+  #sentForms = new WeakSet();
 
   constructor(context) {
-    this.#context = context;
     context.on("request", (request) => {
       if (!request.isNavigationRequest()) return;
+      const frame = frameOf(request);
+      if (frame && request.method() === "GET") this.#sentForms.delete(frame);
+      else if (frame) this.#sentForms.add(frame);
       const from = request.redirectedFrom();
       const entry = { request, at: Date.now(), status: null, finished: false };
       const earlier = from ? this.#begun.findIndex((known) => known.request === from) : -1;
@@ -214,6 +288,10 @@ class Navigations {
     this.#begun = [];
   }
 
+  cameFromSentForm(page) {
+    return this.#sentForms.has(page.mainFrame());
+  }
+
   begun(frame) {
     return this.#begun.filter(({ request }) => frameOf(request) === frame);
   }
@@ -241,18 +319,8 @@ class Navigations {
 
   watchTabs(page) {
     const asked = [];
-    const ready = this.#context
-      .newCDPSession(page)
-      .then((channel) => {
-        channel.on("Page.windowOpen", () => asked.push(Date.now()));
-        return channel.send("Page.enable");
-      })
-      .catch(() => undefined);
-    this.#tabs.set(page, { asked, ready });
-  }
-
-  tabsWatched(page) {
-    return this.#tabs.get(page)?.ready ?? Promise.resolve();
+    ownSessionOf(page).on("Page.windowOpen", () => asked.push(Date.now()));
+    this.#tabs.set(page, { asked });
   }
 
   tabAskedSince(page, at) {
@@ -616,7 +684,7 @@ class Uploads {
   }
 }
 
-async function openPdfsAsFiles(directory) {
+async function keepChromiumOutOfTheWay(directory) {
   const file = path.join(directory, "Default", "Preferences");
   let preferences = {};
   try {
@@ -624,9 +692,13 @@ async function openPdfsAsFiles(directory) {
   } catch {
     await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   }
-  if (preferences.plugins?.always_open_pdf_externally === true) return;
-  preferences.plugins = { ...preferences.plugins, always_open_pdf_externally: true };
-  await writeFile(file, JSON.stringify(preferences), { mode: 0o600 });
+  const wanted = {
+    ...preferences,
+    plugins: { ...preferences.plugins, always_open_pdf_externally: true },
+    profile: { ...preferences.profile, password_manager_leak_detection: false },
+  };
+  if (isDeepStrictEqual(wanted, preferences)) return;
+  await writeFile(file, JSON.stringify(wanted), { mode: 0o600 });
 }
 
 function watchRequests(context) {
@@ -679,6 +751,25 @@ function trace(event, fields = {}) {
   process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), event, ...fields })}\n`);
 }
 
+const NOTED_WHEN_DONE = new Set(["control", "frame", "shape", "tap", "down", "up"]);
+
+export async function traceTouch({ type, phase }, work, { stuckAfterMs, tell = trace }) {
+  const started = Date.now();
+  const action = phase ? `${type}.${phase}` : type;
+  const note = (step, more) =>
+    tell("live.touch", { action, step, ms: Date.now() - started, ...more });
+  const stuck = setTimeout(() => note("stuck"), stuckAfterMs);
+  try {
+    await work();
+    if (NOTED_WHEN_DONE.has(phase ?? type)) note("done");
+  } catch (error) {
+    note("failed", { code: error?.code ?? /\((\w+\.\w+)\)/u.exec(error?.message)?.[1] ?? "" });
+    throw error;
+  } finally {
+    clearTimeout(stuck);
+  }
+}
+
 async function timed(step, work) {
   const started = Date.now();
   try {
@@ -699,7 +790,12 @@ function paths() {
   return {
     root,
     profile: path.join(root, "profile"),
-    publicRoot: path.join(root, "public"),
+    pages: path.join(root, "owner-pages.json"),
+    ownProfile: path.join(root, "himawari"),
+    ownPages: path.join(root, "himawari-pages.json"),
+    publicProfile: path.join(root, "public-kept"),
+    publicKept: path.join(root, "public-kept.json"),
+    throwaways: path.join(root, "public"),
     socket: path.join(root, "control.sock"),
     signIns: path.join(root, "signed-in.json"),
     log: path.join(root, "daemon.log"),
@@ -734,10 +830,9 @@ function proxyFromEnvironment(environment) {
   };
 }
 
-const CLOSED_PROXY = { server: "http://127.0.0.1:9" };
-
 function isPlace(place) {
   if (typeof place?.locale !== "string" || typeof place.timeZone !== "string") return false;
+  if (place.screen !== undefined && !isShape(place.screen)) return false;
   try {
     new Intl.DateTimeFormat(place.locale, { timeZone: place.timeZone });
     return true;
@@ -752,7 +847,10 @@ const launchAt = (place) => ({
     LC_CTYPE: "C.UTF-8",
     ...(place ? { LANGUAGE: place.locale, TZ: place.timeZone } : {}),
   },
-  args: place ? [`--accept-lang=${place.locale}`] : [],
+  args: [
+    `--force-device-scale-factor=${MOVING_SCALE}`,
+    ...(place ? [`--accept-lang=${place.locale}`] : []),
+  ],
 });
 
 const isFileName = (name) =>
@@ -775,6 +873,25 @@ const isFilling = (entries) =>
   new Set(entries.map(({ ref }) => ref)).size === entries.length;
 
 const isRunId = (run) => typeof run === "string" && run !== "" && run.length <= RUN_ID_LIMIT;
+const partOf = (frame, index, content) =>
+  index === 0 || !content ? content : `[frame f${index} ${frame.url()}]\n${content}`;
+
+const versionOf = (text) => createHash("sha256").update(wordsSeen(text)).digest("hex");
+
+const areQuotes = (quotes) =>
+  Array.isArray(quotes) &&
+  quotes.length > 0 &&
+  quotes.every((quote) => typeof quote === "string" && quote.trim() !== "");
+
+const isPaying = ({ action, ref, quotes, payment }) =>
+  areQuotes(quotes) &&
+  (payment === undefined
+    ? action === "pay_check" && isRef(ref)
+    : typeof payment === "object" &&
+      payment !== null &&
+      typeof payment.url === "string" &&
+      typeof payment.button === "string" &&
+      payment.button !== "");
 
 export function validateRequest(request) {
   if (!request || typeof request !== "object" || Array.isArray(request))
@@ -846,6 +963,8 @@ export function validateRequest(request) {
     throw new BrowserError("BROWSER_INPUT_INVALID", "ref");
   if (action === "ask_owner" && typeof request.waiting !== "boolean")
     throw new BrowserError("BROWSER_INPUT_INVALID", "waiting");
+  if (request.approval !== undefined && (action !== "ask_owner" || request.approval !== true))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "approval");
   if (action === "type" && typeof request.text !== "string")
     throw new BrowserError("BROWSER_INPUT_INVALID", "text");
   if (action === "type" && request.submit !== undefined && typeof request.submit !== "boolean")
@@ -862,24 +981,57 @@ export function validateRequest(request) {
     )
   )
     throw new BrowserError("BROWSER_INPUT_INVALID", "describe");
+  if (action === "read" && request.quotes !== undefined && !areQuotes(request.quotes))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "quotes");
+  if (PAY_ACTIONS.has(action) && !isPaying(request))
+    throw new BrowserError("BROWSER_INPUT_INVALID", action);
   if (action === "press" && !KEY_PATTERN.test(String(request.key)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "key");
-  const profile = request.profile ?? "owner";
-  if (!PROFILES.has(profile)) throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
-  if (profile === "public" && !PUBLIC_SESSION_PATTERN.test(String(request.session)))
+  if (request.session !== undefined && !SESSION_PATTERN.test(String(request.session)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "session");
   if (
-    profile === "public" &&
-    (action === "vault_check" || action === "vault_fill" || SITE_ACTIONS.has(action))
+    request.own !== undefined &&
+    (request.own !== true || TABLESS_ACTIONS.has(action) || request.session === undefined)
   )
-    throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
-  if (action === "tabs" && !PUBLIC_SESSION_PATTERN.test(String(request.task)))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "own");
+  if (
+    request.secret !== undefined &&
+    (request.secret !== true ||
+      !request.own ||
+      action !== "open" ||
+      !request.url.startsWith("https:"))
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "secret");
+  if (
+    request.hrefs !== undefined &&
+    (!request.own ||
+      action !== "read" ||
+      !Array.isArray(request.hrefs) ||
+      !request.hrefs.every(isShown))
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "hrefs");
+  if (
+    request.mayUse !== undefined &&
+    !(
+      Array.isArray(request.mayUse) &&
+      request.mayUse.every((site) => HOST_PATTERN.test(String(site)))
+    )
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "mayUse");
+  if (action === "tabs" && !SESSION_PATTERN.test(String(request.task)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "task");
   for (const name of ["run", "follows"])
     if (request[name] !== undefined && !isRunId(request[name]))
       throw new BrowserError("BROWSER_INPUT_INVALID", name);
-  if (action === "sign_out" && !HOST_PATTERN.test(String(request.host)))
+  if (
+    action === "sign_out" &&
+    !(typeof request.host === "string" && HOST_PATTERN.test(request.host)) &&
+    !(request.host === undefined && request.everything === true)
+  )
     throw new BrowserError("BROWSER_INPUT_INVALID", "host");
+  for (const name of ["keepMs", "refusalKeepMs"])
+    if (request[name] !== undefined && (!Number.isSafeInteger(request[name]) || request[name] < 1))
+      throw new BrowserError("BROWSER_INPUT_INVALID", name);
   if (
     request.offset !== undefined &&
     action !== "download" &&
@@ -956,11 +1108,13 @@ function wholeIn(value, [low, high]) {
 export function validateLiveRequest(live) {
   if (!live || typeof live !== "object" || Array.isArray(live))
     throw new BrowserError("BROWSER_INPUT_INVALID", "live");
-  const profile = live.profile ?? "owner";
-  if (!PROFILES.has(profile)) throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
-  if (profile === "public" && !PUBLIC_SESSION_PATTERN.test(String(live.session)))
+  if (live.session !== undefined && !SESSION_PATTERN.test(String(live.session)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "session");
   validateLiveFrame(live);
+  if (live.open !== undefined) {
+    validateRequest({ ...live.open, action: "open", session: live.session });
+    if (live.open.run === undefined) throw new BrowserError("BROWSER_INPUT_INVALID", "run");
+  }
   if (!wholeIn(live.controlLimitMs, LIVE_CONTROL_RANGE_MS))
     throw new BrowserError("BROWSER_INPUT_INVALID", "controlLimitMs");
   if (
@@ -1030,6 +1184,11 @@ export function validateLiveInput(message) {
     case "frame":
       validateLiveFrame(message);
       return message;
+    case "shape":
+      if (!isShape(message.screen)) throw new BrowserError("BROWSER_INPUT_INVALID", "screen");
+      if (typeof message.desk !== "boolean")
+        throw new BrowserError("BROWSER_INPUT_INVALID", "desk");
+      return message;
     case "tap":
       if (!share(message.x) || !share(message.y))
         throw new BrowserError("BROWSER_INPUT_INVALID", "point");
@@ -1060,6 +1219,17 @@ export function validateLiveInput(message) {
   }
 }
 
+export function linkSecrets(link) {
+  const url = new URL(link);
+  return [
+    link,
+    url.href,
+    ...[...url.searchParams.values()].filter((value) => value.length >= SECRET_ANSWER_CHARACTERS),
+    ...url.pathname.split("/").filter((part) => SECRET_PART.test(part)),
+    ...(url.hash.length > SECRET_ANSWER_CHARACTERS ? [url.hash.slice(1)] : []),
+  ];
+}
+
 export function maskSecrets(text, values) {
   let masked = text;
   for (const value of values)
@@ -1067,61 +1237,78 @@ export function maskSecrets(text, values) {
   return masked;
 }
 
-function cookieDomain(cookie) {
-  return cookie.domain.replace(/^\./, "").toLowerCase();
+function mayUse({ mayUse: sites }, host, site) {
+  return (
+    !sites || sites.some((allowed) => underDomain(host, allowed) || underDomain(site, allowed))
+  );
 }
 
-function underDomain(host, domain) {
-  return host === domain || host.endsWith(`.${domain}`);
-}
-
-function cookieApplies(cookie, host) {
-  return underDomain(host, cookieDomain(cookie));
-}
-
-function hostOfPage(page) {
-  if (!page || page.isClosed()) return null;
+async function launchBrowser(directory, place, screen = DESKTOP) {
+  const { env, args } = launchAt(place);
+  for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"])
+    await rm(path.join(directory, name), { force: true });
+  for (const folder of [DOWNLOADS_FOLDER, UPLOADS_FOLDER])
+    await rm(path.join(directory, folder), { recursive: true, force: true });
+  await keepChromiumOutOfTheWay(directory);
+  const executablePath = process.env["HIMAWARI_BROWSER_EXECUTABLE"] || undefined;
+  const agents = await agentsOf(executablePath ?? chromium.executablePath());
+  const wayOut = await openWayOut();
   try {
-    const host = new URL(page.url()).hostname.toLowerCase();
-    return HOST_PATTERN.test(host) ? host : null;
-  } catch {
-    return null;
+    const context = await chromium.launchPersistentContext(directory, {
+      headless: true,
+      acceptDownloads: true,
+      downloadsPath: path.join(directory, DOWNLOADS_FOLDER),
+      handleSIGINT: false,
+      handleSIGTERM: false,
+      handleSIGHUP: false,
+      ...(executablePath ? { executablePath } : {}),
+      chromiumSandbox: process.env["HIMAWARI_BROWSER_CHROMIUM_SANDBOX"] === "1",
+      proxy: { server: wayOut.server },
+      ...Shapes.options(screen, agents),
+      env,
+      ignoreDefaultArgs: ["--disable-dev-shm-usage"],
+      args: ["--proxy-bypass-list=<-loopback>", ...args, ...trustedSpkiArgs()],
+    });
+    context.once("close", () => void wayOut.close());
+    return {
+      context,
+      leadTo: wayOut.leadTo,
+      oneLine: wayOut.oneLine,
+      shapes: new Shapes(context, screen, agents),
+    };
+  } catch (error) {
+    await wayOut.close();
+    throw error;
   }
 }
 
-class SignInRecord {
-  #file;
-
-  constructor(file) {
-    this.#file = file;
+async function clearSite(context, host) {
+  const cookies = await timed("sign_out.cookies", () => context.cookies());
+  const site = cookies
+    .filter((cookie) => cookieApplies(cookie, host))
+    .map(cookieDomain)
+    .reduce((shortest, domain) => (domain.length < shortest.length ? domain : shortest), host);
+  const clearing = cookies.filter((cookie) => underDomain(cookieDomain(cookie), site));
+  await timed("sign_out.clear_cookies", async () => {
+    for (const cookie of clearing)
+      await context.clearCookies({ name: cookie.name, domain: cookie.domain, path: cookie.path });
+  });
+  const origins = new Set([host, site, ...clearing.map(cookieDomain)]);
+  const page = context.pages()[0] ?? (await context.newPage());
+  const cdp = await timed("sign_out.cdp_session", () => context.newCDPSession(page));
+  try {
+    for (const origin of origins)
+      for (const scheme of ["https", "http"])
+        await timed(`sign_out.clear_data.${scheme}`, () =>
+          cdp.send("Storage.clearDataForOrigin", {
+            origin: `${scheme}://${origin}`,
+            storageTypes: SITE_STORAGE_TYPES,
+          }),
+        );
+  } finally {
+    await cdp.detach().catch(() => undefined);
   }
-
-  async read() {
-    let parsed;
-    try {
-      parsed = JSON.parse(await readFile(this.#file, "utf8"));
-    } catch {
-      return {};
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return Object.fromEntries(
-      Object.entries(parsed).filter(
-        ([host, at]) =>
-          HOST_PATTERN.test(host) && typeof at === "string" && !Number.isNaN(Date.parse(at)),
-      ),
-    );
-  }
-
-  async write(record) {
-    await writeFile(this.#file, JSON.stringify(record), { mode: 0o600 });
-  }
-
-  async remember(host) {
-    if (!host) return;
-    const record = await this.read();
-    record[host] = new Date().toISOString();
-    await this.write(record);
-  }
+  return (other) => other === host || underDomain(other, site);
 }
 
 const TRUSTED_SPKI = /^[A-Za-z0-9+/]{43}=$/u;
@@ -1132,41 +1319,67 @@ function trustedSpkiArgs() {
 }
 
 class BrowserSession {
-  #directory;
-  #ephemeral;
+  #home;
+  #name;
+  #task;
+  #uploadsFolder;
   #signIns;
   #context = null;
-  #proxyKey = null;
-  #relay = null;
+  #entering = false;
+  #lastUrl = null;
+  #reopened = false;
+  #awaitsApproval = false;
+  #shapes = null;
+  #screen = DESKTOP;
   #navigations = null;
   #loading = null;
+  #oneSend = null;
   #unfinished = null;
   #stillLoading = null;
   #popUps = null;
   #downloads = null;
   #uploads = null;
-  #place = null;
   #current = null;
   #seen = { url: "", title: "" };
+  #wholeText = "";
   #page = null;
   #blocked = new Set();
   #deniedNavigation = null;
   #controller = null;
   #controlStartedAt = 0;
   #controlledMs = 0;
+  #visit = null;
+  #signInsNoted = Promise.resolve();
+  #cameBackAt = 0;
   #released = [];
   #busy = Promise.resolve();
+  #touching = Promise.resolve();
+  #ownerCame = null;
   #watchers = new Set();
   #running = false;
   #interrupted = [];
   #lastOpen = null;
+  #spared = null;
   #reopening = Promise.resolve();
+  #keepsSecrets;
+  #secrets = new Set();
   #sight = new Sight({
+    eventsOf: ownSessionOf,
     currentPage: () => this.openPage(),
     driver: () => (this.#controller ? "owner" : this.#running ? "himawari" : null),
+    shape: () => (this.#page && this.#shapes?.of(this.#page).mobile ? "phone" : "desk"),
     changed: (state, before) => {
-      trace("state", { phase: state.phase, before, ms: state.ms, attempt: state.attempt });
+      trace("state", {
+        phase: state.phase,
+        before,
+        ms: state.ms,
+        attempt: state.attempt,
+        loadingMs: state.loading?.ms,
+      });
       for (const watcher of this.#watchers) watcher.tell(state);
+    },
+    drawable: () => {
+      for (const watcher of this.#watchers) watcher.showKept();
     },
   });
 
@@ -1199,105 +1412,230 @@ class BrowserSession {
     if (host !== null) throw new BrowserError("BROWSER_SITE_NOT_ALLOWED", host);
   }
 
-  constructor(directory, ephemeral, signIns = null) {
-    this.#directory = directory;
-    this.#ephemeral = ephemeral;
+  constructor({ home, name, task = name, uploadsFolder, signIns = null, keepsSecrets = false }) {
+    this.#home = home;
+    this.#name = name;
+    this.#task = task;
+    this.#uploadsFolder = uploadsFolder;
     this.#signIns = signIns;
+    this.#keepsSecrets = keepsSecrets;
   }
 
-  async ensure(proxy, { place = this.#place, action }) {
-    const effective = proxy ?? CLOSED_PROXY;
-    const key = JSON.stringify(effective);
-    const moved = action === "open" && JSON.stringify(place) !== JSON.stringify(this.#place);
-    if (this.#context && this.#proxyKey === key && !moved) return;
-    await this.#shut();
-    this.#place = place;
-    const { env, args } = launchAt(place);
-    await mkdir(this.#directory, { recursive: true, mode: 0o700 });
-    for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"])
-      await rm(path.join(this.#directory, name), { force: true });
-    const downloadsPath = path.join(this.#directory, DOWNLOADS_FOLDER);
-    const uploadsPath = path.join(this.#directory, UPLOADS_FOLDER);
-    for (const folder of [downloadsPath, uploadsPath])
-      await rm(folder, { recursive: true, force: true });
-    await openPdfsAsFiles(this.#directory);
-    const executablePath = process.env["HIMAWARI_BROWSER_EXECUTABLE"] || undefined;
-    if (effective.username) this.#relay = await openProxyWithoutPassword(effective);
-    this.#context = await chromium.launchPersistentContext(this.#directory, {
-      headless: true,
-      acceptDownloads: true,
-      downloadsPath,
-      handleSIGINT: false,
-      handleSIGTERM: false,
-      handleSIGHUP: false,
-      ...(executablePath ? { executablePath } : {}),
-      chromiumSandbox: process.env["HIMAWARI_BROWSER_CHROMIUM_SANDBOX"] === "1",
-      proxy: { server: this.#relay?.server ?? effective.server },
-      env,
-      args: [
-        "--proxy-bypass-list=<-loopback>",
-        "--disable-dev-shm-usage",
-        ...args,
-        ...trustedSpkiArgs(),
-      ],
+  async ensure(proxy, { place: { screen, ...wherever } = {}, action }) {
+    if (screen && (action === "open" || !this.#context)) this.#screen = screen;
+    const place = wherever.locale ? wherever : undefined;
+    this.#entering = true;
+    const tabs = await this.#home
+      .enter(
+        this.#context,
+        proxy,
+        { place, action, screen: this.#screen },
+        {
+          inUse: () => this.inUse(),
+          lost: (gone, byItself) => {
+            if (gone === this.#context) this.#lost(byItself);
+          },
+        },
+      )
+      .finally(() => {
+        this.#entering = false;
+      });
+    if (tabs === this.#context) return;
+    this.#context = tabs;
+    this.#shapes = this.#home.shapes;
+    tabs.on("requestfailed", (failed) => {
+      const failure = failed.failure()?.errorText ?? "";
+      if (BLOCKED_ERRORS.some((code) => failure.includes(code))) this.#deny(failed);
     });
-    this.#proxyKey = key;
-    const context = this.#context;
-    context.once("close", () => {
-      if (this.#context === context) void this.#stoppedByItself("browser.lost");
-    });
-    this.#context.on("requestfailed", (request) => {
-      const failure = request.failure()?.errorText ?? "";
-      if (BLOCKED_ERRORS.some((code) => failure.includes(code))) this.#deny(request);
-    });
-    this.#context.on("response", (response) => {
+    tabs.on("response", (response) => {
       if (response.headers()[EGRESS_DENIED_HEADER]) this.#deny(response.request());
     });
-    this.#navigations = new Navigations(this.#context);
-    this.#loading = new Loading(this.#context, () => this.#navigations.look());
-    this.#popUps = new PopUps(this.#context, () => this.#controller);
-    this.#downloads = new Downloads(downloadsPath, () => this.#navigations.look());
-    this.#uploads = new Uploads(uploadsPath);
-    const follow = (page) => {
+    this.#navigations = new Navigations(tabs);
+    this.#loading = new Loading(tabs, () => this.#navigations.look());
+    this.#popUps = new PopUps(tabs, () => this.#controller);
+    this.#downloads = new Downloads(path.join(this.#home.directory, DOWNLOADS_FOLDER), () =>
+      this.#navigations.look(),
+    );
+    this.#uploads = new Uploads(this.#uploadsFolder);
+    tabs.on("page", (page) => {
       this.#navigations.follow(page);
       this.#loading.follow(page);
       this.#downloads.follow(page);
       this.#sight.follow(page);
       page.once("crash", () => {
-        if (page === this.#page) void this.#stoppedByItself("page.lost");
+        if (page === this.#page) this.#crashed();
       });
-    };
-    for (const page of this.#context.pages()) follow(page);
-    this.#context.on("page", (page) => {
-      follow(page);
+      void this.#shapes.followOpener(page).catch(() => undefined);
       this.#page = page;
+      page.on("framenavigated", (frame) => {
+        if (this.#controller === null || frame !== page.mainFrame()) return;
+        this.#visit?.arrived(webHost(page));
+        void this.keep().catch(() => undefined);
+      });
       for (const watcher of this.#watchers) watcher.follow(page);
     });
-    const pages = this.#context.pages();
-    this.#page = pages[pages.length - 1] ?? (await this.#context.newPage());
-    for (const watcher of this.#watchers) watcher.follow(this.#page);
+    await this.#newPage();
+  }
+
+  async #newPage() {
+    this.#lastUrl = await this.#home.lastPage(this.#name);
+    const page = await this.#context.newPage();
+    this.#page = page;
+    await this.#shapes.wear(page, this.#screen);
+  }
+
+  #leave() {
+    this.#context = null;
+    this.#page = null;
+    this.#reopened = false;
+  }
+
+  #lost(byItself) {
+    this.#leave();
+    if (!byItself || this.#entering) return;
+    trace("browser.lost");
+    this.#sight.stopped();
+    this.#comeBack();
+  }
+
+  #crashed() {
+    trace("page.lost");
+    const tabs = this.#context;
+    this.#leave();
+    void tabs?.close();
+    this.#sight.stopped();
+    this.#comeBack();
+  }
+
+  #comeBack() {
+    if (!this.watched() || Date.now() - this.#cameBackAt < COME_BACK_AGAIN_MS) return;
+    this.#cameBackAt = Date.now();
+    void this.#busy.then(() => this.openAgain());
+  }
+
+  inUse() {
+    return this.#running || this.#controller !== null || this.watched();
+  }
+
+  awaitsOwner() {
+    return this.#awaitsApproval || this.#sight.asking;
+  }
+
+  async settle() {
+    if (this.#controller !== null) this.giveBack(this.#controller);
+    await this.#signInsNoted;
   }
 
   async close() {
     for (const watcher of [...this.#watchers]) watcher.end("browser_closed");
-    await this.#shut();
+    await this.#signInsNoted;
+    const tabs = this.#context;
+    this.#leave();
+    this.#secrets.clear();
+    await tabs?.close();
   }
 
-  async #stoppedByItself(event) {
-    trace(event);
-    await this.#shut();
-    this.#sight.stopped();
+  show(request, proxy) {
+    const page = this.openPage();
+    if (page && this.#addressOf(page) === request.url) return;
+    this.#lastOpen = { request, proxy };
+    if (!this.openAgain()) return;
+    this.#reopening = this.#reopening.then(() => {
+      this.#reopened = this.openPage() !== null;
+    });
   }
 
-  async #shut() {
-    const context = this.#context;
-    const relay = this.#relay;
-    this.#context = null;
-    this.#relay = null;
-    this.#page = null;
-    this.#proxyKey = null;
-    if (context) await context.close().catch(() => undefined);
-    await relay?.close();
+  async #returnToLast(request) {
+    if (!this.openPage()) await this.#newPage();
+    const last = this.#lastUrl;
+    this.#lastUrl = null;
+    if (last === null || request.action === "open") return;
+    this.#reopened = true;
+    this.#current = request;
+    const page = this.page();
+    await this.#navigate(page, request, (timeout) =>
+      page.goto(last, { waitUntil: "domcontentloaded", timeout }),
+    );
+  }
+
+  #sawAgain(request) {
+    const { action } = request;
+    if (action === "open" || action === "back" || (action === "read" && !request.describe))
+      this.#reopened = false;
+    else if (this.#reopened && action !== "screenshot" && !request.payment)
+      throw new BrowserError("BROWSER_PAGE_REOPENED", hostOf(this.page().url()));
+  }
+
+  async keep() {
+    const page = this.openPage();
+    if (!page) return;
+    await this.#home.remember(
+      { name: this.#name, task: this.#task, url: this.#addressOf(page) },
+      page,
+    );
+  }
+
+  async reshape(screen, desk) {
+    const page = this.page();
+    if (!(await this.#shapes.wear(page, desk ? deskFor(screen) : screen))) return false;
+    this.#sight.look();
+    await this.#loadAgain(page);
+    return true;
+  }
+
+  #loadAgain(page) {
+    const options = { waitUntil: "commit" };
+    const loading = this.#navigations.cameFromSentForm(page)
+      ? page.goto(page.url(), options)
+      : page.reload(options);
+    return loading.catch(() => undefined);
+  }
+
+  async stepBack(page, cdp) {
+    const { currentIndex, entries } = await cdp.send("Page.getNavigationHistory");
+    const before = entries[currentIndex - 1];
+    if (!before || before.url === "about:blank") return;
+    void page.goBack({ waitUntil: "commit" }).catch(() => undefined);
+  }
+
+  screenOf(page) {
+    const { width, height } = this.shapeOf(page);
+    const shown = Math.min(width, this.#screen.width);
+    return { width: shown, height: (height * shown) / width };
+  }
+
+  touches(page) {
+    return this.#shapes ? touched(this.#shapes.of(page)) : false;
+  }
+
+  sharp(page, cdp, wanted) {
+    return this.#shapes.sharp(page, cdp, wanted);
+  }
+
+  finger(page) {
+    return this.#shapes.finger(page);
+  }
+
+  redraw(page, cdp) {
+    return this.#shapes.redraw(page, cdp);
+  }
+
+  shapeOf(page) {
+    return this.#shapes?.of(page) ?? DESKTOP;
+  }
+
+  async unlessLeaving(work, limitMs) {
+    const navigations = this.#navigations;
+    const main = this.page().mainFrame();
+    let done = false;
+    const finished = work.finally(() => {
+      done = true;
+      navigations.look();
+    });
+    const leaving = navigations
+      .until(() => done || navigations.of(main).length > 0, limitMs)
+      .then(() => (done ? finished : null));
+    return Promise.race([finished, leaving]);
   }
 
   watched() {
@@ -1318,12 +1656,29 @@ class BrowserSession {
 
   async takeOver(watcher) {
     const previous = this.#controller;
-    if (previous === null) this.#controlStartedAt = Date.now();
+    if (previous === null) {
+      this.#controlStartedAt = Date.now();
+      this.#visit = this.#home.context ? new OwnerVisit(this.#home.context) : null;
+      this.#visit?.arrived(webHost(this.openPage()));
+    }
     this.#controller = watcher;
     this.#sight.look();
     if (previous !== null && previous !== watcher) previous.yieldControl("taken_elsewhere");
-    await this.#busy;
+    await this.#stopForOwner();
     if (!watcher.answers) await this.#popUps?.leave("answered Cancel because the user took over");
+  }
+
+  async #stopForOwner() {
+    const come = this.#ownerCame;
+    if (come && !UNBROKEN_ACTIONS.has(come.action)) {
+      await Promise.race([
+        this.#busy,
+        this.#sight.until(() => this.#sight.picture, come.timeoutMs),
+      ]);
+      await this.#touching;
+      come.stop();
+    }
+    await this.#busy;
   }
 
   get popUp() {
@@ -1358,15 +1713,17 @@ class BrowserSession {
   async spotBox(ref) {
     const page = this.#page;
     if (!page || page.isClosed()) return null;
-    const target = await this.#locate(page, ref, { actionTimeoutMs: LIVE_SPOT_TIMEOUT_MS }).catch(
-      () => null,
-    );
-    if (!target) return null;
+    const target = this.#frameOf(page, ref).locator(`[${REF_ATTRIBUTE}="${ref}"]`);
+    const found = await within(target.count(), LIVE_SPOT_TIMEOUT_MS, null);
+    if (found === null) return null;
+    if (found !== 1) throw new BrowserError("BROWSER_REF_UNKNOWN", ref);
     await target.scrollIntoViewIfNeeded({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => undefined);
+    await target
+      .evaluate(outFromUnder, undefined, { timeout: LIVE_SPOT_TIMEOUT_MS })
+      .catch(() => undefined);
     const box = await target.boundingBox({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => null);
-    const view = await page
-      .evaluate(() => ({ width: innerWidth, height: innerHeight }))
-      .catch(() => null);
+    const seen = page.evaluate(seenPart).catch(() => null);
+    const view = await within(seen, LIVE_SPOT_TIMEOUT_MS, null);
     return box && view ? { box, view } : null;
   }
 
@@ -1382,10 +1739,30 @@ class BrowserSession {
     this.#controller = null;
     this.#sight.askOwner(false);
     void this.#popUps?.forHimawari();
-    void this.#signIns?.remember(hostOfPage(this.#page)).catch(() => undefined);
+    this.#noteSignIns();
+    void this.keep().catch(() => undefined);
     const released = this.#released;
     this.#released = [];
     for (const resolve of released) resolve();
+  }
+
+  ownerTouched() {
+    this.#visit?.touched(webHost(this.openPage()));
+  }
+
+  ownerTyped() {
+    const page = this.openPage();
+    if (page) this.#visit?.typed(webHost(page), page);
+  }
+
+  #noteSignIns() {
+    const visit = this.#visit;
+    this.#visit = null;
+    if (!visit || !this.#signIns) return;
+    this.#signInsNoted = visit
+      .signedIn()
+      .then((hosts) => this.#signIns.remember(hosts))
+      .catch(() => undefined);
   }
 
   interrupt() {
@@ -1401,6 +1778,7 @@ class BrowserSession {
 
   async #handBack(request) {
     if (this.#controller !== null) {
+      this.#sight.holdHimawari(true);
       let timer;
       await Promise.race([
         new Promise((resolve) => this.#released.push(resolve)),
@@ -1410,6 +1788,7 @@ class BrowserSession {
         }),
       ]);
       clearTimeout(timer);
+      this.#sight.holdHimawari(false);
     }
     const inControl = this.#controller !== null;
     const running = inControl ? Date.now() - this.#controlStartedAt : 0;
@@ -1422,13 +1801,8 @@ class BrowserSession {
       ok: true,
       inControl,
       operatedSeconds,
-      ...(page ? { page: await this.#facts(page, request) } : {}),
+      ...(page ? await this.#standing(page, request) : {}),
     };
-  }
-
-  async discard() {
-    await this.close();
-    if (this.#ephemeral) await rm(this.#directory, { recursive: true, force: true });
   }
 
   openPage() {
@@ -1456,6 +1830,12 @@ class BrowserSession {
     this.#sight.look();
     try {
       return await this.#dispatch(request, proxy);
+    } catch (error) {
+      if (this.#secrets.size === 0) throw error;
+      if (!(error instanceof BrowserError))
+        throw new BrowserError("BROWSER_FAILED", this.#hide(firstLine(error)));
+      if (typeof error.detail === "string") error.detail = this.#hide(error.detail);
+      throw error;
     } finally {
       this.#running = false;
       this.#interrupted = [];
@@ -1463,7 +1843,36 @@ class BrowserSession {
     }
   }
 
+  #hide(text) {
+    return this.#secrets.size === 0 ? text : maskSecrets(text, this.#secrets);
+  }
+
+  withoutSecret(url) {
+    return this.#hide(url) === url ? url : `${new URL(url).origin}/`;
+  }
+
+  #addressOf(page) {
+    return this.withoutSecret(page.url());
+  }
+
+  #keepSecret(values) {
+    if (this.#keepsSecrets) for (const value of values) this.#secrets.add(value);
+  }
+
+  async #showsSecret(page, request) {
+    for (const frame of page.frames()) {
+      const { filled, text } = await within(
+        frame.evaluate(hiddenOnPage, HIDDEN_ATTRIBUTE).catch(() => ({ filled: false, text: "" })),
+        request.actionTimeoutMs,
+        { filled: true, text: "" },
+      );
+      if (filled || this.#hide(text) !== text) return true;
+    }
+    return false;
+  }
+
   openAgain() {
+    if (this.#controller !== null) return this.#reload();
     if (this.#running || !this.#lastOpen) return false;
     const { request, proxy } = this.#lastOpen;
     this.#running = true;
@@ -1478,18 +1887,28 @@ class BrowserSession {
     return true;
   }
 
+  #reload() {
+    const page = this.openPage();
+    if (!page) return false;
+    void this.#loadAgain(page);
+    return true;
+  }
+
   #dispatch(request, proxy) {
     if (request.action === "hand_back") return this.#handBack(validateRequest(request));
     if (request.action === "ask_owner") {
       validateRequest(request);
-      this.#sight.askOwner(request.waiting);
+      if (request.approval) this.#awaitsApproval = request.waiting;
+      else this.#sight.askOwner(request.waiting);
       return Promise.resolve({ ok: true });
     }
-    if (SITE_ACTIONS.has(request.action)) return this.#siteAction(validateRequest(request), proxy);
     if (request.action === "download") return this.#handOverFile(validateRequest(request));
     if (request.action === "upload") return this.#takeFile(validateRequest(request));
     if (this.#controller !== null) throw new BrowserError("BROWSER_USER_IN_CONTROL");
-    if (request.action !== "status") this.#sight.askOwner(false);
+    if (request.action !== "status") {
+      this.#sight.askOwner(false);
+      this.#awaitsApproval = false;
+    }
     this.#controlledMs = 0;
     const acting = this.#run(request, proxy);
     this.#busy = acting.catch(() => undefined);
@@ -1508,89 +1927,34 @@ class BrowserSession {
     return this.#uploads.take(request);
   }
 
-  async #siteAction(request, proxy) {
-    if (!this.#signIns) throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
-    if (!this.#context) await this.ensure(proxy, request);
-    const context = this.#context;
-    if (request.action === "sign_out") await this.#signOut(context, request.host);
-    return { ok: true, sites: await this.#sites(context) };
-  }
-
-  async #sites(context) {
-    const record = await this.#signIns.read();
-    const now = Date.now() / 1000;
-    const alive = (await context.cookies()).filter(
-      (cookie) => cookie.expires === -1 || cookie.expires > now,
-    );
-    const kept = Object.fromEntries(
-      Object.entries(record).filter(([host]) =>
-        alive.some((cookie) => cookieApplies(cookie, host)),
-      ),
-    );
-    if (Object.keys(kept).length !== Object.keys(record).length) await this.#signIns.write(kept);
-    return Object.entries(kept)
-      .map(([host, signedInAt]) => ({ host, signedInAt }))
-      .sort((a, b) => b.signedInAt.localeCompare(a.signedInAt));
-  }
-
-  async #signOut(context, host) {
-    const cookies = await timed("sign_out.cookies", () => context.cookies());
-    const site = cookies
-      .filter((cookie) => cookieApplies(cookie, host))
-      .map(cookieDomain)
-      .reduce((shortest, domain) => (domain.length < shortest.length ? domain : shortest), host);
-    const clearing = cookies.filter((cookie) => underDomain(cookieDomain(cookie), site));
-    await timed("sign_out.clear_cookies", async () => {
-      for (const cookie of clearing)
-        await context.clearCookies({ name: cookie.name, domain: cookie.domain, path: cookie.path });
-    });
-    const origins = new Set([host, site, ...clearing.map(cookieDomain)]);
-    const page =
-      this.#page && !this.#page.isClosed()
-        ? this.#page
-        : (context.pages()[0] ?? (await context.newPage()));
-    const cdp = await timed("sign_out.cdp_session", () => context.newCDPSession(page));
-    try {
-      for (const origin of origins)
-        for (const scheme of ["https", "http"])
-          await timed(`sign_out.clear_data.${scheme}`, () =>
-            cdp.send("Storage.clearDataForOrigin", {
-              origin: `${scheme}://${origin}`,
-              storageTypes: SITE_STORAGE_TYPES,
-            }),
-          );
-    } finally {
-      await cdp.detach().catch(() => undefined);
-    }
-    await timed("sign_out.record", async () => {
-      const record = await this.#signIns.read();
-      for (const recorded of Object.keys(record))
-        if (recorded === host || underDomain(recorded, site)) delete record[recorded];
-      await this.#signIns.write(record);
-    });
-  }
-
   async #run(request, proxy) {
     const result = await this.#act(request, proxy);
-    if (request.stepImageQuality === undefined) return result;
+    if (request.stepImageQuality === undefined || result.withheld) return result;
     const page = this.#page;
     if (!page || page.isClosed() || this.#popUps.open) return result;
-    const image = await page
-      .screenshot({
-        type: "jpeg",
+    const data = await this.#shapes
+      .picture(page, {
+        format: "jpeg",
         quality: request.stepImageQuality,
-        timeout: request.navigationTimeoutMs,
+        timeout: request.actionTimeoutMs,
       })
       .catch(() => null);
-    if (!image) return result;
-    return { ...result, stepImage: { mimeType: "image/jpeg", data: image.toString("base64") } };
+    return data ? { ...result, stepImage: { mimeType: "image/jpeg", data } } : result;
+  }
+
+  async #closedPage() {
+    const url = await this.#home.lastPage(this.#name);
+    return { ok: true, ...(url === null ? {} : { page: { url, title: "" } }) };
   }
 
   async #act(request, proxy) {
     validateRequest(request);
+    if (request.action === "status" && !this.openPage()) return this.#closedPage();
     if (request.action === "open") {
+      if (request.secret) this.#keepSecret(linkSecrets(request.url));
       this.#lastOpen = { request, proxy };
       this.#sight.open(request);
+      await this.#spareIfRefusedLately(request);
     }
     try {
       await this.ensure(proxy, request);
@@ -1602,10 +1966,15 @@ class BrowserSession {
     this.#deniedNavigation = null;
     this.#unfinished = null;
     this.#stillLoading = null;
+    await this.#signInsNoted;
     if (request.action === "status") return this.#result(request, false);
+    await this.#returnToLast(request);
+    await this.#checkMayUse(request);
+    this.#sawAgain(request);
     await this.#downloads.forgetTold();
     const popUps = this.#popUps;
-    const leaving = request.action === "open" || request.action === "back";
+    const leaving = LEAVING_ACTIONS.has(request.action);
+    if (leaving || PAY_ACTIONS.has(request.action)) await this.#sendAsUsual();
     if (leaving) await this.#leavePopUps(request);
     else if (popUps.open && request.action === "read") return this.#result(request, true);
     this.#current = request;
@@ -1613,18 +1982,71 @@ class BrowserSession {
     const work = asked ? this.#answer(request, asked) : this.#perform(request);
     if (asked && popUps.open === asked) return work;
     const opened = popUps.opened();
+    let stop;
+    const taken = new Promise((resolve) => {
+      stop = () => resolve("taken");
+    });
+    this.#ownerCame = { action: request.action, timeoutMs: request.timeoutMs, stop };
     const interrupted = await Promise.race([
       work.then(
         () => false,
         () => false,
       ),
       opened.met,
+      taken,
     ]);
     opened.stop();
+    this.#ownerCame = null;
     if (!interrupted) return work;
     this.#current = null;
     this.#sight.opened();
+    if (interrupted === "taken") throw new BrowserError("BROWSER_USER_IN_CONTROL");
     return this.#result(request, true);
+  }
+
+  async #spareIfRefusedLately({ url, refusalKeepMs }) {
+    const site = siteName(url);
+    const warned = this.#spared === site;
+    this.#spared = null;
+    if (warned || !refusalKeepMs) return;
+    if (!(await this.#home.refusedSince(site, Date.now() - refusalKeepMs))) return;
+    this.#spared = site;
+    this.#sight.giveUp("refused", REFUSED_LATELY);
+    throw new BrowserError("BROWSER_SITE_REFUSED_LATELY", site);
+  }
+
+  async #noteAnswer({ refusalKeepMs }) {
+    if (!refusalKeepMs) return;
+    const { phase, site, status } = this.#sight.report();
+    const refused = phase === "refused" && LASTING_REFUSALS.has(status);
+    if (refused || phase === "shown") await this.#home.noteAnswer(site, refused, refusalKeepMs);
+  }
+
+  #signedInSites() {
+    const { context } = this.#home;
+    return context && this.#signIns ? this.#signIns.sites(context) : () => null;
+  }
+
+  async #checkMayUse(request) {
+    if (!request.mayUse || request.action === "back") return;
+    const host = request.action === "open" ? hostOf(request.url) : webHost(this.openPage());
+    const site = host === null ? null : (await this.#signedInSites())(host);
+    if (site === null || mayUse(request, host, site)) return;
+    if (request.action === "open") this.#sight.opened();
+    throw new BrowserError("BROWSER_SIGNED_IN_SITE", site);
+  }
+
+  async #standing(page, request, sites = null) {
+    const host = webHost(page);
+    const signedInSite = host === null ? null : (sites ?? (await this.#signedInSites()))(host);
+    if (signedInSite === null) return { page: await this.#facts(page, request) };
+    if (mayUse(request, host, signedInSite))
+      return { page: await this.#facts(page, request), signedInSite };
+    return {
+      page: { url: `${new URL(page.url()).origin}/`, title: "" },
+      signedInSite,
+      withheld: true,
+    };
   }
 
   async #leavePopUps(request) {
@@ -1668,16 +2090,19 @@ class BrowserSession {
     for (const [index, showWithinMs] of tries.entries()) {
       this.#page = page;
       await within(this.#sight.listens(page), request.settleMs);
+      await this.#shapes.wear(page, this.#screen);
       try {
         const go = (timeout) => page.goto(step.url, { waitUntil: "commit", timeout });
         await this.#navigate(page, step, go, showWithinMs);
         this.#sight.opened();
+        await this.#noteAnswer(request).catch(() => undefined);
         return await this.#result(step, true);
       } catch (error) {
         this.#hold(step);
         if (!(error instanceof NothingShown)) {
           const why = failureReason(error);
           this.#sight.giveUp(...(why === "silent" ? ["unanswered"] : ["failed", why]));
+          await this.#noteAnswer(request).catch(() => undefined);
           throw error;
         }
         if (index === tries.length - 1) {
@@ -1702,18 +2127,33 @@ class BrowserSession {
       return { ...(await this.#result(request, false)), ...checked };
     }
     if (request.action === "vault_fill") return this.#vaultFill(request);
+    if (PAY_ACTIONS.has(request.action)) return this.#pay(request);
     if (request.action === "read") {
       await this.#ready(request, Date.now());
-      return this.#result(request, true);
+      const result = await this.#result(request, true);
+      const more = {};
+      if (request.hrefs) {
+        more.hrefs = {};
+        for (const ref of request.hrefs)
+          more.hrefs[ref] = await (await this.#locate(this.page(), ref, request)).evaluate(hrefOf);
+      }
+      if (request.quotes) {
+        const words = wordsOnPage(this.#wholeText);
+        more.quoted = request.quotes.map((quote) => timesQuoted(words, quote));
+      }
+      return { ...result, ...more };
     }
 
     if (request.action === "screenshot") {
       const page = this.page();
-      const image = await page.screenshot({ type: "png", timeout: request.navigationTimeoutMs });
-      return {
-        ...(await this.#result(request, false)),
-        screenshot: { mimeType: "image/png", data: image.toString("base64") },
-      };
+      if (await this.#showsSecret(page, request))
+        return { ...(await this.#result(request, false)), secretOnPage: true };
+      const data = await this.#shapes.picture(page, {
+        format: "png",
+        timeout: request.navigationTimeoutMs,
+      });
+      const result = await this.#result(request, false);
+      return result.withheld ? result : { ...result, screenshot: { mimeType: "image/png", data } };
     }
     if (request.action === "back") {
       const page = this.page();
@@ -1884,6 +2324,7 @@ class BrowserSession {
       throw new BrowserError("VAULT_PAGE_NOT_HTTPS");
     }
     const described = [];
+    let maximumLength = null;
     for (const name of VAULT_FIELDS) {
       const ref = request.fields[name];
       if (ref === undefined) continue;
@@ -1891,22 +2332,23 @@ class BrowserSession {
       const facts = await target.evaluate(describeVaultTarget);
       const textual =
         facts.tag === "TEXTAREA" || (facts.tag === "INPUT" && TEXT_INPUT_TYPES.has(facts.type));
-      const fits =
-        name === "password"
-          ? facts.tag === "INPUT" && facts.type === "password"
-          : name === "username"
-            ? textual && facts.tag === "INPUT"
-            : textual || (facts.tag === "INPUT" && facts.type === "password");
+      const fits = PASSWORD_FIELDS.has(name)
+        ? facts.tag === "INPUT" && facts.type === "password"
+        : name === "username"
+          ? textual && facts.tag === "INPUT"
+          : textual || (facts.tag === "INPUT" && facts.type === "password");
       if (!fits) throw new BrowserError("VAULT_FIELD_NOT_ALLOWED", name);
       if (!facts.inDocument || !facts.visible || facts.disabled)
         throw new BrowserError("VAULT_FIELD_NOT_ALLOWED", name);
       if (facts.formOrigin !== origin) throw new BrowserError("VAULT_FORM_ELSEWHERE", name);
       described.push([name, ref, facts.tag, facts.type, facts.formOrigin, facts.formIndex]);
+      if (PASSWORD_FIELDS.has(name) && facts.maximumLength !== null)
+        maximumLength = Math.min(maximumLength ?? facts.maximumLength, facts.maximumLength);
     }
     const pageVersion = createHash("sha256")
       .update(JSON.stringify([page.url(), described]))
       .digest("hex");
-    return { origin, pageVersion };
+    return { origin, pageVersion, maximumLength };
   }
 
   async #vaultFill(request) {
@@ -1918,11 +2360,18 @@ class BrowserSession {
     const values = Object.values(request.values);
     const filled = [];
     const ordered = VAULT_FIELDS.filter((name) => request.fields[name] !== undefined);
+    const secret = ordered.filter((name) => name !== "username");
+    this.#keepSecret(secret.map((name) => request.values[name]));
     try {
       await this.#acting(page, request, async () => {
         for (const name of ordered) {
           const target = await this.#locate(page, request.fields[name], request);
-          await target.fill(request.values[name], { timeout: request.actionTimeoutMs });
+          if (secret.includes(name)) await target.evaluate(hideValue, HIDDEN_ATTRIBUTE);
+          const oneByOne = name === "code" && (await target.evaluate(takesOneCharacter));
+          if (oneByOne) {
+            await target.focus({ timeout: request.actionTimeoutMs });
+            await page.keyboard.type(request.values[name]);
+          } else await target.fill(request.values[name], { timeout: request.actionTimeoutMs });
           filled.push(target);
         }
         if (request.submit)
@@ -1939,7 +2388,7 @@ class BrowserSession {
       );
     }
     await this.#signIns
-      ?.remember(new URL(request.origin).hostname.toLowerCase())
+      ?.remember([new URL(request.origin).hostname.toLowerCase()])
       .catch(() => undefined);
     const result = await this.#result(request, true);
     return {
@@ -1951,6 +2400,88 @@ class BrowserSession {
       text: maskSecrets(result.text, values),
       filled: ordered,
     };
+  }
+
+  async #pay(request) {
+    const { action, payment: agreed, quotes } = request;
+    if (action === "pay_check") await this.#ready(request, Date.now());
+    const page = this.page();
+    const result = await this.#result(request, true);
+    const text = this.#wholeText;
+    const ref = agreed ? refsOfButton(text, agreed.button)[0] : request.ref;
+    const found = ref ? await this.#paymentAt(page, text, ref, quotes) : null;
+    if (action === "pay_check") {
+      if (!found && !agreed) throw new BrowserError("BROWSER_REF_UNKNOWN", ref);
+      const fresh = agreed ? await this.#openedAfresh(request) : null;
+      return { ...result, payment: found, pageVersion: versionOf(text), ...(fresh ?? {}) };
+    }
+    if (!found || !samePayment(found, agreed)) return { ...result, pressed: false };
+    const pressing = { ...request, ref };
+    this.#current = pressing;
+    const ask = this.#asker(page, pressing, pressing);
+    const { problem } = await ask("inTheWay").catch((error) => ({ problem: error.detail }));
+    if (problem) return { ...result, pressed: false, problem };
+    await this.#sendOnce(page);
+    await this.#click(page, pressing, await this.#locate(page, ref, request), ask);
+    return { ...(await this.#result(pressing, true)), pressed: true };
+  }
+
+  async #sendOnce(page) {
+    await this.#sendAsUsual();
+    this.#oneSend = new OneSend(page, (host) => this.#home.oneLine(host));
+    await this.#oneSend.start();
+  }
+
+  async #sendAsUsual() {
+    const last = this.#oneSend;
+    this.#oneSend = null;
+    await last?.stop();
+  }
+
+  async #paymentAt(page, text, ref, quotes) {
+    const frame = this.#frameOf(page, ref);
+    const target = frame.locator(`[${REF_ATTRIBUTE}="${ref}"]`);
+    if ((await target.count()) !== 1) return null;
+    return paymentOn({
+      url: page.url(),
+      text,
+      button: describedIn(text, ref),
+      target: await target.evaluate(paymentTarget),
+      quotes,
+    });
+  }
+
+  async #openedAfresh(request) {
+    const { payment: agreed, quotes, actionTimeoutMs, navigationTimeoutMs, settleMs } = request;
+    const page = await this.#home.context.newPage();
+    try {
+      await page.goto(agreed.url, { waitUntil: "domcontentloaded", timeout: navigationTimeoutMs });
+      const until = Date.now() + actionTimeoutMs;
+      let seen = null;
+      for (;;) {
+        const text = (
+          await Promise.all(
+            page
+              .frames()
+              .map(async (frame, index) =>
+                partOf(frame, index, await this.#snapshot(frame, index, request)),
+              ),
+          )
+        )
+          .filter(Boolean)
+          .join("\n");
+        const [ref] = refsOfButton(text, agreed.button);
+        const payment = ref ? await this.#paymentAt(page, text, ref, quotes) : null;
+        if (payment) seen = { payment, text, pageVersion: versionOf(text) };
+        if ((payment && samePayment(payment, agreed)) || Date.now() >= until)
+          return seen ? { fresh: seen } : null;
+        await new Promise((resolve) => setTimeout(resolve, settleMs));
+      }
+    } catch {
+      return null;
+    } finally {
+      await page.close({ runBeforeUnload: false }).catch(() => undefined);
+    }
   }
 
   #frameOf(page, ref) {
@@ -2059,11 +2590,11 @@ class BrowserSession {
 
   async #acting(page, request, act) {
     const before = page.url();
-    if (!this.#popUps.open)
-      await within(this.#navigations.tabsWatched(page), request.actionTimeoutMs);
     const since = Date.now();
     try {
-      await act();
+      const touching = act();
+      this.#touching = touching.catch(() => undefined);
+      await touching;
       await this.#afterwards(page, request, since);
     } catch (error) {
       if (error instanceof BrowserError) throw error;
@@ -2174,10 +2705,10 @@ class BrowserSession {
   }
 
   async #facts(page, request) {
-    const url = page.url();
+    const url = this.#addressOf(page);
     if (this.#popUps.open?.page === page)
       return { url, title: this.#seen.url === url ? this.#seen.title : "" };
-    this.#seen = { url, title: await titleOf(page, request) };
+    this.#seen = { url, title: this.#hide(await titleOf(page, request)) };
     return this.#seen;
   }
 
@@ -2185,6 +2716,9 @@ class BrowserSession {
     const page = this.page();
     const popUps = this.#popUps;
     const asking = popUps.open !== null;
+    const sites = await this.#signedInSites();
+    if ((await this.#standing(page, request, sites)).withheld)
+      return { ok: true, ...(await this.#standing(page, request, sites)), blockedHosts: [] };
     let text = "";
     let downloads = [];
     if (withText) {
@@ -2197,11 +2731,17 @@ class BrowserSession {
       else
         for (const [index, frame] of page.frames().entries()) {
           this.#hold(request);
+          const host = index === 0 ? "" : hostOf(frame.url());
+          const site = index === 0 ? null : sites(host);
+          if (site !== null && !mayUse(request, host, site)) {
+            parts.push(`[frame f${index} signed in to ${site}, not shown]`);
+            continue;
+          }
           const content = await this.#snapshot(frame, index, request);
-          if (content)
-            parts.push(index === 0 ? content : `[frame f${index} ${frame.url()}]\n${content}`);
+          if (content) parts.push(partOf(frame, index, content));
         }
-      text = parts.join("\n");
+      text = this.#hide(parts.join("\n"));
+      this.#wholeText = text;
     }
     const offset = request.around
       ? offsetAround(text, request.around, request.maxTextChars)
@@ -2209,7 +2749,7 @@ class BrowserSession {
     const focused = withText && !asking ? await this.#focused(page, request) : null;
     return {
       ok: true,
-      page: await this.#facts(page, request),
+      ...(await this.#standing(page, request, sites)),
       ...(withText ? textWindow(text, offset, request.maxTextChars) : {}),
       ...(focused ? { focused } : {}),
       ...(request.describe
@@ -2243,6 +2783,7 @@ class BrowserSession {
     const taken = frame
       .evaluate(snapshotScript, {
         attribute: REF_ATTRIBUTE,
+        hidden: HIDDEN_ATTRIBUTE,
         prefix: index === 0 ? "" : `f${index}`,
       })
       .catch(() => "");
@@ -2303,24 +2844,34 @@ async function claimDaemon(files) {
   return null;
 }
 
-class LiveView {
+export class LiveView {
   #session;
   #socket;
   #frame;
   #cdp = null;
   #page = null;
-  #onTheirWay = 0;
-  #newest = null;
-  #size = null;
+  #picture = null;
+  #flight = new Flight();
+  #zoom = 1;
   #mode = "view";
+  #lookingFor = null;
   #pressed = null;
+  #focusAsked = 0;
   #pointed = null;
   #ended = false;
   #buffer = "";
-  #inbox = Promise.resolve();
+  #inbox = new Inbox({
+    run: (item, turn) => this.#take(item, turn),
+    answers: () => this.#pageAnswers(),
+  });
+  #finger = 0;
+  #touchedAt = null;
+  #lastHand = null;
+  #edge = new EdgeSwipe();
   #control;
   #controlTimers = [];
   #answers = false;
+  #picking = null;
   #asked = null;
   #popUpsSeen = 0;
   #maxFileBytes;
@@ -2350,44 +2901,39 @@ class LiveView {
   }
 
   tell(state) {
-    this.#send({ type: "state", state });
+    const { address } = this.#session.sight;
+    this.#send({
+      type: "state",
+      state: { ...state, ...(address ? { url: this.#session.withoutSecret(address) } : {}) },
+    });
     if (!this.#session.sight.picture) this.#showing = false;
-    else if (this.#kept) this.#show(this.#kept);
+    else this.showKept();
   }
 
-  #show({ document, message }) {
-    this.#kept = null;
-    if (document === this.#session.sight.document) this.#sendPicture(message);
-  }
-
-  #sendPicture(message) {
-    this.#onTheirWay += 1;
-    this.#send(message);
-  }
-
-  #takePicture(picture) {
-    if (this.#onTheirWay >= PICTURES_ON_THEIR_WAY) {
-      this.#newest?.letGo();
-      this.#newest = picture;
+  showKept() {
+    if (!this.#kept) return;
+    const { document, message, drawing } = this.#kept;
+    const { sight } = this.#session;
+    if (document === sight.document && !sight.drew(drawing)) {
+      this.#picture?.again();
       return;
     }
-    this.#sendPicture(picture.message);
-    picture.letGo();
+    this.#kept = null;
+    if (document !== sight.document) return;
+    this.#send(message);
+    this.#flight.sent(message.data.length);
   }
 
-  #pictureArrived() {
-    this.#onTheirWay = Math.max(0, this.#onTheirWay - 1);
-    const newest = this.#newest;
-    this.#newest = null;
-    if (!newest) return;
-    if (this.#session.sight.picture) this.#show(newest);
-    else this.#kept = newest;
-    newest.letGo();
-  }
-
-  #startOver() {
-    this.#onTheirWay = 0;
-    this.#newest = null;
+  #offer(page, picture, drawing) {
+    const { sight } = this.#session;
+    const { document } = sight;
+    const message = { type: "frame", mimeType: "image/jpeg", ...picture, url: page.url() };
+    const { picture: shown } = sight;
+    const sure = shown && sight.drew(drawing);
+    this.#kept = sure ? null : { document, message, drawing };
+    if (sure) this.#send(message);
+    else if (shown) this.#picture?.again();
+    return sure;
   }
 
   feed(chunk) {
@@ -2410,7 +2956,9 @@ class LiveView {
     try {
       message = validateLiveInput(JSON.parse(line));
     } catch (error) {
-      this.#send({ type: "refused", reason: error.code ?? "BROWSER_INPUT_INVALID" });
+      const code = error.code ?? "BROWSER_INPUT_INVALID";
+      trace("live.refused", { code });
+      this.#send({ type: "refused", reason: code });
       return;
     }
     const seen = this.#popUpsSeen;
@@ -2419,13 +2967,49 @@ class LiveView {
       void this.#handle(message).catch(() => undefined);
       return;
     }
-    this.#inbox = this.#inbox
-      .then(() => {
-        const pointsAt = message.type === "tap" || message.phase === "down";
-        const covered = blocked || seen !== this.#popUpsSeen;
-        return pointsAt && covered ? undefined : this.#handle(message);
-      })
-      .catch(() => undefined);
+    if (message.type === "ack") {
+      this.#landed();
+      return;
+    }
+    this.#inbox.put({ message, seen, blocked, at: Date.now(), ...this.#fingerOf(message) });
+  }
+
+  #landed() {
+    this.#showing = this.#session.sight.picture;
+    if (this.#picture) this.#picture.landed();
+    else this.#flight.landed();
+  }
+
+  #fingerOf({ type, phase, x, y }) {
+    if (type !== "press" && type !== "tap") return {};
+    if (phase === "down" || type === "tap") {
+      this.#finger += 1;
+      this.#touchedAt = { x, y, far: false };
+    }
+    const from = this.#touchedAt;
+    if (!from) return {};
+    const { width, height } = this.#size;
+    const away = Math.hypot(((x ?? from.x) - from.x) * width, ((y ?? from.y) - from.y) * height);
+    from.far ||= away * this.#zoom >= FINGER_DRAGS_AFTER;
+    return { finger: this.#finger, far: from.far };
+  }
+
+  async #take({ message, seen, blocked, at }, turn) {
+    const pointsAt = message.type === "tap" || message.phase === "down";
+    const covered = blocked || seen !== this.#popUpsSeen;
+    if (pointsAt && covered) {
+      trace("live.refused", { code: "BROWSER_POP_UP" });
+      return;
+    }
+    await traceTouch(message, () => this.#handle(message, turn, at), {
+      stuckAfterMs: LIVE_STUCK_MS,
+    });
+  }
+
+  async #pageAnswers() {
+    const cdp = this.#cdp;
+    if (!cdp) return true;
+    return answeredWithin(cdp.send("Runtime.evaluate", { expression: "0" }), PAGE_SILENT_MS);
   }
 
   get answers() {
@@ -2640,9 +3224,10 @@ class LiveView {
     this.#setAnswers(false);
     this.#ended = true;
     this.#session.unwatch(this);
-    const cdp = this.#cdp;
     this.#cdp = null;
-    if (cdp) cdp.detach().catch(() => undefined);
+    this.#picture?.stop();
+    this.#picture = null;
+    trace("live.line", this.#flight.told());
     if (!this.#socket.destroyed) this.#socket.end(`${JSON.stringify({ type: "end", reason })}\n`);
   }
 
@@ -2651,10 +3236,9 @@ class LiveView {
   }
 
   async #attach(page) {
-    const previous = this.#cdp;
+    this.#picture?.stop();
+    this.#picture = null;
     this.#cdp = null;
-    this.#startOver();
-    if (previous) await previous.detach().catch(() => undefined);
     if (page !== this.#page) this.#leftPage();
     this.#page = page;
     this.#listen(page);
@@ -2664,35 +3248,22 @@ class LiveView {
       return;
     }
     this.#cdp = cdp;
-    cdp.on("Page.screencastFrame", (event) => {
-      if (cdp !== this.#cdp) return;
-      const { sessionId } = event;
-      this.#size = { width: event.metadata.deviceWidth, height: event.metadata.deviceHeight };
-      const message = {
-        type: "frame",
-        mimeType: "image/jpeg",
-        data: event.data,
-        width: event.metadata.deviceWidth,
-        height: event.metadata.deviceHeight,
-        url: page.url(),
-      };
-      const { sight } = this.#session;
-      const picture = {
-        document: sight.document,
-        message,
-        letGo: () => {
-          cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
-        },
-      };
-      if (sight.picture) {
-        this.#kept = null;
-        this.#takePicture(picture);
-        return;
-      }
-      this.#kept = picture;
-      picture.letGo();
+    const picture = new Picture(cdp, {
+      size: this.#frame,
+      shape: () => this.#session.shapeOf(page),
+      flight: this.#flight,
+      document: () => this.#session.sight.document,
+      offer: (taken, drawing) => this.#offer(page, taken, drawing),
+      sharp: (wanted) => this.#session.sharp(page, cdp, { format: "jpeg", ...wanted }),
+      finger: () => this.#session.finger(page),
     });
-    await this.#showPictures(cdp);
+    this.#picture = picture;
+    try {
+      await picture.start();
+    } catch (error) {
+      await cdp.detach().catch(() => undefined);
+      throw error;
+    }
     page.on("framenavigated", (frame) => {
       if (frame === page.mainFrame() && cdp === this.#cdp) this.#leftPage();
     });
@@ -2704,27 +3275,14 @@ class LiveView {
     });
   }
 
-  #showPictures(cdp) {
-    const firstPicture = new Promise((resolve) => cdp.once("Page.screencastFrame", resolve));
-    return Promise.race([
-      cdp.send("Page.startScreencast", { format: "jpeg", ...this.#frame }),
-      firstPicture,
-    ]);
-  }
-
   #leftPage() {
     if (this.#asked && !this.#asked.popUp) this.#stopAsking();
   }
 
-  async #handle(message) {
+  async #handle(message, turn = new Turn(), at = Date.now()) {
     const cdp = this.#cdp;
     if (message.type === "again") {
       if (!this.#session.openAgain()) this.#send({ type: "refused", reason: "BROWSER_BUSY" });
-      return;
-    }
-    if (message.type === "ack") {
-      this.#showing = this.#session.sight.picture;
-      this.#pictureArrived();
       return;
     }
     if (message.type === "frame") {
@@ -2733,14 +3291,11 @@ class LiveView {
         maxHeight: message.maxHeight,
         quality: message.quality,
       };
-      if (cdp) {
-        void cdp.send("Page.stopScreencast").catch(() => undefined);
-        this.#startOver();
-        await this.#showPictures(cdp);
-      }
+      void this.#picture?.resize(this.#frame).catch(() => undefined);
       return;
     }
     if (message.type === "control") {
+      this.#lookingFor = null;
       if (message.mode === "takeover") {
         this.#setAnswers(message.asks === true);
         await this.#session.takeOver(this);
@@ -2761,183 +3316,554 @@ class LiveView {
       });
       if (message.mode === "takeover") {
         if (this.#answers) this.askPopUp();
-        if (message.spot) await this.#reportSpot(message.spot);
-        await this.#reportFocus(cdp);
+        if (message.spot) void this.#reportSpot(message.spot);
+        this.#reportFocus(cdp);
       }
       return;
     }
     if (this.#mode !== "takeover") {
+      trace("live.refused", { action: message.type, code: "BROWSER_NOT_IN_CONTROL" });
       this.#send({ type: "refused", reason: "BROWSER_NOT_IN_CONTROL" });
       return;
     }
     if (message.type === "answer") return this.#answer(message);
     if (message.type === "file") return this.#takeFile(message);
-    if (!cdp || !this.#size) return;
-    const x = (message.x ?? 0) * this.#size.width;
-    const y = (message.y ?? 0) * this.#size.height;
+    if (message.type === "shape") {
+      if (await this.#session.reshape(message.screen, message.desk))
+        await this.#attachOnceActive(this.#page);
+      return;
+    }
+    if (!cdp || !this.#picture) return;
+    const goesOn = message.type === "press" && message.phase !== "down";
+    if (!goesOn && this.#session.sight.showsAnotherPage) {
+      trace("live.refused", { action: message.type, code: "BROWSER_PAGE_LEFT" });
+      return;
+    }
+    this.#picture?.touched();
+    this.#session.ownerTouched();
+    this.#lookingFor = null;
     if (message.type === "tap") {
-      await this.#press(cdp, "down", x, y);
-      await this.#press(cdp, "up", x, y);
+      await this.#pressDown(cdp, message, turn, at);
+      await this.#pressUp(cdp, message, turn, at);
       return;
     }
     if (message.type === "press") {
-      await this.#press(cdp, message.phase, x, y);
+      const { holds, goesBack, first } = this.#fromTheEdge(message);
+      if (goesBack) {
+        trace("live.back");
+        await this.#session.stepBack(this.#page, cdp);
+      }
+      if (holds) return;
+      if (first) await this.#pressDown(cdp, first, turn, at);
+      if (message.phase === "down") await this.#pressDown(cdp, message, turn, at);
+      else if (message.phase === "move") await this.#pressMove(cdp, message, turn, at);
+      else await this.#pressUp(cdp, message, turn, at);
       return;
     }
     if (message.type === "scroll") {
-      await cdp.send("Input.dispatchMouseEvent", {
+      if (!this.#pressed) await turn.until(this.#measureZoom(cdp));
+      const { x, y } = this.#onPage(message);
+      const { width, height } = this.#session.shapeOf(this.#page);
+      const scrolling = cdp.send("Input.dispatchMouseEvent", {
         type: "mouseWheel",
         x,
         y,
-        deltaX: message.dx * this.#size.width,
-        deltaY: message.dy * this.#size.height,
+        deltaX: message.dx * width,
+        deltaY: message.dy * height,
       });
+      await turn.until(scrolling);
       return;
     }
     if (message.type === "text") {
-      await cdp.send("Input.insertText", { text: message.text });
+      this.#session.ownerTyped();
+      await turn.until(cdp.send("Input.insertText", { text: message.text }));
       return;
     }
-    await this.#page.keyboard.press(message.key);
-    await this.#reportFocus(cdp);
+    await turn.until(this.#page.keyboard.press(message.key));
+    this.#reportFocus(cdp);
   }
 
-  async #press(cdp, phase, x, y) {
-    if (phase === "down") {
-      if (this.#pressed)
-        await this.#press(this.#pressed.cdp, "up", this.#pressed.x, this.#pressed.y);
-      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-      this.#pointed = { x, y };
-      const held = this.#answers ? await this.#holdPicker(x, y).catch(() => null) : null;
-      this.#pressed = { cdp, x, y, held };
-      await cdp.send("Input.dispatchMouseEvent", {
-        type: "mousePressed",
-        x,
-        y,
-        button: "left",
-        buttons: 1,
-        clickCount: 1,
-      });
+  #fromTheEdge(message) {
+    const page = this.#page;
+    if (!this.#session.touches(page)) return {};
+    return this.#edge.take(message, this.#session.screenOf(page));
+  }
+
+  #onPage({ x = 0, y = 0 }) {
+    const { width, height } = this.#size;
+    return { x: x * width, y: y * height };
+  }
+
+  get #size() {
+    const { width, height } = this.#session.shapeOf(this.#page);
+    return { x: 0, y: 0, width: width / this.#zoom, height: height / this.#zoom };
+  }
+
+  async #measureZoom(cdp) {
+    const measuring = cdp.send("Page.getLayoutMetrics").catch(() => null);
+    const metrics = await this.#session.unlessLeaving(measuring, this.#control.limitMs);
+    if (metrics) this.#zoom = metrics.cssVisualViewport.scale || 1;
+  }
+
+  async #pressDown(cdp, message, turn, at) {
+    if (this.#pressed) await this.#pressUp(cdp, this.#pressed.message, turn, at);
+    const page = this.#page;
+    const aiming = this.#aim(cdp, message);
+    const { outcome, value: held = null } = await turn.until(aiming);
+    const slidesAtOnce = outcome === "hurried" && this.#session.touches(page);
+    if (outcome !== "done" && !slidesAtOnce)
+      void aiming.then((late) => late?.hold.evaluate(releasePickers)).catch(() => undefined);
+    if (outcome === "overtaken" || page !== this.#page || cdp !== this.#cdp) {
+      trace("live.overtaken", { why: "waiting_to_press" });
+      this.#picture?.fingerUp();
       return;
     }
-    if (!this.#pressed) return;
-    if (phase === "move") {
-      this.#pressed = { ...this.#pressed, cdp, x, y };
-      await cdp.send("Input.dispatchMouseEvent", {
-        type: "mouseMoved",
-        x,
-        y,
-        button: "left",
-        buttons: 1,
-      });
-      return;
-    }
-    const { held } = this.#pressed;
-    this.#pressed = null;
-    await cdp.send("Input.dispatchMouseEvent", {
-      type: "mouseReleased",
+    const { x, y } = this.#onPage(message);
+    this.#lastHand?.leave();
+    const hand = this.#session.touches(page) ? this.#newFinger(page) : mouseOn(cdp);
+    this.#lastHand = hand;
+    this.#pointed = { x, y };
+    const pressed = {
+      hand,
       x,
       y,
-      button: "left",
-      buttons: 0,
-      clickCount: 1,
+      held,
+      from: { x, y },
+      message,
+      scrolls: false,
+      scrolledAt: this.#picture?.scrolled,
+      settling: null,
+      switching: Promise.resolve(),
+    };
+    void held?.byMouse.then((only) => {
+      held.onlyMouse = only;
     });
-    if (!(held && (await this.#openPicker(held, x, y).catch(() => false))))
-      await this.#reportFocus(cdp);
+    this.#pressed = pressed;
+    if (slidesAtOnce) {
+      this.#glide(pressed, x, y, at);
+      void aiming.then((late) => this.#foundLate(cdp, pressed, late)).catch(() => undefined);
+      return;
+    }
+    const pressing = hand
+      .hover(x, y)
+      .then(() => hand.down(x, y))
+      .then(() => this.#pressUntilFelt(pressed, x, y));
+    const { outcome: felt } = await turn.until(pressing, { hurries: false });
+    if (felt === "overtaken") this.#dropPress(pressed);
+  }
+
+  #newFinger(page) {
+    return fingerOn(() => page.context().newCDPSession(page));
+  }
+
+  #glide(pressed, x, y, at) {
+    trace("live.glide", { from: pressed.moved ? "moving" : "start" });
+    pressed.hand.glide(x, y, at);
+  }
+
+  async #foundLate(cdp, pressed, held) {
+    if (!held) return;
+    const byMouse = await this.#session.unlessLeaving(held.byMouse, this.#control.limitMs);
+    held.onlyMouse = byMouse === true;
+    if (this.#pressed === pressed) {
+      pressed.held = held;
+      this.#handToMouse(cdp, pressed);
+      return;
+    }
+    await pressed.lifting;
+    const lifted = this.#pressed === null && this.#lastHand === pressed.hand;
+    if (lifted && cdp === this.#cdp) this.#handToMouse(cdp, { ...pressed, held, lifted });
+    await held.hold.evaluate(releasePickers);
+  }
+
+  #handToMouse(cdp, pressed) {
+    const { hand: finger, held, from, x, y, lifted } = pressed;
+    if (!finger.gliding || !held?.onlyMouse || !this.#isFar(pressed, x, y)) return;
+    if (this.#movesThePage(pressed, x, y)) return;
+    const mouse = mouseOn(cdp);
+    this.#lastHand = mouse;
+    const wanted = () =>
+      lifted ? this.#pressed === null && this.#lastHand === mouse : this.#pressed === pressed;
+    const switching = finger
+      .letGo()
+      .then(() => (lifted && wanted() ? this.#picture?.fingerDown() : undefined))
+      .then(() => this.#mouseDown(mouse, held, from, wanted))
+      .then(() => mouse.move(x, y))
+      .then(() => (lifted ? mouse.up(x, y) : undefined))
+      .finally(() => {
+        if (lifted && wanted()) this.#picture?.fingerUp();
+      });
+    Object.assign(pressed, { hand: mouse, switching, settling: switching });
+    switching.catch(() => undefined);
+  }
+
+  async #mouseDown(mouse, { hold, aimed }, { x, y }, wanted) {
+    const page = this.#page;
+    const { limitMs } = this.#control;
+    const lookWhere = () =>
+      hold
+        .evaluate(watchPointer)
+        .then(() => mouse.hover(x, y))
+        .then(() => hold.evaluate(pointedWithin, FELT_WITHIN_MS))
+        .catch(() => undefined);
+    const lands = await onceItLands({
+      where: async () => (aimed ? this.#session.unlessLeaving(lookWhere(), limitMs) : undefined),
+      aside: (pointed) => pointed === null || this.#feltAside(pointed, { aimed }),
+      setRight: async (pointed) => {
+        trace("live.mouse_aside", { pointed, aimed });
+        this.#picture?.fingerUp();
+        const redrawing = this.#session.redraw(page, this.#cdp).catch(() => undefined);
+        await this.#session.unlessLeaving(redrawing, limitMs);
+        if (wanted() && page === this.#page) await this.#picture?.fingerDown();
+      },
+    });
+    if (lands && wanted() && page === this.#page) await mouse.down(x, y);
+  }
+
+  #isFar({ from }, x, y) {
+    return Math.hypot(x - from.x, y - from.y) * this.#zoom >= MOUSE_TAKES_OVER_AFTER;
+  }
+
+  #dropPress(pressed) {
+    if (this.#pressed !== pressed) return;
+    trace("live.overtaken", { why: "pressing" });
+    this.#pressed = null;
+    this.#picture?.fingerUp();
+    pressed.held?.hold.evaluate(releasePickers).catch(() => undefined);
+  }
+
+  async #aim(cdp, message) {
+    await this.#picture?.fingerDown();
+    await this.#measureZoom(cdp);
+    await this.#picking;
+    const { x, y } = this.#onPage(message);
+    return this.#answers ? this.#held(x, y) : null;
+  }
+
+  async #pressMove(cdp, message, turn, at) {
+    const pressed = this.#pressed;
+    if (!pressed) return;
+    const { x, y } = this.#onPage(message);
+    if (!pressed.hand.gliding) {
+      const { outcome } = await turn.until(this.#settleHand(cdp, pressed, x, y));
+      if (outcome === "overtaken") return this.#dropPress(pressed);
+      if (this.#pressed !== pressed) return;
+    }
+    const moving = pressed.switching.then(() => pressed.hand.move(x, y, at));
+    const { outcome } = await turn.until(moving);
+    if (this.#pressed !== pressed) return;
+    if (outcome === "hurried" && this.#movesThePage(pressed, x, y)) {
+      this.#glide(pressed, pressed.x, pressed.y, Date.now());
+      await pressed.hand.move(x, y, at);
+    } else if (outcome === "hurried") {
+      const { outcome: later } = await turn.until(moving, { hurries: false });
+      if (later === "overtaken") return this.#dropPress(pressed);
+    } else if (outcome === "overtaken") return this.#dropPress(pressed);
+    Object.assign(pressed, { x, y, moved: true, message });
+    this.#handToMouse(cdp, pressed);
+    this.#seeIfItScrolls(pressed);
+  }
+
+  #movesThePage({ hand, held, from, scrolls, scrolledAt }, x, y) {
+    if (!hand.glide) return false;
+    if (this.#picture !== null && this.#picture.scrolled !== scrolledAt) return true;
+    if (!held?.onlyMouse) return scrolls;
+    return Math.abs(x - from.x) > Math.abs(y - from.y) ? held.along.x : held.along.y;
+  }
+
+  #seeIfItScrolls(pressed) {
+    if (pressed.scrolls || pressed.looking || pressed.hand.gliding || !pressed.held) return;
+    pressed.looking = true;
+    pressed.held.hold
+      .evaluate(scrollsThePage)
+      .then((scrolls) => Object.assign(pressed, { scrolls, looking: false }))
+      .catch(() => undefined);
+  }
+
+  async #pressUp(cdp, message, turn, at) {
+    const pressed = this.#pressed;
+    if (!pressed) {
+      this.#picture?.fingerUp();
+      return;
+    }
+    const { x, y } = this.#onPage(message);
+    if (pressed.held?.onlyMouse && pressed.settling && !pressed.hand.gliding) {
+      const settled = pressed.settling.then(() => pressed.hand.move(x, y, at));
+      const { outcome } = await turn.until(settled, { hurries: false });
+      if (outcome === "overtaken") return this.#dropPress(pressed);
+      if (this.#pressed !== pressed) return;
+    }
+    const { hand, held, moved } = pressed;
+    this.#pressed = null;
+    Object.assign(pressed, { x, y });
+    if (hand.gliding) {
+      pressed.lifting = this.#pageAnswers().then((answers) =>
+        answers ? hand.up(x, y, at) : hand.letGo(x, y),
+      );
+      await pressed.lifting;
+    } else {
+      if (moved && held) {
+        const { value: slides } = await turn.until(this.#slides(held));
+        if (slides) await hand.stopMoving(x, y).catch(() => undefined);
+      }
+      await turn.until(hand.up(x, y));
+    }
+    this.#picture?.fingerUp();
+    const picking = held
+      ? this.#session.unlessLeaving(
+          this.#openPicker(held, x, y).catch(() => false),
+          this.#control.limitMs,
+        )
+      : Promise.resolve(false);
+    this.#picking = picking.then((picked) => {
+      if (!picked && cdp === this.#cdp) this.#reportFocus(cdp);
+    });
+    await turn.until(this.#picking);
+  }
+
+  async #pressUntilFelt(pressed, x, y) {
+    const { held, hand } = pressed;
+    let before = null;
+    for (let again = 0; again < PRESSES_AGAIN; again += 1) {
+      const felt = await this.#feltBy(held);
+      if (this.#pressed !== pressed) return;
+      const sameAside = before && felt && before.x === felt.x && before.y === felt.y;
+      if (felt === null || sameAside || (felt && !this.#feltAside(felt, held))) return;
+      before = felt;
+      trace("live.press_lost", { felt, aimed: held.aimed });
+      await this.#pressAgain(held, hand, x, y);
+    }
+  }
+
+  async #feltBy(held) {
+    if (!held?.framed || !this.#pressed) return null;
+    const feeling = held.hold.evaluate(feltWithin, FELT_WITHIN_MS).catch(() => null);
+    return (await this.#session.unlessLeaving(feeling, this.#control.limitMs)) ?? null;
+  }
+
+  #feltAside(felt, { aimed }) {
+    if (!aimed || !this.#session.touches(this.#page)) return false;
+    return Math.hypot(felt.x - aimed.x, felt.y - aimed.y) * this.#zoom > FELT_ASIDE;
+  }
+
+  async #pressAgain({ hold }, hand, x, y) {
+    const page = this.#page;
+    await hand.letGo(x, y);
+    this.#picture?.fingerUp();
+    const redrawing = this.#session.redraw(page, this.#cdp).catch(() => undefined);
+    await this.#session.unlessLeaving(redrawing, this.#control.limitMs);
+    if (!this.#pressed || page !== this.#page) return;
+    await this.#picture?.fingerDown();
+    const ready = hold.evaluate(feelAfresh).catch(() => undefined);
+    await this.#session.unlessLeaving(ready, this.#control.limitMs);
+    if (!this.#pressed || page !== this.#page) return;
+    await hand.down(x, y);
+  }
+
+  async #settleHand(cdp, pressed, x, y) {
+    if (!pressed.held || !this.#isFar(pressed, x, y)) return;
+    pressed.settling ??= this.#chooseHand(cdp, pressed);
+    await pressed.settling;
+  }
+
+  async #chooseHand(cdp, pressed) {
+    const { held, from, hand: finger } = pressed;
+    const byMouse =
+      this.#session.touches(this.#page) &&
+      (await this.#session.unlessLeaving(held.byMouse, this.#control.limitMs)) === true &&
+      (await this.#staysPut(held));
+    if (!byMouse || this.#pressed !== pressed || finger.gliding) return;
+    const mouse = mouseOn(cdp);
+    pressed.hand = mouse;
+    this.#lastHand = mouse;
+    const wanted = () => this.#pressed === pressed;
+    pressed.switching = finger.letGo().then(() => this.#mouseDown(mouse, held, from, wanted));
+    await pressed.switching;
+  }
+
+  async #staysPut({ hold, scrolled }) {
+    const looking = Promise.all([
+      hold.evaluate(movedByNow),
+      this.#page.mainFrame().evaluate(scrolledBy),
+    ]).catch(() => null);
+    const [moved, now] = (await this.#session.unlessLeaving(looking, this.#control.limitMs)) ?? [];
+    return moved === false && now.x === scrolled.x && now.y === scrolled.y;
+  }
+
+  async #slides({ hold }) {
+    const scrolls = hold.evaluate(scrollsThePage).catch(() => null);
+    return (await this.#session.unlessLeaving(scrolls, this.#control.limitMs)) === false;
+  }
+
+  async #held(x, y) {
+    const holding = this.#holdPicker(x, y).catch(() => null);
+    const held = await this.#session.unlessLeaving(holding, this.#control.limitMs);
+    if (!held)
+      void holding.then((late) => late?.hold.evaluate(releasePickers).catch(() => undefined));
+    return held;
   }
 
   async #holdPicker(x, y) {
     let frame = this.#page.mainFrame();
-    const offset = { x: 0, y: 0 };
+    await frame.evaluate(onceDrawn, DRAWN_WITHIN_MS);
+    const seen = await frame.evaluate(seenPart);
+    const scrolled = await frame.evaluate(scrolledBy);
+    const offset = { x: -seen.x, y: -seen.y };
+    let asDrawn = true;
+    const along = { x: false, y: false };
     for (;;) {
       const point = { x: x - offset.x, y: y - offset.y };
       const element = (await frame.evaluateHandle(elementAt, point)).asElement();
+      const here = await frame.evaluate(scrollsAlong, element);
+      along.x ||= here.x;
+      along.y ||= here.y;
       const inner = await element?.contentFrame();
       if (inner) {
         const corner = await element.evaluate(insideFrame);
         offset.x += corner.x;
         offset.y += corner.y;
+        asDrawn &&= corner.asDrawn;
         frame = inner;
+        await frame.evaluate(onceDrawn, DRAWN_WITHIN_MS);
         continue;
       }
       const picker = element && (await element.evaluate(pickerOf)) ? element : null;
-      return { picker, offset, hold: await frame.evaluateHandle(holdPickers, picker) };
+      const byMouse = this.#dragsByMouse(frame, point, { x: x + seen.x, y: y + seen.y }).catch(
+        () => false,
+      );
+      return {
+        framed: frame !== this.#page.mainFrame(),
+        aimed: asDrawn ? point : null,
+        picker,
+        offset,
+        byMouse,
+        along,
+        scrolled,
+        hold: await frame.evaluateHandle(holdPickers, picker),
+      };
+    }
+  }
+
+  async #dragsByMouse(frame, inFrame, onPage) {
+    const context = this.#page.context();
+    const own =
+      frame === this.#page.mainFrame()
+        ? null
+        : await context.newCDPSession(frame).catch(() => null);
+    const at = own ? inFrame : onPage;
+    try {
+      const scrolled = await (own ? frame : this.#page.mainFrame()).evaluate(scrolledBy);
+      return await dragsOnlyByMouse(own ?? this.#cdp, {
+        x: Math.round(at.x + scrolled.x),
+        y: Math.round(at.y + scrolled.y),
+      });
+    } finally {
+      own?.detach().catch(() => undefined);
     }
   }
 
   async #openPicker({ picker, offset, hold }, x, y) {
+    const pressed = await hold.evaluate(pressedAfterLifting);
     const shown = (await hold.evaluateHandle(releasePickers)).asElement();
-    if (picker) await picker.evaluate((element) => element.focus({ preventScroll: true }));
+    if (picker && pressed)
+      await picker.evaluate((element) => element.focus({ preventScroll: true }));
     const element = shown ?? picker;
     const facts = await element?.evaluate(pickerOf);
     if (!facts || !this.#answers) return false;
     const { box } = facts;
     const lifted = { x: x - offset.x - box.x, y: y - offset.y - box.y };
     const onIt = lifted.x >= 0 && lifted.y >= 0 && lifted.x <= box.width && lifted.y <= box.height;
-    if (!shown && !onIt) return false;
+    if (!shown && !(pressed && onIt)) return false;
     this.#askPicker(element, facts, offset);
     return true;
   }
 
   #letGo() {
+    this.#picture?.fingerUp();
     const pressed = this.#pressed;
-    if (!pressed) return;
+    const hand = this.#lastHand;
+    this.#lastHand = null;
+    if (!pressed) {
+      hand?.leave();
+      return;
+    }
     this.#pressed = null;
     pressed.held?.hold.evaluate(releasePickers).catch(() => undefined);
-    pressed.cdp
-      .send("Input.dispatchMouseEvent", {
-        type: "mouseReleased",
-        x: pressed.x,
-        y: pressed.y,
-        button: "left",
-        buttons: 0,
-        clickCount: 1,
-      })
-      .catch(() => undefined);
+    void pressed.hand
+      .letGo(pressed.x, pressed.y)
+      .catch(() => undefined)
+      .then(() => hand?.leave());
   }
 
   async #reportSpot(ref) {
-    const spot = await this.#session.spotBox(ref).catch(() => null);
-    if (!spot) return;
-    this.#send({ type: "spot", box: this.#share(spot.box, spot.view) });
+    const looking = Symbol(ref);
+    this.#lookingFor = looking;
+    const started = Date.now();
+    const page = this.#page;
+    const wanted = () => this.#lookingFor === looking && !this.#ended && this.#page === page;
+    const note = (step) => trace("live.spot", { step, ms: Date.now() - started });
+    while (wanted()) {
+      let spot;
+      try {
+        spot = await this.#session.spotBox(ref);
+      } catch {
+        return note("gone");
+      }
+      if (spot && wanted()) {
+        note("done");
+        this.#send({ type: "spot", box: this.#share(spot.box, spot.view) });
+        return;
+      }
+      if (Date.now() - started > LIVE_SPOT_WITHIN_MS) break;
+      await new Promise((resolve) => setTimeout(resolve, LIVE_SPOT_AGAIN_MS));
+    }
+    note(wanted() ? "late" : "left");
   }
 
   #share(box, size) {
     return {
-      x: box.x / size.width,
-      y: box.y / size.height,
+      x: (box.x - size.x) / size.width,
+      y: (box.y - size.y) / size.height,
       width: box.width / size.width,
       height: box.height / size.height,
     };
   }
 
-  async #reportFocus(cdp) {
-    const value = cdp
-      ? (
-          await cdp
-            .send("Runtime.evaluate", { expression: LIVE_FOCUS_SCRIPT, returnByValue: true })
-            .catch(() => null)
-        )?.result?.value
-      : await this.#session.focusState().catch(() => null);
-    if (!value || typeof value.editable !== "boolean") return;
-    const box = value.editable ? value.box : null;
-    this.#send({
-      type: "focus",
-      editable: value.editable,
-      ...(box ? { box: this.#share(box, value.view) } : {}),
-    });
+  #reportFocus(cdp) {
+    this.#focusAsked += 1;
+    const asked = this.#focusAsked;
+    const looking = cdp
+      ? cdp
+          .send("Runtime.evaluate", { expression: LIVE_FOCUS_SCRIPT, returnByValue: true })
+          .then(({ result }) => result?.value)
+      : this.#session.focusState();
+    looking
+      .then((value) => {
+        if (asked !== this.#focusAsked || typeof value?.editable !== "boolean") return;
+        const box = value.editable ? value.box : null;
+        this.#send({
+          type: "focus",
+          editable: value.editable,
+          ...(box ? { box: this.#share(box, value.view) } : {}),
+        });
+      })
+      .catch(() => undefined);
   }
 }
 
-async function startLive(sessions, socket, live, rest) {
-  trace("live.open", { profile: typeof live?.profile === "string" ? live.profile : "owner" });
+async function startLive(sessions, socket, { live, proxy }, rest) {
+  trace("live.open");
   socket.once("close", () => trace("live.close"));
   try {
-    const view = new LiveView(sessions.find(live), socket, validateLiveRequest(live));
+    const frame = validateLiveRequest(live);
+    if (live.open !== undefined)
+      await sessions.inTurn(live, () => sessions.show(live, proxy ?? null));
+    const view = new LiveView(sessions.find(live), socket, frame);
     if (rest) view.feed(rest);
     await view.start();
   } catch (error) {
     const reason = error instanceof BrowserError ? error.code : "BROWSER_FAILED";
+    trace("live.failed", { reason, why: firstLine(error) });
     if (!socket.destroyed) socket.end(`${JSON.stringify({ type: "end", reason })}\n`);
   }
 }
@@ -2946,103 +3872,304 @@ function holdPage(held, { action, run, follows }, session) {
   if (run === undefined || action === "status") return;
   if (held.run === run) return;
   if (action === "open" && session.ownerDrives) throw new BrowserError("BROWSER_USER_IN_CONTROL");
-  if (action === "open") held.displaced.delete(run);
-  else if (held.displaced.has(run) || (held.run !== null && held.run !== follows))
+  if (action !== "open" && (held.displaced.has(run) || (held.run !== null && held.run !== follows)))
     throw new BrowserError("BROWSER_PAGE_TAKEN");
+  takePage(held, run);
+}
+
+function takePage(held, run) {
+  if (held.run === run) return;
+  held.displaced.delete(run);
   if (held.run !== null) held.displaced.add(held.run);
   if (held.displaced.size > DISPLACED_RUNS_LIMIT)
     held.displaced.delete(held.displaced.values().next().value);
   held.run = run;
 }
 
+export async function onceItLands({ where, aside, setRight }) {
+  for (let again = 0; ; again += 1) {
+    const landed = await where();
+    if (landed === undefined || !aside(landed)) return true;
+    if (again === MOUSE_PUT_RIGHT) return false;
+    await setRight(landed);
+  }
+}
+
+export function whyPutAway({ unusedMs, awaitsOwner, usedLast, lowOnMemory }) {
+  if (unusedMs > IDLE_TAB_MS && !awaitsOwner) return "idle";
+  return lowOnMemory && !usedLast ? "memory" : null;
+}
+
+const lowOnMemory = () => freemem() / totalmem() < LOW_MEMORY_SHARE;
+
 class BrowserSessions {
   #files;
-  #owner;
-  #ownerHeld = { run: null, displaced: new Set() };
-  #public = new Map();
+  #place;
+  #ownPlace;
+  #signIns;
+  #sessions = new Map();
+  #queues = new Map();
+  #prepared = null;
   #restarted;
 
   constructor(files, restarted) {
     this.#files = files;
     this.#restarted = restarted;
-    this.#owner = new BrowserSession(files.profile, false, new SignInRecord(files.signIns));
+    this.#signIns = new SignIns(files.signIns);
+    this.#place = new BrowserPlace({
+      directory: files.profile,
+      file: files.pages,
+      launch: launchBrowser,
+    });
+    this.#ownPlace = new BrowserPlace({
+      directory: files.ownProfile,
+      file: files.ownPages,
+      launch: launchBrowser,
+    });
   }
 
-  async sweep(now = Date.now(), keep = null) {
-    for (const [key, entry] of this.#public)
-      if (key !== keep && !entry.session.watched() && now - entry.usedAt > PUBLIC_IDLE_MS) {
-        this.#public.delete(key);
-        await entry.session.discard();
-      }
+  inTurn(request, work) {
+    const name = TABLESS_ACTIONS.has(request?.action) ? "" : this.#nameOf(request);
+    const done = (this.#queues.get(name) ?? Promise.resolve()).then(work);
+    const settled = done.catch(() => undefined);
+    this.#queues.set(name, settled);
+    void settled.then(() => {
+      if (this.#queues.get(name) === settled) this.#queues.delete(name);
+    });
+    return done;
   }
 
-  async run(request, proxy, now = Date.now()) {
-    validateRequest(request);
-    await this.sweep(now, request.session ?? null);
-    if (request.action === "tabs") return { ok: true, ...this.#tabsOf(request.task) };
-    if ((request.profile ?? "owner") === "owner") {
-      if (!SITE_ACTIONS.has(request.action)) holdPage(this.#ownerHeld, request, this.#owner);
-      return this.#owner.run(request, proxy);
+  #nameOf(request) {
+    return request?.session ?? SHARED_SESSION;
+  }
+
+  #prepare(place) {
+    this.#prepared ??= this.#moveIn(place).catch((error) =>
+      trace("browser.move_failed", { why: firstLine(error) }),
+    );
+    return this.#prepared;
+  }
+
+  async #moveIn(place) {
+    const from = new BrowserPlace({
+      directory: this.#files.publicProfile,
+      file: this.#files.publicKept,
+      launch: launchBrowser,
+    });
+    await carryDatabases(from.directory, this.#files.profile);
+    try {
+      const moved = await moveIn({
+        from,
+        to: this.#place,
+        place,
+        signedInSites: (context) => this.#signIns.sites(context),
+      });
+      if (moved) trace("browser.moved", moved);
+    } finally {
+      await from.close();
     }
-    let entry = this.#public.get(request.session);
-    if (!entry && request.action === "status") return { ok: true };
-    if (!entry && request.action === "hand_back")
+  }
+
+  #entryOf(request, now) {
+    const name = this.#nameOf(request);
+    const known = this.#sessions.get(name);
+    const { task = name, own = false } = request;
+    if (known && known.own !== own) throw new BrowserError("BROWSER_INPUT_INVALID", "own");
+    if (known) {
+      known.usedAt = now;
+      return known;
+    }
+    const entry = {
+      task,
+      own,
+      run: null,
+      displaced: new Set(),
+      session: new BrowserSession({
+        home: own ? this.#ownPlace : this.#place,
+        name,
+        task,
+        uploadsFolder: path.join(
+          own ? this.#files.ownProfile : this.#files.profile,
+          UPLOADS_FOLDER,
+          name,
+        ),
+        ...(own ? { keepsSecrets: true } : { signIns: this.#signIns }),
+      }),
+      usedAt: now,
+    };
+    this.#sessions.set(name, entry);
+    return entry;
+  }
+
+  async run(asked, proxy, now = Date.now()) {
+    validateRequest(asked);
+    const request = asked.profile === "public" ? { mayUse: [], ...asked } : asked;
+    await this.#prepare(request.place);
+    if (request.action === "warm") {
+      await this.#place.open(request.place);
+      return { ok: true };
+    }
+    if (request.action === "tabs") return { ok: true, ...(await this.#tabsOf(request.task)) };
+    if (SITE_ACTIONS.has(request.action)) return this.#siteAction(request, now);
+    const name = this.#nameOf(request);
+    if (!this.#sessions.has(name) && request.action === "hand_back")
       return { ok: true, inControl: false, operatedSeconds: 0 };
-    if (!entry && request.action !== "open") throw new BrowserError("BROWSER_NO_PAGE");
-    if (!entry) {
-      entry = {
-        task: request.task ?? request.session,
-        run: null,
-        displaced: new Set(),
-        session: new BrowserSession(path.join(this.#files.publicRoot, request.session), true),
-        usedAt: now,
-      };
-      this.#public.set(request.session, entry);
+    if (!this.#sessions.has(name) && request.action === "ask_owner") return { ok: true };
+    if (request.action === "close") return this.#closeTab(name);
+    const entry = this.#entryOf(request, now);
+    const { session } = entry;
+    try {
+      holdPage(entry, request, session);
+      return await session.run(request, proxy);
+    } finally {
+      await session.keep().catch(() => undefined);
+      if (request.keepMs) await this.#expire(now - request.keepMs).catch(() => undefined);
     }
-    holdPage(entry, request, entry.session);
-    entry.usedAt = now;
-    return entry.session.run(request, proxy);
   }
 
-  #tabsOf(task) {
-    const tabs = [...this.#public]
+  async #closeTab(name) {
+    const entry = this.#sessions.get(name);
+    if (entry) await this.#putAway(name, entry, "asked");
+    return { ok: true };
+  }
+
+  async #putAway(name, entry, why) {
+    this.#sessions.delete(name);
+    trace("tab.closed", { why });
+    await entry.session.close();
+  }
+
+  async #siteAction(request, now) {
+    const context = await this.#place.open(request.place);
+    if (request.keepMs) await this.#expire(now - request.keepMs);
+    if (request.everything) await this.#clearAll(context);
+    else if (request.action === "sign_out") await this.#clear([request.host]);
+    const signedIn = await this.#signIns.list(await this.#place.open());
+    const siteOf = await this.#signIns.sites(await this.#place.open());
+    const { sites } = await this.#place.kept();
+    const kept = Object.entries(sites)
+      .filter(([host]) => siteOf(host) === null)
+      .map(([host, usedAt]) => ({ host, usedAt }))
+      .sort((a, b) => b.usedAt.localeCompare(a.usedAt));
+    return { ok: true, signedIn, kept, sites: request.profile === "public" ? kept : signedIn };
+  }
+
+  async #expire(before) {
+    const { sites } = await this.#place.kept();
+    const old = Object.keys(sites).filter((host) => Date.parse(sites[host]) < before);
+    if (old.length === 0) return;
+    const siteOf = await this.#signIns.sites(await this.#place.open());
+    await this.#clear(old.filter((host) => siteOf(host) === null));
+  }
+
+  async #clear(hosts) {
+    const context = await this.#place.open();
+    for (const host of hosts) {
+      const cleared = await clearSite(context, host);
+      for (const page of context.pages())
+        if (cleared(webHost(page) ?? "")) await page.close().catch(() => undefined);
+      await this.#place.forget(cleared);
+      await timed("sign_out.record", () => this.#signIns.forget(cleared));
+    }
+  }
+
+  async #clearAll(context) {
+    await rm(leftOver(this.#files.publicProfile), { recursive: true, force: true });
+    if ((await this.#signIns.list(context)).length === 0) {
+      for (const [name, { own, session }] of [...this.#sessions]) {
+        if (own) continue;
+        await session.close();
+        this.#sessions.delete(name);
+      }
+      await this.#place.wipe();
+      return;
+    }
+    const siteOf = await this.#signIns.sites(context);
+    const { sites } = await this.#place.kept();
+    await this.#clear(Object.keys(sites).filter((host) => siteOf(host) === null));
+    for (const { name, domain, path: at } of await context.cookies())
+      if (siteOf(domain.replace(/^\./, "")) === null)
+        await context.clearCookies({ name, domain, path: at });
+  }
+
+  async tend(now = Date.now()) {
+    for (const place of [this.#place, this.#ownPlace])
+      if (!(await place.answers(PULSE_MS))) {
+        trace("browser.hung");
+        await place.kill();
+        return;
+      }
+    const byUse = [...this.#sessions].sort(([, a], [, b]) => a.usedAt - b.usedAt);
+    for (const [name, entry] of byUse) {
+      if (entry.session.inUse()) {
+        entry.usedAt = now;
+        continue;
+      }
+      const why = whyPutAway({
+        unusedMs: now - entry.usedAt,
+        awaitsOwner: entry.session.awaitsOwner(),
+        usedLast: name === byUse.at(-1)[0],
+        lowOnMemory: lowOnMemory(),
+      });
+      if (!why) continue;
+      await this.inTurn({ session: name }, async () => {
+        if (entry.session.inUse() || this.#sessions.get(name) !== entry) return;
+        await this.#putAway(name, entry, why);
+      });
+    }
+    if (![...this.#sessions.values()].some(({ own }) => own)) await this.#ownPlace.close();
+  }
+
+  async #tabsOf(task) {
+    const kept = [
+      ...(await this.#place.pagesOf(task)).map((page) => ({ ...page, own: false })),
+      ...(await this.#ownPlace.pagesOf(task)).map((page) => ({ ...page, own: true })),
+    ];
+    const tabs = [...this.#sessions]
       .filter(([, entry]) => entry.task === task)
-      .map(([session, { run, usedAt }]) => ({ session, run, usedAt }));
-    return { tabs, ownerRun: this.#ownerHeld.run };
+      .map(([session, { run, usedAt, own }]) => ({ session, run, usedAt, own }));
+    const closed = kept
+      .filter(({ name }) => !this.#sessions.has(name))
+      .map(({ name, at, own }) => ({ session: name, run: null, usedAt: Date.parse(at), own }));
+    return { tabs: [...tabs, ...closed] };
   }
 
   interrupt(request) {
-    if (!request || typeof request !== "object") return;
-    if ((request.profile ?? "owner") === "owner") this.#owner.interrupt();
-    else this.#public.get(request.session)?.session.interrupt();
+    this.#sessions.get(this.#nameOf(request))?.session.interrupt();
   }
 
   report(request) {
-    if (!request || typeof request !== "object") return null;
-    const session =
-      (request.profile ?? "owner") === "owner"
-        ? this.#owner
-        : this.#public.get(request.session)?.session;
+    const session = this.#sessions.get(this.#nameOf(request))?.session;
     if (!session) return null;
     const restarted = this.#restarted;
     this.#restarted = false;
     return { ...session.report(), ...(restarted ? { restarted } : {}) };
   }
 
+  async show(live, proxy, now = Date.now()) {
+    await this.#prepare();
+    const { session: name, open } = live;
+    const { run, task, own } = open;
+    const entry = this.#entryOf({ session: name, task, own }, now);
+    takePage(entry, run);
+    entry.session.show(
+      { ...open, action: "open", ...(name === undefined ? {} : { session: name }) },
+      proxy,
+    );
+  }
+
   find(live, now = Date.now()) {
-    validateLiveRequest(live);
-    if ((live.profile ?? "owner") === "owner") return this.#owner;
-    const entry = this.#public.get(live.session);
+    const entry = this.#sessions.get(this.#nameOf(live));
     if (!entry) throw new BrowserError("BROWSER_NO_PAGE");
     entry.usedAt = now;
     return entry.session;
   }
 
   async close() {
-    await this.#owner.close();
-    for (const entry of this.#public.values()) await entry.session.discard();
-    this.#public.clear();
-    await rm(this.#files.publicRoot, { recursive: true, force: true });
+    for (const { session } of this.#sessions.values()) await session.settle();
+    await this.#place.close();
+    await this.#ownPlace.close();
+    this.#sessions.clear();
   }
 }
 
@@ -3052,13 +4179,20 @@ async function serve() {
   const claimed = await claimDaemon(files);
   if (!claimed) return;
   await rm(files.socket, { force: true });
-  await rm(files.publicRoot, { recursive: true, force: true });
+  await rm(files.throwaways, { recursive: true, force: true });
   const session = new BrowserSessions(files, claimed.lost);
-  let queue = Promise.resolve();
-  const sweeper = setInterval(() => {
-    queue = queue.then(() => session.sweep()).catch(() => undefined);
-  }, PUBLIC_IDLE_MS / 3);
-  sweeper.unref();
+  let tending = false;
+  const tender = setInterval(() => {
+    if (tending) return;
+    tending = true;
+    void session
+      .tend()
+      .catch(() => undefined)
+      .finally(() => {
+        tending = false;
+      });
+  }, TEND_MS);
+  tender.unref();
   const server = createServer((socket) => {
     let buffer = "";
     socket.setEncoding("utf8");
@@ -3076,23 +4210,21 @@ async function serve() {
         message = JSON.parse(line);
       } catch {}
       if (message && message.live !== undefined) {
-        void startLive(session, socket, message.live, rest);
+        void startLive(session, socket, message, rest);
         return;
       }
       const arrived = Date.now();
       const action = typeof message?.request?.action === "string" ? message.request.action : "";
-      const profile =
-        typeof message?.request?.profile === "string" ? message.request.profile : "owner";
-      trace("request.queued", { action, profile });
+      trace("request.queued", { action });
       let progress = "queued";
       socket.once("close", () => {
         if (progress === "answered") return;
         const was = progress;
         progress = "abandoned";
-        trace("request.abandoned", { action, profile, while: was });
+        trace("request.abandoned", { action, while: was });
         if (was === "running") session.interrupt(message?.request);
       });
-      queue = queue.then(async () => {
+      void session.inTurn(message?.request, async () => {
         if (progress === "abandoned") return;
         progress = "running";
         const started = Date.now();
@@ -3107,7 +4239,6 @@ async function serve() {
         if (state) response = { ...response, state };
         trace("request.done", {
           action,
-          profile,
           waitedMs: started - arrived,
           ranMs: Date.now() - started,
           code: response?.ok === false ? (response.error?.code ?? "") : "",
@@ -3120,7 +4251,7 @@ async function serve() {
     socket.on("data", onData);
   });
   const stop = () => {
-    clearInterval(sweeper);
+    clearInterval(tender);
     server.close();
     void session
       .close()
@@ -3204,6 +4335,7 @@ async function client() {
 function endLive(reason) {
   process.stdout.write(`${JSON.stringify({ type: "end", reason })}\n`);
   process.exitCode = 1;
+  process.stdin.destroy();
 }
 
 function readHead(stream) {
@@ -3227,6 +4359,17 @@ function readHead(stream) {
   });
 }
 
+function listening(address) {
+  return new Promise((resolve) => {
+    const socket = connect(address);
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+  });
+}
+
 async function liveClient() {
   const first = await readHead(process.stdin);
   if (!first) return endLive("BROWSER_INPUT_INVALID");
@@ -3236,7 +4379,16 @@ async function liveClient() {
   } catch (error) {
     return endLive(error instanceof BrowserError ? error.code : "BROWSER_INPUT_INVALID");
   }
-  const socket = connect(paths().socket);
+  const files = paths();
+  if (!(await listening(files.socket))) {
+    if (live.open === undefined) return endLive("BROWSER_NO_PAGE");
+    await startDaemon(files);
+    const giveUpAt = Date.now() + DAEMON_START_MS;
+    while (!(await listening(files.socket)))
+      if (Date.now() > giveUpAt) return endLive("BROWSER_START_FAILED");
+      else await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const socket = connect(files.socket);
   socket.once("error", () => endLive("BROWSER_NO_PAGE"));
   socket.once("connect", () => {
     socket.write(

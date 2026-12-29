@@ -18,8 +18,9 @@ public struct FileViewerItem: Identifiable, Sendable {
     public let id: String
     public let version: Int?
     public let loadVersions: (@MainActor @Sendable () async throws -> [FileViewerVersion])?
-    public let changes: (@MainActor @Sendable () -> AnyView)?
+    public let info: (@MainActor @Sendable () -> AnyView)?
     public let name: String
+    public let title: String
     public let sizeBytes: Int?
     public let kind: FileViewKind
     public let deleted: Bool
@@ -28,23 +29,25 @@ public struct FileViewerItem: Identifiable, Sendable {
     public init(
         id: String,
         name: String,
+        title: String? = nil,
         mediaType: String,
         sizeBytes: Int?,
         ownerKind: OwnerFile.Kind? = nil,
         deleted: Bool = false,
         version: Int? = nil,
         loadVersions: (@MainActor @Sendable () async throws -> [FileViewerVersion])? = nil,
-        changes: (@MainActor @Sendable () -> AnyView)? = nil,
+        info: (@MainActor @Sendable () -> AnyView)? = nil,
         load: @escaping @MainActor @Sendable () async throws -> URL
     ) {
         self.id = id
         self.name = name
+        self.title = title ?? name
         self.sizeBytes = sizeBytes
         self.kind = FileViewKind.classify(name: name, mediaType: mediaType, ownerKind: ownerKind)
         self.deleted = deleted
         self.version = version
         self.loadVersions = loadVersions
-        self.changes = changes
+        self.info = info
         self.load = load
     }
 

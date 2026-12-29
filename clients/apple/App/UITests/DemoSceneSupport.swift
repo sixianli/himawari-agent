@@ -122,6 +122,10 @@ enum DemoApp {
         barTitle(app) == title && canTap(row, in: app)
     }
 
+    static func isFingerSized(_ length: CGFloat) -> Bool {
+        (length * 1000).rounded() >= 44 * 1000
+    }
+
     static func scrollUntilOnScreen(_ element: XCUIElement, in app: XCUIApplication, swipes: Int = 10) -> Bool {
         let window = app.windows.firstMatch.frame
         for _ in 0..<(swipes * 3) {
@@ -153,15 +157,27 @@ enum DemoApp {
         transcript.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: height)).withOffset(CGVector(dx: -8, dy: 0))
     }
 
-    static func drag(_ app: XCUIApplication, contentUp: Bool) {
+    static let longStride: CGFloat = 0.75
+    private static let pageSide: CGFloat = 0.98
+
+    static func drag(_ app: XCUIApplication, contentUp: Bool, fromSide: Bool = false) {
         let transcript = app.collectionViews["chat.transcript"].firstMatch
         let chatIsOnTop = transcript.exists && transcript.isHittable
         func point(_ height: CGFloat) -> XCUICoordinate {
-            chatIsOnTop ? blankSide(of: transcript, atHeight: height) : app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: height))
+            chatIsOnTop ? blankSide(of: transcript, atHeight: height) : app.coordinate(withNormalizedOffset: CGVector(dx: fromSide ? pageSide : 0.5, dy: height))
         }
         let start = point(contentUp ? 0.7 : 0.3)
         let end = point(contentUp ? 0.3 : 0.7)
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
+
+    static func dragAlmostAScreen(_ app: XCUIApplication, within clear: CGRect, contentUp: Bool, fromSide: Bool = false, share stride: CGFloat = longStride) {
+        func point(_ share: CGFloat) -> XCUICoordinate {
+            app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: fromSide ? clear.minX + clear.width * pageSide : clear.midX, dy: clear.minY + clear.height * share))
+        }
+        point(contentUp ? 0.1 + stride : 0.1)
+            .press(forDuration: 0.05, thenDragTo: point(contentUp ? 0.1 : 0.1 + stride), withVelocity: .fast, thenHoldForDuration: 0.3)
     }
 
     static func swipeBackFromTheLeftEdge(_ app: XCUIApplication) {
@@ -170,8 +186,8 @@ enum DemoApp {
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.1)
     }
 
-    static func openEveryRow(in page: XCUIElement, of app: XCUIApplication, named name: String, atLeast minimum: Int) throws {
-        let rows = try rowLabels(in: page, of: app)
+    static func openEveryRow(in page: XCUIElement, of app: XCUIApplication, named name: String, atLeast minimum: Int, leavingAlone kept: Set<String> = []) throws {
+        let rows = try rowLabels(in: page, of: app).filter { !kept.contains($0) }
         XCTAssertGreaterThanOrEqual(rows.count, minimum, "found only these rows on \(name): \(rows)")
         for label in rows {
             let row = page.buttons[label].firstMatch
@@ -248,6 +264,20 @@ enum SourceText {
     private static func table(_ module: String) -> [String: String] {
         let url = appleRoot.appendingPathComponent("Sources/\(module)/Resources/zh-Hans.lproj/Localizable.strings")
         return NSDictionary(contentsOf: url) as? [String: String] ?? [:]
+    }
+
+    static func newestChanges() throws -> (headings: [String], note: String) {
+        let folder = appleRoot.appendingPathComponent("Sources/HimawariManage/Changes")
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".txt") }.sorted()
+        let written = try names.compactMap { name -> (day: String, note: String)? in
+            let note = try String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+            return note == "无" ? nil : (String(name.prefix(10)), note)
+        }
+        let newest = try XCTUnwrap(written.last?.day, "no change note in \(folder.path)")
+        let first = try XCTUnwrap(written.first { $0.day == newest })
+        let date = newest.split(separator: "-").compactMap { Int($0) }
+        let monthAndDay = "\(date[1])月\(date[2])日"
+        return (["今天", "昨天", "明天", monthAndDay, "\(date[0])年\(monthAndDay)"], first.note)
     }
 
     static func cases(of name: String, in file: String) throws -> [String] {

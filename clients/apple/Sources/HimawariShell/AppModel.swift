@@ -40,9 +40,13 @@ public final class AppModel {
     public private(set) var actions: DeviceActionsModel?
     public private(set) var configuration: DeviceConfiguration?
     public private(set) var senses: SensesModel?
+    #if os(iOS)
+    private(set) var voiceCalls: VoiceCallHost?
+    #endif
     @ObservationIgnored private var reports: AppReporter?
     @ObservationIgnored private var timeZones: DeviceTimeZoneReporter?
     @ObservationIgnored private var foreground = false
+    @ObservationIgnored private var onScreen = false
     #if canImport(MetricKit) && (os(iOS) || os(macOS))
     @ObservationIgnored private var diagnostics: AppDiagnosticsSubscriber?
     #endif
@@ -136,6 +140,9 @@ public final class AppModel {
         PushBridge.sync = pushSync
         BackgroundWorkActivityTokens.watch(pushSync)
         NotificationRouter.shared.transport = api
+        NotificationRouter.shared.waitingCountChanged = { [weak self] in
+            Task { await self?.actions?.refresh() }
+        }
         #endif
         if restoring { restore() }
     }
@@ -338,6 +345,21 @@ public final class AppModel {
         }
     }
 
+    #if os(iOS)
+    var voiceCall: VoiceConversation? {
+        guard let call = voiceCalls?.conversation else { return nil }
+        return configuration?.voiceCalls == true || call.active ? call : nil
+    }
+    #endif
+
+    var badgeCount: Int? {
+        switch phase {
+        case .active: actions?.waiting.count
+        case .signingIn: nil
+        case .signedOut(let problem): problem == .keysUnreadable || problem == .storageUnavailable ? nil : 0
+        }
+    }
+
     public var unsentMessages: Int? {
         guard let local = try? store ?? FileLocalStore.applicationSupport(named: "himawari-device") else { return nil }
         return Outbox.unsentCount(in: local)
@@ -359,6 +381,10 @@ public final class AppModel {
         senses?.suspend()
         senses = nil
         actions = nil
+        #if os(iOS)
+        voiceCalls?.close()
+        voiceCalls = nil
+        #endif
         try? HandoverPhrases(store: vault.handoverStore()).forget()
         do {
             try (store ?? FileLocalStore.applicationSupport(named: "himawari-device")).retire()
@@ -385,7 +411,7 @@ public final class AppModel {
             let executor = DeviceActionExecutor(
                 transport: api,
                 journal: DeviceActionJournal(store: store),
-                handlers: AppleDeviceActions.handlers(),
+                handlers: AppleDeviceActions.handlers(healthIsOn: { SenseSwitches(store: store).state(.health).on }),
                 now: { [http = api.http] in http.correctedNow }
             )
             let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store)
@@ -400,17 +426,21 @@ public final class AppModel {
             )
             chat.onNotification = onDeviceNotification
             chat.heldActions = GatewayHeldActions(http: api.http, confirmKey: keys.signer(.confirm))
-            let reports = AppReporter(api: api, confirmKey: keys.signer(.confirm), store: store)
+            let reports = AppReporter(api: api, confirmKey: keys.signer(.confirm), store: store, onScreen: onScreen)
             chat.onConnectionChange = { [weak reports] online, offlineShown in
                 reports?.connectionChanged(online: online, offlineShown: offlineShown)
             }
             self.reports = reports
             startDiagnostics()
-            let timeZones = DeviceTimeZoneReporter(api: api, inForeground: { [weak self] in self?.foreground ?? false })
+            let timeZones = DeviceTimeZoneReporter(api: api, inForeground: { [weak self] in self?.foreground ?? false }, screen: { BrowserLivePlace.current })
+            chat.onRunEnded = { [weak actions] in Task { await actions?.refresh() } }
             chat.onOwnerSent = { [weak timeZones] in timeZones?.ownerUsedNow() }
             timeZones.start()
             self.timeZones = timeZones
             self.chat = chat
+            #if os(iOS)
+            voiceCalls = VoiceCallHost(api: api, chat: chat, actions: actions)
+            #endif
             let service = LiveSensesService(
                 api: api,
                 store: store,
@@ -445,6 +475,7 @@ public final class AppModel {
         do {
             let configuration = try await api.configuration()
             self.configuration = configuration
+            rememberHandoverLimits(configuration)
             heartbeat.seconds = TimeInterval(configuration.heartbeatSeconds)
             chat?.limitStreams(to: configuration.streamConnections)
         } catch let error as DeviceAPIError where error.isRevoked {
@@ -461,6 +492,7 @@ public final class AppModel {
             do {
                 let configuration = try await api.configuration()
                 self.configuration = configuration
+                rememberHandoverLimits(configuration)
                 heartbeat.seconds = TimeInterval(configuration.heartbeatSeconds)
                 chat?.limitStreams(to: configuration.streamConnections)
                 configurationRetry = nil
@@ -472,25 +504,17 @@ public final class AppModel {
         }
     }
 
-    @ObservationIgnored private var handoverDrain: Task<Void, Never>?
-
     private func deliverWaitingHandovers() {
         guard let store = try? vault.handoverStore() else { return }
         HandoverLanguage.remember(in: store)
-        guard handoverDrain == nil else { return }
-        let queue = HandoverQueue(store: store)
-        guard !queue.pending().isEmpty else { return }
         #if canImport(UIKit)
-        let courier = HandoverCourier(api: api, images: UIKitImageFitter())
-        #else
-        let courier = HandoverCourier(api: api)
+        HandoverDelivery.resume()
         #endif
-        handoverDrain = Task { [weak self] in
-            let results = await queue.drain(using: courier)
-            guard let self else { return }
-            handoverDrain = nil
-            if results.values.contains(.deviceRemoved) { checkRevoked() }
-        }
+    }
+
+    private func rememberHandoverLimits(_ configuration: DeviceConfiguration) {
+        guard let limits = configuration.attachments, let store = try? vault.handoverStore() else { return }
+        HandoverLimits(store: store).remember(limits)
     }
 
     private func checkRevoked() {
@@ -499,6 +523,7 @@ public final class AppModel {
 
     public func movedToBackground() {
         foreground = false
+        onScreen = false
         reports?.movedToBackground()
         #if os(iOS)
         reports?.scrolled(ScrollHitchMeter.shared.drain())
@@ -517,8 +542,17 @@ public final class AppModel {
         #endif
     }
 
+    public func windowSeen(_ seen: Bool) {
+        onScreen = seen
+        if seen, let chat, chat.connection != .online { chat.reconnect() }
+        reports?.screenChanged(onScreen: seen)
+    }
+
     public func becameActive() {
         foreground = true
+        #if os(iOS)
+        onScreen = true
+        #endif
         if phase == .signedOut(.keysUnreadable) || phase == .signedOut(.storageUnavailable) {
             restore()
             return
@@ -526,6 +560,7 @@ public final class AppModel {
         guard phase == .active else { return }
         timeZones?.ownerUsedNow()
         chat?.reconnect()
+        reports?.screenChanged(onScreen: onScreen)
         actions?.deviceActionsChanged()
         deliverWaitingHandovers()
         removeSettledNotifications()

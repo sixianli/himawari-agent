@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   statSync,
@@ -108,8 +109,11 @@ export async function runCheck({
   coverage,
   comparison,
   durations,
+  coreChangeTests,
   hosted = process.env.GITHUB_ACTIONS === "true",
 }) {
+  if (coreChangeTests !== undefined && (checkId !== "build" || coreChangeTests !== "run"))
+    throw new Error("CI_CORE_CHANGE_TESTS_OPTION_INVALID");
   if (coverage !== undefined && (checkId !== "tests" || coverage !== "measure"))
     throw new Error("CI_COVERAGE_OPTION_INVALID");
   if (
@@ -299,7 +303,14 @@ export async function runCheck({
         context.baseSha,
       ]);
       await command("toolchain", tools.node, ["scripts/ci/install-tools.mjs", "--check"]);
-      await command("check", tools.node, [tools.npmCli, "run", "check"]);
+      await command("check", tools.node, [
+        tools.npmCli,
+        "run",
+        "check",
+        "--",
+        "--except",
+        STEP_BESIDE_THE_BUILD,
+      ]);
       await command("actionlint", tools.actionlint, [
         "-shellcheck=",
         ".github/workflows/ci.yml",
@@ -474,6 +485,7 @@ export async function runCheck({
           }),
         );
         result.projects.push(...outcome.projects);
+        details.slowestCases.push(...outcome.slowestCases);
         result.counts = sumCounts(result.projects);
         for (const report of outcome.reports) if (report.kind !== "artifact") files.push(report);
         if (outcome.exitCode !== 0) {
@@ -520,19 +532,32 @@ export async function runCheck({
         if (!measured.baseline) throw new Error("CI_INITIAL_BASELINE_CANDIDATE_UNMEASURED");
       }
     } else if (checkId === "build") {
-      const outcome = await packageRuntime();
-      result.counts = outcome.counts;
-      result.projects = outcome.projects;
-      const retained = path.join(directory, path.basename(outcome.archive));
-      copyFileSync(outcome.archive, retained);
-      const entry = reportEntry(retained, "artifact", directory);
-      files.push({ path: retained, kind: "artifact" });
-      result.artifacts.push({
-        role: "produced",
-        platform: artifactPlatformKey(),
-        path: entry.path,
-        sha256: entry.sha256,
-      });
+      const packaged = async () => {
+        const outcome = await packageRuntime();
+        result.counts = outcome.counts;
+        result.projects = outcome.projects;
+        const retained = path.join(directory, path.basename(outcome.archive));
+        copyFileSync(outcome.archive, retained);
+        const entry = reportEntry(retained, "artifact", directory);
+        files.push({ path: retained, kind: "artifact" });
+        result.artifacts.push({
+          role: "produced",
+          platform: artifactPlatformKey(),
+          path: entry.path,
+          sha256: entry.sha256,
+        });
+      };
+      const coreChanges = () =>
+        command("core-change-tests", tools.node, [tools.npmCli, "run", STEP_BESIDE_THE_BUILD]);
+      const failures = [];
+      for (const part of coreChangeTests ? [packaged, coreChanges] : [packaged])
+        await part().catch((error) => failures.push(error));
+      if (failures.length === 1) throw failures[0];
+      if (failures.length > 1)
+        throw new AggregateError(
+          failures.flatMap((error) => [error, ...(error.errors ?? [])]),
+          "CI_BUILD_AND_CORE_CHANGE_TESTS_FAILED",
+        );
     }
     if (
       result.counts.files < 1 ||
@@ -581,6 +606,8 @@ export async function runCheck({
   return result;
 }
 
+export const STEP_BESIDE_THE_BUILD = "check:core-change-tests";
+
 export function failureLines(result, details) {
   if (result.status === "passed") return [];
   const commands = (details?.commands ?? [])
@@ -595,6 +622,25 @@ export function failureLines(result, details) {
     ...commands,
     ...failures,
   ].map((line) => redactText(line));
+}
+
+export function commandSecondsLine(details) {
+  const commands = details?.commands ?? [];
+  if (commands.length === 0) return [];
+  const taken = commands.map(
+    ({ name, durationMs }) => `${name}=${Math.round((durationMs ?? 0) / 1000)}s`,
+  );
+  return [redactText(`CI_COMMAND_SECONDS ${taken.join(" ")}`)];
+}
+
+export function slowestStepsLine(directory) {
+  const log = path.join(directory, "check.log");
+  if (!existsSync(log)) return [];
+  return readFileSync(log, "utf8")
+    .split("\n")
+    .filter((line) => line.startsWith("CHECK_SLOWEST "))
+    .slice(-1)
+    .map((line) => redactText(line));
 }
 
 export function slowestCaseLines(details) {
@@ -615,6 +661,7 @@ export async function main(argv = process.argv.slice(2)) {
     "--baseline-candidate",
     "--coverage",
     "--comparison",
+    "--core-change-tests",
   ]);
   for (const key of ["--check", "--output", "--tools"])
     if (!args[key]) throw new Error(`Missing argument: ${key}`);
@@ -636,6 +683,7 @@ export async function main(argv = process.argv.slice(2)) {
       coverage: args["--coverage"],
       comparison: args["--comparison"] && path.resolve(args["--comparison"]),
       durations: process.env.CI_TEST_DURATIONS && path.resolve(process.env.CI_TEST_DURATIONS),
+      coreChangeTests: args["--core-change-tests"],
     });
   } finally {
     process.stdout.write(`${stopHostLoad()}\n`);
@@ -643,9 +691,15 @@ export async function main(argv = process.argv.slice(2)) {
   process.stdout.write(
     `${result.checkId}/${result.matrixKey}: ${result.status} (${result.counts.passed} passed, ${result.counts.failed} failed)\n`,
   );
-  const detailsPath = path.join(outputPath(args["--output"]), "details.json");
+  const directory = outputPath(args["--output"]);
+  const detailsPath = path.join(directory, "details.json");
   const details = existsSync(detailsPath) ? readJson(detailsPath) : null;
-  for (const line of [...slowestCaseLines(details), ...failureLines(result, details)])
+  for (const line of [
+    ...commandSecondsLine(details),
+    ...slowestStepsLine(directory),
+    ...slowestCaseLines(details),
+    ...failureLines(result, details),
+  ])
     process.stdout.write(`${line}\n`);
   process.exitCode = result.exitCode;
   return result;

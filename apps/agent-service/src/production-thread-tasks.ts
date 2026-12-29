@@ -56,7 +56,10 @@ export class SubthreadToolError extends Error {
     | "WAIT_CYCLE"
     | "TOO_DEEP"
     | "PROJECT_LINE"
-    | "RESULT_LIMIT";
+    | "RESULT_LIMIT"
+    | "UNKNOWN_JOB"
+    | "JOB_FINISHED"
+    | "NOTHING_SAID";
 
   constructor(code: SubthreadToolError["code"]) {
     super(code);
@@ -85,7 +88,6 @@ export function threadTaskDescriptors(): readonly RuntimeToolDescriptor[] {
   ): RuntimeToolDescriptor => ({
     name,
     capabilityRef: `${THREAD_TASK_CAPABILITY_PREFIX}${name}`,
-    capabilityHandleRef: null,
     description,
     parameters,
     contextRetention: "keep",

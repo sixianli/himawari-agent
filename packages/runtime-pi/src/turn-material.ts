@@ -8,8 +8,12 @@ import {
   CHAT_CONTEXT_MATERIAL_MARKER,
   CHAT_MATERIAL_NOW_EMPTY,
   CHAT_OWNER_RULES_MARKER,
+  CHAT_SPEAK_FIRST_REMINDER,
+  CHAT_SPEAK_FIRST_REMINDER_MARKER,
   CONVERSATION_RECALL_LINE_DAY,
+  CONVERSATION_RECALL_MORE,
   CONVERSATION_RECALL_TURN,
+  CONVERSATION_RECALL_UNFINISHED,
   type PromptEntry,
   RECALLED_CONVERSATIONS_CLEARED,
   RECALLED_LINES_ALREADY_ATTACHED,
@@ -127,6 +131,44 @@ export function attachedMaterial(messages: readonly unknown[]): ReadonlyMap<stri
   return latest;
 }
 
+const OWNER_ASKED = "\n<owner-message>\n";
+const OUTSIDE_CAME = "\n<outside-events>\n";
+
+type FirstMove = "spoke" | "used_tool" | undefined;
+
+function firstMove(content: unknown): FirstMove {
+  if (!Array.isArray(content)) return undefined;
+  for (const block of content) {
+    if (!record(block)) continue;
+    if (block["type"] === "toolCall") return "used_tool";
+    if ((textOf(block) ?? "").trim().length > 0) return "spoke";
+  }
+  return undefined;
+}
+
+function hasSilentStart(messages: readonly unknown[]): boolean {
+  let ownerIsWaiting = false;
+  for (const message of messages) {
+    if (!record(message)) continue;
+    if (message["role"] === "user") {
+      const texts = userTexts(message);
+      if (texts.some((text) => text.includes(OWNER_ASKED))) ownerIsWaiting = true;
+      else if (texts.some((text) => text.includes(OUTSIDE_CAME))) ownerIsWaiting = false;
+    }
+    if (message["role"] !== "assistant" || !ownerIsWaiting) continue;
+    const move = firstMove(message["content"]);
+    if (move === "used_tool") return true;
+    if (move === "spoke") ownerIsWaiting = false;
+  }
+  return false;
+}
+
+export function speakFirstReminder(messages: readonly unknown[]): string | undefined {
+  return hasSilentStart(messages.slice(generationStart(messages)))
+    ? `${CHAT_SPEAK_FIRST_REMINDER_MARKER.text}\n${CHAT_SPEAK_FIRST_REMINDER.text}`
+    : undefined;
+}
+
 export function materialToAttach(
   blocks: readonly ContextBlock[],
   messages: readonly unknown[],
@@ -143,7 +185,7 @@ export function materialToAttach(
     return last === notice ? [] : [notice];
   });
   const fresh = sent
-    .filter((text) => attached.get(identityOf(text)) !== text)
+    .filter((text) => attached.get(identityOf(text)) !== text || saysOnlyThisTurn(text))
     .map((text) =>
       kindOf(identityOf(text)) === RECALLED_KIND ? onlyNewRecalledLines(text, messages) : text,
     );
@@ -208,6 +250,27 @@ function withoutOwnDay(line: string): string {
   return end < 0 ? line : line.slice(end + after.length);
 }
 
+function openingOnly(line: string): string | undefined {
+  const [before, after] = markerTexts(CONVERSATION_RECALL_MORE);
+  const end = line.endsWith(after) ? line.lastIndexOf(before) : -1;
+  return end < 0 ? undefined : line.slice(0, end);
+}
+
+function alreadySays(attached: string | undefined, wanted: string | undefined): boolean {
+  if (attached === undefined || wanted === undefined) return false;
+  if (attached === wanted) return true;
+  const opening = openingOnly(wanted);
+  return (
+    opening !== undefined && openingOnly(attached) === undefined && attached.startsWith(opening)
+  );
+}
+
+function saysOnlyThisTurn(sent: string): boolean {
+  return (
+    kindOf(identityOf(sent)) === RECALLED_KIND && sent.includes(CONVERSATION_RECALL_UNFINISHED.text)
+  );
+}
+
 function recallBlocks(message: unknown): string[] {
   if (!record(message) || message["role"] !== "user") return [];
   return userTexts(message).flatMap((text) =>
@@ -229,7 +292,7 @@ function longestAttachedRun(
       while (
         from + length < lines.length &&
         start + length < source.length &&
-        source[start + length] === lines[from + length]
+        alreadySays(source[start + length], lines[from + length])
       )
         length++;
       if (length > (best?.length ?? 0)) best = { length, sequence };

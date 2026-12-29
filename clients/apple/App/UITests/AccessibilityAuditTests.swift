@@ -74,10 +74,7 @@ final class AccessibilityAuditTests: XCTestCase {
         for _ in 0..<Self.auditAttempts {
             let app = timed("launch") { launch(scene, appearance: mode.name) }
             defer { app.terminate() }
-            timed("settle") {
-                Self.settleTheChat(app, scene: scene)
-                if !app.collectionViews["chat.transcript"].exists { Self.waitUntilScreenStill(app, scene: scene) }
-            }
+            timed("settle") { settle(app, scene: scene) }
             brightness = Self.brightness(of: app)
             if app.collectionViews["chat.transcript"].exists { Self.printChatState(app, scene: scene, when: "before-audit-\(mode.name)") }
             var found: [AuditFinding] = []
@@ -89,15 +86,27 @@ final class AccessibilityAuditTests: XCTestCase {
                 timed("measure-contrast") {
                     (found, unproven) = Self.droppingMeasuredContrast(found, app: app, scene: scene)
                 }
+                let standard = mode.name == "light" ? Self.pixels(of: app) : nil
                 found += try timed("audit-\(mode.name)") {
                     try Self.issues(mode.types.intersection(Self.textSizeTypes), scene: scene, mode: mode.name, app: app)
                 }
                 if app.collectionViews["chat.transcript"].exists { Self.printChatState(app, scene: scene, when: "after-audit-\(mode.name)") }
-                let standardHeights = mode.name == "light" && found.contains(where: { $0.key.type == "dynamicType" && $0.identity == nil }) ? Self.heights(in: app) : nil
+                let shown = mode.name == "light" && found.contains(where: \.isUnplacedTextSize) ? Self.shownWords(in: app) : [:]
                 let treeBeforeReverify = app.debugDescription.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("Other,") }.joined(separator: " ⏎ ")
+                let sized = mode.name == "light" ? found.filter(\.isPlacedTextSize) : []
+                let systemBars = sized.isEmpty && shown.isEmpty ? [] : Self.systemBars(of: app)
+                let (words, speakers) = Self.wordsAndSpeakers(for: sized, in: app)
+                let standIns = Self.standIns(for: words.merging(shown) { word, _ in word }, in: app)
+                if mode.name == "light" { found.removeAll(where: \.isPlacedTextSize) }
                 found = timed("reverify-scroll") { Self.reverifiedAfterScrolling(found, unproven: unproven, scene: scene, mode: mode.name, app: app) }
-                if mode.name == "light" { found = timed("reverify-largest") { Self.reverifiedAtLargestText(found, scene: scene) } }
-                if let standardHeights { Self.reportFixedSizes(standardHeights, scene: scene) }
+                if mode.name == "light" {
+                    found = timed("reverify-largest") { Self.reverifiedAtLargestText(found + sized, shown: shown, words: words, speakers: speakers, standIns: standIns, standard: standard, systemBars: systemBars, scene: scene) }
+                    let doubtful = found.filter(\.isPlacedTextSize)
+                    if !doubtful.isEmpty {
+                        found.removeAll(where: \.isPlacedTextSize)
+                        found += recheckedAtStandardText(doubtful, scene: scene, mode: mode.name)
+                    }
+                }
                 if found.contains(where: { $0.element == "(no element)" }) {
                     print("A11Y_AUDIT_TREE \(scene)|\(mode.name) \(treeBeforeReverify.prefix(9000))")
                 }
@@ -109,10 +118,23 @@ final class AccessibilityAuditTests: XCTestCase {
         return (lastFailure.map { [AuditFinding(scene: scene, mode: mode.name, failure: $0)] } ?? [], brightness)
     }
 
+    private func recheckedAtStandardText(_ doubtful: [AuditFinding], scene: String, mode: String) -> [AuditFinding] {
+        let app = timed("launch") { launch(scene, appearance: mode) }
+        defer { app.terminate() }
+        timed("settle") { settle(app, scene: scene) }
+        return timed("reverify-scroll") { Self.reverifiedAfterScrolling(doubtful, unproven: [], scene: scene, mode: mode, app: app) }
+    }
+
+    private func settle(_ app: XCUIApplication, scene: String) {
+        Self.settleTheChat(app, scene: scene)
+        if !app.collectionViews["chat.transcript"].exists { Self.waitUntilScreenStill(app, scene: scene) }
+    }
+
     private static let chatSettleTimeout: TimeInterval = 40
     private static let chatSettleGap: TimeInterval = 0.5
     private static let chatStillWindow: TimeInterval = 3
     private static let chatAlignMargin: CGFloat = 4
+    private static let headerHalo: CGFloat = 16
     private static let chatAlignAttempts = 3
 
     private static let screenStillTimeout: TimeInterval = 6
@@ -137,7 +159,8 @@ final class AccessibilityAuditTests: XCTestCase {
         guard transcript.textViews.count == 0 else { return }
         let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar")).firstMatch
         guard header.exists, transcript.isHittable, header.isHittable else { return }
-        let headerBottom = header.frame.maxY
+        var headerBottom = header.frame.maxY + headerHalo
+        var lowestHeaderBottom = headerBottom
         guard let cutLine = textLines(in: transcript, window: app.windows.firstMatch.frame)
             .filter({ $0.frame.minY < headerBottom })
             .min(by: { $0.frame.minY < $1.frame.minY })
@@ -160,9 +183,11 @@ final class AccessibilityAuditTests: XCTestCase {
             else { break }
             lost = max(0, abs(shift) - abs(found.minY - line.minY))
             line = found
+            headerBottom = header.frame.maxY + headerHalo
+            lowestHeaderBottom = max(lowestHeaderBottom, headerBottom)
         }
         if abs(line.minY - cut.minY) < 0.5 && cut.minY > 0 { return }
-        XCTAssertTrue(line.minY >= headerBottom && line.minY <= headerBottom + chatAlignMargin * 6, "I-121 \(scene): the line the header cut (\(cut)) ended at \(line), not just below the header at \(headerBottom), so the audit would read the chat at a position that depends on launch timing")
+        XCTAssertTrue(line.minY >= headerBottom && line.minY <= lowestHeaderBottom + chatAlignMargin * 6, "I-121 \(scene): the line the header cut (\(cut)) ended at \(line), not just below the header at \(headerBottom), so the audit would read the chat at a position that depends on launch timing")
     }
 
     private static func textLines(in transcript: XCUIElement, window: CGRect) -> [(label: String, frame: CGRect)] {
@@ -209,7 +234,22 @@ final class AccessibilityAuditTests: XCTestCase {
             found.append(AuditFinding(scene: scene, mode: mode, issue: issue))
             return true
         }
-        return found
+        return found.filter { finding in
+            guard finding.saysItsNameIsCode, saysAWord(finding.label) else { return true }
+            print("A11Y_AUDIT_SAYS_A_WORD \(finding.key) \(finding.label)")
+            return false
+        }.filter { finding in
+            guard finding.saysItsNameIsCode, let spoken = nameSpoken(for: finding, in: app), saysAWord(spoken) else { return true }
+            print("A11Y_AUDIT_SPOKEN_AS \(finding.key) \(finding.label) -> \(spoken)")
+            return false
+        }
+    }
+
+    private static func nameSpoken(for finding: AuditFinding, in app: XCUIApplication) -> String? {
+        guard !finding.label.isEmpty, let root = try? app.snapshot() else { return nil }
+        func isSpoken(_ node: XCUIElementSnapshot) -> Bool { node.label == finding.label || node.children.contains(where: isSpoken) }
+        guard !isSpoken(root) else { return nil }
+        return speaker(around: finding.frame, in: root, window: app.windows.firstMatch.frame)?.identity.name
     }
 
     private static func reverifiedAfterScrolling(
@@ -223,13 +263,37 @@ final class AccessibilityAuditTests: XCTestCase {
         var unproven = startUnproven
         guard isWaiting(kept, unproven: unproven) else { return kept }
         var previous = app.windows.firstMatch.screenshot().pngRepresentation
-        for _ in 0..<maxScrollPasses {
-            guard isWaiting(kept, unproven: unproven) else { break }
-            DemoApp.drag(app, contentUp: true)
-            Thread.sleep(forTimeInterval: 0.6)
-            let current = app.windows.firstMatch.screenshot().pngRepresentation
-            if current == previous { break }
-            previous = current
+        var contentUp = !startsUnderTheTopBar(Set(kept.compactMap(\.identity)).union(unproven), in: app)
+        let isChat = app.collectionViews["chat.transcript"].firstMatch.exists
+        let clear = clearBounds(of: app).clear
+        var passes = 0
+        var fromSide = false
+        var audited = 0
+        var skipped = 0
+        defer { print("A11Y_AUDIT_RECHECK \(scene)|\(mode) audited=\(audited) skipped=\(skipped)") }
+        while isWaiting(kept, unproven: unproven) {
+            let before = previous
+            if passes < maxScrollPasses {
+                if isChat {
+                    DemoApp.drag(app, contentUp: contentUp, fromSide: fromSide)
+                } else {
+                    DemoApp.dragAlmostAScreen(app, within: clear, contentUp: contentUp, fromSide: fromSide, share: recheckStride)
+                }
+                Thread.sleep(forTimeInterval: 0.6)
+                previous = app.windows.firstMatch.screenshot().pngRepresentation
+                passes += 1
+            }
+            if previous == before {
+                guard fromSide else {
+                    fromSide = true
+                    continue
+                }
+                guard !contentUp else { break }
+                contentUp = true
+                fromSide = false
+                passes = 0
+                continue
+            }
             let bounds = clearBounds(of: app)
             let waitingContrast = Set(kept.filter { $0.key.type == "contrast" }.compactMap(\.identity))
             if !waitingContrast.isEmpty || !unproven.isEmpty {
@@ -241,6 +305,12 @@ final class AccessibilityAuditTests: XCTestCase {
                 if finding.identity != nil, finding.key.type != "contrast" { types.formUnion(finding.type) }
             }
             guard !types.isEmpty else { continue }
+            let waiting = Set(kept.compactMap(\.identity))
+            guard waiting.contains(where: { isFullyOnScreen($0, in: app, bounds: bounds) }) else {
+                skipped += 1
+                continue
+            }
+            audited += 1
             var now: [AuditFinding] = []
             do {
                 now += try issues(types.subtracting(textSizeTypes), scene: scene, mode: mode, app: app)
@@ -249,7 +319,7 @@ final class AccessibilityAuditTests: XCTestCase {
                 print("A11Y_AUDIT_REVERIFY_UNFINISHED \(scene)|\(mode) \(error.localizedDescription)")
                 break
             }
-            let seen = Set(kept.compactMap(\.identity)).filter { isFullyOnScreen($0, in: app, bounds: bounds) }
+            let seen = waiting.filter { isFullyOnScreen($0, in: app, bounds: bounds) }
             kept.removeAll { finding in finding.key.type != "contrast" && (finding.identity.map { seen.contains($0) } ?? false) }
             kept += now.filter { finding in finding.identity.map { seen.contains($0) } ?? false }
         }
@@ -261,91 +331,302 @@ final class AccessibilityAuditTests: XCTestCase {
         return kept
     }
 
+    private static func startsUnderTheTopBar(_ wanted: Set<ElementIdentity>, in app: XCUIApplication) -> Bool {
+        let top = clearBounds(of: app).clear.minY
+        return texts(in: app).contains { text in
+            text.frame.minY < top && wanted.contains { $0.type == text.type && ($0.name == text.label || $0.name == text.identifier) }
+        }
+    }
+
     private static func isWaiting(_ kept: [AuditFinding], unproven: Set<ElementIdentity>) -> Bool {
         kept.contains { $0.identity != nil || ($0.isUnplacedContrast && !unproven.isEmpty) }
     }
 
-    private static func reverifiedAtLargestText(_ initial: [AuditFinding], scene: String) -> [AuditFinding] {
-        let pending = initial
-            .filter { ($0.key.type == "dynamicType" || $0.key.type == "textClipped") && $0.identity != nil && $0.standardHeight > 0 }
-            .sorted { $0.standardTop < $1.standardTop }
-        guard !pending.isEmpty else { return initial }
+    private static func reverifiedAtLargestText(
+        _ initial: [AuditFinding],
+        shown visible: [ElementIdentity: CGRect],
+        words: [ElementIdentity: CGRect],
+        speakers: [ElementIdentity: Speaker],
+        standIns: [ElementIdentity: Speaker],
+        standard: ScreenPixels?,
+        systemBars: [CGRect],
+        scene: String
+    ) -> [AuditFinding] {
+        let shown = initial.contains(where: \.isUnplacedTextSize) ? visible : [:]
+        let placed = initial.filter { $0.isTextSize && $0.frame.height > 0 }.reduce(into: [ElementIdentity: CGRect]()) { frames, finding in
+            if let identity = finding.identity, speakers[identity] == nil { frames[identity] = wordsFrame(in: finding.frame, words: words[identity]) }
+        }.merging(speakers.values.map { ($0.identity, $0.frame) }) { finding, _ in finding }
+        let wanted = placed.merging(shown) { finding, _ in finding }
+        guard !wanted.isEmpty else { return initial }
         let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
         defer { app.terminate() }
         Thread.sleep(forTimeInterval: 1)
-        let largest = heightsInOneSweep(of: Set(pending.compactMap(\.identity)), in: app, scene: scene)
-        var grew: Set<String> = []
-        for finding in pending {
-            if let height = finding.identity.flatMap({ largest[$0] }), height >= finding.standardHeight * largestTextGrowth {
-                grew.insert(finding.element)
-                print("A11Y_AUDIT_SCALES \(scene) \(finding.element) -> \(Int(height))")
-            } else {
-                print("A11Y_AUDIT_NOT_SCALED \(scene) \(finding.element)")
+        let transcript = app.collectionViews["chat.transcript"]
+        if transcript.exists { _ = waitUntilStill(transcript) }
+        let window = app.windows.firstMatch.frame
+        let clipped = Set(initial.filter { $0.key.type == "textClipped" }.compactMap(\.identity))
+            .union(initial.contains { $0.isUnplacedTextSize && $0.key.type == "textClipped" } ? Set(shown.keys) : [])
+        let largest = sizesInOneSweep(of: wanted, clipped: clipped, speakers: Set(speakers.values.map(\.identity)), standIns: standIns.mapValues(\.identity), in: app, scene: scene)
+        func drawsEveryWord(_ identity: ElementIdentity, in frame: CGRect) -> Bool {
+            guard let standard, let drawn = largest.words[identity] else { return false }
+            return WordsMeasure.allCases.contains { measure in
+                guard let before = measure.words(in: frame, window: window, of: standard), let after = drawn[measure] else { return false }
+                print("A11Y_AUDIT_WORDS \(identity.name.prefix(40)) \(measure) \(before) -> \(after)")
+                return WordGrowth(standard: before, largest: after).showsEveryWord(inSystemBar: systemBars.contains { $0.contains(frame) })
             }
         }
-        return initial.filter { !grew.contains($0.element) }
+        func isSpokenWhole(by speaker: Speaker, type: String) -> Bool {
+            guard let standard, let before = WordsMeasure.frame.words(in: speaker.frame, window: window, of: standard), let after = largest.words[speaker.identity]?[.frame] else { return false }
+            let growth = WordGrowth(standard: before, largest: after)
+            print("A11Y_AUDIT_SPEAKER \(speaker.identity.name.prefix(60)) \(before) -> \(after)")
+            return LetterGrowth(standard: before.tallest, largest: after.tallest).grew && (type != "textClipped" || growth.cutsNothingShort)
+        }
+        func isReadable(_ identity: ElementIdentity, in outer: CGRect, type: String) -> Bool {
+            if let speaker = speakers[identity] { return isSpokenWhole(by: speaker, type: type) }
+            if largest.sizes[identity] == nil, let standIn = standIns[identity] { return isSpokenWhole(by: standIn, type: type) }
+            let frame = wordsFrame(in: outer, words: words[identity])
+            if type == "textClipped", identity.type == .staticText, drawsEveryWord(identity, in: frame) { return true }
+            return Self.isReadable(
+                identity,
+                from: frame.size,
+                to: largest.sizes[identity],
+                letters: LetterGrowth(standard: standard?.tallestMark(in: frame) ?? 0, largest: largest.letters[identity] ?? 0),
+                inSystemBar: systemBars.contains { $0.contains(frame) },
+                type: type
+            )
+        }
+        let unproven = Dictionary(grouping: initial.filter(\.isUnplacedTextSize), by: \.key).keys.reduce(into: [AuditKey: [String]]()) { result, key in
+            result[key] = shown.filter { !isReadable($0.key, in: $0.value, type: key.type) }.map(\.key.name).sorted()
+        }
+        for (key, words) in unproven.sorted(by: { $0.key < $1.key }) {
+            let proven = !shown.isEmpty && words.isEmpty
+            print("A11Y_AUDIT_UNPLACED_TEXT \(key) proven=\(proven) shown=\(shown.count) unproven=\(words.joined(separator: " | ").prefix(400))")
+        }
+        return initial.filter { finding in
+            if finding.isUnplacedTextSize { return shown.isEmpty || !(unproven[finding.key] ?? [""]).isEmpty }
+            guard finding.isTextSize, finding.frame.height > 0, let identity = finding.identity else { return true }
+            let readable = isReadable(identity, in: finding.frame, type: finding.key.type)
+            let after = largest.sizes[speakers[identity]?.identity ?? identity].map { "\(Int($0.width))x\(Int($0.height))" } ?? "(gone)"
+            print("A11Y_AUDIT_\(readable ? "SCALES" : "NOT_SCALED") \(finding.key) \(finding.element) -> \(after)")
+            return !readable
+        }
     }
 
-    private static let largestTextGrowth: CGFloat = 1.3
+    private static let shortStride: CGFloat = 0.3
+    private static let recheckStride: CGFloat = 0.5
     private static let largestTextSweepSeconds: TimeInterval = 150
 
-    private static func heights(in app: XCUIApplication) -> [String: CGFloat] {
-        var result: [String: CGFloat] = [:]
-        for type in [XCUIElement.ElementType.staticText, .button, .textField, .textView] {
-            for element in app.descendants(matching: type).allElementsBoundByIndex where element.exists && !element.label.isEmpty {
-                result["\(type.rawValue):\(element.label)"] = element.frame.height
-            }
+    private static func isReadable(
+        _ identity: ElementIdentity,
+        from standard: CGSize,
+        to largest: CGSize?,
+        letters: @autoclosure () -> LetterGrowth,
+        inSystemBar: Bool,
+        type: String
+    ) -> Bool {
+        guard let largest else { return false }
+        let growth = TextGrowth(standard: standard, largest: largest)
+        if type == "textClipped" { return identity.type == .staticText ? growth.showsEveryWord : growth.lettersGrew }
+        if growth.lettersGrew || (inSystemBar && growth.grewAsFarAsASystemBarLets) { return true }
+        guard identity.type != .staticText else { return false }
+        let drawn = letters()
+        print("A11Y_AUDIT_LETTERS \(identity.name.prefix(40)) \(drawn.standard) -> \(drawn.largest) inSystemBar=\(inSystemBar)")
+        return drawn.grew || (inSystemBar && drawn.grewAsFarAsASystemBarLets)
+    }
+
+    static func wordsFrame(in frame: CGRect, words: CGRect?) -> CGRect {
+        words.flatMap { frame.contains($0) ? $0 : nil } ?? frame
+    }
+
+    struct Speaker {
+        let identity: ElementIdentity
+        let frame: CGRect
+    }
+
+    private static func wordsAndSpeakers(for findings: [AuditFinding], in app: XCUIApplication) -> (words: [ElementIdentity: CGRect], speakers: [ElementIdentity: Speaker]) {
+        let identities = Set(findings.compactMap(\.identity))
+        guard !identities.isEmpty, let root = try? app.snapshot() else { return ([:], [:]) }
+        let window = app.windows.firstMatch.frame
+        let words = frames(of: identities, in: root, window: window)
+        let speakers = findings.reduce(into: [ElementIdentity: Speaker]()) { speakers, finding in
+            guard let identity = finding.identity, words[identity] == nil else { return }
+            speakers[identity] = speaker(around: finding.frame, in: root, window: window)
         }
+        return (words, speakers)
+    }
+
+    private static func standIns(for frames: [ElementIdentity: CGRect], in app: XCUIApplication) -> [ElementIdentity: Speaker] {
+        guard !frames.isEmpty, let root = try? app.snapshot() else { return [:] }
+        let window = app.windows.firstMatch.frame
+        return Dictionary(uniqueKeysWithValues: frames.map { identity, frame in
+            (identity, speaker(around: frame, saying: identity, in: root, window: window) ?? Speaker(identity: ElementIdentity(type: .any, name: identity.name), frame: frame))
+        })
+    }
+
+    private static func speaker(around frame: CGRect, saying words: ElementIdentity? = nil, in root: XCUIElementSnapshot, window: CGRect) -> Speaker? {
+        var closest: Speaker?
+        func walk(_ node: XCUIElementSnapshot) {
+            let speaks = words.map { node.label.contains($0.name) && node.label != $0.name } ?? !node.label.isEmpty
+            if speaks, node.frame.height < window.height / 2, node.frame.insetBy(dx: -1, dy: -1).contains(frame) {
+                closest = Speaker(identity: ElementIdentity(type: .any, name: node.label), frame: node.frame)
+            }
+            for child in node.children { walk(child) }
+        }
+        walk(root)
+        return closest
+    }
+
+    private static func systemBars(of app: XCUIApplication) -> [CGRect] {
+        (app.navigationBars.allElementsBoundByIndex + app.toolbars.allElementsBoundByIndex).filter(\.exists).map(\.frame)
+    }
+
+    private static func shownWords(in app: XCUIApplication) -> [ElementIdentity: CGRect] {
+        guard let root = try? app.snapshot() else { return [:] }
+        let window = app.windows.firstMatch.frame
+        var result: [ElementIdentity: CGRect] = [:]
+        func isFilledByAPicture(_ node: XCUIElementSnapshot, _ button: CGRect) -> Bool {
+            node.children.contains { ($0.elementType == .image && picture($0.frame, fills: button)) || isFilledByAPicture($0, button) }
+        }
+        func hasWords(_ node: XCUIElementSnapshot) -> Bool {
+            node.children.contains { $0.elementType == .staticText || hasWords($0) }
+        }
+        func walk(_ node: XCUIElementSnapshot, insideBarTitled barTitle: String?) {
+            guard !isDrawnBySystem(node.elementType) else { return }
+            let holdsWords = node.elementType == .staticText || (node.elementType == .button && !hasWords(node) && !isFilledByAPicture(node, node.frame))
+            let drawnBySystem = barTitle.map { isDrawnBySystemBar(node.elementType, label: node.label, identifier: node.identifier, barTitle: $0) } ?? false
+            if holdsWords, !drawnBySystem, saysSomething(node.label), node.frame.height > 0, node.frame.width > 0, window.intersects(node.frame) {
+                let identity = ElementIdentity(type: node.elementType, name: node.label)
+                result[identity] = wholest(result[identity], node.frame, in: window)
+            }
+            let title = node.elementType == .navigationBar ? node.identifier : barTitle
+            for child in node.children { walk(child, insideBarTitled: title) }
+        }
+        walk(root, insideBarTitled: nil)
         return result
     }
 
-    private static func reportFixedSizes(_ standard: [String: CGFloat], scene: String) {
-        let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
-        defer { app.terminate() }
-        Thread.sleep(forTimeInterval: 1)
-        let largest = heights(in: app)
-        for (key, before) in standard.sorted(by: { $0.key < $1.key }) {
-            guard let after = largest[key] else { print("A11Y_AUDIT_SIZES \(scene) \(key) \(Int(before)) -> (gone)"); continue }
-            print("A11Y_AUDIT_SIZES \(scene) \(key) \(Int(before)) -> \(Int(after))\(after < before * 1.15 ? " FIXED" : "")")
+    static func picture(_ picture: CGRect, fills button: CGRect) -> Bool {
+        picture.insetBy(dx: -1, dy: -1).contains(button) || (abs(picture.midX - button.midX) <= 1 && abs(picture.midY - button.midY) <= 1)
+    }
+
+    static func saysAWord(_ label: String) -> Bool {
+        label.contains(/[\p{L}--[A-Za-z]]{2,}/)
+    }
+
+    static func saysSomething(_ words: String) -> Bool {
+        words.contains { $0.isLetter || $0.isNumber }
+    }
+
+    static func isDrawnBySystem(_ type: XCUIElement.ElementType) -> Bool { type == .menuItem || type == .segmentedControl }
+
+    static func wholest(_ seen: CGRect?, _ frame: CGRect, in window: CGRect) -> CGRect {
+        guard let seen else { return frame }
+        func room(_ frame: CGRect) -> CGFloat { min(frame.minY - window.minY, window.maxY - frame.maxY) }
+        return room(frame) > room(seen) ? frame : seen
+    }
+
+    static func isDrawnBySystemBar(_ type: XCUIElement.ElementType, label: String, identifier: String, barTitle: String) -> Bool {
+        switch type {
+        case .button: identifier == "BackButton"
+        case .staticText: !barTitle.isEmpty && label == barTitle
+        default: false
         }
     }
 
-    private static func heightsInOneSweep(of identities: Set<ElementIdentity>, in app: XCUIApplication, scene: String) -> [ElementIdentity: CGFloat] {
+    private static func sizesInOneSweep(
+        of standard: [ElementIdentity: CGRect],
+        clipped: Set<ElementIdentity>,
+        speakers: Set<ElementIdentity>,
+        standIns: [ElementIdentity: ElementIdentity],
+        in app: XCUIApplication,
+        scene: String
+    ) -> (sizes: [ElementIdentity: CGSize], letters: [ElementIdentity: CGFloat], words: [ElementIdentity: [WordsMeasure: DrawnWords]]) {
         let start = Date()
         let window = app.windows.firstMatch.frame
-        var missing = identities
-        var found: [ElementIdentity: CGFloat] = [:]
-        var previous = app.windows.firstMatch.screenshot().pngRepresentation
+        var missing = Set(standard.keys)
+        var unmeasured: Set<ElementIdentity> = []
+        var found: [ElementIdentity: CGSize] = [:]
+        var letters: [ElementIdentity: CGFloat] = [:]
+        var words: [ElementIdentity: [WordsMeasure: DrawnWords]] = [:]
         var drags = 0
-        while true {
-            if let root = try? app.snapshot() {
-                let present = heights(of: missing, in: root, window: window)
-                found.merge(present) { first, _ in first }
-                missing.subtract(present.keys)
+        var cutAtTheEdge = false
+        let bounds = clearBounds(of: app)
+        func isWhole(_ frame: CGRect) -> Bool { bounds.clear.contains(frame) || bounds.bars.contains { $0.contains(frame) } }
+        let strideIsLong = !app.collectionViews["chat.transcript"].firstMatch.exists
+        func look() -> [String] {
+            guard let root = try? app.snapshot() else { return [] }
+            let present = frames(of: missing, in: root, window: window).mapValues(\.size)
+            found.merge(present) { first, _ in first }
+            missing.subtract(present.keys)
+            unmeasured.formUnion(present.filter { identity, size in
+                let growth = TextGrowth(standard: standard[identity]?.size ?? .zero, largest: size)
+                if speakers.contains(identity) { return true }
+                return identity.type == .staticText ? clipped.contains(identity) && !growth.showsEveryWord : !growth.lettersGrew
+            }.keys)
+            let waiting = unmeasured.union(missing.compactMap { standIns[$0] })
+            let placed = waiting.isEmpty ? [:] : frames(of: waiting, in: root, window: window)
+            let whole = placed.filter { isWhole($0.value) }
+            cutAtTheEdge = placed.values.contains { !isWhole($0) && $0.intersects(bounds.clear) && $0.height < bounds.clear.height }
+            if !whole.isEmpty, let screen = pixels(of: app) {
+                letters.merge(whole.compactMapValues { screen.tallestMark(in: $0) }) { first, _ in first }
+                words.merge(whole.mapValues { frame in
+                    WordsMeasure.allCases.reduce(into: [:]) { $0[$1] = $1.words(in: frame, window: window, of: screen) }
+                }) { first, _ in first }
+                unmeasured.subtract(whole.keys)
+                missing = missing.filter { standIns[$0].map { whole[$0] == nil } ?? true }
             }
-            guard !missing.isEmpty, Date().timeIntervalSince(start) < largestTextSweepSeconds else { break }
-            DemoApp.drag(app, contentUp: true)
-            Thread.sleep(forTimeInterval: 0.6)
-            drags += 1
-            let current = app.windows.firstMatch.screenshot().pngRepresentation
-            if current == previous { break }
-            previous = current
+            return placement(of: root)
         }
-        print("A11Y_AUDIT_SWEEP \(scene) wanted=\(identities.count) missing=\(missing.count) drags=\(drags) seconds=\(Int(Date().timeIntervalSince(start)))")
-        return found
+        var previous = look()
+        for contentUp in [true, false] {
+            var fromSide = false
+            while !(missing.isEmpty && unmeasured.isEmpty), Date().timeIntervalSince(start) < largestTextSweepSeconds {
+                if strideIsLong {
+                    DemoApp.dragAlmostAScreen(app, within: bounds.clear, contentUp: contentUp, fromSide: fromSide, share: cutAtTheEdge ? shortStride : DemoApp.longStride)
+                } else {
+                    DemoApp.drag(app, contentUp: contentUp, fromSide: fromSide)
+                }
+                Thread.sleep(forTimeInterval: 0.6)
+                drags += 1
+                let current = look()
+                if current == previous {
+                    if fromSide { break }
+                    fromSide = true
+                    print("A11Y_AUDIT_DRAG_STUCK \(scene) contentUp=\(contentUp)")
+                }
+                previous = current
+            }
+        }
+        if !missing.isEmpty {
+            print("A11Y_AUDIT_GONE \(scene) \(missing.map { "\($0.type.rawValue):\($0.name)" }.sorted().joined(separator: " | ").prefix(300)) shown=\(previous.joined(separator: " | ").prefix(1500))")
+        }
+        print("A11Y_AUDIT_SWEEP \(scene) wanted=\(standard.count) missing=\(missing.count) unmeasured=\(unmeasured.count) drags=\(drags) seconds=\(Int(Date().timeIntervalSince(start)))")
+        return (found, letters, words)
     }
 
-    private static func heights(of identities: Set<ElementIdentity>, in root: XCUIElementSnapshot, window: CGRect) -> [ElementIdentity: CGFloat] {
-        var onScreen: [ElementIdentity: CGFloat] = [:]
-        var offScreen: [ElementIdentity: CGFloat] = [:]
+    private static func placement(of root: XCUIElementSnapshot) -> [String] {
+        var result: [String] = []
+        func walk(_ node: XCUIElementSnapshot) {
+            if !node.label.isEmpty || !node.identifier.isEmpty {
+                result.append("\(node.elementType.rawValue):\(node.identifier):\(node.label)@\(Int(node.frame.minX)),\(Int(node.frame.minY))")
+            }
+            for child in node.children { walk(child) }
+        }
+        walk(root)
+        return result
+    }
+
+    private static func frames(of identities: Set<ElementIdentity>, in root: XCUIElementSnapshot, window: CGRect) -> [ElementIdentity: CGRect] {
+        var onScreen: [ElementIdentity: CGRect] = [:]
+        var offScreen: [ElementIdentity: CGRect] = [:]
         func walk(_ node: XCUIElementSnapshot) {
             for name in Set([node.identifier, node.label]) where !name.isEmpty {
-                let identity = ElementIdentity(type: node.elementType, name: name)
-                guard identities.contains(identity) else { continue }
-                if window.intersects(node.frame) {
-                    if onScreen[identity] == nil { onScreen[identity] = node.frame.height }
-                } else if offScreen[identity] == nil {
-                    offScreen[identity] = node.frame.height
+                for identity in [ElementIdentity(type: node.elementType, name: name), ElementIdentity(type: .any, name: name)] where identities.contains(identity) {
+                    if window.intersects(node.frame) {
+                        onScreen[identity] = onScreen[identity].map { wordsFrame(in: $0, words: node.frame) } ?? node.frame
+                    } else {
+                        offScreen[identity] = offScreen[identity].map { wordsFrame(in: $0, words: node.frame) } ?? node.frame
+                    }
                 }
             }
             for child in node.children { walk(child) }
@@ -579,6 +860,18 @@ struct AuditKey: Hashable, Comparable, CustomStringConvertible, Sendable {
     }
 }
 
+enum WordsMeasure: CaseIterable {
+    case frame
+    case wholeRow
+
+    func words(in frame: CGRect, window: CGRect, of screen: ScreenPixels) -> DrawnWords? {
+        switch self {
+        case .frame: screen.words(in: frame)
+        case .wholeRow: screen.words(in: CGRect(x: window.minX, y: frame.minY, width: window.width, height: frame.height), ignoringEdges: true)
+        }
+    }
+}
+
 struct ElementIdentity: Hashable {
     let type: XCUIElement.ElementType
     let name: String
@@ -589,17 +882,15 @@ struct AuditFinding {
     let key: AuditKey
     let element: String
     let detail: String
+    let label: String
     let identity: ElementIdentity?
-    let standardHeight: CGFloat
-    let standardTop: CGFloat
     let frame: CGRect
     let type: XCUIAccessibilityAuditType
 
     init(scene: String, mode: String, issue: XCUIAccessibilityAuditIssue) {
         frame = issue.element?.frame ?? .zero
+        label = issue.element?.label ?? ""
         type = issue.auditType
-        standardHeight = issue.element?.frame.height ?? 0
-        standardTop = issue.element?.frame.minY ?? 0
         identity = issue.element.flatMap { element -> ElementIdentity? in
             guard let name = [element.identifier, element.label].first(where: { !$0.isEmpty }) else { return nil }
             return ElementIdentity(type: element.elementType, name: name)
@@ -614,9 +905,8 @@ struct AuditFinding {
     }
 
     init(scene: String, mode: String, failure: Error) {
-        standardHeight = 0
-        standardTop = 0
         frame = .zero
+        label = ""
         type = []
         identity = nil
         key = AuditKey(scene: scene, mode: mode, type: "auditDidNotFinish")
@@ -624,7 +914,11 @@ struct AuditFinding {
         detail = failure.localizedDescription
     }
 
+    var saysItsNameIsCode: Bool { key.type == "sufficientElementDescription" && detail.hasPrefix("Label not human-readable") }
     var isUnplacedContrast: Bool { identity == nil && key.type == "contrast" }
+    var isTextSize: Bool { key.type == "dynamicType" || key.type == "textClipped" }
+    var isUnplacedTextSize: Bool { identity == nil && isTextSize }
+    var isPlacedTextSize: Bool { identity != nil && isTextSize && frame.height > 0 }
 
     var json: [String: String] {
         ["scene": key.scene, "mode": key.mode, "type": key.type, "element": element, "detail": detail]

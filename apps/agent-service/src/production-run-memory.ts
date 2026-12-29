@@ -24,7 +24,7 @@ import { sameClassification } from "@himawari-agent/application/runtime-port";
 import {
   type EmbeddingBoundary,
   type EmbeddingRequest,
-  embeddingUsageFor,
+  localEmbeddingUsage,
 } from "@himawari-agent/memory-engine";
 import { isExternalContentSourceRef } from "./context-external-content.js";
 
@@ -334,12 +334,12 @@ export function createProductionRunMemory(options: {
       const timeout = AbortSignal.timeout(timeoutMs);
       const signal = context?.signal ? AbortSignal.any([context.signal, timeout]) : timeout;
       let response: Awaited<ReturnType<typeof send>>;
-      let usage: ReturnType<ReturnType<typeof embeddingUsageFor>>;
+      let usage: ReturnType<typeof localEmbeddingUsage>;
       try {
         response = await send({ timeoutMs, signal });
         signal.throwIfAborted();
         if (remaining() <= 0) throw new Error("EMBEDDING_DEADLINE_EXCEEDED");
-        usage = embeddingUsageFor(descriptor.provider)(
+        usage = localEmbeddingUsage(
           response,
           descriptor.model,
           options.configuration.memory.dimensions,
@@ -383,6 +383,7 @@ export function createProductionRunMemory(options: {
             cacheReadTokens: 0,
             cacheWriteTokens: 0,
             reportedCostMicros: descriptor.estimatedCostMicros,
+            answeredPricing: null,
           });
         } catch (accounting) {
           diagnose({
@@ -499,7 +500,8 @@ export function createProductionRunMemory(options: {
           PORT_ERROR_CODES.NOT_AUTHORITATIVE,
           "MEMORY_QUERY_CLASSIFICATION_MISMATCH",
         );
-      if (request.runId) automaticEmbeddingMs.delete(request.runId);
+      if (request.runId && request.anySimilarity !== true)
+        automaticEmbeddingMs.delete(request.runId);
       return scope.run(request, async () => {
         const found = await options.memory.search({
           ownerId: request.ownerId,
@@ -510,6 +512,8 @@ export function createProductionRunMemory(options: {
             limit: request.limit,
             allowedClassifications: modelVisibleClassifications(),
           },
+          ...(request.among ? { among: request.among } : {}),
+          ...(request.anySimilarity === true ? { anySimilarity: true, recordUse: false } : {}),
         });
         if (skippedSearches.has(request) && !embeddedSearches.has(request)) return [];
         return found.map(({ memory, score }) => ({

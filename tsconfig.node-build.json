@@ -14,7 +14,6 @@
   "include": [
     "apps/admin-cli/src/**/*.ts",
     "apps/agent-service/src/**/*.ts",
-    "apps/execution-worker/src/**/*.ts",
     "packages/*/src/**/*.ts"
   ],
   "exclude": ["**/*.test.ts"]

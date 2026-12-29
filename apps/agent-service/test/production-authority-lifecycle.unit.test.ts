@@ -1,15 +1,17 @@
-import type {
-  AgentAuthorityLease,
-  AgentId,
-  AuthorityLeaseId,
-  AuthorityLeasePort,
-  AuthorityLeaseRecord,
-  DeploymentAuthorityState,
-  DeploymentAuthorityStatePort,
-  DeploymentId,
-  ProductAuthorityFence,
+import {
+  type AgentAuthorityLease,
+  type AgentId,
+  ApplicationPortError,
+  type AuthorityLeaseId,
+  type AuthorityLeasePort,
+  type AuthorityLeaseRecord,
+  type DeploymentAuthorityState,
+  type DeploymentAuthorityStatePort,
+  type DeploymentId,
+  PORT_ERROR_CODES,
+  type ProductAuthorityFence,
 } from "@himawari-agent/application";
-import { createBeefRestaurantFixture, createV02Fixture } from "@himawari-agent/testing";
+import { createV02Fixture, RUN_IDENTITIES } from "@himawari-agent/testing";
 import { describe, expect, it, vi } from "vitest";
 import {
   PRODUCTION_AUTHORITY_LIFECYCLE_ERROR_CODES,
@@ -17,9 +19,8 @@ import {
   type ProductionAuthorityMirror,
 } from "../src/production-authority-lifecycle.js";
 
-const FIXTURE = createBeefRestaurantFixture();
-const OWNER_ID = FIXTURE.owner.id;
-const AGENT_ID = FIXTURE.agent.id;
+const OWNER_ID = RUN_IDENTITIES.ownerId;
+const AGENT_ID = RUN_IDENTITIES.agentId;
 const DEPLOYMENT_ID = createV02DeploymentId();
 const NOW = "2026-09-05T00:00:00.000Z";
 
@@ -72,6 +73,7 @@ class LeaseFixture implements AuthorityLeasePort {
   readonly releasedLeaseIds: AuthorityLeaseId[] = [];
   readonly deployment: DeploymentFixture;
   renewGate: Promise<void> | undefined;
+  renewError: Error | undefined;
   renewEntered: (() => void) | undefined;
   claimGate: Promise<void> | undefined;
   claimEntered: (() => void) | undefined;
@@ -101,7 +103,8 @@ class LeaseFixture implements AuthorityLeasePort {
 
   async renew(leaseId: AuthorityLeaseId, _durationMs: number): Promise<AuthorityLeaseRecord> {
     if (!this.currentRecord || this.currentRecord.lease.id !== leaseId)
-      throw new Error("LEASE_NOT_HELD");
+      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "LEASE_NOT_HELD");
+    if (this.renewError) throw this.renewError;
     this.renewEntered?.();
     if (this.renewGate) await this.renewGate;
     this.currentRecord = Object.freeze({
@@ -464,6 +467,21 @@ describe("ProductionAuthorityLifecycle", () => {
     });
     await service.stop();
     expect(leases.releasedLeaseIds).toEqual([]);
+  });
+
+  it("keeps authority when the database is busy and renews on the next try", async () => {
+    const deploymentStore = new DeploymentFixture();
+    const leases = new LeaseFixture(deploymentStore);
+    const service = lifecycle(deploymentStore, leases);
+    await service.start();
+    leases.renewError = new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "busy", {
+      sqliteCode: "SQLITE_BUSY",
+    });
+
+    await expect(service.renew()).rejects.toThrow("busy");
+    expect(service.state).toBe("active");
+    leases.renewError = undefined;
+    await expect(service.renew()).resolves.toMatchObject({ state: "active" });
   });
 
   it("does not let an in-flight renewal resurrect authority after stop", async () => {

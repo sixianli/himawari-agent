@@ -82,4 +82,39 @@ struct TranscriptStackTests {
         #expect(stack.differs(100, from: "a"))
         #expect(stack.height(of: "a") == 100)
     }
+
+    @Test func whatAnotherRowDrewInTheSameCellNeverChangesThisRowsHeight() {
+        let stack = stack([("answer", 640), ("question", 60)])
+        #expect(stack.correction(for: "question", drawn: DrawnRow(id: "answer", height: 640)) == nil)
+        #expect(stack.correction(for: "question", drawn: nil) == nil)
+    }
+
+    @Test func aRowGetsTheHeightItDrewOnlyWhenThatIsNotTheHeightItHas() {
+        let stack = stack([("answer", 284)])
+        #expect(stack.correction(for: "answer", drawn: DrawnRow(id: "answer", height: 284)) == nil)
+        #expect(stack.correction(for: "answer", drawn: DrawnRow(id: "answer", height: 284.3)) == nil)
+        #expect(stack.correction(for: "answer", drawn: DrawnRow(id: "answer", height: 624)) == 624)
+    }
+
+    @Test func aRowThatDrawsExactlyTheHeightItWasGuessedAtIsNotCorrected() {
+        var stack = TranscriptStack()
+        stack.arrange(["question"], width: 390)
+        #expect(stack.correction(for: "question", drawn: DrawnRow(id: "question", height: TranscriptStack.guess)) == nil)
+        #expect(stack.correction(for: "question", drawn: DrawnRow(id: "question", height: TranscriptStack.guess + 20)) == TranscriptStack.guess + 20)
+    }
+
+    @Test func drawnHeightsLandOnWholePixels() {
+        #expect(CGFloat(56.0).roundedUp(to: 3) == 56)
+        #expect(abs(CGFloat(56.1).roundedUp(to: 3) - 56 - CGFloat(1) / 3) < 0.0001)
+        #expect(CGFloat(56.1).roundedUp(to: 0) == 56.1)
+    }
+
+    @Test func olderRowsArrivingAboveLeaveTheRowBeingReadWhereItWas() {
+        var stack = stack([("reading", 300), ("next", 500)])
+        let held = HeldRow(id: "reading", top: stack.frames[0].minY - 40)
+        #expect(stack.offset(holding: held) == 40)
+        stack.arrange((0..<64).map { "old-\($0)" } + ["reading", "next"], width: 400)
+        #expect(stack.offset(holding: held) == 64 * TranscriptStack.guess + 40)
+        #expect(stack.offset(holding: HeldRow(id: "gone", top: 0)) == nil)
+    }
 }

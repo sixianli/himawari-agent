@@ -4,6 +4,7 @@ import {
   expandConfigurationWithMagpieModels,
   parseMagpieModelList,
   priceTiers,
+  readMagpieQuotas,
 } from "../src/production-magpie-models.js";
 import { resolveConfiguredModelDescriptorSet } from "../src/production-model-composition.js";
 
@@ -265,11 +266,11 @@ describe("Magpie model discovery", () => {
 
   it("leaves non-Magpie configurations alone without any request", async () => {
     calls.length = 0;
-    const gateway = configuration() as { modelDescriptors: { provider: string }[] };
+    const direct = configuration() as { modelDescriptors: { provider: string }[] };
     const original = {
-      ...gateway,
-      modelDescriptors: gateway.modelDescriptors.map((descriptor, index) =>
-        index === 0 ? { ...descriptor, provider: "vercel-ai-gateway" } : descriptor,
+      ...direct,
+      modelDescriptors: direct.modelDescriptors.map((descriptor, index) =>
+        index === 0 ? { ...descriptor, provider: "other-provider" } : descriptor,
       ),
     } as never;
     const expansion = await expandConfigurationWithMagpieModels(original, {
@@ -313,7 +314,13 @@ describe("Magpie model discovery", () => {
   it("gives every discovered model only the reasoning levels Magpie lists for it", async () => {
     const expansion = await expandConfigurationWithMagpieModels(configuration(), {
       resolveSecret: async () => "k",
-      fetch: jsonFetch(LIST),
+      fetch: jsonFetch({
+        data: [
+          ...LIST.data,
+          entry("opencode-go/hy4-flash", { reasoning_levels: ["high"] }),
+          entry("opencode-go/can-stop", { reasoning_levels: ["none", "low"] }),
+        ],
+      }),
     });
     const resolved = resolveConfiguredModelDescriptorSet(expansion.configuration);
     const pi = resolved.generation.filter(
@@ -325,14 +332,11 @@ describe("Magpie model discovery", () => {
     });
     const levels = async (ref: string) =>
       getPiModelPresentation(await port.resolve(ref)).thinkingLevels;
-    expect(await levels("model-primary")).toEqual(["off", "low", "medium", "high", "xhigh", "max"]);
-    expect(await levels("magpie:opencode-go/deepseek-v4-pro")).toEqual(["off", "high", "max"]);
-    expect(await levels("magpie:opencode-go/glm-5.3-flash")).toEqual([
-      "off",
-      "low",
-      "medium",
-      "high",
-    ]);
+    expect(await levels("model-primary")).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    expect(await levels("magpie:opencode-go/deepseek-v4-pro")).toEqual(["high", "max"]);
+    expect(await levels("magpie:opencode-go/hy4-flash")).toEqual(["off", "high"]);
+    expect(await levels("magpie:opencode-go/can-stop")).toEqual(["off", "low"]);
+    expect(await levels("magpie:opencode-go/glm-5.3-flash")).toEqual(["low", "medium", "high"]);
     expect(await levels("magpie:opencode-go/plain")).toEqual(["off"]);
     await port.close();
   });
@@ -396,7 +400,6 @@ describe("Magpie model discovery", () => {
       secretSource: { productionSuitable: true, resolve: async () => "secret" },
     });
     expect(getPiModelPresentation(await port.resolve("model-primary")).thinkingLevels).toEqual([
-      "off",
       "low",
       "medium",
       "high",
@@ -480,5 +483,31 @@ describe("Magpie model discovery", () => {
       onDiagnostic: (event) => events.push(event),
     });
     expect(events.map(({ event }) => event)).toContain("magpie-models.primary_missing_from_list");
+  });
+
+  it("[ADR-0414] 带着聊天那把钥匙读 Magpie 留着的额度；反向：主模型不走 Magpie 就不读，读不到就报错，不当成还有额度", async () => {
+    calls.length = 0;
+    const read = (given: unknown, status = 200) =>
+      readMagpieQuotas(given as never, {
+        kept: true,
+        resolveSecret: async () => " key ",
+        fetch: jsonFetch({ quotas: ["kept"] }, status),
+      });
+    expect(await read(configuration())).toEqual({ quotas: ["kept"] });
+    expect(calls).toEqual([
+      { url: "http://127.0.0.1:3425/v1/magpie/quotas?kept=1", authorization: "Bearer key" },
+    ]);
+    await expect(read(configuration(), 503)).rejects.toThrow("MAGPIE_QUOTAS_HTTP_503");
+    calls.length = 0;
+    const direct = configuration() as { modelDescriptors: { provider: string }[] };
+    const elsewhere = {
+      ...direct,
+      modelDescriptors: direct.modelDescriptors.map((descriptor) => ({
+        ...descriptor,
+        provider: "other-provider",
+      })),
+    };
+    expect(await read(elsewhere)).toBeUndefined();
+    expect(calls).toEqual([]);
   });
 });

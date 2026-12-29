@@ -1,4 +1,4 @@
-import type { ActionLedgerEntry } from "@himawari-agent/application";
+import type { ActionLedgerEntry, OwedStatus } from "@himawari-agent/application";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
@@ -6,15 +6,18 @@ import { MAIL_SEND_CAPABILITY_REF } from "./production-mail-send.js";
 import type { MemoryWriteAction } from "./production-memory-write.js";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
+  MEMORY_IMPORT_CAPABILITY_REF,
   MEMORY_SAVE_CAPABILITY_REF,
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
 import {
-  RULE_SET_CAPABILITY_REF,
-  RULE_UNDO_CAPABILITY_REF,
-  ruleKeyFor,
-} from "./production-owner-rules.js";
+  OWED_RECORD_CAPABILITY_REF,
+  OWED_UPDATE_CAPABILITY_REF,
+  type OwedSaid,
+  type OwedState,
+} from "./production-owed.js";
 import { DEVICE_ACTION_CAPABILITY_REF } from "./production-perception-tools.js";
+import { PHONE_CALL_PLACE_CAPABILITY_REF } from "./production-phone-call-tool.js";
 import {
   REMINDER_CANCEL_CAPABILITY_REF,
   REMINDER_SET_CAPABILITY_REF,
@@ -23,7 +26,10 @@ import {
   SETTINGS_CHANGE_CAPABILITY_REF,
   SETTINGS_UNDO_CAPABILITY_REF,
 } from "./production-settings-tools.js";
+import { SKILL_WRITE_CAPABILITY_REF } from "./production-skill-writer.js";
+import { SOUL_UPDATE_CAPABILITY_REF } from "./production-soul-writer.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
+import { PROJECT_MERGE_CAPABILITY_REF } from "./project-merge-entry.js";
 
 export type Wording = Readonly<{ zh: string; en: string; ja: string }>;
 
@@ -65,13 +71,15 @@ export const ACTION_THING_NAMES: ReadonlyMap<string, Wording> = new Map([
     MEMORY_FORGET_CAPABILITY_REF,
     { zh: "作废的记忆", en: "Forgotten memory", ja: "無効にした記憶" },
   ],
+  [
+    MEMORY_IMPORT_CAPABILITY_REF,
+    { zh: "从文件存下的记忆", en: "Memories from a file", ja: "ファイルから保存した記憶" },
+  ],
   [REMINDER_SET_CAPABILITY_REF, { zh: "提醒", en: "Reminder", ja: "リマインダー" }],
   [
     REMINDER_CANCEL_CAPABILITY_REF,
     { zh: "取消的提醒", en: "Canceled reminder", ja: "取り消したリマインダー" },
   ],
-  [RULE_SET_CAPABILITY_REF, { zh: "规则", en: "Rule", ja: "ルール" }],
-  [RULE_UNDO_CAPABILITY_REF, { zh: "撤销的规则", en: "Removed rule", ja: "取り消したルール" }],
   [SCHEDULED, { zh: "定时任务", en: "Scheduled task", ja: "定期タスク" }],
   [CONDITION_CREATE, { zh: "条件任务", en: "Conditional task", ja: "条件付きタスク" }],
   [
@@ -89,19 +97,35 @@ export const ACTION_THING_NAMES: ReadonlyMap<string, Wording> = new Map([
     SETTINGS_UNDO_CAPABILITY_REF,
     { zh: "改回的设置", en: "Restored setting", ja: "元に戻した設定" },
   ],
+  [
+    OWED_RECORD_CAPABILITY_REF,
+    { zh: "还没办成，先记着", en: "Not done yet, noted", ja: "まだできていないので記録" },
+  ],
+  [
+    OWED_UPDATE_CAPABILITY_REF,
+    {
+      zh: "改了的欠着的事",
+      en: "Changed owed item",
+      ja: "変更した「まだできていないこと」",
+    },
+  ],
   [MAIL_SEND_CAPABILITY_REF, { zh: "发出的邮件", en: "Sent email", ja: "送信したメール" }],
+  [PHONE_CALL_PLACE_CAPABILITY_REF, { zh: "打的电话", en: "Phone call", ja: "かけた電話" }],
   [BROWSER_CAPABILITY_REF, { zh: "网页操作", en: "Web action", ja: "Web 操作" }],
+  [SOUL_UPDATE_CAPABILITY_REF, { zh: "Soul", en: "Soul", ja: "Soul" }],
+  [SKILL_WRITE_CAPABILITY_REF, { zh: "技能", en: "Skill", ja: "スキル" }],
   [FILE_CHANGE_CAPABILITY_REF, { zh: "文件", en: "File", ja: "ファイル" }],
+  [PROJECT_MERGE_CAPABILITY_REF, { zh: "合进去的改动", en: "Merged change", ja: "取り込んだ変更" }],
 ]);
 
 export const ACTION_REMOVES_THING: ReadonlySet<string> = new Set([
   MEMORY_FORGET_CAPABILITY_REF,
   REMINDER_CANCEL_CAPABILITY_REF,
-  RULE_UNDO_CAPABILITY_REF,
   CONDITION_CANCEL,
 ]);
 
 const FACT = {
+  stored: { zh: "存下", en: "Saved", ja: "保存" },
   remindAt: { zh: "提醒时间", en: "Reminds you", ja: "通知日時" },
   dueAt: { zh: "事情时间", en: "Happens", ja: "予定日時" },
   repeat: { zh: "重复", en: "Repeats", ja: "繰り返し" },
@@ -113,9 +137,58 @@ const FACT = {
   until: { zh: "等到", en: "Until", ja: "期限" },
   before: { zh: "原来", en: "Before", ja: "変更前" },
   after: { zh: "改成", en: "Now", ja: "変更後" },
+  usedWhen: { zh: "什么时候用", en: "Used for", ja: "使う場面" },
+  version: { zh: "版本", en: "Version", ja: "バージョン" },
+  removed: { zh: "删掉了", en: "Removed", ja: "削除しました" },
+  bundled: { zh: "自带的那份", en: "The built-in one", ja: "標準のもの" },
+  state: { zh: "状态", en: "Status", ja: "状態" },
+  switchedOff: { zh: "已停用", en: "Turned off", ja: "オフ" },
   on: { zh: "开", en: "On", ja: "オン" },
   off: { zh: "关", en: "Off", ja: "オフ" },
+  missing: { zh: "缺的本事", en: "Missing ability", ja: "足りない能力" },
+  said: { zh: "你说过", en: "You said", ja: "あなたの言葉" },
+  notDone: { zh: "没办成是因为", en: "Not done because", ja: "できなかった理由" },
+  onceAble: { zh: "有了以后", en: "Once it can", ja: "できるようになったら" },
+  asksFirst: {
+    zh: "先来问你还要不要，不会自己动手",
+    en: "It asks if you still want this; it won't act on its own",
+    ja: "まだ必要かを先に聞きます。勝手には進めません",
+  },
+  progress: { zh: "做到哪了", en: "Got as far as", ja: "進み具合" },
+  why: { zh: "为什么", en: "Why", ja: "理由" },
 } as const satisfies Record<string, Wording>;
+
+const versionWords = (version: number): Wording => ({
+  zh: `第 ${version} 版`,
+  en: String(version),
+  ja: `第 ${version} 版`,
+});
+
+const OWED_STATUS: Readonly<Record<OwedStatus, Wording>> = {
+  owed: { zh: "欠着", en: "Still owed", ja: "まだできていません" },
+  asked: { zh: "能办了", en: "Ready", ja: "できるようになりました" },
+  doing: { zh: "在办", en: "In progress", ja: "対応中" },
+  done: { zh: "办成了", en: "Done", ja: "できました" },
+  dropped: { zh: "不要了", en: "Dropped", ja: "不要" },
+  outdated: { zh: "过时了", en: "Out of date", ja: "時期を過ぎました" },
+};
+
+function saidOn({ day, text }: OwedSaid): Wording {
+  const [, month, date] = day.split("-").map(Number);
+  return {
+    zh: `${month} 月 ${date} 日“${text}”`,
+    en: `${day}: “${text}”`,
+    ja: `${month}月${date}日「${text}」`,
+  };
+}
+
+function lacks(missing: string): Wording {
+  return {
+    zh: `我还缺一样本事：${missing}`,
+    en: `It still lacks one ability: ${missing}`,
+    ja: `まだ足りない能力：${missing}`,
+  };
+}
 
 function field(output: unknown, name: string): unknown {
   return output !== null && typeof output === "object" && !Array.isArray(output)
@@ -160,6 +233,11 @@ export function actionThingReaders(options: {
       number: number | undefined,
     ): Promise<{ readonly text: string; readonly before: string | null } | undefined>;
   };
+  readonly memoryImports?: {
+    describeBatch(
+      batchId: string,
+    ): Promise<{ readonly fileName: string; readonly itemCount: number } | undefined>;
+  };
   readonly reminders?: {
     describeAction(reminderId: string): Promise<
       | {
@@ -171,12 +249,6 @@ export function actionThingReaders(options: {
         }
       | undefined
     >;
-  };
-  readonly rules?: {
-    describeAction(input: {
-      readonly key?: string;
-      readonly ruleId?: string;
-    }): Promise<{ readonly text: string; readonly live: boolean } | undefined>;
   };
   readonly tasks?: {
     describeScheduled(
@@ -213,19 +285,55 @@ export function actionThingReaders(options: {
       >;
     };
   };
+  readonly skills?: {
+    describeAction(output: unknown): Promise<
+      | {
+          readonly title: string;
+          readonly description: string;
+          readonly version: number | null;
+          readonly enabled: boolean;
+          readonly live: boolean;
+        }
+      | undefined
+    >;
+  };
+  readonly soul?: {
+    describeAction(output: unknown): Promise<
+      | {
+          readonly version: number;
+          readonly before: string | null;
+          readonly after: string | null;
+          readonly live: boolean;
+        }
+      | undefined
+    >;
+  };
   readonly settings?: {
     describeRecorded(input: { readonly runId: string; readonly toolCallId: string }): Promise<
       | {
           readonly name: Wording;
           readonly values: Readonly<Record<string, unknown>>;
           readonly before: Readonly<Record<string, unknown>>;
+          readonly ability:
+            | { readonly name: Wording; readonly before: Wording; readonly after: Wording }
+            | undefined;
+        }
+      | undefined
+    >;
+  };
+  readonly owed?: {
+    describeAction(input: { readonly runId: string; readonly toolCallId: string }): Promise<
+      | {
+          readonly now: OwedState;
+          readonly before: OwedState | null;
+          readonly said: OwedSaid | null;
         }
       | undefined
     >;
   };
 }): ReadonlyMap<string, ActionThingReader> {
   const readers = new Map<string, ActionThingReader>();
-  const { memory, reminders, rules, tasks, settings } = options;
+  const { memory, memoryImports, reminders, tasks, settings, skills, soul, owed } = options;
   if (memory) {
     const remembered =
       (action: MemoryWriteAction): ActionThingReader =>
@@ -247,6 +355,27 @@ export function actionThingReaders(options: {
     readers.set(MEMORY_UPDATE_CAPABILITY_REF, remembered("update"));
     readers.set(MEMORY_FORGET_CAPABILITY_REF, remembered("forget"));
   }
+  if (memoryImports)
+    readers.set(MEMORY_IMPORT_CAPABILITY_REF, async (_entry, output) => {
+      const batchId = field(await output(), "batch");
+      if (typeof batchId !== "string") return undefined;
+      const found = await memoryImports.describeBatch(batchId);
+      if (!found) return undefined;
+      const count = String(found.itemCount);
+      return {
+        text: same(found.fileName),
+        before: null,
+        facts: [
+          {
+            label: FACT.stored,
+            value: { zh: `${count} 条`, en: `${count} memories`, ja: `${count} 件` },
+            at: null,
+          },
+        ],
+        live: null,
+        open: null,
+      };
+    });
   if (reminders) {
     const reminder: ActionThingReader = async (_entry, output) => {
       const reminderId = field(await output(), "reminderId");
@@ -268,35 +397,6 @@ export function actionThingReaders(options: {
     };
     readers.set(REMINDER_SET_CAPABILITY_REF, reminder);
     readers.set(REMINDER_CANCEL_CAPABILITY_REF, reminder);
-  }
-  if (rules) {
-    const rule =
-      (
-        lookup: (
-          entry: ActionLedgerEntry,
-          output: unknown,
-        ) => {
-          readonly key?: string;
-          readonly ruleId?: string;
-        },
-      ): ActionThingReader =>
-      async (entry, output) => {
-        const found = await rules.describeAction(lookup(entry, await output()));
-        return found
-          ? { text: same(found.text), before: null, facts: [], live: found.live, open: null }
-          : undefined;
-      };
-    readers.set(
-      RULE_SET_CAPABILITY_REF,
-      rule((entry) => ({ key: ruleKeyFor(entry.runId, entry.toolCallId) })),
-    );
-    readers.set(
-      RULE_UNDO_CAPABILITY_REF,
-      rule((_entry, output) => {
-        const ruleId = field(field(output, "undone"), "ruleId");
-        return typeof ruleId === "string" ? { ruleId } : {};
-      }),
-    );
   }
   if (tasks) {
     readers.set(SCHEDULED, async (entry) => {
@@ -341,6 +441,49 @@ export function actionThingReaders(options: {
     readers.set(CONDITION_UPDATE, condition("update"));
     readers.set(CONDITION_CANCEL, condition("cancel"));
   }
+  if (owed) {
+    const thing: ActionThingReader = async (entry) => {
+      const found = await owed.describeAction({
+        runId: entry.runId,
+        toolCallId: entry.toolCallId,
+      });
+      if (!found) return undefined;
+      const { now, before, said } = found;
+      if (entry.capabilityRef === OWED_RECORD_CAPABILITY_REF)
+        return {
+          text: same(now.what),
+          before: null,
+          facts: [
+            ...(said ? [{ label: FACT.said, value: saidOn(said), at: null }] : []),
+            { label: FACT.notDone, value: lacks(now.missing), at: null },
+            { label: FACT.onceAble, value: FACT.asksFirst, at: null },
+          ],
+          live: null,
+          open: null,
+        };
+      const facts: ActionFact[] = [];
+      if (before && before.status !== now.status)
+        facts.push(
+          { label: FACT.before, value: OWED_STATUS[before.status], at: null },
+          { label: FACT.after, value: OWED_STATUS[now.status], at: null },
+        );
+      if (now.note !== null && now.note !== before?.note)
+        facts.push({ label: FACT.why, value: same(now.note), at: null });
+      facts.push(
+        { label: FACT.missing, value: same(now.missing), at: null },
+        { label: FACT.progress, value: same(now.progress), at: null },
+      );
+      return {
+        text: same(now.what),
+        before: before && before.what !== now.what ? same(before.what) : null,
+        facts,
+        live: null,
+        open: null,
+      };
+    };
+    readers.set(OWED_RECORD_CAPABILITY_REF, thing);
+    readers.set(OWED_UPDATE_CAPABILITY_REF, thing);
+  }
   if (settings) {
     const setting: ActionThingReader = async (entry) => {
       const found = await settings.describeRecorded({
@@ -348,13 +491,16 @@ export function actionThingReaders(options: {
         toolCallId: entry.toolCallId,
       });
       if (!found) return undefined;
+      const { ability } = found;
       return {
-        text: found.name,
+        text: ability?.name ?? found.name,
         before: null,
-        facts: [
-          ...settingFacts(found.before, FACT.before),
-          ...settingFacts(found.values, FACT.after),
-        ],
+        facts: ability
+          ? [
+              { label: FACT.before, value: ability.before, at: null },
+              { label: FACT.after, value: ability.after, at: null },
+            ]
+          : [...settingFacts(found.before, FACT.before), ...settingFacts(found.values, FACT.after)],
         live: null,
         open: null,
       };
@@ -362,5 +508,39 @@ export function actionThingReaders(options: {
     readers.set(SETTINGS_CHANGE_CAPABILITY_REF, setting);
     readers.set(SETTINGS_UNDO_CAPABILITY_REF, setting);
   }
+  if (soul)
+    readers.set(SOUL_UPDATE_CAPABILITY_REF, async (_entry, output) => {
+      const found = await soul.describeAction(await output());
+      if (!found) return undefined;
+      const { version, before, after, live } = found;
+      return {
+        text: after === null ? FACT.removed : same(after),
+        before: before === null ? null : same(before),
+        facts: [{ label: FACT.version, value: versionWords(version), at: null }],
+        live,
+        open: null,
+      };
+    });
+  if (skills)
+    readers.set(SKILL_WRITE_CAPABILITY_REF, async (_entry, output) => {
+      const found = await skills.describeAction(await output());
+      if (!found) return undefined;
+      const { version } = found;
+      return {
+        text: same(found.title),
+        before: null,
+        facts: [
+          { label: FACT.usedWhen, value: same(found.description), at: null },
+          {
+            label: FACT.version,
+            value: version === null ? FACT.bundled : versionWords(version),
+            at: null,
+          },
+          ...(found.enabled ? [] : [{ label: FACT.state, value: FACT.switchedOff, at: null }]),
+        ],
+        live: found.live,
+        open: null,
+      };
+    });
   return readers;
 }

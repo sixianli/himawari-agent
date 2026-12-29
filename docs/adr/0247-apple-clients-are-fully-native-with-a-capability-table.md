@@ -20,6 +20,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - [Andy 的原话](#owner-words)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [业界怎么做](#industry)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -59,20 +60,32 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## 决定
 
-1. **App 里全部页面都用原生界面做，不嵌网页。** 聊天、语音、记忆、规则、设置、审批、提醒记录、文件、用量、“感知到的”、设备管理、数据导出，以及网页上的能力、授权、帮手、待采纳的改进、工作区、服务器状态，在 iPhone 上都是原生页面，按手机的用法重新设计。只有第三方授权（例如 Gmail）按苹果的要求用系统登录面板打开。ADR 0229 决定第 3 条里“不常用的页面嵌网页”和“嵌入的网页用设备凭据换短期网页会话”不再执行。
-2. **原生页面不另写业务逻辑。** 网关的每一种消息类型登记进一张客户端能力表，设备接口 `POST gateway` 验签后按表放行，交给和网页同一个处理程序。表里每种类型标一档：
+1. **App 里全部页面都用原生界面做，不嵌网页。** 只有第三方授权（例如 Gmail）按苹果的要求用系统登录面板打开。有哪些页面、从哪里进，以 [App 信息架构表](../../clients/apple/information-architecture.json) 和能力表里的页面清单为准，这里不抄。
+2. **原生页面不另写业务逻辑。** 网关的每一种消息类型登记进一张客户端能力表（`packages/gateway-contracts/src/client-capabilities.ts`），设备接口 `POST gateway` 验签后按表放行，交给同一个处理程序。表里每种类型标一档：
    - 读：设备密钥签名。
-   - 日常：对话里的日常操作（新建、发消息、改名、置顶、归档、恢复、移到废纸篓等），设备密钥签名。依据前提 5：这些都比发消息轻，而且能撤回。
+   - 日常：对话里的日常操作（发消息、改名、置顶、归档、恢复等），设备密钥签名。依据前提 5：这些都比发消息轻，而且能撤回。
    - 收紧：关掉或暂停某一项感知、暂停记忆、让正在跑的一轮停下，设备密钥签名。依据前提 3，这一档的每一行除了类型还写明正文必须恰好是什么；正文不符的请求按“改”处理。
-   - 改：改规则、删记忆、改设置、导出、移除设备、配对新设备、重新打开感知等，每次用确认密钥签一个一次性挑战值（依据前提 4）。
+   - 改：改规则、删记忆、改设置、导出、移除设备、重新打开感知等，每次用确认密钥签一个一次性挑战值（依据前提 4）。
    - 手机上不做：写明原因，设备接口拒绝。
-3. **两边不能悄悄不一致。** 第 11 批新增 `npm run check:client-parity`：网关合约那几个数组（前提 1）里属于查询和命令的每一种、页面清单（前提 2）里的每个页面，都要在能力表里登记，否则检查失败；Swift 那边的消息类型清单由能力表生成。这道检查落地之前，不得声称两边已有自动检查保护。
-4. **确认密钥不再用来换网页会话。** ADR 0229 决定第 4 条里“给高风险审批和换网页会话用”改为“给高风险审批和‘改’这一档的命令用”；“App 里嵌的网页要另换一个短期网页会话”一句不再执行。只拿到设备密钥、主人不在场时，仍然做不了改规则、删记忆、导出这些事。
-5. **客户端界面先出原型，Andy 批准后才动工。** 第一次批准的一版存在 `docs/assets/apple-clients/2026-11-12-v1/`，换成选定图标并补齐页面的一版存在 `docs/assets/apple-clients/2026-11-12-v2/`，现行的界面基线见 [ADR 0258](0258-each-apple-device-plays-to-its-strength.md)；原型没画到的页面由设计线程补原型给 Andy 看过再做。
+3. **两边不能悄悄不一致。** `npm run check:client-parity`：网关合约那几个数组（前提 1）里属于查询和命令的每一种，都要在能力表里登记，否则检查失败；Swift 那边的消息类型清单和页面清单由能力表生成。
+4. **确认密钥只给高风险操作用。** 它签高风险审批和“改”这一档的命令，不用来换任何会话。只拿到设备密钥、主人不在场时，做不了改规则、删记忆、导出这些事。
+
+客户端界面先出原型，Andy 批准后才动工；界面基线见[界面设计规范](../ui-ux-design-guide.md)。
 
 原则取舍：第 2 条“收紧”不用面容，依据的是用户主权（想让它少看少听时不该被拦）；往回打开要面容，依据的是边界与可逆性。
 
 [↑ 回到阅读导航](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/tooling/information-architecture-check.test.mjs`「passes on the entries and table in the repository」；`npm run check:information-architecture`；`npm run check:client-parity` | |
+| 2 | 已做 | `test/integration/device-gateway.test.ts`「“读”只要设备密钥签名，结果和网页同一个处理程序给的一样」；`test/integration/device-gateway.test.ts`「“改”没有确认签名时被拒，用一次性挑战值加确认签名才执行，并记审计」；`test/integration/device-gateway.test.ts`「拒绝手机上不做的、不认识的、自带身份字段的和自带近期验证引用的请求」；`packages/gateway-contracts/test/client-capabilities.contract.test.ts`「只有让 Himawari 收集得更少的那个值算收紧，往回打开要面容」 | |
+| 3 | 已做 | `npm run check:client-parity`；`test/tooling/client-parity.test.ts`「生成的 Swift 跟着能力表变：表里加一种类型而文件没重生成就对不上」 | |
+| 4 | 已做 | `test/integration/device-gateway.test.ts`「挑战值只能用一次、过期作废、不能拿别的设备的来用」；`test/integration/device-gateway.test.ts`「正文带别的设置的开关和记忆的每种动作都算“改”，只用设备密钥签被拒」 | |
 
 <a id="industry"></a>
 

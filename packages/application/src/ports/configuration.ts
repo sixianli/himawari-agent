@@ -1,7 +1,6 @@
 import type { AgentId, DeploymentId, OwnerId } from "@himawari-agent/domain";
 import type { ApplePushConfiguration } from "./apple-push.js";
 import type { DeviceConfiguration } from "./device-limits.js";
-import type { ModelProviderRouting } from "./intelligence.js";
 import type { JudgmentsConfiguration } from "./judgment.js";
 import type { PerceptionConfiguration } from "./perception.js";
 import type { WebProviderId } from "./web-providers.js";
@@ -29,7 +28,6 @@ interface ConfiguredModelDescriptorBase {
   readonly secretRef: string | null;
   readonly capabilities: readonly string[];
   readonly cost: ModelCostDescriptor;
-  readonly providerRouting?: ModelProviderRouting;
 }
 
 interface ConfiguredGenerationModelDescriptorBase extends ConfiguredModelDescriptorBase {
@@ -51,16 +49,7 @@ export interface ConfiguredCompletionsGenerationModelDescriptor
   readonly baseUrl?: string;
 }
 
-export interface ConfiguredTypeSafeGenerationModelDescriptor
-  extends Omit<ConfiguredGenerationModelDescriptorBase, "role"> {
-  readonly role: "specialist";
-  readonly api: "typesafe-systemone";
-  readonly modelVersion?: string;
-}
-
-export type ConfiguredGenerationModelDescriptor =
-  | ConfiguredCompletionsGenerationModelDescriptor
-  | ConfiguredTypeSafeGenerationModelDescriptor;
+export type ConfiguredGenerationModelDescriptor = ConfiguredCompletionsGenerationModelDescriptor;
 
 export interface ConfiguredEmbeddingModelDescriptor extends ConfiguredModelDescriptorBase {
   readonly role: "embedding";
@@ -70,7 +59,6 @@ export interface ConfiguredEmbeddingModelDescriptor extends ConfiguredModelDescr
 
 export type ConfiguredModelDescriptor =
   | ConfiguredCompletionsGenerationModelDescriptor
-  | ConfiguredTypeSafeGenerationModelDescriptor
   | ConfiguredEmbeddingModelDescriptor;
 
 export interface ConfiguredMemoryDescriptor {
@@ -164,28 +152,8 @@ export interface IdentityConfiguration {
   readonly recentAuthentication: RecentAuthenticationConfiguration;
 }
 
-export interface CapabilityDeploymentConfiguration {
-  readonly snapshotPath: string;
-  readonly sha256: string;
-}
-
-export interface TaskEnvironmentImageConfiguration {
-  readonly reference: string;
-  readonly digest: string;
-  readonly pin: "registry-digest" | "image-id";
-}
-
-export interface TaskEnvironmentConfiguration {
-  readonly backendRef: string;
-  readonly dockerExecutable: string;
-  readonly dockerHost: string | null;
-  readonly image: TaskEnvironmentImageConfiguration;
-  readonly egressImage: TaskEnvironmentImageConfiguration;
-}
-
-export interface FileReadRouteConfiguration {
+export interface ToolRouteConfiguration {
   readonly hostId: string;
-  readonly workerInstanceId: string;
   readonly grantId: string;
   readonly capabilityRef: string;
   readonly capabilityVersion: string;
@@ -193,8 +161,8 @@ export interface FileReadRouteConfiguration {
 }
 
 export type PublicSearchRouteConfiguration = (
-  | FileReadRouteConfiguration
-  | (Omit<FileReadRouteConfiguration, "grantId"> & {
+  | ToolRouteConfiguration
+  | (Omit<ToolRouteConfiguration, "grantId"> & {
       readonly scopeSource: "private_temp";
     })
 ) &
@@ -205,11 +173,11 @@ export interface WebProviderRouteConfiguration {
   readonly providerSecrets?: Readonly<Partial<Record<WebProviderId, string>>>;
 }
 
-export type PublicFetchRouteConfiguration = Omit<FileReadRouteConfiguration, "grantId"> & {
+export type PublicFetchRouteConfiguration = Omit<ToolRouteConfiguration, "grantId"> & {
   readonly scopeSource: "private_temp";
 } & WebProviderRouteConfiguration;
 
-export interface CodingRouteConfiguration extends FileReadRouteConfiguration {
+export interface CodingRouteConfiguration extends ToolRouteConfiguration {
   readonly enabledTools: readonly ("read" | "write" | "edit" | "bash" | "find" | "grep" | "ls")[];
   readonly approval?: "workspace_auto" | "ask";
 }
@@ -271,30 +239,9 @@ export interface ProactiveConfiguration {
   readonly intervalMs: number;
   readonly perCheckMs: number;
   readonly dailyCostMicros: number;
-  readonly ruleReplayDays: number;
-  readonly ruleReplayMailsPerOutcome: number;
   readonly reviewBudgetSeconds: number;
   readonly reviewSecondsPerItem: number;
-  readonly reviewSilentSharePermille: number;
-  readonly reviewPrereview: ReviewPrereviewConfiguration;
   readonly reviewMemoryUnusedDays: number;
-}
-
-export interface ReviewPrereviewConfiguration {
-  readonly enabled: boolean;
-  readonly dailyLimit: number;
-  readonly dailyCostMicros: number;
-  readonly perRun: number;
-  readonly requestTimeoutMs: number;
-  readonly historyDays: number;
-  readonly historyMinimum: number;
-  readonly reduction: {
-    readonly enabled: boolean;
-    readonly hiddenAgreementPermille: number;
-    readonly confidencePermille: number;
-    readonly auditPermille: number;
-    readonly windowDays: number;
-  };
 }
 
 export interface ImportDuplicateTuning {
@@ -355,6 +302,7 @@ export interface InboxConfiguration {
   readonly ownerWaitSeconds?: number;
   readonly reminderWaitSeconds?: number;
   readonly eventWaitSeconds?: number;
+  readonly ownerHeardWithinSeconds?: number;
   readonly subthreadLayers?: number;
   readonly subthreadTreeBudgetDollars?: number;
 }
@@ -387,6 +335,7 @@ export const INBOX_SETTING_DEFINITIONS = Object.freeze([
   { key: "ownerWaitSeconds", unit: "seconds", minimum: 1, maximum: 60, defaultValue: 3 },
   { key: "reminderWaitSeconds", unit: "seconds", minimum: 1, maximum: 60, defaultValue: 3 },
   { key: "eventWaitSeconds", unit: "seconds", minimum: 1, maximum: 3600, defaultValue: 60 },
+  { key: "ownerHeardWithinSeconds", unit: "seconds", minimum: 0, maximum: 60, defaultValue: 5 },
   { key: "subthreadLayers", unit: "layers", minimum: 2, maximum: 10, defaultValue: 3 },
   {
     key: "subthreadTreeBudgetDollars",
@@ -420,6 +369,7 @@ export const INBOX_LOOP_DEFAULTS = Object.freeze({
   ownerWaitSeconds: inboxSettingDefinition("ownerWaitSeconds").defaultValue,
   reminderWaitSeconds: inboxSettingDefinition("reminderWaitSeconds").defaultValue,
   eventWaitSeconds: inboxSettingDefinition("eventWaitSeconds").defaultValue,
+  ownerHeardWithinSeconds: inboxSettingDefinition("ownerHeardWithinSeconds").defaultValue,
 });
 
 export interface ToolRefusalConfiguration {
@@ -445,16 +395,32 @@ export interface BrowserConfiguration {
   readonly navigationTimeoutMs: number;
   readonly actionTimeoutMs: number;
   readonly settleMs: number;
+  readonly publicKeepDays: number;
   readonly slowAfterMs: number;
   readonly reopenAfterMs: number;
   readonly giveUpAfterMs: number;
+  readonly refusalKeepHours: number;
   readonly handOver: BrowserHandOverConfiguration;
 }
 
 export interface BrowserHandOverConfiguration {
-  readonly waitSeconds: number;
   readonly controlSeconds: number;
   readonly warnSeconds: number;
+}
+
+export interface RunEndingsConfiguration {
+  readonly goOn: boolean;
+}
+
+export interface ProjectsGithubConfiguration {
+  readonly secretRef: string;
+  readonly appId: string;
+  readonly requestTimeoutSeconds: number;
+}
+
+export interface ProjectPaceConfiguration {
+  readonly quietMinutes: number;
+  readonly commandMinutes: number;
 }
 
 export interface RunPolicyConfiguration {
@@ -464,9 +430,12 @@ export interface RunPolicyConfiguration {
   readonly approvalBodyPreviewCharacters?: number;
   readonly toolRefusals?: ToolRefusalConfiguration;
   readonly judgments?: JudgmentsConfiguration;
+  readonly runEndings?: RunEndingsConfiguration;
   readonly realEval?: RealEvalConfiguration;
   readonly importDuplicates?: ImportDuplicateTuning;
   readonly applePush?: ApplePushConfiguration;
+  readonly projectsGithub?: ProjectsGithubConfiguration;
+  readonly projectPace?: ProjectPaceConfiguration;
   readonly device?: DeviceConfiguration;
   readonly homeFeed?: HomeFeedConfiguration;
   readonly searchAsk?: SearchAskConfiguration;
@@ -477,18 +446,83 @@ export interface RunPolicyConfiguration {
   readonly coding?: CodingRouteConfiguration;
   readonly publicSearch?: PublicSearchRouteConfiguration;
   readonly publicFetch?: PublicFetchRouteConfiguration;
-  readonly fileRead?: FileReadRouteConfiguration;
   readonly automaticReview?: AutomaticReviewConfiguration;
   readonly version: string;
   readonly freezeThreadPrompts?: boolean;
   readonly operator?: boolean;
   readonly cacheAlert?: CacheAlertConfiguration;
   readonly fileDiff?: FileDiffConfiguration;
+  readonly skills?: SkillsConfiguration;
   readonly requestTextRetentionDays?: number;
   readonly machineSampleRetentionDays?: number;
   readonly dailySpendBudgetMicros?: number;
+  readonly developerJudgement?: DeveloperJudgementConfiguration;
   readonly memoryLimit: number;
 }
+
+export interface SkillsConfiguration {
+  readonly indexWindowShare: number;
+  readonly maximumFiles: number;
+  readonly maximumBytes: number;
+  readonly trials?: SkillTrialsConfiguration;
+  readonly import?: SkillImportConfiguration;
+}
+
+export interface SkillImportConfiguration {
+  readonly maximumFiles: number;
+  readonly maximumBytes: number;
+}
+
+export const SKILL_IMPORT_CONFIGURATION_DEFAULTS: SkillImportConfiguration = Object.freeze({
+  maximumFiles: 400,
+  maximumBytes: 8 * 1024 * 1024,
+});
+
+export interface SkillTrialsConfiguration {
+  readonly attemptMicros: number;
+  readonly dailyMicros: number;
+  readonly askForDays: number;
+}
+
+export const SKILL_TRIALS_CONFIGURATION_DEFAULTS: SkillTrialsConfiguration = Object.freeze({
+  attemptMicros: 1_000_000,
+  dailyMicros: 5_000_000,
+  askForDays: 7,
+});
+
+export const SKILLS_CONFIGURATION_DEFAULTS: SkillsConfiguration = Object.freeze({
+  indexWindowShare: 0.02,
+  maximumFiles: 40,
+  maximumBytes: 256 * 1024,
+});
+
+export interface DeveloperJudgementConfiguration {
+  readonly minimumRounds: number;
+  readonly confidencePermille: number;
+  readonly fastAnswerSeconds: number;
+  readonly fastSharePermille: number;
+  readonly silentReviews: number;
+  readonly repeatedFailures: number;
+  readonly repeatedFailureDays: number;
+  readonly followUpMinutes: number;
+  readonly waitedForOthersSeconds: number;
+  readonly endingsToReview: number;
+  readonly scrollSecondsToJudge: number;
+}
+
+export const DEVELOPER_JUDGEMENT_DEFAULTS: DeveloperJudgementConfiguration = Object.freeze({
+  minimumRounds: 20,
+  confidencePermille: 950,
+  fastAnswerSeconds: 10,
+  fastSharePermille: 900,
+  silentReviews: 5,
+  repeatedFailures: 2,
+  repeatedFailureDays: 7,
+  followUpMinutes: 60,
+  waitedForOthersSeconds: 8,
+  endingsToReview: 50,
+  scrollSecondsToJudge: 20,
+});
 
 export const FILE_DIFF_CONFIGURATION_DEFAULTS: FileDiffConfiguration = Object.freeze({
   maximumBytes: 1024 * 1024,
@@ -528,6 +562,26 @@ export interface SpeechConfiguration {
   readonly maximumCharacters: number;
 }
 
+export interface VoiceCallConfiguration {
+  readonly host: {
+    readonly app: string;
+    readonly classNames: readonly string[];
+    readonly preferFirstSeconds: number;
+    readonly startupSeconds: number;
+    readonly method: string;
+    readonly secretRef: string;
+  };
+  readonly session: {
+    readonly voice: string;
+    readonly promptLanguage: "zh" | "en";
+    readonly decode: Readonly<Record<string, number>>;
+  };
+  readonly talkModelRef?: string;
+  readonly monthlyCreditMicros: number;
+  readonly frontWaitSeconds: number;
+  readonly quietSeconds: number;
+}
+
 export interface ProductConfiguration {
   readonly schemaVersion: string;
   readonly deploymentId: DeploymentId;
@@ -539,11 +593,10 @@ export interface ProductConfiguration {
   readonly publicOrigin: string;
   readonly publicMode: boolean;
   readonly runPolicy?: RunPolicyConfiguration;
-  readonly capabilityDeployment?: CapabilityDeploymentConfiguration;
-  readonly taskEnvironments?: TaskEnvironmentConfiguration;
   readonly http?: HttpConfiguration;
   readonly identity?: IdentityConfiguration;
   readonly speech?: SpeechConfiguration;
+  readonly voiceCall?: VoiceCallConfiguration;
   readonly modelDescriptors: readonly ConfiguredModelDescriptor[];
   readonly memory: ConfiguredMemoryDescriptor;
   readonly repositoryAllowlistRefs: readonly string[];

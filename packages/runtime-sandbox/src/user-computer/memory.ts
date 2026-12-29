@@ -33,6 +33,28 @@ export function decideAdmission(input: {
   };
 }
 
+export function computersThatFit(input: {
+  readonly availableBytes: number;
+  readonly reserveBytes: number;
+  readonly promisedToLinesBytes: number;
+  readonly computerLimitBytes: number;
+  readonly usedByBusyBytes: readonly number[];
+  readonly usedByIdleBytes: readonly number[];
+}): number {
+  const busyMayStillTake = input.usedByBusyBytes.reduce(
+    (total, used) => total + Math.max(0, input.computerLimitBytes - used),
+    0,
+  );
+  const idleGivesBack = input.usedByIdleBytes.reduce((total, used) => total + used, 0);
+  const free =
+    input.availableBytes -
+    input.reserveBytes -
+    input.promisedToLinesBytes -
+    busyMayStillTake +
+    idleGivesBack;
+  return Math.max(0, Math.floor(free / input.computerLimitBytes));
+}
+
 export async function hostAvailableMemoryBytes(meminfo = "/proc/meminfo"): Promise<number> {
   const text = await readFile(meminfo, "utf8");
   const match = /^MemAvailable:\s+(\d+)\s+kB$/m.exec(text);
@@ -40,9 +62,13 @@ export async function hostAvailableMemoryBytes(meminfo = "/proc/meminfo"): Promi
   return Number(match[1]) * 1024;
 }
 
+export const computerCgroups = (containerId: string) => [
+  `/sys/fs/cgroup/system.slice/docker-${containerId}.scope`,
+  `/sys/fs/cgroup/docker/${containerId}`,
+];
+
 const CGROUP_CANDIDATES = (containerId: string) => [
-  `/sys/fs/cgroup/system.slice/docker-${containerId}.scope/memory.current`,
-  `/sys/fs/cgroup/docker/${containerId}/memory.current`,
+  ...computerCgroups(containerId).map((directory) => `${directory}/memory.current`),
   `/sys/fs/cgroup/memory/docker/${containerId}/memory.usage_in_bytes`,
 ];
 

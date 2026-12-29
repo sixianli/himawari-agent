@@ -18,6 +18,7 @@ verified_at: "e9de88c13b08897a5a87521d252d324bf1127946"
 - [背景](#context)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [没有选的做法](#options)
 - [后果](#consequences)
 - [实现结果](#outcome)
@@ -58,6 +59,20 @@ verified_at: "e9de88c13b08897a5a87521d252d324bf1127946"
    - 要去查的事（机票价格、网页变化）：底下建一个按间隔去查的定时子线程，间隔由主模型按急不急定；满足就告诉主人，一次性的自动停。
 6. **条件任务和定时任务放在同一张任务清单里**，都看得见、能改、能停，显示原话、上次检查时间和触发次数。
 7. **宁可闭嘴。** 按后果轻重的门槛写进主对话提示：健康、安全、钱、截止期限宁可多说，其他没把握就不说。程序把主人最近打过“不该做”的那几条（原话和当时的理由）放进最后一条用户消息。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0341] wakes her in the main conversation when a review she set comes due, with what to look at, why and the owner's rules, as a run the owner did not start」 | |
+| 2 | 已做 | `test/integration/message-options.test.ts`「[PROPOSAL-1] records a proposal, shows it as unanswered and keeps an offer without a proposal out of the record」；`test/integration/message-options.test.ts`「[PROPOSAL-2] refuses a proposal with no basis and keeps the offer and the record empty」；`test/integration/message-options.test.ts`「[OPTIONS-LAUNCH-1] shows a connect-Gmail button that is not a tool action and not an owner sentence」 | |
+| 3 | 已做 | `test/integration/message-options.test.ts`「[PROPOSAL-3] records a tap on the dismiss button as a rejection by the program」；`test/integration/message-options.test.ts`「[PROPOSAL-5] lets the model record a rejection from the owner's words, but not overrule a button」 | |
+| 4 | 已做 | `test/integration/message-options.test.ts`「[PROPOSAL-1] records a proposal, shows it as unanswered and keeps an offer without a proposal out of the record」；`test/integration/message-options.test.ts`「[PROPOSAL-4] drops an accepted proposal from the record and keeps one whose plain option has no verdict」 | |
+| 5 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0319] keeps a pushed condition task on the main conversation's board until it is met once, then ends it」；`test/integration/subthreads.test.ts`「[ADR-0319] checks a looked-up condition with a timer subthread and stops the timer once the one-shot task is met」 | |
+| 6 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0319] lists condition tasks with the timed ones for the App, without the timer that checks them, and lets the owner stop one」 | |
+| 7 | 已做 | `test/integration/spoken-decisions.test.ts`「shows the main conversation what the owner called unneeded, with her words and reason, and nothing otherwise」 | |
 
 <a id="options"></a>
 

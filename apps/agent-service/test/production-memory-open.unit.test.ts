@@ -69,7 +69,6 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
     runId: "run-open",
     toolCallId: "call-open",
     capabilityRef: "memory.open",
-    capabilityHandleRef: null,
     dataClassification: "public",
     arguments: args,
   } as unknown as RuntimeToolInvocation;

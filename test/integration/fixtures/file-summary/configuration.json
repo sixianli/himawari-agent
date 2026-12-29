@@ -12,8 +12,8 @@
     {
       "ref": "model-primary",
       "role": "primary",
-      "provider": "vercel-ai-gateway",
-      "model": "deepseek/deepseek-v4.1-flash",
+      "provider": "magpie",
+      "model": "deepseek-v4.1-flash",
       "version": "catalog-2026-10-06",
       "capabilities": ["text", "tool_calling"],
       "cost": {
@@ -23,7 +23,7 @@
         "cacheWrite": 0.3
       },
       "disclosure": "external_remote",
-      "secretRef": "vercel-ai-gateway-api-key",
+      "secretRef": "magpie-api-key",
       "priority": 1,
       "name": "DeepSeek V4.1 Flash",
       "api": "openai-completions",
@@ -31,38 +31,36 @@
       "input": ["text"],
       "contextWindow": 1048576,
       "maxTokens": 2048,
-      "providerRouting": {
-        "order": ["runware", "deepinfra", "morph"],
-        "sort": "cost"
-      }
+      "baseUrl": "http://127.0.0.1:3425/v1"
     },
     {
       "ref": "model-embedding",
       "role": "embedding",
-      "provider": "vercel-ai-gateway",
-      "model": "alibaba/qwen3-embedding-8b",
-      "version": "catalog-2026-10-06",
+      "provider": "local-onnx",
+      "model": "jina-embeddings-v5-text-small-retrieval-int8",
+      "version": "1",
       "capabilities": ["embedding"],
       "cost": {
-        "input": 0.01,
-        "output": 0.0,
-        "cacheRead": 0.0,
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
         "cacheWrite": 0
       },
-      "disclosure": "external_remote",
-      "secretRef": "vercel-ai-gateway-api-key",
-      "dimensions": 4096
+      "disclosure": "local_only",
+      "secretRef": null,
+      "dimensions": 1024,
+      "artifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
   ],
   "memory": {
     "version": "3.3.1",
     "storagePath": "/tmp/hma-file-loop/data/memory",
-    "dimensions": 4096
+    "dimensions": 1024
   },
   "repositoryAllowlistRefs": [],
   "secretReferences": [
     {
-      "ref": "vercel-ai-gateway-api-key",
+      "ref": "magpie-api-key",
       "version": "v1",
       "purpose": "model-provider-auth",
       "scope": "model"

@@ -59,6 +59,7 @@ export interface FoldOwnerRunsInput {
   readonly limit: number;
   readonly now: string;
   readonly whileRunning?: true;
+  readonly meantForIt?: true;
 }
 
 export type FoldHeadState = "open" | "starting" | "running" | "closed";
@@ -103,6 +104,81 @@ export interface MakeWayResult {
   readonly nextInMs: number | null;
 }
 
+export interface RoundFactsQuery {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly runIds: readonly RunId[];
+}
+
+export interface RoundFacts {
+  readonly runId: RunId;
+  readonly messageId: MessageId | null;
+  readonly forMessageId: MessageId | null;
+  readonly receivedAt: string;
+  readonly startedAt: string | null;
+  readonly claimedAt: string | null;
+  readonly waitedForRunId: RunId | null;
+  readonly setAside: boolean;
+  readonly sourceKind: string | null;
+  readonly receipt: OwnerWordsReceiptFacts | null;
+}
+
+export const OWNER_WORDS_MEANT = Object.freeze([
+  "this_job",
+  "job_done",
+  "something_else",
+  "not_sure",
+] as const);
+export type OwnerWordsMeant = (typeof OWNER_WORDS_MEANT)[number];
+
+export interface OwnerWordsReceipt {
+  readonly messageId: MessageId;
+  readonly jobRunId: RunId;
+  readonly meant: OwnerWordsMeant;
+  readonly saidAt: string;
+  readonly heldAt: string | null;
+  readonly heardAt: string | null;
+}
+
+export interface OwnerWordsReceiptFacts extends Omit<OwnerWordsReceipt, "messageId"> {
+  readonly jobMessageId: MessageId | null;
+  readonly jobStatus: ThreadRunSummaryRecord["status"];
+}
+
+export interface DecideOwnerWordsInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly messageId: MessageId;
+  readonly jobRunId: RunId;
+  readonly meant: OwnerWordsMeant;
+  readonly saidAt: string;
+  readonly now: string;
+}
+
+export interface MarkOwnerWordsInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly messageIds: readonly MessageId[];
+  readonly now: string;
+}
+
+export interface MoveOwnerWordsInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly messageId: MessageId;
+  readonly jobRunId: RunId;
+  readonly meant: Exclude<OwnerWordsMeant, "not_sure">;
+  readonly saidAt: string;
+  readonly now: string;
+}
+
+export interface OwnerWordsMoved {
+  readonly to: "own" | "job_done";
+  readonly aboutRunId: RunId;
+}
+
+export type UnheardOwnerWords = Pick<OwnerWordsReceipt, "messageId" | "jobRunId" | "meant">;
+
 export interface FoldedOwnerMessage {
   readonly runId: RunId;
   readonly messageId: MessageId;
@@ -111,6 +187,41 @@ export interface FoldedOwnerMessage {
   readonly position: number;
   readonly viaPhoneVoice?: true;
   readonly viaTalk?: true;
+  readonly viaCall?: true;
+  readonly chatApp?: string;
+}
+
+export interface CarryOwnerWordsInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly fromRunId: RunId;
+  readonly runId: RunId;
+  readonly now: string;
+}
+
+export interface CarriedOwnerWord extends FoldedOwnerMessage {
+  readonly threadId: ThreadId;
+}
+
+export type CarriedOwnerWords =
+  | { readonly state: "not_in_background" | "finished" | "nothing_said" }
+  | {
+      readonly state: "carried";
+      readonly waitingForOwner: boolean;
+      readonly words: readonly CarriedOwnerWord[];
+    };
+
+export interface RunOwnerMessage {
+  readonly messageId: MessageId;
+  readonly came: "asked" | "joined" | "passed_on";
+}
+
+export interface RetryableQuestion {
+  readonly messageId: MessageId;
+  readonly contentRef: PayloadRef;
+  readonly dataClassification: DataClassification;
+  readonly sourceProofRef: string;
+  readonly retriedByRunId: RunId | null;
 }
 
 export interface AdmitOwnerMessageInput {
@@ -136,6 +247,9 @@ export interface AdmitOwnerMessageInput {
   readonly internal?: true;
   readonly visibleAnswer?: true;
   readonly inboxEntryId?: string;
+  readonly call?: CallSpeechRef;
+  readonly retryOf?: RunId;
+  readonly moved?: OwnerWordsMoved;
 }
 
 export interface CommitAssistantMessageInput {
@@ -355,6 +469,7 @@ export interface ThreadDetailSnapshotQuery {
 export interface ThreadDetailSnapshot {
   readonly thread: ProductThread;
   readonly messages: readonly ProductThreadMessage[];
+  readonly saidInMainChat: readonly ProductThreadMessage[];
   readonly runs: readonly ThreadRunSummaryRecord[];
 }
 
@@ -380,6 +495,65 @@ export interface PostAgentMessageInput {
   readonly authority: ProductAuthorityFence;
   readonly afterRunEnded?: true;
   readonly role?: "system";
+}
+
+export interface CallSpeechRef {
+  readonly callId: string;
+  readonly notesRef: PayloadRef | null;
+}
+
+export interface KeepCallLinesInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly threadId: ThreadId;
+  readonly callId: string;
+  readonly lines: readonly {
+    readonly messageId: MessageId;
+    readonly role: "owner" | "agent";
+    readonly contentRef: PayloadRef;
+    readonly notesRef: PayloadRef | null;
+    readonly cut: boolean;
+    readonly dataClassification: DataClassification;
+  }[];
+  readonly saidAt: string;
+  readonly idempotencyKey: IdempotencyKey;
+  readonly semanticFingerprint: string;
+  readonly authority: ProductAuthorityFence;
+}
+
+export interface StopCallReadingInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly threadId: ThreadId;
+  readonly callId: string;
+  readonly messageId: MessageId;
+  readonly lastWordsRef: PayloadRef;
+  readonly stoppedAt: string;
+  readonly idempotencyKey: IdempotencyKey;
+  readonly semanticFingerprint: string;
+  readonly authority: ProductAuthorityFence;
+}
+
+export interface CallSpeechRecord extends CallSpeechRef {
+  readonly messageId: MessageId;
+  readonly cut: boolean;
+}
+
+export interface CallTalkLine {
+  readonly messageId: MessageId;
+  readonly role: "owner" | "agent";
+  readonly contentRef: PayloadRef;
+  readonly dataClassification: DataClassification;
+}
+
+export interface ThreadMessageSpansQuery {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly spans: readonly {
+    readonly threadId: ThreadId;
+    readonly afterSequence: number;
+    readonly limit: number;
+  }[];
 }
 
 export interface ThreadRepositoryPort {
@@ -409,6 +583,33 @@ export interface ThreadRepositoryPort {
     readonly agentId: AgentId;
     readonly runIds: readonly RunId[];
   }): Promise<readonly RunId[]>;
+  listRoundsInBackground(
+    ownerId: OwnerId,
+    agentId: AgentId,
+    threadId: ThreadId,
+  ): Promise<readonly ThreadRunSummaryRecord[]>;
+  readRoundFacts(query: RoundFactsQuery): Promise<readonly RoundFacts[]>;
+  decideOwnerWords(input: DecideOwnerWordsInput): Promise<void>;
+  markOwnerWords(
+    input: MarkOwnerWordsInput & { readonly as: "held" | "heard" },
+  ): Promise<readonly OwnerWordsReceipt[]>;
+  moveOwnerWords(input: MoveOwnerWordsInput): Promise<{ readonly takenFrom: RunId | null }>;
+  readTakenBackOwnerWords(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+  }): Promise<readonly CarriedOwnerWord[]>;
+  unheardOwnerWords(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+  }): Promise<readonly UnheardOwnerWords[]>;
+  passOnOwnerRun(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+    readonly now: string;
+  }): Promise<boolean>;
   unfoldOwnerRun(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
@@ -420,6 +621,24 @@ export interface ThreadRepositoryPort {
     readonly agentId: AgentId;
     readonly runId: RunId;
   }): Promise<readonly FoldedOwnerMessage[]>;
+  carryOwnerWords(input: CarryOwnerWordsInput): Promise<CarriedOwnerWords>;
+  readRunOwnerMessages(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+  }): Promise<readonly RunOwnerMessage[]>;
+  readCarriedOwnerWords(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+  }): Promise<readonly CarriedOwnerWord[]>;
+  readRetryableQuestion(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly threadId: ThreadId;
+    readonly runId: RunId;
+    readonly moved?: true;
+  }): Promise<RetryableQuestion | undefined>;
   commitAssistantMessage(input: CommitAssistantMessageInput): Promise<{
     thread: ProductThread;
     message: ProductThreadMessage;
@@ -434,6 +653,9 @@ export interface ThreadRepositoryPort {
     afterSequence: number,
     limit: number,
   ): Promise<readonly ProductThreadMessage[]>;
+  listMessageSpans(
+    query: ThreadMessageSpansQuery,
+  ): Promise<readonly (readonly ProductThreadMessage[])[]>;
   readContextSnapshot(
     query: ThreadContextSnapshotQuery,
   ): Promise<ThreadContextSnapshot | undefined>;
@@ -441,6 +663,11 @@ export interface ThreadRepositoryPort {
     ownerId: OwnerId,
     agentId: AgentId,
     threadId: ThreadId,
+  ): Promise<ThreadContextSnapshot["runtimeHistory"]>;
+  readRuntimeHistoryBefore(
+    ownerId: OwnerId,
+    agentId: AgentId,
+    runId: RunId,
   ): Promise<ThreadContextSnapshot["runtimeHistory"]>;
   readCommittedMessagesByIds(
     query: ThreadCommittedMessagesByIdsQuery,
@@ -490,6 +717,18 @@ export interface ThreadRepositoryPort {
     message: ProductThreadMessage;
     receipt: ThreadMutationReceipt;
   }>;
+  keepCallLines(input: KeepCallLinesInput): Promise<ThreadMutationReceipt>;
+  stopCallReading(input: StopCallReadingInput): Promise<ThreadMutationReceipt>;
+  readCallSpeech(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly messageIds: readonly MessageId[];
+  }): Promise<readonly CallSpeechRecord[]>;
+  readCallTalkBefore(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly messageId: MessageId;
+  }): Promise<readonly CallTalkLine[]>;
   requestDeletion(input: RequestThreadDeletionInput): Promise<{
     thread: ProductThread;
     impact: ThreadDeletionImpact;

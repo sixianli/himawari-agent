@@ -455,7 +455,7 @@ export class SqliteModelBudgetOperations {
     input: ModelBudgetReserveInput,
   ): ModelBudgetOperationResult {
     this.requireTransaction("Model budget reservation");
-    this.assertCurrentAuthority(scope, input.reservedAt);
+    this.assertCurrentAuthority(scope);
     if (
       input.parent.kind === "memory-projection" ||
       input.parent.kind === "memory-batch" ||
@@ -583,7 +583,7 @@ export class SqliteModelBudgetOperations {
     input: ModelBudgetMarkStartedInput,
   ): ModelBudgetOperationResult {
     this.requireTransaction("Model budget start");
-    this.assertCurrentAuthority(scope, input.startedAt);
+    this.assertCurrentAuthority(scope);
     const parent = input.parent;
     if (
       parent.kind === "memory-projection" ||
@@ -625,7 +625,7 @@ export class SqliteModelBudgetOperations {
     input: ModelBudgetSettlementInput,
   ): ModelBudgetOperationResult {
     this.requireTransaction("Model budget settlement");
-    this.assertCurrentAuthority(scope, input.settledAt);
+    this.assertCurrentAuthority(scope);
     const id = accountId(input.parent);
     const account = this.readAccount(scope.ownerId, scope.agentId, id);
     const allocation = this.readAllocation(scope.ownerId, scope.agentId, id, input.operationKey);
@@ -693,7 +693,7 @@ export class SqliteModelBudgetOperations {
     },
   ): ModelBudgetOperationResult {
     this.requireTransaction("Model budget unknown observation");
-    this.assertCurrentAuthority(scope, input.observedAt);
+    this.assertCurrentAuthority(scope);
     const id = accountId(input.parent);
     const account = this.readAccount(scope.ownerId, scope.agentId, id);
     const allocation = this.readAllocation(scope.ownerId, scope.agentId, id, input.operationKey);
@@ -749,7 +749,7 @@ export class SqliteModelBudgetOperations {
     input: ModelBudgetReleaseReservedInput,
   ): ModelBudgetOperationResult {
     this.requireTransaction("Model budget reservation release");
-    this.assertCurrentAuthority(scope, input.releasedAt);
+    this.assertCurrentAuthority(scope);
     const id = accountId(input.parent);
     const account = this.readAccount(scope.ownerId, scope.agentId, id);
     const allocation = this.readAllocation(scope.ownerId, scope.agentId, id, input.operationKey);
@@ -790,7 +790,7 @@ export class SqliteModelBudgetOperations {
     const input = this.parseFinalize(envelope.input);
     this.assertDiskHeadroom();
     const transaction = this.database.transaction(() => {
-      this.assertCurrentAuthority(envelope.scope, input.finalizedAt);
+      this.assertCurrentAuthority(envelope.scope);
       this.assertAccountParentScope(envelope.scope, input.parent);
       const run = this.database
         .prepare("SELECT status FROM runs WHERE id = ? AND owner_id = ? AND agent_id = ?")
@@ -1053,7 +1053,6 @@ export class SqliteModelBudgetOperations {
           runId: parent.runId,
           expectedLeaseRevision: parent.executionLease.expectedLeaseRevision,
           executionLeaseId: parent.executionLease.executionLeaseId,
-          at,
         });
         if (!["accepted", "building_context", "running"].includes(run.status)) {
           this.fail("PORT_CONFLICT", "Run is not execution-eligible for a new model allocation");
@@ -1195,11 +1194,11 @@ export class SqliteModelBudgetOperations {
     if (!row) this.fail("PORT_NOT_AUTHORITATIVE", "Occurrence is outside the budget scope");
   }
 
-  private assertCurrentAuthority(scope: Scope, at: string): void {
+  private assertCurrentAuthority(scope: Scope): void {
     const row = this.database
       .prepare(
         `SELECT l.deployment_id AS deploymentId, l.authority_epoch AS authorityEpoch,
-          l.fencing_token AS fencingToken, l.expires_at AS expiresAt, l.released_at AS releasedAt,
+          l.fencing_token AS fencingToken, l.released_at AS releasedAt,
           d.status, d.authority_epoch AS deploymentEpoch, d.fencing_token AS deploymentToken
          FROM authority_leases l
          JOIN deployments d ON d.id = l.deployment_id
@@ -1211,7 +1210,6 @@ export class SqliteModelBudgetOperations {
           readonly deploymentId: string;
           readonly authorityEpoch: number;
           readonly fencingToken: number;
-          readonly expiresAt: string;
           readonly releasedAt: string | null;
           readonly status: string;
           readonly deploymentEpoch: number;
@@ -1222,7 +1220,6 @@ export class SqliteModelBudgetOperations {
       !row ||
       row.status !== "active" ||
       row.releasedAt !== null ||
-      !isAfter(row.expiresAt, at) ||
       row.deploymentId !== scope.authority.deploymentId ||
       row.authorityEpoch !== scope.authority.authorityEpoch ||
       row.authorityEpoch !== row.deploymentEpoch ||
@@ -1230,7 +1227,7 @@ export class SqliteModelBudgetOperations {
       row.fencingToken !== scope.authorityLease.fencingToken ||
       row.deploymentToken !== scope.authority.fencingToken
     ) {
-      this.fail("PORT_NOT_AUTHORITATIVE", "Current product authority is stale or expired");
+      this.fail("PORT_NOT_AUTHORITATIVE", "Current product authority is stale");
     }
   }
 

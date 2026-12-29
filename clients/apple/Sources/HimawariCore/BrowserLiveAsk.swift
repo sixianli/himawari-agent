@@ -31,6 +31,13 @@ public struct BrowserLiveAsk: Identifiable, Sendable, Equatable {
     public let box: BrowserLiveBox?
     public let question: Question
 
+    public init(id: String, host: String, box: BrowserLiveBox?, question: Question) {
+        self.id = id
+        self.host = host
+        self.box = box
+        self.question = question
+    }
+
     public var isDialog: Bool {
         switch question {
         case .alert, .confirm, .prompt: true

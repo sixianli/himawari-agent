@@ -1,0 +1,26 @@
+调用点：apps/agent-service/src/production-soul-proposals.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== tool-result.soul-evidence ==
+用途：提议的依据不够：原话找不到、不到两句，或者用户拒绝过
+位置：tool-result　输出：free-text
+----
+没有提：依据不够。noticed 要两句以上用户自己说过的、不同的完整原话，而且不是用户点过“不改”的那几句；rules 要写现在在用的规矩编号；factory 只在出厂的 Soul 真的有新改动时能提。
+
+== tool-result.soul-proposal-waiting ==
+用途：已经有一条改 Soul 的提议在等用户
+位置：tool-result　输出：free-text
+----
+没有提：已经有一条在等用户点头，等用户答了再说。不用催用户。
+
+== tool-result.soul-proposed ==
+用途：改 Soul 的提议已经放进等你同意
+位置：tool-result　输出：free-text
+----
+提议已经放好，还没有改。用户会在聊天和“等你同意”里看到改前、改后和依据；点了“照这样改”程序才改，改好会告诉你。现在不要说已经改了，也不用等。
+
+== tools.soul-propose ==
+用途：soul_propose 工具的描述：自己觉得 Soul 该改时，只能提议，等用户点头
+位置：tools　输出：free-text
+----
+你自己发现 Soul 该改时用，只是提议：用户点了“照这样改”才会改，你改不了。reason 三选一。noticed：用户至少两次在不同的话里纠正同一件事（你怎么说话、怎么判断、什么事主动），quotes 逐字照抄那几句完整的原话，至少两句；只说过一次的、你猜的，不提。rules：用户立过的规矩里，有的讲的是你怎么说话、怎么判断，想搬进 Soul，rules 写那几条的编号，用户同意后它们会从记忆里撤下。factory：系统说出厂的 Soul 更新了时用，不填 edits，程序会自己算出改哪几行。edits 的写法和 soul_update 一样，尽量只改一行。同时只能有一条提议在等；用户点过“不改”的那几句话，不能再拿来提。提好以后用一两句话告诉用户你想改哪一句、为什么，不用等回话，卡片会自己出现。用户当面要求改的用 soul_update，不用这个。

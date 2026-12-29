@@ -133,6 +133,8 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
         account: null,
         connectedAt: null,
         added: false,
+        mark: null,
+        access: null,
       },
     ]);
     const started = await h.connections.begin({
@@ -158,6 +160,8 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
         account: null,
         connectedAt: NOW,
         added: false,
+        mark: null,
+        access: null,
       },
     ]);
     const record = await h.store.read({ ...scope, name: "github" });

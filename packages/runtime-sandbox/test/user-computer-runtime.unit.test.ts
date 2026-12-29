@@ -7,6 +7,7 @@ import { UserComputerManager } from "../src/user-computer/manager.ts";
 
 const MIB = 1024 * 1024;
 const DOCKER_DEFAULT_CPU_SHARES = 1024;
+const DOCKER_DEFAULT_SHARED_MEMORY = 64 * MIB;
 
 function fakeDocker(directory: string): string {
   return `#!/usr/bin/env node
@@ -42,7 +43,9 @@ if (group === "container" && verb === "create") {
   });
   const shares = args.indexOf("--cpu-shares");
   const cpuShares = shares === -1 ? ${DOCKER_DEFAULT_CPU_SHARES} : Number(args[shares + 1]);
-  fs.writeFileSync(file, JSON.stringify({ Id: "computer-1", State: { Running: false }, Config: { Labels: labels }, Binds: binds, CpuShares: cpuShares }));
+  const shared = args.indexOf("--shm-size");
+  const sharedMemory = shared === -1 ? ${DOCKER_DEFAULT_SHARED_MEMORY} : Number(args[shared + 1]);
+  fs.writeFileSync(file, JSON.stringify({ Id: "computer-1", State: { Running: false }, Config: { Labels: labels }, Binds: binds, CpuShares: cpuShares, ShmSize: sharedMemory }));
   process.exit(0);
 }
 if (group === "container" && verb === "rm") {
@@ -99,6 +102,7 @@ async function setup() {
     admission: { startBytes: MIB, reserveBytes: MIB, waitMs: 1000, pollMs: 100 },
     idle: {
       stopAfterMs: 900_000,
+      browserStopAfterMs: 259_200_000,
       checkIntervalMs: 60_000,
       staleAfterMs: 2_592_000_000,
       draftAbandonAfterMs: 86_400_000,
@@ -118,6 +122,7 @@ async function setup() {
       State: { Running: boolean };
       Binds: string[];
       CpuShares: number;
+      ShmSize: number;
     };
   const powerOff = async () => {
     const current = await readContainer();
@@ -143,6 +148,14 @@ describe("电脑和旁边的服务抢处理器时", () => {
     const { CpuShares } = await readContainer();
     expect(CpuShares).toBeGreaterThan(0);
     expect(CpuShares).toBeLessThan(DOCKER_DEFAULT_CPU_SHARES);
+  }, 20_000);
+});
+
+describe("[I-261228-mjnl] 浏览器要拿共享内存画画面", () => {
+  it("给电脑一半的内存当共享内存，不用 Docker 默认的 64 MB", async () => {
+    const { manager, readContainer } = await setup();
+    await manager.exec(call());
+    expect((await readContainer()).ShmSize).toBe(128 * MIB);
   }, 20_000);
 });
 

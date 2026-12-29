@@ -8,7 +8,7 @@ import {
   fixedTimeZone,
   type MemoryCategory,
   type MemoryTimeScope,
-  QWEN3_EMBEDDING_8B_PROFILE,
+  QWEN3_EMBEDDING_0_6B_INT8_PROFILE,
 } from "@himawari-agent/application";
 import {
   createAgentId,
@@ -125,7 +125,7 @@ function requiredTexts(questions: readonly DatasetQuestion[], episodes: boolean)
     ...dataset.memories.map(({ text }) => text),
     ...questions.flatMap(({ query }) => [
       query,
-      embeddingQueryText(QWEN3_EMBEDDING_8B_PROFILE, query),
+      embeddingQueryText(QWEN3_EMBEDDING_0_6B_INT8_PROFILE, query),
     ]),
     ...(episodes ? dataset.episodes.map(({ day, text }) => `${day}\n${text}`) : []),
   ];
@@ -166,7 +166,7 @@ class EvaluationEmbedder implements Embedder {
 
   embedQuery(query: string): Promise<Float32Array> {
     return this.embed(
-      this.instructed ? embeddingQueryText(QWEN3_EMBEDDING_8B_PROFILE, query) : query,
+      this.instructed ? embeddingQueryText(QWEN3_EMBEDDING_0_6B_INT8_PROFILE, query) : query,
     );
   }
 
@@ -297,22 +297,13 @@ describe("memory retrieval evaluation", () => {
       );
     database
       .prepare(
-        `INSERT INTO thread_checkpoint_jobs (
-          id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-          policy_version, status, attempt_count, requested_at
-        ) VALUES ('checkpoint-memory-evaluation', ?, ?, ?, ?, 1, 1,
-          'memory-policy-v1', 'completed', 1, ?)`,
-      )
-      .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID, dataset.now);
-    database
-      .prepare(
         `INSERT INTO memory_generations (
-          id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
+          id, owner_id, agent_id, status,
           model_descriptor_ref, policy_version, output_ref
-        ) VALUES (?, 'checkpoint-memory-evaluation', ?, ?, ?, 'completed',
+        ) VALUES (?, ?, ?, 'completed',
           'model-memory-fixture', 'memory-policy-v1', NULL)`,
       )
-      .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID);
+      .run(GENERATION_ID, OWNER_ID, AGENT_ID);
     database.close();
     const repository = await SqliteProductStateRepository.open({
       stateRoot,
@@ -325,7 +316,7 @@ describe("memory retrieval evaluation", () => {
     const instructed =
       vectors !== null &&
       (options.episodes ? PHASE_TWO_QUESTIONS : PHASE_ONE_QUESTIONS).every(({ query }) =>
-        vectors.has(embeddingQueryText(QWEN3_EMBEDDING_8B_PROFILE, query)),
+        vectors.has(embeddingQueryText(QWEN3_EMBEDDING_0_6B_INT8_PROFILE, query)),
       );
     embedder.instructed = instructed;
     const provider = new HybridMemoryProvider({
@@ -376,6 +367,7 @@ describe("memory retrieval evaluation", () => {
               validTo: memory.validTo,
               supersededBy: null,
               evidenceVerified: true,
+              origin: "owner",
             },
           },
           ...(options.supersession && memory.supersedes

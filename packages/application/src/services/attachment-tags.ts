@@ -1,3 +1,5 @@
+import { splitLeadingTags } from "./leading-tags.js";
+
 export const ATTACHMENT_CONTENT_TYPE = "text/x-himawari-attachment";
 export const IMAGE_CONTENT_TYPE = "text/x-himawari-image";
 export const UNREADABLE_ATTACHMENT = "[附件无法读取]";
@@ -5,6 +7,13 @@ export const ATTACHMENT_TAG =
   /<file name="([^"<>\n]*)" ref="([^"<>\s]+)"(?: [a-z]+="[^"<>\n]*")*\/>/g;
 const IMAGE_DATA_URL = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/;
 const IMAGE_KIND = / kind="image"/;
+
+export interface AttachmentTag {
+  readonly name: string;
+  readonly ref: string;
+  readonly original: string | null;
+  readonly kind: string | null;
+}
 
 export interface AttachmentImage {
   readonly mimeType: string;
@@ -53,7 +62,6 @@ export interface ShownMessageText {
   readonly files: readonly ShownMessageFile[];
 }
 
-const REPLY_PREFIX = /^<reply to="[^"<>\s]*"\/>\n?/u;
 const SHOWN_FILE_TAG = /<file name="([^"<>\n]*)" ref="[^"<>\s]*"((?: [a-z]+="[^"<>\n]*")*)\/>/gu;
 const SHOWN_PLACE_TAG = /<place((?: [a-z]+="[^"<>\n]*")*)\/>/gu;
 const CUT_FILE_TAG = /<file name="([^"<>\n]*)[^<>]*$/u;
@@ -66,10 +74,27 @@ function tagAttributes(source: string): ReadonlyMap<string, string> {
   );
 }
 
+export function attachmentTags(text: string): readonly AttachmentTag[] {
+  return [...text.matchAll(ATTACHMENT_TAG)].map(([tag, name, ref]) => {
+    const attributes = tagAttributes(tag);
+    return {
+      name: name ?? "",
+      ref: ref ?? "",
+      original: attributes.get("original") ?? null,
+      kind: attributes.get("kind") ?? null,
+    };
+  });
+}
+
+export function namedAttachments(text: string): string {
+  return text.replace(ATTACHMENT_TAG, (_tag, name: string) => `[附件：${name}]`);
+}
+
 export function shownMessageText(raw: string): ShownMessageText {
   const files: ShownMessageFile[] = [];
   const named = (name: string) => name.replace(/[…]$/u, "").trim();
-  let text = raw.replace(REPLY_PREFIX, "");
+  const { skill, rest } = splitLeadingTags(raw);
+  let text = skill ? `${skill.title} ${rest}` : rest;
   text = text.replace(SHOWN_FILE_TAG, (_tag, name: string, attributes: string) => {
     const shown = named(name);
     if (shown) files.push({ name: shown, kind: tagAttributes(attributes).get("kind") ?? "text" });

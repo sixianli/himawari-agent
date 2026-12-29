@@ -16,6 +16,7 @@ struct TranscriptCollection: UIViewRepresentable {
     let latestJumps: Int
     let reduceMotion: Bool
     let farFromLatest: (Bool) -> Void
+    let nearLatest: (Bool) -> Void
     let nearTop: () -> Void
     let scrollsToTopAfter: Double?
 
@@ -28,7 +29,13 @@ struct TranscriptCollection: UIViewRepresentable {
     }
 
     func updateUIView(_ view: TranscriptCollectionView, context: Context) {
-        context.coordinator.update(with: self, environment: context.environment)
+        let coordinator = context.coordinator
+        let bringsOlder = coordinator.isAboutToShowOlderRows(models)
+        let built = TranscriptCost.shared.configures
+        MainWork.shared.measure(bringsOlder ? "older-rows" : "list-update") {
+            coordinator.update(with: self, environment: context.environment)
+        }
+        if bringsOlder { TranscriptCost.shared.olderArrived(building: TranscriptCost.shared.configures - built) }
     }
 }
 
@@ -37,8 +44,10 @@ final class TranscriptCollectionView: UICollectionView {
     private var laidOutSize = CGSize.zero
 
     override func layoutSubviews() {
-        super.layoutSubviews()
-        if fitRowsToWhatTheyDraw() { super.layoutSubviews() }
+        MainWork.shared.measure("list-layout") {
+            super.layoutSubviews()
+            if fitRowsToWhatTheyDraw() { super.layoutSubviews() }
+        }
         if bounds.size != laidOutSize {
             laidOutSize = bounds.size
             sizeChanged()
@@ -50,8 +59,12 @@ final class TranscriptCollectionView: UICollectionView {
         var moved = false
         for case let cell as TranscriptCell in visibleCells where cell.drewAnew {
             cell.drewAnew = false
-            guard let key = cell.key, cell.bounds.width == bounds.width, abs(cell.drawnHeight - layout.stack.height(of: key)) > TranscriptStack.slack else { continue }
-            if layout.use(cell.measureAgain(), for: key) { moved = true }
+            guard cell.bounds.width == bounds.width, let id = cell.key, let height = layout.stack.correction(for: id, drawn: cell.drawn) else { continue }
+            #if DEBUG
+            RowHeightWatch.shared.corrected(id, from: layout.stack.height(of: id), to: height)
+            #endif
+            cell.rememberDrawn(height)
+            if layout.use(height, for: id) { moved = true }
         }
         return moved
     }
@@ -76,13 +89,16 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
     }
     private var landed = false
+    private var holding = false
     private var userHasScrolled = false
     private var lastJump: TranscriptJump?
     private var lastLatestJumps = 0
     private var reduceMotion = false
     private var farFromLatest: (Bool) -> Void = { _ in }
+    private var nearLatest: (Bool) -> Void = { _ in }
     private var nearTop: () -> Void = {}
     private var wasFar = false
+    private var wasNear = true
     private var sizeWatch: NSKeyValueObservation?
     private var nearTopHeight: CGFloat?
     private var userTouched = false
@@ -123,10 +139,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.selfSizingInvalidation = .disabled
         let registration = UICollectionView.CellRegistration<TranscriptCell, String> { [weak self] cell, _, id in
             let started = CACurrentMediaTime()
-            cell.heights = self?.heights
-            cell.key = id
-            cell.model = self?.models[id]
-            self?.configure(cell, id: id)
+            MainWork.shared.measure("row-configure") {
+                cell.heights = self?.heights
+                cell.key = id
+                cell.model = self?.models[id]
+                self?.configure(cell, id: id)
+            }
             TranscriptCost.shared.configured(since: started)
         }
         source = UICollectionViewDiffableDataSource(collectionView: view) { collection, path, id in
@@ -158,10 +176,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             ChatRowView(model: model, actions: actions)
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak cell, weak list = self.view] height in
-                    guard let cell = cell as? TranscriptCell else { return }
-                    cell.drawnHeight = height
+                    guard let cell = cell as? TranscriptCell, let list else { return }
+                    let drawn = DrawnRow(id: id, height: height.roundedUp(to: list.traitCollection.displayScale))
+                    cell.drawn = drawn
+                    guard let layout = list.collectionViewLayout as? TranscriptStackLayout, cell.key == id, layout.stack.correction(for: id, drawn: drawn) != nil else { return }
                     cell.drewAnew = true
-                    list?.setNeedsLayout()
+                    list.setNeedsLayout()
                 }
                 .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
                 .modifier(TimeRevealOffset(reveal: timeReveal))
@@ -197,6 +217,10 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
     }
 
+    func isAboutToShowOlderRows(_ next: [ChatRowModel]) -> Bool {
+        !order.isEmpty && next.count > order.count && next.last?.row.id == order.last
+    }
+
     func update(with transcript: TranscriptCollection, environment: EnvironmentValues) {
         guard let view, let source else { return }
         #if DEBUG
@@ -209,7 +233,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             landed = false
             userHasScrolled = false
             nearTopHeight = nil
+            holding = false
         }
+        holdWhilePicking(transcript.models, in: view)
         followChatTextSize(of: view, environment: environment)
         let look = Look(colorScheme: environment.colorScheme, dynamicType: environment.dynamicTypeSize, font: environment.chatFont, timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
         let lookChanged = self.look != nil && self.look != look
@@ -219,6 +245,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         timeReveal = transcript.timeReveal
         reduceMotion = transcript.reduceMotion
         farFromLatest = transcript.farFromLatest
+        nearLatest = transcript.nearLatest
         nearTop = transcript.nearTop
         let insets = UIEdgeInsets(top: transcript.topInset, left: 0, bottom: transcript.bottomInset, right: 0)
         if view.contentInset != insets {
@@ -261,7 +288,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 }
                 return finishUpdate(transcript)
             }
-            source.apply(snapshot, animatingDifferences: false)
+            let layout = view.collectionViewLayout as? TranscriptStackLayout
+            layout?.held = anchor
+            MainWork.shared.measure("rows-apply") {
+                source.apply(snapshot, animatingDifferences: false)
+            }
+            layout?.held = nil
         } else if !changed.isEmpty {
             var snapshot = source.snapshot()
             snapshot.reconfigureItems(changed)
@@ -269,29 +301,32 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
 
         if let anchor {
-            keep(anchor, in: view)
+            MainWork.shared.measure("rows-hold") { keep(anchor, in: view) }
         } else if stayPinned, !settling, !userMoving {
             followLatest()
         }
         finishUpdate(transcript)
     }
 
-    private struct ReadingAnchor {
-        let id: String
-        let top: CGFloat
+    private func holdWhilePicking(_ rows: [ChatRowModel], in view: UICollectionView) {
+        let picking = rows.last { $0.selecting }
+        let holds = picking.map { holding || ChatRow.isStreaming($0.row.id) } ?? false
+        guard holds != holding else { return }
+        holding = holds
+        pinned = !holds && latestOffset(in: view) - view.contentOffset.y <= 1
     }
 
-    private func readingAnchor(in view: UICollectionView, keeping ids: Set<String>) -> ReadingAnchor? {
+    private func readingAnchor(in view: UICollectionView, keeping ids: Set<String>) -> HeldRow? {
         let visibleTop = view.contentOffset.y + view.adjustedContentInset.top
         let candidates = view.indexPathsForVisibleItems.sorted().compactMap { path -> (id: String, frame: CGRect)? in
             guard path.item < order.count, ids.contains(order[path.item]), let frame = view.layoutAttributesForItem(at: path)?.frame else { return nil }
             return (order[path.item], frame)
         }
         guard let held = candidates.first(where: { $0.frame.maxY > visibleTop }) ?? candidates.last else { return nil }
-        return ReadingAnchor(id: held.id, top: held.frame.minY - view.contentOffset.y)
+        return HeldRow(id: held.id, top: held.frame.minY - view.contentOffset.y)
     }
 
-    private func keep(_ anchor: ReadingAnchor, in view: UICollectionView) {
+    private func keep(_ anchor: HeldRow, in view: UICollectionView) {
         guard let index = order.firstIndex(of: anchor.id) else { return }
         view.layoutIfNeeded()
         guard let frame = view.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else { return }
@@ -312,7 +347,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             if let index = order.firstIndex(of: jump.rowId) {
                 pinned = false
                 view.layoutIfNeeded()
-                view.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredVertically, animated: !reduceMotion)
+                let path = IndexPath(item: index, section: 0)
+                if let words = jump.words, let target = offset(showing: words, at: path, in: view) {
+                    view.setContentOffset(CGPoint(x: 0, y: target), animated: !reduceMotion)
+                } else {
+                    view.scrollToItem(at: path, at: .centeredVertically, animated: !reduceMotion)
+                }
             }
         }
         if let delay = transcript.scrollsToTopAfter, !topScrollScheduled {
@@ -322,6 +362,26 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 self?.scrollToTop()
             }
         }
+    }
+
+    private func offset(showing words: PickedWords, at path: IndexPath, in view: UICollectionView) -> CGFloat? {
+        let room = view.bounds.inset(by: view.adjustedContentInset)
+        guard let frame = view.layoutAttributesForItem(at: path)?.frame, frame.height > room.height else { return nil }
+        if view.cellForItem(at: path) == nil {
+            view.scrollToItem(at: path, at: .centeredVertically, animated: false)
+            view.layoutIfNeeded()
+        }
+        guard let cell = view.cellForItem(at: path), let answer = Self.answer(in: cell),
+              let first = answer.frames(of: words).first(where: { !$0.isNull })
+        else { return nil }
+        let middle = answer.convert(first, to: view).midY
+        let target = middle - view.adjustedContentInset.top - room.height / 2
+        return min(max(target, -view.adjustedContentInset.top), latestOffset(in: view))
+    }
+
+    private static func answer(in view: UIView) -> AnswerView? {
+        if let answer = view as? AnswerView { return answer }
+        return view.subviews.lazy.compactMap { answer(in: $0) }.first
     }
 
     private static func answerText(_ model: ChatRowModel) -> String? {
@@ -398,10 +458,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         ScrollHitchMeter.shared.ended(Self.screen)
         AnswerPainter.moving = false
         guard let view else { return }
-        pinned = latestOffset(in: view) - view.contentOffset.y <= 1
+        pinned = !holding && latestOffset(in: view) - view.contentOffset.y <= 1
+        PickedRange.rested()
     }
 
     private func contentSizeChanged() {
+        if let view, !pinned { noteWhetherNear(latestOffset(in: view) - view.contentOffset.y) }
         guard view != nil, !userMoving, !settling else { return }
         if !landed {
             scrollToLatest(animated: false)
@@ -432,7 +494,11 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             scrollView.contentOffset = shown
         }
         ScrollHitchMeter.shared.began(Self.screen)
+        #if DEBUG
+        RowHeightWatch.shared.draggingBegan()
+        #endif
         AnswerPainter.moving = true
+        PickedRange.scrolling()
         userTouched = true
         userHasScrolled = true
     }
@@ -440,10 +506,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard let view else { return }
         let gap = latestOffset(in: view) - view.contentOffset.y
-        if userTouched, view.isTracking || view.isDragging || view.isDecelerating { pinned = gap <= 1 }
+        if userTouched, view.isTracking || view.isDragging || view.isDecelerating { pinned = !holding && gap <= 1 }
+        noteWhetherNear(gap)
         let far = gap > view.bounds.height
         if far != wasFar {
             wasFar = far
+            MainWork.shared.note(far ? "jump-button-in" : "jump-button-out")
             farFromLatest(far)
         }
         if userHasScrolled, view.contentOffset.y + view.adjustedContentInset.top < view.bounds.height * Self.nearTopRatio,
@@ -451,6 +519,13 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             nearTopHeight = view.contentSize.height
             nearTop()
         }
+    }
+
+    private func noteWhetherNear(_ gap: CGFloat) {
+        let near = pinned || gap <= DesignTokens.Chat.edgeLatestWithin
+        guard near != wasNear else { return }
+        wasNear = near
+        nearLatest(near)
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
@@ -466,7 +541,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         if pinned {
             if !settling, !userMoving { followLatest() }
         } else {
-            pinned = latestOffset(in: view) - view.contentOffset.y <= 1
+            pinned = !holding && latestOffset(in: view) - view.contentOffset.y <= 1
         }
     }
 }
@@ -481,6 +556,7 @@ public final class TranscriptCost {
     public private(set) var layoutSeconds: Double = 0
     public private(set) var longestLayoutSeconds: Double = 0
     public private(set) var mostSizingsOfOneRow = 0
+    public private(set) var mostRowsBuiltForOlder: Int?
     private var sizingsByRow: [String: Int]?
 
     func sized(_ key: String?, since started: CFTimeInterval) {
@@ -493,9 +569,21 @@ public final class TranscriptCost {
         mostSizingsOfOneRow = max(mostSizingsOfOneRow, times)
     }
 
+    var sizingsOfRows: [String: Int] {
+        sizingsByRow ?? [:]
+    }
+
     public func countSizingsPerRow() {
         sizingsByRow = [:]
         mostSizingsOfOneRow = 0
+    }
+
+    func olderArrived(building rows: Int) {
+        mostRowsBuiltForOlder = max(mostRowsBuiltForOlder ?? 0, rows)
+    }
+
+    public func forgetOlderArrivals() {
+        mostRowsBuiltForOlder = nil
     }
 
     func laidOut(since started: CFTimeInterval) {
@@ -522,7 +610,7 @@ final class TranscriptCell: UICollectionViewCell {
     var heights: TranscriptHeights?
     var key: String?
     var model: ChatRowModel?
-    var drawnHeight: CGFloat = 0
+    var drawn: DrawnRow?
     var drewAnew = false
     #if DEBUG
     var fittings = 0
@@ -530,16 +618,16 @@ final class TranscriptCell: UICollectionViewCell {
 
     override func layoutSubviews() {
         let started = CACurrentMediaTime()
-        super.layoutSubviews()
-        contentView.layoutIfNeeded()
+        MainWork.shared.measure("row-layout") {
+            super.layoutSubviews()
+            contentView.layoutIfNeeded()
+        }
         TranscriptCost.shared.laidOut(since: started)
     }
 
-    func measureAgain() -> CGFloat {
-        if let key { heights?.forget(key) }
-        let attributes = UICollectionViewLayoutAttributes()
-        attributes.size = bounds.size
-        return preferredLayoutAttributesFitting(attributes).size.height
+    func rememberDrawn(_ height: CGFloat) {
+        guard let heights, let key, let model else { return }
+        heights.remember(height, of: key, model: model, fit: TranscriptHeights.Fit(width: bounds.width, traits: traitCollection))
     }
 
     override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
@@ -554,7 +642,9 @@ final class TranscriptCell: UICollectionViewCell {
         #endif
         let started = CACurrentMediaTime()
         let attributes = layoutAttributes.copy() as? UICollectionViewLayoutAttributes ?? layoutAttributes
-        let wanted = contentView.systemLayoutSizeFitting(CGSize(width: layoutAttributes.size.width, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        let wanted = MainWork.shared.measure("row-size") {
+            contentView.systemLayoutSizeFitting(CGSize(width: layoutAttributes.size.width, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        }
         attributes.size.height = wanted.height
         TranscriptCost.shared.sized(key, since: started)
         if let heights, let key, let model {

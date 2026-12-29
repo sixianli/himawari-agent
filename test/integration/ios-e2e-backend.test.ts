@@ -15,6 +15,7 @@ import { ProductPathDevice } from "../fixtures/product-path-device-client.ts";
 import {
   ANSWER_ENDING,
   ANSWER_OPENING,
+  ANSWER_TOKENS_PER_SECOND,
   APP_SIGN_IN_REQUEST,
   APP_SIGN_IN_SITE,
   APPROVAL_REQUEST,
@@ -29,23 +30,44 @@ import {
   BROWSE_ACTIVITY,
   BROWSE_PAGE_JPEG,
   BROWSE_REQUEST,
+  CART_CARD,
+  CART_CLEARED,
+  CART_HOST,
+  CART_REQUEST,
+  ERRAND_BROKEN,
+  ERRAND_DONE,
+  ERRAND_FOUND,
+  ERRAND_REQUEST,
+  ERRAND_SILENT,
+  ERRAND_STUBBORN,
   FILE_BODY,
   FILE_REQUEST,
   FILL_REQUEST,
   FILLED,
   HAND_OVER_DECLINED,
+  HAND_OVER_LEFT,
   HAND_OVER_REASON,
   HAND_OVER_REQUEST,
   HANDED_BACK,
+  NOBODY_WATCHES_TOKENS_PER_SECOND,
   NOT_BOOKED,
   NOT_FILLED,
+  NOT_PAID,
   NOT_SENT,
   OWNER_EMAIL,
+  PAID,
+  PAID_ENTRY,
+  PAY_CARD,
+  PAY_CONFIRM,
+  PAY_DECLINE,
+  PAY_REQUEST,
   REBOOK_REQUEST,
   SEARCH_DONE,
   SEARCH_REQUEST,
   SEARCH_WORD,
   SENT,
+  SHOP_NAME,
+  SHOP_TOTAL,
   SIGNED_IN_FROM_APP,
   SPLIT_ACTIVITY,
   SPLIT_REQUEST,
@@ -56,7 +78,13 @@ import {
   VAULT_ACTIVITY,
   VAULT_REQUEST,
 } from "../ios-e2e/answers.ts";
-import { arrivalTime, type E2eBackend, startE2eBackend } from "../ios-e2e/backend.ts";
+import {
+  arrivalTime,
+  E2E_MODEL_REF,
+  type E2eBackend,
+  fauxModel,
+  startE2eBackend,
+} from "../ios-e2e/backend.ts";
 
 let backend: E2eBackend;
 let ca: Buffer;
@@ -530,6 +558,49 @@ describe("iPhone end-to-end backend", () => {
     ]);
   }, 120_000);
 
+  it("sends each message loaded into a long conversation to the model once, however many rounds follow", async () => {
+    const device = await signIn();
+    const seeded = await call(`${backend.controlOrigin}/seed?count=4`, { method: "POST" });
+    expect(seeded.status, seeded.text).toBe(200);
+    const { messages: total } = JSON.parse(seeded.text) as { messages: number };
+    const labels = [3, 2, 1, 0].map((back) => `seed ${total - back}`);
+    for (const round of [1, 2, 3]) {
+      const text = `long round ${round}`;
+      const thread = await mainThread(device);
+      const message = signed(device, "POST", "/api/device/v1/messages", {
+        messageId: `device-message-seed-once-${round}`,
+        threadId: thread.threadId,
+        expectedRevision: thread.revision,
+        text,
+      });
+      const sent = await call(message.url, message.init);
+      expect(sent.status, sent.text).toBe(200);
+      await expect
+        .poll(
+          async () => {
+            const detail = signed(
+              device,
+              "GET",
+              `/api/device/v1/threads/${thread.threadId}?after=${total - 1}`,
+            );
+            const { payload } = JSON.parse((await call(detail.url, detail.init)).text) as {
+              payload: { messages: { role: string }[]; runs: { status: string }[] };
+            };
+            return [payload.messages.at(-1)?.role, payload.runs.at(-1)?.status];
+          },
+          { timeout: 60_000, interval: 200 },
+        )
+        .toEqual(["agent", "completed"]);
+      const { texts } = JSON.parse((await call(`${backend.controlOrigin}/last-request`)).text) as {
+        texts: string[];
+      };
+      expect(texts.at(-1)).toContain(text);
+      expect(
+        labels.map((label) => texts.filter((sentText) => sentText.startsWith(label)).length),
+      ).toEqual([1, 1, 1, 1]);
+    }
+  }, 120_000);
+
   it("shows the steps of rounds that sensitive content was brought into", async () => {
     const device = await signIn();
     const seeded = await call(`${backend.controlOrigin}/seed?count=2&answers=sensitive`, {
@@ -749,12 +820,49 @@ describe("iPhone end-to-end backend arrival times", () => {
   });
 });
 
+describe("iPhone end-to-end backend: how fast the scripted model writes", () => {
+  async function timed(owner: string) {
+    const { models } = await fauxModel(ANSWER_TOKENS_PER_SECOND);
+    const { model, modelRuntime } = (await models.resolve(E2E_MODEL_REF)) as unknown as {
+      model: unknown;
+      modelRuntime: {
+        completeSimple(
+          model: unknown,
+          context: unknown,
+        ): Promise<{ stopReason: string; content: { type: string }[] }>;
+      };
+    };
+    const started = performance.now();
+    const message = await modelRuntime.completeSimple(model, {
+      messages: [{ role: "user", content: owner, timestamp: Date.now() }],
+    });
+    return { message, ms: performance.now() - started };
+  }
+
+  it("hands a whole tool call over at once, because nobody reads its arguments as they arrive", async () => {
+    const { message, ms } = await timed(`${SPLIT_REQUEST} 酒店`);
+    expect(message.stopReason).toBe("toolUse");
+    const written = JSON.stringify(message.content).length;
+    const atAnswerPace = (written / 4 / ANSWER_TOKENS_PER_SECOND) * 1000;
+    expect(atAnswerPace).toBeGreaterThan(5_000);
+    expect(ms).toBeLessThan(atAnswerPace / 4);
+  });
+
+  it("[reverse] still writes the answer slowly enough for the phone to show it arriving", async () => {
+    const { message, ms } = await timed("你好");
+    expect(message.content.map(({ type }) => type)).toEqual(["text"]);
+    expect(ms).toBeGreaterThan(1_000);
+  });
+});
+
 describe("iPhone end-to-end backend: approvals, background runs and files", () => {
   let device: ProductPathDevice;
   let threadId: string;
 
   beforeAll(async () => {
-    backend = await startE2eBackend();
+    backend = await startE2eBackend({
+      answerTokensPerSecond: NOBODY_WATCHES_TOKENS_PER_SECOND,
+    });
     ca = await readFile(backend.caPath);
     const { code } = JSON.parse(
       (await call(`${backend.controlOrigin}/setup-code`, { method: "POST" })).text,
@@ -806,9 +914,11 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     };
   }
 
-  async function pendingFor(runId: string) {
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      const found = (await device.approvals()).find((approval) => approval.intent.runId === runId);
+  async function pendingFor(runId: string, answered?: string) {
+    for (let attempt = 0; attempt < 300; attempt += 1) {
+      const found = (await device.approvals()).find(
+        (approval) => approval.intent.runId === runId && approval.approvalRequestId !== answered,
+      );
       if (found) return found;
       await delay(100);
     }
@@ -822,6 +932,19 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     );
     return listed.body.approvals.find((approval) => approval.id === id)?.status;
   }
+
+  it("a name changed on another device is what the phone reads next", async () => {
+    const readName = async () =>
+      (await device.read<{ name: string | null }>("v2", "owner.preferences.read")).name;
+    for (const name of ["Aoi", "小葵"]) {
+      const renamed = await control<{ name: string }>(
+        "POST",
+        `/owner-name?name=${encodeURIComponent(name)}`,
+      );
+      expect(renamed).toEqual({ status: 200, body: { name } });
+      expect(await readName()).toBe(name);
+    }
+  });
 
   it("waits for the owner's yes, then runs the same tool call and finishes with the sent answer", async () => {
     const text = `${APPROVAL_REQUEST} yes`;
@@ -848,6 +971,95 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect(answerOf(done).text).toContain(NOT_SENT);
     expect(answerOf(done).text).not.toContain(SENT);
     expect(await approvalStatus(approval.approvalRequestId)).toBe("denied");
+  }, 120_000);
+
+  async function wordsOnOpening(runId: string) {
+    const items = new Map<string, string>();
+    let last = Date.now();
+    const stream = device.stream(({ event, data }) => {
+      if (event !== "thread.execution_text") return;
+      const { payload } = JSON.parse(data) as {
+        payload: { runId: string; itemId: string; offset: number; text: string };
+      };
+      if (payload.runId !== runId) return;
+      items.set(
+        payload.itemId,
+        (items.get(payload.itemId) ?? "").slice(0, payload.offset) + payload.text,
+      );
+      last = Date.now();
+    }, `threads/${threadId}/execution-stream`);
+    expect(await stream.opened).toBe(200);
+    while (Date.now() - last < 1_500) await delay(100);
+    stream.close();
+    return [...items.values()].join("\n\n");
+  }
+
+  it("keeps what it already found on screen at every stop for the owner, and in the answer after the yes", async () => {
+    const text = `${ERRAND_REQUEST} 边做边说`;
+    const [first, second, third] = ERRAND_FOUND;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    expect.soft(await wordsOnOpening(waiting.run.runId)).toBe(`${first}${second}`);
+    const one = await pendingFor(waiting.run.runId);
+    await device.approve(one);
+    const two = await pendingFor(waiting.run.runId, one.approvalRequestId);
+    await runOf(text, (status) => status === "awaiting_approval");
+    expect.soft(await wordsOnOpening(waiting.run.runId)).toBe(`${first}${second}\n\n${third}`);
+    await device.approve(two);
+    const done = await runOf(text, (status) => status === "completed");
+    expect.soft(answerOf(done).text).toBe(`${first}${second}\n\n${third}\n\n${ERRAND_DONE}`);
+  }, 120_000);
+
+  it("makes a model that keeps quiet say what it found before it stops for the owner", async () => {
+    const text = `${ERRAND_REQUEST} ${ERRAND_SILENT}`;
+    const [first, second, third] = ERRAND_FOUND;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    expect.soft(await wordsOnOpening(waiting.run.runId)).toBe(`${first}${second}`);
+    const one = await pendingFor(waiting.run.runId);
+    await device.approve(one);
+    const two = await pendingFor(waiting.run.runId, one.approvalRequestId);
+    await runOf(text, (status) => status === "awaiting_approval");
+    expect.soft(await wordsOnOpening(waiting.run.runId)).toBe(`${first}${second}\n\n${third}`);
+    await device.approve(two);
+    const done = await runOf(text, (status) => status === "completed");
+    expect.soft(answerOf(done).text).toBe(`${first}${second}\n\n${third}\n\n${ERRAND_DONE}`);
+  }, 120_000);
+
+  it("[reverse] still shows the card when the model says nothing even after the one reminder", async () => {
+    const text = `${ERRAND_REQUEST} ${ERRAND_STUBBORN}`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    expect(await wordsOnOpening(waiting.run.runId)).toBe("");
+    const one = await pendingFor(waiting.run.runId);
+    await device.approve(one);
+    await device.approve(await pendingFor(waiting.run.runId, one.approvalRequestId));
+    await runOf(text, (status) => status === "completed");
+  }, 120_000);
+
+  it("keeps what it already told the owner when the owner stops it while it waits, and adds nothing", async () => {
+    const text = `${ERRAND_REQUEST} 边做边说，停下`;
+    const [first, second] = ERRAND_FOUND;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    await device.stop(threadId, waiting.run);
+    const stopped = await runOf(text, (status) => status === "cancelled");
+    expect(answerOf(stopped).text).toBe(`${first}${second}`);
+  }, 120_000);
+
+  it("keeps what it already told the owner when the run breaks after the yes and the model is gone", async () => {
+    const text = `${ERRAND_REQUEST} ${ERRAND_BROKEN}`;
+    const [first, second, third] = ERRAND_FOUND;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const one = await pendingFor(waiting.run.runId);
+    await device.approve(one);
+    const two = await pendingFor(waiting.run.runId, one.approvalRequestId);
+    await device.approve(two);
+    const broken = await runOf(text, (status) => status === "failed");
+    expect(answerOf(broken).text).toBe(
+      `${first}${second}\n\n${third}\n\n这件事做到这里出错，停下了。已经做完：${TOOL_ACTIVITY}、打开网站。`,
+    );
   }, 120_000);
 
   it("[ADR-0383] stopping while a card waits takes the card back, so a later yes can no longer send anything", async () => {
@@ -898,24 +1110,64 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     };
   }
 
-  it("[ADR-0330] a hand-over card waits for the owner, who takes over the live browser at the spot Himawari pointed at, drags the slider and gives it back so Himawari goes on", async () => {
+  const PHONE = { width: 402, height: 688, scale: 3, mobile: true };
+
+  async function holdThePhone() {
+    const told = await device.post("time-zone", {
+      timeZone: "Asia/Tokyo",
+      usedAt: new Date().toISOString(),
+      screen: PHONE,
+    });
+    expect(told.status).toBe(200);
+  }
+
+  async function saidAbout(text: string, words: string) {
+    for (let attempt = 0; attempt < 300; attempt += 1) {
+      const said = (
+        await control<{ messages: { role: string; text: string }[] }>("GET", "/messages")
+      ).body.messages.find(
+        (message) => message.role === "agent" && message.text.includes(`（${text}）`),
+      );
+      if (said) {
+        expect(said.text).toContain(words);
+        return said.text;
+      }
+      await delay(100);
+    }
+    throw new Error("IOS_E2E_NOTHING_SAID_AFTER_THE_CARD");
+  }
+
+  it("[ADR-0381] a hand-over card stays after the answer is finished; the owner takes over at the spot Himawari pointed at, drags the slider, gives it back, and Himawari goes on from there", async () => {
+    await holdThePhone();
     const text = `${HAND_OVER_REQUEST} 正向`;
     await device.send(threadId, text);
-    const waiting = await runOf(text, (status) => status === "awaiting_approval");
-    const approval = await pendingFor(waiting.run.runId);
+    const left = await runOf(text, (status) => status === "completed");
+    expect(answerOf(left).text).toContain(HAND_OVER_LEFT);
+    const approval = await pendingFor(left.run.runId);
     expect(approval.display).toMatchObject({
       displayTitle: "需要你来一下",
-      bodyPreview: HAND_OVER_REASON,
+      bodyPreview: expect.stringContaining(HAND_OVER_REASON),
       handOver: { browser: "public", spot: expect.stringMatching(/^e\d+$/u) },
+      card: { confirm: "我来操作", decline: "先不用" },
     });
     const spotRef = approval.display?.handOver?.spot;
+    const missing = device.browserLive(
+      threadId,
+      "card=approval-unknown&maxHeight=480&maxWidth=640&quality=50",
+    );
+    missing.on("error", () => undefined);
+    await new Promise<void>((resolve) => missing.once("close", () => resolve()));
     const socket = device.browserLive(
       threadId,
-      "browser=public&maxHeight=480&maxWidth=640&quality=50",
+      `card=${encodeURIComponent(approval.approvalRequestId)}&maxHeight=480&maxWidth=640&quality=50`,
     );
     const next = liveInbox(socket);
     await next("ready");
-    await next("frame");
+    const seen = await next("frame");
+    expect(Number(seen["height"]) / Number(seen["width"])).toBeCloseTo(
+      PHONE.height / PHONE.width,
+      1,
+    );
     socket.send(JSON.stringify({ type: "control", mode: "takeover", spot: spotRef }));
     await next("control", (message) => message["mode"] === "takeover");
     const spot = (await next("spot"))["box"] as {
@@ -934,19 +1186,20 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     socket.send(JSON.stringify({ type: "control", mode: "view" }));
     await next("control", (message) => message["mode"] === "view");
     await device.approve(approval);
-    const done = await runOf(text, (status) => status === "completed");
-    expect(answerOf(done).text).toContain(`${HANDED_BACK}verified`);
+    await saidAbout(text, `${HANDED_BACK}verified`);
+    expect(await approvalStatus(approval.approvalRequestId)).toBe("approved");
     socket.close();
   }, 180_000);
 
   it("[ADR-0330] while the owner drives, the drop-down, the date box and the confirm box a page opens come to the phone to answer, and a tap on plain text brings nothing", async () => {
+    await holdThePhone();
     const text = `${HAND_OVER_REQUEST} 弹框`;
     await device.send(threadId, text);
-    const waiting = await runOf(text, (status) => status === "awaiting_approval");
-    const approval = await pendingFor(waiting.run.runId);
+    const left = await runOf(text, (status) => status === "completed");
+    const approval = await pendingFor(left.run.runId);
     const socket = device.browserLive(
       threadId,
-      "browser=public&maxHeight=720&maxWidth=1280&quality=50",
+      `card=${encodeURIComponent(approval.approvalRequestId)}&maxHeight=720&maxWidth=1280&quality=50`,
     );
     const asked: unknown[] = [];
     socket.on("message", (data) => {
@@ -957,23 +1210,23 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     await next("ready");
     await next("frame");
     const say = (message: Record<string, unknown>) => socket.send(JSON.stringify(message));
-    const tap = (y: number) => say({ type: "tap", x: 940 / 1280, y: y / 720 });
+    const tap = (y: number) => say({ type: "tap", x: 0.5, y: y / PHONE.height });
     say({ type: "control", mode: "takeover", asks: true, spot: approval.display?.handOver?.spot });
     await next("control", (message) => message["mode"] === "takeover");
     await next("spot");
-    tap(200);
+    tap(50);
     await next("focus");
     expect(asked).toEqual([]);
-    tap(330);
+    tap(210);
     const party = await next("ask");
     const options = party["options"] as { value: string; label: string }[];
     expect(options.map((option) => option.label)).toEqual(["请选择", "2 人", BOOKING_PARTY]);
     say({ type: "answer", id: party["id"], value: options[2]?.value });
-    tap(530);
+    tap(290);
     const day = await next("ask");
     expect(day).toMatchObject({ kind: "date", min: BOOKING_DAY, max: "2027-03-20" });
     say({ type: "answer", id: day["id"], value: BOOKING_DAY });
-    tap(680);
+    tap(450);
     const sure = await next("ask");
     expect(sure).toMatchObject({ kind: "confirm", message: BOOKING_QUESTION });
     say({ type: "answer", id: sure["id"], value: "" });
@@ -981,20 +1234,47 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     say({ type: "control", mode: "view" });
     await next("control", (message) => message["mode"] === "view");
     await device.approve(approval);
-    const done = await runOf(text, (status) => status === "completed");
-    expect(answerOf(done).text).toContain(`${HANDED_BACK}slider ${BOOKING_PARTY} ${BOOKING_DAY}`);
+    await saidAbout(text, `${HANDED_BACK}slider ${BOOKING_PARTY} ${BOOKING_DAY}`);
     socket.close();
   }, 180_000);
 
-  it("[reverse] a no on the hand-over card stops at the page without anyone taking over", async () => {
+  it("[ADR-0381][reverse] a no on the hand-over card, long after the answer, stops at the page without anyone taking over", async () => {
     const text = `${HAND_OVER_REQUEST} 反向`;
     await device.send(threadId, text);
-    const waiting = await runOf(text, (status) => status === "awaiting_approval");
-    const approval = await pendingFor(waiting.run.runId);
+    const left = await runOf(text, (status) => status === "completed");
+    const approval = await pendingFor(left.run.runId);
     await device.approve(approval, "denied");
-    const done = await runOf(text, (status) => status === "completed");
-    expect(answerOf(done).text).toContain(HAND_OVER_DECLINED);
-    expect(answerOf(done).text).not.toContain(HANDED_BACK);
+    expect(await saidAbout(text, HAND_OVER_DECLINED)).not.toContain(HANDED_BACK);
+  }, 180_000);
+
+  it("[ADR-0381] what a shop kept is listed in the vault, and clearing it from the card takes it off the list", async () => {
+    const kept = async () =>
+      (await device.get("browser/kept-sites"))
+        .json<{ sites: { host: string }[] }>()
+        .sites.map(({ host }) => host);
+    const text = `${CART_REQUEST} 正向`;
+    await device.send(threadId, text);
+    const left = await runOf(text, (status) => status === "completed");
+    const approval = await pendingFor(left.run.runId);
+    expect(approval.display).toMatchObject({
+      displayTitle: CART_CARD.title,
+      card: {
+        rows: [...CART_CARD.rows, { label: "停在" }, { label: "当时看到的时间" }],
+        confirm: "打开网页",
+        decline: "清掉",
+      },
+    });
+    const before = await kept();
+    expect(before).toContain(CART_HOST);
+    await device.approve(approval, "denied");
+    await saidAbout(text, CART_CLEARED);
+    expect(await kept()).toEqual(before.filter((host) => host !== CART_HOST));
+    expect((await device.post("browser/kept-sites/clear", { host: "not a host" })).status).toBe(
+      400,
+    );
+    const cleared = await device.post("browser/kept-sites/clear", { everything: true });
+    expect(cleared.json<{ sites: unknown[] }>().sites).toEqual([]);
+    expect(await kept()).toEqual([]);
   }, 180_000);
 
   it("[ADR-0350] in the public browser the owner's own search is typed and its button pressed without any card", async () => {
@@ -1053,6 +1333,69 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect(done.run.status).toBe("completed");
     expect(answerOf(done).text).toContain(`${BOOKED}booked ${BOOK_NAME} ${BOOK_PHONE}`);
     expect((await approvalsAfter(before)).map(({ status }) => status)).toEqual(["approved"]);
+  }, 180_000);
+
+  async function askToBuy(text: string) {
+    await device.send(threadId, text);
+    const opening = await runOf(text, (status) => status === "awaiting_approval");
+    const first = await pendingFor(opening.run.runId);
+    if (first.display?.purchase) return first;
+    await device.approve(first);
+    for (let attempt = 0; attempt < 600; attempt += 1) {
+      const card = (await device.approvals()).find(
+        ({ intent, display }) => intent.runId === opening.run.runId && display?.purchase,
+      );
+      if (card) return card;
+      await delay(100);
+    }
+    throw new Error(`IOS_E2E_NO_PAYMENT_CARD ${answerOf(await runOf(text, () => true)).text}`);
+  }
+  const orders = async () =>
+    (await control<{ orders: readonly string[] }>("GET", "/orders")).body.orders;
+  const payments = async () =>
+    (
+      await device.read<{ entries: { title: string | null; state: string }[] }>(
+        "v2",
+        "actions.read",
+        { threadId: null, before: null, only: "payments" },
+      )
+    ).entries.map(({ title, state }) => ({ title, state }));
+
+  it("[ADR-0398] one yes on the payment card places one order, and the payment is listed as paid", async () => {
+    const text = `${PAY_REQUEST} ${randomUUID().slice(0, 6)}`;
+    const card = await askToBuy(text);
+    expect(card.display).toMatchObject({
+      displayTitle: PAY_CARD,
+      card: { confirm: PAY_CONFIRM, decline: PAY_DECLINE },
+      purchase: { site: "shop-e2e.invalid", shop: SHOP_NAME, total: SHOP_TOTAL },
+    });
+    expect(await orders()).toEqual([]);
+    expect(await payments()).toEqual([]);
+    await device.approve(card);
+    const done = await runOf(text, (status) => status === "completed" || status === "failed");
+    expect(answerOf(done).text).toContain(PAID);
+    expect(await orders()).toEqual([SHOP_TOTAL]);
+    expect(await payments()).toEqual([{ title: PAID_ENTRY, state: "done" }]);
+  }, 180_000);
+
+  it("[ADR-0398][reverse] a no to the payment card, or a yes for another total, places no order", async () => {
+    const before = await orders();
+    const paidBefore = await payments();
+    const text = `${PAY_REQUEST} ${randomUUID().slice(0, 6)}`;
+    const card = await askToBuy(text);
+    const { display } = card;
+    if (!display) throw new Error("IOS_E2E_NO_PAYMENT_CARD");
+    const purchase = { ...display.purchase, total: "¥1" };
+    await expect(device.approve({ ...card, display: { ...display, purchase } })).rejects.toThrow(
+      /approval\.respond/u,
+    );
+    expect(await orders()).toEqual(before);
+    await device.approve(card, "denied");
+    const done = await runOf(text, (status) => status === "completed" || status === "failed");
+    expect(answerOf(done).text).toContain(NOT_PAID);
+    expect(answerOf(done).text).not.toContain(PAID);
+    expect(await orders()).toEqual(before);
+    expect(await payments()).toEqual(paidBefore);
   }, 180_000);
 
   it("[ADR-0383][reverse] a no to the booking card submits nothing", async () => {
@@ -1163,10 +1506,10 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     const text = `${APP_SIGN_IN_REQUEST} 正向`;
     const host = new URL(APP_SIGN_IN_SITE).host;
     await device.send(threadId, text);
-    const waiting = await runOf(text, (status) => status === "awaiting_approval");
-    const card = await handOverCardAfterSites(waiting.run.runId);
+    const opening = await runOf(text, () => true);
+    const card = await handOverCardAfterSites(opening.run.runId);
     expect(card.display).toMatchObject({
-      handOver: { browser: "owner", signIn: { host, fields: ["username", "password"] } },
+      handOver: { browser: "public", signIn: { host, fields: ["username", "password"] } },
     });
     const login = (await control<{ username: string; password: string }>("GET", "/app-sign-in"))
       .body;
@@ -1186,9 +1529,9 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     });
     expect(filled.body.toString("utf8")).not.toContain(login.password);
     await device.approve(card);
-    const done = await runOf(text, (status) => status === "completed");
-    expect(answerOf(done).text).toContain(`${SIGNED_IN_FROM_APP}${APP_SIGN_IN_SITE}/secure`);
-    expect(answerOf(done).text).not.toContain(login.password);
+    expect(await saidAbout(text, `${SIGNED_IN_FROM_APP}${APP_SIGN_IN_SITE}/secure`)).not.toContain(
+      login.password,
+    );
     const again = await device.post("browser/sign-in", { threadId, values: login });
     expect(again.status).toBe(409);
     const listed = await device.get("browser/sites");
@@ -1201,6 +1544,24 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect(
       signedOut.json<{ sites: { host: string }[] }>().sites.map((site) => site.host),
     ).not.toContain(host);
+  }, 240_000);
+
+  it("[I-261223-xkg9] the owner's typed login still counts for its own job when another job waiting for the owner ends in between", async () => {
+    const other = `${HAND_OVER_REQUEST} 另一件`;
+    await device.send(threadId, other);
+    const otherRun = await runOf(other, (status) => status === "completed");
+    const otherCard = await pendingFor(otherRun.run.runId);
+    const text = `${APP_SIGN_IN_REQUEST} 两件同时`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, () => true);
+    const card = await handOverCardAfterSites(waiting.run.runId);
+    const login = (await control<{ username: string; password: string }>("GET", "/app-sign-in"))
+      .body;
+    expect((await device.post("browser/sign-in", { threadId, values: login })).status).toBe(200);
+    await device.approve(otherCard, "denied");
+    expect(await approvalStatus(otherCard.approvalRequestId)).toBe("denied");
+    await device.approve(card);
+    await saidAbout(text, `${SIGNED_IN_FROM_APP}${APP_SIGN_IN_SITE}/secure`);
   }, 240_000);
 
   it("runs a background inbox round whose words never reach the main conversation", async () => {

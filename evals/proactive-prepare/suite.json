@@ -14,9 +14,19 @@
   ],
   "watch": [
     "scripts/evals/proactive-prepare-live.eval.ts",
-    "apps/agent-service/src/production-inbox-delivery.ts"
+    "apps/agent-service/src/production-inbox-delivery.ts",
+    "apps/agent-service/src/production-review-ending.ts"
   ],
-  "prompts": ["chat.identity", "inbox.", "tools.offer-options", "tools.tell-owner"],
+  "prompts": [
+    "chat.identity",
+    "inbox.",
+    "reviews.ending.",
+    "tools.offer-options",
+    "tools.tell-owner",
+    "tools.open-subthread",
+    "tools.send-to-subthread",
+    "subthreads."
+  ],
   "weekly": false,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/proactive-prepare-live.eval.ts",

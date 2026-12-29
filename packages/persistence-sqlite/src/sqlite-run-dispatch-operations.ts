@@ -3,9 +3,9 @@ import type {
   RunDispatchPort,
   RunExecutionLease,
   RunReconciliationPort,
-  RunToolResultRecoveryClaim,
 } from "@himawari-agent/application";
 import {
+  type AgentId,
   createAgentId,
   createAuthorityLeaseId,
   createDeploymentId,
@@ -14,30 +14,26 @@ import {
   createRunExecutionLeaseId,
   createRunId,
   OWNER_MESSAGE_INBOX_KIND,
+  type OwnerId,
   type ProductAuthorityFence,
+  type RunId,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
+import { HANDOVER_PAUSE_SQL, hasHandoverPause } from "./sqlite-handover-pause.ts";
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-operations.ts";
-import {
-  HANDOVER_PAUSE_SQL,
-  hasHandoverPause,
-  QUEUED_TOOL_BATCH_SQL,
-  readQueuedToolBatch,
-} from "./sqlite-queued-tool-batch.ts";
 import { writeRunReceiptInTransaction } from "./sqlite-run-lifecycle-operations.ts";
-import { RUN_COMPLETION_RECOVERY_SQL } from "./sqlite-run-resource-guard.ts";
 import {
   BLOCKS_LATER_RUNS_SQL,
   HAS_OWN_ROOM_SQL,
   HELD_IN_INBOX_SQL,
   listSetAside,
 } from "./sqlite-run-set-aside.ts";
-import { SANDBOX_RESERVATION_NEVER_STARTED_SQL } from "./sqlite-sandbox-reservation-never-started.ts";
 import {
+  RUN_COMPLETION_RECOVERY_SQL,
   RUN_EXPIRED_RECONCILIATION_SQL,
-  SANDBOX_TOOL_RESULT_RECOVERY_SQL,
-} from "./sqlite-sandbox-tool-result-recovery.ts";
+} from "./sqlite-run-recovery.ts";
+import { noteRunStarted, noteRunWaitingFor } from "./sqlite-run-start.ts";
 
 type Failure = (code: string, message: string, details?: Readonly<Record<string, string>>) => never;
 
@@ -84,6 +80,14 @@ interface LeaseRow {
   readonly releasedAt: string | null;
 }
 
+type KeepStoppedAnswer = (input: {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly runId: RunId;
+  readonly contentRef: string;
+  readonly committedAt: string;
+}) => void;
+
 const RUN_DISPATCHABLE_STATUSES = [
   "accepted",
   "building_context",
@@ -96,7 +100,6 @@ const RESUMABLE_CHECKPOINT_PHASES = [
   "awaiting_approval",
 ] as const;
 const RECONCILIATION_CHECKPOINT_PHASES = [
-  "workers_running",
   "runtime_running",
   "reconciling_external_result",
 ] as const;
@@ -171,8 +174,15 @@ export class SqliteRunDispatchOperations {
   private readonly database: Database.Database;
   private readonly scope: DispatchScope;
   private readonly fail: Failure;
+  private readonly keepStoppedAnswer: KeepStoppedAnswer | undefined;
 
-  constructor(database: Database.Database, scope: DispatchScope, fail: Failure) {
+  constructor(
+    database: Database.Database,
+    scope: DispatchScope,
+    fail: Failure,
+    keepStoppedAnswer?: KeepStoppedAnswer,
+  ) {
+    this.keepStoppedAnswer = keepStoppedAnswer;
     this.database = database;
     this.scope = {
       ownerId: createOwnerId(scope.ownerId),
@@ -219,6 +229,8 @@ export class SqliteRunDispatchOperations {
           return this.releaseSync(value as Parameters<SqliteRunDispatchOperations["release"]>[0]);
         case "runDispatch.listSetAside":
           return this.listSetAsideSync(value as Parameters<RunDispatchPort["listSetAside"]>[0]);
+        case "runDispatch.noteWaitingFor":
+          return this.noteWaitingForSync(value as Parameters<RunDispatchPort["noteWaitingFor"]>[0]);
         case "runDispatch.assertHeld":
           return this.assertHeldSync(
             value as Parameters<SqliteRunDispatchOperations["assertHeld"]>[0],
@@ -243,13 +255,13 @@ export class SqliteRunDispatchOperations {
   private listClaimableSync(input: Parameters<RunDispatchPort["listClaimable"]>[0]) {
     const now = instant(input.now, "now");
     const limit = safeInteger(input.limit, "limit", 1);
-    this.assertCurrentAuthority(now);
+    this.assertCurrentAuthority();
     const rows = this.database
       .prepare(
         `SELECT r.id, r.owner_id, r.agent_id, r.session_id, r.trigger_id, r.thread_id,
           r.revision, r.status, c.phase AS checkpoint_phase, c.terminal_status AS checkpoint_terminal_status,
           COALESCE(l.revision, 0) AS lease_revision,
-          current_turn.turn_index, (${SANDBOX_TOOL_RESULT_RECOVERY_SQL}) AS tool_result_recovery
+          current_turn.turn_index
          FROM runs r
          LEFT JOIN run_coordination_checkpoints c
            ON c.run_id = r.id AND c.owner_id = r.owner_id AND c.agent_id = r.agent_id
@@ -269,7 +281,6 @@ export class SqliteRunDispatchOperations {
              (r.status<>'reconciling_external_result' AND COALESCE(c.terminal_status,'')<>'completed' AND (
              (r.status = 'accepted' AND (c.phase IS NULL OR c.phase = 'accepted'))
              OR c.phase IN ('context_formed', 'runtime_settled')
-             OR (${QUEUED_TOOL_BATCH_SQL})
              OR (${HANDOVER_PAUSE_SQL})
              OR (c.phase = 'awaiting_approval' AND EXISTS (
                SELECT 1 FROM approval_requests approval
@@ -280,7 +291,6 @@ export class SqliteRunDispatchOperations {
              ))
              ))
              OR (${RUN_COMPLETION_RECOVERY_SQL})
-             OR (${SANDBOX_TOOL_RESULT_RECOVERY_SQL})
            )
            AND (l.run_id IS NULL OR l.released_at IS NOT NULL OR l.expires_at <= @resourceNow)
            AND NOT EXISTS (
@@ -326,11 +336,31 @@ export class SqliteRunDispatchOperations {
   }
 
   private listSetAsideSync(input: Parameters<RunDispatchPort["listSetAside"]>[0]) {
-    return listSetAside(this.database, {
+    return listSetAside(this.database, { ...this.scopeIds(), runIds: input.runIds });
+  }
+
+  private scopeIds() {
+    return {
       ownerId: createOwnerId(this.scope.ownerId),
       agentId: createAgentId(this.scope.agentId),
-      runIds: input.runIds,
-    });
+    };
+  }
+
+  async noteWaitingFor(input: Parameters<RunDispatchPort["noteWaitingFor"]>[0]) {
+    this.noteWaitingForSync(input);
+  }
+
+  private noteWaitingForSync(input: Parameters<RunDispatchPort["noteWaitingFor"]>[0]): void {
+    this.database
+      .transaction(() => {
+        for (const runId of input.runIds)
+          noteRunWaitingFor(this.database, {
+            ...this.scopeIds(),
+            runId,
+            waitedForRunId: input.waitedForRunId,
+          });
+      })
+      .immediate();
   }
 
   async listReconciliationRequired(
@@ -344,7 +374,7 @@ export class SqliteRunDispatchOperations {
   ) {
     const now = instant(input.now, "now");
     const limit = safeInteger(input.limit, "limit", 1);
-    this.assertCurrentAuthority(now);
+    this.assertCurrentAuthority();
     const afterRunId = input.afterRunId === undefined ? null : createRunId(input.afterRunId);
     const throughRunId = input.throughRunId === undefined ? null : createRunId(input.throughRunId);
     const rows = this.database
@@ -379,8 +409,8 @@ export class SqliteRunDispatchOperations {
            AND NOT (r.status = 'reconciling_external_result'
              AND COALESCE(c.phase, '') = 'reconciling_external_result')
            AND (
-             (c.phase IN ('workers_running', 'runtime_running', 'reconciling_external_result')
-               AND NOT (${QUEUED_TOOL_BATCH_SQL}) AND NOT (${HANDOVER_PAUSE_SQL}))
+             (c.phase IN ('runtime_running', 'reconciling_external_result')
+               AND NOT (${HANDOVER_PAUSE_SQL}))
              OR (c.phase IS NULL AND r.status IN ('building_context', 'running'))
              OR EXISTS (
                SELECT 1 FROM model_budget_accounts budget
@@ -441,7 +471,7 @@ export class SqliteRunDispatchOperations {
     const frozenInputDigest = machineText(input.frozenInputDigest, "frozenInputDigest");
     return this.database
       .transaction(() => {
-        this.assertCurrentAuthority(at);
+        this.assertCurrentAuthority();
         const run = this.readRun(runId);
         if (!run)
           return this.fail("PORT_NOT_AUTHORITATIVE", "Expired Run is outside the bound scope");
@@ -460,10 +490,6 @@ export class SqliteRunDispatchOperations {
           AND c.revision=@checkpointRevision
           AND (c.diagnostic_code='RUNTIME_TOOL_RESULT_UNKNOWN' OR @deadlineAt<=@resourceNow)
           AND (${RUN_EXPIRED_RECONCILIATION_SQL})
-          AND NOT EXISTS (SELECT 1 FROM sandbox_execution_records plan
-            WHERE plan.owner_id=r.owner_id AND plan.agent_id=r.agent_id AND plan.run_id=r.id
-              AND json_extract(plan.plan_json,'$.originalDeadlineAt')>@deadlineAt
-              AND json_extract(plan.plan_json,'$.operation')<>'bash')
           AND EXISTS (SELECT 1 FROM run_payload_artifacts input
             JOIN payloads payload ON payload.ref=input.payload_ref AND payload.owner_id=input.owner_id AND payload.agent_id=input.agent_id
             WHERE input.owner_id=r.owner_id AND input.agent_id=r.agent_id AND input.run_id=r.id
@@ -535,7 +561,6 @@ export class SqliteRunDispatchOperations {
           runId,
           expectedLeaseRevision: leaseRevision + 1,
           executionLeaseId,
-          at,
         });
         this.database
           .prepare(`UPDATE runs SET status='failed',revision=revision+1,updated_at=?
@@ -566,6 +591,14 @@ export class SqliteRunDispatchOperations {
             leaseRevision + 1,
             executionLeaseId,
           );
+        if (input.stoppedAnswerRef !== undefined)
+          this.keepStoppedAnswer?.({
+            ownerId: createOwnerId(this.scope.ownerId),
+            agentId: createAgentId(this.scope.agentId),
+            runId,
+            contentRef: machineText(input.stoppedAnswerRef, "stoppedAnswerRef"),
+            committedAt: at,
+          });
         const settlementIdentity = createHash("sha256")
           .update(JSON.stringify([this.scope.ownerId, this.scope.agentId, runId, deadlineAt]))
           .digest("hex");
@@ -606,7 +639,7 @@ export class SqliteRunDispatchOperations {
     const reasonCode = machineText(input.reasonCode, "reasonCode");
     this.database
       .transaction(() => {
-        this.assertCurrentAuthority(at);
+        this.assertCurrentAuthority();
         const run = this.readRun(runId);
         if (!run) return this.fail("PORT_NOT_AUTHORITATIVE", "Run is outside the bound scope");
         if (run.revision !== revision || run.leaseRevision !== leaseRevision)
@@ -683,7 +716,7 @@ export class SqliteRunDispatchOperations {
     const reasonCode = machineText(input.reasonCode, "reasonCode");
     return this.database
       .transaction((): { readonly settled: boolean } => {
-        this.assertCurrentAuthority(at);
+        this.assertCurrentAuthority();
         const run = this.readRun(runId);
         if (!run) return this.fail("PORT_NOT_AUTHORITATIVE", "Run is outside the bound scope");
         if (["completed", "failed", "cancelled"].includes(run.status)) return { settled: false };
@@ -708,8 +741,6 @@ export class SqliteRunDispatchOperations {
                 AND input.operation_key='run-execution-input:v1')
             OR EXISTS (SELECT 1 FROM model_invocation_identities model
               WHERE model.owner_id=r.owner_id AND model.agent_id=r.agent_id AND model.run_id=r.id)
-            OR EXISTS (SELECT 1 FROM sandbox_execution_records sandbox
-              WHERE sandbox.owner_id=r.owner_id AND sandbox.agent_id=r.agent_id AND sandbox.run_id=r.id)
             OR EXISTS (SELECT 1 FROM run_coordination_checkpoints c
               WHERE c.owner_id=r.owner_id AND c.agent_id=r.agent_id AND c.run_id=r.id
                 AND (c.output_kind IS NOT NULL OR c.runtime_event_count>0)))`)
@@ -769,7 +800,6 @@ export class SqliteRunDispatchOperations {
   }
 
   async claim(input: {
-    readonly toolResultRecovery?: RunToolResultRecoveryClaim;
     readonly runId: string;
     readonly expectedRunRevision: number;
     readonly expectedLeaseRevision: number;
@@ -781,7 +811,6 @@ export class SqliteRunDispatchOperations {
   }
 
   private claimSync(input: {
-    readonly toolResultRecovery?: RunToolResultRecoveryClaim;
     readonly runId: string;
     readonly expectedRunRevision: number;
     readonly expectedLeaseRevision: number;
@@ -798,7 +827,7 @@ export class SqliteRunDispatchOperations {
     assertTimeOrder(claimedAt, expiresAt, "expiresAt");
 
     const claim = this.database.transaction(() => {
-      this.assertCurrentAuthority(claimedAt);
+      this.assertCurrentAuthority();
       const run = this.readRun(runId);
       if (!run)
         return this.fail("PORT_NOT_AUTHORITATIVE", "Run is outside the bound scope", { runId });
@@ -846,9 +875,7 @@ export class SqliteRunDispatchOperations {
       if (run.revision !== expectedRunRevision) {
         return this.fail("PORT_CONFLICT", "Run revision conflict", { runId });
       }
-      if (input.toolResultRecovery)
-        this.assertToolResultRecovery(run, input.toolResultRecovery, claimedAt);
-      this.assertDispatchable(run, claimedAt, input.toolResultRecovery !== undefined);
+      this.assertDispatchable(run, claimedAt);
       const revision = expectedLeaseRevision + 1;
       this.database
         .prepare(
@@ -885,16 +912,7 @@ export class SqliteRunDispatchOperations {
           expiresAt,
           expiresAt,
         );
-      if (input.toolResultRecovery) {
-        this.database
-          .prepare(`UPDATE runs SET status='running', revision=revision+1,
-          updated_at=? WHERE id=? AND owner_id=? AND agent_id=?`)
-          .run(claimedAt, runId, this.scope.ownerId, this.scope.agentId);
-        this.database
-          .prepare(`UPDATE run_coordination_checkpoints SET phase='runtime_running',
-          diagnostic_code='RUNTIME_TOOL_RESULT_UNKNOWN', revision=revision+1, updated_at=? WHERE run_id=? AND owner_id=? AND agent_id=?`)
-          .run(claimedAt, runId, this.scope.ownerId, this.scope.agentId);
-      }
+      noteRunStarted(this.database, { ...this.scopeIds(), runId, startedAt: claimedAt });
       const created = this.readLease(runId);
       if (!created)
         return this.fail("PORT_INVALID_OPERATION", "Claimed lease could not be read", { runId });
@@ -927,14 +945,13 @@ export class SqliteRunDispatchOperations {
     const expiresAt = instant(input.expiresAt, "expiresAt");
     assertTimeOrder(renewedAt, expiresAt, "expiresAt");
     const renew = this.database.transaction(() => {
-      this.assertCurrentAuthority(renewedAt);
+      this.assertCurrentAuthority();
       const current = this.readLease(runId);
       if (
         !current ||
         current.executionLeaseId !== executionLeaseId ||
         current.revision !== expectedLeaseRevision ||
-        current.releasedAt !== null ||
-        !isAfter(current.expiresAt, renewedAt)
+        current.releasedAt !== null
       ) {
         return this.fail("PORT_CONFLICT", "Run execution lease is not renewable", { runId });
       }
@@ -995,17 +1012,13 @@ export class SqliteRunDispatchOperations {
     const executionLeaseId = machineText(input.executionLeaseId, "executionLeaseId");
     const releasedAt = instant(input.releasedAt, "releasedAt");
     const release = this.database.transaction(() => {
-      this.assertCurrentAuthority(releasedAt);
+      this.assertCurrentAuthority();
       const current = this.readLease(runId);
       if (!current || current.executionLeaseId !== executionLeaseId) {
         return this.fail("PORT_CONFLICT", "Run execution lease is not releasable", { runId });
       }
       this.assertLeaseScope(current, true);
-      if (
-        current.revision !== expectedLeaseRevision ||
-        current.releasedAt !== null ||
-        !isAfter(current.expiresAt, releasedAt)
-      ) {
+      if (current.revision !== expectedLeaseRevision || current.releasedAt !== null) {
         return this.fail("PORT_CONFLICT", "Run execution lease is not releasable", { runId });
       }
       const revision = expectedLeaseRevision + 1;
@@ -1037,7 +1050,6 @@ export class SqliteRunDispatchOperations {
     readonly runId: string;
     readonly expectedLeaseRevision: number;
     readonly executionLeaseId: string;
-    readonly at: string;
   }) {
     if (!this.database.inTransaction) {
       return this.fail(
@@ -1048,30 +1060,26 @@ export class SqliteRunDispatchOperations {
     const runId = createRunId(machineText(input.runId, "runId"));
     const expectedLeaseRevision = safeInteger(input.expectedLeaseRevision, "expectedLeaseRevision");
     const executionLeaseId = machineText(input.executionLeaseId, "executionLeaseId");
-    const at = instant(input.at, "at");
-    return this.assertHeldParsed({ runId, expectedLeaseRevision, executionLeaseId, at });
+    return this.assertHeldParsed({ runId, expectedLeaseRevision, executionLeaseId });
   }
 
   async assertHeld(input: {
     readonly runId: string;
     readonly expectedLeaseRevision: number;
     readonly executionLeaseId: string;
-    readonly at: string;
   }) {
     return this.assertHeldSync(input);
   }
 
-  async currentExecutionLease(input: { readonly runId: string; readonly at: string }) {
+  async currentExecutionLease(input: { readonly runId: string }) {
     return this.currentExecutionLeaseSync(input);
   }
 
-  private currentExecutionLeaseSync(input: { readonly runId: string; readonly at: string }) {
+  private currentExecutionLeaseSync(input: { readonly runId: string }) {
     const runId = createRunId(machineText(input.runId, "runId"));
-    const at = instant(input.at, "at");
-    this.assertCurrentAuthority(at);
+    this.assertCurrentAuthority();
     const current = this.readLease(runId);
-    if (!current || current.releasedAt !== null || !isAfter(current.expiresAt, at))
-      return undefined;
+    if (!current || current.releasedAt !== null) return undefined;
     this.assertLeaseScope(current, true);
     return this.toLease(current);
   }
@@ -1080,14 +1088,12 @@ export class SqliteRunDispatchOperations {
     readonly runId: string;
     readonly expectedLeaseRevision: number;
     readonly executionLeaseId: string;
-    readonly at: string;
   }) {
     const runId = createRunId(machineText(input.runId, "runId"));
     const expectedLeaseRevision = safeInteger(input.expectedLeaseRevision, "expectedLeaseRevision");
     const executionLeaseId = machineText(input.executionLeaseId, "executionLeaseId");
-    const at = instant(input.at, "at");
     const assertHeld = this.database.transaction(() =>
-      this.assertHeldParsed({ runId, expectedLeaseRevision, executionLeaseId, at }),
+      this.assertHeldParsed({ runId, expectedLeaseRevision, executionLeaseId }),
     );
     return assertHeld();
   }
@@ -1104,7 +1110,7 @@ export class SqliteRunDispatchOperations {
     }
     const runId = createRunId(machineText(input.runId, "runId"));
     const at = instant(input.at, "at");
-    this.assertCurrentAuthority(at);
+    this.assertCurrentAuthority();
     const run = this.readRun(runId);
     if (!run)
       return this.fail("PORT_NOT_AUTHORITATIVE", "Run is outside the bound scope", { runId });
@@ -1140,16 +1146,14 @@ export class SqliteRunDispatchOperations {
     readonly runId: ReturnType<typeof createRunId>;
     readonly expectedLeaseRevision: number;
     readonly executionLeaseId: string;
-    readonly at: string;
   }) {
-    this.assertCurrentAuthority(input.at);
+    this.assertCurrentAuthority();
     const current = this.readLease(input.runId);
     if (
       !current ||
       current.executionLeaseId !== input.executionLeaseId ||
       current.revision !== input.expectedLeaseRevision ||
-      current.releasedAt !== null ||
-      !isAfter(current.expiresAt, input.at)
+      current.releasedAt !== null
     ) {
       return this.fail("PORT_CONFLICT", "Run execution lease is not held", {
         runId: input.runId,
@@ -1172,12 +1176,10 @@ export class SqliteRunDispatchOperations {
         ? reconciliation
           ? "reconcile"
           : "start"
-        : row["tool_result_recovery"] === 1
-          ? "resume_tool_result"
-          : checkpointPhase === "reconciling_external_result" ||
-              row["checkpoint_terminal_status"] === "completed"
-            ? "deliver_completed"
-            : "resume";
+        : checkpointPhase === "reconciling_external_result" ||
+            row["checkpoint_terminal_status"] === "completed"
+          ? "deliver_completed"
+          : "resume";
     return {
       ownerId: createOwnerId(text(row["owner_id"], "owner_id")),
       agentId: createAgentId(text(row["agent_id"], "agent_id")),
@@ -1311,59 +1313,13 @@ export class SqliteRunDispatchOperations {
     } as const;
   }
 
-  private assertToolResultRecovery(run: RunRow, input: RunToolResultRecoveryClaim, now: string) {
-    const checkpointRevision = safeInteger(input.checkpointRevision, "checkpointRevision", 1);
-    const operationRevision = safeInteger(input.operationRevision, "operationRevision");
-    const sequence = safeInteger(input.resourceSequence, "resourceSequence", 1);
-    const ordinal = safeInteger(input.completedStreamOrdinal, "completedStreamOrdinal", 1);
-    const deadline = instant(input.deadlineAt, "deadlineAt");
-    if (!isAfter(deadline, now))
-      this.fail("PORT_CONFLICT", "Original Run deadline has expired", { runId: run.id });
-    const matching = this.database
-      .prepare(`SELECT 1 FROM runs r
-      JOIN run_coordination_checkpoints c ON c.run_id=r.id AND c.owner_id=r.owner_id AND c.agent_id=r.agent_id
-      JOIN sandbox_execution_records result ON result.run_id=r.id AND result.owner_id=r.owner_id AND result.agent_id=r.agent_id
-      WHERE r.id=@runId AND r.owner_id=@ownerId AND r.agent_id=@agentId
-        AND (${SANDBOX_TOOL_RESULT_RECOVERY_SQL})
-        AND c.revision=@checkpointRevision
-        AND result.job_id=@jobId AND result.invocation_id=@invocationId
-        AND result.operation_revision=@operationRevision AND result.sequence=@sequence
-        AND json_extract(result.plan_json,'$.semanticFingerprint')=@fingerprint
-        AND json_extract(result.plan_json,'$.mode')='foreground'
-        AND ((@reservationDigest IS NULL AND result.preparation_state<>'reserved'
-          AND json_extract(result.facts_json,'$.result.kind') IN ('result','error')
-          AND json_extract(result.facts_json,'$.resource.supervision')='released')
-          OR (@reservationDigest IS NOT NULL AND result.preparation_state='reserved' AND EXISTS (
-            SELECT 1 FROM sandbox_reservation_release_receipts reservation WHERE reservation.job_id=result.job_id
-              AND reservation.accepted_at<=@resourceNow
-              AND ${SANDBOX_RESERVATION_NEVER_STARTED_SQL}
-              AND json_extract(reservation.verification_json,'$.evidence.digest')=@reservationDigest
-          )))
-        AND NOT EXISTS (SELECT 1 FROM model_invocation_identities model
-          WHERE model.owner_id=r.owner_id AND model.agent_id=r.agent_id AND model.run_id=r.id
-            AND model.source='agent-stream' AND model.ordinal>@ordinal AND model.status<>'released')`)
-      .get({
-        runId: run.id,
-        ownerId: this.scope.ownerId,
-        agentId: this.scope.agentId,
-        resourceNow: now,
-        checkpointRevision,
-        jobId: text(input.jobId, "jobId"),
-        invocationId: text(input.invocationId, "invocationId"),
-        operationRevision,
-        sequence,
-        reservationDigest: input.reservationReleaseDigest ?? null,
-        fingerprint: text(input.semanticFingerprint, "semanticFingerprint"),
-        ordinal,
-      });
-    if (!matching)
-      this.fail("PORT_CONFLICT", "Known tool result changed before recovery", { runId: run.id });
-  }
-
-  private assertDispatchable(run: RunRow, now: string, toolResultRecovery = false): void {
-    const queuedRecovery =
-      readQueuedToolBatch(this.database, this.scope.ownerId, this.scope.agentId, run.id) ??
-      hasHandoverPause(this.database, this.scope.ownerId, this.scope.agentId, run.id);
+  private assertDispatchable(run: RunRow, now: string): void {
+    const handoverRecovery = hasHandoverPause(
+      this.database,
+      this.scope.ownerId,
+      this.scope.agentId,
+      run.id,
+    );
     const completionRecovery =
       ["running", "reconciling_external_result"].includes(run.status) &&
       Boolean(
@@ -1397,16 +1353,14 @@ export class SqliteRunDispatchOperations {
       if (!ready) this.fail("PORT_CONFLICT", "Run approval is still pending", { runId: run.id });
     }
     if (
-      !toolResultRecovery &&
       !completionRecovery &&
       !RUN_DISPATCHABLE_STATUSES.includes(run.status as (typeof RUN_DISPATCHABLE_STATUSES)[number])
     ) {
       this.fail("PORT_CONFLICT", "Run is not execution-eligible", { runId: run.id });
     }
     if (
-      !toolResultRecovery &&
       !completionRecovery &&
-      !queuedRecovery &&
+      !handoverRecovery &&
       RECONCILIATION_CHECKPOINT_PHASES.includes(
         run.checkpointPhase as (typeof RECONCILIATION_CHECKPOINT_PHASES)[number],
       )
@@ -1416,9 +1370,8 @@ export class SqliteRunDispatchOperations {
       });
     }
     if (
-      !toolResultRecovery &&
       !completionRecovery &&
-      !queuedRecovery &&
+      !handoverRecovery &&
       run.checkpointPhase !== null &&
       !RESUMABLE_CHECKPOINT_PHASES.includes(
         run.checkpointPhase as (typeof RESUMABLE_CHECKPOINT_PHASES)[number],
@@ -1474,11 +1427,11 @@ export class SqliteRunDispatchOperations {
     }
   }
 
-  private assertCurrentAuthority(now: string): void {
+  private assertCurrentAuthority(): void {
     const rowValue = this.database
       .prepare(
         `SELECT l.id, l.owner_id, l.agent_id, l.deployment_id, l.authority_epoch,
-          l.fencing_token, l.expires_at, l.released_at,
+          l.fencing_token, l.released_at,
           d.status, d.authority_epoch AS deployment_epoch,
           d.fencing_token AS deployment_fencing_token
          FROM authority_leases l
@@ -1498,7 +1451,6 @@ export class SqliteRunDispatchOperations {
     if (
       row["status"] !== "active" ||
       row["released_at"] !== null ||
-      !isAfter(text(row["expires_at"], "expires_at"), now) ||
       text(row["deployment_id"], "deployment_id") !== this.scope.authority.deploymentId ||
       currentEpoch !== this.scope.authority.authorityEpoch ||
       currentEpoch !== deploymentEpoch ||
@@ -1506,7 +1458,7 @@ export class SqliteRunDispatchOperations {
       currentToken !== this.scope.authorityLease.fencingToken ||
       deploymentToken !== this.scope.authority.fencingToken
     ) {
-      this.fail("PORT_NOT_AUTHORITATIVE", "Authority fence is stale or expired", {
+      this.fail("PORT_NOT_AUTHORITATIVE", "Authority fence is stale", {
         deploymentId: this.scope.authority.deploymentId,
       });
     }

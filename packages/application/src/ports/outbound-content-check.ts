@@ -2,7 +2,7 @@ export const OUTBOUND_CONTENT_VERDICTS = Object.freeze(["clean", "carries"] as c
 export type OutboundContentVerdict = (typeof OUTBOUND_CONTENT_VERDICTS)[number];
 
 export interface OutgoingContent {
-  readonly kind: "web_address" | "typed_text";
+  readonly kind: "web_address" | "typed_text" | "task_brief";
   readonly to: string;
   readonly content: string;
 }

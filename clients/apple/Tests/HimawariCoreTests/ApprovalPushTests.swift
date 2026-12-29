@@ -17,7 +17,7 @@ final class FakeApprovalTransport: ApprovalPushTransport, @unchecked Sendable {
         let json = """
         {"aps":{"alert":{"title":"要你同意","body":"付 12,800 日元订 ANA 123"},"sound":"default","thread-id":"approval","mutable-content":1,"interruption-level":"time-sensitive","category":"himawari.actions"},
          "notificationId":"tag-1",
-         "himawari":{"v":1,"tag":"tag-1","kind":"approval","navigate":"/approvals/a1","actions":[
+         "himawari":{"v":1,"tag":"tag-1","kind":"approval","navigate":"/threads/thread-1","approvalRequestId":"a1","actions":[
            {"action":"approve","label":"\(ownerPresence ? "看内容再定" : "付钱")","labelBasis":"model","polarity":"positive","token":"approve-token","ownerPresence":\(ownerPresence)},
            {"action":"deny","label":"不同意","labelBasis":"catalog","polarity":"negative","token":"deny-token","ownerPresence":false}]}}
         """
@@ -27,6 +27,7 @@ final class FakeApprovalTransport: ApprovalPushTransport, @unchecked Sendable {
     @Test func readsTheServersButtonsInOrder() throws {
         let push = try #require(HimawariPush(userInfo: try serverPayload(ownerPresence: false)))
         #expect(push.kind == "approval")
+        #expect(push.approvalRequestId == "a1")
         #expect(push.actions.map(\.action) == [.approve, .deny])
         #expect(push.actions.map(\.label) == ["付钱", "不同意"])
         #expect(push.actions.first?.ownerPresence == false)
@@ -66,6 +67,14 @@ final class FakeApprovalTransport: ApprovalPushTransport, @unchecked Sendable {
         #expect(transport.tokens.isEmpty)
         #expect(HimawariPush(userInfo: ["aps": ["alert": "x"]]) == nil)
         #expect(HimawariPush(userInfo: ["himawari": ["v": 2, "kind": "approval", "actions": []]]) == nil)
+    }
+
+    @Test func aFinishedDataExportPushSaysToOpenTheExportPage() throws {
+        let json = #"{"aps":{"alert":{"title":"你的数据打包好了","body":"24 小时内存到手机上，之后服务器上的这份会删掉。"},"category":"himawari.plain"},"himawari":{"v":1,"tag":"data-export:AAAAAAAAAAAAAAAAAAAAAA","kind":"data_export","navigate":"/data-export","actions":[]}}"#
+        let userInfo = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [AnyHashable: Any])
+        let push = try #require(HimawariPush(userInfo: userInfo))
+        #expect(push.kind == HimawariPush.dataExportKind)
+        #expect(push.actions.isEmpty)
     }
 
     @Test func aNewDeviceSignInPushSaysWhichDeviceToShow() throws {

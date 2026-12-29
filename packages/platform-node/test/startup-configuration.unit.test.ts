@@ -17,19 +17,13 @@ import {
   agentServiceMigrationRehearsal,
   CONFIGURATION_ERROR_CODES,
   CONFIGURATION_SCHEMA_VERSION,
-  DRAIN_PHASES,
   initializeStateRoot,
   JsonFileConfigurationPort,
   parseProductConfiguration,
   RuntimeHealthModel,
-  readAgentServiceBootBinding,
   readAuthorityFile,
   readMigrationRehearsal,
-  ServiceLifecycleError,
-  STARTUP_PHASES,
   STATE_ROOT_ERROR_CODES,
-  StartupDrainCoordinator,
-  writeAgentServiceBootBinding,
   writeAuthorityFile,
 } from "../src/index.js";
 
@@ -54,7 +48,7 @@ function config(stateRoot: string): Record<string, unknown> {
       {
         ref: "model-primary",
         role: "primary",
-        provider: "vercel-ai-gateway",
+        provider: "magpie",
         model: "deepseek/deepseek-v4.1-flash",
         version: "snapshot-1",
         priority: 1,
@@ -66,38 +60,33 @@ function config(stateRoot: string): Record<string, unknown> {
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: 8192,
         maxTokens: 1024,
-        providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" },
+        baseUrl: "http://127.0.0.1:3425/v1",
         disclosure: "trusted_remote",
         secretRef: "provider-primary",
       },
       {
         ref: "model-embedding",
         role: "embedding",
-        provider: "vercel-ai-gateway",
-        model: "alibaba/qwen3-embedding-8b",
+        provider: "local-onnx",
+        model: "jina-embeddings-v5-text-small-retrieval-int8",
         version: "snapshot-1",
         capabilities: ["embedding"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        dimensions: 4096,
-        disclosure: "trusted_remote",
-        secretRef: "provider-embedding",
+        dimensions: 1024,
+        disclosure: "local_only",
+        secretRef: null,
+        artifactSha256: "a".repeat(64),
       },
     ],
     memory: {
       version: "3.3.1",
       storagePath: path.join(stateRoot, "data", "memory"),
-      dimensions: 4096,
+      dimensions: 1024,
     },
     repositoryAllowlistRefs: ["sixianli/himawari-agent"],
     secretReferences: [
       { ref: "payload-kek", version: "v1", purpose: "payload-encryption", scope: "agent" },
       { ref: "provider-primary", version: "v1", purpose: "model-auth", scope: "model-primary" },
-      {
-        ref: "provider-embedding",
-        version: "v1",
-        purpose: "embedding-auth",
-        scope: "model-embedding",
-      },
     ],
     concurrency: {
       totalRuns: 8,
@@ -109,40 +98,15 @@ function config(stateRoot: string): Record<string, unknown> {
 }
 
 describe("strict product configuration", () => {
-  it("[R2-L5] accepts one configured primary with the approved gateway routing", () => {
-    const parsed = parseProductConfiguration(
-      config(path.join(tmpdir(), "himawari-gateway-single-primary")),
-      "2026-10-06T00:00:00.000Z",
-    );
-    expect(parsed.modelDescriptors.map(({ role }) => role)).toEqual(["primary", "embedding"]);
-    expect(parsed.modelDescriptors[0]?.providerRouting).toEqual({
-      order: ["runware", "deepinfra", "morph"],
-      sort: "cost",
-    });
-    expect(Object.isFrozen(parsed.modelDescriptors[0]?.providerRouting?.order)).toBe(true);
-  });
-
   it.each([
-    { name: "unknown sort", change: { providerRouting: { order: ["runware"], sort: "latency" } } },
-    { name: "missing sort", change: { providerRouting: { order: ["runware"] } } },
-    { name: "empty order", change: { providerRouting: { order: [], sort: "cost" } } },
-    {
-      name: "duplicate order",
-      change: { providerRouting: { order: ["runware", "runware"], sort: "cost" } },
-    },
-    {
-      name: "unapproved data policy",
-      change: {
-        providerRouting: { order: ["runware"], sort: "cost", disallowPromptTraining: true },
-      },
-    },
-    { name: "missing routing", change: { providerRouting: undefined } },
+    { name: "a second provider's routing", change: { providerRouting: { order: ["runware"] } } },
+    { name: "a retired decision model", change: { api: "typesafe-systemone" } },
+    { name: "a retired specialist", change: { role: "specialist" } },
     { name: "extra fallback", change: { role: "fallback" } },
-    { name: "unsupported text model", change: { model: "unsupported-text-model" } },
     { name: "too many output tokens", change: { maxTokens: 32769 } },
-    { name: "missing gateway credential", change: { secretRef: null } },
-  ])("[R2-L5] refuses $name in a gateway configuration", ({ change }) => {
-    const input = config(path.join(tmpdir(), "himawari-gateway-invalid"));
+    { name: "missing credential", change: { secretRef: null } },
+  ])("[R2-L5] refuses $name in a model configuration", ({ change }) => {
+    const input = config(path.join(tmpdir(), "himawari-model-invalid"));
     const models = input["modelDescriptors"] as Record<string, unknown>[];
     input["modelDescriptors"] = [{ ...models[0], ...change }, models[1]];
     expect(() => parseProductConfiguration(input, "2026-10-06T00:00:00.000Z")).toThrow();
@@ -241,9 +205,6 @@ describe("strict product configuration", () => {
         ...(input["memory"] as Record<string, unknown>),
         dimensions: (change["dimensions"] as number | undefined) ?? 1024,
       };
-      input["secretReferences"] = (input["secretReferences"] as Record<string, unknown>[]).filter(
-        ({ ref }) => ref !== "provider-embedding",
-      );
       return input;
     };
     const parsed = parseProductConfiguration(withEmbedding({}), "2026-11-11T00:00:00.000Z");
@@ -253,7 +214,7 @@ describe("strict product configuration", () => {
     });
     for (const [change, reason] of [
       [{ disclosure: "trusted_remote" }, "must be local_only"],
-      [{ secretRef: "provider-embedding" }, "must be null"],
+      [{ secretRef: "provider-primary" }, "must be null"],
       [{ cost: { input: 0.01, output: 0, cacheRead: 0, cacheWrite: 0 } }, "must be zero"],
       [{ artifactSha256: undefined }, "is required for local-onnx"],
       [{ artifactSha256: "A".repeat(64) }, "lowercase sha256"],
@@ -267,10 +228,12 @@ describe("strict product configuration", () => {
           details: expect.objectContaining({ reason: expect.stringContaining(reason) }),
         }),
       );
-    const gateway = config(path.join(tmpdir(), "himawari-local-embedding"));
-    const models = gateway["modelDescriptors"] as Record<string, unknown>[];
-    gateway["modelDescriptors"] = [models[0], { ...models[1], artifactSha256 }];
-    expect(() => parseProductConfiguration(gateway, "2026-11-11T00:00:00.000Z")).toThrow(
+    expect(() =>
+      parseProductConfiguration(
+        withEmbedding({ provider: "elsewhere" }),
+        "2026-11-11T00:00:00.000Z",
+      ),
+    ).toThrow(
       expect.objectContaining({
         details: expect.objectContaining({ reason: "is only supported for local-onnx" }),
       }),
@@ -334,13 +297,28 @@ describe("strict product configuration", () => {
     }
   });
 
-  it("accepts a Magpie primary on a loopback address without gateway routing", () => {
+  it("refuses the removed process sandbox configuration", () => {
+    const root = path.join(tmpdir(), "himawari-removed-process-sandbox");
+    const at = "2026-12-22T00:00:00.000Z";
+    const refuses = (input: Record<string, unknown>, field: string) =>
+      expect(() => parseProductConfiguration(input, at)).toThrow(
+        expect.objectContaining({ code: "CONFIGURATION_UNKNOWN_FIELD", details: { field } }),
+      );
+    expect(() => parseProductConfiguration(config(root), at)).not.toThrow();
+    for (const key of ["taskEnvironments", "capabilityDeployment"])
+      refuses({ ...config(root), [key]: {} }, `configuration.${key}`);
+    refuses(
+      { ...config(root), runPolicy: { version: "policy-removed", memoryLimit: 10, fileRead: {} } },
+      "configuration.runPolicy.fileRead",
+    );
+  });
+
+  it("accepts a Magpie primary on a loopback address", () => {
     const input = config(path.join(tmpdir(), "himawari-magpie-primary"));
     const models = input["modelDescriptors"] as Record<string, unknown>[];
-    const { providerRouting: _routing, ...primary } = models[0] ?? {};
     input["modelDescriptors"] = [
       {
-        ...primary,
+        ...models[0],
         provider: "magpie",
         model: "group/himawari-main",
         baseUrl: "http://127.0.0.1:3425/v1",
@@ -353,25 +331,19 @@ describe("strict product configuration", () => {
       model: "group/himawari-main",
       baseUrl: "http://127.0.0.1:3425/v1",
     });
-    expect(parsed.modelDescriptors[0]?.providerRouting).toBeUndefined();
   });
 
   it.each([
     { name: "a missing base URL", change: { baseUrl: undefined } },
     { name: "a remote base URL", change: { baseUrl: "http://203.0.113.5:3425/v1" } },
     { name: "an HTTPS base URL", change: { baseUrl: "https://127.0.0.1:3425/v1" } },
-    {
-      name: "gateway routing",
-      change: { providerRouting: { order: ["runware"], sort: "cost" } },
-    },
     { name: "a missing credential", change: { secretRef: null } },
   ])("refuses $name in a Magpie configuration", ({ change }) => {
     const input = config(path.join(tmpdir(), "himawari-magpie-invalid"));
     const models = input["modelDescriptors"] as Record<string, unknown>[];
-    const { providerRouting: _routing, ...primary } = models[0] ?? {};
     input["modelDescriptors"] = [
       {
-        ...primary,
+        ...models[0],
         provider: "magpie",
         model: "group/himawari-main",
         baseUrl: "http://127.0.0.1:3425/v1",
@@ -393,15 +365,13 @@ describe("strict product configuration", () => {
       firstAudioTimeoutMs: 1500,
       maximumCharacters: 600,
     };
-    const withSpeech = (change: Record<string, unknown>, magpie = true) => {
+    const withSpeech = (change: Record<string, unknown>, provider = "magpie") => {
       const input = config(path.join(tmpdir(), "himawari-speech"));
       const models = input["modelDescriptors"] as Record<string, unknown>[];
-      const { providerRouting: _routing, ...primary } = models[0] ?? {};
-      if (magpie)
-        input["modelDescriptors"] = [
-          { ...primary, provider: "magpie", baseUrl: "http://127.0.0.1:3425/v1" },
-          models[1],
-        ];
+      if (provider !== "magpie") {
+        const { baseUrl: _magpie, ...elsewhere } = models[0] ?? {};
+        input["modelDescriptors"] = [{ ...elsewhere, provider }, models[1]];
+      }
       input["speech"] = { ...speech, magpieModelRef: models[0]?.["ref"], ...change };
       return input;
     };
@@ -439,16 +409,94 @@ describe("strict product configuration", () => {
 
     it("refuses speech whose model is not a Magpie route", () => {
       expect(() =>
-        parseProductConfiguration(withSpeech({}, false), "2026-11-26T00:00:00.000Z"),
+        parseProductConfiguration(withSpeech({}, "elsewhere"), "2026-11-26T00:00:00.000Z"),
       ).toThrow();
     });
   });
 
-  it("refuses a base URL on an AI Gateway primary", () => {
-    const input = config(path.join(tmpdir(), "himawari-gateway-base-url"));
-    const models = input["modelDescriptors"] as Record<string, unknown>[];
-    input["modelDescriptors"] = [{ ...models[0], baseUrl: "http://127.0.0.1:3425/v1" }, models[1]];
-    expect(() => parseProductConfiguration(input, "2026-10-29T00:00:00.000Z")).toThrow();
+  describe("voice calls", () => {
+    const voiceCall = {
+      host: {
+        app: "himawari-voice-front",
+        classNames: ["VoiceFront", "VoiceFrontFar"],
+        preferFirstSeconds: 12,
+        startupSeconds: 1800,
+        method: "serve",
+        secretRef: "voice-front",
+      },
+      session: { voice: "serena", promptLanguage: "zh", decode: { force_yield_after: 0.8 } },
+      monthlyCreditMicros: 30_000_000,
+      frontWaitSeconds: 180,
+      quietSeconds: 180,
+    };
+    const secrets = [
+      { ref: "voice-front", version: "v1", purpose: "voice-front-host", scope: "voice-front" },
+    ];
+    const voiceTurn = {
+      modelRef: "magpie:jev/jev-1.16",
+      minConfidence: 800,
+      timeoutMs: 5000,
+    };
+    const withVoiceCall = (change: Record<string, unknown>, references = secrets) => {
+      const input = config(path.join(tmpdir(), "himawari-voice-call"));
+      input["runPolicy"] = { version: "1", memoryLimit: 10, judgments: { voiceTurn } };
+      input["secretReferences"] = [...(input["secretReferences"] as unknown[]), ...references];
+      input["voiceCall"] = { ...voiceCall, ...change };
+      return input;
+    };
+    const parse = (input: Record<string, unknown>) =>
+      parseProductConfiguration(input, "2026-12-23T00:00:00.000Z").voiceCall;
+
+    it("[ADR-0365] reads the whole voice call setting, and leaves voice calls off without it", () => {
+      expect(parse(withVoiceCall({}))).toEqual(voiceCall);
+      expect(parse(config(path.join(tmpdir(), "himawari-no-voice-call")))).toBeUndefined();
+    });
+
+    it.each([
+      { name: "an unknown field", change: { price: 1 } },
+      {
+        name: "a host key written into the file",
+        change: { host: { ...voiceCall.host, token: "x" } },
+      },
+      {
+        name: "a language the voice cannot speak",
+        change: { session: { ...voiceCall.session, promptLanguage: "ja" } },
+      },
+      {
+        name: "a decoding value that is not a number",
+        change: { session: { ...voiceCall.session, decode: { force_yield_after: "0.8" } } },
+      },
+      {
+        name: "no graphics card to start",
+        change: { host: { ...voiceCall.host, classNames: [] } },
+      },
+      {
+        name: "the same graphics card twice",
+        change: { host: { ...voiceCall.host, classNames: ["VoiceFront", "VoiceFront"] } },
+      },
+      { name: "no monthly credit", change: { monthlyCreditMicros: 0 } },
+      { name: "a judge of its own", change: { judge: { timeoutMs: 5000 } } },
+    ])("refuses $name", ({ change }) => {
+      expect(() => parse(withVoiceCall(change))).toThrow();
+    });
+
+    it("refuses voice calls when nothing decides what a call hands over", () => {
+      const input = withVoiceCall({});
+      input["runPolicy"] = { version: "1", memoryLimit: 10, judgments: {} };
+      expect(() => parse(input)).toThrow();
+    });
+
+    it("refuses a voice host whose secret is missing or meant for something else", () => {
+      expect(() => parse(withVoiceCall({}, []))).toThrow();
+      expect(() =>
+        parse(
+          withVoiceCall(
+            {},
+            secrets.map((secret) => ({ ...secret, purpose: "model-auth" })),
+          ),
+        ),
+      ).toThrow();
+    });
   });
 
   it("loads a versioned configuration without deriving paths from cwd", async () => {
@@ -462,10 +510,6 @@ describe("strict product configuration", () => {
       publicMode: true,
       concurrency: { totalRuns: 8, foregroundReserved: 2 },
     });
-    expect(parsed.modelDescriptors[0]?.providerRouting).toEqual({
-      order: ["runware", "deepinfra", "morph"],
-      sort: "cost",
-    });
     expect(parsed.modelDescriptors[0]).toMatchObject({
       role: "primary",
       capabilities: ["text", "tool_calling"],
@@ -476,10 +520,9 @@ describe("strict product configuration", () => {
     expect(parsed.modelDescriptors[1]).toMatchObject({
       role: "embedding",
       capabilities: ["embedding"],
-      dimensions: 4096,
+      dimensions: 1024,
     });
     expect(parsed.stateRoot).not.toBe(process.cwd());
-    expect(parsed.capabilityDeployment).toBeUndefined();
   });
 
   it("validates an endpoint requiring reasoning without accepting contradictory capabilities", () => {
@@ -497,99 +540,6 @@ describe("strict product configuration", () => {
     primary["reasoning"] = true;
     primary["reasoningRequired"] = "yes";
     expect(() => parseProductConfiguration(input, "2026-08-27T00:00:00.000Z")).toThrow();
-  });
-
-  it("accepts an optional capability deployment snapshot reference with strict fields", () => {
-    const stateRoot = path.join(tmpdir(), "himawari-capability-deployment-config");
-    const input = config(stateRoot);
-    input["capabilityDeployment"] = {
-      snapshotPath: path.join(stateRoot, "runtime", "capability-deployment.json"),
-      sha256: `sha256:${"a".repeat(64)}`,
-    };
-    expect(
-      parseProductConfiguration(input, "2026-08-27T00:00:00.000Z").capabilityDeployment,
-    ).toEqual(input["capabilityDeployment"]);
-
-    const unknown = config(stateRoot);
-    unknown["capabilityDeployment"] = {
-      snapshotPath: path.join(stateRoot, "runtime", "capability-deployment.json"),
-      sha256: `sha256:${"a".repeat(64)}`,
-      unexpected: true,
-    };
-    expect(() => parseProductConfiguration(unknown, "2026-08-27T00:00:00.000Z")).toThrowError(
-      expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.UNKNOWN_FIELD }),
-    );
-
-    const invalidDigest = config(stateRoot);
-    invalidDigest["capabilityDeployment"] = {
-      snapshotPath: path.join(stateRoot, "runtime", "capability-deployment.json"),
-      sha256: "not-a-digest",
-    };
-    expect(() => parseProductConfiguration(invalidDigest, "2026-08-27T00:00:00.000Z")).toThrowError(
-      expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.INVALID_VALUE }),
-    );
-  });
-
-  it("accepts an optional task environment backend with pinned images and rejects unsafe shapes", () => {
-    const stateRoot = path.join(tmpdir(), "himawari-task-environment-config");
-    const taskEnvironments = () => ({
-      backendRef: "container-docker:local",
-      dockerExecutable: "/usr/local/bin/docker",
-      dockerHost: "unix:///var/run/docker.sock",
-      image: { reference: "himawari/runner", digest: "b".repeat(64), pin: "image-id" },
-      egressImage: {
-        reference: "docker.io/library/node",
-        digest: "c".repeat(64),
-        pin: "registry-digest",
-      },
-    });
-    const parse = (value: unknown) => {
-      const input = config(stateRoot);
-      input["taskEnvironments"] = value;
-      return parseProductConfiguration(input, "2026-08-27T00:00:00.000Z");
-    };
-    expect(
-      parseProductConfiguration(config(stateRoot), "2026-08-27T00:00:00.000Z"),
-    ).not.toHaveProperty("taskEnvironments");
-    expect(parse(taskEnvironments()).taskEnvironments).toEqual(taskEnvironments());
-    expect(
-      parse({ ...taskEnvironments(), dockerHost: null }).taskEnvironments?.dockerHost,
-    ).toBeNull();
-    const { dockerHost: _omitted, ...withoutDockerHost } = taskEnvironments();
-    expect(parse(withoutDockerHost).taskEnvironments).toEqual({
-      ...withoutDockerHost,
-      dockerHost: null,
-    });
-    for (const required of ["backendRef", "dockerExecutable", "image", "egressImage"]) {
-      const incomplete: Record<string, unknown> = taskEnvironments();
-      delete incomplete[required];
-      expect(() => parse(incomplete)).toThrowError(
-        expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.INVALID_VALUE }),
-      );
-    }
-
-    for (const unknown of [
-      { ...taskEnvironments(), unexpected: true },
-      { ...taskEnvironments(), runnerDigest: "d".repeat(64) },
-      { ...taskEnvironments(), image: { ...taskEnvironments().image, unexpected: true } },
-    ])
-      expect(() => parse(unknown)).toThrowError(
-        expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.UNKNOWN_FIELD }),
-      );
-    for (const invalid of [
-      { ...taskEnvironments(), backendRef: "srt" },
-      { ...taskEnvironments(), dockerExecutable: "docker" },
-      { ...taskEnvironments(), dockerHost: "" },
-      { ...taskEnvironments(), image: { ...taskEnvironments().image, digest: "b".repeat(63) } },
-      { ...taskEnvironments(), image: { ...taskEnvironments().image, pin: "tag" } },
-      {
-        ...taskEnvironments(),
-        egressImage: { ...taskEnvironments().egressImage, digest: `sha256:${"c".repeat(64)}` },
-      },
-    ])
-      expect(() => parse(invalid)).toThrowError(
-        expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.INVALID_VALUE }),
-      );
   });
 
   it("accepts no model cost budgets and rejects the removed budgets section", () => {
@@ -631,18 +581,6 @@ describe("strict product configuration", () => {
     expect(() => parseProductConfiguration(nested, new Date().toISOString())).toThrowError(
       expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.UNKNOWN_FIELD }),
     );
-    const invalidRouting = config(stateRoot);
-    const invalidModels = invalidRouting["modelDescriptors"] as Record<string, unknown>[];
-    invalidRouting["modelDescriptors"] = [
-      ...invalidModels.map((entry, index) =>
-        index === 0
-          ? { ...entry, providerRouting: { order: ["runware", "runware"], sort: "cost" } }
-          : entry,
-      ),
-    ];
-    expect(() => parseProductConfiguration(invalidRouting, new Date().toISOString())).toThrowError(
-      expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.INVALID_VALUE }),
-    );
     const secret = config(stateRoot);
     secret["repositoryAllowlistRefs"] = ["password=machine-secret-value"];
     expect(() => parseProductConfiguration(secret, new Date().toISOString())).toThrowError(
@@ -677,7 +615,7 @@ describe("strict product configuration", () => {
     const mismatchedEmbedding = config(stateRoot);
     mismatchedEmbedding["memory"] = {
       ...(mismatchedEmbedding["memory"] as object),
-      dimensions: 1024,
+      dimensions: 4096,
     };
     expect(() =>
       parseProductConfiguration(mismatchedEmbedding, new Date().toISOString()),
@@ -883,9 +821,6 @@ describe("state-root lifecycle", () => {
       releases.map((runtimeDirectory) => initializeStateRoot(stateRoot, runtimeDirectory)),
     );
     expect(old?.runtime).toBe(releases[0]);
-    expect(next?.agentServiceBootBindingFile).toBe(
-      path.join(releases[1] ?? "", "agent-service.boot.json"),
-    );
     expect(old?.authorityFile).toBe(next?.authorityFile);
     expect((await lstat(path.join(stateRoot, "runtime"))).mode & 0o077).toBe(0);
     for (const outside of [
@@ -924,43 +859,6 @@ describe("state-root lifecycle", () => {
     expect((await lstat(layout.authorityFile)).mode & 0o077).toBe(0);
     await expect(readAuthorityFile(layout)).resolves.toEqual(authority);
     expect(await readFile(layout.authorityFile, "utf8")).not.toContain(process.cwd());
-  });
-
-  it("atomically publishes and generation-checks the Agent Service boot binding", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "himawari-state-root-boot-"));
-    roots.push(root);
-    const layout = await initializeStateRoot(path.join(root, "state"));
-    const authority = Object.freeze({
-      id: createDeploymentId("deployment-boot-binding"),
-      ownerId: createOwnerId("owner-boot-binding"),
-      agentId: createAgentId("agent-boot-binding"),
-      revision: 1,
-      status: "active" as const,
-      authorityEpoch: 2,
-      fencingToken: 3,
-      transferId: null,
-    });
-    const first = await writeAgentServiceBootBinding(layout, {
-      workerInstanceId: "worker:fixture",
-      workerBootId: "worker-boot:old",
-      agentServiceInstanceId: "agent-service:deployment-boot-binding",
-      agentServiceBootId: "agent-service-boot:first",
-      authorityLeaseId: "authority:agent-boot-binding:first",
-      authority,
-    });
-    expect((await lstat(layout.agentServiceBootBindingFile)).mode & 0o077).toBe(0);
-    await expect(readAgentServiceBootBinding(layout)).resolves.toEqual(first);
-
-    const second = await writeAgentServiceBootBinding(layout, {
-      workerInstanceId: "worker:fixture",
-      workerBootId: "worker-boot:old",
-      agentServiceInstanceId: first.agentServiceInstanceId,
-      agentServiceBootId: "agent-service-boot:second",
-      authorityLeaseId: "authority:agent-boot-binding:second",
-      authority,
-    });
-    await expect(readAgentServiceBootBinding(layout)).resolves.toEqual(second);
-    expect((await lstat(layout.agentServiceBootBindingFile)).isFile()).toBe(true);
   });
 
   it("refuses an existing broadly accessible root and an unknown authority field", async () => {
@@ -1011,7 +909,6 @@ function healthyRequired(model: RuntimeHealthModel): void {
     "schema",
     "sqlite",
     "payload-keyring",
-    "worker",
     "memory-persistence",
     "recovery",
   ]) {
@@ -1041,70 +938,6 @@ describe("runtime health model", () => {
     expect(() => model.authenticatedSnapshot(false)).toThrowError("HEALTH_AUTHENTICATION_REQUIRED");
     expect(model.authenticatedSnapshot(true).ready).toBe(true);
   });
-});
-
-describe("startup and drain coordinator", () => {
-  it.each(STARTUP_PHASES)("rolls back cleanly when startup phase %s fails", async (failedPhase) => {
-    const events: string[] = [];
-    let fail = true;
-    const startup = Object.fromEntries(
-      STARTUP_PHASES.map((phase) => [
-        phase,
-        {
-          async start() {
-            events.push(`start:${phase}`);
-            if (phase === failedPhase && fail) throw new Error("sk-proj-secret-must-not-escape");
-          },
-          async rollback() {
-            events.push(`rollback:${phase}`);
-          },
-        },
-      ]),
-    ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["startup"];
-    const drain = Object.fromEntries(
-      DRAIN_PHASES.map((phase) => [phase, { async run() {} }]),
-    ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["drain"];
-    const coordinator = new StartupDrainCoordinator({ startup, drain });
-    const failure = await coordinator.start().catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(ServiceLifecycleError);
-    expect(JSON.stringify(failure)).not.toContain("secret-must-not-escape");
-    expect(coordinator.ready).toBe(false);
-    const completedBeforeFailure = STARTUP_PHASES.slice(0, STARTUP_PHASES.indexOf(failedPhase));
-    expect(events.filter((event) => event.startsWith("rollback:"))).toEqual(
-      [...completedBeforeFailure].reverse().map((phase) => `rollback:${phase}`),
-    );
-    fail = false;
-    await coordinator.start();
-    expect(coordinator.ready).toBe(true);
-  });
-
-  it.each(DRAIN_PHASES)(
-    "continues safe shutdown after drain phase %s fails",
-    async (failedPhase) => {
-      const events: string[] = [];
-      const startup = Object.fromEntries(
-        STARTUP_PHASES.map((phase) => [phase, { async start() {}, async rollback() {} }]),
-      ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["startup"];
-      const drain = Object.fromEntries(
-        DRAIN_PHASES.map((phase) => [
-          phase,
-          {
-            async run() {
-              events.push(phase);
-              if (phase === failedPhase) throw new Error("private shutdown detail");
-            },
-          },
-        ]),
-      ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["drain"];
-      const coordinator = new StartupDrainCoordinator({ startup, drain });
-      await coordinator.start();
-      await expect(coordinator.drain()).rejects.toMatchObject({
-        code: `DRAIN_${failedPhase.toUpperCase().replaceAll("-", "_")}_FAILED`,
-      });
-      expect(events).toEqual(DRAIN_PHASES);
-      expect(coordinator.ready).toBe(false);
-    },
-  );
 });
 
 it("validates the versioned Run policy", () => {
@@ -1141,6 +974,30 @@ it("[ADR-0327] reads the operator switch only as a boolean and leaves it off whe
       }),
     );
   }
+});
+
+it("[ADR-0312] accepts a configured app without a client id, and refuses a client secret that has no client id", () => {
+  const raw = config("/tmp/himawari-app-connections-config");
+  const app = {
+    name: "linear",
+    title: "Linear",
+    serverUrl: "https://mcp.linear.app/mcp",
+    trustsReadOnlyLabels: true,
+  };
+  const withApps = (appConnections: readonly unknown[]) => {
+    raw["runPolicy"] = { version: "policy-v1", memoryLimit: 10, appConnections };
+    return parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.appConnections;
+  };
+  expect(withApps([app])).toEqual([app]);
+  expect(withApps([{ ...app, clientId: "client-1" }])).toEqual([{ ...app, clientId: "client-1" }]);
+  expect(() => withApps([{ ...app, clientSecretRef: "linear-client" }])).toThrow(
+    expect.objectContaining({
+      details: {
+        field: "configuration.runPolicy.appConnections[0].clientSecretRef",
+        reason: "needs a clientId",
+      },
+    }),
+  );
 });
 
 it("[ADR-0382] reads the address of Himawari's own mailbox and refuses one that is not an address", () => {
@@ -1214,6 +1071,49 @@ it("[iOS] reads the file diff limits from the run policy and rejects a partial o
     { maximumBytes: 2048, timeoutMilliseconds: 500, extra: 1 },
   ]) {
     raw["runPolicy"] = { ...policy, fileDiff };
+    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
+  }
+});
+
+it("[ADR-0368] reads the skill limits from the run policy and rejects a partial or oversized one", () => {
+  const raw = config("/tmp/himawari-skills-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  raw["runPolicy"] = policy;
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toBe(
+    undefined,
+  );
+  const skills = { indexWindowShare: 0.01, maximumFiles: 5, maximumBytes: 4096 };
+  raw["runPolicy"] = { ...policy, skills };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual(
+    skills,
+  );
+  const trials = { attemptMicros: 500_000, dailyMicros: 2_000_000, askForDays: 3 };
+  raw["runPolicy"] = { ...policy, skills: { ...skills, trials } };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual({
+    ...skills,
+    trials,
+  });
+  const incoming = { maximumFiles: 20, maximumBytes: 65_536 };
+  raw["runPolicy"] = { ...policy, skills: { ...skills, import: incoming } };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual({
+    ...skills,
+    import: incoming,
+  });
+  for (const rejected of [
+    { ...skills, import: { maximumFiles: 20 } },
+    { ...skills, import: { ...incoming, maximumFiles: 0 } },
+    { ...skills, import: { ...incoming, maximumBytes: 1023 } },
+    { ...skills, import: { ...incoming, extra: 1 } },
+    { ...skills, trials: { ...trials, dailyMicros: 499_999 } },
+    { ...skills, trials: { attemptMicros: 1 } },
+    { ...skills, trials: { ...trials, askForDays: 0 } },
+    { ...skills, trials: { ...trials, extra: 1 } },
+    { ...skills, indexWindowShare: 0 },
+    { ...skills, indexWindowShare: 0.5 },
+    { indexWindowShare: 0.01 },
+    { ...skills, extra: 1 },
+  ]) {
+    raw["runPolicy"] = { ...policy, skills: rejected };
     expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
   }
 });
@@ -1350,7 +1250,6 @@ it("parses private search without allowing a mixed directory grant", () => {
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "search",
     capabilityVersion: "1",
     maximumBytes: 4096,
@@ -1373,12 +1272,46 @@ it("parses private search without allowing a mixed directory grant", () => {
   }
 });
 
+it("[ADR 0411] reads tool routes and refuses the retired worker id", () => {
+  const raw = config("/tmp/config-fixture");
+  const search = {
+    scopeSource: "private_temp",
+    hostId: "host",
+    capabilityRef: "search",
+    capabilityVersion: "1",
+    maximumBytes: 4096,
+  };
+  const coding = {
+    hostId: "host",
+    grantId: "directory",
+    capabilityRef: "coding",
+    capabilityVersion: "1",
+    maximumBytes: 4096,
+    enabledTools: ["read"],
+    approval: "workspace_auto",
+  };
+  const parsed = (extra: object) => {
+    raw["runPolicy"] = {
+      version: "1",
+      memoryLimit: 10,
+      publicSearch: { ...search, ...extra },
+      coding: { ...coding, ...extra },
+    };
+    return parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy;
+  };
+  const current = parsed({});
+  expect(current?.publicSearch).toEqual(search);
+  expect(current?.coding).toMatchObject({ hostId: "host", grantId: "directory" });
+  expect(() => parsed({ workerInstanceId: "worker" })).toThrow(
+    expect.objectContaining({ code: "CONFIGURATION_UNKNOWN_FIELD" }),
+  );
+});
+
 it("parses ordered web providers and a fetch route without accepting unregistered or secret-only providers", () => {
   const raw = config("/tmp/config-fixture");
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "fetch",
     capabilityVersion: "1",
     maximumBytes: 32768,
@@ -1412,7 +1345,6 @@ it("[NL-11] lets a page fetch return up to 100 KiB while search keeps its own li
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "fetch",
     capabilityVersion: "1",
     maximumBytes: 100 * 1024,
@@ -1436,7 +1368,6 @@ it("requires a configured web-provider secret for each provider that needs one",
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "fetch",
     capabilityVersion: "1",
     maximumBytes: 32768,
@@ -1514,90 +1445,26 @@ it("accepts a dedicated review model and rejects one the router could also selec
   }
 });
 
-it("accepts a TypeSafe decision model as the configured reviewer and rejects its invalid shapes", () => {
-  const raw = config("/tmp/himawari-jev-config");
-  const decisionModel = {
-    ref: "model-reviewer",
-    role: "specialist",
-    provider: "typesafe",
-    model: "jev-latest",
-    modelVersion: "jev-1.13.0",
-    version: "snapshot-1",
-    priority: 2,
-    name: "Jev reviewer",
-    api: "typesafe-systemone",
-    capabilities: ["text"],
-    cost: { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0 },
-    disclosure: "external_remote",
-    secretRef: "provider-reviewer",
-  };
-  const descriptors = raw["modelDescriptors"] as Record<string, unknown>[];
-  descriptors.push(decisionModel);
-  (raw["secretReferences"] as Record<string, unknown>[]).push({
-    ref: "provider-reviewer",
-    version: "v1",
-    purpose: "model-auth",
-    scope: "model-reviewer",
-  });
+it("accepts a review threshold only between 0 and 1", () => {
+  const raw = config("/tmp/himawari-review-threshold-config");
   const review = {
     delegationKey: "automatic-review-delegation",
     configurationVersion: "review-config:1",
-    modelRef: "model-reviewer",
+    modelRef: "model-primary",
     maximumWaitMs: 30_000,
     maxOutputBytes: 32_768,
   };
-  const policy = {
-    version: "policy-v1",
-    memoryLimit: 10,
-    automaticReview: review,
+  const parse = (confidenceThreshold: number) => {
+    raw["runPolicy"] = {
+      version: "policy-v1",
+      memoryLimit: 10,
+      automaticReview: { ...review, confidenceThreshold },
+    };
+    return parseProductConfiguration(raw, "2026-09-22T00:00:00.000Z").runPolicy?.automaticReview;
   };
-  raw["runPolicy"] = policy;
-  const parsed = parseProductConfiguration(raw, "2026-09-22T00:00:00.000Z");
-  expect(parsed.modelDescriptors.at(-1)).toMatchObject({
-    api: "typesafe-systemone",
-    model: "jev-latest",
-    modelVersion: "jev-1.13.0",
-  });
-  expect(parsed.runPolicy?.automaticReview).toEqual(review);
-
-  raw["runPolicy"] = { ...policy, automaticReview: { ...review, confidenceThreshold: 0.8 } };
-  expect(
-    parseProductConfiguration(raw, "2026-09-22T00:00:00.000Z").runPolicy?.automaticReview,
-  ).toMatchObject({ confidenceThreshold: 0.8 });
-  for (const changed of [
-    { ...review, confidenceThreshold: -0.1 },
-    { ...review, confidenceThreshold: 1.1 },
-    { ...review, confidenceThreshold: 1 },
-    { ...review, confidenceThreshold: 0 },
-  ]) {
-    raw["runPolicy"] = { ...policy, automaticReview: changed };
-    if (changed.confidenceThreshold === 0 || changed.confidenceThreshold === 1) {
-      expect(() => parseProductConfiguration(raw, "2026-09-22T00:00:00.000Z")).not.toThrow();
-    } else {
-      expect(() => parseProductConfiguration(raw, "2026-09-22T00:00:00.000Z")).toThrow();
-    }
-  }
-
-  for (const [mutate, label] of [
-    [
-      (m: Record<string, unknown>) => ({ ...m, cost: { ...(m["cost"] as object), output: 1 } }),
-      "output",
-    ],
-    [(m: Record<string, unknown>) => ({ ...m, reasoning: false }), "reasoning"],
-    [(m: Record<string, unknown>) => ({ ...m, contextWindow: 8192 }), "contextWindow"],
-    [(m: Record<string, unknown>) => ({ ...m, maxTokens: 16 }), "maxTokens"],
-    [(m: Record<string, unknown>) => ({ ...m, input: ["text"] }), "input"],
-  ] as const) {
-    const descriptorsNext = [...descriptors];
-    descriptorsNext[descriptorsNext.length - 1] = mutate(decisionModel);
-    raw["modelDescriptors"] = descriptorsNext;
-    expect(() => parseProductConfiguration(raw, "2026-09-22T00:00:00.000Z")).toThrow();
-    void label;
-  }
-  raw["modelDescriptors"] = [...descriptors, { ...decisionModel, ref: "second-reviewer" }];
-  expect(() => parseProductConfiguration(raw, "2026-09-22T00:00:00.000Z")).toThrow();
-  raw["modelDescriptors"] = [...descriptors.slice(0, -1), { ...decisionModel, role: "fallback" }];
-  expect(() => parseProductConfiguration(raw, "2026-09-22T00:00:00.000Z")).toThrow();
+  for (const inside of [0, 0.8, 1])
+    expect(parse(inside)).toEqual({ ...review, confidenceThreshold: inside });
+  for (const outside of [-0.1, 1.1]) expect(() => parse(outside)).toThrow();
 });
 
 describe("[R2-T2] coding route approval mode", () => {
@@ -1609,7 +1476,6 @@ describe("[R2-T2] coding route approval mode", () => {
       memoryLimit: 10,
       coding: {
         hostId: "host",
-        workerInstanceId: "worker",
         grantId: "directory:grant",
         capabilityRef: "himawari.pi-coding",
         capabilityVersion: "1.0.0",
@@ -1654,7 +1520,6 @@ describe("每人一台电脑的配置", () => {
       userComputers,
       coding: {
         hostId: "host",
-        workerInstanceId: "worker",
         grantId: "directory:grant",
         capabilityRef: "himawari.pi-coding",
         capabilityVersion: "1.0.0",
@@ -1705,10 +1570,12 @@ describe("每人一台电脑的配置", () => {
       navigationTimeoutMs: 60_000,
       actionTimeoutMs: 5_000,
       settleMs: 500,
+      publicKeepDays: 30,
       slowAfterMs: 8_000,
       reopenAfterMs: 20_000,
       giveUpAfterMs: 30_000,
-      handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+      refusalKeepHours: 6,
+      handOver: { controlSeconds: 600, warnSeconds: 60 },
     };
     const raw = withComputers({ socketPath: "/run/computers.sock" });
     (raw["runPolicy"] as Record<string, unknown>)["browser"] = browser;
@@ -1732,10 +1599,12 @@ describe("每人一台电脑的配置", () => {
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 5_000,
         settleMs: 500,
+        publicKeepDays: 30,
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        refusalKeepHours: 6,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
         extra: 1,
       },
     ],
@@ -1748,7 +1617,9 @@ describe("每人一台电脑的配置", () => {
         maxTextChars: 1000,
         responseReserveMs: 0,
         stepImageQuality: 101,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        publicKeepDays: 30,
+        refusalKeepHours: 6,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
     [
@@ -1760,10 +1631,12 @@ describe("每人一台电脑的配置", () => {
         stepImageQuality: 50,
         actionTimeoutMs: 5_000,
         settleMs: 500,
+        publicKeepDays: 30,
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        refusalKeepHours: 6,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
     [
@@ -1776,10 +1649,12 @@ describe("每人一台电脑的配置", () => {
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 0,
         settleMs: 500,
+        publicKeepDays: 30,
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        refusalKeepHours: 6,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
     [
@@ -1793,7 +1668,9 @@ describe("每人一台电脑的配置", () => {
         maxTextChars: 1000,
         responseReserveMs: 0,
         stepImageQuality: 50,
-        handOver: { waitSeconds: 600, controlSeconds: 60, warnSeconds: 60 },
+        publicKeepDays: 30,
+        refusalKeepHours: 6,
+        handOver: { controlSeconds: 60, warnSeconds: 60 },
       },
     ],
     [
@@ -1843,6 +1720,36 @@ it("[P3] parses every perception setting with its default and rejects unknown or
   expect(parse({ previewCharacters: 40 })?.previewCharacters).toBe(40);
   expect(() => parse({ unknownSetting: 5 })).toThrow();
   expect(() => parse({ episodeSilenceSeconds: 600, episodeMaximumSeconds: 300 })).toThrow();
+});
+
+it("[ADR-0366] 写项目用的 GitHub 身份只收 App ID 和登记过的私钥引用；反向：没有项目电脑、私钥直接写进来、别的用途的密钥都不收", () => {
+  const raw = config("/tmp/himawari-projects-github-config");
+  raw["secretReferences"] = [
+    ...(raw["secretReferences"] as unknown[]),
+    { ref: "apple-push-key", version: "v1", purpose: "apple-push", scope: "agent" },
+    { ref: "projects-github", version: "v1", purpose: "projects-github", scope: "agent" },
+  ];
+  const userComputers = {
+    socketPath: "/run/himawari-computers/computers.sock",
+    projectModelSocketPath: "/run/himawari/project-model.sock",
+  };
+  const parse = (projectsGithub: unknown, computers: unknown = userComputers) => {
+    raw["runPolicy"] = { version: "1", memoryLimit: 10, userComputers: computers, projectsGithub };
+    return parseProductConfiguration(raw, "2026-12-22T00:00:00.000Z").runPolicy?.projectsGithub;
+  };
+  const base = { secretRef: "projects-github", appId: "4242" };
+  expect(parse(base)).toEqual({ ...base, requestTimeoutSeconds: 20 });
+  expect(() => parse(base, { socketPath: userComputers.socketPath })).toThrow();
+  for (const projectsGithub of [
+    {},
+    { ...base, secretRef: "missing" },
+    { ...base, secretRef: "apple-push-key" },
+    { ...base, appId: 4242 },
+    { ...base, appId: "Iv23ct" },
+    { ...base, requestTimeoutSeconds: 0 },
+    { ...base, privateKey: "inline" },
+  ])
+    expect(() => parse(projectsGithub), JSON.stringify(projectsGithub)).toThrow();
 });
 
 it("[IOS-4] accepts Apple push only with an apple-push secret, Apple identifiers and listed topics", () => {
@@ -1956,46 +1863,9 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     intervalMs: 900_000,
     perCheckMs: 180_000,
     dailyCostMicros: 1_000_000,
-    ruleReplayDays: 30,
-    ruleReplayMailsPerOutcome: 300,
     reviewBudgetSeconds: 120,
     reviewSecondsPerItem: 5,
-    reviewSilentSharePermille: 500,
-    reviewPrereview: {
-      enabled: true,
-      dailyLimit: 50,
-      dailyCostMicros: 100_000,
-      perRun: 10,
-      requestTimeoutMs: 30_000,
-      historyDays: 28,
-      historyMinimum: 20,
-      reduction: {
-        enabled: false,
-        hiddenAgreementPermille: 900,
-        confidencePermille: 800,
-        auditPermille: 200,
-        windowDays: 28,
-      },
-    },
     reviewMemoryUnusedDays: 90,
-  });
-  raw["runPolicy"] = {
-    ...policy,
-    proactive: {
-      ...proactive,
-      reviewPrereview: {
-        dailyLimit: 20,
-        reduction: { enabled: true, hiddenAgreementPermille: 950 },
-      },
-    },
-  };
-  expect(
-    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.proactive
-      ?.reviewPrereview,
-  ).toMatchObject({
-    enabled: true,
-    dailyLimit: 20,
-    reduction: { enabled: true, hiddenAgreementPermille: 950, auditPermille: 200 },
   });
   raw["runPolicy"] = {
     ...policy,
@@ -2003,7 +1873,6 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
       ...proactive,
       reviewBudgetSeconds: 300,
       reviewSecondsPerItem: 10,
-      reviewSilentSharePermille: 200,
       reviewMemoryUnusedDays: 30,
     },
   };
@@ -2012,7 +1881,6 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
   ).toMatchObject({
     reviewBudgetSeconds: 300,
     reviewSecondsPerItem: 10,
-    reviewSilentSharePermille: 200,
     reviewMemoryUnusedDays: 30,
   });
   for (const invalid of [
@@ -2025,18 +1893,10 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     { ...proactive, memoryMinimumSimilarity: 0.45 },
     { ...proactive, reviewBudgetSeconds: 5 },
     { ...proactive, reviewSecondsPerItem: 0 },
-    { ...proactive, reviewSilentSharePermille: 1_001 },
-    { ...proactive, reviewSilentSharePermille: -1 },
-    { ...proactive, reviewPrereview: { dailyLimit: 0 } },
-    { ...proactive, reviewPrereview: { enabled: "yes" } },
-    { ...proactive, reviewPrereview: { unknown: 1 } },
-    { ...proactive, reviewPrereview: { reduction: { auditPermille: 0 } } },
-    { ...proactive, reviewPrereview: { reduction: { hiddenAgreementPermille: 1_000 } } },
-    { ...proactive, reviewPrereview: { reduction: { threshold: 900 } } },
+    { ...proactive, reviewSilentSharePermille: 500 },
+    { ...proactive, reviewPrereview: { enabled: true } },
     { ...proactive, reviewMemoryUnusedDays: 6 },
     { ...proactive, reviewMemoryUnusedDays: 3_651 },
-    { ...proactive, ruleReplayDays: 0 },
-    { ...proactive, ruleReplayMailsPerOutcome: 0 },
     { ...proactive, perCheckCostMicros: 100_000 },
     { ...proactive, bodyCharactersPerMail: 16_000 },
     { ...proactive, bodyCharactersPerBatch: 64_000 },
@@ -2053,25 +1913,9 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
 });
 
 it("[PG-12][reverse] rejects a proactive model that the mail check cannot call, before the service starts", () => {
-  const raw = config("/tmp/himawari-proactive-specialist-config");
-  (raw["modelDescriptors"] as Record<string, unknown>[]).push({
-    ref: "model-specialist",
-    role: "specialist",
-    provider: "typesafe",
-    model: "jev-latest",
-    modelVersion: "jev-1.13.0",
-    version: "snapshot-1",
-    priority: 2,
-    name: "Jev reviewer",
-    api: "typesafe-systemone",
-    capabilities: ["text"],
-    cost: { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0 },
-    disclosure: "external_remote",
-    secretRef: "provider-specialist",
-  });
+  const raw = config("/tmp/himawari-proactive-model-config");
   raw["secretReferences"] = [
     ...(raw["secretReferences"] as unknown[]),
-    { ref: "provider-specialist", version: "v1", purpose: "model-auth", scope: "model-specialist" },
     { ref: "google-oauth", version: "v1", purpose: "google-oauth-client", scope: "agent" },
   ];
   const policy = {
@@ -2081,7 +1925,7 @@ it("[PG-12][reverse] rejects a proactive model that the mail check cannot call, 
   const gmail = { clientId: "123-abc.apps.googleusercontent.com", clientSecretRef: "google-oauth" };
   raw["runPolicy"] = { ...policy, proactive: { modelRef: "model-primary", gmail } };
   expect(() => parseProductConfiguration(raw, "2026-11-13T00:00:00.000Z")).not.toThrow();
-  raw["runPolicy"] = { ...policy, proactive: { modelRef: "model-specialist", gmail } };
+  raw["runPolicy"] = { ...policy, proactive: { modelRef: "model-embedding", gmail } };
   expect(() => parseProductConfiguration(raw, "2026-11-13T00:00:00.000Z")).toThrow(
     expect.objectContaining({
       details: expect.objectContaining({ field: "configuration.runPolicy.proactive.modelRef" }),
@@ -2252,28 +2096,7 @@ it("[P4-5][I-129] accepts a real memory eval on any generation model with a week
     raw["runPolicy"] = { ...policy, realEval: invalid };
     expect(() => parseProductConfiguration(raw, "2026-11-11T00:00:00.000Z")).toThrow();
   }
-  descriptors.push({
-    ref: "model-specialist",
-    role: "specialist",
-    provider: "typesafe",
-    model: "jev-latest",
-    modelVersion: "jev-1.13.0",
-    version: "snapshot-1",
-    priority: 2,
-    name: "Jev reviewer",
-    api: "typesafe-systemone",
-    capabilities: ["text"],
-    cost: { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0 },
-    disclosure: "external_remote",
-    secretRef: "provider-specialist",
-  });
-  (raw["secretReferences"] as Record<string, unknown>[]).push({
-    ref: "provider-specialist",
-    version: "v1",
-    purpose: "model-auth",
-    scope: "model-specialist",
-  });
-  raw["runPolicy"] = { ...policy, realEval: { ...realEval, modelRef: "model-specialist" } };
+  raw["runPolicy"] = { ...policy, realEval: { ...realEval, modelRef: "model-embedding" } };
   expect(() => parseProductConfiguration(raw, "2026-11-11T00:00:00.000Z")).toThrow(
     expect.objectContaining({
       details: expect.objectContaining({ field: "configuration.runPolicy.realEval.modelRef" }),
@@ -2334,24 +2157,36 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
     return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.judgments;
   };
   const small = {
-    modelRef: "magpie:claude-2/claude-haiku-5-5",
-    reasonFirst: true,
+    modelRef: "magpie:jev/jev-1.16",
     minConfidence: 800,
     timeoutMs: 5000,
   };
-  const valid = { ownerIntent: small, outsideEffect: { ...small, reasonFirst: false } };
+  const valid = { ownerIntent: small, outsideEffect: { ...small, minConfidence: 900 } };
   expect(parse(undefined)).toBeUndefined();
   expect(parse({})).toEqual({});
   expect(parse(valid)).toEqual(valid);
   expect(parse({ importDuplicate: small })).toEqual({ importDuplicate: small });
+  expect(parse({ runEnding: small, runProof: small })).toEqual({
+    runEnding: small,
+    runProof: small,
+  });
+  const planned = { ...small, plan: { provider: "opencode-go", stopAtPercent: 85 } };
+  expect(parse({ recallPick: planned })).toEqual({ recallPick: planned });
   const { modelRef: _modelRef, ...withoutModel } = small;
   for (const invalid of [
     { ownerIntent: small },
     { outsideEffect: small },
+    { runEnding: small },
+    { runProof: small },
     { stranger: small },
     { importDuplicate: withoutModel },
+    { importDuplicate: planned },
+    { recallPick: small },
+    { recallPick: { ...small, plan: { provider: "opencode-go" } } },
+    { recallPick: { ...small, plan: { ...planned.plan, stopAtPercent: 101 } } },
+    { recallPick: { ...small, plan: { ...planned.plan, stopAtPercent: 0 } } },
     { importDuplicate: { ...small, modelRef: "bad ref" } },
-    { importDuplicate: { ...small, reasonFirst: "yes" } },
+    { importDuplicate: { ...small, reasonFirst: true } },
     { importDuplicate: { ...small, minConfidence: 1001 } },
     { importDuplicate: { ...small, timeoutMs: 100 } },
     { importDuplicate: { ...small, secretRef: "secret:any" } },
@@ -2363,6 +2198,40 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
         }),
       }),
     );
+});
+
+it("[ADR-0400] goes on after a run stopped short only when the configuration says so in full", () => {
+  const raw = config("/tmp/himawari-run-endings-config");
+  const parse = (runEndings: unknown) => {
+    raw["runPolicy"] = { version: "1", memoryLimit: 10, runEndings };
+    return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.runEndings;
+  };
+  expect(parse(undefined)).toBeUndefined();
+  expect(parse({ goOn: true })).toEqual({ goOn: true });
+  expect(parse({ goOn: false })).toEqual({ goOn: false });
+  for (const invalid of [{}, { goOn: "yes" }, { goOn: true, times: 2 }, true])
+    expect(() => parse(invalid)).toThrow();
+});
+
+it("[ADR-0414] reads how long a project line may stay still, and never less for a running command", () => {
+  const raw = config("/tmp/himawari-project-pace-config");
+  const parse = (projectPace: unknown) => {
+    raw["runPolicy"] = { version: "1", memoryLimit: 10, projectPace };
+    return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.projectPace;
+  };
+  expect(parse(undefined)).toBeUndefined();
+  expect(parse({ quietMinutes: 15, commandMinutes: 60 })).toEqual({
+    quietMinutes: 15,
+    commandMinutes: 60,
+  });
+  for (const invalid of [
+    {},
+    { quietMinutes: 15 },
+    { quietMinutes: 0, commandMinutes: 60 },
+    { quietMinutes: 15, commandMinutes: 10 },
+    { quietMinutes: 15, commandMinutes: 60, times: 2 },
+  ])
+    expect(() => parse(invalid)).toThrow();
 });
 
 it("[ADR-0403] refuses the retired owner intent check route", () => {

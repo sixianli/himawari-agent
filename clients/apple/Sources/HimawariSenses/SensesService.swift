@@ -1,8 +1,14 @@
 import Foundation
 import HimawariCore
+#if canImport(HealthKit)
+import HimawariHealth
+#endif
 
 public enum SenseOperation {
     public static let deleteRecords = "perception.records.delete"
+    public static let readPlaces = "perception.places.read"
+    public static let readPlaceDays = "perception.place_days.read"
+    public static let namePlace = "perception.place.name"
 }
 
 @MainActor
@@ -20,6 +26,15 @@ public protocol SensesService: AnyObject {
     func status() async throws -> PerceptionStatusSnapshot
     func day(_ item: SenseItem) async throws -> PerceptionDaySnapshot
     func health() async throws -> HealthOverviewSnapshot
+    func places(day: String?) async throws -> DayPlacesSnapshot
+    func placeDays(before: String?) async throws -> PlaceDaysSnapshot
+    func namePlace(_ recordIds: [String], name: String?) async throws
+    func look(at spot: PlaceSpot) async -> PlaceOnMap?
+    func readHealth(skipping skipped: Int, count: Int) async throws -> HealthPhoneReading
+    func shareHealth(_ reading: HealthPhoneReading) async
+    func switchOffHealth() async
+    var healthFallbackDays: Int? { get }
+    func deleteHealthFallback() async throws
     func setSense(_ sense: String, enabled: Bool, revision: Int, reason: String) async throws
     func refreshServer() async
     func setRetention(key: String, days: Int?, revision: Int, reason: String) async throws
@@ -32,8 +47,36 @@ public protocol SensesService: AnyObject {
     func retryWaiting() async
 }
 
+public struct HealthPhoneReading: Sendable, Equatable {
+    public let readAt: Date
+    public let days: [HealthDay]
+    public let hasEarlier: Bool
+
+    public init(readAt: Date, days: [HealthDay], hasEarlier: Bool) {
+        self.readAt = readAt
+        self.days = days
+        self.hasEarlier = hasEarlier
+    }
+
+    static let recentDayCount = 7
+
+    public var recentDays: [HealthDay] { days.dropFirst().prefix(Self.recentDayCount).filter { !$0.entries.isEmpty } }
+    public var olderDays: [HealthDay] { days.dropFirst(1 + Self.recentDayCount).filter { !$0.entries.isEmpty } }
+    public var hasOlderDays: Bool { hasEarlier || !olderDays.isEmpty }
+    public var hasEarlierDays: Bool { hasOlderDays || !recentDays.isEmpty }
+}
+
+public enum HealthPhoneProblem: Error, Equatable {
+    case locked
+    case unreadable
+}
+
 public extension SensesService {
     func retryWaiting() async {}
+    func places(day: String?) async throws -> DayPlacesSnapshot { throw SensesGatewayError.notInstalled }
+    func placeDays(before: String?) async throws -> PlaceDaysSnapshot { throw SensesGatewayError.notInstalled }
+    func namePlace(_ recordIds: [String], name: String?) async throws { throw SensesGatewayError.notInstalled }
+    func look(at spot: PlaceSpot) async -> PlaceOnMap? { nil }
 }
 
 @MainActor
@@ -46,6 +89,7 @@ public protocol AlwaysCollecting: SenseCollector {
 public final class LiveSensesService: SensesService {
     private let gateway: SensesGateway
     private let sink: SenseSink
+    private let healthFallback: HealthFallbackSync
     private let deletions: PerceptionDeletionSync
     private let collectors: [SenseItem: SenseCollector]
     private let configuration: () -> DeviceConfiguration?
@@ -67,12 +111,14 @@ public final class LiveSensesService: SensesService {
         let queue = PerceptionQueue(store: store, transport: api)
         let problems = ReadProblems(transport: api)
         deletions = PerceptionDeletionSync(store: store, source: api, queue: queue, thisDevice: deviceId)
+        healthFallback = HealthFallbackSync(store: store, transport: api)
         sink = SenseSink(
             queue: queue,
             mirror: MirrorSync(store: store, transport: api),
             store: store,
             deletions: deletions,
             problems: problems,
+            healthFallback: healthFallback,
             configuration: configuration
         )
         collectors = SenseCollectors.all()
@@ -81,6 +127,8 @@ public final class LiveSensesService: SensesService {
         self.deviceId = deviceId
         self.operations = operations
     }
+
+    public var healthFallbackDays: Int? { configuration()?.perception?.healthFallbackDays }
 
     public var server: SenseServerView? { SenseServerView.from(configuration()) }
 
@@ -126,6 +174,55 @@ public final class LiveSensesService: SensesService {
 
     public func health() async throws -> HealthOverviewSnapshot {
         try await gateway.health()
+    }
+
+    public func places(day: String?) async throws -> DayPlacesSnapshot {
+        try await gateway.places(day: day)
+    }
+
+    public func placeDays(before: String?) async throws -> PlaceDaysSnapshot {
+        try await gateway.placeDays(before: before)
+    }
+
+    public func namePlace(_ recordIds: [String], name: String?) async throws {
+        try await gateway.namePlace(recordIds, name: name)
+    }
+
+    public func look(at spot: PlaceSpot) async -> PlaceOnMap? {
+        await PlaceOnMap.look(at: spot)
+    }
+
+    public func readHealth(skipping skipped: Int, count: Int) async throws -> HealthPhoneReading {
+        #if canImport(HealthKit)
+        do {
+            let now = Date()
+            let days = try await HealthReader.shared.days(ending: now, count: count, skipping: skipped)
+            let earlier: Bool
+            if let oldest = days.last, let start = PerceptionTime.noon(oldest.day).map(Calendar.current.startOfDay(for:)) {
+                earlier = try await HealthReader.shared.hasAnything(before: start)
+            } else {
+                earlier = false
+            }
+            return HealthPhoneReading(readAt: now, days: days, hasEarlier: earlier)
+        } catch HealthReadError.locked {
+            throw HealthPhoneProblem.locked
+        }
+        #else
+        throw HealthPhoneProblem.unreadable
+        #endif
+    }
+
+    public func shareHealth(_ reading: HealthPhoneReading) async {
+        guard let kept = sink.healthFallbackDays else { return }
+        try? await healthFallback.save(Array(reading.days.prefix(kept)), readAt: reading.readAt)
+    }
+
+    public func switchOffHealth() async {
+        try? await healthFallback.tellSwitchedOff()
+    }
+
+    public func deleteHealthFallback() async throws {
+        try await healthFallback.delete()
     }
 
     public func setSense(_ sense: String, enabled: Bool, revision: Int, reason: String) async throws {
@@ -174,6 +271,7 @@ public final class LiveSensesService: SensesService {
 
     public func retryWaiting() async {
         await sink.retryWaiting()
+        await switchOffHealth()
     }
 }
 

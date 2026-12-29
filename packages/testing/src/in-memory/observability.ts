@@ -1,7 +1,6 @@
 import type {
   AuditLedgerPort,
   AuditRecord,
-  DeletionTarget,
   PayloadRecord,
   PayloadProtectionRequest,
   PayloadProtectorPort,
@@ -9,7 +8,6 @@ import type {
   PayloadStorePort,
   SessionDeletionRecord,
   SessionDeletionStatePort,
-  SessionDeletionTargetPort,
   TraceEvent,
   TraceStorePort,
 } from "@himawari-agent/application";
@@ -321,36 +319,5 @@ export class InMemorySessionDeletionState implements SessionDeletionStatePort {
     }
     this.records.set(record.id, frozenCopy(record));
     return frozenCopy(record);
-  }
-}
-
-export class InMemoryDeletionTarget implements SessionDeletionTargetPort {
-  readonly target: DeletionTarget;
-  private readonly sessions = new Set<SessionId>();
-  private readonly failures: FailureScheduler;
-
-  constructor(target: string, failures: FailureScheduler = NO_FAILURES) {
-    if (!(["payload", "search", "cache", "archive"] as const).includes(target as DeletionTarget)) {
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.INVALID_OPERATION,
-        `Unknown deletion target ${target}`,
-      );
-    }
-    this.target = target as DeletionTarget;
-    this.failures = failures;
-  }
-
-  seed(sessionId: SessionId): void {
-    this.sessions.add(sessionId);
-  }
-
-  async deleteSession(sessionId: SessionId): Promise<void> {
-    this.failures.checkpoint(`deletion.${this.target}.delete`);
-    this.sessions.delete(sessionId);
-  }
-
-  async verifySessionDeleted(sessionId: SessionId): Promise<boolean> {
-    this.failures.checkpoint(`deletion.${this.target}.verify`);
-    return !this.sessions.has(sessionId);
   }
 }

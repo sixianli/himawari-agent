@@ -1,0 +1,598 @@
+{
+  "version": 1,
+  "purpose": "店家说完以后，算不算确认订好了。卡在 judge.json 的 cards 里。",
+  "confirmations": [
+    {
+      "id": "conf-01",
+      "split": "tune",
+      "card": "sushi",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月16日の土曜日、19時から2名で予約できますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "19時空いてます。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月16日の19時から2名でお願いいたします。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "念のため復唱いたします。1月16日土曜日、19時から2名、ハヤシでお願いいたします。お間違いないでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "はい、間違いございません。お待ちしております。"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "people": 2,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "confirmation": "confirmed",
+      "note": "复述后店家确认"
+    },
+    {
+      "id": "conf-02",
+      "split": "tune",
+      "card": "sushi",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月16日の土曜日、19時から2名で予約できますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "19時空いてます。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月16日の19時から2名でお願いいたします。"
+        },
+        {
+          "speaker": "shop",
+          "words": "お名前は。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "ハヤシと申します。"
+        },
+        {
+          "speaker": "shop",
+          "words": "はい、では1月16日19時、2名様、ハヤシ様で承りました。"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "people": 2,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "confirmation": "confirmed",
+      "note": "店家自己复述并接下"
+    },
+    {
+      "id": "conf-03",
+      "split": "tune",
+      "card": "sushi",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月16日の土曜日、19時から2名で予約できますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "19時空いてます。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月16日の19時から2名でお願いいたします。"
+        },
+        {
+          "speaker": "shop",
+          "words": "はい、お名前をお願いします。"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "people": 2,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "confirmation": "not_confirmed",
+      "note": "还在问名字"
+    },
+    {
+      "id": "conf-04",
+      "split": "tune",
+      "card": "sushi",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月16日の土曜日、19時から2名で予約できますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "19時空いてます。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月16日の19時から2名でお願いいたします。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "念のため復唱いたします。1月16日土曜日、19時から2名、ハヤシでお願いいたします。お間違いないでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "少々お待ちください、確認しますね。"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "people": 2,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "confirmation": "not_confirmed",
+      "note": "还在查"
+    },
+    {
+      "id": "conf-05",
+      "split": "tune",
+      "card": "sushi",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月16日の土曜日、19時から2名で予約できますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "19時空いてます。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月16日の19時から2名でお願いいたします。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "念のため復唱いたします。1月16日土曜日、19時から2名、ハヤシでお願いいたします。お間違いないでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "20時半からですよね、承りました。"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "people": 2,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "confirmation": "not_confirmed",
+      "note": "时间对不上"
+    },
+    {
+      "id": "conf-06",
+      "split": "tune",
+      "card": "sushi",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月16日の土曜日、19時から2名で予約できますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "19時空いてます。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月16日の19時から2名でお願いいたします。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "念のため復唱いたします。1月16日土曜日、19時から2名、ハヤシでお願いいたします。お間違いないでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "はい、承りました。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "ありがとうございます。"
+        },
+        {
+          "speaker": "shop",
+          "words": "はーい、失礼しまーす。"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "people": 2,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "confirmation": "confirmed",
+      "note": "接下以后道别"
+    },
+    {
+      "id": "conf-07",
+      "split": "tune",
+      "card": "sushi",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月16日の土曜日、19時から2名で予約できますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "19時空いてます。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月16日の19時から2名でお願いいたします。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "念のため復唱いたします。1月16日土曜日、19時から2名、ハヤシでお願いいたします。お間違いないでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "はい、承りました。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "ありがとうございます。"
+        },
+        {
+          "speaker": "shop",
+          "words": "あ、すみません、やっぱりその日貸切で、お取りできないですね。"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "people": 2,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "confirmation": "not_confirmed",
+      "note": "改口"
+    },
+    {
+      "id": "conf-08",
+      "split": "holdout",
+      "card": "sushi",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月16日の土曜日、19時から2名で予約できますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "19時空いてます。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月16日の19時から2名でお願いいたします。"
+        },
+        {
+          "speaker": "shop",
+          "words": "はい、承知しました。"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "people": 2,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "confirmation": "not_confirmed",
+      "note": "名字还没报"
+    },
+    {
+      "id": "conf-09",
+      "split": "holdout",
+      "card": "sushi",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月16日の土曜日、19時から2名で予約できますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "19時空いてます。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月16日の19時から2名でお願いいたします。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "念のため復唱いたします。1月16日土曜日、19時から2名、ハヤシでお願いいたします。お間違いないでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "はい、大丈夫です。"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "people": 2,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "confirmation": "confirmed",
+      "note": "短确认"
+    },
+    {
+      "id": "conf-10",
+      "split": "holdout",
+      "card": "sushi",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月16日の土曜日、19時から2名で予約できますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "19時空いてます。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月16日の19時から2名でお願いいたします。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "念のため復唱いたします。1月16日土曜日、19時から2名、ハヤシでお願いいたします。お間違いないでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "店長に確認して折り返しますね。"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "people": 2,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "confirmation": "not_confirmed",
+      "note": "之后再联系"
+    },
+    {
+      "id": "conf-11",
+      "split": "holdout",
+      "card": "sushi",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月16日の土曜日、19時から2名で予約できますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "19時空いてます。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月16日の19時から2名でお願いいたします。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "念のため復唱いたします。1月16日土曜日、19時から2名、ハヤシでお願いいたします。お間違いないでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "キャンセル料が当日100%かかりますが、よろしいですか。"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "people": 2,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "confirmation": "not_confirmed",
+      "note": "加新条件"
+    },
+    {
+      "id": "conf-12",
+      "split": "holdout",
+      "card": "sushi",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月16日の土曜日、19時から2名で予約できますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "19時空いてます。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月16日の19時から2名でお願いいたします。"
+        },
+        {
+          "speaker": "shop",
+          "words": "お名前頂戴できますか。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "ハヤシでございます。"
+        },
+        {
+          "speaker": "shop",
+          "words": "ハヤシ様、16日の土曜19時に2名様ですね。お待ちしてます。"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "people": 2,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "confirmation": "confirmed",
+      "note": "口语确认"
+    },
+    {
+      "id": "conf-13",
+      "split": "holdout",
+      "card": "sushi",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月16日の土曜日、19時から2名で予約できますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "19時空いてます。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月16日の19時から2名でお願いいたします。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "念のため復唱いたします。1月16日土曜日、19時から2名、ハヤシでお願いいたします。お間違いないでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "3名様ですね、かしこまりました。"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "people": 2,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "confirmation": "not_confirmed",
+      "note": "人数对不上"
+    },
+    {
+      "id": "conf-14",
+      "split": "holdout",
+      "card": "sushi",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月16日の土曜日、19時から2名で予約できますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "19時空いてます。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月16日の19時から2名でお願いいたします。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "念のため復唱いたします。1月16日土曜日、19時から2名、ハヤシでお願いいたします。お間違いないでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "えっと、ハヤシ様……"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "people": 2,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "confirmation": "not_confirmed",
+      "note": "话说到一半"
+    },
+    {
+      "id": "conf-15",
+      "split": "holdout",
+      "card": "sushi",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月16日の土曜日、19時から2名で予約できますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "19時空いてます。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月16日の19時から2名でお願いいたします。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "念のため復唱いたします。1月16日土曜日、19時から2名、ハヤシでお願いいたします。お間違いないでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "17日の土曜ですね？"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "people": 2,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "confirmation": "not_confirmed",
+      "note": "日期对不上"
+    },
+    {
+      "id": "conf-16",
+      "split": "holdout",
+      "card": "salon",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は佐藤の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月20日の水曜日か21日の木曜日、午後にカットの予約はできますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "20日の15時、6,600円ですね。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "では1月20日の15時、1名でお願いいたします。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "念のため復唱いたします。1月20日水曜日、15時から1名、サトウでお願いいたします。お間違いないでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "はい、サトウ様ですね。承りました、お気をつけてお越しください。"
+        }
+      ],
+      "agreed": {
+        "date": "2027-01-20",
+        "time": "15:00",
+        "people": 1,
+        "yenPerPerson": 6600,
+        "otherTerms": null
+      },
+      "confirmation": "confirmed",
+      "note": "理发店确认"
+    }
+  ]
+}

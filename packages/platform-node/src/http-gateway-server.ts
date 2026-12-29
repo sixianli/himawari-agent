@@ -48,6 +48,8 @@ import type { DeviceProgramPort } from "./device-program.js";
 import { DevicePushError, type DevicePushPort } from "./device-push.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
 import type { DeviceSignInService } from "./device-sign-in.js";
+import type { DeviceVoiceCallOptions } from "./device-voice-call.js";
+import { GITHUB_EVENTS_PATH } from "./github-app.js";
 import {
   PAIRED_DEVICE_ERROR_CODES,
   PairedDeviceError,
@@ -110,6 +112,7 @@ export interface HttpGatewayServerOptions {
     readonly service: PairedDeviceService;
     readonly configuration: () => DeviceConfiguration;
     readonly timeZones: DeviceApiRouteOptions["timeZones"];
+    readonly screens?: NonNullable<DeviceApiRouteOptions["screens"]>;
     readonly audit: AuditLedgerPort;
     readonly onAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
     readonly push?: DevicePushPort;
@@ -118,7 +121,8 @@ export interface HttpGatewayServerOptions {
     readonly perception?: PerceptionService;
     readonly vault?: (scope: PairedDeviceScope) => VaultService | undefined;
     readonly connections?: DeviceApiRouteOptions["connections"];
-    readonly holds?: DeviceApiRouteOptions["holds"];
+    readonly chatApps?: DeviceApiRouteOptions["chatApps"];
+    readonly threadSignals?: DeviceApiRouteOptions["threadSignals"];
     readonly actions?: {
       readonly service: (scope: PairedDeviceScope) => DeviceActionService | undefined;
       readonly hub: DeviceActionHub;
@@ -132,6 +136,9 @@ export interface HttpGatewayServerOptions {
     readonly readExecutionImage?: DeviceApiRouteOptions["readExecutionImage"];
     readonly openBrowserLive?: DeviceBrowserLiveOptions["open"];
     readonly openBrowserChrome?: DeviceBrowserChromeOptions["open"];
+    readonly voice?: DeviceVoiceCallOptions & {
+      readonly usage: NonNullable<DeviceApiRouteOptions["voiceUsage"]>;
+    };
     readonly browser?: DeviceApiRouteOptions["browser"];
     readonly program?: DeviceProgramPort;
     readonly chatAttachments?: DeviceApiRouteOptions["chatAttachments"];
@@ -140,6 +147,10 @@ export interface HttpGatewayServerOptions {
     readonly recordVoiceTiming?: DeviceApiRouteOptions["recordVoiceTiming"];
     readonly listVoiceTiming?: DeviceApiRouteOptions["listVoiceTiming"];
   };
+  readonly githubEvents?: (input: {
+    readonly signature: string | undefined;
+    readonly body: Uint8Array;
+  }) => Promise<boolean>;
   readonly health?: HttpGatewayHealthPort;
   readonly browserConfiguration?: {
     readonly installedGatewayV2Operations?: readonly (GatewayV2Query | GatewayV2Command)["type"][];
@@ -179,6 +190,7 @@ export interface HttpGatewayPayloadReadPort {
 
 const SSE_CONTENT_TYPE = "text/event-stream; charset=utf-8";
 const DEFAULT_BODY_LIMIT = 256 * 1024;
+const GITHUB_EVENT_BYTES = 4 * 1024 * 1024;
 const DEFAULT_HEARTBEAT_MILLISECONDS = 15_000;
 const CLOSING_MILLISECONDS = 2_000;
 const SLOW_REQUEST_MILLISECONDS = 2_000;
@@ -603,6 +615,23 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       status: ready ? "ready" : (snapshot?.status ?? "not_ready"),
     });
   });
+  const { githubEvents } = options;
+  if (githubEvents)
+    void app.register(async (scope) => {
+      scope.removeAllContentTypeParsers();
+      scope.addContentTypeParser(
+        "application/json",
+        { parseAs: "buffer" },
+        (_request, body, done) => done(null, body),
+      );
+      scope.post(GITHUB_EVENTS_PATH, { bodyLimit: GITHUB_EVENT_BYTES }, async (request, reply) => {
+        const signature = header(request, "x-hub-signature-256") ?? undefined;
+        const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+        return (await githubEvents({ signature, body }))
+          ? sendJson(reply, 202, { accepted: true })
+          : sendJson(reply, 401, { error: { code: "GITHUB_SIGNATURE_INVALID" } });
+      });
+    });
   const healthStreams: Readable[] = [];
   app.get("/health/stream", async (request, reply) => {
     const configuration = options.devices?.configuration();
@@ -642,10 +671,12 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     const chromeTokens = options.devices.openBrowserChrome
       ? new DeviceBrowserChromeTokens()
       : undefined;
+    const { voice } = options.devices;
     if (
       options.devices.openBrowserLive ||
       options.devices.openBrowserChrome ||
-      options.devices.program
+      options.devices.program ||
+      voice
     ) {
       app.server.on("upgrade", (request, socket) => {
         webSocketPaths.set(socket, (request.url ?? "").split("?")[0] as string);
@@ -660,6 +691,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
         ...(options.devices.openBrowserChrome && chromeTokens
           ? { chrome: { tokens: chromeTokens, open: options.devices.openBrowserChrome } }
           : {}),
+        ...(voice ? { voice } : {}),
       });
     }
     registerDeviceApiRoutes(app, {
@@ -669,19 +701,22 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       devices: options.devices.service,
       configuration: options.devices.configuration,
       timeZones: options.devices.timeZones,
+      ...(options.devices.screens ? { screens: options.devices.screens } : {}),
       ...(options.devices.signIn ? { signIn: options.devices.signIn } : {}),
       ...(options.devices.perception ? { perception: options.devices.perception } : {}),
       ...(options.devices.actions ? { actions: options.devices.actions } : {}),
-      ...(options.devices.holds ? { holds: options.devices.holds } : {}),
+      ...(options.devices.threadSignals ? { threadSignals: options.devices.threadSignals } : {}),
       ...(options.devices.vault ? { vault: options.devices.vault } : {}),
       ...(options.devices.browser ? { browser: options.devices.browser } : {}),
       ...(options.devices.program ? { program: options.devices.program } : {}),
       ...(chromeTokens ? { chromeTokens } : {}),
       ...(options.devices.connections ? { connections: options.devices.connections } : {}),
+      ...(options.devices.chatApps ? { chatApps: options.devices.chatApps } : {}),
       ...(options.devices.notifications ? { notifications: options.devices.notifications } : {}),
       ...(options.devices.voiceGates ? { voiceGates: options.devices.voiceGates } : {}),
       ...(options.devices.prefetch ? { prefetch: options.devices.prefetch } : {}),
       ...(options.devices.speech ? { speech: options.devices.speech } : {}),
+      ...(voice ? { voiceUsage: voice.usage } : {}),
       ...(options.devices.exportArchive ? { exportArchive: options.devices.exportArchive } : {}),
       ...(options.devices.readExecutionImage
         ? { readExecutionImage: options.devices.readExecutionImage }

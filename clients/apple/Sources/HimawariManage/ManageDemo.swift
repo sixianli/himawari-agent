@@ -6,25 +6,47 @@ import SwiftUI
 
 public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case memory = "05-memory"
+    case memoryWithoutRules = "05-memory-without-rules"
     case memoryDetail = "06-memory-detail"
     case memoryEdit = "18-memory-more-1-edit"
-    case ruleDetail = "18-memory-more-3-rule-detail"
     case deviceAbilities = "19-settings-more-1-abilities"
     case her = "next-3-her"
+    case herSettings = "next-3-her-settings"
     case herApprovals = "next-3-her-approvals"
+    case herWaiting = "next-15-her-waiting"
+    case herApprovalFromPush = "next-20-her-approval-from-push"
+    case herApprovalsOffline = "next-20-her-approvals-offline"
+    case herApprovalsUnread = "next-20-her-approvals-unread"
+    case herAgent = "next-15-her-agent"
+    case herAgentMemories = "next-15-her-agent-memories"
+    case herCalendar = "next-15-her-calendar"
+    case herCalendarIntro = "next-15-her-calendar-intro"
+    case herReminders = "next-15-her-reminders"
     case herPersonalization = "next-3-her-personalization"
     case herVoice = "next-3-her-voice"
     case herDataAndApps = "next-3-her-data"
+    case herConnectAgent = "next-3-her-connect-agent"
+    case herGmail = "next-3-her-gmail"
+    case herApp = "next-3-her-app"
     case herYourData = "next-3-her-your-data"
     case herDevices = "next-3-her-devices"
     case herNotifications = "next-3-her-notifications"
     case herAllowances = "next-3-her-allowances"
     case herAllowancesEmpty = "next-3-her-allowances-empty"
+    case herAllowance = "next-3-her-allowance"
     case memoryVersions = "next-4-memory-versions"
     case memoryTrash = "next-4-memory-trash"
     case memoryTidyUps = "next-13-memory-tidy-ups"
     case memoryBatch = "next-13-memory-batch"
+    case memorySources = "next-22-memory-sources"
+    case memoryFromFile = "next-22-memory-from-file"
+    case memoryFromMail = "next-22-memory-from-mail"
+    case memoryFile = "next-22-memory-file"
+    case memoryRecheck = "next-22-memory-recheck"
     case herAbout = "next-6-her-about"
+    case herAboutRecallPickSlow = "next-23-her-about-recall-pick-slow"
+    case herAboutProcessorBusy = "next-23-her-about-processor-busy"
+    case herAboutModelDown = "next-23-her-about-model-down"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
     case herTimersReminders = "next-9-timers-reminders"
@@ -44,10 +66,22 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herMailboxLetterSent = "next-20-mailbox-letter-sent"
     case herMailboxSignature = "next-20-mailbox-signature"
     case herMailboxReceiveOnly = "next-20-mailbox-receive-only"
+    case herMailboxAccounts = "next-20-mailbox-accounts"
+    case herMailboxNoAccounts = "next-20-mailbox-accounts-empty"
+    case herMailboxAccount = "next-20-mailbox-account"
     case herNoMailbox = "next-20-her-no-mailbox"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
+    case herModelRefused = "next-10-her-model-refused"
+    case herModelAutomatic = "next-22-her-model-automatic"
+    case herModelRefusedList = "next-22-her-model-refused-list"
+    case herModelJobs = "next-22-her-model-jobs"
+    case herModelJobsUnexamined = "next-22-her-model-jobs-unexamined"
+    case herModelJob = "next-22-her-model-job"
     case herTransfer = "next-10-her-transfer"
+    case herExport = "next-20-her-export"
+    case herExportReady = "next-20-her-export-ready"
+    case herExportFailed = "next-20-her-export-failed"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
     case herServerStatusModelDown = "next-10-her-server-status-model-down"
@@ -62,17 +96,47 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDeveloperRun = "next-14-her-developer-run"
     case herDeveloperStep = "next-14-her-developer-step"
     case herDeveloperStepMaterials = "next-14-her-developer-step-materials"
+    case herDeveloperStepTools = "next-14-her-developer-step-tools"
+    case herDeveloperStepToolsMerged = "next-14-her-developer-step-tools-merged"
     case herDeveloperCache = "next-14-her-developer-cache"
     case herDeveloperCacheClean = "next-14-her-developer-cache-clean"
     case herDeveloperMiss = "next-14-her-developer-miss"
     case herDeveloperMissCall = "next-14-her-developer-misscall"
     case herDeveloperMoney = "next-14-her-developer-money"
     case herDeveloperServer = "next-14-her-developer-server"
-    case herDeveloperEvals = "next-14-her-developer-evals"
-    case herDeveloperFeature = "next-14-her-developer-feature"
+    case herChatApp = "next-20-her-chat-app"
+    case herChatAppSetup = "next-20-her-chat-app-setup"
+    case herDeveloperCalm = "next-14-her-developer-calm"
+    case herDeveloperFirstTextFew = "next-14-her-developer-ttft-few"
+    case herDeveloperRunSent = "next-14-her-developer-run-sent"
+    case herDeveloperRuns = "next-14-her-developer-runs"
+    case herDeveloperProactive = "next-14-her-developer-proactive"
+    case herDeveloperErrands = "next-14-her-developer-errands"
+    case herDeveloperJobs = "next-14-her-developer-jobs"
+    case herDeveloperRecall = "next-14-her-developer-recall"
+    case herDeveloperChanges = "next-14-her-developer-changes"
+    case herDeveloperToolError = "next-14-her-developer-toolerror"
+    case herDeveloperToolErrorNone = "next-14-her-developer-toolerror-none"
     case herAppearance = "next-14-her-appearance"
     case herBubbleColor = "next-14-her-bubble-color"
     case herFiles = "next-15-her-files"
+    case herProjects = "next-19-projects"
+    case herWithProjects = "next-19-her-with-projects"
+    case herProjectDone = "next-19-project-done"
+    case herProjectLacking = "next-19-project-lacking"
+    case herProjectWorking = "next-19-project-working"
+    case herProjectOutput = "next-19-project-output"
+    case herProjectChanges = "next-19-project-changes"
+    case herProjectLines = "next-19-project-lines"
+    case herProjectLineAsking = "next-19-project-line-asking"
+    case herProjectLineReady = "next-19-project-line-ready"
+    case herProjectPlan = "next-19-project-plan"
+    case herProjectPlanEmpty = "next-19-project-plan-empty"
+    case herFilesPhotos = "next-15-her-files-photos"
+    case herFilesWorking = "next-15-her-files-working"
+    case herFileInfo = "next-15-her-file-info"
+    case vaultPayments = "next-23-vault-payments"
+    case vaultNoPayments = "next-23-vault-no-payments"
     case herDoneActions = "next-16-done-actions"
     case herDoneActionsEmpty = "next-16-done-actions-empty"
     case herDoneActionUndo = "next-16-done-action-undo"
@@ -82,6 +146,12 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDoneActionBatch = "next-16-done-action-batch"
     case herDoneActionMemory = "next-16-done-action-memory"
     case herDoneActionFile = "next-18-done-action-file"
+    case herOwed = "next-21-her-owed"
+    case herOwedReady = "next-21-her-owed-ready"
+    case herOwedThing = "next-21-her-owed-thing"
+    case herOwedThingReady = "next-21-her-owed-thing-ready"
+    case herOwedPast = "next-21-her-owed-past"
+    case herWithOwed = "next-21-her-with-owed"
     case herServerStatusMemoryStopped = "next-17-her-server-status-memory-stopped"
     case herMemoryBackground = "next-17-memory-background"
     case herMemoryBackgroundBacklog = "next-17-memory-background-backlog"
@@ -91,6 +161,27 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herFileChanges = "next-18-her-file-changes"
     case herFileChangesImage = "next-18-her-file-changes-image"
     case herFileChangesTooLarge = "next-18-her-file-changes-too-large"
+    case herSkills = "next-20-her-skills"
+    case herSkill = "next-20-her-skill"
+    case herSkillBundled = "next-20-her-skill-bundled"
+    case herSkillVersions = "next-20-her-skill-versions"
+    case herSkillChanges = "next-20-her-skill-changes"
+    case herSkillTrial = "next-22-her-skill-trial"
+    case herSkillTrialWork = "next-22-her-skill-trial-work"
+    case herSkillImport = "next-23-her-skill-import"
+    case herSkillPackage = "next-23-her-skill-package"
+    case herSoul = "next-26-her-soul"
+    case herSoulTooLong = "next-26-her-soul-too-long"
+    case herSoulProposal = "next-26-her-soul-proposal"
+    case herSoulVersions = "next-26-her-soul-versions"
+    case herSoulVersion = "next-26-her-soul-version"
+}
+
+public enum ManageDemoHealth: Sendable {
+    case normal
+    case modelDown
+    case recallPickSlow
+    case processorBusy
 }
 
 public enum ManageDemoMemoryBackground: Sendable {
@@ -102,33 +193,106 @@ public enum ManageDemoMemoryBackground: Sendable {
 
 public struct ManageDemoView: View {
     let screen: ManageDemoScreen
+    let senses: HerSenses?
+    let opening: SenseItem?
+    private let opened: DemoOpened?
+    var doing = HerNow { .working }
+    var deeper: HerOpening? = nil
 
-    public init(_ screen: ManageDemoScreen) {
+    private struct DemoOpened {
+        let opening: HerOpening?
+        let work: HerWork
+        let actions: DeviceActionsModel
+        let quiet: Bool
+        let close: () -> Void
+    }
+
+    public init(_ screen: ManageDemoScreen, senses: HerSenses?) {
         self.screen = screen
+        self.senses = senses
+        opening = nil
+        opened = nil
+    }
+
+    init(_ screen: ManageDemoScreen, doing: HerNow) {
+        self.init(screen, senses: nil)
+        self.doing = doing
+    }
+
+    init(_ screen: ManageDemoScreen, deeper: HerOpening?) {
+        self.init(screen, senses: nil)
+        self.deeper = deeper
+    }
+
+    public init(senses: HerSenses, opening: SenseItem?) {
+        screen = .herDataAndApps
+        self.senses = senses
+        self.opening = opening
+        opened = nil
+    }
+
+    public init(opening: HerOpening?, work: HerWork, actions: DeviceActionsModel, quiet: Bool = false, close: @escaping () -> Void = {}) {
+        screen = .her
+        senses = nil
+        self.opening = nil
+        opened = DemoOpened(opening: opening, work: work, actions: actions, quiet: quiet, close: close)
     }
 
     public var body: some View {
         switch screen {
         case .memory:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore()) }
+        case .memoryWithoutRules:
+            NavigationStack { MemoryRootView(store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: 5))) }
         case .memoryDetail:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), opening: .memory("m8")) }
         case .memoryEdit:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), opening: .edit("m5")) }
-        case .ruleDetail:
-            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), opening: .rule("r1")) }
         case .deviceAbilities:
             her([.devices, .device(ManageDemo.phoneId)])
         case .her:
-            her([])
+            if let opened {
+                her([], timers: opened.quiet ? .demo([]) : .demo(), fileStore: ManageDemo.latestFileStore(), work: opened.work, doing: doing, actions: opened.actions, opening: opened.opening, close: opened.close)
+            } else {
+                her([], fileStore: ManageDemo.latestFileStore(), doing: doing)
+            }
+        case .herSettings:
+            her([.settings])
         case .herApprovals:
             her([.approvals])
+        case .herWaiting:
+            her([.approvals], agents: AgentsStore(gateway: WaitingDemo.gateway), actions: WaitingDemo.actions())
+        case .herApprovalFromPush:
+            her([], opening: HerOpening(.approvals(approvalId: DeviceActionsDemo.pending[1].id)))
+        case .herApprovalsOffline:
+            her([.approvals], actions: .demo(offline: true))
+        case .herApprovalsUnread:
+            her([.approvals], actions: WaitingDemo.unreadable())
+        case .herAgent:
+            her([.dataAndApps, .agent(WaitingDemo.agentId)], agents: AgentsStore(gateway: WaitingDemo.gateway), actions: WaitingDemo.actions())
+        case .herAgentMemories:
+            her([.dataAndApps, .agent(WaitingDemo.agentId), .agentMemories(WaitingDemo.agentId)], agents: AgentsStore(gateway: WaitingDemo.gateway), actions: WaitingDemo.actions())
+        case .herCalendar, .herCalendarIntro:
+            her([.dataAndApps, .sense(.calendar)], actions: .demo(calendarAllowed: true))
+                .task { await senses?.refresh() }
+        case .herReminders:
+            her([.dataAndApps, .permission("reminders")])
         case .herPersonalization:
             her([.personalization], personal: true)
         case .herVoice:
             her([.voice])
         case .herDataAndApps:
-            her([.dataAndApps])
+            her([.dataAndApps] + (opening.map { [.sense($0)] } ?? []))
+        case .herConnectAgent:
+            her([.dataAndApps, .connectAgent])
+        case .herGmail:
+            her([.dataAndApps, .gmail])
+        case .herApp:
+            her([.dataAndApps, .app("github")])
+        case .herChatApp:
+            her([.dataAndApps, .chatApp(ChatAppsStore.demoName)], chatApps: .demoConnected())
+        case .herChatAppSetup:
+            her([.dataAndApps, .chatApp(ChatAppsStore.demoName)])
         case .herYourData:
             her([.yourData])
         case .herDevices:
@@ -139,8 +303,16 @@ public struct ManageDemoView: View {
             her([.allowances])
         case .herAbout:
             her([.about])
+        case .herAboutRecallPickSlow:
+            her([.about], health: .recallPickSlow)
+        case .herAboutProcessorBusy:
+            her([.about], health: .processorBusy)
+        case .herAboutModelDown:
+            her([.about], health: .modelDown)
         case .herAllowancesEmpty:
             her([.allowances], allowances: false)
+        case .herAllowance:
+            her([.allowances, .allowance("allowance:a3")])
         case .memoryVersions:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), opening: .memory("m5")) }
         case .memoryTrash:
@@ -151,6 +323,16 @@ public struct ManageDemoView: View {
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(batches: true)) }
         case .memoryBatch:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(batches: true), opening: .batch(["cascade:demo"])) }
+        case .memorySources:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true)) }
+        case .memoryFromFile:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true), opening: .memory("s2")) }
+        case .memoryFromMail:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true), opening: .memory("s4")) }
+        case .memoryFile:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true), opening: .batch([ManageDemo.memoryFileBatch])) }
+        case .memoryRecheck:
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true), opening: .batch(["recheck:demo"])) }
         case .herTimers:
             her([.timers])
         case .herTimersEmpty:
@@ -189,20 +371,44 @@ public struct ManageDemoView: View {
             her([.mailbox, .mailboxSignature])
         case .herMailboxReceiveOnly:
             her([.mailbox], mailbox: .demo(sends: false))
+        case .herMailboxAccounts:
+            her([.mailbox, .mailboxAccounts])
+        case .herMailboxNoAccounts:
+            her([.mailbox, .mailboxAccounts], mailbox: .demo(accounts: []))
+        case .herMailboxAccount:
+            her([.mailbox, .mailboxAccounts, .mailboxAccount(MailboxStore.demoAccountAddress)])
         case .herNoMailbox:
             her([], mailbox: MailboxStore(gateway: ManageGateway(transport: NoTransport())))
         case .herName:
             her([.personalization, .name], personal: true)
         case .herModel:
             her([.personalization, .model], personal: true)
+        case .herModelRefused:
+            her([.personalization, .model], personal: true, modelsRefused: true)
+        case .herModelAutomatic:
+            her([.personalization, .model], store: ManageDemo.personalStore(jobs: ManageDemo.unexaminedJobs))
+        case .herModelRefusedList:
+            her([.personalization, .model, .refusedModels], personal: true, modelsRefused: true)
+        case .herModelJobs:
+            her([.personalization, .model, .modelJobs], store: ManageDemo.personalStore(jobs: ManageDemo.examinedJobs))
+        case .herModelJobsUnexamined:
+            her([.personalization, .model, .modelJobs], store: ManageDemo.personalStore(jobs: ManageDemo.unexaminedJobs))
+        case .herModelJob:
+            her([.personalization, .model, .modelJobs, .modelJob("thread-title")], store: ManageDemo.personalStore(jobs: ManageDemo.examinedJobs))
         case .herTransfer:
             her([.yourData, .importData])
+        case .herExport:
+            her([.yourData, .exportData])
+        case .herExportReady:
+            her([.yourData, .exportData], dataExport: .ready)
+        case .herExportFailed:
+            her([.yourData, .exportData], dataExport: .failed)
         case .herImportPreview:
             her([.yourData, .importData, .importPreview], memoryImport: ManageDemo.previewedImport())
         case .herServerStatus:
-            her([.developer, .serverStatus])
+            her([.developer, .serverStatus], tidyUps: true)
         case .herServerStatusModelDown:
-            her([.developer, .serverStatus], modelDown: true)
+            her([.developer, .serverStatus], health: .modelDown)
         case .herServerStatusMemoryStopped:
             her([.developer, .serverStatus], memoryBackground: .stopped)
         case .herMemoryBackground:
@@ -236,6 +442,12 @@ public struct ManageDemoView: View {
         case .herDeveloperStepMaterials:
             her([.developer, .developerScreen(DeveloperRoute(screen: "run", target: "run:weather")), .developerScreen(DeveloperRoute(screen: "step", target: "run:weather|3"))])
                 .environment(\.developerContextOpen, ["以前的对话", "以前各轮附的资料"])
+        case .herDeveloperStepTools:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "step", target: "run:tools-appended|5"))])
+                .environment(\.developerContextOpen, ["工具定义", "可按需加载 10 个"])
+        case .herDeveloperStepToolsMerged:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "step", target: "run:tools-merged|5"))])
+                .environment(\.developerContextOpen, ["工具定义"])
         case .herDeveloperCache:
             her([.developer, .developerScreen(DeveloperRoute(screen: "cache"))])
         case .herDeveloperCacheClean:
@@ -248,16 +460,69 @@ public struct ManageDemoView: View {
             her([.developer, .developerScreen(DeveloperRoute(screen: "money"))])
         case .herDeveloperServer:
             her([.developer, .developerScreen(DeveloperRoute(screen: "server"))])
-        case .herDeveloperEvals:
-            her([.developer, .developerScreen(DeveloperRoute(screen: "evals"))])
-        case .herDeveloperFeature:
-            her([.developer, .developerScreen(DeveloperRoute(screen: "feature", target: "apps"))])
+        case .herDeveloperCalm:
+            her([.developer], developerMood: .calm)
+        case .herDeveloperFirstTextFew:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "ttft"))], developerMood: .calm)
+        case .herDeveloperRunSent:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "run", target: "run:weather|sent"))])
+        case .herDeveloperRuns:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "runs"))])
+        case .herDeveloperProactive:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "proactive"))])
+        case .herDeveloperErrands:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "errands"))])
+        case .herDeveloperJobs:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "jobs"))])
+        case .herDeveloperRecall:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "recall"))])
+        case .herDeveloperChanges:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "changes"))])
+        case .herDeveloperToolError:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "failed")), .developerScreen(DeveloperRoute(screen: "toolerror", target: "not_dispatched|TOOL_REJECTED_BEFORE_RUN"))])
+        case .herDeveloperToolErrorNone:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "failed")), .developerScreen(DeveloperRoute(screen: "toolerror", target: "failed|NOPE"))])
         case .herAppearance:
             her([.personalization, .appearance], personal: true)
         case .herBubbleColor:
             her([.personalization, .bubbleColor], personal: true)
         case .herFiles:
-            her([.files], fileStore: ManageDemo.latestFilesStore())
+            her([.files], fileStore: ManageDemo.latestFileStore())
+        case .herFilesPhotos:
+            her([.files], fileStore: ManageDemo.latestFileStore(showing: .photos))
+        case .herFilesWorking:
+            her([.files], fileStore: ManageDemo.latestFileStore(showing: .working))
+        case .herFileInfo:
+            NavigationStack { FileInfoPage(store: ManageDemo.latestFileStore(), file: ManageDemo.latestFiles()[0]) }
+                .environment(\.findsFileInChat) { _ in {} }
+        case .vaultPayments:
+            VaultPaymentsDemo(payments: .demo(DoneActionsStore.demoPayments()))
+        case .vaultNoPayments:
+            VaultPaymentsDemo(payments: .demo([]))
+        case .herProjects:
+            her([.projects], projects: ProjectsDemo.store())
+        case .herWithProjects:
+            her([], projects: ProjectsDemo.store())
+        case .herProjectDone:
+            her([.projects, .project(ProjectsDemo.done)], projects: ProjectsDemo.store())
+        case .herProjectLacking:
+            her([.projects, .project(ProjectsDemo.lacking)], projects: ProjectsDemo.store())
+        case .herProjectWorking:
+            her([.projects, .project(ProjectsDemo.working)], projects: ProjectsDemo.store())
+        case .herProjectLines:
+            her([.projects, .project(ProjectsDemo.several)], projects: ProjectsDemo.store())
+        case .herProjectLineAsking:
+            NavigationStack { ProjectsDemo.linePage(ProjectsDemo.askingLine) }
+        case .herProjectLineReady:
+            NavigationStack { ProjectsDemo.linePage(ProjectsDemo.readyLine) }
+        case .herProjectPlan:
+            NavigationStack { ProjectsDemo.planPage(ProjectsDemo.led) }
+        case .herProjectPlanEmpty:
+            NavigationStack { ProjectsDemo.planPage(ProjectsDemo.planning) }
+        case .herProjectOutput:
+            NavigationStack { ProjectsDemo.outputPage() }
+        case .herProjectChanges:
+            NavigationStack { ProjectsDemo.changesPage() }
         case .herDoneActions:
             her([.doneActions], fileStore: FileChangesDemo.store())
         case .herDoneActionsEmpty:
@@ -269,13 +534,53 @@ public struct ManageDemoView: View {
         case .herDoneActionSent:
             her([.doneActions, .doneAction(DoneActionsStore.demoMailId)])
         case .herDoneActionChanged:
-            her([.doneActions, .doneAction(DoneActionsStore.demoRuleId)])
+            her([.doneActions, .doneAction(DoneActionsStore.demoMemoryCreateId)])
         case .herDoneActionBatch:
             her([.doneActions, .doneActionBatch(DoneActionsStore.demoTidyRunId)])
         case .herDoneActionMemory:
             her([.doneActions, .doneAction(DoneActionsStore.demoMemoryUpdateId)])
+        case .herSkills:
+            her([.skills], opening: deeper)
+        case .herSkill:
+            her([.skills, .skill(SkillShelf.expenseName)])
+        case .herSkillBundled:
+            her([.skills, .skill(SkillShelf.documentsName)])
+        case .herSkillVersions:
+            her([.skills, .skill(SkillShelf.expenseName), .skillVersions(SkillShelf.expenseName)])
+        case .herSkillChanges:
+            her([.skills, .skill(SkillShelf.expenseName), .skillVersion(SkillShelf.expenseName, 2)])
+        case .herSkillTrial:
+            her([.skills, .skill(SkillShelf.expenseName), .skillTrial(SkillShelf.expenseName)])
+        case .herSkillTrialWork:
+            her([.skills, .skill(SkillShelf.expenseName), .skillTrial(SkillShelf.expenseName), .skillTrialWork(SkillShelf.expenseName)])
+        case .herSkillImport:
+            her([.skills, .skillImport])
+        case .herSkillPackage:
+            her([.skills, .skill(SkillShelf.notesName), .skillPackage(SkillShelf.notesName)], skills: .demoInstalled())
+        case .herSoul:
+            her([.soul])
+        case .herSoulTooLong:
+            her([.soul], soul: .tooLong())
+        case .herSoulProposal:
+            her([.soul], actions: .demoSoul(), soul: .demo(proposing: true))
+        case .herSoulVersions:
+            her([.soul, .soulVersions])
+        case .herSoulVersion:
+            her([.soul, .soulVersions, .soulVersion(1)])
         case .herDoneActionFile:
             her([.doneActions, .doneActionFile(DoneActionsStore.demoFileId)], fileStore: FileChangesDemo.store())
+        case .herOwed:
+            her([.owed], owed: .demo())
+        case .herOwedReady:
+            her([.owed], owed: .demo(ready: true))
+        case .herOwedThing:
+            her([.owed, .owedThing(OwedStore.demoDinnerId)], owed: .demo())
+        case .herOwedThingReady:
+            her([.owed, .owedThing(OwedStore.demoDinnerId)], owed: .demo(ready: true))
+        case .herOwedPast:
+            her([.owed, .owedPast], owed: .demo())
+        case .herWithOwed:
+            her([], owed: .demo(), opening: HerOpening(.tasks))
         case .herFileVersions:
             NavigationStack { FileVersionsPage(store: FileChangesDemo.store(), file: FileChangesDemo.gardenV3) }
         case .herFileChanges:
@@ -287,23 +592,82 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> some View {
-        HerPage(
-            settings: ManageDemo.settingsStore(),
-            memory: ManageDemo.memoryStore(allowances: allowances),
-            quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
-            timers: timers,
-            mailbox: mailbox,
-            doneActions: doneActions,
-            personal: personal ? ManageDemo.personalStore() : nil,
-            files: fileStore ?? OwnerFilesStore(files: []),
-            gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, skippedMessages: skippedMessages, memoryBackground: memoryBackground),
-            memoryImport: memoryImport,
-            listening: DemoListening(),
-            actions: .demo(),
-            messageOpener: { _, _ in {} },
-            path: path
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, tidyUps: Bool = false, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), owed: OwedStore = OwedStore(items: []), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, work: HerWork? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil, soul: SoulShelf = .demo(), skills: SkillShelf = .demo(), close: @escaping () -> Void = {}) -> some View {
+        KeptDemoActions(actions) { kept in
+            HerPage(
+                settings: ManageDemo.settingsStore(),
+                memory: ManageDemo.memoryStore(allowances: allowances, batches: tidyUps),
+                soul: SoulStore(shelf: soul),
+                skills: SkillsStore(shelf: skills),
+                quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
+                timers: timers,
+                mailbox: mailbox,
+                doneActions: doneActions,
+                owed: owed,
+                connections: ConnectionsDemo.store(),
+                chatApps: chatApps,
+                agents: agents ?? ConnectionsDemo.agents(),
+                gmail: ConnectionsDemo.gmail(),
+                personal: store ?? (personal ? ManageDemo.personalStore(refused: modelsRefused) : nil),
+                files: fileStore ?? OwnerFilesStore(files: []),
+                projects: projects,
+                gateway: ManageDemo.gateway(developer: developer, health: health, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport),
+                memoryImport: memoryImport,
+                listening: DemoListening.shared,
+                actions: kept,
+                senses: senses,
+                work: work,
+                doing: doing,
+                messageOpener: { _, _ in {} },
+                path: path,
+                opening: opening,
+                close: close
+            )
+        }
+    }
+}
+
+private struct KeptDemoActions<Page: View>: View {
+    @State private var actions: DeviceActionsModel
+    private let page: @MainActor (DeviceActionsModel) -> Page
+
+    init(_ actions: DeviceActionsModel, @ViewBuilder page: @escaping @MainActor (DeviceActionsModel) -> Page) {
+        _actions = State(initialValue: actions)
+        self.page = page
+    }
+
+    var body: some View {
+        page(actions)
+    }
+}
+
+@MainActor
+extension ChatAppsStore {
+    static let demoName = "line"
+
+    private static func demo(_ status: String, openUrl: String? = nil, messagesLeft: Int? = nil) -> ChatAppsStore {
+        ChatAppsStore(
+            apps: [ChatApp(name: demoName, title: "LINE", status: status)],
+            details: [ChatAppDetail(
+                name: demoName,
+                title: "LINE",
+                status: status,
+                fields: [
+                    .init(name: "channelId", title: "Channel ID", secret: false),
+                    .init(name: "channelSecret", title: "Channel secret", secret: true),
+                ],
+                setupUrl: "https://entry.line.biz/form/entry/unverified",
+                openUrl: openUrl,
+                receiving: openUrl == nil ? nil : true,
+                messagesLeft: messagesLeft
+            )]
         )
+    }
+
+    static func demoNotConnected() -> ChatAppsStore { demo("not_connected") }
+
+    static func demoConnected() -> ChatAppsStore {
+        demo("connected", openUrl: "https://line.me/R/oaMessage/%40himawari/", messagesLeft: 200)
     }
 }
 
@@ -314,15 +678,14 @@ public enum ManageBench {
     }
 
     public static func modelPage(count: Int) -> some View {
-        NavigationStack { ModelPage(store: benchModelStore(count: count)) {} }
+        NavigationStack { ModelPage(store: benchModelStore(count: count)) }
     }
 
     private static func benchModelStore(count: Int) -> PersonalStore {
-        let tiers: [ChatModel.PriceTier] = [.low, .mid, .high]
         let options = (0..<count).map { index in
             ChatModel(
                 ref: "bench-\(index)", name: "Bench Model \(index) Flash", provider: "magpie", thinkingLevels: ["off", "high"],
-                price: .init(input: 0.15, output: 0.6), priceTier: tiers[index % tiers.count]
+                price: .init(input: 0.15, output: 0.6)
             )
         }
         return PersonalStore(
@@ -332,24 +695,62 @@ public enum ManageBench {
         )
     }
 
-    public static func herPage() -> some View {
-        ManageDemoView(.her)
+    public static func herPage(busy: @escaping @MainActor @Sendable () -> Int) -> some View {
+        ManageDemoView(.her, doing: HerNow { busy().isMultiple(of: 2) ? .thinking : .working })
+    }
+
+    public static let deeperPage = HerOpening(.skill(SkillShelf.expenseName))
+
+    public static func stackedPages(deeper: @escaping @MainActor () -> HerOpening?) -> some View {
+        StackedDemoPages(deeper: deeper)
+    }
+}
+
+private struct StackedDemoPages: View {
+    let deeper: @MainActor () -> HerOpening?
+
+    var body: some View {
+        ManageDemoView(.herSkills, deeper: deeper())
     }
 }
 
 @MainActor
 final class DemoListening: HerListening {
+    static let shared = DemoListening()
     let hasVoiceprint = true
+    let voiceprintIsOld = false
     let isListening = false
     func deleteVoiceprint() {}
     func stop() {}
+}
+
+extension OwedStore {
+    static let demoDinnerId = "owed-dinner"
+
+    static func demo(ready: Bool = false) -> OwedStore {
+        OwedStore(items: demoItems(ready: ready))
+    }
+
+    static func demoItems(ready: Bool, now: Date = Date()) -> [OwedThing] {
+        func ago(_ days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
+        func said(_ id: String, _ text: String, _ days: Double) -> OwedThing.Request {
+            OwedThing.Request(messageId: id, threadId: "thread-main", saidAt: ago(days), text: text)
+        }
+        let options = try? JSONDecoder().decode(MessageOptions.self, from: Data(#"{"setId":"set-dinner","items":[{"optionId":"call","label":"打电话订位","state":"open"},{"optionId":"dismiss","label":"不用了","state":"open"}]}"#.utf8))
+        let question = options.map { OwedThing.Question(threadId: "thread-main", messageId: "m-ask", optionId: "call", options: $0) }
+        return [
+            OwedThing(itemId: demoDinnerId, status: ready ? .asked : .owed, what: "那家店只接电话，帮我订位", missing: "打电话", progress: "店名、电话和你要的时间都查好了，只差打过去", requests: [said("m1", "那家店只接电话，帮我订位", 60), said("m9", "那家店订上了吗", 40)], question: ready ? question : nil, createdAt: ago(60), updatedAt: ago(ready ? 0.01 : 40)),
+            OwedThing(itemId: "owed-newsletter", status: .owed, what: "用你自己的邮箱订阅那份周报", missing: "自己的邮箱", progress: "订阅页打开了，填到邮箱这一栏", requests: [said("m3", "你用自己的邮箱订一份吧", 20)], createdAt: ago(20), updatedAt: ago(20)),
+            OwedThing(itemId: "owed-concert", status: .outdated, what: "抢那场演唱会的票", missing: "打电话", progress: "只查到要打电话预约", note: "演唱会已经过了", requests: [said("m4", "帮我打电话抢票", 90)], createdAt: ago(90), updatedAt: ago(10)),
+        ]
+    }
 }
 
 extension DoneActionsStore {
     static let demoCalendarId = "action-calendar"
     static let demoIssueId = "action-issue"
     static let demoMailId = "action-mail"
-    static let demoRuleId = "action-rule"
+    static let demoMemoryCreateId = "action-memory-create"
     static let demoTidyRunId = "run-tidy"
     static let demoMemoryUpdateId = "action-memory-update"
     static let demoFileId = "action-file"
@@ -379,6 +780,19 @@ extension DoneActionsStore {
         }
     }
 
+    static func demoPayments(now: Date = Date()) -> [DoneAction] {
+        let browser = DoneAction.Detail(zh: "用浏览器", en: "Use the browser", ja: "ブラウザを使う")
+        func paid(_ id: String, _ title: String, _ preview: String, _ state: DoneAction.State, days: Double) -> DoneAction {
+            let at = now.addingTimeInterval(-days * 86_400)
+            let words = title + "\n" + preview
+            return DoneAction(entryId: id, threadId: "thread-main", threadTitle: "买咖啡豆", tool: "browser", detail: browser, title: title, preview: preview, state: state, undo: .none, basis: .approved, createdAt: at, settledAt: at, thing: DoneAction.Thing(text: DoneAction.Detail(zh: words, en: words, ja: words)))
+        }
+        return [
+            paid("payment-unknown", "付给 豆の店 ¥3,480", "mame.example", .unknown, days: 0.1),
+            paid("payment-beans", "付好了：豆の店 ¥3,480", "订单号：M-20261201\nmame.example", .done, days: 22),
+        ]
+    }
+
     static func demoEntries(now: Date = Date(), calendar: Calendar = .current) -> [DoneAction] {
         func at(days: Int, _ hour: Int, _ minute: Int = 0) -> Date {
             let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: now)) ?? now
@@ -403,10 +817,32 @@ extension DoneActionsStore {
             DoneAction(entryId: demoReminderId, threadId: "thread-main", tool: "reminder_create", detail: detail("建提醒", "Set a reminder", "リマインダーを設定"), title: "建了提醒：给妈妈打电话", state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 1, 57), settledAt: at(days: 0, 1, 57), name: detail("提醒", "Reminder", "リマインダー"), thing: DoneAction.Thing(text: same("给妈妈打电话"), facts: [DoneAction.Fact(label: detail("提醒时间", "Remind at", "通知日時"), at: at(days: 0, 20))], open: DoneAction.Place(screen: "timer", id: "timer-call")), source: DoneAction.Source(label: detail("Himawari 回顾时自己做的", "Himawari did it while looking back", "Himawari が振り返りで行いました"), at: at(days: 0, 1, 57)), reason: DoneAction.Reason(text: "你昨天说今晚要打给妈妈，还没有提醒，所以设了一条今晚 20:00 的。", owner: false), undoAction: DoneAction.UndoAction(label: detail("删除这个提醒", "Delete this reminder", "このリマインダーを削除"), destructive: true, done: detail("已删除，到时不会再提醒你", "Deleted. You won't be reminded", "削除しました。通知されません"))),
             DoneAction(entryId: demoFileId, threadId: "thread-demo", threadTitle: "做个小游戏", tool: "bash", detail: detail("改了 sunflower-garden.html", "Changed sunflower-garden.html", "変更：sunflower-garden.html"), preview: "sunflower-garden.html", state: .done, undo: .available, basis: .policy, createdAt: at(days: 0, 9, 50), settledAt: at(days: 0, 9, 50), runId: "run-garden", file: DoneAction.FileLink(fileId: FileChangesDemo.gardenV3.fileId, change: .modified), name: detail("文件", "File", "ファイル"), source: DoneAction.Source(label: chat, at: at(days: 0, 9, 49)), reason: said("把向日葵换成晶能塔，再加一个冰塔")),
             DoneAction(entryId: demoMemoryUpdateId, threadId: "thread-move", threadTitle: "搬家的事", tool: "memory_update", detail: detail("改一条记忆", "Update a memory", "記憶を更新"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 8, 30), settledAt: at(days: 0, 8, 30), runId: "run-move", name: detail("改了的记忆", "Changed memory", "変更した記憶"), thing: DoneAction.Thing(text: same("2027 年 1 月搬到东京"), before: same("12 月搬到东京")), source: DoneAction.Source(label: chat, at: at(days: 0, 8, 29)), reason: said("我下个月搬到东京"), undoAction: DoneAction.UndoAction(label: detail("改回原来的样子", "Change it back", "元に戻す"), destructive: false, done: detail("已改回原来的样子", "Changed back", "元に戻しました"))),
-            DoneAction(entryId: demoRuleId, threadId: "thread-mail-rules", threadTitle: "整理邮件提醒", tool: "owner_rule_set", detail: detail("立规则", "Set a rule", "ルールを決める"), title: "立了规则“扣款邮件一律提醒”", state: .done, undo: .changed, basis: .approved, createdAt: at(days: -1, 21, 7), settledAt: at(days: -1, 21, 7), name: detail("规则", "Rule", "ルール"), thing: DoneAction.Thing(text: same("扣款邮件一律提醒")), source: DoneAction.Source(label: chat, at: at(days: -1, 21, 6)), reason: said("以后扣款的邮件都提醒我"), grant: approved),
+            DoneAction(entryId: demoMemoryCreateId, threadId: "thread-mail-rules", threadTitle: "整理邮件提醒", tool: "memory_create", detail: detail("存一条记忆", "Save a memory", "記憶を保存"), state: .done, undo: .changed, basis: .rule, createdAt: at(days: -1, 21, 7), settledAt: at(days: -1, 21, 7), name: detail("记住的规矩", "Standing request", "覚えた決まり"), thing: DoneAction.Thing(text: same("扣款邮件一律提醒")), source: DoneAction.Source(label: chat, at: at(days: -1, 21, 6)), reason: said("以后扣款的邮件都提醒我")),
             DoneAction(entryId: "action-reminder", threadId: "thread-weekly", threadTitle: "周报", tool: "reminder_create", detail: detail("设提醒", "Set a reminder", "リマインダーを設定"), title: "设了提醒“交周报”", state: .done, undo: .undone, basis: .approved, createdAt: at(days: -1, 18, 20), settledAt: at(days: -1, 18, 20), undoneAt: at(days: -1, 18, 25), name: detail("提醒", "Reminder", "リマインダー"), thing: DoneAction.Thing(text: same("交周报"), facts: [DoneAction.Fact(label: detail("提醒时间", "Remind at", "通知日時"), at: at(days: 3, 17))], live: false), source: DoneAction.Source(label: chat, at: at(days: -1, 18, 19)), reason: said("周五下午五点提醒我交周报"), grant: approved, undoAction: DoneAction.UndoAction(label: detail("删除这个提醒", "Delete this reminder", "このリマインダーを削除"), destructive: true, done: detail("已删除，到时不会再提醒你", "Deleted. You won't be reminded", "削除しました。通知されません"))),
             DoneAction(entryId: demoMailId, threadId: "thread-quote", threadTitle: "回田中的报价", tool: "mail_send", detail: detail("发邮件", "Send mail", "メールを送る"), title: "给田中发了信“报价单”", preview: "田中さん、お世話になっております。報価单を添付いたしました。", state: .done, undo: .none, basis: .approved, createdAt: at(days: -1, 11, 2), settledAt: at(days: -1, 11, 2), name: detail("发出的邮件", "Sent mail", "送ったメール"), thing: DoneAction.Thing(text: same("田中さん、お世話になっております。報価单を添付いたしました。"), facts: [DoneAction.Fact(label: detail("收件人", "To", "宛先"), value: same("田中")), DoneAction.Fact(label: detail("主题", "Subject", "件名"), value: same("报价单"))]), source: DoneAction.Source(label: chat, at: at(days: -1, 11, 1)), reason: said("把报价单回给田中"), grant: approved),
         ]
+    }
+}
+
+struct VaultPaymentsDemo: View {
+    @State var payments: DoneActionsStore
+
+    var body: some View {
+        NavigationStack {
+            SettingsPage(title: M.vaultTitle) {
+                Section {
+                    Label {
+                        Text(M.vaultAdd)
+                    } icon: {
+                        RowIcon(.plus)
+                    }
+                } footer: {
+                    Text(M.vaultIntro).foregroundStyle(Color.hmMuted)
+                }
+                PaymentsSection(store: payments)
+            }
+        }
+        .task { await payments.load() }
     }
 }
 
@@ -419,19 +855,30 @@ private final class MailboxDemoServer {
     }
 }
 
+@MainActor
+public enum MailboxDemo {
+    public static func store() -> MailboxStore { .demo() }
+}
+
 extension MailboxStore {
     static let demoForwardedId = "mail-forwarded"
     static let demoStrangerId = "mail-stranger"
     static let demoSentId = "mail-sent"
+    static let demoAccountAddress = "h1a2b3c4d5e6@example.com"
+    static let demoAccounts = [
+        Mailbox.Account(site: "shop.example", address: demoAccountAddress, closed: false, passwordKept: true),
+        Mailbox.Account(site: "salon.example", address: "h9f8e7d6c5b4@example.com", closed: true, passwordKept: true),
+    ]
 
-    static func demo(paused: Bool = false, letters: [MailboxLetter] = demoLetters(), sends: Bool = true) -> MailboxStore {
+    static func demo(paused: Bool = false, letters: [MailboxLetter] = demoLetters(), accounts: [Mailbox.Account] = demoAccounts, sends: Bool = true) -> MailboxStore {
         let shown = MailboxDemoServer(mailbox: Mailbox(
             address: "himawari@example.com",
             paused: paused,
             domain: "example.com",
             domainExpiresAt: Calendar.current.date(byAdding: .month, value: 9, to: Date()),
             ownerMailboxes: [Mailbox.OwnerMailbox(address: "andy@example.org")],
-            signature: sends ? demoSignature("Andy") : nil
+            signature: sends ? demoSignature("Andy") : nil,
+            accounts: accounts
         ))
         return MailboxStore(
             backend: MailboxBackend(
@@ -442,7 +889,11 @@ extension MailboxStore {
                     return letter
                 },
                 change: { shown.mailbox.paused = $0 },
-                sign: { shown.mailbox.signature = demoSignature($0 ?? "Andy") }
+                sign: { shown.mailbox.signature = demoSignature($0 ?? "Andy") },
+                changeAccount: { address, close in
+                    guard let index = shown.mailbox.accounts?.firstIndex(where: { $0.address == address }) else { return }
+                    shown.mailbox.accounts?[index].closed = close
+                }
             ),
             mailbox: shown.mailbox
         )
@@ -513,15 +964,19 @@ extension TimersStore {
 enum ManageDemo {
     static func latestFiles() -> [OwnerFile] {
         let now = Date(timeIntervalSince1970: 1_796_000_000)
-        func file(_ id: String, _ name: String, _ kind: OwnerFile.Kind, _ type: String, version: Int, minutesAgo: Double) -> OwnerFile {
-            OwnerFile(fileId: id, threadId: "thread-demo", threadTitle: nil, name: name, kind: kind, origin: .generated, mediaType: type, sizeBytes: 2048, version: version, createdAt: now.addingTimeInterval(-minutesAgo * 60))
+        func file(_ id: String, _ name: String, _ title: String?, _ section: OwnerFile.Section, _ kind: OwnerFile.Kind, _ type: String, origin: OwnerFile.Origin = .generated, version: Int = 1, minutesAgo: Double) -> OwnerFile {
+            OwnerFile(fileId: id, threadId: "thread-demo", threadTitle: nil, name: name, title: title, section: section, kind: kind, origin: origin, mediaType: type, sizeBytes: 2048, version: version, createdAt: now.addingTimeInterval(-minutesAgo * 60))
         }
         return [
-            file("f-peashooter-2", "peashooter.html", .web, "text/html", version: 2, minutesAgo: 5),
-            file("f-beihai-ride-1", "北海骑行攻略.md", .document, "text/markdown", version: 1, minutesAgo: 20),
-            file("f-beihai-6", "beihai_pdf_v2.py", .code, "text/x-python", version: 6, minutesAgo: 40),
-            file("f-cover-1", "封面.png", .image, "image/png", version: 1, minutesAgo: 60),
-            file("f-notes-1", "notes.txt", .document, "text/plain", version: 1, minutesAgo: 90),
+            file("f-peashooter-2", "peashooter.html", "豌豆射手", .files, .web, "text/html", version: 2, minutesAgo: 5),
+            file("f-beihai-6", "beihai_pdf_v2.py", nil, .working, .code, "text/x-python", version: 6, minutesAgo: 40),
+            file("f-photo-1", "IMG_0412.png", "窗边的花", .photos, .image, "image/png", origin: .uploaded, minutesAgo: 60),
+            file("f-notes-1", "notes.txt", "去北海带的东西", .files, .document, "text/plain", minutesAgo: 90),
+            file("f-beihai-ride-1", "北海骑行攻略.md", "北海两日骑行", .files, .document, "text/markdown", minutesAgo: 100),
+            file("f-photo-2", "IMG_0411.png", nil, .photos, .image, "image/png", origin: .uploaded, minutesAgo: 120),
+            file("f-photo-3", "sunset.png", "傍晚", .photos, .image, "image/png", minutesAgo: 60 * 26),
+            file("f-photo-4", "sketch.png", "草图", .photos, .image, "image/png", minutesAgo: 60 * 30),
+            file("f-photo-5", "IMG_0398.png", nil, .photos, .image, "image/png", origin: .uploaded, minutesAgo: 60 * 24 * 40),
         ]
     }
 
@@ -542,18 +997,25 @@ enum ManageDemo {
     第二天去涠洲岛，坐 `8:30` 的船。
     """
 
-    @MainActor static func latestFilesStore() -> OwnerFilesStore {
-        OwnerFilesStore(files: latestFiles(), contents: [
+    @MainActor static func latestFileStore(showing section: OwnerFile.Section = .files) -> OwnerFilesStore {
+        let store = OwnerFilesStore(files: latestFiles(), contents: [
+            "f-peashooter-2": Data("<!doctype html><meta name=viewport content='width=device-width'><body style='margin:0;background:#bfe3a8;font:700 44px sans-serif;padding:40px'>豌豆射手</body>".utf8),
             "f-beihai-ride-1": Data(rideGuide.utf8),
-            "f-peashooter-2": Data("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>豌豆射手</title></head><body><h1>豌豆射手</h1><p>点草地种下一棵。</p></body></html>".utf8),
-            "f-cover-1": FileChangesDemo.picture(sun: true),
-            "f-notes-1": Data("周五前把骑行路线发给大家。\n".utf8),
+            "f-beihai-6": Data("from pathlib import Path\n\nfor page in sorted(Path('pages').glob('*.png')):\n    print(page.name)\n".utf8),
+            "f-notes-1": Data("去北海带的东西\n- 防晒霜\n- 充电宝\n- 雨衣\n".utf8),
+            "f-photo-1": FileChangesDemo.picture(sun: true),
+            "f-photo-2": FileChangesDemo.picture(sun: false),
+            "f-photo-3": FileChangesDemo.picture(sun: false),
+            "f-photo-4": FileChangesDemo.picture(sun: true),
+            "f-photo-5": FileChangesDemo.picture(sun: false),
         ])
+        store.section = section
+        return store
     }
 
     static let phoneId = "dev_demoPhone000000000000"
-    @MainActor static func memoryStore(allowances: Bool = true, batches: Bool = false) -> MemoryStore {
-        MemoryStore(gateway: gateway(allowances: allowances, batches: batches))
+    @MainActor static func memoryStore(allowances: Bool = true, batches: Bool = false, sources: Bool = false) -> MemoryStore {
+        MemoryStore(gateway: gateway(allowances: allowances, batches: batches, sources: sources))
     }
 
     @MainActor static func loadedMemoryStore() -> MemoryStore {
@@ -572,21 +1034,56 @@ enum ManageDemo {
         SettingsStore(directory: DemoDeviceDirectory())
     }
 
-    @MainActor static func personalStore() -> PersonalStore {
-        PersonalStore(
+    static let unexaminedJobs = ModelJobs(
+        automatic: .init(name: "GLM 5.3 Flash"),
+        jobs: ["thread-title", "episode-summary", "memory-dream", "memory-cascade", "acceptance", "research"].map { ModelJobs.Job(job: $0) }
+    )
+
+    static let examinedJobs = ModelJobs(
+        automatic: .init(name: "GLM 5.3 Flash"),
+        jobs: [
+            ModelJobs.Job(job: "thread-title", name: "DeepSeek V4.1 Flash", exam: .init(questions: 8, finishedAt: "2026-11-19T03:00:00.000Z", reason: "as_right_and_cheaper", standings: [
+                .init(name: "DeepSeek V4.1 Flash", passed: 8, medianMs: 620),
+                .init(name: "GLM 5.3 Flash", passed: 8, medianMs: 1_400),
+                .init(name: "MiniMax M3", passed: 5, medianMs: 2_100),
+            ])),
+            ModelJobs.Job(job: "memory-dream", name: "MiniMax M3", exam: .init(questions: 18, finishedAt: "2026-11-19T03:00:00.000Z", reason: "most_right", standings: [
+                .init(name: "MiniMax M3", passed: 18, medianMs: 12_300),
+                .init(name: "GLM 5.3 Flash", passed: 14, medianMs: 6_000),
+            ])),
+            ModelJobs.Job(job: "acceptance"),
+            ModelJobs.Job(job: "research"),
+        ]
+    )
+
+    @MainActor static func personalStore(refused: Bool = false, jobs: ModelJobs? = nil) -> PersonalStore {
+        let ended = ChatModel.Unavailable(
+            provider: "opencode-go", reason: .refused, httpStatus: 403,
+            detail: "Your subscription has ended. Renew at https://opencode.ai/console to keep using these models.",
+            foundAt: "2026-11-26T07:27:00.000Z", checkedAt: "2026-11-26T07:58:00.000Z"
+        )
+        let listed = [
+            ChatModel(ref: "magpie-main", name: "himawari-main", provider: "magpie", thinkingLevels: ["off", "low", "medium", "high"], automatic: true),
+            ChatModel(ref: "deepseek-flash", name: "DeepSeek V4.1 Flash", provider: "opencode-go", thinkingLevels: ["low", "high", "max"], price: .init(input: 0.15, output: 0.6)),
+            ChatModel(ref: "glm-flash", name: "GLM 5.3 Flash", provider: "opencode-go", thinkingLevels: ["low", "high"], price: .init(input: 0.15, output: 0.5)),
+            ChatModel(ref: "minimax", name: "MiniMax M3", provider: "minimax", thinkingLevels: ["off"], price: .init(input: 0.4, output: 1.6)),
+        ]
+        let refusedModels = [
+            ChatModel(ref: "opencode-go/deepseek-v4-pro", name: "DeepSeek V4 Pro", provider: "opencode-go", thinkingLevels: ["off", "high"], unavailable: ended),
+            ChatModel(ref: "opencode-go/kimi-k3", name: "Kimi K3", provider: "opencode-go", thinkingLevels: ["off"], unavailable: ended),
+        ]
+        return PersonalStore(
             gateway: gateway(),
-            preferences: OwnerPreferences(name: "Andy", modelRef: "deepseek-flash", thinkingLevel: "high", revision: 3),
-            models: ChatModels(defaultRef: "magpie-main", options: [
-                ChatModel(ref: "magpie-main", name: "himawari-main", provider: "magpie", thinkingLevels: ["off", "low", "medium", "high"], automatic: true),
-                ChatModel(ref: "deepseek-flash", name: "DeepSeek V4.1 Flash", provider: "magpie", thinkingLevels: ["off", "high"], price: .init(input: 0.1, output: 0.4), priceTier: .low),
-                ChatModel(ref: "glm-flash", name: "GLM 5.3 Flash", provider: "magpie", thinkingLevels: ["off", "high"], price: .init(input: 0.2, output: 0.8), priceTier: .mid),
-                ChatModel(ref: "minimax", name: "MiniMax M3", provider: "magpie", thinkingLevels: ["off"], price: .init(input: 0.4, output: 1.6), priceTier: .high),
-            ])
+            preferences: jobs == nil
+                ? OwnerPreferences(name: "Andy", modelRef: "deepseek-flash", thinkingLevel: "high", revision: 3)
+                : OwnerPreferences(name: "Andy", modelRef: nil, thinkingLevel: nil, revision: 3),
+            models: ChatModels(defaultRef: "magpie-main", options: refused ? listed + refusedModels : listed),
+            modelJobs: jobs
         )
     }
 
-    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> ManageGateway {
-        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, developer: developer, modelDown: modelDown, skippedMessages: skippedMessages, memoryBackground: memoryBackground), makeIdentifier: { UUID().uuidString })
+    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) -> ManageGateway {
+        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, sources: sources, developer: developer, health: health, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport), makeIdentifier: { UUID().uuidString })
     }
 
     static func manyMemories(_ count: Int) -> String {
@@ -611,7 +1108,7 @@ enum ManageDemo {
         switch type {
         case "memory.overview.read": memories
         case "memory.search.read": searchHits
-        case "memory.rules.read": allowances ? rules : #"{"payload":{"rules":[],"allowances":[],"allowanceDays":7}}"#
+        case "memory.rules.read": allowances ? allowancesGiven : #"{"payload":{"allowances":[],"allowanceDays":7}}"#
         case "server.status.read": serverStatus(.normal)
         case "memory.import.preview.read": importPreview
         case "quiet_hours.read": #"{"payload":{"version":"v1","editable":true,"enabled":true,"start":"23:00","end":"07:00","classes":["scheduled_reminder","run_result","mail_reminder","her_words"],"rules":[{"ruleId":"rule-quiet","summary":"晚上 11 点到早上 7 点别推"}]}}"#
@@ -619,224 +1116,21 @@ enum ManageDemo {
         }
     }
 
-    static let searchHits = #"{"payload":{"query":"过敏","results":[{"kind":"memory","memoryId":"m3","ruleId":null,"text":"对花生过敏","category":"health","tentative":false,"updatedAt":"2026-10-21T03:00:00Z"},{"kind":"rule","memoryId":"m6","ruleId":"r1","text":"给没发过邮件的人发信，先问我","category":"rule","tentative":false,"updatedAt":"2026-10-20T03:00:00Z"}],"generatedAt":"2026-11-26T03:00:00Z"}}"#
+    static let searchHits = #"{"payload":{"query":"过敏","results":[{"kind":"memory","memoryId":"m3","text":"对花生过敏","category":"health","tentative":false,"updatedAt":"2026-10-21T03:00:00Z"}],"generatedAt":"2026-11-26T03:00:00Z"}}"#
 
     private static func memory(
         _ id: String, _ group: String, _ text: String, inference: Bool, recordedAt: String, lastUsedAt: String?, quote: String?,
-        status: String = "active", updatedAt: String? = nil, earlier: (text: String, at: String)? = nil
+        status: String = "active", updatedAt: String? = nil, earlier: (text: String, at: String)? = nil,
+        origin: MemoryOrigin? = nil, importBatchId: String? = nil
     ) -> String {
+        let from = (origin ?? (inference ? .inferred : .owner)).rawValue
+        let batch = importBatchId.map { #""\#($0)""# } ?? "null"
         let used = lastUsedAt.map { #""\#($0)""# } ?? "null"
         let quoted = quote.map { #""\#($0)""# } ?? "null"
         let older = earlier.map { #"{"historyId":2,"kind":"created","text":"\#($0.text)","quote":null,"sourceThreadId":null,"sourceDeleted":false,"at":"\#($0.at)"},"# } ?? ""
         return #"""
-        {"memoryId":"\#(id)","revision":1,"text":"\#(text)","inference":\#(inference),"sourceThreadId":null,"sourceRefs":[],"category":"other","subCategory":"\#(group)","status":"\#(status)","recordedAt":"\#(recordedAt)","updatedAt":"\#(updatedAt ?? recordedAt)","lastUsedAt":\#(used),"importBatchId":null,"history":[\#(older){"historyId":1,"kind":"created","text":"\#(text)","quote":\#(quoted),"sourceThreadId":null,"sourceDeleted":false,"at":"\#(recordedAt)"}]}
+        {"memoryId":"\#(id)","revision":1,"text":"\#(text)","inference":\#(inference),"origin":"\#(from)","sourceThreadId":null,"sourceRefs":[],"category":"other","subCategory":"\#(group)","status":"\#(status)","recordedAt":"\#(recordedAt)","updatedAt":"\#(updatedAt ?? recordedAt)","lastUsedAt":\#(used),"importBatchId":\#(batch),"history":[\#(older){"historyId":1,"kind":"created","text":"\#(text)","quote":\#(quoted),"sourceThreadId":null,"sourceDeleted":false,"at":"\#(recordedAt)"}]}
         """#
-    }
-
-    static let developerHome = #"""
-    {"payload":{"screen":"home","target":null,"title":"开发者","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"card","rows":[{"title":"App","titleTone":"ink","detail":null,"detailTone":"sub","value":"滚动掉帧 7.5 ms/s · 卡死 2 次","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"app","target":null}},{"title":"服务器","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常 · 2026.1209.6","valueTone":"sub","swatch":null,"spark":null,"open":{"screen":"server","target":null}},{"title":"模型服务","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常","valueTone":"sub","swatch":null,"spark":null,"open":{"screen":"model","target":null}},{"title":"记忆整理","titleTone":"ink","detail":null,"detailTone":"sub","value":"跳过 1 条消息","valueTone":"red","swatch":null,"spark":null,"open":{"screen":"memory","target":null},"reveal":null}]},{"kind":"section","title":"要处理 4"},{"kind":"card","rows":[{"title":"失败","titleTone":"ink","detail":null,"detailTone":"sub","value":"2 / 46 轮","valueTone":"red","swatch":null,"spark":{"values":[0,1,0,0,0,1,0,0],"ticks":[0.3,0.62,0.9]},"open":{"screen":"failed","target":null}},{"title":"对话 10 秒内出字","titleTone":"ink","detail":null,"detailTone":"sub","value":"20%","valueTone":"red","swatch":null,"spark":{"values":[0.25,null,0.1,0.3,0.2,0.15,0.2,0.25],"ticks":[0.3,0.62,0.9]},"open":{"screen":"ttft","target":null}},{"title":"评测退步","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 套","valueTone":"red","swatch":null,"spark":null,"open":{"screen":"evals","target":null}},{"title":"缓存命中率","titleTone":"ink","detail":"可以避免的重算 $0.67","detailTone":"red","value":"77%","valueTone":"red","swatch":null,"spark":{"values":[0.7,0.8,0.75,0.82,0.79,0.74,0.77,0.78],"ticks":[0.3,0.62,0.9]},"open":{"screen":"cache","target":null}}]},{"kind":"section","title":"正常"},{"kind":"card","rows":[{"title":"工具出错","titleTone":"ink","detail":null,"detailTone":"sub","value":"3 / 212 次","valueTone":"ink","swatch":null,"spark":null,"open":{"screen":"tools","target":null}},{"title":"你叫停或拒绝","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 / 30 轮","valueTone":"ink","swatch":null,"spark":null,"open":{"screen":"quality","target":null}},{"title":"本月花费","titleTone":"ink","detail":null,"detailTone":"sub","value":"$41.20 / $155","valueTone":"ink","swatch":null,"spark":{"values":[4100000.0,5200000.0,3800000.0,6000000.0,4400000.0,5100000.0,6300000.0,6300000.0],"ticks":[0.3,0.62,0.9]},"open":{"screen":"money","target":null}}]},{"kind":"section","title":"功能"},{"kind":"card","rows":[{"title":"长期记忆","titleTone":"ink","detail":"评测漏掉","detailTone":"sub","value":"2 / 3","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"feature","target":"memory"},"reveal":null},{"title":"接应用办事","titleTone":"ink","detail":"工具失败率","detailTone":"sub","value":"—","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"feature","target":"apps"},"reveal":null},{"title":"主动","titleTone":"ink","detail":"提案被拒或没理","detailTone":"sub","value":"100%","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"feature","target":"proactive"},"reveal":null},{"title":"拆任务","titleTone":"ink","detail":"子任务失败","detailTone":"sub","value":"1 次","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"feature","target":"tasks"},"reveal":null}]},{"kind":"section","title":"轮次"},{"kind":"card","rows":[{"title":"所有轮次","titleTone":"ink","detail":null,"detailTone":"sub","value":"46","valueTone":"sub","swatch":null,"spark":null,"open":{"screen":"runs","target":"all"}}]}]}}
-    """#
-
-    static func developerScreen(_ screen: String, target: String?, skippedMessages: Bool = true) -> String {
-        switch screen {
-        case "memory": developerMemory(skipped: skippedMessages)
-        case "failed": developerFailed
-        case "cause": developerCause
-        case "runs": developerRuns(target ?? "all")
-        case "ttft": developerFirstText
-        case "app": developerApp
-        case "appbuild": developerAppBuild
-        case "hangs": developerHangs
-        case "hang": developerHang
-        case "run": developerRun
-        case "cache": target == "clean" ? developerCacheClean : developerCache
-        case "miss": developerMiss
-        case "misscall": developerMissCall
-        case "context": developerContext
-        case "tools": developerTools
-        case "quality": developerQuality
-        case "money": developerMoney
-        case "server": developerServer
-        case "model": developerModel
-        case "evals": developerEvals
-        case "suite": developerSuite
-        case "version": developerVersion
-        case "feature":
-            switch target {
-            case "apps": developerFeatureApps
-            case "proactive": developerFeatureProactive
-            case "tasks": developerFeatureTasks
-            default: developerFeatureMemory
-            }
-        case "step": target?.hasSuffix("|4") == true ? developerToolStep : developerModelStep
-        case "text": developerText(target ?? "")
-        default: developerHome
-        }
-    }
-
-    static func developerMemory(skipped: Bool) -> String {
-        let row = { (title: String, value: String?, detail: String?, red: Bool, reveal: String?) in
-            let detailText = detail.map { #""\#($0)""# } ?? "null"
-            let valueText = value.map { #""\#($0)""# } ?? "null"
-            return #"{"title":"\#(title)","titleTone":"\#(value == nil && reveal == nil ? "sub" : "ink")","detail":\#(detailText),"detailTone":"sub","value":\#(valueText),"valueTone":"\#(red ? "red" : "sub")","compare":null,"swatch":null,"spark":null,"open":null,"reveal":\#(reveal ?? "null")}"#
-        }
-        let runs = skipped
-            ? [
-                row("12-12 03:10", "整理完成 · 214 条", nil, false, nil),
-                row("12-11 22:41", "补整理 12-09 至 12-10", nil, false, nil),
-                row("12-10 19:02", "跳过 1 条消息", nil, true, nil),
-            ]
-            : [
-                row("12-12 03:10", "整理完成 · 214 条", nil, false, nil),
-                row("12-11 22:41", "补整理 12-09 至 12-10", nil, false, nil),
-                row("12-10 19:02", "被拒，没花钱，稍后再试", nil, false, nil),
-            ]
-        let skippedRows = skipped
-            ? [row("12-10 03:12 你发的一条消息", nil, "拆到只剩这一条，花钱试了 3 次都没整理出来，所以没进长期记忆 · msg_7e9f…a1", false, #"{"threadId":"thread-main","messageId":"msg_7e9f0c21a1"}"#)]
-            : [row("没有跳过的消息", nil, nil, false, nil)]
-        return #"{"payload":{"screen":"memory","target":null,"title":"记忆整理","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"section","title":"最近几次"},{"kind":"card","rows":[\#(runs.joined(separator: ","))]},{"kind":"section","title":"跳过的消息"},{"kind":"card","rows":[\#(skippedRows.joined(separator: ","))]},{"kind":"text","label":null,"body":"点一条回到对话里的那句话。模型断线时整理会等着，不会跳过；只有同一条消息花钱试满 3 次还失败才会出现在这里。","style":"body"}]}}"#
-    }
-
-    private static func demoRow(_ title: String, detail: String?, value: String?, red: Bool, open: String?) -> String {
-        let detailText = detail.map { #""\#($0)""# } ?? "null"
-        let valueText = value.map { #""\#($0)""# } ?? "null"
-        return #"{"title":"\#(title)","titleTone":"ink","detail":\#(detailText),"detailTone":"sub","value":\#(valueText),"valueTone":"\#(red ? "red" : "sub")","swatch":null,"spark":null,"open":\#(open ?? "null")}"#
-    }
-
-    static let developerApp = #"""
-    {"payload":{"screen":"app","target":null,"title":"App","range":{"from":1796094000000,"to":1796698800000},"blocks":[{"kind":"headline","items":[{"value":"7.5 ms/s","valueTone":"red","label":"滚动掉帧 · 2026.1209.1","sub":"目标 < 5 ms/s","subTone":"sub"}]},{"kind":"timeline","title":null,"header":null,"from":1796094000000,"to":1796698800000,"points":[{"t":1796536800000,"v":4.6},{"t":1796623200000,"v":7.4}],"dots":true,"minimum":0,"maximum":10,"target":5,"redBelow":null,"redAbove":5,"format":"count","deploys":[]},{"kind":"section","title":"按版本"},{"kind":"card","rows":[{"title":"2026.1209.1 (490)","titleTone":"ink","detail":"比上一版多 3.4 · 滚动 10 分钟 · 卡死 1 次","detailTone":"red","value":"7.5 ms/s","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"appbuild","target":"490"}},{"title":"2026.1208.2 (482)","titleTone":"ink","detail":"滚动 18 分钟 · 卡死 1 次","detailTone":"sub","value":"4.1 ms/s","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"appbuild","target":"482"}},{"title":"2026.1207.1 (471)","titleTone":"ink","detail":"滚动 10 分钟 · 卡死 0 次","detailTone":"sub","value":"21.5 ms/s","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"appbuild","target":"471"}}]},{"kind":"section","title":"其他"},{"kind":"card","rows":[{"title":"闪退","titleTone":"ink","detail":null,"detailTone":"sub","value":"0 次","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null},{"title":"卡死","titleTone":"ink","detail":null,"detailTone":"sub","value":"2 次","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"hangs","target":null}},{"title":"连不上服务器","titleTone":"ink","detail":null,"detailTone":"sub","value":"2 次","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null},{"title":"打开到能用","titleTone":"ink","detail":null,"detailTone":"sub","value":"1.2 秒","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null}]}]}}
-    """#
-
-    static let developerAppBuild = #"""
-    {"payload":{"screen":"appbuild","target":"490","title":"这一版 App","range":{"from":1796094000000,"to":1796698800000},"blocks":[{"kind":"pairs","pairs":[{"key":"版本","value":"2026.1209.1 (490)","valueTone":"ink"},{"key":"滚动","value":"10 分钟","valueTone":"ink"},{"key":"掉帧（App 量）","value":"7.5 ms/s","valueTone":"red"},{"key":"掉帧（苹果统计）","value":"7.4 ms/s","valueTone":"red"}]},{"kind":"section","title":"按页面"},{"kind":"card","rows":[{"title":"聊天","titleTone":"ink","detail":"滚动 9 分钟","detailTone":"sub","value":"7.9 ms/s","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null},{"title":"记忆","titleTone":"ink","detail":"滚动 2 分钟","detailTone":"sub","value":"5.6 ms/s","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}]},{"kind":"section","title":"卡死"},{"kind":"card","rows":[{"title":"BubbleLayout.place(_:)","titleTone":"ink","detail":"12-07 19:00 · BubbleLayout.swift:88","detailTone":"sub","value":"1.8 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"hang","target":"h1"}}]}]}}
-    """#
-
-    static let developerHangs = #"""
-    {"payload":{"screen":"hangs","target":null,"title":"卡死","range":{"from":1796094000000,"to":1796698800000},"blocks":[{"kind":"section","title":"2 次"},{"kind":"card","rows":[{"title":"BubbleLayout.place(_:)","titleTone":"ink","detail":"12-07 19:00 · BubbleLayout.swift:88","detailTone":"sub","value":"1.8 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"hang","target":"h1"}},{"title":"没带调用栈","titleTone":"sub","detail":"12-06 19:00","detailTone":"sub","value":"1.2 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"hang","target":"h2"}}]}]}}
-    """#
-
-    static let developerHang = #"""
-    {"payload":{"screen":"hang","target":"h1","title":"这一次卡死","range":{"from":1796094000000,"to":1796698800000},"blocks":[{"kind":"pairs","pairs":[{"key":"时间","value":"12-07 19:00:00","valueTone":"ink"},{"key":"版本","value":"2026.1209.1 (490)","valueTone":"ink"},{"key":"卡了","value":"1.8 秒","valueTone":"red"}]},{"kind":"section","title":"卡住时主线程在做什么"},{"kind":"frames","frames":[{"name":"libsystem_kernel.dylib","location":null,"own":false},{"name":"BubbleLayout.place(_:)","location":"BubbleLayout.swift:88","own":true},{"name":"UIKitCore","location":null,"own":false}]}]}}
-    """#
-
-    static let developerFirstText = #"""
-    {"payload":{"screen":"ttft","target":null,"title":"首字时间","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"headline","items":[{"value":"20%","valueTone":"red","label":"对话里 10 秒内出第一个字","sub":"目标 ≥ 90% · 20 轮 · P50 19.8 秒 · P90 44.0 秒","subTone":"sub"}]},{"kind":"scatter","from":1764658800000,"to":1765263600000,"thresholdMs":10000,"deploys":[1764766800000,1764925200000,1765130400000],"legend":[{"swatch":"tool","label":"先调工具"},{"swatch":"model","label":"模型出第一个字前"},{"swatch":"prep","label":"准备上下文"}],"points":[{"t":1764676800000,"ms":3100,"scale":0.0435,"lead":"model","parts":[{"swatch":"prep","share":0.2903},{"swatch":"tool","share":0.0},{"swatch":"model","share":0.7097}],"row":{"title":"模型出第一个字前 2.2 秒","titleTone":"ink","detail":"12-02 21:00 · 对话","detailTone":"sub","value":"3.1 秒","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1764698400000,"ms":14200,"scale":0.1994,"lead":"tool","parts":[{"swatch":"prep","share":0.0775},{"swatch":"tool","share":0.6901},{"swatch":"model","share":0.2324}],"row":{"title":"先调工具 9.8 秒 · web.fetch ×2","titleTone":"ink","detail":"12-03 03:00 · 对话","detailTone":"sub","value":"14.2 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1764730800000,"ms":18500,"scale":0.2598,"lead":"tool","parts":[{"swatch":"prep","share":0.0703},{"swatch":"tool","share":0.6703},{"swatch":"model","share":0.2595}],"row":{"title":"先调工具 12.4 秒 · 记忆搜索","titleTone":"ink","detail":"12-03 12:00 · 对话","detailTone":"sub","value":"18.5 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1764756000000,"ms":6200,"scale":0.0871,"lead":"model","parts":[{"swatch":"prep","share":0.1935},{"swatch":"tool","share":0.2903},{"swatch":"model","share":0.5161}],"row":{"title":"模型出第一个字前 3.2 秒","titleTone":"ink","detail":"12-03 19:00 · 对话","detailTone":"sub","value":"6.2 秒","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1764777600000,"ms":22000,"scale":0.309,"lead":"model","parts":[{"swatch":"prep","share":0.0682},{"swatch":"tool","share":0.1909},{"swatch":"model","share":0.7409}],"row":{"title":"模型出第一个字前 16.3 秒","titleTone":"ink","detail":"12-04 01:00 · 对话","detailTone":"sub","value":"22.0 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1764802800000,"ms":31000,"scale":0.4354,"lead":"tool","parts":[{"swatch":"prep","share":0.0452},{"swatch":"tool","share":0.8},{"swatch":"model","share":0.1548}],"row":{"title":"先调工具 24.8 秒 · web.fetch ×3","titleTone":"ink","detail":"12-04 08:00 · 对话","detailTone":"sub","value":"31.0 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1764835200000,"ms":41500,"scale":0.5829,"lead":"tool","parts":[{"swatch":"prep","share":0.0386},{"swatch":"tool","share":0.8675},{"swatch":"model","share":0.094}],"row":{"title":"先调工具 36.0 秒 · 搜 Gmail ×4","titleTone":"ink","detail":"12-04 17:00 · 对话","detailTone":"sub","value":"41.5 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1764856800000,"ms":12500,"scale":0.1756,"lead":"tool","parts":[{"swatch":"prep","share":0.08},{"swatch":"tool","share":0.648},{"swatch":"model","share":0.272}],"row":{"title":"先调工具 8.1 秒 · 记忆搜索","titleTone":"ink","detail":"12-04 23:00 · 对话","detailTone":"sub","value":"12.5 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1764885600000,"ms":8400,"scale":0.118,"lead":"model","parts":[{"swatch":"prep","share":0.1548},{"swatch":"tool","share":0.2976},{"swatch":"model","share":0.5476}],"row":{"title":"模型出第一个字前 4.6 秒","titleTone":"ink","detail":"12-05 07:00 · 对话","detailTone":"sub","value":"8.4 秒","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1764910800000,"ms":26000,"scale":0.3652,"lead":"tool","parts":[{"swatch":"prep","share":0.0654},{"swatch":"tool","share":0.7385},{"swatch":"model","share":0.1962}],"row":{"title":"先调工具 19.2 秒 · web.fetch ×2","titleTone":"ink","detail":"12-05 14:00 · 对话","detailTone":"sub","value":"26.0 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1764939600000,"ms":58400,"scale":0.8202,"lead":"tool","parts":[{"swatch":"prep","share":0.0257},{"swatch":"tool","share":0.8904},{"swatch":"model","share":0.0839}],"row":{"title":"先调工具 52.0 秒 · web.fetch ×6","titleTone":"ink","detail":"12-05 22:00 · 对话","detailTone":"sub","value":"58.4 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1764968400000,"ms":16000,"scale":0.2247,"lead":"model","parts":[{"swatch":"prep","share":0.075},{"swatch":"tool","share":0.1938},{"swatch":"model","share":0.7312}],"row":{"title":"模型出第一个字前 11.7 秒","titleTone":"ink","detail":"12-06 06:00 · 对话","detailTone":"sub","value":"16.0 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1765000800000,"ms":35000,"scale":0.4916,"lead":"tool","parts":[{"swatch":"prep","share":0.0514},{"swatch":"tool","share":0.7886},{"swatch":"model","share":0.16}],"row":{"title":"先调工具 27.6 秒 · 搜 Gmail ×3","titleTone":"ink","detail":"12-06 15:00 · 对话","detailTone":"sub","value":"35.0 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1765029600000,"ms":4800,"scale":0.0674,"lead":"model","parts":[{"swatch":"prep","share":0.1667},{"swatch":"tool","share":0.0},{"swatch":"model","share":0.8333}],"row":{"title":"模型出第一个字前 4.0 秒","titleTone":"ink","detail":"12-06 23:00 · 对话","detailTone":"sub","value":"4.8 秒","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1765058400000,"ms":19800,"scale":0.2781,"lead":"tool","parts":[{"swatch":"prep","share":0.0707},{"swatch":"tool","share":0.6717},{"swatch":"model","share":0.2576}],"row":{"title":"先调工具 13.3 秒 · 记忆搜索 ×2","titleTone":"ink","detail":"12-07 07:00 · 对话","detailTone":"sub","value":"19.8 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1765090800000,"ms":71200,"scale":1.0,"lead":"tool","parts":[{"swatch":"prep","share":0.0267},{"swatch":"tool","share":0.8904},{"swatch":"model","share":0.0829}],"row":{"title":"先调工具 63.4 秒 · web.fetch ×6","titleTone":"ink","detail":"12-07 16:00 · 对话","detailTone":"sub","value":"71.2 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1765119600000,"ms":28000,"scale":0.3933,"lead":"model","parts":[{"swatch":"prep","share":0.0571},{"swatch":"tool","share":0.2214},{"swatch":"model","share":0.7214}],"row":{"title":"模型出第一个字前 20.2 秒","titleTone":"ink","detail":"12-08 00:00 · 对话","detailTone":"sub","value":"28.0 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1765152000000,"ms":13300,"scale":0.1868,"lead":"tool","parts":[{"swatch":"prep","share":0.0827},{"swatch":"tool","share":0.6541},{"swatch":"model","share":0.2632}],"row":{"title":"先调工具 8.7 秒 · 读日历 ×2","titleTone":"ink","detail":"12-08 09:00 · 对话","detailTone":"sub","value":"13.3 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1765184400000,"ms":44000,"scale":0.618,"lead":"tool","parts":[{"swatch":"prep","share":0.0477},{"swatch":"tool","share":0.8068},{"swatch":"model","share":0.1455}],"row":{"title":"先调工具 35.5 秒 · web.fetch ×4","titleTone":"ink","detail":"12-08 18:00 · 对话","detailTone":"sub","value":"44.0 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}},{"t":1765216800000,"ms":24600,"scale":0.3455,"lead":"tool","parts":[{"swatch":"prep","share":0.061},{"swatch":"tool","share":0.7236},{"swatch":"model","share":0.2154}],"row":{"title":"先调工具 17.8 秒 · 搜 Gmail ×2","titleTone":"ink","detail":"12-09 03:00 · 对话","detailTone":"sub","value":"24.6 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}}]},{"kind":"section","title":"慢在哪"},{"kind":"stack","head":null,"bars":[{"label":"全部轮次","total":"24.9s","spoken":"全部轮次平均 24.9 秒出第一个字：准备上下文 1.4 秒，先调工具 17.3 秒，模型出第一个字前 6.2 秒","scale":0.3846,"segments":[{"swatch":"prep","share":0.056},{"swatch":"tool","share":0.6949},{"swatch":"model","share":0.2491}]},{"label":"最慢 10%","total":"64.8s","spoken":"最慢 10% 的轮次平均 64.8 秒出第一个字：准备上下文 1.7 秒，先调工具 57.7 秒，模型出第一个字前 5.4 秒","scale":1.0,"segments":[{"swatch":"prep","share":0.0262},{"swatch":"tool","share":0.8904},{"swatch":"model","share":0.0833}]}],"legend":[],"caption":null},{"kind":"card","rows":[{"title":"准备上下文","titleTone":"ink","detail":"读记忆、拼提示词","detailTone":"sub","value":"1.4s","valueTone":"ink","compare":"→ 1.7s","swatch":"prep","spark":null,"open":null},{"title":"先调工具","titleTone":"ink","detail":"回答前先查东西，用户在这段只看到“在想”","detailTone":"sub","value":"17.3s","valueTone":"ink","compare":"→ 57.7s","swatch":"tool","spark":null,"open":null},{"title":"模型出第一个字前","titleTone":"ink","detail":"模型排队和思考","detailTone":"sub","value":"6.2s","valueTone":"ink","compare":"→ 5.4s","swatch":"model","spark":null,"open":null}]},{"kind":"section","title":"最慢的几轮"},{"kind":"card","rows":[{"title":"整理一下这周的新闻","titleTone":"ink","detail":"12-07 16:00","detailTone":"sub","value":"1.2 分钟","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null},{"title":"下周去大阪的新干线订好了吗","titleTone":"ink","detail":"12-05 22:00","detailTone":"sub","value":"58.4 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null},{"title":"这个 GitHub 问题怎么修","titleTone":"ink","detail":"12-08 18:00","detailTone":"sub","value":"44.0 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null},{"title":"找一下房东上周的邮件","titleTone":"ink","detail":"12-04 17:00","detailTone":"sub","value":"41.5 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null},{"title":"信用卡账单到了吗","titleTone":"ink","detail":"12-06 15:00","detailTone":"sub","value":"35.0 秒","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null}]}]}}
-    """#
-
-    static let developerFailed = #"""
-    {"payload":{"screen":"failed","target":null,"title":"失败","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"headline","items":[{"value":"2 轮","valueTone":"red","label":"失败 · 共 46 轮","sub":null,"subTone":"sub"}]},{"kind":"bars","bars":[{"label":"12-03","value":0},{"label":"12-04","value":1},{"label":"12-05","value":0},{"label":"12-06","value":0},{"label":"12-07","value":0},{"label":"12-08","value":1},{"label":"12-09","value":0},{"label":"12-10","value":0}],"maximum":3,"redFrom":1,"format":"count"},{"kind":"section","title":"按原因"},{"kind":"card","rows":[{"title":"模型服务限流（429）","titleTone":"ink","detail":"模型调用","detailTone":"sub","value":"1 轮","valueTone":"red","swatch":null,"spark":null,"open":{"screen":"cause","target":"PI_MODEL_RATE_LIMITED"}},{"title":"跑太久，超过时限","titleTone":"ink","detail":"服务器","detailTone":"sub","value":"1 轮","valueTone":"red","swatch":null,"spark":null,"open":{"screen":"cause","target":"RUN_EXECUTION_DEADLINE_EXCEEDED"}}]},{"kind":"section","title":"这几轮"},{"kind":"card","rows":[{"title":"12-08 07:30","titleTone":"ink","detail":null,"detailTone":"sub","value":"2026.1208.8","valueTone":"sub","swatch":null,"spark":null,"open":null},{"title":"12-04 22:14","titleTone":"ink","detail":null,"detailTone":"sub","value":"2026.1204.2","valueTone":"sub","swatch":null,"spark":null,"open":null}]}]}}
-    """#
-
-    static let developerCause = #"""
-    {"payload":{"screen":"cause","target":"PI_MODEL_RATE_LIMITED","title":"失败原因","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"pairs","pairs":[{"key":"错误","value":"模型服务限流（429）","valueTone":"ink"},{"key":"出在","value":"模型调用","valueTone":"ink"},{"key":"次数","value":"1","valueTone":"ink"},{"key":"涉及版本","value":"2026.1208.8","valueTone":"ink"}]},{"kind":"section","title":"这几轮 · 点进去看是哪一步"},{"kind":"card","rows":[{"title":"收件箱","titleTone":"ink","detail":"12-08 07:30 · 2.4 分钟 · 工具 6 次 · 2026.1208.8","detailTone":"sub","value":"失败","valueTone":"red","swatch":null,"spark":null,"open":null}]}]}}
-    """#
-
-    static func developerRuns(_ target: String) -> String {
-        let rows: [(String, String, String?, Bool, [String])] = [
-            ("明天东京天气怎么样？", "12-10 08:12 · 对话 · 首字 3.1 秒", nil, false, []),
-            ("收件箱", "12-08 07:30 · 收件箱 · 工具 6 次", "失败", true, ["failed"]),
-            ("帮我把周报发给老板", "12-07 21:40 · 对话 · 首字 14.2 秒 · 工具 2 次", "你叫停", false, ["slow", "halted"]),
-            ("下周去大阪的新干线订好了吗", "12-04 22:14 · 对话 · 首字 8.4 秒 · 工具 4 次", "失败、工具出错", true, ["failed", "tool"]),
-        ]
-        let only = ["denied": "你拒绝了批准的轮次", "undone": "做完又撤回的轮次", "proposed": "发了提案的轮次", "subtasks": "拆了子任务的轮次", "subtaskfailed": "子任务失败或卡住的轮次", "subtaskstopped": "子任务被你停掉的轮次"]
-        if let title = only[target] {
-            let first = demoRow(rows[2].0, detail: rows[2].1, value: rows[2].2, red: rows[2].3, open: #"{"screen":"run","target":"run:weather"}"#)
-            return #"{"payload":{"screen":"runs","target":"\#(target)","title":"所有轮次","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"section","title":"\#(title) · 1"},{"kind":"card","rows":[\#(first)]}]}}"#
-        }
-        let filters = [("all", "全部"), ("failed", "失败"), ("slow", "慢"), ("halted", "叫停"), ("tool", "工具出错")]
-        let counts = ["all": 4, "failed": 2, "slow": 1, "halted": 1, "tool": 1]
-        let options = filters.map { key, label in
-            #"{"label":"\#(label) \#(counts[key] ?? 0)","selected":\#(key == target),"open":{"screen":"runs","target":"\#(key)"}}"#
-        }
-        let shown = rows.filter { target == "all" || $0.4.contains(target) }
-        let cards = shown.isEmpty
-            ? [demoRow("这段时间没有", detail: nil, value: nil, red: false, open: nil)]
-            : shown.map { demoRow($0.0, detail: $0.1, value: $0.2, red: $0.3, open: #"{"screen":"run","target":"run:weather"}"#) }
-        return #"{"payload":{"screen":"runs","target":"\#(target)","title":"所有轮次","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"picker","options":[\#(options.joined(separator: ","))]},{"kind":"card","rows":[\#(cards.joined(separator: ","))]}]}}"#
-    }
-
-    static let developerServer = #"""
-    {"payload":{"screen":"server","target":null,"title":"服务器","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"card","rows":[{"title":"在跑","titleTone":"ink","detail":null,"detailTone":"sub","value":"2026.1214.1","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"已合并没上线","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 次","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"能不能用"},{"kind":"card","rows":[{"title":"可用时间","titleTone":"ink","detail":null,"detailTone":"sub","value":"16.39%","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"意外重启","titleTone":"ink","detail":null,"detailTone":"sub","value":"0","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"上线记录"},{"kind":"card","rows":[{"title":"2026.1214.1","titleTone":"ink","detail":"12-14 09:30 · #11 新的改动","detailTone":"sub","value":"评测 1 套退步、失败 2 轮","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"version","target":"2026-12-14T00:30:00.000Z|2026-12-14-cbbbbbbbbbbbb"},"reveal":null},{"title":"12-13 21:00 上线失败","titleTone":"ink","detail":"出包被拒 · 生产没动","detailTone":"sub","value":"失败","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"2026.1213.1","titleTone":"ink","detail":"12-13 09:30 · #10 旧的改动","detailTone":"sub","value":null,"valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"version","target":"2026-12-13T00:30:00.000Z|2026-12-13-caaaaaaaaaaaa"},"reveal":null}]},{"kind":"section","title":"机器资源"},{"kind":"timeline","title":"CPU","header":"现在 12% · 最高 68%","from":1796612400000,"to":1797217200000,"points":[{"t":1796616600000,"v":99},{"t":1796625000000,"v":89},{"t":1796633400000,"v":119},{"t":1796641800000,"v":84},{"t":1796650200000,"v":112},{"t":1796658600000,"v":102},{"t":1796667000000,"v":83},{"t":1796675400000,"v":110},{"t":1796683800000,"v":82},{"t":1796692200000,"v":106},{"t":1796700600000,"v":84},{"t":1796709000000,"v":85},{"t":1796717400000,"v":105},{"t":1796725800000,"v":130},{"t":1796734200000,"v":87},{"t":1796742600000,"v":93},{"t":1796751000000,"v":118},{"t":1796759400000,"v":137},{"t":1796767800000,"v":115},{"t":1796776200000,"v":104},{"t":1796784600000,"v":139},{"t":1796793000000,"v":83},{"t":1796801400000,"v":132},{"t":1796809800000,"v":97},{"t":1796818200000,"v":89},{"t":1796826600000,"v":87},{"t":1796835000000,"v":99},{"t":1796843400000,"v":129},{"t":1796851800000,"v":91},{"t":1796860200000,"v":115},{"t":1796868600000,"v":678},{"t":1796877000000,"v":102},{"t":1796885400000,"v":113},{"t":1796893800000,"v":84},{"t":1796902200000,"v":84},{"t":1796910600000,"v":92},{"t":1796919000000,"v":121},{"t":1796927400000,"v":106},{"t":1796935800000,"v":99},{"t":1796944200000,"v":115},{"t":1796952600000,"v":107},{"t":1796961000000,"v":98},{"t":1796969400000,"v":128},{"t":1796977800000,"v":122},{"t":1796986200000,"v":95},{"t":1796994600000,"v":114},{"t":1797003000000,"v":112},{"t":1797011400000,"v":133},{"t":1797019800000,"v":124},{"t":1797028200000,"v":97},{"t":1797036600000,"v":139},{"t":1797045000000,"v":87},{"t":1797053400000,"v":105},{"t":1797061800000,"v":125},{"t":1797070200000,"v":89},{"t":1797078600000,"v":669},{"t":1797087000000,"v":82},{"t":1797095400000,"v":120},{"t":1797103800000,"v":126},{"t":1797112200000,"v":114},{"t":1797120600000,"v":133},{"t":1797129000000,"v":99},{"t":1797137400000,"v":122},{"t":1797145800000,"v":116},{"t":1797154200000,"v":115},{"t":1797162600000,"v":107},{"t":1797171000000,"v":130},{"t":1797179400000,"v":137},{"t":1797187800000,"v":108},{"t":1797196200000,"v":120},{"t":1797204600000,"v":84},{"t":1797213000000,"v":122}],"dots":false,"minimum":0,"maximum":1000,"target":800,"redBelow":null,"redAbove":800,"format":"permille","deploys":[1796868600000,1797078600000]},{"kind":"timeline","title":"内存（服务进程）","header":"现在 2.3 GB · 最高 2.3 GB","from":1796612400000,"to":1797217200000,"points":[{"t":1796616600000,"v":1682195524},{"t":1796625000000,"v":1717986918},{"t":1796633400000,"v":1753778313},{"t":1796641800000,"v":1789569707},{"t":1796650200000,"v":1825361101},{"t":1796658600000,"v":1861152495},{"t":1796667000000,"v":1896943889},{"t":1796675400000,"v":1932735283},{"t":1796683800000,"v":1968526677},{"t":1796692200000,"v":2004318071},{"t":1796700600000,"v":2040109466},{"t":1796709000000,"v":2075900860},{"t":1796717400000,"v":2111692254},{"t":1796725800000,"v":2147483648},{"t":1796734200000,"v":2183275042},{"t":1796742600000,"v":2219066436},{"t":1796751000000,"v":2254857830},{"t":1796759400000,"v":2290649225},{"t":1796767800000,"v":2326440619},{"t":1796776200000,"v":2362232013},{"t":1796784600000,"v":2398023407},{"t":1796793000000,"v":2433814801},{"t":1796801400000,"v":2469606195},{"t":1796809800000,"v":2469606195},{"t":1796818200000,"v":2469606195},{"t":1796826600000,"v":2469606195},{"t":1796835000000,"v":2469606195},{"t":1796843400000,"v":2469606195},{"t":1796851800000,"v":2469606195},{"t":1796860200000,"v":2469606195},{"t":1796868600000,"v":966367642},{"t":1796877000000,"v":1002159036},{"t":1796885400000,"v":1037950430},{"t":1796893800000,"v":1073741824},{"t":1796902200000,"v":1109533218},{"t":1796910600000,"v":1145324612},{"t":1796919000000,"v":1181116006},{"t":1796927400000,"v":1216907401},{"t":1796935800000,"v":1252698795},{"t":1796944200000,"v":1288490189},{"t":1796952600000,"v":1324281583},{"t":1796961000000,"v":1360072977},{"t":1796969400000,"v":1395864371},{"t":1796977800000,"v":1431655765},{"t":1796986200000,"v":1467447159},{"t":1796994600000,"v":1503238554},{"t":1797003000000,"v":1539029948},{"t":1797011400000,"v":1574821342},{"t":1797019800000,"v":1610612736},{"t":1797028200000,"v":1646404130},{"t":1797036600000,"v":1682195524},{"t":1797045000000,"v":1717986918},{"t":1797053400000,"v":1753778313},{"t":1797061800000,"v":1789569707},{"t":1797070200000,"v":1825361101},{"t":1797078600000,"v":1861152495},{"t":1797087000000,"v":1896943889},{"t":1797095400000,"v":1932735283},{"t":1797103800000,"v":1968526677},{"t":1797112200000,"v":2004318071},{"t":1797120600000,"v":2040109466},{"t":1797129000000,"v":2075900860},{"t":1797137400000,"v":2111692254},{"t":1797145800000,"v":2147483648},{"t":1797154200000,"v":2183275042},{"t":1797162600000,"v":2219066436},{"t":1797171000000,"v":2254857830},{"t":1797179400000,"v":2290649225},{"t":1797187800000,"v":2326440619},{"t":1797196200000,"v":2362232013},{"t":1797204600000,"v":2398023407},{"t":1797213000000,"v":2433814801}],"dots":false,"minimum":869730877.8000001,"maximum":2840047124.25,"target":null,"redBelow":null,"redAbove":null,"format":"bytes","deploys":[1796868600000,1797078600000]},{"kind":"timeline","title":"磁盘剩余","header":"现在 114 GB · 最高 118 GB","from":1796612400000,"to":1797217200000,"points":[{"t":1796616600000,"v":126701535232},{"t":1796625000000,"v":126647848141},{"t":1796633400000,"v":126594161050},{"t":1796641800000,"v":126540473958},{"t":1796650200000,"v":126486786867},{"t":1796658600000,"v":126433099776},{"t":1796667000000,"v":126379412685},{"t":1796675400000,"v":126325725594},{"t":1796683800000,"v":126272038502},{"t":1796692200000,"v":126218351411},{"t":1796700600000,"v":126164664320},{"t":1796709000000,"v":126110977229},{"t":1796717400000,"v":126057290138},{"t":1796725800000,"v":126003603046},{"t":1796734200000,"v":125949915955},{"t":1796742600000,"v":125896228864},{"t":1796751000000,"v":125842541773},{"t":1796759400000,"v":125788854682},{"t":1796767800000,"v":125735167590},{"t":1796776200000,"v":125681480499},{"t":1796784600000,"v":125627793408},{"t":1796793000000,"v":125574106317},{"t":1796801400000,"v":125520419226},{"t":1796809800000,"v":125466732134},{"t":1796818200000,"v":125413045043},{"t":1796826600000,"v":125359357952},{"t":1796835000000,"v":125305670861},{"t":1796843400000,"v":125251983770},{"t":1796851800000,"v":125198296678},{"t":1796860200000,"v":125144609587},{"t":1796868600000,"v":125090922496},{"t":1796877000000,"v":125037235405},{"t":1796885400000,"v":124983548314},{"t":1796893800000,"v":124929861222},{"t":1796902200000,"v":124876174131},{"t":1796910600000,"v":124822487040},{"t":1796919000000,"v":124768799949},{"t":1796927400000,"v":124715112858},{"t":1796935800000,"v":124661425766},{"t":1796944200000,"v":124607738675},{"t":1796952600000,"v":124554051584},{"t":1796961000000,"v":124500364493},{"t":1796969400000,"v":124446677402},{"t":1796977800000,"v":124392990310},{"t":1796986200000,"v":124339303219},{"t":1796994600000,"v":124285616128},{"t":1797003000000,"v":124231929037},{"t":1797011400000,"v":124178241946},{"t":1797019800000,"v":124124554854},{"t":1797028200000,"v":124070867763},{"t":1797036600000,"v":124017180672},{"t":1797045000000,"v":123963493581},{"t":1797053400000,"v":123909806490},{"t":1797061800000,"v":123856119398},{"t":1797070200000,"v":123802432307},{"t":1797078600000,"v":123748745216},{"t":1797087000000,"v":123695058125},{"t":1797095400000,"v":123641371034},{"t":1797103800000,"v":123587683942},{"t":1797112200000,"v":123533996851},{"t":1797120600000,"v":123480309760},{"t":1797129000000,"v":123426622669},{"t":1797137400000,"v":123372935578},{"t":1797145800000,"v":123319248486},{"t":1797154200000,"v":123265561395},{"t":1797162600000,"v":123211874304},{"t":1797171000000,"v":123158187213},{"t":1797179400000,"v":123104500122},{"t":1797187800000,"v":123050813030},{"t":1797196200000,"v":122997125939},{"t":1797204600000,"v":122943438848},{"t":1797213000000,"v":122889751757}],"dots":false,"minimum":110600776581.3,"maximum":145706765516.8,"target":null,"redBelow":null,"redAbove":null,"format":"bytes","deploys":[1796868600000,1797078600000]},{"kind":"timeline","title":"数据库大小","header":"现在 678 MB · 最高 678 MB","from":1796612400000,"to":1797217200000,"points":[{"t":1796616600000,"v":629145600},{"t":1796625000000,"v":630299034},{"t":1796633400000,"v":631452467},{"t":1796641800000,"v":632605901},{"t":1796650200000,"v":633759334},{"t":1796658600000,"v":634912768},{"t":1796667000000,"v":636066202},{"t":1796675400000,"v":637219635},{"t":1796683800000,"v":638373069},{"t":1796692200000,"v":639526502},{"t":1796700600000,"v":640679936},{"t":1796709000000,"v":641833370},{"t":1796717400000,"v":642986803},{"t":1796725800000,"v":644140237},{"t":1796734200000,"v":645293670},{"t":1796742600000,"v":646447104},{"t":1796751000000,"v":647600538},{"t":1796759400000,"v":648753971},{"t":1796767800000,"v":649907405},{"t":1796776200000,"v":651060838},{"t":1796784600000,"v":652214272},{"t":1796793000000,"v":653367706},{"t":1796801400000,"v":654521139},{"t":1796809800000,"v":655674573},{"t":1796818200000,"v":656828006},{"t":1796826600000,"v":657981440},{"t":1796835000000,"v":659134874},{"t":1796843400000,"v":660288307},{"t":1796851800000,"v":661441741},{"t":1796860200000,"v":662595174},{"t":1796868600000,"v":663748608},{"t":1796877000000,"v":664902042},{"t":1796885400000,"v":666055475},{"t":1796893800000,"v":667208909},{"t":1796902200000,"v":668362342},{"t":1796910600000,"v":669515776},{"t":1796919000000,"v":670669210},{"t":1796927400000,"v":671822643},{"t":1796935800000,"v":672976077},{"t":1796944200000,"v":674129510},{"t":1796952600000,"v":675282944},{"t":1796961000000,"v":676436378},{"t":1796969400000,"v":677589811},{"t":1796977800000,"v":678743245},{"t":1796986200000,"v":679896678},{"t":1796994600000,"v":681050112},{"t":1797003000000,"v":682203546},{"t":1797011400000,"v":683356979},{"t":1797019800000,"v":684510413},{"t":1797028200000,"v":685663846},{"t":1797036600000,"v":686817280},{"t":1797045000000,"v":687970714},{"t":1797053400000,"v":689124147},{"t":1797061800000,"v":690277581},{"t":1797070200000,"v":691431014},{"t":1797078600000,"v":692584448},{"t":1797087000000,"v":693737882},{"t":1797095400000,"v":694891315},{"t":1797103800000,"v":696044749},{"t":1797112200000,"v":697198182},{"t":1797120600000,"v":698351616},{"t":1797129000000,"v":699505050},{"t":1797137400000,"v":700658483},{"t":1797145800000,"v":701811917},{"t":1797154200000,"v":702965350},{"t":1797162600000,"v":704118784},{"t":1797171000000,"v":705272218},{"t":1797179400000,"v":706425651},{"t":1797187800000,"v":707579085},{"t":1797196200000,"v":708732518},{"t":1797204600000,"v":709885952},{"t":1797213000000,"v":711039386}],"dots":false,"minimum":566231040.0,"maximum":817695293.9,"target":null,"redBelow":null,"redAbove":null,"format":"bytes","deploys":[1796868600000,1797078600000]},{"kind":"timeline","title":"网络","header":"现在 59.7 KB/s · 最高 929 KB/s","from":1796612400000,"to":1797217200000,"points":[{"t":1796616600000,"v":46986},{"t":1796625000000,"v":61157},{"t":1796633400000,"v":54146},{"t":1796641800000,"v":32137},{"t":1796650200000,"v":36282},{"t":1796658600000,"v":47868},{"t":1796667000000,"v":21404},{"t":1796675400000,"v":39391},{"t":1796683800000,"v":27363},{"t":1796692200000,"v":25276},{"t":1796700600000,"v":22895},{"t":1796709000000,"v":51947},{"t":1796717400000,"v":25778},{"t":1796725800000,"v":30622},{"t":1796734200000,"v":36493},{"t":1796742600000,"v":56173},{"t":1796751000000,"v":23781},{"t":1796759400000,"v":38879},{"t":1796767800000,"v":42985},{"t":1796776200000,"v":56663},{"t":1796784600000,"v":54038},{"t":1796793000000,"v":55869},{"t":1796801400000,"v":31884},{"t":1796809800000,"v":37491},{"t":1796818200000,"v":35175},{"t":1796826600000,"v":56697},{"t":1796835000000,"v":59709},{"t":1796843400000,"v":26662},{"t":1796851800000,"v":27698},{"t":1796860200000,"v":29981},{"t":1796868600000,"v":951637},{"t":1796877000000,"v":40344},{"t":1796885400000,"v":44610},{"t":1796893800000,"v":31242},{"t":1796902200000,"v":20648},{"t":1796910600000,"v":37640},{"t":1796919000000,"v":35605},{"t":1796927400000,"v":43677},{"t":1796935800000,"v":59519},{"t":1796944200000,"v":48763},{"t":1796952600000,"v":41595},{"t":1796961000000,"v":45777},{"t":1796969400000,"v":48177},{"t":1796977800000,"v":22692},{"t":1796986200000,"v":57325},{"t":1796994600000,"v":52428},{"t":1797003000000,"v":56300},{"t":1797011400000,"v":53161},{"t":1797019800000,"v":36552},{"t":1797028200000,"v":36822},{"t":1797036600000,"v":24721},{"t":1797045000000,"v":46461},{"t":1797053400000,"v":23030},{"t":1797061800000,"v":23239},{"t":1797070200000,"v":29031},{"t":1797078600000,"v":948728},{"t":1797087000000,"v":34409},{"t":1797095400000,"v":22633},{"t":1797103800000,"v":20490},{"t":1797112200000,"v":26676},{"t":1797120600000,"v":24636},{"t":1797129000000,"v":35373},{"t":1797137400000,"v":21525},{"t":1797145800000,"v":56293},{"t":1797154200000,"v":45632},{"t":1797162600000,"v":26565},{"t":1797171000000,"v":30812},{"t":1797179400000,"v":34709},{"t":1797187800000,"v":35396},{"t":1797196200000,"v":25512},{"t":1797204600000,"v":55252},{"t":1797213000000,"v":61157}],"dots":false,"minimum":18441.0,"maximum":1094382.5499999998,"target":null,"redBelow":null,"redAbove":null,"format":"bytesPerSecond","deploys":[1796868600000,1797078600000]},{"kind":"section","title":"其他依赖"},{"kind":"card","rows":[{"title":"gmail 要重新授权","titleTone":"ink","detail":"从 12-12 09:00 起","detailTone":"sub","value":"坏了","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]}]}}
-    """#
-
-    static let developerModel = #"""
-    {"payload":{"screen":"model","target":null,"title":"模型服务","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"timeline","title":"调用出错率","header":"现在 0.0% · 最高 9.4%","from":1796612400000,"to":1797217200000,"points":[{"t":1796618700000,"v":0},{"t":1796631300000,"v":0},{"t":1796643900000,"v":0.002},{"t":1796656500000,"v":null},{"t":1796669100000,"v":0},{"t":1796681700000,"v":0.0166},{"t":1796694300000,"v":0.0005},{"t":1796706900000,"v":0},{"t":1796719500000,"v":0},{"t":1796732100000,"v":0.0109},{"t":1796744700000,"v":null},{"t":1796757300000,"v":0.0106},{"t":1796769900000,"v":0},{"t":1796782500000,"v":0},{"t":1796795100000,"v":0},{"t":1796807700000,"v":0.0073},{"t":1796820300000,"v":0.0154},{"t":1796832900000,"v":null},{"t":1796845500000,"v":0},{"t":1796858100000,"v":0},{"t":1796870700000,"v":0},{"t":1796883300000,"v":0.0162},{"t":1796895900000,"v":0},{"t":1796908500000,"v":0},{"t":1796921100000,"v":null},{"t":1796933700000,"v":0},{"t":1796946300000,"v":0},{"t":1796958900000,"v":0},{"t":1796971500000,"v":0.0104},{"t":1796984100000,"v":0},{"t":1796996700000,"v":0.0006},{"t":1797009300000,"v":null},{"t":1797021900000,"v":0.0052},{"t":1797034500000,"v":0},{"t":1797047100000,"v":0},{"t":1797059700000,"v":0},{"t":1797072300000,"v":0},{"t":1797084900000,"v":0},{"t":1797097500000,"v":null},{"t":1797110100000,"v":0},{"t":1797122700000,"v":0},{"t":1797135300000,"v":0.0932},{"t":1797147900000,"v":0.0936},{"t":1797160500000,"v":0.0918},{"t":1797173100000,"v":0.0125},{"t":1797185700000,"v":null},{"t":1797198300000,"v":0},{"t":1797210900000,"v":0}],"dots":true,"minimum":0,"maximum":0.2,"target":0.05,"redBelow":null,"redAbove":0.05,"format":"percent","deploys":[1796870700000,1797097500000]},{"kind":"timeline","title":"服务商回第一个字（P50）","header":"现在 1.8 秒 · 最高 8.3 秒","from":1796612400000,"to":1797217200000,"points":[{"t":1796618700000,"v":1984},{"t":1796631300000,"v":2122},{"t":1796643900000,"v":2240},{"t":1796656500000,"v":null},{"t":1796669100000,"v":1668},{"t":1796681700000,"v":2128},{"t":1796694300000,"v":2328},{"t":1796706900000,"v":2226},{"t":1796719500000,"v":2200},{"t":1796732100000,"v":1982},{"t":1796744700000,"v":null},{"t":1796757300000,"v":1743},{"t":1796769900000,"v":2231},{"t":1796782500000,"v":1866},{"t":1796795100000,"v":2241},{"t":1796807700000,"v":2377},{"t":1796820300000,"v":1917},{"t":1796832900000,"v":null},{"t":1796845500000,"v":1921},{"t":1796858100000,"v":2357},{"t":1796870700000,"v":2180},{"t":1796883300000,"v":1736},{"t":1796895900000,"v":1702},{"t":1796908500000,"v":1721},{"t":1796921100000,"v":null},{"t":1796933700000,"v":2324},{"t":1796946300000,"v":2245},{"t":1796958900000,"v":1717},{"t":1796971500000,"v":2261},{"t":1796984100000,"v":2384},{"t":1796996700000,"v":2126},{"t":1797009300000,"v":null},{"t":1797021900000,"v":1880},{"t":1797034500000,"v":2039},{"t":1797047100000,"v":1705},{"t":1797059700000,"v":1611},{"t":1797072300000,"v":2377},{"t":1797084900000,"v":2120},{"t":1797097500000,"v":null},{"t":1797110100000,"v":2021},{"t":1797122700000,"v":2347},{"t":1797135300000,"v":7947},{"t":1797147900000,"v":8297},{"t":1797160500000,"v":8261},{"t":1797173100000,"v":1769},{"t":1797185700000,"v":null},{"t":1797198300000,"v":1801},{"t":1797210900000,"v":1834}],"dots":true,"minimum":0,"maximum":9542.00349375025,"target":null,"redBelow":null,"redAbove":null,"format":"seconds","deploys":[1796870700000,1797097500000]}]}}
-    """#
-
-    static let developerEvals = #"""
-    {"payload":{"screen":"evals","target":null,"title":"评测","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"headline","items":[{"value":"1","valueTone":"red","label":"套比上一版退步","sub":"2026.1214.1 对比 2026.1213.1","subTone":"sub"}]},{"kind":"section","title":"这一版新错的题"},{"kind":"card","rows":[{"title":"那家拉面店叫什么","titleTone":"ink","detail":"记忆检索 · 找回了别的店","detailTone":"sub","value":null,"valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"suite","target":"memory-retrieval"},"reveal":null}]},{"kind":"section","title":"记忆"},{"kind":"card","rows":[{"title":"记忆检索","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 / 3","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"suite","target":"memory-retrieval"},"reveal":null}]},{"kind":"section","title":"主动"},{"kind":"card","rows":[{"title":"主人规则","titleTone":"ink","detail":null,"detailTone":"sub","value":"2 / 2","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"suite","target":"owner-rule"},"reveal":null}]}]}}
-    """#
-
-    static let developerSuite = #"""
-    {"payload":{"screen":"suite","target":"memory-retrieval","title":"记忆检索","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"headline","items":[{"value":"1 / 3","valueTone":"red","label":"这一版对的题","sub":"比上一版少对 1 题","subTone":"red"}]},{"kind":"section","title":"错的题"},{"kind":"card","rows":[{"title":"那家拉面店叫什么","titleTone":"ink","detail":"这一版新错 · 错成：找回了别的店","detailTone":"red","value":null,"valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"q3","titleTone":"ink","detail":"一直错","detailTone":"sub","value":null,"valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"card","rows":[{"title":"其余 1 题","titleTone":"ink","detail":null,"detailTone":"sub","value":"最近 2 版都对","valueTone":"sub","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]}]}}
-    """#
-
-    static let developerVersion = #"""
-    {"payload":{"screen":"version","target":"2026-12-14T00:30:00.000Z|2026-12-14-cbbbbbbbbbbbb","title":"这一版","range":null,"blocks":[{"kind":"pairs","pairs":[{"key":"上线","value":"12-14 09:30:00","valueTone":"ink"},{"key":"提交","value":"bbbbbbbbbbbb","valueTone":"ink"}]},{"kind":"text","label":null,"body":"#11 新的改动","style":"body","mark":null},{"kind":"card","rows":[{"title":"评测","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 套退步","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"evals","target":null},"reveal":null},{"title":"失败","titleTone":"ink","detail":null,"detailTone":"sub","value":"2 / 3 轮","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"这一版期间的轮次 · 3"},{"kind":"card","rows":[{"title":"对话","titleTone":"ink","detail":"12-14 11:05 · 对话","detailTone":"sub","value":"失败","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"run","target":"run:child"},"reveal":null},{"title":"对话","titleTone":"ink","detail":"12-14 11:00 · 对话","detailTone":"sub","value":"失败","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"run","target":"run:split"},"reveal":null},{"title":"对话","titleTone":"ink","detail":"12-14 10:00 · 对话","detailTone":"sub","value":"你拒绝","valueTone":"sub","compare":null,"swatch":null,"spark":null,"open":{"screen":"run","target":"run:asked"},"reveal":null}]}]}}
-    """#
-
-    static let developerFeatureMemory = #"""
-    {"payload":{"screen":"feature","target":"memory","title":"长期记忆","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"section","title":"实际使用"},{"kind":"card","rows":[{"title":"你撤回的记忆改动","titleTone":"ink","detail":null,"detailTone":"sub","value":"0 批","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"memory","target":null},"reveal":null}]},{"kind":"section","title":"评测"},{"kind":"card","rows":[{"title":"记忆检索","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 / 3","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"suite","target":"memory-retrieval"},"reveal":null}]}]}}
-    """#
-
-    static let developerFeatureApps = #"""
-    {"payload":{"screen":"feature","target":"apps","title":"接应用办事","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"section","title":"实际使用"},{"kind":"card","rows":[{"title":"工具调用失败率","titleTone":"ink","detail":null,"detailTone":"sub","value":"—","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"tools","target":null},"reveal":null},{"title":"你拒绝的批准","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 / 1","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"runs","target":"denied"},"reveal":null},{"title":"做完又撤回","titleTone":"ink","detail":null,"detailTone":"sub","value":"0 次","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"runs","target":"undone"},"reveal":null},{"title":"要重新授权的连接","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 个","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"server","target":null},"reveal":null}]},{"kind":"section","title":"评测"},{"kind":"card","rows":[{"title":"还没有评测成绩","titleTone":"sub","detail":null,"detailTone":"sub","value":null,"valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]}]}}
-    """#
-
-    static let developerFeatureProactive = #"""
-    {"payload":{"screen":"feature","target":"proactive","title":"主动","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"section","title":"实际使用"},{"kind":"card","rows":[{"title":"发出的提案","titleTone":"ink","detail":null,"detailTone":"sub","value":"2 条","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"runs","target":"proposed"},"reveal":null},{"title":"你采纳 / 没理 / 拒绝","titleTone":"ink","detail":null,"detailTone":"sub","value":"0 / 1 / 1","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"runs","target":"proposed"},"reveal":null},{"title":"条件满足、触发了的任务","titleTone":"ink","detail":null,"detailTone":"sub","value":"0 个","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"评测"},{"kind":"card","rows":[{"title":"主人规则","titleTone":"ink","detail":null,"detailTone":"sub","value":"2 / 2","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"suite","target":"owner-rule"},"reveal":null}]}]}}
-    """#
-
-    static let developerFeatureTasks = #"""
-    {"payload":{"screen":"feature","target":"tasks","title":"拆任务","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"section","title":"实际使用"},{"kind":"card","rows":[{"title":"拆了子任务的轮次","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 轮","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"runs","target":"subtasks"},"reveal":null},{"title":"子任务失败 / 卡住","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 / 1","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"runs","target":"subtaskfailed"},"reveal":null},{"title":"你停掉的子任务","titleTone":"ink","detail":null,"detailTone":"sub","value":"0 个","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"runs","target":"subtaskstopped"},"reveal":null}]},{"kind":"section","title":"评测"},{"kind":"card","rows":[{"title":"还没有评测成绩","titleTone":"sub","detail":null,"detailTone":"sub","value":null,"valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]}]}}
-    """#
-
-    static let developerCache = #"""
-    {"payload":{"screen":"cache","target":null,"title":"缓存","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"headline","items":[{"value":"56%","valueTone":"red","label":"命中率","sub":"目标 ≥ 85%","subTone":"sub"},{"value":"$0.67","valueTone":"red","label":"可以避免的重算","sub":"目标 $0","subTone":"sub"}]},{"kind":"timeline","title":null,"header":null,"from":1796612400000,"to":1797217200000,"points":[{"t":1796612400000,"v":null},{"t":1796698800000,"v":null},{"t":1796785200000,"v":null},{"t":1796871600000,"v":null},{"t":1796958000000,"v":null},{"t":1797044400000,"v":null},{"t":1797130800000,"v":0.5623821892393321},{"t":1797217200000,"v":null}],"dots":true,"minimum":0,"maximum":1,"target":0.85,"redBelow":0.85,"redAbove":null,"format":"percent","deploys":[]},{"kind":"card","rows":[{"title":"缓存能留多久","titleTone":"ink","detail":"claude-sonnet-5-5 · 服务方回报的档位","detailTone":"sub","value":"1 小时","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"没命中的钱花在哪"},{"kind":"card","rows":[{"title":"缓存过期","titleTone":"ink","detail":"1 次 · 内容没变，缓存没留住","detailTone":"sub","value":"$0.26","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"miss","target":"expired"},"reveal":null},{"title":"发过的内容被改写","titleTone":"ink","detail":"1 次 · 清理旧工具结果、压缩之后","detailTone":"sub","value":"$0.11","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"miss","target":"rewritten"},"reveal":null},{"title":"换了模型、工具、系统提示或设置","titleTone":"ink","detail":"0 次 · 缓存按模型和开头各算各的","detailTone":"sub","value":"$0.00","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"压缩请求没读到缓存","titleTone":"ink","detail":"1 次 · 压缩对话时的总结请求","detailTone":"sub","value":"$0.31","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"miss","target":"compaction"},"reveal":null},{"title":"第一次发的新内容","titleTone":"ink","detail":"追加在末尾，本来就没法命中","detailTone":"sub","value":"$0.55","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"保活"},{"kind":"card","rows":[{"title":"两轮之间续缓存","titleTone":"ink","detail":"1 次 · 每次读一遍、只要 1 个 token 的回答","detailTone":"sub","value":"$0.01","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"card","rows":[{"title":"发给模型的内容装了什么","titleTone":"ink","detail":null,"detailTone":"sub","value":"6.8 万","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"context","target":null},"reveal":null}]}]}}
-    """#
-
-    static let developerCacheClean = #"""
-    {"payload":{"screen":"cache","target":null,"title":"缓存","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"headline","items":[{"value":"88%","valueTone":"ink","label":"命中率","sub":"目标 ≥ 85%","subTone":"sub"},{"value":"$0.00","valueTone":"ink","label":"可以避免的重算","sub":"目标 $0","subTone":"sub"}]},{"kind":"timeline","title":null,"header":null,"from":1796612400000,"to":1797217200000,"points":[{"t":1796612400000,"v":null},{"t":1796698800000,"v":null},{"t":1796785200000,"v":null},{"t":1796871600000,"v":null},{"t":1796958000000,"v":null},{"t":1797044400000,"v":null},{"t":1797130800000,"v":0.8776881720430108},{"t":1797217200000,"v":null}],"dots":true,"minimum":0,"maximum":1,"target":0.85,"redBelow":0.85,"redAbove":null,"format":"percent","deploys":[]},{"kind":"card","rows":[{"title":"缓存能留多久","titleTone":"ink","detail":"claude-sonnet-5-5 · 服务方回报的档位","detailTone":"sub","value":"1 小时","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"没命中的钱花在哪"},{"kind":"card","rows":[{"title":"缓存过期","titleTone":"ink","detail":"0 次 · 内容没变，缓存没留住","detailTone":"sub","value":"$0.00","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"发过的内容被改写","titleTone":"ink","detail":"0 次 · 清理旧工具结果、压缩之后","detailTone":"sub","value":"$0.00","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"换了模型、工具、系统提示或设置","titleTone":"ink","detail":"0 次 · 缓存按模型和开头各算各的","detailTone":"sub","value":"$0.00","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"压缩请求没读到缓存","titleTone":"ink","detail":"0 次 · 压缩对话时的总结请求","detailTone":"sub","value":"$0.00","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"第一次发的新内容","titleTone":"ink","detail":"追加在末尾，本来就没法命中","detailTone":"sub","value":"$0.09","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"card","rows":[{"title":"发给模型的内容装了什么","titleTone":"ink","detail":null,"detailTone":"sub","value":"6.2 万","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"context","target":null},"reveal":null}]}]}}
-    """#
-
-    static let developerMiss = #"""
-    {"payload":{"screen":"miss","target":"expired","title":"缓存过期","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"headline","items":[{"value":"$0.26","valueTone":"red","label":"缓存过期","sub":"1 次调用 · 重算 6.6 万 token","subTone":"sub"}]},{"kind":"section","title":"每一次，从新到旧"},{"kind":"card","rows":[{"title":"12-13 11:10 · 重算 6.6 万","titleTone":"ink","detail":"离上一次 90.0 分钟 · claude-sonnet-5-5","detailTone":"sub","value":"$0.26","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"misscall","target":"run:c4|c4|run:c3|c3"},"reveal":null}]}]}}
-    """#
-
-    static let developerMissCall = #"""
-    {"payload":{"screen":"misscall","target":"run:second|b1|run:first|a1","title":"这一次为什么没命中","range":null,"blocks":[{"kind":"pairs","pairs":[{"key":"这一次","value":"12-14 10:02:01","valueTone":"ink"},{"key":"模型","value":"deepseek","valueTone":"ink"},{"key":"发了","value":"1.2 万 token","valueTone":"ink"},{"key":"命中缓存","value":"0","valueTone":"red"}]},{"kind":"section","title":"上一次调用"},{"kind":"pairs","pairs":[{"key":"时间","value":"12-14 10:00:01 · 2.0 分钟前","valueTone":"ink"},{"key":"模型","value":"deepseek","valueTone":"ink"},{"key":"发了","value":"1 万 token","valueTone":"ink"},{"key":"命中缓存","value":"0%","valueTone":"ink"}]},{"kind":"section","title":"从哪一段开始不一样"},{"kind":"card","rows":[{"title":"工具定义","titleTone":"ink","detail":null,"detailTone":"sub","value":"一样","valueTone":"sub","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"系统提示","titleTone":"ink","detail":null,"detailTone":"sub","value":"一样","valueTone":"sub","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"以前的对话","titleTone":"ink","detail":null,"detailTone":"sub","value":"一样","valueTone":"sub","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"这一轮附上的资料第 1 项 · 时间","titleTone":"ink","detail":null,"detailTone":"sub","value":"变了","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"之后的 1 项","titleTone":"ink","detail":null,"detailTone":"sub","value":"跟着重算","valueTone":"sub","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"变了什么"},{"kind":"text","label":"上一次","body":"现在是 2026-12-14 10:00:00，东京晴","style":"mono","mark":{"start":19,"length":1}},{"kind":"text","label":"这一次","body":"现在是 2026-12-14 10:02:00，东京晴","style":"mono","mark":{"start":19,"length":1}},{"kind":"card","rows":[{"title":"这一轮的瀑布图","titleTone":"ink","detail":null,"detailTone":"sub","value":null,"valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"run","target":"run:second"},"reveal":null}]}]}}
-    """#
-
-    static let developerContext = #"""
-    {"payload":{"screen":"context","target":null,"title":"发给模型的内容","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"headline","items":[{"value":"1.1 万","valueTone":"ink","label":"每轮开头发给模型的 token","sub":"最大一轮 1.2 万","subTone":"sub"}]},{"kind":"timeline","title":null,"header":null,"from":1796612400000,"to":1797217200000,"points":[{"t":1796612400000,"v":null},{"t":1796698800000,"v":null},{"t":1796785200000,"v":null},{"t":1796871600000,"v":null},{"t":1796958000000,"v":null},{"t":1797044400000,"v":null},{"t":1797130800000,"v":null},{"t":1797217200000,"v":11000}],"dots":true,"minimum":0,"maximum":12000,"target":null,"redBelow":null,"redAbove":null,"format":"tokens","deploys":[]},{"kind":"section","title":"最近一轮开头的上下文占用"},{"kind":"context","used":"10%","total":"已用 · 1.2 万 / 11.5 万","parts":[{"swatch":"tools","name":"工具定义","count":"1 个","tokens":"1.1 万","share":"9.8%","width":0.09755161830357142,"mark":"full","items":[{"name":"web_search","tokens":"1.1 万","share":"9.8%","mark":null,"open":{"screen":"text","target":"run:second|2|p.b71d677d71daccad6738482c1590ed28"}}]},{"swatch":"system","name":"系统提示","count":"1 节","tokens":"240","share":"0.2%","width":0.0020926339285714285,"mark":"full","items":[{"name":"你是谁","tokens":"240","share":"0.2%","mark":null,"open":{"screen":"text","target":"run:second|2|p.1fdfb617fd98f2d3085eb0a0f26e6169"}}]},{"swatch":"history","name":"以前的对话","count":null,"tokens":"93","share":"<0.1%","width":0.0008108956473214286,"mark":"full","items":[{"name":"你说的话","tokens":"93","share":"<0.1%","mark":null,"open":{"screen":"text","target":"run:second|2|h.owner"}}]},{"swatch":"materials","name":"这一轮附上的资料","count":null,"tokens":"360","share":"0.3%","width":0.003138950892857143,"mark":"full","items":[{"name":"时间","tokens":"360","share":"0.3%","mark":null,"open":{"screen":"text","target":"run:second|2|p.9775c65d089206aaa3f9fa37caecb97d"}}]},{"swatch":"message","name":"这一轮说的话","count":null,"tokens":"120","share":"0.1%","width":0.0010463169642857143,"mark":"full","items":[{"name":"你这一轮说的话","tokens":"120","share":"0.1%","mark":null,"open":{"screen":"text","target":"run:second|2|p.c7dd7b4466abdab196890ebd6b3de122"}}]}],"free":{"tokens":"10.3 万","share":"90%"},"lines":[{"key":"超过这个数，先清掉较早的工具结果","value":"7.6 万"},{"key":"到这个数，自动压缩成摘要","value":"11.5 万"},{"key":"这个对话上次压缩","value":"还没压缩过"}]},{"kind":"section","title":"最大的几轮"},{"kind":"card","rows":[{"title":"12-14 10:02 对话","titleTone":"ink","detail":null,"detailTone":"sub","value":"1.2 万","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"run","target":"run:second"},"reveal":null},{"title":"12-14 10:00 对话","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 万","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"run","target":"run:first"},"reveal":null}]}]}}
-    """#
-
-    static let developerTools = #"""
-    {"payload":{"screen":"tools","target":null,"title":"工具","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"headline","items":[{"value":"1 次","valueTone":"ink","label":"工具调用出错 · 共 3 次","sub":null,"subTone":"sub"}]},{"kind":"section","title":"按工具"},{"kind":"card","rows":[{"title":"web_search","titleTone":"ink","detail":"2 次 · 一般 0.6 秒","detailTone":"sub","value":"出错 1","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"bash","titleTone":"ink","detail":"1 次 · 一般 6.0 秒","detailTone":"sub","value":null,"valueTone":"red","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"出错的轮次"},{"kind":"card","rows":[{"title":"对话","titleTone":"ink","detail":"12-14 10:02 · 对话 · 工具 1 次","detailTone":"sub","value":"失败、工具出错","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"run","target":"run:second"},"reveal":null}]}]}}
-    """#
-
-    static let developerQuality = #"""
-    {"payload":{"screen":"quality","target":null,"title":"你叫停或拒绝","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"headline","items":[{"value":"1 / 2 轮","valueTone":"ink","label":"对话里你叫停或拒绝","sub":null,"subTone":"sub"}]},{"kind":"section","title":"这几轮"},{"kind":"card","rows":[{"title":"对话","titleTone":"ink","detail":"12-14 10:00 · 对话 · 工具 2 次","detailTone":"sub","value":"你叫停","valueTone":"sub","compare":null,"swatch":null,"spark":null,"open":{"screen":"run","target":"run:first"},"reveal":null}]}]}}
-    """#
-
-    static let developerMoney = #"""
-    {"payload":{"screen":"money","target":null,"title":"花费","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"headline","items":[{"value":"$0.00","valueTone":"ink","label":"本月到昨天","sub":null,"subTone":"sub"},{"value":"$0.00","valueTone":"sub","label":"月底预计","sub":null,"subTone":"sub"}]},{"kind":"budget","days":31,"actual":[{"day":0,"micros":0},{"day":1,"micros":0},{"day":2,"micros":0},{"day":3,"micros":0},{"day":4,"micros":0},{"day":5,"micros":0},{"day":6,"micros":0},{"day":7,"micros":0},{"day":8,"micros":0},{"day":9,"micros":0},{"day":10,"micros":0},{"day":11,"micros":0},{"day":12,"micros":0},{"day":13,"micros":0}],"forecast":[{"day":13,"micros":0},{"day":31,"micros":0}],"capMicros":155000000,"capRed":false,"labels":[{"day":0,"label":"12-01"},{"day":13,"label":"12-13"},{"day":31,"label":"12-31"}]},{"kind":"card","rows":[{"title":"一共","titleTone":"ink","detail":null,"detailTone":"sub","value":"$0.09","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"每轮平均","titleTone":"ink","detail":null,"detailTone":"sub","value":"$0.045","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"token"},{"kind":"card","rows":[{"title":"输入","titleTone":"ink","detail":null,"detailTone":"sub","value":"2.3 万","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"缓存输入","titleTone":"ink","detail":null,"detailTone":"sub","value":"1.2 万","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"输出","titleTone":"ink","detail":null,"detailTone":"sub","value":"300","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"谁触发的"},{"kind":"card","rows":[{"title":"你发起的对话","titleTone":"ink","detail":null,"detailTone":"sub","value":"$0.09","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"收件箱和定时自动跑的","titleTone":"ink","detail":null,"detailTone":"sub","value":"$0.00","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"最贵的几轮"},{"kind":"card","rows":[{"title":"对话","titleTone":"ink","detail":"12-14 10:02 · 你发起的 · 失败","detailTone":"red","value":"$0.06","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"run","target":"run:second"},"reveal":null},{"title":"对话","titleTone":"ink","detail":"12-14 10:00 · 你发起的","detailTone":"sub","value":"$0.03","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"run","target":"run:first"},"reveal":null}]},{"kind":"section","title":"白花的钱"},{"kind":"card","rows":[{"title":"缓存可以避免的重算","titleTone":"ink","detail":null,"detailTone":"sub","value":"$0.02","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"cache","target":null},"reveal":null},{"title":"失败的轮次花掉的","titleTone":"ink","detail":"失败了，钱已经花了","detailTone":"sub","value":"$0.06","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"按模型"},{"kind":"card","rows":[{"title":"deepseek-primary","titleTone":"ink","detail":null,"detailTone":"sub","value":"$0.09","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]}]}}
-    """#
-
-    static let developerRun = #"""
-    {"payload":{"screen":"run","target":"run:weather","title":"这一轮","range":null,"blocks":[{"kind":"text","label":"问题","body":"明天适合去镰仓吗？\n顺便记到日历","style":"answer"},{"kind":"text","label":"结果 · 完成","body":"明天晴，适合去。已经记到日历。","style":"answer"},{"kind":"stack","head":{"left":"用时 9.0 秒","right":"花费 $0.0013"},"bars":[{"label":null,"total":null,"spoken":"用时 9.0 秒：模型 5.0 秒，工具 1.5 秒，准备 1.0 秒","scale":1,"segments":[{"swatch":"model","share":0.5555555555555556},{"swatch":"tool","share":0.16666666666666666},{"swatch":"prep","share":0.1111111111111111}]}],"legend":[{"swatch":"model","label":"模型 5.0 秒"},{"swatch":"tool","label":"工具 1.5 秒"},{"swatch":"prep","label":"准备 1.0 秒"}],"caption":"另外等你批准 1.0 秒，不算进用时"},{"kind":"pairs","pairs":[{"key":"开始","value":"12-14 10:00:00","valueTone":"ink"},{"key":"模型调用","value":"2 次 · 第 6.0 秒 开始出回答","valueTone":"ink"},{"key":"版本","value":"版本没记下","valueTone":"ink"}]},{"kind":"section","title":"瀑布图 · 点任一行看详情"},{"kind":"waterfall","ticks":[{"at":0,"label":"0s"},{"at":0.5341880341880342,"label":"5s"}],"rows":[{"name":"准备","sub":null,"depth":0,"bars":[{"left":0,"width":0.10683760683760683,"swatch":"prep","hatched":false}],"marks":[],"label":"1.0 秒","open":{"screen":"step","target":"run:weather|0"}},{"name":"找记忆和以前的对话","sub":null,"depth":1,"bars":[{"left":0.010683760683760684,"width":0.042735042735042736,"swatch":"prep","hatched":false}],"marks":[],"label":"400 毫秒","open":{"screen":"step","target":"run:weather|1"}},{"name":"挑记忆、拼上下文","sub":null,"depth":1,"bars":[{"left":0.053418803418803416,"width":0.032051282051282055,"swatch":"prep","hatched":false}],"marks":[],"label":"300 毫秒","open":{"screen":"step","target":"run:weather|2"}},{"name":"模型 第 1 次","sub":"调用 web_search","depth":0,"bars":[{"left":0.10683760683760683,"width":0.2136752136752137,"swatch":"model","hatched":false}],"marks":[0.19230769230769232],"label":"2.0 秒 · 1 万 token · 命中 90%","open":{"screen":"step","target":"run:weather|3"}},{"name":"web_search","sub":null,"depth":0,"bars":[{"left":0.32051282051282054,"width":0.19871794871794873,"swatch":"tool","hatched":false},{"left":0.37393162393162394,"width":0.038461538461538464,"swatch":"wait","hatched":true}],"marks":[],"label":"1.5 秒 · 等你 1.0 秒","open":{"screen":"step","target":"run:weather|4"}},{"name":"模型 第 2 次","sub":"写回答","depth":0,"bars":[{"left":0.5726495726495726,"width":0.3205128205128206,"swatch":"model","hatched":false}],"marks":[0.6794871794871795],"label":"3.0 秒 · 1 万 token · 命中 99%","open":{"screen":"step","target":"run:weather|5"}}],"legend":[]},{"kind":"section","title":"这一轮的钱花在哪"},{"kind":"pairs","pairs":[{"key":"输入一共","value":"20,000 token","valueTone":"ink"},{"key":"其中缓存命中","value":"95%","valueTone":"ink"},{"key":"白算（全价重算）","value":"1,100 token","valueTone":"ink"}]},{"kind":"section","title":"上下文占用 · 模型 第 2 次"},{"kind":"context","used":"9%","total":"已用 · 1 万 / 11.5 万","parts":[{"swatch":"tools","name":"工具定义","count":"1 个","tokens":"5,742","share":"5.0%","width":0.05006626674107143,"mark":"hit","items":[{"name":"web_search","tokens":"5,742","share":"5.0%","mark":null,"open":{"screen":"text","target":"run:weather|5|p.b71d677d71daccad6738482c1590ed28"}}]},{"swatch":"system","name":"系统提示","count":"1 节","tokens":"3,691","share":"3.2%","width":0.03218296595982143,"mark":"hit","items":[{"name":"你是谁","tokens":"3,691","share":"3.2%","mark":null,"open":{"screen":"text","target":"run:weather|5|p.a166fd86d5777335f9ee9dd6eef84aad"}}]},{"swatch":"history","name":"以前的对话","count":null,"tokens":"1,060","share":"0.9%","width":0.009242466517857142,"mark":"hit","items":[{"name":"以前各轮附的资料","tokens":"986","share":"0.9%","width":0.930188679245283,"mark":null,"open":null,"items":[{"name":"运行环境说明","tokens":"838","share":"0.7%","width":0.8498985801217038,"mark":null,"open":{"screen":"text","target":"run:weather|5|h.material.runtime-environment"}},{"name":"时间","tokens":"148","share":"0.1%","width":0.15010141987829614,"mark":null,"open":{"screen":"text","target":"run:weather|5|h.material.time"}}]},{"name":"你说的话","tokens":"43","share":"<0.1%","width":0.040566037735849055,"mark":null,"open":{"screen":"text","target":"run:weather|5|h.owner"},"items":[]},{"name":"Himawari 回的话","tokens":"31","share":"<0.1%","width":0.029245283018867925,"mark":null,"open":{"screen":"text","target":"run:weather|5|h.assistant"},"items":[]}]},{"swatch":"materials","name":"这一轮附上的资料","count":null,"tokens":"137","share":"0.1%","width":0.0011945452008928572,"mark":"hit","items":[{"name":"时间","tokens":"137","share":"0.1%","mark":null,"open":{"screen":"text","target":"run:weather|5|p.ec0cca4d419bfe110b7f77b61a400ace"}}]},{"swatch":"message","name":"这一轮说的话","count":null,"tokens":"109","share":"<0.1%","width":0.0009504045758928571,"mark":"hit","items":[{"name":"你这一轮说的话","tokens":"109","share":"<0.1%","mark":null,"open":{"screen":"text","target":"run:weather|5|p.2cb720c974e1989b44e9a9659029131d"}}]},{"swatch":"steps","name":"这一轮里前几步","count":null,"tokens":"239","share":"0.2%","width":0.0020839146205357145,"mark":"partial","items":[{"name":"调用 web_search","tokens":"137","share":"0.1%","mark":"hit","open":{"screen":"text","target":"run:weather|5|p.1d83e27e2be07eaabceaa7d2cba79ed5"}},{"name":"web_search 的结果","tokens":"103","share":"<0.1%","mark":"partial","open":{"screen":"text","target":"run:weather|5|p.a780c92b5ee3e16681b7ae168c2234d4"}}]}],"free":{"tokens":"10.5 万","share":"91%"},"lines":[{"key":"超过这个数，先清掉较早的工具结果","value":"7.6 万"},{"key":"到这个数，自动压缩成摘要","value":"11.5 万"},{"key":"这个对话上次压缩","value":"还没压缩过"}]}]}}
-    """#
-
-    static let developerModelStep = #"""
-    {"payload":{"screen":"step","target":"run:weather|3","title":"模型 第 1 次","range":null,"blocks":[{"kind":"pairs","pairs":[{"key":"类型","value":"模型调用","valueTone":"ink"},{"key":"开始于","value":"第 1.0 秒","valueTone":"ink"},{"key":"用时","value":"2.0 秒","valueTone":"ink"},{"key":"出第一个字","value":"800 毫秒","valueTone":"ink"},{"key":"模型","value":"deepseek","valueTone":"ink"},{"key":"输入 token","value":"10,000","valueTone":"ink"},{"key":"其中缓存命中","value":"9,000（90%）","valueTone":"ink"},{"key":"输出 token","value":"80","valueTone":"ink"},{"key":"花费","value":"$0.0006","valueTone":"ink"}]},{"kind":"section","title":"上下文占用 · 按发送顺序"},{"kind":"context","used":"9%","total":"已用 · 1 万 / 11.5 万","parts":[{"swatch":"tools","name":"工具定义","count":"1 个","tokens":"5,882","share":"5.1%","width":0.05128696986607143,"mark":"hit","items":[{"name":"web_search","tokens":"5,882","share":"5.1%","mark":null,"open":{"screen":"text","target":"run:weather|3|p.b71d677d71daccad6738482c1590ed28"}}]},{"swatch":"system","name":"系统提示","count":"1 节","tokens":"3,782","share":"3.3%","width":0.03297642299107143,"mark":"partial","items":[{"name":"你是谁","tokens":"3,782","share":"3.3%","mark":"partial","open":{"screen":"text","target":"run:weather|3|p.a166fd86d5777335f9ee9dd6eef84aad"}}]},{"swatch":"history","name":"以前的对话","count":null,"tokens":"1,083","share":"0.9%","width":0.009443010602678572,"mark":"partial","items":[{"name":"以前各轮附的资料","tokens":"1,008","share":"0.9%","width":0.9307479224376731,"mark":"partial","open":null,"items":[{"name":"运行环境说明","tokens":"856","share":"0.7%","width":0.8492063492063492,"mark":"partial","open":{"screen":"text","target":"run:weather|3|h.material.runtime-environment"}},{"name":"时间","tokens":"151","share":"0.1%","width":0.1498015873015873,"mark":"full","open":{"screen":"text","target":"run:weather|3|h.material.time"}}]},{"name":"你说的话","tokens":"44","share":"<0.1%","width":0.040627885503231764,"mark":"full","open":{"screen":"text","target":"run:weather|3|h.owner"},"items":[]},{"name":"Himawari 回的话","tokens":"31","share":"<0.1%","width":0.028624192059095107,"mark":"full","open":{"screen":"text","target":"run:weather|3|h.assistant"},"items":[]}]},{"swatch":"materials","name":"这一轮附上的资料","count":null,"tokens":"140","share":"0.1%","width":0.001220703125,"mark":"full","items":[{"name":"时间","tokens":"140","share":"0.1%","mark":null,"open":{"screen":"text","target":"run:weather|3|p.ec0cca4d419bfe110b7f77b61a400ace"}}]},{"swatch":"message","name":"这一轮说的话","count":null,"tokens":"112","share":"<0.1%","width":0.0009765625,"mark":"full","items":[{"name":"你这一轮说的话","tokens":"112","share":"<0.1%","mark":null,"open":{"screen":"text","target":"run:weather|3|p.2cb720c974e1989b44e9a9659029131d"}}]}],"free":{"tokens":"10.5 万","share":"91%"},"lines":[{"key":"超过这个数，先清掉较早的工具结果","value":"7.6 万"},{"key":"到这个数，自动压缩成摘要","value":"11.5 万"},{"key":"这个对话上次压缩","value":"还没压缩过"}]},{"kind":"section","title":"模型回的"},{"kind":"text","label":null,"body":"{\"query\":\"鎌倉 天気 明日\"}","style":"mono"}]}}
-    """#
-
-    static let developerToolStep = #"""
-    {"payload":{"screen":"step","target":"run:weather|4","title":"web_search","range":null,"blocks":[{"kind":"pairs","pairs":[{"key":"类型","value":"工具调用","valueTone":"ink"},{"key":"开始于","value":"第 3.0 秒","valueTone":"ink"},{"key":"用时","value":"1.5 秒","valueTone":"ink"},{"key":"结果","value":"成功","valueTone":"ink"},{"key":"另外等你批准","value":"1.0 秒","valueTone":"ink"}]},{"kind":"section","title":"输入"},{"kind":"text","label":null,"body":"{\"query\":\"鎌倉 天気 明日\"}","style":"mono"},{"kind":"section","title":"输出"},{"kind":"text","label":null,"body":"鎌倉 明日 晴れ 最高 14℃","style":"mono"}]}}
-    """#
-
-    static func developerText(_ target: String) -> String {
-        #"{"payload":{"screen":"text","target":"\#(target)","title":"原文","range":null,"blocks":[{"kind":"text","label":null,"body":"明天晴，适合去。已经记到日历。","style":"mono"}]}}"#
     }
 
     private static let serverStatusReference = Calendar.current.date(byAdding: .hour, value: 12, to: Calendar.current.startOfDay(for: Date())) ?? Date()
@@ -864,15 +1158,28 @@ enum ManageDemo {
             detail = #"{"state":"not_running","since":\#(at(-6)),"alertedAt":\#(at(-4)),"checkEveryMs":60000,"lateAfterMs":120000,"lastPassAt":\#(at(-6)),"nextPassAt":null,"working":null,"workingSince":null,"queue":[{"name":"memory-episode","count":2,"oldestAt":\#(at(-3)),"more":false,"late":true},{"name":"memory-cascade","count":4,"oldestAt":\#(at(-5)),"more":false,"late":true}],"dream":{"state":"due","dueSince":\#(at(-3)),"lastCompletedAt":\#(at(-247)),"ownerMessagesSince":24,"ownerMessagesNeeded":24,"late":true},"retries":[],"completedLastDay":3,"gaveUpLastDay":0,"gaveUpAfterAttempts":3,"checkedAt":\#(at(0))}"#
         }
         let overall = scene == .normal ? "healthy" : "degraded"
-        return #"{"payload":{"live":true,"ready":true,"status":"\#(overall)","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"healthy","reasonCode":null},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null},\#(dependency)],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"memoryBackground":\#(detail),"generatedAt":\#(at(0))}}"#
+        return #"{"payload":{"live":true,"ready":true,"status":"\#(overall)","dependencies":[{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"healthy","reasonCode":null},{"name":"judgment","required":false,"status":"healthy","reasonCode":null},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null},\#(dependency)],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"memoryBackground":\#(detail),"generatedAt":\#(at(0))}}"#
     }
-    static let serverStatusModelDown = #"{"payload":{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-26T07:27:00.000Z","alertedAt":"2026-11-26T07:32:00.000Z"},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"generatedAt":"2026-11-26T08:00:00.000Z"}}"#
+    static func healthStatus(_ health: ManageDemoHealth) -> String {
+        let normal = serverStatus(.normal)
+        return switch health {
+        case .normal: normal
+        case .modelDown: serverStatusModelDown
+        case .recallPickSlow:
+            normal.replacingOccurrences(
+                of: #"{"name":"judgment","required":false,"status":"healthy","reasonCode":null}"#,
+                with: #"{"name":"judgment","required":false,"status":"degraded","reasonCode":"JUDGMENT_TIMED_OUT","affected":["recallPick"]}"#)
+        case .processorBusy: normal.replacingOccurrences(of: #""cpuUsedPercent":12.5"#, with: #""cpuUsedPercent":97"#)
+        }
+    }
+
+    static let serverStatusModelDown = #"{"payload":{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-26T07:27:00.000Z","alertedAt":"2026-11-26T07:32:00.000Z"},{"name":"judgment","required":false,"status":"degraded","reasonCode":"JUDGMENT_TIMED_OUT","since":"2026-11-26T07:27:00.000Z","alertedAt":null},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"generatedAt":"2026-11-26T08:00:00.000Z"}}"#
 
     private static let importPreview = #"{"payload":{"files":[{"name":"MEMORY.md","state":"read","found":4}],"found":4,"items":[{"contentRef":"demo-a","text":"每天早上跑步","from":"MEMORY.md · User Profile","category":"preference","subCategory":null,"flag":null,"selectable":true,"checked":true},{"contentRef":"demo-b","text":"对花生过敏","from":"MEMORY.md · User Profile","category":"health","subCategory":null,"flag":"duplicate","selectable":false,"checked":false},{"contentRef":"demo-c","text":"周五下午和田中开会","from":"MEMORY.md · User Profile","category":"event","subCategory":null,"flag":"similar","selectable":true,"checked":false},{"contentRef":"demo-d","text":"用 pnpm 而不是 npm","from":"MEMORY.md · General Tips","category":"project","subCategory":"Codex","flag":"coding","selectable":true,"checked":false}]}}"#
 
     private static var memories: String {
         let items = [
-            memory("m9", "规矩", "给没发过邮件的人发信，先问我", inference: false, recordedAt: "2026-10-20T03:00:00Z", lastUsedAt: nil, quote: "第一次给谁发邮件都先让我看一眼"),
+            memory("m9", "规矩", "回答先给结论，再说理由", inference: false, recordedAt: "2026-10-20T03:00:00Z", lastUsedAt: nil, quote: "以后回答我都先给结论，再说理由"),
             memory("m8", "出行", "出差安排的习惯：去大阪、名古屋这类三小时以内的城市坐新干线，不坐飞机；车票订早上八点前后出发的那一班，座位要靠窗，带插座的车厢优先。酒店选离会场步行十分钟以内的商务酒店，不要胶囊旅馆，也不要需要和别人共用浴室的地方；一晚预算控制在一万五千日元以内，超过了先问他。如果会议在下午，前一天晚上不提前过去，当天早上出发就行；如果会议在上午十点前，就前一天晚上入住。如果同一周有两次出差，中间那天不要再排别的会，留给他整理材料和休息。回程尽量当天回来，除非最后一个会结束已经过了晚上八点。出差期间的晚饭不用安排，他自己解决，但要提前查好酒店附近有没有营业到很晚的拉面店。要是新干线因为天气停运，直接改订第二天最早的一班，再告诉他。所有车票和酒店确认邮件都转到他的工作邮箱，同时在日历上建一个包含车次、座位号和酒店地址的事件。每次出差回来的第二天上午提醒他报销，报销截止是每月二十五号，过了就要等下个月。", inference: false, recordedAt: "2026-11-11T03:00:00Z", lastUsedAt: "2026-11-14T00:30:00Z", quote: "出差都照这个来"),
             memory("m1", "出行", "从家走到车站约 18 分钟", inference: true, recordedAt: "2026-11-10T01:00:00Z", lastUsedAt: "2026-11-12T01:20:00Z", quote: nil),
             memory("m5", "出行", "坐新干线喜欢靠窗", inference: false, recordedAt: "2026-10-30T03:00:00Z", lastUsedAt: nil, quote: "以后都帮我订靠窗的", earlier: ("坐新干线喜欢靠过道", "2026-09-12T03:00:00Z")),
@@ -882,6 +1189,24 @@ enum ManageDemo {
             memory("m7", "工作", "周三早上去健身房", inference: true, recordedAt: "2026-10-02T03:00:00Z", lastUsedAt: nil, quote: nil, status: "trashed", updatedAt: "2026-11-24T03:00:00Z"),
         ]
         return #"{"payload":{"memories":[\#(items.joined(separator: ","))],"imports":[],"capturePaused":false}}"#
+    }
+
+    static let memoryFileBatch = "memory-import-demo"
+
+    static var memoriesFromEverywhere: String {
+        let told = "2026-12-07T03:00:00Z"
+        let given = "2026-12-13T03:00:00Z"
+        let mailed = "2026-12-10T03:00:00Z"
+        let items = [
+            memory("s1", "关于你", "对花生过敏", inference: false, recordedAt: told, lastUsedAt: nil, quote: "我对花生过敏", origin: .owner),
+            memory("s2", "关于你", "住在东京北区", inference: false, recordedAt: given, lastUsedAt: nil, quote: "我住在东京北区", origin: .file, importBatchId: memoryFileBatch),
+            memory("s3", "关于你", "周末喜欢在河边跑步", inference: false, recordedAt: given, lastUsedAt: nil, quote: "周末喜欢在河边跑步", origin: .file, importBatchId: memoryFileBatch),
+            memory("s4", "出行", "去大阪的航班 12 月 28 日上午 9:40 起飞", inference: false, recordedAt: mailed, lastUsedAt: nil, quote: "出発 12月28日 9:40", origin: .mail),
+            memory("s5", "出行", "从家走到车站约 18 分钟", inference: true, recordedAt: mailed, lastUsedAt: nil, quote: nil),
+        ]
+        let imports = #"{"batchId":"\#(memoryFileBatch)","source":"assistant","itemCount":2,"fileName":"记忆导出.md","createdAt":"\#(given)","undone":false}"#
+        let rechecked = #"{"batchId":"recheck:demo","finishedAt":"\#(hoursAgo(3))","undone":false,"items":[{"memoryId":"s1","text":"对花生过敏","origin":"owner"},{"memoryId":"s4","text":"去大阪的航班 12 月 28 日上午 9:40 起飞","origin":"mail"}]}"#
+        return #"{"payload":{"memories":[\#(items.joined(separator: ","))],"imports":[\#(imports)],"capturePaused":false,"sourceRechecks":[\#(rechecked)]}}"#
     }
 
     private static func hoursAgo(_ hours: Int) -> String {
@@ -903,11 +1228,8 @@ enum ManageDemo {
         return String(memories.dropLast(2)) + "," + batches + "}}"
     }
 
-    private static let rules = #"""
-    {"payload":{"rules":[
-      {"ruleId":"r1","type":"quiet_hours","summary":"给没发过邮件的人发信，先问我","status":"active","enforced":true,"updatedAt":"2026-10-20T03:00:00Z","quote":"第一次给谁发邮件都先让我看一眼","changes":1,"lastUsed":{"at":"2026-11-12T01:02:00Z","kind":"email","decisionId":"decision-1"},"quoteSuperseded":true,"quoteLatestMemoryId":"m6","sourceMemoryId":"m9"},
-      {"ruleId":"r2","type":"spend_limit","summary":"花钱超过 5000 日元先问我","status":"active","enforced":true,"updatedAt":"2026-10-28T03:00:00Z","quote":null,"changes":0,"lastUsed":null,"quoteSuperseded":false,"quoteLatestMemoryId":null,"sourceMemoryId":null}
-    ],"allowances":[
+    private static let allowancesGiven = #"""
+    {"payload":{"allowances":[
       {"allowanceId":"allowance:a1","allowFor":"always","title":"给 田中 发邮件","operation":"mail.send","recipients":["tanaka@example.co.jp"],"threadId":null,"expiresAt":null,"createdAt":"2026-11-24T03:00:00Z"},
       {"allowanceId":"allowance:a2","allowFor":"days","title":"改日历里的工作日程","operation":"calendar.update","recipients":[],"threadId":null,"threadTitle":null,"expiresAt":"2026-12-02T03:00:00Z","createdAt":"2026-11-25T03:00:00Z"},
       {"allowanceId":"allowance:a3","allowFor":"this_task","title":"在酒店网站上填入住信息","operation":"browser.fill","recipients":[],"threadId":"thread:hotel","threadTitle":"订酒店","expiresAt":null,"createdAt":"2026-11-25T05:00:00Z"}
@@ -933,23 +1255,83 @@ private struct DemoDeviceDirectory: DeviceDirectory {
     func revoke(_ deviceId: String, expectedRevision: Int, confirmReason: String?) async throws {}
 }
 
+enum ManageDemoDataExport: Equatable, Sendable {
+    case none
+    case packing(reads: Int)
+    case ready
+    case failed
+
+    static let exportId = "data-export:AAAAAAAAAAAAAAAAAAAAAA"
+    static let packingReads = 3
+    static let sizeBytes = 12_582_912
+    static let sha256 = "cfadd44a103cbd6d5726fa07b27d7aad2f67ed3930ff96901c486a5beaf7e723"
+
+    var answer: String {
+        switch self {
+        case .none:
+            status("none", exportId: "null")
+        case .packing(let reads):
+            status("running", progress: #"{"stage":"files","textsRead":\#(reads * 100),"textsTotal":340}"#)
+        case .ready:
+            status("ready", result: #"{"fileName":"himawari-export-2026-12-22.zip","sizeBytes":\#(Self.sizeBytes),"sha256":"\#(Self.sha256)","messages":1280,"files":340,"actions":52,"memories":120,"rules":4,"withheld":2,"leftOut":1,"expiresAt":"2026-12-23T00:30:00.000Z"}"#)
+        case .failed:
+            status("failed", failure: #""DATA_EXPORT_DISK_FULL""#)
+        }
+    }
+
+    private func status(_ state: String, exportId: String = #""data-export:AAAAAAAAAAAAAAAAAAAAAA""#, progress: String = "null", result: String = "null", failure: String = "null") -> String {
+        #"{"payload":{"exportId":\#(exportId),"state":"\#(state)","startedAt":null,"finishedAt":null,"failureCode":\#(failure),"progress":\#(progress),"result":\#(result),"generatedAt":"2026-12-22T00:30:00.000Z"}}"#
+    }
+}
+
 private actor DemoTransport: DeviceTransport {
     let allowances: Bool
     let memoryCount: Int?
     let batches: Bool
+    let sources: Bool
     let developer: Bool
-    let modelDown: Bool
+    let health: ManageDemoHealth
+    let developerMood: DeveloperDemo.Mood
     let skippedMessages: Bool
     let memoryBackground: ManageDemoMemoryBackground
+    private var dataExport: ManageDemoDataExport
+    private var savedPreferences: JSONValue?
 
-    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) {
+    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) {
         self.allowances = allowances
         self.memoryCount = memoryCount
         self.batches = batches
+        self.sources = sources
         self.developer = developer
-        self.modelDown = modelDown
+        self.health = health
+        self.developerMood = developerMood
         self.skippedMessages = skippedMessages
         self.memoryBackground = memoryBackground
+        self.dataExport = dataExport
+    }
+
+    private func exportAnswer(_ type: String) -> String? {
+        switch type {
+        case "data.export.start": dataExport = .packing(reads: 0)
+        case "data.export.cancel": dataExport = .none
+        case "data.export.status.read":
+            let shown = dataExport
+            if case .packing(let reads) = shown {
+                dataExport = reads < ManageDemoDataExport.packingReads ? .packing(reads: reads + 1) : .ready
+            }
+            return shown.answer
+        default: return nil
+        }
+        return #"{"resultRef":"\#(ManageDemoDataExport.exportId)","replayed":false}"#
+    }
+
+    private func preferencesAnswer(_ type: String, payload: JSONValue?) -> Data? {
+        if type == "owner.preferences.set", case .object(var fields)? = payload {
+            if case .number(let revision)? = fields.removeValue(forKey: "expectedRevision") { fields["revision"] = .number(revision + 1) }
+            savedPreferences = .object(fields)
+        }
+        guard type.hasPrefix("owner.preferences."), let savedPreferences else { return nil }
+        return try? JSONEncoder().encode(JSONValue.object(["payload": savedPreferences]))
     }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -961,11 +1343,17 @@ private actor DemoTransport: DeviceTransport {
         }
         let body = (try? JSONDecoder().decode([String: JSONValue].self, from: json)) ?? [:]
         guard case .string(let type)? = body["type"] else { return DeviceResponse(status: 200, body: Data("{}".utf8)) }
+        if let answer = await exportAnswer(type) {
+            return DeviceResponse(status: 200, body: Data(answer.utf8))
+        }
+        if let answer = await preferencesAnswer(type, payload: body["payload"]) {
+            return DeviceResponse(status: 200, body: answer)
+        }
         if type == "developer.screen.read", !developer {
             return DeviceResponse(status: 501, body: Data(#"{"error":{"code":"PORT_OPERATION_NOT_INSTALLED"}}"#.utf8))
         }
-        if type == "server.status.read", modelDown {
-            return DeviceResponse(status: 200, body: Data(ManageDemo.serverStatusModelDown.utf8))
+        if type == "server.status.read", health != .normal {
+            return DeviceResponse(status: 200, body: Data(ManageDemo.healthStatus(health).utf8))
         }
         if type == "server.status.read" {
             return DeviceResponse(status: 200, body: Data(ManageDemo.serverStatus(memoryBackground).utf8))
@@ -973,13 +1361,16 @@ private actor DemoTransport: DeviceTransport {
         if type == "memory.overview.read", let memoryCount {
             return DeviceResponse(status: 200, body: Data(ManageDemo.manyMemories(memoryCount).utf8))
         }
+        if type == "memory.overview.read", sources {
+            return DeviceResponse(status: 200, body: Data(ManageDemo.memoriesFromEverywhere.utf8))
+        }
         if type == "memory.overview.read", batches {
             return DeviceResponse(status: 200, body: Data(ManageDemo.memoriesWithBatches.utf8))
         }
         if type == "developer.screen.read", case .object(let payload)? = body["payload"] {
             let screen = payload["screen"].flatMap { if case .string(let name) = $0 { name } else { nil } } ?? "home"
             let target = payload["target"].flatMap { if case .string(let name) = $0 { name } else { nil } }
-            return DeviceResponse(status: 200, body: Data(ManageDemo.developerScreen(screen, target: target, skippedMessages: skippedMessages).utf8))
+            return DeviceResponse(status: 200, body: Data(DeveloperDemo.page(screen, target: target, mood: developerMood, skippedMessages: skippedMessages).utf8))
         }
         return DeviceResponse(status: 200, body: Data(ManageDemo.answer(type, allowances: allowances).utf8))
     }
@@ -1108,6 +1499,13 @@ public enum FileChangesDemo {
             .padding(DesignTokens.Size.pagePaddingX * (sun ? 2 : 5))
             .background(sun ? DesignTokens.Colors.fill2.color : DesignTokens.Colors.successRing.color)
             .frame(width: DesignTokens.Size.bubbleMaxWidth, height: DesignTokens.Size.bubbleMaxWidth)
+        return DemoPicture.png(view)
+    }
+}
+
+@MainActor
+enum DemoPicture {
+    static func png(_ view: some View) -> Data {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         #if os(iOS)
@@ -1118,5 +1516,4 @@ public enum FileChangesDemo {
         #endif
     }
 }
-
 #endif

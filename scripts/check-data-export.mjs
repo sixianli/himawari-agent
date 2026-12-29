@@ -11,7 +11,7 @@ import {
 } from "./data-export-tests.mjs";
 
 const TAG = "[P1-6]";
-const REQUIRED = 127;
+const REQUIRED = 132;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const slow = filesThatMigrateFromScratch((file) => readFileSync(path.join(root, file), "utf8"));

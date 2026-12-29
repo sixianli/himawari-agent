@@ -59,6 +59,7 @@ def handover_timing(path):
         'snapshot': {key: value for key, value in snapshot.items() if isinstance(value, (int, float, bool)) or key == 'skipped'},
         'takeover': receipt.get('takeover'),
         'observationSeconds': observation.get('seconds'),
+        'backgroundFailures': receipt.get('backgroundFailures'),
         'oldReleaseStillServing': receipt.get('oldReleaseStillServing'),
     }
 

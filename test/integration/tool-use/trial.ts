@@ -84,7 +84,6 @@ export async function runToolUseTrial(input: {
       toolUsage: input.toolUsage ?? NO_TOOL_USAGE,
       configuration: (stateRoot) =>
         liveConfiguration(
-          stateRoot,
           createMagpieLiveConfiguration(stateRoot, input.modelBaseUrl, input.model),
         ),
       tools: async ({ configuration, workspaceRoot, steps, fixture }) => {

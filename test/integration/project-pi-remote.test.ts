@@ -20,6 +20,7 @@ import { collectRun, remotePiBench, runtimeRequest } from "../support/remote-pi-
 
 const LINE: ProjectLine = { ownerId: "owner-1", project: "shop", line: "one" };
 const SETTINGS: ProjectPiSettings = {
+  extension: "export default () => {};",
   model: {
     id: "test-model",
     api: "openai-completions",
@@ -40,12 +41,38 @@ interface Asked {
 let home = "";
 let model: Server;
 let asked: Asked[] = [];
-let answer: (request: Asked, asks: number) => { text: string } | { run: string };
+let hungUp = 0;
+let answer: (
+  request: Asked,
+  asks: number,
+) => { text: string } | { slowly: string } | { run: string } | { refused: number };
 
 function reply(response: ServerResponse, body: ReturnType<typeof answer>, asks: number): void {
   const chunk = (delta: object, finish: string | null) =>
     `data: ${JSON.stringify({ id: `a${asks}`, object: "chat.completion.chunk", created: 1, model: "test-model", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+  if ("refused" in body) {
+    response.writeHead(body.refused, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: { message: "invalid request" } }));
+    return;
+  }
   response.writeHead(200, { "content-type": "text/event-stream" });
+  if ("slowly" in body) {
+    const words = [...body.slowly];
+    response.once("close", () => {
+      if (!response.writableEnded) hungUp += 1;
+    });
+    const next = setInterval(() => {
+      if (response.closed || words.length === 0) clearInterval(next);
+      if (response.closed) return;
+      if (words.length > 0)
+        response.write(chunk({ role: "assistant", content: words.shift() }, null));
+      else {
+        response.write(chunk({}, "stop"));
+        response.end("data: [DONE]\n\n");
+      }
+    }, 100);
+    return;
+  }
   if ("text" in body) {
     response.write(chunk({ role: "assistant", content: body.text.slice(0, 2) }, null));
     response.write(chunk({ content: body.text.slice(2) }, null));
@@ -89,6 +116,7 @@ beforeEach(async () => {
   home = await mkdtemp(path.join(tmpdir(), "project-pi-"));
   await prepareLocalComputer(home);
   asked = [];
+  hungUp = 0;
   model = createServer((incoming, response) => {
     let text = "";
     incoming.on("data", (data) => {
@@ -155,6 +183,63 @@ describe("遥控项目电脑里的官方 Pi（真的 Pi 程序）", { timeout: 6
     expect(events.filter(({ type }) => type === "runtime.completed")).toHaveLength(1);
     expect(events.at(-1)).toMatchObject({ output: { contentRef: "answer:改成蓝色了" } });
     expect(say("还有")).toBe(false);
+  });
+
+  it("[ADR-0418] [I-261228-tr1q] 写到一半说要改：当场停下，带着写了的接着做，只收尾一次，读到才记", async () => {
+    const { runtime, say, heard, held, shown } = bench("写一首长诗");
+    const poem = "春眠不觉晓处处闻啼鸟夜来风雨声花落知多少".repeat(10);
+    answer = (body) =>
+      JSON.stringify(body.messages).includes("改成蓝色") ? { text: "换好了" } : { slowly: poem };
+    const speaking = setInterval(() => {
+      if ((shown.at(-1)?.length ?? 0) < 5) return;
+      clearInterval(speaking);
+      say("改成蓝色", true);
+      say("还要大一点", true);
+    }, 20);
+    const events = await collectRun(runtime, runtimeRequest("run-1"));
+    await expect.poll(() => hungUp).toBe(1);
+    expect(asked).toHaveLength(2);
+    const told = JSON.stringify(asked.at(-1)?.messages);
+    expect(told).toContain("春眠不觉晓");
+    expect(told.split("改成蓝色")).toHaveLength(2);
+    expect(told.split("还要大一点")).toHaveLength(2);
+    expect(heard[0]).toEqual([]);
+    expect(heard.slice(1).flat()).toEqual(["note-0", "note-1"]);
+    expect(held).toEqual([]);
+    expect(events.filter(({ type }) => type === "runtime.completed")).toHaveLength(1);
+    expect(events.at(-1)?.type).toBe("runtime.completed");
+    expect(JSON.stringify(events.at(-1))).toMatch(/answer:春眠.*换好了/u);
+  });
+
+  it("[ADR-0418] 正在跑命令时说要改：不掐断命令，写明在等它，做完马上读到", async () => {
+    const { runtime, say, heard, held } = bench("慢慢做");
+    answer = (body) =>
+      lastUser(body)?.includes("改成蓝色")
+        ? { text: "改成蓝色了" }
+        : { run: "sleep 1; echo done > made.txt" };
+    await collectRun(runtime, runtimeRequest("run-1"), (event) => {
+      if (event.type === "runtime.tool_intent") say("改成蓝色", true);
+    });
+    expect(await exists("work/made.txt")).toBe(true);
+    expect(held).toEqual(["note-0"]);
+    expect(heard).toEqual([[], ["note-0"]]);
+    expect(asked).toHaveLength(2);
+  });
+
+  it("[ADR-0418] 换版本前后带过来的话只送一次", async () => {
+    const carried = [{ ref: "carried", modelContent: "改成蓝色" }];
+    answer = (body) => (toolRan(body) ? { text: "做好了" } : { run: "sleep 2" });
+    const first = remotePiBench(remote(), "慢慢做", { carried });
+    const before = await collectRun(first.runtime, runtimeRequest("run-1"), (event) => {
+      if (event.type === "runtime.tool_intent") first.runtime.pauseForHandover();
+    });
+    const paused = before.at(-1);
+    if (paused?.type !== "runtime.handover_paused") throw new Error("NOT_PAUSED");
+    const next = remotePiBench(remote(), "慢慢做", { carried });
+    const after = await collectRun(next.runtime, runtimeRequest("run-1", paused.continuationRef));
+    expect(after.at(-1)?.type).toBe("runtime.completed");
+    expect(JSON.stringify(asked.at(-1)?.messages).split("改成蓝色")).toHaveLength(2);
+    expect(new Set([...first.heard, ...next.heard].flat())).toEqual(new Set(["carried"]));
   });
 
   it("叫停：正在跑的命令停下，后面不再有任何动作", async () => {
@@ -239,13 +324,59 @@ describe("遥控项目电脑里的官方 Pi（真的 Pi 程序）", { timeout: 6
     answer = () => ({ text: "看过了" });
     const checker = new ProjectPi({ computers, now: Date.now }, LINE, {
       ...SETTINGS,
-      check: { name: "check-one", commit: "HEAD", extension: "export default () => {};" },
+      check: { name: "check-one", commit: "HEAD" },
     });
     await collectRun(remotePiBench(checker, "验一下").runtime, runtimeRequest("run-2"));
     expect(await page()).not.toContain(marker);
     await collectRun(bench("再来").runtime, runtimeRequest("run-3"));
     expect(JSON.stringify(asked.at(-1)?.messages)).toContain("写个网页");
     await checker.kill();
+  });
+
+  it("提交的署名开工前就设好，不会挂到 GitHub 上别人的账号名下；反向：自己设过的不盖掉", async () => {
+    const commit =
+      "git init -q . && git commit -q --allow-empty -m one && git log -1 --format=%an,%ae > who";
+    answer = (body) => (toolRan(body) ? { text: "好" } : { run: commit });
+    await collectRun(bench("提交").runtime, runtimeRequest("run-1"));
+    expect(await readFile(path.join(home, "work/who"), "utf8")).toBe(
+      "Himawari,himawari@localhost\n",
+    );
+    await writeFile(path.join(home, ".gitconfig"), "[user]\n\tname = 项目\n\temail = a@b\n");
+    await collectRun(bench("再提交").runtime, runtimeRequest("run-2"));
+    expect(await readFile(path.join(home, "work/who"), "utf8")).toBe("项目,a@b\n");
+  });
+
+  it("对话退过一轮：开工前先报出退了几轮和原因；反向：没退过就不报", async () => {
+    answer = () => ({ text: "好" });
+    const stepped = remotePiBench(remote(), "继续", {
+      historyRecovery: {
+        reason: "unreadable",
+        causeCode: "PAYLOAD_MISSING",
+        roundsBack: 1,
+        continuedFrom: "earlier_round",
+      },
+    });
+    const events = await collectRun(stepped.runtime, runtimeRequest("run-1"));
+    expect(events[0]).toMatchObject({
+      type: "runtime.history_recovered",
+      runId: "run-1",
+      reason: "unreadable",
+      causeCode: "PAYLOAD_MISSING",
+      roundsBack: 1,
+      continuedFrom: "earlier_round",
+    });
+    expect(names(events).at(-1)).toBe("completed");
+    const plain = await collectRun(bench("再来").runtime, runtimeRequest("run-2"));
+    expect(names(plain)).not.toContain("history_recovered");
+  });
+
+  it("服务方拒收：失败里带着真正的状态码，才知道该退一轮还是原样再试", async () => {
+    answer = () => ({ refused: 400 });
+    const events = await collectRun(bench("写个文件").runtime, runtimeRequest("run-1"));
+    expect(events.at(-1)).toMatchObject({
+      type: "runtime.failed",
+      causeCode: "PROVIDER_STATUS_400",
+    });
   });
 
   it("反向：Pi 自己没了，写明失败，不一直等", async () => {

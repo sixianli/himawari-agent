@@ -1,0 +1,84 @@
+{
+  "tools": "numpy==2.5.5 scipy==1.18.1 soundfile==0.14.0 onnxruntime==1.32.0 huggingface-hub==0.36.2",
+  "torch": "torch==2.16.0 torchaudio==2.11.1 --index-url https://download.pytorch.org/whl/cpu",
+  "listening": {
+    "haas": {
+      "repository": "third-intelligence/Haas-ja-v1.5-ONNX",
+      "revision": "c456bae7792f550169e40c6141ce311f112795c7",
+      "folder": "Haas-ja-v1.5-int8",
+      "licence": "Apache-2.0",
+      "packages": ""
+    },
+    "qwen": {
+      "repository": "Qwen/Qwen3-ASR-1.7B",
+      "revision": "7278e1e70fe206f11671096ffdd38061171dd6e5",
+      "folder": "",
+      "licence": "Apache-2.0",
+      "packages": "qwen-asr==0.0.6"
+    },
+    "kotoba": {
+      "repository": "kotoba-tech/kotoba-whisper-v2.0",
+      "revision": "7eb575277d18909a4af8a24e3ae8cce2e99794ae",
+      "folder": "",
+      "licence": "Apache-2.0",
+      "packages": "transformers==4.57.6"
+    },
+    "cohere": {
+      "repository": "CohereLabs/cohere-transcribe-2.0",
+      "revision": "e7a14c47621a0b2f905fe22e42f601ac0e218201",
+      "folder": "",
+      "licence": "Apache-2.0",
+      "packages": "transformers==5.27.1 huggingface-hub==2.8.0 accelerate==1.16.0 librosa==1.0.1"
+    }
+  },
+  "speaking": {
+    "supertonic": {
+      "repository": "Supertone/supertonic-3",
+      "revision": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+      "voice": "F1",
+      "licence": "OpenRAIL-M",
+      "packages": "supertonic==1.3.1"
+    },
+    "qwen": {
+      "repository": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+      "revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+      "voice": "Ono_Anna",
+      "licence": "Apache-2.0",
+      "packages": "qwen-tts==0.1.1"
+    },
+    "irodori": {
+      "repository": "dena-ai/Irodori-TTS-v5-Small-PDD-4step",
+      "revision": "a18e2a2f21398e3b870af86110804d551a6d216c",
+      "voice": "落ち着いてはっきり話す、受付のような丁寧な女性の声",
+      "licence": "MIT",
+      "packages": "dacvae@https://github.com/facebookresearch/dacvae/archive/414c20785fc3a28373073ea8ef7a1316eeeaca6e.tar.gz irodori-tts@https://github.com/Aratako/Irodori-TTS/archive/671c62b078acc6477662488d12da8e5814029e45.tar.gz",
+      "torch": "torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cpu"
+    },
+    "voxcpm": {
+      "repository": "openbmb/VoxCPM2",
+      "revision": "7936080b41163874f38610f46f438e2c0757f9fd",
+      "voice": "A calm receptionist, clear and polite female voice",
+      "licence": "Apache-2.0",
+      "packages": "voxcpm==2.0.3",
+      "torch": "torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cpu"
+    }
+  },
+  "gpu": {
+    "app": "himawari-phone-exam",
+    "volume": "himawari-phone-exam-models",
+    "kinds": { "L4": "gpu_hour_cost_l4", "A10": "gpu_hour_cost_a10g" },
+    "monthlyCapUsd": 26,
+    "waitForGpuSeconds": 600,
+    "startupSeconds": 600,
+    "mouthSeconds": 300,
+    "earSeconds": 600,
+    "packages": "modal==1.7.1",
+    "clientNeeds": "protobuf==7.37.1"
+  },
+  "ear": {
+    "repository": "sbintuitions/kana-whisper",
+    "revision": "88ecb3d79c5846cb4fcf76f4107b84c8fa2acd82",
+    "licence": "MIT",
+    "packages": "transformers==4.57.6"
+  }
+}

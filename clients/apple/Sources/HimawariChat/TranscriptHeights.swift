@@ -32,10 +32,6 @@ final class TranscriptHeights {
         entries[key] = Entry(model: model, fit: fit, height: height)
     }
 
-    func forget(_ key: String) {
-        entries[key] = nil
-    }
-
     func removeAll() {
         entries.removeAll()
     }
@@ -43,12 +39,12 @@ final class TranscriptHeights {
     static func fixedByModel(_ model: ChatRowModel) -> Bool {
         switch model.row {
         case let .message(message):
-            message.files.isEmpty && (message.options == nil || model.optionsAnswered)
-        case .sent, .queued:
+            message.files.isEmpty && model.projects.isEmpty && (message.options == nil || model.optionsAnswered)
+        case .sent, .queued, .receipt:
             true
-        case let .process(_, line, _, since, _):
-            if case .waiting = line { false } else { since == nil }
-        case .streaming, .awaiting, .approvals:
+        case let .job(job):
+            !job.line.isUnderWay
+        case .streaming, .awaiting, .approvals, .browser, .caption:
             false
         }
     }

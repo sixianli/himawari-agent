@@ -12,26 +12,51 @@ final class SettingsPagesTests: XCTestCase {
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the Himawari page has no list")
         Thread.sleep(forTimeInterval: 1)
-        try DemoApp.openEveryRow(in: page, of: app, named: "the Himawari page", atLeast: 8)
+        try DemoApp.openEveryRow(in: page, of: app, named: "the Himawari page", atLeast: 5)
     }
 
     func testTheHimawariPageShowsItsEntriesAndNoOldOnes() throws {
         let app = DemoApp.launch("next-3-her")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the Himawari page has no list")
-        for title in ["照片和文件", "定时提醒", "个性化", "通知", "语音", "数据和应用", "不用再问", "你的数据", "设备", "关于"] {
-            XCTAssertTrue(DemoApp.scrollUntilOnScreen(page.buttons[title].firstMatch, in: app), "\(title) is missing from the Himawari page")
+        let bottom = app.windows.firstMatch.frame.maxY
+        for title in ["Soul", "记忆", "技能", "照片和文件", "Himawari 的邮箱", "设置"] {
+            let row = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 5), "\(title) is missing from the Himawari page")
+            XCTAssertTrue(row.isHittable && row.frame.maxY <= bottom, "\(title) cannot be seen without scrolling the Himawari page: \(row.frame), the screen ends at \(bottom)")
         }
-        for gone in ["评测", "隐私", "设置", "Himawari 知道的", "Himawari 能替你做的", "同意过的事", "保险箱", "文件", "后台办事"] {
+        XCTAssertTrue(app.descendants(matching: .any)["her.portrait.working"].firstMatch.exists, "the Himawari page does not start with Himawari at work")
+        for gone in ["等你同意", "任务", "全部任务", "做过的事", "定时提醒", "开发者", "个性化", "通知", "语音", "数据和应用", "不用再问", "你的数据", "设备", "关于", "评测", "隐私", "同意过的事", "保险箱", "文件", "后台办事"] {
             XCTAssertFalse(page.buttons[gone].exists, "\(gone) is still on the Himawari page")
             XCTAssertFalse(page.staticTexts[gone].exists, "\(gone) is still on the Himawari page")
+        }
+        app.terminate()
+
+        let quiet = DemoApp.launch("next-14-her-no-developer")
+        let quietPage = quiet.collectionViews.firstMatch
+        XCTAssertTrue(quietPage.waitForExistence(timeout: 10), "the Himawari page has no list")
+        XCTAssertTrue(quiet.descendants(matching: .any)["her.portrait.idle"].firstMatch.waitForExistence(timeout: 5), "Himawari does not rest when nothing is running")
+    }
+
+    func testTheSettingsPageHoldsTheRarelyChangedEntries() throws {
+        let app = DemoApp.launch("next-3-her-settings")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the settings page has no list")
+        XCTAssertTrue(page.staticTexts["安全和隐私"].firstMatch.waitForExistence(timeout: 5), "the settings page has no safety and privacy heading")
+        for title in ["个性化", "通知", "语音", "数据和应用", "不用再问", "你的数据", "设备", "关于", "开发者"] {
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(page.buttons[title].firstMatch, in: app), "\(title) is missing from the settings page")
+        }
+        XCTAssertGreaterThan(page.buttons["开发者"].firstMatch.frame.minY, page.buttons["关于"].firstMatch.frame.minY, "the developer entry is not the last row of settings")
+        for elsewhere in ["记忆", "照片和文件", "全部任务", "定时提醒", "全部定时提醒"] {
+            XCTAssertFalse(page.buttons[elsewhere].exists, "\(elsewhere) belongs to the Himawari page, not to settings")
         }
     }
 
     func testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom() throws {
         let pages: [(scene: String, name: String, atLeast: Int)] = [
-            ("next-3-her-personalization", "Personalization", 5),
-            ("next-3-her-data", "Data and Apps", 2),
+            ("next-3-her-settings", "Settings", 9),
+            ("next-3-her-personalization", "Personalization", 4),
+            ("next-3-her-data", "Data and Apps", 7),
             ("next-3-her-your-data", "Your Data", 2),
         ]
         for entry in pages {
@@ -42,6 +67,127 @@ final class SettingsPagesTests: XCTestCase {
             try DemoApp.openEveryRow(in: page, of: app, named: entry.name, atLeast: entry.atLeast)
             app.terminate()
         }
+    }
+
+    func testDataAndAppsSaysOnEveryRowWhatHimawariMayDoWithIt() throws {
+        let app = DemoApp.launch("19-senses-1-overview")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "Data and Apps has no list")
+        let expected = [
+            ("日历", "只能看"), ("提醒事项", "能看能改"), ("健康", "只能看"), ("位置", "只能看"),
+            ("Gmail", "能看、能发"), ("GitHub", "能看能改"), ("Linear", "授权失效，要重新连接"),
+        ]
+        for (name, access) in expected {
+            let row = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "\(name) is not listed")
+            XCTAssertTrue(row.label.contains(access), "\(name) does not say \(access): \(row.label)")
+        }
+        for name in ["通讯录", "照片", "剪贴板"] {
+            let row = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "\(name) is not listed")
+            XCTAssertFalse(row.label.contains("能看") || row.label.contains("能改"), "\(name) is off or refused by iPhone but says Himawari may use it: \(row.label)")
+        }
+        for moved in ["分享", "Safari"] {
+            XCTAssertFalse(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", moved)).firstMatch.exists, "\(moved) is still on Data and Apps")
+        }
+    }
+
+    func testConnectingAnAgentShowsTheAddressAndSaysWhenItWasCopied() throws {
+        let app = DemoApp.launch("next-3-her-connect-agent")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "https://himawari.example/api/mcp/v1")).firstMatch.waitForExistence(timeout: 10), "the page shows no address to copy")
+        for step in ["第 1 步", "第 2 步", "第 3 步"] {
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", step)).firstMatch.exists, "\(step) is missing")
+        }
+        XCTAssertFalse(app.buttons["已复制"].exists, "the page says copied before anything was copied")
+        app.buttons["复制"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["已复制"].firstMatch.waitForExistence(timeout: 5), "copying the address shows nothing")
+    }
+
+    func testTheAppPagesNeverOfferWhatIsAlreadyGrantedAndSayWhatDisconnectingDoes() throws {
+        let gmail = DemoApp.launch("next-3-her-gmail")
+        let disconnect = gmail.buttons["断开 Gmail"].firstMatch
+        XCTAssertTrue(disconnect.waitForExistence(timeout: 10), "the Gmail page has no way to disconnect")
+        XCTAssertTrue(gmail.buttons["添加邮箱账号"].firstMatch.exists, "the Gmail page has no way to add an account: \(gmail.buttons.allElementsBoundByIndex.map(\.label))")
+        XCTAssertFalse(gmail.buttons["授权发邮件"].exists, "the Gmail page asks for sending although sending is already granted")
+        disconnect.tap()
+        XCTAssertTrue(gmail.sheets.firstMatch.waitForExistence(timeout: 5) || gmail.popovers.firstMatch.exists, "disconnecting does not ask first")
+        gmail.terminate()
+
+        let app = DemoApp.launch("next-3-her-app")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "能看能改")).firstMatch.waitForExistence(timeout: 10), "the app page does not say what Himawari may do")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "移除")).firstMatch.exists, "a built-in app offers to be removed")
+    }
+
+    func testConnectingLineWaitsForBothValuesAndAConnectedOneShowsWhatIsLeft() throws {
+        let app = DemoApp.launch("next-3-her-data")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the data page has no list")
+        let row = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "LINE")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "the data page has no LINE row")
+        row.tap()
+        let open = app.buttons["打开 LINE"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the LINE page has no button that opens LINE")
+        XCTAssertFalse(open.isEnabled, "LINE can be opened before anything was pasted")
+        let channel = app.textFields["Channel ID"].firstMatch
+        channel.tap()
+        channel.typeText("2008887771")
+        XCTAssertFalse(open.isEnabled, "one of the two values is enough to go on")
+        let secret = app.secureTextFields["Channel secret"].firstMatch
+        secret.tap()
+        secret.typeText("a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1")
+        XCTAssertTrue(open.isEnabled, "both values are there and the button is still off")
+        XCTAssertFalse(app.buttons["断开"].exists, "an app that is not connected offers to disconnect")
+        app.terminate()
+
+        let connected = DemoApp.launch("next-20-her-chat-app")
+        XCTAssertTrue(connected.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "200 条", "200 条")).firstMatch.waitForExistence(timeout: 10), "the connected page does not say how many messages are left")
+        XCTAssertTrue(connected.buttons["打开对话"].firstMatch.exists, "the connected page cannot open the chat")
+        XCTAssertFalse(connected.secureTextFields.firstMatch.exists, "a connected app still asks for its secret")
+        connected.buttons["断开"].firstMatch.tap()
+        XCTAssertTrue(connected.staticTexts["断开 LINE"].firstMatch.waitForExistence(timeout: 5), "disconnecting does not ask first")
+    }
+
+    func testExportingPacksEverythingThenOffersToSaveItOrDeleteItFromTheServer() throws {
+        let app = DemoApp.launch("next-20-her-export")
+        let start = app.buttons["导出"].firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 10), "the export page has no export button")
+        XCTAssertFalse(app.buttons["存到文件"].exists, "there is something to save before anything was packed")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "不含密码和密钥")).firstMatch.exists, "the page does not say passwords are left out")
+        start.tap()
+        let packing = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "正在打包")).firstMatch
+        XCTAssertTrue(packing.waitForExistence(timeout: 5), "tapping export does not show that it is packing")
+        XCTAssertFalse(app.buttons["存到文件"].exists, "an unfinished package can be saved")
+        let save = app.buttons["存到文件"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 15), "a finished package cannot be saved")
+        for name in ["打开看.html", "聊天", "照片和文件", "做过的事", "Himawari 的邮箱", "记忆和规则", "没放进去的"] {
+            XCTAssertTrue(app.staticTexts[name].firstMatch.exists, "\(name) is not listed in the package")
+        }
+        let remove = app.buttons["现在就从服务器删掉"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(remove, in: app), "the package cannot be deleted from the server")
+        remove.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 5), "deleting the package does not go back to the start")
+        XCTAssertFalse(save.exists, "a deleted package can still be saved")
+    }
+
+    func testSavingAPackageDownloadsItAndPutsItWhereTheOwnerChooses() throws {
+        let app = DemoApp.launch("next-20-her-export-ready")
+        let save = app.buttons["存到文件"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 10), "a finished package cannot be saved")
+        XCTAssertFalse(app.staticTexts["已存到文件"].exists, "the page says saved before anything was saved")
+        save.tap()
+        let place = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].firstMatch
+        XCTAssertTrue(place.waitForExistence(timeout: 20), "saving does not ask where to put the file")
+        let confirm = place.buttons.matching(NSPredicate(format: "label IN %@", ["保存", "存储", "Save"])).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the chosen place has no save button")
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["已存到文件"].firstMatch.waitForExistence(timeout: 20), "the page does not say the file was saved")
+    }
+
+    func testAFailedExportSaysWhyAndCanStartAgain() throws {
+        let app = DemoApp.launch("next-20-her-export-failed")
+        XCTAssertTrue(app.staticTexts["服务器上的空间不够，打不下这个包。"].firstMatch.waitForExistence(timeout: 10), "a failed export does not say why")
+        XCTAssertTrue(app.buttons["导出"].firstMatch.exists, "a failed export cannot be started again")
+        XCTAssertFalse(app.buttons["存到文件"].exists, "a failed export offers a file")
     }
 
     func testTheAppearanceChoiceStartsOnSystemAndOnlyTheTappedChoiceIsSelected() throws {
@@ -76,27 +222,64 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(standard.isSelected, "tapping Default did not select it again")
     }
 
-    func testTheFilesListShowsOneRowPerFileWithItsVersionOnlyWhenThereAreSeveral() throws {
+    func testTheFilesPageNamesFilesByTheirTitleAndKeepsWorkingFilesApart() throws {
         let app = DemoApp.launch("next-15-her-files")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
-        for name in ["beihai_pdf_v2.py", "peashooter.html", "notes.txt"] {
-            let rows = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", name))
-            XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "\(name) has no row")
-            XCTAssertEqual(rows.count, 1, "\(name) takes \(rows.count) rows")
+        func rows(_ name: String) -> XCUIElementQuery {
+            page.buttons.matching(identifier: "files.row").matching(NSPredicate(format: "label CONTAINS %@", name))
         }
-        let several = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "beihai_pdf_v2.py")).firstMatch
-        XCTAssertTrue(several.label.contains("第 6 版"), "the six-version file does not say which version it shows: \(several.label)")
-        let single = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "notes.txt")).firstMatch
-        XCTAssertFalse(single.label.contains("第"), "a one-version file shows a version number: \(single.label)")
+        for title in ["豌豆射手", "去北海带的东西"] {
+            XCTAssertTrue(rows(title).firstMatch.waitForExistence(timeout: 5), "\(title) has no row")
+            XCTAssertEqual(rows(title).count, 1, "\(title) takes \(rows(title).count) rows")
+        }
+        for hidden in ["peashooter.html", "beihai_pdf_v2.py", "窗边的花"] {
+            XCTAssertFalse(rows(hidden).firstMatch.exists, "\(hidden) shows among the finished files")
+        }
+        app.buttons["过程文件"].firstMatch.tap()
+        XCTAssertTrue(rows("beihai_pdf_v2.py").firstMatch.waitForExistence(timeout: 5), "the script is not among the working files")
+        XCTAssertFalse(rows("豌豆射手").firstMatch.exists, "a finished file shows among the working files")
+        app.buttons["照片"].firstMatch.tap()
+        XCTAssertTrue(page.buttons["files.photo"].firstMatch.waitForExistence(timeout: 5), "the photos have no grid")
+        XCTAssertEqual(page.buttons.matching(identifier: "files.photo").count, 5, "not every photo is in the grid")
+        XCTAssertFalse(rows("豌豆射手").firstMatch.exists, "a web page shows among the photos")
+    }
+
+    func testSearchingFilesLooksInEverySectionAndSaysHowManyWereFound() throws {
+        let app = DemoApp.launch("next-15-her-files-photos")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
+        let field = app.searchFields.firstMatch
+        if !field.exists { page.swipeDown() }
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the files page cannot be searched")
+        field.tap()
+        field.typeText("beihai")
+        XCTAssertTrue(app.staticTexts["找到 1 个"].firstMatch.waitForExistence(timeout: 5), "the search does not say how many files it found")
+        let found = page.buttons.matching(identifier: "files.row").firstMatch
+        XCTAssertTrue(found.label.contains("过程文件"), "a found working file does not say where it lives: \(found.label)")
+        field.typeText("zzz")
+        XCTAssertTrue(page.buttons["files.row"].firstMatch.waitForNonExistence(timeout: 5), "a search without results still shows a file")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "找到")).firstMatch.exists, "a search without results says it found something")
+    }
+
+    func testFileInfoHoldsTheFileNameTheVersionAndTheWayBackToTheConversation() throws {
+        let app = DemoApp.launch("next-15-her-file-info")
+        let any = app.descendants(matching: .any)
+        XCTAssertTrue(any.matching(NSPredicate(format: "label CONTAINS %@", "peashooter.html")).firstMatch.waitForExistence(timeout: 10), "the file info does not show the file name")
+        XCTAssertTrue(app.buttons["在对话里找到它"].firstMatch.exists, "the file info has no way back to the conversation")
+        XCTAssertTrue(app.buttons["分享"].firstMatch.exists, "the file info cannot share the file")
+        let versions = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "版本和改动")).firstMatch
+        XCTAssertTrue(versions.label.contains("第 2 版"), "the file info does not say which version this is: \(versions.label)")
+        versions.tap()
+        XCTAssertTrue(app.staticTexts["点一个版本，看它比上一版改了什么"].firstMatch.waitForExistence(timeout: 5), "the versions page did not open")
     }
 
     func testSharingAFileOpensTheSystemShareSheetAndClosingItReturnsToTheList() throws {
         let app = DemoApp.launch("next-15-her-files")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
-        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "notes.txt")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "notes.txt has no row")
+        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "去北海带的东西")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the notes have no row")
         let share = app.buttons["分享"]
         XCTAssertTrue(DemoApp.longPress(row, for: 1.0, until: share), "the row menu has no share")
         share.tap()
@@ -113,7 +296,7 @@ final class SettingsPagesTests: XCTestCase {
         let app = DemoApp.launch("next-15-her-files")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
-        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "北海骑行攻略.md")).firstMatch
+        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "北海两日骑行")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the markdown file has no row")
         let body = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "银滩")).firstMatch
         XCTAssertTrue(DemoApp.tap(row, until: body, patience: 10), "opening the markdown file did not show what it says")
@@ -132,10 +315,10 @@ final class SettingsPagesTests: XCTestCase {
     }
 
     func testSharingAnImageGoesStraightToTheShareSheetWithoutAskingForPdf() throws {
-        let app = DemoApp.launch("next-15-her-files")
+        let app = DemoApp.launch("next-15-her-files-photos")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
-        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "封面.png")).firstMatch
+        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "窗边的花")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the image has no row")
         let share = app.navigationBars.buttons["分享"]
         XCTAssertTrue(DemoApp.tap(row, until: share, patience: 10), "opening the image did not show the viewer")
@@ -151,7 +334,7 @@ final class SettingsPagesTests: XCTestCase {
         let app = DemoApp.launch("next-15-her-files")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
-        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "北海骑行攻略.md")).firstMatch
+        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "北海两日骑行")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the markdown file has no row")
         let share = app.buttons["分享"]
         XCTAssertTrue(DemoApp.longPress(row, for: 1.0, until: share), "the row menu has no share")
@@ -164,6 +347,182 @@ final class SettingsPagesTests: XCTestCase {
         let captions = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "LP.CaptionBar"))
         XCTAssertTrue(captions.firstMatch.waitForExistence(timeout: 10), "the share sheet does not say what it shares")
         XCTAssertFalse(captions.matching(NSPredicate(format: "label CONTAINS[c] %@", "pdf")).firstMatch.exists, "choosing the original file shared a PDF")
+    }
+
+    func testTheProjectsEntryIsOnTheHimawariPageOnlyWhenThereIsAProject() throws {
+        let some = DemoApp.launch("next-19-her-with-projects")
+        let entry = some.collectionViews.firstMatch.buttons["项目"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), "a Himawari page with projects has no Projects row")
+        entry.tap()
+        XCTAssertTrue(some.navigationBars["项目"].waitForExistence(timeout: 5), "the Projects row does not open the list")
+        XCTAssertTrue(some.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "家庭账本", "做好了")).firstMatch.exists, "the finished project does not say it is done")
+        some.terminate()
+        let none = DemoApp.launch("next-3-her")
+        XCTAssertTrue(none.collectionViews.firstMatch.waitForExistence(timeout: 10), "the Himawari page has no list")
+        XCTAssertFalse(none.collectionViews.firstMatch.buttons["项目"].exists, "the Projects row shows with no projects")
+    }
+
+    func testAFinishedProjectOpensAndShowsItsProofAndAnUnfinishedOneSaysWhatIsMissing() throws {
+        let done = DemoApp.launch("next-19-project-done")
+        XCTAssertTrue(done.buttons["project.open"].waitForExistence(timeout: 10), "a finished web project has no Open button")
+        XCTAssertTrue(done.staticTexts["2 条都验过了"].exists, "a finished project does not count what was checked")
+        XCTAssertFalse(done.buttons["project.output.open"].exists, "a finished project offers live output")
+        let pull = done.buttons["project.pull"]
+        for _ in 0..<4 where !pull.isHittable { done.swipeUp() }
+        XCTAssertTrue(pull.label.contains("检查全过 · 还没合并"), "the pull request row does not say its checks passed and it is not merged: \(pull.label)")
+        pull.tap()
+        XCTAssertTrue(done.navigationBars["加上每月的图"].waitForExistence(timeout: 5), "the pull request row does not open its checks")
+        for name in ["test", "build"] {
+            XCTAssertTrue(done.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", name, "过了")).firstMatch.exists, "the page does not say the \(name) check passed")
+        }
+        done.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(pull.waitForExistence(timeout: 5), "going back from the checks does not return to the project")
+        for _ in 0..<4 where !done.buttons["project.open"].isHittable { done.swipeDown() }
+        done.buttons.matching(NSPredicate(format: "label CONTAINS %@", "记一笔账")).firstMatch.tap()
+        XCTAssertTrue(done.navigationBars["怎么验的"].waitForExistence(timeout: 5), "a checked requirement does not open its proof")
+        XCTAssertTrue(done.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "12 passed")).firstMatch.exists, "the proof does not show what the check really printed")
+        done.terminate()
+        let lacking = DemoApp.launch("next-19-project-lacking")
+        XCTAssertTrue(lacking.staticTexts["还差 1 条"].waitForExistence(timeout: 10), "an unfinished project does not say how many are missing")
+        XCTAssertFalse(lacking.buttons["project.pull"].exists, "a project kept off GitHub shows a pull request")
+        XCTAssertFalse(lacking.buttons["project.open"].exists, "a project with nothing to open offers Open")
+        XCTAssertFalse(lacking.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "都验过了")).firstMatch.exists, "an unfinished project claims everything was checked")
+        lacking.terminate()
+        let working = DemoApp.launch("next-19-project-working")
+        XCTAssertTrue(working.staticTexts["做到这几条才算做完"].waitForExistence(timeout: 10), "a project in progress does not list what it must meet")
+        XCTAssertFalse(working.staticTexts["以前的版本"].exists, "a project with no version shows a version list")
+        working.buttons["project.output.open"].tap()
+        XCTAssertTrue(working.staticTexts["$ npm test"].waitForExistence(timeout: 10), "a project in progress does not show the command it is running")
+        XCTAssertTrue(working.staticTexts["还在跑"].exists, "a running command is not marked as still running")
+    }
+
+    func testSeveralJobsAreGroupedByWhoTheyWaitForAndOnlyAReadyOneCanBeMerged() throws {
+        let app = DemoApp.launch("next-19-project-lines")
+        XCTAssertTrue(app.staticTexts["等你"].waitForExistence(timeout: 10), "jobs that wait for the Owner are not in a group of their own")
+        for (title, state) in [("首页先看这个月", "等你定"), ("发到网上", "等你点合并"), ("深色模式", "在做"), ("图表也跟着变深", "等“深色模式”做完再开始"), ("导出表格", "在排队合并"), ("按分类看", "合好了")] {
+            let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", title, state)).firstMatch
+            for _ in 0..<4 where !row.exists { app.swipeUp() }
+            XCTAssertTrue(row.exists, "the job \(title) does not say \(state)")
+        }
+        app.terminate()
+
+        let asking = DemoApp.launch("next-19-project-line-asking")
+        XCTAssertTrue(asking.staticTexts["首页先看哪个？"].waitForExistence(timeout: 10), "two sides that disagree are not put to the Owner")
+        XCTAssertTrue(asking.buttons["先看全年"].exists && asking.buttons["先看这个月"].exists, "the two choices cannot be picked")
+        XCTAssertFalse(asking.buttons["project.merge"].exists, "a job that still waits for a decision can be merged")
+        asking.terminate()
+
+        let ready = DemoApp.launch("next-19-project-line-ready")
+        let merge = ready.buttons["project.merge"]
+        XCTAssertTrue(merge.waitForExistence(timeout: 10), "a job that passed everything has no Merge button")
+        merge.tap()
+        XCTAssertTrue(ready.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "在排队合并")).firstMatch.waitForExistence(timeout: 5), "merging does not say it is in the queue")
+        XCTAssertFalse(merge.exists, "Merge can be tapped again after it was tapped")
+    }
+
+    func testAProjectOpensAsAConversationWithOneLineAboutHowFarItIsAndThePlanBehindIt() throws {
+        let app = DemoApp.launch("next-19-project-talk")
+        let strip = app.buttons["project.strip"]
+        XCTAssertTrue(strip.waitForExistence(timeout: 10), "a project's conversation does not say how far it is")
+        XCTAssertTrue(strip.label.contains("1 件等你") && strip.label.contains("过了 2/5 条"), "the line says \(strip.label)")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "在主对话说的")).count, 1, "only what was said in the main chat may be marked so")
+        let moved = app.buttons.matching(identifier: "chat.moved.to.main")
+        XCTAssertTrue(moved.firstMatch.waitForExistence(timeout: 10), "words that belong elsewhere do not say where they went")
+        XCTAssertEqual(moved.count, 1, "only the words that left may say so")
+        XCTAssertFalse(app.staticTexts["转给主对话了。"].exists, "a line about words that left is also shown as an answer")
+        XCTAssertTrue(app.buttons["换个时区"].exists, "what was decided for the Owner cannot be changed from the line that says so")
+        XCTAssertFalse(app.buttons["不用了"].exists, "news that asks nothing offers a way to decline")
+        let swapBack = app.buttons.matching(identifier: "project.swapBack")
+        XCTAssertTrue(swapBack.firstMatch.waitForExistence(timeout: 10), "words that replaced earlier ones cannot be changed back")
+        XCTAssertEqual(swapBack.count, 1, "an answer that replaced nothing offers to change it back")
+        swapBack.firstMatch.tap()
+        XCTAssertTrue(swapBack.firstMatch.waitForNonExistence(timeout: 5), "changing back can be tapped twice")
+        strip.tap()
+        XCTAssertTrue(app.staticTexts["几个人一起用"].waitForExistence(timeout: 10), "the plan does not list its stages")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(strip.waitForExistence(timeout: 5), "going back from the plan does not return to the conversation")
+        let mention = app.links.matching(NSPredicate(format: "label CONTAINS %@", "拖动卡片"))
+        XCTAssertEqual(mention.count, 1, "a job named in an answer cannot be opened from there, or words that name no job can")
+        mention.firstMatch.tap()
+        XCTAssertTrue(app.buttons["project.line.strip"].waitForExistence(timeout: 10), "a job named in an answer does not open")
+        app.terminate()
+
+        let planning = DemoApp.launch("next-19-project-talk-planning")
+        let calm = planning.buttons["project.strip"]
+        XCTAssertTrue(calm.waitForExistence(timeout: 10), "a project without a plan yet has no line")
+        XCTAssertTrue(calm.label.contains("正在定计划"), "a project without a plan says \(calm.label)")
+        XCTAssertFalse(calm.label.contains("等你"), "a project that needs nothing says it waits for the Owner")
+        XCTAssertFalse(planning.staticTexts["在主对话说的"].exists, "words said here are marked as said in the main chat")
+    }
+
+    func testOneJobOpensAsAConversationWithWhoeverDoesItAndKeepsTheDetailsBehindOneLine() throws {
+        let app = DemoApp.launch("next-19-project-line-talk")
+        let strip = app.buttons["project.line.strip"]
+        XCTAssertTrue(strip.waitForExistence(timeout: 10), "one job's conversation does not say where it is")
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "在做：记住位置"), evaluatedWith: strip)
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR placeholderValue CONTAINS %@", "和做这件的说", "和做这件的说")).firstMatch.exists, "a job under way does not say who answers")
+        XCTAssertFalse(app.staticTexts["chat.empty.note"].exists, "a conversation with words still shows the empty note")
+        strip.tap()
+        let exchange = app.buttons["project.exchange.row"]
+        XCTAssertTrue(exchange.waitForExistence(timeout: 10), "the details do not say what the jobs agreed on")
+        XCTAssertTrue(app.staticTexts["停住过，换了一个接着做"].exists, "the details do not say that another one took over")
+        exchange.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "小数可以")).firstMatch.waitForExistence(timeout: 5), "the original words cannot be read")
+        app.terminate()
+
+        let done = DemoApp.launch("next-19-project-line-talk-done")
+        XCTAssertTrue(done.staticTexts["chat.empty.note"].waitForExistence(timeout: 10), "an empty conversation does not say what it is for")
+        XCTAssertTrue(done.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR placeholderValue CONTAINS %@", "和统筹说", "和统筹说")).firstMatch.exists, "a finished job does not say that the coordinator answers")
+        done.buttons["project.line.strip"].tap()
+        XCTAssertTrue(done.descendants(matching: .any)["project.line.page"].waitForExistence(timeout: 10), "the details do not open")
+        XCTAssertFalse(done.buttons["project.exchange.row"].exists, "a job that talked with nobody shows an exchange")
+    }
+
+    func testThePlanPutsWhatWaitsForTheOwnerFirstAndAnEmptyPlanOffersNothingToOpenOrStop() throws {
+        let app = DemoApp.launch("next-19-project-plan")
+        let asking = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "邀请同事", "等你定")).firstMatch
+        XCTAssertTrue(asking.waitForExistence(timeout: 10), "the job that waits for the Owner is not on the plan")
+        let open = app.buttons["project.open"]
+        XCTAssertTrue(open.exists && asking.frame.maxY < open.frame.minY, "what waits for the Owner is not first")
+        let checklist = app.buttons["project.checklist"]
+        for _ in 0..<4 where !checklist.isHittable { app.swipeUp() }
+        checklist.tap()
+        XCTAssertTrue(app.staticTexts["建一个任务，刷新以后还在"].waitForExistence(timeout: 10), "the full checklist does not open")
+        app.navigationBars.buttons.firstMatch.tap()
+        let files = app.buttons["project.files.open"]
+        for _ in 0..<4 where !files.isHittable { app.swipeUp() }
+        files.tap()
+        XCTAssertTrue(app.staticTexts["你给的"].waitForExistence(timeout: 10), "what the Owner gave is not listed")
+        XCTAssertTrue(app.staticTexts["做出来的"].exists, "what was made is not listed")
+        app.buttons.matching(identifier: "project.file").matching(NSPredicate(format: "label CONTAINS %@", "怎么邀请同事")).firstMatch.tap()
+        XCTAssertTrue(app.texts(containing: "把链接发给同事").firstMatch.waitForExistence(timeout: 15), "a finished file does not open")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-19-project-plan-empty")
+        XCTAssertTrue(empty.staticTexts["花费"].waitForExistence(timeout: 10), "the plan of a new project does not open")
+        XCTAssertFalse(empty.buttons["project.open"].exists, "a project with nothing made offers to open it")
+        XCTAssertFalse(empty.buttons["project.stopAll"].exists, "a project with nothing running offers to stop it")
+        XCTAssertFalse(empty.buttons["project.files.open"].exists, "a project without files offers them")
+        XCTAssertFalse(empty.buttons["project.checklist"].exists, "a project without a checklist offers one")
+    }
+
+    func testTappingAChangedLineAsksWhatItShouldBecomeAndSendsOnlyOnceThereAreWords() throws {
+        let app = DemoApp.launch("next-19-project-changes")
+        let line = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "save(entries);")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the added line is missing")
+        XCTAssertTrue(app.staticTexts["不是文字，没法逐行看"].exists, "a picture in the changes does not say why it has no lines")
+        line.tap()
+        let words = app.descendants(matching: .any)["project.suggestion"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 5), "tapping a line does not ask what to change")
+        XCTAssertTrue(app.staticTexts["src/app.ts · 第 13 行"].exists, "the sheet does not say which line it is about")
+        let send = app.buttons["发给 Himawari"]
+        XCTAssertFalse(send.isEnabled, "an empty suggestion can be sent")
+        words.tap()
+        words.typeText("a")
+        XCTAssertTrue(send.isEnabled, "a written suggestion cannot be sent")
+        send.tap()
+        XCTAssertTrue(words.waitForNonExistence(timeout: 5), "sending a suggestion leaves the sheet open")
     }
 
     func testFileChangesShowTheRoundsChangedLinesAndAFoldOpensOnTap() throws {
@@ -218,7 +577,8 @@ final class SettingsPagesTests: XCTestCase {
     func testHimawarisMailboxShowsItsAddressCopiesItAndTurnsOffAndOnAgain() throws {
         let app = DemoApp.launch("next-20-mailbox")
         XCTAssertTrue(app.staticTexts["mailbox-address"].waitForExistence(timeout: 10), "the mailbox page has no address")
-        XCTAssertEqual(app.staticTexts["mailbox-address"].label, "himawari@example.com")
+        XCTAssertEqual(app.staticTexts["mailbox-address"].label, "邮箱地址", "VoiceOver does not say what the address is")
+        XCTAssertEqual(app.staticTexts["mailbox-address"].value as? String, "himawari@example.com")
         XCTAssertTrue(app.buttons["mailbox-save-contact"].exists, "the mailbox page has no way to save the address to Contacts")
         let copy = app.buttons["mailbox-copy"]
         XCTAssertEqual(copy.label, "复制地址")
@@ -242,7 +602,7 @@ final class SettingsPagesTests: XCTestCase {
         off.terminate()
 
         let none = DemoApp.launch("next-20-her-no-mailbox")
-        XCTAssertTrue(none.buttons["定时提醒"].waitForExistence(timeout: 10), "the Himawari page did not load")
+        XCTAssertTrue(none.buttons["记忆"].waitForExistence(timeout: 10), "the Himawari page did not load")
         XCTAssertFalse(none.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Himawari 的邮箱")).firstMatch.exists, "a server without a mailbox still shows the row")
     }
 
@@ -257,11 +617,22 @@ final class SettingsPagesTests: XCTestCase {
         mine.tap()
         XCTAssertTrue(app.staticTexts["转发：山田的报价"].waitForExistence(timeout: 5), "the mail did not open")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["报价单.pdf"].firstMatch, in: app), "the mail does not list its attachment")
+        XCTAssertEqual(app.staticTexts["报价单.pdf"].firstMatch.value as? String, "182 KB", "the first thing named after the attachment is not its row")
         app.terminate()
 
         let empty = DemoApp.launch("next-20-mailbox-received-empty")
         XCTAssertTrue(empty.staticTexts["还没有信"].waitForExistence(timeout: 10), "an empty mailbox says nothing")
         XCTAssertFalse(empty.buttons["mailbox-mail-mail-forwarded"].exists, "an empty mailbox lists a mail")
+    }
+
+    func testAMailSaysWhatEachAddressIsWhenItIsReadOut() {
+        let app = DemoApp.launch("next-20-mailbox-stranger")
+        for (name, address) in [("从", "someone@example.net"), ("寄到", "himawari@example.com")] {
+            let line = app.staticTexts.matching(NSPredicate(format: "label == %@ AND value == %@", name, address)).firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: 10), "VoiceOver reads \(address) without saying it is \(name)")
+            let itself = NSPredicate(format: "label == %@", address)
+            XCTAssertEqual(app.staticTexts.matching(itself).count, line.staticTexts.matching(itself).count, "\(address) is read out a second time, outside its row")
+        }
     }
 
     func testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine() throws {
@@ -295,6 +666,30 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(receiveOnly.buttons["信末那一行"].exists, "a mailbox that cannot send offers a last line")
     }
 
+    func testWebsiteAccountsSayWhichAddressIsClosedAndOneTapClosesOrReopensIt() throws {
+        let app = DemoApp.launch("next-20-mailbox-accounts")
+        let open = app.buttons["mailbox-account-shop.example"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the list has no account")
+        XCTAssertEqual(open.label, "网站", "VoiceOver hears a bare address instead of what the row is")
+        XCTAssertEqual(open.value as? String, "shop.example", "an open address says something besides its site")
+        let closed = app.buttons["mailbox-account-salon.example"]
+        XCTAssertEqual(closed.value as? String, "salon.example, 地址关了", "a closed address does not say so: \(closed.label)")
+        open.tap()
+        let power = app.buttons["mailbox-account-power"]
+        XCTAssertTrue(power.waitForExistence(timeout: 5), "the account page has no close button")
+        XCTAssertEqual(power.label, "关掉这个地址")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "重新打开" }, "closing the address did not offer opening it")
+        XCTAssertTrue(app.staticTexts["关掉以后，寄到这个地址的信一律拒收。"].exists, "the page does not say what closing does")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "关掉这个地址" }, "reopening the address did not take")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-20-mailbox-accounts-empty")
+        XCTAssertTrue(empty.staticTexts["还没有注册过网站"].waitForExistence(timeout: 10), "an empty list says nothing")
+        XCTAssertFalse(empty.buttons["mailbox-account-shop.example"].exists, "an empty list shows an account")
+    }
+
     func testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays() throws {
         let app = DemoApp.launch("next-16-done-actions")
         let page = app.collectionViews.firstMatch
@@ -310,12 +705,8 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(weekly, in: app, swipes: 6), "the deleted reminder has no row")
         XCTAssertTrue(weekly.label.contains("已撤回"), "a deleted reminder's row does not say it was undone: \(weekly.label)")
         XCTAssertFalse(weekly.label.contains("提醒时间"), "a deleted reminder's row still says when it reminds: \(weekly.label)")
-        let longer = app.buttons["20 秒"]
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(longer, in: app, swipes: 10), "the page has no wait-before-sending choice at the bottom")
-        let holdLabel = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "发出前等几秒")).firstMatch
-        XCTAssertTrue(holdLabel.exists, "the wait-before-sending choice has no label")
-        XCTAssertTrue(app.buttons["10 秒"].isSelected, "the wait does not show the current 10 seconds")
-        XCTAssertFalse(longer.isSelected, "a wait that was not chosen shows as chosen")
+        for _ in 0..<3 { app.swipeUp() }
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "发出前等几秒")).firstMatch.exists, "the wait-before-sending setting is still at the bottom of what was done")
 
         let undo = DemoApp.launch("next-16-done-action-undo")
         XCTAssertTrue(undo.navigationBars["提醒"].waitForExistence(timeout: 10), "the page title is not just the kind of thing")
@@ -334,6 +725,59 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(undo.staticTexts["已删除，到时不会再提醒你"].waitForExistence(timeout: 5), "deleting did not show the reminder deleted in place")
         XCTAssertFalse(undo.buttons["done-action-undo"].exists, "the undo button stays after undoing")
         XCTAssertFalse(undo.buttons["done-action-open"].exists, "a deleted reminder still opens as if it were there")
+    }
+
+    func testTheVaultListsWhatWasPaidAndSaysWhichPaymentIsNotConfirmed() throws {
+        let app = DemoApp.launch("next-23-vault-payments")
+        let made = app.buttons["payments-made"]
+        XCTAssertTrue(made.waitForExistence(timeout: 10), "the vault has no row for payments made")
+        XCTAssertTrue(made.label.contains("2"), "the row does not count the payments: \(made.label)")
+        attachScreenshot("vault payments", app: app)
+        made.tap()
+        let paid = app.buttons["payment-payment-beans"]
+        XCTAssertTrue(paid.waitForExistence(timeout: 5), "the payments page does not list the payment")
+        XCTAssertTrue(paid.label.contains("¥3,480"), "a payment does not say how much: \(paid.label)")
+        XCTAssertFalse(paid.label.contains("还没确认"), "a confirmed payment says it is not confirmed: \(paid.label)")
+        XCTAssertTrue(app.buttons["payment-payment-unknown"].label.contains("可能付了，还没确认"), "an unconfirmed payment does not say so")
+        attachScreenshot("payments made", app: app)
+        paid.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "M-20261201")).firstMatch.waitForExistence(timeout: 5), "a payment's page does not show its order number")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-23-vault-no-payments")
+        XCTAssertTrue(empty.navigationBars.firstMatch.waitForExistence(timeout: 10), "the vault did not open")
+        XCTAssertFalse(empty.buttons["payments-made"].exists, "the vault offers a payments page when nothing was paid")
+    }
+
+    func testAllowancesAreGroupedByHowLongTheyLastAndTakenBackFromTheirOwnPage() throws {
+        let app = DemoApp.launch("next-3-her-allowances")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the page of things not asked again has no list")
+        for heading in ["以后都行", "几天内都行", "这件事里都行"] {
+            XCTAssertTrue(page.staticTexts[heading].firstMatch.waitForExistence(timeout: 5), "no group says \(heading)")
+        }
+        XCTAssertFalse(app.buttons["撤销"].exists, "a list row still carries a take-back button that is easy to hit by accident")
+        let hold = app.buttons["allowances-hold"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(hold, in: app), "the wait before sending is not on this page")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "10 秒", "10 秒")).firstMatch.exists, "the wait does not show the current 10 seconds")
+        app.swipeDown()
+
+        let hotel = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "在酒店网站上填入住信息")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(hotel, in: app), "the hotel task has no row")
+        XCTAssertTrue(hotel.label.contains("订酒店"), "the row does not say which task it is for: \(hotel.label)")
+        hotel.tap()
+        let ask = app.buttons["以后先问我"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 5), "an allowance cannot be taken back from its own page")
+        ask.tap()
+        XCTAssertTrue(ask.waitForNonExistence(timeout: 5), "taking an allowance back does not return to the list")
+        XCTAssertFalse(hotel.exists, "an allowance that was taken back is still listed")
+        XCTAssertFalse(page.staticTexts["这件事里都行"].exists, "an empty group keeps its heading")
+        XCTAssertTrue(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "给 田中 发邮件")).firstMatch.exists, "taking one back removed another one")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-3-her-allowances-empty")
+        XCTAssertTrue(empty.staticTexts["还没有不用再问的事"].waitForExistence(timeout: 10), "the empty page does not say there is nothing")
+        XCTAssertFalse(empty.staticTexts["以后都行"].exists, "the empty page shows a group")
     }
 
     func testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll() throws {
@@ -375,7 +819,7 @@ final class SettingsPagesTests: XCTestCase {
     func testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone() throws {
         let app = DemoApp.launch("next-16-done-action-memory")
         XCTAssertTrue(app.staticTexts["2027 年 1 月搬到东京"].waitForExistence(timeout: 10), "the changed memory's page does not say which memory it was")
-        XCTAssertTrue(app.staticTexts["12 月搬到东京"].exists, "the changed memory's page does not show what it said before")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "原来是", "12 月搬到东京")).firstMatch.exists, "the changed memory's page does not show what it said before")
         let why = app.descendants(matching: .any)["done-action-why"]
         XCTAssertTrue(why.label.contains("你在对话里说"), "the page does not say the owner asked for it: \(why.label)")
         XCTAssertTrue(why.label.contains("我下个月搬到东京"), "the page does not quote what the owner said: \(why.label)")
@@ -402,6 +846,190 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(page.buttons["done-action-file-undo"].exists, "the undo button stays after undoing")
     }
 
+    func testTheSkillsPageListsYoursAndBuiltInAndABuiltInOneCannotBeDeleted() throws {
+        let app = DemoApp.launch("next-20-her-skills")
+        let own = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "把收据整理成报销表时用")).firstMatch
+        XCTAssertTrue(own.waitForExistence(timeout: 10), "the owner's skill is not listed with when it is used")
+        let off = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "已停用"))
+        XCTAssertEqual(off.count, 1, "only the skill that is off should say so")
+        let add = app.buttons["添加技能"].firstMatch
+        XCTAssertTrue(add.exists, "the page has no way to add a skill")
+        let tell = app.buttons["和 Himawari 说一个"].firstMatch
+        XCTAssertTrue(DemoApp.tap(add, until: tell), "the add button does not offer telling Himawari a skill")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        XCTAssertTrue(tell.waitForNonExistence(timeout: 5), "tapping elsewhere does not close the add menu")
+        own.tap()
+        XCTAssertTrue(app.staticTexts["日期要用收据上的，不是今天"].waitForExistence(timeout: 5), "the skill does not show the words it was learned from")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "4 次")).firstMatch.exists, "the skill does not say how often it was read")
+        app.terminate()
+
+        let bundled = DemoApp.launch("next-20-her-skill-bundled")
+        XCTAssertTrue(bundled.buttons["在对话里改"].waitForExistence(timeout: 10), "a built-in skill cannot be changed in chat")
+        XCTAssertFalse(bundled.buttons["删除"].exists, "a built-in skill offers a delete button")
+        XCTAssertFalse(bundled.buttons["换回自带的"].exists, "an unchanged built-in skill offers going back to itself")
+        XCTAssertFalse(bundled.staticTexts["用起来怎么样"].exists, "a built-in skill shows a usage section")
+    }
+
+    func testASkillShowsWhatAVersionChangedAndGoesBackToTheOneBefore() throws {
+        let app = DemoApp.launch("next-20-her-skill-changes")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "每段下面算小计")).firstMatch.waitForExistence(timeout: 10), "the version does not show the line it added")
+        let back = app.buttons["换回第 1 版"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "the version in use does not offer the one before it")
+        back.tap()
+        XCTAssertTrue(app.buttons["换回第 2 版"].waitForExistence(timeout: 5), "going back to version 1 does not offer version 2 again")
+        XCTAssertFalse(app.buttons["换回第 1 版"].exists, "version 1 is still offered after going back to it")
+    }
+
+    func testTheSoulPageShowsItsWordsAndSavesAnEditAsANewVersion() throws {
+        let app = DemoApp.launch("next-26-her-soul")
+        XCTAssertTrue(app.staticTexts["只说结论。要细节时再展开。"].waitForExistence(timeout: 10), "the Soul page does not show its words")
+        XCTAssertFalse(app.buttons["soul.proposal"].exists, "the page says a change is suggested when none is")
+        app.buttons["编辑"].firstMatch.tap()
+        let words = app.textViews["soul.text"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 5), "the words cannot be edited")
+        let save = app.buttons["存"].firstMatch
+        XCTAssertFalse(save.isEnabled, "nothing changed and it can still be saved")
+        words.typeText("多问一句。")
+        XCTAssertTrue(save.isEnabled, "a changed text cannot be saved")
+        save.tap()
+        XCTAssertTrue(words.waitForNonExistence(timeout: 5), "saving does not close the editor")
+        let version = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "第 3 版")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(version, in: app), "saving did not make a new version")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["花钱、发信、删东西照样先问你，写在这里也不会变。"].firstMatch, in: app), "the page does not say that spending, sending and deleting still ask first")
+    }
+
+    func testASoulThatIsTooLongSaysByHowMuchAndCannotBeSaved() throws {
+        let app = DemoApp.launch("next-26-her-soul-too-long")
+        let edit = app.buttons["编辑"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 10), "the Soul page offers no edit")
+        edit.tap()
+        let words = app.textViews["soul.text"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 5), "the words cannot be edited")
+        words.typeText("再多几个字")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "多了", "删掉一些才能存")).firstMatch.exists, "a text that is too long does not say by how much")
+        XCTAssertFalse(app.buttons["存"].firstMatch.isEnabled, "a text that is too long can be saved")
+    }
+
+    func testAnOlderSoulShowsItsWordsAndGoesBackAsANewVersion() throws {
+        let app = DemoApp.launch("next-26-her-soul-versions")
+        let changed = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "你在聊天里说的")).firstMatch
+        XCTAssertTrue(changed.waitForExistence(timeout: 10), "the versions do not say how each came about")
+        changed.tap()
+        XCTAssertTrue(app.staticTexts["以后跟我说话只说结论，我要细节再问你"].waitForExistence(timeout: 5), "the version does not show the words it came from")
+        XCTAssertFalse(app.buttons["换回这一版"].exists, "the version in use offers going back to itself")
+        app.terminate()
+
+        let first = DemoApp.launch("next-26-her-soul-version")
+        let back = first.buttons["换回这一版"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "an older version cannot be returned to")
+        back.tap()
+        XCTAssertTrue(first.buttons.matching(NSPredicate(format: "label CONTAINS %@", "换回第 1 版")).firstMatch.waitForExistence(timeout: 5), "going back did not make a new version")
+    }
+
+    func testASuggestedChangeToTheSoulOpensTheCardWithItsReasons() throws {
+        let app = DemoApp.launch("next-26-her-soul-proposal")
+        let suggested = app.buttons["soul.proposal"].firstMatch
+        XCTAssertTrue(suggested.waitForExistence(timeout: 10), "the Soul page does not say a change is waiting")
+        suggested.tap()
+        XCTAssertTrue(app.buttons["照这样改"].firstMatch.waitForExistence(timeout: 5), "the card cannot be agreed to")
+        XCTAssertTrue(app.buttons["不改"].firstMatch.exists, "the card cannot be turned down")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "又是一堆，你直接定")).firstMatch.exists, "the card cuts off the words it is based on")
+    }
+
+    func testASkillCanBeNamedInTheChatAndTakenOutInTwoFormatsAndOneThatIsOffCannotBeNamed() throws {
+        let app = DemoApp.launch("next-20-her-skill")
+        let use = app.buttons["用它"].firstMatch
+        XCTAssertTrue(use.waitForExistence(timeout: 10), "a skill that is on cannot be named in the chat from its page")
+        let export = app.buttons["导出"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(export, in: app), "the skill cannot be taken out")
+        export.tap()
+        XCTAssertTrue(app.buttons["技能（zip）"].waitForExistence(timeout: 5), "exporting does not offer the skill by itself")
+        XCTAssertTrue(app.buttons["插件包（zip）"].exists, "exporting does not offer a plugin package")
+        app.terminate()
+
+        let list = DemoApp.launch("next-20-her-skills")
+        let off = list.buttons.matching(NSPredicate(format: "label CONTAINS %@", "写技能")).firstMatch
+        XCTAssertTrue(off.waitForExistence(timeout: 10), "the skill that is off is not listed")
+        off.tap()
+        XCTAssertTrue(list.switches["启用"].firstMatch.waitForExistence(timeout: 5), "the skill page did not open")
+        XCTAssertFalse(list.buttons["用它"].exists, "a skill that is off can still be named")
+    }
+
+    func testATrialShowsBothSidesAndASkillWithoutOneShowsNoTrial() throws {
+        let app = DemoApp.launch("next-20-her-skill")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "6 条里，带着它做到 6 条，不带 3 条")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "the skill does not say how the trial went")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["分类各有小计，带着，2 次做到 2 次，不带，2 次做到 0 次"].waitForExistence(timeout: 5), "the trial does not compare the two sides check by check")
+        app.buttons["看两边做出来的"].tap()
+        XCTAssertTrue(app.staticTexts["交通和吃饭下面都有小计"].waitForExistence(timeout: 5), "the side with the skill does not show why a check was met")
+        XCTAssertFalse(app.staticTexts["只有一个总数，没有分类"].exists, "the two sides are mixed together")
+        app.buttons["不带"].tap()
+        XCTAssertTrue(app.staticTexts["只有一个总数，没有分类"].waitForExistence(timeout: 5), "the side without the skill does not show why a check was missed")
+        app.terminate()
+
+        let bundled = DemoApp.launch("next-20-her-skill-bundled")
+        XCTAssertTrue(bundled.buttons["在对话里改"].waitForExistence(timeout: 10), "the built-in skill page did not open")
+        XCTAssertFalse(bundled.staticTexts["试跑"].exists, "a skill that was never tried shows a trial")
+    }
+
+    func testAPluginIsOpenedFirstAndOnlyInstallsWhenAsked() throws {
+        func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        }
+        let app = DemoApp.launch("next-23-her-skill-import")
+        XCTAssertTrue(app.staticTexts["里面有 2 个技能"].waitForExistence(timeout: 10), "opening a plugin does not say how many skills are inside")
+        XCTAssertTrue(app.staticTexts["装好以后你自己登录"].exists, "the app to connect does not say signing in comes later")
+        XCTAssertTrue(app.staticTexts["1 条自动运行的命令"].exists, "what is left out is not listed")
+        row("写会议纪要", in: app).tap()
+        XCTAssertTrue(app.staticTexts["先写结论，再写谁要做什么、哪天之前。没定下来的单独列。"].waitForExistence(timeout: 5), "the full text of a skill cannot be read before installing")
+        app.navigationBars.buttons.firstMatch.tap()
+        let cancel = app.buttons["取消"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "the plugin page has no cancel button")
+        cancel.tap()
+        XCTAssertTrue(app.navigationBars["技能"].waitForExistence(timeout: 5), "cancelling did not go back to the list")
+        XCTAssertFalse(row("写会议纪要", in: app).exists, "cancelling still installed a skill")
+        app.terminate()
+
+        let installing = DemoApp.launch("next-23-her-skill-import")
+        XCTAssertTrue(installing.buttons["装上"].waitForExistence(timeout: 10), "the plugin page has no install button")
+        installing.buttons["装上"].tap()
+        XCTAssertTrue(row("追待办", in: installing).waitForExistence(timeout: 5), "installing did not add the second skill")
+        row("写会议纪要", in: installing).tap()
+        let trying = installing.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "正在试")).firstMatch
+        XCTAssertTrue(trying.waitForExistence(timeout: 5), "an installed skill does not say it is being tried")
+    }
+
+    func testAPluginCanBeTurnedOffAsAWhole() throws {
+        let app = DemoApp.launch("next-23-her-skill-package")
+        let toggle = app.switches["启用"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "the plugin page has no switch")
+        let off = app.descendants(matching: .staticText).matching(NSPredicate(format: "label CONTAINS %@", "已停用"))
+        XCTAssertEqual(off.count, 0, "a plugin that is on shows a skill as off")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertTrue(off.firstMatch.waitForExistence(timeout: 5), "turning the plugin off left its skills on")
+        XCTAssertEqual(off.count, 2, "turning the plugin off did not turn off both skills")
+        app.terminate()
+
+        let bundled = DemoApp.launch("next-20-her-skill-bundled")
+        XCTAssertTrue(bundled.buttons["在对话里改"].waitForExistence(timeout: 10), "the built-in skill page did not open")
+        XCTAssertFalse(bundled.staticTexts["来自插件包"].exists, "a built-in skill says it came from a plugin")
+    }
+
+    func testDeletingASkillAsksFirstAndTakesItOffTheList() throws {
+        let app = DemoApp.launch("next-20-her-skill")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the skill page has no list")
+        let delete = app.buttons["删除"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(delete, in: app), "the skill has no delete button")
+        delete.tap()
+        XCTAssertTrue(app.staticTexts["删除后，这个技能和所有版本都没有了，不能恢复。只是不想用可以停用。"].waitForExistence(timeout: 5), "deleting does not say it cannot be undone")
+        let confirm = try XCTUnwrap(app.buttons.matching(NSPredicate(format: "label == %@", "删除")).allElementsBoundByIndex.first(where: \.isHittable), "the question has no delete button")
+        confirm.tap()
+        XCTAssertTrue(app.navigationBars["技能"].waitForExistence(timeout: 5), "deleting did not go back to the list")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "把收据整理成报销表时用")).firstMatch.exists, "the deleted skill is still listed")
+    }
+
     func testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari() throws {
         let sent = DemoApp.launch("next-16-done-action-sent")
         XCTAssertTrue(sent.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "这件事做了就收不回来")).firstMatch.waitForExistence(timeout: 10), "a sent mail does not say it can't be taken back")
@@ -424,22 +1052,193 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(attempt.buttons["done-action-try"].exists, "the try button stays after handing it over")
     }
 
-    func testTheModelPageMarksOnlyTheChosenModelAndMovesTheMarkOnTap() throws {
+    private func owedText(_ app: XCUIApplication, containing words: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    func testOwedThingsAreGroupedByWhatIsMissingAndReadyOnesMoveToTheTop() throws {
+        let app = DemoApp.launch("next-21-her-owed")
+        let dinner = app.buttons["owed-owed-dinner"]
+        let newsletter = app.buttons["owed-owed-newsletter"]
+        XCTAssertTrue(dinner.waitForExistence(timeout: 10), "an owed thing has no row")
+        XCTAssertTrue(newsletter.exists, "the second owed thing has no row")
+        XCTAssertLessThan(dinner.frame.minY, newsletter.frame.minY, "the thing asked for more often is not first")
+        XCTAssertTrue(owedText(app, containing: "差：打电话").exists, "the group does not say what is missing")
+        XCTAssertTrue(owedText(app, containing: "要过 2 次").exists, "the group does not count how often it was asked for")
+        XCTAssertFalse(owedText(app, containing: "能办了，等你说").exists, "a thing that still lacks its ability is shown as ready")
+        XCTAssertFalse(app.buttons["owed-owed-concert"].exists, "an out-of-date thing is still among the owed ones")
+        app.terminate()
+
+        let ready = DemoApp.launch("next-21-her-owed-ready")
+        XCTAssertTrue(owedText(ready, containing: "能办了，等你说").waitForExistence(timeout: 10), "a thing that became possible is not at the top")
+        XCTAssertLessThan(ready.buttons["owed-owed-dinner"].frame.minY, ready.buttons["owed-owed-newsletter"].frame.minY)
+        XCTAssertFalse(owedText(ready, containing: "差：打电话").exists, "a thing that became possible still says what it lacked")
+        ready.buttons["owed-past"].tap()
+        let concert = ready.buttons["owed-owed-concert"]
+        XCTAssertTrue(concert.waitForExistence(timeout: 5), "an out-of-date thing is not kept in the past list")
+        XCTAssertTrue(concert.label.contains("演唱会已经过了"), "an out-of-date thing does not say why it was put away: \(concert.label)")
+    }
+
+    func testDroppingAnOwedThingKeepsItWhereItCanBePutBack() throws {
+        let app = DemoApp.launch("next-21-her-owed-thing")
+        XCTAssertTrue(app.staticTexts["那家店只接电话，帮我订位"].waitForExistence(timeout: 10), "the page does not name the thing")
+        XCTAssertTrue(owedText(app, containing: "“那家店订上了吗”").exists, "the page does not quote every time it was asked for")
+        let drop = app.buttons["owed-drop"]
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(drop, in: app), "an owed thing can't be dropped")
+        XCTAssertFalse(app.buttons["owed-put-back"].exists, "a thing still owed offers to be put back")
+        drop.tap()
+        let back = app.buttons["owed-put-back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "a dropped thing can't be put back")
+        XCTAssertFalse(app.buttons["owed-drop"].exists, "a dropped thing can be dropped again")
+        back.tap()
+        XCTAssertTrue(app.buttons["owed-drop"].waitForExistence(timeout: 5), "putting it back did not make it owed again")
+    }
+
+    func testAReadyThingOffersItsChoiceAndAMissingOneDoesNot() throws {
+        let missing = DemoApp.launch("next-21-her-owed-thing")
+        XCTAssertTrue(missing.staticTexts["那家店只接电话，帮我订位"].waitForExistence(timeout: 10))
+        XCTAssertFalse(missing.buttons["owed-accept"].exists, "a thing that still lacks its ability offers to be done")
+        missing.terminate()
+
+        let app = DemoApp.launch("next-21-her-owed-thing-ready")
+        XCTAssertTrue(app.staticTexts["那家店只接电话，帮我订位"].waitForExistence(timeout: 10))
+        let accept = app.buttons["owed-accept"]
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(accept, in: app), "a thing that became possible has no choice to do it")
+        XCTAssertEqual(accept.label, "打电话订位")
+        accept.tap()
+        XCTAssertTrue(owedText(app, containing: "在办").waitForExistence(timeout: 5), "choosing it did not mark it in progress")
+        XCTAssertFalse(app.buttons["owed-accept"].exists, "the choice stays after it was made")
+    }
+
+    func testTheTasksPageHasAnOwedRowOnlyWhenSomethingIsOwed() throws {
+        let never = DemoApp.launch("next-25-tasks-quiet")
+        let last = never.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "做过的事")).firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 10), "the tasks page did not show")
+        XCTAssertFalse(owedText(never, containing: "欠着的事").exists, "the entry shows although nothing was ever owed")
+        never.terminate()
+        let some = DemoApp.launch("next-21-her-with-owed")
+        let row = some.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "欠着的事")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: some), "the entry is missing although something is owed")
+        attachScreenshot("the owed row on the tasks page", app: some)
+        row.tap()
+        XCTAssertTrue(some.navigationBars["欠着的事"].waitForExistence(timeout: 5), "the row does not open what is owed")
+    }
+
+    private func modelRow(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+    }
+
+    func testOneTapOnAModelPutsItToUseAndTheStrengthFollowsWhatThatModelHas() throws {
         let app = DemoApp.launch("next-10-her-model")
-        let page = app.collectionViews.firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 10), "the model page has no list")
-        func row(_ name: String) -> XCUIElement {
-            page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
-        }
-        let saved = row("DeepSeek V4.1 Flash")
-        let other = row("GLM 5.3 Flash")
-        XCTAssertTrue(saved.waitForExistence(timeout: 5), "the model page has no row for the saved model")
-        XCTAssertTrue(other.exists, "the model page has no row for another model")
+        let saved = modelRow(app, "DeepSeek V4.1 Flash")
+        let other = modelRow(app, "GLM 5.3 Flash")
+        XCTAssertTrue(saved.waitForExistence(timeout: 10), "the model page has no row for the saved model")
         XCTAssertTrue(saved.isSelected, "the saved model is not marked as chosen")
         XCTAssertFalse(other.isSelected, "a model that was not chosen is marked as chosen")
+        XCTAssertTrue(app.staticTexts["opencode-go"].exists, "models are not grouped under their provider")
+        XCTAssertFalse(app.navigationBars.buttons["完成"].exists, "choosing a model still needs a second tap on 完成")
+        attachScreenshot("model-page", app: app)
+
+        let strength = app.buttons["model.thinking"]
+        XCTAssertTrue(strength.waitForExistence(timeout: 5), "推理强度 is not on the model page")
+        strength.tap()
+        for level in ["自动", "低", "高", "最高"] {
+            XCTAssertTrue(app.buttons[level].waitForExistence(timeout: 5), "the strength menu lacks \(level)")
+        }
+        XCTAssertFalse(app.buttons["标准"].exists, "the strength menu offers a level this model does not have")
+        XCTAssertFalse(app.buttons["关闭"].exists, "the strength menu offers to turn off thinking this model cannot turn off")
+        attachScreenshot("model-strength-menu", app: app)
+        app.buttons["最高"].tap()
+
         other.tap()
-        XCTAssertTrue(other.isSelected, "tapping a model did not mark it as chosen")
-        XCTAssertFalse(saved.isSelected, "the old model stayed marked after choosing another")
+        XCTAssertTrue(app.waitFor(5) { other.isSelected && !saved.isSelected }, "tapping a model did not move the mark to it")
+        XCTAssertTrue(app.waitFor(5) { strength.label.contains("高") && !strength.label.contains("最高") }, "a model without 最高 did not fall back to its closest level: \(strength.label)")
+
+        let fixed = modelRow(app, "MiniMax M3")
+        for _ in 0..<3 where !fixed.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        fixed.tap()
+        let cannot = app.descendants(matching: .any)["model.thinking.fixed"].firstMatch
+        for _ in 0..<3 where !cannot.exists { app.collectionViews.firstMatch.swipeDown() }
+        XCTAssertTrue(cannot.waitForExistence(timeout: 5), "a model whose strength cannot be set does not say so")
+        XCTAssertFalse(strength.exists, "a model whose strength cannot be set still offers the menu")
+        attachScreenshot("model-strength-fixed", app: app)
+    }
+
+    func testSearchFindsModelsByNameOrProviderAndSaysWhenNothingMatches() throws {
+        let app = DemoApp.launch("next-10-her-model")
+        XCTAssertTrue(modelRow(app, "DeepSeek V4.1 Flash").waitForExistence(timeout: 10), "the model page has no list")
+        let field = app.searchFields["搜索模型或供应商"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the model page has no search field")
+        field.tap()
+        field.typeText("glm53")
+        let match = modelRow(app, "GLM 5.3 Flash")
+        XCTAssertTrue(app.waitFor(5) { match.exists && !self.modelRow(app, "DeepSeek V4.1 Flash").exists }, "searching glm53 does not leave only GLM 5.3 Flash")
+        XCTAssertFalse(app.staticTexts["没有找到“glm53”"].exists, "a search with a match says nothing was found")
+        attachScreenshot("model-search-found", app: app)
+        field.typeText("x")
+        XCTAssertTrue(app.staticTexts["没有找到“glm53x”"].waitForExistence(timeout: 5), "a search without a match does not say so")
+        XCTAssertFalse(match.exists, "a search without a match still lists a model")
+        attachScreenshot("model-search-nothing", app: app)
+        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertTrue(match.waitForExistence(timeout: 5))
+        match.tap()
+        XCTAssertTrue(app.waitFor(5) { match.isSelected && self.modelRow(app, "DeepSeek V4.1 Flash").exists }, "choosing a search result did not put it to use and return to the whole list")
+    }
+
+    func testRefusedModelsAreOneRowThatOpensTheirReasonAndTheProvidersWords() throws {
+        let plain = DemoApp.launch("next-10-her-model")
+        XCTAssertTrue(modelRow(plain, "DeepSeek V4.1 Flash").waitForExistence(timeout: 10), "the model page has no list")
+        plain.collectionViews.firstMatch.swipeUp()
+        XCTAssertFalse(plain.buttons["model.refused"].exists, "a page where every model works shows the unavailable row")
+        plain.terminate()
+
+        let app = DemoApp.launch("next-10-her-model-refused")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the model page has no list")
+        let entry = app.buttons["model.refused"]
+        for _ in 0..<4 where !entry.isHittable { page.swipeUp() }
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "refused models have no unavailable row")
+        XCTAssertTrue(entry.label.contains("2"), "the unavailable row does not say how many: \(entry.label)")
+        XCTAssertFalse(modelRow(app, "Kimi K3").exists, "a refused model is offered as a choice")
+        attachScreenshot("model-page-with-refused", app: app)
+        entry.tap()
+        XCTAssertTrue(app.navigationBars["暂时用不了"].waitForExistence(timeout: 5), "the unavailable row opens no page")
+        XCTAssertTrue(app.staticTexts["opencode-go"].exists, "the unavailable page does not name the provider")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "供应商拒绝使用")).firstMatch.exists, "the unavailable page does not say why")
+        XCTAssertTrue(app.links["去供应商那里处理"].exists || app.buttons["去供应商那里处理"].exists, "the provider's own link is not offered")
+        attachScreenshot("model-refused-list", app: app)
+        app.buttons["model.refused.opencode-go/kimi-k3"].tap()
+        XCTAssertTrue(app.buttons["model.refused.recheck"].waitForExistence(timeout: 5), "tapping a refused model does not open its detail with a recheck button")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "subscription has ended")).firstMatch.exists, "the detail does not show the provider's own words")
+    }
+
+    func testAutomaticNamesTheModelInUseAndOnlyExaminedJobsShowAScore() throws {
+        func text(_ app: XCUIApplication, _ start: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", start)).firstMatch
+        }
+        let untested = DemoApp.launch("next-22-her-model-automatic")
+        XCTAssertTrue(text(untested, "现在用 GLM 5.3 Flash").waitForExistence(timeout: 10), "自动没写出现在用的是谁")
+        let page = untested.collectionViews.firstMatch
+        let jobs = untested.buttons["model.jobs"]
+        for _ in 0..<4 where !jobs.isHittable { page.swipeUp() }
+        jobs.tap()
+        XCTAssertTrue(untested.navigationBars["哪种活用哪个模型"].waitForExistence(timeout: 5), "点不开“哪种活用哪个模型”")
+        XCTAssertTrue(text(untested, "还没考，跟聊天用同一个").waitForExistence(timeout: 5), "没考过的活没写还没考")
+        XCTAssertFalse(text(untested, "道题答对").exists, "没考过的活显示了成绩")
+        attachScreenshot("model-jobs", app: untested)
+        untested.terminate()
+
+        let examined = DemoApp.launch("next-22-her-model-jobs")
+        let title = examined.buttons["model.job.thread-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "考过的活点不开")
+        XCTAssertTrue(title.label.contains("8 道题答对 8 道"), "考过的活没写成绩：\(title.label)")
+        XCTAssertFalse(examined.buttons["model.job.acceptance"].exists, "没考过的活能点开")
+        title.tap()
+        let chosen = examined.descendants(matching: .any)["model.standing.0"].firstMatch
+        XCTAssertTrue(chosen.waitForExistence(timeout: 5), "成绩页没有列出考过的模型")
+        XCTAssertTrue(chosen.isSelected, "成绩页没标出选中的模型")
+        XCTAssertFalse(examined.descendants(matching: .any)["model.standing.1"].firstMatch.isSelected, "没选中的模型也打了勾")
+        XCTAssertTrue(text(examined, "换聊天用的模型重做一次").exists, "没写不合格时怎么办")
     }
 
     func testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt() throws {
@@ -451,6 +1250,57 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(voiceprint.waitForExistence(timeout: 5), "the voice page has no voiceprint row")
         voiceprint.tap()
         XCTAssertTrue(app.staticTexts["删掉我的声纹？"].waitForExistence(timeout: 5), "tapping a recorded voiceprint did not ask before deleting it")
+    }
+
+    func testTheCalendarPageOffersThreeAnswersPerAbilityAndKeepsTheOneChosen() {
+        let app = DemoApp.launch("next-15-her-calendar")
+        checkAbility("calendar.create", from: "直接做", to: "先问我", in: app)
+        checkAbility("calendar.create", from: "先问我", to: "不许", in: app)
+        let note = app.staticTexts["读过网页或邮件后，改动照样先问你。"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(note, in: app), "the calendar page does not say that outside content still asks first")
+        XCTAssertFalse(app.descendants(matching: .any)["ability-device_reminder.create"].exists, "the calendar page lists an ability of another app")
+    }
+
+    func testDeletingCalendarEventsCanNeverBeDoneWithoutAsking() {
+        let app = DemoApp.launch("next-15-her-calendar")
+        let row = ability("calendar.delete", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the calendar page has no choice for deleting events")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "the choice for deleting events can't be scrolled into view")
+        XCTAssertTrue(DemoApp.tap(row, until: app.buttons["不许"].firstMatch), "tapping the choice for deleting events did not open its menu")
+        XCTAssertTrue(app.buttons["先问我"].firstMatch.exists, "deleting events can't be set to ask first")
+        XCTAssertFalse(app.buttons["直接做"].exists, "deleting events offers to go ahead without asking")
+    }
+
+    func testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn() {
+        let app = DemoApp.launch("next-15-her-calendar-intro")
+        XCTAssertTrue(app.buttons["打开日历"].firstMatch.waitForExistence(timeout: 10), "the page is not the one shown before calendar syncing is turned on")
+        checkAbility("calendar.create", from: "直接做", to: "先问我", in: app)
+    }
+
+    func testTheRemindersPageOffersTheSameThreeAnswers() {
+        let app = DemoApp.launch("next-15-her-reminders")
+        checkAbility("device_reminder.create", from: "直接做", to: "先问我", in: app)
+        checkAbility("device_reminder.create", from: "先问我", to: "直接做", in: app)
+        XCTAssertFalse(app.descendants(matching: .any)["ability-calendar.create"].exists, "the reminders page lists an ability of another app")
+    }
+
+    private func ability(_ action: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons["ability-\(action)"].firstMatch
+    }
+
+    private func checkAbility(_ action: String, from: String, to: String, in app: XCUIApplication) {
+        let row = ability(action, in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "\(action) has no choice")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "\(action) can't be scrolled into view")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { shown(row).contains(from) }, "\(action) does not start on \(from): \(shown(row))")
+        let option = app.buttons[to].firstMatch
+        XCTAssertTrue(DemoApp.tap(row, until: option), "\(action) does not offer \(to)")
+        option.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { shown(row).contains(to) }, "\(action) did not switch to \(to): \(shown(row))")
+    }
+
+    private func shown(_ row: XCUIElement) -> String {
+        row.label + " " + (row.value as? String ?? "")
     }
 
     func testListeningThatCouldNotStartSaysWhyAndTheUntouchedIntroDoesNot() {
@@ -497,6 +1347,30 @@ final class SettingsPagesTests: XCTestCase {
         }
     }
 
+    func testTimersShowWhatComesNextFirstPausedOnesLastAndEveryActionSaysWhatItDoes() throws {
+        let app = DemoApp.launch("next-9-timers")
+        let page = app.collectionViews.firstMatch
+        let next = page.staticTexts["接下来"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 10), "the timers page does not start with what comes next")
+        let paused = page.staticTexts["暂停了"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(paused, in: app), "the paused timer has no group of its own")
+        if next.exists { XCTAssertLessThan(next.frame.minY, paused.frame.minY, "paused timers come before the next ones") }
+        app.terminate()
+
+        let one = DemoApp.launch("next-9-timer-paused")
+        let resume = one.buttons["继续"].firstMatch
+        let cancel = one.buttons["撤销"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(cancel, in: one), "a timer's own page has no take-back button")
+        XCTAssertTrue(resume.exists, "a paused timer cannot be resumed from its own page")
+        XCTAssertLessThan(resume.frame.maxY, cancel.frame.minY, "taking the timer back is not the last action")
+        XCTAssertTrue(one.staticTexts["撤销后不再到点，也不能恢复。"].firstMatch.exists, "the take-back button does not say what happens")
+        one.terminate()
+
+        let running = DemoApp.launch("next-9-timers-reminders")
+        XCTAssertTrue(running.staticTexts["接下来"].firstMatch.waitForExistence(timeout: 10), "the running reminders have no group")
+        XCTAssertFalse(running.staticTexts["暂停了"].firstMatch.exists, "a page without paused timers shows an empty paused group")
+    }
+
     func testALongMemoryShowsItsWholeTextAndTheButtonsBelowItAtEveryTextSize() throws {
         let lastSentence = "报销截止是每月二十五号，过了就要等下个月。"
         for size in [nil, DemoApp.largestText] {
@@ -515,9 +1389,12 @@ final class SettingsPagesTests: XCTestCase {
 
     func testRecentTidyUpsOpenABatchWithItsUndoAndThePlainMemoryPageHasNone() {
         let app = DemoApp.launch("next-13-memory-tidy-ups")
-        XCTAssertTrue(app.staticTexts["最近的整理"].firstMatch.waitForExistence(timeout: 10), "the memory page has no recent tidy-ups group")
+        let tidyUps = app.buttons["最近的整理"].firstMatch
+        XCTAssertTrue(app.navigationBars["记忆"].waitForExistence(timeout: 10), "the memory page did not show")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(tidyUps, in: app), "the memory page has no recent tidy-ups row")
+        tidyUps.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "顺带改了 2 条")).firstMatch
-        XCTAssertTrue(row.exists, "the cascade batch is not listed")
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the cascade batch is not listed")
         row.tap()
         let undo = app.buttons["撤回这一批"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(undo, in: app), "the batch page has no undo")
@@ -525,17 +1402,56 @@ final class SettingsPagesTests: XCTestCase {
         app.terminate()
         let plain = DemoApp.launch("05-memory")
         XCTAssertTrue(plain.navigationBars.firstMatch.waitForExistence(timeout: 10), "the memory page did not show")
-        XCTAssertFalse(plain.staticTexts["最近的整理"].firstMatch.exists, "a memory page without batches shows the recent tidy-ups group")
+        for _ in 0..<4 { plain.swipeUp() }
+        XCTAssertTrue(plain.descendants(matching: .any)["记住新的事"].firstMatch.exists, "the memory page does not end with its settings")
+        XCTAssertFalse(plain.buttons["最近的整理"].firstMatch.exists, "a memory page without batches shows a recent tidy-ups row")
+    }
+
+    func testEachMemorySaysWhereItCameFromAndOnlyTheOwnersWordsSayYouSaid() {
+        let app = DemoApp.launch("next-22-memory-sources")
+        let row = { (text: String) in app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(row("对花生过敏").waitForExistence(timeout: 10), "the memory page did not show")
+        XCTAssertTrue(row("对花生过敏").label.contains("你说的"), "the owner's own words are not marked as said by the owner")
+        XCTAssertTrue(row("住在东京北区").label.contains("你给的文件"), "a memory from a file does not say so")
+        XCTAssertTrue(row("去大阪的航班").label.contains("来自邮件"), "a memory from a mail does not say so")
+        XCTAssertFalse(row("去大阪的航班").label.contains("你说的"), "a memory from a mail is shown as said by the owner")
+        app.terminate()
+        let mail = DemoApp.launch("next-22-memory-from-mail")
+        XCTAssertTrue(mail.descendants(matching: .any)["memory-detail-text"].firstMatch.waitForExistence(timeout: 10), "the memory from a mail did not open")
+        XCTAssertFalse(mail.descendants(matching: .any)["memory-file-batch"].firstMatch.exists, "a memory from a mail offers a file to open")
+    }
+
+    func testAMemoryFromAFileOpensThatFilesMemoriesWithAnUndo() {
+        let app = DemoApp.launch("next-22-memory-from-file")
+        let file = app.descendants(matching: .any)["memory-file-batch"].firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 10), "the memory does not name the file it came from")
+        file.tap()
+        XCTAssertTrue(app.navigationBars["记忆导出.md"].firstMatch.waitForExistence(timeout: 10), "the file page is not titled with the file")
+        XCTAssertTrue(app.buttons["memory-file-undo"].firstMatch.exists, "the file page has no undo")
+        XCTAssertFalse(app.staticTexts["对花生过敏"].firstMatch.exists, "the file page lists a memory that did not come from the file")
+        app.terminate()
+        let direct = DemoApp.launch("next-22-memory-file")
+        XCTAssertTrue(direct.buttons["memory-file-undo"].firstMatch.waitForExistence(timeout: 10), "opening the file's batch from the chat does not show the file page")
+    }
+
+    func testRecheckedSourcesListWhereEachMemoryCameFromWithAnUndo() {
+        let app = DemoApp.launch("next-22-memory-recheck")
+        XCTAssertTrue(app.buttons["memory-recheck-undo"].firstMatch.waitForExistence(timeout: 10), "the recheck page has no undo")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(line("来自邮件").exists, "the recheck page does not say which memory came from a mail")
+        XCTAssertTrue(line("你说的").exists, "the recheck page does not say which memory the owner said")
     }
 
     func testTheDeveloperAppPageComparesBuildsAndOpensAHangDownToItsFrames() {
         let app = DemoApp.launch("next-14-her-developer-app")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
-        XCTAssertTrue(line("滚动掉帧 · 2026.1209.1").waitForExistence(timeout: 10), "the app page does not lead with the newest build's scroll hitches")
+        XCTAssertTrue(line("iPhone 滚动掉帧 · 12 月 7 日").waitForExistence(timeout: 10), "the app page does not lead with the iPhone's latest day")
         XCTAssertTrue(line("目标 < 5 ms/s").exists, "the app page does not say the target")
         XCTAssertTrue(app.descendants(matching: .any)["developer.timeline"].firstMatch.exists, "the app page has no MetricKit line")
+        XCTAssertTrue(line("太短不判断").exists, "a page scrolled for a few seconds is judged")
+        XCTAssertTrue(line("等苹果的数").exists, "a build Apple has not measured yet does not say so")
         let worse = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "比上一版多", "比上一版多"))
-        XCTAssertTrue(worse.firstMatch.exists, "the newest build is not compared with the one before")
+        XCTAssertTrue(worse.firstMatch.exists, "a build that got worse is not compared with the one before")
         XCTAssertEqual(worse.count, 1, "a build that did not get worse is marked worse")
         let hangs = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "卡死")).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(hangs, in: app), "the app page has no hang line")
@@ -549,16 +1465,24 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(line("BubbleLayout.swift:88").exists, "our own frame has no file and line")
     }
 
-    func testARunPageShowsItsTimeWaterfallAndContextAndEachRowOpensItsStep() {
+    func testARunPageShowsItsTimeAndWaterfallAndEachRowOpensItsStep() {
         let app = DemoApp.launch("next-14-her-developer-run")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
         XCTAssertTrue(line("明天适合去镰仓吗").waitForExistence(timeout: 10), "the run page does not show its question")
-        XCTAssertFalse(app.descendants(matching: .any)["pinned.developer.range"].firstMatch.exists, "a single run shows a time range it does not use")
+        XCTAssertFalse(app.buttons["developer.range"].firstMatch.exists, "a single run shows a time range it does not use")
         XCTAssertTrue(line("明天晴，适合去").exists, "the run page does not show its answer")
         XCTAssertTrue(line("用时 9.0 秒").exists, "the run page does not say how long it took")
         XCTAssertTrue(line("另外等你批准 1.0 秒").exists, "the time waiting for approval is not set apart")
         let tool = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "web_search")).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(tool, in: app), "the waterfall has no tool row")
+        tool.tap()
+        XCTAssertTrue(app.staticTexts["输入"].firstMatch.waitForExistence(timeout: 10), "a tool row does not open its input")
+        XCTAssertTrue(app.staticTexts["输出"].firstMatch.exists, "a tool step does not show its output")
+        XCTAssertFalse(app.buttons["developer.range"].firstMatch.exists, "a single step shows a time range it does not use")
+    }
+
+    func testWhatWasSentOpensPartByPart() {
+        let app = DemoApp.launch("next-14-her-developer-run-sent")
         let history = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "以前的对话")).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(history, in: app), "the context has no part for earlier messages")
         history.tap()
@@ -577,11 +1501,6 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(history, in: app), "the earlier messages row is gone after closing its material")
         history.tap()
         XCTAssertFalse(owner.waitForExistence(timeout: 2), "a context part does not close again")
-        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(tool, in: app), "the tool row is gone after closing a context part")
-        tool.tap()
-        XCTAssertTrue(app.staticTexts["输入"].firstMatch.waitForExistence(timeout: 10), "a tool row does not open its input")
-        XCTAssertTrue(app.staticTexts["输出"].firstMatch.exists, "a tool step does not show its output")
-        XCTAssertFalse(app.descendants(matching: .any)["pinned.developer.range"].firstMatch.exists, "a single step shows a time range it does not use")
     }
 
     func testEarlierMaterialListsEachKindAndOpensItsText() {
@@ -595,6 +1514,31 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(environment, in: app), "the environment row scrolls away")
         environment.tap()
         XCTAssertTrue(app.staticTexts["原文"].firstMatch.waitForExistence(timeout: 10), "a kind of earlier material does not open its text")
+    }
+
+    func testToolDefinitionsShowWhichStayAndWhichCanBeLoaded() {
+        let app = DemoApp.launch("next-14-her-developer-step-tools")
+        let element = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        let definitions = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "工具定义")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(definitions, in: app), "the step has no tool definitions row")
+        XCTAssertTrue(definitions.label.contains("常驻 8 个"), "the row does not say how many tools stay: \(definitions.label)")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(element("追加在末尾"), in: app), "the row does not say how a found tool is loaded")
+        let loadable = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "可按需加载 10 个")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(loadable, in: app), "the row does not say how many tools can be loaded")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(element("rule_create"), in: app), "the loadable tools are not listed")
+        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(loadable, in: app), "the loadable row scrolls away")
+        loadable.tap()
+        XCTAssertFalse(element("rule_create").waitForExistence(timeout: 2), "the loadable tools do not close again")
+    }
+
+    func testToolDefinitionsRecordedWithoutLoadingClaimNothingAboutIt() {
+        let app = DemoApp.launch("next-14-her-developer-step")
+        let definitions = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "工具定义")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(definitions, in: app), "the step has no tool definitions row")
+        XCTAssertFalse(definitions.label.contains("常驻"), "a call without a loading record claims which tools stay")
+        definitions.tap()
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "web_search")).firstMatch, in: app), "the tool definitions do not open")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "可按需加载")).firstMatch.exists, "a call without a loading record offers loadable tools")
     }
 
     func testTheCachePageSplitsMissedMoneyByCauseAndLeadsToEachMiss() {
@@ -639,16 +1583,25 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(line("两轮之间续缓存").exists, "a keepalive row shows when nothing kept the cache warm")
     }
 
-    func testTheMoneyPageDrawsTheMonthAgainstItsCapAndOpensTheCostliestRuns() {
+    func testTheMoneyPageFollowsTheColumnYouTapAndDrawsTheMonthAgainstItsCap() {
         let app = DemoApp.launch("next-14-her-developer-money")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
-        XCTAssertTrue(line("本月到昨天").waitForExistence(timeout: 10), "the money page does not lead with this month")
-        XCTAssertTrue(line("月底预计").exists, "the money page does not forecast the month end")
-        XCTAssertTrue(app.descendants(matching: .any)["developer.budget"].firstMatch.exists, "the money page has no month chart")
-        let costly = app.staticTexts["最贵的几轮"].firstMatch
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(costly, in: app), "the money page does not list the costliest runs")
-        let wasted = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "缓存可以避免的重算")).firstMatch
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(wasted, in: app), "the money wasted on cache misses does not open the cache page")
+        XCTAssertTrue(line("没超过上限").waitForExistence(timeout: 10), "the money page does not say whether the month stays under its cap")
+        XCTAssertTrue(app.staticTexts["这 7 天里，谁花的"].firstMatch.exists, "the money page does not split who spent it")
+        XCTAssertFalse(app.descendants(matching: .any)["developer.budget"].firstMatch.exists, "the daily view already draws the month")
+        let backs = app.navigationBars.buttons.count
+        let columns = app.descendants(matching: .any)["developer.columns"].firstMatch
+        let december18 = CGVector(dx: 0.71, dy: 0.7)
+        columns.coordinate(withNormalizedOffset: december18).tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "12 月")).firstMatch.waitForExistence(timeout: 10), "tapping a day does not list that day")
+        XCTAssertFalse(app.staticTexts["这 7 天里，谁花的"].firstMatch.exists, "tapping a day keeps listing the whole range")
+        XCTAssertEqual(app.navigationBars.buttons.count, backs, "tapping a day opened another page")
+        app.buttons["本月累计"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["developer.budget"].firstMatch.waitForExistence(timeout: 10), "the month view has no month chart")
+        let cache = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "重算以前的内容")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(cache, in: app), "the money page does not lead to the cache page")
+        cache.tap()
+        XCTAssertTrue(line("没到底线 85%").waitForExistence(timeout: 10), "the cache row does not open the cache page")
     }
 
     func testTheServerPageShowsReleasesAndMachineLoadAndOpensOneRelease() {
@@ -666,78 +1619,128 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(release, in: app), "the live release is not listed")
         release.tap()
         XCTAssertTrue(line("这一版期间的轮次").waitForExistence(timeout: 10), "a release does not open its page")
-        XCTAssertFalse(app.descendants(matching: .any)["pinned.developer.range"].firstMatch.exists, "one release shows a time range it does not use")
+        XCTAssertFalse(app.buttons["developer.range"].firstMatch.exists, "one release shows a time range it does not use")
     }
 
-    func testTheEvalsPageNamesWhatWentBackAndASuiteSortsItsWrongQuestions() {
-        let app = DemoApp.launch("next-14-her-developer-evals")
+    func testTheRecallPageSplitsQuestionsByKindAndOpensTheWrongOnes() {
+        let app = DemoApp.launch("next-14-her-developer-recall")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
-        XCTAssertTrue(line("套比上一版退步").waitForExistence(timeout: 10), "the evals page does not lead with how many suites went back")
-        XCTAssertTrue(app.staticTexts["这一版新错的题"].firstMatch.exists, "the evals page does not list the newly wrong questions")
-        let wrong = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "那家拉面店叫什么")).firstMatch
-        XCTAssertTrue(wrong.exists, "a newly wrong question is not listed")
-        wrong.tap()
-        XCTAssertTrue(app.staticTexts["错的题"].firstMatch.waitForExistence(timeout: 10), "a suite does not open its wrong questions")
-        XCTAssertTrue(line("这一版新错").exists, "a wrong question does not say it is new in this version")
-        XCTAssertTrue(line("一直错").exists, "a question wrong in every version is not told apart")
+        XCTAssertTrue(line("10 道错了 3 道").waitForExistence(timeout: 10), "the recall page does not lead with the kind it gets wrong most")
+        let direct = line("直接问")
+        XCTAssertTrue(direct.exists, "the recall page has no line for plain questions")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "直接问")).firstMatch.exists, "a kind with nothing wrong opens an empty list")
+        let inferred = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "没直说，要自己联想")).firstMatch
+        XCTAssertTrue(inferred.exists, "the kind with wrong answers cannot be opened")
+        inferred.tap()
+        XCTAssertTrue(line("上次去大阪住哪家").waitForExistence(timeout: 10), "a kind does not open its wrong questions")
     }
 
-    func testAFeaturePageCountsRealUseAndOpensTheRunsBehindACount() {
-        let app = DemoApp.launch("next-14-her-developer-feature")
-        XCTAssertTrue(app.staticTexts["实际使用"].firstMatch.waitForExistence(timeout: 10), "a feature page does not lead with real use")
-        XCTAssertTrue(app.staticTexts["评测"].firstMatch.exists, "a feature page does not show its evals")
-        let denied = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "你拒绝的批准")).firstMatch
-        XCTAssertTrue(denied.exists, "a count of real use cannot be opened")
-        denied.tap()
-        let runs = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "你拒绝了批准的轮次")).firstMatch
-        XCTAssertTrue(runs.waitForExistence(timeout: 10), "a count does not open the runs behind it")
+    func testTheFailedPageTellsFailedCallsFromBlockedOnesAndAReasonListsEachCall() {
+        let app = DemoApp.launch("next-14-her-developer-failed")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
+        let failed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "BROWSER_NAVIGATION_FAILED")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(failed, in: app), "a failure reason is not listed")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("被拦下的原因"), in: app), "blocked calls are not told apart from failed ones")
+        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(failed, in: app), "the failure reason went away")
+        failed.tap()
+        XCTAssertTrue(line("net::ERR_HTTP_RESPONSE_CODE_FAILURE").waitForExistence(timeout: 10), "a reason does not show what the tool returned")
+        app.terminate()
+
+        let none = DemoApp.launch("next-14-her-developer-toolerror-none")
+        XCTAssertTrue(none.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "这段时间没有")).firstMatch.waitForExistence(timeout: 10), "a reason with no calls is not empty")
+        XCTAssertFalse(none.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "ERR_HTTP")).firstMatch.exists, "a reason with no calls shows another reason's calls")
+    }
+
+    func testTheProactiveAndErrandPagesCountWhatReallyHappened() {
+        let app = DemoApp.launch("next-14-her-developer-proactive")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
+        XCTAssertTrue(line("看了 53 件事，开口 8 次").waitForExistence(timeout: 10), "the proactive page does not say how much it looked at and how often it spoke")
+        XCTAssertTrue(line("来了邮件").exists, "the proactive page does not say why it spoke")
+        let reviews = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "自己回顾")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(reviews, in: app), "the proactive page has no line for its own reviews")
+        reviews.tap()
+        XCTAssertTrue(line("连着 6 次没开口").waitForExistence(timeout: 10), "the reviews do not open their own list")
+        app.terminate()
+
+        let errands = DemoApp.launch("next-14-her-developer-errands")
+        let entry = { (text: String) in errands.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
+        XCTAssertTrue(entry("撤回没撤成 2 次").waitForExistence(timeout: 10), "the errand page does not lead with what keeps failing")
+        XCTAssertTrue(entry("问过你 4 次，你都同意了").exists, "the errand page does not count only what it asked face to face")
+        errands.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "改文件")).firstMatch.tap()
+        XCTAssertTrue(entry("没撤成 · 后来又改过").waitForExistence(timeout: 10), "a kind of errand does not open what it did each time")
+    }
+
+    func testACalmDeveloperPageListsNothingAndTooFewRunsAreNotJudged() {
+        let app = DemoApp.launch("next-14-her-developer-calm")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
+        XCTAssertTrue(line("都正常，没有要看的").waitForExistence(timeout: 10), "a calm page does not say so")
+        XCTAssertTrue(app.descendants(matching: .any)["developer.verdict.good"].firstMatch.exists, "a calm page is not marked good")
+        XCTAssertFalse(line("件要看").exists, "a calm page still counts things to look at")
+        XCTAssertFalse(line("没撤成").exists, "a calm page still lists a problem")
+        app.terminate()
+
+        let few = DemoApp.launch("next-14-her-developer-ttft-few")
+        XCTAssertTrue(few.descendants(matching: .any)["developer.verdict.unsure"].firstMatch.waitForExistence(timeout: 10), "three runs are enough to be judged")
+        XCTAssertFalse(few.descendants(matching: .any)["developer.verdict.bad"].firstMatch.exists, "three runs are judged bad")
+        XCTAssertEqual(few.buttons["developer.range"].firstMatch.value as? String, "24 小时", "the range button does not say the range the page really covers")
+        XCTAssertFalse(few.staticTexts["最慢的"].exists, "a page with no slow run lists the slowest")
+    }
+
+    func testARunSwitchesToWhatWasSentWithoutOpeningAnotherPage() {
+        let app = DemoApp.launch("next-14-her-developer-run")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
+        let sent = app.buttons["发给模型的内容"].firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 10), "a run cannot switch to what was sent")
+        XCTAssertFalse(line("按发送顺序").exists, "a run starts on what was sent")
+        sent.tap()
+        XCTAssertTrue(line("模型 第 1 次，按发送顺序").waitForExistence(timeout: 10), "switching does not show what was sent")
+        let second = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "模型 第 2 次")).firstMatch
+        second.tap()
+        XCTAssertTrue(line("模型 第 2 次，按发送顺序").waitForExistence(timeout: 10), "picking another call does not show that call")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["每一轮"].firstMatch.waitForExistence(timeout: 10), "switching inside a run piled up pages to go back through")
     }
 
     func testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus() {
-        let app = DemoApp.launch("next-3-her")
+        let app = DemoApp.launch("next-3-her-settings")
         let page = app.collectionViews.firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 10), "the Himawari page has no list")
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the settings page has no list")
         let entry = page.buttons["开发者"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(entry, in: app), "an operator instance shows no developer entry")
         entry.tap()
-        XCTAssertTrue(app.staticTexts["要处理 4"].firstMatch.waitForExistence(timeout: 10), "the developer page shows nothing to fix")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
-        XCTAssertTrue(line("2 / 46 轮").exists, "the failed runs are not shown")
-        XCTAssertTrue(app.buttons["7 天"].firstMatch.exists, "the developer page has no time range")
-        let firstText = line("对话 10 秒内出字")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(firstText, in: app), "the developer page has no first-text line")
-        firstText.tap()
-        XCTAssertTrue(line("对话里 10 秒内出第一个字").waitForExistence(timeout: 10), "the first-text line does not open its page")
-        XCTAssertTrue(line("在图上拖选一段看轮次").exists, "the first-text page does not say the chart can be dragged")
-        XCTAssertFalse(app.buttons["清除"].exists, "the first-text page lists runs before any span is picked")
+        XCTAssertTrue(line("6 件要看").waitForExistence(timeout: 10), "the developer page does not say how much needs a look")
+        XCTAssertTrue(app.descendants(matching: .any)["developer.verdict.bad"].firstMatch.exists, "the developer page is not marked bad")
+        XCTAssertEqual(app.buttons["developer.range"].firstMatch.value as? String, "7 天", "the developer page does not say its time range")
+        let speed = app.buttons["developer.tile.ttft"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(speed, in: app), "the developer page has no speed tile")
+        XCTAssertTrue(app.buttons["developer.tile.money"].firstMatch.exists, "the developer page has no money tile")
+        speed.tap()
+        XCTAssertTrue(line("慢在用工具").waitForExistence(timeout: 10), "the speed tile does not open its page")
+        XCTAssertFalse(app.descendants(matching: .any)["developer.scatter.picked"].firstMatch.exists, "a run is picked before any dot is tapped")
         let scatter = app.descendants(matching: .any)["developer.scatter"].firstMatch
-        XCTAssertTrue((scatter.value as? String ?? "").contains("20 轮，16 轮超过 10 秒"), "VoiceOver does not hear what the first-text chart shows")
+        XCTAssertTrue((scatter.value as? String ?? "").contains("39 轮，13 轮超过 10 秒"), "VoiceOver does not hear what the first-text chart shows")
         scatter.tap()
-        XCTAssertTrue(app.buttons["清除"].firstMatch.waitForExistence(timeout: 10), "tapping the chart does not pick a span")
-        XCTAssertTrue(line("· 对话").exists, "the picked span lists no runs")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["慢在哪"].firstMatch, in: app), "the first-text page does not split where the time went")
-        XCTAssertTrue(line("→ 57.7s").exists, "the split rows do not compare all runs with the slowest tenth")
-        XCTAssertTrue(line("全部轮次平均 24.9 秒出第一个字：准备上下文 1.4 秒，先调工具 17.3 秒").exists, "VoiceOver does not read the all-runs bar as a sentence")
-        XCTAssertFalse(line("全部轮次、24.9s").exists, "VoiceOver still reads the all-runs bar as a label and a bare number")
+        XCTAssertTrue(app.descendants(matching: .any)["developer.scatter.picked"].firstMatch.waitForExistence(timeout: 10), "tapping a dot does not show that run")
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("可以避免的重算 $0.67"), in: app), "the cache line does not say how much recomputing was avoidable")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("所有轮次"), in: app), "the developer page has no line for all runs")
-        line("所有轮次").tap()
-        let failedOnly = app.buttons["失败 2"].firstMatch
-        XCTAssertTrue(failedOnly.waitForExistence(timeout: 10), "the runs page has no filter for failed runs")
-        XCTAssertTrue(line("明天东京天气怎么样？").exists, "the runs page does not start with every run")
-        failedOnly.tap()
-        XCTAssertTrue(line("下周去大阪的新干线订好了吗").waitForExistence(timeout: 10), "the failed filter dropped a failed run")
-        XCTAssertFalse(line("明天东京天气怎么样？").exists, "the failed filter still lists a run that did not fail")
-        app.navigationBars.buttons.firstMatch.tap()
-        let failedRow = line("2 / 46 轮")
-        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(failedRow, in: app), "the failed line is gone after coming back")
-        failedRow.tap()
-        XCTAssertTrue(app.staticTexts["按原因"].firstMatch.waitForExistence(timeout: 10), "the failed page does not group failures by cause")
-        line("模型服务限流（429）").tap()
+        let failures = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "有轮次失败")).firstMatch
+        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(failures, in: app), "the failed runs are not one of the things to look at")
+        failures.tap()
+        let cause = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "模型服务限流（429）")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(cause, in: app), "the failed page does not group failures by cause")
+        cause.tap()
         XCTAssertTrue(line("涉及版本").waitForExistence(timeout: 10), "the cause page does not say which versions it hit")
-        XCTAssertFalse(app.staticTexts["按原因"].exists, "opening one cause stayed on the failed page")
         app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "全部轮次")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(all, in: app), "the developer page has no line for all runs")
+        all.tap()
+        let mine = app.buttons["回你的"].firstMatch
+        XCTAssertTrue(mine.waitForExistence(timeout: 10), "the runs page cannot keep only the runs that answered")
+        XCTAssertTrue(line("新邮件：你的订单已发货").exists, "the runs page does not start with every run")
+        mine.tap()
+        XCTAssertTrue(line("上次说的那本书叫什么").waitForExistence(timeout: 10), "the filter dropped a run that answered")
+        XCTAssertFalse(line("新邮件：你的订单已发货").exists, "the filter still lists a run it did on its own")
         app.navigationBars.buttons.firstMatch.tap()
         let status = app.buttons["服务器状态"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(status, in: app), "the developer page has no server status row")
@@ -749,12 +1752,56 @@ final class SettingsPagesTests: XCTestCase {
         let owner = DemoApp.launch("next-14-her-no-developer")
         let ownerPage = owner.collectionViews.firstMatch
         XCTAssertTrue(ownerPage.waitForExistence(timeout: 10), "the Himawari page has no list")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(ownerPage.buttons["关于"].firstMatch, in: owner), "the about entry is missing")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(ownerPage.buttons["设置"].firstMatch, in: owner), "the settings entry is missing")
         XCTAssertFalse(ownerPage.buttons["开发者"].exists, "an instance without the developer operation shows the developer entry")
-        ownerPage.buttons["关于"].firstMatch.tap()
-        XCTAssertTrue(owner.staticTexts["服务"].firstMatch.waitForExistence(timeout: 10), "the about page has no one-line service status")
-        XCTAssertFalse(owner.buttons["服务器状态"].exists, "the about page still links to the full server status")
+        ownerPage.buttons["设置"].firstMatch.tap()
+        let about = owner.buttons["关于"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(about, in: owner), "the about entry is missing")
+        XCTAssertFalse(owner.buttons["开发者"].exists, "an instance without the developer operation shows the developer entry in settings")
+        about.tap()
+        let service = owner.buttons["about-service"].firstMatch
+        XCTAssertTrue(service.waitForExistence(timeout: 10), "the about page has no service status")
+        XCTAssertTrue(DemoApp.tap(service, until: owner.staticTexts["一切正常"].firstMatch), "the service row does not open the server status")
     }
+
+    func testTheAboutPageSaysWhatIsWrongWithTheServiceAndStaysQuietWhenNothingIs() {
+        let row = { (scene: String) -> (XCUIApplication, XCUIElement) in
+            let app = DemoApp.launch(scene)
+            return (app, app.buttons["about-service"].firstMatch)
+        }
+        let reads = { (element: XCUIElement, text: String) -> Bool in
+            let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", text), object: element)
+            return XCTWaiter().wait(for: [shown], timeout: 10) == .completed
+        }
+
+        let keep = { (app: XCUIApplication, name: String) in
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            self.add(shot)
+        }
+
+        let (slow, slowRow) = row("next-23-her-about-recall-pick-slow")
+        XCTAssertTrue(reads(slowRow, "能用，1 处不正常"), "one failing part is not counted: \(slowRow.label)")
+        XCTAssertTrue(slowRow.label.contains("挑旧对话超时"), "the row does not say what failed: \(slowRow.label)")
+        keep(slow, "about-recall-pick-slow")
+        XCTAssertTrue(DemoApp.tap(slowRow, until: slow.staticTexts["挑旧对话不正常"].firstMatch), "the row does not open the details")
+        keep(slow, "status-recall-pick-slow")
+        slow.terminate()
+
+        let (busy, busyRow) = row("next-23-her-about-processor-busy")
+        XCTAssertTrue(reads(busyRow, "正常"), "the busy scene never loaded: \(busyRow.label)")
+        XCTAssertFalse(busyRow.label.contains("不正常"), "a busy processor is called a problem: \(busyRow.label)")
+        keep(busy, "about-processor-busy")
+        XCTAssertTrue(DemoApp.tap(busyRow, until: busy.staticTexts["一切正常"].firstMatch), "a busy processor is not all normal in the details")
+        keep(busy, "status-processor-busy")
+        busy.terminate()
+
+        let (down, downRow) = row("next-23-her-about-model-down")
+        XCTAssertTrue(reads(downRow, "现在不能回答"), "a refused model does not say it cannot answer: \(downRow.label)")
+        keep(down, "about-model-down")
+    }
+
     func testServerStatusShowsBackgroundMemoryUpkeepAndOpensWhatWaitsRetriesAndTheTidyUps() {
         let line = { (app: XCUIApplication, text: String) in
             app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
@@ -773,7 +1820,10 @@ final class SettingsPagesTests: XCTestCase {
         let tidyUps = app.buttons["memory-background-tidy-ups"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(tidyUps, in: app), "the upkeep page has no way to the tidy-ups")
         tidyUps.tap()
-        XCTAssertTrue(app.switches["记住新的事"].firstMatch.waitForExistence(timeout: 10), "the tidy-ups link does not open the memory page")
+        XCTAssertTrue(app.navigationBars["最近的整理"].waitForExistence(timeout: 10), "the tidy-ups link does not open the recent tidy-ups")
+        let batch = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "顺带改了 2 条")).firstMatch
+        XCTAssertTrue(batch.waitForExistence(timeout: 5), "the recent tidy-ups do not list the batch")
+        XCTAssertTrue(DemoApp.tap(batch, until: app.staticTexts["拿不准，没动"].firstMatch), "a tidy-up does not open its batch")
         app.terminate()
 
         let stopped = DemoApp.launch("next-17-her-server-status-memory-stopped")
@@ -794,14 +1844,19 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(backlog.staticTexts["有积压，正在做"].firstMatch.waitForExistence(timeout: 10), "a backlog being worked on is not said so")
         XCTAssertTrue(line(backlog, "3 条").exists, "the backlog does not count the waiting linked changes")
         XCTAssertFalse(backlog.staticTexts["等着重试"].exists, "a backlog with no failures lists retries")
+        let none = backlog.buttons["memory-background-tidy-ups"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(none, in: backlog), "the backlog page has no way to the tidy-ups")
+        XCTAssertTrue(DemoApp.tap(none, until: backlog.staticTexts["最近没有整理过"].firstMatch), "without any tidy-up the page does not say so")
     }
 
     func testTheMemoryPageListsEachSkippedMessageAsAWayBackAndSaysSoWhenNoneWasSkipped() {
         let app = DemoApp.launch("next-14-her-developer")
         let line = { (app: XCUIApplication, text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
+        let machine = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "App、服务器、模型服务")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(machine, in: app), "the developer page has no line for the machines")
+        machine.tap()
         let entry = line(app, "记忆整理")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(entry, in: app), "the developer page has no memory consolidation line")
-        XCTAssertTrue(line(app, "跳过 1 条消息").exists, "the memory consolidation line does not say a message was skipped")
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), "the machine page has no memory consolidation line")
         entry.tap()
         XCTAssertTrue(app.staticTexts["最近几次"].firstMatch.waitForExistence(timeout: 10), "the memory consolidation line does not open its page")
         XCTAssertTrue(line(app, "补整理 12-09 至 12-10").exists, "the page does not list recent consolidations")
@@ -820,17 +1875,22 @@ final class SettingsPagesTests: XCTestCase {
     }
 
     func testTheAboutPageListsWhatChangedEachDayInPlainWords() throws {
+        let newest = try SourceText.newestChanges()
         let app = DemoApp.launch("next-14-her-no-developer")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the Himawari page has no list")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(page.buttons["关于"].firstMatch, in: app), "the about entry is missing")
-        page.buttons["关于"].firstMatch.tap()
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(page.buttons["设置"].firstMatch, in: app), "the settings entry is missing")
+        page.buttons["设置"].firstMatch.tap()
+        let about = app.buttons["关于"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(about, in: app), "the about entry is missing")
+        about.tap()
         let row = app.buttons["更新内容"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), "the about page has no what's-new row")
         row.tap()
         XCTAssertTrue(app.navigationBars["更新内容"].firstMatch.waitForExistence(timeout: 10), "the what's-new page did not open")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["12月10日"].firstMatch, in: app), "the what's-new page has no day heading")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["健康页重做，每天只给一条摘要"].firstMatch, in: app), "a bundled note is not shown")
+        let heading = app.staticTexts.matching(NSPredicate(format: "label IN %@", newest.headings)).firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 10), "the what's-new page does not start with the newest day: \(newest.headings)")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts[newest.note].firstMatch, in: app), "the newest day does not show its note: \(newest.note)")
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'feat' OR label BEGINSWITH 'fix'")).firstMatch.exists, "a commit-style line reached the what's-new page")
     }
 

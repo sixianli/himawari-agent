@@ -79,7 +79,7 @@ implements: "docs/adr/0258-each-apple-device-plays-to-its-strength.md"
 | S6  | 现有每天模型费上限是配置项，默认 1 美元                                                                                            | `packages/platform-node/src/strict-configuration.ts:1146` `optional("dailyCostMicros", 1_000_000, 1, 100_000_000)`                                                                                                                                                                                                  |
 | S7  | 测试里的模型输出用脚本化的模型端口注入                                                                                             | `packages/testing/src/reference-adapters.ts:170` `model: new ScriptedModelPort(...)`；ADR 0106 决定第 9 条：“自动测试里的模型判断一律用 `ScriptedModelPort` 注入固定结果”                                                                                                                                           |
 | S8  | 已读原文的苹果接口（运动状态、健康数据后台送达、通知级别、专注状态、屏幕采集、剪贴板提示、手表后台会话、本机转文字、录音恢复通知） | `/mnt/project-files/ambient-sensing/verified-apis.md`，每条带链接和原话                                                                                                                                                                                                                                             |
-| S9  | 一个主对话、收件箱、她什么时候开口、消息下的选项和同意卡片由另一份方案定，这份文档只定它们在苹果端的样子 | `docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md` 决定第 1 条：“**一个主对话。** App 和网页只有一个主对话，没有新建对话的入口。”决定第 5 条：“开口时可以在消息下给可点的下一步选项”。设计规格是 `docs/execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md` |
+| S9  | 一个主对话、收件箱、她什么时候开口、消息下的选项和同意卡片由另一份方案定，这份文档只定它们在苹果端的样子 | `docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md` 决定第 1 条：“**一个主对话。** App 和网页只有一个主对话，没有新建对话的入口。”决定第 5 条：“开口时可以在消息下给可点的下一步选项”。设计规格是 [规格（代码做完后已删，看这个固定链接）](https://github.com/sixianli/himawari-agent/blob/b6fa2255f19243ffdc9ba2c762a9131756a57654/docs/execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md) |
 | S10 | 有后果的工具调用怎样授权是另一份方案定的                                                                                           | `/mnt/project-files/owner-scope-approval/integrated-plan.md` 第 3 行：“状态：定稿。Andy 2026-11-12 22:11 JST 在卡片上选了 A（加主人意图核对，评测过了才打开）”。它的 ADR 是 0257，写这份文档时还在草稿 PR 里，没有进 main                                                                                           |
 | S11 | 首页要紧度打分和“想一想”都删了，没有“今天”页要排的条目 | 同一份 ADR 决定第 4 条：“删掉 7 处替她做决定的小判断和公式：……首页要紧度打分（ADR 0255）……“值不值得想”（ADR 0274）” |
 | S12 | 界面基线第 4 版是 Andy 2026-11-24 到 25 日看过、定过入口和头像的那一版 | Andy 2026-11-24 22:29（JST）在设计线程：“按推荐”（今天页去掉等三项）；2026-11-25 00:06 选头像样式：“我选这一个”；对应在线原型第 64 版（第 62 版在第 2 排补了按住说话、听写和“和她说话”六屏，第 63、64 版照保险箱方案 v5 重画了第 5 排，第 66 版在第 1 排补了“展开往来”一屏，都由设计线程补画） |
@@ -96,7 +96,7 @@ implements: "docs/adr/0258-each-apple-device-plays-to-its-strength.md"
 
 - 服务器：设备配对和接口、连接、感知记录、感知抽取、来源登记、送达时机、苹果推送、设备工具、上限和用量、删除规则。网页不加新页面（Andy 2026-11-12：“有 APP 版就不再做网页版啦”）；网页现有的“设置 → 设备”保留，第一台设备的配对和手机丢了以后的移除都靠它。
 - 客户端：iPhone、Apple Watch、Mac 三个 App 和它们的扩展（小组件、通知按钮、分享、Safari 扩展）；随身麦克风经蓝牙接入。每一端只做它最擅长的那几样，见[客户端的结构和发布渠道](#clients)里的“每一端做什么”。
-- 测试规则的改写（ADR 0229 决定第 8 条）。
+- 测试规则的改写（[ADR 0229 旧版](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/adr/0229-native-apple-clients-and-device-api.md) 决定第 8 条）。
 
 不包括：
 
@@ -289,7 +289,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 
 正文里除了方向还带一个“说的是哪一项”的键时，能力表的条目可以写两样：收紧值，和不参与比较的键。判断时先去掉正文里不参与比较的键，剩下的键必须和收紧值的键一个不多、一个不少，每个值完全相等并且是布尔值，才算“收紧”，否则按条目本来的档。例如关掉某一类通知：收紧值是 `enabled: false`，不参与比较的键是说明哪一类的那个键。这是第 11 批在 PR 426 里的写法，写这份文档时还没进 main，字段名以合并时的代码为准。
 
-正文里除了方向还带别的设置的类型，不能靠“正文恰好是什么”来分：`proactive.settings.set` 的正文是 `enabled`、`quietHours`、`importantSenders` 三项（`packages/gateway-contracts/src/contracts-v2.ts:1401` 起），只看 `enabled: false` 的话，同一次请求还能顺手删掉免打扰时段、加重要发件人。所以这种类型整个算“改”；“暂停系统主动提醒”另加一个只有方向、不带别的字段的消息类型 `proactive.pause`（正文是空的，服务器只把 `enabled` 改成 `false`，免打扰时段和重要发件人不动），登记成“收紧”；它和 ADR 0247 决定第 2 条里“关掉或暂停某一项感知”是同一个方向，只会让 Himawari 少打扰。
+`proactive.settings.set` 的正文只剩 `enabled` 一项（安静时段搬到 `quiet_hours.set`，重要发件人已删，[ADR 0374](../../adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md)），开和关都走它，所以整个算“改”；“暂停系统主动提醒”另有一个只有方向、不带别的字段的消息类型 `proactive.pause`（正文是空的，服务器只把 `enabled` 改成 `false`），登记成“收紧”；它和 ADR 0247 决定第 2 条里“关掉或暂停某一项感知”是同一个方向，只会让 Himawari 少打扰。
 
 别的档也按正文分。一个类型里有几种动作的，能力表按动作各写一行，没写到的动作一律按“改”：`memory.mutate` 的 `action` 有 `correct`、`archive`、`delete`、`restore`、`confirm`、`recover`、`pin`、`unpin`、`restore_version`（`packages/gateway-contracts/src/contracts-v2.ts:2965` 起），全部是“改”，记忆没有“日常”这一档的动作；上表“日常”里的归档、恢复、移到废纸篓说的都是对话。`thread.delete_permanently` 是“改”。
 
@@ -326,7 +326,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 
 设备页的几条口径：别的设备只显示上次连上是多久以前，不推断“连着”；改名用系统自带的输入框，不另做一页；移除不另加确认框，面容提示里写“移除”加设备名；自己这台不显示移除；添加设备的码过了 10 分钟显示“码已失效”和“再出一个”；扫码以后、发配对请求以前，先显示要连的服务器地址，按钮是“连上”和“不是我的服务器”。
 
-改规则不做表单：主人用一句话说要怎么改，Himawari 写出新旧对照，主人同意（刷面容）后才生效，走的是现有“模型调 `rule_create` 立规”的路（ADR 0213）。
+改规矩不做表单：用户在对话里说一句要怎么改，当场就改，和改别的记忆一样能撤回（[ADR 0374](../../adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md)）。
 
 **设备请求在服务器里怎样变成主人的身份**：对话接口的权限检查要求有一条活着的网页会话（`apps/agent-service/src/production-http-composition.ts:524` 的 `activeSession`）。库里原有的 `devices` 表是网页登录用的浏览器设备（`packages/persistence-sqlite/src/migrations/0001_initial_product_schema.sql:102`，`product_sessions.device_id` 指向它），所以配对设备的新表叫 `paired_devices`，不占那个名字。设备在网页上被确认时，服务器给它在原有的 `devices` 表里建一行、再建一条只在服务器内部用的 `product_sessions`，令牌不发给任何人，谁也没法拿它当 cookie 用；设备请求验签通过后，用这条会话组成身份，走和网页完全一样的对话接口。`paired_devices` 记下那一行的编号；吊销配对设备时这条会话一起吊销。这条内部会话不算“近期身份验证”：要主人本人在场的审批只认确认密钥的签名（见[推送和通知按钮](#push)）。
 
@@ -335,7 +335,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 | 表                      | 主要字段                                                                                                                                                                                                                                                        |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `paired_devices`        | 编号、种类、名字、设备公钥、确认公钥、状态（`pending`、`active`、`revoked`）、发布渠道、配对时间、吊销时间、最后在线时间、支持的动作清单、确认时在 `devices` 表里建的那一行的编号（内部会话用）                                                                 |
-| `device_policies`       | 设备、允许打开的目录（存规范化后的真实路径）、允许操作的 App（存 App 的包标识）、允许打开的网址（协议只许 `https`，加主机名单）。只有 Andy 能改，只在 App 里改（Mac 的那一页和 iPhone 的设置里，刷面容或触控 ID，属于“改”），不做网页上的编辑页；改动写决策记录 |
+| `device_ability_choices` | 设备、动作、选择（直接做、先问我、不许）、版本、更新时间。只有 Andy 能改，在 App 的能力清单里改（[ADR 0370](../../adr/0370-what-waits-for-the-owner-has-one-page-and-asking-first-is-chosen-per-ability.md)）。Mac 允许打开的文件夹和 App 存在 Mac 上，不在这张表里 |
 | `device_upload_grants`  | 上传凭据的哈希、设备、文件摘要、记录编号范围、过期时间、使用时间                                                                                                                                                                                                |
 | `device_pairing_codes`  | 配对码哈希、过期时间、使用时间、发起的会话                                                                                                                                                                                                                      |
 | `device_request_nonces` | 设备编号、随机值、过期时间（只为挡重放，过期即删）；设备编号加随机值是主键，“用没用过”就靠插入这一行成不成功来判断，不先查再写                                                                                                                                  |
@@ -369,7 +369,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 | `GET config`                              | 心跳间隔、每种感官的开关和保留期、转文字走哪条路、各项上限                                   |
 | `GET usage`                               | 每个上限的用量（小组件和用量页用）                                                           |
 | `GET threads`、`GET threads/{id}`         | 主对话的内容（原生聊天界面和离线缓存用）                                                   |
-| `GET data-export/archive?exportId=…` | 下载已做好的导出包（只读；导出包只能由已过面容的 `data.export.start` 产生）          |
+| `GET data-export/archive?exportId=…&offset=…&length=…` | 分段下载已做好的导出包（只读；导出包只能由已过面容的 `data.export.start` 产生；不写 `offset`、`length` 就是整包） |
 | `GET files/content/{fileId}`      | 下载主人自己的文件内容（只读，只认路径里的文件编号，不接受查询参数）                   |
 | `GET files/sent/{ref}`            | 下载主人在聊天里发出的文件原件（只读，只认 `payload:chat-file:` 加 64 位十六进制的原件编号，不接受查询参数；ADR 0358） |
 | `POST threads`                            | 新建一个对话；请求里带一个请求编号，同一个编号重发不会建出第二个。只有一个主对话以后 App 不调它（ADR 0285 决定第 1 条） |
@@ -474,7 +474,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 | ---- | ---------------------------------------------------------------------------------------------------------------------------- |
 | 听   | `speech.utterance`（一句话的转写）                                                                                           |
 | 位置 | `location.visit`（到访）、`location.region`（进出登记地点）                                                                  |
-| 身体 | `health.day`（每天一条摘要：睡眠、步数、静息心率）、`health.sample`（一次锻炼一条）                                          |
+| 身体 | 不存成感知记录：用设备动作 `health.read` 当场读，服务器只留读不到手机时用的备用（[ADR 0380](../../adr/0380-health-is-read-from-the-phone-when-needed-and-the-server-keeps-only-a-fallback.md)） |
 | 眼   | `photo.asset`、`photo.screenshot`、`camera.capture`、`share.item`、`screen.text`（手机或 Mac 屏幕认出的字）                  |
 | 读   | `web.page`、`message.text`（短信和 iMessage）、`clipboard.item`                                                              |
 | 周围 | `context.now_playing`、`context.connectivity`、`context.power`、`context.focus`、`context.app`（Mac 前台 App）、`home.state` |
@@ -663,7 +663,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 
 **后台办事的实时活动**单独走一套，不和上面按运行的实时活动混用：属性类型是 `BackgroundWorkAttributes`（属性 `subthreadId`、`matter`、`title`），一件后台在办的事（一个子线程）对应一个活动，数据取自 `thread.background_work`。登记用 `POST push/register`，`pushType` 填 `liveactivity`，再加 `activityKind: "background_work"`：`activityRef` 为空登记这台设备的启动令牌，填子线程编号登记那个活动的更新令牌。一件事在办满配置的“开实时活动前要等多久”、主人又没在看，才用启动令牌发“开始”；内容（`content-state`）里 `phase`（`working`、`waiting_for_owner`、`finished`）、`step`、`stepCount`、`completedCount`、`activity` 变了才发“更新”，两次更新有最短间隔；事办完（或闲置超过同一段时间）发一次“结束”，30 秒后收起，并删掉那个活动的登记。手机一直没报更新令牌时不重发“开始”。后台办事的运行不再触发按运行的实时活动。
 
-**锁屏内容**：她的话全文显示，不遮盖，不再有“敏感或受限的只显示一句提示”（Andy 2026-11-24 定，前提 S13：ADR 0286 决定第 4 条“锁屏推送显示全文”）。ADR 0229 决定第 9 条和后果里从 ADR 0089 第 5 条沿用的两句（“敏感或受限的只显示一句提示”“正文不放进推送”）因此不再适用，这一修改记在 ADR 0258 决定第 8 条。同意卡片的推送正文是程序写的真实动作和明细，带“不要”“同意”两个按钮。保险箱的批准推送是例外：正文只写“Himawari 请你批准一次使用”，不写是哪一项、不带按钮，点开批准页才显示项的名字和网站（前提 S14，见[主对话和她的页面](#main-chat)里的保险箱一段）。
+**锁屏内容**：她的话全文显示，不遮盖，不再有“敏感或受限的只显示一句提示”（Andy 2026-11-24 定，前提 S13：ADR 0286 决定第 4 条“锁屏推送显示全文”）。[ADR 0229 旧版](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/adr/0229-native-apple-clients-and-device-api.md) 决定第 9 条和后果里从 ADR 0089 第 5 条沿用的两句（“敏感或受限的只显示一句提示”“正文不放进推送”）因此不再适用，这一修改记在 ADR 0258 决定第 8 条。同意卡片的推送正文是程序写的真实动作和明细，带“不要”“同意”两个按钮。保险箱的批准推送是例外：正文只写“Himawari 请你批准一次使用”，不写是哪一项、不带按钮，点开批准页才显示项的名字和网站（前提 S14，见[主对话和她的页面](#main-chat)里的保险箱一段）。
 
 **按钮和凭据**。每个带按钮的通知，服务器为每个按钮生成一个凭据。表 `notification_action_tokens`：凭据的哈希、动作（现在只有 `approve`、`deny`；动作名由代码校验，不写死在表的约束里，以后有别的动作时不用改表）、是否要主人本人在场、绑定的审批编号和它当时的版本与内容指纹（前提 S3）、绑定的设备、过期时间、使用时间。通知里每个按钮带：动作名、按钮文字、文字来源（`catalog` 通用文字或 `model` 模型写的；普通审批的“同意”按钮用模型写的文字，读不到或不合格时退回通用文字，其余按钮都是通用文字）、肯定还是否定、要不要本人在场、凭据。
 
@@ -725,7 +725,7 @@ Mac 上的六个动作归第 10 批，登记进同一张表：`mac.files.list`�
 
 授权走统一出口：读取直接做；上下文里没有外来内容、中风险、能撤销、只动主人自己数据的，按规则手册的预先授权直接做；高风险和“要主人本人在场”的每次等主人点头；上下文里有外来内容时见[指令和数据的界线](#instruction-vs-data)。“要主人本人在场”的见[推送和通知按钮](#push)。这依赖前提 S10 那份方案：它的前两步进 main 之前，设备动作的端口只放行读取类动作，设备动作对主人还不可用。
 
-Mac 的动作只在 `device_policies` 允许的范围内（见[设备身份和配对](#identity)）：服务器和设备各判一次。路径先解析成真实路径（解开符号链接和 `..`）再和允许的目录比，设备上打开文件后再用打开的那个文件句柄核对一次真实路径，防止检查之后路径被换掉；网址只许 `https` 加主机名单，`file:`、`javascript:` 和自定义协议一律拒绝。
+Mac 的动作先由服务器照 `device_ability_choices` 的选择判（见[设备身份和配对](#identity)），再由 Mac 照本机存的允许范围判。路径先解析成真实路径（解开符号链接和 `..`）再和允许的目录比，设备上打开文件后再用打开的那个文件句柄核对一次真实路径，防止检查之后路径被换掉；网址只许 `https` 加主机名单，`file:`、`javascript:` 和自定义协议一律拒绝。
 
 **流程**。表 `device_actions`：编号（服务器生成，也是去重键）、设备、动作、参数的引用、审批编号、过期时间、状态、读回结果的引用、是哪一轮运行里哪次工具调用发起的。
 
@@ -805,7 +805,8 @@ Mac 的动作只在 `device_policies` 允许的范围内（见[设备身份和�
 | -------------------------------------------- | ------------------------------------------------------------------------------------ |
 | 原声                                         | 不保留。设备上转的不上传；传到服务器转的，转完即删                                   |
 | 图片、屏幕画面                               | 理解完即删，只留认出的文字、描述和设备相册里的编号                                   |
-| 转写文字、到访、健康、网页和短信的文字       | 一直保留，直到主人删                                                                 |
+| 转写文字、到访、网页和短信的文字             | 一直保留，直到主人删                                                                 |
+| 健康                                         | 手机上读到的不另存；服务器只留最近 30 天、每天每种一个数，可以一键删                 |
 | 轨迹点                                       | 90 天，之后只留到访记录                                                              |
 | 周围情境（歌、蓝牙、电量、前台 App）         | 30 天                                                                                |
 | 声纹                                         | 一直保留，直到主人删；只用于认人；数据分级“受限”，不进数据导出，不发给任何模型服务方 |
@@ -829,7 +830,7 @@ Mac 的动作只在 `device_policies` 允许的范围内（见[设备身份和�
 
 **导出导入**。新表全部登记进表结构目录（`schema-catalog.ts`）；“库里的表和目录一致”由 `packages/persistence-sqlite/test/migration-engine.contract.test.ts` 守着。数据导出分两类：
 
-- 导出：感知记录的文字和依据、一段经历、镜像、轨迹、建议、设备的名字和种类、设备策略、上限和用量、每个来源的设置。每个来源的设置（开关和两个上限）第 7 批没有做进导出，系统主动提醒原有的总开关和不打扰时段现在也不导出；这三样在第 7 批合并后用一个单独的小任务一起加进导出，导出文件格式只升一次。在那之前，从导出恢复后这些设置回到默认值，主人关掉过的来源要重新关一次；所以这个小任务要在完整版交给 Andy 之前做完。
+- 导出：感知记录的文字和依据、一段经历、镜像、轨迹、建议、设备的名字和种类、每样能力选了什么、上限和用量、每个来源的设置。每个来源的设置（开关和两个上限）第 7 批没有做进导出，系统主动提醒原有的总开关和不打扰时段现在也不导出；这三样在第 7 批合并后用一个单独的小任务一起加进导出，导出文件格式只升一次。在那之前，从导出恢复后这些设置回到默认值，主人关掉过的来源要重新关一次；所以这个小任务要在完整版交给 Andy 之前做完。
 - 不导出：设备公钥以外的任何凭据类数据，即配对码、防重放随机值、通知按钮凭据、上传凭据、苹果推送令牌；还有声纹和已经删掉的原始材料。导出测试里有反向断言：这几张表的内容不出现在导出文件里。
 
 决策记录的新类别和系统主动提醒的新来源也要能导出再导入：现在导出校验里这两处都是写死的名单（`packages/persistence-sqlite/src/data-export/schemas.ts:190-199`），改成从 `DECISION_KINDS` 和来源登记表生成，并加“每个类别、每个来源都能导出再导入”的测试；从名单里删掉一个，测试必须失败。
@@ -971,7 +972,7 @@ Mac 的动作只在 `device_policies` 允许的范围内（见[设备身份和�
 | 在场信号 `lastInputAt`、`serverTime`、Mac 在场窗口 `MAC_PRESENCE_WINDOW_SECONDS` | Mac 报 `lastInputAt`，服务器回 `serverTime`；送达时机设置已按 ADR 0285 删除，Mac 在场窗口改为 `apps/agent-service/src/mac-placement.ts` 里的固定值 | `POST presence`、放置通知时选 Mac | `lastInputAt` 必须是毫秒精度 ISO 时间，服务器夹在当前时间以内，只有 Mac 能调；Mac 在场窗口固定 300 秒；Mac 事件里的标题不超过 256 字节、正文不超过 2048 字节，超出的按字符截断并以 `…` 结尾（产生端 `production-web-push.ts` 的 `clip`） | `test/integration/device-notifications.test.ts`、`test/tooling/mac-presence-window.test.ts` |
 | 条目自己带的送达轻重（时效性、普通、安静）和按钮列表                             | 推送服务                                                | 推送服务、通知按钮、手表                                                                                             | 推送层不按种类分支；不认识的轻重按“普通”处理并上报                                                                                        | `test/integration/push-channels.test.ts`（反向：安静的条目不带声音、不算进角标）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 选项和同意卡片的种类和动作名                                                           | 收件箱方案的消息层                                              | iPhone 主对话、通知                                                                                 | 客户端不认种类：没见过的种类和动作名照通用样子显示，点了把绑定原样发回                                                                    | 客户端单元测试（反向：给一个没见过的种类和动作名，照常显示、点击发回绑定）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| 导出编号 `exportId`（查询参数）、文件编号 `fileId`（路径段，形如 `thread-artifact:<uuid>`，冒号可写成 `%3A`） | 导出任务、文件登记处（服务器） | `GET data-export/archive`、`GET files/content/{fileId}` | 导出编号恰好一个且符合 `DATA_EXPORT_ID_PATTERN`，多余或缺参数 400；文件路由不接受查询参数；不存在、过期、不是本人的 404；路径白名单按原始路径认，文件编号只放行字母数字、`._:-` 和 `%3A` | `test/integration/device-download.test.ts`（反向：未签名、重放、未知、格式错、多余参数、吊销） |
+| 导出编号 `exportId`（查询参数）、文件编号 `fileId`（路径段，形如 `thread-artifact:<uuid>`，冒号可写成 `%3A`） | 导出任务、文件登记处（服务器） | `GET data-export/archive`、`GET files/content/{fileId}` | 导出编号恰好一个且符合 `DATA_EXPORT_ID_PATTERN`，`offset`、`length` 是包大小以内的整数，多余、重复或缺参数 400；文件路由不接受查询参数；不存在、过期、不是本人的 404；路径白名单按原始路径认，文件编号只放行字母数字、`._:-` 和 `%3A` | `test/integration/device-download.test.ts`（反向：未签名、重放、未知、格式错、多余参数、吊销） |
 
 [返回阅读导航](#contents)
 
@@ -1074,7 +1075,7 @@ Mac 的动作只在 `device_policies` 允许的范围内（见[设备身份和�
 
 ## 检查和验收怎样做
 
-**在哪跑**。服务器端的测试照旧在 Hermes 或云服务器的测试账号上跑，不在 MacBook 上跑。Swift 的构建和单元测试在 Andy 的 Mac 上用 Xcode 跑（ADR 0229 决定第 8 条）。
+**在哪跑**。服务器端的测试照旧在 Hermes 或云服务器的测试账号上跑，不在 MacBook 上跑。Swift 的构建和单元测试在 Andy 的 Mac 上用 Xcode 跑（[ADR 0229 旧版](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/adr/0229-native-apple-clients-and-device-api.md) 决定第 8 条）。
 
 **服务器端测试怎样不依赖真机**。测试里的“设备”是一个测试客户端：用真的 P-256 密钥按 RFC 9421 签名，经真的 HTTP 路由打进真的服务和 SQLite。模型输出用脚本化的模型端口注入（前提 S7）。不用假的存储和假的验签。
 

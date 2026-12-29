@@ -701,7 +701,7 @@ export class SqliteRunPayloadArtifactOperations {
         JOIN deployments deployment ON deployment.id = lease.deployment_id
           AND deployment.owner_id = lease.owner_id AND deployment.agent_id = lease.agent_id
         WHERE lease.id = ? AND lease.owner_id = ? AND lease.agent_id = ?
-          AND lease.released_at IS NULL AND lease.expires_at > ?
+          AND lease.released_at IS NULL
           AND lease.fencing_token = ? AND deployment.id = ?
           AND deployment.status = 'active'
           AND deployment.authority_epoch = ? AND deployment.fencing_token = ?
@@ -712,7 +712,6 @@ export class SqliteRunPayloadArtifactOperations {
         input.authority.leaseId,
         input.ownerId,
         input.agentId,
-        input.now,
         input.authority.leaseFencingToken,
         input.authority.product.deploymentId,
         input.authority.product.authorityEpoch,

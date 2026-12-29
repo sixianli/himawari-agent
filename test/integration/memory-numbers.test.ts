@@ -238,7 +238,6 @@ describe("[ADR-0286] memory numbers", () => {
         runId: "run-memory-numbers",
         toolCallId: "call-memory-numbers",
         capabilityRef: "memory.open",
-        capabilityHandleRef: null,
         dataClassification: "public",
         arguments: args,
       }) as unknown as RuntimeToolInvocation;
@@ -248,6 +247,7 @@ describe("[ADR-0286] memory numbers", () => {
       found: true,
       text: "喝咖啡不加糖",
       category: "preference",
+      source: "用户说的",
       status: "corrected",
       recordedAt: "2026-11-01T00:00:00.000Z",
       validFrom: null,

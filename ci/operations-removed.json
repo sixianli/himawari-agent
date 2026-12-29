@@ -1,5 +1,14 @@
 {
   "removed": {
+    "capability.detail": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
+    "capability.disable": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
+    "capability.install.approve": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
+    "capability.list": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
+    "capability.reactivate": "没有界面也没有能重新启用的沙箱能力，随 ADR 0254 一起删，见 docs/adr/0298",
+    "capability.review": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
+    "capability.rollback": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
+    "capability.snapshot": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
+    "capability.update.respond": "能力清单随旧进程沙箱删掉，编程和网页工具改成内置，见 docs/adr/0298",
     "delegation.detail": "第一大类 A2：自主建议、反思、委派、改进这一组的后端在 PR 621 就删了，没有页面，连约定一起删",
     "delegation.list": "第一大类 A2：自主建议、反思、委派、改进这一组的后端在 PR 621 就删了，没有页面，连约定一起删",
     "delegation.snapshot": "第一大类 A2：自主建议、反思、委派、改进这一组的后端在 PR 621 就删了，没有页面，连约定一起删",
@@ -17,7 +26,11 @@
     "inbox.digest": "P1-4 删出约定，见 docs/adr/0192",
     "inbox.list": "P1-4 删出约定，见 docs/adr/0192",
     "inbox.snapshot": "P1-4 删出约定，见 docs/adr/0192",
+    "memory.classify.read": "第一大类 A2：只有已删的网页导入页调过；App 导入走 memory.import.preview.read，服务端出预览时已经判类别、查重复",
+    "memory.classify.snapshot": "第一大类 A2：只有已删的网页导入页调过；App 导入走 memory.import.preview.read，服务端出预览时已经判类别、查重复",
     "memory.detail": "P1-4 删出约定，见 docs/adr/0192",
+    "memory.import.duplicates.read": "第一大类 A2：只有已删的网页导入页调过；App 导入走 memory.import.preview.read，服务端出预览时已经判类别、查重复",
+    "memory.import.duplicates.snapshot": "第一大类 A2：只有已删的网页导入页调过；App 导入走 memory.import.preview.read，服务端出预览时已经判类别、查重复",
     "memory.search": "P1-4 删出约定，见 docs/adr/0192",
     "memory.snapshot": "P1-4 删出约定，见 docs/adr/0192",
     "muse.data.clear": "Muse 对照整条删除，见 docs/adr/0309 决定第 10 条",
@@ -46,9 +59,18 @@
     "task.snapshot": "P1-4 删出约定，见 docs/adr/0192",
     "thread.checkpoint": "线程蒸馏从没有写入方，这个查询只会读到空表，随蒸馏死代码一起删",
     "thread.checkpoint.request": "P1-4 删出约定，见 docs/adr/0192",
+    "thread.execution_environment": "旧任务环境（进程沙箱）的状态，沙箱删掉后没有内容可报，见 docs/adr/0298",
+    "thread.execution_environment_snapshot": "同上，见 docs/adr/0298",
     "thread.timeline": "P1-4 删出约定，见 docs/adr/0192",
     "trace.detail": "P1-4 删出约定，见 docs/adr/0192",
     "trace.snapshot": "P1-4 删出约定，见 docs/adr/0192",
-    "trace.timeline": "P1-4 删出约定，见 docs/adr/0192"
+    "trace.timeline": "P1-4 删出约定，见 docs/adr/0192",
+    "grant.detail": "第一大类 A2：生产网关从没装过它，对话设置里的“收回一项授权”一用就报错；收回授权走 approval.allowance.revoke",
+    "grant.list": "第一大类 A2：生产网关从没装过它，对话设置里的“收回一项授权”一用就报错；收回授权走 approval.allowance.revoke",
+    "grant.revoke": "第一大类 A2：生产网关从没装过它，对话设置里的“收回一项授权”一用就报错；收回授权走 approval.allowance.revoke",
+    "grant.snapshot": "第一大类 A2：生产网关从没装过它，对话设置里的“收回一项授权”一用就报错；收回授权走 approval.allowance.revoke",
+    "proactive.audit.respond": "第一大类 A2：每天打分的页面随网页删掉（ADR 0309），Andy 2026-12-22 同意把打分和模型预评一起删（ADR 0302 决定 4）",
+    "proactive.decision.rate": "第一大类 A2：每天打分的页面随网页删掉（ADR 0309），Andy 2026-12-22 同意把打分和模型预评一起删（ADR 0302 决定 4）",
+    "proactive.review.rate": "第一大类 A2：每天打分的页面随网页删掉（ADR 0309），Andy 2026-12-22 同意把打分和模型预评一起删（ADR 0302 决定 4）"
   }
 }

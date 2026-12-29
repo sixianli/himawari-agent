@@ -6,43 +6,79 @@ extension AvatarMood {
     static func chat(line: ProcessLine?, offline: Bool, awaitingReply: Bool, composing: Bool, ownerAwaited: Bool) -> AvatarMood {
         if offline { return .offline }
         switch line {
-        case .preparing:
+        case .queued:
             return .preparing
-        case .thinking:
-            return .thinking
-        case .answering:
-            return .answering
-        case .working:
-            return .working
+        case let .working(doing):
+            switch doing.activity {
+            case .preparing: return .preparing
+            case .thinking: return .thinking
+            case .answering: return .answering
+            case .step: return .working
+            }
         case .waiting:
             return .waiting
-        default:
+        case .failed, .stopped, .done, nil:
             break
         }
         if ownerAwaited { return .waiting }
         if awaitingReply { return .preparing }
         if composing { return .listening }
         switch line {
-        case .finished:
+        case .done:
             return .finished
-        case .failed, .unconfirmed:
+        case .failed:
             return .failed
+        case .stopped:
+            return .stopped
         default:
             return .idle
         }
     }
 
-    var passes: Bool { self == .finished || self == .failed }
+    var passes: Bool { self == .finished || self == .failed || self == .stopped }
+}
+
+extension ChatStore {
+    public func herPageMood(in threadId: String?, ownerAwaited: Bool) -> AvatarMood {
+        guard let threadId else { return offlineShown ? .offline : .idle }
+        let mood = AvatarMood.chat(
+            line: newestLine(in: threadId),
+            offline: offlineShown,
+            awaitingReply: awaitsReply(in: threadId),
+            composing: false,
+            ownerAwaited: ownerAwaited
+        )
+        return mood.passes ? .idle : mood
+    }
+}
+
+extension AvatarStep {
+    static func chat(line: ProcessLine?, motion: String?) -> AvatarStep {
+        guard case let .working(doing) = line, doing.activity == .step else { return .unlisted }
+        return AvatarStep(motion: motion)
+    }
+}
+
+struct ChatPuckSides: DynamicProperty {
+    @PuckSide var large: CGFloat
+    @PuckSide(DesignTokens.Chat.puckRestSize, upTo: DesignTokens.Chat.puckRestLargestSize) var small: CGFloat
+
+    init() {}
+
+    func side(atLatest: Bool) -> CGFloat { atLatest ? large : small }
 }
 
 struct ChatPuck: View {
-    static let finishedFor: Duration = .seconds(4)
+    static let passedFor: Duration = .seconds(4)
     static let failedFor: Duration = .seconds(6)
 
+    let state: TranscriptState
     let mood: AvatarMood
+    let step: AvatarStep
     let open: (() -> Void)?
     @State private var passing: AvatarMood?
-    @PuckSide private var side: CGFloat
+    private let sides = ChatPuckSides()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -59,13 +95,15 @@ struct ChatPuck: View {
                     .accessibilityAddTraits(.isHeader)
             }
         }
-        .accessibilityIdentifier("chat.avatar.\(shown.rawValue)")
+        .accessibilityIdentifier("chat.avatar.\(doing)")
+        .background { CircleHalo(inner: side / 2, outer: side / 2 + DesignTokens.Chat.edgeHaloRing) }
+        .animation(.puck(reduceMotion: reduceMotion), value: state.nearLatest)
         .onChange(of: mood) { _, next in
             passing = next.passes ? next : nil
         }
         .task(id: passing) {
             guard let shown = passing else { return }
-            try? await Task.sleep(for: shown == .failed ? Self.failedFor : Self.finishedFor)
+            try? await Task.sleep(for: shown == .failed ? Self.failedFor : Self.passedFor)
             if !Task.isCancelled, passing == shown { passing = nil }
         }
     }
@@ -74,8 +112,53 @@ struct ChatPuck: View {
         mood.passes ? (passing ?? .idle) : mood
     }
 
+    private var doing: String {
+        shown == .working ? "\(shown.rawValue).\(step.name)" : shown.rawValue
+    }
+
+    private var side: CGFloat { sides.side(atLatest: state.nearLatest) }
+
     private var disc: some View {
-        GlassAvatar(side: side, mood: shown)
+        GlassAvatar(side: sides.large, mood: shown, step: step)
+            .scaleEffect(side / sides.large)
+            .frame(width: side, height: side)
+    }
+}
+
+extension Animation {
+    static func puck(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .smooth(duration: Double(DesignTokens.Chat.puckGrowSeconds))
+    }
+}
+
+#if os(iOS)
+struct HeaderFade: View {
+    let state: TranscriptState
+    private let sides = ChatPuckSides()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { proxy in
+            let inset = proxy.safeAreaInsets.top
+            EdgeFade(.top, height: inset + DesignTokens.Chat.puckTop + sides.side(atLatest: state.nearLatest) / 2, solid: 0)
+                .offset(y: -inset)
+        }
+        .animation(.puck(reduceMotion: reduceMotion), value: state.nearLatest)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+#endif
+
+struct ComposerFade: View {
+    let covered: CGFloat
+
+    var body: some View {
+        let height = covered + DesignTokens.Chat.inputFadeRise
+        EdgeFade(.bottom, height: height, solid: 1 - DesignTokens.Chat.edgeSoft / height)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

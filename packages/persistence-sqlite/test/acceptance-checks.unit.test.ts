@@ -1,8 +1,10 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { ADVISORY_REQUIREMENT_IDS } from "@himawari-agent/application/acceptance";
 import { afterEach, describe, expect, it } from "vitest";
 import { openQualifiedDatabase, SqliteProductStateRepository } from "../src/index.ts";
+import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const directories: string[] = [];
 const T0 = "2026-12-22T00:00:00.000Z";
@@ -15,9 +17,10 @@ afterEach(async () => {
   );
 });
 
-async function opened() {
+async function opened(requirementIds: readonly string[] = ["add", "remove"]) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-acceptance-"));
   directories.push(stateRoot);
+  await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
   const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
   database.pragma("foreign_keys = OFF");
@@ -45,7 +48,11 @@ async function opened() {
     .run(T0, T0);
   const observed = (runId: string, call: string, outcome = "succeeded") =>
     database
-      .prepare("INSERT INTO tool_call_observations VALUES ('o', 'a', ?, ?, 'bash', ?, 5, ?)")
+      .prepare(
+        `INSERT INTO tool_call_observations (owner_id, agent_id, run_id, tool_call_id, tool,
+           outcome, duration_ms, occurred_at)
+         VALUES ('o', 'a', ?, ?, 'bash', ?, 5, ?)`,
+      )
       .run(runId, call, outcome, T0);
   observed("checker", "call-1");
   observed("checker", "call-2", "failed");
@@ -60,7 +67,7 @@ async function opened() {
     version: "commit-1",
     makerRunId: "maker",
     requirementsRef: "requirements",
-    requirementIds: ["add", "remove"],
+    requirementIds,
     now: T0,
   });
   const report = (
@@ -175,6 +182,26 @@ describe(
       }
     });
 
+    it("still passes when all that is left are warnings that merging publishes something or loosens checks, but not when a real requirement failed too", async () => {
+      for (const { add, passed } of [
+        { add: "met", passed: true },
+        { add: "unmet", passed: false },
+      ] as const) {
+        const { repository, store, report, finish } = await opened([
+          "add",
+          ...ADVISORY_REQUIREMENT_IDS,
+        ]);
+        try {
+          await store.addRun({ ...scope, id: "check-1", runId: "checker", now: T0 });
+          await report("add", add, ["call-1"]);
+          for (const advice of ADVISORY_REQUIREMENT_IDS) await report(advice, "unmet", ["call-2"]);
+          expect(await finish()).toMatchObject({ check: { status: "finished", passed } });
+        } finally {
+          await repository.close();
+        }
+      }
+    });
+
     it("does not let the maker, its other runs or anything it opened check the work", async () => {
       const { repository, store } = await opened();
       try {
@@ -222,6 +249,22 @@ describe(
           ["check-1", "void"],
         ]);
         await expect(store.begin({ ...second, id: "check-3", version: "other" })).rejects.toThrow();
+        const alongside = ["check-4", "check-5"];
+        for (const id of alongside)
+          await store.begin({ ...second, id, alongside, now: "2026-12-22T00:03:00.000Z" });
+        const states = async () =>
+          Object.fromEntries(
+            (await store.list({ ...scope, subject: second.subject, limit: 10 })).map(
+              ({ id, status }) => [id, status],
+            ),
+          );
+        expect(await states()).toMatchObject({
+          "check-3": "void",
+          "check-4": "open",
+          "check-5": "open",
+        });
+        await store.begin({ ...second, id: "check-6", now: "2026-12-22T00:04:00.000Z" });
+        expect(await states()).toMatchObject({ "check-4": "void", "check-5": "void" });
       } finally {
         await repository.close();
       }

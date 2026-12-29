@@ -40,10 +40,7 @@ import {
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
-import {
-  RUN_COMPLETION_RECOVERY_SQL,
-  RUN_RESOURCES_RELEASED_SQL,
-} from "./sqlite-run-resource-guard.ts";
+import { RUN_COMPLETION_RECOVERY_SQL } from "./sqlite-run-recovery.ts";
 import { setRunAside } from "./sqlite-run-set-aside.ts";
 import {
   appendThreadGatewayEventInTransaction,
@@ -160,6 +157,7 @@ function completion(value: unknown): RunCompletionInput {
     output: parsed,
     dataClassification: classification(raw["dataClassification"]),
     ...(raw["background"] === undefined ? {} : { background: backgroundHolds(raw["background"]) }),
+    ...(raw["unshown"] === true ? { unshown: true as const } : {}),
     ...(raw["recoveryCheckpointRevision"] === undefined
       ? {}
       : { recoveryCheckpointRevision: integer(raw["recoveryCheckpointRevision"]) }),
@@ -501,7 +499,7 @@ export class SqliteRunLifecycleOperations {
       .transaction(() => {
         const replay = this.replay(input);
         if (replay) return replay;
-        this.assertAuthority(input, authority, now);
+        this.assertAuthority(input, authority);
         const stored = this.read(input["ownerId"], input["agentId"], input["runId"]);
         if (!stored)
           return this.fail("PORT_NOT_FOUND", "Run is missing from the bound relational scope");
@@ -522,7 +520,7 @@ export class SqliteRunLifecycleOperations {
         }
         this.assertTransition(stored, input.nextStatus);
         this.assertPayload(input);
-        this.assertExecutionLease(input, authority, now);
+        this.assertExecutionLease(input, authority);
         const revision = stored.revision + 1;
         this.database
           .prepare(`UPDATE runs SET status = ?, revision = ?, updated_at = ?
@@ -552,21 +550,19 @@ export class SqliteRunLifecycleOperations {
   private assertAuthority(
     input: Pick<RunAuthorityInput, "ownerId" | "agentId" | "authority">,
     authority: ProductAuthorityFence,
-    now: string,
   ): void {
     const lease = this.database
       .prepare(`SELECT 1 FROM authority_leases l
         JOIN deployments d ON d.id = l.deployment_id
           AND d.owner_id = l.owner_id AND d.agent_id = l.agent_id
         WHERE l.id = ? AND l.owner_id = ? AND l.agent_id = ? AND l.released_at IS NULL
-          AND l.expires_at > ? AND l.fencing_token = ? AND d.fencing_token = l.fencing_token
+          AND l.fencing_token = ? AND d.fencing_token = l.fencing_token
           AND d.authority_epoch = l.authority_epoch AND d.status = 'active'
           AND d.id = ? AND d.authority_epoch = ? AND d.fencing_token = ?`)
       .get(
         input["authority"].leaseId,
         input["ownerId"],
         input["agentId"],
-        now,
         input["authority"].fencingToken,
         authority.deploymentId,
         authority.authorityEpoch,
@@ -599,7 +595,6 @@ export class SqliteRunLifecycleOperations {
   private assertExecutionLease(
     input: Pick<RunMutationInput, "ownerId" | "agentId" | "runId" | "authority" | "executionLease">,
     authority: ProductAuthorityFence,
-    now: string,
   ): void {
     const claim = input.executionLease;
     if (!claim) {
@@ -634,7 +629,6 @@ export class SqliteRunLifecycleOperations {
       runId: input.runId,
       expectedLeaseRevision: claim.expectedLeaseRevision,
       executionLeaseId: claim.executionLeaseId,
-      at: now,
     });
   }
 
@@ -647,7 +641,7 @@ export class SqliteRunLifecycleOperations {
     const mutation = cancelledMutation(input);
     return this.database
       .transaction(() => {
-        this.assertAuthority(input, authority, now);
+        this.assertAuthority(input, authority);
         const stored = this.read(input.ownerId, input.agentId, input.runId);
         if (!stored)
           return this.fail("PORT_NOT_FOUND", "Run is missing from the bound relational scope");
@@ -736,7 +730,7 @@ export class SqliteRunLifecycleOperations {
       .transaction(() => {
         const replay = this.replay(input);
         if (replay) return replay;
-        this.assertAuthority(input, authority, now);
+        this.assertAuthority(input, authority);
         const stored = this.read(input.ownerId, input.agentId, input.runId);
         if (!stored)
           return this.fail("PORT_NOT_FOUND", "Run is missing from the bound relational scope");
@@ -748,21 +742,6 @@ export class SqliteRunLifecycleOperations {
             "PORT_INVALID_OPERATION",
             "Only a running Thread Run can keep background commands after its answer",
           );
-        const pendingResource = input.background
-          ? undefined
-          : this.database
-              .prepare(
-                `SELECT 1 FROM runs r WHERE r.owner_id=@ownerId AND r.agent_id=@agentId AND r.id=@runId
-              AND NOT (${RUN_RESOURCES_RELEASED_SQL})`,
-              )
-              .get({
-                ownerId: input.ownerId,
-                agentId: input.agentId,
-                runId: input.runId,
-                resourceNow: now,
-              });
-        if (pendingResource)
-          return this.fail("PORT_CONFLICT", "Run still owns unreleased sandbox resources");
         if (
           stored.run.status === "reconciling_external_result" ||
           input.recoveryCheckpointRevision !== undefined
@@ -884,7 +863,7 @@ export class SqliteRunLifecycleOperations {
               committedAt: now,
               authority,
             },
-            { keepRunOpen: input.background !== undefined },
+            { keepRunOpen: input.background !== undefined, unshown: input.unshown === true },
           );
           for (const hold of input.background?.holds ?? [])
             this.database
@@ -918,7 +897,7 @@ export class SqliteRunLifecycleOperations {
             )
             .run(now, input.runId);
         }
-        this.assertExecutionLease(input, authority, now);
+        this.assertExecutionLease(input, authority);
         return writeRunReceiptInTransaction(
           this.database,
           input,
@@ -936,8 +915,7 @@ export class SqliteRunLifecycleOperations {
         `SELECT h.run_id, h.thread_id, h.task_ref, h.started_at, h.deadline_at, r.status,
           EXISTS (SELECT 1 FROM run_execution_leases l
             WHERE l.run_id=r.id AND l.owner_id=r.owner_id AND l.agent_id=r.agent_id
-              AND l.released_at IS NULL AND l.expires_at > @resourceNow) AS lease_live,
-          (${RUN_RESOURCES_RELEASED_SQL}) AS resources_released
+              AND l.released_at IS NULL AND l.expires_at > @resourceNow) AS lease_live
         FROM run_background_holds h
         JOIN runs r ON r.id=h.run_id AND r.owner_id=h.owner_id AND r.agent_id=h.agent_id
         WHERE h.owner_id=@ownerId AND h.agent_id=@agentId AND h.released_at IS NULL
@@ -963,7 +941,6 @@ export class SqliteRunLifecycleOperations {
               holds: [hold],
               runStatus: status(row["status"]),
               leaseLive: row["lease_live"] === 1,
-              resourcesReleased: row["resources_released"] === 1,
             },
       );
     }
@@ -1043,7 +1020,7 @@ export class SqliteRunLifecycleOperations {
         const reported = input.outcomes.map((entry) => entry.taskRef).sort();
         if (reported.length !== open.length || reported.some((ref, index) => ref !== open[index]))
           return this.fail("PORT_CONFLICT", "Background outcomes do not match the open commands");
-        this.assertAuthority(input, authority, now);
+        this.assertAuthority(input, authority);
         const stored = this.read(input.ownerId, input.agentId, input.runId);
         if (!stored || !stored.run.threadId)
           return this.fail("PORT_NOT_FOUND", "Background Run is missing from the bound scope");
@@ -1065,20 +1042,7 @@ export class SqliteRunLifecycleOperations {
             );
           return { finished: false, noticeRunId: null };
         }
-        const pendingResource = this.database
-          .prepare(
-            `SELECT 1 FROM runs r WHERE r.owner_id=@ownerId AND r.agent_id=@agentId AND r.id=@runId
-              AND NOT (${RUN_RESOURCES_RELEASED_SQL})`,
-          )
-          .get({
-            ownerId: input.ownerId,
-            agentId: input.agentId,
-            runId: input.runId,
-            resourceNow: now,
-          });
-        if (pendingResource)
-          return this.fail("PORT_CONFLICT", "Run still owns unreleased sandbox resources");
-        if (input.executionLease) this.assertExecutionLease(input, authority, now);
+        if (input.executionLease) this.assertExecutionLease(input, authority);
         else if (
           this.database
             .prepare(

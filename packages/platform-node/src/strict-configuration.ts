@@ -10,7 +10,6 @@ import {
   type ApplePushConfiguration,
   type ApplePushEnvironment,
   type CacheAlertConfiguration,
-  type CapabilityDeploymentConfiguration,
   type ConfigurationPort,
   type ConfiguredCompletionsGenerationModelDescriptor,
   type ConfiguredEmbeddingModelDescriptor,
@@ -21,16 +20,16 @@ import {
   type ConfiguredMemoryWrite,
   type ConfiguredModelDescriptor,
   DEFAULT_HOME_FEED,
-  DEFAULT_REVIEW_PREREVIEW,
   DEFAULT_SEARCH_ASK,
+  DEVELOPER_JUDGEMENT_DEFAULTS,
   DEVICE_CONFIGURATION_DEFAULTS,
   DEVICE_HARD_LIMIT_KEYS,
   DEVICE_HARD_LIMITS,
+  type DeveloperJudgementConfiguration,
   type DeviceConfiguration,
   type DeviceHardLimitKey,
   type FileDiffConfiguration,
   findEmbeddingProfile,
-  GATEWAY_EMBEDDING_PROVIDER,
   type HttpConfiguration,
   type IdentityConfiguration,
   IMPORT_DUPLICATE_DEFAULTS,
@@ -40,27 +39,32 @@ import {
   isWebProviderId,
   JUDGMENT_CONFIDENCE_MAXIMUM,
   JUDGMENT_KINDS,
+  JUDGMENTS_THAT_STOP_FOR_THE_PLAN,
+  JUDGMENTS_USED_TOGETHER,
+  type JudgmentPlanLimit,
   type JudgmentSettings,
   type JudgmentsConfiguration,
   LOCAL_ONNX_EMBEDDING_PROVIDER,
   type ModelCostDescriptor,
-  type ModelProviderRouting,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   PERCEPTION_CONFIGURATION_RANGES,
   type PerceptionConfiguration,
-  type ProactiveConfiguration,
   type ProductConfiguration,
+  type ProjectsGithubConfiguration,
   REAL_EVAL_MODES,
   REAL_EVAL_WEEKLY_CAP_MICROS_MAXIMUM,
   type RealEvalMode,
   type RecentAuthenticationConfiguration,
   type RunPolicyConfiguration,
+  type SkillImportConfiguration,
+  type SkillsConfiguration,
+  type SkillTrialsConfiguration,
   SPEECH_ADAPTERS,
   type SpeechAdapter,
   type SpeechConfiguration,
-  type TaskEnvironmentConfiguration,
-  type TaskEnvironmentImageConfiguration,
   type ToolRefusalConfiguration,
+  type ToolRouteConfiguration,
+  type VoiceCallConfiguration,
   WEB_FETCH_MAXIMUM_BYTES,
   WEB_PROVIDER_IDS,
   WEB_PROVIDERS,
@@ -320,90 +324,11 @@ function sha256Digest(value: unknown, field: string): string {
   return candidate;
 }
 
-function sha256Reference(value: unknown, field: string): string {
-  const candidate = string(value, field);
-  if (!/^sha256:[a-f0-9]{64}$/.test(candidate) || /^sha256:0{64}$/.test(candidate)) {
-    throw invalid(field, "must be a lowercase sha256 reference");
-  }
-  return candidate;
-}
-
-function parseCapabilityDeploymentConfiguration(value: unknown): CapabilityDeploymentConfiguration {
-  const field = "configuration.capabilityDeployment";
-  const input = record(value, field);
-  rejectUnknown(input, ["snapshotPath", "sha256"], field);
-  return Object.freeze({
-    snapshotPath: absolutePath(input["snapshotPath"], `${field}.snapshotPath`),
-    sha256: sha256Reference(input["sha256"], `${field}.sha256`),
-  });
-}
-
-function hexDigest(value: unknown, field: string): string {
-  const candidate = string(value, field);
-  if (!/^[a-f0-9]{64}$/.test(candidate) || /^0{64}$/.test(candidate)) {
-    throw invalid(field, "must be a lowercase 64-character hex digest");
-  }
-  return candidate;
-}
-
-function parseTaskEnvironmentImage(
-  value: unknown,
-  field: string,
-): TaskEnvironmentImageConfiguration {
-  const input = record(value, field);
-  rejectUnknown(input, ["reference", "digest", "pin"], field);
-  const pin = input["pin"];
-  if (pin !== "registry-digest" && pin !== "image-id") {
-    throw invalid(`${field}.pin`, "must be registry-digest or image-id");
-  }
-  return Object.freeze({
-    reference: safeReference(input["reference"], `${field}.reference`),
-    digest: hexDigest(input["digest"], `${field}.digest`),
-    pin,
-  });
-}
-
-function parseTaskEnvironmentConfiguration(value: unknown): TaskEnvironmentConfiguration {
-  const field = "configuration.taskEnvironments";
-  const input = record(value, field);
-  rejectUnknown(
-    input,
-    ["backendRef", "dockerExecutable", "dockerHost", "image", "egressImage"],
-    field,
-  );
-  const backendRef = safeReference(input["backendRef"], `${field}.backendRef`);
-  if (backendRef === "srt") throw invalid(`${field}.backendRef`, "must not be the SRT backend");
-  return Object.freeze({
-    backendRef,
-    dockerExecutable: absolutePath(input["dockerExecutable"], `${field}.dockerExecutable`),
-    dockerHost:
-      input["dockerHost"] === null || input["dockerHost"] === undefined
-        ? null
-        : safeReference(input["dockerHost"], `${field}.dockerHost`),
-    image: parseTaskEnvironmentImage(input["image"], `${field}.image`),
-    egressImage: parseTaskEnvironmentImage(input["egressImage"], `${field}.egressImage`),
-  });
-}
-
 function stringArray(value: unknown, field: string): readonly string[] {
   if (!Array.isArray(value)) throw invalid(field, "must be an array");
   const result = value.map((entry, index) => safeReference(entry, `${field}[${index}]`));
   if (new Set(result).size !== result.length) throw invalid(field, "must not contain duplicates");
   return Object.freeze(result);
-}
-
-function providerRouting(value: unknown, field: string): ModelProviderRouting {
-  const input = record(value, field);
-  rejectUnknown(input, ["order", "sort"], field);
-  if (!Array.isArray(input["order"]) || input["order"].length === 0)
-    throw invalid(`${field}.order`, "must be a non-empty array");
-  const order = input["order"].map((entry, index) =>
-    safeReference(entry, `${field}.order[${index}]`),
-  );
-  if (new Set(order).size !== order.length)
-    throw invalid(`${field}.order`, "must not contain duplicates");
-  if (input["sort"] !== "cost") throw invalid(`${field}.sort`, "must be cost");
-  return Object.freeze({ order: Object.freeze(order), sort: "cost" });
 }
 
 function modelCost(value: unknown, field: string): ModelCostDescriptor {
@@ -436,11 +361,10 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
   const field = `modelDescriptors[${index}]`;
   const input = record(value, field);
   const role = string(input["role"], `${field}.role`);
-  if (!(["primary", "specialist", "embedding"] as const).includes(role as never)) {
+  if (!(["primary", "embedding"] as const).includes(role as never)) {
     throw invalid(`${field}.role`, "is not a supported role");
   }
   const generation = role !== "embedding";
-  const declaredApi = generation ? input["api"] : undefined;
   rejectUnknown(
     input,
     [
@@ -454,20 +378,17 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
       "capabilities",
       "cost",
       ...(generation
-        ? declaredApi === "typesafe-systemone"
-          ? ["priority", "name", "api", "modelVersion"]
-          : [
-              "priority",
-              "name",
-              "api",
-              "reasoning",
-              "reasoningRequired",
-              "input",
-              "contextWindow",
-              "maxTokens",
-              "providerRouting",
-              "baseUrl",
-            ]
+        ? [
+            "priority",
+            "name",
+            "api",
+            "reasoning",
+            "reasoningRequired",
+            "input",
+            "contextWindow",
+            "maxTokens",
+            "baseUrl",
+          ]
         : ["dimensions", "artifactSha256"]),
     ],
     field,
@@ -505,9 +426,7 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
         ? {}
         : { artifactSha256: sha256Digest(input["artifactSha256"], `${field}.artifactSha256`) }),
     };
-    const profiled =
-      descriptor.provider === LOCAL_ONNX_EMBEDDING_PROVIDER ||
-      descriptor.provider === GATEWAY_EMBEDDING_PROVIDER;
+    const profiled = descriptor.provider === LOCAL_ONNX_EMBEDDING_PROVIDER;
     const profile = profiled ? findEmbeddingProfile(descriptor.provider, descriptor.model) : null;
     if (profiled && !profile) throw invalid(`${field}.model`, "is not a known embedding profile");
     if (profile && !profile.dimensions.includes(descriptor.dimensions))
@@ -523,32 +442,10 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
         throw invalid(`${field}.artifactSha256`, "is required for local-onnx");
     } else if (descriptor.artifactSha256 !== undefined)
       throw invalid(`${field}.artifactSha256`, "is only supported for local-onnx");
-    if (descriptor.provider === GATEWAY_EMBEDDING_PROVIDER && descriptor.secretRef === null)
-      throw invalid(`${field}.secretRef`, "is required for AI Gateway");
     return Object.freeze(descriptor);
   }
   const api = string(input["api"], `${field}.api`);
-  if (api !== "openai-completions" && api !== "typesafe-systemone")
-    throw invalid(`${field}.api`, "is unsupported");
-  if (api === "typesafe-systemone") {
-    const descriptor: ConfiguredModelDescriptor = {
-      ...base,
-      role: "specialist",
-      priority: integer(input["priority"], `${field}.priority`, 1, 10_000),
-      name: string(input["name"], `${field}.name`),
-      api: "typesafe-systemone",
-      ...(input["modelVersion"] === undefined
-        ? {}
-        : { modelVersion: safeReference(input["modelVersion"], `${field}.modelVersion`) }),
-    };
-    if (descriptor.cost.output !== 0)
-      throw invalid(`${field}.cost.output`, "must be zero for the decision endpoint");
-    if (role !== "specialist")
-      throw invalid(`${field}.role`, "TypeSafe requires the specialist role");
-    return Object.freeze(descriptor);
-  }
-  if (role === "specialist")
-    throw invalid(`${field}.role`, "specialist requires the TypeSafe decision API");
+  if (api !== "openai-completions") throw invalid(`${field}.api`, "is unsupported");
   const descriptor: ConfiguredCompletionsGenerationModelDescriptor = {
     ...base,
     role: "primary",
@@ -567,9 +464,6 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
       Number.MAX_SAFE_INTEGER,
     ),
     maxTokens: integer(input["maxTokens"], `${field}.maxTokens`, 1, 32768),
-    ...(input["providerRouting"] === undefined
-      ? {}
-      : { providerRouting: providerRouting(input["providerRouting"], `${field}.providerRouting`) }),
     ...(input["baseUrl"] === undefined
       ? {}
       : { baseUrl: loopbackHttpUrl(input["baseUrl"], `${field}.baseUrl`) }),
@@ -577,24 +471,11 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
   if (descriptor.reasoningRequired && !descriptor.reasoning) {
     throw invalid(`${field}.reasoningRequired`, "requires a reasoning-capable model");
   }
-  if (descriptor.provider === "vercel-ai-gateway") {
-    if (descriptor.model !== "deepseek/deepseek-v4.1-flash")
-      throw invalid(`${field}.model`, "must be deepseek/deepseek-v4.1-flash");
-    if (descriptor.secretRef === null)
-      throw invalid(`${field}.secretRef`, "is required for AI Gateway");
-    if (descriptor.providerRouting === undefined)
-      throw invalid(`${field}.providerRouting`, "is required for AI Gateway");
-    if (descriptor.baseUrl !== undefined)
-      throw invalid(`${field}.baseUrl`, "is not supported for AI Gateway");
-  } else if (descriptor.provider === "magpie") {
-    if (descriptor.role !== "primary")
-      throw invalid(`${field}.role`, "Magpie requires the primary role");
+  if (descriptor.provider === "magpie") {
     if (descriptor.baseUrl === undefined)
       throw invalid(`${field}.baseUrl`, "is required for Magpie");
     if (descriptor.secretRef === null)
       throw invalid(`${field}.secretRef`, "is required for Magpie");
-    if (descriptor.providerRouting !== undefined)
-      throw invalid(`${field}.providerRouting`, "is not supported for Magpie");
   } else if (descriptor.baseUrl !== undefined) {
     throw invalid(`${field}.baseUrl`, "is only supported for Magpie");
   }
@@ -649,6 +530,67 @@ function parseSpeechConfiguration(value: unknown): SpeechConfiguration {
       SPEECH_MAXIMUM_CHARACTERS_RANGE.minimum,
       SPEECH_MAXIMUM_CHARACTERS_RANGE.maximum,
     ),
+  });
+}
+
+export const VOICE_FRONT_SECRET_PURPOSE = "voice-front-host";
+
+function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
+  const field = "configuration.voiceCall";
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    ["host", "session", "talkModelRef", "monthlyCreditMicros", "frontWaitSeconds", "quietSeconds"],
+    field,
+  );
+  const host = record(input["host"], `${field}.host`);
+  rejectUnknown(
+    host,
+    ["app", "classNames", "preferFirstSeconds", "startupSeconds", "method", "secretRef"],
+    `${field}.host`,
+  );
+  const classNames = stringArray(host["classNames"], `${field}.host.classNames`);
+  if (classNames.length === 0)
+    throw invalid(`${field}.host.classNames`, "must name at least one graphics card");
+  const session = record(input["session"], `${field}.session`);
+  rejectUnknown(session, ["voice", "promptLanguage", "decode"], `${field}.session`);
+  const promptLanguage = session["promptLanguage"];
+  if (promptLanguage !== "zh" && promptLanguage !== "en")
+    throw invalid(`${field}.session.promptLanguage`, "must be zh or en");
+  const decode = record(session["decode"], `${field}.session.decode`);
+  for (const [name, setting] of Object.entries(decode))
+    if (!/^[a-z][a-z_]{0,63}$/u.test(name) || !Number.isFinite(setting))
+      throw invalid(`${field}.session.decode.${name}`, "must be a named number");
+  return Object.freeze({
+    host: Object.freeze({
+      app: safeReference(host["app"], `${field}.host.app`),
+      classNames,
+      preferFirstSeconds: integer(
+        host["preferFirstSeconds"],
+        `${field}.host.preferFirstSeconds`,
+        0,
+        60,
+      ),
+      startupSeconds: integer(host["startupSeconds"], `${field}.host.startupSeconds`, 60, 3600),
+      method: safeReference(host["method"], `${field}.host.method`),
+      secretRef: safeReference(host["secretRef"], `${field}.host.secretRef`),
+    }),
+    session: Object.freeze({
+      voice: safeReference(session["voice"], `${field}.session.voice`),
+      promptLanguage,
+      decode: Object.freeze({ ...decode }) as Readonly<Record<string, number>>,
+    }),
+    ...(input["talkModelRef"] === undefined
+      ? {}
+      : { talkModelRef: safeReference(input["talkModelRef"], `${field}.talkModelRef`) }),
+    monthlyCreditMicros: integer(
+      input["monthlyCreditMicros"],
+      `${field}.monthlyCreditMicros`,
+      1,
+      1_000_000_000,
+    ),
+    frontWaitSeconds: integer(input["frontWaitSeconds"], `${field}.frontWaitSeconds`, 10, 1800),
+    quietSeconds: integer(input["quietSeconds"], `${field}.quietSeconds`, 10, 3600),
   });
 }
 
@@ -788,17 +730,15 @@ function assertIdentitySecretReference(
   }
 }
 
-function parseFileReadRoute(value: unknown): NonNullable<RunPolicyConfiguration["fileRead"]> {
-  const field = "configuration.runPolicy.fileRead";
+function parseToolRoute(value: unknown, field: string): ToolRouteConfiguration {
   const input = record(value, field);
   rejectUnknown(
     input,
-    ["hostId", "workerInstanceId", "grantId", "capabilityRef", "capabilityVersion", "maximumBytes"],
+    ["hostId", "grantId", "capabilityRef", "capabilityVersion", "maximumBytes"],
     field,
   );
   return Object.freeze({
     hostId: safeReference(input["hostId"], `${field}.hostId`),
-    workerInstanceId: safeReference(input["workerInstanceId"], `${field}.workerInstanceId`),
     grantId: safeReference(input["grantId"], `${field}.grantId`),
     capabilityRef: safeReference(input["capabilityRef"], `${field}.capabilityRef`),
     capabilityVersion: safeReference(input["capabilityVersion"], `${field}.capabilityVersion`),
@@ -871,7 +811,6 @@ function parsePrivateTempWebRoute(
     [
       "scopeSource",
       "hostId",
-      "workerInstanceId",
       "capabilityRef",
       "capabilityVersion",
       "maximumBytes",
@@ -890,7 +829,6 @@ function parsePrivateTempWebRoute(
   return Object.freeze({
     scopeSource: "private_temp" as const,
     hostId: safeReference(input["hostId"], `${field}.hostId`),
-    workerInstanceId: safeReference(input["workerInstanceId"], `${field}.workerInstanceId`),
     capabilityRef: safeReference(input["capabilityRef"], `${field}.capabilityRef`),
     capabilityVersion: safeReference(input["capabilityVersion"], `${field}.capabilityVersion`),
     maximumBytes: integer(input["maximumBytes"], `${field}.maximumBytes`, 1, maximumBytes),
@@ -906,7 +844,7 @@ function parsePublicSearchRoute(
   const input = record(value, field);
   if (input["scopeSource"] === undefined) {
     const { providers, providerSecrets, ...route } = input;
-    const parsed = parseFileReadRoute(route);
+    const parsed = parseToolRoute(route, field);
     const chain = parseWebProviders(providers, `${field}.providers`);
     const secrets = parseWebProviderSecrets(providerSecrets, chain, `${field}.providerSecrets`);
     return Object.freeze({
@@ -941,7 +879,7 @@ function parseCodingRoute(value: unknown): NonNullable<RunPolicyConfiguration["c
   if (approval !== undefined && approval !== "workspace_auto" && approval !== "ask")
     throw invalid("configuration.runPolicy.coding.approval", "must be workspace_auto or ask");
   return {
-    ...parseFileReadRoute(route),
+    ...parseToolRoute(route, "configuration.runPolicy.coding"),
     enabledTools: enabledTools as NonNullable<RunPolicyConfiguration["coding"]>["enabledTools"],
     approval: approval === undefined ? "workspace_auto" : approval,
   };
@@ -985,6 +923,7 @@ function parseAutomaticReview(
 }
 
 export const APPLE_PUSH_SECRET_PURPOSE = "apple-push";
+export const PROJECTS_GITHUB_SECRET_PURPOSE = "projects-github";
 export const GOOGLE_OAUTH_CLIENT_SECRET_PURPOSE = "google-oauth-client";
 export const APP_CONNECTION_CLIENT_SECRET_PURPOSE = "app-connection-client";
 
@@ -1079,12 +1018,8 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
       "intervalMs",
       "perCheckMs",
       "dailyCostMicros",
-      "ruleReplayDays",
-      "ruleReplayMailsPerOutcome",
       "reviewBudgetSeconds",
       "reviewSecondsPerItem",
-      "reviewSilentSharePermille",
-      "reviewPrereview",
       "reviewMemoryUnusedDays",
     ],
     field,
@@ -1105,107 +1040,10 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
     }),
     reviewBudgetSeconds: optional("reviewBudgetSeconds", 120, 10, 3_600),
     reviewSecondsPerItem: optional("reviewSecondsPerItem", 5, 1, 60),
-    reviewSilentSharePermille: optional("reviewSilentSharePermille", 500, 0, 1_000),
-    reviewPrereview: parseReviewPrereview(input["reviewPrereview"], `${field}.reviewPrereview`),
     reviewMemoryUnusedDays: optional("reviewMemoryUnusedDays", 90, 7, 3_650),
     intervalMs: optional("intervalMs", 900_000, 60_000, 86_400_000),
     perCheckMs: optional("perCheckMs", 180_000, 10_000, 900_000),
     dailyCostMicros,
-    ruleReplayDays: optional("ruleReplayDays", 30, 1, 365),
-    ruleReplayMailsPerOutcome: optional("ruleReplayMailsPerOutcome", 300, 10, 5_000),
-  });
-}
-
-function parseReviewPrereview(
-  value: unknown,
-  field: string,
-): ProactiveConfiguration["reviewPrereview"] {
-  const input = value === undefined ? {} : record(value, field);
-  rejectUnknown(
-    input,
-    [
-      "enabled",
-      "dailyLimit",
-      "dailyCostMicros",
-      "perRun",
-      "requestTimeoutMs",
-      "historyDays",
-      "historyMinimum",
-      "reduction",
-    ],
-    field,
-  );
-  const reductionField = `${field}.reduction`;
-  const reduction =
-    input["reduction"] === undefined ? {} : record(input["reduction"], reductionField);
-  rejectUnknown(
-    reduction,
-    ["enabled", "hiddenAgreementPermille", "confidencePermille", "auditPermille", "windowDays"],
-    reductionField,
-  );
-  const number = (
-    source: JsonRecord,
-    at: string,
-    key: string,
-    fallback: number,
-    minimum: number,
-    maximum: number,
-  ) =>
-    source[key] === undefined ? fallback : integer(source[key], `${at}.${key}`, minimum, maximum);
-  const flag = (source: JsonRecord, at: string, key: string, fallback: boolean) =>
-    source[key] === undefined ? fallback : boolean(source[key], `${at}.${key}`);
-  const defaults = DEFAULT_REVIEW_PREREVIEW;
-  const off = defaults.reduction;
-  return Object.freeze({
-    enabled: flag(input, field, "enabled", defaults.enabled),
-    dailyLimit: number(input, field, "dailyLimit", defaults.dailyLimit, 1, 500),
-    dailyCostMicros: number(
-      input,
-      field,
-      "dailyCostMicros",
-      defaults.dailyCostMicros,
-      1,
-      10_000_000,
-    ),
-    perRun: number(input, field, "perRun", defaults.perRun, 1, 50),
-    requestTimeoutMs: number(
-      input,
-      field,
-      "requestTimeoutMs",
-      defaults.requestTimeoutMs,
-      5_000,
-      300_000,
-    ),
-    historyDays: number(input, field, "historyDays", defaults.historyDays, 1, 366),
-    historyMinimum: number(input, field, "historyMinimum", defaults.historyMinimum, 1, 100_000),
-    reduction: Object.freeze({
-      enabled: flag(reduction, reductionField, "enabled", off.enabled),
-      hiddenAgreementPermille: number(
-        reduction,
-        reductionField,
-        "hiddenAgreementPermille",
-        off.hiddenAgreementPermille,
-        500,
-        999,
-      ),
-      confidencePermille: number(
-        reduction,
-        reductionField,
-        "confidencePermille",
-        off.confidencePermille,
-        0,
-        1_000,
-      ),
-      auditPermille: number(
-        reduction,
-        reductionField,
-        "auditPermille",
-        off.auditPermille,
-        1,
-        1_000,
-      ),
-      windowDays: number(reduction, reductionField, "windowDays", off.windowDays, 1, 366),
-    }),
   });
 }
 
@@ -1275,9 +1113,11 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
       "navigationTimeoutMs",
       "actionTimeoutMs",
       "settleMs",
+      "publicKeepDays",
       "slowAfterMs",
       "reopenAfterMs",
       "giveUpAfterMs",
+      "refusalKeepHours",
       "handOver",
     ],
     field,
@@ -1296,6 +1136,7 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
     ),
     actionTimeoutMs: integer(input["actionTimeoutMs"], `${field}.actionTimeoutMs`, 500, 600_000),
     settleMs: integer(input["settleMs"], `${field}.settleMs`, 50, 60_000),
+    publicKeepDays: integer(input["publicKeepDays"], `${field}.publicKeepDays`, 1, 365),
     slowAfterMs: integer(input["slowAfterMs"], `${field}.slowAfterMs`, 500, 600_000),
     reopenAfterMs,
     giveUpAfterMs: integer(
@@ -1304,6 +1145,7 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
       reopenAfterMs + 1,
       600_000,
     ),
+    refusalKeepHours: integer(input["refusalKeepHours"], `${field}.refusalKeepHours`, 1, 720),
     handOver: parseBrowserHandOver(input["handOver"], `${field}.handOver`),
   });
 }
@@ -1313,12 +1155,30 @@ function parseBrowserHandOver(
   field: string,
 ): NonNullable<RunPolicyConfiguration["browser"]>["handOver"] {
   const input = record(value, field);
-  rejectUnknown(input, ["waitSeconds", "controlSeconds", "warnSeconds"], field);
+  rejectUnknown(input, ["controlSeconds", "warnSeconds"], field);
   const controlSeconds = integer(input["controlSeconds"], `${field}.controlSeconds`, 1, 3600);
   return Object.freeze({
-    waitSeconds: integer(input["waitSeconds"], `${field}.waitSeconds`, 1, 86_400),
     controlSeconds,
     warnSeconds: integer(input["warnSeconds"], `${field}.warnSeconds`, 0, controlSeconds - 1),
+  });
+}
+
+const PROJECTS_GITHUB_REQUEST_TIMEOUT_SECONDS = 20;
+
+function parseProjectsGithub(value: unknown): ProjectsGithubConfiguration {
+  const field = "configuration.runPolicy.projectsGithub";
+  const input = record(value, field);
+  rejectUnknown(input, ["secretRef", "appId", "requestTimeoutSeconds"], field);
+  const appId = string(input["appId"], `${field}.appId`);
+  if (!/^[1-9][0-9]{0,18}$/u.test(appId))
+    throw invalid(`${field}.appId`, "must be the App ID GitHub shows on the App's settings page");
+  return Object.freeze({
+    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+    appId,
+    requestTimeoutSeconds:
+      input["requestTimeoutSeconds"] === undefined
+        ? PROJECTS_GITHUB_REQUEST_TIMEOUT_SECONDS
+        : integer(input["requestTimeoutSeconds"], `${field}.requestTimeoutSeconds`, 1, 120),
   });
 }
 
@@ -1516,6 +1376,24 @@ function parsePerception(value: unknown): PerceptionConfiguration {
   return Object.freeze(parsed);
 }
 
+function parseProjectPace(value: unknown): NonNullable<RunPolicyConfiguration["projectPace"]> {
+  const field = "configuration.runPolicy.projectPace";
+  const input = record(value, field);
+  rejectUnknown(input, ["quietMinutes", "commandMinutes"], field);
+  const quietMinutes = integer(input["quietMinutes"], `${field}.quietMinutes`, 1, 1440);
+  return Object.freeze({
+    quietMinutes,
+    commandMinutes: integer(input["commandMinutes"], `${field}.commandMinutes`, quietMinutes, 1440),
+  });
+}
+
+function parseRunEndings(value: unknown): NonNullable<RunPolicyConfiguration["runEndings"]> {
+  const field = "configuration.runPolicy.runEndings";
+  const input = record(value, field);
+  rejectUnknown(input, ["goOn"], field);
+  return Object.freeze({ goOn: boolean(input["goOn"], `${field}.goOn`) });
+}
+
 function parseRealEval(value: unknown): NonNullable<RunPolicyConfiguration["realEval"]> {
   const field = "configuration.runPolicy.realEval";
   const input = record(value, field);
@@ -1562,20 +1440,41 @@ function parseJudgments(value: unknown): JudgmentsConfiguration {
   const judgments: JudgmentsConfiguration = Object.fromEntries(
     JUDGMENT_KINDS.filter((kind) => input[kind] !== undefined).map((kind) => [
       kind,
-      parseJudgmentSettings(input[kind], `${field}.${kind}`),
+      parseJudgmentSettings(
+        input[kind],
+        `${field}.${kind}`,
+        JUDGMENTS_THAT_STOP_FOR_THE_PLAN.includes(kind),
+      ),
     ]),
   );
-  if ((judgments.ownerIntent === undefined) !== (judgments.outsideEffect === undefined))
-    throw invalid(field, "must configure ownerIntent and outsideEffect together");
+  for (const [one, other] of JUDGMENTS_USED_TOGETHER)
+    if ((judgments[one] === undefined) !== (judgments[other] === undefined))
+      throw invalid(field, `must configure ${one} and ${other} together`);
   return Object.freeze(judgments);
 }
 
-function parseJudgmentSettings(value: unknown, field: string): JudgmentSettings {
+function parseJudgmentPlanLimit(value: unknown, field: string): JudgmentPlanLimit {
   const input = record(value, field);
-  rejectUnknown(input, ["modelRef", "reasonFirst", "minConfidence", "timeoutMs"], field);
+  rejectUnknown(input, ["provider", "stopAtPercent"], field);
+  return Object.freeze({
+    provider: safeReference(input["provider"], `${field}.provider`),
+    stopAtPercent: integer(input["stopAtPercent"], `${field}.stopAtPercent`, 1, 100),
+  });
+}
+
+function parseJudgmentSettings(
+  value: unknown,
+  field: string,
+  stopsForThePlan: boolean,
+): JudgmentSettings {
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    ["modelRef", "minConfidence", "timeoutMs", ...(stopsForThePlan ? ["plan"] : [])],
+    field,
+  );
   return Object.freeze({
     modelRef: safeReference(input["modelRef"], `${field}.modelRef`),
-    reasonFirst: boolean(input["reasonFirst"], `${field}.reasonFirst`),
     minConfidence: integer(
       input["minConfidence"],
       `${field}.minConfidence`,
@@ -1583,6 +1482,7 @@ function parseJudgmentSettings(value: unknown, field: string): JudgmentSettings 
       JUDGMENT_CONFIDENCE_MAXIMUM,
     ),
     timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 60_000),
+    ...(stopsForThePlan ? { plan: parseJudgmentPlanLimit(input["plan"], `${field}.plan`) } : {}),
   });
 }
 
@@ -1593,6 +1493,29 @@ function parseCacheAlert(value: unknown): CacheAlertConfiguration {
   return Object.freeze({
     floorPermille: integer(input["floorPermille"], `${field}.floorPermille`, 0, 1000),
     dropPermille: integer(input["dropPermille"], `${field}.dropPermille`, 0, 1000),
+  });
+}
+
+function parseDeveloperJudgement(value: unknown): DeveloperJudgementConfiguration {
+  const field = "configuration.runPolicy.developerJudgement";
+  const input = record(value, field);
+  rejectUnknown(input, Object.keys(DEVELOPER_JUDGEMENT_DEFAULTS), field);
+  const limit = (key: keyof DeveloperJudgementConfiguration, minimum: number, maximum: number) =>
+    input[key] === undefined
+      ? DEVELOPER_JUDGEMENT_DEFAULTS[key]
+      : integer(input[key], `${field}.${key}`, minimum, maximum);
+  return Object.freeze({
+    minimumRounds: limit("minimumRounds", 1, 1000),
+    confidencePermille: limit("confidencePermille", 500, 999),
+    fastAnswerSeconds: limit("fastAnswerSeconds", 1, 600),
+    fastSharePermille: limit("fastSharePermille", 1, 1000),
+    silentReviews: limit("silentReviews", 1, 100),
+    repeatedFailures: limit("repeatedFailures", 1, 100),
+    repeatedFailureDays: limit("repeatedFailureDays", 1, 90),
+    followUpMinutes: limit("followUpMinutes", 1, 1440),
+    waitedForOthersSeconds: limit("waitedForOthersSeconds", 1, 600),
+    endingsToReview: limit("endingsToReview", 1, 1000),
+    scrollSecondsToJudge: limit("scrollSecondsToJudge", 1, 3600),
   });
 }
 
@@ -1611,6 +1534,55 @@ function parseFileDiff(value: unknown): FileDiffConfiguration {
   });
 }
 
+function parseSkills(value: unknown): SkillsConfiguration {
+  const field = "configuration.runPolicy.skills";
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    ["indexWindowShare", "maximumFiles", "maximumBytes", "trials", "import"],
+    field,
+  );
+  const indexWindowShare = unitInterval(input["indexWindowShare"], `${field}.indexWindowShare`);
+  if (indexWindowShare <= 0 || indexWindowShare > 0.2)
+    throw invalid(`${field}.indexWindowShare`, "must be greater than 0 and at most 0.2");
+  return Object.freeze({
+    indexWindowShare,
+    maximumFiles: integer(input["maximumFiles"], `${field}.maximumFiles`, 1, 1000),
+    maximumBytes: integer(input["maximumBytes"], `${field}.maximumBytes`, 1024, 16 * 1024 * 1024),
+    ...(input["trials"] === undefined
+      ? {}
+      : { trials: parseSkillTrials(input["trials"], `${field}.trials`) }),
+    ...(input["import"] === undefined
+      ? {}
+      : { import: parseSkillImport(input["import"], `${field}.import`) }),
+  });
+}
+
+function parseSkillImport(value: unknown, field: string): SkillImportConfiguration {
+  const input = record(value, field);
+  rejectUnknown(input, ["maximumFiles", "maximumBytes"], field);
+  return Object.freeze({
+    maximumFiles: integer(input["maximumFiles"], `${field}.maximumFiles`, 1, 10_000),
+    maximumBytes: integer(input["maximumBytes"], `${field}.maximumBytes`, 1024, 64 * 1024 * 1024),
+  });
+}
+
+function parseSkillTrials(value: unknown, field: string): SkillTrialsConfiguration {
+  const input = record(value, field);
+  rejectUnknown(input, ["attemptMicros", "dailyMicros", "askForDays"], field);
+  const attemptMicros = integer(input["attemptMicros"], `${field}.attemptMicros`, 1, 1_000_000_000);
+  return Object.freeze({
+    attemptMicros,
+    dailyMicros: integer(
+      input["dailyMicros"],
+      `${field}.dailyMicros`,
+      attemptMicros,
+      1_000_000_000_000,
+    ),
+    askForDays: integer(input["askForDays"], `${field}.askForDays`, 1, 90),
+  });
+}
+
 function parseRunPolicy(value: unknown): RunPolicyConfiguration {
   const input = record(value, "configuration.runPolicy");
   rejectUnknown(
@@ -1624,16 +1596,20 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "operator",
       "cacheAlert",
       "fileDiff",
+      "skills",
       "requestTextRetentionDays",
       "machineSampleRetentionDays",
       "dailySpendBudgetMicros",
+      "developerJudgement",
       "memoryLimit",
-      "fileRead",
+      "runEndings",
       "coding",
       "publicSearch",
       "publicFetch",
       "automaticReview",
       "applePush",
+      "projectsGithub",
+      "projectPace",
       "device",
       "homeFeed",
       "searchAsk",
@@ -1665,6 +1641,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       ? {}
       : { toolRefusals: parseToolRefusals(input["toolRefusals"]) }),
     ...(input["judgments"] === undefined ? {} : { judgments: parseJudgments(input["judgments"]) }),
+    ...(input["runEndings"] === undefined
+      ? {}
+      : { runEndings: parseRunEndings(input["runEndings"]) }),
     ...(input["publicSearch"] === undefined
       ? {}
       : { publicSearch: parsePublicSearchRoute(input["publicSearch"]) }),
@@ -1672,11 +1651,16 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       ? {}
       : { publicFetch: parsePublicFetchRoute(input["publicFetch"]) }),
     ...(input["coding"] === undefined ? {} : { coding: parseCodingRoute(input["coding"]) }),
-    ...(input["fileRead"] === undefined ? {} : { fileRead: parseFileReadRoute(input["fileRead"]) }),
     ...(input["automaticReview"] === undefined
       ? {}
       : { automaticReview: parseAutomaticReview(input["automaticReview"]) }),
     ...(input["applePush"] === undefined ? {} : { applePush: parseApplePush(input["applePush"]) }),
+    ...(input["projectsGithub"] === undefined
+      ? {}
+      : { projectsGithub: parseProjectsGithub(input["projectsGithub"]) }),
+    ...(input["projectPace"] === undefined
+      ? {}
+      : { projectPace: parseProjectPace(input["projectPace"]) }),
     ...(input["device"] === undefined ? {} : { device: parseDevice(input["device"]) }),
     ...(input["homeFeed"] === undefined ? {} : { homeFeed: parseHomeFeed(input["homeFeed"]) }),
     ...(input["searchAsk"] === undefined ? {} : { searchAsk: parseSearchAsk(input["searchAsk"]) }),
@@ -1715,6 +1699,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       ? {}
       : { cacheAlert: parseCacheAlert(input["cacheAlert"]) }),
     ...(input["fileDiff"] === undefined ? {} : { fileDiff: parseFileDiff(input["fileDiff"]) }),
+    ...(input["skills"] === undefined ? {} : { skills: parseSkills(input["skills"]) }),
     ...(input["requestTextRetentionDays"] === undefined
       ? {}
       : {
@@ -1735,6 +1720,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
             365,
           ),
         }),
+    ...(input["developerJudgement"] === undefined
+      ? {}
+      : { developerJudgement: parseDeveloperJudgement(input["developerJudgement"]) }),
     ...(input["dailySpendBudgetMicros"] === undefined
       ? {}
       : {
@@ -1771,11 +1759,10 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       "publicOrigin",
       "publicMode",
       "runPolicy",
-      "capabilityDeployment",
-      "taskEnvironments",
       "http",
       "identity",
       "speech",
+      "voiceCall",
       "modelDescriptors",
       "memory",
       "repositoryAllowlistRefs",
@@ -1834,16 +1821,10 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   const http = input["http"] === undefined ? undefined : parseHttpConfiguration(input["http"]);
   const identity =
     input["identity"] === undefined ? undefined : parseIdentityConfiguration(input["identity"]);
-  const capabilityDeployment =
-    input["capabilityDeployment"] === undefined
-      ? undefined
-      : parseCapabilityDeploymentConfiguration(input["capabilityDeployment"]);
-  const taskEnvironments =
-    input["taskEnvironments"] === undefined
-      ? undefined
-      : parseTaskEnvironmentConfiguration(input["taskEnvironments"]);
   const speech =
     input["speech"] === undefined ? undefined : parseSpeechConfiguration(input["speech"]);
+  const voiceCall =
+    input["voiceCall"] === undefined ? undefined : parseVoiceCallConfiguration(input["voiceCall"]);
   if ((http === undefined) !== (identity === undefined)) {
     throw invalid("configuration", "http and identity must be configured together");
   }
@@ -1860,8 +1841,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       throw invalid("configuration.modelDescriptors", `must contain exactly one ${role}`);
     }
   }
-  if (modelDescriptors.filter((descriptor) => descriptor.role === "specialist").length > 1)
-    throw invalid("configuration.modelDescriptors", "must contain at most one specialist");
 
   const memory = record(input["memory"], "configuration.memory");
   rejectUnknown(
@@ -2024,6 +2003,19 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       APPLE_PUSH_SECRET_PURPOSE,
       "configuration.runPolicy.applePush.secretRef",
     );
+  if (runPolicy?.projectsGithub) {
+    if (!runPolicy.userComputers?.projectModelSocketPath)
+      throw invalid(
+        "configuration.runPolicy.projectsGithub",
+        "requires configuration.runPolicy.userComputers.projectModelSocketPath, because the code is written in project computers",
+      );
+    assertIdentitySecretReference(
+      secretReferences,
+      runPolicy.projectsGithub.secretRef,
+      PROJECTS_GITHUB_SECRET_PURPOSE,
+      "configuration.runPolicy.projectsGithub.secretRef",
+    );
+  }
   for (const [index, connection] of (runPolicy?.appConnections ?? []).entries())
     if (connection.clientSecretRef !== undefined)
       assertIdentitySecretReference(
@@ -2061,6 +2053,19 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
     if (!descriptor || descriptor.provider !== "magpie" || descriptor.role !== "primary")
       throw invalid("configuration.speech.magpieModelRef", "must name a configured Magpie model");
   }
+  if (voiceCall) {
+    assertIdentitySecretReference(
+      secretReferences,
+      voiceCall.host.secretRef,
+      VOICE_FRONT_SECRET_PURPOSE,
+      "configuration.voiceCall.host.secretRef",
+    );
+    if (!runPolicy?.judgments?.voiceTurn)
+      throw invalid(
+        "configuration.voiceCall",
+        "requires configuration.runPolicy.judgments.voiceTurn, which decides what a call hands over",
+      );
+  }
   const review = runPolicy?.automaticReview;
   if (review) {
     const descriptor = modelDescriptors.find(({ ref }) => ref === review.modelRef);
@@ -2084,11 +2089,10 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
     publicOrigin,
     publicMode,
     ...(runPolicy === undefined ? {} : { runPolicy }),
-    ...(capabilityDeployment === undefined ? {} : { capabilityDeployment }),
-    ...(taskEnvironments === undefined ? {} : { taskEnvironments }),
     ...(http === undefined ? {} : { http }),
     ...(identity === undefined ? {} : { identity }),
     ...(speech === undefined ? {} : { speech }),
+    ...(voiceCall === undefined ? {} : { voiceCall }),
     modelDescriptors,
     memory: Object.freeze({
       version: safeReference(memory["version"], "configuration.memory.version"),

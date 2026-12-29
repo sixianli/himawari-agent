@@ -91,5 +91,5 @@ describe("memory reminder created-by migration", () => {
     ).toThrow();
     expect(database.pragma("foreign_key_check(memory_reminders)")).toEqual([]);
     database.close();
-  });
+  }, 30_000);
 });

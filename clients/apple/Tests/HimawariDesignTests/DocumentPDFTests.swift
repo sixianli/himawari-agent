@@ -45,6 +45,11 @@ import AppKit
         #expect(html.contains("<td>1</td>"))
     }
 
+    @Test func aListInsideAListStaysInsideItInThePdf() {
+        let html = MarkdownHTML.document("3. 一\n   - 里\n   - 面\n4. 二", title: "x")
+        #expect(html.contains("<ol start=\"3\"><li>一<ul><li>里</li><li>面</li></ul></li><li>二</li></ol>"))
+    }
+
     @Test func thePdfKeepsTheFileNameWithAPdfExtension() {
         #expect(DocumentPDF.fileName(for: "报告.final.html") == "报告.final.pdf")
         #expect(DocumentPDF.fileName(for: "notes") == "notes.pdf")

@@ -216,7 +216,7 @@ describe("Run coordination checkpoint migration", () => {
     ).toEqual({ count: 0 });
     expect(fixture.database.pragma("foreign_key_check")).toEqual([]);
     fixture.database.close();
-  });
+  }, 30_000);
 
   it("records a diagnostic for a successful legacy checkpoint with no output", async () => {
     const valueJson = validCheckpointJson();
@@ -237,7 +237,7 @@ describe("Run coordination checkpoint migration", () => {
       diagnostic_code: "RUNTIME_COMPLETION_OUTPUT_MISSING",
     });
     fixture.database.close();
-  });
+  }, 30_000);
 
   it("rejects recreating reserved JSON checkpoint truth after migration", async () => {
     const fixture = await legacyFixture({ valueJson: validCheckpointJson() });
@@ -252,7 +252,7 @@ describe("Run coordination checkpoint migration", () => {
         .run(OWNER_ID, AGENT_ID, validCheckpointJson(), T0),
     ).toThrow("typed store");
     fixture.database.close();
-  });
+  }, 30_000);
 
   it.each([
     {

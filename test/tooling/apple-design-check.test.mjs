@@ -6,28 +6,35 @@ import {
   applyBaseline,
   checkDesign,
   contrastRatio,
+  findAppsWithoutAccent,
   findChatAssembledElsewhere,
   findChatListRebuilds,
   findContrastProblems,
   findCutShortTimers,
+  findDisabledLabelProblems,
   findDrillInViolations,
   findEmptyStateViolations,
   findEndlessPictures,
   findFontViolations,
+  findForgetfulSwitches,
+  findMainOnlyComparisons,
+  findMainThreadReads,
   findPageSkeletonViolations,
   findPasteboardWrites,
-  findForgetfulSwitches,
-  findMainThreadReads,
   findPronounViolations,
+  findReturningScrollers,
   findSilentCopies,
+  findSqueezedButtons,
   findSqueezedTiles,
   findStructureViolations,
   findSwallowedFailures,
   findThemeViolations,
+  findUncappedLoops,
   findViolations,
   findWebViolations,
-  TEXT_CONTRAST,
+  findWokenStills,
   findWordlessFailures,
+  TEXT_CONTRAST,
 } from "../../clients/apple/scripts/check-design.mjs";
 import {
   generate,
@@ -41,6 +48,21 @@ async function writeAccent(apple, tokens) {
   await mkdir(folder, { recursive: true });
   await writeFile(path.join(folder, "Contents.json"), generateAccentColor(tokens));
 }
+
+it("catches an app target without the accent color, which turned the Mac buttons blue", () => {
+  const target = (name, accent) =>
+    `isa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n\t\t\t\tASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;\n${accent}\t\t\t\tPRODUCT_NAME = ${name};\n\t\t\t};\n\t\t};\n`;
+  const accent = "\t\t\t\tASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;\n";
+  expect(
+    findAppsWithoutAccent(target("Himawari", accent) + target("HimawariMac", "")).map((v) => [
+      v.code,
+      v.text,
+    ]),
+  ).toEqual([["app-without-accent", "HimawariMac"]]);
+  expect(findAppsWithoutAccent(target("Himawari", accent) + target("HimawariMac", accent))).toEqual(
+    [],
+  );
+});
 
 it("rejects color literals in page code", () => {
   for (const line of [
@@ -103,10 +125,12 @@ it("rejects the system secondary text colours, which nearly fail contrast on the
     "Text(detail).font(.subheadline).foregroundStyle(.secondary)",
     "label.foregroundColor(.tertiary)",
     ".foregroundStyle(.quaternary)",
+    "LabeledContent(M.skillReads, value: M.skillReads(detail.reads, last: detail.lastReadAt, now: now()))",
   ]) {
     expect(findViolations(line, "X.swift").map((v) => v.code)).toContain("system-secondary-text");
   }
   expect(findViolations("Text(detail).foregroundStyle(Color.hmMuted)", "X.swift")).toEqual([]);
+  expect(findViolations("LabeledContent(M.lastUsed) {", "X.swift")).toEqual([]);
   expect(findViolations(".foregroundStyle(.secondaryAccent)", "X.swift")).toEqual([]);
 });
 
@@ -128,6 +152,56 @@ it("rejects a list section header or footer left in the system grey, which fails
   }
 });
 
+it("rejects a chart whose height stays the same at every text size, where the axis labels end up on top of each other", () => {
+  const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
+  for (const line of [
+    ".frame(height: DesignTokens.Size.chartHeight)",
+    ".frame(height: DesignTokens.Size.barChartHeight)",
+    ".frame(height: DesignTokens.Size.budgetChartHeight)",
+    ".frame(height: DeveloperLayout.scatterChartHeight)",
+  ]) {
+    expect(codes(line)).toEqual(["chart-height-ignores-text-size"]);
+  }
+  for (const line of [
+    ".modifier(DeveloperChartHeight(height: DesignTokens.Size.chartHeight))",
+    ".frame(height: DeveloperLayout.tileSparkHeight)",
+  ]) {
+    expect(codes(line)).toEqual([]);
+  }
+});
+
+it("rejects a main button whose words keep the color for the filled state while it is off, 1.11:1 in dark mode (I-261223-2jsi)", async () => {
+  const tokens = JSON.parse(
+    await readFile("docs/assets/apple-clients/2026-11-25-v4/tokens.json", "utf8"),
+  );
+  const codes = (source) => findDisabledLabelProblems(source, tokens).map((v) => v.code);
+  const fixed = [
+    "        foregroundStyle(Color.hmOnText)",
+    "            buttonStyle(.borderedProminent).tint(Color.hmFill).foregroundStyle(Color.hmText)",
+  ].join("\n");
+  expect(codes(fixed)).toEqual([
+    "label-ignores-disabled",
+    "label-ignores-disabled",
+    "label-ignores-disabled",
+  ]);
+  const follows = (color) => `content.foregroundStyle(isEnabled ? enabled : Color.${color})`;
+  expect(new Set(codes(follows("hmOnText")))).toEqual(new Set(["disabled-label-contrast"]));
+  expect(
+    findDisabledLabelProblems(follows("hmOnText"), tokens)
+      .map((v) => v.text)
+      .filter((text) => text.includes("over systemGroupedBackground ")),
+  ).toEqual([
+    "light onText on a disabled button over systemGroupedBackground 1.22:1 < 4.5:1",
+    "dark onText on a disabled button over systemGroupedBackground 1.08:1 < 4.5:1",
+  ]);
+  expect(
+    findDisabledLabelProblems(follows("hmMuted"), tokens)
+      .map((v) => v.text)
+      .filter((text) => text.includes("over systemGroupedBackground ")),
+  ).toEqual(["light muted on a disabled button over systemGroupedBackground 3.25:1 < 4.5:1"]);
+  expect(codes(follows("hmText"))).toEqual([]);
+});
+
 it("rejects a list section titled through its initializer, which the system draws at 3.29:1 on the light page (I-121)", () => {
   const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
   for (const line of [
@@ -147,16 +221,54 @@ it("rejects a list section titled through its initializer, which the system draw
   }
 });
 
+it("rejects a pill whose height stays the same when the text size goes up (I-121)", () => {
+  const codes = (line) => findViolations(line, "X.swift").map((v) => v.code);
+  expect(codes(".frame(height: DesignTokens.Avatar.backgroundPillHeight)")).toEqual([
+    "pill-height-ignores-text-size",
+  ]);
+  expect(codes(".frame(minHeight: DesignTokens.Avatar.backgroundPillHeight)")).toEqual([]);
+});
+
+it("rejects a menu titled with plain words, which opens only where the words are and not on the rest of the row", () => {
+  const codes = (line) => findViolations(line, "X.swift").map((v) => v.code);
+  for (const line of ["Menu(M.skillExport) {", 'Menu("导出", systemImage: "square") {'])
+    expect(codes(line), line).toEqual(["menu-row-opens-only-on-its-words"]);
+  for (const line of [
+    "Button(M.skillExport) { choosingFormat = true }",
+    "Menu {",
+    "GlassCircleMenu(Text(M.more)) {",
+    ".contextMenu(menuItems: items)",
+  ])
+    expect(codes(line), line).toEqual([]);
+});
+
+it("rejects an empty page whose title the system cuts to one line at the largest text size (I-121, next-20-mailbox-accounts-empty)", () => {
+  const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
+  expect(codes('ContentUnavailableView(L.text("empty"), systemImage: "tray")')).toEqual([
+    "empty-page-title-cut-short",
+  ]);
+  expect(
+    codes("ContentUnavailableView {\n    Label(L.text(a), systemImage: b)\n} actions: {\n}\n"),
+  ).toEqual(["empty-page-title-cut-short"]);
+  for (const source of [
+    'UnavailableState(L.text("empty"), systemImage: "tray")',
+    "ContentUnavailableView {\n    Label(wholeTitle: L.text(a), systemImage: b)\n} actions: {\n}\n",
+    "ContentUnavailableView.search(text: store.search)",
+    "Label(L.text(a), systemImage: b)",
+  ])
+    expect(codes(source), source).toEqual([]);
+});
+
 it("rejects an empty page's explanation left in the system grey, which comes to about 3.4:1 on the light page", () => {
   const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
   expect(
     codes(
-      "ContentUnavailableView {\n    Label(a, systemImage: b)\n} description: {\n    Text(detail)\n}\n",
+      "ContentUnavailableView {\n    Label(wholeTitle: a, systemImage: b)\n} description: {\n    Text(detail)\n}\n",
     ),
   ).toEqual(["section-caption-color"]);
   expect(
     codes('ContentUnavailableView(a, systemImage: "folder", description: Text(b.detail))'),
-  ).toEqual(["system-secondary-description"]);
+  ).toEqual(["system-secondary-description", "empty-page-title-cut-short"]);
   expect(
     codes("} description: {\n    Text(detail)\n        .foregroundStyle(Color.hmMuted)\n}\n"),
   ).toEqual([]);
@@ -295,10 +407,21 @@ const readable = (bg, fg) =>
   );
 const tokens = {
   color: {
-    light: { bg: "#fcfcfb", fill: "rgba(37,41,33,0.06)", ...readable("#fcfcfb", "#252921") },
-    dark: { bg: "#1e1e1e", fill: "rgba(228,228,225,0.08)", ...readable("#1e1e1e", "#e4e4e1") },
+    light: {
+      bg: "#fcfcfb",
+      fill: "rgba(37,41,33,0.06)",
+      ...readable("#fcfcfb", "#252921"),
+    },
+    dark: {
+      bg: "#1e1e1e",
+      fill: "rgba(228,228,225,0.08)",
+      ...readable("#1e1e1e", "#e4e4e1"),
+    },
   },
-  shadow: { light: { lift: "0 2 10 rgba(0,0,0,0.07)" }, dark: { lift: "0 2 10 rgba(0,0,0,0.35)" } },
+  shadow: {
+    light: { lift: "0 2 10 rgba(0,0,0,0.07)" },
+    dark: { lift: "0 2 10 rgba(0,0,0,0.35)" },
+  },
   glass: { blur: 22 },
   radius: { card: 28 },
   size: { switch: [52, 32] },
@@ -330,7 +453,12 @@ it("flattens one nested level and names value ranges by their ends", () => {
     avatar: {
       size: 48,
       fill: "color.speak",
-      busyGlow: { inset: -14, opacity: [0.45, 0.95], scale: [0.92, 1.14], easing: "ease-in-out" },
+      busyGlow: {
+        inset: -14,
+        opacity: [0.45, 0.95],
+        scale: [0.92, 1.14],
+        easing: "ease-in-out",
+      },
     },
     her: { pagePadding: [58, 16, 40] },
     options: { padding: [10, 16] },
@@ -352,8 +480,12 @@ it("fails when page code has a literal and when generated tokens are stale", asy
   try {
     const apple = path.join(repo, "clients/apple");
     await mkdir(path.join(apple, "Sources/HimawariChat"), { recursive: true });
-    await mkdir(path.join(apple, "Sources/HimawariDesign/Generated"), { recursive: true });
-    await mkdir(path.join(repo, "docs/assets/apple-clients/2026-11-25-v4"), { recursive: true });
+    await mkdir(path.join(apple, "Sources/HimawariDesign/Generated"), {
+      recursive: true,
+    });
+    await mkdir(path.join(repo, "docs/assets/apple-clients/2026-11-25-v4"), {
+      recursive: true,
+    });
     await writeFile(
       path.join(repo, "docs/assets/apple-clients/2026-11-25-v4/tokens.json"),
       JSON.stringify(tokens),
@@ -367,7 +499,10 @@ it("fails when page code has a literal and when generated tokens are stale", asy
       path.join(apple, "Sources/HimawariChat/Good.swift"),
       ".hmType(DesignTokens.TypeScale.body)\n",
     );
-    expect(checkDesign(apple, repo)).toEqual({ problems: [], tokensChecked: true });
+    expect(checkDesign(apple, repo)).toEqual({
+      problems: [],
+      tokensChecked: true,
+    });
 
     await writeFile(
       path.join(apple, "Sources/HimawariChat/Bad.swift"),
@@ -415,8 +550,12 @@ it("rejects literal colors and sizes in the Safari panel and keeps its token CSS
     const apple = path.join(repo, "clients/apple");
     const web = path.join(apple, "App/SafariExtension/Resources");
     await mkdir(web, { recursive: true });
-    await mkdir(path.join(apple, "Sources/HimawariDesign/Generated"), { recursive: true });
-    await mkdir(path.join(repo, "docs/assets/apple-clients/2026-11-25-v4"), { recursive: true });
+    await mkdir(path.join(apple, "Sources/HimawariDesign/Generated"), {
+      recursive: true,
+    });
+    await mkdir(path.join(repo, "docs/assets/apple-clients/2026-11-25-v4"), {
+      recursive: true,
+    });
     await writeFile(
       path.join(repo, "docs/assets/apple-clients/2026-11-25-v4/tokens.json"),
       JSON.stringify(tokens),
@@ -428,7 +567,10 @@ it("rejects literal colors and sizes in the Safari panel and keeps its token CSS
     await writeAccent(apple, tokens);
     await writeFile(path.join(web, "tokens.css"), css);
     await writeFile(path.join(web, "popup.css"), "body { background: var(--color-bg); }\n");
-    expect(checkDesign(apple, repo)).toEqual({ problems: [], tokensChecked: true });
+    expect(checkDesign(apple, repo)).toEqual({
+      problems: [],
+      tokensChecked: true,
+    });
     await writeFile(path.join(web, "tokens.css"), "");
     await writeFile(path.join(web, "popup.css"), "body { background: #fff; }\n");
     expect(
@@ -552,7 +694,12 @@ it("checks every code color against the code block background, not only the page
     diffAddedWord: "rgba(66,104,42,0.28)",
     diffRemovedWord: "rgba(167,60,48,0.24)",
   };
-  const use = { codeKeyword: "glyph", codeString: "success", codeComment: "muted", link: "sun" };
+  const use = {
+    codeKeyword: "glyph",
+    codeString: "success",
+    codeComment: "muted",
+    link: "sun",
+  };
   expect(findContrastProblems({ color: { light: palette }, colorUse: use })).toEqual([]);
   const problems = findContrastProblems({
     color: { light: palette },
@@ -617,13 +764,24 @@ it("emits bubble color presets and checks their text contrast in both appearance
     light: { bubble, on: "#fcfcfb" },
     dark: { bubble, on: "#fcfcfb" },
   });
-  const swift = generate({ ...tokens, bubbleOwnerPresets: [preset("#2f5f8f")] });
+  const swift = generate({
+    ...tokens,
+    bubbleOwnerPresets: [preset("#2f5f8f")],
+  });
   expect(swift).toContain("public enum BubbleOwnerPresets {");
   expect(swift).toContain('BubbleOwnerPreset(id: "sample", titleZh: "样"');
   expect(() =>
-    generate({ ...tokens, bubbleOwnerPresets: [preset("#2f5f8f"), preset("#3f3f3d")] }),
+    generate({
+      ...tokens,
+      bubbleOwnerPresets: [preset("#2f5f8f"), preset("#3f3f3d")],
+    }),
   ).toThrow("DESIGN_TOKEN_BUBBLE_PRESET_DUPLICATE");
-  const palette = { bg: "#fcfcfb", surface: "#ffffff", onText: "#fcfcfb", text: "#252921" };
+  const palette = {
+    bg: "#fcfcfb",
+    surface: "#ffffff",
+    onText: "#fcfcfb",
+    text: "#252921",
+  };
   const problems = findContrastProblems(
     {
       color: { light: palette, dark: palette },
@@ -916,6 +1074,29 @@ it("catches a picture decoded from base64 on the main thread", () => {
   ]);
 });
 
+it("catches an answer of the server decoded on the main thread", () => {
+  const file = "Sources/HimawariManage/Memory/MemoryStore.swift";
+  const shipped = `    public func load() async {
+        do {
+            async let overviewData = gateway.read(.v2, "memory.overview.read")
+            let decoder = JSONDecoder()
+            overview = try decoder.decode(Snapshot<MemoryOverview>.self, from: try await overviewData).payload
+            timers = try TimersSnapshot.decode(try await gateway.read(.v2, "timers.read"))
+        }
+    }`;
+  expect(findMainThreadReads(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["main-thread-read", 5],
+    ["main-thread-read", 6],
+  ]);
+  const fixed = `    public func load() async {
+        do {
+            overview = try await gateway.snapshot(.v2, "memory.overview.read", as: MemoryOverview.self)
+            timers = try await gateway.read(.v2, "timers.read", decode: TimersSnapshot.decode)
+        }
+    }`;
+  expect(findMainThreadReads(fixed, file)).toEqual([]);
+});
+
 it("catches a failed option that only vibrates", () => {
   const file = "Sources/HimawariChat/MessageOptionsView.swift";
   const shipped = `            do {
@@ -951,6 +1132,75 @@ it("catches chat pictures that stay in memory for as long as the app runs", () =
   expect(findEndlessPictures(fixed, file)).toEqual([]);
 });
 
+it("catches a hidden scroller that a mouse brings back next to lazy rows", () => {
+  const file = "Sources/HimawariChat/ChatTranscript.swift";
+  const shipped = `        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) { rows }
+        }
+        .scrollIndicators(.hidden)
+        ScrollView(.vertical, showsIndicators: false) { other }`;
+  expect(findReturningScrollers(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["scroller-comes-back", 4],
+    ["scroller-comes-back", 5],
+  ]);
+  expect(
+    findReturningScrollers(
+      shipped.replace("(.hidden)", "(.never)").split("\n").slice(0, 4).join("\n"),
+      file,
+    ),
+  ).toEqual([]);
+  const fixedRows = `        ScrollView {
+            VStack(spacing: 0) { rows }
+        }
+        .scrollIndicators(.hidden)`;
+  expect(findReturningScrollers(fixedRows, file)).toEqual([]);
+});
+
+it("catches two wide buttons that share one row at every text size", () => {
+  const file = "Sources/HimawariManage/Waiting/WaitingCards.swift";
+  const shipped = `            HStack(spacing: 8) {
+                Button(decline.label, action: decline.action)
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
+                Button(confirm.label, action: confirm.action)
+                    .prominentButton()
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
+            }`;
+  expect(findSqueezedButtons(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["squeezed-buttons", 1],
+  ]);
+  const wideWords = `        HStack(spacing: 10) {
+            Button(action: close) {
+                Text(L.text("browser.phone.noNeed"))
+                    .frame(maxWidth: .infinity)
+            }
+            .prominentButton(.secondary)
+            Button { openOnPhone(address) } label: {
+                Text(OwnDevice.text("browser.phone.open"))
+                    .frame(maxWidth: .infinity)
+            }
+            .prominentButton()
+        }`;
+  expect(findSqueezedButtons(wideWords, file).map((v) => [v.code, v.line])).toEqual([
+    ["squeezed-buttons", 1],
+  ]);
+  const paired = `            ButtonPair {
+                Button(confirm.label, action: confirm.action).prominentButton()
+            } other: {
+                Button(decline.label, action: decline.action).buttonStyle(.glass)
+            }`;
+  expect(findSqueezedButtons(paired, file)).toEqual([]);
+  expect(findSqueezedButtons(shipped.replace("HStack(spacing: 8)", "VStack"), file)).toEqual([]);
+  const oneWide = `            HStack(spacing: 8) {
+                Image(systemName: "bell")
+                Button("好") {}
+                    .buttonSizing(.flexible)
+            }`;
+  expect(findSqueezedButtons(oneWide, file)).toEqual([]);
+});
+
 it("catches a notice that the second tap puts away at once", () => {
   const file = "Sources/HimawariChat/ChatView.swift";
   const shipped = `            .task(id: copiedCount) {
@@ -979,6 +1229,50 @@ it("catches a notice that the second tap puts away at once", () => {
                 showingSteps = true
             }`;
   expect(findCutShortTimers(fixed, file)).toEqual([]);
+});
+
+it("catches a looping animation that asks for every frame the screen can draw", () => {
+  const file = "Sources/HimawariChat/ProcessRowView.swift";
+  const shipped = `            TimelineView(.animation) { context in
+                glyph
+            }
+            TimelineView(.animation(minimumInterval: nil, paused: paused)) { context in
+            TimelineView(.animation(paused: paused)) { context in`;
+  expect(findUncappedLoops(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["uncapped-loop", 1],
+    ["uncapped-loop", 4],
+    ["uncapped-loop", 5],
+  ]);
+  const fixed = `            TimelineView(.looping) { context in
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+            withAnimation(step.animation) { stage = step.stage }
+            case .idling: .animation(minimumInterval: SunflowerSeeds.idleFrameInterval)`;
+  expect(findUncappedLoops(fixed, file)).toEqual([]);
+});
+
+it("catches a view that can only be compared on the main thread, so the page over the chat was rebuilt in some launches", () => {
+  const file = "Sources/HimawariShell/StableContent.swift";
+  const shipped = `struct StableContent<Key: Equatable, Content: View>: View, @MainActor Equatable {
+    let key: Key
+    static func == (lhs: StableContent, rhs: StableContent) -> Bool { lhs.key == rhs.key }`;
+  expect(findMainOnlyComparisons(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["compared-on-main-only", 1],
+  ]);
+  const fixed = `struct StableContent<Key: Equatable & Sendable, Content: View>: View, Equatable {
+    nonisolated let key: Key
+    nonisolated static func == (lhs: StableContent, rhs: StableContent) -> Bool { lhs.key == rhs.key }`;
+  expect(findMainOnlyComparisons(fixed, file)).toEqual([]);
+});
+
+it("catches a page that sets still things moving again, so its screenshot never settled", () => {
+  const file = "Sources/HimawariShell/RootView.swift";
+  const shipped = "            .environment(\\.stillFrames, covered)";
+  expect(findWokenStills(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["wakes-stills", 1],
+  ]);
+  for (const kept of ["covered || stillFrames", "environment.stillFrames"])
+    expect(findWokenStills(`            .environment(\\.stillFrames, ${kept})`, file)).toEqual([]);
+  expect(findWokenStills(shipped, "Sources/HimawariShell/DemoScenes.swift")).toEqual([]);
 });
 
 it("catches a switch that jumps back until the server answers", () => {
@@ -1161,7 +1455,12 @@ it("keeps fixed fonts, color literals and drawn buttons out of the baseline unle
   ).toEqual([]);
   expect(
     applyBaseline(
-      [1, 2].map((line) => ({ file: drill.file, line, code: "drill-in-button", text: "" })),
+      [1, 2].map((line) => ({
+        file: drill.file,
+        line,
+        code: "drill-in-button",
+        text: "",
+      })),
       [drill],
     ).map((p) => p.code),
   ).toEqual(["drill-in-button", "drill-in-button"]);
@@ -1218,7 +1517,9 @@ it("accepts a page on the shared skeleton, sideways scrolling, and chat files th
 
 it("rejects a text color that is hard to read on the system grouped page colors", () => {
   const problems = findContrastProblems(
-    { color: { light: { bg: "#ffffff", surface: "#ffffff", muted: "#757575" } } },
+    {
+      color: { light: { bg: "#ffffff", surface: "#ffffff", muted: "#757575" } },
+    },
     { ...TEXT_CONTRAST, foregrounds: ["muted"], pairs: [] },
   );
   expect(problems.map(({ fg, bg }) => [fg, bg])).toEqual([["muted", "systemGroupedBackground"]]);

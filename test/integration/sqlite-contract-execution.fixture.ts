@@ -17,6 +17,12 @@ function tracked(started: StartedContext[], context: SqliteExecutionContext, pat
   return context;
 }
 
+function takeWriteLockAtTransactionStart(database: ReturnType<typeof openQualifiedDatabase>) {
+  const begin = database.transaction.bind(database);
+  database.transaction = ((run: Parameters<typeof begin>[0]) =>
+    begin(run).immediate) as typeof database.transaction;
+}
+
 export function useSqliteContractExecution(execution: "worker" | "direct") {
   const startWorker = SqliteExecutionContext.start.bind(SqliteExecutionContext);
   const started: StartedContext[] = [];
@@ -44,7 +50,9 @@ export function useSqliteContractExecution(execution: "worker" | "direct") {
         throw new Error("Direct SQL contracts do not model Worker or disk qualifications");
       }
       const database = openQualifiedDatabase(configuration.databasePath);
+      takeWriteLockAtTransactionStart(database);
       let worker: Promise<SqliteExecutionContext> | undefined;
+      const inWorker = new Set<Promise<undefined>>();
       const workerOwned = new Set([
         "readScopedState",
         "read",
@@ -78,8 +86,16 @@ export function useSqliteContractExecution(execution: "worker" | "direct") {
           async request(operation: string, payload: unknown) {
             if (workerOwned.has(operation)) {
               worker ??= startWorker(configuration);
-              return (await worker).request(operation, payload);
+              const answer = worker.then((context) => context.request(operation, payload));
+              const settled = answer.then(
+                () => undefined,
+                () => undefined,
+              );
+              inWorker.add(settled);
+              void settled.then(() => inWorker.delete(settled));
+              return answer;
             }
+            while (inWorker.size > 0) await Promise.all(inWorker);
             if (operation === "recovery.run") {
               const input = payload as {
                 scope: Parameters<SqliteDurableOperations["recoverStartupWithAuthority"]>[0];

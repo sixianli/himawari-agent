@@ -5,7 +5,6 @@ import {
   type EmbeddingProfile,
   embeddingIdentity,
   embeddingProfileFor,
-  GATEWAY_EMBEDDING_PROVIDER,
   LOCAL_ONNX_EMBEDDING_PROVIDER,
   type MemoryIndexStorePort,
   type ModelEgress,
@@ -13,7 +12,6 @@ import {
   type ProductConfiguration,
 } from "@himawari-agent/application";
 import {
-  AI_GATEWAY_BASE_URL,
   DEFAULT_RELEVANCE_TUNING,
   EgressEmbedder,
   type Embedder,
@@ -24,28 +22,19 @@ import {
   prefetchingEmbedder,
   QueryPrefetch,
   type QueryPrefetchLimits,
-  QWEN3_EMBEDDING_8B_COST,
   sharedQueryEmbedders,
 } from "@himawari-agent/memory-engine";
-import {
-  assertProductionSecretSource,
-  type HostProviderSecretSource,
-  LocalOnnxEmbeddingRuntime,
-  type LocalOnnxLoader,
-} from "@himawari-agent/platform-node";
+import { LocalOnnxEmbeddingRuntime, type LocalOnnxLoader } from "@himawari-agent/platform-node";
 import {
   type ProductionEmbeddingModelDescriptor,
   resolveConfiguredModelDescriptorSet,
-  resolveConfiguredSecretRequirement,
 } from "./production-model-composition.js";
 import type { MailEmbeddingContext } from "./production-run-memory.js";
 
 export interface ProductionMemoryCompositionOptions {
   readonly egress: ModelEgress;
   readonly configuration: ProductConfiguration;
-  readonly secretSource: HostProviderSecretSource;
   readonly index: MemoryIndexStorePort;
-  readonly fetch?: typeof fetch;
   readonly onVectorFailure: NonNullable<HybridMemoryProviderOptions["onVectorFailure"]>;
   readonly localRuntime?: LocalOnnxEmbeddingRuntime;
   readonly onRelevanceUnknown?: HybridMemoryProviderOptions["onRelevanceUnknown"];
@@ -83,7 +72,7 @@ export interface ProductionMemoryComposition {
   readonly descriptor: ProductionEmbeddingModelDescriptor;
   readonly profile: EmbeddingProfile;
   readonly identity: string;
-  readonly localRuntime: LocalOnnxEmbeddingRuntime | null;
+  readonly localRuntime: LocalOnnxEmbeddingRuntime;
   readonly projection: HybridMemoryProvider;
   readonly conversationEmbedder: Embedder;
   readonly dedupeSameSource: boolean;
@@ -109,9 +98,10 @@ function embeddingDescriptor(
 export function createProductionLocalEmbeddingRuntime(
   configuration: ProductConfiguration,
   load?: LocalOnnxLoader,
-): LocalOnnxEmbeddingRuntime | null {
+): LocalOnnxEmbeddingRuntime {
   const embedding = embeddingDescriptor(configuration);
-  if (embedding.provider !== LOCAL_ONNX_EMBEDDING_PROVIDER) return null;
+  if (embedding.provider !== LOCAL_ONNX_EMBEDDING_PROVIDER)
+    throw new TypeError("MEMORY_EMBEDDING_PROVIDER_UNSUPPORTED");
   if (embedding.disclosure !== "local_only" || embedding.secretRef !== null)
     throw new TypeError("MEMORY_LOCAL_EMBEDDING_POLICY");
   if (embedding.artifactSha256 === undefined)
@@ -128,7 +118,6 @@ export function createProductionLocalEmbeddingRuntime(
 export async function createProductionMemoryCompositionFromConfiguration(
   options: ProductionMemoryCompositionOptions,
 ): Promise<ProductionMemoryComposition> {
-  assertProductionSecretSource(options.secretSource);
   const embedding = embeddingDescriptor(options.configuration);
   if (!embedding.capabilities.includes("embedding"))
     throw new TypeError("MEMORY_EMBEDDING_CAPABILITY_REQUIRED");
@@ -145,43 +134,16 @@ export async function createProductionMemoryCompositionFromConfiguration(
   };
   const localRuntime =
     options.localRuntime ?? createProductionLocalEmbeddingRuntime(options.configuration);
-  let embedder: EgressEmbedder;
-  if (localRuntime) {
-    embedder = new EgressEmbedder({
-      egress: options.egress,
-      egressContext,
-      baseUrl: LOCAL_ONNX_BASE_URL,
-      profile,
-      identity,
-      dimensions: embedding.dimensions,
-      fetch: localRuntime.fetch as typeof fetch,
-      admit: (priority) => localRuntime.assertAccepting(priority),
-    });
-  } else if (embedding.provider === GATEWAY_EMBEDDING_PROVIDER) {
-    const secret = resolveConfiguredSecretRequirement(options.configuration, embedding.secretRef);
-    if (!secret) throw new Error("MEMORY_PROVIDER_SECRET_REQUIRED");
-    if (!options.secretSource.productionSuitable)
-      throw new TypeError("MEMORY_UNSAFE_PROVIDER_SECRET_SOURCE");
-    let apiKey: Promise<string> | undefined;
-    embedder = new EgressEmbedder({
-      egress: options.egress,
-      egressContext,
-      baseUrl: AI_GATEWAY_BASE_URL,
-      profile,
-      identity,
-      dimensions: embedding.dimensions,
-      apiKey: () => {
-        apiKey ??= options.secretSource
-          .resolve(secret.secretRef, secret.secretVersion)
-          .then((value) => {
-            if (value.trim().length === 0) throw new Error("MEMORY_PROVIDER_SECRET_EMPTY");
-            return value;
-          });
-        return apiKey;
-      },
-      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-    });
-  } else throw new TypeError("MEMORY_EMBEDDING_PROVIDER_UNSUPPORTED");
+  const embedder = new EgressEmbedder({
+    egress: options.egress,
+    egressContext,
+    baseUrl: LOCAL_ONNX_BASE_URL,
+    profile,
+    identity,
+    dimensions: embedding.dimensions,
+    fetch: localRuntime.fetch as typeof fetch,
+    admit: (priority) => localRuntime.assertAccepting(priority),
+  });
   const minimumSimilarity =
     options.configuration.memory.minimumSimilarity ?? profile.chatMinimumSimilarity;
   let searchCancelled: (error: unknown) => boolean = () => false;
@@ -200,12 +162,10 @@ export async function createProductionMemoryCompositionFromConfiguration(
     limits: () => prefetchLimits,
     now: () => Date.now(),
   });
-  const pricePerToken =
-    embedding.provider === GATEWAY_EMBEDDING_PROVIDER ? QWEN3_EMBEDDING_8B_COST.input : 0;
   const queryPrefetch: ProductionQueryPrefetch = Object.freeze({
     queue,
     embedQuery: (text: string) => embedder.embedQuery(text),
-    estimateMicros: (text: string) => Math.ceil([...text].length * pricePerToken),
+    estimateMicros: () => 0,
   });
   const shared = sharedQueryEmbedders(prefetchingEmbedder(embedder, queue), {
     limits: () => ({ ttlMs: prefetchLimits.ttlMs, entries: prefetchLimits.entriesPerDevice }),
@@ -248,7 +208,7 @@ export async function createProductionMemoryCompositionFromConfiguration(
       if (cancelled) searchCancelled = cancelled;
     },
     close: async () => {
-      await localRuntime?.close();
+      await localRuntime.close();
     },
   });
 }

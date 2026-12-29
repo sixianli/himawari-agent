@@ -1,6 +1,7 @@
 #if os(iOS)
 import HimawariCore
 import HimawariListen
+import HimawariManage
 import Observation
 @preconcurrency import UserNotifications
 
@@ -11,9 +12,8 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
 
     @ObservationIgnored var transport: DeviceAPI?
     @ObservationIgnored var mainChatOnScreen = false
-    var approvalsRequested = false
-    var devicesRequested = false
-    var signedInDeviceId: String?
+    @ObservationIgnored var waitingCountChanged: (() -> Void)?
+    var opening: HerOpening?
     var agentGrantRequested = false
     var vaultRequested = false
 
@@ -53,10 +53,14 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
         ]
     }
 
+    nonisolated static func onlyBadge(title: String, body: String, badge: NSNumber?) -> Bool {
+        badge != nil && title.isEmpty && body.isEmpty
+    }
+
     nonisolated static func presentation(category: String, push: HimawariPush?, mainChatOnScreen: Bool) -> UNNotificationPresentationOptions {
         if ListenNotificationRouting.handles(category: category) { return [.banner, .sound] }
         guard let push else { return [.banner, .list, .sound] }
-        if [HimawariPush.approvalKind, HimawariPush.agentGrantKind, HimawariPush.vaultApprovalKind, HimawariPush.vaultCodeKind].contains(push.kind) || !mainChatOnScreen { return [.banner, .list, .sound] }
+        if [HimawariPush.approvalKind, HimawariPush.agentGrantKind, HimawariPush.vaultApprovalKind, HimawariPush.vaultCodeKind, HimawariPush.dataExportKind].contains(push.kind) || !mainChatOnScreen { return [.banner, .list, .sound] }
         return []
     }
 
@@ -85,6 +89,8 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
 
     private func presentation(for notification: UNNotification) -> UNNotificationPresentationOptions {
         let content = notification.request.content
+        if content.badge != nil { waitingCountChanged?() }
+        if Self.onlyBadge(title: content.title, body: content.body, badge: content.badge) { return [.badge] }
         let push = HimawariPush(userInfo: content.userInfo)
         if push?.kind == HimawariPush.agentGrantKind { agentGrantRequested = true }
         return Self.presentation(category: content.categoryIdentifier, push: push, mainChatOnScreen: mainChatOnScreen)
@@ -117,20 +123,22 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
     private func handle(push: HimawariPush, actionIdentifier: String) async {
         guard let kind = HimawariPush.ActionKind(rawValue: actionIdentifier) else {
             if push.kind == HimawariPush.vaultApprovalKind || push.kind == HimawariPush.vaultCodeKind { vaultRequested = true }
-            if push.kind == HimawariPush.approvalKind { approvalsRequested = true }
-            if push.kind == HimawariPush.deviceSignedInKind {
-                signedInDeviceId = push.deviceId
-                devicesRequested = true
-            }
+            if push.kind == HimawariPush.approvalKind { opening = Self.approvals(push) }
+            if push.kind == HimawariPush.deviceSignedInKind { opening = HerOpening(.devices(highlighted: push.deviceId)) }
             if push.kind == HimawariPush.agentGrantKind { agentGrantRequested = true }
+            if push.kind == HimawariPush.dataExportKind { opening = HerOpening(.dataExport) }
             return
         }
         guard let transport else {
-            approvalsRequested = true
+            opening = Self.approvals(push)
             return
         }
         let outcome = (try? await ApprovalPushReply(transport: transport).tap(kind, in: push)) ?? .openApp
-        if outcome == .openApp { approvalsRequested = true }
+        if outcome == .openApp { opening = Self.approvals(push) }
+    }
+
+    private static func approvals(_ push: HimawariPush) -> HerOpening {
+        HerOpening(.approvals(approvalId: push.approvalRequestId))
     }
 }
 #endif

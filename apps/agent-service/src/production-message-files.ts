@@ -70,6 +70,17 @@ export function threadMessageFilesReader(
         answers.set(answer.runId, said);
       }
       const byMessage = new Map<string, Map<string, ThreadArtifact>>();
+      const place = (artifact: ThreadArtifact, runId: string) => {
+        const written = Date.parse(artifact.createdAt);
+        const anchor = answers
+          .get(runId)
+          ?.find((answer) => Date.parse(answer.committedAt) >= written);
+        if (!anchor || !shown.has(anchor.id)) return;
+        const paths = byMessage.get(anchor.id) ?? new Map<string, ThreadArtifact>();
+        const known = paths.get(artifact.path);
+        if (!known || known.version < artifact.version) paths.set(artifact.path, artifact);
+        byMessage.set(anchor.id, paths);
+      };
       let before: string | null = null;
       for (let page = 0; page < LIST_PAGES; page++) {
         const listed = await store.list({
@@ -82,20 +93,12 @@ export function threadMessageFilesReader(
           before,
           limit: LIST_PAGE_SIZE,
         });
-        for (const artifact of listed.items) {
-          const written = Date.parse(artifact.createdAt);
-          const anchor = answers
-            .get(artifact.runId)
-            ?.find((answer) => Date.parse(answer.committedAt) >= written);
-          if (!anchor || !shown.has(anchor.id)) continue;
-          const paths = byMessage.get(anchor.id) ?? new Map<string, ThreadArtifact>();
-          const known = paths.get(artifact.path);
-          if (!known || known.version < artifact.version) paths.set(artifact.path, artifact);
-          byMessage.set(anchor.id, paths);
-        }
+        for (const artifact of listed.items) place(artifact, artifact.runId);
         before = listed.nextCursor;
         if (before === null) break;
       }
+      for (const { toRunId, artifact } of await store.handedBack({ ownerId, agentId, runIds }))
+        place(artifact, toRunId);
       for (const [messageId, paths] of byMessage) {
         const kept = [...paths.values()]
           .filter((artifact) => artifact.deletedAt === null && artifact.copyRef !== null)

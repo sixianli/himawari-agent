@@ -4,14 +4,19 @@ import {
   MODEL_USAGE_PURPOSES,
   type ModelRequestParts,
   type ModelRequestShape,
+  type ModelToolLoading,
   type ModelUsageObservation,
   type ModelUsageStorePort,
+  type ToolAppendCall,
+  type ToolAppendOutcomes,
   type ToolUsageStats,
+  toolAppendOutcomes,
 } from "@himawari-agent/application/model-usage";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 type RecordInput = Parameters<ModelUsageStorePort["record"]>[0];
+type ToolAppendQuery = Parameters<NonNullable<ModelUsageStorePort["toolAppendOutcomes"]>>[0];
 
 function count(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -59,6 +64,17 @@ function validParts(parts: ModelRequestParts): boolean {
   );
 }
 
+function validToolLoading(loading: ModelToolLoading): boolean {
+  return (
+    Array.isArray(loading.opening) &&
+    loading.opening.every(label) &&
+    Array.isArray(loading.deferred) &&
+    loading.deferred.every((tool) => label(tool.name) && count(tool.weight)) &&
+    typeof loading.appended === "boolean" &&
+    count(loading.reloads)
+  );
+}
+
 function valid(input: ModelUsageObservation): boolean {
   return (
     (MODEL_USAGE_PURPOSES as readonly string[]).includes(input.purpose) &&
@@ -81,7 +97,8 @@ function valid(input: ModelUsageObservation): boolean {
     validTime(input.occurredAt) &&
     (input.requestShape === undefined || validShape(input.requestShape)) &&
     (input.firstChunkAt === undefined || validTime(input.firstChunkAt)) &&
-    (input.requestParts === undefined || validParts(input.requestParts))
+    (input.requestParts === undefined || validParts(input.requestParts)) &&
+    (input.toolLoading === undefined || validToolLoading(input.toolLoading))
   );
 }
 
@@ -106,6 +123,8 @@ export class SqliteModelUsageOperations {
         return this.record(payload as RecordInput);
       case "modelUsage.toolUsageStats":
         return this.toolUsageStats(payload as { ownerId: string; agentId: string; since: string });
+      case "modelUsage.toolAppendOutcomes":
+        return this.toolAppendOutcomes(payload as ToolAppendQuery);
       case "modelUsage.toolsCalledSinceEarlierCompaction":
         return this.toolsCalledSinceEarlierCompaction(
           payload as { ownerId: string; agentId: string; threadId: string },
@@ -163,6 +182,62 @@ export class SqliteModelUsageOperations {
       ...compaction,
       toolRuns: Object.fromEntries(tools.map(({ tool, runs }) => [tool, runs])),
     };
+  }
+
+  private toolAppendOutcomes(input: ToolAppendQuery): ToolAppendOutcomes {
+    if (!validTime(input.since))
+      this.fail("PORT_INVALID_OPERATION", "Tool append window is invalid");
+    const calls = this.database
+      .prepare(
+        `SELECT u.run_id AS runId, u.input_tokens AS inputTokens,
+                u.cache_read_tokens AS cacheReadTokens, u.cache_reported AS cacheReported,
+                u.occurred_at AS occurredAt, p.parts AS parts
+           FROM (SELECT DISTINCT run_id FROM tool_call_observations
+                  WHERE owner_id = ? AND agent_id = ? AND occurred_at >= ?
+                    AND (tool = ? OR outcome = 'not_dispatched')) loading
+           JOIN model_usage_observations u
+             ON u.owner_id = ? AND u.agent_id = ? AND u.run_id = loading.run_id
+           JOIN model_request_parts p
+             ON p.owner_id = u.owner_id AND p.agent_id = u.agent_id
+            AND p.run_id = u.run_id AND p.invocation_id = u.invocation_id
+          WHERE u.purpose = 'chat' AND u.provider = ? AND u.model = ? AND p.parts IS NOT NULL
+          ORDER BY u.run_id, u.occurred_at`,
+      )
+      .all(
+        input.ownerId,
+        input.agentId,
+        input.since,
+        input.searchTool,
+        input.ownerId,
+        input.agentId,
+        input.provider,
+        input.model,
+      ) as {
+      runId: string;
+      inputTokens: number;
+      cacheReadTokens: number;
+      cacheReported: number;
+      occurredAt: string;
+      parts: string;
+    }[];
+    const runs = new Map<string, ToolAppendCall[]>();
+    for (const { runId, cacheReported, parts, ...call } of calls)
+      runs.set(runId, [
+        ...(runs.get(runId) ?? []),
+        {
+          ...call,
+          cacheReported: cacheReported === 1,
+          appendedTools: (JSON.parse(parts) as [string, string][]).filter(
+            ([section, kind]) => section !== "tools" && kind === "tool",
+          ).length,
+        },
+      ]);
+    return [...runs.values()]
+      .map(toolAppendOutcomes)
+      .reduce((total, { kept, lost }) => ({ kept: total.kept + kept, lost: total.lost + lost }), {
+        kept: 0,
+        lost: 0,
+      });
   }
 
   private toolsCalledSinceEarlierCompaction(input: {
@@ -240,6 +315,23 @@ export class SqliteModelUsageOperations {
         input.cacheWriteTiers?.oneHourTokens ?? null,
       );
     if (input.requestShape !== undefined) this.recordShape(input, input.requestShape);
+    if (input.toolLoading !== undefined)
+      this.database
+        .prepare(
+          `INSERT OR IGNORE INTO model_request_tool_loading (
+            owner_id, agent_id, run_id, invocation_id, opening, deferred, appended, reloads
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.ownerId,
+          input.agentId,
+          input.runId,
+          input.invocationId,
+          JSON.stringify(input.toolLoading.opening),
+          JSON.stringify(input.toolLoading.deferred.map(({ name, weight }) => [name, weight])),
+          input.toolLoading.appended ? 1 : 0,
+          input.toolLoading.reloads,
+        );
     if (input.firstChunkAt !== undefined || input.requestParts !== undefined)
       this.database
         .prepare(

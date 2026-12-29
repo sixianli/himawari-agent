@@ -17,17 +17,30 @@ import {
   ACCEPTANCE_REPORT_RECORDED,
   ACCEPTANCE_REPORT_UNKNOWN_EVIDENCE,
   ACCEPTANCE_REPORT_UNKNOWN_REQUIREMENT,
+  ONLINE_PI_INSTRUCTIONS,
   PROJECT_CHECK_INSTRUCTIONS,
   PROJECT_PI_INSTRUCTIONS,
+  PROJECT_STEPS_DESCRIPTION,
+  PROJECT_STEPS_SENT,
+  PROJECT_TELL_DESCRIPTION,
+  PROJECT_TELL_SENT,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
-import type {
-  PiModelBinding,
-  PiModelBindingPort,
-  RemotePiToolResult,
+import {
+  answeredPricing,
+  leastThinkingLevel,
+  type ModelResponse,
+  type PiModelBinding,
+  type PiModelBindingPort,
+  type RemotePiToolProgress,
+  type RemotePiToolResult,
 } from "@himawari-agent/runtime-pi";
 import type { ProjectLine, UserComputers } from "@himawari-agent/runtime-sandbox/computers";
+import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import type { AcceptanceEvidence, ProductionAcceptance } from "./production-acceptance.js";
+import { computerOf } from "./production-line-files.js";
+import type { ProductionOnlineWork } from "./production-online-work.js";
+import type { ProductionProjectFiles } from "./production-project-files.js";
 import type {
   ProjectModelAdmission,
   ProjectModelEndpoint,
@@ -44,6 +57,14 @@ import {
   type ReportedEvidence,
 } from "./project-acceptance-extension.js";
 
+import {
+  PROJECT_LETTER_TOOL,
+  PROJECT_STEPS_TOOL,
+  type ProjectLetter,
+  type ProjectStep,
+  projectLetterExtension,
+} from "./project-letter-extension.js";
+
 export interface ProductionProjectsOptions {
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
@@ -53,12 +74,29 @@ export interface ProductionProjectsOptions {
   readonly egress: ModelEgress;
   readonly acceptance: Pick<ProductionAcceptance, "addRun" | "report">;
   readonly onReportRefused?: (threadId: string, code: string) => void;
+  readonly sessionOf: (line: ProjectLineRecord) => Promise<string | undefined>;
+  readonly onSteps: (input: {
+    readonly threadId: string;
+    readonly runId: string;
+    readonly toolCallId: string;
+    readonly steps: readonly ProjectStep[];
+  }) => Promise<void>;
+  readonly onLetter: (input: {
+    readonly threadId: string;
+    readonly runId: string;
+    readonly toolCallId: string;
+    readonly letter: ProjectLetter;
+  }) => Promise<void>;
   readonly remainingMicros: (threadId: string) => Promise<number>;
+  readonly modelBackAt?: () => Promise<string | null>;
+  readonly online?: Pick<ProductionOnlineWork, "enter" | "prepare" | "collect">;
+  readonly files?: Pick<ProductionProjectFiles, "prepare" | "collect">;
   readonly usage?: {
     readonly store: Pick<ModelUsageStorePort, "record">;
     readonly onFailure: (error: unknown) => void;
   };
   readonly onWaiting?: (threadId: string, code: string) => void;
+  readonly onModelResponse: (request: RuntimeRequest, response: ModelResponse) => void;
   readonly onRunEnded: () => void;
   readonly now: () => string;
   readonly runArrivesWithinMs?: number;
@@ -74,9 +112,32 @@ interface ModelCall {
 interface WorkingLine {
   readonly request: RuntimeRequest;
   readonly binding: PiModelBinding;
+  readonly payer: string;
   readonly calls: Set<ModelCall>;
   readonly doing: "making" | "checking";
+  lastResponse?: ModelResponse;
+  readonly commands: Map<string, ProjectCommand>;
 }
+
+export interface ProjectCommand {
+  readonly id: string;
+  readonly text: string;
+  readonly output: string;
+  readonly state: "running" | "done" | "failed";
+}
+
+const COMMAND_TOOL = "bash";
+const COMMANDS_KEPT = 20;
+const COMMAND_TEXT_KEPT = 4_000;
+const COMMAND_OUTPUT_KEPT = 16_000;
+
+const shownOutput = (result: unknown) =>
+  (
+    (result as { readonly content?: readonly { readonly text?: unknown }[] } | undefined)
+      ?.content ?? []
+  )
+    .flatMap(({ text }) => (typeof text === "string" ? [text] : []))
+    .join("\n");
 
 const ENDPOINT_APIS: Readonly<Record<ProjectModelEndpoint, string>> = Object.freeze({
   messages: "anthropic-messages",
@@ -100,12 +161,23 @@ const OTHER_MODEL = Object.freeze({
   message: "这条线不能用这个模型接口",
 } as const);
 
-const computerOf = (line: ProjectLineRecord) => line.checksThreadId ?? line.threadId;
-
 const computerLine = (ownerId: string, line: ProjectLineRecord): ProjectLine => ({
   ownerId,
   project: line.projectId,
   line: computerOf(line),
+});
+
+const instructionsOf = (line: ProjectLineRecord): string =>
+  (line.kind === "online"
+    ? ONLINE_PI_INSTRUCTIONS
+    : line.checksThreadId === null
+      ? PROJECT_PI_INSTRUCTIONS
+      : PROJECT_CHECK_INSTRUCTIONS
+  ).text;
+
+const workRun = (request: RuntimeRequest, threadId: string) => ({
+  runId: request.runId,
+  threadId,
 });
 
 export const REPORT_WORDING = {
@@ -116,6 +188,12 @@ export const REPORT_WORDING = {
   unknownRequirement: ACCEPTANCE_REPORT_UNKNOWN_REQUIREMENT.text,
   recorded: renderPrompt(ACCEPTANCE_REPORT_RECORDED, { requirement: "{requirement}" }),
 };
+
+const NO_TOOLS = "export default () => {};";
+const LETTERS = projectLetterExtension({
+  letters: { description: PROJECT_TELL_DESCRIPTION.text, sent: PROJECT_TELL_SENT.text },
+  steps: { description: PROJECT_STEPS_DESCRIPTION.text, sent: PROJECT_STEPS_SENT.text },
+});
 
 const EVIDENCE_KINDS: Readonly<Record<string, AcceptanceEvidence["kind"]>> = {
   bash: "command_output",
@@ -205,14 +283,19 @@ export class ProductionProjects {
     if (!line) throw new Error("PROJECT_LINE_MISSING");
     const binding = await this.#options.models.resolve(request.modelRef);
     const check = line.checksThreadId === null ? undefined : await this.#checkOf(line, request);
+    const session = check ? undefined : await this.#options.sessionOf(line);
     const { onWaiting } = this.#options;
     let waitingFor: string | undefined;
     await this.#computerFree(computerOf(line), request);
+    if (line.kind === "online") await this.#online().prepare(workRun(request, line.threadId));
+    else await this.#options.files?.prepare(line);
     this.#working.set(computerOf(line), {
       request,
       binding,
+      payer: line.threadId,
       calls: new Set(),
       doing: check ? "checking" : "making",
+      commands: new Map(),
     });
     return new ProjectPi(
       {
@@ -229,18 +312,62 @@ export class ProductionProjects {
       },
       computerLine(request.ownerId, line),
       {
-        ...(check ? { check } : {}),
+        ...(check ? { check: check.at } : {}),
+        ...(session === undefined ? {} : { session }),
+        extension: check?.extension ?? (line.kind === "online" ? NO_TOOLS : LETTERS),
         model: projectPiModel(binding),
-        thinkingLevel: request.thinkingLevel ?? "off",
-        instructions: `${(check ? PROJECT_CHECK_INSTRUCTIONS : PROJECT_PI_INSTRUCTIONS).text}\n\n${EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE}`,
+        thinkingLevel: request.thinkingLevel ?? leastThinkingLevel(binding.model),
+        instructions: `${instructionsOf(line)}\n\n${EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE}`,
       },
     );
   }
 
+  lastModelResponse(request: RuntimeRequest): ModelResponse | undefined {
+    const working = this.#working.get(request.threadId as string);
+    return working?.request.runId === request.runId ? working.lastResponse : undefined;
+  }
+
+  commands(lineThreadId: string): readonly ProjectCommand[] {
+    return [...(this.#working.get(lineThreadId)?.commands.values() ?? [])];
+  }
+
+  toolProgress(request: RuntimeRequest, progress: RemotePiToolProgress): void {
+    if (progress.toolName !== COMMAND_TOOL) return;
+    const commands = this.#workingOn(request)?.[1].commands;
+    if (!commands) return;
+    const { toolCallId: id, phase, isError, result } = progress;
+    const { command } = (progress.args ?? {}) as { readonly command?: unknown };
+    commands.set(id, {
+      id,
+      text: redactMachineSecrets(String(command ?? "")).slice(0, COMMAND_TEXT_KEPT),
+      output: redactMachineSecrets(shownOutput(result)).slice(-COMMAND_OUTPUT_KEPT),
+      state: phase !== "ended" ? "running" : isError ? "failed" : "done",
+    });
+    const [oldest] = commands.keys();
+    if (commands.size > COMMANDS_KEPT && oldest !== undefined) commands.delete(oldest);
+  }
+
   async toolResult(request: RuntimeRequest, result: RemotePiToolResult): Promise<void> {
-    if (result.toolName !== ACCEPTANCE_REPORT_TOOL || result.isError) return;
+    if (result.isError) return;
     const line = await this.lineOf(request.threadId);
-    if (!line || line.checksThreadId === null) return;
+    if (!line) return;
+    if (result.toolName === PROJECT_LETTER_TOOL && line.checksThreadId === null)
+      return this.#options.onLetter({
+        threadId: line.threadId,
+        runId: request.runId,
+        toolCallId: result.toolCallId,
+        letter: (result.result as { readonly details: ProjectLetter }).details,
+      });
+    if (result.toolName === PROJECT_STEPS_TOOL && line.checksThreadId === null) {
+      const { steps } = (result.result as { readonly details: { steps: ProjectStep[] } }).details;
+      return this.#options.onSteps({
+        threadId: line.threadId,
+        runId: request.runId,
+        toolCallId: result.toolCallId,
+        steps: steps.map(({ text, done }) => ({ text: redactMachineSecrets(text), done })),
+      });
+    }
+    if (result.toolName !== ACCEPTANCE_REPORT_TOOL || line.checksThreadId === null) return;
     const report = (result.result as { readonly details: AcceptanceReport }).details;
     const answer = await this.#options.acceptance.report({
       id: projectCheckId(line.threadId),
@@ -257,22 +384,36 @@ export class ProductionProjects {
     const lines = new Set<string>();
     const which = (runId: string) => (lines.has(runId) ? remote : chat);
     const over = (request: RuntimeRequest) => this.#lineOver(request);
-    const isLine = async (request: RuntimeRequest) =>
-      (await this.lineOf(request.threadId)) !== undefined;
+    const collect = async (request: RuntimeRequest, line: ProjectLineRecord) => {
+      if (line.kind === "online") await this.#online().collect(workRun(request, line.threadId));
+      else await this.#options.files?.collect(line, { runId: request.runId });
+    };
+    const lineOf = (request: RuntimeRequest) => this.lineOf(request.threadId);
+    const enter = (threadId: string) => this.#online().enter(threadId);
+    const { models } = this.#options;
     return {
-      async *run(request) {
-        if (!(await isLine(request))) {
-          yield* chat.run(request);
+      async *run(asked) {
+        const line = await lineOf(asked);
+        if (!line) {
+          yield* chat.run(asked);
           return;
         }
+        const request: RuntimeRequest = {
+          ...asked,
+          thinkingLevel:
+            asked.thinkingLevel ?? leastThinkingLevel((await models.resolve(asked.modelRef)).model),
+        };
         lines.add(request.runId);
+        const leave = line.kind === "online" ? enter(line.threadId) : undefined;
         try {
           for await (const event of remote.run(request)) {
             if (lastEvent(event.type)) await over(request);
+            if (event.type === "runtime.completed") await collect(request, line);
             yield event;
           }
         } finally {
           await over(request);
+          leave?.();
           lines.delete(request.runId);
         }
       },
@@ -306,7 +447,16 @@ export class ProductionProjects {
     };
   }
 
-  async #checkOf(line: ProjectLineRecord, request: RuntimeRequest): Promise<ProjectPiCheck> {
+  #online(): Pick<ProductionOnlineWork, "enter" | "prepare" | "collect"> {
+    const { online } = this.#options;
+    if (!online) throw new Error("ONLINE_COMPUTER_NOT_CONFIGURED");
+    return online;
+  }
+
+  async #checkOf(
+    line: ProjectLineRecord,
+    request: RuntimeRequest,
+  ): Promise<{ readonly at: ProjectPiCheck; readonly extension: string }> {
     const { acceptance } = this.#options;
     const id = projectCheckId(line.threadId);
     const added = await acceptance.addRun(id, request.runId);
@@ -314,8 +464,7 @@ export class ProductionProjects {
     const { version, requirementIds } = added.check;
     if (version === null) throw new Error("ACCEPTANCE_VERSION_MISSING");
     return {
-      name: projectCheckPlace(line.threadId),
-      commit: version,
+      at: { name: projectCheckPlace(line.threadId), commit: version },
       extension: projectAcceptanceExtension({
         requirements: requirementIds.length,
         wording: REPORT_WORDING,
@@ -335,10 +484,12 @@ export class ProductionProjects {
     }
   }
 
+  #workingOn(request: RuntimeRequest) {
+    return [...this.#working].find(([, { request: working }]) => working.runId === request.runId);
+  }
+
   async #lineOver(request: RuntimeRequest): Promise<void> {
-    const taken = [...this.#working].find(
-      ([, { request: working }]) => working.runId === request.runId,
-    );
+    const taken = this.#workingOn(request);
     if (!taken) return;
     const [computer, working] = taken;
     this.#working.delete(computer);
@@ -397,7 +548,7 @@ export class ProductionProjects {
     if (working.binding.model.api !== ENDPOINT_APIS[endpoint]) return OTHER_MODEL;
     const call = this.#call(working);
     try {
-      const admitted = await this.#admitCall(admission, working, line, call);
+      const admitted = await this.#admitCall(admission, working, call);
       if (!admitted.allowed) call.finish();
       return admitted;
     } catch (error) {
@@ -409,18 +560,24 @@ export class ProductionProjects {
   async #admitCall(
     admission: ModelInvocationAdmissionResolver,
     working: WorkingLine,
-    line: ProjectLine,
     call: ModelCall,
   ): Promise<ProjectModelAdmission> {
     const { request, binding } = working;
     const { descriptor, admissionCost, model, resolveSecret } = binding;
     if (!descriptor || !admissionCost || !resolveSecret) return OTHER_MODEL;
-    if ((await this.#options.remainingMicros(line.line)) <= 0)
+    if ((await this.#options.remainingMicros(working.payer)) <= 0)
       return {
         allowed: false,
         httpStatus: 402,
         code: "PROJECT_BUDGET_REACHED",
         message: "这件活花到上限了，已经停下等用户决定",
+      };
+    if ((await this.#options.modelBackAt?.()) != null)
+      return {
+        allowed: false,
+        httpStatus: 402,
+        code: "PROJECT_WAITS_FOR_MODEL",
+        message: "剩下的模型额度要留给用户聊天，这件活先停下，恢复了自动接着做",
       };
     const gate = await admission({
       ownerId: request.ownerId,
@@ -443,6 +600,7 @@ export class ProductionProjects {
     });
     if (admitted?.disposition !== "fresh") return SERVICE_AWAY;
     const { permit, identity } = admitted;
+    let answeredBy: string | undefined;
     try {
       const secret = await resolveSecret();
       await permit.markStarted();
@@ -452,6 +610,11 @@ export class ProductionProjects {
         baseUrl: model.api === ENDPOINT_APIS.messages ? `${model.baseUrl}/v1` : model.baseUrl,
         secret,
         signal: call.stop.signal,
+        answered: (response) => {
+          answeredBy = response.model ?? undefined;
+          working.lastResponse = { ...response, modelRef: descriptor.ref };
+          this.#options.onModelResponse(request, working.lastResponse);
+        },
         settle: async (outcome) => {
           try {
             if (outcome.kind === "refused" || outcome.kind === "unreached") {
@@ -460,7 +623,10 @@ export class ProductionProjects {
               });
               return;
             }
-            await permit.settle(billed(outcome.usage));
+            await permit.settle({
+              ...billed(outcome.usage),
+              answeredPricing: answeredPricing(binding, answeredBy),
+            });
             await this.#record(working, identity.invocationId, outcome);
           } finally {
             call.finish();

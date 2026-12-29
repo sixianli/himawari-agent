@@ -9,11 +9,6 @@ import HimawariShell
 import SwiftUI
 import Testing
 
-private final class FrontWindow: NSWindow {
-    override var canBecomeKey: Bool { true }
-    override var isKeyWindow: Bool { true }
-}
-
 private final class AnswerRecordingServer: HTTPExchange, @unchecked Sendable {
     private struct Envelope: Decodable {
         struct Payload: Decodable {
@@ -52,16 +47,18 @@ private final class AnswerRecordingServer: HTTPExchange, @unchecked Sendable {
 private struct MacScreen {
     static let composerTop: CGFloat = 100
     static let clickEvery: CGFloat = 9
+    static let redderThanOthers = 80
+    static let greenLikeBlue = 50
 
     let window: NSWindow
     let host: NSView
 
     init(_ view: some View) {
+        AppKitException.tellBeforeCrashing()
         _ = NSApplication.shared.setActivationPolicy(.accessory)
         let host = NSHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        let window = FrontWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = MacDemoWindow(contentRect: host.frame, styleMask: [.titled])
         window.contentView = host
         window.orderFrontRegardless()
         window.makeKey()
@@ -99,6 +96,35 @@ private struct MacScreen {
         window.sendEvent(press)
         _ = NSApplication.shared.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true)
         window.sendEvent(release)
+    }
+
+    func redInk() throws -> Int {
+        let picture = try #require(contentOnScreen() ?? cached()?.cgImage)
+        let bytesPerPixel = 4
+        let colours = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let canvas = try #require(CGContext(
+            data: nil,
+            width: picture.width,
+            height: picture.height,
+            bitsPerComponent: 8,
+            bytesPerRow: picture.width * bytesPerPixel,
+            space: colours,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        canvas.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
+        let bytes = try #require(canvas.data).assumingMemoryBound(to: UInt8.self)
+        return (0..<(picture.width * picture.height)).count { pixel in
+            let red = Int(bytes[pixel * bytesPerPixel])
+            let green = Int(bytes[pixel * bytesPerPixel + 1])
+            let blue = Int(bytes[pixel * bytesPerPixel + 2])
+            return red - max(green, blue) > Self.redderThanOthers && abs(green - blue) < Self.greenLikeBlue
+        }
+    }
+
+    private func contentOnScreen() -> CGImage? {
+        guard let whole = photographed()?.cgImage else { return nil }
+        let content = (CGFloat(whole.height) * host.bounds.height / window.frame.height).rounded(.down)
+        return whole.cropping(to: CGRect(x: 0, y: CGFloat(whole.height) - content, width: CGFloat(whole.width), height: content))
     }
 
     func clickUpwards(at columns: [CGFloat], keepingSheets: Bool, until reached: () -> Bool) async throws -> Bool {
@@ -172,6 +198,7 @@ private struct MacScreen {
 @MainActor
 @Suite(.serialized) struct MacChatApprovalTests {
     private static let runId = DemoChatFixtures.opensSiteRunId
+    private static let redInkOfAFewWords = 40
     private static let confirmColumns = [0.8, 0.7].map { $0 * (DesignTokens.Mac.windowMinWidth + DesignTokens.Mac.sidebarWidth) }
     private static let stepColumns = [50, 90, 130].map { $0 + DesignTokens.Mac.sidebarWidth }
 
@@ -203,6 +230,28 @@ private struct MacScreen {
         #expect(answered, "nowhere in the Mac chat can the waiting step be approved")
         #expect(server.answers.first == "apr_demo_opens_site approved")
         #expect(main.selection == .chat)
+    }
+
+    @Test func anAnswerThatDidNotGetThroughSaysSoInTheMacChatAndTheWindowStays() async throws {
+        let (main, server) = try mac(waiting: true)
+        let screen = MacScreen(MacDemo.mainWindow(main))
+        defer { screen.close() }
+        try await Task.sleep(for: .seconds(2))
+        AppKitException.tell("the card has been on screen for 2 seconds")
+        let before = try screen.redInk()
+        let actions = try #require(main.app.actions)
+        let waiting = try #require(actions.pending.first)
+        let answered = await actions.respond(waiting, approved: true)
+        AppKitException.tell("the answer did not get through, the card now has to say so")
+        try await Task.sleep(for: .seconds(2))
+        let after = try screen.redInk()
+        AppKitException.tell("red ink before=\(before) after=\(after)")
+        if after <= before + Self.redInkOfAFewWords { screen.describe() }
+        #expect(!answered)
+        #expect(server.answers == ["apr_demo_opens_site approved"])
+        #expect(actions.notices[waiting.id]?.text == DeviceActionsText.notSent)
+        #expect(after > before + Self.redInkOfAFewWords, "the Mac chat does not say the answer never got through")
+        #expect(screen.window.isVisible)
     }
 
     @Test func aMacChatWithNothingWaitingHasNothingToApprove() async throws {

@@ -37,4 +37,46 @@ final class ThreadRunStopperTests: XCTestCase {
             "resultRef": .string("ref-stop"),
         ]))
     }
+
+    func testTryingAgainNamesTheRoundThatWentWrongAndTwoTapsAskForTheSameThing() async throws {
+        let server = StopServer()
+        let retrier = ThreadRoundRetrier(gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }))
+        try await retrier.tryAgain(threadId: "thread-1", runId: "run-1")
+        try await retrier.tryAgain(threadId: "thread-1", runId: "run-1")
+        let commands = await server.sent.filter { $0.path != ManageGateway.textPath }.map(\.body)
+        XCTAssertEqual(commands.map { $0["type"] }, [.string("thread.run.retry"), .string("thread.run.retry")])
+        XCTAssertEqual(commands.first?["payload"], .object([
+            "threadId": .string("thread-1"),
+            "runId": .string("run-1"),
+            "resultRef": .string("ref-stop"),
+        ]))
+        XCTAssertNotNil(commands.first?["idempotencyKey"])
+        XCTAssertEqual(commands.first?["idempotencyKey"], commands.last?["idempotencyKey"])
+    }
+
+    func testCorrectingWhereWordsWentNamesTheJobOrNoneAndTwoCorrectionsAreTwoAsks() async throws {
+        let server = StopServer()
+        let ids = Counter()
+        let placer = ThreadWordsPlacer(gateway: ManageGateway(transport: server, makeIdentifier: { ids.next() }))
+        try await placer.place(threadId: "thread-1", messageId: "message-2", jobRunId: nil)
+        try await placer.place(threadId: "thread-1", messageId: "message-2", jobRunId: "run-1")
+        let commands = await server.sent.filter { $0.path != ManageGateway.textPath }.map(\.body)
+        XCTAssertEqual(commands.map { $0["type"] }, [.string("thread.words.place"), .string("thread.words.place")])
+        XCTAssertEqual(commands.map { $0["payload"] }, [JSONValue.null, .string("run-1")].map { job in
+            .object(["threadId": .string("thread-1"), "messageId": .string("message-2"), "jobRunId": job, "resultRef": .string("ref-stop")])
+        })
+        XCTAssertNotEqual(commands.first?["idempotencyKey"], commands.last?["idempotencyKey"])
+    }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    func next() -> String {
+        lock.withLock {
+            count += 1
+            return "0123456789abcdef01\(count + 10)"
+        }
+    }
 }

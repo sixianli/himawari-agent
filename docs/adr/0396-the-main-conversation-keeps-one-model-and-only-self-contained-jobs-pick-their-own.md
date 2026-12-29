@@ -6,7 +6,7 @@ approved_version: "4bc9331bb797"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr7Y2T1E9g8N3HxVUnN2Da15"
 approved_at: "2026-12-23T08:13:51Z"
 approved_choice: "同意，考完再换"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -17,7 +17,7 @@ verified_at: "776cecbc"
 
 # ADR 0396：主对话固定用考得最好的模型，只拿一份材料就能做的活才按活选模型
 
-决定 5 里做判断的 Jev（专做选择题的小模型）改成 Claude，见 [ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)（2026-12-23 Andy 同意）。
+决定 5 里做判断的 Jev（专做选择题的小模型）不再经过 Vercel，改用 OpenCode Go 套餐里的 1.16 版，见 [ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)（2026-12-24 Andy 同意）。
 
 <a id="contents"></a>
 
@@ -29,6 +29,7 @@ verified_at: "776cecbc"
 - [根因](#root-cause)
 - [算账](#money)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [怎么算做成](#acceptance)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -134,6 +135,25 @@ flowchart TD
 10. **先准备。** 升级 Pi；小活关不关思考按模型的能力定；打开逐条改想多深，并在生产网关上实测缓存没有丢；出 12 道难题，每道几十步、资料互相矛盾、要自己发现问题。
 11. **再考，上限 25 美元，用下一个账单周期送的额度。** 主对话考五种：现在的 Sonnet 5.5 中档，Sonnet 5.6 中档和高档，Opus 5.6 低档和中档。先各考 6 道，最好的两种再考另外 6 道，约 17 美元；小活三款各考一遍，约 6 美元。到 25 美元就停，没考完的不换。
 12. **最后按成绩上线，** 把成绩单给你看。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `apps/agent-service/test/production-model-composition.unit.test.ts`「[ADR-0396-D1] every run that goes on from a conversation uses one model: answers, scheduled work, outside events, subthreads and projects; REVERSE all of them follow the model the owner chose」；`apps/agent-service/test/production-cache-keepalive.unit.test.ts`「[ADR-0396-D1] shortens and warms the conversation on the model that answered in it」 | |
+| 2 | 没做 | 挑法已在 main（[PR 1815](https://github.com/sixianli/himawari-agent/pull/1815)），没考过的活用主对话的模型，所以眼下没有一种活真的换了模型；差：考过再换 | 2027-01-31 |
+| 3 | 已做 | `apps/agent-service/test/production-model-composition.unit.test.ts`「[ADR-0396-D3] runs “自动” on the examined model, REVERSE never touches a model the owner chose, and keeps the effort the owner set」 | |
+| 4 | 已做 | `apps/agent-service/test/production-cache-keepalive.unit.test.ts`「[ADR-0396-D4] says the history is cached while a turn runs or the last request is still kept, and not after」；`apps/agent-service/test/production-cache-keepalive.unit.test.ts`「[ADR-0396-D4] when the automatic model changes after compacting, the old model's cache is not paid for again」 | |
+| 5 | 没做 | “难的那句”认得准（[运行 51711921709](https://github.com/sixianli/himawari-agent/actions/runs/51711921709)：简单误判 0/180，难的认出 111/111），写在 [PR 1842](https://github.com/sixianli/himawari-agent/pull/1842)；多想一档的那句不受 ADR 0426“想满 20 秒就收住”限制（`packages/runtime-pi/test/answers-in-time.compat.test.ts`）；差：12 道难题证明多想一档真的做得更好，证明之前生产不打开 | 2027-01-31 |
+| 6 | 没做 | 每种活要什么已登记，没考过的用主对话的模型（[PR 1815](https://github.com/sixianli/himawari-agent/pull/1815)）；差：真考过一次才走得到这条路，现在一种活都没有成绩 | 2027-01-31 |
+| 7 | 没做 | 挑模型时照成绩退回主对话的模型已写（[PR 1815](https://github.com/sixianli/himawari-agent/pull/1815)）；差：真考过一次才走得到这条路，现在一种活都没有成绩 | 2027-01-31 |
+| 8 | 没做 | 每天看目录、列出能考的新款已写（[PR 1815](https://github.com/sixianli/himawari-agent/pull/1815)）；差：真考过一次才走得到这条路，现在一种活都没有成绩。每天排考试的 `.github/workflows/model-exam-daily.yml` 和 `scripts/evals/exam-plan.mjs` 写好了，考的是套餐里生产在用的型号；套餐额度用到一半就不考 | 2027-01-31 |
+| 9 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testAutomaticNamesTheModelInUseAndOnlyExaminedJobsShowAScore」；`test/integration/device-chat-models.test.ts`「写出“自动”现在真正用的是谁，考过的活带成绩，没考过的不带成绩和模型名」 | |
+| 10 | 没做 | 模型运行库升好了，关不掉思考的模型用最低一档也做了（`packages/runtime-pi/test/picture-glance.compat.test.ts`「[ADR-0396] gives an eye that cannot stop thinking its least effort, and room to think before the answer」；`apps/agent-service/test/production-projects-thinking.unit.test.ts`「starts a project at the lowest level the model has when nobody chose one」）。差：逐条换想多深在 [PR 1842](https://github.com/sixianli/himawari-agent/pull/1842)；12 道难题在 `evals/hard-task/suite.json`，还没考 | 2027-01-31 |
+| 11 | 没做 | 没考：Claude 送的额度 2026-12-24 用完，改考套餐里的型号；套餐每月额度 2026-12-29 用到 67%，要等 2027-01-24 重算 | 2027-01-31 |
+| 12 | 没做 | 没考：Claude 送的额度 2026-12-24 用完，改考套餐里的型号；套餐每月额度 2026-12-29 用到 67%，要等 2027-01-24 重算 | 2027-01-31 |
 
 <a id="acceptance"></a>
 

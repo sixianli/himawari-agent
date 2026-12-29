@@ -21,6 +21,7 @@ import { ConversationTurnService, HybridMemoryProvider } from "@himawari-agent/m
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { ContextExternalContent } from "../../../apps/agent-service/src/context-external-content.js";
+import { outsideOriginReader } from "../../../apps/agent-service/src/memory-outside-origins.js";
 import { OwnerScopeAuthorization } from "../../../apps/agent-service/src/owner-scope-authorization.js";
 import { ProductionAppTools } from "../../../apps/agent-service/src/production-app-tools.js";
 import {
@@ -43,10 +44,6 @@ import {
   ProductionMemoryWriter,
   ProductionMemoryWriteTools,
 } from "../../../apps/agent-service/src/production-memory-write.js";
-import {
-  ProductionOwnerRuleTools,
-  ProductionOwnerRuleWriter,
-} from "../../../apps/agent-service/src/production-owner-rules.js";
 import { ProductionPerceptionTools } from "../../../apps/agent-service/src/production-perception-tools.js";
 import {
   type ListedReminder,
@@ -215,8 +212,7 @@ export async function openToolUseWorld(input: {
   database
     .prepare("UPDATE triggers SET payload_ref = ? WHERE thread_id = ?")
     .run(OWNER_MESSAGE_REF, SOURCE_THREAD);
-  if ((input.memories ?? []).length > 0)
-    insertCaseMemoryGeneration(database, { ...scope, threadId: SOURCE_THREAD, today: input.now });
+  if ((input.memories ?? []).length > 0) insertCaseMemoryGeneration(database, scope);
   database.close();
   for (const [index, file] of (input.conversationFiles ?? []).entries()) {
     const bytes = new TextEncoder().encode(file.content);
@@ -303,7 +299,8 @@ export async function openToolUseWorld(input: {
   const turns = new ConversationTurnService({
     store: repository.conversationTurns(),
     threads: repository.threadRepository(),
-    readText: async ({ ref }) => (await readPayload(ref))?.text,
+    readTexts: ({ refs }) =>
+      Promise.allSettled(refs.map(async (ref) => (await readPayload(ref))?.text)),
     embedder,
     embeddableClassifications: ["public", "private"],
     minimumSimilarity: 0,
@@ -352,23 +349,10 @@ export async function openToolUseWorld(input: {
     state: repository,
     authority: () => SERVICE_AUTHORITY.lease,
     source,
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     clock,
     ids,
     intentLifetimeMs: 600_000,
-  });
-  const ruleWriter = new ProductionOwnerRuleWriter({
-    configuration: scope,
-    rules: repository.ownerRules(),
-    reviews: repository.ruleReviews(),
-    memory,
-    memories: repository.productMemoryState(),
-    book: repository.memoryBook(),
-    threads: repository.threadRepository(),
-    payloads,
-    protector,
-    clock,
   });
   const artifacts = input.workspaceRoot
     ? workspaceArtifacts({
@@ -415,6 +399,7 @@ export async function openToolUseWorld(input: {
     mailRead: new ProductionMailRead(
       () => testMailbox(input.mailbox),
       fixedTimeZone(input.timeZone),
+      async () => undefined,
     ),
     mailSend: new ProductionMailSend(
       () => ({
@@ -432,6 +417,7 @@ export async function openToolUseWorld(input: {
         },
       }),
       productionMailAttachmentFiles({
+        trialFile: async () => null,
         ...scope,
         artifacts: repository.threadArtifacts(),
         payloads,
@@ -458,7 +444,14 @@ export async function openToolUseWorld(input: {
     memoryWrite: {
       limits: MEMORY_WRITE_LIMITS,
       tools: new ProductionMemoryWriteTools({
+        outsideOrigin: outsideOriginReader(productionToolActionRegistry()),
+        files: {
+          import: async () => {
+            throw new Error("no file is imported here");
+          },
+        },
         writer: new ProductionMemoryWriter({
+          timeZone: fixedTimeZone(input.timeZone),
           configuration: scope,
           memory,
           state: repository.productMemoryState(),
@@ -493,7 +486,6 @@ export async function openToolUseWorld(input: {
       canOpenSubthreads: async () => true,
     },
     threadTasks: notWired("threadTasks", unwiredCalls),
-    ownerRules: new ProductionOwnerRuleTools(ruleWriter, async () => false),
     perception: new ProductionPerceptionTools({
       scope,
       store: repository.perception(),
@@ -530,8 +522,8 @@ export async function openToolUseWorld(input: {
     );
   };
   const tools: RuntimeToolPort = {
-    listAuthorized: async (runId, refs) => {
-      descriptors = await production.listAuthorized(runId, refs);
+    listAuthorized: async (runId) => {
+      descriptors = await production.listAuthorized(runId);
       return descriptors;
     },
     preflight: async (invocation) =>

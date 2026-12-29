@@ -16,7 +16,6 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { describe, expect, it } from "vitest";
-import { digestSandboxRuntime as digestSourceRuntime } from "../../packages/platform-node/src/capabilities/sandbox-host-verifier.js";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 type RuntimeFile = { path: string; sha256: string; bytes: number; mode: number };
@@ -26,6 +25,8 @@ const [{ assertArtifactRecord }, { contextDiffers }, artifactFiles] = await Prom
   import(pathToFileURL(path.join(repositoryRoot, "scripts/ci/artifact-files.mjs")).href),
 ]);
 const contentDigest: (files: RuntimeFile[]) => string = artifactFiles.contentDigest;
+const collectArtifactFiles: (root: string) => Promise<RuntimeFile[]> =
+  artifactFiles.collectArtifactFiles;
 
 async function installationModes(root: string) {
   const entries: { path: string; directory: boolean; mode: number }[] = [];
@@ -58,7 +59,7 @@ async function createSourceFixture(source: string) {
     {
       path: "runtime-manifest.json",
       content: JSON.stringify({
-        entrypoints: { himawari: "main.js", agentService: "main.js", executionWorker: "main.js" },
+        entrypoints: { himawari: "main.js", agentService: "main.js" },
       }),
       mode: 0o644,
     },
@@ -133,7 +134,7 @@ const expectedRuntimeInstallationFiles = expectedRuntimeFiles
   .map((file) => ({ ...file, path: `lib/himawari-agent/${file.path}` }))
   .sort((a, b) => a.path.localeCompare(b.path));
 const expectedArchiveModes = [
-  ...["himawari", "himawari-agent-service", "himawari-execution-worker"].map((command) => ({
+  ...["himawari", "himawari-agent-service"].map((command) => ({
     path: `bin/${command}`,
     mode: 0o755,
   })),
@@ -342,7 +343,7 @@ describe("runtime permissions through full artifacts and small source fixtures",
                 path: `lib/himawari-agent/${file.path}`,
               }))
           : [];
-        for (const command of ["himawari", "himawari-agent-service", "himawari-execution-worker"]) {
+        for (const command of ["himawari", "himawari-agent-service"]) {
           const relative = `bin/${command}`;
           const bytes = await readFile(path.join(prefix, relative));
           expectedInstallationFiles.push({
@@ -368,23 +369,10 @@ describe("runtime permissions through full artifacts and small source fixtures",
             ).toEqual({ sha256: file.sha256, bytes: file.bytes, mode: file.mode });
           }
         } else {
-          const digestSandboxRuntime =
-            kind === "source"
-              ? digestSourceRuntime
-              : (
-                  await import(
-                    pathToFileURL(
-                      path.join(
-                        runtime,
-                        "node_modules/@himawari-agent/platform-node/dist/capabilities/sandbox-host-verifier.js",
-                      ),
-                    ).href
-                  )
-                ).digestSandboxRuntime;
-          await expect(
-            digestSandboxRuntime(prefix),
+          expect(
+            contentDigest(await collectArtifactFiles(prefix)),
             JSON.stringify(modes.filter((entry) => (entry.mode & 0o022) !== 0)),
-          ).resolves.toBe(contentDigest(expectedInstallationFiles));
+          ).toBe(contentDigest(expectedInstallationFiles));
         }
         await recordPhase("verifier_complete");
         expect(
@@ -414,7 +402,7 @@ describe("runtime permissions through full artifacts and small source fixtures",
         ).toBe(true);
         expect(
           modes.filter((entry) => entry.path.startsWith("bin/")).map((entry) => entry.mode),
-        ).toEqual([0o755, 0o755, 0o755]);
+        ).toEqual([0o755, 0o755]);
         expect(
           modes
             .filter((entry) => !entry.directory)

@@ -79,6 +79,7 @@ check_archive() {
     exit 1
   }
   "$here/check-no-virtual-passkeys.sh" "$app"
+  "$here/sign-mac-driver.sh" check "$app" -
 }
 
 import_certificate() {
@@ -160,12 +161,23 @@ PLIST
     -authenticationKeyPath "$key" \
     -authenticationKeyID "$ASC_KEY_ID" \
     -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+  sign_driver "$export_dir/$app_name"
   codesign --verify --deep --strict --verbose=2 "$export_dir/$app_name"
   codesign -dvv "$export_dir/$app_name" 2>&1 | grep -q "Authority=Developer ID Application" || {
     echo "MAC_RELEASE_NOT_DEVELOPER_ID exported app is not signed with Developer ID" >&2
     exit 1
   }
   check_passkey_domain "$export_dir/$app_name"
+}
+
+sign_driver() {
+  local app="$1"
+  if ! "$here/sign-mac-driver.sh" check "$app" "Developer ID Application" 2>/dev/null; then
+    "$here/sign-mac-driver.sh" sign "$app" "Developer ID Application"
+    codesign --force --timestamp --preserve-metadata=identifier,entitlements,flags,runtime --sign "Developer ID Application" "$app"
+    echo "MAC_RELEASE_DRIVER_RESIGNED"
+  fi
+  "$here/sign-mac-driver.sh" check "$app" "Developer ID Application"
 }
 
 check_passkey_domain() {

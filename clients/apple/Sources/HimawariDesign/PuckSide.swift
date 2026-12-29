@@ -2,11 +2,15 @@ import SwiftUI
 
 @propertyWrapper
 public struct PuckSide: DynamicProperty {
-    @ScaledMetric(relativeTo: .body) private var scaled = DesignTokens.Chat.puckSize
+    @ScaledMetric private var scaled: CGFloat
+    private let largest: CGFloat
 
-    public init() {}
+    public init(_ side: CGFloat = DesignTokens.Chat.puckSize, upTo largest: CGFloat = DesignTokens.Chat.puckLargestSize) {
+        self.largest = largest
+        _scaled = ScaledMetric(wrappedValue: side, relativeTo: .body)
+    }
 
     public var wrappedValue: CGFloat {
-        min(scaled, DesignTokens.Chat.puckLargestSize)
+        min(scaled, largest)
     }
 }

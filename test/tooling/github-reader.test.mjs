@@ -99,8 +99,11 @@ describe("[I-261223-zero] GitHub 每小时的读取次数用完时", () => {
     expect(asked()).toBe(1);
   });
 
-  it("愿意等的作业，时限都比最长的等待多留出一刻钟以上；写着等的作业至少有上线、ci/required 和分片的集成测试", () => {
+  it("愿意等的作业，时限里等待以外还留得出干活的时间；写着等的作业至少有上线、ci/required 和分片的集成测试", () => {
     const waiting = [];
+    const { linux: workMinutes } = JSON.parse(
+      readFileSync(path.join(repositoryRoot, "ci/speed-budgets.json"), "utf8"),
+    ).preMergeMinutes;
     for (const [file, { jobs = {} }] of workflows)
       for (const [name, job] of Object.entries(jobs)) {
         const minutes = [job, ...(job.steps ?? [])]
@@ -109,7 +112,7 @@ describe("[I-261223-zero] GitHub 每小时的读取次数用完时", () => {
         if (minutes.length === 0) continue;
         waiting.push(`${file} ${name}`);
         expect(job["timeout-minutes"], `${file} ${name}`).toBeGreaterThanOrEqual(
-          Math.max(...minutes) + 15,
+          Math.max(...minutes) + workMinutes,
         );
         expect(String(job["runs-on"]), `${file} ${name}`).not.toContain("macos");
       }

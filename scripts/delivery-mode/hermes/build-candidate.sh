@@ -32,7 +32,7 @@ mark() {
   since=$SECONDS
 }
 collecting=
-trap '[[ -z "$collecting" ]] || { pkill -TERM -P "$collecting"; kill "$collecting"; wait "$collecting"; } 2> /dev/null' EXIT
+trap '[[ -z "$collecting" ]] || { kill "$collecting"; wait "$collecting"; } 2> /dev/null' EXIT
 mkdir -p "$out/report" "$out/materials"
 echo "start=$(date -Is) free-data=$(df --output=avail -B1 "$out" | tail -n 1) free-root=$(df --output=avail -B1 / | tail -n 1)" > "$out/summary"
 cd "$source" || fail SOURCE_MISSING 3
@@ -47,8 +47,10 @@ arch=$(setting arch)
 sed -e "s/__PKT_COMMIT__/$revision/" -e "s/__PKT_NODE_ARCH__/$arch/" "$(helper installerDependencyCollector)" > "$out/collect-installer-dependencies.mjs"
 ! grep -q "__PKT_" "$out/collect-installer-dependencies.mjs" || fail HELPER_PLACEHOLDER_LEFT 2
 (
+  trap '[[ -z "$!" ]] || { kill "$!"; wait "$!"; } 2> /dev/null; exit 143' TERM
   began=$SECONDS
-  node "$out/collect-installer-dependencies.mjs" --source-root "$source" --modules-root "$source/node_modules" --output "$out/installer-dependencies" --npm-cli "$tools/npm/package/bin/npm-cli.js" > "$out/collect.stdout" 2> "$out/collect.stderr"
+  node "$out/collect-installer-dependencies.mjs" --source-root "$source" --modules-root "$source/node_modules" --output "$out/installer-dependencies" --npm-cli "$tools/npm/package/bin/npm-cli.js" > "$out/collect.stdout" 2> "$out/collect.stderr" &
+  wait "$!"
   code=$?
   echo "$((SECONDS - began))" > "$out/collect.seconds"
   exit "$code"

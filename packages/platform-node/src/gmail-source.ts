@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   type FlatMailFetchResult,
   GMAIL_SOURCE,
@@ -14,6 +14,7 @@ import { extractGmailBody, type GmailPart } from "./gmail-body.js";
 
 export const GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 export const GMAIL_COMPOSE_SCOPE = "https://www.googleapis.com/auth/gmail.compose";
+export const GMAIL_WEB_MANIFEST = "https://mail.google.com/mail/manifest.json";
 export const GMAIL_SCOPES = `${GMAIL_READONLY_SCOPE} ${GMAIL_COMPOSE_SCOPE}`;
 export const GOOGLE_AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 export const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
@@ -68,7 +69,12 @@ export interface GoogleOAuth {
     readonly scopes: string[];
   }>;
   accessToken(refreshToken: string, signal?: AbortSignal): Promise<string>;
+  grantedScopes(refreshToken: string, signal?: AbortSignal): Promise<readonly string[]>;
   revoke(token: string): Promise<boolean>;
+}
+
+function sha256(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
 }
 
 function withTimeout(signal: AbortSignal | undefined): AbortSignal {
@@ -95,6 +101,26 @@ export function createGoogleOAuth(options: GoogleOAuthOptions): GoogleOAuth {
     if (response.status === 401) throw new GoogleUnauthorizedError();
     if (!response.ok) throw new GoogleRequestError(step, response.status);
     return json;
+  };
+  const granted = new Map<string, readonly string[]>();
+  const remember = (refreshToken: string, json: Record<string, unknown>) => {
+    if (typeof json["scope"] === "string")
+      granted.set(sha256(refreshToken), Object.freeze(json["scope"].split(" ")));
+  };
+  const accessToken = async (refreshToken: string, signal?: AbortSignal) => {
+    const json = await token(
+      [
+        ["refresh_token", refreshToken],
+        ["grant_type", "refresh_token"],
+      ],
+      "token",
+      signal,
+    );
+    const access = json["access_token"];
+    if (typeof access !== "string" || access.length === 0)
+      throw new GoogleRequestError("token", 200);
+    remember(refreshToken, json);
+    return access;
   };
   return Object.freeze<GoogleOAuth>({
     authorizationUrl(state) {
@@ -131,21 +157,13 @@ export function createGoogleOAuth(options: GoogleOAuthOptions): GoogleOAuth {
       )
         throw new GoogleRequestError("exchange", 200);
       if (!scopes.includes(GMAIL_READONLY_SCOPE)) throw new GoogleRequestError("scope", 200);
+      remember(refreshToken, json);
       return { refreshToken, accessToken, scopes };
     },
-    async accessToken(refreshToken, signal) {
-      const json = await token(
-        [
-          ["refresh_token", refreshToken],
-          ["grant_type", "refresh_token"],
-        ],
-        "token",
-        signal,
-      );
-      const access = json["access_token"];
-      if (typeof access !== "string" || access.length === 0)
-        throw new GoogleRequestError("token", 200);
-      return access;
+    accessToken,
+    async grantedScopes(refreshToken, signal) {
+      if (!granted.has(sha256(refreshToken))) await accessToken(refreshToken, signal);
+      return granted.get(sha256(refreshToken)) ?? [];
     },
     async revoke(value) {
       const response = await send(GOOGLE_REVOKE_ENDPOINT, {
@@ -272,6 +290,21 @@ export function createGmailReader(options: {
         const item = gmailItem(message, { history: true });
         return item ? [item] : [];
       });
+    },
+    async message({ token, messageId, signal }) {
+      const access = await options.oauth.accessToken(token, signal);
+      const response = await send(
+        `${GMAIL_API}/messages/${encodeURIComponent(messageId)}?format=full`,
+        {
+          method: "GET",
+          headers: { authorization: `Bearer ${access}`, accept: "application/json" },
+          signal: withTimeout(signal),
+        },
+      );
+      if (response.status === 404) return undefined;
+      if (response.status === 401) throw new GoogleUnauthorizedError();
+      if (!response.ok) throw new GoogleRequestError("message", response.status);
+      return gmailItem((await response.json()) as GmailMessage, { history: true });
     },
     async search({ token, query, limit, pageToken, signal }) {
       const access = await options.oauth.accessToken(token, signal);

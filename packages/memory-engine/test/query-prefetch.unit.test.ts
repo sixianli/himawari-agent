@@ -216,7 +216,7 @@ describe("sharedQueryEmbedders", () => {
     expect(calls).toEqual(["帮我把明天的会改到下午。"]);
   });
 
-  it("lets the old-conversation recall, which asks after the memory search, take that search's vector or its failure without asking the provider again", async () => {
+  it("lets the old-conversation recall, when it asks after the memory search, take that search's vector or its failure without asking the provider again", async () => {
     const { embedder, follower, calls, failing } = shared();
     const memory = await embedder.embedQuery("明天的会");
     expect(await follower.embedQuery("明天的会")).toBe(memory);
@@ -226,6 +226,19 @@ describe("sharedQueryEmbedders", () => {
     failing(false);
     await follower.embedQuery("新的一句");
     expect(calls).toEqual(["明天的会", "报销", "新的一句"]);
+  });
+
+  it("lets the memory search take the vector or the failure of an old-conversation recall that asked first, and REVERSE: only once, so the next round tries a failed one again", async () => {
+    const { embedder, follower, calls, failing } = shared();
+    const recalled = follower.embedQuery("明天的会");
+    expect(await embedder.embedQuery("明天的会")).toBe(await recalled);
+    failing(true);
+    await expect(follower.embedQuery("报销")).rejects.toThrow("EMBEDDING_DOWN");
+    await expect(embedder.embedQuery("报销")).rejects.toThrow("EMBEDDING_DOWN");
+    expect(calls).toEqual(["明天的会", "报销"]);
+    failing(false);
+    await embedder.embedQuery("报销");
+    expect(calls).toEqual(["明天的会", "报销", "报销"]);
   });
 
   it("REVERSE: embeds again for different words, after the time limit, beyond the entry limit, and after a failure", async () => {

@@ -1,5 +1,5 @@
 import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import {
   access,
   chmod,
@@ -31,10 +31,7 @@ let prefix = "";
 let stateRoot = "";
 let configurationPath = "";
 let publicConfigurationPath = "";
-let tokenPath = "";
 let secretDirectory = "";
-let capabilityDeploymentPath = "";
-let capabilityDeploymentSha256 = "";
 const children = new Set<ChildProcessWithoutNullStreams>();
 const childExitTimeoutMilliseconds = 10_000;
 const serviceReadyTimeoutMilliseconds = 35_000;
@@ -90,12 +87,6 @@ function configuration(publicMode = false) {
     repositoryAllowlistRefs: [],
     secretReferences: [
       {
-        ref: "worker-boot-service-integration",
-        version: "v1",
-        purpose: "worker-auth",
-        scope: "local-services",
-      },
-      {
         ref: "payload-kek",
         version: "v1",
         purpose: "payload-encryption",
@@ -116,90 +107,7 @@ function configuration(publicMode = false) {
     ],
     concurrency: { totalRuns: 2, foregroundReserved: 1, perCategory: {} },
     deadlines: { runMs: 30_000, workerRequestMs: 2_000, providerRequestMs: 2_000 },
-    capabilityDeployment: {
-      snapshotPath: capabilityDeploymentPath,
-      sha256: capabilityDeploymentSha256,
-    },
   };
-}
-
-async function writeCapabilityDeploymentSnapshot(): Promise<void> {
-  capabilityDeploymentPath = path.join(stateRoot, "runtime", "capability-deployment.json");
-  const checkedAt = new Date().toISOString();
-  const artifactDigest = `sha256:${"a".repeat(64)}`;
-  const snapshot = {
-    schemaVersion: "capability-deployment.v1",
-    capabilities: [
-      {
-        manifest: {
-          manifestVersion: "capability.v2",
-          ref: "installed-endpoint",
-          displayName: "Installed endpoint",
-          version: "1.0.0",
-          source: { type: "remote_api", locator: "endpoint:installed" },
-          sourceIdentity: "publisher:installed",
-          integrity: artifactDigest,
-          artifact: {
-            digest: artifactDigest,
-            signatureStatus: "not_applicable",
-            signerRef: null,
-            rollbackArtifactRef: null,
-          },
-          operations: ["invoke"],
-          permissionRefs: [],
-          isolation: "remote",
-          scopes: {
-            dataClassifications: ["public", "private"],
-            network: [],
-            filesystem: [],
-            secrets: [],
-          },
-          cost: { currency: "USD", maxMicrosPerInvocation: 100 },
-          health: { status: "healthy", checkedAt },
-          reviewedBy: null,
-          reviewedAt: null,
-          contractCompatibility: ["capability-conformance.v1"],
-          runtime: {
-            kind: "remote_api",
-            endpointIdentity: "endpoint:installed",
-            protectedReferenceOnly: true,
-          },
-        },
-        qualification: {
-          qualificationVersion: "capability-runtime-qualification.v1",
-          platform: process.platform === "darwin" ? "darwin" : "linux",
-          runtimeIdentity: "node-fetch:endpoint:installed",
-          productionSuitable: true,
-          artifactDigest,
-          enforcement: {
-            filesystem: true,
-            network: true,
-            processes: true,
-            secrets: true,
-            resourceCeilings: true,
-            termination: true,
-          },
-          reasonCodes: [],
-          checkedAt,
-        },
-        binding: {
-          kind: "endpoint",
-          value: {
-            endpointIdentity: "endpoint:installed",
-            artifactDigest,
-            url: "https://capability.example.test",
-            allowedMethods: ["POST"],
-            operations: { invoke: { method: "POST", path: "/invoke", secretHeaders: {} } },
-            productionSuitable: true,
-            allowLoopbackQualification: false,
-          },
-        },
-      },
-    ],
-  };
-  const bytes = Buffer.from(JSON.stringify(snapshot), "utf8");
-  capabilityDeploymentSha256 = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-  await writeFile(capabilityDeploymentPath, bytes, { mode: 0o600 });
 }
 
 beforeAll(async () => {
@@ -230,7 +138,6 @@ beforeAll(async () => {
 
   const layout = await initializeStateRoot(stateRoot);
   await mkdir(path.join(layout.data, "memory"), { mode: 0o700 });
-  await writeCapabilityDeploymentSnapshot();
   await writeAuthorityFile(layout, {
     id: createDeploymentId("deployment-service-integration"),
     ownerId: createOwnerId("owner-service-integration"),
@@ -261,15 +168,6 @@ beforeAll(async () => {
     )
     .run();
   database.close();
-  tokenPath = path.join(layout.runtime, "worker-token.json");
-  await writeFile(
-    tokenPath,
-    JSON.stringify({
-      tokenRef: "worker-boot-service-integration",
-      tokenValue: "0123456789abcdef0123456789abcdef",
-    }),
-    { mode: 0o600 },
-  );
   await writeFile(configurationPath, JSON.stringify(configuration()), { mode: 0o600 });
   await writeFile(publicConfigurationPath, JSON.stringify(configuration(true)), { mode: 0o600 });
   secretDirectory = path.join(testRoot, "secrets");
@@ -287,6 +185,20 @@ beforeAll(async () => {
   await chmod(publicConfigurationPath, 0o600);
 }, 120_000);
 
+const pins = JSON.parse(
+  readFileSync(path.join(repositoryRoot, "scripts/operations/backup/pins.json"), "utf8"),
+);
+const sqliteRsyncRoot = path.join(os.tmpdir(), `himawari-sqlite-rsync-${pins.sqliteRsync.version}`);
+
+beforeAll(() => {
+  const built = spawnSync(
+    "bash",
+    [path.join(repositoryRoot, "scripts/operations/backup/install-backup.sh"), "sqlite-rsync"],
+    { encoding: "utf8", env: { ...process.env, BACKUP_ROOT: sqliteRsyncRoot } },
+  );
+  expect(built.status, built.stderr).toBe(0);
+}, 240_000);
+
 afterEach(async () => {
   await cleanupChildren();
 }, 30_000);
@@ -303,15 +215,8 @@ function executable(name: string): string {
   return path.join(prefix, "bin", name);
 }
 
-function serviceArguments(configPath = configurationPath, workerTokenPath = tokenPath) {
-  return [
-    "--config",
-    configPath,
-    "--worker-token-file",
-    workerTokenPath,
-    "--profile",
-    "production",
-  ];
+function serviceArguments(configPath = configurationPath) {
+  return ["--config", configPath, "--profile", "production"];
 }
 
 async function startService(
@@ -329,17 +234,12 @@ async function startService(
   return child;
 }
 
-async function startServices(): Promise<
-  readonly [ChildProcessWithoutNullStreams, ChildProcessWithoutNullStreams]
-> {
-  const agent = startService("himawari-agent-service", "agent-service", [
+function startAgent(): Promise<ChildProcessWithoutNullStreams> {
+  return startService("himawari-agent-service", "agent-service", [
     '"modelPath":"deterministic-descriptor-only"',
     '"embeddingDescriptorRef":"model-embedding"',
     '"embeddingDimensions":16',
   ]);
-  const worker = startService("himawari-execution-worker", "execution-worker");
-  const [startedWorker, startedAgent] = await Promise.all([worker, agent]);
-  return [startedWorker, startedAgent];
 }
 
 async function waitForOutput(
@@ -462,8 +362,8 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
         himawari: "node_modules/@himawari-agent/admin-cli/dist/main.js",
       },
       externalDependencies: {
-        "@earendil-works/pi-ai": "1.5.0",
-        "@earendil-works/pi-coding-agent": "1.5.0",
+        "@earendil-works/pi-ai": "1.11.0",
+        "@earendil-works/pi-coding-agent": "1.11.0",
         "@modelcontextprotocol/client": "2.0.0",
       },
     });
@@ -476,15 +376,15 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
     expect(`${invalid.stdout}${invalid.stderr}`).not.toContain(repositoryRoot);
   });
 
-  it("starts, diagnoses, locks, drains, force-restarts and rejects unsafe profiles", async () => {
-    let [worker, agent] = await startServices();
+  it("diagnoses a running service and refuses to change its database underneath it", async () => {
+    const agent = await startAgent();
 
     const doctor = runInstalled("himawari", ["doctor", "--config", configurationPath]);
     expect(doctor.status).toBe(0);
     expect(JSON.parse(doctor.stdout)).toMatchObject({
       command: "doctor",
       ready: true,
-      dependencies: { authority: "available", sqlite: "available", worker: "available" },
+      dependencies: { authority: "available", sqlite: "available" },
     });
     const dbStatus = runInstalled("himawari", ["db", "status", "--config", configurationPath]);
     expect(dbStatus.status).toBe(0);
@@ -519,23 +419,23 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
     expect(lockedMutation.stderr).toContain("ADMIN_TARGET_NOT_STOPPED");
 
     expect(await stopService(agent, "SIGTERM")).toBe(0);
-    expect(await stopService(worker, "SIGKILL")).toBeNull();
-    [worker, agent] = await startServices();
-    expect(await stopService(agent, "SIGTERM")).toBe(0);
-    expect(await stopService(worker, "SIGTERM")).toBe(0);
+  });
 
-    const missingSecret = runInstalled(
-      "himawari-execution-worker",
-      serviceArguments(configurationPath, path.join(testRoot, "missing-token")),
-    );
-    expect(missingSecret.status).toBe(1);
-    expect(missingSecret.stderr).toContain("EXECUTION_UDS_AUTHENTICATION_FAILED");
+  it("drains on request and starts again after being killed", async () => {
+    let agent = await startAgent();
+    expect(await stopService(agent, "SIGKILL")).toBeNull();
+    agent = await startAgent();
+    expect(await stopService(agent, "SIGTERM")).toBe(0);
+  });
+
+  it("refuses an incomplete public mode and an unknown configuration field", async () => {
     const publicMode = runInstalled(
       "himawari-agent-service",
       serviceArguments(publicConfigurationPath),
     );
     expect(publicMode.status).toBe(1);
     expect(publicMode.stderr).toContain("SERVICE_PUBLIC_MODE_INCOMPLETE");
+    expect(publicMode.stderr).not.toContain("0123456789abcdef");
 
     const invalidConfigurationPath = path.join(testRoot, "configuration-invalid.json");
     await writeFile(
@@ -544,12 +444,14 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
       { mode: 0o600 },
     );
     const invalidConfiguration = runInstalled(
-      "himawari-execution-worker",
+      "himawari-agent-service",
       serviceArguments(invalidConfigurationPath),
     );
     expect(invalidConfiguration.status).toBe(1);
     expect(invalidConfiguration.stderr).toContain("CONFIGURATION_UNKNOWN_FIELD");
+  });
 
+  it("refuses to start on a damaged database and recovers it from a backup", async () => {
     const safetyRecoveryPoint = runInstalled("himawari", [
       "backup",
       "create",
@@ -580,7 +482,6 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
       "RESTORE_backup-before-corruption-check",
     ]);
     expect(recovered.status).toBe(0);
-    expect(`${missingSecret.stderr}${publicMode.stderr}`).not.toContain("0123456789abcdef");
   });
 
   it("executes a real recovery drill through the installed himawari CLI", () => {
@@ -669,19 +570,6 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
       unitPath,
       `Environment=PATH=${path.dirname(process.execPath)}:/usr/bin:/bin\nEnvironment=HOME=${work}\nEnvironment=LANG=C.UTF-8\nExecStart=/bin/true --prefix ${release} --config x\n`,
     );
-    const pins = JSON.parse(
-      await readFile(path.join(repositoryRoot, "scripts/operations/backup/pins.json"), "utf8"),
-    );
-    const sqliteRsyncRoot = path.join(
-      os.tmpdir(),
-      `himawari-sqlite-rsync-${pins.sqliteRsync.version}`,
-    );
-    const built = spawnSync(
-      "bash",
-      [path.join(repositoryRoot, "scripts/operations/backup/install-backup.sh"), "sqlite-rsync"],
-      { encoding: "utf8", env: { ...process.env, BACKUP_ROOT: sqliteRsyncRoot } },
-    );
-    expect(built.status, built.stderr).toBe(0);
     const passwordFile = path.join(work, "restic-password");
     await writeFile(passwordFile, "offsite-backup-test-password", { mode: 0o600 });
     const settings = {

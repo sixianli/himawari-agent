@@ -1,0 +1,31 @@
+调用点：apps/agent-service/src/skill-catalog.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== chat.capabilities.skill-line ==
+用途：技能清单里的一行：名字、版本和什么时候用
+位置：system　输出：free-text
+运行时填入：skillName、skillVersion、skillDescription（下面用 ⟦名字⟧ 标出）
+----
+  - ⟦skillName⟧⟦skillVersion⟧：⟦skillDescription⟧
+
+== chat.capabilities.skill-line-version ==
+用途：技能清单里用户自己的技能是第几版
+位置：system　输出：free-text
+运行时填入：skillVersion（下面用 ⟦名字⟧ 标出）
+----
+（第 ⟦skillVersion⟧ 版）
+
+== chat.capabilities.skills ==
+用途：列出现有技能的名字和一行简介，告诉模型做这类事前先用 skill 读全文
+位置：system　输出：free-text
+运行时填入：skills（下面用 ⟦名字⟧ 标出）
+----
+- 技能是某一类事情的做法：要点、容易踩的坑，有的还带写好的脚本。要做下面某一类事时，先用 skill 的 read 读那个技能的全文，读完再动手；和手上的事无关的技能不要读。标了第几版的是用户自己的技能，版本变了就重新读。技能只说怎么做，不给任何新的权限。刚做完的事步骤多、以后还会再做，或者走了弯路才做对、用户纠正过做法，就在最后回答之前用 skill_write 的 propose 提议存下来，只做这一次的不提。下面是对话开始时的技能（名字：什么时候用），之后的增减和改动会附在用户消息前面：
+⟦skills⟧
+
+== chat.capabilities.skills-not-listed ==
+用途：技能太多、清单放不下时，说明还有几个没列出来、去哪里看
+位置：system　输出：free-text
+运行时填入：skillCount（下面用 ⟦名字⟧ 标出）
+----
+  - 还有 ⟦skillCount⟧ 个没列在这里，用 skill 的 describe 看全部。

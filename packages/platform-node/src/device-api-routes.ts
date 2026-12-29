@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { rm } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -7,6 +7,8 @@ import {
   type AgentThreadGatewayPort,
   ApplicationPortError,
   type AuditLedgerPort,
+  type ChatAppConnectionStatus,
+  type ChatAppField,
   DEVICE_ACTION_ID_PATTERN,
   DEVICE_ACTION_OPEN_STATES,
   DEVICE_ACTION_RECORD_STATES,
@@ -17,7 +19,10 @@ import {
   type DeviceConfiguration,
   decideVoiceCommand,
   type GatewayAuthenticationContext,
+  type HealthFallbackStatus,
   isVoiceScore,
+  type OwnerScreen,
+  type OwnerScreenBook,
   type PairedDevice,
   type PairedDeviceScope,
   PERCEPTION_RECORD_TYPES,
@@ -26,6 +31,7 @@ import {
   PERCEPTION_UTTERANCE_ID_PATTERN,
   PHONE_VOICE_PROOF_PREFIX,
   PORT_ERROR_CODES,
+  supportedScreen,
   supportedTimeZone,
   TALK_PROOF_PREFIX,
   type ThreadGatewayRequestMessage,
@@ -37,6 +43,7 @@ import {
   type VoiceGates,
   type VoiceTrigger,
 } from "@himawari-agent/application";
+import { CHAT_APP_NAME } from "@himawari-agent/domain";
 import {
   CHAT_ATTACHMENTS_PER_MESSAGE,
   CHAT_IMAGE_DATA_URL,
@@ -48,9 +55,9 @@ import {
   type ThreadGatewayEvent,
   type ThreadGatewaySubscription,
   threadGatewayMessageSchema,
+  type VoiceUsage,
 } from "@himawari-agent/gateway-contracts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { type ActionHoldHub, withActionHolds } from "./action-hold-hub.js";
 import { type DeviceActionHub, withDeviceActionSignals } from "./device-action-hub.js";
 import type { DeviceBrowserChromeTokens } from "./device-browser-chrome.js";
 import {
@@ -67,9 +74,18 @@ import {
   type DevicePresence,
   withDeviceNotifications,
 } from "./device-notification-hub.js";
-import type { DeviceProgramPort } from "./device-program.js";
+import { type DeviceProgramPort, readProgramVersion } from "./device-program.js";
 import { DEVICE_PUSH_ERROR_CODES, DevicePushError, type DevicePushPort } from "./device-push.js";
-import type { DeviceSignedRequest } from "./device-request-signature.js";
+import { claimedDeviceId, type DeviceSignedRequest } from "./device-request-signature.js";
+import {
+  DEVICE_SHARE_CONTENT_TYPE,
+  DEVICE_SHARE_HEADER_MAXIMUM_BYTES,
+  DEVICE_SHARE_PATH,
+  DEVICE_SHARE_SIGNATURE_AGE_SECONDS,
+  deviceShareMessageId,
+  keepDeviceSharePart,
+  parseDeviceSharePart,
+} from "./device-shares.js";
 import type { DeviceSignInService } from "./device-sign-in.js";
 import {
   type AuthenticatedDeviceRequest,
@@ -90,6 +106,7 @@ import {
   parseTextAdmission,
   type TextAdmissionClassification,
 } from "./text-admission.js";
+import { type ThreadSignalHub, withThreadSignals } from "./thread-signal-hub.js";
 
 const ISO_MILLISECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 
@@ -115,8 +132,12 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "passkeys/options", signed: true },
   { method: "POST", path: "passkeys/finish", signed: true },
   { method: "GET", path: "config", signed: true },
+  { method: "GET", path: "models", signed: true },
+  { method: "GET", path: "models/jobs", signed: true },
+  { method: "POST", path: "models/recheck", signed: true },
   { method: "GET", path: "stream", signed: true },
   { method: "POST", path: "messages", signed: true },
+  { method: "POST", path: DEVICE_SHARE_PATH, signed: true },
   { method: "POST", path: "utterances/partial", signed: true },
   { method: "GET", path: "threads", signed: true },
   { method: "POST", path: "approvals/challenge", signed: true },
@@ -137,6 +158,9 @@ export const DEVICE_API_ROUTES = Object.freeze([
     signed: true,
   },
   { method: "GET", path: "threads/{threadId}/browser/live", signed: true },
+  { method: "GET", path: "threads/{threadId}/voice", signed: true },
+  { method: "GET", path: "voice/front", signed: false },
+  { method: "GET", path: "voice/usage", signed: true },
   { method: "GET", path: "threads/{threadId}/program", signed: true },
   { method: "POST", path: "threads/{threadId}/program/open", signed: true },
   { method: "GET", path: "threads/{threadId}/program/connection", signed: true },
@@ -152,6 +176,8 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "perception/media", signed: false, uploadPurpose: "media" },
   { method: "POST", path: "track", signed: true, uploadPurpose: "track" },
   { method: "POST", path: "mirror", signed: true },
+  { method: "POST", path: "health/fallback", signed: true },
+  { method: "POST", path: "health/fallback/delete", signed: true },
   { method: "GET", path: "usage", signed: true },
   { method: "GET", path: "perception/deletions", signed: true },
   { method: "GET", path: "data-export/archive", signed: true },
@@ -168,8 +194,6 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "notifications/settled", signed: true },
   { method: "POST", path: "actions/supported", signed: true },
   { method: "POST", path: "actions/undo", signed: true },
-  { method: "GET", path: "actions/policy", signed: true },
-  { method: "POST", path: "actions/policy", signed: true },
   { method: "GET", path: "vault", signed: true },
   { method: "GET", path: "vault/usage", signed: true },
   { method: "POST", path: "vault/change", signed: true },
@@ -180,6 +204,8 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "vault/codes/decline", signed: true },
   { method: "GET", path: "browser/sites", signed: true },
   { method: "POST", path: "browser/sites/sign-out", signed: true },
+  { method: "GET", path: "browser/kept-sites", signed: true },
+  { method: "POST", path: "browser/kept-sites/clear", signed: true },
   { method: "POST", path: "browser/sign-in", signed: true },
   { method: "GET", path: "browser/chrome", signed: true },
   { method: "POST", path: "browser/chrome/token", signed: true },
@@ -191,6 +217,10 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "connections/disconnect", signed: true },
   { method: "POST", path: "connections/add", signed: true },
   { method: "POST", path: "connections/remove", signed: true },
+  { method: "POST", path: "chat-apps/list", signed: true },
+  { method: "POST", path: "chat-apps/read", signed: true },
+  { method: "POST", path: "chat-apps/connect", signed: true },
+  { method: "POST", path: "chat-apps/disconnect", signed: true },
 ] as const);
 
 export const DEVICE_UPLOAD_GRANT_HEADER = "himawari-upload-grant" as const;
@@ -238,6 +268,9 @@ const ATTACHMENT_ENVELOPE_BYTES = 1024;
 const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/u;
 const BASE64_CARRYING_PATHS = new Set(["attachments", "files/chunk"]);
 const ESCAPED_SLASH_CHARACTERS = 2;
+const DEVICE_PROOF_PREFIX = "device:";
+const SHARE_CONFLICT_ATTEMPTS = 5;
+const SHARE_BESIDE_FILE_BYTES = DEVICE_SHARE_HEADER_MAXIMUM_BYTES + CHAT_IMAGE_DATA_URL_CHARACTERS;
 export type DeviceTextClassification = TextAdmissionClassification;
 const VOICE_KEYS = [
   "trigger",
@@ -332,6 +365,11 @@ export interface DeviceDownload {
   readonly fileName: string;
 }
 
+export interface DeviceFileDownload extends Pick<DeviceDownload, "mediaType" | "fileName"> {
+  readonly filePath: string;
+  readonly sizeBytes: number;
+}
+
 export type DeviceConnectionAuthorizationStart =
   | { readonly kind: "browser"; readonly authorizationUrl: string }
   | { readonly kind: "client_required"; readonly redirectUri: string };
@@ -343,7 +381,11 @@ export interface DeviceConnection {
   readonly account: string | null;
   readonly connectedAt: string | null;
   readonly added: boolean;
+  readonly mark: { readonly light: string; readonly dark: string | null } | null;
+  readonly access: readonly DeviceConnectionAccess[] | null;
 }
+
+export type DeviceConnectionAccess = "read" | "change" | "send";
 
 export type DeviceConnectionAddOutcome =
   | { readonly outcome: "added"; readonly connection: DeviceConnection }
@@ -378,10 +420,18 @@ export interface DeviceBrowserChromeStatus {
   readonly connectedAt: string | null;
 }
 
+export interface DeviceBrowserKeptSite {
+  readonly host: string;
+  readonly usedAt: string;
+}
+
 export interface DeviceBrowserPort {
   chrome(): DeviceBrowserChromeStatus;
   sites(): Promise<readonly DeviceBrowserSite[]>;
   signOut(host: string): Promise<readonly DeviceBrowserSite[]>;
+  keptSites(): Promise<readonly DeviceBrowserKeptSite[]>;
+  clearKeptSite(host: string): Promise<readonly DeviceBrowserKeptSite[]>;
+  clearAllKeptSites(): Promise<readonly DeviceBrowserKeptSite[]>;
   signIn(input: {
     readonly threadId: string;
     readonly values: Readonly<Record<string, string>>;
@@ -414,6 +464,39 @@ export interface DeviceConnectionsPort {
   remove(input: { readonly connection: string }): Promise<boolean | undefined>;
 }
 
+export interface DeviceChatApp {
+  readonly name: string;
+  readonly title: string;
+  readonly status: "not_connected" | ChatAppConnectionStatus;
+}
+
+export interface DeviceChatAppDetail extends DeviceChatApp {
+  readonly fields: readonly ChatAppField[];
+  readonly setupUrl: string;
+  readonly pairing?: { readonly message: string; readonly expiresAt: string };
+  readonly openUrl?: string;
+  readonly receiving?: boolean;
+  readonly messagesLeft?: number;
+}
+
+export type DeviceChatAppConnectOutcome =
+  | { readonly outcome: "started"; readonly app: DeviceChatAppDetail }
+  | { readonly outcome: "refused_credentials" | "unreachable" };
+
+export interface DeviceChatAppsPort {
+  list(): Promise<readonly DeviceChatApp[]>;
+  detail(app: string, signal: AbortSignal): Promise<DeviceChatAppDetail | undefined>;
+  connect(
+    app: string,
+    fields: Readonly<Record<string, string>>,
+    signal: AbortSignal,
+  ): Promise<DeviceChatAppConnectOutcome | undefined>;
+  disconnect(app: string, signal: AbortSignal): Promise<boolean | undefined>;
+}
+
+const CHAT_APP_FIELD_NAME = /^[A-Za-z][A-Za-z0-9]{0,31}$/u;
+const CHAT_APP_FIELD_CHARACTERS = 512;
+const CHAT_APP_FIELDS_MAXIMUM = 8;
 const CALLBACK_SCHEME_PATTERN = /^[a-z][a-z0-9+-]*(?:\.[a-z0-9+-]+)+$/u;
 const CALLBACK_SCHEME_MAXIMUM_LENGTH = 128;
 const CONNECTION_NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/u;
@@ -454,6 +537,7 @@ export interface DeviceApiRouteOptions {
   readonly home?: DeviceHomePort;
   readonly signIn?: DeviceSignInService;
   readonly connections?: (scope: PairedDeviceScope) => DeviceConnectionsPort | undefined;
+  readonly chatApps?: (scope: PairedDeviceScope) => DeviceChatAppsPort | undefined;
   readonly publicOrigin: URL;
   readonly devices: PairedDeviceService;
   readonly configuration: () => DeviceConfiguration;
@@ -467,7 +551,7 @@ export interface DeviceApiRouteOptions {
     readonly service: (scope: PairedDeviceScope) => DeviceActionService | undefined;
     readonly hub: DeviceActionHub;
   };
-  readonly holds?: ActionHoldHub;
+  readonly threadSignals?: ThreadSignalHub;
   readonly notifications?: {
     readonly hub: DeviceNotificationHub;
     readonly presence: DevicePresence;
@@ -485,9 +569,11 @@ export interface DeviceApiRouteOptions {
     }): Promise<unknown>;
     current(): string;
   };
+  readonly screens?: Pick<OwnerScreenBook, "report">;
   readonly voiceGates?: () => VoiceGates;
   readonly prefetch?: UtterancePrefetchPort;
   readonly speech?: SpeechSynthesisPort;
+  readonly voiceUsage?: (authentication: GatewayAuthenticationContext) => Promise<VoiceUsage>;
   readonly threadGateway: AgentThreadGatewayPort;
   readonly gateways: DeviceGateways;
   readonly audit: AuditLedgerPort;
@@ -531,7 +617,7 @@ export interface DeviceApiRouteOptions {
   readonly exportArchive?: (input: {
     readonly authentication: GatewayAuthenticationContext;
     readonly exportId: string;
-  }) => DeviceDownload | undefined;
+  }) => DeviceFileDownload | undefined;
   readonly readFile?: (input: {
     readonly authentication: GatewayAuthenticationContext;
     readonly fileId: string;
@@ -593,6 +679,7 @@ function presentVaultSnapshot(snapshot: Awaited<ReturnType<VaultService["snapsho
       expiresAt: request.expiresAt,
       createdAt: request.createdAt,
       purpose: request.purpose,
+      newLogin: request.newLogin,
     })),
   };
 }
@@ -600,6 +687,31 @@ function presentVaultSnapshot(snapshot: Awaited<ReturnType<VaultService["snapsho
 function rawQuery(request: FastifyRequest): string {
   const index = request.url.indexOf("?");
   return index < 0 ? "" : request.url.slice(index + 1);
+}
+
+const WHOLE_NUMBER = /^(?:0|[1-9]\d{0,15})$/u;
+
+function dataExportRange(query: URLSearchParams): {
+  readonly exportId: string;
+  readonly offset: number;
+  readonly length: number | null;
+} | null {
+  const keys = [...query.keys()];
+  if (
+    new Set(keys).size !== keys.length ||
+    keys.some((key) => key !== "exportId" && key !== "offset" && key !== "length")
+  )
+    return null;
+  const exportId = query.get("exportId") ?? "";
+  const offset = query.get("offset") ?? "0";
+  const length = query.get("length");
+  if (
+    !DATA_EXPORT_ID_PATTERN.test(exportId) ||
+    !WHOLE_NUMBER.test(offset) ||
+    (length !== null && !WHOLE_NUMBER.test(length))
+  )
+    return null;
+  return { exportId, offset: Number(offset), length: length === null ? null : Number(length) };
 }
 
 function downloadDisposition(fileName: string): string {
@@ -650,6 +762,15 @@ export interface DeviceChatModel {
   readonly automatic?: boolean;
   readonly price?: { readonly input: number; readonly output: number };
   readonly priceTier?: "low" | "mid" | "high";
+  readonly unavailable?: DeviceChatModelUnavailable;
+}
+
+export interface DeviceChatModelUnavailable {
+  readonly provider: string;
+  readonly httpStatus: number;
+  readonly detail: string;
+  readonly foundAt: string;
+  readonly checkedAt: string;
 }
 
 export interface DeviceChatModels {
@@ -657,13 +778,42 @@ export interface DeviceChatModels {
   readonly options: readonly DeviceChatModel[];
 }
 
+export interface DeviceModelJobExam {
+  readonly questions: number;
+  readonly finishedAt: string;
+  readonly reason: string;
+  readonly standings: readonly {
+    readonly name: string;
+    readonly passed: number;
+    readonly medianMs: number;
+  }[];
+}
+
+export interface DeviceModelJobs {
+  readonly automatic: {
+    readonly name: string | null;
+    readonly thinkingLevel: string | null;
+    readonly hardMessagesThinkMore: boolean;
+    readonly since: string | null;
+    readonly examined: boolean;
+  };
+  readonly jobs: readonly {
+    readonly job: string;
+    readonly name: string | null;
+    readonly exam: DeviceModelJobExam | null;
+  }[];
+}
+
 export interface DeviceModelChoice {
   readonly modelRef: string;
-  readonly thinkingLevel: string;
+  readonly thinkingLevel: string | null;
 }
 
 export interface DeviceChatModelPort {
-  readonly list: () => DeviceChatModels;
+  readonly current: () => Promise<DeviceChatModels>;
+  readonly refresh: () => Promise<DeviceChatModels>;
+  readonly recheck: (modelRef: string) => Promise<DeviceChatModels>;
+  readonly jobs?: () => Promise<DeviceModelJobs>;
   readonly ownerChoice: (scope: PairedDeviceScope) => Promise<DeviceModelChoice | null>;
 }
 
@@ -712,6 +862,11 @@ export interface DeviceChatFiles {
   ): Promise<{ readonly uploadId: string; readonly received: number }>;
   chunk(input: DeviceChatFileChunk): Promise<{ readonly received: number }>;
   complete(input: DeviceChatFileComplete): Promise<DeviceChatFile>;
+  kept(input: {
+    readonly scope: PairedDeviceScope;
+    readonly deviceId: string;
+    readonly requestId: string;
+  }): Promise<DeviceChatFile | null>;
 }
 
 const CHAT_FILE_UPLOAD_ID = /^[a-f0-9]{40}$/u;
@@ -792,7 +947,7 @@ export async function presentDevicePerception(
       enabled: status.senses.includes(sense),
     })),
     retentionDays: service.retentionDays(settings),
-    health: service.healthCollection(),
+    healthFallbackDays: service.healthFallbackDays(),
     deletionRevision: (await service.deletionFeed(scope, Number.MAX_SAFE_INTEGER)).revision,
     usageLimits: usage.limits.map(({ key, unit, limit, onReach, state }) => ({
       key,
@@ -951,8 +1106,9 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
   app.register(
     async (device) => {
       device.addHook("onRoute", (route) => {
-        route.bodyLimit =
-          DEVICE_HARD_LIMITS["device.request.body_bytes"].maximum * ESCAPED_SLASH_CHARACTERS;
+        route.bodyLimit = route.url.endsWith(`/${DEVICE_SHARE_PATH}`)
+          ? DEVICE_HARD_LIMITS["device.upload.file_bytes"].maximum + SHARE_BESIDE_FILE_BYTES
+          : DEVICE_HARD_LIMITS["device.request.body_bytes"].maximum * ESCAPED_SLASH_CHARACTERS;
       });
       const uploads = new WeakMap<
         FastifyRequest,
@@ -961,6 +1117,10 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
       const requestBodyLimit = (request: FastifyRequest) => {
         const limit = options.configuration().limits["device.request.body_bytes"];
         const path = requestPath(request).slice(DEVICE_API_PREFIX.length + 1);
+        if (path === DEVICE_SHARE_PATH)
+          return (
+            options.configuration().limits["device.upload.file_bytes"] + SHARE_BESIDE_FILE_BYTES
+          );
         return BASE64_CARRYING_PATHS.has(path) ? limit * ESCAPED_SLASH_CHARACTERS : limit;
       };
       const bodyLimit = (request: FastifyRequest) =>
@@ -1021,6 +1181,11 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             authorized,
             device: await options.devices.authenticateStored(authorized.grant.deviceId),
           });
+        }
+        if (path === DEVICE_SHARE_PATH) {
+          const claimed = claimedDeviceId(header(request, "signature-input"));
+          if (claimed !== undefined) await options.devices.authenticateStored(claimed);
+          else await authenticate(request);
         }
         const declared = Number(header(request, "content-length") ?? "0");
         if (Number.isFinite(declared) && declared > bodyLimit(request)) throw tooLarge(request);
@@ -1188,7 +1353,8 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
                 ),
               }
             : {}),
-          ...(options.chatModels ? { chatModels: options.chatModels.list() } : {}),
+          ...(options.chatModels ? { chatModels: await options.chatModels.current() } : {}),
+          ...(options.voiceUsage ? { voiceCalls: true } : {}),
           ...(options.perception
             ? {
                 perception: await presentDevicePerception(
@@ -1198,6 +1364,32 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
               }
             : {}),
         });
+      });
+
+      device.get("/models", async (request, reply) => {
+        await authenticate(request);
+        if (!options.chatModels) return options.rejectNotAllowed();
+        return options.sendJson(reply, 200, await options.chatModels.refresh());
+      });
+
+      device.get("/models/jobs", async (request, reply) => {
+        await authenticate(request);
+        if (!options.chatModels?.jobs) return options.rejectNotAllowed();
+        return options.sendJson(reply, 200, await options.chatModels.jobs());
+      });
+
+      device.post("/models/recheck", async (request, reply) => {
+        await authenticate(request);
+        if (!options.chatModels) return options.rejectNotAllowed();
+        const body = json(request);
+        only(body, ["modelRef"]);
+        if (typeof body["modelRef"] !== "string" || body["modelRef"].length > 200)
+          options.rejectBody(400);
+        return options.sendJson(
+          reply,
+          200,
+          await options.chatModels.recheck(body["modelRef"] as string),
+        );
       });
 
       const perception = (): PerceptionService => options.perception ?? options.rejectNotAllowed();
@@ -1319,6 +1511,35 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         );
       });
 
+      const healthFallbackView = (status: HealthFallbackStatus) => ({
+        switchedOn: status.switchedOn,
+        asOf: status.asOfMs === null ? null : new Date(status.asOfMs).toISOString(),
+      });
+
+      device.post("/health/fallback", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        return options.sendJson(
+          reply,
+          200,
+          healthFallbackView(
+            await perception().saveHealthFallback({
+              scope: scope(authenticated.authentication),
+              body: json(request),
+            }),
+          ),
+        );
+      });
+
+      device.post("/health/fallback/delete", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        only(json(request), []);
+        return options.sendJson(
+          reply,
+          200,
+          await perception().deleteHealthFallback(scope(authenticated.authentication)),
+        );
+      });
+
       device.get("/usage", async (request, reply) => {
         const authenticated = await authenticate(request);
         return options.sendJson(
@@ -1359,32 +1580,38 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         });
       });
 
-      const sendDownload = (reply: FastifyReply, download: DeviceDownload): FastifyReply =>
+      const downloadHeaders = (
+        reply: FastifyReply,
+        download: Pick<DeviceDownload, "fileName" | "mediaType">,
+      ): FastifyReply =>
         reply
           .code(200)
           .header("cache-control", "no-store")
           .header("referrer-policy", "no-referrer")
           .header("x-content-type-options", "nosniff")
           .header("content-disposition", downloadDisposition(download.fileName))
-          .type(download.mediaType)
-          .send(Buffer.from(download.bytes));
+          .type(download.mediaType);
+
+      const sendDownload = (reply: FastifyReply, download: DeviceDownload): FastifyReply =>
+        downloadHeaders(reply, download).send(Buffer.from(download.bytes));
 
       device.get("/data-export/archive", async (request, reply) => {
         const authenticated = await authenticate(request);
         const exportArchive = options.exportArchive ?? options.rejectNotAllowed();
-        const query = new URLSearchParams(rawQuery(request));
-        const exportId = query.get("exportId");
-        if (
-          [...query.keys()].some((key) => key !== "exportId") ||
-          query.getAll("exportId").length !== 1 ||
-          exportId === null ||
-          !DATA_EXPORT_ID_PATTERN.test(exportId)
-        )
-          return options.rejectBody(400);
-        const download = exportArchive({ authentication: authenticated.authentication, exportId });
+        const wanted = dataExportRange(new URLSearchParams(rawQuery(request)));
+        if (!wanted) return options.rejectBody(400);
+        const download = exportArchive({
+          authentication: authenticated.authentication,
+          exportId: wanted.exportId,
+        });
         if (!download)
           throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "Data export was not found");
-        return sendDownload(reply, download);
+        const { offset } = wanted;
+        const length = Math.min(wanted.length ?? download.sizeBytes, download.sizeBytes - offset);
+        if (length < 1) return options.rejectBody(400);
+        return downloadHeaders(reply, download)
+          .header("content-length", String(length))
+          .send(createReadStream(download.filePath, { start: offset, end: offset + length - 1 }));
       });
 
       device.get("/files/content/:fileId", async (request, reply) => {
@@ -1407,6 +1634,12 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           reply,
           await readSentFile({ authentication: authenticated.authentication, ref }),
         );
+      });
+
+      device.get("/voice/usage", async (request, reply) => {
+        const { authentication } = await authenticate(request);
+        if (!options.voiceUsage) return options.sendJson(reply, 503, { code: "VOICE_UNAVAILABLE" });
+        return options.sendJson(reply, 200, await options.voiceUsage(authentication));
       });
 
       device.post("/speech", async (request, reply) => {
@@ -1558,14 +1791,18 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         const body = json(request);
         const timeZone = body["timeZone"];
         const usedAt = body["usedAt"];
+        const screen = body["screen"];
         if (
-          Object.keys(body).some((key) => key !== "timeZone" && key !== "usedAt") ||
+          Object.keys(body).some((key) => !["screen", "timeZone", "usedAt"].includes(key)) ||
           !supportedTimeZone(timeZone) ||
+          (screen !== undefined && !supportedScreen(screen)) ||
           typeof usedAt !== "string" ||
           !ISO_MILLISECONDS.test(usedAt) ||
           !Number.isFinite(Date.parse(usedAt))
         )
           options.rejectBody(400);
+        if (screen !== undefined)
+          options.screens?.report({ screen: screen as OwnerScreen, usedAt: usedAt as string });
         await options.timeZones.report({
           deviceId: authenticated.device.id,
           timeZone: timeZone as string,
@@ -1761,6 +1998,28 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         });
       });
 
+      device.get("/browser/kept-sites", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        if (rawQuery(request) !== "") options.rejectBody(400);
+        return options.sendJson(reply, 200, { sites: await browser(authenticated).keptSites() });
+      });
+
+      device.post("/browser/kept-sites/clear", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["host", "everything"]);
+        const { host, everything } = body;
+        if (everything === true && host === undefined)
+          return options.sendJson(reply, 200, {
+            sites: await browser(authenticated).clearAllKeptSites(),
+          });
+        if (everything !== undefined || typeof host !== "string" || !DEVICE_BROWSER_HOST.test(host))
+          options.rejectBody(400);
+        return options.sendJson(reply, 200, {
+          sites: await browser(authenticated).clearKeptSite(host as string),
+        });
+      });
+
       device.post("/browser/sign-in", async (request, reply) => {
         const authenticated = await authenticate(request);
         const body = json(request);
@@ -1884,35 +2143,76 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         return options.sendJson(reply, 200, { removed: outcome });
       });
 
-      device.get("/actions/policy", async (request, reply) => {
+      const chatApps = (authenticated: AuthenticatedDeviceRequest): DeviceChatAppsPort =>
+        options.chatApps?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
+      const chatAppName = (value: unknown): string => {
+        if (typeof value !== "string" || !CHAT_APP_NAME.test(value)) options.rejectBody(400);
+        return value as string;
+      };
+      const requestSignal = (reply: FastifyReply): AbortSignal => {
+        const controller = new AbortController();
+        reply.raw.once("close", () => controller.abort());
+        return controller.signal;
+      };
+
+      device.post("/chat-apps/list", async (request, reply) => {
         const authenticated = await authenticate(request);
-        return options.sendJson(
-          reply,
-          200,
-          await actions(authenticated).policy(authenticated.device),
-        );
+        only(json(request), []);
+        return options.sendJson(reply, 200, { apps: await chatApps(authenticated).list() });
       });
 
-      device.post("/actions/policy", async (request, reply) => {
+      device.post("/chat-apps/read", async (request, reply) => {
         const authenticated = await authenticate(request);
         const body = json(request);
-        only(body, ["expectedRevision", "blockedActions"]);
-        const service = actions(authenticated);
-        const outcome = await service.changePolicy({
-          device: authenticated.device,
-          ownerPresent: authenticated.confirmed,
-          expectedRevision: body["expectedRevision"],
-          blockedActions: body["blockedActions"],
-        });
-        if (outcome === "invalid") options.rejectBody(400);
-        if (outcome === "owner_presence_required")
+        only(body, ["app"]);
+        const detail = await chatApps(authenticated).detail(
+          chatAppName(body["app"]),
+          requestSignal(reply),
+        );
+        if (detail === undefined) return options.rejectNotAllowed();
+        return options.sendJson(reply, 200, { app: detail });
+      });
+
+      device.post("/chat-apps/connect", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["app", "fields"]);
+        const app = chatAppName(body["app"]);
+        const given = body["fields"];
+        if (given === null || typeof given !== "object" || Array.isArray(given))
+          options.rejectBody(400);
+        const fields = Object.entries(given as Record<string, unknown>);
+        if (
+          fields.length > CHAT_APP_FIELDS_MAXIMUM ||
+          fields.some(
+            ([name, value]) =>
+              !CHAT_APP_FIELD_NAME.test(name) ||
+              typeof value !== "string" ||
+              value.length > CHAT_APP_FIELD_CHARACTERS,
+          )
+        )
+          options.rejectBody(400);
+        if (!authenticated.confirmed)
           return options.sendJson(reply, 403, { code: "DEVICE_OWNER_PRESENCE_REQUIRED" });
-        if (outcome === "revision_conflict")
-          return options.sendJson(reply, 409, {
-            code: "DEVICE_POLICY_REVISION_CONFLICT",
-            ...(await service.policy(authenticated.device)),
-          });
-        return options.sendJson(reply, 200, await service.policy(authenticated.device));
+        const outcome = await chatApps(authenticated).connect(
+          app,
+          Object.fromEntries(fields) as Record<string, string>,
+          requestSignal(reply),
+        );
+        if (outcome === undefined) return options.rejectNotAllowed();
+        return options.sendJson(reply, 200, outcome);
+      });
+
+      device.post("/chat-apps/disconnect", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["app"]);
+        const disconnected = await chatApps(authenticated).disconnect(
+          chatAppName(body["app"]),
+          requestSignal(reply),
+        );
+        if (disconnected === undefined) return options.rejectNotAllowed();
+        return options.sendJson(reply, 200, { disconnected });
       });
 
       const envelope = (
@@ -2014,7 +2314,10 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         const { program } = options;
         if (!program) return options.rejectNotAllowed();
         if (Object.keys(json(request)).length > 0) options.rejectBody(400);
-        return options.sendJson(reply, 200, await program.open({ authentication, threadId }));
+        const version = readProgramVersion(rawQuery(request));
+        if (version === undefined) return options.rejectBody(400);
+        const view = await program.open({ authentication, threadId, version });
+        return options.sendJson(reply, 200, view);
       });
 
       device.get("/threads/*", async (request, reply) => {
@@ -2028,6 +2331,10 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           return options.sendJson(reply.header("upgrade", "websocket"), 426, {
             error: "DEVICE_BROWSER_LIVE_NEEDS_WEBSOCKET",
           });
+        if (segments.length === 2 && segments[1] === "voice")
+          return options.sendJson(reply.header("upgrade", "websocket"), 426, {
+            error: "DEVICE_VOICE_CALL_NEEDS_WEBSOCKET",
+          });
         if (segments.length === 3 && segments[1] === "program")
           return options.sendJson(reply.header("upgrade", "websocket"), 426, {
             error: "DEVICE_PROGRAM_NEEDS_WEBSOCKET",
@@ -2035,7 +2342,10 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         if (segments.length === 2 && segments[1] === "program") {
           const { program } = options;
           if (!program) return options.rejectNotAllowed();
-          return options.sendJson(reply, 200, await program.look({ authentication, threadId }));
+          const version = readProgramVersion(rawQuery(request));
+          if (version === undefined) return options.rejectBody(400);
+          const view = await program.look({ authentication, threadId, version });
+          return options.sendJson(reply, 200, view);
         }
         if (segments.length === 2 && segments[1] === "execution-stream") {
           if (!options.streamExecution) return options.rejectNotAllowed();
@@ -2173,6 +2483,64 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         return options.sendJson(reply, 200, { items, deferred });
       });
 
+      const submitOwnerMessage = async (input: {
+        readonly authenticated: AuthenticatedDeviceRequest;
+        readonly messageId: string;
+        readonly threadId: string;
+        readonly expectedRevision: number;
+        readonly text: string;
+        readonly proofPrefix: string;
+      }) => {
+        const { authenticated } = input;
+        const { authentication } = authenticated;
+        const suffix = stableSuffix(authenticated.device.id, input.messageId);
+        const contentRef = await options.protectText({
+          authentication,
+          idempotencyKey: `device-content:${suffix}`,
+          content: input.text,
+        });
+        const resultRef = await options.protectText({
+          authentication,
+          idempotencyKey: `device-result:${suffix}`,
+          content: "thread-action:submit",
+        });
+        const idempotencyKey = `device-message:${suffix}`;
+        const choice = options.chatModels
+          ? await options.chatModels.ownerChoice(scope(authentication))
+          : null;
+        const command = threadGatewayMessageSchema.parse({
+          schemaVersion: THREAD_GATEWAY_SCHEMA_VERSION,
+          kind: "command",
+          type: choice ? "thread.message.submit_configured" : "thread.message.submit",
+          messageId: `command:${suffix}`,
+          correlationId: `correlation:${suffix}`,
+          causationId: null,
+          scope: { ownerId: authentication.ownerId, agentId: options.authority.agentId },
+          authority: {
+            deploymentId: options.authority.deploymentId,
+            authorityEpoch: options.authority.authorityEpoch,
+            fencingToken: options.authority.fencingToken,
+          },
+          actor: { actorType: "owner", actorId: authentication.ownerId },
+          idempotencyKey,
+          payload: {
+            ...(choice ? { modelRef: choice.modelRef, thinkingLevel: choice.thinkingLevel } : {}),
+            threadId: input.threadId,
+            expectedRevision: input.expectedRevision,
+            messageId: `message:${suffix}`,
+            turnId: `turn:${suffix}`,
+            runId: `run:${suffix}`,
+            sessionId: authentication.sessionId,
+            contentRef,
+            sourceProofRef: `${input.proofPrefix}${authenticated.device.id}`,
+            dataClassification: "private",
+            occurredAt: now().toISOString(),
+            resultRef,
+          },
+        }) as ThreadGatewayRequestMessage;
+        return options.threadGateway.request(authentication, command);
+      };
+
       device.post("/messages", async (request, reply) => {
         const authenticated = await authenticate(request);
         const { authentication } = authenticated;
@@ -2224,52 +2592,18 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             utteranceId: body["utteranceId"],
             finalText: body["text"] as string,
           });
-        const suffix = stableSuffix(authenticated.device.id, body["messageId"] as string);
-        const contentRef = await options.protectText({
-          authentication,
-          idempotencyKey: `device-content:${suffix}`,
-          content: body["text"] as string,
+        const accepted = await submitOwnerMessage({
+          authenticated,
+          messageId: body["messageId"] as string,
+          threadId: body["threadId"] as string,
+          expectedRevision: body["expectedRevision"] as number,
+          text: body["text"] as string,
+          proofPrefix: heardByPhone
+            ? PHONE_VOICE_PROOF_PREFIX
+            : body["spoken"] === true
+              ? TALK_PROOF_PREFIX
+              : DEVICE_PROOF_PREFIX,
         });
-        const resultRef = await options.protectText({
-          authentication,
-          idempotencyKey: `device-result:${suffix}`,
-          content: "thread-action:submit",
-        });
-        const idempotencyKey = `device-message:${suffix}`;
-        const choice = options.chatModels
-          ? await options.chatModels.ownerChoice(scope(authentication))
-          : null;
-        const command = threadGatewayMessageSchema.parse({
-          schemaVersion: THREAD_GATEWAY_SCHEMA_VERSION,
-          kind: "command",
-          type: choice ? "thread.message.submit_configured" : "thread.message.submit",
-          messageId: `command:${suffix}`,
-          correlationId: `correlation:${suffix}`,
-          causationId: null,
-          scope: { ownerId: authentication.ownerId, agentId: options.authority.agentId },
-          authority: {
-            deploymentId: options.authority.deploymentId,
-            authorityEpoch: options.authority.authorityEpoch,
-            fencingToken: options.authority.fencingToken,
-          },
-          actor: { actorType: "owner", actorId: authentication.ownerId },
-          idempotencyKey,
-          payload: {
-            ...(choice ? { modelRef: choice.modelRef, thinkingLevel: choice.thinkingLevel } : {}),
-            threadId: body["threadId"],
-            expectedRevision: body["expectedRevision"],
-            messageId: `message:${suffix}`,
-            turnId: `turn:${suffix}`,
-            runId: `run:${suffix}`,
-            sessionId: authentication.sessionId,
-            contentRef,
-            sourceProofRef: `${heardByPhone ? PHONE_VOICE_PROOF_PREFIX : body["spoken"] === true ? TALK_PROOF_PREFIX : "device:"}${authenticated.device.id}`,
-            dataClassification: "private",
-            occurredAt: now().toISOString(),
-            resultRef,
-          },
-        }) as ThreadGatewayRequestMessage;
-        const accepted = await options.threadGateway.request(authentication, command);
         if (typeof body["utteranceId"] === "string" && options.perception)
           await options.perception.recordCommandUtterance(
             scope(authentication),
@@ -2349,6 +2683,97 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
       });
 
       const chatFiles = (): DeviceChatFiles => options.chatFiles ?? options.rejectNotAllowed();
+
+      const mainThread = async (authenticated: AuthenticatedDeviceRequest) => {
+        const { authentication } = authenticated;
+        const suffix = randomBytes(20).toString("hex");
+        const snapshot = await options.threadGateway.request(
+          authentication,
+          threadGatewayMessageSchema.parse({
+            schemaVersion: THREAD_GATEWAY_SCHEMA_VERSION,
+            kind: "query",
+            type: "thread.main",
+            messageId: `query:${suffix}`,
+            correlationId: `correlation:${suffix}`,
+            causationId: null,
+            scope: { ownerId: authentication.ownerId, agentId: options.authority.agentId },
+            authority: {
+              deploymentId: options.authority.deploymentId,
+              authorityEpoch: options.authority.authorityEpoch,
+              fencingToken: options.authority.fencingToken,
+            },
+            actor: { actorType: "owner", actorId: authentication.ownerId },
+            payload: {},
+          }) as ThreadGatewayRequestMessage,
+        );
+        if (snapshot.type !== "thread.main_snapshot")
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+            "THREAD_MAIN_UNAVAILABLE",
+          );
+        return snapshot.payload.thread;
+      };
+
+      const shares = new Map<string, Promise<unknown>>();
+      const oneAtATime = async <T>(key: string, work: () => Promise<T>): Promise<T> => {
+        const previous = shares.get(key) ?? Promise.resolve();
+        const next = previous.catch(() => undefined).then(work);
+        shares.set(key, next);
+        try {
+          return await next;
+        } finally {
+          if (shares.get(key) === next) shares.delete(key);
+        }
+      };
+
+      device.post(`/${DEVICE_SHARE_PATH}`, async (request, reply) => {
+        const files = chatFiles();
+        const authenticated = await options.devices.authenticate({
+          request: signed(request),
+          expectedAuthority: options.publicOrigin.host,
+          repeatable: { maximumAgeSeconds: DEVICE_SHARE_SIGNATURE_AGE_SECONDS },
+        });
+        const { device: paired, authentication } = authenticated;
+        if (header(request, "content-type") !== DEVICE_SHARE_CONTENT_TYPE)
+          return options.rejectBody(415);
+        const part = parseDeviceSharePart(request.body as Buffer);
+        if (!part) return options.rejectBody(400);
+        const chat = options.chatAttachments?.();
+        if (!chat) return options.rejectNotAllowed();
+        const limits = presentDeviceAttachments(options.configuration(), chat, true);
+        if (part.count > limits.perMessage || part.text.length > limits.messageCharacters)
+          return options.rejectBody(413);
+        if (part.item && part.item.file.length > (limits.fileBytes ?? 0))
+          return options.rejectBody(413);
+        const picture = part.item?.picture;
+        if (picture && !chat.images) return options.rejectBody(415);
+        if (picture && chatImageCharacters(picture.length) > limits.imageCharacters)
+          return options.rejectBody(413);
+        return oneAtATime(`${paired.id}\n${part.shareId}`, async () => {
+          let { threadId, revision } = await mainThread(authenticated);
+          const text = await keepDeviceSharePart(
+            files,
+            { scope: scope(authentication), deviceId: paired.id, authentication, threadId },
+            part,
+          );
+          if (text === null) return options.sendJson(reply, 202, { state: "waiting" });
+          if (text.length > limits.messageCharacters) return options.rejectBody(413);
+          for (let attempt = 0; attempt < SHARE_CONFLICT_ATTEMPTS; attempt += 1) {
+            const accepted = await submitOwnerMessage({
+              authenticated,
+              messageId: deviceShareMessageId(part.shareId),
+              threadId,
+              expectedRevision: revision,
+              text,
+              proofPrefix: DEVICE_PROOF_PREFIX,
+            });
+            if (accepted.type !== "thread.conflict")
+              return options.sendJson(reply, 200, { state: "sent", threadId });
+            ({ threadId, revision } = await mainThread(authenticated));
+          }
+          throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "SHARE_THREAD_BUSY");
+        });
+      });
 
       device.post("/files/begin", async (request, reply) => {
         const files = chatFiles();
@@ -2725,10 +3150,12 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         }) as ThreadGatewaySubscription;
         const mac = authenticated.device.kind === "mac";
         const signalled = (source: AsyncGenerator<string>) => {
-          const withHolds = options.holds ? withActionHolds(source, options.holds) : source;
+          const withSignals = options.threadSignals
+            ? withThreadSignals(source, options.threadSignals)
+            : source;
           const withActions = options.actions
-            ? withDeviceActionSignals(withHolds, options.actions.hub, authenticated.device.id)
-            : withHolds;
+            ? withDeviceActionSignals(withSignals, options.actions.hub, authenticated.device.id)
+            : withSignals;
           return mac && options.notifications
             ? withDeviceNotifications(
                 withActions,

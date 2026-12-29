@@ -135,10 +135,10 @@
       "reason": "这个脚本自己"
     }
   ],
-  "scripts/operations/cloud-system-tool-bindings.mjs": [
+  "scripts/operations/project-github-probe.mjs": [
     {
-      "call": "readFile()",
-      "reason": "系统工具的可执行文件（bwrap、git 这类），几 MB"
+      "call": "readFileSync(file)",
+      "reason": "GitHub App 的私钥，2 KB 左右"
     }
   ]
 }

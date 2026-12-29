@@ -47,6 +47,21 @@ describe("type stripping does not depend on Node's WebAssembly type stripper", (
     expect(message).toBe("loaded 1");
   });
 
+  it("finds the .ts source behind a .js import, which only the build writes out", async () => {
+    writeFileSync(join(directory, "written.ts"), "export const written: number = 7;\n");
+    writeFileSync(join(directory, "importer.ts"), 'export { written } from "./written.js";\n');
+    writeFileSync(join(directory, "broken.ts"), 'export { absent } from "./absent.js";\n');
+    const load = (name) =>
+      `import(${JSON.stringify(pathToFileURL(join(directory, name)).href)}).then((m) => console.log("loaded", m.written), (e) => console.log(e.code))`;
+    const run = (name, ...options) =>
+      spawnSync(process.execPath, ["--no-warnings", ...options, "-e", load(name)], {
+        encoding: "utf8",
+      }).stdout;
+    expect(run("importer.ts")).toContain("ERR_MODULE_NOT_FOUND");
+    expect(run("importer.ts", "--import", HOOK)).toContain("loaded 7");
+    expect(run("broken.ts", "--import", HOOK)).toContain("ERR_MODULE_NOT_FOUND");
+  });
+
   it("is what makes an enum load: without the hook Node's stripper refuses it", () => {
     const run = spawnSync(
       process.execPath,

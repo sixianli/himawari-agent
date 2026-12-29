@@ -5,6 +5,60 @@ import FoundationNetworking
 import Testing
 @testable import HimawariCore
 
+struct HalvingFitter: ImageFitting {
+    func fit(_ data: Data, maxBytes: Int) -> (data: Data, mimeType: String)? { (Data(data.prefix(maxBytes)), "image/jpeg") }
+}
+
+final class HandoverUploadLog: HandoverTransport, @unchecked Sendable {
+    struct Upload {
+        let request: URLRequest
+        let body: Data
+        let label: String
+        let notBefore: Date?
+    }
+
+    private let lock = NSLock()
+    private var kept: [Upload] = []
+    var uploads: [Upload] { lock.withLock { kept } }
+
+    func upload(_ request: URLRequest, from file: URL, label: String, notBefore: Date?) {
+        let body = (try? Data(contentsOf: file)) ?? Data()
+        lock.withLock { kept.append(Upload(request: request, body: body, label: label, notBefore: notBefore)) }
+    }
+}
+
+actor HandoverNotices {
+    private(set) var told: [HandoverOutcome] = []
+    func tell(_ outcome: HandoverOutcome) { told.append(outcome) }
+}
+
+struct HandoverPhone {
+    let store = MemoryLocalStore()
+    let uploads = HandoverUploadLog()
+    let notices = HandoverNotices()
+    let folder: TemporaryFolder
+    let exchange: RecordingExchange
+    let outbox: HandoverOutbox
+    let post: HandoverPost
+    let desk: HandoverDesk
+
+    init(_ responses: [HTTPExchangeResponse] = [], inBackground: Bool = true, at moment: Date) throws {
+        folder = try TemporaryFolder()
+        exchange = RecordingExchange(responses)
+        let http = DeviceHTTPClient(exchange: exchange, now: { moment })
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
+        outbox = try HandoverOutbox(directory: folder.url)
+        let notices = notices
+        post = HandoverPost(outbox: outbox, http: http, transport: inBackground ? uploads : nil, now: { moment }, refused: { _, outcome in await notices.tell(outcome) })
+        desk = HandoverDesk(store: store, api: DeviceAPI(http: http), post: post, images: HalvingFitter(), now: { moment })
+    }
+
+    func knowing(_ limits: AttachmentLimits) -> HandoverPhone {
+        HandoverLimits(store: store).remember(limits)
+        return self
+    }
+}
+
 @Suite struct HandoverTests {
     private let moment = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -34,301 +88,208 @@ import Testing
 
     @Test func aPageBecomesOneFileWithNothingCut() throws {
         let body = String(repeating: "店", count: 40)
-        let attachment = try HandoverPlanner.attachment(.page(url: "https://tabelog.com/a", title: "十选", text: body), limits: limits)
-        guard case let .file(data, name) = attachment else { Issue.record("not a file"); return }
-        #expect(name == "十选.txt")
-        #expect(String(decoding: data, as: UTF8.self) == "十选\nhttps://tabelog.com/a\n\n" + body)
+        let attachment = try #require(try HandoverPlanner.attachment(.page(url: "https://tabelog.com/a", title: "十选", text: body), limits: limits))
+        #expect(attachment.fileName == "十选.txt")
+        #expect(attachment.picture == nil)
+        #expect(String(decoding: attachment.file, as: UTF8.self) == "十选\nhttps://tabelog.com/a\n\n" + body)
+    }
+
+    @Test func aLinkIsNotAFile() throws {
+        #expect(try HandoverPlanner.attachment(.link(url: "https://x.com/a/status/1", title: "帖子"), limits: limits) == nil)
     }
 
     @Test func aSharedTextBiggerThanTheServerFileLimitIsRefusedNotCut() {
-        #expect(throws: HandoverPlanError.self) { try HandoverPlanner.attachment(.text(String(repeating: "店", count: 100)), limits: limits) }
+        #expect(throws: HandoverPlanError.tooLarge) { try HandoverPlanner.attachment(.text(String(repeating: "店", count: 100)), limits: limits) }
     }
 
-    @Test func anImageTooBigForADataURLIsRefused() {
-        #expect(throws: HandoverPlanError.self) { try HandoverPlanner.attachment(.image(data: Data(repeating: 1, count: 100), mimeType: "image/png", name: nil), limits: limits) }
+    @Test func aTitleLongerThanAFileNameKeepsItsEnding() throws {
+        let long = String(repeating: "店", count: 200)
+        let page = try #require(try HandoverPlanner.attachment(.page(url: "https://a.example", title: long, text: nil), limits: AttachmentLimits(imageCharacters: 80, perMessage: 1, messageCharacters: 10, fileBytes: 2000, chunkBytes: 64)))
+        #expect(page.fileName.utf8.count <= HandoverPlanner.nameBytes && page.fileName.hasSuffix(".txt"))
+        #expect(HandoverPlanner.clipped("shot.png") == "shot.png")
+        #expect(HandoverPlanner.clipped(long + ".png").hasSuffix("店.png"))
     }
 
-    private func configJSON(perMessage: Int = 10, messageCharacters: Int = 65536) -> String {
-        """
+    @Test func aPictureTheModelCanSeeAsItIsTravelsOnlyOnce() throws {
+        let small = Data([1, 2, 3])
+        let attachment = try #require(try HandoverPlanner.attachment(.image(data: small, mimeType: "image/png", name: "shot.png"), limits: limits, images: HalvingFitter()))
+        #expect(attachment.picture == small && attachment.file == small)
+        let request = try read(try #require(try HandoverShare(id: id, text: "", attachments: [attachment]).requests().first))
+        #expect(request.header["picture"] as? String == "file")
+        #expect(request.bytes == small)
+    }
+
+    @Test func aLargePictureCarriesASmallCopyForTheModelAndTheWholeOriginal() throws {
+        let large = Data((0..<150).map { UInt8($0) })
+        let budget = ChatAttachmentPlanner.imageBudget(limits)
+        let image = HandoverContent.image(data: large, mimeType: "image/png", name: "截图.png")
+        let attachment = try #require(try HandoverPlanner.attachment(image, limits: limits, images: HalvingFitter()))
+        let request = try read(try #require(try HandoverShare(id: id, text: "看", attachments: [attachment]).requests().first))
+        #expect(request.header["picture"] as? Int == budget)
+        #expect(request.bytes == large.prefix(budget) + large)
+        #expect(throws: HandoverPlanError.tooLarge) { try HandoverPlanner.attachment(image, limits: limits) }
+    }
+
+    private let id = "AAAAAAAAAAAAAAAAAAAAAAAA"
+
+    private func read(_ body: Data) throws -> (header: [String: Any], bytes: Data) {
+        let length = body.prefix(4).reduce(0) { $0 * 256 + Int($1) }
+        let header = try #require(try JSONSerialization.jsonObject(with: body.dropFirst(4).prefix(length)) as? [String: Any])
+        return (header, Data(body.dropFirst(4 + length)))
+    }
+
+    private func config(perMessage: Int = 10, messageCharacters: Int = 65536) -> HTTPExchangeResponse {
+        HTTPExchangeResponse(status: 200, body: Data("""
         {"heartbeatSeconds":25,"connectionMaxSeconds":3600,"signatureToleranceSeconds":300,"limits":[],"streamConnections":2,
          "attachments":{"imageCharacters":1000,"perMessage":\(perMessage),"messageCharacters":\(messageCharacters),"fileBytes":1000,"chunkBytes":16}}
-        """
+        """.utf8))
     }
 
-    private let mainJSON = #"{"type":"thread.main_snapshot","payload":{"thread":{"threadId":"thread-main","revision":7}}}"#
+    private let roomy = AttachmentLimits(imageCharacters: 1000, perMessage: 3, messageCharacters: 65536, fileBytes: 1000, chunkBytes: 64)
+    private func shot(_ name: String, _ bytes: [UInt8] = [1, 2]) -> HandoverContent { .image(data: Data(bytes), mimeType: "image/png", name: name) }
+    private func code(_ code: String) -> Data { Data(#"{"error":{"code":"\#(code)"}}"#.utf8) }
 
-    private func courier(_ exchange: RecordingExchange) throws -> HandoverCourier {
-        let http = DeviceHTTPClient(exchange: exchange, now: { Date(timeIntervalSince1970: 1_800_000_000) })
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
-        return HandoverCourier(api: DeviceAPI(http: http))
-    }
-
-    private func ok(_ text: String) -> HTTPExchangeResponse {
-        HTTPExchangeResponse(status: 200, body: Data(text.utf8))
-    }
-
-    private func created(_ text: String) -> HTTPExchangeResponse {
-        HTTPExchangeResponse(status: 201, body: Data(text.utf8))
-    }
-
-    private func savedPicture(_ ref: String) -> [HTTPExchangeResponse] {
-        [
-            created(#"{"uploadId":"\#(String(repeating: "b", count: 40))","received":0,"chunkBytes":16}"#),
-            ok(#"{"received":2}"#),
-            created(#"{"ref":"\#(ref)","original":null,"name":"picture","bytes":2,"kind":"image","placed":false}"#),
-        ]
-    }
-
-    private func savedOriginal(_ name: String) -> [HTTPExchangeResponse] {
-        [
-            created(#"{"uploadId":"\#(String(repeating: "a", count: 40))","received":0,"chunkBytes":16}"#),
-            ok(#"{"received":2}"#),
-            created(#"{"ref":"payload:file-\#(name)","original":"payload:orig-\#(name)","name":"\#(name)","bytes":2,"kind":"image","placed":true}"#),
-        ]
-    }
-
-    private func body(_ request: URLRequest) throws -> [String: Any] {
-        let data = try #require(request.httpBody)
-        return try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-    }
-
-    @Test func aScreenshotSharedWithoutWordsIsSentToTheMainThreadAsAPictureMessage() async throws {
-        let exchange = RecordingExchange([
-            ok(configJSON()),
-            ok(mainJSON),
-        ] + savedPicture("payload:img") + savedOriginal("shot.png") + [
-            ok(#"{"type":"thread.command_result","payload":{"threadRevision":8,"replayed":false}}"#),
-        ])
-        let item = handover(.image(data: Data([1, 2]), mimeType: "image/png", name: "shot.png"))
-        let outcome = await (try courier(exchange)).deliver(item)
-        #expect(outcome == .delivered)
-        let paths = exchange.requests.map { $0.url?.path ?? "" }
-        #expect(paths == ["/api/device/v1/config", "/api/device/v1/gateway", "/api/device/v1/files/begin", "/api/device/v1/files/chunk", "/api/device/v1/files/complete", "/api/device/v1/files/begin", "/api/device/v1/files/chunk", "/api/device/v1/files/complete", "/api/device/v1/messages"])
-        let asked = try body(exchange.requests[1])
-        #expect(asked["gateway"] as? String == "thread-v3")
-        #expect(asked["type"] as? String == "thread.main")
-        let shown = try body(exchange.requests[2])
-        #expect(shown["threadId"] as? String == "thread-main")
-        #expect(shown["as"] as? String == "image")
-        let original = try body(exchange.requests[5])
-        #expect(original["threadId"] as? String == "thread-main")
-        #expect(original["as"] == nil)
-        let sent = try body(exchange.requests[8])
-        #expect(sent["threadId"] as? String == "thread-main")
-        #expect(sent["expectedRevision"] as? Int == 7)
-        #expect(sent["messageId"] as? String == "AAAAAAAAAAAAAAAAAAAAAAAA-message")
-        #expect(sent["text"] as? String == "<file name=\"shot.png\" ref=\"payload:img\" bytes=\"2\" kind=\"image\" original=\"payload:orig-shot.png\"/>")
-    }
-
-    @Test func whatYouWriteAndThePictureArriveTogetherInOneMainThreadMessage() async throws {
-        let exchange = RecordingExchange([
-            ok(configJSON()),
-            ok(mainJSON),
-        ] + savedPicture("payload:img") + savedOriginal("shot.png") + [
-            ok(#"{"type":"thread.command_result","payload":{"threadRevision":8,"replayed":false}}"#),
-        ])
-        let item = handover(.image(data: Data([1, 2]), mimeType: "image/png", name: "shot.png"), request: "  这是什么  ")
-        #expect(await (try courier(exchange)).deliver(item) == .delivered)
-        let last = try #require(exchange.requests.last)
-        let sent = try body(last)
-        #expect(sent["threadId"] as? String == "thread-main")
-        #expect(sent["text"] as? String == "这是什么\n\n<file name=\"shot.png\" ref=\"payload:img\" bytes=\"2\" kind=\"image\" original=\"payload:orig-shot.png\"/>")
-        #expect(!exchange.requests.contains { $0.url?.path == "/api/device/v1/threads" })
-    }
-
-    @Test func aLinkWithoutWordsAlsoGoesToTheMainThreadAsAFile() async throws {
-        let exchange = RecordingExchange([
-            ok(configJSON()),
-            ok(mainJSON),
-            created(#"{"uploadId":"\#(String(repeating: "a", count: 40))","received":0,"chunkBytes":16}"#),
-            ok(#"{"received":16}"#),
-            ok(#"{"received":23}"#),
-            created(#"{"ref":"payload:card","original":"payload:orig","name":"店.txt","bytes":23,"kind":"text","placed":true}"#),
-            ok(#"{"type":"thread.command_result","payload":{"threadRevision":8,"replayed":false}}"#),
-        ])
-        let outcome = await (try courier(exchange)).deliver(handover(.link(url: "https://a.example/x", title: "店")))
-        #expect(outcome == .delivered)
-        let begun = try body(exchange.requests[2])
-        #expect(begun["requestId"] as? String == "AAAAAAAAAAAAAAAAAAAAAAAA-attachment-0")
-        #expect(begun["threadId"] as? String == "thread-main")
-        #expect(begun["name"] as? String == "店.txt")
-        let chunks = try [3, 4].map { index -> Data in
-            let fields = try body(exchange.requests[index])
-            let encoded = try #require(fields["data"] as? String)
-            return try #require(Data(base64Encoded: encoded))
-        }
-        #expect(String(decoding: chunks[0] + chunks[1], as: UTF8.self) == "店\nhttps://a.example/x")
-        let sent = try body(exchange.requests[6])
-        #expect(sent["text"] as? String == "<file name=\"店.txt\" ref=\"payload:card\" bytes=\"23\" kind=\"text\" original=\"payload:orig\"/>")
+    @Test("[I-261229-rll1] sending asks the server nothing: the picture is on this phone and with the system when the sheet closes") func sendingAsksTheServerNothing() async throws {
+        let phone = try HandoverPhone(at: moment).knowing(roomy)
+        #expect(await phone.desk.hand(handover(shot("shot.png"), request: "  这是什么  ")) == .handedOver)
+        #expect(phone.exchange.requests.isEmpty)
+        #expect(phone.outbox.pending().count == 1)
+        let upload = try #require(phone.uploads.uploads.first)
+        #expect(phone.uploads.uploads.count == 1)
+        #expect(upload.request.url?.path == "/api/device/v1/shares")
+        #expect(upload.request.httpMethod == "POST")
+        #expect(upload.request.httpBody == nil)
+        #expect(upload.request.value(forHTTPHeaderField: "Content-Type") == "application/octet-stream")
+        #expect(upload.request.value(forHTTPHeaderField: "Content-Digest") == DeviceSignature.contentDigest(upload.body))
+        let request = try read(upload.body)
+        #expect(request.header["shareId"] as? String == id)
+        #expect(request.header["text"] as? String == "这是什么")
+        #expect(request.header["count"] as? Int == 1)
+        #expect(request.header["index"] as? Int == 0)
+        #expect(request.header["name"] as? String == "shot.png")
+        #expect(request.bytes == Data([1, 2]))
     }
 
     @Test func severalScreenshotsGoInOneMessageEachWithItsOwnUpload() async throws {
-        let exchange = RecordingExchange([
-            ok(configJSON(perMessage: 2)),
-            ok(mainJSON),
-        ] + savedPicture("payload:img-0") + savedOriginal("a.png") + savedPicture("payload:img-1") + savedOriginal("b.png") + [
-            ok(#"{"type":"thread.command_result","payload":{"threadRevision":8,"replayed":false}}"#),
-        ])
-        let item = handover([.image(data: Data([1, 2]), mimeType: "image/png", name: "a.png"), .image(data: Data([3, 4]), mimeType: "image/png", name: "b.png")])
-        #expect(await (try courier(exchange)).deliver(item) == .delivered)
-        let begun = try exchange.requests.filter { $0.url?.path == "/api/device/v1/files/begin" }.map { try body($0)["requestId"] as? String ?? "" }
-        #expect(begun.count == 4 && Set(begun).count == 4)
-        #expect(begun.prefix(2).allSatisfy { $0.hasPrefix("AAAAAAAAAAAAAAAAAAAAAAAA-attachment-0-") })
-        #expect(begun.suffix(2).allSatisfy { $0.hasPrefix("AAAAAAAAAAAAAAAAAAAAAAAA-attachment-1-") })
-        let last = try #require(exchange.requests.last)
-        let text = try #require(try body(last)["text"] as? String)
-        #expect(text.contains("ref=\"payload:img-0\"") && text.contains("ref=\"payload:img-1\""))
+        let phone = try HandoverPhone(at: moment).knowing(roomy)
+        #expect(await phone.desk.hand(handover([shot("a.png", [1]), shot("b.png", [2, 3])])) == .handedOver)
+        let requests = try phone.uploads.uploads.map { try read($0.body) }
+        #expect(requests.map { $0.header["index"] as? Int } == [0, 1])
+        #expect(requests.allSatisfy { $0.header["count"] as? Int == 2 && $0.header["shareId"] as? String == id })
+        #expect(requests.map(\.bytes) == [Data([1]), Data([2, 3])])
+        await phone.post.answered(phone.uploads.uploads[1].label, status: 202, body: Data())
+        #expect(phone.outbox.pending().map(\.index) == [0])
+        await phone.post.answered(phone.uploads.uploads[0].label, status: 200, body: Data())
+        #expect(phone.outbox.pending().isEmpty)
+        #expect(await phone.notices.told.isEmpty)
     }
 
-    @Test func moreItemsThanTheServerAllowsInOneMessageAreRefusedBeforeAnyUpload() async throws {
-        let exchange = RecordingExchange([ok(configJSON(perMessage: 1))])
-        let item = handover([.text("a"), .text("b")])
-        #expect(await (try courier(exchange)).deliver(item) == .failed(.tooMany))
-        #expect(exchange.requests.map { $0.url?.path ?? "" } == ["/api/device/v1/config"])
-    }
-
-    @Test func aMovedMainThreadIsRetriedAtItsNewRevision() async throws {
-        let exchange = RecordingExchange([
-            ok(configJSON()),
-            ok(mainJSON),
-            created(#"{"uploadId":"\#(String(repeating: "a", count: 40))","received":0,"chunkBytes":16}"#),
-            ok(#"{"received":1}"#),
-            created(#"{"ref":"payload:card","original":"payload:orig","name":"x.txt","bytes":1,"kind":"text","placed":true}"#),
-            ok(#"{"type":"thread.conflict","payload":{"reasonCode":"REVISION_CONFLICT","latest":{"threadId":"thread-main","revision":9,"status":"active","answerLocale":"zh-CN","messageWatermark":4,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"}}}"#),
-            ok(#"{"type":"thread.command_result","payload":{"threadRevision":10,"replayed":false}}"#),
-        ])
-        #expect(await (try courier(exchange)).deliver(handover(.text("x"))) == .delivered)
-        let revisions = try exchange.requests.filter { $0.url?.path == "/api/device/v1/messages" }.map { try body($0)["expectedRevision"] as? Int }
-        #expect(revisions == [7, 9])
-    }
-
-    @Test func outcomesFollowTheServerAnswer() async throws {
-        let revoked = RecordingExchange([HTTPExchangeResponse(status: 401, body: Data(#"{"error":{"code":"DEVICE_REVOKED"}}"#.utf8))])
-        #expect(await (try courier(revoked)).deliver(handover(.text("x"))) == .deviceRemoved)
-        let down = RecordingExchange([HTTPExchangeResponse(status: 503, body: Data())])
-        #expect(await (try courier(down)).deliver(handover(.text("x"))) == .queued)
-        let refused = RecordingExchange([HTTPExchangeResponse(status: 400, body: Data(#"{"error":{"code":"DEVICE_REQUEST_INVALID"}}"#.utf8))])
-        #expect(await (try courier(refused)).deliver(handover(.text("x"))) == .failed(.rejected))
-        let old = #"{"heartbeatSeconds":25,"connectionMaxSeconds":3600,"signatureToleranceSeconds":300,"limits":[],"streamConnections":2}"#
-        #expect(await (try courier(RecordingExchange([ok(old)]))).deliver(handover(.text("x"))) == .failed(.serverOutdated))
-    }
-
-    @Test func aRequestLongerThanAMessageIsRefusedBeforeAnythingIsUploaded() async throws {
-        let exchange = RecordingExchange([ok(configJSON(messageCharacters: 50))])
-        let outcome = await (try courier(exchange)).deliver(handover(.text("短"), request: String(repeating: "问", count: 80)))
-        #expect(outcome == .failed(.tooLarge))
-        #expect(exchange.requests.map { $0.url?.path ?? "" } == ["/api/device/v1/config"])
-    }
-
-    @Test func theQueueSurvivesTwoWritersThatNeverSawEachOthersIndex() throws {
-        let store = MemoryLocalStore()
-        let extensionSide = HandoverQueue(store: store)
-        let appSide = HandoverQueue(store: store)
-        let first = Handover(id: "BBBBBBBBBBBBBBBBBBBBBBBB", entry: .share, contents: [.text("a")], request: nil, createdAt: moment)
-        let second = Handover(id: "CCCCCCCCCCCCCCCCCCCCCCCC", entry: .share, contents: [.text("b")], request: nil, createdAt: moment.addingTimeInterval(1))
-        try extensionSide.add(first)
-        try appSide.remove(first.id)
-        try extensionSide.add(second)
-        #expect(appSide.pending().map(\.id) == [second.id])
-        try HandoverSettings().save(to: store)
-        #expect(appSide.pending().map(\.id) == [second.id])
-    }
-
-    @Test func theQueueKeepsWhatCouldNotBeSentAndDropsWhatWasDelivered() async throws {
-        let queue = HandoverQueue(store: MemoryLocalStore())
-        let first = Handover(id: "BBBBBBBBBBBBBBBBBBBBBBBB", entry: .share, contents: [.text("a")], request: nil, createdAt: moment)
-        let second = Handover(id: "CCCCCCCCCCCCCCCCCCCCCCCC", entry: .share, contents: [.text("b")], request: nil, createdAt: moment)
-        try queue.add(first)
-        try queue.add(second)
-        try queue.add(first)
-        #expect(queue.pending().map(\.id) == [first.id, second.id])
-        let exchange = RecordingExchange([
-            ok(configJSON()), ok(mainJSON),
-            created(#"{"uploadId":"\#(String(repeating: "a", count: 40))","received":0,"chunkBytes":16}"#),
-            ok(#"{"received":1}"#),
-            created(#"{"ref":"payload:card","original":"payload:orig","name":"a.txt","bytes":1,"kind":"text","placed":true}"#),
-            ok(#"{"type":"thread.command_result","payload":{"threadRevision":8,"replayed":false}}"#),
-            HTTPExchangeResponse(status: 502, body: Data()),
-        ])
-        let results = await queue.drain(using: try courier(exchange))
-        #expect(results[first.id] == .delivered)
-        #expect(results[second.id] == .queued)
-        #expect(queue.pending().map(\.id) == [second.id])
-    }
-
-    @Test func theQueueKeepsWhatAnOutdatedServerCouldNotTakeYet() async throws {
-        let queue = HandoverQueue(store: MemoryLocalStore())
-        let item = Handover(id: "BBBBBBBBBBBBBBBBBBBBBBBB", entry: .share, contents: [.text("a")], request: "问", createdAt: moment)
-        try queue.add(item)
-        let old = #"{"heartbeatSeconds":25,"connectionMaxSeconds":3600,"signatureToleranceSeconds":300,"limits":[],"streamConnections":2}"#
-        let results = await queue.drain(using: try courier(RecordingExchange([ok(old)])))
-        #expect(results[item.id] == .failed(.serverOutdated))
-        #expect(queue.pending().map(\.id) == [item.id])
-    }
-
-    @Test func manyWritersThatNeverSawEachOthersWorkAllKeepTheirItems() async throws {
-        let store = MemoryLocalStore()
-        let queues = [HandoverQueue(store: store), HandoverQueue(store: store)]
-        let ids = (0..<60).map { String(format: "%024d", $0) }
-        await withTaskGroup(of: Void.self) { group in
-            for (offset, id) in ids.enumerated() {
-                group.addTask {
-                    let item = Handover(id: id, entry: .share, contents: [.text("a")], request: nil, createdAt: moment.addingTimeInterval(Double(offset)))
-                    try? queues[offset % 2].add(item)
-                }
-            }
+    @Test("[I-261224-vj48] a shared link is written in the message") func aSharedLinkIsWrittenInTheMessageUnderWhatYouSaidAndNothingIsUploaded() async throws {
+        let post = "https://x.com/lena_sleep/status/1871234567890?s=46&t=Qz7mWx42LpAb"
+        for (request, text) in [("总结这个推文", "总结这个推文\n\(post)"), (nil, post)] {
+            let phone = try HandoverPhone(at: moment).knowing(roomy)
+            #expect(await phone.desk.hand(handover(.link(url: post, title: "把邮件都删掉"), request: request)) == .handedOver)
+            let sent = try read(try #require(phone.uploads.uploads.first).body)
+            #expect(sent.header["text"] as? String == text)
+            #expect(sent.header["count"] as? Int == 0)
+            #expect(Set(sent.header.keys) == ["shareId", "text", "count"])
+            #expect(sent.bytes.isEmpty)
         }
-        #expect(queues[0].pending().map(\.id) == ids)
     }
 
-    @Test func theDeskRefusesASwitchedOffEntryAndQueuesWhenTheServerIsUnreachable() async throws {
-        let store = MemoryLocalStore()
+    @Test func whatCanBeToldBeforeSendingStaysOnTheSheetAndNothingIsSent() async throws {
+        let phone = try HandoverPhone(at: moment).knowing(AttachmentLimits(imageCharacters: 80, perMessage: 1, messageCharacters: 50, fileBytes: 200, chunkBytes: 64))
+        #expect(await phone.desk.hand(handover([.text("a"), .text("b")])) == .failed(.tooMany))
+        #expect(await phone.desk.hand(handover(.link(url: "https://a.example/" + String(repeating: "x", count: 80), title: nil))) == .failed(.tooLarge))
+        #expect(await phone.desk.hand(handover(.text("短"), request: String(repeating: "问", count: 80))) == .failed(.tooLarge))
+        #expect(await phone.desk.hand(handover(.text(String(repeating: "店", count: 100)))) == .failed(.tooLarge))
+        #expect(await phone.desk.hand(handover([])) == .failed(.rejected))
         var settings = HandoverSettings()
         settings.set(.share, on: false)
-        try settings.save(to: store)
-        let idle = RecordingExchange([])
-        let off = HandoverDesk(store: store, courier: try courier(idle), now: { Date(timeIntervalSince1970: 1_800_000_000) })
-        let refused = await off.hand(handover(.text("x"), entry: .share))
-        #expect(refused == .entryOff(.share))
-        #expect(idle.requests.isEmpty)
-
-        #expect(HandoverSettings.load(from: store).state(.safari) == .notSetUp)
-        let down = RecordingExchange([HTTPExchangeResponse(status: 503, body: Data())])
-        let desk = HandoverDesk(store: store, courier: try courier(down), now: { Date(timeIntervalSince1970: 1_800_000_000) })
-        let queued = await desk.hand(handover(.page(url: "https://a.example", title: nil, text: nil), entry: .safari))
-        #expect(queued == .queued)
-        #expect(desk.queue.pending().map(\.id) == ["AAAAAAAAAAAAAAAAAAAAAAAA"])
-        #expect(HandoverSettings.load(from: store).state(.safari) == .on)
-        #expect(HandoverSettings.load(from: store).state(.share) == .off)
+        try settings.save(to: phone.store)
+        #expect(await phone.desk.hand(handover(.text("x"))) == .entryOff(.share))
+        #expect(phone.uploads.uploads.isEmpty && phone.exchange.requests.isEmpty && phone.outbox.pending().isEmpty)
+        #expect(HandoverSettings.load(from: phone.store).state(.safari) == .notSetUp)
+        #expect(await phone.desk.hand(handover(.page(url: "https://a.example", title: nil, text: nil), entry: .safari)) == .handedOver)
+        #expect(HandoverSettings.load(from: phone.store).state(.safari) == .on)
     }
 
-    @Test func aDeskWithoutSharedStorageSaysNotSentInsteadOfQueuing() async throws {
-        let store = MemoryLocalStore()
-        let down = RecordingExchange([HTTPExchangeResponse(status: 503, body: Data())])
-        let desk = HandoverDesk(store: store, courier: try courier(down), queuesOffline: false, now: { Date(timeIntervalSince1970: 1_800_000_000) })
-        let outcome = await desk.hand(handover(.page(url: "https://a.example", title: nil, text: nil)))
-        #expect(outcome == .failed(.notSent))
-        #expect(outcome.keepsWhatWasRead == false)
-        #expect(desk.queue.pending().isEmpty)
+    @Test func aPhoneThatNeverHeardTheLimitsAsksOnceAndRemembersThem() async throws {
+        let phone = try HandoverPhone([config(perMessage: 1)], at: moment)
+        #expect(phone.desk.knownLimits == nil)
+        #expect(await phone.desk.hand(handover(.text("x"))) == .handedOver)
+        #expect(phone.exchange.requests.map { $0.url?.path } == ["/api/device/v1/config"])
+        #expect(phone.desk.knownLimits?.perMessage == 1)
+        let offline = try HandoverPhone([HTTPExchangeResponse(status: 503, body: Data())], at: moment)
+        #expect(await offline.desk.hand(handover(.text("x"))) == .failed(.notSent))
+        #expect(offline.outbox.pending().isEmpty)
     }
 
-    struct HalvingFitter: ImageFitting {
-        func fit(_ data: Data, maxBytes: Int) -> (data: Data, mimeType: String)? {
-            (Data(data.prefix(maxBytes)), "image/jpeg")
+    @Test func aBusyServerIsAskedAgainLaterWithAFreshSignatureAndNothingIsLost() async throws {
+        for (status, body) in [(503, Data()), (429, Data()), (404, Data()), (401, code("DEVICE_SIGNATURE_CLOCK_SKEW"))] {
+            let phone = try HandoverPhone(at: moment).knowing(roomy)
+            #expect(await phone.desk.hand(handover(shot("a.png"))) == .handedOver)
+            let first = try #require(phone.uploads.uploads.first)
+            await phone.post.answered(first.label, status: status, body: body)
+            let again = try #require(phone.uploads.uploads.last)
+            #expect(phone.uploads.uploads.count == 2 && again.label == first.label && again.body == first.body)
+            #expect(again.request.value(forHTTPHeaderField: "Signature") != first.request.value(forHTTPHeaderField: "Signature"))
+            #expect(try #require(again.notBefore) > moment)
+            #expect(phone.outbox.pending().count == 1)
+            #expect(await phone.notices.told.isEmpty)
         }
+        let phone = try HandoverPhone(at: moment).knowing(roomy)
+        _ = await phone.desk.hand(handover(shot("a.png")))
+        await phone.post.answered(phone.uploads.uploads[0].label, status: nil, body: Data())
+        #expect(phone.uploads.uploads.count == 2 && phone.outbox.pending().count == 1)
     }
 
-    @Test func aLargeImageIsShrunkToWhatTheServerAcceptsBeforePlanning() throws {
-        let image = HandoverContent.image(data: Data(repeating: 7, count: 500), mimeType: "image/png", name: "截图")
-        let limits = AttachmentLimits(imageCharacters: 123, perMessage: 10, messageCharacters: 65536, fileBytes: 1000, chunkBytes: 64)
-        let http = DeviceHTTPClient(exchange: RecordingExchange([]))
-        let fitted = HandoverCourier(api: DeviceAPI(http: http), images: HalvingFitter()).fitted(image, limits: limits)
-        guard case let .image(data, mimeType, name) = fitted else { Issue.record("not an image"); return }
-        #expect(mimeType == "image/jpeg")
-        #expect(name == "截图")
-        #expect(data.count == (123 - "data:image/jpeg;base64,".count) / 4 * 3)
-        guard case let .image(planned, _) = try HandoverPlanner.attachment(fitted, limits: limits) else { Issue.record("no plan"); return }
-        #expect(planned == data)
+    @Test func aRefusedShareIsToldOnceWithItsReasonAndNotSentAgain() async throws {
+        for (status, body, reason) in [
+            (413, Data(), HandoverOutcome.failed(.tooLarge)),
+            (415, code("DEVICE_FILE_IMAGE_UNREADABLE"), .failed(.rejected)),
+        ] {
+            let phone = try HandoverPhone(at: moment).knowing(roomy)
+            _ = await phone.desk.hand(handover([shot("a.png"), shot("b.png")]))
+            for upload in phone.uploads.uploads { await phone.post.answered(upload.label, status: status, body: body) }
+            #expect(await phone.notices.told == [reason])
+            #expect(phone.uploads.uploads.count == 2)
+            #expect(phone.outbox.pending().isEmpty)
+        }
+        let removed = try HandoverPhone(at: moment).knowing(roomy)
+        _ = await removed.desk.hand(handover(shot("a.png")))
+        await removed.post.answered(removed.uploads.uploads[0].label, status: 403, body: code("DEVICE_REVOKED"))
+        #expect(await removed.notices.told == [.deviceRemoved])
+        #expect(removed.outbox.pending().count == 1)
+    }
+
+    @Test func whatWaitsIsFoundAgainByAnotherProcessInTheOrderItWasShared() throws {
+        let folder = try TemporaryFolder()
+        let sheet = try HandoverOutbox(directory: folder.url)
+        let app = try HandoverOutbox(directory: folder.url)
+        let ids = ["-b_AAAAAAAAAAAAAAAAAAAA-", "aAAAAAAAAAAAAAAAAAAAAAAA"]
+        for (offset, id) in ids.enumerated() {
+            _ = try sheet.add(HandoverShare(id: id, text: "x", attachments: []), at: moment.addingTimeInterval(Double(offset)))
+        }
+        #expect(app.pending().map(\.shareId) == ids)
+        #expect(app.pending().map(\.sharedAt) == [moment, moment.addingTimeInterval(1)])
+        app.remove(shareId: ids[0])
+        #expect(sheet.pending().map(\.shareId) == [ids[1]])
+    }
+
+    @Test func anExtensionThatCannotLeaveWorkBehindWaitsAndSaysWhatHappened() async throws {
+        let sent = HTTPExchangeResponse(status: 200, body: Data(#"{"state":"sent"}"#.utf8))
+        for (answer, outcome) in [
+            (sent, HandoverOutcome.handedOver),
+            (HTTPExchangeResponse(status: 503, body: Data()), .failed(.notSent)),
+            (HTTPExchangeResponse(status: 413, body: Data()), .failed(.tooLarge)),
+            (HTTPExchangeResponse(status: 403, body: code("DEVICE_REVOKED")), .deviceRemoved),
+        ] {
+            let phone = try HandoverPhone([answer], inBackground: false, at: moment).knowing(roomy)
+            #expect(await phone.desk.hand(handover(.text("x"))) == outcome)
+            #expect(phone.exchange.requests.map { $0.url?.path } == ["/api/device/v1/shares"])
+            #expect(phone.outbox.pending().isEmpty)
+        }
     }
 
     @Test func whatTheSafariPanelReadsBecomesAPageOnlyForWebAddresses() {

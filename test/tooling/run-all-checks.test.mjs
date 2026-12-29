@@ -13,6 +13,7 @@ import {
   slowestSteps,
   stepEnvironment,
   stepNames,
+  withoutSteps,
 } from "../../scripts/run-all-checks.mjs";
 
 const numbered = (count) => Array.from({ length: count }, (_, index) => `line ${index + 1}`);
@@ -308,6 +309,18 @@ describe("npm run check", () => {
     );
     expect(names).toContain("check:docs-links");
     for (const name of names) expect(manifest.scripts[name], name).toBeTypeOf("string");
+  });
+
+  it("leaves out a step that another job runs, and keeps every other one", () => {
+    const names = stepNames(manifest.scripts["check:steps"]);
+    const kept = withoutSteps(names, ["--except", "check:core-change-tests"]);
+    expect(names.filter((name) => !kept.includes(name))).toEqual(["check:core-change-tests"]);
+    expect(withoutSteps(names, [])).toEqual(names);
+  });
+
+  it("REVERSE: refuses to leave out a step that does not exist, or to guess an unknown option", () => {
+    for (const args of [["--except"], ["--except", "check:typo"], ["check:core-change-tests"]])
+      expect(() => withoutSteps(["lint"], args)).toThrow("CHECK_ARGUMENT_UNKNOWN");
   });
 
   it("refuses a step that is not a plain npm script", () => {

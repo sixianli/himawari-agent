@@ -11,6 +11,7 @@ export interface StoredInboxEvent {
   readonly fromOwner: boolean;
   readonly priority: number;
   readonly threadId: string | null;
+  readonly subthreadId: string | null;
   readonly summaryRef: string | null;
   readonly status: InboxStatus;
   readonly outcome: string | null;
@@ -19,6 +20,7 @@ export interface StoredInboxEvent {
   readonly attempts: number;
   readonly failures: number;
   readonly notBefore: string | null;
+  readonly chatApp?: string;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

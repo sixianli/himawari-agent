@@ -1,13 +1,18 @@
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
-import { piContainerRunnerInputSchema } from "@himawari-agent/execution-contracts";
+import {
+  PI_CONTAINER_RUNNER_INPUT_VARIABLE,
+  piContainerRunnerInputSchema,
+} from "@himawari-agent/execution-contracts";
 import {
   COMMAND_OUTPUT_CEILING_MULTIPLIER,
   createSandboxedCodingOperations,
 } from "@himawari-agent/platform-node";
 import { writeForegroundPiResult } from "./pi-foreground-result.js";
 
+const inputJson = process.env[PI_CONTAINER_RUNNER_INPUT_VARIABLE];
+delete process.env[PI_CONTAINER_RUNNER_INPUT_VARIABLE];
 const COMPUTER_ENVIRONMENT = Object.freeze({ ...process.env });
 const CONTAINER_COMMAND_PATH =
   process.env["HIMAWARI_COMMAND_PATH"] ||
@@ -23,9 +28,8 @@ const WRITE_OPERATIONS = [
   "permanent_delete",
 ] as const;
 
-const [inputJson, ...extra] = process.argv.slice(2);
 try {
-  if (!inputJson || extra.length) throw new Error("PI_RUNNER_INPUT_INVALID");
+  if (!inputJson || process.argv.length > 2) throw new Error("PI_RUNNER_INPUT_INVALID");
   const input = piContainerRunnerInputSchema.parse(JSON.parse(inputJson));
   if (input.expiresAt <= new Date().toISOString()) throw new Error("PI_RUNNER_SCOPE_EXPIRED");
   process.env["PI_OFFLINE"] = "1";
@@ -102,7 +106,6 @@ try {
     privateDirectory: PRIVATE_DIRECTORY,
     maxOutputBytes: input.maxOutputBytes,
     fitOutput: fitPiResultOutput,
-    closing: {},
     source: {
       workspace: input.workspace,
       toolCallId: input.toolCallId,

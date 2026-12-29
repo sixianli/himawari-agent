@@ -2,6 +2,7 @@ import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  type AskedModel,
   COMMIT,
   heard,
   lastSaid,
@@ -49,11 +50,11 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     expect(await exists(line, "a.txt")).toBe(true);
     const said = heard(bench.asked[0] as never);
     expect(said).toContain("做一个记账网页");
-    expect(said).not.toContain("主人的私房话");
+    expect(said).not.toContain("用户的私房话");
     expect(bench.asked.every(({ key }) => key === `Bearer ${REAL_KEY}`)).toBe(true);
     const models = await readFile(path.join(bench.home(line), ".pi/agent/models.json"), "utf8");
     expect(models).not.toContain(REAL_KEY);
-    await bench.until(async () => (await bench.mainMessages()).includes("网页做好了"));
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("网页做好了"));
     const run = bench.runs(line)[0]?.id;
     expect(
       bench.query(
@@ -72,6 +73,19 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     ]);
   });
 
+  it("模型那边把请求转给了别的型号，就按实际答的那个型号的价记账", async () => {
+    bench.answeredBy = { model: "opencode-go/cheaper", price: 0.25 };
+    bench.answer = () => ({ text: "网页做好了" });
+    const line = await bench.open({});
+    await returned(line);
+    expect(
+      bench.query(
+        "SELECT spent_cost_micros AS spent FROM model_budget_accounts WHERE run_id = ?",
+        bench.runs(line)[0]?.id,
+      ),
+    ).toEqual([{ spent: 275 }]);
+  });
+
   it("交回以后再叫它改：同一条线、同一台电脑接着做，记得上一次做过什么", async () => {
     bench.answer = () => ({ text: "第一版" });
     const line = await bench.open({});
@@ -82,6 +96,18 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     expect(bench.runs(line).map((run) => run.status)).toEqual(["completed", "completed"]);
     expect(lastSaid(bench.asked.at(-1) as never)).toContain("改成蓝色");
     expect(heard(bench.asked.at(-1) as never)).toContain("第一版");
+  });
+
+  it("[ADR-0379] 项目要用户看过开工单、同意了才开，所以一律算用户交代的，做完一定交回", async () => {
+    bench.answer = () => ({ text: "第一版" });
+    const line = await bench.open({});
+    await returned(line);
+    expect(
+      bench.query(
+        "SELECT started_by AS startedBy, basis_ref AS basisRef FROM subthreads WHERE thread_id = ?",
+        line,
+      ),
+    ).toEqual([{ startedBy: "owner", basisRef: null }]);
   });
 
   it("两条线都在做的时候，主对话照样马上有人回，不用等它们让位", async () => {
@@ -196,13 +222,44 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
 
   it("服务突然停了：重新起来以后叫它从断的地方接着做，最后照样交回", async () => {
     bench.answer = (asked) =>
-      heard(asked).includes("上一次中途断了") ? { text: "补完了" } : { run: "sleep 1" };
+      heard(asked).includes("上一次中途断了，或者") ? { text: "补完了" } : { run: "sleep 1" };
     const line = await bench.open({});
     await bench.until(() => bench.asked.length > 0);
     await bench.restart("plain");
     await returned(line);
     expect(bench.runs(line).map((run) => run.status)).toEqual(["failed", "completed"]);
-    await bench.until(async () => (await bench.mainMessages()).includes("补完了"));
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("补完了"));
+  });
+
+  it.each([
+    {
+      name: "余额用完时回的 400 认成额度用完，连同模型和供应商原话交出去",
+      body: {
+        type: "error",
+        error: {
+          type: "invalid_request_error",
+          message: "Your credit balance is too low to access the Anthropic API.",
+        },
+      },
+      reason: "quota_exceeded",
+      code: "PI_MODEL_QUOTA_EXCEEDED",
+    },
+    {
+      name: "普通的 400 不当成额度用完",
+      body: { type: "error", error: { type: "invalid_request_error", message: "bad request" } },
+      reason: null,
+      code: "PI_MODEL_ERROR",
+    },
+  ])("[ADR-0363-D1] 项目线的模型请求被拒：$name", async ({ body, reason, code }) => {
+    bench.answer = () => ({ status: 400, body });
+    await bench.open({});
+    await bench.until(() => bench.failures.length > 0);
+    expect(bench.modelResponses[0]).toMatchObject({
+      modelRef: "magpie:project-model",
+      status: 400,
+      refusal: { reason, words: body.error.message },
+    });
+    expect(bench.failures[0]).toMatchObject({ code });
   });
 
   it("模型那边一直出错：自己接着试两次，还不行就停下说没做完", async () => {
@@ -218,6 +275,110 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     expect(bench.runs(line).map((run) => run.status)).toEqual(["failed", "failed", "failed"]);
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(bench.runs(line)).toHaveLength(3);
-    await bench.until(async () => (await bench.mainMessages()).includes("没有做完"));
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("你来查原因"));
+    for (const times of [6, 9]) {
+      expect(await bench.coordinatorMessages()).not.toContain("你改过两次办法");
+      await bench.asCoordinator("记账网页", { action: "change", text: "换个做法再试" });
+      await bench.until(async () =>
+        (await bench.coordinatorMessages()).includes(`连着断了 ${times} 次`),
+      );
+    }
+    expect(await bench.coordinatorMessages()).toContain("你改过两次办法");
+  });
+
+  it("[ADR-0414-D10] 叫过一次还断：换一个从头开始的代理，只给它原来的任务和存好的进度，接着做完", async () => {
+    const steps = [
+      { text: "先写一半", done: true },
+      { text: "再写另一半", done: false },
+    ];
+    bench.answer = (asked) => {
+      const told = heard(asked);
+      if (told.includes("【你来接着做】"))
+        return ranTool(asked) ? { text: "接着做好了" } : { run: `cat half.txt && ${COMMIT}` };
+      if (!told.includes("存好了，接着做。"))
+        return { tool: "project_steps", arguments: { steps } };
+      return told.includes("HALF-DONE-MARK") || told.includes("上一次中途断了，或者")
+        ? { status: 400 }
+        : { run: "echo HALF-DONE-MARK > half.txt" };
+    };
+    const line = await bench.open({ done_when: ["输入两个数，得到它们的和"] });
+    await returned(line);
+    expect(bench.runs(line).map((run) => run.status)).toEqual(["failed", "failed", "completed"]);
+    const [first] = bench.asked;
+    const called = bench.asked.filter((asked) => heard(asked).includes("上一次中途断了，或者"));
+    const taken = bench.asked.filter((asked) => heard(asked).includes("【你来接着做】"));
+    expect(called.length).toBeGreaterThan(0);
+    expect(heard(called[0] as AskedModel)).toContain("echo HALF-DONE-MARK");
+    expect(heard(taken[0] as AskedModel)).not.toContain("echo HALF-DONE-MARK");
+    expect(taken[0]?.messages.filter(({ role }) => role === "assistant")).toEqual([]);
+    const task = "输入两个数，得到它们的和";
+    expect(heard(first as AskedModel)).toContain(task);
+    expect(heard(taken[0] as AskedModel)).toContain(task);
+    expect(heard(taken[0] as AskedModel)).toContain(
+      String.raw`做完了：先写一半\n没做完：再写另一半`,
+    );
+    expect(heard(first as AskedModel)).not.toContain("前一个代理存的步骤");
+    expect(await bench.asCoordinator("记账网页", { action: "view" })).toMatchObject({ steps });
+    expect(heard(taken.at(-1) as AskedModel)).toContain("HALF-DONE-MARK");
+  });
+
+  it("[ADR-0414-D10] 剩下的模型额度只够用户聊天：停下告诉用户一次几点恢复，到点自己接着做，不算断过", async () => {
+    bench.answer = (asked) => {
+      if (heard(asked).includes("上一次中途断了")) return { text: "网页做好了" };
+      bench.quotas = [
+        {
+          provider: "opencode-go",
+          windows: [
+            { name: "5 hours", remaining: 5, resetsAt: new Date(Date.now() + 5_000).toISOString() },
+          ],
+        },
+      ];
+      return { run: "git status" };
+    };
+    const line = await bench.open({});
+    await bench.until(async () => (await bench.mainMessages()).includes("到时候我自己接着做"));
+    expect(bench.runs(line).map((run) => run.status)).toEqual(["failed"]);
+    expect(await bench.asCoordinator("记账网页", { action: "view" })).toMatchObject({
+      order: { waits_for_model_until: expect.any(String) },
+    });
+    await returned(line);
+    expect(bench.asked).toHaveLength(2);
+    expect(bench.runs(line).map((run) => run.status)).toEqual(["failed", "completed"]);
+    expect((await bench.mainMessages()).split("到时候我自己接着做")).toHaveLength(2);
+    expect(
+      ((await bench.asCoordinator("记账网页", { action: "view" })) as { order: object }).order,
+    ).not.toHaveProperty("waits_for_model_until");
+  });
+
+  it("[ADR-0414-D10] 模型那边不让用：隔 15 分钟再试，试多少次都不算卡住，也不反复告诉用户", async () => {
+    bench.answer = () => ({ status: 402 });
+    const line = await bench.open({});
+    for (const tries of [1, 2, 3, 4]) {
+      await bench.until(
+        () =>
+          bench.runs(line).length === tries &&
+          bench.runs(line).every(({ status }) => status === "failed"),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(bench.runs(line)).toHaveLength(tries);
+      bench.query(
+        "UPDATE model_invocation_rejections SET rejected_at = '2026-01-01T00:00:00.000Z' RETURNING 1",
+      );
+      bench.wake();
+    }
+    expect((await bench.mainMessages()).split("我隔一会儿试一次")).toHaveLength(2);
+    expect(await bench.coordinatorMessages()).not.toContain("连着断了");
+  }, 180_000);
+
+  it("模型那边只报平安、一个字不答：到时限就断开重问，同一次里接着做完，不用等人叫停", async () => {
+    await bench.close();
+    bench = await projectLineBench({ modelSilentMs: 1_000 });
+    bench.answer = (_asked, count) =>
+      count === 1 ? { heartbeat: ": keep-alive\n\n" } : { text: "网页做好了" };
+    const line = await bench.open({});
+    await returned(line);
+    expect(bench.asked).toHaveLength(2);
+    expect(bench.runs(line).map((run) => run.status)).toEqual(["completed"]);
+    expect(bench.failures.join("\n")).toContain("PROJECT_MODEL_SILENT");
   });
 });

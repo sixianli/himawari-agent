@@ -11,8 +11,6 @@ const request = {
   modelRef: "model-controlled",
   systemInstructionRef: "system-ref",
   contextEnvelopeRef: "context-ref",
-  workerResultRefs: [],
-  capabilityHandleRefs: [],
   budget: { cost: 1000 },
   correlationId: "correlation-continuation",
   executionDeadlineAt: "2026-09-07T12:00:00.000Z",
@@ -90,27 +88,6 @@ describe("protected runtime continuation boundary", () => {
     expect(restored).toEqual(snapshot);
   });
 
-  it("keeps a known-result delivery binding out of the original task scope", async () => {
-    const f = fixture();
-    const snapshot = { waitingToolCallId: "original-call" };
-    const ref = await f.service.save(request, snapshot);
-    const resumed = {
-      ...request,
-      continuationRef: ref,
-      knownToolResult: {
-        capabilityRef: "original-capability",
-        continuationRef: ref,
-        toolCallId: "original-call",
-        jobId: "original-job",
-        invocationId: "original-invocation",
-      },
-    };
-    expect(await f.service.load(resumed, ref)).toEqual(snapshot);
-    await expect(f.service.load({ ...resumed, modelRef: "changed" }, ref)).rejects.toThrow(
-      "RUNTIME_CONTINUATION_CONTEXT_CHANGED",
-    );
-  });
-
   it("rejects an authority change and checks cancellation before materializing content", async () => {
     const f = fixture();
     const ref = await f.service.save(request, { privateContent: "synthetic-only" });
@@ -153,7 +130,6 @@ it("requires explicit queue proof for a changed authority and preserves every se
   });
   for (const mutation of [
     { budget: { cost: 2000 } },
-    { capabilityHandleRefs: ["another-handle"] },
     { contextEnvelopeRef: "another-context" },
     { modelRef: "another-model" },
   ]) {

@@ -1,18 +1,22 @@
 import type {
   RuntimeEvent,
+  RuntimeHistoryRecovery,
   RuntimeRequest,
   RuntimeSteerNote,
 } from "@himawari-agent/application/runtime-port";
 import {
   type RemotePi,
+  type RemotePiPace,
   RemotePiRuntime,
   type RemotePiToolResult,
 } from "@himawari-agent/runtime-pi";
 
 export interface RemotePiBench {
   readonly runtime: RemotePiRuntime;
-  readonly say: (text: string) => boolean;
+  readonly say: (text: string, cutsIn?: true) => boolean;
   readonly shown: string[];
+  readonly heard: (readonly string[])[];
+  readonly held: string[];
 }
 
 const saved = new Map<string, unknown>();
@@ -20,15 +24,23 @@ const saved = new Map<string, unknown>();
 export function remotePiBench(
   remote: RemotePi,
   prompt: string,
-  limits: {
+  {
+    historyRecovery,
+    carried = [],
+    ...limits
+  }: {
+    readonly carried?: readonly RuntimeSteerNote[];
+    readonly historyRecovery?: RuntimeHistoryRecovery;
     readonly stopGraceMs?: number;
-    readonly quietMs?: number;
+    readonly pace?: RemotePiPace;
     readonly onToolResult?: (request: RuntimeRequest, result: RemotePiToolResult) => Promise<void>;
   } = {},
 ): RemotePiBench {
   let listener: ((note: RuntimeSteerNote) => boolean) | undefined;
   let notes = 0;
   const shown: string[] = [];
+  const heard: (readonly string[])[] = [];
+  const held: string[] = [];
   const runtime = new RemotePiRuntime({
     remote: async () => remote,
     projection: {
@@ -37,6 +49,7 @@ export function remotePiBench(
         history: [],
         contextBlocks: [],
         prompt: { id: "p", content: prompt, occurredAt: new Date().toISOString() },
+        ...(historyRecovery ? { historyRecovery } : {}),
       }),
       captureFinalAnswer: async ({ text }) => `answer:${text}` as never,
       captureStoppedAnswer: async ({ text }) => `partial:${text}` as never,
@@ -55,6 +68,9 @@ export function remotePiBench(
         listener = undefined;
       };
     },
+    carriedNotes: async () => carried,
+    wordsHeard: (_run, refs) => heard.push(refs),
+    wordsHeld: (_run, ref) => held.push(ref),
     onAssistantText: (_request, { text }) => shown.push(text),
     now: () => new Date().toISOString(),
     stopGraceMs: 5000,
@@ -63,7 +79,14 @@ export function remotePiBench(
   return {
     runtime,
     shown,
-    say: (text) => listener?.({ ref: `note-${notes++}`, modelContent: text }) ?? false,
+    heard,
+    held,
+    say: (text, cutsIn) =>
+      listener?.({
+        ref: `note-${notes++}`,
+        modelContent: text,
+        ...(cutsIn ? { cutsIn } : {}),
+      }) ?? false,
   };
 }
 

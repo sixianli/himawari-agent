@@ -1,5 +1,22 @@
 import Foundation
 
+struct DrawnRow: Equatable {
+    let id: String
+    let height: CGFloat
+}
+
+extension CGFloat {
+    func roundedUp(to scale: CGFloat) -> CGFloat {
+        guard scale > 0 else { return self }
+        return (self * scale - 0.01).rounded(.up) / scale
+    }
+}
+
+struct HeldRow: Equatable {
+    let id: String
+    let top: CGFloat
+}
+
 struct TranscriptStack {
     static let guess: CGFloat = 80
     static let slack: CGFloat = 0.5
@@ -35,6 +52,11 @@ struct TranscriptStack {
         return abs(known - height) > Self.slack
     }
 
+    func correction(for id: String, drawn: DrawnRow?) -> CGFloat? {
+        guard let drawn, drawn.id == id, abs(height(of: id) - drawn.height) > Self.slack else { return nil }
+        return drawn.height
+    }
+
     mutating func measured(_ height: CGFloat, of id: String, visibleTop: CGFloat) -> CGFloat {
         let before = self.height(of: id)
         let firstTime = sure.insert(id).inserted
@@ -43,6 +65,11 @@ struct TranscriptStack {
         let frame = frames[index]
         let growsAboveTheReader = frame.maxY <= visibleTop || (firstTime && frame.minY < visibleTop)
         return growsAboveTheReader ? self.height(of: id) - before : 0
+    }
+
+    func offset(holding row: HeldRow) -> CGFloat? {
+        guard let index = order.firstIndex(of: row.id), frames.indices.contains(index) else { return nil }
+        return frames[index].minY - row.top
     }
 
     mutating func doubtAll() {

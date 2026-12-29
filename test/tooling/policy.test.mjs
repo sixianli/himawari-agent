@@ -34,7 +34,7 @@ import {
   REQUIRED_UNLESS_DRAFT,
   resolvePolicySource,
   resolveTestHygieneBaseline,
-  retireDeletedQualificationTests,
+  retireDeletedRegisteredTests,
   VITEST_MIGRATION_BUDGET,
   validateHostedRunners,
   validatePolicy,
@@ -212,9 +212,7 @@ function workflow() {
               uses: `actions/checkout@${checkout.sha}`,
               with: { "persist-credentials": false },
             },
-            ...(["static", "tests", "tooling"].includes(check.id)
-              ? [{ run: chromiumInstall }]
-              : []),
+            ...(["build", "tests", "tooling"].includes(check.id) ? [{ run: chromiumInstall }] : []),
             {
               ...(check.id === "required" ? { if: REQUIRED_UNLESS_DRAFT } : {}),
               run:
@@ -338,7 +336,7 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
       "Vitest file selection differs from policy: integration",
     );
     const admitted = admitNewQualificationTests(accepted, policy, [existing]);
-    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(18);
+    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(14);
     expect(accepted.registeredTests.some((entry) => entry.path === added)).toBe(false);
   });
 
@@ -381,7 +379,7 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
   });
 });
 
-describe("[ci-retired-qualification] accepted policy drops only qualification tests whose file is deleted", () => {
+describe("[ci-retired-qualification] accepted policy drops only registered tests whose file is deleted", () => {
   const retired = "test/integration/browser-vault.test.ts";
   const withoutRetired = () => {
     const value = clone();
@@ -395,7 +393,7 @@ describe("[ci-retired-qualification] accepted policy drops only qualification te
 
   it("drops the registration and its integration exclusion when the file is gone", () => {
     const proposed = withoutRetired();
-    const narrowed = retireDeletedQualificationTests(policy, proposed, tracked());
+    const narrowed = retireDeletedRegisteredTests(policy, proposed, tracked());
     expect(narrowed.registeredTests.some((entry) => entry.path === retired)).toBe(false);
     expect(narrowed.testProjects.find((entry) => entry.id === "integration").exclude).not.toContain(
       retired,
@@ -403,26 +401,38 @@ describe("[ci-retired-qualification] accepted policy drops only qualification te
     expect(policy.registeredTests.some((entry) => entry.path === retired)).toBe(true);
   });
 
+  it("drops a child fixture that no test starts any more once its file is gone", () => {
+    const child = "test/fixtures/sqlite-transaction-child.test.ts";
+    const proposed = clone();
+    proposed.registeredTests = proposed.registeredTests.filter((entry) => entry.path !== child);
+    const present = policy.registeredTests
+      .map((entry) => entry.path)
+      .filter((entry) => entry !== child);
+    const narrowed = retireDeletedRegisteredTests(policy, proposed, present);
+    expect(narrowed.registeredTests.some((entry) => entry.path === child)).toBe(false);
+    expect(retireDeletedRegisteredTests(policy, proposed, [...present, child])).toBe(policy);
+  });
+
   it("REVERSE: keeps the registration while the file still exists", () => {
-    expect(retireDeletedQualificationTests(policy, withoutRetired(), [...tracked(), retired])).toBe(
+    expect(retireDeletedRegisteredTests(policy, withoutRetired(), [...tracked(), retired])).toBe(
       policy,
     );
   });
 
   it("REVERSE: keeps the registration when the proposal still lists it", () => {
-    expect(retireDeletedQualificationTests(policy, policy, tracked())).toBe(policy);
+    expect(retireDeletedRegisteredTests(policy, policy, tracked())).toBe(policy);
   });
 
-  it("REVERSE: does not drop a registration that is not a qualification test", () => {
+  it("REVERSE: does not drop a type-check registration", () => {
     const accepted = clone();
     accepted.registeredTests.find((entry) => entry.path === retired).kind = "type-check";
-    expect(retireDeletedQualificationTests(accepted, withoutRetired(), tracked())).toBe(accepted);
+    expect(retireDeletedRegisteredTests(accepted, withoutRetired(), tracked())).toBe(accepted);
   });
 });
 
 describe("CI policy contract", () => {
   it("accepts Vitest main and qualification projects only when they agree with policy", () => {
-    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(18);
+    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(14);
   });
   it.each([
     [
@@ -674,9 +684,11 @@ describe("CI policy contract", () => {
       },
     ],
     [
-      "required skipped on a draft round under the name GitHub waits for",
+      "required named by an expression, which GitHub leaves unread on a skipped draft round",
       (value) => {
-        value.jobs.required.name = "ci/required";
+        value.jobs.required.name = githubExpression(
+          "github.event.pull_request.draft == true && 'ci/draft' || 'ci/required'",
+        );
       },
     ],
     [
@@ -874,7 +886,7 @@ describe("CI policy contract", () => {
     value.jobs.required.permissions = { contents: "read", actions: "read" };
     expect(() => validateWorkflow(policy, stringify(value), lock)).not.toThrow();
   });
-  it.each(["static", "tests", "tooling"])(
+  it.each(["build", "tests", "tooling"])(
     "rejects a %s job that runs browser tests without installing Chromium",
     (id) => {
       const value = workflow();
@@ -946,6 +958,15 @@ describe("CI policy contract", () => {
     expect(inspectTestSource(source, "a.test.ts").modifiers).toEqual([]);
     expect(inspectTestSource(source, "a.test.ts").declarations).toBe(1);
   });
+
+  it("counts a test that ends with its own time limit, so a file of such tests is not refused as empty", () => {
+    const source = `it("a", async () => { expect(1).toBe(1); }, 30_000); it.each([1])("b %i", function () { expect(1).toBe(1); }, 30_000);`;
+    expect(inspectTestSource(source, "a.test.ts").declarations).toBe(2);
+    expect(inspectTestSource(`describe("a", () => {}, 30_000);`, "a.test.ts").emptySuites).toEqual([
+      1,
+    ]);
+    expect(inspectTestSource(`it("a", { timeout: 30_000 });`, "a.test.ts").declarations).toBe(0);
+  });
   it("resolves lexical bindings so local report objects do not become Vitest globals", () => {
     const source =
       "import { it, test } from 'vitest'; it('report', () => { const test = { artifacts: [{}], only: 'metadata' }; inspect(test.artifacts[0], test.only); });";
@@ -986,7 +1007,10 @@ describe("CI policy contract", () => {
   it.each([
     ["unowned", (files) => [...files, "test/unowned.test.ts"]],
     ["empty project", (files) => files.filter((file) => !file.startsWith("apps/"))],
-    ["stale fixture", (files) => files.filter((file) => !file.includes("durable-phase-child"))],
+    [
+      "stale fixture",
+      (files) => files.filter((file) => !file.includes("sqlite-transaction-child")),
+    ],
   ])("rejects %s test inventory", (_name, mutate) => {
     expect(() => validateTestInventory(policy, mutate(inventory()), () => testSource)).toThrow();
   });
@@ -1171,13 +1195,13 @@ describe("CI policy contract", () => {
   it("rejects tests inside production coverage before collecting coverage", () => {
     const coverage = readJson(path.join(repositoryRoot, "ci/coverage-policy.json"));
     expect(() =>
-      validateTestPlacement(["apps/execution-worker/src/product-job-host.unit.test.ts"], coverage),
+      validateTestPlacement(["apps/agent-service/src/service-main.unit.test.ts"], coverage),
     ).toThrow("Test file overlaps production coverage");
     expect(() =>
       validateTestPlacement(
         [
-          "apps/execution-worker/src/product-job-host.ts",
-          "apps/execution-worker/test/product-job-host.unit.test.ts",
+          "apps/agent-service/src/service-main.ts",
+          "apps/agent-service/test/service-main.unit.test.ts",
           "packages/runtime-pi/test/example.compat.test.ts",
         ],
         coverage,
@@ -1228,6 +1252,16 @@ describe("[ADR-0373] 每套服务器测试只跑一次，所有作业同时开�
     expect(running("workflow_dispatch").sort()).toEqual(
       [...queueOnly, "static/default", "tests/others"].sort(),
     );
+  });
+
+  it("仓库里的 ci.yml 让 build 作业跑 static 略过的撤回测试，两边不会都不跑", () => {
+    const text = readFileSync(path.join(repositoryRoot, ".github/workflows/ci.yml"), "utf8");
+    const running = Object.entries(parse(text).jobs)
+      .filter(([, { steps }]) =>
+        steps.some(({ run }) => /run\.mjs --check .* --core-change-tests run$/u.test(run ?? "")),
+      )
+      .map(([id]) => id);
+    expect(running).toEqual(["build"]);
   });
 
   it("仓库里的 ci.yml 照策略写：PR 上不起集成测试，候选上起齐每一片", () => {

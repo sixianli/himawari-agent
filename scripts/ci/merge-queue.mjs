@@ -84,13 +84,17 @@ export function draftRounds(checks) {
   );
 }
 
-export function newestSuiteCheck(checks, name) {
-  const newer = (a, b) => (b.check_suite?.id ?? 0) - (a.check_suite?.id ?? 0) || b.id - a.id;
-  return checks.filter((check) => check.name === name).sort(newer)[0];
-}
+const newestOf = (list, key) => list.reduce((a, b) => (key(b) > key(a) ? b : a));
 
-const passesOnGithub = (check) =>
-  check.status !== "completed" || ["success", "skipped", "neutral"].includes(check.conclusion);
+export function hidingRound(checks, name, rounds) {
+  if (rounds.length === 0) return null;
+  const newest = newestOf(rounds, (round) => round.check_suite_id);
+  if (newest.status !== "completed") return null;
+  const seen = checks.filter((check) => check.name === name && runOf(check) === newest.id);
+  if (seen.length === 0) return newest;
+  const { conclusion } = newestOf(seen, (check) => check.id);
+  return ["success", "skipped", "neutral"].includes(conclusion) ? null : newest;
+}
 
 export function supersededByNewerRun(check, run) {
   if (!run || run.status === "completed") return false;
@@ -431,19 +435,17 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         if (named.length === 0 && optional && !runs.some((run) => run.name === entryJob))
           return { name, state: "success", note: `no ${entryJob} run on this commit` };
         if (named.length === 0) return { name, state: optional ? "pending" : "missing" };
-        const newest = (list) => list.reduce((a, b) => (b.id > a.id ? b : a));
         const decided = named.filter(
           (run) => run.status === "completed" && !["skipped", "cancelled"].includes(run.conclusion),
         );
-        const last = newest(named);
-        const latest = last.conclusion === "skipped" && decided.length > 0 ? newest(decided) : last;
+        const byId = (run) => run.id;
+        const last = newestOf(named, byId);
+        const latest =
+          last.conclusion === "skipped" && decided.length > 0 ? newestOf(decided, byId) : last;
         if (latest.status !== "completed") return { name, state: "pending", url: latest.html_url };
         const passed =
           latest.conclusion === "success" || (passOnSkipped && latest.conclusion === "skipped");
         deciding.set(name, latest);
-        const seen = newestSuiteCheck(runs, name);
-        if (passed && !passesOnGithub(seen))
-          return { name, state: "failure", url: seen.html_url, hidden: true };
         return { name, state: passed ? "success" : "failure", url: latest.html_url };
       });
       const failing = states.some((entry) => entry.state === "failure");
@@ -453,12 +455,18 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       );
       return states.map((entry, index) => {
         const check = deciding.get(entry.name);
-        const file = `.github/workflows/${requiredContexts[index].workflow}`;
-        const newest = started
-          .filter((run) => run.path === file && run.head_sha === sha && !drafts.has(run.id))
-          .reduce((a, b) => (a && a.id > b.id ? a : b), null);
-        return check && supersededByNewerRun(check, newest)
-          ? { name: entry.name, state: "pending", url: newest.html_url }
+        if (!check) return entry;
+        const { workflow } = requiredContexts[index];
+        const rounds = started.filter(
+          (run) => run.path === `.github/workflows/${workflow}` && run.head_sha === sha,
+        );
+        const real = rounds.filter((run) => !drafts.has(run.id));
+        const newest = real.length > 0 ? newestOf(real, (run) => run.id) : null;
+        if (supersededByNewerRun(check, newest))
+          return { name: entry.name, state: "pending", url: newest.html_url };
+        const hiding = entry.state === "success" && hidingRound(runs, entry.name, rounds);
+        return hiding
+          ? { name: entry.name, state: "failure", url: hiding.html_url, hidden: true }
           : entry;
       });
     },
@@ -620,7 +628,7 @@ const withHiddenRound = (entry) =>
   entry.hidden
     ? {
         ...entry,
-        url: `${entry.url}；真正那一轮已经过了，但同一个提交上更晚建的另一轮是红的，多半是草稿那一轮。GitHub 只认最晚建的，进了候选也会被它拒绝合并。合一次最新 main 再推，换一个提交就好`,
+        url: `${entry.url}；真正那一轮已经过了，但 GitHub 只认同一个提交上最晚建的那一轮，而那一轮里这一项是红的，或者根本没有，多半是草稿那一轮。放进候选跑完也会被 GitHub 拒绝合并，在这个提交上重跑或手动触发都没有用。合一次最新 main 再推，换一个提交就好`,
       }
     : entry;
 
@@ -693,12 +701,20 @@ export async function processQueue({
   const remainingGroups = (candidate) =>
     candidate.fromGroup ? state.groups.slice(1) : state.groups;
 
-  const mergeCandidate = async (candidate, run, main) => {
-    if (main !== candidate.base) return drop("main-moved");
+  const pullChangedSince = async (candidate) => {
     for (const pr of candidate.prs) {
       const live = await github.pull(pr.number);
       const problem = livePrProblem(live, github.repository, pr.head) ?? (live.draft && "draft");
-      if (problem) return drop(`pr-${problem} #${pr.number}`);
+      if (problem) return `pr-${problem} #${pr.number}`;
+    }
+    return null;
+  };
+
+  const mergeCandidate = async (candidate, run, main) => {
+    if (main !== candidate.base) return drop("main-moved");
+    const changed = await pullChangedSince(candidate);
+    if (changed) return drop(changed);
+    for (const pr of candidate.prs) {
       const waiting = blockingChecks(await github.requiredStates(pr.head));
       if (waiting.length > 0)
         return drop(`checks-not-green #${pr.number} ${describeChecks(waiting)}`);
@@ -838,9 +854,10 @@ export async function processQueue({
     }
     if (running.length > 0) {
       const urls = running.map((run) => run.url).join(" ");
-      if (main !== candidate.base) {
+      const outdated = main === candidate.base ? await pullChangedSince(candidate) : "main-moved";
+      if (outdated) {
         await stopRunning();
-        return drop("main-moved");
+        return drop(outdated);
       }
       if (now() - Date.parse(candidate.createdAt) > candidateTimeoutMs) {
         await stopRunning();

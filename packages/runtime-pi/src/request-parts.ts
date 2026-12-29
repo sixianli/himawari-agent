@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
-import type {
-  ModelRequestPart,
-  ModelRequestPartSection,
-  ModelRequestParts,
-  ModelRequestText,
+import {
+  type ModelRequestPart,
+  type ModelRequestPartSection,
+  type ModelRequestParts,
+  type ModelRequestText,
+  soulVersionIn,
+  splitSoul,
 } from "@himawari-agent/application/runtime-port";
 import { approximateTokens } from "./compaction-prefix.js";
 import { compactionSummaryMarker } from "./compaction-summary-marker.js";
@@ -20,6 +22,9 @@ const FIXED_MARKER_KINDS: readonly [string, string][] = [
   ["[Himawari 运行环境说明", "runtime-environment"],
   ["[Himawari 记忆清单", "memory-snapshot"],
   ["[记忆变化", "memory-changes"],
+  ["[Himawari 技能清单的变化", "skill-changes"],
+  ["[Himawari Soul 换了版本", "soul"],
+  ["[Himawari 提醒", "speak-first-reminder"],
 ];
 
 type Fields = Record<string, unknown>;
@@ -62,8 +67,13 @@ function textOf(content: unknown): string {
     .join("");
 }
 
+function soulName(text: string): string {
+  return `Soul 第 ${soulVersionIn(text) ?? "?"} 版`;
+}
+
 function systemSections(text: string): ModelRequestPart[] {
-  return text
+  const { rest, soul } = splitSoul(text);
+  const sections = rest
     .split(/^(?=# )/mu)
     .filter((section) => section.trim().length > 0)
     .map((section) => {
@@ -75,6 +85,9 @@ function systemSections(text: string): ModelRequestPart[] {
         section,
       );
     });
+  return soul === undefined
+    ? sections
+    : [...sections, part("system", "soul", soulName(soul), soul)];
 }
 
 function toolParts(tools: unknown): ModelRequestPart[] {
@@ -119,9 +132,10 @@ function contextBlocks(context: string, section: ModelRequestPartSection): Model
     .filter((block) => block.trim().length > 0)
     .map((block, index) => {
       const kind = index === 0 && !block.startsWith("[") ? "time" : materialKind(block);
+      const name = kind === "soul" ? soulName(block) : kind;
       return section === "material"
-        ? part(section, kind, kind, block)
-        : part(section, "material", kind, block);
+        ? part(section, kind, name, block)
+        : part(section, "material", name, block);
     });
 }
 

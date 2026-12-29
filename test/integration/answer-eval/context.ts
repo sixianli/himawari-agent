@@ -35,8 +35,8 @@ import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing"
 import { vi } from "vitest";
 import type { AnswerCase, AnswerDataset, CaseMemory } from "./cases.ts";
 
-export const OWNER_ID = createOwnerId("owner-ai-gateway-live-qualification");
-export const AGENT_ID = createAgentId("agent-ai-gateway-live-qualification");
+export const OWNER_ID = createOwnerId("owner-live-qualification");
+export const AGENT_ID = createAgentId("agent-live-qualification");
 export const MEMORY_LIMIT = 10;
 const THREAD_ID = createThreadId("thread-answer-eval");
 const GENERATION_ID = createMemoryGenerationId("generation-answer-eval");
@@ -77,28 +77,17 @@ export function insertCaseMemoryGeneration(
   input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
-    readonly threadId: ThreadId;
-    readonly today: string;
   },
 ): void {
   database
     .prepare(
-      `INSERT INTO thread_checkpoint_jobs (
-        id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-        policy_version, status, attempt_count, requested_at
-      ) VALUES ('checkpoint-answer-eval', ?, ?, ?, ?, 1, 1,
-        'memory-policy-v1', 'completed', 1, ?)`,
-    )
-    .run(GENERATION_ID, input.ownerId, input.agentId, input.threadId, input.today);
-  database
-    .prepare(
       `INSERT INTO memory_generations (
-        id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
+        id, owner_id, agent_id, status,
         model_descriptor_ref, policy_version, output_ref
-      ) VALUES (?, 'checkpoint-answer-eval', ?, ?, ?, 'completed',
+      ) VALUES (?, ?, ?, 'completed',
         'model-memory-fixture', 'memory-policy-v1', NULL)`,
     )
-    .run(GENERATION_ID, input.ownerId, input.agentId, input.threadId);
+    .run(GENERATION_ID, input.ownerId, input.agentId);
 }
 
 export async function applyCaseMemories(input: {
@@ -135,6 +124,7 @@ export async function applyCaseMemories(input: {
             validTo: null,
             supersededBy: null,
             evidenceVerified: true,
+            origin: "owner",
           },
         },
         ...(memory.supersedes ? { supersedes: createMemoryId(memory.supersedes) } : {}),
@@ -184,8 +174,6 @@ export async function assembleContext(
   insertCaseMemoryGeneration(database, {
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
-    threadId: THREAD_ID,
-    today: dataset.today,
   });
   database.close();
 

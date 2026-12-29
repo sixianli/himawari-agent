@@ -9,7 +9,9 @@ import {
 import {
   processStep,
   processStepOnOwnerMac,
+  stepFields,
   type ThreadExecutionRecord,
+  type ThreadRoundProgress,
 } from "@himawari-agent/gateway-contracts";
 import {
   PROCESS_ACTIVITY_FALLBACK_ICON,
@@ -34,8 +36,11 @@ import type {
 import type { RunCheckpointStore } from "../ports/run-checkpoints.js";
 import { toolResultOutcome } from "../ports/run-observations.js";
 import { TOOL_DISPLAY_IMAGE_MEDIA_TYPES } from "../ports/run-payload-artifacts.js";
-import type { SandboxExecutionRunInventory } from "../ports/sandbox-execution-journal.js";
-import type { ThreadRepositoryPort } from "../ports/threads.js";
+import type {
+  RoundFactsQuery,
+  ThreadRepositoryPort,
+  ThreadRunSummaryRecord,
+} from "../ports/threads.js";
 import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
 import type { ExecutionLiveFeed } from "./execution-live-feed.js";
 import { classificationRank, isModelVisible, sameClassification } from "./model-visibility.js";
@@ -44,12 +49,16 @@ import {
   splitRecallCitations,
   withoutPendingRecallCitation,
 } from "./recall-citations.js";
+import { recentSteps, roundNeedsRecords, roundProgress } from "./round-progress.js";
+import {
+  isUnlistedCall,
+  OWNER_TELL_TOOL_NAME,
+  RESULTS_NOT_TOLD,
+  saidInMessage,
+  UNLISTED_TOOLS,
+} from "./run-account.js";
 import { runLogTool } from "./run-log-tool.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
-import {
-  nextThreadExecutionResourceChangeAt,
-  readThreadExecutionResources,
-} from "./thread-execution-resources.js";
 import { projectThreadExecutionState, SAFE_TOOL_REASON_CODES } from "./thread-execution-state.js";
 import { isToolPlaceEvent, OWNER_MAC_TITLE_RECORD_NAME } from "./tool-place.js";
 
@@ -63,6 +72,19 @@ function text(value: unknown): string {
     ? value.length > 65536
       ? `${value.slice(0, 65500)}\n[… truncated]`
       : value
+    : "";
+}
+function modelRefusal(value: unknown): string {
+  const refusal = object(value);
+  const httpStatus = refusal["httpStatus"];
+  return typeof httpStatus === "number"
+    ? JSON.stringify({
+        provider: text(refusal["provider"]),
+        reason: text(refusal["reason"]),
+        httpStatus,
+        detail: text(refusal["detail"]),
+        defaultAlsoRefused: refusal["defaultAlsoRefused"] === true,
+      })
     : "";
 }
 function oneLine(value: string): string {
@@ -98,14 +120,54 @@ export function modelToolActivity(
   };
 }
 
-function toolActivity(
+export const APP_ACTION_TOOL_NAME = "app_action";
+
+export type AppFieldTitles = (app: string, tool: string) => Readonly<Record<string, string>>;
+
+function appTitlesOf(
+  toolName: string,
+  value: unknown,
+  titles: AppFieldTitles | undefined,
+): Readonly<Record<string, string>> {
+  if (!titles || toolName !== APP_ACTION_TOOL_NAME) return {};
+  const { app, tool } = object(value);
+  return typeof app === "string" && typeof tool === "string" ? titles(app, tool) : {};
+}
+
+function toolOutput(
+  output: string,
+  toolName: string,
+  locale: string,
+  titles: AppFieldTitles | undefined,
+): Pick<ThreadExecutionRecord, "output" | "fields"> {
+  let value: unknown;
+  if (titles && toolName === APP_ACTION_TOOL_NAME)
+    try {
+      value = JSON.parse(output);
+    } catch {}
+  return {
+    output,
+    fields: stepFields({
+      toolName,
+      locale,
+      part: "output",
+      text: output,
+      appTitles: appTitlesOf(toolName, value, titles),
+    }),
+  };
+}
+
+export function shownToolActivity(
   value: unknown,
   toolName: string,
   locale: string,
+  titles?: AppFieldTitles,
 ): {
   readonly input: string;
+  readonly fields: ThreadExecutionRecord["fields"];
   readonly activity: string;
   readonly activityIcon: string;
+  readonly motion: string;
 } {
   const {
     [TOOL_ACTIVITY_PARAMETER_NAME]: _activity,
@@ -113,16 +175,38 @@ function toolActivity(
     ...rest
   } = object(value);
   const said = modelToolActivity(value, toolName);
-  return {
-    input: text(
-      JSON.stringify(
-        value && typeof value === "object" && !Array.isArray(value) ? rest : (value ?? {}),
-        null,
-        2,
-      ),
+  const step = processStep(toolName, locale, object(value));
+  const input = text(
+    JSON.stringify(
+      value && typeof value === "object" && !Array.isArray(value) ? rest : (value ?? {}),
+      null,
+      2,
     ),
-    activity: said.text ?? processStep(toolName, locale, object(value))?.text ?? toolName,
+  );
+  return {
+    input,
+    fields: stepFields({
+      toolName,
+      locale,
+      part: "input",
+      text: input,
+      appTitles: appTitlesOf(toolName, value, titles),
+    }),
+    activity: said.text ?? step?.text ?? "",
     activityIcon: said.icon,
+    motion: step?.motion ?? "",
+  };
+}
+
+function toldFirstStep(toolName: string, locale: string) {
+  const step = processStep(OWNER_TELL_TOOL_NAME, locale);
+  return {
+    kind: "tool" as const,
+    phase: "completed" as const,
+    name: toolName,
+    activity: step?.text ?? "",
+    activityIcon: step?.icon ?? "",
+    motion: step?.motion ?? "",
   };
 }
 
@@ -173,31 +257,49 @@ export function executionMessageItemId(runId: string, timestamp: unknown): strin
 function isExecutionChangedDuringRead(error: unknown): boolean {
   return (
     error instanceof ApplicationPortError &&
-    (error.message === "THREAD_EXECUTION_CHANGED_DURING_READ" ||
-      error.message === "THREAD_EXECUTION_RESOURCES_CHANGED_DURING_READ")
+    error.message === "THREAD_EXECUTION_CHANGED_DURING_READ"
   );
 }
 
 export interface ThreadExecutionObservation {
   readonly traceSequence: number;
   readonly checkpointRevision: string | null;
-  readonly resourceRevision: string | null;
-  readonly resourcesPending: boolean;
-  readonly nextChangeAt: string | null;
   readonly liveRevision: number | null;
 }
 
-interface ThreadExecutionResourceReader {
-  readonly readInventory: (input: {
-    ownerId: string;
-    agentId: string;
-    runId: string;
-  }) => Promise<SandboxExecutionRunInventory>;
-  readonly now: () => string;
-  readonly digest: (bytes: Uint8Array) => string;
+const STATE_RECORD_CACHE_RUNS = 200;
+const FINISHED_ROUNDS_KEPT = 5000;
+const TRACE_PAGE = 1000;
+const STEPS_KEPT = 3;
+
+type RoundRun = Pick<ThreadRunSummaryRecord, "runId" | "revision" | "status" | "background">;
+
+function keepLatest<TValue>(
+  kept: Map<string, TValue>,
+  key: string,
+  value: TValue,
+  limit: number,
+): void {
+  kept.delete(key);
+  kept.set(key, value);
+  for (const oldest of kept.keys()) {
+    if (kept.size <= limit) break;
+    kept.delete(oldest);
+  }
 }
 
-const STATE_RECORD_CACHE_RUNS = 200;
+function latestSteps(records: readonly ThreadExecutionRecord[]): ThreadExecutionRecord[] {
+  const firstSeen = new Map<string, number>();
+  for (const { kind, itemId, sequence } of records)
+    if (kind === "tool" && !firstSeen.has(itemId)) firstSeen.set(itemId, sequence);
+  const from = [...firstSeen.values()].at(-STEPS_KEPT) ?? 0;
+  return records
+    .filter(
+      ({ kind, name, sequence }) =>
+        name === "runtime.failed" || (kind !== "message" && sequence >= from),
+    )
+    .map((record) => ({ ...record, output: "" }));
+}
 
 export const TOOL_IMAGE_RECORD_NAME = "runtime.tool_image";
 
@@ -206,25 +308,36 @@ export class ThreadExecutionProjection {
     string,
     { readonly sequence: number; readonly records: readonly ThreadExecutionRecord[] }
   >();
+  private readonly latest = new Map<
+    string,
+    {
+      readonly sequence: number;
+      readonly records: readonly ThreadExecutionRecord[];
+    }
+  >();
+  private readonly finished = new Map<
+    string,
+    { readonly revision: number; readonly progress: ThreadRoundProgress }
+  >();
   private readonly dependencies: {
     readonly threads: ThreadRepositoryPort;
     readonly trace: TraceStorePort;
     readonly payloads: (ownerId: string, agentId: string) => PayloadStorePort;
     readonly protector: PayloadProtectorPort;
-    readonly resources?: ThreadExecutionResourceReader;
     readonly checkpoints?: Pick<RunCheckpointStore, "read">;
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
-    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf">;
+    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf" | "thoughtOf" | "revisionOf">;
+    readonly appFieldTitles?: AppFieldTitles;
   };
   constructor(dependencies: {
     readonly threads: ThreadRepositoryPort;
     readonly trace: TraceStorePort;
     readonly payloads: (ownerId: string, agentId: string) => PayloadStorePort;
     readonly protector: PayloadProtectorPort;
-    readonly resources?: ThreadExecutionResourceReader;
     readonly checkpoints?: Pick<RunCheckpointStore, "read">;
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
-    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf">;
+    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf" | "thoughtOf" | "revisionOf">;
+    readonly appFieldTitles?: AppFieldTitles;
   }) {
     this.dependencies = dependencies;
   }
@@ -249,8 +362,27 @@ export class ThreadExecutionProjection {
       !runs.some((run) => run.runId === runId)
     )
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_EXECUTION_NOT_FOUND");
+    return this.readRecords({ ...input, answerLocale: thread.answerLocale, runs });
+  }
+
+  private async readRecords(input: {
+    ownerId: string;
+    agentId: string;
+    threadId: string;
+    runId: string;
+    afterSequence: number;
+    limit: number;
+    answerLocale: string;
+    runs: readonly Pick<ThreadRunSummaryRecord, "runId" | "status">[];
+  }) {
+    const ownerId = createOwnerId(input.ownerId),
+      agentId = createAgentId(input.agentId),
+      threadId = createThreadId(input.threadId),
+      runId = createRunId(input.runId);
+    const { runs, answerLocale } = input;
     const events = await this.dependencies.trace.readRun(runId, input.afterSequence, input.limit);
     const records: ThreadExecutionRecord[] = [];
+    const titles = this.dependencies.appFieldTitles;
     for (const event of events) {
       if (
         event.ownerId !== ownerId ||
@@ -286,6 +418,8 @@ export class ThreadExecutionProjection {
         output: "",
         activity: "",
         activityIcon: "",
+        fields: [],
+        motion: "",
         occurredAt: event.occurredAt,
       };
       if (
@@ -375,6 +509,15 @@ export class ThreadExecutionProjection {
             isError: result["isError"],
           });
           const itemId = identifier(envelope["toolCallId"], event.id);
+          if (UNLISTED_TOOLS.has(result["toolName"])) continue;
+          if (judged.errorCode === RESULTS_NOT_TOLD) {
+            records.push({
+              ...base,
+              itemId,
+              ...toldFirstStep(text(result["toolName"]), answerLocale),
+            });
+            continue;
+          }
           if (judged.outcome === "unresolved" || judged.outcome === "not_dispatched")
             records.push({
               ...base,
@@ -399,7 +542,12 @@ export class ThreadExecutionProjection {
             kind: "tool",
             phase: judged.outcome === "succeeded" ? "completed" : "failed",
             name: text(result["toolName"]),
-            output: text(visibleText(result["content"])),
+            ...toolOutput(
+              text(visibleText(result["content"])),
+              text(result["toolName"]),
+              answerLocale,
+              titles,
+            ),
             occurredAt: text(envelope["toolEndedAt"]) || base.occurredAt,
           });
         } else if (event.eventType === "runtime.message" && envelope["role"] === "assistant") {
@@ -424,17 +572,25 @@ export class ThreadExecutionProjection {
                     ? "stopped"
                     : "completed",
             name: text(message["model"]),
-            text: text(
-              envelope["phase"] === "ended"
-                ? splitRecallCitations(visibleText(message["content"])).answer
-                : withoutPendingRecallCitation(visibleText(message["content"])),
-            ),
+            text:
+              envelope["unshown"] === true
+                ? ""
+                : text(
+                    envelope["phase"] === "ended"
+                      ? splitRecallCitations(saidInMessage(message["content"])).answer
+                      : withoutPendingRecallCitation(saidInMessage(message["content"])),
+                  ),
           });
           const content = Array.isArray(message["content"]) ? message["content"] : [];
           if (envelope["phase"] === "ended") {
             for (const [index, part] of content.entries()) {
               const call = object(part);
-              if (call["type"] !== "toolCall" || typeof call["id"] !== "string") continue;
+              if (
+                call["type"] !== "toolCall" ||
+                typeof call["id"] !== "string" ||
+                isUnlistedCall(call)
+              )
+                continue;
               records.push({
                 ...base,
                 id: `${event.id}:call:${index}`,
@@ -442,7 +598,7 @@ export class ThreadExecutionProjection {
                 kind: "tool",
                 phase: "updated",
                 name: text(call["name"]),
-                ...toolActivity(call["arguments"], text(call["name"]), thread.answerLocale),
+                ...shownToolActivity(call["arguments"], text(call["name"]), answerLocale, titles),
               });
             }
           } else {
@@ -452,6 +608,7 @@ export class ThreadExecutionProjection {
               if (
                 call["type"] !== "toolCall" ||
                 typeof call["id"] !== "string" ||
+                isUnlistedCall(call) ||
                 !(
                   Number.isSafeInteger(streaming["bytes"]) ||
                   Number.isSafeInteger(streaming["lines"])
@@ -466,7 +623,7 @@ export class ThreadExecutionProjection {
                 kind: "tool",
                 phase: "updated",
                 name: text(call["name"]),
-                ...toolActivity(call["arguments"], text(call["name"]), thread.answerLocale),
+                ...shownToolActivity(call["arguments"], text(call["name"]), answerLocale, titles),
               });
               records.push({
                 ...base,
@@ -568,6 +725,15 @@ export class ThreadExecutionProjection {
           const productError = judged.errorCode;
           const productOutcome = judged.productOutcome;
           const failed = judged.outcome !== "succeeded";
+          if (UNLISTED_TOOLS.has(tool.toolName)) continue;
+          if (ended && productError === RESULTS_NOT_TOLD) {
+            records.push({
+              ...base,
+              itemId: identifier(tool.toolCallId, event.id),
+              ...toldFirstStep(tool.toolName, answerLocale),
+            });
+            continue;
+          }
           const lifecycle = !ended
             ? "preparing"
             : judged.outcome === "unresolved" || judged.outcome === "not_dispatched"
@@ -616,7 +782,7 @@ export class ThreadExecutionProjection {
             });
           const titleOnOwnerMac = ended
             ? undefined
-            : ownTitleOnOwnerMac(tool.arguments, tool.toolName, thread.answerLocale);
+            : ownTitleOnOwnerMac(tool.arguments, tool.toolName, answerLocale);
           if (titleOnOwnerMac)
             records.push({
               ...base,
@@ -634,11 +800,27 @@ export class ThreadExecutionProjection {
             name: tool.toolName || text(envelope["capabilityRef"]),
             ...(ended
               ? {}
-              : toolActivity(
+              : shownToolActivity(
                   tool.arguments,
                   tool.toolName || text(envelope["capabilityRef"]),
-                  thread.answerLocale,
+                  answerLocale,
+                  titles,
                 )),
+          });
+        } else if (event.eventType === "runtime.model_substituted") {
+          const httpStatus = envelope["httpStatus"];
+          records.push({
+            ...base,
+            phase: "updated",
+            text: JSON.stringify({
+              chosenModelRef: text(envelope["chosenModelRef"]),
+              chosenModelName: text(envelope["chosenModelName"]),
+              modelRef: text(envelope["modelRef"]),
+              modelName: text(envelope["modelName"]),
+              provider: text(envelope["provider"]),
+              reason: text(envelope["reason"]),
+              httpStatus: typeof httpStatus === "number" ? httpStatus : 0,
+            }),
           });
         } else if (
           [
@@ -673,16 +855,22 @@ export class ThreadExecutionProjection {
                     text: [
                       "PI_MODEL_RATE_LIMITED",
                       "PI_MODEL_AUTH_FAILED",
+                      "PI_MODEL_KEY_REJECTED",
+                      "PI_MODEL_REFUSED",
+                      "PI_MODEL_GONE",
                       "PI_MODEL_UNAVAILABLE",
                       "PI_MODEL_QUOTA_EXCEEDED",
                       "PI_CONTEXT_WINDOW_EXHAUSTED",
                       "PI_MODEL_ERROR",
+                      "PI_MODEL_STREAM_CUT",
+                      "PI_MODEL_UNREACHABLE",
                       "PI_TOOL_LOOP_DETECTED",
                       "PI_FINAL_ANSWER_EMPTY",
                       "PI_FINAL_ANSWER_INCOMPLETE",
                     ].includes(text(envelope["errorCode"]))
                       ? text(envelope["errorCode"])
                       : "RUNTIME_EXECUTION_FAILED",
+                    output: modelRefusal(envelope["refusal"]),
                   }
                 : {}),
           });
@@ -708,6 +896,8 @@ export class ThreadExecutionProjection {
           output: "",
           activity: "",
           activityIcon: "",
+          fields: [],
+          motion: "",
           occurredAt: progress.emittedAt,
         };
         records.push({
@@ -717,7 +907,7 @@ export class ThreadExecutionProjection {
           phase: "updated",
           name: call.name,
           text: "",
-          ...toolActivity(call.arguments, call.name, thread.answerLocale),
+          ...shownToolActivity(call.arguments, call.name, answerLocale, titles),
         });
         records.push({
           ...live,
@@ -733,6 +923,117 @@ export class ThreadExecutionProjection {
       records,
       nextSequence: events.length === input.limit ? (events.at(-1)?.sequence ?? null) : null,
     };
+  }
+
+  async progress(input: {
+    ownerId: string;
+    agentId: string;
+    threadId: string;
+    answerLocale: string;
+    runs: readonly RoundRun[];
+  }): Promise<ReadonlyMap<string, ThreadRoundProgress>> {
+    const found = new Map<string, ThreadRoundProgress>();
+    const moving: RoundRun[] = [];
+    for (const run of input.runs) {
+      const over = this.finished.get(run.runId);
+      if (over?.revision === run.revision) found.set(run.runId, over.progress);
+      else moving.push(run);
+    }
+    if (moving.length === 0) return found;
+    const ownerId = createOwnerId(input.ownerId),
+      agentId = createAgentId(input.agentId);
+    const facts = new Map(
+      (
+        await this.dependencies.threads.readRoundFacts({
+          ownerId,
+          agentId,
+          runIds: moving.map(({ runId }) => runId),
+        })
+      ).map((fact) => [fact.runId, fact]),
+    );
+    for (const run of moving) {
+      const fact = facts.get(run.runId);
+      if (!fact) continue;
+      const records = roundNeedsRecords(run, fact) ? await this.latestRecords(input, run) : [];
+      const progress = roundProgress(
+        run,
+        fact,
+        records,
+        input.answerLocale,
+        this.dependencies.live?.thoughtOf(run.runId) ?? null,
+      );
+      found.set(run.runId, progress);
+      if (TERMINAL_RUN_STATUSES.has(run.status))
+        keepLatest(
+          this.finished,
+          run.runId,
+          { revision: run.revision, progress },
+          FINISHED_ROUNDS_KEPT,
+        );
+    }
+    return found;
+  }
+
+  async recentSteps(input: {
+    readonly ownerId: RoundFactsQuery["ownerId"];
+    readonly agentId: RoundFactsQuery["agentId"];
+    readonly threadId: string;
+    readonly answerLocale: string;
+    readonly run: RoundRun;
+  }): Promise<readonly string[]> {
+    const { ownerId, agentId, answerLocale, run } = input;
+    const [facts] = await this.dependencies.threads.readRoundFacts({
+      ownerId,
+      agentId,
+      runIds: [run.runId],
+    });
+    return facts ? recentSteps(facts, await this.latestRecords(input, run), answerLocale) : [];
+  }
+
+  private async latestRecords(
+    scope: { ownerId: string; agentId: string; threadId: string; answerLocale: string },
+    run: Pick<ThreadRunSummaryRecord, "runId" | "status">,
+  ): Promise<readonly ThreadExecutionRecord[]> {
+    const kept = this.latest.get(run.runId);
+    let after = kept?.sequence ?? (await this.latestStepsStart(run));
+    let records = [...(kept?.records ?? [])];
+    let live: ThreadExecutionRecord[] = [];
+    for (;;) {
+      const page = await this.readRecords({
+        ...scope,
+        runId: run.runId,
+        afterSequence: after,
+        limit: TRACE_PAGE,
+        runs: [run],
+      });
+      const settled = page.records.filter((record) => !isLiveExecutionRecord(record));
+      live = page.records.filter(isLiveExecutionRecord);
+      records.push(...settled);
+      after = page.nextSequence ?? Math.max(after, settled.at(-1)?.sequence ?? 0);
+      if (page.nextSequence === null) break;
+    }
+    records = latestSteps(records);
+    keepLatest(this.latest, run.runId, { sequence: after, records }, STATE_RECORD_CACHE_RUNS);
+    return [...records, ...live];
+  }
+
+  private async latestStepsStart(
+    run: Pick<ThreadRunSummaryRecord, "runId" | "status">,
+  ): Promise<number> {
+    const wanted = run.status === "failed" ? "runtime.failed" : "runtime.tool_intent";
+    const seen: number[] = [];
+    let after = 0;
+    for (;;) {
+      const events = await this.dependencies.trace.readRun(run.runId, after, TRACE_PAGE);
+      for (const event of events) if (event.eventType === wanted) seen.push(event.sequence);
+      const last = events.at(-1)?.sequence;
+      if (last === undefined || last <= after) break;
+      after = last;
+      if (events.length < TRACE_PAGE) break;
+    }
+    const start =
+      seen.at(-STEPS_KEPT) ?? (wanted === "runtime.failed" ? (seen[0] ?? after + 1) : 1);
+    return start - 1;
   }
 
   async readState(input: {
@@ -762,7 +1063,6 @@ export class ThreadExecutionProjection {
     runId: string;
     afterSequence: number;
     readTrace?: boolean;
-    known: { readonly resourceRevision: string | null; readonly resourcesPending: boolean } | null;
   }): Promise<ThreadExecutionObservation> {
     const ownerId = createOwnerId(input.ownerId),
       agentId = createAgentId(input.agentId),
@@ -793,45 +1093,8 @@ export class ThreadExecutionProjection {
     }
     const checkpoint = await this.dependencies.checkpoints?.read(runId);
     const checkpointRevision = checkpoint ? threadCommandFingerprint(checkpoint) : null;
-    const liveRevision = this.dependencies.live?.toolProgressOf(runId)?.revision ?? null;
-    const resourceReader = this.dependencies.resources;
-    if (!resourceReader)
-      return {
-        traceSequence,
-        checkpointRevision,
-        resourceRevision: null,
-        resourcesPending: false,
-        nextChangeAt: null,
-        liveRevision,
-      };
-    const inventory = await resourceReader.readInventory({ ownerId, agentId, runId });
-    const resourceRevision = threadCommandFingerprint(inventory);
-    const now = resourceReader.now();
-    const resourcesPending =
-      input.known && input.known.resourceRevision === resourceRevision
-        ? input.known.resourcesPending
-        : (
-            await readThreadExecutionResources({
-              ownerId,
-              agentId,
-              threadId,
-              runId,
-              inventory,
-              now,
-              payloads: this.dependencies.payloads(ownerId, agentId),
-              protector: this.dependencies.protector,
-              digest: resourceReader.digest,
-              itemId: (toolCallId) => identifier(toolCallId, toolCallId),
-            })
-          ).pendingResources;
-    return {
-      traceSequence,
-      checkpointRevision,
-      resourceRevision,
-      resourcesPending,
-      nextChangeAt: nextThreadExecutionResourceChangeAt(inventory, now),
-      liveRevision,
-    };
+    const liveRevision = this.dependencies.live?.revisionOf(runId) ?? null;
+    return { traceSequence, checkpointRevision, liveRevision };
   }
 
   private async readConsistentState(input: {
@@ -850,9 +1113,6 @@ export class ThreadExecutionProjection {
     );
     if (!before)
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_EXECUTION_NOT_FOUND");
-    const resourceReader = this.dependencies.resources;
-    const inventory = await resourceReader?.readInventory({ ownerId, agentId, runId });
-    const resourceRevision = inventory ? threadCommandFingerprint(inventory) : null;
     const cacheKey = JSON.stringify([ownerId, agentId, threadId, runId]);
     const cached = this.stateRecords.get(cacheKey);
     const records: ThreadExecutionRecord[] = [...(cached?.records ?? [])];
@@ -861,31 +1121,6 @@ export class ThreadExecutionProjection {
       const page = await this.read({ ...input, afterSequence, limit: 1000 });
       records.push(...page.records);
       if (page.nextSequence === null) {
-        const resources =
-          inventory && resourceReader
-            ? await readThreadExecutionResources({
-                ownerId,
-                agentId,
-                threadId,
-                runId,
-                inventory,
-                now: resourceReader.now(),
-                payloads: this.dependencies.payloads(ownerId, agentId),
-                protector: this.dependencies.protector,
-                digest: resourceReader.digest,
-                itemId: (toolCallId) => identifier(toolCallId, toolCallId),
-              })
-            : undefined;
-        if (
-          resourceReader &&
-          threadCommandFingerprint(
-            await resourceReader.readInventory({ ownerId, agentId, runId }),
-          ) !== resourceRevision
-        )
-          throw new ApplicationPortError(
-            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-            "THREAD_EXECUTION_RESOURCES_CHANGED_DURING_READ",
-          );
         const checkpoint = await this.dependencies.checkpoints?.read(runId);
         const after = (await this.dependencies.threads.listRuns(ownerId, agentId, threadId)).find(
           (run) => run.runId === runId,
@@ -900,9 +1135,7 @@ export class ThreadExecutionProjection {
           after,
           records,
           input.canCancelRun,
-          resources,
           checkpoint?.checkpoint,
-          inventory?.sandboxResourcesAbsent === true,
         );
       }
       if (page.nextSequence <= afterSequence)
@@ -930,6 +1163,8 @@ export class ThreadExecutionProjection {
         output: "",
         activity: "",
         activityIcon: "",
+        fields: [],
+        motion: "",
       }));
     this.stateRecords.delete(key);
     const sequence = settled.at(-1)?.sequence;

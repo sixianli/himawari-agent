@@ -7,6 +7,7 @@ import {
   type GovernedApprovalRequest,
   GrantService,
   type ProactiveMailOutgoing,
+  RESULTS_NOT_TOLD,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
@@ -56,6 +57,8 @@ async function setup(
   },
   hold?: HoldOptions,
   withFiles = false,
+  ownerAddresses: readonly string[] = [],
+  trialFiles: Readonly<Record<string, Uint8Array>> | undefined = undefined,
 ) {
   const sent: ProactiveMailOutgoing[] = [];
   const launches: string[] = [];
@@ -88,6 +91,7 @@ async function setup(
     bytes: Uint8Array,
     mediaType = "application/pdf",
     deleted = false,
+    threadId = "thread-capability-invocation",
   ) => {
     const ref = `payload-mail-file-${++fileSequence}`;
     await repository.payloadStore(OWNER_ID, AGENT_ID).put(
@@ -106,7 +110,7 @@ async function setup(
       agentId: AGENT_ID,
       artifact: {
         id: `thread-artifact:00000000-0000-4000-8000-00000000000${fileSequence}`,
-        threadId: "thread-capability-invocation",
+        threadId,
         runId: RUN_ID,
         toolCallId: `call-file-${fileSequence}`,
         source: "bash",
@@ -124,7 +128,7 @@ async function setup(
       await repository.threadArtifacts().markDeleted({
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
-        threadId: "thread-capability-invocation",
+        threadId,
         paths: [filePath],
         runId: "run-capability-invocation",
         toolCallId: "call-delete",
@@ -163,7 +167,6 @@ async function setup(
       state: repository,
       authority: () => SERVICE_AUTHORITY.lease,
       source,
-      installedCapabilities: { inspect: async () => undefined },
       registry,
       ledger: announcingHolds(repository.actionLedger(), (threadId) => heldThreads.push(threadId)),
       ...(hold
@@ -205,8 +208,10 @@ async function setup(
               artifacts: repository.threadArtifacts(),
               payloads: repository.payloadStore(OWNER_ID, AGENT_ID),
               protector,
+              trialFile: async (_runId, name) => trialFiles?.[name] ?? null,
             })
           : undefined,
+        async () => ownerAddresses,
       ),
       messageOptions: {
         offer: async () => ({}),
@@ -224,10 +229,10 @@ async function setup(
     });
   };
   let tools = build();
-  const offered = await tools.listAuthorized(RUN_ID, []);
+  const offered = await tools.listAuthorized(RUN_ID);
   const restart = async () => {
     tools = build();
-    await tools.listAuthorized(RUN_ID, []);
+    await tools.listAuthorized(RUN_ID);
   };
   const ledger = repository.actionLedger();
   const entries = () => ledger.list({ ...scope, limit: 50 });
@@ -237,7 +242,6 @@ async function setup(
       runId: RUN_ID,
       toolCallId,
       capabilityRef: MAIL_SEND_CAPABILITY_REF,
-      capabilityHandleRef: null,
       arguments: args,
       dataClassification: "private",
       executionDeadlineAt: DEADLINE,
@@ -315,6 +319,7 @@ async function setup(
     withdraw,
     clock,
     heldThreads,
+    externalContent,
   };
 }
 
@@ -352,6 +357,18 @@ it("[MAIL-1] offers mail_send, shows the whole letter on an approval card, sends
   expect(parsed(done)).toMatchObject({ status: "sent", messageId: "m-1", threadId: "t-1" });
   expect(await s.tools.execute(send)).toEqual(done);
   expect(s.sent).toEqual([{ ...letter, cc: [], threadId: null }]);
+});
+
+it("[I-261223-74o2] sends no approval card for a letter while there are untold results, and shows the card once they are told", async () => {
+  const s = await setup();
+  const held = await s.tools.execute(s.call("call:untold", letter), { tellFirst: true });
+  expect(held).toMatchObject({ outcome: "failed", errorCode: RESULTS_NOT_TOLD });
+  expect(await s.approvals()).toEqual([]);
+  expect(s.sent).toEqual([]);
+  const told = await s.tools.execute(s.call("call:told", letter));
+  expect(told.outcome).toBe("awaiting_approval");
+  expect(await s.approvals()).toHaveLength(1);
+  expect(s.sent).toEqual([]);
 });
 
 it("[MAIL-2][reverse] a no from the owner sends nothing, and bad input never reaches the approval card or Gmail", async () => {
@@ -524,6 +541,55 @@ it("[ADR-0285] with the hold set to 0, a letter that goes out on a standing yes 
   expect(s.sent).toHaveLength(2);
 });
 
+const MINE = ["andy@gmail.com", "andy@work.example"];
+const toMyself = { ...letter, to: ["Andy@Gmail.com"], cc: ["andy@work.example"] };
+
+it("[ADR-0382] a letter that only goes to the owner's own mailboxes goes out without a card, and says why in what was done", async () => {
+  const s = await setup(undefined, undefined, false, MINE);
+  await s.externalContent.mark(RUN_ID, "browser_page");
+  expect((await s.tools.execute(s.call("call:mine", toMyself))).outcome).toBe("succeeded");
+  expect(s.sent).toEqual([{ ...toMyself, threadId: null }]);
+  expect(await s.entries()).toMatchObject([
+    { state: "done", basis: "rule", basisRef: "action_preauthorize_mail_to_owner" },
+  ]);
+});
+
+it("[ADR-0382] Himawari is told that a letter only to the owner goes out without a card, and that outside mail still asks", async () => {
+  const s = await setup(undefined, undefined, false, MINE);
+  const told = JSON.stringify(s.offered.find(({ name }) => name === "mail_send"));
+  expect(told).toContain("收件人和抄送全是用户自己连上的邮箱时不出卡");
+  expect(told).toContain("外面的事叫醒的那一轮除外");
+});
+
+it.each([
+  ["a stranger in copy", { ...toMyself, cc: ["andy@work.example", "tanaka@example.com"] }, MINE],
+  ["a look-alike address", { ...letter, to: ["andy@gmail.com.example"] }, MINE],
+  ["no mailbox known to be the owner's", toMyself, []],
+])("[ADR-0382] REVERSE: %s still asks first", async (_name, args, mine) => {
+  const s = await setup(undefined, undefined, false, mine);
+  expect((await s.tools.execute(s.call("call:others", args))).outcome).toBe("awaiting_approval");
+  expect(s.sent).toEqual([]);
+});
+
+it("[ADR-0382] a letter to the owner that goes out without a card can be taken back for a few seconds", async () => {
+  let s: Awaited<ReturnType<typeof setup>> | undefined;
+  s = await setup(
+    undefined,
+    {
+      seconds: 0,
+      whileWaiting: async () => {
+        const held = (await s?.entries())?.find(({ state }) => state === "started");
+        if (held) await s?.withdraw(held.id);
+      },
+    },
+    false,
+    MINE,
+  );
+  expect((await s.tools.execute(s.call("call:back", toMyself))).outcome).not.toBe("succeeded");
+  expect(await s.entries()).toMatchObject([{ state: "not_done", basis: "rule" }]);
+  expect(s.sent).toEqual([]);
+});
+
 it("[ADR-0322] REVERSE: a restart after the hold window ended does not send again, and the entry says the result is unknown", async () => {
   let crash = true;
   let stopped: () => void = () => undefined;
@@ -579,6 +645,60 @@ it("[MAIL-ATT-1] a file from the conversation goes on the approval card with its
   expect(file?.mediaType).toBe("application/pdf");
   expect(Buffer.from(file?.bytes ?? []).equals(Buffer.from(bytes))).toBe(true);
   expect(s.sent[0]?.body).toBe(longBody);
+});
+
+it.each([
+  ["the full path a command prints", "/home/himawari/workspace/report/見積書.pdf"],
+  ["a path that starts here", "./report/見積書.pdf"],
+])("[MAIL-ATT-3] %s finds the same file", async (_name, given) => {
+  const s = await setup(undefined, undefined, true);
+  await s.addFile("report/見積書.pdf", new Uint8Array(2048));
+  const waiting = await s.tools.execute(
+    s.inThread(s.call("call:att:path", { ...letter, attachments: [given] })),
+  );
+  expect(waiting.outcome).toBe("awaiting_approval");
+  const [pending] = await s.approvals();
+  expect(pending?.display?.bodyPreview).toContain("附件：見積書.pdf（2 KB）");
+});
+
+it("[MAIL-ATT-4] a file a helper thread made can be attached", async () => {
+  const s = await setup(undefined, undefined, true);
+  await s.addFile("旅行.pdf", new Uint8Array(4096), "application/pdf", false, "thread-helper");
+  const waiting = await s.tools.execute(
+    s.inThread(s.call("call:att:helper", { ...letter, attachments: ["旅行.pdf"] })),
+  );
+  expect(waiting.outcome).toBe("awaiting_approval");
+  const [pending] = await s.approvals();
+  expect(pending?.display?.bodyPreview).toContain("附件：旅行.pdf（4 KB）");
+});
+
+it("[MAIL-ATT-5] in a trial run the file it just wrote is found", async () => {
+  const s = await setup(undefined, undefined, true, [], { "表.csv": new Uint8Array(1024) });
+  const waiting = await s.tools.execute(
+    s.inThread(
+      s.call("call:att:trial", {
+        ...letter,
+        attachments: ["/home/himawari/workspace/表.csv"],
+      }),
+    ),
+  );
+  expect(waiting.outcome).toBe("awaiting_approval");
+  const [pending] = await s.approvals();
+  expect(pending?.display?.bodyPreview).toContain("附件：表.csv（1 KB）");
+});
+
+it.each([
+  ["a part of the name", "書.pdf"],
+  ["a path that leaves the workspace", "../workspace/../見積書.pdf"],
+  ["a file another thread deleted", "gone.pdf"],
+])("[MAIL-ATT-6][reverse] %s is not found", async (_name, given) => {
+  const s = await setup(undefined, undefined, true);
+  await s.addFile("見積書.pdf", new Uint8Array(10));
+  await s.addFile("gone.pdf", new Uint8Array(10), "application/pdf", true, "thread-helper");
+  const missing = await s.tools.execute(
+    s.inThread(s.call("call:att:not", { ...letter, attachments: [given] })),
+  );
+  expect(parsed(missing)).toEqual({ status: "attachment_not_found", paths: [given] });
 });
 
 it("[MAIL-ATT-2][reverse] a file that is not in this conversation, was deleted, or is too big never reaches the approval card or Gmail", async () => {

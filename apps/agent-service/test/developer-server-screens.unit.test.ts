@@ -93,6 +93,18 @@ function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
       );
   proposal("p-0000000001", "2026-12-13T01:00:00.000Z", null);
   proposal("p-0000000002", "2026-12-13T02:00:00.000Z", "rejected");
+  for (const [id, source, state, at] of [
+    ["kept", "self_proposed", "better", "2026-12-14T00:10:00.000Z"],
+    ["dropped", "owner_asked", "not_better", "2026-12-14T01:10:00.000Z"],
+    ["halted", "imported", "stopped", "2026-12-14T02:10:00.000Z"],
+  ] as const)
+    database
+      .prepare(
+        `INSERT INTO skill_trials (id, owner_id, agent_id, name, source, content_ref, digest, plan_ref,
+           evidence_ref, run_id, tool_call_id, state, result_ref, created_at, settled_at)
+         VALUES (?, 'o', 'a', ?, ?, 'p', ?, 'p', 'p', 'run:split', ?, ?, 'p', ?, ?)`,
+      )
+      .run(id, id, source, "0".repeat(64), id, state, at, at);
   database
     .prepare(
       `INSERT INTO app_connections (owner_id, agent_id, name, tokens_ref, status, connected_at,
@@ -102,7 +114,16 @@ function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
     .run("2026-12-01T00:00:00.000Z", "2026-12-12T00:00:00.000Z");
 }
 
-async function developer() {
+const VOIDED_EXAM = (commit: string, recordedAt: string) =>
+  JSON.stringify({
+    schema: "himawari-eval-void.v1",
+    suite: "recall-pick",
+    commit,
+    recordedAt,
+    reason: "quota",
+  });
+
+async function developer(laterLines: readonly string[] = []) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-server-"));
   directories.push(stateRoot);
   await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
@@ -206,20 +227,21 @@ async function developer() {
   await writeFile(
     path.join(stateRoot, "evals", "rounds.jsonl"),
     [
-      round("memory-retrieval", "记忆检索", ["memory"], OLD, "2026-12-13T01:00:00.000Z", [
+      round("recall-pick", "记忆检索", ["memory"], OLD, "2026-12-13T01:00:00.000Z", [
         ["q1", true],
         ["q2", true],
         ["q3", false],
       ]),
-      round("memory-retrieval", "记忆检索", ["memory"], LIVE, "2026-12-14T01:00:00.000Z", [
+      round("recall-pick", "记忆检索", ["memory"], LIVE, "2026-12-14T01:00:00.000Z", [
         ["q1", true],
         ["q2", false, "找回了别的店"],
-        ["q3", false],
+        ["q3", false, "该找回 ramen-shop，实际什么都没找回"],
       ]),
       round("owner-rule", "主人规则", ["proactive"], LIVE, "2026-12-14T01:10:00.000Z", [
         ["r1", true],
         ["r2", true],
       ]),
+      ...laterLines,
     ].join("\n"),
   );
   const control = new ProductionDeveloperControl({
@@ -230,6 +252,7 @@ async function developer() {
     releaseHistory: releaseHistoryReader(releases, fixedTimeZone("Asia/Tokyo")),
     evalRounds: evalRoundsReader(path.join(stateRoot, "evals", "rounds.jsonl")),
     clock: { now: () => NOW },
+    models: [],
     contextLimits: contextLimitsOf([]),
   });
   const read = async (screen: DeveloperScreenName, target: string | null = null) => {
@@ -270,7 +293,7 @@ const rows = (screen: DeveloperScreen) =>
     card.rows.map((entry) => [entry.title, entry.detail, entry.value, entry.valueTone]),
   );
 
-describe("I-261215-8jxi: server, model, evals, feature and version pages show recorded facts", () => {
+describe("I-261215-8jxi: server, model, recall and version pages show recorded facts", () => {
   it("shows what runs, what failed to ship, how long the machine was up and how it was loaded", async () => {
     const { read, close } = await developer();
     try {
@@ -316,25 +339,21 @@ describe("I-261215-8jxi: server, model, evals, feature and version pages show re
   it("names the suites that went backwards, the questions newly wrong and how each wrong one fails", async () => {
     const { read, close } = await developer();
     try {
-      const evals = await read("evals");
-      expect(blocks(evals, "headline")[0]?.items[0]).toMatchObject({
-        value: "1",
-        valueTone: "red",
-        label: "套比上一版退步",
-        sub: "2026.1214.1 对比 2026.1213.1",
+      const recall = await read("recall");
+      expect(recall.blocks[0]).toEqual({
+        kind: "verdict",
+        judgement: "bad",
+        title: "记忆检索：1 道题新答错了",
+        detail: "3 道题答对 1 道",
       });
-      expect(rows(evals)).toEqual([
-        ["那家拉面店叫什么", "记忆检索 · 找回了别的店", null, "ink"],
-        ["记忆检索", null, "1 / 3", "red"],
+      expect(rows(recall)).toEqual([
+        ["没答对的", null, "2 / 3", "ink"],
+        ["1 / 3", "12-14，1 次", null, "ink"],
+        ["2 / 3", "12-13，1 次", null, "ink"],
         ["主人规则", null, "2 / 2", "ink"],
       ]);
-      expect(blocks(evals, "section").map((section) => section.title)).toEqual([
-        "这一版新错的题",
-        "记忆",
-        "主动",
-      ]);
 
-      const suite = await read("suite", "memory-retrieval");
+      const suite = await read("suite", "recall-pick");
       expect(suite.title).toBe("记忆检索");
       expect(blocks(suite, "headline")[0]?.items[0]).toMatchObject({
         value: "1 / 3",
@@ -346,8 +365,8 @@ describe("I-261215-8jxi: server, model, evals, feature and version pages show re
           card.rows.map((entry) => [entry.title, entry.detail, entry.detailTone, entry.value]),
         ),
       ).toEqual([
-        ["那家拉面店叫什么", "这一版新错 · 错成：找回了别的店", "red", null],
-        ["q3", "一直错", "sub", null],
+        ["那家拉面店叫什么", "这一版新错\n找回了别的店", "red", null],
+        ["这道题没写标题", "一直错", "sub", null],
         ["其余 1 题", null, "sub", "最近 2 版都对"],
       ]);
 
@@ -364,57 +383,73 @@ describe("I-261215-8jxi: server, model, evals, feature and version pages show re
     }
   });
 
-  it("counts real use per feature and lists exactly the runs behind each count", async () => {
+  it("[I-261229-2yxe] 额度用完没考成的那场不当成绩：好坏、逐题、上一版都看前后考成的，记录还在并写明没考成", async () => {
+    const { read, close } = await developer([VOIDED_EXAM(LIVE, "2026-12-14T01:00:00.000Z")]);
+    try {
+      const recall = await read("recall");
+      expect(recall.blocks[0]).toMatchObject({
+        judgement: "good",
+        title: "3 道题答对 2 道，过线",
+        detail: "12-13 考的",
+      });
+      expect(rows(recall).slice(0, 3)).toEqual([
+        ["没答对的", null, "1 / 3", "ink"],
+        ["没考成", "12-14，1 次，套餐额度用完，题没答完，不算成绩", null, "ink"],
+        ["2 / 3", "12-13，1 次", null, "ink"],
+      ]);
+      const suite = JSON.stringify(await read("suite", "recall-pick"));
+      expect(suite).toContain("2 / 3");
+      expect(suite).toContain("还没有上一版可比");
+      expect(suite).not.toContain("这一版新错");
+      expect(suite).not.toContain("少对");
+      expect(JSON.stringify(await read("home"))).not.toContain("新答错了");
+      const version = await read("version", `${LIVE_START}|${LIVE_RELEASE}`);
+      expect(rows(version)[0]).toEqual(["评测", null, "没有退步", "ink"]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("[I-261229-2yxe] REVERSE: 别的提交没考成、或者没考成之后同一个提交重考过，成绩照算", async () => {
+    for (const line of [
+      VOIDED_EXAM(WAITING, "2026-12-15T01:00:00.000Z"),
+      VOIDED_EXAM(LIVE, "2026-12-14T00:59:59.000Z"),
+    ]) {
+      const { read, close } = await developer([line]);
+      try {
+        expect((await read("recall")).blocks[0]).toMatchObject({
+          judgement: "bad",
+          detail: "3 道题答对 1 道",
+        });
+      } finally {
+        await close();
+      }
+    }
+  });
+
+  it("puts a broken app, a stuck job and a newly wrong question on home, each opening its own page", async () => {
     const { read, close } = await developer();
     try {
       const home = await read("home");
-      const homeRows = blocks(home, "card").flatMap((card) => card.rows);
-      expect(homeRows.find((entry) => entry.title === "评测退步")).toMatchObject({
-        value: "1 套",
-        valueTone: "red",
-        open: { screen: "evals", target: null },
+      expect(home.blocks[0]).toMatchObject({
+        kind: "verdict",
+        judgement: "bad",
+        title: "5 件要看",
       });
       expect(
-        homeRows
-          .filter((entry) => entry.open?.screen === "feature")
-          .map((entry) => [entry.title, entry.detail, entry.value]),
+        blocks(home, "card")[0]?.rows.map((entry) => [
+          entry.title,
+          entry.value,
+          entry.valueTone,
+          entry.open?.screen,
+        ]),
       ).toEqual([
-        ["长期记忆", "评测漏掉", "2 / 3"],
-        ["接应用办事", "工具失败率", "—"],
-        ["主动", "提案被拒或没理", "100%"],
-        ["拆任务", "子任务失败", "1 次"],
+        ["服务器：最近一次上线失败", null, "red", "server"],
+        ["有轮次失败", "2 轮", "red", "failed"],
+        ["记忆检索：1 道题新答错了", "1 题", "red", "suite"],
+        ["接应用办事：gmail 要重新授权", "断了", "red", "errands"],
+        ["后台的活：停在半路", "1 件", "red", "jobs"],
       ]);
-
-      const apps = await read("feature", "apps");
-      expect(apps.title).toBe("接应用办事");
-      expect(rows(apps)).toEqual([
-        ["工具调用失败率", null, "—", "ink"],
-        ["你拒绝的批准", null, "1 / 1", "ink"],
-        ["做完又撤回", null, "0 次", "ink"],
-        ["要重新授权的连接", null, "1 个", "red"],
-        ["还没有评测成绩", null, null, "ink"],
-      ]);
-      const proactive = await read("feature", "proactive");
-      expect(rows(proactive)).toEqual([
-        ["发出的提案", null, "2 条", "ink"],
-        ["你采纳 / 没理 / 拒绝", null, "0 / 1 / 1", "ink"],
-        ["条件满足、触发了的任务", null, "0 个", "ink"],
-        ["主人规则", null, "2 / 2", "ink"],
-      ]);
-      const tasks = await read("feature", "tasks");
-      expect(rows(tasks).slice(0, 3)).toEqual([
-        ["拆了子任务的轮次", null, "1 轮", "ink"],
-        ["子任务失败 / 卡住", null, "1 / 1", "ink"],
-        ["你停掉的子任务", null, "0 个", "ink"],
-      ]);
-
-      const listed = async (target: string) =>
-        blocks(await read("runs", target), "card")
-          .flatMap((card) => card.rows)
-          .map((entry) => entry.open?.target ?? entry.title);
-      expect(await listed("denied")).toEqual(["run:asked"]);
-      expect(await listed("subtaskfailed")).toEqual(["run:split"]);
-      expect(await listed("undone")).toEqual(["这段时间没有"]);
     } finally {
       await close();
     }

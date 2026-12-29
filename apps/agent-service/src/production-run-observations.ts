@@ -12,7 +12,7 @@ const REMEMBERED_TOOL_CALLS = 512;
 const REMEMBERED_RUNS = 256;
 
 export interface RunObservationRecording {
-  readonly store: RunObservationStorePort;
+  readonly store: Pick<RunObservationStorePort, "recordToolCall" | "recordFirstText">;
   readonly onFailure: (error: unknown) => void;
 }
 
@@ -68,6 +68,7 @@ export function observeRunEvents(input: {
           toolCallId: event.toolCallId,
           tool: event.toolName,
           outcome: event.outcome.outcome,
+          errorCode: event.outcome.errorCode || null,
           durationMs: execution
             ? elapsedMs(execution.startedAt, execution.endedAt)
             : elapsedMs(startedAt, event.occurredAt),

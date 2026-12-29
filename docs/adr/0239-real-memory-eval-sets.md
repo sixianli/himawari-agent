@@ -18,6 +18,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 - [背景](#context)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [业界怎么做](#industry)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -38,7 +39,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 ## 前提
 
 1. 合成集不含真实记忆：`evals/memory-retrieval/dataset.json` 第 3 行，“合成数据，不含 Andy 的真实记忆。”
-2. “已确认”的定义：记忆状态为 `active` 且 `tentative` 为假。`packages/persistence-sqlite/src/migrations/0054_memory_consolidation.sql` 加了 `tentative` 列，`durable-memory-service.ts` 的 `confirm` 把它置为假。
+2. “已确认”的定义：记忆状态为 `active`，而且来源（`origin`）不是只当资料的那几种（邮件、网页、应用、没说要存的文件、感知记录、还没核对）。2026-12-22 以前看的是 `tentative` 列，由 [ADR 0378](0378-a-memory-counts-by-who-said-it-not-by-what-the-chat-has-read.md) 换成来源。
 3. 原话在记忆历史的 `quote_ref` 里，生产上加密保存，只有服务进程能解密：`apps/agent-service/src/production-real-eval.ts` 的 `quoteRefOfMemory` 找到它，`readQuote` 用服务进程传入的 `realEvalProtector` 解密。所以出题、作答、判分只能在生产服务进程里做，真实内容不进仓库。
 4. 删除记忆会连带清掉原话：`packages/persistence-sqlite/src/sqlite-governed-deletion.ts`，`SELECT quote_ref FROM memory_history_events WHERE memory_id = ?`。
 5. 决策评价已有换算函数：`packages/calibration/src/index.ts` 的 `calibrationGroup`、`summarizeDecisions`、`proportion`（Wilson 区间，`DEFAULT_MINIMUM_SAMPLES = 5`，样本不足 5 条不出比例）。
@@ -53,7 +54,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 ## 决定
 
 1. **两张新表。**`real_eval_questions` 是题库：每行一道题，记着记忆编号、记忆版本、题型（`fact` 事实、`preference` 偏好、`time` 时间、`abstain` 拒答）、题干（加密 payload，即加密保存的一段内容）、出题模型、出题提示词的 sha256、入库和退役时间。标准答案不复制，判分时从原记忆和原话现读。`real_eval_runs` 每次运行一行，只记分数、计数和标识（各项得分、题数、费用、记忆编号和版本、错误名），不含记忆正文、原话、题干或回答。删除记忆时外键级联删掉它的题，治理删除顺带删掉题干 payload。
-2. **出题只用已确认的记忆。**待确认、已被取代、过期或未生效、模型不可见、找不到原话的记忆不出题。记忆变成这些状态之一，或者记忆被改过（版本号变了），它的旧题退役、不再计分；改过的记忆下一次重新出题。模型只写题干，题干当不可信输入：限长、限 JSON 结构，和原话或记忆正文有连续 6 个字相同、含同一个两位以上数字，或含同一个日期时刻（“十二月”和“12 月”、“七点”和“7 点”算同一个；“一点”只在前面有“下午”这类时段词、或后面跟着“钟”“整”“半”“几分”时才算钟点，免得“一点也不”被当成时间）就当泄题丢弃，含银行卡号、密码这类敏感值就丢弃。模型说这条记忆出不了题，或者题被丢弃时，同一版本以后不再问，免得每周为同一条记忆重复花钱；只有模型的回复不是合法 JSON 这一种例外，下次照常再问。记忆正文或原话取不到时，这条记忆跳过（计为 `source_missing`），同一版本以后也不再问，免得它每周占掉新题名额；读取（解密）出错时也跳过（计为 `source_unreadable`），但不占名额、下次照常再试，因为出错可能是临时的；一轮最多读名额 4 倍的记忆，读满就留到下一轮，免得一批解不开的记忆让一轮读个没完；上一轮读不出的记忆编号记在运行记录的 `unreadable` 里，下一轮排到最后再读，所以一批解不开的记忆挡不住后面的好记忆。作答时题干、正文或原话读不出的题计为答不了，不影响其他题；档案和检索里读不出的记忆当作没有，不让整轮失败。题库没收下的题，题干 payload 当场删掉；删除出错时把它的编号记进这次运行记录，以后每次运行开头把最近运行记录里的这些编号都再删一次（已经删掉的再删不出错），直到删掉为止；运行记录本身也写不进去时这些编号会丢，题干留在库里：题库说已有同一版本的题时，这个版本以后也不再出题；写入出错时这次运行记为失败，隔一天重试。退役的题保留在题库里（题干 payload 被题库行引用着，删不掉），记忆被删除时随题一起删。出题模型可以为每条记忆另出一道拒答题（问一个记忆里没有的人或事），正确回答是“没有这条记忆”，这是反向用例；模型认为出不了时可以不出。
+2. **出题只用已确认的记忆。**只当资料的、已被取代、过期或未生效、模型不可见、找不到原话的记忆不出题。记忆变成这些状态之一，或者记忆被改过（版本号变了），它的旧题退役、不再计分；改过的记忆下一次重新出题。模型只写题干，题干当不可信输入：限长、限 JSON 结构，和原话或记忆正文有连续 6 个字相同、含同一个两位以上数字，或含同一个日期时刻（“十二月”和“12 月”、“七点”和“7 点”算同一个；“一点”只在前面有“下午”这类时段词、或后面跟着“钟”“整”“半”“几分”时才算钟点，免得“一点也不”被当成时间）就当泄题丢弃，含银行卡号、密码这类敏感值就丢弃。模型说这条记忆出不了题，或者题被丢弃时，同一版本以后不再问，免得每周为同一条记忆重复花钱；只有模型的回复不是合法 JSON 这一种例外，下次照常再问。记忆正文或原话取不到时，这条记忆跳过（计为 `source_missing`），同一版本以后也不再问，免得它每周占掉新题名额；读取（解密）出错时也跳过（计为 `source_unreadable`），但不占名额、下次照常再试，因为出错可能是临时的；一轮最多读名额 4 倍的记忆，读满就留到下一轮，免得一批解不开的记忆让一轮读个没完；上一轮读不出的记忆编号记在运行记录的 `unreadable` 里，下一轮排到最后再读，所以一批解不开的记忆挡不住后面的好记忆。作答时题干、正文或原话读不出的题计为答不了，不影响其他题；档案和检索里读不出的记忆当作没有，不让整轮失败。题库没收下的题，题干 payload 当场删掉；删除出错时把它的编号记进这次运行记录，以后每次运行开头把最近运行记录里的这些编号都再删一次（已经删掉的再删不出错），直到删掉为止；运行记录本身也写不进去时这些编号会丢，题干留在库里：题库说已有同一版本的题时，这个版本以后也不再出题；写入出错时这次运行记为失败，隔一天重试。退役的题保留在题库里（题干 payload 被题库行引用着，删不掉），记忆被删除时随题一起删。出题模型可以为每条记忆另出一道拒答题（问一个记忆里没有的人或事），正确回答是“没有这条记忆”，这是反向用例；模型认为出不了时可以不出。
 3. **作答走和对话一样的记忆选取。**档案用 `OwnerProfileService.compose`，检索用同一个记忆搜索、同样的 `memoryLimit`，过了相关门槛的都带（[ADR 0286](0286-the-main-model-reads-and-writes-memory-itself.md) 起不再按 `maxSelectedMemories` 截条数），排除已在档案里的记忆，检索不改记忆的使用计数。只发一条作答请求，不开对话线程。偏离：对话里还有规则块、对话历史和 `memory_search` 工具，这里都没有，所以分数量的是“档案加一次检索”的回忆能力。
 4. **判分。**回答完整包含原话（归一化后至少 8 个字）直接判对；其余交判分模型，输出对、错、拒答三选一。分数分开报：固定面板（运行开始前就在题库里的题，看趋势）、本周新题、拒答题、检索命中（标准记忆有没有被选进作答材料）。每项附 Wilson 区间，不足 5 题不出比例。
 5. **决策评测这次只计数。**从决策记录取最近 365 天主人评价过的决策，用 `summarizeDecisions` 分成五组（提醒了、没提醒、记下了、没记、整理），主人评“有用”算做对，其余算做错，记进同一次运行的结果。重放当时的输入要用到不在决策记录里的证据，等某组评价满 5 条再另开 PR。
@@ -64,6 +65,23 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 10. **报告。**`node scripts/operations/real-eval-report.mjs <product.sqlite>` 只读打开数据库，按时间倒序列出每次运行的分数和费用。
 
 [返回阅读导航](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/persistence-sqlite/test/real-eval.contract.test.ts`「adds each memory revision and kind once, lists in order and retires once」；`test/integration/real-memory-eval.test.ts`「banks questions from confirmed memories only, scores through real search and stores numbers only」 | |
+| 2 | 已做 | `packages/application/test/real-memory-eval.unit.test.ts`「retires a banked question when its memory changes revision or disappears」；`packages/application/test/real-memory-eval-service.unit.test.ts`「drops leaking questions and does not ask again about a rejected memory version」；`packages/application/test/real-memory-eval.unit.test.ts`「rejects a question carrying a sensitive value」；`packages/application/test/real-memory-eval-service.unit.test.ts`「deletes the stored question text when the bank does not keep the question」 | |
+| 3 | 已做 | `test/integration/real-memory-eval.test.ts`「banks questions from confirmed memories only, scores through real search and stores numbers only」；`packages/application/test/real-memory-eval-service.unit.test.ts`「searches with the classification of the memory behind the question」 | |
+| 4 | 已做 | `packages/application/test/real-memory-eval.unit.test.ts`「takes the fast path only when the answer contains the whole quote」；`packages/application/test/real-memory-eval.unit.test.ts`「reports fixed panel, fresh items, abstain and retrieval separately」 | |
+| 5 | 已做 | `packages/application/test/real-memory-eval-service.unit.test.ts`「adds the rated decision groups to the run without any model call」 | |
+| 6 | 已做 | `packages/application/test/real-memory-eval.unit.test.ts`「refuses a call that would pass the cap and keeps counting actual spend」；`packages/application/test/real-memory-eval-service.unit.test.ts`「stops at once when a call costs more than its estimate」；`apps/agent-service/test/production-real-eval.unit.test.ts`「counts a run that never got recorded as having spent its whole allowance」 | |
+| 7 | 已做 | `apps/agent-service/test/production-real-eval.unit.test.ts`「never runs while off」；`apps/agent-service/test/production-real-eval.unit.test.ts`「runs weekly when no run finished in the last week, retrying a failed one after a day」；`apps/agent-service/test/production-real-eval.unit.test.ts`「masks sensitive values and keeps the file private to the service user」 | |
+| 8 | 已做 | `npm run eval:memory-gate`；`npm run check:memory-relevance` | |
+| 9 | 已做 | `packages/persistence-sqlite/src/data-export/export.ts`「记忆评测的题库和每次评测的分数」；`npm run check:data-export` | |
+| 10 | 已做 | 这个测试跑完后用报告脚本的 `readRuns` 读回：`test/integration/real-memory-eval.test.ts`「banks questions from confirmed memories only, scores through real search and stores numbers only」 | |
 
 <a id="industry"></a>
 

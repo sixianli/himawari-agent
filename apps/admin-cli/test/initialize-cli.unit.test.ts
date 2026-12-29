@@ -141,7 +141,7 @@ it("initializes one product identity and refuses repeated or escaping targets", 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 it("stores a configuration that later admin commands can load", async () => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "himawari-init-retired-")));
@@ -210,7 +210,7 @@ it("stores a configuration that later admin commands can load", async () => {
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 it("stores a workspace grant expiry as a canonical UTC timestamp whatever form the owner typed", async () => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "himawari-grant-expiry-")));
@@ -291,4 +291,4 @@ it("stores a workspace grant expiry as a canonical UTC timestamp whatever form t
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 30_000);

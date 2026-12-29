@@ -5,18 +5,20 @@ import path from "node:path";
 import { Transform } from "node:stream";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { browserAt } from "../../scripts/operations/browser-walk/browser-at.mjs";
+import { browserAt, pause } from "../../scripts/operations/browser-walk/browser-at.mjs";
+import { walkRound } from "../../scripts/operations/browser-walk/round.mjs";
 import { type Visit, verdict, walker } from "../../scripts/operations/browser-walk/walk.mjs";
 import { CALL_MS, ComputerOnThisMachine, freePort } from "../fixtures/browser-tool-harness.ts";
 import { walkOnTheHost } from "../fixtures/browser-walk-host.ts";
 import { serveThisComputer } from "../fixtures/computers-socket.ts";
 
+const ACTION_TIMEOUT_MS = 3_000;
 const LIMITS = {
   maxOutputBytes: 8_388_608,
   maxTextChars: 20_000,
   stepImageQuality: 30,
   navigationTimeoutMs: 15_000,
-  actionTimeoutMs: 3_000,
+  actionTimeoutMs: ACTION_TIMEOUT_MS,
   settleMs: 300,
   slowAfterMs: 5_000,
   reopenAfterMs: 2_000,
@@ -28,6 +30,9 @@ const PAGES: Readonly<Record<string, string>> = {
   "links.invalid": `<title>l</title><a href="http://search.invalid/">elsewhere</a><p>${WORDS}</p>`,
   "poster.invalid": `<title>p</title><p>${WORDS}</p>`,
   "covered.invalid": `<title>c</title><input aria-label="Search"><p>${WORDS}</p><div style="position:fixed;inset:0;background:#8888">sign in first</div>`,
+  "banner.invalid": `<meta name="viewport" content="width=device-width"><title>b</title><div style="height:560px"></div><input aria-label="Search"><p style="height:1500px">${WORDS}</p><div style="position:fixed;left:0;right:0;bottom:0;height:65%;background:#8888">may we use cookies</div>`,
+  "slow.invalid": `<title>h</title><a href="http://late.invalid/">elsewhere</a><p>${WORDS}</p>`,
+  "deaf.invalid": `<title>d</title><input aria-label="Search"><p>${WORDS}</p><script>document.querySelector("input").addEventListener("beforeinput", (key) => key.preventDefault())</script>`,
   "white.invalid": "<title>w</title><body></body>",
 };
 
@@ -76,10 +81,37 @@ async function visits(...hosts: string[]) {
   return seen;
 }
 
+async function roundOver(options: {
+  readonly asked: readonly string[];
+  readonly drawn: readonly string[];
+  readonly loseTaps?: boolean;
+}) {
+  const walk = newWalk();
+  const site = (host: string) => ({ url: `http://${host}/`, source: "popular" as const });
+  const waiting = [...options.drawn];
+  tapsAreLost = options.loseTaps ?? false;
+  try {
+    const { visits: seen } = await walkRound({
+      asked: options.asked.map(site),
+      visit: walk.visit,
+      draw: async () => waiting.splice(0, 1).map(site),
+      missesToBeSure: 3,
+      timeIsUp: new Promise(() => undefined),
+      passedBefore: new Set(),
+      say: () => undefined,
+    });
+    return { seen, undrawn: waiting.length };
+  } finally {
+    tapsAreLost = false;
+    walk.leave();
+  }
+}
+
 const onTheHost = (options: {
   readonly uses: readonly string[];
   readonly journal?: string;
   readonly arguments?: readonly string[];
+  readonly walkWithinMs?: number;
 }) =>
   walkOnTheHost({
     ...options,
@@ -95,14 +127,19 @@ const onTheHost = (options: {
 beforeAll(async () => {
   directory = await mkdtemp(path.join(testTemporaryRoot(), "browser-walk-"));
   computer = new ComputerOnThisMachine(path.join(directory, "home"), await freePort());
-  pages = createServer((request, response) => {
+  pages = createServer(async (request, response) => {
     if (!request.headers["proxy-authorization"]) {
       response.writeHead(407, { "proxy-authenticate": 'Basic realm="egress"' });
       response.end();
       return;
     }
     const { hostname } = new URL(request.url ?? "/", "http://other.invalid");
-    if (hostname === "silent.invalid" || hostname === "down.invalid") return;
+    if (/^(?:silent\d?|down)\.invalid$/u.test(hostname)) return;
+    if (hostname === "cuts.invalid") {
+      request.socket.destroy();
+      return;
+    }
+    if (hostname === "late.invalid") await pause(ACTION_TIMEOUT_MS + 1_000);
     response.writeHead(hostname === "refuses.invalid" ? 403 : 200, {
       "content-type": "text/html; charset=utf-8",
     });
@@ -173,6 +210,27 @@ describe("the walk that uses the browser the way the phone does", () => {
   );
 
   it(
+    "[I-261224-ugnp] does not say a touch was lost when Himawari's own click took longer than the owner was given",
+    async () => {
+      tapsAreLost = true;
+      const [slow] = await visits("slow.invalid").finally(() => {
+        tapsAreLost = false;
+      });
+      expect(slow).toMatchObject({ ok: true, phase: "shown", touch: "untried" });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261224-ugnp] brings the field it asks the owner to touch out from under a banner",
+    async () => {
+      const [banner] = await visits("banner.invalid");
+      expect(banner).toMatchObject({ ok: true, phase: "shown", touch: "typed" });
+    },
+    CALL_MS,
+  );
+
+  it(
     "[ADR-0392][reverse] fails when the owner's touches never arrive though Himawari's do",
     async () => {
       tapsAreLost = true;
@@ -184,6 +242,52 @@ describe("the walk that uses the browser the way the phone does", () => {
         { ok: false, touch: "none" },
       ]);
       expect(verdict(seen)).toMatchObject({ broken: true, goBack: true });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261226-fva9] a single site that ignores a touch is not a broken browser: other sites are drawn until one answers",
+    async () => {
+      const { seen, undrawn } = await roundOver({
+        asked: ["poster.invalid", "covered.invalid", "deaf.invalid"],
+        drawn: ["poster.invalid", "search.invalid", "links.invalid"],
+      });
+      expect(seen.map(({ touch }) => touch)).toEqual([
+        "untried",
+        "untried",
+        "none",
+        "untried",
+        "typed",
+      ]);
+      expect(undrawn).toBe(1);
+      expect(verdict(seen)).toMatchObject({ failed: 1, broken: false, goBack: false });
+      expect(verdict(seen.slice(0, 3))).toMatchObject({ broken: false, goBack: false });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261226-fva9][reverse] touches that never arrive are found even when the first sites have nothing to touch",
+    async () => {
+      const { seen } = await roundOver({
+        asked: ["poster.invalid"],
+        drawn: ["search.invalid", "links.invalid", "search.invalid", "links.invalid"],
+        loseTaps: true,
+      });
+      expect(seen.map(({ touch }) => touch)).toEqual(["untried", "none", "none", "none"]);
+      expect(verdict(seen)).toMatchObject({ broken: true, goBack: true });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261226-fva9] a popular site that hangs up on the browser is the site's own doing, unless no site opens at all",
+    async () => {
+      const { seen } = await roundOver({ asked: ["cuts.invalid", "search.invalid"], drawn: [] });
+      expect(seen[0]).toMatchObject({ ok: true, phase: "failed", why: "failed hung_up" });
+      expect(verdict(seen)).toMatchObject({ failed: 0, broken: false });
+      expect(verdict(seen.slice(0, 1))).toMatchObject({ broken: true, goBack: true });
     },
     CALL_MS,
   );
@@ -224,6 +328,22 @@ describe("the walk that uses the browser the way the phone does", () => {
       const again = await onTheHost({ uses: [], arguments: ["--same-questions"] });
       expect(again.output).toMatch(/^OPS_WALK used-1 PASS /mu);
       expect(again.status).toBe(0);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261224-ugnp] stops when its time is up, judges the sites it got to, and goes back only when it got to none",
+    async () => {
+      const uses = ["search.invalid", "silent1.invalid", "silent2.invalid", "silent3.invalid"];
+      const some = await onTheHost({ uses, walkWithinMs: 11_000 });
+      expect(some.output).toMatch(/^OPS_WALK used-1 PASS /mu);
+      expect(some.output).toMatch(/^OPS_WALK_TIME_UP \{"ms":11000,"unasked":[1-3]\}$/mu);
+      expect(some.output).toMatch(/^OPS_SEALED_KEY \S+$/mu);
+      expect(some.status, some.output).toBe(1);
+      const none = await onTheHost({ uses, walkWithinMs: 1 });
+      expect(none.output).toMatch(/^OPS_WALK_TIME_UP \{"ms":1,"unasked":4\}$/mu);
+      expect(none.status, none.output).toBe(3);
     },
     CALL_MS,
   );

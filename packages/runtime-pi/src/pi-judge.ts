@@ -1,11 +1,11 @@
-import type {
-  AssistantMessage,
-  AssistantMessageEventStream,
-  FetchFunction,
-} from "@earendil-works/pi-ai";
+import type { ClassifierContext, FetchFunction } from "@earendil-works/pi-ai";
+import { classify } from "@earendil-works/pi-ai/api/typesafe-system-one";
 import {
   EGRESS_PLACEHOLDER_LEGEND,
   type JudgmentAnswer,
+  type JudgmentAnswers,
+  type JudgmentAsk,
+  type JudgmentChoices,
   JudgmentFailure,
   type JudgmentFailureCode,
   type JudgmentKind,
@@ -14,27 +14,18 @@ import {
   type JudgmentQuestion,
   type JudgmentSettings,
   type JudgmentsConfiguration,
-  judgmentOfEachSchema,
-  judgmentSchema,
+  type JudgmentTogether,
   type ModelEgress,
   type ModelEgressContext,
   ModelEgressRefusedError,
   parseJudgment,
-  parseJudgmentOfEach,
 } from "@himawari-agent/application/runtime-port";
-import {
-  JUDGMENT_ANSWER,
-  JUDGMENT_ANSWER_EACH,
-  JUDGMENT_ANSWER_EACH_REASON_FIRST,
-  JUDGMENT_ANSWER_REASON_FIRST,
-} from "@himawari-agent/prompt-catalog";
-import { thinkingOff } from "./pi-model-transport.js";
-import type { PiModelBinding, PiModelBindingPort } from "./pi-runtime-adapter.js";
+import { JUDGMENT_ONE_OF_SEVERAL, renderPrompt } from "@himawari-agent/prompt-catalog";
+import type { ModelResponse, PiClassifierBindingPort } from "./pi-runtime-adapter.js";
+import { observeProviderResponses } from "./provider-response-observation.js";
 
 const RETRIES = 1;
-const CHOICE_TOKENS = 100;
-const REASON_TOKENS = 900;
-const EACH_REASON_TOKENS = 300;
+const ONLY_QUESTION = "judgment";
 
 export interface JudgmentUsage {
   readonly provider: string;
@@ -46,53 +37,24 @@ export interface JudgmentUsage {
 }
 
 export interface PiJudgeOptions {
-  readonly models: Pick<PiModelBindingPort, "resolve">;
+  readonly models: PiClassifierBindingPort;
   readonly egress: ModelEgress;
   readonly egressContext?: ModelEgressContext;
   readonly judgments: JudgmentsConfiguration;
   readonly fetch?: FetchFunction;
+  readonly onResponse?: (response: ModelResponse) => void;
   readonly onUsage?: (usage: JudgmentUsage) => void;
-  readonly onOutcome?: (kind: JudgmentKind, failure: JudgmentFailure | null) => void;
+  readonly onOutcome?: (
+    kind: JudgmentKind,
+    failure: JudgmentFailure | null,
+    askedAt: number,
+    sentAt: number | null,
+  ) => void;
 }
 
-interface Asked {
-  readonly kind: JudgmentKind;
-  readonly instructions: string;
-  readonly data: JudgmentQuestion["data"];
-  readonly schema: Readonly<Record<string, unknown>>;
-  readonly maxTokens: number;
-}
-
-type Payload = Readonly<Record<string, unknown>>;
-
-function answerFormat(api: string, schema: Asked["schema"]): Payload {
-  const off = thinkingOff(api);
-  const shape = (payload: Payload): Payload =>
-    api === "anthropic-messages"
-      ? {
-          ...payload,
-          output_config: {
-            ...(payload["output_config"] as Payload | undefined),
-            format: { type: "json_schema", schema },
-          },
-        }
-      : {
-          ...payload,
-          response_format: {
-            type: "json_schema",
-            json_schema: { name: "judgment", strict: true, schema },
-          },
-        };
-  const before = off["onPayload"] as ((payload: Payload) => Payload) | undefined;
-  return {
-    ...off,
-    onPayload: (payload: Payload) => shape(before === undefined ? payload : before(payload)),
-  };
-}
-
-function wordsOf(message: AssistantMessage): string {
-  return message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
-}
+type Asks<Choice extends string> = Readonly<Record<string, JudgmentAsk<Choice>>>;
+type Answers<Choice extends string> = Readonly<Record<string, JudgmentAnswer<Choice>>>;
+type ClassifierAnswers = Awaited<ReturnType<typeof classify>>["answers"];
 
 export class PiJudge implements JudgmentPort {
   readonly #options: PiJudgeOptions;
@@ -105,94 +67,97 @@ export class PiJudge implements JudgmentPort {
     return this.#options.judgments[kind];
   }
 
-  judge<Choice extends string>(
-    { kind, instructions, choices, data }: JudgmentQuestion<Choice>,
+  async judge<Choice extends string>(
+    question: JudgmentQuestion<Choice>,
     signal?: AbortSignal,
   ): Promise<JudgmentAnswer<Choice>> {
-    return this.#answered(
-      kind,
-      ({ reasonFirst }) => ({
-        kind,
-        instructions: `${instructions}\n\n${(reasonFirst ? JUDGMENT_ANSWER_REASON_FIRST : JUDGMENT_ANSWER).text}`,
-        data,
-        schema: judgmentSchema(choices, reasonFirst),
-        maxTokens: CHOICE_TOKENS + (reasonFirst ? REASON_TOKENS : 0),
-      }),
-      (text) => parseJudgment(text, choices),
-      signal,
-    );
+    const answers = await this.#answered(question, { [ONLY_QUESTION]: question }, signal);
+    return answers[ONLY_QUESTION] as JudgmentAnswer<Choice>;
   }
 
-  judgeEach<Choice extends string>(
-    { kind, instructions, choices, data, ids }: JudgmentOfEach<Choice>,
+  async judgeEach<Choice extends string>(
+    question: JudgmentOfEach<Choice>,
     signal?: AbortSignal,
   ): Promise<ReadonlyMap<string, JudgmentAnswer<Choice>>> {
-    return this.#answered(
-      kind,
-      ({ reasonFirst }) => ({
-        kind,
-        instructions: `${instructions}\n\n${(reasonFirst ? JUDGMENT_ANSWER_EACH_REASON_FIRST : JUDGMENT_ANSWER_EACH).text}`,
-        data,
-        schema: judgmentOfEachSchema(reasonFirst),
-        maxTokens:
-          CHOICE_TOKENS + ids.length * (CHOICE_TOKENS + (reasonFirst ? EACH_REASON_TOKENS : 0)),
-      }),
-      (text) => parseJudgmentOfEach(text, choices, ids),
+    const answers = await this.#answered(
+      question,
+      Object.fromEntries(
+        question.ids.map((id) => [
+          id,
+          {
+            instructions: `${question.instructions}\n\n${renderPrompt(JUDGMENT_ONE_OF_SEVERAL, { id })}`,
+            choices: question.choices,
+          },
+        ]),
+      ),
       signal,
     );
+    return new Map(Object.entries(answers));
   }
 
-  async #answered<Answer>(
-    kind: JudgmentKind,
-    asked: (settings: JudgmentSettings) => Asked,
-    parse: (text: string) => Answer,
+  async judgeTogether<Choices extends JudgmentChoices>(
+    question: JudgmentTogether<Choices>,
+    signal?: AbortSignal,
+  ): Promise<JudgmentAnswers<Choices>> {
+    const asks: Asks<string> = question.asks;
+    return (await this.#answered(question, asks, signal)) as JudgmentAnswers<Choices>;
+  }
+
+  async #answered<Choice extends string>(
+    { kind, data, rule }: Pick<JudgmentQuestion, "kind" | "data"> & Pick<JudgmentOfEach, "rule">,
+    asks: Asks<Choice>,
     signal: AbortSignal | undefined,
-  ): Promise<Answer> {
+  ): Promise<Answers<Choice>> {
     const settings = this.settings(kind);
     if (settings === undefined) throw new JudgmentFailure("NOT_CONFIGURED");
     const { onOutcome } = this.#options;
+    const askedAt = performance.now();
+    let sentAt: number | null = null;
+    const explained = (text: string) => `${text}\n\n${EGRESS_PLACEHOLDER_LEGEND}`;
     try {
-      const answer = parse(await this.#ask(asked(settings), settings, signal));
-      onOutcome?.(kind, null);
-      return answer;
+      const answers = await this.#ask(
+        data,
+        rule === undefined ? {} : { rule: explained(rule) },
+        Object.fromEntries(
+          Object.entries(asks).map(([id, { instructions, choices }]) => [
+            id,
+            {
+              type: "choice",
+              instructions: rule === undefined ? explained(instructions) : instructions,
+              criteria: Object.fromEntries(choices.map((choice) => [choice, ""])),
+            },
+          ]),
+        ),
+        settings,
+        signal,
+        () => {
+          sentAt ??= performance.now();
+        },
+      );
+      const read = Object.fromEntries(
+        Object.entries(asks).map(([id, { choices }]) => [id, parseJudgment(answers[id], choices)]),
+      );
+      onOutcome?.(kind, null, askedAt, sentAt);
+      return read;
     } catch (error) {
       const failure = error instanceof JudgmentFailure ? error : new JudgmentFailure("UNREACHABLE");
-      if (failure.code === "DECLINED") onOutcome?.(kind, null);
-      else if (failure.code !== "CANCELLED") onOutcome?.(kind, failure);
+      if (failure.code !== "CANCELLED") onOutcome?.(kind, failure, askedAt, sentAt);
       throw failure;
     }
   }
 
   async #ask(
-    { instructions, data, schema, maxTokens }: Asked,
+    data: JudgmentQuestion["data"],
+    toldOnce: { readonly rule?: string },
+    questions: ClassifierContext["questions"],
     { modelRef, timeoutMs }: JudgmentSettings,
     signal: AbortSignal | undefined,
-  ): Promise<string> {
-    const { models, egress, egressContext, onUsage } = this.#options;
+    onSent: () => void,
+  ): Promise<ClassifierAnswers> {
+    const { models, egress, egressContext, onResponse, onUsage } = this.#options;
     const tooLate = AbortSignal.timeout(timeoutMs);
-    const binding = await models.resolve(modelRef).catch((): PiModelBinding => {
-      throw new JudgmentFailure("MODEL_MISSING");
-    });
-    const { model, modelRuntime, resolveSecret } = binding;
-    if (resolveSecret === undefined) throw new JudgmentFailure("MODEL_MISSING");
-    const exchange = egress.exchange(egressContext);
-    const guarded = exchange.wrapFetch<FetchFunction>(this.#options.fetch ?? globalThis.fetch);
-    const shown = await exchange.maskedFields(data, "owner_message").catch((): never => {
-      throw new JudgmentFailure("NOT_SENT");
-    });
     let status = 0;
     let notSent = false;
-    const fetch: FetchFunction = async (input, init) => {
-      status = 0;
-      try {
-        const response = await guarded(input, init);
-        status = response.status;
-        return response;
-      } catch (error) {
-        if (error instanceof ModelEgressRefusedError) notSent = true;
-        throw error;
-      }
-    };
     const failed = (): JudgmentFailure => {
       const because = (code: JudgmentFailureCode) => new JudgmentFailure(code);
       if (signal?.aborted) return because("CANCELLED");
@@ -202,49 +167,51 @@ export class PiJudge implements JudgmentPort {
       if (status > 0) return because("ANSWER_INVALID");
       return because("UNREACHABLE");
     };
-    let message: AssistantMessage;
-    try {
-      message = await (
-        modelRuntime.stream(
-          model,
-          {
-            systemPrompt: `${instructions}\n\n${EGRESS_PLACEHOLDER_LEGEND}`,
-            messages: [
-              {
-                role: "user",
-                timestamp: Date.now(),
-                content: [{ type: "text", text: JSON.stringify(shown) }],
-              },
-            ],
-          },
-          {
-            ...answerFormat(model.api, schema),
-            apiKey: await resolveSecret(),
-            fetch,
-            cacheRetention: "none",
-            maxTokens: Math.min(maxTokens, model.maxTokens),
-            maxRetries: RETRIES,
-            timeoutMs,
-            signal: signal === undefined ? tooLate : AbortSignal.any([signal, tooLate]),
-          },
-        ) as AssistantMessageEventStream
-      ).result();
-    } catch {
-      throw failed();
-    }
-    const { usage, stopReason } = message;
-    const declined = message.rawStopReason === "refusal";
-    if (!declined && (stopReason === "error" || stopReason === "aborted")) throw failed();
-    onUsage?.({
-      provider: model.provider,
-      model: model.id,
-      inputTokens: usage.input + usage.cacheRead + usage.cacheWrite,
-      outputTokens: usage.output,
-      cacheReadTokens: usage.cacheRead,
-      cacheWriteTokens: usage.cacheWrite,
+    const exchange = egress.exchange(egressContext);
+    const guarded = observeProviderResponses(
+      exchange.wrapFetch<FetchFunction>((input, init) => {
+        onSent();
+        return (this.#options.fetch ?? globalThis.fetch)(input, init);
+      }),
+      onResponse && ((response) => onResponse({ ...response, modelRef })),
+    );
+    const { model, resolveSecret } = await models.resolveClassifier(modelRef).catch((): never => {
+      throw new JudgmentFailure("MODEL_MISSING");
     });
-    if (declined) throw new JudgmentFailure("DECLINED");
-    if (stopReason !== "stop") throw new JudgmentFailure("ANSWER_INVALID");
-    return wordsOf(message);
+    const state = await exchange.maskedFields(data, "owner_message").catch((): never => {
+      throw new JudgmentFailure("NOT_SENT");
+    });
+    const { answers, stopReason, usage } = await classify(
+      model,
+      { state: { ...toldOnce, ...JSON.parse(JSON.stringify(state)) }, questions },
+      {
+        apiKey: await resolveSecret(),
+        fetch: async (input, init) => {
+          status = 0;
+          try {
+            const response = await guarded(input, init);
+            status = response.status;
+            return response;
+          } catch (error) {
+            if (error instanceof ModelEgressRefusedError) notSent = true;
+            throw error;
+          }
+        },
+        maxRetries: RETRIES,
+        maxRetryDelayMs: timeoutMs,
+        signal: signal === undefined ? tooLate : AbortSignal.any([signal, tooLate]),
+      },
+    );
+    if (usage)
+      onUsage?.({
+        provider: model.provider,
+        model: model.id,
+        inputTokens: usage.input,
+        outputTokens: usage.output,
+        cacheReadTokens: usage.cacheRead,
+        cacheWriteTokens: usage.cacheWrite,
+      });
+    if (stopReason !== "stop") throw failed();
+    return answers;
   }
 }

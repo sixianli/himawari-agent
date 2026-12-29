@@ -97,6 +97,22 @@ describe("SQLite product schema contract", () => {
     });
   });
 
+  it("[ADR-0377] keeps the text of owed things in payloads and the ability list to names only", async () => {
+    const encryption = Object.fromEntries(
+      schemaCatalog
+        .filter(({ productPort }) => productPort === "OwedStorePort")
+        .map((entry) => [entry.table, entry.encryption]),
+    );
+    expect(encryption).toEqual({
+      abilities: "metadata_only",
+      owed_things: "metadata_only",
+      owed_changes: "payload_reference",
+      owed_requests: "metadata_only",
+      owed_asks: "metadata_only",
+      owed_reviews: "metadata_only",
+    });
+  });
+
   it("catalogues exactly the tables the migrations leave behind, so a dropped table leaves the catalogue too", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-tables-"));
     temporaryDirectories.push(directory);
@@ -136,6 +152,35 @@ describe("SQLite product schema contract", () => {
       productPort: "PerceptionStorePort",
       encryption: "metadata_only",
       deletion: expect.stringContaining("cascade with the round"),
+    });
+  });
+
+  it("[ADR-0365] catalogues what a voice call leaves: words go with the thread, the cost of a call outlives it", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-voice-"));
+    temporaryDirectories.push(directory);
+    const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
+    const whenItsThreadGoes = (table: string) =>
+      (
+        database.prepare(`PRAGMA foreign_key_list(${table})`).all() as {
+          table: string;
+          on_delete: string;
+        }[]
+      ).find((key) => key.table === "threads")?.on_delete;
+    try {
+      expect(whenItsThreadGoes("thread_message_speech")).toBe("CASCADE");
+      expect(whenItsThreadGoes("voice_calls")).toBe("SET NULL");
+    } finally {
+      database.close();
+    }
+    expect(schemaCatalog.find(({ table }) => table === "thread_message_speech")).toMatchObject({
+      productPort: "ThreadRepositoryPort",
+      deletion: expect.stringContaining(
+        "the encrypted note is removed by governed Thread deletion",
+      ),
+    });
+    expect(schemaCatalog.find(({ table }) => table === "voice_calls")).toMatchObject({
+      productPort: "VoiceCallStorePort",
+      deletion: expect.stringContaining("the month's spending stays counted"),
     });
   });
 

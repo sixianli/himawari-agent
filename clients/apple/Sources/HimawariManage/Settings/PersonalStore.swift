@@ -22,6 +22,11 @@ public struct OwnerPreferences: Decodable, Sendable, Equatable {
     public let revision: Int
 }
 
+struct ModelChoice: Equatable {
+    let modelRef: String
+    let thinkingLevel: String?
+}
+
 @MainActor
 @Observable
 public final class PersonalStore {
@@ -36,33 +41,82 @@ public final class PersonalStore {
     public private(set) var phase: Phase = .loading
     public private(set) var preferences: OwnerPreferences?
     public private(set) var models: ChatModels?
+    public private(set) var modelJobs: ModelJobs?
+
+    public private(set) var rechecking: Set<String> = []
+
+    private(set) var choosing: ModelChoice?
 
     @ObservationIgnored private let gateway: ManageGateway
     @ObservationIgnored private let loadModels: @Sendable () async -> ChatModels?
+    @ObservationIgnored private let refreshModels: @Sendable () async -> ChatModels?
+    @ObservationIgnored private let recheckModel: @Sendable (String) async -> ChatModels?
+    @ObservationIgnored private var reads = LatestRead()
+    @ObservationIgnored private var savingChoice = false
+    @ObservationIgnored private let loadModelJobs: @Sendable () async -> ModelJobs?
 
-    public init(gateway: ManageGateway, loadModels: @escaping @Sendable () async -> ChatModels?) {
+    public init(
+        gateway: ManageGateway,
+        loadModels: @escaping @Sendable () async -> ChatModels?,
+        refreshModels: (@Sendable () async -> ChatModels?)? = nil,
+        recheckModel: (@Sendable (String) async -> ChatModels?)? = nil,
+        loadModelJobs: @escaping @Sendable () async -> ModelJobs? = { nil }
+    ) {
         self.gateway = gateway
         self.loadModels = loadModels
+        self.refreshModels = refreshModels ?? loadModels
+        self.recheckModel = recheckModel ?? { _ in await loadModels() }
+        self.loadModelJobs = loadModelJobs
     }
 
-    init(gateway: ManageGateway, preferences: OwnerPreferences, models: ChatModels?) {
+    init(gateway: ManageGateway, preferences: OwnerPreferences, models: ChatModels?, modelJobs: ModelJobs? = nil) {
         self.gateway = gateway
         self.preferences = preferences
         self.models = models
+        self.modelJobs = modelJobs
         phase = .loaded
         loadModels = { models }
+        refreshModels = { models }
+        recheckModel = { _ in models }
+        loadModelJobs = { modelJobs }
+    }
+
+    public func refreshModelList() async {
+        async let jobs = loadModelJobs()
+        if let fresh = await refreshModels() { models = fresh }
+        if let fresh = await jobs { modelJobs = fresh }
+    }
+
+    public func recheck(_ model: ChatModel) async {
+        guard rechecking.insert(model.ref).inserted else { return }
+        defer { rechecking.remove(model.ref) }
+        if let fresh = await recheckModel(model.ref) { models = fresh }
     }
 
     public func load() async {
+        let read = reads.start()
         async let listed = loadModels()
+        async let jobs = loadModelJobs()
         do {
-            let data = try await gateway.read(.v2, "owner.preferences.read")
-            preferences = try JSONDecoder().decode(Snapshot<OwnerPreferences>.self, from: data).payload
-            phase = .loaded
+            let fresh = try await gateway.snapshot(.v2, "owner.preferences.read", as: OwnerPreferences.self)
+            if reads.accepts(read) {
+                preferences = fresh
+                phase = .loaded
+            }
         } catch {
             if preferences == nil { phase = .unavailable }
         }
         if let fresh = await listed { models = fresh }
+        if let fresh = await jobs { modelJobs = fresh }
+    }
+
+    public func modelJob(_ job: String) -> ModelJobs.Job? {
+        modelJobs?.jobs.first { $0.job == job }
+    }
+
+    public var chatModelName: String? {
+        guard let chosen = chosenModel else { return nil }
+        return chosen.automatic == true ? modelJobs?.automatic.name : chosen.name
     }
 
     public var name: String? {
@@ -71,7 +125,11 @@ public final class PersonalStore {
 
     public var canChooseModel: Bool {
         guard preferences != nil, let models, !models.options.isEmpty else { return false }
-        return models.options.count > 1 || (chosenModel?.thinkingLevels.count ?? 0) > 1
+        return models.options.count > 1 || chosenModel?.canSetThinking == true
+    }
+
+    public func model(_ ref: String) -> ChatModel? {
+        models?.options.first { $0.ref == ref }
     }
 
     public var chosenModel: ChatModel? {
@@ -80,11 +138,37 @@ public final class PersonalStore {
             ?? models.options.first { $0.ref == models.defaultRef }
     }
 
-    public func thinkingLevel(for model: ChatModel) -> String? {
-        if model.ref == preferences?.modelRef, let saved = preferences?.thinkingLevel, model.thinkingLevels.contains(saved) {
-            return saved
+    var savedChoice: ModelChoice {
+        let model = chosenModel
+        let level = model?.ref == preferences?.modelRef ? preferences?.thinkingLevel : nil
+        return ModelChoice(modelRef: model?.ref ?? "", thinkingLevel: model?.closestThinkingLevel(to: level))
+    }
+
+    var choice: ModelChoice { choosing ?? savedChoice }
+
+    func choose(_ model: ChatModel) async throws {
+        try await save(ModelChoice(modelRef: model.ref, thinkingLevel: model.closestThinkingLevel(to: choice.thinkingLevel)))
+    }
+
+    func chooseThinkingLevel(_ level: String?) async throws {
+        try await save(ModelChoice(modelRef: choice.modelRef, thinkingLevel: level))
+    }
+
+    private func save(_ wanted: ModelChoice) async throws {
+        choosing = wanted
+        guard !savingChoice else { return }
+        savingChoice = true
+        defer {
+            savingChoice = false
+            choosing = nil
         }
-        return model.defaultThinkingLevel
+        while let next = choosing, next != savedChoice || preferences?.modelRef == nil {
+            try await save(reason: M.modelRow) { fields in
+                fields["modelRef"] = .string(next.modelRef)
+                fields["thinkingLevel"] = next.thinkingLevel.map(JSONValue.string) ?? .null
+            }
+            if choosing == next { return }
+        }
     }
 
     public static func cleanName(_ text: String) -> String? {
@@ -92,17 +176,13 @@ public final class PersonalStore {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    static func nameDraft(_ draft: String, saved: String?, fresh: String?) -> String {
+        cleanName(draft) == saved ? fresh ?? "" : draft
+    }
+
     public func setName(_ text: String, reason: String) async throws {
         try await save(reason: reason) { fields in
             fields["name"] = Self.cleanName(text).map(JSONValue.string) ?? .null
-        }
-    }
-
-    public func setModel(_ model: ChatModel, thinkingLevel: String?, reason: String) async throws {
-        let level = thinkingLevel.flatMap { model.thinkingLevels.contains($0) ? $0 : nil } ?? model.defaultThinkingLevel
-        try await save(reason: reason) { fields in
-            fields["modelRef"] = .string(model.ref)
-            fields["thinkingLevel"] = level.map(JSONValue.string) ?? .null
         }
     }
 

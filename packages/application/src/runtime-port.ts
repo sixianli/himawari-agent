@@ -1,13 +1,7 @@
+export { chatAppProof } from "@himawari-agent/domain";
 export {
-  firstProtectedDirectoryEntry,
   firstRejectedPathComponent,
-  isProtectedDirectoryEntry,
-  isProtectedDirectoryName,
   isRejectedPathComponent,
-  PROTECTED_DIRECTORY_NAMES,
-  PROTECTED_DIRECTORY_PATH,
-  PROTECTED_DIRECTORY_PREFIXES,
-  PROTECTED_DIRECTORY_SUFFIXES,
   REJECTED_PATH_COMPONENT_PREFIX,
 } from "@himawari-agent/execution-contracts";
 export type { DataClassification, PayloadRef } from "./ports/common.js";
@@ -29,7 +23,6 @@ export { TURN_SEARCH_RESULT_KINDS } from "./ports/context-projection.js";
 export type {
   GovernedCodingOperationsPort,
   HostDirectoryGrant,
-  HostReadOnlyDirectoryEntry,
   HostReadOnlyEntryKind,
   HostReadOnlyPort,
 } from "./ports/host-files.js";
@@ -42,7 +35,6 @@ export type {
   ModelDescriptor,
   ModelInvocationEvent,
   ModelInvocationRequest,
-  ModelProviderRouting,
   ModelSecretRequirement,
   RuntimeApprovalWait,
   RuntimeBackgroundCommandNotice,
@@ -50,7 +42,9 @@ export type {
   RuntimeCompactionProposal,
   RuntimeContinuationPort,
   RuntimeEvent,
+  RuntimeHistoryRecovery,
   RuntimeMessageProgress,
+  RuntimeModelRefusal,
   RuntimeProjection,
   RuntimeProjectionCompaction,
   RuntimeProjectionContent,
@@ -59,6 +53,7 @@ export type {
   RuntimeProjectionMessage,
   RuntimeProjectionPort,
   RuntimeProjectionRequest,
+  RuntimeQuotedToolResult,
   RuntimeRequest,
   RuntimeRoundNote,
   RuntimeSteerNote,
@@ -70,10 +65,12 @@ export type {
   RuntimeToolPort,
   RuntimeToolPreflightDecision,
   RuntimeWebHistory,
-  RuntimeWorkerResultReference,
 } from "./ports/intelligence.js";
 export {
   type JudgmentAnswer,
+  type JudgmentAnswers,
+  type JudgmentAsk,
+  type JudgmentChoices,
   JudgmentFailure,
   type JudgmentFailureCode,
   type JudgmentKind,
@@ -82,9 +79,11 @@ export {
   type JudgmentQuestion,
   type JudgmentSettings,
   type JudgmentsConfiguration,
+  type JudgmentTogether,
 } from "./ports/judgment.js";
 export type { MemoryDates } from "./ports/memory-dates.js";
 export { memoryDateNote } from "./ports/memory-dates.js";
+export type { ModelRefusalReason } from "./ports/model-availability.js";
 export type {
   ModelInvocationAdmissionInput,
   ModelInvocationAdmissionPort,
@@ -115,8 +114,10 @@ export type {
   ModelRequestShape,
   ModelRequestText,
   ModelRequestTextKeeperPort,
+  ModelToolLoading,
   ModelUsageObservation,
   ModelUsageStorePort,
+  ToolAppendOutcomes,
   ToolUsageStats,
 } from "./ports/model-usage.js";
 export { cacheMiss, TOOL_USAGE_WINDOW_DAYS } from "./ports/model-usage.js";
@@ -127,6 +128,19 @@ export type {
   PayloadUnprotectionRequest,
 } from "./ports/observability.js";
 export type { OwnerTimeZoneReader } from "./ports/owner-time-zones.js";
+export type { PhoneTalkMessage, PhoneTalkModelPort } from "./ports/phone-call.js";
+export {
+  type LivePicture,
+  type PictureGlance,
+  PictureGlanceFailure,
+  type PictureGlancePort,
+  type PictureGlanceRequest,
+} from "./ports/picture-glance.js";
+export type {
+  RunEndingReview,
+  RunEndingReviewPort,
+  RunEndingVerdict,
+} from "./ports/run-endings.js";
 export { toolResultOutcome } from "./ports/run-observations.js";
 export type { ConversationHead } from "./ports/run-payload-artifacts.js";
 export type {
@@ -147,13 +161,8 @@ export {
   EGRESS_PLACEHOLDER_LEGEND,
   EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE,
 } from "./services/egress-legend.js";
-export {
-  judgmentOfEachSchema,
-  judgmentSchema,
-  parseJudgment,
-  parseJudgmentOfEach,
-} from "./services/judgment-answer.js";
-export { usdCostsEqual, usdCostToMicros } from "./services/model-cost.js";
+export { failureCause } from "./services/failure-cause.js";
+export { parseJudgment } from "./services/judgment-answer.js";
 export {
   ModelEgress,
   type ModelEgressContext,
@@ -174,5 +183,22 @@ export {
   sameClassification,
   storedClassification,
 } from "./services/model-visibility.js";
+export { NOTHING_SAID } from "./services/nothing-said.js";
 export { localizeUtcInstants, ownerLocalTimestamp } from "./services/owner-day.js";
 export { fixedTimeZone } from "./services/owner-time-zone-book.js";
+export { textHoldsQuote } from "./services/quoted-words.js";
+export {
+  isOwnerTellCall,
+  isReplySkipCall,
+  joinedWords,
+  OWNER_TELL_TOOL_NAME,
+  REPLY_SKIP_TOOL_NAME,
+  RESULTS_NOT_TOLD,
+  RunAccount,
+  type RunStep,
+  type SaidWords,
+  saidInMessage,
+  UNLISTED_TOOLS,
+} from "./services/run-account.js";
+export { soulVersionIn, splitSoul } from "./services/soul-section.js";
+export { closestThinkingLevel } from "./services/thinking-levels.js";

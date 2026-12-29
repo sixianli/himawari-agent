@@ -2,14 +2,23 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  actionIntentFingerprint,
+  fixedTimeZone,
+  type GovernedActionIntent,
+  type GovernedApprovalRequest,
   INBOX_LOOP_DEFAULTS,
   RunExecutionInputService,
+  type RuntimeRequest,
+  type RuntimeSteerNote,
   ThreadCommandService,
 } from "@himawari-agent/application";
 import {
+  chatAppProof,
   createAgentId,
   createAuthorityLeaseId,
   createDeploymentId,
+  createIdempotencyKey,
+  createMessageId,
   createOwnerId,
   createRunExecutionLeaseId,
   createSessionId,
@@ -25,9 +34,17 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
-import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
+import {
+  CHAT_CALL_TALK_NOTE,
+  CHAT_OWNER_CALL_TURN,
+  CHAT_OWNER_SPOKEN_TURN,
+  CHAT_ROUND_TRIED_AGAIN,
+  CHAT_TASK_BOUNDARY,
+  OWNER_WORDS_ON_THEIR_OWN,
+} from "@himawari-agent/prompt-catalog";
+import { createReferenceAdapterSet, ManualClock, testModelEgress } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
+import { applyOwnerPolicyAuthorization } from "../../apps/agent-service/src/owner-policy-authorization.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import {
@@ -35,8 +52,21 @@ import {
   registerOwnerMessageSource,
 } from "../../apps/agent-service/src/production-owner-messages.ts";
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
+import { ProductionRoundRetry } from "../../apps/agent-service/src/production-round-retry.ts";
+import { ProductionSaidWhileWorking } from "../../apps/agent-service/src/production-said-while-working.ts";
 import { ProductionUploadedFiles } from "../../apps/agent-service/src/production-uploaded-files.ts";
+import { ProductionVoiceThread } from "../../apps/agent-service/src/production-voice-thread.ts";
+import { ProductionWordsPlacement } from "../../apps/agent-service/src/production-words-placement.ts";
 import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
+import { PiAgentRuntimeAdapter } from "../../packages/runtime-pi/src/index.ts";
+import {
+  createScriptedModelFixture,
+  type ScriptedReply,
+} from "../../packages/runtime-pi/test/faux-model-fixture.ts";
+import {
+  allowAdmission,
+  fixtureExecutionLease,
+} from "../../packages/runtime-pi/test/helpers/admission.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const ownerId = createOwnerId("owner-messages-inbox");
@@ -45,6 +75,18 @@ const deploymentId = createDeploymentId("deployment-messages-inbox");
 const authority: ProductAuthorityFence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
 const lease = { leaseId: createAuthorityLeaseId("lease-messages-inbox"), fencingToken: 1 };
 const scope = { ownerId, agentId };
+
+interface Asked {
+  readonly said: string;
+  readonly before: readonly { readonly who: string; readonly text: string }[];
+  readonly jobs: readonly {
+    readonly id: string;
+    readonly asked: string;
+    readonly steps: readonly string[];
+  }[];
+}
+
+const settled = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("the owner's messages go through the inbox", () => {
   useSqliteContractExecution("direct");
@@ -55,8 +97,20 @@ describe("the owner's messages go through the inbox", () => {
     await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
   });
 
-  async function fixture(options: { readonly eventsPerRun?: number } = {}) {
+  async function fixture(
+    options: {
+      readonly eventsPerRun?: number;
+      readonly meansJob?: (question: Asked) => {
+        readonly choice: string;
+        readonly confidence: number;
+      };
+    } = {},
+  ) {
+    const { meansJob } = options;
     const clock = new ManualClock("2026-09-04T00:00:00.000Z");
+    const asked: Asked[] = [];
+    const late: { readonly waitedMs: number }[] = [];
+    const wordFailures: unknown[] = [];
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-owner-inbox-"));
     roots.push(stateRoot);
     await mkdir(path.join(stateRoot, "data"));
@@ -131,7 +185,7 @@ describe("the owner's messages go through the inbox", () => {
       text: string,
       extra: Partial<Parameters<typeof commands.admitOwnerMessage>[0]> = {},
     ) => {
-      await put(`owner-${name}`, text);
+      if (!(await payloads.get(`owner-${name}` as never))) await put(`owner-${name}`, text);
       const admitted = await commands.admitOwnerMessage({
         ownerId,
         agentId,
@@ -148,13 +202,52 @@ describe("the owner's messages go through the inbox", () => {
       revision = admitted.thread.revision;
       return admitted;
     };
-    const steering = new ProductionOwnerSteering({ ownerId, agentId, payloads, protector });
+    const steering = new ProductionOwnerSteering({
+      ownerId,
+      agentId,
+      threads,
+      payloads,
+      protector,
+      skills: { readNamedSkill: async () => undefined },
+      readCarried: (input) => threads.readCarriedOwnerWords(input),
+      ...(meansJob
+        ? {
+            hearing: {
+              receipts: threads,
+              withinMs: 5_000,
+              now: () => clock.now(),
+              onLate: ({ waitedMs }) => late.push({ waitedMs }),
+              onFailure: (error) => wordFailures.push(error),
+            },
+          }
+        : {}),
+    });
+    const whileWorking = meansJob
+      ? new ProductionSaidWhileWorking({
+          ownerId,
+          agentId,
+          threads,
+          payloads,
+          protector,
+          judge: {
+            settings: () => ({ modelRef: "judge", minConfidence: 900, timeoutMs: 1_000 }),
+            judge: async ({ data }) => {
+              const question = data as unknown as Asked;
+              asked.push(question);
+              return meansJob(question) as never;
+            },
+          },
+          steps: async () => ["正在写 game.html"],
+          onFailure: (error) => wordFailures.push(error),
+        })
+      : undefined;
     let released = 0;
     const ownerMessages = new ProductionOwnerMessages({
       ownerId,
       agentId,
       threads,
       steering,
+      ...(whileWorking ? { whileWorking } : {}),
       limit: () => options.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun,
       clock,
       released: () => {
@@ -162,6 +255,27 @@ describe("the owner's messages go through the inbox", () => {
       },
       pollMs: 1,
     });
+    const call = new ProductionVoiceThread({
+      ownerId,
+      agentId,
+      threadId,
+      sessionId: createSessionId("session-call"),
+      deviceId: "phone-1",
+      callId: "call-1",
+      threads,
+      commands,
+      modelSelection: async () => null,
+      payloads,
+      protector,
+      clock,
+    });
+    const speech = (messageIds: readonly string[]) =>
+      threads.readCallSpeech({ ownerId, agentId, messageIds: messageIds as never });
+    const messages = () => threads.listMessages(ownerId, agentId, threadId, 0, 100);
+    const typed = async (name: string, text: string) => {
+      revision = (await threads.read(ownerId, agentId, threadId))?.revision ?? revision;
+      return send(name, text);
+    };
     const store = repository.inbox();
     const inbox = new ProductionInbox({ scope, store, payloads, protector, clock });
     registerOwnerMessageSource(inbox.sources);
@@ -211,6 +325,7 @@ describe("the owner's messages go through the inbox", () => {
       }
     };
     const dispatch = repository.runDispatch(ownerId, agentId, authority, lease, "owner-inbox");
+    const { ids } = createReferenceAdapterSet({ clock });
     const claimable = async () =>
       (await dispatch.listClaimable({ now: clock.now(), limit: 50 })).map(({ runId }) => runId);
     const status = async (runId: RunId | null | undefined) =>
@@ -233,7 +348,6 @@ describe("the owner's messages go through the inbox", () => {
         runId,
         expectedLeaseRevision: claimed.revision,
         executionLeaseId: createRunExecutionLeaseId(`execution-${runId}`),
-        at: clock.now(),
       });
       const service = new RunExecutionInputService({
         roundMs: 60_000,
@@ -245,7 +359,7 @@ describe("the owner's messages go through the inbox", () => {
         payloads,
         protector,
         clock,
-        ids: createReferenceAdapterSet({ clock }).ids,
+        ids,
         dispatch,
         policy: async () => ({
           modelRef: "primary-owner-inbox",
@@ -253,7 +367,6 @@ describe("the owner's messages go through the inbox", () => {
           policyVersion: "production-policy-v1",
           policies: [],
           capabilities: [],
-          capabilityHandleRefs: [],
           memoryLimit: 10,
         }),
         folds: threads,
@@ -282,12 +395,25 @@ describe("the owner's messages go through the inbox", () => {
         `SELECT source_ref AS sourceRef, status, outcome, run_id AS runId FROM inbox_events
          WHERE source_kind = 'owner_message' ORDER BY created_at, rowid`,
       );
+    const receipt = async (runId: RunId | null | undefined) =>
+      (await threads.readRoundFacts({ ownerId, agentId, runIds: [runId as RunId] }))[0]?.receipt;
     return {
+      asked,
+      late,
+      wordFailures,
+      receipt,
       clock,
       repository,
       databasePath,
+      stateRoot,
       threadId,
+      threads,
+      commands,
       send,
+      typed,
+      call,
+      speech,
+      messages,
       deliver,
       worker,
       breaker,
@@ -400,6 +526,70 @@ describe("the owner's messages go through the inbox", () => {
     expect(run.text).toContain(`<owner-message id="${later.message.id}">\n二`);
   });
 
+  it("[ADR-0388] answers what was asked in the App and in LINE one by one, and folds two from LINE", async () => {
+    const f = await fixture();
+    const fromLine = (id: string) => ({ sourceProofRef: chatAppProof("line", id) });
+    const app = await f.send("a", "在 App 里问的");
+    const line = await f.send("b", "在 LINE 里问的", fromLine("m1"));
+    const lineAgain = await f.send("c", "在 LINE 里接着问", fromLine("m2"));
+    await f.deliver();
+    await f.deliver();
+    expect(f.rows().map(({ outcome, runId }) => [outcome, runId])).toEqual([
+      ["answered", app.message.runId],
+      ["answered", line.message.runId],
+      ["folded", line.message.runId],
+    ]);
+    f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", app.message.runId);
+    const both = await f.inputFor(line.message.runId as RunId);
+    expect(both.text).toContain(
+      `<owner-message id="${line.message.id}" source="chat-app" app="line">\n在 LINE 里问的`,
+    );
+    expect(both.text).toContain(
+      `<owner-message id="${lineAgain.message.id}" source="chat-app" app="line">\n在 LINE 里接着问`,
+    );
+    expect(both.text).not.toContain("在 App 里问的");
+    const source =
+      /<owner-message id="[^"]+" (source="[^"]+")/u.exec(both.text ?? "")?.[1] ?? "none";
+    expect(CHAT_TASK_BOUNDARY.text).toContain(`<owner-message> 带 ${source} 的`);
+  });
+
+  it("[I-261225-f0qx] a tapped option reaches the model as Himawari's own wording, and typed words do not", async () => {
+    const f = await fixture();
+    const tapped = await f.send("tap", "从 App 导出 JSON 发我", {
+      messageId: createMessageId("message:option:export"),
+    });
+    await f.deliver();
+    const picked = await f.inputFor(tapped.message.runId as RunId);
+    expect(picked.text).toBe(
+      '<owner-message id="message:option:export" source="tapped-option">\n从 App 导出 JSON 发我\n</owner-message>',
+    );
+    expect(CHAT_TASK_BOUNDARY.text).toContain('<owner-message> 带 source="tapped-option" 的');
+    f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", tapped.message.runId);
+    const typed = await f.send("typed", "从 App 导出 JSON 发我");
+    await f.deliver();
+    expect((await f.inputFor(typed.message.runId as RunId)).text).toBe("从 App 导出 JSON 发我");
+  });
+
+  it("REVERSE: a message from LINE is not slipped into an answer that goes to the App", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "帮我比较三家牙科诊所");
+    await f.deliver();
+    const firstRun = first.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", firstRun);
+    const notes: unknown[] = [];
+    const stop = f.steering.subscribe(firstRun, (note) => {
+      notes.push(note);
+      return true;
+    });
+    const later = await f.send("b", "明天几点的飞机", {
+      sourceProofRef: chatAppProof("line", "m1"),
+    });
+    await f.deliver();
+    stop();
+    expect(notes).toEqual([]);
+    expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+  });
+
   it("[ADR-0285] steers a message sent while her answer runs into that run, once", async () => {
     const f = await fixture();
     const first = await f.send("a", "帮我比较三家牙科诊所");
@@ -431,6 +621,25 @@ describe("the owner's messages go through the inbox", () => {
     expect(await f.status(third.message.runId)).toBe("completed");
   });
 
+  it("[REPLY] quotes the message a follow-up sent while her answer runs replies to", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "帮我比较三家牙科诊所");
+    await f.deliver();
+    const firstRun = first.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", firstRun);
+    const notes: string[] = [];
+    const stop = f.steering.subscribe(firstRun, (note) => notes.push(note.modelContent) > 0);
+    const reply = await f.send("b", `<reply to="${first.message.id}"/>\n改成两家就行`);
+    await f.deliver();
+    const lost = await f.send("c", '<reply to="message-gone"/>\n要能刷卡');
+    await f.deliver();
+    stop();
+    expect(notes).toEqual([
+      `<owner-message id="${reply.message.id}">\n<reply-to role="user">\n帮我比较三家牙科诊所\n</reply-to>\n\n改成两家就行\n</owner-message>`,
+      `<owner-message id="${lost.message.id}">\n要能刷卡\n</owner-message>`,
+    ]);
+  });
+
   it("marks a voice message and adds the spoken-turn note when steering it", async () => {
     const f = await fixture();
     const first = await f.send("a", "帮我比较三家牙科诊所");
@@ -448,6 +657,136 @@ describe("the owner's messages go through the inbox", () => {
       `<owner-message id="${voice.message.id}" source="phone-voice">\n只要周六开门的\n</owner-message>`,
       `<owner-message id="${talk.message.id}">\n要能刷卡\n</owner-message>\n\n${CHAT_OWNER_SPOKEN_TURN.text}`,
     ]);
+  });
+
+  it("[ADR-0365] gives the brain both dictations and what the call already said", async () => {
+    const f = await fixture();
+    const asked = await f.call.ask({
+      turnId: "call-1:1",
+      owner: {
+        text: "明天下午三点提醒我给千叶打电话",
+        alsoHeard: ["明天下午三点提醒我给千野打电话"],
+      },
+      frontClaimed: "好的，记下了。",
+    });
+    await f.deliver();
+    const { text } = await f.inputFor(asked.runId as RunId);
+    expect(text).toBe(
+      [
+        `<owner-message id="${asked.messageId}" source="voice-call">\n明天下午三点提醒我给千叶打电话\n</owner-message>`,
+        `<also-heard of="${asked.messageId}">\n明天下午三点提醒我给千野打电话\n</also-heard>`,
+        `<said-in-call after="${asked.messageId}">\n好的，记下了。\n</said-in-call>`,
+        CHAT_OWNER_CALL_TURN.text,
+      ].join("\n\n"),
+    );
+    expect(text).toContain("只调用 reply_skip");
+  });
+
+  it("[ADR-0365] keeps small talk in the chat without a run and hands it over once, with the next message", async () => {
+    const f = await fixture();
+    const first = await f.typed("a", "帮我比较三家牙科诊所");
+    await f.deliver();
+    const kept = await f.call.keepExchange({
+      turnId: "call-1:1",
+      owner: { text: "今天好累啊", alsoHeard: ["今天好累"] },
+      reply: { text: "辛苦了，早点歇着，", cut: true },
+    });
+    await f.call.keepExchange({
+      turnId: "call-1:2",
+      owner: { text: "嗯\n先不说了", alsoHeard: [] },
+      reply: null,
+    });
+    const chat = await f.messages();
+    expect(chat.map(({ role, runId, sequence }) => [role, runId, sequence])).toEqual([
+      ["owner", first.message.runId, 1],
+      ["owner", null, 2],
+      ["agent", null, 3],
+      ["owner", null, 4],
+    ]);
+    expect(await f.claimable()).toEqual([first.message.runId]);
+    const marks = await f.speech(chat.map(({ id }) => id));
+    expect(marks.map(({ messageId, callId, cut }) => [messageId, callId, cut]).sort()).toEqual(
+      [
+        [kept.ownerMessageId, "call-1", false],
+        [kept.replyMessageId, "call-1", true],
+        [chat[3]?.id, "call-1", false],
+      ].sort(),
+    );
+    const second = await f.typed("b", "刚才说到哪了");
+    f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", first.message.runId);
+    await f.deliver();
+    const { text } = await f.inputFor(second.message.runId as RunId);
+    expect(text).toBe(
+      [
+        `<voice-chat>\n${CHAT_CALL_TALK_NOTE.text}\n用户：今天好累啊\n你：辛苦了，早点歇着，\n用户：嗯 先不说了\n</voice-chat>`,
+        `<owner-message id="${second.message.id}">\n刚才说到哪了\n</owner-message>`,
+      ].join("\n\n"),
+    );
+    const third = await f.typed("c", "好");
+    f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", second.message.runId);
+    await f.deliver();
+    const last = await f.inputFor(third.message.runId as RunId);
+    expect(last.input.context.trigger.payloadRef).toBe("owner-c");
+    expect(last.text).toBe("好");
+  });
+
+  it("[ADR-0365] steers what is said in the call into the run that is already working", async () => {
+    const f = await fixture();
+    const first = await f.typed("a", "帮我比较三家牙科诊所");
+    await f.deliver();
+    const firstRun = first.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", firstRun);
+    const notes: string[] = [];
+    const stop = f.steering.subscribe(firstRun, (note) => notes.push(note.modelContent) > 0);
+    await f.call.keepExchange({
+      turnId: "call-1:1",
+      owner: { text: "你在忙吗", alsoHeard: [] },
+      reply: { text: "在查牙科呢。", cut: false },
+    });
+    const asked = await f.call.ask({
+      turnId: "call-1:2",
+      owner: { text: "只要周六开门的", alsoHeard: [] },
+      frontClaimed: null,
+    });
+    await f.deliver();
+    stop();
+    expect(notes).toEqual([
+      [
+        `<voice-chat>\n${CHAT_CALL_TALK_NOTE.text}\n用户：你在忙吗\n你：在查牙科呢。\n</voice-chat>`,
+        `<owner-message id="${asked.messageId}" source="voice-call">\n只要周六开门的\n</owner-message>`,
+        CHAT_OWNER_CALL_TURN.text,
+      ].join("\n\n"),
+    ]);
+  });
+
+  it("[ADR-0365] marks where the reading of an answer stopped, and repeating a call write changes nothing", async () => {
+    const f = await fixture();
+    const kept = { turnId: "call-1:1", text: "我查一下。", cut: false };
+    const { messageId } = await f.call.keepReply(kept);
+    await f.call.keepReply(kept);
+    await f.call.stoppedReading({ messageId, lastWords: "查一下" });
+    await f.call.stoppedReading({ messageId, lastWords: "查一下" });
+    expect((await f.messages()).map(({ id }) => id)).toEqual([messageId]);
+    const [mark] = await f.speech([messageId]);
+    expect(mark).toMatchObject({ messageId, callId: "call-1", cut: true });
+    expect(mark?.notesRef).toMatch(/^call-stopped:/);
+    const again = {
+      turnId: "call-1:2",
+      owner: { text: "订周六的", alsoHeard: [] },
+      frontClaimed: null,
+    };
+    const asked = await f.call.ask(again);
+    expect(await f.call.ask(again)).toEqual(asked);
+    expect(await f.messages()).toHaveLength(2);
+  });
+
+  it("REVERSE: a reading mark on a message that was never said is refused", async () => {
+    const f = await fixture();
+    const first = await f.typed("a", "你好");
+    await expect(
+      f.call.stoppedReading({ messageId: first.message.id, lastWords: "你好" }),
+    ).rejects.toMatchObject({ code: "PORT_NOT_FOUND" });
+    expect(await f.speech([first.message.id])).toEqual([]);
   });
 
   it("lists a file sent while her answer runs among the uploaded files", async () => {
@@ -595,11 +934,93 @@ describe("the owner's messages go through the inbox", () => {
   });
 
   describe("[ADR-0395] when the old job is in the middle of a step", () => {
-    async function inAStep() {
+    type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+    const toolAction = (f: Fixture, runId: RunId): GovernedActionIntent => ({
+      id: "intent-owner-inbox-tool",
+      contractVersion: "authorization.v2",
+      ownerId,
+      agentId,
+      runId,
+      threadId: f.threadId,
+      capabilityRef: "coding",
+      capabilityVersion: "1",
+      operation: "bash",
+      resourceRef: "workspace",
+      actionKind: "INSTALL_OR_EXECUTE_CODE",
+      targets: [{ type: "file", ref: "workspace" }],
+      resourceRefs: ["workspace"],
+      dataClassification: "private",
+      sideEffect: "reversible",
+      estimatedCostMicros: 0,
+      frequency: { count: 1, intervalMs: null },
+      idempotencyKey: createIdempotencyKey("intent-owner-inbox-tool"),
+      reversible: true,
+      requestedAt: f.clock.now(),
+      disclosure: "none",
+      recipients: [],
+      credentialOrAccessChange: false,
+      expiresAt: "2026-09-04T01:00:00.000Z",
+      modelClassification: {
+        actionKind: "INSTALL_OR_EXECUTE_CODE",
+        suggestedRisk: "LOW",
+        reasonCode: "sandbox",
+      },
+      deterministicFacts: [],
+      finalRisk: "LOW",
+    });
+
+    async function allowedByStandingPolicy(f: Fixture, runId: RunId) {
+      f.exec(
+        `INSERT INTO product_state_records (key, owner_id, agent_id, revision, value_json, updated_at)
+         VALUES ('workspace-authorization', ?, ?, 1, '{"enabled":true}', ?)`,
+        ownerId,
+        agentId,
+        f.clock.now(),
+      );
+      await applyOwnerPolicyAuthorization({
+        store: f.repository.authorizationStore(),
+        clock: f.clock,
+        ids: createReferenceAdapterSet({ clock: f.clock }).ids,
+        intent: toolAction(f, runId),
+        key: "workspace-authorization",
+        revision: 1,
+        auditId: "audit-owner-inbox-tool",
+        auditAction: "workspace.authorize",
+        appendAudit: (record) => f.repository.auditLedger().append(record),
+      });
+    }
+
+    async function allowedOnACard(f: Fixture, runId: RunId) {
+      const intent = toolAction(f, runId);
+      const card: GovernedApprovalRequest = {
+        id: "approval-owner-inbox-card",
+        revision: 1,
+        ownerId,
+        agentId,
+        runId,
+        intentId: intent.id,
+        intentSnapshot: intent,
+        semanticSnapshotHash: actionIntentFingerprint(intent),
+        status: "pending",
+        deliveryState: "deliverable",
+        requestedAt: intent.requestedAt,
+        expiresAt: intent.expiresAt,
+        decidedAt: null,
+        grantId: null,
+        finalRisk: intent.finalRisk,
+        recentAuthenticationRequired: false,
+        recentAuthenticationRef: null,
+      };
+      await f.repository.authorizationStore().createApproval(card);
+    }
+
+    async function inAStep(before?: (f: Fixture, runId: RunId) => Promise<void>) {
       const f = await fixture();
       const job = await f.send("job", "用浏览器依次试五个网站");
       await f.deliver();
       const jobRun = job.message.runId as RunId;
+      await before?.(f, jobRun);
       f.exec("UPDATE runs SET status = 'running' WHERE id = ?", jobRun);
       const step = f.steering.follow(jobRun);
       const later = await f.send("later", "只要周六开门的");
@@ -626,6 +1047,52 @@ describe("the owner's messages go through the inbox", () => {
       expect(asides()).toEqual([]);
     });
 
+    it("[REPLY] quotes the replied-to message when the step picks the follow-up up", async () => {
+      const f = await fixture();
+      const job = await f.send("job", "用浏览器依次试五个网站");
+      await f.deliver();
+      const jobRun = job.message.runId as RunId;
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", jobRun);
+      const step = f.steering.follow(jobRun);
+      const later = await f.send("later", `<reply to="${job.message.id}"/>\n只要周六开门的`);
+      const delivered = f.deliver();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const notes = await step.take();
+      await delivered;
+      expect(notes.map(({ modelContent }) => modelContent)).toEqual([
+        `<owner-message id="${later.message.id}">\n<reply-to role="user">\n用浏览器依次试五个网站\n</reply-to>\n\n只要周六开门的\n</owner-message>`,
+      ]);
+      step.close();
+    });
+
+    it("[I-261224-c1ej] a tool the standing permission let through is not a stop: the reply still joins the same round", async () => {
+      const { f, jobRun, step, delivered, asides } = await inAStep(allowedByStandingPolicy);
+      expect(f.query("SELECT status FROM approval_requests WHERE run_id = ?", jobRun)).toEqual([
+        { status: "approved" },
+      ]);
+      f.clock.advance(2_999);
+      expect(await step.take()).toHaveLength(1);
+      await delivered;
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "steered", runId: jobRun });
+      expect(asides()).toEqual([]);
+    });
+
+    it("REVERSE: a card the owner really had to answer is a stop, and the next question starts at once", async () => {
+      const f = await fixture();
+      const job = await f.send("job", "用浏览器依次试五个网站");
+      await f.deliver();
+      const jobRun = job.message.runId as RunId;
+      await allowedOnACard(f, jobRun);
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", jobRun);
+      f.steering.follow(jobRun);
+      const later = await f.send("later", "今早有啥新邮件");
+      await f.deliver();
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+      expect(f.query("SELECT run_id, reason FROM run_set_asides")).toEqual([
+        { run_id: jobRun, reason: "owner_message" },
+      ]);
+    });
+
     it("goes ahead on its own after 3 seconds, and the old job never sees it", async () => {
       const { f, jobRun, step, later, delivered, asides } = await inAStep();
       f.clock.advance(3_000);
@@ -649,6 +1116,45 @@ describe("the owner's messages go through the inbox", () => {
       expect(f.rows().at(-1)).toMatchObject({ outcome: "steered", runId: jobRun });
     });
 
+    it("gives up tidying the conversation for a reply to an answer already said, and answers it in the next round", async () => {
+      const { f, jobRun, step, later, delivered, settle, asides, placed } = await inAStep();
+      let abandoned = 0;
+      step.tidying(() => {
+        abandoned += 1;
+      });
+      expect(abandoned).toBe(1);
+      f.clock.advance(10_000);
+      await settle();
+      expect(placed()).toBe(false);
+      expect(asides()).toEqual([]);
+      f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", jobRun);
+      step.close();
+      await delivered;
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+      expect(asides()).toEqual([]);
+    });
+
+    it("gives up tidying that had already begun when the reply comes; REVERSE: without a reply it goes on", async () => {
+      const f = await fixture();
+      const job = await f.send("job", "今早有啥新邮件");
+      await f.deliver();
+      const jobRun = job.message.runId as RunId;
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", jobRun);
+      const step = f.steering.follow(jobRun);
+      let abandoned = 0;
+      step.tidying(() => {
+        abandoned += 1;
+        f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", jobRun);
+        step.close();
+      });
+      expect(abandoned).toBe(0);
+      const later = await f.send("later", "继续前面那个");
+      await f.deliver();
+      expect(abandoned).toBe(1);
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+      expect(f.query("SELECT run_id FROM run_set_asides")).toEqual([]);
+    });
+
     it("REVERSE: starts as the next round, with nothing set aside, when the old round ends first", async () => {
       const { f, jobRun, step, later, delivered, asides } = await inAStep();
       f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", jobRun);
@@ -657,6 +1163,549 @@ describe("the owner's messages go through the inbox", () => {
       expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
       expect(asides()).toEqual([]);
     });
+  });
+
+  describe("[ADR-0418] [I-261228-tr1q] words said while a job is running", () => {
+    type Fixture = Awaited<ReturnType<typeof fixture>>;
+    const sure = (choice: string) => ({ choice, confidence: 980 });
+    const theJob = () => sure("job_1");
+
+    const working = async (f: Fixture, name = "job", words = "做一个戳泡泡的小游戏") => {
+      const { message } = await f.send(name, words);
+      await f.deliver();
+      const runId = message.runId as RunId;
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", runId);
+      const notes: RuntimeSteerNote[] = [];
+      let listens = true;
+      f.steering.follow(runId);
+      const stop = f.steering.subscribe(runId, (note) => {
+        if (listens) notes.push(note);
+        return listens;
+      });
+      return {
+        runId,
+        messageId: message.id,
+        notes,
+        stop,
+        turnsAway: () => {
+          listens = false;
+        },
+        hears: async () => {
+          f.steering.heard(
+            runId,
+            notes.map(({ ref }) => ref),
+            f.clock.now(),
+          );
+          await settled();
+        },
+      };
+    };
+
+    it("goes into the job at once, without the three-second wait or a round of its own, and says when it was heard", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      const later = await f.send("later", "泡泡要粉色和黄色");
+      await f.deliver();
+      expect(f.asked).toEqual([
+        {
+          before: [{ who: "user", text: "做一个戳泡泡的小游戏" }],
+          said: "泡泡要粉色和黄色",
+          jobs: [{ id: "job_1", asked: "做一个戳泡泡的小游戏", steps: ["正在写 game.html"] }],
+        },
+      ]);
+      expect(job.notes).toHaveLength(1);
+      expect(job.notes[0]).toMatchObject({ cutsIn: true });
+      expect(job.notes[0]?.modelContent).toContain("泡泡要粉色和黄色");
+      expect(job.notes[0]?.modelContent).toContain("先用一句话告诉用户改什么、留什么");
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "steered", runId: job.runId });
+      expect(await f.claimable()).toEqual([]);
+      expect(f.query("SELECT run_id FROM run_set_asides")).toEqual([]);
+      expect(await f.receipt(later.message.runId)).toMatchObject({
+        meant: "this_job",
+        jobRunId: job.runId,
+        jobMessageId: job.messageId,
+        heardAt: null,
+      });
+      f.clock.advance(1_000);
+      await job.hears();
+      expect((await f.receipt(later.message.runId))?.heardAt).toBe(f.clock.now());
+      expect(f.late).toEqual([]);
+      expect(f.wordFailures).toEqual([]);
+    });
+
+    it("REVERSE: another matter is answered at once on its own, and the job is not told a word", async () => {
+      const f = await fixture({ meansJob: () => sure("separate") });
+      const job = await working(f);
+      const later = await f.send("later", "明天东京几度？");
+      await f.deliver();
+      expect(job.notes).toEqual([]);
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+      expect(await f.claimable()).toEqual([later.message.runId]);
+      expect(await f.status(job.runId)).toBe("running");
+      expect(await f.receipt(later.message.runId)).toMatchObject({
+        meant: "something_else",
+        heardAt: null,
+      });
+      await job.hears();
+      expect((await f.receipt(later.message.runId))?.heardAt).toBeNull();
+    });
+
+    it("REVERSE: when the judge is not sure, or gives no answer, the old way decides", async () => {
+      for (const meansJob of [
+        () => ({ choice: "job_1", confidence: 700 }),
+        () => {
+          throw new Error("JUDGE_DOWN");
+        },
+      ]) {
+        const f = await fixture({ meansJob });
+        const job = await working(f);
+        const later = await f.send("later", "再大一点");
+        const delivered = f.deliver();
+        await settled();
+        expect(f.rows().at(-1)?.status).toBe("running");
+        f.clock.advance(3_000);
+        await delivered;
+        expect(job.notes).toEqual([]);
+        expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+        expect((await f.receipt(later.message.runId))?.meant).toBe("not_sure");
+      }
+    });
+
+    it("hears three in a row, two of them at odds, each once, in order, each with its own receipt", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      const said = [];
+      for (const [name, words] of [
+        ["one", "泡泡改成蓝色"],
+        ["two", "算了，还是粉色"],
+        ["three", "戳破要有声音"],
+      ] as const)
+        said.push(await f.send(name, words));
+      await f.deliver();
+      expect(
+        job.notes.map(({ modelContent }) => /\n(.*)\n<\/owner-message>/u.exec(modelContent)?.[1]),
+      ).toEqual(["泡泡改成蓝色", "算了，还是粉色", "戳破要有声音"]);
+      await job.hears();
+      for (const { message } of said)
+        expect(await f.receipt(message.runId)).toMatchObject({
+          meant: "this_job",
+          heardAt: f.clock.now(),
+        });
+    });
+
+    it("words that arrive just as the job ends are answered in a new round on what it made", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      job.turnsAway();
+      const later = await f.send("later", "加一个计分");
+      const delivered = f.deliver();
+      await settled();
+      f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", job.runId);
+      await delivered;
+      const own = later.message.runId as RunId;
+      expect(await f.claimable()).toEqual([own]);
+      expect(await f.receipt(own)).toMatchObject({ meant: "job_done", jobRunId: job.runId });
+      f.steering.heard(own, [], f.clock.now());
+      await settled();
+      expect((await f.receipt(own))?.heardAt).toBe(f.clock.now());
+      expect(f.late).toEqual([]);
+    });
+
+    it("goes to a job already set aside even when another round is under way", async () => {
+      const f = await fixture({
+        meansJob: ({ said, jobs }) =>
+          sure(
+            said.includes("游戏")
+              ? (jobs.find(({ asked }) => asked.includes("游戏"))?.id ?? "")
+              : "separate",
+          ),
+      });
+      const job = await working(f);
+      await f.threads.setRunAside({
+        ownerId,
+        agentId,
+        runId: job.runId,
+        reason: "owner_message",
+        now: f.clock.now(),
+      });
+      const mail = await working(f, "mail", "今早有啥新邮件");
+      await f.send("later", "游戏背景改成晚上");
+      await f.deliver();
+      expect(job.notes).toHaveLength(1);
+      expect(mail.notes).toEqual([]);
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "steered", runId: job.runId });
+    });
+
+    it("a job waiting for the owner's yes is left to the main model, at once", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      f.exec("UPDATE runs SET status = 'awaiting_approval' WHERE id = ?", job.runId);
+      const later = await f.send("later", "改成周六");
+      await f.deliver();
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+      expect((await f.receipt(later.message.runId))?.meant).toBe("not_sure");
+    });
+
+    it("notes words heard more than five seconds late; REVERSE: not when a step that cannot stop held them up", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      await f.send("late", "改成猫");
+      await f.deliver();
+      f.clock.advance(5_001);
+      await job.hears();
+      expect(f.late).toEqual([{ waitedMs: 5_001 }]);
+      const held = await f.send("held", "改成周六");
+      await f.deliver();
+      f.steering.held(job.runId, job.notes.at(-1)?.ref ?? "");
+      await settled();
+      expect((await f.receipt(held.message.runId))?.heldAt).toBe(f.clock.now());
+      f.clock.advance(60_000);
+      await job.hears();
+      expect(f.late).toHaveLength(1);
+    });
+
+    const placing = (f: Fixture) => {
+      const stopped: string[] = [];
+      const placement = new ProductionWordsPlacement({
+        ownerId,
+        agentId,
+        threads: f.threads,
+        commands: f.commands,
+        steering: f.steering,
+        cancelRun: async ({ runId }) => {
+          stopped.push(runId);
+          f.exec("UPDATE runs SET status = 'cancelled' WHERE id = ?", runId);
+        },
+        modelSelection: async () => null,
+        wakeRuns: () => undefined,
+        clock: f.clock,
+      });
+      const place = (messageId: string, jobRunId: RunId | null) =>
+        placement.place({
+          threadId: f.threadId,
+          messageId: messageId as never,
+          jobRunId,
+          sessionId: createSessionId("session-placing"),
+          resultRef: "result-owner-inbox" as never,
+        });
+      const again = () =>
+        f.query("SELECT run_id FROM run_retries") as unknown as { run_id: RunId }[];
+      return { place, stopped, again };
+    };
+
+    it("the owner says it was not about the job: the job is told to undo it, and it is answered on its own", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      const later = await f.send("later", "明天东京几度？");
+      await f.deliver();
+      await job.hears();
+      const { place, again } = placing(f);
+      expect(await place(later.message.id, null)).toEqual({ changed: true });
+      expect(job.notes.at(-1)).toMatchObject({ cutsIn: true });
+      expect(job.notes.at(-1)?.modelContent).toContain("不是冲着你手上这件事说的");
+      expect(job.notes.at(-1)?.modelContent).toContain("明天东京几度？");
+      expect(
+        await f.threads.readFoldedOwnerMessages({ ownerId, agentId, runId: job.runId }),
+      ).toEqual([]);
+      const [own] = again();
+      expect(await f.claimable()).toEqual([own?.run_id]);
+      const { text } = await f.inputFor(own?.run_id as RunId);
+      expect(text).toContain("明天东京几度？");
+      expect(text).toContain(OWNER_WORDS_ON_THEIR_OWN.text);
+      expect(await f.receipt(own?.run_id)).toMatchObject({ meant: "something_else" });
+      expect(await place(later.message.id, null)).toEqual({ changed: false });
+      expect(again()).toHaveLength(1);
+      job.stop();
+      expect((await f.steering.carriedNotes(job.runId)).map(({ ref }) => ref)).toEqual([
+        job.notes.at(-1)?.ref,
+      ]);
+    });
+
+    it("the owner says it was about the job after all: its own answer stops and the job hears it once", async () => {
+      const f = await fixture({ meansJob: () => sure("separate") });
+      const job = await working(f);
+      const later = await f.send("later", "粉色好看");
+      await f.deliver();
+      const own = later.message.runId as RunId;
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", own);
+      const { place, stopped, again } = placing(f);
+      expect(await place(later.message.id, job.runId)).toEqual({ changed: true });
+      expect(stopped).toEqual([own]);
+      expect(job.notes).toHaveLength(1);
+      expect(job.notes[0]?.modelContent).toContain("粉色好看");
+      expect(again()).toEqual([]);
+      f.steering.heard(job.runId, [job.notes[0]?.ref ?? ""], f.clock.now());
+      await settled();
+      expect(await f.receipt(own)).toMatchObject({
+        meant: "this_job",
+        jobRunId: job.runId,
+        heardAt: f.clock.now(),
+      });
+      expect(await place(later.message.id, job.runId)).toEqual({ changed: false });
+    });
+
+    it("moves it from one job to another, and on to one that is already done as a new round on what it made", async () => {
+      const f = await fixture({ meansJob: ({ jobs }) => sure(jobs[0]?.id ?? "") });
+      const game = await working(f);
+      await f.threads.setRunAside({
+        ownerId,
+        agentId,
+        runId: game.runId,
+        reason: "owner_message",
+        now: f.clock.now(),
+      });
+      const mail = await working(f, "mail", "给房东写一封信");
+      const later = await f.send("later", "语气再客气一点");
+      await f.deliver();
+      const { place, again } = placing(f);
+      await place(later.message.id, mail.runId);
+      expect(game.notes.at(-1)?.modelContent).toContain("不是冲着你手上这件事说的");
+      expect(mail.notes.at(-1)?.modelContent).toContain("语气再客气一点");
+      f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", game.runId);
+      await place(later.message.id, game.runId);
+      expect(mail.notes.at(-1)?.modelContent).toContain("不是冲着你手上这件事说的");
+      const [own] = again();
+      const { text } = await f.inputFor(own?.run_id as RunId);
+      expect(text).toContain("语气再客气一点");
+      expect(text).toContain("做一个戳泡泡的小游戏");
+      expect(text).toContain("在它做好的成品上照这句改");
+      f.steering.heard(own?.run_id as string, [], f.clock.now());
+      await settled();
+      expect(await f.receipt(own?.run_id)).toMatchObject({
+        meant: "job_done",
+        jobRunId: game.runId,
+        heardAt: f.clock.now(),
+      });
+    });
+
+    it("REVERSE: words that were never said near a job, or a job that does not exist, cannot be moved", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      const { place } = placing(f);
+      await expect(place(job.messageId, null)).rejects.toMatchObject({ code: "PORT_NOT_FOUND" });
+      await expect(place(job.messageId, "run-nowhere" as RunId)).rejects.toMatchObject({
+        code: "PORT_NOT_FOUND",
+      });
+      await expect(place("message-nowhere", job.runId)).rejects.toMatchObject({
+        code: "PORT_NOT_FOUND",
+      });
+      expect(job.notes).toEqual([]);
+    });
+
+    const reallyWorking = async (f: Fixture, runId: RunId, replies: readonly ScriptedReply[]) => {
+      const model = await createScriptedModelFixture(replies, 1_000);
+      let segments = 0;
+      const adapter = new PiAgentRuntimeAdapter({
+        timeZone: fixedTimeZone("Asia/Tokyo"),
+        egress: testModelEgress(),
+        projection: {
+          resolveProjection: async () => ({
+            systemInstruction: "你是 Himawari。",
+            history: [],
+            prompt: { id: "prompt", content: "做一个戳泡泡的小游戏", occurredAt: f.clock.now() },
+            contextBlocks: [],
+          }),
+          captureHistory: async ({ runId: captured, messages }) => ({
+            runId: captured,
+            segmentId: `segment-${++segments}`,
+            length: messages.length,
+            dataClassification: "private" as const,
+          }),
+          historyMessageRef: async ({ segmentId }) => `entry:${segmentId}`,
+          captureFinalAnswer: async () => "final-answer",
+          proposeCompaction: async () => "compaction",
+        },
+        tools: {
+          listAuthorized: async () => [],
+          preflight: async () => {
+            throw new Error("no tools here");
+          },
+          execute: async () => {
+            throw new Error("no tools here");
+          },
+          subscribeSteer: (_run, listener) => f.steering.subscribe(runId, listener),
+          wordsHeard: (_run, refs, at) => f.steering.heard(runId, refs, at),
+        },
+        models: model.models,
+        cwd: f.stateRoot,
+        now: () => f.clock.now(),
+        admission: async (asked) => allowAdmission(asked),
+        logicalSlot: (_request, ordinal) => `replay:${ordinal}`,
+      });
+      const run = async () => {
+        const events = [];
+        for await (const event of adapter.run({
+          ownerId,
+          agentId,
+          executionLease: fixtureExecutionLease(),
+          runId,
+          sessionId: "session",
+          threadId: f.threadId,
+          modelRef: model.descriptor.ref,
+          systemInstructionRef: "system",
+          contextEnvelopeRef: "context",
+          workerResultRefs: [],
+          budget: { maxTurns: 10 },
+          correlationId: "correlation",
+          dataClassification: "private",
+        } as unknown as RuntimeRequest))
+          events.push(event.type);
+        return events;
+      };
+      const requests = () =>
+        model.observed.map((request) =>
+          JSON.stringify((request as { readonly messages: readonly unknown[] }).messages),
+        );
+      return { run, requests };
+    };
+
+    const THOUGHT = "先想好关卡、障碍和计分。".repeat(350);
+
+    const replayOfDecember27 = async (
+      options: Parameters<typeof fixture>[0],
+      says: (f: Fixture) => Promise<void>,
+    ) => {
+      const f = await fixture(options);
+      const { message } = await f.send("job", "做一个戳泡泡的小游戏，给宝宝玩");
+      await f.deliver();
+      const runId = message.runId as RunId;
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", runId);
+      f.steering.follow(runId);
+      let saying: Promise<void> | undefined;
+      const round = await reallyWorking(f, runId, [
+        {
+          thinking: THOUGHT,
+          text: "做好了",
+          before: () =>
+            void setTimeout(() => {
+              saying = says(f);
+            }, 300),
+        },
+        { text: "换成粉色和黄色了" },
+      ]);
+      const events = await round.run();
+      await saying;
+      await settled();
+      return { f, runId, events, requests: round.requests() };
+    };
+
+    it("replays 2026-12-27: a change said in the middle of a long thought is in the very next request, not after the thought", async () => {
+      const { f, runId, events, requests } = await replayOfDecember27(
+        { meansJob: theJob },
+        async (f) => {
+          await f.send("pink", "泡泡要粉色和黄色");
+          await f.deliver();
+        },
+      );
+      expect(events.at(-1)).toBe("runtime.completed");
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.split("泡泡要粉色和黄色")).toHaveLength(2);
+      expect(requests[1]).toContain("先想好关卡");
+      expect(requests[1]).toContain("写到一半，因为用户又说了话而停下");
+      const [pink] = f.query("SELECT job_run_id AS job, meant, heard_at FROM owner_word_receipts");
+      expect(pink).toEqual({ job: runId, meant: "this_job", heard_at: f.clock.now() });
+      expect(f.late).toEqual([]);
+      expect(f.wordFailures).toEqual([]);
+    });
+
+    it("sending the same change twice after a lost connection is heard once and keeps one receipt", async () => {
+      const { f, requests } = await replayOfDecember27({ meansJob: theJob }, async (f) => {
+        const first = await f.send("pink", "泡泡要粉色和黄色");
+        const again = await f.send("pink", "泡泡要粉色和黄色");
+        expect(again.message.id).toBe(first.message.id);
+        await f.deliver();
+        expect(await f.deliver()).toBeUndefined();
+      });
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.split("泡泡要粉色和黄色")).toHaveLength(2);
+      expect(f.query("SELECT message_id FROM owner_word_receipts")).toHaveLength(1);
+    });
+
+    it("REVERSE: with the switch off the change waits for the whole thought, as it did on 2026-12-27", async () => {
+      let thoughtOver = false;
+      const { f, requests } = await replayOfDecember27({}, async (f) => {
+        await f.send("pink", "泡泡要粉色和黄色");
+        const delivered = f.deliver();
+        await settled(1_500);
+        thoughtOver = f.rows().at(-1)?.status !== "running";
+        f.clock.advance(3_000);
+        await delivered;
+      });
+      expect(thoughtOver).toBe(false);
+      expect(requests).toHaveLength(1);
+      expect(f.query("SELECT message_id FROM owner_word_receipts")).toEqual([]);
+    });
+
+    it("words already in the job's prompt after a restart count as heard with its first request", async () => {
+      const f = await fixture({ meansJob: theJob });
+      const job = await working(f);
+      const later = await f.send("later", "改成猫");
+      await f.deliver();
+      job.stop();
+      f.steering.subscribe(job.runId, () => true);
+      f.steering.heard(job.runId, [], f.clock.now());
+      await settled();
+      expect((await f.receipt(later.message.runId))?.heardAt).toBe(f.clock.now());
+    });
+  });
+
+  it("[ADR-0395] a round tried again hears everything the failed one was told, and that it is a second try; REVERSE: an ordinary round is not told so", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "帮我找一家牙科诊所");
+    const added = await f.send("b", "只要周六开门的");
+    await f.deliver();
+    const failed = first.message.runId as RunId;
+    const words = `<owner-message id="${first.message.id}">\n帮我找一家牙科诊所\n</owner-message>\n\n<owner-message id="${added.message.id}">\n只要周六开门的\n</owner-message>`;
+    expect((await f.inputFor(failed)).text).toBe(words);
+    const other = await f.send("c", "查东京天气");
+    const passed = await f.send("d", "离公司近一点");
+    f.exec(
+      `INSERT INTO run_carried_words (run_id, message_id, owner_id, agent_id, from_run_id, position, carried_at)
+        VALUES (?, ?, ?, ?, ?, 1, ?)`,
+      failed,
+      passed.message.id,
+      ownerId,
+      agentId,
+      other.message.runId,
+      f.clock.now(),
+    );
+    const retry = new ProductionRoundRetry({
+      ownerId,
+      agentId,
+      threads: f.threads,
+      commands: f.commands,
+      modelSelection: async () => null,
+      wakeRuns: () => undefined,
+      clock: f.clock,
+    });
+    const tryAgain = async (runId: RunId) => {
+      f.exec("UPDATE runs SET status = 'failed' WHERE id = ?", runId);
+      const { message } = await retry.retry({
+        threadId: f.threadId,
+        runId,
+        sessionId: createSessionId("session-retry"),
+        resultRef: "result-owner-inbox" as never,
+      });
+      return message.runId as RunId;
+    };
+    for (const { message } of [other, passed])
+      f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", message.runId);
+    const again = `${words}\n\n${CHAT_ROUND_TRIED_AGAIN.text}`;
+    const second = await tryAgain(failed);
+    expect((await f.inputFor(second)).text).toBe(again);
+    const third = await tryAgain(second);
+    expect((await f.inputFor(third)).text).toBe(again);
+    expect(
+      (await f.threads.readCarriedOwnerWords({ ownerId, agentId, runId: third })).map(
+        ({ messageId }) => messageId,
+      ),
+    ).toEqual([passed.message.id]);
+    expect(
+      (await f.threads.readRunOwnerMessages({ ownerId, agentId, runId: third })).map(
+        ({ messageId }) => messageId,
+      ),
+    ).toEqual([first.message.id, added.message.id, passed.message.id]);
+    await expect(tryAgain(failed)).rejects.toMatchObject({ code: "PORT_CONFLICT" });
   });
 
   it("REVERSE: a message alone is not folded and keeps its own words", async () => {
@@ -779,7 +1828,12 @@ describe("the owner's messages go through the inbox", () => {
 
   it("[I-261212-hijf] still hands her the owner's message while the model is down", async () => {
     const f = await fixture();
-    f.breaker.observe({ since: f.clock.now(), lastAt: f.clock.now(), httpStatus: 503 });
+    f.breaker.observe({
+      since: f.clock.now(),
+      lastAt: f.clock.now(),
+      httpStatus: 503,
+      quotaExceeded: false,
+    });
     expect(f.breaker.allows(f.clock.now())).toBe(false);
     const only = await f.send("a", "你还在吗");
     await f.deliver();

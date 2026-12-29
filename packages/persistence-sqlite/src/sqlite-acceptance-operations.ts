@@ -8,6 +8,7 @@ import {
   type AcceptanceRefusal,
   type AcceptanceResultRecord,
   type AcceptanceStorePort,
+  ADVISORY_REQUIREMENT_IDS,
 } from "@himawari-agent/application/acceptance";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
@@ -26,7 +27,7 @@ interface CheckRow {
   readonly endedAt: string | null;
 }
 
-const REQUIREMENTS_LIMIT = 100;
+const REQUIREMENTS_LIMIT = 10_000;
 const EVIDENCE_LIMIT = 20;
 const LIST_LIMIT = 100;
 
@@ -113,9 +114,16 @@ export class SqliteAcceptanceOperations {
         .prepare(
           `UPDATE acceptance_checks SET status = 'void', ended_at = ?
            WHERE owner_id = ? AND agent_id = ? AND subject_kind = ? AND subject_id = ?
-             AND status = 'open'`,
+             AND status = 'open' AND id NOT IN (SELECT value FROM json_each(?))`,
         )
-        .run(input.now, input.ownerId, input.agentId, input.subject.kind, input.subject.id);
+        .run(
+          input.now,
+          input.ownerId,
+          input.agentId,
+          input.subject.kind,
+          input.subject.id,
+          JSON.stringify(input.alongside ?? []),
+        );
       this.database
         .prepare(
           `INSERT INTO acceptance_checks (
@@ -324,7 +332,10 @@ export class SqliteAcceptanceOperations {
       passed:
         row.status === "finished" &&
         results.length === requirementIds.length &&
-        results.every((result) => result.outcome === "met"),
+        results.every(
+          ({ outcome, requirementId }) =>
+            outcome === "met" || ADVISORY_REQUIREMENT_IDS.includes(requirementId),
+        ),
       startedAt: row.startedAt,
       endedAt: row.endedAt,
     });

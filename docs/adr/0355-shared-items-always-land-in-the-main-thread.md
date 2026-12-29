@@ -2,16 +2,17 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "5a3a5836cd1f"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrEHUgRSpSYrK43kRTgEsTzk"
-approved_at: "2026-12-18T01:44:34Z"
-approved_choice: "同意，照 ADR 和原型做"
+approved_version: "34bef3c736db"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrMjAcFGsJDshxLdvYDqthjq"
+approved_at: "2026-12-29T14:47:23Z"
+approved_choice: "同意，点发送就收起"
 supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-18"
-covers: "clients/apple/Sources/HimawariShare/**, clients/apple/Sources/HimawariCore/Handover.swift, clients/apple/App/ShareExtension/**"
+covers: "clients/apple/Sources/HimawariShare/**, clients/apple/Sources/HimawariCore/Handover*.swift, clients/apple/App/ShareExtension/**, packages/platform-node/src/device-shares.ts"
 verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
+implementation: implemented
 ---
 
 # ADR 0355：分享给 Himawari 的东西一律进主对话，分享面板改成系统发送样式
@@ -24,6 +25,7 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -72,10 +74,23 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 
 1. **只有一条路：发进主对话。** 分享扩展收到的图片、文字、链接、网页，不管写没写字，都作为一条你的消息发进主对话（`thread.main` 查到的那个），图片和文件当附件，写的字当正文，没写就只有附件。Himawari 像收到你在 App 里发的消息一样处理、回话、推送。删掉 `HandoverPlan` 的 `.record` 和 `.media` 两条路、`createThread` 调用和只为它们存在的代码。
 2. **系统弹层和系统工具栏。** 面板是系统弹层，顶部用系统工具栏：左边 `.cancellationAction` 位置放 `Button(role: .cancel)`，右边 `.confirmationAction` 位置放 `Button(role: .confirm)`、标签是发送箭头，由系统画成 iOS 26 的玻璃 ✕ 和突出的确认钮，不自绘（苹果文档：<https://developer.apple.com/documentation/swiftui/buttonrole/confirm>、<https://developer.apple.com/documentation/swiftui/toolbaritemplacement/cancellationaction>）。正文先是要发的内容预览（图片显示缩略图，网页和链接显示标题和网址），下面是输入框，面板出现时键盘已弹出，占位字“想让 Himawari 做什么（可以不写）”。发送钮随时可点。删掉“只当资料看”那句说明，这条保护仍由服务器照常执行。
-3. **发完就收起，不另弹提示。** 点发送后发送钮原地转圈，发出去就收起面板；不自造浮层提示，回复照常推送。没网时面板里留一行“没连上，连上后自动发”，内容进现有的待发队列，随后收起，App 或下次分享时补发。真正失败（比如太大、这台 iPhone 已被移除）留在面板里说原因。
+3. **点发送就收起，图在后台传。** 点发送后面板马上收起，不等图片传完。要发的内容先存在这台 iPhone 上，再交给苹果系统的后台上传（`URLSession` 的 background 会话）：面板关了、切到别的 App、锁屏都接着传，没网时等有网再传。每张图一次请求带齐（压缩图、原图、你写的话），服务器收齐后自己把一条消息发进主对话；同一份重复送到只算一次。面板打开时也不等网络：能发几张用上次从服务器记下的数。真没发成（服务器拒收、太大、这台 iPhone 已被移除）用一条系统通知说原因，点开进 App。点发送之前就能判断的问题（太多、入口关了、没登录）照旧留在面板里说。
 4. **一次能分享多张。** 系统分享入口放宽到多张；面板里按服务器给的 `perMessage` 判断，超出时说清能发几张，不在客户端写死张数。
 5. **语言跟 App 走。** App 启动时把自己实际在用的语言写进和扩展共享的 App Group，扩展的文字从这个语言的资源里取；读不到时才退回系统语言。发进主对话后回答语言照主对话原有设置，不再由扩展另定。
 6. **门槛。** iPhone UI 测试覆盖：不写字直接发送后，主对话里出现这条带图的消息；写字发送后正文和图都在；扩展界面语言和 App 设定语言一致。服务器端加一条测试：分享扩展的请求只能落在主对话。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/device-shares.test.ts`「一张截屏一次请求就成一条消息，模型看的图和原件都一字节不差」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「[I-261224-vj48] a shared link is written in the message」 | |
+| 2 | 已做 | `clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords」 | |
+| 3 | 已做 | `clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「[I-261229-rll1] sending asks the server nothing: the picture is on this phone and with the system when the sheet closes」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「aBusyServerIsAskedAgainLaterWithAFreshSignatureAndNothingIsLost」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「aRefusedShareIsToldOnceWithItsReasonAndNotSentAgain」；`test/integration/device-shares.test.ts`「系统原样重发同一个请求、主对话已经往前走了，都不报错也不多发一条」；`clients/apple/App/UITests/EndToEndTests.swift`「testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot」 | |
+| 4 | 已做 | `clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「severalScreenshotsGoInOneMessageEachWithItsOwnUpload」；`clients/apple/App/UITests/ShareToHimawariTests.swift`「testMoreItemsThanTheServerAllowsSaysHowManyAndCannotBeSent」 | |
+| 5 | 已做 | `clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheSheetSpeaksTheLanguageTheAppUsesNotTheSystemOne」 | |
+| 6 | 已做 | `clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords」；`test/integration/device-shares.test.ts`「一张截屏一次请求就成一条消息，模型看的图和原件都一字节不差」；`clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheSheetSpeaksTheLanguageTheAppUsesNotTheSystemOne」；`apps/agent-service/test/production-http-composition.unit.test.ts`「[ADR 0355] lands what the share extension sends in the main thread and opens no other thread」 | |
 
 <a id="delivery-order"></a>
 
@@ -88,6 +103,8 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 
 ## 放弃的做法
 
+- **等传完再收起面板（本文 2026-12-18 的原做法）。** 2026-12-29 Andy 在三亚分享一张 1.4 MB 的截屏，面板一直转圈：生产记录里消息 22:37:46 才到，截屏是 22:37:08 截的。手机要先后来回十几次（问配置、问主对话、压缩图和原图各自开始、分块、收尾、最后发消息），离东京远时每次来回都要等。
+- **面板收起后靠扩展自己剩下的几十秒传完。** 苹果文档写明，扩展报告完成后系统随时可以停掉它，网慢时传不完，要等下次打开 App 才补发。同一页要求耗时的上传用后台会话，扩展停了也不影响：<https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/ExtensionScenarios.html>。
 - **不写字时仍只存不回，但把图交给记忆整理去看。** 截屏分享几乎都是“你看看这个”，存而不回会让人以为没生效，这正是这次的问题。
 - **发送后跳进 Himawari App。** 多一次切换，打断正在用的 App；回复已经会推送，想看再点推送。
 - **保留新开对话。** 违背 ADR 0285 的单一主对话，App 也看不到。

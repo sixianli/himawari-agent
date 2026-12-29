@@ -11,19 +11,19 @@ type CompositionOptions = Parameters<typeof createProductionModelComposition>[0]
 export function auxiliaryModelDescriptor(ref: string): ConfiguredPiModelDescriptor {
   return {
     ref,
-    provider: "vercel-ai-gateway",
-    model: "deepseek/deepseek-v4.1-flash",
+    provider: "magpie",
+    model: "deepseek-v4.1-flash",
     version: "catalog-2026-10-06",
     routingClass: "primary",
     priority: 1,
     disclosure: "external_remote",
     capabilities: ["text"],
     secretRequirement: {
-      secretRef: "vercel-ai-gateway-api-key",
+      secretRef: "magpie-api-key",
       secretVersion: "v1",
       purpose: "model-provider-auth",
     },
-    providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" },
+    baseUrl: "http://127.0.0.1:3425/v1",
     name: "DeepSeek V4.1 Flash",
     api: "openai-completions",
     reasoning: false,
@@ -55,7 +55,7 @@ export class AuxiliaryModelRuntime {
     return (async function* () {
       if (failing) throw new Error("PROVIDER_DOWN");
       const response = await (options["fetch"] as typeof fetch)(
-        "https://ai-gateway.vercel.sh/v1/chat/completions",
+        "http://127.0.0.1:3425/v1/chat/completions",
       );
       if (!response.ok) {
         yield {
@@ -65,7 +65,7 @@ export class AuxiliaryModelRuntime {
             role: "assistant",
             content: [],
             api: "openai-completions",
-            provider: "vercel-ai-gateway",
+            provider: "magpie",
             model: model.id,
             stopReason: "error",
             errorMessage: await response.text(),
@@ -88,7 +88,7 @@ export class AuxiliaryModelRuntime {
           role: "assistant",
           content: [{ type: "text", text: answer }],
           api: "openai-completions",
-          provider: "vercel-ai-gateway",
+          provider: "magpie",
           model: model.id,
           stopReason: "stop",
           timestamp: Date.now(),
@@ -116,7 +116,7 @@ export function auxiliaryModelComposition(input: {
   const adapters = input.adapters ?? createReferenceAdapterSet();
   const runtime = new AuxiliaryModelRuntime();
   const descriptor = auxiliaryModelDescriptor(input.modelRef);
-  const fetch = gatewayFetch(descriptor.model);
+  const fetch = modelFetch(descriptor.model);
   const composition = createProductionModelComposition({
     egress: testModelEgress(),
     ownerId: input.ownerId,
@@ -138,13 +138,13 @@ export function auxiliaryModelComposition(input: {
   return { composition, runtime, descriptor, adapters, fetch };
 }
 
-export function auxiliaryGatewayResponse(model: string): Response {
+export function auxiliaryModelResponse(model: string): Response {
   return new Response(
-    `data: ${JSON.stringify({ id: "generation:auxiliary", model, usage: { cost: 0.000001 }, choices: [{ index: 0, delta: { provider_metadata: { gateway: { generationId: "generation:auxiliary", routing: { finalProvider: "deepinfra" }, cost: 0.000001 } } } }] })}\n\ndata: [DONE]\n\n`,
+    `data: ${JSON.stringify({ id: "generation:auxiliary", model, usage: { cost: 0.000001 }, choices: [{ index: 0, delta: {} }] })}\n\ndata: [DONE]\n\n`,
     { headers: { "content-type": "text/event-stream" } },
   );
 }
 
-function gatewayFetch(model: string) {
-  return vi.fn(async (_input?: unknown, _init?: unknown) => auxiliaryGatewayResponse(model));
+function modelFetch(model: string) {
+  return vi.fn(async (_input?: unknown, _init?: unknown) => auxiliaryModelResponse(model));
 }

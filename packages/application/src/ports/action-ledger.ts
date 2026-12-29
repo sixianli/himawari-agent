@@ -120,6 +120,17 @@ export interface ActionLedgerStorePort {
       readonly at: string;
     },
   ): Promise<readonly ActionLedgerEntry[]>;
+  confirm(
+    input: ActionLedgerScope & {
+      readonly runId: string;
+      readonly toolCallId: string;
+      readonly step: string;
+      readonly state: "done" | "not_done";
+      readonly title: string | null;
+      readonly preview: string | null;
+      readonly at: string;
+    },
+  ): Promise<ActionLedgerEntry | undefined>;
   get(input: ActionLedgerScope & { readonly id: string }): Promise<ActionLedgerEntry | undefined>;
   latestUndo(
     input: ActionLedgerScope & { readonly undoOf: string },
@@ -129,6 +140,7 @@ export interface ActionLedgerStorePort {
       readonly before?: { readonly createdAt: string; readonly id: string };
       readonly limit: number;
       readonly runId?: string;
+      readonly stepPrefix?: string;
     },
   ): Promise<readonly ActionLedgerEntry[]>;
 }

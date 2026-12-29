@@ -4,7 +4,6 @@ import path from "node:path";
 import {
   ActionPolicyService,
   actionIntentFingerprint,
-  type CapabilityManifest,
   claimFromRunExecutionLease,
   type GovernedActionIntent,
   type ModelDescriptor,
@@ -43,13 +42,12 @@ const WALL_NOW = Date.now();
 const NOW = new Date(WALL_NOW + 30_000).toISOString();
 const EXPIRES_AT = new Date(WALL_NOW + 300_000).toISOString();
 const MAXIMUM_WAIT_MS = 10_000;
-const REVIEW_MODEL = "specialist";
+const REVIEW_MODEL = "review-model";
 const AUTHORITY = Object.freeze({
   product: Object.freeze({ deploymentId: DEPLOYMENT_ID, authorityEpoch: 1, fencingToken: 1 }),
   lease: Object.freeze({ leaseId: LEASE_ID, fencingToken: 1 }),
   agentServiceInstanceId: "agent-service-instance-review-wiring",
   agentServiceBootId: "agent-service-boot-review-wiring",
-  workerInstanceId: "worker-instance-review-wiring",
   workerBootId: "worker-boot-review-wiring",
 });
 const REVIEW_KEK = new Uint8Array(32).fill(7);
@@ -119,7 +117,7 @@ function reviewDescriptor(): ModelDescriptor {
     provider: "fixture",
     model: "review-fixture",
     version: "1",
-    routingClass: "specialist",
+    routingClass: "primary",
     priority: 1,
     disclosure: "trusted_remote",
     capabilities: ["text"],
@@ -162,18 +160,10 @@ function configuration(configured: boolean): ProductConfiguration {
     modelDescriptors: [
       generationDescriptor(),
       {
+        ...generationDescriptor(),
         ref: REVIEW_MODEL,
-        role: "specialist",
-        provider: "fixture",
         model: "review-fixture",
-        version: "1",
-        priority: 1,
         name: "fixture reviewer",
-        api: "typesafe-systemone",
-        disclosure: "trusted_remote",
-        secretRef: null,
-        capabilities: ["text"],
-        cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
       },
       {
         ref: "embedding",
@@ -308,39 +298,11 @@ async function fixture() {
   const executionLease = async (): Promise<RunExecutionLeaseClaim> => {
     const lease = await reopened
       .runDispatch(OWNER_ID, AGENT_ID, AUTHORITY.product, AUTHORITY.lease, "review-consumer")
-      .currentExecutionLease?.({ runId: RUN_ID, at: NOW });
+      .currentExecutionLease?.({ runId: RUN_ID });
     if (!lease) throw new Error("AUTOMATIC_REVIEW_LEASE_UNAVAILABLE");
     return claimFromRunExecutionLease(lease);
   };
   return { repository: reopened, protector, handles, ids, executionLease };
-}
-
-function manifest(): CapabilityManifest {
-  return {
-    manifestVersion: "capability.v2" as const,
-    ref: "file:review",
-    displayName: "Review fixture",
-    version: "1.0.0",
-    source: { type: "tool" as const, locator: "tool:file-review:1.0.0" },
-    sourceIdentity: "tool:trusted-publisher",
-    integrity: `sha256:${"a".repeat(64)}`,
-    artifact: {
-      digest: `sha256:${"a".repeat(64)}`,
-      signatureStatus: "not_applicable" as const,
-      signerRef: null,
-      rollbackArtifactRef: null,
-    },
-    operations: ["write"],
-    permissionRefs: [],
-    scopes: { dataClassifications: ["private"], network: [], filesystem: [], secrets: [] },
-    isolation: "worker" as const,
-    cost: { currency: "USD", maxMicrosPerInvocation: 0 },
-    health: { status: "healthy" as const, checkedAt: NOW },
-    reviewedBy: null,
-    reviewedAt: null,
-    contractCompatibility: ["capability-conformance.v1"],
-    runtime: { kind: "pi_tool" as const, piBuiltinDefinition: "write" },
-  };
 }
 
 function policy(
@@ -350,7 +312,11 @@ function policy(
   return new ActionPolicyService({
     store,
     capabilities: {
-      inspect: async () => ({ lifecycle: "active" as const, manifest: manifest() }),
+      inspect: async () => ({
+        version: "1.0.0",
+        operations: ["write"],
+        dataClassifications: ["private"],
+      }),
     },
     policy: { version: "review-policy:1", rules: [] },
     clock: { now: () => NOW },

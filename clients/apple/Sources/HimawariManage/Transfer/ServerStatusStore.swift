@@ -9,6 +9,7 @@ public struct ServerStatus: Decodable, Sendable, Equatable {
         public let reasonCode: String?
         public let since: String?
         public let alertedAt: String?
+        public let affected: [String]?
     }
 
     public struct Deployment: Decodable, Sendable, Equatable {
@@ -138,8 +139,7 @@ public final class ServerStatusStore {
 
     public func load() async {
         do {
-            let data = try await gateway.read(.v2, "server.status.read")
-            let status = try JSONDecoder().decode(Snapshot<ServerStatus>.self, from: data).payload
+            let status = try await gateway.snapshot(.v2, "server.status.read", as: ServerStatus.self)
             phase = .loaded(status)
             unreachableSince = nil
             if status.status == "healthy" {

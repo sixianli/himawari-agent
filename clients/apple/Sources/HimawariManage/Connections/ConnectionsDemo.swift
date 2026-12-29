@@ -1,0 +1,39 @@
+#if DEBUG
+import Foundation
+import HimawariCore
+import HimawariDesign
+import SwiftUI
+
+@MainActor
+enum ConnectionsDemo {
+    static func store() -> ConnectionsStore {
+        let day = "2026-12-20T02:00:00.000Z"
+        return ConnectionsStore(connections: [
+            AppConnection(name: "gmail", title: "Gmail", status: "connected", account: "demo@example.com", connectedAt: day, logo: logo(.red), access: OwnerAccess(reads: true, sends: true)),
+            AppConnection(name: "github", title: "GitHub", status: "connected", account: nil, connectedAt: day, logo: logo(.indigo), access: OwnerAccess(reads: true, changes: true)),
+            AppConnection(name: "app_0a1b2c3d4e5f", title: "Linear", status: "needs_reconnect", account: nil, connectedAt: day, added: true),
+        ])
+    }
+
+    static func agents() -> AgentsStore {
+        let agents = try? JSONDecoder().decode([ConnectedAgent].self, from: Data("""
+        [{"id":"conn-demo","name":"Claude Code","pushPolicy":"ask","status":"active","clientHost":"claude.ai","lastSeenAt":"2026-12-21T09:00:00.000Z",
+          "createdAt":"2026-12-01T09:00:00.000Z","usage":{"reads":12,"memoryPushes":3,"ruleProposals":0}}]
+        """.utf8))
+        return AgentsStore(agents: agents, address: "https://himawari.example/api/mcp/v1")
+    }
+
+    static func gmail() -> GmailStore {
+        GmailStore(overview: try? JSONDecoder().decode(GmailOverview.self, from: Data("""
+        {"source":"gmail","connection":{"status":"connected","account":"demo@example.com","connectedAt":"2026-12-01T09:00:00.000Z"},
+         "accounts":[{"key":"primary","account":"demo@example.com","status":"connected","isDefault":true,"connectedAt":"2026-12-01T09:00:00.000Z"}],
+         "dailyLimitReached":false,"decisions":[{"checkedAt":"2026-12-22T02:00:00.000Z","verdict":"silent"}]}
+        """.utf8)))
+    }
+
+    private static func logo(_ color: Color) -> AppConnection.Logo {
+        let picture = DemoPicture.png(Circle().fill(color).frame(width: DesignTokens.Size.minTapTarget, height: DesignTokens.Size.minTapTarget))
+        return AppConnection.Logo(light: "data:image/png;base64,\(picture.base64EncodedString())")
+    }
+}
+#endif

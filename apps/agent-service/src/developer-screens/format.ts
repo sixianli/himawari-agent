@@ -13,6 +13,14 @@ export function seconds(ms: number | null): string {
   return ms < 60_000 ? `${(ms / 1000).toFixed(1)} 秒` : `${(ms / 60_000).toFixed(1)} 分钟`;
 }
 
+export function spokenTime(total: number): string {
+  const minutes = Math.floor(total / 60);
+  if (minutes === 0) return "不到 1 分钟";
+  if (minutes < 60) return `${minutes} 分钟`;
+  const rest = minutes % 60;
+  return `${Math.floor(minutes / 60)} 小时${rest > 0 ? ` ${rest} 分` : ""}`;
+}
+
 export function dollars(micros: number): string {
   return `$${(micros / 1e6).toFixed(2)}`;
 }
@@ -21,18 +29,28 @@ export function wholeDollars(micros: number): string {
   return `$${Math.round(micros / 1e6)}`;
 }
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatterFor(timeZone: string): Intl.DateTimeFormat {
+  const known = formatters.get(timeZone);
+  if (known) return known;
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  formatters.set(timeZone, formatter);
+  return formatter;
+}
+
 export function localParts(at: number, timeZone: string) {
   const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    })
+    formatterFor(timeZone)
       .formatToParts(new Date(at))
       .map((part) => [part.type, part.value]),
   );
@@ -58,9 +76,9 @@ export function row(input: Partial<DeveloperRow> & { title: string }): Developer
     detailTone: input.detailTone ?? "sub",
     value: input.value ?? null,
     valueTone: input.valueTone ?? "ink",
-    compare: input.compare ?? null,
     swatch: input.swatch ?? null,
-    spark: input.spark ?? null,
+    icon: input.icon ?? null,
+    bar: input.bar ?? null,
     open: input.open ?? null,
     reveal: input.reveal ?? null,
   };

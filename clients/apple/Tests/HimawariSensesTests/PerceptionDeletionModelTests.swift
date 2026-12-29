@@ -34,6 +34,11 @@ final class DeletingSensesService: SensesService {
     func clearMirror(_ item: SenseItem) async throws {}
 
     func health() async throws -> HealthOverviewSnapshot { throw SensesGatewayError.notInstalled }
+    var healthFallbackDays: Int? { nil }
+    func readHealth(skipping skipped: Int, count: Int) async throws -> HealthPhoneReading { throw HealthPhoneProblem.unreadable }
+    func shareHealth(_ reading: HealthPhoneReading) async {}
+    func switchOffHealth() async {}
+    func deleteHealthFallback() async throws {}
     func dayPage(_ day: String?, cursor: String?) async throws -> PerceptionDaySnapshot {
         asked.append(day)
         if pageFailuresLeft > 0 {

@@ -1,4 +1,5 @@
 import Foundation
+import HimawariCore
 import XCTest
 @testable import HimawariManage
 
@@ -45,15 +46,31 @@ private actor TransferServer: DeviceTransport {
     private func nextStatus() -> String { statusReplies.isEmpty ? "{}" : statusReplies.removeFirst() }
 }
 
-private func status(_ state: String, result: String = "null", progress: String = "null", failure: String = "null") -> String {
-    #"{"payload":{"exportId":"data-export:abcdefghijklmnopqrstuv","state":"\#(state)","startedAt":null,"finishedAt":null,"failureCode":\#(failure),"progress":\#(progress),"result":\#(result),"generatedAt":"2026-11-26T00:00:00.000Z"}}"#
+private func status(_ state: String, exportId: String = #""data-export:abcdefghijklmnopqrstuv""#, result: String = "null", progress: String = "null", failure: String = "null") -> String {
+    #"{"payload":{"exportId":\#(exportId),"state":"\#(state)","startedAt":null,"finishedAt":null,"failureCode":\#(failure),"progress":\#(progress),"result":\#(result),"generatedAt":"2026-11-26T00:00:00.000Z"}}"#
 }
 
 private let archive = Data("zip-bytes".utf8)
-private let archiveSha = DataExportStore.hex(Data("zip-bytes".utf8))
+private let archiveSha = "4b9a4ac59f3c3aa32273260df6cf4bf358d1c46f8415126aa35b6380d0abb8f7"
 
 private func ready(size: Int = 9, sha: String = archiveSha) -> String {
-    status("ready", result: #"{"fileName":"himawari-export-2026-11-26.zip","sizeBytes":\#(size),"sha256":"\#(sha)","memories":12,"rules":3,"withheld":1,"expiresAt":"2026-11-26T00:10:00.000Z"}"#)
+    status("ready", result: #"{"fileName":"himawari-export-2026-12-22.zip","sizeBytes":\#(size),"sha256":"\#(sha)","messages":1,"files":2,"actions":3,"memories":12,"rules":3,"withheld":1,"leftOut":0,"expiresAt":"2026-12-23T00:10:00.000Z"}"#)
+}
+
+private actor PartServer {
+    private(set) var offsets: [Int] = []
+    private var failuresAt: Set<Int>
+
+    init(failuresAt: Set<Int> = []) {
+        self.failuresAt = failuresAt
+    }
+
+    func read(_ exportId: String, _ offset: Int, _ length: Int) throws -> Data {
+        XCTAssertEqual(exportId, "data-export:abcdefghijklmnopqrstuv")
+        offsets.append(offset)
+        if failuresAt.remove(offset) != nil { throw URLError(.networkConnectionLost) }
+        return archive.subdata(in: offset..<(offset + length))
+    }
 }
 
 private actor ScriptedStatusServer: DeviceTransport {
@@ -93,51 +110,119 @@ private func freshDefaults(_ name: String) -> UserDefaults {
 
 @MainActor
 final class DataTransferTests: XCTestCase {
-    func testExportStartsWithFaceIdWaitsUntilReadyAndDownloadsTheCheckedArchive() async {
-        let server = TransferServer(statusReplies: [
-            status("running", progress: #"{"textsRead":3,"textsTotal":10}"#),
-            ready(),
-        ])
-        let store = DataExportStore(
+    private var scratch: URL!
+
+    override func setUp() async throws {
+        scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: scratch)
+    }
+
+    private func exportStore(_ server: any DeviceTransport, parts: PartServer = PartServer()) -> DataExportStore {
+        DataExportStore(
             gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }),
-            download: { id in
-                XCTAssertEqual(id, "data-export:abcdefghijklmnopqrstuv")
-                return archive
-            },
+            downloader: DataExportDownloader(directory: scratch, partBytes: 4) { try await parts.read($0, $1, $2) },
             wait: {}
         )
-        await store.start(reason: "导出")
-        XCTAssertEqual(
-            store.phase,
-            .ready(ExportedArchive(fileName: "himawari-export-2026-11-26.zip", data: archive, memories: 12, rules: 3, withheld: 1))
-        )
-        let types = await server.sent.compactMap { body -> String? in
+    }
+
+    private func types(_ server: TransferServer) async -> [String] {
+        await server.sent.compactMap { body in
             if case .string(let type)? = body["type"] { return type }
             return nil
         }
-        XCTAssertEqual(types, ["data.export.start", "data.export.status.read", "data.export.status.read"])
     }
 
-    func testExportRefusesAnArchiveThatDoesNotMatchTheServersChecksum() async {
-        let server = TransferServer(statusReplies: [ready(sha: String(repeating: "0", count: 64))])
-        let store = DataExportStore(
-            gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }),
-            download: { _ in archive },
-            wait: {}
-        )
+    func testExportStartsWithFaceIdFollowsThePackingAndSavesTheCheckedFileInParts() async throws {
+        let server = TransferServer(statusReplies: [
+            status("none", exportId: "null"),
+            status("running", progress: #"{"stage":"files","textsRead":3,"textsTotal":10}"#),
+            ready(),
+        ])
+        let parts = PartServer()
+        let store = exportStore(server, parts: parts)
+        await store.follow()
+        XCTAssertEqual(store.phase, .idle)
         await store.start(reason: "导出")
-        XCTAssertEqual(store.phase, .failed("DATA_EXPORT_DOWNLOAD_DAMAGED"))
+        XCTAssertEqual(store.phase, .running(nil))
+        XCTAssertEqual(store.round, 1)
+        await store.follow()
+        guard case .ready(let export) = store.phase else { return XCTFail("\(store.phase)") }
+        XCTAssertEqual(export.archive.sizeBytes, 9)
+        XCTAssertNotNil(export.expiresAt)
+        let before = await parts.offsets
+        XCTAssertEqual(before, [], "nothing is downloaded before the owner asks to save")
+
+        await store.save()
+        guard case .downloaded(let file) = store.saving else { return XCTFail("\(store.saving)") }
+        XCTAssertEqual(file.lastPathComponent, "himawari-export-2026-12-22.zip")
+        XCTAssertEqual(try Data(contentsOf: file), archive)
+        let offsets = await parts.offsets
+        XCTAssertEqual(offsets, [0, 4, 8])
+        let sent = await types(server)
+        XCTAssertEqual(sent, ["data.export.status.read", "data.export.start", "data.export.status.read", "data.export.status.read"])
     }
 
-    func testExportReportsTheServersFailure() async {
-        let server = TransferServer(statusReplies: [status("failed", failure: #""DATA_EXPORT_TOO_LARGE""#)])
-        let store = DataExportStore(
-            gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }),
-            download: { _ in XCTFail("no download"); return Data() },
-            wait: {}
-        )
-        await store.start(reason: "导出")
-        XCTAssertEqual(store.phase, .failed("DATA_EXPORT_TOO_LARGE"))
+    func testAnInterruptedDownloadContinuesFromWhereItStopped() async throws {
+        let parts = PartServer(failuresAt: [8])
+        let store = exportStore(TransferServer(statusReplies: [ready()]), parts: parts)
+        await store.follow()
+        await store.save()
+        XCTAssertEqual(store.saving, .interrupted)
+        await store.save()
+        guard case .downloaded(let file) = store.saving else { return XCTFail("\(store.saving)") }
+        XCTAssertEqual(try Data(contentsOf: file), archive)
+        let offsets = await parts.offsets
+        XCTAssertEqual(offsets, [0, 4, 8, 8])
+    }
+
+    func testExportRefusesAFileThatDoesNotMatchTheServersChecksumAndStartsItOver() async {
+        let parts = PartServer()
+        let store = exportStore(TransferServer(statusReplies: [ready(sha: String(repeating: "0", count: 64))]), parts: parts)
+        await store.follow()
+        await store.save()
+        XCTAssertEqual(store.saving, .damaged)
+        await store.save()
+        let offsets = await parts.offsets
+        XCTAssertEqual(offsets, [0, 4, 8, 0, 4, 8])
+    }
+
+    func testExportShowsTheServersFailureAndAnUnreachableServerIsNotShownAsNoExport() async {
+        let failed = exportStore(TransferServer(statusReplies: [status("failed", failure: #""DATA_EXPORT_DISK_FULL""#)]))
+        await failed.follow()
+        XCTAssertEqual(failed.phase, .failed("DATA_EXPORT_DISK_FULL"))
+        XCTAssertNotEqual(M.exportFailed("DATA_EXPORT_DISK_FULL"), M.exportFailed(nil))
+
+        let offline = exportStore(ScriptedStatusServer([]))
+        await offline.follow()
+        XCTAssertEqual(offline.phase, .unreachable)
+        await offline.start(reason: "导出")
+        XCTAssertEqual(offline.problem, .start)
+    }
+
+    func testLosingTheConnectionWhilePackingKeepsFollowing() async {
+        let store = exportStore(ScriptedStatusServer([
+            .success(DeviceResponse(status: 200, body: Data(status("running").utf8))),
+            .failure(URLError(.networkConnectionLost)),
+            .success(DeviceResponse(status: 200, body: Data(ready().utf8))),
+        ]))
+        await store.follow()
+        guard case .ready = store.phase else { return XCTFail("\(store.phase)") }
+    }
+
+    func testDeletingFromTheServerAlsoDropsTheDownloadedCopy() async {
+        let server = TransferServer(statusReplies: [ready()])
+        let store = exportStore(server)
+        await store.follow()
+        await store.save()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: scratch.path))
+        await store.removeFromServer()
+        XCTAssertEqual(store.phase, .idle)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: scratch.path))
+        let sent = await types(server)
+        XCTAssertEqual(sent.last, "data.export.cancel")
     }
 
     private static let preview = #"{"payload":{"files":[{"name":"MEMORY.md","state":"read","found":3}],"found":3,"items":[{"contentRef":"memory-import:private:a","text":"每天早上跑步","from":"MEMORY.md","category":"preference","subCategory":null,"flag":null,"selectable":true,"checked":true},{"contentRef":"memory-import:private:b","text":"住在东京","from":"MEMORY.md","category":"identity","subCategory":null,"flag":"duplicate","selectable":false,"checked":false},{"contentRef":"memory-import:sensitive:c","text":"在吃降压药","from":"MEMORY.md","category":"health","subCategory":null,"flag":"unchecked","selectable":true,"checked":false}]}}"#
@@ -244,14 +329,14 @@ final class DataTransferTests: XCTestCase {
     private let statusHost = #""host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-30T03:41:03.000Z"}"#
 
     func testServerStatusNamesTheBrokenPartAndShowsTheMachineAndTheRelease() throws {
-        let status = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_ROUTE_UNREACHABLE"},{"name":"worker","required":true,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-30-fiftysecond","installedAt":"2026-11-30T03:40:00.000Z"},"#
+        let status = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_ROUTE_UNREACHABLE"},{"name":"authority","required":true,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-30-fiftysecond","installedAt":"2026-11-30T03:40:00.000Z"},"#
             + statusHost
             + #","disk":{"availableBytes":141120000000,"totalBytes":206900000000},"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         let report = ServerStatusReport(status, now: Date(timeIntervalSince1970: 1_795_237_200))
         XCTAssertEqual(report.summary.level, .bad)
         XCTAssertEqual(report.summary.title, M.statusPartsDown([M.statusPartName("model-provider")]))
         XCTAssertEqual(report.summary.detail, M.statusChatsFailUntilBack)
-        XCTAssertEqual(report.services.map(\.title), ["service", "model-provider", "worker", "sqlite"].map(M.statusPartName))
+        XCTAssertEqual(report.services.map(\.title), ["service", "model-provider", "sqlite", "authority"].map(M.statusPartName))
         XCTAssertEqual(report.services.map(\.level), [.good, .bad, .good, .good])
         XCTAssertEqual(report.services[1].detail, M.statusReason("MODEL_ROUTE_UNREACHABLE"))
         XCTAssertNotEqual(report.services[1].detail, "MODEL_ROUTE_UNREACHABLE")
@@ -262,7 +347,7 @@ final class DataTransferTests: XCTestCase {
     }
 
     func testServerStatusIsGreenOnlyWhenEveryPartIsNormalAndRedWhenARequiredPartIsDown() throws {
-        let healthy = try decodeStatus(#"{"live":true,"ready":true,"status":"healthy","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        let healthy = try decodeStatus(#"{"live":true,"ready":true,"status":"healthy","dependencies":[{"name":"authority","required":true,"status":"healthy","reasonCode":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         let good = ServerStatusReport(healthy)
         XCTAssertEqual(good.summary.level, .good)
         XCTAssertEqual(good.summary.title, M.statusAllNormal)
@@ -270,10 +355,10 @@ final class DataTransferTests: XCTestCase {
         XCTAssertTrue(good.hardware.isEmpty)
         XCTAssertTrue(good.deployment.isEmpty)
 
-        let workerDown = try decodeStatus(#"{"live":true,"ready":false,"status":"not_ready","dependencies":[{"name":"worker","required":true,"status":"blocked","reasonCode":"WORKER_STARTING"}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
-        let bad = ServerStatusReport(workerDown)
+        let authorityDown = try decodeStatus(#"{"live":true,"ready":false,"status":"not_ready","dependencies":[{"name":"authority","required":true,"status":"blocked","reasonCode":"AUTHORITY_UNAVAILABLE"}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        let bad = ServerStatusReport(authorityDown)
         XCTAssertEqual(bad.summary.level, .bad)
-        XCTAssertEqual(bad.summary.detail, M.statusPartsDown([M.statusPartName("worker")]))
+        XCTAssertEqual(bad.summary.detail, M.statusPartsDown([M.statusPartName("authority")]))
         XCTAssertEqual(bad.services.first?.level, .bad)
         XCTAssertEqual(ServerStatusLevel.bad.color, .red)
     }
@@ -281,7 +366,7 @@ final class DataTransferTests: XCTestCase {
     func testServerStatusShowsARefusedModelCallInRedWithItsCauseSinceWhenAndWhetherAnAlertWent() throws {
         let now = Date(timeIntervalSince1970: 1_795_237_200)
         let since = "2026-11-30T03:27:00.000Z"
-        let refused = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-30T03:27:00.000Z","alertedAt":null},{"name":"worker","required":true,"status":"healthy","reasonCode":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        let refused = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-30T03:27:00.000Z","alertedAt":null},{"name":"authority","required":true,"status":"healthy","reasonCode":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         let report = ServerStatusReport(refused, now: now)
         let moment = M.statusMoment(try XCTUnwrap(Timestamp.parse(since)), now: now)
         XCTAssertEqual(report.summary.level, .bad)
@@ -292,10 +377,88 @@ final class DataTransferTests: XCTestCase {
         let alerted = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-30T03:27:00.000Z","alertedAt":"2026-11-30T03:32:00.000Z"}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         XCTAssertEqual(ServerStatusReport(alerted, now: now).services.first?.detail, M.statusReasonSince(M.statusModelRefused(403), since: moment, alerted: true))
 
+        let outOfCredit = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_QUOTA_EXCEEDED","since":"2026-11-30T03:27:00.000Z","alertedAt":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        let outOfCreditReason = try XCTUnwrap(M.statusReason("MODEL_SERVICE_QUOTA_EXCEEDED"))
+        XCTAssertFalse(outOfCreditReason.contains("MODEL_SERVICE"))
+        XCTAssertEqual(ServerStatusReport(outOfCredit, now: now).services.first?.detail, M.statusReasonSince(outOfCreditReason, since: moment, alerted: false))
+
         let back = try decodeStatus(#"{"live":true,"ready":true,"status":"healthy","dependencies":[{"name":"model-provider","required":false,"status":"healthy","reasonCode":null,"since":null,"alertedAt":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         let good = ServerStatusReport(back, now: now)
         XCTAssertEqual(good.summary.level, .good)
         XCTAssertNil(good.services.first?.detail)
+    }
+
+    func testServerStatusSaysInWordsWhyAutomaticChecksStoppedAnswering() throws {
+        let now = Date(timeIntervalSince1970: 1_795_237_200)
+        let report = { (status: String, reason: String) throws -> ServerStatusReport in
+            ServerStatusReport(try self.decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"authority","required":true,"status":"healthy","reasonCode":null},{"name":"judgment","required":false,"status":"\#(status)","reasonCode":\#(reason),"since":null,"alertedAt":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#), now: now)
+        }
+        for code in ["JUDGMENT_TIMED_OUT", "JUDGMENT_MODEL_MISSING", "JUDGMENT_NOT_SENT", "JUDGMENT_ANSWER_INVALID", "MODEL_SERVICE_REFUSED_402", "MODEL_ROUTE_UNREACHABLE"] {
+            let row = try XCTUnwrap(try report("degraded", "\"\(code)\"").services.first)
+            XCTAssertEqual(row.title, M.statusPartName("judgment"))
+            XCTAssertNotEqual(row.title, "judgment")
+            XCTAssertEqual(row.level, .warning)
+            let detail = try XCTUnwrap(row.detail)
+            XCTAssertFalse(detail.contains(code), "the row shows the code \(code) instead of words")
+        }
+        let answering = try XCTUnwrap(try report("healthy", "null").services.first)
+        XCTAssertEqual(answering.level, .good)
+        XCTAssertNil(answering.detail)
+    }
+
+    private func aboutStatus(dependencies: String = "", live: Bool = true, ready: Bool = true, processor: Double = 12.5, freeMemory: Int64 = 14_318_063_616) throws -> ServerStatusReport {
+        ServerStatusReport(try decodeStatus(#"{"live":\#(live),"ready":\#(ready),"status":"\#(ready ? "degraded" : "not_ready")","dependencies":[{"name":"authority","required":true,"status":"healthy","reasonCode":null}\#(dependencies)],"deployment":null,"host":{"cpuCores":4,"cpuUsedPercent":\#(processor),"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":\#(freeMemory),"uptimeSeconds":432000,"serviceStartedAt":"2026-11-30T03:41:03.000Z"},"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#))
+    }
+
+    func testTheAboutPageSaysWhichJudgmentStoppedAndWhatThatChanges() throws {
+        let slow = #",{"name":"judgment","required":false,"status":"degraded","reasonCode":"JUDGMENT_TIMED_OUT","affected":["recallPick"]}"#
+        let report = try aboutStatus(dependencies: slow)
+        XCTAssertEqual(report.service.value, M.aboutServiceWorks(except: 1))
+        XCTAssertEqual(report.service.why, M.aboutServiceRecallPickWhy("JUDGMENT_TIMED_OUT"))
+        XCTAssertEqual(report.summary.title, M.statusPartsDown([try XCTUnwrap(M.judgmentName("recallPick"))]))
+        XCTAssertEqual(report.summary.detail, M.statusRecallPickEffect)
+        XCTAssertTrue(report.services.map(\.title).contains(try XCTUnwrap(M.judgmentName("recallPick"))))
+
+        let purchase = try aboutStatus(dependencies: slow.replacingOccurrences(of: "recallPick", with: "purchase"))
+        XCTAssertEqual(purchase.service.why, M.statusPartsDown([try XCTUnwrap(M.judgmentName("purchase"))]))
+        XCTAssertNotEqual(purchase.summary.detail, M.statusRecallPickEffect)
+
+        let olderServer = try aboutStatus(dependencies: slow.replacingOccurrences(of: #","affected":["recallPick"]"#, with: ""))
+        XCTAssertEqual(olderServer.service.why, M.statusPartsDown([M.statusPartName("judgment")]))
+
+        let several = try aboutStatus(dependencies: slow.replacingOccurrences(of: #"["recallPick"]"#, with: #"["recallPick","purchase"]"#))
+        XCTAssertEqual(several.service.value, M.aboutServiceWorks(except: 1))
+        let row = try XCTUnwrap(several.services.first { $0.title == M.statusPartName("judgment") })
+        XCTAssertTrue(row.detail?.contains(try XCTUnwrap(M.judgmentName("purchase"))) == true)
+    }
+
+    func testABusyProcessorIsNotAServiceProblemButShortMemoryIs() throws {
+        let busy = try aboutStatus(processor: 97)
+        XCTAssertEqual(busy.service, ServerStatusReport.Service(value: M.aboutServiceNormal, why: nil))
+        XCTAssertEqual(busy.summary.level, .good)
+        XCTAssertEqual(busy.summary.detail, M.statusProcessorBusy)
+        XCTAssertEqual(busy.hardware.first?.level, .warning)
+
+        let calm = try aboutStatus()
+        XCTAssertEqual(calm.service, ServerStatusReport.Service(value: M.aboutServiceNormal, why: nil))
+        XCTAssertNil(calm.summary.detail)
+
+        let short = try aboutStatus(processor: 97, freeMemory: 1_000_000_000)
+        XCTAssertEqual(short.service, ServerStatusReport.Service(value: M.aboutServiceWorks(except: 1), why: M.statusHardwareTight(M.statusMemory)))
+    }
+
+    func testTheAboutPageSaysItCannotAnswerOnlyWhenChatsReallyFail() throws {
+        let unreachable = try aboutStatus(dependencies: #",{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_ROUTE_UNREACHABLE"}"#)
+        XCTAssertEqual(unreachable.service, ServerStatusReport.Service(value: M.aboutServiceCannotAnswer, why: M.aboutServiceModelWhy("MODEL_ROUTE_UNREACHABLE")))
+        XCTAssertEqual(M.aboutServiceModelWhy("MODEL_SERVICE_QUOTA_EXCEEDED"), M.statusReason("MODEL_SERVICE_QUOTA_EXCEEDED"))
+
+        let down = try aboutStatus(dependencies: #",{"name":"sqlite","required":true,"status":"unavailable","reasonCode":"NOT_STARTED"}"#, ready: false)
+        XCTAssertEqual(down.service, ServerStatusReport.Service(value: M.aboutServiceCannotAnswer, why: M.statusPartsDown([M.statusPartName("sqlite")])))
+
+        let search = try aboutStatus(dependencies: #",{"name":"memory-embedding","required":false,"status":"degraded","reasonCode":null},{"name":"judgment","required":false,"status":"degraded","reasonCode":"JUDGMENT_TIMED_OUT","affected":["recallPick"]}"#)
+        XCTAssertEqual(search.service.value, M.aboutServiceWorks(except: 2))
+
+        XCTAssertEqual(AboutPage.service(.failed(.notResponding)), ServerStatusReport.Service(value: M.statusFailureTitle(.notResponding), why: nil))
     }
 
     func testServerStatusDoesNotCallAPartBrokenWhenNothingCheckedIt() throws {
@@ -307,7 +470,7 @@ final class DataTransferTests: XCTestCase {
     }
 
     private func memoryBackgroundStatus(_ state: String, dependency: String, reason: String, queue: String, retries: String = "[]", gaveUp: Int = 0) -> String {
-        #"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"memory-background","required":false,"status":"\#(dependency)","reasonCode":\#(reason),"since":"2026-11-30T03:28:00.000Z","alertedAt":null}],"deployment":null,"host":null,"disk":null,"memoryBackground":{"state":"\#(state)","since":"2026-11-30T03:28:00.000Z","alertedAt":null,"checkEveryMs":60000,"lateAfterMs":120000,"lastPassAt":"2026-11-30T04:59:00.000Z","nextPassAt":"2026-11-30T05:00:30.000Z","working":null,"workingSince":null,"queue":\#(queue),"dream":{"state":"waiting","dueSince":null,"lastCompletedAt":null,"ownerMessagesSince":0,"ownerMessagesNeeded":24,"late":false},"retries":\#(retries),"completedLastDay":6,"gaveUpLastDay":\#(gaveUp),"gaveUpAfterAttempts":3,"checkedAt":"2026-11-30T05:00:00.000Z"},"generatedAt":"2026-11-30T05:00:00.000Z"}"#
+        #"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"authority","required":true,"status":"healthy","reasonCode":null},{"name":"memory-background","required":false,"status":"\#(dependency)","reasonCode":\#(reason),"since":"2026-11-30T03:28:00.000Z","alertedAt":null}],"deployment":null,"host":null,"disk":null,"memoryBackground":{"state":"\#(state)","since":"2026-11-30T03:28:00.000Z","alertedAt":null,"checkEveryMs":60000,"lateAfterMs":120000,"lastPassAt":"2026-11-30T04:59:00.000Z","nextPassAt":"2026-11-30T05:00:30.000Z","working":null,"workingSince":null,"queue":\#(queue),"dream":{"state":"waiting","dueSince":null,"lastCompletedAt":null,"ownerMessagesSince":0,"ownerMessagesNeeded":24,"late":false},"retries":\#(retries),"completedLastDay":6,"gaveUpLastDay":\#(gaveUp),"gaveUpAfterAttempts":3,"checkedAt":"2026-11-30T05:00:00.000Z"},"generatedAt":"2026-11-30T05:00:00.000Z"}"#
     }
 
     func testServerStatusShowsBackgroundMemoryUpkeepYellowWhenWorkWaitsTooLongAndRedWhenItIsNotRunning() throws {

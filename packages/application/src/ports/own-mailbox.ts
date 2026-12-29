@@ -9,6 +9,7 @@ export interface OwnMailAddress {
   readonly site: string | null;
   readonly closedAt: string | null;
   readonly createdAt: string;
+  readonly registrationStartedAt: string | null;
 }
 
 export interface OwnMail {
@@ -26,6 +27,12 @@ export interface OwnMailFile {
   readonly position: number;
   readonly contentRef: string;
   readonly bytes: number;
+}
+
+export interface OwnMailRead {
+  readonly runId: string;
+  readonly mailId: string;
+  readonly sender: OwnMailSender;
 }
 
 export interface OwnMailboxStorePort {
@@ -47,6 +54,13 @@ export interface OwnMailboxStorePort {
       readonly now: string;
     },
   ): Promise<OwnMailAddress | undefined>;
+  startRegistration(
+    input: OwnerRuleScope & {
+      readonly site: string;
+      readonly now: string;
+      readonly overBefore: string;
+    },
+  ): Promise<void>;
   pausedAt(input: OwnerRuleScope): Promise<string | null>;
   setPaused(
     input: OwnerRuleScope & { readonly paused: boolean; readonly now: string },
@@ -84,4 +98,17 @@ export interface OwnMailboxStorePort {
   listFiles(input: OwnerRuleScope & { readonly mailId: string }): Promise<readonly OwnMailFile[]>;
   listUntold(input: OwnerRuleScope & { readonly limit: number }): Promise<readonly OwnMail[]>;
   markTold(input: OwnerRuleScope & { readonly id: string; readonly now: string }): Promise<void>;
+  markRead(
+    input: OwnerRuleScope & {
+      readonly ids: readonly string[];
+      readonly runId: string;
+      readonly now: string;
+    },
+  ): Promise<void>;
+  listRead(
+    input: OwnerRuleScope & { readonly ids: readonly string[]; readonly runId: string },
+  ): Promise<readonly string[]>;
+  listReadInRuns(
+    input: OwnerRuleScope & { readonly runIds: readonly string[] },
+  ): Promise<readonly OwnMailRead[]>;
 }
