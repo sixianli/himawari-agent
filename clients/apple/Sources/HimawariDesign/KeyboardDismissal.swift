@@ -17,6 +17,50 @@ final class KeyboardKeepZones {
     }
 }
 
+@MainActor
+public final class KeyboardFold {
+    public static let shared = KeyboardFold()
+    private enum Turn {
+        case now, after(TimeInterval), never
+    }
+
+    public var landed: (@MainActor (UITouch) -> Void)?
+    private var turn = Turn.now
+    private var waiting: Task<Void, Never>?
+
+    public func wait(_ seconds: TimeInterval) {
+        turn = .after(seconds)
+    }
+
+    public func stay() {
+        turn = .never
+        waiting?.cancel()
+        waiting = nil
+    }
+
+    func touched(_ touch: UITouch) {
+        turn = .now
+        landed?(touch)
+    }
+
+    func fold(_ view: UIView?) {
+        waiting?.cancel()
+        waiting = nil
+        switch turn {
+        case .now:
+            view?.endEditing(true)
+        case .never:
+            return
+        case let .after(seconds):
+            waiting = Task { [weak view] in
+                try? await Task.sleep(for: .seconds(seconds))
+                guard !Task.isCancelled else { return }
+                view?.endEditing(true)
+            }
+        }
+    }
+}
+
 final class OutsideTapRecognizer: UITapGestureRecognizer, UIGestureRecognizerDelegate {
     static func make() -> OutsideTapRecognizer {
         let recognizer = OutsideTapRecognizer(target: nil, action: nil)
@@ -29,7 +73,7 @@ final class OutsideTapRecognizer: UITapGestureRecognizer, UIGestureRecognizerDel
     }
 
     @objc private func dismiss() {
-        view?.endEditing(true)
+        KeyboardFold.shared.fold(view)
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -40,6 +84,7 @@ final class OutsideTapRecognizer: UITapGestureRecognizer, UIGestureRecognizerDel
             if candidate is UITextView || candidate is UITextField { return false }
             current = candidate.superview
         }
+        KeyboardFold.shared.touched(touch)
         return true
     }
 

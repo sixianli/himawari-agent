@@ -62,6 +62,7 @@ export type VoiceCallEndReason =
   | "elsewhere"
   | "credit"
   | "failed"
+  | "microphone"
   | "closing";
 
 export type VoiceCallState = "connecting" | "live";

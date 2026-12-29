@@ -55,6 +55,15 @@ enum ChatRow: Identifiable, Equatable {
         if case let .message(message) = self { message.messageId } else { nil }
     }
 
+    static func selecting(_ picked: String?, in rows: [ChatRow]) -> String? {
+        guard let picked else { return nil }
+        let streaming = id(ofStreaming: picked)
+        return rows.last { row in
+            if case let .message(message) = row { return message.messageId == picked || (message.role == .agent && message.runId == picked) }
+            return row.id == streaming
+        }?.id
+    }
+
     static func latestProjects(in rows: [ChatRow]) -> [String: [String]] {
         var shown: Set<String> = []
         var latest: [String: [String]] = [:]
@@ -144,6 +153,7 @@ struct ChatRowModel: Equatable, Sendable {
     var optionsAnswered = false
     var projects: [String] = []
     var selecting = false
+    var pointed: PickedWords?
     var substitution: ModelSubstitution? = nil
 }
 
@@ -151,6 +161,7 @@ struct BubbleQuote: Equatable {
     let targetId: String?
     let fromAgent: Bool
     let line: String
+    var picked: PickedWords?
     var labeled = true
 
     static func missing() -> BubbleQuote {
@@ -183,6 +194,7 @@ struct ChatRowLook: Equatable {
     var herWidth: CGFloat
     var ownerWidth: CGFloat
     var flashing: String?
+    var pointed: PickedWords?
     var selecting: String?
 }
 
@@ -258,6 +270,7 @@ extension ChatStore {
         let answered = ChatRow.answeredOptions(in: rows)
         let projects = ChatRow.latestProjects(in: rows)
         let quotes = transcriptIndex(in: threadId).quotes
+        let selecting = ChatRow.selecting(look.selecting, in: rows)
         return rows.map { row in
             var text: String?
             var quote: BubbleQuote?
@@ -294,7 +307,8 @@ extension ChatStore {
                 hasSteps: hasSteps,
                 optionsAnswered: messageId.map(answered.contains) ?? false,
                 projects: messageId.flatMap { projects[$0] } ?? [],
-                selecting: messageId != nil && messageId == look.selecting,
+                selecting: selecting == row.id,
+                pointed: messageId != nil && messageId == look.flashing ? look.pointed : nil,
                 substitution: substitution
             )
         }
@@ -306,18 +320,23 @@ extension ChatStore {
         return steps.isEmpty ? nil : steps
     }
 
-    func quote(of message: ThreadMessage) -> BubbleQuote {
-        BubbleQuote(
+    func quote(of message: ThreadMessage, picked: PickedWords? = nil) -> BubbleQuote {
+        let raw = texts[message.contentRef] ?? ""
+        let words = picked?.line(in: raw)
+        return BubbleQuote(
             targetId: message.messageId,
             fromAgent: message.role == .agent,
-            line: MessageReply.quoteLine(texts[message.contentRef] ?? "")
+            line: words ?? MessageReply.quoteLine(raw),
+            picked: words == nil ? nil : picked
         )
     }
 
     private func quote(inside raw: String?, in threadId: String) -> BubbleQuote? {
-        guard let raw, let target = MessageReply.split(raw).replyTo else { return nil }
+        guard let raw else { return nil }
+        let reply = MessageReply.split(raw)
+        guard let target = reply.replyTo else { return nil }
         guard let original = message(target, in: threadId), original.role != .system, texts[original.contentRef] != nil else { return .missing() }
-        return quote(of: original)
+        return quote(of: original, picked: reply.picked)
     }
 
     private func quote(ofQuestion messageId: String, in threadId: String) -> BubbleQuote? {

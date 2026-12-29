@@ -100,6 +100,7 @@
 "chat.menu.reply" = "Reply";
 "chat.menu.copy" = "Copy";
 "chat.menu.select" = "Select Text";
+"chat.menu.quote" = "Quote";
 "chat.menu.why" = "Why Himawari Said This";
 "chat.menu.steps" = "View Steps";
 "chat.jumpLatest" = "Jump to Latest";

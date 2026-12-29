@@ -909,6 +909,27 @@ process.exit(silent === 0 ? 0 : 1);
 ' "$config" "$state_root/state/secrets" "$1" 2>&1 | cut -c1-600
 }
 
+say_plan_usage() {
+  "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings --input-type=module -e '
+import { readFileSync } from "node:fs";
+const [configPath, secretDir] = process.argv.slice(1);
+const config = JSON.parse(readFileSync(configPath, "utf8"));
+const primary = config.modelDescriptors.find(({ role, provider }) => role === "primary" && provider === "magpie");
+const { ref, version } = config.secretReferences.find((entry) => entry.ref === primary.secretRef);
+const key = readFileSync(`${secretDir}/${ref}.${version}`, "utf8").trim();
+let said;
+try {
+  const response = await fetch(`${primary.baseUrl.replace(/\/$/u, "")}/magpie/quotas`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20_000) });
+  said = { status: response.status };
+  const { data } = JSON.parse(await response.text());
+  said.plans = data.map(({ provider, readAt, error, windows }) => ({ provider, readAt, failed: Boolean(error), windows: (windows ?? []).map(({ name, used, resetsAt }) => ({ name, used, resetsAt })) }));
+} catch (error) {
+  said = { ...said, failed: error.name };
+}
+console.log(`OPS_PLAN_USAGE ${JSON.stringify(said)}`);
+' "$config" "$state_root/state/secrets" 2>&1 | cut -c1-1500
+}
+
 time_a_real_pick() {
   "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings --input-type=module -e '
 import { readFileSync } from "node:fs";
@@ -923,13 +944,13 @@ const base = primary.baseUrl.replace(/\/$/u, "");
 const TOGETHER = 5;
 const PASSAGES = 20;
 const wordy = (seed, characters) => Array.from({ length: Math.ceil(characters / 12) }, (_, at) => `第${seed}段第${at}句说了一件事。`).join("").slice(0, characters);
-const instructions = wordy(0, 900);
+const rule = wordy(0, 1_100);
 const bodyOf = (round, group) => {
   const ids = Array.from({ length: PASSAGES }, (_, at) => `t${group * PASSAGES + at}`);
   return JSON.stringify({
     model: recallPick.modelRef.replace(/^magpie:/u, ""),
-    state: { said: `第${round}次问：周末去哪玩？`, before: [], items: ids.map((id, at) => ({ id, date: "2026-12-01", lines: [{ from: wordy(at, 80) }, { from: wordy(at + round, 400) }] })) },
-    questions: Object.fromEntries(ids.map((id) => [id, { type: "choice", instructions: `${instructions}${id}`, criteria: { yes: "", no: "" } }])),
+    state: { rule, said: `第${round}次问：周末去哪玩？`, before: [], items: ids.map((id, at) => ({ id, date: "2026-12-01", lines: [{ from: wordy(at, 80) }, { from: wordy(at + round, 400) }] })) },
+    questions: Object.fromEntries(ids.map((id) => [id, { type: "choice", instructions: `照规则判断 ${id} 这一条用不用得上。`, criteria: { yes: "", no: "" } }])),
   });
 };
 for (const [round, restMs] of [0, 0, 0, Number(idleMs)].entries()) {
@@ -954,6 +975,7 @@ if [[ "$action" == judge-check ]]; then
   [[ -x "$node_bin" ]] || refuse JUDGE_NODE_MISSING "$node_bin is not executable" 70
   refs="$(judge_refs_of < "$config")" || refuse JUDGE_CONFIG_UNREADABLE "$config could not be read" 70
   ask_judges "$refs" || refuse JUDGE_SILENT "a model that production asks to judge does not answer; see the OPS_JUDGE lines" 69
+  say_plan_usage
   time_a_real_pick
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0

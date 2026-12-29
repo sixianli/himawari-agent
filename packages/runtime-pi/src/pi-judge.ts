@@ -104,7 +104,7 @@ export class PiJudge implements JudgmentPort {
   }
 
   async #answered<Choice extends string>(
-    { kind, data }: Pick<JudgmentQuestion, "kind" | "data">,
+    { kind, data, rule }: Pick<JudgmentQuestion, "kind" | "data"> & Pick<JudgmentOfEach, "rule">,
     asks: Asks<Choice>,
     signal: AbortSignal | undefined,
   ): Promise<Answers<Choice>> {
@@ -113,15 +113,17 @@ export class PiJudge implements JudgmentPort {
     const { onOutcome } = this.#options;
     const askedAt = performance.now();
     let sentAt: number | null = null;
+    const explained = (text: string) => `${text}\n\n${EGRESS_PLACEHOLDER_LEGEND}`;
     try {
       const answers = await this.#ask(
         data,
+        rule === undefined ? {} : { rule: explained(rule) },
         Object.fromEntries(
           Object.entries(asks).map(([id, { instructions, choices }]) => [
             id,
             {
               type: "choice",
-              instructions: `${instructions}\n\n${EGRESS_PLACEHOLDER_LEGEND}`,
+              instructions: rule === undefined ? explained(instructions) : instructions,
               criteria: Object.fromEntries(choices.map((choice) => [choice, ""])),
             },
           ]),
@@ -146,6 +148,7 @@ export class PiJudge implements JudgmentPort {
 
   async #ask(
     data: JudgmentQuestion["data"],
+    toldOnce: { readonly rule?: string },
     questions: ClassifierContext["questions"],
     { modelRef, timeoutMs }: JudgmentSettings,
     signal: AbortSignal | undefined,
@@ -180,7 +183,7 @@ export class PiJudge implements JudgmentPort {
     });
     const { answers, stopReason, usage } = await classify(
       model,
-      { state: JSON.parse(JSON.stringify(state)), questions },
+      { state: { ...toldOnce, ...JSON.parse(JSON.stringify(state)) }, questions },
       {
         apiKey: await resolveSecret(),
         fetch: async (input, init) => {

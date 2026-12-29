@@ -6,6 +6,10 @@ import UIKit
 import AppKit
 #endif
 
+extension NSAttributedString.Key {
+    static let lineRaise = NSAttributedString.Key("himawari.lineRaise")
+}
+
 struct AnswerSelection: @unchecked Sendable {
     enum Part: Hashable {
         case text(Int)
@@ -77,6 +81,22 @@ struct AnswerSelection: @unchecked Sendable {
         return offset(of: target.part, at: index)
     }
 
+    func rects(of range: NSRange) -> [(part: Part, rect: CGRect)] {
+        targets.flatMap { target -> [(part: Part, rect: CGRect)] in
+            guard let found = placed[target.part] else { return [] }
+            let inside = found.map.indices.dropLast().filter { NSLocationInRange(found.start + found.map[$0], range) }
+            guard let first = inside.first, let last = inside.last else { return [] }
+            let words = NSRange(location: first, length: last - first + 1)
+            return target.box.lines.enumerated().compactMap { row, line -> (part: Part, rect: CGRect)? in
+                let shared = NSIntersectionRange(line.range, words)
+                guard shared.length > 0 else { return nil }
+                let left = CTLineGetOffsetForStringIndex(line.line, shared.location, nil)
+                let right = NSMaxRange(shared) >= NSMaxRange(line.range) ? line.width : CTLineGetOffsetForStringIndex(line.line, NSMaxRange(shared), nil)
+                return (target.part, CGRect(x: target.frame.minX + line.origin.x + left, y: target.frame.minY + CGFloat(row) * target.box.lineHeight, width: max(0, right - left), height: target.box.lineHeight))
+            }
+        }
+    }
+
     private static func distance(_ point: CGPoint, _ rect: CGRect) -> CGFloat {
         let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
         let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
@@ -139,7 +159,7 @@ struct AnswerSelection: @unchecked Sendable {
                 style.lineBreakMode = .byWordWrapping
                 let range = NSRange(location: paragraph.start, length: end - paragraph.start)
                 result.addAttribute(.paragraphStyle, value: style, range: range)
-                result.addAttribute(.baselineOffset, value: paragraph.raise, range: range)
+                result.addAttribute(.lineRaise, value: paragraph.raise, range: range)
             }
             return AnswerSelection(string: result, placed: placed, targets: targets)
         }
