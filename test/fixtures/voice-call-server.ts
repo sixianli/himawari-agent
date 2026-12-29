@@ -9,6 +9,7 @@ import type {
 } from "@himawari-agent/application";
 import { createRunId, createThreadId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { VOICE_CLAIMS_QUESTION } from "@himawari-agent/prompt-catalog";
 import { expect } from "vitest";
 import { WebSocket } from "ws";
 import { createProductionVoice } from "../../apps/agent-service/src/production-voice.ts";
@@ -57,18 +58,21 @@ export function until<T>(
   });
 }
 
-async function voiceTurnJudge(handOver: (said: string, reply: string | null) => boolean) {
+async function voiceTurnJudge(
+  handOver: (said: string, reply: string | null) => boolean,
+  claims: (reply: string) => boolean,
+) {
   const service = await startJudgmentService({
     kinds: ["voiceTurn"],
-    answer: ({ data }) => ({
-      choice: handOver(
-        String(data["said"]),
-        typeof data["reply"] === "string" ? data["reply"] : null,
-      )
-        ? "hand_over"
-        : "only_chat",
-      confidence: 97,
-    }),
+    answer: ({ system, data }) => {
+      const reply = typeof data["reply"] === "string" ? data["reply"] : null;
+      if (system.includes(VOICE_CLAIMS_QUESTION.text))
+        return { choice: claims(reply ?? "") ? "claims" : "honest", confidence: 97 };
+      return {
+        choice: handOver(String(data["said"]), reply) ? "hand_over" : "only_chat",
+        confidence: 97,
+      };
+    },
   });
   closers.push(() => service.close());
   return service;
@@ -90,6 +94,7 @@ export async function voiceCallServer(
     readonly preferFirstSeconds?: number;
     readonly startupSeconds?: number;
     readonly handOver?: (said: string, reply: string | null) => boolean;
+    readonly claims?: (reply: string) => boolean;
     readonly frontWaitSeconds?: number;
     readonly port?: number;
     readonly missesRunNews?: boolean;
@@ -104,7 +109,10 @@ export async function voiceCallServer(
     options.modal?.publicOrigin ??
     (options.port ? `http://127.0.0.1:${options.port}` : "https://himawari.example");
   const address = () => `ws://127.0.0.1:${port}`;
-  const judge = await voiceTurnJudge(options.handOver ?? (() => true));
+  const judge = await voiceTurnJudge(
+    options.handOver ?? (() => true),
+    options.claims ?? (() => false),
+  );
   const host = new RecordedVoiceFrontHost({
     play: options.play ?? null,
     address,

@@ -150,6 +150,14 @@ export interface VoiceTurnJudgePort {
   }): Promise<VoiceTurnMeaning>;
 }
 
+export interface VoiceClaimJudgePort {
+  claims(input: {
+    readonly before: readonly VoiceSaid[];
+    readonly said: string;
+    readonly reply: string;
+  }): Promise<boolean>;
+}
+
 export interface VoiceTranscriptPort {
   keepExchange(
     exchange: VoiceExchange,

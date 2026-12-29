@@ -4764,6 +4764,11 @@
     "changedIn": "ADR 0401",
     "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
   },
+  "voice.claims-question": {
+    "sha256": "c46adf31b562b74de52b381d0859aa4f0e244d48ff7de729f6b4b9aad5c14b2e",
+    "changedIn": "I-261229-dft1",
+    "reason": "新加：快模型写好的回话先核对再念，说得像已经记下、查到、办好的就不念；三次改说明都没能让它一句不说"
+  },
   "voice.front-before": {
     "sha256": "54e26c43ef36ae65e3459900270f9e35c4cba14b71e5436616fcc4c91af9a055",
     "changedIn": "ADR 0423",
@@ -4795,7 +4800,7 @@
     "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
   },
   "voice.stand-in": {
-    "sha256": "90541ad6fac9dc996e8d18b4cc736214dc31b8e970c657dcd130fcedc812d617",
+    "sha256": "ed350e157658d6a04b3a0623407cfc4ab2f7e8516b880fee4e95720300b8a774",
     "changedIn": "I-261229-dft1",
     "reason": "没人去记、去查、去办的事，不许说成记下、查到、办好；用户叫它安静时只写【安静】，一个字不说"
   },

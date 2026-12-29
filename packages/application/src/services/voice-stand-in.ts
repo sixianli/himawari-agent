@@ -7,6 +7,7 @@ import {
 import type { PhoneTalkMessage, PhoneTalkModelPort } from "../ports/phone-call.js";
 import type {
   VoiceBrainAnswer,
+  VoiceClaimJudgePort,
   VoiceClock,
   VoiceFront,
   VoiceFrontEvent,
@@ -25,6 +26,7 @@ export interface VoiceStandInPace {
   readonly quietBeforeSwapMs: number;
   readonly longestPerLetterMs: number;
   readonly playedReportMs: number;
+  readonly checkMs: number;
 }
 
 export interface VoiceStandInWords extends VoiceSpokenWords {
@@ -35,6 +37,7 @@ export interface VoiceStandInOptions {
   readonly callId: string;
   readonly talk: PhoneTalkModelPort;
   readonly soul: () => string | undefined;
+  readonly check: VoiceClaimJudgePort;
   readonly machines: VoiceFrontPort | VoiceFrontGoneReason;
   readonly handlers: VoiceFrontHandlers;
   readonly pace: VoiceStandInPace;
@@ -321,7 +324,7 @@ export class VoiceStandIn implements VoiceFront {
     if (this.#machine === "connected") {
       this.#machine = "beginning";
       this.#machineKnows = this.#said.length;
-      this.#front?.begin(this.#said.map(withoutMark));
+      this.#front?.begin(this.#said.map(withoutMark).filter(({ text }) => text !== ""));
     } else if (this.#machine === "ready") {
       for (const { role, text } of this.#said.slice(this.#machineKnows))
         if (role === "owner") this.#front?.alreadyAsked(text);
@@ -336,7 +339,13 @@ export class VoiceStandIn implements VoiceFront {
     this.#soul ??= { text: this.#options.soul() };
     const { text: soul } = this.#soul;
     this.#thinking = thinking;
-    const answer: { reply: StandInReply | null } = { reply: null };
+    const { handsOver: marksTask, chats, staysQuiet: marksQuiet } = VOICE_STAND_IN_MARKS;
+    const before = this.#said.map(withoutMark).filter(({ text }) => text !== "");
+    const answer: { reply: StandInReply | null; words: string; mark: string } = {
+      reply: null,
+      words: "",
+      mark: marksTask,
+    };
     const heard = (handsOver: boolean) => {
       const { handlers } = this.#options;
       this.#thinking = null;
@@ -350,11 +359,10 @@ export class VoiceStandIn implements VoiceFront {
       if (this.#thinking === thinking && (handsOver || staysQuiet || words !== ""))
         heard(handsOver);
       if (staysQuiet) this.#toRead.length = 0;
-      if (words === "" || this.#thinking === thinking) return;
-      const { handsOver: marksTask, chats } = VOICE_STAND_IN_MARKS;
-      answer.reply ??= this.#startReply(null, writing, handsOver ? marksTask : chats);
-      const { said } = answer.reply;
-      if (words.startsWith(said)) this.#say(words.slice(said.length));
+      if (this.#thinking === thinking) return;
+      answer.mark = staysQuiet ? marksQuiet : handsOver ? marksTask : chats;
+      answer.words = words;
+      if (words !== "") answer.reply ??= this.#startReply(null, writing, answer.mark);
     };
     let output = "";
     try {
@@ -374,8 +382,41 @@ export class VoiceStandIn implements VoiceFront {
       this.#options.onFailure(error);
     }
     if (this.#thinking === thinking) heard(false);
-    if (answer.reply) this.#written(`${answer.reply.mark}${answer.reply.said}`);
-    else this.#next();
+    if (!answer.reply) {
+      this.#said.push({ role: "himawari", text: answer.mark });
+      this.#next();
+      return;
+    }
+    const claims = await this.#claims({ before, said: asked, reply: answer.words });
+    if (writing.signal.aborted || this.#reply !== answer.reply) return;
+    if (claims) this.#dropReply(answer.reply);
+    else {
+      this.#say(answer.words);
+      this.#written(`${answer.reply.mark}${answer.words}`);
+    }
+  }
+
+  #claims(spoken: Parameters<VoiceClaimJudgePort["claims"]>[0]): Promise<boolean> {
+    return new Promise((resolve) => {
+      this.#after("check", this.#options.pace.checkMs, () => resolve(false));
+      this.#options.check
+        .claims(spoken)
+        .catch((error: unknown) => {
+          this.#options.onFailure(error);
+          return false;
+        })
+        .then((claims) => {
+          this.#cancel("check");
+          resolve(claims);
+        });
+    });
+  }
+
+  #dropReply(reply: StandInReply): void {
+    this.#reply = null;
+    this.#said.push({ role: "himawari", text: reply.mark });
+    this.#options.handlers.onEvent({ type: "reply_done", text: "", cut: false });
+    this.#next();
   }
 
   #startReply(
@@ -425,7 +466,11 @@ export class VoiceStandIn implements VoiceFront {
     this.#reply = null;
     this.#cancel("played");
     reply.writing?.abort();
-    const cut: VoiceSaid = { role: "himawari", text: `${reply.mark}${reply.said}${CUT_MARK}` };
+    this.#cancel("check");
+    const cut: VoiceSaid = {
+      role: "himawari",
+      text: reply.said === "" ? reply.mark : `${reply.mark}${reply.said}${CUT_MARK}`,
+    };
     if (reply.remembered) this.#said.splice(this.#said.indexOf(reply.remembered), 1, cut);
     else this.#said.push(cut);
     handlers.onEvent({ type: "reply_stopped" });

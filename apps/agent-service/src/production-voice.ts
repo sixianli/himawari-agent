@@ -93,6 +93,7 @@ const STAND_IN_PACE: VoiceStandInPace = {
   quietBeforeSwapMs: 600,
   longestPerLetterMs: 400,
   playedReportMs: 5_000,
+  checkMs: 800,
 };
 const STAND_IN_WORDS: VoiceStandInWords = {
   ...SPOKEN_WORDS,
@@ -231,6 +232,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
             new VoiceStandIns({
               talk,
               soul: () => soul,
+              check: judge,
               machines,
               pace: STAND_IN_PACE,
               words: STAND_IN_WORDS,

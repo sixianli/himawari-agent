@@ -162,6 +162,31 @@ describe("一点就聊：手机先陪着说，显卡在后面开", () => {
     );
   }, 40_000);
 
+  it("[I-261229-dft1] a reply that says it is already done is never spoken, and the words still reach the main model", async () => {
+    const talk = await talker((said) =>
+      said.includes("过敏") ? "【转交】好，这个我记住了。" : "【闲聊】在呢。",
+    );
+    const s = await voiceCallServer({
+      talk,
+      before: () => new Promise(() => undefined),
+      handOver: (said) => said.includes("过敏"),
+      claims: (reply) => reply.includes("记住了"),
+    });
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await phone.hears("state", ({ state }) => state === "live");
+    says(phone, 0, "我对虾过敏");
+    phone.tell({ type: "settled", through: 2_000 });
+    await phone.hears("kept");
+    await s.answer("虾过敏记下了。");
+    await hearsOut(phone, (text) => text.includes("虾过敏记下了"));
+    says(phone, 6_000, "在吗");
+    await hearsOut(phone, (text) => text.includes("在呢"));
+    expect(
+      phone.told.flatMap((message) => (message.type === "saying" ? [message.text] : [])).join(""),
+    ).toBe("虾过敏记下了。在呢。");
+    expect(s.failures).toEqual([]);
+  }, 40_000);
+
   it("[ADR-0423] keeps talking through the phone when no graphics card comes, and says why", async () => {
     const talk = await talker(() => "【闲聊】在呢。");
     const s = await voiceCallServer({
