@@ -1790,9 +1790,9 @@
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
   "projects.check.instructions": {
-    "sha256": "13e336123a3b4d8d59a48f9b39e2be88217a2a90f804d56f4b602f654f5736f3",
-    "changedIn": "ADR 0366",
-    "reason": "写项目第 4 步：能在浏览器里打开的程序把启动方式写进 .claude/launch.json，用户在手机上点“打开”就靠它；验收的人照同一份启动，走不通就是没过"
+    "sha256": "e3e95e0d140b03cd01a1da11059b8c2c13be2c3be9a1e78b83111b322faf7538",
+    "changedIn": "ADR 0414",
+    "reason": "告诉做的和验收的：项目共用的文件在哪、成品放哪"
   },
   "projects.check.later-wins": {
     "sha256": "bfbba878785099b9d0996f0a8721acd253d6bb6d4efb75c8ad790e5c49bf5706",
@@ -1880,9 +1880,19 @@
     "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
   },
   "projects.coordinator.identity": {
-    "sha256": "73b880825012cf9b21d4c4a036f37090bf5b54a9bf5d34dc641b41cf7011c5d1",
+    "sha256": "1e144e02d313a74109327557bb41350b722bd33b8f19813d0972a55921f6fa8d",
     "changedIn": "ADR 0414",
-    "reason": "要发布的项目，总验过了还要在真的网址上再试一遍才算做完"
+    "reason": "ADR 0414 决定 15：能打开的一版攒着等用户回来只说一条，几件要定的一次点完"
+  },
+  "projects.coordinator.line-asked": {
+    "sha256": "e1ceb58676c8c7e2c4d9f3d852489f2a988b7316005c262ec5b277434b44d977",
+    "changedIn": "ADR 0414",
+    "reason": "点进某一件直接说话：做它的听到、回他，并抄给统筹"
+  },
+  "projects.coordinator.line-heard": {
+    "sha256": "fa94aa127840280214e32fa10b6d7c85740de9a60bacfa013e1ea5af882777af",
+    "changedIn": "ADR 0414",
+    "reason": "点进某一件直接说话：做它的听到、回他，并抄给统筹"
   },
   "projects.coordinator.repository": {
     "sha256": "6e8a7024198cdd77a305d1eb5e21613055e764621b0416e2201c60005246ca08",
@@ -1938,6 +1948,11 @@
     "sha256": "82d5491124d47c42b4b8821d73eeecceb1ec5e786f6ea66fa70bfa81afe08348",
     "changedIn": "ADR 0414",
     "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
+  },
+  "projects.letter.owner-silent": {
+    "sha256": "a2838cad7973a0deece9dc8143f954a16628d0dbc1cd6814c98f2ce3b540b880",
+    "changedIn": "ADR 0414",
+    "reason": "点进某一件直接说话：做它的听到、回他，并抄给统筹"
   },
   "projects.letter.to-coordinator": {
     "sha256": "c86f6b400abee8e4d2828307b1d4c53a24c9d3dab9dc0c1cc37033abd944c8a8",
@@ -2029,10 +2044,20 @@
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
+  "projects.owner-change": {
+    "sha256": "8f2766741ce1a5d67bdc7266da0c2c58b449d14f3e5ec072657d1898b1129cdb",
+    "changedIn": "ADR 0414",
+    "reason": "点进某一件直接说话：做它的听到、回他，并抄给统筹"
+  },
+  "projects.owner-words": {
+    "sha256": "142b1432754b311aac9b11171b389e05bfe3de022879f4dd1d8199c240f7f8b2",
+    "changedIn": "ADR 0414",
+    "reason": "点进某一件直接说话：做它的听到、回他，并抄给统筹"
+  },
   "projects.pi-instructions": {
-    "sha256": "10ad5ebebd8ef57b5311d41fe07984ab6df26514ac0447066d6ea7ab834fdfc9",
-    "changedIn": "ADR 0366",
-    "reason": "写项目第 4 步：能在浏览器里打开的程序把启动方式写进 .claude/launch.json，用户在手机上点“打开”就靠它；验收的人照同一份启动，走不通就是没过"
+    "sha256": "ad36e9d7fd4f4a253c1d16d10cdd7707b7940e0e07d44e0bdb5442646a4348e0",
+    "changedIn": "ADR 0414",
+    "reason": "告诉做的和验收的：项目共用的文件在哪、成品放哪"
   },
   "projects.pull.ask": {
     "sha256": "fc2be7cc9617ec28c3c1f90f733110b0fcd44b889f9ede5da29747bbd31de31f",
@@ -3940,9 +3965,9 @@
     "reason": "每件的步骤存成清单，换人从清单接着做"
   },
   "tools.project-tell": {
-    "sha256": "baf4ebf0ed7d48dc6533ef1b6f1f1b79a631df4c2bdcc149478c138af330769f",
+    "sha256": "09c04d69d5ecb2ef596023de0c37a8f949eabdf954200c70704c201d8d6b8dcb",
     "changedIn": "ADR 0414",
-    "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
+    "reason": "点进某一件直接说话：做它的听到、回他，并抄给统筹"
   },
   "tools.recall": {
     "sha256": "9f2acdd46908a6fed450a84cf7451076bf4b59787486a7823e94bc989e52c192",
@@ -4465,9 +4490,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.run-project": {
-    "sha256": "350ddba278b9e10de7263684461405f4d710adee9b6a25011ebb7821d84d274b",
+    "sha256": "6458c37bf385a778820c75b12b727b2771bd96e23a45327dea1fd00c8c19be59",
     "changedIn": "ADR 0414",
-    "reason": "要发布的项目，总验过了还要在真的网址上再试一遍才算做完"
+    "reason": "ADR 0414 决定 15：能打开的一版攒着等用户回来只说一条，几件要定的一次点完"
   },
   "tools.schedule-task": {
     "sha256": "a9d6e1dd4e605583f21fafb8943ee50f93e74f08e7c71db0bc3e7a41af8f65e0",
