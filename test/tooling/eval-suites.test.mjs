@@ -11,6 +11,7 @@ import {
   questionEntries,
   questionSha256,
   readSuites,
+  resultProblems,
   selectSuites,
   unclaimedPrompts,
 } from "../../scripts/evals/suites.mjs";
@@ -638,6 +639,65 @@ describe("npm run eval", () => {
     const result = run(root, "--suite", "recall", "--questions-file", privateFile, "--record");
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("私有题的成绩不写进仓库");
+  });
+
+  it("--exam 按写明的上限考一个模型，成绩里带考的是谁和每题的用时花费", () => {
+    const result = {
+      schema: "himawari-eval-result.v1",
+      questions: [{ id: "q1", sha256: "a".repeat(64), ok: true, ms: 120, usd: 0.002 }],
+      exam: { model: "small", thinkingLevel: "low", questionsInSet: 2, spentUsd: 0.3 },
+    };
+    const root = fixture({
+      suites: {
+        recall: suite({
+          cost: "model",
+          run: { command: "node run.mjs", trials: 3, budgetUsd: 0.05 },
+        }),
+      },
+      files: {
+        "run.mjs": [
+          'import { writeFileSync } from "node:fs";',
+          'if (process.env.EVAL_EXAM !== "1" || process.env.EVAL_CONFIRM_COST !== "0.4") process.exit(9);',
+          `writeFileSync(process.env.EVAL_RESULT, ${JSON.stringify(JSON.stringify(result))});`,
+        ].join("\n"),
+      },
+    });
+    const file = join(root, "exam.jsonl");
+    const sat = run(
+      root,
+      "--suite",
+      "recall",
+      "--exam",
+      "--allow-cost",
+      "--max-usd",
+      "0.4",
+      "--record-to",
+      file,
+    );
+    expect(sat.status, sat.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({
+      budgetUsd: 0.4,
+      questions: result.questions,
+      exam: result.exam,
+    });
+  });
+
+  it("REVERSE: --exam 不写上限、不指名题集都不开考；考试的题没写用时就不算成绩", () => {
+    const root = fixture({ files: { "run.mjs": "process.exit(0);\n" } });
+    expect(run(root, "--suite", "recall", "--exam").stderr).toContain("--max-usd");
+    expect(run(root, "--weekly", "--exam", "--max-usd", "1").stderr).toContain("--suite");
+    expect(
+      resultProblems({
+        schema: "himawari-eval-result.v1",
+        questions: [{ id: "q1", sha256: "a".repeat(64), ok: true }],
+        exam: { model: "small", thinkingLevel: "", questionsInSet: 0 },
+      }),
+    ).toEqual([
+      "exam.thinkingLevel 必须是非空字符串或 null",
+      "exam.questionsInSet 是整套题的题数，不能比考了的题少",
+      "exam.spentUsd 是这一次真实花的美元，不能小于 0",
+      "questions[0] 是考试的题，要写用时 ms 和花费 usd",
+    ]);
   });
 
   it("takes the kind of a question and rejects one it does not know", () => {

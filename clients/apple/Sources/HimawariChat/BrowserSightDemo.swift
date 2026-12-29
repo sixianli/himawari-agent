@@ -21,7 +21,7 @@ public enum BrowserSightDemo {
     @MainActor
     static func ownPage(_ address: URL) -> PhoneBrowser {
         PhoneBrowser(address) { web in
-            web.loadSimulatedRequest(URLRequest(url: address), responseHTML: "<meta name=viewport content='width=device-width'><title>Fruit</title><h1>\(address.absoluteString)</h1>")
+            web.loadSimulatedRequest(URLRequest(url: address), responseHTML: "<meta name=viewport content='width=device-width'><title>Fruit</title><h1>水果店 \(address.absoluteString)</h1>")
         }
     }
 

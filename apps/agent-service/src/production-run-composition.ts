@@ -267,6 +267,7 @@ export interface ProductionRunCompositionOptions {
     request: RuntimeRequest,
     summary: { readonly sharedHead: boolean },
   ) => void;
+  readonly onCallWrittenInThought?: (request: RuntimeRequest) => void;
   readonly onModelStreamResent?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
@@ -756,6 +757,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
         }
       : {}),
     ...(options.onModelStreamFailed ? { onModelStreamFailed: options.onModelStreamFailed } : {}),
+    ...(options.onCallWrittenInThought
+      ? { onCallWrittenInThought: options.onCallWrittenInThought }
+      : {}),
     ...(options.onModelStreamResent ? { onModelStreamResent: options.onModelStreamResent } : {}),
     cacheRetention: async (request: RuntimeRequest) =>
       request.threadId !== null &&

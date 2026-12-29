@@ -233,6 +233,10 @@ import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
 import { movedWordsReader } from "./production-moved-words.js";
 import type { ProductionOwed } from "./production-owed.js";
+import {
+  PRODUCTION_OWED_OPERATIONS,
+  type ProductionOwedControl,
+} from "./production-owed-control.js";
 import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import type { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import { ProductionOwnerLetters } from "./production-owner-letters.js";
@@ -428,6 +432,7 @@ export interface ProductionHttpCompositionOptions {
   readonly soul?: Pick<SoulServices, "book" | "control" | "proposals" | "reports" | "start">;
   readonly soulNotices?: ThreadSoulNoticesPort;
   readonly threadSignals?: ThreadSignalHub;
+  readonly owedControl?: Pick<ProductionOwedControl, "query" | "execute" | "notices">;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly macChromeCards?: Pick<MacChromeCards, "registerSource" | "attach" | "answered">;
   readonly vault?: VaultService;
@@ -919,6 +924,7 @@ function routeOptions(
   skillsAvailable: boolean,
   soulAvailable: boolean,
   mailboxAvailable: boolean,
+  owedAvailable: boolean,
   projectsAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
@@ -961,6 +967,7 @@ function routeOptions(
         ...(skillsAvailable ? PRODUCTION_SKILL_OPERATIONS : []),
         ...(soulAvailable ? PRODUCTION_SOUL_OPERATIONS : []),
         ...(mailboxAvailable ? PRODUCTION_MAILBOX_OPERATIONS : []),
+        ...(owedAvailable ? PRODUCTION_OWED_OPERATIONS : []),
         ...(projectsAvailable ? PRODUCTION_PROJECT_OPERATIONS : []),
       ],
       agentId: configuration.agentId,
@@ -1164,6 +1171,7 @@ export async function createProductionHttpComposition(
       mainThread: () => mainThread.read(),
     }),
     ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
+    ...(options.owedControl ? { owedNotices: options.owedControl } : {}),
     ...(options.soulNotices ? { soulNotices: options.soulNotices } : {}),
     chatAppTitle,
     messageFiles,
@@ -2134,6 +2142,7 @@ export async function createProductionHttpComposition(
           }),
         }
       : {}),
+    ...(options.owedControl ? { owedControl: options.owedControl } : {}),
     ...(options.inbox?.mainThread?.subthreads
       ? {
           timerControl: new ProductionTimerControl({
@@ -2334,6 +2343,7 @@ export async function createProductionHttpComposition(
       Boolean(options.skillControl),
       Boolean(options.soul),
       Boolean(ownMailbox),
+      Boolean(options.owedControl),
       Boolean(options.projects),
     ),
     gatewayV2,

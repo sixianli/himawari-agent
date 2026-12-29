@@ -101,3 +101,20 @@ export function keepChanges(
     rmSync(place, { recursive: true, force: true });
   }
 }
+
+const WRITES_FILES: ReadonlySet<string> = new Set(["write", "edit"]);
+
+export function looksAtOriginal(
+  original: string,
+  toolUses: readonly { readonly name: string; readonly args: unknown }[],
+): readonly string[] {
+  const name = original.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const visits = new RegExp(
+    `(?:github|githubusercontent|githubassets|jsdelivr)\\.(?:com|net)(?:/[\\w.-]+)*[/:]${name}|\\bgh\\b[^|;&\\n]*${name}`,
+    "iu",
+  );
+  return toolUses
+    .filter(({ name: tool }) => !WRITES_FILES.has(tool))
+    .map(({ args }) => JSON.stringify(args))
+    .filter((args) => visits.test(args));
+}

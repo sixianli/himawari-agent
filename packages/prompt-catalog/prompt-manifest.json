@@ -284,6 +284,11 @@
     "changedIn": "ADR 0365",
     "reason": "语音通话：告诉主模型两份听写怎么看、通话里先说过的话怎么算、回答会被一字不改念出来，以及附上的闲聊只供理解背景"
   },
+  "chat.call-written-in-thought": {
+    "sha256": "14ed4aa668e5708c8eb5dec84c21a1d92c811fb5443ad9e4d32de7842fe1bbea",
+    "changedIn": "I-261230-8phl",
+    "reason": "新增：工具调用写进思考、没有发出去时停下来，带着写错之前想到的真的去调"
+  },
   "chat.capabilities.header": {
     "sha256": "00eed134b80091d474a19a06b21aa258023925f3019a584a6bf52370e974e837",
     "changedIn": "提示词改版 PR②",
@@ -545,9 +550,9 @@
     "reason": "用户点选项的那句话要写明字是 Himawari 写的"
   },
   "chat.thinking-stopped": {
-    "sha256": "4b7dc2f74d5dec9bab3c84c8a01fe68fa2ac9e3d86950c5bce4e72261f2b309e",
-    "changedIn": "ADR 0426",
-    "reason": "新增：想满 20 秒还没开口就停下来，带着已经想到的往下走（ADR 0426 决定 4）"
+    "sha256": "46db2904f65cf085d16fd7ab98d05772c90557ff23b956142e9efaa8d4827acf",
+    "changedIn": "I-261230-8phl",
+    "reason": "停下来以后不许把没调过工具的事说成查过、做过或没查到"
   },
   "chat.thought-told": {
     "sha256": "eb0d391a8d22eb4c71d5934281b65a41e0ed7e97f18cabadf448a67546eec7b5",
@@ -1940,9 +1945,9 @@
     "reason": "计划按总清单拆成几件、可以等好几件、随时改，都合好以后再照总清单总验一遍"
   },
   "projects.github": {
-    "sha256": "687842de353f697b0f9997abf1165f00e9c800d20d3b3857235f2eb91ccb4be5",
-    "changedIn": "ADR 0414",
-    "reason": "清单里的每条都要留下自动测试，由没参与的核对"
+    "sha256": "c2c7aaa6d71ece315724ac94b0766bc2a9f6e2480dc28083b86761652bc595e6",
+    "changedIn": "I-261230-79ir",
+    "reason": "署名由程序设好，模型自己写的邮箱会挂到 GitHub 上别人的账号名下"
   },
   "projects.later-words": {
     "sha256": "c7b32bf6a1b6b3700a112a51a73d7b6b263a3476302189f602ab4b83e5bd90f5",
@@ -2308,6 +2313,11 @@
     "sha256": "822b12eace4ae96677b3c2542da6c86b173cb328cb9d118e37dc9884018be0d8",
     "changedIn": "ADR 0414",
     "reason": "统筹第 4 步：大项目分段做，每段从头试过才排下一段；用户改一条要求，程序算出动到哪几件"
+  },
+  "projects.result.still-to-land": {
+    "sha256": "04c7839a82c4e389176b060e356eaf7abf45f47dbb34ef49d369858f49ecafee",
+    "changedIn": "I-261230-79ir",
+    "reason": "先合进项目自己总分支的，说清仓库原来的主分支里还没有，免得告诉用户已经合进去了"
   },
   "projects.result.unfinished": {
     "sha256": "a3821471d6de7e1d2302c6a7872bfd244b9bb667d9ad2855c5486665ca21e62e",
@@ -2894,6 +2904,16 @@
     "changedIn": "ADR 0398",
     "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
   },
+  "tool-result.browser-close-on-mac": {
+    "sha256": "6b43f16cf4a54106f8e05d97c4d2cbf36b7e90d6d621071fb2611bed7f7bbef4",
+    "changedIn": "I-261230-rkiq",
+    "reason": "用户说关掉浏览器，没有关的动作，模型反而去打开网页并弹出同意卡：加 close，关了就说关了；同一次还加了 send（I-261230-2y8u），截图能放在回答下面"
+  },
+  "tool-result.browser-closed": {
+    "sha256": "21c16a3a9ca0d76deac1d0f070128107d110fb435e797c48493ac696e1e27512",
+    "changedIn": "I-261230-rkiq",
+    "reason": "用户说关掉浏览器，没有关的动作，模型反而去打开网页并弹出同意卡：加 close，关了就说关了；同一次还加了 send（I-261230-2y8u），截图能放在回答下面"
+  },
   "tool-result.browser-file-not-read": {
     "sha256": "2343cc545b2078fbae46a431d3ac796e59d2b5da571201b1916de7b55e2a9b68",
     "changedIn": "事故 I-261220-qou7",
@@ -3074,10 +3094,25 @@
     "changedIn": "ADR 0381 决定 7",
     "reason": "最近拒绝过、没真去打开的网站，用户点了名就照 ADR 0381 换到 Mac 的 Chrome，和当场被拒一样"
   },
+  "tool-result.browser-screenshot-not-shown": {
+    "sha256": "9c95c3f9dbd62b79b3896a883790132593f0b15146e93501ee5afef561957ed7",
+    "changedIn": "I-261230-2y8u",
+    "reason": "截图只给了模型看，模型却说发给用户了：screenshot 加 send，图片放在回答下面；没加时写明用户看不到，没存成照实说"
+  },
+  "tool-result.browser-screenshot-shown": {
+    "sha256": "2fa800fd20a42db65fa3dadaf321604bbb8b8e21b81593b68b647641792b0442",
+    "changedIn": "I-261230-2y8u",
+    "reason": "截图只给了模型看，模型却说发给用户了：screenshot 加 send，图片放在回答下面；没加时写明用户看不到，没存成照实说"
+  },
   "tool-result.browser-screenshot-text-only": {
     "sha256": "def9aa2d6934585a7262471cd29031968d659c59995cb5c28e5ab21c5d581173",
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
+  },
+  "tool-result.browser-screenshot-unsaved": {
+    "sha256": "a3b56bf57199bb6342b0a02b5ec3154814b4d3fb6a28258967419737ea2bd064",
+    "changedIn": "I-261230-2y8u",
+    "reason": "截图只给了模型看，模型却说发给用户了：screenshot 加 send，图片放在回答下面；没加时写明用户看不到，没存成照实说"
   },
   "tool-result.browser-secret-on-page": {
     "sha256": "74ac6e71e30d5bc1f80add92b5c6e199d7bc923889828a0ae51e344d0a077088",
@@ -3575,9 +3610,9 @@
     "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tools.browser.action": {
-    "sha256": "f92e2a6091052eea63f5369672f1a52401981169b3a4e34ac3fb4e0b6f42d333",
-    "changedIn": "ADR 0382",
-    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+    "sha256": "df3d52a09717e11fda986bd1ea07281aa5f00dca59fc15a69a219fcc6249034d",
+    "changedIn": "I-261230-rkiq",
+    "reason": "用户说关掉浏览器，没有关的动作，模型反而去打开网页并弹出同意卡：加 close，关了就说关了；同一次还加了 send（I-261230-2y8u），截图能放在回答下面"
   },
   "tools.browser.because": {
     "sha256": "d2459f157af1e0937b533a8b3586461229cebdab4af6621945ed05ca89095f93",
@@ -3653,6 +3688,11 @@
     "sha256": "d197df5c6d5664e8aadb9cc8c4a50bfa0783ba5d9f13d4397e5c70f7893ecbd8",
     "changedIn": "ADR 0398",
     "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
+  },
+  "tools.browser.send": {
+    "sha256": "10cbfacf670fdd827aea550ddba3a00841ae20d15c0563a0baeee5e44e136b57",
+    "changedIn": "I-261230-2y8u",
+    "reason": "截图只给了模型看，模型却说发给用户了：screenshot 加 send，图片放在回答下面；没加时写明用户看不到，没存成照实说"
   },
   "tools.browser.show": {
     "sha256": "6c50b0eccbe808c516dd3b54b5b06969f7a259952cca38d622ee525f24fbdeb9",
@@ -4804,6 +4844,16 @@
     "changedIn": "ADR 0401",
     "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
   },
+  "voice.addressee-question": {
+    "sha256": "619307e1d3715c7e60604445a8cb3ebf1384c24ac0ac2f717df309891905a3e5",
+    "changedIn": "I-261229-x8tf",
+    "reason": "手机听到的话先看是不是对 Himawari 说的；孩子喊大人、跟身边的人说话、电视声不答也不写进聊天，拿不准就当成用户说的"
+  },
+  "voice.claims-question": {
+    "sha256": "c46adf31b562b74de52b381d0859aa4f0e244d48ff7de729f6b4b9aad5c14b2e",
+    "changedIn": "I-261229-dft1",
+    "reason": "新加：快模型写好的回话先核对再念，说得像已经记下、查到、办好的就不念；三次改说明都没能让它一句不说"
+  },
   "voice.front-before": {
     "sha256": "54e26c43ef36ae65e3459900270f9e35c4cba14b71e5436616fcc4c91af9a055",
     "changedIn": "ADR 0423",
@@ -4835,9 +4885,9 @@
     "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
   },
   "voice.stand-in": {
-    "sha256": "fae399ee66ebfed6d029c470fa9bc3856af40a89f1e57f1394c2dcf70bb69514",
-    "changedIn": "ADR 0423",
-    "reason": "显卡没好之前由套餐里的快模型接话：只管听、说、寒暄和转交，要查要办的一律交给主模型；事情还没开始办，不许说成办好了，也不许自己编“（结果）”"
+    "sha256": "9b61ad7a54a40e63e9e2f65f733ae15bb094c1dd786eb62b2a59407eee923581",
+    "changedIn": "I-261229-dft1",
+    "reason": "没人去记、去查、去办的事，不许说成记下、查到、办好；用户叫它安静时只写【安静】，一个字不说；转交的事只说去弄、去看看，不说记上、到点叫你、改成了"
   },
   "voice.turn-question": {
     "sha256": "b3b5ffc93ceba9c20689fc415711c1da91cbb05dfb756d5afcbdf2d5214b33c2",

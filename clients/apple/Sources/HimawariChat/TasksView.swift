@@ -14,7 +14,7 @@ public struct TasksPage: View {
     public var body: some View {
         GroupedPage(L.text("tasks.title")) {
             if rounds.isEmpty {
-                ContentUnavailableView(L.text("tasks.empty"), systemImage: "list.bullet")
+                UnavailableState(L.text("tasks.empty"), systemImage: "list.bullet")
                     .listRowBackground(Color.clear)
             } else {
                 ForEach(days) { day in
