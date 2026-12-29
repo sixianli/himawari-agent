@@ -3,13 +3,14 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: whole-projects-github 是改小仓库、走完一个 PR；medium-project 是从零做一个写作网站，一条线和拆开各一遍
+        description: whole-projects-github 是改小仓库、走完一个 PR；medium-project 是从零做一个写作网站，一条线和拆开各一遍；large-project 是从零做团队项目管理网站，中途改 6 次要求，约 5 个半小时
         required: true
         type: choice
         default: whole-projects-github
         options:
           - whole-projects-github
           - medium-project
+          - large-project
       only:
         description: 只考哪几题，题的 id 用逗号隔开；空着就全考
         required: false

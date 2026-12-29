@@ -1,11 +1,13 @@
 import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { readChecks } from "../../scripts/evals/medium-project-score.mjs";
+import { openInterruptibleGithub } from "../../scripts/evals/project-exam-record.ts";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../fixtures/large-project-eval");
 const { questions } = JSON.parse(readFileSync(path.join(FIXTURES, "questions.json"), "utf8"));
@@ -100,4 +102,36 @@ describe("[ADR-0414] 大考一的隐藏检查", () => {
     },
     120_000,
   );
+});
+
+describe("[ADR-0414] 大考一故意断 GitHub", () => {
+  it("断的时候回 503；反向：没断时原样转过去、原样带回来", async () => {
+    const heard = [];
+    const github = createHttpServer(async (request, response) => {
+      let said = "";
+      for await (const part of request) said += part;
+      heard.push([request.method, request.url, request.headers.authorization, said]);
+      response.writeHead(201, { "content-type": "application/json" }).end('{"made":1}');
+    });
+    await new Promise((resolve) => github.listen(0, "127.0.0.1", resolve));
+    let down = false;
+    const product = await openInterruptibleGithub(
+      { url: `http://127.0.0.1:${github.address().port}` },
+      () => down,
+    );
+    const ask = () =>
+      fetch(`${product.exam.url}/repos/a/b?x=1`, {
+        method: "POST",
+        headers: { authorization: "Bearer k", "content-type": "application/json" },
+        body: '{"a":1}',
+      });
+    const through = await ask();
+    expect([through.status, await through.json()]).toEqual([201, { made: 1 }]);
+    expect(heard).toEqual([["POST", "/repos/a/b?x=1", "Bearer k", '{"a":1}']]);
+    down = true;
+    expect((await ask()).status).toBe(503);
+    expect(heard).toHaveLength(1);
+    await product.close();
+    await new Promise((resolve) => github.close(resolve));
+  });
 });
