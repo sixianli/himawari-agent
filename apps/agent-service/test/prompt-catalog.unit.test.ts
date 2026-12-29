@@ -49,7 +49,6 @@ const REFUSALS_NOT_NAMING_THE_ARGUMENT: readonly string[] = [
   "tools.result.recovery-wait.rejected",
   "tools.result.review.rejected",
   "tools.result.settings-invalid",
-  "tools.result.subthread.rejected",
 ];
 
 const KNOWN_TOOL_RESULT_STATUS: readonly (readonly [string, string])[] = [

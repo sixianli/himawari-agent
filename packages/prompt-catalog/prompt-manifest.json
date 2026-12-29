@@ -4555,9 +4555,9 @@
     "reason": "找不到对应的设置时照实说改不了，不许答应以后不问（12-29 生产上答应了却什么都没存）"
   },
   "tools.result.subthread.rejected": {
-    "sha256": "2a1c0ab6acac390439a2b99f3b0deaa504a1402705b5c5bcaae5a759e642e4d3",
-    "changedIn": "ADR 0376",
-    "reason": "能上网的电脑给所有活用，第 3 步：在另一台电脑里做的活，要改、要问、要加钱都用开它的那个工具；后台那件旧任务的几种出错原因（ADR 0395）照旧"
+    "sha256": "31c09968415881f63de2290e6d1a0bbb2174ae3674028b472dce70dfdb917b75",
+    "changedIn": "I-261228-47ok",
+    "reason": "后台、待办和条件任务的工具参数没写对时，说清是哪一栏、哪里不对；以前只说“参数不对”，模型只能猜着重填"
   },
   "tools.result.tell-owner.invalid": {
     "sha256": "73e689d77084463dd2f90e7118548244d2eb0eab6fd5cc7b10320536ce7cbaab",

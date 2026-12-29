@@ -295,7 +295,7 @@ import {
 } from "./production-tell-owner.js";
 import {
   type ProductionThreadTasks,
-  SubthreadToolError,
+  subthreadErrorCode,
   threadTaskDescriptors,
 } from "./production-thread-tasks.js";
 import {
@@ -2042,8 +2042,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       gate,
       subthreads ? (call) => subthreads.run(call) : undefined,
       (error) => ({
-        errorCode: error instanceof SubthreadToolError ? error.code : "SUBTHREAD_UNAVAILABLE",
+        errorCode: subthreadErrorCode(error, "SUBTHREAD_UNAVAILABLE"),
         note: TOOL_RESULT_SUBTHREAD_REJECTED.text,
+        ...argumentProblems(error),
       }),
     );
   }
@@ -2135,8 +2136,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       gate,
       threadTasks ? (call) => threadTasks.run(call) : undefined,
       (error) => ({
-        errorCode: error instanceof SubthreadToolError ? error.code : "THREAD_TASK_UNAVAILABLE",
+        errorCode: subthreadErrorCode(error, "THREAD_TASK_UNAVAILABLE"),
         note: TOOL_RESULT_SUBTHREAD_REJECTED.text,
+        ...argumentProblems(error),
       }),
     );
   }
