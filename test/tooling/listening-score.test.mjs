@@ -30,7 +30,7 @@ function observation(clipOverrides, rest = {}) {
   return {
     clip: clip(clipOverrides),
     transcripts: [],
-    speakerModel: "fluidaudio-wespeaker-0.18.3",
+    speakerModel: "campplus-zh-cn-common-v2-f316edb",
     speakerScore: null,
     loudnessScore: null,
     call: null,

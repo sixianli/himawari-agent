@@ -718,6 +718,7 @@ private struct StackedDemoPages: View {
 final class DemoListening: HerListening {
     static let shared = DemoListening()
     let hasVoiceprint = true
+    let voiceprintIsOld = false
     let isListening = false
     func deleteVoiceprint() {}
     func stop() {}
