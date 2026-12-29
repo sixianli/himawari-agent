@@ -71,15 +71,14 @@ class PruneTest(unittest.TestCase):
         result, _ = self.run_prune('--apply')
         left = self.remaining()
         first = 'production/2026-10-07-first-deploy-packet-01/'
-        for name in ('node-modules.tar.gz', 'source-abc1234.bundle', 'linux-x64-abi127-abc-1-1.tar.gz', 'python-3.12.10.tar.gz'):
+        for name in ('node-modules.tar.gz', 'source-abc1234.bundle', 'linux-x64-abi127-abc-1-1.tar.gz', 'python-3.12.10.tar.gz', 'node-modules.json'):
             self.assertNotIn(first + 'materials/' + name, left)
-        self.assertIn(first + 'materials/node-modules.json', left)
         self.assertIn(first + 'run-logs/deploy-1.log', left)
         self.assertNotIn('local-1/test-macos-arm64/macos-arm64-abi127-abc-1-1.tar.gz', left)
         self.assertIn('local-1/local-summary.json', left)
         self.assertIn('evidence/trace.zip', left)
         self.assertEqual(result['mode'], 'apply')
-        self.assertEqual((result['files'], result['directories']), (5, 1))
+        self.assertEqual((result['files'], result['directories']), (6, 1))
 
     def test_newest_packets_toolchain_and_young_files_are_kept(self):
         self.run_prune('--apply')
