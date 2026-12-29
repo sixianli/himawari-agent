@@ -803,6 +803,62 @@ it("[ADR-0396-D3] runs “自动” on the examined model, REVERSE never touches
   expect(await ran("model-primary", "high")).toEqual(["model-primary", "high"]);
 });
 
+it("[ADR-0396-D1] every run that goes on from a conversation uses one model: answers, scheduled work, outside events, subthreads and projects; REVERSE all of them follow the model the owner chose", async () => {
+  const adapters = createReferenceAdapterSet();
+  const base = selectedEmbeddingConfiguration(temporaryDirectory);
+  const primary = base.modelDescriptors.find(({ role }) => role === "primary");
+  if (!primary) throw new Error("PRIMARY_MISSING");
+  const configuration = {
+    ...base,
+    modelDescriptors: [
+      ...base.modelDescriptors,
+      { ...primary, ref: "model-chosen" },
+    ] as typeof base.modelDescriptors,
+    runPolicy: { version: "policy-v1", memoryLimit: 10 },
+  };
+  const policy = createProductionRunPolicy({
+    configuration,
+    mainModel: { forRun: async () => ({ modelRef: "model-examined", thinkingLevel: "medium" }) },
+    artifacts: adapters.runPayloadArtifacts,
+    protector: adapters.payloadProtector,
+    clock: adapters.clock,
+    ids: adapters.ids,
+    runsInSubthread: async (runId) => runId === "subthread",
+    projectBoard: async (threadId) => (threadId === "thread:project" ? "项目" : undefined),
+  });
+  const works: Readonly<Record<string, RunExecutionSource["sourceType"]>> = {
+    answer: "user_message",
+    scheduled: "schedule",
+    outside: "external_event",
+    subthread: "user_message",
+    project: "user_message",
+  };
+  const modelsWith = (modelSelection?: RunExecutionSource["modelSelection"]) =>
+    Promise.all(
+      Object.entries(works).map(async ([work, sourceType]) => {
+        const { modelRef } = await policy({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          runId: work as RunExecutionSource["runId"],
+          sessionId: `${work}-session` as RunExecutionSource["sessionId"],
+          threadId: `thread:${work}` as NonNullable<RunExecutionSource["threadId"]>,
+          triggerId: `${work}-trigger` as RunExecutionSource["triggerId"],
+          sourceType,
+          sourceId: `${work}-source`,
+          payloadRef: "content",
+          dataClassification: "private",
+          occurredAt: "2026-12-30T00:00:00.000Z",
+          ...(modelSelection ? { modelSelection } : {}),
+        });
+        return modelRef;
+      }),
+    );
+  expect(new Set(await modelsWith())).toEqual(new Set(["model-examined"]));
+  expect(new Set(await modelsWith({ modelRef: "model-chosen", thinkingLevel: null }))).toEqual(
+    new Set(["model-chosen"]),
+  );
+});
+
 it("[S1] gives a subthread run its own system prompt, and REVERSE keeps the main conversation's for every other run", async () => {
   const adapters = createReferenceAdapterSet();
   const configuration = {

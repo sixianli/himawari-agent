@@ -478,6 +478,7 @@ public final class AppModel {
         do {
             let configuration = try await api.configuration()
             self.configuration = configuration
+            rememberHandoverLimits(configuration)
             heartbeat.seconds = TimeInterval(configuration.heartbeatSeconds)
             chat?.limitStreams(to: configuration.streamConnections)
         } catch let error as DeviceAPIError where error.isRevoked {
@@ -494,6 +495,7 @@ public final class AppModel {
             do {
                 let configuration = try await api.configuration()
                 self.configuration = configuration
+                rememberHandoverLimits(configuration)
                 heartbeat.seconds = TimeInterval(configuration.heartbeatSeconds)
                 chat?.limitStreams(to: configuration.streamConnections)
                 configurationRetry = nil
@@ -505,25 +507,17 @@ public final class AppModel {
         }
     }
 
-    @ObservationIgnored private var handoverDrain: Task<Void, Never>?
-
     private func deliverWaitingHandovers() {
         guard let store = try? vault.handoverStore() else { return }
         HandoverLanguage.remember(in: store)
-        guard handoverDrain == nil else { return }
-        let queue = HandoverQueue(store: store)
-        guard !queue.pending().isEmpty else { return }
         #if canImport(UIKit)
-        let courier = HandoverCourier(api: api, images: UIKitImageFitter())
-        #else
-        let courier = HandoverCourier(api: api)
+        HandoverDelivery.resume()
         #endif
-        handoverDrain = Task { [weak self] in
-            let results = await queue.drain(using: courier)
-            guard let self else { return }
-            handoverDrain = nil
-            if results.values.contains(.deviceRemoved) { checkRevoked() }
-        }
+    }
+
+    private func rememberHandoverLimits(_ configuration: DeviceConfiguration) {
+        guard let limits = configuration.attachments, let store = try? vault.handoverStore() else { return }
+        HandoverLimits(store: store).remember(limits)
     }
 
     private func checkRevoked() {

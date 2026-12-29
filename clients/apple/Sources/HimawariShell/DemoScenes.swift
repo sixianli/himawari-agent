@@ -314,6 +314,7 @@ enum DemoScene: String, CaseIterable {
     case voiceEntry = "voice-1-entry"
     case voiceConnecting = "voice-2-connecting"
     case voiceCut = "voice-3-cut"
+    case voiceSomeoneElse = "voice-10-someone-else"
     case voiceWorking = "voice-4-working"
     case voiceAsking = "voice-5-asking"
     case voiceReconnecting = "voice-6-reconnecting"
@@ -370,7 +371,6 @@ enum DemoScene: String, CaseIterable {
     case tasksQuiet = "next-25-tasks-quiet"
     case handoverTyping = "19-senses-6-share-sheet"
     case handoverTooMany = "19-senses-6b-share-too-many"
-    case handoverQueued = "19-senses-6c-share-queued"
     case handoverEntryOff = "19-senses-6d-share-entry-off"
     case handoverRemoved = "19-senses-6e-share-removed"
     case handoverUnpaired = "19-senses-6f-share-unpaired"
@@ -757,6 +757,8 @@ struct DemoSceneView: View {
             DemoVoiceChat(moment: .connecting)
         case .voiceCut:
             DemoVoiceChat(moment: .cut)
+        case .voiceSomeoneElse:
+            DemoVoiceChat(moment: .someoneElse)
         case .voiceWorking:
             DemoVoiceChat(moment: .working)
         case .voiceAsking:
@@ -834,8 +836,6 @@ struct DemoSceneView: View {
             HandoverDemo.sheet(.typing)
         case .handoverTooMany:
             HandoverDemo.sheet(.tooMany)
-        case .handoverQueued:
-            HandoverDemo.sheet(.queued)
         case .handoverEntryOff:
             HandoverDemo.sheet(.entryOff)
         case .handoverRemoved:

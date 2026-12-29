@@ -134,6 +134,74 @@ function detail(wording: Wording, field?: string): ToolActionRow["detail"] {
   };
 }
 
+const MAIL_WORDING: Wording = { zh: "发邮件", en: "Send an email", ja: "メールを送る" };
+
+const MAIL_TO: Readonly<Record<ToolActionLocale, (names: string) => string>> = {
+  zh: (names) => `发邮件给 ${names}`,
+  en: (names) => `${MAIL_WORDING.en} to ${names}`,
+  ja: (names) => `${names} に${MAIL_WORDING.ja}`,
+};
+
+const mailDetail: ToolActionRow["detail"] = (input, locale) => {
+  const to = clip(
+    (Array.isArray(input["to"]) ? input["to"] : [])
+      .filter((address) => typeof address === "string")
+      .join(", "),
+  );
+  return detail({ ...MAIL_WORDING, ...(to ? { [locale]: MAIL_TO[locale](to) } : {}) }, "subject")(
+    input,
+    locale,
+  );
+};
+
+const REMINDER_DUE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?$/u;
+
+const ZONES: ReadonlySet<string> = new Set(Intl.supportedValuesOf("timeZone"));
+
+const REMINDER_WORDING = {
+  create: { zh: "建提醒", en: "Set reminder", ja: "リマインダーを作成" },
+  date: {
+    zh: (month: number, day: number) => `${month}月${day}日`,
+    en: (month: number, day: number) => `${month}/${day}`,
+    ja: (month: number, day: number) => `${month}月${day}日`,
+  },
+  before: {
+    zh: (minutes: number) => `提前 ${minutes} 分钟`,
+    en: (minutes: number) => `${minutes} min early`,
+    ja: (minutes: number) => `${minutes}分前`,
+  },
+  yearly: { zh: "每年", en: "every year", ja: "毎年" },
+} as const;
+
+function zoneName(value: unknown, locale: ToolActionLocale): string {
+  if (typeof value !== "string" || !ZONES.has(value)) return "";
+  const parts = new Intl.DateTimeFormat(locale, {
+    timeZone: value,
+    timeZoneName: "longGeneric",
+  }).formatToParts(0);
+  return parts.find(({ type }) => type === "timeZoneName")?.value ?? "";
+}
+
+const reminderDetail: ToolActionRow["detail"] = (input, locale) => {
+  const due = REMINDER_DUE.exec(typeof input["due"] === "string" ? input["due"].trim() : "");
+  const before = input["remindBefore"];
+  const zone = zoneName(input["timeZone"], locale);
+  const when = due
+    ? [
+        ...(input["repeat"] === "yearly" ? [REMINDER_WORDING.yearly[locale]] : []),
+        REMINDER_WORDING.date[locale](Number(due[2]), Number(due[3])),
+        ...(zone ? [zone] : []),
+        ...(due[4] ? [due[4]] : []),
+        ...(typeof before === "number" && before > 0
+          ? [REMINDER_WORDING.before[locale](before)]
+          : []),
+      ].join(" ")
+    : "";
+  const what = clip(input["text"]);
+  const heading = [REMINDER_WORDING.create[locale], when].filter(Boolean).join(" ");
+  return what.length === 0 ? heading : `${heading}: ${what}`;
+};
+
 const READ_DEFAULTS = {
   actionKind: "READ",
   reversible: true,
@@ -431,7 +499,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     authorization: "owner_scope",
     executor: "owner_scoped",
     deduplication: "run_and_tool_call",
-    detail: detail({ zh: "发邮件", en: "Send an email", ja: "メールを送る" }, "subject"),
+    detail: mailDetail,
   },
   {
     tool: "phone_call_place",
@@ -1060,7 +1128,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     operation: "set",
     targetType: "owner-reminder",
     standingRuleChange: false,
-    detail: detail({ zh: "建提醒", en: "Set reminder", ja: "リマインダーを作成" }, "text"),
+    detail: reminderDetail,
   },
   {
     ...READ_DEFAULTS,
