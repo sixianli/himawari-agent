@@ -257,6 +257,7 @@ export interface ProductionRunCompositionOptions {
   readonly failureWindowMs?: number;
   readonly onBackgroundRoomNotice?: (notice: BackgroundRoomNotice) => void;
   readonly onBackgroundRoomFailure?: (error: unknown) => void;
+  readonly summaryFromRecord?: PiAgentRuntimeAdapterDependencies["summaryFromRecord"];
   readonly onCompactionSummaryRequest?: (
     request: RuntimeRequest,
     summary: { readonly sharedHead: boolean },
@@ -751,6 +752,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
       },
       onFailure: cacheKeepaliveFailure,
     },
+    ...(options.summaryFromRecord ? { summaryFromRecord: options.summaryFromRecord } : {}),
     ...(options.onCompactionSummaryRequest
       ? { onCompactionSummaryRequest: options.onCompactionSummaryRequest }
       : {}),

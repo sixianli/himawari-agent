@@ -3,7 +3,7 @@ import type {
   ProductConfiguration,
   RecallPickPort,
 } from "@himawari-agent/application";
-import { resolveConfiguredSecretRequirement } from "./production-model-composition.js";
+import { readMagpieQuotas } from "./production-magpie-models.js";
 
 const READ_EVERY_MS = 5 * 60_000;
 const TRUST_READING_FOR_MS = 3 * READ_EVERY_MS;
@@ -53,22 +53,9 @@ export function magpiePlanUsage(options: {
   readonly resolveSecret: (secretRef: string, secretVersion: string) => Promise<string>;
   readonly fetch?: typeof fetch;
 }): PlanUsageReader {
-  return async (signal) => {
-    const primary = options.configuration.modelDescriptors.find(
-      ({ role, provider }) => role === "primary" && provider === "magpie",
-    );
-    if (primary?.role !== "primary" || primary.baseUrl === undefined)
-      throw new Error("PLAN_USAGE_UNREAD");
-    const secret = resolveConfiguredSecretRequirement(options.configuration, primary.secretRef);
-    if (secret === null) throw new Error("PLAN_USAGE_UNREAD");
-    const key = (await options.resolveSecret(secret.secretRef, secret.secretVersion)).trim();
-    const response = await (options.fetch ?? fetch)(
-      `${primary.baseUrl.replace(/\/$/u, "")}/magpie/quotas`,
-      { headers: { authorization: `Bearer ${key}` }, signal, redirect: "error" },
-    );
-    if (!response.ok) throw new Error("PLAN_USAGE_UNREAD");
-    return planWindows(await response.json(), options.provider);
-  };
+  const { configuration, provider, ...reading } = options;
+  return async (signal) =>
+    planWindows(await readMagpieQuotas(configuration, { ...reading, signal }), provider);
 }
 
 export class PlanUsageBrake {

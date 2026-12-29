@@ -31,6 +31,14 @@
 ----
 代码放在：⟦repository⟧
 
+== projects.coordinator.takes-over ==
+用途：统筹的上下文快满时，程序不让模型总结，直接拿记录换掉前面的对话，让它接着管
+位置：last-user-message　输出：free-text
+运行时填入：project、words（下面用 ⟦名字⟧ 标出）
+----
+【从记录接着管】你在统筹“⟦project⟧”。前面的对话太长，已经收起来了，不用找回：计划、定过的事、每件做到哪、花了多少，都以最后面附的【这个项目此刻的记录】为准，要看代码用 code。用户为这个项目说过的原话，由程序照抄，每句前面是说的时间，后说的算：
+⟦words⟧
+
 == projects.coordinator.words ==
 用途：用户在主对话里对这个项目说的话，由程序照抄给统筹
 位置：last-user-message　输出：free-text

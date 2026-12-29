@@ -142,7 +142,7 @@ import { ModelAvailability } from "./model-availability.js";
 import { ModelJobLog } from "./model-job-log.js";
 import { ModelJobs } from "./model-jobs.js";
 import { ModelRouteMonitor } from "./model-route-monitor.js";
-import { readMonthEndSpend } from "./month-end-spend.js";
+import { readMonthEndSpend, readSpendOutsideProjects } from "./month-end-spend.js";
 import { ownMailFilePlacer } from "./own-mail-files.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
@@ -211,6 +211,7 @@ import {
   type MagpieModelExpansion,
   type ModelListPrice,
   priceTiers,
+  readMagpieQuotas,
 } from "./production-magpie-models.js";
 import { productionMailAttachmentFiles } from "./production-mail-attachments.js";
 import { ProductionMailRead } from "./production-mail-read.js";
@@ -259,6 +260,7 @@ import {
 } from "./production-memory-write.js";
 import { ProductionMessageOptions } from "./production-message-options.js";
 import { ProductionMissedRecords } from "./production-missed-records.js";
+import { ModelAllowance } from "./production-model-allowance.js";
 import { ProductionModelCatalog } from "./production-model-catalog.js";
 import {
   AGAIN_ON_MAIN_MODEL,
@@ -1558,6 +1560,28 @@ export async function startTenantRuntime(
       void availability.observe(response);
       mainModel.answered(response.modelRef, response.model);
     };
+    const modelAllowance = new ModelAllowance({
+      quotas: () =>
+        readMagpieQuotas(configuration, {
+          kept: true,
+          resolveSecret: (secretRef, secretVersion) =>
+            sources.provider.resolve(secretRef, secretVersion),
+        }),
+      elsewhere: (since, until) =>
+        readSpendOutsideProjects({
+          metrics: activeRepository.developerMetrics(),
+          configuration,
+          since,
+          until,
+        }),
+      now: () => clock.now(),
+      onFailure: (error) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "model_allowance.unread",
+          code: stableErrorCode(error),
+        }),
+    });
     const modelAdmission: ModelInvocationAdmissionResolver = async (scope) => {
       if (scope.ownerId !== configuration.ownerId || scope.agentId !== configuration.agentId)
         return undefined;
@@ -2745,6 +2769,7 @@ export async function startTenantRuntime(
             payloads,
             protector,
             clock: { now: () => clock.now() },
+            modelBackAt: () => modelAllowance.backAt(),
             onFailure: (event, error) =>
               writeServiceDiagnostic(errorOutput, {
                 component: "agent-service",
@@ -4248,6 +4273,7 @@ export async function startTenantRuntime(
               computers: projectParts.computers,
               acceptance: projectParts.acceptance,
               onLetter: async (input) => projectWork?.letter(input),
+              onSteps: async (input) => projectWork?.steps(input),
               sessionOf: async (line) => projectWork?.sessionOf(line),
               onReportRefused: (threadId, code) =>
                 writeServiceDiagnostic(errorOutput, {
@@ -4259,6 +4285,7 @@ export async function startTenantRuntime(
               models: modelComposition.composition.piModels,
               egress: modelEgress,
               remainingMicros: (threadId) => subthreads.remainingMicros(threadId),
+              modelBackAt: () => modelAllowance.backAt(),
               onRunEnded: () => subthreads.projectRunEnded(),
               ...(onlineWork ? { online: onlineWork } : {}),
               usage: {
@@ -4277,7 +4304,10 @@ export async function startTenantRuntime(
                   threadId,
                   code,
                 }),
-              onModelResponse: reportModelResponse,
+              onModelResponse: (request, response) => {
+                modelAllowance.answered(response);
+                reportModelResponse(request, response);
+              },
               now: () => clock.now(),
             })
           : undefined;
@@ -4438,6 +4468,7 @@ export async function startTenantRuntime(
             event: "runs.room_unknown",
             code: stableErrorCode(error),
           }),
+        summaryFromRecord: async (threadId) => projectWork?.takeOver(threadId),
         onCompactionSummaryRequest: (request, summary) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",

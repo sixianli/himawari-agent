@@ -66,10 +66,19 @@ export async function walkProjectMerge({
   const clashing = { projectId, threadId: `${projectId}-clashing` };
   const home = { projectId, repository, defaultBranch: base, madeHere: false, autoMerge: false };
   const failures = [];
+  const kept = new Map();
   const github = new ProjectGithub({
     ownerId: projectId,
     agentId: projectId,
     store: { connect: async () => home, repository: async () => home, pulls: async () => [] },
+    payloads: {
+      get: async (ref) => kept.get(ref),
+      put: async (payload) => void kept.set(payload.ref, payload),
+    },
+    protector: {
+      protect: async (payload) => payload,
+      unprotect: async ({ payload }) => payload.plaintext,
+    },
     app,
     publicOrigin,
     clock: { now: () => new Date().toISOString() },

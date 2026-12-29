@@ -701,6 +701,32 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     expect(woken.stdout).toContain("install ok installed");
   }, 300_000);
 
+  it("[ADR-0414-D11] 用得多的，下次开机给大一点，文件都在；反向：没用多少的别的项目还是平常那么大", async () => {
+    const given = async (line: ProjectLine) =>
+      Number(
+        (await run(docker, ["inspect", "--format", "{{.HostConfig.Memory}}", container(line)]))
+          .stdout,
+      ) / MIB;
+    const other: ProjectLine = { ownerId, project: "small", line: "one" };
+    await shell(other, "true");
+    expect(await given(first)).toBe(2048);
+    const busy = shell(
+      first,
+      `python3 -c "import time; held = b'x' * ${1500 * MIB}; time.sleep(8)"`,
+    );
+    const watched = setInterval(() => void manager.watchLineMemory(), 500);
+    expect((await busy).exitCode).toBe(0);
+    clearInterval(watched);
+    clock += 16 * 60 * 1000;
+    await manager.stopIdle();
+    const woken = await shell(first, 'cat "$HOME/work/private.txt"');
+    expect(woken.stdout).toContain("line-one-only");
+    expect(await given(first)).toBeGreaterThan(2048);
+    await shell(other, "true");
+    expect(await given(other)).toBe(2048);
+    expect(await client.closeProject({ ownerId, project: "small" })).toEqual({ closed: 1 });
+  }, 300_000);
+
   it("正向：留作起点以后，新开的线不用重装；反向：新线改的东西不影响原来那条，收掉一条线不影响别的", async () => {
     await shell(second, 'rm -f "$HOME/work/private.txt"');
     expect(await client.keepProjectLine(first)).toEqual({ kept: true });

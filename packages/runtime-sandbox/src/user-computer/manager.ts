@@ -11,7 +11,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { availableParallelism } from "node:os";
+import { availableParallelism, totalmem } from "node:os";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { REJECTED_PATH_COMPONENT_PREFIX } from "@himawari-agent/execution-contracts";
@@ -80,6 +80,7 @@ import {
   startKeptCommand,
   watchKeptCommand,
 } from "./kept-commands.ts";
+import { type LineMemoryUse, ProjectMemory, readLineMemory } from "./line-memory.ts";
 import {
   computerMemoryBytes,
   computersThatFit,
@@ -249,7 +250,11 @@ interface Entry {
   lock: Promise<unknown>;
   browserDataMoved: boolean;
   traffic: EgressTrafficLog | null;
+  lineContainer: string | null;
+  lineUse: LineMemoryUse;
 }
+
+const NOTHING_USED: LineMemoryUse = { usedBytes: 0, ranOut: false };
 
 interface ComputerState {
   readonly ownerKey: string;
@@ -265,6 +270,7 @@ interface ProjectState {
   readonly image: UserComputerConfig["image"];
   readonly egressToken: string;
   readonly sites?: readonly string[];
+  readonly memoryBytes?: number;
 }
 
 interface ProjectBase {
@@ -299,7 +305,7 @@ async function resolveUnder(roots: readonly string[], candidate: string): Promis
 
 interface Inspected {
   readonly Id: string;
-  readonly State: { readonly Running: boolean };
+  readonly State: { readonly Running: boolean; readonly OOMKilled?: boolean };
   readonly Config: { readonly Labels: Record<string, string> | null };
   readonly NetworkSettings?: {
     readonly Networks?: Record<string, { readonly IPAddress?: string }>;
@@ -490,6 +496,7 @@ export class UserComputerManager
   private admission: Promise<unknown> = Promise.resolve();
   private systems: Promise<unknown> = Promise.resolve();
   private idleTimer: NodeJS.Timeout | null = null;
+  private memoryTimer: NodeJS.Timeout | null = null;
   private idleCheck: Promise<void> | null = null;
   private closed = false;
 
@@ -533,13 +540,62 @@ export class UserComputerManager
       void this.relieveDisk().catch(() => undefined);
     }, this.config.idle.checkIntervalMs);
     this.idleTimer.unref();
+    if (!this.config.projects) return;
+    this.memoryTimer = setInterval(
+      () => void this.watchLineMemory().catch(() => undefined),
+      this.config.admission.pollMs,
+    );
+    this.memoryTimer.unref();
+  }
+
+  async watchLineMemory(): Promise<void> {
+    for (const [key, entry] of this.entries) {
+      if (entry.lineContainer === null) continue;
+      const seen = await readLineMemory(entry.lineContainer);
+      const before = entry.lineUse;
+      if (!seen || (seen.usedBytes <= before.usedBytes && (before.ranOut || !seen.ranOut)))
+        continue;
+      entry.lineUse = {
+        usedBytes: Math.max(before.usedBytes, seen.usedBytes),
+        ranOut: before.ranOut || seen.ranOut,
+      };
+      const state = (await this.readState(key))?.project;
+      if (state)
+        await this.projectMemory(state.line).learn(
+          entry.lineUse,
+          state.memoryBytes ?? this.projects.resources.memoryBytes,
+        );
+    }
+  }
+
+  private projectMemory({ ownerId, project }: ProjectLine): ProjectMemory {
+    const { memory } = this.baseFiles(projectKey(computerOwnerKey(ownerId), project));
+    return new ProjectMemory(memory, {
+      usualBytes: this.projects.resources.memoryBytes,
+      mostBytes: Math.floor((totalmem() - this.config.admission.reserveBytes) / 2),
+    });
+  }
+
+  private async resizeLine(key: string, entry: Entry, ranOut: boolean): Promise<boolean> {
+    const state = (await this.readState(key))?.project;
+    const use = { ...entry.lineUse, ranOut: entry.lineUse.ranOut || ranOut };
+    entry.lineContainer = null;
+    entry.lineUse = NOTHING_USED;
+    if (!state) return false;
+    const before = state.memoryBytes ?? this.projects.resources.memoryBytes;
+    const memoryBytes = await this.projectMemory(state.line).learn(use, before);
+    if (memoryBytes === before) return false;
+    await this.writeState(key, { project: { ...state, memoryBytes } });
+    return true;
   }
 
   async close(): Promise<void> {
     this.closed = true;
     this.reviews.close();
     if (this.idleTimer) clearInterval(this.idleTimer);
+    if (this.memoryTimer) clearInterval(this.memoryTimer);
     this.idleTimer = null;
+    this.memoryTimer = null;
     await this.idleCheck;
     await Promise.all(
       [...this.entries.values()].map(async (entry) => {
@@ -1369,7 +1425,11 @@ export class UserComputerManager
 
   private baseFiles(key: string) {
     const root = path.join(this.config.stateDirectory, "projects", key);
-    return { disk: path.join(root, "disk.img"), state: path.join(root, "state.json") };
+    return {
+      disk: path.join(root, "disk.img"),
+      state: path.join(root, "state.json"),
+      memory: path.join(root, "memory.json"),
+    };
   }
 
   private async readBase(key: string): Promise<ProjectBase | null> {
@@ -1466,6 +1526,7 @@ export class UserComputerManager
       line,
       image: base?.image ?? settings.image,
       egressToken: newEgressToken(),
+      memoryBytes: await this.projectMemory(line).bytes(),
     };
     await this.writeState(key, { project: state });
     return state;
@@ -1487,7 +1548,7 @@ export class UserComputerManager
       const { trustDirectory } = await this.egressAuthority();
       return {
         home: projectHome(disk),
-        profile: this.projectProfile(state.image, [
+        profile: this.projectProfile(state, [
           ...mounts,
           { source: trustDirectory, target: TRUST_MOUNT, readOnly: true },
         ]),
@@ -1502,15 +1563,16 @@ export class UserComputerManager
   }
 
   private projectProfile(
-    image: UserComputerConfig["image"],
+    { image, memoryBytes: sized }: ProjectState,
     mounts: readonly ProjectMount[],
   ): ComputerProfile {
     const { resources } = this.projects;
+    const memoryBytes = sized ?? resources.memoryBytes;
     const limits = [
       "--memory",
-      String(resources.memoryBytes),
+      String(memoryBytes),
       "--memory-swap",
-      String(resources.memoryBytes),
+      String(memoryBytes),
       "--cpus",
       String(availableParallelism()),
       "--cpu-shares",
@@ -1542,7 +1604,7 @@ export class UserComputerManager
       limits,
       mounts,
       command,
-      startBytes: resources.memoryBytes,
+      startBytes: memoryBytes,
     };
   }
 
@@ -1642,7 +1704,9 @@ export class UserComputerManager
         if (!ownerKey) continue;
         const entry = this.entry(ownerKey);
         if (entry.activeCalls > 0) continue;
-        const stopAfterMs = this.stopAfterMs(ownerKey);
+        const stopAfterMs = entry.lineUse.ranOut
+          ? this.projects.keepAfterUseMs
+          : this.stopAfterMs(ownerKey);
         if (this.now() - entry.lastActivityMs < stopAfterMs) continue;
         await this.withLock(entry, async () => {
           if (entry.activeCalls > 0) return;
@@ -1679,6 +1743,8 @@ export class UserComputerManager
         lock: Promise.resolve(),
         browserDataMoved: false,
         traffic: null,
+        lineContainer: null,
+        lineUse: NOTHING_USED,
       };
       this.entries.set(ownerKey, entry);
     }
@@ -1779,7 +1845,7 @@ export class UserComputerManager
     entry: Entry,
     deadlineMs: number,
     runtime: string | null,
-  ) {
+  ): Promise<{ readonly containerId: string; readonly gateway: string }> {
     const ownerKey = target.key;
     const names = {
       container: computerNames(ownerKey).container,
@@ -1798,6 +1864,12 @@ export class UserComputerManager
       target.line,
     );
     let container = await this.inspect(names.container);
+    if (
+      target.line &&
+      container?.State.Running === false &&
+      (await this.resizeLine(ownerKey, entry, container.State.OOMKilled === true))
+    )
+      return this.ensureRunning(target, entry, deadlineMs, runtime);
     const labels = container?.Config.Labels ?? {};
     const mountedRuntime = labels[RUNTIME_LABEL] ?? null;
     const keptRuntime =
@@ -1841,6 +1913,7 @@ export class UserComputerManager
       );
       if (target.line) await this.installTrust(ownerKey, entry, container.Id);
     }
+    if (target.line) entry.lineContainer = container.Id;
     await this.ensureEgress(
       target.networkKey,
       this.entry(target.networkKey),
@@ -1983,7 +2056,8 @@ export class UserComputerManager
       const key = container.Config.Labels?.[LABEL] ?? "";
       if (!isLineKey(key)) continue;
       const used = (await computerMemoryBytes(container.Id)) ?? 0;
-      promised += Math.max(0, this.projects.resources.memoryBytes - used);
+      const sized = (await this.readState(key))?.project?.memoryBytes;
+      promised += Math.max(0, (sized ?? this.projects.resources.memoryBytes) - used);
     }
     return promised;
   }

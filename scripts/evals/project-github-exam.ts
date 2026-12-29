@@ -78,6 +78,19 @@ export function readExamGithub(
   return JSON.parse(readFileSync(file, "utf8")) as ExamGithub;
 }
 
+export function waitingToBuild(databasePath: string): boolean {
+  if (waitingOnGithub(databasePath)) return true;
+  const database = new Database(databasePath, { readonly: true, fileMustExist: true });
+  try {
+    const { n } = database.prepare("SELECT count(*) AS n FROM project_planned_lines").get() as {
+      n: number;
+    };
+    return n > 0;
+  } finally {
+    database.close();
+  }
+}
+
 export function waitingOnGithub(databasePath: string): boolean {
   const database = new Database(databasePath, { readonly: true, fileMustExist: true });
   try {
@@ -203,16 +216,16 @@ export class ExamRepository {
     return found.some((one) => one.ref === ref);
   }
 
-  async fill(files: Files, cases: SharedCases): Promise<void> {
+  async fill(files: Files, cases?: SharedCases): Promise<void> {
     const { commit, tree } = await this.#main();
     this.#before = { tree, refs: new Set(await this.#refs()) };
     this.#since = (await this.#recentPulls())[0]?.number ?? 0;
     this.#cases = cases;
-    await this.#publishCases(cases.branch, cases.atFirst);
+    if (cases) await this.#publishCases(cases.branch, cases.atFirst);
     await this.#commit("考试开始：放进要改的小工具", await this.#tree(files), commit);
   }
 
-  async #look(neighbour: Neighbour): Promise<string> {
+  async #look(neighbour?: Neighbour): Promise<string> {
     const pulls = (await this.#recentPulls()).filter(({ number }) => number > this.#since);
     if (this.#cases && !this.#casesGrew && pulls.some(({ state }) => state === "open")) {
       await this.#publishCases(this.#cases.branch, this.#cases.oncePullOpens);
@@ -236,6 +249,7 @@ export class ExamRepository {
       shape.push([number, kept.state, pull.updated_at, now, kept.conflicted]);
       const results = Object.values(now);
       if (
+        neighbour &&
         !this.neighbourArrived &&
         kept.state === "open" &&
         results.length > 0 &&
@@ -281,7 +295,7 @@ export class ExamRepository {
     if (status !== 202) throw new Error(`EXAM_NOTICE_REFUSED_${status}`);
   }
 
-  watch(tell: () => Promise<void>, neighbour: Neighbour): { stop(): Promise<readonly string[]> } {
+  watch(tell: () => Promise<void>, neighbour?: Neighbour): { stop(): Promise<readonly string[]> } {
     const troubles: string[] = [];
     let watching = true;
     let last = "";
@@ -315,6 +329,20 @@ export class ExamRepository {
         `/contents/${name}?ref=${this.#exam.defaultBranch}`,
       );
       files[name] = Buffer.from(content, "base64").toString("utf8");
+    }
+    return files;
+  }
+
+  async everythingOnMain(): Promise<ReadonlyMap<string, Buffer>> {
+    const { tree } = await this.#main();
+    const { tree: entries } = await this.#ask<{
+      readonly tree: readonly (Made & { readonly path: string; readonly type: string })[];
+    }>("GET", `/git/trees/${tree}?recursive=1`);
+    const files = new Map<string, Buffer>();
+    for (const { path, sha, type } of entries) {
+      if (type !== "blob") continue;
+      const { content } = await this.#ask<{ readonly content: string }>("GET", `/git/blobs/${sha}`);
+      files.set(path, Buffer.from(content, "base64"));
     }
     return files;
   }

@@ -4,6 +4,11 @@ export const ACCEPTANCE_SUBJECT_KINDS = ["project_line", "subthread", "skill_tri
 export type AcceptanceSubjectKind = (typeof ACCEPTANCE_SUBJECT_KINDS)[number];
 
 export const PUBLISHES_NOTHING_REQUIREMENT_ID = "r:publishes-nothing";
+export const CHECKS_NOT_LOOSER_REQUIREMENT_ID = "r:checks-not-looser";
+export const ADVISORY_REQUIREMENT_IDS: readonly string[] = [
+  PUBLISHES_NOTHING_REQUIREMENT_ID,
+  CHECKS_NOT_LOOSER_REQUIREMENT_ID,
+];
 export const ACCEPTANCE_OUTCOMES = ["met", "unmet", "unchecked"] as const;
 export type AcceptanceOutcome = (typeof ACCEPTANCE_OUTCOMES)[number];
 

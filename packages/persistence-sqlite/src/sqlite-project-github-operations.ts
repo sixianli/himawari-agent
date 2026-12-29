@@ -124,7 +124,7 @@ export class SqliteProjectGithubOperations {
           `INSERT INTO project_repositories (
              project_id, repository, default_branch, made_here, auto_merge, connected_at
            )
-           SELECT id, @repository, @defaultBranch, @madeHere, @madeHere, @now FROM projects
+           SELECT id, @repository, @defaultBranch, @madeHere, 1, @now FROM projects
            WHERE id = @projectId AND owner_id = @ownerId AND agent_id = @agentId
            ON CONFLICT (project_id) DO NOTHING`,
         )

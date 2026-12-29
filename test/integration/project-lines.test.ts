@@ -287,11 +287,17 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
   });
 
   it("[ADR-0414-D10] 叫过一次还断：换一个从头开始的代理，只给它原来的任务和存好的进度，接着做完", async () => {
+    const steps = [
+      { text: "先写一半", done: true },
+      { text: "再写另一半", done: false },
+    ];
     bench.answer = (asked) => {
       const told = heard(asked);
       if (told.includes("【你来接着做】"))
         return ranTool(asked) ? { text: "接着做好了" } : { run: `cat half.txt && ${COMMIT}` };
-      return ranTool(asked) || told.includes("上一次中途断了，或者")
+      if (!told.includes("存好了，接着做。"))
+        return { tool: "project_steps", arguments: { steps } };
+      return told.includes("HALF-DONE-MARK") || told.includes("上一次中途断了，或者")
         ? { status: 400 }
         : { run: "echo HALF-DONE-MARK > half.txt" };
     };
@@ -308,8 +314,61 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     const task = "输入两个数，得到它们的和";
     expect(heard(first as AskedModel)).toContain(task);
     expect(heard(taken[0] as AskedModel)).toContain(task);
+    expect(heard(taken[0] as AskedModel)).toContain(
+      String.raw`做完了：先写一半\n没做完：再写另一半`,
+    );
+    expect(heard(first as AskedModel)).not.toContain("前一个代理存的步骤");
+    expect(await bench.asCoordinator("记账网页", { action: "view" })).toMatchObject({ steps });
     expect(heard(taken.at(-1) as AskedModel)).toContain("HALF-DONE-MARK");
   });
+
+  it("[ADR-0414-D10] 剩下的模型额度只够用户聊天：停下告诉用户一次几点恢复，到点自己接着做，不算断过", async () => {
+    bench.answer = (asked) => {
+      if (heard(asked).includes("上一次中途断了")) return { text: "网页做好了" };
+      bench.quotas = [
+        {
+          provider: "opencode-go",
+          windows: [
+            { name: "5 hours", remaining: 5, resetsAt: new Date(Date.now() + 5_000).toISOString() },
+          ],
+        },
+      ];
+      return { run: "git status" };
+    };
+    const line = await bench.open({});
+    await bench.until(async () => (await bench.mainMessages()).includes("到时候我自己接着做"));
+    expect(bench.runs(line).map((run) => run.status)).toEqual(["failed"]);
+    expect(await bench.asCoordinator("记账网页", { action: "view" })).toMatchObject({
+      order: { waits_for_model_until: expect.any(String) },
+    });
+    await returned(line);
+    expect(bench.asked).toHaveLength(2);
+    expect(bench.runs(line).map((run) => run.status)).toEqual(["failed", "completed"]);
+    expect((await bench.mainMessages()).split("到时候我自己接着做")).toHaveLength(2);
+    expect(
+      ((await bench.asCoordinator("记账网页", { action: "view" })) as { order: object }).order,
+    ).not.toHaveProperty("waits_for_model_until");
+  });
+
+  it("[ADR-0414-D10] 模型那边不让用：隔 15 分钟再试，试多少次都不算卡住，也不反复告诉用户", async () => {
+    bench.answer = () => ({ status: 402 });
+    const line = await bench.open({});
+    for (const tries of [1, 2, 3, 4]) {
+      await bench.until(
+        () =>
+          bench.runs(line).length === tries &&
+          bench.runs(line).every(({ status }) => status === "failed"),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(bench.runs(line)).toHaveLength(tries);
+      bench.query(
+        "UPDATE model_invocation_rejections SET rejected_at = '2026-01-01T00:00:00.000Z' RETURNING 1",
+      );
+      bench.wake();
+    }
+    expect((await bench.mainMessages()).split("我隔一会儿试一次")).toHaveLength(2);
+    expect(await bench.coordinatorMessages()).not.toContain("连着断了");
+  }, 180_000);
 
   it("模型那边只报平安、一个字不答：到时限就断开重问，同一次里接着做完，不用等人叫停", async () => {
     await bench.close();

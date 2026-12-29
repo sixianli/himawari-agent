@@ -259,6 +259,7 @@ async function setup(
     readonly warmUntil?: number;
     readonly contextWindow?: number;
     readonly defaultModel?: string;
+    readonly summaryFromRecord?: () => Promise<string | undefined>;
   } = {},
 ) {
   const server = await magpie(receipts, kept.defaultModel === undefined ? undefined : model);
@@ -305,6 +306,7 @@ async function setup(
             recheck: async () => undefined,
           },
         }),
+    ...(kept.summaryFromRecord ? { summaryFromRecord: kept.summaryFromRecord } : {}),
     cacheRetention: async (request) => (request.threadId === MAIN_THREAD ? "long" : undefined),
     cacheKeepalive: {
       turnStarted: () => () => undefined,
@@ -668,6 +670,28 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
     expect(JSON.stringify(result.messages)).not.toContain("旧问题0");
     expect(f.usages.map(({ purpose }) => purpose)).toEqual(["chat", "compaction"]);
   });
+
+  it.each([
+    ["从记录接着管", 1, "从记录接着管"],
+    [undefined, 2, "问过明天要不要带伞"],
+  ])(
+    "while idle, a kept record (%s) replaces the summary the model would write",
+    async (record, requests, summary) => {
+      const f = await setup(MODEL, MAIN_THREAD, [LARGE], OWNER_THINKING_LEVEL, longHistory, {
+        summaryFromRecord: async () => record,
+      });
+      const snapshot = f.remembered[0];
+      if (snapshot === undefined) throw new Error("nothing remembered");
+      const result = await f.adapter.compactWhileIdle({
+        ...f.replay(snapshot),
+        history: f.projection.saved ?? [],
+        promptTokens: snapshot.promptTokens,
+      });
+      if (result.outcome !== "compacted") throw new Error(JSON.stringify(result));
+      expect(f.seen).toHaveLength(requests);
+      expect(JSON.stringify(result.messages[0])).toContain(summary);
+    },
+  );
 
   it("REVERSE: leaves a conversation below the idle line alone", async () => {
     const f = await away([{ read: 0, write5m: 0, write1h: 90_000 }]);

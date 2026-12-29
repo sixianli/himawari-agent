@@ -2,6 +2,18 @@ name: Projects on real GitHub exam
 on:
   workflow_dispatch:
     inputs:
+      suite:
+        description: whole-projects-github 是改小仓库、走完一个 PR；medium-project 是从零做一个写作网站，一条线和拆开各一遍
+        required: true
+        type: choice
+        default: whole-projects-github
+        options:
+          - whole-projects-github
+          - medium-project
+      only:
+        description: 只考哪几题，题的 id 用逗号隔开；空着就全考
+        required: false
+        type: string
       model:
         description: OpenCode Go 套餐里的模型名
         required: true
@@ -36,7 +48,7 @@ jobs:
     name: eval/project-github
     if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 350
     environment: production
     env:
       CI_NODE: 22.22.3
@@ -97,6 +109,8 @@ jobs:
           EVAL_MODEL: ${{ inputs.model }}
           EVAL_MODEL_COST: ${{ inputs.cost }}
           EVAL_RUNS: ${{ inputs.runs }}
+          SUITE: ${{ inputs.suite }}
+          ONLY: ${{ inputs.only }}
           EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
           EVAL_OUT: ${{ github.workspace }}/.ci-output/project-github/result
           EVAL_LOG_DIR: ${{ github.workspace }}/.ci-output/project-github/logs
@@ -105,7 +119,8 @@ jobs:
         run: |
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           mkdir -p "$EVAL_OUT" "$EVAL_LOG_DIR"
-          bash scripts/evals/task-tree-live.sh scripts/evals/whole-projects-github-live.eval.ts
+          if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
+          bash scripts/evals/task-tree-live.sh "scripts/evals/${SUITE}-live.eval.ts"
       - name: 留下成绩（只有题集自己的题和回答，测试仓库的名字已经换掉）
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

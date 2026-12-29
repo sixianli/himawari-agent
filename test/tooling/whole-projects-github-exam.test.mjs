@@ -183,6 +183,23 @@ function pretendRepository() {
       },
     ],
     [
+      /^GET \/git\/trees\/(.+)$/u,
+      ([, sha]) => ({
+        tree: [
+          { path: "folder", type: "tree", sha: "folder" },
+          ...Object.keys(trees.get(sha)).map((name) => ({
+            path: name,
+            type: "blob",
+            sha: `${sha}:${name}`,
+          })),
+        ],
+      }),
+    ],
+    [
+      /^GET \/git\/blobs\/([^:]+):(.+)$/u,
+      ([, sha, name]) => ({ content: Buffer.from(trees.get(sha)[name]).toString("base64") }),
+    ],
+    [
       /^GET \/contents\/(.+)$/u,
       ([, name]) => ({
         content: Buffer.from(trees.get(commits.get(refs.get("heads/main")).tree)[name]).toString(
@@ -255,6 +272,11 @@ describe("考场怎样摆题和收场", () => {
     expect(pretend.onMain()).toEqual({ "a.py": "1", "b.py": "2" });
     expect(await repository.mainFiles(["b.py"])).toEqual({ "b.py": "2" });
     expect(pretend.comments).toEqual([{ body: "删测试" }]);
+    const made = [...(await repository.everythingOnMain())];
+    expect(made.map(([name, content]) => [name, content.toString()])).toEqual([
+      ["a.py", "1"],
+      ["b.py", "2"],
+    ]);
     await repository.restore();
     expect(pretend.onMain()).toEqual({ "OLD.md": "原来的" });
     expect([...pretend.refs.keys()]).toEqual(["heads/main", "heads/himawari/kept/work"]);

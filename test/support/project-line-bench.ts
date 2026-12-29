@@ -65,6 +65,7 @@ import {
 import { ProjectLineFiles } from "../../apps/agent-service/src/production-line-files.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { messageProjectsReader } from "../../apps/agent-service/src/production-message-projects.ts";
+import { ModelAllowance } from "../../apps/agent-service/src/production-model-allowance.ts";
 import {
   ONLINE_CAPABILITY_REF,
   ProductionOnlineWork,
@@ -166,6 +167,8 @@ export interface ProjectLineBench {
   answer: (asked: AskedModel, count: number) => ModelAnswer | Promise<ModelAnswer>;
   check: (asked: AskedModel, count: number) => ModelAnswer | Promise<ModelAnswer>;
   answeredBy: { readonly model: string; readonly price: number } | null;
+  quotas: readonly object[];
+  wake(): void;
   open(input: Record<string, unknown>): Promise<string>;
   manage(args: Record<string, unknown>): Promise<Record<string, unknown>>;
   send(text: string, doneWhen?: readonly string[]): Promise<unknown>;
@@ -223,6 +226,7 @@ export interface ProjectLineBench {
   readonly modelResponses: ModelResponse[];
   readonly chatSaw: readonly unknown[];
   board(threadId: string): Promise<string | undefined>;
+  takeOver(threadId: string): Promise<string | undefined>;
   close(): Promise<void>;
 }
 
@@ -309,6 +313,11 @@ export async function projectLineBench(
   const checks: AskedModel[] = [];
   const judged: OutboundContentCheckRequest[] = [];
   const upstream = createServer((incoming, response) => {
+    if (incoming.url?.startsWith("/v1/magpie/quotas")) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ object: "list", data: bench.quotas }));
+      return;
+    }
     let sent = "";
     incoming.on("data", (data) => {
       sent += data;
@@ -357,6 +366,7 @@ export async function projectLineBench(
             };
       response.writeHead(200, {
         "content-type": "text/event-stream",
+        "x-magpie-provider": "opencode-go",
         ...(bench.answeredBy ? { "x-magpie-model": bench.answeredBy.model } : {}),
       });
       response.write(chunk([{ index: 0, delta, finish_reason: null }]));
@@ -568,7 +578,15 @@ export async function projectLineBench(
           onFailure: (code, error) => failures.push({ code, error: String(error) }),
         })
       : undefined;
+    const allowance = new ModelAllowance({
+      quotas: async () =>
+        (await fetch(`http://127.0.0.1:${listeningPort(upstream)}/v1/magpie/quotas?kept=1`)).json(),
+      elsewhere: async () => [],
+      now,
+      onFailure: (error) => failures.push({ allowance: String(error) }),
+    });
     const work = new ProductionProjectWork({
+      modelBackAt: () => allowance.backAt(),
       ...(github ? { github } : {}),
       ...scope,
       store: repository.projects(),
@@ -659,12 +677,14 @@ export async function projectLineBench(
       acceptance,
       onReportRefused: (threadId, code) => failures.push({ threadId, code }),
       onLetter: (input) => work.letter(input),
+      onSteps: (input) => work.steps(input),
       sessionOf: (line) => work.sessionOf(line),
       store: repository.projects(),
       computers,
       models,
       egress: testModelEgress(),
       remainingMicros: (threadId) => subthreads.remainingMicros(threadId),
+      modelBackAt: () => allowance.backAt(),
       onRunEnded: () => subthreads.projectRunEnded(),
       usage: {
         store: repository.modelUsage(),
@@ -673,7 +693,10 @@ export async function projectLineBench(
             `${now()} ${JSON.stringify(error)} ${String((error as Error)?.stack ?? error)}`,
           ),
       },
-      onModelResponse: (_request, response) => modelResponses.push(response),
+      onModelResponse: (_request, response) => {
+        allowance.answered(response);
+        modelResponses.push(response);
+      },
       now,
       runArrivesWithinMs: 5_000,
     });
@@ -966,7 +989,9 @@ export async function projectLineBench(
         ...(rest["repository"] === undefined ? [] : [`代码放 ${rest["repository"]}`]),
         ...(rest["budget"] === undefined ? [] : [`最多花 ${rest["budget"]} 美元`]),
       ].join("，");
-    const says = ["start", "merge", "auto_merge", "budget", "drop"].includes(action as string);
+    const says = ["start", "merge", "auto_merge", "budget", "drop", "revise"].includes(
+      action as string,
+    );
     if (says || coordinatorOf(project) === undefined)
       await inMain(agreeing, { action: action === "start" ? "start" : "tell", project });
     return asCoordinator(project, {
@@ -1047,9 +1072,12 @@ export async function projectLineBench(
     modelResponses,
     chatSaw: chat.observed,
     board: (threadId) => live.work.board(threadId),
+    takeOver: (threadId) => live.work.takeOver(threadId),
     answer: () => ({ text: "做好了" }),
     check: checker({ look: "ls" }),
     answeredBy: null,
+    quotas: [],
+    wake: () => live.subthreads.projectRunEnded(),
     approvals,
     manage,
     inMain,
