@@ -8,7 +8,7 @@ import {
   fixedTimeZone,
   type MemoryReminder,
   type PayloadProtectorPort,
-  saysNothingToAdd,
+  type RuntimeSteerNote,
   ThreadCommandService,
 } from "@himawari-agent/application";
 import {
@@ -608,7 +608,17 @@ describe("outside events in the main conversation", () => {
       },
     });
     lateReads.registerSources(inbox.sources);
-    lateReads.attach({ inbox, mainThread: { read: async () => mainThread.ensure() } });
+    const steered: { readonly runId: string; readonly note: RuntimeSteerNote }[] = [];
+    const stillRunning = new Set<string>();
+    lateReads.attach({
+      inbox,
+      mainThread: { read: async () => mainThread.ensure() },
+      steerRun: (runId, note) => {
+        if (!stillRunning.has(runId)) return false;
+        steered.push({ runId, note });
+        return true;
+      },
+    });
     const lateRead = (
       runId: string,
       asked: { threadId: string | null; sourceType: string },
@@ -744,6 +754,8 @@ describe("outside events in the main conversation", () => {
       apps,
       messageOptions,
       lateRead,
+      steered,
+      stillRunning,
       mailArrives,
       openMail,
       visibleTexts,
@@ -803,7 +815,7 @@ describe("outside events in the main conversation", () => {
     const eventText = (await f.text(eventRef ?? "")) ?? "";
     expect(eventText).toContain(INBOX_DEVICE_LATE_READS_PREFACE.text);
     expect(eventText).toContain('"accuracyMeters":30');
-    expect(saysNothingToAdd(/只回复“([^”]+)”/u.exec(eventText)?.[1] ?? "")).toBe(true);
+    expect(eventText).toContain("只调用 reply_skip");
     await f.finish(runId, "你现在在车站附近");
     expect((await handled).status).toBe("done");
     const visible = await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20);
@@ -811,6 +823,22 @@ describe("outside events in the main conversation", () => {
       "你现在在车站附近",
     ]);
     expect(await f.externalContent.readThread(main)).toEqual([]);
+  });
+
+  it("[I-261229-zavg] hands a late device reading to the turn that asked for it while that turn is still going", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    f.stillRunning.add("run-asked");
+    await f.lateRead("run-asked", { threadId: main, sourceType: "user_message" });
+    expect(await f.worker.claim()).toBeUndefined();
+    expect(f.steered).toMatchObject([
+      {
+        runId: "run-asked",
+        note: { ref: "device-late-read:device-action:run-asked", fromSystem: true },
+      },
+    ]);
+    expect(f.steered[0]?.note.modelContent).toContain('"accuracyMeters":30');
+    expect(f.steered[0]?.note.modelContent).toContain("只调用 reply_skip");
   });
 
   it("[ADR-0382] a letter the owner forwards from their own mailbox is worked on, and what she writes at the end reaches the owner", async () => {

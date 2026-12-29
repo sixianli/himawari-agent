@@ -204,8 +204,12 @@ describe("[ADR-0400] a run does not stop while there is another way to try", () 
 
   it("REVERSE: when nothing new comes of it, the owner sees only the first answer", async () => {
     const ran = await turn(
-      [{ tools: [look("call-tokyo", "Tokyo")] }, { text: "没查到。" }, { text: "没有要补的" }],
-      ["stopped_short"],
+      [
+        { tools: [look("call-tokyo", "Tokyo")] },
+        { text: "没查到。" },
+        { text: "真的没有别的路了。" },
+      ],
+      ["stopped_short", "stopped_short"],
     );
     expect(ran.status).toBe("completed");
     expect(ran.answers).toEqual(["没查到。"]);

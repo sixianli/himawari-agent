@@ -1584,7 +1584,12 @@ export async function createProductionHttpComposition(
   const lateReads = options.deviceActions?.lateReads;
   if (mainThreadInbox && lateReads) {
     lateReads.registerSources(inbox.inbox.sources);
-    lateReads.attach({ inbox: inbox.inbox, mainThread });
+    const { steering } = mainThreadInbox;
+    lateReads.attach({
+      inbox: inbox.inbox,
+      mainThread,
+      ...(steering ? { steerRun: (runId, note) => steering.steer(runId, note) } : {}),
+    });
   }
   const macChromeCards = mainThreadInbox && options.macChromeCards;
   if (macChromeCards) {

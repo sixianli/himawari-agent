@@ -15,7 +15,6 @@ import {
   type ModelInvocationAdmissionDescriptor,
   type ModelInvocationAdmissionResolver,
   ModelInvocationAdmissionService,
-  maySayNothingToAdd,
   modelVisibleCeiling,
   type NamedSkillPort,
   OwnerProfileService,
@@ -674,7 +673,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
             threadId: request.threadId,
             runId: request.runId,
             timestamp: message.timestamp,
-            text: maySayNothingToAdd(message.text) ? "" : recallCitations.liveText(message.text),
+            text: recallCitations.liveText(message.text),
           }),
         onToolCallProgress: (request: RuntimeRequest, progress: RuntimeToolCallProgress) =>
           options.live?.toolProgress({
