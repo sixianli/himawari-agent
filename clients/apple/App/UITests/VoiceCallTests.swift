@@ -81,22 +81,6 @@ final class VoiceCallTests: XCTestCase {
         XCTAssertFalse(element("voice.cut", in: calm).exists, "an answer nobody cut says it stopped")
     }
 
-    func testSomeoneElsesWordsAreOneSmallLineAndClaimingThemTakesItAway() {
-        let app = DemoApp.launch("voice-10-someone-else")
-        let mine = app.buttons["voice.ignored.mine"].firstMatch
-        XCTAssertTrue(mine.waitForExistence(timeout: 10), "nothing says that someone else's words were ignored")
-        XCTAssertTrue(element("voice.ignored", in: app).exists)
-        XCTAssertFalse(labelled("改成周日吧", in: app).exists, "someone else's words are shown as the owner's")
-        attachScreenshot("voice-someone-else", app: app)
-        mine.tap()
-        XCTAssertTrue(mine.waitForNonExistence(timeout: 5), "the line stayed after the owner claimed the words")
-        app.terminate()
-
-        let calm = DemoApp.launch("voice-3-cut")
-        XCTAssertTrue(labelled("等一下，是周日", in: calm).waitForExistence(timeout: 10))
-        XCTAssertFalse(element("voice.ignored", in: calm).exists, "the owner's own words are called someone else's")
-    }
-
     func testWithoutTheBetterVoiceTheCallGoesOnAndSaysWhichVoiceItUsesAndNeverSaysConnecting() {
         let app = DemoApp.launch("voice-9-phone-only")
         expect("voice.status.listening", in: app)

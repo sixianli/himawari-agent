@@ -2,7 +2,6 @@
 @preconcurrency import AVFoundation
 import Foundation
 import HimawariCore
-import Synchronization
 
 package final class VoiceCallTranscript: @unchecked Sendable {
     private struct Sound {
@@ -16,7 +15,7 @@ package final class VoiceCallTranscript: @unchecked Sendable {
     private static let resultsWait = 12
     private static let resultsPause = Duration.milliseconds(10)
 
-    private let teller = Mutex<@Sendable (VoiceCaptured) -> Void>({ _ in })
+    private let tell: @Sendable (VoiceCaptured) -> Void
     private let condition: @Sendable (String) -> Void
     private let lock = NSLock()
     private var words = VoiceCallWords()
@@ -26,12 +25,8 @@ package final class VoiceCallTranscript: @unchecked Sendable {
     private var making: Task<Void, Never>?
     private var settling: Task<Void, Never>?
 
-    package var tell: @Sendable (VoiceCaptured) -> Void {
-        get { teller.withLock { $0 } }
-        set { teller.withLock { $0 = newValue } }
-    }
-
-    package init(condition: @escaping @Sendable (String) -> Void = { _ in }) {
+    package init(tell: @escaping @Sendable (VoiceCaptured) -> Void, condition: @escaping @Sendable (String) -> Void = { _ in }) {
+        self.tell = tell
         self.condition = condition
     }
 
@@ -70,20 +65,12 @@ package final class VoiceCallTranscript: @unchecked Sendable {
     }
 
     package func settle(throughMs: Int) {
-        settle(throughMs, answers: true)
-    }
-
-    package func endWords(throughMs: Int) {
-        settle(throughMs, answers: false)
-    }
-
-    private func settle(_ throughMs: Int, answers: Bool) {
         lock.withLock {
             settling = Task { [previous = settling, making] in
                 await previous?.value
                 await making?.value
                 await settled(throughMs)
-                if answers { tell(.settled(throughMs: throughMs)) }
+                tell(.settled(throughMs: throughMs))
             }
         }
     }

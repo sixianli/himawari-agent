@@ -38,7 +38,7 @@
     },
     {
       "path": "clients/apple/Sources/HimawariListenEngine/SpeakerModels/",
-      "reason": "声纹用的 CAM++ 中文模型（Apache 2.0，苹果版分两个文件，共约 29MB，固定在 HuggingFace 修订 f316edb，ADR 0425）；原先点录声纹时才联网下载、没有上限，界面一直转圈（I-261129-030c），所以随 App 打包"
+      "reason": "声纹用的两个说话人模型（pyannote 分段 MIT、WeSpeaker v2 CC-BY-4.0，共约 13MB，固定在 HuggingFace 修订 7eab74f）；原先点录声纹时才联网下载、没有上限，界面一直转圈（I-261129-030c），所以随 App 打包"
     },
     {
       "path": "clients/apple/App/Brand.xcassets/",

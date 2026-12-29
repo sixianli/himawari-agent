@@ -10,14 +10,12 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
     public let speech: VoiceSpeech = PhoneVoice()
     private let sound: VoiceCallSound
     private let transcript: VoiceCallTranscript
-    private let ear: VoiceOwnerEar?
     private let locale: Locale
     private let makeRoom: @MainActor @Sendable () async -> Void
     private let giveRoomBack: @MainActor @Sendable () async -> Void
 
     public init(
         locale: Locale = Locale(identifier: Locale.preferredLanguages.first ?? "zh-Hans"),
-        likeness: VoiceOwnerEar.Likeness? = nil,
         makeRoom: @escaping @MainActor @Sendable () async -> Void,
         giveRoomBack: @escaping @MainActor @Sendable () async -> Void
     ) {
@@ -29,24 +27,13 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
         self.captured = captured
         self.news = news
         let condition = ConditionReport { capture.yield(.condition($0)) }
-        let words = VoiceWordsReport { told in condition.change { $0.words = VoiceGearCondition.plain(told) } }
-        let transcript = VoiceCallTranscript(condition: { words.dictation($0) })
-        let ear = likeness.map { likeness in
-            VoiceOwnerEar(likeness: likeness, tell: { capture.yield($0) }, endWords: { [weak transcript] in transcript?.endWords(throughMs: $0) }, countOthers: { words.others($0) })
-        }
-        if ear != nil { words.others(0) }
-        transcript.tell = { captured in
-            if let ear, case let .heard(piece) = captured { ear.heard(piece) } else { capture.yield(captured) }
-        }
-        self.ear = ear
+        let transcript = VoiceCallTranscript(tell: { capture.yield($0) }, condition: { words in condition.change { $0.words = VoiceGearCondition.plain(words) } })
         let packer = VoiceMicrophonePacker()
         self.transcript = transcript
         sound = VoiceCallSound(
             onMicrophone: { samples, rate in
                 let packed = packer.pack(samples, rate: rate)
-                if !packed.isEmpty {
-                    if let ear { ear.hear(packed) } else { capture.yield(.sound(packed)) }
-                }
+                if !packed.isEmpty { capture.yield(.sound(packed)) }
                 transcript.take(samples, rate: rate)
             },
             tell: { tell.yield($0) },
@@ -79,10 +66,7 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
         await giveRoomBack()
     }
 
-    public func finishWords() async {
-        ear?.finish()
-        await transcript.finish()
-    }
+    public func finishWords() async { await transcript.finish() }
 }
 
 private final class ConditionReport: @unchecked Sendable {
@@ -99,28 +83,6 @@ private final class ConditionReport: @unchecked Sendable {
             let before = now
             edit(&now)
             if now != before { tell(now) }
-        }
-    }
-}
-
-private final class VoiceWordsReport: @unchecked Sendable {
-    private let lock = NSLock()
-    private let tell: @Sendable (String) -> Void
-    private var dictation = "preparing"
-    private var others: Int?
-
-    init(tell: @escaping @Sendable (String) -> Void) {
-        self.tell = tell
-    }
-
-    func dictation(_ state: String) { change { dictation = state } }
-
-    func others(_ count: Int) { change { others = count } }
-
-    private func change(_ edit: () -> Void) {
-        lock.withLock {
-            edit()
-            tell(others.map { "\(dictation)-others-\($0)" } ?? dictation)
         }
     }
 }

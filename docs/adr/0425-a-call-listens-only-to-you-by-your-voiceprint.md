@@ -6,12 +6,12 @@ approved_version: "d6b7eb9efff4"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr6jGXNuxBc2bV5ouu4UnaJf"
 approved_at: "2026-12-29T10:39:38Z"
 approved_choice: "照原型做"
-implementation: in_progress
+implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0423-a-voice-call-answers-at-once-while-the-graphics-card-starts.md"
 date: "2026-12-29"
-covers: "clients/apple/Sources/HimawariCore/VoiceOwnerGate.swift, clients/apple/Sources/HimawariCore/VoiceOwnerEar.swift, clients/apple/Sources/HimawariListenEngine/CamPlusSpeakerEmbedder.swift, clients/apple/Sources/HimawariCore/Listening/Voiceprint.swift, clients/apple/Sources/HimawariListenEngine/VoiceCallTranscript.swift, packages/application/src/services/voice-call.ts"
+covers: "clients/apple/Sources/HimawariListenEngine/FluidSpeakerEmbedder.swift, clients/apple/Sources/HimawariCore/Listening/Voiceprint.swift, clients/apple/Sources/HimawariListenEngine/VoiceCallTranscript.swift, packages/application/src/services/voice-call.ts"
 verified_at: a230b32908095f580ff7041fcb1879ba66f87eb7
 ---
 
@@ -45,7 +45,7 @@ verified_at: a230b32908095f580ff7041fcb1879ba66f87eb7
 ## 前提
 
 1. 声纹现在只用在“一直听着”：`clients/apple/Sources/HimawariListen/ListeningController.swift` 的 `ownerScore`；通话的听写 `clients/apple/Sources/HimawariListenEngine/VoiceCallTranscript.swift` 不读声纹。
-2. 声纹至少要 1 秒声音：`clients/apple/Sources/HimawariListenEngine/CamPlusSpeakerEmbedder.swift` 的 `minimumSeconds` 是 1。
+2. 声纹至少要 1 秒声音：`clients/apple/Sources/HimawariListenEngine/FluidSpeakerEmbedder.swift` 的 `minimumSeconds` 是 1。
 3. 声纹文件只存算出来的数，不存录音：`clients/apple/Sources/HimawariCore/Listening/Voiceprint.swift`。换模型后旧的数不能用，只能重录。
 4. 认错率（2026-12-29 实测，20 个人用手机录的公开普通话 [MAGICDATA](https://www.openslr.org/68/)，每人用 3 句录声纹，另取 15 句来考，混进风声和海浪声，声音比噪声大 10 分贝）：
 
@@ -91,14 +91,14 @@ verified_at: a230b32908095f580ff7041fcb1879ba66f87eb7
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `test/integration/speech-ear.test.ts`「只有零点三秒的短话也算人声」；`clients/apple/Tests/HimawariCoreTests/VoiceOwnerGateTests.swift`「steadyNoiseIsNotSomeoneSpeaking」 |  |
-| 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/VoiceOwnerGateTests.swift`「soundOfSomeoneElseBecomesSilenceOfTheSameLength」；`clients/apple/Tests/HimawariCoreTests/VoiceOwnerEarTests.swift`「wordsOfSomeoneElseAreNeverSentAndAreShownAsIgnored」 |  |
-| 3 | 已做 | `clients/apple/Tests/HimawariCoreTests/VoiceOwnerGateTests.swift`「fewWordsAreTheOwnersWithoutAsking」「doubtIsSettledForTheOwnerWithinTwoSeconds」；`clients/apple/Tests/HimawariCoreTests/VoiceOwnerEarTests.swift`「aShortStopIsSentOnceTheOwnerFallsQuiet」 |  |
-| 4 | 已做 | `clients/apple/Tests/HimawariCoreTests/VoiceCaptionsTests.swift`「someoneElsesWordsStandAsOneLineUntilTheOwnerSpeaksAgain」；`clients/apple/App/UITests/VoiceCallTests.swift`「testSomeoneElsesWordsAreOneSmallLineAndClaimingThemTakesItAway」 |  |
-| 5 | 已做 | `clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「speechStopsForAVoiceNotYetKnownAndGoesOnWhenItIsNotTheOwners」「speechGoesOnByItselfWhenTheServerDoesNotStopIt」 |  |
-| 6 | 已做 | `test/tooling/voiceprint-bundled-models.test.mjs`「[I-261129-030c] the voiceprint models ship inside the app with the pinned weights」；旧模型录的声纹不再用，设置里写“要重录” |  |
-| 7 | 已做 | 声纹和打分都在 `clients/apple/Sources/HimawariListenEngine/CamPlusSpeakerEmbedder.swift`；`clients/apple/Tests/HimawariCoreTests/VoiceOwnerEarTests.swift`「wordsOfSomeoneElseAreNeverSentAndAreShownAsIgnored」证明别人的话只传静音 |  |
-| 8 | 没做 | 先在 Mac 上用同一段代码量（`.github/workflows/voice-front-phone.yml` 选 owner），过线再出包；真 iPhone 上的结果和“是我说的”的次数上线后读回 | 2027-01-31 |
+| 1 | 没做 | Andy 2026-12-29 19:39 JST 同意，由语音线程编码 | 2027-01-31 |
+| 2 | 没做 | Andy 2026-12-29 19:39 JST 同意，由语音线程编码 | 2027-01-31 |
+| 3 | 没做 | Andy 2026-12-29 19:39 JST 同意，由语音线程编码 | 2027-01-31 |
+| 4 | 没做 | Andy 2026-12-29 19:39 JST 同意，由语音线程编码 | 2027-01-31 |
+| 5 | 没做 | Andy 2026-12-29 19:39 JST 同意，由语音线程编码 | 2027-01-31 |
+| 6 | 没做 | Andy 2026-12-29 19:39 JST 同意，由语音线程编码 | 2027-01-31 |
+| 7 | 没做 | Andy 2026-12-29 19:39 JST 同意，由语音线程编码 | 2027-01-31 |
+| 8 | 没做 | Andy 2026-12-29 19:39 JST 同意，由语音线程编码 | 2027-01-31 |
 
 <a id="consequences"></a>
 

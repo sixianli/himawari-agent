@@ -69,37 +69,6 @@ struct VoiceCutLine: View {
     }
 }
 
-struct VoiceIgnoredLine: View {
-    let words: String
-    let claim: () -> Void
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: DesignTokens.Chat.listGap) { content }
-            VStack(spacing: 0) { content }
-        }
-        .hmType(DesignTokens.TypeScale.caption)
-        .padding(.horizontal, DesignTokens.Chat.callCutEdge)
-        .frame(maxWidth: .infinity)
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        Text(L.text("voice.ignored"))
-            .foregroundStyle(Color.hmMuted)
-            .accessibilityIdentifier("voice.ignored")
-        Button(action: claim) {
-            Text(L.text("voice.ignored.mine"))
-                .underline()
-                .foregroundStyle(Color.hmText)
-                .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
-                .contentShape(Rectangle())
-        }
-        .accessibilityHint(words)
-        .accessibilityIdentifier("voice.ignored.mine")
-    }
-}
-
 struct VoiceCaptionBubble: View {
     let call: VoiceConversation
     let spot: VoiceCaptions.Spot
@@ -109,9 +78,7 @@ struct VoiceCaptionBubble: View {
     var body: some View {
         let text = call.caption(spot.id)
         VStack(alignment: .leading, spacing: DesignTokens.Chat.listGap) {
-            if spot.role == .system {
-                VoiceIgnoredLine(words: text) { call.claimIgnored() }
-            } else if spot.role == .owner {
+            if spot.role == .owner {
                 OwnerBubble(text: text, maxWidth: ownerWidth)
             } else {
                 HerBubble(text: text, maxWidth: herWidth)

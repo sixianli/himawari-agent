@@ -3,12 +3,6 @@ on:
   pull_request:
     types: [labeled]
   workflow_dispatch:
-    inputs:
-      what:
-        description: 听写，或者声纹认人
-        type: choice
-        options: [words, owner]
-        default: words
 permissions:
   contents: read
   actions: read
@@ -24,7 +18,7 @@ env:
 jobs:
   phone:
     name: voice-front/phone
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.what != 'owner') || github.event.label.name == 'voice-front-phone' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'voice-front-phone' }}
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -64,34 +58,3 @@ jobs:
           path: ${{ runner.temp }}/phone.json
           if-no-files-found: error
           retention-days: 30
-  owner:
-    name: voice-front/owner
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.what == 'owner' }}
-    runs-on: macos-26
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: 取公开的普通话录音和风声、海浪声（没有用户数据）
-        run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 --speed-limit 102400 --speed-time 60 https://www.openslr.org/resources/68/dev_set.tar.gz -o speakers.tar.gz &
-          speakers=$!
-          mkdir noise
-          curl -fsSL --retry 3 https://raw.githubusercontent.com/karolpiczak/ESC-50/master/meta/esc50.csv -o esc50.csv
-          for sound in wind sea_waves; do
-            awk -F, -v sound="$sound" '$4 == sound { print $1 }' esc50.csv | head -16 | while read -r file; do
-              curl -fsSL --retry 3 "https://raw.githubusercontent.com/karolpiczak/ESC-50/master/audio/$file" -o "noise/$file"
-            done
-          done
-          wait "$speakers"
-          tar xzf speakers.tar.gz
-          test "$(find dev -name '*.wav' | wc -l)" -gt 11000
-          test "$(find noise -name '*.wav' | wc -l)" -eq 32
-      - name: 用 App 里同一段认人代码过一遍
-        run: |
-          swift build --package-path clients/apple -c release --product himawari-listen-eval 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
-          tool="$(swift build --package-path clients/apple -c release --show-bin-path)/himawari-listen-eval"
-          "$tool" owner-gate --speakers "$RUNNER_TEMP/dev" --noise "$RUNNER_TEMP/noise" | tee -a "$GITHUB_STEP_SUMMARY"

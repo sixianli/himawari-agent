@@ -291,7 +291,6 @@ enum DemoScene: String, CaseIterable {
     case voiceEntry = "voice-1-entry"
     case voiceConnecting = "voice-2-connecting"
     case voiceCut = "voice-3-cut"
-    case voiceSomeoneElse = "voice-10-someone-else"
     case voiceWorking = "voice-4-working"
     case voiceAsking = "voice-5-asking"
     case voiceReconnecting = "voice-6-reconnecting"
@@ -732,8 +731,6 @@ struct DemoSceneView: View {
             DemoVoiceChat(moment: .connecting)
         case .voiceCut:
             DemoVoiceChat(moment: .cut)
-        case .voiceSomeoneElse:
-            DemoVoiceChat(moment: .someoneElse)
         case .voiceWorking:
             DemoVoiceChat(moment: .working)
         case .voiceAsking:

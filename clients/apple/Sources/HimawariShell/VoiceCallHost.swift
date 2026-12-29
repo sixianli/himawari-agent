@@ -27,13 +27,11 @@ final class VoiceCallHost {
             usage: { try await api.voiceUsage() },
             gear: {
                 VoiceCallAudio(
-                    likeness: room.listening?.ownerLikeness(),
                     makeRoom: { [weak room] in room?.listening?.stepAsideForCall() },
                     giveRoomBack: { [weak room] in await room?.listening?.comeBackAfterCall() }
                 )
             }
         )
-        conversation.say = { [weak chat] words, threadId in await chat?.send(words, in: threadId, spoken: true) }
         self.conversation = conversation
         card = VoiceCallLiveCard(
             call: conversation,

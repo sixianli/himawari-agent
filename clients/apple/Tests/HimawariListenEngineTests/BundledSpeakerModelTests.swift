@@ -5,34 +5,34 @@ import Testing
 
 @Suite struct BundledSpeakerModelTests {
     private func voice(seconds: Double) -> [Float] {
-        let count = Int(seconds * CamPlusSpeakerEmbedder.sampleRate)
+        let count = Int(seconds * FluidSpeakerEmbedder.sampleRate)
         return (0..<count).map { index in
-            let time = Double(index) / CamPlusSpeakerEmbedder.sampleRate
+            let time = Double(index) / FluidSpeakerEmbedder.sampleRate
             return Float(0.3 * sin(2 * .pi * 180 * time) + 0.1 * sin(2 * .pi * 540 * time))
         }
     }
 
     @Test func bothSpeakerModelsShipInsideTheApp() throws {
-        for name in CamPlusSpeakerEmbedder.bundledModelNames {
-            let url = try CamPlusSpeakerEmbedder.bundledModelURL(name)
+        for name in FluidSpeakerEmbedder.bundledModelNames {
+            let url = try FluidSpeakerEmbedder.bundledModelURL(name)
             #expect(FileManager.default.fileExists(atPath: url.appendingPathComponent("weights/weight.bin").path))
         }
     }
 
     @Test(.timeLimit(.minutes(5))) func theBundledModelsLoadAndTurnTwoSecondsOfVoiceIntoAVoiceprint() async throws {
-        let embedder = CamPlusSpeakerEmbedder()
+        let embedder = FluidSpeakerEmbedder()
         try await embedder.prepare()
         let started = Date()
-        let vector = try await embedder.embedding(samples: voice(seconds: 2), sampleRate: CamPlusSpeakerEmbedder.sampleRate)
-        #expect(vector.count == 192)
+        let vector = try await embedder.embedding(samples: voice(seconds: 2), sampleRate: FluidSpeakerEmbedder.sampleRate)
+        #expect(!vector.isEmpty)
         #expect(vector.contains { $0 != 0 && $0.isFinite })
         #expect(Date().timeIntervalSince(started) < 20)
     }
 
     @Test func audioShorterThanASecondIsRefusedInsteadOfWaiting() async {
-        let embedder = CamPlusSpeakerEmbedder()
-        await #expect(throws: CamPlusSpeakerEmbedder.Failure.self) {
-            try await embedder.embedding(samples: voice(seconds: 0.5), sampleRate: CamPlusSpeakerEmbedder.sampleRate)
+        let embedder = FluidSpeakerEmbedder()
+        await #expect(throws: FluidSpeakerEmbedder.Failure.self) {
+            try await embedder.embedding(samples: voice(seconds: 0.5), sampleRate: FluidSpeakerEmbedder.sampleRate)
         }
     }
 }

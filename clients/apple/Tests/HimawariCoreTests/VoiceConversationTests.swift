@@ -6,8 +6,6 @@ private final class StagedSound: VoiceCallSpeaker, @unchecked Sendable {
     let tail = AsyncStream<Int>.makeStream()
     func begin(reply: Int) {}
     func play(_ sound: Data) {}
-    func pause() {}
-    func resume() {}
     func stop() -> Int { 0 }
     func finishPlaying(reply: Int) async {
         for await finished in tail.stream where finished == reply { return }
