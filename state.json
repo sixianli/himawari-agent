@@ -407,6 +407,20 @@
         "units": [
           "scroll"
         ],
+        "state": "done",
+        "run": "52539888038",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "scroll",
+            "state": "passed"
+          }
+        ]
+      },
+      {
+        "id": "conclude",
+        "kind": "conclude",
+        "units": [],
         "state": "running",
         "run": "52539888038",
         "failures": 0,
@@ -2366,7 +2380,8 @@
     "52532504120",
     "52534535828",
     "52535661035",
-    "52537580431"
+    "52537580431",
+    "52539888038"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
