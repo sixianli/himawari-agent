@@ -2137,7 +2137,8 @@
     "52458187734",
     "52458428355",
     "52462894007",
-    "52466811269"
+    "52466811269",
+    "52462896367"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -4669,6 +4670,109 @@
         "units": [
           "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree"
         ],
+        "state": "done",
+        "run": "52462896367",
+        "failures": 0,
+        "results": {
+          "answers": {
+            "48dfcea19c332300c369553bbbebf40af5fa718a": {
+              "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree": "fine"
+            },
+            "e49d9707a3e80b27901390e2b2399757f3fee7df": {
+              "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree": "fine"
+            },
+            "77cfb1f588df3baf59a95a54ff3e3ed3f549a0a0": {
+              "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree": "fine"
+            },
+            "81c074a53776a8c26888825621f9ea5a40794ecc": {
+              "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree": "fine"
+            },
+            "7fb148a959238813cf0a5a83e344b0e6027d6df9": {
+              "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree": "fine"
+            },
+            "60875e8a0ce56a955aaaf9bbd84e1d1c77be8a09": {
+              "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree": "red"
+            },
+            "5409bf0cbab3ef8e4bfd4a81bf65816231647be4": {
+              "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree": "fine"
+            },
+            "32fef6001c2b0afac5a0146bd9d27931627a92f7": {
+              "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree": "fine"
+            },
+            "60875e8a0ce56a955aaaf9bbd84e1d1c77be8a09~1": {
+              "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree": "fine"
+            }
+          },
+          "found": [
+            {
+              "unit": "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree",
+              "culprit": {
+                "sha": "60875e8a0ce56a955aaaf9bbd84e1d1c77be8a09",
+                "pull": 1934,
+                "files": [
+                  "clients/apple/App/SafariExtension/Resources/tokens.css",
+                  "clients/apple/App/UITests/ChatComposerTests.swift",
+                  "clients/apple/App/UITests/ChatRowHeightTests.swift",
+                  "clients/apple/Sources/HimawariChat/AnswerCode.swift",
+                  "clients/apple/Sources/HimawariChat/AnswerFlow.swift",
+                  "clients/apple/Sources/HimawariChat/AnswerLayout.swift",
+                  "clients/apple/Sources/HimawariChat/AnswerSelection.swift",
+                  "clients/apple/Sources/HimawariChat/AnswerText.swift",
+                  "clients/apple/Sources/HimawariChat/AnswerView.swift",
+                  "clients/apple/Sources/HimawariChat/ChatPuck.swift",
+                  "clients/apple/Sources/HimawariChat/ChatTranscript.swift",
+                  "clients/apple/Sources/HimawariChat/ChatView.swift",
+                  "clients/apple/Sources/HimawariChat/DemoChat.swift",
+                  "clients/apple/Sources/HimawariChat/MessageActions.swift",
+                  "clients/apple/Sources/HimawariChat/RecalledConversationsCard.swift",
+                  "clients/apple/Sources/HimawariChat/TranscriptCollection.swift",
+                  "clients/apple/Sources/HimawariChat/TranscriptStack.swift",
+                  "clients/apple/Sources/HimawariChat/TranscriptState.swift",
+                  "clients/apple/Sources/HimawariChat/VoiceCallBar.swift",
+                  "clients/apple/Sources/HimawariChat/WhySheet.swift",
+                  "clients/apple/Sources/HimawariCore/AnswerMarkdown.swift",
+                  "clients/apple/Sources/HimawariCore/TextSpacing.swift",
+                  "clients/apple/Sources/HimawariDesign/ChatFont.swift",
+                  "clients/apple/Sources/HimawariDesign/ChatWords.swift",
+                  "clients/apple/Sources/HimawariDesign/ContentSections.swift",
+                  "clients/apple/Sources/HimawariDesign/DocumentPDF.swift",
+                  "clients/apple/Sources/HimawariDesign/FoldedText.swift",
+                  "clients/apple/Sources/HimawariDesign/Generated/DesignTokens.swift",
+                  "clients/apple/Sources/HimawariDesign/Palette.swift",
+                  "clients/apple/Sources/HimawariDesign/PuckSide.swift",
+                  "clients/apple/Sources/HimawariManage/Changes/2026-12-28-chat-typography.txt",
+                  "clients/apple/Sources/HimawariManage/HerWork/SpokenExplanationCard.swift",
+                  "clients/apple/Sources/HimawariManage/Settings/AppearancePages.swift",
+                  "clients/apple/Sources/HimawariShell/DemoScenes.swift",
+                  "clients/apple/Sources/HimawariShell/LaunchCover.swift",
+                  "clients/apple/Sources/HimawariShell/RootView.swift",
+                  "clients/apple/Tests/HimawariChatTests/AnswerLayoutTests.swift",
+                  "clients/apple/Tests/HimawariChatTests/AvatarTests.swift",
+                  "clients/apple/Tests/HimawariChatTests/ChatFontTests.swift",
+                  "clients/apple/Tests/HimawariChatTests/TranscriptStackTests.swift",
+                  "clients/apple/Tests/HimawariCoreTests/AnswerMarkdownTests.swift",
+                  "clients/apple/Tests/HimawariCoreTests/TextSpacingTests.swift",
+                  "clients/apple/Tests/HimawariDesignTests/DocumentPDFTests.swift",
+                  "clients/apple/ui-test-map.json",
+                  "docs/adr/0347-the-chat-top-himawari-becomes-a-truer-sunflower-that-shows-its-state-with-light.md",
+                  "docs/adr/0420-chat-text-has-one-scale-and-nothing-floats-over-readable-words.md",
+                  "docs/assets/apple-clients/2026-11-25-v4/tokens.json",
+                  "docs/incidents-and-gates.md",
+                  "docs/ui-ux-design-guide.md"
+                ]
+              },
+              "why": "located",
+              "between": []
+            }
+          ],
+          "finished": true,
+          "spentMinutes": 65
+        }
+      },
+      {
+        "id": "conclude",
+        "kind": "conclude",
+        "units": [],
         "state": "running",
         "run": "52462896367",
         "failures": 0,
