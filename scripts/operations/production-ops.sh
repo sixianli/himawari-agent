@@ -3817,6 +3817,11 @@ for (const rows of grouped(reports.filter(({ kind }) => kind === "crash"), (row)
   console.log(`OPS_APP_CRASHES ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, n: rows.length, frames: crashFrames(rows[0]).slice(0, 12), at: rows.map((row) => row.occurred_at) })}`);
 for (const row of reports.filter((report) => report.call_stack !== null).slice(-20))
   console.log(`OPS_APP_STUCK ${JSON.stringify({ at: row.occurred_at, kind: row.kind, build: row.app_build, ms: row.duration_ms, frames: mainThread(row.call_stack).slice(0, 24) })}`);
+const newPhotos = all("SELECT type, occurred_at_ms, received_at_ms FROM perception_records WHERE type IN ('photo.asset', 'photo.screenshot') AND received_at_ms >= unixepoch(?) * 1000 ORDER BY occurred_at_ms");
+for (const rows of grouped(newPhotos, ({ type }) => type).values())
+  console.log(`OPS_APP_NEW_PHOTOS ${JSON.stringify({ type: rows[0].type, n: rows.length, recent: rows.slice(-30).map((row) => ({ at: new Date(row.occurred_at_ms).toISOString(), after_s: Math.round((row.received_at_ms - row.occurred_at_ms) / 1000) })) })}`);
+for (const row of all("SELECT disabled_senses, updated_at FROM perception_settings WHERE ? IS NOT NULL"))
+  console.log(`OPS_APP_SENSES_OFF ${JSON.stringify(row)}`);
 console.log(`OPS_APP_HEALTH reports=${reports.length} scrolls=${scrolls.length} symbol_tables=${[...tables.values()].filter(Boolean).length}/${tables.size}`);
 JS
   ) 2>&1 | cut -c1-4000
