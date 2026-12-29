@@ -175,5 +175,40 @@ class Finger {
   }
 }
 
+const EDGE = 16;
+const SURE_AFTER = 10;
+const BACK_AFTER = 80;
+
+export class EdgeSwipe {
+  #from = null;
+  #back = false;
+
+  take(message, { width, height }) {
+    const { phase, x, y } = message;
+    if (phase === "down") {
+      this.#back = false;
+      this.#from = x * width <= EDGE ? message : null;
+      return this.#from ? { holds: true } : {};
+    }
+    const from = this.#from;
+    if (!from) return {};
+    const right = (x - from.x) * width;
+    const down = Math.abs(y - from.y) * height;
+    if (!this.#back && Math.hypot(right, down) >= SURE_AFTER) {
+      if (right <= down) return this.#leaveToThePage(from);
+      this.#back = true;
+    }
+    if (phase !== "up") return { holds: true };
+    if (!this.#back) return this.#leaveToThePage(from);
+    this.#from = null;
+    return { holds: true, goesBack: right >= BACK_AFTER };
+  }
+
+  #leaveToThePage(from) {
+    this.#from = null;
+    return { first: from };
+  }
+}
+
 export const mouseOn = (cdp) => new Mouse(cdp);
 export const fingerOn = (open) => new Finger(open);

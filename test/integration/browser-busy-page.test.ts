@@ -97,8 +97,6 @@ const pageOf: Record<string, string> = {
   menus: mouseOnly,
   late: lateKnob,
   slow: slowKnob,
-  before: plain,
-  after: plain,
 };
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -309,14 +307,39 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
   );
 
   it.each([
-    { way: "right", from: 0.2, to: 0.8 },
-    { way: "left", from: 0.8, to: 0.2 },
+    { swipe: "right across the middle", from: 0.2, to: 0.8, first: "before", ends: "after" },
+    { swipe: "left across the middle", from: 0.8, to: 0.2, first: "before", ends: "after" },
+    { swipe: "in from the left edge", from: 0.01, to: 0.6, first: "before", ends: "before" },
+    {
+      swipe: "only a little in from the edge",
+      from: 0.01,
+      to: 0.1,
+      first: "before",
+      ends: "after",
+    },
+    {
+      swipe: "in from the edge of the first page",
+      from: 0.01,
+      to: 0.6,
+      first: null,
+      ends: "after",
+    },
   ])(
-    "[I-261229-6y3p] stays on the page when the finger swipes $way across it",
-    async ({ from, to }) => {
+    "[I-261229-6y3p] is on the $ends page after the finger swipes $swipe",
+    async ({ from, to, first, ends }) => {
+      const own = new LiveBrowser();
+      await own.start((_, response) => {
+        response.writeHead(200, { "content-type": "text/html" });
+        response.end(plain);
+      });
+      onTestFinished(() => own.stop());
       const place = { locale: "zh-CN", timeZone: "Asia/Tokyo", screen: PHONE };
-      await browser.act({ action: "open", url: "http://before.invalid/", place });
-      const live = await takeOverBusyPage("after", false);
+      if (first) await own.act({ action: "open", url: `http://${first}.invalid/`, place });
+      await own.act({ action: "open", url: "http://after.invalid/", place });
+      const live = own.watch(SIZE);
+      live.send({ type: "control", mode: "takeover", asks: true });
+      await live.next(({ type }) => type === "control");
+      await live.picturesUntilStill(600);
       live.send({ type: "press", phase: "down", x: from, y: 0.4 });
       for (let step = 1; step <= 10; step += 1) {
         await pause(16);
@@ -326,7 +349,8 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
       await pause(1_000);
       live.send({ type: "control", mode: "view" });
       await live.next(({ type, mode }) => type === "control" && mode === "view");
-      expect(await readPage()).toContain("http://after.invalid/");
+      const { page: now } = await own.act({ action: "read" });
+      expect(now).toMatchObject({ url: `http://${ends}.invalid/` });
       await live.close();
     },
     CALL_MS,
