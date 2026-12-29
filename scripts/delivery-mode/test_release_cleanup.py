@@ -127,6 +127,24 @@ class CleanupCase(unittest.TestCase):
     def run_cleanup(self, apply=True, references=(), current=None, **changes):
         return remote.cleanup({**self.tree.plan(current or self.failed), **changes}, apply, list(references), '20261030T010000Z')
 
+    def test_the_worker_token_goes_once_no_release_that_can_serve_ships_the_worker(self):
+        token = self.tree.file(self.tree.lib / 'state/secrets/worker-token.json')
+        other = self.tree.file(self.tree.lib / 'state/secrets/payload.v1')
+        worker = self.tree.file(self.previous['prefix'] / 'bin/himawari-execution-worker')
+        self.run_cleanup()
+        self.assertTrue(token.exists())
+        worker.unlink()
+        unit = self.tree.unit.read_text()
+        self.tree.unit.write_text(unit.rstrip() + ' --worker-token-file ' + str(token) + ' \n')
+        self.run_cleanup()
+        self.assertTrue(token.exists())
+        self.tree.unit.write_text(unit)
+        result = self.run_cleanup()
+        self.assertFalse(token.exists())
+        self.assertTrue(other.exists())
+        self.assertIn('retired-state-file', [item['reason'] for item in result['deleted']])
+
+
 
 
 class ReleaseCleanupTest(CleanupCase):

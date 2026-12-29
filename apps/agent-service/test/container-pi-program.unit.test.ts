@@ -1,5 +1,6 @@
 import {
   PI_COMPUTER_WORKSPACE,
+  PI_CONTAINER_RUNNER_INPUT_VARIABLE,
   type PiContainerRunnerInput,
 } from "@himawari-agent/execution-contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -61,11 +62,11 @@ function input(tool: PiContainerRunnerInput["tool"] = "read"): PiContainerRunner
   };
 }
 async function run(...args: readonly unknown[]) {
-  boundary.process.argv = [
-    "node",
-    "container-pi-main",
-    ...args.map((value) => (typeof value === "string" ? value : JSON.stringify(value))),
-  ];
+  const [first, ...extra] = args.map((value) =>
+    typeof value === "string" ? value : JSON.stringify(value),
+  );
+  boundary.process.argv = ["node", "container-pi-main", ...extra];
+  if (first !== undefined) boundary.process.env[PI_CONTAINER_RUNNER_INPUT_VARIABLE] = first;
   await import("../src/capability-programs/container-pi-main.ts");
 }
 function failed() {

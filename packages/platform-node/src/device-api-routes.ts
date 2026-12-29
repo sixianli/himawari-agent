@@ -55,6 +55,7 @@ import {
   type ThreadGatewayEvent,
   type ThreadGatewaySubscription,
   threadGatewayMessageSchema,
+  type VoiceUsage,
 } from "@himawari-agent/gateway-contracts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { type DeviceActionHub, withDeviceActionSignals } from "./device-action-hub.js";
@@ -147,6 +148,9 @@ export const DEVICE_API_ROUTES = Object.freeze([
     signed: true,
   },
   { method: "GET", path: "threads/{threadId}/browser/live", signed: true },
+  { method: "GET", path: "threads/{threadId}/voice", signed: true },
+  { method: "GET", path: "voice/front", signed: false },
+  { method: "GET", path: "voice/usage", signed: true },
   { method: "GET", path: "threads/{threadId}/program", signed: true },
   { method: "POST", path: "threads/{threadId}/program/open", signed: true },
   { method: "GET", path: "threads/{threadId}/program/connection", signed: true },
@@ -180,8 +184,6 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "notifications/settled", signed: true },
   { method: "POST", path: "actions/supported", signed: true },
   { method: "POST", path: "actions/undo", signed: true },
-  { method: "GET", path: "actions/policy", signed: true },
-  { method: "POST", path: "actions/policy", signed: true },
   { method: "GET", path: "vault", signed: true },
   { method: "GET", path: "vault/usage", signed: true },
   { method: "POST", path: "vault/change", signed: true },
@@ -558,6 +560,7 @@ export interface DeviceApiRouteOptions {
   readonly voiceGates?: () => VoiceGates;
   readonly prefetch?: UtterancePrefetchPort;
   readonly speech?: SpeechSynthesisPort;
+  readonly voiceUsage?: (authentication: GatewayAuthenticationContext) => Promise<VoiceUsage>;
   readonly threadGateway: AgentThreadGatewayPort;
   readonly gateways: DeviceGateways;
   readonly audit: AuditLedgerPort;
@@ -1323,6 +1326,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
               }
             : {}),
           ...(options.chatModels ? { chatModels: await options.chatModels.current() } : {}),
+          ...(options.voiceUsage ? { voiceCalls: true } : {}),
           ...(options.perception
             ? {
                 perception: await presentDevicePerception(
@@ -1602,6 +1606,12 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           reply,
           await readSentFile({ authentication: authenticated.authentication, ref }),
         );
+      });
+
+      device.get("/voice/usage", async (request, reply) => {
+        const { authentication } = await authenticate(request);
+        if (!options.voiceUsage) return options.sendJson(reply, 503, { code: "VOICE_UNAVAILABLE" });
+        return options.sendJson(reply, 200, await options.voiceUsage(authentication));
       });
 
       device.post("/speech", async (request, reply) => {
@@ -2177,37 +2187,6 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         return options.sendJson(reply, 200, { disconnected });
       });
 
-      device.get("/actions/policy", async (request, reply) => {
-        const authenticated = await authenticate(request);
-        return options.sendJson(
-          reply,
-          200,
-          await actions(authenticated).policy(authenticated.device),
-        );
-      });
-
-      device.post("/actions/policy", async (request, reply) => {
-        const authenticated = await authenticate(request);
-        const body = json(request);
-        only(body, ["expectedRevision", "blockedActions"]);
-        const service = actions(authenticated);
-        const outcome = await service.changePolicy({
-          device: authenticated.device,
-          ownerPresent: authenticated.confirmed,
-          expectedRevision: body["expectedRevision"],
-          blockedActions: body["blockedActions"],
-        });
-        if (outcome === "invalid") options.rejectBody(400);
-        if (outcome === "owner_presence_required")
-          return options.sendJson(reply, 403, { code: "DEVICE_OWNER_PRESENCE_REQUIRED" });
-        if (outcome === "revision_conflict")
-          return options.sendJson(reply, 409, {
-            code: "DEVICE_POLICY_REVISION_CONFLICT",
-            ...(await service.policy(authenticated.device)),
-          });
-        return options.sendJson(reply, 200, await service.policy(authenticated.device));
-      });
-
       const envelope = (
         authenticated: {
           readonly authentication: GatewayAuthenticationContext;
@@ -2323,6 +2302,10 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         if (segments.length === 3 && segments[1] === "browser" && segments[2] === "live")
           return options.sendJson(reply.header("upgrade", "websocket"), 426, {
             error: "DEVICE_BROWSER_LIVE_NEEDS_WEBSOCKET",
+          });
+        if (segments.length === 2 && segments[1] === "voice")
+          return options.sendJson(reply.header("upgrade", "websocket"), 426, {
+            error: "DEVICE_VOICE_CALL_NEEDS_WEBSOCKET",
           });
         if (segments.length === 3 && segments[1] === "program")
           return options.sendJson(reply.header("upgrade", "websocket"), 426, {

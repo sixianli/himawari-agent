@@ -26,7 +26,6 @@ import {
   type SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { expect, it, vi } from "vitest";
-import { BuiltInActionRuleSwitches } from "../../apps/agent-service/src/action-rule-switches.js";
 import {
   actionUndoHandlers,
   ONE_TAP_UNDO_CAPABILITY_REFS,
@@ -181,7 +180,6 @@ async function setup(
       state: options.ownerScopeState ? options.ownerScopeState(repository) : repository,
       authority: () => SERVICE_AUTHORITY.lease,
       source,
-      installedCapabilities: { inspect: async () => undefined },
       registry,
       ledger: repository.actionLedger(),
       clock,
@@ -230,7 +228,6 @@ async function setup(
       clock,
       coding: {
         hostId: "host:workspace",
-        workerInstanceId: "worker:workspace",
         grantId: WORKSPACE_GRANT,
         capabilityRef: "project.coding",
         capabilityVersion: "1",
@@ -256,7 +253,6 @@ async function setup(
         runId: RUN_ID,
         toolCallId: BACKGROUND_TOOL_CALL,
         capabilityRef: "project.coding.bash",
-        capabilityHandleRef: null,
         arguments: { command: "read-mail" },
         dataClassification: "private",
       },
@@ -288,7 +284,6 @@ async function setup(
     runId: RUN_ID,
     toolCallId,
     capabilityRef,
-    capabilityHandleRef: null,
     arguments: args,
     dataClassification: "private",
     executionDeadlineAt: DEADLINE,
@@ -468,8 +463,8 @@ it("[ADR-0257] two identical calls at the same moment share one approval and run
   }
 });
 
-it("[ADR-0257] a new revision of the built-in rule keeps the owner's switch: still on stays on, switched off stays off", async () => {
-  const revised = { ...(BUILT_IN_ACTION_RULES[0] as RuleRecord), revision: 2 };
+it("[ADR-0370] a new revision of a built-in rule renews its standing authorization, and an off switch left by the deleted per-rule switches no longer asks", async () => {
+  const revised = { ...(BUILT_IN_ACTION_RULES[0] as RuleRecord), revision: 3 };
   const s = await setup({ rules: [revised] });
   try {
     const key = `action-rule:${ACTION_RULE_IDS.preauthorizeOwnerData}`;
@@ -488,59 +483,24 @@ it("[ADR-0257] a new revision of the built-in rule keeps the owner's switch: sti
         resultRef: key,
         committedAt: T1,
       });
-    await write({ enabled: true, ruleRevision: 1 }, null);
+    await write({ enabled: true, ruleRevision: 2 }, null);
     const first = s.call("reminder.set", "call:r2", { text: "交周报", due: "2026-11-13T15:00" });
     expect(await s.tools.execute(first)).toMatchObject({ outcome: "succeeded" });
     const renewed = await s.repository.readScopedState(OWNER_ID, AGENT_ID, key);
-    expect(renewed?.value).toMatchObject({ enabled: true, ruleRevision: 2 });
+    expect(renewed?.value).toMatchObject({ enabled: true, ruleRevision: 3 });
     const [approval] = await s.approvals();
     expect(approval?.policyAuthorization).toEqual({ key, revision: renewed?.revision });
-    await write({ enabled: false, ruleRevision: 1 }, renewed?.revision ?? null);
+    await write({ enabled: false, ruleRevision: 3 }, renewed?.revision ?? null);
     const second = s.call("reminder.set", "call:r2-off", {
       text: "交月报",
       due: "2026-11-14T15:00",
     });
-    expect(await s.tools.execute(second)).toMatchObject({ outcome: "awaiting_approval" });
-    expect(s.reminders).toHaveBeenCalledTimes(1);
-    const off = await s.repository.readScopedState(OWNER_ID, AGENT_ID, key);
-    expect(off?.value).toMatchObject({ enabled: false, ruleRevision: 1 });
-  } finally {
-    await s.close();
-  }
-});
-
-it("[ADR-0257] asks the owner again once the standing authorization behind the rule is switched off", async () => {
-  const s = await setup();
-  try {
-    const key = `action-rule:${ACTION_RULE_IDS.preauthorizeOwnerData}`;
-    const first = s.call("reminder.set", "call:on", { text: "交周报", due: "2026-11-13T15:00" });
-    expect(await s.tools.execute(first)).toMatchObject({ outcome: "succeeded" });
-    const recorded = await s.repository.readScopedState(OWNER_ID, AGENT_ID, key);
-    expect(recorded?.value).toMatchObject({ enabled: true, ruleRevision: 3 });
-    await s.repository.commitStateAndEvents({
-      command: {
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        commandType: "authorization.action_rule.set",
-        idempotencyKey: "switch-off" as never,
-        commandFingerprint: "switch-off",
-        authority: SERVICE_AUTHORITY.lease,
-      },
-      state: {
-        key,
-        expectedRevision: recorded?.revision ?? null,
-        value: { enabled: false, ruleRevision: 1, actorId: OWNER_ID },
-      },
-      events: [],
-      resultRef: key,
-      committedAt: T1,
+    expect(await s.tools.execute(second)).toMatchObject({ outcome: "succeeded" });
+    expect(s.reminders).toHaveBeenCalledTimes(2);
+    expect((await s.repository.readScopedState(OWNER_ID, AGENT_ID, key))?.value).toMatchObject({
+      enabled: true,
+      ruleRevision: 3,
     });
-    const second = s.call("reminder.set", "call:off", { text: "交月报", due: "2026-11-14T15:00" });
-    expect(await s.tools.execute(second)).toMatchObject({ outcome: "awaiting_approval" });
-    expect(s.reminders).toHaveBeenCalledTimes(1);
-    const pending = (await s.approvals()).filter(({ status }) => status === "pending");
-    expect(pending).toHaveLength(1);
-    expect(pending[0]?.policyAuthorization).toBeUndefined();
   } finally {
     await s.close();
   }
@@ -587,7 +547,6 @@ it("[ADR-0257] refuses a built-in tool whose capability is missing from the buil
       state: resource.repository,
       authority: () => SERVICE_AUTHORITY.lease,
       source: resource.repository.runExecutionSource(OWNER_ID, AGENT_ID),
-      installedCapabilities: { inspect: async () => undefined },
       registry: new ToolActionRegistry(
         PRODUCTION_TOOL_ACTION_ROWS.filter(({ tool }) => tool !== "reminder_create"),
       ),
@@ -600,7 +559,6 @@ it("[ADR-0257] refuses a built-in tool whose capability is missing from the buil
         runId: RUN_ID,
         toolCallId: "call:missing",
         capabilityRef: "reminder.set",
-        capabilityHandleRef: null,
         arguments: { text: "x", due: "2026-11-13T15:00" },
         dataClassification: "private",
         executionDeadlineAt: DEADLINE,
@@ -1118,84 +1076,6 @@ it("[ADR-0257] leaves the conversation unmarked when recalled memories carry no 
   }
 });
 
-it("[ADR-0257] lets the owner switch a just-do-it built-in rule to ask every time and back, never loosening the others", async () => {
-  const s = await setup();
-  try {
-    const switches = new BuiltInActionRuleSwitches({
-      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      state: s.repository,
-      authority: () => SERVICE_AUTHORITY.lease,
-      clock: s.clock,
-    });
-    expect(
-      (await switches.list()).map(({ ruleId, outcome, askFirst }) => ({
-        ruleId,
-        outcome,
-        askFirst,
-      })),
-    ).toEqual([
-      {
-        ruleId: ACTION_RULE_IDS.preauthorizeOwnerData,
-        outcome: "allow_preauthorized",
-        askFirst: false,
-      },
-      { ruleId: ACTION_RULE_IDS.askAfterExternalContent, outcome: "ask_owner", askFirst: null },
-      {
-        ruleId: ACTION_RULE_IDS.preauthorizeOwnerIntentConfirmed,
-        outcome: "allow_preauthorized",
-        askFirst: false,
-      },
-      {
-        ruleId: ACTION_RULE_IDS.preauthorizeHimawariSideAfterExternalContent,
-        outcome: "allow_preauthorized",
-        askFirst: false,
-      },
-      {
-        ruleId: ACTION_RULE_IDS.preauthorizeMailToOwner,
-        outcome: "allow_preauthorized",
-        askFirst: false,
-      },
-      {
-        ruleId: ACTION_RULE_IDS.preauthorizeNoOutsideEffect,
-        outcome: "allow_preauthorized",
-        askFirst: false,
-      },
-      {
-        ruleId: ACTION_RULE_IDS.preauthorizeOwnTaskCancel,
-        outcome: "allow_preauthorized",
-        askFirst: false,
-      },
-    ]);
-    await expect(
-      switches.setAskFirst(ACTION_RULE_IDS.askAfterExternalContent, false),
-    ).rejects.toThrow("ACTION_RULE_HAS_NO_SWITCH");
-    await expect(switches.setAskFirst("action_made_up", true)).rejects.toThrow(
-      "ACTION_RULE_NOT_FOUND",
-    );
-
-    await switches.setAskFirst(ACTION_RULE_IDS.preauthorizeOwnerData, true);
-    await switches.setAskFirst(ACTION_RULE_IDS.preauthorizeOwnerData, true);
-    expect((await switches.list())[0]?.askFirst).toBe(true);
-    const asked = s.call("reminder.set", "call:switched-off", {
-      text: "交周报",
-      due: "2026-11-13T15:00",
-    });
-    expect(await s.tools.execute(asked)).toMatchObject({ outcome: "awaiting_approval" });
-    expect(s.reminders).not.toHaveBeenCalled();
-
-    await switches.setAskFirst(ACTION_RULE_IDS.preauthorizeOwnerData, false);
-    expect((await switches.list())[0]?.askFirst).toBe(false);
-    const direct = s.call("reminder.set", "call:switched-on", {
-      text: "交周报",
-      due: "2026-11-13T16:00",
-    });
-    expect(await s.tools.execute(direct)).toMatchObject({ outcome: "succeeded" });
-    expect(s.reminders).toHaveBeenCalledTimes(1);
-  } finally {
-    await s.close();
-  }
-});
-
 it("[ADR-0257] runs an approved call on the facts frozen when it asked, even if the conversation's marks change before the owner answers", async () => {
   const s = await setup({ registry: notHimawariSideRegistry() });
   try {
@@ -1453,56 +1333,6 @@ it("[ADR-0257] keeps a background refusal when another writer recorded it first,
   }
 });
 
-it("[ADR-0257] retries the owner's rule switch after a concurrent change and gives up on any other failure", async () => {
-  const s = await setup();
-  try {
-    let conflicts = 1;
-    let calls = 0;
-    const flaky = (failure: () => Error) =>
-      new BuiltInActionRuleSwitches({
-        configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
-        state: {
-          readScopedState: (...args) => s.repository.readScopedState(...args),
-          commitStateAndEvents: async (input) => {
-            calls += 1;
-            if (conflicts > 0) {
-              conflicts -= 1;
-              throw failure();
-            }
-            return s.repository.commitStateAndEvents(input);
-          },
-        },
-        authority: () => SERVICE_AUTHORITY.lease,
-        clock: s.clock,
-      });
-    await flaky(() => new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "raced")).setAskFirst(
-      ACTION_RULE_IDS.preauthorizeOwnerData,
-      true,
-    );
-    expect(calls).toBe(2);
-    const switches = flaky(() => new Error("DISK_DOWN"));
-    expect((await switches.list())[0]?.askFirst).toBe(true);
-    conflicts = 1;
-    calls = 0;
-    await expect(
-      switches.setAskFirst(ACTION_RULE_IDS.preauthorizeOwnerData, false),
-    ).rejects.toThrow("DISK_DOWN");
-    expect(calls).toBe(1);
-    conflicts = 3;
-    calls = 0;
-    await expect(
-      flaky(() => new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "raced")).setAskFirst(
-        ACTION_RULE_IDS.preauthorizeOwnerData,
-        false,
-      ),
-    ).rejects.toThrow("raced");
-    expect(calls).toBe(3);
-    expect((await switches.list())[0]?.askFirst).toBe(true);
-  } finally {
-    await s.close();
-  }
-});
-
 it("[ADR-0257] keeps the card's reason short when many outside sources were read", async () => {
   const s = await setup({ registry: notHimawariSideRegistry() });
   try {
@@ -1591,7 +1421,6 @@ it("[ADR-0330] asks the owner to take over the browser on a card every time, eve
       runId: RUN_ID,
       toolCallId,
       capabilityRef: row.capabilityRef as string,
-      capabilityHandleRef: null,
       arguments: { action: "hand_over", browser: "owner", reason: "要拖滑块" },
       dataClassification: "private",
       executionDeadlineAt: DEADLINE,
@@ -1662,7 +1491,6 @@ it("[ADR-0350] lets the browser type and press what the owner asked for after ou
       runId: RUN_ID,
       toolCallId,
       capabilityRef: row.capabilityRef as string,
-      capabilityHandleRef: null,
       arguments: { action: "click", ref: "e7" },
       dataClassification: "private",
       executionDeadlineAt: DEADLINE,
@@ -1709,7 +1537,6 @@ it("[ADR-0350][reverse] asks before the browser types something the owner's word
         runId: RUN_ID,
         toolCallId: "call:public-type-email",
         capabilityRef: row.capabilityRef as string,
-        capabilityHandleRef: null,
         arguments: { action: "type", ref: "e3", text: "owner@example.com" },
         dataClassification: "private",
         executionDeadlineAt: DEADLINE,
@@ -1766,7 +1593,6 @@ it("[ADR-0392] uses a site the owner is signed in to without asking when the own
             runId: RUN_ID,
             toolCallId: "call:open",
             capabilityRef: row.capabilityRef as string,
-            capabilityHandleRef: null,
             arguments: { action: "open", url: `https://${site}/` },
             dataClassification: "private",
             executionDeadlineAt: DEADLINE,
@@ -1823,7 +1649,6 @@ it("[ADR-0392] after outside pages, a yes from now on still covers the site it w
               runId: RUN_ID,
               toolCallId,
               capabilityRef: row.capabilityRef as string,
-              capabilityHandleRef: null,
               arguments: { action: "open", url: `https://${site}/` },
               dataClassification: "private",
               executionDeadlineAt: DEADLINE,
@@ -1885,7 +1710,6 @@ async function browserSteps(
     runId: RUN_ID,
     toolCallId,
     capabilityRef: row.capabilityRef as string,
-    capabilityHandleRef: null,
     arguments: args,
     dataClassification: "private" as const,
     executionDeadlineAt: DEADLINE,
@@ -2057,7 +1881,6 @@ it("[ADR-0285] no registered tool that spends, sends, deletes or cannot be undon
           runId: RUN_ID,
           toolCallId: `call:row-${index}`,
           capabilityRef: row.capabilityRef as string,
-          capabilityHandleRef: null,
           arguments: {},
           dataClassification: "private",
           executionDeadlineAt: DEADLINE,
@@ -2215,26 +2038,6 @@ it("[ADR-0257] does not ask the check at all without outside content, for a stan
     expect(check).not.toHaveBeenCalled();
   } finally {
     await silent.close();
-  }
-});
-
-it("[ADR-0257] keeps asking when the owner switched the confirmed-intent rule to ask first", async () => {
-  const check = vi.fn(async (_request: OwnerIntentCheckRequest) => EXPLICIT);
-  const s = await setup({ registry: notHimawariSideRegistry(), ownerIntent: { check } });
-  try {
-    const switches = new BuiltInActionRuleSwitches({
-      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      state: s.repository,
-      authority: () => SERVICE_AUTHORITY.lease,
-      clock: s.clock,
-    });
-    await switches.setAskFirst(ACTION_RULE_IDS.preauthorizeOwnerIntentConfirmed, true);
-    expect(await readOutputThenSetReminder(s, "off")).toMatchObject({
-      outcome: "awaiting_approval",
-    });
-    expect(s.reminders).not.toHaveBeenCalled();
-  } finally {
-    await s.close();
   }
 });
 
@@ -2754,6 +2557,7 @@ it("[ADR-0322] the list cannot be deleted or rewritten, only moved forward", asy
 it("[ADR-0322] every one-tap undo in the registry has an undo handler, and a row claiming one without a handler stops the service from starting", () => {
   const handlers = actionUndoHandlers({
     memory: {} as never,
+    memoryImports: {} as never,
     reminders: {} as never,
     tasks: { conditions: {} } as never,
     devices: {} as never,
@@ -2761,6 +2565,7 @@ it("[ADR-0322] every one-tap undo in the registry has an undo handler, and a row
     files: {} as never,
     owed: {} as never,
     skills: {} as never,
+    soul: {} as never,
   });
   expect(new Set(handlers.keys())).toEqual(ONE_TAP_UNDO_CAPABILITY_REFS);
   const oneTap = productionToolActionRegistry().rows.filter(({ undo }) => undo === "program");

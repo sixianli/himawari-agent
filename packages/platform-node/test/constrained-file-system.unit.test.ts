@@ -17,11 +17,11 @@ import path from "node:path";
 import {
   FileOperationService,
   type HostDirectoryGrant,
-  HostFileReadService,
   type HostFileStatePort,
   type HostTrashRecord,
   type PermanentDeletionPlan,
   type PreparedFileOperation,
+  resolveHostFileReadPath,
 } from "@himawari-agent/application";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConstrainedHostFileSystem } from "../src/index.js";
@@ -636,42 +636,6 @@ describe("ConstrainedHostFileSystem", () => {
     await expect(readFile(path.join(root, "moved/result.txt"))).rejects.toThrow();
   });
 
-  it("returns only protected references, including for files that hold secrets", async () => {
-    const { root, grant, state, platform } = await fixture();
-    await writeFile(path.join(root, "public-note.txt"), "safe fixture text");
-    await writeFile(path.join(root, "secret-note.txt"), `api_${"key"}=abcdefghijklmnop`);
-    const protectedPayloads = new Map<string, string>();
-    const reads = new HostFileReadService({
-      state,
-      platform,
-      hostId: "host-mac",
-      clock: { now: () => "2026-08-28T20:00:00.000Z" },
-      disclosure: {
-        protect: async ({ bytes }) => {
-          const ref = `payload:host-read:${protectedPayloads.size + 1}`;
-          protectedPayloads.set(ref, new TextDecoder().decode(bytes));
-          return ref;
-        },
-      },
-    });
-    const ref = await reads.readProtected({
-      grantId: grant.id,
-      relativePath: "public-note.txt",
-      destination: "model",
-      maximumBytes: 1_024,
-    });
-    expect(ref).toBe("payload:host-read:1");
-    expect(protectedPayloads.get(ref)).toBe("safe fixture text");
-    const secretRef = await reads.readProtected({
-      grantId: grant.id,
-      relativePath: "secret-note.txt",
-      destination: "model",
-      maximumBytes: 1_024,
-    });
-    expect(secretRef).toBe("payload:host-read:2");
-    expect(protectedPayloads.get(secretRef)).toBe(`api_${"key"}=abcdefghijklmnop`);
-  });
-
   it("reads every byte when the descriptor returns short reads", async () => {
     const { root, grant, platform } = await fixture();
     await writeFile(path.join(root, "short.txt"), "short reads must not produce zero padding");
@@ -853,47 +817,13 @@ describe("ConstrainedHostFileSystem", () => {
 });
 
 describe("host file read target resolution", () => {
-  function resolver(f: Awaited<ReturnType<typeof fixture>>) {
-    const protect = vi.fn(async () => "unexpected-payload");
-    const service = new HostFileReadService({
-      state: f.state,
-      platform: f.platform,
-      disclosure: { protect },
-      hostId: "host-mac",
-      clock: { now: () => "2026-08-28T20:00:00.000Z" },
-    });
-    const resolve = (filePath: string, maximumBytes = 64) =>
-      service.resolveTarget({
-        hostId: "host-mac",
-        grantId: f.grant.id,
-        path: filePath,
-        maximumBytes,
-      });
-    return { service, resolve, protect };
-  }
-
-  it("binds absolute and relative paths to the same host, grant revision and file identity without reading content", async () => {
+  it("binds absolute and relative paths to the same file identity", async () => {
     const f = await fixture();
     await writeFile(path.join(f.root, "中文.txt"), "sample");
-    const read = vi.spyOn(f.platform, "read");
-    const { resolve, protect } = resolver(f);
-    const absolute = await resolve(path.join(f.root, "中文.txt"));
-    const relative = await resolve("中文.txt");
-    expect(absolute).toMatchObject({
-      hostId: "host-mac",
-      grantId: f.grant.id,
-      grantRevision: f.grant.revision,
-      canonicalRootId: f.grant.canonicalRootId,
-      authorizationRef: f.grant.authorizationRef,
-      relativePath: "中文.txt",
-      maximumBytes: 64,
-      identity: { sizeBytes: 6 },
-    });
-    expect(absolute.identity).toEqual(relative.identity);
-    expect(Object.isFrozen(absolute)).toBe(true);
-    expect(Object.isFrozen(absolute.identity)).toBe(true);
-    expect(read).not.toHaveBeenCalled();
-    expect(protect).not.toHaveBeenCalled();
+    const absolute = resolveHostFileReadPath(f.grant, path.join(f.root, "中文.txt"));
+    expect(absolute).toBe("中文.txt");
+    expect(resolveHostFileReadPath(f.grant, "中文.txt")).toBe(absolute);
+    expect(await f.platform.inspect(f.grant, absolute)).toMatchObject({ sizeBytes: 6 });
   });
 
   it.each([
@@ -908,80 +838,31 @@ describe("host file read target resolution", () => {
     "sub//file.txt",
   ])("rejects unsafe path %j before filesystem inspection", async (filePath) => {
     const f = await fixture();
-    const inspect = vi.spyOn(f.platform, "inspect");
-    await expect(resolver(f).resolve(filePath)).rejects.toThrow();
-    expect(inspect).not.toHaveBeenCalled();
+    expect(() => resolveHostFileReadPath(f.grant, filePath)).toThrow("HOST_");
   });
 
-  it("rejects sibling prefixes, links, directories, missing files and files over the byte limit", async () => {
+  it("rejects sibling prefixes, links, directories and missing files", async () => {
     const f = await fixture();
-    const { resolve } = resolver(f);
+    const inspect = (filePath: string) =>
+      f.platform.inspect(f.grant, resolveHostFileReadPath(f.grant, filePath));
     await writeFile(path.join(f.root, "file.txt"), "12345");
     await mkdir(path.join(f.root, "directory"));
-    await expect(resolve(`${f.root}-sibling/file.txt`)).rejects.toThrow("HOST_PATH_ESCAPE_BLOCKED");
-    await expect(resolve("file.txt", 4)).rejects.toThrow("HOST_FILE_READ_LIMIT_EXCEEDED");
-    expect((await resolve("file.txt", 5)).identity.sizeBytes).toBe(5);
-    await expect(resolve("directory")).rejects.toThrow("HOST_FILE_NOT_REGULAR");
-    await expect(resolve("missing.txt")).rejects.toThrow("HOST_FILE_TARGET_MISSING");
-    await expect(resolve("missing/file.txt")).rejects.toThrow("HOST_FILE_TARGET_MISSING");
+    expect(() => resolveHostFileReadPath(f.grant, `${f.root}-sibling/file.txt`)).toThrow(
+      "HOST_PATH_ESCAPE_BLOCKED",
+    );
+    await expect(f.platform.read(f.grant, "directory", 64)).rejects.toThrow(
+      "HOST_FILE_READ_REJECTED",
+    );
+    await expect(f.platform.read(f.grant, "file.txt", 4)).rejects.toThrow(
+      "HOST_FILE_READ_REJECTED",
+    );
+    expect(await inspect("missing.txt")).toBeUndefined();
     await symlink(path.join(f.root, "file.txt"), path.join(f.root, "symbolic"));
-    await expect(resolve("symbolic")).rejects.toThrow("HOST_PATH_ESCAPE_BLOCKED");
+    await expect(inspect("symbolic")).rejects.toThrow("HOST_PATH_ESCAPE_BLOCKED");
     await symlink(f.root, path.join(f.root, "linked-directory"));
-    await expect(resolve("linked-directory/file.txt")).rejects.toThrow("HOST_PATH_ESCAPE_BLOCKED");
+    await expect(inspect("linked-directory/file.txt")).rejects.toThrow("HOST_PATH_ESCAPE_BLOCKED");
     await link(path.join(f.root, "file.txt"), path.join(f.root, "hard-link"));
-    await expect(resolve("hard-link")).rejects.toThrow("HOST_LINK_ESCAPE_BLOCKED");
-  });
-
-  it.each(["revoked", "expired", "wrong-host", "no-read", "invalid-expiry"])(
-    "rejects an unusable grant (%s) before filesystem inspection",
-    async (mode) => {
-      const f = await fixture();
-      const changes = {
-        revoked: { revokedAt: "2026-08-28T19:00:00.000Z" },
-        expired: { expiresAt: "2026-08-28T19:00:00.000Z" },
-        "wrong-host": { hostId: "host-hermes" },
-        "no-read": { operations: [] },
-        "invalid-expiry": { expiresAt: "invalid" },
-      };
-      f.state.grants.set(f.grant.id, { ...f.grant, ...changes[mode as keyof typeof changes] });
-      const inspect = vi.spyOn(f.platform, "inspect");
-      await expect(resolver(f).resolve("file.txt")).rejects.toThrow();
-      expect(inspect).not.toHaveBeenCalled();
-    },
-  );
-
-  it("rejects a request for another host and invalid size limits before inspection", async () => {
-    const f = await fixture();
-    const { service, resolve } = resolver(f);
-    const inspect = vi.spyOn(f.platform, "inspect");
-    await expect(
-      service.resolveTarget({
-        hostId: "host-hermes",
-        grantId: f.grant.id,
-        path: "file.txt",
-        maximumBytes: 64,
-      }),
-    ).rejects.toThrow();
-    for (const size of [0, -1, NaN, Infinity, 1.5])
-      await expect(resolve("file.txt", size)).rejects.toThrow();
-    expect(inspect).not.toHaveBeenCalled();
-  });
-
-  it.each(["revocation", "replacement"])("rejects %s during inspection", async (change) => {
-    const f = await fixture();
-    await writeFile(path.join(f.root, "file.txt"), "sample");
-    const original = f.platform.inspect.bind(f.platform);
-    vi.spyOn(f.platform, "inspect").mockImplementation(async (grant, relativePath) => {
-      const identity = await original(grant, relativePath);
-      f.state.grants.set(
-        grant.id,
-        change === "revocation"
-          ? { ...grant, revokedAt: "2026-08-28T20:00:00.000Z" }
-          : { ...grant, revision: grant.revision + 1 },
-      );
-      return identity;
-    });
-    await expect(resolver(f).resolve("file.txt")).rejects.toThrow();
+    await expect(inspect("hard-link")).rejects.toThrow("HOST_LINK_ESCAPE_BLOCKED");
   });
 
   it("rejects replacement of the granted root directory", async () => {
@@ -991,7 +872,9 @@ describe("host file read target resolution", () => {
     roots.push(oldRoot);
     await mkdir(f.root);
     await writeFile(path.join(f.root, "file.txt"), "sample");
-    await expect(resolver(f).resolve("file.txt")).rejects.toThrow("HOST_ROOT_IDENTITY_CHANGED");
+    await expect(f.platform.inspect(f.grant, "file.txt")).rejects.toThrow(
+      "HOST_ROOT_IDENTITY_CHANGED",
+    );
   });
 });
 

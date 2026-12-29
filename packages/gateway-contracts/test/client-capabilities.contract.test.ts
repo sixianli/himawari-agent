@@ -74,9 +74,6 @@ describe("[第11批] 客户端能力表", () => {
   it("Himawari 自己这边、能撤回的主动、偏好和设备改名不要面容，仍写审计", () => {
     for (const type of [
       "proactive.insight.respond",
-      "proactive.decision.rate",
-      "proactive.audit.respond",
-      "proactive.review.rate",
       "proactive.review.checkup",
       "proactive.settings.set",
       "proactive.source.settings.set",
@@ -137,6 +134,19 @@ describe("[第11批] 客户端能力表", () => {
     expect(decide({ ...project, approve: false })).toBe("tighten");
     expect(decide({ ...project, approve: true })).toBe("change");
     expect(decide({ approve: false })).toBe("change");
+  });
+
+  it("[ADR 0370] 一样能力改成先问或不许算收紧，改成直接做要面容", () => {
+    const entry = findClientCapability("v2", "device.ability.set");
+    const tier = (payload: unknown) => entry && requiredClientTier(entry, payload);
+    const abilityId = "dev_a:calendar.create";
+    expect(tier({ abilityId, choice: "ask" })).toBe("tighten");
+    expect(tier({ abilityId, choice: "never" })).toBe("tighten");
+    expect(tier({ abilityId, choice: "do" })).toBe("change");
+    expect(tier({ abilityId, choice: "whatever" })).toBe("change");
+    expect(tier({ abilityId, choice: ["ask"] })).toBe("change");
+    expect(tier({ choice: "ask" })).toBe("change");
+    expect(tier({ abilityId, choice: "ask", extra: true })).toBe("change");
   });
 
   it("设备管理、导出和登录设备的登记档位", () => {
@@ -238,6 +248,5 @@ describe("[第11批] 客户端能力表", () => {
       );
     }
     expect(findClientCapability("v2", "approval.respond")?.tier).toBe("tighten");
-    expect(findClientCapability("v2", "capability.list")?.tier).toBe("read");
   });
 });

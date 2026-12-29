@@ -99,6 +99,12 @@ Himawari 重启，命令被中断，结果没有拿到
 ----
 这条命令最晚运行到 ⟦deadline⟧，到时还没结束会被停止。
 
+== tool-result.background-handoff.for-owner ==
+用途：用户在命令运行时又说了话，命令转到后台接着跑，好让模型马上读那句话（ADR 0418 决定 3）
+位置：tool-result　输出：free-text
+----
+用户又说了话，命令先转入后台继续运行，没有被停止。读完用户的话，再决定它的结果留用还是停掉它。
+
 == tool-result.background-handoff.guidance ==
 用途：命令转入后台时，告诉模型不要轮询、结果会自动送达、可以用哪些工具
 位置：tool-result　输出：free-text

@@ -8,15 +8,16 @@ import UIKit
 struct SenseItemScreen: View {
     let model: SensesModel
     let item: SenseItem
+    var abilities: AnyView? = nil
     let back: () -> Void
 
     var body: some View {
         switch model.screen(item) {
-        case .intro: SenseIntroView(model: model, item: item, back: back)
+        case .intro: SenseIntroView(model: model, item: item, abilities: abilities, back: back)
         case .denied: SenseDeniedView(item: item)
         case .detail where item == .health: HealthDetailView(model: model)
         case .detail where item == .location: LocationPage(model: model)
-        case .detail: SenseDetailView(model: model, item: item)
+        case .detail: SenseDetailView(model: model, item: item, abilities: abilities)
         }
     }
 }
@@ -24,6 +25,7 @@ struct SenseItemScreen: View {
 struct SenseIntroView: View {
     let model: SensesModel
     let item: SenseItem
+    var abilities: AnyView? = nil
     let back: () -> Void
     @Environment(\.senseOpensAutomatically) private var opensAutomatically
 
@@ -35,6 +37,7 @@ struct SenseIntroView: View {
                 if let keepText { DetailText(L.text("intro.keep"), keepText) }
                 DetailText(L.text("intro.where"), L.text("intro.whereValue"))
             }
+            if let abilities { abilities }
             SenseActions(
                 primary: L.format("intro.open", item.name),
                 secondary: L.text("intro.later"),

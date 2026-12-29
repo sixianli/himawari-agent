@@ -28,12 +28,14 @@ export type ClientCapabilityTier = (typeof CLIENT_CAPABILITY_TIERS)[number];
 
 export type ClientRequestKind = "query" | "command";
 
+export type TightenPayload = Readonly<Record<string, boolean | readonly string[]>>;
+
 export interface ClientCapabilityEntry {
   readonly gateway: ClientGateway;
   readonly type: string;
   readonly kind: ClientRequestKind;
   readonly tier: ClientCapabilityTier;
-  readonly tightenPayload?: Readonly<Record<string, boolean>>;
+  readonly tightenPayload?: TightenPayload;
   readonly tightenOpenKeys?: readonly string[];
   readonly ownSide?: true;
   readonly reason?: string;
@@ -65,7 +67,7 @@ function ownSideChange(gateway: ClientGateway, type: string): ClientCapabilityEn
 function tightenOrChange(
   gateway: ClientGateway,
   type: string,
-  tightenPayload: Readonly<Record<string, boolean>>,
+  tightenPayload: TightenPayload,
   tightenOpenKeys: readonly string[] = [],
 ): ClientCapabilityEntry {
   return {
@@ -118,10 +120,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   ownSideChange("v2", "proactive.settings.set"),
   tighten("v2", "proactive.pause"),
   ownSideChange("v2", "proactive.insight.respond"),
-  ownSideChange("v2", "proactive.decision.rate"),
-  ownSideChange("v2", "proactive.audit.respond"),
   query("v2", "proactive.review.read"),
-  ownSideChange("v2", "proactive.review.rate"),
   ownSideChange("v2", "proactive.review.checkup"),
   change("v2", "proactive.source.manage"),
   change("v2", "proactive.account.disconnect"),
@@ -167,6 +166,9 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   routine("v2", "skills.package.change"),
   query("v2", "owed.read"),
   routine("v2", "owed.change"),
+  query("v2", "soul.read"),
+  query("v2", "soul.version.read"),
+  routine("v2", "soul.change"),
   query("v2", "sensitive.interceptions.read"),
   change("v2", "sensitive.interceptions.clear"),
   query("v2", "memory.overview.read"),
@@ -201,13 +203,14 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "memory.review.read"),
   change("v2", "memory.review.respond"),
   change("v2", "memory.review.reportMissed"),
-  query("v2", "memory.classify.read"),
   query("v2", "home.read"),
   query("v2", "search.ask.read"),
   query("v2", "memory.search.read"),
   query("v2", "device.list.read"),
   ownSideChange("v2", "device.rename"),
   change("v2", "device.revoke"),
+  query("v2", "device.abilities.read"),
+  tightenOrChange("v2", "device.ability.set", { choice: ["ask", "never"] }, ["abilityId"]),
   query("v2", "server.status.read"),
   query("v2", "developer.screen.read"),
   routine("v2", "app.report.submit"),
@@ -246,25 +249,14 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   change("v2", "data.export.start"),
   routine("v2", "data.export.cancel"),
   query("v2", "data.export.status.read"),
-  query("v2", "memory.import.duplicates.read"),
   query("v2", "memory.import.preview.read"),
   change("v2", "memory.import.commit"),
   change("v2", "memory.import.paste"),
   change("v2", "memory.import.undo"),
   change("v2", "memory.mutate"),
-  change("v2", "grant.revoke"),
-  change("v2", "capability.review"),
-  change("v2", "capability.install.approve"),
-  change("v2", "capability.update.respond"),
-  change("v2", "capability.disable"),
-  change("v2", "capability.rollback"),
   query("v2", "thread.list"),
   query("v2", "approval.list"),
   query("v2", "approval.detail"),
-  query("v2", "capability.list"),
-  query("v2", "capability.detail"),
-  query("v2", "grant.list"),
-  query("v2", "grant.detail"),
 
   routine("thread-v3", "thread.create"),
   notOnPhone("thread-v3", "thread.message.submit", "command", VIA_DEVICE_MESSAGES),
@@ -272,6 +264,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   tighten("thread-v3", "thread.run.cancel"),
   tighten("thread-v3", "thread.background.stop"),
   routine("thread-v3", "thread.run.retry"),
+  routine("thread-v3", "thread.words.place"),
   notOnPhone("thread-v3", "thread.message.commit_assistant", "command", INTERNAL_ONLY),
   routine("thread-v3", "thread.rename"),
   routine("thread-v3", "thread.pin"),
@@ -293,6 +286,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("thread-v3", "thread.task_tree"),
   query("thread-v3", "thread.online_computer"),
   query("thread-v3", "thread.rounds"),
+  query("thread-v3", "thread.step_results"),
   query("thread-v3", "thread.search"),
   query("thread-v3", "thread.lineage"),
 ]);
@@ -315,6 +309,7 @@ export const CLIENT_RESPONSE_ONLY_TYPES: Readonly<Record<ClientGateway, readonly
       "thread.task_tree_snapshot",
       "thread.online_computer_snapshot",
       "thread.rounds_snapshot",
+      "thread.step_results_snapshot",
       "thread.search_snapshot",
       "thread.lineage_snapshot",
       "thread.main_snapshot",
@@ -351,7 +346,7 @@ export function findClientCapability(
 
 function sameFlags(
   payload: unknown,
-  expected: Readonly<Record<string, boolean>>,
+  expected: TightenPayload,
   openKeys: readonly string[],
 ): boolean {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
@@ -360,7 +355,10 @@ function sameFlags(
   return (
     openKeys.every((key) => Object.hasOwn(actual, key)) &&
     keys.length === Object.keys(expected).length &&
-    keys.every((key) => Object.hasOwn(expected, key) && actual[key] === expected[key])
+    keys.every((key) => {
+      const wanted = Object.hasOwn(expected, key) ? expected[key] : undefined;
+      return Array.isArray(wanted) ? wanted.includes(actual[key]) : actual[key] === wanted;
+    })
   );
 }
 

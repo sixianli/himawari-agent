@@ -12,7 +12,6 @@ public final class MemoryStore {
 
     public private(set) var phase: Phase = .loading
     public private(set) var overview: MemoryOverview?
-    public private(set) var rules: [RuleSummary] = []
     public private(set) var allowances: [OwnerAllowance] = []
     public private(set) var allowanceDays: Int?
 
@@ -26,10 +25,9 @@ public final class MemoryStore {
     public func load() async {
         do {
             async let overviewRead = gateway.snapshot(.v2, "memory.overview.read", as: MemoryOverview.self)
-            async let rulesRead = gateway.snapshot(.v2, "memory.rules.read", as: RuleBook.self)
+            async let allowancesRead = gateway.snapshot(.v2, "memory.rules.read", as: AllowanceBook.self)
             overview = try await overviewRead
-            let book = try await rulesRead
-            rules = book.rules
+            let book = try await allowancesRead
             allowances = book.allowances ?? []
             allowanceDays = book.allowanceDays
             phase = .loaded
@@ -54,17 +52,8 @@ public final class MemoryStore {
         overview?.memories.first { $0.memoryId == id && $0.status == "active" }
     }
 
-    public func rule(_ id: String?) -> RuleSummary? {
-        guard let id else { return nil }
-        return rules.first { $0.ruleId == id }
-    }
-
-    public func groups(categoryLabel: (String) -> String, rulesShownElsewhere: Set<String> = []) -> [MemoryGroup] {
-        MemoryOrganizer.groups(
-            overview?.memories ?? [],
-            rules: rules.filter { !rulesShownElsewhere.contains($0.ruleId) },
-            categoryLabel: categoryLabel
-        )
+    public func groups(categoryLabel: (String) -> String) -> [MemoryGroup] {
+        MemoryOrganizer.groups(overview?.memories ?? [], categoryLabel: categoryLabel)
     }
 
     public func provenance(_ item: MemoryItem) -> MemoryProvenance {
@@ -110,14 +99,46 @@ public final class MemoryStore {
     }
 
     public func undoBatch(_ batch: MemoryChangeBatch, reason: String) async throws -> Int {
+        try await undo("memory.batch.undo", batchId: batch.batchId, reason: reason)
+        return changeBatch(batch.batchId)?.keptAfterUndo ?? 0
+    }
+
+    public var recentRechecks: [MemorySourceRecheck] {
+        (overview?.sourceRechecks ?? []).filter { !$0.undone }.sorted { $0.finishedAt > $1.finishedAt }
+    }
+
+    public func recheck(_ id: String) -> MemorySourceRecheck? {
+        overview?.sourceRechecks?.first { $0.batchId == id }
+    }
+
+    public func undoRecheck(_ recheck: MemorySourceRecheck, reason: String) async throws {
+        try await undo("memory.batch.undo", batchId: recheck.batchId, reason: reason)
+    }
+
+    public func fileBatch(_ id: String) -> MemoryImport? {
+        overview?.imports.first { $0.batchId == id }
+    }
+
+    public func fileBatch(of item: MemoryItem) -> MemoryImport? {
+        MemoryOrganizer.batch(of: item, in: overview?.imports ?? []).flatMap { $0.fileName == nil ? nil : $0 }
+    }
+
+    public func memories(in batch: MemoryImport) -> [MemoryItem] {
+        (overview?.memories ?? []).filter { $0.importBatchId == batch.batchId && $0.status == "active" }
+    }
+
+    public func undoFileBatch(_ batch: MemoryImport, reason: String) async throws {
+        try await undo("memory.import.undo", batchId: batch.batchId, reason: reason)
+    }
+
+    private func undo(_ command: String, batchId: String, reason: String) async throws {
         _ = try await gateway.command(
             .v2,
-            "memory.batch.undo",
-            payload: ["batchId": .string(batch.batchId)],
+            command,
+            payload: ["batchId": .string(batchId)],
             options: ManageCommandOptions(confirmReason: reason)
         )
         await load()
-        return changeBatch(batch.batchId)?.keptAfterUndo ?? 0
     }
 
     public var trashed: [MemoryItem] {
@@ -173,16 +194,6 @@ public final class MemoryStore {
                 "contentRef": nil,
                 "historyId": nil,
             ],
-            options: ManageCommandOptions(confirmReason: reason)
-        )
-        await load()
-    }
-
-    public func respond(_ rule: RuleSummary, action: String, reason: String) async throws {
-        _ = try await gateway.command(
-            .v2,
-            "memory.rule.respond",
-            payload: ["target": .string(rule.ruleId), "action": .string(action)],
             options: ManageCommandOptions(confirmReason: reason)
         )
         await load()

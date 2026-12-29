@@ -6,7 +6,6 @@ import type {
   ActionLedgerStorePort,
   AppConnectionStorePort,
   ApplePushStorePort,
-  AttentionStatePort,
   AuditLedgerPort,
   AuthorityFence,
   AuthorityLeasePort,
@@ -15,10 +14,6 @@ import type {
   AutomaticReviewStorePort,
   BackgroundWorkStatePort,
   CacheKeepaliveStorePort,
-  CapabilityExecutionHandleStorePort,
-  CapabilityInvocationReceiptPort,
-  CapabilityInvocationResultPort,
-  CapabilityRegistryStorePort,
   ChatAppStorePort,
   ClockPort,
   CommandResultLookup,
@@ -29,7 +24,6 @@ import type {
   DecisionLedgerPort,
   DeploymentAuthorityStatePort,
   DeviceActionStorePort,
-  ExecutionEnvironmentStorePort,
   ExternalMemoryProposalStorePort,
   FileLabelStorePort,
   GovernanceMutationReceiptStorePort,
@@ -42,7 +36,6 @@ import type {
   McpOAuthStorePort,
   MemoryBasisStorePort,
   MemoryBookStorePort,
-  MemoryCaptureBacklogPort,
   MemoryChangeBatchStorePort,
   MemoryCheckupStorePort,
   MemoryEpisodeStorePort,
@@ -65,6 +58,7 @@ import type {
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
+  PayloadBatchPort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
@@ -77,7 +71,6 @@ import type {
   RealEvalStorePort,
   ReliableEventPort,
   ReliableEventRecord,
-  ReviewPrereviewStorePort,
   RunCheckpointStore,
   RunDispatchPort,
   RunExecutionSourcePort,
@@ -86,14 +79,12 @@ import type {
   RunPayloadArtifactAuthority,
   RunPayloadArtifactPort,
   RunReconciliationPort,
-  SandboxExecutionJournalPort,
-  SandboxExecutionPreparationPort,
-  SandboxJobJournalPort,
   SchedulerPort,
   SensitiveInterceptionStorePort,
   SessionDeletionStatePort,
   SessionDeviceStatePort,
   SkillTrialStorePort,
+  SoulStorePort,
   StateRecord,
   SubthreadStorePort,
   ThreadArtifactStorePort,
@@ -104,6 +95,7 @@ import type {
   TraceStorePort,
   TrialStorePort,
   VaultStorePort,
+  VoiceCallStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
 import {
@@ -113,6 +105,7 @@ import {
 } from "@himawari-agent/application";
 import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
+import type { StepResultStorePort } from "@himawari-agent/application/step-results";
 import type {
   AgentAuthorityLease,
   AgentId,
@@ -609,6 +602,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.payloadStore(ownerId, agentId);
   }
 
+  payloadBatch(ownerId: OwnerId, agentId: AgentId): PayloadBatchPort {
+    return this.durable.payloadBatch(ownerId, agentId);
+  }
+
   runPayloadArtifactPort(
     ownerId: OwnerId,
     agentId: AgentId,
@@ -633,56 +630,12 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.governanceMutationReceiptStore();
   }
 
-  capabilityStore(
-    ownerId: OwnerId,
-    agentId: AgentId,
-  ): CapabilityRegistryStorePort & CapabilityExecutionHandleStorePort {
-    return this.durable.capabilityStore(ownerId, agentId);
-  }
-
-  capabilityInvocationReceiptPort(
-    ownerId: OwnerId,
-    agentId: AgentId,
-  ): CapabilityInvocationReceiptPort {
-    return this.durable.capabilityInvocationReceiptPort(ownerId, agentId);
-  }
-
-  sandboxExecutionPreparations(
-    ownerId: OwnerId,
-    agentId: AgentId,
-  ): SandboxExecutionPreparationPort {
-    return this.durable.sandboxExecutionPreparations(ownerId, agentId);
-  }
-
-  sandboxExecutionJournal(ownerId: OwnerId, agentId: AgentId): SandboxExecutionJournalPort {
-    return this.durable.sandboxExecutionJournal(ownerId, agentId);
-  }
-
-  executionEnvironmentStore(ownerId: OwnerId, agentId: AgentId): ExecutionEnvironmentStorePort {
-    return this.durable.executionEnvironmentStore(ownerId, agentId);
-  }
-
-  sandboxJobJournal(ownerId: OwnerId, agentId: AgentId): SandboxJobJournalPort {
-    return this.durable.sandboxJobJournal(ownerId, agentId);
-  }
-
-  capabilityInvocationResultPort(
-    ownerId: OwnerId,
-    agentId: AgentId,
-  ): CapabilityInvocationResultPort {
-    return this.durable.capabilityInvocationResultPort(ownerId, agentId);
-  }
-
   scheduler(): SchedulerPort {
     return this.durable.scheduler();
   }
 
   backgroundWorkState(): BackgroundWorkStatePort {
     return this.durable.backgroundWorkState();
-  }
-
-  attentionState(): AttentionStatePort {
-    return this.durable.attentionState();
   }
 
   sessionDeletionState(): SessionDeletionStatePort {
@@ -723,6 +676,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   skillTrials(): SkillTrialStorePort {
     return this.durable.skillTrials();
+  }
+
+  soul(): SoulStorePort {
+    return this.durable.soul();
   }
 
   ownerSkills(): OwnerSkillStorePort {
@@ -785,10 +742,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.memoryCheckup();
   }
 
-  reviewPrereview(): ReviewPrereviewStorePort {
-    return this.durable.reviewPrereview();
-  }
-
   externalMemoryProposals(): ExternalMemoryProposalStorePort {
     return this.durable.externalMemoryProposals();
   }
@@ -807,10 +760,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   mcpMemorySync(): McpMemorySyncStorePort {
     return this.durable.mcpMemorySync();
-  }
-
-  memoryCaptureBacklog(): MemoryCaptureBacklogPort {
-    return this.durable.memoryCaptureBacklog();
   }
 
   memoryReviews(): MemoryReviewStorePort {
@@ -909,12 +858,20 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.cacheKeepalive();
   }
 
+  voiceCalls(): VoiceCallStorePort {
+    return this.durable.voiceCalls();
+  }
+
   modelRouteAlerts(): ModelRouteAlertPort {
     return this.durable.modelRouteAlerts();
   }
 
   ownerPreferences(): OwnerPreferencesStorePort {
     return this.durable.ownerPreferences();
+  }
+
+  stepResults(): StepResultStorePort {
+    return this.durable.stepResults();
   }
 
   fileLabels(): FileLabelStorePort {

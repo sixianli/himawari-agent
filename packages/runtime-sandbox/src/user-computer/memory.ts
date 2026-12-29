@@ -62,9 +62,13 @@ export async function hostAvailableMemoryBytes(meminfo = "/proc/meminfo"): Promi
   return Number(match[1]) * 1024;
 }
 
+export const computerCgroups = (containerId: string) => [
+  `/sys/fs/cgroup/system.slice/docker-${containerId}.scope`,
+  `/sys/fs/cgroup/docker/${containerId}`,
+];
+
 const CGROUP_CANDIDATES = (containerId: string) => [
-  `/sys/fs/cgroup/system.slice/docker-${containerId}.scope/memory.current`,
-  `/sys/fs/cgroup/docker/${containerId}/memory.current`,
+  ...computerCgroups(containerId).map((directory) => `${directory}/memory.current`),
   `/sys/fs/cgroup/memory/docker/${containerId}/memory.usage_in_bytes`,
 ];
 

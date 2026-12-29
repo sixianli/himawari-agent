@@ -103,14 +103,14 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
-| 2 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
-| 3 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
-| 4 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
-| 5 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
-| 6 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
-| 7 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
-| 8 | 没做 | main 上还没有代码。服务器部分本地写好了，等 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 合并后开 PR；App 部分在它后面 | 2027-01-05 |
+| 1 | 没做 | 写在 [PR 1910](https://github.com/sixianli/himawari-agent/pull/1910)，没进 main。Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
+| 2 | 没做 | 写在 [PR 1910](https://github.com/sixianli/himawari-agent/pull/1910)，没进 main。Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
+| 3 | 没做 | 写在 [PR 1910](https://github.com/sixianli/himawari-agent/pull/1910)，没进 main。Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
+| 4 | 没做 | 写在 [PR 1910](https://github.com/sixianli/himawari-agent/pull/1910)，没进 main。Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
+| 5 | 没做 | 写在 [PR 1910](https://github.com/sixianli/himawari-agent/pull/1910)，没进 main。Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
+| 6 | 没做 | 写在 [PR 1910](https://github.com/sixianli/himawari-agent/pull/1910)，没进 main。Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
+| 7 | 没做 | 写在 [PR 1910](https://github.com/sixianli/himawari-agent/pull/1910)，没进 main。Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
+| 8 | 没做 | 写在 [PR 1910](https://github.com/sixianli/himawari-agent/pull/1910)，没进 main。Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
 
 <a id="options"></a>
 

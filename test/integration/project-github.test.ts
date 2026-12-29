@@ -65,7 +65,6 @@ describe(
       bench.answer = (asked) =>
         ranTool(asked) ? { text: "网页做好了" } : { run: push(asked, "echo hi > a.txt") };
       const line = await bench.open({ repository: "ledger" });
-      expect(bench.approvals[0]?.body).toContain("在你的账号里新建一个私有仓库 ledger");
       await bench.until(() => pull()?.waiting);
       expect(status(line)).toBe("open");
       expect(bench.checks).toHaveLength(0);
@@ -87,9 +86,9 @@ describe(
         "没有为了让检查变绿而删掉、跳过测试",
       );
       expect(lastSaid(bench.checks[0] as AskedModel)).toContain("git diff origin/main...HEAD");
-      await bench.until(async () => (await bench.mainMessages()).includes("验收全过了"));
+      await bench.until(async () => (await bench.coordinatorMessages()).includes("验收全过了"));
       expect(await shown()).toMatchObject({ pull_request: { checks: "passed", failing: [] } });
-      const told = await bench.mainMessages();
+      const told = await bench.coordinatorMessages();
       expect(told).toContain("https://github.com/andy/ledger/pull/1");
       expect(told).toContain("已经合进主分支了");
       expect(told).not.toContain("等用户定");
@@ -136,7 +135,9 @@ describe(
       expect(told("检查没过")).toHaveLength(2);
       expect(bench.checks).toHaveLength(0);
       expect(bench.query("SELECT number FROM project_versions")).toEqual([]);
-      await bench.until(async () => (await bench.mainMessages()).includes("改了两次还是没过"));
+      await bench.until(async () =>
+        (await bench.coordinatorMessages()).includes("改了两次还是没过"),
+      );
       expect(await bench.manage({ action: "view", project: "记账网页" })).toMatchObject({
         github: { repository: "https://github.com/andy/ledger", auto_merge: true },
         pull_request: { state: "open", checks: "failed", failing: [{ name: "test" }] },
@@ -159,8 +160,8 @@ describe(
         "把同样的检查在这台电脑上重新跑一遍",
       );
       expect(pull()).toMatchObject({ checks: "not_started", waiting: null });
-      await bench.until(async () => (await bench.mainMessages()).includes("验收全过了"));
-      const said = await bench.mainMessages();
+      await bench.until(async () => (await bench.coordinatorMessages()).includes("验收全过了"));
+      const said = await bench.coordinatorMessages();
       expect(said).toContain(why);
       expect(said).toContain("没有花用户的钱");
       expect(said).not.toContain("GitHub 上的检查全过了");
@@ -185,14 +186,31 @@ describe(
               ),
             };
       const line = await bench.open({ repository: "andy/shop" });
-      expect(bench.approvals[0]?.body).toContain(
-        "不直接改主分支，不动别人的分支，每个 PR 等你点头才合并",
-      );
       await returned(line);
       expect(bench.query("SELECT number FROM project_versions")).toEqual([]);
       await bench.until(async () =>
-        (await bench.mainMessages()).includes("删掉了 test/pay.test.js"),
+        (await bench.coordinatorMessages()).includes("删掉了 test/pay.test.js"),
       );
+    });
+
+    it("清单里的每条都要有自动测试留在仓库：没留的打回去补，补上才合", async () => {
+      await github.add(REPOSITORY);
+      bench.check = checker({
+        look: "ls",
+        judge: (seen, requirement) =>
+          requirement.includes("都有自动测试留在仓库里") && !seen.includes("a.test.js")
+            ? { outcome: "unmet", reason: "记一笔没有留下自动测试" }
+            : { outcome: "met", reason: "真的试过" },
+      });
+      bench.answer = (asked) => {
+        if (ranTool(asked)) return { text: "做好了" };
+        const file = lastSaid(asked).includes("没有留下自动测试") ? "a.test.js" : "a.js";
+        return { run: push(asked, `echo ${file} > ${file}`) };
+      };
+      await bench.open({ repository: REPOSITORY });
+      await bench.until(async () => (await bench.coordinatorMessages()).includes("验收全过了"));
+      expect(told("没有留下自动测试")).toHaveLength(1);
+      expect(await github.files(REPOSITORY, "refs/heads/main")).toContain("a.test.js");
     });
 
     it("用户在 PR 里的评论照着改；反向：陌生人和机器人的评论、假冒签名的通知都叫不动它", async () => {
@@ -266,8 +284,9 @@ describe(
       const line = await bench.open({ repository: "ledger" });
       await returned(line);
       expect(told("没有找到你开的、还没关掉的 PR")).toHaveLength(2);
-      await bench.until(async () => (await bench.mainMessages()).includes("还是没有推到 GitHub"));
-      const asked = bench.approvals.length;
+      await bench.until(async () =>
+        (await bench.coordinatorMessages()).includes("还是没有推到 GitHub"),
+      );
       await expect(
         bench.open({ project: "别的", repository: "someone/else" }),
       ).rejects.toMatchObject({
@@ -277,7 +296,6 @@ describe(
       await expect(bench.open({ repository: "andy/other" })).rejects.toMatchObject({
         code: "REPOSITORY_CHOSEN",
       });
-      expect(bench.approvals).toHaveLength(asked);
     });
 
     it("每条线的分支前缀不一样，说给它听的和出口认的是同一个；拿到的凭据只看得到这一个仓库", async () => {

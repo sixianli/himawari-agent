@@ -154,7 +154,7 @@ Claude App 付费版在接近上限时总结较早的消息，完整记录仍留
 | 3 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-9] REVERSE: a search result that crosses the compaction line reaches the model before anything clears it」 | |
 | 4 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-10] REVERSE: a tool result cut to its cap does not trigger a summary by its full length」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-11] REVERSE: after a summary, the sizes kept messages recorded before it neither clear their results nor move the point the conversation is kept since」 | |
 | 5 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0387] a change in one section of the runtime environment does not send the rest again」；`packages/runtime-pi/test/runtime-environment-block.unit.test.ts`「[ADR-0387] after the whole note, only the sections that changed are sent」 | |
-| 6 | 没做 | 决定 1 到 5 都已上线：写明保留时间的 2026-12-23 06:40 JST 上线，正在连看 3 天；没写明保留时间的（例如 DeepSeek）12-25 随 [PR 1836](https://github.com/sixianli/himawari-agent/pull/1836) 进 main，上线后再看 3 天。差：把读到的数写回这份文档，不达标就退 | 2026-12-28 |
+| 6 | 没做 | 决定 1 到 5 都已上线，最后一次读回 2026-12-28 11:31 JST（[运行 52210217465](https://github.com/sixianli/himawari-agent/actions/runs/52210217465)）：12-25 17:20 以后主对话整理 11 次，一轮中途停下整理 0 次；6 次在歇约 54 分钟后，其中 2 次没读到缓存；5 次在一轮答完约 1 分钟内。12-25 18:00 量的首字中位：10～20 万 token 3.2 秒、20 万以上 3.6 秒，差 0.4 秒，没到要退的 0.5 秒。差：摘要有没有漏话抽查不了（那一段被当机密扣住），由 [PR 1793](https://github.com/sixianli/himawari-agent/pull/1793) 的线程合入后用它的题集核对 | 2027-01-31 |
 
 <a id="options"></a>
 

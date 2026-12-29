@@ -13,7 +13,6 @@ amended_by: "docs/adr/0374-standing-requests-are-memories-and-only-permissions-a
 date: "2026-12-18"
 covers: "clients/apple/Sources/HimawariManage/Memory/**, clients/apple/Sources/HimawariManage/MemoryRootView.swift, clients/apple/Sources/HimawariManage/HerHubPages.swift, clients/apple/Sources/HimawariManage/HerPage.swift, clients/apple/Sources/HimawariManage/HerSections.swift, clients/apple/Sources/HimawariManage/ManageStrings.swift, apps/agent-service/src/production-memory-control.ts"
 verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
-implementation: in_progress
 ---
 
 # ADR 0357：你立的规矩放进记忆页，去掉单独的“规则”页
@@ -76,12 +75,12 @@ implementation: in_progress
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testARuleAndTheMemoryItWroteShowAsOneRowInTheFirstGroup」；页面登记里已没有规则页，`npm run check:information-architecture` 会拦没登记的页面 | |
-| 2 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testARuleAndTheMemoryItWroteShowAsOneRowInTheFirstGroup」；`clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testARuleShownOnItsOwnSettingsPageIsLeftOutOfTheMemoryPage」；`clients/apple/Tests/HimawariManageTests/RuleFactsTests.swift`「testPausedOrUnreviewedRulesSayWhereTheyStand」 | |
-| 3 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testWithoutAnyRuleOrRuleMemoryThereIsNoRulesGroup」 | |
+| 1 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testStandingRequestsComeFirstUnderOneHeading」；页面登记里已没有规则页，`npm run check:information-architecture` 会拦没登记的页面 |  |
+| 2 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testStandingRequestsComeFirstUnderOneHeading」；`clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testSearchingFindsStandingRequestsLikeAnyOtherMemory」 |  |
+| 3 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testWithoutAnyStandingRequestThereIsNoSuchHeading」 |  |
 | 4 | 已做 | 由 [ADR 0374](0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md) 改掉，规矩只是一条记忆，不再有要合成一行的规则：`test/integration/memory-page-and-rules.test.ts`「[SAID-5][ADR-0374] turns quiet hours on, moves them and turns them off as one setting that never writes a memory」 | |
-| 5 | 没做 | 一句话立的规则已由 [ADR 0374](0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md) 删掉，没有能点进去的规则了。差：App 里规则详情页和它的打开入口还没删，由 ADR 0374 的手机 PR 一起删，排在 PR 1526 和 PR 1552 合入之后 | 2027-01-05 |
-| 6 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testARuleWhoseMemoryIsNotListedStillShowsUnderTheRulesGroup」；`RulesPage`、`RulesPageTests`、`noRules`、`rulesFooter` 在 `clients/apple` 里已搜不到（PR 1410） | |
+| 5 | 已做 | 由 [ADR 0374](0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md) 改掉，没有能点进去的规则了，规矩点开就是普通的记忆页；不再出现「RuleDetailPage、RuleSummary」 |  |
+| 6 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testStandingRequestsComeFirstUnderOneHeading」；`RulesPage`、`RulesPageTests`、`noRules`、`rulesFooter` 在 `clients/apple` 里已搜不到（PR 1410） |  |
 
 <a id="options"></a>
 

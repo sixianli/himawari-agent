@@ -3,22 +3,16 @@ import type {
   ActionLedgerStorePort,
   AppConnectionStorePort,
   ApplePushStorePort,
-  AttentionStatePort,
   AuditLedgerPort,
   AuthorityFence,
   AuthorizationStorePort,
   AutomaticReviewStorePort,
   BackgroundWorkStatePort,
   CacheKeepaliveStorePort,
-  CapabilityExecutionHandleStorePort,
-  CapabilityInvocationReceiptPort,
-  CapabilityInvocationResultPort,
-  CapabilityRegistryStorePort,
   ChatAppStorePort,
   ConversationTurnStorePort,
   DecisionLedgerPort,
   DeviceActionStorePort,
-  ExecutionEnvironmentStorePort,
   ExternalMemoryProposalStorePort,
   FileLabelStorePort,
   GatewayReadModelPort,
@@ -32,7 +26,6 @@ import type {
   McpOAuthStorePort,
   MemoryBasisStorePort,
   MemoryBookStorePort,
-  MemoryCaptureBacklogPort,
   MemoryChangeBatchStorePort,
   MemoryCheckupStorePort,
   MemoryEpisodeStorePort,
@@ -55,6 +48,7 @@ import type {
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
+  PayloadBatchPort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
@@ -65,8 +59,6 @@ import type {
   ProjectStorePort,
   RealEvalStorePort,
   ReliableEventPort,
-  ReliableEventSinkPort,
-  ReviewPrereviewStorePort,
   RunCheckpointStore,
   RunDispatchCandidate,
   RunDispatchPort,
@@ -78,14 +70,12 @@ import type {
   RunPayloadArtifactPort,
   RunReconciliationCandidate,
   RunReconciliationPort,
-  SandboxExecutionJournalPort,
-  SandboxExecutionPreparationPort,
-  SandboxJobJournalPort,
   SchedulerPort,
   SensitiveInterceptionStorePort,
   SessionDeletionStatePort,
   SessionDeviceStatePort,
   SkillTrialStorePort,
+  SoulStorePort,
   SubthreadStorePort,
   ThreadArtifactStorePort,
   ThreadPromptBundleStorePort,
@@ -94,10 +84,12 @@ import type {
   TraceStorePort,
   TrialStorePort,
   VaultStorePort,
+  VoiceCallStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
 import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
+import type { StepResultStorePort } from "@himawari-agent/application/step-results";
 import type { AgentId, OwnerId, ProductAuthorityFence } from "@himawari-agent/domain";
 import type {
   EventSubscription,
@@ -353,6 +345,12 @@ export class SqliteDurableAdapters {
     });
   }
 
+  payloadBatch(ownerId: OwnerId, agentId: AgentId): PayloadBatchPort {
+    return Object.freeze<PayloadBatchPort>({
+      getMany: (refs) => this.context.read("payload.getMany", { ownerId, agentId, refs }),
+    });
+  }
+
   runPayloadArtifactPort(
     ownerId: OwnerId,
     agentId: AgentId,
@@ -498,365 +496,6 @@ export class SqliteDurableAdapters {
     });
   }
 
-  capabilityStore(
-    ownerId: OwnerId,
-    agentId: AgentId,
-  ): CapabilityRegistryStorePort & CapabilityExecutionHandleStorePort {
-    return Object.freeze<CapabilityRegistryStorePort & CapabilityExecutionHandleStorePort>({
-      create: (record) => this.context.write("capability.create", { ownerId, agentId, record }),
-      get: (capabilityRef) =>
-        this.context.read("capability.get", { ownerId, agentId, capabilityRef }),
-      list: () => this.context.read("capability.list", { ownerId, agentId }),
-      save: (record, expectedRevision) =>
-        this.context.write("capability.save", {
-          ownerId,
-          agentId,
-          record,
-          expectedRevision,
-        }),
-      listScheduledJobRefs: (capabilityRef) =>
-        this.context.read("capability.listScheduledJobRefs", { ownerId, agentId, capabilityRef }),
-      invalidateCapabilityAuthority: (record, expectedRevision, revokedAt) =>
-        this.context.write("capability.invalidateAuthority", {
-          ownerId,
-          agentId,
-          record,
-          expectedRevision,
-          revokedAt,
-        }),
-      switchCapabilityVersion: (record, expectedRevision, switchedAt) =>
-        this.context.write("capability.switchVersion", {
-          ownerId,
-          agentId,
-          record,
-          expectedRevision,
-          switchedAt,
-        }),
-      applyCapabilityUpgrades: (upgrades, upgradedAt, registrations = []) =>
-        this.context.write("capability.applyUpgrades", {
-          ownerId,
-          agentId,
-          upgrades,
-          upgradedAt,
-          registrations,
-        }),
-      createExecutionHandle: (handle, options) =>
-        this.context.write("capability.createHandle", { handle, options }),
-      listRunExecutionHandles: (runId, at) =>
-        this.context.read("capability.listRunHandles", { ownerId, agentId, runId, at }),
-      getExecutionHandle: (handleRef) =>
-        this.context.read("capability.getHandle", { ownerId, agentId, handleRef }),
-      revokeExecutionHandle: (handleRef, revokedAt) =>
-        this.context.write("capability.revokeHandle", {
-          ownerId,
-          agentId,
-          handleRef,
-          revokedAt,
-        }),
-      consumeExecutionHandle: (input) => this.context.write("capability.consumeHandle", { input }),
-      revokeCapabilityHandles: (capabilityRef, revokedAt) =>
-        this.context.write("capability.revokeHandles", {
-          ownerId,
-          agentId,
-          capabilityRef,
-          revokedAt,
-        }),
-      endRunExecutionHandles: (runId, endedAt) =>
-        this.context.write("capability.endRunHandles", {
-          ownerId,
-          agentId,
-          runId,
-          endedAt,
-        }),
-    });
-  }
-
-  capabilityInvocationReceiptPort(
-    ownerId: OwnerId,
-    agentId: AgentId,
-  ): CapabilityInvocationReceiptPort {
-    return Object.freeze<CapabilityInvocationReceiptPort>({
-      consume: (input) =>
-        this.context.write("capabilityInvocation.consume", { ownerId, agentId, input }),
-      read: (input) => this.context.read("capabilityInvocation.read", { ownerId, agentId, input }),
-    });
-  }
-
-  sandboxExecutionPreparations(
-    ownerId: OwnerId,
-    agentId: AgentId,
-  ): SandboxExecutionPreparationPort {
-    return Object.freeze<SandboxExecutionPreparationPort>({
-      listRecoveryCandidates: (input) =>
-        this.context.read("capabilityInvocation.sandboxV2.listRecoveryCandidates", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      scheduleRecovery: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.scheduleRecovery", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      beginReservationRecovery: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.beginReservationRecovery", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      finishReservationRecovery: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.finishReservationRecovery", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      validatePreparation: (input) =>
-        this.context.read("capabilityInvocation.sandboxV2.validatePreparation", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      releaseReservation: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.releaseReservation", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      interruptReservation: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.interruptReservation", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      listRunningPrograms: (input) =>
-        this.context.read("capabilityInvocation.sandboxV2.listRunningPrograms", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      readRunInventory: (input) =>
-        this.context.read("capabilityInvocation.sandboxV2.readRunInventory", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      readQueuedByInvocation: (input) =>
-        this.context.read("capabilityInvocation.sandboxV2.readQueuedByInvocation", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      enqueue: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.enqueue", { ownerId, agentId, input }),
-      rebindQueued: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.rebindQueued", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      cancelQueued: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.cancelQueued", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      reserve: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.reserve", { ownerId, agentId, input }),
-      bindAndStart: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.bindAndStart", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      readAdmission: (input) =>
-        this.context.read("capabilityInvocation.sandboxV2.readAdmission", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      assertResultAuthority: (input) =>
-        this.context.read("capabilityInvocation.sandboxV2.assertResultAuthority", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      authorizeReservationResult: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.authorizeReservationResult", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      readAdmissionByInvocation: (input) =>
-        this.context.read("capabilityInvocation.sandboxV2.readAdmissionByInvocation", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      readAdmissionByResource: (input) =>
-        this.context.read("capabilityInvocation.sandboxV2.readAdmissionByResource", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      listAdmissions: (input) =>
-        this.context.read("capabilityInvocation.sandboxV2.listAdmissions", {
-          ownerId,
-          agentId,
-          input,
-        }),
-    });
-  }
-
-  executionEnvironmentStore(ownerId: OwnerId, agentId: AgentId): ExecutionEnvironmentStorePort {
-    const operation = (name: keyof ExecutionEnvironmentStorePort) =>
-      `capabilityInvocation.executionEnvironment.${name}`;
-    return Object.freeze<ExecutionEnvironmentStorePort>({
-      reserve: (input) => this.context.write(operation("reserve"), { ownerId, agentId, input }),
-      beginCreate: (input) =>
-        this.context.write(operation("beginCreate"), { ownerId, agentId, input }),
-      recordCreated: (input) =>
-        this.context.write(operation("recordCreated"), { ownerId, agentId, input }),
-      recordCreateUnknown: (input) =>
-        this.context.write(operation("recordCreateUnknown"), { ownerId, agentId, input }),
-      linkCall: (input) => this.context.write(operation("linkCall"), { ownerId, agentId, input }),
-      completeCall: (input) =>
-        this.context.write(operation("completeCall"), { ownerId, agentId, input }),
-      requestStop: (input) =>
-        this.context.write(operation("requestStop"), { ownerId, agentId, input }),
-      acknowledgeStop: (input) =>
-        this.context.write(operation("acknowledgeStop"), { ownerId, agentId, input }),
-      acceptRelease: (input) =>
-        this.context.write(operation("acceptRelease"), { ownerId, agentId, input }),
-      read: (environmentId) =>
-        this.context.read(operation("read"), { ownerId, agentId, input: { environmentId } }),
-      readRun: (runId) =>
-        this.context.read(operation("readRun"), { ownerId, agentId, input: { runId } }),
-      listLeftovers: (input) =>
-        this.context.read(operation("listLeftovers"), { ownerId, agentId, input }),
-    });
-  }
-
-  sandboxExecutionJournal(ownerId: OwnerId, agentId: AgentId): SandboxExecutionJournalPort {
-    return Object.freeze<SandboxExecutionJournalPort>({
-      admit: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.admit", { ownerId, agentId, input }),
-      read: (input) =>
-        this.context.read("capabilityInvocation.sandboxV2.read", { ownerId, agentId, input }),
-      listPending: (input) =>
-        this.context.read("capabilityInvocation.sandboxV2.listPending", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      beginRecovery: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.beginRecovery", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      finishRecovery: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.finishRecovery", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      interruptRecovery: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.interruptRecovery", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      start: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.start", { ownerId, agentId, input }),
-      append: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.append", { ownerId, agentId, input }),
-      recordOperation: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.recordOperation", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      readResultRecovery: (input) =>
-        this.context.read("capabilityInvocation.sandboxV2.readResultRecovery", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      importResult: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.importResult", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      prepareIntent: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.prepareIntent", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      dispatchIntent: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.dispatchIntent", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      acknowledgeIntent: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.acknowledgeIntent", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      observeIntent: (input) =>
-        this.context.write("capabilityInvocation.sandboxV2.observeIntent", {
-          ownerId,
-          agentId,
-          input,
-        }),
-    });
-  }
-
-  sandboxJobJournal(ownerId: OwnerId, agentId: AgentId): SandboxJobJournalPort {
-    return Object.freeze<SandboxJobJournalPort>({
-      readByInvocation: (input) =>
-        this.context.read("capabilityInvocation.sandboxByInvocation", { ownerId, agentId, input }),
-      listPending: (input) =>
-        this.context.read("capabilityInvocation.sandboxListPending", { ownerId, agentId, input }),
-      admit: (input) =>
-        this.context.write("capabilityInvocation.sandboxAdmit", { ownerId, agentId, input }),
-      append: (input) =>
-        this.context.write("capabilityInvocation.sandboxAppend", { ownerId, agentId, input }),
-      read: (input) =>
-        this.context.read("capabilityInvocation.sandboxRead", { ownerId, agentId, input }),
-    });
-  }
-
-  capabilityInvocationResultPort(
-    ownerId: OwnerId,
-    agentId: AgentId,
-  ): CapabilityInvocationResultPort {
-    return Object.freeze<CapabilityInvocationResultPort>({
-      lookupFrozen: (input) =>
-        this.context.read("capabilityInvocationResult.lookupFrozen", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      observeOutput: (input) =>
-        this.context.write("capabilityInvocationResult.observeOutput", {
-          ownerId,
-          agentId,
-          input,
-        }),
-      lookupOutput: (input) =>
-        this.context.read("capabilityInvocationResult.lookupOutput", {
-          ownerId,
-          agentId,
-          input,
-        }),
-    });
-  }
-
   modelBudgetPort(
     ownerId: OwnerId,
     agentId: AgentId,
@@ -925,18 +564,6 @@ export class SqliteDurableAdapters {
     });
   }
 
-  attentionState(): AttentionStatePort {
-    return Object.freeze<AttentionStatePort>({
-      readPolicyState: (ownerId, agentId) =>
-        this.context.read("attention.readPolicy", { ownerId, agentId }),
-      commitDecision: (input) => this.context.write("attention.commitDecision", { input }),
-      readDelivery: (requestId) => this.context.read("attention.readDelivery", { requestId }),
-      claimDelivery: (requestId, clientId, claimedAt) =>
-        this.context.write("attention.claimDelivery", { requestId, clientId, claimedAt }),
-      settleDelivery: (input) => this.context.write("attention.settleDelivery", { input }),
-    });
-  }
-
   sessionDeletionState(): SessionDeletionStatePort {
     return Object.freeze<SessionDeletionStatePort>({
       create: (record) => this.context.write("deletion.create", { record }),
@@ -979,7 +606,6 @@ export class SqliteDurableAdapters {
       listActive: (ownerId, agentId) =>
         this.context.read("memory.listActive", { ownerId, agentId }),
       markUsed: (memoryIds, usedAt) => this.context.write("memory.markUsed", { memoryIds, usedAt }),
-      appendHistory: (input) => this.context.write("memory.appendHistory", input),
       listHistory: (input) => this.context.read("memory.listHistory", input),
       readHistory: (input) => this.context.read("memory.readHistory", input),
       listHistoryAfter: (input) => this.context.read("memory.listHistoryAfter", input),
@@ -1027,6 +653,8 @@ export class SqliteDurableAdapters {
         this.context.write("memoryBook.decidePersonSuggestion", input),
       createImportBatch: (input) => this.context.write("memoryBook.createImportBatch", input),
       listImportBatches: (input) => this.context.read("memoryBook.listImportBatches", input),
+      listImportBatchesForRuns: (input) =>
+        this.context.read("memoryBook.listImportBatchesForRuns", input),
       markImportUndone: (input) => this.context.write("memoryBook.markImportUndone", input),
       findOwnerMessages: (input) => this.context.read("memoryBook.findOwnerMessages", input),
     });
@@ -1040,18 +668,6 @@ export class SqliteDurableAdapters {
       recordAction: (input) => this.context.write("memoryCheckup.recordAction", input),
       recordUndo: (input) => this.context.write("memoryCheckup.recordUndo", input),
       listConfirmedSince: (input) => this.context.read("memoryCheckup.listConfirmedSince", input),
-    });
-  }
-
-  reviewPrereview(): ReviewPrereviewStorePort {
-    return Object.freeze<ReviewPrereviewStorePort>({
-      listDone: (input) => this.context.read("reviewPrereview.listDone", input),
-      listRecentFailures: (input) => this.context.read("reviewPrereview.listRecentFailures", input),
-      countSince: (input) => this.context.read("reviewPrereview.countSince", input),
-      ownerHistory: (input) => this.context.read("reviewPrereview.ownerHistory", input),
-      listPairs: (input) => this.context.read("reviewPrereview.listPairs", input),
-      record: (input) => this.context.write("reviewPrereview.record", input),
-      recordFailure: (input) => this.context.write("reviewPrereview.recordFailure", input),
     });
   }
 
@@ -1146,6 +762,28 @@ export class SqliteDurableAdapters {
 
   projects(): ProjectStorePort {
     return Object.freeze<ProjectStorePort>({
+      create: (input) => this.context.write("project.create", input),
+      setCoordinator: (input) => this.context.write("project.setCoordinator", input),
+      coordinatedBy: (input) => this.context.read("project.coordinatedBy", input),
+      keepWords: (input) => this.context.write("project.keepWords", input),
+      drop: (input) => this.context.write("project.drop", input),
+      listDrops: (input) => this.context.read("project.listDrops", input),
+      keepForFinal: (input) => this.context.write("project.keepForFinal", input),
+      addLetter: (input) => this.context.write("project.addLetter", input),
+      settleLetter: (input) => this.context.write("project.settleLetter", input),
+      listLetters: (input) => this.context.read("project.listLetters", input),
+      addNote: (input) => this.context.write("project.addNote", input),
+      removeNote: (input) => this.context.write("project.removeNote", input),
+      listNotes: (input) => this.context.read("project.listNotes", input),
+      listWords: (input) => this.context.read("project.listWords", input),
+      listOwnerMessages: (input) => this.context.read("project.listOwnerMessages", input),
+      questionBefore: (input) => this.context.read("project.questionBefore", input),
+      noteQuestion: (input) => this.context.write("project.noteQuestion", input),
+      askedAt: (input) => this.context.read("project.askedAt", input),
+      readLimit: (input) => this.context.read("project.readLimit", input),
+      setLimit: (input) => this.context.write("project.setLimit", input),
+      listHeardWords: (input) => this.context.read("project.listHeardWords", input),
+      markAnswered: (input) => this.context.write("project.markAnswered", input),
       placeOrder: (input) => this.context.write("project.placeOrder", input),
       read: (input) => this.context.read("project.read", input),
       list: (input) => this.context.read("project.list", input),
@@ -1256,6 +894,16 @@ export class SqliteDurableAdapters {
       grade: (input) => this.context.write("skillTrial.grade", input),
       settle: (input) => this.context.write("skillTrial.settle", input),
       spentMicros: (input) => this.context.read("skillTrial.spentMicros", input),
+    });
+  }
+
+  soul(): SoulStorePort {
+    return Object.freeze<SoulStorePort>({
+      versions: (input) => this.context.read("soul.versions", input),
+      save: (input) => this.context.write("soul.save", input),
+      proposals: (input) => this.context.read("soul.proposals", input),
+      propose: (input) => this.context.write("soul.propose", input),
+      settleProposal: (input) => this.context.write("soul.settleProposal", input),
     });
   }
 
@@ -1427,16 +1075,6 @@ export class SqliteDurableAdapters {
     });
   }
 
-  memoryCaptureBacklog(): MemoryCaptureBacklogPort {
-    return Object.freeze<MemoryCaptureBacklogPort>({
-      enqueue: (entry) => this.context.write("memoryCaptureBacklog.enqueue", { entry }),
-      oldest: (input) => this.context.read("memoryCaptureBacklog.oldest", input),
-      recordAttempt: (input) => this.context.write("memoryCaptureBacklog.recordAttempt", input),
-      has: (generationId) => this.context.read("memoryCaptureBacklog.has", { generationId }),
-      remove: (generationId) => this.context.write("memoryCaptureBacklog.remove", { generationId }),
-    });
-  }
-
   memoryChangeBatches(): MemoryChangeBatchStorePort {
     return Object.freeze<MemoryChangeBatchStorePort>({
       position: (input) => this.context.read("memoryChangeBatch.position", input),
@@ -1499,11 +1137,7 @@ export class SqliteDurableAdapters {
       listInsights: (input) => this.context.read("proactive.listInsights", input),
       listDecisions: (input) => this.context.read("proactive.listDecisions", input),
       listProcessed: (input) => this.context.read("proactive.listProcessed", input),
-      reviewedCount: (input) => this.context.read("proactive.reviewedCount", input),
       updateInsight: (input) => this.context.write("proactive.updateInsight", input),
-      rateDecision: (input) => this.context.write("proactive.rateDecision", input),
-      rateProcessed: (input) => this.context.write("proactive.rateProcessed", input),
-      markReviewed: (input) => this.context.write("proactive.markReviewed", input),
       pendingPush: (input) => this.context.read("proactive.pendingPush", input),
       listReadyPushes: (input) => this.context.read("proactive.listReadyPushes", input),
       markPushEnqueued: (input) => this.context.write("proactive.markPushEnqueued", input),
@@ -1602,6 +1236,17 @@ export class SqliteDurableAdapters {
     });
   }
 
+  voiceCalls(): VoiceCallStorePort {
+    return Object.freeze<VoiceCallStorePort>({
+      asked: (input) => this.context.write("voiceCalls.asked", input),
+      metered: (input) => this.context.write("voiceCalls.metered", input),
+      ready: (input) => this.context.write("voiceCalls.ready", input),
+      ended: (input) => this.context.write("voiceCalls.ended", input),
+      endLeftOver: (input) => this.context.write("voiceCalls.endLeftOver", input),
+      since: (input) => this.context.read("voiceCalls.since", input),
+    });
+  }
+
   modelAvailability(): ModelAvailabilityStorePort {
     return Object.freeze<ModelAvailabilityStorePort>({
       list: (input) => this.context.read("modelAvailability.list", input),
@@ -1644,7 +1289,6 @@ export class SqliteDurableAdapters {
       list: (input) => this.context.read("decisionLedger.list", input),
       read: (input) => this.context.read("decisionLedger.read", input),
       rate: (input) => this.context.write("decisionLedger.rate", input),
-      listReviewPool: (input) => this.context.read("decisionLedger.listReviewPool", input),
       rateMany: (input) => this.context.write("decisionLedger.rateMany", input),
       readCalibrationRows: (input) =>
         this.context.read("decisionLedger.readCalibrationRows", input),
@@ -1721,8 +1365,8 @@ export class SqliteDurableAdapters {
       decide: (input) => this.context.write("deviceActions.decide", input),
       setSupportedActions: (input) =>
         this.context.write("deviceActions.setSupportedActions", input),
-      readPolicy: (input) => this.context.read("deviceActions.readPolicy", input),
-      writePolicy: (input) => this.context.write("deviceActions.writePolicy", input),
+      listAbilityChoices: (input) => this.context.read("deviceActions.listAbilityChoices", input),
+      writeAbilityChoice: (input) => this.context.write("deviceActions.writeAbilityChoice", input),
     });
   }
 
@@ -1864,6 +1508,13 @@ export class SqliteDurableAdapters {
     });
   }
 
+  stepResults(): StepResultStorePort {
+    return Object.freeze<StepResultStorePort>({
+      read: (input) => this.context.read("stepResult.read", input),
+      record: (input) => this.context.write("stepResult.record", input),
+    });
+  }
+
   fileLabels(): FileLabelStorePort {
     return Object.freeze<FileLabelStorePort>({
       unlabeled: (input) => this.context.read("fileLabel.unlabeled", input),
@@ -1942,6 +1593,12 @@ export class SqliteDurableAdapters {
       setRunAside: (input) => this.context.write("thread.setRunAside", { input }),
       listSetAside: (input) => this.context.read("thread.listSetAside", { input }),
       readRoundFacts: (query) => this.context.read("thread.readRoundFacts", { query }),
+      decideOwnerWords: (input) => this.context.write("thread.decideOwnerWords", { input }),
+      markOwnerWords: (input) => this.context.write("thread.markOwnerWords", { input }),
+      moveOwnerWords: (input) => this.context.write("thread.moveOwnerWords", { input }),
+      readTakenBackOwnerWords: (input) =>
+        this.context.read("thread.readTakenBackOwnerWords", { input }),
+      unheardOwnerWords: (input) => this.context.read("thread.unheardOwnerWords", { input }),
       makeWay: (input) => this.context.write("thread.makeWay", { input }),
       commitAssistantMessage: (input) =>
         this.context.write("thread.commitAssistantMessage", { input }),
@@ -1955,6 +1612,7 @@ export class SqliteDurableAdapters {
           afterSequence,
           limit,
         }),
+      listMessageSpans: (query) => this.context.read("thread.listMessageSpans", { query }),
       readContextSnapshot: (query) => this.context.read("thread.readContextSnapshot", { query }),
       readLatestRuntimeHistory: (ownerId, agentId, threadId) =>
         this.context.read("thread.readLatestRuntimeHistory", { ownerId, agentId, threadId }),
@@ -1992,6 +1650,10 @@ export class SqliteDurableAdapters {
       readMain: (ownerId, agentId) => this.context.read("thread.readMain", { ownerId, agentId }),
       claimMain: (input) => this.context.write("thread.claimMain", { input }),
       postAgentMessage: (input) => this.context.write("thread.postAgentMessage", { input }),
+      keepCallLines: (input) => this.context.write("thread.keepCallLines", { input }),
+      stopCallReading: (input) => this.context.write("thread.stopCallReading", { input }),
+      readCallSpeech: (input) => this.context.read("thread.readCallSpeech", input),
+      readCallTalkBefore: (input) => this.context.read("thread.readCallTalkBefore", input),
       readRunThought: (input) => this.context.read("thread.readRunThought", input),
     });
   }
@@ -2026,52 +1688,5 @@ export class SqliteDurableAdapters {
     now: string,
   ): Promise<SqliteStartupRecovery> {
     return this.context.write("recovery.run", { scope, now });
-  }
-}
-
-export interface SqliteReliableEventPublisherOptions {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly outbox: SqliteReliableEventOutbox;
-  readonly sink: ReliableEventSinkPort;
-  readonly claimId: () => string;
-  readonly now: () => string;
-  readonly claimDurationMs?: number;
-}
-
-export class SqliteReliableEventPublisher {
-  private readonly options: SqliteReliableEventPublisherOptions;
-
-  constructor(options: SqliteReliableEventPublisherOptions) {
-    this.options = options;
-  }
-
-  async publishBatch(limit: number): Promise<readonly ReliableEventClaim["event"][]> {
-    const claimedAt = this.options.now();
-    const expiresAt = new Date(
-      new Date(claimedAt).valueOf() + (this.options.claimDurationMs ?? 30_000),
-    ).toISOString();
-    const claimId = this.options.claimId();
-    const claims = await this.options.outbox.claim({
-      ownerId: this.options.ownerId,
-      agentId: this.options.agentId,
-      claimId,
-      claimedAt,
-      expiresAt,
-      limit,
-    });
-    const published = [];
-    for (const claim of claims) {
-      const delivery = await this.options.sink.publish(claim.event);
-      published.push(
-        await this.options.outbox.acknowledge({
-          eventId: claim.event.id,
-          claimId,
-          publishedAt: this.options.now(),
-          acknowledgementRef: `${delivery.outcome}:${delivery.eventId}`,
-        }),
-      );
-    }
-    return published;
   }
 }

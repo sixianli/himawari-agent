@@ -24,16 +24,19 @@ public struct ClientCapability: Sendable, Hashable {
     public let type: String
     public let kind: ClientRequestKind
     public let tier: ClientCapabilityTier
-    public let tightenPayload: [String: Bool]?
+    public let tightenPayload: [String: [JSONValue]]?
     public let tightenOpenKeys: [String]
 
     public func requiredTier(payload: JSONValue) -> ClientCapabilityTier {
         guard
             let tightenPayload,
             Set(tightenOpenKeys).isSubset(of: payload.keys),
-            let flags = payload.flags(ignoring: tightenOpenKeys)
+            case let .object(fields) = payload
         else { return tier }
-        return flags == tightenPayload ? .tighten : tier
+        let fixed = fields.filter { !tightenOpenKeys.contains($0.key) }
+        let tightens = fixed.count == tightenPayload.count
+            && fixed.allSatisfy { tightenPayload[$0.key]?.contains($0.value) == true }
+        return tightens ? .tighten : tier
     }
 }
 
@@ -62,16 +65,13 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .v2, type: "approval.allowance.revoke", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "search.authorization.set", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "search.authorization.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "push.kind.set", kind: .command, tier: .change, tightenPayload: ["enabled": false], tightenOpenKeys: ["kind"]),
+        ClientCapability(gateway: .v2, type: "push.kind.set", kind: .command, tier: .change, tightenPayload: ["enabled": [.bool(false)]], tightenOpenKeys: ["kind"]),
         ClientCapability(gateway: .v2, type: "push.status.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "proactive.overview.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "proactive.settings.set", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "proactive.pause", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "proactive.insight.respond", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "proactive.decision.rate", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "proactive.audit.respond", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "proactive.review.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "proactive.review.rate", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "proactive.review.checkup", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "proactive.source.manage", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "proactive.account.disconnect", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
@@ -117,6 +117,9 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .v2, type: "skills.package.change", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "owed.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "owed.change", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
+        ClientCapability(gateway: .v2, type: "soul.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
+        ClientCapability(gateway: .v2, type: "soul.version.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
+        ClientCapability(gateway: .v2, type: "soul.change", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "sensitive.interceptions.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "sensitive.interceptions.clear", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.overview.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
@@ -132,24 +135,25 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .v2, type: "memory.rule.respond", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.create", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.category.set", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "memory.settings.set", kind: .command, tier: .change, tightenPayload: ["capturePaused": true], tightenOpenKeys: []),
+        ClientCapability(gateway: .v2, type: "memory.settings.set", kind: .command, tier: .change, tightenPayload: ["capturePaused": [.bool(true)]], tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.page.viewed", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.person.respond", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "memory.external.respond", kind: .command, tier: .change, tightenPayload: ["keep": false], tightenOpenKeys: ["connectionId", "through", "total", "except"]),
+        ClientCapability(gateway: .v2, type: "memory.external.respond", kind: .command, tier: .change, tightenPayload: ["keep": [.bool(false)]], tightenOpenKeys: ["connectionId", "through", "total", "except"]),
         ClientCapability(gateway: .v2, type: "memory.external.undo", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "memory.mcpSync.projectDecide", kind: .command, tier: .change, tightenPayload: ["approve": false], tightenOpenKeys: ["connectionId", "projectId"]),
+        ClientCapability(gateway: .v2, type: "memory.mcpSync.projectDecide", kind: .command, tier: .change, tightenPayload: ["approve": [.bool(false)]], tightenOpenKeys: ["connectionId", "projectId"]),
         ClientCapability(gateway: .v2, type: "memory.mcpSync.attentionResolve", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.batch.undo", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.review.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.review.respond", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.review.reportMissed", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "memory.classify.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "home.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "search.ask.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.search.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "device.list.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "device.rename", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "device.revoke", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
+        ClientCapability(gateway: .v2, type: "device.abilities.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
+        ClientCapability(gateway: .v2, type: "device.ability.set", kind: .command, tier: .change, tightenPayload: ["choice": [.string("ask"), .string("never")]], tightenOpenKeys: ["abilityId"]),
         ClientCapability(gateway: .v2, type: "server.status.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "developer.screen.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "app.report.submit", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
@@ -184,35 +188,25 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .v2, type: "projects.line.output.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "projects.github.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "projects.merge", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "projects.auto_merge.set", kind: .command, tier: .change, tightenPayload: ["on": false], tightenOpenKeys: ["projectId"]),
+        ClientCapability(gateway: .v2, type: "projects.auto_merge.set", kind: .command, tier: .change, tightenPayload: ["on": [.bool(false)]], tightenOpenKeys: ["projectId"]),
         ClientCapability(gateway: .v2, type: "data.export.start", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "data.export.cancel", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "data.export.status.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "memory.import.duplicates.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.import.preview.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.import.commit", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.import.paste", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.import.undo", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.mutate", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "grant.revoke", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "capability.review", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "capability.install.approve", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "capability.update.respond", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "capability.disable", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "capability.rollback", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "thread.list", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "approval.list", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "approval.detail", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "capability.list", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "capability.detail", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "grant.list", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "grant.detail", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.create", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.message.submit", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.message.submit_configured", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.run.cancel", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.background.stop", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.run.retry", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
+        ClientCapability(gateway: .threadV3, type: "thread.words.place", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.message.commit_assistant", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.rename", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.pin", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
@@ -234,6 +228,7 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .threadV3, type: "thread.task_tree", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.online_computer", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.rounds", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
+        ClientCapability(gateway: .threadV3, type: "thread.step_results", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.search", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.lineage", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
     ]

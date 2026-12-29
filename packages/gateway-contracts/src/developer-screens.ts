@@ -31,6 +31,7 @@ export const DEVELOPER_SCREENS = [
   "machine",
   "app",
   "appbuild",
+  "crashes",
   "hangs",
   "hang",
   "server",

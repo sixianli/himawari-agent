@@ -74,7 +74,6 @@ struct MacMainView: View {
                 openMemoryBatch: { main.openMemoryBatch($0) },
                 openModels: { main.openModels() },
                 openSkill: { main.openSkill($0) },
-                openDoneActions: { main.openDoneActions() },
                 openOwed: { main.openOwed($0) }
             )
                 .frame(maxWidth: DesignTokens.Mac.chatColumnMaxWidth)

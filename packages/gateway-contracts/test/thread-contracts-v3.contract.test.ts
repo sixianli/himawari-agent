@@ -43,6 +43,7 @@ const roundProgress = {
   waitedForRunId: null,
   inBackground: true,
   line: { kind: "done" },
+  receipt: null,
 };
 
 describe("Thread Gateway v3 contracts", () => {
@@ -105,6 +106,23 @@ describe("Thread Gateway v3 contracts", () => {
       null,
     ])
       expect(() => threadRoundProgressSchema.parse({ ...roundProgress, line })).toThrow();
+  });
+
+  it("[ADR-0418] knows five receipts for a sentence, each naming the job it was about", () => {
+    const receipt = {
+      kind: "joined",
+      jobRunId: "run-s1",
+      jobMessageId: "message-s1",
+      heardAt: "2026-08-28T00:00:33.000Z",
+    };
+    for (const kind of ["sending", "waiting_for_step", "joined", "job_done", "separate"])
+      expect(
+        threadRoundProgressSchema.parse({ ...roundProgress, receipt: { ...receipt, kind } }),
+      ).toMatchObject({ receipt: { kind } });
+    for (const patch of [{ kind: "ignored" }, { jobRunId: null }, { heardAt: "刚才" }])
+      expect(() =>
+        threadRoundProgressSchema.parse({ ...roundProgress, receipt: { ...receipt, ...patch } }),
+      ).toThrow();
   });
 
   it("[ADR-0285] describes background work by matter with each subthread's activity and visible to-dos", () => {
@@ -170,6 +188,7 @@ describe("Thread Gateway v3 contracts", () => {
         waitedForRunId: null,
         inBackground: true,
         line: { kind: "waiting" },
+        receipt: null,
       },
     };
     const snapshot = {
@@ -276,6 +295,36 @@ describe("Thread Gateway v3 contracts", () => {
     };
     expect(threadGatewayMessageSchema.parse(rounds)).toEqual(rounds);
     expect(() => threadGatewayMessageSchema.parse({ ...rounds, payload: {} })).toThrow();
+    const stepResults = {
+      ...envelope,
+      kind: "query",
+      type: "thread.step_results",
+      payload: {
+        threadId: "thread:main",
+        runId: "run:main:1",
+        locale: "ja",
+        itemIds: ["tool:1"],
+        write: true,
+      },
+    };
+    expect(threadGatewayMessageSchema.parse(stepResults)).toEqual(stepResults);
+    expect(() =>
+      threadGatewayMessageSchema.parse({
+        ...stepResults,
+        payload: { ...stepResults.payload, locale: "fr" },
+      }),
+    ).toThrow();
+    const stepResultsSnapshot = {
+      ...envelope,
+      kind: "snapshot",
+      type: "thread.step_results_snapshot",
+      payload: {
+        runId: "run:main:1",
+        results: [{ itemId: "tool:1", title: null, result: "未読が 3 通ありました" }],
+        generatedAt: "2026-11-25T00:02:00.000Z",
+      },
+    };
+    expect(threadGatewayMessageSchema.parse(stepResultsSnapshot)).toEqual(stepResultsSnapshot);
     const roundsSnapshot = {
       ...envelope,
       kind: "snapshot",
@@ -614,12 +663,14 @@ describe("Thread Gateway v3 contracts", () => {
               options: null,
               chosenFrom: null,
               spoken: false,
+              call: { callId: "call-1", cut: true, lastWordsRef: "call-stopped:1" },
               files: [],
               memoryNotices: [
                 {
                   batchId: "cascade:7",
                   batchIds: ["cascade:7"],
                   kind: "cascade",
+                  stored: 0,
                   changed: 2,
                   trashed: 0,
                   unsure: 1,
@@ -632,6 +683,13 @@ describe("Thread Gateway v3 contracts", () => {
               letters: [{ mailId: "own-mail:one", sender: "owner" }],
               projects: ["project:01"],
               skillNotices: [{ name: "expense-report", title: "做报销表", version: 1 }],
+              soulNotices: [
+                {
+                  version: 2,
+                  current: true,
+                  changes: [{ before: "先给结论。", after: "只给结论。" }],
+                },
+              ],
               fromChatApp: "LINE",
               sentToChatApp: null,
               owedNotices: [{ itemId: "o-0123456789", missing: "打电话" }],

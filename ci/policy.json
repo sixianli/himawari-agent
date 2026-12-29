@@ -297,28 +297,7 @@
       "allowedModifiers": []
     },
     {
-      "path": "test/fixtures/durable-phase-child.test.ts",
-      "kind": "child-fixture",
-      "project": "child-fixture",
-      "reason": "由 integration 父测试启动的隔离子进程夹具",
-      "allowedModifiers": []
-    },
-    {
-      "path": "test/fixtures/execution-uds-child.test.ts",
-      "kind": "child-fixture",
-      "project": "child-fixture",
-      "reason": "由 integration 父测试启动的隔离子进程夹具",
-      "allowedModifiers": []
-    },
-    {
       "path": "test/fixtures/sqlite-transaction-child.test.ts",
-      "kind": "child-fixture",
-      "project": "child-fixture",
-      "reason": "由 integration 父测试启动的隔离子进程夹具",
-      "allowedModifiers": []
-    },
-    {
-      "path": "test/fixtures/execution-agent-child.test.ts",
       "kind": "child-fixture",
       "project": "child-fixture",
       "reason": "由 integration 父测试启动的隔离子进程夹具",

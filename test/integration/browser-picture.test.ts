@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { readdirSync, readlinkSync, statSync } from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { oneColour } from "../../scripts/operations/browser-walk/picture.mjs";
 import { CALL_MS } from "../fixtures/browser-tool-harness.ts";
@@ -75,7 +78,7 @@ const FRAME_TOP = 60;
 const LATE_MS = 700;
 const LATE_PAGE = `<!doctype html><html><head><title>waiting</title>
 <style>body { margin: 0; width: ${PAGE_MADE_FOR_A_COMPUTER}px; height: 720px } #knob { position: absolute; left: ${SLIDER.left}px; top: ${SLIDER.top}px; width: ${SLIDER.knob}px; height: 40px; background: #333 }</style>
-<script>addEventListener("touchstart", ({ target }) => { if (target.id === "knob") parent.postMessage("touched the knob", "*"); });</script>
+<script>addEventListener("touchstart", ({ target }) => { if (target.id !== "knob") return; parent.postMessage("touched the knob", "*"); fetch("/held"); });</script>
 <link rel="stylesheet" href="/late.css"></head><body><div id="knob"></div></body></html>`;
 
 const framedSlider = (
@@ -85,12 +88,16 @@ const framedSlider = (
 <script>addEventListener("message", ({ data }) => { document.title = data; });</script></body></html>`;
 
 const COVER_COMES_WITHIN_MS = 500;
+const SLOW_MACHINE_MS = 400;
+const slowMachine = `{ const until = performance.now() + ${SLOW_MACHINE_MS}; while (performance.now() < until); }`;
 let cover = () => {};
 const coveringSlider = sliderPage("touch").replace(
   "<script>",
   `<script>
 const listen = window.addEventListener;
 listen.call(window, "pointercancel", () => parent.postMessage("taken away", "*"));
+listen.call(window, "touchstart", ({ target }) => { if (target.id === "knob") fetch("/held"); });
+listen.call(window, "touchend", () => fetch("/let-go"));
 window.addEventListener = (type, ...rest) => {
   listen.call(window, type, ...rest);
   if (type !== "pointercancel") return;
@@ -106,7 +113,7 @@ const COVERED_SLIDER = framedSlider("covering").replace(
   `<div id="cover" hidden style="position: absolute; inset: 0; height: 780px; background: #0f08"></div>
 <script>
 addEventListener("message", ({ data }) => { if (data !== "taken away") document.title = data; });
-fetch("/cover-now").then(() => { cover.hidden = false; });
+fetch("/cover-now").then(() => { cover.hidden = false; ${slowMachine} });
 cover.addEventListener("touchstart", () => { cover.hidden = true; });
 </script>`,
 );
@@ -120,7 +127,7 @@ addEventListener("message", ({ data }) => {
   if (data === "taken away") putAt(${FRAME_TOP});
   else document.title = data;
 });
-fetch("/cover-now").then(() => putAt(${FRAME_TOP + 200}));
+fetch("/cover-now").then(() => { putAt(${FRAME_TOP + 200}); ${slowMachine} });
 </script>`,
 );
 
@@ -183,6 +190,15 @@ async function framesFor(live: Live, spentMs: number, roundTripMs = 0) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
   return frames;
+}
+
+async function visited(path: string, doing: () => void) {
+  const before = visits.length;
+  doing();
+  await vi.waitFor(
+    () => expect(visits.slice(before)).toContainEqual({ path, method: "GET" }),
+    CALL_MS / 2,
+  );
 }
 
 async function scrollFor(live: Live, spentMs: number) {
@@ -551,11 +567,13 @@ describe("[ADR-0392] the page on the owner's screen", () => {
         height: (PHONE.height * PAGE_MADE_FOR_A_COMPUTER) / PHONE.width,
       };
       live.send({ type: "shape", desk: true, screen: PHONE });
-      live.send({
-        type: "tap",
-        x: (SLIDER.left + SLIDER.knob / 2) / desk.width,
-        y: (SLIDER.top + 20 + FRAME_TOP) / desk.height,
-      });
+      await visited("/held", () =>
+        live.send({
+          type: "tap",
+          x: (SLIDER.left + SLIDER.knob / 2) / desk.width,
+          y: (SLIDER.top + 20 + FRAME_TOP) / desk.height,
+        }),
+      );
       live.send({ type: "control", mode: "view" });
       await live.next((message) => message.type === "control" && message.mode === "view");
       expect(await browser.titleBecomes("touched the knob")).toBe("touched the knob");
@@ -585,10 +603,12 @@ describe("[ADR-0392] the page on the owner's screen", () => {
       const at = (x: number) => x / PAGE_MADE_FOR_A_COMPUTER;
       const y = (SLIDER.top + 20 + FRAME_TOP) / deskHeight;
       const start = SLIDER.left + SLIDER.knob / 2;
-      live.send({ type: "press", phase: "down", x: at(start), y });
-      for (let step = 1; step <= 10; step += 1)
-        live.send({ type: "press", phase: "move", x: at(start + (SLIDER.by * step) / 10), y });
-      live.send({ type: "press", phase: "up", x: at(start + SLIDER.by), y });
+      await visited("/held", () => live.send({ type: "press", phase: "down", x: at(start), y }));
+      await visited("/let-go", () => {
+        for (let step = 1; step <= 10; step += 1)
+          live.send({ type: "press", phase: "move", x: at(start + (SLIDER.by * step) / 10), y });
+        live.send({ type: "press", phase: "up", x: at(start + SLIDER.by), y });
+      });
       live.send({ type: "control", mode: "view" });
       await live.next((message) => message.type === "control" && message.mode === "view");
       expect(await browser.titleBecomes(`let go at ${SLIDER.by}`)).toBe(`let go at ${SLIDER.by}`);
@@ -671,6 +691,36 @@ describe("[ADR-0392] the page on the owner's screen", () => {
         () => expect(agents.get("/next")).toMatch(/X11; Linux.* HeadlessChrome\/\d+\S* Safari/u),
         10_000,
       );
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261228-mjnl] draws in memory and never in a file, because the production disk cannot keep up with a finger",
+    async () => {
+      await act({ action: "open", url: "http://ticking.invalid/ticking", place: placeOf(PHONE) });
+      const live = browser.watch(PHONE_WATCH);
+      await live.next((message) => message.type === "ready");
+      await framesFor(live, 500);
+      onTestFinished(() => live.close());
+      const drawnIn = execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8" })
+        .split("\n")
+        .filter((line) => line.includes(`--user-data-dir=${browser.home}`))
+        .flatMap((line) => {
+          const files = `/proc/${line.trim().split(" ")[0]}/fd`;
+          return readdirSync(files).map((name) => {
+            try {
+              return statSync(`${files}/${name}`).size === 0
+                ? ""
+                : readlinkSync(`${files}/${name}`);
+            } catch {
+              return "";
+            }
+          });
+        })
+        .filter((file) => path.basename(file).startsWith(".org.chromium"))
+        .map((file) => path.dirname(file));
+      expect(new Set(drawnIn)).toEqual(new Set(["/dev/shm"]));
     },
     CALL_MS,
   );

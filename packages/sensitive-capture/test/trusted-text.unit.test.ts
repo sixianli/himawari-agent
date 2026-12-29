@@ -120,6 +120,44 @@ describe("trusted text in outbound redaction", () => {
     expect(redactForEgress("验证码 482910", { trusted: ["验证码"] }).text).toBe("验证码 [验证码]");
   });
 
+  it("counts characters, not code units, when it decides whether a trusted entry is long enough", () => {
+    const keyword = "验证码";
+    const padded = (faces: number) => `${"😀".repeat(faces)}${keyword}`;
+    const short = padded(TRUSTED_TEXT_MINIMUM_CHARACTERS - keyword.length - 1);
+    const enough = padded(TRUSTED_TEXT_MINIMUM_CHARACTERS - keyword.length);
+    expect(redactForEgress(`${short} 482910`, { trusted: [short] }).text).toBe(`${short} [验证码]`);
+    expect(redactForEgress(`${enough} 482910`, { trusted: [enough] }).text).toBe(
+      `${enough} 482910`,
+    );
+  });
+
+  it("[I-261229-z7fb] never takes a long trusted text apart to measure it, whatever is being masked", () => {
+    let takenApart = 0;
+    const prompt = Object.assign(new String(FIXED.repeat(40)), {
+      *[Symbol.iterator]() {
+        takenApart += 1;
+        yield* FIXED.repeat(40);
+      },
+    }) as unknown as string;
+    for (const input of ["你好", "验证码 482910", `${FIXED.repeat(40)}{"n":"482910"}`])
+      redactForEgress(input, { trusted: [prompt] });
+    expect(takenApart).toBe(0);
+  });
+
+  it("[I-261229-z7fb] never looks for a trusted text in something shorter than it", () => {
+    let measured = 0;
+    const short = Object.assign(new String(FIXED), {
+      *[Symbol.iterator]() {
+        measured += 1;
+        yield* FIXED;
+      },
+    }) as unknown as string;
+    redactForEgress(FIXED.slice(1), { trusted: [short] });
+    expect(measured).toBe(0);
+    redactForEgress(FIXED, { trusted: [short] });
+    expect(measured).toBe(1);
+  });
+
   it("[I-78] behaves exactly as before when nothing trusted appears", () => {
     for (const input of ["验证码 482910", "你好 1000", "密码：hunter22", ""])
       expect(redactForEgress(input, { trusted: [FIXED] })).toEqual(redactForEgress(input));

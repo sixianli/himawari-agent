@@ -40,20 +40,16 @@ struct MemoryNoticeTests {
         #expect(!unsureOnly.contains("0"))
     }
 
+    @Test func aFileStoredInMemorySaysHowManyItStored() throws {
+        let decoded = try message(#"[{"batchId":"memory-import-1","batchIds":["memory-import-1"],"kind":"import","stored":86,"changed":0,"trashed":0,"unsure":0,"stale":0}]"#)
+        let notice = try #require(decoded.memoryNotices.first)
+        #expect(notice.stored == 86)
+        #expect(MemoryNoticeLine.summary(notice).contains("86"))
+    }
+
     @Test func theDreamLineCountsOnlyWhatItThrewAway() {
         let line = MemoryNoticeLine.summary(MemoryNotice(batchId: "b", kind: .dream, changed: 7, trashed: 2, unsure: 0, stale: 0))
         #expect(line.contains("2"))
         #expect(!line.contains("7"))
-    }
-
-    @Test func theCascadeLineAlsoCountsTheRulesItChanged() throws {
-        let decoded = try message(#"[{"batchId":"cascade:8","kind":"cascade","changed":0,"trashed":0,"unsure":0,"stale":0,"rulesChanged":1,"rulesWaiting":0,"rulesUnsure":2}]"#)
-        let notice = try #require(decoded.memoryNotices.first)
-        #expect(notice == MemoryNotice(batchId: "cascade:8", kind: .cascade, changed: 0, trashed: 0, unsure: 0, stale: 0, rulesChanged: 1, rulesUnsure: 2))
-        let line = MemoryNoticeLine.summary(notice)
-        #expect(line.contains("1"))
-        #expect(line.contains("2"))
-        #expect(!line.isEmpty)
-        #expect(!line.contains("0"))
     }
 }

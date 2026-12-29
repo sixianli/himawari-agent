@@ -108,6 +108,7 @@ export class ProductionAcceptance {
     readonly version: string | null;
     readonly makerRunId: string;
     readonly requirements: readonly AcceptanceRequirement[];
+    readonly alongside?: readonly string[];
   }): Promise<AcceptanceCheckRecord> {
     const requirementsRef = `acceptance-requirements:${digest([input.id])}`;
     await this.#put(requirementsRef, input.requirements);
@@ -119,6 +120,7 @@ export class ProductionAcceptance {
       makerRunId: input.makerRunId,
       requirementsRef,
       requirementIds: input.requirements.map((requirement) => requirement.id),
+      ...(input.alongside ? { alongside: input.alongside } : {}),
       now: this.#options.clock.now(),
     });
   }

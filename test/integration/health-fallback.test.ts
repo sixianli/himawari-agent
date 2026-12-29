@@ -81,11 +81,14 @@ function ask(h: Harness, readMaximumCharacters?: number) {
           runId: createRunId("run-1"),
           toolCallId: `call:${++calls}`,
           capabilityRef: "device.action",
-          capabilityHandleRef: null,
           arguments: { action: "health.read", arguments: { ...ASKED, ...args } } as never,
           dataClassification: "private",
         },
-        { authorize: async () => undefined, markExternalContent: async () => undefined },
+        {
+          authorize: async () => undefined,
+          holdInTrial: async () => undefined,
+          markExternalContent: async () => undefined,
+        },
       )) as { value: Record<string, unknown> }
     ).value;
 }

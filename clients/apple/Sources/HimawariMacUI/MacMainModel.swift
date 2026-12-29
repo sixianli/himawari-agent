@@ -9,7 +9,7 @@ public enum MacDestination: Hashable, Sendable {
     case chat
     case her(HerSection)
 
-    static let sidebarSections: [HerSection] = [.approvals, .memory, .timers, .personalization, .notifications, .passwords, .noMoreAsking]
+    static let sidebarSections: [HerSection] = [.approvals, .memory, .timers, .doneActions, .personalization, .notifications, .passwords, .noMoreAsking]
 }
 
 @MainActor
@@ -31,7 +31,7 @@ public final class MacMainModel {
     private(set) var openedOwed: [String]?
     public private(set) var workspace: HerWorkspace?
     public private(set) var passkeys: PasskeyStore?
-    private static let openedFromChat: Set<MacDestination> = [.her(.doneActions), .her(.owed)]
+    private static let openedFromChat: Set<MacDestination> = [.her(.owed)]
     @ObservationIgnored let app: AppModel
     @ObservationIgnored private var workspaceOrigin: String?
 
@@ -98,11 +98,8 @@ public final class MacMainModel {
         selection = .her(.personalization)
     }
 
-    func openDoneActions() {
-        selection = .her(.doneActions)
-    }
-
     func openOwed(_ itemIds: [String]) {
+        forgetsOpenedPage()
         openedOwed = itemIds
         selection = .her(.owed)
     }
@@ -117,6 +114,7 @@ public final class MacMainModel {
         openedMemoryBatch = nil
         opensModels = false
         openedSkill = nil
+        openedOwed = nil
     }
 
     func go(to destination: MacDestination) {

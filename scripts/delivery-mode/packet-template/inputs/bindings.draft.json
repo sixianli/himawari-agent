@@ -87,8 +87,7 @@
     "unitFragmentPath": "/etc/systemd/system/himawari-prod.service",
     "oldUnitSha256": "S0_DB:service.unitFragmentSha256",
     "oldConfigSha256": "S0_DB:service.configurationSha256",
-    "pairSupervisor": "__PKT_OLD_OPERATIONS__/pair-supervisor.mjs",
-    "workerTokenFile": "/var/lib/himawari/state/secrets/worker-token.json"
+    "pairSupervisor": "__PKT_OLD_OPERATIONS__/pair-supervisor.mjs"
   },
   "smoke": {
     "designer": "Claude",

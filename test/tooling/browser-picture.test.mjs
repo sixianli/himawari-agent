@@ -49,11 +49,11 @@ class Screen extends EventEmitter {
 
   async detach() {}
 
-  shows(data, times = 1) {
+  shows(data, times = 1, scrollOffsetY = 0) {
     this.emit("Page.screencastFrame", {
       data,
       sessionId: 1,
-      metadata: { deviceWidth: 402 * times, deviceHeight: 552 * times, scrollOffsetY: 0 },
+      metadata: { deviceWidth: 402 * times, deviceHeight: 552 * times, scrollOffsetY },
     });
   }
 }
@@ -90,6 +90,28 @@ describe("[ADR-0392] the phone changes how big it wants the picture", () => {
     screen.shows("second");
     await expect.poll(() => offered).toEqual(["first", "second", "sharp"]);
     picture.stop();
+  });
+});
+
+describe("[I-261228-mjnl] a finger asks the picture whether the page has moved", () => {
+  it("knows how far the page went without asking the page, even while no more pictures may leave", async () => {
+    const screen = new Screen();
+    const picture = new Picture(screen, {
+      size: { maxWidth: 1206, maxHeight: 1656, quality: 60 },
+      shape: () => PHONE,
+      flight: new Flight(),
+      document: () => "page",
+      offer: () => true,
+      sharp: async () => null,
+      finger: untouched,
+    });
+    onTestFinished(() => picture.stop());
+    await picture.start();
+    screen.shows("top");
+    expect(picture.scrolled).toBe(0);
+    screen.shows("lower", 1, 120);
+    screen.shows("lowest", 1, 480);
+    expect(picture.scrolled).toBe(480);
   });
 });
 
@@ -444,5 +466,123 @@ describe("[I-261224-ugnp] a picture Chromium never answers", () => {
     const lost = shapes.sharp(page, chromium, wanted).catch(({ message }) => message);
     await vi.advanceTimersByTimeAsync(11_000);
     expect(await lost).toBe("BROWSER_PICTURE_LOST");
+  });
+});
+
+class Line {
+  constructor({ kilobytesPerSecond, roundTripMs }) {
+    this.kilobytesPerSecond = kilobytesPerSecond;
+    this.roundTripMs = roundTripMs;
+    this.freeAt = 0;
+  }
+
+  carry(bytes, arrived) {
+    const now = performance.now();
+    this.freeAt = Math.max(this.freeAt, now) + bytes / this.kilobytesPerSecond;
+    setTimeout(arrived, this.freeAt - now + this.roundTripMs);
+  }
+}
+
+class DrawnScreen extends Screen {
+  asked = [];
+
+  async send(method, params) {
+    if (method === "Page.startScreencast") this.asked.push(params);
+  }
+
+  draws(turn) {
+    const { quality, maxWidth } = this.asked.at(-1);
+    const across = Math.min(maxWidth, 603) / 603;
+    const bytes = 150_000 * (quality / 70) ** 0.65 * across ** 1.7;
+    this.shows(`${turn}`.padEnd(Math.round(bytes), "."), 1, turn);
+  }
+}
+
+describe("[I-261228-mjnl] a phone on a narrow line pushes a page up", () => {
+  const watchOver = async (line, shape = PHONE) => {
+    vi.useFakeTimers({ toFake: ["Date", "performance", "setTimeout", "clearTimeout"] });
+    onTestFinished(() => vi.useRealTimers());
+    const screen = new DrawnScreen();
+    const flight = new Flight();
+    const landed = [];
+    const picture = new Picture(screen, {
+      size: { maxWidth: 1206, maxHeight: 1656, quality: 70 },
+      shape: () => shape,
+      flight,
+      document: () => "page",
+      offer: ({ data }) => {
+        const sentAt = performance.now();
+        line.carry(data.length, () => {
+          landed.push({ data, size: data.length, tookMs: performance.now() - sentAt });
+          picture.landed();
+        });
+        return true;
+      },
+      sharp: async () => ({ data: "sharp", tookMs: 0 }),
+      finger: untouched,
+    });
+    onTestFinished(() => picture.stop());
+    await picture.start();
+    let turn = 0;
+    const push = async (seconds) => {
+      const before = landed.length;
+      for (let each = 0; each < seconds * 30; each += 1) {
+        picture.touched();
+        turn += 1;
+        screen.draws(turn);
+        await vi.advanceTimersByTimeAsync(1000 / 30);
+      }
+      return landed.slice(before);
+    };
+    return { push, flight, landed };
+  };
+
+  it("gets smaller pictures, so many more of them arrive and none waits long", async () => {
+    const { push } = await watchOver(new Line({ kilobytesPerSecond: 625, roundTripMs: 150 }));
+    await push(3);
+    const pictures = await push(3);
+    expect(pictures.length / 3).toBeGreaterThan(12);
+    expect(Math.max(...pictures.map(({ tookMs }) => tookMs))).toBeLessThan(500);
+  });
+
+  it("gets a clear picture once the page stands still, also where moving pictures are never small", async () => {
+    const { push, landed } = await watchOver(
+      new Line({ kilobytesPerSecond: 625, roundTripMs: 150 }),
+      { width: 1206, height: 1656, scale: 1, mobile: false },
+    );
+    await push(3);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(landed.at(-1).data).toBe("sharp");
+  });
+
+  it("gets full pictures again once the line is wide", async () => {
+    const line = new Line({ kilobytesPerSecond: 625, roundTripMs: 150 });
+    const { push } = await watchOver(line);
+    const narrow = await push(4);
+    line.kilobytesPerSecond = 20_000;
+    line.roundTripMs = 20;
+    await push(4);
+    const wide = await push(1);
+    expect(narrow.at(-1).size).toBeLessThan(100_000);
+    expect(wide.at(-1).size).toBe(150_000);
+  });
+
+  it("gets full pictures from the start on a wide line", async () => {
+    const { push } = await watchOver(new Line({ kilobytesPerSecond: 20_000, roundTripMs: 80 }));
+    const pictures = await push(4);
+    expect(new Set(pictures.map(({ size }) => size))).toEqual(new Set([150_000]));
+  });
+
+  it("can be told afterwards how wide the line was", async () => {
+    const { push, flight } = await watchOver(
+      new Line({ kilobytesPerSecond: 625, roundTripMs: 150 }),
+    );
+    await push(6);
+    const { pictures, kilobytes, backMs, kilobytesPerSecond } = flight.told();
+    expect(pictures).toBeGreaterThan(50);
+    expect(kilobytes).toBeGreaterThan(1_000);
+    expect(backMs).toBeGreaterThanOrEqual(150);
+    expect(kilobytesPerSecond).toBeGreaterThan(400);
+    expect(kilobytesPerSecond).toBeLessThan(800);
   });
 });

@@ -49,6 +49,19 @@ addEventListener("mouseup", (event) => {
 </script>
 </body></html>`;
 
+const BUSY_URL = "http://live-test.invalid/busy";
+const BUSY_MS = 5_000;
+const BUSY_PAGE = DRAG_PAGE.replace(
+  "</body>",
+  `<script>
+fetch("/told").then(() => {
+  const until = Date.now() + ${BUSY_MS};
+  while (Date.now() < until);
+});
+</script></body>`,
+);
+let keepBusy: () => void = () => undefined;
+
 const PAPERS_URL = "http://live-test.invalid/papers";
 const PAPERS_PAGE = `<!doctype html><html><head><title>papers</title><style>
 body { margin: 0 }
@@ -94,10 +107,15 @@ const titleBecomes = browser.titleBecomes.bind(browser);
 beforeAll(
   () =>
     browser.start((request, response) => {
+      if (request.url?.endsWith("/told")) {
+        keepBusy = () => void response.end("now");
+        return;
+      }
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       if (request.url?.endsWith("/papers")) response.end(PAPERS_PAGE);
       else if (request.url?.endsWith("/slide")) response.end(SLIDE_PAGE);
       else if (request.url?.endsWith("/login")) response.end(LOGIN_PAGE);
+      else if (request.url?.endsWith("/busy")) response.end(BUSY_PAGE);
       else response.end(request.url?.endsWith("/drag") ? DRAG_PAGE : PAGE);
     }),
   CALL_MS,
@@ -423,6 +441,26 @@ describe("watching and taking over the browser", () => {
       await live.next((message) => message.type === "control");
       expect(await titleBecomes(`slid:70:w${width}`)).toBe(`slid:70:w${width}`);
 
+      await live.close();
+      expect(await act({ action: "open", url: PAGE_URL })).toMatchObject({ ok: true });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261226-f7ut] shows the spot Himawari pointed at though the page was too busy to answer when the owner took over",
+    async () => {
+      const opened = (await act({ action: "open", url: BUSY_URL })) as { text?: string };
+      const ref = /\[(e\d+) slider/u.exec(opened.text ?? "")?.[1] ?? "";
+      const live = browser.watch();
+      await live.frame();
+      keepBusy();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      live.send({ type: "control", mode: "takeover", spot: ref });
+      const spot = await live.next((message) => message.type === "spot");
+      expect(spot.box?.width ?? 0).toBeGreaterThan(0);
+      live.send({ type: "control", mode: "view" });
+      await live.next((message) => message.type === "control" && message.mode === "view");
       await live.close();
       expect(await act({ action: "open", url: PAGE_URL })).toMatchObject({ ok: true });
     },

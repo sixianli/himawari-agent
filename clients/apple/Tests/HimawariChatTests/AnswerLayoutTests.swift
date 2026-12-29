@@ -1,6 +1,7 @@
 import CoreText
 import Foundation
 import HimawariCore
+import HimawariDesign
 import Testing
 @testable import HimawariChat
 
@@ -119,6 +120,7 @@ struct AnswerLayoutTests {
         #expect(link.text == "这里")
         #expect(!link.rects.isEmpty)
         #expect(link.underlines.count == link.rects.count)
+        #expect(link.touchAreas == link.rects.map { $0.insetBy(dx: -4, dy: -4) })
         #expect(box.marks.count == 1)
         #expect(box.spoken == "看 这里 和 npm test")
     }
@@ -200,5 +202,98 @@ struct AnswerLayoutTests {
         let dark = AnswerLayoutEngine.make("你好", streaming: false, style: darkStyle)
         #expect(light.palette.text != dark.palette.text)
         #expect(AnswerLayouts.key("你好", streaming: false, style: style) != AnswerLayouts.key("你好", streaming: false, style: darkStyle))
+    }
+
+    private let size = DesignTokens.TypeScale.answer.size
+
+    private func rightEdge(_ line: AnswerLine) -> CGFloat {
+        line.origin.x + line.width
+    }
+
+    @Test func everyFullLineOfAParagraphEndsAtTheSameRightEdgeAndTheLastOneIsLeftAlone() throws {
+        let text = "因为微信里「打开文件」那一步不会运行网页脚本，所以想让它能玩，只能给它一个网址。放网址就要找地方托管，我按手头能用的挨个试过：先是 GitHub，再是 Catbox，花了 15 分钟。"
+        let farthest = size * DesignTokens.Chat.answerStretchMost
+        for width in [288, 320, 333] as [CGFloat] {
+            let box = try #require(boxes(AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: width, displayScale: 3))).first)
+            #expect(box.lines.count > 3)
+            let left = box.lines.dropLast().map { width - rightEdge($0) }
+            let short = left.filter { abs($0) >= 0.2 }
+            #expect(short.allSatisfy { $0 > farthest }, "at \(width) lines fall short by \(left)")
+            #expect(short.count <= 1, "at \(width) lines fall short by \(left)")
+            #expect(box.lines.allSatisfy { rightEdge($0) <= width + 0.02 })
+        }
+    }
+
+    @Test func aLineThatFallsFarShortBecauseOfALongWordIsNotPulledApart() throws {
+        let box = try #require(boxes(AnswerLayoutEngine.make("订单页在这里 https://www.odakyu-travel.co.jp/hakone", streaming: false, style: AnswerStyle(width: 200, displayScale: 3))).first)
+        let first = try #require(box.lines.first)
+        #expect(rightEdge(first) < 200 - size * DesignTokens.Chat.answerStretchMost)
+    }
+
+    @Test func twoMarksInARowTakeOneAndAHalfCharactersAndEnglishStandsAQuarterFromChinese() throws {
+        func width(_ text: String) throws -> CGFloat {
+            try #require(boxes(AnswerLayoutEngine.make(text, streaming: false, style: style)).first).widest
+        }
+        let one = try width("价价价价") / 4
+        #expect(abs(try width("价，「价") - 3.5 * one) < 0.3)
+        #expect(abs(try width("价，价") - 3 * one) < 0.3)
+        let latin = try width("Mac")
+        #expect(abs(try width("价Mac价") - (2 * one + latin + 0.5 * size)) < 0.3)
+        #expect(abs(try width("价Mac价") - (try width("价 Mac 价"))) < 0.3)
+    }
+
+    @Test func spacingOnlyChangesHowItLooksNotTheWords() throws {
+        let text = "价，「价」和Mac、`npm`都在"
+        let box = try #require(boxes(AnswerLayoutEngine.make(text, streaming: false, style: style)).first)
+        #expect(box.spoken == "价，「价」和Mac、npm都在")
+    }
+
+    @Test func headingsStepDownInThreeSizesWithMoreRoomAboveThanBelow() {
+        let layout = AnswerLayoutEngine.make("开头\n# 一级\n文\n## 二级\n文\n### 三级\n文", streaming: false, style: style)
+        let all = boxes(layout)
+        let headings = all.filter(\.header)
+        #expect(headings.map(\.lineHeight).map { ($0 * 10).rounded() / 10 } == [28, 25.2, 22.4])
+        for (index, box) in all.enumerated().dropFirst() {
+            let gap = box.frame.minY - all[index - 1].frame.maxY
+            #expect(abs(gap - (box.header ? DesignTokens.Chat.answerHeadingTop : DesignTokens.Chat.answerHeadingBottom)) < 0.01)
+        }
+    }
+
+    @Test func theLastLineOfAHeadingKeepsAtLeastThreeCharacters() throws {
+        let heading = "住哪里，以及为什么没有选最便宜的那一家旅馆"
+        for width in stride(from: 200, through: 340, by: 7) as StrideThrough<CGFloat> {
+            let box = try #require(boxes(AnswerLayoutEngine.make("## \(heading)", streaming: false, style: AnswerStyle(width: width, displayScale: 3))).first)
+            guard box.lines.count > 1, let last = box.lines.last else { continue }
+            #expect(last.width >= 2.9 * size, "at \(width) the last line is \(last.width) wide")
+        }
+    }
+
+    @Test func listItemsKeepOneGapOneTextEdgeAndTheirNumbersLineUpOnTheRight() throws {
+        let layout = AnswerLayoutEngine.make("8. 八\n\n9. 九\n10. 十\n   - 里面\n11. 十一", streaming: false, style: style)
+        let all = boxes(layout)
+        let signs = stride(from: 0, to: all.count, by: 2).map { all[$0] }
+        let texts = stride(from: 1, to: all.count, by: 2).map { all[$0] }
+        #expect(texts.map(\.spoken) == ["8. 八", "9. 九", "10. 十", "• 里面", "11. 十一"])
+        for (upper, lower) in zip(texts, texts.dropFirst()) {
+            #expect(abs(lower.frame.minY - upper.frame.maxY - DesignTokens.Chat.answerItemGap) < 0.01)
+        }
+        let outer = [0, 1, 2, 4]
+        #expect(Set(outer.map { texts[$0].frame.minX }).count == 1)
+        let numberEnds = outer.map { signs[$0].frame.maxX }
+        #expect((numberEnds.max() ?? 0) - (numberEnds.min() ?? 0) < 0.01)
+        #expect(abs(texts[3].frame.minX - texts[2].frame.minX - DesignTokens.Chat.answerItemColumn) < 0.01)
+        #expect(signs.allSatisfy { $0.frame.minX >= 0 })
+    }
+
+    @Test func inlineCodeIsSmallerThanTheWordsAndOnlyItsTwoEndsAreRound() throws {
+        let layout = AnswerLayoutEngine.make("订单页在 `https://www.odakyu-travel.co.jp/hakone/2027/detail.html` 里", streaming: false, style: AnswerStyle(width: 240, displayScale: 3))
+        let box = try #require(boxes(layout).first)
+        #expect(box.marks.count > 1)
+        #expect(box.marks.map(\.starts) == [true] + Array(repeating: false, count: box.marks.count - 1))
+        #expect(box.marks.map(\.ends) == Array(repeating: false, count: box.marks.count - 1) + [true])
+        #expect(box.marks.allSatisfy { $0.rect.minX >= 0 && $0.rect.maxX <= 240.5 }, "\(box.marks.map(\.rect))")
+        let code = (box.string.string as NSString).range(of: "odakyu")
+        let font = box.string.attribute(NSAttributedString.Key(kCTFontAttributeName as String), at: code.location, effectiveRange: nil) as! CTFont
+        #expect(CTFontGetSize(font) == size * DesignTokens.Chat.answerCodeShare)
     }
 }

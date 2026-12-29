@@ -721,6 +721,7 @@ describe("SQLite product-state transaction boundary", () => {
       payloadRefs: ["payload-sqlite-full"],
     });
     const limiter = openQualifiedDatabase(paths.databasePath);
+    limiter.exec("VACUUM");
     const currentPages = limiter.pragma("page_count", { simple: true }) as number;
     limiter.pragma(`max_page_count = ${currentPages}`);
     limiter.close();

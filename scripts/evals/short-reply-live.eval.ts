@@ -15,12 +15,14 @@ import { describe, expect, it } from "vitest";
 import { fixedTimeZone } from "../../packages/application/src/services/owner-time-zone-book.ts";
 import { conversationRecallText } from "../../packages/memory-engine/src/conversation-recall.ts";
 import type { ConversationTurnHit } from "../../packages/memory-engine/src/conversation-turns.ts";
+import { conversationRecallTokens } from "../../packages/memory-engine/src/recalled-lines.ts";
 import { sentMaterial } from "../../packages/runtime-pi/src/turn-material.ts";
 import {
   OPENCODE_GO_COST,
   OPENCODE_GO_MODEL,
 } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
+import { withFactorySoul } from "./main-thread-system.ts";
 import { type ShortReplyQuestion, scoreShortReply } from "./short-reply-score.mjs";
 
 const QUESTIONS_FILE = "test/fixtures/short-reply-eval/questions.json";
@@ -43,7 +45,6 @@ const PRICE = process.env["EVAL_MODEL_COST"]?.trim()
   : OPENCODE_GO_COST;
 const MAX_TOKENS = 1_500;
 const TIME_ZONE = "Asia/Tokyo";
-const RECALL_CHARACTERS = 20_000;
 const REBUILT_ROUNDS = 350;
 const START = Date.parse("2026-12-10T01:00:00.000Z");
 const MINUTE = 60_000;
@@ -68,6 +69,7 @@ const model: Model<Api> = {
   cost: PRICE,
   contextWindow: 1_000_000,
   maxTokens: MAX_TOKENS,
+  headers: { "x-opencode-session": "himawari-short-reply-eval" },
 };
 
 const tools: Tool[] = [
@@ -123,6 +125,7 @@ function fillerRound(index: number): readonly [string, string] {
 
 function recalled(question: ShortReplyQuestion): string {
   const line = (sequence: number, role: "owner" | "agent", text: string) => ({
+    messageId: `message:eval-${sequence}`,
     sequence,
     role,
     committedAt: new Date(START - (2_000 - sequence) * MINUTE).toISOString(),
@@ -142,7 +145,7 @@ function recalled(question: ShortReplyQuestion): string {
     score: 1 / (index + 1),
   })) as unknown as ConversationTurnHit[];
   const text = conversationRecallText(hits, {
-    maximumCharacters: RECALL_CHARACTERS,
+    maximumTokens: conversationRecallTokens(model.contextWindow),
     timeZone: fixedTimeZone(TIME_ZONE),
   });
   if (!text) throw new Error("EVAL_RECALL_EMPTY");
@@ -199,9 +202,11 @@ async function ask(messages: Message[]): Promise<AssistantMessage> {
   if (!budget)
     throw new Error("EVAL_CONFIRM_COST_REQUIRED 设 EVAL_CONFIRM_COST 作为这次最多花的美元数");
   const context = {
-    systemPrompt: [CHAT_IDENTITY, CHAT_TURN_MATERIAL_RULES, CHAT_TASK_BOUNDARY]
-      .map((entry) => entry.text)
-      .join("\n\n"),
+    systemPrompt: withFactorySoul(
+      [CHAT_IDENTITY, CHAT_TURN_MATERIAL_RULES, CHAT_TASK_BOUNDARY]
+        .map((entry) => entry.text)
+        .join("\n\n"),
+    ),
     tools,
     messages,
   };
