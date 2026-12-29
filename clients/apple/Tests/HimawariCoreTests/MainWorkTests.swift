@@ -44,12 +44,12 @@ final class MainWorkTests: XCTestCase {
         let lastFrame = work.reading()
 
         used = ProcessorTime(thread: 1.003, process: 5.09)
-        XCTAssertEqual(work.reading().since(lastFrame).label, "unmarked:cpu-3-of-90")
+        XCTAssertEqual(work.reading().since(lastFrame).label, "cpu-3-of-90:unmarked")
 
         let next = work.reading()
         work.note("page-view")
         used = ProcessorTime(thread: 1.063, process: 5.15)
-        XCTAssertEqual(work.reading().since(next).label, "page-view:cpu-60-of-60")
+        XCTAssertEqual(work.reading().since(next).label, "cpu-60-of-60:page-view")
     }
 
     @MainActor

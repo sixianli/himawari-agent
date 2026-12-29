@@ -34,7 +34,7 @@ public struct MainWorkTotals: Equatable, Sendable {
             .map { "\($0.name)-\($0.milliseconds)" }
         let parts = heavy + notes.keys.sorted().prefix(Self.namedAtMost)
         let named = parts.isEmpty ? ["unmarked"] : parts
-        return (named + [processor?.label].compactMap(\.self)).joined(separator: ":")
+        return ([processor?.label].compactMap(\.self) + named).joined(separator: ":")
     }
 
     private static let namedAtMost = 3
