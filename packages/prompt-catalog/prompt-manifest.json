@@ -2379,6 +2379,21 @@
     "changedIn": "ADR 0341 决定 1–4、8",
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
+  "reviews.ending.check": {
+    "sha256": "94c71247e09ae88fa33c13a6b00323efcb3ca61df14202becec5c4a307dad980",
+    "changedIn": "I-261225-k1df",
+    "reason": "回顾在话里说已经提醒了、下一次也定好了，其实都没做：结束前把系统记录的步骤和真正排着的回顾给它看一次，说了没做的当场真的做"
+  },
+  "reviews.ending.unscheduled": {
+    "sha256": "1bf2cb4b2b2d8458d96640acf1530334c4dc36fb483ef40cbdc33de05297c067",
+    "changedIn": "I-261225-k1df",
+    "reason": "回顾在话里说已经提醒了、下一次也定好了，其实都没做：结束前把系统记录的步骤和真正排着的回顾给它看一次，说了没做的当场真的做"
+  },
+  "reviews.ending.untold": {
+    "sha256": "f4f04191b26d23acfa098017901e679fcb58bfdad9b5355a0b42595531cb9a79",
+    "changedIn": "I-261225-k1df",
+    "reason": "回顾在话里说已经提醒了、下一次也定好了，其实都没做：结束前把系统记录的步骤和真正排着的回顾给它看一次，说了没做的当场真的做"
+  },
   "run-ending.gap.could-start": {
     "sha256": "d63c31e33f403b37cd91455f048ac02d5ca59a6b4e883c0127dc35943fa3786e",
     "changedIn": "ADR 0400",

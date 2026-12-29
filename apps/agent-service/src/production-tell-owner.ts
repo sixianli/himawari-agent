@@ -33,6 +33,7 @@ import { isReminderEvent, reminderMessageId } from "./production-reminder-inbox.
 
 type Post = Parameters<ThreadCommandService["postAgentMessage"]>[0];
 
+export const TELL_OWNER_TOOL = "user_notify";
 export const TELL_OWNER_CAPABILITY_REF = "owner.tell";
 const TEXT_LIMIT = 4000;
 const REASON_LIMIT = 1000;
@@ -54,7 +55,7 @@ export class TellOwnerInputError extends Error {
 
 export function tellOwnerDescriptor(): RuntimeToolDescriptor {
   return {
-    name: "user_notify",
+    name: TELL_OWNER_TOOL,
     capabilityRef: TELL_OWNER_CAPABILITY_REF,
     description: TOOL_TELL_OWNER.text,
     parameters: {
