@@ -2,15 +2,15 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "5a3a5836cd1f"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrEHUgRSpSYrK43kRTgEsTzk"
-approved_at: "2026-12-18T01:44:34Z"
-approved_choice: "同意，照 ADR 和原型做"
+approved_version: "34bef3c736db"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrMjAcFGsJDshxLdvYDqthjq"
+approved_at: "2026-12-29T14:47:23Z"
+approved_choice: "同意，点发送就收起"
 supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-18"
-covers: "clients/apple/Sources/HimawariShare/**, clients/apple/Sources/HimawariCore/Handover.swift, clients/apple/App/ShareExtension/**"
+covers: "clients/apple/Sources/HimawariShare/**, clients/apple/Sources/HimawariCore/Handover*.swift, clients/apple/App/ShareExtension/**, packages/platform-node/src/device-shares.ts"
 verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 implementation: implemented
 ---
@@ -85,12 +85,12 @@ implementation: implemented
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「aScreenshotSharedWithoutWordsIsSentToTheMainThreadAsAPictureMessage」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「[I-261224-vj48] a shared link is written in the message」 | |
+| 1 | 已做 | `test/integration/device-shares.test.ts`「一张截屏一次请求就成一条消息，模型看的图和原件都一字节不差」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「[I-261224-vj48] a shared link is written in the message」 | |
 | 2 | 已做 | `clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords」 | |
-| 3 | 没做 | 2026-12-29 改成点发送就收起、系统后台传；由线程「修好截图分享一直转圈」在同一个 PR 里做 | 2027-01-12 |
+| 3 | 已做 | `clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「[I-261229-rll1] sending asks the server nothing: the picture is on this phone and with the system when the sheet closes」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「aBusyServerIsAskedAgainLaterWithAFreshSignatureAndNothingIsLost」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「aRefusedShareIsToldOnceWithItsReasonAndNotSentAgain」；`test/integration/device-shares.test.ts`「系统原样重发同一个请求、主对话已经往前走了，都不报错也不多发一条」；`clients/apple/App/UITests/EndToEndTests.swift`「testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot」 | |
 | 4 | 已做 | `clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「severalScreenshotsGoInOneMessageEachWithItsOwnUpload」；`clients/apple/App/UITests/ShareToHimawariTests.swift`「testMoreItemsThanTheServerAllowsSaysHowManyAndCannotBeSent」 | |
 | 5 | 已做 | `clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheSheetSpeaksTheLanguageTheAppUsesNotTheSystemOne」 | |
-| 6 | 已做 | `clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「whatYouWriteAndThePictureArriveTogetherInOneMainThreadMessage」；`clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheSheetSpeaksTheLanguageTheAppUsesNotTheSystemOne」；`apps/agent-service/test/production-http-composition.unit.test.ts`「[ADR 0355] lands what the share extension sends in the main thread and opens no other thread」 | |
+| 6 | 已做 | `clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords」；`test/integration/device-shares.test.ts`「一张截屏一次请求就成一条消息，模型看的图和原件都一字节不差」；`clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheSheetSpeaksTheLanguageTheAppUsesNotTheSystemOne」；`apps/agent-service/test/production-http-composition.unit.test.ts`「[ADR 0355] lands what the share extension sends in the main thread and opens no other thread」 | |
 
 <a id="delivery-order"></a>
 

@@ -32,7 +32,7 @@ public enum SafariBridge {
             reply["button"] = title
             reply["link"] = url.absoluteString
         }
-        if phase.closesItself {
+        if phase.isDone {
             let delay = HandoverSheetPhase.closeDelay.components
             reply["closeAfterMs"] = Int(delay.seconds * 1000 + delay.attoseconds / 1_000_000_000_000_000)
         }

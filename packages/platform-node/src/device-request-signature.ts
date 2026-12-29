@@ -60,6 +60,7 @@ export interface VerifyDeviceRequestInput {
   readonly request: DeviceSignedRequest;
   readonly expectedAuthority: string;
   readonly toleranceSeconds: number;
+  readonly maximumAgeSeconds?: number;
   readonly now: Date;
   readonly lookupKeys: (deviceId: string) => Promise<DeviceKeyLookup | undefined>;
   readonly requireConfirm?: boolean;
@@ -208,6 +209,13 @@ export function publicKeyFromSpkiBase64(value: string): KeyObject {
   return key;
 }
 
+export function claimedDeviceId(signatureInput: string | undefined): string | undefined {
+  if (signatureInput === undefined) return undefined;
+  return splitMembers(signatureInput)
+    .map(parseInputMember)
+    .find((member) => member.label === DEVICE_SIGNATURE_LABELS.device)?.keyid;
+}
+
 export async function verifyDeviceRequest(
   input: VerifyDeviceRequestInput,
 ): Promise<VerifiedDeviceRequest> {
@@ -251,7 +259,8 @@ export async function verifyDeviceRequest(
   }
 
   const nowSeconds = Math.floor(input.now.getTime() / 1000);
-  if (Math.abs(nowSeconds - deviceMember.created) > input.toleranceSeconds)
+  const age = nowSeconds - deviceMember.created;
+  if (age > (input.maximumAgeSeconds ?? input.toleranceSeconds) || -age > input.toleranceSeconds)
     throw new DeviceSignatureError(
       DEVICE_SIGNATURE_ERROR_CODES.CLOCK_SKEW,
       input.now.toISOString(),

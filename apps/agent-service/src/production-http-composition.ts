@@ -362,7 +362,7 @@ export class ProductionHttpCompositionError extends Error {
 }
 
 const DEVICE_COMMAND_PATHS: ReadonlySet<string> = new Set(
-  ["messages", "threads", "gateway", "approvals/respond", "home/act"].map(
+  ["messages", "shares", "threads", "gateway", "approvals/respond", "home/act"].map(
     (route) => `/api/device/v1/${route}`,
   ),
 );

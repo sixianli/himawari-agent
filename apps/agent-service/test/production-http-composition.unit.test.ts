@@ -558,6 +558,25 @@ describe("production HTTP composition", () => {
           limit: 10,
         });
         expect(detail.json()).toMatchObject({ payload: { runs: [{ status: "accepted" }] } });
+
+        const header = Buffer.from(
+          JSON.stringify({ shareId: "share-extension-share-01", text: "再看看这个", count: 0 }),
+        );
+        const length = Buffer.alloc(4);
+        length.writeUInt32BE(header.length);
+        const whole = await device.request(
+          "POST",
+          "/api/device/v1/shares",
+          Buffer.concat([length, header]),
+        );
+        expect(whole.statusCode, whole.body).toBe(200);
+        expect(whole.json()).toEqual({ state: "sent", threadId: main.payload.thread.threadId });
+        expect(acceptedCommandPaths).toContain("/api/device/v1/shares");
+        const after = await query("thread.main", {});
+        expect(
+          (after.json() as { payload: { thread: { messageWatermark: number } } }).payload.thread
+            .messageWatermark,
+        ).toBe(2);
       } finally {
         await composition.close();
         await repository.close();
