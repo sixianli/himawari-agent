@@ -113,7 +113,7 @@ flowchart LR
 - **重新打开的页面。** 页面重新加载后，之前读到的元素编号作废：这时按旧编号点或填会报 `BROWSER_PAGE_REOPENED`，让模型先读一遍，不会点错地方。
 - **没有时限的卡。** `hand_over` 发卡后就返回，这一轮结束；卡里记着网址、当时看到的时间和（登录时）那两格的叫法，网址只在服务器上用，不经设备接口给出。你答完卡由 `apps/agent-service/src/production-browser-hand-overs.ts` 送进收件箱开新的一轮；分身留的卡回到那个分身，分身已经收起就回主对话，还有卡没答的分身不收起。卡发出后画面上写着在等你，你点“先不用”就不再这样写。
 - **从卡片打开网页。** 和 Himawari 自己打开网页走同一条路（[ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md)），所以隔天点开时也看得到“正在打开”，网站不回应会说清楚，点“再试一次”有用。点开只是看一眼、没碰网页就收起画面，不算交还，卡还留着；碰过网页再收起，才当成交还（`BrowserLiveModel` 的 `putAway`）。
-- **卡上写什么。** 停在哪一页、当时看到的时间由程序填；商店、东西、价钱、放在谁的购物车由模型按页面写，格式和提交前那张卡一样（[ADR 0383](0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md#decision)）。公开浏览器里带内容的卡，“不要”那个按钮是“清掉”。
+- **卡上写什么。** 停在哪一页由程序填；卡上有东西和价钱时，程序再写当时看到的时间（价钱会变），只是请你登录或点一下验证的卡不写；商店、东西、价钱、放在谁的购物车由模型按页面写，格式和提交前那张卡一样（[ADR 0383](0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md#decision)）。公开浏览器里带内容的卡，“不要”那个按钮是“清掉”。
 - **看和清。** 设备接口 `GET browser/kept-sites` 和 `POST browser/kept-sites/clear`（带 `host` 清一个，带 `everything: true` 全清），界面在 `clients/apple/Sources/HimawariManage/Vault/BrowserSitesSection.swift`。清一个网站时清掉它所在域名下的 cookie、站点存储和另存的那一页，别的网站不动。
 - **什么算被拒。** 工具说明写清：页面写着拒绝访问、把云端浏览器当成机器人拦下才算；只是慢、一时出错、内容没找到不算；网站写明不许 AI 代办的不换。换到 Mac 时模型必须写 `because`（被拒，还是你点名要用）和 `purpose`（要做什么），少一个就退回。意思由模型判断，程序不看词。
 - **问你的卡。** `apps/agent-service/src/production-mac-chrome-cards.ts` 写卡。“这个网站以后都用 Mac”用现成的放行记录，记在“不用再问”页，能撤销；撤销后又会问。同意按网站算，子域名算同一个网站。点了“不用”，这一轮里这个网站不再试，云端也不试；换到 Mac 以后不再回云端。同意了用 Mac 不等于同意花钱和提交，那些照样另问。
