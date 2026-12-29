@@ -42,6 +42,7 @@ describe("[ADR-0414-D11] 按真用掉的内存定项目电脑多大", () => {
       ranOut: true,
     });
     expect(await readLineMemory("one", [missing])).toBeNull();
+    expect(await readLineMemory("no-such-container")).toBeNull();
   });
 
   it("一条线量到的，这个项目后面开的都照着来，换了程序也还记得；反向：后来用得少不会缩回去", async () => {
