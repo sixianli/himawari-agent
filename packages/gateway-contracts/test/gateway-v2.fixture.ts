@@ -942,6 +942,7 @@ export const governanceMessages = [
                 action: null,
                 ownerPresence: false,
                 launch: null,
+                chatDeletion: null,
                 state: "open",
               },
             ],

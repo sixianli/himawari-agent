@@ -1,3 +1,4 @@
+import { calendarDay, chatDeletionRoundsSchema } from "./chat-deletion-rounds.js";
 import { DATA_CLASSIFICATIONS } from "./contracts.js";
 import {
   developerScreenQueryPayloadSchema,
@@ -1769,30 +1770,6 @@ const chatDeletionMessagesSchema: Schema<readonly string[]> = {
     return messageIds;
   },
 };
-const localDay = patternString(/^\d{4}-\d{2}-\d{2}$/u, "expected a calendar day");
-const chatDeletionDaysSchema = object({
-  dates: array(localDay),
-  timeZone: boundedString(64),
-  until: timestamp,
-});
-const chatDeletionRoundsShape = object({
-  threadId: nullable(machineString),
-  messageIds: array(machineString),
-  days: nullable(chatDeletionDaysSchema),
-});
-export type ChatDeletionRounds = ReturnType<typeof chatDeletionRoundsShape.parse>;
-export const chatDeletionRoundsSchema: Schema<ChatDeletionRounds> = {
-  describe: () => describeSchema(chatDeletionRoundsShape),
-  parse(input, path = "$") {
-    const rounds = chatDeletionRoundsShape.parse(input, path);
-    const { messageIds, days } = rounds;
-    if (new Set(messageIds).size !== messageIds.length)
-      throw new ContractValidationError(path, "expected each message named once");
-    if (days === null ? messageIds.length === 0 : days.dates.length === 0)
-      throw new ContractValidationError(path, "expected messages, or days");
-    return rounds;
-  },
-};
 const chatDeletionDaysQuerySchema = object({
   ...envelope("query", "chat.deletion.days.read"),
   payload: object({}),
@@ -1800,7 +1777,7 @@ const chatDeletionDaysQuerySchema = object({
 const chatDeletionDaysSnapshotSchema = object({
   ...envelope("snapshot", "chat.deletion.days.snapshot"),
   payload: object({
-    days: array(object({ date: localDay, rounds: integer(1) })),
+    days: array(object({ date: calendarDay, rounds: integer(1) })),
     timeZone: boundedString(64),
     generatedAt: timestamp,
   }),

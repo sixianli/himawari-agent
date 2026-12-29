@@ -1,5 +1,5 @@
+import { chatDeletionRoundsSchema } from "./chat-deletion-rounds.js";
 import { DATA_CLASSIFICATIONS } from "./contracts.js";
-import { chatDeletionRoundsSchema } from "./contracts-v2.js";
 import { PROCESS_STEP_LOCALES } from "./process-step.js";
 import { STEP_FIELD_ROLES } from "./step-fields.js";
 import {
