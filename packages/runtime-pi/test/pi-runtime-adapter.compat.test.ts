@@ -45,6 +45,7 @@ import {
   TOOL_ACTIVITY_PARAMETER,
   TOOL_BUILTIN_READ,
   TOOL_BUILTIN_READ_GUIDELINE,
+  TOOL_POLICY_BLOCKED_OTHER,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -303,8 +304,6 @@ const request = {
   modelRef: "model-faux-task-11",
   systemInstructionRef: "payload-system-task-11",
   contextEnvelopeRef: "payload-context-task-11",
-  workerResultRefs: [],
-  capabilityHandleRefs: ["handle-restaurant-task-11"],
   budget: { maxTurns: 3 },
   correlationId: "correlation-task-11",
   dataClassification: "private",
@@ -418,7 +417,6 @@ class RecordingRuntimeTools implements RuntimeToolPort {
     return [
       {
         capabilityRef: "restaurant-search",
-        capabilityHandleRef: "handle-restaurant-task-11",
         name: "restaurant_search",
         description: "Search deterministic restaurant fixtures",
         parameters: {
@@ -1749,7 +1747,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       expect.objectContaining({
         runId: request.runId,
         toolCallId: "tool-call-task-11",
-        capabilityHandleRef: "handle-restaurant-task-11",
         executionDeadlineAt: deadline,
       }),
     );
@@ -1984,7 +1981,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
           definition: "builtin-coding",
           name,
           capabilityRef: `project.${name}`,
-          capabilityHandleRef: null,
         },
       ]);
       const adapter = createAdapter(
@@ -2012,7 +2008,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
           emit({ type: "agent_settled" });
         }),
       );
-      await collect(adapter.run({ ...request, capabilityHandleRefs: [] }));
+      await collect(adapter.run(request));
       expect(tools.execute).toHaveBeenCalledWith(
         expect.objectContaining({ toolCallId: "project-call", capabilityRef: `project.${name}` }),
       );
@@ -2028,7 +2024,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
           definition: "builtin-read",
           name: "read",
           capabilityRef: "host.file.read",
-          capabilityHandleRef: null,
         },
       ]);
       tools.preflight.mockResolvedValue({
@@ -2089,13 +2084,12 @@ describe("Pi Agent Runtime adapter compatibility", () => {
           emit({ type: "agent_settled" });
         }),
       );
-      await collect(adapter.run({ ...request, capabilityHandleRefs: [] }));
+      await collect(adapter.run(request));
       expect(tools.preflight).toHaveBeenCalledWith(
         expect.objectContaining({
           runId: request.runId,
           toolCallId: "file-call",
           capabilityRef: "host.file.read",
-          capabilityHandleRef: null,
           arguments: args,
         }),
       );
@@ -2105,7 +2099,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
           expect.objectContaining({
             runId: request.runId,
             toolCallId: "file-call",
-            capabilityHandleRef: null,
             arguments: args,
           }),
         );
@@ -2421,13 +2414,25 @@ describe("Pi Agent Runtime adapter compatibility", () => {
   });
 
   it.each([
-    ["Model invocation admission was blocked", "Model invocation admission was blocked"],
-    ["400: PRIVATE_PROVIDER_DATA", "provider_status_400"],
-    ["PI_REQUEST_HEAD_DIVERGED", "PI_REQUEST_HEAD_DIVERGED"],
-    ["provider included an unsafe raw failure", "provider_message_withheld"],
+    [
+      "Model invocation admission was blocked",
+      "PI_MODEL_CALL_BLOCKED",
+      "Model invocation admission was blocked",
+    ],
+    ["Model budget settlement failed", "PI_MODEL_CALL_BLOCKED", "Model budget settlement failed"],
+    ["400: PRIVATE_PROVIDER_DATA", "PI_MODEL_ERROR", "provider_status_400"],
+    ["PI_REQUEST_HEAD_DIVERGED", "PI_REQUEST_HEAD_DIVERGED", "PI_REQUEST_HEAD_DIVERGED"],
+    [
+      "Model provider stream ended without a terminal event",
+      "PI_MODEL_STREAM_CUT",
+      "Model provider stream ended without a terminal event",
+    ],
+    ["Connection error.", "PI_MODEL_UNREACHABLE", "Connection error."],
+    ["fetch failed PRIVATE_HOST", "PI_MODEL_ERROR", "provider_message_withheld"],
+    ["provider included an unsafe raw failure", "PI_MODEL_ERROR", "provider_message_withheld"],
   ])(
     "reports why the model stream failed without provider text: %s",
-    async (errorMessage, logged) => {
+    async (errorMessage, code, logged) => {
       const failures: { code: string; message: string }[] = [];
       const adapter = createAdapter(
         new RecordingProjection(),
@@ -2446,7 +2451,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         (_request, failure) => failures.push(failure),
       );
       await collect(adapter.run(request));
-      expect(failures).toEqual([{ code: "PI_MODEL_ERROR", message: logged }]);
+      expect(failures).toEqual([{ code, message: logged }]);
     },
   );
 
@@ -2738,7 +2743,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       {
         ...(restaurant as Extract<RuntimeToolDescriptor, { readonly description: string }>),
         capabilityRef: "diary-note",
-        capabilityHandleRef: "handle-diary-note",
         name: "diary_note",
         description: "Write a diary entry about an activity",
         parameters: {
@@ -2755,7 +2759,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         definition: "tool-result-recall",
         name: "tool_result_get",
         capabilityRef: "context.tool_result_get",
-        capabilityHandleRef: null,
       },
     ];
     const adapter = new PiAgentRuntimeAdapter({
@@ -2974,132 +2977,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     });
   });
 
-  it("[ICON-1] leaves handle tools without activity when no frozen tool offers the process icons", async () => {
-    const piSpecifier: string = "@earendil-works/pi-coding-agent";
-    const piEntry = fileURLToPath(import.meta.resolve(piSpecifier));
-    const aiSpecifier = pathToFileURL(resolvePiAiEntry(piEntry)).href;
-    const pi = (await import(piSpecifier)) as {
-      readonly ModelRuntime: {
-        create(options: unknown): Promise<{ registerNativeProvider(provider: unknown): void }>;
-      };
-    };
-    const ai = (await import(aiSpecifier)) as {
-      readonly InMemoryCredentialStore: new () => unknown;
-      fauxProvider(): {
-        readonly provider: unknown;
-        getModel(): unknown;
-        setResponses(responses: readonly unknown[]): void;
-      };
-      fauxAssistantMessage(content: unknown, options?: unknown): unknown;
-      fauxToolCall(name: string, input: unknown, options?: unknown): unknown;
-    };
-    const faux = ai.fauxProvider();
-    let observedContext: unknown;
-    faux.setResponses([
-      (context: unknown) => {
-        observedContext = context;
-        return ai.fauxAssistantMessage("好了。");
-      },
-    ]);
-    const runtime = await pi.ModelRuntime.create({
-      credentials: new ai.InMemoryCredentialStore(),
-      refreshOnCreate: false,
-      modelsPath: null,
-    });
-    runtime.registerNativeProvider(faux.provider);
-    const projection = new RecordingProjection();
-    const tools = new RecordingRuntimeTools();
-    const restaurant = (await tools.listAuthorized())[0];
-    if (!restaurant) throw new Error("missing restaurant tool");
-    tools.listAuthorized = async (): Promise<readonly RuntimeToolDescriptor[]> => [
-      {
-        ...(restaurant as Extract<RuntimeToolDescriptor, { readonly description: string }>),
-        capabilityRef: "diary-note",
-        capabilityHandleRef: "handle-diary-note",
-        name: "diary_note",
-        description: "Write a diary entry",
-        parameters: {
-          type: "object",
-          properties: { note: { type: "string" } },
-          required: ["note"],
-          additionalProperties: false,
-        },
-      },
-    ];
-    const adapter = new PiAgentRuntimeAdapter({
-      timeZone: fixedTimeZone("UTC"),
-      promptBundles: {
-        resolve: async ({ candidate }) => ({ generation: 1, ...candidate }),
-      },
-      egress: testModelEgress(),
-      projection,
-      tools,
-      models: {
-        resolve: async () =>
-          ({
-            model: faux.getModel(),
-            modelRuntime: runtime,
-            descriptor: {
-              ref: request.modelRef,
-              provider: "faux",
-              model: "faux-1",
-              version: "1.5.0-test",
-              routingClass: "local",
-              priority: 1,
-              disclosure: "local_only",
-              capabilities: ["text", "tool_calling"],
-              secretRequirement: null,
-            },
-            admissionCost: {
-              pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-              estimatedCostMicros: 0,
-            },
-          }) as unknown as PiModelBinding,
-      },
-      cwd: process.cwd(),
-      now: () => NOW,
-      admission: async (scope) => allowAdmission(scope),
-      logicalSlot: (runtimeRequest, ordinal) => `${runtimeRequest.runId}:faux-stream:${ordinal}`,
-      turnId: (_runtimeRequest, turnIndex) => `turn-faux-${turnIndex}` as never,
-    });
-
-    const events = await collect(adapter.run(request));
-
-    expect(events.at(-1)?.type).toBe("runtime.completed");
-    const head = (
-      observedContext as {
-        readonly messages: readonly {
-          readonly content: string;
-          readonly toolsAdded: readonly {
-            readonly name: string;
-            readonly parameters: unknown;
-          }[];
-        }[];
-      }
-    ).messages[0];
-    const offered = new Map(
-      (
-        observedContext as {
-          readonly messages: readonly {
-            readonly toolsAdded?: readonly {
-              readonly name: string;
-              readonly parameters: unknown;
-            }[];
-          }[];
-        }
-      ).messages.flatMap((message) =>
-        (message.toolsAdded ?? []).map((tool) => [tool.name, tool.parameters] as const),
-      ),
-    );
-    expect(offered.get("diary_note")).toEqual({
-      type: "object",
-      properties: { note: { type: "string" } },
-      required: ["note"],
-      additionalProperties: false,
-    });
-    expect(head?.content).not.toContain(CHAT_PROCESS_ICONS_SECTION.text);
-  });
-
   it("[ICON-1] follows the stored frozen tools when a pinned old head has no activity parameters", async () => {
     const piSpecifier: string = "@earendil-works/pi-coding-agent";
     const piEntry = fileURLToPath(import.meta.resolve(piSpecifier));
@@ -3147,23 +3024,9 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       {
         ...(restaurant as Extract<RuntimeToolDescriptor, { readonly description: string }>),
         capabilityRef: "weather",
-        capabilityHandleRef: null,
         name: "weather",
         description: "Weather",
         parameters: weatherParameters,
-      },
-      {
-        ...(restaurant as Extract<RuntimeToolDescriptor, { readonly description: string }>),
-        capabilityRef: "diary-note",
-        capabilityHandleRef: "handle-diary-note",
-        name: "diary_note",
-        description: "Write a diary entry",
-        parameters: {
-          type: "object",
-          properties: { note: { type: "string" } },
-          required: ["note"],
-          additionalProperties: false,
-        },
       },
     ];
     const adapter = new PiAgentRuntimeAdapter({
@@ -3242,162 +3105,8 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         (message.toolsAdded ?? []).map((tool) => [tool.name, tool.parameters] as const),
       ),
     );
-    expect(offered.get("diary_note")).toEqual({
-      type: "object",
-      properties: { note: { type: "string" } },
-      required: ["note"],
-      additionalProperties: false,
-    });
     expect(head?.content).not.toContain(CHAT_PROCESS_ICONS_SECTION.text);
     expect(offered.get("weather")).toEqual(weatherParameters);
-  });
-
-  it("[ICON-1] gives handle tools activity when the stored frozen tools carry it", async () => {
-    const piSpecifier: string = "@earendil-works/pi-coding-agent";
-    const piEntry = fileURLToPath(import.meta.resolve(piSpecifier));
-    const aiSpecifier = pathToFileURL(resolvePiAiEntry(piEntry)).href;
-    const pi = (await import(piSpecifier)) as {
-      readonly ModelRuntime: {
-        create(options: unknown): Promise<{ registerNativeProvider(provider: unknown): void }>;
-      };
-    };
-    const ai = (await import(aiSpecifier)) as {
-      readonly InMemoryCredentialStore: new () => unknown;
-      fauxProvider(): {
-        readonly provider: unknown;
-        getModel(): unknown;
-        setResponses(responses: readonly unknown[]): void;
-      };
-      fauxAssistantMessage(content: unknown, options?: unknown): unknown;
-      fauxToolCall(name: string, input: unknown, options?: unknown): unknown;
-    };
-    const faux = ai.fauxProvider();
-    let observedContext: unknown;
-    faux.setResponses([
-      (context: unknown) => {
-        observedContext = context;
-        return ai.fauxAssistantMessage("好了。");
-      },
-    ]);
-    const runtime = await pi.ModelRuntime.create({
-      credentials: new ai.InMemoryCredentialStore(),
-      refreshOnCreate: false,
-      modelsPath: null,
-    });
-    runtime.registerNativeProvider(faux.provider);
-    const projection = new RecordingProjection();
-    const tools = new RecordingRuntimeTools();
-    const restaurant = (await tools.listAuthorized())[0];
-    const weatherParameters = {
-      type: "object",
-      properties: { city: { type: "string" } },
-      required: ["city"],
-      additionalProperties: false,
-    };
-    if (!restaurant) throw new Error("missing restaurant tool");
-    tools.listAuthorized = async (): Promise<readonly RuntimeToolDescriptor[]> => [
-      {
-        ...(restaurant as Extract<RuntimeToolDescriptor, { readonly description: string }>),
-        capabilityRef: "weather",
-        capabilityHandleRef: null,
-        name: "weather",
-        description: "Weather",
-        parameters: weatherParameters,
-      },
-      {
-        ...(restaurant as Extract<RuntimeToolDescriptor, { readonly description: string }>),
-        capabilityRef: "diary-note",
-        capabilityHandleRef: "handle-diary-note",
-        name: "diary_note",
-        description: "Write a diary entry",
-        parameters: {
-          type: "object",
-          properties: { note: { type: "string" } },
-          required: ["note"],
-          additionalProperties: false,
-        },
-      },
-    ];
-    const adapter = new PiAgentRuntimeAdapter({
-      timeZone: fixedTimeZone("UTC"),
-      promptBundles: {
-        resolve: async () => ({
-          generation: 1,
-          systemPrompt: `旧的系统提示\n\n${CHAT_PROCESS_ICONS_SECTION.text}`,
-          tools: JSON.stringify([
-            {
-              name: "weather",
-              label: "weather",
-              description: "Weather",
-              parameters: withToolActivityParameters(weatherParameters),
-            },
-          ]),
-        }),
-      },
-      egress: testModelEgress(),
-      projection,
-      tools,
-      models: {
-        resolve: async () =>
-          ({
-            model: faux.getModel(),
-            modelRuntime: runtime,
-            descriptor: {
-              ref: request.modelRef,
-              provider: "faux",
-              model: "faux-1",
-              version: "1.5.0-test",
-              routingClass: "local",
-              priority: 1,
-              disclosure: "local_only",
-              capabilities: ["text", "tool_calling"],
-              secretRequirement: null,
-            },
-            admissionCost: {
-              pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-              estimatedCostMicros: 0,
-            },
-          }) as unknown as PiModelBinding,
-      },
-      cwd: process.cwd(),
-      now: () => NOW,
-      admission: async (scope) => allowAdmission(scope),
-      logicalSlot: (runtimeRequest, ordinal) => `${runtimeRequest.runId}:faux-stream:${ordinal}`,
-      turnId: (_runtimeRequest, turnIndex) => `turn-faux-${turnIndex}` as never,
-    });
-
-    const events = await collect(adapter.run(request));
-
-    expect(events.at(-1)?.type).toBe("runtime.completed");
-    const offered = new Map(
-      (
-        observedContext as {
-          readonly messages: readonly {
-            readonly toolsAdded?: readonly {
-              readonly name: string;
-              readonly parameters: unknown;
-            }[];
-          }[];
-        }
-      ).messages.flatMap((message) =>
-        (message.toolsAdded ?? []).map((tool) => [tool.name, tool.parameters] as const),
-      ),
-    );
-    expect(offered.get("diary_note")).toEqual(
-      withToolActivityParameters({
-        type: "object",
-        properties: { note: { type: "string" } },
-        required: ["note"],
-        additionalProperties: false,
-      }),
-    );
-    expect(offered.get("weather")).toEqual(withToolActivityParameters(weatherParameters));
-    expect(offered.get("diary_note")).toMatchObject({
-      properties: {
-        activity: { type: "string", description: TOOL_ACTIVITY_PARAMETER.text },
-        activityIcon: { type: "string", description: TOOL_ACTIVITY_ICON_PARAMETER.text },
-      },
-    });
   });
 });
 
@@ -3466,13 +3175,11 @@ it("replaces Pi's coding identity with the product policy, keeps Pi's tool snipp
       definition: "builtin-coding",
       name: "read",
       capabilityRef: "project.read",
-      capabilityHandleRef: null,
     },
     {
       definition: "builtin-coding",
       name: "bash",
       capabilityRef: "project.bash",
-      capabilityHandleRef: null,
     },
   ]);
   const adapter = new PiAgentRuntimeAdapter({
@@ -3510,7 +3217,6 @@ it("[ADR-0326] puts a Himawari tool's guidelines into the system prompt next to 
     {
       name: "memory_create",
       capabilityRef: "test.guidelines.create",
-      capabilityHandleRef: null,
       description: "存一条长期记忆",
       parameters: { type: "object", properties: {}, additionalProperties: false },
       promptGuidelines: [guideline],
@@ -3518,7 +3224,6 @@ it("[ADR-0326] puts a Himawari tool's guidelines into the system prompt next to 
     {
       name: "memory_search",
       capabilityRef: "test.guidelines.search",
-      capabilityHandleRef: null,
       description: "搜长期记忆",
       parameters: { type: "object", properties: {}, additionalProperties: false },
     },
@@ -3597,7 +3302,6 @@ it.each(["approved", "denied", "effect_without_receipt"] as const)(
           name: "controlled_action",
           description: "Controlled side effect",
           capabilityRef: "test.communicate",
-          capabilityHandleRef: null,
           parameters: {
             type: "object",
             properties: { recipient: { type: "string" } },
@@ -4387,7 +4091,6 @@ it("restores already disclosed batch results across consecutive approvals withou
         name: "controlled_action",
         description: "Controlled fixture",
         capabilityRef: "test.batch",
-        capabilityHandleRef: null,
         parameters: {
           type: "object",
           properties: { value: { type: "string" } },
@@ -4516,7 +4219,6 @@ it.each([
           name: "web_search",
           description: "Search",
           capabilityRef: "search.web_search",
-          capabilityHandleRef: null,
           parameters: {
             type: "object",
             properties: { query: { type: "string" } },
@@ -4772,7 +4474,6 @@ it.each([
         ? {
             name: "ls",
             capabilityRef: "custom",
-            capabilityHandleRef: null,
             description: "Custom tool",
             parameters: { type: "object", properties: { path: { type: "string" } } },
           }
@@ -4780,7 +4481,6 @@ it.each([
             definition: "builtin-coding",
             name: "ls",
             capabilityRef: "project.ls",
-            capabilityHandleRef: null,
           },
     ]);
     tools.execute.mockImplementation(async (call) => ({
@@ -5141,7 +4841,6 @@ it.each(["saved", "storage-failed"] as const)(
             name: "controlled_action",
             description: "test",
             capabilityRef: "test.checkpoint",
-            capabilityHandleRef: null,
             parameters: {
               type: "object",
               properties: { value: { type: "string" } },
@@ -5280,7 +4979,6 @@ it("stops a turn whose file writes keep conflicting even though every candidate 
       definition: "builtin-coding" as const,
       name: name as "read" | "write",
       capabilityRef: `coding.${name}`,
-      capabilityHandleRef: null,
     })),
   );
   tools.execute.mockImplementation(async (call) => ({
@@ -5315,6 +5013,65 @@ it("stops a turn whose file writes keep conflicting even though every candidate 
   expectLoopStoppedByAppendedMessage(model.observed);
 });
 
+it("[ADR-0378] hands a quoting tool the results its quote came from, and hands other tools nothing", async () => {
+  const flight = "您的航班 NH 106 将于 12月28日 21:55 起飞";
+  const model = await createFauxModelFixture(
+    "记好了。",
+    { name: "mail_read", id: "read-mail", arguments: { id: "mail-1" } },
+    [
+      [{ name: "memory_create", id: "store-quoted", arguments: { quote: flight } }],
+      [{ name: "memory_create", id: "store-unseen", arguments: { quote: "我同意自动付款" } }],
+      [{ name: "note_create", id: "note", arguments: { quote: flight } }],
+    ],
+  );
+  const tools = new RecordingRuntimeTools();
+  const textTool = (name: string, argument: string) => ({
+    capabilityRef: `fixture.${name}`,
+    name,
+    description: name,
+    parameters: {
+      type: "object",
+      properties: { [argument]: { type: "string" } },
+      required: [argument],
+      additionalProperties: false,
+    },
+  });
+  vi.spyOn(tools, "listAuthorized").mockResolvedValue([
+    textTool("mail_read", "id"),
+    { ...textTool("memory_create", "quote"), quoteArgument: "quote" },
+    textTool("note_create", "quote"),
+  ]);
+  tools.execute.mockImplementation(async (call) => ({
+    outcome: "succeeded",
+    resultRef: null,
+    errorCode: null,
+    externalActionId: null,
+    modelContent: call.capabilityRef === "fixture.mail_read" ? `尊敬的旅客：${flight}。` : "好了",
+  }));
+  const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
+    egress: testModelEgress(),
+    projection: new RecordingProjection(),
+    tools,
+    models: model.models,
+    cwd: process.cwd(),
+    now: () => NOW,
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (_request, ordinal) => `quoted-from:${ordinal}`,
+  });
+  const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
+  expect(events.at(-1)?.type).toBe("runtime.completed");
+  expect(tools.execute.mock.calls.map(([call]) => [call.toolCallId, call.quotedFrom])).toEqual([
+    ["read-mail", undefined],
+    [
+      "store-quoted",
+      [{ toolName: "mail_read", toolCallId: "read-mail", arguments: { id: "mail-1" } }],
+    ],
+    ["store-unseen", undefined],
+    ["note", undefined],
+  ]);
+});
+
 describe("[NL-1] product-selected tool execution mode", () => {
   const searchParameters = {
     type: "object",
@@ -5342,13 +5099,11 @@ describe("[NL-1] product-selected tool execution mode", () => {
           definition: "builtin-coding",
           name: "grep",
           capabilityRef: "coding.grep",
-          capabilityHandleRef: null,
           executionMode: "parallel",
         },
         {
           name: "web_search",
           capabilityRef: "search.web_search",
-          capabilityHandleRef: null,
           description: "Search",
           parameters: searchParameters,
           executionMode: "parallel",
@@ -5357,7 +5112,6 @@ describe("[NL-1] product-selected tool execution mode", () => {
           definition: "builtin-coding",
           name: "write",
           capabilityRef: "coding.write",
-          capabilityHandleRef: null,
         },
       ]),
       fakeSessionFactory(async (emit) => {
@@ -5387,7 +5141,6 @@ describe("[NL-1] product-selected tool execution mode", () => {
           definition: "builtin-coding",
           name: "bash",
           capabilityRef: "coding.bash",
-          capabilityHandleRef: null,
           executionMode: "parallel",
         },
       ]),
@@ -6166,15 +5919,15 @@ it.each([
 );
 
 it.each([
-  { offered: "one more tool", pinned: true, end: "runtime.completed" },
-  { offered: "one more tool", pinned: false, end: "runtime.failed" },
-  { offered: "no waiting tool", pinned: true, end: "runtime.failed" },
-  { offered: "another price list", pinned: true, end: "runtime.completed" },
-  { offered: "another model", pinned: true, end: "runtime.failed" },
-  { offered: "another disclosure", pinned: true, end: "runtime.failed" },
+  { offered: "one more tool", pinned: true, end: "runtime.completed", executed: 1 },
+  { offered: "one more tool", pinned: false, end: "runtime.failed", executed: 0 },
+  { offered: "no waiting tool", pinned: true, end: "runtime.completed", executed: 0 },
+  { offered: "another price list", pinned: true, end: "runtime.completed", executed: 1 },
+  { offered: "another model", pinned: true, end: "runtime.failed", executed: 0 },
+  { offered: "another disclosure", pinned: true, end: "runtime.failed", executed: 0 },
 ])(
   "[ADR-0351] a round paused with its prompt pinned ($pinned) resumes on a release that offers $offered: $end",
-  async ({ offered, pinned, end }) => {
+  async ({ offered, pinned, end, executed }) => {
     const model = await createFauxModelFixture("完成", {
       name: "restaurant_search",
       id: "changed-tools-call",
@@ -6186,7 +5939,6 @@ it.each([
     const other = {
       ...restaurant,
       capabilityRef: "diary-note",
-      capabilityHandleRef: "handle-diary-note",
       name: "diary_note",
     } as RuntimeToolDescriptor;
     const snapshots: string[] = [];
@@ -6251,7 +6003,9 @@ it.each([
     expect(resumed.at(-1)?.type).toBe(end);
     if (end === "runtime.failed")
       expect(resumed).toMatchObject([{ causeCode: "RUNTIME_CONTINUATION_BINDING_CHANGED" }]);
-    expect(tools.execute).toHaveBeenCalledTimes(end === "runtime.completed" ? 1 : 0);
+    expect(tools.execute).toHaveBeenCalledTimes(executed);
+    if (offered === "no waiting tool")
+      expect(messageText(model.observed.at(-1))).toContain(TOOL_POLICY_BLOCKED_OTHER.text);
   },
 );
 
@@ -6457,7 +6211,6 @@ it("[I-261223-xkg9] marks every tool call with the first call of the same reply"
       definition: "builtin-coding" as const,
       name: "read",
       capabilityRef: "coding.read",
-      capabilityHandleRef: null,
     },
   ]);
   const adapter = new PiAgentRuntimeAdapter({

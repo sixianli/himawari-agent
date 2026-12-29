@@ -1,0 +1,16 @@
+{
+  "alters": ["memory_change_flags_downstream", "memory_delete_flags_downstream"],
+  "removes": [
+    "suspended",
+    "needs_review",
+    "rule",
+    "rule-review:",
+    "rule_review",
+    "{}",
+    "memoryIds",
+    "ruleIds",
+    "batchId",
+    "resultMemoryIds",
+    "active"
+  ]
+}

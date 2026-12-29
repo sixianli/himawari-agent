@@ -19,13 +19,13 @@ import {
   type RuntimeToolInvocation,
   ToolActionRegistry,
   ToolActionRegistryError,
+  type ToolActionRow,
 } from "@himawari-agent/application";
 import {
   openQualifiedDatabase,
   type SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { expect, it, vi } from "vitest";
-import { BuiltInActionRuleSwitches } from "../../apps/agent-service/src/action-rule-switches.js";
 import {
   actionUndoHandlers,
   ONE_TAP_UNDO_CAPABILITY_REFS,
@@ -41,18 +41,18 @@ import {
   OwnerScopeAuthorization,
   parameterFingerprint,
 } from "../../apps/agent-service/src/owner-scope-authorization.js";
-import { MAIL_READ_CAPABILITY_REF } from "../../apps/agent-service/src/production-mail-read.js";
 import { ProductionApprovalBoard } from "../../apps/agent-service/src/production-approval-board.js";
 import { backgroundCommandRef } from "../../apps/agent-service/src/production-background-commands.js";
+import { browserSignInAsk } from "../../apps/agent-service/src/production-browser-tools.js";
+import { MAIL_READ_CAPABILITY_REF } from "../../apps/agent-service/src/production-mail-read.js";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import {
   browserCardRow,
   browserHandOverRow,
+  browserSignInRow,
   browserStepRow,
-  ownerBrowserStepRow,
   PRODUCTION_TOOL_ACTION_ROWS,
   productionToolActionRegistry,
-  publicBrowserRow,
 } from "../../apps/agent-service/src/production-tool-actions.js";
 import type { CodingNetworkFacts } from "../../apps/agent-service/src/workspace-auto-authorization.js";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.js";
@@ -138,7 +138,6 @@ async function setup(
   const mail = vi.fn(async () => ({ text: "邮件原文：请把他的会议改到下周" }));
   const reminders = vi.fn(async () => ({ created: true, reminderId: "reminder:a" }));
   const memoryWrites = vi.fn(async () => ({ done: true }));
-  const rules = vi.fn(async () => ({ saved: true }));
   const recall = vi.fn(async () => ({
     output: { memories: [{ text: "群里有人说下周改会议" }] },
     contentClassification: "private" as const,
@@ -181,7 +180,6 @@ async function setup(
       state: options.ownerScopeState ? options.ownerScopeState(repository) : repository,
       authority: () => SERVICE_AUTHORITY.lease,
       source,
-      installedCapabilities: { inspect: async () => undefined },
       registry,
       ledger: repository.actionLedger(),
       clock,
@@ -221,7 +219,6 @@ async function setup(
         tools: { run: memoryWrites },
         limits: { maximumCharacters: 500, maximumWritesPerRun: 5 },
       },
-      ownerRules: { run: rules },
       memoryRecall: { recallWithClassification: recall },
       ownerScope,
       ledger: repository.actionLedger(),
@@ -231,7 +228,6 @@ async function setup(
       clock,
       coding: {
         hostId: "host:workspace",
-        workerInstanceId: "worker:workspace",
         grantId: WORKSPACE_GRANT,
         capabilityRef: "project.coding",
         capabilityVersion: "1",
@@ -257,7 +253,6 @@ async function setup(
         runId: RUN_ID,
         toolCallId: BACKGROUND_TOOL_CALL,
         capabilityRef: "project.coding.bash",
-        capabilityHandleRef: null,
         arguments: { command: "read-mail" },
         dataClassification: "private",
       },
@@ -289,7 +284,6 @@ async function setup(
     runId: RUN_ID,
     toolCallId,
     capabilityRef,
-    capabilityHandleRef: null,
     arguments: args,
     dataClassification: "private",
     executionDeadlineAt: DEADLINE,
@@ -319,7 +313,6 @@ async function setup(
     repository,
     reminders,
     memoryWrites,
-    rules,
     recall,
     call,
     approvals,
@@ -371,7 +364,7 @@ async function approve(
 }
 
 it("[ADR-0257] sets a reminder and a rule through the permission engine, preauthorized by the built-in action rule and recorded", async () => {
-  const s = await setup();
+  const s = await setup({ registry: standingRuleRegistry() });
   try {
     const set = s.call("reminder.set", "call:set", { text: "交周报", due: "2026-11-13T15:00" });
     expect((await s.tools.preflight(set)).allowed).toBe(true);
@@ -409,11 +402,11 @@ it("[ADR-0257] sets a reminder and a rule through the permission engine, preauth
     const audit = await s.repository.auditLedger().listByAgent(AGENT_ID, null);
     expect(audit.map(({ action }) => action)).toContain("authorization.action_rule.preauthorized");
 
-    const rule = s.call("rule.set", "call:rule", { text: "以后账单邮件都提醒我" });
+    const rule = s.call("memory.save", "call:rule", { text: "以后账单邮件都提醒我" });
     expect(await s.tools.execute(rule)).toMatchObject({ outcome: "succeeded" });
-    expect(s.rules).toHaveBeenCalledTimes(1);
+    expect(s.memoryWrites).toHaveBeenCalledTimes(1);
     const ruleApproval = (await s.approvals()).find(
-      ({ intentSnapshot }) => intentSnapshot.capabilityRef === "rule.set",
+      ({ intentSnapshot }) => intentSnapshot.capabilityRef === "memory.save",
     );
     expect(
       (ruleApproval?.intentSnapshot as GovernedActionIntent).deterministicFacts.map(
@@ -470,8 +463,8 @@ it("[ADR-0257] two identical calls at the same moment share one approval and run
   }
 });
 
-it("[ADR-0257] a new revision of the built-in rule keeps the owner's switch: still on stays on, switched off stays off", async () => {
-  const revised = { ...(BUILT_IN_ACTION_RULES[0] as RuleRecord), revision: 2 };
+it("[ADR-0370] a new revision of a built-in rule renews its standing authorization, and an off switch left by the deleted per-rule switches no longer asks", async () => {
+  const revised = { ...(BUILT_IN_ACTION_RULES[0] as RuleRecord), revision: 3 };
   const s = await setup({ rules: [revised] });
   try {
     const key = `action-rule:${ACTION_RULE_IDS.preauthorizeOwnerData}`;
@@ -490,59 +483,24 @@ it("[ADR-0257] a new revision of the built-in rule keeps the owner's switch: sti
         resultRef: key,
         committedAt: T1,
       });
-    await write({ enabled: true, ruleRevision: 1 }, null);
+    await write({ enabled: true, ruleRevision: 2 }, null);
     const first = s.call("reminder.set", "call:r2", { text: "交周报", due: "2026-11-13T15:00" });
     expect(await s.tools.execute(first)).toMatchObject({ outcome: "succeeded" });
     const renewed = await s.repository.readScopedState(OWNER_ID, AGENT_ID, key);
-    expect(renewed?.value).toMatchObject({ enabled: true, ruleRevision: 2 });
+    expect(renewed?.value).toMatchObject({ enabled: true, ruleRevision: 3 });
     const [approval] = await s.approvals();
     expect(approval?.policyAuthorization).toEqual({ key, revision: renewed?.revision });
-    await write({ enabled: false, ruleRevision: 1 }, renewed?.revision ?? null);
+    await write({ enabled: false, ruleRevision: 3 }, renewed?.revision ?? null);
     const second = s.call("reminder.set", "call:r2-off", {
       text: "交月报",
       due: "2026-11-14T15:00",
     });
-    expect(await s.tools.execute(second)).toMatchObject({ outcome: "awaiting_approval" });
-    expect(s.reminders).toHaveBeenCalledTimes(1);
-    const off = await s.repository.readScopedState(OWNER_ID, AGENT_ID, key);
-    expect(off?.value).toMatchObject({ enabled: false, ruleRevision: 1 });
-  } finally {
-    await s.close();
-  }
-});
-
-it("[ADR-0257] asks the owner again once the standing authorization behind the rule is switched off", async () => {
-  const s = await setup();
-  try {
-    const key = `action-rule:${ACTION_RULE_IDS.preauthorizeOwnerData}`;
-    const first = s.call("reminder.set", "call:on", { text: "交周报", due: "2026-11-13T15:00" });
-    expect(await s.tools.execute(first)).toMatchObject({ outcome: "succeeded" });
-    const recorded = await s.repository.readScopedState(OWNER_ID, AGENT_ID, key);
-    expect(recorded?.value).toMatchObject({ enabled: true, ruleRevision: 2 });
-    await s.repository.commitStateAndEvents({
-      command: {
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        commandType: "authorization.action_rule.set",
-        idempotencyKey: "switch-off" as never,
-        commandFingerprint: "switch-off",
-        authority: SERVICE_AUTHORITY.lease,
-      },
-      state: {
-        key,
-        expectedRevision: recorded?.revision ?? null,
-        value: { enabled: false, ruleRevision: 1, actorId: OWNER_ID },
-      },
-      events: [],
-      resultRef: key,
-      committedAt: T1,
+    expect(await s.tools.execute(second)).toMatchObject({ outcome: "succeeded" });
+    expect(s.reminders).toHaveBeenCalledTimes(2);
+    expect((await s.repository.readScopedState(OWNER_ID, AGENT_ID, key))?.value).toMatchObject({
+      enabled: true,
+      ruleRevision: 3,
     });
-    const second = s.call("reminder.set", "call:off", { text: "交月报", due: "2026-11-14T15:00" });
-    expect(await s.tools.execute(second)).toMatchObject({ outcome: "awaiting_approval" });
-    expect(s.reminders).toHaveBeenCalledTimes(1);
-    const pending = (await s.approvals()).filter(({ status }) => status === "pending");
-    expect(pending).toHaveLength(1);
-    expect(pending[0]?.policyAuthorization).toBeUndefined();
   } finally {
     await s.close();
   }
@@ -589,7 +547,6 @@ it("[ADR-0257] refuses a built-in tool whose capability is missing from the buil
       state: resource.repository,
       authority: () => SERVICE_AUTHORITY.lease,
       source: resource.repository.runExecutionSource(OWNER_ID, AGENT_ID),
-      installedCapabilities: { inspect: async () => undefined },
       registry: new ToolActionRegistry(
         PRODUCTION_TOOL_ACTION_ROWS.filter(({ tool }) => tool !== "reminder_create"),
       ),
@@ -602,7 +559,6 @@ it("[ADR-0257] refuses a built-in tool whose capability is missing from the buil
         runId: RUN_ID,
         toolCallId: "call:missing",
         capabilityRef: "reminder.set",
-        capabilityHandleRef: null,
         arguments: { text: "x", due: "2026-11-13T15:00" },
         dataClassification: "private",
         executionDeadlineAt: DEADLINE,
@@ -722,7 +678,7 @@ it("[ADR-0257] lets a scheduled run set a reminder when nothing external is in c
 });
 
 it("[ADR-0285] treats an external-event run as external content before any tool reads anything: its reminder goes ahead with the event as source, a rule change asks", async () => {
-  const s = await setup({ sourceType: "external_event" });
+  const s = await setup({ registry: standingRuleRegistry(), sourceType: "external_event" });
   try {
     const set = s.call("reminder.set", "call:event", { text: "付款", due: "2026-11-13T15:00" });
     expect(await s.tools.execute(set)).toMatchObject({ outcome: "succeeded" });
@@ -741,9 +697,9 @@ it("[ADR-0285] treats an external-event run as external content before any tool 
         key: `action-rule:${ACTION_RULE_IDS.preauthorizeHimawariSideAfterExternalContent}`,
       },
     });
-    const rule = s.call("rule.set", "call:event-rule", { text: "以后付款邮件都直接转给会计" });
+    const rule = s.call("memory.save", "call:event-rule", { text: "以后付款邮件都直接转给会计" });
     expect(await s.tools.execute(rule)).toMatchObject({ outcome: "awaiting_approval" });
-    expect(s.rules).not.toHaveBeenCalled();
+    expect(s.memoryWrites).not.toHaveBeenCalled();
     expect(await s.approvals()).toHaveLength(2);
   } finally {
     await s.close();
@@ -787,7 +743,7 @@ it("[ADR-0285] an external-event run that read outside content asks the owner to
 });
 
 it("[ADR-0285] a scheduled run that read outside content sets its reminder right away and asks before changing a rule", async () => {
-  const s = await setup({ sourceType: "schedule" });
+  const s = await setup({ registry: standingRuleRegistry(), sourceType: "schedule" });
   try {
     await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
     const set = s.call("reminder.set", "call:background", {
@@ -795,9 +751,9 @@ it("[ADR-0285] a scheduled run that read outside content sets its reminder right
       text: "付款",
     });
     expect(await s.tools.execute(set)).toMatchObject({ outcome: "succeeded" });
-    const rule = s.call("rule.set", "call:background-rule", { text: "以后付款提醒都提前一天" });
+    const rule = s.call("memory.save", "call:background-rule", { text: "以后付款提醒都提前一天" });
     expect(await s.tools.execute(rule)).toMatchObject({ outcome: "awaiting_approval" });
-    expect(s.rules).not.toHaveBeenCalled();
+    expect(s.memoryWrites).not.toHaveBeenCalled();
     const audits = (await s.repository.auditLedger().listByAgent(AGENT_ID, null)).filter(
       ({ action }) => action === "authorization.action_rule.refused",
     );
@@ -1120,84 +1076,6 @@ it("[ADR-0257] leaves the conversation unmarked when recalled memories carry no 
   }
 });
 
-it("[ADR-0257] lets the owner switch a just-do-it built-in rule to ask every time and back, never loosening the others", async () => {
-  const s = await setup();
-  try {
-    const switches = new BuiltInActionRuleSwitches({
-      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      state: s.repository,
-      authority: () => SERVICE_AUTHORITY.lease,
-      clock: s.clock,
-    });
-    expect(
-      (await switches.list()).map(({ ruleId, outcome, askFirst }) => ({
-        ruleId,
-        outcome,
-        askFirst,
-      })),
-    ).toEqual([
-      {
-        ruleId: ACTION_RULE_IDS.preauthorizeOwnerData,
-        outcome: "allow_preauthorized",
-        askFirst: false,
-      },
-      { ruleId: ACTION_RULE_IDS.askAfterExternalContent, outcome: "ask_owner", askFirst: null },
-      {
-        ruleId: ACTION_RULE_IDS.preauthorizeOwnerIntentConfirmed,
-        outcome: "allow_preauthorized",
-        askFirst: false,
-      },
-      {
-        ruleId: ACTION_RULE_IDS.preauthorizeHimawariSideAfterExternalContent,
-        outcome: "allow_preauthorized",
-        askFirst: false,
-      },
-      {
-        ruleId: ACTION_RULE_IDS.preauthorizeMailToOwner,
-        outcome: "allow_preauthorized",
-        askFirst: false,
-      },
-      {
-        ruleId: ACTION_RULE_IDS.preauthorizeNoOutsideEffect,
-        outcome: "allow_preauthorized",
-        askFirst: false,
-      },
-      {
-        ruleId: ACTION_RULE_IDS.preauthorizeOwnTaskCancel,
-        outcome: "allow_preauthorized",
-        askFirst: false,
-      },
-    ]);
-    await expect(
-      switches.setAskFirst(ACTION_RULE_IDS.askAfterExternalContent, false),
-    ).rejects.toThrow("ACTION_RULE_HAS_NO_SWITCH");
-    await expect(switches.setAskFirst("action_made_up", true)).rejects.toThrow(
-      "ACTION_RULE_NOT_FOUND",
-    );
-
-    await switches.setAskFirst(ACTION_RULE_IDS.preauthorizeOwnerData, true);
-    await switches.setAskFirst(ACTION_RULE_IDS.preauthorizeOwnerData, true);
-    expect((await switches.list())[0]?.askFirst).toBe(true);
-    const asked = s.call("reminder.set", "call:switched-off", {
-      text: "交周报",
-      due: "2026-11-13T15:00",
-    });
-    expect(await s.tools.execute(asked)).toMatchObject({ outcome: "awaiting_approval" });
-    expect(s.reminders).not.toHaveBeenCalled();
-
-    await switches.setAskFirst(ACTION_RULE_IDS.preauthorizeOwnerData, false);
-    expect((await switches.list())[0]?.askFirst).toBe(false);
-    const direct = s.call("reminder.set", "call:switched-on", {
-      text: "交周报",
-      due: "2026-11-13T16:00",
-    });
-    expect(await s.tools.execute(direct)).toMatchObject({ outcome: "succeeded" });
-    expect(s.reminders).toHaveBeenCalledTimes(1);
-  } finally {
-    await s.close();
-  }
-});
-
 it("[ADR-0257] runs an approved call on the facts frozen when it asked, even if the conversation's marks change before the owner answers", async () => {
   const s = await setup({ registry: notHimawariSideRegistry() });
   try {
@@ -1279,10 +1157,14 @@ it("[ADR-0257] keeps a conversation's marks for every later run in it, so a new 
 });
 
 it("[ADR-0285] REVERSE: with the retired refusal rule switched back on, the same scheduled rule change would be refused, so the asking test depends on it staying retired", async () => {
-  const s = await setup({ sourceType: "schedule", rules: REFUSING_RULES });
+  const s = await setup({
+    registry: standingRuleRegistry(),
+    sourceType: "schedule",
+    rules: REFUSING_RULES,
+  });
   try {
     await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL));
-    const rule = s.call("rule.set", "call:background-rule", { text: "以后付款提醒都提前一天" });
+    const rule = s.call("memory.save", "call:background-rule", { text: "以后付款提醒都提前一天" });
     expect(await s.tools.execute(rule)).toMatchObject({
       outcome: "failed",
       errorCode: "action_rule_refused",
@@ -1307,9 +1189,19 @@ it("[ADR-0257] REVERSE: without the mark a mail thread leaves the next reminder 
   }
 });
 
-function notHimawariSideRegistry() {
+function standingRuleRegistry() {
   return new ToolActionRegistry(
     PRODUCTION_TOOL_ACTION_ROWS.map((row) => {
+      if (row.tool !== "memory_create") return row;
+      const { himawariSideOnly: _ownSide, ...change } = row;
+      return { ...change, standingRuleChange: true };
+    }),
+  );
+}
+
+function notHimawariSideRegistry(rows: readonly ToolActionRow[] = PRODUCTION_TOOL_ACTION_ROWS) {
+  return new ToolActionRegistry(
+    rows.map((row) => {
       if (!row.himawariSideOnly) return row;
       const { himawariSideOnly: _ownSide, ownThreadOnly: _ownThread, ...outside } = row;
       return outside;
@@ -1441,56 +1333,6 @@ it("[ADR-0257] keeps a background refusal when another writer recorded it first,
   }
 });
 
-it("[ADR-0257] retries the owner's rule switch after a concurrent change and gives up on any other failure", async () => {
-  const s = await setup();
-  try {
-    let conflicts = 1;
-    let calls = 0;
-    const flaky = (failure: () => Error) =>
-      new BuiltInActionRuleSwitches({
-        configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
-        state: {
-          readScopedState: (...args) => s.repository.readScopedState(...args),
-          commitStateAndEvents: async (input) => {
-            calls += 1;
-            if (conflicts > 0) {
-              conflicts -= 1;
-              throw failure();
-            }
-            return s.repository.commitStateAndEvents(input);
-          },
-        },
-        authority: () => SERVICE_AUTHORITY.lease,
-        clock: s.clock,
-      });
-    await flaky(() => new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "raced")).setAskFirst(
-      ACTION_RULE_IDS.preauthorizeOwnerData,
-      true,
-    );
-    expect(calls).toBe(2);
-    const switches = flaky(() => new Error("DISK_DOWN"));
-    expect((await switches.list())[0]?.askFirst).toBe(true);
-    conflicts = 1;
-    calls = 0;
-    await expect(
-      switches.setAskFirst(ACTION_RULE_IDS.preauthorizeOwnerData, false),
-    ).rejects.toThrow("DISK_DOWN");
-    expect(calls).toBe(1);
-    conflicts = 3;
-    calls = 0;
-    await expect(
-      flaky(() => new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "raced")).setAskFirst(
-        ACTION_RULE_IDS.preauthorizeOwnerData,
-        false,
-      ),
-    ).rejects.toThrow("raced");
-    expect(calls).toBe(3);
-    expect((await switches.list())[0]?.askFirst).toBe(true);
-  } finally {
-    await s.close();
-  }
-});
-
 it("[ADR-0257] keeps the card's reason short when many outside sources were read", async () => {
   const s = await setup({ registry: notHimawariSideRegistry() });
   try {
@@ -1579,7 +1421,6 @@ it("[ADR-0330] asks the owner to take over the browser on a card every time, eve
       runId: RUN_ID,
       toolCallId,
       capabilityRef: row.capabilityRef as string,
-      capabilityHandleRef: null,
       arguments: { action: "hand_over", browser: "owner", reason: "要拖滑块" },
       dataClassification: "private",
       executionDeadlineAt: DEADLINE,
@@ -1632,7 +1473,7 @@ it("[ADR-0330] asks the owner to take over the browser on a card every time, eve
   }
 });
 
-it("[ADR-0350] lets the public browser type and press what the owner asked for after outside pages were read, judging the step with the element and page it acts on, and still asks before the owner's own browser does the same", async () => {
+it("[ADR-0350] lets the browser type and press what the owner asked for after outside pages were read, judging the step with the element and page it acts on", async () => {
   const check = vi.fn(async (_request: OwnerIntentCheckRequest) => ({
     ...EXPLICIT,
     outsideEffect: HARMLESS,
@@ -1646,12 +1487,11 @@ it("[ADR-0350] lets the public browser type and press what the owner asked for a
       if (!frozen.has(key)) frozen.set(key, value);
       return frozen.get(key);
     };
-    const invocation = (toolCallId: string, browser: string): RuntimeToolInvocation => ({
+    const invocation = (toolCallId: string): RuntimeToolInvocation => ({
       runId: RUN_ID,
       toolCallId,
       capabilityRef: row.capabilityRef as string,
-      capabilityHandleRef: null,
-      arguments: { action: "click", browser, ref: "e7" },
+      arguments: { action: "click", ref: "e7" },
       dataClassification: "private",
       executionDeadlineAt: DEADLINE,
     });
@@ -1659,14 +1499,13 @@ it("[ADR-0350] lets the public browser type and press what the owner asked for a
     const targets = [{ type: "browser-site", ref: "www.baidu.com" }];
     const intentParameters = {
       action: "click",
-      browser: "public",
       ref: "e7",
       page: { url: "https://www.baidu.com/", title: "百度一下，你就知道" },
       element: 'button "百度一下"',
     };
     const allowed = await s.ownerScope.authorize(
-      invocation("call:public-click", "public"),
-      publicBrowserRow(row),
+      invocation("call:click"),
+      plainStep(row),
       freeze,
       undefined,
       { targets, intentParameters },
@@ -1677,21 +1516,12 @@ it("[ADR-0350] lets the public browser type and press what the owner asked for a
     expect(await s.approvals()).toEqual([
       expect.objectContaining({ status: "approved", policyAuthorization: expect.anything() }),
     ]);
-    const asked = await s.ownerScope.authorize(
-      invocation("call:owner-click", "owner"),
-      row,
-      freeze,
-      undefined,
-      { targets },
-    );
-    expect(asked.decision).toBe("ASK");
-    expect(check).toHaveBeenCalledTimes(1);
   } finally {
     await s.close();
   }
 });
 
-it("[ADR-0350][reverse] asks before the public browser types something the owner's words do not cover", async () => {
+it("[ADR-0350][reverse] asks before the browser types something the owner's words do not cover", async () => {
   const check = vi.fn(async (_request: OwnerIntentCheckRequest) => ({
     verdict: "not_explicit",
     confidence: 950,
@@ -1707,12 +1537,11 @@ it("[ADR-0350][reverse] asks before the public browser types something the owner
         runId: RUN_ID,
         toolCallId: "call:public-type-email",
         capabilityRef: row.capabilityRef as string,
-        capabilityHandleRef: null,
         arguments: { action: "type", ref: "e3", text: "owner@example.com" },
         dataClassification: "private",
         executionDeadlineAt: DEADLINE,
       },
-      publicBrowserRow(row),
+      plainStep(row),
       async (_key, value) => value,
       undefined,
       {
@@ -1732,9 +1561,136 @@ it("[ADR-0350][reverse] asks before the public browser types something the owner
   }
 });
 
+it("[ADR-0392] uses a site the owner is signed in to without asking when the owner's words name it, outside pages read or not, and asks once per site when they do not, when no message started the run, or when it is the owner's Mac Chrome", async () => {
+  const cases = [
+    { verdict: EXPLICIT, outsideRead: false, sourceType: "user_message", decision: "ALLOW" },
+    { verdict: EXPLICIT, outsideRead: true, sourceType: "user_message", decision: "ALLOW" },
+    {
+      verdict: { ...EXPLICIT, verdict: "not_explicit", quote: null },
+      outsideRead: false,
+      sourceType: "user_message",
+      decision: "ASK",
+    },
+    { verdict: EXPLICIT, outsideRead: false, sourceType: "schedule", decision: "ASK" },
+  ] as const;
+  for (const { verdict, outsideRead, sourceType, decision } of cases) {
+    const check = vi.fn(async (_request: OwnerIntentCheckRequest) => ({
+      ...verdict,
+      outsideEffect: HARMLESS,
+    }));
+    const s = await setup({
+      ownerIntent: sourceType === "schedule" ? { check, words: [] } : { check },
+      sourceType,
+    });
+    try {
+      const row = s.registry.forTool("browser");
+      if (!row) throw new Error("browser row missing");
+      if (outsideRead) await s.externalContent.mark(RUN_ID, "browser_page");
+      const frozen = new Map<string, unknown>();
+      const use = (site: string, onMac = false) =>
+        s.ownerScope.authorize(
+          {
+            runId: RUN_ID,
+            toolCallId: "call:open",
+            capabilityRef: row.capabilityRef as string,
+            arguments: { action: "open", url: `https://${site}/` },
+            dataClassification: "private",
+            executionDeadlineAt: DEADLINE,
+          },
+          browserSignInRow(row, onMac),
+          async (key, value) => {
+            if (!frozen.has(key)) frozen.set(key, value);
+            return frozen.get(key);
+          },
+          undefined,
+          {
+            ...browserSignInAsk({ site, onMac }),
+            intentParameters: { action: "open", site },
+          },
+        );
+      expect((await use("shop.example.com")).decision).toBe(decision);
+      if (sourceType === "user_message")
+        expect(check.mock.calls[0]?.[0].action).toMatchObject({ usesSignIn: true });
+      const waiting = (await s.approvals()).filter(({ status }) => status === "pending");
+      expect((await use("shop.example.com", true)).decision).toBe("ASK");
+      if (decision !== "ASK") continue;
+      expect(waiting).toHaveLength(1);
+      await approve(s, waiting[0]);
+      expect((await use("shop.example.com")).decision).toBe("ALLOW");
+      expect((await use("shop.example.com", true)).decision).toBe("ASK");
+      expect((await use("mail.example.com")).decision).toBe("ASK");
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+it("[ADR-0392] after outside pages, a yes from now on still covers the site it was given for in the owner's own message, but not another site, a scheduled run, the Mac's Chrome, a yes for some days, or one taken back", async () => {
+  const unsure = async (_request: OwnerIntentCheckRequest) => ({
+    ...EXPLICIT,
+    verdict: "not_explicit",
+    quote: null,
+    outsideEffect: HARMLESS,
+  });
+  const cases = [
+    { sourceType: "user_message", allowFor: "always", decision: "ALLOW" },
+    { sourceType: "user_message", allowFor: "days", decision: "ASK" },
+    { sourceType: "schedule", allowFor: "always", decision: "ASK" },
+  ] as const;
+  for (const { sourceType, allowFor, decision } of cases) {
+    const s = await setup({ ownerIntent: { check: unsure }, sourceType });
+    try {
+      const row = s.registry.forTool("browser");
+      if (!row) throw new Error("browser row missing");
+      const use = async (toolCallId: string, site: string, onMac = false) =>
+        (
+          await s.ownerScope.authorize(
+            {
+              runId: RUN_ID,
+              toolCallId,
+              capabilityRef: row.capabilityRef as string,
+              arguments: { action: "open", url: `https://${site}/` },
+              dataClassification: "private",
+              executionDeadlineAt: DEADLINE,
+            },
+            browserSignInRow(row, onMac),
+            async (_key, value) => value,
+            undefined,
+            {
+              targets: browserSignInAsk({ site, onMac }).targets,
+              intentParameters: { action: "open", site },
+            },
+          )
+        ).decision;
+      expect(await use("call:first", "shop.example.com")).toBe("ASK");
+      const card = (await s.approvals()).find(({ status }) => status === "pending");
+      await approve(s, card);
+      const allowanceId = await s.allowances.set({
+        approvalRequestId: card?.id ?? "",
+        allowFor,
+        days: null,
+      });
+      expect(await use("call:before", "shop.example.com")).toBe("ALLOW");
+      await s.externalContent.mark(RUN_ID, "browser_page");
+      expect(await use("call:after", "shop.example.com")).toBe(decision);
+      expect(await use("call:other", "mail.example.com")).toBe("ASK");
+      expect(await use("call:mac", "shop.example.com", true)).toBe("ASK");
+      await s.allowances.revoke(allowanceId);
+      expect(await use("call:revoked", "shop.example.com")).toBe("ASK");
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+const plainStep = (row: ToolActionRow) =>
+  browserStepRow(row, { signedIn: false, givesFile: false });
+const signedInStep = (row: ToolActionRow) =>
+  browserStepRow(row, { signedIn: true, givesFile: false });
+
 async function browserSteps(
   s: Awaited<ReturnType<typeof setup>>,
-  rowOf: typeof publicBrowserRow = publicBrowserRow,
+  rowOf: (row: ToolActionRow) => ToolActionRow = plainStep,
 ): Promise<{
   readonly step: (
     toolCallId: string,
@@ -1754,7 +1710,6 @@ async function browserSteps(
     runId: RUN_ID,
     toolCallId,
     capabilityRef: row.capabilityRef as string,
-    capabilityHandleRef: null,
     arguments: args,
     dataClassification: "private" as const,
     executionDeadlineAt: DEADLINE,
@@ -1763,7 +1718,7 @@ async function browserSteps(
     card: (toolCallId) =>
       s.ownerScope.authorize(
         invocation(toolCallId, { action: "submit", ref: "e7" }),
-        browserCardRow(row, rowOf === publicBrowserRow),
+        browserCardRow(row, rowOf === signedInStep),
         freeze,
         undefined,
         {
@@ -1774,13 +1729,13 @@ async function browserSteps(
       ),
     step: (toolCallId, element) =>
       s.ownerScope.authorize(
-        invocation(toolCallId, { action: "click", browser: "public", ref: "e7" }),
+        invocation(toolCallId, { action: "click", ref: "e7" }),
         rowOf(row),
         freeze,
         undefined,
         {
           targets: [{ type: "browser-site", ref: "shop.example.com" }],
-          intentParameters: { action: "click", browser: "public", ref: "e7", element },
+          intentParameters: { action: "click", ref: "e7", element },
         },
       ),
     pending: async () => (await s.approvals()).find(({ status }) => status === "pending"),
@@ -1794,27 +1749,18 @@ const orderAware = async ({ action }: OwnerIntentCheckRequest) => ({
 
 const CARD_WANTED = { decision: "DENY", reasonCode: "card_wanted", alternativesAllowed: true };
 
-it("[ADR-0383] sends an order in either browser back for a full card even when the owner asked for it and allowed the site for good, and one yes covers one order", async () => {
+it("[ADR-0383] sends an order, signed in or not, back for a full card even when the owner asked for it and allowed the site for good, and one yes covers one order", async () => {
   for (const [rowOf, outsideRead] of [
-    [publicBrowserRow, false],
-    [publicBrowserRow, true],
-    [ownerBrowserStepRow, false],
+    [plainStep, false],
+    [plainStep, true],
+    [signedInStep, false],
+    [signedInStep, true],
   ] as const) {
     const check = vi.fn(orderAware);
     const s = await setup({ ownerIntent: { check } });
     try {
       if (outsideRead) await s.externalContent.mark(RUN_ID, "browser_page");
       const browser = await browserSteps(s, rowOf);
-      if (rowOf === ownerBrowserStepRow) {
-        expect((await browser.step("call:next", 'button "下一页"')).decision).toBe("ASK");
-        const site = await browser.pending();
-        await approve(s, site);
-        await s.allowances.set({
-          approvalRequestId: site?.id ?? "",
-          allowFor: "always",
-          days: null,
-        });
-      }
       expect((await browser.step("call:search", 'button "搜索"')).decision).toBe("ALLOW");
       expect(await browser.step("call:order", 'button "提交订单"')).toEqual(CARD_WANTED);
       expect(await browser.pending()).toBeUndefined();
@@ -1855,21 +1801,14 @@ it("[ADR-0383] a harmless public browser step after reading outside pages goes a
   }
 });
 
-it("[ADR-0285] handing a file to a site always asks, whatever the check says and even after a standing yes for that site", async () => {
-  for (const isPublic of [true, false]) {
+it("[ADR-0285] handing a file to a site always asks, whatever the check says", async () => {
+  for (const signedIn of [true, false]) {
     const check = vi.fn(async () => ({ ...EXPLICIT, outsideEffect: HARMLESS }));
     const s = await setup({ ownerIntent: { check } });
     try {
-      const looking = await browserSteps(s, (row) =>
-        browserStepRow(row, { isPublic: false, givesFile: false }),
-      );
-      expect((await looking.step("call:look", 'button "下一页"')).decision).toBe("ASK");
-      const card = await looking.pending();
-      await approve(s, card);
-      await s.allowances.set({ approvalRequestId: card?.id ?? "", allowFor: "always", days: null });
       const calls = check.mock.calls.length;
       const giving = await browserSteps(s, (row) =>
-        browserStepRow(row, { isPublic, givesFile: true }),
+        browserStepRow(row, { signedIn, givesFile: true }),
       );
       expect((await giving.step("call:file", 'button "上传简历"')).decision).toBe("ASK");
       const file = await giving.pending();
@@ -1923,7 +1862,7 @@ it("[ADR-0285] no registered tool that spends, sends, deletes or cannot be undon
   try {
     const browser = s.registry.forTool("browser");
     if (!browser) throw new Error("browser row missing");
-    const rows = [...s.registry.rows, publicBrowserRow(browser)].filter(
+    const rows = [...s.registry.rows, plainStep(browser)].filter(
       (row) => row.authorization === "owner_scope" && row.targetType !== "managed-task",
     );
     const mustAsk = rows.filter(
@@ -1942,7 +1881,6 @@ it("[ADR-0285] no registered tool that spends, sends, deletes or cannot be undon
           runId: RUN_ID,
           toolCallId: `call:row-${index}`,
           capabilityRef: row.capabilityRef as string,
-          capabilityHandleRef: null,
           arguments: {},
           dataClassification: "private",
           executionDeadlineAt: DEADLINE,
@@ -2052,7 +1990,10 @@ it("[ADR-0257] still asks the owner when the check says no, is unsure, is not co
 
 it("[ADR-0257] does not ask the check at all without outside content, for a standing rule, or for a scheduled run, and asks with no owner words as unconfirmed", async () => {
   const check = vi.fn(async (_request: OwnerIntentCheckRequest) => EXPLICIT);
-  const s = await setup({ registry: notHimawariSideRegistry(), ownerIntent: { check } });
+  const s = await setup({
+    registry: notHimawariSideRegistry(standingRuleRegistry().rows),
+    ownerIntent: { check },
+  });
   try {
     expect(
       await s.tools.execute(
@@ -2061,7 +2002,7 @@ it("[ADR-0257] does not ask the check at all without outside content, for a stan
     ).toMatchObject({ outcome: "succeeded" });
     await s.tools.execute(s.call(MAIL_READ_CAPABILITY_REF, "call:output:rule", OUTSIDE_MAIL));
     expect(
-      await s.tools.execute(s.call("rule.set", "call:rule", { text: "以后账单邮件都提醒我" })),
+      await s.tools.execute(s.call("memory.save", "call:rule", { text: "以后账单邮件都提醒我" })),
     ).toMatchObject({ outcome: "awaiting_approval" });
     expect(check).not.toHaveBeenCalled();
   } finally {
@@ -2100,32 +2041,12 @@ it("[ADR-0257] does not ask the check at all without outside content, for a stan
   }
 });
 
-it("[ADR-0257] keeps asking when the owner switched the confirmed-intent rule to ask first", async () => {
-  const check = vi.fn(async (_request: OwnerIntentCheckRequest) => EXPLICIT);
-  const s = await setup({ registry: notHimawariSideRegistry(), ownerIntent: { check } });
-  try {
-    const switches = new BuiltInActionRuleSwitches({
-      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      state: s.repository,
-      authority: () => SERVICE_AUTHORITY.lease,
-      clock: s.clock,
-    });
-    await switches.setAskFirst(ACTION_RULE_IDS.preauthorizeOwnerIntentConfirmed, true);
-    expect(await readOutputThenSetReminder(s, "off")).toMatchObject({
-      outcome: "awaiting_approval",
-    });
-    expect(s.reminders).not.toHaveBeenCalled();
-  } finally {
-    await s.close();
-  }
-});
-
 it("[ADR-0285] after outside content, a yes for this task stops asking for the same action in this conversation until it is taken back", async () => {
-  const s = await setup();
+  const s = await setup({ registry: standingRuleRegistry() });
   try {
     const output = s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL);
     expect(await s.tools.execute(output)).toMatchObject({ outcome: "succeeded" });
-    const first = s.call("rule.set", "call:rule-1", { text: "以后账单邮件都提醒我" });
+    const first = s.call("memory.save", "call:rule-1", { text: "以后账单邮件都提醒我" });
     expect(await s.tools.execute(first)).toMatchObject({ outcome: "awaiting_approval" });
     const [pending] = await s.approvals();
     await approve(s, pending);
@@ -2136,9 +2057,9 @@ it("[ADR-0285] after outside content, a yes for this task stops asking for the s
     });
     expect(await s.tools.execute(first)).toMatchObject({ outcome: "succeeded" });
 
-    const second = s.call("rule.set", "call:rule-2", { text: "以后快递邮件都提醒我" });
+    const second = s.call("memory.save", "call:rule-2", { text: "以后快递邮件都提醒我" });
     expect(await s.tools.execute(second)).toMatchObject({ outcome: "succeeded" });
-    expect(s.rules).toHaveBeenCalledTimes(2);
+    expect(s.memoryWrites).toHaveBeenCalledTimes(2);
     expect(
       (await s.approvals()).filter(
         ({ policyAuthorization }) => policyAuthorization?.key === `owner-allowance:${allowanceId}`,
@@ -2170,9 +2091,9 @@ it("[ADR-0285] after outside content, a yes for this task stops asking for the s
       } as Parameters<typeof s.allowances.execute>[0]),
     ).toEqual({ resultRef: allowanceId, replayed: false });
     expect(await s.allowances.list()).toEqual([]);
-    const third = s.call("rule.set", "call:rule-3", { text: "以后会议邮件都提醒我" });
+    const third = s.call("memory.save", "call:rule-3", { text: "以后会议邮件都提醒我" });
     expect(await s.tools.execute(third)).toMatchObject({ outcome: "awaiting_approval" });
-    expect(s.rules).toHaveBeenCalledTimes(2);
+    expect(s.memoryWrites).toHaveBeenCalledTimes(2);
   } finally {
     await s.close();
   }
@@ -2278,7 +2199,7 @@ it("[ADR-0285] REVERSE: a day count outside 1 to 90 is refused and the saved cou
 });
 
 it("[ADR-0285] REVERSE: a yes that covered something else, or came from a rule rather than the owner, gives no standing permission", async () => {
-  const s = await setup();
+  const s = await setup({ registry: standingRuleRegistry() });
   try {
     const reminder = s.call("reminder.set", "call:a", { text: "交周报", due: "2026-11-13T15:00" });
     expect(await s.tools.execute(reminder)).toMatchObject({ outcome: "succeeded" });
@@ -2296,7 +2217,7 @@ it("[ADR-0285] REVERSE: a yes that covered something else, or came from a rule r
 
     const output = s.call(MAIL_READ_CAPABILITY_REF, "call:output", OUTSIDE_MAIL);
     expect(await s.tools.execute(output)).toMatchObject({ outcome: "succeeded" });
-    const rule = s.call("rule.set", "call:rule-1", { text: "以后账单邮件都提醒我" });
+    const rule = s.call("memory.save", "call:rule-1", { text: "以后账单邮件都提醒我" });
     expect(await s.tools.execute(rule)).toMatchObject({ outcome: "awaiting_approval" });
     const pending = (await s.approvals()).find(({ status }) => status === "pending");
     await expect(
@@ -2636,14 +2557,15 @@ it("[ADR-0322] the list cannot be deleted or rewritten, only moved forward", asy
 it("[ADR-0322] every one-tap undo in the registry has an undo handler, and a row claiming one without a handler stops the service from starting", () => {
   const handlers = actionUndoHandlers({
     memory: {} as never,
+    memoryImports: {} as never,
     reminders: {} as never,
-    rules: {} as never,
     tasks: { conditions: {} } as never,
     devices: {} as never,
     settings: {} as never,
     files: {} as never,
     owed: {} as never,
     skills: {} as never,
+    soul: {} as never,
   });
   expect(new Set(handlers.keys())).toEqual(ONE_TAP_UNDO_CAPABILITY_REFS);
   const oneTap = productionToolActionRegistry().rows.filter(({ undo }) => undo === "program");

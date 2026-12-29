@@ -35,13 +35,88 @@
 用途：存、改、作废记忆被拒绝时工具结果里的说明
 位置：tool-result　输出：free-text
 ----
-这次没有存成，原因见 error。不要对用户说已经记下或已经改了：内容太长就拆短或换个说法再存，原话对不上就照用户原话重抄，含密码密钥的不要存。用户没问起就不用提这次失败。
+这次没有存成，原因见 error。不要对用户说已经记下或已经改了：内容太长就拆短或换个说法再存，用户原话对不上就照用户原话重抄，含密码密钥的不要存。用户没问起就不用提这次失败。
 
 == tool-result.memory-write-unavailable ==
 用途：记忆暂时写不进去时工具结果里的说明
 位置：tool-result　输出：free-text
 ----
 现在存不了记忆。不要对用户说已经记下；用户没问起就不用提，每晚整理时会从原话里补上。
+
+== tool-result.memory-write.file-daily-limit ==
+用途：整份存文件时，今天整理记忆的额度用完了：告诉用户没存、明天可以接着读
+位置：tool-result　输出：free-text
+运行时填入：parts、partsRead（下面用 ⟦名字⟧ 标出）
+----
+还没存：分成 ⟦parts⟧ 部分，读好了 ⟦partsRead⟧ 部分，今天整理记忆的额度用完了。今天不要再试。告诉用户读到哪、一条都还没存、明天说一声就能接着读，读过的不用重来。
+
+== tool-result.memory-write.file-not-asked ==
+用途：按“用户给的文件”存记忆时，核对下来用户没有要求存这份文件
+位置：tool-result　输出：free-text
+----
+这次没有存：核对下来，用户没有说要把这份文件记住。不要对用户说已经记下。用户只是让你看文件时，不用存；你认为用户是想存的，就在这次回答里问一句，等用户说了再存。
+
+== tool-result.memory-write.file-not-checked ==
+用途：按“用户给的文件”存记忆时核对没有答上来：告诉 Himawari 没存、可以过一会儿再试
+位置：tool-result　输出：free-text
+----
+这次没有存：核对暂时没有结果。可以再试一次；还是不行就告诉用户这份文件还没存，过一会儿再说一声就行。不要说已经记下。
+
+== tool-result.memory-write.file-not-found ==
+用途：整份存文件时，path 对不上用户最近发来的任何一份文件
+位置：tool-result　输出：free-text
+----
+这次没有存：path 对不上用户最近发来的文件。照附件卡上写的路径原样填，再试一次；附件卡已经不在眼前就请用户再发一次这份文件。不要说已经存好。
+
+== tool-result.memory-write.file-split-failed ==
+用途：整份存文件时，有几部分模型没读成：可以再试一次，不行就照实说
+位置：tool-result　输出：free-text
+运行时填入：parts、partsRead（下面用 ⟦名字⟧ 标出）
+----
+还没存：分成 ⟦parts⟧ 部分，读好了 ⟦partsRead⟧ 部分，其余的这次没读成。用同一个 path 再试一次，读过的部分不会重读；还是不行就告诉用户读到哪、一条都还没存。
+
+== tool-result.memory-write.file-unfinished ==
+用途：整份存文件时，这一次的时间用完了还没读完：让 Himawari 再调用一次接着读
+位置：tool-result　输出：free-text
+运行时填入：parts、partsRead（下面用 ⟦名字⟧ 标出）
+----
+还没读完：分成 ⟦parts⟧ 部分，读好了 ⟦partsRead⟧ 部分，现在一条都还没存。用同一个 path 再调用一次 memory_import 接着读，读过的部分不会重读；全部读完才会一次存好。
+
+== tool-result.memory-write.file-unreadable ==
+用途：整份存文件时，文件读不出文字
+位置：tool-result　输出：free-text
+----
+这次没有存：这个路径读不出文字。附件卡上写了文字版的路径就改填那个，再试一次；没有文字版就告诉用户这份文件读不出文字，还没存。不要说已经存好。
+
+== tool-result.memory-write.meaning-not-confirmed ==
+用途：存、改记忆时，核对下来 text 和用户原话的意思对不上：告诉 Himawari 改对再存，拿不准就问一句
+位置：tool-result　输出：free-text
+----
+这次没有存：核对下来，text 写的不是用户那句话的意思，或者用户没有认可它。不要对用户说已经记下。照用户原话把 text 改对再存一次；不是用户说的，就把 source 改成真正的来源。改过还是没过，或者你也拿不准，就在这次回答的末尾问用户一句，等用户说了再存。
+
+== tool-result.memory-write.not-checked ==
+用途：存、改记忆时核对没有答上来：告诉 Himawari 没存、不用告诉用户、每晚整理会补
+位置：tool-result　输出：free-text
+----
+这次没有存：核对暂时没有结果。不用再试，也不用告诉用户，每晚整理时会从用户的原话里补上；不要对用户说已经记下，用户问起就照实说还没记下、今晚会补。
+
+== tool-result.memory-write.quote-not-found ==
+用途：存、改记忆时，在写明的来源里找不到 quote 这句
+位置：tool-result　输出：free-text
+----
+这次没有存：在 source 说的来源里找不到 quote 这句。owner_file 只在用户最近发来的文件里找，outside 只在这个对话里你读过的网页、邮件、应用和文件里找。照那份内容原样重抄，或者把 source 改对，再存一次；内容已经不在眼前就先重新读一遍；确实没有这句就不要存。不要对用户说已经记下。
+
+== tool-result.memory-write.rule-ask-owner ==
+用途：记、改、撤规矩时，对话里读过外来内容而判断模型没点头或没答上来：告诉 Himawari 还没动，当场问用户一句
+位置：tool-result　输出：free-text
+----
+规矩还没有动：这个对话里读过外来的内容，核对时没能确认这是用户长期的要求、写的意思也一样。不要说已经记下。先对照用户原话看 text 有没有写歪、是不是只管这一次的话；仍然该记的，在这次回用户的话里问一句，并用 reply_options_create 给一个带动作的选项，action 的 tool 写这次用的工具名，arguments 和这次调用完全相同；用户点了，你再用同样的参数调用一次就生效。
+
+== tool-result.memory-write.rule-quote-whole ==
+用途：记、改、撤规矩时，原话掐头去尾、没填或来自推断：告诉 Himawari 规矩要什么样的依据
+位置：tool-result　输出：free-text
+----
+规矩还没有动，不要说已经记下。规矩只能照用户亲口说的话来记、改、撤：quote 要抄用户最近消息里完整的一句，从句首抄到句号、问号、叹号或换行为止，中间的条件和“除外”都不能省，再调用一次。用户没说过这样的话，就不要动规矩；你自己推断的习惯按 preference 存。
 
 == tool-result.online-brief-returned ==
 用途：online_computer：说明里有这件活用不着的私人内容（或者没法确认没有），没有送进能上网的电脑，请模型删掉重写
@@ -91,12 +166,6 @@
 ----
 提醒暂时设不了。不要说已设好，告诉用户现在设不了，可以稍后再试或到提醒页手动新建。
 
-== tool-result.rule-rejected ==
-用途：记规则失败：参数不对、类型不能用或服务不可用
-位置：tool-result　输出：free-text
-----
-这次没有记成规则，原因见 error。不要说已记下或已撤销，如实告诉用户；参数不对时改正后可以再试一次。
-
 == tool-result.skill-invalid ==
 用途：skill 工具参数不对
 位置：tool-result　输出：free-text
@@ -108,6 +177,12 @@
 位置：tool-result　输出：free-text
 ----
 没有这个技能。先用 skill 的 describe 看现在有哪些技能，再用准确的名字 read；没有合适的技能就按你自己的判断做。
+
+== tool-result.stopped-for-owner ==
+用途：用户在搜索、读网页这类只读步骤进行时又说了话，这一步停掉让模型马上读（ADR 0418 决定 3）
+位置：tool-result　输出：free-text
+----
+用户又说了话，这一步先停掉了，没有拿到结果。读完用户的话，还需要就再做一次。
 
 == tool-result.vault-unavailable ==
 用途：查保险箱失败：保险箱暂时不可用或参数不对
@@ -125,13 +200,19 @@
 用途：因为多了新本事被叫醒时，没先给选项就要开口，拒绝时给模型的说明
 位置：tools　输出：free-text
 ----
-没有发出：这次是因为多了新本事叫醒你的，只有要问用户某件欠着的事还要不要时才开口。先用 reply_options_create 给每件能办的事做一个选项，在选项的 owed 里写明是哪件、靠哪样本事，成功后再发这条消息；没有真能办的就不发。
+没有发出：这次是因为多了新本事叫醒你的，只有要问用户某件欠着的事还要不要时才开口。先用 reply_options_create 给能办的事各做一个选项（一次最多 3 件，其余下次再问），在选项的 owed 里写明是哪件、靠哪样本事，成功后再发这条消息；没有真能办的就不发。
 
 == tools.result.owed.rejected ==
-用途：owed_record、owed_update 被拒绝时给模型的说明
+用途：owed_record、owed_update、owed_review_done 被拒绝时给模型的说明
 位置：tools　输出：free-text
 ----
-没有记下：参数不对、编号不存在，引用的消息不是用户发的，或者缺了该写的原因、该引用的用户消息。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。
+没有记下：参数不对、编号不存在，引用的消息不是用户发的，缺了该写的原因、该引用的用户消息，closest 里有 ability_list 清单上没有的编号，或者 owed_review_done 里有这一轮没真的记下的编号、系统里查不到的编号，系统这一轮并没有让你回头看。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。
+
+== tools.result.recovery-wait.rejected ==
+用途：recovery_wait_create、recovery_wait_cancel 被拒绝时给模型的说明
+位置：tools　输出：free-text
+----
+没有做成：参数不对、编号不存在、时间已经过了、引用的消息不是用户发的，或者这一轮里那个工具没有失败过、失败的那一步不是只查只读的。按工具说明改好再试；没挂上就不要告诉用户会接着试，照实说卡在哪。
 
 == tools.result.review.rejected ==
 用途：review_schedule、missed_record 被拒绝时给模型的说明

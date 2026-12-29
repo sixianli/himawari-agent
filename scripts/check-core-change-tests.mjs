@@ -147,6 +147,11 @@ export function testOutcomes(report, root, { asked = [], exitCode = 0 } = {}) {
   return outcomes;
 }
 
+function stoppedBeforeNamingTheFailure(outcomes) {
+  const statuses = [...outcomes.values()];
+  return statuses.includes("pending") && !statuses.includes("failed");
+}
+
 export function newlyFailing(before, after, files) {
   const ran = new Set(files);
   const caught = [];
@@ -415,6 +420,7 @@ export async function judgeCoreChanges({
   groups = (files) => [files],
   changedCases = () => [],
   isNew = () => false,
+  slow = isSlow,
 }) {
   const verdicts = changes.map(() => ({ errors: [], notices: [] }));
   const report = () => ({
@@ -482,14 +488,13 @@ export async function judgeCoreChanges({
       .map(([key]) => key);
   };
   const undoneRun = async (change, group, lane, { casesOnly = false } = {}) => {
+    const options = { lane, ...(casesOnly ? { cases: casesOf(group) } : {}) };
     const outcomes = await swap(
       change,
-      () =>
-        runTests(group, {
-          stopAtFirstFailure: true,
-          lane,
-          ...(casesOnly ? { cases: casesOf(group) } : {}),
-        }),
+      async () => {
+        const stopped = await runTests(group, { stopAtFirstFailure: true, ...options });
+        return stoppedBeforeNamingTheFailure(stopped) ? runTests(group, options) : stopped;
+      },
       lane,
     );
     const failures = [...outcomes]
@@ -499,22 +504,36 @@ export async function judgeCoreChanges({
     return { outcomes, caught };
   };
   const caughtBy = async (change, candidates, lane) => {
-    const withCases = candidates.filter((file) => changedCases(file).length > 0);
-    if (withCases.length > 0)
-      for (const group of groups(withCases, change, caughtBefore, { casesOnly: true })) {
-        const { caught } = await undoneRun(change, group, lane, { casesOnly: true });
-        if (caught.length > 0) return { caught, useful: true };
-      }
     const reverted = new Map();
-    const added = candidates.filter((file) => isNew(file));
-    const older = candidates.filter((file) => !added.includes(file));
-    const inTurn = [added, older].flatMap((files) =>
-      files.length > 0 ? groups(files, change, caughtBefore) : [],
-    );
-    for (const group of inTurn) {
-      const { outcomes, caught } = await undoneRun(change, group, lane);
+    const casesIn = (files) => {
+      const withCases = files.filter((file) => changedCases(file).length > 0);
+      return withCases.length > 0
+        ? groups(withCases, change, caughtBefore, { casesOnly: true }).map((group) => ({
+            group,
+            casesOnly: true,
+          }))
+        : [];
+    };
+    const wholeIn = (files) =>
+      files.length > 0
+        ? groups(files, change, caughtBefore).map((group) => ({ group, casesOnly: false }))
+        : [];
+    const quick = candidates.filter((file) => !slow(file));
+    const slower = candidates.filter((file) => slow(file));
+    const [likeliest = [], ...otherCases] = casesIn(slower).map((step) => [step]);
+    const steps = [
+      casesIn(quick),
+      wholeIn(quick.filter((file) => isNew(file))),
+      wholeIn(quick.filter((file) => !isNew(file))),
+      likeliest,
+      wholeIn(slower.filter((file) => isNew(file))),
+      otherCases.flat(),
+      wholeIn(slower.filter((file) => !isNew(file))),
+    ].flat();
+    for (const { group, casesOnly } of steps) {
+      const { outcomes, caught } = await undoneRun(change, group, lane, { casesOnly });
       if (caught.length > 0) return { caught, useful: true };
-      for (const [key, status] of outcomes) reverted.set(key, status);
+      if (!casesOnly) for (const [key, status] of outcomes) reverted.set(key, status);
     }
     const useful = await usefulAmong(candidates, lane);
     return {

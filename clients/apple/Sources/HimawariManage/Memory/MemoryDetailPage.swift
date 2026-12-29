@@ -1,6 +1,59 @@
 import HimawariDesign
 import SwiftUI
 
+struct MemoryItemPage: View {
+    let store: MemoryStore
+    let memoryId: String
+    var opened: MemoryItem? = nil
+    let close: () -> Void
+    @State private var shown: MemoryItem?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let item = store.memory(memoryId) ?? shown ?? opened {
+                MemoryDetailPage(
+                    store: store,
+                    shown: item,
+                    useVersion: { item, historyId in
+                        leave { try await store.restoreVersion(item, historyId: historyId, reason: M.confirmRestoreVersion) }
+                    },
+                    delete: { item in
+                        leave { try await store.delete(item, reason: M.confirmDelete) }
+                    },
+                    save: { item, text in
+                        await perform { try await store.correct(item, text: text, reason: M.confirmEdit) }
+                    }
+                )
+                .onAppear { shown = item }
+            } else if store.phase == .loading {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                EmptyStateView(Text(store.phase == .loaded ? M.memoryGone : M.loadFailed))
+            }
+        }
+        .pageBackground()
+        .task { if store.memory(memoryId) == nil { await store.load() } }
+        .alert(M.actionFailed, isPresented: $failed) {}
+    }
+
+    private func leave(_ action: @escaping () async throws -> Void) {
+        Task {
+            if await perform(action) { close() }
+        }
+    }
+
+    private func perform(_ action: () async throws -> Void) async -> Bool {
+        do {
+            try await action()
+            return true
+        } catch {
+            failed = true
+            return false
+        }
+    }
+}
+
 struct MemoryDetailPage: View {
     let store: MemoryStore
     let shown: MemoryItem
@@ -8,6 +61,7 @@ struct MemoryDetailPage: View {
     let delete: (MemoryItem) -> Void
     let save: (MemoryItem, String) async -> Bool
     @State private var editing = false
+    @State private var openFile: String?
 
     private var item: MemoryItem { store.memory(shown.memoryId) ?? shown }
 
@@ -17,7 +71,7 @@ struct MemoryDetailPage: View {
         GroupedPage(M.memoryTitle) {
             Section {
                 Text(item.text)
-                    .hmType(DesignTokens.TypeScale.body)
+                    .font(.body)
                     .foregroundStyle(Color.hmText)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -26,6 +80,10 @@ struct MemoryDetailPage: View {
             Section {
                 LabeledContent(M.howKnown) {
                     Text(M.basis(store.basis(item))).foregroundStyle(Color.hmMuted)
+                }
+                if let batch = store.fileBatch(of: item), let fileName = batch.fileName {
+                    MemoryRow(text: fileName, detail: M.fileStored(batch.itemCount)) { openFile = batch.batchId }
+                        .accessibilityIdentifier("memory-file-batch")
                 }
                 LabeledContent(M.lastUsed) {
                     Text(M.lastUsed(item.lastUsedAt.flatMap(Timestamp.parse))).foregroundStyle(Color.hmMuted)
@@ -61,6 +119,9 @@ struct MemoryDetailPage: View {
         .navigationDestination(isPresented: $editing) {
             MemoryEditPage(item: item, store: store) { text in await save(item, text) }
         }
+        .navigationDestination(item: $openFile) { batchId in
+            MemoryFilePage(store: store, batchId: batchId)
+        }
     }
 }
 
@@ -86,7 +147,6 @@ struct MemoryEditPage: View {
         GroupedPage(M.edit) {
             Section {
                 TextField("", text: $text, axis: .vertical)
-                    .hmType(DesignTokens.TypeScale.body)
                     .foregroundStyle(Color.hmText)
                     .focused($focused)
                     .accessibilityLabel(Text(M.edit))

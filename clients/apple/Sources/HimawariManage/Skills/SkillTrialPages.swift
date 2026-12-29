@@ -21,7 +21,7 @@ struct SkillTrialPage: View {
                 } header: {
                     Text(M.skillTrialHeader).foregroundStyle(Color.hmMuted)
                 } footer: {
-                    Text(M.skillTrialNote(tasks: trial.checks.map(\.tasks).max() ?? 0)).foregroundStyle(Color.hmMuted)
+                    Text(M.skillTrialNote(tasks: tasks)).foregroundStyle(Color.hmMuted)
                 }
                 Section {
                     NavigationLink(value: HerPage.Page.skillTrialWork(name)) { HerLinkLabel(title: M.skillTrialSeeWork) }
@@ -32,30 +32,62 @@ struct SkillTrialPage: View {
         .refreshable { await store.loadDetail(name) }
     }
 
+    @ViewBuilder
     private func table(_ trial: OwnerSkillTrial) -> some View {
         let compared = trial.score?.candidate != nil
-        return Grid(alignment: .leading, horizontalSpacing: DesignTokens.Size.pagePaddingX, verticalSpacing: DesignTokens.Size.rowGap) {
-            GridRow {
-                Text(M.skillTrialCheck).frame(maxWidth: .infinity, alignment: .leading)
-                if compared { Text(M.skillTrialWith).gridColumnAlignment(.trailing) }
-                Text(M.skillTrialWithout).gridColumnAlignment(.trailing)
+        columns(compared: compared) {
+            Text(M.skillTrialCheck)
+        } with: {
+            Text(M.skillTrialWith)
+        } without: {
+            Text(M.skillTrialWithout)
+        }
+        .hmType(DesignTokens.TypeScale.caption)
+        .foregroundStyle(Color.hmMuted)
+        .accessibilityHidden(true)
+        ForEach(Array(trial.checks.enumerated()), id: \.offset) { _, check in
+            columns(compared: compared) {
+                Text(check.text)
+                    .foregroundStyle(Color.hmText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(M.skillTrialSpoken(check))
+            } with: {
+                count(check.candidate ?? 0, of: check.tasks)
+            } without: {
+                count(check.baseline, of: check.tasks)
+            }
+            .hmType(SL.rowValue)
+        }
+    }
+
+    private func columns(
+        compared: Bool,
+        @ViewBuilder check: () -> some View,
+        @ViewBuilder with: () -> some View,
+        @ViewBuilder without: () -> some View
+    ) -> some View {
+        HStack(spacing: DesignTokens.Size.pagePaddingX) {
+            check().frame(maxWidth: .infinity, alignment: .leading)
+            if compared { column(with()) }
+            column(without())
+        }
+    }
+
+    private func column(_ content: some View) -> some View {
+        ZStack(alignment: .trailing) {
+            Group {
+                Text(M.skillTrialWith)
+                Text(M.skillTrialWithout)
             }
             .hmType(DesignTokens.TypeScale.caption)
-            .foregroundStyle(Color.hmMuted)
-            .accessibilityHidden(true)
-            ForEach(Array(trial.checks.enumerated()), id: \.offset) { _, check in
-                GridRow {
-                    Text(check.text)
-                        .foregroundStyle(Color.hmText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel(M.skillTrialSpoken(check))
-                    if compared { count(check.candidate ?? 0, of: check.tasks) }
-                    count(check.baseline, of: check.tasks)
-                }
-            }
+            .hidden()
+            Text(M.skillTrialCount(tasks, of: tasks)).monospacedDigit().hmType(SL.rowValue).hidden()
+            content
         }
-        .hmType(SL.rowValue)
+        .fixedSize(horizontal: true, vertical: false)
     }
+
+    private var tasks: Int { store.details[name]?.trial?.checks.map(\.tasks).max() ?? 0 }
 
     private func count(_ done: Int, of tasks: Int) -> some View {
         Text(M.skillTrialCount(done, of: tasks))

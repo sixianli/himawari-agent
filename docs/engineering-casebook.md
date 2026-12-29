@@ -123,6 +123,7 @@ verified_at: ""
   94. [新用户第一句话就设不了勿扰：直接写入的记忆借用“对话整理”的编号，改表又差点连带删掉子表](#case-direct-memory-generation)
   95. [等用户点同意的时候上了线，用户一点同意任务就失败：区分“换了执行者”和“换了一件事”](#case-approval-across-deploy)
   96. [服务器停顿半分钟，正在办的事就被自己停掉：过期不等于丢了](#case-expired-is-not-lost)
+  97. [接手云端浏览器后，网页一忙就完全滑不动：真手机能滑，我们的不能](#case-busy-page-scroll)
 - [小案例速查](#small-cases)
 - [业界资料的核对情况](#source-status)
 - [新增案例模板](#case-template)
@@ -147,7 +148,7 @@ verified_at: ""
 | Agent 记忆、RAG（先检索资料再让模型回答）和检索质量评估 | [自研长期记忆](#case-memory-engine)、[记忆只读不写](#case-memory-capture)、[记忆管理页重设计](#case-memory-page)、[用到的记忆不在步骤里](#case-memory-steps)、[真模型跑 Jarvis Test](#case-jarvis-test-evals)、[找记忆的向量化绕路](#case-memory-embedding-route)、[新消息被当成档案的一行](#case-owner-material-position)、[记忆搜索没有相关度门槛](#case-memory-relevance-threshold)、[检索合并后怎么划“相关”的线](#case-relevance-cutoff)、[记忆变化历史完整保留](#case-memory-history)、[档案改成“每次对话都带上”开关](#case-carried-memories)、[用真实记忆每周评测](#case-real-memory-eval)、[其他 agent 写记忆先待确认](#case-external-memory-proposals)、[别的 agent 共用一个记忆中心](#case-memory-hub)、[改记忆后沿依据链标待重审](#case-correction-propagation)、[用公开基准给记忆打分](#case-public-memory-benchmarks)、[新用户第一句话就设不了勿扰](#case-direct-memory-generation) |
 | 工具调用、Agent Loop（模型和工具轮流执行的主循环）、并行工具 | [49 秒拆耗时](#case-search-latency)、[文档技能：提示里一行索引](#case-document-tools)、[工具隔离架构](#case-tool-isolation)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[并行搜索各要一次审批](#case-approval-stall)、[命令和主服务断联](#case-command-disconnect)、[执行进程卡住没人发现](#case-command-hang-heartbeat)、[对话并发](#case-concurrent-dispatch) |
 | Agent 安全：沙箱、权限、提示注入防护、外发网络控制 | [工具隔离架构](#case-tool-isolation)、[授权核对](#case-authority-checks)、[搜索供应商链](#case-web-providers)、[多用户隔离](#case-multi-user)、[命令可写工作目录并留档](#case-bash-workspace-write)、[生产机防火墙](#case-prod-firewall)、[最低 TLS 改 1.2](#case-min-tls)、[不放宽安全策略显示 Word](#case-file-preview)、[发给模型的敏感信息统一遮盖](#case-model-egress-redaction)、[自己写的指令不该被当成外来内容检查](#case-trusted-prompt-text)、[沙箱保护不能静默失效](#case-srt-locked-seccomp-helper) |
-| 延迟优化和性能分析 | [49 秒拆耗时](#case-search-latency)、[做 Word 要 50 秒：服务器没装文档库](#case-document-tools)、[沙箱冷启动](#case-sandbox-cold-start)、[授权核对](#case-authority-checks)、[每轮系统空档](#case-run-gaps)、[每一步的时间要准](#case-process-timeline)、[发送后先上屏](#case-optimistic-send)、[找记忆的向量化绕路](#case-memory-embedding-route)、[启动时逐个查权限](#case-startup-permission-audit)、[工具前后空等](#case-tool-gap-host-check)、[简单问题也要 10 秒](#case-conversation-speed)、[回答写完才整块出现](#case-streaming-answers)、[提前收尾抢掉迟到结果恢复](#case-unknown-settle-vs-late-recovery) |
+| 延迟优化和性能分析 | [49 秒拆耗时](#case-search-latency)、[做 Word 要 50 秒：服务器没装文档库](#case-document-tools)、[沙箱冷启动](#case-sandbox-cold-start)、[授权核对](#case-authority-checks)、[每轮系统空档](#case-run-gaps)、[每一步的时间要准](#case-process-timeline)、[发送后先上屏](#case-optimistic-send)、[找记忆的向量化绕路](#case-memory-embedding-route)、[启动时逐个查权限](#case-startup-permission-audit)、[工具前后空等](#case-tool-gap-host-check)、[简单问题也要 10 秒](#case-conversation-speed)、[回答写完才整块出现](#case-streaming-answers)、[提前收尾抢掉迟到结果恢复](#case-unknown-settle-vs-late-recovery)、[网页一忙就滑不动](#case-busy-page-scroll) |
 | 模型接入、路由、上下文管理、成本 | [模型网关](#case-model-gateway)、[上下文窗口](#case-context-window)、[删掉预算上限](#case-budget-removal)、[每轮 token 和附件](#case-answer-line-attachments)、[资料放在上下文的哪里](#case-owner-material-position)、[评测裁判花钱超过生产](#case-no-expensive-models)、[评测花超拖垮生产](#case-eval-budget-outage)、[经 Magpie 用已付费套餐](#case-magpie-subscriptions)、[按实测首字定路由顺序](#case-conversation-speed)、[缓存命中的尺子](#case-cache-usage-ruler)、[搜索索引放到后台](#case-search-index-background)、[读和写挤在同一条数据库队里](#case-read-write-lanes)、[所有模型请求只走一个出口](#case-model-egress-redaction)、[发给模型的内容只追加](#case-append-only-prefix)、[Pi 升到 1.5.0](#case-pi-1-5-upgrade)、[模型预评什么时候能少给主人看](#case-model-prereview) |
 | 可靠性：失败恢复、回退、熔断 | [停顿半分钟就误停任务](#case-expired-is-not-lost)、[等同意时上线就失败](#case-approval-across-deploy)、[搜索供应商链](#case-web-providers)、[搜索开关空转](#case-search-toggle-spin)、[第十次上线](#case-tenth-deploy)、[搜索被判失联](#case-sandbox-lost-race)、[任务宿主被误杀](#case-job-host-heartbeat-after-result)、[改登录方式停服](#case-login-switch-outage)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[主动看邮件不乱打扰](#case-proactive-gmail)、[命令和主服务断联](#case-command-disconnect)、[执行进程卡住没人发现](#case-command-hang-heartbeat)、[对话并发](#case-concurrent-dispatch) |
 | 上线、回滚和事故复盘 | [第十次上线](#case-tenth-deploy)、[搜索被判失联](#case-sandbox-lost-race)、[旧前端事故](#case-static-root)、[快速交付模式](#case-fast-mode)、[第十一、十二次上线](#case-eleventh-twelfth-deploy)、[按参数生成操作包](#case-packet-generator)、[任务宿主被误杀](#case-job-host-heartbeat-after-result)、[改登录方式停服](#case-login-switch-outage)、[第十八次上线启动超时](#case-startup-permission-audit)、[每个事故落一道自动检查](#case-incident-gates)、[手机输入框整页放大](#case-phone-input-zoom)、[评测花超拖垮生产](#case-eval-budget-outage)、[检查脚本读了没写的字段](#case-s6-report-contract)、[上线只装不拆磁盘不够](#case-release-cleanup) |
@@ -2644,7 +2645,7 @@ Andy 说自己的愿景可能过时，要连愿景一起重新评估。做法是
 
 **相关 ADR/PR**
 
-[ADR 0103](adr/0103-jarvis-test-live-evaluation-and-two-tier-judge.md)、[ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md)、[BL-20261028-005](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/backlog/BL-20261028-005-jarvis-test-remaining-seven.md)、[BL-20261028-006](backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)；PR [#69](https://github.com/sixianli/himawari-agent/pull/69)（确定性层），第二个 PR 见分支 `claude/project-thread-knrv1x`。
+[ADR 0103](adr/0103-jarvis-test-live-evaluation-and-two-tier-judge.md)、[ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md)、[BL-20261028-003](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/backlog/BL-20261028-003-jarvis-test-eval-first-three.md)、[BL-20261028-005](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/backlog/BL-20261028-005-jarvis-test-remaining-seven.md)、[BL-20261028-006](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)；PR [#69](https://github.com/sixianli/himawari-agent/pull/69)（确定性层），第二个 PR 见分支 `claude/project-thread-knrv1x`。
 
 **面试 30 秒版**
 
@@ -3111,13 +3112,13 @@ PR #82（2026-10-28 合并）。只改了返回格式、没改模型和数据，
 
 **背景与现象**
 
-2026-10-28 第十八次上线，服务重启后起不来，日志里 worker（执行工具的后台进程）报 `WORKER_STARTUP_TIMEOUT`，上线脚本按规程回滚。第十七次也有 2 次同样的失败，成功的几次从进程启动到就绪要 38–55 秒。Andy 的要求是“找到根因，解决掉，不要再出现”，只把 worker 的等待时间放宽不算解决。
+2026-10-28 第十八次上线，服务重启后起不来，日志里 worker（执行工具的后台进程）报 [WORKER_STARTUP_TIMEOUT](https://github.com/sixianli/himawari-agent/blob/b18b7936f2/apps/execution-worker/src/service-main.ts)，上线脚本按规程回滚。第十七次也有 2 次同样的失败，成功的几次从进程启动到就绪要 38–55 秒。Andy 的要求是“找到根因，解决掉，不要再出现”，只把 worker 的等待时间放宽不算解决。
 
 **根因**
 
 agent 和 worker 同时启动，worker 先写出自己的启动记录，再等 agent 写出它的启动记录，最多等 30 秒。agent 在写启动记录之前要先核对沙箱运行环境（Himawari 安装目录，生产上 34456 个文件和目录、485 MB）没被改过，其中权限检查 `#auditPermissions`（packages/platform-node/src/capabilities/protected-runtime.ts）对每个文件先 `await lstat` 再处理下一个，一次只查一个。
 
-确认方法：在生产机上用私有挂载把生产状态副本挂到原路径，以生产用户和相同的进程限制启动 agent 和 worker，并抓 CPU 剖析。复现了 35 秒时的 `WORKER_STARTUP_TIMEOUT`。按每 2 秒统计 agent 主线程在做什么：0–12 秒是加载模块、打开数据库和领取权限；12–40 秒一直在 `#auditPermissions`，CPU 每 2 秒只忙 0.3–0.6 秒，其余时间都在等文件系统返回；40–49 秒算运行环境校验值、核对可执行文件；约 48 秒才写出启动记录，worker 已经在 35 秒退出。单独在生产机上空闲时测同一个目录：一次一个 `await lstat` 要 11.2 秒，全部并发 2.8 秒，同步一次走完 0.5–0.7 秒。启动时 worker 和启动前检查同时在抢 4 核 CPU，所以拉长到 28 秒。
+确认方法：在生产机上用私有挂载把生产状态副本挂到原路径，以生产用户和相同的进程限制启动 agent 和 worker，并抓 CPU 剖析。复现了 35 秒时的 [WORKER_STARTUP_TIMEOUT](https://github.com/sixianli/himawari-agent/blob/b18b7936f2/apps/execution-worker/src/service-main.ts)。按每 2 秒统计 agent 主线程在做什么：0–12 秒是加载模块、打开数据库和领取权限；12–40 秒一直在 `#auditPermissions`，CPU 每 2 秒只忙 0.3–0.6 秒，其余时间都在等文件系统返回；40–49 秒算运行环境校验值、核对可执行文件；约 48 秒才写出启动记录，worker 已经在 35 秒退出。单独在生产机上空闲时测同一个目录：一次一个 `await lstat` 要 11.2 秒，全部并发 2.8 秒，同步一次走完 0.5–0.7 秒。启动时 worker 和启动前检查同时在抢 4 核 CPU，所以拉长到 28 秒。
 
 **我们的方案**
 
@@ -3163,7 +3164,7 @@ agent 和 worker 同时启动，worker 先写出自己的启动记录，再等 a
 
 **背景与现象**
 
-2026-10-28 晚（日本时间）出了两件事。第十八版上线时，worker（执行命令的后台进程）报 `WORKER_STARTUP_TIMEOUT`，自动回退，停服约 9 分钟；回头看日志，第十七版上线时已经超时过 2 次，只是 systemd 自动重启后碰巧起来了。另一件是 PR #80 改了网页界面，发布走查测试（出包时用真实浏览器按 Andy 的用法走一遍的测试）的页面定位没跟上，到出包时才被拦下，又多做一个 PR（#87）和一次出包。两件事都是“以前吃过亏，却没有任何检查拦住”。
+2026-10-28 晚（日本时间）出了两件事。第十八版上线时，worker（执行命令的后台进程）报 [WORKER_STARTUP_TIMEOUT](https://github.com/sixianli/himawari-agent/blob/b18b7936f2/apps/execution-worker/src/service-main.ts)，自动回退，停服约 9 分钟；回头看日志，第十七版上线时已经超时过 2 次，只是 systemd 自动重启后碰巧起来了。另一件是 PR #80 改了网页界面，发布走查测试（出包时用真实浏览器按 Andy 的用法走一遍的测试）的页面定位没跟上，到出包时才被拦下，又多做一个 PR（#87）和一次出包。两件事都是“以前吃过亏，却没有任何检查拦住”。
 
 **根因**
 
@@ -5796,8 +5797,8 @@ Himawari 的每个关键判断（读完邮件提醒没提醒、记忆存没存�
 
 **结果数据**
 
-- 门槛最少配对数 35：`packages/calibration/src/prereview.ts` 的 `minimumAgreementToPass`（90% 门槛下 30 对怎样都过不了，35 对要全对），单元测试覆盖。
-- 生产上的一致率、隐藏条数：未测量（自动减少默认关闭，还没上线）。
+- 门槛最少配对数 35：[`prereview.ts`](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/packages/calibration/src/prereview.ts) 里现算（90% 门槛下 30 对怎样都过不了，35 对要全对），单元测试覆盖。
+- 生产上的一致率、隐藏条数：一直没测出来。网页删掉后 App 没有「每天打分」，主人的打分攒不起来，2026-12-22 连同「每天打分」一起删掉（[ADR 0302](adr/0302-decision-records-and-calibration.md#rejected)）。
 
 **相关 ADR/PR**
 
@@ -6114,6 +6115,54 @@ Himawari 的服务和它正在办的每件事都各拿一张 30 秒的凭证（�
 
 **面试 30 秒版**
 服务器一卡，正在办的事就被系统自己停掉。根因是把租约过期当成已经丢了；其实过期只是允许别人接手。我改成：持有者只看记录还是不是自己的，接手者才看过期，每次接手都在同一个数据库里加编号，旧的一方写不进去。用真数据库加时钟跳 31 秒重现，旧代码 6 条全红，改完全绿，反向的“真被接走”也守住了。
+
+[返回目录](#contents)
+
+<a id="case-busy-page-scroll"></a>
+
+## 案例 97：接手云端浏览器后，网页一忙就完全滑不动：真手机能滑，我们的不能
+
+**背景与现象**
+用户在手机上接手云端电脑里的浏览器，画面会突然滚不动、点不了，完全卡死。生产记录里 2026-12-26 22:55 JST 有一次按下等了 12.5 秒，后面三组按下和抬起全部堆在队里，直到用户关掉画面。同一个网页在真手机上再忙也能滑。
+
+**根因**
+浏览器滚动本来不需要网页的主线程（跑网页脚本的那条线）：另一条专门画画面的合成线程自己就能滚。我们的链路有三处把手指绑回了主线程，都用生产同版 Chromium 151 复现，并读源码确认：
+
+- 用调试协议（程序控制 Chromium 的接口）的 `Input.dispatchTouchEvent` 送触摸，Chromium 会先等网页主线程画出一帧才送。
+- Playwright（我们用来操作网页的库）往每个网页的 `window` 上挂了 `passive: false`（声明“我可能要拦下这次触摸”）的监听，浏览器因此每次触摸都要先问网页。
+- 我们自己的程序把手指、滚动和画面回执排成一条队，一个等着，后面全等，画面也停。
+
+另外，手机和服务器之间没有心跳，断了线两边都不知道。
+
+**我们的方案**
+
+- 平时照旧送触摸。网页 100 毫秒没有回应、而手指已经在滑时，换成“鼠标事件由浏览器自己转成触摸”（`Emulation.setEmitTouchEventsForMouse`）那条路，它不等网页，合成线程照常滚。
+- 载入 Playwright 时把那几个触摸监听改成不拦截；换版本后找不到原来那句就直接报错，不会悄悄失效。
+- 画面回执不进队；后来的滑动可以越过等着的旧点按，被越过的点按作废，免得落到滚动后的别的按钮上。
+- 实时画面加心跳，手机约 10 秒内发现断线并重连，同时写明“正在连接”。
+
+**方案讨论与备选**
+
+- 给每一步加短时限：只是把“永远卡”变成“卡一会儿再丢掉”，网页忙时仍然滑不动，放弃。
+- 全部改用鼠标转触摸：点按会多等约 0.26 秒（浏览器在等是不是双击），跨网站小框架里按下的位置也不对，所以只在网页不回应时用。
+- 自己算滚动距离、用脚本滚：脚本也跑在主线程上，一样要等，放弃。
+
+**业界主流做法**
+
+- ✅ [Chrome 团队《Inside look at modern web browser (part 4)》](https://developer.chrome.com/blog/inside-browser-part4)：“Compositor thread can create a new composite frame completely independent of the main thread.”；挂了触摸监听的区域则要“communicate with the main thread and wait for it every time an input event comes in”。
+- ✅ [Chromium 151 的 input_handler.cc](https://github.com/chromium/chromium/blob/151.0.7922.34/content/browser/devtools/protocol/input_handler.cc)：派发触摸前先登记一个“等网页画出下一帧”的回调，回调到了才送。
+
+**对比与取舍**
+目标是和真手机一样：滚动不靠网页主线程。代价是网页不回应时松手没有惯性滑行；网页在某个元素上自己挂了“要拦截”的触摸监听时，仍要等它，真手机上也一样。
+
+**结果数据**
+本机、生产同版 Chromium、网页主线程反复忙 2 秒，手指按下到滚完（含拖动本身约 200 毫秒）：改前 3 次 7999、7844、7720 毫秒，改后 2 次 195、194 毫秒（量在改 Playwright 监听之前，之后由 1.5 秒上限的测试守着）；网页空闲时改前 521、512、512 毫秒，改后 325、338 毫秒。次数少，只说明量级。生产读回未测量。
+
+**相关 ADR/PR**
+[ADR 0392](adr/0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md)、事故 [I-261228-mjnl](incidents/I-261228-mjnl.md)。
+
+**面试 30 秒版**
+用户接手云端浏览器时，网页一忙就完全滑不动。根因是自动化接口送触摸要等网页主线程，自动化库又给每个网页挂了要拦截触摸的监听，把本来独立的滚动绑回了主线程。我改成网页 100 毫秒不回应就换一条不等主线程的输入路径，并去掉那几个监听。网页忙时一次滑动从 7.8 秒降到 0.2 秒，用真浏览器的测试守住。
 
 [返回目录](#contents)
 

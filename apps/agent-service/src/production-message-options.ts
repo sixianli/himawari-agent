@@ -8,6 +8,7 @@ import {
   type GatewayAuthenticationContext,
   type IdempotentAgentCommand,
   type JsonObject,
+  OPTION_CHOICE_MESSAGE_PREFIX,
   type PayloadProtectorPort,
   type PayloadStorePort,
   PORT_ERROR_CODES,
@@ -17,6 +18,7 @@ import {
   type ThreadRepositoryPort,
   type ToolActionRegistry,
   type ToolActionRow,
+  tappedOption,
 } from "@himawari-agent/application";
 import {
   MESSAGE_OPTION_DISMISS_ID,
@@ -47,7 +49,6 @@ type MessageId = NonNullable<Admission["messageId"]>;
 type ProductThreadMessage = Awaited<ReturnType<ThreadRepositoryPort["listMessages"]>>[number];
 
 export const OFFER_OPTIONS_CAPABILITY_REF = "owner.options.offer";
-export const OPTION_CHOICE_MESSAGE_PREFIX = "message:option:";
 
 const LABEL_LIMIT = 200;
 const REASON_LIMIT = 500;
@@ -59,7 +60,8 @@ const OPTION_LAUNCH_LABELS: Readonly<Record<MessageOptionLaunch, { readonly text
   connect_gmail: OPTION_LAUNCH_CONNECT_GMAIL_LABEL,
 };
 
-const OPTION_LIMIT = 50;
+const OPTION_LIMIT = 3;
+const DECLINE_LIMIT = 20;
 const ARGUMENT_LIMIT = 8000;
 const LATER_MESSAGES = 200;
 const WRITE_ATTEMPTS = 3;
@@ -87,7 +89,6 @@ export function offerOptionsDescriptor(): RuntimeToolDescriptor {
   return {
     name: "reply_options_create",
     capabilityRef: OFFER_OPTIONS_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_OFFER_OPTIONS.text,
     parameters: {
       type: "object",
@@ -134,6 +135,7 @@ export function offerOptionsDescriptor(): RuntimeToolDescriptor {
             additionalProperties: false,
           },
         },
+        decline: { type: "string", minLength: 1, maxLength: DECLINE_LIMIT },
       },
       required: ["options"],
       additionalProperties: false,
@@ -163,6 +165,7 @@ interface StoredSet {
   readonly runId: string;
   readonly createdAt: string;
   readonly items: readonly StoredItem[];
+  readonly decline?: string;
 }
 
 interface StoredChoice {
@@ -207,6 +210,10 @@ function clip(text: string, limit: number): string {
   return characters.length <= limit
     ? characters.join("")
     : `${characters.slice(0, limit - 1).join("")}…`;
+}
+
+function declineLabel(set: Pick<StoredSet, "decline">): string {
+  return set.decline ?? OPTION_DISMISS_LABEL.text;
 }
 
 function plainObject(value: unknown): value is JsonObject {
@@ -271,7 +278,7 @@ export class ProductionMessageOptions {
     const args = invocation.arguments;
     const listed = args["options"];
     if (
-      Object.keys(args).some((name) => name !== "options" && name !== "proposal") ||
+      Object.keys(args).some((name) => !["options", "proposal", "decline"].includes(name)) ||
       !Array.isArray(listed) ||
       listed.length === 0 ||
       listed.length > OPTION_LIMIT
@@ -280,6 +287,7 @@ export class ProductionMessageOptions {
     const threadId = invocation.context?.threadId;
     if (!threadId) throw new OfferOptionsInputError("OFFER_OPTIONS_NOT_AVAILABLE");
     const items = listed.map((entry, index) => this.#item(entry, index));
+    const decline = this.#decline(args["decline"], items);
     const proposal = parseProposal(args["proposal"]);
     const setId = `set:${digest([invocation.runId, invocation.toolCallId], 24)}`;
     const asks = items.flatMap(({ optionId, owed }) => (owed ? [{ ...owed, optionId }] : []));
@@ -294,6 +302,7 @@ export class ProductionMessageOptions {
       runId: invocation.runId,
       createdAt: this.#options.clock.now(),
       items,
+      ...(decline ? { decline } : {}),
     };
     await this.#writeOnce(`${SET_PREFIX}${setId}`, value as unknown as JsonObject);
     await this.#put(`${RUN_PREFIX}${invocation.runId}`, { setId }, "message_options.run");
@@ -313,7 +322,7 @@ export class ProductionMessageOptions {
           label,
           action: action ? action.tool : null,
         })),
-        { optionId: MESSAGE_OPTION_DISMISS_ID, label: OPTION_DISMISS_LABEL.text, action: null },
+        { optionId: MESSAGE_OPTION_DISMISS_ID, label: declineLabel(value), action: null },
       ],
     };
   }
@@ -343,6 +352,16 @@ export class ProductionMessageOptions {
     await this.#writeOnce(`${SET_PREFIX}${setId}`, value as unknown as JsonObject);
     await this.#put(`${RUN_PREFIX}${invocation.runId}`, { setId }, "message_options.run");
     return true;
+  }
+
+  #decline(value: unknown, items: readonly StoredItem[]): string | undefined {
+    if (value !== undefined && typeof value !== "string")
+      throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
+    const decline = value === undefined ? undefined : clip(value, DECLINE_LIMIT);
+    const shown = decline ?? OPTION_DISMISS_LABEL.text;
+    if (shown.length === 0 || items.some(({ label }) => label === shown))
+      throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
+    return decline;
   }
 
   #item(entry: unknown, index: number): StoredItem {
@@ -429,8 +448,7 @@ export class ProductionMessageOptions {
       });
     }
     for (const message of input.messages) {
-      if (message.role !== "owner" || !message.id.startsWith(OPTION_CHOICE_MESSAGE_PREFIX))
-        continue;
+      if (message.role !== "owner" || !tappedOption(message.id)) continue;
       const choice = await this.#choice(message.id);
       if (choice) decorations.set(message.id, { options: null, chosenFrom: choice });
     }
@@ -488,7 +506,7 @@ export class ProductionMessageOptions {
       !(await this.#actionOpen(set, message, input.optionId))
     )
       stale();
-    const label = item ? item.label : OPTION_DISMISS_LABEL.text;
+    const label = item ? item.label : declineLabel(set);
     const contentRef = `option-content:${key}`;
     const resultRef = `option-result:${key}`;
     const dataClassification = await this.#write(contentRef, label);
@@ -619,7 +637,7 @@ export class ProductionMessageOptions {
         })),
         {
           optionId: MESSAGE_OPTION_DISMISS_ID,
-          label: OPTION_DISMISS_LABEL.text,
+          label: declineLabel(set),
           reason: null,
           action: null,
           ownerPresence: false,
@@ -645,9 +663,7 @@ export class ProductionMessageOptions {
     );
     const owner = later.find(({ role }) => role === "owner");
     if (owner) {
-      const choice = owner.id.startsWith(OPTION_CHOICE_MESSAGE_PREFIX)
-        ? await this.#choice(owner.id)
-        : undefined;
+      const choice = tappedOption(owner.id) ? await this.#choice(owner.id) : undefined;
       const chosen = choice?.setId === set.setId ? choice.optionId : undefined;
       return new Map(actions.map((id) => [id, id === chosen ? "chosen" : "stale"] as const));
     }

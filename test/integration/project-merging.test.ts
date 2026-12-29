@@ -48,9 +48,7 @@ describe("几条线同时做、解冲突、排队合并（真的 Pi 程序、真
         : work.make(asked, "记一笔", "echo a > a.txt");
     };
     await bench.open({ repository: "ledger", also: [alsoDo("深色模式")] });
-    expect(bench.approvals).toHaveLength(1);
-    expect(bench.approvals[0]?.body).toContain("同时另做一件：深色模式");
-    expect(bench.approvals[0]?.body).toContain("检查和验收全过就自动合进主分支");
+    expect(bench.approvals).toHaveLength(0);
     await bench.until(() => work.merged().length === 2);
     expect(work.told("检查没过")).toHaveLength(1);
     const history = await work.mainHistory();
@@ -59,8 +57,8 @@ describe("几条线同时做、解冲突、排队合并（真的 Pi 程序、真
     expect(await github.files(REPOSITORY, "refs/heads/main")).toEqual(
       expect.arrayContaining(["a.txt", "b.txt", "fits.txt"]),
     );
-    await bench.until(async () => (await bench.mainMessages()).includes("是第 2 版"));
-    expect(await bench.mainMessages()).toContain("是第 1 版");
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("是第 2 版"));
+    expect(await bench.coordinatorMessages()).toContain("是第 1 版");
     expect(
       bench.query("SELECT number, version FROM project_merges ORDER BY version"),
     ).toMatchObject([{ version: 1 }, { version: 2 }]);
@@ -92,10 +90,11 @@ describe("几条线同时做、解冲突、排队合并（真的 Pi 程序、真
         : work.make(asked, "先看全年", "echo 先看全年 > home.txt");
     };
     await bench.open({ repository: REPOSITORY, also: [alsoDo("先看这个月")] });
-    expect(bench.approvals[0]?.body).toContain("每个 PR 等你点头才合并");
+    await expect(
+      bench.asCoordinator(PROJECT, { action: "auto_merge", on: true, said: "都自动合" }),
+    ).rejects.toMatchObject({ code: "NEEDS_OWNER_WORDS" });
     await bench.manage({ action: "auto_merge", project: PROJECT, on: true });
-    expect(bench.approvals.at(-1)?.title).toContain("打开自动合并");
-    await bench.until(async () => (await bench.mainMessages()).includes("首页先看哪个"));
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("首页先看哪个"));
     expect(work.merged()).toHaveLength(1);
     const kept = await work.onMain("home.txt");
     const view = (await bench.manage({ action: "view", project: PROJECT })) as {
@@ -116,7 +115,7 @@ describe("几条线同时做、解冲突、排队合并（真的 Pi 程序、真
     expect(bench.checks.some((asked) => heard(asked).includes("以后来的为准"))).toBe(true);
   });
 
-  it("两件事改到同一处、两边都能留：自己解开，两边的要求一起重新验收，问起来说得出两边各要什么、怎么合的", async () => {
+  it("两件事改到同一处、两边都能留：自己解开，两边的要求一起重新验收，线的页上写两边各要什么、怎么合的", async () => {
     await github.add(REPOSITORY, { "menu.txt": "首页\n" });
     const conflict = { theirs: "加导出", ours: "加图表", together: "导出和图表都在菜单里" };
     bench.answer = (asked) => {
@@ -137,11 +136,29 @@ describe("几条线同时做、解冲突、排队合并（真的 Pi 程序、真
     const again = heard(bench.checks.at(-1) as (typeof bench.checks)[number]);
     expect(again).toContain("图表能用");
     expect(again).toContain("能记一笔并看到合计");
-    const { lines } = await bench.manage({ action: "view", project: PROJECT });
-    expect(lines).toMatchObject([{ status: "done" }, { status: "done" }]);
-    const told = (lines as { pull_request: { conflict?: object } }[]).flatMap(
+    const { projects } = (await bench.ask("projects.list.read", {})) as {
+      projects: { projectId: string }[];
+    };
+    const projectId = String(projects[0]?.projectId);
+    const solved = work.told("和主分支冲突了")[0];
+    const lines = await Promise.all(
+      work
+        .merged()
+        .map(({ line }) => bench.ask("projects.line.read", { projectId, threadId: line })),
+    );
+    expect(solved).toBeDefined();
+    expect(lines.filter(({ conflict: told }) => told !== null)).toMatchObject([
+      { conflict: { ...conflict, question: null, choices: [] }, state: "done" },
+    ]);
+    const seen = await bench.manage({ action: "view", project: PROJECT });
+    const told = (seen["lines"] as { pull_request: { conflict?: object } }[]).flatMap(
       ({ pull_request: pull }) => pull.conflict ?? [],
     );
     expect(told).toMatchObject([conflict]);
+    const changesOf = (threadId: string) =>
+      bench.ask("projects.line.changes.read", { projectId, threadId });
+    const changed = await Promise.all(work.merged().map(({ line }) => changesOf(line)));
+    for (const { files } of changed) expect(files).toMatchObject([{ path: "menu.txt" }]);
+    await expect(changesOf("thread:somebody-else")).rejects.toThrow("payload.threadId");
   });
 });

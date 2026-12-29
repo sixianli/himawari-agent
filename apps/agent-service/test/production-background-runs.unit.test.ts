@@ -22,7 +22,6 @@ const bash = {
   runId,
   toolCallId: "call-tests",
   capabilityRef: "project.coding.bash",
-  capabilityHandleRef: null,
   arguments: { command: "npm test" },
   dataClassification: "private",
   executionDeadlineAt: "2099-01-01T00:00:00.000Z",
@@ -133,7 +132,6 @@ function runningRecord(taskRef: string): BackgroundRunRecord {
     holds: [{ taskRef, startedAt: lease.claimedAt, deadlineAt: lease.expiresAt }],
     runStatus: "running",
     leaseLive: false,
-    resourcesReleased: true,
   };
 }
 
@@ -205,7 +203,7 @@ describe("ProductionBackgroundRuns", () => {
     await h.runs.drain();
     expect(h.finished).toEqual([]);
     records.push(runningRecord(taskRef));
-    await h.runs.recover();
+    await h.runs.recover(new Set());
     await h.runs.drain();
     expect(h.finished[0]?.outcomes).toEqual([
       expect.objectContaining({ taskRef, outcome: "completed" }),
@@ -247,8 +245,8 @@ describe("ProductionBackgroundRuns", () => {
           command.execute,
         );
     });
-    expect(await h.runs.recover()).toBe(0);
-    expect(await h.runs.recover()).toBe(0);
+    expect(await h.runs.recover(new Set())).toBe(0);
+    expect(await h.runs.recover(new Set())).toBe(0);
     await vi.waitFor(() => expect(command.execute).toHaveBeenCalledTimes(1));
     expect(h.runs.holding(runId)).toBe(true);
     command.resolve(done("Tests 42 passed"));
@@ -264,7 +262,7 @@ describe("ProductionBackgroundRuns", () => {
   it("[ADR-0369] 反向：接不回来的命令照旧说被中断", async () => {
     const taskRef = "background-command:0123456789abcdef01234567";
     const h = harness([runningRecord(taskRef)], async () => undefined);
-    await h.runs.recover();
+    await h.runs.recover(new Set());
     await h.runs.drain();
     expect(h.finished[0]?.outcomes).toEqual([
       expect.objectContaining({ taskRef, outcome: "interrupted" }),
@@ -300,7 +298,6 @@ describe("ProductionBackgroundRuns", () => {
         ],
         runStatus: "running",
         leaseLive: false,
-        resourcesReleased: false,
       },
       {
         runId: "run-still-held" as RunExecutionLease["runId"],
@@ -308,10 +305,9 @@ describe("ProductionBackgroundRuns", () => {
         holds: [],
         runStatus: "running",
         leaseLive: true,
-        resourcesReleased: true,
       },
     ]);
-    expect(await h.runs.recover()).toBe(1);
+    expect(await h.runs.recover(new Set())).toBe(1);
     expect(h.finished).toHaveLength(1);
     expect(h.finished[0]).toMatchObject({
       authority: { fencingToken: 4 },

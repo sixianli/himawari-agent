@@ -17,19 +17,13 @@ import {
   agentServiceMigrationRehearsal,
   CONFIGURATION_ERROR_CODES,
   CONFIGURATION_SCHEMA_VERSION,
-  DRAIN_PHASES,
   initializeStateRoot,
   JsonFileConfigurationPort,
   parseProductConfiguration,
   RuntimeHealthModel,
-  readAgentServiceBootBinding,
   readAuthorityFile,
   readMigrationRehearsal,
-  ServiceLifecycleError,
-  STARTUP_PHASES,
   STATE_ROOT_ERROR_CODES,
-  StartupDrainCoordinator,
-  writeAgentServiceBootBinding,
   writeAuthorityFile,
 } from "../src/index.js";
 
@@ -420,6 +414,91 @@ describe("strict product configuration", () => {
     });
   });
 
+  describe("voice calls", () => {
+    const voiceCall = {
+      host: {
+        app: "himawari-voice-front",
+        classNames: ["VoiceFront", "VoiceFrontFar"],
+        preferFirstSeconds: 12,
+        startupSeconds: 1800,
+        method: "serve",
+        secretRef: "voice-front",
+      },
+      session: { voice: "serena", promptLanguage: "zh", decode: { force_yield_after: 0.8 } },
+      monthlyCreditMicros: 30_000_000,
+      frontWaitSeconds: 180,
+      quietSeconds: 180,
+    };
+    const secrets = [
+      { ref: "voice-front", version: "v1", purpose: "voice-front-host", scope: "voice-front" },
+    ];
+    const voiceTurn = {
+      modelRef: "magpie:jev/jev-1.16",
+      minConfidence: 800,
+      timeoutMs: 5000,
+    };
+    const withVoiceCall = (change: Record<string, unknown>, references = secrets) => {
+      const input = config(path.join(tmpdir(), "himawari-voice-call"));
+      input["runPolicy"] = { version: "1", memoryLimit: 10, judgments: { voiceTurn } };
+      input["secretReferences"] = [...(input["secretReferences"] as unknown[]), ...references];
+      input["voiceCall"] = { ...voiceCall, ...change };
+      return input;
+    };
+    const parse = (input: Record<string, unknown>) =>
+      parseProductConfiguration(input, "2026-12-23T00:00:00.000Z").voiceCall;
+
+    it("[ADR-0365] reads the whole voice call setting, and leaves voice calls off without it", () => {
+      expect(parse(withVoiceCall({}))).toEqual(voiceCall);
+      expect(parse(config(path.join(tmpdir(), "himawari-no-voice-call")))).toBeUndefined();
+    });
+
+    it.each([
+      { name: "an unknown field", change: { price: 1 } },
+      {
+        name: "a host key written into the file",
+        change: { host: { ...voiceCall.host, token: "x" } },
+      },
+      {
+        name: "a language the voice cannot speak",
+        change: { session: { ...voiceCall.session, promptLanguage: "ja" } },
+      },
+      {
+        name: "a decoding value that is not a number",
+        change: { session: { ...voiceCall.session, decode: { force_yield_after: "0.8" } } },
+      },
+      {
+        name: "no graphics card to start",
+        change: { host: { ...voiceCall.host, classNames: [] } },
+      },
+      {
+        name: "the same graphics card twice",
+        change: { host: { ...voiceCall.host, classNames: ["VoiceFront", "VoiceFront"] } },
+      },
+      { name: "no monthly credit", change: { monthlyCreditMicros: 0 } },
+      { name: "a judge of its own", change: { judge: { timeoutMs: 5000 } } },
+    ])("refuses $name", ({ change }) => {
+      expect(() => parse(withVoiceCall(change))).toThrow();
+    });
+
+    it("refuses voice calls when nothing decides what a call hands over", () => {
+      const input = withVoiceCall({});
+      input["runPolicy"] = { version: "1", memoryLimit: 10, judgments: {} };
+      expect(() => parse(input)).toThrow();
+    });
+
+    it("refuses a voice host whose secret is missing or meant for something else", () => {
+      expect(() => parse(withVoiceCall({}, []))).toThrow();
+      expect(() =>
+        parse(
+          withVoiceCall(
+            {},
+            secrets.map((secret) => ({ ...secret, purpose: "model-auth" })),
+          ),
+        ),
+      ).toThrow();
+    });
+  });
+
   it("loads a versioned configuration without deriving paths from cwd", async () => {
     const stateRoot = path.join(tmpdir(), "himawari-explicit-state-root");
     const parsed = parseProductConfiguration(config(stateRoot), "2026-08-27T00:00:00.000Z");
@@ -742,9 +821,6 @@ describe("state-root lifecycle", () => {
       releases.map((runtimeDirectory) => initializeStateRoot(stateRoot, runtimeDirectory)),
     );
     expect(old?.runtime).toBe(releases[0]);
-    expect(next?.agentServiceBootBindingFile).toBe(
-      path.join(releases[1] ?? "", "agent-service.boot.json"),
-    );
     expect(old?.authorityFile).toBe(next?.authorityFile);
     expect((await lstat(path.join(stateRoot, "runtime"))).mode & 0o077).toBe(0);
     for (const outside of [
@@ -783,43 +859,6 @@ describe("state-root lifecycle", () => {
     expect((await lstat(layout.authorityFile)).mode & 0o077).toBe(0);
     await expect(readAuthorityFile(layout)).resolves.toEqual(authority);
     expect(await readFile(layout.authorityFile, "utf8")).not.toContain(process.cwd());
-  });
-
-  it("atomically publishes and generation-checks the Agent Service boot binding", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "himawari-state-root-boot-"));
-    roots.push(root);
-    const layout = await initializeStateRoot(path.join(root, "state"));
-    const authority = Object.freeze({
-      id: createDeploymentId("deployment-boot-binding"),
-      ownerId: createOwnerId("owner-boot-binding"),
-      agentId: createAgentId("agent-boot-binding"),
-      revision: 1,
-      status: "active" as const,
-      authorityEpoch: 2,
-      fencingToken: 3,
-      transferId: null,
-    });
-    const first = await writeAgentServiceBootBinding(layout, {
-      workerInstanceId: "worker:fixture",
-      workerBootId: "worker-boot:old",
-      agentServiceInstanceId: "agent-service:deployment-boot-binding",
-      agentServiceBootId: "agent-service-boot:first",
-      authorityLeaseId: "authority:agent-boot-binding:first",
-      authority,
-    });
-    expect((await lstat(layout.agentServiceBootBindingFile)).mode & 0o077).toBe(0);
-    await expect(readAgentServiceBootBinding(layout)).resolves.toEqual(first);
-
-    const second = await writeAgentServiceBootBinding(layout, {
-      workerInstanceId: "worker:fixture",
-      workerBootId: "worker-boot:old",
-      agentServiceInstanceId: first.agentServiceInstanceId,
-      agentServiceBootId: "agent-service-boot:second",
-      authorityLeaseId: "authority:agent-boot-binding:second",
-      authority,
-    });
-    await expect(readAgentServiceBootBinding(layout)).resolves.toEqual(second);
-    expect((await lstat(layout.agentServiceBootBindingFile)).isFile()).toBe(true);
   });
 
   it("refuses an existing broadly accessible root and an unknown authority field", async () => {
@@ -870,7 +909,6 @@ function healthyRequired(model: RuntimeHealthModel): void {
     "schema",
     "sqlite",
     "payload-keyring",
-    "worker",
     "memory-persistence",
     "recovery",
   ]) {
@@ -900,70 +938,6 @@ describe("runtime health model", () => {
     expect(() => model.authenticatedSnapshot(false)).toThrowError("HEALTH_AUTHENTICATION_REQUIRED");
     expect(model.authenticatedSnapshot(true).ready).toBe(true);
   });
-});
-
-describe("startup and drain coordinator", () => {
-  it.each(STARTUP_PHASES)("rolls back cleanly when startup phase %s fails", async (failedPhase) => {
-    const events: string[] = [];
-    let fail = true;
-    const startup = Object.fromEntries(
-      STARTUP_PHASES.map((phase) => [
-        phase,
-        {
-          async start() {
-            events.push(`start:${phase}`);
-            if (phase === failedPhase && fail) throw new Error("sk-proj-secret-must-not-escape");
-          },
-          async rollback() {
-            events.push(`rollback:${phase}`);
-          },
-        },
-      ]),
-    ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["startup"];
-    const drain = Object.fromEntries(
-      DRAIN_PHASES.map((phase) => [phase, { async run() {} }]),
-    ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["drain"];
-    const coordinator = new StartupDrainCoordinator({ startup, drain });
-    const failure = await coordinator.start().catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(ServiceLifecycleError);
-    expect(JSON.stringify(failure)).not.toContain("secret-must-not-escape");
-    expect(coordinator.ready).toBe(false);
-    const completedBeforeFailure = STARTUP_PHASES.slice(0, STARTUP_PHASES.indexOf(failedPhase));
-    expect(events.filter((event) => event.startsWith("rollback:"))).toEqual(
-      [...completedBeforeFailure].reverse().map((phase) => `rollback:${phase}`),
-    );
-    fail = false;
-    await coordinator.start();
-    expect(coordinator.ready).toBe(true);
-  });
-
-  it.each(DRAIN_PHASES)(
-    "continues safe shutdown after drain phase %s fails",
-    async (failedPhase) => {
-      const events: string[] = [];
-      const startup = Object.fromEntries(
-        STARTUP_PHASES.map((phase) => [phase, { async start() {}, async rollback() {} }]),
-      ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["startup"];
-      const drain = Object.fromEntries(
-        DRAIN_PHASES.map((phase) => [
-          phase,
-          {
-            async run() {
-              events.push(phase);
-              if (phase === failedPhase) throw new Error("private shutdown detail");
-            },
-          },
-        ]),
-      ) as ConstructorParameters<typeof StartupDrainCoordinator>[0]["drain"];
-      const coordinator = new StartupDrainCoordinator({ startup, drain });
-      await coordinator.start();
-      await expect(coordinator.drain()).rejects.toMatchObject({
-        code: `DRAIN_${failedPhase.toUpperCase().replaceAll("-", "_")}_FAILED`,
-      });
-      expect(events).toEqual(DRAIN_PHASES);
-      expect(coordinator.ready).toBe(false);
-    },
-  );
 });
 
 it("validates the versioned Run policy", () => {
@@ -1000,6 +974,30 @@ it("[ADR-0327] reads the operator switch only as a boolean and leaves it off whe
       }),
     );
   }
+});
+
+it("[ADR-0312] accepts a configured app without a client id, and refuses a client secret that has no client id", () => {
+  const raw = config("/tmp/himawari-app-connections-config");
+  const app = {
+    name: "linear",
+    title: "Linear",
+    serverUrl: "https://mcp.linear.app/mcp",
+    trustsReadOnlyLabels: true,
+  };
+  const withApps = (appConnections: readonly unknown[]) => {
+    raw["runPolicy"] = { version: "policy-v1", memoryLimit: 10, appConnections };
+    return parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.appConnections;
+  };
+  expect(withApps([app])).toEqual([app]);
+  expect(withApps([{ ...app, clientId: "client-1" }])).toEqual([{ ...app, clientId: "client-1" }]);
+  expect(() => withApps([{ ...app, clientSecretRef: "linear-client" }])).toThrow(
+    expect.objectContaining({
+      details: {
+        field: "configuration.runPolicy.appConnections[0].clientSecretRef",
+        reason: "needs a clientId",
+      },
+    }),
+  );
 });
 
 it("[ADR-0382] reads the address of Himawari's own mailbox and refuses one that is not an address", () => {
@@ -1095,7 +1093,17 @@ it("[ADR-0368] reads the skill limits from the run policy and rejects a partial 
     ...skills,
     trials,
   });
+  const incoming = { maximumFiles: 20, maximumBytes: 65_536 };
+  raw["runPolicy"] = { ...policy, skills: { ...skills, import: incoming } };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual({
+    ...skills,
+    import: incoming,
+  });
   for (const rejected of [
+    { ...skills, import: { maximumFiles: 20 } },
+    { ...skills, import: { ...incoming, maximumFiles: 0 } },
+    { ...skills, import: { ...incoming, maximumBytes: 1023 } },
+    { ...skills, import: { ...incoming, extra: 1 } },
     { ...skills, trials: { ...trials, dailyMicros: 499_999 } },
     { ...skills, trials: { attemptMicros: 1 } },
     { ...skills, trials: { ...trials, askForDays: 0 } },
@@ -1242,7 +1250,6 @@ it("parses private search without allowing a mixed directory grant", () => {
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "search",
     capabilityVersion: "1",
     maximumBytes: 4096,
@@ -1265,12 +1272,46 @@ it("parses private search without allowing a mixed directory grant", () => {
   }
 });
 
+it("[ADR 0411] reads tool routes and refuses the retired worker id", () => {
+  const raw = config("/tmp/config-fixture");
+  const search = {
+    scopeSource: "private_temp",
+    hostId: "host",
+    capabilityRef: "search",
+    capabilityVersion: "1",
+    maximumBytes: 4096,
+  };
+  const coding = {
+    hostId: "host",
+    grantId: "directory",
+    capabilityRef: "coding",
+    capabilityVersion: "1",
+    maximumBytes: 4096,
+    enabledTools: ["read"],
+    approval: "workspace_auto",
+  };
+  const parsed = (extra: object) => {
+    raw["runPolicy"] = {
+      version: "1",
+      memoryLimit: 10,
+      publicSearch: { ...search, ...extra },
+      coding: { ...coding, ...extra },
+    };
+    return parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy;
+  };
+  const current = parsed({});
+  expect(current?.publicSearch).toEqual(search);
+  expect(current?.coding).toMatchObject({ hostId: "host", grantId: "directory" });
+  expect(() => parsed({ workerInstanceId: "worker" })).toThrow(
+    expect.objectContaining({ code: "CONFIGURATION_UNKNOWN_FIELD" }),
+  );
+});
+
 it("parses ordered web providers and a fetch route without accepting unregistered or secret-only providers", () => {
   const raw = config("/tmp/config-fixture");
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "fetch",
     capabilityVersion: "1",
     maximumBytes: 32768,
@@ -1304,7 +1345,6 @@ it("[NL-11] lets a page fetch return up to 100 KiB while search keeps its own li
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "fetch",
     capabilityVersion: "1",
     maximumBytes: 100 * 1024,
@@ -1328,7 +1368,6 @@ it("requires a configured web-provider secret for each provider that needs one",
   const route = {
     scopeSource: "private_temp",
     hostId: "host",
-    workerInstanceId: "worker",
     capabilityRef: "fetch",
     capabilityVersion: "1",
     maximumBytes: 32768,
@@ -1437,7 +1476,6 @@ describe("[R2-T2] coding route approval mode", () => {
       memoryLimit: 10,
       coding: {
         hostId: "host",
-        workerInstanceId: "worker",
         grantId: "directory:grant",
         capabilityRef: "himawari.pi-coding",
         capabilityVersion: "1.0.0",
@@ -1482,7 +1520,6 @@ describe("每人一台电脑的配置", () => {
       userComputers,
       coding: {
         hostId: "host",
-        workerInstanceId: "worker",
         grantId: "directory:grant",
         capabilityRef: "himawari.pi-coding",
         capabilityVersion: "1.0.0",
@@ -1537,6 +1574,7 @@ describe("每人一台电脑的配置", () => {
       slowAfterMs: 8_000,
       reopenAfterMs: 20_000,
       giveUpAfterMs: 30_000,
+      refusalKeepHours: 6,
       handOver: { controlSeconds: 600, warnSeconds: 60 },
     };
     const raw = withComputers({ socketPath: "/run/computers.sock" });
@@ -1565,6 +1603,7 @@ describe("每人一台电脑的配置", () => {
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
+        refusalKeepHours: 6,
         handOver: { controlSeconds: 600, warnSeconds: 60 },
         extra: 1,
       },
@@ -1579,6 +1618,7 @@ describe("每人一台电脑的配置", () => {
         responseReserveMs: 0,
         stepImageQuality: 101,
         publicKeepDays: 30,
+        refusalKeepHours: 6,
         handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
@@ -1595,6 +1635,7 @@ describe("每人一台电脑的配置", () => {
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
+        refusalKeepHours: 6,
         handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
@@ -1612,6 +1653,7 @@ describe("每人一台电脑的配置", () => {
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
+        refusalKeepHours: 6,
         handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
@@ -1627,6 +1669,7 @@ describe("每人一台电脑的配置", () => {
         responseReserveMs: 0,
         stepImageQuality: 50,
         publicKeepDays: 30,
+        refusalKeepHours: 6,
         handOver: { controlSeconds: 60, warnSeconds: 60 },
       },
     ],
@@ -1820,46 +1863,9 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     intervalMs: 900_000,
     perCheckMs: 180_000,
     dailyCostMicros: 1_000_000,
-    ruleReplayDays: 30,
-    ruleReplayMailsPerOutcome: 300,
     reviewBudgetSeconds: 120,
     reviewSecondsPerItem: 5,
-    reviewSilentSharePermille: 500,
-    reviewPrereview: {
-      enabled: true,
-      dailyLimit: 50,
-      dailyCostMicros: 100_000,
-      perRun: 10,
-      requestTimeoutMs: 30_000,
-      historyDays: 28,
-      historyMinimum: 20,
-      reduction: {
-        enabled: false,
-        hiddenAgreementPermille: 900,
-        confidencePermille: 800,
-        auditPermille: 200,
-        windowDays: 28,
-      },
-    },
     reviewMemoryUnusedDays: 90,
-  });
-  raw["runPolicy"] = {
-    ...policy,
-    proactive: {
-      ...proactive,
-      reviewPrereview: {
-        dailyLimit: 20,
-        reduction: { enabled: true, hiddenAgreementPermille: 950 },
-      },
-    },
-  };
-  expect(
-    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.proactive
-      ?.reviewPrereview,
-  ).toMatchObject({
-    enabled: true,
-    dailyLimit: 20,
-    reduction: { enabled: true, hiddenAgreementPermille: 950, auditPermille: 200 },
   });
   raw["runPolicy"] = {
     ...policy,
@@ -1867,7 +1873,6 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
       ...proactive,
       reviewBudgetSeconds: 300,
       reviewSecondsPerItem: 10,
-      reviewSilentSharePermille: 200,
       reviewMemoryUnusedDays: 30,
     },
   };
@@ -1876,7 +1881,6 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
   ).toMatchObject({
     reviewBudgetSeconds: 300,
     reviewSecondsPerItem: 10,
-    reviewSilentSharePermille: 200,
     reviewMemoryUnusedDays: 30,
   });
   for (const invalid of [
@@ -1889,18 +1893,10 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     { ...proactive, memoryMinimumSimilarity: 0.45 },
     { ...proactive, reviewBudgetSeconds: 5 },
     { ...proactive, reviewSecondsPerItem: 0 },
-    { ...proactive, reviewSilentSharePermille: 1_001 },
-    { ...proactive, reviewSilentSharePermille: -1 },
-    { ...proactive, reviewPrereview: { dailyLimit: 0 } },
-    { ...proactive, reviewPrereview: { enabled: "yes" } },
-    { ...proactive, reviewPrereview: { unknown: 1 } },
-    { ...proactive, reviewPrereview: { reduction: { auditPermille: 0 } } },
-    { ...proactive, reviewPrereview: { reduction: { hiddenAgreementPermille: 1_000 } } },
-    { ...proactive, reviewPrereview: { reduction: { threshold: 900 } } },
+    { ...proactive, reviewSilentSharePermille: 500 },
+    { ...proactive, reviewPrereview: { enabled: true } },
     { ...proactive, reviewMemoryUnusedDays: 6 },
     { ...proactive, reviewMemoryUnusedDays: 3_651 },
-    { ...proactive, ruleReplayDays: 0 },
-    { ...proactive, ruleReplayMailsPerOutcome: 0 },
     { ...proactive, perCheckCostMicros: 100_000 },
     { ...proactive, bodyCharactersPerMail: 16_000 },
     { ...proactive, bodyCharactersPerBatch: 64_000 },
@@ -2174,6 +2170,8 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
     runEnding: small,
     runProof: small,
   });
+  const planned = { ...small, plan: { provider: "opencode-go", stopAtPercent: 85 } };
+  expect(parse({ recallPick: planned })).toEqual({ recallPick: planned });
   const { modelRef: _modelRef, ...withoutModel } = small;
   for (const invalid of [
     { ownerIntent: small },
@@ -2182,6 +2180,11 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
     { runProof: small },
     { stranger: small },
     { importDuplicate: withoutModel },
+    { importDuplicate: planned },
+    { recallPick: small },
+    { recallPick: { ...small, plan: { provider: "opencode-go" } } },
+    { recallPick: { ...small, plan: { ...planned.plan, stopAtPercent: 101 } } },
+    { recallPick: { ...small, plan: { ...planned.plan, stopAtPercent: 0 } } },
     { importDuplicate: { ...small, modelRef: "bad ref" } },
     { importDuplicate: { ...small, reasonFirst: true } },
     { importDuplicate: { ...small, minConfidence: 1001 } },
@@ -2207,6 +2210,27 @@ it("[ADR-0400] goes on after a run stopped short only when the configuration say
   expect(parse({ goOn: true })).toEqual({ goOn: true });
   expect(parse({ goOn: false })).toEqual({ goOn: false });
   for (const invalid of [{}, { goOn: "yes" }, { goOn: true, times: 2 }, true])
+    expect(() => parse(invalid)).toThrow();
+});
+
+it("[ADR-0414] reads how long a project line may stay still, and never less for a running command", () => {
+  const raw = config("/tmp/himawari-project-pace-config");
+  const parse = (projectPace: unknown) => {
+    raw["runPolicy"] = { version: "1", memoryLimit: 10, projectPace };
+    return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.projectPace;
+  };
+  expect(parse(undefined)).toBeUndefined();
+  expect(parse({ quietMinutes: 15, commandMinutes: 60 })).toEqual({
+    quietMinutes: 15,
+    commandMinutes: 60,
+  });
+  for (const invalid of [
+    {},
+    { quietMinutes: 15 },
+    { quietMinutes: 0, commandMinutes: 60 },
+    { quietMinutes: 15, commandMinutes: 10 },
+    { quietMinutes: 15, commandMinutes: 60, times: 2 },
+  ])
     expect(() => parse(invalid)).toThrow();
 });
 

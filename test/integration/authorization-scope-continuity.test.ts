@@ -59,7 +59,6 @@ async function fixture(
       ...config.runPolicy,
       coding: {
         hostId: f.directory.hostId,
-        workerInstanceId: SERVICE_AUTHORITY.workerInstanceId,
         grantId: f.directory.id,
         capabilityRef: f.capabilityRef,
         capabilityVersion: f.capabilityVersion,
@@ -153,11 +152,8 @@ async function fixture(
   return { ...f, services, store, approve, action, dispatch, db, executed };
 }
 
-it("authorizes configured coding tools from the configuration, not from a stored capability record", async () => {
+it("authorizes configured coding tools from the configuration and denies operations it does not declare", async () => {
   const f = await fixture();
-  f.db.exec("PRAGMA foreign_keys=OFF");
-  f.db.prepare("DELETE FROM capability_declarations WHERE id=?").run(f.capabilityRef);
-  f.db.exec("PRAGMA foreign_keys=ON");
   expect(await f.services.authorize(f.action("configured-only"))).toMatchObject({
     decision: "ASK",
   });
@@ -261,7 +257,6 @@ const writeRunner =
       agentId: AGENT_ID,
       now: () => T1,
       authorityFence: () => SERVICE_AUTHORITY.product.fencingToken,
-      workerInstanceId: () => SERVICE_AUTHORITY.workerInstanceId,
       assertActive: async () => {},
       load: async (key) => values.get(key),
       save: async (key, value) => {
@@ -374,7 +369,6 @@ it("keeps a coding approval card past the run deadline and runs it when the paus
     agentId: AGENT_ID,
     now: () => now,
     authorityFence: () => SERVICE_AUTHORITY.product.fencingToken,
-    workerInstanceId: () => SERVICE_AUTHORITY.workerInstanceId,
     assertActive: async () => {},
     load: async (key) => values.get(key),
     save: async (key, value) => {

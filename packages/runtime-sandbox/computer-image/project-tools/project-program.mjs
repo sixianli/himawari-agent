@@ -239,6 +239,17 @@ async function launch(program, wanted) {
   }
 }
 
+async function stopOthers(programs) {
+  const kept = new Set(programs.map((program) => path.basename(recordFile(program))));
+  const folder = path.join(live(), PLACE);
+  for (const name of await readdir(folder).catch(() => [])) {
+    if (!name.endsWith(".json") || kept.has(name)) continue;
+    const record = JSON.parse(await readFile(path.join(folder, name), "utf8"));
+    if (record.pid && alive(record.pid)) await stopGroup(record.pid);
+    await rm(path.join(folder, name), { force: true });
+  }
+}
+
 async function start(program, folderNow, alone) {
   const wanted = { command: digest(program), folder: folderNow };
   const record = await recordOf(program);
@@ -330,6 +341,7 @@ async function main([command, ...rest]) {
   if (command === "start") {
     await openDoor(Number(door));
     const folderNow = await fingerprint(folder);
+    await stopOthers(programs);
     for (const program of programs) await start(program, folderNow, alone === "alone");
     const until = Date.now() + READY_WAIT_MS;
     while (Date.now() < until) {

@@ -17,6 +17,8 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 
 # ADR 0390：要先查东西时，动手前先说一句真话
 
+**上线后只有 9/22 的工具轮在 10 秒内开口，补救见 [ADR 0410](0410-say-first-and-never-stop-to-compact.md)（Andy 2026-12-25 同意）：** 旧对话里还有闷头做的轮次时每轮提醒一句；做东西时第一次回复只说一句、建好文件夹。本文的决定不变。
+
 <a id="contents"></a>
 
 ## 阅读导航
@@ -82,7 +84,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 | 2 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks the main thread to say what it is about to do before its first tool call」 |  |
 | 3 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks the main thread to say what it is about to do before its first tool call」：这句话只靠提示词，由回答的模型自己写，程序没有加固定文字 |  |
 | 4 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「keeps it out of rounds that need no sentence」；`apps/agent-service/test/prompt-wording.unit.test.ts`「keeps it out of a subthread, which does not talk to the user」 |  |
-| 5 | 没做 | 两个时刻已经分开记；还差给“真正的答案开始”定上限，要等上线满 3 天有了生产数，由写 PR 1585 的线程做 | 2027-01-05 |
+| 5 | 没做 | 两个时刻已经分开记；差：给“真正的答案开始”定上限。2026-12-28 正由“更快开口”的线程连同回答前准备变慢（I-261222-tysi）一起读生产数，读完写回这一行 | 2027-01-12 |
 
 <a id="target"></a>
 

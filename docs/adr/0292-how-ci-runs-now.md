@@ -25,7 +25,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
   - [合并，以及合进 main 后马上上线](#merging)
   - [合并队列](#merge-queue)
   - [密钥扫描的误报怎样放行](#gitleaks)
-- [还没做到的](#not-yet)
+- [实现对照](#implementation-map)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
 
@@ -38,6 +38,17 @@ CI（持续集成，每次推送和开 PR 时自动跑检查和测试的那套�
 <a id="decision"></a>
 
 ## 决定
+
+八条决定的编号和要点如下，细节、起因和日期在下面对应的小节：
+
+1. **只用 GitHub 免费的三种托管机器。** 不占付费机器和自建机器。
+2. **苹果检查按改动决定占不占 Mac、跑哪些。** 每一步有自己的时限；容量不够被取消时自动重跑，Linux 检查红了就停掉同一提交的 Mac 运行。
+3. **审计、滚动测速、Mac 安装包和 TestFlight 不在 PR 上跑，每天定时跑一次。**
+4. **PR 上只跑改动牵动的测试，草稿 PR 不跑。** 集成测试只在合并队列的候选上跑（[ADR 0353](0353-integration-tests-run-in-queue-candidates-not-on-every-pull-request-push.md)）。
+5. **不用 GitHub 产物。** 作业之间用本次运行的缓存传文件，结论和诊断写进日志。
+6. **合并只看 `ci/required`、`apple/iphone` 和 `eval-integrity`，main 上再确认一次。** 失败要有人认领。
+7. **一律走合并队列。** 以当前 main 为底合成候选，跑完整 CI 后逐个合并。
+8. **密钥扫描的误报逐条放行，每块白名单都有测试。**
 
 <a id="runners"></a>
 
@@ -121,7 +132,7 @@ CI（持续集成，每次推送和开 PR 时自动跑检查和测试的那套�
 ### 草稿 PR 和触发
 
 - 草稿 PR 不跑任何检查：PR 和候选都跑的作业（`static`、`tests`）带 `github.event_name != 'pull_request' || github.event.pull_request.draft != true`，只在 PR 上跑的作业（`build`、`tooling`、`security`）带 `github.event_name == 'pull_request' && github.event.pull_request.draft != true`。
-- 汇总作业带 `!cancelled()`：前面的作业失败或跳过时照样跑，PR 推了新提交、旧那一轮被取消时立刻停（2026-12-23）。原来写 `always()`，被取消的一轮还要排一台机器才能结束，同一个 PR 的新一轮排在它后面干等；上线演练同样的写法，旧提交的演练会整场跑完。`scripts/ci/draft-rounds.mjs` 拦下这种写法（`REPLACED_ROUND_KEEPS_RUNNING`，事故 I-261223-lysa）。草稿那一轮连汇总作业也跳过（2026-12-23）：原来它要排一台机器，几秒钟后报 `CI_DRAFT_UNVERIFIED` 失败，一天半里 309 次。第一步是一段不依赖任何安装的 bash：任何上游作业被取消时打印 `CI_UPSTREAM_CANCELLED` 并失败；草稿 PR 万一跑到这里只打印 `CI_DRAFT_SKIPPED`、后面的步骤全部跳过，不红（没有任何问题的改动，全程不该有红，ADR 0373 的反向验收）。汇总作业的名字写死成 `ci/required`，草稿那一轮也不例外（2026-12-24，`check-policy.mjs` 的 `REQUIRED_NAME` 核对）：GitHub 对同一个提交、同一个工作流只看最晚建的那一轮（[Troubleshooting required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks) 原文 “required status checks only evaluate the latest check suite for each workflow”），推送后马上标成准备合并时，草稿那一轮可能反而建得更晚。12-22 起草稿那一轮改叫 `ci/draft`、12-23 起整轮跳过（名字是一段表达式，跳过的作业 GitHub 不去算它），结果都一样：最晚那一轮里没有 `ci/required`，候选全过了 GitHub 也拒绝合并，白占一趟（I-261211-8fk6 第 4、5 次，PR 1681）。名字写死以后，晚到的草稿那一轮在 GitHub 眼里是“跳过，算通过”，和 `apple/iphone` 一直以来的样子相同。这不会让没测过的改动合进来：main 只有合并队列的 App 能更新（`github-ruleset.sh`），而队列自己只认真正那一轮的 `ci/required` 成功，草稿那一轮跳过的不算（`merge-queue.mjs` 的 `requiredStates`）。改名之前推的提交已经被盖住的，队列照 GitHub 的看法认出来，不放进候选，在 PR 上写明要换一个提交；在原提交上重跑或手动触发都没有用，GitHub 不把 `workflow_dispatch` 的检查算进 PR（同一份文档）。
+- 汇总作业带 `!cancelled()`：前面的作业失败或跳过时照样跑，PR 推了新提交、旧那一轮被取消时立刻停（2026-12-23）。原来写 `always()`，被取消的一轮还要排一台机器才能结束，同一个 PR 的新一轮排在它后面干等；上线演练同样的写法，旧提交的演练会整场跑完。`scripts/ci/draft-rounds.mjs` 拦下这种写法（`REPLACED_ROUND_KEEPS_RUNNING`，事故 I-261223-lysa）。草稿那一轮连汇总作业也跳过（2026-12-23）：原来它要排一台机器，几秒钟后报“草稿没验过”失败，一天半里 309 次。第一步是一段不依赖任何安装的 bash：任何上游作业被取消时打印 `CI_UPSTREAM_CANCELLED` 并失败；草稿 PR 万一跑到这里只打印 `CI_DRAFT_SKIPPED`、后面的步骤全部跳过，不红（没有任何问题的改动，全程不该有红，ADR 0373 的反向验收）。汇总作业的名字写死成 `ci/required`，草稿那一轮也不例外（2026-12-24，`check-policy.mjs` 的 `REQUIRED_NAME` 核对）：GitHub 对同一个提交、同一个工作流只看最晚建的那一轮（[Troubleshooting required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks) 原文 “required status checks only evaluate the latest check suite for each workflow”），推送后马上标成准备合并时，草稿那一轮可能反而建得更晚。12-22 起草稿那一轮改叫 “草稿”、12-23 起整轮跳过（名字是一段表达式，跳过的作业 GitHub 不去算它），结果都一样：最晚那一轮里没有 `ci/required`，候选全过了 GitHub 也拒绝合并，白占一趟（I-261211-8fk6 第 4、5 次，PR 1681）。名字写死以后，晚到的草稿那一轮在 GitHub 眼里是“跳过，算通过”，和 `apple/iphone` 一直以来的样子相同。这不会让没测过的改动合进来：main 只有合并队列的 App 能更新（`github-ruleset.sh`），而队列自己只认真正那一轮的 `ci/required` 成功，草稿那一轮跳过的不算（`merge-queue.mjs` 的 `requiredStates`）。改名之前推的提交已经被盖住的，队列照 GitHub 的看法认出来，不放进候选，在 PR 上写明要换一个提交；在原提交上重跑或手动触发都没有用，GitHub 不把 `workflow_dispatch` 的检查算进 PR（同一份文档）。
 - `pull_request` 只在 `opened`、`synchronize`、`reopened`、`ready_for_review` 时触发；只改 PR 标题或正文不跑 CI。改了 PR 的目标分支后，要推一个新提交才会重跑。
 - 草稿那一轮不算数，也不许顶掉准备合并那一轮（2026-12-22）：刚推送就标成准备合并时，GitHub 可能先发“准备合并”、后发还带着草稿标记的推送。所以凡是在草稿上跳过检查的工作流（`ci.yml`、`apple.yml`、`pr-paperwork.yml`、`deploy-rehearsal.yml`），并发组末尾都分开 `draft` 和 `ready`，`scripts/ci/draft-rounds.mjs` 拦下不分的写法（`DRAFT_ROUND_CANCELS_READY`）；合并队列看到一轮里 `tooling` 被跳过，就知道那是草稿那一轮（或者在分支上手动触发的一轮，它不跑 `tooling`，不能顶替 PR 自己的检查），整轮不看。上线演练从此也不在草稿上跑。起因是 I-261205-2tn3 第 3 次。
 - `check-policy.mjs` 把前三条写成硬规则，`test/tooling/policy.test.mjs` 有反向用例，`test/tooling/ci-optimization.test.mjs` 实际执行入口那段 bash。
@@ -152,7 +163,7 @@ CI（持续集成，每次推送和开 PR 时自动跑检查和测试的那套�
 ### 合并，以及合进 main 后马上上线
 
 - 合并前 PR 最新提交上的 `ci/required` 和 `apple/iphone` 必须都是成功（跳过算通过）。CI 本身坏了（GitHub 故障，并已确认失败和这个 PR 无关）时，只有 Andy 明确说这次不等 CI，才能在没变绿时合并，线程把他的原话和失败原因写进 PR 描述。什么时候由线程自己合并，见[交付模式](../../.agents/instructions/delivery-mode.md#fast-mode)。
-- 合进 `main` 后不再重测，马上上线（ADR 0373，PR 1521）。`deploy-production.yml` 由 `main` 的推送触发，`scripts/delivery-mode/tested-commit.mjs` 拿 `main` 最新提交的源代码树（git 里一个提交全部文件内容的指纹）去找一次通过的候选 CI：必须是本仓库 `mq/` 分支上手动触发的 `ci.yml`，测的提交源代码树一模一样。找到就上线这个提交。合并队列一批几个 PR 是隔几秒一个个合进来的，中间那几个提交没有单独测过，所以第一次对不上时等 60 秒、重新取 `main` 再看一次；还对不上就以 `DEPLOY_UNTESTED` 失败，不上线。这次核对和“上一次上线失败没有”的核对都用合并队列 App 的令牌去读 GitHub：Actions 自带的令牌每个仓库每小时只能读 1000 次，所有工作流共用，别的巡检用完了，上线就会被拒（12-23 连续 3 次）；App 的令牌有自己单独的一份。App 的令牌拿不到或也用完时改用自带的那份，两份都用完就等到 GitHub 写明的恢复时刻再问，最多等 61 分钟（`scripts/github-reader.mjs`）。`ci/required` 和候选里分片的集成测试只有自带的那份，用完时也这样等，所以这两种作业的时限是 12 分钟加上等的 61 分钟，测试本身仍由 `scripts/ci/run.mjs` 按 12 分钟掐断；分片不能读不到就换一种分法，几片分得不一样会漏跑测试。量过：12-19 到 12-22 每一批候选合进来的最后一个提交都能对上，一批里第一个和最后一个最多隔 13 秒。原来的 `Main confirmation`（重新核对、再构建一遍）和它之后固定的 10 分钟等待一起删掉。同一时间只排一个待上线的运行，所以连续合并时，正在上线的那次结束后只再上线一次最新的。
+- 合进 `main` 后不再重测，马上上线（ADR 0373，PR 1521）。`deploy-production.yml` 由 `main` 的推送触发，`scripts/delivery-mode/tested-commit.mjs` 拿 `main` 最新提交的源代码树（git 里一个提交全部文件内容的指纹）去找一次通过的候选 CI：必须是本仓库 `mq/` 分支上手动触发的 `ci.yml`，测的提交源代码树一模一样。GitHub 按条件查运行走的是搜索，会比真实状态晚几分钟，所以列表里找到内容一样、却没写着通过的候选，再直接读那一次运行。找到就上线这个提交。合并队列一批几个 PR 是隔几秒一个个合进来的，中间那几个提交没有单独测过，所以第一次对不上时等 60 秒、重新取 `main` 再看一次；还对不上就以 `DEPLOY_UNTESTED` 失败，不上线。这次核对和“上一次上线失败没有”的核对都用合并队列 App 的令牌去读 GitHub：Actions 自带的令牌每个仓库每小时只能读 1000 次，所有工作流共用，别的巡检用完了，上线就会被拒（12-23 连续 3 次）；App 的令牌有自己单独的一份。App 的令牌拿不到或也用完时改用自带的那份，两份都用完就等到 GitHub 写明的恢复时刻再问，最多等 61 分钟（`scripts/github-reader.mjs`）。`ci/required` 和候选里分片的集成测试只有自带的那份，用完时也这样等，所以这两种作业的时限是 12 分钟加上等的 61 分钟，测试本身仍由 `scripts/ci/run.mjs` 按 12 分钟掐断；分片不能读不到就换一种分法，几片分得不一样会漏跑测试。量过：12-19 到 12-22 每一批候选合进来的最后一个提交都能对上，一批里第一个和最后一个最多隔 13 秒。原来的 `Main confirmation`（重新核对、再构建一遍）和它之后固定的 10 分钟等待一起删掉。同一时间只排一个待上线的运行，所以连续合并时，正在上线的那次结束后只再上线一次最新的。
 
 <a id="merge-queue"></a>
 
@@ -183,11 +194,20 @@ Gitleaks 是 CI 里扫描仓库有没有误提交密钥的工具。它把不是�
 - 每块白名单都要有测试（`test/tooling/gitleaks-config.test.mjs`、`test/tooling/gitleaks-allowlist.test.mjs`），用锁定版本的真实 Gitleaks 核对误报不报、真格式的密钥照报、改一个字符就不放行。
 - 只放行已经核实不是密钥的值；真密钥误入仓库时轮换，不加白名单。
 
-<a id="not-yet"></a>
+<a id="implementation-map"></a>
 
-## 还没做到的
+## 实现对照
 
-- 每天夜里在 main 上统计一次覆盖率（ADR 0267 定的第 2 步）没有排上：没有任何工作流按时间触发，`quality.yml` 的定时触发也还没开。
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `npm run check:ci-policy`；`test/tooling/policy.test.mjs`「矩阵里有一个成员不在白名单就被拒」 | |
+| 2 | 已做 | `test/tooling/apple-scope.test.mjs`「改了 iPhone 客户端、Apple 工作流或这个判断脚本时要跑」；`test/tooling/apple-ui-tests.test.mjs`「合并前只跑这个 PR 新增或改动的界面测试（ADR 0373）」；`test/tooling/apple-step-budget.test.mjs`「有一步没写时限，或者时限和作业一样长，就拦下」；`test/tooling/capacity-retry.test.mjs`「只要还有别的作业是真失败，就不重跑」 | |
+| 3 | 已做 | `test/tooling/main-iphone-audit.test.mjs`「上次测全以后没改 App 就不审；改了、上次没测全、或者昨晚的还没测完，都从头审最新的 main」；`test/tooling/apple-scope.test.mjs`「Mac 安装包从上次凌晨成功出包算起，失败的那次不算」；`test/tooling/testflight-daily.test.mjs`「TestFlight 工作流没有 schedule，只能手动或由生产机定时器触发；每日触发时没改 App 就不出」 | |
+| 4 | 已做 | `test/tooling/ci-optimization.test.mjs`「草稿和被取消的运行不占 runner」；`test/tooling/policy.test.mjs`「PR 推送跑静态检查、编译、安全、工具测试和单元测试；合并队列候选跑集成测试，外加两个 PR 合在一起才会坏的静态检查和单元测试」；`test/tooling/real-sites-workflow.test.mjs`「不进 PR 的合并门槛：从 integration 排除，单独登记成自己的项目」 | |
+| 5 | 已做 | `test/tooling/policy.test.mjs`「rejects artifact steps even when the actions are locked, and the repository no longer locks them」；`test/tooling/ci-optimization.test.mjs`「[I-261222-lc80] 结果作为作业输出交给汇总作业，不经过会被清掉的缓存」；`test/tooling/ci-summary.test.mjs`「按路径排序，文本只留最后几行并先遮盖密钥，二进制只列名字和大小」 | |
+| 6 | 已做 | `test/tooling/merge-queue.test.mjs`「PR 上三项必需检查（ci/required、apple/iphone、eval-integrity）没全过时不进候选，也不摘标签，失败的也一样；之后过了才进候选」；`test/tooling/main-claim.test.mjs`「只把失败或超时的被看作业列为失败，取消和其他工作流的作业不算」；`test/tooling/main-iphone.test.mjs`「全过是全绿，用时记下来给下一轮分份用」 | |
+| 7 | 已做 | `test/tooling/merge-queue.test.mjs`「把就绪的 PR 按加标签顺序合成候选，推到唯一的 mq 分支并以当前 main 为基线触发 CI」；`test/tooling/merge-queue.test.mjs`「多个 PR 的候选失败后拆成两半分别测；单个 PR 的候选失败才移出队列」；`test/tooling/merge-queue.test.mjs`「候选的 CI 通过后逐个合并，每次合并后核对 main 的树和候选一致，去掉标签并删掉候选分支」 | |
+| 8 | 已做 | `test/tooling/gitleaks-allowlist.test.mjs`「其余每条白名单都同时限定规则、文件路径和值的形状」；`test/tooling/gitleaks-allowlist.test.mjs`「反向：路径限定的白名单不覆盖别的文件，值的形状限定也不放过真实形状的密钥」；`npm run check:gitleaks` | |
 
 <a id="rejected"></a>
 
@@ -198,7 +218,7 @@ Gitleaks 是 CI 里扫描仓库有没有误提交密钥的工具。它把不是�
 - 在 PR 上按引用关系只跑相关测试（2026-11-26 到 12-22 这样做）：挑出来的几乎总是接近全量，还要维护一套“哪些文件影响哪些测试”的判断；看不见用 `readFileSync` 读的文档，漏过一次（[I-261128-26h3](../incidents-and-gates.md#incidents)）。
 - 让一个 `policy` 作业排在最前面放行别的作业（到 12-22 为止）：它挡的风险不存在，却让每个 PR 多排一次队，见“有哪些作业”。
 - 用本次运行的缓存在作业之间传报告（2026-12-04 到 12-22 这样做）：缓存全仓库共用 10 GB，满了先删最久没用的，汇总作业排队一久报告就没了，六个检查全过也变红，一天里发生两次（I-261222-lc80）。
-- PR 上统计覆盖率：拖慢每个 PR，覆盖率变化也不该挡合并。
+- 统计覆盖率：放在 PR 上拖慢每个 PR，覆盖率变化也不该挡合并；每天夜里在 main 上统计（ADR 0267 定的第 2 步）没有人用这个数，Andy 2026-12-28 选了不做。
 - 只改 `edited` 事件里目标分支时才跑：只改标题的那一轮会把 `ci/required` 跳过，GitHub 在同一个提交上记一个“成功”，盖掉真实结果。
 - 合并不等 CI：快速模式早期为了快这样做过，2026-11-14 起作废，合并一律等 `ci/required` 变绿。
 

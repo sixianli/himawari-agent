@@ -28,7 +28,7 @@ export interface MonthEndSpendInput {
   >[];
 }
 
-function callCostMicros(call: DeveloperCallFact, price: ModelCostDescriptor): number {
+export function callCostMicros(call: DeveloperCallFact, price: ModelCostDescriptor): number {
   const oneHourWrites = call.cacheWrite1hTokens ?? 0;
   return (
     (call.inputTokens - call.cacheReadTokens - call.cacheWriteTokens) * price.input +
@@ -69,6 +69,34 @@ export function monthEndSpend(input: MonthEndSpendInput): MonthEndSpend | null {
         : null;
     },
   });
+}
+
+export async function readSpendOutsideProjects(input: {
+  readonly metrics: Pick<DeveloperMetricsPort, "readFacts">;
+  readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId" | "modelDescriptors">;
+  readonly since: number;
+  readonly until: number;
+}): Promise<readonly { readonly at: number; readonly micros: number }[]> {
+  const { configuration, metrics } = input;
+  const until = new Date(input.until).toISOString();
+  const { calls } = await metrics.readFacts({
+    ownerId: configuration.ownerId,
+    agentId: configuration.agentId,
+    since: new Date(input.since).toISOString(),
+    until,
+    spendSince: until,
+    actionsSince: until,
+  });
+  return calls
+    .filter(({ purpose }) => purpose !== "project")
+    .flatMap((call) => {
+      const model = configuration.modelDescriptors.find(
+        ({ provider, model: name }) => provider === call.provider && name === call.model,
+      );
+      return model
+        ? [{ at: Date.parse(call.occurredAt), micros: callCostMicros(call, model.cost) }]
+        : [];
+    });
 }
 
 export async function readMonthEndSpend(input: {

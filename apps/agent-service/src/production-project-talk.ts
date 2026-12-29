@@ -1,0 +1,315 @@
+import { createHash } from "node:crypto";
+import {
+  type ClockPort,
+  type HeardProjectWordsRecord,
+  herWordsPushKey,
+  type OwnerRuleScope,
+  type PayloadProtectorPort,
+  type PayloadStorePort,
+  type ProjectRecord,
+  type ProjectStorePort,
+  type ProjectWordsRecord,
+  type ThreadCommandService,
+  type WebPushStorePort,
+} from "@himawari-agent/application";
+import type { RuntimeToolInvocation } from "@himawari-agent/application/runtime-port";
+import {
+  PROJECT_COORDINATOR_BRIEF,
+  PROJECT_COORDINATOR_EARLIER,
+  PROJECT_COORDINATOR_IDEA,
+  PROJECT_COORDINATOR_REPOSITORY,
+  PROJECT_COORDINATOR_TAKES_OVER,
+  PROJECT_COORDINATOR_WORDS,
+  PROJECT_WORDS_COLUMN,
+  renderPrompt,
+} from "@himawari-agent/prompt-catalog";
+import type { ProjectDesk, SaidMessage } from "./production-subthreads.js";
+import { PROJECT_WORDS_EVENT_KIND, projectMessageId } from "./production-subthreads.js";
+
+type Post = Parameters<ThreadCommandService["postAgentMessage"]>[0];
+
+const PUSH_WINDOW_MS = 24 * 3_600_000;
+export const COORDINATOR_LAYERS = 4;
+
+export const PROJECT_ANSWER_FAILED = "刚才那句没处理成，再说一遍就行。";
+
+export type ProjectSpeech = "ask" | "usable" | "done" | "stopped";
+export const PROJECT_SPEECHES: readonly ProjectSpeech[] = ["ask", "usable", "done", "stopped"];
+const RINGS: ReadonlySet<ProjectSpeech | "waiting"> = new Set(["ask", "done", "stopped"]);
+
+const digest = (value: unknown) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 32);
+
+export interface ProjectMessenger {
+  readonly commands: Pick<ThreadCommandService, "postAgentMessage">;
+  readonly push: Pick<WebPushStorePort, "enqueue">;
+}
+
+export interface ProjectTalkOptions {
+  readonly scope: OwnerRuleScope;
+  readonly store: ProjectStorePort;
+  readonly desk: ProjectDesk;
+  readonly messenger: ProjectMessenger;
+  readonly payloads: PayloadStorePort;
+  readonly protector: PayloadProtectorPort;
+  readonly clock: ClockPort;
+}
+
+export interface ProjectQuote {
+  readonly text: string;
+  readonly after: string;
+}
+
+const flat = (value: string) => value.replace(/\s+/gu, "");
+
+export class ProjectTalk {
+  readonly #options: ProjectTalkOptions;
+
+  constructor(options: ProjectTalkOptions) {
+    this.#options = options;
+  }
+
+  async open(input: {
+    readonly invocation: RuntimeToolInvocation;
+    readonly main: string;
+    readonly project: ProjectRecord;
+    readonly said: readonly SaidMessage[];
+    readonly earlier: readonly SaidMessage[];
+    readonly idea: string | undefined;
+    readonly repository: string | undefined;
+  }): Promise<void> {
+    const { invocation, main, project, said, earlier, idea, repository } = input;
+    const { desk, scope, store, clock } = this.#options;
+    await this.#keep(project, earlier);
+    const kept = await this.#keep(project, said);
+    const text = [
+      renderPrompt(PROJECT_COORDINATOR_BRIEF, { project: project.name }),
+      ...(earlier.length === 0
+        ? []
+        : [renderPrompt(PROJECT_COORDINATOR_EARLIER, { words: this.#lines(earlier) })]),
+      ...(said.length === 0
+        ? []
+        : [renderPrompt(PROJECT_COORDINATOR_WORDS, { words: this.#lines(said) })]),
+      ...(idea === undefined ? [] : [renderPrompt(PROJECT_COORDINATOR_IDEA, { idea })]),
+      ...(repository === undefined
+        ? []
+        : [renderPrompt(PROJECT_COORDINATOR_REPOSITORY, { repository })]),
+    ].join("\n\n");
+    await desk.open({
+      openKey: digest([project.id, "coordinator"]),
+      parentThreadId: main,
+      layers: COORDINATOR_LAYERS,
+      matter: project.name,
+      title: project.name,
+      text,
+      runId: invocation.runId,
+      toolCallId: invocation.toolCallId,
+      register: (threadId) =>
+        store.setCoordinator({ ...scope, projectId: project.id, threadId, now: clock.now() }),
+      ...(kept.length === 0
+        ? {}
+        : { event: { kind: PROJECT_WORDS_EVENT_KIND, sourceRef: kept.at(-1) as string } }),
+    });
+  }
+
+  async tell(input: {
+    readonly project: ProjectRecord;
+    readonly coordinator: string;
+    readonly said: readonly SaidMessage[];
+    readonly earlier: readonly SaidMessage[];
+  }): Promise<boolean> {
+    const { project, coordinator, said, earlier } = input;
+    const { desk, scope, store, clock } = this.#options;
+    const known = new Set(await this.#keep(project, earlier));
+    const kept = await this.#keep(project, said);
+    if (kept.length === 0) return false;
+    const before = earlier.filter(({ messageId }) => known.has(this.#wordsId(project, messageId)));
+    const now = said.filter(({ messageId }) => kept.includes(this.#wordsId(project, messageId)));
+    await store.resumeLine({ ...scope, threadId: coordinator, now: clock.now() });
+    await desk.passWords(coordinator, {
+      sourceRef: kept.at(-1) as string,
+      text: [
+        ...(before.length === 0
+          ? []
+          : [renderPrompt(PROJECT_COORDINATOR_EARLIER, { words: this.#lines(before) })]),
+        renderPrompt(PROJECT_COORDINATOR_WORDS, { words: this.#lines(now) }),
+      ].join("\n\n"),
+    });
+    return true;
+  }
+
+  async hearOwnThread(project: ProjectRecord, runId: string): Promise<void> {
+    await this.#keep(project, await this.#options.desk.said(runId));
+  }
+
+  async column(project: ProjectRecord, since?: string): Promise<string | undefined> {
+    const words = (await this.#words(project)).filter(
+      ({ saidAt }) => since === undefined || saidAt > since,
+    );
+    if (words.length === 0) return undefined;
+    return renderPrompt(PROJECT_WORDS_COLUMN, { words: this.#lines(words) });
+  }
+
+  async takeOver(project: ProjectRecord): Promise<string> {
+    return renderPrompt(PROJECT_COORDINATOR_TAKES_OVER, {
+      project: project.name,
+      words: this.#lines(await this.#words(project)),
+    });
+  }
+
+  async said(
+    project: ProjectRecord,
+    { text, after }: ProjectQuote,
+  ): Promise<SaidMessage | undefined> {
+    const wanted = flat(text);
+    if (wanted.length === 0) return undefined;
+    return (await this.#words(project)).findLast(
+      (words) => words.saidAt > after && flat(words.text).includes(wanted),
+    );
+  }
+
+  async everSaid(project: ProjectRecord): Promise<string> {
+    return (await this.#words(project)).map(({ text }) => text).join("\n");
+  }
+
+  async speak(
+    project: ProjectRecord,
+    invocation: Pick<RuntimeToolInvocation, "runId" | "toolCallId">,
+    speech: ProjectSpeech | "waiting",
+    text: string,
+  ): Promise<void> {
+    const main = await this.#options.desk.mainThread();
+    const last = (await this.#options.store.listWords({ ...this.#scope, projectId: project.id }))
+      .filter(({ saidThreadId }) => saidThreadId === main)
+      .at(-1);
+    const opened =
+      project.coordinatorThreadId === null
+        ? undefined
+        : await this.#options.desk.line(project.coordinatorThreadId);
+    const runId = last?.saidRunId ?? opened?.openedByRunId;
+    if (main === undefined || runId === undefined) throw new Error("PROJECT_MAIN_RUN_MISSING");
+    const messageId = await this.#post(main, runId, text, [
+      invocation.runId,
+      invocation.toolCallId,
+    ]);
+    if (!RINGS.has(speech)) return;
+    const now = this.#options.clock.now();
+    await this.#options.messenger.push.enqueue({
+      ...(this.#scope as Pick<Post, "ownerId" | "agentId">),
+      items: [
+        {
+          ...(this.#scope as Pick<Post, "ownerId" | "agentId">),
+          sourceKey: await herWordsPushKey({ messageId }),
+          kind: "reminder",
+          sourceRef: messageId,
+          threadId: main,
+          createdAt: now,
+          expiresAt: new Date(Date.parse(now) + PUSH_WINDOW_MS).toISOString(),
+        },
+      ],
+      cursor: null,
+      now,
+    });
+  }
+
+  async putAnswersBack(answer: (runId: string) => Promise<string | undefined>): Promise<void> {
+    const { store, clock } = this.#options;
+    const heard = await store.listHeardWords({
+      ...this.#scope,
+      sourceKind: PROJECT_WORDS_EVENT_KIND,
+    });
+    for (const run of new Set(heard.map(({ heardByRunId }) => heardByRunId))) {
+      const together = heard.filter(({ heardByRunId }) => heardByRunId === run);
+      const last = together.at(-1) as HeardProjectWordsRecord;
+      if (last.heardStatus !== "cancelled") {
+        const said =
+          last.heardStatus === "completed"
+            ? await answer(last.heardByRunId)
+            : PROJECT_ANSWER_FAILED;
+        if (said === undefined) throw new Error("PROJECT_ANSWER_MISSING");
+        await this.#post(last.saidThreadId, last.saidRunId, said, [last.heardByRunId, "answer"]);
+      }
+      for (const { id } of together)
+        await store.markAnswered({ ...this.#scope, id, now: clock.now() });
+    }
+  }
+
+  get #scope() {
+    return this.#options.scope;
+  }
+
+  #wordsId(project: ProjectRecord, messageId: string): string {
+    return `words:${digest([project.id, messageId])}`;
+  }
+
+  async #keep(project: ProjectRecord, said: readonly SaidMessage[]): Promise<readonly string[]> {
+    const { store, clock } = this.#options;
+    const kept: string[] = [];
+    for (const { messageId, question, runId } of said) {
+      const id = this.#wordsId(project, messageId);
+      const fresh = await store.keepWords({
+        ...this.#scope,
+        id,
+        projectId: project.id,
+        messageId,
+        saidRunId: runId,
+        ...(question === undefined ? {} : { questionMessageId: question.messageId }),
+        now: clock.now(),
+      });
+      if (fresh) kept.push(id);
+    }
+    return kept;
+  }
+
+  async #words(project: ProjectRecord): Promise<readonly SaidMessage[]> {
+    const words = await this.#options.store.listWords({ ...this.#scope, projectId: project.id });
+    const read = await Promise.all(words.map((one) => this.#read(one)));
+    return read.flatMap((one) => (one === undefined ? [] : [one]));
+  }
+
+  async #read(words: ProjectWordsRecord): Promise<SaidMessage | undefined> {
+    const [said] = await this.#options.desk.messages(words.saidThreadId, [
+      { messageId: words.messageId, questionMessageId: words.questionMessageId ?? undefined },
+    ]);
+    return said;
+  }
+
+  #lines(said: readonly SaidMessage[]): string {
+    return said
+      .map(
+        ({ at, text, question }) =>
+          `- ${at}${question === undefined ? "" : `（在答这句：${question.text}）`}：${text}`,
+      )
+      .join("\n");
+  }
+
+  async #post(threadId: string, runId: string, text: string, key: unknown): Promise<string> {
+    const { messenger, payloads, protector, clock } = this.#options;
+    const id = digest(key);
+    const contentRef = `project-said:${id}` as Post["contentRef"];
+    if (!(await payloads.get(contentRef)))
+      await payloads.put(
+        await protector.protect({
+          ...this.#scope,
+          ref: contentRef,
+          contentType: "text/plain",
+          dataClassification: "private",
+          plaintext: new TextEncoder().encode(text),
+          createdAt: clock.now(),
+        }),
+      );
+    const messageId = projectMessageId(id);
+    await messenger.commands.postAgentMessage({
+      ...(this.#scope as Pick<Post, "ownerId" | "agentId">),
+      threadId: threadId as Post["threadId"],
+      runId: runId as Post["runId"],
+      messageId: messageId as Post["messageId"],
+      idempotencyKey: `project-said:${id}`,
+      contentRef,
+      dataClassification: "private",
+      resultRef: contentRef,
+      afterRunEnded: true,
+    });
+    return messageId;
+  }
+}

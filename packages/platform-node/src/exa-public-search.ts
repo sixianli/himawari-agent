@@ -1,6 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  type PublicWebAdapterPort,
   WEB_FETCH_MAXIMUM_BYTES,
   WEB_FETCH_MAXIMUM_OFFSET,
   WEB_PROVIDERS,
@@ -305,9 +304,7 @@ interface ExaSession {
   renew(): void;
 }
 
-export class ExaPublicSearchAdapter
-  implements Pick<PublicWebAdapterPort, "search">, WebSearchProvider, WebFetchProvider
-{
+export class ExaPublicSearchAdapter implements WebSearchProvider, WebFetchProvider {
   readonly descriptor = WEB_PROVIDERS["exa-public"];
   readonly #dispatcher: WebProviderDispatcher;
 

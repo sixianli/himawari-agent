@@ -323,7 +323,7 @@ export const TOOL_OFFER_OPTIONS = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-message-options.ts"],
   layer: "tools",
   output: "free-text",
-  text: "在你这次对用户说的话下面挂几个可点的选项，用户点一下就行，不用打字。把用户当成想少打字的人：答完、做完之后想一想下一步，要用户拿主意或点头的才给。你想得到的下一步，查一下就有的、你自己这边能撤回的，先替用户做好再说，不要做成选项等用户点。选项是做完之后给的下一步，不是先停下来等用户选的理由：能按合理假设先做的，先做完再用选项让用户改；用户一句话说完、没有下一步的（例如“好的谢谢”）就不给。给几个、给什么由你判断，不按事情种类套模板。options 是选项列表，每项写 label（按钮上的一句话，像用户自己会说的，例如“就按第二个方案”“换个便宜点的”）、可选的 reason（一句为什么）和可选的 action。不带 action 的选项，用户点了就等于用户把 label 这句话发给你，你接着办。能先写好、填好的具体动作就带 action，不要给“帮我写回信”这种点了还要等你再做一遍的选项。带 action 的选项是一个有后果的具体动作：tool 写要调用的工具名，arguments 写调用时的完整参数；按钮上的字由系统按这些参数生成，不用你写的 label；用户点了就算同意这一次，你接着用完全相同的工具和参数调用它，参数一变就要重新问用户。程序会在最后自动加一个“不用了”。同一轮再调用一次，会替换这一轮之前给的选项。如果这组选项是你主动向用户提议一件事（不是用户刚说要做的事，也不是答完用户的问题后顺手给的下一步），就再填 proposal：summary 用一句话写你提议什么，basis 写你凭什么提，引用用户说过的哪几句话或记忆里的哪几条，要具体，写不出依据就不要提。只提这一轮的工具和已连上的应用真的做得到的事；缺数据就先提“接上某个应用”，并说清接了能做什么。提之前先看最后一条消息里的“提案记录”：拒绝过的同一件事一般不再提，除非用户的情况明显变了；是不是同一件事、隔多久再提由你判断。提不提、什么时候提、提几个都由你判断，没有数量和时间的限制。用户点了“不用了”，程序会记成拒绝；用户用文字拒绝或答应了，用 proposal_outcome_record 记下。",
+  text: "在你这次对用户说的话下面挂几个可点的选项，用户点一下就行，不用打字。把用户当成想少打字的人：答完、做完之后想一想下一步，要用户拿主意或点头的才给。你想得到的下一步，查一下就有的、你自己这边能撤回的，先替用户做好再说，不要做成选项等用户点。选项是做完之后给的下一步，不是先停下来等用户选的理由：能按合理假设先做的，先做完再用选项让用户改；用户一句话说完、没有下一步的（例如“好的谢谢”）就不给。先想要不要给：答案是开放的（预算多少、哪天方便），或者一句话就问清了，就直接问，不给选项。一组选项只回答一个问题，彼此不重叠；一条话里有几件事要问，先问最要紧的一件。最多 3 个，平常 1 到 2 个就够，给什么由你判断，不按事情种类套模板；可选的更多时也照样给，正文里可以全列出来，选项只留最可能选的几个，或者合成一个方向，用户点了再问细节。讲解、展开、追问不做成选项（“先详细讲讲”“看看完整的信”）：该讲的先写进回答里，用户想细问会打字。options 是选项列表，每项写 label（按钮上的一句短话，像用户自己会说的，例如“就按第二个方案”“换个便宜点的”）、可选的 reason（一句为什么）和可选的 action。不带 action 的选项，用户点了就等于用户把 label 这句话发给你，你接着办。能先写好、填好的具体动作就带 action，不要给“帮我写回信”这种点了还要等你再做一遍的选项。带 action 的选项是一个有后果的具体动作：tool 写要调用的工具名，arguments 写调用时的完整参数；按钮上的字由系统按这些参数生成，不用你写的 label；用户点了就算同意这一次，你接着用完全相同的工具和参数调用它，参数一变就要重新问用户。拒绝、跳过、都不要这类不写进 options：decline 填一句合适的拒绝话（例如“都不要”“先不回”），程序把它放在最后，只出现一次；不填就是“不用了”。同一轮再调用一次，会替换这一轮之前给的选项。如果这组选项是你主动向用户提议一件事（不是用户刚说要做的事，也不是答完用户的问题后顺手给的下一步），就再填 proposal：summary 用一句话写你提议什么，basis 写你凭什么提，引用用户说过的哪几句话或记忆里的哪几条，要具体，写不出依据就不要提。只提这一轮的工具和已连上的应用真的做得到的事；缺数据就先提“接上某个应用”，并说清接了能做什么。提之前先看最后一条消息里的“提案记录”：拒绝过的同一件事一般不再提，除非用户的情况明显变了；是不是同一件事、隔多久再提由你判断。提不提、什么时候提、提几个都由你判断，没有数量和时间的限制。用户点了拒绝的那个，程序会记成拒绝；用户用文字拒绝或答应了，用 proposal_outcome_record 记下。",
 });
 
 export const TOOL_RESULT_OFFER_OPTIONS_REJECTED = fixedPrompt({
@@ -332,7 +332,7 @@ export const TOOL_RESULT_OFFER_OPTIONS_REJECTED = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-message-options.ts"],
   layer: "tools",
   output: "free-text",
-  text: "选项没有挂上：每项要有 label；带 action 的，tool 要是这一轮能用、有后果的工具，arguments 要是对象；填了 proposal 的，summary 和 basis 都要写，basis 要写出具体凭哪几句话或哪几条记忆，写不出依据就不要提这件事。改好再调用一次，或者不给选项。",
+  text: "选项没有挂上：options 最多 3 项，多了就把意思重叠的合成一个、讲解写进回答、只留最可能选的，再重给；拒绝的话只写在 decline 里，不和选项重复；每项要有 label；带 action 的，tool 要是这一轮能用、有后果的工具，arguments 要是对象；填了 proposal 的，summary 和 basis 都要写，basis 要写出具体凭哪几句话或哪几条记忆，写不出依据就不要提这件事。改好再调用一次，或者不给选项。",
 });
 
 export const TOOL_RECORD_PROPOSAL_OUTCOME = fixedPrompt({
@@ -402,11 +402,11 @@ export const PROPOSAL_STATE_UNANSWERED = fixedPrompt({
 
 export const PROPOSAL_STATE_DISMISSED = fixedPrompt({
   id: "proposals.board.state.dismissed",
-  purpose: "提案记录：主人点了“不用了”",
+  purpose: "提案记录：主人点了拒绝的那个按钮",
   usedBy: ["apps/agent-service/src/production-proposals.ts"],
   layer: "last-user-message",
   output: "free-text",
-  text: "用户点了“不用了”，算拒绝。",
+  text: "用户点了拒绝的按钮，算拒绝。",
 });
 
 export const PROPOSAL_STATE_REJECTED = templatePrompt({
@@ -464,7 +464,7 @@ export const UNNEEDED_BOARD_NO_REASON = fixedPrompt({
 
 export const OPTION_DISMISS_LABEL = fixedPrompt({
   id: "options.dismiss-label",
-  purpose: "每组选项最后程序加的“不用了”按钮上的字，主人点了也作为他的一句话发给她",
+  purpose: "每组选项最后拒绝的那个按钮上的字，模型没有自己写时用它；主人点了也作为他的一句话发给她",
   usedBy: ["apps/agent-service/src/production-message-options.ts"],
   layer: "last-user-message",
   output: "free-text",
@@ -478,15 +478,6 @@ export const OPTION_LAUNCH_CONNECT_GMAIL_LABEL = fixedPrompt({
   layer: "last-user-message",
   output: "free-text",
   text: "授权发邮件",
-});
-
-export const TOOL_RESULT_RULE_ASK_OWNER = fixedPrompt({
-  id: "tools.result.rule-set.ask-owner",
-  purpose: "rule_create 不能直接生效时给她的说明：用消息下的选项问主人",
-  usedBy: ["apps/agent-service/src/production-owner-rules.ts"],
-  layer: "tools",
-  output: "free-text",
-  text: "这条规则还没生效：它不是用户原话里明说的一直有效的要求。要立的话，在你这次回用户的话里问一句，并用 reply_options_create 给一个带动作的选项，action 的 tool 写 rule_create，arguments 和这次调用完全相同；用户点了，你再用同样的参数调用一次 rule_create 就生效。",
 });
 
 export const REMINDER_DUE_EVENT = templatePrompt({
@@ -563,6 +554,104 @@ export const INBOX_HAND_OVER_PREFACE = fixedPrompt({
   text: "以下是系统送来的事：用户处理了你留在对话里的浏览器卡片。这是用户交代的事的后续，所以这一轮你最后写的回答会直接显示给用户，不用再调 user_notify。",
 });
 
+export const INBOX_MAC_BACK_PREFACE = fixedPrompt({
+  id: "inbox.events.preface.browser-mac-back",
+  purpose:
+    "用户的 Mac 连上、接着办用户答应过的事时，事件消息的开头：这是用户交代的事的后续，这一轮最后写的回答直接显示给用户",
+  usedBy: ["apps/agent-service/src/production-inbox-delivery.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "以下是系统送来的事：用户的 Mac 连上了，接着办用户答应过的那件事。这是用户交代的事的后续，所以这一轮你最后写的回答会直接显示给用户，不用再调 user_notify。",
+});
+
+export const BROWSER_MAC_WAITING_EVENT = templatePrompt({
+  id: "inbox.browser-mac-waiting",
+  purpose:
+    "用户在“Mac 没连着”的卡片上选了连上后接着办时送进对话的那件事的正文：系统已经记下，这一轮只告诉用户",
+  usedBy: ["apps/agent-service/src/production-mac-chrome-cards.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("用户选了“Mac 连上后接着办”。要办的是：“"),
+    slot("task"),
+    text(
+      "”。系统已经记下，用户的 Mac 一连上就会叫你接着办，不会再问用户。这一轮不要再打开这个网站，也不要换别的办法：用一句话告诉用户记下了，Mac 连上后接着办，办好告诉用户；不要说正在办。当时的网址：",
+    ),
+    slot("url"),
+  ],
+});
+
+export const BROWSER_MAC_OWNER_OPENS_EVENT = templatePrompt({
+  id: "inbox.browser-mac-owner-opens",
+  purpose:
+    "用户在“Mac 没连着”的卡片上选了自己打开网站时送进对话的那件事的正文：网页已经在用户手里打开，接下来等用户说",
+  usedBy: ["apps/agent-service/src/production-mac-chrome-cards.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("用户选了自己打开这个网站，App 已经替用户打开了网页。原来要办的是：“"),
+    slot("task"),
+    text(
+      "”。你不要再打开这个网站，也不要换别的办法。用一两句告诉用户：拿到什么以后发给你，你能接着做哪一步。当时的网址：",
+    ),
+    slot("url"),
+  ],
+});
+
+export const BROWSER_MAC_DECLINED_EVENT = templatePrompt({
+  id: "inbox.browser-mac-declined",
+  purpose: "用户在“Mac 没连着”的卡片上选了不用时送进对话的那件事的正文",
+  usedBy: ["apps/agent-service/src/production-mac-chrome-cards.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("用户选了不用。原来要办的是：“"),
+    slot("task"),
+    text(
+      "”。这件事不办了：不要再打开这个网站、不要再请求，也不要换别的办法绕开。用一句话告诉用户停在哪里；和这个网站无关、还没做完的事可以接着做。当时的网址：",
+    ),
+    slot("url"),
+  ],
+});
+
+export const BROWSER_MAC_OWED_MISSING = fixedPrompt({
+  id: "owed.browser-mac.missing",
+  purpose: "用户在没连着的卡上选了“Mac 连上后接着办”时，欠着的事里写差哪样本事",
+  usedBy: ["apps/agent-service/src/production-mac-chrome-cards.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "用户 Mac 的 Chrome 连上",
+});
+
+export const BROWSER_MAC_OWED_PROGRESS = templatePrompt({
+  id: "owed.browser-mac.progress",
+  purpose: "用户在没连着的卡上选了“Mac 连上后接着办”时，欠着的事里写做到哪了",
+  usedBy: ["apps/agent-service/src/production-mac-chrome-cards.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("还没打开 "), slot("site"), text("，用户同意等 Mac 连上后用它的 Chrome 打开")],
+});
+
+export const BROWSER_MAC_BACK_EVENT = templatePrompt({
+  id: "inbox.browser-mac-back",
+  purpose: "用户答应过“Mac 连上后接着办”、现在 Mac 连上了时送进对话的那件事的正文",
+  usedBy: ["apps/agent-service/src/production-mac-chrome-cards.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("用户的 Mac 连上了。用户答应过连上后接着办这件事：“"),
+    slot("task"),
+    text(
+      "”。现在就办，不用再问用户要不要：用 browser 的 open，where 填 mac，because 填 refused，purpose 照上面写，打开下面的网址，系统不会再出卡。办完把结果告诉用户，并用 owed_update 把 ",
+    ),
+    slot("item"),
+    text(
+      " 标成 done。Mac 上也不让进，或者要人机验证，就停下照实告诉用户，标成 outdated 并在 note 里写明停在哪里，不要换别的办法。Mac 又断了就用一句话告诉用户，系统会接着等。网址：",
+    ),
+    slot("url"),
+  ],
+});
+
 export const BROWSER_HANDED_BACK_EVENT = templatePrompt({
   id: "inbox.browser-handed-back",
   purpose:
@@ -575,10 +664,8 @@ export const BROWSER_HANDED_BACK_EVENT = templatePrompt({
     slot("leftAt"),
     text(" 请用户来，是因为：“"),
     slot("reason"),
-    text("”。你看不到用户刚才做了什么，先用 browser 的 read（browser 参数是 "),
-    slot("browser"),
     text(
-      "）读一次现在的页面；没有打开的页面就 open 当时的网址。办成了，就把结果（订单号、时间、价钱这类）记下来并告诉用户，还没做完的接着做；没办成就照实说停在哪里。东西或名额已经没了，就说没了，问用户要不要重做。当时的网址：",
+      "”。你看不到用户刚才做了什么，先用 browser 的 read 读一次现在的页面；没有打开的页面就 open 当时的网址。办成了，就把结果（订单号、时间、价钱这类）记下来并告诉用户，还没做完的接着做；没办成就照实说停在哪里。东西或名额已经没了，就说没了，问用户要不要重做。当时的网址：",
     ),
     slot("url"),
   ],
@@ -595,10 +682,8 @@ export const BROWSER_HAND_OVER_DECLINED_EVENT = templatePrompt({
     slot("leftAt"),
     text(" 请用户来，是因为：“"),
     slot("reason"),
-    text("”（browser 参数是 "),
-    slot("browser"),
     text(
-      "）。这一步先不做：不要再请求，也不要换办法绕开。用一句话告诉用户停在哪里，想接着做时说一声就行；和这一步无关、还没做完的事可以接着做。当时的网址：",
+      "”。这一步先不做：不要再请求，也不要换办法绕开。用一句话告诉用户停在哪里，想接着做时说一声就行；和这一步无关、还没做完的事可以接着做。当时的网址：",
     ),
     slot("url"),
   ],
@@ -611,16 +696,12 @@ export const BROWSER_HAND_OVER_CLEARED_EVENT = templatePrompt({
   layer: "last-user-message",
   output: "free-text",
   segments: [
-    text(
-      "用户在你留下的浏览器卡片上选了“清掉”，系统已经把公开浏览器里这个网站留着的东西清掉了。你在 ",
-    ),
+    text("用户在你留下的浏览器卡片上选了“清掉”，系统已经把浏览器里这个网站留着的东西清掉了。你在 "),
     slot("leftAt"),
     text(" 请用户来，是因为：“"),
     slot("reason"),
-    text("”（browser 参数是 "),
-    slot("browser"),
     text(
-      "）。这件事不用再办，也不要重新放一遍。用一句话告诉用户清掉了；和它无关、还没做完的事可以接着做。当时的网址：",
+      "”。这件事不用再办，也不要重新放一遍。用一句话告诉用户清掉了；和它无关、还没做完的事可以接着做。当时的网址：",
     ),
     slot("url"),
   ],
@@ -634,15 +715,13 @@ export const BROWSER_HAND_OVER_NOT_CLEARED_EVENT = templatePrompt({
   output: "free-text",
   segments: [
     text(
-      "用户在你留下的浏览器卡片上选了“清掉”，可是系统这次没清成，这个网站的东西还留在公开浏览器里。你在 ",
+      "用户在你留下的浏览器卡片上选了“清掉”，可是系统这次没清成，这个网站的东西还留在浏览器里。你在 ",
     ),
     slot("leftAt"),
     text(" 请用户来，是因为：“"),
     slot("reason"),
-    text("”（browser 参数是 "),
-    slot("browser"),
     text(
-      "）。这件事不用再办。告诉用户没清成、东西还在，可以在 App 的保险箱页“没登录、留着东西的网站”里再清一次；和它无关、还没做完的事可以接着做。当时的网址：",
+      "”。这件事不用再办。告诉用户没清成、东西还在，可以在 App 的保险箱页“没登录、留着东西的网站”里再清一次；和它无关、还没做完的事可以接着做。当时的网址：",
     ),
     slot("url"),
   ],

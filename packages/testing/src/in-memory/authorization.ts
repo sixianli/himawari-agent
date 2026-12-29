@@ -1,23 +1,23 @@
-import {
-  actionIntentFingerprint,
-  canonicalAuthorizationSnapshot,
-  governedGrantAuthorityCovers,
-  approvalMatchesIntent,
-  isApprovalResolutionReplay,
-} from "@himawari-agent/application/action-intent-snapshot";
 import type {
   ApprovalChangeMarker,
   ApprovalRequest,
+  ApprovedOnCreation,
   AuthorizationReservation,
-  ReserveAuthorizationInput,
-  GovernedGrantRecord,
-  GovernedCapabilityExecutionHandle,
   AuthorizationStorePort,
   ConsumeGrantInput,
+  GovernedGrantRecord,
   GrantRecord,
+  ReserveAuthorizationInput,
   ResolveApprovalInput,
 } from "@himawari-agent/application";
-import { PORT_ERROR_CODES, ApplicationPortError } from "@himawari-agent/application";
+import { ApplicationPortError, PORT_ERROR_CODES } from "@himawari-agent/application";
+import {
+  actionIntentFingerprint,
+  approvalMatchesIntent,
+  canonicalAuthorizationSnapshot,
+  governedGrantAuthorityCovers,
+  isApprovalResolutionReplay,
+} from "@himawari-agent/application/action-intent-snapshot";
 import type { AgentId, OwnerId } from "@himawari-agent/domain";
 import { type FailureScheduler, NO_FAILURES } from "../deterministic.js";
 import { frozenCopy } from "./helpers.js";
@@ -26,10 +26,6 @@ export class InMemoryAuthorizationStore implements AuthorizationStorePort {
   private readonly approvals = new Map<string, ApprovalRequest>();
   private readonly grants = new Map<string, GrantRecord>();
   private readonly reservations = new Map<string, AuthorizationReservation>();
-  private readonly handles = new Map<
-    string,
-    { read: () => GovernedCapabilityExecutionHandle; revoke: (now: string) => void }
-  >();
   private readonly usage = new Map<string, { grant: GrantRecord; input: ConsumeGrantInput }>();
   private readonly failures: FailureScheduler;
 
@@ -91,7 +87,6 @@ export class InMemoryAuthorizationStore implements AuthorizationStorePort {
       createdAt: input.now,
       expiresAt:
         grant.expiresAt < input.intent.expiresAt ? grant.expiresAt : input.intent.expiresAt,
-      handleRef: null,
       invocationRef: null,
       resolvedAt: null,
       reasonCode: null,
@@ -138,10 +133,6 @@ export class InMemoryAuthorizationStore implements AuthorizationStorePort {
         PORT_ERROR_CODES.CONFLICT,
         "Possibly dispatched quota cannot be refunded",
       );
-    const handle = record.handleRef ? this.handles.get(record.handleRef) : undefined;
-    if (handle?.read().uses)
-      throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "Handle authority was consumed");
-    handle?.revoke(input.now);
     const released = frozenCopy({
       ...record,
       status: "released" as const,
@@ -160,113 +151,16 @@ export class InMemoryAuthorizationStore implements AuthorizationStorePort {
     return this.releaseReservation(input);
   }
 
-  bindReservationHandle(
-    id: string,
-    handle: GovernedCapabilityExecutionHandle,
-    access: { read: () => GovernedCapabilityExecutionHandle; revoke: (now: string) => void },
-  ): GovernedCapabilityExecutionHandle | undefined {
-    const record = this.reservations.get(id);
-    if (!record || record.status !== "reserved")
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-        "Reservation cannot issue a Handle",
-      );
-    this.liveReservation(record, handle.issuedAt);
-    if (
-      handle.authorization.ref !== record.grantId ||
-      handle.authorization.type !== "grant" ||
-      handle.ownerId !== record.intent.ownerId ||
-      handle.agentId !== record.intent.agentId ||
-      handle.runId !== record.intent.runId ||
-      handle.capabilityRef !== record.intent.capabilityRef ||
-      handle.capabilityVersion !== record.intent.capabilityVersion ||
-      handle.operations.length !== 1 ||
-      handle.operations[0] !== record.intent.operation ||
-      handle.maxUses !== 1 ||
-      handle.expiresAt > record.expiresAt ||
-      handle.maxTotalCostMicros > record.intent.estimatedCostMicros
-    )
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-        "Handle exceeds reservation",
-      );
-    if (record.handleRef) {
-      const existing = this.handles.get(record.handleRef)?.read();
-      if (!existing)
-        throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "Bound Handle disappeared");
-      const comparable = (value: GovernedCapabilityExecutionHandle) => ({
-        ...value,
-        ref: "",
-        issuedAt: "",
-      });
-      if (
-        canonicalAuthorizationSnapshot(comparable(existing)) !==
-        canonicalAuthorizationSnapshot(comparable(handle))
-      )
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.CONFLICT,
-          "Reservation Handle inputs changed",
-        );
-      return frozenCopy(existing);
-    }
-    this.handles.set(handle.ref, access);
-    this.reservations.set(id, frozenCopy({ ...record, handleRef: handle.ref }));
-    return undefined;
-  }
-
-  releaseUnusedHandle(handleRef: string, now: string): void {
-    const row = [...this.reservations.values()].find(
-      (record) => record.handleRef === handleRef && record.status === "reserved",
-    );
-    if (row)
-      this.releaseReservation({
-        reservationId: row.id,
-        now,
-        reasonCode: "handle_withdrawn_before_dispatch",
-      });
-  }
-
-  releaseRun(runId: string, now: string): void {
-    for (const row of this.reservations.values()) {
-      if (row.intent.runId === runId && row.status === "reserved")
-        this.releaseReservation({
-          reservationId: row.id,
-          now,
-          reasonCode: "run_ended_before_dispatch",
-        });
-    }
-  }
-
-  commitReservationHandle(handleRef: string, invocationRef: string, now: string): void {
-    const record = [...this.reservations.values()].find((row) => row.handleRef === handleRef);
-    if (!record) return;
-    if (record.status === "committed" && record.invocationRef === invocationRef) return;
-    if (record.status !== "reserved")
-      throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "Reservation was already resolved");
-    const grant = this.liveReservation(record, now);
-    this.grants.set(
-      grant.id,
-      frozenCopy({
-        ...grant,
-        revision: grant.revision + 1,
-        uses: grant.uses + 1,
-        spentCostMicros: grant.spentCostMicros + record.intent.estimatedCostMicros,
-      }),
-    );
-    this.reservations.set(
-      record.id,
-      frozenCopy({
-        ...record,
-        status: "committed",
-        invocationRef,
-        resolvedAt: now,
-        reasonCode: "invocation_admitted",
-      }),
-    );
-  }
-
-  async createApproval(request: ApprovalRequest): Promise<ApprovalRequest> {
+  async createApproval(
+    request: ApprovalRequest,
+    approvedWith?: ApprovedOnCreation,
+  ): Promise<ApprovalRequest> {
     this.failures.checkpoint("authorization.createApproval");
+    if (request.policyAuthorization && !approvedWith)
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.INVALID_OPERATION,
+        "A policy approval never waits for the Owner",
+      );
     const existing = [...this.approvals.values()].find(
       (record) => record.intentId === request.intentId,
     );
@@ -285,8 +179,29 @@ export class InMemoryAuthorizationStore implements AuthorizationStorePort {
         { approvalRequestId: request.id },
       );
     }
+    if (approvedWith) return this.settleApproval(request, approvedWith);
     this.approvals.set(request.id, frozenCopy(request));
     return frozenCopy(request);
+  }
+
+  private settleApproval(request: ApprovalRequest, approved: ApprovedOnCreation): ApprovalRequest {
+    if (this.grants.has(approved.grant.id))
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.DUPLICATE,
+        `Grant ${approved.grant.id} already exists`,
+        { grantId: approved.grant.id },
+      );
+    const settled = frozenCopy({
+      ...request,
+      revision: request.revision + 1,
+      status: "approved" as const,
+      decidedAt: approved.decidedAt,
+      grantId: approved.grant.id,
+      recentAuthenticationRef: null,
+    });
+    this.grants.set(approved.grant.id, frozenCopy(approved.grant));
+    this.approvals.set(request.id, settled);
+    return frozenCopy(settled);
   }
 
   async findApprovalByIntent(intentId: string): Promise<ApprovalRequest | undefined> {
@@ -392,6 +307,7 @@ export class InMemoryAuthorizationStore implements AuthorizationStorePort {
       ...(input.recentAuthenticationRef !== undefined
         ? { recentAuthenticationRef: input.recentAuthenticationRef }
         : {}),
+      ...(input.ownerOpens ? { ownerOpens: input.ownerOpens } : {}),
     });
     if (input.grant) this.grants.set(input.grant.id, frozenCopy(input.grant));
     this.approvals.set(current.id, resolved);

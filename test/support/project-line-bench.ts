@@ -10,6 +10,7 @@ import {
   type GovernedApprovalRequest,
   type HostDirectoryGrant,
   type OutboundContentCheckRequest,
+  type ProjectStorePort,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
   type ThreadArtifact,
@@ -23,7 +24,12 @@ import {
   createRunId,
   createSessionId,
 } from "@himawari-agent/domain";
-import type { ThreadOnlineComputer } from "@himawari-agent/gateway-contracts";
+import {
+  type GatewayV2Command,
+  type GatewayV2Query,
+  gatewayV2MessageSchema,
+  type ThreadOnlineComputer,
+} from "@himawari-agent/gateway-contracts";
 import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
@@ -37,15 +43,12 @@ import {
 } from "@himawari-agent/platform-node";
 import type { ModelResponse, PiModelBinding } from "@himawari-agent/runtime-pi";
 import type { GithubAccess, ProjectLine } from "@himawari-agent/runtime-sandbox/computers";
-import {
-  createReferenceAdapterSet,
-  ScriptedWorkerRunPort,
-  testModelEgress,
-} from "@himawari-agent/testing";
+import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.ts";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
 import { ProductionAcceptance } from "../../apps/agent-service/src/production-acceptance.ts";
+import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.ts";
 import { ProductionBrowserFiles } from "../../apps/agent-service/src/production-browser-files.ts";
 import { createProductionComputerTools } from "../../apps/agent-service/src/production-computer-tools.ts";
 import { agreedOrReviewed } from "../../apps/agent-service/src/production-egress-review.ts";
@@ -61,6 +64,8 @@ import {
 } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProjectLineFiles } from "../../apps/agent-service/src/production-line-files.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { messageProjectsReader } from "../../apps/agent-service/src/production-message-projects.ts";
+import { ModelAllowance } from "../../apps/agent-service/src/production-model-allowance.ts";
 import {
   ONLINE_CAPABILITY_REF,
   ProductionOnlineWork,
@@ -79,6 +84,7 @@ import {
   type ProjectApproval,
 } from "../../apps/agent-service/src/production-project-work.ts";
 import { ProductionProjects } from "../../apps/agent-service/src/production-projects.ts";
+import { ProductionProjectsControl } from "../../apps/agent-service/src/production-projects-control.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import {
@@ -89,14 +95,18 @@ import { ProductionThreadTasks } from "../../apps/agent-service/src/production-t
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.ts";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.ts";
-import { createFauxModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
+import {
+  createScriptedModelFixture,
+  type ScriptedReply,
+} from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { openEgressAuthority } from "../../packages/runtime-sandbox/src/user-computer/egress-authority.ts";
-import { EgressTrafficLog } from "../../packages/runtime-sandbox/src/user-computer/egress-traffic.ts";
+import type { EgressTrafficLog } from "../../packages/runtime-sandbox/src/user-computer/egress-traffic.ts";
 import { projectRelay } from "../../packages/runtime-sandbox/src/user-computer/project-relay.ts";
 import {
   openReviewedEgress,
   type ReviewedEgress,
 } from "../../packages/runtime-sandbox/src/user-computer/reviewed-egress.ts";
+import { trafficLogClosedAfterTest } from "../../packages/runtime-sandbox/test/traffic-log.ts";
 import { answerApproval } from "./answer-approval.ts";
 import { localFileComputer } from "./local-file-computer.ts";
 import {
@@ -114,7 +124,27 @@ const scope = { ownerId, agentId };
 const fence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
 const lease = { leaseId, fencingToken: 1 };
 const now = () => new Date().toISOString();
-const CHAT_ANSWERS = 40;
+const message = (body: object, actorId: string) =>
+  gatewayV2MessageSchema.parse({
+    schemaVersion: "gateway.v2",
+    messageId: "message-1",
+    correlationId: "correlation-1",
+    causationId: null,
+    dataClassification: "private",
+    risk: "low",
+    actor: { actorType: "owner", actorId },
+    authority: { deploymentId, authorityEpoch: 1, fencingToken: 1 },
+    scope,
+    ...body,
+  });
+const signedIn = (subjectId: string) => ({
+  ownerId: subjectId,
+  subjectId,
+  deviceId: "device-projects",
+  authenticatedAt: now(),
+  authenticationRef: "session-projects",
+});
+const CHAT_ANSWERS = 200;
 const PROJECT_MODEL = "magpie:project-model";
 const GRANT = { id: "grant-work", displayPath: "/srv/work" } as HostDirectoryGrant;
 export const REAL_KEY = "the-real-model-key";
@@ -128,6 +158,7 @@ export type ModelAnswer =
   | { readonly text: string }
   | { readonly run: string }
   | { readonly tool: string; readonly arguments: Readonly<Record<string, unknown>> }
+  | { readonly heartbeat: string }
   | { status: number; body?: object };
 
 export interface ProjectLineBench {
@@ -136,6 +167,8 @@ export interface ProjectLineBench {
   answer: (asked: AskedModel, count: number) => ModelAnswer | Promise<ModelAnswer>;
   check: (asked: AskedModel, count: number) => ModelAnswer | Promise<ModelAnswer>;
   answeredBy: { readonly model: string; readonly price: number } | null;
+  quotas: readonly object[];
+  wake(): void;
   open(input: Record<string, unknown>): Promise<string>;
   manage(args: Record<string, unknown>): Promise<Record<string, unknown>>;
   send(text: string, doneWhen?: readonly string[]): Promise<unknown>;
@@ -161,14 +194,29 @@ export interface ProjectLineBench {
   artifacts(): Promise<readonly ThreadArtifact[]>;
   handedBack(runIds: readonly string[]): Promise<readonly string[]>;
   acceptance(): ProductionAcceptance;
-  talkToMain(): Promise<string>;
+  budgetOf(threadId: string): ReturnType<ProjectStorePort["readBudget"]>;
+  talkToMain(said?: string): Promise<string>;
+  inMain(
+    said: string,
+    args: Record<string, unknown>,
+  ): Promise<{ readonly value: unknown; readonly closingWords?: string }>;
+  inRun(
+    runId: string,
+    args: Record<string, unknown>,
+  ): Promise<{ readonly value: unknown; readonly closingWords?: string }>;
+  asCoordinator(project: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
+  coordinatorOf(project: string): string | undefined;
   hear(repository: string, signedWith?: string): Promise<number>;
   githubAccess(line: ProjectLine): Promise<GithubAccess | null>;
+  ask(type: string, payload: object, ownerId?: string): Promise<Readonly<Record<string, unknown>>>;
+  tell(type: string, payload: object): Promise<void>;
   stop(threadId: string): Promise<unknown>;
   git(threadId: string, ...args: string[]): Promise<string>;
   restart(kind: "handover" | "plain"): Promise<void>;
   query<Row>(sql: string, ...parameters: unknown[]): Row[];
+  messageProjects(): Promise<ReadonlyMap<string, readonly string[]>>;
   mainMessages(): Promise<string>;
+  coordinatorMessages(project?: string): Promise<string>;
   text(ref: string): Promise<string>;
   home(threadId: string): string;
   runs(threadId: string): readonly { readonly id: string; readonly status: string }[];
@@ -176,6 +224,9 @@ export interface ProjectLineBench {
   until<T>(what: () => T | undefined | false | Promise<T | undefined | false>): Promise<T>;
   readonly failures: unknown[];
   readonly modelResponses: ModelResponse[];
+  readonly chatSaw: readonly unknown[];
+  board(threadId: string): Promise<string | undefined>;
+  takeOver(threadId: string): Promise<string | undefined>;
   close(): Promise<void>;
 }
 
@@ -217,7 +268,13 @@ export function checker(input: {
 }
 
 export async function projectLineBench(
-  options: { readonly price?: number; readonly quietMs?: number; readonly github?: GithubApp } = {},
+  options: {
+    readonly price?: number;
+    readonly pace?: { readonly quietMinutes: number; readonly commandMinutes: number };
+    readonly modelSilentMs?: number;
+    readonly github?: GithubApp;
+    readonly chat?: readonly ScriptedReply[];
+  } = {},
 ): Promise<ProjectLineBench> {
   const root = await mkdtemp(path.join(tmpdir(), "project-lines-"));
   await mkdir(path.join(root, "data"));
@@ -256,6 +313,11 @@ export async function projectLineBench(
   const checks: AskedModel[] = [];
   const judged: OutboundContentCheckRequest[] = [];
   const upstream = createServer((incoming, response) => {
+    if (incoming.url?.startsWith("/v1/magpie/quotas")) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ object: "list", data: bench.quotas }));
+      return;
+    }
     let sent = "";
     incoming.on("data", (data) => {
       sent += data;
@@ -274,6 +336,13 @@ export async function projectLineBench(
       if ("status" in reply) {
         response.writeHead(reply.status, { "content-type": "application/json" });
         response.end(JSON.stringify(reply.body ?? { error: { message: "模型那边出错" } }));
+        return;
+      }
+      if ("heartbeat" in reply) {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write(reply.heartbeat);
+        const beat = setInterval(() => response.write(reply.heartbeat), 100);
+        response.once("close", () => clearInterval(beat));
         return;
       }
       const chunk = (choices: unknown[], extra: object = {}) =>
@@ -297,6 +366,7 @@ export async function projectLineBench(
             };
       response.writeHead(200, {
         "content-type": "text/event-stream",
+        "x-magpie-provider": "opencode-go",
         ...(bench.answeredBy ? { "x-magpie-model": bench.answeredBy.model } : {}),
       });
       response.write(chunk([{ index: 0, delta, finish_reason: null }]));
@@ -312,6 +382,7 @@ export async function projectLineBench(
   const socketPath = path.join(root, "project-models.sock");
   const machines = new Map<string, Promise<{ home: string; proxyUrl: string }>>();
   const doors: ReviewedEgress[] = [];
+  const closings: (() => Promise<unknown>)[] = [];
   const traffic = new Map<string, EgressTrafficLog>();
   const { authority } = await openEgressAuthority(path.join(root, "egress"), Date.now());
   let onlineNow: ProductionOnlineWork | undefined;
@@ -342,8 +413,9 @@ export async function projectLineBench(
         ]);
       }
       const place = { ownerId, project, line };
-      const log = await EgressTrafficLog.open(
+      const log = await trafficLogClosedAfterTest(
         path.join(root, "traffic", `${home(line).split("/").at(-1)}.jsonl`),
+        closings,
       );
       traffic.set(line, log);
       const door = await openReviewedEgress({
@@ -381,12 +453,10 @@ export async function projectLineBench(
     }),
     activeKey: { keyRef: "project-lines-key", kekVersion: "v1", dekVersion: "v1" },
   });
-  const chat = await createFauxModelFixture(
-    "好",
-    undefined,
-    [],
-    Array.from({ length: CHAT_ANSWERS }, () => "好"),
-  );
+  const chat = await createScriptedModelFixture([
+    ...(options.chat ?? []),
+    ...Array.from({ length: CHAT_ANSWERS }, () => ({ text: "好" })),
+  ]);
   const price = options.price ?? 1;
   const flatPrice = (each: number) => ({
     input: each,
@@ -494,6 +564,7 @@ export async function projectLineBench(
       protector,
       clock,
     });
+    const projectFiles = new ProjectRepository({ ownerId, computers, now });
     const github = options.github
       ? new ProjectGithub({
           ...scope,
@@ -507,14 +578,23 @@ export async function projectLineBench(
           onFailure: (code, error) => failures.push({ code, error: String(error) }),
         })
       : undefined;
+    const allowance = new ModelAllowance({
+      quotas: async () =>
+        (await fetch(`http://127.0.0.1:${listeningPort(upstream)}/v1/magpie/quotas?kept=1`)).json(),
+      elsewhere: async () => [],
+      now,
+      onFailure: (error) => failures.push({ allowance: String(error) }),
+    });
     const work = new ProductionProjectWork({
+      modelBackAt: () => allowance.backAt(),
       ...(github ? { github } : {}),
       ...scope,
       store: repository.projects(),
       desk: subthreads.projectDesk,
       acceptance,
-      repository: new ProjectRepository({ ownerId, computers, now }),
+      repository: projectFiles,
       ledger: repository.actionLedger(),
+      messenger: { commands, push: repository.webPush() },
       payloads,
       protector,
       clock,
@@ -562,6 +642,7 @@ export async function projectLineBench(
       toolActions,
       subthreads,
       online: onlineWork,
+      projects: work,
       workspaceFiles: browserFiles,
       outboundContent: outboundContentGate({
         answer: (request) => {
@@ -584,7 +665,6 @@ export async function projectLineBench(
         state: repository,
         authority: () => lease,
         source: runSources,
-        installedCapabilities: { inspect: async () => undefined },
         registry: toolActions,
         clock,
         ids: { next: (kind: string) => `${kind}:${randomUUID()}` },
@@ -596,11 +676,15 @@ export async function projectLineBench(
       online: onlineWork,
       acceptance,
       onReportRefused: (threadId, code) => failures.push({ threadId, code }),
+      onLetter: (input) => work.letter(input),
+      onSteps: (input) => work.steps(input),
+      sessionOf: (line) => work.sessionOf(line),
       store: repository.projects(),
       computers,
       models,
       egress: testModelEgress(),
       remainingMicros: (threadId) => subthreads.remainingMicros(threadId),
+      modelBackAt: () => allowance.backAt(),
       onRunEnded: () => subthreads.projectRunEnded(),
       usage: {
         store: repository.modelUsage(),
@@ -609,12 +693,16 @@ export async function projectLineBench(
             `${now()} ${JSON.stringify(error)} ${String((error as Error)?.stack ?? error)}`,
           ),
       },
-      onModelResponse: (_request, response) => modelResponses.push(response),
+      onModelResponse: (_request, response) => {
+        allowance.answered(response);
+        modelResponses.push(response);
+      },
       now,
       runArrivesWithinMs: 5_000,
     });
     const runs = createProductionRunComposition({
       projects: lines,
+      ...(options.pace ? { projectPace: options.pace } : {}),
       runObservations: {
         store: repository.runObservations(),
         onFailure: (error) => failures.push({ observation: String(error) }),
@@ -638,17 +726,23 @@ export async function projectLineBench(
       modelRegistry: [chat.descriptor, projectDescriptor],
       protector,
       memory: adapters.memory,
-      tools: {
-        listAuthorized: async () => [],
-        preflight: async () => ({
-          allowed: true,
-          permissionDecisionRef: "test-policy",
-          reasonCode: "test",
-        }),
-        execute: async () => ({ content: [] }) as never,
-        subscribeSteer: (runId, listener) => steering.subscribe(runId, listener),
-      },
-      workers: new ScriptedWorkerRunPort(),
+      tools: options.chat
+        ? {
+            listAuthorized: (runId) => tools.listAuthorized(runId),
+            preflight: (invocation) => tools.preflight(invocation),
+            execute: (invocation, given) => tools.execute(invocation, given),
+            subscribeSteer: (runId, listener) => steering.subscribe(runId, listener),
+          }
+        : {
+            listAuthorized: async () => [],
+            preflight: async () => ({
+              allowed: true,
+              permissionDecisionRef: "test-policy",
+              reasonCode: "test",
+            }),
+            execute: async () => ({ content: [] }) as never,
+            subscribeSteer: (runId, listener) => steering.subscribe(runId, listener),
+          },
       policy: async (source) => ({
         modelRef: (await subthreads.isProjectLine(source.threadId ?? ""))
           ? PROJECT_MODEL
@@ -657,7 +751,6 @@ export async function projectLineBench(
         policyVersion: "project-lines-policy",
         policies: [],
         capabilities: [],
-        capabilityHandleRefs: [],
         memoryLimit: 5,
       }),
       clock,
@@ -731,6 +824,7 @@ export async function projectLineBench(
       {
         ...lines.relay(runs.admission),
         maximumRequestBytes: 8 * 1024 * 1024,
+        ...(options.modelSilentMs ? { silentMs: options.modelSilentMs } : {}),
         onFailure: (error) =>
           failures.push(
             `${now()} ${JSON.stringify(error)} ${String((error as Error)?.stack ?? error)}`,
@@ -768,7 +862,30 @@ export async function projectLineBench(
         });
         return answered.statusCode;
       },
+      gateway: createProductionApprovalGateway({
+        configuration: scope,
+        repository,
+        access: { authorize: async () => ({ allowed: true, reasonCode: "TEST_OWNER" }) },
+        recentAuthentication: {
+          assertRecentAuthentication: async () => {
+            throw new Error("unused");
+          },
+        },
+        clock,
+        executionAuthority: () => lease,
+        authority: () => fence,
+        projectsControl: new ProductionProjectsControl({
+          configuration: scope,
+          work,
+          ...(github ? { github } : {}),
+          repository: projectFiles,
+          lines,
+          clock,
+        }),
+      }),
       acceptance,
+      budgetOf: (threadId: string) =>
+        repository.projects().readBudget({ ...scope, threadId } as never),
       stop: async (kind: "handover" | "plain") => {
         await loop.stop();
         runs.dispatcher.stopAccepting();
@@ -788,7 +905,7 @@ export async function projectLineBench(
   let calls = 0;
   const approvals: ProjectApproval[] = [];
 
-  const ownerRun = async () => {
+  const ownerRun = async (said = "用户的私房话") => {
     calls += 1;
     const ref = `owner:${calls}`;
     const main = await live.mainThread.ensure();
@@ -798,7 +915,7 @@ export async function projectLineBench(
         ref,
         contentType: "text/plain",
         dataClassification: "private",
-        plaintext: new TextEncoder().encode("主人的私房话"),
+        plaintext: new TextEncoder().encode(said),
         createdAt: now(),
       }),
     );
@@ -823,28 +940,66 @@ export async function projectLineBench(
       runId: createRunId(await ownerRun()),
       toolCallId: `call-${calls}`,
       capabilityRef: `owner.subthread.${tool}`,
-      capabilityHandleRef: null,
       arguments: args,
       dataClassification: "private",
     } as never)) as { value: Record<string, unknown> };
-  const manage = async (args: Record<string, unknown>) =>
-    (
-      (await live.work.run(
-        {
-          runId: createRunId(await ownerRun()),
-          toolCallId: `call-${calls}`,
-          capabilityRef: PROJECT_CAPABILITY_REF,
-          capabilityHandleRef: null,
-          arguments: args,
-          dataClassification: "private",
-        } as never,
-        {
-          authorize: async (approval) => {
-            if (approval) approvals.push(approval);
-          },
+  const useProjects = async (runId: string, args: Record<string, unknown>) => {
+    calls += 1;
+    return live.work.run(
+      {
+        runId: createRunId(runId),
+        toolCallId: `call-${calls}`,
+        capabilityRef: PROJECT_CAPABILITY_REF,
+        arguments: args,
+        dataClassification: "private",
+      } as never,
+      {
+        authorize: async (approval) => {
+          if (approval) approvals.push(approval);
         },
-      )) as { value: Record<string, unknown> }
-    ).value;
+      },
+    );
+  };
+  const inMain = async (said: string, args: Record<string, unknown>) =>
+    useProjects(await ownerRun(said), args);
+  const coordinatorOf = (project: string) =>
+    query<{ thread_id: string }>(
+      `SELECT c.thread_id FROM project_coordinators c JOIN projects p ON p.id = c.project_id
+       WHERE p.name = ?`,
+      project,
+    )[0]?.thread_id;
+  const asCoordinator = async (project: string, args: Record<string, unknown>) => {
+    const run = await bench.until(
+      () =>
+        query<{ id: string }>(
+          "SELECT id FROM runs WHERE thread_id = ? ORDER BY created_at DESC, id LIMIT 1",
+          coordinatorOf(project),
+        )[0],
+    );
+    return (await useProjects(run.id, args)).value as Record<string, unknown>;
+  };
+  const manage = async ({ said, ...args }: Record<string, unknown>) => {
+    const { action, project, ...rest } = args;
+    if (action === "view" || typeof project !== "string")
+      return (await inMain("做到哪了", args)).value as Record<string, unknown>;
+    const agreeing =
+      (typeof said === "string" ? said : undefined) ??
+      [
+        "同意",
+        ...(rest["repository"] === undefined ? [] : [`代码放 ${rest["repository"]}`]),
+        ...(rest["budget"] === undefined ? [] : [`最多花 ${rest["budget"]} 美元`]),
+      ].join("，");
+    const says = ["start", "merge", "auto_merge", "budget", "drop", "revise"].includes(
+      action as string,
+    );
+    if (says || coordinatorOf(project) === undefined)
+      await inMain(agreeing, { action: action === "start" ? "start" : "tell", project });
+    return asCoordinator(project, {
+      action: action === "start" ? "plan" : action,
+      ...rest,
+      ...(says ? { said: agreeing } : {}),
+    });
+  };
   const heldRun = async () => {
     letChatAnswer();
     chatMayAnswer = new Promise((resolve) => {
@@ -862,7 +1017,6 @@ export async function projectLineBench(
       runId: asking,
       toolCallId: `call-${calls}`,
       capabilityRef: ONLINE_CAPABILITY_REF,
-      capabilityHandleRef: null,
       arguments: (args["action"] === "change"
         ? args
         : {
@@ -903,16 +1057,33 @@ export async function projectLineBench(
       : "";
   };
 
+  const messagesIn = async (threadId: string) => {
+    const rows = query<{ content_ref: string }>(
+      "SELECT content_ref FROM thread_messages WHERE thread_id = ? ORDER BY sequence",
+      threadId,
+    );
+    return (await Promise.all(rows.map((row) => text(row.content_ref)))).join("\n");
+  };
+
   const bench: ProjectLineBench = {
     asked,
     checks,
     failures,
     modelResponses,
+    chatSaw: chat.observed,
+    board: (threadId) => live.work.board(threadId),
+    takeOver: (threadId) => live.work.takeOver(threadId),
     answer: () => ({ text: "做好了" }),
     check: checker({ look: "ls" }),
     answeredBy: null,
+    quotas: [],
+    wake: () => live.subthreads.projectRunEnded(),
     approvals,
     manage,
+    inMain,
+    inRun: useProjects,
+    asCoordinator,
+    coordinatorOf,
     onlineCall,
     use,
     online,
@@ -1002,19 +1173,52 @@ export async function projectLineBench(
         ({ toRunId, artifact }) => `${toRunId} ${artifact.path}`,
       ),
     acceptance: () => live.acceptance,
-    open: async (input) =>
-      (
-        await manage({
-          action: "start",
-          project: "记账网页",
-          title: "做记账网页",
-          goal: "做一个记账网页",
-          background: "给家里用",
-          done_when: ["能记一笔并看到合计"],
-          avoid: "不要上线",
-          ...input,
-        })
-      )["subthread"] as string,
+    budgetOf: (threadId) => live.budgetOf(threadId),
+    ask: async (type, payload, ownerId = scope.ownerId) =>
+      gatewayV2MessageSchema.parse(
+        await live.gateway.request(
+          signedIn(ownerId),
+          message(
+            { kind: "query", type, payload, authorizationRef: null },
+            ownerId,
+          ) as GatewayV2Query,
+        ),
+      ).payload as unknown as Readonly<Record<string, unknown>>,
+    tell: async (type, payload) => {
+      await live.gateway.request(
+        signedIn(scope.ownerId),
+        message(
+          { kind: "command", type, payload, authorizationRef: null, idempotencyKey: randomUUID() },
+          scope.ownerId,
+        ) as GatewayV2Command,
+      );
+    },
+    open: async ({ also, ...input }) => {
+      const order = {
+        title: "做记账网页",
+        goal: "做一个记账网页",
+        done_when: ["能记一笔并看到合计"],
+        ...input,
+      };
+      const { title, goal, done_when } = order;
+      const started = await manage({
+        action: "start",
+        project: "记账网页",
+        background: "给家里用",
+        avoid: "不要上线",
+        ...order,
+        ...(Array.isArray(also)
+          ? {
+              lines: [
+                { title, text: goal, done_when, covers: done_when.map((_, index) => index + 1) },
+                ...also,
+              ],
+            }
+          : {}),
+      });
+      const [first] = (started["lines"] ?? [started]) as { subthread: string }[];
+      return first?.subthread as string;
+    },
     send: (said, doneWhen) =>
       manage({
         action: "change",
@@ -1022,11 +1226,20 @@ export async function projectLineBench(
         text: said,
         ...(doneWhen === undefined ? {} : { title: "改一处", done_when: doneWhen }),
       }),
-    talkToMain: ownerRun,
+    talkToMain: (said) => ownerRun(said),
     hear: (repository, signedWith) => live.hear(repository, signedWith),
     githubAccess: (line) =>
       githubAccessOf(live.github as ProjectGithub)(line, new AbortController().signal),
-    stop: (threadId) => call("subthread_stop", { subthread: threadId, reason: "不要了" }),
+    stop: async (threadId) => {
+      const project = query<{ name: string }>(
+        `SELECT p.name FROM project_lines l JOIN projects p ON p.id = l.project_id
+         JOIN project_coordinators c ON c.project_id = p.id WHERE l.thread_id = ?`,
+        threadId,
+      )[0]?.name;
+      return project === undefined
+        ? call("subthread_stop", { subthread: threadId, reason: "不要了" })
+        : asCoordinator(project, { action: "stop", line: threadId });
+    },
     restart: async (kind) => {
       await live.stop(kind);
       instances += 1;
@@ -1034,14 +1247,17 @@ export async function projectLineBench(
     },
     query,
     text,
-    mainMessages: async () => {
-      const main = await live.mainThread.ensure();
-      const rows = query<{ content_ref: string }>(
-        "SELECT content_ref FROM thread_messages WHERE thread_id = ? ORDER BY sequence",
-        main,
+    messageProjects: () => {
+      const messages = query<object>(
+        "SELECT id, role, message_status AS status, run_id AS runId FROM thread_messages ORDER BY sequence",
       );
-      return (await Promise.all(rows.map((row) => text(row.content_ref)))).join("\n");
+      return messageProjectsReader(live.repository.projects()).projects({
+        ...scope,
+        messages: messages as never,
+      });
     },
+    mainMessages: async () => messagesIn(await live.mainThread.ensure()),
+    coordinatorMessages: async (project = "记账网页") => messagesIn(coordinatorOf(project) ?? ""),
     home,
     git: async (threadId, ...args) =>
       (
@@ -1054,10 +1270,10 @@ export async function projectLineBench(
       ),
     mainRuns: () =>
       query<{ status: string }>(
-        "SELECT status FROM runs WHERE thread_id NOT IN (SELECT thread_id FROM project_lines)",
+        "SELECT status FROM runs WHERE thread_id NOT IN (SELECT thread_id FROM project_lines UNION SELECT thread_id FROM project_coordinators)",
       ),
     until: async (what) => {
-      const limit = Date.now() + 75_000;
+      const limit = Date.now() + (Number(process.env["BENCH_LIMIT"]) || 75_000);
       for (;;) {
         const value = await what();
         if (value) return value;
@@ -1087,6 +1303,7 @@ export async function projectLineBench(
           })
           .catch(() => undefined);
       for (const door of doors) await door.close();
+      for (const close of closings) await close();
       upstream.closeAllConnections();
       await new Promise((resolve) => upstream.close(resolve));
       await fileComputer.close();

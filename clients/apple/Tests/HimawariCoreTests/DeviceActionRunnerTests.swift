@@ -29,7 +29,7 @@ private actor WaitingServer: DeviceActionTransport {
 
     func reportSupportedActions(_ names: [String]) async throws -> [String] { names }
 
-    func actionPolicy() async throws -> DevicePolicyView { throw CancellationError() }
+    func abilities() async throws -> [DeviceAbility] { throw CancellationError() }
 }
 
 @MainActor

@@ -45,11 +45,12 @@ import Testing
         #expect(!yamada.canPause)
     }
 
-    @Test func conditionTasksShareTheListAfterTheTimedOnesAndOnlyWaitingOnesShow() throws {
+    @Test func timedOnesComeFirstAndConditionTasksWaitBelowThem() throws {
         let snapshot = try TimersSnapshot.decode(Data(Self.snapshot.utf8))
         let groups = TimerList.groups(snapshot.timers)
-        #expect(groups.map(\.kind) == [.reminder, .recurring, .condition])
-        #expect(groups.last?.timers.map(\.timerId) == ["c-0a1b2c3d4e"])
+        #expect(groups.first?.stage == .next)
+        #expect(groups.first?.timers.contains { $0.kind == .condition } == false)
+        #expect(groups.first { $0.stage == .waiting }?.timers.map(\.timerId) == ["c-0a1b2c3d4e"])
     }
 
     @Test func namesFallBackToTheFirstLineOfTheTaskCutAtTwentyCharacters() throws {
@@ -66,14 +67,17 @@ import Testing
         #expect(snapshot.timers[0].ownerWordLines.isEmpty)
     }
 
-    @Test func groupsFollowReminderRecurringFollowUpAndSkipEmptyKinds() {
+    @Test func groupsAreNextThenWaitingThenPausedAndSkipEmptyOnes() {
         let timers = [
             timer("f1", .followUp, .active, next: "2026-11-27T00:00:00Z"),
             timer("r1", .reminder, .active, next: "2026-11-28T00:00:00Z"),
             timer("c1", .recurring, .cancelled),
         ]
-        #expect(TimerList.groups(timers).map(\.kind) == [.reminder, .followUp])
-        #expect(TimerList.groups([timer("r", .reminder, .active)]).map(\.kind) == [.reminder])
+        #expect(TimerList.groups(timers).map(\.stage) == [.next])
+        #expect(TimerList.groups(timers).first?.timers.map(\.timerId) == ["f1", "r1"])
+        let mixed = timers + [timer("w1", .condition, .active), timer("p1", .recurring, .paused), timer("p2", .condition, .paused)]
+        #expect(TimerList.groups(mixed).map(\.stage) == [.next, .waiting, .paused])
+        #expect(TimerList.groups([timer("p", .reminder, .paused)]).map(\.stage) == [.paused])
         #expect(TimerList.groups([timer("x", .recurring, .finished), timer("y", .followUp, .cancelled)]).isEmpty)
     }
 
@@ -85,13 +89,35 @@ import Testing
             timer("p-new", .recurring, .paused, created: "2026-11-20T00:00:00Z"),
             timer("a-soon", .recurring, .active, next: "2026-11-26T00:00:00Z"),
         ]
-        #expect(TimerList.groups(timers).first?.timers.map(\.timerId) == ["a-soon", "a-late", "a-none", "p-new", "p-old"])
+        #expect(TimerList.groups(timers).map { $0.timers.map(\.timerId) } == [["a-soon", "a-late", "a-none"], ["p-new", "p-old"]])
     }
 
-    @Test func countsOnlyActiveAndPaused() {
-        let counts = TimerList.counts([timer("a", .reminder, .active), timer("b", .recurring, .paused), timer("c", .followUp, .finished), timer("d", .recurring, .active)])
-        #expect(counts.active == 2)
-        #expect(counts.paused == 1)
+    @Test func comingUpIsTodayAndTomorrowOrTheNearestOneAfterThat() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 22, minute: 30)))
+        func at(day: Int, _ hour: Int, _ minute: Int = 0) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute)))
+        }
+        func waiting(_ id: String, _ kind: OwnerTimer.Kind, _ status: OwnerTimer.Status, _ next: Date?) -> OwnerTimer {
+            OwnerTimer(timerId: id, kind: kind, title: id, task: id, schedule: "-", createdBy: .owner, status: status, nextAt: next, createdAt: now)
+        }
+        func upcoming(_ timers: [OwnerTimer]) -> [String] {
+            TimerList.upcoming(timers, after: now, calendar: calendar).map(\.timerId)
+        }
+        let silent = [
+            waiting("paused", .recurring, .paused, try at(day: 29, 8)),
+            waiting("condition", .condition, .active, try at(day: 28, 23)),
+            waiting("past", .reminder, .active, try at(day: 28, 9)),
+            waiting("finished", .reminder, .finished, try at(day: 29, 9)),
+            waiting("no time", .recurring, .active, nil),
+        ]
+        let later = [waiting("new year", .reminder, .active, try at(day: 31, 23)), waiting("day after", .recurring, .active, try at(day: 30, 0))]
+        let soon = [waiting("tomorrow night", .reminder, .active, try at(day: 29, 23, 59)), waiting("tonight", .recurring, .active, try at(day: 28, 23))]
+        #expect(upcoming(silent + later + soon) == ["tonight", "tomorrow night"])
+        #expect(upcoming(silent + later) == ["day after"])
+        #expect(upcoming(silent).isEmpty)
+        #expect(upcoming([]).isEmpty)
     }
 
     @Test func remindersCannotBePaused() {

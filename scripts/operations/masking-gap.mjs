@@ -7,6 +7,11 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" });
+const MINUTE = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Tokyo",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 const PLACEHOLDER = /\[(密码|验证码|证件号|银行卡 尾号\d{4})#[a-z]{8}\]/gu;
 const KEY_PLACEHOLDER = "[密钥]";
 const KINDS = { 密码: "password", 验证码: "verification-code", 证件号: "identity-number" };
@@ -283,18 +288,20 @@ async function suspectsIn({ spoken, answers, exchange }) {
       const said = text.trim();
       if (role !== "user" || said.length === 0 || result[index].content !== text) continue;
       const day = DAY.format(new Date(at));
+      const time = MINUTE.format(new Date(at));
+      const shape = answers.isSecretShaped(said) ? "password-like" : "other";
       const later = items.slice(index + 1, index + 1 + FOLLOWING_UTTERANCES);
       const earlier = items.slice(Math.max(0, index - 2), index);
       if (
         answers.isShortSecretAnswer(said) &&
         later.some((next) => answers.mentionsPassword(next.text))
       )
-        found.push({ fields: { day, how: "sent-before-label" }, value: said });
+        found.push({ fields: { day, time, how: "sent-before-label", shape }, value: said });
       else if (
         [...said].length <= PLAIN_WORD_LIMIT &&
         earlier.some((previous) => answers.endsWithOpenPasswordLabel(previous.text.trimEnd()))
       )
-        found.push({ fields: { day, how: "plain-word-after-label" }, value: said });
+        found.push({ fields: { day, time, how: "plain-word-after-label", shape }, value: said });
     }
   }
   return found;

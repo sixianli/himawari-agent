@@ -5,8 +5,7 @@ import SwiftUI
 struct AboutPage: View {
     let server: String?
     var status: ServerStatusStore? = nil
-    var showsChangelog = false
-    let back: () -> Void
+    var handover: AnyView? = nil
 
     static var versionLine: String? {
         let info = Bundle.main.infoDictionary
@@ -15,40 +14,59 @@ struct AboutPage: View {
         return "\(version) (\(build))"
     }
 
-    static func serviceLine(_ phase: ServerStatusStore.Phase) -> String {
+    static func service(_ phase: ServerStatusStore.Phase) -> ServerStatusReport.Service {
         switch phase {
-        case .loading: "-"
-        case .loaded(let status): ServerStatusReport(status).summary.level == .good ? M.aboutServiceNormal : M.aboutServiceTrouble
-        case .failed(let failure): M.statusFailureTitle(failure)
+        case .loading: ServerStatusReport.Service(value: "-", why: nil)
+        case .loaded(let status): ServerStatusReport(status).service
+        case .failed(let failure): ServerStatusReport.Service(value: M.statusFailureTitle(failure), why: nil)
         }
     }
 
     var body: some View {
-        SettingsPage(title: M.aboutTitle) {
-            SettingsGroup(label: nil) {
-                SettingsRow(icon: nil, title: M.aboutVersion, value: Self.versionLine ?? "-")
-                SettingsRow(icon: nil, title: M.aboutServer, detail: server ?? M.aboutNotConnected)
-                if server != nil, let status {
-                    SettingsRow(icon: nil, title: M.aboutService, value: Self.serviceLine(status.phase))
-                }
-            }
-            if showsChangelog, !Changelog.bundled().isEmpty {
-                SettingsGroup(label: nil) {
+        GroupedPage(M.aboutTitle) {
+            Section {
+                DetailFact(M.aboutVersion, Self.versionLine ?? "-")
+                if !Changelog.bundled().isEmpty {
                     NavigationLink(value: HerPage.Page.changelog) {
-                        SettingsRow(icon: nil, title: M.changelogTitle)
+                        HerLinkLabel(title: M.changelogTitle)
                     }
                 }
-            }
-            SettingsGroup(label: M.aboutLicenses) {
-                ForEach(Array(ThirdPartyLicenses.all.enumerated()), id: \.element.id) { index, item in
-                    if let url = URL(string: item.repository) {
-                        Link(destination: url) {
-                            SettingsRow(icon: nil, title: item.name, value: item.license)
-                        }
+                if server == nil {
+                    DetailFact(M.aboutServer, M.aboutNotConnected)
+                } else if let status {
+                    NavigationLink(value: HerPage.Page.serverStatus) {
+                        AboutServiceLabel(service: Self.service(status.phase))
                     }
+                    .accessibilityIdentifier("about-service")
+                }
+            }
+            if let handover {
+                Section {
+                    handover
+                } header: {
+                    Text(M.handItOver).foregroundStyle(Color.hmMuted)
+                }
+            }
+            Section {
+                NavigationLink(value: HerPage.Page.licenses) {
+                    HerLinkLabel(title: M.aboutLicenses)
                 }
             }
         }
-        .task { await status?.load() }
+        .task { await status?.keepFresh() }
+    }
+}
+
+struct AboutServiceLabel: View {
+    let service: ServerStatusReport.Service
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HerLinkLabel(title: M.aboutService, value: service.value)
+            if let why = service.why {
+                Text(why).font(.subheadline).foregroundStyle(Color.hmMuted)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }

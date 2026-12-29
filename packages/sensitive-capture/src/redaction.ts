@@ -280,12 +280,18 @@ function identifierSpans(text: string): readonly (readonly [number, number])[] {
   return spans;
 }
 
+function longEnoughToTrust(value: string): boolean {
+  if (value.length < TRUSTED_TEXT_MINIMUM_CHARACTERS) return false;
+  if (value.length >= TRUSTED_TEXT_MINIMUM_CHARACTERS * 2) return true;
+  return [...value].length >= TRUSTED_TEXT_MINIMUM_CHARACTERS;
+}
+
 export function redactForEgress(
   input: string,
   options: EgressRedactionOptions = {},
 ): EgressRedaction {
   const trusted = (options.trusted ?? []).filter(
-    (value) => [...value].length >= TRUSTED_TEXT_MINIMUM_CHARACTERS,
+    (value) => value.length <= input.length && longEnoughToTrust(value),
   );
   if (trusted.length === 0) return redactUntrusted(input, options);
   const known = [...(options.known?.keys() ?? [])];

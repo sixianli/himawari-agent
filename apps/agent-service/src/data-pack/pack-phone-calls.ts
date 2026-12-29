@@ -1,6 +1,6 @@
 import type { PhoneCallPapers } from "@himawari-agent/application";
 import type { ExportScope, openReadOnlyDatabase } from "@himawari-agent/persistence-sqlite";
-import { phoneTryText } from "../production-phone-call-results.js";
+import { phoneTryText } from "../production-phone-call-results.ts";
 
 type Database = ReturnType<typeof openReadOnlyDatabase>;
 

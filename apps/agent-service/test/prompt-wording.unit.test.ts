@@ -6,7 +6,7 @@ import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import { browserToolDescriptors } from "../src/production-browser-tools.js";
 import { managedTaskDescriptors } from "../src/production-managed-tasks.js";
-import { reminderSchedule } from "../src/production-memory-candidates.js";
+import { reminderSchedule } from "../src/production-reminder-schedule.js";
 import { HIMAWARI_IDENTITY, runCapabilityNotice } from "../src/production-run-policy.js";
 import { SUBTHREAD_SIDE_TOOLS } from "../src/production-subthreads.js";
 import { THREAD_TASK_TOOLS } from "../src/production-thread-tasks.js";
@@ -171,7 +171,6 @@ const CLAIMS: readonly Claim[] = [
       "chat.turn.context-material-marker",
       "chat.turn.runtime-environment-marker",
       "chat.turn-aborted",
-      "chat.turn-aborted.legacy",
       "chat.tool-loop-stopped",
       "chat.tool-loop-rejected",
       "chat.identity",
@@ -621,6 +620,22 @@ describe("[PROMPT-WORDING] [ADR-0390] a reply that has to look something up star
   });
 });
 
+describe("[ADR-0410-D2] making something starts with one sentence and an empty folder", () => {
+  const start = "用一句话说你准备做成什么样，再用 bash 建好放它的文件夹";
+
+  it("asks the main thread for one sentence and the folder before any content", () => {
+    expect(HIMAWARI_IDENTITY).toContain(start);
+    expect(HIMAWARI_IDENTITY).toContain("第一次回复前不设计细节");
+    expect(HIMAWARI_IDENTITY.indexOf(start)).toBeLessThan(
+      HIMAWARI_IDENTITY.indexOf("再用 write 一次写完"),
+    );
+  });
+
+  it("REVERSE: keeps it out of a subthread, which nobody is watching", () => {
+    expect(catalog.SUBTHREAD_IDENTITY.text).not.toContain(start);
+  });
+});
+
 describe("[PROMPT-WORDING] episode summaries name Himawari instead of 她 or 他", () => {
   it("tells the summarizer to write Himawari rather than a gendered pronoun", () => {
     expect(catalog.MEMORY_EPISODE_SUMMARY.text).toContain(
@@ -629,12 +644,20 @@ describe("[PROMPT-WORDING] episode summaries name Himawari instead of 她 or 他
   });
 });
 
+describe("[PROMPT-WORDING] [I-261228-i0t0] the main conversation tells tested facts from guesses", () => {
+  it("says a cause only when it was reproduced or sourced, and tests in the real program", () => {
+    expect(HIMAWARI_IDENTITY).toContain("重现过或查到出处的才说成原因，没有就说是推测");
+    expect(HIMAWARI_IDENTITY).toContain("自己写的替身跑通了不算试过");
+  });
+});
+
 describe("[PROMPT-WORDING] [ADR-0400] the main conversation is told to see a job through", () => {
   it("asks it to try another way, do what needs no user, open what it made, and settle small choices", () => {
     expect(HIMAWARI_IDENTITY).toContain("一条路走不通，先换一条再试");
     expect(HIMAWARI_IDENTITY).toContain("不用用户动手就能先做的，就先做那一种");
     expect(HIMAWARI_IDENTITY).toContain("交出去之前自己先打开看过");
-    expect(HIMAWARI_IDENTITY).toContain("小事拿不准，就选最合理的一种做完");
+    expect(catalog.SOUL_FACTORY.text).toContain("小事拿不准，选最合理的做完再说");
+    expect(HIMAWARI_IDENTITY).not.toContain("小事拿不准");
   });
 
   it("REVERSE: a refusal by the user or by others is not a way to get around", () => {

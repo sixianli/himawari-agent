@@ -13,7 +13,6 @@ const valid = {
     schema: "available",
     sqlite: "available",
     payload: "available",
-    worker: "available",
     memory: "available",
     identity: "unavailable",
   },
@@ -28,7 +27,7 @@ for (const key of Object.keys(valid.dependencies)) {
   reject("missing dependency " + key, (value) => { delete value.dependencies[key]; });
   reject("wrong dependency " + key, (value) => { value.dependencies[key] = "unsafe"; });
 }
-for (const key of ["authority", "schema", "sqlite", "payload", "worker", "memory"]) {
+for (const key of ["authority", "schema", "sqlite", "payload", "memory"]) {
   reject("extra unavailable " + key, (value) => { value.dependencies[key] = "unavailable"; });
   reject("unexpected optional " + key, (value) => { value.dependencies[key] = "not-required"; });
 }

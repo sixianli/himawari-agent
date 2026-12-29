@@ -11,6 +11,7 @@ import {
   unexpectedRestarts,
   within,
 } from "./context.js";
+import { crashDoubt, crashProblem } from "./crashes.js";
 import { percent, row } from "./format.js";
 import { skippedMessages } from "./memory.js";
 import { commitOfRelease } from "./release-history.js";
@@ -19,6 +20,7 @@ import { type Finding, verdict } from "./say.js";
 interface Part {
   readonly title: string;
   readonly problems: readonly string[];
+  readonly doubt?: string | null;
   readonly note: string | null;
   readonly open: DeveloperScreenRoute;
 }
@@ -30,7 +32,7 @@ export function liveVersion(context: ScreenContext): string | null {
 }
 
 function parts(context: ScreenContext): Part[] {
-  const crashes = reportsIn(context, "crash").length;
+  const crashed = crashProblem(context);
   const hangs = reportsIn(context, "hang").length;
   const hitch = hitchProblem(context);
   const restarts = unexpectedRestarts(context).length;
@@ -47,9 +49,10 @@ function parts(context: ScreenContext): Part[] {
       title: "App",
       problems: [
         ...(hitch ? [hitch] : []),
-        ...(crashes ? [`闪退 ${crashes} 次`] : []),
+        ...(crashed ? [crashed] : []),
         ...(hangs ? [`卡死 ${hangs} 次`] : []),
       ],
+      doubt: crashDoubt(context),
       note: null,
       open: { screen: "app", target: null },
     },
@@ -83,27 +86,44 @@ function parts(context: ScreenContext): Part[] {
 export function healthFinding(context: ScreenContext): Finding {
   const all = parts(context);
   const troubled = all.filter((part) => part.problems.length);
-  const issues = troubled.map((part) => ({
-    level: "bad" as const,
-    title: `${part.title}：${part.problems.join("，")}`,
-    value: "",
-    detail: null,
-    open: part.open,
-  }));
-  return troubled.length
-    ? {
-        judgement: "bad",
-        title: `${troubled.map((part) => part.title).join("、")}有问题`,
-        detail: troubled.flatMap((part) => part.problems).join("，"),
-        issues,
-      }
-    : { judgement: "good", title: `${all.length} 样都正常`, detail: null, issues };
+  const doubtful = all.filter((part) => part.doubt);
+  const issues = [
+    ...troubled.map((part) => ({
+      level: "bad" as const,
+      title: `${part.title}：${part.problems.join("，")}`,
+      value: "",
+      detail: null,
+      open: part.open,
+    })),
+    ...doubtful.map((part) => ({
+      level: "look" as const,
+      title: `${part.title}：${part.doubt}`,
+      value: "",
+      detail: null,
+      open: part.open,
+    })),
+  ];
+  if (troubled.length)
+    return {
+      judgement: "bad",
+      title: `${troubled.map((part) => part.title).join("、")}有问题`,
+      detail: troubled.flatMap((part) => part.problems).join("，"),
+      issues,
+    };
+  if (doubtful.length)
+    return {
+      judgement: "unsure",
+      title: `${doubtful.map((part) => part.title).join("、")}还看不出来`,
+      detail: doubtful.map((part) => part.doubt).join("，"),
+      issues,
+    };
+  return { judgement: "good", title: `${all.length} 样都正常`, detail: null, issues };
 }
 
 function healthRow(part: Part): DeveloperRow {
   return row({
     title: part.title,
-    value: part.problems.length ? part.problems.join("，") : "正常",
+    value: part.problems.length ? part.problems.join("，") : part.doubt ? "还看不出来" : "正常",
     valueTone: part.problems.length ? "red" : "sub",
     detail: part.note,
     open: part.open,

@@ -5,7 +5,6 @@ const round = { startedAt: "2026-12-22T00:00:00.000Z", deadlineAt: "2026-12-22T0
 const checkpoint: RunCheckpoint = {
   phase: "reconciling_external_result",
   contextRef: null,
-  workerResults: {},
   runtimeEventCount: 0,
   lastTraceEventId: null,
   terminalStatus: null,

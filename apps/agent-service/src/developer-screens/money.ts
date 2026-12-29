@@ -1,5 +1,6 @@
 import type { DeveloperSpendFact } from "@himawari-agent/application/developer-metrics";
 import type { DeveloperBlock } from "@himawari-agent/gateway-contracts";
+import { isRouteGroup } from "../production-magpie-models.js";
 import {
   daysInMonth,
   keepaliveSpend,
@@ -11,7 +12,7 @@ import {
   spendIn,
   within,
 } from "./context.js";
-import { DAY_MS, dollars, localParts, percent, row, wholeDollars } from "./format.js";
+import { DAY_MS, dollars, localParts, percent, row, spokenTime, wholeDollars } from "./format.js";
 import { money, runRow } from "./runs.js";
 import {
   columns,
@@ -177,6 +178,24 @@ function unconfirmed(context: ScreenContext): DeveloperSpendFact[] {
   );
 }
 
+function guessed(context: ScreenContext): DeveloperSpendFact[] {
+  const start = monthStart(context.now, context.timeZone);
+  const groups = context.models.filter(({ model }) => isRouteGroup(model));
+  return context.facts.spend.filter(
+    ({ at, confirmed, pricedAs }) =>
+      confirmed &&
+      within(at, start, context.now + 1) &&
+      groups.some(
+        ({ model, cost }) =>
+          pricedAs?.model === model &&
+          pricedAs.input === cost.input &&
+          pricedAs.output === cost.output &&
+          pricedAs.cacheRead === cost.cacheRead &&
+          pricedAs.cacheWrite === cost.cacheWrite,
+      ),
+  );
+}
+
 function total(spends: readonly DeveloperSpendFact[]): number {
   return spends.reduce((sum, spend) => sum + spend.costMicros, 0);
 }
@@ -202,6 +221,37 @@ function dailyBlock(
   });
 }
 
+function atLeast(seconds: number): string {
+  const step = seconds >= 2 * 3600 ? 3600 : seconds >= 600 ? 600 : 60;
+  const whole = spokenTime(Math.floor(seconds / step) * step);
+  return seconds < 60 ? whole : `约 ${whole}`;
+}
+
+function voiceRows({ voice, timeZone }: ScreenContext) {
+  if (!voice) return [];
+  const { spokenSeconds, leftSeconds, creditMicros, usedUp, resetsAt } = voice;
+  const { month, date } = localParts(Date.parse(resetsAt), timeZone);
+  const again = `${month} 月 ${date} 日重新算`;
+  const left = usedUp ? "用完了" : leftSeconds === null ? null : atLeast(leftSeconds);
+  return [
+    row({
+      title: "这个月说了",
+      value: spokenSeconds === 0 ? "还没说过" : spokenTime(spokenSeconds),
+    }),
+    ...(left === null
+      ? []
+      : [
+          row({
+            title: "还剩",
+            value: left,
+            detail: usedUp
+              ? `${again}，打字和听写照常`
+              : `只用送的 ${Math.round(creditMicros / 1e6)} 美元，${again}`,
+          }),
+        ]),
+  ];
+}
+
 export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
   const monthly = context.target === MONTH;
   const list = slots(context);
@@ -225,6 +275,7 @@ export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
     .sort((left, right) => right.micros - left.micros)
     .slice(0, TOP_RUNS);
   const unsure = total(unconfirmed(context));
+  const guesses = guessed(context);
   return [
     verdict(moneyFinding(context)),
     {
@@ -251,6 +302,7 @@ export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
         }),
       ),
     ),
+    ...section("语音通话", day ? [] : voiceRows(context)),
     ...section(
       day ? `${day.spoken}最贵的几轮` : "最贵的几轮",
       top.map(({ run, micros }) =>
@@ -271,6 +323,15 @@ export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
                 value: dollars(unsure),
                 detail: "本月没收到用量回执的，按上限记，没算进上面",
                 open: { screen: "unconfirmed", target: null },
+              }),
+            ]
+          : []),
+        ...(guesses.length > 0
+          ? [
+              row({
+                title: "按固定单价估的",
+                value: dollars(total(guesses)),
+                detail: `本月 ${guesses.length} 次选了路由组，没记下是哪个模型答的，实际可能多也可能少`,
               }),
             ]
           : []),

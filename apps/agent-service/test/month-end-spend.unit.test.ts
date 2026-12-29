@@ -56,6 +56,7 @@ const spent = (at: string, costMicros: number): DeveloperSpendFact => ({
   source: "user_message",
   runId: "run",
   model: "main",
+  pricedAs: null,
 });
 
 const days = Array.from({ length: 14 }, (_, day) =>

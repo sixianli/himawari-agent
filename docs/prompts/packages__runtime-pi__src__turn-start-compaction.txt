@@ -1,0 +1,19 @@
+调用点：packages/runtime-pi/src/turn-start-compaction.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== runtime.compaction.next-message ==
+用途：一轮刚开始就要压缩时，接在压缩摘要的指令后面：给写摘要的模型看这一轮要办的新消息，让它知道接手的人先办这件，并把用得上的内容写全
+位置：appended-message　输出：free-text
+运行时填入：message（下面用 ⟦名字⟧ 标出）
+----
+刚到了一条新消息，写在下面。它会原样放在摘要后面，接手后先办的是它，不是前面没办完的事。现在不要办它、不要回答它，也不要复述它；只把前面对话里办它用得上的内容写全。
+
+<next-message>
+⟦message⟧
+</next-message>
+
+== runtime.compaction.text-summary-focus ==
+用途：对话长到连摘要请求都放不下原样历史、只能用 Pi 自带的摘要提示时附上的要求：没回答的话照抄并标明，不当成下一步
+位置：appended-message　输出：free-text
+----
+摘要用这段对话主要使用的语言写。用户说过、还没得到回答的话，逐字抄进 Blocked 一节，写上是什么时候说的、还没回答；不写进 Goal、In Progress 和 Next Steps，不排先后，不写“最优先”：接手时会有更新的消息，这些话也可能正在别处办。Next Steps 只写最后正在做的那件事接下来的步骤。

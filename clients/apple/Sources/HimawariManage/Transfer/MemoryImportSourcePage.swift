@@ -12,7 +12,7 @@ struct MemoryImportSourcePage: View {
 
     var body: some View {
         SettingsPage(title: M.importGroup) {
-            SettingsGroup(label: nil) {
+            SettingsGroup(label: M.importFrom) {
                 ForEach(MemoryImportSource.allCases, id: \.self) { source in
                     Button { choose(source) } label: {
                         SettingsRow(

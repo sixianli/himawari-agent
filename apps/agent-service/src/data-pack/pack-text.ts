@@ -1,5 +1,5 @@
 import type { ExportTextPolicy } from "@himawari-agent/persistence-sqlite";
-import { memorySource, type PackSource } from "./pack-source.js";
+import { memorySource, type PackSource } from "./pack-source.ts";
 
 const SNIFF_BYTES = 8192;
 const TEXT_ENCODINGS = ["utf-8", "gb18030", "shift_jis", "big5"] as const;

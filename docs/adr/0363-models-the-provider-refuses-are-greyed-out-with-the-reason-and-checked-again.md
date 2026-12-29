@@ -27,6 +27,7 @@ verified_at: b677c95f5e394cde3cac92927ea14bff70014a93
 - [生产上的事实](#facts)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [花多少钱](#cost)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -122,6 +123,21 @@ verified_at: b677c95f5e394cde3cac92927ea14bff70014a93
 6. **你选的模型用不了时，这一轮自动改用默认模型回答，并照实说。** 默认模型就是配置里的主模型（现在是 `group/himawari-main`），不写死。回答下方一行：“你选的 X 用不了（{供应商}：{原因类别}），这次改用 Y 回答”，带“换模型”。你保存的选择不改，恢复后自动用回。只换到这个已经在用的默认模型，不会另找别的渠道，所以不会多出一处花钱的地方。默认模型记着用不了时，先复查它一次；还是不行才算失败，并直接说“{供应商}说要付费或额度用完，默认模型也用不了”，因为两个模型可能是同一个账号，换了等于没换。
 7. **失败提示按真实原因写，并说去哪处理。** 密钥不对写“{供应商}说密钥不对”，额度用完写“{供应商}说要付费或额度用完”，拒绝使用写“{供应商}拒绝使用（常见是套餐到期或没开通）”，模型没了写“{供应商}说这个模型没了”；点开看原话。原话里有网址就给“去处理”链接；额度用完但原话里没有网址，就写“去{供应商}那里充值或调高花费上限，也可以等它发下一期额度”。不再把 401、403 统一说成“密钥失效了”。模型连不上满 5 分钟的那条推送和服务器状态页，原因是额度用完时也照实写，不只写状态码。
 8. **选模型页的样子照第 4 版原型。** 推理强度在最上面，只列当前模型真能设的档位；能用的模型按供应商分组、能搜索，点一下就换。用不了的收成一行“暂时用不了 N”，全部能用时没有这一行；点进去一页，按供应商分组写原因，原话里有网址就给“去供应商那里处理”（链接取自原话，不写死某家的网址），没有网址而原因是额度用完就写第 7 条那句。点某个用不了的模型不切换，打开详情页：原话、状态码、发现时间、上次复查时间、“现在再查一次”。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `apps/agent-service/test/model-availability.unit.test.ts`「records an account out of credit that answers 400 and checks the rest of that provider」；`test/integration/device-chat-models.test.ts`「records the refusal with the provider's words, checks the rest of that provider once and lists both as unavailable」；`apps/agent-service/test/model-availability.unit.test.ts`「REVERSE: a model that is gone (404) is recorded alone and the rest of its provider is not checked」 | |
+| 2 | 已做 | `apps/agent-service/test/model-availability.unit.test.ts`「checks the rest of a refusing provider once with the smallest request, leaves other providers alone, masks keys and recovers on success」；`apps/agent-service/test/model-availability.unit.test.ts`「REVERSE: a model that is gone (404) is recorded alone and the rest of its provider is not checked」 | |
+| 3 | 已做 | `packages/persistence-sqlite/test/model-availability.contract.test.ts`「keeps the first sighting, updates the last check, clears on success and goes with the agent」；`test/integration/judgments.test.ts`「[ADR-0363-D1][ADR-0363-D3] greys the model out when the plan refuses to answer, and brings it back with the next answer」 | |
+| 4 | 已做 | `clients/apple/Tests/HimawariManageTests/PersonalStoreTests.swift`「testRecheckReplacesTheListWithTheServersAnswerSoARecoveredModelLeavesTheRefusedGroup」；`apps/agent-service/test/model-fallback.unit.test.ts`「goes back to the chosen model by itself on the turn after its account works again」 | |
+| 5 | 已做 | `apps/agent-service/test/production-model-catalog.unit.test.ts`「adds a model Magpie starts listing when the model page opens, and the new model can be used straight away」；`apps/agent-service/test/production-model-catalog.unit.test.ts`「REVERSE: an unchanged list applies nothing, and a list Magpie fails to give keeps the models it had」 | |
+| 6 | 已做 | `apps/agent-service/test/model-fallback.unit.test.ts`「answers with the default model the first time the chosen model is refused, says so, and on the next turn asks the default model straight away」；`apps/agent-service/test/model-fallback.unit.test.ts`「REVERSE: a working chosen model answers itself with no note and no switch」；`clients/apple/App/UITests/ChatComposerTests.swift`「testARefusedChosenModelSaysThisAnswerUsedTheDefaultAndAWorkingOneSaysNothing」 | |
+| 7 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testARefusedTurnNamesTheProviderAndOpensItsWordsAndAnotherFailureDoesNot」；`clients/apple/App/UITests/ChatComposerTests.swift`「testAUsedUpQuotaSaysSoAndWhereToFixItAndThatTheDefaultModelIsOutToo」；`test/integration/model-route-alert.test.ts`「[ADR-0363-D7] says in the status and the push that the quota is used up when the provider answers 400 for it」 | |
+| 8 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testRefusedModelsAreOneRowThatOpensTheirReasonAndTheProvidersWords」；`clients/apple/Tests/HimawariCoreTests/UnavailableModelsTests.swift`「refusedModelsAreSplitFromUsableOnesAndGroupedByProviderInListOrder」 | |
 
 <a id="prototype"></a>
 

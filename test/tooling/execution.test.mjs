@@ -23,7 +23,6 @@ describe("explicit main-project execution", () => {
       const entrypoints = {
         himawari: "main.js",
         agentService: "main.js",
-        executionWorker: "main.js",
       };
       await writeFile(path.join(source, "runtime-manifest.json"), JSON.stringify({ entrypoints }));
       await writeFile(path.join(source, "package.json"), JSON.stringify({ type: "module" }));

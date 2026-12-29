@@ -87,6 +87,75 @@ describe("测试不许断言某一步在几秒内做完", () => {
     ).toEqual([]);
   });
 
+  it("[I-261222-fy6b] 传给产品代码的极短等待也拦：PR 1564 只给道别留 0.2 秒，Mac 忙时单条测试跑了 2.8 秒，计时先到", () => {
+    const file = "clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift";
+    const red =
+      "    init(_ plan: [Result<Bool, Error>] = [], patience: VoiceCallPatience = VoiceCallPatience(longestPauseSeconds: 0.01, goodbyeSeconds: 0.2)) {";
+    expect(run({ [file]: red })).toEqual([`TEST_CLOCK_LIMIT ${file} allowed=0 found=1`]);
+    expect(
+      run({ [file]: "    let quick = LocationPatience(limit: .milliseconds(150))" }),
+    ).toHaveLength(1);
+    expect(
+      run({
+        [file]: [
+          "    let longerThanTheTest = LocationPatience(limit: .seconds(3600))",
+          "        let rig = Rig(pause: { _ in for await _ in goodbye {} })",
+          "        let line = VoiceCallLine(patience: VoiceCallPatience(giveUpSeconds: 120))",
+        ].join("\n"),
+      }),
+    ).toEqual([]);
+  });
+
+  it("[I-261222-fy6b] Swift 测试等一件事时自己限几秒或转多少圈的也拦：PR 1930 没碰语音，却红在这里的 5 秒上", () => {
+    const file = "clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift";
+    const reds = [
+      "    let deadline = Date().addingTimeInterval(5)\n    while await !what() {\n        if Date() > deadline { throw Hung() }\n    }",
+      "        while !met(), clock.now < until { try? await Task.sleep(for: .milliseconds(20)) }",
+      "        while ContinuousClock.now < deadline {",
+      "        for _ in 0 ..< 400 where !met() { try? await Task.sleep(for: .milliseconds(5)) }",
+    ];
+    for (const red of reds)
+      expect(run({ [file]: red })).toEqual([`TEST_CLOCK_LIMIT ${file} allowed=0 found=1`]);
+    expect(
+      run({
+        [file]: [
+          "        for await _ in news where await met() { return }",
+          "@Suite(.timeLimit(.minutes(5))) struct VoiceCallLineTests {",
+          "        for _ in 0 ..< 50 { transcript.take(sound(0.02), rate: Self.rate) }",
+          "        now: @escaping @Sendable () -> Date = { Date() },",
+        ].join("\n"),
+      }),
+    ).toEqual([]);
+  });
+
+  it("[I-261222-fy6b] 秒表藏在帮手函数里的也拦：把 1927 踢出队列的就是这样写的", () => {
+    const red = [
+      "async function dragSlider(name: string) {",
+      "  const lastMoveAt = Date.now();",
+      "  return (places.at(-1)?.at ?? 0) - lastMoveAt;",
+      "}",
+      'expect(await dragSlider("deep")).toBeLessThan(250);',
+    ].join("\n");
+    expect(run({ [PAGE]: red })).toEqual([`TEST_CLOCK_LIMIT ${PAGE} allowed=0 found=1`]);
+    expect(
+      run({
+        [PAGE]: "const since = () => Date.now() - started;\nexpect(since()).toBeLessThan(900);",
+      }),
+    ).toEqual([`TEST_CLOCK_LIMIT ${PAGE} allowed=0 found=1`]);
+  });
+
+  it("[I-261222-fy6b] 反向：帮手函数不看钟，或者看钟的帮手没拿去比上限，都不算", () => {
+    const counted = [
+      "async function dragSlider(name: string) {",
+      "  return places.length;",
+      "}",
+      "const since = () => Date.now() - started;",
+      'expect(await dragSlider("slider")).toBeLessThan(15);',
+      "expect(since()).toBeGreaterThan(0);",
+    ].join("\n");
+    expect(run({ [PAGE]: counted })).toEqual([]);
+  });
+
   it("名单里的旧写法只许减少", () => {
     expect(run({ [PAGE]: RED_IN_THE_MERGE_QUEUE }, { [PAGE]: 1 })).toEqual([]);
     expect(run({ [PAGE]: "" }, { [PAGE]: 1 })).toEqual([
@@ -101,6 +170,16 @@ describe("测试不许断言某一步在几秒内做完", () => {
           "expect(Date.now() - started).toBeGreaterThan(500);\nexpect(rows.length).toBeLessThan(10);",
         "test/fixtures/browser-tool-harness.ts": RED_IN_THE_MERGE_QUEUE,
       }),
+    ).toEqual([]);
+  });
+
+  it("[I-261226-bo93] 拿定时器自己的时长当下限的也拦：500 不大于 500，把 1873 踢出队列", () => {
+    const file = "apps/execution-worker/test/service-main.unit.test.ts";
+    const red =
+      "    expect(outcome).toBe(1);\n    expect(Date.now() - started).toBeGreaterThan(TIMING.waitMs * 5);";
+    expect(run({ [file]: red })).toEqual([`TEST_EXACT_WAIT ${file}:2`]);
+    expect(
+      run({ [file]: "    expect(Date.now() - started).toBeGreaterThan(700);\n    done(TIMING);" }),
     ).toEqual([]);
   });
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { RuntimeBackgroundCommandNotice } from "@himawari-agent/application";
+import type { RuntimeBackgroundCommandNotice, RuntimeSteerNote } from "@himawari-agent/application";
 import {
   fixedTimeZone,
   type PayloadRef,
@@ -8,7 +8,8 @@ import {
   ToolActionRegistry,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
-import { OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
+import { OWNER_TELL_FIRST, STEP_STOPPED_FOR_OWNER } from "@himawari-agent/prompt-catalog";
+import { RUN_IDENTITIES } from "@himawari-agent/testing";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ProductionComputerToolInput,
@@ -18,6 +19,8 @@ import type {
 import { OWNER_TELL_CAPABILITY_REF } from "../src/production-context-recall.js";
 import { ConversationToolInputError } from "../src/production-conversation-tools.js";
 import { MemoryOpenInputError } from "../src/production-memory-open.js";
+import { MemoryWriteError } from "../src/production-memory-write.js";
+import { PROJECT_CAPABILITY_REF, ProjectToolError } from "../src/production-project-work.js";
 import { ReminderInputError } from "../src/production-reminder-writer.js";
 import {
   ProductionRuntimeTools,
@@ -28,12 +31,7 @@ import { ProductionSkillBook } from "../src/production-skill-book.js";
 import { ProductionSkillTools } from "../src/production-skills.js";
 import { PRODUCTION_TOOL_ACTION_ROWS } from "../src/production-tool-actions.js";
 import { loadSkillCatalog } from "../src/skill-catalog.js";
-import {
-  runtimeToolFixture as fixture,
-  identities,
-  invocation,
-  now,
-} from "./runtime-tools.fixture.js";
+import { runtimeToolFixture as fixture, invocation, now } from "./runtime-tools.fixture.js";
 
 async function exposed(f: ReturnType<typeof fixture>) {
   const tool = f.tool();
@@ -50,7 +48,6 @@ describe("ProductionRuntimeTools", () => {
     const call: RuntimeToolInvocation = {
       ...invocation,
       capabilityRef: "coding.read",
-      capabilityHandleRef: null,
       arguments: { path: "/test/中文.txt", offset: 1, limit: 10 },
     };
     expect(await tool.preflight(call)).toMatchObject({
@@ -104,13 +101,11 @@ describe("ProductionRuntimeTools", () => {
     const tell: RuntimeToolInvocation = {
       ...invocation,
       capabilityRef: OWNER_TELL_CAPABILITY_REF,
-      capabilityHandleRef: null,
       arguments: { text: "前三家都没货。" },
     };
     const list: RuntimeToolInvocation = {
       ...invocation,
       capabilityRef: "reminder.list",
-      capabilityHandleRef: null,
       arguments: {},
     };
     expect(await tool.preflight(list)).toMatchObject({ allowed: true });
@@ -137,7 +132,7 @@ describe("ProductionRuntimeTools", () => {
     await tool.listAuthorized(invocation.runId);
     const call = {
       ...hostCodingCall(),
-      arguments: { path: "/test.txt", approved: true, capabilityHandleRef: "forged" },
+      arguments: { path: "/test.txt", approved: true },
     };
     expect(await tool.preflight(call)).toMatchObject({
       allowed: false,
@@ -171,7 +166,6 @@ const hostGrant: import("@himawari-agent/application").HostDirectoryGrant = {
 function hostCodingCall(): RuntimeToolInvocation {
   return {
     ...invocation,
-    capabilityHandleRef: null,
     capabilityRef: "coding.read",
     arguments: { path: "notes.txt" },
     executionDeadlineAt: "2026-09-06T00:01:00.000Z",
@@ -209,13 +203,11 @@ function hostOptions(f: ReturnType<typeof fixture>, execute: HostExecute) {
       capabilityVersion: "1.0.0",
       enabledTools: ["read"] as const,
       hostId: "host:test",
-      workerInstanceId: "worker-instance",
       grantId: "directory:test",
       maximumBytes: 4096,
     },
     fileRead: {
       binding: async () => ({
-        workerInstanceId: "worker-instance",
         revision: 1,
         hostId: "host:test",
         capabilityRef: "coding",
@@ -266,7 +258,6 @@ it("answers recall from owner memory, replays the saved result and reports failu
   const call = {
     ...invocation,
     capabilityRef: "memory.recall",
-    capabilityHandleRef: null,
     arguments: { query: "我最喜欢什么颜色" },
   };
   expect((await tools.preflight(call)).allowed).toBe(true);
@@ -304,7 +295,6 @@ it("[ADR-0286] answers conversation search and open from the owner's past talk, 
   const call = {
     ...invocation,
     capabilityRef: "conversation.search",
-    capabilityHandleRef: null,
     arguments: { query: "面试" },
   };
   expect((await tools.preflight(call)).allowed).toBe(true);
@@ -364,7 +354,6 @@ it("[ADR-0286] marks the run as having read outside content when a past conversa
       ...invocation,
       toolCallId,
       capabilityRef: "conversation.search",
-      capabilityHandleRef: null,
       arguments: { query: "面试" },
     });
   expect(await call("conversation-plain")).toMatchObject({ outcome: "succeeded" });
@@ -398,7 +387,6 @@ it("[ADR-0286] opens a memory by its number, marks outside content and reports f
   const call = {
     ...invocation,
     capabilityRef: "memory.open",
-    capabilityHandleRef: null,
     arguments: { number: 37 },
   };
   expect((await tools.preflight(call)).allowed).toBe(true);
@@ -440,7 +428,6 @@ it("[ADR-0286] does not offer conversation tools when the conversation index is 
   const call = {
     ...invocation,
     capabilityRef: "conversation.search",
-    capabilityHandleRef: null,
     arguments: { query: "面试" },
   };
   expect((await tools.preflight(call)).allowed).toBe(false);
@@ -478,7 +465,6 @@ it("offers reminder tools last, runs them once per call and tells the model why 
   const call = {
     ...invocation,
     capabilityRef: "reminder.set",
-    capabilityHandleRef: null,
     arguments: { text: "交周报", due: "2026-11-06T15:00" },
   };
   expect((await tools.preflight(call)).allowed).toBe(true);
@@ -496,6 +482,77 @@ it("offers reminder tools last, runs them once per call and tells the model why 
   run.mockRejectedValueOnce(new Error("SQLITE_BUSY"));
   const broken = await tools.execute({ ...call, toolCallId: "reminder-broken" });
   expect(broken).toMatchObject({ outcome: "failed", errorCode: "REMINDER_UNAVAILABLE" });
+});
+
+it("[ADR-0374] tells the model to ask on the spot when a standing request is not confirmed, and to quote a whole sentence when the quote is cut", async () => {
+  const f = fixture();
+  const run = vi.fn();
+  const tools = new ProductionRuntimeTools({
+    ...f.options,
+    memoryWrite: {
+      tools: { run },
+      limits: { maximumWritesPerRun: 5, maximumCharacters: 500 },
+    },
+    ownerScope: { authorize: async () => OWNER_SCOPE_ALLOW },
+  });
+  await tools.listAuthorized(invocation.runId);
+  const refusal = async (code: ConstructorParameters<typeof MemoryWriteError>[0]) => {
+    run.mockRejectedValueOnce(new MemoryWriteError(code));
+    const result = await tools.execute({
+      ...invocation,
+      capabilityRef: "memory.save",
+      toolCallId: `rule-${code}`,
+      arguments: { text: "以后邮件一律不推", kind: "rule", quote: "以后邮件一律不推" },
+    });
+    expect(result).toMatchObject({ outcome: "failed", errorCode: code });
+    return String(result.modelContent);
+  };
+  for (const code of [
+    "MEMORY_WRITE_RULE_NOT_CONFIRMED",
+    "MEMORY_WRITE_RULE_CHECK_UNANSWERED",
+  ] as const) {
+    const note = await refusal(code);
+    expect(note).toContain("规矩还没有动");
+    expect(note).toContain("问");
+    expect(note).not.toContain("quote 要抄");
+  }
+  for (const code of [
+    "MEMORY_WRITE_RULE_QUOTE_NOT_WHOLE",
+    "MEMORY_WRITE_RULE_NEEDS_OWNER_WORDS",
+  ] as const) {
+    const note = await refusal(code);
+    expect(note).toContain("规矩还没有动");
+    expect(note).toContain("quote 要抄用户最近消息里完整的一句");
+  }
+  expect(await refusal("MEMORY_WRITE_RUN_LIMIT")).not.toContain("规矩还没有动");
+});
+
+it("[I-261228-47ok] tells the model which lines a project has and which link to open when it turns a call away", async () => {
+  const f = fixture();
+  const turnedAway = async (error: Error) => {
+    const tools = new ProductionRuntimeTools({
+      ...f.options,
+      projects: {
+        run: async () => {
+          throw error;
+        },
+      } as unknown as NonNullable<ProductionRuntimeToolsOptions["projects"]>,
+    });
+    await tools.listAuthorized(invocation.runId);
+    const result = await tools.execute({
+      ...invocation,
+      toolCallId: `p-${error.message}`,
+      capabilityRef: PROJECT_CAPABILITY_REF,
+      arguments: { action: "drop", project: "p", line: "x" },
+    });
+    return JSON.parse(result.modelContent);
+  };
+  expect(await turnedAway(new ProjectToolError("UNKNOWN_LINE", undefined, ["退出"]))).toMatchObject(
+    { error: "UNKNOWN_LINE", lines: ["退出"] },
+  );
+  expect(
+    await turnedAway(new ProjectToolError("REPOSITORY_NOT_ALLOWED", "https://example.com/pick")),
+  ).toMatchObject({ error: "REPOSITORY_NOT_ALLOWED", open: "https://example.com/pick" });
 });
 
 it("[iOS-5] offers the two perception tools last, marks outside content on read and sends only non-read device actions through the owner-scope exit", async () => {
@@ -539,7 +596,7 @@ it("[iOS-5] offers the two perception tools last, marks outside content on read 
     "tool_search",
     "user_tell",
   ]);
-  const base = { ...invocation, capabilityHandleRef: null };
+  const base = { ...invocation };
   const read = { ...base, toolCallId: "p-read", capabilityRef: "perception.read", arguments: {} };
   expect((await tools.preflight(read)).allowed).toBe(true);
   expect(await tools.execute(read)).toMatchObject({ outcome: "succeeded" });
@@ -578,7 +635,6 @@ it("[iOS-5] does not offer or allow the perception tools when they are not confi
         await tools.preflight({
           ...invocation,
           capabilityRef,
-          capabilityHandleRef: null,
           arguments: {},
         })
       ).allowed,
@@ -596,7 +652,6 @@ it("does not offer or allow reminder tools when reminders are not configured", a
         await tools.preflight({
           ...invocation,
           capabilityRef,
-          capabilityHandleRef: null,
           arguments: {},
         })
       ).allowed,
@@ -613,7 +668,6 @@ it("does not offer recall when memory is not configured", async () => {
       await tools.preflight({
         ...invocation,
         capabilityRef: "memory.recall",
-        capabilityHandleRef: null,
         arguments: { query: "颜色" },
       })
     ).allowed,
@@ -632,7 +686,6 @@ it("[NL-1] marks only service-process read-only tools for parallel execution", a
   const base = hostOptions(f, execute);
   const route = {
     hostId: "host:test",
-    workerInstanceId: "worker-instance",
     capabilityRef: "search",
     capabilityVersion: "1.0.0",
     maximumBytes: 4096,
@@ -688,7 +741,6 @@ it("[NL-11] tells the model how to continue reading a long page with offset", as
   );
   const route = {
     hostId: "host:test",
-    workerInstanceId: "worker-instance",
     capabilityRef: "fetch",
     capabilityVersion: "1.0.0",
     maximumBytes: 100 * 1024,
@@ -743,7 +795,6 @@ it("exposes task management only when bash can move to the background", async ()
   const status = {
     ...invocation,
     capabilityRef: "execution.task.status",
-    capabilityHandleRef: null,
     arguments: { resourceRef: "background-command:000000000000000000000000" },
   };
   expect((await tools.preflight(status)).allowed).toBe(true);
@@ -881,6 +932,108 @@ it("[ADR-0369] 换了进程以后，按存下的编号接回还在电脑里跑�
   expect(after.backgroundTaskRefs(invocation.runId)).toEqual([]);
 });
 
+describe("[ADR-0418] the step in hand when the owner speaks", () => {
+  type HostRun = (input: ProductionComputerToolInput) => Promise<ProductionComputerToolResult>;
+  const forever: HostRun = () => new Promise(() => undefined);
+  const words = { ref: "words", modelContent: "换成蓝色", cutsIn: true } as RuntimeSteerNote;
+
+  const working = async (tool: "read" | "bash" | "write", run: HostRun) => {
+    const execute = vi.fn(run);
+    const base = hostOptions(fixture(), execute);
+    const grant = { ...hostGrant, operations: ["read", "create", "update"] as const };
+    const held = vi.fn();
+    let say: ((note: RuntimeSteerNote) => boolean) | undefined;
+    const tools = new ProductionRuntimeTools({
+      ...base,
+      coding: { ...base.coding, enabledTools: ["read", "bash", "write"] as const },
+      backgroundCommands: { waitMs: 60_000, maximumMs: 1_800_000 },
+      assertAuthority: async () => undefined,
+      steering: {
+        follow: () => ({}) as never,
+        subscribe: (_runId, listener) => {
+          say = listener;
+          return () => undefined;
+        },
+        held,
+      },
+      fileRead: {
+        ...base.fileRead,
+        binding: async () => ({ ...(await base.fileRead.binding()), grant }),
+        directoryGrant: async () => ({ revision: 1, grant }),
+        authorize: async () => ({
+          decision: "ALLOW" as const,
+          basis: { type: "grant" as const, ref: "grant:test" },
+          executionScope: {
+            capabilityRef: "coding",
+            operations: [tool],
+            exactResourceRef: null,
+            resourcePrefixes: [],
+            maxDataClassification: "private" as const,
+            sideEffects: ["none" as const],
+            maxCostMicrosPerUse: 0,
+            maxFrequency: { count: 1, intervalMs: null },
+          },
+        }),
+      },
+    });
+    tools.subscribeSteer(invocation.runId, () => true);
+    await tools.listAuthorized(invocation.runId);
+    const step = tools.execute({
+      ...hostCodingCall(),
+      capabilityRef: `coding.${tool}`,
+      arguments: {
+        read: { path: "notes.txt" },
+        bash: { command: "npm test" },
+        write: { path: "notes.txt", content: "x" },
+      }[tool],
+    });
+    await vi.waitFor(() => expect(execute).toHaveBeenCalled());
+    return { step, held, execute, say: (note: RuntimeSteerNote) => say?.(note) };
+  };
+
+  it("stops a step that only looks something up, and tells the model why", async () => {
+    const f = await working("read", forever);
+    expect(f.say(words)).toBe(true);
+    expect(await f.step).toMatchObject({
+      outcome: "succeeded",
+      modelContent: STEP_STOPPED_FOR_OWNER.text,
+    });
+    expect(f.execute.mock.calls[0]?.[0].signal?.aborted).toBe(true);
+    expect(f.held).not.toHaveBeenCalled();
+  });
+
+  it("sends a command on in the background without stopping it", async () => {
+    const f = await working("bash", forever);
+    f.say(words);
+    expect((await f.step).modelContent).toContain("background-command:");
+    expect(f.execute.mock.calls[0]?.[0].signal?.aborted ?? false).toBe(false);
+    expect(f.held).not.toHaveBeenCalled();
+  });
+
+  it("REVERSE: a step that changes something is finished first, and the words are marked as waiting for it", async () => {
+    let finish: (value: ProductionComputerToolResult) => void = () => undefined;
+    const f = await working(
+      "write",
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    f.say(words);
+    expect(f.held).toHaveBeenCalledWith(invocation.runId, "words");
+    expect(await Promise.race([f.step, Promise.resolve("still going")])).toBe("still going");
+    finish({ modelContent: "written", isError: false, errorCode: null });
+    expect((await f.step).modelContent).toContain("written");
+  });
+
+  it("REVERSE: a note that does not cut in leaves the step alone", async () => {
+    const f = await working("read", forever);
+    f.say({ ref: "aside", modelContent: "x" } as RuntimeSteerNote);
+    expect(await Promise.race([f.step, Promise.resolve("still going")])).toBe("still going");
+    expect(f.held).not.toHaveBeenCalled();
+  });
+});
+
 const OWNER_SCOPE_ALLOW = {
   decision: "ALLOW" as const,
   basis: { type: "grant" as const, ref: "grant:owner-scope" },
@@ -903,7 +1056,6 @@ function everyToolOptions(f: ReturnType<typeof fixture>) {
   );
   const route = {
     hostId: "host:test",
-    workerInstanceId: "worker-instance",
     capabilityRef: "web",
     capabilityVersion: "1.0.0",
     maximumBytes: 4096,
@@ -926,7 +1078,6 @@ function everyToolOptions(f: ReturnType<typeof fixture>) {
       }),
     },
     reminders: { run: vi.fn(async () => ({})) },
-    ownerRules: { run: vi.fn(async () => ({})) },
     conversations: {
       run: async () => ({
         output: {},
@@ -992,7 +1143,6 @@ it("[ADR-0257] refuses a tool with consequences when no authorization exit is wi
   const set = {
     ...invocation,
     capabilityRef: "reminder.set",
-    capabilityHandleRef: null,
     arguments: { text: "交周报", due: "2026-11-06T15:00" },
   };
   expect((await tools.preflight(set)).allowed).toBe(false);
@@ -1022,7 +1172,6 @@ it("[ADR-0257] reports a failed check and does nothing when the authorization ex
   const set = {
     ...invocation,
     capabilityRef: "reminder.set",
-    capabilityHandleRef: null,
     arguments: { text: "交周报", due: "2026-11-13T15:00" },
   };
   const broken = await tools.execute(set);
@@ -1072,7 +1221,6 @@ it("[ADR-0257] throws instead of reporting a failed check when the run has stopp
   const set = {
     ...invocation,
     capabilityRef: "reminder.set",
-    capabilityHandleRef: null,
     arguments: { text: "交周报", due: "2026-11-13T15:00" },
   };
   const controller = new AbortController();
@@ -1112,12 +1260,12 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "memory_open",
     "mail_read",
     "trial_work",
+    "ability_list",
     "subthread_view",
     "result_board_read",
     "plan_item_list",
     "plan_item_get",
     "reminder_list",
-    "rule_list",
     "tool_result_get",
     "user_tell",
     "tool_search",
@@ -1144,29 +1292,34 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "main_thread_notify",
     "memory_create",
     "memory_delete",
+    "memory_import",
     "memory_update",
     "missed_record",
     "online_computer",
     "owed_record",
+    "owed_review_done",
     "owed_update",
     "plan_item_create",
     "plan_item_update",
     "project_manage",
     "proposal_outcome_record",
+    "recovery_wait_cancel",
+    "recovery_wait_create",
     "reminder_cancel",
     "reminder_create",
     "reply_options_create",
     "result_board_post",
     "result_board_wait",
     "review_schedule",
-    "rule_create",
-    "rule_revoke",
     "scheduled_task_create",
     "settings_change",
     "settings_undo",
     "skill_choice",
     "skill_description",
+    "skill_trial_plan",
     "skill_write",
+    "soul_propose",
+    "soul_update",
     "subthread_open",
     "subthread_return",
     "subthread_send",
@@ -1174,7 +1327,9 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "user_notify",
     "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(60);
+  expect(
+    builtin.filter(({ authorization }) => !["read", "owner_scope"].includes(authorization)),
+  ).toEqual([]);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
@@ -1191,6 +1346,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     tellOwner: { run: vi.fn() },
     reviews,
     owed: { run: vi.fn() },
+    recovery: { run: vi.fn(), observe: vi.fn(), repeats: () => false },
     messageOptions: { offer: vi.fn(), offerLaunch: vi.fn(), recordProposalOutcome: vi.fn() },
     subthreads: {
       run: vi.fn(),
@@ -1222,7 +1378,10 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
       "review_schedule",
       "missed_record",
       "owed_record",
+      "owed_review_done",
       "owed_update",
+      "recovery_wait_create",
+      "recovery_wait_cancel",
       ...plan,
     ]),
   );
@@ -1258,7 +1417,10 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     "review_schedule",
     "missed_record",
     "owed_record",
+    "owed_review_done",
     "owed_update",
+    "recovery_wait_create",
+    "recovery_wait_cancel",
     ...plan,
   ])
     expect(other).not.toContain(name);
@@ -1303,7 +1465,6 @@ it("[ADR-0257] runs a tool with consequences only after the exit allows it, and 
   const tools = new ProductionRuntimeTools({
     ...f.options,
     reminders: { run },
-    ownerRules: { run },
     ownerScope: { authorize } as unknown as NonNullable<
       ProductionRuntimeToolsOptions["ownerScope"]
     >,
@@ -1311,9 +1472,8 @@ it("[ADR-0257] runs a tool with consequences only after the exit allows it, and 
   await tools.listAuthorized(invocation.runId);
   const call = {
     ...invocation,
-    capabilityRef: "rule.set",
-    capabilityHandleRef: null,
-    arguments: { text: "以后账单邮件都提醒我" },
+    capabilityRef: "reminder.set",
+    arguments: { text: "交账单", remindAt: "2026-12-30T09:00:00+09:00" },
   };
   expect(await tools.execute(call)).toMatchObject({
     outcome: "failed",
@@ -1332,8 +1492,13 @@ it("[ADR-0257] runs a tool with consequences only after the exit allows it, and 
   expect(authorize).toHaveBeenCalledTimes(3);
   expect(
     (authorize.mock.calls as unknown as readonly (readonly unknown[])[])[0]?.[1],
-  ).toMatchObject({ tool: "rule_create", standingRuleChange: true });
-  await tools.execute({ ...call, capabilityRef: "rule.list", toolCallId: "list", arguments: {} });
+  ).toMatchObject({ tool: "reminder_create" });
+  await tools.execute({
+    ...call,
+    capabilityRef: "reminder.list",
+    toolCallId: "list",
+    arguments: {},
+  });
   expect(authorize).toHaveBeenCalledTimes(3);
 });
 
@@ -1354,9 +1519,6 @@ const EVERY_TOOL_NAMES = [
   "reminder_create",
   "reminder_list",
   "reminder_cancel",
-  "rule_create",
-  "rule_list",
-  "rule_revoke",
   "tool_result_get",
   "tool_search",
   "user_tell",
@@ -1365,18 +1527,18 @@ const EVERY_TOOL_NAMES = [
   "memory_open",
 ];
 const EVERY_TOOL_DEFINITIONS_SHA256 =
-  "6810144306ff87948a7dd3ff01e3625510ad79a86e46fcdf76efd5740ab83a29";
+  "224d72341ab996744c5ea6c8cfc41adad059844141d8248b9993cb66e3a26ab9";
 const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
-  "8d1eed5c5c4d7ad553a74fe178782e39b7d1ca717bc935f4cdca94fe6ab982c1";
+  "9924dcddb3588c854015a2ce551d17cc1147a43cbe74f6c646799d8e27ac9073";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
-  "545b229f05de69e09e0f0e83d1dd5010a2dba64b185ed994041a02b9926e1253";
+  "e3f431076bbc5e361f1c22cf30dcb2806e0f40d390c958ca47dd9bdc029f5305";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
   const skillTools = (commandPath: (directory: string) => Promise<string | null>) => {
     const { payloads, protector } = fixture().options;
     return new ProductionSkillTools({
       book: new ProductionSkillBook({
-        scope: { ownerId: identities.owner.id, agentId: identities.agent.id },
+        scope: { ownerId: RUN_IDENTITIES.ownerId, agentId: RUN_IDENTITIES.agentId },
         store: {
           list: async () => [],
           recordRead: async () => undefined,
@@ -1406,7 +1568,7 @@ describe("[ADR-0323] the skill tool lists and reads skills without the authoriza
     const skill = offered.filter((descriptor) => descriptor.name === "skill");
     expect(skill).toHaveLength(1);
     expect(JSON.stringify(skill)).not.toContain("documents");
-    const call = { ...invocation, capabilityRef: "skill.read", capabilityHandleRef: null };
+    const call = { ...invocation, capabilityRef: "skill.read" };
     const described = await tools.execute({
       ...call,
       toolCallId: "d",
@@ -1436,7 +1598,7 @@ describe("[ADR-0323] the skill tool lists and reads skills without the authoriza
       skills: skillTools(async () => null),
     });
     await tools.listAuthorized(invocation.runId);
-    const call = { ...invocation, capabilityRef: "skill.read", capabilityHandleRef: null };
+    const call = { ...invocation, capabilityRef: "skill.read" };
     const unknown = await tools.execute({
       ...call,
       toolCallId: "u",
@@ -1496,7 +1658,6 @@ it("[I-261215-gshp] 网页原文里的 UTC 时间原样给模型，只有系统�
   );
   const route = {
     hostId: "host:test",
-    workerInstanceId: "worker-instance",
     capabilityRef: "coding",
     capabilityVersion: "1.0.0",
     maximumBytes: 100 * 1024,
@@ -1532,6 +1693,7 @@ it("[I-261220-qou7] hands the run's stop signal to the browser tool, so stopping
   const tools = new ProductionRuntimeTools({
     ...f.options,
     browser: {
+      awaitsApproval: async () => undefined,
       run: async (_call, hooks) => {
         seen.push(hooks.signal);
         return { value: { page: { url: "https://example.com/", title: "Example" } } };
@@ -1545,7 +1707,6 @@ it("[I-261220-qou7] hands the run's stop signal to the browser tool, so stopping
     {
       ...invocation,
       capabilityRef: "browser.use",
-      capabilityHandleRef: null,
       arguments: { action: "open", url: "https://example.com/" },
       executionDeadlineAt: "2026-09-06T00:30:00.000Z",
     },
@@ -1555,18 +1716,71 @@ it("[I-261220-qou7] hands the run's stop signal to the browser tool, so stopping
   expect(seen).toEqual([stopping.signal]);
 });
 
+it.each([
+  [
+    "awaiting_approval",
+    {
+      decision: "ASK",
+      approvalRequest: { id: "approval:1", semanticSnapshotHash: "hash", expiresAt: now },
+    },
+    ["call:step"],
+  ],
+  [
+    "failed",
+    { decision: "DENY", reasonCode: "external_content_background", alternativesAllowed: false },
+    [],
+  ],
+])(
+  "[ADR-0415] a browser step that ends as %s keeps its page only for a waiting card, and ends the same when the browser cannot be told",
+  async (outcome, verdict, kept) => {
+    const f = fixture();
+    const told: string[] = [];
+    const tools = new ProductionRuntimeTools({
+      ...f.options,
+      browser: {
+        awaitsApproval: async ({ toolCallId }) => {
+          told.push(toolCallId);
+          throw new Error("BROWSER_GONE");
+        },
+        run: async (_call, hooks) => {
+          await hooks.authorizeSites(
+            ["shop.example.com"],
+            async () => ({ displayTitle: "提交", bodyPreview: "提交", origin: null }),
+            { signedIn: false, givesFile: false, parameters: {} },
+          );
+          return { value: { done: true } };
+        },
+      },
+      ownerScope: { authorize: async () => verdict } as unknown as NonNullable<
+        ProductionRuntimeToolsOptions["ownerScope"]
+      >,
+    });
+    await tools.listAuthorized(invocation.runId);
+    const result = await tools.execute({
+      ...invocation,
+      toolCallId: "call:step",
+      capabilityRef: "browser.use",
+      arguments: { action: "read" },
+      executionDeadlineAt: "2026-09-06T00:30:00.000Z",
+    });
+    expect(result.outcome).toBe(outcome);
+    expect(told).toEqual(kept);
+  },
+);
+
 it("[I-261223-74o2] refuses to wait for Face ID while there are untold results, even though the site itself is already allowed", async () => {
   const f = fixture();
   const waited: string[] = [];
   const tools = new ProductionRuntimeTools({
     ...f.options,
     browser: {
+      awaitsApproval: async () => undefined,
       run: async (call, hooks) => {
-        await hooks.authorizeSites(["shop.example.com"], async () => ({
-          displayTitle: "登录",
-          bodyPreview: "登录",
-          origin: null,
-        }));
+        await hooks.authorizeSites(
+          ["shop.example.com"],
+          async () => ({ displayTitle: "登录", bodyPreview: "登录", origin: null }),
+          { signedIn: false, givesFile: false, parameters: {} },
+        );
         hooks.tellBeforeOwnerWait();
         waited.push(call.toolCallId);
         return { value: { filled: ["password"] } };
@@ -1579,7 +1793,6 @@ it("[I-261223-74o2] refuses to wait for Face ID while there are untold results, 
     ...invocation,
     toolCallId,
     capabilityRef: "browser.use",
-    capabilityHandleRef: null,
     arguments: { action: "sign_in", item: "item-1", fields: { password: "e2" }, purpose: "登录" },
     executionDeadlineAt: "2026-09-06T00:30:00.000Z",
   });

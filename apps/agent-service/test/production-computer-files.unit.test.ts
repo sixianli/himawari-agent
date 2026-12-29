@@ -3,6 +3,7 @@ import {
   type HostDirectoryGrant,
   HostReadOnlyError,
 } from "@himawari-agent/application";
+import { PI_CONTAINER_RUNNER_INPUT_VARIABLE } from "@himawari-agent/execution-contracts";
 import {
   type UserComputerAttachInput,
   type UserComputerCommands,
@@ -165,19 +166,16 @@ describe("电脑里的文件", () => {
       }).port,
     });
     const reader = files.reader("owner", "x");
-    const grant = {} as never;
     expect(
-      new TextDecoder().decode(
-        await reader.readFile({ grant, relativePath: "ok.txt", maximumBytes: 10 }),
-      ),
+      new TextDecoder().decode(await reader.readFile({ relativePath: "ok.txt", maximumBytes: 10 })),
     ).toBe("hello");
     await expect(
-      reader.readFile({ grant, relativePath: "big.bin", maximumBytes: 4 }),
+      reader.readFile({ relativePath: "big.bin", maximumBytes: 4 }),
     ).rejects.toMatchObject({
       code: HOST_READ_ONLY_ERROR_CODES.LENGTH_EXCEEDED,
     });
     await expect(
-      reader.readFile({ grant, relativePath: "none", maximumBytes: 10 }),
+      reader.readFile({ relativePath: "none", maximumBytes: 10 }),
     ).rejects.toBeInstanceOf(HostReadOnlyError);
   });
 });
@@ -392,6 +390,15 @@ describe("电脑里的工具调用", () => {
     });
     await port.stopRun?.({ ownerId: input.ownerId, runId: input.runId });
     expect(stopped).toEqual([{ ownerId: input.ownerId, draft: input.runId }]);
+  });
+
+  it("命令的文字不出现在任何程序的启动参数里，按名字找程序就找不到跑它的程序", async () => {
+    const { execs, port } = kept(async () => {
+      throw new UserComputerError("COMPUTER_COMMAND_UNKNOWN");
+    });
+    await port.execute(input);
+    expect(JSON.stringify(execs[0]?.argv)).not.toContain(input.parameters.command);
+    expect(execs[0]?.env?.[PI_CONTAINER_RUNNER_INPUT_VARIABLE]).toContain(input.parameters.command);
   });
 
   it("[ADR-0369] 试跑里的命令，接回和停掉都找试跑自己的那份草稿", async () => {

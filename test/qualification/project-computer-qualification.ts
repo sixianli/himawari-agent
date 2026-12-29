@@ -57,6 +57,7 @@ const REAL_KEY = `real-${Math.random().toString(36).slice(2)}${Math.random().toS
 const MODEL = "test-model";
 const ANSWER = "PROJECT-LINE-ANSWER";
 const PI_SETTINGS: ProjectPiSettings = {
+  extension: "export default () => {};",
   model: {
     id: MODEL,
     api: "openai-completions",
@@ -180,6 +181,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
       admission: { startBytes: 64 * MIB, reserveBytes: 0, waitMs: 1500, pollMs: 250 },
       idle: {
         stopAfterMs: 15 * 60 * 1000,
+        browserStopAfterMs: 259_200_000,
         checkIntervalMs: 60_000,
         staleAfterMs: 30 * 86_400_000,
         draftAbandonAfterMs: 86_400_000,
@@ -500,8 +502,8 @@ projectDescribe("项目电脑（真实 Docker）", () => {
         check: {
           name: "check-0123456789ab",
           commit: prepared.stdout.trim(),
-          extension: projectAcceptanceExtension({ requirements: 1, wording: REPORT_WORDING }),
         },
+        extension: projectAcceptanceExtension({ requirements: 1, wording: REPORT_WORDING }),
       }),
       "CHECK[https://example.com/]",
       {
@@ -539,7 +541,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
       now: () => clock,
     });
     const authentication = { ownerId } as unknown as GatewayAuthenticationContext;
-    const at = (line: ProjectLine) => ({ authentication, threadId: line.line });
+    const at = (line: ProjectLine) => ({ authentication, threadId: line.line, version: null });
     await shell(
       first,
       `mkdir -p "$HOME/work/.claude" && cd "$HOME/work" && echo OPEN-ME > hello.txt && echo '${JSON.stringify(
@@ -580,9 +582,19 @@ projectDescribe("项目电脑（真实 Docker）", () => {
       });
     };
     expect(await visit()).toBe("OPEN-ME");
+    await shell(
+      first,
+      `cd "$HOME/work" && git init -q . && git add --all && git -c user.name=a -c user.email=a@localhost commit -q -m one && git tag himawari-1 && echo NEWER > hello.txt`,
+    );
+    expect(await program.open({ ...at(first), version: 1 })).toMatchObject({
+      programs: [{ state: "ready" }],
+    });
+    expect(await visit()).toBe("OPEN-ME");
+    expect(await program.open(at(first))).toMatchObject({ programs: [{ state: "ready" }] });
+    expect(await visit()).toBe("NEWER");
     await stopServing();
     await start();
-    expect(await visit()).toBe("OPEN-ME");
+    expect(await visit()).toBe("NEWER");
     await expect(program.connect({ ...at(first), port: 8232 })).rejects.toMatchObject({
       statusCode: 409,
     });
@@ -687,6 +699,32 @@ projectDescribe("项目电脑（真实 Docker）", () => {
     expect(woken.exitCode, woken.stderr).toBe(0);
     expect(woken.stdout).toContain("line-one-only");
     expect(woken.stdout).toContain("install ok installed");
+  }, 300_000);
+
+  it("[ADR-0414-D11] 用得多的，下次开机给大一点，文件都在；反向：没用多少的别的项目还是平常那么大", async () => {
+    const given = async (line: ProjectLine) =>
+      Number(
+        (await run(docker, ["inspect", "--format", "{{.HostConfig.Memory}}", container(line)]))
+          .stdout,
+      ) / MIB;
+    const other: ProjectLine = { ownerId, project: "small", line: "one" };
+    await shell(other, "true");
+    expect(await given(first)).toBe(2048);
+    const busy = shell(
+      first,
+      `python3 -c "import time; held = b'x' * ${1500 * MIB}; time.sleep(8)"`,
+    );
+    const watched = setInterval(() => void manager.watchLineMemory(), 500);
+    expect((await busy).exitCode).toBe(0);
+    clearInterval(watched);
+    clock += 16 * 60 * 1000;
+    await manager.stopIdle();
+    const woken = await shell(first, 'cat "$HOME/work/private.txt"');
+    expect(woken.stdout).toContain("line-one-only");
+    expect(await given(first)).toBeGreaterThan(2048);
+    await shell(other, "true");
+    expect(await given(other)).toBe(2048);
+    expect(await client.closeProject({ ownerId, project: "small" })).toEqual({ closed: 1 });
   }, 300_000);
 
   it("正向：留作起点以后，新开的线不用重装；反向：新线改的东西不影响原来那条，收掉一条线不影响别的", async () => {

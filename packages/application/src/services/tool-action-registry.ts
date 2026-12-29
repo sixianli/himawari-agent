@@ -51,6 +51,7 @@ export interface ToolActionRow {
   readonly himawariSideOnly?: true;
   readonly outsideEffect?: "judged" | "certain";
   readonly asksWithCard?: true;
+  readonly usesSignIn?: "cloud_browser" | "mac_chrome";
   readonly ownThreadOnly?: true;
   readonly resultOrigin: ToolContentOrigin;
   readonly mayFollowExternalContent: boolean;

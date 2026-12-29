@@ -27,11 +27,10 @@ PLACEHOLDER = re.compile(r'__PKT_[A-Z0-9_]+?__')
 SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4']
 FIRST_INSTALL_LABEL = 'firstinstall'
 LABEL_SHAPE = re.compile(r'[a-z][a-z0-9]{2,39}')
-RETIRED_CONFIGURATION = {'http': ['previewOrigin', 'maximumStaticAssetBytes', 'sessionCookieName'], 'memory': ['adapter'], 'runPolicy': ['webPush', 'museIntake', 'homeUrgency', 'mcpRead', 'maxMemoryClassification', 'deliveryTiming', 'maxSelectedMemories', 'voiceAddressee', 'systemInstruction', 'timeZone', 'ownerIntentCheck'], 'runPolicy.importDuplicates': ['model', 'secretRef', 'yesAtLeastPermille', 'noAtMostPermille', 'requestTimeoutMs'], 'runPolicy.proactive': ['demoInbox', 'backoffThreshold', 'memoryMinimumSimilarity', 'perCheckCostMicros', 'bodyCharactersPerMail', 'bodyCharactersPerBatch', 'relatedMailsPerMail', 'relatedCharactersPerMail', 'relatedCharactersPerRelatedMail', 'relatedRequestsPerCheck', 'wholeThreadMailsPerMail', 'wholeThreadCharactersPerMail']}
+RETIRED_CONFIGURATION = {'runPolicy.coding': ['workerInstanceId'], 'runPolicy.publicSearch': ['workerInstanceId'], 'runPolicy.publicFetch': ['workerInstanceId'], 'http': ['previewOrigin', 'maximumStaticAssetBytes', 'sessionCookieName'], 'memory': ['adapter'], 'runPolicy': ['webPush', 'museIntake', 'homeUrgency', 'mcpRead', 'maxMemoryClassification', 'deliveryTiming', 'maxSelectedMemories', 'voiceAddressee', 'systemInstruction', 'timeZone', 'ownerIntentCheck'], 'runPolicy.importDuplicates': ['model', 'secretRef', 'yesAtLeastPermille', 'noAtMostPermille', 'requestTimeoutMs'], 'runPolicy.proactive': ['demoInbox', 'backoffThreshold', 'memoryMinimumSimilarity', 'perCheckCostMicros', 'bodyCharactersPerMail', 'bodyCharactersPerBatch', 'relatedMailsPerMail', 'relatedCharactersPerMail', 'relatedCharactersPerRelatedMail', 'relatedRequestsPerCheck', 'wholeThreadMailsPerMail', 'wholeThreadCharactersPerMail', 'reviewSilentSharePermille', 'reviewPrereview']}
 MIGRATIONS = 'packages/persistence-sqlite/src/migrations'
 MIGRATION_ENGINE = 'packages/persistence-sqlite/src/migration-engine.ts'
-MIGRATION_COMPARED_TABLES = ('capability_declarations', 'product_state_records', 'execution_environment_release_receipts')
-WORKER_SERVICE_MAIN = 'apps/execution-worker/src/service-main.ts'
+MIGRATION_COMPARED_TABLES = ('product_state_records',)
 S0_SCRIPTS = ('s0-db/read-s0-db.mjs', 'acceptance/helpers/observe-production-npm.py')
 S0_OUTPUTS = ('s0-db-readback', 'npm-observed')
 FREEZE_OUTPUTS = ('inputs/bindings.json', 'inputs/bindings.reviewed.json', 'freeze-manifest.json')
@@ -168,16 +167,10 @@ def target_schema(commit):
     return len(target_migration_ids(commit))
 
 
-def startup_ready_budget(instance, worker_source):
-    seconds, margin = instance.get('startupReadyBudgetSeconds'), instance.get('startupReadyMarginSeconds')
-    if type(seconds) is not int or seconds <= 0 or type(margin) is not int or margin <= 0:
-        refuse('PACKET_STARTUP_BUDGET_INVALID', str(seconds) + '/' + str(margin))
-    found = re.findall(r'^const DEFAULT_STARTUP_WAIT_TIMEOUT_MS = ([0-9_]+);$', worker_source, re.M)
-    if len(found) != 1:
-        refuse('PACKET_WORKER_STARTUP_WAIT_NOT_READABLE', WORKER_SERVICE_MAIN)
-    wait = int(found[0].replace('_', ''))
-    if (seconds + margin) * 1000 > wait:
-        refuse('PACKET_STARTUP_BUDGET_LEAVES_NO_MARGIN', 'budgetMs=' + str(seconds * 1000) + ' marginMs=' + str(margin * 1000) + ' workerWaitMs=' + str(wait))
+def startup_ready_budget(instance):
+    seconds = instance.get('startupReadyBudgetSeconds')
+    if type(seconds) is not int or seconds <= 0:
+        refuse('PACKET_STARTUP_BUDGET_INVALID', str(seconds))
     return seconds * 1000
 
 
@@ -424,7 +417,33 @@ def speech_target(target):
     return json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
-BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'slowAfterMs', 'reopenAfterMs', 'giveUpAfterMs', 'publicKeepDays', 'handOver'}
+VOICE_CALL_TARGET_RANGES = {'frontWaitSeconds': (10, 1800), 'quietSeconds': (10, 3600)}
+VOICE_CALL_TALK_MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}')
+VOICE_CALL_SECRET_PURPOSE = 'voice-front-host'
+VOICE_CALL_SECRET_SCOPE = 'agent'
+VOICE_FRONT_SETTINGS = REPO / 'scripts/voice-front/front.json'
+
+
+def voice_call_target(target):
+    if target is None:
+        return None, []
+    talk = {} if not isinstance(target, dict) or 'talkModelRef' not in target else {'talkModelRef': target['talkModelRef']}
+    if not isinstance(target, dict) or set(target) - set(talk) != set(VOICE_CALL_TARGET_RANGES) or not all(isinstance(value, str) and VOICE_CALL_TALK_MODEL.fullmatch(value) for value in talk.values()) or any(type(target[key]) is not int or not low <= target[key] <= high for key, (low, high) in VOICE_CALL_TARGET_RANGES.items()):
+        refuse('PACKET_VOICE_CALL_TARGET_INVALID', target)
+    front = json.loads(VOICE_FRONT_SETTINGS.read_text())
+    host, session = front['host'], front['session']
+    voice_call = {
+        'host': {'app': front['app'], 'classNames': [place['className'] for place in front['machine']['places']], 'preferFirstSeconds': front['machine']['preferFirstSeconds'], 'startupSeconds': front['machine']['startupSeconds'], 'method': host['method'], 'secretRef': host['secret']['ref']},
+        'session': {'voice': session['voice'], 'promptLanguage': session['prompt_language'], 'decode': session['decode']},
+        'monthlyCreditMicros': front['monthlyCapUsd'] * 1_000_000,
+        'frontWaitSeconds': target['frontWaitSeconds'],
+        'quietSeconds': target['quietSeconds'],
+        **talk,
+    }
+    return voice_call, [{**host['secret'], 'purpose': VOICE_CALL_SECRET_PURPOSE, 'scope': VOICE_CALL_SECRET_SCOPE}]
+
+
+BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'slowAfterMs', 'reopenAfterMs', 'giveUpAfterMs', 'publicKeepDays', 'refusalKeepHours', 'handOver'}
 BROWSER_HAND_OVER_KEYS = {'controlSeconds', 'warnSeconds'}
 COMPUTERS_SETTINGS = REPO / 'scripts/operations/computers/settings.json'
 
@@ -512,8 +531,8 @@ def projects_github_target(target):
     return {'secretRef': secret['ref'], 'appId': target['appId']}, [{'ref': secret['ref'], 'version': secret['version'], 'purpose': PROJECTS_GITHUB_SECRET_PURPOSE, 'scope': PROJECTS_GITHUB_SECRET_SCOPE}]
 
 
-def secret_references_target(app_connections, apple_push=None, projects_github=None):
-    secrets = app_connections_target(app_connections)[1] + apple_push_target(apple_push)[1] + projects_github_target(projects_github)[1]
+def secret_references_target(app_connections, apple_push=None, projects_github=None, voice_call=None):
+    secrets = app_connections_target(app_connections)[1] + apple_push_target(apple_push)[1] + projects_github_target(projects_github)[1] + voice_call_target(voice_call)[1]
     if len({secret['ref'] for secret in secrets}) != len(secrets):
         refuse('PACKET_SECRET_REFERENCE_DUPLICATE', secrets)
     return json.dumps(secrets, separators=(',', ':'), ensure_ascii=False)
@@ -551,6 +570,24 @@ JUDGMENT_SETTINGS = {
 }
 
 
+JUDGMENT_PLAN = {
+    'provider': JUDGMENT_SETTINGS['modelRef'],
+    'stopAtPercent': lambda value: type(value) is int and 1 <= value <= 100,
+}
+
+
+def accepted(settings, shape):
+    return isinstance(settings, dict) and set(settings) == set(shape) and all(accept(settings[key]) for key, accept in shape.items())
+
+
+def judgments_that_stop_for_the_plan():
+    declared = re.search(r'export const JUDGMENTS_THAT_STOP_FOR_THE_PLAN\b.*?Object\.freeze\(\[(.*?)\]\);', JUDGMENT_KINDS_SOURCE.read_text(), re.S)
+    kinds = re.findall(r'"([A-Za-z]+)"', declared.group(1)) if declared else []
+    if not kinds:
+        refuse('PACKET_JUDGMENT_PLAN_KINDS_UNREADABLE', str(JUDGMENT_KINDS_SOURCE))
+    return frozenset(kinds)
+
+
 def judgment_kinds():
     declared = re.search(r'export const JUDGMENT_KINDS = Object\.freeze\(\[(.*?)\] as const\);', JUDGMENT_KINDS_SOURCE.read_text(), re.S)
     kinds = re.findall(r'"([A-Za-z]+)"', declared.group(1)) if declared else []
@@ -572,8 +609,10 @@ def judgments_target(target):
         return None
     if not isinstance(target, dict) or not target or not set(target) <= judgment_kinds() or any((one in target) != (other in target) for one, other in judgments_used_together()):
         refuse('PACKET_JUDGMENTS_TARGET_INVALID', target)
+    planned = judgments_that_stop_for_the_plan()
     for kind, settings in target.items():
-        if not isinstance(settings, dict) or set(settings) != set(JUDGMENT_SETTINGS) or not all(accept(settings[key]) for key, accept in JUDGMENT_SETTINGS.items()):
+        shape = {**JUDGMENT_SETTINGS, 'plan': lambda plan: accepted(plan, JUDGMENT_PLAN)} if kind in planned else JUDGMENT_SETTINGS
+        if not accepted(settings, shape):
             refuse('PACKET_JUDGMENTS_TARGET_INVALID', {kind: settings})
     return target
 
@@ -586,7 +625,15 @@ def run_endings_target(target):
     return dict(target)
 
 
-def run_policy_target(target, app_connections=None, apple_push=None, operator=None, mailbox=None, judgments=None, projects_github=None, run_endings=None):
+def project_pace_target(target):
+    if target is None:
+        return None
+    if not isinstance(target, dict) or set(target) != {'quietMinutes', 'commandMinutes'} or any(type(value) is not int for value in target.values()) or not 1 <= target['quietMinutes'] <= target['commandMinutes'] <= 1440:
+        refuse('PACKET_PROJECT_PACE_TARGET_INVALID', target)
+    return dict(target)
+
+
+def run_policy_target(target, app_connections=None, apple_push=None, operator=None, mailbox=None, judgments=None, projects_github=None, run_endings=None, project_pace=None):
     optional = {
         'appConnections': app_connections_target(app_connections)[0],
         'applePush': apple_push_target(apple_push)[0],
@@ -595,6 +642,7 @@ def run_policy_target(target, app_connections=None, apple_push=None, operator=No
         'judgments': judgments_target(judgments),
         'projectsGithub': projects_github_target(projects_github)[0],
         'runEndings': run_endings_target(run_endings),
+        'projectPace': project_pace_target(project_pace),
     }
     additions = {**computers_target(target), **{key: value for key, value in optional.items() if value is not None}}
     return json.dumps(additions, separators=(',', ':'), ensure_ascii=False)
@@ -609,7 +657,7 @@ def computers_target(target):
     if not isinstance(browser, dict) or set(browser) != BROWSER_TARGET_KEYS or any(type(browser[key]) is not int or browser[key] < 0 for key in browser if key != 'handOver'):
         refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
     hand_over = browser['handOver']
-    if not isinstance(hand_over, dict) or set(hand_over) != BROWSER_HAND_OVER_KEYS or any(type(hand_over[key]) is not int for key in hand_over) or not 0 <= hand_over['warnSeconds'] < hand_over['controlSeconds'] or browser['publicKeepDays'] < 1:
+    if not isinstance(hand_over, dict) or set(hand_over) != BROWSER_HAND_OVER_KEYS or any(type(hand_over[key]) is not int for key in hand_over) or not 0 <= hand_over['warnSeconds'] < hand_over['controlSeconds'] or min(browser['publicKeepDays'], browser['refusalKeepHours']) < 1:
         refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
     paths = json.loads(COMPUTERS_SETTINGS.read_text())['paths']
     computers = {'socketPath': paths['socket'], 'projectModelSocketPath': paths['projectRelaySocket']}
@@ -689,11 +737,12 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_PUBLIC_FETCH_BYTES': targets['publicFetchMaximumBytes'],
         'TARGET_EMBEDDING_JSON': embedding_target(targets.get('embedding')),
         'TARGET_SPEECH_JSON': speech_target(targets.get('speech')),
-        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments'), targets.get('projectsGithub'), targets.get('runEndings')),
-        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub')),
+        'TARGET_VOICE_CALL_JSON': json.dumps(voice_call_target(targets.get('voiceCall'))[0], separators=(',', ':'), ensure_ascii=False),
+        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments'), targets.get('projectsGithub'), targets.get('runEndings'), targets.get('projectPace')),
+        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub'), targets.get('voiceCall')),
         'TARGET_HTTP_SOCKET_JSON': json.dumps((instance.get('door') or {}).get('socket')),
         'TARGET_RUNTIME_DIRECTORY_JSON': json.dumps('/var/lib/himawari/state/runtime/' + label + '-' + date.replace('-', '') if (instance.get('door') or {}).get('socket') else None),
-        'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance, git('show', commit + ':' + WORKER_SERVICE_MAIN)),
+        'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance),
     }
 
 

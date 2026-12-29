@@ -1,6 +1,7 @@
 import type {
   AddedAppRecord,
   AppClientRecord,
+  AppConnectionProfile,
   AppConnectionRecord,
   AppConnectionScope,
   AppConnectionStorePort,
@@ -20,6 +21,7 @@ const COLUMNS = `name, tokens_ref AS tokensRef, status, connected_at AS connecte
   updated_at AS updatedAt`;
 const TITLE_MAXIMUM = 80;
 const SERVER_URL_MAXIMUM = 2048;
+const MARK_MAXIMUM = 180_000;
 
 export class SqliteAppConnectionOperations {
   private readonly database: Database.Database;
@@ -38,6 +40,10 @@ export class SqliteAppConnectionOperations {
 
   execute(operation: string, payload: unknown): unknown {
     switch (operation) {
+      case "appConnections.listProfiles":
+        return this.listProfiles(payload as AppConnectionScope);
+      case "appConnections.saveProfile":
+        return this.saveProfile(payload as Input<"saveProfile">);
       case "appConnections.read":
         return this.read(payload as Input<"read">);
       case "appConnections.list":
@@ -81,6 +87,51 @@ export class SqliteAppConnectionOperations {
   private status(value: unknown): void {
     if (typeof value !== "string" || !STATUSES.includes(value))
       this.invalid("App connection status is invalid");
+  }
+
+  private listProfiles(scope: AppConnectionScope): readonly AppConnectionProfile[] {
+    const rows = this.database
+      .prepare(
+        `SELECT name, can_change AS canChange, mark_light AS light, mark_dark AS dark,
+           read_at AS readAt
+         FROM app_connection_profiles WHERE owner_id = ? AND agent_id = ? ORDER BY name`,
+      )
+      .all(scope.ownerId, scope.agentId) as (Omit<AppConnectionProfile, "canChange"> & {
+      readonly canChange: number | null;
+    })[];
+    return Object.freeze(
+      rows.map((row) =>
+        Object.freeze({ ...row, canChange: row.canChange === null ? null : row.canChange === 1 }),
+      ),
+    );
+  }
+
+  private saveProfile(input: Input<"saveProfile">): void {
+    this.assertDiskHeadroom();
+    const { profile } = input;
+    const name = this.name(profile.name);
+    this.time(profile.readAt);
+    for (const mark of [profile.light, profile.dark])
+      if (mark !== null && (!mark.startsWith("data:image/") || mark.length > MARK_MAXIMUM))
+        this.invalid("App mark is invalid");
+    this.database
+      .prepare(
+        `INSERT INTO app_connection_profiles (
+          owner_id, agent_id, name, can_change, mark_light, mark_dark, read_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (owner_id, agent_id, name) DO UPDATE SET
+          can_change = excluded.can_change, mark_light = excluded.mark_light,
+          mark_dark = excluded.mark_dark, read_at = excluded.read_at`,
+      )
+      .run(
+        input.ownerId,
+        input.agentId,
+        name,
+        profile.canChange === null ? null : Number(profile.canChange),
+        profile.light,
+        profile.dark,
+        profile.readAt,
+      );
   }
 
   private read(input: Input<"read">): AppConnectionRecord | undefined {
@@ -199,6 +250,11 @@ export class SqliteAppConnectionOperations {
       this.database
         .prepare(
           "DELETE FROM app_connection_clients WHERE owner_id = ? AND agent_id = ? AND name = ?",
+        )
+        .run(input.ownerId, input.agentId, name);
+      this.database
+        .prepare(
+          "DELETE FROM app_connection_profiles WHERE owner_id = ? AND agent_id = ? AND name = ?",
         )
         .run(input.ownerId, input.agentId, name);
       this.database

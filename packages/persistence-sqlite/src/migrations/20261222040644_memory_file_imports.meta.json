@@ -1,0 +1,4 @@
+{
+  "alters": ["memory_import_batches"],
+  "rebuilds": ["memory_import_batches"]
+}

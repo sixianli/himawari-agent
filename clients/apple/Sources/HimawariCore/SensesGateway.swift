@@ -157,6 +157,30 @@ public final class SensesGateway: Sendable {
         try await query("perception.health.read", payload: EmptyPayload())
     }
 
+    public func places(day: String?) async throws -> DayPlacesSnapshot {
+        try await query("perception.places.read", payload: Explicit(["day": day]))
+    }
+
+    public func placeDays(before: String?) async throws -> PlaceDaysSnapshot {
+        try await query("perception.place_days.read", payload: Explicit(["before": before]))
+    }
+
+    public func namePlace(_ recordIds: [String], name: String?) async throws {
+        struct Payload: Encodable {
+            let recordIds: [String]
+            let name: String?
+
+            func encode(to encoder: Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(recordIds, forKey: .recordIds)
+                try container.encode(name, forKey: .name)
+            }
+
+            enum CodingKeys: String, CodingKey { case recordIds, name }
+        }
+        try await command("perception.place.name", payload: Payload(recordIds: recordIds, name: name), confirm: false, reason: "")
+    }
+
     public func day(types: [String], cursor: String? = nil) async throws -> PerceptionDaySnapshot {
         try await day(nil, types: types, cursor: cursor)
     }
@@ -227,6 +251,19 @@ public final class SensesGateway: Sendable {
     struct PlanPayload: Encodable { let planId: String }
 
     struct EmptyPayload: Encodable {}
+
+    struct Explicit: Encodable {
+        let values: [String: String?]
+
+        init(_ values: [String: String?]) {
+            self.values = values
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            try container.encode(values)
+        }
+    }
 
     struct Challenge: Decodable { let challenge: String }
 

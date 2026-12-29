@@ -52,7 +52,6 @@ export function missedRecordDescriptor(): RuntimeToolDescriptor {
   return {
     name: MISSED_RECORD_TOOL,
     capabilityRef: MISSED_RECORD_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_MISSED_RECORD.text,
     parameters: {
       type: "object",

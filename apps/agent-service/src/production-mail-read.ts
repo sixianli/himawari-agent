@@ -86,7 +86,6 @@ export function mailReadDescriptor(): RuntimeToolDescriptor {
   return {
     name: "mail_read",
     capabilityRef: MAIL_READ_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_MAIL_READ.text,
     parameters: {
       type: "object",
@@ -101,6 +100,15 @@ export function mailReadDescriptor(): RuntimeToolDescriptor {
       additionalProperties: false,
     },
   };
+}
+
+export function mailReadGaveOut(value: Readonly<Record<string, unknown>>): boolean {
+  const unavailable = value["unavailableAccounts"];
+  return (
+    value["status"] === "failed" ||
+    value["userMailbox"] === "failed" ||
+    (Array.isArray(unavailable) && unavailable.length > 0)
+  );
 }
 
 export class ProductionMailRead {

@@ -71,7 +71,7 @@ export interface QuestionResult {
 
 export interface RetrievalRun {
   readonly minimumSimilarity: number;
-  readonly relevance: typeof DEFAULT_RELEVANCE_TUNING;
+  readonly relevance: typeof DEFAULT_RELEVANCE_TUNING | null;
   readonly dedupeSameSource: boolean;
   readonly production: boolean;
   readonly metrics: RetrievalMetrics;
@@ -95,6 +95,7 @@ export interface RetrievalRound {
   readonly queries: number;
   readonly usage: { requests: number; inputTokens: number; costMicros: number };
   readonly runs: readonly RetrievalRun[];
+  readonly unanswered?: readonly string[];
   readonly questions: readonly QuestionResult[];
 }
 
@@ -266,22 +267,13 @@ async function repositoryFor(dataset: Dataset, stateRoot: string) {
     insertPayload.run(ref, OWNER_ID, AGENT_ID, `sha256:${ref}`, at);
   database
     .prepare(
-      `INSERT INTO thread_checkpoint_jobs (
-        id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-        policy_version, status, attempt_count, requested_at
-      ) VALUES ('checkpoint-memory-retrieval-eval', ?, ?, ?, ?, 1, 1,
-        'memory-policy-v1', 'completed', 1, ?)`,
-    )
-    .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID, at);
-  database
-    .prepare(
       `INSERT INTO memory_generations (
-        id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
+        id, owner_id, agent_id, status,
         model_descriptor_ref, policy_version, output_ref
-      ) VALUES (?, 'checkpoint-memory-retrieval-eval', ?, ?, ?, 'completed',
+      ) VALUES (?, ?, ?, 'completed',
         'model-memory-eval', 'memory-policy-v1', NULL)`,
     )
-    .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID);
+    .run(GENERATION_ID, OWNER_ID, AGENT_ID);
   database.close();
   return SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0, now: () => at });
 }
@@ -358,6 +350,7 @@ export async function evaluateRetrieval(
               validTo: null,
               supersededBy: null,
               evidenceVerified: true,
+              origin: "owner",
             },
           },
         },

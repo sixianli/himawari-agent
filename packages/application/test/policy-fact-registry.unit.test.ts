@@ -142,11 +142,11 @@ describe("action gate", () => {
       }),
     ).toThrow(/例子不符/u);
     expect(() => assertRuleExamples({ ...preauthorize, expression: "true" })).toThrow(/例子不符/u);
-    expect(() => assertRuleExamples({ ...preauthorize, outcome: "raise_floor" })).toThrow(
+    expect(() => assertRuleExamples({ ...preauthorize, outcome: "defer_to_quiet_hours" })).toThrow(
       /不能用在闸门/u,
     );
     expect(() =>
-      assertRuleExamples({ ...preauthorize, gate: "mail_item", expression: "true" }),
+      assertRuleExamples({ ...preauthorize, gate: "push_delivery", expression: "true" }),
     ).toThrow(/不能用在闸门/u);
   });
 
@@ -154,7 +154,7 @@ describe("action gate", () => {
     const base = intent(runtimePolicyFacts([POLICY_FACT_CODES.runSourceUserMessage]));
     expect(decideActionRules(judge, actionGateFacts(base, "user_message"))).toMatchObject({
       outcome: "allow_preauthorized",
-      hit: { id: ACTION_RULE_IDS.preauthorizeOwnerData, revision: 2 },
+      hit: { id: ACTION_RULE_IDS.preauthorizeOwnerData, revision: 3 },
     });
     const withExternal = intent(
       runtimePolicyFacts([
@@ -440,7 +440,6 @@ describe("tool action registry", () => {
     const descriptor = {
       name: "reminder_create",
       capabilityRef: "reminder.set",
-      capabilityHandleRef: null,
       description: "x",
       parameters: {},
     };

@@ -20,27 +20,24 @@ struct MemoryBatchPage: View {
 
     var body: some View {
         let batches = batchIds.compactMap { store.changeBatch($0) }
-        SettingsPage(title: batches.first.map { M.batchTitle($0.kind) }) {
+        GroupedPage(batches.first.map { M.batchTitle($0.kind) }) {
             if !batches.isEmpty {
                 rows(Self.rows(batches, \.writes), label: M.batchChanged, foot: nil)
                 rows(Self.rows(batches, \.unsure), label: M.batchUnsure, foot: M.batchUnsureFoot)
                 rows(Self.rows(batches, \.stale), label: M.batchStale, foot: M.batchUnsureFoot)
-                ruleRows(batches.flatMap { $0.rules ?? [] }, showsKept: batches.allSatisfy(\.undone))
                 if batches.allSatisfy(\.undone) {
-                    Text(M.batchUndone)
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                        .padding(.horizontal, DesignTokens.Allowance.footInset)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .outsideRowCard()
+                    Section {
+                    } footer: {
+                        Text(M.batchUndone).foregroundStyle(Color.hmMuted)
+                    }
                 } else if batches.contains(where: { $0.canUndo && !$0.undone }) {
-                    DestructiveRow(title: M.undoBatch) { confirming = true }
+                    DestructiveRow(title: M.undoBatch, consequence: M.undoBatchDetail) { confirming = true }
                         .disabled(working)
                 }
             } else if store.phase == .loading {
-                ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+                LoadingState().fillsPage()
             } else {
-                EmptyStateView(Text(M.loadFailed)).frame(minHeight: DesignTokens.Size.emptyMinHeight)
+                EmptyStateView(Text(M.loadFailed)).fillsPage()
             }
         }
         .task { if store.overview == nil { await store.load() } }
@@ -87,16 +84,6 @@ struct MemoryBatchPage: View {
         }
     }
 
-    @ViewBuilder private func ruleRows(_ rules: [MemoryChangeBatch.Rule], showsKept: Bool) -> some View {
-        if !rules.isEmpty {
-            SettingsGroup(label: M.batchRules) {
-                ForEach(Array(rules.enumerated()), id: \.offset) { _, rule in
-                    BatchRuleRow(rule: rule, showsKept: showsKept)
-                }
-            }
-        }
-    }
-
     private func undo() {
         let batches = batchIds.compactMap { store.changeBatch($0) }.filter { $0.canUndo && !$0.undone }
         guard !batches.isEmpty else { return }
@@ -116,43 +103,17 @@ struct MemoryBatchPage: View {
     }
 }
 
-struct BatchRuleRow: View {
-    let rule: MemoryChangeBatch.Rule
-    let showsKept: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Her.rowSubtitleGap) {
-            Text(rule.summary)
-                .hmType(SL.rowValue)
-                .foregroundStyle(Color.hmText)
-            Text(detail)
-                .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(Color.hmMuted)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var detail: String {
-        var parts = [M.batchRuleAction(rule.action)]
-        if let before = rule.beforeSummary, before != rule.summary { parts.append(M.batchBefore(before)) }
-        if showsKept, rule.isWrite, !rule.undone { parts.append(M.batchItemKept) }
-        return parts.joined(separator: " · ")
-    }
-}
-
 struct BatchItemRow: View {
     let item: MemoryChangeBatch.Item
     var because: String? = nil
     let showsKept: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Her.rowSubtitleGap) {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
             Text(item.text ?? M.batchHidden)
-                .hmType(SL.rowValue)
                 .foregroundStyle(item.text == nil ? Color.hmMuted : Color.hmText)
             Text(detail)
-                .hmType(DesignTokens.TypeScale.caption)
+                .font(.footnote)
                 .foregroundStyle(Color.hmMuted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

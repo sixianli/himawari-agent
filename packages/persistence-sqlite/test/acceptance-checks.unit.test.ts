@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PUBLISHES_NOTHING_REQUIREMENT_ID } from "@himawari-agent/application/acceptance";
+import { ADVISORY_REQUIREMENT_IDS } from "@himawari-agent/application/acceptance";
 import { afterEach, describe, expect, it } from "vitest";
 import { openQualifiedDatabase, SqliteProductStateRepository } from "../src/index.ts";
 import { copyMigratedDatabase } from "./support/migrated-database.ts";
@@ -182,19 +182,19 @@ describe(
       }
     });
 
-    it("still passes when the only thing left is a warning that merging publishes something, but not when a real requirement failed too", async () => {
+    it("still passes when all that is left are warnings that merging publishes something or loosens checks, but not when a real requirement failed too", async () => {
       for (const { add, passed } of [
         { add: "met", passed: true },
         { add: "unmet", passed: false },
       ] as const) {
         const { repository, store, report, finish } = await opened([
           "add",
-          PUBLISHES_NOTHING_REQUIREMENT_ID,
+          ...ADVISORY_REQUIREMENT_IDS,
         ]);
         try {
           await store.addRun({ ...scope, id: "check-1", runId: "checker", now: T0 });
           await report("add", add, ["call-1"]);
-          await report(PUBLISHES_NOTHING_REQUIREMENT_ID, "unmet", ["call-2"]);
+          for (const advice of ADVISORY_REQUIREMENT_IDS) await report(advice, "unmet", ["call-2"]);
           expect(await finish()).toMatchObject({ check: { status: "finished", passed } });
         } finally {
           await repository.close();
@@ -249,6 +249,22 @@ describe(
           ["check-1", "void"],
         ]);
         await expect(store.begin({ ...second, id: "check-3", version: "other" })).rejects.toThrow();
+        const alongside = ["check-4", "check-5"];
+        for (const id of alongside)
+          await store.begin({ ...second, id, alongside, now: "2026-12-22T00:03:00.000Z" });
+        const states = async () =>
+          Object.fromEntries(
+            (await store.list({ ...scope, subject: second.subject, limit: 10 })).map(
+              ({ id, status }) => [id, status],
+            ),
+          );
+        expect(await states()).toMatchObject({
+          "check-3": "void",
+          "check-4": "open",
+          "check-5": "open",
+        });
+        await store.begin({ ...second, id: "check-6", now: "2026-12-22T00:04:00.000Z" });
+        expect(await states()).toMatchObject({ "check-4": "void", "check-5": "void" });
       } finally {
         await repository.close();
       }

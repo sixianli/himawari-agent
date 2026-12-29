@@ -8,6 +8,7 @@ import {
   type StoredInboxEvent,
 } from "@himawari-agent/application";
 import {
+  clip,
   INBOX_MAX_ATTEMPTS,
   type InboxScope,
   type InboxSource,
@@ -68,7 +69,7 @@ export interface InboxDelivery {
 
 export interface InboxWorkerOptions {
   readonly scope: InboxScope;
-  readonly inbox: Pick<ProductionInbox, "maintain" | "sources">;
+  readonly inbox: Pick<ProductionInbox, "limits" | "maintain" | "sources">;
   readonly store: InboxStorePort;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
@@ -272,7 +273,19 @@ export class ProductionInboxWorker {
           await settle([entry.id], "failed", null, "source_unregistered", null);
           continue;
         }
-        const summary = source.contentInThread ? "" : await this.#summary(entry);
+        let summary = source.contentInThread ? "" : await this.#summary(entry);
+        if (summary === undefined && source.reread) {
+          const again = await source.reread(entry.sourceRef, signal);
+          if (again.kind === "gone") {
+            await settle([entry.id], "done", "silent", "source_gone", null);
+            continue;
+          }
+          if (again.kind === "unreadable") {
+            await putBack([entry], "source_unreadable", false);
+            continue;
+          }
+          summary = clip(again.summary, this.#options.inbox.limits.summaryCharacters);
+        }
         if (summary === undefined) {
           await settle([entry.id], "failed", null, "summary_missing", null);
           continue;

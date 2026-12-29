@@ -1,62 +1,69 @@
 import AuthenticationServices
+import HimawariCore
 import HimawariDesign
 import SwiftUI
 
 struct GmailPage: View {
     let store: GmailStore
-    let back: () -> Void
+    let access: OwnerAccess?
+    let reloadAccess: () async -> Void
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
     @State private var disconnecting = false
     @State private var problem: ConnectionOutcome?
     @State private var selected: GmailOverview.Account?
 
     var body: some View {
-        SettingsPage(title: M.gmailTitle) {
+        GroupedPage(M.gmailTitle) {
             if let overview = store.overview, overview.dailyLimitReached, store.status != .disconnected {
-                note(M.gmailDailyLimit)
+                Section {
+                    Text(M.gmailDailyLimit).foregroundStyle(Color.hmText)
+                }
             }
             switch store.status {
             case .disconnected:
-                SettingsGroup(label: nil) {
-                    SettingsRow(icon: nil, title: M.gmailConnectTitle, detail: M.gmailConnectBody)
+                Section {
+                    connectRow(M.gmailConnect)
+                } footer: {
+                    Text(M.gmailConnectBody).foregroundStyle(Color.hmMuted)
                 }
-                connectButton(M.gmailConnect)
             case .connected(let account, let since, let lastRead):
-                if store.accounts.isEmpty {
-                    SettingsGroup(label: nil) {
-                        SettingsRow(icon: nil, title: account ?? M.gmailTitle, detail: since.map(M.gmailConnectedOn))
-                        if let lastRead {
-                            SettingsRow(icon: nil, title: M.gmailLastRead, value: M.relative(lastRead))
-                        }
-                    }
-                } else {
-                    accountsGroup
-                    if let lastRead {
-                        SettingsGroup(label: nil) {
-                            SettingsRow(icon: nil, title: M.gmailLastRead, value: M.relative(lastRead))
-                        }
+                accountsSection(fallback: account, since: since)
+                watchSection
+                if access?.sends != true {
+                    Section {
+                        connectRow(M.gmailGrantSend)
+                    } footer: {
+                        Text(M.gmailSendDetail).foregroundStyle(Color.hmMuted)
                     }
                 }
-                watchGroup
-                SettingsGroup(label: nil) {
-                    SettingsRow(icon: nil, title: M.gmailSend, detail: M.gmailSendDetail)
+                if let lastRead {
+                    Section {
+                        DetailFact(M.gmailLastRead, M.relative(lastRead))
+                    }
                 }
-                connectButton(M.gmailGrantSend)
-                addAccountButton
-                disconnectButton
+                disconnectSection
             case .needsReconnect(let unreadSince):
-                if !store.accounts.isEmpty { accountsGroup }
-                SettingsGroup(label: nil) {
-                    SettingsRow(icon: nil, title: M.gmailExpired, warning: unreadSince.map(M.gmailUnreadSince))
+                Section {
+                    connectRow(M.gmailReconnect)
+                } header: {
+                    Text(M.gmailExpired).foregroundStyle(Color.hmMuted)
+                } footer: {
+                    if let unreadSince {
+                        Text(M.gmailUnreadSince(unreadSince)).foregroundStyle(Color.hmDanger)
+                    }
                 }
-                connectButton(M.gmailReconnect)
-                addAccountButton
-                disconnectButton
+                if !store.accounts.isEmpty { accountsSection(fallback: nil, since: nil) }
+                disconnectSection
             case nil:
+                EmptyView()
+            }
+        }
+        .overlay {
+            if store.status == nil {
                 if store.phase == .loading {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+                    ProgressView()
                 } else {
-                    EmptyStateView(Text(M.loadFailed)).frame(minHeight: DesignTokens.Size.emptyMinHeight)
+                    EmptyStateView(Text(M.loadFailed))
                 }
             }
         }
@@ -77,64 +84,71 @@ struct GmailPage: View {
         }
     }
 
-    private func connectButton(_ title: String) -> some View {
-        Button(action: connect) {
-            HStack(spacing: SL.rowGap) {
-                if store.connecting { ProgressView() }
-                Text(title)
-            }
-            .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.pill)
-        }
-        .prominentButton(.bordered)
-        .disabled(store.connecting)
-        .outsideRowCard()
+    private func connectRow(_ title: String) -> some View {
+        ConnectRow(title: title, connecting: store.connecting, action: connect)
     }
 
-    @ViewBuilder private var accountsGroup: some View {
+    private func accountsSection(fallback: String?, since: Date?) -> some View {
         let accounts = store.accounts
-        SettingsGroup(label: M.gmailAccounts) {
+        return Section {
+            if accounts.isEmpty {
+                DetailFact(fallback ?? M.gmailTitle, since.map(M.gmailConnectedOn) ?? M.connectionConnected)
+            }
             ForEach(accounts, id: \.key) { account in
                 Button { selected = account } label: {
-                    SettingsRow(
-                        icon: nil,
-                        title: account.account ?? M.gmailTitle,
-                        detail: account.isDefault && accounts.count > 1 ? M.gmailDefaultAccount : nil,
-                        warning: account.status == "needs_reconnect" ? M.gmailAccountExpired : nil,
-                        chevron: true)
+                    HerActionLabel(title: account.account ?? M.gmailTitle, value: note(account, among: accounts.count))
                 }
+            }
+            if !accounts.isEmpty {
+                ConnectRow(title: M.gmailAddAccount, connecting: false, action: connect)
+                    .disabled(store.connecting)
+            }
+        } header: {
+            Text(M.gmailAccounts).foregroundStyle(Color.hmMuted)
+        }
+        .confirmationDialog(
+            selected?.account ?? M.gmailTitle,
+            isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }),
+            titleVisibility: .visible,
+            presenting: selected
+        ) { account in
+            if account.status == "needs_reconnect" {
+                Button(M.gmailReconnect, action: connect)
+            }
+            if !account.isDefault && account.status == "connected" {
+                Button(M.gmailMakeDefault) { makeDefault(account) }
+            }
+            Button(M.gmailDisconnectAccount, role: .destructive) { disconnectAccount(account) }
+        } message: { _ in
+            Text(M.gmailDisconnectDetail)
+        }
+    }
+
+    private func note(_ account: GmailOverview.Account, among count: Int) -> String? {
+        if account.status == "needs_reconnect" { return M.gmailAccountExpired }
+        return account.isDefault && count > 1 ? M.gmailDefaultAccount : nil
+    }
+
+    @ViewBuilder private var watchSection: some View {
+        if let watching = store.watching {
+            Section {
+                ServerSwitch(isOn: watching.on, change: setWatching) {
+                    Text(M.gmailWatch).foregroundStyle(Color.hmText)
+                }
+            } footer: {
+                Text(watching.on ? M.gmailWatchOn : M.gmailWatchOff).foregroundStyle(Color.hmMuted)
             }
         }
-            .confirmationDialog(
-                selected?.account ?? M.gmailTitle,
-                isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }),
-                titleVisibility: .visible,
-                presenting: selected
-            ) { account in
-                if account.status == "needs_reconnect" {
-                    Button(M.gmailReconnect, action: connect)
-                }
-                if !account.isDefault && account.status == "connected" {
-                    Button(M.gmailMakeDefault) { makeDefault(account) }
-                }
-                Button(M.gmailDisconnectAccount, role: .destructive) { disconnectAccount(account) }
-            } message: { _ in
-                Text(M.gmailDisconnectDetail)
-            }
     }
 
-    @ViewBuilder private var addAccountButton: some View {
-        if !store.accounts.isEmpty { connectButton(M.gmailAddAccount) }
-    }
-
-    @ViewBuilder private var watchGroup: some View {
-        if let watching = store.watching {
-            SettingsGroup(label: nil) {
-                SettingsRow(
-                    icon: nil,
-                    title: M.gmailWatch,
-                    detail: watching.on ? M.gmailWatchOn : M.gmailWatchOff,
-                    isOn: watching.on,
-                    change: setWatching)
+    @ViewBuilder private var disconnectSection: some View {
+        if store.accounts.count <= 1 {
+            Section {
+                Button(M.gmailDisconnect, role: .destructive) { disconnecting = true }
+                    .foregroundStyle(Color.hmDanger)
+                    .disabled(store.connecting)
+            } footer: {
+                Text(M.gmailDisconnectDetail).foregroundStyle(Color.hmMuted)
             }
         }
     }
@@ -147,21 +161,6 @@ struct GmailPage: View {
         }
     }
 
-    @ViewBuilder private var disconnectButton: some View {
-        if store.accounts.count <= 1 {
-            DestructiveRow(title: M.gmailDisconnect) { disconnecting = true }
-                .disabled(store.connecting)
-        }
-    }
-
-    private func note(_ text: String) -> some View {
-        Text(text)
-            .hmType(DesignTokens.TypeScale.caption)
-            .foregroundStyle(Color.hmMuted)
-            .padding(.horizontal, SL.groupLabelPadding)
-            .outsideRowCard()
-    }
-
     private func connect() {
         let session = webAuthenticationSession
         Task {
@@ -172,6 +171,7 @@ struct GmailPage: View {
                     return nil
                 }
             }
+            if outcome == .connected { await reloadAccess() }
             if outcome != .connected && outcome != .cancelled { problem = outcome }
         }
     }

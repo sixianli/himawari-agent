@@ -1,4 +1,5 @@
 import { mkdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { isReferenceOrigin } from "@himawari-agent/gateway-contracts";
 import {
   buildPortableExport,
   canonicalJson,
@@ -107,12 +108,10 @@ function counts(target: Side): Record<string, number> {
     memories: one("memory_records"),
     history: one("memory_history_events"),
     decisions: one("decision_ledger"),
-    signals: one("decision_signals"),
     people: one("memory_people"),
     batches: one("memory_import_batches"),
     runs: one("memory_consolidation_runs"),
     payloads: one("payloads"),
-    prereviews: one("decision_prereviews"),
   };
 }
 
@@ -153,6 +152,7 @@ describe("data export: round trip", () => {
       historyEventsWithoutOriginal: 0,
       decisionTextsWithoutOriginal: 0,
       rulesWithoutOriginal: 0,
+      obsoleteRules: 0,
       externalProposalsWithoutOriginal: 0,
       evidenceNotImported: false,
     });
@@ -256,7 +256,7 @@ describe("data export: round trip", () => {
     expect(everything.includes(Buffer.from("jina-fixture#1"))).toBe(false);
   });
 
-  it("[P1-6] keeps every version of a memory, the owner's rating and the signals", async () => {
+  it("[P1-6] keeps every version of a memory and the owner's rating", async () => {
     const source = await seeded();
     const { files } = await exportOf(source, { evidence: true });
     const target = await side("target-detail");
@@ -274,39 +274,7 @@ describe("data export: round trip", () => {
         .prepare("SELECT owner_rating, rated_at FROM decision_ledger WHERE id = 'd-proactive'")
         .get(),
     ).toEqual({ owner_rating: "useful", rated_at: "2026-11-03T00:00:00.000Z" });
-    expect(counts(target)["signals"]).toBe(1);
     expect(counts(target)["history"]).toBeGreaterThanOrEqual(3);
-  });
-
-  it("[P4-8] carries model pre-ratings through export and import without touching the owner's rating", async () => {
-    const source = await seeded();
-    const { files } = await exportOf(source, { evidence: true });
-    const target = await side("target-prereview");
-    await importInto(target, files, { passphrase: PASSPHRASE });
-    const read = (from: Side) =>
-      from.database
-        .prepare(
-          `SELECT id, decision_id, message_id, calibration_group, status, rating,
-            confidence_permille, history_conflict, failure_code, cost_micros, text_digest
-          FROM decision_prereviews ORDER BY id`,
-        )
-        .all();
-    expect(read(target)).toEqual(read(source));
-    expect(read(target)).toHaveLength(3);
-    expect(
-      target.database
-        .prepare("SELECT owner_rating FROM decision_ledger WHERE id = 'd-candidate'")
-        .pluck()
-        .get(),
-    ).toBeNull();
-  });
-
-  it("[P4-8][reverse] pre-ratings are not imported without the passphrase", async () => {
-    const source = await seeded();
-    const { files } = await exportOf(source, { evidence: true });
-    const target = await side("target-prereview-nopass");
-    await importInto(target, files);
-    expect(counts(target)["prereviews"]).toBe(0);
   });
 
   it("[P1-6][reverse] a changed rating, a deleted line or a changed text makes the comparison fail", async () => {
@@ -515,6 +483,15 @@ describe("data export: manifest and files are checked before anything is written
       DATA_EXPORT_ERROR_CODES.FORMAT_UNSUPPORTED,
     ],
     [
+      "an export in the old v8 format, which did not say where each memory came from",
+      (files) => {
+        const manifest = JSON.parse(decoder.decode(files.get(MANIFEST_FILE)));
+        manifest.format = "himawari.data-export.v8";
+        return new Map(files).set(MANIFEST_FILE, encoder.encode(JSON.stringify(manifest)));
+      },
+      DATA_EXPORT_ERROR_CODES.FORMAT_UNSUPPORTED,
+    ],
+    [
       "a different migration number",
       (files) => {
         const manifest = JSON.parse(decoder.decode(files.get(MANIFEST_FILE)));
@@ -597,14 +574,16 @@ describe("data export: Markdown maps back to the machine-readable data", () => {
     const parsed = parsePortable(files, source.migrationSequence);
     expect(checkMarkdownMapping(files, parsed.memories)).toEqual([]);
     expect(manifest.counts.markdownMemories).toBe(
-      parsed.memories.filter(({ status, tentative }) => status === "active" && !tentative).length,
+      parsed.memories.filter(
+        ({ status, origin }) => status === "active" && !isReferenceOrigin(origin),
+      ).length,
     );
     const markdown = [...files]
       .filter(([path]) => path.startsWith("memory/"))
       .map(([, bytes]) => decoder.decode(bytes))
       .join("\n");
     expect(markdown).toContain("〔m:m-plain〕");
-    expect(markdown).not.toContain("m-tentative");
+    expect(markdown).not.toContain("m-outside");
     expect(markdown).not.toContain("m-archived");
     const index = decoder.decode(files.get("MEMORY.md"));
     expect(index).toContain("不是指令");
@@ -934,18 +913,8 @@ describe("data export: determinism and the directory", () => {
     expect(names).toEqual(["[已扣留:1]", "[已扣留:2]"]);
   });
 
-  it("[P1-6] masks secrets in a signal detail and in the decision counts", async () => {
+  it("[P1-6] masks secrets in the decision counts", async () => {
     const source = await seeded();
-    source.database
-      .prepare(
-        `INSERT INTO decision_signals (id, owner_id, agent_id, decision_id, signal, occurred_at, delay_ms, detail, source_ref, recorded_at)
-        VALUES ('sig-2', ?, ?, 'd-proactive', 'opened', '2026-11-01T00:06:00.000Z', 360000, ?, 'open-2', '2026-11-01T00:06:01.000Z')`,
-      )
-      .run(
-        source.ownerId,
-        source.agentId,
-        JSON.stringify({ [`key-${SECRET_API_KEY}`]: `v-${SECRET_API_KEY}` }),
-      );
     source.database
       .prepare("UPDATE decision_ledger SET counts = ? WHERE id = 'd-proactive'")
       .run(JSON.stringify({ [`k-${SECRET_API_KEY}`]: 1 }));

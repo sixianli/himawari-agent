@@ -18,15 +18,25 @@ import {
   readProgramPort,
 } from "./device-program.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
+import {
+  DEVICE_VOICE_CALL_PATH,
+  type DeviceVoiceCallOptions,
+  deviceVoiceCallUpgrades,
+  readVoiceCallQuery,
+  VOICE_FRONT_SOCKET_PATH,
+} from "./device-voice-call.js";
 import type { PairedDeviceService } from "./paired-device-service.js";
 import { socketsOfService } from "./service-closing-sockets.js";
+import { dropWhenSilent } from "./socket-heartbeat.js";
 
 export const DEVICE_BROWSER_LIVE_PATH =
   /^\/api\/device\/v1\/threads\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/browser\/live$/u;
 export const DEVICE_BROWSER_LIVE_MESSAGE_BYTES = 64 * 1024;
-const LIVE_QUERY_KEYS = ["browser", "maxHeight", "maxWidth", "quality"] as const;
+const LIVE_QUERY_KEYS = ["maxHeight", "maxWidth", "quality"] as const;
 const LIVE_CARD_KEY = "card";
+const LIVE_IGNORED_KEY = "browser";
 const LIVE_CARD = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/u;
+const LIVE_PING_MS = 5_000;
 const LIVE_SIZE = { minimum: 64, maximum: 4096 } as const;
 
 export type DeviceBrowserLiveMessage = Readonly<Record<string, unknown>>;
@@ -41,7 +51,6 @@ export interface DeviceBrowserLive {
 export interface DeviceBrowserLiveRequest {
   readonly authentication: GatewayAuthenticationContext;
   readonly threadId: string;
-  readonly browser: "owner" | "public";
   readonly card?: string;
   readonly maxWidth: number;
   readonly maxHeight: number;
@@ -51,9 +60,11 @@ export interface DeviceBrowserLiveRequest {
 export interface DeviceBrowserLiveOptions {
   readonly publicOrigin: URL;
   readonly closing: AbortSignal;
+  readonly heartbeatMs?: number;
   readonly devices: Pick<PairedDeviceService, "authenticate">;
   readonly open?: (request: DeviceBrowserLiveRequest) => Promise<DeviceBrowserLive>;
   readonly chrome?: DeviceBrowserChromeOptions;
+  readonly voice?: DeviceVoiceCallOptions;
   readonly program?: Pick<DeviceProgramPort, "connect">;
 }
 
@@ -86,17 +97,16 @@ export function readBrowserLiveQuery(rawQuery: string) {
   const parameters = new URLSearchParams(rawQuery);
   const card = parameters.get(LIVE_CARD_KEY);
   if (card !== null && !LIVE_CARD.test(card)) throw new LiveRefused(400);
-  const keys = [...parameters.keys()].filter((key) => key !== LIVE_CARD_KEY).sort();
+  const keys = [...parameters.keys()]
+    .filter((key) => key !== LIVE_CARD_KEY && key !== LIVE_IGNORED_KEY)
+    .sort();
   if (
     parameters.getAll(LIVE_CARD_KEY).length > 1 ||
     keys.length !== LIVE_QUERY_KEYS.length ||
     keys.some((key, index) => key !== LIVE_QUERY_KEYS[index])
   )
     throw new LiveRefused(400);
-  const browser = parameters.get("browser");
-  if (browser !== "owner" && browser !== "public") throw new LiveRefused(400);
   return {
-    browser: browser as "owner" | "public",
     ...(card === null ? {} : { card }),
     maxWidth: whole(parameters.get("maxWidth") ?? undefined, LIVE_SIZE.minimum, LIVE_SIZE.maximum),
     maxHeight: whole(
@@ -169,6 +179,7 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
   const chrome = options.chrome
     ? deviceBrowserChromeUpgrade(options.chrome, options.closing)
     : null;
+  const voice = options.voice ? deviceVoiceCallUpgrades(options.voice, options.closing) : null;
   const connectProgram = deviceProgramConnections(options.closing);
   const { program } = options;
   const authenticated = (request: IncomingMessage, path: string, rawQuery: string) =>
@@ -203,6 +214,24 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
           if (refused !== null) throw new LiveRefused(refused);
           return;
         }
+        if (path === VOICE_FRONT_SOCKET_PATH && voice) {
+          if (rawQuery !== "") throw new LiveRefused(400);
+          if (!voice.front(request, socket, head)) throw new LiveRefused(401);
+          return;
+        }
+        const calledThreadId = DEVICE_VOICE_CALL_PATH.exec(path)?.[1];
+        if (calledThreadId && request.method === "GET" && voice) {
+          const asked = readVoiceCallQuery(rawQuery);
+          if (!asked) throw new LiveRefused(400);
+          const { authentication, device } = await authenticated(request, path, rawQuery);
+          await voice.phone(request, socket, head, {
+            authentication,
+            deviceId: device.id,
+            threadId: calledThreadId,
+            ...asked,
+          });
+          return;
+        }
         const programThread = DEVICE_PROGRAM_CONNECTION_PATH.exec(path)?.[1];
         if (programThread && request.method === "GET" && program) {
           const port = readProgramPort(rawQuery);
@@ -233,7 +262,10 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
           live.close();
           throw new LiveRefused(503);
         }
-        upgrade(request, socket, head, (connection) => bridge(connection, live));
+        upgrade(request, socket, head, (connection) => {
+          bridge(connection, live);
+          dropWhenSilent(connection, options.heartbeatMs ?? LIVE_PING_MS);
+        });
       } catch (error) {
         refuse(socket, statusOf(error));
       }

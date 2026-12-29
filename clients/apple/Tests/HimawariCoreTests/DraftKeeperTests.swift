@@ -33,6 +33,41 @@ import Testing
         #expect(back.hasContent)
     }
 
+    @Test func aReplyToAFewWordsComesBackAfterARelaunchAndReplyingToAnotherMessageForgetsThem() async {
+        let keeper = DraftKeeper(store: store, files: nil)
+        let draft = keeper.draft(in: thread)
+        draft.quote("message-1", picked: PickedWords(from: 3, until: 8))
+        await keeper.settled()
+
+        let back = await relaunched()
+        #expect(back.quoting == "message-1")
+        #expect(back.picked == PickedWords(from: 3, until: 8))
+
+        back.quoting = "message-2"
+        #expect(back.picked == nil)
+    }
+
+    @Test func aDraftKeptBeforeWordsCouldBePickedStillOpens() async {
+        try? store.write(DraftDisk.wordsName, Data(#"{"\#(thread)":{"text":"带伞吗","quoting":"message-1","attachments":[]}}"#.utf8))
+        let back = await relaunched()
+        #expect(back.text == "带伞吗")
+        #expect(back.quoting == "message-1")
+        #expect(back.picked == nil)
+    }
+
+    @Test func aHeldPasswordIsNotKeptOnDiskAndTheWordsAroundItAre() async {
+        let keeper = DraftKeeper(store: store, files: nil)
+        let draft = keeper.draft(in: thread)
+        draft.text = "周五看电影，密码是Blue7River，先订"
+        await keeper.settled()
+        #expect(draft.holdBack(draft.text))
+        await keeper.settled()
+        let words = store.read(DraftDisk.wordsName).map { String(decoding: $0, as: UTF8.self) }
+        #expect(words?.contains("Blue7River") == false)
+        #expect(await relaunched().text == "周五看电影，密码是，先订")
+        #expect(draft.text == "周五看电影，密码是Blue7River，先订")
+    }
+
     @Test func aNamedSkillIsStillThereAfterTheAppWasKilledAndGoneOnceItWasSent() async {
         let skill = NamedSkill(name: "expense-report", title: "做报销表")
         let keeper = DraftKeeper(store: store, files: nil)

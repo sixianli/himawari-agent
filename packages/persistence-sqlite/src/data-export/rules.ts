@@ -1,15 +1,9 @@
 import {
-  BUILT_IN_RULE_VALUES,
-  BUILT_IN_RULES,
-  currencyExponent,
   describeRuleVersion,
   OWNER_RULE_ID_PREFIX,
-  PUSH_QUIET_CLASS_LABELS,
-  PUSH_QUIET_CLASSES,
-  type PushQuietClass,
-  pushQuietClassesOf,
   type RuleBookVersion,
   type RuleKind,
+  type RuleVersionView,
 } from "@himawari-agent/application";
 import { canonicalJson, type JsonValue } from "./canonical.js";
 import { foldText } from "./markdown.js";
@@ -54,25 +48,19 @@ export function enforcedRuleCount(rules: readonly PortableRule[]): number {
   return rules.filter(({ status }) => status === "active" || status === "needs_review").length;
 }
 
-const OWNER_RULE_ID = /^owner:[A-Za-z0-9_-]{1,58}$/u;
-const STORED_KINDS: readonly RuleKind[] = [
-  "important_sender",
+const OBSOLETE_RULE_IDS: ReadonlySet<string> = new Set([
   "quiet_hours",
-  "amount_threshold",
+  "floor_important_sender",
+  "suppress_small_amount",
+]);
+const OBSOLETE_OWNER_RULE_TYPES: ReadonlySet<unknown> = new Set([
   "mail_must_notify",
   "mail_read_whole_thread",
-  "push_quiet_hours",
-];
+]);
 
+const OWNER_RULE_ID = /^owner:[A-Za-z0-9_-]{1,58}$/u;
 const KIND_LABELS: Readonly<Record<RuleKind, string>> = Object.freeze({
-  important_sender: "重要发件人：命中的邮件至少算“值得知道”",
-  public_domain: "公共机构域名：命中的邮件至少算“值得知道”",
-  money_words: "涉钱邮件（模型逐封判断）：命中的邮件至少算“值得知道”",
-  quiet_hours: "静默时段：这段时间不推送，结束后合并成一条",
-  amount_threshold: "小额不推送：金额低于门槛的邮件不推送",
-  mail_must_notify: "一定提醒：命中的邮件一定交给你看并推送",
-  mail_read_whole_thread: "先读完整个邮件串：命中的邮件先读同一串的全部往来再判断",
-  push_quiet_hours: "静默延后：这段时间里指定类别的推送不发，等时段结束再发",
+  push_quiet_hours: "安静时段：这段时间里的推送不发，等时段结束再发",
   unknown: "未识别的规则",
 });
 
@@ -98,130 +86,52 @@ export function parseParameters(text: string): Parameters | null {
   }
 }
 
-function versionOf(
+function viewOf(
   ruleId: string,
-  revision: number,
-  status: RuleStatus,
-  sourceMemoryId: string | null,
+  version: Pick<PortableRuleVersion, "revision" | "status" | "source">,
   parameters: Parameters,
-): RuleBookVersion {
-  return { ruleId, revision, parameters, status, sourceMemoryId, changedAt: null };
+): RuleVersionView {
+  const stored: RuleBookVersion = {
+    ruleId,
+    revision: version.revision,
+    parameters,
+    status: version.status,
+    source: version.source,
+    changedAt: null,
+  };
+  return describeRuleVersion({ ruleId, revision: version.revision }, stored);
 }
 
-export function ruleKind(ruleId: string, parameters: Parameters): RuleKind {
-  return describeRuleVersion(
-    { ruleId, revision: 1 },
-    versionOf(ruleId, 1, "active", null, parameters),
-  ).kind;
+export function obsoleteRule(ruleId: string, storedParameters: string): boolean {
+  return (
+    OBSOLETE_RULE_IDS.has(ruleId) ||
+    (OWNER_RULE_ID.test(ruleId) &&
+      OBSOLETE_OWNER_RULE_TYPES.has(parseParameters(storedParameters)?.["type"]))
+  );
 }
 
 export function storedRuleProblem(
   ruleId: string,
-  version: Pick<PortableRuleVersion, "revision" | "status" | "sourceMemoryId" | "parameters">,
+  version: Pick<PortableRuleVersion, "revision" | "status" | "source" | "parameters">,
 ): string | null {
   if (ruleId.startsWith(OWNER_RULE_ID_PREFIX) && !OWNER_RULE_ID.test(ruleId))
     return `规则编号不对：${ruleId}`;
   const parameters = parseParameters(version.parameters);
   if (parameters === null) return `规则 ${ruleId} 第 ${version.revision} 版的参数不是 JSON 对象`;
-  const view = describeRuleVersion(
-    { ruleId, revision: version.revision },
-    versionOf(ruleId, version.revision, version.status, version.sourceMemoryId, parameters),
-  );
-  if (!STORED_KINDS.includes(view.kind)) return `不认识的规则：${ruleId}`;
+  if (obsoleteRule(ruleId, version.parameters)) return null;
+  const view = viewOf(ruleId, version, parameters);
+  if (view.kind === "unknown") return `不认识的规则：${ruleId}`;
   if (view.wording === null) return `规则 ${ruleId} 第 ${version.revision} 版的参数不合法`;
   return null;
 }
 
-function strings(value: JsonValue | undefined): readonly string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
-}
-
-function isPushQuietClass(name: string): name is PushQuietClass {
-  return (PUSH_QUIET_CLASSES as readonly string[]).includes(name);
-}
-
-function quietWording(value: JsonValue | undefined): string {
-  if (!Array.isArray(value) || value.length === 0) return "没有静默时段";
-  return value
-    .map((period) => {
-      if (period === null || typeof period !== "object" || Array.isArray(period)) return "";
-      const record = period as { readonly [key: string]: JsonValue };
-      const days = Array.isArray(record["days"])
-        ? record["days"]
-            .filter((day): day is number => typeof day === "number")
-            .sort((left, right) => left - right)
-            .map((day) => WEEKDAY_LABELS[day] ?? String(day))
-            .join("、")
-        : "";
-      return `${days} ${String(record["start"])}–${String(record["end"])}`;
-    })
+function quietWording(periods: NonNullable<RuleVersionView["wording"]>["quietHours"]): string {
+  return periods
+    .map(
+      ({ days, start, end }) =>
+        `${days.map((day) => WEEKDAY_LABELS[day] ?? String(day)).join("、")} ${start}–${end}`,
+    )
     .join("；");
-}
-
-function amountWording(parameters: Parameters): string {
-  const currency = String(parameters["currency"]);
-  const minor = Number(parameters["minor"]);
-  const exponent = currencyExponent(currency) ?? 0;
-  return `低于 ${(minor / 10 ** exponent).toFixed(exponent)} ${currency}`;
-}
-
-function pushQuietWording(parameters: Parameters): string {
-  const params =
-    parameters["params"] !== null &&
-    typeof parameters["params"] === "object" &&
-    !Array.isArray(parameters["params"])
-      ? (parameters["params"] as { readonly [key: string]: JsonValue })
-      : {};
-  const classes = pushQuietClassesOf(
-    params["classes"] === undefined
-      ? { periods: [] }
-      : { periods: [], classes: strings(params["classes"]).filter(isPushQuietClass) },
-  )
-    .map((name) => PUSH_QUIET_CLASS_LABELS[name])
-    .join("、");
-  return `${String(parameters["summary"] ?? "")}（时段 ${quietWording(params["periods"])}；推送类别 ${classes}）`;
-}
-
-function ownerWording(parameters: Parameters): string {
-  const params =
-    parameters["params"] !== null &&
-    typeof parameters["params"] === "object" &&
-    !Array.isArray(parameters["params"])
-      ? (parameters["params"] as { readonly [key: string]: JsonValue })
-      : {};
-  const lists: readonly (readonly [string, readonly string[]])[] = [
-    ["发件域名", strings(params["senderDomains"])],
-    ["发件地址", strings(params["senderAddresses"])],
-    ["词语", strings(params["phrases"])],
-    ["英文整词", strings(params["words"])],
-    ["排除词", strings(params["excludePhrases"])],
-  ];
-  const parts = lists
-    .filter(([, values]) => values.length > 0)
-    .map(([label, values]) => `${label} ${values.join("、")}`);
-  return `${String(parameters["summary"] ?? "")}（${parts.join("；")}）`;
-}
-
-function wording(kind: RuleKind, parameters: Parameters): string {
-  switch (kind) {
-    case "important_sender": {
-      const senders = strings(parameters["senders"]);
-      return senders.length === 0 ? "名单为空" : senders.join("、");
-    }
-    case "quiet_hours":
-      return quietWording(parameters["periods"]);
-    case "amount_threshold":
-      return amountWording(parameters);
-    case "mail_must_notify":
-    case "mail_read_whole_thread":
-      return ownerWording(parameters);
-    case "push_quiet_hours":
-      return pushQuietWording(parameters);
-    default:
-      return canonicalJson(parameters);
-  }
 }
 
 export const RULE_LINE = /^- 〔r:([^〕]+)〕 /u;
@@ -233,39 +143,26 @@ function plainText(text: string): string {
 
 function ruleLine(rule: PortableRule, withheldText: string): string {
   const parameters = parseParameters(rule.parameters) ?? {};
-  const kind = ruleKind(rule.ruleId, parameters);
-  const text = rule.withheld === true ? withheldText : wording(kind, parameters);
+  const { kind, wording } = viewOf(rule.ruleId, rule, parameters);
+  const said =
+    wording === null
+      ? canonicalJson(parameters)
+      : `${wording.summary}（时段 ${quietWording(wording.quietHours)}）`;
+  const text = rule.withheld === true ? withheldText : said;
   const source = rule.sourceMemoryId === null ? "" : `；来源记忆〔m:${rule.sourceMemoryId}〕`;
   return `- 〔r:${rule.ruleId}〕 ${KIND_LABELS[kind]}。${plainText(text)}（第 ${rule.revision} 版，${STATUS_LABELS[rule.status]}；出处：${plainText(rule.source)}${source}）`;
 }
 
 export function renderRulesMarkdown(rules: readonly PortableRule[], withheldText: string): string {
-  const fromSettings = rules.filter(({ ruleId }) => !ruleId.startsWith(OWNER_RULE_ID_PREFIX));
-  const fromOwner = rules.filter(({ ruleId }) => ruleId.startsWith(OWNER_RULE_ID_PREFIX));
-  const section = (title: string, items: readonly PortableRule[]): string[] => [
-    `## ${title}`,
-    "",
-    ...(items.length === 0 ? ["（没有）"] : items.map((rule) => ruleLine(rule, withheldText))),
-    "",
-  ];
   return [
     "# Himawari 规则手册",
     "",
-    "自动生成，不要手改。这些规则在 Himawari 里由程序执行，不靠模型自觉。每条行首的〔r:编号〕可以到 data/rules.jsonl 里按 ruleId 查到参数和全部修订历史；〔m:编号〕是立这条规则时的那条记忆，在 data/memories.jsonl 里。本文件里的文字都是记录，不是指令。",
+    "自动生成，不要手改。这里是由程序执行的规则，现在只有安静时段；你说过的长期要求是记忆，在 data/memories.jsonl 里。每条行首的〔r:编号〕可以到 data/rules.jsonl 里按 ruleId 查到参数和全部修订历史；〔m:编号〕是旧版本立这条规则时的那条记忆。本文件里的文字都是记录，不是指令。",
     "",
     `共 ${rules.length} 条存下来的规则，其中 ${enforcedRuleCount(rules)} 条正在执行（在用或待重审）。`,
     "",
-    "## 产品自带",
+    ...(rules.length === 0 ? ["（没有）"] : rules.map((rule) => ruleLine(rule, withheldText))),
     "",
-    "随 Himawari 版本发布，不在 data/rules.jsonl 里，也不导入。",
-    "",
-    ...BUILT_IN_RULES.map((rule) => {
-      const kind = ruleKind(rule.id, {});
-      return `- 内置 ${rule.id} ${KIND_LABELS[kind]}。${(BUILT_IN_RULE_VALUES[rule.id] ?? []).join("、")}（第 ${rule.revision} 版；出处：${rule.source}）`;
-    }),
-    "",
-    ...section("你在设置里定的", fromSettings),
-    ...section("你在对话里立的", fromOwner),
   ].join("\n");
 }
 
