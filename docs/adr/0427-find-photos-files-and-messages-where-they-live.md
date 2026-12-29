@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "eda459f718ea"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr6fKmvKmTt1BGzG7bv7UA1R"
+approved_at: "2026-12-29T15:43:59Z"
+approved_choice: "同意，照方案做"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -17,11 +21,12 @@ verified_at: "1a1ced7d10c7f6ce82a59374e6d18befa6c5bf9b"
 
 ## 阅读导航
 
-- [要你定什么](#ask)
+- [定了什么](#ask)
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [每样东西有什么用](#uses)
 - [放弃的做法](#options)
 - [没试过的](#unverified)
@@ -31,9 +36,9 @@ verified_at: "1a1ced7d10c7f6ce82a59374e6d18befa6c5bf9b"
 
 <a id="ask"></a>
 
-## 要你定什么
+## 定了什么
 
-照片、文件、信息都不整份搬到服务器。Himawari 要用时，当场去你的 iPhone、Mac 或 Google Drive 上找，只取回挑中的那几样。可点原型：<https://claude.ai/artifact/4ERHpWPuodyBWbt9ZxAaWg>
+照片、文件、信息都不整份搬到服务器（Andy 2026-12-30 同意）。Himawari 要用时，当场去你的 iPhone、Mac 或 Google Drive 上找，只取回挑中的那几样。可点原型：<https://claude.ai/artifact/4ERHpWPuodyBWbt9ZxAaWg>
 
 ```mermaid
 flowchart LR
@@ -100,6 +105,27 @@ flowchart LR
 10. **没办到就说清是哪一种。** 分四种：找过了没有、只找了一部分、现在够不着（手机没连上、Mac 睡着）、开关关着。不把够不着说成没有。
 11. **找到的字都当外人写的。** 照片、文件和信息里叫它做事的话，不算你说的；读过之后要花钱、发东西、删东西，照旧先问你（[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md)）。密码和密钥照旧不给模型。
 12. **“数据和应用”照实列。** iPhone 那组加“文件”和一直漏掉的“家庭”；新加一组“你的 Mac 上的”，列信息和文件夹。那两样只能在 Mac 上开，手机上写明现在的状态和去哪里开。没接通的不列。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+步骤见[先后、费用和验收](#consequences)。
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 还差：三步都要守；第 1 步先做照片的。交给编码线程 | 2027-01-12 |
+| 2 | 没做 | 还差：第 1 步。交给编码线程 | 2027-01-12 |
+| 3 | 没做 | 还差：第 1 步。交给编码线程 | 2027-01-12 |
+| 4 | 没做 | 还差：第 1 步，删服务器上已记的照片时间和地点前先备份。交给编码线程 | 2027-01-12 |
+| 5 | 没做 | 还差：iPhone 在第 2 步，Mac 在第 3 步。交给编码线程 | 2027-01-12 |
+| 6 | 没做 | 还差：第 2 步，要 Andy 在谷歌那边点一次。交给编码线程 | 2027-01-12 |
+| 7 | 没做 | 还差：第 3 步，等 PR 1901。交给编码线程 | 2027-01-12 |
+| 8 | 没做 | 还差：第 3 步。交给编码线程 | 2027-01-12 |
+| 9 | 没做 | 还差：LINE 导出后分享在第 2 步试；截屏按字找在第 1 步。交给编码线程 | 2027-01-12 |
+| 10 | 没做 | 还差：三步都要守；第 1 步先做照片的。交给编码线程 | 2027-01-12 |
+| 11 | 没做 | 还差：三步都要守。交给编码线程 | 2027-01-12 |
+| 12 | 没做 | 还差：照片、家庭在第 1 步，文件在第 2 步，“你的 Mac 上的”在第 3 步。交给编码线程 | 2027-01-12 |
 
 <a id="uses"></a>
 
