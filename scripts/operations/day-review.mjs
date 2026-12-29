@@ -9,6 +9,7 @@ const PAUSED = new Set(["runtime.suspended", "runtime.handover_paused"]);
 const PLAN_REFUSES = new Set([401, 402, 403, 429]);
 const LONGEST = { said: 900, answer: 1800, arguments: 260, result: 260 };
 const MOST_CHARACTERS = 240_000;
+const JOB_THREAD = /^thread:(?:subthread|trial|trial-bench):/u;
 const QUOTA_WITHIN_MS = 15_000;
 const ANSWER_WITHIN_MS = 300_000;
 const MOST_OUTPUT_TOKENS = 24_000;
@@ -147,7 +148,12 @@ export function dayOf(traces, mostCharacters = MOST_CHARACTERS) {
   );
   const rounds = [];
   let quiet = 0;
+  let jobs = 0;
   for (const run of runs) {
+    if (JOB_THREAD.test(run.threadId ?? "")) {
+      jobs += 1;
+      continue;
+    }
     const name = `R${rounds.length + 1}`;
     const text = roundText(run, name);
     if (text === null) quiet += 1;
@@ -160,7 +166,7 @@ export function dayOf(traces, mostCharacters = MOST_CHARACTERS) {
     size -= dropped.text.length;
     cut.push(dropped.id);
   }
-  return { rounds, quiet, cut };
+  return { rounds, quiet, jobs, cut };
 }
 
 const bare = (text) => text.replace(/\s+/gu, "");
@@ -282,7 +288,7 @@ async function main([configFile, databaseFile, outFile, ...traceFiles]) {
     traceFiles.map((file) => JSON.parse(readFileSync(file, "utf8"))),
     price ? charactersWithin({ mostUsd, price }) : undefined,
   );
-  say("read", { rounds: day.rounds.length, quiet: day.quiet, cut: day.cut.length });
+  say("read", { rounds: day.rounds.length, quiet: day.quiet, jobs: day.jobs, cut: day.cut.length });
   const write = (value) => writeFileSync(outFile, JSON.stringify(value, null, 1));
   if (day.rounds.length === 0) {
     write({ found: [] });

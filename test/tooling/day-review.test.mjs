@@ -170,6 +170,22 @@ describe("what the reviewer is given", () => {
     expect(text).not.toContain("没什么要说的");
   });
 
+  it("REVERSE: leaves out jobs and trials that report back, since the owner only reads what comes back", () => {
+    const elsewhere = (threadId) => ({ ...againRound, id: `run:${threadId}`, threadId });
+    const day = dayOf([
+      {
+        runs: [
+          { ...shotRound, threadId: "thread:065ac9cb" },
+          elsewhere("thread:subthread:1"),
+          elsewhere("thread:trial:1"),
+          elsewhere("thread:trial-bench:1"),
+        ],
+      },
+    ]);
+    expect(day.rounds.map(({ id }) => id)).toEqual(["run:shot"]);
+    expect(day.jobs).toBe(3);
+  });
+
   it("drops the oldest rounds and says so when a day is too long for one look", () => {
     const long = (index) => ({
       ...againRound,
@@ -387,7 +403,7 @@ describe("the nightly look at the day, run the way the production host runs it",
   it("reads all 24 hours, asks the chat model with the exam key, prints only counts and seals the words", async () => {
     const { review, opened, asked, calls } = await host({ reply: { content: found } });
     const { status, output } = await review("exam-key\n2026-12-26T09:00+09:00\n");
-    expect(output).toContain('OPS_DAY_REVIEW read {"rounds":2,"quiet":0,"cut":0}');
+    expect(output).toContain('OPS_DAY_REVIEW read {"rounds":2,"quiet":0,"jobs":0,"cut":0}');
     expect(output).toContain(
       'OPS_DAY_REVIEW found {"total":1,"high":1,"dropped":0,"kinds":{"said_not_done":1}}',
     );
