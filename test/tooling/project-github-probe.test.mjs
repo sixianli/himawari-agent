@@ -112,6 +112,7 @@ function refusingRelease(refusal) {
     "platform-node/dist/index.js": `export class GithubApp { async repositoryToken() { throw new Error(${JSON.stringify(refusal)}); } }`,
     "agent-service/dist/production-project-github.js":
       "export class ProjectGithub {}\nexport const lineBranchPrefix = (id) => `himawari/`.concat(id, `/`);",
+    "agent-service/dist/production-project-merging.js": "export class ProjectMerging {}",
   };
   writeFileSync(path.join(release, "package.json"), JSON.stringify({ type: "module" }));
   for (const [name, text] of Object.entries(modules)) {
