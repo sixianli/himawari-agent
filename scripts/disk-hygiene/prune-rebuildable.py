@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-REBUILDABLE_FILES = ('*.bundle', 'node-modules.tar.gz', '*-abi[0-9]*-*.tar.gz', 'python-[0-9]*.tar.gz')
+REBUILDABLE_FILES = ('*.bundle', 'node-modules.tar.gz', '*-abi[0-9]*-*.tar.gz', 'python-[0-9]*.tar.gz', 'source-build-inputs.json', 'node-modules.json', 'npm-ls.json')
 TEMPORARY_COPY_PARENTS = ('doc-check',)
 SKIPPED_DIRECTORIES = ('.git', 'node_modules')
 DATED_PACKET = re.compile(r'^\d{4}-\d{2}-\d{2}-')

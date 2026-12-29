@@ -2013,6 +2013,25 @@ class HermesCleanupTest(unittest.TestCase):
                 path = Path(str(work) + name) if name.startswith('-') else work / name
                 self.assertEqual(path.exists(), not removed, name)
 
+    def test_the_builder_keeps_the_newest_runs_whole_and_nothing_of_the_older_ones(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = {name: str(root / name) for name in ('workRoot', 'scriptRoot', 'evidenceRoot')}
+            runs = ['c%d-e9d30b22-202612%02dt010000' % (day, day) for day in range(10, 18)]
+            shapes = [('workRoot', '%s'), ('workRoot', '%s-inputs'), ('workRoot', '%s-checks'), ('scriptRoot', '%s'), ('evidenceRoot', 'sixth-source-inputs-%s'), ('evidenceRoot', 'install-%s')]
+            for run in runs:
+                for place, shape in shapes:
+                    (root / place / (shape % run) / 'deep').mkdir(parents=True)
+                (root / 'evidenceRoot' / ('install-%s.log' % run)).write_text('x')
+            other = root / 'workRoot' / 'by-hand'
+            other.mkdir()
+            child = subprocess.run(['bash', '-c', packet_maker.builder_sweep_command(settings)], capture_output=True, text=True, check=True)
+            self.assertEqual(child.stdout.strip(), 'runs=8 swept=3 left=5')
+            for run in runs:
+                left = [path for path in root.glob('*/*') if run in path.name]
+                self.assertEqual(len(left), 0 if run in runs[:3] else 7, run)
+            self.assertTrue(other.exists())
+
     def test_prepare_cleans_hermes_and_the_local_work_directory_even_when_it_fails(self):
         source = (HERE / 'make-packet.py').read_text()
         body = source[source.index('def prepare(arguments):'):source.index('def build_packet(')]
