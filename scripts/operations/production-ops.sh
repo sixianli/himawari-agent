@@ -2397,7 +2397,41 @@ if [[ "$action" == backup-run ]]; then
 const fs = require("node:fs");
 const { DatabaseSync } = require("node:sqlite");
 const { execFileSync } = require("node:child_process");
+const { Worker } = require("node:worker_threads");
 const [databasePath, device, doneFile, fsyncFile] = process.argv.slice(2);
+const overwrite = `
+  const fs = require("node:fs");
+  const { parentPort, workerData } = require("node:worker_threads");
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  const handle = fs.openSync(workerData.file, "w", 0o600);
+  fs.writeSync(handle, Buffer.alloc(65536, 1));
+  fs.fsyncSync(handle);
+  const block = Buffer.alloc(4096, 2);
+  for (;;) {
+    const begun = performance.now();
+    fs.writeSync(handle, block, 0, block.length, 0);
+    fs[workerData.sync](handle);
+    parentPort.postMessage(performance.now() - begun);
+    Atomics.wait(wait, 0, 0, 50);
+  }
+`;
+const overwrites = ["fsyncSync", "fdatasyncSync"].map((sync) => {
+  const file = `${fsyncFile}-${sync}`;
+  const taken = { name: `overwrite_${sync.replace("Sync", "")}`, file, now: [], all: [] };
+  taken.worker = new Worker(overwrite, { eval: true, workerData: { file, sync } });
+  taken.worker.on("message", (ms) => {
+    taken.now.push(ms);
+    taken.all.push(ms);
+  });
+  taken.worker.on("error", () => {});
+  return taken;
+});
+const spread = (times) => {
+  if (times.length === 0) return "none";
+  const sorted = [...times].sort((left, right) => left - right);
+  const at = (share) => sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))].toFixed(1);
+  return `${at(0.5)}/${at(0.99)}/${at(1)}ms`;
+};
 const fsyncTime = () => {
   const begun = process.hrtime.bigint();
   try {
@@ -2463,13 +2497,18 @@ const tick = () => {
     : "disk=n/a";
   previous = current;
   previousAt = now;
-  console.log(`OPS_BACKUP_SAMPLE t=${Math.round((now - started) / 1000)}s phase=${phase()} ${io} io_psi=${pressure("io")} cpu_psi=${pressure("cpu")} mem_psi=${pressure("memory")} load=${fs.readFileSync("/proc/loadavg", "utf8").split(" ").slice(0, 1)} ${memory()} db_read=${query()} fsync=${fsyncTime()}`);
+  console.log(`OPS_BACKUP_SAMPLE t=${Math.round((now - started) / 1000)}s phase=${phase()} ${io} io_psi=${pressure("io")} cpu_psi=${pressure("cpu")} mem_psi=${pressure("memory")} load=${fs.readFileSync("/proc/loadavg", "utf8").split(" ").slice(0, 1)} ${memory()} db_read=${query()} fsync=${fsyncTime()} ${overwrites.map(({ name, now }) => `${name}=${spread(now.splice(0))}`).join(" ")}`);
 };
 const timer = setInterval(() => {
   tick();
   if (fs.existsSync(doneFile)) {
     clearInterval(timer);
     fs.rmSync(fsyncFile, { force: true });
+    for (const { name, file, all, worker } of overwrites) {
+      console.log(`OPS_BACKUP_OVERWRITE ${name} samples=${all.length} p50/p99/max=${spread(all)}`);
+      worker.terminate();
+      fs.rmSync(file, { force: true });
+    }
   }
 }, 3000);
 JS
