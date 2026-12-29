@@ -4779,6 +4779,16 @@
     "changedIn": "ADR 0401",
     "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
   },
+  "voice.addressee-question": {
+    "sha256": "619307e1d3715c7e60604445a8cb3ebf1384c24ac0ac2f717df309891905a3e5",
+    "changedIn": "I-261229-x8tf",
+    "reason": "手机听到的话先看是不是对 Himawari 说的；孩子喊大人、跟身边的人说话、电视声不答也不写进聊天，拿不准就当成用户说的"
+  },
+  "voice.claims-question": {
+    "sha256": "c46adf31b562b74de52b381d0859aa4f0e244d48ff7de729f6b4b9aad5c14b2e",
+    "changedIn": "I-261229-dft1",
+    "reason": "新加：快模型写好的回话先核对再念，说得像已经记下、查到、办好的就不念；三次改说明都没能让它一句不说"
+  },
   "voice.front-before": {
     "sha256": "54e26c43ef36ae65e3459900270f9e35c4cba14b71e5436616fcc4c91af9a055",
     "changedIn": "ADR 0423",
@@ -4810,9 +4820,9 @@
     "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
   },
   "voice.stand-in": {
-    "sha256": "fae399ee66ebfed6d029c470fa9bc3856af40a89f1e57f1394c2dcf70bb69514",
-    "changedIn": "ADR 0423",
-    "reason": "显卡没好之前由套餐里的快模型接话：只管听、说、寒暄和转交，要查要办的一律交给主模型；事情还没开始办，不许说成办好了，也不许自己编“（结果）”"
+    "sha256": "9b61ad7a54a40e63e9e2f65f733ae15bb094c1dd786eb62b2a59407eee923581",
+    "changedIn": "I-261229-dft1",
+    "reason": "没人去记、去查、去办的事，不许说成记下、查到、办好；用户叫它安静时只写【安静】，一个字不说；转交的事只说去弄、去看看，不说记上、到点叫你、改成了"
   },
   "voice.turn-question": {
     "sha256": "b3b5ffc93ceba9c20689fc415711c1da91cbb05dfb756d5afcbdf2d5214b33c2",
