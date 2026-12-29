@@ -4801,6 +4801,43 @@ else if (!held[verb]) process.exit(1);
     expect(child.stdout).toContain("OPS_DONE");
   });
 
+  it("[I-261229-irsa] names what answered a request that failed while a release was switched, and how soon the next one was fine", () => {
+    const directory = temporary();
+    const base = path.join(directory, "deploy");
+    const logs = (packet) => {
+      const made = path.join(base, "production", packet, "run-logs");
+      mkdirSync(made, { recursive: true });
+      return path.join(made, "handoff-probe-20261229T030221Z.jsonl");
+    };
+    const request = (start, end, rest) => JSON.stringify({ kind: "request", start, end, ...rest });
+    writeFileSync(
+      logs("2026-12-29-c58a9db1ed681-change-packet-01"),
+      [
+        request(100, 102.823, { ok: true, status: 200 }),
+        request(102.259, 102.781, { ok: false, status: 503 }),
+        "cut off",
+      ].join("\n"),
+    );
+    writeFileSync(
+      logs("2026-12-29-c0d9fac7d91de-change-packet-01"),
+      request(1, 2, { ok: true, status: 200 }),
+    );
+    const { child } = run("deploy-host", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DEPLOY_BASE: base,
+      HIMAWARI_OPS_STATE_ROOT: directory,
+      HIMAWARI_OPS_INSTALL_ROOT: directory,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain("OPS_DEPLOY_HANDOFF_FILES 2");
+    const failed = child.stdout
+      .split("\n")
+      .filter((line) => line.startsWith("OPS_DEPLOY_HANDOFF_FAILED"));
+    expect(failed).toEqual([
+      "OPS_DEPLOY_HANDOFF_FAILED packet=2026-12-29-c58a9db1ed681-change-packet-01 answer=503 waitedMs=522 nextGoodAnswerAfterMs=42 failed=1 of=2",
+    ]);
+  });
+
   it("reads the newest failed deploy first and names the startup lines that stopped its switch", () => {
     const directory = temporary();
     const state = path.join(directory, "var");

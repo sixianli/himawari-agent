@@ -12,6 +12,7 @@ GRACE_PATTERN = re.compile(r'static\s+let\s+graceSeconds\s*:\s*TimeInterval\s*=\
 REQUEST_PATH = '/health/ready'
 STREAM_PATH = '/health/stream'
 RECONNECT_EVENT = 'device.reconnect'
+FAILURES_SHOWN = 5
 
 
 def grace_seconds(swift_source):
@@ -130,6 +131,14 @@ def read_samples(path):
     return samples
 
 
+def failure_of(sample):
+    return {
+        'start': sample['start'],
+        'waitedSeconds': round(sample['end'] - sample['start'], 3),
+        'answer': sample.get('status', sample.get('error', 'unknown')),
+    }
+
+
 def summarize(samples, grace):
     requests = [sample for sample in samples if sample.get('kind') == 'request']
     failed = [sample for sample in requests if not sample.get('ok')]
@@ -158,6 +167,7 @@ def summarize(samples, grace):
         'waitsOverGrace': sum(1 for wait in waits if wait >= grace),
         'firstFailure': min((sample['start'] for sample in failed), default=None),
         'lastFailure': max((sample['end'] for sample in failed), default=None),
+        'failures': [failure_of(sample) for sample in sorted(failed, key=lambda sample: sample['start'])[:FAILURES_SHOWN]],
         'streamMeasured': bool(opens),
         'streamUnsupported': any(sample['event'] == 'unsupported' for sample in stream),
         'streamDrops': len(drops),
