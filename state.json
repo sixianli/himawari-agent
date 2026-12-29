@@ -2114,7 +2114,8 @@
     "52445683251",
     "52447250394",
     "52451856783",
-    "52452947257"
+    "52452947257",
+    "52458187734"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -4623,8 +4624,30 @@
           "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree",
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52458187734",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree",
+            "state": "failed",
+            "seconds": 16.781
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
+            "state": "passed",
+            "seconds": 98.115
+          }
+        ]
+      },
+      {
+        "id": "locate-1",
+        "kind": "locate",
+        "units": [
+          "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
