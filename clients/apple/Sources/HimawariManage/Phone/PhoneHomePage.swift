@@ -2,7 +2,7 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
-struct PhonePage: View {
+struct PhoneHomePage: View {
     let store: PhoneStore
 
     var body: some View {

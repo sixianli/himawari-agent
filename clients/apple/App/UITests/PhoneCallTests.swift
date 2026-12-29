@@ -1,7 +1,8 @@
 import XCTest
 
+@MainActor
 final class PhoneCallTests: XCTestCase {
-    override func setUp() {
+    override func setUp() async throws {
         continueAfterFailure = false
     }
 

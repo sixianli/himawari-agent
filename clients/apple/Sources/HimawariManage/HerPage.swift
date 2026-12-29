@@ -681,7 +681,7 @@ public struct HerPage: View {
         case .mailboxAccount(let address):
             MailboxAccountPage(store: mailbox, address: address)
         case .phone:
-            PhonePage(store: phone)
+            PhoneHomePage(store: phone)
         case .phoneCalls:
             PhoneCallsPage(store: phone)
         case .phoneCall(let id):
