@@ -2345,7 +2345,8 @@
     "52487598652",
     "52493862388",
     "52504939926",
-    "52504937027"
+    "52504937027",
+    "52518024886"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -2871,8 +2872,8 @@
           "ui:HimawariUITests/ChatComposerTests/testTheMovingHimawariAtTheTopAddsNothingToTheAccessibilityTree",
           "ui:HimawariUITests/SettingsPagesTests/testAFailedExportSaysWhyAndCanStartAgain"
         ],
-        "state": "running",
-        "run": "52518024886",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
