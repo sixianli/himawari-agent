@@ -50,7 +50,6 @@ import {
   type CacheWarmOutcome,
   historyKeptSince,
   type IdleCompactionOutcome,
-  type OpeningWordsPort,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
   type PiModelBindingPort,
@@ -161,7 +160,9 @@ export interface ProductionRunCompositionOptions {
   readonly externalContent?: Pick<ContextExternalContent, "mark" | "markRunSource" | "read">;
   readonly toolRefusalLimits?: ToolRefusalConfiguration;
   readonly endings?: RunEndingReviewPort;
-  readonly openingExpired?: OpeningWordsPort["expired"];
+  readonly openingExpired?: NonNullable<
+    PiAgentRuntimeAdapterDependencies["openingWords"]
+  >["expired"];
   readonly generateTitle?: (
     request: MemoryWorkRequest,
     prompt: string,

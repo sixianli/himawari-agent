@@ -3,14 +3,14 @@ import {
   openingHasExpired,
   type RunExecutionSourcePort,
 } from "@himawari-agent/application";
-import type { OpeningWordsPort } from "@himawari-agent/runtime-pi";
+import type { PiAgentRuntimeAdapterDependencies } from "@himawari-agent/runtime-pi";
 import { looksLikeCredential } from "./production-memory-classification.js";
 
 export function productionOpeningExpired(options: {
   readonly judge: Pick<JudgmentPort, "judge" | "settings"> | undefined;
   readonly source: RunExecutionSourcePort;
   readonly onFailure: (error: unknown) => void;
-}): OpeningWordsPort["expired"] | undefined {
+}): NonNullable<PiAgentRuntimeAdapterDependencies["openingWords"]>["expired"] | undefined {
   const { judge, source, onFailure } = options;
   const settings = judge?.settings("openingWords");
   if (!judge || !settings) return undefined;
