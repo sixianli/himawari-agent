@@ -18,7 +18,7 @@ struct ChatTrashPage: View {
                     .outsideRowCard()
             case .loaded:
                 if store.deletions.isEmpty {
-                    ContentUnavailableView(M.chatTrashEmpty, systemImage: IconName.trash.symbol)
+                    UnavailableState(M.chatTrashEmpty, systemImage: IconName.trash.symbol)
                         .outsideRowCard()
                 } else {
                     Section {

@@ -30,6 +30,7 @@ public struct HerWork {
 struct HerTasksPage: View {
     let actions: DeviceActionsModel?
     let timers: TimersStore
+    let owed: OwedStore
     let work: HerWork?
     let shown: [HerEntry]
     let openApprovals: () -> Void
@@ -50,7 +51,7 @@ struct HerTasksPage: View {
                 }
             }
             if waiting + underWay + finished == 0, upcoming.isEmpty, timers.phase != .loading {
-                ContentUnavailableView(M.nothingNow, systemImage: "checkmark")
+                UnavailableState(M.nothingNow, systemImage: "checkmark")
                     .listRowBackground(Color.clear)
             }
             work?.underWay(openApprovals)
@@ -79,6 +80,11 @@ struct HerTasksPage: View {
                                 .font(.subheadline)
                                 .foregroundStyle(Color.hmMuted)
                         }
+                    }
+                }
+                if shown.contains(.owed) {
+                    NavigationLink(value: HerPage.Page.owed) {
+                        HerLinkLabel(title: HerEntry.owed.title, value: owed.ready.isEmpty ? nil : M.owedReadyCount(owed.ready.count))
                     }
                 }
             }

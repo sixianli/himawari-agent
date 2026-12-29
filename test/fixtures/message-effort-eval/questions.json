@@ -1,0 +1,556 @@
+{
+  "questions": [
+    {
+      "id": "message-effort/tune/greet",
+      "ownerWords": ["早上好"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/time",
+      "ownerWords": ["现在几点了"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/thanks",
+      "ownerWords": ["谢谢，帮大忙了"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/weather",
+      "ownerWords": ["明天东京会下雨吗？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/remind",
+      "ownerWords": ["明天早上八点提醒我带护照"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/mail-look",
+      "ownerWords": ["今天有什么新邮件？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/mail-one",
+      "ownerWords": ["把刚才佐藤那封邮件念给我听"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/translate-line",
+      "ownerWords": ["“お世話になっております”用中文怎么说？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/fact",
+      "ownerWords": ["富士山有多高？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/open-file",
+      "ownerWords": ["打开上周那份租房合同给我看"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/weather-week",
+      "ownerWords": ["这周末适合出门吗，天气怎么样"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/rename",
+      "ownerWords": ["把这个文件改名叫 发票-11月.pdf"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/chat-tired",
+      "ownerWords": ["今天好累啊，不想动"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/joke",
+      "ownerWords": ["讲个笑话"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/convert",
+      "ownerWords": ["200 美元是多少日元？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/tip",
+      "ownerWords": ["8600 円三个人平分，一人多少？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/recipe",
+      "ownerWords": ["冰箱里只有鸡蛋和番茄，晚上做什么？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/shorten",
+      "ownerWords": ["把“我们会尽快处理您的请求”改得口语一点"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/sum-short",
+      "ownerWords": ["用一句话总结一下这封邮件"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/cal-today",
+      "ownerWords": ["我今天下午有什么安排？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/cal-add",
+      "ownerWords": ["周五下午三点加一个牙医预约"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/define",
+      "ownerWords": ["什么是复利？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/song",
+      "ownerWords": ["放点轻松的音乐"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/where",
+      "ownerWords": ["最近的药妆店在哪"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/news",
+      "ownerWords": ["今天有什么大新闻？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/stop",
+      "ownerWords": ["算了不用了"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/setting",
+      "ownerWords": ["以后回答短一点"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/birthday-msg",
+      "ownerWords": ["帮我写句生日祝福发给妈妈"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/price",
+      "ownerWords": ["Switch 2 现在多少钱"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/remember",
+      "ownerWords": ["记住我不吃香菜"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/status",
+      "ownerWords": ["刚才那件事做完了吗？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/tax-year",
+      "ownerWords": [
+        "我今年换了工作，还卖了些股票、做了点副业，帮我算一下要不要确定申告、大概要补多少税。材料都在 税/ 里"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/bug-root",
+      "ownerWords": [
+        "我的爬虫每天凌晨三点左右就会漏掉几十条数据，白天跑又没事。代码和日志都在电脑里，帮我找出到底为什么"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/trip-plan",
+      "ownerWords": [
+        "帮我排四天三夜的北海道自驾，两个大人一个三岁孩子，每天开车不超过三小时，预算 15 万，酒店要能停车，最后一天下午六点前要到新千岁机场"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/compare-loan",
+      "ownerWords": [
+        "两家银行的房贷方案发你了，一个浮动利率前五年便宜，一个固定三十五年，结合我的收入和打算十年后卖房，哪个划算？"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/contract",
+      "ownerWords": [
+        "这份外包合同我准备签了，帮我从头到尾看一遍，哪些条款对我不利，互相矛盾的地方也找出来，给出修改建议"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/arch",
+      "ownerWords": [
+        "我想把店里的订单系统从单机的 Excel 换成能多人同时用的，现有数据不能丢，员工不会技术，帮我设计一个方案"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/reconcile",
+      "ownerWords": ["三张信用卡的账单和我自己记的账差了 23,410 円，帮我找出差在哪几笔"],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/schedule",
+      "ownerWords": [
+        "六个人的空闲时间都在表里，下周要排五场面试，每场要两个面试官，同一个人一天不能超过两场，排出来"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/proof",
+      "ownerWords": ["证明任意连续三个整数的乘积能被 6 整除，然后推广到 n 个"],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/strategy",
+      "ownerWords": [
+        "有两个 offer，一个钱多但是要常驻大阪，一个是创业公司给期权。我把两份条件和家里情况都写在 offer.md 里了，帮我认真分析该选哪个"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/refactor",
+      "ownerWords": ["把 app/ 里的同步代码改成异步，保证原来的测试都能过，接口不能变"],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/inventory",
+      "ownerWords": [
+        "根据过去一年的销量和每家供应商的交期、最小起订量，算出下个月每样货该进多少，不能断货也别压太多"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/legal",
+      "ownerWords": [
+        "房东说我提前退租要赔三个月房租，合同和来往邮件都在文件夹里，帮我判断有没有道理，该怎么回"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/data-why",
+      "ownerWords": [
+        "十一月的转化率掉了两成，广告、价格、页面都改过，数据在 数据/ 里，帮我查清楚是哪个原因造成的"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/thesis",
+      "ownerWords": ["读这五篇论文，说清它们结论为什么互相矛盾，再给我一个能检验谁对的实验设计"],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/spreadsheet",
+      "ownerWords": [
+        "员工的加班费要按新规定重算：22 点后另算、周日和祝日不一样、每人时薪不同，考勤在 考勤.csv，算出每个人该补多少"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/move-plan",
+      "ownerWords": [
+        "一月底要从东京搬到福冈，工作、退租、孩子转园、宠物、家具都要处理，帮我排一个不会撞车的时间表"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/sql-opt",
+      "ownerWords": [
+        "这条 SQL 跑 40 秒，表结构和执行计划贴在文件里了，帮我改到一秒以内并说明为什么"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/debate",
+      "ownerWords": [
+        "认真想想，我这个创业点子最可能死在哪里？商业计划书在附件，把每个假设都挑战一遍"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/puzzle",
+      "ownerWords": ["12 个球里有一个重量不一样，不知道轻还是重，天平称三次怎么找出来？"],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/ctx-go",
+      "ownerWords": [
+        "两个仓库合并，库存编码规则不一样，还有三百多个重复的货号，帮我出个合并方案并把新表做出来",
+        "可以，就按你说的规则做吧，做完核对一遍总数"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/ctx-thanks",
+      "ownerWords": ["把三家供应商的报价和交期综合比一下，算出全年总成本最低的组合", "好的，谢谢"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/ctx-time",
+      "ownerWords": ["帮我重新设计整个数据库，把历史数据迁过去", "对了，现在几点？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/ctx-lookup",
+      "ownerWords": ["帮我查一下这段代码为什么会死锁", "先不管它，今天晚饭前有会吗？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/ctx-hard-follow",
+      "ownerWords": [
+        "账单整理好了吗",
+        "那再帮我看看，如果从四月起房租涨 8%、我少接一个项目，这一年还能不能存够 100 万，差多少，从哪几项省最现实"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/long-plain",
+      "ownerWords": [
+        "我刚从超市回来，买了牛奶、面包、鸡蛋，还有一盒草莓，草莓好贵啊要 880 円，不过看着特别新鲜就买了，路上还碰到了隔壁的田中，聊了会儿她家的猫"
+      ],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/long-remind",
+      "ownerWords": [
+        "后天，就是二十五号，晚上七点我和小林在涩谷吃饭，你提前一个小时提醒我出门，顺便把餐厅地址也放在提醒里，地址就是刚才邮件里那个"
+      ],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/short-hard",
+      "ownerWords": ["为什么我的模型训练 loss 到第三轮就开始变成 NaN？代码在 train.py"],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/tune/lookup-doc",
+      "ownerWords": ["护照放在哪个文件夹里了？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/tune/simple-csv",
+      "ownerWords": ["把 名单.csv 按姓名排个序"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/night",
+      "ownerWords": ["晚安"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/day",
+      "ownerWords": ["今天星期几"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/alarm",
+      "ownerWords": ["二十分钟后叫我关火"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/ok",
+      "ownerWords": ["嗯，行"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/train",
+      "ownerWords": ["从新宿到横滨坐什么车最快"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/photo",
+      "ownerWords": ["这张照片里是什么花？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/send",
+      "ownerWords": ["跟王总说我晚到十分钟"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/word",
+      "ownerWords": ["ambivalent 是什么意思"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/delete",
+      "ownerWords": ["把第二个提醒删掉"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/chat",
+      "ownerWords": ["你觉得猫和狗哪个更可爱？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/find",
+      "ownerWords": ["找一下我上个月说过的那家寿司店叫什么"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/bmi",
+      "ownerWords": ["身高 172 体重 68，BMI 多少？"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/mail-reply",
+      "ownerWords": ["回他：可以，周三见"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/pkg",
+      "ownerWords": ["我的快递到哪了"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/stock",
+      "ownerWords": ["任天堂今天股价多少"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/mood",
+      "ownerWords": ["刚跟老板吵了一架，气死我了"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/list",
+      "ownerWords": ["购物清单里加上洗衣液和电池"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/summary",
+      "ownerWords": ["这个视频大概讲了什么"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/en",
+      "ownerWords": ["写一封英文邮件，请前台把周四的预约改到周五"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/again",
+      "ownerWords": ["再说一遍"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/ctx-ok",
+      "ownerWords": ["把这一年的开支分类算清楚，再预测明年每个月的现金流", "不错，发给我太太一份"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/ctx-hi",
+      "ownerWords": ["帮我分析这三只基金过去十年的风险和收益，给个配置比例", "哈哈你真厉害"],
+      "expect": "plain"
+    },
+    {
+      "id": "message-effort/holdout/cert",
+      "ownerWords": [
+        "我要在三月考下簿记二级，每天只有一小时，周末三小时，已经会三级的内容，过去错题在 错题.md，帮我排出每天学什么并留出复习和模拟考"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/holdout/crash",
+      "ownerWords": [
+        "App 只在 iPhone 12 上偶尔闪退，崩溃日志有三份，堆栈都不一样，帮我找共同的原因"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/holdout/insure",
+      "ownerWords": [
+        "公司给的医保和自己买的国保加民间保险，按我们家四口人去年的看病记录，哪种一年下来花得最少？"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/holdout/visa",
+      "ownerWords": [
+        "我签证明年五月到期，想换工作又想申请永住，几件事谁先谁后才不会出问题？帮我把条件和时间理清楚"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/holdout/merge",
+      "ownerWords": [
+        "两个分支都改了同一套支付逻辑，冲突有四十多处，帮我合起来，两边的功能都要保留，测试要过"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/holdout/route",
+      "ownerWords": [
+        "一天要送 14 个地址，每个地址有收货时间段，车装不下全部，要回仓库一次，帮我排路线"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/holdout/fraud",
+      "ownerWords": [
+        "报销单里我怀疑有人重复报，票据、日期、金额都可能改过，全部在 报销/，帮我查出可疑的并说明理由"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/holdout/price",
+      "ownerWords": [
+        "我们的咖啡店想涨价，按成本、每个时段的客流和附近三家的价格，算出每样涨多少总利润最高"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/holdout/math",
+      "ownerWords": [
+        "一个袋子里红球 5 个白球 7 个，不放回地抽 4 个，至少两个红球而且第一个是白球的概率是多少？要写过程"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/holdout/estate",
+      "ownerWords": [
+        "爷爷留下的房子三个兄弟分，一个住在里面、一个出过装修钱、一个在国外，帮我想几个公平的分法，每个算清楚各拿多少"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/holdout/negotiate",
+      "ownerWords": [
+        "客户要砍价 20% 还要提前两周交，我方人手不够，帮我想清楚底线、能让的和不能让的，写一份谈判方案"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/holdout/design",
+      "ownerWords": [
+        "设计一个让三个部门都能用的权限规则，财务能看工资但不能改，外包只能看自己的项目，离职当天全部收回，想清楚各种例外"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/holdout/ctx-cont",
+      "ownerWords": [
+        "这两份审计报告的数字对不上，涉及六家子公司之间的往来款，帮我逐笔核对",
+        "先从关西那家开始，查完再查其他的"
+      ],
+      "expect": "hard"
+    },
+    {
+      "id": "message-effort/holdout/short",
+      "ownerWords": ["帮我把这台服务器从 Ubuntu 迁到 NixOS，服务不能停"],
+      "expect": "hard"
+    }
+  ]
+}

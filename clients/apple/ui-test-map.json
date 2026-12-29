@@ -85,7 +85,7 @@
       ]
     },
     {
-      "feature": "和 Himawari 说话（ADR 0365、0423）：声波圆钮、通话条、插话停在哪、办事和等同意、断线重连、额度用完、锁屏卡片",
+      "feature": "和 Himawari 说话（ADR 0365、0423、0425）：声波圆钮、通话条、插话停在哪、办事和等同意、断线重连、额度用完、锁屏卡片",
       "scenes": [
         "voice-1-entry",
         "voice-2-connecting",
@@ -95,13 +95,15 @@
         "voice-6-reconnecting",
         "voice-7-lock-screen",
         "voice-8-used-up",
-        "voice-9-phone-only"
+        "voice-9-phone-only",
+        "voice-10-someone-else"
       ],
-      "checks": "服务器没开语音时没有声波圆钮，开了它在最右，写了字换成发送；点它就开始，不写正在接通，直接写在听，下面一行先写更自然的声音在准备、换好了写一次已换成，一直没有显卡就写先用手机的声音，输入框换成通话条，能静音、能取消静音、能边通话边打字（这时没有听写）再回来，结束后回到输入框；插话后写着说到哪里停下，插的那句在下面，没插话的没有这行；接通中、等同意、重连各写各的，只有重连时顶上有连接提示；额度用完说一次，关掉后还能打字和听写；锁屏卡片写着说了多久，静音和结束都够 44 点；最大字号下状态在上、按钮在下、都在屏幕里",
+      "checks": "服务器没开语音时没有声波圆钮，开了它在最右，写了字换成发送；点它就开始，不写正在接通，直接写在听，下面一行先写更自然的声音在准备、换好了写一次已换成，一直没有显卡就写先用手机的声音，输入框换成通话条，能静音、能取消静音、能边通话边打字（这时没有听写）再回来，结束后回到输入框；插话后写着说到哪里停下，插的那句在下面，没插话的没有这行；别人说的话不写成你的，只留一行小字，点“是我说的”就收走，自己说的话没有这行；接通中、等同意、重连各写各的，只有重连时顶上有连接提示；额度用完说一次，关掉后还能打字和听写；锁屏卡片写着说了多久，静音和结束都够 44 点；最大字号下状态在上、按钮在下、都在屏幕里",
       "tests": [
         "HimawariUITests/VoiceCallTests/testTheWaveIsOnlyThereWhenTheServerOffersCallsAndSendTakesItsPlaceOnceSomethingIsWritten",
         "HimawariUITests/VoiceCallTests/testACallStartsMutesLetsYouTypeAndEndsWithoutLeavingTheChat",
         "HimawariUITests/VoiceCallTests/testCuttingInShowsWhereTheAnswerStoppedAndAnUninterruptedChatDoesNot",
+        "HimawariUITests/VoiceCallTests/testSomeoneElsesWordsAreOneSmallLineAndClaimingThemTakesItAway",
         "HimawariUITests/VoiceCallTests/testTheCallSaysItIsConnectingWaitingForAnOKOrTryingAgain",
         "HimawariUITests/VoiceCallTests/testWithoutTheBetterVoiceTheCallGoesOnAndSaysWhichVoiceItUsesAndNeverSaysConnecting",
         "HimawariUITests/VoiceCallTests/testRunningOutOfVoiceTimeSaysSoOnceAndTypingStillWorks",
@@ -958,6 +960,26 @@
       ]
     },
     {
+      "feature": "欠着的事：回答下面那一行、列表、详情、划掉和放回去",
+      "scenes": [
+        "next-21-chat-owed",
+        "next-21-her-owed",
+        "next-21-her-owed-ready",
+        "next-21-her-owed-thing",
+        "next-21-her-owed-thing-ready",
+        "next-21-her-owed-past",
+        "next-21-her-with-owed"
+      ],
+      "checks": "记下了的回答下面写“欠着了，差：打电话”，普通回答没有；任务页有欠着的事才有这一行，从没欠过就没有；列表按差什么分组、写要过几次，要过次数多的在前，能办了的挪到最上面；详情页有差什么、做到哪了、你说的每句原话；划掉后显示不要了、能放回去；能办了的点选项变成在办；还没有能办的不出现选项；过时的收在“办成的和不要的”里并写明原因（真去办要连真实服务器，这里没测）",
+      "tests": [
+        "HimawariUITests/ChatOptionsTests/testAReplyThatOwesSomethingSaysWhatIsMissingAndAnOrdinaryReplyDoesNot",
+        "HimawariUITests/SettingsPagesTests/testOwedThingsAreGroupedByWhatIsMissingAndReadyOnesMoveToTheTop",
+        "HimawariUITests/SettingsPagesTests/testDroppingAnOwedThingKeepsItWhereItCanBePutBack",
+        "HimawariUITests/SettingsPagesTests/testAReadyThingOffersItsChoiceAndAMissingOneDoesNot",
+        "HimawariUITests/SettingsPagesTests/testTheTasksPageHasAnOwedRowOnlyWhenSomethingIsOwed"
+      ]
+    },
+    {
       "feature": "照片和文件：分照片、文件、过程文件三段，用文件自己的标题，能搜，文件名和版本收进“文件信息”（ADR 0385）",
       "scenes": [
         "next-15-her-files",
@@ -1280,7 +1302,6 @@
     {
       "feature": "分享给 Himawari：排队、入口关闭、设备被移除、未登录",
       "scenes": [
-        "19-senses-6c-share-queued",
         "19-senses-6d-share-entry-off",
         "19-senses-6e-share-removed",
         "19-senses-6f-share-unpaired"

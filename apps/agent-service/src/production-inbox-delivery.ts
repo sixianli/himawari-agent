@@ -129,6 +129,15 @@ export class InboxRunRegistry {
     return run !== undefined && run.answering !== true;
   }
 
+  mayStaySilent(runId: string): boolean {
+    const run = this.#runs.get(runId);
+    return (
+      run !== undefined &&
+      (run.answering !== true ||
+        run.events.every(({ sourceKind }) => sourceKind === DEVICE_LATE_READ_EVENT_KIND))
+    );
+  }
+
   talkOnly(runId: string): boolean {
     const run = this.#runs.get(runId);
     return run?.events.every(isUntoldResults) ?? false;

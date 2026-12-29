@@ -12,7 +12,8 @@ import Testing
 
     private func listening() async throws -> VoiceCallTranscript {
         let (told, tell) = AsyncStream.makeStream(of: VoiceCaptured.self)
-        let transcript = VoiceCallTranscript { tell.yield($0) }
+        let transcript = VoiceCallTranscript()
+        transcript.tell = { tell.yield($0) }
         transcript.start(locale: Locale(identifier: "zh-CN"))
         for _ in 0 ..< 50 { transcript.take(sound(0.02), rate: Self.rate) }
         transcript.settle(throughMs: 500)
@@ -52,7 +53,7 @@ import Testing
     }
 
     @Test(.timeLimit(.minutes(5))) func hangingUpBeforeDictationIsReadyEnds() async {
-        let transcript = VoiceCallTranscript { _ in }
+        let transcript = VoiceCallTranscript()
         transcript.start(locale: Locale(identifier: "zh-CN"))
         transcript.take(sound(0.5), rate: Self.rate)
         transcript.settle(throughMs: 400)
