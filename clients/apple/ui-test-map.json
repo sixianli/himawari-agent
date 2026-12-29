@@ -59,6 +59,16 @@
       ]
     },
     {
+      "feature": "文件：选文件夹、每个文件夹只能看或能看能改、总开关，聊天步骤页写按什么找和读了哪份（ADR 0427）",
+      "scenes": ["next-15-her-phone-folders", "next-15-her-phone-folder", "next-8-step-files"],
+      "checks": "文件页列出选过的文件夹和能不能改；关掉总开关后文件夹、添加、先问我都不见；只能看的文件夹不提改文件，改成能看能改才写留底和删除要问；不再让看就回到列表且没有它；步骤页写在哪找、按什么字找，读过的和没打开的分开写，没提到的条件不列",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheFilesPageListsTheChosenFoldersAndHidesThemWhenTurnedOff",
+        "HimawariUITests/SettingsPagesTests/testAFolderSaysWhatChangingMeansOnlyOnceItMayBeChanged",
+        "HimawariUITests/SettingsPagesTests/testAFileSearchStepSaysWhichFilesWereReadAndNothingItDidNotLookFor"
+      ]
+    },
+    {
       "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
       "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
       "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页最下面有“最近的整理”一行，点进去一批一行，再点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一行（演示里撤回不会真发出去）",

@@ -22,6 +22,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herCalendar = "next-15-her-calendar"
     case herCalendarIntro = "next-15-her-calendar-intro"
     case herPhotos = "next-15-her-photos"
+    case herPhoneFolders = "next-15-her-phone-folders"
+    case herPhoneFolder = "next-15-her-phone-folder"
     case herReminders = "next-15-her-reminders"
     case herPersonalization = "next-3-her-personalization"
     case herVoice = "next-3-her-voice"
@@ -281,6 +283,10 @@ public struct ManageDemoView: View {
         case .herPhotos:
             her([.dataAndApps, .sense(.photos)])
                 .task { await senses?.refresh() }
+        case .herPhoneFolders:
+            her([.dataAndApps, .phoneFolders])
+        case .herPhoneFolder:
+            her([.dataAndApps, .phoneFolders, .phoneFolder("demo-icloud")])
         case .herReminders:
             her([.dataAndApps, .permission("reminders")])
         case .herPersonalization:
@@ -625,6 +631,7 @@ public struct ManageDemoView: View {
                 memoryImport: memoryImport,
                 listening: DemoListening.shared,
                 actions: kept,
+                phoneFolders: DemoPhoneFolders.store,
                 senses: senses,
                 work: work,
                 doing: doing,

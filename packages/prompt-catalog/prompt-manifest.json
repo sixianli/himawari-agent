@@ -445,9 +445,9 @@
     "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "chat.runtime-environment.device-now": {
-    "sha256": "83a887ec8484a5cde47f58c959a9fa815a5d3f289c6bbf5af2babfa1c79ede63",
+    "sha256": "762187278d464417c31ef6637bd010ee343d3b62e41ba2b6b44cfda3474d9087",
     "changedIn": "ADR 0427",
-    "reason": "照片当场在手机里找、小图由模型自己看，没找到分四种说清；服务器不再记照片时间地点"
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
   },
   "chat.runtime-environment.fetch": {
     "sha256": "73974a08ac6df3a5261dd39a1c6ea5f947c37373d21b8d6b7ac93a3c24a97433",
@@ -3780,9 +3780,9 @@
     "reason": "条件任务说明直接写清 created_by 三个值的意思：PR 1376 删了 scheduled_task_create 对 self 的解释，这里原来指过去"
   },
   "tools.device-action": {
-    "sha256": "7966659fcbb798c35875951d8cef72c5507e128d5bd32fdf222be6cf391acd8e",
+    "sha256": "16e6f2164795a9631174637f8a42a8a572a997c46e5b29213114768f9d43f83c",
     "changedIn": "ADR 0427",
-    "reason": "照片当场在手机里找、小图由模型自己看，没找到分四种说清；服务器不再记照片时间地点"
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
   },
   "tools.device-action.action": {
     "sha256": "1c0a39432b9056d8e87471848502835a32a47a802feb20cc04613960800249ac",
@@ -4334,6 +4334,31 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.result.device-action.usage.files-change": {
+    "sha256": "f04b2b08dc78f0e58b145c92acd523cec8abed436865a134c55225e8df63e78e",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.device-action.usage.files-delete": {
+    "sha256": "1f59250964d895f9ca126f6feb3f8d2576fb61debf83e99531deb506d0b6bd54",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.device-action.usage.files-find": {
+    "sha256": "6033099b089a5d8b4b18b34a3b74f315e08d29ef0fb1481f41062abb88f1f1ea",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.device-action.usage.files-open": {
+    "sha256": "cedd46c87f01f89dd59af547563750bbe0819c4294b396a1831ceb5801739c97",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.device-action.usage.files-save": {
+    "sha256": "bd29ee99539e7bce7782feef4b2ac947819e660941ebf2eec36b3a4ad01fcb79",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
   "tools.result.device-action.usage.health-read": {
     "sha256": "1c754ba3c45a6e1b3ffb908078510afa25d285648abda8831d31012b5e5cec2a",
     "changedIn": "ADR 0380",
@@ -4368,6 +4393,61 @@
     "sha256": "c22cdde8beb14daa8c158e308cde9f63623a2134cebd410cbb7a6afe84918090",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.result.files.changed-since": {
+    "sha256": "02262e2c6f107f7b8e64a749c936c8beaed22cbb0cbb4b9eb05affdfbe04510f",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.locked": {
+    "sha256": "fa6f790c7341432cb8003f4ea00d10d50aa252bb33bb4e1378c715d082087b5c",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.name-taken": {
+    "sha256": "61bf3df5201fa4e14a25d521fee65de51bdf6ae050948e07c09b889838164d3a",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.no-folder": {
+    "sha256": "f7d851ad2bc7b434d40062762d16c3d1ffa514069bbf6e42e2ae410c575c1962",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.none": {
+    "sha256": "bb11f664a7f81220d5b4b3fed556933900b8b058c494f1ff63ab6e479f5643c8",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.not-fetched": {
+    "sha256": "ef08ac1b2ebe67c89eca7af10e877f6aae24c2b5ab30d6999ec116bf4d3fde4b",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.partial": {
+    "sha256": "0ca65413b1470cedd41c7758638d0c3f273828a174ff1d494f060854af066069",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.source-missing": {
+    "sha256": "42b989bd984f1dee54f363927551d0893794e5748d8eaca46cf5e48ef77feff6",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.switched-off": {
+    "sha256": "231ab5a9e95e4466bb27d33c5e0401ae47d8ffa7b05070daabfecd792dc1e036",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.unreachable": {
+    "sha256": "47bc3fab7231f4b2a6e5bc202c67984b2d80d5b919114f267cf3dc5a732b1152",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.view-only": {
+    "sha256": "93e9b2f4d772098e0f1dc8e64c4e092696b6a3b1be5a70ef0e26943c9ac0cda6",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
   },
   "tools.result.health-read.fallback": {
     "sha256": "1c14d309768d42c7c1f901b6280c67f2fe5195e28a970b56ece83cbec8941cf5",

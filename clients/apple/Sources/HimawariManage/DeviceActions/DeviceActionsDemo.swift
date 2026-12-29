@@ -15,7 +15,7 @@ public extension DeviceActionsModel {
             permissions: DeviceActionsDemo.permissions(calendar: calendarAllowed ? .authorized : .notDetermined),
             sourceNames: DeviceActionsDemo.sourceNames,
             permissionOfAction: DeviceActionsDemo.permissionOfAction,
-            readOnlyActions: ["calendar.read", "device_reminder.read"],
+            readOnlyActions: ["calendar.read", "device_reminder.read", "files.find"],
             allowanceDays: 7,
             send: { _, answer, _, _ in
                 if offline { throw URLError(.notConnectedToInternet) }
@@ -333,11 +333,13 @@ enum DeviceActionsDemo {
       {"abilityId":"dev_demo:device_reminder.create","deviceId":"dev_demo","action":"device_reminder.create","title":{"zh-CN":"在提醒事项里加一条","en":"Add reminders","ja":"リマインダーを追加"},"choice":"do","choices":["do","ask","never"],"until":null},
       {"abilityId":"dev_demo:contact.update","deviceId":"dev_demo","action":"contact.update","title":{"zh-CN":"改通讯录里的电话和邮箱","en":"Edit contact phones and emails","ja":"連絡先の電話とメールを変更"},"choice":"do","choices":["do","ask","never"],"until":null},
       {"abilityId":"dev_demo:home.control","deviceId":"dev_demo","action":"home.control","title":{"zh-CN":"开关家里的灯和设备","en":"Control home devices","ja":"家のデバイスを操作"},"choice":"ask","choices":["do","ask","never"],"until":null},
-      {"abilityId":"dev_demo:alarm.set","deviceId":"dev_demo","action":"alarm.set","title":{"zh-CN":"定闹钟","en":"Set alarms","ja":"アラームをセット"},"choice":"never","choices":["do","ask","never"],"until":null}
+      {"abilityId":"dev_demo:alarm.set","deviceId":"dev_demo","action":"alarm.set","title":{"zh-CN":"定闹钟","en":"Set alarms","ja":"アラームをセット"},"choice":"never","choices":["do","ask","never"],"until":null},
+      {"abilityId":"dev_demo:files.find","deviceId":"dev_demo","action":"files.find","title":{"zh-CN":"找文件、看文件","en":"Find and read files","ja":"ファイルを探す・見る"},"choice":"do","choices":["do","ask","never"],"until":null}
     ]
     """)
 
     static let permissionOfAction: [String: String] = [
+        "files.find": "files",
         "calendar.read": "calendar",
         "calendar.create": "calendar",
         "calendar.update": "calendar",

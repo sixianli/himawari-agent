@@ -206,6 +206,13 @@
 "tasks.photos.sheet" = "手机先给出的小图";
 "tasks.photos.sheetElsewhere" = "小图没有存。只有当时找照片的那台 iPhone 能从相册里重新画出来。";
 "tasks.photos.picked" = "框起来的是挑中的，只取了它的原图。";
+"tasks.files.words" = "名字或里面的字";
+"tasks.files.types" = "类型";
+"tasks.files.changed" = "什么时候改过的";
+"tasks.files.list" = "找到的";
+"tasks.files.read" = "读了";
+"tasks.files.notOpened" = "没打开";
+"tasks.files.note" = "只能找你选过的文件夹。别的文件夹，它连名字都看不到。";
 "tasks.step.pictureGone" = "这张截图已经到期删除了";
 "tasks.step.pictureUnreadable" = "这张截图现在读不出来";
 "tasks.step.failed" = "这一步没做成";

@@ -1471,6 +1471,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 await this.#options.externalContent?.mark(call.runId, PERCEPTION_EXTERNAL_ORIGIN);
               },
               saveFile: (file) => this.#saveBroughtFile(call, undefined, file),
+              readFile: async (file) => {
+                if (!this.#options.workspaceFiles)
+                  throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
+                return (await this.#options.workspaceFiles.read(call, file)).bytes;
+              },
             })
         : undefined,
       (error) =>

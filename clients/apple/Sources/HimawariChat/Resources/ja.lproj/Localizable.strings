@@ -206,6 +206,13 @@
 "tasks.photos.sheet" = "iPhone が先に渡した小さな画像";
 "tasks.photos.sheetElsewhere" = "小さな画像は保存していません。探した iPhone だけが、写真から描き直せます。";
 "tasks.photos.picked" = "枠で囲んだものを選び、その元の画像だけを取り出しました。";
+"tasks.files.words" = "名前や中の文字";
+"tasks.files.types" = "種類";
+"tasks.files.changed" = "変更した日";
+"tasks.files.list" = "見つかったもの";
+"tasks.files.read" = "読みました";
+"tasks.files.notOpened" = "開いていません";
+"tasks.files.note" = "選んだフォルダの中しか探せません。ほかのフォルダは名前も見えません。";
 "tasks.step.pictureGone" = "この画面はもう期限切れで削除されました";
 "tasks.step.pictureUnreadable" = "この画面は今読み込めません";
 "tasks.step.failed" = "この手順はうまくいきませんでした";

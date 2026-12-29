@@ -1345,6 +1345,47 @@ final class SettingsPagesTests: XCTestCase {
         attachScreenshot("photo-search-step-elsewhere", app: app)
     }
 
+    func testTheFilesPageListsTheChosenFoldersAndHidesThemWhenTurnedOff() {
+        let app = DemoApp.launch("next-15-her-phone-folders")
+        let folder = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "iCloud 云盘")).firstMatch
+        let add = app.buttons["phone-folders.add"].firstMatch
+        XCTAssertTrue(folder.waitForExistence(timeout: 10), "the files page does not list the folder that was chosen")
+        XCTAssertTrue(folder.label.contains("只能看") || (folder.value as? String ?? "").contains("只能看"), "the row does not say what Himawari may do there: \(folder.label)")
+        XCTAssertTrue(add.isHittable, "no folder can be added")
+        XCTAssertTrue(ability("files.find", in: app).exists, "looking for files can't be set to ask first")
+        attachScreenshot("phone-folders", app: app)
+        let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "让 Himawari 找你的文件")).firstMatch
+        XCTAssertTrue(DemoApp.flip(toggle, to: "0"), "the files switch did not turn off")
+        XCTAssertTrue(folder.waitForNonExistence(timeout: 5), "the folder is still listed after turning files off")
+        XCTAssertFalse(add.exists, "a folder can still be added while files are off")
+        XCTAssertFalse(ability("files.find", in: app).exists, "the choices still show while files are off")
+        attachScreenshot("phone-folders-off", app: app)
+    }
+
+    func testAFolderSaysWhatChangingMeansOnlyOnceItMayBeChanged() {
+        let app = DemoApp.launch("next-15-her-phone-folder")
+        let note = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "删文件每次都问")).firstMatch
+        let changes = app.buttons["能看能改"].firstMatch
+        XCTAssertTrue(changes.waitForExistence(timeout: 10), "the folder can't be opened up for changes")
+        XCTAssertFalse(note.exists, "a folder that is only read talks about changing files")
+        XCTAssertTrue(DemoApp.tap(changes, until: note), "the page does not say what happens to a file that is changed")
+        attachScreenshot("phone-folder", app: app)
+        XCTAssertTrue(DemoApp.tap(app.buttons["不再让 Himawari 看"].firstMatch, until: app.buttons["phone-folders.add"].firstMatch), "dropping a folder does not go back to the list")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "iCloud 云盘")).firstMatch.exists, "the dropped folder is still listed")
+    }
+
+    func testAFileSearchStepSaysWhichFilesWereReadAndNothingItDidNotLookFor() {
+        let app = DemoApp.launch("next-8-step-files")
+        let found = app.descendants(matching: .any).matching(identifier: "tasks.files.found")
+        let row = { (name: String) in found.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch }
+        XCTAssertTrue(row("房屋租赁合同.pdf").waitForExistence(timeout: 10), "the step does not list the files it found")
+        XCTAssertTrue(row("房屋租赁合同.pdf").label.contains(SourceText.zh("HimawariChat", "tasks.files.read")), "the file that was read is not marked")
+        XCTAssertTrue(row("租车合同.pdf").label.contains(SourceText.zh("HimawariChat", "tasks.files.notOpened")), "the file that was not opened is not marked")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "租、合同")).firstMatch.exists, "the step does not say which words it looked for")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh("HimawariChat", "tasks.files.changed"))).firstMatch.exists, "the step names a condition that was not asked for")
+        attachScreenshot("file-search-step", app: app)
+    }
+
     func testTheRemindersPageOffersTheSameThreeAnswers() {
         let app = DemoApp.launch("next-15-her-reminders")
         checkAbility("device_reminder.create", from: "直接做", to: "先问我", in: app)

@@ -120,6 +120,31 @@ enum M {
     static var modelRow: String { text("模型", ja: "モデル", en: "Model") }
     static var onThisIPhone: String { text("这台 iPhone 上的", ja: "この iPhone", en: "On This iPhone") }
     static var accountsAndApps: String { text("账号和应用", ja: "アカウントとアプリ", en: "Accounts and Apps") }
+    static var phoneFilesTitle: String { text("文件", ja: "ファイル", en: "Files") }
+    static var phoneFilesSwitch: String { text("让 Himawari 找你的文件", ja: "Himawari にファイルを探させる", en: "Let Himawari Find Your Files") }
+    static var phoneFilesOff: String { text("关着时它看不到任何文件，手机里读过的字也不留。文件本身不动。", ja: "オフの間はどのファイルも見えず、読み取った文字も残しません。ファイルはそのままです。", en: "While this is off it can't see any file, and words already read on this iPhone are deleted. The files themselves are untouched.") }
+    static var phoneFolders: String { text("能找的文件夹", ja: "探せるフォルダ", en: "Folders It Can Look In") }
+    static var phoneFoldersNote: String { text("没列出来的，它看不到。", ja: "ここにないものは見えません。", en: "It can't see anything that isn't listed.") }
+    static var phoneFolderAdd: String { text("添加文件夹", ja: "フォルダを追加", en: "Add Folder") }
+    static var phoneFolderChangesNote: String { text("存新文件不问。改原来的会先留一份，能撤回。删文件每次都问。", ja: "新しいファイルの保存は確認しません。元のファイルを変えるときは控えを残し、元に戻せます。削除は毎回確認します。", en: "Saves new files without asking. Before changing a file it keeps a copy, so you can undo. Always asks before deleting.") }
+    static var phoneFolderDrop: String { text("不再让 Himawari 看", ja: "Himawari に見せるのをやめる", en: "Stop Letting Himawari See It") }
+    static var phoneFolderDropNote: String { text("文件本身不动。", ja: "ファイルはそのままです。", en: "The files themselves are untouched.") }
+    static func phoneFolderCount(_ count: Int) -> String { text("\(count) 个文件夹", ja: "フォルダ \(count) 件", en: count == 1 ? "1 folder" : "\(count) folders") }
+    static var phoneFilesValueOff: String { text("关着", ja: "オフ", en: "Off") }
+    @Sendable static func phoneFolderName(_ place: ChosenFolder.Place) -> String {
+        switch place {
+        case .wholeCloudDrive: text("iCloud 云盘", ja: "iCloud Drive", en: "iCloud Drive")
+        case .wholeDevice: text("我的 iPhone", ja: "この iPhone 内", en: "On My iPhone")
+        case let .named(name): name
+        }
+    }
+    static func phoneFolderProblem(_ problem: PhoneFoldersStore.Problem) -> String {
+        switch problem {
+        case .unread: text("现在读不出你选过哪些文件夹，下拉再试一次", ja: "選んだフォルダを読み込めませんでした。引っ張ってもう一度", en: "Couldn't read which folders you chose. Pull to try again")
+        case .notAdded: text("这个文件夹没加上，再选一次", ja: "このフォルダを追加できませんでした。もう一度選んでください", en: "Couldn't add that folder. Choose it again")
+        case .notKept: text("没改成，再试一次", ja: "変更できませんでした。もう一度", en: "Couldn't make the change. Try again")
+        }
+    }
     static var otherAgents: String { text("其他 agent", ja: "ほかの agent", en: "Other Agents") }
     static var accessReads: String { text("只能看", ja: "見るだけ", en: "Can view") }
     static var accessReadsAndChanges: String { text("能看能改", ja: "見る・変更", en: "Can view and change") }

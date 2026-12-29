@@ -48,6 +48,7 @@ struct StepPage: View {
         let search = PhotoSearchStep(step)
         GroupedPage(step.heading(result)) {
             if let search { PhotoSearchRows(search: search) }
+            if let files = FileSearchStep(step) { FileSearchRows(search: files, opened: files.opened(by: round)) }
             if let result {
                 Section {
                     Text(result.result)
@@ -151,28 +152,76 @@ private struct PhotoSearchRows: View {
             if !search.words.isEmpty { row("tasks.photos.words", list(search.words)) }
             if !search.scenes.isEmpty { row("tasks.photos.scenes", list(search.scenes)) }
             if let near = search.near { row("tasks.photos.near", near) }
-            if let taken { row("tasks.photos.taken", taken) }
+            if let taken = SearchFact.time(from: search.from, to: search.to) { row("tasks.photos.taken", taken) }
         }
     }
 
-    private func row(_ label: String, _ value: String) -> some View {
+    private func row(_ label: String, _ value: String) -> some View { SearchFact(label: L.text(label), value: value) }
+
+    private func list(_ items: [String]) -> String { SearchFact.list(items) }
+}
+
+private struct FileSearchRows: View {
+    let search: FileSearchStep
+    let opened: Set<String>
+
+    var body: some View {
+        Section {
+            if !search.folders.isEmpty { SearchFact(label: L.text("tasks.photos.where"), value: SearchFact.list(search.folders)) }
+            if !search.words.isEmpty { SearchFact(label: L.text("tasks.files.words"), value: SearchFact.list(search.words)) }
+            if !search.types.isEmpty { SearchFact(label: L.text("tasks.files.types"), value: SearchFact.list(search.types)) }
+            if let changed = SearchFact.time(from: search.from, to: search.to) { SearchFact(label: L.text("tasks.files.changed"), value: changed) }
+        } footer: {
+            if search.files.isEmpty { note }
+        }
+        if !search.files.isEmpty {
+            Section {
+                ForEach(search.files) { file in
+                    LabeledContent {
+                        Text(L.text(opened.contains(file.id) ? "tasks.files.read" : "tasks.files.notOpened")).foregroundStyle(Color.hmMuted)
+                    } label: {
+                        Label {
+                            Text(file.name).foregroundStyle(Color.hmText)
+                        } icon: {
+                            RowIcon(FileType.icon(forName: file.name))
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("tasks.files.found")
+                }
+            } header: {
+                Text(L.text("tasks.files.list")).foregroundStyle(Color.hmMuted)
+            } footer: {
+                note
+            }
+        }
+    }
+
+    private var note: some View { Text(L.text("tasks.files.note")).foregroundStyle(Color.hmMuted) }
+}
+
+private struct SearchFact: View {
+    let label: String
+    let value: String
+
+    var body: some View {
         LabeledContent {
             Text(value)
                 .foregroundStyle(Color.hmMuted)
                 .multilineTextAlignment(.trailing)
         } label: {
-            Text(L.text(label)).foregroundStyle(Color.hmText)
+            Text(label).foregroundStyle(Color.hmText)
         }
         .accessibilityElement(children: .combine)
     }
 
-    private func list(_ items: [String]) -> String {
+    static func list(_ items: [String]) -> String {
         items.joined(separator: L.text("tasks.photos.separator"))
     }
 
-    private var taken: String? {
+    static func time(from: Date?, to: Date?) -> String? {
         func day(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .omitted) }
-        return switch (search.from, search.to) {
+        return switch (from, to) {
         case let (from?, to?): from <= to ? (from ..< to).formatted(date: .abbreviated, time: .omitted) : nil
         case let (from?, nil): L.format("tasks.photos.since", day(from))
         case let (nil, to?): L.format("tasks.photos.before", day(to))
