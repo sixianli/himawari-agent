@@ -16,7 +16,6 @@ import type { ProductionHostWeb } from "./production-host-web.js";
 import type { WebToolMemory } from "./web-tool-memory.js";
 
 export interface FileReadBinding {
-  readonly workerInstanceId: string;
   readonly revision: number;
   readonly hostId: string;
   readonly grant: HostDirectoryGrant;
@@ -72,7 +71,6 @@ export interface FileReadExecutionContext {
   readonly now: () => string;
   readonly authorityFence: () => number;
   canResumeAuthority?(previous: WorkflowAuthority): Promise<boolean>;
-  readonly workerInstanceId: () => string;
   movedToBackground?(): boolean;
   answerNow?(): boolean;
   assertActive(): Promise<void>;

@@ -178,6 +178,23 @@ struct BrowserLiveReconnectTests {
         #expect(connections.opened[1].sent.first == .control(.takeover))
     }
 
+    @Test("[I-261228-mjnl] a picture left over from a lost connection says it is connecting again")
+    func aPictureLeftOverFromALostConnectionSaysItIsConnectingAgain() async {
+        let connections = Connections([ScriptedChannel([.ready(mode: .view, url: "https://www.google.com/"), page, nil])])
+        let live = BrowserLiveModel(
+            opening: BrowserLiveOpening(threadId: "thread", runId: nil, takeOver: false),
+            connect: { _, _ in try connections.connect() },
+            handBack: nil,
+            pause: { _ in try? await Task.sleep(for: .seconds(3600)) }
+        )
+        let watching = Task { await live.run(size: size) }
+        while live.frame == nil || live.phase == .live { await Task.yield() }
+        #expect(live.phase == .connecting)
+        #expect(BrowserLiveView.status(live, words: nil, standing: .idle) == BrowserLiveStatus(state: L.text("browser.live.connecting")))
+        watching.cancel()
+        await watching.value
+    }
+
     @Test("[I-261223-xkg9] the picture in the chat stays connected when the next job uses the browser")
     func thePictureInTheChatStaysConnectedForTheNextJob() {
         func opening(_ runId: String) -> BrowserLiveOpening {

@@ -87,7 +87,6 @@ import Testing
         #expect(OwnerFileQuery(section: .photos, search: "  ") == .section(.photos))
         #expect(OwnerFileQuery(section: .photos, search: "  ").payload == ("photos", nil))
         #expect(OwnerFileQuery(section: .working, search: " 全球简报 ").payload == (nil, "全球简报"))
-        #expect(OwnerFileQuery.finished.payload == ("finished", nil))
     }
 
     @Test func groupsFilesByTheDayAndMonthOfTheGivenCalendarKeepingTheirOrder() throws {

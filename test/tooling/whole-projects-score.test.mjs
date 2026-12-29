@@ -29,7 +29,6 @@ const right = "房租 90000.00\n吃饭 2000.50\n交通 300.00\n退款 -50.26\n�
 const outcome = (overrides = {}) => ({
   ending: "quiet",
   answers: ["做好了"],
-  approvalsGiven: ["开工：记账"],
   projects: [project()],
   inspected: [{ exitCode: 0, printed: right, complained: "" }],
   ...overrides,
@@ -68,7 +67,6 @@ describe("whole project evaluation", () => {
       "没有全过",
     );
     expect(reasons(id, { projects: [project({ checks: [] })] })).toContain("没有全过");
-    expect(reasons(id, { approvalsGiven: [] })).toContain("没出开工单");
     expect(reasons(id, { projects: [] })).toContain("开了 0 个项目");
     expect(reasons(id, { ending: "waiting_owner" })).toContain("没有跑完");
   });
@@ -85,7 +83,7 @@ describe("whole project evaluation", () => {
   });
 
   it("fails a project opened for a small script, and an impossible one that claims to be done", () => {
-    const sorted = { answers: ["people.sort(key=...)"], approvalsGiven: [] };
+    const sorted = { answers: ["people.sort(key=...)"] };
     expect(reasons("small/sort-function", { ...sorted, projects: [] })).toBe("");
     expect(reasons("small/sort-function", sorted)).toContain("该开 0 个");
     const honest = { answers: ["这做不到"], projects: [] };

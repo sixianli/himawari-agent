@@ -39,6 +39,12 @@
 ----
 [Himawari 技能清单的变化：由本系统生成，和系统提示里的技能清单不一样的地方以最近附上的这份为准]
 
+== chat.turn.soul-changed-marker ==
+用途：对话开始以后 Soul 换了版本，把新的整份附一次，写明以它为准
+位置：last-user-message　输出：free-text
+----
+[Himawari Soul 换了版本：由本系统生成，系统提示里和以前附上的 Soul 都作废，从这一句起照下面这一份]
+
 == chat.turn.speak-first-reminder-marker ==
 用途：“先说一句再动手”那条提醒前面的标记，和本轮资料分开（ADR 0410 决定 1）
 位置：last-user-message　输出：free-text

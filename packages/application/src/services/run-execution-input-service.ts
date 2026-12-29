@@ -4,6 +4,9 @@ import {
   CHAT_OWNER_CALL_TURN,
   CHAT_OWNER_SPOKEN_TURN,
   CHAT_ROUND_TRIED_AGAIN,
+  OWNER_WORDS_MOVED_HERE,
+  OWNER_WORDS_ON_THEIR_OWN,
+  renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import type {
   AuthorityFence,
@@ -43,8 +46,8 @@ export interface RunExecutionPolicy {
   readonly answerLocalePolicy?: ExecuteCoordinatedRunInput["context"]["answerLocalePolicy"];
   readonly capabilities: ExecuteCoordinatedRunInput["context"]["capabilities"];
   readonly runtimeEnvironmentRef?: string;
-  readonly capabilityHandleRefs: readonly string[];
   readonly memoryLimit: number;
+  readonly ownThreadOnly?: true;
 }
 
 interface FrozenRunInput {
@@ -174,9 +177,6 @@ function assertPolicy(policy: RunExecutionPolicy): void {
     !Number.isSafeInteger(policy.memoryLimit) ||
     policy.memoryLimit < 1 ||
     policy.memoryLimit > 1000 ||
-    !Array.isArray(policy.capabilityHandleRefs) ||
-    policy.capabilityHandleRefs.some((ref) => typeof ref !== "string" || !ref) ||
-    new Set(policy.capabilityHandleRefs).size !== policy.capabilityHandleRefs.length ||
     !Array.isArray(policy.policies) ||
     !Array.isArray(policy.capabilities) ||
     (policy.runtimeEnvironmentRef !== undefined &&
@@ -283,6 +283,7 @@ export class RunExecutionInputService {
           : { memoryQueryText: frozen.memoryQueryText }),
         memoryQueryTerms: [],
         memoryLimit: policy.memoryLimit,
+        ...(policy.ownThreadOnly ? { ownThreadOnly: true as const } : {}),
         capabilities: policy.capabilities,
         ...(policy.runtimeEnvironmentRef
           ? { runtimeEnvironmentRef: policy.runtimeEnvironmentRef }
@@ -298,14 +299,10 @@ export class RunExecutionInputService {
         modelRef: policy.modelRef,
         ...(policy.thinkingLevel ? { thinkingLevel: policy.thinkingLevel } : {}),
         systemInstructionRef: policy.systemInstructionRef,
-        capabilityHandleRefs: policy.capabilityHandleRefs,
         budget: {},
         correlationId,
         dataClassification,
       },
-      workers: [],
-      delegableCapabilityHandleRefs: policy.capabilityHandleRefs,
-      delegableContextRefs: [],
       commands,
     };
   }
@@ -366,6 +363,15 @@ export class RunExecutionInputService {
     });
     await this.#options.artifacts.commit({ ...key, payload });
     return this.#freeze(source);
+  }
+
+  async #whyAgain(
+    { moved }: NonNullable<RunExecutionSource["retryOf"]>,
+    read: (ref: string) => Promise<string>,
+  ): Promise<string> {
+    if (!moved) return CHAT_ROUND_TRIED_AGAIN.text;
+    if (moved.to === "own" || moved.askedRef === null) return OWNER_WORDS_ON_THEIR_OWN.text;
+    return renderPrompt(OWNER_WORDS_MOVED_HERE, { asked: await read(moved.askedRef) });
   }
 
   async #foldedMessages(source: RunExecutionSource): Promise<
@@ -432,7 +438,7 @@ export class RunExecutionInputService {
       });
     const text = [
       ownerMessagesPrompt(parts),
-      ...(source.retryOf ? [CHAT_ROUND_TRIED_AGAIN.text] : []),
+      ...(source.retryOf ? [await this.#whyAgain(source.retryOf, read)] : []),
     ].join("\n\n");
     const dataClassification = highestClassification(source.dataClassification, [
       ...folded.map(({ dataClassification }) => dataClassification),

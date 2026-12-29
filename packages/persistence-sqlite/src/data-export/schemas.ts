@@ -7,9 +7,10 @@ import {
 } from "@himawari-agent/application/device-actions";
 import { PROACTIVE_SOURCE_NAME_PATTERN } from "@himawari-agent/application/proactive-sources";
 import { storedValuesAtMost } from "@himawari-agent/domain";
+import { MEMORY_ORIGIN_NAMES } from "@himawari-agent/gateway-contracts";
 import type { JsonSchema } from "./schema.js";
 
-export const FORMAT_VERSION = "himawari.data-export.v8" as const;
+export const FORMAT_VERSION = "himawari.data-export.v10" as const;
 
 const CLASSIFICATIONS = storedValuesAtMost("restricted");
 const MODEL_VISIBLE_CLASSIFICATIONS = storedValuesAtMost("private");
@@ -95,7 +96,7 @@ export const MEMORY_SCHEMA: JsonSchema = objectOf(
     supersededBy: nullable(text(1, 512)),
     useCount: integer(0),
     evidenceVerified: bool,
-    tentative: bool,
+    origin: enumOf(MEMORY_ORIGIN_NAMES),
     stance: nullable(text(1, 16)),
     importBatchId: nullable(text(1, 512)),
     content: EXPORTED_TEXT_SCHEMA,
@@ -105,6 +106,7 @@ export const MEMORY_SCHEMA: JsonSchema = objectOf(
         kind: enumOf(["created", "updated", "reaffirmed", "edited", "restored"]),
         content: EXPORTED_TEXT_SCHEMA,
         stance: nullable(text(1, 16)),
+        origin: nullable(enumOf(MEMORY_ORIGIN_NAMES)),
         quote: nullableText,
         sourceDeleted: bool,
         occurredAt: timestamp,
@@ -145,7 +147,8 @@ export const IMPORT_BATCH_SCHEMA: JsonSchema = objectOf(
   {
     id: text(1, 512),
     source: enumOf(["codex", "assistant", "himawari"]),
-    itemCount: integer(1, 500),
+    fileName: nullable(text(1, 4096)),
+    itemCount: integer(1),
     createdAt: timestamp,
     undoneAt: nullable(timestamp),
   },
@@ -216,6 +219,18 @@ export const EXTERNAL_PROPOSAL_SCHEMA: JsonSchema = objectOf(
   },
   [],
   "其他 agent 通过 MCP 提议的一条记忆和它的处理结果。content 为 null 表示正文已按规则删掉（拒绝满 30 天，或被替换）。content 被扣留时 textSha256 为 null，摘要和原文一起在密封文件里。keys 是各客户端的固定编号现在指向这一条的；unkeyedClients 是不带编号送过这段正文的客户端。",
+);
+
+export const SOUL_VERSION_SCHEMA: JsonSchema = objectOf(
+  {
+    version: integer(1),
+    source: text(1, 64),
+    restoredFrom: nullable(integer(1)),
+    createdAt: timestamp,
+    content: EXPORTED_TEXT_SCHEMA,
+  },
+  [],
+  "Himawari 的 Soul（它怎么说话、怎么判断）的一版，从第 1 版到现在用的每一版都在。source 是怎么来的：factory 出厂，owner_edit 在 App 里改，chat 在聊天里说，proposal 是它提议、用户同意，restored 是换回 restoredFrom 那一版。",
 );
 
 const exportedPayload = nullable({ type: "object" });
@@ -436,21 +451,9 @@ export const DECISION_SCHEMA: JsonSchema = objectOf(
     category: nullable(enumOf(CATEGORIES)),
     confidencePermille: nullable(permille),
     inferred: nullable(bool),
-    signals: {
-      type: "array",
-      items: objectOf({
-        id: text(1, 128),
-        signal: enumOf(["opened", "undone", "replied"]),
-        occurredAt: timestamp,
-        delayMs: integer(0),
-        detail: { type: "object" },
-        sourceRef: text(1, 256),
-        recordedAt: timestamp,
-      }),
-    },
   },
   [],
-  "一条决策记录：系统每次由模型做出的门槛决策，以及你的评价和之后的反应。成本和耗时对应模型调用部分：costMicros 是这次调用的花费（百万分之一美元），durationMs 是耗时；模型输入输出原文属于证据，默认不导出。",
+  "一条决策记录：系统每次由模型做出的门槛决策，以及你的评价。成本和耗时对应模型调用部分：costMicros 是这次调用的花费（百万分之一美元），durationMs 是耗时；模型输入输出原文属于证据，默认不导出。",
 );
 
 const RULE_STATUSES = ["active", "needs_review", "suspended", "retired"] as const;
@@ -543,35 +546,6 @@ export const EVIDENCE_SCHEMA: JsonSchema = objectOf(
         receivedAt: nullable(timestamp),
       }),
     },
-    prereviews: {
-      type: "array",
-      items: objectOf({
-        id: text(1, 128),
-        decisionId: nullable(text(1, 128)),
-        mailSource: nullable(proactiveSourceName),
-        messageId: nullable(text(1, 256)),
-        group: enumOf([
-          "proactive_pushed",
-          "proactive_silent",
-          "memory_skipped",
-          "memory_kept",
-          "consolidation",
-        ]),
-        category: nullable(text(1, 64)),
-        status: enumOf(["done", "failed"]),
-        rating: nullable(enumOf(["useful", "unneeded", "missed", "unsure"])),
-        confidencePermille: nullable(permille),
-        historyConflict: nullable(bool),
-        failureCode: nullable(text(1, 128)),
-        modelRef: text(1, 256),
-        promptId: text(1, 128),
-        textDigest: { type: "string", pattern: "^[0-9a-f]{64}$" },
-        dataClassification: enumOf(MODEL_VISIBLE_CLASSIFICATIONS),
-        costMicros: integer(0),
-        durationMs: integer(0, 86_400_000),
-        createdAt: timestamp,
-      }),
-    },
   },
   [],
   "证据：模型输入输出原文、邮件检查结果。只放在密封文件里。",
@@ -620,8 +594,8 @@ export const MANIFEST_SCHEMA: JsonSchema = objectOf({
       conversationReviews: integer(0),
       conversationReviewChanges: integer(0),
       decisions: integer(0),
-      decisionSignals: integer(0),
       markdownMemories: integer(0),
+      soulVersions: integer(0),
       rules: integer(0),
       enforcedRules: integer(0),
       externalProposals: integer(0),
@@ -649,8 +623,8 @@ export const MANIFEST_SCHEMA: JsonSchema = objectOf({
       "conversationReviews",
       "conversationReviewChanges",
       "decisions",
-      "decisionSignals",
       "markdownMemories",
+      "soulVersions",
       "rules",
       "enforcedRules",
       "externalProposals",
@@ -697,6 +671,7 @@ export const SCHEMA_FILES: readonly { readonly path: string; readonly schema: Js
     { path: "schema/perception-records.schema.json", schema: PERCEPTION_RECORD_SCHEMA },
     { path: "schema/perception-settings.schema.json", schema: PERCEPTION_SETTINGS_SCHEMA },
     { path: "schema/rules.schema.json", schema: RULE_SCHEMA },
+    { path: "schema/soul.schema.json", schema: SOUL_VERSION_SCHEMA },
     { path: "schema/track-points.schema.json", schema: TRACK_POINT_SCHEMA },
   ]);
 
@@ -717,6 +692,7 @@ export const DATA_FILES = Object.freeze({
   consolidations: "data/consolidations.jsonl",
   conversationReviews: "data/conversation-reviews.jsonl",
   decisions: "data/decisions.jsonl",
+  soul: "data/soul.jsonl",
   rules: "data/rules.jsonl",
   externalProposals: "data/external-memory-proposals.jsonl",
 } as const);

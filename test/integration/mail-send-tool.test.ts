@@ -165,7 +165,6 @@ async function setup(
       state: repository,
       authority: () => SERVICE_AUTHORITY.lease,
       source,
-      installedCapabilities: { inspect: async () => undefined },
       registry,
       ledger: announcingHolds(repository.actionLedger(), (threadId) => heldThreads.push(threadId)),
       ...(hold
@@ -240,7 +239,6 @@ async function setup(
       runId: RUN_ID,
       toolCallId,
       capabilityRef: MAIL_SEND_CAPABILITY_REF,
-      capabilityHandleRef: null,
       arguments: args,
       dataClassification: "private",
       executionDeadlineAt: DEADLINE,

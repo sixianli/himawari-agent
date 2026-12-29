@@ -747,6 +747,23 @@ export function seenPart() {
   return { width, height, x: offsetLeft, y: offsetTop };
 }
 
+export function scrollsAlong(element) {
+  const root = document.scrollingElement ?? document.documentElement;
+  const along = { x: false, y: false };
+  for (
+    let at = element ?? root;
+    at;
+    at = at.assignedSlot ?? at.parentElement ?? at.getRootNode().host
+  ) {
+    const { overflowX, overflowY } = getComputedStyle(at);
+    const scrolls = (overflow) =>
+      at === root ? overflow !== "hidden" : overflow === "auto" || overflow === "scroll";
+    along.x ||= at.scrollWidth > at.clientWidth && scrolls(overflowX);
+    along.y ||= at.scrollHeight > at.clientHeight && scrolls(overflowY);
+  }
+  return along;
+}
+
 export function scrolledBy() {
   return { x: scrollX, y: scrollY };
 }

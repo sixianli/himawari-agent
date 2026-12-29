@@ -6,7 +6,6 @@ import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
 export type RunCheckpointPhase =
   | "accepted"
   | "context_formed"
-  | "workers_running"
   | "runtime_running"
   | "awaiting_approval"
   | "runtime_settled"
@@ -28,7 +27,6 @@ export interface RunCheckpoint {
   readonly handoverPause?: RunHandoverPause;
   readonly phase: RunCheckpointPhase;
   readonly contextRef: PayloadRef | null;
-  readonly workerResults: Readonly<Record<string, PayloadRef>>;
   readonly runtimeEventCount: number;
   readonly lastTraceEventId: TraceEventId | null;
   readonly terminalStatus: "completed" | "failed" | "cancelled" | null;
@@ -87,7 +85,6 @@ export function latestRunStop(checkpoint: RunCheckpoint | undefined): RunStop | 
 }
 
 export interface StoredRunCheckpoint {
-  readonly queuedToolBatch?: import("./sandbox-execution-journal.js").SandboxQueuedToolBatch;
   readonly runId: RunId;
   readonly revision: number;
   readonly savedAt?: string;

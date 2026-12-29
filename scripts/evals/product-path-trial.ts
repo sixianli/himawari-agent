@@ -13,7 +13,11 @@ import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import Database from "better-sqlite3";
 import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
 import { ProductPathDevice } from "../../test/fixtures/product-path-device-client.ts";
-import { installProductPath } from "../../test/fixtures/product-path-harness.ts";
+import {
+  type ExamGithub,
+  installProductPath,
+  type ProductPathInstallation,
+} from "../../test/fixtures/product-path-harness.ts";
 import {
   assertToolLoading,
   requestToolNames,
@@ -27,12 +31,14 @@ import { type RelayExchange, startModelRelay } from "../../test/integration/tool
 import { createEvalBudget, type EvalBudgetExceeded } from "./eval-budget.mjs";
 import {
   assertToolsReachedComputer,
+  closeProjectComputers,
   readComputerWorkspace,
   requireEvalComputers,
 } from "./eval-computer.ts";
 import { API_KEY, EVAL_MODEL, EVAL_UPSTREAM } from "./eval-model.ts";
 import { type ProjectOutcome, readProjects, unsettledLineEndings } from "./eval-projects.ts";
 import type { OwnerAnswer, OwnerAtHand } from "./owner-at-hand.ts";
+import { type ToolUse, toolUsesIn } from "./project-talk-score.mjs";
 import { settleState } from "./task-tree-score.mjs";
 
 const MESSAGES_ENDPOINT = "/v1/messages";
@@ -68,15 +74,25 @@ export interface TrialInput {
   readonly turns: readonly Turn[];
   readonly approves?: readonly string[];
   readonly settleMs?: number;
-  readonly stopWhen?: (progress: Pick<TrialOutcome, "interjections" | "modelCalls">) => boolean;
+  readonly stopWhen?: (
+    progress: Pick<TrialOutcome, "interjections" | "modelCalls"> & {
+      readonly databasePath: string;
+      readonly sentAt: number;
+    },
+  ) => boolean;
   readonly inspect?: (made: MadeProjects) => Promise<unknown>;
   readonly ownerAtHand?: OwnerAtHand;
+  readonly installed?: (
+    door: Pick<ProductPathInstallation, "origin" | "frontPort" | "certificateAuthority">,
+  ) => void;
+  readonly stillWaiting?: (databasePath: string) => boolean;
 }
 
 export interface MadeProjects {
   readonly ownerId: string;
   readonly computers: UserComputerClient;
   readonly projects: readonly ProjectOutcome[];
+  readonly databasePath: string;
 }
 
 export interface TurnMeasure {
@@ -109,6 +125,7 @@ export interface TrialOutcome {
   readonly approvalsPending: readonly string[];
   readonly measures: readonly TurnMeasure[];
   readonly modelCalls: readonly RelayExchange[];
+  readonly toolUses: readonly ToolUse[];
   readonly runs: readonly {
     readonly runId: string;
     readonly threadId: string;
@@ -211,6 +228,7 @@ async function settle(
   answerApprovals: () => Promise<boolean>,
   ownerAnswers = false,
   stopNow: () => boolean = () => false,
+  stillWaiting: (databasePath: string) => boolean = () => false,
 ): Promise<{ readonly ending: Ending; readonly calmAt: number }> {
   let calm: { state: Exclude<Ending, "timeout">; since: number } | null = null;
   const done = await until(async () => {
@@ -228,7 +246,11 @@ async function settle(
       awaitingApprovalRuns: counts.awaitingApproval,
       pendingInbox: counts.inbox + counts.lineEndings,
     });
-    if (state === "busy" || (ownerAnswers && state === "waiting_owner")) {
+    if (
+      state === "busy" ||
+      stillWaiting(databasePath) ||
+      (ownerAnswers && state === "waiting_owner")
+    ) {
       calm = null;
       return false;
     }
@@ -328,6 +350,7 @@ export async function openProductPathBench(build: {
   readonly capUsd: number;
   readonly projectModelSocketPath?: string;
   readonly browser?: Readonly<Record<string, unknown>>;
+  readonly projectsGithub?: ExamGithub;
 }): Promise<ProductPathBench> {
   const computers = new UserComputerClient(requireEvalComputers());
   const budget = createEvalBudget({ capUsd: build.capUsd, price: PRODUCT_PATH_MODEL.cost });
@@ -340,6 +363,7 @@ export async function openProductPathBench(build: {
   let requestDirectory: string | null = null;
   let requestCount = 0;
   let modelCalls: RelayExchange[] = [];
+  let toolUses = new Map<string, ToolUse>();
   const relay = await startModelRelay({
     upstream: EVAL_UPSTREAM,
     apiKey: API_KEY,
@@ -356,8 +380,9 @@ export async function openProductPathBench(build: {
         );
       }
       loadingWatch.observe(bytes);
-      for (const name of requestToolNames(JSON.parse(bytes.toString("utf8"))))
-        offeredTools.add(name);
+      const request = JSON.parse(bytes.toString("utf8"));
+      for (const name of requestToolNames(request)) offeredTools.add(name);
+      for (const use of toolUsesIn(request)) toolUses.set(use.id, use);
     },
     answered: (exchange) => {
       modelCalls.push(exchange);
@@ -390,6 +415,7 @@ export async function openProductPathBench(build: {
   async function run(input: TrialInput): Promise<TrialOutcome> {
     requestCount = 0;
     modelCalls = [];
+    toolUses = new Map();
     const spentBeforeUsd = budget.spentUsd;
     loadingWatch = new ToolLoadingWatch();
     requestDirectory = requestRoot
@@ -422,6 +448,7 @@ export async function openProductPathBench(build: {
           : {}),
       },
       ...(build.browser ? { browser: build.browser } : {}),
+      ...(build.projectsGithub ? { projectsGithub: build.projectsGithub } : {}),
     });
     let summary: unknown;
     let ending: Ending = "timeout";
@@ -459,6 +486,7 @@ export async function openProductPathBench(build: {
         usageDatabase.close();
       }
       await installation.start();
+      input.installed?.(installation);
       const device = await ProductPathDevice.connect(installation);
       await device.signIn(await installation.issueSetupCode());
       const main = (await device.mainThread()).thread.threadId;
@@ -487,7 +515,14 @@ export async function openProductPathBench(build: {
           settleMs,
           answerApprovals,
           attending !== null,
-          () => input.stopWhen?.({ interjections, modelCalls }) ?? false,
+          () =>
+            input.stopWhen?.({
+              interjections,
+              modelCalls,
+              databasePath: installation.databasePath,
+              sentAt,
+            }) ?? false,
+          input.stillWaiting,
         );
         measures.push({
           sentAt,
@@ -579,13 +614,21 @@ export async function openProductPathBench(build: {
       approvalsPending = pendingApprovals(installation.databasePath);
       projects = readProjects(installation.databasePath);
       inspected =
-        (await input.inspect?.({ ownerId: installation.ownerId, computers, projects })) ?? null;
+        (await input.inspect?.({
+          ownerId: installation.ownerId,
+          computers,
+          projects,
+          databasePath: installation.databasePath,
+        })) ?? null;
       await installation.stop();
       summary = await installation.taskTreeSummary(mainRunId);
     } finally {
       await attending?.stop().catch(() => undefined);
-      for (const { id } of projects)
-        await computers.closeProject({ ownerId: installation.ownerId, project: id });
+      await closeProjectComputers(
+        computers,
+        installation.ownerId,
+        projects.map(({ id }) => id),
+      );
       await installation.close();
     }
     return {
@@ -602,6 +645,7 @@ export async function openProductPathBench(build: {
       approvalsPending,
       measures,
       modelCalls,
+      toolUses: [...toolUses.values()],
       runs,
       toolLoading: loadingWatch.seen(),
       approvalsGiven,

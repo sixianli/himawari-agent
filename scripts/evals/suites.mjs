@@ -5,7 +5,11 @@ import path from "node:path";
 
 export const SUITE_SCHEMA = "himawari-eval-suite.v1";
 export const ROUND_SCHEMA = "himawari-eval-round.v3";
+export const CARRIED_SCHEMA = "himawari-eval-carried.v1";
+export const VOID_SCHEMA = "himawari-eval-void.v1";
+export const VOID_REASONS = ["quota"];
 export const RESULT_SCHEMA = "himawari-eval-result.v1";
+export const PRODUCTION_CONFIG = "scripts/delivery-mode/instances/andy-production.json";
 const EVALS_DIRECTORY = "evals";
 export const PROMPT_MANIFEST_PATH = "packages/prompt-catalog/prompt-manifest.json";
 const BUDGET_FILE = "evals/budget.json";
@@ -27,13 +31,14 @@ const FIELDS = [
   "questions",
   "watch",
   "prompts",
+  "production",
   "judges",
   "gate",
   "weekly",
   "run",
   "manual",
 ];
-const RUN_FIELDS = ["command", "trials", "budgetUsd"];
+const RUN_FIELDS = ["command", "trials", "budgetUsd", "fingerprint"];
 const QUESTION_SOURCE_FIELDS = ["file", "list", "id", "where"];
 const GATE_FIELDS = ["metric", "threshold", "higherIsBetter"];
 
@@ -309,6 +314,16 @@ function manifestProblems(id, manifest, { features, files, root, promptIds }) {
         if (!(promptIds ?? []).some((promptId) => promptMatches(pattern, promptId)))
           problems.push(`EVAL_SUITE_PROMPTS ${where} ${pattern} 对不上提示词目录包里的任何编号`);
   }
+  if (manifest.production !== undefined) {
+    if (!isStringList(manifest.production, { allowEmpty: false }))
+      field(
+        `production 必须是至少一项的列表，每项是 ${PRODUCTION_CONFIG} 里 configTargets 下的位置`,
+      );
+    else
+      for (const place of manifest.production)
+        if (productionValue(root, place) === undefined)
+          problems.push(`EVAL_SUITE_PRODUCTION ${where} 生产配置里没有 ${place}`);
+  }
   const runnable = manifest.run !== null && manifest.run !== undefined;
   if (!isStringList(manifest.watch, { allowEmpty: !runnable }))
     field("watch 必须是改哪些文件时要跑的路径列表，能重跑的题集至少一项");
@@ -332,6 +347,8 @@ function manifestProblems(id, manifest, { features, files, root, promptIds }) {
   for (const key of Object.keys(run))
     if (!RUN_FIELDS.includes(key)) field(`run 里不认识的字段 ${key}`);
   if (typeof run.command !== "string" || run.command.trim() === "") field("run.command 必须是命令");
+  if (run.fingerprint !== undefined && run.fingerprint !== "asks")
+    field("run.fingerprint 只能写 asks，意思是指纹照真正发给模型的题目算");
   if (!Number.isInteger(run.trials) || run.trials < 1) field("run.trials 必须是不小于 1 的整数");
   if (typeof run.budgetUsd !== "number" || !(run.budgetUsd >= 0))
     field("run.budgetUsd 必须是不小于 0 的数");
@@ -484,6 +501,61 @@ export function questionsSha256(root, manifest) {
     hash.update("\0");
   }
   return hash.digest("hex");
+}
+
+function productionValue(root, place) {
+  return listAt(
+    JSON.parse(readFileSync(path.join(root, PRODUCTION_CONFIG), "utf8")).configTargets,
+    place,
+  );
+}
+
+const fileSha256 = (root, file) =>
+  createHash("sha256")
+    .update(readFileSync(path.join(root, file)))
+    .digest("hex");
+const fileShas = (root, files) =>
+  Object.fromEntries(files.map((file) => [file, fileSha256(root, file)]));
+
+export function askedInputsSha256(root, manifest, asked) {
+  return createHash("sha256")
+    .update(
+      canonical({
+        questions: questionsSha256(root, manifest),
+        asked: [...new Set(asked)].sort(),
+        judges: fileShas(
+          root,
+          (manifest.judges ?? []).filter((file) => !manifest.run.command.includes(file)),
+        ),
+        trials: manifest.run.trials,
+      }),
+    )
+    .digest("hex");
+}
+
+export function examInputsSha256(root, manifest, files) {
+  const named = manifest.prompts ?? [];
+  const shas =
+    named.length === 0
+      ? {}
+      : readPromptShas(readFileSync(path.join(root, PROMPT_MANIFEST_PATH), "utf8"));
+  const prompts = Object.entries(shas).filter(([id]) =>
+    named.some((pattern) => promptMatches(pattern, id)),
+  );
+  const watched = files.filter((file) => manifest.watch.some((glob) => globMatches(glob, file)));
+  return createHash("sha256")
+    .update(
+      canonical({
+        questions: questionsSha256(root, manifest),
+        prompts: Object.fromEntries(prompts),
+        production: Object.fromEntries(
+          (manifest.production ?? []).map((place) => [place, productionValue(root, place)]),
+        ),
+        run: manifest.run,
+        watched: fileShas(root, watched),
+      }),
+    )
+    .digest("hex");
 }
 
 function canonical(value) {

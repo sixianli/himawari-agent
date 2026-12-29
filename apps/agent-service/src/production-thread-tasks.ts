@@ -88,7 +88,6 @@ export function threadTaskDescriptors(): readonly RuntimeToolDescriptor[] {
   ): RuntimeToolDescriptor => ({
     name,
     capabilityRef: `${THREAD_TASK_CAPABILITY_PREFIX}${name}`,
-    capabilityHandleRef: null,
     description,
     parameters,
     contextRetention: "keep",

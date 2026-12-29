@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  CHAT_IDENTITY,
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_TIME,
   renderPrompt,
@@ -16,6 +15,7 @@ import {
   perMillion,
   unlessOverBudget,
 } from "./eval-budget.mjs";
+import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
 
 const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MODELS = (process.env["EVAL_MODELS"] ?? "deepseek-v4.1-flash").split(",");
@@ -75,7 +75,7 @@ const tools = [
     },
   },
 ];
-const system = CHAT_IDENTITY.text;
+const system = MAIN_THREAD_SYSTEM;
 const turnTime = renderPrompt(CHAT_TURN_TIME, {
   occurredAt: dataset.now,
   timeZone: TIME_ZONE,

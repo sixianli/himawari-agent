@@ -22,7 +22,6 @@ const bash = {
   runId,
   toolCallId: "call-tests",
   capabilityRef: "project.coding.bash",
-  capabilityHandleRef: null,
   arguments: { command: "npm test" },
   dataClassification: "private",
   executionDeadlineAt: "2099-01-01T00:00:00.000Z",
@@ -133,7 +132,6 @@ function runningRecord(taskRef: string): BackgroundRunRecord {
     holds: [{ taskRef, startedAt: lease.claimedAt, deadlineAt: lease.expiresAt }],
     runStatus: "running",
     leaseLive: false,
-    resourcesReleased: true,
   };
 }
 
@@ -300,7 +298,6 @@ describe("ProductionBackgroundRuns", () => {
         ],
         runStatus: "running",
         leaseLive: false,
-        resourcesReleased: false,
       },
       {
         runId: "run-still-held" as RunExecutionLease["runId"],
@@ -308,7 +305,6 @@ describe("ProductionBackgroundRuns", () => {
         holds: [],
         runStatus: "running",
         leaseLive: true,
-        resourcesReleased: true,
       },
     ]);
     expect(await h.runs.recover(new Set())).toBe(1);

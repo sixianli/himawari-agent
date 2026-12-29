@@ -373,7 +373,7 @@ public extension ProcessStep {
             let bytes = written[itemId].flatMap { $0.sequence >= last.sequence ? $0.bytes : nil }
             return ProcessStep(
                 id: itemId,
-                title: last.activity ?? last.name,
+                title: last.activity ?? (last.kind == .unrecognized ? last.name : ""),
                 icon: last.kind == .unrecognized ? .point : ProcessIcon.chosen(last.activityIcon),
                 phase: last.kind == .unrecognized ? .unrecognized : last.phase,
                 startedAt: start.occurredAt,

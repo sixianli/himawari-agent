@@ -10,7 +10,6 @@ const PHASES = [
   "outbox",
   "thread_checkpoint",
   "memory_projection",
-  "delivery",
 ];
 
 function required(name) {
@@ -198,43 +197,15 @@ try {
               NULL, NULL, NULL, ?)`,
             )
             .run(RUN_ID, OWNER_ID, AGENT_ID, PAYLOAD_REF, T0);
-          database
-            .prepare(
-              `INSERT INTO thread_checkpoint_jobs (
-              id, generation_id, owner_id, agent_id, thread_id, revision,
-              source_watermark, policy_version, status, attempt_count, requested_at,
-              claimed_by, claimed_at, claim_expires_at
-            ) VALUES (?, ?, ?, ?, ?, 1, 1, 'phase-policy', 'running', 1, ?,
-              'phase-worker-before-kill', ?, ?)`,
-            )
-            .run(identity, `generation:${identity}`, OWNER_ID, AGENT_ID, THREAD_ID, T0, T0, T0);
-          database
-            .prepare(
-              `INSERT INTO memory_generations (
-              id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
-              model_descriptor_ref, policy_version
-            ) VALUES (?, ?, ?, ?, ?, 'running', 'model-phase', 'phase-policy')`,
-            )
-            .run(`generation:${identity}`, identity, OWNER_ID, AGENT_ID, THREAD_ID);
         } else if (targetPhase === "memory_projection") {
           database
             .prepare(
-              `INSERT INTO thread_checkpoint_jobs (
-              id, generation_id, owner_id, agent_id, thread_id, revision,
-              source_watermark, policy_version, status, attempt_count, requested_at
-            ) VALUES ('checkpoint-memory-phase', 'generation-memory-phase', ?, ?, ?, 1,
-              1, 'phase-policy', 'completed', 1, ?)`,
-            )
-            .run(OWNER_ID, AGENT_ID, THREAD_ID, T0);
-          database
-            .prepare(
               `INSERT INTO memory_generations (
-              id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
+              id, owner_id, agent_id, status,
               model_descriptor_ref, policy_version
-            ) VALUES ('generation-memory-phase', 'checkpoint-memory-phase', ?, ?, ?,
-              'completed', 'model-phase', 'phase-policy')`,
+            ) VALUES ('generation-memory-phase', ?, ?, 'completed', 'model-phase', 'phase-policy')`,
             )
-            .run(OWNER_ID, AGENT_ID, THREAD_ID);
+            .run(OWNER_ID, AGENT_ID);
           database
             .prepare(
               `INSERT INTO memory_records (
@@ -253,33 +224,6 @@ try {
               'upsert', 'pending', 0)`,
             )
             .run(identity);
-        } else if (targetPhase === "delivery") {
-          const record = {
-            id: identity,
-            revision: 2,
-            candidateId: "candidate-phase-process",
-            ownerId: OWNER_ID,
-            agentId: AGENT_ID,
-            runId: RUN_ID,
-            resultRef: PAYLOAD_REF,
-            dataClassification: "private",
-            level: "INBOX",
-            status: "delivering",
-            assignedClientId: "client-before-kill",
-            attempts: 1,
-            acknowledgementRef: null,
-            lastErrorCode: null,
-            createdAt: T0,
-            updatedAt: T0,
-          };
-          database
-            .prepare(
-              `INSERT INTO inbox_deliveries (
-              id, owner_id, agent_id, run_id, revision, result_ref, status,
-              created_at, updated_at, record_json
-            ) VALUES (?, ?, ?, ?, 2, ?, 'delivering', ?, ?, ?)`,
-            )
-            .run(identity, OWNER_ID, AGENT_ID, RUN_ID, PAYLOAD_REF, T0, T0, JSON.stringify(record));
         }
       })
       .immediate();
@@ -313,9 +257,6 @@ try {
     outbox: recovery.pendingEventIds.includes(identity),
     thread_checkpoint: recovery.unfinishedRunKeys.includes(RUN_ID),
     memory_projection: operational.memoryProjectionPending === 1,
-    delivery:
-      recovery.recoveredDeliveryRequestIds.includes(identity) &&
-      recovery.pendingDeliveryRequestIds.includes(identity),
   };
   process.stdout.write(
     `HIMAWARI_PHASE ${JSON.stringify({

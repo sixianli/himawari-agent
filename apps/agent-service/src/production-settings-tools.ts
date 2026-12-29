@@ -79,7 +79,6 @@ export function settingsToolDescriptors(): readonly RuntimeToolDescriptor[] {
     {
       name: "settings_list",
       capabilityRef: SETTINGS_LIST_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_SETTINGS_LIST.text,
       parameters: {
         type: "object",
@@ -90,7 +89,6 @@ export function settingsToolDescriptors(): readonly RuntimeToolDescriptor[] {
     {
       name: "settings_change",
       capabilityRef: SETTINGS_CHANGE_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_SETTINGS_CHANGE.text,
       parameters: {
         type: "object",
@@ -105,7 +103,6 @@ export function settingsToolDescriptors(): readonly RuntimeToolDescriptor[] {
     {
       name: "settings_undo",
       capabilityRef: SETTINGS_UNDO_CAPABILITY_REF,
-      capabilityHandleRef: null,
       description: TOOL_SETTINGS_UNDO.text,
       parameters: {
         type: "object",

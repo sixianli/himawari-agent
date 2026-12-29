@@ -2,10 +2,12 @@
 @preconcurrency import AVFoundation
 import Foundation
 import HimawariCore
+import HimawariListenEngine
 
 public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
     public let captured: AsyncStream<VoiceCaptured>
     public let news: AsyncStream<VoiceGearNews>
+    public let speech: VoiceSpeech = PhoneVoice()
     private let sound: VoiceCallSound
     private let transcript: VoiceCallTranscript
     private let locale: Locale
@@ -24,7 +26,8 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
         let (news, tell) = AsyncStream.makeStream(of: VoiceGearNews.self)
         self.captured = captured
         self.news = news
-        let transcript = VoiceCallTranscript { capture.yield($0) }
+        let condition = ConditionReport { capture.yield(.condition($0)) }
+        let transcript = VoiceCallTranscript(tell: { capture.yield($0) }, condition: { words in condition.change { $0.words = VoiceGearCondition.plain(words) } })
         let packer = VoiceMicrophonePacker()
         self.transcript = transcript
         sound = VoiceCallSound(
@@ -33,20 +36,22 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
                 if !packed.isEmpty { capture.yield(.sound(packed)) }
                 transcript.take(samples, rate: rate)
             },
-            tell: { tell.yield($0) }
+            tell: { tell.yield($0) },
+            condition: { microphone in condition.change { $0.microphone = VoiceGearCondition.plain(microphone) } }
         )
     }
 
     public var speaker: VoiceCallSpeaker { sound }
 
+    public func mayListen() async -> Bool { await AVAudioApplication.requestRecordPermission() }
+
     public func open() async throws {
         await makeRoom()
-        guard await AVAudioApplication.requestRecordPermission() else { throw VoiceCallProblem.microphoneDenied }
         transcript.start(locale: locale)
         do {
             try await sound.start()
         } catch {
-            throw VoiceCallProblem.microphoneFailed
+            throw error as? VoiceCallProblem ?? .microphoneFailed
         }
     }
 
@@ -58,8 +63,27 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
 
     public func close() async {
         await sound.close()
-        await transcript.finish()
         await giveRoomBack()
+    }
+
+    public func finishWords() async { await transcript.finish() }
+}
+
+private final class ConditionReport: @unchecked Sendable {
+    private let lock = NSLock()
+    private let tell: @Sendable (VoiceGearCondition) -> Void
+    private var now = VoiceGearCondition()
+
+    init(tell: @escaping @Sendable (VoiceGearCondition) -> Void) {
+        self.tell = tell
+    }
+
+    func change(_ edit: (inout VoiceGearCondition) -> Void) {
+        lock.withLock {
+            let before = now
+            edit(&now)
+            if now != before { tell(now) }
+        }
     }
 }
 
@@ -68,23 +92,10 @@ private final class VoiceMicrophonePacker: @unchecked Sendable {
     private var converter: AVAudioConverter?
 
     func pack(_ samples: [Float], rate: Double) -> Data {
-        guard let format, let heard = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1), let input = VoiceCallSound.buffer(samples, format: heard) else { return Data() }
+        guard let format, let heard = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1), let input = AVAudioPCMBuffer.holding(samples, format: heard) else { return Data() }
         if converter?.inputFormat != heard { converter = AVAudioConverter(from: heard, to: format) }
-        let room = AVAudioFrameCount(Double(samples.count) * format.sampleRate / rate) + 64
-        guard let converter, let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: room) else { return Data() }
-        nonisolated(unsafe) var supplied = false
-        var problem: NSError?
-        converter.convert(to: output, error: &problem) { _, status in
-            guard !supplied else {
-                status.pointee = .noDataNow
-                return nil
-            }
-            supplied = true
-            status.pointee = .haveData
-            return input
-        }
-        guard problem == nil, let packed = output.int16ChannelData?[0] else { return Data() }
-        return Data(bytes: packed, count: Int(output.frameLength) * MemoryLayout<Int16>.size)
+        guard let converter else { return Data() }
+        return converter.packed(input, format: format)
     }
 }
 #endif

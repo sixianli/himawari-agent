@@ -54,10 +54,10 @@ struct TranscriptHeightsTests {
 
     @Test func aRowCanBeComparedAwayFromTheMainThreadSoItIsNotRebuiltWithTheChat() async {
         let actions = ChatRowActions(
-            menu: { _ in nil }, codeMenu: { _ in { _ in nil } }, copyCode: { _ in }, choose: { _ in nil }, jump: { _ in }, retry: { _ in },
+            menu: { _ in nil }, codeMenu: { _ in { _ in nil } }, copyCode: { _ in }, choose: { _ in nil }, jump: { _ in }, jumpToQuote: { _ in }, retry: { _ in },
             tryAgain: nil, discard: { _ in }, showExecution: { _ in }, openFile: { _, _ in }, fileChanges: nil, openFileChanges: nil,
-            noteUndone: nil, openNoteFile: nil, openApprovals: nil, approvalCard: nil, projectCard: nil, browserPreview: nil, openSteps: { _ in },
-            streamingBubble: { _, _, _ in AnyView(EmptyView()) }, captionBubble: nil, endSelect: {}
+            noteChanges: nil, openNote: nil, openApprovals: nil, approvalCard: nil, projectCard: nil, browserPreview: nil, openSteps: { _ in }, openReceipt: { _ in },
+            streamingBubble: { _, _, _, _ in AnyView(EmptyView()) }, captionBubble: nil, endSelect: {}
         )
         let row = ChatRowView(model: model(.awaiting(messageId: "m-4")), actions: actions)
         #expect(await CarriedView(view: row).canBeCompared())

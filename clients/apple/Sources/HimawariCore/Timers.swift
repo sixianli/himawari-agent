@@ -167,15 +167,13 @@ public enum TimerList {
         return active + paused
     }
 
-    public static func nextAt(_ timers: [OwnerTimer], after now: Date) -> Date? {
-        timers
-            .filter { $0.status == .active && $0.isShown && $0.kind != .condition }
-            .compactMap(\.nextAt)
-            .filter { $0 > now }
-            .min()
-    }
-
-    public static func counts(_ timers: [OwnerTimer]) -> (active: Int, paused: Int) {
-        (timers.filter { $0.status == .active }.count, timers.filter { $0.status == .paused }.count)
+    public static func upcoming(_ timers: [OwnerTimer], after now: Date, calendar: Calendar) -> [OwnerTimer] {
+        let ahead = ordered(timers).filter { timer in
+            guard timer.status == .active, timer.kind != .condition, let next = timer.nextAt else { return false }
+            return next > now
+        }
+        guard let dayAfterTomorrow = calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: now)) else { return Array(ahead.prefix(1)) }
+        let soon = ahead.filter { timer in timer.nextAt.map { $0 < dayAfterTomorrow } ?? false }
+        return soon.isEmpty ? Array(ahead.prefix(1)) : soon
     }
 }

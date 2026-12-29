@@ -17,6 +17,8 @@ public struct AppReportEntry: Codable, Equatable, Sendable {
     public let occurredAt: Date
     public let durationMs: Int?
     public var callStack: String?
+    public var appVersion: String?
+    public var appBuild: String?
 }
 
 public enum AppScrollSource: String, Codable, Sendable {
@@ -67,6 +69,8 @@ public struct AppDiagnosticFinding: Equatable, Sendable {
     public let ordinal: Int
     public let durationMs: Int?
     public var callStack: String?
+    public var appVersion: String?
+    public var appBuild: String?
 }
 
 @MainActor
@@ -210,7 +214,9 @@ public final class AppReporter {
                 kind: finding.kind,
                 occurredAt: finding.periodEnd,
                 durationMs: finding.durationMs,
-                callStack: finding.callStack
+                callStack: finding.callStack,
+                appVersion: finding.appVersion,
+                appBuild: finding.appBuild
             ))
         }
         Task { await flush() }
@@ -234,7 +240,9 @@ public final class AppReporter {
         await flushScrolls()
         while let first = pending.first {
             let withStack = first.callStack != nil
-            let matching = pending.filter { ($0.callStack != nil) == withStack }
+            let matching = pending.filter {
+                ($0.callStack != nil) == withStack && $0.appVersion == first.appVersion && $0.appBuild == first.appBuild
+            }
             let batch = Array(matching.prefix(withStack ? Self.diagnosticBatchLimit : Self.batchLimit))
             let type = withStack ? "app.diagnostic.submit" : "app.report.submit"
             let key = withStack ? "app-diagnostic-\(first.entryId)" : "app-report-\(first.entryId)"
@@ -326,6 +334,11 @@ public final class AppReporter {
             save()
             return
         }
+        var entry = entry
+        if entry.appBuild == nil {
+            entry.appVersion = device.appVersion
+            entry.appBuild = device.appBuild
+        }
         pending.append(entry)
         if pending.count > Self.queueLimit { pending.removeFirst(pending.count - Self.queueLimit) }
         save()
@@ -338,8 +351,8 @@ public final class AppReporter {
     private func payload(_ entries: [AppReportEntry]) -> JSONValue {
         .object([
             "platform": .string(device.platform),
-            "appVersion": .string(device.appVersion),
-            "appBuild": .string(device.appBuild),
+            "appVersion": .string(entries.first?.appVersion ?? device.appVersion),
+            "appBuild": .string(entries.first?.appBuild ?? device.appBuild),
             "osVersion": .string(device.osVersion),
             "entries": .array(entries.map { entry in
                 Self.reportEntry(entry)
@@ -541,7 +554,9 @@ public final class AppDiagnosticsSubscriber: NSObject, MXMetricManagerSubscriber
                     periodEnd: payload.timeStampEnd,
                     ordinal: ordinal,
                     durationMs: nil,
-                    callStack: AppReporter.blamedStack(crash.callStackTree.jsonRepresentation())
+                    callStack: AppReporter.blamedStack(crash.callStackTree.jsonRepresentation()),
+                    appVersion: String(crash.applicationVersion.prefix(40)),
+                    appBuild: String(crash.metaData.applicationBuildVersion.prefix(40))
                 )
             }
             let hangs = (payload.hangDiagnostics ?? []).enumerated().map { ordinal, hang in
@@ -551,7 +566,9 @@ public final class AppDiagnosticsSubscriber: NSObject, MXMetricManagerSubscriber
                     periodEnd: payload.timeStampEnd,
                     ordinal: ordinal,
                     durationMs: AppReporter.milliseconds(hang.hangDuration.converted(to: .seconds).value),
-                    callStack: AppReporter.blamedStack(hang.callStackTree.jsonRepresentation())
+                    callStack: AppReporter.blamedStack(hang.callStackTree.jsonRepresentation()),
+                    appVersion: String(hang.applicationVersion.prefix(40)),
+                    appBuild: String(hang.metaData.applicationBuildVersion.prefix(40))
                 )
             }
             return crashes + hangs

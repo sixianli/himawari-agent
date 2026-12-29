@@ -86,7 +86,6 @@ export function mailReadDescriptor(): RuntimeToolDescriptor {
   return {
     name: "mail_read",
     capabilityRef: MAIL_READ_CAPABILITY_REF,
-    capabilityHandleRef: null,
     description: TOOL_MAIL_READ.text,
     parameters: {
       type: "object",

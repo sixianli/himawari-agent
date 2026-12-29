@@ -47,8 +47,6 @@ const request = {
   modelRef: "model-accounting",
   systemInstructionRef: "system",
   contextEnvelopeRef: "context",
-  capabilityHandleRefs: [],
-  workerResultRefs: [],
   budget: { maxTurns: 2 },
   correlationId: "accounting",
   dataClassification: "private",

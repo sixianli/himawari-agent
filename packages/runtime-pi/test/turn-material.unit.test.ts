@@ -1,7 +1,9 @@
 import type { RuntimeProjectionContextBlock } from "@himawari-agent/application/runtime-port";
 import {
   CHAT_MATERIAL_NOW_EMPTY,
+  CONVERSATION_RECALL_MORE,
   CONVERSATION_RECALL_TURN,
+  CONVERSATION_RECALL_UNFINISHED,
   RECALLED_LINES_ALREADY_ATTACHED,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
@@ -197,6 +199,52 @@ describe("[ADR-0361-D1] a recalled passage already in the context is pointed at 
       }
     }
     for (const topic of topics) expect(shown.join("\n").split(said(topic))).toHaveLength(2);
+  });
+
+  it("[ADR-0412-D4] says every time that the old conversations were not looked through, and REVERSE does not send the same passages whole again", () => {
+    const unfinished = block(
+      "conversation-recall",
+      "conversation-recall",
+      CONVERSATION_RECALL_UNFINISHED.text,
+    );
+    expect(only(unfinished, [turn(unfinished)])).toBe(sentMaterial(unfinished, TIME_ZONE));
+    const partly = found(CONVERSATION_RECALL_UNFINISHED.text, passage("c1", 5, "海南"));
+    expect(only(partly, [turn(partly)])).toContain(CONVERSATION_RECALL_UNFINISHED.text);
+    expect(only(partly, [turn(partly)])).not.toContain("海南");
+    const same = found(passage("c1", 5, "海南"));
+    expect(materialToAttach([same], [turn(same)], TIME_ZONE)).toEqual([]);
+  });
+
+  describe("[ADR-0406-D3] an answer that was only opened before", () => {
+    const more = (sequence: number) =>
+      renderPrompt(CONVERSATION_RECALL_MORE, { sequence: String(sequence) });
+    const opening = `你：体检要带的东西有很多，先说最要紧的两样，${"再说时间和路线，".repeat(8)}`;
+    const whole = `${opening}最后记得空腹。\n- 身份证\n- 上次的报告`;
+    const asked =
+      "用户：体检那天要带什么，路上怎么走，几点到比较合适，要不要空腹，家里人能不能陪着一起去";
+    const opened = [head("c1", 5), asked, `${opening}${more(6)}`].join("\n");
+    const complete = [head("c1", 5), asked, whole].join("\n");
+
+    it("is sent in full once it becomes the closest passage", () => {
+      const text = only(found(complete), [turn(found(opened))]);
+      expect(text).toContain(`${pointer(5)}\n${whole}`);
+      expect(text).not.toContain(more(6));
+    });
+
+    it("is pointed at, not sent again, when the same opening or the whole answer is already there", () => {
+      const other = passage("c2", 9, "京都");
+      for (const earlier of [opened, complete]) {
+        const text = only(found(opened, other), [turn(found(earlier))]);
+        expect(text).toContain(`${head("c1", 5)}\n${pointer(5)}`);
+        expect(text).not.toContain("体检");
+      }
+    });
+
+    it("REVERSE: another answer that merely ends with the same mark is sent", () => {
+      const another = [head("c1", 7), `你：换一件事说，${"路线改了，".repeat(12)}${more(8)}`];
+      const text = only(found(another.join("\n")), [turn(found(opened))]);
+      expect(text).toContain(another.join("\n"));
+    });
   });
 });
 

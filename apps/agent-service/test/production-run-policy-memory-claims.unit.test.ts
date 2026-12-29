@@ -1,6 +1,7 @@
 import {
   TOOL_GUIDELINE_REMEMBERING,
   TOOL_GUIDELINE_REMINDING,
+  TOOL_MEMORY_SAVE,
 } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import { reminderToolDescriptors } from "../src/production-reminder-writer.js";
@@ -12,6 +13,12 @@ describe("HIMAWARI_IDENTITY memory and reminder claims", () => {
     expect(HIMAWARI_IDENTITY).not.toContain("系统会在本轮回答后尝试整理");
     expect(TOOL_GUIDELINE_REMEMBERING.text).toContain("用 memory_create 存进长期记忆");
     expect(HIMAWARI_IDENTITY).toContain("工具返回成功之前，不要说“已经记住了”");
+  });
+
+  it("saves a standing rule before answering, because an answer that already says 记下了 can end the turn unsaved", () => {
+    expect(TOOL_MEMORY_SAVE.text).toContain("只有存规矩反过来，先调用、存好了再回答");
+    expect(TOOL_MEMORY_SAVE.text).toContain("没返回成功就不说“记下了”");
+    expect(TOOL_MEMORY_SAVE.text).not.toContain("说了“记下了”，就要在同一条回复里真的调用");
   });
 
   it("does not deny the reminder tools that production gives the model", () => {

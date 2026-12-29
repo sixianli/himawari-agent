@@ -205,6 +205,28 @@ class SlowestWaitTest(unittest.TestCase):
         self.assertEqual(summary['maxWaitSeconds'], 3.58)
 
 
+class FailureDetailTest(unittest.TestCase):
+    def test_run_52436586841_the_report_says_when_each_request_failed_how_long_it_waited_and_what_answered(self):
+        samples = [
+            {'kind': 'stream', 'event': 'open', 'at': 0.0},
+            {'kind': 'request', 'start': 3.0, 'end': 3.25, 'ok': False, 'error': 'ConnectionRefusedError'},
+            {'kind': 'request', 'start': 2.259, 'end': 2.781, 'ok': False, 'status': 503},
+            {'kind': 'request', 'start': 0.0, 'end': 2.823, 'ok': True, 'status': 200},
+            {'kind': 'probe', 'event': 'stop', 'at': 10.0},
+        ]
+        summary = probe.summarize(samples, app_grace())
+        self.assertEqual(['failed-requests'], summary['over'])
+        self.assertEqual([
+            {'start': 2.259, 'waitedSeconds': 0.522, 'answer': 503},
+            {'start': 3.0, 'waitedSeconds': 0.25, 'answer': 'ConnectionRefusedError'},
+        ], summary['failures'])
+
+    def test_a_deploy_that_drops_everything_shows_only_the_first_failures(self):
+        samples = [{'kind': 'request', 'start': float(at), 'end': at + 0.1, 'ok': False, 'status': 502} for at in range(100)]
+        summary = probe.summarize(samples, app_grace())
+        self.assertEqual((100, probe.FAILURES_SHOWN), (summary['failedRequests'], len(summary['failures'])))
+
+
 class RealDeployTest(unittest.TestCase):
     def test_run_50043717881_the_deploy_andy_saw_as_reconnecting_at_21_00_is_over_the_gate(self):
         samples, down_for = samples_the_probe_would_have_written(RUN_50043717881.read_text(), settings()['intervalSeconds'])

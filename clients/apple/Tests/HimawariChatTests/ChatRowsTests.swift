@@ -83,6 +83,32 @@ struct ChatRowsTests {
         #expect(store.readings.worked == first + 1)
     }
 
+    @Test("I-117") func aLongChatIsGoneThroughOnceForEachChangeToItNotOnceForEachRow() throws {
+        for rounds in [100, 1500] {
+            let store = try store()
+            try talk(store, rounds: rounds)
+            _ = draw(store, limit: screenful)
+            #expect(store.indexChecks == 1, "\(rounds) rounds: went through the chat \(store.indexChecks) times to draw \(screenful) rows")
+            store.executions["r1"]?.append(step("r1", 3, .updated))
+            store.texts["ref-q1"] = "改过的话"
+            _ = draw(store, limit: screenful)
+            #expect(store.indexChecks == 1)
+            try talk(store, rounds: rounds)
+            _ = draw(store, limit: screenful)
+            _ = draw(store, limit: screenful)
+            #expect(store.indexChecks == 2, "\(rounds) rounds: a chat read again unchanged was gone through \(store.indexChecks - 1) times")
+        }
+    }
+
+    @Test("I-117") func aNewMessageOrRunIsDrawnRightAfterItArrives() throws {
+        let store = try store()
+        try talk(store, rounds: 3)
+        #expect(ids(store).last == "message:a2")
+        try talk(store, rounds: 4)
+        #expect(ids(store).last == "message:a3")
+        #expect(store.run("r3", in: threadId)?.status == "completed")
+    }
+
     @Test func onlyTheAnswerGivenByTheDefaultModelCarriesTheSubstitutionNote() throws {
         let store = try store()
         try talk(store, rounds: 3)
@@ -232,6 +258,45 @@ struct ChatRowsTests {
         }
         #expect(jobs.map(\.step?.title) == ["查新干线", nil])
         #expect(jobs.map(\.line) == [working, .queued])
+    }
+
+    private func said(_ kind: RoundProgress.Receipt.Kind, run runId: String = "r2", status: String, line: ProcessLine) -> ThreadRunSummary {
+        ThreadRunSummary(runId: runId, revision: 2, status: status, progress: RoundProgress(messageId: "pink", forMessageId: "pink", receivedAt: start, line: line, receipt: .init(kind: kind, jobRunId: "r1", jobMessageId: "game", heardAt: kind == .joined ? start : nil)))
+    }
+
+    @Test("ADR 0418") func theReceiptSitsRightUnderTheWordsItIsForAndNowhereElse() throws {
+        let store = try store()
+        let talk = [message("game", 1, .owner, run: "r1"), message("pink", 2, .owner, run: "r2")]
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working), said(.joined, status: "cancelled", line: .done)])
+        #expect(ids(store) == ["message:game", "message:pink", "receipt:pink", "job:game"])
+        for kind in [RoundProgress.Receipt.Kind.sending, .waitingForStep] {
+            try fill(store, messages: talk, runs: [round("r1", of: "game", working), said(kind, status: "accepted", line: .queued)])
+            #expect(ids(store) == ["message:game", "job:game", "message:pink", "receipt:pink"], "words on their way also say they are in line")
+        }
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working, inBackground: true), said(.separate, status: "running", line: working)])
+        #expect(ids(store) == ["message:game", "job:game", "message:pink", "receipt:pink", "job:pink"])
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working), round("r2", of: "pink", working)])
+        #expect(!ids(store).contains { $0.hasPrefix("receipt:") }, "words nobody judged carry a receipt")
+    }
+
+    @Test("ADR 0418") func correctingAReceiptOffersEveryJobGoingOnAndTellsTheServerWhichOne() async throws {
+        let store = try store()
+        let talk = [message("game", 1, .owner, run: "r1"), message("letter", 2, .owner, run: "r3"), message("pink", 3, .owner, run: "r2")]
+        let own = said(.separate, status: "running", line: working)
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working, inBackground: true), round("r3", of: "letter", working, inBackground: true), own])
+        let receipt = try #require(store.receipts(in: threadId)["pink"])
+        #expect(store.jobsTheseWordsMayChange("pink", receipt: receipt, in: threadId) == [ReceiptJob(id: "r1", name: "说的话 game"), ReceiptJob(id: "r3", name: "说的话 letter")])
+        try fill(store, messages: talk, runs: [round("r1", of: "game", .done), round("r3", of: "letter", .done), own])
+        #expect(store.jobsTheseWordsMayChange("pink", receipt: receipt, in: threadId).map(\.id) == ["r1"], "a job that is over cannot be named any more")
+        actor Asked { var words: [String?] = []; func add(_ word: String?) { words.append(word) } }
+        let asked = Asked()
+        try await store.placeWords("pink", changing: "r1", in: threadId) { threadId, messageId, job in
+            for word in [threadId, messageId, job] { await asked.add(word) }
+        }
+        #expect(await asked.words == [threadId, "pink", "r1"])
+        await #expect(throws: CancellationError.self) {
+            try await store.placeWords("pink", changing: nil, in: threadId) { _, _, _ in throw CancellationError() }
+        }
     }
 
     private func browsing(_ runId: String) -> [ExecutionRecord] { page(runId, on: .ownComputer) }

@@ -6,7 +6,6 @@ approved_version: "10f207f3f2d3"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDAMumWNaQSV9k2b4SwweYg"
 approved_at: "2026-12-23T07:39:11Z"
 approved_choice: "同意，照原型改"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md, docs/adr/0386-the-developer-pages-answer-one-decision-each.md"
@@ -165,7 +164,22 @@ flowchart LR
 | 收到到第一个字 | 10.6 秒 | 10.5 秒 |
 | 旧任务 | 没被打断，后来因为 [I-261225-xsod](../incidents/I-261225-xsod.md) 失败 | 自己做完，结果回到对话里 |
 
-从 11:28 到 17:18 JST，其余各轮等别的活都不到 0.4 秒。验收表第一行“8 秒内开始回答”还没过：等旧任务的 3 秒是决定 4 定的；开始以后，准备约 1.5 到 2 秒，等模型开始回约 3.5 秒，再到写出第一个字约 2 到 2.5 秒，这几段不等旧任务的轮也要花。怎么更早开口由 [ADR 0410](0410-say-first-and-never-stop-to-compact.md) 做。
+从 11:28 到 17:18 JST，其余各轮等别的活都不到 0.4 秒。
+
+2026-12-29 又读了 12-22 到 12-29 00:46 JST 的逐轮记录（运行 52329461162、52329539361、52330064674、52330263983），只算“旧任务在做时又问一句”：
+
+| 时期 | 次数 | 等旧任务 | 收到到第一个字 |
+| --- | --- | --- | --- |
+| 上线前，12-23 15:58 JST | 1 | 222.8 秒 | 230.9 秒 |
+| 上线后，12-25 到 12-27 | 5 | 四次 3.1 秒以内，一次 8.3 秒 | 10.5 到 18.9 秒 |
+| [ADR 0418](0418-your-words-reach-the-job-at-once.md) 上线后，12-29 00:23 JST | 1 | 0.5 秒 | 9.5 秒 |
+
+8.3 秒那次，旧任务正在写字，照决定 4 等它写完；ADR 0418 上线后，判断模型认定是另一件事就不再等，拿不准时仍照决定 4 等。
+
+验收表第一行“8 秒内开始回答”还没过，而且 ADR 0418 上线后只有 1 次，不够下结论。超出的时间不在等旧任务：没有旧任务的普通轮，第一个字的中位数也要 7.6 到 9.7 秒。已查到的两处：
+
+- 挑旧对话那一步（PR 1874）在 12-28 21:02 到 12-29 00:41 JST 的 10 轮里每次都等满 1 秒上限，同一时刻的判断请求全部返回 502。由做它的线程修。
+- 模型自己开口慢。旧对话长短有没有影响还没定论：12-28 晚上同为低档思考，二十多万 token 时约 5.2 秒，六到八万时约 2 秒；但把 12-24 17:20 JST 以后开口前没用工具的 104 轮分组，从发出请求到第一个字，15 万以上中位 6.2 到 6.4 秒，以下 5.1 到 5.7 秒，只差约 1 秒。怎么更早开口由 [ADR 0410](0410-say-first-and-never-stop-to-compact.md) 做。
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
@@ -174,7 +188,7 @@ flowchart LR
 | 3 | 已做 | `test/integration/round-progress.test.ts`「does not count the wait for a yes as time spent on the step」；`test/integration/round-progress.test.ts`「says it is doing a failed step again, and REVERSE: not when the next step is a different one」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「onlyARoundThatJustGotDoneCountsAsFinishedWithTheWholeTimeTheOwnerWaited」 | |
 | 4 | 已做 | `test/integration/owner-messages-inbox.test.ts`「[I-261223-ow8q] in the real order of 2026-12-23, starts the next question at once after the old job got its yes」；`test/integration/owner-messages-inbox.test.ts`「joins the same round when the step ends within 3 seconds」；`test/integration/owner-messages-inbox.test.ts`「goes ahead on its own after 3 seconds, and the old job never sees it」；`test/integration/owner-messages-inbox.test.ts`「waits past 3 seconds while the old round writes its answer, then joins it」；`test/integration/inbox-main-thread.test.ts`「says a due reminder within 3 seconds while the job is %s, and leaves the job alone」；`test/integration/inbox-main-thread.test.ts`「holds a mail back for a whole minute before it goes ahead of the job」；`test/integration/inbox-main-thread.test.ts`「[I-261225-aehm] moves an outside event's run to the background when the owner speaks, and it goes on from where it was」；`test/integration/side-by-side-rounds.test.ts`「in random orders, only ever adds to the end of the conversation, tells every result once and never leaves the newest question waiting (group %i)」；`apps/agent-service/test/production-run-dispatcher-concurrency.unit.test.ts`「[ADR-0395] starts the owner's question at once while other work fills every slot」 | |
 | 5 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0395] lists the rounds of the main conversation that went to the background, and only while they are still open」；`test/integration/subthreads.test.ts`「[ADR-0395] passes the owner's own words to the job in the background, now and again after a restart, once each」；`test/integration/subthreads.test.ts`「REVERSE: [ADR-0395] passes nothing on to a job that ended, that never moved to the background, that does not exist, or from a round the owner said nothing in」 | |
-| 6 | 没做 | 改同一个文件不互相盖掉（`packages/runtime-sandbox/test/user-computer-drafts.unit.test.ts`「[I-261223-xkg9] 两轮同时改同一个文件，没存上就绝不当成存上了」、`test/integration/file-change-note.test.ts`「[I-261223-xkg9] 轮结束时最后的改动没存上：补一条系统消息写明哪些文件；反向：都存上了、或只是工作目录外的，就不补」）、不登录的浏览器各用各的标签页（`test/integration/browser-two-jobs.test.ts`「gives the later job its own tab, so the earlier one still clicks its own page」）都做了。差：留登录的浏览器只有一页，后一件会换掉前一件的网页，前一件被告知后重开；各开标签页随 [ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md) 第 3 步合成一个浏览器时做 | 2027-01-06 |
+| 6 | 已做 | 改同一个文件不互相盖掉（`packages/runtime-sandbox/test/user-computer-drafts.unit.test.ts`「[I-261223-xkg9] 两轮同时改同一个文件，没存上就绝不当成存上了」、`test/integration/file-change-note.test.ts`「[I-261223-xkg9] 轮结束时最后的改动没存上：补一条系统消息写明哪些文件；反向：都存上了、或只是工作目录外的，就不补」）；登录共用一个浏览器，各开各的标签页（`test/integration/browser-two-jobs.test.ts`「gives the later job its own tab, so the earlier one still clicks its own page」） | |
 | 7 | 已做 | `test/integration/side-by-side-rounds.test.ts`「in random orders, only ever adds to the end of the conversation, tells every result once and never leaves the newest question waiting (group %i)」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「anAnswerToAnEarlierQuestionQuotesItAndTheAnswerRightBelowItsQuestionDoesNot」；`clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「aResultThatComesBackLateQuotesTheOldQuestionAndTheOldPlacePointsToIt」 | |
 | 8 | 已做 | `clients/apple/Tests/HimawariCoreTests/OngoingWorkTests.swift`「anOlderJobStillGoingShowsHowManyAreBehindTheNewQuestion」；`clients/apple/Tests/HimawariCoreTests/OngoingWorkTests.swift`「onlyTheQuestionBeingAnsweredShowsNoStrip」；`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheStripOpensEveryJobAndStoppingOneLeavesTheOthersGoing」 | |
 | 9 | 已做 | `test/integration/round-progress.test.ts`「[ADR-0395] tries a failed round again under the same words, adds no message, and puts one round in its place」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「tryingAgainShowsAtOnceInTheSamePlaceEvenWithLaterQuestionsAndComesBackIfItCouldNotStart」 | |

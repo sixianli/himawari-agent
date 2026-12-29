@@ -6,7 +6,6 @@ export const REQUIRED_HEALTH_DEPENDENCIES = Object.freeze([
   "schema",
   "sqlite",
   "payload-keyring",
-  "worker",
   "memory-persistence",
   "recovery",
 ] as const);

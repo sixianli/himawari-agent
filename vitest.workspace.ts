@@ -83,10 +83,7 @@ export default defineConfig({
         test: {
           environment: "node",
           execArgv,
-          include: [
-            "apps/agent-service/**/*.{unit,contract}.test.ts",
-            "apps/execution-worker/**/*.{unit,contract}.test.ts",
-          ],
+          include: ["apps/agent-service/**/*.{unit,contract}.test.ts"],
           name: "node-services",
           setupFiles: [migrationBudget],
         },
