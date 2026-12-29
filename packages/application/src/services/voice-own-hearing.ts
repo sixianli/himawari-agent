@@ -7,6 +7,7 @@ export interface VoiceOwnHearingPace {
   readonly pauseMs: number;
   readonly againMs: number;
   readonly waitForPhoneMs: number;
+  readonly phoneMissesMs: number;
   readonly longestMs: number;
   readonly leadMs: number;
   readonly quietestSpeech: number;
@@ -18,6 +19,7 @@ export interface VoiceOwnHearingOptions {
   readonly bytesPerMs: number;
   readonly pace: VoiceOwnHearingPace;
   readonly clock: VoiceClock;
+  readonly himawariSpeaks: () => boolean;
   readonly onPiece: (piece: VoiceHeardPiece) => void;
   readonly onSpeaking: () => void;
   readonly onFailure: (error: unknown) => void;
@@ -30,6 +32,7 @@ export interface VoiceOwnHearingReport {
   readonly loudest: number;
   readonly phonePieces: number;
   readonly ownPieces: number;
+  readonly withheldPieces: number;
   readonly slowestWritingMs: number;
 }
 
@@ -42,6 +45,7 @@ interface Stretch {
   readonly fromMs: number;
   toMs: number;
   blocks: Uint8Array[];
+  loudMs: number;
   writtenMs: number;
   told: boolean;
   over: boolean;
@@ -91,6 +95,8 @@ export class VoiceOwnHearing {
   #noise = Number.POSITIVE_INFINITY;
   #stretch: Stretch | null = null;
   #phoneThrough: Range | null = null;
+  #phoneListens = false;
+  #phoneMissedMs = 0;
   #writing = false;
   #wake: (() => void) | null = null;
   #closed = false;
@@ -100,6 +106,7 @@ export class VoiceOwnHearing {
   #loudest = 0;
   #phonePieces = 0;
   #ownPieces = 0;
+  #withheldPieces = 0;
   #slowestWritingMs = 0;
 
   constructor(options: VoiceOwnHearingOptions) {
@@ -114,6 +121,7 @@ export class VoiceOwnHearing {
       loudest: this.#loudest,
       phonePieces: this.#phonePieces,
       ownPieces: this.#ownPieces,
+      withheldPieces: this.#withheldPieces,
       slowestWritingMs: this.#slowestWritingMs,
     };
   }
@@ -138,11 +146,16 @@ export class VoiceOwnHearing {
     this.#write();
   }
 
+  phoneListens(listens: boolean): void {
+    this.#phoneListens = listens;
+  }
+
   phoneHeard(piece: VoiceHeardPiece): boolean {
     if (piece.text.trim() === "") return true;
     const middle = (piece.fromMs + piece.toMs) / 2;
     if (this.#written.some(({ fromMs, toMs }) => middle > fromMs && middle < toMs)) return false;
     this.#phonePieces += 1;
+    this.#phoneMissedMs = 0;
     this.#phoneThrough = {
       fromMs: Math.min(piece.fromMs, this.#phoneThrough?.fromMs ?? piece.fromMs),
       toMs: Math.max(piece.toMs, this.#phoneThrough?.toMs ?? piece.toMs),
@@ -181,7 +194,8 @@ export class VoiceOwnHearing {
     this.#atMs += blockMs;
     this.#loudest = Math.max(this.#loudest, level);
     if (level < SILENT) this.#silentMs += blockMs;
-    const loud = level >= Math.max(pace.quietestSpeech, this.#noise * pace.aboveNoise);
+    const echo = this.#phoneListens && this.#options.himawariSpeaks();
+    const loud = !echo && level >= Math.max(pace.quietestSpeech, this.#noise * pace.aboveNoise);
     const rises = this.#stretch ? NOISE_RISES_UNDER_SPEECH : NOISE_RISES;
     this.#noise = Math.min(
       Number.isFinite(this.#noise) ? Math.max(this.#noise, SILENT) * rises : pace.quietestSpeech,
@@ -193,11 +207,16 @@ export class VoiceOwnHearing {
     if (!ear) return;
     const stretch = this.#stretch;
     if (stretch) {
+      if (loud) stretch.loudMs += blockMs;
       if (loud && !this.#phoneThrough) this.#options.onSpeaking();
       stretch.blocks.push(block);
       stretch.toMs = this.#atMs;
       if (this.#quietMs >= pace.pauseMs || stretch.toMs - stretch.fromMs >= pace.longestMs)
         this.#endStretch();
+      return;
+    }
+    if (echo) {
+      this.#lead = [];
       return;
     }
     this.#lead.push(block);
@@ -208,6 +227,7 @@ export class VoiceOwnHearing {
       fromMs: this.#atMs - this.#lead.length * blockMs,
       toMs: this.#atMs,
       blocks: this.#lead,
+      loudMs: this.#loudMs,
       writtenMs: 0,
       told: false,
       over: false,
@@ -222,8 +242,18 @@ export class VoiceOwnHearing {
     const { clock, pace } = this.#options;
     this.#stretch = null;
     stretch.over = true;
-    stretch.readyAt = this.#phoneThrough ? clock.now() + pace.waitForPhoneMs : 0;
+    stretch.readyAt = this.#phoneComesFirst() ? clock.now() + pace.waitForPhoneMs : 0;
     this.#waiting.push(stretch);
+  }
+
+  #phoneComesFirst(): boolean {
+    return this.#phoneListens || this.#phoneThrough !== null;
+  }
+
+  #phoneMissed({ loudMs }: Stretch): boolean {
+    if (!this.#phoneListens || !this.#phoneThrough) return true;
+    this.#phoneMissedMs += loudMs;
+    return this.#phoneMissedMs >= this.#options.pace.phoneMissesMs;
   }
 
   #phoneHas(stretch: Stretch): boolean {
@@ -243,7 +273,7 @@ export class VoiceOwnHearing {
       return null;
     }
     const now = this.#stretch;
-    if (!now || this.#phoneThrough) return null;
+    if (!now || this.#phoneComesFirst()) return null;
     return now.toMs - Math.max(now.fromMs, now.writtenMs) >= this.#options.pace.againMs
       ? now
       : null;
@@ -278,6 +308,10 @@ export class VoiceOwnHearing {
     if (this.#closed || this.#phoneHas(stretch)) return;
     const text = spokenLetters(written) === 0 ? "" : written;
     if (text === "" && !stretch.told) return;
+    if (final && text !== "" && !stretch.told && !this.#phoneMissed(stretch)) {
+      this.#withheldPieces += 1;
+      return;
+    }
     stretch.told = true;
     if (final && text !== "") {
       this.#ownPieces += 1;

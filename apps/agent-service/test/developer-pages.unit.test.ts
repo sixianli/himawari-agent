@@ -975,6 +975,52 @@ describe("[ADR-0386] 改动有没有让它变差", () => {
     ]);
   });
 
+  it("那天换了主对话的模型就写明从哪个换成哪个，不只数上线几次", async () => {
+    const scene = world.scene();
+    const day = (date: string, seconds: number, models: readonly string[]) => {
+      for (const [index, model] of models.entries())
+        chats(scene, 4, {
+          from: `2026-12-${date}T0${index + 1}:00:00.000Z`,
+          firstTextAfterSeconds: seconds,
+          input: 1000,
+          model,
+        });
+    };
+    const before = "claude-2/before-model";
+    const after = "opencode-go/deepseek-v4.1-flash";
+    const group = "group/himawari-main";
+    for (const date of ["15", "16", "17"]) day(date, 3, [before, before]);
+    day("18", 25, [before, after, after]);
+    for (const date of ["19", "20", "21"]) day(date, 25, [group, group]);
+    scene.release("2026-12-18T00:00:00.000Z", "aaaaaaaaaaaa", "换了输入框", 77);
+    expect(verdictOf(await scene.read("changes"))).toMatchObject({
+      judgement: "bad",
+      title: "12 月 18 日起，不用工具的轮次变慢了",
+      detail:
+        "10 秒内开口从 100%（24 轮）变成 0%（36 轮）。那天主对话的模型从 before-model 换成了 deepseek-v4.1-flash，另外上线 1 次",
+    });
+  });
+
+  it("那天只是偶尔用了一次别的模型，主对话的模型没换，就不说换了", async () => {
+    const scene = world.scene();
+    for (const date of [14, 15, 16, 17, 18, 19, 20, 21])
+      chats(scene, 8, {
+        from: `2026-12-${date}T01:00:00.000Z`,
+        firstTextAfterSeconds: date < 18 ? 3 : 25,
+        input: 1000,
+        model: "claude-2/before-model",
+      });
+    chats(scene, 1, {
+      from: "2026-12-18T05:00:00.000Z",
+      firstTextAfterSeconds: 25,
+      input: 1000,
+      model: "opencode-go/deepseek-v4.1-flash",
+    });
+    expect(verdictOf(await scene.read("changes"))).toMatchObject({
+      detail: "10 秒内开口从 100%（32 轮）变成 0%（33 轮）。那天没有上线，对不上任何一次改动",
+    });
+  });
+
   it("前后一样写看不出变化；前后不满 20 轮，差再大也写还看不出来", async () => {
     const steady = world.scene();
     eachDay(steady, [14, 15, 16, 17, 18, 19, 20, 21], 3);

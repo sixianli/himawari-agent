@@ -32,6 +32,17 @@ export interface EvalRound {
   readonly questions: readonly EvalQuestion[] | null;
   readonly exam: EvalExam | null;
   readonly stillStandsAt: string | null;
+  readonly voided: EvalVoidReason | null;
+}
+
+export const EVAL_VOID_REASONS = ["quota"] as const;
+export type EvalVoidReason = (typeof EVAL_VOID_REASONS)[number];
+
+interface VoidedExam {
+  readonly suite: string;
+  readonly commit: string;
+  readonly recordedAt: string;
+  readonly reason: EvalVoidReason;
 }
 
 interface CarriedScore {
@@ -42,6 +53,7 @@ interface CarriedScore {
 
 const ROUND_SCHEMA = /^himawari-eval-round\.v[0-9]+$/u;
 const CARRIED_SCHEMA = /^himawari-eval-carried\.v[0-9]+$/u;
+const VOIDED_SCHEMA = /^himawari-eval-void\.v[0-9]+$/u;
 const COMMIT = /^[0-9a-f]{40}$/u;
 
 function text(value: unknown): string | null {
@@ -106,6 +118,22 @@ function carriedOf(line: string): CarriedScore | null {
     : null;
 }
 
+function voidedOf(line: string): VoidedExam | null {
+  const value = lineOf(line);
+  if (value === null || !VOIDED_SCHEMA.test(String(value["schema"]))) return null;
+  const suite = text(value["suite"]);
+  const commit = text(value["commit"]);
+  const recordedAt = text(value["recordedAt"]);
+  const reason = EVAL_VOID_REASONS.find((known) => known === value["reason"]);
+  return suite !== null &&
+    commit !== null &&
+    recordedAt !== null &&
+    Number.isFinite(Date.parse(recordedAt)) &&
+    reason !== undefined
+    ? { suite, commit, recordedAt, reason }
+    : null;
+}
+
 export function parseEvalRound(line: string): EvalRound | null {
   const round = lineOf(line);
   if (round === null) return null;
@@ -150,13 +178,14 @@ export function parseEvalRound(line: string): EvalRound | null {
     questions,
     exam,
     stillStandsAt: null,
+    voided: null,
   };
 }
 
 export function latestPerCommit(rounds: readonly EvalRound[]): EvalRound[] {
   const latest = new Map<string, EvalRound>();
   for (const round of rounds) {
-    const key = `${round.suite}\n${round.commit}`;
+    const key = `${round.suite}\n${round.commit}\n${round.voided !== null}`;
     const kept = latest.get(key);
     if (!kept || kept.recordedAt <= round.recordedAt) latest.set(key, round);
   }
@@ -184,7 +213,18 @@ export async function readEvalRounds(file: string): Promise<EvalRound[]> {
     .map(carriedOf)
     .filter((line): line is CarriedScore => line !== null)
     .sort((left, right) => left.recordedAt.localeCompare(right.recordedAt));
-  return latestPerCommit(roundsIn(lines).filter(({ exam }) => exam === null)).map((round) => ({
+  const voids = lines.map(voidedOf).filter((line): line is VoidedExam => line !== null);
+  const taken = roundsIn(lines)
+    .filter(({ exam }) => exam === null)
+    .map((round) => ({
+      ...round,
+      voided:
+        voids.find(
+          ({ suite, commit, recordedAt }) =>
+            suite === round.suite && commit === round.commit && round.recordedAt <= recordedAt,
+        )?.reason ?? null,
+    }));
+  return latestPerCommit(taken).map((round) => ({
     ...round,
     stillStandsAt:
       carried.findLast(

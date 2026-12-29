@@ -169,6 +169,7 @@ export interface VoiceCallReport {
   readonly loudestDecibels: number | null;
   readonly phonePieces: number;
   readonly ownPieces: number;
+  readonly withheldPieces: number;
   readonly slowestWritingMs: number;
   readonly firstWordsMs: number | null;
   readonly replies: number;

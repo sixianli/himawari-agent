@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { type QuickTalker, startQuickTalker } from "../fixtures/quick-talker.ts";
-import { lowThenHighFromTheMicrophone, toneSpeech } from "../fixtures/tone-speech.ts";
+import {
+  humanVoiceFromTheMicrophone,
+  lowThenHighFromTheMicrophone,
+  toneSpeech,
+  windFromTheMicrophone,
+} from "../fixtures/tone-speech.ts";
 import {
   closeVoiceCallServers,
   until,
@@ -230,4 +235,71 @@ describe("一点就聊：手机先陪着说，显卡在后面开", () => {
     expect(report?.micSeconds).toBeGreaterThan(2);
     expect(talk.asked).toEqual([]);
   }, 30_000);
+
+  it("REVERSE: wind and its own voice leaking into the microphone write no words and do not stop it; a short word he says does", async () => {
+    const long = "这是一句很长的话，用来看看风声和我自己的声音会不会把我打断。";
+    const talk = await talker(() => `【闲聊】${long}`);
+    const { speech, close } = await toneSpeech();
+    cleanups.push(close);
+    const s = await voiceCallServer({
+      talk,
+      ear: { open: () => speech.listen() },
+      before: () => new Promise(() => undefined),
+      handOver: () => false,
+    });
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await phone.hears("state", ({ state }) => state === "live");
+    phone.tell({
+      type: "condition",
+      microphone: "processed-heard-restarts-1-48000-1",
+      words: "ready",
+    });
+    says(phone, 0, "喂");
+    const { reply } = await phone.hears("said");
+    const noise = Buffer.concat([
+      await humanVoiceFromTheMicrophone(),
+      Buffer.alloc(32_000),
+      windFromTheMicrophone(2),
+      Buffer.alloc(64_000),
+    ]);
+    phone.talkLike({ said: [] }, noise);
+    await new Promise((resolve) => setTimeout(resolve, noise.byteLength / 32));
+    expect(phone.told.filter(({ type }) => type === "stop" || type === "heard")).toEqual([]);
+    expect(talk.asked).toHaveLength(1);
+    phone.tell({ type: "heard", from: 60_000, to: 60_300, text: "停", final: false });
+    expect(await phone.hears("stop")).toMatchObject({ reply });
+    phone.tell({ type: "end" });
+    const [report] = await until("the call's report", () => s.reports.length > 0 && s.reports);
+    await phone.hears("ended");
+    expect(report).toMatchObject({ ownPieces: 0 });
+    expect(
+      (await s.messages()).filter(({ role }) => role === "owner").map(({ text }) => text),
+    ).toEqual(["喂", "停"]);
+  }, 40_000);
+
+  it("REVERSE: when the phone cannot write, wind still writes no words, and a person speaking does", async () => {
+    const talk = await talker(() => "【闲聊】听见了。");
+    const { speech, close } = await toneSpeech({ onlyHumanVoice: true });
+    cleanups.push(close);
+    const s = await voiceCallServer({
+      talk,
+      ear: { open: () => speech.listen() },
+      before: () => new Promise(() => undefined),
+      handOver: () => false,
+    });
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await phone.hears("state", ({ state }) => state === "live");
+    phone.tell({
+      type: "condition",
+      microphone: "processed-heard-restarts-1-48000-1",
+      words: "failed",
+    });
+    const wind = Buffer.concat([windFromTheMicrophone(4), Buffer.alloc(32_000)]);
+    phone.talkLike({ said: [] }, Buffer.concat([wind, await humanVoiceFromTheMicrophone()]));
+    await new Promise((resolve) => setTimeout(resolve, wind.byteLength / 32));
+    expect(phone.told.filter(({ type }) => type === "heard")).toEqual([]);
+    expect(talk.asked).toEqual([]);
+    await phone.hears("heard", ({ text }) => text !== "");
+    expect(await hearsOut(phone, (text) => text !== "")).toBe("听见了。");
+  }, 40_000);
 });

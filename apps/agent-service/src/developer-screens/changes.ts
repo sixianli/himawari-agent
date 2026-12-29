@@ -74,6 +74,49 @@ function releasesOn(context: ScreenContext, slot: Slot) {
   );
 }
 
+function mostUsed(models: readonly string[]): string | null {
+  const counts = new Map<string, number>();
+  for (const model of models) counts.set(model, (counts.get(model) ?? 0) + 1);
+  return [...counts].sort((left, right) => right[1] - left[1])[0]?.[0] ?? null;
+}
+
+function modelSwitchedOn(
+  context: ScreenContext,
+  slot: Slot,
+): { readonly from: string; readonly to: string } | null {
+  const chats = new Set(
+    runsAcross(context)
+      .filter(isChat)
+      .map((run) => run.id),
+  );
+  const calls = [...(earlierContext(context)?.facts.calls ?? []), ...context.facts.calls].filter(
+    (call) => call.purpose === "chat" && chats.has(call.runId),
+  );
+  const models = (keep: (at: number) => boolean) =>
+    calls.filter((call) => keep(Date.parse(call.occurredAt))).map((call) => call.model);
+  const earlier = models((at) => at < slot.start);
+  const from = mostUsed(earlier);
+  const to = mostUsed(
+    models((at) => at >= slot.start && at < slot.end).filter((model) => !earlier.includes(model)),
+  );
+  const since = mostUsed(models((at) => at >= slot.start));
+  return from && to && since !== from ? { from, to } : null;
+}
+
+function bareModel(model: string): string {
+  return model.slice(model.lastIndexOf("/") + 1);
+}
+
+function whatChanged(context: ScreenContext, slot: Slot): string {
+  const switched = modelSwitchedOn(context, slot);
+  const released = releasesOn(context, slot).length;
+  if (switched)
+    return `那天主对话的模型从 ${bareModel(switched.from)} 换成了 ${bareModel(switched.to)}${
+      released ? `，另外上线 ${released} 次` : ""
+    }`;
+  return released ? `那天上线 ${released} 次` : "那天没有上线，对不上任何一次改动";
+}
+
 function shareText(tally: { readonly hits: number; readonly total: number }): string {
   return `${percent(tally.hits / tally.total)}（${tally.total} 轮）`;
 }
@@ -84,14 +127,11 @@ export function changesFinding(context: ScreenContext): Finding {
   if (first) {
     const { found, group, slot } = first;
     const worse = found.direction === "worse";
-    const released = releasesOn(context, slot).length;
     const title = `${slot.spoken}起，${group.name}${worse ? "变慢了" : "变快了"}`;
     return {
       judgement: worse ? "bad" : "good",
       title,
-      detail: `${context.judgement.fastAnswerSeconds} 秒内开口从 ${shareText(found.before)}变成 ${shareText(found.after)}。${
-        released ? `那天上线 ${released} 次` : "那天没有上线，对不上任何一次改动"
-      }`,
+      detail: `${context.judgement.fastAnswerSeconds} 秒内开口从 ${shareText(found.before)}变成 ${shareText(found.after)}。${whatChanged(context, slot)}`,
       issues: worse
         ? [
             {

@@ -115,37 +115,39 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     const nativeHistory = chosen.native;
     const attachmentClassifications: DataClassification[] = [];
     const attachments = { count: 0 };
-    const history = await this.readHistory(
-      input,
-      envelope,
-      attachmentClassifications,
-      attachments,
-      nativeHistory?.coveredRunIds,
-    );
     const images: AttachmentImage[] = [];
-    const prompt = await this.expandOwnerText(
-      input,
-      await this.readText(input, envelope.prompt.payloadRef, "context prompt"),
-      attachmentClassifications,
-      attachments,
-      async (name) => await this.#dependencies.skills?.readNamedSkill({ name, runId: input.runId }),
-      images,
-    );
-    const policyTexts = await Promise.all(
-      envelope.systemPolicyRefs.map(({ payloadRef }) =>
-        this.readText(input, payloadRef, "context system policy"),
+    const [history, prompt, policyTexts, { rest, soul }, given, waiting] = await Promise.all([
+      this.readHistory(
+        input,
+        envelope,
+        attachmentClassifications,
+        attachments,
+        nativeHistory?.coveredRunIds,
       ),
-    );
-    const { rest, soul } = splitSoul(
-      await this.readText(input, input.systemInstructionRef, "system instruction"),
-    );
+      this.readText(input, envelope.prompt.payloadRef, "context prompt").then((text) =>
+        this.expandOwnerText(
+          input,
+          text,
+          attachmentClassifications,
+          attachments,
+          async (name) =>
+            await this.#dependencies.skills?.readNamedSkill({ name, runId: input.runId }),
+          images,
+        ),
+      ),
+      Promise.all(
+        envelope.systemPolicyRefs.map(({ payloadRef }) =>
+          this.readText(input, payloadRef, "context system policy"),
+        ),
+      ),
+      this.readText(input, input.systemInstructionRef, "system instruction").then(splitSoul),
+      this.readContextBlocks(input, envelope),
+      this.backgroundJobs(input, envelope.setAsides ?? []),
+    ]);
     const systemInstruction = [rest, ...policyTexts, CURRENT_TASK_POLICY, soul ?? ""]
       .filter((text) => text.length > 0)
       .join("\n\n");
-    const contextBlocks = [
-      ...(await this.readContextBlocks(input, envelope, history.systemBlocks)),
-      ...(await this.backgroundJobs(input, envelope.setAsides ?? [])),
-    ];
+    const contextBlocks = [...history.systemBlocks, ...given, ...waiting];
     const answerLocale = envelope.systemPolicyRefs.find(({ kind }) => kind === "answer-locale");
     const contentClassification = highestClassification(input.dataClassification, [
       ...(chosen.from ? [chosen.from.reference.dataClassification] : []),
@@ -534,21 +536,21 @@ export class ContextProjectionService implements RuntimeProjectionPort {
   private async readContextBlocks(
     input: RuntimeProjectionRequest,
     envelope: ProductContextEnvelopeV1,
-    systemBlocks: readonly RuntimeProjectionContextBlock[],
   ): Promise<readonly RuntimeProjectionContextBlock[]> {
     const refs = new Set<string>();
-    const blocks: RuntimeProjectionContextBlock[] = [...systemBlocks];
-    for (const block of envelope.contextBlocks) {
-      if (refs.has(block.ref)) {
+    for (const { ref } of envelope.contextBlocks) {
+      if (refs.has(ref)) {
         throw new ApplicationPortError(
           PORT_ERROR_CODES.INVALID_OPERATION,
           "The context envelope contains duplicate block references",
-          { ref: block.ref },
+          { ref },
         );
       }
-      refs.add(block.ref);
-      blocks.push({
-        authority: "non-authoritative",
+      refs.add(ref);
+    }
+    return Promise.all(
+      envelope.contextBlocks.map(async (block) => ({
+        authority: "non-authoritative" as const,
         kind: block.kind,
         ref: block.ref,
         content: await this.readText(
@@ -561,9 +563,8 @@ export class ContextProjectionService implements RuntimeProjectionPort {
         ...(block.sourceRef ? { sourceRef: block.sourceRef } : {}),
         dataClassification: block.dataClassification,
         ...(block.dates ? { dates: block.dates } : {}),
-      });
-    }
-    return Object.freeze(blocks);
+      })),
+    );
   }
 
   private async askedBefore(

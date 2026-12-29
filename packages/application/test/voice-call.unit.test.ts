@@ -35,6 +35,7 @@ const PACE = {
     pauseMs: 500,
     againMs: 700,
     waitForPhoneMs: 1_500,
+    phoneMissesMs: 3_000,
     longestMs: 15_000,
     leadMs: 300,
     quietestSpeech: 0.003,
