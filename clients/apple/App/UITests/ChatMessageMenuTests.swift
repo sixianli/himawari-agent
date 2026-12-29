@@ -125,6 +125,31 @@ final class ChatMessageMenuTests: XCTestCase {
         app.terminate()
     }
 
+    func testTheWordsStayWhereTheyAreWhenSelectingStarts() throws {
+        for (scene, tapped, watched) in [("next-17-chat-fruits", "这周的水果：", "桃子"), ("04-chat", "帮我看下几点出门合适", "帮我看下几点出门合适")] {
+            let app = DemoApp.launch(scene)
+            let line = answerLine(endingWith: tapped, in: app)
+            let area = answerLine(endingWith: watched, in: app).frame
+            let before = try inkRows(in: area, of: app)
+            line.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2)).doubleTap()
+            XCTAssertTrue(app.textViews["chat.selectInPlace"].firstMatch.waitForExistence(timeout: 5), "double-tapping \(tapped) did not start selecting")
+            Thread.sleep(forTimeInterval: 0.6)
+            let after = try inkRows(in: area, of: app)
+            attachScreenshot("selecting-\(scene)", app: app)
+            XCTAssertGreaterThan(before.count, 5, "no words were found where \(watched) is")
+            XCTAssertEqual(Double(before.last ?? 0), Double(after.last ?? 0), accuracy: 1, "\(watched) moved up or down in \(scene) when selecting started: \(before) then \(after)")
+            app.terminate()
+        }
+    }
+
+    private func inkRows(in area: CGRect, of app: XCUIApplication) throws -> [Int] {
+        let window = app.windows.firstMatch
+        let image = try XCTUnwrap(window.screenshot().image.cgImage, "could not take a screenshot of the chat")
+        return (0..<Int(area.height)).filter { row in
+            PixelSample.count(in: CGRect(x: area.minX, y: area.minY + CGFloat(row), width: area.width, height: 1), of: image, in: window.frame) { $0.red < 90 && $0.green < 90 && $0.blue < 90 } > 0
+        }
+    }
+
     func testDoubleTappingYourOwnMessageSelectsAWordAndATripleTapSelectsTheParagraph() {
         let app = DemoApp.launch("04-chat")
         let own = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "帮我看下几点出门")).firstMatch
@@ -135,7 +160,7 @@ final class ChatMessageMenuTests: XCTestCase {
         let inPlace = app.textViews["chat.selectInPlace"].firstMatch
         XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "double-tapping your own message did not start selecting")
         ask(in: app)
-        let word = replyBar(in: app)
+        let word = replyBar(in: app, to: "chat.reply.toOwner")
         XCTAssertTrue(word.waitForExistence(timeout: 5), "asking about a word of your own message did not show it above the input")
         XCTAssertFalse(word.label.contains(whole), "double-tapping your own message quoted all of it instead of a word: \(word.label)")
         app.terminate()
@@ -168,9 +193,9 @@ final class ChatMessageMenuTests: XCTestCase {
         XCTAssertTrue(quote.waitForExistence(timeout: 5), "pulling an answer to the right did not reply to it")
         attachScreenshot("pulled-to-reply", app: app)
         XCTAssertTrue(quote.label.contains("会面定在"), "the reply is not to the answer that was pulled: \(quote.label)")
-        XCTAssertEqual(answer.frame.minX, resting.minX, accuracy: 1, "the answer did not go back to its place after the pull")
         app.buttons[SourceText.zh(module, "chat.reply.cancel")].firstMatch.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !quote.exists }, "cancelling the reply did not take the quote away")
+        XCTAssertEqual(answer.frame.minX, resting.minX, accuracy: 1, "the answer did not go back to its place after the pull")
         pullRight(own, "your own message", by: 90, in: app)
         XCTAssertTrue(replyBar(in: app, to: "chat.reply.toOwner").waitForExistence(timeout: 5), "pulling your own message to the right did not reply to it")
         app.terminate()
@@ -198,7 +223,15 @@ final class ChatMessageMenuTests: XCTestCase {
         XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "double-tapping an answer that is still being written did not start selecting")
         let begun = (inPlace.value as? String) ?? ""
         XCTAssertFalse(begun.contains("第24步"), "the answer was already finished when the words were selected, so this checks nothing: \(begun.suffix(40))")
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 20) { ((inPlace.exists ? inPlace.value as? String : nil) ?? "").contains("第24步") }, "selecting ended, or the answer stopped growing, while it was being written")
+        var last = begun
+        var kept = true
+        _ = DemoApp.waitUntil(timeout: 20) {
+            kept = inPlace.exists
+            if kept { last = (inPlace.value as? String) ?? last }
+            return !kept || last.contains("第24步")
+        }
+        XCTAssertTrue(kept, "selecting ended while the answer was being written, after \(last.suffix(40))")
+        XCTAssertTrue(last.contains("第24步"), "the selected answer stopped growing at \(last.suffix(40))")
         Thread.sleep(forTimeInterval: 1)
         attachScreenshot("selected-through-the-end", app: app)
         XCTAssertTrue(inPlace.exists, "the selection was lost when the answer was done")

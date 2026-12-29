@@ -188,7 +188,7 @@ enum WordAtPoint {
 enum SelectionStart {
     @MainActor
     static func textView(_ attributed: NSAttributedString, coordinator: SelectableTextView.Coordinator) -> UITextView {
-        let view = PickingTextView()
+        let view = PickingTextView.make()
         view.isEditable = false
         view.isSelectable = true
         view.isScrollEnabled = false
@@ -217,6 +217,8 @@ enum SelectionStart {
     @MainActor
     static func begin(_ view: UITextView, coordinator: SelectableTextView.Coordinator, word: @escaping @MainActor (UITextView) -> UITextRange?) {
         DispatchQueue.main.async {
+            coordinator.view = view
+            PickedRange.picking = coordinator
             view.layoutIfNeeded()
             view.becomeFirstResponder()
             let whole = NSRange(location: 0, length: view.attributedText.length)
@@ -230,8 +232,6 @@ enum SelectionStart {
             }
             PickedRange.kept = view.selectedRange
             coordinator.started = true
-            coordinator.view = view
-            PickedRange.picking = coordinator
             coordinator.showMenu()
         }
     }
@@ -280,7 +280,7 @@ struct SelectableTextView: UIViewRepresentable {
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
-            guard started, !growing else { return }
+            guard started, !growing, textView.window != nil, PickedRange.picking === self else { return }
             guard textView.selectedRange.length == 0 else {
                 PickedRange.kept = textView.selectedRange
                 return
@@ -289,8 +289,11 @@ struct SelectableTextView: UIViewRepresentable {
                 pickParagraph(in: textView)
                 return
             }
-            started = false
-            end()
+            DispatchQueue.main.async { [weak self, weak textView] in
+                guard let self, let textView, textView.window != nil, PickedRange.picking === self, textView.selectedRange.length == 0 else { return }
+                started = false
+                end()
+            }
         }
 
         func pickParagraph(in view: UITextView) {
@@ -408,30 +411,23 @@ struct AnswerSelectionView: UIViewRepresentable {
 
 enum SelectableText {
     @MainActor
-    static func owner(_ raw: String, color: Color, font choice: ChatFontChoice, textSize: DynamicTypeSize) -> NSAttributedString {
+    static func owner(_ shown: String, color: Color, face: ChatTypeface, textSize: DynamicTypeSize) -> NSAttributedString {
         let token = DesignTokens.TypeScale.bubble
-        let size = token.size
-        let script = ChatScript.of(raw)
-        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize))
-        let metrics = UIFontMetrics(forTextStyle: TextScale.uiStyle(token.textStyle ?? .body))
-        let body = metrics.scaledFont(for: ChatFont.uiFont(size: size, semibold: false, choice: choice, script: script), compatibleWith: traits)
-        let bold = metrics.scaledFont(for: ChatFont.uiFont(size: size, semibold: true, choice: choice, script: script), compatibleWith: traits)
-        let mono = metrics.scaledFont(for: UIFont.monospacedSystemFont(ofSize: size * DesignTokens.Chat.answerCodeShare, weight: .regular), compatibleWith: traits)
-        let text = UIColor(color)
-        let parsed = AnswerText.inline(MessageCopy.text(raw, fromAgent: false))
-        let result = NSMutableAttributedString()
-        for run in parsed.runs {
-            let piece = String(parsed[run.range].characters)
-            var font = body
-            let intent = run.inlinePresentationIntent ?? []
-            if intent.contains(.stronglyEmphasized) { font = bold }
-            if intent.contains(.code) { font = mono }
-            if intent.contains(.emphasized), let italic = font.fontDescriptor.withSymbolicTraits(.traitItalic) {
-                font = UIFont(descriptor: italic, size: font.pointSize)
-            }
-            var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: text]
-            if let link = run.link { attributes[.link] = link }
-            result.append(NSAttributedString(string: piece, attributes: attributes))
+        let font = face.font(token, script: ChatScript.of(shown))
+        let natural = CTFontGetAscent(font) + CTFontGetDescent(font)
+        let line = max(natural, (token.lineHeight ?? natural) * TextScale.ratio(for: textSize, style: token.textStyle))
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = line
+        paragraph.maximumLineHeight = line
+        let result = NSMutableAttributedString(string: shown, attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTLanguageAttributeName as String): ChatFont.fullWidthPunctuationTypesetting,
+            .foregroundColor: UIColor(color),
+            .paragraphStyle: paragraph,
+            .lineRaise: (line - natural) / 2,
+        ])
+        for spot in TextSpacing.spots(in: shown, code: []) {
+            result.addAttribute(.kern, value: ChatSpacing.kern(for: spot.rule, font: font), range: spot.range)
         }
         return result
     }

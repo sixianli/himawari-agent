@@ -1532,7 +1532,7 @@ struct OwnerBubble: View {
     var pointed: PickedWords?
     var endSelect: () -> Void = {}
     var sentAt: Date?
-    @Environment(\.chatFont) private var chatFont
+    @ChatFace private var face
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -1591,7 +1591,7 @@ extension OwnerBubble {
     fileprivate func ownerText(_ shown: String) -> some View {
         #if os(iOS)
         if selecting {
-            SelectableTextView(attributed: SelectableText.owner(shown, color: .hmOnBubbleOwner, font: chatFont, textSize: dynamicTypeSize), quote: menu?.quote, end: endSelect)
+            SelectableTextView(attributed: SelectableText.owner(shown, color: .hmOnBubbleOwner, face: face, textSize: dynamicTypeSize), quote: menu?.quote, end: endSelect)
         } else {
             let words = ChatWords(shown, DesignTokens.TypeScale.bubble, pointed: pointed.flatMap { $0.shown(in: shown, written: text, body: shown) })
             if let menu {

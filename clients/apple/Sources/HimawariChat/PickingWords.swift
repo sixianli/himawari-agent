@@ -114,5 +114,31 @@ enum PickedRange {
     }
 }
 
-final class PickingTextView: UITextView, HoldsStillWhenPulled {}
+final class PickingTextView: UITextView, HoldsStillWhenPulled {
+    private let lines = CentredLines()
+
+    static func make() -> PickingTextView {
+        let view = PickingTextView(usingTextLayoutManager: false)
+        view.layoutManager.delegate = view.lines
+        return view
+    }
+}
+
+final class CentredLines: NSObject, NSLayoutManagerDelegate {
+    nonisolated func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<CGRect>,
+        lineFragmentUsedRect: UnsafeMutablePointer<CGRect>,
+        baselineOffset: UnsafeMutablePointer<CGFloat>,
+        in textContainer: NSTextContainer,
+        forGlyphRange glyphRange: NSRange
+    ) -> Bool {
+        let place = layoutManager.characterIndexForGlyph(at: glyphRange.location)
+        guard let text = layoutManager.textStorage, place < text.length,
+              let raise = text.attribute(.lineRaise, at: place, effectiveRange: nil) as? CGFloat, raise > 0
+        else { return false }
+        baselineOffset.pointee -= raise
+        return true
+    }
+}
 #endif

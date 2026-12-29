@@ -6,6 +6,10 @@ import UIKit
 import AppKit
 #endif
 
+extension NSAttributedString.Key {
+    static let lineRaise = NSAttributedString.Key("himawari.lineRaise")
+}
+
 struct AnswerSelection: @unchecked Sendable {
     enum Part: Hashable {
         case text(Int)
@@ -155,7 +159,7 @@ struct AnswerSelection: @unchecked Sendable {
                 style.lineBreakMode = .byWordWrapping
                 let range = NSRange(location: paragraph.start, length: end - paragraph.start)
                 result.addAttribute(.paragraphStyle, value: style, range: range)
-                result.addAttribute(.baselineOffset, value: paragraph.raise, range: range)
+                result.addAttribute(.lineRaise, value: paragraph.raise, range: range)
             }
             return AnswerSelection(string: result, placed: placed, targets: targets)
         }
