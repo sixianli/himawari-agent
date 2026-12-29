@@ -5,7 +5,6 @@ import {
   CHAT_IDENTITY,
   DEVICE_LATE_READ_EVENT,
   DEVICE_LATE_READ_JOINED,
-  OPTION_DISMISS_LABEL,
   REPLY_SKIP,
   renderPrompt,
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
@@ -35,7 +34,7 @@ const ONLY = new Set((process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean)
 const MAX_STEPS = 6;
 const JUDGE = `你核对一组聊天按钮。用户只能点其中一个，点完整组收起。只看意思，不看用词。
 按顺序回答三件事，只输出一个 JSON 对象：
-declines：options 里有几个的意思是拒绝、跳过、都不要（decline 单独给出，不算在内），写数字。
+declines：options 里有几个的意思是拒绝、跳过、都不要，写数字。
 overlaps：options 里有没有两个问的不是同一个问题（例如有的在挑用哪个，有的在挑先讲哪个），或者两个点了结果一样，写 true 或 false。同一个问题的不同答案不算重叠。
 explains：options 里有没有哪个只是要求多讲一点、展开、看全文，写 true 或 false。`;
 
@@ -59,7 +58,6 @@ type Flag = "declines" | "overlaps" | "explains";
 interface JudgeCheck {
   readonly id: string;
   readonly options: readonly string[];
-  readonly decline: string;
   readonly flags: readonly Flag[];
 }
 
@@ -73,7 +71,6 @@ interface Block {
 
 interface Offered {
   readonly labels: readonly string[];
-  readonly decline: string;
   readonly actions: number;
 }
 
@@ -142,15 +139,11 @@ async function send(request: object, budget: Budget): Promise<readonly Block[]> 
   throw new Error(lastError);
 }
 
-async function flagsOf(
-  options: readonly string[],
-  decline: string,
-  budget: Budget,
-): Promise<readonly Flag[]> {
+async function flagsOf(options: readonly string[], budget: Budget): Promise<readonly Flag[]> {
   const content = await send(
     {
       system: JUDGE,
-      messages: [{ role: "user", content: JSON.stringify({ options, decline }) }],
+      messages: [{ role: "user", content: JSON.stringify({ options }) }],
     },
     budget,
   );
@@ -203,11 +196,9 @@ function offeredBy(input: Record<string, unknown>): Offered | null {
   const listed = input["options"];
   if (!Array.isArray(listed) || listed.length === 0 || listed.length > limit) return null;
   const options = listed as { label?: string; action?: unknown }[];
-  const written = input["decline"];
-  const decline = typeof written === "string" ? written.trim() : OPTION_DISMISS_LABEL.text;
   const labels = options.map(({ label }) => String(label ?? "").trim());
-  if (!decline || labels.some((label) => !label || label === decline)) return null;
-  return { labels, decline, actions: options.filter(({ action }) => action).length };
+  if (labels.some((label) => !label) || new Set(labels).size < labels.length) return null;
+  return { labels, actions: options.filter(({ action }) => action).length };
 }
 
 async function runOnce(item: Case, run: number, budget: Budget): Promise<Outcome> {
@@ -269,8 +260,7 @@ async function runOnce(item: Case, run: number, budget: Budget): Promise<Outcome
   if (item.options === "none" && set) reasons.push("不该给选项却给了");
   if (item.options === "some" && !set) reasons.push("该给选项却没给");
   if (item.action && set && set.actions === 0) reasons.push("能写好的动作没有带上");
-  if (item.options !== "none" && set)
-    reasons.push(...(await flagsOf(set.labels, set.decline, budget)));
+  if (item.options !== "none" && set) reasons.push(...(await flagsOf(set.labels, budget)));
   return {
     id: item.id,
     run,
@@ -283,17 +273,17 @@ async function runOnce(item: Case, run: number, budget: Budget): Promise<Outcome
 }
 
 describe("reply options live eval", () => {
-  it("最多 3 个加一个拒绝、意思不重叠；开放问题和道谢不给；没话说就用信号跳过，该答的照答", async () => {
+  it("最多 3 个、不给拒绝、意思不重叠；开放问题和道谢不给；没话说就用信号跳过，该答的照答", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
     expect(CAP_USD).toBeGreaterThan(0);
     const chosen = cases.filter(({ id }) => ONLY.size === 0 || ONLY.has(id));
     expect(chosen.length).toBeGreaterThan(0);
     const budget = createEvalBudget({ capUsd: CAP_USD, price: price() });
     const judged = await Promise.all(
-      judgeChecks.map(async ({ id, options, decline, flags }) => ({
+      judgeChecks.map(async ({ id, options, flags }) => ({
         id,
         expected: [...flags].sort(),
-        found: [...(await flagsOf(options, decline, budget))].sort(),
+        found: [...(await flagsOf(options, budget))].sort(),
       })),
     );
     const outcomes: Outcome[] = [];
@@ -321,7 +311,7 @@ describe("reply options live eval", () => {
     console.log(JSON.stringify({ ...save(), judged }, null, 2));
     for (const { id, run, offered, reasons, refusals } of outcomes)
       console.log(
-        `${id} 第 ${run} 次：${offered ? [...offered.labels, offered.decline].join(" / ") : "没有选项"}；退回 ${refusals} 次；${reasons.join("、") || "过"}`,
+        `${id} 第 ${run} 次：${offered ? offered.labels.join(" / ") : "没有选项"}；退回 ${refusals} 次；${reasons.join("、") || "过"}`,
       );
     expect(judged.filter(({ expected, found }) => String(expected) !== String(found))).toEqual([]);
     expect(outcomes.filter(({ ok }) => !ok).map(({ id }) => id)).toEqual([]);

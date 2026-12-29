@@ -1554,11 +1554,6 @@
     "changedIn": "ADR 0376",
     "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
   },
-  "options.dismiss-label": {
-    "sha256": "1a604648b817a010197f27a8cbcb80053eba98feb2eae59e13372688f24aac3e",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 1 步：每组选项最后的“不用了”"
-  },
   "options.launch.connect-gmail-label": {
     "sha256": "a38e8105ecc7892548d15c46b91e8b7e64deabaa1a0a45721290eeab51666368",
     "changedIn": "ADR 0311",
@@ -2405,9 +2400,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "proposals.board.state.unanswered": {
-    "sha256": "d3753cc789697d57e7e9be80a65b8d1907e195c157db697eac8e28754345cf61",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "c7665ac62d8f3eaea1fc530f15786fdf2ece2fd5be726768db53dadc79fad0dc",
+    "changedIn": "ADR 0421",
+    "reason": "不再给只表示拒绝的选项：不点、接着说别的就算不要，按钮自己收起；没点的提案当作这次不要，不追问"
   },
   "real-jobs.avoid": {
     "sha256": "55435e1851937069ed3898c6c276de66e4fd2e7e903e8653184a976de1847010",
@@ -3920,9 +3915,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.offer-options": {
-    "sha256": "dc21cc57ba797dae6f4c8ecb13e92fb8a694577782ebc9f66a1b7d018e74c03c",
-    "changedIn": "I-261230-fy6i",
-    "reason": "按钮写明能分清的时间、数量或对象，只答回答里问的那一件，字一样就退回；以前两个建提醒分不清哪个是几点"
+    "sha256": "02e032228fac171aff8d8a9c99ee987c3a5a553b51b8d7f71ca2d079fcaa8ec4",
+    "changedIn": "ADR 0421",
+    "reason": "不再给只表示拒绝的选项：不点、接着说别的就算不要，按钮自己收起；没点的提案当作这次不要，不追问"
   },
   "tools.offer-options.answer-done": {
     "sha256": "f46af90d5684aef32ee5f83f72863228b57c47f9d7ebea44e93445ebe362a571",
@@ -4415,9 +4410,9 @@
     "reason": "mail_send 参数不对的说明：正文上限放宽到约 16000 字，并说明 attachments 要是最多 5 个路径的数组；此前为新增 mail_send 工具时写的说明"
   },
   "tools.result.offer-options.rejected": {
-    "sha256": "e65c05482143900f41eb9737820e7ddd1c86265ac5f7907f6b2500ba00682bd7",
-    "changedIn": "I-261230-fy6i",
-    "reason": "按钮写明能分清的时间、数量或对象，只答回答里问的那一件，字一样就退回；以前两个建提醒分不清哪个是几点"
+    "sha256": "a6c58963e4dab6b6c4312e3b9f1048774b980c4f4ce38bd542e7b114e0fe5c1e",
+    "changedIn": "ADR 0421",
+    "reason": "不再给只表示拒绝的选项：不点、接着说别的就算不要，按钮自己收起；没点的提案当作这次不要，不追问"
   },
   "tools.result.online-computer.rejected": {
     "sha256": "5935a8f68acc6b55ff60f253c9f9a52aa8b0ad4f2ccedb434006883c72be32eb",

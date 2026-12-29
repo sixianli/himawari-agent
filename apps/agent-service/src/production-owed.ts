@@ -881,7 +881,7 @@ export class ProductionOwed {
 
   async chose(input: {
     readonly setId: string;
-    readonly optionId: string | null;
+    readonly optionId: string;
     readonly key: string;
   }): Promise<void> {
     await this.#options.store.chose({
