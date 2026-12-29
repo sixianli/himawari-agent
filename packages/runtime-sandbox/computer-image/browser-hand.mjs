@@ -31,6 +31,7 @@ export async function dragsOnlyByMouse(cdp, { x, y }) {
 
 class Mouse {
   #cdp;
+  #down = false;
 
   constructor(cdp) {
     this.#cdp = cdp;
@@ -41,14 +42,17 @@ class Mouse {
   }
 
   async down(x, y) {
+    this.#down = true;
     await this.#send("mousePressed", x, y, { button: "left", buttons: 1, clickCount: 1 });
   }
 
   async move(x, y) {
-    await this.#send("mouseMoved", x, y, { button: "left", buttons: 1 });
+    if (this.#down) await this.#send("mouseMoved", x, y, { button: "left", buttons: 1 });
   }
 
   async up(x, y) {
+    if (!this.#down) return;
+    this.#down = false;
     await this.#send("mouseReleased", x, y, { button: "left", buttons: 0, clickCount: 1 });
   }
 

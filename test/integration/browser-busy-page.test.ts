@@ -61,6 +61,19 @@ fetch("/turns").then(async (answer) => {
 });
 </script></body></html>`;
 
+const SLOW_TURNS = 10;
+const slowKnob = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>slow</title>
+<style>body{margin:0;font:14px serif}#knob{position:absolute;left:40px;top:300px;width:80px;height:80px;background:#06f}</style></head>
+<body><div id="knob"></div><p id="drags">0</p><script>
+let from = null;
+const drags = document.getElementById("drags");
+document.addEventListener("mousedown", (event) => { event.preventDefault(); from = Math.round(event.clientX); }, true);
+document.addEventListener("mouseup", ({ clientX }) => {
+  drags.textContent += ".";
+  fetch("/at?x=" + from + "&moves=" + Math.round(clientX));
+}, true);
+</script></body></html>`;
+
 const FRAMES = 12;
 const growing = `<!doctype html><title>growing</title><button>add</button><script>
 document.querySelector("button").onclick = () => {
@@ -80,6 +93,7 @@ const pageOf: Record<string, string> = {
   knob: mouseOnly,
   menus: mouseOnly,
   late: lateKnob,
+  slow: slowKnob,
 };
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -259,6 +273,32 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
       expect(places).toEqual(Array.from({ length: TURN }, () => ({ x: 250, moves: 350 })));
       await live.close();
       await looking;
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261229-xqas] drags from where the finger was to where it left, though the page is so slow that the finger is gone first",
+    async () => {
+      places = [];
+      const live = await takeOverBusyPage("slow", false);
+      void live.picturesUntilStill(CALL_MS).catch(() => undefined);
+      const quicken = browser.stutter(250, 50);
+      onTestFinished(quicken);
+      const y = 340 / PHONE.height;
+      for (let turn = 0; turn < SLOW_TURNS; turn += 1) {
+        live.send({ type: "press", phase: "down", x: 80 / PHONE.width, y });
+        for (let step = 1; step <= 10; step += 1) {
+          await pause(16);
+          live.send({ type: "press", phase: "move", x: (80 + step * 20) / PHONE.width, y });
+        }
+        live.send({ type: "press", phase: "up", x: 280 / PHONE.width, y });
+        await expect.poll(() => places.length, { timeout: 10_000 }).toBe(turn + 1);
+        await pause(300 + turn * 70);
+      }
+      expect(places).toEqual(Array.from({ length: SLOW_TURNS }, () => ({ x: 80, moves: 280 })));
+      quicken();
+      await live.close();
     },
     CALL_MS,
   );

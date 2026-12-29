@@ -191,7 +191,32 @@ export class LiveBrowser {
     this.#signal(part, "SIGKILL");
   }
 
+  stutter(stoppedMs: number, runningMs: number): () => void {
+    const pages = this.#processes("renderer");
+    const tell = (signal: NodeJS.Signals) => {
+      for (const pid of pages) process.kill(pid, signal);
+    };
+    let timer: NodeJS.Timeout;
+    const run = () => {
+      tell("SIGCONT");
+      timer = setTimeout(stop, runningMs);
+    };
+    const stop = () => {
+      tell("SIGSTOP");
+      timer = setTimeout(run, stoppedMs);
+    };
+    stop();
+    return () => {
+      clearTimeout(timer);
+      tell("SIGCONT");
+    };
+  }
+
   #signal(part: "browser" | "renderer", signal: NodeJS.Signals) {
+    for (const pid of this.#processes(part)) process.kill(pid, signal);
+  }
+
+  #processes(part: "browser" | "renderer"): number[] {
     const processes = execFileSync("ps", ["-eo", "pid=,ppid=,args="], { encoding: "utf8" })
       .split("\n")
       .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line))
@@ -203,11 +228,13 @@ export class LiveBrowser {
     );
     const family = new Set([main?.pid]);
     for (const { pid, parent } of processes) if (family.has(parent)) family.add(pid);
-    for (const { pid, args } of processes)
-      if (
-        part === "browser" ? pid === main?.pid : family.has(pid) && args.includes("--type=renderer")
+    return processes
+      .filter(({ pid, args }) =>
+        part === "browser"
+          ? pid === main?.pid
+          : family.has(pid) && args.includes("--type=renderer"),
       )
-        process.kill(Number(pid), signal);
+      .map(({ pid }) => Number(pid));
   }
 
   environment(proxyPassword?: string) {
