@@ -37,9 +37,13 @@ struct StepPage: View {
     var result: StepResult?
     var writing = false
     var picture: StepPictureLoader?
+    var round: [ProcessStep] = []
 
     var body: some View {
+        let search = PhotoSearchStep(step)
+        let picked = search?.picked(by: round) ?? []
         GroupedPage(step.heading(result)) {
+            if let search { PhotoSearchRows(search: search) }
             if let result {
                 Section {
                     Text(result.result)
@@ -72,10 +76,12 @@ struct StepPage: View {
             }
             if let sequence = step.imageSequence, let picture {
                 Section {
-                    StepPicture(sequence: sequence, load: picture, title: step.heading(result), thumbnail: false)
+                    StepPicture(sequence: sequence, load: picture, title: step.heading(result), thumbnail: false, picked: picked)
                 } header: {
-                    Text(L.text("tasks.step.picture"))
+                    Text(L.text(search == nil ? "tasks.step.picture" : "tasks.photos.sheet"))
                         .foregroundStyle(Color.hmMuted)
+                } footer: {
+                    if !picked.isEmpty { Text(L.text("tasks.photos.picked")).foregroundStyle(Color.hmMuted) }
                 }
             }
             if StepRecordPage.hasContent(step) {
@@ -131,11 +137,68 @@ struct StepRecordPage: View {
     }
 }
 
+private struct PhotoSearchRows: View {
+    let search: PhotoSearchStep
+
+    var body: some View {
+        Section {
+            row("tasks.photos.where", L.text("tasks.photos.onPhone"))
+            if !search.words.isEmpty { row("tasks.photos.words", list(search.words)) }
+            if !search.scenes.isEmpty { row("tasks.photos.scenes", list(search.scenes)) }
+            if let near = search.near { row("tasks.photos.near", near) }
+            if let taken { row("tasks.photos.taken", taken) }
+        }
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        LabeledContent {
+            Text(value)
+                .foregroundStyle(Color.hmMuted)
+                .multilineTextAlignment(.trailing)
+        } label: {
+            Text(L.text(label)).foregroundStyle(Color.hmText)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func list(_ items: [String]) -> String {
+        items.joined(separator: L.text("tasks.photos.separator"))
+    }
+
+    private var taken: String? {
+        func day(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .omitted) }
+        return switch (search.from, search.to) {
+        case let (from?, to?): from <= to ? (from ..< to).formatted(date: .abbreviated, time: .omitted) : nil
+        case let (from?, nil): L.format("tasks.photos.since", day(from))
+        case let (nil, to?): L.format("tasks.photos.before", day(to))
+        case (nil, nil): nil
+        }
+    }
+}
+
+private struct PickedPhotos: View {
+    let places: [CGRect]
+
+    var body: some View {
+        GeometryReader { box in
+            ForEach(places.indices, id: \.self) { index in
+                let place = places[index]
+                RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius / 2, style: .continuous)
+                    .strokeBorder(Color.hmLink, lineWidth: DesignTokens.Chat.pickedPhotoLine)
+                    .frame(width: place.width * box.size.width, height: place.height * box.size.height)
+                    .offset(x: place.minX * box.size.width, y: place.minY * box.size.height)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 struct StepPicture: View {
     let sequence: Int
     let load: StepPictureLoader
     let title: String
     let thumbnail: Bool
+    var picked: [CGRect] = []
     @State private var image: Image?
     @State private var failure: String?
     @State private var zoomed = false
@@ -192,6 +255,7 @@ struct StepPicture: View {
             image
                 .resizable()
                 .scaledToFit()
+                .overlay { PickedPhotos(places: picked) }
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius, style: .continuous))
         }

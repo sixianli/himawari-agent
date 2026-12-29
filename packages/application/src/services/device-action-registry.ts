@@ -8,10 +8,12 @@ import {
   TOOL_RESULT_DEVICE_ACTION_USAGE_DEVICE_REMINDER_COMPLETE,
   TOOL_RESULT_DEVICE_ACTION_USAGE_DEVICE_REMINDER_READ,
   TOOL_RESULT_DEVICE_ACTION_USAGE_DEVICE_STATUS,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ,
   TOOL_RESULT_DEVICE_ACTION_USAGE_HOME_CONTROL,
   TOOL_RESULT_DEVICE_ACTION_USAGE_HOME_READ,
-  TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ,
   TOOL_RESULT_DEVICE_ACTION_USAGE_LOCATION_CURRENT,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_PHOTOS_FIND,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_PHOTOS_OPEN,
 } from "@himawari-agent/prompt-catalog";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
@@ -23,6 +25,10 @@ import { WEB_PUSH_LOCALES } from "../ports/web-push.js";
 export const HEALTH_READ_STEPS = ["total", "day", "hour", "sample"] as const;
 export const HEALTH_READ_KINDS_MAXIMUM = 50;
 export const HEALTH_KIND_MAXIMUM = 64;
+export const PHOTO_KINDS = ["photo", "screenshot", "video"] as const;
+export const PHOTO_SEARCH_TERMS_MAXIMUM = 20;
+export const PHOTO_SEARCH_TERM_MAXIMUM = 64;
+export const PHOTO_SKIP_MAXIMUM = 1_000_000;
 export const DEVICE_ACTION_LOCALES = WEB_PUSH_LOCALES;
 export type DeviceActionLocale = (typeof DEVICE_ACTION_LOCALES)[number];
 export type DeviceActionDetail = Readonly<Record<DeviceActionLocale, string>>;
@@ -111,6 +117,9 @@ export interface DeviceActionRegistration {
   readonly usage?: string;
   readonly readsSense?: PerceptionSense;
   readonly answersWithoutDevice?: boolean;
+  readonly bringsFiles?: boolean;
+  readonly abilityTitle?: DeviceActionDetail;
+  readonly followsAbility?: string;
   readonly title: DeviceActionDetail;
   readonly confirmLabel: DeviceActionDetail;
   readonly declineLabel: DeviceActionDetail;
@@ -360,6 +369,14 @@ const choice = (values: readonly string[], required = false) =>
     values,
   }) as const;
 const flag = () => ({ type: "boolean", required: false }) as const;
+const searchTerms = () =>
+  ({
+    type: "string_list",
+    required: false,
+    maxItems: PHOTO_SEARCH_TERMS_MAXIMUM,
+    maxLength: PHOTO_SEARCH_TERM_MAXIMUM,
+  }) as const;
+const PHOTO_TERM_KEYS = ["words", "scenes"] as const;
 const never = () => false;
 
 export const HOME_ROUTINE_CATEGORIES: readonly string[] = Object.freeze([
@@ -583,6 +600,79 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
         if (locale === "ja") return `この iPhone のヘルスケアを読む：${when}`;
         return `读这台 iPhone 的健康数据：${when}`;
       }),
+  },
+  {
+    name: "photos.find",
+    schemaVersion: 1,
+    deviceKinds: ["iphone"],
+    parameters: {
+      from: localTime(false),
+      to: localTime(false),
+      near: text(120, false),
+      words: searchTerms(),
+      scenes: searchTerms(),
+      kind: choice(PHOTO_KINDS),
+      skip: { type: "integer", required: false, minimum: 0, maximum: PHOTO_SKIP_MAXIMUM },
+    },
+    target: null,
+    actionKind: "READ",
+    escalation: null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "external",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: true,
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_PHOTOS_FIND.text,
+    readsSense: "vision",
+    bringsFiles: true,
+    title: label("找照片", "Find photos", "写真を探す"),
+    abilityTitle: label("找照片、看照片", "Find and look at photos", "写真を探す・見る"),
+    confirmLabel: label("找", "Find", "探す"),
+    declineLabel: label("不找", "Don't find", "探さない"),
+    detail: (args) =>
+      detail((locale) => {
+        const terms = PHOTO_TERM_KEYS.flatMap((key) =>
+          Array.isArray(args[key]) ? (args[key] as readonly string[]) : [],
+        );
+        const near = typeof args["near"] === "string" ? [args["near"]] : [];
+        const sought = [...terms, ...near].join(locale === "en" ? ", " : "、");
+        if (locale === "en")
+          return sought === ""
+            ? "Look through Photos on this iPhone"
+            : `Find photos on this iPhone: ${sought}`;
+        if (locale === "ja")
+          return sought === "" ? "この iPhone の写真を見る" : `この iPhone の写真を探す：${sought}`;
+        return sought === "" ? "翻这台 iPhone 的照片" : `在这台 iPhone 的照片里找：${sought}`;
+      }),
+  },
+  {
+    name: "photos.open",
+    schemaVersion: 1,
+    deviceKinds: ["iphone"],
+    parameters: { photoId: text(128) },
+    target: null,
+    actionKind: "READ",
+    escalation: null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "external",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: true,
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_PHOTOS_OPEN.text,
+    readsSense: "vision",
+    bringsFiles: true,
+    title: label("看照片", "Look at a photo", "写真を見る"),
+    followsAbility: "photos.find",
+    confirmLabel: label("看", "Look", "見る"),
+    declineLabel: label("不看", "Don't look", "見ない"),
+    detail: () =>
+      label(
+        "取这台 iPhone 上挑中的一张照片的原图",
+        "Get the original of one chosen photo on this iPhone",
+        "この iPhone で選んだ写真1枚の元の画像を取り出す",
+      ),
   },
   {
     name: "device.status",

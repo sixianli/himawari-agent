@@ -1204,6 +1204,31 @@ final class SettingsPagesTests: XCTestCase {
         checkAbility("calendar.create", from: "直接做", to: "先问我", in: app)
     }
 
+    func testThePhotosPageSaysHowFarItReadAndForgetsItWhenTurnedOff() {
+        let app = DemoApp.launch("next-15-her-photos")
+        let words = app.descendants(matching: .any)["photos.words"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 10), "the photos page does not say how far the words are read")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { shown(words).contains("认到") }, "the row does not say up to when: \(shown(words))")
+        attachScreenshot("photos-page", app: app)
+        let title = SourceText.zh("HimawariSenses", "item.photos.headline")
+        let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        XCTAssertTrue(DemoApp.flip(toggle, to: "0"), "the photos switch did not turn off")
+        XCTAssertTrue(words.waitForNonExistence(timeout: 5), "the read words are still listed after turning photos off")
+        XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "photos.off")].firstMatch.waitForExistence(timeout: 5), "the page does not say the read words were deleted")
+        attachScreenshot("photos-page-off", app: app)
+    }
+
+    func testAPhotoSearchStepSaysWhatItLookedForAndNothingItDidNot() {
+        let app = DemoApp.launch("next-8-step-photos")
+        let text = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        XCTAssertTrue(text("机票、確認番号").waitForExistence(timeout: 10), "the step does not say which words it looked for")
+        XCTAssertTrue(text("羽田").exists, "the step does not say where")
+        XCTAssertTrue(app.buttons["tasks.step.picture"].firstMatch.waitForExistence(timeout: 5), "the step has no picture")
+        attachScreenshot("photo-search-step", app: app)
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts[SourceText.zh("HimawariChat", "tasks.photos.picked")].firstMatch, in: app), "the step does not say what the frame means")
+        XCTAssertFalse(text("以前").exists, "the step names a condition that was not asked for")
+    }
+
     func testTheRemindersPageOffersTheSameThreeAnswers() {
         let app = DemoApp.launch("next-15-her-reminders")
         checkAbility("device_reminder.create", from: "直接做", to: "先问我", in: app)

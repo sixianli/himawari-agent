@@ -21,6 +21,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herAgentMemories = "next-15-her-agent-memories"
     case herCalendar = "next-15-her-calendar"
     case herCalendarIntro = "next-15-her-calendar-intro"
+    case herPhotos = "next-15-her-photos"
     case herReminders = "next-15-her-reminders"
     case herPersonalization = "next-3-her-personalization"
     case herVoice = "next-3-her-voice"
@@ -268,6 +269,9 @@ public struct ManageDemoView: View {
             her([.dataAndApps, .agent(WaitingDemo.agentId), .agentMemories(WaitingDemo.agentId)], agents: AgentsStore(gateway: WaitingDemo.gateway), actions: WaitingDemo.actions())
         case .herCalendar, .herCalendarIntro:
             her([.dataAndApps, .sense(.calendar)], actions: .demo(calendarAllowed: true))
+                .task { await senses?.refresh() }
+        case .herPhotos:
+            her([.dataAndApps, .sense(.photos)])
                 .task { await senses?.refresh() }
         case .herReminders:
             her([.dataAndApps, .permission("reminders")])

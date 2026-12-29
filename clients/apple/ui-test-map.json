@@ -49,6 +49,15 @@
       ]
     },
     {
+      "feature": "照片：开关、认到哪了、家庭一行，聊天步骤页写按什么找并框出挑中的（ADR 0427）",
+      "scenes": ["next-15-her-photos", "next-8-step-photos"],
+      "checks": "照片页写“图里的字”认到哪年哪月；关掉开关后这一行没了，写着认好的字已删；步骤页写在哪找、按什么字和画面找、什么时候以后拍的，图是手机先给出的小图，挑中的那格有框，没提到的条件不列",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testThePhotosPageSaysHowFarItReadAndForgetsItWhenTurnedOff",
+        "HimawariUITests/SettingsPagesTests/testAPhotoSearchStepSaysWhatItLookedForAndNothingItDidNot"
+      ]
+    },
+    {
       "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
       "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
       "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页最下面有“最近的整理”一行，点进去一批一行，再点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一行（演示里撤回不会真发出去）",

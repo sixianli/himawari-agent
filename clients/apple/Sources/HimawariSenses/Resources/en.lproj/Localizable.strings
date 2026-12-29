@@ -38,9 +38,11 @@
 "item.contacts.confirm" = "The copy of your contacts on the server will be deleted. Your iPhone contacts stay as they are.";
 
 "item.photos.name" = "Photos";
-"item.photos.detail" = "New photos you take";
-"item.photos.headline" = "Let it know what you photograph";
-"item.photos.records" = "When and where new photos and screenshots were taken, not the photos themselves";
+"item.photos.detail" = "Photos and screenshots you have taken";
+"item.photos.headline" = "Let Himawari find your photos";
+"item.photos.records" = "Nothing is logged on the server. When you ask, it looks through Photos on this iPhone by time, place, words in the picture and what is in it, and brings back only what it picks";
+"item.photos.keep" = "Words it has read stay on the iPhone and are deleted when you turn this off";
+"item.photos.where" = "Words it has read stay only on this iPhone; photos it picks go to its computer";
 "item.photos.denied" = "iPhone hasn't let it see your photos";
 "item.photos.deniedDetail" = "Until then it can't see a single photo.";
 
@@ -88,8 +90,6 @@
 "row.left" = "Left %@";
 "row.entered" = "Entered %@";
 "row.place" = "a place";
-"row.photo" = "Took a photo";
-"row.screenshot" = "Took a screenshot";
 "row.clipboard" = "Copied: %@";
 
 "record.time" = "Time";
@@ -220,3 +220,11 @@ Example Ward";
 "demo.landing" = "Taoyuan Airport";
 "demo.tower" = "Taipei 101";
 "demo.castle" = "Osaka Castle";
+
+"photos.off" = "Off. The words it had read are deleted from this iPhone. Your photos haven't changed.";
+"photos.words" = "Words in Pictures";
+"photos.wordsWhen" = "Read from newest to oldest while charging and idle";
+"photos.wordsKept" = "Photos it hasn't read yet are found by time and place first. Words it has read stay only on this iPhone and are deleted when you turn this off.";
+"photos.words.notStarted" = "Not started";
+"photos.words.readBackTo" = "Back to %@";
+"photos.words.allRead" = "All read";

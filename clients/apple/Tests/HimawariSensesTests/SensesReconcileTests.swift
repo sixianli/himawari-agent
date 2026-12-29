@@ -41,6 +41,8 @@ final class RecordingSensesService: SensesService {
         let json = "{\"day\":\"2026-11-29\",\"total\":0,\"rows\":[],\"nextCursor\":null}"
         return try JSONDecoder().decode(PerceptionDaySnapshot.self, from: Data(json.utf8))
     }
+    private(set) var photosForgotten = 0
+    func forgetPhotos() async { photosForgotten += 1 }
     func setSense(_ sense: String, enabled: Bool, revision: Int, reason: String) async throws {}
     func refreshServer() async { server = serverAfterRefresh }
     func setRetention(key: String, days: Int?, revision: Int, reason: String) async throws {}
@@ -170,12 +172,25 @@ struct SensesReconcileTests {
 struct SenseTurnOnFeedbackTests {
     @Test func turningOnThatDoesNotEndOnSaysWhy() async {
         let service = RecordingSensesService()
-        service.server = SenseServerView(state: "active", enabledSenses: [], knownTypes: ["location.visit"])
+        service.server = SenseServerView(state: "active", enabledSenses: [], knownTypes: ["clipboard.item"])
         service.serverAfterRefresh = service.server
         let model = SensesModel(service: service, store: MemoryLocalStore())
-        await model.turnOn(.photos)
-        #expect(model.state(.photos) == .serverUnsupported)
+        await model.turnOn(.location)
+        #expect(model.state(.location) == .serverUnsupported)
         #expect(model.notice != nil)
+    }
+
+    @Test func turningPhotosOffForgetsWhatThePhoneReadInThem() async {
+        let service = RecordingSensesService()
+        service.server = SensesReconcileTests.allowingServer
+        let model = SensesModel(service: service, store: MemoryLocalStore())
+        await model.turnOn(.photos)
+        #expect(service.photosForgotten == 0)
+        await model.turnOff(.calendar)
+        #expect(service.photosForgotten == 0)
+        await model.turnOff(.photos)
+        #expect(service.photosForgotten == 1)
+        #expect(service.stopped.contains(.photos))
     }
 
     @Test func turningOnThatWorksSaysNothing() async {

@@ -15,6 +15,7 @@ import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js
 
 export const DEVICE_LATE_READ_EVENT_KIND = "device_late_read";
 export const DEVICE_LATE_READ_UNASKED_EVENT_KIND = "device_late_read_unasked";
+export const DEVICE_PHOTOS_DIRECTORY = "photos";
 const SOURCES = [
   { kind: DEVICE_LATE_READ_EVENT_KIND, describe: "你替用户在设备上读的结果，晚到了", priority: 1 },
   {
@@ -28,6 +29,7 @@ export interface ProductionDeviceLateReadsOptions {
   readonly runs: RunExecutionSourcePort;
   readonly timeZone: OwnerTimeZoneReader;
   readonly registry?: DeviceActionRegistry;
+  readonly bringFiles?: (record: DeviceActionRecord) => Promise<readonly string[]>;
   readonly onFailure: (error: unknown) => void;
 }
 
@@ -101,6 +103,9 @@ export class ProductionDeviceLateReads implements DeviceActionLateReadPort {
     const target = this.#attached();
     const { unasked, threadId } = await this.#asked(record, target);
     const registration = (this.#options.registry ?? DEVICE_ACTION_REGISTRY).get(record.action);
+    const files = registration?.bringsFiles
+      ? ((await this.#options.bringFiles?.(record)) ?? [])
+      : [];
     const sent = await target.inbox.submit({
       sourceKind: unasked ? DEVICE_LATE_READ_UNASKED_EVENT_KIND : DEVICE_LATE_READ_EVENT_KIND,
       sourceRef: record.id,
@@ -112,6 +117,7 @@ export class ProductionDeviceLateReads implements DeviceActionLateReadPort {
           state: record.state,
           ...(evidence ? { evidence } : {}),
           ...(reason ? { reason } : {}),
+          ...(files.length === 0 ? {} : { file: files.join("\n") }),
         }),
       }),
       externalContent: registration?.resultOrigin !== "owner",

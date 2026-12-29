@@ -162,7 +162,7 @@ public final class DeviceActionsModel {
     }
 
     func usableAbilities(under permissionId: String) -> [DeviceAbility] {
-        guard permissions.first(where: { $0.id == permissionId })?.status == .authorized else { return [] }
+        if let permission = permissions.first(where: { $0.id == permissionId }), permission.status != .authorized { return [] }
         return abilities(under: permissionId)
     }
 

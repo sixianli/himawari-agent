@@ -38,6 +38,7 @@ extension SenseItem {
         switch self {
         case .calendar: "calendar"
         case .contacts: "contacts"
+        case .photos: "photos"
         default: nil
         }
     }
@@ -259,7 +260,9 @@ struct DataAndAppsPage: View {
         guard state == .on || state == .off else { return nil }
         let id = item.permissionId
         guard let permission = permissions.first(where: { $0.id == id }) else {
-            return state == .on ? M.accessReads : nil
+            let abilities = id.flatMap { actions?.abilities(under: $0) } ?? []
+            let usable = abilities.isEmpty || abilities.contains { $0.choice != .never }
+            return state == .on && usable ? M.accessReads : nil
         }
         return access(permission, sense: state)
     }
@@ -279,7 +282,7 @@ struct DataAndAppsPage: View {
     private var local: [Local] {
         let order: [Local] = [
             .sense(.calendar), .permission("reminders"), .sense(.contacts), .sense(.health),
-            .sense(.location), .sense(.photos), .sense(.clipboard),
+            .sense(.location), .sense(.photos), .permission("home"), .sense(.clipboard),
         ]
         return order.compactMap { entry -> Local? in
             switch entry {
@@ -306,6 +309,7 @@ struct DataAndAppsPage: View {
         switch id {
         case "calendar": .calendar
         case "reminders": .listCheck
+        case "home": .homeBolt
         default: .addressBook
         }
     }
