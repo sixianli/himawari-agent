@@ -136,6 +136,6 @@ it("[I-261229-kwek] when nothing in the settings covers what the user asked for,
     ),
   ).rejects.toMatchObject({
     code: "SETTINGS_UNKNOWN",
-    message: expect.stringContaining("不要答应以后会照做"),
+    note: expect.stringContaining("不要答应以后会照做"),
   });
 });
