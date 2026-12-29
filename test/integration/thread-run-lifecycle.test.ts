@@ -3080,6 +3080,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       }),
       clock,
       execution: projection,
+      changes: setup.repository.storedChanges(),
     });
     const request = threadGatewayMessageSchema.parse({
       schemaVersion: "gateway.thread.v3",

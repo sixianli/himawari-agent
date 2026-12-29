@@ -39,6 +39,7 @@ import type {
   ThreadRepositoryPort,
   ThreadRunAnswersQuery,
   ThreadRunBackgroundCommand,
+  ThreadRunSelection,
   ThreadRunSummaryRecord,
   ThreadSearchProjectionInput,
   ThreadSearchProjectionSource,
@@ -322,6 +323,23 @@ const SAID_IN_MAIN_CHAT_SQL = `SELECT * FROM (
 ) WHERE place > @afterSequence AND (@through IS NULL OR place <= @through)
 ORDER BY place, committedAt, id`;
 
+const chosenRunsSql = (only: ThreadRunSelection) =>
+  [
+    ...(only.unfinished
+      ? [
+          `SELECT id FROM runs WHERE thread_id = @threadId
+            AND status NOT IN ('completed', 'failed', 'cancelled')`,
+        ]
+      : []),
+    ...(only.changedSince === undefined
+      ? []
+      : [
+          `SELECT id FROM runs WHERE owner_id = @ownerId AND agent_id = @agentId
+            AND updated_at >= @changedSince`,
+        ]),
+    ...(only.runIds === undefined ? [] : ["SELECT value FROM json_each(@runIds)"]),
+  ].join(" UNION ALL ") || "SELECT NULL";
+
 const IN_BACKGROUND_SQL = `r.status NOT IN ('completed', 'failed', 'cancelled')
   AND h.task_ref IS NULL
   AND (
@@ -498,11 +516,21 @@ export class SqliteThreadOperations {
         return this.listRunAnswers((payload as { query: ThreadRunAnswersQuery }).query);
       case "thread.listRoundsInBackground": {
         const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
-        return this.listRuns(input.ownerId, input.agentId, input.threadId, IN_BACKGROUND_SQL);
+        return this.listRuns(input.ownerId, input.agentId, input.threadId, {
+          which: IN_BACKGROUND_SQL,
+          only: { unfinished: true },
+        });
       }
       case "thread.listRuns": {
-        const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
-        return this.listRuns(input.ownerId, input.agentId, input.threadId);
+        const input = payload as {
+          ownerId: OwnerId;
+          agentId: AgentId;
+          threadId: ThreadId;
+          only?: ThreadRunSelection;
+        };
+        return this.listRuns(input.ownerId, input.agentId, input.threadId, {
+          ...(input.only ? { only: input.only } : {}),
+        });
       }
       case "thread.listGatewayEvents": {
         const input = payload as {
@@ -2556,12 +2584,9 @@ export class SqliteThreadOperations {
             query,
             messages.length === query.limit ? (messages.at(-1)?.sequence ?? null) : null,
           ),
-          runs: this.listRuns(
-            query.ownerId,
-            query.agentId,
-            query.threadId,
-            `${SHOWN_IN_CHAT_SQL} AND NOT ${isMakerSql("r.thread_id")} AND ${spokenToOwnerSql("r.thread_id", "r.id")}`,
-          ),
+          runs: this.listRuns(query.ownerId, query.agentId, query.threadId, {
+            which: `${SHOWN_IN_CHAT_SQL} AND NOT ${isMakerSql("r.thread_id")} AND ${spokenToOwnerSql("r.thread_id", "r.id")}`,
+          }),
         };
       })
       .deferred();
@@ -3100,8 +3125,15 @@ export class SqliteThreadOperations {
     ownerId: OwnerId,
     agentId: AgentId,
     threadId: ThreadId,
-    which = SHOWN_IN_CHAT_SQL,
+    { which = SHOWN_IN_CHAT_SQL, only }: { which?: string; only?: ThreadRunSelection } = {},
   ): readonly ThreadRunSummaryRecord[] {
+    const chosen = {
+      ownerId,
+      agentId,
+      threadId,
+      ...(only?.changedSince === undefined ? {} : { changedSince: only.changedSince }),
+      ...(only?.runIds === undefined ? {} : { runIds: JSON.stringify(only.runIds) }),
+    };
     const rows = this.database
       .prepare(
         `SELECT r.id AS runId, r.revision, r.status, r.created_at AS createdAt,
@@ -3111,12 +3143,14 @@ export class SqliteThreadOperations {
         FROM runs r
         LEFT JOIN run_background_holds h ON h.run_id = r.id AND h.owner_id = r.owner_id
           AND h.agent_id = r.agent_id AND h.released_at IS NULL
-        WHERE r.owner_id = ? AND r.agent_id = ? AND r.thread_id = ?
+        WHERE r.owner_id = @ownerId AND r.agent_id = @agentId
+          AND ${only ? `+r.thread_id = @threadId AND r.id IN (${chosenRunsSql(only)})` : "r.thread_id = @threadId"}
           AND ${which}
         GROUP BY r.id
         ORDER BY r.created_at, r.id`,
       )
-      .all(ownerId, agentId, threadId) as RunSummaryRow[];
+      .all(chosen) as RunSummaryRow[];
+    if (rows.length === 0) return [];
     const commands = new Map<string, ThreadRunBackgroundCommand[]>();
     for (const hold of this.database
       .prepare(
@@ -3124,10 +3158,16 @@ export class SqliteThreadOperations {
           output_ref AS outputRef, started_at AS startedAt, deadline_at AS deadlineAt,
           released_at AS endedAt, outcome, notice_run_id AS noticeRunId
         FROM run_background_holds
-        WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
+        WHERE owner_id = @ownerId AND agent_id = @agentId AND thread_id = @threadId
+          ${only ? "AND run_id IN (SELECT value FROM json_each(@listed))" : ""}
         ORDER BY started_at, task_ref`,
       )
-      .all(ownerId, agentId, threadId) as (ThreadRunBackgroundCommand & { runId: string })[]) {
+      .all({
+        ownerId,
+        agentId,
+        threadId,
+        ...(only ? { listed: JSON.stringify(rows.map(({ runId }) => runId)) } : {}),
+      }) as (ThreadRunBackgroundCommand & { runId: string })[]) {
       const { runId, ...command } = hold;
       commands.set(runId, [...(commands.get(runId) ?? []), Object.freeze(command)]);
     }

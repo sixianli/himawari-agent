@@ -89,6 +89,7 @@ import type {
   SubthreadStorePort,
   ThreadArtifactStorePort,
   ThreadPromptBundleStorePort,
+  StoredChangesPort,
   ThreadRepositoryPort,
   ThreadSearchProjectionSourcePort,
   ToolRecoveryStorePort,
@@ -237,6 +238,12 @@ function validMinimumFreeBytes(value: number): number {
 
 const READ_WORKER_COUNT = 3;
 const SLOW_SCOPE_MILLISECONDS = 500;
+const HOUSEKEEPING_WRITES: ReadonlySet<string> = new Set([
+  "authority.renew",
+  "checkpoint",
+  "reclaimFreePages",
+  "pairedDevices.recordRequests",
+]);
 
 function validCheckpointInterval(value: number): number {
   if (!Number.isInteger(value) || value < 10 || value > 600_000)
@@ -281,6 +288,8 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
   private scopeBroken = false;
   private readonly scopeTimeoutMs: number;
   private readonly onSlowScope: ((operation: SqliteSlowOperation) => void) | undefined;
+  private storedVersion = 0;
+  private readonly storedListeners = new Set<() => void>();
   private queuedWriters = 0;
   private maxObservedQueuedWriters = 0;
 
@@ -1065,6 +1074,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
       return await this.connections.context.request<TResult>(operation, payload);
     } finally {
       this.queuedWriters -= 1;
+      if (!HOUSEKEEPING_WRITES.has(operation)) this.noteStoredChange();
     }
   }
 
@@ -1084,6 +1094,23 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
         "The transaction scope has ended; this call was refused",
         { reason: "TRANSACTION_SCOPE_ENDED" },
       );
+  }
+
+  storedChanges(): StoredChangesPort {
+    return Object.freeze<StoredChangesPort>({
+      version: () => this.storedVersion,
+      subscribe: (listener) => {
+        this.storedListeners.add(listener);
+        return () => {
+          this.storedListeners.delete(listener);
+        };
+      },
+    });
+  }
+
+  private noteStoredChange(): void {
+    this.storedVersion += 1;
+    for (const listener of [...this.storedListeners]) listener();
   }
 
   unitOfWork(): UnitOfWorkPort {
@@ -1131,6 +1158,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
         });
       scope.ended = true;
       await this.connections.context.request("transaction.commit", {});
+      this.noteStoredChange();
       return result;
     } catch (error) {
       scope.ended = true;

@@ -9,6 +9,7 @@ import {
   ThreadExecutionProjection,
   ThreadForkService,
   ThreadQueryService,
+  type ThreadRunSelection,
 } from "@himawari-agent/application";
 import {
   createAgentId,
@@ -17,6 +18,7 @@ import {
   createOwnerId,
   createRunExecutionLeaseId,
   createSessionId,
+  createThreadId,
   type RunId,
 } from "@himawari-agent/domain";
 import {
@@ -266,9 +268,7 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
         }),
         clock,
         execution,
-        executionPollMilliseconds: 5,
-        waitForEvents: (milliseconds) =>
-          new Promise((resolve) => setTimeout(resolve, milliseconds)),
+        changes: repository.storedChanges(),
       });
     const authentication = {
       subjectId: ownerId,
@@ -386,6 +386,39 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
         doing: { activity: "step", text: "打开第二个网站", startedAt: atSecond(60) },
       },
     });
+  });
+
+  it("lists only the rounds asked for: unfinished, changed since a moment, or named, and nothing from an empty choice", async () => {
+    const f = await chat();
+    const old = await f.ask("昨天的事");
+    f.setStatus(old.runId, "completed");
+    const quiet = await f.ask("昨天的另一件");
+    f.setStatus(quiet.runId, "completed");
+    clock.advance(60_000);
+    const working = await f.ask("正在办的");
+    f.setStatus(working.runId, "running");
+    const moment = clock.now();
+    clock.advance(60_000);
+    control.prepare("UPDATE runs SET updated_at = ? WHERE id = ?").run(clock.now(), old.runId);
+    const list = async (only?: ThreadRunSelection) =>
+      (await f.threads.listRuns(ownerId, agentId, f.threadId, only)).map(({ runId }) => runId);
+
+    expect(await list()).toEqual([old.runId, quiet.runId, working.runId]);
+    expect(await list({ unfinished: true })).toEqual([working.runId]);
+    expect(await list({ changedSince: clock.now() })).toEqual([old.runId]);
+    expect(await list({ changedSince: moment })).toEqual([old.runId, working.runId]);
+    expect(await list({ runIds: [quiet.runId] })).toEqual([quiet.runId]);
+    expect(await list({ unfinished: true, runIds: [quiet.runId, working.runId] })).toEqual([
+      quiet.runId,
+      working.runId,
+    ]);
+    expect(await list({ runIds: [] })).toEqual([]);
+    expect(await list({})).toEqual([]);
+    expect(
+      await f.threads.listRuns(ownerId, agentId, createThreadId("another-thread"), {
+        runIds: [working.runId],
+      }),
+    ).toEqual([]);
   });
 
   it("writes down which round a queued one waits for, only while it has not started", async () => {

@@ -474,6 +474,7 @@ export async function harness(
   });
   const threadGateway = new AgentThreadGatewayService({
     access: new ProductionThreadGatewayAccessPolicy({ ownerId, agentId, sessions }),
+    changes: repository.storedChanges(),
     ...(() => {
       const adapter = new ProductThreadGatewayAdapter({
         repository: threads,
@@ -496,7 +497,7 @@ export async function harness(
               },
             }
           : {}),
-        waitForEvents: async () => new Promise((resolve) => setTimeout(resolve, 20)),
+        changes: repository.storedChanges(),
         saidWords: async (runId) => (await accounts.read(runId)).answered,
         ...(options.live ? { live: options.live } : {}),
         ...(options.messageFiles ? { messageFiles: options.messageFiles({ repository }) } : {}),
