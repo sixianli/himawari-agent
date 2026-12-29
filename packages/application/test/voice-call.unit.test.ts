@@ -29,6 +29,17 @@ const PACE = {
   paceLetters: 12,
   lastWordsLetters: 4,
   rememberedExchanges: 2,
+  own: {
+    blockMs: 20,
+    speechMs: 160,
+    pauseMs: 500,
+    againMs: 700,
+    waitForPhoneMs: 1_500,
+    longestMs: 15_000,
+    leadMs: 300,
+    quietestSpeech: 0.003,
+    aboveNoise: 3,
+  },
 };
 
 class HandClock {

@@ -414,6 +414,9 @@ export interface ProductionHttpCompositionOptions {
   readonly onWordsNotJudged?: (error: unknown) => void;
   readonly voiceFrontHost?: ProductionVoiceOptions["host"];
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
+  readonly onVoiceReport?: ProductionVoiceOptions["onReport"];
+  readonly onVoicePhoneCondition?: ProductionVoiceOptions["onPhoneCondition"];
+  readonly voiceEar?: ProductionVoiceOptions["ear"];
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
@@ -1803,6 +1806,9 @@ export async function createProductionHttpComposition(
     wake: () => options.onCommandAccepted?.(VOICE_COMMAND_PATH),
     stillAllowed: (deviceId) => pairedDevices.stillActive(deviceId),
     onFailure: (stage, callId, error) => options.onVoiceFailure?.(stage, callId, error),
+    onReport: options.onVoiceReport,
+    onPhoneCondition: options.onVoicePhoneCondition,
+    ear: options.voiceEar,
     ...(options.voiceFrontHost ? { host: options.voiceFrontHost } : {}),
   });
   const pushPresence = options.webPush?.presence ?? new WebPushPresence();

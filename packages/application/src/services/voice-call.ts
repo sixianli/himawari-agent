@@ -2,8 +2,10 @@ import type {
   VoiceBrainNews,
   VoiceBrainPort,
   VoiceCallEndReason,
+  VoiceCallReport,
   VoiceCallState,
   VoiceClock,
+  VoiceEarPort,
   VoiceFront,
   VoiceFrontEvent,
   VoiceFrontGoneReason,
@@ -21,6 +23,7 @@ import {
   VoicePhoneHearing,
   VoiceSpeakingPace,
 } from "./voice-hearing.js";
+import { VoiceOwnHearing, type VoiceOwnHearingPace } from "./voice-own-hearing.js";
 
 export const VOICE_MIC_RATE = 16_000;
 export const VOICE_SOUND_RATE = 48_000;
@@ -41,9 +44,10 @@ export interface VoiceCallPace {
   readonly paceLetters: number;
   readonly lastWordsLetters: number;
   readonly rememberedExchanges: number;
+  readonly own: VoiceOwnHearingPace;
 }
 
-export type VoiceCallFailureStage = "ask" | "judge" | "keep" | "front";
+export type VoiceCallFailureStage = "ask" | "judge" | "keep" | "front" | "hear";
 
 export interface VoiceCallOptions {
   readonly id: string;
@@ -54,8 +58,10 @@ export interface VoiceCallOptions {
   readonly judge: VoiceTurnJudgePort;
   readonly transcript: VoiceTranscriptPort;
   readonly clock: VoiceClock;
+  readonly ear?: VoiceEarPort | undefined;
   readonly onFailure: (stage: VoiceCallFailureStage, error: unknown) => void;
   readonly onEnded?: (reason: VoiceCallEndReason) => void;
+  readonly onReport?: ((report: VoiceCallReport) => void) | undefined;
 }
 
 interface Settled<T> {
@@ -106,9 +112,15 @@ function ownerWords(phone: string, front: readonly (string | null)[]): VoiceOwne
   return { text, alsoHeard: others.filter((other) => other !== text) };
 }
 
+function seconds(milliseconds: number): number {
+  return Math.round(milliseconds / 100) / 10;
+}
+
 export class VoiceCall {
   readonly #options: VoiceCallOptions;
   readonly #hearing = new VoicePhoneHearing();
+  readonly #own: VoiceOwnHearing;
+  readonly #startedAt: number;
   readonly #speaking: Readonly<Record<VoiceInUse["voice"], VoiceSpeakingPace>>;
   readonly #silence: Uint8Array;
   readonly #timers = new Map<string, () => void>();
@@ -135,9 +147,25 @@ export class VoiceCall {
   #replies = 0;
   #line: Promise<void> = Promise.resolve();
   #stopBrain: () => void = () => undefined;
+  #firstWordsMs: number | null = null;
+  #firstReplyMs: number | null = null;
+  #machineMs: number | null = null;
 
   constructor(options: VoiceCallOptions) {
     this.#options = options;
+    this.#startedAt = options.clock.now();
+    this.#own = new VoiceOwnHearing({
+      ear: options.ear ?? null,
+      bytesPerMs: MIC_BYTES_PER_MS,
+      pace: options.pace.own,
+      clock: options.clock,
+      onPiece: (piece) => {
+        if (!this.#ended) this.#showHeard(piece);
+        this.#heard(piece);
+      },
+      onSpeaking: () => this.#front?.ownerStillSpeaks?.(),
+      onFailure: (error) => options.onFailure("hear", error),
+    });
     const { millisecondsPerLetter } = options.pace;
     this.#speaking = {
       phone: new VoiceSpeakingPace(millisecondsPerLetter),
@@ -171,6 +199,7 @@ export class VoiceCall {
     if (this.#ended) return;
     const milliseconds = sound.byteLength / MIC_BYTES_PER_MS;
     this.#micMs += milliseconds;
+    this.#own.sound(sound, this.#micMs);
     if (!this.#frontReady || !this.#frontListens) return;
     this.#front?.hear(sound);
     this.#micFedUntil += milliseconds;
@@ -178,10 +207,22 @@ export class VoiceCall {
 
   phoneHeard(piece: VoiceHeardPiece): void {
     if (this.#ended) return;
+    if (this.#own.phoneHeard(piece)) this.#heard(piece);
+    else if (piece.final) this.phoneSettled(piece.toMs);
+  }
+
+  #showHeard({ fromMs, toMs, text, final }: VoiceHeardPiece): void {
+    const from = Math.max(0, Math.round(fromMs));
+    this.#options.phone.send({ type: "heard", from, to: Math.round(toMs), text, final });
+  }
+
+  #heard(piece: VoiceHeardPiece): void {
     this.#hearing.hear(piece);
+    if (this.#ended) return;
     this.#checkSettled();
     this.#tellPhoneWords();
     if (piece.text.trim() === "") return;
+    this.#firstWordsMs ??= this.#sinceStart();
     this.#someoneSpoke();
     if (!this.#frontListens) this.#waitForPause();
   }
@@ -205,6 +246,7 @@ export class VoiceCall {
   phoneGone(): void {
     if (this.#ended) return;
     this.#phoneHere = false;
+    this.#own.paused();
     this.#after("phone", this.#options.pace.phoneGoneMs, () => this.end("phone_gone"));
   }
 
@@ -236,14 +278,52 @@ export class VoiceCall {
     const unfinished = this.#open;
     this.#open = null;
     const throughMs = this.#micMs;
-    this.#inOrder("keep", () => this.#keepLastWords(unfinished, throughMs));
+    const lastHeard = this.#lastHeard();
+    this.#inOrder("keep", async () => {
+      await lastHeard;
+      await this.#keepLastWords(unfinished, throughMs);
+    });
     const goodbye = () => this.#options.phone.send({ type: "ended", reason });
     if (reason !== "owner") goodbye();
     this.#options.onEnded?.(reason);
+    const endedMs = this.#sinceStart();
+    void lastHeard.then(() => this.#options.onReport?.(this.#report(reason, endedMs)));
     void this.#everythingKept().then(() => {
       if (reason === "owner") goodbye();
       this.#finished.resolve(reason);
     });
+  }
+
+  #sinceStart(): number {
+    return Math.round(this.#options.clock.now() - this.#startedAt);
+  }
+
+  async #lastHeard(): Promise<void> {
+    const { clock, pace } = this.#options;
+    const waited = settled<void>();
+    const cancel = clock.after(pace.settleMs, () => waited.resolve());
+    await Promise.race([this.#own.finish(), waited.promise]);
+    cancel();
+    this.#own.close();
+  }
+
+  #report(reason: VoiceCallEndReason, endedMs: number): VoiceCallReport {
+    const heard = this.#own.report;
+    return {
+      reason,
+      seconds: seconds(endedMs),
+      micSeconds: seconds(heard.micMs),
+      silentSeconds: seconds(heard.silentMs),
+      speechSeconds: seconds(heard.speechMs),
+      loudestDecibels: heard.loudest > 0 ? Math.round(20 * Math.log10(heard.loudest)) : null,
+      phonePieces: heard.phonePieces,
+      ownPieces: heard.ownPieces,
+      slowestWritingMs: Math.round(heard.slowestWritingMs),
+      firstWordsMs: this.#firstWordsMs,
+      replies: this.#replies,
+      firstReplyMs: this.#firstReplyMs,
+      machineMs: this.#machineMs,
+    };
   }
 
   async #everythingKept(): Promise<void> {
@@ -294,6 +374,7 @@ export class VoiceCall {
   #voiceChanged({ voice, why }: VoiceInUse): void {
     if (this.#inUse && this.#inUse.voice !== voice) this.#endReply();
     this.#inUse = { voice, why };
+    if (voice === "machine") this.#machineMs ??= this.#sinceStart();
     if (this.#frontListens) this.#tellState("live");
     this.#tellPhoneWords();
   }
@@ -421,6 +502,7 @@ export class VoiceCall {
     this.#endReply();
     this.#someoneSpoke();
     this.#replies += 1;
+    this.#firstReplyMs ??= this.#sinceStart();
     const turn = reads === null && this.#latest?.reply === null ? this.#latest : null;
     const byPhone = this.#phoneTalks();
     const reply: Reply = {

@@ -36,7 +36,7 @@ const FIELDS = [
   "run",
   "manual",
 ];
-const RUN_FIELDS = ["command", "trials", "budgetUsd"];
+const RUN_FIELDS = ["command", "trials", "budgetUsd", "fingerprint"];
 const QUESTION_SOURCE_FIELDS = ["file", "list", "id", "where"];
 const GATE_FIELDS = ["metric", "threshold", "higherIsBetter"];
 
@@ -345,6 +345,8 @@ function manifestProblems(id, manifest, { features, files, root, promptIds }) {
   for (const key of Object.keys(run))
     if (!RUN_FIELDS.includes(key)) field(`run 里不认识的字段 ${key}`);
   if (typeof run.command !== "string" || run.command.trim() === "") field("run.command 必须是命令");
+  if (run.fingerprint !== undefined && run.fingerprint !== "asks")
+    field("run.fingerprint 只能写 asks，意思是指纹照真正发给模型的题目算");
   if (!Number.isInteger(run.trials) || run.trials < 1) field("run.trials 必须是不小于 1 的整数");
   if (typeof run.budgetUsd !== "number" || !(run.budgetUsd >= 0))
     field("run.budgetUsd 必须是不小于 0 的数");
@@ -506,6 +508,29 @@ function productionValue(root, place) {
   );
 }
 
+const fileSha256 = (root, file) =>
+  createHash("sha256")
+    .update(readFileSync(path.join(root, file)))
+    .digest("hex");
+const fileShas = (root, files) =>
+  Object.fromEntries(files.map((file) => [file, fileSha256(root, file)]));
+
+export function askedInputsSha256(root, manifest, asked) {
+  return createHash("sha256")
+    .update(
+      canonical({
+        questions: questionsSha256(root, manifest),
+        asked: [...new Set(asked)].sort(),
+        judges: fileShas(
+          root,
+          (manifest.judges ?? []).filter((file) => !manifest.run.command.includes(file)),
+        ),
+        trials: manifest.run.trials,
+      }),
+    )
+    .digest("hex");
+}
+
 export function examInputsSha256(root, manifest, files) {
   const named = manifest.prompts ?? [];
   const shas =
@@ -525,14 +550,7 @@ export function examInputsSha256(root, manifest, files) {
           (manifest.production ?? []).map((place) => [place, productionValue(root, place)]),
         ),
         run: manifest.run,
-        watched: Object.fromEntries(
-          watched.map((file) => [
-            file,
-            createHash("sha256")
-              .update(readFileSync(path.join(root, file)))
-              .digest("hex"),
-          ]),
-        ),
+        watched: fileShas(root, watched),
       }),
     )
     .digest("hex");

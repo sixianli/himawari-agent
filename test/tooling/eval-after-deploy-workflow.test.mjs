@@ -67,7 +67,7 @@ describe("上线后评测工作流 [I-261209-09wb]", () => {
   });
 
   const examsStep = steps.find((step) => step.id === "exams");
-  const examsWhen = (taken, { retake = "on", quotaLeft = true } = {}) => {
+  const examsWhen = (taken, { retake = "on", quotaLeft = true, refused = false } = {}) => {
     const checkout = mkdtempSync(path.join(tmpdir(), "exams-after-deploy-"));
     directories.push(checkout);
     mkdirSync(path.join(checkout, "scripts/evals"), { recursive: true });
@@ -76,7 +76,8 @@ describe("上线后评测工作流 [I-261209-09wb]", () => {
       `import { appendFileSync } from "node:fs";
 const [, suite, ...rest] = process.argv.slice(2);
 const carried = rest.includes("--carry");
-appendFileSync(rest.at(-1), JSON.stringify({ suite, carried, questions: carried ? undefined : [{}] }) + "\\n");
+appendFileSync(rest.at(-1), JSON.stringify({ suite, carried, sha: process.env.EVAL_INPUTS_SHA256, passed: false, questions: carried ? undefined : ${refused ? "null" : "[{}]"} }) + "\\n");
+${refused ? 'console.log("Error: EVAL_VOID_REFUSED 有 3 问因为限流没答");' : ""}
 process.exit(carried ? 0 : 1);
 `,
     );
@@ -98,6 +99,8 @@ process.exit(carried ? 0 : 1);
         RETAKE: retake,
         TAKEN_RECALL_PICK: taken["recall-pick"],
         TAKEN_MEMORY_USE: taken["memory-use"],
+        SHA_RECALL_PICK: "sha-of-recall-pick",
+        SHA_MEMORY_USE: "sha-of-memory-use",
       },
     });
     expect(child.status, child.stderr).toBe(0);
@@ -108,16 +111,28 @@ process.exit(carried ? 0 : 1);
     };
   };
 
-  it("[I-261229-2yxe] 自动重考停着：依据变了也不问模型、不记成考过，只写明该重考；没变的照样记一笔沿用", () => {
-    expect(examsStep.env.RETAKE).toBe("off");
+  it("[I-261229-2yxe] 自动重考停着：不算指纹、不问模型、不记成绩，只写明停着", () => {
+    expect(workflow.env.RETAKE).toBe("off");
+    for (const id of ["inputs", "recall-pick", "memory-use"])
+      expect(steps.find((step) => step.id === id).if).toContain("env.RETAKE == 'on'");
+    const { rounds, output, summary } = examsWhen(
+      { "recall-pick": "", "memory-use": "" },
+      { retake: workflow.env.RETAKE },
+    );
+    expect(rounds).toEqual([]);
+    expect(output).toBe("");
+    expect(summary).toContain("recall-pick：自动重考先停着");
+  });
+
+  it("[I-261229-2yxe] 额度用完被拒的考试：不留成绩、不记成这周考过，写明原因；没变的那场照样沿用", () => {
     const { rounds, output, summary } = examsWhen(
       { "recall-pick": "", "memory-use": "true" },
-      { retake: examsStep.env.RETAKE },
+      { refused: true },
     );
     expect(rounds).toMatchObject([{ suite: "memory-use", carried: true }]);
     expect(rounds).toHaveLength(1);
     expect(output).toBe("");
-    expect(summary).toContain("recall-pick：该重考了");
+    expect(summary).toContain("recall-pick：这场没考成，不留成绩，也不算考过。EVAL_VOID_REFUSED");
   });
 
   it("[I-261229-2yxe] 套餐额度用到一半：该重考的也不考、不记成考过，写明原因；没变的照样沿用", () => {
@@ -134,8 +149,8 @@ process.exit(carried ? 0 : 1);
   it("[ADR-0412-D6] 依据的东西没变、这周考过，就只记一笔沿用；变了才重考，没过线也送成绩并记下考过", () => {
     const { rounds, output } = examsWhen({ "recall-pick": "true", "memory-use": "" });
     expect(rounds).toMatchObject([
-      { suite: "recall-pick", carried: true },
-      { suite: "memory-use", carried: false },
+      { suite: "recall-pick", carried: true, sha: "sha-of-recall-pick" },
+      { suite: "memory-use", carried: false, sha: "sha-of-memory-use" },
     ]);
     expect(output).toBe("memory-use=true\n");
   });
