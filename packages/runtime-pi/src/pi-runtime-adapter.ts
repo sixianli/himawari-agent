@@ -3236,7 +3236,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         pace = new ThinkingPace({
           limits,
           startedAt: roundStartedAt,
-          ...(THINKS_AS_LONG_AS_ASKED.has(request.thinkingLevel) ? {} : { stop: stopThinking }),
+          ...(resolved.needsMoreThought || THINKS_AS_LONG_AS_ASKED.has(request.thinkingLevel)
+            ? {}
+            : { stop: stopThinking }),
           ...(tellThought
             ? {
                 tell: (thought, signal) =>
