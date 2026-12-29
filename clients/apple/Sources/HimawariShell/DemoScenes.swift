@@ -357,7 +357,6 @@ enum DemoScene: String, CaseIterable {
     case tasksQuiet = "next-25-tasks-quiet"
     case handoverTyping = "19-senses-6-share-sheet"
     case handoverTooMany = "19-senses-6b-share-too-many"
-    case handoverQueued = "19-senses-6c-share-queued"
     case handoverEntryOff = "19-senses-6d-share-entry-off"
     case handoverRemoved = "19-senses-6e-share-removed"
     case handoverUnpaired = "19-senses-6f-share-unpaired"
@@ -814,8 +813,6 @@ struct DemoSceneView: View {
             HandoverDemo.sheet(.typing)
         case .handoverTooMany:
             HandoverDemo.sheet(.tooMany)
-        case .handoverQueued:
-            HandoverDemo.sheet(.queued)
         case .handoverEntryOff:
             HandoverDemo.sheet(.entryOff)
         case .handoverRemoved:

@@ -109,7 +109,11 @@ function deviceClient(input: {
       origin: input.origin,
       path,
       ...(options.query ? { query: options.query } : {}),
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(body instanceof Uint8Array
+        ? { body, contentType: "application/octet-stream" }
+        : body === undefined
+          ? {}
+          : { body: JSON.stringify(body) }),
       deviceId,
       deviceKey: keys.privateKey,
       createdAtSeconds: Math.floor(input.now().valueOf() / 1000),

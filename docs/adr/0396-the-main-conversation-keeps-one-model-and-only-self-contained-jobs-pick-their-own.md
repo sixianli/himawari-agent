@@ -142,7 +142,7 @@ flowchart TD
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 主对话、回顾、整理旧对话现在都用同一个模型（[PR 1815](https://github.com/sixianli/himawari-agent/pull/1815)）；差：没有测试把“接着历史做的活”逐个盯住 | 2027-01-31 |
+| 1 | 已做 | `apps/agent-service/test/production-model-composition.unit.test.ts`「[ADR-0396-D1] every run that goes on from a conversation uses one model: answers, scheduled work, outside events, subthreads and projects; REVERSE all of them follow the model the owner chose」；`apps/agent-service/test/production-cache-keepalive.unit.test.ts`「[ADR-0396-D1] shortens and warms the conversation on the model that answered in it」 | |
 | 2 | 没做 | 挑法已在 main（[PR 1815](https://github.com/sixianli/himawari-agent/pull/1815)），没考过的活用主对话的模型，所以眼下没有一种活真的换了模型；差：考过再换 | 2027-01-31 |
 | 3 | 已做 | `apps/agent-service/test/production-model-composition.unit.test.ts`「[ADR-0396-D3] runs “自动” on the examined model, REVERSE never touches a model the owner chose, and keeps the effort the owner set」 | |
 | 4 | 已做 | `apps/agent-service/test/production-cache-keepalive.unit.test.ts`「[ADR-0396-D4] says the history is cached while a turn runs or the last request is still kept, and not after」；`apps/agent-service/test/production-cache-keepalive.unit.test.ts`「[ADR-0396-D4] when the automatic model changes after compacting, the old model's cache is not paid for again」 | |

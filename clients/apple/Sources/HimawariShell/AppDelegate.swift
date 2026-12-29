@@ -6,6 +6,7 @@ import HimawariManage
 import HimawariPhotos
 #endif
 import HimawariSenses
+import HimawariShare
 import UIKit
 
 @MainActor
@@ -39,6 +40,15 @@ public final class HimawariAppDelegate: NSObject, UIApplicationDelegate {
     }
 
     public func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {}
+
+    public func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        nonisolated(unsafe) let finish = completionHandler
+        if !HandoverDelivery.woken(for: identifier, finished: { finish() }) { completionHandler() }
+    }
 
     public func application(
         _ application: UIApplication,

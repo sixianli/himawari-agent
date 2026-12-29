@@ -279,6 +279,7 @@ export class PairedDeviceService {
     readonly request: DeviceSignedRequest;
     readonly expectedAuthority: string;
     readonly requireConfirm?: boolean;
+    readonly repeatable?: { readonly maximumAgeSeconds: number };
   }): Promise<AuthenticatedDeviceRequest> {
     const configuration = this.#options.configuration();
     const now = this.#now();
@@ -287,6 +288,7 @@ export class PairedDeviceService {
       request: input.request,
       expectedAuthority: input.expectedAuthority,
       toleranceSeconds: configuration.signatureToleranceSeconds,
+      ...(input.repeatable ? { maximumAgeSeconds: input.repeatable.maximumAgeSeconds } : {}),
       now,
       requireConfirm: input.requireConfirm ?? false,
       lookupKeys: async (deviceId) => {
@@ -311,15 +313,17 @@ export class PairedDeviceService {
       throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.DEVICE_REVOKED, 403);
     if (current.status !== "active" || current.webSessionId === null)
       throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.DEVICE_PENDING, 403);
-    const nonce = await this.#options.store.recordNonce({
-      deviceId: current.id,
-      nonce: verified.nonce,
-      now: now.toISOString(),
-      expiresAt: new Date(
-        now.getTime() + 2 * configuration.signatureToleranceSeconds * 1000,
-      ).toISOString(),
-      maximumRetained: configuration.limits["device.nonce.retained"],
-    });
+    const nonce = input.repeatable
+      ? "repeatable"
+      : await this.#options.store.recordNonce({
+          deviceId: current.id,
+          nonce: verified.nonce,
+          now: now.toISOString(),
+          expiresAt: new Date(
+            now.getTime() + 2 * configuration.signatureToleranceSeconds * 1000,
+          ).toISOString(),
+          maximumRetained: configuration.limits["device.nonce.retained"],
+        });
     if (nonce === "replayed")
       throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.NONCE_REPLAYED, 401);
     if (nonce === "full") {

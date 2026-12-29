@@ -14,7 +14,13 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { checked, dayOf, KINDS, roundText } from "../../scripts/operations/day-review.mjs";
+import {
+  charactersWithin,
+  checked,
+  dayOf,
+  KINDS,
+  roundText,
+} from "../../scripts/operations/day-review.mjs";
 
 const REPOSITORY = path.resolve(import.meta.dirname, "../..");
 const OPERATIONS = path.join(REPOSITORY, "scripts/operations");
@@ -130,6 +136,16 @@ describe("what the reviewer is given", () => {
     expect(KINDS).toHaveProperty("extra");
   });
 
+  it("never sends more than the cap can pay for, even if every character were a token", () => {
+    const price = { input: 0.15, output: 0.6 };
+    const characters = charactersWithin({ mostUsd: 0.05, price });
+    expect(characters).toBeGreaterThan(200_000);
+    expect((characters * price.input + 24_000 * price.output) / 1e6).toBeLessThan(0.05);
+    expect(charactersWithin({ mostUsd: 0.05, price: { input: 0.3, output: 1.2 } })).toBeLessThan(
+      characters / 2,
+    );
+  });
+
   it("shows what was said, each step with its outcome and how long it waited, in order", () => {
     const text = roundText(shotRound, "R1");
     expect(text.split("\n")).toEqual([
@@ -152,6 +168,22 @@ describe("what the reviewer is given", () => {
     expect(text).not.toContain("只给模型看的提醒");
     expect(text).not.toContain("这段思考不该进材料");
     expect(text).not.toContain("没什么要说的");
+  });
+
+  it("REVERSE: leaves out jobs and trials that report back, since the owner only reads what comes back", () => {
+    const elsewhere = (threadId) => ({ ...againRound, id: `run:${threadId}`, threadId });
+    const day = dayOf([
+      {
+        runs: [
+          { ...shotRound, threadId: "thread:065ac9cb" },
+          elsewhere("thread:subthread:1"),
+          elsewhere("thread:trial:1"),
+          elsewhere("thread:trial-bench:1"),
+        ],
+      },
+    ]);
+    expect(day.rounds.map(({ id }) => id)).toEqual(["run:shot"]);
+    expect(day.jobs).toBe(3);
   });
 
   it("drops the oldest rounds and says so when a day is too long for one look", () => {
@@ -210,8 +242,11 @@ describe("what the reviewer says is held against the record", () => {
   });
 });
 
+const ROOM = { status: "ok", percent: 74, resetsAt: "2027-01-04T00:00:00Z" };
+
 async function host({
   reply,
+  usage = { rolling: ROOM, weekly: { ...ROOM, percent: 89 }, monthly: ROOM },
   runs = [shotRound, againRound],
   chosen = "magpie:plan/a-chat-model",
 }) {
@@ -222,6 +257,10 @@ async function host({
     const chunks = [];
     request.on("data", (chunk) => chunks.push(chunk));
     request.on("end", () => {
+      if (request.method === "GET" && request.url === "/v1/usage") {
+        response.writeHead(200, { "content-type": "application/json" });
+        return response.end(JSON.stringify({ usage }));
+      }
       asked.push({ headers: request.headers, body: JSON.parse(Buffer.concat(chunks)) });
       const { status = 200, content } = reply;
       response.writeHead(status, { "content-type": "application/json" });
@@ -279,6 +318,7 @@ echo '{"command":"data.export-run-trace"}'
   const settingsFile = path.join(operations, "browser-walk/settings.json");
   const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
   settings.plans = { plan: `http://127.0.0.1:${server.address().port}/v1` };
+  settings.dayReview.usdPerMillionTokens = { [MODEL]: { input: 0.15, output: 0.6 } };
   writeFileSync(settingsFile, JSON.stringify(settings));
   const command = (name, ...args) => expect(spawnSync(name, args).status).toBe(0);
   command(
@@ -363,7 +403,7 @@ describe("the nightly look at the day, run the way the production host runs it",
   it("reads all 24 hours, asks the chat model with the exam key, prints only counts and seals the words", async () => {
     const { review, opened, asked, calls } = await host({ reply: { content: found } });
     const { status, output } = await review("exam-key\n2026-12-26T09:00+09:00\n");
-    expect(output).toContain('OPS_DAY_REVIEW read {"rounds":2,"quiet":0,"cut":0}');
+    expect(output).toContain('OPS_DAY_REVIEW read {"rounds":2,"quiet":0,"jobs":0,"cut":0}');
     expect(output).toContain(
       'OPS_DAY_REVIEW found {"total":1,"high":1,"dropped":0,"kinds":{"said_not_done":1}}',
     );
@@ -373,6 +413,8 @@ describe("the nightly look at the day, run the way the production host runs it",
         new Date(Date.UTC(2026, 11, 26, index * 3)).toISOString().replace(".000", ""),
       ),
     );
+    expect(output).toContain('OPS_DAY_REVIEW quota {"rolling":74,"weekly":89,"monthly":74}');
+    expect(output).toMatch(/OPS_DAY_REVIEW model .*"usd":0\.0002\}/u);
     expect(asked).toHaveLength(1);
     expect(asked[0].headers.authorization).toBe("Bearer exam-key");
     expect(asked[0].headers["x-opencode-session"]).toBeTruthy();
@@ -394,6 +436,22 @@ describe("the nightly look at the day, run the way the production host runs it",
       "the chat model is not in the plan",
       { reply: { content: found }, chosen: "magpie:elsewhere/dear" },
       "CHAT_MODEL_NOT_PAID_BY_PLAN",
+      0,
+    ],
+    [
+      "the week has reached nine tenths of the plan",
+      {
+        reply: { content: found },
+        usage: { rolling: ROOM, weekly: { ...ROOM, percent: 90 }, monthly: ROOM },
+      },
+      "QUOTA_KEPT_FOR_CHAT",
+      0,
+    ],
+    ["the quota cannot be read", { reply: { content: found }, usage: {} }, "QUOTA_UNREADABLE", 0],
+    [
+      "nobody wrote down what the chosen model costs",
+      { reply: { content: found }, chosen: "magpie:plan/new-model" },
+      "PRICE_UNKNOWN",
       0,
     ],
   ])(

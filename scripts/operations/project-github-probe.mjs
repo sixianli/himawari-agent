@@ -149,13 +149,21 @@ async function rehearseMerge({ appId, key, publicOrigin }, about) {
   const { ProjectGithub, lineBranchPrefix } = await load(
     "agent-service/dist/production-project-github.js",
   );
+  const { ProjectMerging } = await load("agent-service/dist/production-project-merging.js");
   const app = new GithubApp({
     appId,
     privateKey: Buffer.from(key.export({ type: "pkcs8", format: "pem" })),
     requestTimeoutMs: 30_000,
     origin,
   });
-  await walkProjectMerge({ app, ProjectGithub, lineBranchPrefix, publicOrigin, ...about });
+  await walkProjectMerge({
+    app,
+    ProjectGithub,
+    ProjectMerging,
+    lineBranchPrefix,
+    publicOrigin,
+    ...about,
+  });
 }
 
 let failed = 0;

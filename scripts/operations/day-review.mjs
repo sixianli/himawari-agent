@@ -9,6 +9,8 @@ const PAUSED = new Set(["runtime.suspended", "runtime.handover_paused"]);
 const PLAN_REFUSES = new Set([401, 402, 403, 429]);
 const LONGEST = { said: 900, answer: 1800, arguments: 260, result: 260 };
 const MOST_CHARACTERS = 240_000;
+const JOB_THREAD = /^thread:(?:subthread|trial|trial-bench):/u;
+const QUOTA_WITHIN_MS = 15_000;
 const ANSWER_WITHIN_MS = 300_000;
 const MOST_OUTPUT_TOKENS = 24_000;
 
@@ -138,7 +140,7 @@ export function roundText(run, name) {
   ].join("\n");
 }
 
-export function dayOf(traces) {
+export function dayOf(traces, mostCharacters = MOST_CHARACTERS) {
   const seen = new Map();
   for (const trace of traces) for (const run of trace.runs ?? []) seen.set(run.id, run);
   const runs = [...seen.values()].sort((one, other) =>
@@ -146,7 +148,12 @@ export function dayOf(traces) {
   );
   const rounds = [];
   let quiet = 0;
+  let jobs = 0;
   for (const run of runs) {
+    if (JOB_THREAD.test(run.threadId ?? "")) {
+      jobs += 1;
+      continue;
+    }
     const name = `R${rounds.length + 1}`;
     const text = roundText(run, name);
     if (text === null) quiet += 1;
@@ -154,12 +161,12 @@ export function dayOf(traces) {
   }
   const cut = [];
   let size = rounds.reduce((sum, { text }) => sum + text.length, 0);
-  while (size > MOST_CHARACTERS && rounds.length > 1) {
+  while (size > mostCharacters && rounds.length > 1) {
     const dropped = rounds.shift();
     size -= dropped.text.length;
     cut.push(dropped.id);
   }
-  return { rounds, quiet, cut };
+  return { rounds, quiet, jobs, cut };
 }
 
 const bare = (text) => text.replace(/\s+/gu, "");
@@ -220,6 +227,39 @@ export async function askModel({ upstream, model, key, day, fetchImpl = fetch })
   };
 }
 
+export function charactersWithin({ mostUsd, price }) {
+  const forReading = mostUsd - (MOST_OUTPUT_TOKENS * price.output) / 1e6;
+  const separators = 1_000;
+  return Math.min(
+    MOST_CHARACTERS,
+    Math.floor((forReading * 1e6) / price.input) - RULES.length - separators,
+  );
+}
+
+const costOf = (price, input, output) => (input * price.input + output * price.output) / 1e6;
+
+export async function quotaLeft({ upstream, key, stopAt, fetchImpl = fetch }) {
+  try {
+    const response = await fetchImpl(`${upstream}/usage`, {
+      headers: { authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(QUOTA_WITHIN_MS),
+    });
+    if (!response.ok) return { reason: `QUOTA_HTTP_${response.status}` };
+    const { usage } = await response.json();
+    const percents = {};
+    for (const meter of ["rolling", "weekly", "monthly"]) {
+      const { percent, status } = usage?.[meter] ?? {};
+      if (typeof status !== "string" || !Number.isInteger(percent))
+        return { reason: "QUOTA_UNREADABLE" };
+      percents[meter] = percent;
+      if (status !== "ok" || percent >= stopAt) return { reason: "QUOTA_KEPT_FOR_CHAT", percents };
+    }
+    return { percents };
+  } catch (error) {
+    return { reason: `QUOTA_${error.name}` };
+  }
+}
+
 export function chatPlan(configFile, databaseFile, plans) {
   const config = JSON.parse(readFileSync(configFile, "utf8"));
   const primary = (config.modelDescriptors ?? []).find(({ role }) => role === "primary");
@@ -241,8 +281,14 @@ async function main([configFile, databaseFile, outFile, ...traceFiles]) {
   );
   const plan = chatPlan(configFile, databaseFile, settings.plans);
   const key = readFileSync(0, "utf8").trim();
-  const day = dayOf(traceFiles.map((file) => JSON.parse(readFileSync(file, "utf8"))));
-  say("read", { rounds: day.rounds.length, quiet: day.quiet, cut: day.cut.length });
+  const { mostUsd, keepForChatFromPercent, usdPerMillionTokens } = settings.dayReview;
+  const price =
+    plan && Object.hasOwn(usdPerMillionTokens, plan.model) ? usdPerMillionTokens[plan.model] : null;
+  const day = dayOf(
+    traceFiles.map((file) => JSON.parse(readFileSync(file, "utf8"))),
+    price ? charactersWithin({ mostUsd, price }) : undefined,
+  );
+  say("read", { rounds: day.rounds.length, quiet: day.quiet, jobs: day.jobs, cut: day.cut.length });
   const write = (value) => writeFileSync(outFile, JSON.stringify(value, null, 1));
   if (day.rounds.length === 0) {
     write({ found: [] });
@@ -250,16 +296,30 @@ async function main([configFile, databaseFile, outFile, ...traceFiles]) {
   }
   if (!key) return say("not_done", { reason: "NO_KEY" });
   if (!plan) return say("not_done", { reason: "CHAT_MODEL_NOT_PAID_BY_PLAN" });
+  if (!price) return say("not_done", { reason: "PRICE_UNKNOWN", model: plan.model });
+  const quota = await quotaLeft({ upstream: plan.upstream, key, stopAt: keepForChatFromPercent });
+  if (quota.reason) return say("not_done", quota);
+  say("quota", quota.percents);
   const text = day.rounds.map((round) => round.text).join("\n\n");
+  const dearest = costOf(price, text.length + RULES.length, MOST_OUTPUT_TOKENS);
+  let spent = 0;
   const started = Date.now();
-  let answer;
+  let answer = { failed: "OVER_BUDGET" };
   let result = null;
-  for (let attempt = 1; attempt <= 2 && result === null; attempt += 1) {
+  for (
+    let attempt = 1;
+    attempt <= 2 && result === null && spent + dearest <= mostUsd;
+    attempt += 1
+  ) {
     try {
       answer = await askModel({ ...plan, key, day: text });
     } catch (error) {
       answer = { failed: error.name };
     }
+    if (!answer.refused)
+      spent += answer.usage
+        ? costOf(price, answer.usage.prompt_tokens, answer.usage.completion_tokens)
+        : dearest;
     if (answer.plan) break;
     result = answer.text ? checked(answer.text, day.rounds) : null;
   }
@@ -268,6 +328,7 @@ async function main([configFile, databaseFile, outFile, ...traceFiles]) {
     ms: Date.now() - started,
     input: answer.usage?.prompt_tokens ?? null,
     output: answer.usage?.completion_tokens ?? null,
+    usd: Number(spent.toFixed(4)),
   });
   if (result === null)
     return say("not_done", {
