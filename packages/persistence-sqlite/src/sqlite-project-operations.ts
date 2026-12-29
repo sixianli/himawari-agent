@@ -2,8 +2,10 @@ import type {
   EndedProjectRun,
   HeardProjectWordsRecord,
   LeftOnlineComputer,
+  ProjectLetterRecord,
   ProjectLimitRecord,
   ProjectLineRecord,
+  ProjectNoteRecord,
   ProjectOrderRecord,
   ProjectRecord,
   ProjectStorePort,
@@ -95,6 +97,24 @@ export class SqliteProjectOperations {
         return this.listHeardWords(payload as Input<"listHeardWords">);
       case "project.markAnswered":
         return this.markAnswered(payload as Input<"markAnswered">);
+      case "project.drop":
+        return this.drop(payload as Input<"drop">);
+      case "project.listDrops":
+        return this.listDrops(payload as Input<"listDrops">);
+      case "project.keepForFinal":
+        return this.keepForFinal(payload as Input<"keepForFinal">);
+      case "project.addLetter":
+        return this.addLetter(payload as Input<"addLetter">);
+      case "project.settleLetter":
+        return this.settleLetter(payload as Input<"settleLetter">);
+      case "project.listLetters":
+        return this.listLetters(payload as Input<"listLetters">);
+      case "project.addNote":
+        return this.addNote(payload as Input<"addNote">);
+      case "project.removeNote":
+        return this.removeNote(payload as Input<"removeNote">);
+      case "project.listNotes":
+        return this.listNotes(payload as Input<"listNotes">);
       case "project.placeOrder":
         return this.placeOrder(payload as Input<"placeOrder">);
       case "project.read":
@@ -331,6 +351,171 @@ export class SqliteProjectOperations {
            AND project_id IN (SELECT id FROM projects WHERE owner_id = ? AND agent_id = ?)`,
       )
       .run(input.now, input.id, input.ownerId, input.agentId);
+  }
+
+  private drop(input: Input<"drop">): void {
+    if (!text(input.subject, 256) || !validTime(input.now))
+      this.fail("PORT_INVALID_OPERATION", "Project drop is invalid");
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO project_drops (project_id, subject, dropped_at)
+         SELECT id, @subject, @now FROM projects
+         WHERE id = @projectId AND owner_id = @ownerId AND agent_id = @agentId
+         ON CONFLICT (project_id, subject) DO NOTHING`,
+      )
+      .run(input);
+  }
+
+  private listDrops(input: Input<"listDrops">): readonly string[] {
+    return this.database
+      .prepare(
+        `SELECT dropped.subject FROM project_drops dropped
+         JOIN projects project ON project.id = dropped.project_id
+         WHERE dropped.project_id = @projectId AND project.owner_id = @ownerId
+           AND project.agent_id = @agentId
+         ORDER BY dropped.dropped_at, dropped.subject`,
+      )
+      .pluck()
+      .all(input) as string[];
+  }
+
+  private keepForFinal(input: Input<"keepForFinal">): number {
+    if (
+      !Number.isSafeInteger(input.requirements) ||
+      input.requirements < 0 ||
+      !validTime(input.now)
+    )
+      this.fail("PORT_INVALID_OPERATION", "Project reserve is invalid");
+    const perRequirement = this.database
+      .prepare(
+        `WITH checked AS (
+           SELECT line.project_id AS project_id, check_.id AS id, line.thread_id AS thread_id,
+             (SELECT count(*) FROM acceptance_requirements needed
+              WHERE needed.check_id = check_.id) AS requirements
+           FROM project_lines line
+           JOIN acceptance_checks check_ ON check_.id = 'acceptance:' || line.thread_id
+             AND check_.status = 'finished'
+           WHERE line.owner_id = @ownerId AND line.agent_id = @agentId
+         ), costs AS (
+           SELECT checked.project_id AS project_id, checked.requirements AS requirements,
+             (SELECT coalesce(sum(account.spent_cost_micros), 0) FROM model_budget_accounts account
+              JOIN runs run ON run.owner_id = account.owner_id AND run.agent_id = account.agent_id
+                AND run.id = account.run_id
+              WHERE run.thread_id = checked.thread_id AND account.parent_kind = 'run') AS micros
+           FROM checked
+         )
+         SELECT coalesce(
+           (SELECT CAST(sum(micros) AS REAL) / nullif(sum(requirements), 0) FROM costs
+            WHERE project_id = @projectId),
+           (SELECT CAST(sum(micros) AS REAL) / nullif(sum(requirements), 0) FROM costs),
+           0)`,
+      )
+      .pluck()
+      .get(input) as number;
+    const budget = this.database
+      .prepare(
+        `SELECT budget_micros FROM project_orders WHERE project_id = ? ORDER BY number DESC LIMIT 1`,
+      )
+      .pluck()
+      .get(input.projectId) as number | undefined;
+    const kept = Math.min(
+      Math.ceil(perRequirement * input.requirements),
+      Math.floor((budget ?? 0) / 2),
+    );
+    this.database
+      .prepare(
+        `INSERT INTO project_final_reserves (project_id, kept_micros, updated_at)
+         SELECT id, @kept, @now FROM projects
+         WHERE id = @projectId AND owner_id = @ownerId AND agent_id = @agentId
+         ON CONFLICT (project_id) DO UPDATE SET
+           kept_micros = excluded.kept_micros, updated_at = excluded.updated_at`,
+      )
+      .run({ ...input, kept });
+    return kept;
+  }
+
+  private addLetter(input: Input<"addLetter">): void {
+    if (
+      !text(input.id, 128) ||
+      !text(input.fromThreadId, 256) ||
+      !text(input.contentRef, 256) ||
+      !validTime(input.now)
+    )
+      this.fail("PORT_INVALID_OPERATION", "Project letter is invalid");
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO project_letters
+           (id, project_id, from_thread_id, to_thread_id, answers_id, content_ref, sent_at)
+         SELECT @id, id, @fromThreadId, @toThreadId, @answersId, @contentRef, @now FROM projects
+         WHERE id = @projectId AND owner_id = @ownerId AND agent_id = @agentId
+         ON CONFLICT (id) DO NOTHING`,
+      )
+      .run(input);
+  }
+
+  private settleLetter(input: Input<"settleLetter">): void {
+    if (!validTime(input.now)) this.fail("PORT_INVALID_OPERATION", "Project letter is invalid");
+    this.database
+      .prepare(
+        `UPDATE project_letters SET settled_at = @now
+         WHERE id = @id AND settled_at IS NULL AND project_id IN (
+           SELECT id FROM projects WHERE owner_id = @ownerId AND agent_id = @agentId
+         )`,
+      )
+      .run(input);
+  }
+
+  private listLetters(input: Input<"listLetters">): readonly ProjectLetterRecord[] {
+    return this.database
+      .prepare(
+        `SELECT letter.id, letter.from_thread_id AS fromThreadId,
+                letter.to_thread_id AS toThreadId, letter.answers_id AS answersId,
+                letter.content_ref AS contentRef, letter.sent_at AS sentAt,
+                letter.settled_at AS settledAt
+         FROM project_letters letter JOIN projects project ON project.id = letter.project_id
+         WHERE letter.project_id = @projectId AND project.owner_id = @ownerId
+           AND project.agent_id = @agentId
+         ORDER BY letter.sent_at, letter.rowid`,
+      )
+      .all(input) as ProjectLetterRecord[];
+  }
+
+  private addNote(input: Input<"addNote">): void {
+    if (!text(input.id, 128) || !text(input.contentRef, 256) || !validTime(input.now))
+      this.fail("PORT_INVALID_OPERATION", "Project note is invalid");
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO project_notes (id, project_id, content_ref, noted_at)
+         SELECT @id, id, @contentRef, @now FROM projects
+         WHERE id = @projectId AND owner_id = @ownerId AND agent_id = @agentId
+         ON CONFLICT (id) DO NOTHING`,
+      )
+      .run(input);
+  }
+
+  private removeNote(input: Input<"removeNote">): boolean {
+    const removed = this.database
+      .prepare(
+        `DELETE FROM project_notes WHERE id = @id AND project_id = @projectId
+           AND project_id IN (SELECT id FROM projects WHERE owner_id = @ownerId AND agent_id = @agentId)`,
+      )
+      .run(input);
+    return removed.changes === 1;
+  }
+
+  private listNotes(input: Input<"listNotes">): readonly ProjectNoteRecord[] {
+    return this.database
+      .prepare(
+        `SELECT note.id, note.content_ref AS contentRef, note.noted_at AS notedAt
+         FROM project_notes note JOIN projects project ON project.id = note.project_id
+         WHERE note.project_id = @projectId AND project.owner_id = @ownerId
+           AND project.agent_id = @agentId
+         ORDER BY note.noted_at, note.id`,
+      )
+      .all(input) as ProjectNoteRecord[];
   }
 
   private placeOrder(input: Input<"placeOrder">): ProjectRecord {
@@ -689,7 +874,15 @@ export class SqliteProjectOperations {
     const row = this.database
       .prepare(
         `SELECT line.project_id AS projectId,
-           placed.spent_before_micros + placed.budget_micros AS capMicros
+           placed.spent_before_micros + placed.budget_micros - CASE
+             WHEN EXISTS (
+               SELECT 1 FROM acceptance_checks final
+               WHERE final.id = 'acceptance:' || line.thread_id
+                 AND final.subject_id = line.project_id
+             ) THEN 0
+             ELSE coalesce((SELECT kept_micros FROM project_final_reserves kept
+                            WHERE kept.project_id = line.project_id), 0)
+           END AS capMicros
          FROM project_lines line JOIN project_orders placed ON placed.project_id = line.project_id
          WHERE line.owner_id = @ownerId AND line.agent_id = @agentId AND line.thread_id = @threadId
          ORDER BY placed.number DESC LIMIT 1`,

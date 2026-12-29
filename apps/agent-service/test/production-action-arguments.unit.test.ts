@@ -104,12 +104,12 @@ describe("[I-261228-47ok] 按 action 分的工具，参数不对时说清是哪�
       for (const fault of faults) expect(note).toContain(`${fault} 是`);
     };
     const common = ["missing", "not_for_this_action", "not_allowed_value"] as const;
-    const refused = projectToolRejection(wrongArgument("also.title", "used_twice"));
+    const refused = projectToolRejection(wrongArgument("lines.title", "used_twice"));
     expect(refused).toMatchObject({
       errorCode: "INPUT_INVALID",
-      problems: [{ field: "also.title", problem: "used_twice" }],
+      problems: [{ field: "lines.title", problem: "used_twice" }],
     });
-    explained(refused.note, [...common, "used_twice", "too_many"]);
+    explained(refused.note, [...common, "used_twice"]);
     explained(TOOL_RESULT_ONLINE_REJECTED.text, common);
   });
 

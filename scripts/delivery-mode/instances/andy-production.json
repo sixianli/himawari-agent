@@ -174,6 +174,10 @@
         "trustsReadOnlyLabels": true
       }
     ],
+    "projectPace": {
+      "quietMinutes": 15,
+      "commandMinutes": 60
+    },
     "projectsGithub": {
       "appId": "6334477",
       "secret": {

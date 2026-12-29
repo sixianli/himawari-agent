@@ -241,30 +241,51 @@ export class SqliteProjectGithubOperations {
   }
 
   private planLine(input: Input<"planLine">): void {
+    const { afterThreadIds, ...line } = input;
+    const [afterThreadId] = afterThreadIds;
+    if (afterThreadId === undefined)
+      this.fail("PORT_INVALID_OPERATION", "A planned line waits for another");
     this.assertDiskHeadroom();
-    this.database
-      .prepare(
-        `INSERT INTO project_planned_lines (
-           id, project_id, after_thread_id, run_id, content_ref, planned_at
-         )
-         SELECT @id, id, @afterThreadId, @runId, @contentRef, @plannedAt FROM projects
-         WHERE id = @projectId AND owner_id = @ownerId AND agent_id = @agentId
-         ON CONFLICT (id) DO NOTHING`,
-      )
-      .run(input);
+    this.database.transaction(() => {
+      this.database
+        .prepare(
+          `INSERT INTO project_planned_lines (
+             id, project_id, after_thread_id, run_id, content_ref, planned_at
+           )
+           SELECT @id, id, @afterThreadId, @runId, @contentRef, @plannedAt FROM projects
+           WHERE id = @projectId AND owner_id = @ownerId AND agent_id = @agentId
+           ON CONFLICT (id) DO UPDATE SET after_thread_id = excluded.after_thread_id`,
+        )
+        .run({ ...line, afterThreadId });
+      this.database.prepare("DELETE FROM project_planned_waits WHERE planned_id = ?").run(line.id);
+      const wait = this.database.prepare(
+        `INSERT INTO project_planned_waits (planned_id, after_thread_id)
+         SELECT id, ? FROM project_planned_lines WHERE id = ?`,
+      );
+      for (const threadId of afterThreadIds) wait.run(threadId, line.id);
+    })();
   }
 
   private plannedLines(input: Input<"plannedLines">): readonly ProjectPlannedLine[] {
-    return this.database
+    const rows = this.database
       .prepare(
-        `SELECT planned.id, planned.project_id AS projectId,
-           planned.after_thread_id AS afterThreadId, planned.run_id AS runId,
+        `SELECT planned.id, planned.project_id AS projectId, (
+             SELECT json_group_array(threadId) FROM (
+               SELECT wait.after_thread_id AS threadId FROM project_planned_waits wait
+               WHERE wait.planned_id = planned.id
+               UNION SELECT planned.after_thread_id ORDER BY threadId
+             )
+           ) AS afterThreadIds, planned.run_id AS runId,
            planned.content_ref AS contentRef, planned.planned_at AS plannedAt
          FROM project_planned_lines planned JOIN projects project ON project.id = planned.project_id
          WHERE project.owner_id = @ownerId AND project.agent_id = @agentId
          ORDER BY planned.planned_at, planned.id`,
       )
-      .all(input) as ProjectPlannedLine[];
+      .all(input) as (Omit<ProjectPlannedLine, "afterThreadIds"> & { afterThreadIds: string })[];
+    return rows.map((row) => ({
+      ...row,
+      afterThreadIds: JSON.parse(row.afterThreadIds) as string[],
+    }));
   }
 
   private dropPlannedLine(input: Input<"dropPlannedLine">): void {

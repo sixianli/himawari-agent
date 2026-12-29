@@ -625,7 +625,15 @@ def run_endings_target(target):
     return dict(target)
 
 
-def run_policy_target(target, app_connections=None, apple_push=None, operator=None, mailbox=None, judgments=None, projects_github=None, run_endings=None):
+def project_pace_target(target):
+    if target is None:
+        return None
+    if not isinstance(target, dict) or set(target) != {'quietMinutes', 'commandMinutes'} or any(type(value) is not int for value in target.values()) or not 1 <= target['quietMinutes'] <= target['commandMinutes'] <= 1440:
+        refuse('PACKET_PROJECT_PACE_TARGET_INVALID', target)
+    return dict(target)
+
+
+def run_policy_target(target, app_connections=None, apple_push=None, operator=None, mailbox=None, judgments=None, projects_github=None, run_endings=None, project_pace=None):
     optional = {
         'appConnections': app_connections_target(app_connections)[0],
         'applePush': apple_push_target(apple_push)[0],
@@ -634,6 +642,7 @@ def run_policy_target(target, app_connections=None, apple_push=None, operator=No
         'judgments': judgments_target(judgments),
         'projectsGithub': projects_github_target(projects_github)[0],
         'runEndings': run_endings_target(run_endings),
+        'projectPace': project_pace_target(project_pace),
     }
     additions = {**computers_target(target), **{key: value for key, value in optional.items() if value is not None}}
     return json.dumps(additions, separators=(',', ':'), ensure_ascii=False)
@@ -729,7 +738,7 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_EMBEDDING_JSON': embedding_target(targets.get('embedding')),
         'TARGET_SPEECH_JSON': speech_target(targets.get('speech')),
         'TARGET_VOICE_CALL_JSON': json.dumps(voice_call_target(targets.get('voiceCall'))[0], separators=(',', ':'), ensure_ascii=False),
-        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments'), targets.get('projectsGithub'), targets.get('runEndings')),
+        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments'), targets.get('projectsGithub'), targets.get('runEndings'), targets.get('projectPace')),
         'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub'), targets.get('voiceCall')),
         'TARGET_HTTP_SOCKET_JSON': json.dumps((instance.get('door') or {}).get('socket')),
         'TARGET_RUNTIME_DIRECTORY_JSON': json.dumps('/var/lib/himawari/state/runtime/' + label + '-' + date.replace('-', '') if (instance.get('door') or {}).get('socket') else None),

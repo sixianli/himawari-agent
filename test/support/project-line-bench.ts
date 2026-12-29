@@ -10,6 +10,7 @@ import {
   type GovernedApprovalRequest,
   type HostDirectoryGrant,
   type OutboundContentCheckRequest,
+  type ProjectStorePort,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
   type ThreadArtifact,
@@ -190,6 +191,7 @@ export interface ProjectLineBench {
   artifacts(): Promise<readonly ThreadArtifact[]>;
   handedBack(runIds: readonly string[]): Promise<readonly string[]>;
   acceptance(): ProductionAcceptance;
+  budgetOf(threadId: string): ReturnType<ProjectStorePort["readBudget"]>;
   talkToMain(said?: string): Promise<string>;
   inMain(
     said: string,
@@ -264,7 +266,7 @@ export function checker(input: {
 export async function projectLineBench(
   options: {
     readonly price?: number;
-    readonly quietMs?: number;
+    readonly pace?: { readonly quietMinutes: number; readonly commandMinutes: number };
     readonly modelSilentMs?: number;
     readonly github?: GithubApp;
     readonly chat?: readonly ScriptedReply[];
@@ -656,6 +658,8 @@ export async function projectLineBench(
       online: onlineWork,
       acceptance,
       onReportRefused: (threadId, code) => failures.push({ threadId, code }),
+      onLetter: (input) => work.letter(input),
+      sessionOf: (line) => work.sessionOf(line),
       store: repository.projects(),
       computers,
       models,
@@ -675,6 +679,7 @@ export async function projectLineBench(
     });
     const runs = createProductionRunComposition({
       projects: lines,
+      ...(options.pace ? { projectPace: options.pace } : {}),
       runObservations: {
         store: repository.runObservations(),
         onFailure: (error) => failures.push({ observation: String(error) }),
@@ -856,6 +861,8 @@ export async function projectLineBench(
         }),
       }),
       acceptance,
+      budgetOf: (threadId: string) =>
+        repository.projects().readBudget({ ...scope, threadId } as never),
       stop: async (kind: "handover" | "plain") => {
         await loop.stop();
         runs.dispatcher.stopAccepting();
@@ -959,7 +966,7 @@ export async function projectLineBench(
         ...(rest["repository"] === undefined ? [] : [`代码放 ${rest["repository"]}`]),
         ...(rest["budget"] === undefined ? [] : [`最多花 ${rest["budget"]} 美元`]),
       ].join("，");
-    const says = ["start", "merge", "auto_merge", "budget"].includes(action as string);
+    const says = ["start", "merge", "auto_merge", "budget", "drop"].includes(action as string);
     if (says || coordinatorOf(project) === undefined)
       await inMain(agreeing, { action: action === "start" ? "start" : "tell", project });
     return asCoordinator(project, {
@@ -1138,6 +1145,7 @@ export async function projectLineBench(
         ({ toRunId, artifact }) => `${toRunId} ${artifact.path}`,
       ),
     acceptance: () => live.acceptance,
+    budgetOf: (threadId) => live.budgetOf(threadId),
     ask: async (type, payload, ownerId = scope.ownerId) =>
       gatewayV2MessageSchema.parse(
         await live.gateway.request(
@@ -1157,19 +1165,32 @@ export async function projectLineBench(
         ) as GatewayV2Command,
       );
     },
-    open: async (input) =>
-      (
-        await manage({
-          action: "start",
-          project: "记账网页",
-          title: "做记账网页",
-          goal: "做一个记账网页",
-          background: "给家里用",
-          done_when: ["能记一笔并看到合计"],
-          avoid: "不要上线",
-          ...input,
-        })
-      )["subthread"] as string,
+    open: async ({ also, ...input }) => {
+      const order = {
+        title: "做记账网页",
+        goal: "做一个记账网页",
+        done_when: ["能记一笔并看到合计"],
+        ...input,
+      };
+      const { title, goal, done_when } = order;
+      const started = await manage({
+        action: "start",
+        project: "记账网页",
+        background: "给家里用",
+        avoid: "不要上线",
+        ...order,
+        ...(Array.isArray(also)
+          ? {
+              lines: [
+                { title, text: goal, done_when, covers: done_when.map((_, index) => index + 1) },
+                ...also,
+              ],
+            }
+          : {}),
+      });
+      const [first] = (started["lines"] ?? [started]) as { subthread: string }[];
+      return first?.subthread as string;
+    },
     send: (said, doneWhen) =>
       manage({
         action: "change",

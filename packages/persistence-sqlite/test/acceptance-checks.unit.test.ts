@@ -249,6 +249,22 @@ describe(
           ["check-1", "void"],
         ]);
         await expect(store.begin({ ...second, id: "check-3", version: "other" })).rejects.toThrow();
+        const alongside = ["check-4", "check-5"];
+        for (const id of alongside)
+          await store.begin({ ...second, id, alongside, now: "2026-12-22T00:03:00.000Z" });
+        const states = async () =>
+          Object.fromEntries(
+            (await store.list({ ...scope, subject: second.subject, limit: 10 })).map(
+              ({ id, status }) => [id, status],
+            ),
+          );
+        expect(await states()).toMatchObject({
+          "check-3": "void",
+          "check-4": "open",
+          "check-5": "open",
+        });
+        await store.begin({ ...second, id: "check-6", now: "2026-12-22T00:04:00.000Z" });
+        expect(await states()).toMatchObject({ "check-4": "void", "check-5": "void" });
       } finally {
         await repository.close();
       }

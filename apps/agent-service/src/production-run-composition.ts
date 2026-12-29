@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { OwnerTimeZoneReader } from "@himawari-agent/application";
+import type { OwnerTimeZoneReader, ProjectPaceConfiguration } from "@himawari-agent/application";
 import {
   type AgentRuntimePort,
   type ClockPort,
@@ -147,7 +147,8 @@ import { ProductionUploadedFiles } from "./production-uploaded-files.js";
 import type { ModelOutageBreaker } from "./retry-backoff.js";
 
 const PROJECT_PI_STOP_GRACE_MS = 15_000;
-const PROJECT_PI_QUIET_MS = 30 * 60_000;
+const MINUTE_MS = 60_000;
+const PROJECT_PACE: ProjectPaceConfiguration = { quietMinutes: 15, commandMinutes: 60 };
 
 export interface ProductionRunCompositionOptions {
   readonly egress: ModelEgress;
@@ -280,6 +281,7 @@ export interface ProductionRunCompositionOptions {
   readonly onFailure: (failure: ProductionRunDispatchLoopFailure) => void;
   readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
   readonly onRunTiming?: (diagnostic: RunTimingDiagnostic) => void;
+  readonly projectPace?: ProjectPaceConfiguration;
   readonly onProjectPiFailure?: (request: RuntimeRequest, code: string, detail: string) => void;
   readonly projects?: Pick<
     ProductionProjects,
@@ -762,6 +764,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.modelFallback ? { modelFallback: options.modelFallback } : {}),
     ...(options.modelUsage ? { usage: options.modelUsage } : {}),
   });
+  const pace = options.projectPace ?? PROJECT_PACE;
   const workRuntime: AgentRuntimePort = options.projects
     ? options.projects.runtime(
         chatRuntime,
@@ -789,7 +792,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ...(options.onProjectPiFailure ? { onFailure: options.onProjectPiFailure } : {}),
           now: () => clock.now(),
           stopGraceMs: PROJECT_PI_STOP_GRACE_MS,
-          quietMs: PROJECT_PI_QUIET_MS,
+          pace: {
+            quietMs: pace.quietMinutes * MINUTE_MS,
+            commandMs: pace.commandMinutes * MINUTE_MS,
+          },
         }),
       )
     : chatRuntime;

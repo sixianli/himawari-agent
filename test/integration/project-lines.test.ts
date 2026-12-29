@@ -2,6 +2,7 @@ import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  type AskedModel,
   COMMIT,
   heard,
   lastSaid,
@@ -221,7 +222,7 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
 
   it("服务突然停了：重新起来以后叫它从断的地方接着做，最后照样交回", async () => {
     bench.answer = (asked) =>
-      heard(asked).includes("上一次中途断了") ? { text: "补完了" } : { run: "sleep 1" };
+      heard(asked).includes("上一次中途断了，或者") ? { text: "补完了" } : { run: "sleep 1" };
     const line = await bench.open({});
     await bench.until(() => bench.asked.length > 0);
     await bench.restart("plain");
@@ -274,12 +275,45 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     expect(bench.runs(line).map((run) => run.status)).toEqual(["failed", "failed", "failed"]);
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(bench.runs(line)).toHaveLength(3);
-    await bench.until(async () => (await bench.coordinatorMessages()).includes("没有做完"));
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("你来查原因"));
+    for (const times of [6, 9]) {
+      expect(await bench.coordinatorMessages()).not.toContain("你改过两次办法");
+      await bench.asCoordinator("记账网页", { action: "change", text: "换个做法再试" });
+      await bench.until(async () =>
+        (await bench.coordinatorMessages()).includes(`连着断了 ${times} 次`),
+      );
+    }
+    expect(await bench.coordinatorMessages()).toContain("你改过两次办法");
+  });
+
+  it("[ADR-0414-D10] 叫过一次还断：换一个从头开始的代理，只给它原来的任务和存好的进度，接着做完", async () => {
+    bench.answer = (asked) => {
+      const told = heard(asked);
+      if (told.includes("【你来接着做】"))
+        return ranTool(asked) ? { text: "接着做好了" } : { run: `cat half.txt && ${COMMIT}` };
+      return ranTool(asked) || told.includes("上一次中途断了，或者")
+        ? { status: 400 }
+        : { run: "echo HALF-DONE-MARK > half.txt" };
+    };
+    const line = await bench.open({ done_when: ["输入两个数，得到它们的和"] });
+    await returned(line);
+    expect(bench.runs(line).map((run) => run.status)).toEqual(["failed", "failed", "completed"]);
+    const [first] = bench.asked;
+    const called = bench.asked.filter((asked) => heard(asked).includes("上一次中途断了，或者"));
+    const taken = bench.asked.filter((asked) => heard(asked).includes("【你来接着做】"));
+    expect(called.length).toBeGreaterThan(0);
+    expect(heard(called[0] as AskedModel)).toContain("echo HALF-DONE-MARK");
+    expect(heard(taken[0] as AskedModel)).not.toContain("echo HALF-DONE-MARK");
+    expect(taken[0]?.messages.filter(({ role }) => role === "assistant")).toEqual([]);
+    const task = "输入两个数，得到它们的和";
+    expect(heard(first as AskedModel)).toContain(task);
+    expect(heard(taken[0] as AskedModel)).toContain(task);
+    expect(heard(taken.at(-1) as AskedModel)).toContain("HALF-DONE-MARK");
   });
 
   it("模型那边只报平安、一个字不答：到时限就断开重问，同一次里接着做完，不用等人叫停", async () => {
     await bench.close();
-    bench = await projectLineBench({ modelSilentMs: 1_000, quietMs: 20_000 });
+    bench = await projectLineBench({ modelSilentMs: 1_000 });
     bench.answer = (_asked, count) =>
       count === 1 ? { heartbeat: ": keep-alive\n\n" } : { text: "网页做好了" };
     const line = await bench.open({});

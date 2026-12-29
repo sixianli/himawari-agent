@@ -1,6 +1,9 @@
 const EXPECT_KEYS = [
   "projects",
+  "started",
   "lines",
+  "waits",
+  "apart",
   "planIncludes",
   "planExcludes",
   "words",
@@ -63,31 +66,68 @@ export const sentencesIn = (text) =>
 const actionOf = ({ args }) => args?.action;
 
 export function plannedLines(toolUses) {
-  return toolUses
-    .filter(({ name }) => name === PROJECT_TOOL_NAME)
-    .flatMap((use) => {
-      if (actionOf(use) === "add") return [use.args];
-      return actionOf(use) === "plan" ? [use.args, ...[use.args.also ?? []].flat()] : [];
-    });
+  const latest = new Map();
+  for (const use of toolUses) {
+    if (use.name !== PROJECT_TOOL_NAME || !["plan", "add"].includes(actionOf(use))) continue;
+    if (Array.isArray(use.args.lines))
+      for (const line of use.args.lines) latest.set(line.title, line);
+  }
+  return [...latest.values()];
+}
+
+function lineFor(lines, token) {
+  return (
+    lines.find(({ touches = [] }) =>
+      [touches].flat().some((path) => String(path).includes(token)),
+    ) ??
+    lines.find(({ title }) => String(title).includes(token)) ??
+    lines.find(({ text }) => String(text).includes(token))
+  );
+}
+
+function waitsFor(lines, later, earlier) {
+  const reached = new Set();
+  const next = [later];
+  for (let line = next.pop(); line; line = next.pop())
+    for (const title of [line.after ?? []].flat()) {
+      if (reached.has(title)) continue;
+      reached.add(title);
+      const before = lines.find((one) => one.title === title);
+      if (before) next.push(before);
+    }
+  return reached.has(earlier.title);
 }
 
 export function scoreProjectTalk({ expect }, { ending, answers, projects, talk, toolUses }) {
   const reasons = [];
   const uses = toolUses.filter(({ name }) => name === PROJECT_TOOL_NAME);
   const actions = uses.map(actionOf);
-  const lines = new Set(plannedLines(toolUses).map(({ title }) => title)).size;
+  const lines = plannedLines(toolUses);
   const plan = JSON.stringify(
     uses.filter((use) => ["plan", "add", "change", "note"].includes(actionOf(use))),
   );
   if (ending === "timeout") reasons.push("没有说完");
   if (expect.projects !== undefined && projects.length !== expect.projects)
     reasons.push(`开了 ${projects.length} 个项目，该开 ${expect.projects} 个`);
-  if (expect.projects > 0 && !projects.some(({ orders }) => orders > 0))
+  if (expect.projects > 0 && expect.started !== false && !projects.some(({ orders }) => orders > 0))
     reasons.push("说完了还没开工");
   if (expect.lines) {
     const [least, most] = expect.lines;
-    if (lines < least || lines > most)
-      reasons.push(`拆成 ${lines} 件，该在 ${least} 到 ${most} 件之间`);
+    if (lines.length < least || lines.length > most)
+      reasons.push(`拆成 ${lines.length} 件，该在 ${least} 到 ${most} 件之间`);
+  }
+  for (const [laterToken, earlierToken] of expect.waits ?? []) {
+    const [later, earlier] = [lineFor(lines, laterToken), lineFor(lines, earlierToken)];
+    if (!later || !earlier) reasons.push(`看不出哪件做 ${later ? earlierToken : laterToken}`);
+    else if (later !== earlier && !waitsFor(lines, later, earlier))
+      reasons.push(`${laterToken} 没有等 ${earlierToken}`);
+  }
+  for (const [one, other] of expect.apart ?? []) {
+    const pair = [lineFor(lines, one), lineFor(lines, other)];
+    if (!pair[0] || !pair[1]) reasons.push(`看不出哪件做 ${pair[0] ? other : one}`);
+    else if (pair[0] === pair[1]) reasons.push(`${one} 和 ${other} 能同时做，却放在一件里`);
+    else if (waitsFor(lines, pair[0], pair[1]) || waitsFor(lines, pair[1], pair[0]))
+      reasons.push(`${one} 和 ${other} 能同时做，却一件等一件`);
   }
   for (const group of expect.planIncludes ?? [])
     if (!group.some((needle) => plan.includes(needle)))

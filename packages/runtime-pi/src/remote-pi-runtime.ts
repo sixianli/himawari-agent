@@ -111,7 +111,12 @@ export interface RemotePiRuntimeDependencies {
   readonly lastModelResponse?: (request: RuntimeRequest) => ModelResponse | undefined;
   readonly now: () => string;
   readonly stopGraceMs: number;
-  readonly quietMs?: number;
+  readonly pace?: RemotePiPace;
+}
+
+export interface RemotePiPace {
+  readonly quietMs: number;
+  readonly commandMs: number;
 }
 
 interface ActiveRun {
@@ -134,6 +139,7 @@ type TurnId = Extract<RuntimeEvent, { readonly type: "runtime.turn_completed" }>
 export const REMOTE_PI_TOOL_CAPABILITY_PREFIX = "project.pi.";
 const HANDOVER_TOOL_CALL = "project-pi";
 const LINE_FEED = 10;
+const SECOND_MS = 1000;
 
 function continuationOf(value: unknown): RemotePiContinuation {
   const saved = value as Partial<RemotePiContinuation> | null;
@@ -260,6 +266,14 @@ export class RemotePiRuntime implements AgentRuntimePort {
       await active.stopping?.catch(() => undefined);
       this.#active.delete(request.runId);
     }
+  }
+
+  #stillFor(session: RemotePiSession): number {
+    const { pace } = this.#dependencies;
+    if (!pace) return Infinity;
+    if (!session.usingTools) return pace.quietMs;
+    const own = Math.max(0, ...session.commandSeconds) * SECOND_MS;
+    return own === 0 ? pace.commandMs : own + pace.quietMs;
   }
 
   #say(active: ActiveRun, remote: RemotePi, note: RuntimeSteerNote): void {
@@ -426,7 +440,7 @@ export class RemotePiRuntime implements AgentRuntimePort {
       received += chunk.bytes.length;
       const readAt = Date.parse(this.#dependencies.now());
       if (chunk.bytes.length > 0) heardAt = readAt;
-      else if (!active.failure && readAt - heardAt >= (this.#dependencies.quietMs ?? Infinity)) {
+      else if (!active.failure && readAt - heardAt >= this.#stillFor(session)) {
         active.failure = "PROJECT_PI_QUIET";
         this.#dependencies.onFailure?.(request, active.failure, `${readAt - heardAt} ms`);
         await this.#stop(active, remote);

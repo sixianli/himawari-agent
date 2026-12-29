@@ -89,6 +89,7 @@ export {
   REMOTE_PI_TOOL_CAPABILITY_PREFIX,
   type RemotePi,
   type RemotePiChunk,
+  type RemotePiPace,
   type RemotePiPrompt,
   RemotePiRuntime,
   type RemotePiRuntimeDependencies,

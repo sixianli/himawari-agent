@@ -2213,6 +2213,27 @@ it("[ADR-0400] goes on after a run stopped short only when the configuration say
     expect(() => parse(invalid)).toThrow();
 });
 
+it("[ADR-0414] reads how long a project line may stay still, and never less for a running command", () => {
+  const raw = config("/tmp/himawari-project-pace-config");
+  const parse = (projectPace: unknown) => {
+    raw["runPolicy"] = { version: "1", memoryLimit: 10, projectPace };
+    return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.projectPace;
+  };
+  expect(parse(undefined)).toBeUndefined();
+  expect(parse({ quietMinutes: 15, commandMinutes: 60 })).toEqual({
+    quietMinutes: 15,
+    commandMinutes: 60,
+  });
+  for (const invalid of [
+    {},
+    { quietMinutes: 15 },
+    { quietMinutes: 0, commandMinutes: 60 },
+    { quietMinutes: 15, commandMinutes: 10 },
+    { quietMinutes: 15, commandMinutes: 60, times: 2 },
+  ])
+    expect(() => parse(invalid)).toThrow();
+});
+
 it("[ADR-0403] refuses the retired owner intent check route", () => {
   const raw = config("/tmp/himawari-owner-intent-config");
   raw["runPolicy"] = { version: "1", memoryLimit: 10, ownerIntentCheck: { enabled: false } };

@@ -938,6 +938,27 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its project",
   ),
   entry(
+    "project_drops",
+    "ProjectStorePort",
+    "one row per piece of work or requirement that no longer counts for a project, named by the line or requirement, and when it was dropped",
+    "metadata_only",
+    "cascade with its project",
+  ),
+  entry(
+    "project_final_reserves",
+    "ProjectStorePort",
+    "one row per project of several lines: how much of its budget is kept for the final check, estimated from what its earlier checks cost, and when that was worked out",
+    "metadata_only",
+    "cascade with its project",
+  ),
+  entry(
+    "project_letters",
+    "ProjectStorePort",
+    "one row per message between two lines of a project, or from a line to the project's coordinator: who sent it, who it went to, the message it answers, a reference to its encrypted text, when it was sent and when it needed no further answer",
+    "metadata_only",
+    "cascade with its project",
+  ),
+  entry(
     "project_limits",
     "ProjectStorePort",
     "one row per Owner and Agent: how much any one project may spend without asking, empty while the Owner has been asked and has not said",
@@ -964,6 +985,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "one row per line of work that waits for another line's pull request before it starts: the project, the line it builds on, the run that asked for it and a reference to its encrypted text",
     "metadata_only",
     "cascade with its project or the run that asked for it",
+  ),
+  entry(
+    "project_notes",
+    "ProjectStorePort",
+    "one row per thing every line of a project has to know, such as a pitfall or a settled choice: the project, a reference to its encrypted text and when it was noted",
+    "metadata_only",
+    "cascade with its project",
+  ),
+  entry(
+    "project_planned_waits",
+    "ProjectGithubStorePort",
+    "one row per line that a planned line waits for before it starts",
+    "metadata_only",
+    "cascade with the planned line",
   ),
   entry(
     "project_orders",

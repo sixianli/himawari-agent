@@ -1,0 +1,239 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type FakeGithub, fakeGithub } from "../support/fake-github.ts";
+import { alsoDo, githubWork } from "../support/github-work.ts";
+import {
+  type AskedModel,
+  checker,
+  heard,
+  type ProjectLineBench,
+  projectLineBench,
+  ranTool,
+} from "../support/project-line-bench.ts";
+import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
+
+const REPOSITORY = "andy/ledger";
+const PROJECT = "记账网页";
+const START = {
+  action: "start",
+  project: PROJECT,
+  title: "记账网页",
+  goal: "做一个记账网页",
+  background: "给家里用",
+  done_when: ["能记一笔", "能看每月合计"],
+  avoid: "不要上线",
+  repository: REPOSITORY,
+};
+const LOOK = { title: "查旧账格式", text: "旧账是什么格式", read_only: true };
+
+describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 git）", { timeout: 120_000 }, () => {
+  useSqliteContractExecution("direct");
+  let bench: ProjectLineBench;
+  let github: FakeGithub;
+  const work = githubWork(() => ({ bench, github }), REPOSITORY);
+
+  beforeEach(async () => {
+    github = await fakeGithub();
+    await github.add(REPOSITORY);
+    bench = await projectLineBench({ github: github.app });
+    github.notify = (repository) => bench.hear(repository);
+  }, 60_000);
+  afterEach(async () => {
+    await bench.close();
+    await github.close();
+  }, 60_000);
+
+  const as = (args: Record<string, unknown>) => bench.asCoordinator(PROJECT, args);
+  const asking = (words: string) =>
+    bench.asked.filter((asked) => !ranTool(asked) && heard(asked).includes(words));
+  const makes = (hold: (asked: AskedModel) => boolean = () => false) => {
+    bench.answer = (asked) => {
+      if (heard(asked).includes("【只看不改】")) return { text: "旧账是逗号分隔的" };
+      if (ranTool(asked)) return { text: "做好了" };
+      if (hold(asked)) return { run: "sleep 600" };
+      const name = /你只做这一件：把“(.+?)”加上/u.exec(heard(asked))?.[1] ?? "别的";
+      return work.make(asked, name, `echo ${name} > ${name}.txt`);
+    };
+  };
+  const board = async () =>
+    (await as({ action: "view" })) as {
+      status: string;
+      order: { done_when: string[] };
+      lines: { line: string; status: string; after?: string[]; covers?: number[] }[];
+      final_check?: { state: string; lacking: { requirement: string }[] };
+    };
+  const autoMerge = () => bench.manage({ action: "auto_merge", project: PROJECT, on: true });
+
+  it("一件等好几件，等的都到了程序自己开工；只看不改的查完附给等它的；都合好以后总验全过才放行“做完了”", async () => {
+    makes();
+    const done = { action: "say", kind: "done", text: "记账网页做完了" };
+    await bench.manage({
+      ...START,
+      lines: [
+        LOOK,
+        alsoDo("地基", { covers: [1], after: ["查旧账格式"] }),
+        alsoDo("合计", { covers: [2], after: ["地基"] }),
+        alsoDo("首页", { after: ["地基", "合计"] }),
+      ],
+    });
+    await autoMerge();
+    await as({ action: "note", text: "金额一律用整数分" });
+    await bench.until(() => work.merged().length === 3);
+    expect(heard(asking("把“地基”加上")[0] as AskedModel)).toContain("旧账是逗号分隔的");
+    const last = heard(asking("把“首页”加上")[0] as AskedModel);
+    expect(last).toContain("金额一律用整数分");
+    expect(last).not.toContain("旧账是逗号分隔的");
+    await expect(
+      bench.until(async () => {
+        await as(done);
+        return true;
+      }),
+    ).rejects.toMatchObject({ code: "NOT_DONE" });
+    await bench.until(async () => (await board()).lines.every(({ status }) => status === "done"));
+    expect((await board()).status).toBe("working");
+    const seen: string[] = [];
+    bench.check = checker({
+      look: "ls 地基.txt 合计.txt 首页.txt",
+      judge: (_look, requirement) => {
+        seen.push(requirement);
+        return requirement === "能看每月合计"
+          ? { outcome: "unmet", reason: "两件合起来以后合计是空的" }
+          : { outcome: "met", reason: "真的试过" };
+      },
+    });
+    await bench.until(async () =>
+      as({ action: "final_check" }).then(
+        () => true,
+        () => false,
+      ),
+    );
+    await bench.until(async () => (await board()).final_check?.state === "not_passed");
+    expect(seen).toEqual(["能记一笔", "能看每月合计", "首页能用"]);
+    expect((await board()).status).toBe("unfinished");
+    expect(await bench.coordinatorMessages()).toContain("最后总验还差 1 条");
+    await expect(as(done)).rejects.toMatchObject({ code: "NOT_DONE" });
+    bench.check = checker({ look: "ls" });
+    await as({ action: "final_check" });
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("最后总验全过了"));
+    await as(done);
+    expect(await bench.mainMessages()).toContain("记账网页做完了");
+    expect((await board()).status).toBe("done");
+  });
+
+  it("总验条数多就分给几个同时试同一版，凑齐一起报一次；验过一件以后，从上限里留出总验的钱，只有总验能用", async () => {
+    makes();
+    const numbers = (from: number) => Array.from({ length: 7 }, (_, index) => from + index);
+    await bench.manage({
+      ...START,
+      done_when: [...numbers(1), ...numbers(8)].map((number) => `第 ${number} 样能用`),
+      lines: [alsoDo("前半", { covers: numbers(1) }), alsoDo("后半", { covers: numbers(8) })],
+    });
+    await autoMerge();
+    const kept = async () =>
+      Number(
+        ((await board()).order as { kept_for_final_check_dollars?: string })
+          .kept_for_final_check_dollars ?? 0,
+      );
+    expect(await kept()).toBe(0);
+    await bench.until(() => work.merged().length === 2);
+    await bench.until(async () => (await board()).lines.every(({ status }) => status === "done"));
+    expect(await kept()).toBeGreaterThan(0);
+    const room = async (threadId: string) => (await bench.budgetOf(threadId))?.capMicros;
+    const [maker] = bench.query<{ id: string }>(
+      "SELECT thread_id AS id FROM project_lines WHERE checks_thread_id IS NULL",
+    );
+    const before = bench.checks.length;
+    bench.check = checker({
+      look: "ls 前半.txt 后半.txt",
+      judge: (_look, requirement) =>
+        requirement === "第 14 样能用"
+          ? { outcome: "unmet", reason: "点了没反应" }
+          : { outcome: "met", reason: "真的试过" },
+    });
+    await bench.until(async () =>
+      as({ action: "final_check" }).then(
+        () => true,
+        () => false,
+      ),
+    );
+    await bench.until(async () => (await board()).final_check?.state === "not_passed");
+    const finals = bench.query<{ id: string; version: string; needed: number }>(
+      `SELECT line.thread_id AS id, final.version AS version,
+         (SELECT count(*) FROM acceptance_requirements WHERE check_id = final.id) AS needed
+       FROM acceptance_checks final JOIN project_lines line ON final.id = 'acceptance:' || line.thread_id
+       WHERE final.subject_id = line.project_id`,
+    );
+    expect(finals.map(({ needed }) => needed)).toEqual([7, 7]);
+    expect(new Set(finals.map(({ version }) => version)).size).toBe(1);
+    expect(bench.checks.length).toBeGreaterThan(before);
+    expect((await board()).final_check?.lacking).toMatchObject([{ requirement: "第 14 样能用" }]);
+    await bench.until(async () =>
+      (await bench.coordinatorMessages()).includes("最后总验还差 1 条"),
+    );
+    expect((await bench.coordinatorMessages()).split("最后总验还差").length).toBe(2);
+    expect(await room(finals[0]?.id as string)).toBeGreaterThan(
+      (await room(maker?.id as string)) as number,
+    );
+  });
+
+  it("反向：清单没人做、互相等成一圈、会改到同一处没定先后、同一条已经有人在做，都不开工，说清是哪几件", async () => {
+    makes(() => true);
+    const refused = (lines: object[], code: string, told: string[]) =>
+      expect(bench.manage({ ...START, lines })).rejects.toMatchObject({ code, lines: told });
+    const add = alsoDo("记一笔", { covers: [1], touches: ["src/entry"] });
+    await refused([add], "NOT_COVERED", ["能看每月合计"]);
+    await refused(
+      [{ ...add, after: ["合计"] }, alsoDo("合计", { covers: [2], after: ["记一笔"] })],
+      "WAITS_IN_A_CIRCLE",
+      ["记一笔", "合计"],
+    );
+    const total = alsoDo("合计", { covers: [2], touches: ["./src/entry/total.ts"] });
+    await refused([add, total], "OVERLAPS", ["记一笔、合计：src/entry/total.ts"]);
+    expect(bench.query("SELECT 1 FROM project_lines")).toHaveLength(0);
+    await bench.manage({ ...START, lines: [add, { ...total, touches: ["src/entry-total"] }] });
+    const again = alsoDo("再记一笔", { covers: [1] });
+    await expect(as({ action: "add", lines: [again] })).rejects.toMatchObject({
+      code: "ALREADY_DOING",
+      lines: ["记一笔、再记一笔"],
+    });
+    await as({ action: "add", lines: [again], despite: "一个管手机，一个管电脑" });
+    expect((await board()).lines.map(({ line }) => line)).toEqual(
+      expect.arrayContaining(["记一笔", "合计", "再记一笔"]),
+    );
+  });
+
+  it("太大的就地拆小，等它的改成等这几件；反向：拆丢了清单不行，用户没说不要的去不掉，说了才少一条", async () => {
+    makes(() => true);
+    await bench.manage({
+      ...START,
+      lines: [alsoDo("合计", { covers: [2] }), alsoDo("记一笔", { covers: [1], after: ["合计"] })],
+    });
+    const split = (covers: number[]) => ({
+      action: "add",
+      instead_of: "合计",
+      lines: [alsoDo("算合计", { covers }), alsoDo("画合计")],
+    });
+    await expect(as(split([1]))).rejects.toMatchObject({
+      code: "NOT_COVERED",
+      lines: ["能看每月合计"],
+    });
+    await as(split([2]));
+    const after = await board();
+    expect(after.lines.map(({ line }) => line)).not.toContain("合计");
+    expect(after.lines.find(({ line }) => line === "记一笔")).toMatchObject({ status: "waiting" });
+    expect(after.lines.find(({ line }) => line === "记一笔")?.after?.toSorted()).toEqual(
+      ["画合计", "算合计"].toSorted(),
+    );
+    await expect(
+      as({ action: "drop", line: "记一笔", said: "用不着记账了" }),
+    ).rejects.toMatchObject({ code: "NEEDS_OWNER_WORDS" });
+    await bench.manage({
+      action: "drop",
+      project: PROJECT,
+      line: "记一笔",
+      said: "先不用能记一笔了，只看合计",
+    });
+    const left = await board();
+    expect(left.order.done_when).toEqual(["2. 能看每月合计"]);
+    expect(left.lines.map(({ line }) => line)).not.toContain("记一笔");
+  });
+});

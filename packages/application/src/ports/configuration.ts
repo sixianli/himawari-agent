@@ -418,6 +418,11 @@ export interface ProjectsGithubConfiguration {
   readonly requestTimeoutSeconds: number;
 }
 
+export interface ProjectPaceConfiguration {
+  readonly quietMinutes: number;
+  readonly commandMinutes: number;
+}
+
 export interface RunPolicyConfiguration {
   readonly userComputers?: UserComputersConfiguration;
   readonly browser?: BrowserConfiguration;
@@ -430,6 +435,7 @@ export interface RunPolicyConfiguration {
   readonly importDuplicates?: ImportDuplicateTuning;
   readonly applePush?: ApplePushConfiguration;
   readonly projectsGithub?: ProjectsGithubConfiguration;
+  readonly projectPace?: ProjectPaceConfiguration;
   readonly device?: DeviceConfiguration;
   readonly homeFeed?: HomeFeedConfiguration;
   readonly searchAsk?: SearchAskConfiguration;

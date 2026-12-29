@@ -27,6 +27,8 @@ import {
   ONLINE_RESULT_LEFT,
   ONLINE_SETUP_BRIEF,
   ONLINE_SETUP_DONE,
+  PROJECT_LINE_CONTINUE,
+  PROJECT_LINE_FAILED,
   renderPrompt,
   TOOL_ONLINE_COMPUTER,
 } from "@himawari-agent/prompt-catalog";
@@ -649,8 +651,15 @@ export class ProductionOnlineWork implements ProjectRunEndings {
     }
     if (await desk.overBudget(run.threadId)) return;
     if (run.failuresInARow < FAILURES_BEFORE_STUCK)
-      return desk.continueAfterFailure(run.threadId, run.runId);
-    return desk.stuck(run.threadId, run.runId, run.failuresInARow, ONLINE_TOOL);
+      return desk.continueAfterFailure(run.threadId, run.runId, PROJECT_LINE_CONTINUE.text);
+    return desk.stuck(
+      run.threadId,
+      run.runId,
+      renderPrompt(PROJECT_LINE_FAILED, {
+        times: String(run.failuresInARow),
+        tool: ONLINE_TOOL,
+      }),
+    );
   }
 
   async #moveOver(

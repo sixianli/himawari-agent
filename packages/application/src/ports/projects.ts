@@ -78,7 +78,69 @@ export interface ProjectRecord {
   readonly spentMicros: number;
 }
 
+export interface ProjectNoteRecord {
+  readonly id: string;
+  readonly contentRef: string;
+  readonly notedAt: string;
+}
+
+export interface ProjectLetterRecord {
+  readonly id: string;
+  readonly fromThreadId: string;
+  readonly toThreadId: string | null;
+  readonly answersId: string | null;
+  readonly contentRef: string;
+  readonly sentAt: string;
+  readonly settledAt: string | null;
+}
+
 export interface ProjectStorePort {
+  keepForFinal(
+    input: OwnerRuleScope & {
+      readonly projectId: string;
+      readonly requirements: number;
+      readonly now: string;
+    },
+  ): Promise<number>;
+  addLetter(
+    input: OwnerRuleScope & {
+      readonly id: string;
+      readonly projectId: string;
+      readonly fromThreadId: string;
+      readonly toThreadId: string | null;
+      readonly answersId: string | null;
+      readonly contentRef: string;
+      readonly now: string;
+    },
+  ): Promise<void>;
+  settleLetter(
+    input: OwnerRuleScope & { readonly id: string; readonly now: string },
+  ): Promise<void>;
+  listLetters(
+    input: OwnerRuleScope & { readonly projectId: string },
+  ): Promise<readonly ProjectLetterRecord[]>;
+  drop(
+    input: OwnerRuleScope & {
+      readonly projectId: string;
+      readonly subject: string;
+      readonly now: string;
+    },
+  ): Promise<void>;
+  listDrops(input: OwnerRuleScope & { readonly projectId: string }): Promise<readonly string[]>;
+  addNote(
+    input: OwnerRuleScope & {
+      readonly id: string;
+      readonly projectId: string;
+      readonly contentRef: string;
+      readonly now: string;
+    },
+  ): Promise<void>;
+  removeNote(
+    input: OwnerRuleScope & { readonly projectId: string; readonly id: string },
+  ): Promise<boolean>;
+  listNotes(
+    input: OwnerRuleScope & { readonly projectId: string },
+  ): Promise<readonly ProjectNoteRecord[]>;
   create(
     input: OwnerRuleScope & {
       readonly projectId: string;

@@ -100,6 +100,13 @@ export class RemotePiSession {
     return this.#toolArguments.size > 0;
   }
 
+  get commandSeconds(): readonly number[] {
+    return [...this.#toolArguments.values()].flatMap((args) => {
+      const seconds = fields(args)?.["timeout"];
+      return typeof seconds === "number" && seconds > 0 ? [seconds] : [];
+    });
+  }
+
   get stoppedMidway(): AssistantMessage | undefined {
     return this.#last?.stopReason === "aborted" ? this.#last : undefined;
   }
