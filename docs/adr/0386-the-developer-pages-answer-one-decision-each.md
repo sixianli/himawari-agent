@@ -194,7 +194,7 @@ verified_at: "880d75be"
 
 决定 15 里“有一轮因为时间太长被掐断”，页面写成“一步卡住被打断”：[ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md) 决定 5 上线后，一轮不再因为总时间长被停，同一个错误码只在某一步超过时限、又没有任何动静时才出现。标坏的条件没变。
 
-手机上还没更新的 App 可能还停在上线前打开的首页，点进去问的是已经合并掉的五个旧页名（`context`、`tools`、`quality`、`evals`、`feature`）。服务器照[每一页](#pages)那张表给出接替它的新页，不恢复旧页；旧 App 跳过它不认识的块。等带新页面的 TestFlight 包发出满 3 天，这五个名字就可以从 `packages/gateway-contracts/src/developer-screens.ts` 删掉。
+已经合并掉的五个旧页名（`context`、`tools`、`quality`、`evals`、`feature`）给旧 App 留过一阵，2026-12-29 删掉，服务器不再接受：`apps/agent-service/test/developer-pages.unit.test.ts`「%s 不再接受」。
 
 决定 17 的核对用生产的原始记录（运维命令 `developer-facts`，[运行 51105590981](https://github.com/sixianli/himawari-agent/actions/runs/51105590981)），12 月 24 日用合进 main 的代码重算了一遍，天数按日本时间算：
 

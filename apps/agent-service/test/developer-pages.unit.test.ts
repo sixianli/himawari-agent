@@ -1,5 +1,4 @@
 import type { DeveloperScreen, DeveloperScreenName } from "@himawari-agent/gateway-contracts";
-import { RETIRED_DEVELOPER_SCREENS } from "@himawari-agent/gateway-contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   blocksOf,
@@ -1209,30 +1208,12 @@ describe("[ADR-0386] 每一页都守的规矩", () => {
   });
 });
 
-describe("[ADR-0386] 手机上还没更新的包问旧页名", () => {
-  const SUCCESSORS = [
-    ["context", null, "每一轮"],
-    ["tools", null, "出错"],
-    ["quality", null, "出错"],
-    ["evals", null, "记忆找得对不对"],
-    ["feature", "memory", "记忆找得对不对"],
-    ["feature", "apps", "接应用办事"],
-    ["feature", "proactive", "主动"],
-    ["feature", "tasks", "后台的活"],
-    ["feature", "unheard", "开发者"],
-  ] as const;
-
-  it.each(SUCCESSORS)("%s（%s）给出接替它的页：%s", async (screen, target, title) => {
-    const page = await world.scene().read(screen, target);
-    expect(page.title).toBe(title);
-    expect(page.target).toBeNull();
-    expect(page.blocks.length).toBeGreaterThan(0);
-  });
-
-  it("每个旧页名都有接替的页", () => {
-    expect([...new Set(SUCCESSORS.map(([screen]) => screen))].sort()).toEqual(
-      [...RETIRED_DEVELOPER_SCREENS].sort(),
-    );
+describe("[ADR-0386] 已经合并掉的旧页名", () => {
+  it.each(["context", "tools", "quality", "evals", "feature"])("%s 不再接受", async (screen) => {
+    await expect(world.scene().read(screen as DeveloperScreenName)).rejects.toMatchObject({
+      name: "ContractValidationError",
+      path: "$.payload.screen",
+    });
   });
 });
 

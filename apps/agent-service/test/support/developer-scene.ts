@@ -8,7 +8,6 @@ import {
   type DeveloperScreen,
   type DeveloperScreenName,
   gatewayV2MessageSchema,
-  type RetiredDeveloperScreenName,
 } from "@himawari-agent/gateway-contracts";
 import {
   openQualifiedDatabase,
@@ -627,7 +626,7 @@ export async function developerWorld(now: string) {
     });
 
     const read = async (
-      screen: DeveloperScreenName | RetiredDeveloperScreenName,
+      screen: DeveloperScreenName,
       target: string | null = null,
       range: { readonly from?: string; readonly to?: string } = {},
     ): Promise<DeveloperScreen> => {
