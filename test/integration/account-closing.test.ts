@@ -1,4 +1,5 @@
-import { copyFile, mkdir } from "node:fs/promises";
+import { generateKeyPairSync } from "node:crypto";
+import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import path from "node:path";
 import { createProactiveSeal, type ProductConfiguration } from "@himawari-agent/application";
@@ -74,7 +75,14 @@ async function stoppedHarness() {
 
 async function startClosed(
   h: Harness,
-  options: { readonly fetch?: typeof fetch; readonly checkMs?: number } = {},
+  {
+    configuration,
+    ...options
+  }: {
+    readonly fetch?: typeof fetch;
+    readonly checkMs?: number;
+    readonly configuration?: object;
+  } = {},
 ) {
   await h.app.close();
   await h.repository.close();
@@ -102,6 +110,7 @@ async function startClosed(
       publicOrigin: h.origin,
       http: { listenHost: "127.0.0.1", listenPort: 0 },
       secretReferences: [],
+      ...configuration,
     } as unknown as ProductConfiguration,
     protector: h.protector,
     resolveSecret: async () => "",
@@ -404,6 +413,70 @@ describe("[ADR-0375] closing the account", () => {
       .toBe("2026-11-19T00:00:01.000Z");
     await erasing.runtime.stop();
     expect(await chatAppsOf(h)).toEqual([]);
+  });
+
+  it("takes its own hooks off GitHub and uninstalls itself there, however long GitHub was away", async () => {
+    const { h, phone } = await stoppedHarness();
+    await mkdir(path.join(h.stateRoot, "secrets"), { recursive: true, mode: 0o700 });
+    await writeFile(
+      path.join(h.stateRoot, "secrets", "projects-github.v1"),
+      generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
+        type: "pkcs8",
+        format: "pem",
+      }),
+      { mode: 0o600 },
+    );
+    await closeAccount(h, phone, true);
+    h.clock.set("2026-11-19T00:00:01.000Z");
+    const hooks = [
+      { id: 1, config: { url: "https://ci.example/hook" } },
+      { id: 2, config: { url: `${h.origin}/api/github/events` } },
+    ];
+    let installations = [{ id: 77 }];
+    let away = true;
+    const removed: string[] = [];
+    const closed = await startClosed(h, {
+      checkMs: 20,
+      configuration: {
+        secretReferences: [
+          { ref: "projects-github", version: "v1", purpose: "projects-github", scope: "agent" },
+        ],
+        runPolicy: {
+          projectsGithub: {
+            secretRef: "projects-github",
+            appId: "4242",
+            requestTimeoutSeconds: 5,
+          },
+        },
+      },
+      fetch: async (target, init) => {
+        if (away) throw new TypeError("fetch failed");
+        const { pathname } = new URL(String(target));
+        if (init?.method === "DELETE") {
+          removed.push(pathname);
+          if (pathname === "/app/installations/77") installations = [];
+          return new Response(null, { status: pathname.startsWith("/app/") ? 202 : 204 });
+        }
+        if (pathname === "/app/installations") return Response.json(installations);
+        if (pathname === "/app/installations/77/access_tokens")
+          return Response.json(
+            { token: "short-lived", expires_at: "2026-11-19T01:00:00.000Z" },
+            { status: 201 },
+          );
+        if (pathname === "/installation/repositories")
+          return Response.json({ repositories: [{ full_name: "andy/ledger" }] });
+        return Response.json(pathname === "/repos/andy/ledger/hooks" ? hooks : null);
+      },
+    });
+    await expect
+      .poll(() => closed.events.some((line) => line.includes("account.app_revoke_retry")))
+      .toBe(true);
+    expect((await readAccountDeletion(h.stateRoot)).closing?.appsDisconnectedAt).toBeNull();
+    away = false;
+    await expect
+      .poll(async () => (await readAccountDeletion(h.stateRoot)).closing?.appsDisconnectedAt)
+      .toBe("2026-11-19T00:00:01.000Z");
+    expect(removed).toEqual(["/repos/andy/ledger/hooks/2", "/app/installations/77"]);
   });
 
   it("stops waiting for an app that cannot be reached after a day", async () => {

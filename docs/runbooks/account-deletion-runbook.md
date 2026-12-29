@@ -60,6 +60,8 @@ verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
    - Himawari 自己的邮箱收信在 Cloudflare 那边：手动运行 GitHub 工作流 “Cloudflare mail”，模式选 `close`。
    - 对象存储桶如果开过“版本保留”，旧版本要在 Oracle 控制台删。它们是用旧密码加密的，旧密码在服务器上已经删掉；主人自己另存的那份旧密码也要删。
    - 新的备份密码在 `/etc/himawari-backup/restic-password`，继续用这台机器的话，让主人重新存一份。
+   - 写项目用的 GitHub App（在 GitHub 上登记的一个程序身份）：程序会把它从主人的 GitHub 账号上卸掉、撤掉它在仓库里装的通知；这个身份本身还登记在主人的 GitHub 开发者设置里，不再用就在那里删掉。仓库是主人的，不动。
+   - 办过替主人打电话的号码，要在电话公司那边退，不退会照旧按月收费。
    - 模型服务方自己的日志、已经发出去的邮件和建好的日程，删不掉，App 的说明页也这样写。
 3. 主人想重新开始：在生产机上生成设置码，和新装时一样（[安装与启停 Runbook](install-start-stop-runbook.md)）。
 

@@ -66,6 +66,7 @@ const HOOK_PERMISSIONS: GithubPermissions = Object.freeze({
   metadata: "read",
   repository_hooks: "write",
 });
+const hookUrlOf = (publicOrigin: string) => `${publicOrigin}${GITHUB_EVENTS_PATH}`;
 const HOOK_EVENTS = Object.freeze([
   "check_suite",
   "issue_comment",
@@ -1297,7 +1298,7 @@ export class ProjectGithub {
     const { app, publicOrigin } = this.#options;
     const { token } = await app.repositoryToken(repository, HOOK_PERMISSIONS);
     const hooks = `/repos/${repository}/hooks`;
-    const url = `${publicOrigin}${GITHUB_EVENTS_PATH}`;
+    const url = hookUrlOf(publicOrigin);
     const listed = await app.request(token, "GET", `${hooks}?per_page=${PAGE}`);
     if (listed.status !== 200) throw new GithubAppError("GITHUB_REFUSED", listed.status);
     const ours = list(listed.body).find(({ config }) => object(config)["url"] === url);
@@ -1320,12 +1321,35 @@ export async function productionProjectGithub(
   },
 ): Promise<ProjectGithub | undefined> {
   const { configuration, ...rest } = options;
+  const app = await projectGithubApp(configuration);
+  if (!app) return undefined;
+  return new ProjectGithub({
+    ...rest,
+    ownerId: configuration.ownerId as ProjectGithubOptions["ownerId"],
+    agentId: configuration.agentId as ProjectGithubOptions["agentId"],
+    publicOrigin: configuration.publicOrigin,
+    app,
+  });
+}
+
+export async function uninstallProjectGithub(
+  configuration: ProductConfiguration,
+  fetch?: typeof globalThis.fetch,
+): Promise<void> {
+  const app = await projectGithubApp(configuration, fetch);
+  await app?.uninstall(hookUrlOf(configuration.publicOrigin));
+}
+
+async function projectGithubApp(
+  configuration: ProductConfiguration,
+  fetch?: typeof globalThis.fetch,
+): Promise<GithubApp | undefined> {
   const settings = configuration.runPolicy?.projectsGithub;
   const secret = configuration.secretReferences.find(
     ({ ref, purpose }) => ref === settings?.secretRef && purpose === PROJECTS_GITHUB_SECRET_PURPOSE,
   );
   if (!settings || !secret) return undefined;
-  const app = new GithubApp({
+  return new GithubApp({
     appId: settings.appId,
     privateKey: await readRestrictedPrivateKeyPem(
       path.join(configuration.stateRoot, "secrets"),
@@ -1333,13 +1357,7 @@ export async function productionProjectGithub(
       secret.version,
     ),
     requestTimeoutMs: settings.requestTimeoutSeconds * 1_000,
-  });
-  return new ProjectGithub({
-    ...rest,
-    ownerId: configuration.ownerId as ProjectGithubOptions["ownerId"],
-    agentId: configuration.agentId as ProjectGithubOptions["agentId"],
-    publicOrigin: configuration.publicOrigin,
-    app,
+    ...(fetch ? { fetch } : {}),
   });
 }
 

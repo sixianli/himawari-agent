@@ -15,6 +15,7 @@ import {
   DeviceSignInService,
   FileSetupCodeSource,
   initializeStateRoot,
+  PROJECTS_GITHUB_SECRET_PURPOSE,
   stableErrorCode,
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
@@ -24,6 +25,7 @@ import {
   ProductionChatAppConnections,
   productionChatAppAdapters,
 } from "./production-chat-app-connections.js";
+import { uninstallProjectGithub } from "./production-project-github.js";
 import { takeOverStateRoot } from "./state-root-takeover.js";
 
 export const CLOSED_ACCOUNT_CHECK_MS = 60_000;
@@ -168,7 +170,15 @@ export async function startClosedAccountRuntime(
         ...(input.fetch ? { fetch: input.fetch } : {}),
       });
       await disconnectChatApps(repository, input, stopping.signal);
-      return [...(await connections.revokeAll()), ...(await revokeGmail(repository, input))];
+      const githubLeft = await uninstallProjectGithub(configuration, input.fetch).then(
+        () => [],
+        () => [PROJECTS_GITHUB_SECRET_PURPOSE],
+      );
+      return [
+        ...(await connections.revokeAll()),
+        ...(await revokeGmail(repository, input)),
+        ...githubLeft,
+      ];
     };
     const check = async () => {
       const closing = await account.beginErasing();
