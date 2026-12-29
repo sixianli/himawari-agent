@@ -327,7 +327,8 @@
     "claim": "",
     "runs": [
       "52608614908",
-      "52612037786"
+      "52612037786",
+      "52615180384"
     ],
     "tasks": [
       {
@@ -363,8 +364,8 @@
           "e2e:HimawariUITests/EndToEndTests/testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping",
           "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52615180384",
         "failures": 0,
         "results": null
       },
