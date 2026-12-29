@@ -68,13 +68,17 @@ export function roundProblems(round, { sealed = false } = {}) {
   }
   if (round.private !== undefined && round.private !== true)
     problems.push("private 只能不写或写 true");
+  if (round.exam !== undefined && !Array.isArray(round.questions))
+    problems.push("考试的一轮要带每道题的成绩");
   if (round.questions !== null) {
     if (!Array.isArray(round.questions)) problems.push("questions 必须是列表或 null");
     else {
       problems.push(
-        ...resultProblems({ schema: RESULT_SCHEMA, questions: round.questions }).map(
-          (problem) => `questions：${problem}`,
-        ),
+        ...resultProblems({
+          schema: RESULT_SCHEMA,
+          questions: round.questions,
+          ...(round.exam === undefined ? {} : { exam: round.exam }),
+        }).map((problem) => `questions：${problem}`),
       );
       if (sealed && round.private)
         for (const [index, question] of round.questions.entries())

@@ -1,4 +1,4 @@
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   defaultThinkingLevel,
@@ -18,7 +18,12 @@ export interface ExamCandidateModel {
   readonly usable: boolean;
   readonly cost: ModelCostDescriptor;
   readonly thinkingLevels: readonly string[];
+  readonly contextWindow: number;
+  readonly maxTokens: number;
+  readonly messagesEndpoint: boolean;
 }
+
+export type FirstListed = Readonly<Record<string, string>>;
 
 export interface ExamCandidates {
   readonly schema: typeof EXAM_CANDIDATES_SCHEMA;
@@ -26,8 +31,14 @@ export interface ExamCandidates {
   readonly answering: string | null;
   readonly mainSuite: string;
   readonly suites: readonly string[];
+  readonly firstListed: FirstListed;
   readonly models: readonly {
     readonly model: string;
+    readonly provider: string | null;
+    readonly messagesEndpoint: boolean;
+    readonly contextWindow: number;
+    readonly maxTokens: number;
+    readonly thinkingLevels: readonly string[];
     readonly cost: ModelCostDescriptor;
     readonly mainThinkingLevel: string | null;
     readonly fitsMonthlyCap: boolean;
@@ -36,6 +47,11 @@ export interface ExamCandidates {
 
 function nameAlone(model: string): string {
   return model.slice(model.lastIndexOf("/") + 1);
+}
+
+function providerOf(model: string): string | null {
+  const cut = model.lastIndexOf("/");
+  return cut === -1 ? null : model.slice(0, cut);
 }
 
 function price({ input, output, cacheRead, cacheWrite }: ModelCostDescriptor): ModelCostDescriptor {
@@ -47,6 +63,7 @@ export function examCandidates(input: {
   readonly main: Pick<MainModelState, "answeredBy" | "thinkingLevel">;
   readonly models: readonly ExamCandidateModel[];
   readonly spend: MonthEndSpend | null;
+  readonly firstListed: FirstListed;
 }): ExamCandidates {
   const { main, spend } = input;
   const byName = new Map<string, ExamCandidateModel>();
@@ -60,10 +77,20 @@ export function examCandidates(input: {
     answering: main.answeredBy === null ? null : nameAlone(main.answeredBy),
     mainSuite: MAIN_MODEL_SUITE,
     suites: Object.values(MODEL_JOB_NEEDS).map(({ suite }) => suite),
-    models: [...byName].map(([model, { ref, cost, thinkingLevels }]) => {
-      const monthEnd = spend && projectedMonthEndUsd(spend, ref);
+    firstListed: {
+      ...Object.fromEntries([...byName.keys()].map((name) => [name, input.now])),
+      ...input.firstListed,
+    },
+    models: [...byName].map(([model, listed]) => {
+      const { cost, thinkingLevels } = listed;
+      const monthEnd = spend && projectedMonthEndUsd(spend, listed.ref);
       return {
         model,
+        provider: providerOf(listed.model),
+        messagesEndpoint: listed.messagesEndpoint,
+        contextWindow: listed.contextWindow,
+        maxTokens: listed.maxTokens,
+        thinkingLevels: [...thinkingLevels],
         cost: price(cost),
         mainThinkingLevel:
           main.thinkingLevel && thinkingLevels.includes(main.thinkingLevel)
@@ -73,6 +100,16 @@ export function examCandidates(input: {
       };
     }),
   });
+}
+
+export async function readFirstListed(directory: string): Promise<FirstListed> {
+  const text = await readFile(path.join(directory, EXAM_CANDIDATES_FILE), "utf8").catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return "{}";
+      throw error;
+    },
+  );
+  return (JSON.parse(text) as Partial<ExamCandidates>).firstListed ?? {};
 }
 
 export async function writeExamCandidates(
