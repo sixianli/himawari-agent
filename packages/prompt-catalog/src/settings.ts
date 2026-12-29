@@ -71,7 +71,7 @@ export const TOOL_RESULT_SETTINGS_LIST = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "这些是 Himawari 现在的设置。tier 是档位：1 是让 Himawari 更安静的，2 是只影响 Himawari 自己的偏好，这两档直接改；3 会先给用户一张同意卡片；4 还要用户用 Face ID 确认。current 是现在的值，parameters 是 settings_change 的 values 能填的字段。用户要改的事在这里找不到对应的一项，就是没有改成，也没有存下：照实说现在在对话里还改不了，不要答应“以后不问你了”“以后直接做”，下次该不该问仍由程序决定。",
+  text: "这些是 Himawari 现在的设置。tier 是档位：1 是让 Himawari 更安静的，2 是只影响 Himawari 自己的偏好，这两档直接改；3 会先给用户一张同意卡片；4 还要用户用 Face ID 确认。current 是现在的值，parameters 是 settings_change 的 values 能填的字段。用户要改的事在这里找不到对应的一项，就是没有改成，也没有存下：照实说现在在对话里还改不了，也不要改用 memory_create 存成规矩。要不要先问、弹不弹同意卡由程序决定，不由你答应：说明里写了本来就不用问的事，可以说本来就不用问；刚才已经弹过卡或停下等过用户的事，不要答应以后不弹、不问。",
 });
 
 export const TOOL_RESULT_SETTINGS_CHANGED = fixedPrompt({

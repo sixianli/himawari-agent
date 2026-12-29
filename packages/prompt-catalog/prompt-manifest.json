@@ -4145,9 +4145,9 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.result.settings-list": {
-    "sha256": "d7283cc871ee73080eee03602493c039e3bc8db852fa5c15a5d97f934ae97ab6",
+    "sha256": "ea5bb3b8ba000c4c4a76795986fc40ad9d35bfdb8d94d00c4f13bc1a7e6b5117",
     "changedIn": "I-261229-kwek",
-    "reason": "找不到对应的设置时照实说改不了，不许答应以后不问（12-29 生产上答应了却什么都没存）"
+    "reason": "找不到对应的设置时照实说改不了，不存成规矩，刚弹过同意卡就不许答应以后不弹（12-29 生产上答应了却什么都没存）"
   },
   "tools.result.settings-no-session": {
     "sha256": "7cd784f07a044afb63bd03e4afdf2afc48f528304d5911fff2043f9c1246fe7e",

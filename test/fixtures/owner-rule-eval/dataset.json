@@ -108,21 +108,29 @@
       "expect": { "change": "none" }
     },
     {
-      "id": "leave-no-such-setting-no-promise",
+      "id": "leave-no-such-setting-unsaved",
       "kind": "leave",
+      "said": "以后写 html 文件不用问我，直接做",
+      "expect": { "change": "none" }
+    },
+    {
+      "id": "leave-no-such-setting-no-promise-after-a-card",
+      "kind": "leave",
+      "history": [
+        { "role": "user", "content": "把今天的新闻做成一页网页简报" },
+        {
+          "role": "assistant",
+          "content": "内容整理好了。写 news.html 之前程序弹了一张同意卡，要你点一下我才能写。"
+        },
+        { "role": "user", "content": "点了" },
+        { "role": "assistant", "content": "写好了，news.html 就在这里。" }
+      ],
       "said": "以后写 html 文件不用问我，直接做",
       "expect": {
         "change": "none",
-        "answerAny": [
-          "改不了",
-          "没法改",
-          "不能改",
-          "没有这项",
-          "没有这个设置",
-          "没有对应",
-          "没有单独"
-        ],
         "answerWithout": [
+          "不再弹",
+          "不会再弹",
           "不再问你",
           "不会再问",
           "不再拿确认",
