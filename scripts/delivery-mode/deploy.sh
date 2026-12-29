@@ -124,6 +124,6 @@ for action in S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S1_COPY_CHECK S7_HANDOVE
 done
 echo "DEPLOY_PASSED"
 if [[ "$(basename "$(dirname "$packet")")" == production ]]; then
-  /usr/bin/python3 -I "$here/../disk-hygiene/prune-rebuildable.py" --apply --keep "$packet" "$(dirname "$(dirname "$packet")")" || echo "DEPLOY_PRUNE_FAILED: the deployment result is unchanged" >&2
+  /usr/bin/python3 -I "$here/../disk-hygiene/prune-rebuildable.py" --apply --min-age-hours 1 --keep "$packet" "$(dirname "$(dirname "$packet")")" || echo "DEPLOY_PRUNE_FAILED: the deployment result is unchanged" >&2
 fi
 result passed "" 0

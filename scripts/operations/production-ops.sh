@@ -51,6 +51,8 @@ eval_record_limit="${HIMAWARI_OPS_EVAL_RECORD_LIMIT:-8388608}"
 app_symbols_dir="${HIMAWARI_OPS_APP_SYMBOLS:-$state_root/state/app-symbols}"
 app_symbols_limit="${HIMAWARI_OPS_APP_SYMBOLS_LIMIT:-67108864}"
 app_symbols_keep="${HIMAWARI_OPS_APP_SYMBOLS_KEEP:-40}"
+disk_use_root="${HIMAWARI_OPS_DISK_USE_ROOT:-/}"
+disk_use_floor="${HIMAWARI_OPS_DISK_USE_FLOOR:-104857600}"
 draft_probe_root="${HIMAWARI_OPS_DRAFT_PROBE_ROOT:-/var/tmp}"
 mkfs_bin="${HIMAWARI_OPS_MKFS:-mkfs.ext4}"
 draft_bulk_files="${HIMAWARI_OPS_DRAFT_BULK_FILES:-2000}"
@@ -137,7 +139,7 @@ JS
   exit 0
 fi
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, model-wait, chat-apps, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -2565,6 +2567,68 @@ for path in paths:
 PY
 }
 
+disk_use_report() {
+  local deploy_base="${HIMAWARI_OPS_DEPLOY_BASE:-}"
+  [[ -n "$deploy_base" || -z "$lock_file" ]] || deploy_base="$(dirname "$lock_file")"
+  [[ -n "$deploy_base" ]] || deploy_base=/var/lib/himawari-deploy
+  "$python_bin" -I - "$disk_use_root" "$deploy_base" "$state_root" "$computers_config" "$disk_use_floor" "$docker_bin" <<'PY'
+import json, os, re, shutil, subprocess, sys
+from pathlib import Path
+root, deploy_base, state_root, computers_config, floor, docker = sys.argv[1:7]
+floor = int(floor)
+clean = lambda value: re.sub(r"[^A-Za-z0-9._/@:+*-]", "?", str(value))[:200]
+megabytes = lambda size: str(round(size / 1048576))
+usage = shutil.disk_usage(root)
+print("OPS_DISK_USE_ROOT total_mb=%s used_mb=%s free_mb=%s" % tuple(map(megabytes, usage)))
+try:
+    computers = json.loads(Path(computers_config).read_text()).get("stateDirectory")
+except (OSError, ValueError):
+    computers = None
+private = [str(Path(state_root) / "workspace"), str(Path(state_root) / "jobs"), str(Path(state_root) / "state")] + ([str(Path(computers))] if computers else [])
+def shown(path):
+    for parent in private:
+        if path.startswith(parent + "/"):
+            return path[len(parent) + 1:].count("/") == 0
+    return True
+measured = subprocess.run(["nice", "-n", "19", "ionice", "-c", "3", "du", "-x", "-B1", "--max-depth=5", root], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
+sizes = {}
+for line in measured.stdout.splitlines():
+    size, _, path = line.partition("\t")
+    if size.isdigit():
+        sizes[path] = int(size)
+children = {}
+for path in sizes:
+    children[os.path.dirname(path)] = children.get(os.path.dirname(path), 0) + 1
+large = [(size, path) for path, size in sizes.items() if size >= floor and shown(path)]
+for size, path in sorted(large, reverse=True)[:150]:
+    print("OPS_DISK_USE mb=%s folders=%d %s" % (megabytes(size), children.get(path, 0), clean(path)))
+packets = Path(deploy_base) / "production"
+parts = {}
+for packet in packets.iterdir() if packets.is_dir() else []:
+    for part in packet.iterdir() if packet.is_dir() and not packet.is_symlink() else []:
+        found = subprocess.run(["du", "-s", "-x", "-B1", str(part)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.split("\t")[0]
+        if found.isdigit():
+            total, count = parts.get(part.name, (0, 0))
+            parts[part.name] = (total + int(found), count + 1)
+for name, (total, count) in sorted(parts.items(), key=lambda item: -item[1][0])[:12]:
+    print("OPS_DISK_USE_PACKETS mb=%s packets=%d %s" % (megabytes(total), count, clean(name)))
+def listed(label, *arguments):
+    try:
+        answer = subprocess.run([docker, *arguments], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print("%s unavailable %s" % (label, type(error).__name__))
+        return
+    if answer.returncode:
+        print("%s unavailable exit=%d" % (label, answer.returncode))
+    for line in answer.stdout.splitlines()[:120]:
+        print("%s %s" % (label, re.sub(r"[^A-Za-z0-9 ._/@:+*%()<>=-]", "?", line)[:240]))
+listed("OPS_DISK_USE_DOCKER", "system", "df", "--format", "type={{.Type}} total={{.TotalCount}} active={{.Active}} size={{.Size}} reclaimable={{.Reclaimable}}")
+listed("OPS_DISK_USE_IMAGE", "image", "ls", "--format", "{{.Repository}}:{{.Tag}} id={{.ID}} size={{.Size}} created={{.CreatedAt}}")
+listed("OPS_DISK_USE_CONTAINER", "ps", "--all", "--format", "image={{.Image}} state={{.State}} created={{.CreatedAt}}")
+listed("OPS_DISK_USE_VOLUME", "volume", "ls", "--format", "{{.Name}}")
+PY
+}
+
 deploy_host_report() {
   local config_directory
   config_directory="$(dirname "$config")"
@@ -4064,6 +4128,12 @@ if [[ "$action" == speech-probe ]]; then
   status=$?
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit "$status"
+fi
+
+if [[ "$action" == disk-use ]]; then
+  disk_use_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
 fi
 
 if [[ "$action" == db-size ]]; then

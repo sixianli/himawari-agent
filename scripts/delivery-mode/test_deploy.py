@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 import unittest.mock
 from unittest import mock
@@ -583,6 +584,18 @@ class DeployFlowTest(DeployHarness):
         self.assertTrue(self.previous_material.exists())
         self.assertTrue(current.exists())
         self.assertIn('PRUNE_RESULT', Path(result['log']).read_text())
+
+    def test_a_day_of_many_deploys_does_not_keep_the_materials_of_every_one(self):
+        now = time.time()
+        os.utime(self.old_material, (now - 7200, now - 7200))
+        being_built = self.old_packet.parent / '2026-10-02-being-built-change-packet-01' / 'materials' / 'node-modules.tar.gz'
+        being_built.parent.mkdir(parents=True)
+        being_built.write_bytes(b'x')
+        code, result, _ = self.deploy()
+        self.assertEqual((code, result['result']), (0, 'passed'))
+        self.assertFalse(self.old_material.exists())
+        self.assertTrue(self.previous_material.exists())
+        self.assertTrue(being_built.exists())
 
     def test_failed_deploy_does_not_prune(self):
         self.deploy(FAKE_FAIL_AT='S1_INSTALL')

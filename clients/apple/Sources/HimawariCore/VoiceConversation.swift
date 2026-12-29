@@ -97,6 +97,7 @@ public final class VoiceConversation {
     @ObservationIgnored private let patience: VoiceCallPatience
     @ObservationIgnored private let hearingSeconds: TimeInterval
     @ObservationIgnored private let lingerSeconds: TimeInterval
+    @ObservationIgnored private let ignoredSeconds: TimeInterval
     @ObservationIgnored private var gear: VoiceCallGear?
     @ObservationIgnored private var line: VoiceCallLine?
     @ObservationIgnored private var opening: Task<Void, Error>?
@@ -107,6 +108,7 @@ public final class VoiceConversation {
     @ObservationIgnored private var unanswered: Task<Void, Never>?
     @ObservationIgnored private var voiceSettles: Task<Void, Never>?
     @ObservationIgnored public var isShown: @MainActor (_ messageId: String) -> Bool = { _ in false }
+    @ObservationIgnored public var say: @MainActor (_ words: String, _ threadId: String) async -> Void = { _, _ in }
 
     public init(
         connect: @escaping Connect,
@@ -114,7 +116,8 @@ public final class VoiceConversation {
         gear: @escaping @MainActor () -> VoiceCallGear,
         patience: VoiceCallPatience = VoiceCallPatience(),
         hearingSeconds: TimeInterval = 1.2,
-        lingerSeconds: TimeInterval = 4
+        lingerSeconds: TimeInterval = 4,
+        ignoredSeconds: TimeInterval = 60
     ) {
         self.connect = connect
         self.usage = usage
@@ -122,6 +125,7 @@ public final class VoiceConversation {
         self.patience = patience
         self.hearingSeconds = hearingSeconds
         self.lingerSeconds = lingerSeconds
+        self.ignoredSeconds = ignoredSeconds
     }
 
     public var voiceNote: VoiceNote? {
@@ -210,12 +214,22 @@ public final class VoiceConversation {
         }
         self.opening = opening
         let linger = lingerSeconds
+        let ignored = ignoredSeconds
         Task { [weak self] in
             await self?.talk(on: line, with: gear, once: allowed, opening: opening, call: started)
             try? await Task.sleep(for: .seconds(linger))
-            guard let self, self.call == started else { return }
-            self.captions = VoiceCaptions()
+            guard self?.call == started else { return }
+            self?.captions.dropAllButIgnored()
+            try? await Task.sleep(for: .seconds(ignored))
+            guard self?.call == started else { return }
+            self?.captions = VoiceCaptions()
         }
+    }
+
+    public func claimIgnored() {
+        guard let threadId, let words = captions.claimIgnored() else { return }
+        if let line { Task { await line.claimed() } }
+        Task { await say(words, threadId) }
     }
 
     private func talk(on line: VoiceCallLine, with gear: VoiceCallGear, once allowed: Task<Void, Error>, opening: Task<Void, Error>, call started: Int) async {
@@ -377,6 +391,8 @@ public final class VoiceConversation {
         case let .heard(piece):
             captions.heard(piece)
             heardSomething(piece)
+        case let .ignored(words):
+            captions.ignored(words)
         case let .speaking(reply, readsMessageId, atMs):
             if active { speakingReply = reply }
             if readsMessageId == nil { captions.speaking(reply: reply, atMs: atMs) }
