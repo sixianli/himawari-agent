@@ -390,7 +390,7 @@ describe.skipIf(!(CAP_USD > 0))("通话里每句话由主对话自己接", () =>
           tools: TOOLS.map(({ name }) => name),
           waiting,
         }),
-        { steps: [], waiting: waiting.length },
+        { steps: [], waiting: waiting.length, spokenInCall: true },
       );
       if (
         !sureOfGap(ending, {

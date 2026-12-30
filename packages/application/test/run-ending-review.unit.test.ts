@@ -51,11 +51,13 @@ function reviewer(
     earlierSteps = [],
     reviewed = true,
     goOn = true,
+    spokenInCall = false,
   }: {
     waiting?: readonly RunEndingWait[];
     earlierSteps?: readonly RunStep[];
     reviewed?: boolean;
     goOn?: boolean;
+    spokenInCall?: boolean;
   } = {},
 ) {
   const asked: RunEndingCheckRequest[] = [];
@@ -79,6 +81,7 @@ function reviewer(
             ask: ["今天有什么新闻"],
             waiting,
             earlierSteps,
+            ...(spokenInCall ? { spokenInCall: true as const } : {}),
           }
         : undefined,
     store: { recordEnding: async (record) => void records.push(record) },
@@ -127,6 +130,17 @@ describe("[ADR-0400] reviewing how a run ends", () => {
     const verdict = await service.review(review({ reply: "记下了，花生不能吃。", steps: [] }));
     expect(verdict.goOn).toBe(RUN_DO_WHAT_WAS_SAID.text);
     expect(records).toMatchObject([{ ending: "only_said", confidence: 950, wentOn: true }]);
+  });
+
+  it("[ADR-0428-D2] lets a short question stand in a call, where the owner answers at once", async () => {
+    const inCall = reviewer([answer("asked_back")], { spokenInCall: true });
+    expect(await inCall.service.review(review({ reply: "你是说海鲜吗？", steps: [] }))).toEqual({
+      goOn: null,
+      showReply: true,
+    });
+    expect(inCall.records).toMatchObject([{ ending: "needs_owner", wentOn: false }]);
+    const claimed = reviewer([saidOnly("asked_back", 950)], { spokenInCall: true });
+    expect((await claimed.service.review(review())).goOn).toBe(RUN_DO_WHAT_WAS_SAID.text);
   });
 
   it("[I-261231-7b1y] goes by the surer of the two when the answer also stopped short", async () => {

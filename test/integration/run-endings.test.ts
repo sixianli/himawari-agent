@@ -1,4 +1,5 @@
 import {
+  CALL_PROOF_PREFIX,
   fixedTimeZone,
   type RunClaimChoice,
   type RunEndingCheckRequest,
@@ -84,6 +85,7 @@ async function turn(
   proofs?: readonly RunProofChoice[],
   goOn = true,
   claims?: readonly RunClaimChoice[],
+  saidThrough?: string,
 ) {
   const { judge, askedEndings } = await judging(verdicts, proofs, claims);
   const failures: unknown[] = [];
@@ -93,6 +95,7 @@ async function turn(
       answer: "",
       toolBatches: [],
       replies,
+      ...(saidThrough ? { saidThrough } : {}),
       tools: [replySkipDescriptor()],
       execute: (invocation) =>
         (invocation.arguments as { city?: string }).city === "Tokyo"
@@ -229,6 +232,36 @@ describe("[ADR-0400] a run does not stop while there is another way to try", () 
     expect(ran.answers).toEqual(["记下了，花生不能吃。"]);
     expect(JSON.stringify(ran.modelRequests[1])).toContain("现在就调工具把它真的做成");
     expect(ran.endings).toMatchObject([{ wentOn: 1, firstGap: "only_said", succeeded: 1 }]);
+  });
+
+  it.each([
+    [
+      "in a call, lets a short question stand",
+      `${CALL_PROOF_PREFIX}call-1`,
+      ["你是说海鲜吗？"],
+      "needs_owner",
+    ],
+    [
+      "REVERSE: typed, does first what it could have done without asking",
+      undefined,
+      ["你是说海鲜吗？\n\n东京今天晴。"],
+      "done",
+    ],
+  ] as const)("[ADR-0428-D2] %s", async (_name, saidThrough, answers, ending) => {
+    const ran = await turn(
+      [
+        { text: "你是说海鲜吗？" },
+        { tools: [look("call-look", "Shinjuku")] },
+        { text: "东京今天晴。" },
+      ],
+      ["asked_back", "delivered"],
+      [],
+      true,
+      [],
+      saidThrough,
+    );
+    expect(ran.answers).toEqual(answers);
+    expect(ran.endings).toMatchObject([{ ending }]);
   });
 
   it("REVERSE: a chat stops after one model request, with nothing added", async () => {

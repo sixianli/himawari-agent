@@ -34,7 +34,14 @@ export interface RunEndingCheckSettings {
 
 export type RunEndingContext = Pick<RunEndingCheckRequest, "before" | "ask" | "waiting"> & {
   readonly earlierSteps: readonly RunStep[];
+  readonly spokenInCall?: true;
 };
+
+interface EndingFacts {
+  readonly steps: readonly RunStep[];
+  readonly waiting: number;
+  readonly spokenInCall?: boolean;
+}
 
 export interface RunEndingReviewerDependencies {
   readonly settings: RunEndingCheckSettings & { readonly goOn: boolean };
@@ -69,7 +76,7 @@ function isGap(ending: RunEndingKind): ending is RunEndingGap {
 
 function meaningOf(
   choice: RunEndingChoice,
-  { steps, waiting }: { readonly steps: readonly RunStep[]; readonly waiting: number },
+  { steps, waiting, spokenInCall }: EndingFacts,
 ): Exclude<RunEndingKind, "unchecked"> {
   switch (choice) {
     case "delivered":
@@ -83,7 +90,7 @@ function meaningOf(
     case "stopped_short":
       return "untried";
     case "asked_back":
-      return "could_start";
+      return spokenInCall ? "needs_owner" : "could_start";
     case "promised_later":
       return "promised";
   }
@@ -91,7 +98,7 @@ function meaningOf(
 
 export function judgeRunEnding(
   { ending, proof, claim }: RunEndingAnswer,
-  facts: { readonly steps: readonly RunStep[]; readonly waiting: number },
+  facts: EndingFacts,
 ): JudgedEnding {
   const meaning = meaningOf(ending.choice, facts);
   if (claim.choice === "only_said" && (!isGap(meaning) || claim.confidence > ending.confidence))
@@ -157,9 +164,13 @@ export class RunEndingReviewer implements RunEndingReviewPort {
   async #review(input: RunEndingReview): Promise<RunEndingVerdict> {
     const context = await this.#dependencies.context(input.request);
     if (!context) return STOP;
-    const { before, ask, waiting, earlierSteps } = context;
+    const { before, ask, waiting, earlierSteps, spokenInCall } = context;
     const { stepsAtNote, unshownReply, steps } = input;
-    const facts = { steps: [...earlierSteps, ...steps], waiting: waiting.length };
+    const facts = {
+      steps: [...earlierSteps, ...steps],
+      waiting: waiting.length,
+      spokenInCall: spokenInCall === true,
+    };
     const broughtNothing =
       unshownReply === null
         ? stepsAtNote !== null && !madeNewStep(steps, stepsAtNote)
