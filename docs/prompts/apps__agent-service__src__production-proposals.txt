@@ -45,7 +45,7 @@
 用途：提案记录：主人没有回应这个提案
 位置：last-user-message　输出：free-text
 ----
-用户没有回应。
+用户没点，也没用文字回应，当作这次不要，不追问。
 
 == tools.record-proposal-outcome ==
 用途：proposal_outcome_record 工具的描述：主人用文字回应了她以前的提案时，由她把结果记下

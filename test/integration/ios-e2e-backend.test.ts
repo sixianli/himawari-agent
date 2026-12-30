@@ -1546,6 +1546,54 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     ).not.toContain(host);
   }, 240_000);
 
+  it("[ADR-0409] a password typed into the card is nowhere in what the model got, the chat, the stored files, the notifications or the logs", async () => {
+    const written: string[] = [];
+    const restore = [process.stdout, process.stderr].map((stream) => {
+      const write = stream.write;
+      stream.write = ((...args: Parameters<typeof write>) => {
+        written.push(String(args[0]));
+        return write.apply(stream, args);
+      }) as typeof write;
+      return () => {
+        stream.write = write;
+      };
+    });
+    try {
+      const marker = randomUUID().slice(0, 8);
+      const typed = ["Quartz", "Lantern", randomUUID().slice(0, 8)].join("-");
+      const text = `${APP_SIGN_IN_REQUEST} ${marker}`;
+      await device.send(threadId, text);
+      const waiting = await runOf(text, () => true);
+      const card = await handOverCardAfterSites(waiting.run.runId);
+      const filled = await device.post("browser/sign-in", {
+        threadId,
+        values: { username: "nobody", password: typed },
+      });
+      expect(filled.status).toBe(200);
+      expect(filled.body.toString("utf8")).not.toContain(typed);
+      const said = await device.post("passwords/said", { threadId, outcome: "filled" });
+      expect(said.status).toBe(200);
+      await device.approve(card);
+      await saidAbout(text, "");
+      const traces = async (wanted: string) => {
+        const { status, body } = await control<{ places: string[] }>(
+          "GET",
+          `/traces?text=${encodeURIComponent(wanted)}`,
+        );
+        expect(status, JSON.stringify(body)).toBe(200);
+        return body.places;
+      };
+      const places = await traces(marker);
+      expect(places).toContain("model");
+      expect(places.some((place) => place.startsWith("payload:"))).toBe(true);
+      expect((await traces(threadId)).some((place) => place.startsWith("file:"))).toBe(true);
+      expect(await traces(typed)).toEqual([]);
+      expect(written.filter((line) => line.includes(typed))).toEqual([]);
+    } finally {
+      for (const undo of restore) undo();
+    }
+  }, 240_000);
+
   it("[I-261223-xkg9] the owner's typed login still counts for its own job when another job waiting for the owner ends in between", async () => {
     const other = `${HAND_OVER_REQUEST} 另一件`;
     await device.send(threadId, other);
