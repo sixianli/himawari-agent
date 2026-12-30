@@ -17,6 +17,9 @@ enum MacWindowShot {
         case attachments
         case formatted
         case realLength = "real-length"
+        case table
+        case tableReadingBack = "table-reading-back"
+        case tableNarrow = "table-narrow"
         case project
         case empty
         case narrow
@@ -82,7 +85,9 @@ enum MacWindowDemo {
     static let argument = "-HimawariMacWindows"
     static let list = "expected.txt"
     private static let looks: [(name: String, appearance: NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
+    private static let films: [(name: String, mood: AvatarMood, framesPerSecond: Double)] = [("flower-frames-idle-20.png", .idle, 20), ("flower-frames-idle-30.png", .idle, 30), ("flower-frames-thinking-20.png", .thinking, 20)]
     private static let usual = NSSize(width: DesignTokens.Mac.windowWidth, height: DesignTokens.Mac.windowHeight)
+    private static let readBackBy: CGFloat = 200
     private static let narrow = NSSize(width: DesignTokens.Mac.windowMinWidth, height: DesignTokens.Mac.windowMinHeight)
 
     static var output: URL? {
@@ -109,7 +114,7 @@ enum MacWindowDemo {
 
     static func record(_ delegate: MacAppDelegate, into folder: URL) async {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let expected = looks.flatMap { look in MacWindowShot.all.map { "\($0.name)-\(look.name).png" } }
+        let expected = looks.flatMap { look in MacWindowShot.all.map { "\($0.name)-\(look.name).png" } } + films.map(\.name)
         try? Data(expected.joined(separator: "\n").utf8).write(to: folder.appendingPathComponent(list))
         let main = delegate.main
         remember(DemoChatFixtures.osakaThreadId, in: main.app)
@@ -118,6 +123,10 @@ enum MacWindowDemo {
         main.useDemo(usualWorkspace)
         await usualWorkspace.load()
         await installing.load()
+        for film in films {
+            guard let strip = AvatarFilm.strip(film.mood, framesPerSecond: film.framesPerSecond) else { continue }
+            try? NSBitmapImageRep(cgImage: strip).representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(film.name))
+        }
         NSApp.activate(ignoringOtherApps: true)
         try? await Task.sleep(for: .seconds(2))
         for look in looks {
@@ -196,9 +205,10 @@ enum MacWindowDemo {
             await settle()
             show(state(of: shot), in: main.app, actions: shot == .approval ? .demoOpensSite(runId: DemoChatFixtures.opensSiteRunId) : .demo(empty: true))
             main.selection = .chat
-            let window = place(shot == .narrow || shot == .narrowSteps ? narrow : usual)
+            let window = place([.narrow, .narrowSteps, .tableNarrow].contains(shot) ? narrow : usual)
             await settle()
             openSide(shot, in: main)
+            if shot == .tableReadingBack || shot == .tableNarrow, let window { await readBack(in: window) }
             return window
         case .settings(let tab):
             delegate.showSettings(tab)
@@ -240,6 +250,7 @@ enum MacWindowDemo {
         case .attachments: DemoChatFixtures.attachments(photos: 2)
         case .formatted: DemoChatFixtures.formatted()
         case .realLength: DemoChatFixtures.realLength()
+        case .table, .tableReadingBack, .tableNarrow: DemoChatFixtures.tableWithCode()
         case .project: DemoChatFixtures.aboutProject(ProjectsDemo.done)
         case .empty: DemoChatFixtures.empty()
         }
@@ -259,6 +270,19 @@ enum MacWindowDemo {
         guard case .chat(let chat) = shot, [.steps, .narrowSteps, .file, .background].contains(chat) else { return true }
         await settle()
         return main.side.isOpen
+    }
+
+    private static func readBack(in window: NSWindow) async {
+        guard let content = window.contentView, let chat = scrollers(in: content).max(by: { $0.frame.width < $1.frame.width }) else { return }
+        let clip = chat.contentView
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: max(0, clip.bounds.minY - readBackBy)))
+        chat.reflectScrolledClipView(clip)
+        await settle()
+    }
+
+    private static func scrollers(in view: NSView) -> [NSScrollView] {
+        let inside = view.subviews.flatMap(scrollers)
+        return (view as? NSScrollView).map { [$0] + inside } ?? inside
     }
 
     private static func settle() async {

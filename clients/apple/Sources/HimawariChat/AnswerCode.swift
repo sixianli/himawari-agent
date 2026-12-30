@@ -66,6 +66,13 @@ struct JSONCode: Sendable {
     }
 }
 
+private extension View {
+    func scrollsSideways() -> some View {
+        ScrollView(.horizontal) { self }
+            .scrollIndicators(.hidden)
+    }
+}
+
 struct AnswerCodeBlock: View {
     let language: String?
     let code: String
@@ -73,7 +80,8 @@ struct AnswerCodeBlock: View {
 
     init(language: String?, code: String, copy: @escaping (String) -> Void) {
         let json = JSONCode.of(code)
-        self.language = language ?? (json == nil ? nil : "json")
+        let named = language.flatMap { $0.isEmpty ? nil : $0 }
+        self.language = named ?? (json == nil ? nil : "json")
         self.code = json?.text ?? code
         self.isJSON = json != nil
         self.copy = copy
@@ -89,45 +97,29 @@ struct AnswerCodeBlock: View {
 
     private static let label = DesignTokens.TypeScale.caption
 
+    static let firstLineHeight = max(DesignTokens.Size.minTapTarget, 2 * DesignTokens.Chat.codePadding + (TypeToken.chatCode.lineHeight ?? TypeToken.chatCode.size))
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                if let language {
-                    Text(verbatim: language)
-                        .hmType(Self.label)
-                        .foregroundStyle(Color.hmMuted)
+        Group {
+            if let language {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        Text(verbatim: language)
+                            .hmType(Self.label)
+                            .foregroundStyle(Color.hmMuted)
+                        Spacer(minLength: 0)
+                        buttons
+                    }
+                    .padding(.leading, DesignTokens.Chat.codePadding)
+                    .frame(height: DesignTokens.Size.minTapTarget)
+                    text.padding([.horizontal, .bottom], DesignTokens.Chat.codePadding).scrollsSideways()
                 }
-                Spacer(minLength: 0)
-                if isJSON {
-                    barButton("list.bullet.indent") { opened = true }
-                        .accessibilityLabel(Text(L.text("chat.openCode")))
-                        .accessibilityIdentifier("chat.openCode")
-                }
-                barButton(showingCheck ? "checkmark" : "doc.on.doc") {
-                    copy(code)
-                    Haptics.shared.report(.copied)
-                    copied += 1
-                    showingCheck = true
-                }
-                .accessibilityLabel(Text(L.text("chat.copyCode")))
-                .task(id: copied) {
-                    guard copied > 0 else { return }
-                    try? await Task.sleep(for: .seconds(1.5))
-                    guard !Task.isCancelled else { return }
-                    showingCheck = false
+            } else {
+                HStack(alignment: .top, spacing: 0) {
+                    text.padding(DesignTokens.Chat.codePadding).scrollsSideways()
+                    buttons.frame(height: Self.firstLineHeight)
                 }
             }
-            .padding(.leading, DesignTokens.Chat.codePadding)
-            .padding(.trailing, DesignTokens.Chat.codePadding - (DesignTokens.Size.minTapTarget - Self.label.size) / 2)
-            .frame(height: DesignTokens.Size.minTapTarget)
-            ScrollView(.horizontal) {
-                Text(shownCode)
-                    .hmType(.chatCode, design: .monospaced)
-                    .foregroundStyle(Color.hmText)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding([.horizontal, .bottom], DesignTokens.Chat.codePadding)
-            }
-            .scrollIndicators(.hidden)
         }
         .background(Color.hmBubbleCode, in: RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius, style: .continuous))
         .task(id: HighlightKey(code: code, language: language, dark: colorScheme == .dark)) {
@@ -141,12 +133,43 @@ struct AnswerCodeBlock: View {
         .sheet(isPresented: $opened) { ContentPage(language ?? "", text: code) { opened = false } }
     }
 
+    var buttons: some View {
+        HStack(spacing: 0) {
+            if isJSON {
+                barButton("list.bullet.indent") { opened = true }
+                    .accessibilityLabel(Text(L.text("chat.openCode")))
+                    .accessibilityIdentifier("chat.openCode")
+            }
+            barButton(showingCheck ? "checkmark" : "doc.on.doc") {
+                copy(code)
+                Haptics.shared.report(.copied)
+                copied += 1
+                showingCheck = true
+            }
+            .accessibilityLabel(Text(L.text("chat.copyCode")))
+            .task(id: copied) {
+                guard copied > 0 else { return }
+                try? await Task.sleep(for: .seconds(1.5))
+                guard !Task.isCancelled else { return }
+                showingCheck = false
+            }
+        }
+        .padding(.trailing, max(0, DesignTokens.Chat.codePadding - (DesignTokens.Size.minTapTarget - Self.label.size) / 2))
+    }
+
+    private var text: some View {
+        Text(shownCode)
+            .hmType(.chatCode, design: .monospaced)
+            .foregroundStyle(Color.hmText)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
     private func barButton(_ name: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: name)
                 .hmType(Self.label)
                 .foregroundStyle(Color.hmMuted)
-                .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget, alignment: .trailing)
+                .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
