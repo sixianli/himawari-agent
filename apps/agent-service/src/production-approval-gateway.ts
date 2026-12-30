@@ -15,6 +15,7 @@ import {
   PORT_ERROR_CODES,
   type ProductConfiguration,
   type RecentAuthenticationGuardPort,
+  storedChangeAfter,
   type ThreadCreateInput,
 } from "@himawari-agent/application";
 
@@ -144,6 +145,10 @@ export const PRODUCTION_APPROVAL_OPERATIONS = Object.freeze([
   "search.authorization.read",
   "search.authorization.set",
 ] as const);
+
+const LOOK_ANYWAY_MILLISECONDS = 30_000;
+const BETWEEN_LOOKS_MILLISECONDS = 100;
+const BETWEEN_MEMORY_LOOKS_MILLISECONDS = 1_000;
 
 export function createProductionApprovalGateway(options: {
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId"> &
@@ -280,7 +285,16 @@ export function createProductionApprovalGateway(options: {
       },
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;
+        const changes = repository.storedChanges();
+        let memory:
+          | {
+              readonly revisions: readonly unknown[];
+              readonly at: number;
+              readonly version: number;
+            }
+          | undefined;
         while (!signal?.aborted) {
+          const version = changes.version();
           const authority = options.authority();
           const decision = await options.access.authorize({
             authentication,
@@ -308,33 +322,53 @@ export function createProductionApprovalGateway(options: {
           }
           const approvals = await authorization.approvalChangeMarker(ownerId, agentId);
           const now = clock.now();
-          const version = JSON.stringify([
+          if (
+            memory === undefined ||
+            (memory.version !== version &&
+              performance.now() - memory.at >= BETWEEN_MEMORY_LOOKS_MILLISECONDS)
+          )
+            memory = {
+              at: performance.now(),
+              version,
+              revisions: [
+                await options.memoryControl?.revision(),
+                await options.waitingControl?.revision(),
+              ],
+            };
+          const seen = JSON.stringify([
             authority,
             await searchAuthorization.revision(),
-            await options.memoryControl?.revision(),
-            await options.waitingControl?.revision(),
+            ...memory.revisions,
             approvals.count,
             approvals.revisionTotal,
             approvals.pending.map((approval) => [approval.id, now >= approval.expiresAt]),
           ]);
           if (signal?.aborted) return;
-          if (version !== previous) {
-            previous = version;
+          if (seen !== previous) {
+            previous = seen;
             yield {
               kind: "snapshot_required",
               scope: { ownerId, agentId },
               reason: "state_changed",
             };
           }
-          try {
-            await wait(1000, undefined, {
-              ...(signal ? { signal } : {}),
-              ref: false,
-            });
-          } catch (error) {
-            if (signal?.aborted) return;
-            throw error;
-          }
+          const memoryLookDue =
+            memory.version === version
+              ? LOOK_ANYWAY_MILLISECONDS
+              : memory.at + BETWEEN_MEMORY_LOOKS_MILLISECONDS - performance.now();
+          const nextExpiry = approvals.pending
+            .map(({ expiresAt }) => Date.parse(expiresAt) - Date.parse(now))
+            .filter((remaining) => remaining > 0);
+          await storedChangeAfter({
+            changes,
+            version,
+            atMostMilliseconds: Math.max(
+              1,
+              Math.min(LOOK_ANYWAY_MILLISECONDS, memoryLookDue, ...nextExpiry),
+            ),
+            signal,
+          });
+          await wait(BETWEEN_LOOKS_MILLISECONDS, undefined, { ref: false });
         }
       },
     },

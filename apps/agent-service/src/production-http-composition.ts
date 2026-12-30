@@ -1436,6 +1436,7 @@ export async function createProductionHttpComposition(
         agentId,
         mainThread,
         threads,
+        changes: repository.storedChanges(),
         commands: threadCommands,
         runs: repository.runLifecycle(ownerId, agentId, authority),
         ledger: repository.decisionLedger(),

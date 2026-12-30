@@ -246,6 +246,7 @@ async function open(input: {
     protector,
     clock,
     delivery: new ProductionInboxDelivery({
+      changes: repository.storedChanges(),
       ...scope,
       mainThread: ready.mainThread,
       threads: repository.threadRepository(),
@@ -257,7 +258,7 @@ async function open(input: {
       payloads,
       protector,
       clock,
-      pollMs: 5,
+      lookAnywayMs: 5,
       subthreads: ready.subthreads,
       searchTexts: new Map(),
       wakeRuns: () => undefined,
