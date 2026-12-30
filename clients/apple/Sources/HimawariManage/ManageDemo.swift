@@ -16,6 +16,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herWaiting = "next-15-her-waiting"
     case herApprovalFromPush = "next-20-her-approval-from-push"
     case herApprovalsOffline = "next-20-her-approvals-offline"
+    case herApprovalsRefused = "next-20-her-approvals-refused"
     case herApprovalsUnread = "next-20-her-approvals-unread"
     case herAgent = "next-15-her-agent"
     case herAgentMemories = "next-15-her-agent-memories"
@@ -290,6 +291,8 @@ public struct ManageDemoView: View {
             her([], opening: HerOpening(.approvals(approvalId: DeviceActionsDemo.pending[1].id)))
         case .herApprovalsOffline:
             her([.approvals], actions: .demo(offline: true))
+        case .herApprovalsRefused:
+            her([.approvals], actions: .demo(refused: true))
         case .herApprovalsUnread:
             her([.approvals], actions: WaitingDemo.unreadable())
         case .herAgent:

@@ -112,6 +112,13 @@ final class AbilitiesStoreTests: XCTestCase {
         XCTAssertEqual(store.problem, DeviceActionsText.changed)
     }
 
+    func testAChoiceTheServerCouldNotSaveIsNotCalledANetworkProblem() async throws {
+        let (store, ability) = try await loaded(AbilitiesServer(status: 500))
+        await store.choose(ability, .never)
+        XCTAssertEqual(store.abilities?.first?.choice, .act)
+        XCTAssertEqual(store.problem, DeviceActionsText.refused)
+    }
+
     func testTheNewAnswerShowsWhileItIsBeingSentAndGoesBackOnlyWhenRefused() async throws {
         for (status, after) in [(200, DeviceAbilityChoice.never), (409, .act)] {
             let server = AbilitiesServer(status: status)
