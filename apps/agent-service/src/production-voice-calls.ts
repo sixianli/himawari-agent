@@ -40,7 +40,10 @@ export interface ProductionVoiceCallsOptions {
   readonly pace: VoiceCallPace;
   readonly words: VoiceCallOptions["words"];
   readonly clock: ClockPort;
-  readonly conversation: (place: VoiceCallPlace) => {
+  readonly conversation: (
+    place: VoiceCallPlace,
+    view: CallView | null,
+  ) => {
     readonly brain: VoiceBrainPort;
     readonly reading: VoiceReadingPort;
   };
@@ -252,7 +255,7 @@ export class ProductionVoiceCalls {
   #call(live: LiveCall, phone: VoicePhone): void {
     const { pace, words, conversation, ear, onFailure, onReport, checkAllowedMs } = this.#options;
     const { callId } = live.place;
-    const { brain, reading } = conversation(live.place);
+    const { brain, reading } = conversation(live.place, live.view);
     const call = new VoiceCall({
       id: callId,
       pace,

@@ -78,6 +78,7 @@ export interface ProductionVoiceOptions {
   readonly commands: ThreadCommandService;
   readonly approvals: Pick<AuthorizationStorePort, "listApprovals">;
   readonly gateway: Pick<AgentThreadGatewayPort, "watchExecution">;
+  readonly live: ProductionVoiceBrainOptions["live"] | undefined;
   readonly authority: () => ThreadGatewayCommand["authority"];
   readonly modelSelection: () => Promise<RunModelSelection | null>;
   readonly payloads: PayloadStorePort;
@@ -104,8 +105,9 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
   const { configuration, threads, payloads, protector, clock, onFailure } = options;
   const voice = configuration.voiceCall;
   if (!voice) return null;
-  const { calls: liveCalls } = options;
+  const { calls: liveCalls, live } = options;
   if (!liveCalls) throw new Error("VOICE_CALL_REGISTER_REQUIRED");
+  if (!live) throw new Error("VOICE_CALL_LIVE_WORDS_REQUIRED");
   const { ownerId, agentId } = configuration;
   const { view } = voice;
   const readText = async (contentRef: string) => {
@@ -138,7 +140,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
     onReport: options.onReport,
     onPhoneCondition: options.onPhoneCondition,
     onFailure,
-    conversation: ({ callId, threadId, sessionId, deviceId, authentication }) => {
+    conversation: ({ callId, threadId, sessionId, deviceId, authentication }, shown) => {
       const thread = new ProductionVoiceThread({
         ownerId,
         agentId,
@@ -162,9 +164,11 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
         threads,
         runs: options.runs,
         calls: liveCalls,
+        view: shown,
         ahead: options.ahead ?? null,
         clock,
         wake: options.wake,
+        live,
         ...(options.readAloud ? { readAloud: options.readAloud } : {}),
         readText,
         waitingApprovals: async () => {
