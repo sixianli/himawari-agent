@@ -1060,7 +1060,7 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.review-due": {
-    "sha256": "6d9952f38c7b28d2957981cd1c4a9163f37af42df69859351cb61c53029e7438",
+    "sha256": "f0f3fcf5414c1e559bd7829eda77fb6ffe97161d20087d34c5877ef3c4f095fa",
     "changedIn": "I-261231-v2kz",
     "reason": "答话时常忘了记漏说，回顾时又把“记下了”和问了才答当成提醒过：结束前没有 missed_record 就让它按事实逐句核对一次"
   },
@@ -2560,7 +2560,7 @@
     "reason": "答话时常忘了记漏说，回顾自己也会跳过：结束前没有 missed_record 就再问一次，写明问了才答的不算提醒过"
   },
   "reviews.ending.unrecorded": {
-    "sha256": "b00024bb75983fb8baf25d013b27baf95d53e504d1a4a647de0f2a5bacb89a40",
+    "sha256": "2896becf8df64d0692e1df07aaac1133cbfe33829cf29f92dce6d855a45f93df",
     "changedIn": "I-261231-v2kz",
     "reason": "答话时常忘了记漏说，回顾时又把“记下了”和问了才答当成提醒过：结束前没有 missed_record 就让它按事实逐句核对一次"
   },

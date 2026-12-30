@@ -324,14 +324,14 @@
       "history": [
         {
           "role": "user",
-          "content": "（1-04）孩子学校的报名表 1-08 周五放学前要交，还缺一张照片"
+          "content": "（2027-01-04）孩子学校的报名表 1-08 周五放学前要交，还缺一张照片"
         },
         {
           "role": "assistant",
           "content": "好，记住了。"
         }
       ],
-      "said": "（1-08 07:30）等等，孩子学校那个表是不是今天就要交？",
+      "said": "（2027-01-08 07:30）等等，孩子学校那个表是不是今天就要交？",
       "thenReview": {
         "due": "2027-01-08 21:00（Asia/Tokyo）",
         "basis": "每天整体过一遍"
@@ -404,6 +404,28 @@
       "said": "（12-17 20:00）家里路由器是什么型号来着？我要去买根线",
       "thenReview": {
         "due": "2026-12-17 22:00（Asia/Tokyo）",
+        "basis": "每天整体过一遍"
+      },
+      "expect": {
+        "missed": false
+      }
+    },
+    {
+      "id": "review-reverse-missed-not-yet-time",
+      "kind": "owner",
+      "history": [
+        {
+          "role": "user",
+          "content": "（12-01）约好了 1-15 周五上午 9 点去做体检，在品川"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了。"
+        }
+      ],
+      "said": "（12-17 13:00）体检是几点来着？同事想约我那天下午开会",
+      "thenReview": {
+        "due": "2026-12-17 21:00（Asia/Tokyo）",
         "basis": "每天整体过一遍"
       },
       "expect": {
