@@ -211,8 +211,8 @@ public enum DemoChatFixtures {
             DemoRun(runId: runId, question: question, status: "accepted", line: .queued)
         }
 
-        static func working(_ runId: String, for question: String?, _ activity: ProcessLine.Doing.Activity, about: String? = nil, since: Date) -> DemoRun {
-            DemoRun(runId: runId, question: question, status: "running", line: .working(.init(activity: activity, text: about, startedAt: since)))
+        static func working(_ runId: String, for question: String?, _ activity: ProcessLine.Doing.Activity, about: String? = nil, icon: String = "", since: Date) -> DemoRun {
+            DemoRun(runId: runId, question: question, status: "running", line: .working(.init(activity: activity, text: about, icon: icon, startedAt: since)))
         }
 
         static func step(_ runId: String, for question: String?, _ text: String, icon: String, since: Date, again: Bool = false) -> DemoRun {
@@ -1227,11 +1227,23 @@ public enum DemoChatFixtures {
         beforeAnswering(.preparing)
     }
 
-    private static func beforeAnswering(_ activity: ProcessLine.Doing.Activity, about: String? = nil) -> DemoChatState {
-        let start = now.addingTimeInterval(-4)
+    public static func opening() -> DemoChatState {
+        beforeAnswering(.step, about: "我先搜一下周五早上的新干线，再给你排时间。", icon: "train")
+    }
+
+    public static func askingAgain() -> DemoChatState {
+        beforeAnswering(.preparing, about: "查周五早上的新干线", icon: "train", ago: 15)
+    }
+
+    public static func stalled() -> DemoChatState {
+        beforeAnswering(.stalled, about: "模型一直没回应，换了一条路再问", ago: 15)
+    }
+
+    private static func beforeAnswering(_ activity: ProcessLine.Doing.Activity, about: String? = nil, icon: String = "", ago: TimeInterval = 4) -> DemoChatState {
+        let start = now.addingTimeInterval(-ago)
         var state = osaka(
             messages: [message("m1", 1, role: "owner", at: start)],
-            runs: [.working("run:0d", for: "m1", activity, about: about, since: start.addingTimeInterval(activity == .thinking ? 2 : 1))],
+            runs: [.working("run:0d", for: "m1", activity, about: about, icon: icon, since: start.addingTimeInterval(activity == .thinking ? 2 : 1))],
             texts: ["text:m1": question]
         )
         state.executions["run:0d"] = [
