@@ -14,8 +14,8 @@ import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import { CHAT_DELETION_OFFER_CAPABILITY_REF } from "./production-chat-deletion-offer.js";
 import {
-  OWNER_TELL_CAPABILITY_REF,
   END_CALL_CAPABILITY_REF,
+  OWNER_TELL_CAPABILITY_REF,
   REPLY_SKIP_CAPABILITY_REF,
   RUNTIME_CONTEXT_EXECUTOR,
   TOOL_RESULT_RECALL_CAPABILITY_REF,
@@ -84,6 +84,7 @@ import {
   TRIAL_WORK_CAPABILITY_REF,
 } from "./production-trial-checks.js";
 import { VAULT_LIST_CAPABILITY_REF } from "./production-vault-tools.js";
+import { VIEW_LOOK_CAPABILITY_REF } from "./production-view-look.js";
 import {
   SKILL_CHOICE_CAPABILITY_REF,
   SKILL_DESCRIPTION_CAPABILITY_REF,
@@ -470,6 +471,22 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     executor: "owner_scoped",
     deduplication: "run_and_tool_call",
     detail: detail({ zh: "打开一条记忆", en: "Open a memory", ja: "記憶を開く" }, "number"),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "view_look",
+    family: "builtin",
+    capabilityRef: VIEW_LOOK_CAPABILITY_REF,
+    operation: "read",
+    targetType: "owner-view",
+    resultOrigin: "external",
+    authorization: "read",
+    executor: "owner_scoped",
+    deduplication: "run_and_tool_call",
+    detail: detail(
+      { zh: "看你给它看的画面", en: "Look at what you are showing", ja: "見せている画面を見る" },
+      "question",
+    ),
   },
   {
     ...READ_DEFAULTS,

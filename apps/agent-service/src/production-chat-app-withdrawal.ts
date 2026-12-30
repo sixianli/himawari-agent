@@ -29,7 +29,6 @@ export interface ChatAppWithdrawalOptions extends Scope {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly files: Pick<ProductionChatFiles, "discard">;
-  readonly changed: () => void;
   readonly now: () => string;
 }
 
@@ -155,6 +154,5 @@ export function chatAppWithdraw(options: ChatAppWithdrawalOptions): ChatAppWithd
           unused.add(ref);
     }
     for (const ref of unused) await payloads.delete(ref);
-    if (replacements.length > 0) options.changed();
   };
 }

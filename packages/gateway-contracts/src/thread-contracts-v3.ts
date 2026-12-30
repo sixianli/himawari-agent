@@ -62,13 +62,11 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.online_computer_snapshot",
   "thread.rounds",
   "thread.rounds_snapshot",
-  "thread.search",
   "thread.lineage",
   "thread.snapshot",
   "thread.collection_snapshot",
   "thread.main_snapshot",
   "thread.detail_snapshot",
-  "thread.search_snapshot",
   "thread.lineage_snapshot",
   "thread.deletion_impact_snapshot",
   "thread.command_result",
@@ -382,19 +380,6 @@ export const mainThreadV3QuerySchema = object({
   ...envelope("query", "thread.main"),
   payload: object({}),
 });
-export const searchThreadsV3QuerySchema = object({
-  ...envelope("query", "thread.search"),
-  payload: object({
-    queryRef: machineString,
-    tokenRefs: array(machineString),
-    projectionVersion: machineString,
-    statuses: array(threadStatusSchema),
-    jobStatuses: array(enumeration(["active", "paused", "revoked"])),
-    updatedAfter: nullable(timestamp),
-    updatedBefore: nullable(timestamp),
-    ...page,
-  }),
-});
 export const threadLineageV3QuerySchema = object({
   ...envelope("query", "thread.lineage"),
   payload: object({ threadId: machineString }),
@@ -696,20 +681,6 @@ export const threadDetailSnapshotV3Schema = object({
     messages: array(threadMessageSummaryV3Schema),
     runs: array(threadRunSummaryV3Schema),
     nextSequence: nullable(integer(1)),
-    snapshotRef: machineString,
-    generatedAt: timestamp,
-  }),
-});
-
-export const threadSearchSnapshotV3Schema = object({
-  ...envelope("snapshot", "thread.search_snapshot"),
-  payload: object({
-    queryRef: machineString,
-    projectionVersion: machineString,
-    threads: array(threadSummaryV3Schema),
-    nextCursor: nullable(machineString),
-    degraded: booleanValue,
-    reasonCode: nullable(machineString),
     snapshotRef: machineString,
     generatedAt: timestamp,
   }),
@@ -1213,13 +1184,11 @@ const schemasByType = {
   "thread.list": listThreadsV3QuerySchema,
   "thread.detail": threadDetailV3QuerySchema,
   "thread.main": mainThreadV3QuerySchema,
-  "thread.search": searchThreadsV3QuerySchema,
   "thread.lineage": threadLineageV3QuerySchema,
   "thread.snapshot": threadSnapshotV3Schema,
   "thread.collection_snapshot": threadCollectionSnapshotV3Schema,
   "thread.main_snapshot": mainThreadSnapshotV3Schema,
   "thread.detail_snapshot": threadDetailSnapshotV3Schema,
-  "thread.search_snapshot": threadSearchSnapshotV3Schema,
   "thread.lineage_snapshot": threadLineageSnapshotV3Schema,
   "thread.deletion_impact_snapshot": threadDeletionImpactSnapshotV3Schema,
   "thread.command_result": threadCommandResultV3Schema,

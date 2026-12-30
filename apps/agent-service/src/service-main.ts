@@ -138,7 +138,7 @@ import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { examCandidates, readFirstListed, writeExamCandidates } from "./exam-candidates.js";
 import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
-import { LiveCalls } from "./live-calls.js";
+import { callsHeardIn, LiveCalls } from "./live-calls.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
@@ -315,6 +315,7 @@ import { ProductionPerceptionExtraction } from "./production-perception-extracti
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import { ProductionPerceptionTools } from "./production-perception-tools.js";
 import { createProductionPhone } from "./production-phone.js";
+import { toolsThatCount } from "./production-phone-practice.js";
 import {
   createProactivePushSource,
   PROACTIVE_MAX_OUTPUT_TOKENS,
@@ -384,6 +385,7 @@ import { ProductionTrials } from "./production-trials.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionUntoldResults } from "./production-untold-results.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
+import { ProductionViewLook } from "./production-view-look.js";
 import {
   type CancelRun,
   type ReplacedCard,
@@ -950,16 +952,13 @@ export async function startTenantRuntime(
   let vault: VaultService | undefined;
   let browserWarmth: BrowserWarmth | undefined;
   let runs: ReturnType<typeof createProductionRunComposition> | undefined;
-  const liveCalls = new LiveCalls(async (runId) => {
-    const scope = { ownerId: configuration.ownerId, agentId: configuration.agentId };
-    const threads = requireValue(repository).threadRepository();
-    const heard = await threads.readRunOwnerMessages({ ...scope, runId: runId as never });
-    const spoken = await threads.readCallSpeech({
-      ...scope,
-      messageIds: heard.map(({ messageId }) => messageId),
-    });
-    return spoken.map(({ callId }) => callId);
-  });
+  const liveCalls = new LiveCalls((runId) =>
+    callsHeardIn(
+      requireValue(repository).threadRepository(),
+      { ownerId: configuration.ownerId, agentId: configuration.agentId },
+      runId,
+    ),
+  );
   let runDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
   let modelRoute: ModelRouteMonitor | undefined;
@@ -2583,7 +2582,11 @@ export async function startTenantRuntime(
           store: repository.owed(),
           sources: [
             ...builtInAbilitySources({
-              tools: () => tools.mainConversationTools(),
+              tools: async () =>
+                toolsThatCount(
+                  await tools.mainConversationTools(),
+                  configuration.runPolicy?.phone?.line.endpoint,
+                ),
               skills: () => skills.book.usable(),
               devices: () => pairedDevices.listDevices(perceptionScope),
               deviceActions: () => deviceActionTools.actions(),
@@ -3240,6 +3243,16 @@ export async function startTenantRuntime(
                 }),
             })
           : null;
+      const shownInCalls = configuration.voiceCall?.view;
+      const viewEye = shownInCalls && modelComposition.composition.viewEye?.(shownInCalls);
+      const viewLook =
+        shownInCalls && viewEye
+          ? new ProductionViewLook({
+              calls: liveCalls,
+              eye: viewEye,
+              pictures: shownInCalls.glancePictures,
+            })
+          : undefined;
       const tools = new ProductionRuntimeTools({
         timeZone: ownerTimeZone,
         ...(phone ? { phoneCalls: phone.tool } : {}),
@@ -3265,6 +3278,7 @@ export async function startTenantRuntime(
             ? inboxRuns.mayStaySilent(runId)
             : (await runSources.read(runId as never))?.viaCall === true,
         spokenInCall: (runId) => liveCalls.spokenInCall(runId),
+        ...(viewLook ? { viewLook } : {}),
         reviews: { schedule: reviews, missed: missedRecords },
         owed,
         recovery,
@@ -4509,7 +4523,7 @@ export async function startTenantRuntime(
             if (reclaim.remaining === 0 || reclaim.reclaimed === 0) break;
             await new Promise((resolve) => setImmediate(resolve));
           }
-          if (swept.runs === 0 && reclaimedPages === 0) return;
+          if (swept.runs === 0 && swept.threadEvents === 0 && reclaimedPages === 0) return;
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
             event: "run-log-retention.swept",
@@ -5679,11 +5693,6 @@ export async function startTenantRuntime(
             targetRef,
             outcome,
             code: stableErrorCode(error),
-          }),
-        onSearchIndexDiagnostic: (diagnostic) =>
-          writeServiceDiagnostic(errorOutput, {
-            component: "agent-service",
-            ...diagnostic,
           }),
         onDevicePushFailed: (error) =>
           writeServiceDiagnostic(errorOutput, {

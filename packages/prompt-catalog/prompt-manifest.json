@@ -3619,6 +3619,21 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tool-result.view-look-failed": {
+    "sha256": "2c7bf5f622e086d51edccdfcee0e24f57b66ed2fcaf7878249b927121506ee99",
+    "changedIn": "ADR 0428 决定 17",
+    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
+  },
+  "tool-result.view-look-input-invalid": {
+    "sha256": "c0a7adf30dcb03db415c34efa0e08600d21b254118c7d4cad5030b5018546d04",
+    "changedIn": "ADR 0428 决定 17",
+    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
+  },
+  "tool-result.view-not-shown": {
+    "sha256": "49b83a7427c37078cf0c1fdb06dd8198d5aa67e10d757bf1791e2a6bb68545d0",
+    "changedIn": "ADR 0428 决定 17",
+    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
+  },
   "tool-results.acceptance-invalid": {
     "sha256": "18272de86f1ea5e3fdf78992785ff4e50cb7b8763d1fd0771e249f6c30d05ea2",
     "changedIn": "ADR 0368",
@@ -5078,6 +5093,16 @@
     "sha256": "b0ba7fe3b1c60f0facdc800cc1c028c175b58d3ca5a24ab92b3debba04d68896",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.view-look": {
+    "sha256": "01e020ef514d059765f6e49394488533129b3218d3b2988ac05bbe1647beda3b",
+    "changedIn": "ADR 0428 决定 17",
+    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
+  },
+  "tools.view-look.question": {
+    "sha256": "3f43f972b22e2fb68bfc1c42512c349e87af9d6c69635ad4f633798256c253a0",
+    "changedIn": "ADR 0428 决定 17",
+    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
   },
   "tools.view-results": {
     "sha256": "82c26b61a2f2af989d4542c02405559fec17bbf56582555f5470669bfe3af7c2",

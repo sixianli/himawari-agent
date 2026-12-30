@@ -183,6 +183,33 @@ describe("[ADR-0375] rows of a deleted round", () => {
     expect(dump()).toEqual(before);
   });
 
+  it("keeps working in the running service after a newer version drops a table, also for what was deleted before", () => {
+    database.exec(`
+      CREATE TABLE words_of_message (
+        message_id TEXT PRIMARY KEY REFERENCES thread_messages(id) ON DELETE CASCADE
+      ) STRICT;
+      INSERT INTO words_of_message VALUES ('message-one-owner'), ('message-two-owner');`);
+    const store = new RowBundleStore(database);
+    const deletedBefore = store.collect(ofRoundOne);
+    database.transaction(() => store.remove(deletedBefore))();
+    expect(deletedBefore.tables.map(({ table }) => table)).toContain("words_of_message");
+    const newer = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    newer.exec("DROP TABLE words_of_message");
+    newer.close();
+
+    const deletedAfter = store.collect([
+      { table: "thread_messages", where: "run_id = ?", parameters: ["run-two"] },
+    ]);
+    expect(deletedAfter.tables.map(({ table }) => table)).toEqual(["thread_messages"]);
+    database.transaction(() => store.restore(deletedBefore))();
+    expect(
+      database
+        .prepare("SELECT id FROM thread_messages WHERE run_id = 'run-one' ORDER BY id")
+        .pluck()
+        .all(),
+    ).toEqual(["message-one-agent", "message-one-owner"]);
+  });
+
   it("gives a row a new number when a later row took its place, and its children follow", () => {
     database.exec(`
       CREATE TABLE numbered (id INTEGER PRIMARY KEY, word TEXT NOT NULL) STRICT;

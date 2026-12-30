@@ -284,6 +284,7 @@ beforeEach(() => {
       unregisteredArtifacts: 0,
       more: false,
     })),
+    expireThreadEvents: vi.fn(async () => ({ events: 0, more: false })),
     purgeLegacy: vi.fn(async () => ({
       runs: 0,
       artifacts: 0,

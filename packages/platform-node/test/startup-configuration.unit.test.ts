@@ -480,6 +480,11 @@ describe("strict product configuration", () => {
       expect(parse(config(path.join(tmpdir(), "himawari-no-phone")))).toBeUndefined();
     });
 
+    it("[ADR-0402] reads a line that only rings the owner's own phone for practice", () => {
+      const line = { ...phone.line, endpoint: "PJSIP/practice" };
+      expect(parse(withPhone({ line }))?.line).toEqual(line);
+    });
+
     it.each([
       { name: "an unknown field", change: { price: 1 } },
       { name: "a number without its country", change: { number: "05012345678" } },

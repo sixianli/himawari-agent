@@ -13,7 +13,7 @@ import { createRunId, createThreadId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { expect } from "vitest";
 import { WebSocket } from "ws";
-import { LiveCalls } from "../../apps/agent-service/src/live-calls.ts";
+import { callsHeardIn, LiveCalls } from "../../apps/agent-service/src/live-calls.ts";
 import {
   createProductionVoice,
   type ProductionVoiceOptions,
@@ -102,7 +102,10 @@ function writesTheEndAfter(store: VoiceCallStorePort, wait: Promise<void>): Voic
 export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
   let port = options.port ?? 0;
   const origin = options.port ? `http://127.0.0.1:${options.port}` : "https://himawari.example";
-  const liveCalls = new LiveCalls(async () => []);
+  let started: Harness | undefined;
+  const liveCalls = new LiveCalls(async (runId) =>
+    started ? callsHeardIn(started.repository.threadRepository(), { ownerId, agentId }, runId) : [],
+  );
   const failures: string[] = [];
   const reports: VoiceCallReport[] = [];
   const conditions: { readonly microphone: string; readonly words: string }[] = [];
@@ -157,6 +160,7 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
       return voice;
     },
   });
+  started = h;
   await h.app.listen({ host: "127.0.0.1", port });
   port = (h.app.server.address() as AddressInfo).port;
   const stop = async () => {
