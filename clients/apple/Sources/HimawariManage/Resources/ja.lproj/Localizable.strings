@@ -74,3 +74,5 @@
 "handOver.loginNotSaved" = "ページには入力しましたが、金庫には保存できませんでした。";
 "macChrome.always" = "このサイトは今後も Mac を使う";
 "macChrome.openMyself" = "自分でサイトを開く";
+"macApp.always" = "今後も許可";
+"macApp.elsewhere" = "今後確認しないようにするには、その Mac で「今後も許可」を選んでください。";

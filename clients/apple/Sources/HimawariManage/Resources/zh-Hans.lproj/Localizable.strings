@@ -74,3 +74,5 @@
 "handOver.loginNotSaved" = "账号密码已经填进网页，但没存进保险箱。";
 "macChrome.always" = "这个网站以后都用 Mac";
 "macChrome.openMyself" = "我自己打开网站";
+"macApp.always" = "以后都行";
+"macApp.elsewhere" = "想以后都不问，在那台 Mac 上回答时点“以后都行”。";

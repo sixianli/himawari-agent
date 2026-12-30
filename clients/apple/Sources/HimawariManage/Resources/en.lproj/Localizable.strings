@@ -74,3 +74,5 @@
 "handOver.loginNotSaved" = "The account was filled into the page but not saved to the vault.";
 "macChrome.always" = "Always use my Mac for this site";
 "macChrome.openMyself" = "I’ll open the site myself";
+"macApp.always" = "Always allow";
+"macApp.elsewhere" = "To stop being asked, answer on that Mac and click “Always allow”.";

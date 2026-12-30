@@ -10,8 +10,10 @@ import Testing
     static let calculator = "com.apple.calculator"
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 
-    private func desk() -> MacSoftwareDesk {
-        MacSoftwareDesk(settings: MacSettingsStore(file: folder.appendingPathComponent("settings.json")), keptFiles: MacKeptFiles(folder: folder.appendingPathComponent("kept")))
+    private func store() -> MacSettingsStore { MacSettingsStore(file: folder.appendingPathComponent("settings.json")) }
+
+    private func desk(_ settings: MacSettingsStore? = nil) -> MacSoftwareDesk {
+        MacSoftwareDesk(settings: settings ?? store(), keptFiles: MacKeptFiles(folder: folder.appendingPathComponent("kept")))
     }
 
     private func apps(_ desk: MacSoftwareDesk, query: String? = nil) async throws -> [JSONObject] {
@@ -52,6 +54,34 @@ import Testing
         #expect(try await refusal(desk, .allow(disguised)) == MacSoftwareReason.notWhatTheCardSays.reason)
         #expect(try await refusal(desk, .open(disguised, file: nil)) == MacSoftwareReason.notWhatTheCardSays.reason)
         #expect(try await refusal(desk, .allow(MacAppName(bundleId: "com.example.none", name: "None"))) == MacSoftwareReason.refused(.notInstalled).reason)
+    }
+
+    @Test func alwaysPutsTheAppOnThisMacsListAndItStaysThereUntilTheOwnerRemovesIt() async throws {
+        let settings = store()
+        let desk = desk(settings)
+        let name = try #require(try await apps(desk).first { $0["bundleId"] == .string(Self.calculator) }?["name"]?.string)
+        desk.keep(MacAppName(bundleId: Self.calculator, name: name))
+        #expect(settings.settings.apps.map(\.bundleId) == [Self.calculator])
+        #expect(settings.standing(of: settings.settings.apps[0]) == .always)
+        #expect(store().settings.allowsApp(Self.calculator))
+        #expect(try await apps(desk).first { $0["bundleId"] == .string(Self.calculator) }?["allowed"] == .bool(true))
+        settings.removeApp(Self.calculator)
+        #expect(!store().settings.allowsApp(Self.calculator))
+        #expect(try await refusal(desk, .open(MacAppName(bundleId: Self.calculator, name: name), file: nil)) == MacSoftwareReason.refused(.askAboutTheApp).reason)
+    }
+
+    @Test func alwaysIsNotPossibleForADisguisedAppOrOneHimawariNeverTouches() throws {
+        let settings = store()
+        let desk = desk(settings)
+        let passwords = "com.apple.Passwords"
+        let app = try #require(NSWorkspace.shared.urlForApplication(withBundleIdentifier: passwords))
+        let name = FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
+        for refused in [MacAppName(bundleId: Self.calculator, name: "Notes of the owner"), MacAppName(bundleId: passwords, name: name), MacAppName(bundleId: "com.example.none", name: "None")] {
+            #expect(!desk.canKeep(refused))
+            desk.keep(refused)
+        }
+        settings.addApps([app])
+        #expect(settings.settings.apps.isEmpty)
     }
 
     @Test func workThatEndedAndCopiesNobodyKeptAreSaidSo() async throws {

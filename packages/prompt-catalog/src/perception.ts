@@ -847,7 +847,7 @@ export const TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_ALLOW = fixedPrompt({
   usedBy: [REGISTRY_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "请用户同意你这一次用这个软件，每次都会问他。bundleId 和 app 照 mac_app.list 里的 bundleId 和 name 写。mac_app.open 说用户还没同意时才用；list 里 allowed 已经是 true 就不用问。",
+  text: "请用户同意你用这个软件，他可以只同意这一次，也可以在那台 Mac 上选以后都行。bundleId 和 app 照 mac_app.list 里的 bundleId 和 name 写；task 用用户的语言写一两句话，说清你要在这个软件里打开什么、改什么、会不会发给别人，这几句会原样给他看。mac_app.open 说用户还没同意时才用；list 里 allowed 已经是 true 就不用问。",
 });
 
 export const TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_OPEN = fixedPrompt({

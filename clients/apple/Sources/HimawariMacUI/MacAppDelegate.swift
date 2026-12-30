@@ -18,11 +18,12 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
 
     public override init() {
         let settings = MacSettingsStore()
-        let alsoDoes = MacSoftwareDesk.forThisMac(settings).map { [MacSoftwareActions(desk: $0)] } ?? []
+        let desk = MacSoftwareDesk.forThisMac(settings)
+        let alsoDoes = desk.map { [MacSoftwareActions(desk: $0)] } ?? []
         #if DEBUG
-        let app = MacWindowDemo.output == nil ? AppModel(kind: .mac, alsoDoes: alsoDoes) : MacWindowDemo.app()
+        let app = MacWindowDemo.output == nil ? AppModel(kind: .mac, alsoDoes: alsoDoes, macApps: desk?.keeper) : MacWindowDemo.app()
         #else
-        let app = AppModel(kind: .mac, alsoDoes: alsoDoes)
+        let app = AppModel(kind: .mac, alsoDoes: alsoDoes, macApps: desk?.keeper)
         #endif
         menu = MenuBarModel(app: app, settings: settings)
         main = MacMainModel(app: app)

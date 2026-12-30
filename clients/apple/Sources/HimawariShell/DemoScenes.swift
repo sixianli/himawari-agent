@@ -105,6 +105,7 @@ enum DemoScene: String, CaseIterable {
     case chatBrowserStarts = "next-20-chat-browser-starts"
     case chatMacCard = "next-21-chat-mac-card"
     case chatMacAwayCard = "next-21-chat-mac-away-card"
+    case chatMacAppCard = "next-21-chat-mac-app-card"
     case herAbout = "next-6-her-about"
     case herAboutRecallPickSlow = "next-23-her-about-recall-pick-slow"
     case herAboutProcessorBusy = "next-23-her-about-processor-busy"
@@ -664,6 +665,8 @@ struct DemoSceneView: View {
             DemoMacChromeChat(away: false)
         case .chatMacAwayCard:
             DemoMacChromeChat(away: true)
+        case .chatMacAppCard:
+            DemoMacAppChat()
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
@@ -1315,6 +1318,18 @@ struct DemoPaymentChat: View {
 
     var body: some View {
         ChatView(store: chat, threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
+    }
+}
+
+struct DemoMacAppChat: View {
+    @State private var actions = DeviceActionsModel.demoMacApp(runId: DemoChatFixtures.opensSiteRunId, onThisMac: false)
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.opensMacApp()), threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
                 AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
             })

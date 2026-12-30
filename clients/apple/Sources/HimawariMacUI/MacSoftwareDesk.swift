@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import HimawariCore
+import HimawariManage
 
 @MainActor
 final class MacSoftwareDesk {
@@ -89,6 +90,23 @@ final class MacSoftwareDesk {
         if let never = MacSoftwareGate(himawari: Bundle.main.bundleIdentifier).neverUses(registration) { throw MacSoftwareProblem.refused(never) }
         allowedOnce[app.bundleId] = .now
         return ["allowed": .bool(true)]
+    }
+
+    func canKeep(_ app: MacAppName) -> Bool {
+        guard let registration = try? registration(of: app) else { return false }
+        return MacSoftwareGate(himawari: Bundle.main.bundleIdentifier).neverUses(registration) == nil
+    }
+
+    func keep(_ app: MacAppName) {
+        guard canKeep(app), let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleId) else { return }
+        settings.addApps([url])
+    }
+
+    var keeper: MacAppKeeper {
+        MacAppKeeper(
+            canKeep: { [weak self] in self?.canKeep(MacAppName(bundleId: $0.bundleId, name: $0.name)) ?? false },
+            keep: { [weak self] in self?.keep(MacAppName(bundleId: $0.bundleId, name: $0.name)) }
+        )
     }
 
     private func open(_ app: MacAppName, file: String?, within limit: Int?) async throws -> JSONObject {

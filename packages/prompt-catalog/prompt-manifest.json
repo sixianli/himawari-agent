@@ -9,6 +9,11 @@
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
+  "acceptance.user-words": {
+    "sha256": "c0fbe7c5cd63b14d22a034785d5259363d78bf0e62ab96018dcc057b171b9509",
+    "changedIn": "ADR 0414",
+    "reason": "把用户原话由程序照抄给验收的人，对不上的照原话算"
+  },
   "approval.board.header": {
     "sha256": "32e8e0076ac5380b7072e8aa6718dc05cdf87715a322d335310874550fadbc8a",
     "changedIn": "ADR 0383",
@@ -2129,6 +2134,16 @@
     "changedIn": "ADR 0414",
     "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
   },
+  "projects.next.final-check": {
+    "sha256": "f15bcfa957de1406c896af86c7cae1de97ff5b6d21ddd55e3961fee819cb9524",
+    "changedIn": "ADR 0414",
+    "reason": "同上，要总验的项目的下一步"
+  },
+  "projects.next.say-done": {
+    "sha256": "6222b2f346bbb7e06cde8c593ff2f085ec3a219d82d67e324c3aed94be4fa16d",
+    "changedIn": "ADR 0414",
+    "reason": "同上，不用总验的项目的下一步"
+  },
   "projects.no-commits": {
     "sha256": "634821f4d0d27597a83527d32572e64dac5bea1b2ad2903b2c5a420bb687fff5",
     "changedIn": "ADR 0366",
@@ -2304,6 +2319,11 @@
     "changedIn": "ADR 0366",
     "reason": "几件事同时做、解冲突、排队合并的说明"
   },
+  "projects.requirement.after-refusal": {
+    "sha256": "30248ab0d1749a4c9505d95e5c96df97a06d503380ccc79cc1433156a673911a",
+    "changedIn": "ADR 0414",
+    "reason": "每次验收和总验都固定有一条：拒绝一次以后接着用还对；考试里拒绝以后紧接着的下一个请求会出错，几道验收都没试到"
+  },
   "projects.requirement.both-sides": {
     "sha256": "9faa0d57e530e89f7e2fcdf788462a7690fdb808f29b9c2e4e02fdb5ce8243e8",
     "changedIn": "ADR 0366",
@@ -2344,6 +2364,11 @@
     "changedIn": "ADR 0366",
     "reason": "几件事同时做、解冲突、排队合并的说明"
   },
+  "projects.requirement.user-words": {
+    "sha256": "f83c4eb4ec69d203d3f2ed62d414496825b9ebc63033826c5f064de56e253ddf",
+    "changedIn": "ADR 0414",
+    "reason": "每次验收和总验都固定有一条对着用户原话和他点名的规格原文核"
+  },
   "projects.requirements-revised": {
     "sha256": "2d2c7e27698e22ffe9411423108f061b6b1208c2ae65b1f91a26609bdfff4e66",
     "changedIn": "ADR 0414",
@@ -2358,6 +2383,11 @@
     "sha256": "dbb24605ac806001d848f1bc9b91f98d7c538ddf1a7fb1ee2279bc5a51f0d83b",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.result.all-in-main": {
+    "sha256": "8fbd762193bb42dade2bd1cd661ec6f3ff51f7785f1a9d97cbe33013c3cd5227",
+    "changedIn": "ADR 0414",
+    "reason": "最后一件合好时主分支检查还没跑完，总验开不了；跑完以后由程序再叫一次统筹，不然项目一直停着"
   },
   "projects.result.ask-to-land": {
     "sha256": "cbd6f8b1aff87bf653222457f809dd1f328215b9d53e1b934f43161d05a80626",
@@ -4565,9 +4595,9 @@
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
   "tools.result.device-action.usage.mac-app-allow": {
-    "sha256": "48cf2635c10a3b84c6e0dc1630abe06ee0cd712b3e8228270685151bd4c83716",
-    "changedIn": "ADR 0399 第 2 步",
-    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
+    "sha256": "22743c0a9c9ec0688fc2b95136ae9a3b4b141106c9578e6516f18b7af2681cc1",
+    "changedIn": "2024",
+    "reason": "ADR 0399：卡上说清要在那个软件里做什么，并让用户能选以后都行"
   },
   "tools.result.device-action.usage.mac-app-change": {
     "sha256": "217fa14203110f96f25c40a87a9c70f2cf12c8344fa79bd6987deae73c7518f7",
@@ -4618,11 +4648,6 @@
     "sha256": "6219c7438b03f7382ce3f5c0f5c48d967340066beb6542dcad0339484caa131d",
     "changedIn": "ADR 0428",
     "reason": "挂断之后告诉模型通话已经结束，不用再写话"
-  },
-  "tools.result.goes-on-aside": {
-    "sha256": "1e60458121092684baca017df0d5216213126f55b2e1a5db932a0f086592ab68",
-    "changedIn": "ADR 0395",
-    "reason": "旧任务让路时手上那一步还没有结果，Pi 会自动补一条出错的“No result provided”，主对话以为没查到，就重查一遍、再说一遍；改成照实说它还在做"
   },
   "tools.result.files.changed-since": {
     "sha256": "02262e2c6f107f7b8e64a749c936c8beaed22cbb0cbb4b9eb05affdfbe04510f",
@@ -4678,6 +4703,11 @@
     "sha256": "93e9b2f4d772098e0f1dc8e64c4e092696b6a3b1be5a70ef0e26943c9ac0cda6",
     "changedIn": "ADR 0427",
     "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.goes-on-aside": {
+    "sha256": "1e60458121092684baca017df0d5216213126f55b2e1a5db932a0f086592ab68",
+    "changedIn": "ADR 0395",
+    "reason": "旧任务让路时手上那一步还没有结果，Pi 会自动补一条出错的“No result provided”，主对话以为没查到，就重查一遍、再说一遍；改成照实说它还在做"
   },
   "tools.result.health-read.fallback": {
     "sha256": "1c14d309768d42c7c1f901b6280c67f2fe5195e28a970b56ece83cbec8941cf5",
@@ -5228,35 +5258,5 @@
     "sha256": "72e306a7e6176d51239a4fc5b11120d983ad1c84a99cf17c0878f663c904d16f",
     "changedIn": "ADR 0401",
     "reason": "换成套餐里的 DeepSeek 看图后，糊图上会先说看不清、又说是一页纸：先看清不清楚，糊得认不出就直说，连纸、盒子、布这样的大类也要看清轮廓才说"
-  },
-  "acceptance.user-words": {
-    "sha256": "c0fbe7c5cd63b14d22a034785d5259363d78bf0e62ab96018dcc057b171b9509",
-    "changedIn": "ADR 0414",
-    "reason": "把用户原话由程序照抄给验收的人，对不上的照原话算"
-  },
-  "projects.next.final-check": {
-    "sha256": "f15bcfa957de1406c896af86c7cae1de97ff5b6d21ddd55e3961fee819cb9524",
-    "changedIn": "ADR 0414",
-    "reason": "同上，要总验的项目的下一步"
-  },
-  "projects.next.say-done": {
-    "sha256": "6222b2f346bbb7e06cde8c593ff2f085ec3a219d82d67e324c3aed94be4fa16d",
-    "changedIn": "ADR 0414",
-    "reason": "同上，不用总验的项目的下一步"
-  },
-  "projects.requirement.after-refusal": {
-    "sha256": "30248ab0d1749a4c9505d95e5c96df97a06d503380ccc79cc1433156a673911a",
-    "changedIn": "ADR 0414",
-    "reason": "每次验收和总验都固定有一条：拒绝一次以后接着用还对；考试里拒绝以后紧接着的下一个请求会出错，几道验收都没试到"
-  },
-  "projects.requirement.user-words": {
-    "sha256": "f83c4eb4ec69d203d3f2ed62d414496825b9ebc63033826c5f064de56e253ddf",
-    "changedIn": "ADR 0414",
-    "reason": "每次验收和总验都固定有一条对着用户原话和他点名的规格原文核"
-  },
-  "projects.result.all-in-main": {
-    "sha256": "8fbd762193bb42dade2bd1cd661ec6f3ff51f7785f1a9d97cbe33013c3cd5227",
-    "changedIn": "ADR 0414",
-    "reason": "最后一件合好时主分支检查还没跑完，总验开不了；跑完以后由程序再叫一次统筹，不然项目一直停着"
   }
 }

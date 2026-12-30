@@ -30,6 +30,7 @@ import {
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import type { ActionKind } from "../ports/authorization.js";
+import type { DeviceActionCard } from "../ports/device-actions.js";
 import { PAIRED_DEVICE_KINDS, type PairedDeviceKind } from "../ports/paired-devices.js";
 import type { DeviceMirrorKind, PerceptionSense } from "../ports/perception.js";
 import { WEB_PUSH_LOCALES } from "../ports/web-push.js";
@@ -153,6 +154,7 @@ export interface DeviceActionRegistration {
   readonly abilityTitle?: DeviceActionDetail;
   readonly followsAbility?: string;
   readonly title: DeviceActionDetail;
+  readonly card?: (args: DeviceActionArguments) => DeviceActionCard;
   readonly confirmLabel: DeviceActionLabel;
   readonly declineLabel: DeviceActionDetail;
   readonly detail: (
@@ -1486,7 +1488,7 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
     name: "mac_app.allow",
     schemaVersion: 1,
     deviceKinds: MAC,
-    parameters: { bundleId: text(200), app: text(200) },
+    parameters: { bundleId: text(200), app: text(200), task: text(300) },
     target: null,
     actionKind: "CREDENTIAL_OR_ACCESS",
     escalation: null,
@@ -1498,13 +1500,25 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
     reversible: false,
     usage: TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_ALLOW.text,
     title: label("用你 Mac 上的软件", "Use an app on your Mac", "Mac のアプリを使う"),
+    card: (args) => {
+      const [name, task] = [String(args["app"]), String(args["task"])];
+      return {
+        title: label(
+          `要用你 Mac 上的 ${name}`,
+          `Use ${name} on your Mac?`,
+          `Mac の ${name} を使います`,
+        ),
+        body: label(task, task, task),
+        macApp: { bundleId: String(args["bundleId"]), name },
+      };
+    },
     confirmLabel: label("只这一次", "Just this once", "今回だけ"),
     declineLabel: label("不用", "Don't", "使わない"),
     detail: (args) =>
       label(
-        `让 Himawari 这一次用你 Mac 上的 ${args["app"]}`,
-        `Let Himawari use ${args["app"]} on your Mac this once`,
-        `Himawari が今回だけ Mac の ${args["app"]} を使う`,
+        `用你 Mac 上的 ${args["app"]}：${args["task"]}`,
+        `Use ${args["app"]} on your Mac: ${args["task"]}`,
+        `Mac の ${args["app"]} を使う：${args["task"]}`,
       ),
   },
   {

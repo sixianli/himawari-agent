@@ -213,6 +213,12 @@ export interface DeviceActionOwnerChoice {
   readonly revision: number;
 }
 
+export interface DeviceActionCard {
+  readonly title: Readonly<Record<string, string>>;
+  readonly body: Readonly<Record<string, string>>;
+  readonly macApp: { readonly bundleId: string; readonly name: string };
+}
+
 export interface DeviceActionIntent extends PairedDeviceScope {
   readonly actionId: string;
   readonly runId: string;
@@ -232,6 +238,7 @@ export interface DeviceActionIntent extends PairedDeviceScope {
   readonly ownerPresence: boolean;
   readonly ownerChoice: DeviceActionOwnerChoice | null;
   readonly title: Readonly<Record<string, string>>;
+  readonly card: DeviceActionCard | null;
   readonly detail: Readonly<Record<string, string>>;
   readonly dataClassification: DataClassification;
   readonly requestedAt: string;

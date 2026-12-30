@@ -4235,6 +4235,7 @@ const approvalDisplayText = (maximum: number): Schema<string> => ({
 export const APPROVAL_DISPLAY_BODY_MAX_CHARACTERS = 20_001;
 export const APPROVAL_DISPLAY_TITLE_MAX_CHARACTERS = 301;
 export const APPROVAL_PAGE_URL_MAX_CHARACTERS = 500;
+export const APPROVAL_MAC_APP_MAX_CHARACTERS = 200;
 export const APPROVAL_CARD_LABEL_MAX_CHARACTERS = 40;
 export const APPROVAL_CARD_TEXT_MAX_CHARACTERS = 4001;
 
@@ -4300,6 +4301,13 @@ const approvalDisplaySchema = object({
       state: enumeration(["connected", "away"]),
       site: boundedString(253),
       url: boundedString(APPROVAL_PAGE_URL_MAX_CHARACTERS),
+    }),
+  ),
+  macApp: nullable(
+    object({
+      deviceId: machineString,
+      bundleId: boundedString(APPROVAL_MAC_APP_MAX_CHARACTERS),
+      name: approvalDisplayText(APPROVAL_MAC_APP_MAX_CHARACTERS),
     }),
   ),
 });

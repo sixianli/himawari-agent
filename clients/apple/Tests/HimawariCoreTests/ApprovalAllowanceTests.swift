@@ -61,6 +61,13 @@ import Testing
         #expect(try approval().display?.macChrome == nil)
     }
 
+    @Test func aCardAboutAMacAppNamesTheAppAndItsMacAndOtherCardsNameNone() throws {
+        let json = #"{"displayTitle":"t","askedBecause":{"kind":"no_rule_allows"},"macApp":{"deviceId":"dev_mac","bundleId":"com.example.sheets","name":"表格"}}"#
+        let display = try JSONDecoder().decode(PendingApproval.Display.self, from: Data(json.utf8))
+        #expect(display.macApp == .init(deviceId: "dev_mac", bundleId: "com.example.sheets", name: "表格"))
+        #expect(try approval().display?.macApp == nil)
+    }
+
     @Test func openingTheSiteYourselfIsItsOwnAnswerWithNoScopeAndNoFaceSignature() async throws {
         let exchange = RecordingExchange([ok])
         let reply = try await api(exchange).respond(to: approval(), answer: .ownerOpens, allowFor: .always, confirm: try SoftwareKeySigner(), reason: "r")

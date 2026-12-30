@@ -65,6 +65,7 @@ public final class AppModel {
     @ObservationIgnored private let releaseChannel: ReleaseChannel
     @ObservationIgnored private let kind: DeviceKind
     @ObservationIgnored private let alsoDoes: [DeviceActionHandler]
+    @ObservationIgnored private let macApps: MacAppKeeper?
     @ObservationIgnored private var store: FileLocalStore? {
         didSet { if store !== oldValue { onDeviceStoreChange?(store) } }
     }
@@ -79,9 +80,9 @@ public final class AppModel {
 
     public static let launched = AppModel()
 
-    public convenience init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, alsoDoes: [DeviceActionHandler] = []) {
+    public convenience init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, alsoDoes: [DeviceActionHandler] = [], macApps: MacAppKeeper? = nil) {
         Self.logUnknownServerValues(subsystem: bundle.bundleIdentifier ?? "himawari")
-        self.init(bundle: bundle, kind: kind, passkeys: passkeys, alsoDoes: alsoDoes, restoring: true)
+        self.init(bundle: bundle, kind: kind, passkeys: passkeys, alsoDoes: alsoDoes, macApps: macApps, restoring: true)
     }
 
     private static func logUnknownServerValues(subsystem: String) {
@@ -106,9 +107,10 @@ public final class AppModel {
         #endif
     }
 
-    init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, alsoDoes: [DeviceActionHandler] = [], restoring: Bool) {
+    init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, alsoDoes: [DeviceActionHandler] = [], macApps: MacAppKeeper? = nil, restoring: Bool) {
         self.kind = kind
         self.alsoDoes = alsoDoes
+        self.macApps = macApps
         #if DEBUG
         let given: PasskeyCeremony? = passkeys ?? VirtualPasskeys.launched()
         #else
@@ -431,7 +433,7 @@ public final class AppModel {
                 handlers: AppleDeviceActions.handlers(isOn: { switches.isOn($0) }, files: api) + alsoDoes,
                 now: { [http = api.http] in http.correctedNow }
             )
-            let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store)
+            let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store, macApps: macApps)
             self.actions = actions
             #if os(iOS)
             phoneFolders = PhoneFiles.shared.map { PhoneFoldersStore(keeper: PhoneFolderKeeper(files: $0)) }

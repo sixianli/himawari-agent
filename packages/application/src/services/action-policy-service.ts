@@ -587,6 +587,7 @@ export class ActionPolicyService {
         : {}),
       ...(input.passwordAsk ? { passwordAsk: Object.freeze({ ...input.passwordAsk }) } : {}),
       ...(input.macChrome ? { macChrome: Object.freeze({ ...input.macChrome }) } : {}),
+      ...(input.macApp ? { macApp: Object.freeze({ ...input.macApp }) } : {}),
       ...(input.phoneCallId ? { phoneCallId: input.phoneCallId } : {}),
       ...(input.handOver
         ? {
