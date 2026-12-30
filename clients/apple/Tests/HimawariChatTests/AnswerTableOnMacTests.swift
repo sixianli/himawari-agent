@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import HimawariDesign
 import SwiftUI
 import Testing
 @testable import HimawariChat
@@ -41,6 +42,29 @@ import Testing
         let short = try await height(of: "口语。", width: 692)
         #expect(abs(try await height(of: meaning, width: 692) - short) < 1)
         #expect(try await height(of: meaning, width: 220) > short + 10)
+    }
+
+    @Test func aTableLaidOutInAWideWindowLetsTheWindowBecomeNarrow() async throws {
+        _ = NSApplication.shared
+        let wide: CGFloat = 692
+        let narrow: CGFloat = 300
+        let measured = Measured()
+        let table = AnswerTable(header: ["领域", "内容", "时间"], rows: [["自贸协定", "中国与欧洲国家签的第一个 FTA", "2013 年签署，2014 年 7 月生效"]])
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured.height = $0 }
+        let controller = NSHostingController(rootView: table)
+        controller.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: wide, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = controller.view
+        window.orderFrontRegardless()
+        for _ in 0..<100 where measured.height < DesignTokens.Chat.tableRowPadding * 4 {
+            controller.view.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(measured.height >= DesignTokens.Chat.tableRowPadding * 4, "the table never showed its rows")
+        let needed = controller.sizeThatFits(in: NSSize(width: narrow, height: 600)).width
+        #expect(needed <= narrow + 1, "the table keeps the window \(needed) points wide")
     }
 }
 #endif

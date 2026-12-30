@@ -221,6 +221,7 @@ struct AnswerTable: View {
                 }
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
 
     private func shape(within width: CGFloat) -> TableShape {
