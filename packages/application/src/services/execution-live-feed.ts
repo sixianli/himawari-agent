@@ -53,6 +53,7 @@ export class ExecutionLiveFeed {
     { readonly threadId: string; readonly itemId: string; readonly shown: string }
   >();
 
+  readonly #withdrawn = new Map<string, string>();
   readonly #firstEmittedAt = new Map<string, string>();
   readonly #toolProgress = new Map<string, ExecutionLiveToolProgress>();
   readonly #thoughts = new Map<string, { readonly revision: number; readonly words: string }>();
@@ -109,6 +110,29 @@ export class ExecutionLiveFeed {
       text: shown.slice(offset),
       emittedAt,
     });
+  }
+
+  withdraw(input: {
+    readonly threadId: string | null;
+    readonly runId: string;
+    readonly timestamp: unknown;
+  }): void {
+    if (!input.threadId) return;
+    const itemId = executionMessageItemId(input.runId, input.timestamp);
+    this.#withdrawn.set(input.runId, itemId);
+    this.#emit({
+      kind: "text",
+      threadId: input.threadId,
+      runId: input.runId,
+      itemId,
+      offset: 0,
+      text: "",
+      emittedAt: this.#now(),
+    });
+  }
+
+  withdrawnItem(runId: string): string | null {
+    return this.#withdrawn.get(runId) ?? null;
   }
 
   firstEmittedAt(runId: string): string | null {
@@ -216,6 +240,7 @@ export class ExecutionLiveFeed {
 
   finished(runId: string): void {
     this.#texts.delete(runId);
+    this.#withdrawn.delete(runId);
     this.#toolProgress.delete(runId);
     this.#toolContents.delete(runId);
     this.#thoughts.delete(runId);

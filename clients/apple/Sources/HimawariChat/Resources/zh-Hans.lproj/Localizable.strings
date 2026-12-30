@@ -201,6 +201,18 @@
 "tasks.step.input" = "交给工具的内容";
 "tasks.step.output" = "得到的结果";
 "tasks.step.picture" = "当时的画面";
+"tasks.photos.where" = "在哪找的";
+"tasks.photos.onPhone" = "iPhone 的照片";
+"tasks.photos.words" = "图里的字";
+"tasks.photos.scenes" = "画面里有";
+"tasks.photos.near" = "在哪拍的";
+"tasks.photos.taken" = "什么时候拍的";
+"tasks.photos.separator" = "、";
+"tasks.photos.since" = "%@ 以后";
+"tasks.photos.before" = "%@ 以前";
+"tasks.photos.sheet" = "手机先给出的小图";
+"tasks.photos.sheetElsewhere" = "小图没有存。只有当时找照片的那台 iPhone 能从相册里重新画出来。";
+"tasks.photos.picked" = "框起来的是挑中的，只取了它的原图。";
 "tasks.step.pictureGone" = "这张截图已经到期删除了";
 "tasks.step.pictureUnreadable" = "这张截图现在读不出来";
 "tasks.step.failed" = "这一步没做成";
@@ -297,7 +309,7 @@
 "browser.sight.thePage" = "网页";
 "browser.sight.opening" = "正在打开 %@";
 "browser.sight.openingOnly" = "正在打开";
-"browser.sight.noAnswerYet" = "它还没回应，已等 %@ 秒";
+"browser.sight.noAnswerYet" = "还没回应，已等 %@ 秒";
 "browser.sight.reopening" = "换了新标签页，正在重开一次";
 "browser.sight.notOpened" = "%@ 没打开";
 "browser.sight.notOpenedOnly" = "没打开";

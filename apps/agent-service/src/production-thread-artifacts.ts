@@ -37,6 +37,8 @@ const KINDS: Readonly<Record<string, readonly [ThreadArtifactKind, string]>> = {
   gif: ["image", "image/gif"],
   webp: ["image", "image/webp"],
   avif: ["image", "image/avif"],
+  heic: ["image", "image/heic"],
+  heif: ["image", "image/heif"],
   svg: ["image", "image/svg+xml"],
   pdf: ["pdf", "application/pdf"],
   md: ["document", "text/markdown"],

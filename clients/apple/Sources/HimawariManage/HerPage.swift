@@ -781,6 +781,7 @@ public struct HerPage: View {
 
     private func abilities(of item: SenseItem) -> AnyView? {
         guard let actions, let permissionId = item.permissionId else { return nil }
+        if item == .photos { return AnyView(ReadingAbilities(model: actions, permissionId: permissionId)) }
         return AnyView(SenseAbilities(model: actions, permissionId: permissionId))
     }
 

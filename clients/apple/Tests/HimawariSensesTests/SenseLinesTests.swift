@@ -40,16 +40,16 @@ struct SenseLinesTests {
 
     @Test func linesAreOrderedByTimeAndKeepEveryKind() throws {
         let lines = SenseLines.lines(try day([
-            row("shot", "photo.screenshot", []),
+            row("edge", "location.region", evidence([("regionId", "home"), ("transition", "enter")])),
             row("visit", "location.visit", evidence([("arrivedAtMs", String(Int(arrived)))])),
             row("copy", "clipboard.item", [], text: "hello"),
         ]))
-        #expect(lines.map(\.id) == ["visit", "copy", "shot"])
+        #expect(lines.map(\.id) == ["visit", "copy", "edge"])
         #expect(lines[1].title.contains("hello"))
     }
 
     @Test func recordsWithoutReadableTimeAreLeftOut() throws {
-        var broken = row("broken", "photo.asset", [])
+        var broken = row("broken", "clipboard.item", [], text: "x")
         var record = broken["record"] as! [String: Any]
         record["occurredAt"] = "yesterday"
         broken["record"] = record
