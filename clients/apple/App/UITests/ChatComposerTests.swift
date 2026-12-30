@@ -291,6 +291,7 @@ final class ChatComposerTests: XCTestCase {
             "16-chat-states-10-failed",
             "16-chat-states-11-preparing",
             "16-chat-states-12-thinking",
+            "16-chat-states-13-thinking-about",
             "next-16-chat-held",
             "next-2-chat-table",
             "next-5-chat-rich",
@@ -393,6 +394,17 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(labelled(thinking, in: thought).waitForExistence(timeout: 10), "a round whose model is thinking does not say \(thinking)")
         XCTAssertFalse(labelled(preparing, in: thought).exists, "a round whose model is thinking still says \(preparing)")
         attachScreenshot("16-chat-states-12-thinking", app: thought)
+    }
+
+    func testTheRowSaysWhatIsBeingThoughtAboutOnceItIsKnownAndPlainThinkingUntilThen() {
+        let about = "在比较周五下午几班去大阪的新干线"
+        let known = DemoApp.launch("16-chat-states-13-thinking-about")
+        XCTAssertTrue(labelled(about, in: known).waitForExistence(timeout: 10), "the row does not say what is being thought about")
+        attachScreenshot("16-chat-states-13-thinking-about", app: known)
+        known.terminate()
+        let unknown = DemoApp.launch("16-chat-states-12-thinking")
+        XCTAssertTrue(labelled(SourceText.zh("HimawariChat", "process.thinking"), in: unknown).waitForExistence(timeout: 10), "the row does not say it is thinking")
+        XCTAssertFalse(labelled(about, in: unknown).exists, "the row names a thought nobody told it")
     }
 
     func testAFileBeingWrittenIsACardThatSaysHowMuchAndOpensWhatIsWrittenSoFar() {
@@ -584,6 +596,7 @@ final class ChatComposerTests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["付 ¥3,480"].exists && app.buttons["不买"].exists, "the card does not offer to pay or not to buy")
         XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "allowance.always")].exists, "a payment offers to allow it from now on")
+        XCTAssertFalse(said("只这一次").exists, "a payment talks about a choice the card does not have")
         XCTAssertFalse(app.descendants(matching: .any)["payment.notice"].exists, "a first payment card says something changed")
         attachScreenshot("payment card", app: app)
         let close = app.buttons["browser.live.close"].firstMatch

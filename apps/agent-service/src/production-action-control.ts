@@ -195,6 +195,7 @@ export class ProductionActionControl {
         ? await describer.describe(entry, { undone: undo === "undone" })
         : {
             runId: entry.runId,
+            about: null,
             file: null,
             name: null,
             thing: null,

@@ -3223,7 +3223,6 @@ console.log(`OPS_MEMTENT_DREAMS ${JSON.stringify(all("SELECT substr(id, 1, 14) A
 JS
   ) 2>&1 | cut -c1-16000
   "$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-dream.completed"' | tail -60 | grep -oE '"timestamp":"[^"]{1,40}"|"batchId":"dream:[0-9a-f]{8}|"(created|updated|trashed|confirmed|doubted|skipped_[A-Z0-9_]+)":[0-9]+' | tr -d '"' | awk '/^timestamp:/{if (line != "") print line; line="OPS_MEMTENT_CHECKS"} {line=line " " $0} END{if (line != "") print line}'
-  "$journalctl_bin" -u "$unit" --since "7 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-recheck.' | tail -80 | grep -oE '"timestamp":"[^"]{1,40}"|"(event|origin|category|quote)":"[a-z._-]{1,40}"|"files":"[a-z0-9/ -]{0,1500}"|"(ownerMessages|images|asked|origin_[a-z]+)":[0-9]+' | tr -d '"' | awk '/^timestamp:/{if (line != "") print line; line="OPS_MEMTENT_RECHECKED"} {line=line " " $0} END{if (line != "") print line}'
 }
 
 developer_facts_report() {
@@ -3817,6 +3816,11 @@ for (const rows of grouped(reports.filter(({ kind }) => kind === "crash"), (row)
   console.log(`OPS_APP_CRASHES ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, n: rows.length, frames: crashFrames(rows[0]).slice(0, 12), at: rows.map((row) => row.occurred_at) })}`);
 for (const row of reports.filter((report) => report.call_stack !== null).slice(-20))
   console.log(`OPS_APP_STUCK ${JSON.stringify({ at: row.occurred_at, kind: row.kind, build: row.app_build, ms: row.duration_ms, frames: mainThread(row.call_stack).slice(0, 24) })}`);
+const newPhotos = all("SELECT type, occurred_at_ms, received_at_ms FROM perception_records WHERE type IN ('photo.asset', 'photo.screenshot') AND received_at_ms >= unixepoch(?) * 1000 ORDER BY occurred_at_ms");
+for (const rows of grouped(newPhotos, ({ type }) => type).values())
+  console.log(`OPS_APP_NEW_PHOTOS ${JSON.stringify({ type: rows[0].type, n: rows.length, recent: rows.slice(-30).map((row) => ({ at: new Date(row.occurred_at_ms).toISOString(), after_s: Math.round((row.received_at_ms - row.occurred_at_ms) / 1000) })) })}`);
+for (const row of all("SELECT disabled_senses, updated_at FROM perception_settings WHERE ? IS NOT NULL"))
+  console.log(`OPS_APP_SENSES_OFF ${JSON.stringify(row)}`);
 console.log(`OPS_APP_HEALTH reports=${reports.length} scrolls=${scrolls.length} symbol_tables=${[...tables.values()].filter(Boolean).length}/${tables.size}`);
 JS
   ) 2>&1 | cut -c1-4000

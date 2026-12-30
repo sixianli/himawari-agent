@@ -118,10 +118,6 @@ import {
   ProductionMemoryEpisodes,
   type ProductionMemoryEpisodesOptions,
 } from "./production-memory-episodes.js";
-import {
-  ProductionMemoryRecheck,
-  type ProductionMemoryRecheckOptions,
-} from "./production-memory-recheck.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
 import type { ProductionProjects } from "./production-projects.js";
 import {
@@ -160,6 +156,9 @@ export interface ProductionRunCompositionOptions {
   readonly externalContent?: Pick<ContextExternalContent, "mark" | "markRunSource" | "read">;
   readonly toolRefusalLimits?: ToolRefusalConfiguration;
   readonly endings?: RunEndingReviewPort;
+  readonly openingExpired?: NonNullable<
+    PiAgentRuntimeAdapterDependencies["openingWords"]
+  >["expired"];
   readonly generateTitle?: (
     request: MemoryWorkRequest,
     prompt: string,
@@ -208,10 +207,6 @@ export interface ProductionRunCompositionOptions {
       ProductionMemoryCascadeOptions,
       "settings" | "writer" | "search" | "onResult" | "onFailure"
     >;
-    readonly recheck?: Pick<
-      ProductionMemoryRecheckOptions,
-      "memory" | "writer" | "evidence" | "meaning" | "originOfMark" | "onResult"
-    >;
     readonly background?: {
       readonly settings: () => MemoryBackgroundSettings;
       readonly fallbackModelRef: () => Promise<string | undefined>;
@@ -248,7 +243,10 @@ export interface ProductionRunCompositionOptions {
   readonly backgroundCommands?: ProductionBackgroundCommands;
   readonly resumeBackgroundCommands?: ProductionBackgroundRunsOptions["resume"];
   readonly nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"];
-  readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed" | "toolProgress" | "thought">;
+  readonly live?: Pick<
+    ExecutionLiveFeed,
+    "assistantText" | "withdraw" | "changed" | "toolProgress" | "thought"
+  >;
   readonly answersInTime?: Omit<AnswersInTime, "applies" | "onThoughtTold">;
   readonly modelUsage?: ModelUsageRecording;
   readonly runObservations?: RunObservationRecording;
@@ -719,6 +717,15 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(promptBundles ? { promptBundles } : {}),
     account: (runId) => accounts.read(runId),
     ...(options.endings ? { endings: options.endings } : {}),
+    ...(options.openingExpired
+      ? {
+          openingWords: {
+            expired: options.openingExpired,
+            withdrawn: ({ threadId, runId }, { timestamp }) =>
+              options.live?.withdraw({ threadId, runId, timestamp }),
+          },
+        }
+      : {}),
     tools: timings.methods(
       options.tools,
       {
@@ -929,21 +936,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
             backgroundMemoryGeneration(request, prompt, "memory-consolidation", call),
         })
       : undefined;
-  const recheckOptions = memoryCaptureOptions?.recheck;
-  const memoryRecheck = recheckOptions
-    ? new ProductionMemoryRecheck({
-        ...recheckOptions,
-        configuration: options.configuration,
-        state: repository.productMemoryState(),
-        store: memoryBatchStore,
-        book: repository.memoryBook(),
-        payloads,
-        protector,
-        clock,
-        claimant,
-        assertActive: () => authority.assertActive(),
-      })
-    : undefined;
   const memoryPaused = () =>
     repository
       .memoryBook()
@@ -1007,16 +999,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
               return { kind: "queue", ...pending, more: false } as const;
             },
             stop: () => memoryCascade.stop(),
-          } satisfies MemoryBackgroundWork,
-        ]
-      : []),
-    ...(memoryRecheck
-      ? [
-          {
-            name: "memory-recheck",
-            run: (request: MemoryWorkRequest) => memoryRecheck.runDue(request),
-            backlog: (scope: MemoryWorkScope) => memoryRecheck.backlog(scope),
-            stop: () => memoryRecheck.stop(),
           } satisfies MemoryBackgroundWork,
         ]
       : []),

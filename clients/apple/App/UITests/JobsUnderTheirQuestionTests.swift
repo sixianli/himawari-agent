@@ -13,8 +13,9 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
 
     func testAnEarlierJobWaitingForYouStaysUnderItsOwnQuestionAndTheStripCountsIt() {
         let app = DemoApp.launch("next-23-jobs-waiting")
-        let waiting = labelled(SourceText.zh(module, "process.waiting"), in: app)
+        let waiting = labelled("用浏览器打开 jal.co.jp", in: app)
         XCTAssertTrue(waiting.waitForExistence(timeout: 10), "the earlier job does not say it waits for the owner")
+        XCTAssertFalse(labelled(SourceText.zh(module, "process.waiting"), in: app).exists, "a line above the card says again that it waits")
         assertBetweenTheQuestions(waiting, in: app)
         XCTAssertFalse(labelled(SourceText.zh(module, "process.preparing"), in: app).exists, "an answered question still says it is being prepared")
         XCTAssertTrue(strip(in: app).label.contains(count("background.waiting", 1)), "the strip does not count the waiting job: \(strip(in: app).label)")

@@ -84,9 +84,13 @@ struct BrowserSightView: View {
 
     private func said(_ words: BrowserSightWords) -> some View {
         VStack(spacing: 10) {
-            Text(words.title)
-                .hmType(DesignTokens.TypeScale.navTitle)
-                .foregroundStyle(Color.hmText)
+            if !words.isOpening {
+                Text(words.title)
+                    .hmType(DesignTokens.TypeScale.navTitle)
+                    .foregroundStyle(Color.hmText)
+            } else if words.details.isEmpty {
+                ProgressView()
+            }
             ForEach(words.details, id: \.self) { line in
                 Text(line)
                     .hmType(DesignTokens.TypeScale.secondary)

@@ -1,8 +1,10 @@
 import type {
   AddPasskeyResult,
-  NonceRecordResult,
+  DeviceRequestNonce,
+  DeviceRequestRecord,
   OwnerPasskey,
   PairedDevice,
+  PairedDeviceRequester,
   PairedDeviceScope,
   PairedDeviceStorePort,
   SignInDeviceResult,
@@ -87,10 +89,12 @@ export class SqlitePairedDeviceOperations {
         return this.renameDevice(payload as Input<"renameDevice">);
       case "pairedDevices.revokeDevice":
         return this.revokeDevice(payload as Input<"revokeDevice">);
-      case "pairedDevices.recordNonce":
-        return this.recordNonce(payload as Input<"recordNonce">);
-      case "pairedDevices.touchDevice":
-        return this.touchDevice(payload as Input<"touchDevice">);
+      case "pairedDevices.readRequester":
+        return this.readRequester(payload as string);
+      case "pairedDevices.listNonces":
+        return this.listNonces(payload as string);
+      case "pairedDevices.recordRequests":
+        return this.recordRequests(payload as Input<"recordRequests">);
       case "pairedDevices.readSetupCodeLock":
         return this.readSetupCodeLock(payload as PairedDeviceScope);
       case "pairedDevices.recordWrongSetupCode":
@@ -363,28 +367,48 @@ export class SqlitePairedDeviceOperations {
     })();
   }
 
-  private recordNonce(input: Input<"recordNonce">): NonceRecordResult {
-    const now = this.time(input.now);
-    const expiresAt = this.time(input.expiresAt);
-    if (!Number.isSafeInteger(input.maximumRetained) || input.maximumRetained < 1)
-      this.fail("PORT_INVALID_OPERATION", "Nonce limit is invalid");
-    return this.database.transaction((): NonceRecordResult => {
-      this.database
-        .prepare("DELETE FROM device_request_nonces WHERE device_id = ? AND expires_at <= ?")
-        .run(input.deviceId, now);
-      const inserted = this.database
-        .prepare(
-          `INSERT INTO device_request_nonces (device_id, nonce, expires_at)
-           SELECT ?, ?, ?
-            WHERE (SELECT COUNT(*) FROM device_request_nonces WHERE device_id = ?) < ?
-           ON CONFLICT (device_id, nonce) DO NOTHING`,
-        )
-        .run(input.deviceId, input.nonce, expiresAt, input.deviceId, input.maximumRetained);
-      if (inserted.changes === 1) return "accepted";
-      const seen = this.database
-        .prepare("SELECT 1 FROM device_request_nonces WHERE device_id = ? AND nonce = ?")
-        .get(input.deviceId, input.nonce);
-      return seen ? "replayed" : "full";
+  private readRequester(deviceId: string): PairedDeviceRequester | undefined {
+    const device = this.readDevice(deviceId);
+    if (!device) return undefined;
+    const session = this.database
+      .prepare(
+        `SELECT id, owner_id AS ownerId, device_id AS deviceId,
+            authentication_ref AS authenticationRef, status
+          FROM product_sessions WHERE id = ?`,
+      )
+      .get(device.webSessionId) as PairedDeviceRequester["session"] | undefined;
+    return Object.freeze({ device, session: session ?? null });
+  }
+
+  private listNonces(deviceId: string): readonly DeviceRequestNonce[] {
+    return this.database
+      .prepare(
+        `SELECT nonce, expires_at AS expiresAt FROM device_request_nonces
+          WHERE device_id = ? ORDER BY expires_at`,
+      )
+      .all(deviceId) as DeviceRequestNonce[];
+  }
+
+  private recordRequests(devices: readonly DeviceRequestRecord[]): void {
+    this.database.transaction(() => {
+      const expire = this.database.prepare(
+        "DELETE FROM device_request_nonces WHERE device_id = ? AND expires_at <= ?",
+      );
+      const keep = this.database.prepare(
+        `INSERT INTO device_request_nonces (device_id, nonce, expires_at)
+         SELECT id, ?, ? FROM paired_devices WHERE id = ? AND status <> 'revoked'
+         ON CONFLICT (device_id, nonce) DO NOTHING`,
+      );
+      const touch = this.database.prepare(
+        `UPDATE paired_devices SET last_seen_at = ?
+          WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < ?)`,
+      );
+      for (const { deviceId, lastSeenAt, nonces } of devices) {
+        const seenAt = this.time(lastSeenAt);
+        expire.run(deviceId, seenAt);
+        for (const { nonce, expiresAt } of nonces) keep.run(nonce, this.time(expiresAt), deviceId);
+        touch.run(seenAt, deviceId, seenAt);
+      }
     })();
   }
 
@@ -428,15 +452,5 @@ export class SqlitePairedDeviceOperations {
     this.database
       .prepare("DELETE FROM sign_in_setup_code_attempts WHERE owner_id = ? AND agent_id = ?")
       .run(input.ownerId, input.agentId);
-  }
-
-  private touchDevice(input: Input<"touchDevice">): void {
-    const now = this.time(input.now);
-    this.database
-      .prepare(
-        `UPDATE paired_devices SET last_seen_at = ?
-          WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < ?)`,
-      )
-      .run(now, input.deviceId, now);
   }
 }

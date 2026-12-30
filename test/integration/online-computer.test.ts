@@ -430,6 +430,26 @@ describe("能上网的电脑从派活到收掉（真的 Pi 程序、真的任务
     expect(await bench.use(await bench.onlineCall())).toMatchObject({ outcome: "succeeded" });
   });
 
+  it("[I-261228-47ok] 开后台子线程填错：模型收到的退回写明是哪一栏，照着改好就开得成", async () => {
+    const call = await bench.onlineCall();
+    const { action, ...brief } = call.arguments as Record<string, unknown>;
+    expect(action).toBe("start");
+    const open = (toolCallId: string, title: string) =>
+      bench.use({
+        ...call,
+        toolCallId,
+        capabilityRef: "owner.subthread.subthread_open",
+        arguments: { ...brief, title, started_by: "self", basis: "用户在比房租" },
+      } as typeof call);
+    const refused = await open("call:too-long", "很长的名字".repeat(9));
+    expect(JSON.parse(refused.modelContent)).toMatchObject({
+      error: "INPUT_INVALID",
+      problems: [{ field: "title", problem: "not_allowed_value" }],
+    });
+    expect(bench.query("SELECT 1 FROM subthreads")).toEqual([]);
+    expect(await open("call:fixed", "查房租")).toMatchObject({ outcome: "succeeded" });
+  });
+
   it("主人不同意发布到网上：一台也不开；没写清楚发到哪、谁能看的不弹卡", async () => {
     const invocation = await bench.onlineCall({
       publish_to: ["pages.example.com"],

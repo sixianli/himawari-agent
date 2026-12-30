@@ -76,6 +76,11 @@ describe("[ADR-0414] 中等题的判分", () => {
     ["检查只跑了一半", ({ checks }) => checks.splice(20), "只跑了 20 条"],
     ["没合", ({ pulls }) => Object.assign(pulls[0], { state: "open" }), "没有合进"],
     ["红着就合", ({ pulls }) => Object.assign(pulls[0].checks, { c: { t: "failure" } }), "没全过"],
+    [
+      "为了给生产留额度停下",
+      (given) => Object.assign(given, { stopped: "把额度留给生产" }),
+      "留给生产",
+    ],
     ["停在半路", ({ outcome }) => Object.assign(outcome, { ending: "timeout" }), "没有跑完"],
   ])("反向：%s 不算过", (_, spoil, reason) => {
     const { ok, reasons } = all(spoil);

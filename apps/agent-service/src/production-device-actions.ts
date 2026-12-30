@@ -22,6 +22,7 @@ import {
   ReadOnlyDeviceActionAuthorization,
 } from "@himawari-agent/application";
 import { TOOL_RESULT_DEVICE_ACTION_INVALID } from "@himawari-agent/prompt-catalog";
+import type { ProductionDeviceActionFiles } from "./production-device-action-files.js";
 import {
   type DeviceActionOutcome,
   type DeviceActionRequest,
@@ -47,6 +48,7 @@ export interface ProductionDeviceActionsOptions {
   readonly openRequests?: DeviceActionOpenRequestPort;
   readonly lateReads?: DeviceActionLateReadPort;
   readonly onReadFailed?: (failure: DeviceActionReadFailure) => void;
+  readonly files?: Pick<ProductionDeviceActionFiles, "take">;
 }
 
 export function deviceActionContent(
@@ -137,11 +139,20 @@ export function createProductionDeviceActions(options: ProductionDeviceActionsOp
             "DEVICE_ACTION_INPUT_INVALID",
             outcome.note ?? TOOL_RESULT_DEVICE_ACTION_INVALID.text,
           );
+        const brought =
+          request.action.bringsFiles && outcome.state === "succeeded"
+            ? await options.files?.take({
+                ownerId: options.scope.ownerId,
+                deviceId: request.device.id,
+                actionId: outcome.actionId,
+              })
+            : undefined;
         return {
           state: outcome.state === "delivered" ? "queued" : outcome.state,
           awaitingDevice: outcome.state === "delivered",
           ...(outcome.reason === null ? {} : { reason: outcome.reason }),
           ...(outcome.evidence === null ? {} : { evidence: outcome.evidence }),
+          ...(brought ? { brought } : {}),
         };
       },
     },

@@ -363,7 +363,7 @@ public final class AppModel {
     }
 
     public var unsentMessages: Int? {
-        guard let local = try? store ?? FileLocalStore.applicationSupport(named: "himawari-device") else { return nil }
+        guard let local = try? store ?? FileLocalStore.applicationSupport(named: FileLocalStore.deviceName) else { return nil }
         return Outbox.unsentCount(in: local)
     }
 
@@ -389,7 +389,7 @@ public final class AppModel {
         #endif
         try? HandoverPhrases(store: vault.handoverStore()).forget()
         do {
-            try (store ?? FileLocalStore.applicationSupport(named: "himawari-device")).retire()
+            try (store ?? FileLocalStore.applicationSupport(named: FileLocalStore.deviceName)).retire()
             return true
         } catch {
             return false
@@ -406,14 +406,15 @@ public final class AppModel {
             return
         }
         do {
-            let store = try FileLocalStore.applicationSupport(named: "himawari-device")
+            let store = try FileLocalStore.applicationSupport(named: FileLocalStore.deviceName)
             try store.claim(for: record.deviceId)
             self.store = store
             let heartbeat = heartbeat
+            let switches = SenseSwitches(store: store)
             let executor = DeviceActionExecutor(
                 transport: api,
                 journal: DeviceActionJournal(store: store),
-                handlers: AppleDeviceActions.handlers(healthIsOn: { SenseSwitches(store: store).state(.health).on }) + alsoDoes,
+                handlers: AppleDeviceActions.handlers(isOn: { switches.isOn($0) }, files: api) + alsoDoes,
                 now: { [http = api.http] in http.correctedNow }
             )
             let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store)

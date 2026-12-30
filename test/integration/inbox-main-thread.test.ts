@@ -8,6 +8,7 @@ import {
   fixedTimeZone,
   type MemoryReminder,
   type PayloadProtectorPort,
+  RunAccount,
   type RuntimeSteerNote,
   ThreadCommandService,
 } from "@himawari-agent/application";
@@ -35,7 +36,6 @@ import {
   INBOX_OWNER_MAIL_AGAIN,
   INBOX_OWNER_MAIL_PREFACE,
   INBOX_UNTOLD_RESULTS_PREFACE,
-  UNTOLD_RESULTS_EVENT,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -108,6 +108,7 @@ import {
   tellOwnerDescriptor,
 } from "../../apps/agent-service/src/production-tell-owner.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
+import { ProductionToolRecovery } from "../../apps/agent-service/src/production-tool-recovery.ts";
 import { ProductionUntoldResults } from "../../apps/agent-service/src/production-untold-results.ts";
 import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -117,6 +118,29 @@ const AGENT_ID = createAgentId("agent-inbox-main");
 const DEPLOYMENT_ID = createDeploymentId("deployment-inbox-main");
 const LEASE_ID = createAuthorityLeaseId("lease-inbox-main");
 const START = "2026-11-25T00:00:00.000Z";
+const BROKEN_ERRAND = [
+  {
+    role: "assistant",
+    timestamp: 1,
+    stopReason: "toolUse",
+    content: [
+      { type: "text", text: "我去看。" },
+      {
+        type: "toolCall",
+        id: "look-1",
+        name: "browser",
+        arguments: { url: "https://a.example" },
+      },
+    ],
+  },
+  {
+    role: "toolResult",
+    toolCallId: "look-1",
+    isError: false,
+    details: { productOutcome: "succeeded" },
+    content: [{ type: "text", text: "甲站没有货" }],
+  },
+];
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
 const authority: ProductAuthorityFence = {
   deploymentId: DEPLOYMENT_ID,
@@ -353,7 +377,20 @@ describe("outside events in the main conversation", () => {
       mainThread: { read: async () => mainThread.ensure() },
       owed: () => owed,
     });
+    const recovery = new ProductionToolRecovery({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      store: repository.toolRecovery(),
+      actions: productionToolActionRegistry(),
+      payloads,
+      protector,
+      clock: { now },
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      mainThread: { read: async () => mainThread.ensure() },
+      backoff: { firstRetryMs: 60_000, longestRetryMs: 3_600_000 },
+    });
     const owedControl = new ProductionOwedControl({
+      waits: recovery,
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       store: repository.owed(),
@@ -730,9 +767,16 @@ describe("outside events in the main conversation", () => {
       string,
       { threadId: string | null; sourceType: string; untold: boolean }
     >();
+    const brokenAccount = new RunAccount();
+    for (const message of BROKEN_ERRAND) brokenAccount.observe(message);
     const untoldResults = new ProductionUntoldResults({
       runs: { read: async (runId) => brokenRuns.get(runId) as never },
-      account: async (runId) => ({ untold: brokenRuns.get(runId)?.untold ?? false }),
+      account: async (runId) => ({
+        untold: brokenRuns.get(runId)?.untold ?? false,
+        said: brokenAccount.said,
+        stepsWithResults: brokenAccount.stepsWithResults,
+      }),
+      asked: async () => ["看看这三个网站有没有货"],
       onFailure: (_runId, error) => {
         throw error;
       },
@@ -764,6 +808,7 @@ describe("outside events in the main conversation", () => {
       reviews,
       owed,
       owedControl,
+      recovery,
       abilities,
       apps,
       messageOptions,
@@ -1027,7 +1072,11 @@ describe("outside events in the main conversation", () => {
     )[0]?.content_ref;
     const eventText = (await f.text(eventRef ?? "")) ?? "";
     expect(eventText).toContain(INBOX_UNTOLD_RESULTS_PREFACE.text);
-    expect(eventText).toContain(UNTOLD_RESULTS_EVENT.text);
+    expect(eventText).toContain("【用户交代的事】\n看看这三个网站有没有货");
+    expect(eventText).toContain("【那一轮已经对用户说过的】\n我去看。");
+    expect(eventText).toContain(
+      '1. browser（做成了）\n参数：{"url":"https://a.example"}\n给回的内容：甲站没有货',
+    );
     await f.finish(runId, "前三个网站已经看完：都没货。剩下的要不要接着看？");
     expect((await handled).status).toBe("done");
     const visible = await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20);
@@ -2292,6 +2341,47 @@ describe("outside events in the main conversation", () => {
     expect(f.query("SELECT outcome FROM inbox_events")).toEqual([{ outcome: "told" }]);
   });
 
+  it("[I-261228-47ok] a review, a missed record or an owed thing she cannot write down says which part is wrong", async () => {
+    const f = await fixture();
+    await f.mainThread.ensure();
+    const at = "2026-11-26T09:00:00+09:00";
+    const problem = (field: string, why: string) => ({ problems: [{ field, problem: why }] });
+    const review = (args: Record<string, unknown>) =>
+      f.reviews.run(call("run:owner", `call-${JSON.stringify(args)}`, args));
+    await expect(review({ at: "明天早上", basis: "x" })).rejects.toMatchObject(
+      problem("at", "not_allowed_value"),
+    );
+    await expect(review({ at: "2026-11-24T09:00:00+09:00", basis: "x" })).rejects.toMatchObject({
+      code: "REVIEW_TIME_NOT_FUTURE",
+      ...problem("at", "not_allowed_value"),
+    });
+    await expect(review({ at })).rejects.toMatchObject(problem("basis", "missing"));
+    await expect(review({ at, basis: "x", every: 5 })).rejects.toMatchObject(
+      problem("every", "not_for_this_action"),
+    );
+    const missed = (args: Record<string, unknown>) =>
+      f.missed.run(call("run:owner", `call-${JSON.stringify(args)}`, { what: "w", ...args }));
+    await expect(missed({ should_have_said: "早上" })).rejects.toMatchObject(
+      problem("owner_messages", "missing"),
+    );
+    await expect(
+      missed({ should_have_said: "早上", owner_messages: ["message:nope"] }),
+    ).rejects.toMatchObject(problem("owner_messages", "not_allowed_value"));
+    await expect(missed({ should_have_said: "早上", memories: [99] })).rejects.toMatchObject(
+      problem("memories", "not_allowed_value"),
+    );
+    await expect(
+      f.owed.run(
+        owedCall("review-done", "call-kept", {
+          recorded: [],
+          already: [],
+          kept: [{ item: "not-an-item", why: "还要" }],
+          note: "看过了",
+        }),
+      ),
+    ).rejects.toMatchObject(problem("kept.item", "not_allowed_value"));
+  });
+
   it("REVERSE: a paused or cancelled review does not wake her, and a resumed one wakes her once", async () => {
     const f = await fixture();
     const set = (await f.reviews.run(
@@ -2905,7 +2995,7 @@ describe("outside events in the main conversation", () => {
     scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
     actor: { actorType: "owner", actorId: OWNER_ID },
   } as const;
-  const owedPage = async (f: Awaited<ReturnType<typeof fixture>>) => {
+  const owedSnapshot = async (f: Awaited<ReturnType<typeof fixture>>) => {
     const snapshot = gatewayV2MessageSchema.parse(
       await f.owedControl.query({
         ...owedEnvelope,
@@ -2916,8 +3006,9 @@ describe("outside events in the main conversation", () => {
       } as never),
     );
     if (snapshot.type !== "owed.snapshot") throw new Error("unexpected snapshot");
-    return snapshot.payload.items;
+    return snapshot.payload;
   };
+  const owedPage = async (f: Awaited<ReturnType<typeof fixture>>) => (await owedSnapshot(f)).items;
   const owedTap = (
     f: Awaited<ReturnType<typeof fixture>>,
     itemId: string,
@@ -3011,6 +3102,52 @@ describe("outside events in the main conversation", () => {
     expect(
       (await owedPage(f)).find(({ missing }) => missing === "连上 Slack")?.requests,
     ).toMatchObject([{ messageId: tap, text: "整理进 Notion", tapped: true }]);
+  });
+
+  it("[ADR-0400] what waits for a broken tool is on the same page, and dropping it there stops the wait without touching what is owed", async () => {
+    const f = await fixture();
+    const { item, said } = await calendarOwed(f);
+    expect((await owedSnapshot(f)).waits).toEqual([]);
+    const step = {
+      runId: "run:owner-said",
+      toolCallId: "call-search",
+      capabilityRef: "web.search",
+      arguments: { query: "今天的新闻" },
+    };
+    await f.recovery.observe(
+      step as never,
+      { tool: "web_search", onlyReads: async () => true },
+      false,
+    );
+    const { value } = await f.recovery.run({
+      ...step,
+      toolCallId: "call-wait",
+      capabilityRef: "owner.recovery.wait",
+      arguments: {
+        tool: "web_search",
+        what: "今天的新闻，还没查到",
+        useless_after: "2026-11-26T00:00:00+09:00",
+        owner_message: said,
+      },
+    } as never);
+    const { waiting } = value as { waiting: string };
+    expect(await owedSnapshot(f)).toMatchObject({
+      items: [{ itemId: item, status: "owed" }],
+      waits: [
+        {
+          itemId: waiting,
+          what: "今天的新闻，还没查到",
+          tool: "联网搜索",
+          until: "2026-11-25T15:00:00.000Z",
+        },
+      ],
+    });
+    await expect(owedTap(f, waiting, "restore")).rejects.toThrow("OWED_ITEM_NOT_FOUND");
+    await owedTap(f, waiting, "drop");
+    expect(await owedSnapshot(f)).toMatchObject({
+      items: [{ itemId: item, status: "owed" }],
+      waits: [],
+    });
   });
 
   it("REVERSE: [ADR-0377] a thing dropped on the page leaves her sight and the line under the answer until it is put back, and only the owner can change it", async () => {
@@ -3108,7 +3245,10 @@ describe("outside events in the main conversation", () => {
     const { messageId } = await tell(f, second.runId, "现在能整理进 Notion 了");
     await f.finish(second.runId, "问了");
     await second.handled;
-    await chooseOption(f, messageId, setId, "dismiss");
+    await expect(chooseOption(f, messageId, setId, "dismiss")).rejects.toThrow();
+    expect(statusOf(f, item)).toBe("asked");
+    const no = await ownerSays(f, "no", "Notion 那件不要了");
+    await f.owed.run(owedCall("update", "call-no", { item, status: "dropped", owner_message: no }));
     expect(statusOf(f, item)).toBe("dropped");
     const back = await ownerSays(f, "back", "Notion 那件还是要");
     await f.owed.run(
@@ -3459,15 +3599,18 @@ describe("outside events in the main conversation", () => {
       progress: "11-30 查过，手机没有这一项",
       owner_messages: [said],
     };
-    for (const [toolCallId, given] of [
-      ["call-unnamed", { closest: undefined }],
-      ["call-empty", { closest: [] }],
-      ["call-no-reason", { why_not: " " }],
-      ["call-not-wanted", { still_wanted: undefined }],
+    for (const [toolCallId, given, field] of [
+      ["call-unnamed", { closest: undefined }, "closest"],
+      ["call-empty", { closest: [] }, "closest"],
+      ["call-no-reason", { why_not: " " }, "why_not"],
+      ["call-not-wanted", { still_wanted: undefined }, "still_wanted"],
     ] as const)
       await expect(
         f.owed.run(owedCall("record", toolCallId, { ...calendar, ...given })),
-      ).rejects.toMatchObject({ code: "OWED_INPUT_INVALID" });
+      ).rejects.toMatchObject({
+        code: "OWED_INPUT_INVALID",
+        problems: [{ field, problem: "missing" }],
+      });
     await expect(
       f.owed.run(
         owedCall("record", "call-made-up", {

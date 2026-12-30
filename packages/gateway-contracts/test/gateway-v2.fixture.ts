@@ -631,6 +631,7 @@ export const governanceMessages = [
         holdUntil: null,
         undoneAt: null,
         runId: "run-main-0001",
+        about: "memory:chat:0001",
         file: null,
         name: { zh: "改了的记忆", en: "Changed memory", ja: "変更した記憶" },
         thing: {
@@ -679,6 +680,7 @@ export const governanceMessages = [
         holdUntil: null,
         undoneAt: null,
         runId: "run-main-0002",
+        about: null,
         file: { fileId: "thread-artifact:3", change: "modified" },
         name: null,
         thing: null,
@@ -879,6 +881,14 @@ export const governanceMessages = [
         },
         createdAt: "2026-12-12T00:31:00.000Z",
         updatedAt: "2026-12-12T00:31:00.000Z",
+      },
+    ],
+    waits: [
+      {
+        itemId: "r-0123456789",
+        what: "今天的新闻，还没查到",
+        tool: "联网搜索",
+        until: "2026-12-12T15:00:00.000Z",
       },
     ],
     more: false,

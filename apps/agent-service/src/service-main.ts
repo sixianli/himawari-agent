@@ -137,7 +137,7 @@ import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
 import { MainModel } from "./main-model.js";
-import { outsideOriginOfMark, outsideOriginReader } from "./memory-outside-origins.js";
+import { outsideOriginReader } from "./memory-outside-origins.js";
 import { ModelAvailability } from "./model-availability.js";
 import { ModelJobLog } from "./model-job-log.js";
 import { ModelJobs } from "./model-jobs.js";
@@ -182,8 +182,12 @@ import {
 import { ProductionDecisionEmail } from "./production-decision-email.js";
 import { retrievalDegradeRecorder } from "./production-decision-ledger.js";
 import { productionDeviceActionAuthorization } from "./production-device-action-authorization.js";
+import { ProductionDeviceActionFiles } from "./production-device-action-files.js";
 import { createProductionDeviceActions } from "./production-device-actions.js";
-import { ProductionDeviceLateReads } from "./production-device-late-reads.js";
+import {
+  DEVICE_PHOTOS_DIRECTORY,
+  ProductionDeviceLateReads,
+} from "./production-device-late-reads.js";
 import { agreedOrReviewed, productionEgressReview } from "./production-egress-review.js";
 import { FailureIsolation } from "./production-failure-isolation.js";
 import { productionFileChangeAsker } from "./production-file-change-approvals.js";
@@ -279,17 +283,21 @@ import {
 import { ProductionModelRequestTexts } from "./production-model-request-texts.js";
 import { ProductionOnlineWork } from "./production-online-work.js";
 import { onlineWorkspace } from "./production-online-workspace.js";
+import { productionOpeningExpired } from "./production-opening-words.js";
 import { ProductionOwed } from "./production-owed.js";
 import { ProductionOwedControl } from "./production-owed-control.js";
 import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import {
+  ownerWordsDependencies,
   productionOutboundContentGate,
   productionOwnerIntentGate,
   productionPurchaseCheck,
   productionSubmissionCheck,
+  readRunRequest,
 } from "./production-owner-intent.js";
 import { ProductionOwnerSteering } from "./production-owner-steering.js";
+import { ProductionPasswordAsks } from "./production-password-asks.js";
 import { ProductionPerceptionExtraction } from "./production-perception-extraction.js";
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import { ProductionPerceptionTools } from "./production-perception-tools.js";
@@ -371,6 +379,11 @@ import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
 import { otherRouteOf, quickestRouteOf } from "./quick-routes.js";
 import { retiredMailAddresses } from "./retired-mail-addresses.js";
 import { ModelOutageBreaker } from "./retry-backoff.js";
+import {
+  SERVICE_SPEED_INTERVAL_MS,
+  ServiceSpeedBook,
+  SLOW_REQUEST_MILLISECONDS,
+} from "./service-speed.js";
 import { thoughtTeller } from "./thought-teller.js";
 import {
   OFFLINE_CODING_NETWORK,
@@ -418,6 +431,7 @@ const HANDOVER_STEP_WINDOW_MS = 7 * 86_400_000;
 const HANDOVER_STEP_QUANTILE = 0.99;
 const MACHINE_SAMPLE_SWEEP_INTERVAL_MS = 3_600_000;
 const AUTHORITY_RENEWAL_INTERVAL_MS = 10_000;
+const SLOW_CHECKPOINT_MILLISECONDS = 100;
 const STARTUP_RETRY_DELAY_MS = 50;
 const FILE_CHANGE_UNDO_DEADLINE_MS = 120_000;
 
@@ -916,6 +930,7 @@ export async function startTenantRuntime(
     nowMilliseconds: () => Date.parse(productionClock().now()),
   });
   let deviceActions: ReturnType<typeof createProductionDeviceActions> | undefined;
+  let deviceActionFiles: ProductionDeviceActionFiles | undefined;
   let deviceLateReads: ProductionDeviceLateReads | undefined;
   let vault: VaultService | undefined;
   let browserWarmth: BrowserWarmth | undefined;
@@ -989,6 +1004,18 @@ export async function startTenantRuntime(
     resolveAuthorityLoss?.();
   };
   const runtimeTimers = new Set<NodeJS.Timeout>();
+  const speed = new ServiceSpeedBook();
+  const speedTimer = setInterval(
+    () =>
+      writeServiceDiagnostic(output, {
+        component: "agent-service",
+        event: "service.speed",
+        ...speed.startOver(),
+      }),
+    SERVICE_SPEED_INTERVAL_MS,
+  );
+  speedTimer.unref();
+  runtimeTimers.add(speedTimer);
   let projectModelRelay: Awaited<ReturnType<typeof serveProjectModelRelay>> | undefined;
   lifecycle.register({ name: "repository", close: () => repository?.close() });
   lifecycle.register({
@@ -1218,7 +1245,9 @@ export async function startTenantRuntime(
           event: "sqlite.slow_operation",
           ...operation,
         }),
-      onOperation: ({ operation, queueWaitMs, runMs }) => {
+      onOperation: (timed) => {
+        const { operation, queueWaitMs, runMs } = timed;
+        speed.database(timed);
         recordInCurrentRun("db.queue", queueWaitMs);
         recordInCurrentRun("db.run", runMs);
         if (operation === "authority.renew")
@@ -1230,7 +1259,7 @@ export async function startTenantRuntime(
           });
       },
       onCheckpoint: (checkpoint) => {
-        if (checkpoint.checkpointed > 0 || checkpoint.busy > 0)
+        if (checkpoint.runMs >= SLOW_CHECKPOINT_MILLISECONDS || checkpoint.busy > 0)
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
             event: "sqlite.checkpoint",
@@ -2276,7 +2305,40 @@ export async function startTenantRuntime(
         now: () => new Date(clock.now()),
       });
       const activeVault = vault;
+      const deviceActionStore = repository.deviceActions();
+      const perceptionConfiguration = () =>
+        configuration.runPolicy?.perception ?? PERCEPTION_CONFIGURATION_DEFAULTS;
+      deviceActionFiles = new ProductionDeviceActionFiles({
+        directory: path.join(configuration.stateRoot, "data", "device-action-files"),
+        action: (id) => deviceActionStore.read({ ...perceptionScope, id }),
+        keptMilliseconds: () => perceptionConfiguration().actionExpirySeconds * 1000,
+        now: () => Date.parse(clock.now()),
+      });
+      const lateFiles = deviceActionFiles;
+      lateFiles.clearAbandoned();
+      const placeLatePhotos = ownMailFilePlacer({
+        ownerId: configuration.ownerId,
+        computer,
+        grant: configuredWorkspaceGrant(configuration, repository, clock),
+        inlineTokens: 0,
+        directory: DEVICE_PHOTOS_DIRECTORY,
+        now: () => new Date(clock.now()),
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "device_action.late_file_failed",
+            error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
+          }),
+      });
       deviceLateReads = new ProductionDeviceLateReads({
+        bringFiles: async (record) => {
+          const { originals } = await lateFiles.take({
+            ownerId: configuration.ownerId,
+            deviceId: record.deviceId,
+            actionId: record.id,
+          });
+          return placeLatePhotos(originals.map((file) => ({ key: record.id, ...file })));
+        },
         runs: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
         timeZone: ownerTimeZone,
         onFailure: (error) =>
@@ -2289,15 +2351,15 @@ export async function startTenantRuntime(
       deviceActions = createProductionDeviceActions({
         lateReads: deviceLateReads,
         scope: perceptionScope,
-        store: repository.deviceActions(),
+        store: deviceActionStore,
+        files: deviceActionFiles,
         perception: repository.perception(),
         devices: repository.pairedDevices().listDevices,
         ledger: repository.decisionLedger(),
         payloads,
         protector: recallProtector,
         delivery: deviceActionHub,
-        configuration: () =>
-          configuration.runPolicy?.perception ?? PERCEPTION_CONFIGURATION_DEFAULTS,
+        configuration: perceptionConfiguration,
         timeZone: ownerTimeZone,
         now: () => clock.now(),
         authorization: productionDeviceActionAuthorization({ ownerScope, registry: toolActions }),
@@ -2313,6 +2375,11 @@ export async function startTenantRuntime(
         onReadFailed: (failure) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...failure }),
       });
+      const modelAcceptsImages = async (modelRef: string) => {
+        const models = modelComposition?.composition.piModels;
+        if (!models || modelRef.length === 0) return false;
+        return (await models.resolve(modelRef)).model.input.includes("image");
+      };
       const perceptionStore = repository.perception();
       const perceptionTools = new ProductionPerceptionTools({
         scope: perceptionScope,
@@ -2326,8 +2393,10 @@ export async function startTenantRuntime(
             await recallProtector.unprotect({ ...perceptionScope, payload }),
           );
         },
-        configuration: () =>
-          configuration.runPolicy?.perception ?? PERCEPTION_CONFIGURATION_DEFAULTS,
+        configuration: perceptionConfiguration,
+        acceptsImages: modelAcceptsImages,
+        lookAtPhotos: async (request) =>
+          (await modelComposition?.composition.lookAtPhotos?.(request)) ?? null,
         now: () => clock.now(),
         recordUse: (use) =>
           perceptionStore.recordUse({
@@ -2372,6 +2441,21 @@ export async function startTenantRuntime(
         payloads,
         protector,
         now: () => clock.now(),
+        ...(judge
+          ? {
+              ownRecords: {
+                judge,
+                source: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
+                protector: recallProtector,
+                onFailure: (error: unknown) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "own-record.not_judged",
+                    code: stableErrorCode(error),
+                  }),
+              },
+            }
+          : {}),
       });
       reminderInbox = new ProductionReminderInbox({
         ownerId: configuration.ownerId,
@@ -2504,6 +2588,7 @@ export async function startTenantRuntime(
         timeZone: ownerTimeZone,
         mainThread: mainThreadOf,
         backoff: inboxRetrySettings(configuration),
+        onChanged: (threadId) => threadSignals.noticesChanged(threadId),
         onFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -2520,6 +2605,21 @@ export async function startTenantRuntime(
         waits: macWaits,
       });
       owed.attachResume((back) => macChromeCards.back(back));
+      const passwordAsks = new ProductionPasswordAsks({
+        ownerId: configuration.ownerId,
+        store: {
+          getApproval: (id) => requireValue(repository).authorizationStore().getApproval(id),
+        },
+        ...(computer ? { computer } : {}),
+        grant: configuredWorkspaceGrant(configuration, repository, clock),
+        locale: async () =>
+          (
+            await requireValue(repository)
+              .ownerPreferences()
+              .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
+          ).locale ?? "zh-CN",
+        now: () => Date.parse(clock.now()),
+      });
       reviews = new ProductionReviews({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2623,9 +2723,16 @@ export async function startTenantRuntime(
         payloads,
         protector,
       });
+      const askedOfRun = ownerWordsDependencies({
+        configuration,
+        threads: repository.threadRepository(),
+        payloads,
+        protector,
+      });
       const untoldResults = new ProductionUntoldResults({
         runs: runSources,
         account: (runId) => accounts.read(runId),
+        asked: (run) => readRunRequest(askedOfRun, run),
         onFailure: (runId, error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -2969,11 +3076,7 @@ export async function startTenantRuntime(
         now: () => Date.parse(clock.now()),
         screen: ownerScreens,
         timeZone: ownerTimeZone,
-        acceptsImages: async (modelRef) => {
-          const models = modelComposition?.composition.piModels;
-          if (!models || modelRef.length === 0) return false;
-          return (await models.resolve(modelRef)).model.input.includes("image");
-        },
+        acceptsImages: modelAcceptsImages,
         readLocale,
       });
       await browser?.restore().catch(() => undefined);
@@ -3065,7 +3168,6 @@ export async function startTenantRuntime(
           readLocale,
         }),
         ...(workspaceFiles ? { workspaceFiles } : {}),
-        ...(browser && workspaceFiles ? { browserFiles: workspaceFiles } : {}),
         markToolPlace: async (mark) => requireValue(runs).markToolPlace(mark),
         steering,
         memoryRecall,
@@ -3141,6 +3243,7 @@ export async function startTenantRuntime(
           scope: perceptionScope,
           list: (scope) => activeVault.listForModel(scope),
         }),
+        passwordAsks,
         settings: settingsTools,
         runSessionId: async (runId) => {
           const source = await runSources.read(runId);
@@ -4412,6 +4515,16 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
+      const openingExpired = productionOpeningExpired({
+        judge,
+        source: runSources,
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "opening-words.not_judged",
+            code: stableErrorCode(error),
+          }),
+      });
       const recallUseProtector = protector;
       if (judge?.settings("recallUse") && recallUseProtector)
         recallUse = new ProductionRecallUse({
@@ -4445,6 +4558,7 @@ export async function startTenantRuntime(
           modelRefFor: (modelRef) => quickestRouteOf(modelRef, conversationModels()),
         });
       runs = createProductionRunComposition({
+        ...(openingExpired ? { openingExpired } : {}),
         endings: owedThings.endings(
           reviewEndings({
             runs: inboxRuns,
@@ -4783,46 +4897,6 @@ export async function startTenantRuntime(
                       },
                     }
                   : {}),
-                ...(memoryEvidence
-                  ? {
-                      recheck: {
-                        memory: durableMemory,
-                        writer: memoryWriter,
-                        evidence: memoryEvidence,
-                        meaning: memoryComposition.projection.embedder && {
-                          embedder: memoryComposition.projection.embedder,
-                          within: (dataClassification, operation) =>
-                            requireValue(memoryBackgroundEmbed)(dataClassification, operation),
-                        },
-                        originOfMark: outsideOriginOfMark(productionToolActionRegistry()),
-                        onResult: ({ batchId, origins, unplaced }) => {
-                          for (const { files, ...memory } of unplaced)
-                            writeServiceDiagnostic(errorOutput, {
-                              component: "agent-service",
-                              event: "memory-recheck.unplaced",
-                              ...memory,
-                              files: files
-                                .map(
-                                  ({ kind, original, characters, lines, minutesBefore }) =>
-                                    `${kind ?? "none"}/${original ? "original" : "card"}/${characters}/${lines}/${minutesBefore}`,
-                                )
-                                .join(" "),
-                            });
-                          writeServiceDiagnostic(errorOutput, {
-                            component: "agent-service",
-                            event: "memory-recheck.completed",
-                            batchId,
-                            ...Object.fromEntries(
-                              Object.entries(origins).map(([origin, count]) => [
-                                `origin_${origin}`,
-                                count,
-                              ]),
-                            ),
-                          });
-                        },
-                      },
-                    }
-                  : {}),
                 ...(configuration.memory.cascade?.enabled !== false
                   ? {
                       cascade: {
@@ -5154,10 +5228,13 @@ export async function startTenantRuntime(
         ownerTimeZone,
         judge,
         voiceTalk: modelComposition.composition.voiceTalk,
+        voicePictures: modelComposition.composition.voicePictures,
         actionControl,
         skillControl: skills.control,
         skillNotices: skillNoticesReader(skills.book),
+        waitNotices: recovery,
         owedControl: new ProductionOwedControl({
+          waits: recovery,
           ownerId: configuration.ownerId,
           agentId: configuration.agentId,
           store: requireValue(repository).owed(),
@@ -5201,6 +5278,7 @@ export async function startTenantRuntime(
               deviceActions: {
                 service: deviceActions.service,
                 hub: deviceActionHub,
+                ...(deviceActionFiles ? { files: deviceActionFiles } : {}),
                 ...(deviceLateReads ? { lateReads: deviceLateReads } : {}),
               },
             }
@@ -5224,6 +5302,7 @@ export async function startTenantRuntime(
         ...(vault ? { vault } : {}),
         ...(browser ? { browserTools: browser } : {}),
         ...(browser && macChrome ? { macChrome, macChromeCards } : {}),
+        passwordAsks,
         ...(projects && projectParts && projectWork
           ? {
               ...(projectGithub ? { projectGithub } : {}),
@@ -5413,12 +5492,15 @@ export async function startTenantRuntime(
             callId: callId ?? "none",
             code: stableErrorCode(error),
           }),
-        onSlowRequest: (request) =>
-          writeServiceDiagnostic(errorOutput, {
-            component: "agent-service",
-            event: "http.slow_request",
-            ...request,
-          }),
+        onRequestFinished: (request) => {
+          speed.request(request);
+          if (request.totalMs >= SLOW_REQUEST_MILLISECONDS)
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "http.slow_request",
+              ...request,
+            });
+        },
         onClosed: (closed) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",

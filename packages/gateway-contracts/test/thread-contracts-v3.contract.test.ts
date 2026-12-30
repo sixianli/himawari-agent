@@ -539,8 +539,8 @@ describe("Thread Gateway v3 contracts", () => {
           state: "open",
         },
         {
-          optionId: "dismiss",
-          label: "不用了",
+          optionId: "o2",
+          label: "换个时间",
           reason: null,
           action: null,
           ownerPresence: false,
@@ -695,6 +695,7 @@ describe("Thread Gateway v3 contracts", () => {
               fromChatApp: "LINE",
               sentToChatApp: null,
               owedNotices: [{ itemId: "o-0123456789", missing: "打电话" }],
+              waitNotices: [{ itemId: "r-0123456789", tool: "联网搜索" }],
             },
           ],
           runs: [

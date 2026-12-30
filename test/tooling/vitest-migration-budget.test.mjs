@@ -62,6 +62,19 @@ it.each(${casesUpTo(migrationHistoriesPerTestFile)})("migrates from empty as oft
 }, 20_000);
 `;
 
+const templateMissingUnderTheDefaultLimit = `
+import { mkdtemp } from "node:fs/promises";
+import path from "node:path";
+import { it, vi } from "vitest";
+import { copyMigratedDatabase } from ${literal("packages/persistence-sqlite/test/support/migrated-database.ts")};
+
+it("pays for the machine's template inside its own time", async () => {
+  vi.stubEnv("TMPDIR", await mkdtemp(path.join(process.cwd(), "machine-")));
+  await copyMigratedDatabase(path.join(process.cwd(), "first.sqlite"));
+});
+it("copies the template that is already there", () => copyMigratedDatabase(path.join(process.cwd(), "second.sqlite")));
+`;
+
 const everyCaseCopiesOneTemplate = `
 import { expect, it } from "vitest";
 import { applyMigrations, loadBundledMigrations } from ${literal("packages/persistence-sqlite/src/index.ts")};
@@ -169,6 +182,14 @@ describe("[I-261216-2qxj] a test file may not migrate an empty database in every
     expect(failures).toHaveLength(1);
     expect(failures[0]).toContain("TEST_MIGRATION_CASE_LIMIT");
     expect(failures[0]).toContain("runs every migration under the default limit");
+  }, 60_000);
+
+  it("[I-261216-2qxj] fails a case that has to build the shared template itself, and builds that template before any case starts", () => {
+    const { suites } = runSuite({ "missing.test.mjs": templateMissingUnderTheDefaultLimit });
+    const { cases, failures } = suites["missing.test.mjs"];
+    expect(cases).toEqual(["failed", "passed"]);
+    expect(failures[0]).toContain("TEST_MIGRATION_CASE_LIMIT");
+    expect(configuration.test.globalSetup).toContain("scripts/ci/vitest-sqlite-template.ts");
   }, 60_000);
 
   it("counts migrations in every project whose tests keep the 5 second limit", () => {

@@ -194,6 +194,18 @@
 "tasks.step.input" = "What the tool was given";
 "tasks.step.output" = "What came back";
 "tasks.step.picture" = "What the page looked like";
+"tasks.photos.where" = "Where";
+"tasks.photos.onPhone" = "Photos on iPhone";
+"tasks.photos.words" = "Words in the picture";
+"tasks.photos.scenes" = "What is in it";
+"tasks.photos.near" = "Taken near";
+"tasks.photos.taken" = "Taken";
+"tasks.photos.separator" = ", ";
+"tasks.photos.since" = "Since %@";
+"tasks.photos.before" = "Before %@";
+"tasks.photos.sheet" = "Small pictures from the iPhone";
+"tasks.photos.sheetElsewhere" = "The small pictures were not kept. Only the iPhone that searched can draw them again from its photos.";
+"tasks.photos.picked" = "The framed one was picked. Only its original was fetched.";
 "tasks.step.pictureGone" = "This picture has expired";
 "tasks.step.pictureUnreadable" = "This picture could not be loaded right now";
 "tasks.step.failed" = "This step didn’t work";
@@ -234,6 +246,7 @@
 "chat.owed.recorded" = "Still owed. Missing: %@";
 "chat.owed.view" = "View";
 "chat.owed.separator" = ", ";
+"chat.wait.tool" = "Waiting for this to work again: %@";
 "chat.soul.before" = "Before";
 "chat.soul.after" = "After";
 "chat.soul.undo" = "Undo";
@@ -420,6 +433,8 @@
 "secret.sendAnyway" = "Send anyway";
 "secret.keep.whole" = "Save it";
 "secret.keep.inside" = "Save it, send the rest";
+"secret.keep.card" = "Put it in the card above";
+"secret.standing.filled" = "(filled in)";
 "secret.kept" = "Saved in the vault";
 "secret.standing" = "(in the vault)";
 "receipt.sending" = "Passing it on";

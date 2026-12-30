@@ -24,7 +24,7 @@ export default defineConfig({
     allowOnly: false,
     passWithNoTests: false,
     retry: 0,
-    globalSetup: ["scripts/ci/vitest-sqlite-worker.mjs"],
+    globalSetup: ["scripts/ci/vitest-sqlite-worker.mjs", "scripts/ci/vitest-sqlite-template.ts"],
     coverage: {
       provider: "v8",
       include: coveragePolicy.include,

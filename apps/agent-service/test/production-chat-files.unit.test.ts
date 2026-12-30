@@ -8,6 +8,8 @@ import {
   ATTACHED_FILE_CARD,
   ATTACHED_FILE_REASON_OLD_OFFICE,
   promptCatalogEntries,
+  TOOL_PASSWORD_ASK,
+  TOOL_RESULT_PASSWORD_ASK_LEFT,
   TRUSTED_PROMPT_TEXTS,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
@@ -237,10 +239,15 @@ describe("“照片和文件”登记用户发来的原件", () => {
 });
 
 describe("文件卡的文字登记在提示词目录里", () => {
+  it("[ADR-0409] 请用户填密码的文字登记在目录里，算 Himawari 自己写的", () => {
+    expect(promptCatalogEntries().map(({ id }) => id)).toContain(TOOL_PASSWORD_ASK.id);
+    expect(TRUSTED_PROMPT_TEXTS).toContain(TOOL_RESULT_PASSWORD_ASK_LEFT.text);
+  });
+
   it("文件卡模板在目录里，固定文字算 Himawari 自己写的、不被当成外来资料", () => {
     const ids = promptCatalogEntries().map((entry) => entry.id);
     expect(ids).toContain(ATTACHED_FILE_CARD.id);
-    expect(ids.filter((id) => id.startsWith("files.attached."))).toHaveLength(10);
+    expect(ids.filter((id) => id.startsWith("files.attached."))).toHaveLength(11);
     expect(TRUSTED_PROMPT_TEXTS).toContain(ATTACHED_FILE_REASON_OLD_OFFICE.text);
   });
 });

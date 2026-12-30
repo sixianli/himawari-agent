@@ -200,6 +200,7 @@ import {
   levelHeldByRequestHead,
   oneLevelMoreThought,
 } from "./model-presentation.js";
+import { OpeningWords, type OpeningWordsPort } from "./opening-words.js";
 import { himawariBuiltinToolText } from "./pi-builtin-tool-text.js";
 import { nativeHistoryMessages } from "./pi-native-history.js";
 import {
@@ -436,6 +437,7 @@ export interface PiAgentRuntimeAdapterDependencies {
   readonly measure?: <T>(runId: string, name: string, work: () => Promise<T>) => Promise<T>;
   readonly account?: (runId: RuntimeRequest["runId"]) => Promise<RunAccount>;
   readonly endings?: RunEndingReviewPort;
+  readonly openingWords?: OpeningWordsPort;
   readonly onRunEvent?: (event: RuntimeEvent) => Promise<void>;
   readonly onAssistantText?: (
     request: RuntimeRequest,
@@ -2468,6 +2470,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     let callWrittenInThought: (() => void) | undefined;
     const shown: ShownAnswer = { request, account: new RunAccount(), writing: undefined };
     this.#shownAnswers.set(request.runId, shown);
+    const opening = new OpeningWords(this.#dependencies.openingWords, request, shown);
     let suspended:
       | Extract<RuntimeEvent, { type: "runtime.suspended" | "runtime.handover_paused" }>
       | undefined;
@@ -2780,6 +2783,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         const words = { timestamp: message.timestamp, text: saidInMessage(message.content) };
         shown.writing = words;
         if (words.text.length === 0) return;
+        opening.withdrawOnceAnswering();
         try {
           this.#dependencies.onAssistantText?.(request, words);
         } catch {}
@@ -3844,8 +3848,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             timestamp: event.message.timestamp,
             text: saidInMessage(event.message.content),
           };
-        if (event.type === "message_end" && !suspended && !unshown)
+        if (event.type === "message_end" && !suspended && !unshown) {
           shown.account.observe(event.message);
+          opening.judge();
+        }
+        opening.withdrawOnceAnswering();
 
         if (
           this.#dependencies.onAssistantText &&
@@ -4010,6 +4017,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           );
           return;
         }
+        await opening.settled();
         const answered = joinedWords(shown.account.answered);
         const text =
           endedByTool?.how === "closed"

@@ -115,8 +115,25 @@ struct DoneActionPage: View {
         }
         if store.tried.contains(entry.entryId) {
             noteSection(M.doneActionTried)
+        } else if entry.undo == .changed {
+            changedSection(entry)
         } else if let note = M.doneActionNote(entry) {
             noteSection(note)
+        }
+    }
+
+    private func changedSection(_ entry: DoneAction) -> some View {
+        Section {
+            if let note = M.doneActionNote(entry) {
+                Text(note)
+                    .foregroundStyle(Color.hmText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("done-action-changed")
+            }
+            if let later = store.laterChange(than: entry) {
+                NavigationLink(M.doneActionLater, value: HerPage.Page.of(later))
+                    .accessibilityIdentifier("done-action-later")
+            }
         }
     }
 
@@ -125,5 +142,11 @@ struct DoneActionPage: View {
         } footer: {
             Text(text).foregroundStyle(Color.hmMuted)
         }
+    }
+}
+
+extension HerPage.Page {
+    static func of(_ entry: DoneAction) -> HerPage.Page {
+        entry.changedFileId == nil ? .doneAction(entry.entryId) : .doneActionFile(entry.entryId)
     }
 }

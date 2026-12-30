@@ -338,7 +338,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 | `device_ability_choices` | 设备、动作、选择（直接做、先问我、不许）、版本、更新时间。只有 Andy 能改，在 App 的能力清单里改（[ADR 0370](../../adr/0370-what-waits-for-the-owner-has-one-page-and-asking-first-is-chosen-per-ability.md)）。Mac 允许打开的文件夹和 App 存在 Mac 上，不在这张表里 |
 | `device_upload_grants`  | 上传凭据的哈希、设备、文件摘要、记录编号范围、过期时间、使用时间                                                                                                                                                                                                |
 | `device_pairing_codes`  | 配对码哈希、过期时间、使用时间、发起的会话                                                                                                                                                                                                                      |
-| `device_request_nonces` | 设备编号、随机值、过期时间（只为挡重放，过期即删）；设备编号加随机值是主键，“用没用过”就靠插入这一行成不成功来判断，不先查再写                                                                                                                                  |
+| `device_request_nonces` | 设备编号、随机值、过期时间（只为挡重放，过期即删）；设备编号加随机值是主键，“用没用过”由服务进程在内存里判断，随即攒批存进这张表，不让请求等硬盘；进程重启后从这张表读回来接着判断（2026-12-30，事故 I-261230-eatk） |
 
 [返回阅读导航](#contents)
 
@@ -475,7 +475,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 | 听   | `speech.utterance`（一句话的转写）                                                                                           |
 | 位置 | `location.visit`（到访）、`location.region`（进出登记地点）                                                                  |
 | 身体 | 不存成感知记录：用设备动作 `health.read` 当场读，服务器只留读不到手机时用的备用（[ADR 0380](../../adr/0380-health-is-read-from-the-phone-when-needed-and-the-server-keeps-only-a-fallback.md)） |
-| 眼   | `photo.asset`、`photo.screenshot`、`camera.capture`、`share.item`、`screen.text`（手机或 Mac 屏幕认出的字）                  |
+| 眼   | `camera.capture`、`share.item`、`screen.text`（手机或 Mac 屏幕认出的字）；相册里的照片不存成感知记录，用设备动作 `photos.find`、`photos.open` 当场去手机里找 |
 | 读   | `web.page`、`message.text`（短信和 iMessage）、`clipboard.item`                                                              |
 | 周围 | `context.now_playing`、`context.connectivity`、`context.power`、`context.focus`、`context.app`（Mac 前台 App）、`home.state` |
 | 在场 | `presence.app`（主人正在看哪台设备上的 Himawari）                                                                            |
@@ -1036,7 +1036,7 @@ Mac 的动作先由服务器照 `device_ability_choices` 的选择判（见[设�
 
 - 列表：每一项写名字、能用在哪个网站、上次什么时候用过；打开了“后台也能用”的项带一个标签。底部“加一项”和“丢手机、换钥匙”。她只知道名字和网站，看不到值。
 - 加一项：从苹果“密码”导入（在“密码”App 里选“导出到其他 App”，回到 Himawari 勾选给她用的项）、手动加（API key 这类）；也可以不先加，她用到一个没存过的网站时推送来问，点开只列网站对得上的项，也能当场从“密码”选或手动输入。值在这台 iPhone 上加密后才发给服务器，存好以后任何地方都不再显示，只能换成新的。
-- 从“密码”选的项和她要去的网站不完全一致（协议、域名、端口有一样不同）时，整页大字警告两边的网站，默认按钮是“不用这一项”，继续要刷脸。
+- 从“密码”选的时候，苹果不告诉 App 选中的是哪个网站的密码，所以不做“网站对不上”的警告；卡上由程序写明密码会填进哪个网站（[ADR 0409](../../adr/0409-passwords-go-into-a-card-and-never-into-the-chat.md#unknown)）。
 - 一项的详情：网站、用户名、值“已存 · 不再显示”和“换一个”；“后台也能用”开关默认关，说明写“打开后，定时任务用它不用问你；服务器被黑时这一项会泄露”；用过的记录（做什么、批没批、结果）；“删掉这一项”。
 - 用的时候：推送只写“Himawari 请你批准一次使用”，不写是哪一项；点开是批准页：项的名字和网站取自用总钥匙签过名的清单，标“名字和网站和你存的一致”，手机核对不上就拒绝并提醒；“她要做什么”标明是她说的，只作参考；“只管这次办事 · 2 分钟内不点就作废”；“不批准”和“批准”，批准要刷脸，由手机安全芯片里的签名钥匙强制。登录以后的付款、转账照同意卡片另问。
 - 丢手机、换钥匙：列出能批准的手机，别的手机能注销（注销后它的批准服务器都不认）；“换一把总钥匙”，每一项在这台手机上重新加密一遍。
