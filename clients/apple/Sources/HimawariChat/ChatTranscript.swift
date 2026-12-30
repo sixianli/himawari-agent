@@ -255,7 +255,7 @@ struct TranscriptStage: View {
                 }
                 .frame(maxWidth: DesignTokens.Mac.chatColumnMaxWidth)
                 .padding(.horizontal, DesignTokens.Mac.chatPaddingX)
-                .frame(minWidth: 0, maxWidth: .infinity)
+                .frame(minWidth: .zero, maxWidth: .infinity)
                 .padding(.top, DesignTokens.Mac.detailPaddingTop)
                 .padding(.bottom, state.bottomInset + DesignTokens.Mac.hoverRoom)
                 Color.clear
