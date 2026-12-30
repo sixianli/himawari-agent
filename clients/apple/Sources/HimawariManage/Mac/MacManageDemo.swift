@@ -14,7 +14,7 @@ extension HerWorkspace {
             timers: .demo(),
             mailbox: .demo(),
             doneActions: .demo(),
-            owed: owed ?? .demo(ready: true),
+            owed: owed ?? .demoWaiting(ready: true),
             connections: ConnectionsDemo.store(),
             agents: ConnectionsDemo.agents(),
             gmail: ConnectionsDemo.gmail(),

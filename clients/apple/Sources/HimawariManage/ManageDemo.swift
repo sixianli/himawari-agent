@@ -152,6 +152,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herOwedThingReady = "next-21-her-owed-thing-ready"
     case herOwedPast = "next-21-her-owed-past"
     case herWithOwed = "next-21-her-with-owed"
+    case herOwedWaiting = "next-30-her-owed-waiting"
     case herServerStatusMemoryStopped = "next-17-her-server-status-memory-stopped"
     case herMemoryBackground = "next-17-memory-background"
     case herMemoryBackgroundBacklog = "next-17-memory-background-backlog"
@@ -579,6 +580,8 @@ public struct ManageDemoView: View {
             her([.owed, .owedThing(OwedStore.demoDinnerId)], owed: .demo(ready: true))
         case .herOwedPast:
             her([.owed, .owedPast], owed: .demo())
+        case .herOwedWaiting:
+            her([.owed], owed: .demoWaiting())
         case .herWithOwed:
             her([], owed: .demo(), opening: HerOpening(.tasks))
         case .herFileVersions:
@@ -738,6 +741,13 @@ extension OwedStore {
 
     static func demo(ready: Bool = false) -> OwedStore {
         OwedStore(items: demoItems(ready: ready))
+    }
+
+    static func demoWaiting(ready: Bool = false, now: Date = Date()) -> OwedStore {
+        let until = Calendar.current.startOfDay(for: now).addingTimeInterval(33 * 3_600)
+        return OwedStore(items: demoItems(ready: ready), waits: [
+            ToolWait(itemId: "wait-news", what: "今天的新闻，还没查到", tool: "联网搜索", until: until),
+        ])
     }
 
     static func demoItems(ready: Bool, now: Date = Date()) -> [OwedThing] {

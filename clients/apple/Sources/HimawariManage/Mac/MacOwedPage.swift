@@ -11,14 +11,19 @@ struct MacOwedPage: View {
     @State private var selection: String?
 
     var body: some View {
-        ListAndDetail((store.ready + store.groups.flatMap(\.items) + store.past).map(\.itemId), selection: $selection) {
+        ListAndDetail(shownIds, selection: $selection) {
             section(M.owedReadyGroup, store.ready)
+            waits
             ForEach(store.groups) { group in
                 section(M.owedMissing(group.missing) + " · " + M.owedRequested(group.timesRequested), group.items)
             }
             section(M.owedPastTitle, store.past)
         } detail: { itemId in
-            if let item = store.item(itemId) { detail(item) }
+            if let item = store.item(itemId) {
+                detail(item)
+            } else if let wait = store.waits.first(where: { $0.itemId == itemId }) {
+                detail(wait)
+            }
         } nothing: {
             nothing
         }
@@ -27,6 +32,40 @@ struct MacOwedPage: View {
             if case .owed(let itemIds) = opening?.target, itemIds.count == 1 { selection = itemIds[0] }
         }
         .owedChangeAlert(store)
+    }
+
+    private var shownIds: [String] {
+        store.ready.map(\.itemId) + store.waits.map(\.itemId) + (store.groups.flatMap(\.items) + store.past).map(\.itemId)
+    }
+
+    @ViewBuilder
+    private var waits: some View {
+        if !store.waits.isEmpty {
+            Section {
+                ForEach(store.waits) { wait in
+                    ListedRow(wait.itemId) { ListedTitle(wait.what, detail: until(wait)) }
+                        .contextMenu { stopWaiting(wait) }
+                }
+            } header: {
+                ListedHeader(M.owedWaitGroup)
+            }
+        }
+    }
+
+    private func until(_ wait: ToolWait) -> String {
+        M.owedWaitUntil(wait.tool, M.dayAndTime(wait.until, now: now()))
+    }
+
+    private func detail(_ wait: ToolWait) -> some View {
+        DetailPane(wait.what, note: until(wait)) {
+            DetailButtons { stopWaiting(wait) }
+        }
+    }
+
+    private func stopWaiting(_ wait: ToolWait) -> some View {
+        Button(M.owedDrop) { Task { await store.stopWaiting(wait) } }
+            .disabled(store.working.contains(wait.itemId))
+            .accessibilityIdentifier("wait-drop-\(wait.itemId)")
     }
 
     @ViewBuilder

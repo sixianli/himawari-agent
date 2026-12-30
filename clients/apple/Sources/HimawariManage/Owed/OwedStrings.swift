@@ -10,6 +10,12 @@ extension M {
 
     static var owedReadyGroup: String { text("能办了，等你说", ja: "できるようになりました。返事待ち", en: "Ready, waiting for you") }
 
+    static var owedWaitGroup: String { text("在等", ja: "復旧待ち", en: "Waiting") }
+
+    static func owedWaitUntil(_ tool: String, _ until: String) -> String {
+        text("等\(tool)恢复 · 到\(until)", ja: "\(tool)の復旧待ち · \(until)まで", en: "Waiting for this to work again: \(tool) · Until \(until)")
+    }
+
     static func owedMissing(_ missing: String) -> String {
         text("差：\(missing)", ja: "足りないもの：\(missing)", en: "Missing: \(missing)")
     }
