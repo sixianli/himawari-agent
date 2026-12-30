@@ -75,6 +75,7 @@ export interface ProjectMergingOptions {
     merge: ProjectMergeRecord,
   ) => Promise<void>;
   readonly merged: (line: ProjectLineRecord) => Promise<void>;
+  readonly mainChecked: (projectId: string) => Promise<void>;
   readonly reopen: (line: ProjectLineRecord) => Promise<void>;
   readonly requirementsOf: (
     line: ProjectLineRecord,
@@ -314,14 +315,17 @@ export class ProjectMerging {
     look: PullLook,
     merge: ProjectMergeRecord,
   ): Promise<void> {
-    const { github, now } = this.#options;
-    if (merge.mainCheckedAt === null) {
+    const { github, mainChecked, now } = this.#options;
+    let checked = merge.mainCheckedAt !== null;
+    if (!checked) {
       const main = await github.mainChecks(home);
       if (main.checks !== "running") {
         await this.#repairMain(home.projectId, main);
         await github.setMerge(look.record, { ...merge, mainCheckedAt: now() });
+        checked = true;
       }
     }
+    if (checked) await mainChecked(home.projectId);
     await github.save(look, { waitingRunId: null });
   }
 
