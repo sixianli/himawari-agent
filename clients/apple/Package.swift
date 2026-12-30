@@ -41,7 +41,6 @@ let interfaceTargets: [Target] = [
     .target(name: "HimawariHealth", dependencies: ["HimawariCore"]),
     .testTarget(name: "HimawariHealthTests", dependencies: ["HimawariHealth", "HimawariCore"]),
     .target(name: "HimawariPhotos", dependencies: ["HimawariCore"]),
-    .testTarget(name: "HimawariPhotosTests", dependencies: ["HimawariPhotos", "HimawariCore"]),
     .target(name: "HimawariFiles", dependencies: ["HimawariCore", "HimawariPhotos"]),
     .testTarget(name: "HimawariFilesTests", dependencies: ["HimawariFiles", "HimawariCore"]),
     .testTarget(name: "HimawariPictureWordsTests", dependencies: ["HimawariFiles", "HimawariPhotos", "HimawariCore"]),

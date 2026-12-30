@@ -681,6 +681,18 @@ describe("iPhone 工作流", () => {
     expect(targets.length).toBeGreaterThan(3);
     expect(readsPictures).toEqual(["HimawariPictureWordsTests"]);
     expect([...testsIn(scheme), ...readsPictures].sort()).toEqual(targets.sort());
+    const written = execFileSync("git", ["ls-files", "--", "clients/apple/Tests"], {
+      cwd: repositoryRoot,
+      encoding: "utf8",
+    }).split("\n");
+    expect(
+      targets.filter(
+        (name) =>
+          !written.some(
+            (file) => file.startsWith(`clients/apple/Tests/${name}/`) && file.endsWith(".swift"),
+          ),
+      ),
+    ).toEqual([]);
   });
   it("真的从图里认字的测试单独在 macos-26 上跑：xcode-27 的虚拟机跑不了苹果的认字（运行 52851849984）；认字代码一改就跑，合并队列等它过", () => {
     const words = parse(
