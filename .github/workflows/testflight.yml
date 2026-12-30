@@ -59,7 +59,7 @@ jobs:
     name: testflight/upload
     needs: changes
     if: ${{ !inputs.daily || needs.changes.outputs.client == 'true' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     environment: testflight
     permissions:

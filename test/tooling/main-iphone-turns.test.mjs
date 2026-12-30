@@ -88,7 +88,7 @@ function github() {
   const mac = (name, status, conclusion = null) => ({
     id: 1,
     name,
-    labels: ["macos-26"],
+    labels: ["xcode-27"],
     status,
     conclusion,
   });
@@ -843,7 +843,7 @@ describe("main-iphone.yml 照这个办法接起来", () => {
   const { jobs, concurrency, env, on } = read(SUITE_WORKFLOW);
 
   it("一次运行最多占一台 Mac：编译、测试、定位、审计、测速选一个", () => {
-    const macs = Object.entries(jobs).filter(([, job]) => job["runs-on"] === "macos-26");
+    const macs = Object.entries(jobs).filter(([, job]) => job["runs-on"] === "xcode-27");
     expect(macs.map(([id, job]) => [id, job.if, job.needs])).toEqual(
       ["build", "tests", "locate", "audit", "scroll"].map((id) => [
         id,

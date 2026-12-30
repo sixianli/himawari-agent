@@ -47,7 +47,7 @@ jobs:
     name: mac-release/publish
     needs: changes
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.repository == 'sixianli/himawari-agent' && (inputs.mode == 'build' || (inputs.mode == 'nightly' || github.event.schedule == '0 18 * * *') && needs.changes.outputs.client == 'true') }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 90
     environment: testflight
     concurrency:
@@ -158,7 +158,7 @@ jobs:
     name: mac-release/finish
     needs: check
     if: ${{ needs.check.outputs.outcome == 'accepted' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     environment: testflight
     concurrency:
