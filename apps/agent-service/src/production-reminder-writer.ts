@@ -398,36 +398,6 @@ export class ProductionReminderWriter {
     };
   }
 
-  async moveSchedule(input: {
-    readonly reminderId: string;
-    readonly expectedUpdatedAt: string;
-    readonly dueAt: string;
-    readonly remindAt: string;
-  }): Promise<{ readonly updatedAt: string; readonly dueAt: string; readonly remindAt: string }> {
-    const reminder = await this.#options.reminders.read(input.reminderId);
-    const { ownerId, agentId } = this.#options.configuration;
-    if (!reminder || reminder.ownerId !== ownerId || reminder.agentId !== agentId)
-      throw new ReminderInputError("REMINDER_NOT_FOUND");
-    if (reminder.status !== "scheduled" || reminder.updatedAt !== input.expectedUpdatedAt)
-      throw new ReminderInputError("REMINDER_UNAVAILABLE");
-    const now = this.#options.clock.now();
-    const updatedAt =
-      Date.parse(now) > Date.parse(reminder.updatedAt)
-        ? now
-        : new Date(Date.parse(reminder.updatedAt) + 1).toISOString();
-    const updated = await this.#options.reminders.update({
-      id: reminder.id,
-      expectedUpdatedAt: input.expectedUpdatedAt,
-      status: "scheduled",
-      dueAt: input.dueAt,
-      remindAt: input.remindAt,
-      dismissedAt: null,
-      updatedAt,
-    });
-    if (!updated) throw new ReminderInputError("REMINDER_UNAVAILABLE");
-    return { updatedAt, dueAt: input.dueAt, remindAt: input.remindAt };
-  }
-
   async followOwnerTimeZone(): Promise<number> {
     const to = this.#options.timeZone.current();
     let moved = 0;

@@ -43,7 +43,6 @@ Andy 在 2026-11-12 定的原则（[ADR 0249](adr/0249-the-model-judges-meaning-
 | `packages/sensitive-capture/src/external.ts` | `PLACEHOLDER` | 格式解析 | 认出我们自己生成的占位符 | |
 | `packages/sensitive-capture/src/secret-like.ts` | `PLACEHOLDER` | 格式解析 | 同上 | |
 | `packages/sensitive-capture/src/redaction.ts` | `EGRESS_PLACEHOLDER_PATTERN` | 格式解析 | 同上 | |
-| `packages/sensitive-capture/src/redaction.ts` | `LOCATED_PLACEHOLDER` | 格式解析 | 同上 | |
 | `packages/sensitive-capture/src/secret-labels.ts` | `VERIFICATION_CODE_KEYWORD` | 安全底线 | 发给模型之前遮盖验证码；必须每次得出同样字节（.claude/rules/prompt-prefix.md 第 11 条） | |
 | `packages/sensitive-capture/src/mail-codes.ts` | `CODE_WORD` | 安全底线 | 寄到网站专用地址的信，发给模型之前遮盖注册用的验证码（ADR 0382 决定 11）；比上一行多认带字母的码，只会多遮 | |
 | `packages/sensitive-capture/src/picture-secrets.ts` | `PICTURE_LABEL` | 安全底线 | 画面离开手机前把密码涂黑（ADR 0401 决定 9）；密码表之外、贴纸和卡片上常见的叫法，只会多涂 | |
