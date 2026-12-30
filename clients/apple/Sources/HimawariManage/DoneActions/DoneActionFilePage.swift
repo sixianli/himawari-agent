@@ -24,6 +24,7 @@ struct DoneActionFilePage: View {
     let store: DoneActionsStore
     let files: OwnerFilesStore
     let entryId: String
+    var offersLater = true
     @State private var file: OwnerFile?
     @State private var failed = false
 
@@ -39,7 +40,7 @@ struct DoneActionFilePage: View {
         }
         .safeAreaInset(edge: .bottom) {
             if let entry = store.entry(entryId) {
-                DoneActionUndoBar(store: store, entry: entry, offersLater: true).pinnedBar("done-action.undo")
+                DoneActionUndoBar(store: store, entry: entry, offersLater: offersLater).pinnedBar("done-action.undo")
             }
         }
         .task(id: entryId) {

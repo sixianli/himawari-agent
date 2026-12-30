@@ -109,11 +109,6 @@ final class MenuBarModel {
         shortcutState = state
     }
 
-    var activeShortcutLabel: String? {
-        if case let .active(shortcut) = shortcutState { return GlobalShortcut.label(shortcut) }
-        return nil
-    }
-
     func startRefreshing() {
         refreshTask?.cancel()
         refreshTask = Task { [weak self] in

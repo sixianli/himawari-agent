@@ -106,6 +106,7 @@ struct GmailPage: View {
                         .accessibilityLabel(M.gmailAccounts)
                         .accessibilityValue([account.account ?? M.gmailTitle, note(account, among: accounts.count)].compactMap(\.self).joined(separator: ", "))
                 }
+                .rowButton()
             }
             if !accounts.isEmpty {
                 ConnectRow(title: M.gmailAddAccount, connecting: false, action: connect)

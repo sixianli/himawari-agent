@@ -17,6 +17,8 @@ public enum AvatarMood: String, CaseIterable, Sendable {
 }
 
 struct AvatarSpring: Sendable {
+    private static let barelyBends = 1e-6
+
     var x: Double
     var v: Double = 0
     var to: Double
@@ -35,8 +37,16 @@ struct AvatarSpring: Sendable {
     }
 
     mutating func step(_ dt: Double) {
-        v += ((to - x) * k - v * d) * dt
-        x += v * dt
+        let half = d / 2
+        let bend = half * half - k
+        let speed = abs(bend).squareRoot()
+        let turn = speed * dt
+        let along = bend < 0 ? cos(turn) : cosh(turn)
+        let across = turn < Self.barelyBends ? dt : (bend < 0 ? sin(turn) : sinh(turn)) / speed
+        let fade = exp(-half * dt)
+        let away = x - to
+        x = to + fade * (away * along + (v + half * away) * across)
+        v = fade * (v * along - (half * v + k * away) * across)
     }
 
     mutating func settle() {

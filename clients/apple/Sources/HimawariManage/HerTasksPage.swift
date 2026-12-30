@@ -28,17 +28,16 @@ public struct HerWork {
 }
 
 struct HerTasksPage: View {
-    let actions: DeviceActionsModel?
-    let timers: TimersStore
-    let owed: OwedStore
-    let work: HerWork?
-    let shown: [HerEntry]
+    let workspace: HerWorkspace
+    let doors: HerDoors
     let openApprovals: () -> Void
     @Environment(\.calendar) private var calendar
 
     var body: some View {
         let now = Date()
-        let waiting = actions?.waitingCount ?? 0
+        let timers = workspace.timers
+        let work = doors.work
+        let waiting = doors.actions?.waitingCount ?? 0
         let underWay = work?.jobs() ?? 0
         let finished = work?.finishedToday() ?? 0
         let upcoming = TimerList.upcoming(timers.timers, after: now, calendar: calendar)
@@ -84,11 +83,15 @@ struct HerTasksPage: View {
                 }
                 if shown.contains(.owed) {
                     NavigationLink(value: HerPage.Page.owed) {
-                        HerLinkLabel(title: HerEntry.owed.title, value: owed.ready.isEmpty ? nil : M.owedReadyCount(owed.ready.count))
+                        HerLinkLabel(title: HerEntry.owed.title, value: workspace.owedReadyWords)
                     }
                 }
             }
         }
+    }
+
+    private var shown: [HerEntry] {
+        HerEntry.entries(on: HerEntryGroup.onTasksPage).filter { workspace.isAvailable($0, doors: doors) }
     }
 
     @ViewBuilder

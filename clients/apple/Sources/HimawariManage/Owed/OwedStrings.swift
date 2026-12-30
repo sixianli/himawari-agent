@@ -35,7 +35,7 @@ extension M {
     static var owedProgressLabel: String { text("做到哪了", ja: "進み具合", en: "Got as far as") }
     static var owedSaidLabel: String { text("你说的", ja: "あなたの言葉", en: "What you said") }
     static func owedTapped(_ option: String) -> String {
-        text("你点了选项：\(option)", ja: "選んだ項目：\(option)", en: "You tapped: \(option)")
+        text("你选了：\(option)", ja: "選んだ項目：\(option)", en: "You chose: \(option)")
     }
 
     static var owedNoteLabel: String { text("为什么", ja: "理由", en: "Why") }

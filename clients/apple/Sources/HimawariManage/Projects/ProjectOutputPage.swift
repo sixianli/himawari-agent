@@ -25,10 +25,7 @@ struct ProjectOutputPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .pageBackground()
-        .navigationTitle(M.projectOutput)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
+        .notedTitle(M.projectOutput)
         .task { await follow() }
     }
 

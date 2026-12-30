@@ -13,7 +13,7 @@ struct ProjectHomePage: View {
     var body: some View {
         if let page, let threadId = page.plan?.talkThreadId, let chat = links.chat {
             VStack(spacing: 0) {
-                NavigationLink {
+                PageLink(marksItsEnd: false) {
                     ProjectPlanPage(store: store, projectId: projectId, links: links)
                 } label: {
                     ProjectStrip { ProjectProgressText(page: page) }
@@ -30,11 +30,8 @@ struct ProjectHomePage: View {
                     }
             }
             .background(Color.hmBackground)
-            .navigationTitle(page.name)
-            .navigationDestination(item: $mentioned) { ProjectMentionedLinePage(store: store, place: $0, links: links) }
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
+            .pageTitle(page.name)
+            .pageDestination(item: $mentioned) { ProjectMentionedLinePage(store: store, place: $0, links: links) }
             .task { await keepCurrent() }
         } else {
             ProjectDetailPage(store: store, projectId: projectId, links: links)
@@ -161,14 +158,14 @@ struct ProjectPlanPage: View {
     private func more(_ page: ProjectPage, _ plan: ProjectPlan) -> some View {
         Section {
             if !page.notStarted.isEmpty || !page.finished.isEmpty {
-                NavigationLink {
+                PageLink {
                     ProjectOtherLinesPage(store: store, projectId: projectId, links: links)
                 } label: {
                     HerLinkLabel(title: M.projectOtherLines)
                 }
             }
             if !plan.checklist.isEmpty {
-                NavigationLink {
+                PageLink {
                     ProjectChecklistPage(store: store, projectId: projectId)
                 } label: {
                     HerLinkLabel(title: M.projectChecklist, value: "\(plan.met)/\(plan.checklist.count)")
@@ -176,7 +173,7 @@ struct ProjectPlanPage: View {
                 .accessibilityIdentifier("project.checklist")
             }
             if page.files?.isEmpty == false {
-                NavigationLink {
+                PageLink {
                     ProjectSharedFilesPage(store: store, projectId: projectId)
                 } label: {
                     HerLinkLabel(title: M.projectPlanFiles)
@@ -184,7 +181,7 @@ struct ProjectPlanPage: View {
                 .accessibilityIdentifier("project.files.open")
             }
             if page.github != nil || page.threadId != nil {
-                NavigationLink {
+                PageLink {
                     ProjectCodePage(store: store, projectId: projectId, links: links)
                 } label: {
                     HerLinkLabel(title: M.projectCodeAndVersions)
@@ -218,7 +215,7 @@ private struct ProjectLineRows: View {
             Section {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                     if let threadId = line.threadId {
-                        NavigationLink {
+                        PageLink {
                             ProjectLineTalkPage(store: store, project: page, threadId: threadId, title: line.title, links: links)
                         } label: {
                             row(line)
@@ -267,7 +264,7 @@ struct ProjectLineTalkPage: View {
     var body: some View {
         if let chat = links.chat, let state {
             VStack(spacing: 0) {
-                NavigationLink {
+                PageLink(marksItsEnd: false) {
                     ProjectLineDetailPage(store: store, project: project, threadId: threadId, title: title, links: links, heading: M.projectLineDetails)
                 } label: {
                     ProjectStrip { progress(state) }
@@ -276,10 +273,7 @@ struct ProjectLineTalkPage: View {
                 chat(threadId, ProjectChatWords(placeholder: state.isAnsweredByTheCoordinator ? M.projectSayToCoordinator : M.projectSayToMaker, emptyNote: M.projectLineEmpty))
             }
             .background(Color.hmBackground)
-            .navigationTitle(line?.title ?? title)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
+            .pageTitle(line?.title ?? title)
             .task { await keepCurrent() }
         } else {
             ProjectLineDetailPage(store: store, project: project, threadId: threadId, title: title, links: links)
@@ -384,7 +378,7 @@ private struct ProjectCodePage: View {
                 }
                 if page.threadId != nil {
                     Section {
-                        NavigationLink {
+                        PageLink {
                             ProjectPlacePage(store: store, projectId: projectId, version: page.newestFirst.first?.number, path: "")
                         } label: {
                             HerLinkLabel(title: M.projectFiles, icon: .folder)
