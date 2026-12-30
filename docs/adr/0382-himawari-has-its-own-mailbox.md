@@ -140,17 +140,17 @@ flowchart LR
 | 1 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0382] reads the address of Himawari's own mailbox and refuses one that is not an address」 | |
 | 2 | 已做 | 地址归谁、用过不再发给别人、没发过的拒收都做了（`test/integration/own-mailbox.test.ts`「[ADR-0382] one website keeps one address, and an address is never given to someone else」）。注册网站时用专用地址：`test/integration/browser-registration.test.ts`「one card names the site, the address, the terms and that it is free; then the password is made and kept, the form is sent, and the mailed code finishes it without the model seeing either」 | |
 | 3 | 已做 | 服务器收信、加密存下已在 main（`test/integration/incoming-mail-route.test.ts`「[ADR-0382] arrives whole, with the address it was sent to」；`test/integration/own-mailbox.test.ts`「[ADR-0382] stores a stranger's mail encrypted, tells the inbox once, and reads it back」）。生产已经收信，Andy 转来的真信收到并答了（[PR 1772](https://github.com/sixianli/himawari-agent/pull/1772)） | |
-| 4 | 没做 | 数封数、超了不发已在 main（`test/integration/own-mail-sending.test.ts`「[ADR-0382] REVERSE: past the free mails it does not ask, does not send, and says when it can」），发信现在关着。差：等 Andy 在电脑前亲手给 Oracle 授权；先试一封看账单是 0，再打开 | 2027-01-31 |
+| 4 | 没做 | 数封数、超了不发已在 main（`test/integration/own-mail-sending.test.ts`「[ADR-0382] REVERSE: past the free mails it does not ask, does not send, and says when it can」），发信现在关着。Andy 2026-12-30 说“过期或者过时的东西不用做”，邮箱线程核对后先不开：收信上线 7 天只收到 2 封（生产库 12-30 00:31 JST 读回），要发信都用连上的 Gmail，12-12 到 12-26 至少发了 8 封，已经够用；Oracle 的说明也写它不是给私人通信用的。真要用自己的名字写信时，再请 Andy 给 Oracle 授权，先试一封看账单是 0 | 2027-03-31 |
 | 5 | 已做 | `apps/agent-service/test/mailboxes.unit.test.ts`「[ADR-0382] an account picks one mailbox」；`test/integration/own-mail-sending.test.ts`「[ADR-0382] answers from the mailbox that got the mail, in the same conversation」 | |
 | 6 | 已做 | `test/integration/own-mailbox.test.ts`「[ADR-0382] a mail from the owner's verified address is marked as forwarded by the owner, and stays outside content」；`test/integration/own-mailbox.test.ts`「[ADR-0382] REVERSE: a mail that only claims the owner's address is not marked as the owner's」 | |
 | 7 | 已做 | `test/integration/own-mailbox.test.ts`「[ADR-0382] stores a stranger's mail encrypted, tells the inbox once, and reads it back」；`test/integration/own-mail-sending.test.ts`「[ADR-0382] REVERSE: without a yes nothing goes out and nothing is counted」 | |
-| 8 | 没做 | 先给全文、点了才发、末尾加一行都已在 main（`test/integration/own-mail-sending.test.ts`「[ADR-0382] shows the whole mail with its last line first, sends exactly that, and keeps it」）。差：发信还关着，等 Andy 在电脑前亲手给 Oracle 授权；先试一封看账单是 0 | 2027-01-31 |
-| 9 | 没做 | 只认验证过的邮箱已在 main（`test/integration/proactive-production.test.ts`「[ADR-0382] counts only the mailboxes that are connected right now as the owner's own」）。差：发信还关着，等 Andy 在电脑前亲手给 Oracle 授权；先试一封看账单是 0 | 2027-01-31 |
+| 8 | 没做 | 先给全文、点了才发、末尾加一行都已在 main（`test/integration/own-mail-sending.test.ts`「[ADR-0382] shows the whole mail with its last line first, sends exactly that, and keeps it」）。差：发信先不开，原因同决定 4；归邮箱的线程 | 2027-03-31 |
+| 9 | 没做 | 只认验证过的邮箱已在 main（`test/integration/proactive-production.test.ts`「[ADR-0382] counts only the mailboxes that are connected right now as the owner's own」）。差：发信先不开，原因同决定 4；归邮箱的线程 | 2027-03-31 |
 | 10 | 已做 | `test/integration/browser-registration.test.ts`「one card names the site, the address, the terms and that it is free; then the password is made and kept, the form is sent, and the mailed code finishes it without the model seeing either」；`test/integration/browser-registration.test.ts`「REVERSE: a no on the card, a no on the phone, or a step that is the owner's leaves nothing on the site」 | |
 | 11 | 已做 | `test/integration/own-mailbox.test.ts`「[ADR-0382] the program gets the code and the link by number; the model sees neither」；`test/integration/browser-registration.test.ts`「REVERSE: a mail to another address, or a website that is not being registered, gives no code」 | |
 | 12 | 已做 | `test/integration/browser-registration.test.ts`「keeps the account apart from the owner's sign-ins: still signed in after the browser stopped, and unknown on the owner's side」 | |
 | 13 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testHimawarisMailboxShowsItsAddressCopiesItAndTurnsOffAndOnAgain」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testWebsiteAccountsSayWhichAddressIsClosedAndOneTapClosesOrReopensIt」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheNameInTheLastLineChangesAndIsHiddenWhereNothingIsSent」 | |
-| 14 | 没做 | 不要钱的核对和发信封数已做（`test/tooling/cloudflare-mail.test.mjs`「[ADR-0382] REVERSE: stops when any subscription has a price」）。差：备份快到免费额度时附件只留在服务器上、并告诉 Andy，没有写；由邮箱的线程和打开发信一起做 | 2027-01-31 |
+| 14 | 没做 | 不要钱的核对和发信封数已做（`test/tooling/cloudflare-mail.test.mjs`「[ADR-0382] REVERSE: stops when any subscription has a price」）。差：备份快到免费额度时附件只留在服务器上、并告诉 Andy，没有写，也先不写：到 2026-12-30 邮箱里一个附件都没有，占着备份的是别的数据；邮箱真存了附件再由邮箱的线程做 | 2027-03-31 |
 | 15 | 已做 | 邮箱算一样本事，多出来就照 ADR 0377 回来问。`apps/agent-service/test/production-abilities.unit.test.ts`「lists tools, skills, device actions, connected mail, its own mailbox, settings, commands, network, Mac Chrome and the model, and nothing that is not there」 | |
 
 <a id="cost"></a>
@@ -193,7 +193,7 @@ flowchart LR
 | 不花钱 | 免费额度内照常发 | 把额度调成 1 封，发第 2 封，发不出去，并告诉你下个月几号能发 |
 | 冒充 | 从你的邮箱来，标成“你转来的” | 假冒你地址的信，不会标成你 |
 
-“注册”和“垃圾箱”两项各在 10 个真网站、3 家主流邮箱上试，数字写进上线报告。
+“注册”先在 1 个真网站上走通：每试一个都要 Andy 点一次卡、刷一次脸，连试 10 个是让他当测试员，其余的等真要注册时再看。“垃圾箱”等打开发信时再试。
 
 <a id="options"></a>
 
