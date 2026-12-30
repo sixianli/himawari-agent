@@ -25,7 +25,6 @@ public enum VoiceCallEnd: String, Sendable, Equatable {
     case phoneGone = "phone_gone"
     case microphone
     case elsewhere
-    case credit
     case failed
     case closing
 }
@@ -44,22 +43,29 @@ public struct VoiceKept: Sendable, Equatable {
     }
 }
 
-public enum VoiceInUse: Sendable, Equatable {
-    case phone(why: VoiceMissing?)
-    case machine
-}
+public enum VoiceCallNow: Sendable, Equatable {
+    case listening
+    case thinking
+    case speaking
+    case working(String)
+    case asking
 
-public enum VoiceMissing: String, Sendable, Equatable {
-    case credit
-    case unreachable
-    case failed
+    init(name: String?, about: String?) {
+        self = switch name {
+        case "thinking": .thinking
+        case "speaking": .speaking
+        case "working": .working(about ?? "")
+        case "asking": .asking
+        default: .listening
+        }
+    }
 }
 
 public enum VoiceCallNews: Sendable, Equatable {
-    case state(live: Bool, voice: VoiceInUse = .machine)
+    case state(live: Bool, now: VoiceCallNow = .listening)
     case settle(throughMs: Int)
     case heard(VoiceHeard)
-    case speaking(reply: Int, readsMessageId: String?, byPhone: Bool = false)
+    case speaking(reply: Int, readsMessageId: String?)
     case saying(reply: Int, text: String)
     case stop(reply: Int)
     case said(reply: Int)
@@ -74,16 +80,15 @@ public enum VoiceCallNews: Sendable, Equatable {
         let throughMs = (object["throughMs"] as? NSNumber).map { Int($0.doubleValue.rounded()) }
         switch type {
         case "state":
-            let why = (object["why"] as? String).map { VoiceMissing(rawValue: $0) ?? .failed }
-            let voice: VoiceInUse = object["voice"] as? String == "phone" ? .phone(why: why) : .machine
-            return (object["state"] as? String).map { .state(live: $0 == "live", voice: voice) }
+            let now = VoiceCallNow(name: object["now"] as? String, about: object["about"] as? String)
+            return (object["state"] as? String).map { .state(live: $0 == "live", now: now) }
         case "settle":
             return throughMs.map(VoiceCallNews.settle)
         case "heard":
             guard let from = object["from"] as? Int, let to = object["to"] as? Int, let text = object["text"] as? String, let final = object["final"] as? Bool else { return nil }
             return .heard(VoiceHeard(fromMs: from, toMs: to, text: text, isFinal: final))
         case "speaking":
-            return reply.map { .speaking(reply: $0, readsMessageId: object["readsMessageId"] as? String, byPhone: object["voice"] as? String == "phone") }
+            return reply.map { .speaking(reply: $0, readsMessageId: object["readsMessageId"] as? String) }
         case "saying":
             guard let reply, let text = object["text"] as? String else { return nil }
             return .saying(reply: reply, text: text)
@@ -142,15 +147,10 @@ public enum VoiceCallFrame: Sendable, Equatable {
     }
 }
 
-public enum VoiceCallArrival: Sendable, Equatable {
-    case news(VoiceCallNews)
-    case sound(Data)
-}
-
 public protocol VoiceCallChannel: AnyObject, Sendable {
     func send(_ frame: VoiceCallFrame) async throws
     func send(sound: Data) async throws
-    func receive() async throws -> VoiceCallArrival?
+    func receive() async throws -> VoiceCallNews?
     func close()
 }
 
@@ -177,7 +177,7 @@ public final class WebSocketVoiceCallChannel: VoiceCallChannel, @unchecked Senda
         try await task.send(.data(sound))
     }
 
-    public func receive() async throws -> VoiceCallArrival? {
+    public func receive() async throws -> VoiceCallNews? {
         while true {
             let message: URLSessionWebSocketTask.Message
             do {
@@ -190,38 +190,13 @@ public final class WebSocketVoiceCallChannel: VoiceCallChannel, @unchecked Senda
                 throw error
             }
             pulse.heard()
-            switch message {
-            case let .string(text):
-                if let news = VoiceCallNews.decode(Data(text.utf8)) { return .news(news) }
-            case let .data(data):
-                return .sound(data)
-            @unknown default:
-                continue
-            }
+            if case let .string(text) = message, let news = VoiceCallNews.decode(Data(text.utf8)) { return news }
         }
     }
 
     public func close() {
         pulse.stop()
         task.cancel(with: .normalClosure, reason: nil)
-    }
-}
-
-public struct VoiceUsage: Codable, Sendable, Equatable {
-    public let spokenSeconds: Int
-    public let leftSeconds: Int?
-    public let usedMicros: Int
-    public let creditMicros: Int
-    public let usedUp: Bool
-    public let resetsAt: String
-
-    public init(spokenSeconds: Int, leftSeconds: Int?, usedMicros: Int, creditMicros: Int, usedUp: Bool, resetsAt: String) {
-        self.spokenSeconds = spokenSeconds
-        self.leftSeconds = leftSeconds
-        self.usedMicros = usedMicros
-        self.creditMicros = creditMicros
-        self.usedUp = usedUp
-        self.resetsAt = resetsAt
     }
 }
 
@@ -233,14 +208,5 @@ extension DeviceAPI {
             query: [URLQueryItem(name: "call", value: callId), URLQueryItem(name: "voice", value: "phone")]
         ))
         return WebSocketVoiceCallChannel(request: request)
-    }
-
-    public func voiceUsage() async throws -> VoiceUsage {
-        let data = try await http.send(DeviceRequest(method: "GET", path: "voice/usage"))
-        do {
-            return try JSONDecoder().decode(VoiceUsage.self, from: data)
-        } catch {
-            throw DeviceAPIError.invalidResponse
-        }
     }
 }

@@ -134,16 +134,20 @@ extension Animation {
 #if os(iOS)
 struct HeaderFade: View {
     let state: TranscriptState
+    let underFlower: Bool
     private let sides = ChatPuckSides()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { proxy in
             let inset = proxy.safeAreaInsets.top
-            EdgeFade(.top, height: inset + DesignTokens.Chat.puckTop + sides.side(atLatest: state.nearLatest) / 2, solid: 0)
+            let covered = inset + (underFlower ? DesignTokens.Chat.puckTop + sides.side(atLatest: state.nearLatest) : 0)
+            let height = covered + DesignTokens.Chat.edgeHaloRing
+            EdgeFade(.top, height: height, solid: covered / height)
                 .offset(y: -inset)
         }
         .animation(.puck(reduceMotion: reduceMotion), value: state.nearLatest)
+        .animation(.puck(reduceMotion: reduceMotion), value: underFlower)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

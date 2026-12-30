@@ -9,6 +9,7 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
     private struct Rig {
         let engine: AVAudioEngine
         let player: AVAudioPlayerNode
+        let bell: AVAudioPlayerNode
         let way: MicrophoneCourse.Way
         var intake: Intake?
         var hearsItself = false
@@ -25,6 +26,7 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
     private static let ringSeconds = 2.0
     private static let playingCheck = Duration.milliseconds(40)
     private static let longestTickMs = 200
+    private static let longestRingDelayMs = 400
     private static let tapFrames: AVAudioFrameCount = 1024
 
     private let session = AVAudioSession.sharedInstance()
@@ -84,6 +86,23 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
     private func answer(_ outcome: Result<Void, Error>) {
         waiting?.resume(with: outcome)
         waiting = nil
+    }
+
+    func ring(_ sound: Data) async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            queue.async { [self] in
+                guard let rig, rig.engine.isRunning, let speakerFormat, let buffer = Self.buffer(pcm16: sound, format: speakerFormat) else {
+                    done.resume()
+                    return
+                }
+                rig.player.stop()
+                let heard = Mutex<CheckedContinuation<Void, Never>?>(done)
+                let finish: @Sendable () -> Void = { heard.withLock { $0.take() }?.resume() }
+                rig.bell.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in finish() }
+                rig.bell.play()
+                queue.asyncAfter(deadline: .now() + .milliseconds(VoicePCM.milliseconds(sound) + Self.longestRingDelayMs), execute: finish)
+            }
+        }
     }
 
     func close() async {
@@ -187,8 +206,10 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
         let engine = AVAudioEngine()
         if way == .processed { try engine.inputNode.setVoiceProcessingEnabled(true) }
         let player = AVAudioPlayerNode()
+        let bell = AVAudioPlayerNode()
         engine.attach(player)
-        rig = Rig(engine: engine, player: player, way: way)
+        engine.attach(bell)
+        rig = Rig(engine: engine, player: player, bell: bell, way: way)
         try connect()
     }
 
@@ -202,7 +223,7 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
         self.rig = rig
         let offered = microphone.outputFormat(forBus: 0)
         guard let speakerFormat, offered.sampleRate > 0, offered.channelCount > 0 else { throw VoiceCallProblem.microphoneFailed }
-        engine.connect(rig.player, to: engine.mainMixerNode, format: speakerFormat)
+        for source in [rig.player, rig.bell] { engine.connect(source, to: engine.mainMixerNode, format: speakerFormat) }
         let ring = SoundRing(capacity: Int(offered.sampleRate * Self.ringSeconds))
         switch rig.way {
         case .processed:
@@ -301,6 +322,7 @@ final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
         guard let rig else { return }
         if rig.way == .direct { rig.engine.inputNode.removeTap(onBus: 0) }
         rig.player.stop()
+        rig.bell.stop()
         rig.engine.stop()
         self.rig = nil
     }

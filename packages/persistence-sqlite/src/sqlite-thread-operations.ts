@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import type {
   AdmitOwnerMessageInput,
   CallSpeechRecord,
-  CallTalkLine,
   CarryOwnerWordsInput,
   ClaimMainThreadInput,
   CommitAssistantMessageInput,
@@ -11,7 +10,6 @@ import type {
   FoldOwnerRunsInput,
   FoldOwnerRunsResult,
   ForkThreadInput,
-  KeepCallLinesInput,
   MakeWayInput,
   MakeWayResult,
   MoveOwnerWordsInput,
@@ -24,6 +22,7 @@ import type {
   RunExecutionSource,
   ScheduledJob,
   SetRunAsideInput,
+  StepLeftOpen,
   StopCallReadingInput,
   ThreadCommittedMessagesByIdsQuery,
   ThreadContextSnapshot,
@@ -255,6 +254,53 @@ export function appendThreadGatewayEventInTransaction(
     );
 }
 
+interface SetAsideHeads {
+  readonly runId: RunId;
+  readonly leftSegmentId: string | null;
+  readonly leftLength: number | null;
+  readonly leftClassification: RecordedClassification | null;
+  readonly doneSegmentId: string | null;
+  readonly doneLength: number | null;
+  readonly doneClassification: RecordedClassification | null;
+}
+
+function conversationHead(
+  runId: RunId,
+  segmentId: string | null,
+  length: number | null,
+  classification: RecordedClassification | null,
+): StepLeftOpen["leftAt"] | undefined {
+  return segmentId === null || length === null || classification === null
+    ? undefined
+    : Object.freeze({
+        runId,
+        segmentId,
+        length,
+        dataClassification: storedClassification(classification),
+      });
+}
+
+function stepLeftOpen(row: SetAsideHeads): StepLeftOpen | undefined {
+  const leftAt = conversationHead(
+    row.runId,
+    row.leftSegmentId,
+    row.leftLength,
+    row.leftClassification,
+  );
+  const doneAt = conversationHead(
+    row.runId,
+    row.doneSegmentId,
+    row.doneLength,
+    row.doneClassification,
+  );
+  return leftAt && doneAt ? Object.freeze({ leftAt, doneAt }) : undefined;
+}
+
+const passedOverSql = (runId: string) => `EXISTS (
+  SELECT 1 FROM thread_messages passed JOIN thread_message_speech spoken
+    ON spoken.message_id = passed.id
+  WHERE passed.run_id = ${runId} AND passed.role = 'owner' AND passed.internal = 1
+)`;
 const SHOWN_IN_CHAT_SQL = `(
   NOT EXISTS (
     SELECT 1 FROM triggers t JOIN thread_messages m ON m.id = t.source_id AND m.run_id = r.id
@@ -610,17 +656,11 @@ export class SqliteThreadOperations {
       }
       case "thread.postAgentMessage":
         return this.postAgentMessage((payload as { input: PostAgentMessageInput }).input);
-      case "thread.keepCallLines":
-        return this.keepCallLines((payload as { input: KeepCallLinesInput }).input);
       case "thread.stopCallReading":
         return this.stopCallReading((payload as { input: StopCallReadingInput }).input);
       case "thread.readCallSpeech":
         return this.readCallSpeech(
           payload as Parameters<ThreadRepositoryPort["readCallSpeech"]>[0],
-        );
-      case "thread.readCallTalkBefore":
-        return this.readCallTalkBefore(
-          payload as Parameters<ThreadRepositoryPort["readCallTalkBefore"]>[0],
         );
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown Thread operation ${operation}`);
@@ -1436,62 +1476,6 @@ export class SqliteThreadOperations {
       );
   }
 
-  private keepCallLines(input: KeepCallLinesInput): ThreadMutationReceipt {
-    this.assertDiskHeadroom();
-    const commandType = "thread.call.keep_lines";
-    const transaction = this.database.transaction(() => {
-      const replay = this.replay(
-        input.ownerId,
-        input.agentId,
-        input.idempotencyKey,
-        commandType,
-        input.semanticFingerprint,
-      );
-      if (replay) return replay;
-      this.assertAuthority(input.ownerId, input.agentId, input.authority);
-      const first = input.lines[0];
-      const current = this.read(input.ownerId, input.agentId, input.threadId);
-      if (!first) return this.fail("PORT_INVALID_OPERATION", "A call exchange has no lines");
-      if (!current || current.status !== "active")
-        return this.fail("PORT_CONFLICT", "Thread is not active");
-      let sequence = current.messageWatermark;
-      for (const line of input.lines) {
-        this.assertPayload(input.ownerId, input.agentId, line.contentRef);
-        if (line.notesRef !== null) this.assertPayload(input.ownerId, input.agentId, line.notesRef);
-        sequence += 1;
-        this.database
-          .prepare(
-            `INSERT INTO thread_messages (
-              id, owner_id, agent_id, thread_id, revision, sequence, role,
-              content_ref, classification, committed_at, turn_id, run_id, message_status, internal
-            ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, NULL, NULL, 'committed', 0)`,
-          )
-          .run(
-            line.messageId,
-            input.ownerId,
-            input.agentId,
-            input.threadId,
-            sequence,
-            line.role,
-            line.contentRef,
-            line.dataClassification,
-            input.saidAt,
-          );
-        this.writeCallSpeech(input, line.messageId, {
-          callId: input.callId,
-          notesRef: line.notesRef,
-          cut: line.cut,
-          recordedAt: input.saidAt,
-        });
-      }
-      return this.reviseForCall(input, commandType, current.revision, sequence, {
-        resultRef: first.contentRef,
-        at: input.saidAt,
-      });
-    });
-    return transaction.immediate();
-  }
-
   private stopCallReading(input: StopCallReadingInput): ThreadMutationReceipt {
     this.assertDiskHeadroom();
     const commandType = "thread.call.stop_reading";
@@ -1533,14 +1517,14 @@ export class SqliteThreadOperations {
 
   private reviseForCall(
     input: Pick<
-      KeepCallLinesInput,
+      StopCallReadingInput,
       "ownerId" | "agentId" | "threadId" | "idempotencyKey" | "semanticFingerprint" | "authority"
     >,
     commandType: string,
     revision: number,
     messageWatermark: number,
     result: {
-      readonly resultRef: KeepCallLinesInput["lines"][number]["contentRef"];
+      readonly resultRef: StopCallReadingInput["lastWordsRef"];
       readonly at: string;
     },
   ): ThreadMutationReceipt {
@@ -1578,32 +1562,6 @@ export class SqliteThreadOperations {
       "cut"
     > & { cut: number })[];
     return rows.map(({ cut, ...speech }) => ({ ...speech, cut: cut === 1 }));
-  }
-
-  private readCallTalkBefore(
-    input: Parameters<ThreadRepositoryPort["readCallTalkBefore"]>[0],
-  ): readonly CallTalkLine[] {
-    return this.database
-      .prepare(
-        `SELECT line.id AS messageId, line.role AS role, line.content_ref AS contentRef,
-           line.classification AS dataClassification
-         FROM thread_messages asked
-         JOIN thread_messages line ON line.thread_id = asked.thread_id
-           AND line.owner_id = asked.owner_id AND line.agent_id = asked.agent_id
-         JOIN thread_message_speech speech ON speech.message_id = line.id
-         WHERE asked.id = ? AND asked.owner_id = ? AND asked.agent_id = ?
-           AND line.run_id IS NULL AND line.message_status = 'committed'
-           AND line.sequence < asked.sequence
-           AND line.sequence > COALESCE((
-             SELECT MAX(earlier.sequence) FROM thread_messages earlier
-             WHERE earlier.thread_id = asked.thread_id AND earlier.owner_id = asked.owner_id
-               AND earlier.agent_id = asked.agent_id AND earlier.role = 'owner'
-               AND earlier.run_id IS NOT NULL AND earlier.internal = 0
-               AND earlier.sequence < asked.sequence
-           ), 0)
-         ORDER BY line.sequence`,
-      )
-      .all(input.messageId, input.ownerId, input.agentId) as CallTalkLine[];
   }
 
   private readMessage(
@@ -1880,10 +1838,9 @@ export class SqliteThreadOperations {
           input.internal === true ? 1 : 0,
         );
       if (input.call) {
-        if (input.call.notesRef !== null)
-          this.assertPayload(input.ownerId, input.agentId, input.call.notesRef);
         this.writeCallSpeech(input, input.messageId, {
-          ...input.call,
+          callId: input.call.callId,
+          notesRef: null,
           cut: false,
           recordedAt: input.occurredAt,
         });
@@ -2292,7 +2249,11 @@ export class SqliteThreadOperations {
 
   commitAssistantMessage(
     input: CommitAssistantMessageInput,
-    options: { readonly keepRunOpen?: boolean; readonly unshown?: boolean } = {},
+    options: {
+      readonly keepRunOpen?: boolean;
+      readonly unshown?: boolean;
+      readonly passedOver?: boolean;
+    } = {},
   ) {
     this.assertDiskHeadroom();
     const transaction = this.database.transaction(() => {
@@ -2364,6 +2325,7 @@ export class SqliteThreadOperations {
             ? 1
             : 0,
         );
+      if (options.passedOver) this.takeBackPassedOverSentence(input);
       placeAnswer(this.database, { ...input, written: true });
       this.database
         .prepare("UPDATE turns SET committed_at = ? WHERE id = ?")
@@ -2404,6 +2366,24 @@ export class SqliteThreadOperations {
       return { thread, message, receipt };
     });
     return transaction.immediate();
+  }
+
+  private takeBackPassedOverSentence(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+  }): void {
+    const { ownerId, agentId, runId } = input;
+    const [asked, ...others] = readRunOwnerMessages(this.database, { ownerId, agentId, runId });
+    if (!asked || others.length > 0) return;
+    this.database
+      .prepare(
+        `UPDATE thread_messages SET internal = 1, revision = revision + 1
+         WHERE id = ? AND owner_id = ? AND agent_id = ? AND EXISTS (
+           SELECT 1 FROM thread_message_speech speech WHERE speech.message_id = thread_messages.id
+         )`,
+      )
+      .run(asked.messageId, ownerId, agentId);
   }
 
   private fork(input: ForkThreadInput) {
@@ -2838,6 +2818,7 @@ export class SqliteThreadOperations {
         .prepare(
           `${MESSAGE_SELECT} WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
             AND sequence > ? AND message_status = 'committed' AND ${causalPredicate}
+            AND NOT ${passedOverSql("thread_messages.run_id")}
             ORDER BY sequence DESC LIMIT ?`,
         )
         .all(
@@ -2907,6 +2888,10 @@ export class SqliteThreadOperations {
       .prepare(
         `SELECT r.id AS runId, r.status AS status, r.updated_at AS updatedAt,
           aside.after_sequence AS afterSequence,
+          aside.history_segment_id AS leftSegmentId, aside.history_length AS leftLength,
+          aside.history_classification AS leftClassification,
+          head.segment_id AS doneSegmentId, head.length AS doneLength,
+          head.classification AS doneClassification,
           EXISTS (
             SELECT 1 FROM thread_messages answer WHERE answer.run_id = r.id
               AND answer.role = 'agent' AND answer.sequence > ?
@@ -2914,6 +2899,8 @@ export class SqliteThreadOperations {
           asked.id AS messageId, asked.content_ref AS contentRef,
           asked.classification AS dataClassification
         FROM run_set_asides aside JOIN runs r ON r.id = aside.run_id
+        LEFT JOIN conversation_heads head ON head.owner_id = aside.owner_id
+          AND head.agent_id = aside.agent_id AND head.run_id = aside.run_id
         LEFT JOIN thread_messages asked ON asked.id = COALESCE(
           (SELECT fold.message_id FROM run_message_folds fold WHERE fold.run_id = r.id
             ORDER BY fold.position DESC LIMIT 1),
@@ -2925,8 +2912,13 @@ export class SqliteThreadOperations {
           AND aside.reason <> 'background_command' AND r.id <> ?
         ORDER BY aside.set_aside_at, r.created_at, r.id`,
       )
-      .all(watermark, query.ownerId, query.agentId, query.threadId, query.runId) as {
-      runId: RunId;
+      .all(
+        watermark,
+        query.ownerId,
+        query.agentId,
+        query.threadId,
+        query.runId,
+      ) as (SetAsideHeads & {
       status: ProductContextRunState["status"];
       updatedAt: string;
       afterSequence: number;
@@ -2934,12 +2926,13 @@ export class SqliteThreadOperations {
       messageId: MessageId | null;
       contentRef: PayloadRef | null;
       dataClassification: RecordedClassification | null;
-    }[];
+    })[];
     const asides = new Map(
       rows.map((row) => [
         row.runId as string,
         {
           ...row,
+          step: stepLeftOpen(row),
           question:
             row.messageId !== null && row.contentRef !== null && row.dataClassification !== null
               ? Object.freeze({
@@ -2976,7 +2969,13 @@ export class SqliteThreadOperations {
           return aside !== undefined &&
             message.role === "agent" &&
             message.sequence > Math.max(aside.afterSequence, base?.turnIndex ?? 0)
-            ? [Object.freeze({ messageId: message.id, question: aside.question })]
+            ? [
+                Object.freeze({
+                  messageId: message.id,
+                  question: aside.question,
+                  ...(aside.step ? { step: aside.step } : {}),
+                }),
+              ]
             : [];
         }),
       ),
@@ -3081,6 +3080,7 @@ export class SqliteThreadOperations {
           AND turn.turn_index <= ?
           AND (aside.run_id IS NULL OR aside.reason = 'background_command'
             OR aside.history_segment_id IS NOT NULL)
+          AND NOT ${passedOverSql("turn.run_id")}
         ORDER BY turn.turn_index DESC LIMIT 1`,
       )
       .get(ownerId, agentId, threadId, watermark) as

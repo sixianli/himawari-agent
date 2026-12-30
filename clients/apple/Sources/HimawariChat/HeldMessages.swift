@@ -17,17 +17,17 @@ enum HeldMessages {
         detail.thread.removalRevision ?? 0
     }
 
-    static func keeping(_ held: ThreadDetail?, in fetched: ThreadDetail, readWhole: Bool) -> ThreadDetail {
+    static func keeping(_ held: ThreadDetail?, in fetched: ThreadDetail, after start: Int) -> ThreadDetail {
         guard let held, !changedWhatIsLeft(since: held, in: fetched) else { return fetched }
         guard removals(in: fetched) == removals(in: held) else { return held }
         let fetchedIds = Set(fetched.messages.map(\.messageId))
-        let kept = held.messages.filter { !fetchedIds.contains($0.messageId) }
-        let messages = kept.isEmpty ? fetched.messages : (fetched.messages + kept).sorted { $0.sequence < $1.sequence }
         let fetchedIsOlder = fetched.thread.revision < held.thread.revision
+        let kept = held.messages.filter { !fetchedIds.contains($0.messageId) && (fetchedIsOlder || $0.sequence <= start) }
+        let messages = kept.isEmpty ? fetched.messages : (fetched.messages + kept).sorted { $0.sequence < $1.sequence }
         return ThreadDetail(
             thread: fetchedIsOlder ? held.thread : fetched.thread,
             messages: messages,
-            runs: readWhole && !fetchedIsOlder ? newestRuns(held: held.runs, fetched: fetched.runs) : held.runs.updated(by: fetched.runs),
+            runs: start == 0 && !fetchedIsOlder ? newestRuns(held: held.runs, fetched: fetched.runs) : held.runs.updated(by: fetched.runs),
             nextSequence: fetched.nextSequence
         )
     }

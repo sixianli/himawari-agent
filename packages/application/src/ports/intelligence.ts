@@ -403,6 +403,7 @@ export interface RuntimeProjectionContext {
   readonly nativeHistory?: import("./runtime-history.js").RuntimeHistoryState;
   readonly coveredRunIds?: readonly RunId[];
   readonly interruptedRunId?: RunId;
+  readonly stepsGoOnAside?: true;
   readonly history: readonly RuntimeProjectionMessage[];
   readonly prompt: {
     readonly id: string;
@@ -443,7 +444,7 @@ export type RuntimeProjectionRequest = Pick<
   | "contextEnvelopeRef"
   | "dataClassification"
   | "historyFallback"
->;
+> & { readonly askedAhead?: true };
 
 export interface RuntimeProjection extends RuntimeProjectionContext {
   readonly systemInstruction: string;
@@ -486,11 +487,18 @@ export type RuntimeToolDescriptor =
   | RuntimeToolResultRecallDescriptor
   | RuntimeToolSearchDescriptor
   | RuntimeOwnerTellDescriptor
-  | RuntimeReplySkipDescriptor;
+  | RuntimeReplySkipDescriptor
+  | RuntimeEndCallDescriptor;
 
 export interface RuntimeReplySkipDescriptor {
   readonly definition: "reply-skip";
   readonly name: "reply_skip";
+  readonly capabilityRef: string;
+}
+
+export interface RuntimeEndCallDescriptor {
+  readonly definition: "end-call";
+  readonly name: "end_call";
   readonly capabilityRef: string;
 }
 

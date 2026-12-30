@@ -20,6 +20,7 @@ import type {
   RunBackgroundHold,
   RunCheckpoint,
   RunCheckpointStore,
+  RunCompletionInput,
   RunExecutionLeaseClaim,
   RunLifecyclePort,
   RuntimeCancelReason,
@@ -37,7 +38,7 @@ import {
   PORT_ERROR_CODES,
 } from "../ports/index.js";
 import type { ContextFormationPort, ContextFormationRequest } from "./context-formation-service.js";
-import { NOTHING_SAID } from "./nothing-said.js";
+import { quietAnswer } from "./nothing-said.js";
 import type { RunEndingWords } from "./run-ending-words.js";
 import { type RunRetry, retryAfterFailure } from "./run-retry.js";
 import type { SessionTraceRecorder } from "./session-trace-recorder.js";
@@ -713,20 +714,19 @@ export class RunCoordinator {
         executionLease: input.executionLease,
         ...(recoveryCheckpointRevision === undefined ? {} : { recoveryCheckpointRevision }),
         ...(holds.length > 0 ? { background: { holds } } : {}),
-        ...((await this.keepsQuiet(output)) ? { unshown: true as const } : {}),
+        ...(await this.keptQuiet(output)),
       });
     }
     this.assertExecutionActive(attempt);
     return this.requireRun(input.runId);
   }
 
-  private async keepsQuiet(output: RuntimeSuccessfulOutput): Promise<boolean> {
+  private async keptQuiet(
+    output: RuntimeSuccessfulOutput,
+  ): Promise<Pick<RunCompletionInput, "unshown" | "passedOver">> {
     const read = this.dependencies.answerText;
-    if (!read || output.kind !== "assistant-answer") return false;
-    return read(output.contentRef).then(
-      (words) => words === NOTHING_SAID,
-      () => false,
-    );
+    if (!read || output.kind !== "assistant-answer") return {};
+    return read(output.contentRef).then(quietAnswer, () => ({}));
   }
 
   async recoverCompleted(input: ExecuteCoordinatedRunInput): Promise<CoordinatedRunResult> {
