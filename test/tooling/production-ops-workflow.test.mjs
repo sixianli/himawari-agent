@@ -146,6 +146,12 @@ describe("every action the workflow offers can be run", () => {
     expect(runStep({ answers: [0], action: "gateway-models", payload: "" }).heard).toBe("\n");
   });
 
+  it("[MAGPIE-UPDATE] hands magpie-update the version, nothing when only looking", () => {
+    const sent = runStep({ answers: [0], action: "magpie-update", payload: "1.2.3" });
+    expect(sent.heard).toBe("1.2.3\n");
+    expect(runStep({ answers: [0], action: "magpie-update", payload: "" }).heard).toBe("\n");
+  });
+
   it("[ADR-0392] hands the browser walk the exam key and nobody else", () => {
     const walked = runStep({ answers: [0], action: "browser-walk" });
     expect(walked.heard).toBe("exam-key\n");

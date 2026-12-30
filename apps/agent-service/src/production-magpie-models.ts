@@ -23,6 +23,7 @@ export interface MagpieModelEntry {
   readonly toolCall: boolean;
   readonly acceptsText: boolean;
   readonly messagesEndpoint: boolean;
+  readonly outsideThePlan: boolean;
   readonly ownedBy: string | null;
   readonly price?: ModelListPrice & { readonly cacheRead: number; readonly cacheWrite: number };
 }
@@ -110,6 +111,7 @@ export function parseMagpieModelList(body: unknown): readonly MagpieModelEntry[]
       messagesEndpoint:
         Array.isArray(entry["native_endpoints"]) &&
         entry["native_endpoints"].includes(MESSAGES_ENDPOINT),
+      outsideThePlan: entry["free"] === true,
       ownedBy:
         typeof ownedBy === "string" && /^[\w.-]{1,128}$/u.test(ownedBy.trim())
           ? ownedBy.trim()
@@ -291,6 +293,7 @@ export async function expandConfigurationWithMagpieModels(
         !entry.id.startsWith("auto/") &&
         !isRouteGroup(entry.id) &&
         !known.has(entry.id) &&
+        !entry.outsideThePlan &&
         entry.toolCall &&
         entry.acceptsText,
     )
