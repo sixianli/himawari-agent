@@ -46,7 +46,7 @@ struct HandTrialPageView: View {
             List {
                 steps
                 action
-                if let ledger = model.ledger { HandTrialResult(ledger: ledger, running: model.phase == .running) }
+                if let ledger = model.ledger { HandTrialResult(ledger: ledger, running: model.phase == .running, lostPictures: model.lostPictures) }
                 if model.phase != .running {
                     Section {
                         Button("收起顶上那一条", action: putAway)
@@ -92,6 +92,7 @@ struct HandTrialPageView: View {
 struct HandTrialResult: View {
     let ledger: HandTrialLedger
     let running: Bool
+    let lostPictures: [Data]
 
     var body: some View {
         Section {
@@ -115,12 +116,30 @@ struct HandTrialResult: View {
             LabeledContent("没感觉到的点击", value: "\(ledger.clicks.count { $0.landing == .notFelt }) 次")
             LabeledContent("粘贴没反应", value: "\(ledger.pastes.count { $0 == .nothing }) 段")
             if ledger.picturesWithoutTime > 0 { Text("录屏的图没带拍摄时刻，用的是收到的时刻") }
+            if let delay = ledger.longestPictureDelay, let gap = ledger.longestPictureGap {
+                LabeledContent("录屏的图", value: "最晚到 \(Self.precise(delay)) 秒，最长隔 \(Self.precise(gap)) 秒")
+            }
             if let start = ledger.batteryAtStart, let end = ledger.batteryAtEnd {
                 LabeledContent("电量", value: "\(start)% 到 \(end)%")
             }
             if let ending = ledger.ending { LabeledContent("怎么停的", value: Self.name(ending)) }
         } header: {
             Text("细节").foregroundStyle(Color.hmMuted)
+        }
+        if !running, !lostPictures.isEmpty {
+            Section {
+                HStack {
+                    ForEach(lostPictures, id: \.self) { jpeg in
+                        if let picture = UIImage(data: jpeg) {
+                            Image(uiImage: picture).resizable().scaledToFit().border(Color.hmMuted)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("没看见鼠标时录到的两张图")
+            } header: {
+                Text("没看见鼠标时录到的图：左边是移动前，右边是移动后").foregroundStyle(Color.hmMuted)
+            }
         }
     }
 

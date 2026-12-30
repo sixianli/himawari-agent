@@ -56,6 +56,13 @@ public struct HandTrialPointer: Sendable {
         HandTrialWalk(left: across.reports(to: point.x), down: down.reports(to: point.y))
     }
 
+    public func nudge(from here: HandTrialPoint, to point: HandTrialPoint) -> HandTrialWalk {
+        HandTrialWalk(
+            left: Int(((point.x - here.x) / across.advance).rounded()),
+            down: Int(((point.y - here.y) / down.advance).rounded())
+        )
+    }
+
     public func expected(after walk: HandTrialWalk) -> HandTrialPoint {
         HandTrialPoint(x: across.value(at: walk.left), y: down.value(at: walk.down))
     }

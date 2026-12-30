@@ -38,6 +38,9 @@ final class ScreenTrialCapture: NSObject, @unchecked Sendable {
     private let context = CIContext(options: [.cacheIntermediates: false])
     private var latest: ScreenTrialFrame?
     private var timeless = 0
+    private var lastArrival: TimeInterval?
+    private var worstDelay: TimeInterval = 0
+    private var worstGap: TimeInterval = 0
     private var stream: SCStream?
     private var chosen = false
 
@@ -75,6 +78,10 @@ final class ScreenTrialCapture: NSObject, @unchecked Sendable {
     var newestTime: TimeInterval? { lock.withLock { latest?.takenAt } }
 
     var framesWithoutTime: Int { lock.withLock { timeless } }
+
+    var longestDelay: TimeInterval { lock.withLock { worstDelay } }
+
+    var longestGap: TimeInterval { lock.withLock { worstGap } }
 
     func picture(after moment: TimeInterval) -> ScreenTrialPicture? {
         guard let frame = lock.withLock({ latest }), frame.takenAt > moment else { return nil }
@@ -136,7 +143,9 @@ extension ScreenTrialCapture: SCStreamOutput, SCStreamDelegate {
         let trusted = stamped.isFinite && abs(now - stamped) < Self.believableDelay
         lock.withLock {
             latest = ScreenTrialFrame(buffer: buffer, takenAt: trusted ? stamped : now)
-            if !trusted { timeless += 1 }
+            if trusted { worstDelay = max(worstDelay, now - stamped) } else { timeless += 1 }
+            if let lastArrival { worstGap = max(worstGap, now - lastArrival) }
+            lastArrival = now
         }
     }
 

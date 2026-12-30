@@ -54,6 +54,8 @@ public struct HandTrialLedger: Codable, Equatable, Sendable {
     public private(set) var step: Int?
     public private(set) var calibrationError: Double?
     public private(set) var picturesWithoutTime = 0
+    public private(set) var longestPictureDelay: TimeInterval?
+    public private(set) var longestPictureGap: TimeInterval?
     public private(set) var ending: Ending?
     public let batteryAtStart: Int?
     public private(set) var batteryAtEnd: Int?
@@ -85,6 +87,11 @@ public struct HandTrialLedger: Codable, Equatable, Sendable {
     }
 
     public mutating func pictureHadNoTime() { picturesWithoutTime += 1 }
+
+    public mutating func picturesCame(latest delay: TimeInterval, apart gap: TimeInterval) {
+        longestPictureDelay = delay
+        longestPictureGap = gap
+    }
 
     public mutating func end(_ ending: Ending, battery: Int? = nil) {
         guard self.ending == nil else { return }

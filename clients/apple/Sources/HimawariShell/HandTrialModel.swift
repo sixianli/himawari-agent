@@ -29,6 +29,8 @@ final class HandTrialModel {
         static let betweenPictures: Duration = .milliseconds(60)
         static let pointerDrawn: Duration = .milliseconds(250)
         static let settle: Duration = .milliseconds(500)
+        static let pointerRests: Duration = .milliseconds(200)
+        static let lateButCurrent: Duration = .seconds(5)
         static let newPicture: Duration = .seconds(4)
         static let safariOpens: Duration = .seconds(10)
         static let pageOpens: Duration = .seconds(25)
@@ -43,13 +45,17 @@ final class HandTrialModel {
     private static let readThenRefused = "HTTP_GATEWAY_BODY_INVALID"
     private static let firstStep = 8
     private static let approachTries = 3
+    private static let nudges = 12
     private static let closeEnough = 14.0
     private static let stepRounds = 3
     private static let lostSpotsAllowed = 2
+    private static let spotTries = 2
+    private static let samePlace = 2.0
 
     private(set) var phase: Phase = .ready
     private(set) var doing = ""
     private(set) var ledger: HandTrialLedger?
+    private(set) var lostPictures: [Data] = []
 
     @ObservationIgnored private let api: DeviceAPI
     @ObservationIgnored private var board: HandTrialBoard?
@@ -87,6 +93,7 @@ final class HandTrialModel {
         UIDevice.current.isBatteryMonitoringEnabled = true
         ledger = HandTrialLedger(startedAt: Date(), pasteGoal: HandTrialPage.pastings.count, battery: Self.battery)
         lastSeen = nil
+        lostPictures = []
         captureStarted = false
         captureProblem = nil
         page = nil
@@ -128,7 +135,10 @@ final class HandTrialModel {
                 ledger?.end(.stopped((error as? HandTrialProblem)?.words ?? error.localizedDescription), battery: Self.battery)
             }
         }
-        if let capture, capture.framesWithoutTime > 0 { ledger?.pictureHadNoTime() }
+        if let capture {
+            if capture.framesWithoutTime > 0 { ledger?.pictureHadNoTime() }
+            ledger?.picturesCame(latest: capture.longestDelay, apart: capture.longestGap)
+        }
         show(.done, note: "停了，回 Himawari 看结果")
         save()
         phase = .finished
@@ -222,7 +232,11 @@ final class HandTrialModel {
         for spot in HandTrialPointer.calibrationSpots {
             let goal = seen.sight.onPicture(HandTrialPoint(x: spot.x * page.width, y: spot.y * page.height))
             let walk = pointer.walk(to: goal)
-            if let place = try await movePointer(walk, step: step, with: board).pointer {
+            var place: HandTrialPoint?
+            for _ in 0..<Self.spotTries where place == nil {
+                place = try await movePointer(walk, step: step, with: board).pointer
+            }
+            if let place {
                 pointer.landed(place, after: walk)
             } else {
                 lost += 1
@@ -232,18 +246,50 @@ final class HandTrialModel {
         return (pointer, step)
     }
 
-    private func movePointer(_ walk: HandTrialWalk, step: Int, with board: HandTrialBoard) async throws -> (seen: Seen, pointer: HandTrialPoint?) {
+    private func movePointer(_ walk: HandTrialWalk, step: Int, with board: HandTrialBoard) async throws -> (home: Seen, seen: Seen, pointer: HandTrialPoint?) {
         guard let page else { throw HandTrialProblem(words: "测试页没有报到") }
         try await board.home()
         try await pause(Timing.pointerDrawn)
-        let before = try await look(forMark: scene.mark)
+        let before = try await look(forMark: scene.mark, takenAfter: ScreenTrialCapture.now)
+        let (seen, place) = try await settle(walk, step: step, with: board, home: before, page: page)
+        return (before, seen, place)
+    }
+
+    private func settle(
+        _ walk: HandTrialWalk,
+        step: Int,
+        with board: HandTrialBoard,
+        home before: Seen,
+        page: (width: Double, height: Double)
+    ) async throws -> (seen: Seen, pointer: HandTrialPoint?) {
         try await board.walk(walk, step: step)
         try await pause(Timing.pointerDrawn)
-        let after = try await look(forMark: scene.mark)
-        let pointer = await Task.detached {
-            after.sight.pointer(before: before.pixels, after: after.pixels, pageWidth: page.width, pageHeight: page.height)
-        }.value
-        return (after, pointer)
+        var seen = try await look(forMark: scene.mark, takenAfter: ScreenTrialCapture.now)
+        var place = await Self.pointer(before: before, after: seen, page: page)
+        let clock = ContinuousClock()
+        let limit = clock.now + Timing.newPicture
+        while clock.now < limit {
+            try await pause(Timing.pointerRests)
+            let again = try await look(forMark: scene.mark, takenAfter: ScreenTrialCapture.now)
+            let latest = await Self.pointer(before: before, after: again, page: page)
+            let rests = switch (place, latest) {
+            case (nil, nil): true
+            case let (old?, new?): old.distance(to: new) <= Self.samePlace * again.sight.scale
+            default: false
+            }
+            seen = again
+            place = latest
+            if rests {
+                if place == nil { lostPictures = [before.picture.jpeg, seen.picture.jpeg] }
+                return (seen, place)
+            }
+        }
+        lostPictures = [before.picture.jpeg, seen.picture.jpeg]
+        return (seen, nil)
+    }
+
+    private nonisolated static func pointer(before: Seen, after: Seen, page: (width: Double, height: Double)) async -> HandTrialPoint? {
+        after.sight.pointer(before: before.pixels, after: after.pixels, pageWidth: page.width, pageHeight: page.height)
     }
 
     private func approach(_ pointer: HandTrialPointer, step: Int, with board: HandTrialBoard) async throws {
@@ -251,13 +297,18 @@ final class HandTrialModel {
         for _ in 0..<Self.approachTries {
             let start = try await look(forMark: scene.mark)
             guard let goal = start.sight.target else { throw HandTrialProblem(words: "图里找不到要点的方块") }
-            let (seen, place) = try await movePointer(pointer.walk(to: goal), step: step, with: board)
-            if
-                let place, let target = seen.sight.target,
-                target.distance(to: goal) <= seen.sight.scale,
-                place.distance(to: target) <= Self.closeEnough * seen.sight.scale,
-                seen.sight.allows(place, pageWidth: page.width, pageHeight: page.height)
-            { return }
+            let (home, first, landed) = try await movePointer(pointer.walk(to: goal), step: step, with: board)
+            var seen = first
+            var place = landed
+            for _ in 0..<Self.nudges {
+                guard
+                    let here = place, let target = seen.sight.target,
+                    target.distance(to: goal) <= seen.sight.scale,
+                    seen.sight.allows(here, pageWidth: page.width, pageHeight: page.height)
+                else { break }
+                if here.distance(to: target) <= Self.closeEnough * seen.sight.scale { return }
+                (seen, place) = try await settle(pointer.nudge(from: here, to: target), step: step, with: board, home: home, page: page)
+            }
         }
         throw HandTrialProblem(words: "\(Self.approachTries) 次都没看见鼠标停在方块上，所以没有点")
     }
@@ -282,6 +333,7 @@ final class HandTrialModel {
         for _ in 0..<HandTrialLedger.clickGoal {
             let began = ScreenTrialCapture.now
             try await approach(pointer, step: step, with: board)
+            lostPictures = []
             let old = lastSeen?.seen?.sight.mark != scene.mark
             let moving = ScreenTrialCapture.now - began
             let coming = targets.first
@@ -375,6 +427,16 @@ final class HandTrialModel {
             try await pause(Timing.betweenPictures)
         }
         throw HandTrialProblem(words: "录屏的图里看不清测试页，所以没有点。可能没选 Share Entire Screen，或者有弹窗、横幅盖住了它")
+    }
+
+    private func look(forMark mark: Int, takenAfter moment: TimeInterval) async throws -> Seen {
+        let clock = ContinuousClock()
+        let limit = clock.now + Timing.lateButCurrent
+        while clock.now < limit {
+            if let seen = try await glimpse(after: moment), seen.sight.mark == mark { return seen }
+            try await pause(Timing.betweenPictures)
+        }
+        throw HandTrialProblem(words: "鼠标停下以后，5 秒内没等到看得清测试页的新图，所以没有点")
     }
 
     private func look(after moment: TimeInterval) async throws -> Seen {

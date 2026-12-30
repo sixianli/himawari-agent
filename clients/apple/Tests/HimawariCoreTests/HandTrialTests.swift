@@ -146,6 +146,19 @@ struct HandTrialTests {
         }
     }
 
+    @Test func nudgesCloserEvenWhenTheMouseSpeedsUpOnLongWalks() {
+        let pointer = HandTrialPointer(firstWalk: HandTrialWalk(left: 0, down: 32), landed: HandTrialPoint(x: 710, y: 320), pictureWidth: 721)
+        let goal = HandTrialPoint(x: 200, y: 900)
+        for (began, gain) in [(HandTrialPoint(x: 30, y: 1300), 5.0), (HandTrialPoint(x: 600, y: 300), 14.0)] {
+            var here = began
+            for _ in 0..<12 {
+                let walk = pointer.nudge(from: here, to: goal)
+                here = HandTrialPoint(x: here.x - Double(walk.left) * gain, y: here.y + Double(walk.down) * gain)
+            }
+            #expect(here.distance(to: goal) <= 14)
+        }
+    }
+
     @Test func changesTheStepOnlyWhenItIsTooCoarseOrTooFine() {
         let walk = HandTrialWalk(left: 0, down: 10)
         #expect(HandTrialPointer.betterStep(than: 8, landed: HandTrialPoint(x: 700, y: 100), after: walk) == nil)

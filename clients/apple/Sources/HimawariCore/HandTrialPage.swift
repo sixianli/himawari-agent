@@ -144,12 +144,13 @@ public enum HandTrialPage {
         #note{position:fixed;top:44px;left:0;right:0;text-align:center}
         #target{position:fixed;width:\(HandTrialLayout.targetSize)px;height:\(HandTrialLayout.targetSize)px;background:#f0f}
         #field{position:fixed;left:40px;right:40px;top:180px;height:72px;box-sizing:border-box;border:0;border-radius:0;padding:8px;margin:0;width:calc(100% - 80px);background:#f0f;color:#fff;caret-color:#f0f;font:17px/1.4 -apple-system,sans-serif;resize:none;-webkit-user-select:text;user-select:text}
+        #beat{position:fixed;top:0;left:50%;width:4px;height:4px;background:#ddd}
         [hidden]{display:none}
         </style>
         </head>
         <body>
         <div id="left" class="anchor"></div><div id="right" class="anchor"></div>
-        <div id="note"></div>
+        <div id="note"></div><div id="beat"></div>
         <div id="target" hidden></div>
         <textarea id="field" hidden autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
         <script>
@@ -163,6 +164,7 @@ public enum HandTrialPage {
         by('field').addEventListener('focus',()=>tell({kind:'focused',mark:scene.mark}));
         by('field').addEventListener('input',()=>{clearTimeout(settling);const mark=scene.mark;settling=setTimeout(()=>tell({kind:'pasted',mark,text:by('field').value}),200)});
         const ask=async()=>{try{const answer=await fetch(base+'/scene');if(answer.ok)show(await answer.json())}catch{}setTimeout(ask,scene&&scene.kind==='done'?2000:120)};
+        setInterval(()=>{by('beat').style.background=by('beat').style.background==='rgb(238, 238, 238)'?'#ddd':'rgb(238, 238, 238)'},100);
         tell({kind:'ready',x:innerWidth,y:innerHeight}).then(ask,ask);
         </script>
         </body>
