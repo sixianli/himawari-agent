@@ -6,6 +6,8 @@ export interface CallViewOptions {
   readonly now: () => number;
 }
 
+const STILL_ON_THE_WAY_MS = 3_000;
+
 interface Kept {
   readonly picture: CallPicture;
   readonly arrivedAt: number;
@@ -15,6 +17,7 @@ export class CallView {
   readonly #options: CallViewOptions;
   #kept: Kept[] = [];
   #confirmedAt = Number.NEGATIVE_INFINITY;
+  #turnedOffUntil = Number.NEGATIVE_INFINITY;
 
   constructor(options: CallViewOptions) {
     this.#options = options;
@@ -22,6 +25,7 @@ export class CallView {
 
   show(picture: CallPicture): void {
     const arrivedAt = this.#options.now();
+    if (arrivedAt < this.#turnedOffUntil) return;
     this.#dropOld();
     const newest = this.#kept.at(-1);
     if (newest && picture.takenAtMs <= newest.picture.takenAtMs) return;
@@ -36,8 +40,15 @@ export class CallView {
   }
 
   close(): void {
-    this.#kept = [];
-    this.#confirmedAt = Number.NEGATIVE_INFINITY;
+    this.#turnedOffUntil = Number.NEGATIVE_INFINITY;
+    this.#forget();
+  }
+
+  turnOff(): boolean {
+    const shown = this.latest(1).length > 0;
+    this.#turnedOffUntil = this.#options.now() + STILL_ON_THE_WAY_MS;
+    this.#forget();
+    return shown;
   }
 
   latest(count: number): readonly CallPicture[] {
@@ -45,11 +56,16 @@ export class CallView {
     return this.#kept.slice(-count).map(({ picture }) => picture);
   }
 
+  #forget(): void {
+    this.#kept = [];
+    this.#confirmedAt = Number.NEGATIVE_INFINITY;
+  }
+
   #dropOld(): void {
     const { keepMs, now } = this.#options;
     const oldest = now() - keepMs;
     if (this.#confirmedAt < oldest) {
-      this.close();
+      this.#forget();
       return;
     }
     const newest = this.#kept.at(-1);

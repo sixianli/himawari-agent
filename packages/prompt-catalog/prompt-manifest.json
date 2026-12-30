@@ -3619,6 +3619,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tool-result.view-closed": {
+    "sha256": "1aa6dd0ca13cf3e551ac0ff97418c567c380dd3db4f00bc48ed6dda6e49747f5",
+    "changedIn": "ADR 0401 决定 3",
+    "reason": "用户在通话里说一声别看了就关掉画面，由主对话判断"
+  },
   "tool-result.view-look-failed": {
     "sha256": "2c7bf5f622e086d51edccdfcee0e24f57b66ed2fcaf7878249b927121506ee99",
     "changedIn": "ADR 0428 决定 17",
@@ -5094,6 +5099,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.view-close": {
+    "sha256": "9773513bbe0cb5f59da1394380a357d0b74ae5350a65c6c6d7e0f4460458e0fe",
+    "changedIn": "ADR 0401 决定 3",
+    "reason": "用户在通话里说一声别看了就关掉画面，由主对话判断"
+  },
   "tools.view-look": {
     "sha256": "01e020ef514d059765f6e49394488533129b3218d3b2988ac05bbe1647beda3b",
     "changedIn": "ADR 0428 决定 17",
@@ -5175,24 +5185,14 @@
     "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
   },
   "view.describe": {
-    "sha256": "97a747512e5a6fcfadca429d5d9acdd0779c3b5d0704bdd912c55ee80cabec17",
+    "sha256": "7f0d13fd204f40168140e07f4fdc0cb8052892250a25649ecde607102718f5b0",
     "changedIn": "ADR 0401",
-    "reason": "主对话看不到画面：让看图模型只写下办这件事要用到的画面内容，不替它答应、不说已经办了"
-  },
-  "view.eye": {
-    "sha256": "ceff5262f7e8c864e11d2ee19ac0ae1451868fa1cfd1417d466324cff27e19bf",
-    "changedIn": "ADR 0401",
-    "reason": "换成套餐里的 DeepSeek 看图后，糊图上会先说看不清、又说是一页纸：先看清不清楚，糊得认不出就直说，连纸、盒子、布这样的大类也要看清轮廓才说"
+    "reason": "主对话看不到画面：让看图模型先写清是什么东西和牌子，再写办这件事要用到的画面内容；考试里漏写过东西叫什么"
   },
   "view.known": {
     "sha256": "ee40f9790ec177d31df56dfc72f199d49b3d8950e0d102760500283493f4e173",
     "changedIn": "ADR 0401",
     "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
-  },
-  "view.think": {
-    "sha256": "72e306a7e6176d51239a4fc5b11120d983ad1c84a99cf17c0878f663c904d16f",
-    "changedIn": "ADR 0401",
-    "reason": "换成套餐里的 DeepSeek 看图后，糊图上会先说看不清、又说是一页纸：先看清不清楚，糊得认不出就直说，连纸、盒子、布这样的大类也要看清轮廓才说"
   },
   "acceptance.user-words": {
     "sha256": "c0fbe7c5cd63b14d22a034785d5259363d78bf0e62ab96018dcc057b171b9509",

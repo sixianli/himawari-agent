@@ -3,7 +3,8 @@ import type { RunInCallPort } from "@himawari-agent/application/runtime-port";
 
 export interface LiveCall {
   readonly callId: string;
-  readonly view: Pick<CallView, "latest"> | null;
+  readonly view: Pick<CallView, "latest" | "turnOff"> | null;
+  stopLooking(): void;
   hangUp(runId: string): void;
   tryingAgain(runId: string): void;
 }
@@ -45,9 +46,21 @@ export class LiveCalls implements RunInCallPort {
   }
 
   async picturesShownTo(runId: string, count: number): Promise<readonly CallPicture[]> {
+    return (await this.#showing(runId))?.view.latest(count) ?? [];
+  }
+
+  async stopLooking(runId: string): Promise<boolean> {
+    const showing = await this.#showing(runId);
+    if (!showing) return false;
+    const shown = showing.view.turnOff();
+    showing.live.stopLooking();
+    return shown;
+  }
+
+  async #showing(runId: string) {
     const live = this.#live;
-    if (!live?.view || !(await this.#callsHeardIn(runId)).includes(live.callId)) return [];
-    return live.view.latest(count);
+    if (!live?.view || !(await this.#callsHeardIn(runId)).includes(live.callId)) return null;
+    return { live, view: live.view };
   }
 
   hangUp(runId: string): void {

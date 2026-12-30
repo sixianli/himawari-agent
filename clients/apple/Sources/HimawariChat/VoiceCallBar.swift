@@ -3,11 +3,11 @@ import HimawariDesign
 import SwiftUI
 
 extension VoiceStatus {
-    func text(doing: String?) -> String {
+    func text(doing: String?, looking: Bool = false) -> String {
         switch self {
         case .opening: L.text("voice.status.opening")
         case .connecting: L.text("voice.status.connecting")
-        case .listening: L.text("voice.status.listening")
+        case .listening: L.text(looking ? "voice.status.looking" : "voice.status.listening")
         case .thinking: L.text("voice.status.thinking")
         case .speaking: L.text("voice.status.speaking")
         case .working: doing.map { L.format("voice.status.doing", $0) } ?? L.text("voice.status.working")
@@ -146,6 +146,7 @@ struct VoiceCallBar: View {
                 HStack(spacing: 0) {
                     typeButton
                     Spacer(minLength: 0)
+                    sightButton
                     muteButton
                     endButton
                 }
@@ -154,6 +155,7 @@ struct VoiceCallBar: View {
             HStack(spacing: 0) {
                 typeButton
                 state.frame(maxWidth: .infinity)
+                sightButton
                 muteButton
                 endButton
             }
@@ -164,11 +166,11 @@ struct VoiceCallBar: View {
     private var state: some View {
         VStack(spacing: DesignTokens.Chat.callWaveGap) {
             VoiceCallWave(call: call, moves: status.hasSound)
-            Text(status.text(doing: call.doing))
+            Text(status.text(doing: call.doing, looking: call.sight?.seeing ?? false))
                 .hmType(DesignTokens.TypeScale.groupLabel)
                 .foregroundStyle(status == .speaking || status == .listening ? Color.hmText : Color.hmMuted)
                 .multilineTextAlignment(.center)
-                .lineLimit(stacked ? 3 : 1)
+                .lineLimit(stacked ? 3 : call.canShow ? 2 : 1)
                 .minimumScaleFactor(stacked ? 1 : 0.8)
                 .contentTransition(.opacity)
             if call.hearsNothing, status == .listening {
@@ -188,6 +190,18 @@ struct VoiceCallBar: View {
 
     private var typeButton: some View {
         button(.keyboard, label: "voice.type", id: "voice.type", look: .line, action: type)
+    }
+
+    @ViewBuilder
+    private var sightButton: some View {
+        if let sight = call.sight, call.canShow || sight.isOpen {
+            button(
+                .video,
+                label: sight.isOpen ? "voice.sight.close" : "voice.sight.open",
+                id: "voice.sight",
+                look: sight.isOpen ? .solid : .line
+            ) { sight.toggle() }
+        }
     }
 
     private var muteButton: some View {

@@ -333,6 +333,9 @@ private struct Rig {
         #expect(read(#"{"type":"state","state":"live","now":"working","about":"看你明天的日程"}"#) == .state(live: true, now: .working("看你明天的日程")))
         #expect(read(#"{"type":"state","state":"live","now":"asking","about":"发一封邮件"}"#) == .state(live: true, now: .asking))
         #expect(read(#"{"type":"state","state":"connecting","now":"listening"}"#) == .state(live: false, now: .listening))
+        #expect(read(#"{"type":"state","state":"live","sees":true,"now":"listening"}"#) == .state(live: true, now: .listening, sees: true))
+        #expect(read(#"{"type":"view","state":"close"}"#) == .stopShowing)
+        #expect(read(#"{"type":"view","state":"other"}"#) == nil)
         #expect(read(#"{"type":"state","state":"live"}"#) == .state(live: true, now: .listening))
     }
 
