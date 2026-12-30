@@ -12,6 +12,7 @@ import { DATA_CLASSIFICATIONS } from "@himawari-agent/gateway-contracts";
 import { ONE_TAP_UNDO_CAPABILITY_REFS } from "./action-undo.js";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
+import { CHAT_DELETION_OFFER_CAPABILITY_REF } from "./production-chat-deletion-offer.js";
 import {
   OWNER_TELL_CAPABILITY_REF,
   REPLY_SKIP_CAPABILITY_REF,
@@ -765,6 +766,21 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     targetType: "owner-options",
     standingRuleChange: false,
     detail: detail({ zh: "给你选项", en: "Offer you choices", ja: "選択肢を出す" }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "chat_deletion_offer",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: CHAT_DELETION_OFFER_CAPABILITY_REF,
+    operation: "offer",
+    targetType: "owner-chats",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "找出要删的聊天给你看",
+      en: "Show you the chats to delete",
+      ja: "削除するチャットを見せる",
+    }),
   },
   {
     ...OWNER_WRITE_DEFAULTS,

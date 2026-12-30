@@ -49,6 +49,7 @@ if (parentPort) {
       ports: {
         protector: { unprotect: ask("unprotect") },
         readPayload: ask("readPayload"),
+        openSkill: ask("openSkill"),
         documentText: ask("documentText"),
         copyFromComputer: ask("copyFromComputer"),
       },

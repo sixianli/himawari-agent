@@ -28,6 +28,7 @@ enum ChatRow: Identifiable, Equatable {
     case sent(OutgoingMessage)
     case awaiting(messageId: String)
     case approvals(runId: String, under: String)
+    case deleted(Int)
     case browser(runId: String)
     case caption(VoiceCaptions.Spot)
 
@@ -108,6 +109,7 @@ enum ChatRow: Identifiable, Equatable {
         case let .sent(message): Self.id(ofMessage: message.listedId)
         case let .awaiting(messageId): Self.id(ofJob: messageId)
         case let .approvals(runId, _): "approvals:\(runId)"
+        case .deleted: "deleted"
         case let .browser(runId): "browser:\(runId)"
         case let .caption(spot): Self.captionPrefix + spot.id
         }
@@ -132,7 +134,7 @@ enum ChatRow: Identifiable, Equatable {
             return BubbleEntry(id: id, speaker: speaker, at: BubbleDates.date(message.committedAt))
         case .receipt:
             return .receipt(id: id)
-        case .job, .awaiting, .browser:
+        case .job, .awaiting, .deleted, .browser:
             return .step(id: id)
         case let .approvals(_, above):
             return .card(id: id, ofStep: above)
@@ -162,6 +164,8 @@ struct ChatRowModel: Equatable, Sendable {
     var projects: [String] = []
     var selecting = false
     var pointed: PickedWords?
+    var mark: RoundMark?
+    var puttingBack = false
     var substitution: ModelSubstitution? = nil
 }
 
@@ -204,6 +208,8 @@ struct ChatRowLook: Equatable {
     var flashing: String?
     var pointed: PickedWords?
     var selecting: String?
+    var picking: RoundPicking?
+    var puttingBack = false
 }
 
 struct ApprovalCards: Equatable, Sendable {
@@ -229,6 +235,13 @@ extension ChatStore {
     func rowPage(in threadId: String, approvals: ApprovalCards, captions: [VoiceCaptions.Spot] = [], closedBrowsers: Set<String> = [], limit: Int) -> ChatRowPage {
         let rows = newestRows(in: threadId, approvals: approvals, captions: captions, closedBrowsers: closedBrowsers) { $0.count > limit }
         return ChatRowPage(rows: rows.prefix(limit).reversed(), hidesOlder: rows.count > limit)
+    }
+
+    func rows(on page: ChatRowPage, marking deleted: DeletedRounds?, in threadId: String) -> [ChatRow] {
+        guard let deleted, deleted.isGone(from: messages(in: threadId)) else { return page.rows }
+        let placed = ChatRow.placing(deleted, in: page.rows)
+        if page.hidesOlder, case .deleted = placed.first { return page.rows }
+        return placed
     }
 
     func rowsFromEnd(ofMessage messageId: String, in threadId: String, approvals: ApprovalCards, captions: [VoiceCaptions.Spot] = [], closedBrowsers: Set<String> = []) -> Int? {
@@ -281,6 +294,7 @@ extension ChatStore {
     func rowModels(of rows: [ChatRow], in threadId: String, look: ChatRowLook) -> [ChatRowModel] {
         let placed = BubbleLayout.place(rows.map(\.entry))
         let answered = ChatRow.answeredOptions(in: rows)
+        let marks = RoundMark.marks(in: rows, picking: look.picking)
         let projects = ChatRow.latestProjects(in: rows)
         let quotes = transcriptIndex(in: threadId).quotes
         let selecting = ChatRow.selecting(look.selecting, in: rows)
@@ -304,7 +318,7 @@ extension ChatStore {
                 quote = self.quote(inside: message.text, in: threadId)
             case let .streaming(runId):
                 quote = self.quote(ofAnswerBy: runId, in: threadId)
-            case .receipt, .job, .awaiting, .approvals, .browser, .caption:
+            case .receipt, .job, .awaiting, .approvals, .deleted, .browser, .caption:
                 break
             }
             let messageId = row.messageId
@@ -322,6 +336,8 @@ extension ChatStore {
                 projects: messageId.flatMap { projects[$0] } ?? [],
                 selecting: selecting == row.id,
                 pointed: messageId != nil && messageId == look.flashing ? look.pointed : nil,
+                mark: marks[row.id],
+                puttingBack: look.puttingBack,
                 substitution: substitution
             )
         }

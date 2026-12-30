@@ -4,6 +4,7 @@ import * as appsEntries from "./apps.js";
 import * as authorizationEntries from "./authorization.js";
 import * as backgroundEntries from "./background.js";
 import * as chatEntries from "./chat.js";
+import * as chatDeletionEntries from "./chat-deletion.js";
 import type { PromptEntry } from "./entry.js";
 import * as evalEntries from "./eval.js";
 import * as filesEntries from "./files.js";
@@ -54,6 +55,7 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(voiceEntries),
         ...Object.values(backgroundEntries),
         ...Object.values(chatEntries),
+        ...Object.values(chatDeletionEntries),
         ...Object.values(evalEntries),
         ...Object.values(filesEntries),
         ...Object.values(inboxEntries),

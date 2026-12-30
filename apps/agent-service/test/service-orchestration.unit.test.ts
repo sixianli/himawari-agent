@@ -752,6 +752,7 @@ function web() {
     "vault",
     "subthreads",
     "threadArtifacts",
+    "chatDeletions",
     "appConnections",
     "actionLedger",
     "owed",
