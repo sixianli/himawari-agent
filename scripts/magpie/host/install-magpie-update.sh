@@ -88,10 +88,10 @@ SyslogIdentifier=magpie-update
 UNIT
 cat > "$units/magpie-update.timer" <<UNIT
 [Unit]
-Description=Look for a newer stable Magpie every day
+Description=Look for a newer stable Magpie once a week
 
 [Timer]
-OnCalendar=*-*-* 04:10:00 Asia/Tokyo
+OnCalendar=Wed *-*-* 05:05:00 Asia/Tokyo
 Persistent=true
 
 [Install]
@@ -129,4 +129,5 @@ WantedBy=paths.target
 UNIT
 "$systemctl_command" daemon-reload
 "$systemctl_command" enable --now magpie-update.timer magpie-update-push.path
+"$systemctl_command" restart magpie-update.timer
 echo "MAGPIE_UPDATE_INSTALLED"
