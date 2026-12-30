@@ -189,20 +189,6 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "a daily sweep keeps the last 7 days and always the newest row; cascade with governed Thread deletion and require snapshot refresh after cursor loss",
   ),
   entry(
-    "thread_search_projection",
-    "none",
-    "rebuildable opaque-token projection; no longer read or written, a later migration drops it",
-    "metadata_only",
-    "delete immediately with Message or Thread and rebuild from authorized inputs",
-  ),
-  entry(
-    "thread_title_search_projection",
-    "none",
-    "rebuildable opaque-token title projection; no longer read or written, a later migration drops it",
-    "metadata_only",
-    "delete immediately with Thread and rebuild only at the current title revision",
-  ),
-  entry(
     "devices",
     "SessionDeviceStatePort",
     "active to revoked",
@@ -235,13 +221,6 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "TraceStorePort",
     "committed and immutable",
     "metadata_only",
-    "cascade with Run deletion",
-  ),
-  entry(
-    "run_checkpoints",
-    "none",
-    "append-only revision; no longer read or written, a later migration drops it",
-    "payload_reference",
     "cascade with Run deletion",
   ),
   entry(
@@ -894,20 +873,6 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "one row per Memory picked for a week's checkup: the reason, the owner's confirm, delete or merge with the state before it so it can be undone",
     "metadata_only",
     "cascade with its Memory record or with Owner or Agent deletion",
-  ),
-  entry(
-    "memory_conversation_reviews",
-    "none",
-    "One row per finished conversation segment the daily review read, in summary order; ids, status, attempts and a protected payload reference to the model output so a retry reuses it; no longer read or written, a later migration drops it",
-    "metadata_only",
-    "cascade with its thread, Owner or Agent deletion",
-  ),
-  entry(
-    "memory_conversation_review_changes",
-    "none",
-    "One row per Memory a conversation review plans to create, supersede or confirm, written before the write and settled with the revision it left (or removed when the write did not happen), with the fields needed to undo the whole review and the revision each undo left so an interrupted undo can resume; no longer read or written, a later migration drops it",
-    "metadata_only",
-    "cascade with its review or its Memory record",
   ),
   entry(
     "thread_message_speech",
@@ -2189,13 +2154,6 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "append-only operation marker",
     "metadata_only",
     "purge with recovery point",
-  ),
-  entry(
-    "storage_health_samples",
-    "none",
-    "append-only bounded sample; no longer read or written, a later migration drops it",
-    "metadata_only",
-    "purge by metrics retention",
   ),
   entry(
     "gateway_thread_snapshots",

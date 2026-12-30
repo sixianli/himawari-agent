@@ -105,7 +105,7 @@ describe("immutable SQLite migration engine", () => {
       currentSequence: CURRENT_SCHEMA_SEQUENCE,
     });
     expect(database.prepare("SELECT id FROM owners").pluck().all()).toEqual(["owner-01"]);
-    expect(database.prepare("SELECT COUNT(*) FROM storage_health_samples").pluck().get()).toBe(0);
+    expect(database.prepare("SELECT COUNT(*) FROM chat_deletions").pluck().get()).toBe(0);
 
     database.close();
   }, 30_000);
