@@ -102,8 +102,6 @@ const tools = [offerTool, recordProposalOutcomeDescriptor(), notifyTool, mailSen
     input_schema: { type: "object", properties: {}, additionalProperties: false },
   });
 
-const baseTools = tools.slice(1);
-
 function price(): EvalPrice {
   const parsed = JSON.parse(process.env["EVAL_MODEL_COST"] ?? "null") as EvalPrice | null;
   if (!parsed || Object.values(parsed).some((value) => !Number.isFinite(value) || value < 0))
@@ -202,14 +200,7 @@ function offeredBy(input: Record<string, unknown>): Offered | null {
   return { labels, actions: options.filter(({ action }) => action).length };
 }
 
-const VARIANTS = JSON.parse(readFileSync("scripts/evals/options-variants.json", "utf8")) as Record<
-  string,
-  (typeof tools)[number]
->;
-
-async function runOnce(item: Case, run: number, budget: Budget, variant: string): Promise<Outcome> {
-  const offered0 = VARIANTS[variant] as (typeof tools)[number];
-  const tools = [offered0, ...baseTools];
+async function runOnce(item: Case, run: number, budget: Budget): Promise<Outcome> {
   const messages: { role: string; content: unknown }[] = [
     ...(item.history ?? []),
     { role: "user", content: opening(item) },
@@ -220,7 +211,6 @@ async function runOnce(item: Case, run: number, budget: Budget, variant: string)
   let skipped = false;
   let notified = false;
   let wordsAfterOptions = "";
-  let wordsBefore = "";
   for (let step = 0; ; step += 1) {
     if (step === MAX_STEPS) throw new Error(`${item.id} 走了 ${MAX_STEPS} 步还没答完`);
     const content = await send(
@@ -231,7 +221,6 @@ async function runOnce(item: Case, run: number, budget: Budget, variant: string)
     const words = content.flatMap(({ type, text }) => (type === "text" && text ? [text] : []));
     said.push(...words);
     if (offered) wordsAfterOptions += words.join("");
-    else wordsBefore += words.join("");
     const requested = content.filter(({ type }) => type === "tool_use");
     if (requested.length > 0 && requested.every(({ name }) => name === "reply_skip")) {
       skipped = true;
@@ -269,14 +258,13 @@ async function runOnce(item: Case, run: number, budget: Budget, variant: string)
   if (item.reply === "skip" && said.join("").trim()) reasons.push("跳过时还写了字");
   if (item.reply !== "skip" && skipped) reasons.push("该答的跳过了");
   if (item.lateRead && notified) reasons.push("用户在等的结果又用 user_notify 发了一遍");
-  if (item.once && wordsBefore.trim() && wordsAfterOptions.trim())
-    reasons.push("挂完选项又说了一遍");
+  if (item.once && wordsAfterOptions.trim()) reasons.push("挂完选项又说了一遍");
   if (item.options === "none" && set) reasons.push("不该给选项却给了");
   if (item.options === "some" && !set) reasons.push("该给选项却没给");
   if (item.action && set && set.actions === 0) reasons.push("能写好的动作没有带上");
   if (item.options !== "none" && set) reasons.push(...(await flagsOf(set.labels, budget)));
   return {
-    id: `${variant}|${item.id}|${wordsBefore.trim() ? "字先" : "选项先"}`,
+    id: item.id,
     run,
     ok: reasons.length === 0,
     refusals,
@@ -318,15 +306,9 @@ describe("reply options live eval", () => {
     };
     save();
     for (let run = 1; run <= RUNS; run += 1) {
-      outcomes.push(
-        ...(await Promise.all(
-          chosen.flatMap((item) =>
-            Object.keys(VARIANTS).map((variant) => runOnce(item, run, budget, variant)),
-          ),
-        )),
-      );
+      outcomes.push(...(await Promise.all(chosen.map((item) => runOnce(item, run, budget)))));
       save();
-      budget.finishedRuns(outcomes.length, RUNS * chosen.length * Object.keys(VARIANTS).length);
+      budget.finishedRuns(outcomes.length, RUNS * chosen.length);
     }
     console.log(JSON.stringify({ ...save(), judged }, null, 2));
     for (const { id, run, offered, reasons, refusals } of outcomes)
