@@ -15,6 +15,7 @@ import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import { CHAT_DELETION_OFFER_CAPABILITY_REF } from "./production-chat-deletion-offer.js";
 import {
   OWNER_TELL_CAPABILITY_REF,
+  REPLY_SKIP_CAPABILITY_REF,
   RUNTIME_CONTEXT_EXECUTOR,
   TOOL_RESULT_RECALL_CAPABILITY_REF,
   TOOL_SEARCH_CAPABILITY_REF,
@@ -44,6 +45,7 @@ import {
   OWED_REVIEW_DONE_CAPABILITY_REF,
   OWED_UPDATE_CAPABILITY_REF,
 } from "./production-owed.js";
+import { PASSWORD_ASK_CAPABILITY_REF } from "./production-password-asks.js";
 import {
   DEVICE_ACTION_CAPABILITY_REF,
   PERCEPTION_READ_CAPABILITY_REF,
@@ -133,6 +135,74 @@ function detail(wording: Wording, field?: string): ToolActionRow["detail"] {
     return value.length === 0 ? wording[locale] : `${wording[locale]}: ${value}`;
   };
 }
+
+const MAIL_WORDING: Wording = { zh: "发邮件", en: "Send an email", ja: "メールを送る" };
+
+const MAIL_TO: Readonly<Record<ToolActionLocale, (names: string) => string>> = {
+  zh: (names) => `发邮件给 ${names}`,
+  en: (names) => `${MAIL_WORDING.en} to ${names}`,
+  ja: (names) => `${names} に${MAIL_WORDING.ja}`,
+};
+
+const mailDetail: ToolActionRow["detail"] = (input, locale) => {
+  const to = clip(
+    (Array.isArray(input["to"]) ? input["to"] : [])
+      .filter((address) => typeof address === "string")
+      .join(", "),
+  );
+  return detail({ ...MAIL_WORDING, ...(to ? { [locale]: MAIL_TO[locale](to) } : {}) }, "subject")(
+    input,
+    locale,
+  );
+};
+
+const REMINDER_DUE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?$/u;
+
+const ZONES: ReadonlySet<string> = new Set(Intl.supportedValuesOf("timeZone"));
+
+const REMINDER_WORDING = {
+  create: { zh: "建提醒", en: "Set reminder", ja: "リマインダーを作成" },
+  date: {
+    zh: (month: number, day: number) => `${month}月${day}日`,
+    en: (month: number, day: number) => `${month}/${day}`,
+    ja: (month: number, day: number) => `${month}月${day}日`,
+  },
+  before: {
+    zh: (minutes: number) => `提前 ${minutes} 分钟`,
+    en: (minutes: number) => `${minutes} min early`,
+    ja: (minutes: number) => `${minutes}分前`,
+  },
+  yearly: { zh: "每年", en: "every year", ja: "毎年" },
+} as const;
+
+function zoneName(value: unknown, locale: ToolActionLocale): string {
+  if (typeof value !== "string" || !ZONES.has(value)) return "";
+  const parts = new Intl.DateTimeFormat(locale, {
+    timeZone: value,
+    timeZoneName: "longGeneric",
+  }).formatToParts(0);
+  return parts.find(({ type }) => type === "timeZoneName")?.value ?? "";
+}
+
+const reminderDetail: ToolActionRow["detail"] = (input, locale) => {
+  const due = REMINDER_DUE.exec(typeof input["due"] === "string" ? input["due"].trim() : "");
+  const before = input["remindBefore"];
+  const zone = zoneName(input["timeZone"], locale);
+  const when = due
+    ? [
+        ...(input["repeat"] === "yearly" ? [REMINDER_WORDING.yearly[locale]] : []),
+        REMINDER_WORDING.date[locale](Number(due[2]), Number(due[3])),
+        ...(zone ? [zone] : []),
+        ...(due[4] ? [due[4]] : []),
+        ...(typeof before === "number" && before > 0
+          ? [REMINDER_WORDING.before[locale](before)]
+          : []),
+      ].join(" ")
+    : "";
+  const what = clip(input["text"]);
+  const heading = [REMINDER_WORDING.create[locale], when].filter(Boolean).join(" ");
+  return what.length === 0 ? heading : `${heading}: ${what}`;
+};
 
 const READ_DEFAULTS = {
   actionKind: "READ",
@@ -431,7 +501,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     authorization: "owner_scope",
     executor: "owner_scoped",
     deduplication: "run_and_tool_call",
-    detail: detail({ zh: "发邮件", en: "Send an email", ja: "メールを送る" }, "subject"),
+    detail: mailDetail,
   },
   {
     tool: "phone_call_place",
@@ -1075,7 +1145,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     operation: "set",
     targetType: "owner-reminder",
     standingRuleChange: false,
-    detail: detail({ zh: "建提醒", en: "Set reminder", ja: "リマインダーを作成" }, "text"),
+    detail: reminderDetail,
   },
   {
     ...READ_DEFAULTS,
@@ -1138,6 +1208,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       zh: "先告诉你已有的结果",
       en: "Tell you the results so far",
       ja: "ここまでの結果を伝える",
+    }),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "reply_skip",
+    family: "builtin",
+    capabilityRef: REPLY_SKIP_CAPABILITY_REF,
+    operation: "write",
+    targetType: "conversation-context",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: RUNTIME_CONTEXT_EXECUTOR,
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "这次没有要补充的",
+      en: "Nothing to add this time",
+      ja: "今回は付け加えることなし",
     }),
   },
   {
@@ -1291,6 +1378,21 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     executor: "owner_scoped",
     deduplication: "run_and_tool_call",
     detail: detail({ zh: "看保险箱里有哪些项", en: "List vault items", ja: "保管庫の項目を一覧" }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "password_ask",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    sideEffect: "none",
+    capabilityRef: PASSWORD_ASK_CAPABILITY_REF,
+    operation: "ask",
+    targetType: "owner-password",
+    standingRuleChange: false,
+    detail: detail(
+      { zh: "请你填一次密码", en: "Ask you for a password", ja: "パスワードの入力をお願い" },
+      "path",
+    ),
   },
   {
     ...GOVERNED_DEFAULTS,

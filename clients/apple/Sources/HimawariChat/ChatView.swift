@@ -47,6 +47,7 @@ public struct ChatView: View {
     @Environment(\.chatApprovalRuns) private var approvalRuns
     @Environment(\.chatBrowserHandBack) private var browserHandBack
     @Environment(\.chatKeepsSecret) private var keepsSecret
+    @Environment(\.chatPasswordCardWaiting) private var passwordCardWaiting
     #if os(macOS)
     @Environment(\.appearsActive) private var looking
     #else
@@ -428,7 +429,7 @@ public struct ChatView: View {
     @ViewBuilder
     private var heldSecret: some View {
         if let held = draft.held {
-            HeldSecretBar(place: held.place) {
+            HeldSecretBar(place: held.place, cardWaiting: passwordCardWaiting) {
                 deliver(draft.text, checked: true)
             } keep: {
                 inputFocused = false
@@ -652,6 +653,7 @@ public struct ChatView: View {
             }
             .sheet(item: $keeping) { secret in
                 keepsSecret?(secret.password, secretKept) { keeping = nil }
+                    .environment(\.openBrowserLive, openFromPage)
             }
             .sheet(item: $shownWhy) { shown in
                 WhySheet(
@@ -732,10 +734,10 @@ public struct ChatView: View {
         toastCount += 1
     }
 
-    private func secretKept() {
+    private func secretKept(_ said: PasswordSaid) {
         keeping = nil
-        draft.takeOutHeld(standing: HeldSecretWords.standing)
-        show(toast: HeldSecretWords.kept)
+        draft.takeOutHeld(standing: HeldSecretWords.standing(said.outcome))
+        if !said.inChat, said.outcome.isInVault { show(toast: HeldSecretWords.kept) }
         if draft.hasWords { deliver(draft.text) }
     }
 
@@ -1192,7 +1194,7 @@ public struct ChatView: View {
     }
 
     private func holdsBack(_ text: String) -> Bool {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.composerSwapSeconds)) { draft.holdBack(text) }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.composerSwapSeconds)) { draft.holdBack(text, cardWaiting: passwordCardWaiting) }
     }
 
     static func describe(_ problem: ChatAttachmentProblem) -> String {
@@ -1486,6 +1488,12 @@ struct ChatRowView: View, Equatable {
                 ForEach(message.skillNotices) { notice in
                     SkillNoticeLine(notice: notice)
                 }
+                if !message.owedNotices.isEmpty {
+                    OwedNoticeLine(notices: message.owedNotices)
+                }
+                if !message.waitNotices.isEmpty {
+                    WaitNoticeLine(notices: message.waitNotices)
+                }
                 ForEach(message.soulNotices) { notice in
                     SoulNoticeCard(notice: notice)
                         .frame(maxWidth: model.herWidth, alignment: .leading)
@@ -1746,32 +1754,20 @@ struct QueuedMessageRow: View {
                     HStack(spacing: 12) {
                         Text(upload?.line(online: online) ?? "")
                             .foregroundStyle(Color.hmDanger)
-                        Button(L.text("chat.queued.discard"), action: discard)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(Color.hmText)
+                        choice("chat.queued.discard", action: discard)
                     }
                 case .failed:
                     HStack(spacing: 12) {
                         Text(preparingProblem?(item.id) ?? L.text("chat.queued.failed"))
                             .foregroundStyle(Color.hmDanger)
-                        Button(L.text("chat.queued.retry"), action: retry)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(Color.hmText)
-                        Button(L.text("chat.queued.discard"), action: discard)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(Color.hmText)
+                        choice("chat.queued.retry", action: retry)
+                        choice("chat.queued.discard", action: discard)
                     }
                 case .waiting where !online || item.attempts > 0:
                     HStack(spacing: 12) {
                         Text(L.text("chat.queued.offline"))
                             .foregroundStyle(Color.hmDanger)
-                        Button(action: retry) {
-                            Text(L.text("chat.queued.retryNow"))
-                                .fontWeight(.semibold)
-                                .foregroundStyle(Color.hmText)
-                                .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
-                                .contentShape(Rectangle())
-                        }
+                        choice("chat.queued.retryNow", action: retry)
                     }
                 case .waiting, .sending:
                     Text(upload?.line(online: online) ?? L.text("chat.queued.sending"))
@@ -1786,5 +1782,15 @@ struct QueuedMessageRow: View {
             .padding(.trailing, 6)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private func choice(_ words: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(L.text(words))
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.hmText)
+                .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
+                .contentShape(Rectangle())
+        }
     }
 }

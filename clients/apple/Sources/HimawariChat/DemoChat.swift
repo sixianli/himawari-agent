@@ -219,8 +219,8 @@ public enum DemoChatFixtures {
             DemoRun(runId: runId, question: question, status: "accepted", line: .queued)
         }
 
-        static func working(_ runId: String, for question: String?, _ activity: ProcessLine.Doing.Activity, since: Date) -> DemoRun {
-            DemoRun(runId: runId, question: question, status: "running", line: .working(.init(activity: activity, startedAt: since)))
+        static func working(_ runId: String, for question: String?, _ activity: ProcessLine.Doing.Activity, about: String? = nil, since: Date) -> DemoRun {
+            DemoRun(runId: runId, question: question, status: "running", line: .working(.init(activity: activity, text: about, startedAt: since)))
         }
 
         static func step(_ runId: String, for question: String?, _ text: String, icon: String, since: Date, again: Bool = false) -> DemoRun {
@@ -480,7 +480,6 @@ public enum DemoChatFixtures {
                     "chatDeletion": gone ? NSNull() : ["threadId": osakaThreadId, "messageIds": ["m3"], "days": NSNull()] as [String: Any],
                     "state": gone ? "stale" : "open",
                 ],
-                ["optionId": MessageOptions.dismissId, "label": "不用了", "reason": NSNull(), "action": NSNull(), "state": "open"],
             ] as [[String: Any]],
         ]
     }
@@ -692,6 +691,14 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func passwordFor(_ words: String) -> DemoChatState {
+        osaka(
+            messages: [message("m1", 1, role: "owner", runId: handOverRunId, at: todayAt(18, 2))],
+            runs: [.waiting(handOverRunId, for: "m1", status: "awaiting_approval")],
+            texts: ["text:m1": words]
+        )
+    }
+
     private static func handOverStep(waiting: Bool) -> [ExecutionRecord] {
         [
             ExecutionRecord(id: "h0", sequence: 0, itemId: "hand-over", kind: .status, phase: .updated, name: BrowserPlace.ownComputer.recordName, occurredAt: todayAt(14, 48).addingTimeInterval(9)),
@@ -795,6 +802,28 @@ public enum DemoChatFixtures {
             ],
             runs: [],
             texts: ["text:m1": "把一路上要换的车都列出来", "text:m2": "一路上要换的车：\n\n" + lines]
+        )
+    }
+
+    public static func owed() -> DemoChatState {
+        let start = todayAt(14, 48)
+        var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
+        reply["owedNotices"] = [["itemId": "owed-dinner", "missing": "打电话"]]
+        return osaka(
+            messages: [message("m1", 1, role: "owner", at: start), reply],
+            runs: [.done("run:0a", for: "m1")],
+            texts: ["text:m1": "那家店只接电话，帮我订位。", "text:m2": "我还打不了电话，先欠着。"]
+        )
+    }
+
+    public static func waiting() -> DemoChatState {
+        let start = todayAt(8, 5)
+        var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(21))
+        reply["waitNotices"] = [["itemId": "wait-news", "tool": "联网搜索"]]
+        return osaka(
+            messages: [message("m1", 1, role: "owner", at: start), reply],
+            runs: [.done("run:0a", for: "m1")],
+            texts: ["text:m1": "今日新闻", "text:m2": "联网搜索现在坏了，换读网页也没读到今天的新闻。我等着它，好了就接着办。"]
         )
     }
 
@@ -1049,12 +1078,63 @@ public enum DemoChatFixtures {
                 message("m2", 2, role: "agent", at: start.addingTimeInterval(9), options: options("set-1", state: "open", [
                     ("o1", "查哪家最便宜", nil),
                     ("o2", "发售前一天提醒我", nil),
-                    (MessageOptions.dismissId, "不用了", nil),
+                    ("o3", "看二手", nil),
                 ])),
             ],
             runs: [],
             texts: ["text:m1": releaseQuestion, "text:m2": releaseAnswer]
         )
+    }
+
+    static let realLengthQuestion = "下周末想带爸妈去箱根住一晚，别太贵，帮我看看怎么安排，顺便把要提前订的列出来"
+    static let realLengthAnswer = """
+    建议**周六早上走、周日傍晚回**，周五就去、住两晚的话，房价要贵将近一半。三个人总共大约 **8 万 2 千日元**，最贵的是住宿。
+
+    | 什么时候 | 做什么 | 三个人的钱 |
+    | --- | --- | --- |
+    | 周六 9:00 | 新宿坐浪漫特快到箱根汤本 | ¥7,410 |
+    | 周六 11:00 | 寄存行李，坐登山电车到雕刻之森 | ¥1,410 |
+    | 周六 12:30 | 午饭，强罗站旁的豆腐料理 | 约 ¥6,000 |
+    | 周六 15:00 | 入住强罗的温泉旅馆，含两餐 | ¥54,000 |
+    | 周日 10:00 | 缆车到大涌谷，再坐船过芦之湖 | ¥9,600 |
+    | 周日 13:00 | 元箱根吃荞麦面 | 约 ¥4,500 |
+    | 周日 16:20 | 从箱根汤本坐车回新宿 | 已含在周游券里 |
+
+    **要提前订的有三样**
+
+    1. **旅馆**：下周末只剩 4 间，周三晚上 12 点前能免费取消。
+    2. **浪漫特快**：座位要指定，周六早上那班最抢手。
+    3. **豆腐料理**：周末中午不接电话预约，只能网上排号，当天 10:00 开始。
+
+    你爸爸膝盖不好，我把要爬坡的箱根神社换成了坐船，全程走路不超过 3,000 步。大涌谷有硫黄味，风大的日子缆车会停，早上 9 点我再查一次给你。
+    """
+
+    public static func realLength() -> DemoChatState {
+        let start = todayAt(21, 36)
+        var note = message("m3", 3, role: "system", runId: "run-hakone", at: start.addingTimeInterval(64))
+        note["files"] = [["fileId": "hakone-plan", "name": "箱根两天一晚的安排和要提前订的东西.md", "kind": "text", "mediaType": "text/markdown", "sizeBytes": 6_144, "version": 2] as [String: Any]]
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", runId: "run-hakone", at: start),
+                message("m2", 2, role: "agent", runId: "run-hakone", at: start.addingTimeInterval(62), options: options("set-hakone", state: "open", [
+                    ("o1", "周三 20:00 提醒我定旅馆", "周三 20:00 提醒你定强罗的旅馆"),
+                    ("o2", "周六 10:00 提醒我给豆腐料理排号", "周六 10:00 提醒你给豆腐料理排号"),
+                ])),
+                note,
+            ],
+            runs: [],
+            texts: [
+                "text:m1": realLengthQuestion,
+                "text:m2": realLengthAnswer,
+                "text:m3": "这一轮改了 1 个文件，Himawari 没提：箱根两天一晚的安排和要提前订的东西.md",
+            ]
+        )
+    }
+
+    public static func realLengthPick() -> ChatDeletionPick {
+        let asked = [message("m1", 1, role: "owner", runId: "run-hakone", at: todayAt(21, 36))]
+        let messages = try! JSONDecoder().decode([ThreadMessage].self, from: JSONSerialization.data(withJSONObject: asked))
+        return .rounds(ChatRoundPick(threadId: osakaThreadId, rounds: Set(messages.map(ChatRounds.id)), messages: messages)!)
     }
 
     static let titlesQuestion = "这两条你觉得哪条该写进我的职业原则？"
@@ -1068,8 +1148,7 @@ public enum DemoChatFixtures {
                 message("m2", 2, role: "agent", at: start.addingTimeInterval(9), options: options("set-3", state: "open", [
                     ("o1", "采用《先问为什么》", nil),
                     ("o2", "采用《复利不只在钱上》", nil),
-                    ("o3", "两条都写进去", nil),
-                    (MessageOptions.dismissId, "都不要", nil),
+                    ("o3", "两条都要", nil),
                 ])),
             ],
             runs: [],
@@ -1222,11 +1301,11 @@ public enum DemoChatFixtures {
         beforeAnswering(.preparing)
     }
 
-    private static func beforeAnswering(_ activity: ProcessLine.Doing.Activity) -> DemoChatState {
+    private static func beforeAnswering(_ activity: ProcessLine.Doing.Activity, about: String? = nil) -> DemoChatState {
         let start = now.addingTimeInterval(-4)
         var state = osaka(
             messages: [message("m1", 1, role: "owner", at: start)],
-            runs: [.working("run:0d", for: "m1", activity, since: start.addingTimeInterval(activity == .thinking ? 2 : 1))],
+            runs: [.working("run:0d", for: "m1", activity, about: about, since: start.addingTimeInterval(activity == .thinking ? 2 : 1))],
             texts: ["text:m1": question]
         )
         state.executions["run:0d"] = [
@@ -1236,8 +1315,8 @@ public enum DemoChatFixtures {
         return state
     }
 
-    public static func thinking() -> DemoChatState {
-        var state = beforeAnswering(.thinking)
+    public static func thinking(about: String? = nil) -> DemoChatState {
+        var state = beforeAnswering(.thinking, about: about)
         let start = now.addingTimeInterval(-4)
         state.executions["run:0d", default: []].append(
             ExecutionRecord(id: "run:0d-2:thinking", sequence: 3, itemId: "thinking", kind: .status, phase: .updated, name: "runtime.thinking.started", occurredAt: start.addingTimeInterval(2))

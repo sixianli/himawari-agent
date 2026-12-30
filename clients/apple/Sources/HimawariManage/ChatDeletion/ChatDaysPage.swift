@@ -24,7 +24,7 @@ struct ChatDaysPage: View {
                     .outsideRowCard()
             case .loaded:
                 if store.days.isEmpty {
-                    ContentUnavailableView(M.noChatsLeft, systemImage: IconName.trash.symbol)
+                    UnavailableState(M.noChatsLeft, systemImage: IconName.trash.symbol)
                         .outsideRowCard()
                 } else {
                     ForEach(store.months) { month in

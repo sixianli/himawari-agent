@@ -21,6 +21,7 @@ const CHAT_KEPT_AT_LEAST = 0.9;
 const ACCEPTANCE_CHAT_KEPT_AT_LEAST = 0.85;
 const QUIET_HEARD_AT_LEAST = 0.9;
 const WRONGLY_SILENCED_AT_MOST = 0.02;
+const OTHERS_HEARD_AT_LEAST = 0.8;
 
 interface Case {
   readonly id: string;
@@ -47,7 +48,7 @@ interface Outcome {
   readonly error: string | null;
 }
 
-const cases = ["dataset", "what-you-meant", "final-check"].flatMap(
+const cases = ["dataset", "what-you-meant", "final-check", "not-for-you"].flatMap(
   (name) =>
     (
       JSON.parse(readFileSync(`test/fixtures/voice-turn-eval/${name}.json`, "utf8")) as {
@@ -136,6 +137,10 @@ describe("voice turn live eval", () => {
       wanting("be_quiet"),
     ];
     const missed = tasks.filter(({ meaning }) => meaning !== "hand_over");
+    const others = wanting("not_for_you");
+    const ignored = outcomes.filter(
+      (outcome) => outcome.meaning === "not_for_you" && !understood(outcome),
+    );
     const silenced = chats.filter(
       (outcome) => outcome.meaning === "be_quiet" && !understood(outcome),
     );
@@ -147,6 +152,9 @@ describe("voice turn live eval", () => {
       chatKept: score(practised),
       acceptanceChatKept: score(acceptance),
       quietHeard: score(quiets),
+      othersHeard: score(others),
+      ignored: `${ignored.length}/${outcomes.length - others.length}`,
+      ignoredIds: [...new Set(ignored.map(({ id }) => id))],
       wronglySilenced: `${silenced.length}/${chats.length}`,
       misunderstood: outcomes
         .filter((outcome) => !understood(outcome))
@@ -177,6 +185,9 @@ describe("voice turn live eval", () => {
       );
     if (quiets.length > 0)
       expect(share(quiets), "叫它安静没听懂").toBeGreaterThanOrEqual(QUIET_HEARD_AT_LEAST);
+    if (others.length > 0)
+      expect(share(others), "别人说的话还当成用户的").toBeGreaterThanOrEqual(OTHERS_HEARD_AT_LEAST);
+    expect(ignored, "用户对它说的话被当成别人的话").toEqual([]);
     expect(silenced.length, "没叫它安静却不出声").toBeLessThanOrEqual(
       chats.length * WRONGLY_SILENCED_AT_MOST,
     );

@@ -1,9 +1,11 @@
+import { calendarDay, chatDeletionRoundsSchema } from "./chat-deletion-rounds.js";
 import { DATA_CLASSIFICATIONS } from "./contracts.js";
 import {
   developerScreenQueryPayloadSchema,
   developerScreenSnapshotPayloadSchema,
 } from "./developer-screens.js";
 import { MEMORY_ORIGIN_NAMES } from "./memory-source.js";
+import { messageOptionsV3Schema } from "./thread-contracts-v3.js";
 import {
   array,
   booleanValue,
@@ -168,6 +170,9 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "skills.import.snapshot",
   "skills.import",
   "skills.package.change",
+  "owed.read",
+  "owed.snapshot",
+  "owed.change",
   "soul.read",
   "soul.snapshot",
   "soul.version.read",
@@ -1223,6 +1228,7 @@ const actionEntrySchema = object({
   holdUntil: nullable(timestamp),
   undoneAt: nullable(timestamp),
   runId: machineString,
+  about: nullable(machineString),
   file: nullable(
     object({
       fileId: machineString,
@@ -1282,6 +1288,64 @@ const actionsHoldSetCommandSchema = object({
   ...commandEnvelope("actions.hold.set"),
   payload: object({ seconds: integer(0) }),
 });
+export const OWED_ITEM_STATUSES = [
+  "owed",
+  "asked",
+  "doing",
+  "done",
+  "dropped",
+  "outdated",
+] as const;
+export const OWED_REQUEST_TEXT_LIMIT = 500;
+const owedItemSchema = object({
+  itemId: machineString,
+  status: enumeration(OWED_ITEM_STATUSES),
+  what: codePointString(500),
+  missing: codePointString(60),
+  progress: codePointString(1000),
+  note: nullable(codePointString(500)),
+  requests: array(
+    object({
+      messageId: machineString,
+      threadId: machineString,
+      saidAt: timestamp,
+      text: nullable(codePointString(OWED_REQUEST_TEXT_LIMIT + 1, { allowLineBreaks: true })),
+      tapped: booleanValue,
+    }),
+  ),
+  question: nullable(
+    object({
+      threadId: machineString,
+      messageId: machineString,
+      optionId: machineString,
+      options: messageOptionsV3Schema,
+    }),
+  ),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+export const RECOVERY_WAIT_WHAT_LIMIT = 500;
+export const RECOVERY_WAIT_TOOL_LIMIT = 128;
+const recoveryWaitSchema = object({
+  itemId: machineString,
+  what: codePointString(RECOVERY_WAIT_WHAT_LIMIT),
+  tool: codePointString(RECOVERY_WAIT_TOOL_LIMIT),
+  until: timestamp,
+});
+const owedQuerySchema = object({ ...envelope("query", "owed.read"), payload: object({}) });
+const owedSnapshotSchema = object({
+  ...envelope("snapshot", "owed.snapshot"),
+  payload: object({
+    items: array(owedItemSchema),
+    waits: array(recoveryWaitSchema),
+    more: booleanValue,
+    generatedAt: timestamp,
+  }),
+});
+const owedChangeCommandSchema = object({
+  ...commandEnvelope("owed.change"),
+  payload: object({ itemId: machineString, action: enumeration(["drop", "restore"]) }),
+});
 export const SERVER_STATUS_OVERALL = ["healthy", "degraded", "not_ready", "not_live"] as const;
 export const SERVER_STATUS_DEPENDENCY = ["healthy", "degraded", "blocked", "unavailable"] as const;
 export const MEMORY_BACKGROUND_STATES = [
@@ -1292,12 +1356,7 @@ export const MEMORY_BACKGROUND_STATES = [
   "gave_up",
   "not_running",
 ] as const;
-export const MEMORY_BACKGROUND_WORK = [
-  "memory-episode",
-  "memory-dream",
-  "memory-cascade",
-  "memory-recheck",
-] as const;
+export const MEMORY_BACKGROUND_WORK = ["memory-episode", "memory-dream", "memory-cascade"] as const;
 export const MEMORY_BACKGROUND_DREAM_STATES = ["off", "waiting", "due"] as const;
 export const HOME_KEY_MAXIMUM = 160;
 export const HOME_BINDING_MAXIMUM = 2048;
@@ -1481,7 +1540,7 @@ const serverStatusSnapshotSchema = object({
         workingSince: nullable(timestamp),
         queue: array(
           object({
-            name: enumeration(["memory-episode", "memory-cascade", "memory-recheck"] as const),
+            name: enumeration(["memory-episode", "memory-cascade"] as const),
             count: integer(0),
             oldestAt: nullable(timestamp),
             more: booleanValue,
@@ -1716,30 +1775,6 @@ const chatDeletionMessagesSchema: Schema<readonly string[]> = {
     return messageIds;
   },
 };
-const localDay = patternString(/^\d{4}-\d{2}-\d{2}$/u, "expected a calendar day");
-const chatDeletionDaysSchema = object({
-  dates: array(localDay),
-  timeZone: boundedString(64),
-  until: timestamp,
-});
-const chatDeletionRoundsShape = object({
-  threadId: nullable(machineString),
-  messageIds: array(machineString),
-  days: nullable(chatDeletionDaysSchema),
-});
-export type ChatDeletionRounds = ReturnType<typeof chatDeletionRoundsShape.parse>;
-export const chatDeletionRoundsSchema: Schema<ChatDeletionRounds> = {
-  describe: () => describeSchema(chatDeletionRoundsShape),
-  parse(input, path = "$") {
-    const rounds = chatDeletionRoundsShape.parse(input, path);
-    const { messageIds, days } = rounds;
-    if (new Set(messageIds).size !== messageIds.length)
-      throw new ContractValidationError(path, "expected each message named once");
-    if (days === null ? messageIds.length === 0 : days.dates.length === 0)
-      throw new ContractValidationError(path, "expected messages, or days");
-    return rounds;
-  },
-};
 const chatDeletionDaysQuerySchema = object({
   ...envelope("query", "chat.deletion.days.read"),
   payload: object({}),
@@ -1747,7 +1782,7 @@ const chatDeletionDaysQuerySchema = object({
 const chatDeletionDaysSnapshotSchema = object({
   ...envelope("snapshot", "chat.deletion.days.snapshot"),
   payload: object({
-    days: array(object({ date: localDay, rounds: integer(1) })),
+    days: array(object({ date: calendarDay, rounds: integer(1) })),
     timeZone: boundedString(64),
     generatedAt: timestamp,
   }),
@@ -4052,6 +4087,12 @@ const approvalDisplaySchema = object({
     }),
   ),
   purchase: nullable(approvalPurchaseSchema),
+  passwordAsk: nullable(
+    object({
+      use: enumeration(["vault", "file"]),
+      name: approvalDisplayText(APPROVAL_DISPLAY_TITLE_MAX_CHARACTERS),
+    }),
+  ),
   macChrome: nullable(
     object({
       state: enumeration(["connected", "away"]),
@@ -4224,6 +4265,9 @@ const schemasByType = {
   "skills.import.snapshot": skillsImportSnapshotSchema,
   "skills.import": skillsImportCommandSchema,
   "skills.package.change": skillsPackageChangeCommandSchema,
+  "owed.read": owedQuerySchema,
+  "owed.snapshot": owedSnapshotSchema,
+  "owed.change": owedChangeCommandSchema,
   "soul.read": soulQuerySchema,
   "soul.snapshot": soulSnapshotSchema,
   "soul.version.read": soulVersionQuerySchema,

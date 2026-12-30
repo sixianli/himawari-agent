@@ -3,11 +3,12 @@ import type {
   DeviceConfiguration,
   GatewayAuthenticationContext,
   PairedDevice,
+  PairedDeviceRequester,
   PairedDeviceScope,
   PairedDeviceStorePort,
-  SessionDeviceStatePort,
 } from "@himawari-agent/application";
 import { normalizeDeviceName } from "@himawari-agent/gateway-contracts";
+import { DeviceRequestLedger } from "./device-request-ledger.js";
 import {
   DEVICE_SIGNATURE_ERROR_CODES,
   DeviceSignatureError,
@@ -73,16 +74,10 @@ export class PairedDeviceError extends Error {
   }
 }
 
-export interface PairedDeviceOwnerDirectory {
-  ownerOf(deviceId: string): Promise<PairedDeviceScope | undefined>;
-}
-
 export interface PairedDeviceServiceOptions {
   readonly store: PairedDeviceStorePort;
-  readonly sessions: SessionDeviceStatePort;
   readonly configuration: () => DeviceConfiguration;
   readonly ownerActive: (scope: PairedDeviceScope) => Promise<boolean>;
-  readonly owners?: PairedDeviceOwnerDirectory;
   readonly ownerSubject?: (scope: PairedDeviceScope) => Promise<string | undefined>;
   readonly now?: () => Date;
   readonly randomBytes?: (size: number) => Buffer;
@@ -96,6 +91,7 @@ export type PairedDeviceWarning =
       readonly deviceId: string;
       readonly retained: number;
     }
+  | { readonly event: "device.requests_not_recorded"; readonly code: string }
   | DeviceStreamDiagnostic
   | DeviceReadProblem;
 
@@ -163,6 +159,7 @@ export interface DeviceStreamDiagnostic {
 }
 
 const WARNING_INTERVAL_MILLISECONDS = 60_000;
+const REQUESTS_NOT_RECORDED = "device.requests_not_recorded";
 
 export interface AuthenticatedDeviceRequest {
   readonly device: PairedDevice;
@@ -174,21 +171,38 @@ const CHALLENGE_RANDOM_BYTES = 12;
 const CHALLENGE_MAC_BYTES = 18;
 const CHALLENGE_BYTES = 4 + CHALLENGE_RANDOM_BYTES + CHALLENGE_MAC_BYTES;
 
+function usableSession({
+  device,
+  session,
+}: PairedDeviceRequester): PairedDeviceRequester["session"] {
+  return session?.status === "active" && session.ownerId === device.ownerId ? session : null;
+}
+
 export class PairedDeviceService {
   readonly #options: PairedDeviceServiceOptions;
   readonly #warnedAt = new Map<string, number>();
-  readonly #owners: PairedDeviceOwnerDirectory;
+  readonly #ledger: DeviceRequestLedger;
   readonly #challengeKey: Buffer;
 
   constructor(options: PairedDeviceServiceOptions) {
     this.#options = options;
     this.#challengeKey = (options.randomBytes ?? randomBytes)(32);
-    this.#owners = options.owners ?? {
-      ownerOf: async (deviceId) => {
-        const device = await options.store.readDevice(deviceId);
-        return device ? { ownerId: device.ownerId, agentId: device.agentId } : undefined;
-      },
-    };
+    this.#ledger = new DeviceRequestLedger(options.store, (error) => this.#reportUnrecorded(error));
+  }
+
+  settled(): Promise<void> {
+    return this.#ledger.settled();
+  }
+
+  #reportUnrecorded(error: unknown): void {
+    const now = this.#now().getTime();
+    const warned = this.#warnedAt.get(REQUESTS_NOT_RECORDED);
+    if (warned !== undefined && now - warned < WARNING_INTERVAL_MILLISECONDS) return;
+    this.#warnedAt.set(REQUESTS_NOT_RECORDED, now);
+    this.#options.onWarning?.({
+      event: REQUESTS_NOT_RECORDED,
+      code: (error as { readonly code?: string } | undefined)?.code ?? "UNKNOWN",
+    });
   }
 
   reportStream(diagnostic: DeviceStreamDiagnostic): void {
@@ -237,6 +251,7 @@ export class PairedDeviceService {
       now: this.#now().toISOString(),
     });
     this.#warnedAt.delete(device.id);
+    this.#ledger.forget(device.id);
     await afterRevoke?.().catch(() => undefined);
     return device;
   }
@@ -279,47 +294,45 @@ export class PairedDeviceService {
     readonly request: DeviceSignedRequest;
     readonly expectedAuthority: string;
     readonly requireConfirm?: boolean;
+    readonly repeatable?: { readonly maximumAgeSeconds: number };
   }): Promise<AuthenticatedDeviceRequest> {
     const configuration = this.#options.configuration();
     const now = this.#now();
-    let device: PairedDevice | undefined;
+    let requester: PairedDeviceRequester | undefined;
     const verified = await verifyDeviceRequest({
       request: input.request,
       expectedAuthority: input.expectedAuthority,
       toleranceSeconds: configuration.signatureToleranceSeconds,
+      ...(input.repeatable ? { maximumAgeSeconds: input.repeatable.maximumAgeSeconds } : {}),
       now,
       requireConfirm: input.requireConfirm ?? false,
       lookupKeys: async (deviceId) => {
-        const scope = await this.#owners.ownerOf(deviceId);
-        if (!scope) return undefined;
-        if (!(await this.#options.ownerActive(scope)))
-          throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.OWNER_INACTIVE, 403);
-        device = await this.#options.store.readDevice(deviceId);
-        if (!device || device.ownerId !== scope.ownerId || device.agentId !== scope.agentId)
-          return undefined;
+        requester = await this.#options.store.readRequester(deviceId);
+        if (!requester) return undefined;
+        const { device } = requester;
+        await this.#assertOwnerActive(device);
         return {
           device: publicKeyFromSpkiBase64(device.devicePublicKey),
           confirm: publicKeyFromSpkiBase64(device.confirmPublicKey),
         };
       },
     });
-    const current = device as PairedDevice | undefined;
-    if (!current) throw new DeviceSignatureError(DEVICE_SIGNATURE_ERROR_CODES.KEY_UNKNOWN);
+    const known = requester as PairedDeviceRequester | undefined;
+    if (!known) throw new DeviceSignatureError(DEVICE_SIGNATURE_ERROR_CODES.KEY_UNKNOWN);
+    const current = known.device;
     if (verified.confirmed && !this.#challengeValid(current.id, verified.nonce, now))
       throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.CHALLENGE_INVALID, 401);
-    if (current.status === "revoked")
-      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.DEVICE_REVOKED, 403);
-    if (current.status !== "active" || current.webSessionId === null)
-      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.DEVICE_PENDING, 403);
-    const nonce = await this.#options.store.recordNonce({
-      deviceId: current.id,
-      nonce: verified.nonce,
-      now: now.toISOString(),
-      expiresAt: new Date(
-        now.getTime() + 2 * configuration.signatureToleranceSeconds * 1000,
-      ).toISOString(),
-      maximumRetained: configuration.limits["device.nonce.retained"],
-    });
+    const session = this.#activeSession(known);
+    const nonce = input.repeatable
+      ? "repeatable"
+      : await this.#ledger.admit({
+          deviceId: current.id,
+          nonce: verified.nonce,
+          now,
+          expiresAt: new Date(now.getTime() + 2 * configuration.signatureToleranceSeconds * 1000),
+          maximumRetained: configuration.limits["device.nonce.retained"],
+        });
+    if (nonce === "repeatable") this.#ledger.seen(current.id, now);
     if (nonce === "replayed")
       throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.NONCE_REPLAYED, 401);
     if (nonce === "full") {
@@ -334,12 +347,6 @@ export class PairedDeviceService {
       }
       throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.NONCE_STORE_FULL, 429);
     }
-    const session = await this.#options.sessions.readSession(
-      current.webSessionId as Parameters<SessionDeviceStatePort["readSession"]>[0],
-    );
-    if (!session || session.status !== "active" || session.ownerId !== current.ownerId)
-      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.DEVICE_REVOKED, 403);
-    await this.#options.store.touchDevice({ deviceId: current.id, now: now.toISOString() });
     const authentication: GatewayAuthenticationContext = {
       subjectId: current.ownerId,
       ownerId: current.ownerId,
@@ -377,20 +384,12 @@ export class PairedDeviceService {
 
   async authenticateStored(deviceId: string): Promise<AuthenticatedDeviceRequest> {
     const now = this.#now();
-    const device = await this.#options.store.readDevice(deviceId);
-    if (!device) throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.DEVICE_REVOKED, 403);
-    if (!(await this.#options.ownerActive({ ownerId: device.ownerId, agentId: device.agentId })))
-      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.OWNER_INACTIVE, 403);
-    if (device.status === "revoked")
-      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.DEVICE_REVOKED, 403);
-    if (device.status !== "active" || device.webSessionId === null)
-      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.DEVICE_PENDING, 403);
-    const session = await this.#options.sessions.readSession(
-      device.webSessionId as Parameters<SessionDeviceStatePort["readSession"]>[0],
-    );
-    if (!session || session.status !== "active" || session.ownerId !== device.ownerId)
-      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.DEVICE_REVOKED, 403);
-    await this.#options.store.touchDevice({ deviceId: device.id, now: now.toISOString() });
+    const known = await this.#options.store.readRequester(deviceId);
+    if (!known) throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.DEVICE_REVOKED, 403);
+    const { device } = known;
+    await this.#assertOwnerActive(device);
+    const session = this.#activeSession(known);
+    this.#ledger.seen(device.id, now);
     return Object.freeze({
       device,
       confirmed: false,
@@ -406,13 +405,25 @@ export class PairedDeviceService {
   }
 
   async stillActive(deviceId: string): Promise<boolean> {
-    const device = await this.#options.store.readDevice(deviceId);
-    if (!device || device.status !== "active" || device.webSessionId === null) return false;
-    if (!(await this.#options.ownerActive({ ownerId: device.ownerId, agentId: device.agentId })))
-      return false;
-    const session = await this.#options.sessions.readSession(
-      device.webSessionId as Parameters<SessionDeviceStatePort["readSession"]>[0],
-    );
-    return session?.status === "active" && session.ownerId === device.ownerId;
+    const known = await this.#options.store.readRequester(deviceId);
+    if (known?.device.status !== "active" || !usableSession(known)) return false;
+    const { ownerId, agentId } = known.device;
+    return this.#options.ownerActive({ ownerId, agentId });
+  }
+
+  async #assertOwnerActive({ ownerId, agentId }: PairedDevice): Promise<void> {
+    if (!(await this.#options.ownerActive({ ownerId, agentId })))
+      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.OWNER_INACTIVE, 403);
+  }
+
+  #activeSession(known: PairedDeviceRequester): NonNullable<PairedDeviceRequester["session"]> {
+    const { device } = known;
+    if (device.status === "revoked")
+      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.DEVICE_REVOKED, 403);
+    if (device.status !== "active" || device.webSessionId === null)
+      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.DEVICE_PENDING, 403);
+    const session = usableSession(known);
+    if (!session) throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.DEVICE_REVOKED, 403);
+    return session;
   }
 }

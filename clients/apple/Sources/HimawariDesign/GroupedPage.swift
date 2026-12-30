@@ -45,15 +45,17 @@ public enum PageBuilds {
 #endif
 
 public struct ReadingPage<Content: View>: View {
+    private let color: Color
     private let content: Content
 
-    public init(@ViewBuilder content: () -> Content) {
+    public init(color: Color = .hmPageCard, @ViewBuilder content: () -> Content) {
+        self.color = color
         self.content = content()
     }
 
     public var body: some View {
         ScrollView { content }
-            .background(Color.hmPageCard.ignoresSafeArea())
+            .background(color.ignoresSafeArea())
     }
 }
 

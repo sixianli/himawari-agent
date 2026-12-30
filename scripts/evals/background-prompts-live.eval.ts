@@ -31,23 +31,21 @@ import {
   calibrateReasoningJudge,
   type ReasoningJudge,
 } from "../../test/integration/answer-eval/judge.ts";
-import {
-  OPENCODE_GO_COST,
-  OPENCODE_GO_MODEL,
-} from "../../test/integration/fixtures/openrouter-live-configuration.ts";
+import { OPENCODE_GO_MODEL } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
 import { relayReasoningJudge } from "../../test/integration/tool-use/judge.ts";
 import { loadJudgeCalibration } from "../../test/integration/tool-use/questions.ts";
-import {
-  budgetedFetch,
-  createEvalBudget,
-  type EvalBudget,
-  unlessOverBudget,
-} from "./eval-budget.mjs";
+import { budgetedFetch, unlessOverBudget } from "./eval-budget.mjs";
+import { evalModelCost } from "./eval-model.ts";
+import { type MeasuredTrial, measuredQuestion, sittingOf } from "./exam-sitting.ts";
+import { type Examinee, openExaminee } from "./examinee.ts";
 import { type JudgmentUnderTest, judgeUnderTest } from "./judge-under-test.ts";
+import { oneLine, QUESTION_REASON_LIMIT, questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
 const QUESTIONS_FILE = "test/fixtures/background-prompts-eval/questions.json";
 const CHAT_BASE = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
-const CHAT_MODEL = process.env["EVAL_CHAT_MODEL"] ?? OPENCODE_GO_MODEL;
+const JUDGE_MODEL = process.env["EVAL_JUDGE_MODEL"]?.trim() || OPENCODE_GO_MODEL;
+const JUDGE_COST = evalModelCost(process.env, "EVAL_JUDGE_COST");
+const MAXIMUM_OUTPUT_TOKENS = 4096;
 const PROMPT = process.env["EVAL_PROMPT"];
 const PROMPTS = PROMPT?.split(",");
 const ONLY = process.env["EVAL_ONLY"]?.split(",");
@@ -74,65 +72,19 @@ interface Checked {
 }
 
 const usage = { inputTokens: 0, outputTokens: 0 };
-let evalBudget: EvalBudget | undefined;
-function budget(): EvalBudget {
-  evalBudget ??= createEvalBudget({
-    capUsd: CAP_USD,
-    price: { ...OPENCODE_GO_COST, cacheWrite: OPENCODE_GO_COST.input },
-  });
-  return evalBudget;
-}
-const spentUsd = () => budget().spentUsd;
+let examinee: Examinee;
+let measured: MeasuredTrial = { ms: 0, usd: 0 };
+
 let duplicateJudge: JudgmentUnderTest | undefined;
 function importDuplicateJudge(): JudgmentUnderTest {
-  duplicateJudge ??= judgeUnderTest(["importDuplicate"], () => budget());
+  duplicateJudge ??= judgeUnderTest(["importDuplicate"], () => examinee.budget);
   return duplicateJudge;
 }
 
-async function post(url: string, body: string): Promise<unknown> {
-  let last = "";
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
-    const init = {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${API_KEY}`,
-        ...SESSION_HEADER,
-      },
-      body,
-    };
-    const response = await budgetedFetch(budget(), url, init).catch((error: Error) =>
-      unlessOverBudget(error),
-    );
-    if (response instanceof Error) {
-      last = `EVAL_NETWORK: ${response.message}`;
-      continue;
-    }
-    const parsed = await response.json().catch(() => ({}));
-    if (response.ok) return parsed;
-    last = `EVAL_HTTP_${response.status}: ${JSON.stringify(parsed).slice(0, 300)}`;
-    if (response.status !== 429 && response.status < 500) break;
-  }
-  throw new Error(last);
-}
-
 async function generate(prompt: string): Promise<string> {
-  const body = (await post(
-    `${CHAT_BASE}/chat/completions`,
-    JSON.stringify({
-      model: CHAT_MODEL,
-      max_tokens: 8000,
-      messages: [{ role: "user", content: prompt }],
-    }),
-  )) as {
-    choices?: { message?: { content?: unknown } }[];
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
-  };
-  usage.inputTokens += body.usage?.prompt_tokens ?? 0;
-  usage.outputTokens += body.usage?.completion_tokens ?? 0;
-  const content = body.choices?.[0]?.message?.content;
-  return typeof content === "string" ? content : "";
+  const { text, ...cost } = await examinee.ask(prompt, MAXIMUM_OUTPUT_TOKENS);
+  measured = cost;
+  return text;
 }
 
 function oneOf(expected: unknown, actual: unknown): boolean {
@@ -374,6 +326,8 @@ async function judgeReasons(
 describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的拼法和解析跑（会花钱）", () => {
   it("每道题用生产代码拼提示词、解析回答，程序判结构，意思交裁判", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
+    examinee = await openExaminee({ capUsd: CAP_USD });
+    const { budget } = examinee;
     const dataset = JSON.parse(readFileSync(QUESTIONS_FILE, "utf8")) as { questions: Question[] };
     const questions = dataset.questions.filter(
       (question) =>
@@ -388,17 +342,22 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
     const rules = calibration.rules.filter((rule) => ruleIds.has(rule.id));
     const reasoning = relayReasoningJudge({
       baseUrl: CHAT_BASE,
-      model: OPENCODE_GO_MODEL,
+      model: JUDGE_MODEL,
       fetch: (url, init) =>
-        budgetedFetch(budget(), url, {
-          ...init,
-          body: String(init.body),
-          headers: {
-            ...(init?.headers as Record<string, string>),
-            authorization: `Bearer ${API_KEY}`,
-            ...SESSION_HEADER,
+        budgetedFetch(
+          budget,
+          url,
+          {
+            ...init,
+            body: String(init.body),
+            headers: {
+              ...(init?.headers as Record<string, string>),
+              authorization: `Bearer ${API_KEY}`,
+              ...SESSION_HEADER,
+            },
           },
-        }),
+          { price: JUDGE_COST },
+        ),
       usage,
     });
     if (ruleIds.size > 0) {
@@ -416,12 +375,13 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
     const outcomes: {
       id: string;
       prompt: string;
-      trials: { ok: boolean; reasons: string[]; answer: string }[];
+      trials: ({ ok: boolean; reasons: string[]; answer: string } & MeasuredTrial)[];
     }[] = [];
     for (const question of questions) {
       const trials: (typeof outcomes)[number]["trials"] = [];
-      for (let trial = 1; trial <= RUNS && spentUsd() < CAP_USD; trial += 1) {
+      for (let trial = 1; trial <= RUNS && budget.spentUsd < CAP_USD; trial += 1) {
         let checked: Checked;
+        measured = { ms: 0, usd: 0 };
         try {
           checked = await (adapters[question.prompt] as (question: Question) => Promise<Checked>)(
             question,
@@ -436,10 +396,11 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
             ? await judgeReasons(question, checked.answer, rules, reasoning)
             : [];
         const reasons = [...checked.reasons, ...judged];
-        trials.push({ ok: reasons.length === 0, reasons, answer: checked.answer });
+        trials.push({ ok: reasons.length === 0, reasons, answer: checked.answer, ...measured });
       }
       outcomes.push({ id: question.id, prompt: question.prompt, trials });
     }
+    await examinee.close();
     const byPrompt = new Map<string, { passed: number; trials: number }>();
     for (const outcome of outcomes) {
       const row = byPrompt.get(outcome.prompt) ?? { passed: 0, trials: 0 };
@@ -449,10 +410,11 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
     }
     mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
     const report = {
-      model: CHAT_MODEL,
-      ...(duplicateJudge?.described() ?? {}),
+      model: examinee.model,
+      thinkingLevel: examinee.thinkingLevel,
+      ...(duplicateJudge ? { importDuplicateJudge: duplicateJudge.described() } : {}),
       runs: RUNS,
-      spentUsd: Number(spentUsd().toFixed(4)),
+      spentUsd: Number(budget.spentUsd.toFixed(4)),
       prompts: Object.fromEntries(byPrompt),
       metric: {
         name: PROMPT ? `background-prompts.${PROMPT}.passRate` : "background-prompts.passRate",
@@ -474,17 +436,45 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
       trials.filter(({ ok }) => !ok).map(({ reasons }) => ({ id, reasons })),
     );
     console.log(JSON.stringify({ ...told, failed }, null, 2));
-    duplicateJudge?.failWhenOverBudget();
-    expect(
-      outcomes.filter(({ trials }) => trials.length < RUNS).map(({ id }) => id),
-      "花费到上限，这些题没考完",
-    ).toEqual([]);
-    expect(outcomes.length).toBeGreaterThan(0);
     expect(
       outcomes
         .flatMap(({ trials }) => trials)
         .some(({ reasons }) => !reasons[0]?.startsWith(CALL_FAILED)),
       "没有一题问到了模型",
     ).toBe(true);
+    const asked = outcomes.filter(({ trials }) => trials.length === RUNS);
+    if (process.env["EVAL_RESULT"] && asked.length > 0)
+      writeFileSync(
+        process.env["EVAL_RESULT"],
+        `${JSON.stringify({
+          schema: RESULT_SCHEMA,
+          metric: { ...report.metric, higherIsBetter: true },
+          questions: asked.map(({ id, trials }) => {
+            const question = questions.find((candidate) => candidate.id === id) as Question;
+            const missed = trials.find(({ ok }) => !ok);
+            return {
+              id,
+              sha256: questionSha256(question),
+              ok: missed === undefined,
+              trials: trials.length,
+              passes: trials.filter(({ ok }) => ok).length,
+              ...(missed
+                ? { reason: oneLine(missed.reasons.join("；"), QUESTION_REASON_LIMIT) }
+                : {}),
+              ...measuredQuestion(trials),
+            };
+          }),
+          ...sittingOf(
+            examinee,
+            dataset.questions.filter(({ prompt }) => !PROMPT || prompt === PROMPT).length,
+            budget.spentUsd,
+          ),
+        })}\n`,
+      );
+    duplicateJudge?.failWhenOverBudget();
+    expect(
+      outcomes.filter(({ trials }) => trials.length < RUNS).map(({ id }) => id),
+      "花费到上限，这些题没考完",
+    ).toEqual([]);
   }, 3_600_000);
 });

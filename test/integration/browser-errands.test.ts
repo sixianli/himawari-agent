@@ -278,6 +278,7 @@ describe("the browser errands an operator walks in production", () => {
         "tick_a_small_box_by_hand",
         "push_a_long_article_up_by_hand",
         "push_a_long_page_up_by_hand",
+        "swipe_back_from_the_left_edge_by_hand",
         "stop_a_stuck_page_then_open_another",
         "picture_comes_back_after_the_app_was_away",
         "use_it_again_after_the_computer_went_to_sleep",

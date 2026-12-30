@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   allocatedBytes,
   decideDiskRoom,
-  fastestGrowing,
+  fillingTheDisk,
   isMountpoint,
 } from "../src/user-computer/disk-room.ts";
 
@@ -70,19 +70,57 @@ describe("[I-261223-ff65] 开项目电脑要不要等磁盘", () => {
   });
 });
 
-describe("磁盘快满时停哪一台", () => {
-  it("停涨得最多的；反向：谁都没涨就谁也不停", () => {
-    const before = new Map([
-      ["a", 9 * GIB],
-      ["b", GIB],
-    ]);
-    const now = new Map([
-      ["a", 9 * GIB],
-      ["b", 3 * GIB],
-      ["c", GIB],
-    ]);
-    expect(fastestGrowing(before, now)).toBe("b");
-    expect(fastestGrowing(now, now)).toBeNull();
-    expect(fastestGrowing(now, new Map([["a", GIB]]))).toBeNull();
+describe("[I-261223-ff65] 磁盘快满时停哪一台", () => {
+  const KIB = 1024;
+  const MIB = 1024 * KIB;
+  const sampledEveryMs = 60_000;
+  const grew = (
+    bytes: Record<string, readonly [number | undefined, number]>,
+    { freeBytes = 19 * GIB, elapsedMs = sampledEveryMs } = {},
+  ) => {
+    const taken = Object.entries(bytes);
+    return fillingTheDisk({
+      before: {
+        atMs: 0,
+        bytes: new Map(
+          taken.flatMap(([key, [before]]) =>
+            before === undefined ? [] : [[key, before] as const],
+          ),
+        ),
+      },
+      now: { atMs: elapsedMs, bytes: new Map(taken.map(([key, [, now]]) => [key, now])) },
+      freeBytes,
+      sampledEveryMs,
+    });
+  };
+
+  it("停涨得最多的；反向：谁都没涨、变小了，就谁也不停", () => {
+    expect(grew({ a: [9 * GIB, 9 * GIB], b: [GIB, 3 * GIB], c: [GIB, 2 * GIB] })).toBe("b");
+    expect(grew({ a: [9 * GIB, 9 * GIB], b: [3 * GIB, GIB] })).toBeNull();
+  });
+
+  it("反向：安静的那台只晚落盘了一个 4 KiB 的块，不停；真 ext4 磁盘上量到的就是这样", () => {
+    expect(grew({ quiet: [69_868 * KIB, 69_872 * KIB] })).toBeNull();
+    expect(
+      grew({ quiet: [69_868 * KIB, 69_872 * KIB] }, { freeBytes: 1023 * MIB, elapsedMs: 400 }),
+    ).toBeNull();
+  });
+
+  it("反向：刚开起来的那台，磁盘里原来就有的东西不算涨；下一次看才知道它涨没涨", () => {
+    expect(grew({ reopened: [undefined, 9 * GIB] })).toBeNull();
+    expect(grew({ reopened: [undefined, 9 * GIB], b: [GIB, 2 * GIB] })).toBe("b");
+  });
+
+  it("照这个速度一天之内会写满就停；剩得越少，涨得慢的也停", () => {
+    expect(grew({ slow: [GIB, GIB + 5 * MIB] })).toBeNull();
+    expect(grew({ slow: [GIB, GIB + 5 * MIB] }, { freeBytes: 5 * GIB })).toBe("slow");
+    expect(
+      grew({ slow: [GIB, GIB + 5 * MIB] }, { freeBytes: 5 * GIB, elapsedMs: 10 * sampledEveryMs }),
+    ).toBeNull();
+  });
+
+  it("一点不剩时，在涨的就停；反向：没涨的还是不停", () => {
+    expect(grew({ slow: [GIB, GIB + 4 * KIB] }, { freeBytes: 0 })).toBe("slow");
+    expect(grew({ quiet: [GIB, GIB] }, { freeBytes: 0 })).toBeNull();
   });
 });

@@ -196,17 +196,12 @@ export class ProductionProposals {
 
   async chose(input: {
     readonly setId: string;
-    readonly dismissed: boolean;
     readonly accepted: boolean;
     readonly label: string;
   }): Promise<void> {
     const key = `${RECORD_PREFIX}${proposalId(input.setId)}`;
     if (!(await this.#read(key))) return;
-    const kind: ProposalOutcomeKind = input.dismissed
-      ? "dismissed"
-      : input.accepted
-        ? "accepted"
-        : "chose";
+    const kind: ProposalOutcomeKind = input.accepted ? "accepted" : "chose";
     await this.#write(key, (current) => {
       const proposal = current as unknown as StoredProposal;
       if (proposal.outcome?.by === "button" && proposal.outcome.kind !== "chose") return proposal;

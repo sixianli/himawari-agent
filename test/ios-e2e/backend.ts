@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { connect, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -12,6 +12,7 @@ import {
   fixedTimeZone,
   OWNER_TELL_TOOL_NAME,
   type OwnerScreenBook,
+  RunAccountReader,
   type RunExecutionSourcePort,
   ThreadCommandService,
   type ThreadGatewayRequestMessage,
@@ -67,10 +68,15 @@ import {
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { threadMessageFilesReader } from "../../apps/agent-service/src/production-message-files.ts";
 import { OWED_UPDATE_TOOL, ProductionOwed } from "../../apps/agent-service/src/production-owed.ts";
+import {
+  ownerWordsDependencies,
+  readRunRequest,
+} from "../../apps/agent-service/src/production-owner-intent.ts";
 import { purchaseRecords } from "../../apps/agent-service/src/production-purchases.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import { ProductionSubthreads } from "../../apps/agent-service/src/production-subthreads.ts";
 import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
+import { ProductionUntoldResults } from "../../apps/agent-service/src/production-untold-results.ts";
 import {
   type CancelRun,
   cancellingWithCards,
@@ -997,6 +1003,36 @@ async function ownerMessages(h: Harness) {
   );
 }
 
+async function tracesOf(
+  h: Harness,
+  root: string,
+  modelSaw: ReadonlySet<string>,
+  text: string,
+): Promise<readonly string[]> {
+  const places: string[] = [];
+  if ([...modelSaw].some((sent) => sent.includes(text))) places.push("model");
+  const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
+  const refs = database
+    .prepare("SELECT ref FROM payloads WHERE encryption_algorithm IS NOT NULL")
+    .all() as { ref: string }[];
+  database.close();
+  const store = h.repository.payloadStore(ownerId, agentId);
+  for (const { ref } of refs) {
+    const payload = await store.get(ref);
+    if (!payload) continue;
+    const plain = await h.protector.unprotect({ ownerId, agentId, payload });
+    if (Buffer.from(plain).includes(text)) places.push(`payload:${ref}`);
+  }
+  for (const directory of new Set([root, h.stateRoot]))
+    for (const entry of await readdir(directory, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const file = path.join(entry.parentPath, entry.name);
+      const bytes = await readFile(file).catch(() => Buffer.alloc(0));
+      if (bytes.includes(text)) places.push(`file:${path.relative(directory, file)}`);
+    }
+  return places;
+}
+
 function seedText(index: number): string {
   const kind = index % 8;
   const label = `seed ${index}`;
@@ -1415,10 +1451,14 @@ export async function startE2eBackend(
     }),
   );
   let lastRequest: readonly string[] = [];
+  const modelSaw = new Set<string>();
   const model = await fauxModel(
     options.answerTokensPerSecond ?? ANSWER_TOKENS_PER_SECOND,
     (context) => {
-      const { messages = [] } = context as { messages?: readonly { content?: unknown }[] };
+      const { messages = [], ...rest } = context as {
+        messages?: readonly { content?: unknown }[];
+      };
+      for (const part of [...messages, rest]) modelSaw.add(JSON.stringify(part));
       lastRequest = messages.map((message) => contentText(message.content));
     },
   );
@@ -1459,6 +1499,25 @@ export async function startE2eBackend(
     browser,
     subthreads,
     markToolPlace: (mark) => runs.markToolPlace(mark),
+  });
+  const accounts = new RunAccountReader({
+    ownerId,
+    agentId,
+    trace: h.repository.traceStore(),
+    payloads,
+    protector: h.protector,
+  });
+  const askedOfRun = ownerWordsDependencies({
+    configuration: { ownerId, agentId } as never,
+    threads: h.repository.threadRepository(),
+    payloads,
+    protector: h.protector,
+  });
+  const untoldResults = new ProductionUntoldResults({
+    runs: h.repository.runExecutionSource(ownerId, agentId),
+    account: (runId) => accounts.read(runId),
+    asked: (run) => readRunRequest(askedOfRun, run),
+    onFailure: (_runId, error) => failures.push(error),
   });
   const runs: ReturnType<typeof createProductionRunComposition> = createProductionRunComposition({
     timeZone: fixedTimeZone("UTC"),
@@ -1501,6 +1560,7 @@ export async function startE2eBackend(
     cwd: stateDirectory,
     agentDir: path.join(stateDirectory, "agent"),
     onRunSettled: (runId, status) => browser.runSettled(runId, status),
+    onRunFailed: (runId) => void untoldResults.failed(runId),
     onFailure: (failure) => {
       failures.push(failure);
       const reason = failure.error instanceof Error ? failure.error.message : "";
@@ -1540,6 +1600,14 @@ export async function startE2eBackend(
     },
   };
   answeredHandOvers.attach(inbox);
+  untoldResults.registerSources(sources);
+  await untoldResults.attach({
+    inbox,
+    mainThread: {
+      read: async () =>
+        (await h.repository.threadRepository().readMain(ownerId, agentId)) ?? undefined,
+    },
+  });
   handOvers = answeredHandOvers;
   const cards = new MacChromeCards({
     store: h.repository.authorizationStore(),
@@ -1687,6 +1755,10 @@ export async function startE2eBackend(
       }
       if (real && route === "GET /attached") return reply(200, { texts: real.attached() });
       if (route === "GET /last-request") return reply(200, { texts: lastRequest });
+      if (request.method === "GET" && url.pathname === "/traces")
+        return reply(200, {
+          places: await tracesOf(h, root, modelSaw, url.searchParams.get("text") ?? ""),
+        });
       if (route === "GET /server") return reply(200, { origin });
       if (route === "GET /arrival") {
         const at = arrivalTime(

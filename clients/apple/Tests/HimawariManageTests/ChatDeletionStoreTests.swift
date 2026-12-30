@@ -308,6 +308,20 @@ final class ChatDeletionStoreTests: XCTestCase {
         XCTAssertEqual(store.deletions.count, 1)
     }
 
+    func testTwoDeletionsFromTheSameDaySayWhenEachWasDeletedAndOthersDoNot() throws {
+        func chat(_ id: String, rounds: Int, deletedAt: String) throws -> TrashedChat {
+            try JSONDecoder().decode(TrashedChat.self, from: Data(#"{"deletionId":"\#(id)","threadId":"t","rounds":\#(rounds),"memories":0,"files":0,"saidFrom":"2026-12-21T01:00:00.000Z","saidUntil":"2026-12-21T02:00:00.000Z","deletedAt":"\#(deletedAt)","purgeAt":"2026-12-29T01:00:00.000Z"}"#.utf8))
+        }
+        let first = try chat("one", rounds: 1, deletedAt: "2026-12-22T01:10:00.000Z")
+        let second = try chat("two", rounds: 1, deletedAt: "2026-12-22T01:45:00.000Z")
+        let other = try chat("three", rounds: 4, deletedAt: "2026-12-22T01:45:00.000Z")
+        let now = try XCTUnwrap(Timestamp.parse("2026-12-22T02:00:00.000Z"))
+        let all = [first, second, other]
+        XCTAssertNotEqual(first.detail(among: all, now: now), second.detail(among: all, now: now))
+        XCTAssertEqual(other.detail(among: all, now: now), M.daysLeft(7))
+        XCTAssertEqual(first.detail(among: [first, other], now: now), M.daysLeft(7))
+    }
+
     func testDaysLeftNeverReadsZeroWhileItCanStillBePutBack() throws {
         let server = trash(["one"])
         struct Trash: Decodable { let deletions: [TrashedChat] }

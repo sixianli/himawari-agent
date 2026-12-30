@@ -361,7 +361,7 @@ public final class AppModel {
     }
 
     public var unsentMessages: Int? {
-        guard let local = try? store ?? FileLocalStore.applicationSupport(named: "himawari-device") else { return nil }
+        guard let local = try? store ?? FileLocalStore.applicationSupport(named: FileLocalStore.deviceName) else { return nil }
         return Outbox.unsentCount(in: local)
     }
 
@@ -387,7 +387,7 @@ public final class AppModel {
         #endif
         try? HandoverPhrases(store: vault.handoverStore()).forget()
         do {
-            try (store ?? FileLocalStore.applicationSupport(named: "himawari-device")).retire()
+            try (store ?? FileLocalStore.applicationSupport(named: FileLocalStore.deviceName)).retire()
             return true
         } catch {
             return false
@@ -404,14 +404,15 @@ public final class AppModel {
             return
         }
         do {
-            let store = try FileLocalStore.applicationSupport(named: "himawari-device")
+            let store = try FileLocalStore.applicationSupport(named: FileLocalStore.deviceName)
             try store.claim(for: record.deviceId)
             self.store = store
             let heartbeat = heartbeat
+            let switches = SenseSwitches(store: store)
             let executor = DeviceActionExecutor(
                 transport: api,
                 journal: DeviceActionJournal(store: store),
-                handlers: AppleDeviceActions.handlers(healthIsOn: { SenseSwitches(store: store).state(.health).on }),
+                handlers: AppleDeviceActions.handlers(isOn: { switches.isOn($0) }, files: api),
                 now: { [http = api.http] in http.correctedNow }
             )
             let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store)
@@ -475,6 +476,7 @@ public final class AppModel {
         do {
             let configuration = try await api.configuration()
             self.configuration = configuration
+            rememberHandoverLimits(configuration)
             heartbeat.seconds = TimeInterval(configuration.heartbeatSeconds)
             chat?.limitStreams(to: configuration.streamConnections)
         } catch let error as DeviceAPIError where error.isRevoked {
@@ -491,6 +493,7 @@ public final class AppModel {
             do {
                 let configuration = try await api.configuration()
                 self.configuration = configuration
+                rememberHandoverLimits(configuration)
                 heartbeat.seconds = TimeInterval(configuration.heartbeatSeconds)
                 chat?.limitStreams(to: configuration.streamConnections)
                 configurationRetry = nil
@@ -502,25 +505,17 @@ public final class AppModel {
         }
     }
 
-    @ObservationIgnored private var handoverDrain: Task<Void, Never>?
-
     private func deliverWaitingHandovers() {
         guard let store = try? vault.handoverStore() else { return }
         HandoverLanguage.remember(in: store)
-        guard handoverDrain == nil else { return }
-        let queue = HandoverQueue(store: store)
-        guard !queue.pending().isEmpty else { return }
         #if canImport(UIKit)
-        let courier = HandoverCourier(api: api, images: UIKitImageFitter())
-        #else
-        let courier = HandoverCourier(api: api)
+        HandoverDelivery.resume()
         #endif
-        handoverDrain = Task { [weak self] in
-            let results = await queue.drain(using: courier)
-            guard let self else { return }
-            handoverDrain = nil
-            if results.values.contains(.deviceRemoved) { checkRevoked() }
-        }
+    }
+
+    private func rememberHandoverLimits(_ configuration: DeviceConfiguration) {
+        guard let limits = configuration.attachments, let store = try? vault.handoverStore() else { return }
+        HandoverLimits(store: store).remember(limits)
     }
 
     private func checkRevoked() {

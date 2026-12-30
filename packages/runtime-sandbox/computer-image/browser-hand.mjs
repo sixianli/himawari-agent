@@ -31,6 +31,7 @@ export async function dragsOnlyByMouse(cdp, { x, y }) {
 
 class Mouse {
   #cdp;
+  #down = false;
 
   constructor(cdp) {
     this.#cdp = cdp;
@@ -41,14 +42,17 @@ class Mouse {
   }
 
   async down(x, y) {
+    this.#down = true;
     await this.#send("mousePressed", x, y, { button: "left", buttons: 1, clickCount: 1 });
   }
 
   async move(x, y) {
-    await this.#send("mouseMoved", x, y, { button: "left", buttons: 1 });
+    if (this.#down) await this.#send("mouseMoved", x, y, { button: "left", buttons: 1 });
   }
 
   async up(x, y) {
+    if (!this.#down) return;
+    this.#down = false;
     await this.#send("mouseReleased", x, y, { button: "left", buttons: 0, clickCount: 1 });
   }
 
@@ -168,6 +172,41 @@ class Finger {
   async #send(method, params) {
     const session = await this.#session;
     return session.send(method, params);
+  }
+}
+
+const EDGE = 16;
+const SURE_AFTER = 10;
+const BACK_AFTER = 80;
+
+export class EdgeSwipe {
+  #from = null;
+  #back = false;
+
+  take(message, { width, height }) {
+    const { phase, x, y } = message;
+    if (phase === "down") {
+      this.#back = false;
+      this.#from = x * width <= EDGE ? message : null;
+      return this.#from ? { holds: true } : {};
+    }
+    const from = this.#from;
+    if (!from) return {};
+    const right = (x - from.x) * width;
+    const down = Math.abs(y - from.y) * height;
+    if (!this.#back && Math.hypot(right, down) >= SURE_AFTER) {
+      if (right <= down) return this.#leaveToThePage(from);
+      this.#back = true;
+    }
+    if (phase !== "up") return { holds: true };
+    if (!this.#back) return this.#leaveToThePage(from);
+    this.#from = null;
+    return { holds: true, goesBack: right >= BACK_AFTER };
+  }
+
+  #leaveToThePage(from) {
+    this.#from = null;
+    return { first: from };
   }
 }
 

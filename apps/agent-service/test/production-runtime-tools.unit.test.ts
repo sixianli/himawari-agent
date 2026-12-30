@@ -16,12 +16,22 @@ import type {
   ProductionComputerToolResult,
   ProductionComputerTools,
 } from "../src/production-computer-tools.js";
-import { OWNER_TELL_CAPABILITY_REF } from "../src/production-context-recall.js";
+import {
+  OWNER_TELL_CAPABILITY_REF,
+  REPLY_SKIP_CAPABILITY_REF,
+} from "../src/production-context-recall.js";
 import { ConversationToolInputError } from "../src/production-conversation-tools.js";
 import { MemoryOpenInputError } from "../src/production-memory-open.js";
 import { MemoryWriteError } from "../src/production-memory-write.js";
+import { OFFER_OPTIONS_CAPABILITY_REF } from "../src/production-message-options.js";
+import {
+  MISSED_RECORD_CAPABILITY_REF,
+  MissedRecordInputError,
+} from "../src/production-missed-records.js";
+import { OWED_RECORD_CAPABILITY_REF, OwedInputError } from "../src/production-owed.js";
 import { PROJECT_CAPABILITY_REF, ProjectToolError } from "../src/production-project-work.js";
 import { ReminderInputError } from "../src/production-reminder-writer.js";
+import { REVIEW_CAPABILITY_REF, ReviewInputError } from "../src/production-reviews.js";
 import {
   ProductionRuntimeTools,
   type ProductionRuntimeToolsOptions,
@@ -85,8 +95,63 @@ describe("ProductionRuntimeTools", () => {
       "tool_result_get",
       "tool_search",
       "user_tell",
+      "reply_skip",
     ]);
   });
+
+  it("[I-261229-zavg] refuses reply_skip while the owner still waits for an answer", async () => {
+    const f = fixture();
+    const mayStaySilent = vi.fn(async (_runId: string) => false);
+    const tool = new ProductionRuntimeTools({
+      ...f.options,
+      reminders: { run: vi.fn() },
+      mayStaySilent,
+    });
+    await tool.listAuthorized(invocation.runId);
+    const skip = {
+      ...invocation,
+      capabilityRef: REPLY_SKIP_CAPABILITY_REF,
+      arguments: {},
+    } satisfies RuntimeToolInvocation;
+    expect(await tool.preflight({ ...skip, ownerAnswered: false })).toMatchObject({
+      allowed: false,
+      reasonCode: "REPLY_SKIP_OWNER_WAITS",
+    });
+    expect(await tool.preflight({ ...skip, ownerAnswered: true })).toMatchObject({ allowed: true });
+    mayStaySilent.mockResolvedValue(true);
+    expect(await tool.preflight({ ...skip, ownerAnswered: false })).toMatchObject({
+      allowed: true,
+    });
+  });
+
+  it.each([
+    [true, false, true],
+    [false, false, undefined],
+    [true, true, undefined],
+  ])(
+    "[I-261229-zavg] ends the turn once choices hang under a finished answer the owner sees: done %s, quiet %s",
+    async (answerDone, quiet, ends) => {
+      const f = fixture();
+      const tool = new ProductionRuntimeTools({
+        ...f.options,
+        ownerScope: { authorize: async () => OWNER_SCOPE_ALLOW },
+        quietRun: () => quiet,
+        messageOptions: {
+          offer: vi.fn(async () => ({ offered: true })),
+          offerLaunch: vi.fn(),
+          recordProposalOutcome: vi.fn(),
+        },
+      });
+      await tool.listAuthorized(invocation.runId);
+      const result = await tool.execute({
+        ...invocation,
+        capabilityRef: OFFER_OPTIONS_CAPABILITY_REF,
+        arguments: { options: [{ label: "好" }], answer_done: answerDone },
+      });
+      expect(result).toMatchObject({ outcome: "succeeded" });
+      expect("answerDone" in result ? result.answerDone : undefined).toBe(ends);
+    },
+  );
 
   it("[I-261223-74o2] refuses user_tell in a round whose words the owner never sees, and every other tool in a round that may only talk", async () => {
     const f = fixture();
@@ -450,7 +515,7 @@ it("offers reminder tools last, runs them once per call and tells the model why 
     ownerScope: { authorize: async () => OWNER_SCOPE_ALLOW },
   });
   const names = (await tools.listAuthorized(invocation.runId)).map((definition) => definition.name);
-  expect(names.slice(-7)).toEqual([
+  expect(names.slice(-8)).toEqual([
     "memory_search",
     "reminder_create",
     "reminder_list",
@@ -458,6 +523,7 @@ it("offers reminder tools last, runs them once per call and tells the model why 
     "tool_result_get",
     "tool_search",
     "user_tell",
+    "reply_skip",
   ]);
   const again = await tools.listAuthorized(invocation.runId);
   expect(JSON.stringify(again.slice(-3))).toBe(
@@ -602,6 +668,38 @@ it("[I-261228-47ok] tells the model which part of a message to the owner was wro
   expect(elsewhere).not.toHaveProperty("problems");
 });
 
+it("[I-261228-47ok] tells the model which part of a review or an owed thing was wrong when it turns one away", async () => {
+  const f = fixture();
+  const missing = [{ field: "basis", problem: "missing" }] as const;
+  for (const [capabilityRef, error] of [
+    [REVIEW_CAPABILITY_REF, new ReviewInputError("REVIEW_INPUT_INVALID", missing)],
+    [MISSED_RECORD_CAPABILITY_REF, new MissedRecordInputError(missing)],
+    [OWED_RECORD_CAPABILITY_REF, new OwedInputError("OWED_INPUT_INVALID", missing)],
+  ] as const) {
+    const run = async () => {
+      throw error;
+    };
+    const tools = new ProductionRuntimeTools({
+      ...f.options,
+      reviews: { schedule: { run }, missed: { run } },
+      owed: { run },
+      ownerScope: { authorize: async () => OWNER_SCOPE_ALLOW },
+    });
+    await tools.listAuthorized(invocation.runId);
+    const result = await tools.execute({
+      ...invocation,
+      toolCallId: `refused-${capabilityRef}`,
+      capabilityRef,
+      arguments: {},
+    });
+    expect(JSON.parse(result.modelContent)).toMatchObject({
+      error: error.message,
+      problems: missing,
+      note: expect.stringContaining("problems 里每一条的 field 是哪一栏"),
+    });
+  }
+});
+
 it("[iOS-5] offers the two perception tools last, marks outside content on read and sends only non-read device actions through the owner-scope exit", async () => {
   const f = fixture();
   const performed = vi.fn();
@@ -636,12 +734,13 @@ it("[iOS-5] offers the two perception tools last, marks outside content on read 
     >,
   });
   const definitions = await tools.listAuthorized(invocation.runId);
-  expect(definitions.map(({ name }) => name).slice(-5)).toEqual([
+  expect(definitions.map(({ name }) => name).slice(-6)).toEqual([
     "device_action",
     "perception_read",
     "tool_result_get",
     "tool_search",
     "user_tell",
+    "reply_skip",
   ]);
   const base = { ...invocation };
   const read = { ...base, toolCallId: "p-read", capabilityRef: "perception.read", arguments: {} };
@@ -766,6 +865,7 @@ it("[NL-1] marks only service-process read-only tools for parallel execution", a
     ["tool_result_get", undefined],
     ["tool_search", undefined],
     ["user_tell", undefined],
+    ["reply_skip", undefined],
   ]);
   expect(await modes(false)).toEqual([
     ["read", "parallel"],
@@ -777,6 +877,7 @@ it("[NL-1] marks only service-process read-only tools for parallel execution", a
     ["tool_result_get", undefined],
     ["tool_search", undefined],
     ["user_tell", undefined],
+    ["reply_skip", undefined],
   ]);
 });
 
@@ -1315,6 +1416,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "reminder_list",
     "tool_result_get",
     "user_tell",
+    "reply_skip",
     "tool_search",
     "perception_read",
     "settings_list",
@@ -1347,6 +1449,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "owed_record",
     "owed_review_done",
     "owed_update",
+    "password_ask",
     "plan_item_create",
     "plan_item_update",
     "project_manage",
@@ -1467,6 +1570,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     "owed_record",
     "owed_review_done",
     "owed_update",
+    "password_ask",
     "recovery_wait_create",
     "recovery_wait_cancel",
     ...plan,
@@ -1570,16 +1674,17 @@ const EVERY_TOOL_NAMES = [
   "tool_result_get",
   "tool_search",
   "user_tell",
+  "reply_skip",
   "conversation_search",
   "conversation_open",
   "memory_open",
 ];
 const EVERY_TOOL_DEFINITIONS_SHA256 =
-  "224d72341ab996744c5ea6c8cfc41adad059844141d8248b9993cb66e3a26ab9";
+  "92da73605d76a4075486a922671e66930fbd6ed895af1ea9941c9c4c48068c4e";
 const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
-  "9924dcddb3588c854015a2ce551d17cc1147a43cbe74f6c646799d8e27ac9073";
+  "275c75410322589a3abd0990a97febfddd469a56446d070cbe33f929d0891046";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
-  "e3f431076bbc5e361f1c22cf30dcb2806e0f40d390c958ca47dd9bdc029f5305";
+  "cbe074bb9a7a5c0c95ca30a99140bd03f9fe876468a44f4d1cf182d617ccab39";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
   const skillTools = (commandPath: (directory: string) => Promise<string | null>) => {

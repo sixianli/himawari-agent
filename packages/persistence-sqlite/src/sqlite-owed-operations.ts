@@ -4,6 +4,7 @@ import type {
   OwedAskResult,
   OwedChangeRecord,
   OwedKeepResult,
+  OwedRecordedInRun,
   OwedRequest,
   OwedReviewRecord,
   OwedSettleResult,
@@ -91,6 +92,10 @@ export class SqliteOwedOperations {
         return this.askedInRun(payload as Input<"askedInRun">);
       case "owed.releaseUnsaid":
         return this.releaseUnsaid(payload as Input<"releaseUnsaid">);
+      case "owed.restore":
+        return this.restore(payload as Input<"restore">);
+      case "owed.recordedInRuns":
+        return this.recordedInRuns(payload as Input<"recordedInRuns">);
       case "owed.chose":
         return this.chose(payload as Input<"chose">);
       case "owed.markSeen":
@@ -99,6 +104,10 @@ export class SqliteOwedOperations {
         return this.spokeBeforeKeeping(payload as Input<"spokeBeforeKeeping">);
       case "owed.readReview":
         return this.readReview(payload as Input<"readReview">);
+      case "owed.lastReviewedAt":
+        return this.lastReviewedAt(payload as Input<"lastReviewedAt">);
+      case "owed.unchecked":
+        return this.unchecked(payload as Input<"unchecked">);
       case "owed.settleReview":
         return this.settleReview(payload as Input<"settleReview">);
       default:
@@ -419,6 +428,51 @@ export class SqliteOwedOperations {
     })();
   }
 
+  private restore(input: Input<"restore">): OwedWriteResult {
+    const now = this.time(input.now);
+    const { ownerId, agentId, id, changeKey } = input;
+    return this.database.transaction((): OwedWriteResult => {
+      const current = this.fetch(ownerId, agentId, id);
+      if (!current) return { outcome: "not_found" };
+      if (this.applied(id, changeKey) || OPEN.includes(current.status))
+        return { outcome: "written", thing: current };
+      if (current.status === "done") return { outcome: "not_found" };
+      const before = this.database
+        .prepare(
+          `SELECT status FROM owed_changes WHERE owed_id = ? AND status IN (${marks(OPEN)})
+           ORDER BY revision DESC LIMIT 1`,
+        )
+        .get(id, ...OPEN) as { status: OwedStatus } | undefined;
+      this.append({
+        owedId: id,
+        revision: current.revision + 1,
+        changeKey,
+        runId: null,
+        status: before?.status === "asked" ? "asked" : "owed",
+        contentRef: current.contentRef,
+        ownerMessageId: null,
+        now,
+      });
+      return { outcome: "written", thing: this.required(ownerId, agentId, id) };
+    })();
+  }
+
+  private recordedInRuns(input: Input<"recordedInRuns">): readonly OwedRecordedInRun[] {
+    const runIds = this.ids(input.runIds);
+    if (runIds.length === 0) return [];
+    return this.database
+      .prepare(
+        `SELECT DISTINCT t.id AS owedId, r.run_id AS runId, c.content_ref AS contentRef,
+           t.created_at AS createdAt
+         FROM owed_requests r JOIN owed_things t ON t.id = r.owed_id
+         JOIN owed_changes c ON c.owed_id = t.id AND c.revision = t.revision
+         WHERE t.owner_id = ? AND t.agent_id = ? AND t.status IN (${marks(OPEN)})
+           AND r.run_id IN (${marks(runIds)})
+         ORDER BY createdAt, owedId`,
+      )
+      .all(input.ownerId, input.agentId, ...OPEN, ...runIds) as OwedRecordedInRun[];
+  }
+
   private read(input: Input<"read">): OwedThing | undefined {
     return this.fetch(input.ownerId, input.agentId, input.id);
   }
@@ -463,8 +517,13 @@ export class SqliteOwedOperations {
     return this.database
       .prepare(
         `SELECT a.owed_id AS owedId, a.ability_key AS abilityKey, a.run_id AS runId,
-           a.set_id AS setId, a.option_id AS optionId, a.asked_at AS askedAt
+           a.set_id AS setId, a.option_id AS optionId, a.asked_at AS askedAt,
+           m.thread_id AS threadId, m.id AS messageId
          FROM owed_asks a JOIN owed_things t ON t.id = a.owed_id
+         LEFT JOIN thread_messages m ON m.id = (SELECT s.id FROM thread_messages s
+           WHERE s.run_id = a.run_id AND s.role = 'agent' AND s.internal = 0
+             AND s.message_status = 'committed'
+           ORDER BY s.sequence DESC LIMIT 1)
          WHERE t.owner_id = ? AND t.agent_id = ? AND a.owed_id IN (${marks(ids)})
          ORDER BY a.asked_at, a.owed_id, a.ability_key`,
       )
@@ -576,10 +635,10 @@ export class SqliteOwedOperations {
           `SELECT DISTINCT a.owed_id AS owedId FROM owed_asks a
            JOIN owed_things t ON t.id = a.owed_id
            WHERE t.owner_id = ? AND t.agent_id = ? AND t.status = 'asked' AND a.set_id = ?
-             AND (? IS NULL OR a.option_id = ?)
+             AND a.option_id = ?
            ORDER BY a.owed_id`,
         )
-        .all(ownerId, agentId, setId, optionId, optionId) as { owedId: string }[];
+        .all(ownerId, agentId, setId, optionId) as { owedId: string }[];
       for (const { owedId } of waiting) {
         const thing = this.required(ownerId, agentId, owedId);
         this.append({
@@ -587,7 +646,7 @@ export class SqliteOwedOperations {
           revision: thing.revision + 1,
           changeKey: input.changeKey,
           runId: null,
-          status: optionId === null ? "dropped" : "doing",
+          status: "doing",
           contentRef: thing.contentRef,
           ownerMessageId: null,
           now,
@@ -631,6 +690,33 @@ export class SqliteOwedOperations {
          WHERE owner_id = ? AND agent_id = ? AND settled_by_run IS NOT NULL`,
       )
       .get(input.ownerId, input.agentId) as OwedReviewRecord | undefined;
+  }
+
+  private lastReviewedAt(input: Input<"lastReviewedAt">): string | undefined {
+    const row = this.database
+      .prepare(
+        "SELECT last_reviewed_at AS at FROM owed_reviews WHERE owner_id = ? AND agent_id = ?",
+      )
+      .get(input.ownerId, input.agentId) as { at: string } | undefined;
+    return row?.at;
+  }
+
+  private unchecked(input: Input<"unchecked">): readonly OwedThing[] {
+    const since = input.since === null ? "" : this.time(input.since);
+    return this.database
+      .prepare(
+        `SELECT ${columns} FROM ${things}
+         WHERE t.owner_id = ? AND t.agent_id = ? AND t.status = 'owed' AND t.updated_at > ?
+           AND NOT EXISTS (
+             SELECT 1 FROM owed_changes back
+             JOIN owed_changes away ON away.owed_id = back.owed_id
+               AND away.revision = back.revision - 1
+             WHERE back.owed_id = t.id AND back.status = 'owed'
+               AND away.status IN ('dropped', 'outdated')
+               AND (back.run_id IS NULL OR back.owner_message_id IS NOT NULL))
+         ORDER BY t.created_at, t.id`,
+      )
+      .all(input.ownerId, input.agentId, since) as OwedThing[];
   }
 
   private settleReview(input: Input<"settleReview">): OwedSettleResult {

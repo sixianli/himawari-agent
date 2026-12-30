@@ -56,10 +56,17 @@ public struct SharedVault: Sendable {
     }
 
     public func handoverStore() throws -> FileLocalStore {
-        if let appGroup, let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
-            return try FileLocalStore(directory: base.appendingPathComponent(Self.handoverStoreName, isDirectory: true))
-        }
-        return try FileLocalStore.applicationSupport(named: Self.handoverStoreName)
+        try FileLocalStore(directory: handoverDirectory())
+    }
+
+    public func handoverOutbox() throws -> HandoverOutbox {
+        try HandoverOutbox(directory: handoverDirectory().appendingPathComponent("outbox", isDirectory: true))
+    }
+
+    private func handoverDirectory() throws -> URL {
+        let shared = appGroup.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
+        let base = try shared ?? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        return base.appendingPathComponent(Self.handoverStoreName, isDirectory: true)
     }
 }
 #endif

@@ -110,6 +110,20 @@ final class ChatRoundDeletionTests: XCTestCase {
         XCTAssertEqual(count.label, picked(1))
     }
 
+    func testARealLengthSheetListsEverythingThatGoesAndKeepsItsButtonsInReach() {
+        let app = DemoApp.launch("next-21-chat-delete-real-length")
+        let confirm = app.buttons["chat.deletion.confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the sheet has no delete button")
+        attachScreenshot("chat-deletion-real-length", app: app)
+        app.buttons.matching(identifier: "chat.deletion.lines").firstMatch.tap()
+        XCTAssertTrue(text("爸爸膝盖不好", in: app).waitForExistence(timeout: 5), "the memories that go are not listed")
+        XCTAssertTrue(confirm.isHittable, "the delete button is out of reach once the memories are listed")
+        attachScreenshot("chat-deletion-real-length-memories", app: app)
+        app.swipeUp()
+        attachScreenshot("chat-deletion-real-length-mentions", app: app)
+        XCTAssertTrue(confirm.isHittable, "the delete button scrolled away")
+    }
+
     private func picked(_ count: Int) -> String {
         SourceText.zh(module, "chat.pick.count").replacingOccurrences(of: "%d", with: "\(count)")
     }

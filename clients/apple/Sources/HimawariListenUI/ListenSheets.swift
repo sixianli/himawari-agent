@@ -233,7 +233,7 @@ public struct VoiceprintEnrollStatusView: View {
                         .controlSize(.large)
                 case let .failed(failure):
                     ContentUnavailableView {
-                        Label(L.text("enroll.failed.title"), systemImage: "exclamationmark.triangle")
+                        Label(wholeTitle: L.text("enroll.failed.title"), systemImage: "exclamationmark.triangle")
                     } description: {
                         Text(failure.message)
                             .foregroundStyle(Color.hmMuted)

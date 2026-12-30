@@ -37,6 +37,14 @@ export interface OwedAsk {
   readonly setId: string;
   readonly optionId: string;
   readonly askedAt: string;
+  readonly threadId: string | null;
+  readonly messageId: string | null;
+}
+
+export interface OwedRecordedInRun {
+  readonly owedId: string;
+  readonly runId: string;
+  readonly contentRef: string;
 }
 
 export interface AbilityObservation {
@@ -123,6 +131,16 @@ export interface OwedStorePort {
   readChange(
     input: OwnerRuleScope & { readonly changeKey: string },
   ): Promise<OwedChangeRecord | undefined>;
+  restore(
+    input: OwnerRuleScope & {
+      readonly id: string;
+      readonly changeKey: string;
+      readonly now: string;
+    },
+  ): Promise<OwedWriteResult>;
+  recordedInRuns(
+    input: OwnerRuleScope & { readonly runIds: readonly string[] },
+  ): Promise<readonly OwedRecordedInRun[]>;
   read(input: OwnerRuleScope & { readonly id: string }): Promise<OwedThing | undefined>;
   list(
     input: OwnerRuleScope & {
@@ -151,7 +169,7 @@ export interface OwedStorePort {
   chose(
     input: OwnerRuleScope & {
       readonly setId: string;
-      readonly optionId: string | null;
+      readonly optionId: string;
       readonly changeKey: string;
       readonly now: string;
     },
@@ -161,6 +179,10 @@ export interface OwedStorePort {
   ): Promise<void>;
   spokeBeforeKeeping(input: OwnerRuleScope): Promise<boolean>;
   readReview(input: OwnerRuleScope): Promise<OwedReviewRecord | undefined>;
+  lastReviewedAt(input: OwnerRuleScope): Promise<string | undefined>;
+  unchecked(
+    input: OwnerRuleScope & { readonly since: string | null },
+  ): Promise<readonly OwedThing[]>;
   settleReview(
     input: OwnerRuleScope & {
       readonly runId: string;

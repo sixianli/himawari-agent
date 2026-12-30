@@ -1165,7 +1165,15 @@ db.exec("CREATE TABLE main_thread_reviews (id TEXT, due_at TEXT, set_by TEXT, st
 db.exec("CREATE TABLE missed_records (run_id TEXT, created_at TEXT)");
 db.exec("CREATE TABLE action_ledger (id TEXT, run_id TEXT, tool TEXT, capability_ref TEXT, title TEXT, undo TEXT, undo_of TEXT, state TEXT, basis TEXT, error_code TEXT, created_at TEXT, settled_at TEXT)");
 db.exec("CREATE TABLE model_budget_allocations (reserved_at TEXT, status TEXT, reason_code TEXT, model_ref TEXT, actual_cost_micros INTEGER, estimated_cost_micros INTEGER)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
 db.exec("INSERT INTO main_threads VALUES ('main-osaka')");
+const tool = db.prepare("INSERT INTO tool_call_observations VALUES (?, ?, ?, 'succeeded', ?)");
+tool.run("run:inbox:aaaaaaaaaaaaaaaaaaaa-tail", "c1", "mail_read", recent(1.003));
+tool.run("run:inbox:aaaaaaaaaaaaaaaaaaaa-tail", "c2", "web_search", recent(1.002));
+tool.run("run:inbox:aaaaaaaaaaaaaaaaaaaa-tail", "c3", "user_notify", recent(1.001));
+tool.run("run:inbox:aaaaaaaaaaaaaaaaaaaa-tail", "c4", "web_fetch", recent(1));
+tool.run("run:inbox:bbbbbbbbbbbbbbbbbbbb-tail", "c1", "user_notify", recent(2));
+tool.run("run:inbox:cccccccccccccccccccc-tail", "c1", "mail_read", recent(2));
 db.prepare("INSERT INTO runs VALUES ('run:inbox:aaaaaaaaaaaaaaaaaaaa-tail', 't1', 'main-osaka', 'completed', ?, ?)").run(recent(1), recent(1));
 db.exec("INSERT INTO triggers VALUES ('t1', 'external_event')");
 const event = db.prepare("INSERT INTO inbox_events VALUES (?, ?, 'mail-from-kei', ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)");
@@ -1211,6 +1219,12 @@ db.prepare("INSERT INTO model_budget_allocations VALUES (?, 'settled', NULL, 'cl
     expect(child.stdout).toContain(
       '"status":"settled","reason":null,"confirmed":1,"n":1,"actual":1200,"estimated":508983',
     );
+    const spoke = child.stdout.match(/^OPS_DEVFACTS_SPOKE .*$/gmu) ?? [];
+    expect(spoke).toHaveLength(2);
+    expect(spoke[0]).toContain('"run":"run:inbox:bbbbbbbbbbbb","woken_by":null,"before":null');
+    expect(spoke[1]).toContain(
+      '"run":"run:inbox:aaaaaaaaaaaa","woken_by":"mail","before":"mail_read,web_search"',
+    );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["osaka", "Kei", "kei", "action:one", "-tail"])
       expect(child.stdout).not.toContain(leaked);
@@ -1250,21 +1264,9 @@ db.exec("INSERT INTO memory_change_batches VALUES ('dream:0123456789abcdef', 'dr
       { encoding: "utf8" },
     );
     expect(seeded.stderr).toBe("");
-    const journal = path.join(directory, "journalctl-recheck");
-    writeFileSync(
-      journal,
-      `#!/usr/bin/env bash
-cat <<'LINES'
-{"timestamp":"2026-12-29T05:00:00.000Z","component":"agent-service","event":"memory-recheck.unplaced","origin":"outside","category":"preference","quote":"nowhere","ownerMessages":40,"images":2,"asked":9,"files":"text/original/9120/1/3","note":"osaka"}
-{"timestamp":"2026-12-29T05:00:01.000Z","component":"agent-service","event":"memory-recheck.completed","batchId":"secret-thread","origin_file":20,"origin_outside":1}
-LINES
-`,
-      { mode: 0o755 },
-    );
     const { child } = run("memory-tentative", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
       HIMAWARI_OPS_DATABASE: database,
-      HIMAWARI_OPS_JOURNALCTL: journal,
     });
     expect(child.status).toBe(0);
     expect(child.stdout.match(/OPS_MEMTENT_RECORD/gu)).toHaveLength(1);
@@ -1276,10 +1278,6 @@ LINES
       'OPS_MEMTENT_ORIGINS [{"origin":"outside","status":"active","n":1},{"origin":"owner","status":"active","n":1}]',
     );
     expect(child.stdout).toContain("OPS_MEMTENT_RECHECKS []");
-    expect(child.stdout.match(/^OPS_MEMTENT_RECHECKED .*$/gmu)).toEqual([
-      "OPS_MEMTENT_RECHECKED timestamp:2026-12-29T05:00:00.000Z event:memory-recheck.unplaced origin:outside category:preference quote:nowhere ownerMessages:40 images:2 asked:9 files:text/original/9120/1/3",
-      "OPS_MEMTENT_RECHECKED timestamp:2026-12-29T05:00:01.000Z event:memory-recheck.completed origin_file:20 origin_outside:1",
-    ]);
     expect(child.stdout).toContain('"external_origins":["other","web_fetch"]');
     expect(child.stdout).toContain(
       '"history":[{"kind":"created","occurred_at":"2026-12-13T13:40:57.000Z","quoted":1}]',
@@ -1780,6 +1778,49 @@ add.run("web_fetch", null, process.argv[2]);`,
     expect(calls).not.toMatch(/api-key|authorization/iu);
   });
 
+  it("disk-use says which folders, which part of the release packets and which Docker images take the disk, and never names a file inside a computer or a conversation", () => {
+    const directory = temporary();
+    const disk = path.join(directory, "disk");
+    const deployBase = path.join(disk, "deploy");
+    const stateRoot = path.join(disk, "himawari");
+    const computers = path.join(disk, "computers");
+    const fill = (file, kilobytes) => {
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, Buffer.alloc(kilobytes * 1024, 1));
+    };
+    fill(path.join(deployBase, "production/one-change-packet-01/materials/big"), 3072);
+    fill(path.join(deployBase, "production/two-change-packet-01/materials/big"), 2048);
+    fill(path.join(stateRoot, "workspace/thread-1/secret-dinner/big"), 2048);
+    fill(path.join(computers, "computers/secret-owner/big"), 2048);
+    const computersConfig = path.join(directory, "computers.json");
+    writeFileSync(computersConfig, JSON.stringify({ stateDirectory: computers }));
+    const docker = path.join(directory, "docker");
+    writeFileSync(
+      docker,
+      '#!/bin/bash\ncase "$1 $2" in "system df") echo "type=Images total=4 active=2 size=9GB reclaimable=5GB" ;; "image ls") echo "himawari/project:abc id=1 size=4GB created=2026" ;; *) exit 3 ;; esac\n',
+    );
+    chmodSync(docker, 0o755);
+    const { child } = run("disk-use", directory, {
+      HIMAWARI_OPS_DISK_USE_ROOT: disk,
+      HIMAWARI_OPS_DISK_USE_FLOOR: "1048576",
+      HIMAWARI_OPS_DEPLOY_BASE: deployBase,
+      HIMAWARI_OPS_STATE_ROOT: stateRoot,
+      HIMAWARI_OPS_COMPUTERS_CONFIG: computersConfig,
+      HIMAWARI_OPS_DOCKER: docker,
+    });
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toMatch(/OPS_DISK_USE_ROOT total_mb=\d+ used_mb=\d+ free_mb=\d+/);
+    expect(child.stdout).toMatch(/OPS_DISK_USE mb=5 folders=2 \S+\/deploy\/production\n/);
+    expect(child.stdout).toContain("OPS_DISK_USE_PACKETS mb=5 packets=2 materials");
+    expect(child.stdout).toMatch(/OPS_DISK_USE mb=2 folders=1 \S+\/workspace\/thread-1\n/);
+    expect(child.stdout).toMatch(/OPS_DISK_USE mb=2 folders=1 \S+\/computers\/computers\n/);
+    expect(child.stdout).not.toContain("secret");
+    expect(child.stdout).toContain("OPS_DISK_USE_DOCKER type=Images total=4 active=2 size=9GB");
+    expect(child.stdout).toContain("OPS_DISK_USE_IMAGE himawari/project:abc id=1 size=4GB");
+    expect(child.stdout).toContain("OPS_DISK_USE_VOLUME unavailable exit=3");
+    expect(child.stdout).toContain("OPS_DONE");
+  });
+
   it("db-size reports file size, the largest tables, payload bytes by purpose, day, trace event type and operation kind, without any conversation text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
@@ -2112,6 +2153,10 @@ db.exec("CREATE TABLE app_reports (owner_id TEXT, entry_id TEXT, kind TEXT, occu
 db.exec("CREATE TABLE app_scroll_hitches (owner_id TEXT, source TEXT, screen TEXT, period_start TEXT, period_end TEXT, scroll_ms INTEGER, hitch_ms INTEGER, hitch_ratio_ms_per_s REAL, platform TEXT, app_build TEXT)");
 db.exec("CREATE TABLE paired_devices (id TEXT, kind TEXT)");
 db.exec("INSERT INTO paired_devices VALUES ('dev_phone', 'iphone')");
+db.exec("CREATE TABLE perception_records (type TEXT, occurred_at_ms INTEGER, received_at_ms INTEGER, evidence TEXT)");
+db.exec("CREATE TABLE perception_settings (disabled_senses TEXT, updated_at TEXT)");
+db.exec("INSERT INTO perception_settings VALUES ('[]', '2026-12-28')");
+for (const [type, days] of [["photo.screenshot", 1], ["photo.screenshot", 40], ["health.sleep", 1]]) { const at = Date.now() - days * 86400000; db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, 'dinner')").run(type, at, at + 7000); }
 for (const row of reports) db.prepare("INSERT INTO app_reports VALUES ('owner:a', 'dinner', ?, ?, ?, 'ios', ?, ?)").run(...row);
 for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat', ?, ?, ?, ?, ?, 'ios', ?)").run(row[0], ...row);
 db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat:late:older-rows-80', ?, ?, 100, 83, 830, 'ios', '510')").run(scrolls[0][0], scrolls[0][0]);
@@ -2229,6 +2274,14 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
       /OPS_APP_STUCK \{"at":"[^"]+","kind":"hang","build":"510","ms":2400,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\]\}/u,
     );
     expect(child.stdout).toContain("OPS_APP_HEALTH reports=6 scrolls=3 symbol_tables=1/2");
+    expect(child.stdout.match(/^OPS_APP_NEW_PHOTOS .*$/gmu)).toEqual([
+      expect.stringMatching(
+        /\{"type":"photo\.screenshot","n":1,"recent":\[\{"at":"[^"]+","after_s":7\}\]\}$/u,
+      ),
+    ]);
+    expect(child.stdout).toContain(
+      'OPS_APP_SENSES_OFF {"disabled_senses":"[]","updated_at":"2026-12-28"}',
+    );
     expect(child.stdout).not.toContain('"build":"400"');
     for (const leaked of ["dinner", "owner:a"]) expect(child.stdout).not.toContain(leaked);
   });

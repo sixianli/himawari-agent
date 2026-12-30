@@ -480,6 +480,29 @@ describe("strict product configuration", () => {
       expect(() => parse(withVoiceCall(change))).toThrow();
     });
 
+    const view = {
+      eyeModelRef: "magpie:example/quick-eye",
+      timeoutMs: 8000,
+      maxOutputTokens: 300,
+      keepSeconds: 5,
+      keepPictures: 4,
+      glancePictures: 1,
+    };
+
+    it("[ADR-0401] reads how Himawari looks at the picture during a call", () => {
+      expect(parse(withVoiceCall({ view }))).toEqual({ ...voiceCall, view });
+    });
+
+    it.each([
+      { name: "a key written into the file", change: { apiKey: "x" } },
+      { name: "no model to look with", change: { eyeModelRef: "" } },
+      { name: "pictures kept for minutes", change: { keepSeconds: 300 } },
+      { name: "more pictures shown than are kept", change: { glancePictures: 5 } },
+      { name: "no picture to look at", change: { glancePictures: 0 } },
+    ])("refuses $name", ({ change }) => {
+      expect(() => parse(withVoiceCall({ view: { ...view, ...change } }))).toThrow();
+    });
+
     it("refuses voice calls when nothing decides what a call hands over", () => {
       const input = withVoiceCall({});
       input["runPolicy"] = { version: "1", memoryLimit: 10, judgments: {} };

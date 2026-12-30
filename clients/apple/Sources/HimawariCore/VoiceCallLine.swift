@@ -3,6 +3,8 @@ import Foundation
 public protocol VoiceCallSpeaker: AnyObject, Sendable {
     func begin(reply: Int)
     func play(_ sound: Data)
+    func pause()
+    func resume()
     func stop() -> Int
     func finishPlaying(reply: Int) async
 }
@@ -16,6 +18,9 @@ public enum VoiceCaptured: Sendable, Equatable {
     case heard(VoiceHeard)
     case settled(throughMs: Int)
     case condition(VoiceGearCondition)
+    case holdOn
+    case goOn
+    case ignored(VoiceIgnored)
 }
 
 public enum VoiceCallUpdate: Sendable, Equatable {
@@ -23,6 +28,7 @@ public enum VoiceCallUpdate: Sendable, Equatable {
     case live(VoiceInUse)
     case reconnecting
     case heard(VoiceHeard)
+    case ignored(VoiceIgnored)
     case speaking(reply: Int, readsMessageId: String?, atMs: Int)
     case saying(reply: Int, text: String)
     case said(reply: Int)
@@ -39,8 +45,10 @@ public struct VoiceCallPatience: Sendable, Equatable {
     public var microphoneSeconds: TimeInterval
     public var answerSeconds: TimeInterval
     public var betterVoiceSeconds: TimeInterval
+    public var holdSeconds: TimeInterval
+    public var stopSeconds: TimeInterval
 
-    public init(giveUpSeconds: TimeInterval = 120, longestPauseSeconds: TimeInterval = 4, backlogMs: Int = 2_000, goodbyeSeconds: TimeInterval = 8, microphoneSeconds: TimeInterval = 10, answerSeconds: TimeInterval = 5, betterVoiceSeconds: TimeInterval = 75) {
+    public init(giveUpSeconds: TimeInterval = 120, longestPauseSeconds: TimeInterval = 4, backlogMs: Int = 4_000, goodbyeSeconds: TimeInterval = 8, microphoneSeconds: TimeInterval = 10, answerSeconds: TimeInterval = 5, betterVoiceSeconds: TimeInterval = 75, holdSeconds: TimeInterval = 3, stopSeconds: TimeInterval = 1) {
         self.giveUpSeconds = giveUpSeconds
         self.longestPauseSeconds = longestPauseSeconds
         self.backlogMs = backlogMs
@@ -48,6 +56,8 @@ public struct VoiceCallPatience: Sendable, Equatable {
         self.microphoneSeconds = microphoneSeconds
         self.answerSeconds = answerSeconds
         self.betterVoiceSeconds = betterVoiceSeconds
+        self.holdSeconds = holdSeconds
+        self.stopSeconds = stopSeconds
     }
 }
 
@@ -103,6 +113,9 @@ public actor VoiceCallLine {
     private var condition: VoiceGearCondition?
     private var skipsSound = false
     private var reading: Reading?
+    private var sounding: Int?
+    private var held: Task<Void, Never>?
+    private var claims = 0
     private var redials = false
     private var over = false
 
@@ -173,12 +186,51 @@ public actor VoiceCallLine {
             if !heardByServer.contains(where: { $0.fromMs < piece.middleMs && piece.middleMs < $0.toMs }) { publish.yield(.heard(piece)) }
             if piece.isFinal, !piece.text.isEmpty { unkept.append(Heard(piece: piece, sent: false)) }
             send(.heard(piece))
+            if held != nil, !piece.text.isEmpty { hold(patience.stopSeconds) }
         case let .settled(throughMs):
             send(.settled(throughMs: throughMs))
         case let .condition(condition):
             self.condition = condition
-            send(.condition(condition))
+            send(.condition(told(condition)))
+        case .holdOn:
+            guard sounding != nil, held == nil else { return }
+            speaker.pause()
+            hold(patience.holdSeconds)
+        case .goOn:
+            goOn()
+        case let .ignored(words):
+            publish.yield(.ignored(words))
         }
+    }
+
+    public func claimed() {
+        claims += 1
+        if let condition { send(.condition(told(condition))) }
+    }
+
+    private func told(_ condition: VoiceGearCondition) -> VoiceGearCondition {
+        guard claims > 0 else { return condition }
+        return VoiceGearCondition(microphone: condition.microphone, words: "\(condition.words)-claimed-\(claims)")
+    }
+
+    private func hold(_ seconds: TimeInterval) {
+        held?.cancel()
+        held = Task { [pause] in
+            await pause(seconds)
+            guard !Task.isCancelled else { return }
+            goOn()
+        }
+    }
+
+    private func goOn() {
+        guard held != nil else { return }
+        letGo()
+        speaker.resume()
+    }
+
+    private func letGo() {
+        held?.cancel()
+        held = nil
     }
 
     public func hangUp(because trouble: MicrophoneTrouble) async {
@@ -214,6 +266,7 @@ public actor VoiceCallLine {
     private func finish(_ reason: VoiceCallEnd) {
         guard !over else { return }
         over = true
+        letGo()
         stopReading()
         _ = speaker.stop()
         publish.yield(.ended(reason))
@@ -283,6 +336,8 @@ public actor VoiceCallLine {
         case let .speaking(reply, readsMessageId, byPhone):
             stopReading()
             skipsSound = false
+            goOn()
+            sounding = reply
             speaker.begin(reply: reply)
             if byPhone { read(reply: reply, shown: readsMessageId == nil) }
             publish.yield(.speaking(reply: reply, readsMessageId: readsMessageId, atMs: micMs))
@@ -298,11 +353,14 @@ public actor VoiceCallLine {
         case let .said(reply):
             Task { [speaker, publish] in
                 await speaker.finishPlaying(reply: reply)
+                finishedSounding(reply)
                 publish.yield(.said(reply: reply))
             }
         case let .stop(reply):
             skipsSound = true
             stopReading()
+            letGo()
+            sounding = nil
             send(.stopped(reply: reply, playedMs: speaker.stop()))
             publish.yield(.stopped(reply: reply))
         case let .kept(kept):
@@ -367,12 +425,19 @@ public actor VoiceCallLine {
         await speaker.finishPlaying(reply: reply)
         guard reading?.reply == reply else { return }
         reading = nil
+        finishedSounding(reply)
         send(.played(reply: reply, playedMs: speaker.stop()))
         publish.yield(.said(reply: reply))
     }
 
+    private func finishedSounding(_ reply: Int) {
+        guard sounding == reply else { return }
+        sounding = nil
+        letGo()
+    }
+
     private func startOutbox() {
-        outbox = [.frame(.mic(atMs: micMs))] + (condition.map { [.frame(.condition($0))] } ?? []) + unkept.map { .frame(.heard($0.piece)) }
+        outbox = [.frame(.mic(atMs: micMs))] + (condition.map { [.frame(.condition(told($0)))] } ?? []) + unkept.map { .frame(.heard($0.piece)) }
         queuedSoundBytes = 0
         pump()
     }

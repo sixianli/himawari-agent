@@ -314,6 +314,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Telling you the results so far",
     ja: "ここまでの結果を先に伝える",
   }),
+  reply_skip: entry("message-2", "bubble.halt", {
+    "zh-CN": "这次没有要补充的",
+    en: "Nothing to add this time",
+    ja: "今回は付け加えることなし",
+  }),
   user_notify: entry("message-2", "bubble.send", {
     "zh-CN": "给你发消息",
     en: "Messaging you",
@@ -722,6 +727,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     "zh-CN": "查看保险箱",
     en: "Checking the vault",
     ja: "金庫を確認",
+  }),
+  password_ask: entry("device-mobile", "key.ask", {
+    "zh-CN": "请你填一次密码",
+    en: "Asking you for a password",
+    ja: "パスワードの入力をお願い",
   }),
 };
 

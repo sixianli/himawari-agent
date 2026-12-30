@@ -22,7 +22,6 @@ import {
   type RunEndingStorePort,
   type RunEndingVerdict,
 } from "../ports/run-endings.js";
-import { saysNothingToAdd } from "./nothing-to-add.js";
 import { joinedWords, type RunStep } from "./run-account.js";
 
 const REMEMBERED_RUNS = 256;
@@ -158,13 +157,13 @@ export class RunEndingReviewer implements RunEndingReviewPort {
     const broughtNothing =
       unshownReply === null
         ? stepsAtNote !== null && !madeNewStep(steps, stepsAtNote)
-        : saysNothingToAdd(unshownReply);
+        : unshownReply.trim() === "";
     const earlier = this.#gaps.get(input.request.runId);
     if (broughtNothing && earlier) {
       await this.#record(input, facts.waiting, earlier);
       return STOP;
     }
-    if (broughtNothing || saysNothingToAdd(input.reply)) return STOP;
+    if (broughtNothing || (input.skipped === true && input.reply.trim() === "")) return STOP;
     let judged: JudgedEnding;
     try {
       judged = judgeRunEnding(

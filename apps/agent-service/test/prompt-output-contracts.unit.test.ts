@@ -76,12 +76,15 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.task-brief-question",
         "authorization.web-request-question",
         "chat.mentions",
+        "chat.message-effort-question",
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
         "files.labels",
         "steps.results",
         "judgment.one-of-several",
+        "judgment.own-record",
+        "judgment.opening-words",
         "judgment.recall-pick",
         "judgment.recall-pick-each",
         "judgment.recall-use",
@@ -101,6 +104,8 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "run-ending.question",
         "chat.said-while-working.question",
         "voice.sight-question",
+        "voice.addressee-question",
+        "voice.claims-question",
         "voice.turn-question",
       ].sort(),
     );
@@ -361,6 +366,21 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     expect(read(answer([]))).toEqual([]);
     expect(() => read("一轮都没有")).toThrow("CHAT_MENTIONS_RESPONSE_INVALID");
     expect(() => read('{"found":[]}')).toThrow("CHAT_MENTIONS_RESPONSE_INVALID");
+  });
+
+  it("[ADR-0396] lists and trusts every prompt the catalog exports", () => {
+    const listed = new Set(catalog.promptCatalogEntries().map(({ id }) => id));
+    const exported = Object.values(catalog).flatMap((value) =>
+      typeof value === "object" && "segments" in value ? [value as PromptEntry] : [],
+    );
+    const untrusted = exported.filter((entry) =>
+      catalog
+        .trustedPromptTexts([entry])
+        .some((text) => !catalog.TRUSTED_PROMPT_TEXTS.includes(text)),
+    );
+    expect(exported.map(({ id }) => id)).toContain(catalog.MESSAGE_EFFORT_QUESTION.id);
+    expect(exported.filter(({ id }) => !listed.has(id)).map(({ id }) => id)).toEqual([]);
+    expect(untrusted.map(({ id }) => id)).toEqual([]);
   });
 });
 

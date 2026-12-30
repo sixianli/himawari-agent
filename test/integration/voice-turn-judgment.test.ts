@@ -1,5 +1,5 @@
 import { type JudgmentFailure, VoiceTurnJudgment } from "@himawari-agent/application";
-import { VOICE_TURN_QUESTION } from "@himawari-agent/prompt-catalog";
+import { VOICE_ADDRESSEE_QUESTION, VOICE_TURN_QUESTION } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   HANGS_UP,
@@ -63,6 +63,27 @@ describe("[ADR-0365] whether a sentence in a call still has to reach the main co
     async ({ meaning, ...answer }) => {
       const { turns } = await judged(answer);
       expect(await turns.meaning(turn)).toBe(meaning);
+    },
+  );
+
+  it.each([
+    { choice: "someone_else", confidence: 80, meaning: "not_for_you" },
+    { choice: "someone_else", confidence: 79, meaning: "only_chat" },
+    { choice: "himawari", confidence: 99, meaning: "only_chat" },
+  ])(
+    "[I-261229-x8tf] leaves out what was said to someone else only when sure: $choice $confidence",
+    async ({ meaning, ...addressee }) => {
+      const service = await startJudgmentService({
+        kinds: ["voiceTurn"],
+        settings: { timeoutMs: 1_000 },
+        answer: ({ system }) =>
+          system.startsWith(VOICE_ADDRESSEE_QUESTION.text)
+            ? addressee
+            : { choice: "only_chat", confidence: 99 },
+      });
+      services.push(service);
+      const turns = new VoiceTurnJudgment(service.judge);
+      expect(await turns.meaning({ ...turn, reply: null })).toBe(meaning);
     },
   );
 

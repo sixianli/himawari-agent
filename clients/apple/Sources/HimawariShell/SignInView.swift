@@ -48,7 +48,7 @@ public struct SignInView: View {
         switch model.signedOutProblem {
         case let problem? where problem == .keysUnreadable || problem == .storageUnavailable:
             ContentUnavailableView {
-                Label(L.text("signIn.problem.\(Self.key(problem)).title"), systemImage: "exclamationmark.triangle")
+                Label(wholeTitle: L.text("signIn.problem.\(Self.key(problem)).title"), systemImage: "exclamationmark.triangle")
             } description: {
                 Text(L.text("signIn.problem.\(Self.key(problem))"))
                     .foregroundStyle(Color.hmMuted)

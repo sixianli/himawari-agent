@@ -32,14 +32,14 @@ struct DoneActionFilePage: View {
             if let file {
                 FileChangesPage(store: files, file: file, base: nil, offersScope: true)
             } else if failed {
-                ContentUnavailableView(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
+                UnavailableState(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
             } else {
                 ProgressView()
             }
         }
         .safeAreaInset(edge: .bottom) {
             if let entry = store.entry(entryId) {
-                DoneActionUndoBar(store: store, entry: entry).pinnedBar("done-action.undo")
+                DoneActionUndoBar(store: store, entry: entry, offersLater: true).pinnedBar("done-action.undo")
             }
         }
         .task(id: entryId) {
@@ -57,6 +57,7 @@ struct DoneActionUndoBar: View {
     let store: DoneActionsStore
     let entry: DoneAction
     var hint: String? = nil
+    var offersLater = false
 
     var body: some View {
         if entry.canUndo {
@@ -88,12 +89,25 @@ struct DoneActionUndoBar: View {
             .padding(.vertical, 8)
             .background(.bar)
         } else if entry.undo != .none {
-            Text(M.doneActionState(entry))
-                .hmType(DesignTokens.TypeScale.body)
-                .foregroundStyle(Color.hmMuted)
-                .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
-                .background(.bar)
-                .accessibilityIdentifier("done-action-state")
+            VStack(spacing: 4) {
+                Text(M.doneActionState(entry))
+                    .hmType(DesignTokens.TypeScale.body)
+                    .foregroundStyle(Color.hmMuted)
+                    .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
+                    .accessibilityIdentifier("done-action-state")
+                if offersLater, let later = store.laterChange(than: entry) {
+                    NavigationLink(value: HerPage.Page.of(later)) {
+                        Text(M.doneActionLater)
+                            .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+                    .accessibilityIdentifier("done-action-later")
+                }
+            }
+            .background(.bar)
         }
     }
 }

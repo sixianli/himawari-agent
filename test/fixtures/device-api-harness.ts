@@ -70,6 +70,7 @@ import {
   type DeviceChatFiles,
   type DeviceConnectionsPort,
   DeviceNotificationHub,
+  type DevicePasswordsPort,
   DevicePresence,
   type DeviceProgramPort,
   DevicePushService,
@@ -108,6 +109,7 @@ import {
   deviceBrowser,
   deviceBrowserLive,
 } from "../../apps/agent-service/src/production-browser-tools.js";
+import { ProductionDeviceActionFiles } from "../../apps/agent-service/src/production-device-action-files.ts";
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
 import {
   type DeviceChatCatalogEntry,
@@ -127,6 +129,7 @@ import type {
 } from "../../apps/agent-service/src/production-mac-chrome.js";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionOwnerPreferencesControl } from "../../apps/agent-service/src/production-owner-preferences-control.ts";
+import { passwordLines } from "../../apps/agent-service/src/production-password-lines.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
 import type { ProductionVoice } from "../../apps/agent-service/src/production-voice.ts";
 import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
@@ -206,6 +209,7 @@ export interface Harness {
     readonly standing: { current: DeviceAbilityStandingPort | undefined };
     readonly openRequests: DeviceActionRecord[];
     readonly lateReads: DeviceActionLateRead[];
+    readonly files: ProductionDeviceActionFiles;
   };
   readonly vault: VaultService;
   readonly vaultNotified: string[];
@@ -240,6 +244,12 @@ export async function harness(
       readonly protector: EnvelopePayloadProtector;
       readonly clock: ManualClock;
     }) => NonNullable<Parameters<typeof createProductionApprovalGateway>[0]["chatDeletionControl"]>;
+    readonly owedControl?: (input: {
+      readonly repository: SqliteProductStateRepository;
+      readonly clock: ManualClock;
+      readonly protector: EnvelopePayloadProtector;
+      readonly commands: ThreadCommandService;
+    }) => NonNullable<Parameters<typeof createProductionApprovalGateway>[0]["owedControl"]>;
     readonly files?: (input: {
       readonly repository: SqliteProductStateRepository;
       readonly protector: EnvelopePayloadProtector;
@@ -290,6 +300,7 @@ export async function harness(
     readonly browserShownSession?: Parameters<typeof deviceBrowserLive>[0]["shownSession"];
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
+    readonly openWithPassword?: DevicePasswordsPort["open"];
     readonly program?: (repository: SqliteProductStateRepository) => DeviceProgramPort;
     readonly browserOnMac?: Parameters<typeof deviceBrowserLive>[0]["onMac"];
     readonly chatModels?: {
@@ -574,6 +585,9 @@ export async function harness(
       store: repository.ownerPreferences(),
       clock,
     }),
+    ...(options.owedControl
+      ? { owedControl: options.owedControl({ repository, clock, protector, commands }) }
+      : {}),
     sensitiveInterceptionsControl: new ProductionSensitiveInterceptionsControl({
       configuration: { ownerId, agentId },
       store: repository.sensitiveInterceptions(),
@@ -680,7 +694,14 @@ export async function harness(
   });
   const lateReads: DeviceActionLateRead[] = [];
   const actionReadFailures: DeviceActionReadFailure[] = [];
+  const actionFiles = new ProductionDeviceActionFiles({
+    directory: path.join(stateRoot, "data", "device-action-files"),
+    action: (id) => repository.deviceActions().read({ ownerId, agentId, id }),
+    keptMilliseconds: () => perceptionConfiguration.current.actionExpirySeconds * 1000,
+    now: () => Date.now(),
+  });
   const actions = createProductionDeviceActions({
+    files: actionFiles,
     scope: { ownerId, agentId },
     store: repository.deviceActions(),
     perception: repository.perception(),
@@ -730,7 +751,6 @@ export async function harness(
   const queryEmbedder = prefetchingEmbedder(fixtureEmbedder, prefetch);
   const pairedDevices = new PairedDeviceService({
     store: repository.pairedDevices(),
-    sessions,
     configuration: () => configuration.current,
     ownerActive: async (scope) =>
       ownerActive.current && scope.ownerId === ownerId && scope.agentId === agentId,
@@ -818,6 +838,7 @@ export async function harness(
             voice: {
               open: (request) => voice.calls.open(request),
               usage: (authentication) => voice.calls.usage(authentication),
+              show: (from, picture) => voice.calls.show(from, picture),
               fronts: voice.fronts,
               close: () => voice.calls.close(),
             },
@@ -847,6 +868,25 @@ export async function harness(
       perception,
       vault: (scope) =>
         scope.ownerId === ownerId && scope.agentId === agentId ? vault : undefined,
+      passwords: (scope) =>
+        scope.ownerId === ownerId && scope.agentId === agentId
+          ? {
+              ...passwordLines({
+                ownerId,
+                agentId,
+                threads: {
+                  threadVisible: execution.threadVisible.bind(execution),
+                  listRuns: threads.listRuns.bind(threads),
+                },
+                commands,
+                payloads: repository.payloadStore(ownerId, agentId),
+                protector,
+                locale: async () => "zh-CN",
+                now: () => clock.now(),
+              }),
+              open: options.openWithPassword ?? (async () => "gone" as const),
+            }
+          : undefined,
       ...(options.browserTools
         ? (() => {
             const port = deviceBrowser({
@@ -911,6 +951,7 @@ export async function harness(
       ...(options.chatAttachments
         ? { chatAttachments: () => options.chatAttachments as { readonly images: boolean } }
         : {}),
+      actionFiles,
       ...(options.chatFiles
         ? {
             chatFiles: options.chatFiles({
@@ -1004,7 +1045,15 @@ export async function harness(
     limitWarnings,
     protector,
     externalContent,
-    actions: { ...actions, hub, authorization, standing, openRequests, lateReads },
+    actions: {
+      ...actions,
+      hub,
+      authorization,
+      standing,
+      openRequests,
+      lateReads,
+      files: actionFiles,
+    },
     vault,
     vaultNotified,
     notifications,

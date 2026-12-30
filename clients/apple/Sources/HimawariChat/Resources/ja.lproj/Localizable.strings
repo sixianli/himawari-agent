@@ -151,6 +151,7 @@
 "background.stop" = "停止";
 "background.stopFailed" = "止められませんでした。もう一度お試しください。";
 "background.plan" = "計画";
+"background.plan.pending" = "未着手";
 "background.latest" = "最近の報告";
 "background.process" = "経過";
 "background.run" = "%@ の実行";
@@ -200,6 +201,18 @@
 "tasks.step.input" = "ツールに渡した内容";
 "tasks.step.output" = "返ってきた結果";
 "tasks.step.picture" = "そのときの画面";
+"tasks.photos.where" = "探した場所";
+"tasks.photos.onPhone" = "iPhone の写真";
+"tasks.photos.words" = "写っている文字";
+"tasks.photos.scenes" = "写っているもの";
+"tasks.photos.near" = "撮った場所";
+"tasks.photos.taken" = "撮った日";
+"tasks.photos.separator" = "、";
+"tasks.photos.since" = "%@ 以降";
+"tasks.photos.before" = "%@ 以前";
+"tasks.photos.sheet" = "iPhone が先に渡した小さな画像";
+"tasks.photos.sheetElsewhere" = "小さな画像は保存していません。探した iPhone だけが、写真から描き直せます。";
+"tasks.photos.picked" = "枠で囲んだものを選び、その元の画像だけを取り出しました。";
 "tasks.step.pictureGone" = "この画面はもう期限切れで削除されました";
 "tasks.step.pictureUnreadable" = "この画面は今読み込めません";
 "tasks.step.failed" = "この手順はうまくいきませんでした";
@@ -237,6 +250,10 @@
 "chat.model.reason.gone" = "提供終了";
 "chat.skill.saved" = "スキル「%@」として保存しました";
 "chat.skill.changed" = "スキル「%@」を直しました（バージョン %d）";
+"chat.owed.recorded" = "まだできていません。足りないもの：%@";
+"chat.owed.view" = "見る";
+"chat.owed.separator" = "、";
+"chat.wait.tool" = "復旧待ち：%@";
 "chat.soul.before" = "変更前";
 "chat.soul.after" = "変更後";
 "chat.soul.undo" = "取り消す";
@@ -385,6 +402,8 @@
 "voice.status.reconnecting" = "つながりません、再接続中";
 "voice.cut" = "ここで止めました";
 "voice.cut.reading" = "読み上げを途中で止めました";
+"voice.ignored" = "ほかの人の声が聞こえたので、反応しませんでした";
+"voice.ignored.mine" = "私が言いました";
 "voice.usedUp.title" = "今月の音声は使い切りました";
 "voice.usedUp.body" = "無料枠を使い切りました。料金はかかっていません。文字入力と音声入力はそのまま使えます。来月また話せます。";
 "voice.usedUp.bodySpoken" = "無料枠を使い切りました。今月は %@ 話しました。料金はかかっていません。文字入力と音声入力はそのまま使えます。来月また話せます。";
@@ -421,6 +440,8 @@
 "secret.sendAnyway" = "そのまま送る";
 "secret.keep.whole" = "保存する";
 "secret.keep.inside" = "保存して残りを送る";
+"secret.keep.card" = "上のカードに入れる";
+"secret.standing.filled" = "（入力済み）";
 "secret.kept" = "金庫に保存しました";
 "secret.standing" = "（金庫の中）";
 "receipt.sending" = "届けています";

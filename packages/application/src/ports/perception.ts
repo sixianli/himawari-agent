@@ -145,12 +145,6 @@ export const PERCEPTION_RECORD_TYPES = Object.freeze({
     latitude: optionalLatitude,
     longitude: optionalLongitude,
   }),
-  "photo.asset": recordType("vision", "optional", {
-    assetId: text(128),
-    latitude: optionalLatitude,
-    longitude: optionalLongitude,
-  }),
-  "photo.screenshot": recordType("vision", "optional", { assetId: text(128) }),
   "camera.capture": recordType("vision", "optional", { assetId: optionalText(128) }),
   "share.item": recordType("vision", "optional", {
     url: optionalText(URL_MAXIMUM),

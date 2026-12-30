@@ -341,7 +341,7 @@ enum M {
         switch term {
         case .always: text("以后都行", ja: "今後ずっと", en: "Always")
         case .days: text("几天内都行", ja: "数日間", en: "For a Few Days")
-        case .thisTask: text("这件事里都行", ja: "この件の間", en: "During This Task")
+        case .thisTask: text("这件事办完前都行", ja: "この件が終わるまで", en: "Until This Is Done")
         case .other: nil
         }
     }
@@ -448,6 +448,7 @@ enum M {
     static var voiceprint: String { text("我的声纹", ja: "自分の声紋", en: "My voiceprint") }
     static var voiceprintKept: String { text("已录", ja: "登録済み", en: "Recorded") }
     static var voiceprintNone: String { text("没录", ja: "未登録", en: "Not recorded") }
+    static var voiceprintOld: String { text("要重录", ja: "録り直しが必要", en: "Record again") }
     static var forgetVoiceprint: String { text("删掉我的声纹？", ja: "声紋を削除しますか？", en: "Delete your voiceprint?") }
     static var forgetVoiceprintConfirm: String { text("删掉", ja: "削除", en: "Delete") }
     static var forgetVoiceprintDetail: String {

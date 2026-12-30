@@ -17,6 +17,7 @@ struct ListenEval {
             case "synthesize": try Synthesize(options: options).run()
             case "prepare": try Prepare(options: options).run()
             case "run": try await Run(options: options).run()
+            case "owner-gate": try await OwnerGateRun(options: options).run()
             default: fail(usage)
             }
         } catch {
@@ -28,6 +29,7 @@ struct ListenEval {
     himawari-listen-eval synthesize --out DIR
     himawari-listen-eval prepare --phone DIR --corpora DIR --synthetic DIR --out DIR [--seed 8] [--noise-snr 5] [--far-db 20]
     himawari-listen-eval run --clips DIR [--engines transcriber,dictation] [--out FILE]
+    himawari-listen-eval owner-gate --speakers DIR [--noise DIR] [--count 20] [--sentences 80] [--snr 10] [--seed 7]
     """
 
     static func fail(_ message: String) -> Never {
@@ -113,7 +115,7 @@ struct SeededGenerator: RandomNumberGenerator {
 }
 
 enum Audio {
-    static let rate = FluidSpeakerEmbedder.sampleRate
+    static let rate = CamPlusSpeakerEmbedder.sampleRate
 
     static func chunks(_ url: URL, seconds: Double = 1) throws -> [AVAudioPCMBuffer] {
         let file = try AVAudioFile(forReading: url)
@@ -434,7 +436,7 @@ struct Run {
         let engines = options.list("engines", default: SpeechEngine.allCases.map(\.rawValue)).compactMap(SpeechEngine.init(rawValue:))
         let clips = try JSONDecoder().decode([ListenEvalClip].self, from: Data(contentsOf: folder.appendingPathComponent("clips.json")))
         let names = NameCall(names: ListenResources.names())
-        let embedder = FluidSpeakerEmbedder()
+        let embedder = CamPlusSpeakerEmbedder()
         try await embedder.prepare()
 
         var enrolled: [[Float]] = []
@@ -472,7 +474,7 @@ struct Run {
             let spoken = span.map { range in
                 Array(samples[min(samples.count, Int(range.lowerBound * Audio.rate))..<min(samples.count, Int((range.upperBound * Audio.rate).rounded(.up)))])
             } ?? samples
-            let speech = spoken.count >= Int(FluidSpeakerEmbedder.minimumSeconds * Audio.rate) ? spoken : samples
+            let speech = spoken.count >= Int(CamPlusSpeakerEmbedder.minimumSeconds * Audio.rate) ? spoken : samples
             let embedding = try? await embedder.embedding(samples: speech, sampleRate: Audio.rate)
             let score = embedding.flatMap { voiceprint.score($0, model: embedder.model) }
             let loudness = SpeechLevel.dbfs(samples: speech, sampleRate: Audio.rate).map(VoiceScore.loudness(dbfs:))

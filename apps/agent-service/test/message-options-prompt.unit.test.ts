@@ -2,7 +2,7 @@ import { OWED_ABILITY_EVENT } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import { offerOptionsDescriptor } from "../src/production-message-options.js";
 
-describe("[ADR-0421] a message offers at most three choices and one way to decline", () => {
+describe("[ADR-0421] a message offers at most three choices and no button that only declines", () => {
   const description = JSON.stringify(offerOptionsDescriptor());
 
   it("asks one question per set and keeps explaining out of the options", () => {
@@ -11,9 +11,15 @@ describe("[ADR-0421] a message offers at most three choices and one way to decli
     expect(description).not.toContain("给几个、给什么由你判断");
     expect(offerOptionsDescriptor()).toMatchObject({
       parameters: {
-        properties: { options: { maxItems: 3 }, decline: { type: "string" } },
+        properties: { options: { maxItems: 3 } },
       },
     });
+  });
+
+  it("leaves declining to not tapping, and puts what differs on the button", () => {
+    expect(description).toContain("只表示拒绝、跳过、都不要的不做成选项");
+    expect(description).toContain("让不同的那一处写在按钮上");
+    expect(offerOptionsDescriptor()).not.toHaveProperty("parameters.properties.decline");
   });
 
   it("asks an open question in words instead of offering options", () => {

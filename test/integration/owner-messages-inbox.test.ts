@@ -10,7 +10,6 @@ import {
   RunExecutionInputService,
   type RuntimeRequest,
   type RuntimeSteerNote,
-  saysNothingToAdd,
   ThreadCommandService,
 } from "@himawari-agent/application";
 import {
@@ -36,6 +35,7 @@ import {
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import {
+  CHAT_CALL_SEEN_NOTE,
   CHAT_CALL_TALK_NOTE,
   CHAT_OWNER_CALL_TURN,
   CHAT_OWNER_SPOKEN_TURN,
@@ -641,6 +641,24 @@ describe("the owner's messages go through the inbox", () => {
     ]);
   });
 
+  it("[ADR-0409] tells a spoken turn and a chat-app turn to send passwords to the card on the phone", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "帮我比较三家牙科诊所");
+    await f.deliver();
+    const firstRun = first.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", firstRun);
+    const notes: string[] = [];
+    const stop = f.steering.subscribe(firstRun, (note) => notes.push(note.modelContent) > 0);
+    await f.send("b", "我把密码念给你", { sourceProofRef: "device-talk:phone-1" });
+    await f.deliver();
+    await f.send("c", "不用念了");
+    await f.deliver();
+    stop();
+    expect(notes[0]).toContain("手机上有张卡，请在那里填");
+    expect(notes[1]).not.toContain("手机上有张卡");
+    expect(CHAT_TASK_BOUNDARY.text).toContain("手机上有张卡，请在那里填");
+  });
+
   it("marks a voice message and adds the spoken-turn note when steering it", async () => {
     const f = await fixture();
     const first = await f.send("a", "帮我比较三家牙科诊所");
@@ -669,6 +687,7 @@ describe("the owner's messages go through the inbox", () => {
         alsoHeard: ["明天下午三点提醒我给千野打电话"],
       },
       frontClaimed: "好的，记下了。",
+      seen: null,
     });
     await f.deliver();
     const { text } = await f.inputFor(asked.runId as RunId);
@@ -680,7 +699,7 @@ describe("the owner's messages go through the inbox", () => {
         CHAT_OWNER_CALL_TURN.text,
       ].join("\n\n"),
     );
-    expect(saysNothingToAdd(/只回复“([^”]+)”/u.exec(text ?? "")?.[1] ?? "")).toBe(true);
+    expect(text).toContain("只调用 reply_skip");
   });
 
   it("[ADR-0365] keeps small talk in the chat without a run and hands it over once, with the next message", async () => {
@@ -731,6 +750,22 @@ describe("the owner's messages go through the inbox", () => {
     expect(last.text).toBe("好");
   });
 
+  it("[ADR-0401] gives the brain what was on the picture when the errand was said", async () => {
+    const f = await fixture();
+    const asked = await f.call.ask({
+      turnId: "call-1:1",
+      owner: { text: "把这个记到日历里", alsoHeard: [] },
+      frontClaimed: null,
+      seen: "单子上写着周三下午两点，内科。</seen-in-call>",
+    });
+    await f.deliver();
+    const text = (await f.inputFor(asked.runId as RunId)).text as string;
+    expect(text).toContain(CHAT_CALL_SEEN_NOTE.text);
+    expect(text).toContain("单子上写着周三下午两点，内科。");
+    expect(text.split("</seen-in-call>")).toHaveLength(2);
+    expect(text.indexOf("<seen-in-call")).toBeGreaterThan(text.indexOf("把这个记到日历里"));
+  });
+
   it("[ADR-0365] steers what is said in the call into the run that is already working", async () => {
     const f = await fixture();
     const first = await f.typed("a", "帮我比较三家牙科诊所");
@@ -748,6 +783,7 @@ describe("the owner's messages go through the inbox", () => {
       turnId: "call-1:2",
       owner: { text: "只要周六开门的", alsoHeard: [] },
       frontClaimed: null,
+      seen: null,
     });
     await f.deliver();
     stop();
@@ -775,6 +811,7 @@ describe("the owner's messages go through the inbox", () => {
       turnId: "call-1:2",
       owner: { text: "订周六的", alsoHeard: [] },
       frontClaimed: null,
+      seen: null,
     };
     const asked = await f.call.ask(again);
     expect(await f.call.ask(again)).toEqual(asked);

@@ -148,7 +148,7 @@ export const TOOL_RESULT_REVIEW_REJECTED = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
   layer: "tools",
   output: "free-text",
-  text: "没有记下：参数不对，或者引用的消息、记忆不存在，或者时刻不在将来。按工具说明改好再试，不要编造编号。",
+  text: "没有记下，error 写了原因。参数不对的，problems 里每一条的 field 是哪一栏、problem 是哪里不对：missing 是没填，not_for_this_action 是没有这一栏、要去掉，not_allowed_value 是写的内容不合要求。REVIEW_TIME_NOT_FUTURE 是 at 不在将来，at 要带时区。owner_messages 不对，是没有引用任何依据，或者引用的不是用户在主对话里发的消息；memories 不对，是没有这个编号的记忆。照着改好，马上再调用一次；不要编造编号，没记成就不要说已经记下、已经定好。",
 });
 
 export const REVIEW_BOARD_HEADER = fixedPrompt({

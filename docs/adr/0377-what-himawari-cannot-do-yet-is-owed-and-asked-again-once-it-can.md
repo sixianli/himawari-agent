@@ -2,18 +2,16 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "05eb13a4113a"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr64WgcWT3VdtFQ3Xz6F3wLY"
-approved_at: "2026-12-21T23:37:32Z"
-approved_choice: "同意，照这样做"
-implementation: in_progress
+approved_version: "397d837f065c"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrJu2as4Cw5LPC2F1gYLJxKH"
+approved_at: "2026-12-29T21:44:26Z"
+approved_choice: "同意，去掉"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0341-himawari-reviews-your-whole-situation-on-times-she-sets-herself.md"
 date: "2026-12-22"
 covers: "apps/agent-service/src/production-owed.ts, apps/agent-service/src/production-abilities.ts, packages/prompt-catalog/src/owed.ts, packages/persistence-sqlite/src/sqlite-owed-operations.ts, apps/agent-service/src/production-reviews.ts, apps/agent-service/src/production-run-policy.ts, apps/agent-service/src/production-condition-tasks.ts, packages/prompt-catalog/src/chat.ts, packages/prompt-catalog/src/proactive.ts, clients/apple/Sources/HimawariManage/HerEntry.swift, clients/apple/information-architecture.json"
 verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
-implementation: in_progress
 ---
 
 # ADR 0377：办不到的事先欠着，差的本事有了，自己回来问一次
@@ -96,7 +94,7 @@ flowchart TD
 5. **漏记由回顾补上。** 主对话的提示词加一句，写明办不成时怎么记；每次回顾再看一遍，上次以来有没有说了办不到却没记的。上线后第一次回顾，把以前的对话也过一遍，只补现在还差本事的。
 6. **该不该回来问，由程序盯着本事清单。** 程序把模型实际看到的本事存成一份清单，全部从系统里现读，不手写。每条欠着的事记着上次看过的清单。清单里多出一样它没见过的，而且还有欠着的事，才叫醒主对话，把“多了什么”和欠着的事一起给它，由模型看哪几件能办了。原有的本事只是说明变了的，放到下一次回顾看。同一样本事来回断开、连上，不算新的。
 7. **回顾时也自己找路。** 看着欠着的事，想想有没有别的办法，例如公开的接口，或者自己写一个技能（ADR 0368）。不只是等人来补。
-8. **问之前先确认真能办，然后只问一次。** 能查、能试的先做到只差你点头；真没通，就不来问，接着欠。几件一起能办了，合成一条消息，下面挂选项，写明会做什么，最后一个是“不用了”。推不推到手机、夜里怎么办，照现有规矩。同一件事因为同一样本事只问一次，这由程序保证。你没回，它就停在那一页最上面，不再追问。已经过时的（例如日子过了），不来问，收起来并写明原因。
+8. **问之前先确认真能办，然后只问一次。** 能查、能试的先做到只差你点头；真没通，就不来问，接着欠。几件一起能办了，合成一条消息，下面挂选项，写明会做什么；不想要就不点。推不推到手机、夜里怎么办，照现有规矩。同一件事因为同一样本事只问一次，这由程序保证。你没回，它就停在那一页最上面，不再追问。已经过时的（例如日子过了），不来问，收起来并写明原因。
 9. **你说了要，也照样守门。** 花钱、发给别人、删外面的东西，仍然先经你点头。打电话去店里问有没有位，也是联系别人，所以先问你要不要，再打；愿景里那个例子是先问好了位子才来找你，这里不照那样做。
 10. **在哪看、怎么划掉。** Himawari 页“做过的事”下面加一行“欠着的事”，从来没欠过就不显示。里面按“差什么”分组，你要过次数多的排前面。点进去有“不要了”；左滑、长按、在聊天里说一声都行。划掉以后，程序不再把它交给模型，所以不会再问；划错了能放回去。
 11. **告诉我们下一样先做什么。** “要过几次”数的是你发过几条要它的消息，能逐条点开核对。同一个排法出一份运维只读查询，加密导出，不进公开日志；排下一版 PRD 时先看它。
@@ -108,16 +106,16 @@ flowchart TD
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 怎么判断写进了提示词（`apps/agent-service/test/owed-prompts.unit.test.ts`「tells the main conversation to record a missing ability in the same turn, and which failures not to record」）。差：真模型会不会该记的记、不该记的不记，评测题在第 3 个 PR，题写好了没放进来。Andy 2026-12-28 说这一件先不做，等他说要做再接着合 | 2027-01-31 |
+| 1 | 已做 | 怎么判断写进了提示词：`apps/agent-service/test/owed-prompts.unit.test.ts`「tells the main conversation to record a missing ability in the same turn, and which failures not to record」；真模型该记的记、不该记的不记：`scripts/evals/owed-live.eval.ts`，26 道题，2026-12-25 考过其中 25 道，75 次对 74 次（运行 51770751121） | |
 | 2 | 已做 | `test/integration/inbox-main-thread.test.ts`「REVERSE: [ADR-0377] refuses a record that cites nobody, a made-up message, her own words, or a subthread brief」；`test/integration/inbox-main-thread.test.ts`「[ADR-0377] counts each message that asked once, and keeps one thing for the same request」 | |
 | 3 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0377] records what the owner asked for and an ability was missing for, wakes her once when a new ability appears, asks once and does it after the owner taps」；`packages/persistence-sqlite/test/schema-contract.contract.test.ts`「[ADR-0377] keeps the text of owed things in payloads and the ability list to names only」 | |
-| 4 | 没做 | 回答里说一声已经写进提示词。差：回答下面由程序照真实记录显示的那一行，在 [PR 1904](https://github.com/sixianli/himawari-agent/pull/1904)，写好了没进 main，叠在 Mac App 的 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901) 上；Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
-| 5 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0377] the first review after the upgrade goes back over old conversations, later ones only since the last review, with changed abilities listed when something is still owed」；`apps/agent-service/test/owed-prompts.unit.test.ts`「tells the main conversation to record a missing ability in the same turn, and which failures not to record」 | |
+| 4 | 已做 | 照真实记录显示、划掉就收起：`test/integration/inbox-main-thread.test.ts`「REVERSE: [ADR-0377] a thing dropped on the page leaves her sight and the line under the answer until it is put back, and only the owner can change it」 | |
+| 5 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0377] the first review after the upgrade goes back over old conversations, later ones only since the last review, with changed abilities listed when something is still owed」；`apps/agent-service/test/owed-prompts.unit.test.ts`「tells the main conversation to record a missing ability in the same turn, and which failures not to record」；记错的在下一次回顾照原话核一次：`test/integration/inbox-main-thread.test.ts`「[I-261225-f0qx] what is held is checked once against the owner's own words, showing which were an option she wrote, and leaving one out does not count」 | |
 | 6 | 已做 | `apps/agent-service/test/production-abilities.unit.test.ts`「lists tools, skills, device actions, connected mail, its own mailbox, settings, commands, network, Mac Chrome and the model, and nothing that is not there」；`test/integration/inbox-main-thread.test.ts`「[ADR-0377] tools of an app listed later than the app itself do not wake her a second time」；`test/integration/inbox-main-thread.test.ts`「REVERSE: [ADR-0377] an app that drops and reconnects, or a tool whose description changes, is not a new ability」 | |
 | 7 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0377] the first review after the upgrade goes back over old conversations, later ones only since the last review, with changed abilities listed when something is still owed」 | |
 | 8 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0377] keeps owing a thing she was woken for but never asked about, and asks about it once per ability」；`test/integration/message-options.test.ts`「[ADR-0377] a button for an owed thing still works after the owner talked about something else, as the owner's words instead of a prior yes to the action」 | |
 | 9 | 已做 | `test/integration/message-options.test.ts`「[ADR-0377] a button for an owed thing still works after the owner talked about something else, as the owner's words instead of a prior yes to the action」 | |
-| 10 | 没做 | 在聊天里说一声就划掉、划掉后不再问、划错能放回去都做了（`test/integration/inbox-main-thread.test.ts`「REVERSE: [ADR-0377] a thing the owner dropped never wakes her or reaches her again, and dropping needs the owner's own message」；`test/integration/inbox-main-thread.test.ts`「[ADR-0377] taking back a record, an extra request or a change restores what was there, and refuses once something newer happened」）。差：App 里“欠着的事”那一页，在 [PR 1904](https://github.com/sixianli/himawari-agent/pull/1904)，写好了没进 main，叠在 Mac App 的 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901) 上；Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 10 | 已做 | 聊天里说一声就划掉、划掉后不再问：`test/integration/inbox-main-thread.test.ts`「REVERSE: [ADR-0377] a thing the owner dropped never wakes her or reaches her again, and dropping needs the owner's own message」；App 里“欠着的事”那一页：`test/integration/inbox-main-thread.test.ts`「[ADR-0377] the page lists each owed thing with the owner's own messages and the open question, and answering there starts it」；`test/integration/device-gateway.test.ts`「手机读到欠着的事和你当时的原话，点“不要了”和“放回去”只用设备密钥，不刷面容」 | |
 | 11 | 已做 | `test/integration/data-cli.test.ts`「[ADR-0377] export-owed --live ranks what is missing by how many messages asked for it, keeps passwords out, and counts only the wake-ups for new abilities」；`test/tooling/production-ops.test.mjs`「owed-things exports through the release CLI, prints only the counts, and seals the rest to the eval key」 | |
 | 12 | 已做 | `packages/persistence-sqlite/test/schema-contract.contract.test.ts`「[ADR-0377] keeps the text of owed things in payloads and the ability list to names only」；`packages/runtime-pi/test/runtime-environment-block.unit.test.ts`「[ADR-0377] sends the owed things once when they are noted, and says once that none is left」；`test/integration/sqlite-governed-deletion.test.ts`「[ADR-0377] deleting a Thread removes the owed things only asked for there with their text, and keeps one also asked for elsewhere」；`apps/agent-service/test/owed-prompts.unit.test.ts`「has a subthread hand back which ability was missing instead of recording it itself」 | |
 

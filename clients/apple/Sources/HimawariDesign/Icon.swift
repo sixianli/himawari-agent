@@ -105,6 +105,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case plus
     case point
     case qrcodeOff = "qrcode-off"
+    case receipt
     case refresh
     case scan
     case search
@@ -248,6 +249,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .plus: "plus"
         case .point: "circle.fill"
         case .qrcodeOff: "qrcode"
+        case .receipt: "list.bullet.rectangle.portrait"
         case .refresh: "arrow.clockwise"
         case .scan: "viewfinder"
         case .search: "magnifyingglass"
@@ -380,6 +382,16 @@ struct ScaledSymbol: View {
             .font(.system(size: size * unit * Self.glyphShare, weight: weight))
             .symbolRenderingMode(.monochrome)
             .frame(width: size * unit, height: size * unit)
+    }
+}
+
+extension Label where Title == WholeTitle, Icon == Image {
+    public init(wholeTitle: String, systemImage: String) {
+        self.init {
+            WholeTitle(wholeTitle)
+        } icon: {
+            Image(systemName: systemImage)
+        }
     }
 }
 
