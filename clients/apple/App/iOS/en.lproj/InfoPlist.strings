@@ -12,5 +12,5 @@
 "NSLocationAlwaysAndWhenInUseUsageDescription" = "Records where you arrive and how long you stay even when Himawari is closed, stored on your own server.";
 "NSHealthShareUsageDescription" = "Reads Health on this iPhone when you open the health page or ask about your health. Your own server keeps only one number per kind per day for the last 30 days, used when the iPhone can’t be read.";
 "NSHealthUpdateUsageDescription" = "Himawari only reads health data and never writes anything to the Health app.";
-"NSPhotoLibraryUsageDescription" = "Records when and where new photos and screenshots were taken; those photos themselves are not uploaded. Photos you pick under + are sent to Himawari.";
+"NSPhotoLibraryUsageDescription" = "When you ask about something you photographed or captured, Himawari looks through your photos right then and brings back only what it picks. Photos you pick under + are sent to Himawari.";
 "CurrentLocation" = "When you ask where you are or what's nearby, Himawari needs your precise location to answer accurately.";

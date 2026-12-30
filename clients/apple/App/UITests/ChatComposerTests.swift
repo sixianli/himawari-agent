@@ -606,6 +606,7 @@ final class ChatComposerTests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["付 ¥3,480"].exists && app.buttons["不买"].exists, "the card does not offer to pay or not to buy")
         XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "allowance.always")].exists, "a payment offers to allow it from now on")
+        XCTAssertFalse(said("只这一次").exists, "a payment talks about a choice the card does not have")
         XCTAssertFalse(app.descendants(matching: .any)["payment.notice"].exists, "a first payment card says something changed")
         attachScreenshot("payment card", app: app)
         let close = app.buttons["browser.live.close"].firstMatch

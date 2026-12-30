@@ -15,20 +15,23 @@ final class BrowserSightTests: XCTestCase {
         let page = app.descendants(matching: .any)["browser.live.page"].firstMatch
         XCTAssertFalse(page.exists, "网站没打开，却有一块画面")
         again.tap()
-        XCTAssertTrue(app.staticTexts["正在打开 fruit.example"].waitForExistence(timeout: 5), "点了再试，没写正在打开")
+        XCTAssertTrue(app.descendants(matching: .any)["正在打开 fruit.example"].firstMatch.waitForExistence(timeout: 5), "点了再试，没写正在打开")
         XCTAssertTrue(page.waitForExistence(timeout: 10), "网页回来了，没有画面")
         XCTAssertFalse(again.exists, "网页回来了，“再试一次”还在")
     }
 
     func testAnOpeningPageCountsTheWaitAndARefusedOneKeepsItsPictureWithTheReason() {
         let counting = DemoApp.launch("motion-browser-opening")
-        let waiting = counting.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "它还没回应，已等 [0-9]+ 秒")).firstMatch
+        let waiting = counting.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "还没回应，已等 [0-9]+ 秒")).firstMatch
         XCTAssertTrue(waiting.waitForExistence(timeout: 10), "没写已经等了几秒")
         let first = waiting.label
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { waiting.label != first }, "等的秒数不走")
         counting.terminate()
         let opening = DemoApp.launch("next-21-browser-opening")
-        XCTAssertTrue(opening.staticTexts["正在打开 fruit.example"].waitForExistence(timeout: 10), "没写正在打开哪个网站")
+        XCTAssertTrue(opening.descendants(matching: .any)["正在打开 fruit.example"].firstMatch.waitForExistence(timeout: 10), "没写正在打开哪个网站")
+        let inTheMiddle = opening.descendants(matching: .any)["browser.sight.opening"].firstMatch
+        XCTAssertTrue(inTheMiddle.waitForExistence(timeout: 5), "中间没有在等的样子")
+        XCTAssertFalse(inTheMiddle.staticTexts["正在打开 fruit.example"].exists, "中间又写了一遍正在打开哪个网站")
         attachScreenshot("browser-opening", app: opening)
         XCTAssertFalse(opening.buttons["browser.sight.again"].exists, "还在打开，就让人再试")
         opening.terminate()

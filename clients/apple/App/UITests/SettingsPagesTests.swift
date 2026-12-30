@@ -108,6 +108,8 @@ final class SettingsPagesTests: XCTestCase {
         let disconnect = gmail.buttons["断开 Gmail"].firstMatch
         XCTAssertTrue(disconnect.waitForExistence(timeout: 10), "the Gmail page has no way to disconnect")
         XCTAssertTrue(gmail.buttons["添加邮箱账号"].firstMatch.exists, "the Gmail page has no way to add an account: \(gmail.buttons.allElementsBoundByIndex.map(\.label))")
+        let account = gmail.buttons.matching(NSPredicate(format: "label == %@ AND value CONTAINS %@", "邮箱账号", "demo@example.com")).firstMatch
+        XCTAssertTrue(account.exists, "the account row does not say what it is before reading the address")
         XCTAssertFalse(gmail.buttons["授权发邮件"].exists, "the Gmail page asks for sending although sending is already granted")
         disconnect.tap()
         XCTAssertTrue(gmail.sheets.firstMatch.waitForExistence(timeout: 5) || gmail.popovers.firstMatch.exists, "disconnecting does not ask first")
@@ -753,7 +755,7 @@ final class SettingsPagesTests: XCTestCase {
         let app = DemoApp.launch("next-3-her-allowances")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the page of things not asked again has no list")
-        for heading in ["以后都行", "几天内都行", "这件事里都行"] {
+        for heading in ["以后都行", "几天内都行", "这件事办完前都行"] {
             XCTAssertTrue(page.staticTexts[heading].firstMatch.waitForExistence(timeout: 5), "no group says \(heading)")
         }
         XCTAssertFalse(app.buttons["撤销"].exists, "a list row still carries a take-back button that is easy to hit by accident")
@@ -771,7 +773,7 @@ final class SettingsPagesTests: XCTestCase {
         ask.tap()
         XCTAssertTrue(ask.waitForNonExistence(timeout: 5), "taking an allowance back does not return to the list")
         XCTAssertFalse(hotel.exists, "an allowance that was taken back is still listed")
-        XCTAssertFalse(page.staticTexts["这件事里都行"].exists, "an empty group keeps its heading")
+        XCTAssertFalse(page.staticTexts["这件事办完前都行"].exists, "an empty group keeps its heading")
         XCTAssertTrue(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "给 田中 发邮件")).firstMatch.exists, "taking one back removed another one")
         app.terminate()
 
@@ -1037,8 +1039,14 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(sent.buttons["done-action-try"].exists, "a sent mail offers a try-to-undo button")
 
         let changed = DemoApp.launch("next-16-done-action-changed")
-        XCTAssertTrue(changed.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "它在这之后又有改动")).firstMatch.waitForExistence(timeout: 10), "a rule changed later does not say why it was not undone")
+        XCTAssertTrue(changed.staticTexts["后来又改过，撤不回这一次"].waitForExistence(timeout: 10), "a rule changed later does not say why it was not undone")
         XCTAssertFalse(changed.buttons["done-action-undo"].exists, "a rule changed later offers an undo button")
+        attachScreenshot("a memory that was changed later", app: changed)
+        changed.buttons["done-action-later"].firstMatch.tap()
+        XCTAssertTrue(changed.staticTexts["扣款超过 5,000 日元的邮件才提醒"].waitForExistence(timeout: 5), "the button does not open the later change")
+        XCTAssertTrue(changed.buttons["done-action-undo"].exists, "the later change cannot be undone from where the button leads")
+        XCTAssertFalse(changed.buttons["done-action-later"].exists, "the newest change points at a later one")
+        attachScreenshot("the later change", app: changed)
 
         let empty = DemoApp.launch("next-16-done-actions-empty")
         XCTAssertTrue(empty.staticTexts["还没有做过的事"].waitForExistence(timeout: 10), "an empty list does not say so")
@@ -1290,6 +1298,40 @@ final class SettingsPagesTests: XCTestCase {
         let app = DemoApp.launch("next-15-her-calendar-intro")
         XCTAssertTrue(app.buttons["打开日历"].firstMatch.waitForExistence(timeout: 10), "the page is not the one shown before calendar syncing is turned on")
         checkAbility("calendar.create", from: "直接做", to: "先问我", in: app)
+    }
+
+    func testThePhotosPageSaysHowFarItReadAndForgetsItWhenTurnedOff() {
+        let app = DemoApp.launch("next-15-her-photos")
+        let words = app.descendants(matching: .any)["photos.words"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 10), "the photos page does not say how far the words are read")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { shown(words).contains("认到") }, "the row does not say up to when: \(shown(words))")
+        attachScreenshot("photos-page", app: app)
+        let title = SourceText.zh("HimawariSenses", "item.photos.headline")
+        let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        XCTAssertTrue(DemoApp.flip(toggle, to: "0"), "the photos switch did not turn off")
+        XCTAssertTrue(words.waitForNonExistence(timeout: 5), "the read words are still listed after turning photos off")
+        XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "photos.off")].firstMatch.waitForExistence(timeout: 5), "the page does not say the read words were deleted")
+        attachScreenshot("photos-page-off", app: app)
+    }
+
+    func testAPhotoSearchStepSaysWhatItLookedForAndNothingItDidNot() {
+        let app = DemoApp.launch("next-8-step-photos")
+        let text = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        XCTAssertTrue(text("机票、確認番号").waitForExistence(timeout: 10), "the step does not say which words it looked for")
+        XCTAssertTrue(text("羽田").exists, "the step does not say where")
+        XCTAssertTrue(app.buttons["tasks.step.picture"].firstMatch.waitForExistence(timeout: 5), "the step has no picture")
+        attachScreenshot("photo-search-step", app: app)
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts[SourceText.zh("HimawariChat", "tasks.photos.picked")].firstMatch, in: app), "the step does not say what the frame means")
+        XCTAssertFalse(text("以前").exists, "the step names a condition that was not asked for")
+    }
+
+    func testAPhotoSearchStepOnAnotherDeviceSaysTheSmallPicturesWereNotKept() {
+        let app = DemoApp.launch("next-8-step-photos-elsewhere")
+        let gone = app.staticTexts[SourceText.zh("HimawariChat", "tasks.photos.sheetElsewhere")].firstMatch
+        XCTAssertTrue(gone.waitForExistence(timeout: 10), "the step does not say where the small pictures are")
+        XCTAssertFalse(app.buttons["tasks.step.picture"].exists, "a picture is shown on a device that cannot have it")
+        XCTAssertFalse(app.staticTexts[SourceText.zh("HimawariChat", "tasks.photos.picked")].exists, "the step talks about a frame nobody can see")
+        attachScreenshot("photo-search-step-elsewhere", app: app)
     }
 
     func testTheRemindersPageOffersTheSameThreeAnswers() {

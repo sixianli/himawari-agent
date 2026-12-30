@@ -12,7 +12,7 @@ struct AnsweredOptionsTests {
     }
 
     private func reply(state: String = "open") -> String {
-        #"{"optionId":"o1","label":"接下来一周帮我盯睡眠和心率","reason":null,"action":null,"state":"\#(state)"},{"optionId":"dismiss","label":"不用了","reason":null,"action":null,"state":"open"}"#
+        #"{"optionId":"o1","label":"接下来一周帮我盯睡眠和心率","reason":null,"action":null,"state":"\#(state)"},{"optionId":"o2","label":"只盯睡眠","reason":null,"action":null,"state":"open"}"#
     }
 
     @Test func optionsUnderTheLatestAnswerStayWhileTheOwnerHasNotReplied() throws {
@@ -27,7 +27,7 @@ struct AnsweredOptionsTests {
         let options = try message("a2", sequence: 2, role: "agent", options: reply())
         let chosen = try message("a3", sequence: 3, role: "owner")
         #expect(ChatRow.answeredOptions(in: [.message(options), .message(chosen)]) == ["a2"])
-        let sending = OutgoingMessage(messageId: "out-1", threadId: "t", expectedRevision: 1, text: "不用了", createdAt: Date())
+        let sending = OutgoingMessage(messageId: "out-1", threadId: "t", expectedRevision: 1, text: "今天天气怎么样", createdAt: Date())
         #expect(ChatRow.answeredOptions(in: [.message(options), .sent(sending)]) == ["a2"])
     }
 

@@ -38,9 +38,11 @@
 "item.contacts.confirm" = "服务器上的联系人副本会删掉，手机通讯录里的不动。";
 
 "item.photos.name" = "照片";
-"item.photos.detail" = "新拍的照片";
-"item.photos.headline" = "让 Himawari 知道你拍了什么";
-"item.photos.records" = "新拍的照片和截屏的时间、地点，不传照片本身";
+"item.photos.detail" = "拍过的照片和截屏";
+"item.photos.headline" = "让 Himawari 找你的照片";
+"item.photos.records" = "不往服务器记。你问到时，当场在这台 iPhone 的照片里按时间、地点、图里的字和画面找，只取回挑中的";
+"item.photos.keep" = "认好的字留在手机里，关掉就删";
+"item.photos.where" = "认好的字只存在这台 iPhone 上；挑中的照片放进 Himawari 的电脑";
 "item.photos.denied" = "iPhone 没让 Himawari 看相册";
 "item.photos.deniedDetail" = "打开前 Himawari 一张照片也看不到。";
 
@@ -88,8 +90,6 @@
 "row.left" = "离开%@";
 "row.entered" = "进入%@";
 "row.place" = "一个地方";
-"row.photo" = "拍了一张照片";
-"row.screenshot" = "截了一张屏";
 "row.clipboard" = "拷贝了：%@";
 
 "record.time" = "时间";
@@ -220,3 +220,11 @@
 "demo.landing" = "桃园机场";
 "demo.tower" = "台北 101";
 "demo.castle" = "大阪城";
+
+"photos.off" = "关着。认好的字已经从这台 iPhone 上删掉，照片没动。";
+"photos.words" = "图里的字";
+"photos.wordsWhen" = "趁充电又闲着时，从新到旧往回认";
+"photos.wordsKept" = "还没认到的照片，先按时间和地点找。认好的字只存在这台 iPhone 上，关掉就删。";
+"photos.words.notStarted" = "还没开始";
+"photos.words.readBackTo" = "认到 %@";
+"photos.words.allRead" = "都认完了";

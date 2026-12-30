@@ -586,8 +586,6 @@ public struct ChosenOption: Codable, Sendable, Equatable {
 }
 
 public struct MessageOptions: Codable, Sendable, Equatable {
-    public static let dismissId = "dismiss"
-
     public enum State: String, Codable, Sendable {
         case open
         case chosen
@@ -623,7 +621,6 @@ public struct MessageOptions: Codable, Sendable, Equatable {
             launch = try container.decodeIfPresent(String.self, forKey: .launch)
             state = try container.decode(State.self, forKey: .state)
         }
-        public var isDismiss: Bool { optionId == MessageOptions.dismissId }
         public var isOpen: Bool { state == .open }
     }
 

@@ -475,7 +475,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 | 听   | `speech.utterance`（一句话的转写）                                                                                           |
 | 位置 | `location.visit`（到访）、`location.region`（进出登记地点）                                                                  |
 | 身体 | 不存成感知记录：用设备动作 `health.read` 当场读，服务器只留读不到手机时用的备用（[ADR 0380](../../adr/0380-health-is-read-from-the-phone-when-needed-and-the-server-keeps-only-a-fallback.md)） |
-| 眼   | `photo.asset`、`photo.screenshot`、`camera.capture`、`share.item`、`screen.text`（手机或 Mac 屏幕认出的字）                  |
+| 眼   | `camera.capture`、`share.item`、`screen.text`（手机或 Mac 屏幕认出的字）；相册里的照片不存成感知记录，用设备动作 `photos.find`、`photos.open` 当场去手机里找 |
 | 读   | `web.page`、`message.text`（短信和 iMessage）、`clipboard.item`                                                              |
 | 周围 | `context.now_playing`、`context.connectivity`、`context.power`、`context.focus`、`context.app`（Mac 前台 App）、`home.state` |
 | 在场 | `presence.app`（主人正在看哪台设备上的 Himawari）                                                                            |

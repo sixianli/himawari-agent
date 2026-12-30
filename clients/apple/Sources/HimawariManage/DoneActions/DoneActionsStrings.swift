@@ -61,9 +61,7 @@ extension M {
     static func doneActionNote(_ entry: DoneAction) -> String? {
         switch entry.undo {
         case .changed:
-            return entry.file != nil || entry.memoryChange != nil
-                ? text("它在这之后又有改动，现在撤会把后来的改动一起盖掉。后来的改动要是也在“做过的事”里，先撤那些，再撤这次。", ja: "このあとにも変更があり、いま取り消すとその変更まで上書きします。あとの変更も「やったこと」にあれば、そちらを先に取り消してから、これを取り消してください。", en: "It was changed again after this, and undoing now would overwrite that. If the later changes are in this list too, undo those first, then this one.")
-                : text("它在这之后又有改动，现在撤会把后来的改动一起盖掉。要改就去原来的地方直接改。", ja: "このあとにも変更があり、いま取り消すとその変更まで上書きします。元の場所で直接変えてください。", en: "It was changed again after this, and undoing now would overwrite that. Change it where it lives instead.")
+            return text("后来又改过，撤不回这一次", ja: "あとで変更されたので、この回は取り消せません", en: "It was changed again later, so this one can't be undone.")
         case .gone:
             return text("它已经被删掉或不在了，没什么可撤的。", ja: "すでに削除されたかなくなっているので、取り消すものがありません。", en: "It was already removed, so there's nothing to undo.")
         case .failed:
@@ -74,6 +72,8 @@ extension M {
             return nil
         }
     }
+
+    static var doneActionLater: String { text("看后来的改动", ja: "あとの変更を見る", en: "See the Later Change") }
 
     static var doneActionTryNote: String {
         text("没有现成的撤回：Himawari 先写出补救办法，你同意了才做。", ja: "用意された取り消しはありません。直し方を見せ、同意してから実行します。", en: "No built-in undo. Himawari shows how it would fix this and waits for your OK.")

@@ -80,6 +80,8 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "files.labels",
         "steps.results",
         "judgment.one-of-several",
+        "judgment.own-record",
+        "judgment.opening-words",
         "judgment.recall-pick",
         "judgment.recall-pick-each",
         "judgment.recall-use",

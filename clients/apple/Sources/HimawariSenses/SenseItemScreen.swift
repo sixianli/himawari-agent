@@ -16,6 +16,7 @@ struct SenseItemScreen: View {
         case .intro: SenseIntroView(model: model, item: item, abilities: abilities, back: back)
         case .denied: SenseDeniedView(item: item)
         case .detail where item == .health: HealthDetailView(model: model)
+        case .detail where item == .photos: PhotosDetailView(model: model, abilities: abilities)
         case .detail where item == .location: LocationPage(model: model)
         case .detail: SenseDetailView(model: model, item: item, abilities: abilities)
         }
@@ -35,7 +36,7 @@ struct SenseIntroView: View {
             Section {
                 DetailText(L.text("intro.records"), item.text("records"))
                 if let keepText { DetailText(L.text("intro.keep"), keepText) }
-                DetailText(L.text("intro.where"), L.text("intro.whereValue"))
+                DetailText(L.text("intro.where"), item == .photos ? item.text("where") : L.text("intro.whereValue"))
             }
             if let abilities { abilities }
             SenseActions(
@@ -54,7 +55,7 @@ struct SenseIntroView: View {
     }
 
     private var keepText: String? {
-        if item.isMirror { return item.text("keep") }
+        if item.isMirror || item == .photos { return item.text("keep") }
         if item == .health { return model.healthFallbackDays.map { L.format("item.health.keep", $0) } }
         if let days = model.retention(item)?.days ?? model.configuredRetention(item) {
             return L.format("intro.keepTrack", days)
