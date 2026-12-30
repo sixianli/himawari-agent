@@ -635,10 +635,10 @@ export class SqliteOwedOperations {
           `SELECT DISTINCT a.owed_id AS owedId FROM owed_asks a
            JOIN owed_things t ON t.id = a.owed_id
            WHERE t.owner_id = ? AND t.agent_id = ? AND t.status = 'asked' AND a.set_id = ?
-             AND (? IS NULL OR a.option_id = ?)
+             AND a.option_id = ?
            ORDER BY a.owed_id`,
         )
-        .all(ownerId, agentId, setId, optionId, optionId) as { owedId: string }[];
+        .all(ownerId, agentId, setId, optionId) as { owedId: string }[];
       for (const { owedId } of waiting) {
         const thing = this.required(ownerId, agentId, owedId);
         this.append({
@@ -646,7 +646,7 @@ export class SqliteOwedOperations {
           revision: thing.revision + 1,
           changeKey: input.changeKey,
           runId: null,
-          status: optionId === null ? "dropped" : "doing",
+          status: "doing",
           contentRef: thing.contentRef,
           ownerMessageId: null,
           now,
