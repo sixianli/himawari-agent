@@ -12,7 +12,7 @@ on:
       what:
         description: 听写，声纹认人，听写有多大把握，或者念出来的声音
         type: choice
-        options: [words, owner, sureness, voice]
+        options: [words, owner, sureness, voice, trace]
         default: words
       against:
         description: 只在 voice 用：先换回这个提交的念法量一遍，看拦不拦得住
@@ -198,6 +198,31 @@ jobs:
             -only-testing:HimawariListenEngineTests/PhoneVoiceTests \
             -derivedDataPath "$RUNNER_TEMP/iphone" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
             2>&1 | grep -E "error:|Test |Suite |Testing|TEST |scheme" | tail -40
+  trace:
+    name: voice-front/trace
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.what == 'trace' }}
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: 用各种念法各念 24 句，看哪一种从哪一句开始断
+        run: |
+          swiftc -O -swift-version 5 scripts/voice-front/phone/voice-trace.swift -o "$RUNNER_TEMP/voice-trace"
+          for how in "same 0" "warm-wait-same 0" "new 0" "warm-wait-new 0" "warm-wait-new 8" "warm-wait-new-cut 8" "warm-wait-new-keep 0" "new 8" "warm-wait-new 8" "warm-wait-new-cut 8"; do
+            started="$(date '+%Y-%m-%d %H:%M:%S')"
+            perl -e 'alarm 90; exec @ARGV' "$RUNNER_TEMP/voice-trace" $how > "$RUNNER_TEMP/said.txt" 2> "$RUNNER_TEMP/err.txt" || echo "ENDED_BADLY $how"
+            cat "$RUNNER_TEMP/said.txt"
+            sort "$RUNNER_TEMP/err.txt" | uniq -c | sort -rn | head -12
+            if grep -q BROKE_AT "$RUNNER_TEMP/said.txt" && [ ! -e "$RUNNER_TEMP/logged" ]; then
+              touch "$RUNNER_TEMP/logged"
+              sudo log show --start "$started" --info --debug --style compact --predicate 'process == "voice-trace" OR process CONTAINS[c] "speech" OR process CONTAINS[c] "voice"' > "$RUNNER_TEMP/os.txt" 2>&1 || true
+              echo "OS_LOG lines=$(wc -l < "$RUNNER_TEMP/os.txt")"
+              cut -c1-260 "$RUNNER_TEMP/os.txt" | grep -iE "speech|tts|voice|synth|kona|maui|audiounit|error|fault|asset" | head -400
+            fi
+          done
   sureness:
     name: voice-front/sureness
     needs: sounds
