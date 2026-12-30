@@ -8,6 +8,7 @@ import {
   fixedTimeZone,
   type MemoryReminder,
   type PayloadProtectorPort,
+  RunAccount,
   type RuntimeSteerNote,
   ThreadCommandService,
 } from "@himawari-agent/application";
@@ -35,7 +36,6 @@ import {
   INBOX_OWNER_MAIL_AGAIN,
   INBOX_OWNER_MAIL_PREFACE,
   INBOX_UNTOLD_RESULTS_PREFACE,
-  UNTOLD_RESULTS_EVENT,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -123,6 +123,29 @@ const AGENT_ID = createAgentId("agent-inbox-main");
 const DEPLOYMENT_ID = createDeploymentId("deployment-inbox-main");
 const LEASE_ID = createAuthorityLeaseId("lease-inbox-main");
 const START = "2026-11-25T00:00:00.000Z";
+const BROKEN_ERRAND = [
+  {
+    role: "assistant",
+    timestamp: 1,
+    stopReason: "toolUse",
+    content: [
+      { type: "text", text: "我去看。" },
+      {
+        type: "toolCall",
+        id: "look-1",
+        name: "browser",
+        arguments: { url: "https://a.example" },
+      },
+    ],
+  },
+  {
+    role: "toolResult",
+    toolCallId: "look-1",
+    isError: false,
+    details: { productOutcome: "succeeded" },
+    content: [{ type: "text", text: "甲站没有货" }],
+  },
+];
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
 const authority: ProductAuthorityFence = {
   deploymentId: DEPLOYMENT_ID,
@@ -749,9 +772,16 @@ describe("outside events in the main conversation", () => {
       string,
       { threadId: string | null; sourceType: string; untold: boolean }
     >();
+    const brokenAccount = new RunAccount();
+    for (const message of BROKEN_ERRAND) brokenAccount.observe(message);
     const untoldResults = new ProductionUntoldResults({
       runs: { read: async (runId) => brokenRuns.get(runId) as never },
-      account: async (runId) => ({ untold: brokenRuns.get(runId)?.untold ?? false }),
+      account: async (runId) => ({
+        untold: brokenRuns.get(runId)?.untold ?? false,
+        said: brokenAccount.said,
+        stepsWithResults: brokenAccount.stepsWithResults,
+      }),
+      asked: async () => ["看看这三个网站有没有货"],
       onFailure: (_runId, error) => {
         throw error;
       },
@@ -1047,7 +1077,11 @@ describe("outside events in the main conversation", () => {
     )[0]?.content_ref;
     const eventText = (await f.text(eventRef ?? "")) ?? "";
     expect(eventText).toContain(INBOX_UNTOLD_RESULTS_PREFACE.text);
-    expect(eventText).toContain(UNTOLD_RESULTS_EVENT.text);
+    expect(eventText).toContain("【用户交代的事】\n看看这三个网站有没有货");
+    expect(eventText).toContain("【那一轮已经对用户说过的】\n我去看。");
+    expect(eventText).toContain(
+      '1. browser（做成了）\n参数：{"url":"https://a.example"}\n给回的内容：甲站没有货',
+    );
     await f.finish(runId, "前三个网站已经看完：都没货。剩下的要不要接着看？");
     expect((await handled).status).toBe("done");
     const visible = await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20);
