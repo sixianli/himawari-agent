@@ -204,7 +204,6 @@ describe("asking Himawari from LINE", () => {
         mainThread: async () => main,
         commands,
         ownerChoice: async () => null,
-        admitted: () => undefined,
       },
       replies: {
         fileNames: async () => [],

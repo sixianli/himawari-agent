@@ -658,9 +658,6 @@ export class ChatDeletionStore {
           WHERE id = ?`,
         )
         .run(titleRef, titleRef === null ? null : "automatic", threadId);
-      this.#database
-        .prepare("DELETE FROM thread_title_search_projection WHERE thread_id = ?")
-        .run(threadId);
     }
     const unused =
       titleRef === null ? null : current?.source === "owner" ? titleRef : current?.titleRef;

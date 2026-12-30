@@ -50,7 +50,6 @@ export * from "./speech-synthesis.js";
 export * from "./state-root-layout.js";
 export * from "./strict-configuration.js";
 export * from "./text-admission.js";
-export * from "./thread-search-projector.js";
 export * from "./thread-signal-hub.js";
 export * from "./trusted-model-provider.js";
 export * from "./unix-socket-path.js";
