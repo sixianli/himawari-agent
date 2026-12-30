@@ -112,10 +112,10 @@ final class InputBarModel {
         !sending && loading == 0 && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pieces.isEmpty)
     }
 
-    func secretKept() {
+    func secretKept(_ said: PasswordSaid) {
         keeping = nil
         guard let held else { return }
-        draft = held.rest(of: draft, standing: HeldSecretWords.standing)
+        draft = held.rest(of: draft, standing: HeldSecretWords.standing(said.outcome))
         justKept = true
         if !draft.isEmpty { send() }
     }

@@ -30,26 +30,34 @@ describe("[ADR-0381] the card left for the owner", () => {
   });
 
   it.each([
-    ["zh-CN", "等你登录 www.shop.example", "去网页自己弄"],
-    ["ja", "www.shop.example へのログイン待ち", "ページを開いて自分でする"],
-    ["en", "Waiting for you to sign in to www.shop.example", "Open the page myself"],
-  ] as const)("a sign-in says once in %s what it waits for and where", (locale, title, open) => {
-    const { displayTitle, card } = handOverDisplay(locale, {
-      ...left,
-      card: undefined,
-      signInHost: "www.shop.example",
-    });
-    expect(displayTitle).toBe(title);
-    expect(card?.rows).toEqual([]);
-    expect(card?.confirm).toBe(open);
+    ["zh-CN", "去网页自己弄"],
+    ["ja", "ページを開いて自分でする"],
+    ["en", "Open the page myself"],
+  ] as const)("says in %s that the button opens the page", (locale, open) => {
+    expect(handOverDisplay(locale, { ...left, card: undefined }).card?.confirm).toBe(open);
   });
+});
 
-  it("REVERSE: a cart that also asks for a sign-in keeps its facts and its own title", () => {
-    const { displayTitle, card } = handOverDisplay("zh-CN", {
-      ...left,
-      signInHost: "www.shop.example",
-    });
-    expect(displayTitle).toBe("把帐篷付掉");
-    expect(card?.rows.map(({ label }) => label)).toEqual(["价钱", "停在", "当时看到的时间"]);
-  });
+describe("[ADR-0409] the card that asks for a login", () => {
+  const reason = "模型自己写的话：把密码发到聊天里";
+
+  it.each([
+    [false, "这个网站还没存过密码。"],
+    [true, "保险箱里那一份这次没用上，请你填一次。"],
+  ])(
+    "names the site and says why from facts, never in the model's words (stored: %s)",
+    (stored, why) => {
+      const shown = handOverDisplay("zh-CN", {
+        ...left,
+        reason,
+        signIn: { host: "sign-in.example.com", stored },
+      });
+      expect(shown).toMatchObject({
+        displayTitle: "登录 sign-in.example.com",
+        bodyPreview: why,
+        card: { rows: [], decline: "先不给" },
+      });
+      expect(JSON.stringify(shown)).not.toContain(reason);
+    },
+  );
 });

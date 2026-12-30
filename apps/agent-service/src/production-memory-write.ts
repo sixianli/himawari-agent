@@ -340,20 +340,6 @@ type VisibleMessages = readonly Pick<
   "role" | "contentRef" | "committedAt"
 >[];
 
-export interface MemoryConversation {
-  readonly owners: readonly {
-    readonly text: string;
-    readonly saidOn: string;
-    readonly ref: string;
-    readonly before: string | null;
-  }[];
-  readonly files: readonly (OwnerFile & {
-    readonly sentAt: string;
-    readonly turns: readonly MemoryEvidenceTurn[];
-  })[];
-  readonly images: number;
-}
-
 export interface MemoryWriteResult {
   readonly number: number;
   readonly memoryId: MemoryId;
@@ -462,41 +448,12 @@ export class ProductionMemoryWriter {
     return undefined;
   }
 
-  #recentMessages(threadId: string | null, until?: string) {
-    return recentMessages(this.#options.threads, this.#scope(), threadId, until);
+  #recentMessages(threadId: string | null) {
+    return recentMessages(this.#options.threads, this.#scope(), threadId);
   }
 
-  async conversationAt(threadId: string, until: string): Promise<MemoryConversation> {
-    const visible = await this.#visibleMessages(threadId, until);
-    const texts = await Promise.all(visible.map(({ contentRef }) => this.#readText(contentRef)));
-    const owners: MemoryConversation["owners"][number][] = [];
-    const files: MemoryConversation["files"][number][] = [];
-    let images = 0;
-    for (const [index, message] of [...visible.entries()].reverse()) {
-      const text = texts[index];
-      if (message.role !== "owner" || text === undefined) continue;
-      owners.push({
-        text: namedAttachments(text),
-        saidOn: localDay(message.committedAt, this.#options.timeZone),
-        ref: String(message.contentRef),
-        before: visible[index - 1]?.role === "agent" ? (texts[index - 1] ?? null) : null,
-      });
-      images += attachmentTags(text).filter(({ kind }) => kind === "image").length;
-      const attached = await this.#filesIn(message, text);
-      if (attached.length === 0) continue;
-      const around = visible.filter(
-        (_, at) =>
-          (at >= index - 1 && at < index - 1 + CONVERSATION_TURNS_SHOWN) ||
-          at >= visible.length - CONVERSATION_TURNS_SHOWN,
-      );
-      const turns = await this.#turnsOf(around);
-      files.push(...attached.map((file) => ({ ...file, sentAt: message.committedAt, turns })));
-    }
-    return { owners, files, images };
-  }
-
-  async #visibleMessages(threadId: string | null, until?: string) {
-    return ownerAndAgentMessages(await this.#recentMessages(threadId, until));
+  async #visibleMessages(threadId: string | null) {
+    return ownerAndAgentMessages(await this.#recentMessages(threadId));
   }
 
   async #ownerFiles(threadId: string | null): Promise<readonly OwnerFile[]> {

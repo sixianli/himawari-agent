@@ -45,45 +45,57 @@ const WORDING: Readonly<
     Locale,
     {
       readonly title: string;
-      readonly signIn: (host: string) => string;
       readonly page: string;
       readonly seenAt: string;
       readonly takeOver: string;
       readonly open: string;
       readonly decline: string;
       readonly clear: string;
+      readonly signInTitle: (host: string) => string;
+      readonly signInFirst: string;
+      readonly signInAgain: string;
+      readonly signInDecline: string;
     }
   >
 > = Object.freeze({
   "zh-CN": {
     title: "需要你来一下",
-    signIn: (host) => `等你登录 ${host}`,
     page: "停在",
     seenAt: "当时看到的时间",
     takeOver: "去网页自己弄",
     open: "打开网页",
     decline: "先不用",
     clear: "清掉",
+    signInTitle: (host) => `登录 ${host}`,
+    signInFirst: "这个网站还没存过密码。",
+    signInAgain: "保险箱里那一份这次没用上，请你填一次。",
+    signInDecline: "先不给",
   },
   en: {
     title: "Himawari needs you for a moment",
-    signIn: (host) => `Waiting for you to sign in to ${host}`,
     page: "Stopped at",
     seenAt: "As seen at",
     takeOver: "Open the page myself",
     open: "Open the page",
     decline: "Not now",
     clear: "Clear it",
+    signInTitle: (host) => `Sign in to ${host}`,
+    signInFirst: "There's no saved password for this site yet.",
+    signInAgain: "The one in your vault wasn't used this time. Please fill it in once.",
+    signInDecline: "Not now",
   },
   ja: {
     title: "少し代わってほしい",
-    signIn: (host) => `${host} へのログイン待ち`,
     page: "止まっている所",
     seenAt: "確認した時刻",
     takeOver: "ページを開いて自分でする",
     open: "ページを開く",
     decline: "今はしない",
     clear: "消す",
+    signInTitle: (host) => `${host} にログイン`,
+    signInFirst: "このサイトのパスワードはまだ保存されていません。",
+    signInAgain: "金庫にあるものは今回使えませんでした。一度入力してください。",
+    signInDecline: "今は渡さない",
   },
 });
 
@@ -107,27 +119,36 @@ export function handOverDisplay(
     readonly timeZone: string;
     readonly card: SubmissionCard | undefined;
     readonly clears: boolean;
-    readonly signInHost?: string;
+    readonly signIn?: { readonly host: string; readonly stored: boolean };
   },
 ): ApprovalDisplayInput {
   const wording = WORDING[locale];
-  const { reason, page, seenAt, timeZone, card, clears, signInHost } = left;
+  const { reason, page, seenAt, timeZone, card, clears, signIn } = left;
+  if (signIn)
+    return {
+      displayTitle: wording.signInTitle(signIn.host),
+      bodyPreview: signIn.stored ? wording.signInAgain : wording.signInFirst,
+      origin: null,
+      card: {
+        rows: [],
+        warnings: [],
+        fields: [],
+        confirm: wording.takeOver,
+        decline: wording.signInDecline,
+      },
+    };
   const place = [page.title.trim(), new URL(page.url).hostname].filter(Boolean).join(" · ");
   return {
-    displayTitle: card?.title ?? (signInHost ? wording.signIn(signInHost) : wording.title),
+    displayTitle: card?.title ?? wording.title,
     bodyPreview: reason,
     origin: null,
     card: {
       rows: [
         ...(card?.rows ?? []),
-        ...(card || !signInHost
-          ? [
-              {
-                label: wording.page,
-                value: approvalBodyPreview(place, APPROVAL_CARD_TEXT_MAX_CHARACTERS) ?? "",
-              },
-            ]
-          : []),
+        {
+          label: wording.page,
+          value: approvalBodyPreview(place, APPROVAL_CARD_TEXT_MAX_CHARACTERS) ?? "",
+        },
         ...(card ? [{ label: wording.seenAt, value: clockText(locale, seenAt, timeZone) }] : []),
       ],
       warnings: card ? [...card.also] : [],
@@ -254,7 +275,7 @@ export class ProductionBrowserHandOvers {
       summary: renderPrompt(
         approval.status === "approved" ? BROWSER_HANDED_BACK_EVENT : await this.#declined(handOver),
         {
-          reason: display?.bodyPreview ?? "",
+          reason: handOver.reason ?? display?.bodyPreview ?? "",
           leftAt: requestedAt,
           url: handOver.url,
         },
