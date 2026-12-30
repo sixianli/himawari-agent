@@ -1028,7 +1028,7 @@ public enum DemoChatFixtures {
                 message("m2", 2, role: "agent", at: start.addingTimeInterval(9), options: options("set-1", state: "open", [
                     ("o1", "查哪家最便宜", nil),
                     ("o2", "发售前一天提醒我", nil),
-                    (MessageOptions.dismissId, "不用了", nil),
+                    ("o3", "看二手", nil),
                 ])),
             ],
             runs: [],
@@ -1092,8 +1092,7 @@ public enum DemoChatFixtures {
                 message("m2", 2, role: "agent", at: start.addingTimeInterval(9), options: options("set-3", state: "open", [
                     ("o1", "采用《先问为什么》", nil),
                     ("o2", "采用《复利不只在钱上》", nil),
-                    ("o3", "两条都写进去", nil),
-                    (MessageOptions.dismissId, "都不要", nil),
+                    ("o3", "两条都要", nil),
                 ])),
             ],
             runs: [],

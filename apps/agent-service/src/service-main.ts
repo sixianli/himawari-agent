@@ -293,10 +293,12 @@ import { ProductionOwedControl } from "./production-owed-control.js";
 import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import {
+  ownerWordsDependencies,
   productionOutboundContentGate,
   productionOwnerIntentGate,
   productionPurchaseCheck,
   productionSubmissionCheck,
+  readRunRequest,
 } from "./production-owner-intent.js";
 import { ProductionOwnerSteering } from "./production-owner-steering.js";
 import { ProductionPasswordAsks } from "./production-password-asks.js";
@@ -2702,9 +2704,16 @@ export async function startTenantRuntime(
         payloads,
         protector,
       });
+      const askedOfRun = ownerWordsDependencies({
+        configuration,
+        threads: repository.threadRepository(),
+        payloads,
+        protector,
+      });
       const untoldResults = new ProductionUntoldResults({
         runs: runSources,
         account: (runId) => accounts.read(runId),
+        asked: (run) => readRunRequest(askedOfRun, run),
         onFailure: (runId, error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
