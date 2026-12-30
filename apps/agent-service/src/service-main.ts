@@ -158,6 +158,7 @@ import {
   type PlanLimit,
   PlanUsageBrake,
   pickWhilePlanLasts,
+  usedByWindow,
 } from "./plan-usage-brake.js";
 import {
   appAbilitySource,
@@ -393,7 +394,7 @@ import {
   replaceWaitingCard,
 } from "./production-waiting-cards.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
-import { quickestRouteOf, routeWhenStuck } from "./quick-routes.js";
+import { firstRouteInCalls, quickestRouteOf, routeWhenStuck } from "./quick-routes.js";
 import { retiredMailAddresses } from "./retired-mail-addresses.js";
 import { ModelOutageBreaker } from "./retry-backoff.js";
 import {
@@ -1954,12 +1955,8 @@ export async function startTenantRuntime(
               event,
               state: state.on ? state.reason : "off",
               stopAtPercent: limit.stopAtPercent,
-              ...Object.fromEntries(
-                state.windows.map(({ name, used }) => [
-                  `used_${name.toLowerCase().replace(/[^a-z0-9]+/gu, "_")}`,
-                  used,
-                ]),
-              ),
+              accounts: state.accounts.length,
+              ...usedByWindow(state.accounts),
             }),
         });
         brake.start();
@@ -4780,11 +4777,7 @@ export async function startTenantRuntime(
           otherRoute: (modelRef) =>
             routeWhenStuck(modelRef, conversationModels(), planBrake?.state().on ?? false),
           inCalls: {
-            firstRoute: (modelRef) => {
-              if (callBrake?.state().on !== false) return undefined;
-              const fast = quickestRouteOf(modelRef, conversationModels());
-              return fast === modelRef ? undefined : fast;
-            },
+            firstRoute: (modelRef) => firstRouteInCalls(modelRef, conversationModels(), callBrake),
             onAskedAgain: (request, modelRef) =>
               writeServiceDiagnostic(errorOutput, {
                 component: "agent-service",
