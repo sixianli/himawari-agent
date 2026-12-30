@@ -83,6 +83,7 @@ import {
   type DeviceConnectionsPort,
   type DeviceGatewayAuditFailure,
   type DeviceNotificationHub,
+  type DevicePasswordsPort,
   type DevicePresence,
   type DeviceProgramPort,
   DevicePushService,
@@ -93,10 +94,10 @@ import {
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
   type HttpGatewayClosedConnections,
+  type HttpGatewayFinishedRequest,
   type HttpGatewayPayloadAdmissionPort,
   type HttpGatewayPayloadContentType,
   type HttpGatewayServerOptions,
-  type HttpGatewaySlowRequest,
   PairedDeviceService,
   type PairedDeviceWarning,
   type PerceptionLimitWarning,
@@ -262,6 +263,8 @@ import {
 } from "./production-owner-preferences-control.js";
 import type { ProductionOwnerSteering } from "./production-owner-steering.js";
 import { recordingOwnerStops } from "./production-owner-stops.js";
+import { asksForPassword, type ProductionPasswordAsks } from "./production-password-asks.js";
+import { passwordLines } from "./production-password-lines.js";
 import {
   PRODUCTION_PERCEPTION_OPERATIONS,
   ProductionPerceptionControl,
@@ -430,7 +433,7 @@ export interface ProductionHttpCompositionOptions {
   readonly onVoicePhoneCondition?: ProductionVoiceOptions["onPhoneCondition"];
   readonly voiceEar?: ProductionVoiceOptions["ear"];
   readonly voicePictures?: ProductionVoiceOptions["voicePictures"];
-  readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
+  readonly onRequestFinished?: (request: HttpGatewayFinishedRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
   readonly onSearchIndexDiagnostic?: (event: Record<string, string>) => void;
@@ -449,6 +452,10 @@ export interface ProductionHttpCompositionOptions {
   readonly owedControl?: Pick<ProductionOwedControl, "query" | "execute" | "notices">;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly macChromeCards?: Pick<MacChromeCards, "registerSource" | "attach" | "answered">;
+  readonly passwordAsks?: Pick<
+    ProductionPasswordAsks,
+    "registerSource" | "attach" | "answered" | "open"
+  >;
   readonly vault?: VaultService;
   readonly browserTools?: Pick<
     ProductionBrowserTools,
@@ -1561,7 +1568,12 @@ export async function createProductionHttpComposition(
                 await repository
                   .authorizationStore()
                   .listApprovals(ownerId, agentId, { status: "pending" })
-              ).filter((approval) => approval.runId === runId),
+              )
+                .filter((approval) => approval.runId === runId)
+                .map((approval) => ({
+                  id: approval.id,
+                  asksForPassword: asksForPassword(approval),
+                })),
           },
           now: clock,
           onDiagnostic: options.chatApps.onDiagnostic,
@@ -1610,6 +1622,14 @@ export async function createProductionHttpComposition(
   if (macChromeCards) {
     macChromeCards.registerSource(inbox.inbox.sources);
     macChromeCards.attach(inbox.inbox, {
+      mainThread,
+      openSubthread: async (threadId) => Boolean(await subthreads?.open(threadId)),
+    });
+  }
+  const passwordAsks = mainThreadInbox && options.passwordAsks;
+  if (passwordAsks) {
+    passwordAsks.registerSource(inbox.inbox.sources);
+    passwordAsks.attach(inbox.inbox, {
       mainThread,
       openSubthread: async (threadId) => Boolean(await subthreads?.open(threadId)),
     });
@@ -1797,7 +1817,6 @@ export async function createProductionHttpComposition(
     : undefined;
   const pairedDevices = new PairedDeviceService({
     store: repository.pairedDevices(),
-    sessions: sessionsState,
     configuration: () => deviceConfiguration,
     ownerActive: async (scope) => {
       if (scope.ownerId !== ownerId || scope.agentId !== agentId) return false;
@@ -2154,6 +2173,7 @@ export async function createProductionHttpComposition(
     approvalAnswers ||
     browserHandOvers ||
     macChromeCards ||
+    passwordAsks ||
     options.heldFiles ||
     soul ||
     skillTrials
@@ -2161,6 +2181,7 @@ export async function createProductionHttpComposition(
           onApprovalResolved: async (approval) => {
             if (await browserHandOvers?.answered(approval)) return;
             if (await macChromeCards?.answered(approval)) return;
+            if (await passwordAsks?.answered(approval)) return;
             await approvalAnswers?.answered(approval);
             if (await soul?.proposals.answered(approval)) return;
             await options.deviceActions?.service.reconcile(approval.id);
@@ -2444,6 +2465,25 @@ export async function createProductionHttpComposition(
         }
       : {}),
   });
+  const passwordSaid = passwordLines({
+    ownerId,
+    agentId,
+    threads: {
+      threadVisible: execution.threadVisible.bind(execution),
+      listRuns: threads.listRuns.bind(threads),
+    },
+    commands: threadCommands,
+    payloads: repository.payloadStore(ownerId, agentId),
+    protector: payloadProtector,
+    locale: async () =>
+      (await repository.ownerPreferences().read({ ownerId, agentId })).locale ?? "zh-CN",
+    now: clock,
+  });
+  const passwords: DevicePasswordsPort = {
+    ...passwordSaid,
+    open: async ({ approvalRequestId, password }) =>
+      (await passwordAsks?.open(approvalRequestId, password)) ?? "gone",
+  };
   const app = buildHttpGatewayServer({
     ...routeOptions(
       configuration,
@@ -2570,6 +2610,8 @@ export async function createProductionHttpComposition(
           }
         : {}),
       ...(options.projectProgram ? { program: options.projectProgram } : {}),
+      passwords: (scope: PairedDeviceScope) =>
+        scope.ownerId === ownerId && scope.agentId === agentId ? passwords : undefined,
       ...(options.browserTools
         ? (() => {
             const port = deviceBrowser({
@@ -2620,7 +2662,7 @@ export async function createProductionHttpComposition(
         ? { prefetch: utterancePrefetch(options.queryPrefetch, perception, agentId) }
         : {}),
     },
-    ...(options.onSlowRequest ? { onSlowRequest: options.onSlowRequest } : {}),
+    ...(options.onRequestFinished ? { onRequestFinished: options.onRequestFinished } : {}),
     ...(options.onClosed ? { onClosed: options.onClosed } : {}),
   });
   if (options.appConnections) registerAppConnectionRoutes(app, options.appConnections);
@@ -2736,6 +2778,7 @@ export async function createProductionHttpComposition(
         dataExportJobs.close(),
         ...(chatDeletion ? [chatDeletion.stop()] : []),
       ]);
+      await pairedDevices.settled();
       if (unixSocketPath !== undefined && unixSocketIdentity !== undefined) {
         const identity = unixSocketIdentity;
         unixSocketIdentity = undefined;

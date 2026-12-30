@@ -734,7 +734,7 @@ export const PROJECT_FIELDS: Readonly<Record<ProjectAction, ActionFields>> = {
 
 function siteArgument(value: unknown): string | undefined {
   if (value === undefined) return undefined;
-  const site = textArgument(value, PATH_LIMIT);
+  const site = textArgument(value, PATH_LIMIT, "url");
   if (!URL.canParse(site) || new URL(site).protocol !== "https:")
     throw wrongArgument("url", "not_allowed_value");
   return new URL(site).href;
@@ -744,12 +744,12 @@ function optionsArgument(value: unknown): readonly string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length === 0 || value.length > OPTIONS_LIMIT)
     throw wrongArgument("options", "not_allowed_value");
-  return [...new Set(value.map((item) => oneLine(textArgument(item, OPTION_LIMIT))))];
+  return [...new Set(value.map((item) => oneLine(textArgument(item, OPTION_LIMIT, "options"))))];
 }
 
 function requirementsArgument(value: unknown): readonly AcceptanceRequirement[] {
   if (!Array.isArray(value) || value.length === 0) throw wrongArgument("done_when", "missing");
-  const texts = value.map((item) => oneLine(textArgument(item, TEXT_LIMIT)));
+  const texts = value.map((item) => oneLine(textArgument(item, TEXT_LIMIT, "done_when")));
   return [...new Set(texts)].map((text) => ({ id: `r:${digest(text)}`, text }));
 }
 
@@ -1017,14 +1017,15 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const name = this.#name(args["project"]);
     const existing = await this.#options.store.read({ ...this.#scope, name });
     if (action === "tell" && !existing) throw new ProjectToolError("UNKNOWN_PROJECT");
-    const idea = args["idea"] === undefined ? undefined : textArgument(args["idea"], TEXT_LIMIT);
+    const idea =
+      args["idea"] === undefined ? undefined : textArgument(args["idea"], TEXT_LIMIT, "idea");
     if (said.length === 0 && existing) throw new ProjectToolError("NOTHING_SAID");
     if (said.length === 0 && idea === undefined) throw wrongArgument("idea", "missing");
     const earlier = await this.#earlier(main, args["earlier"], said);
     const repository =
       args["repository"] === undefined
         ? undefined
-        : oneLine(textArgument(args["repository"], REPOSITORY_LIMIT));
+        : oneLine(textArgument(args["repository"], REPOSITORY_LIMIT, "repository"));
     await authorize(
       said.length > 0 || idea === undefined
         ? undefined
@@ -1074,7 +1075,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     if (!Array.isArray(value) || value.length > EARLIER_LIMIT)
       throw wrongArgument("earlier", "not_allowed_value");
     const wanted = (value as readonly Readonly<Record<string, unknown>>[]).map((one) => ({
-      said: withoutSpaces(textArgument(one["said"], SAID_LIMIT)),
+      said: withoutSpaces(textArgument(one["said"], SAID_LIMIT, "earlier.said")),
       withQuestion: one["with_question"] === true,
       messageId: undefined as string | undefined,
     }));
@@ -1161,7 +1162,8 @@ export class ProductionProjectWork implements ProjectRunEndings {
       readonly names?: (words: string) => boolean;
     },
   ): Promise<void> {
-    const text = input.said === undefined ? undefined : textArgument(input.said, SAID_LIMIT);
+    const text =
+      input.said === undefined ? undefined : textArgument(input.said, SAID_LIMIT, "said");
     const words =
       text === undefined ? undefined : await this.#talk.said(project, { text, after: input.after });
     if (!words) throw new ProjectToolError("NEEDS_OWNER_WORDS");
@@ -1243,7 +1245,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     args: Readonly<Record<string, unknown>>,
   ): Promise<ProjectToolResult> {
     const { line } = await this.#started(project, args["line"]);
-    const path = args["path"] === undefined ? "" : textArgument(args["path"], PATH_LIMIT);
+    const path = args["path"] === undefined ? "" : textArgument(args["path"], PATH_LIMIT, "path");
     const { kind, text, entries, sizeBytes } = await this.#options.repository.read(
       line,
       null,
@@ -1265,7 +1267,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
   ): Promise<ProjectToolResult> {
     const kind = args["kind"] as ProjectSpeech;
     if (!PROJECT_SPEECHES.includes(kind)) throw wrongArgument("kind", "not_allowed_value");
-    const text = textArgument(args["text"], TEXT_LIMIT);
+    const text = textArgument(args["text"], TEXT_LIMIT, "text");
     const budgetMicros = budgetArgument(args["budget"]);
     const everyProject = args["every_project"] === true;
     if (kind !== "ask")
@@ -1300,7 +1302,11 @@ export class ProductionProjectWork implements ProjectRunEndings {
       ...(budgetMicros === undefined ? [] : [budgetSubject(budgetMicros, everyProject)]),
       ...(args["repository"] === undefined
         ? []
-        : [repositorySubject(oneLine(textArgument(args["repository"], REPOSITORY_LIMIT)))]),
+        : [
+            repositorySubject(
+              oneLine(textArgument(args["repository"], REPOSITORY_LIMIT, "repository")),
+            ),
+          ]),
     ];
     for (const subject of subjects)
       await this.#options.store.noteQuestion({
@@ -2050,9 +2056,9 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const { name } = coordinated;
     const order: ProjectOrder = {
       title: this.#title(args["title"]),
-      goal: textArgument(args["goal"], TEXT_LIMIT),
-      background: textArgument(args["background"], TEXT_LIMIT),
-      avoid: textArgument(args["avoid"], TEXT_LIMIT),
+      goal: textArgument(args["goal"], TEXT_LIMIT, "goal"),
+      background: textArgument(args["background"], TEXT_LIMIT, "background"),
+      avoid: textArgument(args["avoid"], TEXT_LIMIT, "avoid"),
       ...this.#requirementsInStages(args),
       since: this.#options.clock.now(),
       ...(args["publish"] === true
@@ -2223,17 +2229,20 @@ export class ProductionProjectWork implements ProjectRunEndings {
       const args = item as Readonly<Record<string, unknown>>;
       const readOnly = args["read_only"] === true;
       const list = (name: string) => (args[name] ?? []) as readonly unknown[];
-      const paths = (name: string) => list(name).map((path) => textArgument(path, PATH_LIMIT));
+      const paths = (name: string) =>
+        list(name).map((path) => textArgument(path, PATH_LIMIT, `lines.${name}`));
       return {
         title: this.#title(args["title"]),
-        text: textArgument(args["text"], TEXT_LIMIT),
+        text: textArgument(args["text"], TEXT_LIMIT, "text"),
         requirements: readOnly ? [] : requirementsArgument(args["done_when"]),
         covers: readOnly ? [] : this.#numbered(list("covers"), whole, "lines.covers"),
         touches: readOnly ? [] : paths("touches"),
         keeps: readOnly ? [] : paths("keeps"),
         uses: readOnly ? [] : paths("uses"),
         ...(readOnly ? { readOnly } : {}),
-        after: list("after").map((title) => oneLine(textArgument(title, REPOSITORY_LIMIT))),
+        after: list("after").map((title) =>
+          oneLine(textArgument(title, REPOSITORY_LIMIT, "lines.after")),
+        ),
       };
     });
     if (new Set(lines.map(({ title }) => title)).size < lines.length)
@@ -2704,7 +2713,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
   }
 
   #pieceNamed(pieces: readonly ProjectPiece[], value: unknown): ProjectPiece {
-    const wanted = oneLine(textArgument(value, REPOSITORY_LIMIT));
+    const wanted = oneLine(textArgument(value, REPOSITORY_LIMIT, "line"));
     const found = pieces.filter(({ threadId, title }) => threadId === wanted || title === wanted);
     if (found.length !== 1)
       throw new ProjectToolError(
@@ -2790,7 +2799,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     args: Readonly<Record<string, unknown>>,
   ): Promise<ProjectToolResult> {
     const { store, desk, clock } = this.#options;
-    const text = textArgument(args["text"], TEXT_LIMIT);
+    const text = textArgument(args["text"], TEXT_LIMIT, "text");
     const pieces = await this.#pieces(project);
     const told = ((args["tell"] ?? []) as readonly unknown[]).map((title) =>
       this.#pieceNamed(pieces, title),
@@ -2816,7 +2825,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     project: ProjectRecord,
     args: Readonly<Record<string, unknown>>,
   ): Promise<ProjectToolResult> {
-    const id = textArgument(args["note"], REPOSITORY_LIMIT);
+    const id = textArgument(args["note"], REPOSITORY_LIMIT, "note");
     const at = { ...this.#scope, projectId: project.id, id };
     if (!(await this.#options.store.removeNote(at)))
       throw wrongArgument("note", "not_allowed_value");
@@ -3323,7 +3332,9 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const { github } = this.#options;
     const kept = await github?.home(project.id);
     const asked =
-      wanted === undefined ? undefined : oneLine(textArgument(wanted, REPOSITORY_LIMIT));
+      wanted === undefined
+        ? undefined
+        : oneLine(textArgument(wanted, REPOSITORY_LIMIT, "repository"));
     if (kept) {
       const [, short] = kept.repository.split("/");
       if (
@@ -3405,7 +3416,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     args: Readonly<Record<string, unknown>>,
   ): Promise<ProjectToolResult> {
     const { line } = await this.#started(project, args["line"]);
-    const text = textArgument(args["text"], TEXT_LIMIT);
+    const text = textArgument(args["text"], TEXT_LIMIT, "text");
     const added = args["done_when"] === undefined ? [] : requirementsArgument(args["done_when"]);
     const title = added.length === 0 ? undefined : this.#title(args["title"]);
     if ((await this.#options.desk.remainingMicros(line.threadId)) <= 0)
@@ -4385,13 +4396,13 @@ export class ProductionProjectWork implements ProjectRunEndings {
   }
 
   #name(value: unknown): string {
-    return oneLine(textArgument(value, NAME_LIMIT));
+    return oneLine(textArgument(value, NAME_LIMIT, "project"));
   }
 
   #title(value: unknown): string {
     if (missingArguments({ title: value }, ["title"]).length > 0)
       throw wrongArgument("title", "missing");
-    return oneLine(textArgument(value, TITLE_LIMIT));
+    return oneLine(textArgument(value, TITLE_LIMIT, "title"));
   }
 
   async #get<Value>(ref: string): Promise<Value> {

@@ -26,7 +26,7 @@ public final class ScrollHitchMeter: NSObject {
         active.append(screen)
         guard link == nil else { return }
         pace = FramePace()
-        workSeen = MainWork.shared.totals
+        workSeen = MainWork.shared.reading()
         let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
         link.preferredFrameRateRange = Self.rate
         link.add(to: .main, forMode: .common)
@@ -62,7 +62,7 @@ public final class ScrollHitchMeter: NSObject {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
-        let done = MainWork.shared.totals
+        let done = MainWork.shared.reading()
         defer { workSeen = done }
         guard let frame = pace.tick(shown: link.timestamp, due: link.targetTimestamp), let screen = active.last else { return }
         tally.frame(screen: screen, interval: frame.interval, expected: frame.promised, work: done.since(workSeen), at: Date())

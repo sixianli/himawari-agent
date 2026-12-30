@@ -135,6 +135,8 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = {
   subthread: words("子任务", "Subtask", "サブタスク"),
   project: words("项目", "Project", "プロジェクト"),
   purpose: words("为了什么", "Purpose", "目的"),
+  for: words("用在哪里", "Used For", "用途"),
+  site: words("网站", "Website", "サイト"),
   reason: words("原因", "Reason", "理由"),
   because: words("现在靠什么能办", "Possible Now With", "今できる理由"),
   owed: words("欠着的事", "Owed", "持ち越したこと"),
