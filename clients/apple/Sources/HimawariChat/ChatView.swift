@@ -336,11 +336,11 @@ public struct ChatView: View {
                 size: keyboardUp || showsBrowser ? .mini : sightEnlarged ? .full : .card,
                 top: sightTop,
                 picture: sightPicture(camera),
-                resize: {
+                resize: showsBrowser && !keyboardUp ? nil : {
                     if keyboardUp {
                         inputFocused = false
                         typingInCall = false
-                    } else if !showsBrowser {
+                    } else {
                         sightEnlarged.toggle()
                     }
                 },

@@ -14,7 +14,7 @@ struct CallSightWindow: View {
     let size: Size
     let top: CGFloat
     let picture: AnyView
-    let resize: () -> Void
+    let resize: (() -> Void)?
     let covers: (CGFloat) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -63,8 +63,14 @@ struct CallSightWindow: View {
 
     @ViewBuilder
     private var controls: some View {
+        if let resize { controls(resize) }
+    }
+
+    @ViewBuilder
+    private func controls(_ resize: @escaping () -> Void) -> some View {
         if size == .mini {
             Button(action: resize) { Color.clear.contentShape(Rectangle()) }
+                .keepsKeyboardOnTap()
                 .accessibilityLabel(Text(L.text("voice.sight.enlarge")))
                 .accessibilityIdentifier("voice.sight.size")
         } else {
