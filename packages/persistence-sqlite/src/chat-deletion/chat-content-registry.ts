@@ -67,7 +67,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     approval_requests automatic_action_reviews
     gateway_run_snapshots gateway_stream_events round_titles missed_records
     held_file_changes run_background_holds conversation_heads conversation_segments
-    vault_release_requests device_actions run_set_asides file_labels step_results soul_proposals`,
+    vault_release_requests device_actions run_set_asides answers_under_way file_labels step_results soul_proposals`,
     taken(run()),
   ),
   thread_task_changes: taken(run()),
@@ -78,7 +78,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   run_message_folds: follows("thread_messages"),
   message_urgency: follows("thread_messages"),
   ...all(
-    "run_retries run_carried_words chat_app_messages owed_requests tool_recovery_waits thread_message_speech owner_word_receipts project_words project_sayings",
+    "run_retries run_carried_words chat_app_messages owed_requests tool_recovery_waits thread_message_speech owner_word_receipts answer_places project_words project_sayings",
     follows("thread_messages"),
   ),
   thread_search_projection: follows("thread_messages"),

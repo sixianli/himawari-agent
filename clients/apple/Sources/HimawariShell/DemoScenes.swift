@@ -393,6 +393,9 @@ enum DemoScene: String, CaseIterable {
     case wordsSeparate = "next-24-words-separate"
     case wordsHeld = "next-24-words-held"
     case wordsJustDone = "next-24-words-just-done"
+    case twoQuestions = "next-26-two-questions"
+    case answerOutOfSight = "next-26-answer-out-of-sight"
+    case answeredBelow = "next-26-answered-below"
     case tasksQuiet = "next-25-tasks-quiet"
     case handoverTyping = "19-senses-6-share-sheet"
     case handoverTooMany = "19-senses-6b-share-too-many"
@@ -632,6 +635,12 @@ struct DemoSceneView: View {
             DemoWordsChat(.held)
         case .wordsJustDone:
             DemoWordsChat(.justDone)
+        case .twoQuestions:
+            DemoTwoQuestionsChat(.bothOnScreen)
+        case .answerOutOfSight:
+            DemoTwoQuestionsChat(.firstOutOfSight)
+        case .answeredBelow:
+            DemoTwoQuestionsChat(.secondAnsweredFirst)
         case .tasksQuiet:
             DemoTasksPage(state: DemoChatFixtures.backgroundWork(empty: true), quiet: true)
         case .chatHandOverLive:
@@ -1255,6 +1264,26 @@ struct DemoWordsChat: View {
     var body: some View {
         ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatPlaceWords, { [store] _, messageId, jobRunId in await store.demoPlaceWords(messageId, changing: jobRunId) })
+    }
+}
+
+struct DemoTwoQuestionsChat: View {
+    private static let firstAnswerAfter = Duration.seconds(2)
+    let scene: DemoChatFixtures.TwoQuestions
+    @State private var store: ChatStore
+
+    init(_ scene: DemoChatFixtures.TwoQuestions) {
+        self.scene = scene
+        _store = State(initialValue: .demo(DemoChatFixtures.twoQuestions(scene)))
+    }
+
+    var body: some View {
+        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
+            .task {
+                guard scene != .secondAnsweredFirst else { return }
+                try? await Task.sleep(for: Self.firstAnswerAfter)
+                if !Task.isCancelled { DemoChatFixtures.finishTheFirstAnswer(store) }
+            }
     }
 }
 

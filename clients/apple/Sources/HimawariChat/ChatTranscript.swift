@@ -134,6 +134,8 @@ struct TranscriptStage: View {
     @State private var atLatest = false
     @State private var landedOnLatest = false
     @State private var position = ScrollPosition(edge: .bottom)
+    @State private var onScreen: Set<String> = []
+    private static let shownShare = 0.05
     private static let end = "transcript.end"
     static let landingSettle = Duration.milliseconds(600)
     static let widenedSettle = Duration.milliseconds(80)
@@ -167,6 +169,8 @@ struct TranscriptStage: View {
             farFromLatest: farFromLatest,
             nearLatest: { state.nearLatest = $0 },
             nearTop: { showMore?() },
+            watched: state.watched,
+            found: { state.found($0, $1) },
             scrollsToTopAfter: scrollToTopAfter
         )
         .environment(\.timeRevealWidth, timeRevealWidth)
@@ -201,10 +205,27 @@ struct TranscriptStage: View {
                     }
                 }
         }
+        .task(id: WatchedAnswer(rowId: state.watched, onScreen: state.watched == nil ? [] : onScreen)) {
+            guard let watched = state.watched else { return }
+            try? await Task.sleep(for: Self.widenedSettle)
+            if !Task.isCancelled { state.found(watched, spot(of: watched)) }
+        }
         .onChange(of: threadId) { _, _ in
             userHasScrolled = false
             landedOnLatest = false
         }
+    }
+
+    private struct WatchedAnswer: Equatable {
+        let rowId: String?
+        let onScreen: Set<String>
+    }
+
+    private func spot(of rowId: String) -> AnswerSpot {
+        if onScreen.contains(rowId) { return .onScreen }
+        let order = models.map(\.row.id)
+        guard let place = order.firstIndex(of: rowId), let first = order.firstIndex(where: onScreen.contains) else { return .above }
+        return place < first ? .above : .below
     }
 
     private var scroll: some View {
@@ -214,6 +235,9 @@ struct TranscriptStage: View {
                     ForEach(models, id: \.row.id) { model in
                         ChatRowView(model: model, actions: actions)
                             .equatable()
+                            .onScrollVisibilityChange(threshold: Self.shownShare) { shows in
+                                if shows { onScreen.insert(model.row.id) } else { onScreen.remove(model.row.id) }
+                            }
                     }
                 }
                 .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
@@ -269,15 +293,29 @@ struct TranscriptStage: View {
 
 struct JumpToLatestSpot: View {
     let state: TranscriptState
+    let words: (_ messageId: String) -> String
+    let jump: (_ messageId: String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        JumpToLatestButton { state.goToLatest() }
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, DesignTokens.Chat.edgeJumpGap)
-            .onAppear { MainWork.shared.note(MainWork.jumpButtonBuilt) }
-            .opacity(state.farFromLatest ? 1 : 0)
-            .disabled(!state.farFromLatest)
-            .allowsHitTesting(state.farFromLatest)
-            .accessibilityHidden(!state.farFromLatest)
+        let offScreen = state.answerOffScreen
+        HStack(spacing: DesignTokens.Chat.edgeJumpGap) {
+            if let offScreen {
+                AnswerReadyButton(question: words(offScreen.answer.question), above: offScreen.spot == .above) { jump(offScreen.answer.messageId) }
+                    .transition(reduceMotion ? .identity : .opacity)
+            }
+            if offScreen == nil || state.farFromLatest {
+                JumpToLatestButton { state.goToLatest() }
+                    .onAppear { MainWork.shared.note(MainWork.jumpButtonBuilt) }
+                    .opacity(state.farFromLatest ? 1 : 0)
+                    .disabled(!state.farFromLatest)
+                    .allowsHitTesting(state.farFromLatest)
+                    .accessibilityHidden(!state.farFromLatest)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: offScreen?.answer)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
+        .padding(.bottom, DesignTokens.Chat.edgeJumpGap)
     }
 }

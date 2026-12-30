@@ -71,6 +71,7 @@ public final class ChatStore {
     @ObservationIgnored let api: DeviceAPI
     @ObservationIgnored private var stepImages = ImageMemory()
     @ObservationIgnored private var detailsChanges = 0
+    private(set) var wordsNotMoved: Set<String> = []
     @ObservationIgnored private var indexes: [String: (index: TranscriptIndex, checkedAt: Int)] = [:]
     @ObservationIgnored private(set) var indexChecks = 0
     @ObservationIgnored private(set) var readings = RunReadings()
@@ -295,11 +296,12 @@ public final class ChatStore {
 
     func transcriptIndex(in threadId: String) -> TranscriptIndex {
         guard let detail = details[threadId] else { return .empty }
+        let writing = streamingVisibleRuns[threadId] ?? []
         let held = indexes[threadId]
-        if let held, held.checkedAt == detailsChanges { return held.index }
+        if let held, held.checkedAt == detailsChanges, held.index.writing == writing { return held.index }
         indexChecks += 1
-        let index = held.map(\.index).flatMap { $0.covers(messages: detail.messages, runs: detail.runs) ? $0 : nil }
-            ?? TranscriptIndex(messages: detail.messages, runs: detail.runs)
+        let index = held.map(\.index).flatMap { $0.covers(messages: detail.messages, runs: detail.runs, writing: writing) ? $0 : nil }
+            ?? TranscriptIndex(messages: detail.messages, runs: detail.runs, writing: writing)
         indexes[threadId] = (index, detailsChanges)
         return index
     }
@@ -613,9 +615,11 @@ public final class ChatStore {
     }
 
     func placeWords(_ messageId: String, changing jobRunId: String?, in threadId: String, by place: PlaceWords) async throws {
+        wordsNotMoved.remove(messageId)
         do {
             try await place(threadId, messageId, jobRunId)
         } catch {
+            wordsNotMoved.insert(messageId)
             await load(threadId)
             throw error
         }
@@ -635,6 +639,21 @@ public final class ChatStore {
         return before
             .filter { stillGoing[$0.key] == nil && run($0.key, in: threadId)?.progress?.line == .done }
             .values.min().map { now.timeIntervalSince($0) }
+    }
+
+    func roundsFinished(since before: [String: Date], in threadId: String) -> [String] {
+        let stillGoing = roundsUnderWay(in: threadId)
+        return before.filter { stillGoing[$0.key] == nil }.sorted { ($0.value, $0.key) < ($1.value, $1.key) }.map(\.key)
+    }
+
+    func answers(ofRounds runIds: [String], in threadId: String) -> [FinishedAnswer] {
+        let index = transcriptIndex(in: threadId)
+        return runIds.compactMap { runId in
+            guard let progress = run(runId, in: threadId)?.progress, progress.line == .done, let question = progress.forMessageId,
+                  let position = index.firstAnswer(ofRun: runId), case let .message(answer) = index.entries[position]
+            else { return nil }
+            return FinishedAnswer(messageId: answer.messageId, runId: runId, question: question)
+        }
     }
 
     func hasOpenMatter(for messageId: String) -> Bool {

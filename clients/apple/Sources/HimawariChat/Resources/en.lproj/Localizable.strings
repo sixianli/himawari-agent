@@ -11,8 +11,11 @@
 "process.expand" = "Show each step";
 "process.queued" = "In line. Starts when one ahead finishes";
 "process.again" = "Trying again: %@";
-"process.done" = "Done · See the result";
-"process.done.hint" = "Jumps to the result";
+"chat.answeredBelow" = "Answered below";
+"chat.answeredBelow.hint" = "Jumps to the answer";
+"chat.answerReady" = "“%@” is answered";
+"chat.answerReady.above" = "The answer is above. Jumps to it.";
+"chat.answerReady.below" = "The answer is below. Jumps to it.";
 "process.question.hint" = "Goes back to what you asked";
 "process.written" = "%@ written";
 "process.unconfirmed" = "Something went wrong and there is no result";
@@ -364,8 +367,6 @@
 "browser.live.key.ArrowLeft" = "Left";
 "browser.live.key.ArrowRight" = "Right";
 "chat.file.changes" = "See Changes";
-"chat.file.changes.spoken" = "Changes to “%@”";
-"chat.file.changes.counted" = "Changes to “%@”, %@ lines added, %@ lines removed";
 "chat.file.changes.close" = "Close";
 "chat.from.app" = "From %@";
 "chat.sent.to.app" = "Sent to %@";
@@ -444,10 +445,9 @@
 "secret.standing" = "(in the vault)";
 "receipt.sending" = "Passing it on";
 "receipt.waiting" = "This step can’t be stopped; changing it right after";
-"receipt.joined" = "Added to “%@”";
+"receipt.heard" = "Got it";
+"receipt.heard.job" = "Got it, for “%@”";
 "receipt.jobDone" = "That just finished; changing it now";
-"receipt.separate" = "A separate matter, answered on its own";
-"receipt.hint" = "Shows where your words went";
 "receipt.title" = "Where Your Words Went";
 "receipt.said" = "What you said";
 "receipt.into" = "Added to";
@@ -460,9 +460,8 @@
 "receipt.from.done" = "After it had finished · %@";
 "receipt.before" = "Already done before";
 "receipt.kept" = "All kept";
-"receipt.apart" = "Not about this — answer separately";
-"receipt.changes" = "It’s about this after all";
-"receipt.changes.which" = "Which one is it about?";
+"receipt.apart" = "This is a separate matter";
+"receipt.changes.job" = "It’s about “%@”";
 "receipt.unnamed" = "What’s under way";
 "receipt.failed" = "Couldn’t change it. Try again in a moment.";
 "phone.live.close" = "Close";

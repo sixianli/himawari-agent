@@ -869,6 +869,46 @@ describe("[ADR-0375] deleting a round", () => {
     expect(left()).toEqual({ messages: [], text: undefined });
   });
 
+  it("takes where the round's answer stands with it, puts it back, and leaves the other answers in place", () => {
+    for (const id of ["before", "gone"]) {
+      insert("answer_places", {
+        message_id: `message-${id}-agent`,
+        below: 1,
+        started_at: AT,
+      });
+      insert("answers_under_way", {
+        run_id: `run-${id}`,
+        below: 1,
+        started_at: AT,
+      });
+    }
+    const left = () => ({
+      places: database
+        .prepare("SELECT message_id, below FROM answer_places ORDER BY 1")
+        .raw()
+        .all(),
+      underWay: database
+        .prepare("SELECT run_id, below FROM answers_under_way ORDER BY 1")
+        .raw()
+        .all(),
+    });
+    const whole = left();
+    const { bundle } = trash(["message-gone-owner"]);
+    expect(left()).toEqual({
+      places: [["message-before-agent", 1]],
+      underWay: [["run-before", 1]],
+    });
+    store.restore({
+      ...SCOPE,
+      deletionId: "deletion-1",
+      bundle,
+      skillEvidence: [],
+      authority: AUTHORITY,
+      settledAt: LATER,
+    });
+    expect(left()).toEqual(whole);
+  });
+
   it("keeps what is still owed, without the owner's words, and gives those back", () => {
     insert("owed_things", {
       id: "o-1",
