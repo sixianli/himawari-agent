@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const head = "__PKT_COMMIT__";
 const fail = (condition, message) => { if (!condition) throw new Error(message); };
@@ -33,41 +34,34 @@ try {
   throw error;
 }
 writeFileSync(path.join(output, "npm-ls.json"), npmOutput, { mode: 0o600, flag: "wx" });
-const packages = [];
-for (const [relative, item] of Object.entries(lock.packages)) {
-  if (!relative.startsWith("node_modules/") && !relative.includes("/node_modules/")) continue;
-  const filename = path.join(path.dirname(modules), relative);
-  let info;
-  try { info = lstatSync(filename); } catch (error) { if (error.code !== "ENOENT") throw error; }
-  if (!info) { fail(item.optional === true, `P5_REQUIRED_LOCK_PACKAGE_MISSING:${relative}`); packages.push({ path: relative, optional: true, installed: false }); continue; }
-  if (item.link === true) {
-    fail(info.isSymbolicLink() && !path.isAbsolute(readlinkSync(filename)) && path.resolve(path.dirname(filename), readlinkSync(filename)) === path.resolve(path.dirname(modules), item.resolved), `P5_WORKSPACE_LINK_MISMATCH:${relative}`);
-    packages.push({ path: relative, link: true, resolved: item.resolved, installed: true });
-  } else {
-    const metadata = JSON.parse(readFileSync(path.join(filename, "package.json")));
-    fail(info.isDirectory() && metadata.version === item.version, `P5_DEPENDENCY_LOCK_MISMATCH:${relative}`);
-    packages.push({ path: relative, name: metadata.name, version: metadata.version, installed: true });
-  }
-}
-const dependencyRoots = [...new Set(packages.map((item) => { const index = item.path.indexOf("node_modules/"); return item.path.slice(0, index) + "node_modules"; }))].sort();
+const { gateLock } = await import(pathToFileURL(path.join(source, "scripts/ci/install-gate-dependencies.mjs")));
+const needed = Object.entries(gateLock(lock).lock.packages).filter(([relative]) => relative).sort(([left], [right]) => (left < right ? -1 : 1));
+const packages = needed.map(([relative, item]) => {
+  const filename = path.join(path.dirname(modules), relative), metadata = JSON.parse(readFileSync(path.join(filename, "package.json")));
+  fail(lstatSync(filename).isDirectory() && metadata.version === item.version, `P5_DEPENDENCY_LOCK_MISMATCH:${relative}`);
+  return { path: relative, name: metadata.name, version: metadata.version };
+});
+const dependencyRoots = [...new Set(packages.map((item) => `${item.path.slice(0, item.path.indexOf("node_modules/"))}node_modules`))].sort();
 fail(dependencyRoots.includes("node_modules") && dependencyRoots.every((relative) => !path.isAbsolute(relative) && !relative.split("/").includes("..")), "P5_DEPENDENCY_ROOT_INVALID");
 const payload = path.join(output, "payload");
 mkdirSync(payload, { mode: 0o755 });
 const entries = [];
+const made = new Set(["."]);
+function makeDirectory(relative) {
+  if (made.has(relative)) return;
+  makeDirectory(path.posix.dirname(relative));
+  mkdirSync(path.join(payload, relative), { mode: 0o755 });
+  entries.push({ path: relative, type: "directory", mode: 0o755 });
+  made.add(relative);
+}
 function copyTree(filename, relative) {
-  const before = lstatSync(filename), target = path.join(payload, relative);
+  const before = lstatSync(filename);
   if (before.isDirectory()) {
-    mkdirSync(target, { mode: 0o755 });
-    entries.push({ path: relative, type: "directory", mode: 0o755 });
-    for (const name of readdirSync(filename).sort()) copyTree(path.join(filename, name), `${relative}/${name}`);
-  } else if (before.isSymbolicLink()) {
-    const link = readlinkSync(filename), resolved = path.resolve(path.dirname(filename), link);
-    fail(!path.isAbsolute(link) && (dependencyRoots.some((root) => resolved.startsWith(path.resolve(path.dirname(modules), root) + path.sep)) || packages.some((item) => item.link && path.resolve(path.dirname(modules), item.path) === filename && resolved === path.resolve(path.dirname(modules), item.resolved))), `P5_MODULE_LINK_UNSAFE:${relative}`);
-    symlinkSync(link, target);
-    entries.push({ path: relative, type: "symlink", link, mode: 0o777 });
+    makeDirectory(relative);
+    for (const name of readdirSync(filename).sort()) if (name !== "node_modules") copyTree(path.join(filename, name), `${relative}/${name}`);
   } else {
     fail(before.isFile(), `P5_MODULE_SPECIAL_FILE:${relative}`);
-    const bytes = readFileSync(filename), sha256 = hash(bytes), mode = before.mode & 0o111 ? 0o755 : 0o644;
+    const target = path.join(payload, relative), bytes = readFileSync(filename), sha256 = hash(bytes), mode = before.mode & 0o111 ? 0o755 : 0o644;
     copyFileSync(filename, target);
     chmodSync(target, mode);
     entries.push({ path: relative, type: "file", sha256, bytes: bytes.length, mode });
@@ -76,26 +70,12 @@ function copyTree(filename, relative) {
   const after = lstatSync(filename);
   fail(before.dev === after.dev && before.ino === after.ino && before.size === after.size && before.mtimeMs === after.mtimeMs && before.ctimeMs === after.ctimeMs, `P5_MODULE_CHANGED:${relative}`);
 }
-const TOOL_CACHE_ENTRIES = new Set([".vite", ".vite-temp", ".cache"]);
-const NPM_ENTRIES = new Set([".bin", ".package-lock.json"]);
-for (const relative of dependencyRoots) {
-  const target = path.join(payload, relative), root = path.join(path.dirname(modules), relative);
-  const locked = new Set(packages.filter((item) => item.path.startsWith(`${relative}/`) && !item.path.slice(relative.length + 1).includes("/node_modules/")).map((item) => item.path.slice(relative.length + 1).split("/")[0]));
-  mkdirSync(path.dirname(target), { recursive: true, mode: 0o755 });
-  fail(lstatSync(root).isDirectory(), `P5_DEPENDENCY_ROOT_INVALID:${relative}`);
-  mkdirSync(target, { mode: 0o755 });
-  entries.push({ path: relative, type: "directory", mode: 0o755 });
-  for (const name of readdirSync(root).sort()) {
-    if (TOOL_CACHE_ENTRIES.has(name)) continue;
-    fail(locked.has(name) || NPM_ENTRIES.has(name), `P5_MODULE_UNEXPECTED_ENTRY:${relative}/${name}`);
-    copyTree(path.join(root, name), `${relative}/${name}`);
-  }
-}
+for (const item of packages) copyTree(path.join(path.dirname(modules), item.path), item.path);
 entries.sort((a, b) => a.path.localeCompare(b.path));
 const list = path.join(output, "files.list");
 writeFileSync(list, entries.map((item) => item.path).join("\0") + "\0", { mode: 0o600, flag: "wx" });
 const archive = path.join(output, "node-modules.tar.gz");
 execFileSync("tar", ["--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "--hard-dereference", "--no-recursion", "--use-compress-program=gzip -1", "-cf", archive, "-C", payload, "--null", "-T", list], { stdio: "pipe" });
-const record = { schemaVersion: 2, scope: "whole-locked-node-modules", sourceHead: head, node: process.version, platform: `${process.platform}-${process.arch}`, packageLockSha256: hash(lockBytes), lockCheck: { method: "npm ls --all plus lock package identity readback", executable: process.execPath, args: npmArgs, exitCode: 0, outputSha256: hash(npmOutput) }, dependencyRoots, packages, entries, archive: { name: path.basename(archive), bytes: statSync(archive).size, sha256: hash(readFileSync(archive)) } };
+const record = { schemaVersion: 2, scope: "installer-node-modules", sourceHead: head, node: process.version, platform: `${process.platform}-${process.arch}`, packageLockSha256: hash(lockBytes), lockCheck: { method: "npm ls --all plus lock package identity readback", executable: process.execPath, args: npmArgs, exitCode: 0, outputSha256: hash(npmOutput) }, dependencyRoots, packages, entries, archive: { name: path.basename(archive), bytes: statSync(archive).size, sha256: hash(readFileSync(archive)) } };
 writeFileSync(path.join(output, "node-modules.json"), JSON.stringify(record, null, 2) + "\n", { mode: 0o600, flag: "wx" });
 process.stdout.write(JSON.stringify({ output, scope: record.scope, packages: packages.length, entries: entries.length, lockCheckExitCode: 0, archive: record.archive }) + "\n");
