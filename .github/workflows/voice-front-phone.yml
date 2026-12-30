@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: 听写，或者声纹认人
+        description: 听写，声纹认人，或者听写有多大把握加上多久出声
         type: choice
-        options: [words, owner]
+        options: [words, owner, sureness]
         default: words
 permissions:
   contents: read
@@ -24,7 +24,7 @@ env:
 jobs:
   phone:
     name: voice-front/phone
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.what != 'owner') || github.event.label.name == 'voice-front-phone' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.what == 'words') || github.event.label.name == 'voice-front-phone' }}
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -71,15 +71,15 @@ jobs:
           retention-days: 30
   sounds:
     name: voice-front/sounds
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.what == 'owner' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.what != 'words' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: 取公开的普通话录音和风声、海浪声（没有用户数据）
+      - name: 取公开的普通话录音、风声、海浪声和家里街上的声音（没有用户数据）
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          kept="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=voice-front-owner-sounds&per_page=20" --jq '[.artifacts[] | select(.expired | not) | .id][0] // empty')"
+          kept="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=voice-front-public-sounds&per_page=20" --jq '[.artifacts[] | select(.expired | not) | .id][0] // empty')"
           if [ -n "$kept" ] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$kept/zip" > kept.zip && unzip -q kept.zip; then
             tar tf sounds.tar > /dev/null
             exit 0
@@ -90,7 +90,7 @@ jobs:
             echo "::warning::$mirror 取不到，换下一个"
             rm -f speakers.tar.gz
           done
-          mkdir -p sounds/noise
+          mkdir -p sounds/noise sounds/other
           tar xzf speakers.tar.gz -C sounds
           esc=https://raw.githubusercontent.com/karolpiczak/ESC-50/master
           fetch "$esc/meta/esc50.csv" esc50.csv
@@ -99,12 +99,19 @@ jobs:
               fetch "$esc/audio/$file" "sounds/noise/$file"
             done
           done
+          for sound in breathing coughing laughing sneezing snoring footsteps clapping crying_baby brushing_teeth drinking_sipping door_wood_knock mouse_click keyboard_typing door_wood_creaks can_opening washing_machine vacuum_cleaner clock_tick glass_breaking pouring_water toilet_flush siren car_horn engine train dog cat chirping_birds rain; do
+            awk -F, -v sound="$sound" '$4 == sound { print $1 }' esc50.csv | head -8 | while read -r file; do
+              fetch "$esc/audio/$file" "sounds/other/$sound-$file"
+            done
+          done
+          test "$(find sounds/other -name '*.wav' | wc -l)" -eq 232
+          test -s sounds/dev/TRANS.txt
           test "$(find sounds/dev -name '*.wav' | wc -l)" -gt 11000
           test "$(find sounds/noise -name '*.wav' | wc -l)" -eq 32
-          tar cf sounds.tar -C sounds dev noise
+          tar cf sounds.tar -C sounds dev noise other
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: voice-front-owner-sounds
+          name: voice-front-public-sounds
           path: sounds.tar
           if-no-files-found: error
           compression-level: 0
@@ -122,7 +129,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: voice-front-owner-sounds
+          name: voice-front-public-sounds
           path: ${{ runner.temp }}
       - name: 摊开录音
         run: tar xf "$RUNNER_TEMP/sounds.tar" -C "$RUNNER_TEMP"
@@ -131,3 +138,33 @@ jobs:
           swift build --package-path clients/apple -c release --product himawari-listen-eval 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
           tool="$(swift build --package-path clients/apple -c release --show-bin-path)/himawari-listen-eval"
           "$tool" owner-gate --speakers "$RUNNER_TEMP/dev" --noise "$RUNNER_TEMP/noise" | tee -a "$GITHUB_STEP_SUMMARY"
+  sureness:
+    name: voice-front/sureness
+    needs: sounds
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.what == 'sureness' }}
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: voice-front-public-sounds
+          path: ${{ runner.temp }}
+      - name: 摊开录音
+        run: tar xf "$RUNNER_TEMP/sounds.tar" -C "$RUNNER_TEMP"
+      - name: 用 App 里同一段听写和同一个声音量一遍
+        run: |
+          swift build --package-path clients/apple -c release --product himawari-listen-eval 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
+          tool="$(swift build --package-path clients/apple -c release --show-bin-path)/himawari-listen-eval"
+          "$tool" first-sound | tee -a "$GITHUB_STEP_SUMMARY"
+          "$tool" call-words --speakers "$RUNNER_TEMP/dev" --noise "$RUNNER_TEMP/noise" --sounds "$RUNNER_TEMP/other" | tee call-words.txt | grep -E 'CALL_WORDS_|CALL_WORDS (sound|shortWord)' | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: voice-front-sureness
+          path: call-words.txt
+          if-no-files-found: warn
+          retention-days: 30
