@@ -19,17 +19,19 @@ package enum HimawariVoice {
 package final class PhoneVoice: VoiceSpeech, @unchecked Sendable {
     private static let shortest = "好"
     private let synthesizer = AVSpeechSynthesizer()
+    private let loader = AVSpeechSynthesizer()
     private let chosen: Task<String?, Never>
 
     package init(language: String = Locale.preferredLanguages.first ?? Locale.current.identifier) {
         #if os(iOS)
         synthesizer.usesApplicationAudioSession = true
+        loader.usesApplicationAudioSession = true
         #endif
-        chosen = Task.detached(priority: .userInitiated) { [synthesizer] in
+        chosen = Task.detached(priority: .userInitiated) { [loader] in
             let voice = HimawariVoice.chosen(language: language)
             let loadsTheVoice = AVSpeechUtterance(string: Self.shortest)
             loadsTheVoice.voice = voice
-            synthesizer.write(loadsTheVoice) { _ in }
+            loader.write(loadsTheVoice) { _ in }
             return voice?.identifier
         }
     }

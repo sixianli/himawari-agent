@@ -159,8 +159,10 @@ jobs:
         run: |
           swift build --package-path clients/apple -c release --product himawari-listen-eval 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
           tool="$(swift build --package-path clients/apple -c release --show-bin-path)/himawari-listen-eval"
-          "$tool" first-sound | tee -a "$GITHUB_STEP_SUMMARY"
+          spoke=0
+          "$tool" first-sound | tee -a "$GITHUB_STEP_SUMMARY" || spoke=$?
           "$tool" call-words --speakers "$RUNNER_TEMP/dev" --noise "$RUNNER_TEMP/noise" --sounds "$RUNNER_TEMP/other" | tee call-words.txt | grep --line-buffered CALL_WORDS | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$spoke"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
