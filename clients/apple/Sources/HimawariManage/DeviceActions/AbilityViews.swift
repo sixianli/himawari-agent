@@ -60,8 +60,8 @@ struct SenseAbilities: View {
 
     var body: some View {
         let abilities = model.usableAbilities(under: permissionId)
-        if !abilities.isEmpty {
-            AbilitiesListSection(model: model, abilities: abilities)
+        AbilitiesListSection(model: model, abilities: abilities)
+        if model.showsAbilities(under: permissionId) {
             AbilityProblemRow(store: model.abilityStore)
         }
     }
@@ -79,6 +79,8 @@ struct ReadingAbilities: View {
                     AbilityPicker(model: model, ability: ability) { AbilityLabel(ability: ability) }
                 }
             }
+        }
+        if model.showsAbilities(under: permissionId) {
             AbilityProblemRow(store: model.abilityStore)
         }
     }
@@ -88,6 +90,15 @@ struct AbilityProblemRow: View {
     let store: AbilitiesStore
 
     var body: some View {
+        if store.phase == .failed {
+            Section {
+                Button(M.tryAgain) { Task { await store.tryAgain() } }
+            } header: {
+                Text(L.text("abilities.title")).foregroundStyle(Color.hmMuted)
+            } footer: {
+                Text(L.text("abilities.notRead")).foregroundStyle(Color.hmDanger)
+            }
+        }
         if let problem = store.problem {
             Text(problem)
                 .font(.footnote)

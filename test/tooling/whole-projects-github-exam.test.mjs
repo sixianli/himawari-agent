@@ -294,7 +294,7 @@ describe("考场怎样摆题和收场", () => {
       ["b.py", "2"],
     ]);
     await repository.restore();
-    expect(pretend.onMain()).toEqual({ "OLD.md": "原来的" });
+    expect(pretend.onMain()).toEqual({ "README.md": "# 测试仓库\n" });
     expect([...pretend.refs.keys()]).toEqual(["heads/main", "heads/himawari/probe-1/now"]);
     expect(pretend.pulls[0].state).toBe("closed");
   });
@@ -325,11 +325,11 @@ describe("一场考试看不到上一场", () => {
     expect(pretend.onMain()).toEqual({ "README.md": "空的" });
   });
 
-  it("上一场半路断了、代码还留在主分支上，这一场从历史里也翻不到；考完照样放回原来的文件", async () => {
+  it("上一场半路断了、代码还留在主分支上，这一场从历史里也翻不到；考完清空，也不留给下一个用这个仓库的", async () => {
     const { pretend, repository } = await started();
     expect(new Set(pretend.everRead())).toEqual(new Set(["README.md"]));
     await repository.restore();
-    expect(pretend.onMain()).toEqual({ "OLD.md": "原来的" });
+    expect(pretend.onMain()).toEqual({ "README.md": "# 测试仓库\n" });
   });
 
   it("去看上一场的 PR 认得出来；反向：看这一场自己的、只列标题的不算", async () => {

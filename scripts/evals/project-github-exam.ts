@@ -246,10 +246,10 @@ export class ExamRepository {
   }
 
   async #begin(): Promise<string> {
-    const { tree } = await this.#main();
     for (const ref of await this.#refs())
       if (!ref.startsWith(READING_BACK)) await this.#ask("DELETE", `/git/${ref}`);
-    const commit = await this.#commit("空的测试仓库", await this.#tree(NOTHING_YET));
+    const tree = await this.#tree(NOTHING_YET);
+    const commit = await this.#commit("空的测试仓库", tree);
     this.#before = { tree, refs: new Set(await this.#refs()) };
     this.#since = (await this.#recentPulls())[0]?.number ?? 0;
     return commit;
@@ -440,6 +440,6 @@ export class ExamRepository {
       if (await this.#exists(ref)) await this.#ask("DELETE", `/git/${ref}`);
     }
     const { commit } = await this.#main();
-    await this.#commit("考试结束：放回原来的文件", this.#before.tree, commit);
+    await this.#commit("考试结束：清空测试仓库", this.#before.tree, commit);
   }
 }
