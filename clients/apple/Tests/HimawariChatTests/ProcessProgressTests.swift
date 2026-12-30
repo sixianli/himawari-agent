@@ -1,5 +1,6 @@
 import Foundation
 @testable import HimawariCore
+import HimawariDesign
 import Testing
 @testable import HimawariChat
 
