@@ -660,23 +660,23 @@ struct DemoSceneView: View {
         case .answeredBelow:
             DemoTwoQuestionsChat(.secondAnsweredFirst)
         case .busyDay:
-            DemoJobsChat(.busy)
+            DemoJobsChat(day: .busy)
         case .busyDayTasks:
             DemoTasksPage(.busy)
         case .waitingDay:
-            DemoJobsChat(.waiting)
+            DemoJobsChat(day: .waiting)
         case .waitingDayTasks:
             DemoTasksPage(.waiting)
         case .quietDay:
-            DemoJobsChat(.quiet)
+            DemoJobsChat(day: .quiet)
         case .quietDayTasks:
             DemoTasksPage(.quiet)
         case .manyDay:
-            DemoJobsChat(.many)
+            DemoJobsChat(day: .many)
         case .manyDayTasks:
             DemoTasksPage(.many)
         case .emptyDay:
-            DemoJobsChat(.empty)
+            DemoJobsChat(day: .empty)
         case .emptyDayTasks:
             DemoTasksPage(.empty)
         case .chatHandOverLive:
@@ -1267,7 +1267,7 @@ struct DemoJobsChat: View {
     @State private var sheet: HerSheet?
     private let day: DemoDay
 
-    init(_ day: DemoDay) {
+    init(day: DemoDay) {
         self.init(DemoChatFixtures.day(day), actions: day.actions, day: day)
     }
 
@@ -1611,8 +1611,8 @@ private struct DemoTasksPage: View {
 }
 
 private extension DemoChatFixtures {
-    static func day(_ day: DemoDay) -> DemoChatState {
-        switch day {
+    static func day(_ kind: DemoDay) -> DemoChatState {
+        switch kind {
         case .full: backgroundWork()
         case .busy: day(jobs: 2, finished: true)
         case .waiting: day(jobs: 1, finished: true)
