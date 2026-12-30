@@ -211,6 +211,11 @@ jobs:
             const usd = round.questions.reduce((sum, question) => sum + question.usd, 0);
             console.log(`${round.exam.model}：考了 ${round.questions.length}/${round.exam.questionsInSet} 题，答对 ${right} 道，每遍合计 ${usd.toFixed(3)} 美元`);
           ' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: 考完再读一次套餐，写明这场占了多少额度
+        if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs --used
       - name: 留下成绩
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
