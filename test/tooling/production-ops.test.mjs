@@ -4362,8 +4362,7 @@ if (process.argv[2] === "version") {
 }
 const [host, port] = process.env.MAGPIE_ADDR.split(":");
 http.createServer((request, response) => {
-  let body = "";
-  request.on("data", (chunk) => (body += chunk));
+  request.resume();
   request.on("end", () => {
     response.setHeader("content-type", "application/json");
     if (request.url === "/v1/models")
