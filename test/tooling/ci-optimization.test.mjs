@@ -296,6 +296,7 @@ it("PR 手续的提前提醒只提示不拦，红了也不算进 PR 复盘的次
     "scripts/check-incident-runs.mjs",
     "scripts/check-pr-reflection.mjs",
     "scripts/check-pr-safety.mjs",
+    "scripts/check-pr-as-user.mjs",
   ])
     expect(ci).toContain(script);
 });

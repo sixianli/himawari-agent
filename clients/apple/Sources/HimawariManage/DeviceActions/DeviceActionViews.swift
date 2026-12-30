@@ -221,7 +221,7 @@ struct HandOverCard: View {
         }
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
-        if let card = approval.display?.card { ApprovalCardFacts(card: card) }
+        if let card = approval.display?.card, !(card.rows.isEmpty && card.warnings.isEmpty) { ApprovalCardFacts(card: card) }
         if let notice { FailureNote(notice) }
         VStack(spacing: 10) {
             if let signIn {
@@ -599,7 +599,7 @@ public struct ApprovalDetailView: View {
     }
 
     private var picksAllowance: Bool {
-        waits && approval.display?.macChrome == nil && approval.display?.handOver == nil
+        waits && approval.display?.macChrome == nil && approval.display?.handOver == nil && approval.allowanceLimit == nil
     }
 
     private var allowance: some View {

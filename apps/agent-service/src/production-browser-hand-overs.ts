@@ -45,6 +45,7 @@ const WORDING: Readonly<
     Locale,
     {
       readonly title: string;
+      readonly signIn: (host: string) => string;
       readonly page: string;
       readonly seenAt: string;
       readonly takeOver: string;
@@ -56,27 +57,30 @@ const WORDING: Readonly<
 > = Object.freeze({
   "zh-CN": {
     title: "需要你来一下",
+    signIn: (host) => `等你登录 ${host}`,
     page: "停在",
     seenAt: "当时看到的时间",
-    takeOver: "我来操作",
+    takeOver: "去网页自己弄",
     open: "打开网页",
     decline: "先不用",
     clear: "清掉",
   },
   en: {
     title: "Himawari needs you for a moment",
+    signIn: (host) => `Waiting for you to sign in to ${host}`,
     page: "Stopped at",
     seenAt: "As seen at",
-    takeOver: "Take over",
+    takeOver: "Open the page myself",
     open: "Open the page",
     decline: "Not now",
     clear: "Clear it",
   },
   ja: {
     title: "少し代わってほしい",
+    signIn: (host) => `${host} へのログイン待ち`,
     page: "止まっている所",
     seenAt: "確認した時刻",
-    takeOver: "自分で操作",
+    takeOver: "ページを開いて自分でする",
     open: "ページを開く",
     decline: "今はしない",
     clear: "消す",
@@ -103,22 +107,27 @@ export function handOverDisplay(
     readonly timeZone: string;
     readonly card: SubmissionCard | undefined;
     readonly clears: boolean;
+    readonly signInHost?: string;
   },
 ): ApprovalDisplayInput {
   const wording = WORDING[locale];
-  const { reason, page, seenAt, timeZone, card, clears } = left;
+  const { reason, page, seenAt, timeZone, card, clears, signInHost } = left;
   const place = [page.title.trim(), new URL(page.url).hostname].filter(Boolean).join(" · ");
   return {
-    displayTitle: card?.title ?? wording.title,
+    displayTitle: card?.title ?? (signInHost ? wording.signIn(signInHost) : wording.title),
     bodyPreview: reason,
     origin: null,
     card: {
       rows: [
         ...(card?.rows ?? []),
-        {
-          label: wording.page,
-          value: approvalBodyPreview(place, APPROVAL_CARD_TEXT_MAX_CHARACTERS) ?? "",
-        },
+        ...(card || !signInHost
+          ? [
+              {
+                label: wording.page,
+                value: approvalBodyPreview(place, APPROVAL_CARD_TEXT_MAX_CHARACTERS) ?? "",
+              },
+            ]
+          : []),
         ...(card ? [{ label: wording.seenAt, value: clockText(locale, seenAt, timeZone) }] : []),
       ],
       warnings: card ? [...card.also] : [],

@@ -2335,6 +2335,7 @@ export class ProductionBrowserTools {
           timeZone: this.#options.timeZone.current(),
           card,
           clears,
+          ...(signIn ? { signInHost: signIn.host } : {}),
         }),
     );
     await this.#askOwner(turn, true, deadline).catch(() => undefined);

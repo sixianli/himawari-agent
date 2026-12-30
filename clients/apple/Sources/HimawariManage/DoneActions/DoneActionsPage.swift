@@ -44,7 +44,7 @@ struct DoneActionsPage: View {
     }
 
     private func row(_ entry: DoneAction) -> some View {
-        NavigationLink(value: entry.changedFileId == nil ? HerPage.Page.doneAction(entry.entryId) : HerPage.Page.doneActionFile(entry.entryId)) {
+        NavigationLink(value: HerPage.Page.of(entry)) {
             HStack(spacing: 12) {
                 rowText(entry)
                 if let fileId = entry.changedFileId {
