@@ -62,7 +62,8 @@ public enum VoiceCallNow: Sendable, Equatable {
 }
 
 public enum VoiceCallNews: Sendable, Equatable {
-    case state(live: Bool, now: VoiceCallNow = .listening)
+    case state(live: Bool, now: VoiceCallNow = .listening, sees: Bool = false)
+    case stopShowing
     case settle(throughMs: Int)
     case heard(VoiceHeard)
     case speaking(reply: Int, readsMessageId: String?)
@@ -81,7 +82,9 @@ public enum VoiceCallNews: Sendable, Equatable {
         switch type {
         case "state":
             let now = VoiceCallNow(name: object["now"] as? String, about: object["about"] as? String)
-            return (object["state"] as? String).map { .state(live: $0 == "live", now: now) }
+            return (object["state"] as? String).map { .state(live: $0 == "live", now: now, sees: object["sees"] as? Bool ?? false) }
+        case "view":
+            return object["state"] as? String == "close" ? .stopShowing : nil
         case "settle":
             return throughMs.map(VoiceCallNews.settle)
         case "heard":
@@ -120,6 +123,7 @@ public enum VoiceCallFrame: Sendable, Equatable {
     case condition(VoiceGearCondition)
     case stopped(reply: Int, playedMs: Int)
     case played(reply: Int, playedMs: Int)
+    case view(PictureViewState)
     case end
 
     public static let heardLetters = 4000
@@ -140,6 +144,8 @@ public enum VoiceCallFrame: Sendable, Equatable {
             object = ["type": "stopped", "reply": reply, "playedMs": max(0, playedMs)]
         case let .played(reply, playedMs):
             object = ["type": "played", "reply": reply, "playedMs": max(0, playedMs)]
+        case let .view(state):
+            object = ["type": "view", "state": state.rawValue]
         case .end:
             object = ["type": "end"]
         }

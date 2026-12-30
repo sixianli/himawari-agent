@@ -102,6 +102,15 @@ export const TOOL_VIEW_LOOK_QUESTION = fixedPrompt({
   text: "要从画面里知道什么。看画面的模型听不到通话，所以照用户的原话写，并把原话里没说清的补上，例如“用户在修水龙头，问先拧哪一个阀门”。",
 });
 
+export const TOOL_VIEW_CLOSE = fixedPrompt({
+  id: "tools.view-close",
+  purpose: "view_close 工具的描述：用户在通话里说别看了，由主模型关掉画面",
+  usedBy: ["apps/agent-service/src/production-view-look.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "关掉用户在通话里给你看的画面，通话继续。用户的意思是不要你再看了时，先调用它、再说话。只是这次不用看、或者说的是通话聊完了，都不调用。关了以后你不能自己再打开，要用户在通话里点“画面”。只有通话里能用。",
+});
+
 export const TOOL_MEMORY_SAVE = fixedPrompt({
   id: "tools.memory-save",
   purpose: "memory_create 工具的描述：什么时候、怎样把一件事存进长期记忆",
@@ -480,6 +489,15 @@ export const TOOL_RESULT_VIEW_NOT_SHOWN = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "现在没有画面：用户没有打开，或者已经关掉了。不要猜画面里有什么，也不要把之前看到的当成现在的。直接告诉用户你现在看不见；用户想给你看的话，在通话里点“画面”。",
+});
+
+export const TOOL_RESULT_VIEW_CLOSED = fixedPrompt({
+  id: "tool-result.view-closed",
+  purpose: "用户说别看了、画面关掉以后工具结果里的说明",
+  usedBy: ["apps/agent-service/src/production-view-look.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "画面关了，通话还在。用几个字告诉用户不看了；用户这句话里还说了别的，接着答那件事。",
 });
 
 export const TOOL_RESULT_VIEW_LOOK_FAILED = fixedPrompt({

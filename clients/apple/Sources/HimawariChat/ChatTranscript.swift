@@ -153,6 +153,10 @@ struct TranscriptStage: View {
 
     #if os(iOS)
     private var topInset: CGFloat {
+        max(headerInset, state.sightBottom > 0 ? state.sightBottom + DesignTokens.Chat.edgeHaloRing : 0)
+    }
+
+    private var headerInset: CGFloat {
         guard !insidePage else {
             return DesignTokens.Chat.puckTop + (reconnecting ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
         }
@@ -263,7 +267,6 @@ struct TranscriptStage: View {
                     .id(Self.end)
             }
         }
-        .scrollEdgeEffectStyle(.soft, for: .top)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { state.fit(Self.column($0)) }
         .onScrollGeometryChange(for: NearTop.self) { geometry in
             NearTop(isNear: geometry.visibleRect.minY < geometry.containerSize.height, contentHeight: geometry.contentSize.height)

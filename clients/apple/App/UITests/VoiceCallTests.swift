@@ -132,6 +132,60 @@ final class VoiceCallTests: XCTestCase {
         attachScreenshot("voice-long-call", app: app)
     }
 
+    func testShowingTheCameraOpensAWindowThatGrowsShrinksAndClosesWithOneTap() {
+        let app = DemoApp.launch("voice-12-camera")
+        let sight = app.buttons["voice.sight"].firstMatch
+        XCTAssertTrue(sight.waitForExistence(timeout: 10), "a call that can see offers no camera")
+        XCTAssertEqual(sight.label, SourceText.zh(module, "voice.sight.open"))
+        checkTouchSizes(["voice.type", "voice.sight", "voice.mute", "voice.end"], in: app)
+        let picture = element("voice.sight.picture", in: app)
+        XCTAssertFalse(picture.exists, "the camera opened by itself")
+        let place = puck(in: app).frame
+        attachScreenshot("voice-camera-offered", app: app)
+
+        sight.tap()
+        XCTAssertTrue(picture.waitForExistence(timeout: 5), "one tap did not show what the camera sees")
+        expect("voice.status.looking", in: app)
+        XCTAssertEqual(sight.label, SourceText.zh(module, "voice.sight.close"))
+        checkTouchSizes(["voice.sight.light", "voice.sight.size"], in: app)
+        let said = labelled("水龙头漏水", in: app)
+        XCTAssertTrue(said.waitForExistence(timeout: 5), "the words are gone while the camera is open")
+        XCTAssertGreaterThanOrEqual(said.frame.minY, picture.frame.maxY - slack, "the camera window covers the latest words")
+        checkStays(at: place, in: app, during: "showing the camera")
+        XCTAssertGreaterThanOrEqual(picture.frame.minY, place.maxY - slack, "the camera window covers Himawari")
+        attachScreenshot("voice-camera-open", app: app)
+
+        let small = picture.frame.height
+        app.buttons["voice.sight.size"].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { picture.frame.height > small * 1.5 }, "the picture did not grow")
+        XCTAssertTrue(sight.isHittable, "the enlarged picture covers the button that stops it")
+        checkTouchSizes(["voice.sight.light", "voice.sight.size"], in: app)
+        attachScreenshot("voice-camera-large", app: app)
+        app.buttons["voice.sight.size"].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { abs(picture.frame.height - small) <= 1 }, "the picture did not shrink back")
+
+        app.buttons["voice.type"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { picture.exists && picture.frame.height < small }, "typing hides the camera or leaves no room")
+        checkStays(at: place, in: app, during: "typing beside the camera")
+        XCTAssertFalse(picture.frame.intersects(puck(in: app).frame), "the small picture covers Himawari")
+        attachScreenshot("voice-camera-typing", app: app)
+        app.buttons["voice.sight.size"].firstMatch.tap()
+        XCTAssertTrue(sight.waitForExistence(timeout: 5), "tapping the small picture did not go back to the call")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { abs(picture.frame.height - small) <= 1 }, "going back to the call did not bring the window back")
+
+        sight.tap()
+        XCTAssertTrue(picture.waitForNonExistence(timeout: 5), "one more tap did not close the camera")
+        expect("voice.status.listening", in: app)
+    }
+
+    func testACallThatCannotSeeOffersNoCamera() {
+        let app = DemoApp.launch("voice-4-working")
+        expect("写大阪两天的行程", in: app)
+        XCTAssertFalse(app.buttons["voice.sight"].exists, "a call whose server cannot see offers the camera")
+        attachScreenshot("voice-no-camera", app: app)
+    }
+
     func testTheCallSaysItIsConnectingWaitingForAnOKOrTryingAgain() {
         for (scene, words) in [("voice-2-connecting", "voice.status.connecting"), ("voice-5-asking", "voice.status.asking"), ("voice-6-reconnecting", "voice.status.reconnecting")] {
             let app = DemoApp.launch(scene)

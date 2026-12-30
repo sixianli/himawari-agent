@@ -40,6 +40,19 @@ public final class CapturedPicture: LivePicture, @unchecked Sendable {
         self.glimpse = glimpse
     }
 
+    public static func asSeen(_ frame: CGImage, aspect: Double, levelAt degrees: Double) -> CGImage? {
+        guard let shown = frame.cropping(to: SeenFrame.shown(of: CGSize(width: frame.width, height: frame.height), aspect: aspect)) else { return nil }
+        let quarters = SeenFrame.clockwiseQuarters(levelAt: degrees)
+        guard quarters > 0 else { return shown }
+        let sideways = quarters % 2 == 1
+        let size = CGSize(width: sideways ? shown.height : shown.width, height: sideways ? shown.width : shown.height)
+        guard let context = canvas(width: Int(size.width), height: Int(size.height)) else { return nil }
+        context.translateBy(x: size.width / 2, y: size.height / 2)
+        context.rotate(by: -CGFloat(quarters) * .pi / 2)
+        context.draw(shown, in: CGRect(x: -shown.width / 2, y: -shown.height / 2, width: shown.width, height: shown.height))
+        return context.makeImage()
+    }
+
     public func readWords() async throws -> [PictureLine] {
         try await Task.detached(priority: .userInitiated) { [self] in
             let words = VNRecognizeTextRequest()

@@ -16,7 +16,12 @@ export type VoiceCallNow =
   | { readonly now: "working" | "asking"; readonly about: string };
 
 export type VoicePhoneMessage =
-  | ({ readonly type: "state"; readonly state: VoiceCallState } & VoiceCallNow)
+  | ({
+      readonly type: "state";
+      readonly state: VoiceCallState;
+      readonly sees?: true;
+    } & VoiceCallNow)
+  | { readonly type: "view"; readonly state: "close" }
   | { readonly type: "settle"; readonly throughMs: number }
   | {
       readonly type: "heard";
@@ -83,6 +88,7 @@ export type VoiceBrainNews =
         readonly title: string;
       }[];
     }
+  | { readonly type: "stops_looking" }
   | { readonly type: "hangs_up"; readonly runId: string };
 
 export interface VoiceBrainPort {

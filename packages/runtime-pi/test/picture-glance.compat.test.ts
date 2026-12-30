@@ -4,8 +4,6 @@ import type { AddressInfo } from "node:net";
 import type { PictureGlanceRequest } from "@himawari-agent/application/runtime-port";
 import {
   PICTURE_DESCRIBE,
-  PICTURE_EYE,
-  PICTURE_THINK,
   promptCatalogEntries,
   TRUSTED_PROMPT_TEXTS,
 } from "@himawari-agent/prompt-catalog";
@@ -141,7 +139,7 @@ async function eye(baseUrl: string, timeoutMs = 5_000, name = EYE) {
   return new PiPictureGlance({
     egress: testModelEgress(),
     model: boundPictureModel(await models.resolve(name)),
-    prompt: PICTURE_EYE.text,
+    prompt: PICTURE_DESCRIBE.text,
     maxOutputTokens: 200,
     timeoutMs,
   });
@@ -172,7 +170,7 @@ describe("the eye looks at what the phone shows", () => {
 
     const body = server.seen[0] as Body;
     const [head] = body["system"] as readonly { text: string }[];
-    expect(head?.text.startsWith(PICTURE_EYE.text)).toBe(true);
+    expect(head?.text.startsWith(PICTURE_DESCRIBE.text)).toBe(true);
     const parts = partsOf(body);
     expect(parts.map(({ type }) => type)).toEqual(["image", "image", "text"]);
     expect(parts.slice(0, 2).map(({ source }) => source)).toEqual(
@@ -223,7 +221,7 @@ describe("the eye looks at what the phone shows", () => {
 
   it("has its words listed for the developer pages and known as our own when sensitive text is masked", () => {
     const listed = promptCatalogEntries().map(({ id }) => id);
-    for (const { id, text } of [PICTURE_EYE, PICTURE_THINK, PICTURE_DESCRIBE]) {
+    for (const { id, text } of [PICTURE_DESCRIBE]) {
       expect(listed).toContain(id);
       expect(TRUSTED_PROMPT_TEXTS).toContain(text);
     }

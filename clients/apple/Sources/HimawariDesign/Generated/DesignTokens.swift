@@ -536,9 +536,9 @@ public enum DesignTokens {
         #else
         public static let answerItemGap: CGFloat = 6
         #endif
+        public static let answerLastLine: CGFloat = 2
         public static let answerNumberGap: CGFloat = 6
         public static let answerSectionStep: CGFloat = 2
-        public static let answerStretchMost: CGFloat = 1.25
         public static let answerTitleStep: CGFloat = 4
         public static let attachCloseButton: CGFloat = 48
         public static let attachRecentCheck: CGFloat = 24
@@ -755,6 +755,18 @@ public enum DesignTokens {
         #else
         public static let sentTileRadius: CGFloat = 14
         #endif
+        public static let sightButton: CGFloat = 44
+        public static let sightButtonGap: CGFloat = 8
+        public static let sightButtonIcon: CGFloat = 22
+        public static let sightButtonInset: CGFloat = 10
+        public static let sightEdge: CGFloat = 12
+        public static let sightHeight: CGFloat = 330
+        public static let sightMiniHeight: CGFloat = 150
+        public static let sightMiniRadius: CGFloat = 20
+        public static let sightMiniWidth: CGFloat = 112
+        public static let sightRadius: CGFloat = 26
+        public static let sightSeconds: CGFloat = 0.3
+        public static let sightShare: CGFloat = 0.43
         public static let skillOffersMaxHeight: CGFloat = 264
         public static let skillTagIcon: CGFloat = 12
         public static let skillTagOnBubbleOpacity: CGFloat = 0.18
