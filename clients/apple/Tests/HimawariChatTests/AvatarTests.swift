@@ -388,6 +388,7 @@ struct AvatarTests {
         #expect(AvatarMood.chat(line: working(.thinking), offline: false, awaitingReply: false, composing: true, ownerAwaited: false) == .thinking)
         #expect(AvatarMood.chat(line: working(.answering), offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .answering)
         #expect(AvatarMood.chat(line: working(.step), offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .working)
+        #expect(AvatarMood.chat(line: working(.stalled), offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .preparing)
         #expect(AvatarMood.chat(line: .queued, offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .preparing)
         #expect(AvatarMood.chat(line: .waiting, offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .waiting)
         #expect(AvatarMood.chat(line: .done, offline: false, awaitingReply: false, composing: false, ownerAwaited: true) == .waiting)

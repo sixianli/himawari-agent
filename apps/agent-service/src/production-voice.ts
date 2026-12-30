@@ -143,6 +143,7 @@ export interface ProductionVoiceOptions {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly wake: () => void;
+  readonly readAloud?: (runId: string) => void;
   readonly ear?: VoiceEarPort | undefined;
   readonly stillAllowed: ProductionVoiceCallsOptions["stillAllowed"];
   readonly onFailure: ProductionVoiceCallsOptions["onFailure"];
@@ -320,6 +321,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
         thread,
         threads,
         wake: options.wake,
+        ...(options.readAloud ? { readAloud: options.readAloud } : {}),
         readText,
         waitingApprovals: async () => {
           const now = clock.now();

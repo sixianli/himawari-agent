@@ -690,6 +690,9 @@ it("项目的统筹只带自己的身份和这个项目的记录，不带主对�
   };
   const coordinator = await said("coordinator");
   expect(coordinator.system).toBe(PROJECT_COORDINATOR_IDENTITY.text);
+  expect(coordinator.system).toContain(
+    "用户点名要照着做的规格、文档，把网址写进用得到它的每一件和它的 done_when",
+  );
   expect(coordinator.environment).toContain("项目的记录");
   expect(coordinator.environment).not.toContain("主对话的提议");
   expect(coordinator.made.ownThreadOnly).toBe(true);

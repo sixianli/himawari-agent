@@ -10,7 +10,7 @@ extension AvatarMood {
             return .preparing
         case let .working(doing):
             switch doing.activity {
-            case .preparing: return .preparing
+            case .preparing, .stalled: return .preparing
             case .thinking: return .thinking
             case .answering: return .answering
             case .step: return .working

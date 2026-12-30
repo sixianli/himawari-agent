@@ -307,6 +307,9 @@ enum DemoScene: String, CaseIterable {
     case chatPreparing = "16-chat-states-11-preparing"
     case chatThinking = "16-chat-states-12-thinking"
     case chatThinkingAbout = "16-chat-states-13-thinking-about"
+    case chatOpening = "16-chat-states-14-opening"
+    case chatAskingAgain = "16-chat-states-15-asking-again"
+    case chatStalled = "16-chat-states-16-stalled"
     case chatFormat = "next-2-chat-format"
     case chatFormatStreaming = "next-2-chat-format-streaming"
     case chatTable = "next-2-chat-table"
@@ -402,7 +405,6 @@ enum DemoScene: String, CaseIterable {
     case safariGuide = "22-gaps-1-safari-guide"
     case safariOn = "22-gaps-1b-safari-on"
     case shareEntry = "19-senses-share-entry"
-    case motionShimmer = "motion-shimmer"
     case motionSheet = "motion-sheet"
     case motionBeeWeb = "motion-bee-web"
     case motionBeeMail = "motion-bee-mail"
@@ -648,7 +650,7 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.sending())
         case .chatOffline:
             chat(DemoChatFixtures.offline())
-        case .chatAnswering, .motionShimmer:
+        case .chatAnswering:
             chat(DemoChatFixtures.answering())
         case .chatWritingFile:
             chat(DemoChatFixtures.writingFile())
@@ -669,6 +671,12 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.thinking())
         case .chatThinkingAbout:
             chat(DemoChatFixtures.thinking(about: "在比较周五下午几班去大阪的新干线"))
+        case .chatOpening:
+            chat(DemoChatFixtures.opening())
+        case .chatAskingAgain:
+            chat(DemoChatFixtures.askingAgain())
+        case .chatStalled:
+            chat(DemoChatFixtures.stalled())
         case .chatFormat:
             chat(DemoChatFixtures.formatted())
         case .chatFormatStreaming:

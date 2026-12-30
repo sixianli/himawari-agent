@@ -3,7 +3,7 @@ import Foundation
 public enum ProcessLine: Sendable, Equatable {
     public struct Doing: Codable, Sendable, Equatable {
         public enum Activity: String, Codable, Sendable {
-            case preparing, thinking, answering, step
+            case preparing, thinking, answering, step, stalled
         }
 
         public let activity: Activity

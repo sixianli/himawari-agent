@@ -5,9 +5,7 @@
 "chat.queued.retry" = "重发";
 "chat.queued.discard" = "不发了";
 "common.ok" = "好";
-"process.thinking" = "在想";
-"process.preparing" = "在准备";
-"process.answering" = "在写回答";
+"process.working" = "正在回答";
 "process.offline" = "没连上，连上后接着回";
 "process.waiting" = "在等你同意";
 "process.expand" = "点开看每一步";

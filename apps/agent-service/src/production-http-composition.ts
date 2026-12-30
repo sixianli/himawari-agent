@@ -40,6 +40,7 @@ import {
   isModelVisible,
   MAIL_INBOX_SOURCE_KIND,
   type McpMemorySyncStorePort,
+  type OpeningLine,
   type OwnerIdentityStatePort,
   OwnerProfileService,
   type PairedDeviceScope,
@@ -415,10 +416,13 @@ export interface ProductionHttpCompositionOptions {
     | "firstEmittedAt"
     | "toolProgressOf"
     | "thoughtOf"
+    | "openingOf"
+    | "routeSwitchedAt"
     | "revisionOf"
     | "toolContents"
     | "withdrawnItem"
   >;
+  readonly openingLine?: Pick<OpeningLine, "readAloud">;
   readonly appFieldTitles?: AppFieldTitles;
   readonly stepResults?: Pick<
     ProductionStepResultsOptions,
@@ -1876,6 +1880,7 @@ export async function createProductionHttpComposition(
       const thinkingLevel = RUN_THINKING_LEVELS.find((level) => level === choice?.thinkingLevel);
       return choice && thinkingLevel ? { modelRef: choice.modelRef, thinkingLevel } : null;
     },
+    readAloud: (runId) => options.openingLine?.readAloud(runId),
     payloads: repository.payloadStore(ownerId, agentId),
     protector: payloadProtector,
     clock: { now: clock },
