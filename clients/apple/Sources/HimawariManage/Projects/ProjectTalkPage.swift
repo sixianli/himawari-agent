@@ -13,7 +13,7 @@ struct ProjectHomePage: View {
     var body: some View {
         if let page, let threadId = page.plan?.talkThreadId, let chat = links.chat {
             VStack(spacing: 0) {
-                PageLink {
+                PageLink(marksItsEnd: false) {
                     ProjectPlanPage(store: store, projectId: projectId, links: links)
                 } label: {
                     ProjectStrip { ProjectProgressText(page: page) }
@@ -69,10 +69,8 @@ struct ProjectStrip<Words: View>: View {
     var body: some View {
         HStack(spacing: 6) {
             words
-            #if os(iOS)
             Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
                 .accessibilityHidden(true)
-            #endif
         }
         .font(.subheadline)
         .foregroundStyle(Color.hmMuted)
@@ -266,7 +264,7 @@ struct ProjectLineTalkPage: View {
     var body: some View {
         if let chat = links.chat, let state {
             VStack(spacing: 0) {
-                PageLink {
+                PageLink(marksItsEnd: false) {
                     ProjectLineDetailPage(store: store, project: project, threadId: threadId, title: title, links: links, heading: M.projectLineDetails)
                 } label: {
                     ProjectStrip { progress(state) }

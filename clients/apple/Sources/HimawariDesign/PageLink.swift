@@ -3,13 +3,15 @@ import SwiftUI
 public struct PageLink<Destination: View, Label: View>: View {
     private let destination: () -> Destination
     private let label: Label
+    private let marksItsEnd: Bool
     #if os(macOS)
     @Environment(\.paneDoors) private var doors
     #endif
 
-    public init(@ViewBuilder destination: @escaping () -> Destination, @ViewBuilder label: () -> Label) {
+    public init(marksItsEnd: Bool = true, @ViewBuilder destination: @escaping () -> Destination, @ViewBuilder label: () -> Label) {
         self.destination = destination
         self.label = label()
+        self.marksItsEnd = marksItsEnd
     }
 
     public var body: some View {
@@ -18,8 +20,10 @@ public struct PageLink<Destination: View, Label: View>: View {
             Button { doors.push(AnyView(destination())) } label: {
                 HStack(spacing: DesignTokens.Size.rowGap) {
                     label.frame(maxWidth: .infinity, alignment: .leading)
-                    Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                        .foregroundStyle(Color.hmMuted)
+                    if marksItsEnd {
+                        Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
+                            .foregroundStyle(Color.hmMuted)
+                    }
                 }
             }
             .rowButton()

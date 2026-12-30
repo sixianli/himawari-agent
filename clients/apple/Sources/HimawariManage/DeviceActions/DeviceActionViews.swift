@@ -161,14 +161,16 @@ struct ApprovalRows: View {
     }
 
     private func value(_ row: PendingApproval.Card.Row) -> some View {
-        Text(row.link.map(Self.shown) ?? row.value)
+        Text(row.shown)
             .hmType(DesignTokens.TypeScale.secondary)
             .foregroundStyle(Color.hmText)
             .underline(row.link != nil)
     }
+}
 
-    private static func shown(_ link: URL) -> String {
-        String(link.absoluteString.dropFirst("https://".count))
+extension PendingApproval.Card.Row {
+    var shown: String {
+        link.map { String($0.absoluteString.dropFirst("https://".count)) } ?? value
     }
 }
 

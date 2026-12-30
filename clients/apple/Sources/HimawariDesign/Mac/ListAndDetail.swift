@@ -229,10 +229,12 @@ public struct DetailRows<Rows: View>: View {
 public struct DetailRow: View {
     private let label: String
     private let value: String
+    private let link: URL?
 
-    public init(_ label: String, _ value: String) {
+    public init(_ label: String, _ value: String, link: URL? = nil) {
         self.label = label
         self.value = value
+        self.link = link
     }
 
     public var body: some View {
@@ -241,13 +243,23 @@ public struct DetailRow: View {
                 .hmType(DesignTokens.TypeScale.body)
                 .foregroundStyle(Color.hmMuted)
                 .frame(width: DesignTokens.Mac.detailKeyWidth, alignment: .leading)
-            Text(value)
-                .hmType(DesignTokens.TypeScale.body)
-                .foregroundStyle(Color.hmText)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if let link {
+                    Link(destination: link) { words.contentShape(Rectangle()) }
+                } else {
+                    words.textSelection(.enabled)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var words: some View {
+        Text(value)
+            .hmType(DesignTokens.TypeScale.body)
+            .foregroundStyle(Color.hmText)
+            .underline(link != nil)
     }
 }
 

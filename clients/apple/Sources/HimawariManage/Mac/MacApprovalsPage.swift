@@ -167,6 +167,10 @@ private struct MacApprovalDetail: View {
     @Environment(\.openBrowserLive) private var openBrowserLive
     @Environment(\.heldFileStore) private var heldFiles
 
+    private var facts: [PendingApproval.Card.Row] {
+        (approval.display?.card?.rows ?? []) + (approval.display?.card?.fields ?? [])
+    }
+
     private var waiting: Bool {
         approval.status == ApprovalStatus.pending.rawValue && model.pending.contains { $0.id == approval.id }
     }
@@ -176,12 +180,10 @@ private struct MacApprovalDetail: View {
             if let purchase = approval.display?.purchase {
                 PaymentHeadline(purchase: purchase, notices: approval.display?.card?.warnings ?? [])
             }
-            if let card = approval.display?.card {
-                ApprovalCardFacts(card: card, showsWarnings: approval.display?.purchase == nil)
-                if !card.fields.isEmpty { ApprovalRows(rows: card.fields) }
-            }
-            if waiting { PaymentPageButton(approval: approval) {} }
             DetailRows {
+                ForEach(Array(facts.enumerated()), id: \.offset) { _, row in
+                    DetailRow(row.label, row.shown, link: row.link)
+                }
                 DetailRow(L.text("approval.why"), ApprovalWords.why(approval))
                 if let origin = approval.display?.origin {
                     DetailRow(L.text("approval.from"), ApprovalWords.from(origin))
@@ -190,6 +192,14 @@ private struct MacApprovalDetail: View {
                     DetailRow(L.text("approval.result"), L.text("approval.status.\(approval.status)"))
                 }
             }
+            if approval.display?.purchase == nil {
+                ForEach(Array((approval.display?.card?.warnings ?? []).enumerated()), id: \.offset) { _, warning in
+                    Text(warning)
+                        .hmType(DesignTokens.TypeScale.body)
+                        .foregroundStyle(Color.hmCaution)
+                }
+            }
+            if waiting { PaymentPageButton(approval: approval) {} }
             if approval.changesFile, let heldFiles {
                 HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
             }
