@@ -50,6 +50,23 @@ it("[ADR-0428-D7] 选挂断：电话挂掉，一个字不说，和它写在一�
   expect(c.sent()).toHaveLength(1);
 });
 
+it("[ADR-0428-D7] 正聊着别的，只说一声“退下”：发给模型的规矩写明叫它走的话再短也挂断，不归进听不清的一两个字", async () => {
+  const c = await conversation([
+    { text: "京都做过一千多年的都城。" },
+    { tools: [call("end_call")] },
+  ]);
+  await c.says(inCall("m1", "给我讲讲京都"));
+  expect(await c.says(inCall("m2", "退下"))).toBe(CALL_HUNG_UP);
+
+  expect(c.hungUp).toEqual(["run-2"]);
+  const asked = JSON.stringify(c.sent()[1]);
+  const [silence, hangUp] = ["3. 不出声", "4. 挂断"].map((rule) =>
+    asked.slice(asked.indexOf(rule), asked.indexOf("\\n", asked.indexOf(rule))),
+  );
+  expect(silence).toContain("也不是在叫你走");
+  expect(hangUp).toContain("哪怕只有一两个字");
+});
+
 it("[ADR-0428-D7] 反向：不在通话里却选挂断，什么都没挂，接着把回答写出来", async () => {
   const c = await conversation([{ tools: [call("end_call")] }, { text: "好，有事再叫我。" }]);
   c.tools.live = false;
