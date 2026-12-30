@@ -32,6 +32,7 @@ import {
   PERCEPTION_UTTERANCE_ID_PATTERN,
   PHONE_VOICE_PROOF_PREFIX,
   PORT_ERROR_CODES,
+  secretsInPicture,
   supportedScreen,
   supportedTimeZone,
   TALK_PROOF_PREFIX,
@@ -52,12 +53,14 @@ import {
   DATA_EXPORT_ID_PATTERN,
   HOME_LOCALES,
   parseVoicePictureLabel,
+  parseVoicePictureWords,
   THREAD_GATEWAY_SCHEMA_VERSION,
   type ThreadExecutionEventsSubscription,
   type ThreadGatewayEvent,
   type ThreadGatewaySubscription,
   threadGatewayMessageSchema,
   type VoicePictureLabel,
+  type VoicePictureWords,
 } from "@himawari-agent/gateway-contracts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { type DeviceActionHub, withDeviceActionSignals } from "./device-action-hub.js";
@@ -166,6 +169,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "threads/{threadId}/program/open", signed: true },
   { method: "GET", path: "threads/{threadId}/program/connection", signed: true },
   { method: "POST", path: "voice/pictures", signed: true },
+  { method: "POST", path: "voice/pictures/words", signed: true },
   { method: "POST", path: "payloads/text", signed: true },
   { method: "POST", path: "attachments", signed: true },
   { method: "POST", path: "files/begin", signed: true },
@@ -1708,6 +1712,19 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         );
         if (!shown) return options.sendJson(reply, 409, { code: "VOICE_CALL_NOT_LIVE" });
         return reply.code(204).send();
+      });
+
+      device.post("/voice/pictures/words", async (request, reply) => {
+        await authenticate(request);
+        if (!options.showInVoiceCall)
+          return options.sendJson(reply, 503, { code: "VOICE_SIGHT_UNAVAILABLE" });
+        let words: VoicePictureWords;
+        try {
+          words = parseVoicePictureWords(json(request));
+        } catch {
+          return options.rejectBody(400);
+        }
+        return options.sendJson(reply, 200, { covered: secretsInPicture(words.lines, words) });
       });
 
       device.post("/speech", async (request, reply) => {

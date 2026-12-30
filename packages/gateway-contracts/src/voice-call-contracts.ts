@@ -1,4 +1,5 @@
 import {
+  array,
   booleanValue,
   ContractValidationError,
   codePointString,
@@ -118,4 +119,28 @@ export function parseVoicePictureLabel(rawQuery: string): VoicePictureLabel {
     return { x, y, width, height };
   });
   return { ...label, scale, covered };
+}
+
+const PICTURE_LINES = 400;
+const PICTURE_LINE_LETTERS = 2000;
+const pictureWordsSchema = object({
+  width: integer(1, PICTURE_SIDE),
+  height: integer(1, PICTURE_SIDE),
+  lines: array(
+    object({
+      text: codePointString(PICTURE_LINE_LETTERS, { allowLineBreaks: true }),
+      x: integer(0, PICTURE_SIDE),
+      y: integer(0, PICTURE_SIDE),
+      width: integer(1, PICTURE_SIDE),
+      height: integer(1, PICTURE_SIDE),
+    }),
+  ),
+});
+export type VoicePictureWords = InferSchema<typeof pictureWordsSchema>;
+
+export function parseVoicePictureWords(input: unknown): VoicePictureWords {
+  const words = pictureWordsSchema.parse(input);
+  if (words.lines.length > PICTURE_LINES)
+    throw new ContractValidationError("$.lines", "has too many lines");
+  return words;
 }
