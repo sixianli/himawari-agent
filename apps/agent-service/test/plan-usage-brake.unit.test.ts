@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { ProductConfiguration, RecallPickPort } from "@himawari-agent/application";
@@ -9,6 +10,7 @@ import {
   pickWhilePlanLasts,
   usedByWindow,
 } from "../src/plan-usage-brake.js";
+import { firstRouteInCalls } from "../src/quick-routes.js";
 
 const PLAN = "opencode-go";
 const servers: Server[] = [];
@@ -233,6 +235,22 @@ describe("[I-261231-uwtj] two accounts of one plan", () => {
       plans(account(0, 92, 79), { provider: PLAN, windows: [{ name: "Month", used: 1 }] }),
     );
     expect(host.brake.state()).toMatchObject({ on: true, reason: "limit_reached" });
+  });
+
+  it("[ADR-0428-D14] calls keep the plain version in production, however much room either account has", async () => {
+    const instance = JSON.parse(
+      readFileSync(
+        new URL("../../../scripts/delivery-mode/instances/andy-production.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    expect(instance.configTargets.voiceCall).toBeDefined();
+    expect(instance.configTargets.voiceCall.fastWhilePlanLasts).toBeUndefined();
+    const listed = [{ ref: "gate:go/chat" }, { ref: "gate:go/chat-fast" }];
+    expect(firstRouteInCalls("gate:go/chat", listed, undefined)).toBeUndefined();
+    const told = await gateway(90, ["7 days", "Month"]);
+    await told.read(plans(account(0, 92, 79), account(0, 0, 0)));
+    expect(firstRouteInCalls("gate:go/chat", listed, told.brake)).toBe("gate:go/chat-fast");
   });
 
   it("writes each window once, one number per account", async () => {

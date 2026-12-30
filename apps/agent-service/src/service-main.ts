@@ -393,7 +393,7 @@ import {
   replaceWaitingCard,
 } from "./production-waiting-cards.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
-import { quickestRouteOf, routeWhenStuck } from "./quick-routes.js";
+import { firstRouteInCalls, quickestRouteOf, routeWhenStuck } from "./quick-routes.js";
 import { retiredMailAddresses } from "./retired-mail-addresses.js";
 import { ModelOutageBreaker } from "./retry-backoff.js";
 import {
@@ -4788,11 +4788,7 @@ export async function startTenantRuntime(
           otherRoute: (modelRef) =>
             routeWhenStuck(modelRef, conversationModels(), planBrake?.state().on ?? false),
           inCalls: {
-            firstRoute: (modelRef) => {
-              if (callBrake?.state().on !== false) return undefined;
-              const fast = quickestRouteOf(modelRef, conversationModels());
-              return fast === modelRef ? undefined : fast;
-            },
+            firstRoute: (modelRef) => firstRouteInCalls(modelRef, conversationModels(), callBrake),
             onAskedAgain: (request, modelRef) =>
               writeServiceDiagnostic(errorOutput, {
                 component: "agent-service",
