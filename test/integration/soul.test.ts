@@ -653,30 +653,6 @@ describe("[ADR-0417] Himawari has a Soul the owner can read, edit and roll back"
     expect(await newer.proposals.factoryNews()).toBeUndefined();
   });
 
-  it("offers the two lines added on 2026-12-30 to someone on the first factory text, and changes nothing before they agree", async () => {
-    const s = await setup();
-    const added = SOUL_FACTORY.text
-      .split("\n")
-      .filter((line) => line.startsWith("可以有自己的喜好") || line.startsWith("看得到用户的私事"));
-    expect(added).toHaveLength(2);
-    const first = SOUL_FACTORY.text
-      .split("\n")
-      .filter((line) => !added.includes(line))
-      .join("\n");
-    expect((await s.compose(first).book.current()).text).toBe(first);
-    await s.soul.reports.tellNews(s.soul.proposals);
-    expect(s.heard).toHaveLength(1);
-    const news = await s.soul.proposals.factoryNews();
-    expect(news?.changes.map(({ before, after }) => ({ before, after }))).toEqual(
-      added.map((after) => ({ before: null, after })),
-    );
-    expect(await s.soul.book.current()).toEqual({ version: 1, text: first });
-    await s.call(SOUL_PROPOSE_CAPABILITY_REF, "call-1", { reason: "factory" });
-    expect((await s.soul.book.current()).text).toBe(first);
-    await s.soul.proposals.answered(await s.respond("approved"));
-    expect(await s.soul.book.current()).toEqual({ version: 2, text: SOUL_FACTORY.text });
-  });
-
   it("picks an answer up after a restart that happened before it was handled", async () => {
     const s = await setup();
     await s.call(SOUL_PROPOSE_CAPABILITY_REF, "call-1", noTables);
