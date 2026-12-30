@@ -3,6 +3,9 @@ import HimawariCore
 #if canImport(HealthKit)
 import HimawariHealth
 #endif
+#if os(iOS)
+import HimawariPhotos
+#endif
 
 public enum SenseOperation {
     public static let deleteRecords = "perception.records.delete"
@@ -33,6 +36,8 @@ public protocol SensesService: AnyObject {
     func readHealth(skipping skipped: Int, count: Int) async throws -> HealthPhoneReading
     func shareHealth(_ reading: HealthPhoneReading) async
     func switchOffHealth() async
+    func photoReading() async -> PhotoReadingStatus?
+    func forgetPhotos() async
     var healthFallbackDays: Int? { get }
     func deleteHealthFallback() async throws
     func setSense(_ sense: String, enabled: Bool, revision: Int, reason: String) async throws
@@ -73,6 +78,8 @@ public enum HealthPhoneProblem: Error, Equatable {
 
 public extension SensesService {
     func retryWaiting() async {}
+    func photoReading() async -> PhotoReadingStatus? { nil }
+    func forgetPhotos() async {}
     func places(day: String?) async throws -> DayPlacesSnapshot { throw SensesGatewayError.notInstalled }
     func placeDays(before: String?) async throws -> PlaceDaysSnapshot { throw SensesGatewayError.notInstalled }
     func namePlace(_ recordIds: [String], name: String?) async throws { throw SensesGatewayError.notInstalled }
@@ -219,6 +226,20 @@ public final class LiveSensesService: SensesService {
 
     public func switchOffHealth() async {
         try? await healthFallback.tellSwitchedOff()
+    }
+
+    public func photoReading() async -> PhotoReadingStatus? {
+        #if os(iOS)
+        await PhotoReadingTask.status()
+        #else
+        nil
+        #endif
+    }
+
+    public func forgetPhotos() async {
+        #if os(iOS)
+        PhotoReadingTask.forgetEverything()
+        #endif
     }
 
     public func deleteHealthFallback() async throws {

@@ -54,10 +54,6 @@ enum SenseLines {
         case "location.region":
             let place = record.value("regionId") ?? L.text("row.place")
             return L.format(record.value("transition") == "exit" ? "row.left" : "row.entered", place)
-        case "photo.asset":
-            return L.text("row.photo")
-        case "photo.screenshot":
-            return L.text("row.screenshot")
         case "clipboard.item":
             return L.format("row.clipboard", record.text ?? "")
         default:

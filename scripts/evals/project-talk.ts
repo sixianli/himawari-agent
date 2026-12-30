@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 
 export interface ProjectTalkSeen {
   readonly words: number;
+  readonly wordsPerProject: readonly number[];
   readonly questions: number;
 }
 
@@ -35,14 +36,20 @@ export function nobodyIsTalking(databasePath: string): boolean {
 }
 
 export function readProjectTalk(databasePath: string): ProjectTalkSeen {
-  return reading(
-    databasePath,
-    (database) =>
-      database
-        .prepare(
-          `SELECT (SELECT count(*) FROM project_words) AS words,
-                  (SELECT count(*) FROM project_questions) AS questions`,
-        )
-        .get() as ProjectTalkSeen,
-  );
+  return reading(databasePath, (database) => {
+    const talk = database
+      .prepare(
+        `SELECT (SELECT count(*) FROM project_words) AS words,
+                (SELECT count(*) FROM project_questions) AS questions`,
+      )
+      .get() as Omit<ProjectTalkSeen, "wordsPerProject">;
+    const wordsPerProject = database
+      .prepare(
+        `SELECT (SELECT count(*) FROM project_words WHERE project_id = projects.id)
+         FROM projects ORDER BY created_at, id`,
+      )
+      .pluck()
+      .all() as number[];
+    return { ...talk, wordsPerProject };
+  });
 }

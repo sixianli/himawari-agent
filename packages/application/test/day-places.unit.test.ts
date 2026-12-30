@@ -104,7 +104,7 @@ describe("a place name set by the Owner", () => {
     const far = visit("a", "Block 2", 1, 2, { latitude: 35.01 }).evidence;
     expect(evidenceWithOwnerPlaceName("location.visit", far, [office])).toBe(far);
     const photo = visit("a", null, 1).evidence;
-    expect(evidenceWithOwnerPlaceName("photo.asset", photo, [office])).toBe(photo);
+    expect(evidenceWithOwnerPlaceName("speech.utterance", photo, [office])).toBe(photo);
   });
 
   it("takes the nearest name when two are close", () => {

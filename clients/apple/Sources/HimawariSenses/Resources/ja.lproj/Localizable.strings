@@ -38,9 +38,11 @@
 "item.contacts.confirm" = "サーバー上の連絡先のコピーを削除します。iPhone の連絡先はそのままです。";
 
 "item.photos.name" = "写真";
-"item.photos.detail" = "新しく撮った写真";
-"item.photos.headline" = "何を撮ったかを知らせる";
-"item.photos.records" = "新しい写真とスクリーンショットの日時と場所。写真そのものは送りません";
+"item.photos.detail" = "撮った写真とスクリーンショット";
+"item.photos.headline" = "Himawari に写真を探してもらう";
+"item.photos.records" = "サーバーには記録しません。聞かれたときに、この iPhone の写真を日時・場所・写っている文字や内容で探し、選んだものだけを取り出します";
+"item.photos.keep" = "読み取った文字は iPhone に残り、オフにすると削除されます";
+"item.photos.where" = "読み取った文字はこの iPhone だけに保存し、選んだ写真は Himawari のコンピュータに置きます";
 "item.photos.denied" = "iPhone が写真を許可していません";
 "item.photos.deniedDetail" = "許可するまで、写真は一枚も見えません。";
 
@@ -88,8 +90,6 @@
 "row.left" = "%@を出発";
 "row.entered" = "%@に入った";
 "row.place" = "ある場所";
-"row.photo" = "写真を撮った";
-"row.screenshot" = "スクリーンショットを撮った";
 "row.clipboard" = "コピー：%@";
 
 "record.time" = "時刻";
@@ -220,3 +220,11 @@
 "demo.landing" = "桃園空港";
 "demo.tower" = "台北 101";
 "demo.castle" = "大阪城";
+
+"photos.off" = "オフです。読み取った文字はこの iPhone から削除しました。写真はそのままです。";
+"photos.words" = "写真の中の文字";
+"photos.wordsWhen" = "充電中で使っていないときに、新しい順に読み取ります";
+"photos.wordsKept" = "まだ読み取っていない写真は、まず日時と場所で探します。読み取った文字はこの iPhone だけに保存し、オフにすると削除します。";
+"photos.words.notStarted" = "まだ始まっていません";
+"photos.words.readBackTo" = "%@ まで読み取り済み";
+"photos.words.allRead" = "すべて読み取り済み";

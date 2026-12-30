@@ -14,7 +14,12 @@ const remembered: Blocks[number] = {
 };
 const call = (name: string) => ({ name, id: name, arguments: {} });
 const untimed = (sent: readonly unknown[] | undefined) =>
-  sent?.map((message) => ({ ...(message as object), timestamp: 0, api: "faux" }));
+  sent?.map((message) => ({
+    ...(message as object),
+    timestamp: 0,
+    durationMs: 0,
+    api: "faux",
+  }));
 const messages = (sent: readonly unknown[] | undefined) => JSON.stringify(untimed(sent));
 
 it("[ADR-0428-D10] 停顿时先问的那次，真的说完了就接着用，只问模型一次", async () => {

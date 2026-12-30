@@ -49,6 +49,7 @@ import {
   ProtectedPiModelPayloadBoundary,
 } from "@himawari-agent/runtime-pi";
 import { FILE_LABEL_OUTPUT_TOKENS_PER_FILE } from "./production-file-labels.js";
+import { type PhotoLook, photoLook } from "./production-photo-look.js";
 import {
   STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
   type StepResultCall,
@@ -66,6 +67,7 @@ export type AuxiliaryTextRequest = Pick<
 
 const JUDGMENT_PURPOSE = "judgment" satisfies ModelUsagePurpose;
 const QUICK_WORDS_PURPOSE = "other" satisfies ModelUsagePurpose;
+const PHOTO_LOOK_PURPOSE = "chat" satisfies ModelUsagePurpose;
 
 const UNMETERED_PERMIT = Object.freeze({
   assertActive: async () => undefined,
@@ -169,6 +171,7 @@ export interface ProductionModelComposition {
   ): JudgmentPort;
   voicePictures?(view: VoiceCallViewConfiguration): VoicePictureModels;
   thoughtTalk?(modelRef: string): PhoneTalkModelPort;
+  readonly lookAtPhotos?: PhotoLook;
   readonly piModels: PiModelBindingPort;
   readonly transport: PiModelTransport;
   readonly payloadBoundary: ProtectedPiModelPayloadBoundary;
@@ -704,6 +707,21 @@ export function createProductionModelComposition(
       onUsage: recordUsage(QUICK_WORDS_PURPOSE, "thought-told"),
     });
 
+  const lookAtPhotos = photoLook({
+    models: piModels,
+    egress: options.egress,
+    egressContext: {
+      ownerId: options.ownerId,
+      agentId: options.agentId,
+      threadId: null,
+      source: "chat",
+      purpose: PHOTO_LOOK_PURPOSE,
+    },
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+    ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
+    onUsage: recordUsage(PHOTO_LOOK_PURPOSE, "photo-look"),
+  });
+
   const voicePictures: NonNullable<ProductionModelComposition["voicePictures"]> = (view) =>
     voicePictureModels({
       models: piModels,
@@ -744,6 +762,7 @@ export function createProductionModelComposition(
     judge,
     voicePictures,
     thoughtTalk,
+    lookAtPhotos,
     piModels,
     transport,
     payloadBoundary,
