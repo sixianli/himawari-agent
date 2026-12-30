@@ -746,6 +746,7 @@ public struct ChatView: View {
                 showBackground: insidePage || store.ongoing(in: threadId).strip == nil ? nil : { side.toggle(.background) },
                 stop: shownStop
             ))
+            .modifier(ChatTitleBar(isShown: !insidePage))
             .modifier(ChatSideInspector(side: side, coversTheChat: insidePage) { page in sidePage(page) })
             .onChange(of: threadId) { _, _ in side.close() }
             #endif

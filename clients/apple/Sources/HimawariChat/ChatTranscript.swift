@@ -263,7 +263,6 @@ struct TranscriptStage: View {
                     .id(Self.end)
             }
         }
-        .scrollEdgeEffectStyle(.soft, for: .top)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { state.fit(Self.column($0)) }
         .onScrollGeometryChange(for: NearTop.self) { geometry in
             NearTop(isNear: geometry.visibleRect.minY < geometry.containerSize.height, contentHeight: geometry.contentSize.height)
