@@ -2006,6 +2006,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             ? error.code
             : "REVIEW_UNAVAILABLE",
         note: TOOL_RESULT_REVIEW_REJECTED.text,
+        ...(error instanceof ReviewInputError || error instanceof MissedRecordInputError
+          ? { problems: error.problems }
+          : {}),
       }),
     );
   }
@@ -2022,6 +2025,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       (error) => ({
         errorCode: error instanceof OwedInputError ? error.code : "OWED_UNAVAILABLE",
         note: TOOL_RESULT_OWED_REJECTED.text,
+        ...(error instanceof OwedInputError && error.problems.length > 0
+          ? { problems: error.problems }
+          : {}),
       }),
     );
   }

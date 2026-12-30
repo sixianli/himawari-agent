@@ -29,6 +29,12 @@ import {
   TIMER_SCHEDULE_ONCE,
   TOOL_REVIEW_SCHEDULE,
 } from "@himawari-agent/prompt-catalog";
+import {
+  type ArgumentProblem,
+  type NamedProblems,
+  unknownArguments,
+  wrongField,
+} from "./production-action-arguments.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 import type { ProductionOwed } from "./production-owed.js";
 import { localTime } from "./production-subthreads.js";
@@ -55,10 +61,13 @@ type Scope = Parameters<MainThreadReviewStorePort["listOpen"]>[0];
 export class ReviewInputError extends Error {
   readonly code: "REVIEW_INPUT_INVALID" | "REVIEW_TIME_NOT_FUTURE";
 
-  constructor(code: ReviewInputError["code"]) {
+  readonly problems: readonly ArgumentProblem[];
+
+  constructor(code: ReviewInputError["code"], problems: NamedProblems) {
     super(code);
     this.name = "ReviewInputError";
     this.code = code;
+    this.problems = problems;
   }
 }
 
@@ -126,11 +135,13 @@ function oneLine(value: string, limit: number): string {
     : `${characters.slice(0, limit - 1).join("")}…`;
 }
 
-function textArgument(value: unknown, limit: number): string {
-  if (typeof value !== "string") throw new ReviewInputError("REVIEW_INPUT_INVALID");
+const wrong = (field: string, value: unknown) =>
+  new ReviewInputError("REVIEW_INPUT_INVALID", [wrongField(field, value)]);
+
+function textArgument(field: string, value: unknown, limit: number): string {
+  if (typeof value !== "string") throw wrong(field, value);
   const trimmed = value.trim();
-  if (trimmed.length === 0 || [...trimmed].length > limit)
-    throw new ReviewInputError("REVIEW_INPUT_INVALID");
+  if (trimmed.length === 0 || [...trimmed].length > limit) throw wrong(field, trimmed);
   return trimmed;
 }
 
@@ -300,18 +311,19 @@ export class ProductionReviews {
 
   async run(invocation: RuntimeToolInvocation): Promise<{ readonly value: unknown }> {
     const args = invocation.arguments;
-    if (Object.keys(args).some((name) => !ARGUMENTS.includes(name)))
-      throw new ReviewInputError("REVIEW_INPUT_INVALID");
+    const [unknown, ...others] = unknownArguments(args, ARGUMENTS);
+    if (unknown) throw new ReviewInputError("REVIEW_INPUT_INVALID", [unknown, ...others]);
     const at = args["at"];
     if (typeof at !== "string" || at.length > AT_LIMIT || !AT_OFFSET.test(at))
-      throw new ReviewInputError("REVIEW_INPUT_INVALID");
+      throw wrong("at", at);
     const parsed = Date.parse(at);
-    if (!Number.isFinite(parsed)) throw new ReviewInputError("REVIEW_INPUT_INVALID");
+    if (!Number.isFinite(parsed)) throw wrong("at", at);
     const now = this.#options.clock.now();
-    if (parsed <= Date.parse(now)) throw new ReviewInputError("REVIEW_TIME_NOT_FUTURE");
-    const basis = textArgument(args["basis"], BASIS_LIMIT);
+    if (parsed <= Date.parse(now))
+      throw new ReviewInputError("REVIEW_TIME_NOT_FUTURE", [wrongField("at", at)]);
+    const basis = textArgument("basis", args["basis"], BASIS_LIMIT);
     const about =
-      args["about"] === undefined ? undefined : textArgument(args["about"], ABOUT_LIMIT);
+      args["about"] === undefined ? undefined : textArgument("about", args["about"], ABOUT_LIMIT);
     const key = digest([invocation.runId, invocation.toolCallId]);
     const id = `${REVIEW_ID_PREFIX}${key}`;
     const basisRef = `review-basis:${key}`;
