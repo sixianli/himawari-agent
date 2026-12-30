@@ -2,31 +2,29 @@ import AVFoundation
 import Foundation
 
 struct Reading {
-    var buffers: [Int] = []
-    var rates: Set<Double> = []
-    var loudest: Float = 0
-    var words = 0
-    var lastWordEnds = 0
-    var started = false
+    var frames = 0
+    var rate = 0.0
+    var first = -1.0
     var cancelled = false
-    var seconds = 0.0
+    var long: Int { rate == 0 ? 0 : Int(Double(frames) * 1000 / rate) }
 }
 
 final class Reader: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
-    let synthesizer = AVSpeechSynthesizer()
+    private let synthesizer = AVSpeechSynthesizer()
     private let lock = NSLock()
     private var reading = Reading()
-    private var done: DispatchSemaphore?
+    private var done = DispatchSemaphore(value: 0)
 
     override init() {
         super.init()
         synthesizer.delegate = self
     }
 
-    func read(_ sentence: String, voice: AVSpeechSynthesisVoice?, cutAfterFirst: Bool = false) async -> Reading {
+    func read(_ sentence: String, voice: AVSpeechSynthesisVoice?, cut: Bool = false) async -> Reading {
         await withCheckedContinuation { going in
             DispatchQueue.global().async {
                 let done = DispatchSemaphore(value: 0)
+                let heard = DispatchSemaphore(value: 0)
                 self.lock.withLock {
                     self.reading = Reading()
                     self.done = done
@@ -36,106 +34,83 @@ final class Reader: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
                 utterance.prefersAssistiveTechnologySettings = false
                 let asked = Date()
                 self.synthesizer.write(utterance) { made in
-                    guard let made = made as? AVAudioPCMBuffer else { return }
+                    guard let made = made as? AVAudioPCMBuffer, made.frameLength > 0 else { return }
                     self.lock.withLock {
-                        self.reading.buffers.append(Int(made.frameLength))
-                        self.reading.rates.insert(made.format.sampleRate)
-                        if let floats = made.floatChannelData?[0] {
-                            for index in 0 ..< Int(made.frameLength) { self.reading.loudest = max(self.reading.loudest, abs(floats[index])) }
-                        } else if let whole = made.int16ChannelData?[0] {
-                            for index in 0 ..< Int(made.frameLength) { self.reading.loudest = max(self.reading.loudest, abs(Float(whole[index]) / 32_768)) }
-                        }
+                        if self.reading.first < 0 { self.reading.first = Date().timeIntervalSince(asked) }
+                        self.reading.frames += Int(made.frameLength)
+                        self.reading.rate = made.format.sampleRate
                     }
-                    if cutAfterFirst, made.frameLength > 0 { done.signal() }
+                    heard.signal()
                 }
-                let ended = done.wait(timeout: .now() + 20)
-                if cutAfterFirst { self.synthesizer.stopSpeaking(at: .immediate) }
-                var result = self.lock.withLock { self.reading }
-                result.seconds = Date().timeIntervalSince(asked)
-                if ended == .timedOut { result.cancelled = true }
-                going.resume(returning: result)
+                if cut {
+                    _ = heard.wait(timeout: .now() + 20)
+                    self.synthesizer.stopSpeaking(at: .immediate)
+                }
+                if done.wait(timeout: .now() + 20) == .timedOut { print("NEVER_ENDED \(sentence)") }
+                going.resume(returning: self.lock.withLock { self.reading })
             }
         }
     }
 
-    func speechSynthesizer(_: AVSpeechSynthesizer, didStart _: AVSpeechUtterance) { lock.withLock { reading.started = true } }
-
-    func speechSynthesizer(_: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance _: AVSpeechUtterance) {
-        lock.withLock {
-            reading.words += 1
-            reading.lastWordEnds = max(reading.lastWordEnds, range.location + range.length)
-        }
-    }
-
-    func speechSynthesizer(_: AVSpeechSynthesizer, didFinish _: AVSpeechUtterance) { lock.withLock { _ = done?.signal() } }
+    func speechSynthesizer(_: AVSpeechSynthesizer, didFinish _: AVSpeechUtterance) { lock.withLock { _ = done.signal() } }
 
     func speechSynthesizer(_: AVSpeechSynthesizer, didCancel _: AVSpeechUtterance) {
         lock.withLock {
             reading.cancelled = true
-            _ = done?.signal()
+            _ = done.signal()
         }
     }
 }
 
-let sentences = [
-    "可以，明天上午十点。", "从东京站过去大约四十分钟。", "我去查一下今晚的天气。", "已经设好了，明早七点提醒你。",
-    "这家店周一休息，周二再去比较好。", "Python 3.13 已经装好了。", "没有新邮件。", "你上次说想换一家近一点的。",
-]
+let sentences = ["可以，明天上午十点。", "从东京站过去大约四十分钟。", "Python 3.13 已经装好了。", "这家店周一休息，周二再去比较好。"]
+let began = Date()
 
-func show(_ name: String, _ sentence: String, _ reading: Reading) -> Bool {
-    let frames = reading.buffers.reduce(0, +)
-    let rate = reading.rates.first ?? 0
-    let long = rate == 0 ? 0 : Int(Double(frames) * 1000 / rate)
-    let whole = long > 120 * sentence.count
-    print("\(name) \(whole ? "whole" : "BROKEN") long=\(long)ms buffers=\(reading.buffers.count) first=\(reading.buffers.prefix(4)) rate=\(reading.rates) loudest=\(reading.loudest) started=\(reading.started) words=\(reading.words) upTo=\(reading.lastWordEnds)/\((sentence as NSString).length) cancelled=\(reading.cancelled) took=\(Int(reading.seconds * 1000))ms \(sentence)")
-    return whole
+func note(_ words: String) { print("\(Int(Date().timeIntervalSince(began) * 1000))ms \(words)") }
+
+func say(_ name: String, _ sentence: String, _ reading: Reading) {
+    note("\(name) \(reading.long > 120 * sentence.count ? "whole" : "BROKEN") long=\(reading.long)ms first=\(Int(reading.first * 1000))ms \(sentence)")
 }
 
-func burn(_ threads: Int) {
-    for _ in 0 ..< threads {
-        Thread.detachNewThread {
-            var value = 1.0
-            while true { value = sin(value) + 1 }
-        }
-    }
-}
+func chinese() -> [String] { AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("zh") && !$0.identifier.contains("eloquence") }.map(\.identifier).sorted() }
 
-let mode = CommandLine.arguments.dropFirst().first ?? "new"
-let load = Int(CommandLine.arguments.dropFirst(2).first ?? "0") ?? 0
-let chinese = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("zh") }
-let usual = AVSpeechSynthesisVoice(language: "zh-Hans")
-print("MODE \(mode) load=\(load) usual=\(usual?.identifier ?? "none") all=\(chinese.map { "\($0.identifier)|\($0.language)|\($0.quality.rawValue)" })")
-if load > 0 { burn(load) }
-
-var brokenOnes = 0
-let warm = Reader()
-if mode.contains("warm") { _ = show("WARM", "好好好好", await warm.read("好好好好", voice: usual)) }
-if mode.contains("wait") { try await Task.sleep(for: .seconds(3)) }
-let one = mode.contains("warm") && mode.contains("same") ? warm : Reader()
-var kept: [Reader] = []
-for round in 0 ..< 3 {
-    for sentence in sentences {
-        let reader = mode.contains("same") ? one : Reader()
-        if mode.contains("keep") { kept.append(reader) }
-        if mode.contains("cut") {
-            let long = Reader()
-            _ = await long.read("这一句很长很长，会被打断，后面的话都不用再说出来了，因为主人已经开口说别的事情了。", voice: usual, cutAfterFirst: true)
-        }
-        if !show("R\(round)", sentence, await reader.read(sentence, voice: usual)) { brokenOnes += 1 }
-        if brokenOnes == 1 {
-            print("BROKE_AT \(Date())")
-            _ = show("  RETRY_SAME", sentence, await reader.read(sentence, voice: usual))
-            let fresh = Reader()
-            _ = show("  RETRY_NEW", sentence, await fresh.read(sentence, voice: usual))
-            _ = show("  RETRY_NEW_VOICE_OBJECT", sentence, await Reader().read(sentence, voice: AVSpeechSynthesisVoice(identifier: usual?.identifier ?? "")))
-            for other in chinese where other.identifier != usual?.identifier {
-                _ = show("  OTHER \(other.identifier)", sentence, await Reader().read(sentence, voice: other))
-            }
-            _ = show("  ENGLISH", "This is a sentence in English.", await Reader().read("This is a sentence in English.", voice: AVSpeechSynthesisVoice(language: "en-US")))
-            try await Task.sleep(for: .seconds(2))
-            _ = show("  AFTER_2S_NEW", sentence, await Reader().read(sentence, voice: usual))
-            brokenOnes += 1
-        }
-    }
+let watching = NotificationCenter.default.addObserver(forName: AVSpeechSynthesizer.availableVoicesDidChangeNotification, object: nil, queue: nil) { _ in note("VOICES_CHANGED \(chinese())") }
+note("LANGUAGE \(Locale.preferredLanguages) default=\(AVSpeechSynthesisVoice(language: nil)?.identifier ?? "none") current=\(AVSpeechSynthesisVoice.currentLanguageCode())")
+note("VOICES \(chinese())")
+let held = AVSpeechSynthesisVoice(language: "zh-Hans")
+let kept = held?.identifier ?? ""
+note("KEPT \(kept)")
+let same = Reader()
+var gone = 0
+for round in 0 ..< 30 where gone < 3 {
+    let sentence = sentences[round % sentences.count]
+    let looked = Date()
+    let found = AVSpeechSynthesisVoice(identifier: kept)
+    let lookedFor = Int(Date().timeIntervalSince(looked) * 1000)
+    if found == nil { gone += 1 }
+    note("LOOKUP \(found?.identifier ?? "NIL") in \(lookedFor)ms")
+    say("  BY_KEPT_ID_SAME_READER", sentence, await same.read(sentence, voice: found))
+    say("  BY_KEPT_ID_NEW_READER", sentence, await Reader().read(sentence, voice: AVSpeechSynthesisVoice(identifier: kept)))
+    say("  BY_HELD_VOICE", sentence, await Reader().read(sentence, voice: held))
+    let now = Date()
+    let chosen = AVSpeechSynthesisVoice(language: "zh-Hans")
+    let chose = Int(Date().timeIntervalSince(now) * 1000)
+    let listing = Date()
+    let count = AVSpeechSynthesisVoice.speechVoices().count
+    note("  CHOSEN_NOW \(chosen?.identifier ?? "NIL") in \(chose)ms, listing \(count) took \(Int(Date().timeIntervalSince(listing) * 1000))ms")
+    say("  CHOSEN_AGAIN_SAME_READER", sentence, await same.read(sentence, voice: chosen))
+    if gone == 0 { try await Task.sleep(for: .seconds(1)) }
 }
-print("RESULT \(mode) load=\(load) broken=\(max(0, brokenOnes - 1)) of \(sentences.count * 3)")
+let settled = AVSpeechSynthesisVoice(language: "zh-Hans")
+note("NO_VOICE_AT_ALL")
+for sentence in sentences { say("  NIL_VOICE", sentence, await Reader().read(sentence, voice: nil)) }
+note("AFTER_A_CUT_WITH_THE_SAME_READER \(settled?.identifier ?? "NIL")")
+for sentence in sentences + sentences {
+    let cut = await same.read("这一句很长很长，会被打断，后面的话都不用再说出来了，因为主人已经开口说别的事情了。", voice: settled, cut: true)
+    note("  CUT after \(cut.long)ms cancelled=\(cut.cancelled)")
+    say("  AFTER_CUT", sentence, await same.read(sentence, voice: settled))
+}
+note("SPEED_NEW_READER")
+for sentence in sentences + sentences { say("  NEW", sentence, await Reader().read(sentence, voice: settled)) }
+note("SPEED_SAME_READER")
+for sentence in sentences + sentences { say("  SAME", sentence, await same.read(sentence, voice: settled)) }
+NotificationCenter.default.removeObserver(watching)
