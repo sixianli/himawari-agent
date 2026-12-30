@@ -219,10 +219,20 @@
         "units": [
           "audit:0/11"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52700454066",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "audit:0/11",
+            "state": "failed",
+            "scenes": [],
+            "unfinished": [
+              "next-23-jobs-queued",
+              "19-senses-6c-share-queued"
+            ]
+          }
+        ]
       },
       {
         "id": "audit-2",
@@ -2336,7 +2346,8 @@
     "52606933697",
     "52670558893",
     "52670556529",
-    "52700219030"
+    "52700219030",
+    "52700454066"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
