@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import {
   type ClockPort,
+  type ExecutionLiveFeed,
   isTerminalRunStatus,
   type RunLifecyclePort,
   type ThreadRepositoryPort,
@@ -46,6 +47,7 @@ export interface ProductionVoiceBrainOptions {
   readonly clock: ClockPort;
   readonly wake: () => void;
   readonly readAloud?: (runId: string) => void;
+  readonly live: Pick<ExecutionLiveFeed, "subscribe">;
   readonly watch: (signal: AbortSignal) => AsyncIterable<ThreadExecutionStreamEvent>;
   readonly readText: (contentRef: string) => Promise<string>;
   readonly waitingApprovals: () => Promise<Approvals>;
@@ -117,11 +119,30 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
       hangUp: (runId) => tell({ type: "hangs_up", runId }),
       tryingAgain: (runId) => tell({ type: "trying_again", runId }),
     });
+    const quiet = this.#readWhatIsWritten(tell);
     void this.#listen(tell, signal);
     return () => {
       closed();
+      quiet();
       stopped.abort();
     };
+  }
+
+  #readWhatIsWritten(tell: (news: VoiceBrainNews) => void): () => void {
+    const { live, threadId } = this.#options;
+    const texts = new Map<string, { readonly partId: string; readonly soFar: string }>();
+    return live.subscribe((event) => {
+      if (event.kind !== "text" || event.threadId !== threadId) return;
+      const { runId, itemId: partId, offset, text } = event;
+      if (!this.#waitingFor.has(runId) || this.#over.has(runId)) return;
+      const before = texts.get(runId);
+      if (text === "" && before && before.partId !== partId) return;
+      const read = before?.partId === partId ? before.soFar.slice(0, offset) : "";
+      if (read.length < offset) return;
+      const soFar = `${read}${text}`;
+      texts.set(runId, { partId, soFar });
+      tell({ type: "writing", runId, partId, soFar });
+    });
   }
 
   async #listen(tell: (news: VoiceBrainNews) => void, signal: AbortSignal): Promise<void> {
@@ -161,20 +182,8 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     look: () => Promise<void>,
     signal: AbortSignal,
   ): Promise<void> {
-    const texts = new Map<string, { readonly partId: string; readonly soFar: string }>();
     let asked = "[]";
     for await (const event of this.#options.watch(signal)) {
-      if (event.type === "thread.execution_text") {
-        const { runId, itemId: partId, offset, text } = event.payload;
-        const before = texts.get(runId);
-        if (text === "" && before && before.partId !== partId) continue;
-        const read = before?.partId === partId ? before.soFar.slice(0, offset) : "";
-        if (read.length < offset || this.#over.has(runId)) continue;
-        const soFar = `${read}${text}`;
-        texts.set(runId, { partId, soFar });
-        if (this.#waitingFor.has(runId)) tell({ type: "writing", runId, partId, soFar });
-        continue;
-      }
       if (event.type !== "thread.execution_records") continue;
       const { runId } = event.payload;
       const said = doing(event.payload);

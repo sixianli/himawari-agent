@@ -12,7 +12,7 @@ on:
       what:
         description: 听写，声纹认人，听写有多大把握，或者念出来的声音
         type: choice
-        options: [words, owner, sureness, voice, trace]
+        options: [words, owner, sureness, voice]
         default: words
       against:
         description: 只在 voice 用：先换回这个提交的念法量一遍，看拦不拦得住
@@ -198,20 +198,6 @@ jobs:
             -only-testing:HimawariListenEngineTests/PhoneVoiceTests \
             -derivedDataPath "$RUNNER_TEMP/iphone" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
             2>&1 | grep -E "error:|Test |Suite |Testing|TEST |scheme" | tail -40
-  trace:
-    name: voice-front/trace
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.what == 'trace' }}
-    runs-on: macos-26
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: 刚开机的 Mac 上一直念，看选好的嗓音中途还在不在、不在了念成什么样
-        run: |
-          swiftc -O -swift-version 5 scripts/voice-front/phone/voice-trace.swift -o "$RUNNER_TEMP/voice-trace"
-          perl -e 'alarm 240; exec @ARGV' "$RUNNER_TEMP/voice-trace" 2> /dev/null || echo "ENDED_BADLY $?"
   sureness:
     name: voice-front/sureness
     needs: sounds
