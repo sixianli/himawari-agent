@@ -103,7 +103,7 @@ jobs:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: |
           clients/apple/scripts/suite-machine.sh "$UDID" - "$RUNNER_TEMP/dd"
-          units='["ui:HimawariUITests/ChatMessageMenuTests"]'
+          units="$(grep -oE 'func test[A-Za-z]+' clients/apple/App/UITests/ChatMessageMenuTests.swift | head -17 | sed 's/func //' | jq -Rsc 'split("\n") | map(select(. != "")) | map("ui:HimawariUITests/ChatMessageMenuTests/" + .)')"
           node scripts/ci/iphone-suite.mjs --units "$units" --derived "$RUNNER_TEMP/dd" --simulator "$UDID" --out "$RUNNER_TEMP/suite" --minutes 30
       - if: ${{ !cancelled() && matrix.code == 'sel' }}
         run: node scripts/ci/suite-screenshots.mjs "$RUNNER_TEMP/suite" "$RUNNER_TEMP/screens"

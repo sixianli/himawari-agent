@@ -1,3 +1,80 @@
+diff --git a/clients/apple/App/UITests/ChatMessageMenuTests.swift b/clients/apple/App/UITests/ChatMessageMenuTests.swift
+index c992d3dee5..ccac5b0954 100644
+--- a/clients/apple/App/UITests/ChatMessageMenuTests.swift
++++ b/clients/apple/App/UITests/ChatMessageMenuTests.swift
+@@ -128,35 +128,33 @@ final class ChatMessageMenuTests: XCTestCase {
+     }
+ 
+     func testTheWordsStayWhereTheyAreWhenSelectingStarts() throws {
+-        for (scene, tapped, watched, awayFromTheSelection) in [("next-17-chat-fruits", "这周的水果：", "桃子", false), ("04-chat", "帮我看下几点出门合适", "帮我看下几点出门合适", true)] {
++        for (scene, tapped, watched, awayFromTheSelection) in [("next-17-chat-fruits", "这周的水果：", "桃子", false), ("next-22-chat-mixed-words", "大涌谷看火山口", "汤池是公用的。", false), ("04-chat", "帮我看下几点出门合适", "帮我看下几点出门合适", true)] {
+             let app = DemoApp.launch(scene)
+             let line = answerLine(endingWith: tapped, in: app)
+             let whole = answerLine(endingWith: watched, in: app).frame
+             let area = awayFromTheSelection ? CGRect(x: whole.midX, y: whole.minY, width: whole.width / 2, height: whole.height / 2) : whole
+-            let before = try inkRows(in: area, of: app)
++            let before = try ink(in: area, of: app)
+             let spot = line.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2))
+             let pressed = spot.screenPoint
+             spot.doubleTap()
+             XCTAssertTrue(app.textViews["chat.selectInPlace"].firstMatch.waitForExistence(timeout: 5), "double-tapping \(tapped) did not start selecting")
+             Thread.sleep(forTimeInterval: 0.6)
+-            let after = try inkRows(in: area, of: app)
++            let after = try ink(in: area, of: app)
+             attachScreenshot("selecting-\(scene)", app: app)
+             let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["拷贝", "复制", "Copy"])).firstMatch
+             XCTAssertTrue(copy.waitForExistence(timeout: 5), "selecting near the top of the chat did not show the edit menu")
+             XCTAssertFalse(copy.frame.minY < pressed.y && pressed.y < copy.frame.maxY, "the edit menu covers the selected word in \(scene): menu \(copy.frame), word at \(pressed)")
+-            XCTAssertGreaterThan(before.count, 5, "no words were found where \(watched) is")
+-            XCTAssertEqual(Double(before.last ?? 0), Double(after.last ?? 0), accuracy: 1, "\(watched) moved up or down in \(scene) when selecting started: \(before) then \(after)")
++            XCTAssertGreaterThan(before.count, 200, "no words were found where \(watched) is")
++            let moved = before.symmetricDifference(after).count
++            XCTAssertLessThan(moved, before.count / 100, "\(moved) of the \(before.count) dark pixels of \(watched) changed in \(scene) when selecting started, so its characters moved")
+             app.terminate()
+         }
+     }
+ 
+-    private func inkRows(in area: CGRect, of app: XCUIApplication) throws -> [Int] {
++    private func ink(in area: CGRect, of app: XCUIApplication) throws -> Set<Int> {
+         let window = app.windows.firstMatch
+         let image = try XCTUnwrap(window.screenshot().image.cgImage, "could not take a screenshot of the chat")
+-        let onePoint: CGFloat = 1
+-        return (0..<Int(area.height)).filter { row in
+-            PixelSample.count(in: CGRect(x: area.minX, y: area.minY + CGFloat(row), width: area.width, height: onePoint), of: image, in: window.frame) { $0.red < 90 && $0.green < 90 && $0.blue < 90 } > 0
+-        }
++        return PixelSample.dark(in: area, of: image, in: window.frame)
+     }
+ 
+     func testDoubleTappingYourOwnMessageSelectsAWordAndATripleTapSelectsTheParagraph() {
+@@ -645,6 +643,28 @@ enum PixelSample {
+         }
+     }
+ 
++    static func dark(in area: CGRect, of image: CGImage, in frame: CGRect) -> Set<Int> {
++        let scale = CGFloat(image.width) / frame.width
++        let place = CGRect(x: (area.minX - frame.minX) * scale, y: (area.minY - frame.minY) * scale, width: area.width * scale, height: area.height * scale).integral
++        guard let part = image.cropping(to: place) else { return [] }
++        var pixels = [UInt8](repeating: 0, count: part.width * part.height * 4)
++        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
++            guard let context = CGContext(
++                data: buffer.baseAddress,
++                width: part.width,
++                height: part.height,
++                bitsPerComponent: 8,
++                bytesPerRow: part.width * 4,
++                space: CGColorSpaceCreateDeviceRGB(),
++                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
++            ) else { return false }
++            context.draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
++            return true
++        }
++        guard drawn else { return [] }
++        return Set((0..<part.width * part.height).filter { pixels[$0 * 4] < 90 && pixels[$0 * 4 + 1] < 90 && pixels[$0 * 4 + 2] < 90 })
++    }
++
+     static func color(of image: CGImage, in frame: CGRect, at point: CGPoint) -> RGB {
+         let scale = CGFloat(image.width) / frame.width
+         let x = min(max(0, Int(((point.x - frame.minX) * scale).rounded())), image.width - 1)
 diff --git a/clients/apple/Sources/HimawariChat/AnswerSelection.swift b/clients/apple/Sources/HimawariChat/AnswerSelection.swift
 index 67ee30ddf2..002ec95288 100644
 --- a/clients/apple/Sources/HimawariChat/AnswerSelection.swift
