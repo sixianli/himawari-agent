@@ -80,12 +80,26 @@ export interface HttpGatewayHealthPort {
   };
 }
 
+function refusalOf(error: unknown): string {
+  const { code, details } = error as {
+    readonly code?: unknown;
+    readonly details?: { readonly reasonCode?: unknown };
+  };
+  const named = [code, details?.reasonCode].filter(
+    (part) => typeof part === "string" && REFUSAL_PART.test(part),
+  );
+  return named.length > 0 ? named.join("/") : "UNKNOWN";
+}
+
+const REFUSAL_PART = /^[A-Za-z0-9_.:-]{1,80}$/u;
+
 export interface HttpGatewayFinishedRequest {
   readonly method: string;
   readonly path: string;
   readonly operation?: string;
   readonly outcome: "answered" | "aborted";
   readonly statusCode?: number;
+  readonly refusal?: string;
   readonly totalMs: number;
   readonly concurrentRequests: number;
 }
@@ -514,6 +528,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
   });
 
   const requestOperations = new WeakMap<FastifyRequest, string>();
+  const requestRefusals = new WeakMap<FastifyRequest, string>();
   const onRequestFinished = options.onRequestFinished;
   if (onRequestFinished) {
     const started = new WeakMap<FastifyRequest, { at: number; concurrent: number }>();
@@ -532,12 +547,14 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       if (STREAM_PATH.test(raw)) return;
       const path = request.routeOptions.url ?? UNMATCHED_ROUTE;
       const operation = requestOperations.get(request);
+      const refusal = requestRefusals.get(request);
       onRequestFinished({
         method: request.method,
         path,
         ...(operation === undefined ? {} : { operation }),
         outcome,
         ...(statusCode === undefined ? {} : { statusCode }),
+        ...(refusal === undefined ? {} : { refusal }),
         totalMs,
         concurrentRequests: start.concurrent,
       });
@@ -562,7 +579,8 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     setSecurityHeaders(reply);
   });
 
-  app.setErrorHandler((error, _request, reply) => {
+  app.setErrorHandler((error, request, reply) => {
+    requestRefusals.set(request, refusalOf(error));
     if (error instanceof PairedDeviceError) {
       const retryAfter = error.details["retryAfterSeconds"];
       if (typeof retryAfter === "number") reply.header("retry-after", String(retryAfter));

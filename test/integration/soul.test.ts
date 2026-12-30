@@ -1,12 +1,10 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import {
-  ApprovalService,
   DurableMemoryService,
   fixedTimeZone,
   type GovernedActionIntent,
   type GovernedApprovalRequest,
-  GrantService,
   type RuntimeToolInvocation,
   SOUL_MAXIMUM_CHARACTERS,
   type StandingRequestConfirmation,
@@ -288,49 +286,6 @@ async function setup(answer: StandingRequestConfirmation = "confirmed") {
     const all = await store.listApprovals(OWNER_ID, AGENT_ID, { status: "pending" });
     return all as readonly GovernedApprovalRequest[];
   };
-  const respond = async (decision: "approved" | "denied") => {
-    const [asked] = await pending();
-    if (!asked) throw new Error("card expected");
-    const intent = asked.intentSnapshot as GovernedActionIntent;
-    await new ApprovalService({ store, clock }).respond({
-      approvalRequestId: asked.id,
-      expectedRevision: asked.revision,
-      semanticSnapshotHash: asked.semanticSnapshotHash,
-      response:
-        decision === "denied"
-          ? { decision, recentAuthenticationRef: null, grant: null }
-          : {
-              decision,
-              recentAuthenticationRef: null,
-              grant: new GrantService({ store, clock, ids }).create({
-                kind: "one_time",
-                intent,
-                approvalRequestId: asked.id,
-                expiresAt: intent.expiresAt,
-                maxUses: 1,
-                maxTotalCostMicros: 0,
-                scope: {
-                  capabilityRef: intent.capabilityRef,
-                  capabilityVersion: intent.capabilityVersion,
-                  operations: [intent.operation],
-                  exactResourceRef: intent.resourceRef,
-                  resourceIdentities: [...intent.resourceRefs],
-                  resourcePrefixes: [],
-                  maxDataClassification: intent.dataClassification,
-                  sideEffects: [intent.sideEffect],
-                  maxCostMicrosPerUse: 0,
-                  maxFrequency: intent.frequency,
-                  disclosure: intent.disclosure,
-                  recipients: [...intent.recipients],
-                  credentialOrAccessChange: false,
-                },
-              }),
-            },
-    } as never);
-    const answered = await store.getApproval(asked.id);
-    if (!answered) throw new Error("answer expected");
-    return answered;
-  };
   const gateway = createProductionApprovalGateway({
     configuration: scope,
     repository,
@@ -374,6 +329,35 @@ async function setup(answer: StandingRequestConfirmation = "confirmed") {
       },
       message as never,
     );
+  };
+  const endRun = () => {
+    const handle = openQualifiedDatabase(databasePath);
+    try {
+      handle.prepare("UPDATE runs SET status = 'completed' WHERE id = ?").run(RUN_ID);
+    } finally {
+      handle.close();
+    }
+  };
+  const respond = async (decision: "approved" | "denied") => {
+    const [asked] = await pending();
+    if (!asked) throw new Error("card expected");
+    endRun();
+    const detail = (await send("query", "approval.detail", {
+      approvalRequestId: asked.id,
+    })) as unknown as {
+      readonly payload: { readonly revision: number; readonly semanticSnapshotHash: string };
+    };
+    await send("command", "approval.respond", {
+      approvalRequestId: asked.id,
+      expectedRevision: detail.payload.revision,
+      decision,
+      semanticSnapshotHash: detail.payload.semanticSnapshotHash,
+      editedPayloadRef: null,
+      recentAuthenticationRef: null,
+    });
+    const answered = await store.getApproval(asked.id);
+    if (!answered) throw new Error("answer expected");
+    return answered;
   };
   return {
     soul,

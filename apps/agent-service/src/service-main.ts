@@ -5654,6 +5654,12 @@ export async function startTenantRuntime(
           }),
         onRequestFinished: (request) => {
           speed.request(request);
+          if (request.refusal !== undefined && request.operation !== undefined)
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "http.refused",
+              ...request,
+            });
           if (request.totalMs >= SLOW_REQUEST_MILLISECONDS)
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",

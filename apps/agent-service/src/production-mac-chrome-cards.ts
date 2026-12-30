@@ -186,7 +186,7 @@ export function macAwayAsk(site: string) {
   return {
     step: `${MAC_AWAY_STEP}:${site}`,
     targets: [{ type: APPROVAL_MAC_AWAY_TARGET, ref: site }],
-    askUntil: APPROVAL_HAND_OVER_UNTIL,
+    ask: { until: APPROVAL_HAND_OVER_UNTIL, answerGoesTo: "program" as const },
   };
 }
 
