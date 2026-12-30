@@ -3,7 +3,7 @@ import type {
   ProductConfiguration,
   RecallPickPort,
 } from "@himawari-agent/application";
-import { readMagpieQuotas } from "./production-magpie-models.js";
+import { readPlanUsage } from "./production-model-connections.js";
 
 const READ_EVERY_MS = 5 * 60_000;
 const TRUST_READING_FOR_MS = 3 * READ_EVERY_MS;
@@ -49,7 +49,7 @@ export function planWindows(body: unknown, provider: string): readonly PlanWindo
   return windows;
 }
 
-export function magpiePlanUsage(options: {
+export function connectedPlanUsage(options: {
   readonly configuration: ProductConfiguration;
   readonly provider: string;
   readonly resolveSecret: (secretRef: string, secretVersion: string) => Promise<string>;
@@ -57,7 +57,7 @@ export function magpiePlanUsage(options: {
 }): PlanUsageReader {
   const { configuration, provider, ...reading } = options;
   return async (signal) =>
-    planWindows(await readMagpieQuotas(configuration, { ...reading, signal }), provider);
+    planWindows(await readPlanUsage(configuration, { ...reading, signal }), provider);
 }
 
 export class PlanUsageBrake {

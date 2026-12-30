@@ -1364,7 +1364,7 @@ describe("[MU-A] one tenant runtime started and stopped as a handle", () => {
     return {
       tenantId: "tenant-a",
       configuration: configuration as never,
-      magpieModels: {
+      connectedModels: {
         configuration,
         prices: new Map(),
         automaticRefs: new Set(),

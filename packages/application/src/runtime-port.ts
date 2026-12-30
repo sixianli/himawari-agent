@@ -6,7 +6,9 @@ export {
 } from "@himawari-agent/execution-contracts";
 export type { DataClassification, PayloadRef } from "./ports/common.js";
 export {
+  DEFAULT_MODEL_GATEWAY,
   DEFAULT_TOOL_REFUSALS,
+  type ModelGatewayKind,
   type ToolRefusalConfiguration,
 } from "./ports/configuration.js";
 export type {

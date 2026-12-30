@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import type { ProductConfiguration, RecallPickPort } from "@himawari-agent/application";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  magpiePlanUsage,
+  connectedPlanUsage,
   type PlanBrakeState,
   PlanUsageBrake,
   pickWhilePlanLasts,
@@ -58,7 +58,7 @@ async function gateway(stopAtPercent = 85, counted?: readonly string[]) {
   } as unknown as ProductConfiguration;
   const brake = new PlanUsageBrake({
     limit: { provider: PLAN, stopAtPercent, ...(counted ? { windows: counted } : {}) },
-    read: magpiePlanUsage({ configuration, provider: PLAN, resolveSecret: async () => "key\n" }),
+    read: connectedPlanUsage({ configuration, provider: PLAN, resolveSecret: async () => "key\n" }),
     now: () => now,
     onChange: (state) => told.push(state),
   });
