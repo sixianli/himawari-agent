@@ -228,6 +228,11 @@ jobs:
           [ -n "$EVAL_JUDGE_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           .ci-output/tools/bin/node node_modules/vitest/vitest.mjs run --config scripts/evals/vitest.config.mts "$SUITE"
+      - name: 考完再读一次套餐，写明这场占了多少额度
+        if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs --used
       - name: 成绩（只有题集自己的题，没有用户数据）
         if: ${{ always() }}
         run: |
@@ -306,6 +311,11 @@ jobs:
           EVAL_EMBEDDING_ARTIFACT=$(ls .ci-output/embedding-state/models/jina-embeddings-v5-text-small-retrieval-int8 | head -1)
           export EVAL_EMBEDDING_ARTIFACT
           .ci-output/tools/bin/node node_modules/vitest/vitest.mjs run --config scripts/evals/vitest.config.mts scripts/evals/recall-openings-live.eval.ts
+      - name: 考完再读一次套餐，写明这场占了多少额度
+        if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs --used
       - name: 留下每道题的回答（公开题和自己编的对话，没有用户数据）
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -376,6 +386,11 @@ jobs:
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/live-view-live.eval.ts
+      - name: 考完再读一次套餐，写明这场占了多少额度
+        if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs --used
       - name: 留下逐题回答和判分（只有题集自己的题，没有用户数据）
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -419,6 +434,11 @@ jobs:
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/after-compaction-live.eval.ts
+      - name: 考完再读一次套餐，写明这场占了多少额度
+        if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs --used
       - name: 留下摘要、每一步和回答（只有题集自己编的对话，没有用户数据）
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -497,6 +517,11 @@ jobs:
           mkdir -p "$EVAL_OUT" "$EVAL_LOG_DIR"
           echo "提交 $(git rev-parse HEAD)，题集 ${SUITE}（${EVAL_QUESTIONS}），模型 ${EVAL_MODEL}（想多深：${EVAL_EFFORT:-不设}），每题 ${EVAL_RUNS} 次，工具 ${EVAL_TOOL_LOADING}，上限 ${EVAL_CONFIRM_COST} 美元" >> "$GITHUB_STEP_SUMMARY"
           bash scripts/evals/task-tree-live.sh "$SUITE"
+      - name: 考完再读一次套餐，写明这场占了多少额度
+        if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs --used
       - name: 电脑服务日志
         if: ${{ always() }}
         run: sudo tail -n 200 "$RUNNER_TEMP/computers/host.log" 2>/dev/null || true
