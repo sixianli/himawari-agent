@@ -78,11 +78,38 @@ public struct OwedThing: Decodable, Sendable, Equatable, Identifiable {
     public var canPutBack: Bool { status == .dropped || status == .outdated }
 }
 
+public struct ToolWait: Decodable, Sendable, Equatable, Identifiable {
+    public let itemId: String
+    public let what: String
+    public let tool: String
+    public let until: Date
+    public var id: String { itemId }
+
+    public init(itemId: String, what: String, tool: String, until: Date) {
+        self.itemId = itemId
+        self.what = what
+        self.tool = tool
+        self.until = until
+    }
+}
+
 public struct OwedSnapshot: Decodable, Sendable, Equatable {
     public let items: [OwedThing]
+    public let waits: [ToolWait]
 
-    public init(items: [OwedThing]) {
+    private enum CodingKeys: String, CodingKey {
+        case items, waits
+    }
+
+    public init(items: [OwedThing], waits: [ToolWait] = []) {
         self.items = items
+        self.waits = waits
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        items = try container.decode([OwedThing].self, forKey: .items)
+        waits = try container.decodeIfPresent([ToolWait].self, forKey: .waits) ?? []
     }
 
     public static func decode(_ data: Data) throws -> OwedSnapshot {

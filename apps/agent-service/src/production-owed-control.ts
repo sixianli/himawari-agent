@@ -24,6 +24,7 @@ import {
 } from "@himawari-agent/gateway-contracts";
 import type { ProductionMessageOptions } from "./production-message-options.js";
 import type { ProductionOwed } from "./production-owed.js";
+import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 
 export const PRODUCTION_OWED_OPERATIONS = Object.freeze(["owed.read", "owed.change"] as const);
 
@@ -43,6 +44,7 @@ export interface ProductionOwedControlOptions {
     "list" | "requests" | "asks" | "read" | "change" | "restore" | "recordedInRuns"
   >;
   readonly owed: Pick<ProductionOwed, "content">;
+  readonly waits: Pick<ProductionToolRecovery, "shown" | "drop">;
   readonly threads: Pick<ThreadRepositoryPort, "readCommittedMessagesByIds">;
   readonly messageOptions: Pick<ProductionMessageOptions, "decorate">;
   readonly payloads: Pick<PayloadStorePort, "get">;
@@ -119,6 +121,7 @@ export class ProductionOwedControl {
       actor: { actorType: "system", actorId: "agent-service" },
       payload: {
         items,
+        waits: await this.#options.waits.shown(),
         more: open.length === OPEN_LIMIT || closed.length === OPEN_LIMIT,
         generatedAt: clock.now(),
       },
@@ -137,6 +140,8 @@ export class ProductionOwedControl {
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "OWED_OWNER_REQUIRED");
     if (command.type !== "owed.change") throw new Error("OWED_OPERATION_NOT_INSTALLED");
     const { itemId, action } = (command as OwedChange).payload;
+    if (action === "drop" && (await this.#options.waits.drop(itemId)))
+      return { resultRef: `${itemId}:cancelled`, replayed: false };
     const current = await store.read({ ...this.#scope, id: itemId });
     if (!current)
       throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "OWED_ITEM_NOT_FOUND");

@@ -27,6 +27,14 @@ struct OwedThingsTests {
         #expect(!item.canPutBack)
     }
 
+    @Test func theSnapshotReadsWhatWaitsForAToolAndAnOlderServerHasNone() throws {
+        let waits = #"{"payload":{"items":[],"waits":[{"itemId":"r-0123456789","what":"今天的新闻，还没查到","tool":"联网搜索","until":"2026-12-22T15:00:00.000Z"}],"more":false,"generatedAt":"2026-12-22T02:00:00.000Z"}}"#
+        let expected = ToolWait(itemId: "r-0123456789", what: "今天的新闻，还没查到", tool: "联网搜索", until: Date(timeIntervalSince1970: 1_797_951_600))
+        #expect(try OwedSnapshot.decode(Data(waits.utf8)).waits == [expected])
+        let older = #"{"payload":{"items":[],"more":false,"generatedAt":"2026-12-22T02:00:00.000Z"}}"#
+        #expect(try OwedSnapshot.decode(Data(older.utf8)).waits.isEmpty)
+    }
+
     @Test func groupsCountTheMessagesThatAskedAndPutTheMostWantedFirst() {
         let items = [
             thing("mail", .owed, missing: "自己的邮箱", messages: ["m1"]),

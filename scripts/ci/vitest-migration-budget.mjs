@@ -53,14 +53,15 @@ function countMigrationsOnceSqliteIsLoaded() {
 
 beforeAll(countMigrationsOnceSqliteIsLoaded);
 const appliedBefore = new Map();
+const appliedAnywhere = () => state.applied + state.appliedToSharedTemplate;
 beforeEach(({ task }) => {
   countMigrationsOnceSqliteIsLoaded();
   state.runningTests += 1;
-  appliedBefore.set(task.id, state.applied);
+  appliedBefore.set(task.id, appliedAnywhere());
 });
 afterEach(({ task }) => {
   state.runningTests -= 1;
-  const applied = state.applied - appliedBefore.get(task.id);
+  const applied = appliedAnywhere() - appliedBefore.get(task.id);
   const failure = caseLimitFailure({ name: task.name, applied, limit: task.timeout });
   if (failure) throw failure;
 });

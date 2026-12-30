@@ -1148,6 +1148,21 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(concert.label.contains("演唱会已经过了"), "an out-of-date thing does not say why it was put away: \(concert.label)")
     }
 
+    func testWhatWaitsForAToolIsOnTheOwedPageUntilItIsDropped() throws {
+        let app = DemoApp.launch("next-30-her-owed-waiting")
+        let wait = owedText(app, containing: "今天的新闻，还没查到")
+        XCTAssertTrue(wait.waitForExistence(timeout: 10), "what waits for a tool is not on the page")
+        XCTAssertTrue(owedText(app, containing: "等联网搜索恢复").exists, "the page does not say which tool it waits for")
+        attachScreenshot("the owed page with a wait", app: app)
+        app.buttons["wait-drop-wait-news"].tap()
+        XCTAssertTrue(wait.waitForNonExistence(timeout: 5), "a dropped wait stays on the page")
+        XCTAssertTrue(app.buttons["owed-owed-dinner"].exists, "dropping the wait also took an owed thing away")
+        app.terminate()
+        let none = DemoApp.launch("next-21-her-owed")
+        XCTAssertTrue(none.buttons["owed-owed-dinner"].waitForExistence(timeout: 10))
+        XCTAssertFalse(owedText(none, containing: "恢复").exists, "the waiting group shows although nothing waits")
+    }
+
     func testDroppingAnOwedThingKeepsItWhereItCanBePutBack() throws {
         let app = DemoApp.launch("next-21-her-owed-thing")
         XCTAssertTrue(app.staticTexts["那家店只接电话，帮我订位"].waitForExistence(timeout: 10), "the page does not name the thing")

@@ -108,6 +108,7 @@ import {
   tellOwnerDescriptor,
 } from "../../apps/agent-service/src/production-tell-owner.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
+import { ProductionToolRecovery } from "../../apps/agent-service/src/production-tool-recovery.ts";
 import { ProductionUntoldResults } from "../../apps/agent-service/src/production-untold-results.ts";
 import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -353,7 +354,20 @@ describe("outside events in the main conversation", () => {
       mainThread: { read: async () => mainThread.ensure() },
       owed: () => owed,
     });
+    const recovery = new ProductionToolRecovery({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      store: repository.toolRecovery(),
+      actions: productionToolActionRegistry(),
+      payloads,
+      protector,
+      clock: { now },
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      mainThread: { read: async () => mainThread.ensure() },
+      backoff: { firstRetryMs: 60_000, longestRetryMs: 3_600_000 },
+    });
     const owedControl = new ProductionOwedControl({
+      waits: recovery,
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       store: repository.owed(),
@@ -764,6 +778,7 @@ describe("outside events in the main conversation", () => {
       reviews,
       owed,
       owedControl,
+      recovery,
       abilities,
       apps,
       messageOptions,
@@ -2946,7 +2961,7 @@ describe("outside events in the main conversation", () => {
     scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
     actor: { actorType: "owner", actorId: OWNER_ID },
   } as const;
-  const owedPage = async (f: Awaited<ReturnType<typeof fixture>>) => {
+  const owedSnapshot = async (f: Awaited<ReturnType<typeof fixture>>) => {
     const snapshot = gatewayV2MessageSchema.parse(
       await f.owedControl.query({
         ...owedEnvelope,
@@ -2957,8 +2972,9 @@ describe("outside events in the main conversation", () => {
       } as never),
     );
     if (snapshot.type !== "owed.snapshot") throw new Error("unexpected snapshot");
-    return snapshot.payload.items;
+    return snapshot.payload;
   };
+  const owedPage = async (f: Awaited<ReturnType<typeof fixture>>) => (await owedSnapshot(f)).items;
   const owedTap = (
     f: Awaited<ReturnType<typeof fixture>>,
     itemId: string,
@@ -3052,6 +3068,52 @@ describe("outside events in the main conversation", () => {
     expect(
       (await owedPage(f)).find(({ missing }) => missing === "连上 Slack")?.requests,
     ).toMatchObject([{ messageId: tap, text: "整理进 Notion", tapped: true }]);
+  });
+
+  it("[ADR-0400] what waits for a broken tool is on the same page, and dropping it there stops the wait without touching what is owed", async () => {
+    const f = await fixture();
+    const { item, said } = await calendarOwed(f);
+    expect((await owedSnapshot(f)).waits).toEqual([]);
+    const step = {
+      runId: "run:owner-said",
+      toolCallId: "call-search",
+      capabilityRef: "web.search",
+      arguments: { query: "今天的新闻" },
+    };
+    await f.recovery.observe(
+      step as never,
+      { tool: "web_search", onlyReads: async () => true },
+      false,
+    );
+    const { value } = await f.recovery.run({
+      ...step,
+      toolCallId: "call-wait",
+      capabilityRef: "owner.recovery.wait",
+      arguments: {
+        tool: "web_search",
+        what: "今天的新闻，还没查到",
+        useless_after: "2026-11-26T00:00:00+09:00",
+        owner_message: said,
+      },
+    } as never);
+    const { waiting } = value as { waiting: string };
+    expect(await owedSnapshot(f)).toMatchObject({
+      items: [{ itemId: item, status: "owed" }],
+      waits: [
+        {
+          itemId: waiting,
+          what: "今天的新闻，还没查到",
+          tool: "联网搜索",
+          until: "2026-11-25T15:00:00.000Z",
+        },
+      ],
+    });
+    await expect(owedTap(f, waiting, "restore")).rejects.toThrow("OWED_ITEM_NOT_FOUND");
+    await owedTap(f, waiting, "drop");
+    expect(await owedSnapshot(f)).toMatchObject({
+      items: [{ itemId: item, status: "owed" }],
+      waits: [],
+    });
   });
 
   it("REVERSE: [ADR-0377] a thing dropped on the page leaves her sight and the line under the answer until it is put back, and only the owner can change it", async () => {
