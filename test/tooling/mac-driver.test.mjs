@@ -9,15 +9,21 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
 const scripts = path.join(repositoryRoot, "clients/apple/scripts");
 const read = (file) => readFileSync(path.join(repositoryRoot, file), "utf8");
+const { homedir } = userInfo();
+const env = {
+  ...process.env,
+  PATH: `${process.env.PATH}:${path.join(homedir, ".cargo/bin")}`,
+  RUSTUP_HOME: process.env.RUSTUP_HOME ?? path.join(homedir, ".rustup"),
+};
 const host = /^host: (\S+)$/mu.exec(
-  spawnSync("rustc", ["-vV"], { encoding: "utf8" }).stdout ?? "",
+  spawnSync("rustc", ["-vV"], { encoding: "utf8", env }).stdout ?? "",
 )?.[1];
 
 let work;
@@ -45,7 +51,7 @@ const readyDriver = (name, { cache = "cache", ...changes } = {}) => {
       path.join(work, cache),
       out,
     ],
-    { encoding: "utf8" },
+    { encoding: "utf8", env },
   );
   return { ...result, out, cache: path.join(work, cache) };
 };
