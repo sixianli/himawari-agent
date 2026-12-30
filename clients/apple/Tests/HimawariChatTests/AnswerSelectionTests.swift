@@ -28,8 +28,8 @@ struct AnswerSelectionTests {
         let selection = AnswerSelection.make(layout)
         let point = center(of: "报价单", in: layout)
         #expect(point != nil)
-        let offset = point.flatMap { selection.offset(at: $0) }
-        let target = (selection.string.string as NSString).range(of: "报价单")
+        let offset = point.flatMap { selection.words.character(at: $0) }
+        let target = (selection.string as NSString).range(of: "报价单")
         #expect(offset.map { NSLocationInRange($0, target) } == true)
     }
 
@@ -37,7 +37,7 @@ struct AnswerSelectionTests {
         let words = ["菠萝", "桃子", "香蕉", "出门", "receipt"]
         let text = "这周的水果：\n\n" + words.map { "- \($0)" }.joined(separator: "\n")
         let layout = AnswerLayoutEngine.make(text, streaming: false, style: style)
-        let string = AnswerSelection.make(layout).string.string as NSString
+        let string = AnswerSelection.make(layout).string as NSString
         for word in words {
             let range = string.range(of: word)
             #expect(range.location != NSNotFound)
@@ -53,13 +53,13 @@ struct AnswerSelectionTests {
         let text = "## 安排\n\n先说结论，下面一条条列出来。\n\n\(items)"
         let layout = AnswerLayoutEngine.make(text, streaming: false, style: style)
         let selection = AnswerSelection.make(layout)
-        guard let point = center(of: "第9步", in: layout), let offset = selection.offset(at: point) else {
+        guard let point = center(of: "第9步", in: layout), let offset = selection.words.character(at: point) else {
             Issue.record("no point for 第9步")
             return
         }
-        let target = (selection.string.string as NSString).range(of: "第9步")
+        let target = (selection.string as NSString).range(of: "第9步")
         #expect(NSLocationInRange(offset, target))
-        let lines = selection.string.string.components(separatedBy: "\n")
+        let lines = selection.string.components(separatedBy: "\n")
         #expect(lines.contains("•\t第9步：把时间核对一遍"))
     }
 
@@ -67,20 +67,61 @@ struct AnswerSelectionTests {
         let text = "车上可以把 `报价单 v3` 再过一遍"
         let layout = AnswerLayoutEngine.make(text, streaming: false, style: style)
         let selection = AnswerSelection.make(layout)
-        #expect(!selection.string.string.contains("\u{2009}"))
-        #expect(selection.string.string == "车上可以把 报价单 v3 再过一遍")
-        guard let point = center(of: "再过", in: layout), let offset = selection.offset(at: point) else {
+        #expect(!selection.string.contains("\u{2009}"))
+        #expect(selection.string == "车上可以把 报价单 v3 再过一遍")
+        guard let point = center(of: "再过", in: layout), let offset = selection.words.character(at: point) else {
             Issue.record("no point for 再过")
             return
         }
-        #expect(NSLocationInRange(offset, (selection.string.string as NSString).range(of: "再过")))
+        #expect(NSLocationInRange(offset, (selection.string as NSString).range(of: "再过")))
     }
 
     @Test func eachTableCellAndTheCodeArePartOfTheSelectableTextInReadingOrder() {
         let text = "看表：\n\n| 出发 | 到站 |\n| --- | --- |\n| 9:30 | 12:03 |\n\n```\nlet a = 1\n```"
         let layout = AnswerLayoutEngine.make(text, streaming: false, style: style)
         let selection = AnswerSelection.make(layout)
-        #expect(selection.string.string.hasPrefix("看表：\n出发\t到站\n9:30\t12:03\n"))
-        #expect(selection.string.string.contains("let a = 1"))
+        #expect(selection.string.hasPrefix("看表：\n出发\t到站\n9:30\t12:03\n"))
+        #expect(selection.string.contains("let a = 1"))
+    }
+
+    private func drawn(_ layout: AnswerLayout) -> [(character: String, left: CGFloat, top: CGFloat)] {
+        layout.pieces.flatMap { piece -> [(character: String, left: CGFloat, top: CGFloat)] in
+            guard case let .text(box) = piece else { return [] }
+            let whole = box.string.string as NSString
+            return box.lines.enumerated().flatMap { row, line in
+                (line.range.location..<NSMaxRange(line.range)).filter { AnswerPad.whole(box.string, at: $0) == nil }.map {
+                    (whole.substring(with: NSRange(location: $0, length: 1)), box.frame.minX + line.origin.x + CTLineGetOffsetForStringIndex(line.line, $0, nil), box.frame.minY + CGFloat(row) * box.lineHeight)
+                }
+            }
+        }
+    }
+
+    @Test(arguments: [260, 311, 333] as [CGFloat])
+    func everyCharacterIsSelectedExactlyWhereItIsDrawn(width: CGFloat) {
+        let text = "## 今天的面包\n\n面包店在青葉ベーカリー南口店隔壁，傍晚六点打烊；下周三换新模具，换好以前只卖吐司。\n\n- 别忘了 `oven --preheat`，黑麦粉 5kg，**放阴凉处**\n- 第二条：先称面粉、再加水"
+        let layout = AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: width, displayScale: 3))
+        let selection = AnswerSelection.make(layout)
+        let whole = selection.string as NSString
+        let selected = selection.words.rows.flatMap { row in
+            row.lefts.indices.map { (whole.substring(with: NSRange(location: row.start + $0, length: 1)), row.lefts[$0], row.top) }
+        }
+        let seen = drawn(layout)
+        #expect(selected.count == seen.count && seen.count > 80)
+        for (one, other) in zip(selected, seen) {
+            #expect(one.0 == other.character && abs(one.1 - other.left) < 0.01 && abs(one.2 - other.top) < 0.01, "\(other) is selected at \(one)")
+        }
+        #expect(selection.words.rows.count == layout.pieces.reduce(0) { if case let .text(box) = $1 { $0 + box.lines.count } else { $0 } })
+    }
+
+    @Test func aBoundaryIsTheOneNearestTheFingerAndTheCaretStandsThere() {
+        let layout = AnswerLayoutEngine.make("大阪站附近的午餐", streaming: false, style: style)
+        let words = AnswerSelection.make(layout).words
+        let row = words.rows[0]
+        let y = (row.top + row.bottom) / 2
+        #expect(words.boundary(at: CGPoint(x: row.lefts[2] + 1, y: y)) == 2)
+        #expect(words.boundary(at: CGPoint(x: row.rights[2] - 1, y: y)) == 3)
+        #expect(words.boundary(at: CGPoint(x: 900, y: y)) == 8)
+        #expect(words.caret(at: 3)?.minX == row.lefts[3])
+        #expect(words.caret(at: 8)?.minX == row.rights[7])
     }
 }

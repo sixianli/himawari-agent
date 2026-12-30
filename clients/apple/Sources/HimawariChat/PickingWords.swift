@@ -128,12 +128,36 @@ enum PickedRange {
     }
 }
 
+final class PickedRect: UITextSelectionRect {
+    private let place: CGRect
+    private let first: Bool
+    private let last: Bool
+
+    init(_ place: CGRect, first: Bool, last: Bool) {
+        self.place = place
+        self.first = first
+        self.last = last
+        super.init()
+    }
+
+    override var rect: CGRect { place }
+    override var writingDirection: NSWritingDirection { .leftToRight }
+    override var containsStart: Bool { first }
+    override var containsEnd: Bool { last }
+    override var isVertical: Bool { false }
+}
+
 final class PickingTextView: UITextView, HoldsStillWhenPulled {
+    var rows = WordRows.none
+    var scrolled: () -> [Int: CGFloat] = { [:] }
+    var leaves: (CGPoint) -> Bool = { _ in false }
+    private static let caretWidth: CGFloat = 2
+    private static let handleReach: CGFloat = 26
     private var words: NSTextStorage?
 
     static func make() -> PickingTextView {
         let words = NSTextStorage()
-        let lines = CentredLines()
+        let lines = UndrawnLines()
         let room = NSTextContainer(size: .zero)
         words.addLayoutManager(lines)
         lines.addTextContainer(room)
@@ -141,15 +165,143 @@ final class PickingTextView: UITextView, HoldsStillWhenPulled {
         view.words = words
         return view
     }
+
+    func refresh() {
+        for case let shown as UITextSelectionDisplayInteraction in interactions { shown.setNeedsSelectionUpdate() }
+    }
+
+    private func place(_ offset: Int) -> UITextPosition? {
+        position(from: beginningOfDocument, offset: min(max(offset, 0), textStorage.length))
+    }
+
+    private func offset(of position: UITextPosition) -> Int {
+        offset(from: beginningOfDocument, to: position)
+    }
+
+    override func closestPosition(to point: CGPoint) -> UITextPosition? {
+        rows.boundary(at: point, scrolled: scrolled()).flatMap(place)
+    }
+
+    override func closestPosition(to point: CGPoint, within range: UITextRange) -> UITextPosition? {
+        guard let found = rows.boundary(at: point, scrolled: scrolled()) else { return nil }
+        return place(min(max(found, offset(of: range.start)), offset(of: range.end)))
+    }
+
+    override func characterRange(at point: CGPoint) -> UITextRange? {
+        guard let found = rows.character(at: point, scrolled: scrolled()), let start = place(found), let end = place(found + 1) else { return nil }
+        return textRange(from: start, to: end)
+    }
+
+    override func caretRect(for position: UITextPosition) -> CGRect {
+        guard var caret = rows.caret(at: offset(of: position), scrolled: scrolled()) else { return .zero }
+        caret.size.width = Self.caretWidth
+        return caret
+    }
+
+    override func firstRect(for range: UITextRange) -> CGRect {
+        rects(of: range).first ?? caretRect(for: range.start)
+    }
+
+    override func selectionRects(for range: UITextRange) -> [UITextSelectionRect] {
+        let rects = rects(of: range)
+        return rects.enumerated().map { PickedRect($0.element, first: $0.offset == 0, last: $0.offset == rects.count - 1) }
+    }
+
+    private func rects(of range: UITextRange) -> [CGRect] {
+        let start = offset(of: range.start)
+        return rows.rects(of: NSRange(location: start, length: offset(of: range.end) - start), scrolled: scrolled())
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        guard super.point(inside: point, with: event) else { return false }
+        guard leaves(point) else { return true }
+        guard let range = selectedTextRange, !range.isEmpty else { return false }
+        return [range.start, range.end].contains { caretRect(for: $0).insetBy(dx: -Self.handleReach, dy: -Self.handleReach).contains(point) }
+    }
 }
 
-final class CentredLines: NSLayoutManager {
-    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
-        guard let text = textStorage, text.length > 0 else { return super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin) }
-        text.enumerateAttribute(.lineRaise, in: characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)) { raise, place, _ in
-            let glyphs = NSIntersectionRange(glyphRange(forCharacterRange: place, actualCharacterRange: nil), glyphsToShow)
-            super.drawGlyphs(forGlyphRange: glyphs, at: CGPoint(x: origin.x, y: origin.y - (raise as? CGFloat ?? 0)))
+final class UndrawnLines: NSLayoutManager {
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {}
+    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {}
+}
+
+struct OwnerPicking: ViewModifier {
+    let text: String
+    let selecting: Bool
+    let quote: ((NSRange, String) -> Void)?
+    let end: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityHidden(selecting)
+            .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+                if selecting {
+                    GeometryReader { proxy in
+                        SelectableTextView(text: text, rows: TextRows.make(layouts, in: proxy, text: text), quote: quote, end: end)
+                    }
+                }
+            }
+    }
+}
+
+enum TextRows {
+    private struct Glyph {
+        let index: Text.Layout.CharacterIndex
+        let left: CGFloat
+        let right: CGFloat
+    }
+
+    static func make(_ layouts: Text.LayoutKey.Value, in proxy: GeometryProxy, text: String) -> WordRows {
+        var lines: [(glyphs: [Glyph], top: CGFloat, bottom: CGFloat)] = []
+        for placed in layouts {
+            let origin = proxy[placed.origin]
+            for line in placed.layout {
+                var glyphs: [Glyph] = []
+                for run in line {
+                    for slice in run {
+                        let rect = slice.typographicBounds.rect
+                        let share = rect.width / CGFloat(max(slice.characterIndices.count, 1))
+                        for (step, index) in slice.characterIndices.sorted().enumerated() {
+                            let left = origin.x + rect.minX + share * CGFloat(step)
+                            glyphs.append(Glyph(index: index, left: left, right: left + share))
+                        }
+                    }
+                }
+                let bounds = line.typographicBounds.rect
+                lines.append((glyphs.sorted { $0.index < $1.index }, origin.y + bounds.minY, origin.y + bounds.maxY))
+            }
         }
+        return rows(lines, length: text.utf16.count, before: text.prefix { $0.isNewline }.utf16.count)
+    }
+
+    private static func rows(_ lines: [(glyphs: [Glyph], top: CGFloat, bottom: CGFloat)], length: Int, before: Int) -> WordRows {
+        let drawn = lines.filter { !$0.glyphs.isEmpty }
+        guard let first = drawn.first?.glyphs.first?.index else { return .none }
+        let starts = drawn.map { before + first.distance(to: $0.glyphs[0].index) }
+        let rows = drawn.enumerated().map { number, line -> WordRow in
+            let start = starts[number]
+            let next = number + 1 < drawn.count ? starts[number + 1] : length
+            var lefts: [CGFloat] = []
+            var rights: [CGFloat] = []
+            for glyph in line.glyphs {
+                let place = before + first.distance(to: glyph.index) - start
+                while lefts.count < place {
+                    lefts.append(rights.last ?? glyph.left)
+                    rights.append(rights.last ?? glyph.left)
+                }
+                guard lefts.count == place else { continue }
+                lefts.append(glyph.left)
+                rights.append(glyph.right)
+            }
+            while lefts.count < next - start {
+                lefts.append(rights.last ?? 0)
+                rights.append(rights.last ?? 0)
+            }
+            let top = number > 0 ? (drawn[number - 1].bottom + line.top) / 2 : line.top
+            let bottom = number + 1 < drawn.count ? (line.bottom + drawn[number + 1].top) / 2 : line.bottom
+            return WordRow(start: start, lefts: lefts, rights: rights, top: top, bottom: bottom)
+        }
+        return WordRows(length: length, rows: rows)
     }
 }
 #endif

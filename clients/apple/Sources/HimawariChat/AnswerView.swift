@@ -159,6 +159,10 @@ final class AnswerView: UIView {
     private var elements: [UIAccessibilityElement] = []
     private var pointed: PickedWords?
     private var pointers: [CALayer] = []
+    private(set) var picking: PickingTextView?
+    private var picker: SelectableTextView.Coordinator?
+    private var sliding: [NSKeyValueObservation] = []
+    private var picks: (quote: ((NSRange, String) -> Void)?, end: () -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -171,7 +175,7 @@ final class AnswerView: UIView {
         word.delaysTouchesEnded = false
         word.leaves = { [weak self] touch in
             guard let self else { return true }
-            return self.pickWord == nil || self.link(at: touch.location(in: self)) != nil
+            return touch.view is PickingTextView || self.pickWord == nil || self.link(at: touch.location(in: self)) != nil
         }
         word.picked = { [weak self] in
             if TapTrail.count == 2 { self?.pickWord?() }
@@ -235,6 +239,69 @@ final class AnswerView: UIView {
         shown = layout
         rebuild(layout)
         invalidateIntrinsicContentSize()
+        keepPicking()
+    }
+
+    func pick(quote: ((NSRange, String) -> Void)?, end: @escaping () -> Void) {
+        let starts = picks == nil
+        picks = (quote, end)
+        picker?.quote = quote
+        picker?.end = end
+        if starts { keepPicking() }
+    }
+
+    func stopPicking() {
+        guard picks != nil else { return }
+        picks = nil
+        sliding = []
+        picker?.started = false
+        picking?.removeFromSuperview()
+        picking = nil
+        picker = nil
+    }
+
+    private func keepPicking() {
+        guard let picks, let shown else { return }
+        let selection = AnswerSelection.make(shown)
+        if let picking, let picker {
+            picker.grow(picking, to: selection)
+        } else {
+            let picker = SelectableTextView.Coordinator(end: picks.end)
+            picker.quote = picks.quote
+            let view = SelectionStart.textView(selection.string, rows: selection.words, coordinator: picker)
+            view.scrolled = { [weak self] in self?.scrolled ?? [:] }
+            view.leaves = { [weak self] in self?.slides(at: $0) ?? false }
+            view.frame = bounds
+            addSubview(view)
+            self.picker = picker
+            picking = view
+            let pressed = PressedPoint.answer(for: shown.text)
+            SelectionStart.begin(view, coordinator: picker) { view in
+                guard let pressed else { return nil }
+                let drawn = pressed.layout === shown ? selection : AnswerSelection.make(pressed.layout)
+                return drawn.words.character(at: pressed.point, scrolled: pressed.scrolled).flatMap { WordAtPoint.range(in: view, at: $0) }
+            }
+        }
+        if let picking { bringSubviewToFront(picking) }
+        sliding = scrollers.map { scroller in
+            scroller.observe(\.contentOffset) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.picking?.refresh() }
+            }
+        }
+    }
+
+    private var scrollers: [UIScrollView] {
+        blocks.flatMap { $0.subviews.compactMap { $0 as? UIScrollView } }
+    }
+
+    private func slides(at point: CGPoint) -> Bool {
+        if scrollers.contains(where: { $0.contentSize.width > $0.bounds.width + 1 && $0.convert($0.bounds, to: self).contains(point) }) { return true }
+        return blocks.contains { block in block.subviews.contains { $0 is UIControl && $0.convert($0.bounds, to: self).contains(point) } }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        picking?.frame = bounds
     }
 
     private func rebuild(_ layout: AnswerLayout) {
@@ -313,6 +380,7 @@ final class AnswerView: UIView {
 
     override var accessibilityElements: [Any]? {
         get {
+            if let picking { return [picking] }
             guard let shown else { return elements }
             var all: [Any] = []
             var blockIndex = 0
@@ -339,14 +407,8 @@ final class AnswerView: UIView {
     func frames(of words: PickedWords) -> [CGRect] {
         guard let shown else { return [] }
         let selection = AnswerSelection.make(shown)
-        guard let range = words.shown(in: selection.string.string, written: shown.text) else { return [] }
-        let scrolled = scrolled
-        return selection.rects(of: range).map { part, rect in
-            switch part {
-            case .text: rect
-            case let .code(index), let .cell(index, _): rect.offsetBy(dx: -(scrolled[index] ?? 0), dy: 0).intersection(bounds)
-            }
-        }
+        guard let range = words.shown(in: selection.string, written: shown.text) else { return [] }
+        return selection.words.rects(of: range, scrolled: scrolled)
     }
 
     func point(at words: PickedWords?) {
@@ -408,7 +470,7 @@ final class AnswerView: UIView {
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer is UITapGestureRecognizer else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
-        return link(at: gestureRecognizer.location(in: self)) != nil
+        return picking == nil && link(at: gestureRecognizer.location(in: self)) != nil
     }
 
     @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
@@ -626,6 +688,11 @@ extension AnswerStyle {
     }
 }
 
+struct AnswerPicks {
+    let quote: ((NSRange, String) -> Void)?
+    let end: () -> Void
+}
+
 struct AnswerCanvas: UIViewRepresentable {
     let text: String
     let streaming: Bool
@@ -636,6 +703,7 @@ struct AnswerCanvas: UIViewRepresentable {
     let codeMenu: (String) -> MessageMenuActions?
     let pickWord: (() -> Void)?
     let pointed: PickedWords?
+    let picks: AnswerPicks?
     let revision: Int
     let ready: () -> Void
 
@@ -655,6 +723,11 @@ struct AnswerCanvas: UIViewRepresentable {
         view.ready = ready
         view.pickWord = pickWord
         view.point(at: pointed)
+        if let picks {
+            view.pick(quote: picks.quote, end: picks.end)
+        } else {
+            view.stopPicking()
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: AnswerView, context: Context) -> CGSize? {
@@ -676,11 +749,12 @@ struct AnswerBody: View {
     var codeMenu: (String) -> MessageMenuActions? = { _ in nil }
     var pickWord: (() -> Void)?
     var pointed: PickedWords?
+    var picks: AnswerPicks?
     @State private var revision = 0
     @State private var opened: OpenedCode?
 
     var body: some View {
-        AnswerCanvas(text: text, streaming: streaming, muted: muted, width: width, copyCode: copyCode, openCode: { opened = $0 }, codeMenu: codeMenu, pickWord: pickWord, pointed: pointed, revision: revision) {
+        AnswerCanvas(text: text, streaming: streaming, muted: muted, width: width, copyCode: copyCode, openCode: { opened = $0 }, codeMenu: codeMenu, pickWord: pickWord, pointed: pointed, picks: picks, revision: revision) {
             revision &+= 1
         }
         .sheet(item: $opened) { code in
