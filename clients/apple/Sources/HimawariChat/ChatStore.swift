@@ -795,8 +795,12 @@ public final class ChatStore {
         for runId in runIds where seen.insert(runId).inserted { unique.append(runId) }
         for start in stride(from: 0, to: unique.count, by: Self.roundsPerQuery) {
             let batch = Array(unique[start..<min(start + Self.roundsPerQuery, unique.count)])
-            guard let rounds = try? await api.rounds(runIds: batch) else { return }
-            for round in rounds where roundSummaries[round.runId] != round { roundSummaries[round.runId] = round }
+            let read = await ReadAgain.untilRead {
+                guard let rounds = try? await api.rounds(runIds: batch) else { return false }
+                for round in rounds where roundSummaries[round.runId] != round { roundSummaries[round.runId] = round }
+                return true
+            }
+            guard read else { return }
         }
     }
 
@@ -1206,11 +1210,12 @@ public final class ChatStore {
         case let .thread(threadEvent):
             Task { [weak self] in
                 guard let self else { return }
+                async let listed: Void = refreshThreadList()
+                async let worked: Void = refreshBackgroundWork()
                 if details[threadEvent.threadId] != nil {
                     await reload(threadEvent.threadId)
                 }
-                await refreshThreadList()
-                await refreshBackgroundWork()
+                _ = await (listed, worked)
             }
         case let .executionText(chunk):
             guard !StreamingReply(runId: chunk.runId).isSettled(in: details[chunk.threadId]) else {
@@ -1232,13 +1237,14 @@ public final class ChatStore {
         case let .executionChanged(threadId, runId):
             Task { [weak self] in
                 guard let self else { return }
+                async let worked: Void = refreshBackgroundWork()
                 if details[threadId] != nil {
                     await reload(threadId)
                     await loadExecution(runId, in: threadId)
                 } else if executions[runId] != nil {
                     await loadExecution(runId, in: threadId)
                 }
-                await refreshBackgroundWork()
+                await worked
             }
         case .notificationDeliver, .notificationWithdraw:
             onNotification?(event)

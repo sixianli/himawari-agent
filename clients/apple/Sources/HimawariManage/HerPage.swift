@@ -352,9 +352,10 @@ public struct HerPage: View {
         vault = { route, nav in
             AnyView(VaultRouteView(route: route, model: vaultModel, sites: browserSites, settings: vaultSettings, payments: payments, nav: nav, close: nil).task {
                 if route == .list {
+                    async let sitesRead: Void = browserSites.load()
+                    async let paymentsRead: Void = payments.load()
                     await vaultModel.load()
-                    await browserSites.load()
-                    await payments.load()
+                    _ = await (sitesRead, paymentsRead)
                 }
             })
         }
@@ -817,21 +818,30 @@ public struct HerPage: View {
     }
 
     private func loadHimawari() async {
-        async let settingsLoaded: Void = read("settings") { await settings.load() }
-        async let memoryLoaded: Void = read("memory") { await memory.load() }
+        async let filesLoaded: Void = read("files") { await files.load() }
         async let soulLoaded: Void = read("soul") { await soul.load() }
         async let skillsLoaded: Void = read("skills") { await skills.load() }
-        async let quietLoaded: Void = read("quiet-hours") { await quietHours.load() }
-        async let mailboxLoaded: Void = read("mailbox") { await mailbox.load() }
-        async let filesLoaded: Void = read("files") { await files.load() }
         async let projectsLoaded: Void = read("projects") { await projects.load() }
-        async let personalLoaded: Void = read("personal") { await personal.load() }
-        async let connectionsLoaded: Void = read("connections") { await connections.load() }
-        async let agentsLoaded: Void = read("agents") { await agents.load() }
-        async let developerLoaded: Void = read("developer") { await developer.load() }
+        async let mailboxLoaded: Void = read("mailbox") { await mailbox.load() }
+        _ = await (filesLoaded, soulLoaded, skillsLoaded, projectsLoaded, mailboxLoaded)
+        async let memoryAndActionsLoaded: Void = readMemoryAndActions()
+        async let connectedLoaded: Void = readConnected()
+        await read("personal") { await personal.load() }
+        await read("settings") { await settings.load() }
+        await read("quiet-hours") { await quietHours.load() }
+        _ = await (memoryAndActionsLoaded, connectedLoaded)
+    }
+
+    private func readMemoryAndActions() async {
+        await read("memory") { await memory.load() }
         await actions?.refresh()
+    }
+
+    private func readConnected() async {
         vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, soulLoaded, skillsLoaded, quietLoaded, mailboxLoaded, personalLoaded, filesLoaded, projectsLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+        await read("connections") { await connections.load() }
+        await read("agents") { await agents.load() }
+        await read("developer") { await developer.load() }
     }
 
     private func read(_ name: String, _ load: @MainActor () async -> Void) async {
