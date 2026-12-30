@@ -205,7 +205,13 @@ jobs:
         env:
           EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
           EVAL_QUOTA_AGREED_UNTIL: ${{ contains(fromJSON('["scripts/evals/call-round-live.eval.ts","scripts/evals/call-replay-live.eval.ts"]'), inputs.suite) && '2027-01-01T00:00:00Z' || '' }}
-        run: node scripts/evals/leave-quota-for-production.mjs
+          SUITE: ${{ inputs.suite }}
+        run: |
+          case "$SUITE" in
+            */call-round-live.eval.ts | */call-replay-live.eval.ts)
+              node --input-type=module -e 'import { askQuota } from "./scripts/evals/leave-quota-for-production.mjs"; const { allowed, reason } = await askQuota(process.env.EVAL_QUOTA_KEY, { share: { rolling: 35, weekly: 90, monthly: 85 } }); console.log(reason); process.exitCode = allowed ? 0 : 1;' ;;
+            *) node scripts/evals/leave-quota-for-production.mjs ;;
+          esac
       - name: 判断题照生产的问法直接问 OpenCode Go 套餐里的判断模型
         env:
           EVAL_API_KEY: ${{ inputs.suite == 'scripts/evals/step-results-live.eval.ts' && secrets.EVAL_OPENCODE_API_KEY || secrets.EVAL_ANTHROPIC_API_KEY }}
