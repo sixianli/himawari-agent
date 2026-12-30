@@ -224,7 +224,7 @@ struct DoneToday: Identifiable {
         let more = round.entries.count - 1
         return DoneToday(
             id: round.id,
-            title: M.doneActionName(first),
+            title: M.doneActionListTitle(first),
             result: line(more > 0 ? M.moreChanges(more) : M.doneActionListStatus(first), canUndo: round.canUndo),
             at: round.at,
             page: more > 0 ? .past(.changes) : .of(first)

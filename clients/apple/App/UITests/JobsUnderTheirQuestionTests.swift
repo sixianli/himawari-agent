@@ -217,6 +217,8 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
                     XCTAssertEqual(app.buttons.matching(identifier: "background.job.stop").count, 2, "something under way cannot be stopped where it is shown")
                     app.swipeUp()
                     XCTAssertTrue(app.buttons["tasks.done"].firstMatch.waitForExistence(timeout: 5), "what was done today is not listed")
+                    let changed = app.buttons.matching(identifier: "tasks.done").matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "改好周五的会议时间", "能撤回")).firstMatch
+                    XCTAssertTrue(changed.exists, "a change made today does not say what was changed")
                     attachScreenshot("tasks-\(day.name)-\(look.name)-end", app: app)
                 }
                 app.terminate()

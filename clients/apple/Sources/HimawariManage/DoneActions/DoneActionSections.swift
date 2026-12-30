@@ -50,7 +50,7 @@ struct DoneActionSections: View {
 
     private func rowText(_ entry: DoneAction) -> some View {
         VStack(alignment: .leading, spacing: SL.rowTextGap) {
-            Text(entry.title ?? M.doneActionDetail(entry.detail))
+            Text(M.doneActionListTitle(entry))
                 .foregroundStyle(Color.hmText)
                 .fixedSize(horizontal: false, vertical: true)
             Text(M.doneActionTime(entry.createdAt) + (M.doneActionListStatus(entry).map { " · " + $0 } ?? ""))

@@ -186,6 +186,8 @@ extension M {
         fact.value.map { doneActionDetail($0) } ?? fact.at.map { doneActionFactTime($0) } ?? ""
     }
 
+    static func doneActionListTitle(_ entry: DoneAction) -> String { entry.title ?? doneActionDetail(entry.detail) }
+
     static func doneActionListStatus(_ entry: DoneAction) -> String? {
         let settled: [DoneAction.Undo] = [.available, .attempt, .none]
         guard entry.state == .done, settled.contains(entry.undo) else { return doneActionState(entry) }
