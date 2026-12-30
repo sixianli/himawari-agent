@@ -269,6 +269,11 @@ export class ProjectTalk {
     return renderPrompt(PROJECT_WORDS_COLUMN, { words: this.#lines(words) });
   }
 
+  async quoted(project: ProjectRecord): Promise<string | undefined> {
+    const words = await this.#words(project);
+    return words.length === 0 ? undefined : this.#lines(words);
+  }
+
   async takeOver(project: ProjectRecord): Promise<string> {
     return renderPrompt(PROJECT_COORDINATOR_TAKES_OVER, {
       project: project.name,

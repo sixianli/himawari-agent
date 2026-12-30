@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
+import { EXAM_NOT_TAKEN } from "../../scripts/check-incident-runs.mjs";
 import {
   askQuota,
   decideExam,
@@ -58,8 +59,8 @@ describe("考试给生产留额度 [I-261229-2yxe]", () => {
   it("Andy 点头的那一场放宽每周和每月，开考时就把这一题最多用的留出来；过了日子、没写日子都照旧一半", () => {
     const until = "2026-12-31T15:00:00Z";
     const during = shareLeftToExams(until, Date.parse("2026-12-29T03:00:00Z"));
-    expect(decideExam(usage(3, 80, 73), during).allowed).toBe(true);
-    expect(decideExam(usage(3, 84, 73), during).allowed).toBe(false);
+    expect(decideExam(usage(3, 87, 73), during).allowed).toBe(true);
+    expect(decideExam(usage(3, 88, 73), during).allowed).toBe(false);
     expect(decideExam(usage(3, 80, 82), during).allowed).toBe(false);
     expect(decideExam(usage(35, 80, 73), during).allowed).toBe(false);
     expect(
@@ -164,6 +165,18 @@ describe("考试给生产留额度 [I-261229-2yxe]", () => {
     });
     expect(child.status).toBe(1);
     expect(child.stdout).toContain("EVAL_QUOTA_KEPT_FOR_PRODUCTION");
+    expect(child.stderr).not.toContain("::error::");
+  });
+
+  it("[I-261230-w2mo] 额度到线才标成“没考”，读不到额度不标；没考就不去查它合进了什么", () => {
+    const source = readFileSync(path.join(repository, script), "utf8");
+    expect(source).toContain(`EXAM_NOT_TAKEN = "${EXAM_NOT_TAKEN}"`);
+    expect(source).toContain("if (!allowed && !unread) console.error(`::error::");
+    const { jobs } = parse(
+      readFileSync(path.join(repository, ".github/workflows/project-github-exam.yml"), "utf8"),
+    );
+    expect(jobs.exam.outputs.taken).toContain("steps.quota.outcome == 'success'");
+    expect(jobs["check-large-repository"].if).toContain("needs.exam.outputs.taken == 'true'");
   });
 
   it("每个用套餐钥匙考试的作业，都先读剩余额度再考", () => {
