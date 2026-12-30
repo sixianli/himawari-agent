@@ -66,6 +66,7 @@ it("[ADR-0428-D7] 正聊着别的，只说一声“退下”：发给模型的�
   expect(silence).toContain("也不是在叫你走");
   expect(hangUp).toContain("哪怕只有一两个字");
   expect(asked).toContain("又没有喊别人的，就是对你说的，直接照第 4 件做");
+  expect(asked).toContain("叫人别再做某个动作，不是叫人离开");
 });
 
 it("[ADR-0428-D13] 发给模型的规矩写明：说了去记、去查就要在同一次回复里真的调工具；叫停一件没在做的事不出声；只是告诉它一个情况，应一句短的", async () => {
