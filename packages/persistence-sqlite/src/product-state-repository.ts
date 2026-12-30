@@ -92,7 +92,6 @@ import type {
   ThreadArtifactStorePort,
   ThreadPromptBundleStorePort,
   ThreadRepositoryPort,
-  ThreadSearchProjectionSourcePort,
   ToolRecoveryStorePort,
   TraceStorePort,
   TrialStorePort,
@@ -917,10 +916,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   threadRepository(): ThreadRepositoryPort {
     return this.durable.threadRepository();
-  }
-
-  threadSearchProjectionSource(): ThreadSearchProjectionSourcePort {
-    return { pending: (input) => this.readRequest("thread.pendingSearchProjection", input) };
   }
 
   runExecutionSource(ownerId: OwnerId, agentId: AgentId): RunExecutionSourcePort {
