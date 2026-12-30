@@ -49,8 +49,6 @@ export interface ConfiguredCompletionsGenerationModelDescriptor
   readonly baseUrl?: string;
 }
 
-export type ConfiguredGenerationModelDescriptor = ConfiguredCompletionsGenerationModelDescriptor;
-
 export interface ConfiguredEmbeddingModelDescriptor extends ConfiguredModelDescriptorBase {
   readonly role: "embedding";
   readonly dimensions: number;

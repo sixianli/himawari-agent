@@ -610,6 +610,7 @@ export interface DeviceApiRouteOptions {
   readonly gateways: DeviceGateways;
   readonly audit: AuditLedgerPort;
   readonly onAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
+  readonly nameOperation?: (request: FastifyRequest, operation: string) => void;
   readonly push?: DevicePushPort;
   readonly protectText: (input: {
     readonly authentication: GatewayAuthenticationContext;
@@ -2571,8 +2572,11 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             .type(image.mediaType)
             .send(Buffer.from(image.bytes));
         }
-        const after = new URLSearchParams(rawQuery(request)).get("after") ?? "0";
+        const asked = new URLSearchParams(rawQuery(request));
+        const after = asked.get("after") ?? "0";
         if (!/^(0|[1-9][0-9]{0,15})$/u.test(after)) options.rejectBody(400);
+        const runs = asked.get("runs");
+        if (runs !== null && runs !== "page") options.rejectBody(400);
         const runId = segments.length === 4 ? segments[2] : undefined;
         if (runId !== undefined && !MACHINE_STRING.test(runId)) options.rejectBody(400);
         const query = threadGatewayMessageSchema.parse({
@@ -2587,6 +2591,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             ...(runId === undefined ? {} : { runId }),
             afterSequence: Number(after),
             limit: 200,
+            ...(runs === null || runId !== undefined ? {} : { runs }),
           },
         }) as ThreadGatewayRequestMessage;
         return options.sendJson(
@@ -3193,6 +3198,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
       device.post("/gateway", async (request, reply) => {
         const authenticated = await authenticate(request);
         const classified = classifyDeviceGatewayRequest(json(request));
+        options.nameOperation?.(request, classified.entry.type);
         return options.sendJson(
           reply,
           200,

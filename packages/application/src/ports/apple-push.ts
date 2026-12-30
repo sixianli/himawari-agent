@@ -12,9 +12,6 @@ export type ApplePushType = (typeof APPLE_PUSH_TYPES)[number];
 export const APPLE_PUSH_ENVIRONMENTS = ["development", "production"] as const;
 export type ApplePushEnvironment = (typeof APPLE_PUSH_ENVIRONMENTS)[number];
 
-export const PUSH_CHANNELS = ["web_push", "apns"] as const;
-export type PushChannel = (typeof PUSH_CHANNELS)[number];
-
 export const NOTIFICATION_ACTIONS = ["approve", "deny"] as const;
 export type NotificationAction = (typeof NOTIFICATION_ACTIONS)[number];
 

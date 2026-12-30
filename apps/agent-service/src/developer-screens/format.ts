@@ -1,3 +1,4 @@
+import { dateTimeFormat } from "@himawari-agent/application";
 import type { DeveloperRow } from "@himawari-agent/gateway-contracts";
 
 export const HOUR_MS = 3_600_000;
@@ -29,28 +30,18 @@ export function wholeDollars(micros: number): string {
   return `$${Math.round(micros / 1e6)}`;
 }
 
-const formatters = new Map<string, Intl.DateTimeFormat>();
-
-function formatterFor(timeZone: string): Intl.DateTimeFormat {
-  const known = formatters.get(timeZone);
-  if (known) return known;
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
-  formatters.set(timeZone, formatter);
-  return formatter;
-}
-
 export function localParts(at: number, timeZone: string) {
   const parts = Object.fromEntries(
-    formatterFor(timeZone)
+    dateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    })
       .formatToParts(new Date(at))
       .map((part) => [part.type, part.value]),
   );

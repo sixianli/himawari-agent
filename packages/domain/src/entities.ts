@@ -113,14 +113,3 @@ export function createTrigger(input: {
     ...(input.thread ? { threadId: input.thread.id } : {}),
   });
 }
-
-export function createTurn(input: { readonly id: TurnId; readonly run: Run }): Turn {
-  return Object.freeze({
-    id: input.id,
-    ownerId: input.run.ownerId,
-    agentId: input.run.agentId,
-    sessionId: input.run.sessionId,
-    runId: input.run.id,
-    ...(input.run.threadId ? { threadId: input.run.threadId } : {}),
-  });
-}

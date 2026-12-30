@@ -12,6 +12,7 @@ const WATCH_AGAIN_MS = 1_000;
 const LOOK_FOR_ANSWERS_MS = 1_000;
 
 type ThreadPlace = Parameters<ThreadRepositoryPort["read"]>;
+type RunId = Awaited<ReturnType<ThreadRepositoryPort["listRuns"]>>[number]["runId"];
 type Records = Extract<ThreadExecutionStreamEvent, { type: "thread.execution_records" }>["payload"];
 
 export interface ProductionVoiceBrainOptions {
@@ -158,7 +159,11 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     const settled =
       asked.size === 0
         ? []
-        : (await threads.listRuns(ownerId, agentId, threadId)).filter(
+        : (
+            await threads.listRuns(ownerId, agentId, threadId, {
+              runIds: [...asked] as RunId[],
+            })
+          ).filter(
             ({ runId, status }) =>
               asked.has(runId) &&
               (status === "completed" || status === "failed" || status === "cancelled"),

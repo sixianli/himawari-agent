@@ -7,7 +7,11 @@ import type {
   ProductMemoryStatePort,
   SearchAskConfiguration,
 } from "@himawari-agent/application";
-import { isModelVisible, modelVisibleClassifications } from "@himawari-agent/application";
+import {
+  dateTimeFormat,
+  isModelVisible,
+  modelVisibleClassifications,
+} from "@himawari-agent/application";
 import type { RecordedClassification } from "@himawari-agent/application/runtime-port";
 import {
   type GatewayV2Query,
@@ -31,7 +35,7 @@ export const SEARCH_TEXT: Readonly<Record<Locale, { readonly notFound: string }>
 
 function dateParts(at: string, now: string, timeZone: string) {
   const part = (instant: string) => {
-    const parts = new Intl.DateTimeFormat("en-CA", {
+    const parts = dateTimeFormat("en-CA", {
       timeZone,
       year: "numeric",
       month: "numeric",
@@ -56,7 +60,7 @@ const BASIS_LABELS: Readonly<
     return kind === "conversation" ? `${when}你在对话里说的` : `记忆 · ${when}记下`;
   },
   en: (kind, { year, month, day, otherYear }) => {
-    const when = new Intl.DateTimeFormat("en", {
+    const when = dateTimeFormat("en", {
       month: "short",
       day: "numeric",
       ...(otherYear ? { year: "numeric" } : {}),

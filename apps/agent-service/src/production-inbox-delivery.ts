@@ -382,7 +382,9 @@ export class ProductionInboxDelivery implements InboxDelivery {
       return this.#deliverToSubthread(input.threadId as ThreadId, events, noteRun, signal);
     const earlier = await this.#earlierRun(events);
     if (earlier === undefined) {
-      const busy = await this.#options.threads.listRuns(ownerId, agentId, main);
+      const busy = await this.#options.threads.listRuns(ownerId, agentId, main, {
+        unfinished: true,
+      });
       if (busy.some(inTheWay)) return { status: "yield" };
     }
     const { key, runId, contentRef } = names(events, earlier);
@@ -540,6 +542,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
         this.#options.ownerId as OwnerId,
         this.#options.agentId as AgentId,
         threadId,
+        { unfinished: true },
       );
       const working = busy.find((run) => !TERMINAL.has(run.status));
       if (working) return this.#joinRun(projectLine, working.runId, events);
@@ -912,6 +915,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
       this.#options.ownerId as OwnerId,
       this.#options.agentId as AgentId,
       main,
+      { unfinished: true },
     );
     return runs.some(inTheWay);
   }

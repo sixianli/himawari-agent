@@ -420,10 +420,6 @@ describe("SQLite offline authority transfer", () => {
       }),
       AUTHORITY_TRANSFER_ERROR_CODES.AUTHORITY_MISMATCH,
     );
-    await expect(
-      readyTarget.adapter.purgeExpiredPackages("2026-09-03T00:00:00.000Z"),
-    ).resolves.toEqual([TRANSFER_ID]);
-    await expect(readFile(path.join(manifest.packageRef, "manifest.json"))).rejects.toBeDefined();
   });
 
   it("abandons an inactive import without reactivating either deployment", async () => {

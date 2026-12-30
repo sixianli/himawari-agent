@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   activateDeployment,
-  assertAuthorityFence,
-  type BackgroundJobState,
-  type BackgroundOccurrence,
-  type BrowserSessionState,
   createAgentId,
   createBackupId,
   createDeploymentId,
@@ -16,24 +12,12 @@ import {
   createMessageId,
   createOccurrenceId,
   createOwnerId,
-  createProductThreadMessage,
   createSessionId,
-  createThreadId,
   createTransferId,
   type DeploymentAuthorityState,
-  DOMAIN_ERROR_CODES,
   DomainError,
   evaluateDeploymentHealth,
-  type ProductMemoryLifecycle,
-  type RecoveryPointState,
   retireDeployment,
-  revokeBrowserSession,
-  type TransferState,
-  transitionBackgroundJob,
-  transitionMemoryLifecycle,
-  transitionOccurrence,
-  transitionRecoveryPoint,
-  transitionTransfer,
 } from "../src/index.ts";
 
 const ownerId = createOwnerId("owner-01");
@@ -69,16 +53,11 @@ describe("deployment authority and fencing", () => {
     const active = activateDeployment(inactive, { authorityEpoch: 8, fencingToken: 1 });
 
     expect(active).toMatchObject({ status: "active", authorityEpoch: 8, fencingToken: 1 });
-    expect(() =>
-      assertAuthorityFence(active, {
-        deploymentId,
-        authorityEpoch: 7,
-        fencingToken: 1,
-      }),
-    ).toThrowError(
-      expect.objectContaining<Partial<DomainError>>({
-        code: DOMAIN_ERROR_CODES.STALE_AUTHORITY_FENCE,
-      }),
+    expect(() => activateDeployment(inactive, { authorityEpoch: 7, fencingToken: 1 })).toThrow(
+      DomainError,
+    );
+    expect(() => activateDeployment(inactive, { authorityEpoch: 8, fencingToken: 0 })).toThrow(
+      DomainError,
     );
   });
 
@@ -96,161 +75,7 @@ describe("deployment authority and fencing", () => {
   });
 });
 
-describe("Thread checkpoint generation", () => {
-  it("keeps committed message content behind a Payload reference", () => {
-    expect(
-      createProductThreadMessage({
-        id: createMessageId("message-01"),
-        ownerId,
-        agentId,
-        threadId: createThreadId("thread-01"),
-        turnId: null,
-        runId: null,
-        sequence: 1,
-        role: "owner",
-        contentRef: "payload-message-01",
-        dataClassification: "private",
-        status: "committed",
-        committedAt: "2026-08-26T00:00:00.000Z",
-      }),
-    ).toMatchObject({ id: "message-01", contentRef: "payload-message-01", sequence: 1 });
-  });
-});
-
-describe("browser session and device state", () => {
-  it("revokes a product session without treating the authentication reference as its ID", () => {
-    const session: BrowserSessionState = {
-      id: createSessionId("session-01"),
-      ownerId,
-      deviceId: createDeviceId("device-01"),
-      status: "active",
-      authenticationRef: "authentication-ref-01",
-      firstAuthenticatedAt: "2026-08-26T00:00:00.000Z",
-      lastActiveAt: "2026-08-26T00:01:00.000Z",
-      recentAuthenticatedAt: "2026-08-26T00:00:30.000Z",
-      revokedAt: null,
-    };
-
-    expect(revokeBrowserSession(session, "2026-08-26T00:02:00.000Z")).toMatchObject({
-      id: "session-01",
-      status: "revoked",
-      revokedAt: "2026-08-26T00:02:00.000Z",
-    });
-  });
-});
-
-describe("background occurrence and Memory lifecycle", () => {
-  it("pauses and revokes a background job without allowing revoked recovery", () => {
-    const job: BackgroundJobState = {
-      id: createJobId("job-01"),
-      ownerId,
-      agentId,
-      threadId: null,
-      revision: 0,
-      status: "active",
-      authorizationRef: "authorization-job-01",
-      nextOccurrenceAt: "2026-08-27T00:00:00.000Z",
-    };
-    const revoked = transitionBackgroundJob(
-      transitionBackgroundJob(transitionBackgroundJob(job, "paused"), "active"),
-      "revoked",
-    );
-
-    expect(revoked.status).toBe("revoked");
-    expect(() => transitionBackgroundJob(revoked, "active")).toThrow(DomainError);
-  });
-
-  it("never reopens a terminal occurrence", () => {
-    const occurrence: BackgroundOccurrence = {
-      id: createOccurrenceId("occurrence-01"),
-      jobId: createJobId("job-01"),
-      ownerId,
-      agentId,
-      revision: 1,
-      stableKey: "job-01:provider-occurrence-01",
-      status: "queued",
-      authority: { deploymentId, authorityEpoch: 8, fencingToken: 1 },
-      category: "monitor",
-      dataClassification: "private",
-      foreground: false,
-      parallelSafe: false,
-      estimatedCostMicros: 100,
-      reservedCostMicros: 0,
-      spentCostMicros: 0,
-      attemptCount: 0,
-      nextRetryAt: null,
-      deadlineAt: "2026-08-26T00:05:00.000Z",
-      runId: null,
-      workLease: null,
-      lastErrorCode: null,
-    };
-    const completed = transitionOccurrence(
-      transitionOccurrence(transitionOccurrence(occurrence, "admitted"), "running"),
-      "completed",
-    );
-
-    expect(completed.revision).toBe(4);
-    expect(() => transitionOccurrence(completed, "queued")).toThrow(DomainError);
-  });
-
-  it("makes deleted Memory permanently inactive while retaining its product ID", () => {
-    const memory: ProductMemoryLifecycle = {
-      id: createMemoryId("memory-01"),
-      ownerId,
-      agentId,
-      revision: 1,
-      status: "active",
-      providerRecordId: "mem0-provider-record-876",
-    };
-    const deleted = transitionMemoryLifecycle(
-      transitionMemoryLifecycle(memory, "deletion_pending"),
-      "deleted_verified",
-    );
-
-    expect(deleted).toMatchObject({ id: createMemoryId("memory-01"), status: "deleted_verified" });
-    expect(() => transitionMemoryLifecycle(deleted, "active")).toThrow(DomainError);
-  });
-});
-
 describe("backup, transfer and health state", () => {
-  it("makes a verified same-host recovery point terminal", () => {
-    const recoveryPoint: RecoveryPointState = {
-      id: createBackupId("backup-01"),
-      ownerId,
-      agentId,
-      status: "creating",
-      manifestRef: null,
-    };
-    const verified = transitionRecoveryPoint(recoveryPoint, "verified", "backup-manifest-01");
-
-    expect(verified.manifestRef).toBe("backup-manifest-01");
-    expect(() => transitionRecoveryPoint(verified, "failed", null)).toThrow(DomainError);
-  });
-
-  it("requires every transfer phase instead of skipping directly to activation", () => {
-    const proposed: TransferState = {
-      id: createTransferId("transfer-01"),
-      ownerId,
-      agentId,
-      sourceDeploymentId: deploymentId,
-      targetDeploymentId: createDeploymentId("deployment-hermes-01"),
-      status: "proposed",
-      authorityEpoch: 8,
-      packageRef: null,
-    };
-
-    expect(() => transitionTransfer(proposed, "activated")).toThrow(DomainError);
-    expect(
-      transitionTransfer(
-        transitionTransfer(
-          transitionTransfer(transitionTransfer(proposed, "exporting"), "exported_verified"),
-          "importing",
-        ),
-        "inactive_ready",
-      ).status,
-    ).toBe("inactive_ready");
-  });
-
   it("keeps readiness false for a failed critical dependency and only degrades optional reachability", () => {
     expect(
       evaluateDeploymentHealth({

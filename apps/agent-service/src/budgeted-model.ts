@@ -1,4 +1,5 @@
 import type { DataClassification, OwnerTimeZoneReader } from "@himawari-agent/application";
+import { dateTimeFormat } from "@himawari-agent/application";
 
 export const DAILY_LIMIT_REACHED = "BACKGROUND_MODEL_DAILY_LIMIT";
 
@@ -47,7 +48,7 @@ export class BudgetedModel {
   }
 
   #today(): string {
-    return new Intl.DateTimeFormat("en-CA", {
+    return dateTimeFormat("en-CA", {
       timeZone: this.#options.timeZone.current(),
       year: "numeric",
       month: "2-digit",

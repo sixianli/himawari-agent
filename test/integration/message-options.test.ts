@@ -219,6 +219,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     forks: {} as never,
     deletion: {} as never,
     clock: { now },
+    changes: repository.storedChanges(),
   });
   const query = <T>(sql: string, ...parameters: unknown[]) => {
     const handle = openQualifiedDatabase(file);
