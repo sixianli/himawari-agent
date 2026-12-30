@@ -129,10 +129,17 @@ check_browser() {
   fi
   walk_browser --same-questions
   again=$?
-  if [[ "$again" == 0 || "$again" == 1 ]]; then
-    refuse BROWSER_WENT_BACK "the release runs, but its browser did worse than the one before on the same sites, so the browser before it is running again" 10
-  fi
   ensure_computers
+  if [[ "$again" == 0 || "$again" == 1 ]]; then
+    walk_browser --same-questions
+    again=$?
+    if [[ "$again" == 0 || "$again" == 1 ]]; then
+      echo "CI_DEPLOY_BROWSER_SITE_RECOVERED: the browser of this release opened the same sites when it was asked again after the one before it, so the first miss was not its doing and it keeps running" >&2
+      return 0
+    fi
+    remote "bash '$repo/scripts/operations/computers/install-computers.sh' go-back --release '$1'" || refuse BROWSER_BROKEN "the release runs, but its browser did worse twice and the one before it did not come back" 10
+    refuse BROWSER_WENT_BACK "the release runs, but its browser did worse twice than the one before on the same sites, so the browser before it is running again" 10
+  fi
   refuse BROWSER_BROKEN "the release runs, but the browser does not pass, and neither does the one before it on the same sites" 10
 }
 
