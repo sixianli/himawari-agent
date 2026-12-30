@@ -67,9 +67,11 @@ describe("a voice call over the real device server", () => {
       usedUp: false,
       resetsAt: "2026-12-01T00:00:00.000Z",
     });
-    expect(await s.calls()).toEqual([
-      expect.objectContaining({ callId, hourlyMicros: s.host.hourly, endReason: "owner" }),
-    ]);
+    await expect
+      .poll(s.calls, { timeout: 10_000 })
+      .toEqual([
+        expect.objectContaining({ callId, hourlyMicros: s.host.hourly, endReason: "owner" }),
+      ]);
     expect(s.failures).toEqual([]);
   }, 40_000);
 

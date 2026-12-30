@@ -101,6 +101,20 @@ describe("把用户发来的文件放进电脑（电脑里跑的放文件程序�
     expect(estimatedTokens(text)).toBeGreaterThan(100 * INLINE);
   });
 
+  it("[ADR 0427] LINE 导出的长聊天一行不少地放进电脑，并叫模型要总结整份时读到最后一行", async () => {
+    const chat = Array.from(
+      { length: 20_000 },
+      (_, index) => `10:${String(index % 60).padStart(2, "0")}\t小林\t第 ${index + 1} 句`,
+    ).join("\n");
+    const { root, placed } = await place("[LINE] 和小林的聊天.txt", chat);
+    expect(await readFile(path.join(root, placed.path), "utf8")).toBe(chat);
+    expect(placed.lines).toBe(20_000);
+    const card = renderChatFileCard({ grant, bytes: Buffer.byteLength(chat), placed });
+    expect(card).toContain("共 20000 行");
+    expect(card).not.toContain("第 20000 句");
+    expect(card).toContain("总结整份时，一段一段读到最后一行");
+  });
+
   it("反向：几 KB 的小文件全文直接进消息，不用再去读", async () => {
     const { placed } = await place("笔记.md", "# 周会\n- 下周三交方案\n");
     expect(placed.text).toBe("# 周会\n- 下周三交方案\n");

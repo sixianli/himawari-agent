@@ -98,6 +98,7 @@ export function productionDeviceActionAuthorization(
           ],
           display: approvalDisplay(intent, locale),
           onceOnly: !mayActDirectly(intent.actionKind),
+          ...(intent.alwaysAsk ? { alwaysAsk: true as const } : {}),
           ...(intent.ownerChoice
             ? {
                 ownerChoice: {

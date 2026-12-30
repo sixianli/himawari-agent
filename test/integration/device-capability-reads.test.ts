@@ -76,7 +76,7 @@ function deviceCapabilityGaps(
         gaps.push(`${registration.name}: listedBy 指向的 ${listed.action} 不是读动作`);
       continue;
     }
-    if (!apple.uploadedMirrors.has(registration.target.mirrorKind))
+    if (!apple.uploadedMirrors.has(registration.target.mirrorKind ?? ""))
       gaps.push(
         `${registration.name}: 目标要在 ${registration.target.mirrorKind} 副本里找，但苹果端从不上传这种副本，也没有 listedBy 读动作`,
       );

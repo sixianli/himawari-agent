@@ -11,6 +11,7 @@ import {
   type AppConnectionDefinition,
   ProductionAppConnections,
   type ProductionAppConnectionsOptions,
+  withReadyApps,
 } from "@himawari-agent/platform-node";
 
 export async function createConfiguredAppConnections(input: {
@@ -55,7 +56,7 @@ export async function createConfiguredAppConnections(input: {
       protector,
       ids,
     }),
-    definitions,
+    definitions: withReadyApps(definitions),
     publicOrigin: configuration.publicOrigin,
     now: () => clock.now(),
     onFailure: input.onFailure,

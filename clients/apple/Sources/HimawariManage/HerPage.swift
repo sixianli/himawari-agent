@@ -72,6 +72,8 @@ public struct HerPage: View {
         case gmail
         case app(String)
         case addApp
+        case addAppByUrl
+        case appClient(AppClientRequest)
         case chatApp(String)
         case devices
         case device(String)
@@ -134,6 +136,8 @@ public struct HerPage: View {
         case tasks
         case vault(VaultRoute)
         case permission(String)
+        case phoneFolders
+        case phoneFolder(String)
 
         var readsOpening: Bool {
             switch self {
@@ -175,6 +179,8 @@ public struct HerPage: View {
             case .gmail: "gmail"
             case .app: "app"
             case .addApp: "add-app"
+            case .addAppByUrl: "add-app-by-url"
+            case .appClient: "app-client"
             case .chatApp: "chat-app"
             case .devices: "devices"
             case .device: "device"
@@ -237,6 +243,8 @@ public struct HerPage: View {
             case .tasks: "tasks"
             case .vault: "vault"
             case .permission: "permission"
+            case .phoneFolders: "phone-folders"
+            case .phoneFolder: "phone-folder"
             }
         }
     }
@@ -271,6 +279,7 @@ public struct HerPage: View {
     @State private var deletionOpen = false
     private let listening: (any HerListening)?
     private let actions: DeviceActionsModel?
+    private let phoneFolders: PhoneFoldersStore?
     private let openListening: () -> Void
     private let openVoiceprint: () -> Void
     private let senses: HerSenses?
@@ -294,6 +303,7 @@ public struct HerPage: View {
         confirmKey: DeviceKeySigner,
         listening: (any HerListening)? = nil,
         actions: DeviceActionsModel? = nil,
+        phoneFolders: PhoneFoldersStore? = nil,
         openListening: @escaping () -> Void = {},
         openVoiceprint: @escaping () -> Void = {},
         senses: HerSenses?,
@@ -342,6 +352,7 @@ public struct HerPage: View {
         _passkeys = State(initialValue: passkeyCeremony.map { PasskeyStore(api: api, ceremony: $0) })
         self.listening = listening
         self.actions = actions
+        self.phoneFolders = phoneFolders
         self.openListening = openListening
         self.openVoiceprint = openVoiceprint
         self.senses = senses
@@ -382,7 +393,7 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, soul: SoulStore? = nil, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, phone: PhoneStore? = nil, doneActions: DoneActionsStore? = nil, owed: OwedStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses?, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), work: HerWork? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, root: Root = .himawari, accountCloser: any AccountCloser, path: [Page] = [], opening: HerOpening? = nil, close: @escaping () -> Void = {}) {
+    init(settings: SettingsStore, memory: MemoryStore, soul: SoulStore? = nil, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, phone: PhoneStore? = nil, doneActions: DoneActionsStore? = nil, owed: OwedStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, phoneFolders: PhoneFoldersStore? = nil, senses: HerSenses?, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), work: HerWork? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, root: Root = .himawari, accountCloser: any AccountCloser, path: [Page] = [], opening: HerOpening? = nil, close: @escaping () -> Void = {}) {
         _settings = State(initialValue: settings)
         _memory = State(initialValue: memory)
         _soul = State(initialValue: soul ?? SoulStore(shelf: nil))
@@ -412,6 +423,7 @@ public struct HerPage: View {
         self.opening = opening
         self.listening = listening
         self.actions = actions
+        self.phoneFolders = phoneFolders
         openListening = {}
         openVoiceprint = {}
         self.senses = senses
@@ -632,7 +644,13 @@ public struct HerPage: View {
                 VoicePage(listening: listening, openListening: openListening, openVoiceprint: openVoiceprint)
             }
         case .dataAndApps:
-            DataAndAppsPage(connections: connections, chatApps: chatApps, agents: agents, actions: actions, senses: senses)
+            DataAndAppsPage(connections: connections, chatApps: chatApps, agents: agents, actions: actions, senses: senses, phoneFolders: phoneFolders)
+        case .phoneFolders:
+            if let phoneFolders { PhoneFoldersPage(store: phoneFolders, actions: actions) }
+        case .phoneFolder(let id):
+            if let phoneFolders {
+                PhoneFolderPage(store: phoneFolders, folderId: id) { path.leave(page) }
+            }
         case .sense(let item):
             if let senses {
                 senses.screen(item, abilities(of: item)) { path.leave(page) }
@@ -665,7 +683,11 @@ public struct HerPage: View {
         case .app(let name):
             AppConnectionPage(store: connections, name: name) { path.leave(page) }
         case .addApp:
+            OfferedAppsPage(store: connections, connected: { path.replace(page, with: .app($0)) }, needsClient: { path.append(.appClient($0)) })
+        case .addAppByUrl:
             addApp(on: page)
+        case .appClient(let request):
+            AppClientPage(store: connections, request: request) { path.replace(page, with: .app($0)) }
         case .addSkillApp(let name, let url):
             addApp(on: page, NewAppConnection(serverUrl: url, title: name))
         case .chatApp(let name):

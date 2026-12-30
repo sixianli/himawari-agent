@@ -13,7 +13,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function turn(replies: readonly ScriptedReply[], inMainThread = true) {
+async function turn(replies: readonly ScriptedReply[], inMainThread = true, whenStuck = FAST) {
   const live = new ExecutionLiveFeed();
   const told: (string | null)[] = [];
   const asked: string[] = [];
@@ -37,7 +37,7 @@ async function turn(replies: readonly ScriptedReply[], inMainThread = true) {
       otherModelRef: FAST,
       live,
       answersInTime: {
-        otherRoute: () => FAST,
+        otherRoute: () => whenStuck,
         onOtherRouteAsked: (_request, modelRef) => asked.push(modelRef),
         tellThought: async () => "在比较三条去京都的路线",
         limits: {
@@ -71,6 +71,19 @@ describe("[ADR-0426] the main conversation answers in time on the real store", (
     expect(round.status).toBe("completed");
     expect(round.asked).toEqual([FAST]);
     expect(round.calls.map(({ modelRef }) => modelRef)).toEqual(["pi-local-test", FAST]);
+    expect(new Set(round.calls.map(({ slot }) => slot)).size).toBe(2);
+  });
+
+  it("asks the same version again when that is the route to take, and records both", async () => {
+    const round = await turn(
+      [{ text: "慢的", silentForMs: 20_000 }, { text: "坐新干线" }],
+      true,
+      "pi-local-test",
+    );
+    expect(round.failure).not.toHaveBeenCalled();
+    expect(round.status).toBe("completed");
+    expect(round.asked).toEqual(["pi-local-test"]);
+    expect(round.calls.map(({ modelRef }) => modelRef)).toEqual(["pi-local-test", "pi-local-test"]);
     expect(new Set(round.calls.map(({ slot }) => slot)).size).toBe(2);
   });
 
