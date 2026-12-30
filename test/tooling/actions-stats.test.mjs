@@ -212,13 +212,13 @@ describe("CI 运行统计的口径", () => {
         id: 1,
         started_at: at(0),
         completed_at: at(15),
-        labels: ["macos-26"],
+        labels: ["xcode-27"],
       }),
       job({
         id: 2,
         started_at: at(5),
         completed_at: at(8),
-        labels: ["macos-26"],
+        labels: ["xcode-27"],
       }),
       job({ id: 3, started_at: at(12), completed_at: at(25) }),
     ]);
