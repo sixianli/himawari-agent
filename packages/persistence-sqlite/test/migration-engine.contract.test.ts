@@ -52,6 +52,13 @@ function expectMigrationCode(action: () => unknown, code: string) {
 const openCurrent = migratedDatabaseBuiltOnce("current-schema", () => loadBundledMigrations());
 
 describe("immutable SQLite migration engine", () => {
+  it("reads the bundled migrations once and hands every caller the same frozen list", async () => {
+    const first = await loadBundledMigrations();
+    expect(await loadBundledMigrations()).toBe(first);
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(first.every((migration) => Object.isFrozen(migration))).toBe(true);
+  });
+
   it("creates the complete normalized schema with qualified pragmas and catalog coverage", async () => {
     const { databasePath } = await temporaryDatabase();
     const database = openQualifiedDatabase(databasePath);

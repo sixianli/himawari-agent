@@ -1,3 +1,4 @@
-import { register } from "node:module";
+import { registerHooks } from "node:module";
+import { load, resolve } from "./ts-load-hook.mjs";
 
-register(new URL("./ts-load-hook.mjs", import.meta.url));
+registerHooks({ load, resolve });

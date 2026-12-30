@@ -83,6 +83,13 @@ export function membersForEvent(check, event) {
   );
 }
 
+export function testProjectsRunFor(policy, event) {
+  const projects = policy.checks.flatMap((check) =>
+    membersForEvent(check, event).flatMap((member) => member.projects ?? check.projects),
+  );
+  return [...new Set(projects)].sort();
+}
+
 function reportingMembers(policy, select) {
   validateRecord("CheckPolicy", policy);
   return policy.checks

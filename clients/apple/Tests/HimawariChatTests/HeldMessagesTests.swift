@@ -102,6 +102,18 @@ struct HeldMessagesTests {
         #expect(HeldMessages.keeping(held, in: end, after: 0).runs == [ended, asked])
     }
 
+    @Test func aRoundStillHeldAsWorkingIsLetGoWhenANewerReadNoLongerListsIt() throws {
+        let asked = ThreadRunSummary(runId: "r1", revision: 3, status: "completed")
+        let passedOver = ThreadRunSummary(runId: "r2", revision: 1, status: "running")
+        let held = ThreadDetail(thread: try summary(revision: 4), messages: [], runs: [asked, passedOver], nextSequence: nil)
+        let newer = ThreadDetail(thread: try summary(revision: 5), messages: [], runs: [], nextSequence: nil)
+        #expect(HeldMessages.keeping(held, in: newer, after: 1).runs == [asked])
+        let older = ThreadDetail(thread: try summary(revision: 3), messages: [], runs: [], nextSequence: nil)
+        #expect(HeldMessages.keeping(held, in: older, after: 1).runs == [asked, passedOver])
+        let stillGoing = ThreadDetail(thread: try summary(revision: 5), messages: [], runs: [passedOver], nextSequence: nil)
+        #expect(HeldMessages.keeping(held, in: stillGoing, after: 1).runs == [asked, passedOver])
+    }
+
     @Test func theRecentReadStartsRightBeforeTheLastMessagesHeld() throws {
         #expect(HeldMessages.recentStart(nil) == 0)
         let few = ThreadDetail(thread: try summary(), messages: [try message("a", 1), try message("b", 2)], runs: [], nextSequence: nil)

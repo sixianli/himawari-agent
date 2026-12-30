@@ -1,13 +1,13 @@
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import type {
+import {
   ExecutionLiveFeed,
-  ProductConfiguration,
-  ThreadCommandService,
-  VoiceCallReport,
-  VoiceCallStorePort,
-  VoiceEarPort,
-  VoicePhoneMessage,
+  type ProductConfiguration,
+  type ThreadCommandService,
+  type VoiceCallReport,
+  type VoiceCallStorePort,
+  type VoiceEarPort,
+  type VoicePhoneMessage,
 } from "@himawari-agent/application";
 import { createRunId, createThreadId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
@@ -102,6 +102,7 @@ function writesTheEndAfter(store: VoiceCallStorePort, wait: Promise<void>): Voic
 export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
   let port = options.port ?? 0;
   const origin = options.port ? `http://127.0.0.1:${options.port}` : "https://himawari.example";
+  const live = options.live ?? new ExecutionLiveFeed();
   let started: Harness | undefined;
   const liveCalls = new LiveCalls(async (runId) =>
     started ? callsHeardIn(started.repository.threadRepository(), { ownerId, agentId }, runId) : [],
@@ -114,7 +115,7 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
   let closeCalls: () => Promise<void> = async () => undefined;
   const h = await harness({
     origin,
-    ...(options.live ? { live: options.live } : {}),
+    live,
     ...(options.ownerQueued ? { ownerQueued: options.ownerQueued } : {}),
     voice: (parts) => {
       commands = parts.commands;
@@ -138,6 +139,7 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
         commands: parts.commands,
         approvals: parts.repository.authorizationStore(),
         gateway: options.missesRunNews ? { watchExecution: noRunNews } : parts.threadGateway,
+        live,
         authority: () => authority,
         modelSelection: async () => null,
         payloads: parts.repository.payloadStore(ownerId, agentId),
@@ -208,8 +210,8 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
       database.close();
     }
   };
-  const answer = async (words: string) => {
-    const runId = await askedRun();
+  const answer = async (words: string, run?: string) => {
+    const runId = run === undefined ? await askedRun() : createRunId(run);
     const thread = await threads.read(ownerId, agentId, createThreadId(threadId));
     const contentRef = await protectPayload(h, `answer-${runId}`, words);
     await commands?.commitAssistantMessage({
@@ -225,8 +227,8 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
       resultRef: contentRef as never,
     });
   };
-  const writes = async (text: string) =>
-    options.live?.assistantText({ threadId, runId: await askedRun(), timestamp: 1, text });
+  const writes = async (text: string, step = 1, run?: string) =>
+    live.assistantText({ threadId, runId: run ?? (await askedRun()), timestamp: step, text });
   return {
     h,
     client,

@@ -9,7 +9,9 @@ import {
   durationsFromLog,
   durationsMarker,
   fetchDurations,
+  filesNeedingThePackage,
   junitDurations,
+  PACKAGING_LOAD_MS,
   planShards,
   shardFiles,
 } from "../../scripts/ci/test-shards.mjs";
@@ -103,6 +105,50 @@ describe("integration shards split by measured time", () => {
         expect(shares.flat().sort()).toEqual([...list].sort());
       }
     }
+  });
+
+  it("keeps every file that needs the package in the first share, and counts building it as work", () => {
+    const list = files("a", "b", "c", "d", "e");
+    const durations = new Map(
+      list.map((file, index) => [file, [100_000, 90_000, 80_000, 1_000, 2_000][index]]),
+    );
+    expect(PACKAGING_LOAD_MS).toBe(120_000);
+    expect(planShards(list, durations, 2, [list[3], list[4]])).toEqual([
+      [list[2], list[3], list[4]],
+      [list[0], list[1]],
+    ]);
+    expect(planShards(list, durations, 2)).toEqual([
+      [list[0], list[3], list[4]],
+      [list[1], list[2]],
+    ]);
+    for (const known of [durations, undefined]) {
+      const [first, second] = [1, 2].map(
+        (index) => shardFiles(list, { index, count: 2 }, known, [list[3], list[4]]).files,
+      );
+      expect(first).toEqual(expect.arrayContaining([list[3], list[4]]));
+      expect([...first, ...second].sort()).toEqual(list);
+    }
+  });
+
+  it("finds the files that need the package by reading them, and no other", () => {
+    const all = execFileSync("git", ["ls-files", "test/integration/*.test.ts"], {
+      cwd: repositoryRoot,
+      encoding: "utf8",
+    })
+      .trim()
+      .split("\n");
+    const found = filesNeedingThePackage(repositoryRoot, all);
+    expect(found).toEqual(
+      expect.arrayContaining(
+        files(
+          "installable-node-services",
+          "node-runtime-installation-permissions",
+          "production-http-composition-process",
+        ),
+      ),
+    );
+    expect(found).not.toContain("test/integration/subthreads.test.ts");
+    expect(found.length).toBeLessThan(all.length / 10);
   });
 
   it("without any recorded times it falls back to the filename round-robin and says so", () => {

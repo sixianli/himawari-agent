@@ -1,8 +1,11 @@
+import path from "node:path";
 import type { ContextConversationRecallPort } from "@himawari-agent/application";
-import { STEP_GOES_ON_ASIDE } from "@himawari-agent/prompt-catalog";
+import { CONVERSATION_RECALL_UNFINISHED, STEP_GOES_ON_ASIDE } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { replySkipDescriptor } from "../../apps/agent-service/src/production-context-recall.ts";
+import { openQualifiedDatabase } from "../../packages/persistence-sqlite/src/index.ts";
 import { answeredCall } from "../fixtures/answered-call.ts";
+import { send, signedRequest } from "../fixtures/device-api-harness.ts";
 import { closeVoiceCallServers, until } from "../fixtures/voice-call-server.ts";
 
 afterEach(closeVoiceCallServers);
@@ -20,6 +23,52 @@ async function says(call: Call, words: string, answer: string) {
     const over = call.phone.told.filter(({ type }) => type === "said").length;
     return over === call.phone.told.filter(({ type }) => type === "speaking").length;
   });
+}
+
+interface ShownRun {
+  readonly runId: string;
+  readonly status: string;
+}
+
+async function followedByThePhone({ h, client, threadId }: Call) {
+  const request = signedRequest(h, client, {
+    method: "GET",
+    path: `/api/device/v1/threads/${threadId}/execution-stream`,
+  });
+  const response = await h.app.inject({
+    method: "GET",
+    url: new URL(request.url).pathname,
+    headers: request.headers,
+    payloadAsStream: true,
+  });
+  let heard = "";
+  const stream = response.stream();
+  stream.on("data", (chunk: Buffer) => {
+    heard += chunk.toString("utf8");
+  });
+  return {
+    lastHeard: () =>
+      new Map(
+        heard
+          .split("\n\n")
+          .slice(0, -1)
+          .filter((frame) => frame.startsWith("event: thread.execution_records\n"))
+          .map((frame) => JSON.parse(frame.slice(frame.indexOf("data: ") + 6)).payload)
+          .map(({ runId, runStatus }) => [runId as string, runStatus as string]),
+      ),
+    page: async (after: number): Promise<readonly ShownRun[]> =>
+      (
+        await send(
+          h,
+          signedRequest(h, client, {
+            method: "GET",
+            path: `/api/device/v1/threads/${threadId}`,
+            query: `after=${after}&runs=page`,
+          }),
+        )
+      ).json().payload.runs,
+    close: () => stream.destroy(),
+  };
 }
 
 const chat = async (call: Call) =>
@@ -153,6 +202,150 @@ describe("a call answered by the main conversation itself, from the phone's word
     expect(call.ahead.map(({ outcome }) => outcome)).toEqual(["adopted", "adopted", "adopted"]);
     expect(call.requests).toHaveLength(4);
     expect(JSON.stringify(call.requests.at(-1))).not.toContain("袜子");
+  }, 60_000);
+
+  it("[ADR-0428-D10] still takes the ahead request over while the plan's allowance rests the look through old conversations", async () => {
+    const call = await answeredCall(
+      [{ text: "晴，二十度。" }, { text: "周六也晴。" }, { text: "周日下雨。" }],
+      {
+        storedTexts: { "recall-rests": CONVERSATION_RECALL_UNFINISHED.text },
+        recall: {
+          conversationRecall: {
+            find: async () => ({
+              turns: [{ id: "turn-1", day: "2026-12-01", lines: [{ from: "user", text: "你好" }] }],
+              complete: true,
+              attach: async () => ({
+                payloadRef: "recall-rests",
+                dataClassification: "private",
+                turns: [],
+              }),
+            }),
+          },
+          recallPick: {
+            resting: () => true,
+            pick: async () => ({ memories: new Set(), turns: new Set(), complete: false }),
+          },
+        },
+      },
+    );
+    await says(call, "今天天气怎么样", "二十度");
+    await says(call, "周六呢", "周六");
+    await says(call, "周日呢", "周日");
+    await call.hangUp();
+
+    expect(call.failures()).toEqual([]);
+    expect(JSON.stringify(call.requests.at(-1)).includes(CONVERSATION_RECALL_UNFINISHED.text)).toBe(
+      true,
+    );
+    expect(call.ahead.map(({ outcome }) => outcome)).toEqual(["adopted", "adopted"]);
+    expect(call.requests).toHaveLength(3);
+  }, 60_000);
+
+  it("[ADR-0428-D10] takes the ahead request over after a round that used a tool, and after one whose reading he cut short", async () => {
+    const call = await answeredCall([
+      { text: "晴，二十度。" },
+      {
+        text: "我查查周六。",
+        tools: [{ name: "weather", id: "saturday", arguments: { city: "东京" } }],
+      },
+      { text: "周六也晴。" },
+      { text: "周日下雨。" },
+      { text: "周一多云。" },
+    ]);
+    await says(call, "今天天气怎么样", "二十度");
+    const cutShort = async (words: string, answer: string) => {
+      call.phone.says(words);
+      await call.phone.hears("saying", ({ text }) => text.includes(answer));
+      call.h.clock.advance(20_000);
+    };
+    await cutShort("周六呢", "周六也晴");
+    await cutShort("周日呢", "周日");
+    await cutShort("周一呢", "周一");
+    await call.hangUp();
+
+    expect(call.failures()).toEqual([]);
+    expect(call.ahead).toEqual([
+      expect.objectContaining({ outcome: "adopted" }),
+      expect.objectContaining({ outcome: "adopted" }),
+      expect.objectContaining({ outcome: "adopted" }),
+    ]);
+    expect(call.requests).toHaveLength(5);
+  }, 60_000);
+
+  it("[I-261224-jfai] [ADR-0428-D10] an old exchange that belongs to no round is sent once, so every ahead request is taken over", async () => {
+    const call = await answeredCall(
+      [
+        { text: "晴，二十度。" },
+        { text: "周六也晴。" },
+        { text: "周日下雨。" },
+        { text: "周一多云。" },
+      ],
+      { storedTexts: { "talk-asked": "先陪我聊两句", "talk-said": "好呀，聊点什么" } },
+    );
+    const database = openQualifiedDatabase(path.join(call.h.stateRoot, "product.sqlite"));
+    for (const [role, contentRef] of [
+      ["owner", "talk-asked"],
+      ["agent", "talk-said"],
+    ]) {
+      database
+        .prepare(
+          `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+              content_ref, classification, committed_at, turn_id, run_id, message_status, internal)
+            SELECT ?, owner_id, agent_id, id, 1, message_watermark + 1, ?, ?, 'private', ?,
+              NULL, NULL, 'committed', 0 FROM threads WHERE id = ?`,
+        )
+        .run(contentRef, role, contentRef, call.h.clock.now(), call.threadId);
+      database
+        .prepare("UPDATE threads SET message_watermark = message_watermark + 1 WHERE id = ?")
+        .run(call.threadId);
+    }
+    database.close();
+    await says(call, "今天天气怎么样", "二十度");
+    await says(call, "周六呢", "周六");
+    await says(call, "周日呢", "周日");
+    await says(call, "周一呢", "周一");
+    await call.hangUp();
+
+    expect(call.failures()).toEqual([]);
+    expect(call.ahead.map(({ outcome }) => outcome)).toEqual(["adopted", "adopted", "adopted"]);
+    expect(call.requests).toHaveLength(4);
+    const last = JSON.stringify((call.requests.at(-1) as SentRequest | undefined)?.messages);
+    expect(last.split("先陪我聊两句")).toHaveLength(2);
+    expect(last.split("好呀，聊点什么")).toHaveLength(2);
+  }, 60_000);
+
+  it("[I-261230-p7k7] [ADR-0428-D8] a sentence taken back out of the chat is told to the phone as over, not left going", async () => {
+    const call = await answeredCall(
+      [
+        { text: "晴，二十度。" },
+        { tools: [{ name: "reply_skip", id: "one", arguments: {} }], silentForMs: 1_500 },
+      ],
+      { tools: [replySkipDescriptor()] },
+    );
+    await says(call, "今天天气怎么样", "二十度");
+    call.phone.tell({ type: "played", reply: 1, playedMs: 1_200 });
+    const phone = await followedByThePhone(call);
+    try {
+      call.h.clock.advance(20_000);
+      const read = (await chat(call)).length;
+      call.phone.says("妈妈我的袜子呢");
+      const status = async (runId?: string) =>
+        (await phone.page(read)).find((run) => run.runId === runId || run.status === "running");
+      await expect.poll(status, { timeout: 10_000 }).toBeDefined();
+      const { runId } = (await status()) as ShownRun;
+      await until("the stream to tell of it", () => phone.lastHeard().has(runId));
+      await until(
+        "the stream to say it is over",
+        () => phone.lastHeard().get(runId) === "completed",
+      );
+
+      expect(await status(runId)).toMatchObject({ runId, status: "completed" });
+      expect((await phone.page(0)).map((run) => run.runId)).not.toContain(runId);
+    } finally {
+      phone.close();
+      await call.hangUp();
+    }
+    expect(call.failures()).toEqual([]);
   }, 60_000);
 
   it("[ADR-0428-D10] [ADR-0429] an old conversation found while the ahead request runs still reaches the answer he hears", async () => {

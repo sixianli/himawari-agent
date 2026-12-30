@@ -298,6 +298,7 @@ import {
   speakFirstReminder,
 } from "./turn-material.js";
 import { textSummary, turnStartSummaryContext } from "./turn-start-compaction.js";
+import { UsualFirstReaction } from "./usual-first-reaction.js";
 import { webHistoryOf } from "./web-history.js";
 
 function showsWebPages(descriptor: RuntimeToolDescriptor): boolean {
@@ -2243,6 +2244,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
   readonly #keptRetention = new Map<string, number>();
   readonly #threadsAtWork = new Map<string, number>();
   readonly #askedAhead: AskedAhead<PiModelBinding, ModelResponse>;
+  readonly #usualFirstReaction = new UsualFirstReaction();
   #ready: ReadyRound | undefined;
 
   constructor(dependencies: PiAgentRuntimeAdapterDependencies) {
@@ -3820,9 +3822,22 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                 answered,
               );
             const waited = already?.askedMsAgo ?? 0;
+            const askedAt = performance.now() - waited;
+            const askedRef = target.descriptor?.ref ?? "";
+            const askAgainAfterMs = this.#usualFirstReaction.askAgainAfterMs(askedRef, callLimits);
+            const first = through(target, false, already);
+            const silentFor = () => performance.now() - askedAt;
             return answeredWithin({
               stream: quickerRoute({
-                first: through(target, false, already),
+                first: {
+                  ...first,
+                  reacted: () => this.#usualFirstReaction.heard(askedRef, silentFor()),
+                  lost: () => {
+                    if (silentFor() >= askAgainAfterMs)
+                      this.#usualFirstReaction.heard(askedRef, silentFor());
+                    first.lost();
+                  },
+                },
                 other: () => {
                   if (signal.aborted) return undefined;
                   const ref = binding.descriptor?.ref ?? "";
@@ -3830,7 +3845,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                   else inTime?.onOtherRouteAsked?.(request, ref);
                   return through(binding, true);
                 },
-                otherAfterMs: Math.max(0, callLimits.otherRouteAfterMs - waited),
+                otherAfterMs: Math.max(0, askAgainAfterMs - waited),
                 otherOnceFirstFails: true,
                 failed: () => piErrorEvent(model, "Model request failed"),
               }),
