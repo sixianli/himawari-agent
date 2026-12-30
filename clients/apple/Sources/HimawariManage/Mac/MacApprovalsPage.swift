@@ -159,12 +159,30 @@ private struct MacWaitingProject: View {
     }
 }
 
+private struct MacPhoneCardRows: View {
+    let card: PhoneCard
+    let japanese: Bool
+
+    var body: some View {
+        let words = PhoneCardWords(card: card)
+        DetailRow(M.phoneNumber, words.number.joined(separator: "\n"))
+        DetailRow(M.phoneCardPurpose, card.purpose)
+        DetailRow(M.phoneCardAgree, words.agreement.joined(separator: "\n"))
+        DetailRow(M.phoneCardTells, words.told.joined(separator: "\n"))
+        DetailRow(M.phoneCardOpening, japanese ? card.opening.words : card.opening.meaning)
+        DetailRow(M.phoneCardWhen, words.when.joined(separator: "\n"))
+        DetailRow(M.phoneCost, M.phoneCardCost(card.mostYen, month: card.monthYen, limit: card.mostYenAMonth))
+    }
+}
+
 private struct MacApprovalDetail: View {
     let model: DeviceActionsModel
     let approval: PendingApproval
     let openChat: () -> Void
     @State private var allowFor: ApprovalAllowFor = .once
     @State private var passwordAsk: PasswordAsk?
+    @State private var openingInJapanese = false
+    @State private var editingPhoneCall = false
     @Environment(\.openBrowserLive) private var openBrowserLive
     @Environment(\.openPhoneCall) private var openPhoneCall
     @Environment(\.heldFileStore) private var heldFiles
@@ -183,13 +201,30 @@ private struct MacApprovalDetail: View {
     }
 
     var body: some View {
-        DetailPane(approval.title, note: approval.display?.purchase == nil ? approval.display?.bodyPreview ?? model.source(of: approval) : nil) {
+        Group {
+            if editingPhoneCall, let phoneCall, let phoneCards = model.phoneCards {
+                PaneStack(close: { editingPhoneCall = false }) {
+                    PhoneCardEditor(card: phoneCall, cards: phoneCards) { editingPhoneCall = false }
+                }
+            } else {
+                card
+            }
+        }
+        .modifier(PasswordCardPresentation(model: model, ask: $passwordAsk))
+        .task(id: approval.display?.phoneCallId) {
+            if waiting, let callId = approval.display?.phoneCallId { await model.phoneCards?.load(callId) }
+        }
+    }
+
+    private var card: some View {
+        DetailPane(approval.title, note: approval.display?.purchase == nil && phoneCall == nil ? approval.display?.bodyPreview ?? model.source(of: approval) : nil) {
             if let purchase = approval.display?.purchase {
                 PaymentHeadline(purchase: purchase, notices: approval.display?.card?.warnings ?? [])
             }
-            if phoneCall != nil { ApprovalFacts(approval: approval, phoneCards: model.phoneCards) }
             DetailRows {
-                if phoneCall == nil {
+                if let phoneCall {
+                    MacPhoneCardRows(card: phoneCall, japanese: openingInJapanese)
+                } else {
                     ForEach(Array(facts.enumerated()), id: \.offset) { _, row in
                         DetailRow(row.label, row.shown, link: row.link)
                     }
@@ -200,6 +235,20 @@ private struct MacApprovalDetail: View {
                 }
                 if !waiting {
                     DetailRow(L.text("approval.result"), L.text("approval.status.\(approval.status)"))
+                }
+            }
+            if let phoneCall {
+                if phoneCall.overMonth {
+                    Text(M.phoneCardOverMonth)
+                        .hmType(DesignTokens.TypeScale.body)
+                        .foregroundStyle(Color.hmCaution)
+                        .accessibilityIdentifier("approval.warning")
+                }
+                DetailButtons {
+                    Button(openingInJapanese ? M.phoneCardShowMeaning : M.phoneCardShowJapanese) { openingInJapanese.toggle() }
+                        .accessibilityIdentifier("phone-card-language")
+                    Button(M.phoneCardChange) { editingPhoneCall = true }
+                        .accessibilityIdentifier("phone-card-change")
                 }
             }
             if approval.display?.purchase == nil, phoneCall == nil {
@@ -241,10 +290,6 @@ private struct MacApprovalDetail: View {
                 DetailButtons { Button(L.text("approval.showInChat"), action: openChat) }
             }
             if let problem = model.notices[approval.id]?.text ?? model.problem { FailureNote(problem) }
-        }
-        .modifier(PasswordCardPresentation(model: model, ask: $passwordAsk))
-        .task(id: approval.display?.phoneCallId) {
-            if waiting, let callId = approval.display?.phoneCallId { await model.phoneCards?.load(callId) }
         }
     }
 

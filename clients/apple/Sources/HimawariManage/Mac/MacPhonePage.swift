@@ -132,11 +132,11 @@ struct MacPhonePage: View {
                     DetailRow(M.phoneMost, M.phoneYen(phone.mostYenAMonth))
                 }
                 DetailButtons {
-                    Button(copied ? M.mailboxCopied : M.mailboxCopy) {
+                    Button(copied ? M.mailboxCopied : M.phoneCopyNumber) {
                         SystemCopy.write(phone.number)
                         copied = true
                     }
-                    Button(M.phoneMost) { editingLimit = true }
+                    Button(M.phoneMostChange) { editingLimit = true }
                         .accessibilityIdentifier("phone-most")
                     Button(role: phone.paused ? nil : .destructive) {
                         Task { await store.setPaused(!phone.paused) }

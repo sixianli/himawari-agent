@@ -95,8 +95,10 @@ struct ApprovalFacts: View {
                 if let phoneCards, let phoneCard = approval.display?.phoneCallId.flatMap({ phoneCards.cards[$0] }) {
                     PhoneCardFacts(card: phoneCard) { editing = true }
                         .sheet(isPresented: $editing) {
-                            PhoneCardEditor(card: phoneCard, cards: phoneCards) { editing = false }
-                                .roomOnMac()
+                            NavigationStack {
+                                PhoneCardEditor(card: phoneCard, cards: phoneCards) { editing = false }
+                            }
+                            .roomOnMac()
                         }
                 } else {
                     ApprovalCardFacts(card: card, showsWarnings: approval.display?.purchase == nil)
@@ -124,21 +126,19 @@ struct PhoneCardEditor: View {
     }
 
     var body: some View {
-        NavigationStack {
-            SettingsPage(title: M.phoneCardChangeTitle) {
-                days
-                if card.agreeTo != nil { price }
-                if !draft.telling.isEmpty { telling }
-                time
+        SettingsPage(title: M.phoneCardChangeTitle) {
+            days
+            if card.agreeTo != nil { price }
+            if !draft.telling.isEmpty { telling }
+            time
+        }
+        .environment(\.timeZone, card.shopCalendar.timeZone)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(M.cancel, action: close)
             }
-            .environment(\.timeZone, card.shopCalendar.timeZone)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(M.cancel, action: close)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(M.done, action: save).disabled(draft.change == nil || cards.changing.contains(card.callId))
-                }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(M.done, action: save).disabled(draft.change == nil || cards.changing.contains(card.callId))
             }
         }
         .alert(M.phoneChangeFailed, isPresented: $failed) {}
