@@ -281,7 +281,7 @@ struct MainShell: View {
                 model.removedThisDevice()
             },
             accountClosed: { eraseAt in
-                herOpen = false
+                herSheet = nil
                 model.accountClosed(eraseAt: eraseAt)
             },
             unsentMessages: { model.unsentMessages },
