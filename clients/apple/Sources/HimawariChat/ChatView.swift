@@ -335,8 +335,7 @@ public struct ChatView: View {
             CallSightWindow(
                 sight: sight,
                 size: keyboardUp || showsBrowser ? .mini : sightEnlarged ? .full : .card,
-                underTasks: openTasks == nil ? 0 : TasksButton.top + DesignTokens.Size.minTapTarget + DesignTokens.Chat.puckBannerGap,
-                pills: pillsShown ? transcriptState.pillsHeight + DesignTokens.Chat.puckBannerGap : 0,
+                pills: reconnecting ? transcriptState.pillsHeight + DesignTokens.Chat.puckBannerGap : 0,
                 underFlower: !insidePage,
                 picture: sightPicture(camera),
                 resize: showsBrowser && !keyboardUp ? nil : {
@@ -358,10 +357,6 @@ public struct ChatView: View {
                 sight.close()
             }
         }
-    }
-
-    private var pillsShown: Bool {
-        reconnecting || (!insidePage && store.ongoing(in: threadId).strip != nil)
     }
 
     private func show(_ notice: CallSight.Notice?) {
