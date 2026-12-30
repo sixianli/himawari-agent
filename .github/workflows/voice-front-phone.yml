@@ -149,7 +149,7 @@ jobs:
           "$tool" owner-gate --speakers "$RUNNER_TEMP/dev" --noise "$RUNNER_TEMP/noise" | tee -a "$GITHUB_STEP_SUMMARY"
   voice:
     name: voice-front/voice
-    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.what == 'voice') }}
+    if: ${{ github.event_name != 'pull_request' && (github.event_name == 'push' || inputs.what == 'voice') }}
     runs-on: macos-26
     timeout-minutes: 20
     steps:
