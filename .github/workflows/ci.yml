@@ -212,7 +212,6 @@ jobs:
         timeout-minutes: 3
         with:
           fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
       - name: 下载代码卡住或失败时再来一次
         if: ${{ steps.checkout.outcome == 'failure' }}
@@ -220,7 +219,6 @@ jobs:
         timeout-minutes: 5
         with:
           fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -485,7 +483,6 @@ jobs:
         timeout-minutes: 3
         with:
           fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
       - name: 下载代码卡住或失败时再来一次
         if: ${{ steps.checkout.outcome == 'failure' }}
@@ -493,7 +490,6 @@ jobs:
         timeout-minutes: 5
         with:
           fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         if: ${{ steps.entry.outputs.draft != 'true' }}
