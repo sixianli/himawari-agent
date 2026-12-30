@@ -255,7 +255,7 @@ final class ChatMessageMenuTests: XCTestCase {
         let below = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第6步")).firstMatch
         XCTAssertTrue(below.waitForExistence(timeout: 20), "the answer did not get to its sixth line")
         let middle = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第4步")).firstMatch
-        XCTAssertTrue(middle.isHittable, "the fourth line is not on screen: \(middle.frame)")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { middle.isHittable }, "the fourth line is not on screen: \(middle.frame)")
         let inPlace = app.textViews["chat.selectInPlace"].firstMatch
         XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard is already down, so this does not check a double tap with the keyboard up")
         middle.doubleTap()
