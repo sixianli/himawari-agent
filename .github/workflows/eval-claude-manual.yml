@@ -105,12 +105,11 @@ on:
         required: true
         type: string
       role:
-        description: 只给看画面的题集用：eye 只考看图模型写下的话，think 考主对话先看一眼再答用户（要填 main_model、main_cost）；route 比主对话直接看图的两种做法快多少，不判分
+        description: 只给看画面的题集用：eye 只考看图模型写下的话，think 考主对话先看一眼再答用户（要填 main_model、main_cost）
         required: false
         type: choice
         default: eye
         options:
-          - route
           - eye
           - think
       judge_model:
