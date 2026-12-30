@@ -26,10 +26,12 @@ final class AnswersUnderTheirQuestionTests: XCTestCase {
 
     func testAnAnswerFinishedOutOfSightIsPointedAtAndOneTapGoesThereWithoutMovingWhatIsRead() {
         let app = DemoApp.launch("next-26-answer-out-of-sight")
-        let question = labelled(secondQuestion, in: app)
-        XCTAssertTrue(question.waitForExistence(timeout: 10), "the chat did not open")
+        let reading = labelled(secondAnswer, in: app)
+        XCTAssertTrue(reading.waitForExistence(timeout: 10), "the chat did not open")
         let ready = app.buttons["chat.answerReady"].firstMatch
+        let before = reading.frame.maxY
         XCTAssertTrue(ready.waitForExistence(timeout: 15), "an answer finished off screen and nothing says so")
+        XCTAssertEqual(reading.frame.maxY, before, accuracy: 1, "what was being read moved when the answer above it came in")
         XCTAssertEqual(ready.label, SourceText.zh(module, "chat.answerReady").replacingOccurrences(of: "%@", with: firstQuestion))
         XCTAssertTrue(DemoApp.isFingerSized(ready.frame.height), "the button is smaller than a fingertip: \(ready.frame)")
         XCTAssertLessThanOrEqual(ready.frame.maxY, app.descendants(matching: .any)["chat.input"].firstMatch.frame.minY, "the button covers the input")

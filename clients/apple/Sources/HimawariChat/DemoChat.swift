@@ -1562,7 +1562,7 @@ public extension DemoChatFixtures {
     }
 
     enum TwoQuestions: Equatable, Sendable {
-        case bothOnScreen, firstOutOfSight, secondAnsweredFirst
+        case bothOnScreen, bothAnswered, firstOutOfSight, secondAnsweredFirst
     }
 
     static let whereRunId = "run:own:where"
@@ -1570,7 +1570,8 @@ public extension DemoChatFixtures {
     static func twoQuestions(_ scene: TwoQuestions) -> DemoChatState {
         let asked = todayAt(8, 21)
         let answering = DemoRun.working(whereRunId, for: "where", .answering, since: now.addingTimeInterval(-6)).received(at: asked)
-        var first = scene == .secondAnsweredFirst ? DemoRun.done(whereRunId, for: "where").received(at: asked) : answering
+        let answered = scene == .secondAnsweredFirst || scene == .bothAnswered
+        var first = answered ? DemoRun.done(whereRunId, for: "where").received(at: asked) : answering
         first.answer = RoundProgress.Answer(below: scene == .secondAnsweredFirst, startedAt: asked.addingTimeInterval(4))
         var messages = [
             message("where", 1, role: "owner", runId: whereRunId, at: asked),
@@ -1583,7 +1584,7 @@ public extension DemoChatFixtures {
             "text:health": "今天我恢复得咋样？",
             "text:health-answer": scene == .firstOutOfSight ? health + "\n\n" + liveAnswer : health,
         ]
-        if scene == .secondAnsweredFirst {
+        if answered {
             messages.append(message("where-answer", 4, role: "agent", runId: whereRunId, at: asked.addingTimeInterval(50)))
             texts["text:where-answer"] = whereAnswer
         }
