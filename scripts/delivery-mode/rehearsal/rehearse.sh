@@ -190,6 +190,10 @@ running_release() {
   grep -o -m1 -E "$release_pattern" "$unit_path"
 }
 
+backup_contents() {
+  find "$backup_store" -type f -size +0 -exec sha256sum {} + 2>/dev/null | sort || true
+}
+
 install_embedding_artifact() {
   local checkout="$1" commit="$2" state_root="$3"
   local instance model sha cache
@@ -389,7 +393,7 @@ case "$mode" in
     chown -R himawari-prod:himawari-prod "$state_root/data/device-uploads" "$state_root/added-later" "$data_root/workspace/files" "$data_root/rehearsal-evidence"
     /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason manual --wait-seconds 600 || refuse BACKUP_FAILED "the backup before erasing"
     before_files="$(mktemp)"
-    (cd "$backup_store" && find . -type f -size +0 | sort) > "$before_files"
+    backup_contents > "$before_files"
     [[ -s "$before_files" ]] || refuse BACKUP_EMPTY "$backup_store"
     grep -rlF "$word" "$data_root" "$computers_root" | grep -q . || refuse ERASE_NOTHING_TO_FIND "$word"
     old_containers="$(docker ps --all --quiet --no-trunc --filter label=io.himawari.computer)"
@@ -417,7 +421,7 @@ case "$mode" in
     grep -rlF "$word" "$data_root" "$computers_root" "$erase_root" /var/lib/himawari-backup 2>/dev/null | head -n 20 | grep . && problems+=(word-left-in-files)
     find "$data_root" "$computers_root" -name "*$word*" 2>/dev/null | head -n 20 | grep . && problems+=(word-left-in-names)
     after_files="$(mktemp)"
-    (cd "$backup_store" && find . -type f -size +0 | sort) > "$after_files"
+    backup_contents > "$after_files"
     comm -12 "$before_files" "$after_files" | head -n 20 | grep . && problems+=(old-backup-left)
     for container in $old_containers; do docker inspect "$container" > /dev/null 2>&1 && problems+=("computer-left"); done
     [[ "$(sha256sum "$state_root/secrets/payload-key.v1" | cut -d' ' -f1)" != "$old_key" ]] || problems+=(old-key-left)
