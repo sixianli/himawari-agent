@@ -40,6 +40,7 @@ export interface ReplayedCall {
   readonly replies: readonly (readonly string[])[];
   readonly used: Readonly<Record<string, number>>;
   readonly failures: readonly string[];
+  readonly timeline: readonly string[];
 }
 
 type AnsweredCallOptions = NonNullable<Parameters<typeof answeredCall>[1]>;
@@ -83,18 +84,24 @@ export async function replayCall(
   const used: Record<string, number> = {};
   let looking = 0;
   let looked = 0;
+  const startedAt = performance.now();
+  const timeline: string[] = [];
+  const note = (what: string) =>
+    void timeline.push(`${Math.round(performance.now() - startedAt)} ${what}`);
   const call = await answeredCall(replies, {
     ...options,
     tools: [...tools, replySkipDescriptor(), endCallDescriptor()],
-    returns: async ({ capabilityRef }) => {
+    returns: async ({ capabilityRef, arguments: asked }) => {
       const name = names.get(capabilityRef) ?? capabilityRef.replace("test.", "");
       used[name] = (used[name] ?? 0) + 1;
       const result = item.returns[name];
+      note(`办 ${name} ${JSON.stringify(asked)}`);
       if (!result) return "这里没有可用的结果";
       looking += 1;
       await new Promise((resolve) => setTimeout(resolve, result.afterMs));
       looking -= 1;
       looked += 1;
+      note(`办完 ${name}`);
       return result.text;
     },
   });
@@ -103,6 +110,9 @@ export async function replayCall(
   call.phone.socket.on("message", (data) => {
     const message = JSON.parse(data.toString()) as VoicePhoneMessage;
     heard.push({ at: performance.now(), message });
+    if (message.type === "state") note(`状态 ${message.now}`);
+    else if (message.type === "saying") note(`说 ${message.reply} ${message.text}`);
+    else if (message.type === "ended") note("挂断");
     speaks(message);
   });
   const now = () =>
@@ -128,6 +138,7 @@ export async function replayCall(
     if (over()) break;
     const since = heard.length;
     spoken.push({ line, at: performance.now() });
+    note(`用户 ${line.say}`);
     call.phone.says(line.say);
     if (!line.whileWorking)
       await until(
@@ -163,7 +174,7 @@ export async function replayCall(
   for (const { message } of heard)
     if (message.type === "saying")
       byReply.set(message.reply, [...(byReply.get(message.reply) ?? []), message.text]);
-  return { lines, replies: [...byReply.values()], used, failures: call.failures() };
+  return { lines, replies: [...byReply.values()], used, failures: call.failures(), timeline };
 }
 
 const bare = (text: string) => text.replace(/[\s\p{P}]/gu, "");
