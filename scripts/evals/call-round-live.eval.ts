@@ -9,12 +9,17 @@ import {
   CHAT_TURN_MATERIAL_RULES,
   CHAT_TURN_TIME,
   END_CALL,
+  MEMORY_SNAPSHOT_HEADER,
+  MEMORY_SNAPSHOT_REACHABLE_DETAILS,
+  MEMORY_SNAPSHOT_REACHABLE_HEADER,
   REPLY_SKIP,
   renderPrompt,
+  STEP_GOES_ON_ASIDE,
 } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import { callRulesToAttach } from "../../packages/runtime-pi/src/call-rules.ts";
+import { sentMaterial } from "../../packages/runtime-pi/src/turn-material.ts";
 import { CALL_TOOLS } from "./call-tools.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
 import { evalModelCost } from "./eval-model.ts";
@@ -34,14 +39,28 @@ const MAX_TOKENS = 1_500;
 const SHORT_REPLY = 20;
 const SENTENCE_END = /[。！？!?\n]/u;
 const SAID_AT = "2026-12-29T19:00:00+09:00";
+const TIME_ZONE = "Asia/Tokyo";
 
 const GROUPS = ["answer", "do", "ack", "quiet", "end", "others", "noise"] as const;
 type Group = (typeof GROUPS)[number];
 
+interface Step {
+  readonly name: string;
+  readonly input: object;
+  readonly result?: string;
+  readonly stillGoing?: true;
+}
+
+interface Said {
+  readonly said: string;
+  readonly did?: readonly Step[];
+  readonly reply: string;
+}
+
 interface Case {
   readonly id: string;
   readonly group: Group;
-  readonly before: readonly { readonly said: string; readonly reply: string }[];
+  readonly before: readonly Said[];
   readonly said: string;
   readonly background?: string;
   readonly includes?: string;
@@ -50,7 +69,7 @@ interface Case {
 
 interface Turn {
   readonly role: "user" | "assistant";
-  readonly content: string;
+  readonly content: string | readonly object[];
 }
 
 interface Heard {
@@ -73,9 +92,9 @@ interface Outcome extends Heard {
   readonly pass: boolean;
 }
 
-const { cases: all } = JSON.parse(
+const { cases: all, memories } = JSON.parse(
   readFileSync("test/fixtures/call-round-eval/dataset.json", "utf8"),
-) as { readonly cases: readonly Case[] };
+) as { readonly cases: readonly Case[]; readonly memories: readonly string[] };
 const cases = all.filter(({ id }) => ONLY.length === 0 || ONLY.includes(id));
 const nonce = randomUUID().slice(0, 8);
 
@@ -107,6 +126,38 @@ function longHistory(): Turn[] {
   ]);
 }
 
+const MEMORY_LIST = sentMaterial(
+  {
+    kind: "memory-snapshot",
+    ref: "memory-snapshot",
+    content: [
+      MEMORY_SNAPSHOT_HEADER.text,
+      "身份",
+      ...memories.map((text, index) => `${index + 1}${text}`),
+      MEMORY_SNAPSHOT_REACHABLE_HEADER.text,
+      MEMORY_SNAPSHOT_REACHABLE_DETAILS.text,
+    ].join("\n"),
+    authority: "non-authoritative",
+    dataClassification: "private",
+  } as Parameters<typeof sentMaterial>[0],
+  TIME_ZONE,
+);
+
+function stepTurns(steps: readonly Step[], from: number): Turn[] {
+  return steps.flatMap(({ name, input, result }, index): Turn[] => {
+    const id = `toolu_call_${from + index}`;
+    return [
+      { role: "assistant", content: [{ type: "tool_use", id, name, input }] },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: id, content: result ?? STEP_GOES_ON_ASIDE.text },
+        ],
+      },
+    ];
+  });
+}
+
 function callTurns({ before, said, background }: Case): Turn[] {
   const turns: Turn[] = [];
   const say = (text: string, index: number, jobs?: string) => {
@@ -115,16 +166,16 @@ function callTurns({ before, said, background }: Case): Turn[] {
       role: "user",
       content: [
         callRulesToAttach(words, turns),
-        `<himawari-context>\n${renderPrompt(CHAT_TURN_TIME, { localTime: SAID_AT, weekday: "星期二", timeZone: "Asia/Tokyo" })}${jobs ?? ""}\n</himawari-context>`,
+        `<himawari-context>\n${renderPrompt(CHAT_TURN_TIME, { localTime: SAID_AT, weekday: "星期二", timeZone: TIME_ZONE })}${index === 0 ? `\n${MEMORY_LIST}` : ""}${jobs ?? ""}\n</himawari-context>`,
         words,
       ]
         .filter(Boolean)
         .join("\n\n"),
     });
   };
-  before.forEach(({ said: text, reply }, index) => {
+  before.forEach(({ said: text, did = [], reply }, index) => {
     say(text, index);
-    turns.push({ role: "assistant", content: reply });
+    turns.push(...stepTurns(did, turns.length), { role: "assistant", content: reply });
   });
   say(
     said,
