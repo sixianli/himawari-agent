@@ -310,6 +310,17 @@
       "red": [],
       "flaky": [],
       "unrun": 2
+    },
+    {
+      "sha": "36a014841ecca6e1156163decd2bf84f85632ce6",
+      "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
+      "state": "undecided",
+      "at": "2026-12-30T12:33:11.133Z",
+      "startedAt": "2026-12-30T11:30:03.172Z",
+      "units": 2,
+      "red": [],
+      "flaky": [],
+      "unrun": 2
     }
   ],
   "seconds": {},
@@ -360,9 +371,9 @@
       "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
     ],
     "known": [],
-    "id": "52740498516",
+    "id": "52750667584",
     "nightly": true,
-    "at": "2026-12-30T11:30:03.172Z",
+    "at": "2026-12-30T12:33:11.133Z",
     "macs": 1,
     "claim": "",
     "runs": [],
