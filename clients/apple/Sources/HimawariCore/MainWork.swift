@@ -3,10 +3,12 @@ import Foundation
 public struct MainWorkTotals: Equatable, Sendable {
     public var seconds: [String: Double]
     public var notes: [String: Int]
+    public var processor: ProcessorTime?
 
-    public init(seconds: [String: Double] = [:], notes: [String: Int] = [:]) {
+    public init(seconds: [String: Double] = [:], notes: [String: Int] = [:], processor: ProcessorTime? = nil) {
         self.seconds = seconds
         self.notes = notes
+        self.processor = processor
     }
 
     public func since(_ earlier: MainWorkTotals) -> MainWorkTotals {
@@ -18,7 +20,8 @@ public struct MainWorkTotals: Equatable, Sendable {
             notes: notes.reduce(into: [:]) { result, entry in
                 let times = entry.value - (earlier.notes[entry.key] ?? 0)
                 if times > 0 { result[entry.key] = times }
-            }
+            },
+            processor: earlier.processor.flatMap { processor?.since($0) }
         )
     }
 
@@ -30,7 +33,8 @@ public struct MainWorkTotals: Equatable, Sendable {
             .prefix(Self.namedAtMost)
             .map { "\($0.name)-\($0.milliseconds)" }
         let parts = heavy + notes.keys.sorted().prefix(Self.namedAtMost)
-        return parts.isEmpty ? "unmarked" : parts.joined(separator: ":")
+        let named = parts.isEmpty ? ["unmarked"] : parts
+        return ([processor?.label].compactMap(\.self) + named).joined(separator: ":")
     }
 
     private static let namedAtMost = 3
@@ -44,9 +48,20 @@ public final class MainWork {
     public private(set) var totals = MainWorkTotals()
     private var nested: [Double] = []
     private let uptime: () -> Double
+    private let processor: () -> ProcessorTime?
 
-    public init(uptime: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }) {
+    public init(
+        uptime: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime },
+        processor: @escaping () -> ProcessorTime? = ProcessorTime.used
+    ) {
         self.uptime = uptime
+        self.processor = processor
+    }
+
+    public func reading() -> MainWorkTotals {
+        var now = totals
+        now.processor = processor()
+        return now
     }
 
     public func measure<Result>(_ name: String, _ work: () throws -> Result) rethrows -> Result {
