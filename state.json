@@ -305,7 +305,8 @@
     "52652288803",
     "52659391192",
     "52663371395",
-    "52687217550"
+    "52687217550",
+    "52690503446"
   ],
   "current": {
     "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
@@ -348,8 +349,8 @@
         "units": [
           "ui:HimawariUITests/ChatComposerTests/testASiteThatRefusesTheCloudBrowserAsksOnceForYourMacWithThreeAnswers"
         ],
-        "state": "running",
-        "run": "52690503446",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
