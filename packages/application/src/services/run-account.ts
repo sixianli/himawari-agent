@@ -22,6 +22,9 @@ export const RESULTS_NOT_TOLD = "results_not_told";
 const READ_PAGE = 500;
 const RETAINED_RUNS = 50;
 const RETAINED_ARGUMENT_CHARACTERS = 500;
+export const RETAINED_RESULT_CHARACTERS = 1_500;
+const RETAINED_RESULT_END_CHARACTERS = 400;
+const LEFT_OUT = "\n…\n";
 const MAIN_THREAD_TELL_TOOL_NAME = "main_thread_notify";
 const SILENT_TOOLS: ReadonlySet<string> = new Set([
   OWNER_TELL_TOOL_NAME,
@@ -50,10 +53,35 @@ export interface RunStep {
   readonly outcome: "succeeded" | "failed" | "unfinished";
 }
 
+export interface RunStepWithResult extends RunStep {
+  readonly result: string;
+}
+
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+function resultExcerpt(content: unknown): string {
+  const whole = Array.isArray(content)
+    ? content
+        .flatMap((item) => {
+          const words = record(item)["type"] === "text" ? record(item)["text"] : undefined;
+          return typeof words === "string" ? [words] : [];
+        })
+        .join("\n")
+        .trim()
+    : "";
+  return whole.length <= RETAINED_RESULT_CHARACTERS
+    ? whole
+    : [
+        whole.slice(
+          0,
+          RETAINED_RESULT_CHARACTERS - RETAINED_RESULT_END_CHARACTERS - LEFT_OUT.length,
+        ),
+        whole.slice(-RETAINED_RESULT_END_CHARACTERS),
+      ].join(LEFT_OUT);
 }
 
 export function isOwnerTellCall(part: unknown): boolean {
@@ -138,6 +166,7 @@ export class RunAccount {
     string,
     { name: string; arguments: unknown; reply: number; outcome?: RunStep["outcome"] | "held" }
   >();
+  readonly #results = new Map<string, string>();
   #reply = 0;
   #untold = false;
   #heldInReply: number | undefined;
@@ -186,6 +215,13 @@ export class RunAccount {
             },
           ],
     );
+  }
+
+  get stepsWithResults(): readonly RunStepWithResult[] {
+    return this.steps.map((step) => ({
+      ...step,
+      result: this.#results.get(step.toolCallId) ?? "",
+    }));
   }
 
   #words(
@@ -249,6 +285,7 @@ export class RunAccount {
       ...call,
       outcome: judged.outcome === "succeeded" ? "succeeded" : "failed",
     });
+    this.#results.set(toolCallId, resultExcerpt(message["content"]));
     const handedBack =
       record(message["details"])["refused"] === true || HANDED_BACK_CODES.has(judged.errorCode);
     if (SILENT_TOOLS.has(call.name) || handedBack) return;
@@ -275,6 +312,7 @@ function kept(value: unknown): Record<string, unknown> {
       toolName: message["toolName"],
       isError: message["isError"],
       details: message["details"],
+      content: [{ type: "text", text: resultExcerpt(message["content"]) }],
     };
   return {
     role: message["role"],
