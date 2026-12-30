@@ -276,10 +276,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly mainThread?: { ensure(): Promise<string> };
   readonly clock: ClockPort;
   readonly changes: StoredChangesPort;
-  readonly live?: Pick<
-    ExecutionLiveFeed,
-    "subscribe" | "current" | "toolContents" | "withdrawnItem"
-  >;
+  readonly live?: Pick<ExecutionLiveFeed, "subscribe" | "current" | "toolContents" | "isWithdrawn">;
   readonly saidWords?: (runId: ProductThreadRunId) => Promise<readonly SaidWords[]>;
 }
 
@@ -1031,7 +1028,7 @@ export class ProductThreadGatewayAdapter
       const words = (await saidWords(runId)).flatMap(({ timestamp, text }) => {
         const { answer } = splitRecallCitations(text);
         const itemId = executionMessageItemId(runId, timestamp);
-        return answer && itemId !== this.#dependencies.live?.withdrawnItem(runId)
+        return answer && !this.#dependencies.live?.isWithdrawn({ runId, itemId })
           ? [{ runId, itemId, offset: 0, text: answer }]
           : [];
       });
