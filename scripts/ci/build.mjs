@@ -45,7 +45,7 @@ export async function build({
   try {
     const before = await sourceTreeDigest(root);
     await command("compile-node", [
-      path.join(root, "node_modules/typescript/bin/tsc"),
+      path.join(root, "node_modules/@typescript/native/bin/tsc"),
       "-p",
       "tsconfig.node-build.json",
       "--outDir",
