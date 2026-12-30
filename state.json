@@ -277,6 +277,17 @@
       "red": [],
       "flaky": [],
       "unrun": 36
+    },
+    {
+      "sha": "ade06791f396254f6b0448577d11ea22c8eb2513",
+      "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
+      "state": "undecided",
+      "at": "2026-12-30T08:59:36.589Z",
+      "startedAt": "2026-12-30T05:36:45.285Z",
+      "units": 3,
+      "red": [],
+      "flaky": [],
+      "unrun": 3
     }
   ],
   "seconds": {},
@@ -315,23 +326,16 @@
     "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
     "head": "ade06791f396254f6b0448577d11ea22c8eb2513",
     "units": [
-      "ui:HimawariUITests/ChatComposerTests/testASiteThatRefusesTheCloudBrowserAsksOnceForYourMacWithThreeAnswers",
       "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
       "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
     ],
     "known": [],
-    "id": "52687217550",
+    "id": "52716602750",
     "nightly": true,
-    "at": "2026-12-30T05:36:45.285Z",
+    "at": "2026-12-30T08:59:36.589Z",
     "macs": 1,
     "claim": "",
-    "runs": [
-      "52687217550",
-      "52690503446",
-      "52694448407",
-      "52697699052",
-      "52700139890"
-    ],
+    "runs": [],
     "tasks": [
       {
         "id": "build-1",
@@ -339,35 +343,13 @@
         "units": [
           "build"
         ],
-        "state": "done",
-        "run": "52687217550",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
+        "results": null
       },
       {
         "id": "part-1",
-        "kind": "tests",
-        "units": [
-          "ui:HimawariUITests/ChatComposerTests/testASiteThatRefusesTheCloudBrowserAsksOnceForYourMacWithThreeAnswers"
-        ],
-        "state": "done",
-        "run": "52697699052",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "ui:HimawariUITests/ChatComposerTests/testASiteThatRefusesTheCloudBrowserAsksOnceForYourMacWithThreeAnswers",
-            "state": "passed",
-            "seconds": 26.535
-          }
-        ]
-      },
-      {
-        "id": "part-2",
         "kind": "tests",
         "units": [
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
