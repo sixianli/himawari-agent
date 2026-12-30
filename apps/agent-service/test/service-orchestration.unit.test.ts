@@ -949,10 +949,16 @@ describe("web service composition and readiness", () => {
         readFacts: vi.fn(async () => ({ spend: [], calls: [] })),
         recordReleaseStart: vi.fn(async () => {}),
       }));
+      const read = vi.fn(async () => ({ modelRef: null, thinkingLevel: "low" }));
+      repository["ownerPreferences"] = vi.fn(() => ({ read }));
       web();
       start();
       const candidates = path.join(stateRoot, "evals", "candidates.json");
       await until(() => existsSync(candidates));
+      expect(read).toHaveBeenCalledWith({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+      });
       expect(JSON.parse(await readFile(candidates, "utf8"))).toMatchObject({
         schema: "himawari-exam-candidates.v1",
         answering: null,
