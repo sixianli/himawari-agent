@@ -7,7 +7,6 @@ struct ComposerTalk {
     let inCall: Bool
     let typing: Bool
     let status: VoiceStatus
-    let step: AvatarStep
     let talk: () -> Void
     let type: () -> Void
 
