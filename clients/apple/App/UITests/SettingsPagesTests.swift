@@ -1191,7 +1191,7 @@ final class SettingsPagesTests: XCTestCase {
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "6 条里，带着它做到 6 条，不带 3 条")).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "the skill does not say how the trial went")
         row.tap()
-        XCTAssertTrue(app.staticTexts["分类各有小计，带着，2 次做到 2 次，不带，2 次做到 0 次"].waitForExistence(timeout: 5), "the trial does not compare the two sides check by check")
+        XCTAssertTrue(app.descendants(matching: .any)["分类各有小计，带着，2 次做到 2 次，不带，2 次做到 0 次"].firstMatch.waitForExistence(timeout: 5), "the trial does not compare the two sides check by check")
         app.buttons["看两边做出来的"].tap()
         XCTAssertTrue(app.staticTexts["交通和吃饭下面都有小计"].waitForExistence(timeout: 5), "the side with the skill does not show why a check was met")
         XCTAssertFalse(app.staticTexts["只有一个总数，没有分类"].exists, "the two sides are mixed together")

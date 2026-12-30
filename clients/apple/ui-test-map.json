@@ -42,6 +42,17 @@
       "tests": [
         "HimawariUITests/SettingsPagesTests/testAFinishedProjectOpensAndShowsItsProofAndAnUnfinishedOneSaysWhatIsMissing"
       ]
+    },
+    {
+      "why": "I-261231-avxz 第 2 次：试跑那张表的一行改成一整个读屏元素，念的字没变，但不再算一段文字，用例找不到；同一个 PR 也动了装插件的页面",
+      "changed": [
+        "clients/apple/Sources/HimawariManage/Skills/SkillImportPages.swift",
+        "clients/apple/Sources/HimawariManage/Skills/SkillTrialPages.swift"
+      ],
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testATrialShowsBothSidesAndASkillWithoutOneShowsNoTrial",
+        "HimawariUITests/SettingsPagesTests/testAPluginIsOpenedFirstAndOnlyInstallsWhenAsked"
+      ]
     }
   ],
   "features": [
