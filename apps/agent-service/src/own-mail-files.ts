@@ -5,6 +5,7 @@ import { chatFileName, formatFileSize, renderChatFileCard } from "./production-c
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 
 const PLACE_DEADLINE_MS = 20_000;
+const MAIL_DIRECTORY = "mail";
 
 export interface OwnMailAttachment {
   readonly key: string;
@@ -19,6 +20,7 @@ export interface OwnMailFilePlacerOptions {
   readonly computer: Pick<ProductionComputerTools, "placeFile"> | undefined;
   readonly grant: () => Promise<HostDirectoryGrant | null>;
   readonly inlineTokens: number;
+  readonly directory?: string;
   readonly now: () => Date;
   readonly onFailure?: (error: unknown) => void;
 }
@@ -29,6 +31,7 @@ function failureCode(error: unknown): string {
 }
 
 export function ownMailFilePlacer(options: OwnMailFilePlacerOptions): OwnMailFilePlacer {
+  const directory = options.directory ?? MAIL_DIRECTORY;
   const place = async (file: OwnMailAttachment, inlineTokens: number, deadlineAt: string) => {
     const notPlaced = (reason: string) =>
       renderPrompt(MAIL_FILE_NOT_PLACED, { size: formatFileSize(file.bytes.byteLength), reason });
@@ -39,8 +42,8 @@ export function ownMailFilePlacer(options: OwnMailFilePlacerOptions): OwnMailFil
       const placed = await options.computer.placeFile({
         ownerId: options.ownerId,
         grant,
-        uploadId: "mail",
-        directory: path.posix.join("mail", file.key),
+        uploadId: directory,
+        directory: path.posix.join(directory, file.key),
         name: chatFileName(file.name),
         source: file.bytes,
         inlineTokens,

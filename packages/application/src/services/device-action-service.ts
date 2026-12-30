@@ -158,6 +158,8 @@ export interface DeviceActionDescription {
   readonly usage?: string;
   readonly readsSense?: PerceptionSense;
   readonly answersWithoutDevice?: boolean;
+  readonly bringsFiles?: true;
+  readonly outsideContent?: true;
 }
 
 export type DeviceActionRequestOutcome =
@@ -274,6 +276,8 @@ export class DeviceActionService {
         ...(registration.answersWithoutDevice === undefined
           ? {}
           : { answersWithoutDevice: registration.answersWithoutDevice }),
+        ...(registration.bringsFiles ? { bringsFiles: true } : {}),
+        ...(registration.resultOrigin === "external" ? { outsideContent: true } : {}),
       });
     });
   }
@@ -502,7 +506,9 @@ export class DeviceActionService {
       expiresAt,
     });
     const detail = registration.detail(args, context);
-    const chosen = (await this.#choices(input.device.id)).get(input.action);
+    const chosen = (await this.#choices(input.device.id)).get(
+      registration.followsAbility ?? input.action,
+    );
     const supported = registry
       .supportedBy(input.device.kind, input.device.supportedActions)
       .includes(input.action);
@@ -874,6 +880,7 @@ export class DeviceActionService {
       const choices = await this.#choices(device.id);
       for (const action of registry.supportedBy(device.kind, device.supportedActions)) {
         const registration = registry.get(action) as DeviceActionRegistration;
+        if (registration.followsAbility) continue;
         const ability = { ...scope, deviceId: device.id, action };
         const options = deviceAbilityOptions(registration);
         const chosen = choices.get(action)?.choice ?? deviceAbilityDefault(registration);
@@ -887,7 +894,7 @@ export class DeviceActionService {
             deviceId: device.id,
             deviceName: device.name,
             action,
-            title: registration.title,
+            title: registration.abilityTitle ?? registration.title,
             choice: standing ? "do" : chosen,
             choices: options,
             until: standing?.until ?? null,
@@ -911,6 +918,7 @@ export class DeviceActionService {
     if (
       !device ||
       !registration ||
+      registration.followsAbility ||
       !registry.supportedBy(device.kind, device.supportedActions).includes(action)
     )
       return "not_found";

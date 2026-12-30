@@ -62,7 +62,17 @@ import {
   TOOL_RESULT_PERCEPTION_READ_UNAVAILABLE,
   TOOL_RESULT_PERCEPTION_READ_UNEXAMINED,
   TOOL_RESULT_PERCEPTION_READ_UNKNOWN_KINDS,
+  TOOL_RESULT_PHOTOS_FILE_NOT_KEPT,
+  TOOL_RESULT_PHOTOS_LOCKED,
+  TOOL_RESULT_PHOTOS_NONE,
+  TOOL_RESULT_PHOTOS_NOT_SEEN,
+  TOOL_RESULT_PHOTOS_PARTIAL,
+  TOOL_RESULT_PHOTOS_SHEET,
+  TOOL_RESULT_PHOTOS_SHEET_NOT_SEEN,
+  TOOL_RESULT_PHOTOS_SWITCHED_OFF,
 } from "@himawari-agent/prompt-catalog";
+import type { DeviceActionBrought, DeviceActionPicture } from "./production-device-action-files.js";
+import type { PhotoLook } from "./production-photo-look.js";
 import { localTimeText } from "./production-reminder-writer.js";
 
 export const PERCEPTION_READ_CAPABILITY_REF = "perception.read";
@@ -162,6 +172,8 @@ export interface DeviceActionDefinition {
   readonly usage?: string;
   readonly readsSense?: PerceptionSense;
   readonly answersWithoutDevice?: boolean;
+  readonly bringsFiles?: boolean;
+  readonly outsideContent?: boolean;
 }
 
 export interface DeviceActionRequest {
@@ -176,6 +188,7 @@ export interface DeviceActionOutcome {
   readonly awaitingDevice?: boolean;
   readonly reason?: string;
   readonly evidence?: Readonly<Record<string, unknown>>;
+  readonly brought?: DeviceActionBrought;
 }
 
 export interface ProductionPerceptionToolsOptions {
@@ -190,6 +203,8 @@ export interface ProductionPerceptionToolsOptions {
   readonly actions?: () => readonly DeviceActionDefinition[];
   readonly offered?: (device: PairedDevice) => Promise<readonly string[]>;
   readonly perform?: (request: DeviceActionRequest) => Promise<DeviceActionOutcome>;
+  readonly acceptsImages?: (modelRef: string) => Promise<boolean>;
+  readonly lookAtPhotos?: PhotoLook;
   readonly timeZone: OwnerTimeZoneReader;
   readonly now: () => string;
   readonly recordUse?: (use: {
@@ -214,11 +229,17 @@ export interface PerceptionToolHooks {
   readonly authorize: () => Promise<void>;
   readonly holdInTrial: () => Promise<void>;
   readonly markExternalContent: () => Promise<void>;
+  readonly saveFile: (file: {
+    readonly name: string;
+    readonly bytes: Uint8Array;
+  }) => Promise<string>;
 }
 
 export interface PerceptionToolResult {
   readonly value: unknown;
   readonly contentClassification?: DataClassification;
+  readonly images?: readonly DeviceActionPicture[];
+  readonly displayImages?: readonly DeviceActionPicture[];
 }
 
 function localInstant(value: string, timeZone: string, endOfDay: boolean): number | null {
@@ -605,14 +626,17 @@ export class ProductionPerceptionTools {
       action: definition,
       arguments: parameters as Readonly<Record<string, unknown>>,
     };
-    if (definition.readsSense !== undefined && definition.answersWithoutDevice) {
+    if (definition.readsSense !== undefined) {
       const { disabledSenses } = await this.#options.store.readSettings(this.#options.scope);
-      if (disabledSenses.includes(definition.readsSense)) return healthSwitchedOff(target.id);
+      if (disabledSenses.includes(definition.readsSense)) return switchedOff(target.id, definition);
     }
     if (definition.confirm) await hooks.holdInTrial();
     const outcome = await this.#options.perform(request);
     if (outcome.state === "succeeded" && definition.readsSense !== undefined)
       await this.#used(invocation, [definition.readsSense]);
+    if (outcome.state === "succeeded" && definition.outsideContent)
+      await hooks.markExternalContent();
+    if (definition.bringsFiles) return this.#brought(request, outcome, hooks);
     if (definition.answersWithoutDevice && FALLBACK_STATES.includes(outcome.state))
       return this.#healthFallback(request, outcome);
     return {
@@ -627,6 +651,61 @@ export class ProductionPerceptionTools {
     };
   }
 
+  async #brought(
+    request: DeviceActionRequest,
+    outcome: DeviceActionOutcome,
+    hooks: PerceptionToolHooks,
+  ): Promise<PerceptionToolResult> {
+    const device = request.device.id;
+    if (outcome.reason === PHOTOS_SWITCHED_OFF) return switchedOff(device, request.action);
+    const notes: string[] = [];
+    if (outcome.reason === PHOTOS_LOCKED) notes.push(TOOL_RESULT_PHOTOS_LOCKED.text);
+    else notes.push(deviceActionNote(outcome.state, outcome.awaitingDevice));
+    const { sheets, pictures, originals } = outcome.brought ?? NOTHING_BROUGHT;
+    const modelRef = request.invocation.context?.modelRef ?? "";
+    const [sheet] = sheets;
+    const looked =
+      sheet === undefined
+        ? null
+        : await this.#options
+            .lookAtPhotos?.({ modelRef, asked: photosAsked(request), sheet })
+            .catch(() => null);
+    const done = outcome.evidence?.["done"] as Readonly<Record<string, unknown>> | undefined;
+    if (outcome.state === "succeeded" && typeof done?.["found"] === "number") {
+      const unread = Number(done["unread"] ?? 0);
+      if (unread > 0)
+        notes.push(renderPrompt(TOOL_RESULT_PHOTOS_PARTIAL, { unread: String(unread) }));
+      else if (done["found"] === 0 && !PHOTOS_NOT_ALL_SEARCHED.some((key) => key in done))
+        notes.push(TOOL_RESULT_PHOTOS_NONE.text);
+      if (sheet !== undefined)
+        notes.push((looked ? TOOL_RESULT_PHOTOS_SHEET : TOOL_RESULT_PHOTOS_SHEET_NOT_SEEN).text);
+    }
+    const seen = pictures.length > 0 && (await this.#options.acceptsImages?.(modelRef)) === true;
+    if (done?.["originalMissing"] === true) notes.push(TOOL_RESULT_PHOTOS_FILE_NOT_KEPT.text);
+    if (pictures.length > 0 && !seen) notes.push(TOOL_RESULT_PHOTOS_NOT_SEEN.text);
+    const files: string[] = [];
+    for (const original of originals)
+      try {
+        files.push(await hooks.saveFile(original));
+      } catch {
+        notes.push(TOOL_RESULT_PHOTOS_FILE_NOT_KEPT.text);
+      }
+    return {
+      value: {
+        done: outcome.state === "succeeded",
+        state: outcome.reason === PHOTOS_LOCKED ? "phone_unreadable" : outcome.state,
+        device,
+        ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
+        ...(outcome.evidence === undefined ? {} : { evidence: outcome.evidence }),
+        ...(looked ? { looked } : {}),
+        ...(files.length === 0 ? {} : { file: files.join("\n") }),
+        note: notes.join("\n"),
+      },
+      ...(seen ? { images: pictures } : {}),
+      ...(pictures.length > 0 ? { displayImages: pictures } : {}),
+    };
+  }
+
   async #healthFallback(
     request: DeviceActionRequest,
     outcome: DeviceActionOutcome,
@@ -638,7 +717,7 @@ export class ProductionPerceptionTools {
       toDay: day(request.arguments["to"]),
     });
     if (outcome.reason === HEALTH_SWITCHED_OFF || (outcome.state !== "failed" && !switchedOn))
-      return healthSwitchedOff(request.device.id);
+      return switchedOff(request.device.id, request.action);
     const reason = unreadableReason(outcome);
     const head = {
       done: false,
@@ -682,6 +761,10 @@ export class ProductionPerceptionTools {
 
 const HEALTH_LOCKED = "HEALTH_LOCKED";
 const HEALTH_SWITCHED_OFF = "HEALTH_SWITCHED_OFF";
+const PHOTOS_NOT_ALL_SEARCHED = ["placeNotFound", "unknownScenes", "withoutPlace"] as const;
+const PHOTOS_LOCKED = "PHOTOS_LOCKED";
+const NOTHING_BROUGHT: DeviceActionBrought = { sheets: [], pictures: [], originals: [] };
+const PHOTOS_SWITCHED_OFF = "PHOTOS_SWITCHED_OFF";
 const FALLBACK_STATES: readonly DeviceActionState[] = [
   "queued",
   "failed",
@@ -689,13 +772,22 @@ const FALLBACK_STATES: readonly DeviceActionState[] = [
   "expired",
 ];
 
-function healthSwitchedOff(device: string): PerceptionToolResult {
+function photosAsked({ arguments: { asked, words, scenes, near } }: DeviceActionRequest): string {
+  return JSON.stringify({ asked, words, scenes, near });
+}
+
+function switchedOff(
+  device: string,
+  { answersWithoutDevice }: DeviceActionDefinition,
+): PerceptionToolResult {
   return {
     value: {
       done: false,
       state: "switched_off",
       device,
-      note: TOOL_RESULT_HEALTH_SWITCHED_OFF.text,
+      note: answersWithoutDevice
+        ? TOOL_RESULT_HEALTH_SWITCHED_OFF.text
+        : TOOL_RESULT_PHOTOS_SWITCHED_OFF.text,
     },
   };
 }

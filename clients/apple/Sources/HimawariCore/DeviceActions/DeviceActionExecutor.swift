@@ -13,6 +13,7 @@ public actor DeviceActionExecutor {
     private let allHandlers: [DeviceActionHandler]
     private let now: @Sendable () -> Date
     private let locale: AnswerLocale
+    private var blockedNames: Set<String>?
     private var running = false
     private var again = false
     private var steps: [DeviceActionStep] = []
@@ -114,7 +115,9 @@ public actor DeviceActionExecutor {
 
     private func refreshBlocked() async {
         guard let abilities = try? await transport.abilities() else { return }
-        try? journal.update { $0.blocked = abilities.filter { $0.choice == .never }.map(\.action).sorted() }
+        let names = abilities.filter { $0.choice == .never }.map(\.action).sorted()
+        blockedNames = Set(names)
+        try? journal.update { $0.blocked = names }
     }
 
     private func resendFinished() async {
@@ -140,7 +143,7 @@ public actor DeviceActionExecutor {
         do {
             entry = try journal.entry(delivery.id)
         } catch {
-            steps.append(.held(id: delivery.id))
+            await readWithoutJournal(delivery)
             return
         }
         if let entry, entry.stage == .finished, let report = entry.report {
@@ -153,6 +156,36 @@ public actor DeviceActionExecutor {
             return
         }
         await perform(delivery)
+    }
+
+    private func readWithoutJournal(_ delivery: DeviceActionDelivery) async {
+        guard let handler = handlers[delivery.action], handler.readOnly.contains(delivery.action), let blockedNames else {
+            steps.append(.held(id: delivery.id))
+            return
+        }
+        let refusal = DeviceActionGate.refusal(
+            delivery,
+            implemented: handler.handles(delivery),
+            blocked: blockedNames.contains(delivery.action),
+            permission: await handler.permission.status(),
+            permissionName: handler.permission.name,
+            settingsPath: handler.permission.settingsPath,
+            now: now()
+        )
+        var evidence: JSONObject?
+        var reason = refusal
+        if refusal == nil {
+            do {
+                evidence = Self.evidence(made: try await handler.perform(delivery))
+            } catch let failure as DeviceActionFailure {
+                reason = failure.reason
+            } catch {
+                reason = .cannotCheck
+            }
+        }
+        let outcome: DeviceActionOutcome = reason == nil ? .succeeded : .failed
+        steps.append(.reported(id: delivery.id, outcome: outcome, readBack: false))
+        await send(DeviceActionReport(id: delivery.id, outcome: outcome, readBack: false, evidence: evidence, reason: reason?.text(locale)))
     }
 
     private func perform(_ delivery: DeviceActionDelivery) async {

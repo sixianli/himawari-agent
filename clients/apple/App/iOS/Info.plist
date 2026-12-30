@@ -94,7 +94,7 @@
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Himawari 只读健康数据，不往健康 App 里写任何东西。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>记下新拍的照片和截屏的时间、地点，不传照片本身。</string>
+	<string>你问到拍过、截过的东西时，当场在照片里找，只取回挑中的</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>你点“开始听”后，听周围的话并在这台 iPhone 上转成字；你点麦克风听写时，把你的话转成字发给 Himawari；你点声波和 Himawari 说话时，把声音传到服务器处理。录音都不留</string>
 	<key>NSMotionUsageDescription</key>
@@ -107,11 +107,16 @@
 	<true/>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).read-photos</string>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
 		<string>location</string>
 		<string>remote-notification</string>
+		<string>processing</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

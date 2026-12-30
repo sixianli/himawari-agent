@@ -450,9 +450,9 @@
     "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "chat.runtime-environment.device-now": {
-    "sha256": "4d3be74b99040730ba87c58ec9d14bb0e2e7b25b6c8987f1781d518d225265f2",
-    "changedIn": "ADR 0380",
-    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+    "sha256": "83a887ec8484a5cde47f58c959a9fa815a5d3f289c6bbf5af2babfa1c79ede63",
+    "changedIn": "ADR 0427",
+    "reason": "照片当场在手机里找、小图由模型自己看，没找到分四种说清；服务器不再记照片时间地点"
   },
   "chat.runtime-environment.fetch": {
     "sha256": "73974a08ac6df3a5261dd39a1c6ea5f947c37373d21b8d6b7ac93a3c24a97433",
@@ -1863,6 +1863,11 @@
     "sha256": "b5549505d5383e9dbc328a4076cda8a3a49b05684d08d7d0cef1cef36230a7e2",
     "changedIn": "ADR 0402",
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "photos.look": {
+    "sha256": "222b88fcbab469dad003bd07e68724bd3c7199221bd72ec66bbbc3f412b4fb57",
+    "changedIn": "ADR 0427",
+    "reason": "照片小图单独看一次就丢，不进对话也不存"
   },
   "projects.budget-raised": {
     "sha256": "197262dc3f46e076de927ae0f476f9f2b5097feb51b3d52c3df0c8fa0d47069c",
@@ -3875,9 +3880,9 @@
     "reason": "条件任务说明直接写清 created_by 三个值的意思：PR 1376 删了 scheduled_task_create 对 self 的解释，这里原来指过去"
   },
   "tools.device-action": {
-    "sha256": "4d14a189d45d72f7e11622fe1cfb2c59f64f2fd6baf54f5710ccc008f53bc509",
-    "changedIn": "ADR 0380",
-    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+    "sha256": "7966659fcbb798c35875951d8cef72c5507e128d5bd32fdf222be6cf391acd8e",
+    "changedIn": "ADR 0427",
+    "reason": "照片当场在手机里找、小图由模型自己看，没找到分四种说清；服务器不再记照片时间地点"
   },
   "tools.device-action.action": {
     "sha256": "1c0a39432b9056d8e87471848502835a32a47a802feb20cc04613960800249ac",
@@ -4060,9 +4065,9 @@
     "reason": "文件要密码才能打开、或用户说想给密码时出一张输入卡，密码不进聊天，模型只知道填好了没有"
   },
   "tools.perception-read": {
-    "sha256": "bde8deed9f9b31a1e60a34796597f18f1a36c475a52fe4a5e700b5201c4187b6",
-    "changedIn": "ADR 0380",
-    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+    "sha256": "36019df498d7b3319f5e3562f416e9a01af1d5b5f591b1c4b4f2db46674e46fe",
+    "changedIn": "ADR 0427",
+    "reason": "照片当场在手机里找、小图由模型自己看，没找到分四种说清；服务器不再记照片时间地点"
   },
   "tools.perception-read.detail": {
     "sha256": "e48ec6bd6de645c7fe4c3e522dc0e344e69ca80a55226ba21599317426f2273d",
@@ -4449,6 +4454,16 @@
     "changedIn": "I-261222-gmc4",
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
+  "tools.result.device-action.usage.photos-find": {
+    "sha256": "aa1f1d1429ae7475d6aa5b1f0236a4ed3e2aa80250d4666575de0c8d91e51271",
+    "changedIn": "ADR 0427",
+    "reason": "照片小图单独看一次就丢，不进对话也不存"
+  },
+  "tools.result.device-action.usage.photos-open": {
+    "sha256": "7345b8af6097f30d969364789ced5a2f44547ac4efa47ba5f9e634c7b4a013a7",
+    "changedIn": "ADR 0427",
+    "reason": "照片留在手机里，要用时当场去找、去看"
+  },
   "tools.result.device-action.waiting-owner": {
     "sha256": "c22cdde8beb14daa8c158e308cde9f63623a2134cebd410cbb7a6afe84918090",
     "changedIn": "提示词改版 PR②",
@@ -4563,6 +4578,46 @@
     "sha256": "723e952562f51322c9f878cb2a7967aba11192f802efe35f9cd9ed375c5abaf9",
     "changedIn": "ADR 0402",
     "reason": "参数不对时告诉模型哪几项要怎么写"
+  },
+  "tools.result.photos.file-not-kept": {
+    "sha256": "faec88d0a72524ab57349d9b92b842fb759c42fdd41621f9c77a7baddc1d0128",
+    "changedIn": "ADR 0427",
+    "reason": "照片当场在手机里找、小图由模型自己看，没找到分四种说清；服务器不再记照片时间地点"
+  },
+  "tools.result.photos.locked": {
+    "sha256": "03d15f834756ed75502f8990419926da4504853e3058d0f6037c2ab54bd7ad69",
+    "changedIn": "ADR 0427",
+    "reason": "照片当场在手机里找、小图由模型自己看，没找到分四种说清；服务器不再记照片时间地点"
+  },
+  "tools.result.photos.none": {
+    "sha256": "f116fbe1a1e81f6843f2b2f7c36e655ae84ecbbba4f7440e2b9f2dfbedc37843",
+    "changedIn": "ADR 0427",
+    "reason": "照片当场在手机里找、小图由模型自己看，没找到分四种说清；服务器不再记照片时间地点"
+  },
+  "tools.result.photos.not-seen": {
+    "sha256": "14dbb14935e5f7b87aaf52aeb16b203790d3a62f4761c4a1780723e258277a87",
+    "changedIn": "ADR 0427",
+    "reason": "照片当场在手机里找、小图由模型自己看，没找到分四种说清；服务器不再记照片时间地点"
+  },
+  "tools.result.photos.partial": {
+    "sha256": "01fda5b3e4b4e9e5030e4c6a7de2903d42128a6b85f923b71bce0a4b74987d0f",
+    "changedIn": "ADR 0427",
+    "reason": "照片当场在手机里找、小图由模型自己看，没找到分四种说清；服务器不再记照片时间地点"
+  },
+  "tools.result.photos.sheet": {
+    "sha256": "55b6e4dc5c9446c5df8576d6784263d9f76d680c963815c4534d816550b82c31",
+    "changedIn": "ADR 0427",
+    "reason": "照片小图单独看一次就丢，不进对话也不存"
+  },
+  "tools.result.photos.sheet-not-seen": {
+    "sha256": "cdbbf76366f3dca5b3820f168be5c568dbceb308206e83ece2ead9784e9598a4",
+    "changedIn": "ADR 0427",
+    "reason": "照片小图单独看一次就丢，不进对话也不存"
+  },
+  "tools.result.photos.switched-off": {
+    "sha256": "ab047ae7f18e3d8d3b5be02ba94345fef90a73ef099df59f46c88de05756da1f",
+    "changedIn": "ADR 0427",
+    "reason": "照片当场在手机里找、小图由模型自己看，没找到分四种说清；服务器不再记照片时间地点"
   },
   "tools.result.project-steps.sent": {
     "sha256": "466f36ec6f4c6d916e8afd2f7e40f148eef864e84f5414e2c7681cb0e9c3f0f8",

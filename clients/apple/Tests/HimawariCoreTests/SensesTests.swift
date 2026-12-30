@@ -24,12 +24,6 @@ import Testing
         "clipboard.item": PerceptionTypeRule(sense: "reading", text: "required", evidence: [
             "sourceApp": PerceptionFieldRule(kind: "string", maximum: 128, optional: true),
         ]),
-        "photo.asset": PerceptionTypeRule(sense: "vision", text: "optional", evidence: [
-            "assetId": PerceptionFieldRule(kind: "string", maximum: 128, optional: nil),
-        ]),
-        "photo.screenshot": PerceptionTypeRule(sense: "vision", text: "optional", evidence: [
-            "assetId": PerceptionFieldRule(kind: "string", maximum: 128, optional: nil),
-        ]),
     ]
 
     private func configuration(recordBatch: Int64 = 2, trackBatch: Int64 = 2, mirrorBatch: Int64 = 2) -> DeviceConfiguration {
@@ -135,9 +129,6 @@ import Testing
         #expect(throws: SenseRecordError.fieldMissing("regionId")) {
             try SenseRecordBuilder.record(SenseObservation(type: "location.region", occurredAt: moment, evidence: ["transition": .string("enter")]), types: Self.types, textLimit: nil)
         }
-        let screenshot = SenseObservations.photo(assetId: "A/L0/001", screenshot: true, createdAt: moment, latitude: 1, longitude: 2)
-        #expect(screenshot.type == "photo.screenshot")
-        #expect(screenshot.evidence["latitude"] == nil)
         #expect(SenseRecordBuilder.stableId(["photo", "A/L0/001"]) == SenseRecordBuilder.stableId(["photo", "A/L0/001"]))
     }
 

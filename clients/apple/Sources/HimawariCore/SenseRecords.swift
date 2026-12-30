@@ -123,15 +123,6 @@ public enum SenseObservations {
         return SenseObservation(type: "location.region", occurredAt: date, evidence: evidence)
     }
 
-    public static func photo(assetId: String, screenshot: Bool, createdAt: Date, latitude: Double?, longitude: Double?) -> SenseObservation {
-        var evidence: [String: JSONScalar] = ["assetId": .string(assetId)]
-        if !screenshot, let latitude, let longitude {
-            evidence["latitude"] = .number(latitude)
-            evidence["longitude"] = .number(longitude)
-        }
-        return SenseObservation(type: screenshot ? "photo.screenshot" : "photo.asset", occurredAt: createdAt, evidence: evidence)
-    }
-
     public static func clipboard(text: String, sourceApp: String?, at date: Date) -> SenseObservation {
         var evidence: [String: JSONScalar] = [:]
         if let sourceApp, !sourceApp.isEmpty { evidence["sourceApp"] = .string(sourceApp) }
