@@ -24,6 +24,8 @@ const STEPS: Readonly<Record<string, string>> = {
   push: `git config user.name Himawari && git config user.email himawari@localhost && git switch -q -c ${BRANCH_PREFIX}one && date -u > rehearsal.txt && git add rehearsal.txt && git commit -q --no-verify -m rehearsal && git push -q --no-verify origin ${BRANCH_PREFIX}one`,
 };
 
+const NEEDED_BY_THE_REST = new Set(["clone", "install"]);
+
 const SCRIPT = `
 export GH_TOKEN=swapped-on-the-way-out GIT_TERMINAL_PROMPT=0
 if [ -d "$HOME/work" ]; then cd "$HOME/work"; fi
@@ -66,7 +68,7 @@ export async function rehearseInComputer(
       const [first = "", ...said] = new TextDecoder().decode(stdout).split("\n");
       const [code = exitCode, seconds = 0, leastFreeMb = 0] = first.split(" ").map(Number);
       steps.push({ step, exitCode: code, seconds, leastFreeMb, said: said.join("\n") });
-      if (code !== 0) break;
+      if (code !== 0 && NEEDED_BY_THE_REST.has(step)) break;
     }
     return steps;
   } finally {

@@ -1,8 +1,8 @@
 {
   "acceptance.brief": {
-    "sha256": "166f28c710d6917dd810c3cceef5eef59b3d9aadc44a8d2309511219b6676b24",
-    "changedIn": "ADR 0366",
-    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+    "sha256": "e0b01d13e76be146c540a6a907ab6f052805a0d5daf0da04a1dda2e4379100aa",
+    "changedIn": "ADR 0414",
+    "reason": "验收多附一栏用户的原话：写作网站那场考试里，验的人只拿到统筹转述的要求和仓库里自己写的约定，约定写错了没人发现"
   },
   "acceptance.not-reported": {
     "sha256": "5506d6887f6295ce31f53dcbdec953387e760a8f75f2f7070847a447d7312c0c",
@@ -1935,9 +1935,9 @@
     "reason": "做完整项目：开一条在自己的联网电脑里做的线、给它的任务说明、断了接着做、几次都断怎么说、电脑里编程代理的规矩"
   },
   "projects.contract.keeps": {
-    "sha256": "9bd6888bd51bc212d14af204d82b62779e9a693614363a77b941f92f837723fa",
+    "sha256": "f5fab22080aec4213960a738a7ec103068ea9cc4d44df4ed478d3c44b71c56f4",
     "changedIn": "ADR 0414",
-    "reason": "统筹第 3 步：几件共用的约定存成仓库里的文件，只有一件能改，别的照着做，改了由程序通知"
+    "reason": "约定要照用户点名的规格原文写，自己定的单独列；考试里约定把原文写明的一条改成了相反的，后面几件全照着错的做"
   },
   "projects.contract.not-yours": {
     "sha256": "f14035eb372b0a95e040dd4a6a21b15e9c4c50f08e98feb98354a6f8c90e29c1",
@@ -1975,9 +1975,9 @@
     "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
   },
   "projects.coordinator.identity": {
-    "sha256": "1e144e02d313a74109327557bb41350b722bd33b8f19813d0972a55921f6fa8d",
+    "sha256": "c31e14f0290d153817b2c04378c930a61652e42db6945200ece43cd86434bb88",
     "changedIn": "ADR 0414",
-    "reason": "ADR 0414 决定 15：能打开的一版攒着等用户回来只说一条，几件要定的一次点完"
+    "reason": "派活时把用户点名的规格网址写进用得到它的每一件，验收才知道去对原文"
   },
   "projects.coordinator.line-asked": {
     "sha256": "e1ceb58676c8c7e2c4d9f3d852489f2a988b7316005c262ec5b277434b44d977",
@@ -5058,5 +5058,35 @@
     "sha256": "b3b5ffc93ceba9c20689fc415711c1da91cbb05dfb756d5afcbdf2d5214b33c2",
     "changedIn": "ADR 0365",
     "reason": "每句话先判断是要办事、随口聊还是叫安静；告诉判断模型正在办什么、刚念过什么，追问同一件事不再开新任务"
+  },
+  "acceptance.user-words": {
+    "sha256": "c0fbe7c5cd63b14d22a034785d5259363d78bf0e62ab96018dcc057b171b9509",
+    "changedIn": "ADR 0414",
+    "reason": "把用户原话由程序照抄给验收的人，对不上的照原话算"
+  },
+  "projects.next.final-check": {
+    "sha256": "f15bcfa957de1406c896af86c7cae1de97ff5b6d21ddd55e3961fee819cb9524",
+    "changedIn": "ADR 0414",
+    "reason": "同上，要总验的项目的下一步"
+  },
+  "projects.next.say-done": {
+    "sha256": "6222b2f346bbb7e06cde8c593ff2f085ec3a219d82d67e324c3aed94be4fa16d",
+    "changedIn": "ADR 0414",
+    "reason": "同上，不用总验的项目的下一步"
+  },
+  "projects.requirement.after-refusal": {
+    "sha256": "30248ab0d1749a4c9505d95e5c96df97a06d503380ccc79cc1433156a673911a",
+    "changedIn": "ADR 0414",
+    "reason": "每次验收和总验都固定有一条：拒绝一次以后接着用还对；考试里拒绝以后紧接着的下一个请求会出错，几道验收都没试到"
+  },
+  "projects.requirement.user-words": {
+    "sha256": "f83c4eb4ec69d203d3f2ed62d414496825b9ebc63033826c5f064de56e253ddf",
+    "changedIn": "ADR 0414",
+    "reason": "每次验收和总验都固定有一条对着用户原话和他点名的规格原文核"
+  },
+  "projects.result.all-in-main": {
+    "sha256": "8fbd762193bb42dade2bd1cd661ec6f3ff51f7785f1a9d97cbe33013c3cd5227",
+    "changedIn": "ADR 0414",
+    "reason": "最后一件合好时主分支检查还没跑完，总验开不了；跑完以后由程序再叫一次统筹，不然项目一直停着"
   }
 }
