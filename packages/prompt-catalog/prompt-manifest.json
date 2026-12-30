@@ -285,9 +285,9 @@
     "reason": "让路时没查完的那一步，后来查到的原文跟着结果一起回到主对话；以前只回来一句结论，用户接着问同一份资料里的别的内容，只能重查一遍"
   },
   "chat.call-rules": {
-    "sha256": "6f14b457bee4bc99e725d9e64ab5399264a793319096ac9bab434ed288c59781",
-    "changedIn": "I-261230-atip",
-    "reason": "叫它走的话只有一两个字时，以前同时符合“不出声”和“挂断”两条，模型选了不出声；写明只要是在叫它走，再短也挂断"
+    "sha256": "14970fd39970356ce81ca342812cf68a5f575431d9c0899122bda910c315b9e7",
+    "changedIn": "I-261231-7b1y",
+    "reason": "普通版偶尔说了“我记下了”却没去记：补上反过来的一半，说了就要在同一次回复里真的调工具；叫停一件没在做的事算对别人说的，不出声；叫它走的话没有迹象是对别人说的，就挂断；只是告诉它一个情况，应一句短的；每听到一句先分清是不是对它说的，叫的是别人就不出声"
   },
   "chat.call-written-in-thought": {
     "sha256": "14ed4aa668e5708c8eb5dec84c21a1d92c811fb5443ad9e4d32de7842fe1bbea",
@@ -450,9 +450,9 @@
     "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "chat.runtime-environment.device-now": {
-    "sha256": "032e982e2c3fa21bfb848bc8c147ca32cee0e9d314ec0b840f61d7be384d3df2",
+    "sha256": "0a6d775eb6529204961c92206c8db2720291e07fbbba704b9a0d364f5ea40b4f",
     "changedIn": "ADR 0427",
-    "reason": "LINE 的聊天请用户导出后分享过来，整份的要读到最后一行"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "chat.runtime-environment.fetch": {
     "sha256": "73974a08ac6df3a5261dd39a1c6ea5f947c37373d21b8d6b7ac93a3c24a97433",
@@ -2574,6 +2574,16 @@
     "changedIn": "I-261225-k1df",
     "reason": "回顾在话里说已经提醒了、下一次也定好了，其实都没做：结束前把系统记录的步骤和真正排着的回顾给它看一次，说了没做的当场真的做"
   },
+  "run-ending.claim-question": {
+    "sha256": "54190671e29f28ec52610b02f0282905997bbef9ebb8bf16210da946e77380ba",
+    "changedIn": "I-261231-7b1y",
+    "reason": "新增：收尾前多问一句，说已经做了或正要去做、步骤里却没有的，算没做完"
+  },
+  "run-ending.do-what-was-said": {
+    "sha256": "813e1276dc46d845c2cd3f0e561a8f2ab6efce3cfff0e7ff6cdbb32e569f4d99",
+    "changedIn": "I-261231-7b1y",
+    "reason": "新增：说了没做时，让同一个主模型马上真的去做，做成了不再多说"
+  },
   "run-ending.gap.could-start": {
     "sha256": "d63c31e33f403b37cd91455f048ac02d5ca59a6b4e883c0127dc35943fa3786e",
     "changedIn": "ADR 0400",
@@ -2760,9 +2770,9 @@
     "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
   "soul.factory": {
-    "sha256": "5ad191e7595087e4b23c594ed9a799dd16d936d5cdce14979c455579207b51f2",
+    "sha256": "00a2371edf03716ce6941d76193840a4344e758aa2d49f4c63cc5c607379f847",
     "changedIn": "ADR 0417",
-    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul；加两句：可以有自己的喜好和看法，看得到用户的私事要有分寸、不评判不说教，但办事或提醒用得上照说（Andy 2026-12-30 同意）"
   },
   "steps.results": {
     "sha256": "3c85310f142cfab88b032e965a60b587d84732e3b4e994b8432f41a5c57c382f",
@@ -3623,6 +3633,11 @@
     "sha256": "5fc20f1a5797f0bd9a4f0257ccda97c771d34b599a24ec9769cb39c4a3d148f1",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tool-result.view-closed": {
+    "sha256": "1aa6dd0ca13cf3e551ac0ff97418c567c380dd3db4f00bc48ed6dda6e49747f5",
+    "changedIn": "ADR 0401 决定 3",
+    "reason": "用户在通话里说一声别看了就关掉画面，由主对话判断"
   },
   "tool-result.view-look-failed": {
     "sha256": "2c7bf5f622e086d51edccdfcee0e24f57b66ed2fcaf7878249b927121506ee99",
@@ -4525,24 +4540,24 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.files-change": {
-    "sha256": "f04b2b08dc78f0e58b145c92acd523cec8abed436865a134c55225e8df63e78e",
+    "sha256": "1bb27770222512fe78a3ba6ba08cd07177422390ab05cca978754c0d5c26f143",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.files-delete": {
-    "sha256": "1f59250964d895f9ca126f6feb3f8d2576fb61debf83e99531deb506d0b6bd54",
+    "sha256": "da320da30a7fa71e773eb145fe87db370303ce0175e1d18e909cabcd274c6175",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.files-find": {
-    "sha256": "6033099b089a5d8b4b18b34a3b74f315e08d29ef0fb1481f41062abb88f1f1ea",
+    "sha256": "2793bb308020d009647fab8ce1ab99f5fbd15ae5e0d2bbd974e1b0c6330fb4b0",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.files-open": {
-    "sha256": "cedd46c87f01f89dd59af547563750bbe0819c4294b396a1831ceb5801739c97",
+    "sha256": "659b3dcbab929f3ad430a9f0003046d965efbdd7065aa625309f13235bd408cc",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.files-save": {
     "sha256": "bd29ee99539e7bce7782feef4b2ac947819e660941ebf2eec36b3a4ad01fcb79",
@@ -4568,6 +4583,11 @@
     "sha256": "522472c6e66882c2164aa7dccd03bc4094724e511c1a13ba5f8ca67d067dfddd",
     "changedIn": "I-261222-gmc4",
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
+  },
+  "tools.result.device-action.usage.messages-find": {
+    "sha256": "ce67e707fb86d964f260ce92c0d929d20d26d08137c5e836207051521e68aafc",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.photos-find": {
     "sha256": "aa1f1d1429ae7475d6aa5b1f0236a4ed3e2aa80250d4666575de0c8d91e51271",
@@ -4610,9 +4630,9 @@
     "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
   },
   "tools.result.files.no-folder": {
-    "sha256": "f7d851ad2bc7b434d40062762d16c3d1ffa514069bbf6e42e2ae410c575c1962",
+    "sha256": "6655014935c6c65cc1ebbe92ceec18bd3b27a927dd0abd4fab0565ceadfa40f2",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.files.none": {
     "sha256": "bb11f664a7f81220d5b4b3fed556933900b8b058c494f1ff63ab6e479f5643c8",
@@ -4625,9 +4645,9 @@
     "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
   },
   "tools.result.files.partial": {
-    "sha256": "0ca65413b1470cedd41c7758638d0c3f273828a174ff1d494f060854af066069",
+    "sha256": "9e0a97cfb7fd891badc869f6657589367006bd5a9b18ef75f7c6f5ee20694c53",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.files.source-missing": {
     "sha256": "42b989bd984f1dee54f363927551d0893794e5748d8eaca46cf5e48ef77feff6",
@@ -4635,14 +4655,14 @@
     "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
   },
   "tools.result.files.switched-off": {
-    "sha256": "231ab5a9e95e4466bb27d33c5e0401ae47d8ffa7b05070daabfecd792dc1e036",
+    "sha256": "81ed6e16661273dd21dd0a2f29fd1737bdcdb2f9e1faf041e1011ef20b3a79d2",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.files.unreachable": {
-    "sha256": "47bc3fab7231f4b2a6e5bc202c67984b2d80d5b919114f267cf3dc5a732b1152",
+    "sha256": "db54b4a6a9b2e286b8139d798a02ce48dd9a69b38efa23053978d8f53b058d26",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.files.view-only": {
     "sha256": "93e9b2f4d772098e0f1dc8e64c4e092696b6a3b1be5a70ef0e26943c9ac0cda6",
@@ -4688,6 +4708,31 @@
     "sha256": "e1c25bdf2634f9cc1a98b66d88032db92d303b92dc5779bb5173ebf775bea761",
     "changedIn": "ADR 0322",
     "reason": "mail_send 参数不对的说明：正文上限放宽到约 16000 字，并说明 attachments 要是最多 5 个路径的数组；此前为新增 mail_send 工具时写的说明"
+  },
+  "tools.result.messages.none": {
+    "sha256": "943337392844653d0923c9b1611c24e9a1999fd44aaa678d0d77f702c4f1d9ef",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
+  },
+  "tools.result.messages.not-allowed": {
+    "sha256": "7c154d8a650c2a1fdd46e9f3bd08f24721daa5dea27518398cbc499bc09e8303",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
+  },
+  "tools.result.messages.partial": {
+    "sha256": "31f6eab0eb9fbfff6b70f5ee07fb4c6c2bb372f066d9f2d427c4748219574a99",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
+  },
+  "tools.result.messages.recent": {
+    "sha256": "a1ca45ab330acff108de4d3d1d939e4fa6047c5220dd959ab7380ffc544e2fa3",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
+  },
+  "tools.result.messages.switched-off": {
+    "sha256": "4bd5ea255a719b7cfd169f80c6e4952af795de840da24446df4ab92b11a9d686",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.offer-options.rejected": {
     "sha256": "a6c58963e4dab6b6c4312e3b9f1048774b980c4f4ce38bd542e7b114e0fe5c1e",
@@ -5099,6 +5144,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.view-close": {
+    "sha256": "9773513bbe0cb5f59da1394380a357d0b74ae5350a65c6c6d7e0f4460458e0fe",
+    "changedIn": "ADR 0401 决定 3",
+    "reason": "用户在通话里说一声别看了就关掉画面，由主对话判断"
+  },
   "tools.view-look": {
     "sha256": "01e020ef514d059765f6e49394488533129b3218d3b2988ac05bbe1647beda3b",
     "changedIn": "ADR 0428 决定 17",
@@ -5180,24 +5230,14 @@
     "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
   },
   "view.describe": {
-    "sha256": "97a747512e5a6fcfadca429d5d9acdd0779c3b5d0704bdd912c55ee80cabec17",
+    "sha256": "7f0d13fd204f40168140e07f4fdc0cb8052892250a25649ecde607102718f5b0",
     "changedIn": "ADR 0401",
-    "reason": "主对话看不到画面：让看图模型只写下办这件事要用到的画面内容，不替它答应、不说已经办了"
-  },
-  "view.eye": {
-    "sha256": "ceff5262f7e8c864e11d2ee19ac0ae1451868fa1cfd1417d466324cff27e19bf",
-    "changedIn": "ADR 0401",
-    "reason": "换成套餐里的 DeepSeek 看图后，糊图上会先说看不清、又说是一页纸：先看清不清楚，糊得认不出就直说，连纸、盒子、布这样的大类也要看清轮廓才说"
+    "reason": "主对话看不到画面：让看图模型先写清是什么东西和牌子，再写办这件事要用到的画面内容；考试里漏写过东西叫什么"
   },
   "view.known": {
     "sha256": "ee40f9790ec177d31df56dfc72f199d49b3d8950e0d102760500283493f4e173",
     "changedIn": "ADR 0401",
     "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
-  },
-  "view.think": {
-    "sha256": "72e306a7e6176d51239a4fc5b11120d983ad1c84a99cf17c0878f663c904d16f",
-    "changedIn": "ADR 0401",
-    "reason": "换成套餐里的 DeepSeek 看图后，糊图上会先说看不清、又说是一页纸：先看清不清楚，糊得认不出就直说，连纸、盒子、布这样的大类也要看清轮廓才说"
   },
   "acceptance.user-words": {
     "sha256": "c0fbe7c5cd63b14d22a034785d5259363d78bf0e62ab96018dcc057b171b9509",

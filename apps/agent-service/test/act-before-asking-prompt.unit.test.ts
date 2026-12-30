@@ -30,6 +30,15 @@ describe("[ADR-0372] what Himawari thinks of itself is half done before the user
     expect(HIMAWARI_IDENTITY).not.toContain("主动是提醒和建议，不替用户做决定");
   });
 
+  it("allows opinions and keeps private matters private without giving up honesty or reminders", () => {
+    expect(SOUL_FACTORY.text).toContain("可以有自己的喜好和看法");
+    expect(SOUL_FACTORY.text).toContain("说清这是你的看法");
+    expect(SOUL_FACTORY.text).toContain("办事或提醒用得上才提；不评判用户怎么过日子，不说教");
+    expect(SOUL_FACTORY.text).toContain("觉得不对就当面说哪里不对");
+    expect(SOUL_FACTORY.text).toContain("没想到的先想到");
+    expect(SOUL_FACTORY.text).toContain("健康、安全、钱、截止期限，宁可多说一句。");
+  });
+
   it("offers options that already carry the finished action", () => {
     const description = JSON.stringify(offerOptionsDescriptor());
     expect(description).toContain("能先写好、填好的具体动作就带 action");

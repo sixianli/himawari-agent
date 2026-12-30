@@ -315,6 +315,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "看你给它看的画面", en: "Looking at what you show", ja: "見せている画面を見る" },
     plain("question", { "zh-CN": "看画面：{}", en: "Looking: {}", ja: "画面を見る：{}" }),
   ),
+  view_close: entry("device-mobile", "mobile.halt", {
+    "zh-CN": "不再看你的画面",
+    en: "Stopping looking at your view",
+    ja: "画面を見るのをやめる",
+  }),
   user_tell: entry("message-2", "bubble.tell", {
     "zh-CN": "先告诉你已有的结果",
     en: "Telling you the results so far",

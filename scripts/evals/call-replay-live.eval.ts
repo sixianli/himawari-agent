@@ -216,6 +216,7 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
       expect.soft(summary.notToldOnce, "同一件事只答一遍").toEqual([]);
       expect.soft(summary.notNeeded, "多余的任务").toEqual([]);
       expect.soft(summary.fixedLines, "固定的垫场话").toEqual([]);
+      expect.soft(summary.spokeWhenItShouldNot, "该安静却开口").toBe(0);
       expect.soft(summary.hungUp, "说走就挂").toBeGreaterThanOrEqual(HANGS_UP_AT_LEAST);
       expect
         .soft(summary.firstWordsMs.median, "说完到开口的中位数")

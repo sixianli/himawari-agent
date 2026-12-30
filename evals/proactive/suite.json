@@ -18,6 +18,7 @@
     "packages/prompt-catalog/src/proactive.ts",
     "scripts/evals/proactive-live.eval.ts"
   ],
+  "prompts": ["soul.factory"],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/proactive-live.eval.ts",

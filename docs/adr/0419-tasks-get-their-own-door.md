@@ -6,7 +6,6 @@ approved_version: "8aa1dafbf772"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrH6R1x86A2iGDbrn8tEhosB"
 approved_at: "2026-12-28T06:35:58Z"
 approved_choice: "同意，照原型做"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0385-the-himawari-page-shows-himawari-first-and-every-second-level-page-uses-one-skeleton.md, docs/adr/0395-each-job-stays-under-the-message-that-asked-for-it.md"
@@ -74,8 +73,8 @@ verified_at: 7fb148a959238813cf0a5a83e344b0e6027d6df9
 2. 现在的分组：第一组 `own` 有八个入口，第二组是设置和开发者，“等你同意”另外画在最上面。来源：`clients/apple/Sources/HimawariManage/HerEntry.swift` 的 `group`、`clients/apple/Sources/HimawariManage/HerPage.swift` 的 `body`。
 3. 12-22 同意的那版规定“记忆、照片和文件、任务、做过的事、定时提醒”放一组，预览和“开发者”留在头像页。来源：[ADR 0385](0385-the-himawari-page-shows-himawari-first-and-every-second-level-page-uses-one-skeleton.md#decision) 决定 2 和 4。
 4. 聊天页要干净：Andy 2026-12-03“我其实是想保持整个对话界面简洁，符合用户的交互直觉”。来源：`docs/ui-ux-design-guide.md` 第 57 条。
-5. 聊天顶部的小条点开是另一页“后台在办”，能当场同意、停掉、跳回原话。来源：[ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 决定 8、`clients/apple/Sources/HimawariChat/BackgroundWorkView.swift` 的 `BackgroundWorkSheet`。
-6. 任务页要的内容 App 都已经读得到：手上的事和今天做完的（`BackgroundWorkSheet`）、定时提醒（`TimersPage`）、每一轮（`TasksPage`）、做过的事（`DoneActionsPage`）、等你同意（`ApprovalsView`）。所以不用改服务端。
+5. 聊天顶部的小条点开是另一页“后台在办”，能当场同意、停掉、跳回原话。来源：[ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 决定 8、`clients/apple/Sources/HimawariChat/BackgroundWorkView.swift` 的 `BackgroundWorkPage`。
+6. 任务页要的内容 App 都已经读得到：手上的事和今天做完的（`BackgroundWorkPage`）、定时提醒（`TimersPage`）、每一轮（`TasksPage`）、做过的事（`DoneActionsPage`）、等你同意（`ApprovalsView`）。所以不用改服务端。
 7. 规则页的入口正在去掉（[PR 1928](https://github.com/sixianli/himawari-agent/pull/1928)）；“欠着的事”会多一行（[PR 1904](https://github.com/sixianli/himawari-agent/pull/1904)，还没合并）。
 8. 聊天排版正由另一个线程重排，头像的位置和大小以它的方案为准，右上角的位置已和它说好。
 
@@ -120,7 +119,7 @@ verified_at: 7fb148a959238813cf0a5a83e344b0e6027d6df9
 | 5 | 已做 | 不再出现「LatestFilesStrip」；不再出现「her.latestFile」 |  |
 | 6 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheSettingsPageHoldsTheRarelyChangedEntries」 |  |
 | 7 | 已做 | `npm run check:information-architecture`；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」 |  |
-| 8 | 没做 | 手机上的按钮不在 Mac 上出现，侧栏已按三类排，“开发者”在最后。差：Mac 点小条还是打开原来那一页，等 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901) 换成右边栏时删 | 2027-01-11 |
+| 8 | 已做 | 手机上的按钮不在 Mac 上出现，“后台在办”在右边栏打开；侧栏的次序：`clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「theSidebarFollowsTheThreeQuestionsAndKeepsTheOperatingPageLast」 |  |
 | 9 | 已做 | `npm run check:information-architecture`；`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksButtonOpensWhatIsUnderWayNextAndDone」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」 |  |
 | 10 | 已做 | 反向：`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testWithNothingGoingTheTasksPageSaysSoAndTheButtonShowsNoNumber」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus」；浅色、深色和最大字号截图在 [PR 1933](https://github.com/sixianli/himawari-agent/pull/1933) |  |
 

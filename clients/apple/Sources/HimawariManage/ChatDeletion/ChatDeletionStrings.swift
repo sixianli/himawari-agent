@@ -86,8 +86,9 @@ extension M {
     static func daysLeft(_ days: Int) -> String {
         text("还剩 \(days) 天", ja: "残り \(days) 日", en: "\(days) \(days == 1 ? "day" : "days") left")
     }
+    static let backupKeepDays = 30
     static func purgedAfter(_ days: Int) -> String {
-        text("\(days) 天后彻底删除。", ja: "\(days) 日後に完全に削除されます。", en: "Deleted for good in \(days) \(days == 1 ? "day" : "days").")
+        text("\(days) 天后彻底删除，备份里最多再留 \(backupKeepDays) 天。", ja: "\(days) 日後に完全に削除されます。バックアップには最長であと \(backupKeepDays) 日残ります。", en: "Deleted for good in \(days) \(days == 1 ? "day" : "days"). Backups keep it for up to \(backupKeepDays) more days.")
     }
     static var trashedChatRow: String { text("聊天", ja: "チャット", en: "Chat") }
     static func trashedRounds(_ count: Int) -> String { text("\(count) 轮", ja: "\(count) 件", en: "\(count) \(count == 1 ? "exchange" : "exchanges")") }

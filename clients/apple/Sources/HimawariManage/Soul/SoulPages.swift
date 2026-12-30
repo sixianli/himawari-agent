@@ -136,9 +136,6 @@ struct SoulEditSheet: View {
                     }
                 }
         }
-        #if os(macOS)
-        .frame(minWidth: DesignTokens.Size.bubbleMaxWidth, minHeight: DesignTokens.Size.bubbleMaxWidth)
-        #endif
         .onChange(of: text) { _, written in store.draft = written }
         .task { focused = true }
         .alert(problemTitle, isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
@@ -213,24 +210,7 @@ struct SoulVersionPage: View {
     var body: some View {
         GroupedPage(M.fileVersion(version)) {
             if let detail {
-                if !detail.changes.isEmpty {
-                    Section {
-                        ForEach(Array(detail.changes.enumerated()), id: \.offset) { _, change in
-                            SoulChangeRow(change: change)
-                        }
-                    } header: {
-                        header(M.soulVersionChanges)
-                    }
-                }
-                if !detail.quotes.isEmpty {
-                    Section {
-                        ForEach(Array(detail.quotes.enumerated()), id: \.offset) { _, quote in
-                            SoulLine(text: quote.text)
-                        }
-                    } header: {
-                        header(M.soulVersionQuotes)
-                    }
-                }
+                SoulVersionReasons(detail: detail)
                 if store.soul?.version != version {
                     Section {
                         Button(M.soulVersionReturn) { Task { await restore() } }
@@ -254,10 +234,6 @@ struct SoulVersionPage: View {
         .alert(M.soulReturnFailed, isPresented: $returnFailed) {}
     }
 
-    private func header(_ title: String) -> some View {
-        Text(title).foregroundStyle(Color.hmMuted)
-    }
-
     private func load() async {
         failed = false
         do {
@@ -269,6 +245,35 @@ struct SoulVersionPage: View {
 
     private func restore() async {
         if await store.restore(version) == .saved { back() } else { returnFailed = true }
+    }
+}
+
+struct SoulVersionReasons: View {
+    let detail: SoulVersionDetail
+
+    var body: some View {
+        if !detail.changes.isEmpty {
+            Section {
+                ForEach(Array(detail.changes.enumerated()), id: \.offset) { _, change in
+                    SoulChangeRow(change: change)
+                }
+            } header: {
+                header(M.soulVersionChanges)
+            }
+        }
+        if !detail.quotes.isEmpty {
+            Section {
+                ForEach(Array(detail.quotes.enumerated()), id: \.offset) { _, quote in
+                    SoulLine(text: quote.text)
+                }
+            } header: {
+                header(M.soulVersionQuotes)
+            }
+        }
+    }
+
+    private func header(_ title: String) -> some View {
+        Text(title).foregroundStyle(Color.hmMuted)
     }
 }
 

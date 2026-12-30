@@ -56,6 +56,17 @@ import Testing
         #expect((60 ... 160).contains(password.y))
     }
 
+    @Test func aPhoneHeldSidewaysStillSendsWordsThatStandUp() async throws {
+        let upright = try paper(["无线网密码"], width: 1600, height: 900)
+        let onItsSide = try #require(CapturedPicture.asSeen(upright, aspect: 1600.0 / 900, levelAt: 180))
+        #expect((onItsSide.width, onItsSide.height) == (900, 1600))
+        let seen = try #require(CapturedPicture.asSeen(onItsSide, aspect: 900.0 / 1600, levelAt: 0))
+        #expect((seen.width, seen.height) == (1600, 900))
+        let picture = try #require(CapturedPicture(seen, takenAt: Date()))
+        let word = try #require(try await picture.readWords().first { $0.text.contains("密码") })
+        #expect(word.x < 200 && word.y < 200)
+    }
+
     @Test func aCoveredPlaceIsBlackAndTheRestStays() throws {
         let picture = try #require(CapturedPicture(paper(["sunflower2027"]), takenAt: Date()))
         let jpeg = try picture.jpeg(covering: [PictureArea(x: 60, y: 60, width: 600, height: 120)])

@@ -3,7 +3,7 @@ import Foundation
 import HimawariCore
 
 public extension DeviceActionsModel {
-    static func demo(empty: Bool = false, calendarAllowed: Bool = false, abilitiesRead: Bool = true, offline: Bool = false) -> DeviceActionsModel {
+    static func demo(empty: Bool = false, calendarAllowed: Bool = false, abilitiesRead: Bool = true, offline: Bool = false, refused: Bool = false) -> DeviceActionsModel {
         guard !empty else {
             return DeviceActionsModel(pending: [], handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
         }
@@ -18,6 +18,7 @@ public extension DeviceActionsModel {
             allowanceDays: 7,
             send: { _, answer, _, _ in
                 if offline { throw URLError(.notConnectedToInternet) }
+                if refused { throw DeviceAPIError.server(status: 403, code: "PORT_NOT_AUTHORITATIVE") }
                 return .recorded(status: answer.rawValue)
             }
         )

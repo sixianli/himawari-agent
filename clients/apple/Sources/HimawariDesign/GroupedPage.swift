@@ -17,17 +17,20 @@ public struct GroupedPage<Content: View>: View {
         #if DEBUG
         let _ = PageBuilds.add(title ?? "")
         #endif
+        #if os(iOS)
         List { content }
-            #if os(iOS)
             .listStyle(.insetGrouped)
             .listSectionSpacing(closeSections ? .custom(PageLayout.closeSectionGap) : .default)
             .contentMargins(.top, PageLayout.firstGroupTop, for: .scrollContent)
-            #else
-            .listStyle(.inset)
-            .scrollContentBackground(.hidden)
-            #endif
             .pageBackground()
             .modifier(PageTitle(title: title))
+        #else
+        Form { content }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .pageBackground()
+            .modifier(PageTitle(title: title))
+        #endif
     }
 }
 
@@ -54,8 +57,16 @@ public struct ReadingPage<Content: View>: View {
     }
 
     public var body: some View {
-        ScrollView { content }
+        scroll
             .background(color.ignoresSafeArea())
+    }
+
+    private var scroll: some View {
+        #if os(macOS)
+        SteadyScroll { content }
+        #else
+        ScrollView { content }
+        #endif
     }
 }
 
@@ -63,19 +74,25 @@ private struct PageTitle: ViewModifier {
     let title: String?
 
     func body(content: Content) -> some View {
+        #if os(iOS)
         if let title {
             content
                 .navigationTitle(title)
-                #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
-                #endif
         } else {
             content
         }
+        #else
+        content.pageHeader(title)
+        #endif
     }
 }
 
 extension View {
+    public func pageTitle(_ title: String) -> some View {
+        modifier(PageTitle(title: title))
+    }
+
     public func pageSearch(text: Binding<String>, prompt: String) -> some View {
         #if os(iOS)
         searchable(text: text, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt))

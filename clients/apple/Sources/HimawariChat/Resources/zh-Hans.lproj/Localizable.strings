@@ -9,6 +9,7 @@
 "process.offline" = "没连上，连上后接着回";
 "process.waiting" = "在等你同意";
 "process.expand" = "点开看每一步";
+"process.didThings" = "做了 %d 步";
 "process.queued" = "在排队，前面有一件做完就接着做";
 "process.again" = "再试一次：%@";
 "chat.answeredBelow" = "答在下面";
@@ -221,6 +222,17 @@
 "tasks.files.read" = "读了";
 "tasks.files.notOpened" = "没打开";
 "tasks.files.note" = "只能找你选过的文件夹。别的文件夹，它连名字都看不到。";
+"tasks.messages.mac" = "你的 Mac";
+"tasks.messages.macAway" = "没连上";
+"tasks.messages.recentDays" = "最近 %d 天的备份";
+"tasks.messages.recent" = "最近的备份";
+"tasks.messages.recentNone" = "找过了，没有";
+"tasks.messages.recentUsed" = "找过了";
+"tasks.messages.people" = "和谁";
+"tasks.messages.words" = "说过的话";
+"tasks.messages.sent" = "什么时候的";
+"tasks.messages.you" = "你";
+"tasks.messages.list" = "看过的 %d 条";
 "tasks.step.pictureGone" = "这张截图已经到期删除了";
 "tasks.step.pictureUnreadable" = "这张截图现在读不出来";
 "tasks.step.failed" = "这一步没做成";
@@ -387,6 +399,13 @@
 "chat.fileNote.undoneLine" = "%@ · 已撤回";
 "chat.fileNote.list" = "改过的文件";
 "chat.fileNote.undone" = "已撤回";
+"chat.file.saveTo" = "存到…";
+"chat.file.version" = "第 %d 版";
+"chat.file.saveFailed" = "没存成，换个位置再试";
+"background.toolbar" = "后台在办 %d";
+"attach.menu.files" = "文件…";
+"attach.menu.photos" = "照片…";
+"attach.drop" = "松手就加进来";
 "voice.start" = "和 Himawari 说话";
 "voice.back" = "回到说话";
 "voice.type" = "打字";
@@ -410,6 +429,17 @@
 "voice.ignored.mine" = "是我说的";
 "voice.problem.microphone" = "麦克风没开起来，再点一次试试";
 "voice.problem.failed" = "没接通，再点一次试试";
+"voice.sight.open" = "给 Himawari 看画面";
+"voice.sight.close" = "停止看";
+"voice.status.looking" = "在看，也在听";
+"voice.sight.picture" = "镜头正对着的画面";
+"voice.sight.light.on" = "打开手电筒";
+"voice.sight.light.off" = "关掉手电筒";
+"voice.sight.enlarge" = "放大画面";
+"voice.sight.shrink" = "缩小画面";
+"voice.sight.denied" = "打开“相机”权限，Himawari 才能看画面";
+"voice.sight.failed" = "镜头没开起来，再点一次试试";
+"voice.sight.unsent" = "画面没传过去，镜头先关了";
 
 "online.title" = "能上网的电脑";
 "online.sent" = "送进去的";

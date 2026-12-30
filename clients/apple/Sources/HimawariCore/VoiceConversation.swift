@@ -72,6 +72,8 @@ public final class VoiceConversation {
     public private(set) var muted = false
     public private(set) var deaf = false
     public private(set) var startedAt: Date?
+    public private(set) var canShow = false
+    public let sight: CallSight?
     public private(set) var captions = VoiceCaptions() {
         didSet {
             let spots = captions.lines.map(\.spot)
@@ -99,12 +101,14 @@ public final class VoiceConversation {
     public init(
         connect: @escaping Connect,
         gear: @escaping @MainActor () -> VoiceCallGear,
+        sight: CallSight? = nil,
         patience: VoiceCallPatience = VoiceCallPatience(),
         lingerSeconds: TimeInterval = 4,
         ignoredSeconds: TimeInterval = 60
     ) {
         self.connect = connect
         makeGear = gear
+        self.sight = sight
         self.patience = patience
         self.lingerSeconds = lingerSeconds
         self.ignoredSeconds = ignoredSeconds
@@ -303,6 +307,8 @@ public final class VoiceConversation {
         connection = .none
         startedAt = nil
         muted = false
+        canShow = false
+        sight?.hungUp()
         unanswered?.cancel()
         opening?.cancel()
         let closing = Task { [opening, gear] in
@@ -328,6 +334,12 @@ public final class VoiceConversation {
                 answered = true
                 if connection != .opening { connection = .connecting }
             }
+        case let .sees(callId):
+            guard active, let line, let sight else { return }
+            canShow = callId != nil
+            sight.follow(callId: callId) { await line.showing($0) }
+        case .stopShowing:
+            sight?.close()
         case let .live(now):
             guard active else { return }
             answered = true

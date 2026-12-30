@@ -50,8 +50,25 @@ public struct PhotoSearchStep: Sendable, Equatable {
 }
 
 enum StepOutput {
+    static func value(named name: String, in output: String?) -> JSONNode? {
+        document(output).flatMap { value(named: name, in: $0) }
+    }
+
+    private static func document(_ output: String?) -> JSONNode? {
+        guard let output, !output.hasSuffix(JSONNode.cutMark) else { return nil }
+        return JSONNode.document(output)?.unpacked
+    }
+
+    private static func value(named name: String, in node: JSONNode) -> JSONNode? {
+        for (key, value) in node.children {
+            if key == name { return value }
+            if let inner = self.value(named: name, in: value) { return inner }
+        }
+        return nil
+    }
+
     static func list(named name: String, in output: String?) -> [[String: JSONNode]] {
-        guard let output, !output.hasSuffix(JSONNode.cutMark), let document = JSONNode.document(output)?.unpacked else { return [] }
+        guard let document = document(output) else { return [] }
         return list(named: name, in: document).map { item in Dictionary(item.children.compactMap { key, value in key.map { ($0, value) } }, uniquingKeysWith: { first, _ in first }) }
     }
 
@@ -69,6 +86,20 @@ extension JSONNode {
     var word: String? {
         if case let .string(text) = self { return text }
         return nil
+    }
+
+    var items: [JSONNode] {
+        if case let .array(items) = self { return items }
+        return []
+    }
+
+    var whole: Int? {
+        if case let .number(text) = self { return Int(text) }
+        return nil
+    }
+
+    func member(_ key: String) -> JSONNode? {
+        children.first { $0.key == key }?.value
     }
 }
 

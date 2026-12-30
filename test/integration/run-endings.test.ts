@@ -1,5 +1,7 @@
 import {
+  CALL_PROOF_PREFIX,
   fixedTimeZone,
+  type RunClaimChoice,
   type RunEndingCheckRequest,
   type RunEndingChoice,
   RunEndingJudgment,
@@ -8,6 +10,7 @@ import {
 import { REPLY_SKIP_TOOL_NAME } from "@himawari-agent/application/runtime-port";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { replySkipDescriptor } from "../../apps/agent-service/src/production-context-recall.ts";
 import { missedRecordDescriptor } from "../../apps/agent-service/src/production-missed-records.ts";
 import { ProductionOwed } from "../../apps/agent-service/src/production-owed.ts";
 import { reviewEndings } from "../../apps/agent-service/src/production-review-ending.ts";
@@ -30,16 +33,26 @@ afterEach(async () => {
 type Verdict = RunEndingChoice | "unreachable";
 
 const asksForProof = (system: string) => system.includes("选 untested");
+const asksForClaim = (system: string) => system.includes("选 only_said");
 
-async function judging(verdicts: readonly Verdict[], proofs: readonly RunProofChoice[] = []) {
+async function judging(
+  verdicts: readonly Verdict[],
+  proofs: readonly RunProofChoice[] = [],
+  claims: readonly RunClaimChoice[] = [],
+) {
   let endings = 0;
   let tried = 0;
+  let claimed = 0;
   const service = await startJudgmentService({
     kinds: ["runEnding", "runProof"],
     answer: ({ system }) => {
       if (asksForProof(system)) {
         tried += 1;
         return { choice: proofs[tried - 1] ?? "fine", confidence: 95 };
+      }
+      if (asksForClaim(system)) {
+        claimed += 1;
+        return { choice: claims[claimed - 1] ?? "fine", confidence: 95 };
       }
       const verdict = verdicts[endings];
       endings += 1;
@@ -52,7 +65,9 @@ async function judging(verdicts: readonly Verdict[], proofs: readonly RunProofCh
   return {
     judge: service.judge,
     askedEndings: () =>
-      service.asked.filter(({ system }) => !asksForProof(system)).map(({ data }) => data),
+      service.asked
+        .filter(({ system }) => !asksForProof(system) && !asksForClaim(system))
+        .map(({ data }) => data),
     askedProofs: () =>
       service.asked.filter(({ system }) => asksForProof(system)).map(({ data }) => data),
     askedWords: () => service.asked.map(({ system }) => system).sort(),
@@ -70,8 +85,10 @@ async function turn(
   verdicts: readonly Verdict[],
   proofs?: readonly RunProofChoice[],
   goOn = true,
+  claims?: readonly RunClaimChoice[],
+  saidThrough?: string,
 ) {
-  const { judge, askedEndings } = await judging(verdicts, proofs);
+  const { judge, askedEndings } = await judging(verdicts, proofs, claims);
   const failures: unknown[] = [];
   const ran = await runProductionTurn(
     {
@@ -79,6 +96,8 @@ async function turn(
       answer: "",
       toolBatches: [],
       replies,
+      ...(saidThrough ? { saidThrough } : {}),
+      tools: [replySkipDescriptor()],
       execute: (invocation) =>
         (invocation.arguments as { city?: string }).city === "Tokyo"
           ? {
@@ -195,6 +214,55 @@ describe("[ADR-0400] a run does not stop while there is another way to try", () 
         reason: null,
       },
     ]);
+  });
+
+  it("[I-261231-7b1y] really does what it only said it had done, without another word", async () => {
+    const ran = await turn(
+      [
+        { text: "记下了，花生不能吃。" },
+        { tools: [look("call-remember", "Shinjuku")] },
+        { tools: [{ name: REPLY_SKIP_TOOL_NAME, id: "call-quiet", arguments: {} }] },
+      ],
+      ["delivered"],
+      [],
+      true,
+      ["only_said"],
+    );
+    expect(ran.failure).not.toHaveBeenCalled();
+    expect(ran.status).toBe("completed");
+    expect(ran.answers).toEqual(["记下了，花生不能吃。"]);
+    expect(JSON.stringify(ran.modelRequests[1])).toContain("现在就调工具把它真的做成");
+    expect(ran.endings).toMatchObject([{ wentOn: 1, firstGap: "only_said", succeeded: 1 }]);
+  });
+
+  it.each([
+    [
+      "in a call, lets a short question stand",
+      `${CALL_PROOF_PREFIX}call-1`,
+      ["你是说海鲜吗？"],
+      "needs_owner",
+    ],
+    [
+      "REVERSE: typed, does first what it could have done without asking",
+      undefined,
+      ["你是说海鲜吗？\n\n东京今天晴。"],
+      "done",
+    ],
+  ] as const)("[ADR-0428-D2] %s", async (_name, saidThrough, answers, ending) => {
+    const ran = await turn(
+      [
+        { text: "你是说海鲜吗？" },
+        { tools: [look("call-look", "Shinjuku")] },
+        { text: "东京今天晴。" },
+      ],
+      ["asked_back", "delivered"],
+      [],
+      true,
+      [],
+      saidThrough,
+    );
+    expect(ran.answers).toEqual(answers);
+    expect(ran.endings).toMatchObject([{ ending }]);
   });
 
   it("REVERSE: a chat stops after one model request, with nothing added", async () => {
@@ -554,6 +622,7 @@ describe("[ADR-0400] asking how a run ended", () => {
     expect(await new RunEndingJudgment(judge).check(request)).toEqual({
       ending: { choice: "stopped_short", confidence: 950 },
       proof: { choice: "fine", confidence: 950 },
+      claim: { choice: "fine", confidence: 950 },
     });
     expect(askedEndings()).toEqual([request]);
     expect(askedProofs()).toEqual([{ reply: request.reply, steps: request.steps }]);
@@ -562,9 +631,11 @@ describe("[ADR-0400] asking how a run ended", () => {
   it("leaves whether it was tried to one question only, so the two never split a hand-over", async () => {
     const { judge, askedWords } = await judging(["delivered"]);
     await new RunEndingJudgment(judge).check(request);
-    const [ending, proof] = askedWords().sort((left, right) =>
-      asksForProof(left) === asksForProof(right) ? 0 : asksForProof(left) ? 1 : -1,
-    );
+    const [ending, proof] = askedWords()
+      .filter((words) => !asksForClaim(words))
+      .sort((left, right) =>
+        asksForProof(left) === asksForProof(right) ? 0 : asksForProof(left) ? 1 : -1,
+      );
     expect(ending).toContain("东西已经做出来交给用户（做好以后有没有试过、核对过，由另一道题管");
     expect(ending).not.toContain("自己去试");
     expect(proof).toContain("让用户自己去试才知道对不对");
@@ -573,7 +644,7 @@ describe("[ADR-0400] asking how a run ended", () => {
   it("counts ways that all need the owner's yes as waiting for the owner, and only a way that needs nobody as untried", async () => {
     const { judge, askedWords } = await judging(["needs_user"]);
     await new RunEndingJudgment(judge).check(request);
-    const ending = askedWords().find((words) => !asksForProof(words));
+    const ending = askedWords().find((words) => !asksForProof(words) && !asksForClaim(words));
     expect(ending).toContain("剩下的办法每一条都要用户先点头或亲手做一步");
     expect(ending).toContain("还有不用等用户点头、也不用用户动手的办法没试");
   });

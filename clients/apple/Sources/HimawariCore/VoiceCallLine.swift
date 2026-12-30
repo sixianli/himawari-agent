@@ -25,6 +25,8 @@ public enum VoiceCaptured: Sendable, Equatable {
 
 public enum VoiceCallUpdate: Sendable, Equatable {
     case connecting
+    case sees(callId: String?)
+    case stopShowing
     case live(VoiceCallNow)
     case reconnecting
     case heard(VoiceHeard)
@@ -198,6 +200,11 @@ public actor VoiceCallLine {
         }
     }
 
+    public func showing(_ state: PictureViewState) {
+        guard !over else { return }
+        send(.view(state))
+    }
+
     public func claimed() {
         claims += 1
         if let condition { send(.condition(told(condition))) }
@@ -310,8 +317,11 @@ public actor VoiceCallLine {
 
     private func hear(_ news: VoiceCallNews) {
         switch news {
-        case let .state(live, now):
+        case let .state(live, now, sees):
+            publish.yield(.sees(callId: sees ? callId : nil))
             publish.yield(live ? .live(now) : .connecting)
+        case .stopShowing:
+            publish.yield(.stopShowing)
         case let .settle(throughMs):
             settle(throughMs)
         case let .heard(piece):

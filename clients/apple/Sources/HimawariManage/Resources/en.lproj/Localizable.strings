@@ -2,6 +2,8 @@
 "common.done" = "Done";
 "actions.changed" = "This just changed and has been reloaded. Take another look";
 "actions.notSent" = "Couldn't send. Check the network and try again";
+"actions.refused" = "Himawari couldn't do this. It isn't your network. Try again in a moment";
+"actions.failed" = "That didn't work. Tap again";
 "actions.needsFace" = "This step needs Face ID first";
 "approval.title" = "Needs your OK";
 "approval.segment.pending" = "Needs your OK %d";
@@ -26,6 +28,8 @@
 "approval.from.subthread" = "Subthread \"%@\"";
 "payment.page" = "See this page";
 "approval.asked.in" = "You asked in %@";
+"approval.result" = "Result";
+"approval.showInChat" = "Show in Chat";
 "approval.status.approved" = "You said OK";
 "approval.status.denied" = "You said no";
 "approval.status.expired" = "You didn't decide, it expired and wasn't done";
