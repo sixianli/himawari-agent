@@ -88,6 +88,7 @@ describe.skipIf(CAP_USD > 0 || !process.env["EVAL_PROJECT_GITHUB"])(
           );
           expect(steps.map(({ step, exitCode }) => [step, exitCode])).toEqual([
             ["clone", 0],
+            ["past-exams", 0],
             ["install", 0],
             ["typecheck", 0],
             ["one-test-file", 0],
