@@ -485,7 +485,7 @@ public final class ChatStore {
             var fetched = try await api.fullThread(threadId, afterSequence: start)
             let readsWhole = start == 0 || HeldMessages.changedWhatIsLeft(since: details[threadId], in: fetched)
             if readsWhole, start > 0 { fetched = try await api.fullThread(threadId) }
-            await take(fetched, readWhole: readsWhole, in: threadId, acceptedBefore: acceptedBefore) { await self.loadTexts($0) }
+            await take(fetched, in: threadId, after: readsWhole ? 0 : start, acceptedBefore: acceptedBefore) { await self.loadTexts($0) }
             if readsWhole { readWhole.insert(threadId) }
             persist()
             return true
@@ -495,8 +495,8 @@ public final class ChatStore {
         }
     }
 
-    func take(_ fetched: ThreadDetail, readWhole: Bool = true, in threadId: String, acceptedBefore: Set<String>, texts fetchTexts: ([String]) async -> Void) async {
-        let detail = HeldMessages.keeping(details[threadId], in: fetched, readWhole: readWhole)
+    func take(_ fetched: ThreadDetail, in threadId: String, after start: Int = 0, acceptedBefore: Set<String>, texts fetchTexts: ([String]) async -> Void) async {
+        let detail = HeldMessages.keeping(details[threadId], in: fetched, after: start)
         forget(HeldMessages.gone(from: details[threadId], in: detail), leaving: detail)
         for message in detail.messages where texts[message.contentRef] == nil {
             if let sent = sentMessage(listedAs: message.messageId) { texts[message.contentRef] = sent.text }

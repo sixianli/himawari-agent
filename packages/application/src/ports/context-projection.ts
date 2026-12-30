@@ -11,6 +11,7 @@ import { isDataClassification, RUN_STATUSES } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
 import type { MemoryDates } from "./memory-dates.js";
 import { type RunArtifactKey, runArtifactKey } from "./run-artifact-registry.js";
+import type { ConversationHead } from "./run-payload-artifacts.js";
 import type { RuntimeHistoryReference } from "./runtime-history.js";
 
 export type ProductContextTriggerSource = "user_message" | "schedule" | "external_event";
@@ -40,7 +41,15 @@ export interface ProductContextHistoryItem {
   readonly occurredAt: string;
   readonly dataClassification: DataClassification;
   readonly runState?: ProductContextRunState;
-  readonly late?: { readonly question: ProductContextQuestion | null };
+  readonly late?: {
+    readonly question: ProductContextQuestion | null;
+    readonly step?: StepLeftOpen;
+  };
+}
+
+export interface StepLeftOpen {
+  readonly leftAt: ConversationHead;
+  readonly doneAt: ConversationHead;
 }
 
 export interface ProductContextQuestion {

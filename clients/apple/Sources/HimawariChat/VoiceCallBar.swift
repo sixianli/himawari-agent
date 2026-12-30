@@ -3,13 +3,14 @@ import HimawariDesign
 import SwiftUI
 
 extension VoiceStatus {
-    var text: String {
+    func text(doing: String?) -> String {
         switch self {
         case .opening: L.text("voice.status.opening")
         case .connecting: L.text("voice.status.connecting")
         case .listening: L.text("voice.status.listening")
+        case .thinking: L.text("voice.status.thinking")
         case .speaking: L.text("voice.status.speaking")
-        case .working: L.text("voice.status.working")
+        case .working: doing.map { L.format("voice.status.doing", $0) } ?? L.text("voice.status.working")
         case .askingOwner: L.text("voice.status.asking")
         case .muted: L.text("voice.status.muted")
         case .reconnecting: L.text("voice.status.reconnecting")
@@ -18,8 +19,8 @@ extension VoiceStatus {
 
     var hasSound: Bool {
         switch self {
-        case .connecting, .listening, .speaking, .working, .askingOwner: true
-        case .opening, .muted, .reconnecting: false
+        case .connecting, .listening, .speaking, .askingOwner: true
+        case .opening, .thinking, .working, .muted, .reconnecting: false
         }
     }
 
@@ -27,23 +28,12 @@ extension VoiceStatus {
         switch self {
         case .opening, .connecting: .preparing
         case .listening: .listening
+        case .thinking: .thinking
         case .speaking: .answering
         case .working: .working
         case .askingOwner: .waiting
         case .muted: .idle
         case .reconnecting: .offline
-        }
-    }
-}
-
-extension VoiceNote {
-    var text: String {
-        switch self {
-        case .betterComing: L.text("voice.note.betterComing")
-        case .better: L.text("voice.note.better")
-        case .phone: L.text("voice.note.phone")
-        case .phoneNoTime: L.text("voice.note.phoneNoTime")
-        case .deaf: L.text("voice.note.deaf")
         }
     }
 }
@@ -145,6 +135,7 @@ struct VoiceCaptionKeeper: View {
 struct VoiceCallBar: View {
     let call: VoiceConversation
     let status: VoiceStatus
+    let step: AvatarStep
     let metrics: ComposerMetrics
     let stacked: Bool
     let type: () -> Void
@@ -155,6 +146,7 @@ struct VoiceCallBar: View {
                 state.padding(.top, DesignTokens.Chat.inputTextInset)
                 HStack(spacing: 0) {
                     typeButton
+                    flower
                     Spacer(minLength: 0)
                     muteButton
                     endButton
@@ -163,6 +155,7 @@ struct VoiceCallBar: View {
         } else {
             HStack(spacing: 0) {
                 typeButton
+                flower
                 state.frame(maxWidth: .infinity)
                 muteButton
                 endButton
@@ -171,20 +164,25 @@ struct VoiceCallBar: View {
         }
     }
 
-    private var note: VoiceNote? { call.voiceNote }
+    private var flower: some View {
+        AvatarView(mood: status.mood, step: status == .working ? step : nil, side: metrics.target)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "Himawari"))
+            .accessibilityIdentifier("voice.flower.\(status.mood.rawValue)")
+    }
 
     private var state: some View {
         VStack(spacing: DesignTokens.Chat.callWaveGap) {
             VoiceCallWave(call: call, moves: status.hasSound)
-            Text(status.text)
+            Text(status.text(doing: call.doing))
                 .hmType(DesignTokens.TypeScale.groupLabel)
                 .foregroundStyle(status == .speaking || status == .listening ? Color.hmText : Color.hmMuted)
                 .multilineTextAlignment(.center)
                 .lineLimit(stacked ? 3 : 1)
                 .minimumScaleFactor(stacked ? 1 : 0.8)
                 .contentTransition(.opacity)
-            if let note, status == .listening || status == .speaking || status == .working {
-                Text(note.text)
+            if call.hearsNothing, status == .listening {
+                Text(L.text("voice.note.deaf"))
                     .hmType(DesignTokens.TypeScale.caption)
                     .foregroundStyle(Color.hmMuted)
                     .multilineTextAlignment(.center)
@@ -267,49 +265,5 @@ enum VoiceWaveShape {
     static func level(at index: Int, of bars: Int, in levels: [Double]) -> Double {
         let age = abs(index - bars / 2)
         return age < levels.count ? levels[levels.count - 1 - age] : 0
-    }
-}
-
-struct VoiceUsedUp: Identifiable {
-    let spokenSeconds: Int?
-    let id = "voice.usedUp"
-}
-
-struct VoiceUsedUpSheet: View {
-    let spokenSeconds: Int?
-    let close: () -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
-                Text(L.text("voice.usedUp.title"))
-                    .hmType(DesignTokens.TypeScale.sheetTitle)
-                    .foregroundStyle(Color.hmText)
-                    .accessibilityAddTraits(.isHeader)
-                Text(words)
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmMuted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, DesignTokens.Size.pagePaddingX)
-            .padding(.top, DesignTokens.Chat.cardGroupGap * 2)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .safeAreaInset(edge: .bottom) {
-            Button(action: close) {
-                Text(L.text("voice.usedUp.ok")).frame(maxWidth: .infinity)
-            }
-            .prominentButton()
-            .controlSize(.large)
-            .padding(DesignTokens.Size.pagePaddingX)
-            .accessibilityIdentifier("voice.usedUp.ok")
-        }
-        .background(Color.hmBackground)
-    }
-
-    private var words: String {
-        guard let spokenSeconds, spokenSeconds >= 60 else { return L.text("voice.usedUp.body") }
-        let spoken = Duration.seconds(spokenSeconds).formatted(.units(allowed: [.hours, .minutes], width: .wide))
-        return L.format("voice.usedUp.bodySpoken", spoken)
     }
 }

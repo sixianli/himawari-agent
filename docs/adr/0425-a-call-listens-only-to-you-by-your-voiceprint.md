@@ -9,7 +9,7 @@ approved_choice: "照原型做"
 implementation: in_progress
 supersedes: ""
 superseded_by: ""
-amends: "docs/adr/0423-a-voice-call-answers-at-once-while-the-graphics-card-starts.md"
+amends: ""
 date: "2026-12-29"
 covers: "clients/apple/Sources/HimawariCore/VoiceOwnerGate.swift, clients/apple/Sources/HimawariCore/VoiceOwnerEar.swift, clients/apple/Sources/HimawariListenEngine/CamPlusSpeakerEmbedder.swift, clients/apple/Sources/HimawariCore/Listening/Voiceprint.swift, clients/apple/Sources/HimawariListenEngine/VoiceCallTranscript.swift, packages/application/src/services/voice-call.ts"
 verified_at: a230b32908095f580ff7041fcb1879ba66f87eb7

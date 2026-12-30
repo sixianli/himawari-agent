@@ -44,7 +44,7 @@ function after(words: string, said: string): number | null {
 export class VoiceAnswerReader {
   readonly #restIsWritten: string;
   readonly #parts: Part[] = [];
-  #stoppedInAnswer = false;
+  #endsIn: Part | null = null;
 
   constructor(restIsWritten: string) {
     this.#restIsWritten = restIsWritten;
@@ -55,7 +55,7 @@ export class VoiceAnswerReader {
   }
 
   get stoppedInAnswer(): boolean {
-    return this.#stoppedInAnswer;
+    return this.#endsIn?.stopped ?? false;
   }
 
   writing(partId: string, soFar: string): string {
@@ -85,8 +85,8 @@ export class VoiceAnswerReader {
       at += next;
       last = part;
     }
-    this.#stoppedInAnswer = last?.stopped ?? false;
     const part = last ?? this.#part("answer");
+    this.#endsIn = part;
     const rest = words.slice(at);
     const read = part.stopped || part.full || saidLetters(rest) === "";
     return { partId: part.id, text: read ? "" : this.#clip(part, rest) };

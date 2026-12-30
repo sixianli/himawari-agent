@@ -35,9 +35,6 @@ import {
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import {
-  CHAT_CALL_SEEN_NOTE,
-  CHAT_CALL_TALK_NOTE,
-  CHAT_OWNER_CALL_TURN,
   CHAT_OWNER_SPOKEN_TURN,
   CHAT_ROUND_TRIED_AGAIN,
   CHAT_TASK_BOUNDARY,
@@ -270,6 +267,23 @@ describe("the owner's messages go through the inbox", () => {
       protector,
       clock,
     });
+    const answer = async (runId: RunId, words: string) => {
+      const contentRef = `answer-${runId}`;
+      await put(contentRef, words);
+      const { message } = await commands.commitAssistantMessage({
+        ownerId,
+        agentId,
+        threadId,
+        expectedThreadRevision: (await threads.read(ownerId, agentId, threadId))?.revision ?? 0,
+        turnId: runId.replace("run:", "turn:") as never,
+        runId,
+        idempotencyKey: `final:${runId}`,
+        contentRef: contentRef as never,
+        dataClassification: "private",
+        resultRef: "result-owner-inbox" as never,
+      });
+      return message.id;
+    };
     const speech = (messageIds: readonly string[]) =>
       threads.readCallSpeech({ ownerId, agentId, messageIds: messageIds as never });
     const messages = () => threads.listMessages(ownerId, agentId, threadId, 0, 100);
@@ -413,6 +427,7 @@ describe("the owner's messages go through the inbox", () => {
       send,
       typed,
       call,
+      answer,
       speech,
       messages,
       deliver,
@@ -678,95 +693,28 @@ describe("the owner's messages go through the inbox", () => {
     ]);
   });
 
-  it("[ADR-0365] gives the brain both dictations and what the call already said", async () => {
+  it("[ADR-0428-D1] hands a sentence of a call to the main conversation like a typed one, marked only as spoken in a call", async () => {
     const f = await fixture();
-    const asked = await f.call.ask({
-      turnId: "call-1:1",
-      owner: {
-        text: "明天下午三点提醒我给千叶打电话",
-        alsoHeard: ["明天下午三点提醒我给千野打电话"],
-      },
-      frontClaimed: "好的，记下了。",
-      seen: null,
-    });
+    const { messageId, runId } = f.call.idsOf("call-1:1");
+    const said = {
+      sentenceId: "call-1:1",
+      text: "明天下午三点提醒我给千叶打电话",
+      occurredAt: "2026-09-04T00:00:00.000Z",
+    };
+    expect(await f.call.admit(said)).toEqual({ messageId });
+    expect(await f.call.admit(said)).toEqual({ messageId });
     await f.deliver();
-    const { text } = await f.inputFor(asked.runId as RunId);
-    expect(text).toBe(
-      [
-        `<owner-message id="${asked.messageId}" source="voice-call">\n明天下午三点提醒我给千叶打电话\n</owner-message>`,
-        `<also-heard of="${asked.messageId}">\n明天下午三点提醒我给千野打电话\n</also-heard>`,
-        `<said-in-call after="${asked.messageId}">\n好的，记下了。\n</said-in-call>`,
-        CHAT_OWNER_CALL_TURN.text,
-      ].join("\n\n"),
-    );
-    expect(text).toContain("只调用 reply_skip");
-  });
 
-  it("[ADR-0365] keeps small talk in the chat without a run and hands it over once, with the next message", async () => {
-    const f = await fixture();
-    const first = await f.typed("a", "帮我比较三家牙科诊所");
-    await f.deliver();
-    const kept = await f.call.keepExchange({
-      turnId: "call-1:1",
-      owner: { text: "今天好累啊", alsoHeard: ["今天好累"] },
-      reply: { text: "辛苦了，早点歇着，", cut: true },
-    });
-    await f.call.keepExchange({
-      turnId: "call-1:2",
-      owner: { text: "嗯\n先不说了", alsoHeard: [] },
-      reply: null,
-    });
-    const chat = await f.messages();
-    expect(chat.map(({ role, runId, sequence }) => [role, runId, sequence])).toEqual([
-      ["owner", first.message.runId, 1],
-      ["owner", null, 2],
-      ["agent", null, 3],
-      ["owner", null, 4],
+    expect((await f.inputFor(runId)).text).toBe(
+      `<owner-message id="${messageId}" source="voice-call">\n明天下午三点提醒我给千叶打电话\n</owner-message>`,
+    );
+    expect(await f.messages()).toMatchObject([{ id: messageId, role: "owner", runId }]);
+    expect(await f.speech([messageId])).toMatchObject([
+      { messageId, callId: "call-1", cut: false },
     ]);
-    expect(await f.claimable()).toEqual([first.message.runId]);
-    const marks = await f.speech(chat.map(({ id }) => id));
-    expect(marks.map(({ messageId, callId, cut }) => [messageId, callId, cut]).sort()).toEqual(
-      [
-        [kept.ownerMessageId, "call-1", false],
-        [kept.replyMessageId, "call-1", true],
-        [chat[3]?.id, "call-1", false],
-      ].sort(),
-    );
-    const second = await f.typed("b", "刚才说到哪了");
-    f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", first.message.runId);
-    await f.deliver();
-    const { text } = await f.inputFor(second.message.runId as RunId);
-    expect(text).toBe(
-      [
-        `<voice-chat>\n${CHAT_CALL_TALK_NOTE.text}\n用户：今天好累啊\n你：辛苦了，早点歇着，\n用户：嗯 先不说了\n</voice-chat>`,
-        `<owner-message id="${second.message.id}">\n刚才说到哪了\n</owner-message>`,
-      ].join("\n\n"),
-    );
-    const third = await f.typed("c", "好");
-    f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", second.message.runId);
-    await f.deliver();
-    const last = await f.inputFor(third.message.runId as RunId);
-    expect(last.input.context.trigger.payloadRef).toBe("owner-c");
-    expect(last.text).toBe("好");
   });
 
-  it("[ADR-0401] gives the brain what was on the picture when the errand was said", async () => {
-    const f = await fixture();
-    const asked = await f.call.ask({
-      turnId: "call-1:1",
-      owner: { text: "把这个记到日历里", alsoHeard: [] },
-      frontClaimed: null,
-      seen: "单子上写着周三下午两点，内科。</seen-in-call>",
-    });
-    await f.deliver();
-    const text = (await f.inputFor(asked.runId as RunId)).text as string;
-    expect(text).toContain(CHAT_CALL_SEEN_NOTE.text);
-    expect(text).toContain("单子上写着周三下午两点，内科。");
-    expect(text.split("</seen-in-call>")).toHaveLength(2);
-    expect(text.indexOf("<seen-in-call")).toBeGreaterThan(text.indexOf("把这个记到日历里"));
-  });
-
-  it("[ADR-0365] steers what is said in the call into the run that is already working", async () => {
+  it("[ADR-0428-D12] steers what is said in the call into the run that is already working", async () => {
     const f = await fixture();
     const first = await f.typed("a", "帮我比较三家牙科诊所");
     await f.deliver();
@@ -774,48 +722,34 @@ describe("the owner's messages go through the inbox", () => {
     f.exec("UPDATE runs SET status = 'running' WHERE id = ?", firstRun);
     const notes: string[] = [];
     const stop = f.steering.subscribe(firstRun, (note) => notes.push(note.modelContent) > 0);
-    await f.call.keepExchange({
-      turnId: "call-1:1",
-      owner: { text: "你在忙吗", alsoHeard: [] },
-      reply: { text: "在查牙科呢。", cut: false },
-    });
-    const asked = await f.call.ask({
-      turnId: "call-1:2",
-      owner: { text: "只要周六开门的", alsoHeard: [] },
-      frontClaimed: null,
-      seen: null,
+    const { messageId } = await f.call.admit({
+      sentenceId: "call-1:1",
+      text: "只要周六开门的",
+      occurredAt: "2026-09-04T00:00:00.000Z",
     });
     await f.deliver();
     stop();
     expect(notes).toEqual([
-      [
-        `<voice-chat>\n${CHAT_CALL_TALK_NOTE.text}\n用户：你在忙吗\n你：在查牙科呢。\n</voice-chat>`,
-        `<owner-message id="${asked.messageId}" source="voice-call">\n只要周六开门的\n</owner-message>`,
-        CHAT_OWNER_CALL_TURN.text,
-      ].join("\n\n"),
+      `<owner-message id="${messageId}" source="voice-call">\n只要周六开门的\n</owner-message>`,
     ]);
   });
 
-  it("[ADR-0365] marks where the reading of an answer stopped, and repeating a call write changes nothing", async () => {
+  it("[ADR-0428-D5] marks where the reading of an answer stopped, once", async () => {
     const f = await fixture();
-    const kept = { turnId: "call-1:1", text: "我查一下。", cut: false };
-    const { messageId } = await f.call.keepReply(kept);
-    await f.call.keepReply(kept);
-    await f.call.stoppedReading({ messageId, lastWords: "查一下" });
-    await f.call.stoppedReading({ messageId, lastWords: "查一下" });
-    expect((await f.messages()).map(({ id }) => id)).toEqual([messageId]);
-    const [mark] = await f.speech([messageId]);
-    expect(mark).toMatchObject({ messageId, callId: "call-1", cut: true });
+    const { runId } = f.call.idsOf("call-1:1");
+    await f.call.admit({
+      sentenceId: "call-1:1",
+      text: "周六开门的有哪家",
+      occurredAt: "2026-09-04T00:00:00.000Z",
+    });
+    await f.deliver();
+    const answered = await f.answer(runId, "南口那家周六开门。");
+    await f.call.stoppedReading({ messageId: answered, lastWords: "南口那家" });
+    await f.call.stoppedReading({ messageId: answered, lastWords: "南口那家" });
+    const [mark, ...others] = await f.speech([answered]);
+    expect(others).toEqual([]);
+    expect(mark).toMatchObject({ messageId: answered, callId: "call-1", cut: true });
     expect(mark?.notesRef).toMatch(/^call-stopped:/);
-    const again = {
-      turnId: "call-1:2",
-      owner: { text: "订周六的", alsoHeard: [] },
-      frontClaimed: null,
-      seen: null,
-    };
-    const asked = await f.call.ask(again);
-    expect(await f.call.ask(again)).toEqual(asked);
-    expect(await f.messages()).toHaveLength(2);
   });
 
   it("REVERSE: a reading mark on a message that was never said is refused", async () => {

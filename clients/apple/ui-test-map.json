@@ -111,7 +111,7 @@
       ]
     },
     {
-      "feature": "和 Himawari 说话（ADR 0365、0423、0425）：声波圆钮、通话条、插话停在哪、办事和等同意、断线重连、额度用完、锁屏卡片",
+      "feature": "和 Himawari 说话（ADR 0365、0425、0428）：声波圆钮、通话条里的向日葵和状态、插话停在哪、在想、在办哪件、等同意、说退下就挂断、断线重连、锁屏卡片",
       "scenes": [
         "voice-1-entry",
         "voice-2-connecting",
@@ -120,19 +120,21 @@
         "voice-5-asking",
         "voice-6-reconnecting",
         "voice-7-lock-screen",
-        "voice-8-used-up",
-        "voice-9-phone-only",
-        "voice-10-someone-else"
+        "voice-8-thinking",
+        "voice-9-told-to-leave",
+        "voice-10-someone-else",
+        "voice-11-long-call"
       ],
-      "checks": "服务器没开语音时没有声波圆钮，开了它在最右，写了字换成发送；点它就开始，不写正在接通，直接写在听，下面一行先写更自然的声音在准备、换好了写一次已换成，一直没有显卡就写先用手机的声音，输入框换成通话条，能静音、能取消静音、能边通话边打字（这时没有听写）再回来，结束后回到输入框；插话后写着说到哪里停下，插的那句在下面，没插话的没有这行；别人说的话不写成你的，只留一行小字，点“是我说的”就收走，自己说的话没有这行；接通中、等同意、重连各写各的，只有重连时顶上有连接提示；额度用完说一次，关掉后还能打字和听写；锁屏卡片写着说了多久，静音和结束都够 44 点；最大字号下状态在上、按钮在下、都在屏幕里",
+      "checks": "服务器没开语音时没有声波圆钮，开了它在最右，写了字换成发送；点它就开始，直接写在听，输入框换成通话条，向日葵从聊天顶上挪进通话条、不盖住状态，挂断后回到顶上，能静音、能取消静音、能边通话边打字（这时没有听写）再回来，结束后回到输入框；插话后写着说到哪里停下，插的那句在下面，没插话的没有这行；别人说的话不写成你的，只留一行小字，点“是我说的”就收走，自己说的话没有这行；接通中、等同意、重连各写各的，都只在通话条里说一遍，重连时去打字、通话条收起来了，顶上才有连接提示；一连聊了七句，查东西时最新的回答仍在通话条上面，没被盖住；问一句写在想，不写在办；真在办才写在办哪件；说退下就挂断，从头到尾不出现在办、在准备；锁屏卡片写着说了多久，静音和结束都够 44 点；最大字号下状态在上、按钮在下、都在屏幕里",
       "tests": [
         "HimawariUITests/VoiceCallTests/testTheWaveIsOnlyThereWhenTheServerOffersCallsAndSendTakesItsPlaceOnceSomethingIsWritten",
         "HimawariUITests/VoiceCallTests/testACallStartsMutesLetsYouTypeAndEndsWithoutLeavingTheChat",
         "HimawariUITests/VoiceCallTests/testCuttingInShowsWhereTheAnswerStoppedAndAnUninterruptedChatDoesNot",
         "HimawariUITests/VoiceCallTests/testSomeoneElsesWordsAreOneSmallLineAndClaimingThemTakesItAway",
+        "HimawariUITests/VoiceCallTests/testALongCallKeepsTheLatestWordsAboveTheBarWhileItLooksSomethingUp",
         "HimawariUITests/VoiceCallTests/testTheCallSaysItIsConnectingWaitingForAnOKOrTryingAgain",
-        "HimawariUITests/VoiceCallTests/testWithoutTheBetterVoiceTheCallGoesOnAndSaysWhichVoiceItUsesAndNeverSaysConnecting",
-        "HimawariUITests/VoiceCallTests/testRunningOutOfVoiceTimeSaysSoOnceAndTypingStillWorks",
+        "HimawariUITests/VoiceCallTests/testBeingToldToLeaveHangsUpWithoutEverSayingItIsAtWork",
+        "HimawariUITests/VoiceCallTests/testAQuestionIsThoughtAboutAndNotCalledWork",
         "HimawariUITests/VoiceCallTests/testTheLockScreenCardShowsHowLongTheCallIsAndCanMuteAndEndIt",
         "HimawariUITests/VoiceCallTests/testAtTheLargestTextSizeTheCallWordsSitAboveTheButtonsAndNothingIsCutOff"
       ]

@@ -652,7 +652,7 @@ public final class ListeningController {
     private func readReply(threadId: String) async {
         chat.watch(threadId)
         chat.prefetch(threadId)
-        reader.reset(language: Locale.preferredLanguages.first)
+        reader.reset()
         var seen = false
         var last = ""
         let deadline = Date().addingTimeInterval(300)
