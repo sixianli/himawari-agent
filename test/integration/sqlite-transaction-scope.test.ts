@@ -34,6 +34,7 @@ function turn(id: string, threadId = THREAD_ID): ConversationTurnDocument {
     day: T0.slice(0, 10),
     firstSequence: sequence,
     lastSequence: sequence,
+    messageCount: 0,
     dataClassification: "private",
     startedAt: T0,
     endedAt: T0,

@@ -370,6 +370,7 @@ struct MainChat: View {
             .environment(\.chatTryAgain, tryAgain)
             .environment(\.chatPlaceWords, placeWords)
             .environment(\.chatChooseOption, chooseOption)
+            .environment(\.chatRoundDeletion, ChatRoundDeletionLink.make(client: ChatDeletionClient(api: model.api, confirmKey: model.confirmKey)))
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatAwaitingOwner, actions?.waitingCount ?? 0)
             .modifier(ActsOnWork(model: model, actions: actions, passwordAsk: $passwordAsk))

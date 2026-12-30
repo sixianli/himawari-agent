@@ -121,6 +121,7 @@ public final class DeviceAPI: Sendable {
 
     public func fullThread(_ threadId: String, afterSequence start: Int = 0) async throws -> ThreadDetail {
         var page = try await thread(threadId, afterSequence: start)
+        let asked = page.thread
         var messages = page.messages
         var runs = page.runs
         var after = start
@@ -134,7 +135,7 @@ public final class DeviceAPI: Sendable {
             messages += page.messages.filter { !known.contains($0.messageId) }
             runs = runs.updated(by: page.runs)
         }
-        return ThreadDetail(thread: page.thread, messages: messages.sorted { $0.sequence < $1.sequence }, runs: runs, nextSequence: nil)
+        return ThreadDetail(thread: asked, messages: messages.sorted { $0.sequence < $1.sequence }, runs: runs, nextSequence: nil)
     }
 
     public func texts(for refs: [String]) async throws -> [String: String] {

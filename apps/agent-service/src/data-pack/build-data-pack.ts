@@ -33,6 +33,7 @@ import {
   parseStoredMail,
 } from "./pack-mailbox.ts";
 import { UniquePaths } from "./pack-names.ts";
+import { listOwed, owedMarkdown, owedState, owedText } from "./pack-owed.ts";
 import {
   listPhoneCalls,
   listShopsRefusingAi,
@@ -47,10 +48,20 @@ import {
   type PackReaderChat,
   type PackReaderEntry,
   type PackReaderFile,
-  type PackReaderMail,
+  type PackReaderFiledEntry,
   readerPage,
 } from "./pack-reader-page.ts";
 import { PackReport, type PackReportItem, reportMarkdown } from "./pack-report.ts";
+import {
+  listSkills,
+  type OpenedSkill,
+  type SkillVersionRow,
+  type StoredSkill,
+  skillChangeReason,
+  skillHistoryMarkdown,
+  skillState,
+  skillsMarkdown,
+} from "./pack-skills.ts";
 import { fileSource, memorySource, type PackSource } from "./pack-source.ts";
 import { checkString, checkText, textSource } from "./pack-text.ts";
 import { ZipFileWriter } from "./zip-file-writer.ts";
@@ -64,6 +75,8 @@ export const DATA_PACK_DIRECTORIES = Object.freeze({
   files: "照片和文件",
   actions: "做过的事",
   mailbox: "Himawari 的邮箱",
+  skills: "技能",
+  skillHistory: "技能的旧版本",
   memory: "记忆和规则",
 });
 const DISK_RESERVE_BYTES = 1024 * 1024 * 1024;
@@ -133,6 +146,7 @@ export interface DataPackPorts {
   readPayload(
     ref: string,
   ): Promise<{ readonly contentType: string; readonly bytes: Uint8Array } | null>;
+  openSkill(stored: StoredSkill): Promise<OpenedSkill | null>;
   documentText(input: { readonly file: string; readonly name: string }): Promise<DocumentText>;
   copyFromComputer(input: ComputerFileRequest): Promise<number | null>;
 }
@@ -311,6 +325,7 @@ class DataPackBuild {
     this.#options.onProgress({ stage: "files", done: total, total });
     const chats = await this.#packChats();
     const actions = await this.#packActions(exportedAt);
+    const skills = await this.#packSkills(exportedAt);
     const phoneCalls = await this.#packPhoneCalls(exportedAt);
     const memory = await this.#packMemory();
     this.#options.onProgress({ stage: "finishing", done: 0, total: 1 });
@@ -324,6 +339,8 @@ class DataPackBuild {
         files: this.#files,
         actions: actions.read,
         projects: actions.projects,
+        owed: actions.owed,
+        skills,
         phoneCalls,
         mails,
         memories: memory.memories,
@@ -425,7 +442,7 @@ class DataPackBuild {
     exportedAt: string,
     before: number,
     total: number,
-  ): Promise<readonly PackReaderMail[]> {
+  ): Promise<readonly PackReaderFiledEntry[]> {
     const { policy, ports, scope, onProgress } = this.#options;
     const directory = DATA_PACK_DIRECTORIES.mailbox;
     const names = new UniquePaths();
@@ -800,19 +817,26 @@ class DataPackBuild {
         ]),
       ].join("\n"),
     );
-    const projects = await listProjects(this.#database, this.#options.scope, {
+    const reader = {
       shown: cleaned,
-      read: async (ref) => {
+      read: async (ref: string) => {
         const stored = await this.#options.ports.readPayload(ref);
         return stored === null ? null : JSON.parse(new TextDecoder().decode(stored.bytes));
       },
-      missing: (name) => this.#report.missing(name, "原件已经不在服务器上了"),
-    });
+      missing: (name: string) => this.#report.missing(name, "原件已经不在服务器上了"),
+    };
+    const projects = await listProjects(this.#database, this.#options.scope, reader);
+    const owed = await listOwed(this.#database, this.#options.scope, reader);
     await this.#putText(
       `${directory}/data/projects.jsonl`,
       projects.map((project) => `${JSON.stringify(project)}\n`).join(""),
     );
     await this.#putText(`${directory}/项目.md`, projectsMarkdown(projects, exportedAt));
+    await this.#putText(
+      `${directory}/data/owed.jsonl`,
+      owed.map((thing) => `${JSON.stringify(thing)}\n`).join(""),
+    );
+    await this.#putText(`${directory}/欠着的事.md`, owedMarkdown(owed, exportedAt));
     if (masked > 0)
       this.#report.masked(`做过的事里的 ${masked} 处`, "密码和密钥换成了占位符", masked);
     this.#options.onProgress({ stage: "actions", done: rows.length, total: rows.length });
@@ -826,7 +850,103 @@ class DataPackBuild {
           note: "",
         }),
       ),
+      owed: owed.toReversed().map(
+        (thing): PackReaderEntry => ({
+          title: thing.what,
+          text: owedText(thing),
+          at: thing.createdAt,
+          note: owedState(thing),
+        }),
+      ),
     };
+  }
+
+  async #packSkills(exportedAt: string): Promise<readonly PackReaderFiledEntry[]> {
+    const { policy, ports, scope } = this.#options;
+    const shown = (text: string) => {
+      const checked = checkString(text, policy);
+      return checked.kind === "withheld" ? WITHHELD_PLACEHOLDER : checked.text;
+    };
+    const names = new UniquePaths();
+    const packed: PackReaderFiledEntry[] = [];
+    const folders: { title: string; note: string; folder: string }[] = [];
+    for (const { name, versions, currentVersion, enabled } of listSkills(this.#database, scope)) {
+      const history = `${DATA_PACK_DIRECTORIES.skillHistory}/${name}`;
+      const changes: Parameters<typeof skillHistoryMarkdown>[1][number][] = [];
+      let title = name;
+      for (const row of versions) {
+        const current = row.version === currentVersion;
+        const placed = await this.#placeSkill(name, row, {
+          shownName: current ? `技能“${name}”` : `技能“${name}”的第 ${row.version} 版`,
+          directory: current
+            ? `${DATA_PACK_DIRECTORIES.skills}/${name}`
+            : `${history}/第 ${row.version} 版`,
+          names,
+        });
+        const evidence = await ports.readPayload(row.evidenceRef);
+        const reason = evidence === null ? "" : shown(skillChangeReason(evidence.bytes));
+        changes.push({ version: row.version, savedAt: row.savedAt, current, reason });
+        if (!current || placed === null) continue;
+        title = shown(placed.title);
+        const entry = { title, note: skillState({ enabled }) };
+        folders.push({ ...entry, folder: name });
+        packed.push({
+          ...entry,
+          text: shown(placed.text),
+          at: row.savedAt,
+          files: placed.files,
+        });
+      }
+      await this.#putText(`${history}/改动记录.md`, skillHistoryMarkdown(title, changes));
+    }
+    await this.#putText(
+      `${DATA_PACK_DIRECTORIES.skills}/技能.md`,
+      skillsMarkdown(folders, exportedAt),
+    );
+    return packed;
+  }
+
+  async #placeSkill(
+    name: string,
+    version: SkillVersionRow,
+    place: {
+      readonly shownName: string;
+      readonly directory: string;
+      readonly names: UniquePaths;
+    },
+  ) {
+    const { ports } = this.#options;
+    const stored = await ports.readPayload(version.contentRef);
+    const opened =
+      stored === null
+        ? null
+        : await ports.openSkill({ name, digest: version.digest, bytes: stored.bytes });
+    if (opened === null) {
+      this.#report.missing(
+        place.shownName,
+        stored === null ? "原件已经不在服务器上了" : "存着的内容和当初记下的对不上，没放",
+      );
+      return null;
+    }
+    const files: { name: string; path: string | null }[] = [];
+    for (const file of opened.files) {
+      const scratch = path.join(this.#options.workDirectory, "file");
+      try {
+        const put = await this.#putChecked({
+          shownName: `${place.shownName}的 ${this.#shownName(file.path)}`,
+          name: this.#shownName(lastPart(file.path)),
+          source: memorySource(file.bytes),
+          mediaType: "",
+          directory: path.posix.dirname(`${place.directory}/${file.path}`),
+          names: place.names,
+          scratch,
+        });
+        files.push({ name: this.#shownName(file.path), path: put?.path ?? null });
+      } finally {
+        await rm(scratch, { force: true });
+      }
+    }
+    return { title: opened.title, text: opened.text, files };
   }
 
   async #packPhoneCalls(exportedAt: string): Promise<readonly PackReaderEntry[]> {

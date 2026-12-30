@@ -10,6 +10,7 @@ import type {
   BackgroundWorkStatePort,
   CacheKeepaliveStorePort,
   ChatAppStorePort,
+  ChatDeletionStorePort,
   ConversationTurnStorePort,
   DecisionLedgerPort,
   DeviceActionStorePort,
@@ -1538,6 +1539,28 @@ export class SqliteDurableAdapters {
       hold: (input) => this.context.write("threadArtifact.hold", input),
       held: (input) => this.context.read("threadArtifact.held", input),
       settleHeld: (input) => this.context.write("threadArtifact.settleHeld", input),
+    });
+  }
+
+  chatDeletions(): ChatDeletionStorePort {
+    return Object.freeze<ChatDeletionStorePort>({
+      rounds: (input) => this.context.read("chatDeletion.rounds", input),
+      evidence: (input) => this.context.read("chatDeletion.evidence", input),
+      quoteHolders: (input) => this.context.read("chatDeletion.quoteHolders", input),
+      possibleCopies: (input) => this.context.read("chatDeletion.possibleCopies", input),
+      collect: (input) => this.context.read("chatDeletion.collect", input),
+      trash: (input) => this.context.write("chatDeletion.trash", input),
+      restore: (input) => this.context.write("chatDeletion.restore", input),
+      purge: (input) => this.context.write("chatDeletion.purge", input),
+      read: (input) => this.context.read("chatDeletion.read", input),
+      trashed: (input) => this.context.read("chatDeletion.trashed", input),
+      present: (input) => this.context.read("chatDeletion.present", input),
+      list: (input) => this.context.read("chatDeletion.list", input),
+      due: (input) => this.context.read("chatDeletion.due", input),
+      memoryChanges: (input) => this.context.read("chatDeletion.memoryChanges", input),
+      memoryChanged: (input) => this.context.write("chatDeletion.memoryChanged", input),
+      fileMoves: (input) => this.context.read("chatDeletion.fileMoves", input),
+      filesMoved: (input) => this.context.write("chatDeletion.filesMoved", input),
     });
   }
 

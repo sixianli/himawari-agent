@@ -1,3 +1,4 @@
+import { chatDeletionRoundsSchema } from "./chat-deletion-rounds.js";
 import { DATA_CLASSIFICATIONS } from "./contracts.js";
 import { PROCESS_STEP_LOCALES } from "./process-step.js";
 import { STEP_FIELD_ROLES } from "./step-fields.js";
@@ -439,13 +440,14 @@ export const threadSummaryV3Schema = object({
   pinOrder: nullable(integer(0)),
   answerLocale: answerLocaleSchema,
   messageWatermark: integer(0),
+  removalRevision: integer(0),
   sourceThreadId: nullable(machineString),
   sourceWatermark: nullable(integer(1)),
   createdAt: timestamp,
   updatedAt: timestamp,
 });
 
-export const MESSAGE_OPTION_LAUNCHES = ["connect_gmail"] as const;
+export const MESSAGE_OPTION_LAUNCHES = ["connect_gmail", "delete_chats"] as const;
 
 export const messageOptionsV3Schema = object({
   setId: machineString,
@@ -457,6 +459,7 @@ export const messageOptionsV3Schema = object({
       action: nullable(object({ tool: machineString, summary: boundedString(1000) })),
       ownerPresence: booleanValue,
       launch: nullable(enumeration(MESSAGE_OPTION_LAUNCHES)),
+      chatDeletion: nullable(chatDeletionRoundsSchema),
       state: enumeration(["open", "chosen", "stale"]),
     }),
   ),

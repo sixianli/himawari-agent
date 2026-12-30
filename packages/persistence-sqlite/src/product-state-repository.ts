@@ -15,6 +15,7 @@ import type {
   BackgroundWorkStatePort,
   CacheKeepaliveStorePort,
   ChatAppStorePort,
+  ChatDeletionStorePort,
   ClockPort,
   CommandResultLookup,
   CommandResultRecord,
@@ -661,6 +662,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   memoryIndex(): MemoryIndexStorePort {
     return this.durable.memoryIndex();
+  }
+
+  chatDeletions(): ChatDeletionStorePort {
+    return this.durable.chatDeletions();
   }
 
   conversationTurns(): ConversationTurnStorePort {

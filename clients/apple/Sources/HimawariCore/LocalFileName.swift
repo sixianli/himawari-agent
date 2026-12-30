@@ -17,10 +17,17 @@ public enum LocalFileName {
     }
 
     public static func location(fileId: String, name: String, mediaType: String) -> URL {
+        folder(fileId: fileId).appendingPathComponent(make(name, mediaType: mediaType))
+    }
+
+    public static func remove(fileId: String) {
+        try? FileManager.default.removeItem(at: folder(fileId: fileId))
+    }
+
+    private static func folder(fileId: String) -> URL {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("himawari-files", isDirectory: true)
             .appendingPathComponent(fileId.replacingOccurrences(of: "/", with: "_"), isDirectory: true)
-            .appendingPathComponent(make(name, mediaType: mediaType))
     }
 
     public static func write(_ data: Data, fileId: String, name: String, mediaType: String) throws -> URL {
