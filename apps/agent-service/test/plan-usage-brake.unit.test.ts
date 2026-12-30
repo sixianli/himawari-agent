@@ -7,6 +7,7 @@ import {
   type PlanBrakeState,
   PlanUsageBrake,
   pickWhilePlanLasts,
+  usedByWindow,
 } from "../src/plan-usage-brake.js";
 
 const PLAN = "opencode-go";
@@ -154,7 +155,7 @@ describe("[I-261229-2yxe] picking old conversations stops before the plan runs o
     host.later(6);
     expect((await host.pick()).complete).toBe(false);
     await host.read("", 500);
-    expect(host.told.at(-1)).toEqual({ on: true, reason: "unread", windows: [] });
+    expect(host.told.at(-1)).toEqual({ on: true, reason: "unread", accounts: [] });
   });
 });
 
@@ -183,5 +184,64 @@ describe("[ADR-0428-D14] calls told to ask the fast version keep the fast versio
       plans({ provider: PLAN, kind: "plan", windows: [{ name: "Month", used: 1, remaining: 99 }] }),
     );
     expect(host.brake.state()).toMatchObject({ on: true, reason: "unread" });
+  });
+});
+
+describe("[I-261231-uwtj] two accounts of one plan", () => {
+  const account = (five: number, week: number, month: number, more: object = {}) => ({
+    provider: PLAN,
+    kind: "plan",
+    windows: windows(five, week, month),
+    ...more,
+  });
+
+  it("goes on while one account has room, whichever it is", async () => {
+    const host = await gateway(80);
+    await host.read(plans(account(1, 92, 79), account(1, 0, 0)));
+    expect((await host.pick()).complete).toBe(true);
+    await host.read(plans(account(1, 0, 0), account(1, 92, 79)));
+    expect(host.brake.state().on).toBe(false);
+  });
+
+  it("REVERSE: stops once every account is at the line, each by any window of its own", async () => {
+    const host = await gateway(80);
+    await host.read(plans(account(0, 80, 0), account(0, 0, 80), account(80, 0, 0)));
+    expect(await host.pick()).toEqual({ memories: new Set(), turns: new Set(), complete: false });
+    expect(host.brake.state()).toMatchObject({ on: true, reason: "limit_reached" });
+  });
+
+  it("REVERSE: takes an account it cannot read as having no room", async () => {
+    const host = await gateway(80);
+    await host.read(plans(account(0, 0, 0, { error: "sign in" }), account(0, 90, 0)));
+    expect(host.brake.state()).toMatchObject({ on: true, reason: "limit_reached" });
+    await host.read(plans(account(0, 0, 0, { error: "sign in" }), account(0, 10, 0)));
+    expect(host.brake.state().on).toBe(false);
+  });
+
+  it("REVERSE: reads nothing when no account can be read", async () => {
+    const host = await gateway(80);
+    const refused = account(0, 0, 0, { error: "sign in" });
+    await host.read(plans(refused, refused));
+    expect(host.brake.state()).toMatchObject({ on: true, reason: "unread" });
+  });
+
+  it("counts only the windows a call is held to, account by account", async () => {
+    const host = await gateway(90, ["7 days", "Month"]);
+    await host.read(plans(account(100, 92, 79), account(100, 10, 10)));
+    expect(host.brake.state().on).toBe(false);
+    await host.read(
+      plans(account(0, 92, 79), { provider: PLAN, windows: [{ name: "Month", used: 1 }] }),
+    );
+    expect(host.brake.state()).toMatchObject({ on: true, reason: "limit_reached" });
+  });
+
+  it("writes each window once, one number per account", async () => {
+    const host = await gateway(80);
+    await host.read(plans(account(1, 92, 79), account(2, 0, 3)));
+    expect(usedByWindow(host.brake.state().accounts)).toEqual({
+      used_5_hours: "1,2",
+      used_7_days: "92,0",
+      used_month: "79,3",
+    });
   });
 });

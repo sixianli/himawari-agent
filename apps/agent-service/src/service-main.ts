@@ -158,6 +158,7 @@ import {
   type PlanLimit,
   PlanUsageBrake,
   pickWhilePlanLasts,
+  usedByWindow,
 } from "./plan-usage-brake.js";
 import {
   appAbilitySource,
@@ -1936,12 +1937,8 @@ export async function startTenantRuntime(
               event,
               state: state.on ? state.reason : "off",
               stopAtPercent: limit.stopAtPercent,
-              ...Object.fromEntries(
-                state.windows.map(({ name, used }) => [
-                  `used_${name.toLowerCase().replace(/[^a-z0-9]+/gu, "_")}`,
-                  used,
-                ]),
-              ),
+              accounts: state.accounts.length,
+              ...usedByWindow(state.accounts),
             }),
         });
         brake.start();
