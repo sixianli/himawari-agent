@@ -4275,9 +4275,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.reminder-set": {
-    "sha256": "6cd02a6017bc94155490017c727d6de60522a5a4ff3562f35460b06f772809c1",
-    "changedIn": "claude/project-thread-o9ogz3",
-    "reason": "一条提醒只管一件事：第一次回顾把两件不相干的事合进一条提醒"
+    "sha256": "680f103087cf690ae1fc34643289631520bde069a8655469fa09731535e4a38b",
+    "changedIn": "claude/project-thread-hqsn7e",
+    "reason": "设提醒时起一个短名字，任务页靠它认出这件事（ADR 0434 决定 1）"
   },
   "tools.reply-skip": {
     "sha256": "d9be52fd2efa17680003dd8f967d8257615f10a33b183ebd2f59fff9aa8ddaa7",

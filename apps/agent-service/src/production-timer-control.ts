@@ -84,7 +84,7 @@ export class ProductionTimerControl {
       rows.push({
         timerId: reminder.reminderId,
         kind: "reminder",
-        title: null,
+        title: reminder.title,
         task: clip(reminder.text, TASK_LIMIT) || "-",
         ownerWords: null,
         schedule:

@@ -1056,7 +1056,8 @@ describe("subthreads opened by the main conversation", () => {
               .map((row) => ({
                 reminderId: row.id,
                 memoryId: row.memoryId,
-                text: "交房租",
+                title: "交房租",
+                text: "这个月的房租还没交，月底前转给房东",
                 dueAt: row.dueAt,
                 remindAt: row.remindAt,
                 repeat: row.repeat,
@@ -1117,8 +1118,8 @@ describe("subthreads opened by the main conversation", () => {
       {
         timerId: rent.id,
         kind: "reminder",
-        title: null,
-        task: "交房租",
+        title: "交房租",
+        task: "这个月的房租还没交，月底前转给房东",
         ownerWords: null,
         schedule: "一次，2026-11-28 08:00（Asia/Tokyo）",
         createdBy: "self",
