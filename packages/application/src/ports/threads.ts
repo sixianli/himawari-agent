@@ -382,6 +382,7 @@ export interface ThreadRunSelection {
   readonly changedSince?: string;
   readonly runIds?: readonly RunId[];
   readonly started?: { readonly after: string | null; readonly through: string | null };
+  readonly takenBack?: true;
 }
 
 export interface ThreadGatewayEventRecord {
