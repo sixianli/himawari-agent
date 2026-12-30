@@ -260,6 +260,42 @@ describe("[ADR-0401] showing Himawari something during a call, over the real dev
     });
   }, 40_000);
 
+  it("tells the phone what to black out, and keeps the words nowhere", async () => {
+    const { s } = await showing("one_look");
+    const written = "tiger2024xq";
+    const line = (text: string, y: number) => ({ text, x: 40, y, width: 400, height: 40 });
+    const ask = (body: object) =>
+      send(
+        s.h,
+        signedRequest(s.h, s.client, {
+          method: "POST",
+          path: `${PATH}/words`,
+          body: Buffer.from(JSON.stringify(body)),
+        }),
+      );
+    const picture = { width: 1000, height: 1400 };
+
+    const found = await ask({
+      ...picture,
+      lines: [line("咖啡馆", 60), line("WiFi 密码", 200), line(written, 270)],
+    });
+    expect(found.statusCode).toBe(200);
+    const { covered } = JSON.parse(found.body) as {
+      covered: { x: number; y: number; width: number; height: number }[];
+    };
+    const hides = (y: number) =>
+      covered.some((area) => area.x <= 40 && area.y <= y && area.y + area.height >= y + 40);
+    expect([hides(60), hides(270)]).toEqual([false, true]);
+
+    const plain = await ask({ ...picture, lines: [line("牛奶 1000ml", 60)] });
+    expect(JSON.parse(plain.body)).toEqual({ covered: [] });
+    expect((await ask({ ...picture })).statusCode).toBe(400);
+    expect((await ask({ ...picture, lines: [{ text: "x" }] })).statusCode).toBe(400);
+    expect(
+      filesUnder(s.h.stateRoot).filter((file) => readFileSync(file).includes(written)),
+    ).toEqual([]);
+  }, 40_000);
+
   it("takes pictures only for the call that is live, only whole JPEGs, and only from a signed device", async () => {
     const { s, show, seen } = await showing("one_look");
 
