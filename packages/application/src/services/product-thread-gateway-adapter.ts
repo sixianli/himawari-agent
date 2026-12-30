@@ -45,12 +45,14 @@ import {
   type ThreadRunSummaryRecord,
 } from "../ports/index.js";
 import { STEP_RESULTS_PER_QUERY } from "../ports/step-results.js";
+import type { StoredChangesPort } from "../ports/stored-changes.js";
 import type { ClockPort } from "../ports/system.js";
 import type { ExecutionLiveFeed } from "./execution-live-feed.js";
 import { splitRecallCitations } from "./recall-citations.js";
-import { roundProgress } from "./round-progress.js";
+import { fallsSilentAt, roundProgress } from "./round-progress.js";
 import type { SaidWords } from "./run-account.js";
 import type { CancelCoordinatedRunInput } from "./run-coordinator.js";
+import { storedChangeAfter } from "./stored-change-after.js";
 import { type ThreadCommandService, threadCommandFingerprint } from "./thread-command-service.js";
 import type { ThreadDeletionCoordinationService } from "./thread-deletion-coordination-service.js";
 import {
@@ -207,6 +209,7 @@ export interface ProductThreadGatewayAdapterDependencies {
       agentId: string;
       threadId: string;
       answerLocale: string;
+      now: string;
       runs: readonly Pick<ThreadRunSummaryRecord, "runId" | "revision" | "status" | "background">[];
     }): Promise<ReadonlyMap<string, ThreadRoundProgress>>;
     observeRun?(input: {
@@ -272,9 +275,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly deletion: ThreadDeletionCoordinationService;
   readonly mainThread?: { ensure(): Promise<string> };
   readonly clock: ClockPort;
-  readonly waitForEvents?: (milliseconds: number) => Promise<void>;
-  readonly eventPollMilliseconds?: number;
-  readonly executionPollMilliseconds?: number;
+  readonly changes: StoredChangesPort;
   readonly live?: Pick<
     ExecutionLiveFeed,
     "subscribe" | "current" | "toolContents" | "withdrawnItem"
@@ -307,8 +308,29 @@ interface WatchedExecutionRun {
   readonly steps: string;
   readonly observation: ThreadExecutionObservation;
   readonly settled: boolean;
+  readonly silentAt: number | null;
   readonly checkedAt: number;
 }
+
+const UNSEEN_OBSERVATION: ThreadExecutionObservation = {
+  traceSequence: 0,
+  checkpointRevision: null,
+  liveRevision: null,
+};
+const UNSEEN_RUN: WatchedExecutionRun = {
+  runRevision: -1,
+  steps: "",
+  observation: UNSEEN_OBSERVATION,
+  settled: false,
+  silentAt: null,
+  checkedAt: 0,
+};
+
+const EVENT_PAGE = 1000;
+const LOOK_ANYWAY_MILLISECONDS = 30_000;
+const LOOK_AGAIN_AT_ENDED_RUN_MILLISECONDS = 5000;
+const BETWEEN_LOOKS_MILLISECONDS = 100;
+const LATE_STAMP_MILLISECONDS = 60_000;
 
 const TERMINAL_RUN_STATUSES = new Set(["completed", "failed", "cancelled"]);
 const MAX_ROUNDS_PER_QUERY = 200;
@@ -332,6 +354,7 @@ function threadSummary(thread: ProductThread) {
     pinOrder: thread.pinOrder,
     answerLocale: thread.answerLocale,
     messageWatermark: thread.messageWatermark,
+    removalRevision: thread.removalRevision ?? 0,
     sourceThreadId: thread.lineage?.sourceThreadId ?? null,
     sourceWatermark: thread.lineage?.sourceWatermark ?? null,
     createdAt: thread.createdAt,
@@ -418,6 +441,7 @@ export class ProductThreadGatewayAdapter
             ownerId,
             agentId,
             createThreadId(command.payload.threadId),
+            { runIds: [createRunId(command.payload.runId)] },
           )
         ).find((run) => run.runId === command.payload.runId);
         if (!thread || !run || !this.#dependencies.cancelRun)
@@ -721,6 +745,7 @@ export class ProductThreadGatewayAdapter
           createThreadId(query.payload.threadId),
           query.payload.afterSequence,
           query.payload.limit,
+          query.payload.runs,
         );
         const lastMessage = result.messages.at(-1);
         const decorations = this.#dependencies.messageOptions
@@ -846,6 +871,7 @@ export class ProductThreadGatewayAdapter
               soulNotices: soulNotices.get(message.id) ?? [],
               fromChatApp: chatAppTitle(message.fromChatApp),
               sentToChatApp: chatAppTitle(message.sentToChatApp),
+              answersBelow: message.answersBelow ?? null,
               owedNotices: owedNotices.get(message.id) ?? [],
               waitNotices: waitNotices.get(message.id) ?? [],
             })),
@@ -940,18 +966,14 @@ export class ProductThreadGatewayAdapter
     const ownerId = createOwnerId(input.authentication.ownerId);
     const agentId = createAgentId(input.subscription.scope.agentId);
     let cursor = input.subscription.payload.afterCursor;
-    const wait =
-      this.#dependencies.waitForEvents ??
-      ((milliseconds: number) =>
-        new Promise<void>((resolve) => {
-          setTimeout(resolve, milliseconds);
-        }));
+    const { changes } = this.#dependencies;
     while (!input.signal?.aborted) {
+      const version = changes.version();
       const events = await this.#dependencies.repository.listGatewayEvents(
         ownerId,
         agentId,
         cursor,
-        1000,
+        EVENT_PAGE,
       );
       for (const event of events) {
         if (input.signal?.aborted) return;
@@ -985,7 +1007,14 @@ export class ProductThreadGatewayAdapter
         cursor = parsed.payload.cursor;
         yield parsed;
       }
-      await wait(this.#dependencies.eventPollMilliseconds ?? 1000);
+      if (events.length === EVENT_PAGE) continue;
+      await storedChangeAfter({
+        changes,
+        version,
+        atMostMilliseconds: LOOK_ANYWAY_MILLISECONDS,
+        signal: input.signal,
+      });
+      await new Promise((resolve) => setTimeout(resolve, BETWEEN_LOOKS_MILLISECONDS));
     }
   }
 
@@ -1028,7 +1057,7 @@ export class ProductThreadGatewayAdapter
     const ownerId = createOwnerId(input.authentication.ownerId);
     const agentId = createAgentId(input.subscription.scope.agentId);
     const threadId = createThreadId(input.subscription.payload.threadId);
-    const live = this.#dependencies.live;
+    const { live, changes, repository } = this.#dependencies;
     const pendingTexts: PendingText[] = [];
     let changedRuns = false;
     let wake: (() => void) | undefined;
@@ -1082,25 +1111,45 @@ export class ProductThreadGatewayAdapter
       signalled();
     });
     const pause = (milliseconds: number) =>
-      this.#dependencies.waitForEvents && !live
-        ? this.#dependencies.waitForEvents(milliseconds)
-        : new Promise<void>((resolve) => {
-            if (pendingTexts.length || changedRuns || input.signal?.aborted) return resolve();
-            const timer = setTimeout(() => {
-              wake = undefined;
-              resolve();
-            }, milliseconds);
-            wake = () => {
-              clearTimeout(timer);
-              resolve();
-            };
-          });
+      new Promise<void>((resolve) => {
+        if (pendingTexts.length || changedRuns || input.signal?.aborted) return resolve();
+        const timer = setTimeout(() => {
+          wake = undefined;
+          resolve();
+        }, milliseconds);
+        wake = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
     const onAbort = () => signalled();
     input.signal?.addEventListener("abort", onAbort, { once: true });
-    const pollMilliseconds = this.#dependencies.executionPollMilliseconds ?? 500;
     const watched = new Map<string, WatchedExecutionRun>();
+    const watchedSince = this.#dependencies.clock.now();
+    let changedSince = watchedSince;
     let sequence = 0;
-    let nextPollAt = 0;
+    let looks = 0;
+    let lookedAt = Number.NEGATIVE_INFINITY;
+    let lookedAtVersion = changes.version();
+    let endedRunsToCheck = false;
+    const unsubscribeFromStore = changes.subscribe(signalled);
+    let clockAtLook = Number.NEGATIVE_INFINITY;
+    const millisecondsUntilSilent = () => {
+      let nearest = Number.POSITIVE_INFINITY;
+      for (const { silentAt } of watched.values())
+        if (silentAt !== null && silentAt > clockAtLook) nearest = Math.min(nearest, silentAt);
+      return Math.max(0, nearest - Date.parse(this.#dependencies.clock.now()));
+    };
+    const nextLookAt = () =>
+      Math.min(
+        Date.now() + millisecondsUntilSilent(),
+        lookedAt +
+          (changes.version() !== lookedAtVersion
+            ? BETWEEN_LOOKS_MILLISECONDS
+            : endedRunsToCheck
+              ? LOOK_AGAIN_AT_ENDED_RUN_MILLISECONDS
+              : LOOK_ANYWAY_MILLISECONDS),
+      );
     const message = (payload: unknown, type: ThreadExecutionStreamEvent["type"]) => {
       const parsed = threadGatewayMessageSchema.parse({
         schemaVersion: "gateway.thread.v3",
@@ -1131,7 +1180,9 @@ export class ProductThreadGatewayAdapter
     const shownToOwner = async (runId: string) => {
       if (ownerRuns.has(runId)) return true;
       if (backgroundRuns.has(runId)) return false;
-      for (const run of await this.#dependencies.repository.listRuns(ownerId, agentId, threadId))
+      for (const run of await repository.listRuns(ownerId, agentId, threadId, {
+        runIds: [createRunId(runId)],
+      }))
         ownerRuns.add(run.runId);
       if (ownerRuns.has(runId)) return true;
       backgroundRuns.add(runId);
@@ -1140,7 +1191,7 @@ export class ProductThreadGatewayAdapter
     try {
       pendingTexts.unshift(
         ...(await this.#saidBefore(
-          () => this.#dependencies.repository.listRuns(ownerId, agentId, threadId),
+          () => repository.listRuns(ownerId, agentId, threadId, { unfinished: true }),
           writing,
         )),
       );
@@ -1176,34 +1227,52 @@ export class ProductThreadGatewayAdapter
                 );
           if (input.signal?.aborted) return;
         }
-        if (changedRuns || Date.now() >= nextPollAt) {
+        if (changedRuns || Date.now() >= nextLookAt()) {
           changedRuns = false;
-          nextPollAt = Date.now() + pollMilliseconds;
-          const thread = await this.#dependencies.repository.read(ownerId, agentId, threadId);
+          lookedAt = Date.now();
+          lookedAtVersion = changes.version();
+          clockAtLook = Date.parse(this.#dependencies.clock.now());
+          const thread = await repository.read(ownerId, agentId, threadId);
           if (!thread || !["active", "archived"].includes(thread.status))
             throw new ApplicationPortError(
               PORT_ERROR_CODES.NOT_FOUND,
               "THREAD_EXECUTION_NOT_FOUND",
             );
-          const runs = await this.#dependencies.repository.listRuns(ownerId, agentId, threadId);
+          const listedAt = this.#dependencies.clock.now();
+          const runs = await repository.listRuns(ownerId, agentId, threadId, {
+            unfinished: true,
+            changedSince: new Date(
+              Date.parse(changedSince) - LATE_STAMP_MILLISECONDS,
+            ).toISOString(),
+            runIds: [...watched].flatMap(([runId, { settled }]) =>
+              settled ? [] : [createRunId(runId)],
+            ),
+          });
+          changedSince = listedAt;
+          looks += 1;
           for (const run of runs) {
             if (input.signal?.aborted) return;
-            const prior = watched.get(run.runId);
+            const terminal = TERMINAL_RUN_STATUSES.has(run.status);
+            const endedBeforeWatching = terminal && looks > 1 && run.createdAt < watchedSince;
+            const prior = watched.get(run.runId) ?? (endedBeforeWatching ? UNSEEN_RUN : undefined);
             const revised = !prior || prior.runRevision !== run.revision;
             const now = Date.parse(this.#dependencies.clock.now());
             if (prior && !revised) {
               if (prior.settled) continue;
-              if (TERMINAL_RUN_STATUSES.has(run.status) && now - prior.checkedAt < 5000) continue;
+              if (terminal && now - prior.checkedAt < LOOK_AGAIN_AT_ENDED_RUN_MILLISECONDS)
+                continue;
             }
-            const terminal = TERMINAL_RUN_STATUSES.has(run.status);
-            const observation = await observeRun({
-              ownerId,
-              agentId,
-              threadId,
-              runId: run.runId,
-              afterSequence: prior?.observation.traceSequence ?? 0,
-              readTrace: !terminal || (prior !== undefined && revised),
-            });
+            const observation =
+              terminal && !prior
+                ? UNSEEN_OBSERVATION
+                : await observeRun({
+                    ownerId,
+                    agentId,
+                    threadId,
+                    runId: run.runId,
+                    afterSequence: prior?.observation.traceSequence ?? 0,
+                    readTrace: !terminal || revised,
+                  });
             const waitsFor =
               run.status === "accepted"
                 ? ((await this.#progress(ownerId, agentId, thread, [run])).get(run.runId)
@@ -1219,14 +1288,17 @@ export class ProductThreadGatewayAdapter
               liveRevision: observation.liveRevision,
             });
             const settled = terminal && (prior === undefined || prior.steps === steps);
-            watched.set(run.runId, {
+            const fellSilent = (prior?.silentAt ?? Number.POSITIVE_INFINITY) <= now;
+            const watching: WatchedExecutionRun = {
               runRevision: run.revision,
               steps,
               observation,
               settled,
+              silentAt: fellSilent ? null : (prior?.silentAt ?? null),
               checkedAt: now,
-            });
-            if (prior ? prior.steps !== steps : !terminal) {
+            };
+            watched.set(run.runId, watching);
+            if (prior ? prior.steps !== steps || fellSilent : !terminal) {
               const afterSequence = prior?.observation.traceSequence ?? 0;
               const records = [];
               let from = afterSequence;
@@ -1258,6 +1330,10 @@ export class ProductThreadGatewayAdapter
               );
               if (input.signal?.aborted) return;
               if (!progress) continue;
+              watched.set(run.runId, {
+                ...watching,
+                silentAt: fallsSilentAt(progress, this.#dependencies.clock.now()),
+              });
               yield message(
                 {
                   threadId,
@@ -1285,15 +1361,17 @@ export class ProductThreadGatewayAdapter
               "thread.execution_changed",
             );
           }
+          endedRunsToCheck = runs.some(
+            ({ runId, status }) =>
+              TERMINAL_RUN_STATUSES.has(status) && watched.get(runId)?.settled === false,
+          );
           continue;
         }
-        if (!live) {
-          await pause(pollMilliseconds);
-          nextPollAt = 0;
-        } else await pause(Math.max(0, nextPollAt - Date.now()));
+        await pause(Math.max(0, nextLookAt() - Date.now()));
       }
     } finally {
       unsubscribe?.();
+      unsubscribeFromStore();
       input.signal?.removeEventListener("abort", onAbort);
     }
   }
@@ -1364,6 +1442,7 @@ export class ProductThreadGatewayAdapter
         agentId,
         threadId: thread.id,
         answerLocale: thread.answerLocale,
+        now: this.#dependencies.clock.now(),
         runs,
       });
     const facts = await repository.readRoundFacts({
@@ -1375,7 +1454,12 @@ export class ProductThreadGatewayAdapter
       runs.flatMap((run) => {
         const fact = facts.find(({ runId }) => runId === run.runId);
         return fact
-          ? [[run.runId, roundProgress(run, fact, [], thread.answerLocale)] as const]
+          ? [
+              [
+                run.runId,
+                roundProgress(run, fact, [], thread.answerLocale, this.#dependencies.clock.now()),
+              ] as const,
+            ]
           : [];
       }),
     );

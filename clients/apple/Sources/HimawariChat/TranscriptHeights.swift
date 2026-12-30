@@ -40,10 +40,10 @@ final class TranscriptHeights {
         switch model.row {
         case let .message(message):
             message.files.isEmpty && model.projects.isEmpty && (message.options == nil || model.optionsAnswered)
-        case .sent, .queued, .receipt:
+        case .sent, .queued, .receipt, .deleted:
             true
         case let .job(job):
-            !job.line.isUnderWay
+            job.answeredBelow != nil || !job.line.isUnderWay
         case .streaming, .awaiting, .approvals, .browser, .caption:
             false
         }

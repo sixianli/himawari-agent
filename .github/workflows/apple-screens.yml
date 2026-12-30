@@ -163,6 +163,11 @@ jobs:
         run: |
           units="$(node -e 'process.stdout.write(JSON.stringify(process.env.TESTS.split(",").map((test) => test.trim()).filter(Boolean)))')"
           node scripts/ci/iphone-suite.mjs --units "$units" --derived "$RUNNER_TEMP/dd" --simulator "$UDID" --out "$RUNNER_TEMP/suite" --minutes 30
+      - name: 考完再读一次套餐，写明这场占了多少额度
+        if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs --used
       - name: 从测试结果包里取出截图，测试红了也取
         if: ${{ !cancelled() && inputs.tests != '' }}
         timeout-minutes: 5

@@ -120,6 +120,40 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "移除")).firstMatch.exists, "a built-in app offers to be removed")
     }
 
+    func testAppsNotConnectedYetAreOnlyUnderAddAppAndTheURLFormComesAfterThem() throws {
+        let data = DemoApp.launch("next-3-her-data")
+        let page = data.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the data page has no list")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(page.buttons["添加应用"].firstMatch, in: data), "the data page cannot add an app")
+        XCTAssertFalse(page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Google 云端硬盘")).firstMatch.exists, "an app that is not connected is listed as one of yours")
+        data.terminate()
+
+        let app = DemoApp.launch("next-20-her-offered-apps")
+        let drive = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Google 云端硬盘")).firstMatch
+        XCTAssertTrue(drive.waitForExistence(timeout: 10), "the ready app is not offered")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "GitHub")).firstMatch.exists, "a connected app is offered again")
+        let byURL = app.buttons["填网址添加"].firstMatch
+        XCTAssertTrue(byURL.exists, "there is no way to add an app by its URL")
+        XCTAssertGreaterThan(byURL.frame.minY, drive.frame.minY, "the URL form comes before the ready apps")
+        byURL.tap()
+        XCTAssertTrue(app.textFields["网址"].firstMatch.waitForExistence(timeout: 10), "adding by URL opens no form")
+    }
+
+    func testAnAppThatNeedsItsOwnClientShowsTheCallbackAndWaitsForTheID() throws {
+        let app = DemoApp.launch("next-20-her-app-client")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "https://himawari.example/api/connections/v1/callback")).firstMatch.waitForExistence(timeout: 10), "the page shows no callback address")
+        XCTAssertFalse(app.buttons["已复制"].exists, "the page says copied before anything was copied")
+        app.buttons["复制"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["已复制"].firstMatch.waitForExistence(timeout: 5), "copying the address shows nothing")
+        let connect = app.buttons["连接 Google 云端硬盘"].firstMatch
+        XCTAssertTrue(connect.exists, "there is no way to go on")
+        XCTAssertFalse(connect.isEnabled, "it can go on without an ID")
+        let id = app.textFields["客户端编号（Client ID）"].firstMatch
+        id.tap()
+        id.typeText("demo-id")
+        XCTAssertTrue(connect.isEnabled, "the ID is there and the button is still off")
+    }
+
     func testConnectingLineWaitsForBothValuesAndAConnectedOneShowsWhatIsLeft() throws {
         let app = DemoApp.launch("next-3-her-data")
         let page = app.collectionViews.firstMatch
@@ -161,8 +195,8 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(app.buttons["存到文件"].exists, "an unfinished package can be saved")
         let save = app.buttons["存到文件"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 15), "a finished package cannot be saved")
-        for name in ["打开看.html", "聊天", "照片和文件", "做过的事", "Himawari 的邮箱", "记忆和规则", "没放进去的"] {
-            XCTAssertTrue(app.staticTexts[name].firstMatch.exists, "\(name) is not listed in the package")
+        for name in ["打开看.html", "聊天", "照片和文件", "做过的事", "技能", "Himawari 的邮箱", "记忆和规则", "没放进去的"] {
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts[name].firstMatch, in: app), "\(name) is not listed in the package")
         }
         let remove = app.buttons["现在就从服务器删掉"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(remove, in: app), "the package cannot be deleted from the server")
@@ -190,6 +224,84 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["服务器上的空间不够，打不下这个包。"].firstMatch.waitForExistence(timeout: 10), "a failed export does not say why")
         XCTAssertTrue(app.buttons["导出"].firstMatch.exists, "a failed export cannot be started again")
         XCTAssertFalse(app.buttons["存到文件"].exists, "a failed export offers a file")
+    }
+
+    func testATrashedChatCanBePutBackOrDeletedForGoodAndLeavesTheList() {
+        for action in ["放回", "现在彻底删除"] {
+            let app = DemoApp.launch("next-21-her-chat-trash")
+            let first = trashRow("2 轮", in: app)
+            let second = trashRow("5 轮", in: app)
+            XCTAssertTrue(first.waitForExistence(timeout: 10), "the trash does not list the newest deletion")
+            XCTAssertTrue(second.exists, "the trash does not list the older deletion")
+            XCTAssertTrue(first.label.contains("还剩 7 天"), "the row does not say how long is left, it reads \(first.label)")
+            first.tap()
+            let button = app.buttons[action].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 5), "\(action) is not offered")
+            for detail in ["2 轮", "2 条", "1 个", "7 天后彻底删除。"] {
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", detail)).firstMatch.exists || trashRow(detail, in: app).exists, "the page does not show \(detail)")
+            }
+            button.tap()
+            XCTAssertTrue(second.waitForExistence(timeout: 5), "\(action) did not go back to the list")
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !first.exists }, "\(action) left the deletion in the list")
+            app.terminate()
+        }
+    }
+
+    func testAnEmptyTrashSaysSoAndOffersNothingToPutBack() {
+        let app = DemoApp.launch("next-21-her-chat-trash-empty")
+        XCTAssertTrue(app.staticTexts["回收站是空的"].firstMatch.waitForExistence(timeout: 10), "an empty trash does not say so")
+        XCTAssertFalse(trashRow("轮", in: app).exists, "an empty trash lists something")
+        app.terminate()
+        let trashed = DemoApp.launch("next-21-her-trashed-chat")
+        XCTAssertTrue(trashed.buttons["放回"].firstMatch.waitForExistence(timeout: 10), "a trashed chat cannot be put back")
+        XCTAssertFalse(trashed.staticTexts["回收站是空的"].exists, "a trashed chat says the trash is empty")
+    }
+
+    func testTwoDeletionsFromTheSameDayCanBeToldApartInTheTrash() {
+        let app = DemoApp.launch("next-21-her-chat-trash-real-length")
+        let alike = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "删的"))
+        XCTAssertTrue(alike.firstMatch.waitForExistence(timeout: 10), "deletions from the same day do not say when they were deleted")
+        XCTAssertEqual(alike.count, 2, "only the two that look the same should say when")
+        XCTAssertNotEqual(alike.element(boundBy: 0).label, alike.element(boundBy: 1).label)
+        attachScreenshot("chat-trash-real-length", app: app)
+    }
+
+    func testChosenDaysAreDeletedTogetherAndEndUpInTheTrash() {
+        let app = DemoApp.launch("next-21-her-chat-days")
+        let days = app.buttons.matching(identifier: "chat.days.day")
+        XCTAssertTrue(days.firstMatch.waitForExistence(timeout: 10), "the page lists no days")
+        let count = days.count
+        let delete = app.buttons["chat.days.delete"]
+        XCTAssertFalse(delete.isEnabled, "days can be deleted before any is chosen")
+        let all = app.buttons["chat.days.all"]
+        all.tap()
+        XCTAssertTrue(delete.label.contains("删除 \(count) 天"), "choosing all reads \(delete.label)")
+        all.tap()
+        XCTAssertFalse(delete.isEnabled, "nothing is chosen, yet it can be deleted")
+        let first = days.element(boundBy: 0)
+        let rounds = first.label
+        first.tap()
+        days.element(boundBy: 1).tap()
+        XCTAssertTrue(first.isSelected, "the tapped day is not marked, it reads \(rounds)")
+        delete.tap()
+        XCTAssertTrue(app.staticTexts["删除这 2 天的聊天"].firstMatch.waitForExistence(timeout: 5), "the sheet does not name the two days")
+        app.buttons["chat.deletion.confirm"].firstMatch.tap()
+        XCTAssertTrue(trashRow("13 轮", in: app).waitForExistence(timeout: 5), "the two days did not go to the trash as one deletion")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["删除聊天"].firstMatch.tap()
+        XCTAssertTrue(days.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(days.count, count - 2, "the deleted days are still offered")
+    }
+
+    func testNoDaysAreOfferedWhenThereIsNoChat() {
+        let app = DemoApp.launch("next-21-her-chat-days-empty")
+        XCTAssertTrue(app.staticTexts["没有聊天了"].firstMatch.waitForExistence(timeout: 10), "a page without chats does not say so")
+        XCTAssertFalse(app.buttons["chat.days.delete"].exists, "there is nothing to delete, yet the button is there")
+        XCTAssertFalse(app.buttons["chat.days.all"].exists)
+    }
+
+    private func trashRow(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
     func testTheAppearanceChoiceStartsOnSystemAndOnlyTheTappedChoiceIsSelected() throws {
@@ -499,6 +611,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["做出来的"].exists, "what was made is not listed")
         app.buttons.matching(identifier: "project.file").matching(NSPredicate(format: "label CONTAINS %@", "怎么邀请同事")).firstMatch.tap()
         XCTAssertTrue(app.texts(containing: "把链接发给同事").firstMatch.waitForExistence(timeout: 15), "a finished file does not open")
+        XCTAssertFalse(app.texts(containing: "去北海带的东西").firstMatch.exists, "another file opens in place of the one tapped")
         app.terminate()
 
         let empty = DemoApp.launch("next-19-project-plan-empty")
@@ -690,6 +803,103 @@ final class SettingsPagesTests: XCTestCase {
         let empty = DemoApp.launch("next-20-mailbox-accounts-empty")
         XCTAssertTrue(empty.staticTexts["还没有注册过网站"].waitForExistence(timeout: 10), "an empty list says nothing")
         XCTAssertFalse(empty.buttons["mailbox-account-shop.example"].exists, "an empty list shows an account")
+    }
+
+    func testHimawarisPhoneShowsItsNumberAndTurnsOffAndOnAgain() throws {
+        let app = DemoApp.launch("next-23-phone")
+        let number = app.descendants(matching: .any)["phone-number"].firstMatch
+        XCTAssertTrue(number.waitForExistence(timeout: 10), "the phone page has no number")
+        XCTAssertTrue(app.descendants(matching: .any)["phone-spent"].firstMatch.exists, "the phone page does not say what was spent")
+        let power = app.buttons["phone-power"]
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(power, in: app), "the phone page has no off button")
+        XCTAssertEqual(power.label, "停用电话")
+        XCTAssertFalse(app.staticTexts["停用以后不打也不接，以前的通话文字还在。"].exists, "a phone that is on says it is off")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "重新启用" }, "turning the phone off did not offer turning it on")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "停用电话" }, "turning the phone on again did not take")
+    }
+
+    func testTheHimawariPageSaysThePhoneIsOffAndHidesItWhereThereIsNone() throws {
+        let off = DemoApp.launch("next-23-phone-off")
+        let row = off.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Himawari 的电话")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the Himawari page has no phone row")
+        XCTAssertTrue(row.label.contains("停用了"), "the row does not say the phone is off: \(row.label)")
+        off.terminate()
+
+        let none = DemoApp.launch("next-23-her-no-phone")
+        XCTAssertTrue(none.buttons["设置"].waitForExistence(timeout: 10), "the Himawari page did not load")
+        XCTAssertFalse(none.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Himawari 的电话")).firstMatch.exists, "a server without a phone still shows the row")
+    }
+
+    func testEveryCallIsListedWithItsResultAndOpensToWhatBothSidesSaid() throws {
+        let app = DemoApp.launch("next-23-phone-calls")
+        let booked = app.buttons["phone-call-call-booked"]
+        XCTAssertTrue(booked.waitForExistence(timeout: 10), "the booked call has no row")
+        XCTAssertTrue(booked.label.contains("订好了"), "the row does not say it was booked: \(booked.label)")
+        let refused = app.buttons["phone-call-call-refused"]
+        XCTAssertFalse(refused.label.contains("订好了"), "a refused call is called booked: \(refused.label)")
+        XCTAssertTrue(refused.label.contains("不接 AI 电话"), "the refused call does not say why: \(refused.label)")
+        booked.tap()
+        for words in ["18 点半有位", "问问有没有吧台", "没有录音"] {
+            let said = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { DemoApp.scrollUntilOnScreen(said, in: app) }, "the call does not show \(words)")
+        }
+        app.terminate()
+
+        let empty = DemoApp.launch("next-23-phone-calls-empty")
+        XCTAssertTrue(empty.staticTexts["还没有电话"].waitForExistence(timeout: 10), "a phone without calls says nothing")
+        XCTAssertFalse(empty.buttons["phone-call-call-booked"].exists, "a phone without calls lists one")
+    }
+
+    func testACallThatCameInSaysWhoLeftWhatMessageAndNoCost() throws {
+        let app = DemoApp.launch("next-23-phone-calls")
+        let message = app.buttons["phone-call-call-message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 10), "the call that came in has no row")
+        for words in ["来电", "留了话"] {
+            XCTAssertTrue(message.label.contains(words), "the row does not say \(words): \(message.label)")
+        }
+        XCTAssertFalse(app.buttons["phone-call-call-booked"].label.contains("来电"), "a call it made is listed as one that came in")
+        message.tap()
+        XCTAssertTrue(app.navigationBars["来电文字"].waitForExistence(timeout: 5), "the message page has another title")
+        for words in ["周六停车场在施工", "没有录音"] {
+            let said = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { DemoApp.scrollUntilOnScreen(said, in: app) }, "the message does not show \(words)")
+        }
+        XCTAssertFalse(app.staticTexts["话费"].exists, "a call that came in shows a cost")
+    }
+
+    func testTheMonthlyLimitNeverDropsWhatWasTypedAndOnlySavesAWholeNumber() throws {
+        let app = DemoApp.launch("next-23-phone-limit")
+        let limit = app.textFields["phone-limit"]
+        XCTAssertTrue(limit.waitForExistence(timeout: 10), "the limit page has no field")
+        XCTAssertEqual(limit.value as? String, "1500")
+        limit.tap()
+        limit.typeText("a0")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { limit.value as? String == "1500a0" }, "the field dropped something typed right after a letter: \(String(describing: limit.value))")
+        let done = app.buttons["完成"].firstMatch
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !done.isEnabled }, "something that is not a number can be saved")
+        XCTAssertTrue(app.staticTexts["只能填 0 到 1,000,000 的整数。"].waitForExistence(timeout: 5), "nothing says why it cannot be saved")
+        limit.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2) + "0")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { limit.value as? String == "15000" }, "the field is not what was typed: \(String(describing: limit.value))")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { done.isEnabled }, "a whole number cannot be saved")
+        done.tap()
+        let most = app.descendants(matching: .any)["phone-most"].firstMatch
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { most.exists && most.label.contains("15,000") }, "the phone page kept the old limit")
+    }
+
+    func testAPlaceThatRefusedAiIsAllowedAgainAndTheListEmpties() throws {
+        let app = DemoApp.launch("next-23-phone-shops")
+        let allow = app.buttons["phone-allow-+81300000001"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 10), "the shop that refused AI is not listed")
+        allow.tap()
+        XCTAssertTrue(app.staticTexts["还没有"].waitForExistence(timeout: 5), "allowing the only shop left the list as it was")
+        XCTAssertFalse(allow.exists, "the shop is still listed")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-23-phone-shops-empty")
+        XCTAssertTrue(empty.staticTexts["还没有"].waitForExistence(timeout: 10), "an empty list says nothing")
+        XCTAssertFalse(empty.buttons["phone-allow-+81300000001"].exists, "an empty list shows a shop")
     }
 
     func testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays() throws {
@@ -1332,6 +1542,47 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(app.buttons["tasks.step.picture"].exists, "a picture is shown on a device that cannot have it")
         XCTAssertFalse(app.staticTexts[SourceText.zh("HimawariChat", "tasks.photos.picked")].exists, "the step talks about a frame nobody can see")
         attachScreenshot("photo-search-step-elsewhere", app: app)
+    }
+
+    func testTheFilesPageListsTheChosenFoldersAndHidesThemWhenTurnedOff() {
+        let app = DemoApp.launch("next-15-her-phone-folders")
+        let folder = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "iCloud 云盘")).firstMatch
+        let add = app.buttons["phone-folders.add"].firstMatch
+        XCTAssertTrue(folder.waitForExistence(timeout: 10), "the files page does not list the folder that was chosen")
+        XCTAssertTrue(folder.label.contains("只能看") || (folder.value as? String ?? "").contains("只能看"), "the row does not say what Himawari may do there: \(folder.label)")
+        XCTAssertTrue(add.isHittable, "no folder can be added")
+        XCTAssertTrue(ability("files.find", in: app).exists, "looking for files can't be set to ask first")
+        attachScreenshot("phone-folders", app: app)
+        let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "让 Himawari 找你的文件")).firstMatch
+        XCTAssertTrue(DemoApp.flip(toggle, to: "0"), "the files switch did not turn off")
+        XCTAssertTrue(folder.waitForNonExistence(timeout: 5), "the folder is still listed after turning files off")
+        XCTAssertFalse(add.exists, "a folder can still be added while files are off")
+        XCTAssertFalse(ability("files.find", in: app).exists, "the choices still show while files are off")
+        attachScreenshot("phone-folders-off", app: app)
+    }
+
+    func testAFolderSaysWhatChangingMeansOnlyOnceItMayBeChanged() {
+        let app = DemoApp.launch("next-15-her-phone-folder")
+        let note = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "删文件每次都问")).firstMatch
+        let changes = app.buttons["能看能改"].firstMatch
+        XCTAssertTrue(changes.waitForExistence(timeout: 10), "the folder can't be opened up for changes")
+        XCTAssertFalse(note.exists, "a folder that is only read talks about changing files")
+        XCTAssertTrue(DemoApp.tap(changes, until: note), "the page does not say what happens to a file that is changed")
+        attachScreenshot("phone-folder", app: app)
+        XCTAssertTrue(DemoApp.tap(app.buttons["不再让 Himawari 看"].firstMatch, until: app.buttons["phone-folders.add"].firstMatch), "dropping a folder does not go back to the list")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "iCloud 云盘")).firstMatch.exists, "the dropped folder is still listed")
+    }
+
+    func testAFileSearchStepSaysWhichFilesWereReadAndNothingItDidNotLookFor() {
+        let app = DemoApp.launch("next-8-step-files")
+        let found = app.descendants(matching: .any).matching(identifier: "tasks.files.found")
+        let row = { (name: String) in found.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch }
+        XCTAssertTrue(row("房屋租赁合同.pdf").waitForExistence(timeout: 10), "the step does not list the files it found")
+        XCTAssertTrue(row("房屋租赁合同.pdf").label.contains(SourceText.zh("HimawariChat", "tasks.files.read")), "the file that was read is not marked")
+        XCTAssertTrue(row("租车合同.pdf").label.contains(SourceText.zh("HimawariChat", "tasks.files.notOpened")), "the file that was not opened is not marked")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "租、合同")).firstMatch.exists, "the step does not say which words it looked for")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh("HimawariChat", "tasks.files.changed"))).firstMatch.exists, "the step names a condition that was not asked for")
+        attachScreenshot("file-search-step", app: app)
     }
 
     func testTheRemindersPageOffersTheSameThreeAnswers() {

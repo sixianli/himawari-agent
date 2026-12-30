@@ -136,6 +136,12 @@ final class AbilitiesStoreTests: XCTestCase {
         await waiting.refresh()
         XCTAssertEqual(waiting.usableAbilities(under: "calendar"), [])
         XCTAssertEqual(waiting.abilities(under: "calendar").count, 4)
-        XCTAssertEqual(waiting.abilitiesWithoutPermission, [])
+    }
+
+    func testAnAbilityTheSystemHasNoSwitchForIsListedOnItsOwn() async {
+        let model = DeviceActionsModel.demo()
+        await model.refresh()
+        XCTAssertFalse(model.permissions.contains { $0.id == "files" })
+        XCTAssertEqual(model.abilitiesWithoutPermission.map(\.action), ["files.find"])
     }
 }

@@ -4,9 +4,11 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
+import { EXAM_NOT_TAKEN } from "../../scripts/check-incident-runs.mjs";
 import {
   askQuota,
   decideExam,
+  sayUsed,
   shareLeftToExams,
   watchQuota,
 } from "../../scripts/evals/leave-quota-for-production.mjs";
@@ -58,8 +60,8 @@ describe("考试给生产留额度 [I-261229-2yxe]", () => {
   it("Andy 点头的那一场放宽每周和每月，开考时就把这一题最多用的留出来；过了日子、没写日子都照旧一半", () => {
     const until = "2026-12-31T15:00:00Z";
     const during = shareLeftToExams(until, Date.parse("2026-12-29T03:00:00Z"));
-    expect(decideExam(usage(3, 80, 73), during).allowed).toBe(true);
-    expect(decideExam(usage(3, 84, 73), during).allowed).toBe(false);
+    expect(decideExam(usage(3, 87, 73), during).allowed).toBe(true);
+    expect(decideExam(usage(3, 88, 73), during).allowed).toBe(false);
     expect(decideExam(usage(3, 80, 82), during).allowed).toBe(false);
     expect(decideExam(usage(35, 80, 73), during).allowed).toBe(false);
     expect(
@@ -164,6 +166,18 @@ describe("考试给生产留额度 [I-261229-2yxe]", () => {
     });
     expect(child.status).toBe(1);
     expect(child.stdout).toContain("EVAL_QUOTA_KEPT_FOR_PRODUCTION");
+    expect(child.stderr).not.toContain("::error::");
+  });
+
+  it("[I-261230-w2mo] 额度到线才标成“没考”，读不到额度不标；没考就不去查它合进了什么", () => {
+    const source = readFileSync(path.join(repository, script), "utf8");
+    expect(source).toContain(`EXAM_NOT_TAKEN = "${EXAM_NOT_TAKEN}"`);
+    expect(source).toContain("if (!allowed && !unread) console.error(`::error::");
+    const { jobs } = parse(
+      readFileSync(path.join(repository, ".github/workflows/project-github-exam.yml"), "utf8"),
+    );
+    expect(jobs.exam.outputs.taken).toContain("steps.quota.outcome == 'success'");
+    expect(jobs["check-large-repository"].if).toContain("needs.exam.outputs.taken == 'true'");
   });
 
   it("每个用套餐钥匙考试的作业，都先读剩余额度再考", () => {
@@ -199,5 +213,42 @@ describe("考试给生产留额度 [I-261229-2yxe]", () => {
           ),
         name,
       ).toBe(true);
+  });
+
+  it("[I-261229-2yxe] 考完写明这场让三档各涨了多少，中间重算过就说重算过", () => {
+    expect(
+      sayUsed({ rolling: 8, weekly: 86, monthly: 76 }, { rolling: 11, weekly: 88, monthly: 77 }),
+    ).toContain("5 小时 8% → 11%（涨 3%），每周 86% → 88%（涨 2%），每月 76% → 77%（涨 1%）");
+    expect(
+      sayUsed({ rolling: 40, weekly: 86, monthly: 76 }, { rolling: 2, weekly: 87, monthly: 76 }),
+    ).toContain("5 小时 40% → 2%（中间重算过）");
+    expect(decideExam(usage(8, 9, 10)).percents).toEqual({ rolling: 8, weekly: 9, monthly: 10 });
+  });
+
+  it("[I-261229-2yxe] 每个用套餐钥匙考试的作业，考完都再读一次用量", () => {
+    const directory = path.join(repository, ".github/workflows");
+    const missing = [];
+    let exams = 0;
+    for (const file of readdirSync(directory)) {
+      const { jobs } = parse(readFileSync(path.join(directory, file), "utf8"));
+      for (const [name, { steps = [] }] of Object.entries(jobs)) {
+        const starts = steps.findIndex(({ run }) => run?.trim() === `node ${script}`);
+        if (starts < 0) continue;
+        exams += 1;
+        const spends = steps.findLastIndex((step) =>
+          Object.entries(step.env ?? {}).some(
+            ([variable, value]) =>
+              variable !== "EVAL_QUOTA_KEY" &&
+              String(value).includes("secrets.EVAL_OPENCODE_API_KEY"),
+          ),
+        );
+        const reads = steps.findIndex(
+          ({ run, if: when }) => run === `node ${script} --used` && when?.includes("always()"),
+        );
+        if (reads <= Math.max(starts, spends)) missing.push(`${file} ${name}`);
+      }
+    }
+    expect(exams).toBeGreaterThan(5);
+    expect(missing).toEqual([]);
   });
 });

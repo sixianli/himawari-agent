@@ -96,7 +96,3 @@ export function mergedOutsideOrigin(
   const [only] = found;
   return found.size === 1 && only !== undefined && only !== "unchecked" ? only : "outside";
 }
-
-export function isMemoryOriginName(value: unknown): value is MemoryOriginName {
-  return typeof value === "string" && (MEMORY_ORIGIN_NAMES as readonly string[]).includes(value);
-}

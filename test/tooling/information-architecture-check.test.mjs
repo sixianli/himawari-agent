@@ -103,6 +103,7 @@ describe("the Himawari page information architecture check", () => {
       "owed",
       "timers",
       "mailbox",
+      "phone",
     ];
     const before = new Map([
       ...own.map((id) => [id, "own"]),
@@ -145,8 +146,8 @@ describe("the Himawari page information architecture check", () => {
     changed.entries.push({ ...changed.entries.find((entry) => entry.id === "tasks") });
     const source = entrySource
       .replace(
-        "case .files, .projects, .mailbox: .kept",
-        "case .files, .projects, .mailbox: .kept\n        case .timers: .matters",
+        "case .files, .projects, .mailbox, .phone: .kept",
+        "case .files, .projects, .mailbox, .phone: .kept\n        case .timers: .matters",
       )
       .replace("[.own, .kept, .more]", "[.own, .kept, .more, .matters]");
     expect(checkTable({ table: changed, code: entriesInCode(source), pageSource })).toEqual([

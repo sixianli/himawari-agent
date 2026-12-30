@@ -71,6 +71,7 @@ public final class ChatStore {
     @ObservationIgnored let api: DeviceAPI
     @ObservationIgnored private var stepImages = ImageMemory()
     @ObservationIgnored private var detailsChanges = 0
+    private(set) var wordsNotMoved: Set<String> = []
     @ObservationIgnored private var indexes: [String: (index: TranscriptIndex, checkedAt: Int)] = [:]
     @ObservationIgnored private(set) var indexChecks = 0
     @ObservationIgnored private(set) var readings = RunReadings()
@@ -295,11 +296,12 @@ public final class ChatStore {
 
     func transcriptIndex(in threadId: String) -> TranscriptIndex {
         guard let detail = details[threadId] else { return .empty }
+        let writing = streamingVisibleRuns[threadId] ?? []
         let held = indexes[threadId]
-        if let held, held.checkedAt == detailsChanges { return held.index }
+        if let held, held.checkedAt == detailsChanges, held.index.writing == writing { return held.index }
         indexChecks += 1
-        let index = held.map(\.index).flatMap { $0.covers(messages: detail.messages, runs: detail.runs) ? $0 : nil }
-            ?? TranscriptIndex(messages: detail.messages, runs: detail.runs)
+        let index = held.map(\.index).flatMap { $0.covers(messages: detail.messages, runs: detail.runs, writing: writing) ? $0 : nil }
+            ?? TranscriptIndex(messages: detail.messages, runs: detail.runs, writing: writing)
         indexes[threadId] = (index, detailsChanges)
         return index
     }
@@ -469,9 +471,7 @@ public final class ChatStore {
             guard await loadRecent(threadId) else { return false }
             if readWhole.contains(threadId) { return true }
         }
-        guard await read(threadId, afterSequence: 0) else { return false }
-        readWhole.insert(threadId)
-        return true
+        return await read(threadId, afterSequence: 0)
     }
 
     private func loadRecent(_ threadId: String) async -> Bool {
@@ -482,8 +482,11 @@ public final class ChatStore {
         guard !frozen else { return false }
         let acceptedBefore = Set(accepted.filter { $0.threadId == threadId }.map(\.messageId))
         do {
-            let fetched = try await api.fullThread(threadId, afterSequence: start)
-            await take(fetched, in: threadId, acceptedBefore: acceptedBefore) { await self.loadTexts($0) }
+            var fetched = try await api.fullThread(threadId, afterSequence: start)
+            let readsWhole = start == 0 || HeldMessages.changedWhatIsLeft(since: details[threadId], in: fetched)
+            if readsWhole, start > 0 { fetched = try await api.fullThread(threadId) }
+            await take(fetched, readWhole: readsWhole, in: threadId, acceptedBefore: acceptedBefore) { await self.loadTexts($0) }
+            if readsWhole { readWhole.insert(threadId) }
             persist()
             return true
         } catch {
@@ -492,8 +495,9 @@ public final class ChatStore {
         }
     }
 
-    func take(_ fetched: ThreadDetail, in threadId: String, acceptedBefore: Set<String>, texts fetchTexts: ([String]) async -> Void) async {
-        let detail = HeldMessages.keeping(details[threadId], in: fetched)
+    func take(_ fetched: ThreadDetail, readWhole: Bool = true, in threadId: String, acceptedBefore: Set<String>, texts fetchTexts: ([String]) async -> Void) async {
+        let detail = HeldMessages.keeping(details[threadId], in: fetched, readWhole: readWhole)
+        forget(HeldMessages.gone(from: details[threadId], in: detail), leaving: detail)
         for message in detail.messages where texts[message.contentRef] == nil {
             if let sent = sentMessage(listedAs: message.messageId) { texts[message.contentRef] = sent.text }
         }
@@ -512,6 +516,28 @@ public final class ChatStore {
             threads[index] = detail.thread
         }
         await fetchTexts(detail.messages.map(\.contentRef) + [detail.thread.titleRef].compactMap { $0 })
+    }
+
+    private func forget(_ gone: [ThreadMessage], leaving detail: ThreadDetail) {
+        guard !gone.isEmpty else { return }
+        let runs = Set(gone.compactMap(\.runId)).subtracting(detail.messages.compactMap(\.runId))
+        for message in gone {
+            let attached = Set(texts[message.contentRef].map { MessageAttachments.shown($0).attachments.map(\.ref) } ?? [])
+            attachmentImages.forget(where: attached.contains)
+            for ref in attached { fileStages[ref] = nil }
+            texts[message.contentRef] = nil
+        }
+        let files = Set(gone.flatMap { $0.files.map(\.fileId) }).subtracting(detail.messages.flatMap { $0.files.map(\.fileId) })
+        for fileId in files { LocalFileName.remove(fileId: fileId) }
+        for runId in runs {
+            dropStreaming(runId, in: detail.thread.threadId)
+            executions[runId] = nil
+            executionShownThrough[runId] = nil
+            executionsLoadedAfterEnd.remove(runId)
+            roundSummaries[runId] = nil
+            taskTrees[runId] = nil
+            stepImages.forget { $0.hasPrefix("\(runId)#") }
+        }
     }
 
     private func hold(_ detail: ThreadDetail, in threadId: String) {
@@ -589,9 +615,11 @@ public final class ChatStore {
     }
 
     func placeWords(_ messageId: String, changing jobRunId: String?, in threadId: String, by place: PlaceWords) async throws {
+        wordsNotMoved.remove(messageId)
         do {
             try await place(threadId, messageId, jobRunId)
         } catch {
+            wordsNotMoved.insert(messageId)
             await load(threadId)
             throw error
         }
@@ -611,6 +639,21 @@ public final class ChatStore {
         return before
             .filter { stillGoing[$0.key] == nil && run($0.key, in: threadId)?.progress?.line == .done }
             .values.min().map { now.timeIntervalSince($0) }
+    }
+
+    func roundsFinished(since before: [String: Date], in threadId: String) -> [String] {
+        let stillGoing = roundsUnderWay(in: threadId)
+        return before.filter { stillGoing[$0.key] == nil }.sorted { ($0.value, $0.key) < ($1.value, $1.key) }.map(\.key)
+    }
+
+    func answers(ofRounds runIds: [String], in threadId: String) -> [FinishedAnswer] {
+        let index = transcriptIndex(in: threadId)
+        return runIds.compactMap { runId in
+            guard let progress = run(runId, in: threadId)?.progress, progress.line == .done, let question = progress.forMessageId,
+                  let position = index.firstAnswer(ofRun: runId), case let .message(answer) = index.entries[position]
+            else { return nil }
+            return FinishedAnswer(messageId: answer.messageId, runId: runId, question: question)
+        }
     }
 
     func hasOpenMatter(for messageId: String) -> Bool {
@@ -1291,7 +1334,7 @@ public final class ChatStore {
     }
 
     private func persist() {
-        cacheWriter.save(ThreadCacheSnapshot(threads: threads, texts: texts, details: details))
+        cacheWriter.save(ThreadCacheSnapshot.current(threads: threads, texts: texts, details: details))
     }
 
     static func listOrder(_ left: ThreadSummary, _ right: ThreadSummary) -> Bool {

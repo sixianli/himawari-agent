@@ -187,6 +187,7 @@ export { NOTHING_SAID } from "./services/nothing-said.js";
 export { localizeUtcInstants, ownerLocalTimestamp } from "./services/owner-day.js";
 export { fixedTimeZone } from "./services/owner-time-zone-book.js";
 export { textHoldsQuote } from "./services/quoted-words.js";
+export { SILENT_AFTER_MS } from "./services/round-progress.js";
 export {
   isOwnerTellCall,
   isReplySkipCall,

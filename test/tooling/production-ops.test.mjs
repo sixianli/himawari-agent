@@ -1853,6 +1853,8 @@ db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p5', 'runtime_hist
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p7', 'runtime_history', 'snapshot:runtime-history-1')");
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p6', 'trace', 'runtime:run:main:7:message:runtime-payload:01J9')");
 db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at);
+db.exec("CREATE TABLE perception_records (type TEXT, evidence TEXT)");
+db.exec("INSERT INTO perception_records VALUES ('photo.asset', 'secret dinner'), ('photo.asset', 'x'), ('location.visit', 'secret dinner')");
 db.exec("CREATE TABLE web_push_outbox (kind TEXT, channel TEXT, created_at TEXT)");
 db.prepare("INSERT INTO web_push_outbox VALUES ('run', 'apns', ?)").run(at);
 db.exec("INSERT INTO web_push_outbox VALUES ('reminder', 'web_push', '2026-10-01T00:00:00.000Z')");
@@ -1880,8 +1882,9 @@ db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T0
       "OPS_DB_RUN_LOGS expired_runs=absent trace_rows=1 oldest_trace=",
     );
     expect(child.stdout).toContain(
-      "OPS_DB_TABLE_ROWS payloads=7 run_payload_artifacts=7 runs=1 trace_events=1 web_push_attempts=2 web_push_outbox=2",
+      "OPS_DB_TABLE_ROWS payloads=7 perception_records=3 run_payload_artifacts=7 runs=1 trace_events=1 web_push_attempts=2 web_push_outbox=2",
     );
+    expect(child.stdout).toContain("OPS_DB_PERCEPTION_TYPES location.visit=1 photo.asset=2\n");
     expect(child.stdout).toMatch(/OPS_DB_OBJECT payloads 7\.\dMB/);
     expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE trace rows=2 5.0MB");
     expect(child.stdout).toContain(`OPS_DB_PAYLOAD_DAY ${now.slice(0, 10)} trace rows=2 5.0MB`);
@@ -4590,7 +4593,9 @@ else if (!held[verb]) process.exit(1);
     );
     expect(child.stdout).not.toContain("secret-bucket");
     expect(child.stdout).not.toContain("secret dinner");
-    expect(readFileSync(calls, "utf8")).toBe(`--settings ${settings} status\n`);
+    expect(readFileSync(calls, "utf8")).toBe(
+      `--settings ${settings} status\n--settings ${settings} expiring --max-days 30\n`,
+    );
     expect(child.stdout).toContain("OPS_DONE");
   });
 
@@ -4686,10 +4691,18 @@ else if (!held[verb]) process.exit(1);
       HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
     });
     expect(child.status, child.stderr).toBe(0);
-    expect(existsSync(path.join(directory, ".ops-fsync-probe"))).toBe(false);
-    expect(child.stdout).toMatch(
-      /OPS_BACKUP_SAMPLE t=\d+s phase=other .*io_psi=\S+ cpu_psi=\S+ mem_psi=\S+ load=\S+ avail=\d+MB swap_used=-?\d+MB dirty=\d+MB writeback=\d+MB db_read=\d+ms fsync=\d+ms/,
+    expect(readdirSync(directory).filter((name) => name.startsWith(".ops-fsync-probe"))).toEqual(
+      [],
     );
+    expect(child.stdout).toMatch(
+      /OPS_BACKUP_SAMPLE t=\d+s phase=other .*io_psi=\S+ cpu_psi=\S+ mem_psi=\S+ load=\S+ avail=\d+MB swap_used=-?\d+MB dirty=\d+MB writeback=\d+MB db_read=\d+ms fsync=\d+ms overwrite_fsync=[\d.]+\/[\d.]+\/[\d.]+ms overwrite_fdatasync=[\d.]+\/[\d.]+\/[\d.]+ms/,
+    );
+    for (const name of ["overwrite_fsync", "overwrite_fdatasync"])
+      expect(child.stdout).toMatch(
+        new RegExp(
+          `OPS_BACKUP_OVERWRITE ${name} samples=\\d{2,} p50/p99/max=[\\d.]+/[\\d.]+/[\\d.]+ms`,
+        ),
+      );
     expect(child.stdout).toMatch(
       /OPS_BACKUP_WRITEBACK dirty_background_bytes=\S+ dirty_bytes=\S+ dirty_background_ratio=\S+ dirty_ratio=\S+/,
     );

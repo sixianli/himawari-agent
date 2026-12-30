@@ -810,6 +810,8 @@ class BrowserError extends Error {
   }
 }
 
+const didNotOpen = (page) => page.url().startsWith("chrome-error:");
+
 class NothingShown extends BrowserError {
   constructor(detail) {
     super("BROWSER_NAVIGATION_FAILED", detail);
@@ -848,6 +850,7 @@ const launchAt = (place) => ({
     ...(place ? { LANGUAGE: place.locale, TZ: place.timeZone } : {}),
   },
   args: [
+    "--disable-auto-reload",
     `--force-device-scale-factor=${MOVING_SCALE}`,
     ...(place ? [`--accept-lang=${place.locale}`] : []),
   ],
@@ -1931,7 +1934,7 @@ class BrowserSession {
     const result = await this.#act(request, proxy);
     if (request.stepImageQuality === undefined || result.withheld) return result;
     const page = this.#page;
-    if (!page || page.isClosed() || this.#popUps.open) return result;
+    if (!page || page.isClosed() || this.#popUps.open || didNotOpen(page)) return result;
     const data = await this.#shapes
       .picture(page, {
         format: "jpeg",
@@ -2146,6 +2149,11 @@ class BrowserSession {
 
     if (request.action === "screenshot") {
       const page = this.page();
+      if (didNotOpen(page))
+        throw new BrowserError(
+          "BROWSER_NAVIGATION_FAILED",
+          "there is no picture: this page did not open",
+        );
       if (await this.#showsSecret(page, request))
         return { ...(await this.#result(request, false)), secretOnPage: true };
       const data = await this.#shapes.picture(page, {

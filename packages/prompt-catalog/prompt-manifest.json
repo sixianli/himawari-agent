@@ -1,8 +1,8 @@
 {
   "acceptance.brief": {
-    "sha256": "166f28c710d6917dd810c3cceef5eef59b3d9aadc44a8d2309511219b6676b24",
-    "changedIn": "ADR 0366",
-    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+    "sha256": "e0b01d13e76be146c540a6a907ab6f052805a0d5daf0da04a1dda2e4379100aa",
+    "changedIn": "ADR 0414",
+    "reason": "验收多附一栏用户的原话：写作网站那场考试里，验的人只拿到统筹转述的要求和仓库里自己写的约定，约定写错了没人发现"
   },
   "acceptance.not-reported": {
     "sha256": "5506d6887f6295ce31f53dcbdec953387e760a8f75f2f7070847a447d7312c0c",
@@ -390,9 +390,14 @@
     }
   },
   "chat.identity": {
-    "sha256": "16c8bc43b8dc2fa073fc21206a5afb75d7405b1d37b909a4173933bb62260e3d",
-    "changedIn": "ADR 0369、0377、0390、0397、0400、0410、0417",
-    "reason": "性格和倾向搬进 Soul：“主动”一节改成“你自己想到的事”，只留要遵守的做法；“回答方式”只留两条；“小事拿不准就做完”删掉；说原因要重现过或有出处、自测要在真的程序里跑（I-261228-i0t0）。之前的改动不变"
+    "sha256": "71adbb067e5e424033b0246363a268f699d4cb8e672fc15426ec72916c945001",
+    "changedIn": "ADR 0369、0377、0390、0397、0400、0410、0417、0429",
+    "reason": "查东西一次发出，从“查资料”扩大到读文件、读邮件、看日程、找以前的对话这些只看不改、互不依赖的步骤（ADR 0429 决定 7）。之前的改动不变"
+  },
+  "chat.mentions": {
+    "sha256": "e88a4b5d6d90f0987ba88f5ccde9ef990e6bf5dd4114ccc5d90a100a64faa10b",
+    "changedIn": "ADR 0375",
+    "reason": "新增：删几轮聊天前，从后来的对话里找出又说到同一件事的那几轮"
   },
   "chat.message-effort-question": {
     "sha256": "4abcb3fb9228ac188943295374017ba6ca059e258672888b640b9b4ec7cac5e1",
@@ -450,9 +455,9 @@
     "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "chat.runtime-environment.device-now": {
-    "sha256": "83a887ec8484a5cde47f58c959a9fa815a5d3f289c6bbf5af2babfa1c79ede63",
+    "sha256": "032e982e2c3fa21bfb848bc8c147ca32cee0e9d314ec0b840f61d7be384d3df2",
     "changedIn": "ADR 0427",
-    "reason": "照片当场在手机里找、小图由模型自己看，没找到分四种说清；服务器不再记照片时间地点"
+    "reason": "LINE 的聊天请用户导出后分享过来，整份的要读到最后一行"
   },
   "chat.runtime-environment.fetch": {
     "sha256": "73974a08ac6df3a5261dd39a1c6ea5f947c37373d21b8d6b7ac93a3c24a97433",
@@ -694,6 +699,11 @@
     "changedIn": "ADR 0418",
     "reason": "你在回执里改成“不是改这件”以后，告诉那件活把照这句改过的地方改回去"
   },
+  "chat.turn.recall-arrived": {
+    "sha256": "c6bf0eed768c90103f7266719fd19472096eb7a78be9fd712e256ad06f687c59",
+    "changedIn": "ADR 0429",
+    "reason": "先问模型、同时挑以前的内容；挑出来就作废那次回复，把资料接在末尾重问，这句跟在资料后面"
+  },
   "chat.turn.runtime-environment-changes-marker": {
     "sha256": "633e250bcb3e549ac67de4424588f6e1a98bd0d449ba360728ecb3cd44723f4c",
     "changedIn": "ADR 0387",
@@ -815,9 +825,9 @@
     "reason": "新增：真实记忆回忆评测的出题、作答、判分提示词"
   },
   "files.attached.card": {
-    "sha256": "f76402ca0febf3cca1b6b3e920972871942ee89f4a6c6b5fdbd699039c97b732",
-    "changedIn": "ADR 0332",
-    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+    "sha256": "e0f010a0ec4afe969b62eb6e3d3c31824090e716066761da167a1c8a8a4c5a24",
+    "changedIn": "ADR 0427",
+    "reason": "LINE 的聊天请用户导出后分享过来，整份的要读到最后一行"
   },
   "files.attached.more-headings": {
     "sha256": "e011c211b1e34582e2f355ff13ba6ce0e8cb4335fa3a824b851ca0cdd7593665",
@@ -1604,6 +1614,11 @@
     "changedIn": "ADR 0311",
     "reason": "发信缺发信权限时程序挂上授权按钮，按钮上的字"
   },
+  "options.launch.delete-chats-label": {
+    "sha256": "034c2f7e68b9668b790663e9f796d0651947d9ffb2795f7677db6f68d2d1657d",
+    "changedIn": "ADR 0375",
+    "reason": "新增：删聊天按钮上的字，写清点了是先看单子、不是直接删"
+  },
   "owed.board.empty": {
     "sha256": "918a11176b16449b72e66a6f661cf227da94adf20ef0ef1dfbb823a2915df945",
     "changedIn": "I-261225-f0qx",
@@ -1739,6 +1754,11 @@
     "changedIn": "ADR 0402",
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
   },
+  "phone.back-again": {
+    "sha256": "8ceedf29a7e8f9fb64fea6a01c9614e49d66bd834edff74cf7b5b6ae03f63139",
+    "changedIn": "ADR 0402",
+    "reason": "用户自己说完交还以后，照实告诉店家又换回 AI"
+  },
   "phone.card": {
     "sha256": "ae546fda8100c28d864785367e0d710011b1c7f4ec61e2737f88b65da3a15ac2",
     "changedIn": "ADR 0402",
@@ -1759,10 +1779,30 @@
     "changedIn": "ADR 0402",
     "reason": "模拟电话重考：说“没有别的事了”“这次只是来问问”时把握不够而拦下，写明说这通电话本身不是个人信息"
   },
+  "phone.greeting": {
+    "sha256": "eb53c07aadda864863cabd056977640c512ad5a709e81dd6409979f80b5a5944",
+    "changedIn": "ADR 0402",
+    "reason": "不认识的号码打来时放的录音：只说自己是 AI、会记成文字，不出现用户的任何信息"
+  },
+  "phone.greeting-for-someone": {
+    "sha256": "acdb8d1a33de95917cb8fd6b8fb19df8acdf65499fa67ad8e2ddef0919517601",
+    "changedIn": "ADR 0402",
+    "reason": "打过电话的店家打回来时放的录音：说明是谁的 AI 助理、会记成文字转告"
+  },
   "phone.lead-already-said": {
     "sha256": "05cc388d1c00ae73fe686161f7bd27a3e67f3eb799207d41160d5ba745d843c4",
     "changedIn": "ADR 0402",
     "reason": "听完到开口中位 2.3 秒：让模型先写一句固定的开头，马上放出去，趁这时写完并核对后半句"
+  },
+  "phone.meaning": {
+    "sha256": "56f65acb379c570139d8e0f3c56b94992691baf6df65830220e0004b32f0aa72",
+    "changedIn": "ADR 0402",
+    "reason": "通话中要给用户看日文和中文两种字，译文由套餐里的模型写，不挡住说话"
+  },
+  "phone.message-taken": {
+    "sha256": "f33b6369b21d4e9cfa26c3c36c31ceed79585261cde83bedfb965b3f0891db9d",
+    "changedIn": "ADR 0402",
+    "reason": "对方说完以后放的录音：说会转告，不替用户答应任何事"
   },
   "phone.no-answer": {
     "sha256": "2ccc5c7b6eca170d2c68a3c4df05a3d209847328a47aad26c108cd9a3d950027",
@@ -1794,6 +1834,11 @@
     "changedIn": "ADR 0402",
     "reason": "卡上给第一句日语配中文意思，点头前能看懂"
   },
+  "phone.owner-comes": {
+    "sha256": "cb9b8df0516b857f8c4bc3024c3cf54f21d25eedf862e2184aaa682a1e70a76d",
+    "changedIn": "ADR 0402",
+    "reason": "用户点“我来说”时先告诉店家换本人来说，用户的声音这之后才放出去"
+  },
   "phone.owner-said-no": {
     "sha256": "eb4b5ad4c0f3b3b0bfef5fb435992d776c6e74ddf1abbad627db326037d1cdc9",
     "changedIn": "ADR 0402",
@@ -1803,6 +1848,16 @@
     "sha256": "820535bae72a06509f28146fa18ba6566029eebbd83fcab730a3df28965fa6c4",
     "changedIn": "ADR 0402",
     "reason": "用户当场点了同意，只放行这一个条件"
+  },
+  "phone.owner-talked": {
+    "sha256": "947837d4cad95c7740fe2ea3c41fd231ef4aff3c0d6ea36d59b947ba101857f5",
+    "changedIn": "ADR 0402",
+    "reason": "本人直接说的话不听写，要让对话模型知道自己没听到，别当成已经答应"
+  },
+  "phone.owner-wrote": {
+    "sha256": "5e963adedd4d25530574406e7d11b2133a4c0d935e1019ee065b3ab178f780e8",
+    "changedIn": "ADR 0402",
+    "reason": "用户打字插话时交给对话模型去说；能答应的范围不因为打字变大"
   },
   "phone.read-back": {
     "sha256": "a1c8770f51ba33133d23f67f12245289adf6ace57782175e6d565b1b3f76859f",
@@ -1935,9 +1990,9 @@
     "reason": "做完整项目：开一条在自己的联网电脑里做的线、给它的任务说明、断了接着做、几次都断怎么说、电脑里编程代理的规矩"
   },
   "projects.contract.keeps": {
-    "sha256": "9bd6888bd51bc212d14af204d82b62779e9a693614363a77b941f92f837723fa",
+    "sha256": "f5fab22080aec4213960a738a7ec103068ea9cc4d44df4ed478d3c44b71c56f4",
     "changedIn": "ADR 0414",
-    "reason": "统筹第 3 步：几件共用的约定存成仓库里的文件，只有一件能改，别的照着做，改了由程序通知"
+    "reason": "约定要照用户点名的规格原文写，自己定的单独列；考试里约定把原文写明的一条改成了相反的，后面几件全照着错的做"
   },
   "projects.contract.not-yours": {
     "sha256": "f14035eb372b0a95e040dd4a6a21b15e9c4c50f08e98feb98354a6f8c90e29c1",
@@ -1975,9 +2030,9 @@
     "reason": "每个项目一个统筹：主对话只带话，统筹定计划、派活、对用户说话"
   },
   "projects.coordinator.identity": {
-    "sha256": "1e144e02d313a74109327557bb41350b722bd33b8f19813d0972a55921f6fa8d",
+    "sha256": "c31e14f0290d153817b2c04378c930a61652e42db6945200ece43cd86434bb88",
     "changedIn": "ADR 0414",
-    "reason": "ADR 0414 决定 15：能打开的一版攒着等用户回来只说一条，几件要定的一次点完"
+    "reason": "派活时把用户点名的规格网址写进用得到它的每一件，验收才知道去对原文"
   },
   "projects.coordinator.line-asked": {
     "sha256": "e1ceb58676c8c7e2c4d9f3d852489f2a988b7316005c262ec5b277434b44d977",
@@ -2770,9 +2825,9 @@
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
   },
   "subthreads.identity": {
-    "sha256": "0ae42d0a9f053d989658c10d43c52dcc25c2ab2ed08d133d45ead750f2ea2c40",
-    "changedIn": "ADR 0377",
-    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+    "sha256": "4797858a977d7f4db36840ec7f75ec41f7d59f23ba011043bda2fb82bd00436b",
+    "changedIn": "ADR 0377、0429",
+    "reason": "查东西一次发出，从“查资料”扩大到读文件、读邮件、看日程、找以前的对话这些只看不改、互不依赖的步骤（ADR 0429 决定 7）。之前的改动不变"
   },
   "subthreads.messages.preface": {
     "sha256": "4743f9c2daadcc2aa393d31aef6cdf3ca2971ceb8192ea237dbedddbac7a3f20",
@@ -3859,6 +3914,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.chat-deletion-offer": {
+    "sha256": "2b063da149bec39e0463bf19bc6bfc11283d3a5a59e2c73f1eb4b768daea0d84",
+    "changedIn": "ADR 0375",
+    "reason": "新增：用户说要删聊天时，先找出是哪几轮，再放一个打开删除单子的按钮；删除只由用户自己点"
+  },
   "tools.conversation-open": {
     "sha256": "a5c0c723f059b74c82c0ae45594857950aba6e9ca0f98e852053ba32b8e23c52",
     "changedIn": "ADR 0286",
@@ -3875,9 +3935,9 @@
     "reason": "条件任务说明直接写清 created_by 三个值的意思：PR 1376 删了 scheduled_task_create 对 self 的解释，这里原来指过去"
   },
   "tools.device-action": {
-    "sha256": "7966659fcbb798c35875951d8cef72c5507e128d5bd32fdf222be6cf391acd8e",
+    "sha256": "16e6f2164795a9631174637f8a42a8a572a997c46e5b29213114768f9d43f83c",
     "changedIn": "ADR 0427",
-    "reason": "照片当场在手机里找、小图由模型自己看，没找到分四种说清；服务器不再记照片时间地点"
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
   },
   "tools.device-action.action": {
     "sha256": "1c0a39432b9056d8e87471848502835a32a47a802feb20cc04613960800249ac",
@@ -4239,6 +4299,11 @@
     "changedIn": "ADR 0311",
     "reason": "新增：通用连接的 app_action 工具，Himawari 用主人连接的应用时看到的说明"
   },
+  "tools.result.app-action.unsupported": {
+    "sha256": "9a0195ee69181f0a070147d57441603618f3b1e88262141929f4f1a9d4326f03",
+    "changedIn": "ADR 0427",
+    "reason": "应用要用户填的不是一句同意时，照实说没做"
+  },
   "tools.result.app-code.error": {
     "sha256": "81db7fa6209ad2d36f293f29bf930745abc46cbaf218ec9b56172ab87c2934ff",
     "changedIn": "提示词改版 PR②",
@@ -4263,6 +4328,11 @@
     "sha256": "56ca3ba7a833898a54240b9ad421ba8375307b29e3b91ca0ffd8c7b441f98e47",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.result.chat-deletion-offer.rejected": {
+    "sha256": "93436f7a87020a6226d21ec8c71e565956b68316f9a66a81d1e8ab9f9045fdd2",
+    "changedIn": "ADR 0375",
+    "reason": "新增：删除按钮没放上时告诉模型怎么改，免得它说已经删了"
   },
   "tools.result.device-action.awaiting-device": {
     "sha256": "a387533eb0d1442406e9a08ceddee8a7d6a36e7473d3bb0493aa4b814b1fab03",
@@ -4429,6 +4499,31 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.result.device-action.usage.files-change": {
+    "sha256": "f04b2b08dc78f0e58b145c92acd523cec8abed436865a134c55225e8df63e78e",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.device-action.usage.files-delete": {
+    "sha256": "1f59250964d895f9ca126f6feb3f8d2576fb61debf83e99531deb506d0b6bd54",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.device-action.usage.files-find": {
+    "sha256": "6033099b089a5d8b4b18b34a3b74f315e08d29ef0fb1481f41062abb88f1f1ea",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.device-action.usage.files-open": {
+    "sha256": "cedd46c87f01f89dd59af547563750bbe0819c4294b396a1831ceb5801739c97",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.device-action.usage.files-save": {
+    "sha256": "bd29ee99539e7bce7782feef4b2ac947819e660941ebf2eec36b3a4ad01fcb79",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
   "tools.result.device-action.usage.health-read": {
     "sha256": "1c754ba3c45a6e1b3ffb908078510afa25d285648abda8831d31012b5e5cec2a",
     "changedIn": "ADR 0380",
@@ -4498,6 +4593,61 @@
     "sha256": "c22cdde8beb14daa8c158e308cde9f63623a2134cebd410cbb7a6afe84918090",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.result.files.changed-since": {
+    "sha256": "02262e2c6f107f7b8e64a749c936c8beaed22cbb0cbb4b9eb05affdfbe04510f",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.locked": {
+    "sha256": "fa6f790c7341432cb8003f4ea00d10d50aa252bb33bb4e1378c715d082087b5c",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.name-taken": {
+    "sha256": "61bf3df5201fa4e14a25d521fee65de51bdf6ae050948e07c09b889838164d3a",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.no-folder": {
+    "sha256": "f7d851ad2bc7b434d40062762d16c3d1ffa514069bbf6e42e2ae410c575c1962",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.none": {
+    "sha256": "bb11f664a7f81220d5b4b3fed556933900b8b058c494f1ff63ab6e479f5643c8",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.not-fetched": {
+    "sha256": "ef08ac1b2ebe67c89eca7af10e877f6aae24c2b5ab30d6999ec116bf4d3fde4b",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.partial": {
+    "sha256": "0ca65413b1470cedd41c7758638d0c3f273828a174ff1d494f060854af066069",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.source-missing": {
+    "sha256": "42b989bd984f1dee54f363927551d0893794e5748d8eaca46cf5e48ef77feff6",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.switched-off": {
+    "sha256": "231ab5a9e95e4466bb27d33c5e0401ae47d8ffa7b05070daabfecd792dc1e036",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.unreachable": {
+    "sha256": "47bc3fab7231f4b2a6e5bc202c67984b2d80d5b919114f267cf3dc5a732b1152",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.files.view-only": {
+    "sha256": "93e9b2f4d772098e0f1dc8e64c4e092696b6a3b1be5a70ef0e26943c9ac0cda6",
+    "changedIn": "ADR 0427",
+    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
   },
   "tools.result.health-read.fallback": {
     "sha256": "1c14d309768d42c7c1f901b6280c67f2fe5195e28a970b56ece83cbec8941cf5",
@@ -5093,5 +5243,35 @@
     "sha256": "b3b5ffc93ceba9c20689fc415711c1da91cbb05dfb756d5afcbdf2d5214b33c2",
     "changedIn": "ADR 0365",
     "reason": "每句话先判断是要办事、随口聊还是叫安静；告诉判断模型正在办什么、刚念过什么，追问同一件事不再开新任务"
+  },
+  "acceptance.user-words": {
+    "sha256": "c0fbe7c5cd63b14d22a034785d5259363d78bf0e62ab96018dcc057b171b9509",
+    "changedIn": "ADR 0414",
+    "reason": "把用户原话由程序照抄给验收的人，对不上的照原话算"
+  },
+  "projects.next.final-check": {
+    "sha256": "f15bcfa957de1406c896af86c7cae1de97ff5b6d21ddd55e3961fee819cb9524",
+    "changedIn": "ADR 0414",
+    "reason": "同上，要总验的项目的下一步"
+  },
+  "projects.next.say-done": {
+    "sha256": "6222b2f346bbb7e06cde8c593ff2f085ec3a219d82d67e324c3aed94be4fa16d",
+    "changedIn": "ADR 0414",
+    "reason": "同上，不用总验的项目的下一步"
+  },
+  "projects.requirement.after-refusal": {
+    "sha256": "30248ab0d1749a4c9505d95e5c96df97a06d503380ccc79cc1433156a673911a",
+    "changedIn": "ADR 0414",
+    "reason": "每次验收和总验都固定有一条：拒绝一次以后接着用还对；考试里拒绝以后紧接着的下一个请求会出错，几道验收都没试到"
+  },
+  "projects.requirement.user-words": {
+    "sha256": "f83c4eb4ec69d203d3f2ed62d414496825b9ebc63033826c5f064de56e253ddf",
+    "changedIn": "ADR 0414",
+    "reason": "每次验收和总验都固定有一条对着用户原话和他点名的规格原文核"
+  },
+  "projects.result.all-in-main": {
+    "sha256": "8fbd762193bb42dade2bd1cd661ec6f3ff51f7785f1a9d97cbe33013c3cd5227",
+    "changedIn": "ADR 0414",
+    "reason": "最后一件合好时主分支检查还没跑完，总验开不了；跑完以后由程序再叫一次统筹，不然项目一直停着"
   }
 }

@@ -44,11 +44,13 @@ import {
   type ToolPlaceMark,
   WEB_FETCH_MAXIMUM_OFFSET,
 } from "@himawari-agent/application";
+import type { AppConfirmation } from "@himawari-agent/platform-node";
 import {
   renderPrompt,
   STEP_STOPPED_FOR_OWNER,
   TOOL_RESULT_APP_ACTION_FAILED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
+  TOOL_RESULT_CHAT_DELETION_OFFER_REJECTED,
   TOOL_RESULT_CONVERSATION_INPUT_INVALID,
   TOOL_RESULT_CONVERSATION_UNAVAILABLE,
   TOOL_RESULT_DEVICE_ACTION_UNAVAILABLE,
@@ -147,6 +149,11 @@ import {
   browserToolDescriptors,
   type ProductionBrowserTools,
 } from "./production-browser-tools.js";
+import {
+  ChatDeletionOfferInputError,
+  chatDeletionOfferDescriptor,
+  type ProductionChatDeletionOffer,
+} from "./production-chat-deletion-offer.js";
 import { formatFileSize } from "./production-chat-files.js";
 import {
   executeProductionCodingRequest,
@@ -581,6 +588,24 @@ function appApproval(access: AppCallAccess, step?: string): OwnerScopeIntentExtr
   };
 }
 
+function appConfirmationApproval(
+  access: AppCallAccess,
+  confirmation: AppConfirmation,
+  step: string,
+): OwnerScopeIntentExtras {
+  const { message, question } = confirmation;
+  return {
+    step: `${step}:${digest([message, question])}`,
+    targets: appCallTargets(access),
+    alwaysAsk: true,
+    display: async () => ({
+      displayTitle: question || `${access.title} · ${access.tool}`,
+      bodyPreview: approvalBodyPreview(message, APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS),
+      origin: null,
+    }),
+  };
+}
+
 function appCallPreview(access: AppCallAccess): string | null {
   return approvalBodyPreview(
     JSON.stringify(access.arguments),
@@ -644,6 +669,8 @@ function phoneCallApproval(access: PhoneCallAccess): OwnerScopeIntentExtras {
         MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
       origin: null,
+      card: access.card,
+      phoneCallId: access.callId,
     }),
   };
 }
@@ -857,6 +884,7 @@ export interface ProductionRuntimeToolsOptions {
     ProductionMessageOptions,
     "offer" | "offerLaunch" | "recordProposalOutcome"
   >;
+  readonly chatDeletionOffer?: Pick<ProductionChatDeletionOffer, "run">;
   readonly perception?: Pick<ProductionPerceptionTools, "run">;
   readonly vault?: Pick<ProductionVaultTools, "run">;
   readonly passwordAsks?: Pick<ProductionPasswordAsks, "run">;
@@ -1125,6 +1153,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       descriptors.push(phoneCallPlaceDescriptor(), phoneCallStopDescriptor());
     if (this.#options.messageOptions && kind !== "subthread")
       descriptors.push(offerOptionsDescriptor(), recordProposalOutcomeDescriptor());
+    if (this.#options.chatDeletionOffer && kind !== "subthread")
+      descriptors.push(chatDeletionOfferDescriptor());
     if (this.#options.subthreads && kind === "main")
       descriptors.push(...mainSubthreadDescriptors());
     if (this.#options.projects && kind === "main") descriptors.push(projectToolDescriptor());
@@ -1315,6 +1345,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         invocation.capabilityRef === RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF
           ? this.#recordProposalOutcome(invocation, gate)
           : this.#offerOptions(invocation, gate);
+    if (row.targetType === "owner-chats" && this.#options.chatDeletionOffer)
+      return (invocation, gate) => this.#offerChatDeletion(invocation, gate);
     if (row.targetType === "owner-perception" && this.#options.perception)
       return (invocation, gate) => this.#perception(invocation, gate);
     if (row.targetType === "owner-password" && this.#options.passwordAsks)
@@ -1322,7 +1354,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-vault" && this.#options.vault)
       return (invocation, gate) => this.#vault(invocation, gate);
     if (row.targetType === "owner-app" && this.#options.apps)
-      return (invocation, gate) => this.#app(invocation, row, gate);
+      return (invocation, gate, gateFor) =>
+        this.#app(invocation, row, gate, gateFor?.({ ...row, undo: "not_listed" }));
     if (row.targetType === "owner-browser" && this.#options.browser)
       return (invocation, _gate, gateFor, signal, tellFirst, webHistory) =>
         this.#browser(
@@ -1463,6 +1496,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 await this.#options.externalContent?.mark(call.runId, PERCEPTION_EXTERNAL_ORIGIN);
               },
               saveFile: (file) => this.#saveBroughtFile(call, undefined, file),
+              readFile: async (file) => {
+                if (!this.#options.workspaceFiles)
+                  throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
+                return (await this.#options.workspaceFiles.read(call, file)).bytes;
+              },
             })
         : undefined,
       (error) =>
@@ -1480,6 +1518,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     invocation: RuntimeToolInvocation,
     row: ToolActionRow,
     gate: OwnerScopeGate,
+    confirmGate: OwnerScopeGate,
   ): Promise<RuntimeToolExecutionResult> {
     const apps = this.#options.apps;
     return this.#ownerScoped(
@@ -1497,6 +1536,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 });
                 if (stopped && batch !== undefined && stopped.errorCode === OWNER_WITHDREW_REASON)
                   throw new AppToolError(ACTION_WITHDRAWN_ERROR_CODE, stopped.modelContent);
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+              confirm: async (access, confirmation, step, declined) => {
+                if (!confirmGate) reject();
+                const stopped = await confirmGate(
+                  appConfirmationApproval(access, confirmation, step),
+                );
+                if (stopped && stopped.outcome !== "awaiting_approval") await declined();
                 if (stopped) throw new OwnerScopeStop(stopped);
               },
               coveredByAllowance: async (access, step) =>
@@ -2302,6 +2349,25 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             ? error.code
             : "OFFER_OPTIONS_UNAVAILABLE",
         note: TOOL_RESULT_OFFER_OPTIONS_REJECTED.text,
+      }),
+    );
+  }
+  async #offerChatDeletion(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const offer = this.#options.chatDeletionOffer;
+    return this.#ownerScoped(
+      invocation,
+      "options",
+      gate,
+      offer ? async (call) => ({ value: await offer.run(call) }) : undefined,
+      (error) => ({
+        errorCode:
+          error instanceof ChatDeletionOfferInputError
+            ? error.code
+            : "CHAT_DELETION_OFFER_UNAVAILABLE",
+        note: TOOL_RESULT_CHAT_DELETION_OFFER_REJECTED.text,
       }),
     );
   }

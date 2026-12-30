@@ -228,6 +228,7 @@ export interface DeviceActionIntent extends PairedDeviceScope {
   readonly disclosure: DisclosureMode;
   readonly reversible: boolean;
   readonly undoable: boolean;
+  readonly alwaysAsk: boolean;
   readonly ownerPresence: boolean;
   readonly ownerChoice: DeviceActionOwnerChoice | null;
   readonly title: Readonly<Record<string, string>>;

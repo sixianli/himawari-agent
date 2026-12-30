@@ -42,13 +42,15 @@ let interfaceTargets: [Target] = [
     .testTarget(name: "HimawariHealthTests", dependencies: ["HimawariHealth", "HimawariCore"]),
     .target(name: "HimawariPhotos", dependencies: ["HimawariCore"]),
     .testTarget(name: "HimawariPhotosTests", dependencies: ["HimawariPhotos", "HimawariCore"]),
-    .target(name: "HimawariActions", dependencies: ["HimawariCore", "HimawariDesign", "HimawariHealth", "HimawariPhotos"]),
+    .target(name: "HimawariFiles", dependencies: ["HimawariCore", "HimawariPhotos"]),
+    .testTarget(name: "HimawariFilesTests", dependencies: ["HimawariFiles", "HimawariCore"]),
+    .target(name: "HimawariActions", dependencies: ["HimawariCore", "HimawariDesign", "HimawariHealth", "HimawariPhotos", "HimawariFiles"]),
     .target(name: "HimawariManage", dependencies: ["HimawariCore", "HimawariDesign", "HimawariActions"], resources: [.process("Resources"), .copy("Changes")]),
     .target(name: "HimawariSenses", dependencies: ["HimawariCore", "HimawariDesign", "HimawariHealth", "HimawariPhotos"], resources: [.process("Resources")]),
     .target(name: "HimawariShare", dependencies: ["HimawariCore", "HimawariDesign"], resources: [.process("Resources")]),
     .target(
         name: "HimawariShell",
-        dependencies: ["HimawariCore", "HimawariDesign", "HimawariChat", "HimawariManage", "HimawariSenses", "HimawariShare", "HimawariListen", "HimawariListenUI", "HimawariActions", "HimawariPhotos"],
+        dependencies: ["HimawariCore", "HimawariDesign", "HimawariChat", "HimawariManage", "HimawariSenses", "HimawariShare", "HimawariListen", "HimawariListenUI", "HimawariActions", "HimawariPhotos", "HimawariFiles"],
         resources: [.process("Resources")]
     ),
     .testTarget(name: "HimawariManageTests", dependencies: ["HimawariManage", "HimawariCore", "HimawariDesign"]),

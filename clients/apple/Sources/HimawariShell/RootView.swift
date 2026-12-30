@@ -139,6 +139,7 @@ struct MainShell: View {
             if let threadId = fixedThreadId ?? lookup.threadId {
                 #if os(iOS)
                 MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, passwordAsk: $passwordAsk, dictation: dictation)
+                    .opensPhoneCalls(phoneDoor, fromLinks: { herSheet = nil })
                 #else
                 MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, passwordAsk: $passwordAsk)
                 #endif
@@ -225,6 +226,10 @@ struct MainShell: View {
         )
     }
 
+    private var phoneDoor: PhoneCallDoor {
+        .through(model) { listening }
+    }
+
     private func openHer(_ target: HerOpening.Target) {
         herSheet = HerSheet(opening: HerOpening(target))
     }
@@ -265,6 +270,7 @@ struct MainShell: View {
             confirmKey: model.confirmKey,
             listening: listening,
             actions: actions,
+            phoneFolders: model.phoneFolders,
             openListening: { herListenOpen = true },
             openVoiceprint: { herVoiceprintOpen = true },
             senses: model.senses.map { HerSenses($0) },
@@ -303,6 +309,7 @@ struct MainShell: View {
                 return { chat.reveal(messageId: messageId, in: threadId) }
             }
         )
+        .opensPhoneCalls(phoneDoor)
         .environment(\.findsFileInChat) { [chat] file in
             guard let messageId = chat.messageId(showingFile: file.fileId, in: file.threadId) else { return nil }
             return { chat.reveal(messageId: messageId, in: file.threadId) }
@@ -370,6 +377,7 @@ struct MainChat: View {
             .environment(\.chatTryAgain, tryAgain)
             .environment(\.chatPlaceWords, placeWords)
             .environment(\.chatChooseOption, chooseOption)
+            .environment(\.chatRoundDeletion, ChatRoundDeletionLink.make(client: ChatDeletionClient(api: model.api, confirmKey: model.confirmKey)))
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatAwaitingOwner, actions?.waitingCount ?? 0)
             .modifier(ActsOnWork(model: model, actions: actions, passwordAsk: $passwordAsk))

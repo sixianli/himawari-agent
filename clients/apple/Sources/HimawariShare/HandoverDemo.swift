@@ -17,6 +17,7 @@ public enum HandoverDemo {
         case appLanguage
         case saidBefore
         case firstTimeOnASite
+        case exportedChat
     }
 
     public enum Entry: Sendable {
@@ -54,6 +55,7 @@ public enum HandoverDemo {
         case .appLanguage: languageModel(one)
         case .saidBefore: phraseModel("https://x.com/lena_sleep/status/1")
         case .firstTimeOnASite: phraseModel("https://example.com/notes")
+        case .exportedChat: HandoverSheetModel(demo: .share, contents: [.file(Data(count: 482_304), name: "[LINE] 和小林的聊天.txt")], request: "", phase: .editing)
         }
         return HandoverDemoBackdrop(model: model)
     }

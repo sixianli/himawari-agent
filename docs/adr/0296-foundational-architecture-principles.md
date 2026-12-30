@@ -93,7 +93,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 | 1 | 已做 | `npm run check:boundaries` | |
 | 2 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「does not call the model when native history cannot be persisted」 | |
 | 3 | 已做 | `packages/application/test/agent-thread-gateway-service.unit.test.ts`「rejects cross-owner scope before dispatch」；`test/integration/subthreads.test.ts`「[ADR-0320] the App's stop command reaches the same stop routine through the thread gateway」 | |
-| 4 | 已做 | `packages/domain/test/authority-lease.unit.test.ts`「rejects a simultaneous second lease for the same Agent」 | |
+| 4 | 已做 | `test/integration/sqlite-product-state.test.ts`「rejects inactive deployments, stale epochs and stale fencing tokens」 | |
 | 5 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0285] schedules a daily task in its own subthread and wakes it once per due time」 | |
 | 6 | 已做 | `packages/persistence-sqlite/test/migration-engine.contract.test.ts`「creates the complete normalized schema with qualified pragmas and catalog coverage」；`packages/persistence-sqlite/test/migration-engine.contract.test.ts`「rejects corrupted ledger rows, unknown newer schema and an old writer」；`test/integration/sqlite-product-state.test.ts`「runs synchronous driver work outside the service event loop and serializes writers」 | |
 | 7 | 已做 | `test/integration/authorization-capability-governance.test.ts`「orders registration, scope and deterministic DENY before Grant or bounded READ ALLOW」；`test/integration/authorization-capability-governance.test.ts`「does not turn a recorded approval into policy authority after the grant is revoked」 | |

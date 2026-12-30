@@ -18,10 +18,12 @@ import {
   ModelInvocationAdmissionService,
   modelVisibleCeiling,
   type NamedSkillPort,
+  type OpeningLine,
   OwnerProfileService,
   type PayloadProtectorPort,
   type PayloadRef,
   type ProductConfiguration,
+  RecallOnItsWay,
   type RecallPickPort,
   RunAccountReader,
   RunCoordinator,
@@ -31,6 +33,7 @@ import {
   type RunExecutionPolicy,
   type RunExecutionSource,
   RuntimeContinuationService,
+  type RuntimeEvent,
   RuntimeHistoryService,
   type RuntimeProjectionRequest,
   type RuntimeRequest,
@@ -70,6 +73,7 @@ import {
 import { watchModelCharge } from "./model-charge-watch.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { putPayloadOnce } from "./payload-once.js";
+import { answerPlacing } from "./production-answer-places.js";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import type { ProductionBackgroundCommands } from "./production-background-commands.js";
 import {
@@ -243,10 +247,8 @@ export interface ProductionRunCompositionOptions {
   readonly backgroundCommands?: ProductionBackgroundCommands;
   readonly resumeBackgroundCommands?: ProductionBackgroundRunsOptions["resume"];
   readonly nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"];
-  readonly live?: Pick<
-    ExecutionLiveFeed,
-    "assistantText" | "withdraw" | "changed" | "toolProgress" | "thought"
-  >;
+  readonly live?: Pick<ExecutionLiveFeed, "changed" | "thought">;
+  readonly openingLine?: Pick<OpeningLine, "assistantText" | "withdraw" | "toolProgress">;
   readonly answersInTime?: Omit<AnswersInTime, "applies" | "onThoughtTold">;
   readonly modelUsage?: ModelUsageRecording;
   readonly runObservations?: RunObservationRecording;
@@ -266,6 +268,7 @@ export interface ProductionRunCompositionOptions {
     summary: { readonly sharedHead: boolean },
   ) => void;
   readonly onCallWrittenInThought?: (request: RuntimeRequest) => void;
+  readonly onAskedAgainWithRecall?: (request: RuntimeRequest) => void;
   readonly onModelStreamResent?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
@@ -302,6 +305,7 @@ export interface ProductionRunCompositionOptions {
   readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly onRunAbandoned?: (runId: string) => void;
   readonly onRunFailed?: (runId: RuntimeRequest["runId"]) => void;
+  readonly onAnswerPlaceFailure?: (error: unknown) => void;
   readonly onEndingWordsFailure?: (runId: RuntimeRequest["runId"], error: unknown) => void;
   readonly onBackgroundFailure?: (runId: string, error: unknown) => void;
 }
@@ -434,8 +438,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
     payloads,
     protector,
   });
+  const recallOnItsWay = new RecallOnItsWay();
   const context = timings.methods(
     new ContextFormationService({
+      recallOnItsWay,
       history,
       profile,
       ...(options.messageEffort ? { effort: options.messageEffort } : {}),
@@ -481,6 +487,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
   );
   const resolvedProjection = timings.methods(
     new ContextProjectionService({
+      recallOnItsWay,
       history,
       ownerId,
       agentId,
@@ -656,29 +663,35 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.mainModel ? { mainModel: options.mainModel } : {}),
     onFailure: cacheKeepaliveFailure,
   });
-  const observedEvents = options.runObservations
-    ? {
-        onRunEvent: observeRunEvents({
-          ownerId,
-          agentId,
-          recording: options.runObservations,
-        }),
-      }
-    : {};
-  const liveProgress = options.live
+  const observeRunEvent = options.runObservations
+    ? observeRunEvents({ ownerId, agentId, recording: options.runObservations })
+    : undefined;
+  const placeAnswerOf = answerPlacing({
+    ownerId,
+    agentId,
+    threads: repository.threadRepository(),
+    onFailure: (error) => options.onAnswerPlaceFailure?.(error),
+  });
+  const observedEvents = {
+    onRunEvent: async (event: RuntimeEvent) => {
+      await placeAnswerOf(event);
+      await observeRunEvent?.(event);
+    },
+  };
+  const liveProgress = options.openingLine
     ? {
         onAssistantText: (
           request: RuntimeRequest,
           message: { readonly timestamp: unknown; readonly text: string },
         ) =>
-          options.live?.assistantText({
+          options.openingLine?.assistantText({
             threadId: request.threadId,
             runId: request.runId,
             timestamp: message.timestamp,
             text: recallCitations.liveText(message.text),
           }),
         onToolCallProgress: (request: RuntimeRequest, progress: RuntimeToolCallProgress) =>
-          options.live?.toolProgress({
+          options.openingLine?.toolProgress({
             threadId: request.threadId,
             runId: request.runId,
             calls: progress.calls.map(({ content, ...call }) =>
@@ -722,7 +735,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           openingWords: {
             expired: options.openingExpired,
             withdrawn: ({ threadId, runId }, { timestamp }) =>
-              options.live?.withdraw({ threadId, runId, timestamp }),
+              options.openingLine?.withdraw({ threadId, runId, timestamp }),
           },
         }
       : {}),
@@ -764,6 +777,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
         }
       : {}),
     ...(options.onModelStreamFailed ? { onModelStreamFailed: options.onModelStreamFailed } : {}),
+    ...(options.onAskedAgainWithRecall
+      ? { onAskedAgainWithRecall: options.onAskedAgainWithRecall }
+      : {}),
     ...(options.onCallWrittenInThought
       ? { onCallWrittenInThought: options.onCallWrittenInThought }
       : {}),

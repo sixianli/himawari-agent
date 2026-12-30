@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   chatFileInlineTokens,
   chatFileName,
+  placedPathsOfCard,
   renderChatFileCard,
 } from "../src/production-chat-files.js";
 import { COMPUTER_PLACE_FILE_SCRIPT } from "../src/production-computer-place-script.js";
@@ -98,6 +99,20 @@ describe("把用户发来的文件放进电脑（电脑里跑的放文件程序�
     expect(card).toContain("read");
     expect(estimatedTokens(card)).toBeLessThan(INLINE);
     expect(estimatedTokens(text)).toBeGreaterThan(100 * INLINE);
+  });
+
+  it("[ADR 0427] LINE 导出的长聊天一行不少地放进电脑，并叫模型要总结整份时读到最后一行", async () => {
+    const chat = Array.from(
+      { length: 20_000 },
+      (_, index) => `10:${String(index % 60).padStart(2, "0")}\t小林\t第 ${index + 1} 句`,
+    ).join("\n");
+    const { root, placed } = await place("[LINE] 和小林的聊天.txt", chat);
+    expect(await readFile(path.join(root, placed.path), "utf8")).toBe(chat);
+    expect(placed.lines).toBe(20_000);
+    const card = renderChatFileCard({ grant, bytes: Buffer.byteLength(chat), placed });
+    expect(card).toContain("共 20000 行");
+    expect(card).not.toContain("第 20000 句");
+    expect(card).toContain("总结整份时，一段一段读到最后一行");
   });
 
   it("反向：几 KB 的小文件全文直接进消息，不用再去读", async () => {
@@ -235,6 +250,45 @@ describe("“照片和文件”登记用户发来的原件", () => {
       kind: "document",
       mediaType: "text/plain",
     });
+  });
+});
+
+describe("从文件卡读回文件放在电脑哪里", () => {
+  const place = (name: string, more: Partial<ProductionComputerPlacedFile>) =>
+    placedPathsOfCard(
+      renderChatFileCard({
+        grant,
+        bytes: 2048,
+        placed: {
+          path: `uploads/thread-1/${name}`,
+          textPath: null,
+          kind: "pdf",
+          encoding: null,
+          ...more,
+        },
+      }),
+      "thread-1",
+    );
+
+  it("原件和转出的文字版都认得出，全文、长文件、读不了的三种卡都一样", () => {
+    const textPath = "uploads/thread-1/a.pdf.txt";
+    expect(
+      place("a.pdf", { textPath, lines: 1, text: "你的电脑里：/uploads/thread-1/别的" }),
+    ).toEqual(["uploads/thread-1/a.pdf", textPath]);
+    expect(place("a.pdf", { textPath, lines: 9, head: "开头" })).toEqual([
+      "uploads/thread-1/a.pdf",
+      textPath,
+    ]);
+    expect(place("a (2).zip", { unreadable: "binary" })).toEqual(["uploads/thread-1/a (2).zip"]);
+  });
+
+  it("反向：没放进电脑的、别的对话的，一个都不认", () => {
+    expect(
+      placedPathsOfCard("用户发来了这个文件（1 KB），但你的电脑现在没准备好", "thread-1"),
+    ).toEqual([]);
+    expect(
+      placedPathsOfCard("这个文件完整放在你的电脑里：/w/uploads/thread-2/a，大小 1 KB", "thread-1"),
+    ).toEqual([]);
   });
 });
 

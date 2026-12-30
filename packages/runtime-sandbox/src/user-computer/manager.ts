@@ -1636,17 +1636,6 @@ export class UserComputerManager
     return states.sort((a, b) => (a.ownerKey < b.ownerKey ? -1 : 1));
   }
 
-  async staleComputers(): Promise<readonly string[]> {
-    const cutoff = this.now() - this.config.idle.staleAfterMs;
-    const stale: string[] = [];
-    for (const computer of await this.status()) {
-      if (computer.state === "running") continue;
-      const last = Date.parse(computer.lastStartedAt ?? computer.lastActivityAt ?? "");
-      if (Number.isFinite(last) && last < cutoff) stale.push(computer.ownerKey);
-    }
-    return stale;
-  }
-
   async deleteComputer(ownerId: string): Promise<void> {
     const ownerKey = computerOwnerKey(ownerId);
     const store = draftStoreRoot(this.config.stateDirectory, ownerKey);

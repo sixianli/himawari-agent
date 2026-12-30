@@ -34,6 +34,14 @@ public struct HandoverShare: Sendable, Equatable {
     }
 
     func requests() throws -> [Data] {
+        try bodies().map { pieces in
+            var body = Data(capacity: pieces.reduce(0) { $0 + $1.count })
+            for piece in pieces { body.append(piece) }
+            return body
+        }
+    }
+
+    func bodies() throws -> [[Data]] {
         guard !attachments.isEmpty else {
             return [try Self.body(Header(shareId: id, text: text, count: 0), [])]
         }
@@ -52,13 +60,9 @@ public struct HandoverShare: Sendable, Equatable {
         }
     }
 
-    private static func body(_ header: Header, _ parts: [Data]) throws -> Data {
+    private static func body(_ header: Header, _ parts: [Data]) throws -> [Data] {
         let encoded = try JSONEncoder().encode(header)
-        var body = withUnsafeBytes(of: UInt32(encoded.count).bigEndian) { Data($0) }
-        body.reserveCapacity(lengthBytes + encoded.count + parts.reduce(0) { $0 + $1.count })
-        body.append(encoded)
-        for part in parts { body.append(part) }
-        return body
+        return [withUnsafeBytes(of: UInt32(encoded.count).bigEndian) { Data($0) }, encoded] + parts
     }
 }
 
@@ -92,6 +96,8 @@ public struct HandoverPart: Sendable, Equatable {
 }
 
 public final class HandoverOutbox: Sendable {
+    static let unfinishedPrefix = "unfinished-"
+
     private let directory: URL
 
     public init(directory: URL) throws {
@@ -105,19 +111,35 @@ public final class HandoverOutbox: Sendable {
 
     func add(_ share: HandoverShare, at moment: Date) throws -> [HandoverPart] {
         do {
-            return try share.requests().enumerated().map { index, body in
+            return try share.bodies().enumerated().map { index, pieces in
                 let part = HandoverPart(shareId: share.id, index: index, sharedAt: moment)
-                #if os(iOS)
-                try body.write(to: file(part), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-                #else
-                try body.write(to: file(part), options: [.atomic])
-                #endif
+                try write(pieces, to: file(part))
                 return part
             }
         } catch {
             remove(shareId: share.id)
             throw error
         }
+    }
+
+    private func write(_ pieces: [Data], to target: URL) throws {
+        let unfinished = directory.appendingPathComponent(Self.unfinishedPrefix + target.lastPathComponent)
+        defer { try? FileManager.default.removeItem(at: unfinished) }
+        #if os(iOS)
+        try Data().write(to: unfinished, options: [.completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try Data().write(to: unfinished)
+        #endif
+        let handle = try FileHandle(forWritingTo: unfinished)
+        do {
+            for piece in pieces { try handle.write(contentsOf: piece) }
+            try handle.close()
+        } catch {
+            try? handle.close()
+            throw error
+        }
+        try? FileManager.default.removeItem(at: target)
+        try FileManager.default.moveItem(at: unfinished, to: target)
     }
 
     public func pending() -> [HandoverPart] {
@@ -212,7 +234,7 @@ public final class HandoverPost: Sendable {
     public func start(_ part: HandoverPart, notBefore: Date? = nil) async throws {
         guard let transport else { return }
         let file = outbox.file(part)
-        var request = try await http.signedRequest(Self.request(try Data(contentsOf: file)))
+        var request = try await http.signedRequest(Self.request(try Data(contentsOf: file, options: .mappedIfSafe)))
         request.httpBody = nil
         transport.upload(request, from: file, label: part.name, notBefore: notBefore)
     }

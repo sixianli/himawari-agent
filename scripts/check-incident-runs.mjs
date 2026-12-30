@@ -136,6 +136,7 @@ export async function failedRuns({ api, token, repository, since }) {
   return runs;
 }
 
+export const EXAM_NOT_TAKEN = "EVAL_QUOTA_KEPT_FOR_PRODUCTION";
 export const NOT_ACQUIRED = "was not acquired by Runner";
 
 export function isCapacityCancel(jobs) {
@@ -150,10 +151,27 @@ export function isCapacityCancel(jobs) {
   );
 }
 
-export async function isCapacityCancelledRun({ api, token, repository, run }) {
+export function isExamNotTaken(jobs) {
+  const bad = jobs.filter((job) => !["success", "skipped"].includes(job.conclusion));
+  return (
+    bad.length > 0 &&
+    bad.every(
+      (job) =>
+        job.conclusion === "failure" &&
+        job.annotations.some((annotation) => annotation.message.includes(EXAM_NOT_TAKEN)),
+    )
+  );
+}
+
+export async function whyNotCounted({ api, token, repository, run }) {
   const { jobs } = await getJson(api, token, `/repos/${repository}/actions/runs/${run.id}/jobs`);
   const bad = jobs.filter((job) => !["success", "skipped"].includes(job.conclusion));
-  if (bad.length === 0 || bad.some((job) => job.conclusion !== "cancelled")) return false;
+  const [{ conclusion } = {}] = bad;
+  if (
+    !["cancelled", "failure"].includes(conclusion) ||
+    bad.some((job) => job.conclusion !== conclusion)
+  )
+    return undefined;
   const detailed = [];
   for (const job of bad) {
     const annotations = await getJson(
@@ -166,7 +184,8 @@ export async function isCapacityCancelledRun({ api, token, repository, run }) {
       annotations: annotations.map((annotation) => ({ message: annotation.message ?? "" })),
     });
   }
-  return isCapacityCancel(detailed);
+  if (isCapacityCancel(detailed)) return "capacity";
+  return isExamNotTaken(detailed) ? "exam-not-taken" : undefined;
 }
 
 export async function withoutCapacityCancels({
@@ -179,15 +198,17 @@ export async function withoutCapacityCancels({
 }) {
   const kept = [];
   const dropped = [];
+  const notTaken = [];
   for (const run of runs) {
     if (claims.has(run.id) || !matters(run)) {
       kept.push(run);
       continue;
     }
-    const capacity = await isCapacityCancelledRun({ api, token, repository, run });
-    (capacity ? dropped : kept).push(run);
+    const why = await whyNotCounted({ api, token, repository, run });
+    const pile = { capacity: dropped, "exam-not-taken": notTaken }[why] ?? kept;
+    pile.push(run);
   }
-  return { kept, dropped };
+  return { kept, dropped, notTaken };
 }
 
 export async function runsHandledByProgram({ api, token, repository, runs }) {
@@ -421,6 +442,7 @@ export async function checkIncidentRuns({
   const unclaimedPerWorkflow = perWorkflow(pending);
   const matters = (run) => !pending.has(run.id) && blocking(unclaimedPerWorkflow)(run);
   let capacity = [];
+  let notTaken = [];
   try {
     const split = await withoutCapacityCancels({
       api,
@@ -432,6 +454,7 @@ export async function checkIncidentRuns({
     });
     runs = split.kept;
     capacity = split.dropped;
+    notTaken = split.notTaken;
   } catch (error) {
     return { errors: [...history.errors, error.message], notices: [] };
   }
@@ -449,6 +472,11 @@ export async function checkIncidentRuns({
       ...(capacity.length > 0
         ? [
             `INCIDENT_RUNS_CAPACITY_CANCELLED runs=${capacity.map((run) => run.id).join(",")} not counted: GitHub never gave the job a machine`,
+          ]
+        : []),
+      ...(notTaken.length > 0
+        ? [
+            `INCIDENT_RUNS_EXAM_NOT_TAKEN runs=${notTaken.map((run) => run.id).join(",")} not counted: the plan quota was kept for production, nothing was examined`,
           ]
         : []),
       ...judged.notices.map((notice) =>

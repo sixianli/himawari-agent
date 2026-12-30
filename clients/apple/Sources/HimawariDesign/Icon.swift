@@ -96,6 +96,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case pencil
     case pencilPlus = "pencil-plus"
     case phone
+    case phoneOff = "phone-off"
     case photo
     case photoLarge = "photo-large"
     case plane
@@ -127,6 +128,8 @@ public enum IconName: String, CaseIterable, Sendable {
     case trash
     case user
     case users
+    case volume
+    case volumeOff = "volume-off"
     case walk
     case waveform
     case working
@@ -240,6 +243,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .pencil: "pencil"
         case .pencilPlus: "pencil.line"
         case .phone: "phone"
+        case .phoneOff: "phone.down"
         case .photo: "photo"
         case .photoLarge: "photo"
         case .plane: "airplane"
@@ -271,6 +275,8 @@ public enum IconName: String, CaseIterable, Sendable {
         case .trash: "trash"
         case .user: "person"
         case .users: "person.2"
+        case .volume: "speaker.wave.2"
+        case .volumeOff: "speaker.slash"
         case .walk: "figure.walk"
         case .waveform: "waveform"
         case .working: "ellipsis"
@@ -284,23 +290,33 @@ public enum IconName: String, CaseIterable, Sendable {
 public struct Icon: View {
     private let name: IconName
     private let size: CGFloat
+    private let words: TypeToken?
 
     public init(_ name: IconName, size: CGFloat = 26) {
         self.name = name
         self.size = size
+        words = nil
+    }
+
+    public init(_ name: IconName, share: CGFloat, of words: TypeToken) {
+        self.name = name
+        size = words.size * share
+        self.words = words
     }
 
     public var body: some View {
         Group {
             if name.drawnFromTabler {
-                ScaledTablerIcon(name: name.rawValue, size: size)
+                ScaledTablerIcon(name: name.rawValue, size: size, textStyle: textStyle)
             } else {
-                ScaledSymbol(symbol: name.symbol, weight: name.weight, size: size)
+                ScaledSymbol(symbol: name.symbol, weight: name.weight, size: size, textStyle: textStyle)
             }
         }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .dynamicTypeSize(...(words == nil ? DynamicTypeSize.xxxLarge : .accessibility5))
         .accessibilityHidden(true)
     }
+
+    private var textStyle: Font.TextStyle { words?.textStyle ?? .body }
 }
 
 public struct RowChevron: View {
@@ -358,7 +374,13 @@ struct RowIconGlyph: View {
 struct ScaledTablerIcon: View {
     let name: String
     let size: CGFloat
-    @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 1
+    @ScaledMetric private var unit: CGFloat
+
+    init(name: String, size: CGFloat, textStyle: Font.TextStyle) {
+        self.name = name
+        self.size = size
+        _unit = ScaledMetric(wrappedValue: 1, relativeTo: textStyle)
+    }
 
     var body: some View {
         Image(name, bundle: .module)
@@ -375,7 +397,14 @@ struct ScaledSymbol: View {
     let symbol: String
     let weight: Font.Weight
     let size: CGFloat
-    @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 1
+    @ScaledMetric private var unit: CGFloat
+
+    init(symbol: String, weight: Font.Weight, size: CGFloat, textStyle: Font.TextStyle) {
+        self.symbol = symbol
+        self.weight = weight
+        self.size = size
+        _unit = ScaledMetric(wrappedValue: 1, relativeTo: textStyle)
+    }
 
     var body: some View {
         Image(systemName: symbol)
@@ -424,7 +453,11 @@ public enum MenuGlyph: String, CaseIterable, Sendable {
     case select = "text.cursor"
     case why = "questionmark.circle"
     case steps = "list.bullet"
+    case delete = "trash"
     case unfold = "list.bullet.indent"
+    case moveInto = "arrow.turn.down.right"
+    case standApart = "arrow.triangle.branch"
+    case wordsWent = "info.circle"
 
     public var symbol: Image { Image(systemName: rawValue) }
 }

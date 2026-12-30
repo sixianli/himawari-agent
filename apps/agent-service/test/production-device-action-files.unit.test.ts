@@ -20,6 +20,7 @@ function files(now: () => number) {
   return new ProductionDeviceActionFiles({
     directory,
     action: async () => ({ deviceId: "phone", state: "delivered" }) as never,
+    handedOver: async () => undefined,
     keptMilliseconds: () => KEPT_MS,
     now,
   });

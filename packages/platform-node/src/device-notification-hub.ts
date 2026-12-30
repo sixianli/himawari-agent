@@ -1,8 +1,3 @@
-export const DEVICE_NOTIFICATION_EVENTS = Object.freeze({
-  deliver: "notification.deliver",
-  withdraw: "notification.withdraw",
-} as const);
-
 export interface DeviceNotificationDeliver {
   readonly id: string;
   readonly kind: string;

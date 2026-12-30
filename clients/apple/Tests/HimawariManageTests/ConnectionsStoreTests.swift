@@ -122,6 +122,26 @@ final class ConnectionsStoreTests: XCTestCase {
         XCTAssertEqual(connections.connection(named: "github")?.title, "GitHub")
     }
 
+    func testAppsNotConnectedYetAreOfferedAndNeverListedAsYours() async {
+        let server = ConnectionsServer()
+        await server.set(body: #"{"connections":[{"name":"gmail","title":"Gmail","status":"needs_reconnect","account":null,"connectedAt":null},{"name":"google_drive","title":"Google 云端硬盘","titles":{"en":"Google Drive","ja":"Google ドライブ"},"status":"disconnected","account":null,"connectedAt":null}]}"#)
+        let connections = store(server)
+        await connections.load()
+        XCTAssertEqual(connections.joined.map(\.name), ["gmail"])
+        XCTAssertEqual(connections.offered.map(\.name), ["google_drive"])
+        XCTAssertEqual(connections.offered.first?.title, M.text("Google 云端硬盘", ja: "Google ドライブ", en: "Google Drive"))
+    }
+
+    func testAReadyAppWithoutItsClientSaysWhereToGetOne() async {
+        let server = ConnectionsServer()
+        await server.set(started: #"{"kind":"client_required","redirectUri":"https://himawari.example/cb","serverUrl":"https://drive.example/mcp","setupUrl":"https://console.example/setup?a=1&b=2"}"#)
+        let outcome = await store(server).connect("google_drive") { _, _ in nil }
+        XCTAssertEqual(outcome, .clientRequired(
+            redirectUri: "https://himawari.example/cb",
+            setup: AppClientSetup(serverUrl: "https://drive.example/mcp", page: URL(string: "https://console.example/setup?a=1&b=2"))
+        ))
+    }
+
     func testConnectingAnAppSignsInThroughTheServerAndFinishesWithTheReturnedState() async {
         let server = ConnectionsServer()
         await server.set(body: #"{"connections":[{"name":"github","title":"GitHub","status":"disconnected","account":null,"connectedAt":null}]}"#)

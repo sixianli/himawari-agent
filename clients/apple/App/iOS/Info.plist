@@ -110,6 +110,7 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).read-photos</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).read-files</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

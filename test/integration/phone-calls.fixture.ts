@@ -49,6 +49,7 @@ export function usePhoneCallStore() {
     closers.push(() => repository.close());
     return {
       file,
+      repository,
       store: repository.phoneCalls(),
       payloads: repository.payloadStore(scope.ownerId, scope.agentId),
       protector: createReferenceAdapterSet().payloadProtector,

@@ -143,6 +143,7 @@ export interface ProductionVoiceOptions {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly wake: () => void;
+  readonly readAloud?: (runId: string) => void;
   readonly ear?: VoiceEarPort | undefined;
   readonly stillAllowed: ProductionVoiceCallsOptions["stillAllowed"];
   readonly onFailure: ProductionVoiceCallsOptions["onFailure"];
@@ -151,6 +152,7 @@ export interface ProductionVoiceOptions {
   readonly soul?: () => Promise<string | undefined>;
   readonly voicePictures?: ((view: VoiceCallViewConfiguration) => VoicePictureModels) | undefined;
   readonly host?: VoiceFrontHostPort;
+  readonly frontLines?: VoiceFrontLines;
 }
 
 export interface ProductionVoice {
@@ -216,7 +218,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
   const talk = talkModelRef === undefined ? undefined : options.voiceTalk?.(talkModelRef);
   if (talkModelRef !== undefined && !talk) throw new Error("VOICE_CALL_TALK_REQUIRED");
   const sight = eyesFor(options, options.judge);
-  const lines = new VoiceFrontLines();
+  const lines = options.frontLines ?? new VoiceFrontLines();
   const front = [
     VOICE_FRONT_NAME,
     VOICE_FRONT_HANDS_OVER,
@@ -319,6 +321,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
         thread,
         threads,
         wake: options.wake,
+        ...(options.readAloud ? { readAloud: options.readAloud } : {}),
         readText,
         waitingApprovals: async () => {
           const now = clock.now();
