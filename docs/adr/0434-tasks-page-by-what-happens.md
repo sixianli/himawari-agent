@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "e557b35ee8e8"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrAe9uuErFE2mEsuSJXmx2w8"
+approved_at: "2026-12-30T16:37:13Z"
+approved_choice: "两样都照推荐做"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -55,6 +59,21 @@ verified_at: 4ce438cbe45ec15bf32d345d5be483b34504cd86
 6. **聊天顶上只留形象。** 右上角按钮和形象下面写“几件在办”的小条都去掉，断线提示不动。头像页、设置、Mac 侧栏不改。
 7. **门槛。** 入口登记表改成两个门，`npm run check:information-architecture` 照旧核对。测试：没名字的提醒不再按字数截断；四种事各自的组件；没有事时没有空的分组；按钮在输入框左边、点击区域不小于 44 点；打字时收起。
 8. **验收。** 附 GitHub Mac 模拟器上五种情况的浅色、深色和最大字号截图。反向：没有等你的事时没有红色；没有在做的事时圈不出现。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 差：提醒存短名字、去掉 20 字硬截，交给任务页编码线程 | 2027-01-13 |
+| 2 | 没做 | 差：四种事四种样子，交给任务页编码线程 | 2027-01-13 |
+| 3 | 没做 | 差：“全部”和“以前的”两页，交给任务页编码线程 | 2027-01-13 |
+| 4 | 没做 | 差：入口放到输入框左边，交给任务页编码线程 | 2027-01-13 |
+| 5 | 没做 | 差：打字时按钮收起，交给任务页编码线程 | 2027-01-13 |
+| 6 | 没做 | 差：去掉右上角按钮和形象下的小条，交给任务页编码线程 | 2027-01-13 |
+| 7 | 没做 | 差：入口登记表和测试，交给任务页编码线程 | 2027-01-13 |
+| 8 | 没做 | 差：真实画面截图和反向验收，交给任务页编码线程 | 2027-01-13 |
 
 <a id="options"></a>
 
