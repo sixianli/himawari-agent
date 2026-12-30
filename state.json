@@ -193,7 +193,8 @@
     "macs": 2,
     "claim": "",
     "runs": [
-      "52608756471"
+      "52608756471",
+      "52700454066"
     ],
     "tasks": [
       {
@@ -218,8 +219,8 @@
         "units": [
           "audit:0/11"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52700454066",
         "failures": 0,
         "results": null
       },
