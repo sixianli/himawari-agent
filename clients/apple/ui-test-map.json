@@ -22,6 +22,13 @@
         "HimawariUITests/ChatComposerTests/testMessagesScrolledUnderTheTopStillShowBesideHimawari",
         "HimawariUITests/ChatComposerTests/testTheBackgroundWorkPillKeepsWordsOffItsEdgesAndHidesNothingBesideHimawari"
       ]
+    },
+    {
+      "why": "I-261231-avxz：项目“输出”页把命令、输出和状态合成一段字，只改了 App 代码，合并前没跑到看着它的用例，夜里整套测试才红",
+      "changed": ["clients/apple/Sources/HimawariManage/Projects/ProjectOutputPage.swift"],
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testAFinishedProjectOpensAndShowsItsProofAndAnUnfinishedOneSaysWhatIsMissing"
+      ]
     }
   ],
   "features": [

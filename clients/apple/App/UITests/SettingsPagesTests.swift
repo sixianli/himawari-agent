@@ -521,8 +521,9 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(working.staticTexts["做到这几条才算做完"].waitForExistence(timeout: 10), "a project in progress does not list what it must meet")
         XCTAssertFalse(working.staticTexts["以前的版本"].exists, "a project with no version shows a version list")
         working.buttons["project.output.open"].tap()
-        XCTAssertTrue(working.staticTexts["$ npm test"].waitForExistence(timeout: 10), "a project in progress does not show the command it is running")
-        XCTAssertTrue(working.staticTexts["还在跑"].exists, "a running command is not marked as still running")
+        let running = working.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "$ npm test")).firstMatch
+        XCTAssertTrue(running.waitForExistence(timeout: 10), "a project in progress does not show the command it is running")
+        XCTAssertTrue(running.label.contains("还在跑"), "a running command is not marked as still running: \(running.label)")
     }
 
     func testSeveralJobsAreGroupedByWhoTheyWaitForAndOnlyAReadyOneCanBeMerged() throws {
@@ -554,7 +555,10 @@ final class SettingsPagesTests: XCTestCase {
         let strip = app.buttons["project.strip"]
         XCTAssertTrue(strip.waitForExistence(timeout: 10), "a project's conversation does not say how far it is")
         XCTAssertTrue(strip.label.contains("1 件等你") && strip.label.contains("过了 2/5 条"), "the line says \(strip.label)")
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "在主对话说的")).count, 1, "only what was said in the main chat may be marked so")
+        let said = app.staticTexts.matching(NSPredicate(format: "label == %@", "在主对话说的"))
+        for _ in 0..<4 where !said.firstMatch.exists { app.swipeDown() }
+        XCTAssertEqual(said.count, 1, "only what was said in the main chat may be marked so")
+        for _ in 0..<4 where !app.buttons["换个时区"].exists || !app.buttons["换个时区"].isHittable { app.swipeUp() }
         let moved = app.buttons.matching(identifier: "chat.moved.to.main")
         XCTAssertTrue(moved.firstMatch.waitForExistence(timeout: 10), "words that belong elsewhere do not say where they went")
         XCTAssertEqual(moved.count, 1, "only the words that left may say so")
