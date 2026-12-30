@@ -1,4 +1,5 @@
 import AuthenticationServices
+import HimawariCore
 import HimawariDesign
 import SwiftUI
 

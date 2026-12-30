@@ -280,9 +280,7 @@ public enum ModelRefusal: String, Codable, Sendable, Equatable {
     }
 
     static func date(_ text: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+        Timestamp.parse(text)
     }
 
     static func link(in detail: String) -> URL? {

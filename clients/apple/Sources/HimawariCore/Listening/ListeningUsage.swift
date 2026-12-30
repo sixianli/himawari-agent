@@ -66,14 +66,12 @@ extension DeviceAPI {
         struct Result: Decodable { let limits: [Item] }
         let data = try await http.send(DeviceRequest(method: "GET", path: "usage"))
         let items = try decode(Result.self, data).limits
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         func entry(_ key: String) -> ListeningLimits.Entry? {
             items.first { $0.key == key }.map { item in
                 ListeningLimits.Entry(
                     limit: item.limit,
                     used: item.used,
-                    resetsAt: item.resetsAt.flatMap { formatter.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }
+                    resetsAt: item.resetsAt.flatMap(Timestamp.parse)
                 )
             }
         }
