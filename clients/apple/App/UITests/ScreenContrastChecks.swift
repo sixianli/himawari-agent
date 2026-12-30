@@ -153,7 +153,7 @@ extension AccessibilityAuditTests {
         func length(line: Bool) throws -> CGFloat {
             let measured = try pixels(on: white) { context in
                 write("ask", gray(black), at: 10)
-                if line { fill(context, black, Self.box(5, 34, 190, 3)) }
+                if line { fill(context, black, Self.box(5, 44, 190, 3)) }
             }.words(in: page)
             return try XCTUnwrap(measured).length
         }

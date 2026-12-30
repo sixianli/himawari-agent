@@ -1,7 +1,11 @@
 import type { RunExecutionSource } from "@himawari-agent/application";
 import { expect, it } from "vitest";
 import { OutboundContentGate } from "../src/outbound-content-gate.js";
-import { collectOwnerWords, readOutboundContext } from "../src/production-owner-intent.js";
+import {
+  collectOwnerWords,
+  readOutboundContext,
+  readRunRequest,
+} from "../src/production-owner-intent.js";
 
 interface Message {
   readonly id: string;
@@ -334,3 +338,24 @@ it.each([
     expect(asked).toBe(1);
   },
 );
+
+it("[I-261223-74o2] reads what one run was asked, with what was added to it, and nothing said before or since", async () => {
+  const messages = [
+    message(1, "早上好"),
+    message(2, "写个小游戏"),
+    message(3, "今天会下雨吗"),
+    message(4, "游戏要合成玩法的"),
+    message(5, `sk-ant-api03-${"a1".repeat(20)}`),
+  ];
+  const added = [
+    { messageId: "m4", came: "joined" },
+    { messageId: "m5", came: "joined" },
+  ] as const;
+  expect(await readRunRequest(dependencies(messages, added), source(2))).toEqual([
+    "写个小游戏",
+    "游戏要合成玩法的",
+  ]);
+  expect(await readRunRequest(dependencies(messages), { ...source(2), threadId: null })).toEqual(
+    [],
+  );
+});
