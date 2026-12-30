@@ -165,6 +165,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
     signed: true,
   },
   { method: "GET", path: "threads/{threadId}/browser/live", signed: true },
+  { method: "GET", path: "phone/calls/{callId}/live", signed: true },
   { method: "GET", path: "threads/{threadId}/voice", signed: true },
   { method: "GET", path: "voice/front", signed: false },
   { method: "GET", path: "voice/usage", signed: true },
@@ -249,7 +250,7 @@ const DEVICE_UPLOAD_PURPOSES: ReadonlyMap<string, UploadGrantPurpose> = new Map(
 const DEVICE_ROUTE_PATTERNS = DEVICE_API_ROUTES.map((route) => ({
   method: route.method,
   pattern: new RegExp(
-    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT).replace("{sequence}", SEQUENCE_SEGMENT).replace("{actionId}", ACTION_ID_SEGMENT)}$`,
+    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{callId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT).replace("{sequence}", SEQUENCE_SEGMENT).replace("{actionId}", ACTION_ID_SEGMENT)}$`,
     "u",
   ),
 }));
@@ -623,6 +624,7 @@ export interface DeviceApiRouteOptions {
   readonly gateways: DeviceGateways;
   readonly audit: AuditLedgerPort;
   readonly onAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
+  readonly nameOperation?: (request: FastifyRequest, operation: string) => void;
   readonly push?: DevicePushPort;
   readonly protectText: (input: {
     readonly authentication: GatewayAuthenticationContext;
@@ -2110,6 +2112,12 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         );
       });
 
+      device.get("/phone/calls/:callId/live", async (_request, reply) =>
+        options.sendJson(reply.header("upgrade", "websocket"), 426, {
+          error: "DEVICE_PHONE_CALL_NEEDS_WEBSOCKET",
+        }),
+      );
+
       device.get("/browser/chrome/socket", async (_request, reply) =>
         options.sendJson(reply.header("upgrade", "websocket"), 426, {
           error: "DEVICE_BROWSER_CHROME_NEEDS_WEBSOCKET",
@@ -2588,8 +2596,11 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             .type(image.mediaType)
             .send(Buffer.from(image.bytes));
         }
-        const after = new URLSearchParams(rawQuery(request)).get("after") ?? "0";
+        const asked = new URLSearchParams(rawQuery(request));
+        const after = asked.get("after") ?? "0";
         if (!/^(0|[1-9][0-9]{0,15})$/u.test(after)) options.rejectBody(400);
+        const runs = asked.get("runs");
+        if (runs !== null && runs !== "page") options.rejectBody(400);
         const runId = segments.length === 4 ? segments[2] : undefined;
         if (runId !== undefined && !MACHINE_STRING.test(runId)) options.rejectBody(400);
         const query = threadGatewayMessageSchema.parse({
@@ -2604,6 +2615,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             ...(runId === undefined ? {} : { runId }),
             afterSequence: Number(after),
             limit: 200,
+            ...(runs === null || runId !== undefined ? {} : { runs }),
           },
         }) as ThreadGatewayRequestMessage;
         return options.sendJson(
@@ -3228,6 +3240,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
       device.post("/gateway", async (request, reply) => {
         const authenticated = await authenticate(request);
         const classified = classifyDeviceGatewayRequest(json(request));
+        options.nameOperation?.(request, classified.entry.type);
         return options.sendJson(
           reply,
           200,

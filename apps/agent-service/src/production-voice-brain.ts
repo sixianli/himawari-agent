@@ -12,6 +12,7 @@ const WATCH_AGAIN_MS = 1_000;
 const LOOK_FOR_ANSWERS_MS = 1_000;
 
 type ThreadPlace = Parameters<ThreadRepositoryPort["read"]>;
+type RunId = Awaited<ReturnType<ThreadRepositoryPort["listRuns"]>>[number]["runId"];
 type Records = Extract<ThreadExecutionStreamEvent, { type: "thread.execution_records" }>["payload"];
 
 export interface ProductionVoiceBrainOptions {
@@ -21,6 +22,7 @@ export interface ProductionVoiceBrainOptions {
   readonly thread: Pick<ProductionVoiceThread, "ask">;
   readonly threads: Pick<ThreadRepositoryPort, "read" | "listMessages" | "listRuns">;
   readonly wake: () => void;
+  readonly readAloud?: (runId: string) => void;
   readonly watch: (signal: AbortSignal) => AsyncIterable<ThreadExecutionStreamEvent>;
   readonly readText: (contentRef: string) => Promise<string>;
   readonly waitingApprovals: () => Promise<
@@ -73,6 +75,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     await this.#heardSoFar;
     const { messageId, runId } = await this.#options.thread.ask(input);
     this.#waitingFor.add(runId);
+    this.#options.readAloud?.(runId);
     this.#options.wake();
     return { messageId, runId };
   }
@@ -156,7 +159,11 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     const settled =
       asked.size === 0
         ? []
-        : (await threads.listRuns(ownerId, agentId, threadId)).filter(
+        : (
+            await threads.listRuns(ownerId, agentId, threadId, {
+              runIds: [...asked] as RunId[],
+            })
+          ).filter(
             ({ runId, status }) =>
               asked.has(runId) &&
               (status === "completed" || status === "failed" || status === "cancelled"),

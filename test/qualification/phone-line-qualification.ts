@@ -1,5 +1,10 @@
 import { readFile } from "node:fs/promises";
-import type { PhoneLine, PhoneLineEnding, PhoneLineHandlers } from "@himawari-agent/application";
+import type {
+  PhoneCaller,
+  PhoneLine,
+  PhoneLineEnding,
+  PhoneLineHandlers,
+} from "@himawari-agent/application";
 import { AsteriskPhoneLines, PHONE_SOUND_RATE } from "@himawari-agent/platform-node";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
@@ -13,6 +18,7 @@ const NUMBERS = {
   busy: "0300000003",
   refuses: "0300000004",
   ringsOn: "0300000005",
+  callsBack: "0300000006",
 };
 const passwordFile = process.env["HIMAWARI_PHONE_LINE_PASSWORD_FILE"] ?? "";
 const failures: unknown[] = [];
@@ -52,6 +58,7 @@ function lines(ringSeconds: number): AsteriskPhoneLines {
     password: async () => (await readFile(passwordFile, "utf8")).trim(),
     endpoint: (number) => settings.endpoint.replace("{number}", number),
     ringSeconds,
+    incomingApp: settings.incoming.app,
     requestTimeoutMs: 5000,
     onFailure: (error) => failures.push(error),
   });
@@ -133,6 +140,49 @@ describe.skipIf(passwordFile === "")("the installed phone line", () => {
     const calling = await call(NUMBERS.ringsOn, 3);
     await calling.rang;
     await expect(calling.ended).resolves.toBe("no_answer");
+  });
+
+  it("answers a caller, plays the greeting, and notices when they talk, stop and hang up", async () => {
+    const came = awaited<PhoneCaller>();
+    const stopTaking = lines(3).takeCalls(came.resolve);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const outside = await call(NUMBERS.callsBack);
+    const caller = await came.promise;
+    expect(caller.number).toBe("0335411151");
+    const talking = awaited<void>();
+    const quiet = awaited<void>();
+    const heard = awaited<void>();
+    const ended = awaited<void>();
+    const line = await caller.answer({
+      talking: talking.resolve,
+      quiet: quiet.resolve,
+      sound: (pcm) => {
+        if (isLoud(pcm)) heard.resolve();
+      },
+      ended: ended.resolve,
+    });
+    await expect(line.play(tone(500))).resolves.toEqual({ part: 1, whole: true });
+    await outside.heard;
+    await outside.line.play(Buffer.concat([tone(1000), new Uint8Array(tone(2500).byteLength)]));
+    await talking.promise;
+    await heard.promise;
+    await quiet.promise;
+    outside.line.hangUp();
+    await ended.promise;
+    stopTaking();
+  });
+
+  it("turns a caller away, and lets nobody in while the server is not listening", async () => {
+    const came = awaited<PhoneCaller>();
+    const stopTaking = lines(3).takeCalls(came.resolve);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const turnedAway = await call(NUMBERS.callsBack);
+    await (await came.promise).turnAway();
+    await expect(turnedAway.ended).resolves.toBe("refused");
+    stopTaking();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const unheard = await call(NUMBERS.callsBack);
+    await expect(unheard.ended).resolves.toBe("no_answer");
   });
 
   it("leaves nothing behind and reports nothing broken", async () => {

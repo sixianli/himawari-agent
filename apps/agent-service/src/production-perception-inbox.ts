@@ -6,6 +6,7 @@ import type {
   PerceptionScope,
   PerceptionStorePort,
 } from "@himawari-agent/application";
+import { dateTimeFormat } from "@himawari-agent/application";
 import {
   ownerLocalTimeForModel,
   PERCEPTION_EPISODE_EVENT,
@@ -24,7 +25,7 @@ export interface ProductionPerceptionInboxOptions {
 }
 
 function localMinute(ms: number, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = dateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",

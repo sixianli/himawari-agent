@@ -27,6 +27,18 @@ export function phoneNumberIsIn(text: string, number: string): boolean {
   return new RegExp(`(?<!\\d)(?:${local}|${abroad})(?!\\d)`, "u").test(text.normalize("NFKC"));
 }
 
+export function shownPhoneNumber(number: string): string {
+  return parsePhoneNumberFromString(number)?.formatNational() ?? number;
+}
+
+export function callerNumber(country: string): (shown: string) => string | null {
+  if (!isSupportedCountry(country)) throw new Error("PHONE_COUNTRY_UNKNOWN");
+  return (shown) => {
+    const parsed = parsePhoneNumberFromString(shown, { defaultCountry: country, extract: false });
+    return parsed?.isValid() ? parsed.number : null;
+  };
+}
+
 export function phoneNumberCheck({
   country,
   rates,

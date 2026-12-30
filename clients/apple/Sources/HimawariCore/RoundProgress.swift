@@ -3,7 +3,7 @@ import Foundation
 public enum ProcessLine: Sendable, Equatable {
     public struct Doing: Codable, Sendable, Equatable {
         public enum Activity: String, Codable, Sendable {
-            case preparing, thinking, answering, step
+            case preparing, thinking, answering, step, stalled
         }
 
         public let activity: Activity
@@ -161,6 +161,16 @@ public struct RoundProgress: Codable, Sendable, Equatable {
         public var isOnItsWay: Bool { kind == .sending || kind == .waitingForStep }
     }
 
+    public struct Answer: Codable, Sendable, Equatable {
+        public let below: Bool
+        public let startedAt: Date
+
+        public init(below: Bool, startedAt: Date) {
+            self.below = below
+            self.startedAt = startedAt
+        }
+    }
+
     public let messageId: String?
     public let forMessageId: String?
     public let receivedAt: Date
@@ -169,8 +179,10 @@ public struct RoundProgress: Codable, Sendable, Equatable {
     public let inBackground: Bool
     public let line: ProcessLine
     public let receipt: Receipt?
+    public let foldedInto: String?
+    public let answer: Answer?
 
-    public init(messageId: String?, forMessageId: String?, receivedAt: Date, startedAt: Date? = nil, waitedForRunId: String? = nil, inBackground: Bool = false, line: ProcessLine, receipt: Receipt? = nil) {
+    public init(messageId: String?, forMessageId: String?, receivedAt: Date, startedAt: Date? = nil, waitedForRunId: String? = nil, inBackground: Bool = false, line: ProcessLine, receipt: Receipt? = nil, foldedInto: String? = nil, answer: Answer? = nil) {
         self.messageId = messageId
         self.forMessageId = forMessageId
         self.receivedAt = receivedAt
@@ -179,6 +191,8 @@ public struct RoundProgress: Codable, Sendable, Equatable {
         self.inBackground = inBackground
         self.line = line
         self.receipt = receipt
+        self.foldedInto = foldedInto
+        self.answer = answer
     }
 
     func isNewer(than other: RoundProgress) -> Bool {

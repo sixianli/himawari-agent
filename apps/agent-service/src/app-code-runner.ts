@@ -77,12 +77,6 @@ export interface AppCodeRecordedCall {
   readonly error?: string;
 }
 
-export interface AppCodeRunnerRequest {
-  readonly code: string;
-  readonly calls: readonly AppCodeRecordedCall[];
-  readonly logLimit: number;
-}
-
 export type AppCodeRunnerAnswer =
   | {
       readonly status: "call";

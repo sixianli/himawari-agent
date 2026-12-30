@@ -88,10 +88,6 @@ import { localTimeText } from "./production-reminder-writer.js";
 
 export const PERCEPTION_READ_CAPABILITY_REF = "perception.read";
 export const DEVICE_ACTION_CAPABILITY_REF = "device.action";
-export const PERCEPTION_TOOL_CAPABILITY_REFS: readonly string[] = [
-  DEVICE_ACTION_CAPABILITY_REF,
-  PERCEPTION_READ_CAPABILITY_REF,
-];
 export const DEVICE_ACTION_DESCRIBE = "describe";
 export const PERCEPTION_READ_DETAILS = ["summary", "full"] as const;
 

@@ -403,4 +403,3 @@ export const developerScreenSnapshotPayloadSchema = object({
 export type DeveloperRow = InferSchema<typeof developerRowSchema>;
 export type DeveloperScreenRoute = InferSchema<typeof developerScreenRouteSchema>;
 export type DeveloperScreen = InferSchema<typeof developerScreenSnapshotPayloadSchema>;
-export type DeveloperScreenQuery = InferSchema<typeof developerScreenQueryPayloadSchema>;

@@ -329,6 +329,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Offering choices",
     ja: "選択肢を出す",
   }),
+  chat_deletion_offer: entry("list-check", "bubble.drop", {
+    "zh-CN": "找出要删的聊天",
+    en: "Finding the chats to delete",
+    ja: "削除するチャットを探す",
+  }),
   proposal_outcome_record: entry("list-check", "cards.tick", {
     "zh-CN": "记下你对提案的回应",
     en: "Recording your answer to a proposal",
@@ -821,6 +826,30 @@ const UNNAMED_STEP: Words = { "zh-CN": "在做一步", en: "Working on a step", 
 
 export function unnamedStepText(locale: string): string {
   return UNNAMED_STEP[processStepLocale(locale)];
+}
+
+const SILENCE = {
+  server: {
+    "zh-CN": "服务器有点慢，还没问到模型",
+    en: "The server is slow and has not asked the model yet",
+    ja: "サーバーが遅く、まだモデルに聞けていません",
+  },
+  model: {
+    "zh-CN": "模型还没回应",
+    en: "The model has not responded yet",
+    ja: "モデルからまだ返事がありません",
+  },
+  model_asked_elsewhere: {
+    "zh-CN": "模型一直没回应，换了一条路再问",
+    en: "The model did not respond, asking another way",
+    ja: "モデルから返事がないため、別の経路で聞き直しています",
+  },
+} as const satisfies Readonly<Record<string, Words>>;
+
+export type SilentSide = keyof typeof SILENCE;
+
+export function silenceText(side: SilentSide, locale: string): string {
+  return SILENCE[side][processStepLocale(locale)];
 }
 
 export function processStepWritesWholeFile(toolName: string): boolean {

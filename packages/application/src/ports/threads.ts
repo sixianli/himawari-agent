@@ -121,6 +121,8 @@ export interface RoundFacts {
   readonly setAside: boolean;
   readonly sourceKind: string | null;
   readonly receipt: OwnerWordsReceiptFacts | null;
+  readonly foldedInto: MessageId | null;
+  readonly answer: { readonly below: boolean; readonly startedAt: string } | null;
 }
 
 export const OWNER_WORDS_MEANT = Object.freeze([
@@ -407,6 +409,13 @@ export interface ThreadRunSummaryRecord {
   readonly backgroundCommands: readonly ThreadRunBackgroundCommand[];
 }
 
+export interface ThreadRunSelection {
+  readonly unfinished?: true;
+  readonly changedSince?: string;
+  readonly runIds?: readonly RunId[];
+  readonly started?: { readonly after: string | null; readonly through: string | null };
+}
+
 export interface ThreadGatewayEventRecord {
   readonly cursorSequence: number;
   readonly cursor: string;
@@ -464,6 +473,7 @@ export interface ThreadDetailSnapshotQuery {
   readonly threadId: ThreadId;
   readonly afterSequence: number;
   readonly limit: number;
+  readonly runs?: "page";
 }
 
 export interface ThreadDetailSnapshot {
@@ -589,6 +599,12 @@ export interface ThreadRepositoryPort {
     threadId: ThreadId,
   ): Promise<readonly ThreadRunSummaryRecord[]>;
   readRoundFacts(query: RoundFactsQuery): Promise<readonly RoundFacts[]>;
+  noteAnswerStarted(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+    readonly startedAt: string;
+  }): Promise<void>;
   decideOwnerWords(input: DecideOwnerWordsInput): Promise<void>;
   markOwnerWords(
     input: MarkOwnerWordsInput & { readonly as: "held" | "heard" },
@@ -677,6 +693,7 @@ export interface ThreadRepositoryPort {
     ownerId: OwnerId,
     agentId: AgentId,
     threadId: ThreadId,
+    only?: ThreadRunSelection,
   ): Promise<readonly ThreadRunSummaryRecord[]>;
   listGatewayEvents(
     ownerId: OwnerId,

@@ -182,6 +182,7 @@ export interface Harness {
   readonly signedIn: string[];
   readonly presence: { deviceId: string; visible: boolean }[];
   readonly registered: { deviceId: string; pushType: string }[];
+  readonly phoneActivities: string[];
   readonly revoking: string[];
   readonly wiped: string[];
   readonly perception: PerceptionService;
@@ -239,6 +240,11 @@ export async function harness(
       readonly repository: SqliteProductStateRepository;
       readonly clock: ManualClock;
     }) => NonNullable<Parameters<typeof createProductionApprovalGateway>[0]["actionControl"]>;
+    readonly chatDeletionControl?: (input: {
+      readonly repository: SqliteProductStateRepository;
+      readonly protector: EnvelopePayloadProtector;
+      readonly clock: ManualClock;
+    }) => NonNullable<Parameters<typeof createProductionApprovalGateway>[0]["chatDeletionControl"]>;
     readonly owedControl?: (input: {
       readonly repository: SqliteProductStateRepository;
       readonly clock: ManualClock;
@@ -267,6 +273,7 @@ export async function harness(
       ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]["backgroundWork"]
     >;
     readonly beforeReady?: (app: FastifyInstance) => void;
+    readonly onRequestFinished?: Parameters<typeof buildHttpGatewayServer>[0]["onRequestFinished"];
     readonly exportArchive?: NonNullable<
       Parameters<typeof buildHttpGatewayServer>[0]["devices"]
     >["exportArchive"];
@@ -474,6 +481,7 @@ export async function harness(
   });
   const threadGateway = new AgentThreadGatewayService({
     access: new ProductionThreadGatewayAccessPolicy({ ownerId, agentId, sessions }),
+    changes: repository.storedChanges(),
     ...(() => {
       const adapter = new ProductThreadGatewayAdapter({
         repository: threads,
@@ -496,7 +504,7 @@ export async function harness(
               },
             }
           : {}),
-        waitForEvents: async () => new Promise((resolve) => setTimeout(resolve, 20)),
+        changes: repository.storedChanges(),
         saidWords: async (runId) => (await accounts.read(runId)).answered,
         ...(options.live ? { live: options.live } : {}),
         ...(options.messageFiles ? { messageFiles: options.messageFiles({ repository }) } : {}),
@@ -572,6 +580,9 @@ export async function harness(
     ...(options.actionControl
       ? { actionControl: options.actionControl({ repository, clock }) }
       : {}),
+    ...(options.chatDeletionControl
+      ? { chatDeletionControl: options.chatDeletionControl({ repository, protector, clock }) }
+      : {}),
     ownerPreferencesControl: new ProductionOwnerPreferencesControl({
       configuration: { ownerId, agentId },
       store: repository.ownerPreferences(),
@@ -602,6 +613,7 @@ export async function harness(
   const warnings: PairedDeviceWarning[] = [];
   const presence: Harness["presence"] = [];
   const registered: Harness["registered"] = [];
+  const phoneActivities: string[] = [];
   const revoking: string[] = [];
   const wiped: string[] = [];
   const signedIn: string[] = [];
@@ -772,6 +784,7 @@ export async function harness(
   });
   const app = buildHttpGatewayServer({
     publicOrigin,
+    ...(options.onRequestFinished ? { onRequestFinished: options.onRequestFinished } : {}),
     threadGateway,
     gatewayV2,
     ...(options.files ? { files: options.files({ repository, protector }) } : {}),
@@ -845,6 +858,7 @@ export async function harness(
         now,
         onPresence: (deviceId, visible) => presence.push({ deviceId, visible }),
         onRegistered: (deviceId, pushType) => registered.push({ deviceId, pushType }),
+        onPhoneActivity: (_deviceId, callId) => phoneActivities.push(callId),
       }),
       signIn: new DeviceSignInService({
         scope: { ownerId, agentId },
@@ -1024,6 +1038,7 @@ export async function harness(
     signedIn,
     presence,
     registered,
+    phoneActivities,
     revoking,
     wiped,
     perception,

@@ -19,6 +19,7 @@ public struct FileViewerItem: Identifiable, Sendable {
     public let version: Int?
     public let loadVersions: (@MainActor @Sendable () async throws -> [FileViewerVersion])?
     public let info: (@MainActor @Sendable () -> AnyView)?
+    public let changes: (@MainActor @Sendable () -> AnyView)?
     public let name: String
     public let title: String
     public let sizeBytes: Int?
@@ -37,6 +38,7 @@ public struct FileViewerItem: Identifiable, Sendable {
         version: Int? = nil,
         loadVersions: (@MainActor @Sendable () async throws -> [FileViewerVersion])? = nil,
         info: (@MainActor @Sendable () -> AnyView)? = nil,
+        changes: (@MainActor @Sendable () -> AnyView)? = nil,
         load: @escaping @MainActor @Sendable () async throws -> URL
     ) {
         self.id = id
@@ -48,6 +50,7 @@ public struct FileViewerItem: Identifiable, Sendable {
         self.version = version
         self.loadVersions = loadVersions
         self.info = info
+        self.changes = changes
         self.load = load
     }
 

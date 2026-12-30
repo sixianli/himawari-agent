@@ -331,10 +331,6 @@ export class TrustedModelProviderAdapter implements ModelPort {
     }
   }
 
-  resolutionLog(): readonly SecretResolutionRecord[] {
-    return structuredClone(this.records);
-  }
-
   private async resolveSecrets(
     descriptor: ModelDescriptor,
     request: ModelInvocationRequest,

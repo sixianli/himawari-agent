@@ -12,6 +12,7 @@ import {
   TOOL_RESULT_DEVICE_ACTION_REASON_REPORT_MISSING,
   TOOL_RESULT_DEVICE_ACTION_REASON_TARGET_UNKNOWN,
 } from "@himawari-agent/prompt-catalog";
+import { dateTimeFormat } from "../date-time-format.js";
 import type { ActionUndoPlan } from "../ports/action-ledger.js";
 import type {
   ActionKind,
@@ -301,7 +302,7 @@ export class DeviceActionService {
 
   #localTime = (milliseconds: number): string => {
     const parts = Object.fromEntries(
-      new Intl.DateTimeFormat("en-CA", {
+      dateTimeFormat("en-CA", {
         timeZone: this.#options.timeZone.current(),
         year: "numeric",
         month: "2-digit",

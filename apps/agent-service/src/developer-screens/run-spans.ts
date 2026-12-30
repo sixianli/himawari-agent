@@ -28,6 +28,7 @@ const PURPOSES: Readonly<Record<string, string>> = {
   "cache-keepalive": "续缓存",
   project: "做项目",
   judgment: "判断",
+  "phone-call": "打电话",
   other: "其他",
 };
 
@@ -228,8 +229,9 @@ export function runView(
   const candidates = eventAt("memory.candidates");
   const picked = eventAt("memory.selection");
   const formed = eventAt("context.formed");
+  const recallWasWaitedFor = picked !== null && formed !== null && picked <= formed;
   const child = (name: string, start: number | null, stop: number | null) => {
-    if (start === null || stop === null || stop < start) return;
+    if (start === null || stop === null || stop < start || start >= prepEnd) return;
     draft.push({
       kind: "prep",
       name,
@@ -250,7 +252,7 @@ export function runView(
   };
   child("找记忆和以前的对话", query, candidates);
   child("判断哪些用得上", candidates, picked);
-  child("拼上下文", picked, formed);
+  child("拼上下文", recallWasWaitedFor ? picked : query, formed);
   const top: Omit<Span, "index" | "children">[] = [];
   let chatNumber = 0;
   for (const call of calls) {

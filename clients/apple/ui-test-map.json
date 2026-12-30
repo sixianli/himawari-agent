@@ -167,29 +167,34 @@
       "uncovered": "演示场景里发消息不会真发出去；发送中、回答中、发两次只发一条、断网后补发，由端到端测试 EndToEndTests 用设置码和通行密钥登录真测试服务器后覆盖，这几个演示场景只用来截图"
     },
     {
-      "feature": "对话：进行中那一行说在做什么、写了多少、过了多久，点开看这一轮的步骤；写文件时那一行变成文件卡片，点开看已写的部分；进行中打字时停止和发送并排；只在模型真在想时写“在想”",
+      "feature": "对话：进行中那一行说在做什么、写了多少、过了多久，点开看这一轮的步骤；写文件时那一行变成文件卡片，点开看已写的部分；进行中打字时停止和发送并排；没有真事可说时只有三个点；一步做完等模型时那行字留着；卡住才说原因（ADR 0429）",
       "scenes": [
         "16-chat-states-8-writing-file",
         "16-chat-states-11-preparing",
         "16-chat-states-12-thinking",
-        "16-chat-states-13-thinking-about"
+        "16-chat-states-13-thinking-about",
+        "16-chat-states-14-opening",
+        "16-chat-states-15-asking-again",
+        "16-chat-states-16-stalled"
       ],
-      "checks": "写文件时那一行变成文件卡片：文件名、“正在写 · 已写 N KB · m:ss”，不写“写入文件”；点卡片看到已写的部分（网页不露标签）；不写文件的一轮没有卡片，点那一行进这一轮的步骤页；只跑了几秒的一轮不显示用时和大小；进行中打字后停止钮还在，发送钮在它旁边；模型真在想时那一行写“在想”，还没开始想（在准备）时写“在准备”、不写“在想”；知道它在想什么时那一行写那句话，不知道时仍写“在想”",
+      "checks": "写文件时那一行变成文件卡片：文件名、“正在写 · 已写 N KB · m:ss”，不写“写入文件”；点卡片看到已写的部分（网页不露标签）；不写文件的一轮没有卡片，点那一行进这一轮的步骤页；只跑了几秒的一轮不显示用时和大小；进行中打字后停止钮还在，发送钮在它旁边；还没有真事可说时只有三个点、读屏念“正在回答”，不出现“在准备”“在想”“在写回答”，能点的高度不小于 44 点；知道它在想什么时写那句话；调工具前的那句开场白只在这一行、不在气泡里；一步做完、等模型接着想时那行字原样留着、不带用时；模型一直没回应时写原因和等了多久",
       "tests": [
         "HimawariUITests/ChatComposerTests/testAFileBeingWrittenIsACardThatSaysHowMuchAndOpensWhatIsWrittenSoFar",
         "HimawariUITests/ChatComposerTests/testTheWorkingRowOpensThisRoundsSteps",
-        "HimawariUITests/ChatComposerTests/testTheRowSaysThinkingOnlyWhileTheModelIsThinking",
-        "HimawariUITests/ChatComposerTests/testTheRowSaysWhatIsBeingThoughtAboutOnceItIsKnownAndPlainThinkingUntilThen",
+        "HimawariUITests/ChatComposerTests/testNothingToSayIsThreeDotsWithoutAWordAndVoiceOverHearsThatItIsAnswering",
+        "HimawariUITests/ChatComposerTests/testTheRowSaysWhatIsBeingThoughtAboutOnceItIsKnown",
+        "HimawariUITests/ChatComposerTests/testTheOpeningAndTheLastStepStayOnTheRowAndTheOpeningIsInNoBubble",
+        "HimawariUITests/ChatComposerTests/testAModelThatDoesNotRespondIsSaidAndForHowLong",
         "HimawariUITests/ChatComposerTests/testAShortRoundShowsNoClockAndNoSize",
         "HimawariUITests/ChatComposerTests/testTypingWhileItWorksKeepsStopBesideSend"
       ]
     },
     {
-      "feature": "聊天里的文件卡：改过的文件下面一行“看改动 +加 −删”，点开看这一轮改了什么（ADR 0338 第 1 步）",
+      "feature": "聊天里的文件卡：聊天里只有卡片，点开文件，在“更多”里看改动（ADR 0338 第 1 步、ADR 0430 决定 8）",
       "scenes": ["next-18-chat-file-changes"],
-      "checks": "第 3 版的文件卡下有“看改动”一行，读屏说加了 3 行、删了 2 行；点开是这一轮的改动页，有改后的标题行，点“关闭”回到聊天；第 1 版的文件只有卡片，没有“看改动”",
+      "checks": "聊天里没有“看改动”；点开第 3 版的文件，“更多”里有“看改动”，点了是这一轮的改动页，加了 3 行、删了 2 行，有改后的标题行；第 1 版的文件点开，“更多”里没有“看改动”",
       "tests": [
-        "HimawariUITests/ChatComposerTests/testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot"
+        "HimawariUITests/ChatComposerTests/testAChangedFileShowsItsChangesOnceOpenedAndTheChatKeepsOnlyTheCard"
       ]
     },
     {
@@ -275,7 +280,7 @@
       "tests": [
         "HimawariUITests/ChatComposerTests/testARoundThatChangedAFileAndSaidNothingGetsANoteThatOpensTheChangesAndUndoesIt",
         "HimawariUITests/ChatComposerTests/testARoundThatChangedSeveralFilesListsThemAndOnlyTheUndoneOneSaysSo",
-        "HimawariUITests/ChatComposerTests/testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot"
+        "HimawariUITests/ChatComposerTests/testAChangedFileShowsItsChangesOnceOpenedAndTheChatKeepsOnlyTheCard"
       ]
     },
     {
@@ -325,7 +330,7 @@
         "next-23-jobs-several",
         "next-25-tasks-quiet"
       ],
-      "checks": "旧任务的那一行在旧问题和新问题之间，不跑到新问题下面；只有一行、只算手上这一步的时间；真要等时写“在排队”，不写“在准备”；没有在办的事时没有小条；后来才到的回答带着你当时那句话，紧跟在问题下面的回答不带；小条点开列出每件事，停掉一件别的照做，点那句话回到聊天里的原处；“任务”按钮不小于 44 点、不压着头像，小条已写几件等你同意时按钮不重复写；从聊天点一下到任务页，点两下到全部定时提醒、全部任务、做过的事、记忆、照片和文件；任务页依次是等你同意、正在做、接下来、今天做完的、做过的事；什么事都没有时写“现在没有事”、没有空分组、按钮没有数字，仍能进那三样",
+      "checks": "旧任务的那一行在旧问题和新问题之间，不跑到新问题下面；只有一行、只算手上这一步的时间；真要等时写“在排队”，不写“在准备”；没有在办的事时没有小条；后来才到的回答带着你当时那句话，原来那句下面写“答在下面”；紧跟在问题下面的回答两样都没有；小条点开列出每件事，停掉一件别的照做，点那句话回到聊天里的原处；“任务”按钮不小于 44 点、不压着头像，小条已写几件等你同意时按钮不重复写；从聊天点一下到任务页，点两下到全部定时提醒、全部任务、做过的事、记忆、照片和文件；任务页依次是等你同意、正在做、接下来、今天做完的、做过的事；什么事都没有时写“现在没有事”、没有空分组、按钮没有数字，仍能进那三样",
       "tests": [
         "HimawariUITests/JobsUnderTheirQuestionTests/testTheTasksButtonOpensWhatIsUnderWayNextAndDone",
         "HimawariUITests/JobsUnderTheirQuestionTests/testTheTasksPageListsMattersInTheOrderTheyHappen",
@@ -339,18 +344,29 @@
       ]
     },
     {
-      "feature": "你中途说的每句话下面有一行回执：插进了哪件、几点，停不下来的那一步，刚好做完，另一件事单独答；点开能看去了哪、能改（ADR 0418）",
+      "feature": "你中途说的话：听到了、停不下来的那一步、刚好做完，只在需要时写一行；长按那句话能看去了哪、能改（ADR 0418、ADR 0430 决定 6 和 7）",
       "scenes": [
         "next-24-words-joined",
         "next-24-words-separate",
         "next-24-words-held",
         "next-24-words-just-done"
       ],
-      "checks": "改要求那句下面写“已插进「哪件」· 几点”，点开写从哪一步起照做、之前做好的都留着；问天气那句不写已插进，写“另一件事，单独答”，手上那件照做；两边都能改判断，改完那行字跟着变；还没听到时只写停不下来，不写已插进；自己那句开头的问话下面没有回执",
+      "checks": "改要求那句下面只写“听到了”，长按能打开“这句话去了哪”，写从哪一步起照做；选“这是另一件事”后不再写听到了；问天气那句下面什么都不写，手上那件照做，长按能改成插进那件，改完写“听到了”；还没听到时只写为什么，不写听到了；开头那句问话下面没有回执，普通聊天里长按没有这两项",
       "tests": [
-        "HimawariUITests/WordsReceiptTests/testAChangeSaidMidJobSaysWhichJobTookItAndFromWhichStep",
-        "HimawariUITests/WordsReceiptTests/testAnotherMatterIsNeverSaidToHaveJoinedTheJobAndCanBeMovedIntoIt",
-        "HimawariUITests/WordsReceiptTests/testWordsNotHeardYetSayWhyAndNeverSayTheyJoined"
+        "HimawariUITests/WordsReceiptTests/testAChangeSaidMidJobSaysItWasHeardAndTheMenuSaysWhereItWentAndSetsItApart",
+        "HimawariUITests/WordsReceiptTests/testAnotherMatterCarriesNoReceiptAndCanBeMovedIntoTheJob",
+        "HimawariUITests/WordsReceiptTests/testWordsThatStartedAJobOfferNothingToCorrect",
+        "HimawariUITests/WordsReceiptTests/testWordsNotHeardYetSayWhyAndNeverSayTheyWereHeard"
+      ]
+    },
+    {
+      "feature": "连着问两件：每个答案接在自己的问题下面；后面的问题已经先答了，才放到最下面并带着问题；答案在屏幕外面写好时，输入框上面有一个小按钮（ADR 0430）",
+      "scenes": ["next-26-two-questions", "next-26-answer-out-of-sight", "next-26-answered-below"],
+      "checks": "先问的先答：答案在自己的问题和下一个问题之间，不带引用，不写“答在下面”，看得见就没有小按钮；到下一件事的空隙大过到答案的空隙。答案在屏幕外面写好：小按钮写着是哪个问题，点一下跳到答案，看见了按钮就没了。后答的：答案在最下面，带着当时那句话，原来那句下面写“答在下面”，点了跳过去",
+      "tests": [
+        "HimawariUITests/AnswersUnderTheirQuestionTests/testAnAnswerThatStartedFirstStaysUnderItsOwnQuestionAndNothingPointsAtItWhileItIsVisible",
+        "HimawariUITests/AnswersUnderTheirQuestionTests/testAnAnswerFinishedOutOfSightIsPointedAtAndOneTapGoesThereWithoutMovingWhatIsRead",
+        "HimawariUITests/AnswersUnderTheirQuestionTests/testAnAnswerThatStartedAfterALaterOneComesLastWithItsQuestionAndItsOldPlacePointsToIt"
       ]
     },
     {
@@ -613,6 +629,39 @@
         "HimawariUITests/SettingsPagesTests/testExportingPacksEverythingThenOffersToSaveItOrDeleteItFromTheServer",
         "HimawariUITests/SettingsPagesTests/testSavingAPackageDownloadsItAndPutsItWhereTheOwnerChooses",
         "HimawariUITests/SettingsPagesTests/testAFailedExportSaysWhyAndCanStartAgain"
+      ]
+    },
+    {
+      "feature": "删几轮聊天：长按删除、单子、多选、放回",
+      "scenes": [
+        "next-21-chat-delete-rounds",
+        "next-21-chat-delete-offered",
+        "next-21-chat-pick-rounds",
+        "next-21-chat-delete-real-length"
+      ],
+      "checks": "长按回答选“删除”，单子写明删几轮、会一起忘几条记忆、删几个文件、几天内能放回，两个开关默认开；点删除后这一轮的问和答都不见，原处出现“删掉了 1 轮”，别的轮还在；点放回，问和答都回来、那一行消失；点“多选几轮”进多选，点一轮的问或答都算整轮，数目跟着变；取消单子或取消多选，一条都不少；没选时删不了；内容和真实对话一样长时，要忘的记忆能展开看全，删除按钮一直点得到",
+      "tests": [
+        "HimawariUITests/ChatRoundDeletionTests/testAskingToDeleteOpensTheSameSheetAndOnlyTheOwnersTapDeletes",
+        "HimawariUITests/ChatRoundDeletionTests/testDeletingARoundTakesBothMessagesAwayAndPuttingItBackBringsThemBack",
+        "HimawariUITests/ChatRoundDeletionTests/testPickingMoreRoundsCountsWholeRoundsAndCancellingDeletesNothing",
+        "HimawariUITests/ChatRoundDeletionTests/testARealLengthSheetListsEverythingThatGoesAndKeepsItsButtonsInReach"
+      ]
+    },
+    {
+      "feature": "我的数据里的回收站：列表、一次删除的详情、空的时候",
+      "scenes": [
+        "next-21-her-chat-days",
+        "next-21-her-chat-days-empty",
+        "next-21-her-chat-trash",
+        "next-21-her-chat-trash-empty",
+        "next-21-her-chat-trash-real-length",
+        "next-21-her-trashed-chat"
+      ],
+      "checks": "每次删除一行，写哪天的几轮、还剩几天；点进去写聊天几轮、记忆几条、文件几个；点放回或现在彻底删除后回到列表、那一行不见、另一行还在；空的时候说回收站是空的、没有放回按钮；同一天删了两次、轮数一样时，这两行各写几点删的",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testATrashedChatCanBePutBackOrDeletedForGoodAndLeavesTheList",
+        "HimawariUITests/SettingsPagesTests/testAnEmptyTrashSaysSoAndOffersNothingToPutBack",
+        "HimawariUITests/SettingsPagesTests/testTwoDeletionsFromTheSameDayCanBeToldApartInTheTrash"
       ]
     },
     {
@@ -930,6 +979,57 @@
       "tests": [
         "HimawariUITests/ChatOptionsTests/testASlashOffersTheSkillsAndPickingOnePutsItInTheComposer",
         "HimawariUITests/ChatOptionsTests/testAMessageThatNamedASkillShowsItAndNeverTheTag"
+      ]
+    },
+    {
+      "feature": "Himawari 的电话：号码、每通电话的文字、不接 AI 电话的店、话费上限、停用",
+      "scenes": [
+        "next-23-phone",
+        "next-23-phone-off",
+        "next-23-phone-calls",
+        "next-23-phone-calls-empty",
+        "next-23-phone-call",
+        "next-23-phone-message",
+        "next-23-phone-shops",
+        "next-23-phone-shops-empty",
+        "next-23-phone-limit",
+        "next-23-her-no-phone"
+      ],
+      "checks": "写出号码和本月话费；停用后换成“重新启用”，再点换回来；Himawari 页那一行停用时写“停用了”，没有电话的服务器不出现这一行；每通电话写打给谁、结果和时间，没打过时说“还没有电话”；打开一通能看到两边的话和你打的字，没说上话的那次不冒充有文字；别人打来的写“来电”和留了什么话，不写话费；上限只收数字，改完那一页跟着变；不接 AI 电话的店点了“可以再打”就从清单里去掉，没有时说“还没有”；每一页都在最大字号下能滑到最后一行",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testHimawarisPhoneShowsItsNumberAndTurnsOffAndOnAgain",
+        "HimawariUITests/SettingsPagesTests/testTheHimawariPageSaysThePhoneIsOffAndHidesItWhereThereIsNone",
+        "HimawariUITests/SettingsPagesTests/testEveryCallIsListedWithItsResultAndOpensToWhatBothSidesSaid",
+        "HimawariUITests/SettingsPagesTests/testACallThatCameInSaysWhoLeftWhatMessageAndNoCost",
+        "HimawariUITests/SettingsPagesTests/testTheMonthlyLimitNeverDropsWhatWasTypedAndOnlySavesAWholeNumber",
+        "HimawariUITests/SettingsPagesTests/testAPlaceThatRefusedAiIsAllowedAgainAndTheListEmpties",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
+      "feature": "打电话前的卡片：可以答应什么、会说出什么、第一句、几点打、话费，和在卡上改",
+      "scenes": ["next-23-chat-phone-card", "next-23-chat-phone-card-later"],
+      "checks": "写出可以答应的时间、会说出的信息、几点打和话费；第一句能在中文和日文之间换，里面说明自己是 AI；会超过本月上限时写出来，没超就不写；改完以后卡上跟着变；点“打过去”，现在就打的进通话画面，定在以后的不进",
+      "tests": [
+        "HimawariUITests/PhoneCallTests/testTheCardBeforeACallSaysEverythingAndDialsStraightIntoTheCall",
+        "HimawariUITests/PhoneCallTests/testChangingTheCardShowsTheNewTermsAndALaterCallDoesNotOpen"
+      ]
+    },
+    {
+      "feature": "通话画面：实时文字、声音、打字告诉它怎么说、我来说、挂断、当场问你",
+      "scenes": [
+        "next-23-phone-live",
+        "next-23-phone-live-question",
+        "next-23-phone-live-speaking",
+        "next-23-phone-lock-screen"
+      ],
+      "checks": "两边的话都写着中文意思；声音默认关着，点了才开；打字以后那句出现在通话里；没有问题时不冒出问题卡，有问题时写着店家给的时间和还剩几秒，点了就收起；点“我来说”以后按钮变成“交还给它”，不能打字；别的设备正在说时这里不能抢着说，但能挂断；挂断按钮一直在；锁屏上的卡写着打给谁、打了多久，能挂断，已经结束的那张没有挂断按钮（真的声音要在真机上打一通才算数，还没测）",
+      "tests": [
+        "HimawariUITests/PhoneCallTests/testBothSidesAreWrittenOutAndTheSoundStaysOffUntilAsked",
+        "HimawariUITests/PhoneCallTests/testATypedNoteJoinsTheCall",
+        "HimawariUITests/PhoneCallTests/testAQuestionShowsTheOfferedTimeAndGoesAwayOnceAnswered",
+        "HimawariUITests/PhoneCallTests/testTakingOverHidesTheWriterAndHandsBack",
+        "HimawariUITests/PhoneCallTests/testTheLockScreenCardNamesTheShopAndTheTimeAndOnlyHangsUpACallThatIsStillOn"
       ]
     },
     {
@@ -1337,8 +1437,8 @@
       ]
     },
     {
-      "feature": "动效：闪光、弹层",
-      "scenes": ["motion-shimmer", "motion-sheet"],
+      "feature": "动效：弹层",
+      "scenes": ["motion-sheet"],
       "uncovered": "只是动画，没有可操作的东西"
     },
     {

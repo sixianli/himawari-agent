@@ -1,4 +1,6 @@
 import {
+  type SilentSide,
+  silenceText,
   stepTextOnOwnerMac,
   type ThreadExecutionRecord,
   type ThreadRoundProgress,
@@ -18,11 +20,9 @@ type Doing = Extract<Line, { kind: "working" }>["doing"];
 export const ROUND_FAILURE_UNCONFIRMED = "RESULT_UNCONFIRMED";
 const FAILURE_UNKNOWN = "RUNTIME_EXECUTION_FAILED";
 
-const PREPARING = new Set([
-  "runtime.turn_started",
-  "runtime.thinking.ended",
-  "runtime.tool_call.started",
-]);
+export const SILENT_AFTER_MS = 5_000;
+const MODEL_ASKED = "runtime.turn_started";
+const PREPARING = new Set([MODEL_ASKED, "runtime.thinking.ended", "runtime.tool_call.started"]);
 
 function modelActivity(
   record: ThreadExecutionRecord,
@@ -119,6 +119,62 @@ function doing(
   };
 }
 
+export interface LiveWords {
+  readonly thought: string | null;
+  readonly opening: string | null;
+  readonly routeSwitchedAt: string | null;
+}
+
+export const NO_LIVE_WORDS: LiveWords = Object.freeze({
+  thought: null,
+  opening: null,
+  routeSwitchedAt: null,
+});
+
+function silentSide(
+  records: readonly ThreadExecutionRecord[],
+  now: Doing,
+  routeSwitchedAt: string | null,
+): SilentSide | null {
+  if (now.activity !== "preparing") return null;
+  const last = records
+    .filter((record) => modelActivity(record) !== null)
+    .reduce<ThreadExecutionRecord | undefined>(
+      (latest, record) => (latest && latest.sequence > record.sequence ? latest : record),
+      undefined,
+    );
+  if (!last) return "server";
+  if (last.name !== MODEL_ASKED) return null;
+  return routeSwitchedAt !== null && Date.parse(routeSwitchedAt) >= Date.parse(last.occurredAt)
+    ? "model_asked_elsewhere"
+    : "model";
+}
+
+function saying(
+  facts: RoundFacts,
+  records: readonly ThreadExecutionRecord[],
+  answerLocale: string,
+  words: LiveWords,
+  at: string,
+): Doing {
+  const now = doing(facts, records, answerLocale);
+  const side = silentSide(records, now, words.routeSwitchedAt);
+  if (side !== null && Date.parse(at) - Date.parse(now.startedAt) >= SILENT_AFTER_MS)
+    return { ...now, activity: "stalled", text: silenceText(side, answerLocale) };
+  if (now.activity === "thinking" && words.thought !== null) return { ...now, text: words.thought };
+  const last = steps([...records].sort((one, other) => one.sequence - other.sequence)).at(-1);
+  const icon = last?.icon ?? "";
+  if (words.opening !== null) return { ...now, text: words.opening, icon, again: false };
+  if (now.activity === "step" || !last) return now;
+  return { ...now, text: stepText(last, records, answerLocale), icon };
+}
+
+export function fallsSilentAt({ line }: ThreadRoundProgress, now: string): number | null {
+  if (line.kind !== "working" || line.doing.activity !== "preparing") return null;
+  const at = Date.parse(line.doing.startedAt) + SILENT_AFTER_MS;
+  return at > Date.parse(now) ? at : null;
+}
+
 export function recentSteps(
   facts: RoundFacts,
   records: readonly ThreadExecutionRecord[],
@@ -191,15 +247,13 @@ export function roundNeedsRecords(run: RoundRun, facts: RoundFacts): boolean {
   return run.status === "failed" || lineKind(run, facts) === "working";
 }
 
-const withThought = (now: Doing, thought: string | null): Doing =>
-  now.activity === "thinking" ? { ...now, text: thought } : now;
-
 export function roundProgress(
   run: RoundRun,
   facts: RoundFacts,
   records: readonly ThreadExecutionRecord[],
   answerLocale: string,
-  thought: string | null = null,
+  now: string,
+  words: LiveWords = NO_LIVE_WORDS,
 ): ThreadRoundProgress {
   const kind = lineKind(run, facts);
   return {
@@ -211,10 +265,12 @@ export function roundProgress(
     inBackground: facts.setAside,
     line:
       kind === "working"
-        ? { kind, doing: withThought(doing(facts, records, answerLocale), thought) }
+        ? { kind, doing: saying(facts, records, answerLocale, words, now) }
         : kind === "failed"
           ? failure(run, records)
           : { kind },
     receipt: receipt(run, facts),
+    foldedInto: facts.foldedInto,
+    answer: facts.answer,
   };
 }
