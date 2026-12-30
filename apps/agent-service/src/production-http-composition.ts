@@ -109,8 +109,6 @@ import {
   RuntimeHealthModel,
   readWebManifestIcons,
   ScopedThreadSearchTokenizer,
-  ThreadSearchBackgroundIndexer,
-  ThreadSearchProjector,
   type ThreadSignalHub,
   type UtterancePrefetchPort,
   type VoiceFrontLines,
@@ -445,7 +443,6 @@ export interface ProductionHttpCompositionOptions {
   readonly onRequestFinished?: (request: HttpGatewayFinishedRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
-  readonly onSearchIndexDiagnostic?: (event: Record<string, string>) => void;
   readonly deviceActions?: {
     readonly service: DeviceActionService;
     readonly hub: DeviceActionHub;
@@ -1333,39 +1330,6 @@ export async function createProductionHttpComposition(
     keys: { resolve: async () => searchKey },
     projectionVersion: `thread-search-v2:${createHash("sha256").update(searchKey).digest("hex").slice(0, 24)}`,
   });
-  const reportSearchIndex = (event: string, error: unknown, extra: Record<string, string> = {}) =>
-    options.onSearchIndexDiagnostic?.({
-      event,
-      ...extra,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  const searchProjector = new ThreadSearchProjector({
-    sources: repository.threadSearchProjectionSource(),
-    threads,
-    reader: payloadRead,
-    tokenizer: searchTokenizer,
-    onSourceSkipped: (source, error) =>
-      reportSearchIndex("thread_search.source_skipped", error, {
-        threadId: source.threadId,
-        kind: source.kind,
-      }),
-  });
-
-  const searchIndexer = new ThreadSearchBackgroundIndexer({
-    synchronize: () =>
-      searchProjector.synchronize({
-        authentication: {
-          subjectId: "thread-search-indexer",
-          ownerId,
-          deviceId: "thread-search-indexer",
-          authenticatedAt: clock(),
-          authenticationRef: "thread-search-indexer",
-        },
-        agentId,
-      }),
-    onError: (error) => reportSearchIndex("thread_search.background_failed", error),
-    intervalMs: 5_000,
-  });
   const health = options.health ?? new RuntimeHealthModel({ publicMode: true, now: clock });
   const memoryPayloads = repository.payloadStore(ownerId, agentId);
   const retentionDeletion = () =>
@@ -1564,7 +1528,6 @@ export async function createProductionHttpComposition(
             ownerChoice: async () =>
               ((await deviceModels?.ownerChoice?.({ ownerId, agentId })) ??
                 null) as RunModelSelection | null,
-            admitted: () => searchIndexer.kick(),
           },
           replies: {
             fileNames: async (turn, answer) =>
@@ -1870,6 +1833,7 @@ export async function createProductionHttpComposition(
     commands: threadCommands,
     approvals: repository.authorizationStore(),
     gateway: threadGateway,
+    live: options.live,
     authority: () => ({
       deploymentId: configuration.deploymentId,
       authorityEpoch: authority.authorityEpoch,
@@ -2722,11 +2686,6 @@ export async function createProductionHttpComposition(
       if (request.method === "POST" && reply.statusCode < 300 && DEVICE_COMMAND_PATHS.has(path))
         onCommandAccepted(path);
     });
-  app.addHook("onResponse", async (request, reply) => {
-    const path = request.url.split("?", 1)[0] ?? "";
-    if (request.method === "POST" && reply.statusCode < 300 && DEVICE_COMMAND_PATHS.has(path))
-      searchIndexer.kick();
-  });
   const listener = httpListener(
     app,
     unixSocketPath === undefined
@@ -2770,7 +2729,6 @@ export async function createProductionHttpComposition(
       await prepareToServe();
       opening?.();
       const address = await listener.listen();
-      searchIndexer.start();
       await options.phone?.open();
       inbox.loop?.start();
       memoryInbox?.start();
@@ -2782,7 +2740,6 @@ export async function createProductionHttpComposition(
     },
     stopInbox,
     close: async () => {
-      searchIndexer.stop();
       app.server.close();
       const stopped = await Promise.allSettled([
         listener.close(),

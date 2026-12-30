@@ -83,6 +83,26 @@ describe("a voice call over the real device server", () => {
     expect(s.failures).toEqual([]);
   }, 30_000);
 
+  it("[I-261230-cn48] [ADR-0428-D4] reads each word as it is written, however late the news of the round is, so an answer is still said after its first remark was cut short", async () => {
+    const s = await voiceCallServer({ missesRunNews: true });
+    const phone = await s.dial(randomUUID());
+    await phone.hears("state");
+    phone.says("仙台明天冷不冷");
+    await phone.hears("kept");
+    const runId = (await s.messages())[0]?.runId as string;
+    await s.writes("我查查仙台。", 1, runId);
+    await phone.hears("saying", ({ text }) => text === "我查查仙台。");
+    phone.says("查到没有");
+    await phone.hears("stop");
+    await until("the second", () => phone.told.filter(({ type }) => type === "kept").length === 2);
+    await s.writes("明天大风，最高三度", 2, runId);
+    await s.answer("我查查仙台。\n\n明天大风，最高三度", runId);
+    await phone.hears("said", ({ reply }) => reply === 2);
+
+    expect(phone.said()).toEqual(["我查查仙台。", "明天大风，最高三度"]);
+    expect(s.failures).toEqual([]);
+  }, 30_000);
+
   it("keeps the call when the phone's connection drops and comes back, and ends it when another call starts", async () => {
     const s = await voiceCallServer();
     const callId = randomUUID();

@@ -17,7 +17,11 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
     private var openSettingsAction: OpenSettingsAction?
 
     public override init() {
+        #if DEBUG
+        let app = MacWindowDemo.output == nil ? AppModel(kind: .mac) : MacWindowDemo.app()
+        #else
         let app = AppModel(kind: .mac)
+        #endif
         menu = MenuBarModel(app: app, settings: MacSettingsStore())
         main = MacMainModel(app: app)
         updater = MacUpdater.forMainBundle()
@@ -32,11 +36,18 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        if let folder = MacWindowDemo.output {
+            Task { await MacWindowDemo.record(self, into: folder) }
+            return
+        }
         #endif
+        let guide = MacChromeGuideWindow(chrome: menu.chrome)
+        menu.chrome.showGuide = { guide.show() }
         MacChromeInstaller.live?.refreshIfInstalled()
-        let controller = MenuBarController(model: menu)
+        let controller = MenuBarController(model: menu) { [main] in try await main.mainThread() }
         controller.openMain = { [weak self] in self?.showMainWindow() }
         controller.openSettingsWindow = { [weak self] in self?.showSettings() }
+        main.showSettings = { [weak self] in self?.showSettings($0) }
         controller.openAwaiting = { [weak self] in
             guard let self else { return }
             main.go(to: .her(.approvals))
@@ -60,7 +71,8 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
         openWindow?(id: MacScenes.mainWindow)
     }
 
-    func showSettings() {
+    func showSettings(_ tab: MacSettingsTab? = nil) {
+        if let tab { main.settingsTab = tab }
         NSApp.activate()
         openSettingsAction?()
     }

@@ -2,12 +2,16 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
+enum AttachOrigin {
+    case files
+    case photos
+}
+
 struct ComposerTalk {
     let call: VoiceConversation
     let inCall: Bool
     let typing: Bool
     let status: VoiceStatus
-    let step: AvatarStep
     let talk: () -> Void
     let type: () -> Void
 
@@ -26,6 +30,7 @@ struct ChatInputBar: View {
     var talking: ComposerTalk?
     var offline = false
     var openAttach: (() -> Void)?
+    var attachFrom: ((AttachOrigin) -> Void)?
     var stop: (() -> Void)?
     var cancelQuote: () -> Void = {}
     var startDictation: () -> Void = {}

@@ -63,8 +63,12 @@ struct HistoryReadsTests {
                     asked.append("history \(after)")
                     return self.page(after: after)
                 }
-                if lock.withLock({ holdsHistory }) {
-                    await withCheckedContinuation { waiting in lock.withLock { heldHistory.append(waiting) } }
+                await withCheckedContinuation { waiting in
+                    let waits = lock.withLock { () -> Bool in
+                        if holdsHistory { heldHistory.append(waiting) }
+                        return holdsHistory
+                    }
+                    if !waits { waiting.resume() }
                 }
                 return HTTPExchangeResponse(status: 200, body: Data(page.utf8))
             }

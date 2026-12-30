@@ -336,9 +336,14 @@ describe("strict product configuration", () => {
   it.each([
     { name: "a missing base URL", change: { baseUrl: undefined } },
     { name: "a remote base URL", change: { baseUrl: "http://203.0.113.5:3425/v1" } },
-    { name: "an HTTPS base URL", change: { baseUrl: "https://127.0.0.1:3425/v1" } },
+    {
+      name: "an address that carries a password",
+      change: { baseUrl: "https://a:b@go.example/v1" },
+    },
+    { name: "an unknown kind of gateway", change: { gateway: "something-else" } },
+    { name: "a connection name with a colon", change: { provider: "a:b" } },
     { name: "a missing credential", change: { secretRef: null } },
-  ])("refuses $name in a Magpie configuration", ({ change }) => {
+  ])("refuses $name in a model connection", ({ change }) => {
     const input = config(path.join(tmpdir(), "himawari-magpie-invalid"));
     const models = input["modelDescriptors"] as Record<string, unknown>[];
     input["modelDescriptors"] = [
@@ -352,6 +357,45 @@ describe("strict product configuration", () => {
       models[1],
     ];
     expect(() => parseProductConfiguration(input, "2026-10-29T00:00:00.000Z")).toThrow();
+  });
+
+  it("[ADR-0431] takes any connection by name, address and key, and one main model for each", () => {
+    const models = config(path.join(tmpdir(), "himawari-connections"))[
+      "modelDescriptors"
+    ] as Record<string, unknown>[];
+    const through = (ref: string, change: Record<string, unknown>) => ({
+      ...models[0],
+      ref,
+      provider: "magpie",
+      model: "group/himawari-main",
+      baseUrl: "http://127.0.0.1:3425/v1",
+      ...change,
+    });
+    const direct = through("primary", {
+      provider: "go",
+      gateway: "opencode-go",
+      model: "deepseek-v4.1-flash",
+      baseUrl: "https://opencode.ai/inference/go",
+    });
+    const parsed = (...connections: unknown[]) =>
+      parseProductConfiguration(
+        {
+          ...config(path.join(tmpdir(), "himawari-connections")),
+          modelDescriptors: [...connections, models[1]],
+        },
+        "2026-12-30T00:00:00.000Z",
+      ).modelDescriptors;
+    expect(parsed(direct)[0]).toMatchObject({
+      provider: "go",
+      gateway: "opencode-go",
+      baseUrl: "https://opencode.ai/inference/go",
+    });
+    expect(parsed(direct, through("second", {})).map(({ provider }) => provider)).toEqual([
+      "go",
+      "magpie",
+      models[1]?.["provider"],
+    ]);
+    expect(() => parsed(direct, { ...direct, ref: "second" })).toThrow();
   });
 
   describe("speech", () => {
@@ -405,6 +449,20 @@ describe("strict product configuration", () => {
       expect(() =>
         parseProductConfiguration(withSpeech(change), "2026-11-26T00:00:00.000Z"),
       ).toThrow();
+    });
+
+    it("[ADR-0431] takes a voice service by its own address and key, without Magpie", () => {
+      const own = { magpieModelRef: undefined, baseUrl: "https://voice.example" };
+      const parse = (change: Record<string, unknown>) =>
+        parseProductConfiguration(withSpeech(change), "2026-12-30T00:00:00.000Z").speech;
+      const secretRef = (withSpeech({})["secretReferences"] as { ref: string }[])[0]?.ref;
+      expect(parse({ ...own, secretRef })).toMatchObject({
+        baseUrl: "https://voice.example",
+        secretRef,
+      });
+      expect(() => parse(own)).toThrow();
+      expect(() => parse({ ...own, secretRef: "missing" })).toThrow();
+      expect(() => parse({ ...own, secretRef, magpieModelRef: "primary" })).toThrow();
     });
 
     it("refuses speech whose model is not a Magpie route", () => {
@@ -478,6 +536,11 @@ describe("strict product configuration", () => {
     it("[ADR-0402] reads the whole phone setting, and leaves phone calls off without it", () => {
       expect(parse(withPhone({}))).toEqual(phone);
       expect(parse(config(path.join(tmpdir(), "himawari-no-phone")))).toBeUndefined();
+    });
+
+    it("[ADR-0402] reads a line that only rings the owner's own phone for practice", () => {
+      const line = { ...phone.line, endpoint: "PJSIP/practice" };
+      expect(parse(withPhone({ line }))?.line).toEqual(line);
     });
 
     it.each([

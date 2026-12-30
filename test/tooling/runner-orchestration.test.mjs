@@ -273,7 +273,7 @@ vi.mock("../../scripts/ci/check-security.mjs", () => ({
 }));
 
 import { createContext } from "../../scripts/ci/context.mjs";
-import { repositoryRoot, sha256 } from "../../scripts/ci/contracts.mjs";
+import { repositoryRoot, sha256, testProjectsRunFor } from "../../scripts/ci/contracts.mjs";
 import { startHostLoad } from "../../scripts/ci/host-load.mjs";
 import { runCheck, slowestCaseLines } from "../../scripts/ci/run.mjs";
 
@@ -421,8 +421,8 @@ describe("共享runner的调度、来源和失败传播", () => {
     );
     expect(slowestCaseLines(details)[0]).toBe("CI_TEST_SLOWEST unit 4000ms unit.test.ts::slow");
   });
-  it("[ADR-0373] 一片集成测试在自己机器上打包再测，不等别的作业的构建包", async () => {
-    const options = { coverage: undefined, artifact: undefined, matrixKey: "integration-2" };
+  it("[ADR-0373] 要用安装包的那一片在自己机器上打包再测，不等别的作业的构建包", async () => {
+    const options = { coverage: undefined, artifact: undefined, matrixKey: "integration-1" };
     const result = await run("tests", options);
     expect(result.status).toBe("passed");
     expect(result.projects.map(({ id }) => id)).toEqual(["integration"]);
@@ -430,7 +430,7 @@ describe("共享runner的调度、来源和失败传播", () => {
     expect(state.shard).toEqual(
       policy.checks
         .find(({ id }) => id === "tests")
-        .members.find(({ key }) => key === "integration-2").shard,
+        .members.find(({ key }) => key === "integration-1").shard,
     );
     const built = path.join(state.root, ".ci-output/tests/build/runtime.tar.gz");
     expect(state.testedArtifact).toBe(built);
@@ -440,6 +440,19 @@ describe("共享runner的调度、来源和失败传播", () => {
     state.pipelineExitCode = 3;
     const broken = await run("tests", { ...options, output: ".ci-output/broken-build" });
     expect(broken).toMatchObject({ status: "failed", exitCode: 3, projects: [] });
+  });
+  it("用不到安装包的那几片不打包，直接测", async () => {
+    state.pipelineExitCode = 0;
+    const result = await run("tests", {
+      coverage: undefined,
+      artifact: undefined,
+      matrixKey: "integration-2",
+    });
+    expect(result.status).toBe("passed");
+    expect(result.projects.map(({ id }) => id)).toEqual(["integration"]);
+    expect(state.shard).toEqual({ index: 2, count: 6 });
+    expect(state.testedArtifact).toBeUndefined();
+    expect(state.verified).toEqual([]);
   });
   it.each([
     ["static", "measure"],
@@ -616,6 +629,16 @@ describe("共享runner的调度、来源和失败传播", () => {
     expect(policy.env).not.toHaveProperty("OPENAI_API_KEY");
     expect(policy.env.HOME).toContain(".ci-output");
     expect(actionlint.args).toContain(".github/workflows/quality.yml");
+  });
+  it.each([
+    ["pull_request", ["contracts", "pi-compat", "tooling", "unit"]],
+    ["workflow_dispatch", ["contracts", "integration", "pi-compat", "unit"]],
+  ])("在 GitHub 上（%s）告诉共享检查哪些测试由别的作业跑，免得跑两遍", async (event, projects) => {
+    const policy = JSON.parse(readFileSync(path.join(repositoryRoot, "ci/policy.json"), "utf8"));
+    expect(testProjectsRunFor(policy, event)).toEqual(projects);
+    await run("static", { hosted: true, matrixKey: "default", context: { ...context, event } });
+    const { args } = state.calls.find(({ name }) => name === "check");
+    expect(args.slice(args.indexOf("--tests-elsewhere") + 1)).toEqual(projects);
   });
   it("任一命令非零使检查失败，并保留原始退出码和日志", async () => {
     state.fail = "toolchain";

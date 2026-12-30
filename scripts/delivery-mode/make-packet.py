@@ -384,7 +384,8 @@ def interpret_discovery(facts, instance, label=None):
     }
 
 
-SPEECH_TARGET_KEYS = {'adapter', 'magpieModelRef', 'provider', 'model', 'voice', 'languageType', 'firstAudioTimeoutMs', 'maximumCharacters'}
+SPEECH_TARGET_KEYS = {'adapter', 'provider', 'model', 'voice', 'languageType', 'firstAudioTimeoutMs', 'maximumCharacters'}
+SPEECH_ROUTES = ({'magpieModelRef'}, {'baseUrl', 'secretRef'})
 SPEECH_ADAPTERS = ('dashscope-qwen-tts',)
 EMBEDDING_TARGET_KEYS = {'ref', 'role', 'provider', 'model', 'version', 'disclosure', 'secretRef', 'capabilities', 'cost', 'dimensions', 'artifactSha256'}
 EMBEDDING_PROFILES = {
@@ -406,9 +407,11 @@ def speech_target(target):
     if target is None:
         return 'null'
     reference = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}')
-    if not isinstance(target, dict) or set(target) != SPEECH_TARGET_KEYS or target['adapter'] not in SPEECH_ADAPTERS:
+    if not isinstance(target, dict) or set(target) not in [SPEECH_TARGET_KEYS | route for route in SPEECH_ROUTES] or target['adapter'] not in SPEECH_ADAPTERS:
         refuse('PACKET_SPEECH_TARGET_INVALID', target)
-    if not all(isinstance(target[key], str) and reference.fullmatch(target[key]) for key in ('magpieModelRef', 'model', 'voice')):
+    if not all(isinstance(target[key], str) and reference.fullmatch(target[key]) for key in {'magpieModelRef', 'secretRef', 'model', 'voice'} & set(target)):
+        refuse('PACKET_SPEECH_TARGET_INVALID', target)
+    if 'baseUrl' in target and (not isinstance(target['baseUrl'], str) or not re.fullmatch(r'https://[A-Za-z0-9.-]+(?::\d+)?(?:/[A-Za-z0-9._~/-]*)?', target['baseUrl'])):
         refuse('PACKET_SPEECH_TARGET_INVALID', target)
     if not isinstance(target['provider'], str) or not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,63}', target['provider']) or not isinstance(target['languageType'], str) or not re.fullmatch(r'[A-Za-z]{2,32}', target['languageType']):
         refuse('PACKET_SPEECH_TARGET_INVALID', target)
@@ -447,7 +450,7 @@ PHONE_TARGET_SHAPE = {
     'country': lambda value: isinstance(value, str) and re.fullmatch(r'[A-Z]{2}', value),
     'timeZone': lambda value: isinstance(value, str) and re.fullmatch(r'[A-Za-z_]+(?:/[A-Za-z_+-]+)+', value),
     'rates': lambda value: isinstance(value, dict) and bool(value) and all(
-        isinstance(rate, dict) and set(rate) == {'yenHundredths', 'everySeconds'} and all(type(amount) is int and amount > 0 for amount in rate.values()) for rate in value.values()
+        isinstance(rate, dict) and set(rate) == {'yenHundredths', 'everySeconds'} and type(rate['yenHundredths']) is int and rate['yenHundredths'] >= 0 and type(rate['everySeconds']) is int and rate['everySeconds'] > 0 for rate in value.values()
     ),
     'mostYenAMonth': lambda value: type(value) is int and value > 0,
     'mostMinutesACall': lambda value: type(value) is int and value > 0,
@@ -465,16 +468,19 @@ PHONE_LINE_SETTINGS = REPO / 'scripts/phone-line/phone-line.json'
 def phone_target(target):
     if target is None:
         return None, []
-    if not isinstance(target, dict) or set(target) != set(PHONE_TARGET_SHAPE) or not all(accept(target[key]) for key, accept in PHONE_TARGET_SHAPE.items()):
+    if not isinstance(target, dict) or set(target) - {'practice'} != set(PHONE_TARGET_SHAPE) or not all(accept(target[key]) for key, accept in PHONE_TARGET_SHAPE.items()) or type(target.get('practice', False)) is not bool:
         refuse('PACKET_PHONE_TARGET_INVALID', target)
     front, line = json.loads(PHONE_FRONT_SETTINGS.read_text()), json.loads(PHONE_LINE_SETTINGS.read_text())
     if target['mostMinutesACall'] * 60 >= front['callSeconds']:
         refuse('PACKET_PHONE_CALL_LONGER_THAN_THE_MACHINE_STAYS', target['mostMinutesACall'])
     host = front['host']
     machine = {'cpu': front['cpu'], 'memoryMiB': front['memoryMiB'], 'regionMultiplier': 1, 'idleSeconds': front['scaledownSeconds']}
+    practice = target.get('practice', False)
+    if not practice and any(rate['yenHundredths'] == 0 for rate in target['rates'].values()):
+        refuse('PACKET_PHONE_TARGET_INVALID', target)
     phone = {
-        **target,
-        'line': {'url': 'http://127.0.0.1:' + str(line['port']), 'user': line['user'], 'secretRef': line['secret']['ref'], 'endpoint': line['endpoint'], 'ringSeconds': line['ringSeconds'], 'incomingApp': line['incoming']['app']},
+        **{key: target[key] for key in PHONE_TARGET_SHAPE},
+        'line': {'url': 'http://127.0.0.1:' + str(line['port']), 'user': line['user'], 'secretRef': line['secret']['ref'], 'endpoint': line['practiceEndpoint' if practice else 'endpoint'], 'ringSeconds': line['ringSeconds'], 'incomingApp': line['incoming']['app']},
         'front': {'app': front['app'], 'className': host['className'], 'method': host['method'], 'secretRef': host['secret']['ref'], 'monthlyCreditMicros': front['monthlyCapUsd'] * 1_000_000, 'waitSeconds': front['waitForGpuSeconds'], 'machines': [{'gpu': price.removeprefix('gpu_hour_cost_').upper(), **machine} for price in front['gpu'].values()]},
     }
     return phone, [

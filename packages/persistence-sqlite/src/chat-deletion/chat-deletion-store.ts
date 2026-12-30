@@ -101,6 +101,11 @@ export class ChatDeletionStore {
     this.#rows = new RowBundleStore(database);
   }
 
+  #registeredTables(): readonly [string, ChatContentHandling][] {
+    const present = this.#rows.tables;
+    return Object.entries(this.#registry).filter(([table]) => present.has(table));
+  }
+
   rounds(ownerId: string, agentId: string, until: string): readonly ChatRoundStart[] {
     const found = this.#database
       .prepare(
@@ -658,9 +663,6 @@ export class ChatDeletionStore {
           WHERE id = ?`,
         )
         .run(titleRef, titleRef === null ? null : "automatic", threadId);
-      this.#database
-        .prepare("DELETE FROM thread_title_search_projection WHERE thread_id = ?")
-        .run(threadId);
     }
     const unused =
       titleRef === null ? null : current?.source === "owner" ? titleRef : current?.titleRef;
@@ -802,7 +804,7 @@ export class ChatDeletionStore {
   }
 
   #dropWaitingPrompts(scope: ChatDeletionScope): void {
-    const refs = Object.entries(this.#registry).flatMap(([table, entry]) => {
+    const refs = this.#registeredTables().flatMap(([table, entry]) => {
       if (entry.handling !== "dropped") return [];
       const rows = this.#database
         .prepare(
@@ -858,7 +860,7 @@ export class ChatDeletionStore {
   }
 
   #pointersTo(refs: readonly string[]): readonly DetachedReference[] {
-    return Object.entries(this.#registry).flatMap(([table, entry]) =>
+    return this.#registeredTables().flatMap(([table, entry]) =>
       "pointer" in entry && entry.pointer
         ? this.#rows.pointingAt(table, entry.pointer.column, refs)
         : [],
@@ -1014,7 +1016,7 @@ export class ChatDeletionStore {
   }
 
   #selections(input: ChatDeletionSelection, scope: RoundScope): readonly RowSelection[] {
-    return Object.entries(this.#registry).flatMap(([table, entry]) =>
+    return this.#registeredTables().flatMap(([table, entry]) =>
       entry.handling === "taken"
         ? [
             ...entry.found.map((found) => this.#selection(input, scope, table, found)),
@@ -1088,7 +1090,7 @@ export class ChatDeletionStore {
   }
 
   #clearedColumns(input: ChatDeletionSelection, scope: RoundScope): readonly DetachedReference[] {
-    return Object.entries(this.#registry).flatMap(([table, entry]) => {
+    return this.#registeredTables().flatMap(([table, entry]) => {
       if (entry.handling !== "cleared") return [];
       const columns = Object.keys(entry.columns);
       return entry.found.flatMap((found) => {

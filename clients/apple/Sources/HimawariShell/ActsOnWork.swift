@@ -44,8 +44,17 @@ extension HerWork {
             finishedToday: { chat.finishedToday.count },
             underWay: { openApprovals in AnyView(OngoingJobSections(store: chat, threadId: threadId, openApprovals: openApprovals, close: close)) },
             finished: { AnyView(FinishedTodaySections(store: chat)) },
-            rounds: { AnyView(TasksPage(store: chat, threadId: threadId)) },
+            rounds: { rounds(chat, threadId: threadId) },
             refresh: { await chat.refreshBackgroundWork() }
         )
+    }
+
+    @MainActor
+    private static func rounds(_ chat: ChatStore, threadId: String) -> AnyView {
+        #if os(macOS)
+        AnyView(MacTasksPage(store: chat, threadId: threadId))
+        #else
+        AnyView(TasksPage(store: chat, threadId: threadId))
+        #endif
     }
 }

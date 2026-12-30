@@ -1562,7 +1562,17 @@ async function migrationDeclarations(
   };
 }
 
-export async function loadBundledMigrations(): Promise<readonly MigrationDefinition[]> {
+let bundledMigrations: Promise<readonly MigrationDefinition[]> | undefined;
+
+export function loadBundledMigrations(): Promise<readonly MigrationDefinition[]> {
+  bundledMigrations ??= readBundledMigrations().catch((error: unknown) => {
+    bundledMigrations = undefined;
+    throw error;
+  });
+  return bundledMigrations;
+}
+
+async function readBundledMigrations(): Promise<readonly MigrationDefinition[]> {
   const migrationDirectory = new URL("./migrations/", import.meta.url);
   const legacy = await Promise.all(
     bundledMigrationFiles.map(async (metadata) => {

@@ -9,6 +9,7 @@
 "process.offline" = "没连上，连上后接着回";
 "process.waiting" = "在等你同意";
 "process.expand" = "点开看每一步";
+"process.didThings" = "做了 %d 步";
 "process.queued" = "在排队，前面有一件做完就接着做";
 "process.again" = "再试一次：%@";
 "chat.answeredBelow" = "答在下面";
@@ -387,6 +388,13 @@
 "chat.fileNote.undoneLine" = "%@ · 已撤回";
 "chat.fileNote.list" = "改过的文件";
 "chat.fileNote.undone" = "已撤回";
+"chat.file.saveTo" = "存到…";
+"chat.file.version" = "第 %d 版";
+"chat.file.saveFailed" = "没存成，换个位置再试";
+"background.toolbar" = "后台在办 %d";
+"attach.menu.files" = "文件…";
+"attach.menu.photos" = "照片…";
+"attach.drop" = "松手就加进来";
 "voice.start" = "和 Himawari 说话";
 "voice.back" = "回到说话";
 "voice.type" = "打字";

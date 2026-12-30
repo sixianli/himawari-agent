@@ -1491,12 +1491,16 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(packet_maker.speech_target(None), 'null')
         self.assertEqual(json.loads(packet_maker.speech_target(self.SPEECH_TARGET)), self.SPEECH_TARGET)
         valid = self.SPEECH_TARGET
+        own_address = {**{key: value for key, value in valid.items() if key != 'magpieModelRef'}, 'baseUrl': 'https://dashscope-intl.aliyuncs.com', 'secretRef': 'dashscope-key'}
+        self.assertEqual(json.loads(packet_maker.speech_target(own_address)), own_address)
         missing_voice = {key: value for key, value in valid.items() if key != 'voice'}
         for candidate in (
             {**valid, 'adapter': 'openai-tts'}, {**valid, 'provider': 'dashscope/../x'}, {**valid, 'provider': 'Upper'},
             {**valid, 'voice': 'has space'}, {**valid, 'languageType': 'zh-CN'}, {**valid, 'firstAudioTimeoutMs': 100},
             {**valid, 'firstAudioTimeoutMs': 1500.0}, {**valid, 'maximumCharacters': 601}, {**valid, 'maximumCharacters': True},
             {**valid, 'endpoint': 'https://example.com'}, missing_voice, 'speech',
+            {**own_address, 'baseUrl': 'http://voice.example'}, {**own_address, 'baseUrl': 'https://key@voice.example'}, {**own_address, 'magpieModelRef': 'primary'},
+            {key: value for key, value in own_address.items() if key != 'secretRef'},
         ):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_SPEECH_TARGET_INVALID'):
                 packet_maker.speech_target(candidate)
@@ -1548,11 +1552,19 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assert_maintenance_fixtures_pass(packet)
         self.assertNotIn('phone', static_root_configuration(self.render())(copy.deepcopy(original))['runPolicy'])
 
+    def test_a_practice_phone_target_rings_the_practice_extension_and_may_cost_nothing(self):
+        line = json.loads((HERE.parents[1] / 'scripts/phone-line/phone-line.json').read_text())
+        free = {'FIXED_LINE': {'yenHundredths': 0, 'everySeconds': 60}}
+        phone, _ = packet_maker.phone_target({**self.PHONE_TARGET, 'rates': free, 'practice': True})
+        self.assertEqual(phone['line']['endpoint'], line['practiceEndpoint'])
+        self.assertNotIn('practice', phone)
+        self.assertEqual(packet_maker.phone_target({**self.PHONE_TARGET, 'practice': False})[0]['line']['endpoint'], line['endpoint'])
+
     def test_a_phone_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.phone_target(None), (None, []))
         valid = self.PHONE_TARGET
         missing_rates = {key: value for key, value in valid.items() if key != 'rates'}
-        for candidate in ({**valid, 'number': '05012345678'}, {**valid, 'rates': {}}, {**valid, 'rates': {'FIXED_LINE': {'yenHundredths': 0, 'everySeconds': 180}}}, {**valid, 'mostYenAMonth': True}, {**valid, 'password': 'x'}, missing_rates, 'phone', []):
+        for candidate in ({**valid, 'number': '05012345678'}, {**valid, 'rates': {}}, {**valid, 'rates': {'FIXED_LINE': {'yenHundredths': 0, 'everySeconds': 180}}}, {**valid, 'mostYenAMonth': True}, {**valid, 'practice': 'yes'}, {**valid, 'password': 'x'}, missing_rates, 'phone', []):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PHONE_TARGET_INVALID'):
                 packet_maker.phone_target(candidate)
         with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PHONE_CALL_LONGER_THAN_THE_MACHINE_STAYS'):

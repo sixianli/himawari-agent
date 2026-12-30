@@ -1,5 +1,6 @@
 import Foundation
 @testable import HimawariCore
+import HimawariDesign
 import Testing
 @testable import HimawariChat
 
@@ -97,9 +98,11 @@ struct ProcessProgressTests {
     }
 
     @Test func theLineIsWrittenInTheSystemFootnoteStyle() {
-        #expect(ProcessRowText.type.size == 13)
         #if os(iOS)
+        #expect(ProcessRowText.type.size == 13)
         #expect(ProcessRowText.type.textStyle == .footnote)
+        #else
+        #expect(ProcessRowText.type.size == DesignTokens.TypeScale.secondary.size)
         #endif
     }
 

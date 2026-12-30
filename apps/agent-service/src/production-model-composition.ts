@@ -19,6 +19,7 @@ import type {
   PayloadProtectorPort,
   PayloadStorePort,
   PhoneTalkModelPort,
+  PictureGlancePort,
   ProactiveModelInvoker,
   ProductConfiguration,
   RuntimeRequest,
@@ -55,7 +56,7 @@ import {
   STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
   type StepResultCall,
 } from "./production-step-results.js";
-import { type VoicePictureModels, voicePictureModels } from "./production-voice-pictures.js";
+import { viewEye as viewEyeOf } from "./production-view-eye.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -171,7 +172,7 @@ export interface ProductionModelComposition {
     judgments: JudgmentsConfiguration,
     onOutcome: NonNullable<PiJudgeOptions["onOutcome"]>,
   ): JudgmentPort;
-  voicePictures?(view: VoiceCallViewConfiguration): VoicePictureModels;
+  viewEye?(view: VoiceCallViewConfiguration): PictureGlancePort;
   thoughtTalk?(modelRef: string): PhoneTalkModelPort;
   phoneTalk?(
     settings: Pick<
@@ -253,14 +254,13 @@ function piGenerationDescriptor(
   configuration: ProductConfiguration,
   descriptor: ConfiguredCompletionsGenerationModelDescriptor,
 ): ConfiguredPiModelDescriptor {
-  const provider = descriptor.provider;
-  if (provider !== "magpie") throw new Error("MODEL_PI_PROVIDER_UNSUPPORTED");
   const secretRequirement = resolveConfiguredSecretRequirement(configuration, descriptor.secretRef);
   if (secretRequirement === null) throw new Error("MODEL_PI_SECRET_REQUIRED");
   if (descriptor.baseUrl === undefined) throw new Error("MODEL_PI_BASE_URL_REQUIRED");
   return Object.freeze({
     ref: descriptor.ref,
-    provider,
+    provider: descriptor.provider,
+    ...(descriptor.gateway === undefined ? {} : { gateway: descriptor.gateway }),
     model: descriptor.model,
     version: descriptor.version,
     routingClass: descriptor.role,
@@ -728,8 +728,8 @@ export function createProductionModelComposition(
     onUsage: recordUsage(PHOTO_LOOK_PURPOSE, "photo-look"),
   });
 
-  const voicePictures: NonNullable<ProductionModelComposition["voicePictures"]> = (view) =>
-    voicePictureModels({
+  const viewEye: NonNullable<ProductionModelComposition["viewEye"]> = (view) =>
+    viewEyeOf({
       models: piModels,
       view,
       egress: options.egress,
@@ -783,7 +783,7 @@ export function createProductionModelComposition(
   return Object.freeze({
     model,
     judge,
-    voicePictures,
+    viewEye,
     thoughtTalk,
     phoneTalk,
     lookAtPhotos,

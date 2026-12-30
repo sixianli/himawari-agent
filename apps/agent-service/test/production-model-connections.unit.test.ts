@@ -1,12 +1,15 @@
-import { ConfiguredPiModelBindingPort, getPiModelPresentation } from "@himawari-agent/runtime-pi";
-import { describe, expect, it } from "vitest";
 import {
-  expandConfigurationWithMagpieModels,
-  parseMagpieModelList,
-  priceTiers,
-  readMagpieQuotas,
-} from "../src/production-magpie-models.js";
+  ConfiguredPiModelBindingPort,
+  getPiModelPresentation,
+  modelGateway,
+} from "@himawari-agent/runtime-pi";
+import { describe, expect, it } from "vitest";
 import { resolveConfiguredModelDescriptorSet } from "../src/production-model-composition.js";
+import {
+  expandConfigurationWithConnectedModels,
+  priceTiers,
+  readPlanUsage,
+} from "../src/production-model-connections.js";
 
 const entry = (id: string, extra: Record<string, unknown> = {}) => ({
   context_length: 1_000_000,
@@ -108,7 +111,7 @@ const calls: { url: string; authorization: string | null }[] = [];
 
 describe("Magpie model discovery", () => {
   it("reads the real /v1/models fields: limits, image input, real reasoning levels, per-token prices", () => {
-    const parsed = parseMagpieModelList(LIST);
+    const parsed = modelGateway("magpie").models(LIST);
     const pro = parsed.find(({ id }) => id === "opencode-go/deepseek-v4-pro");
     expect(pro).toMatchObject({
       label: "opencode-go/deepseek-v4-pro · OpenCode Go",
@@ -121,13 +124,13 @@ describe("Magpie model discovery", () => {
     expect(pro?.price?.output).toBeCloseTo(1.98);
     expect(parsed.find(({ id }) => id === "opencode-go/glm-5.3-flash")?.acceptsImages).toBe(true);
     expect(parsed.find(({ id }) => id === "opencode-go/plain")?.reasoningLevels).toEqual([]);
-    expect(parseMagpieModelList({ data: [{ id: "x" }, 7, null] })).toEqual([]);
-    expect(parseMagpieModelList("nope")).toEqual([]);
+    expect(modelGateway("magpie").models({ data: [{ id: "x" }, 7, null] })).toEqual([]);
+    expect(modelGateway("magpie").models("nope")).toEqual([]);
   });
 
   it("adds every listed tool-calling text model as its own descriptor and keeps the configured one first", async () => {
     calls.length = 0;
-    const expansion = await expandConfigurationWithMagpieModels(configuration(), {
+    const expansion = await expandConfigurationWithConnectedModels(configuration(), {
       resolveSecret: async () => "gateway-key\n",
       fetch: jsonFetch(LIST),
     });
@@ -175,7 +178,7 @@ describe("Magpie model discovery", () => {
   });
 
   it("[ADR-0339-D1] sends a model Magpie lists with the Messages endpoint on Pi's Anthropic API, and the rest on Chat Completions", async () => {
-    const expansion = await expandConfigurationWithMagpieModels(configuration(), {
+    const expansion = await expandConfigurationWithConnectedModels(configuration(), {
       resolveSecret: async () => "gateway-key",
       fetch: jsonFetch({
         data: [
@@ -212,10 +215,29 @@ describe("Magpie model discovery", () => {
     });
   });
 
+  it("[MAGPIE-FREE] leaves out the free models that newer Magpie lists beside the plan, and keeps the plan's own", async () => {
+    const expansion = await expandConfigurationWithConnectedModels(configuration(), {
+      resolveSecret: async () => "gateway-key",
+      fetch: jsonFetch({
+        data: [
+          ...LIST.data,
+          entry("opencode-go/big-pickle", { free: true }),
+          entry("opencode-go/iceman-free", { free: true, native_endpoints: ["/v1/messages"] }),
+          entry("opencode-go/not-free", { free: false }),
+        ],
+      }),
+    });
+    const models = expansion.configuration.modelDescriptors.map(({ model }) => model);
+    expect(models).not.toContain("opencode-go/big-pickle");
+    expect(models).not.toContain("opencode-go/iceman-free");
+    expect(models).toContain("opencode-go/not-free");
+    expect(models).toContain("opencode-go/kimi-k3");
+  });
+
   it("[ATTACH-IMAGES] takes the configured chat model's image input from what Magpie lists for it", async () => {
     const primaryOf = async (modalities: string[]) =>
       (
-        await expandConfigurationWithMagpieModels(configuration(), {
+        await expandConfigurationWithConnectedModels(configuration(), {
           resolveSecret: async () => "k",
           fetch: jsonFetch({
             object: "list",
@@ -229,7 +251,7 @@ describe("Magpie model discovery", () => {
       ...configured.modelDescriptors[0],
       input: ["text", "image"],
     };
-    const narrowed = await expandConfigurationWithMagpieModels(configured as never, {
+    const narrowed = await expandConfigurationWithConnectedModels(configured as never, {
       resolveSecret: async () => "k",
       fetch: jsonFetch({
         object: "list",
@@ -250,7 +272,7 @@ describe("Magpie model discovery", () => {
         throw new Error("connect ECONNREFUSED");
       }) as typeof fetch,
     ]) {
-      const expansion = await expandConfigurationWithMagpieModels(original, {
+      const expansion = await expandConfigurationWithConnectedModels(original, {
         resolveSecret: async () => "k",
         fetch: fetcher,
         onDiagnostic: (event) => events.push(event),
@@ -264,16 +286,16 @@ describe("Magpie model discovery", () => {
     ]);
   });
 
-  it("leaves non-Magpie configurations alone without any request", async () => {
+  it("leaves a configuration without a connection alone, without any request", async () => {
     calls.length = 0;
     const direct = configuration() as { modelDescriptors: { provider: string }[] };
     const original = {
       ...direct,
       modelDescriptors: direct.modelDescriptors.map((descriptor, index) =>
-        index === 0 ? { ...descriptor, provider: "other-provider" } : descriptor,
+        index === 0 ? { ...descriptor, baseUrl: undefined } : descriptor,
       ),
     } as never;
-    const expansion = await expandConfigurationWithMagpieModels(original, {
+    const expansion = await expandConfigurationWithConnectedModels(original, {
       resolveSecret: async () => "k",
       fetch: jsonFetch(LIST),
     });
@@ -312,7 +334,7 @@ describe("Magpie model discovery", () => {
   });
 
   it("gives every discovered model only the reasoning levels Magpie lists for it", async () => {
-    const expansion = await expandConfigurationWithMagpieModels(configuration(), {
+    const expansion = await expandConfigurationWithConnectedModels(configuration(), {
       resolveSecret: async () => "k",
       fetch: jsonFetch({
         data: [
@@ -344,9 +366,11 @@ describe("Magpie model discovery", () => {
   it("[review] ignores a model listed twice instead of failing the whole startup", async () => {
     const twice = { data: [...LIST.data, entry("opencode-go/kimi-k3")] };
     expect(
-      parseMagpieModelList(twice).filter(({ id }) => id === "opencode-go/kimi-k3"),
+      modelGateway("magpie")
+        .models(twice)
+        .filter(({ id }) => id === "opencode-go/kimi-k3"),
     ).toHaveLength(1);
-    const expansion = await expandConfigurationWithMagpieModels(configuration(), {
+    const expansion = await expandConfigurationWithConnectedModels(configuration(), {
       resolveSecret: async () => "k",
       fetch: jsonFetch(twice),
     });
@@ -371,7 +395,7 @@ describe("Magpie model discovery", () => {
         entry("opencode-go/small-output", { max_output_tokens: 4096, reasoning_levels: ["high"] }),
       ],
     };
-    const expansion = await expandConfigurationWithMagpieModels(configuration(), {
+    const expansion = await expandConfigurationWithConnectedModels(configuration(), {
       resolveSecret: async () => "k",
       fetch: jsonFetch(small),
     });
@@ -384,7 +408,7 @@ describe("Magpie model discovery", () => {
   });
 
   it("[review] lets Magpie's reasoning levels override the built-in table for the same model name", async () => {
-    const expansion = await expandConfigurationWithMagpieModels(configuration(), {
+    const expansion = await expandConfigurationWithConnectedModels(configuration(), {
       resolveSecret: async () => "k",
       fetch: jsonFetch(LIST),
     });
@@ -410,8 +434,8 @@ describe("Magpie model discovery", () => {
   it("[review] treats an empty or malformed 200 reply, an empty key and a stalled secret lookup as failures", async () => {
     const original = configuration();
     const events: Record<string, string | number>[] = [];
-    const run = (options: Parameters<typeof expandConfigurationWithMagpieModels>[1]) =>
-      expandConfigurationWithMagpieModels(original, {
+    const run = (options: Parameters<typeof expandConfigurationWithConnectedModels>[1]) =>
+      expandConfigurationWithConnectedModels(original, {
         ...options,
         onDiagnostic: (event) => events.push(event),
       });
@@ -429,16 +453,16 @@ describe("Magpie model discovery", () => {
     });
     expect(stalled.configuration).toBe(original);
     expect(events.map((event) => event["code"])).toEqual([
-      "MAGPIE_MODEL_LIST_EMPTY",
-      "MAGPIE_MODEL_LIST_EMPTY",
-      "MAGPIE_MODEL_LIST_EMPTY_KEY",
-      "MAGPIE_MODEL_LIST_TIMEOUT",
+      "CONNECTION_MODEL_LIST_EMPTY",
+      "CONNECTION_MODEL_LIST_EMPTY",
+      "CONNECTION_MODEL_LIST_EMPTY_KEY",
+      "CONNECTION_MODEL_LIST_TIMEOUT",
     ]);
   });
 
   it("[review] logs only stable error codes, never free text from the network error", async () => {
     const events: Record<string, string | number>[] = [];
-    await expandConfigurationWithMagpieModels(configuration(), {
+    await expandConfigurationWithConnectedModels(configuration(), {
       resolveSecret: async () => "k",
       fetch: (async () => {
         throw new Error("connect failed for Bearer sk-secret");
@@ -449,7 +473,7 @@ describe("Magpie model discovery", () => {
   });
 
   it("[review] reads an empty price string as no price, not as free", () => {
-    const [parsed] = parseMagpieModelList({
+    const [parsed] = modelGateway("magpie").models({
       data: [entry("x/y", { pricing: { prompt: "", completion: "" } })],
     });
     expect(parsed?.price).toBeUndefined();
@@ -477,7 +501,7 @@ describe("Magpie model discovery", () => {
 
   it("[review] reports when the configured model is missing from the list", async () => {
     const events: Record<string, string | number>[] = [];
-    await expandConfigurationWithMagpieModels(configuration(), {
+    await expandConfigurationWithConnectedModels(configuration(), {
       resolveSecret: async () => "k",
       fetch: jsonFetch({ data: [entry("opencode-go/kimi-k3")] }),
       onDiagnostic: (event) => events.push(event),
@@ -485,26 +509,26 @@ describe("Magpie model discovery", () => {
     expect(events.map(({ event }) => event)).toContain("magpie-models.primary_missing_from_list");
   });
 
-  it("[ADR-0414] 带着聊天那把钥匙读 Magpie 留着的额度；反向：主模型不走 Magpie 就不读，读不到就报错，不当成还有额度", async () => {
+  it("[ADR-0414] 带着聊天那把钥匙读 Magpie 留着的额度；反向：连接读不出用量就不读，读不到就报错，不当成还有额度", async () => {
     calls.length = 0;
     const read = (given: unknown, status = 200) =>
-      readMagpieQuotas(given as never, {
+      readPlanUsage(given as never, {
         kept: true,
         resolveSecret: async () => " key ",
-        fetch: jsonFetch({ quotas: ["kept"] }, status),
+        fetch: jsonFetch({ data: ["kept"] }, status),
       });
-    expect(await read(configuration())).toEqual({ quotas: ["kept"] });
+    expect(await read(configuration())).toEqual({ data: ["kept"] });
     expect(calls).toEqual([
       { url: "http://127.0.0.1:3425/v1/magpie/quotas?kept=1", authorization: "Bearer key" },
     ]);
-    await expect(read(configuration(), 503)).rejects.toThrow("MAGPIE_QUOTAS_HTTP_503");
+    await expect(read(configuration(), 503)).rejects.toThrow("MODEL_PLAN_USAGE_HTTP_503");
     calls.length = 0;
     const direct = configuration() as { modelDescriptors: { provider: string }[] };
     const elsewhere = {
       ...direct,
       modelDescriptors: direct.modelDescriptors.map((descriptor) => ({
         ...descriptor,
-        provider: "other-provider",
+        gateway: "openai-compatible",
       })),
     };
     expect(await read(elsewhere)).toBeUndefined();

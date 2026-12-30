@@ -304,7 +304,6 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("thread-v3", "thread.online_computer"),
   query("thread-v3", "thread.rounds"),
   query("thread-v3", "thread.step_results"),
-  query("thread-v3", "thread.search"),
   query("thread-v3", "thread.lineage"),
 ]);
 
@@ -327,7 +326,6 @@ export const CLIENT_RESPONSE_ONLY_TYPES: Readonly<Record<ClientGateway, readonly
       "thread.online_computer_snapshot",
       "thread.rounds_snapshot",
       "thread.step_results_snapshot",
-      "thread.search_snapshot",
       "thread.lineage_snapshot",
       "thread.main_snapshot",
       "thread.deletion_impact_snapshot",

@@ -376,6 +376,7 @@ export async function harness(
   const chatModelOptions = options.chatModels;
   const modelAvailability = chatModelOptions
     ? new ModelAvailability({
+        connection: "magpie",
         scope: { ownerId, agentId },
         store: repository.modelAvailability(),
         catalog: () =>

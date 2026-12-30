@@ -285,9 +285,9 @@
     "reason": "让路时没查完的那一步，后来查到的原文跟着结果一起回到主对话；以前只回来一句结论，用户接着问同一份资料里的别的内容，只能重查一遍"
   },
   "chat.call-rules": {
-    "sha256": "7e1908e6d10c504a0faaf18e38475ad9d30e7a89442a01b2e9940f3e0f9c7a60",
-    "changedIn": "ADR 0428",
-    "reason": "通话由主对话自己接：规矩只在通话里第一句话时加一次，写明每句该直接答、去办、不出声还是挂断，刚查过的不再查；考试里听到一两个字的杂音会反问，改成这种不猜也不反问，一整句拿不准才问"
+    "sha256": "6f14b457bee4bc99e725d9e64ab5399264a793319096ac9bab434ed288c59781",
+    "changedIn": "I-261230-atip",
+    "reason": "叫它走的话只有一两个字时，以前同时符合“不出声”和“挂断”两条，模型选了不出声；写明只要是在叫它走，再短也挂断"
   },
   "chat.call-written-in-thought": {
     "sha256": "14ed4aa668e5708c8eb5dec84c21a1d92c811fb5443ad9e4d32de7842fe1bbea",
@@ -2755,9 +2755,9 @@
     "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
   "soul.factory": {
-    "sha256": "5ad191e7595087e4b23c594ed9a799dd16d936d5cdce14979c455579207b51f2",
+    "sha256": "00a2371edf03716ce6941d76193840a4344e758aa2d49f4c63cc5c607379f847",
     "changedIn": "ADR 0417",
-    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
+    "reason": "给 Himawari 一页能看、能改、能换回的 Soul；加两句：可以有自己的喜好和看法，看得到用户的私事要有分寸、不评判不说教，但办事或提醒用得上照说（Andy 2026-12-30 同意）"
   },
   "steps.results": {
     "sha256": "3c85310f142cfab88b032e965a60b587d84732e3b4e994b8432f41a5c57c382f",
@@ -3618,6 +3618,21 @@
     "sha256": "5fc20f1a5797f0bd9a4f0257ccda97c771d34b599a24ec9769cb39c4a3d148f1",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tool-result.view-look-failed": {
+    "sha256": "2c7bf5f622e086d51edccdfcee0e24f57b66ed2fcaf7878249b927121506ee99",
+    "changedIn": "ADR 0428 决定 17",
+    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
+  },
+  "tool-result.view-look-input-invalid": {
+    "sha256": "c0a7adf30dcb03db415c34efa0e08600d21b254118c7d4cad5030b5018546d04",
+    "changedIn": "ADR 0428 决定 17",
+    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
+  },
+  "tool-result.view-not-shown": {
+    "sha256": "49b83a7427c37078cf0c1fdb06dd8198d5aa67e10d757bf1791e2a6bb68545d0",
+    "changedIn": "ADR 0428 决定 17",
+    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
   },
   "tool-results.acceptance-invalid": {
     "sha256": "18272de86f1ea5e3fdf78992785ff4e50cb7b8763d1fd0771e249f6c30d05ea2",
@@ -5078,6 +5093,16 @@
     "sha256": "b0ba7fe3b1c60f0facdc800cc1c028c175b58d3ca5a24ab92b3debba04d68896",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.view-look": {
+    "sha256": "01e020ef514d059765f6e49394488533129b3218d3b2988ac05bbe1647beda3b",
+    "changedIn": "ADR 0428 决定 17",
+    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
+  },
+  "tools.view-look.question": {
+    "sha256": "3f43f972b22e2fb68bfc1c42512c349e87af9d6c69635ad4f633798256c253a0",
+    "changedIn": "ADR 0428 决定 17",
+    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
   },
   "tools.view-results": {
     "sha256": "82c26b61a2f2af989d4542c02405559fec17bbf56582555f5470669bfe3af7c2",

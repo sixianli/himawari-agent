@@ -138,7 +138,7 @@ import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { examCandidates, readFirstListed, writeExamCandidates } from "./exam-candidates.js";
 import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
-import { LiveCalls } from "./live-calls.js";
+import { callsHeardIn, LiveCalls } from "./live-calls.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
@@ -154,7 +154,7 @@ import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
 import {
-  magpiePlanUsage,
+  connectedPlanUsage,
   type PlanLimit,
   PlanUsageBrake,
   pickWhilePlanLasts,
@@ -224,13 +224,6 @@ import { ProjectLineFiles } from "./production-line-files.js";
 import { MacChromeBridge } from "./production-mac-chrome.js";
 import { MacChromeCards, macChromeWaits } from "./production-mac-chrome-cards.js";
 import { ProductionMachineSampler, readMachine } from "./production-machine-sampler.js";
-import {
-  expandConfigurationWithMagpieModels,
-  type MagpieModelExpansion,
-  type ModelListPrice,
-  priceTiers,
-  readMagpieQuotas,
-} from "./production-magpie-models.js";
 import { productionMailAttachmentFiles } from "./production-mail-attachments.js";
 import { ProductionMailRead } from "./production-mail-read.js";
 import { ProductionMailSend } from "./production-mail-send.js";
@@ -289,6 +282,13 @@ import {
   resolveConfiguredModelDescriptorSet,
 } from "./production-model-composition.js";
 import {
+  type ConnectedModelExpansion,
+  expandConfigurationWithConnectedModels,
+  type ModelListPrice,
+  priceTiers,
+  readPlanUsage,
+} from "./production-model-connections.js";
+import {
   createProductionModelEgress,
   flushSensitiveInterceptions,
   productionEgressThreadOf,
@@ -316,6 +316,7 @@ import { ProductionPerceptionExtraction } from "./production-perception-extracti
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import { ProductionPerceptionTools } from "./production-perception-tools.js";
 import { createProductionPhone } from "./production-phone.js";
+import { toolsThatCount } from "./production-phone-practice.js";
 import {
   createProactivePushSource,
   PROACTIVE_MAX_OUTPUT_TOKENS,
@@ -385,6 +386,7 @@ import { ProductionTrials } from "./production-trials.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionUntoldResults } from "./production-untold-results.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
+import { ProductionViewLook } from "./production-view-look.js";
 import {
   type CancelRun,
   type ReplacedCard,
@@ -747,7 +749,7 @@ export type TenantListenTarget =
 export interface StartTenantRuntimeInput {
   readonly tenantId: string;
   readonly configuration: ProductConfiguration;
-  readonly magpieModels: Awaited<ReturnType<typeof expandConfigurationWithMagpieModels>>;
+  readonly connectedModels: Awaited<ReturnType<typeof expandConfigurationWithConnectedModels>>;
   readonly sources: ReturnType<typeof hostModelSources>;
   readonly output: NodeJS.WritableStream;
   readonly errorOutput: NodeJS.WritableStream;
@@ -816,7 +818,7 @@ export async function runAgentService(
       writeServiceDiagnostic(output, { component: "agent-service", event: "service.stopped" });
       return termination.kind === "signal" ? 0 : 1;
     }
-    const magpieModels = await expandConfigurationWithMagpieModels(loadedConfiguration, {
+    const connectedModels = await expandConfigurationWithConnectedModels(loadedConfiguration, {
       resolveSecret: (secretRef, secretVersion) =>
         sources.provider.resolve(secretRef, secretVersion),
       onDiagnostic: (event) =>
@@ -826,9 +828,9 @@ export async function runAgentService(
         }),
     });
     const started = await startTenantRuntime({
-      tenantId: magpieModels.configuration.ownerId,
-      configuration: magpieModels.configuration,
-      magpieModels,
+      tenantId: connectedModels.configuration.ownerId,
+      configuration: connectedModels.configuration,
+      connectedModels,
       sources,
       output,
       errorOutput,
@@ -879,7 +881,7 @@ type ModelCatalogEntry = ReturnType<typeof getPiModelPresentation> & {
 async function modelCatalogFor(
   models: PiModelBindingPort,
   generation: readonly ProductionGenerationDescriptor[],
-  expansion: MagpieModelExpansion,
+  expansion: ConnectedModelExpansion,
 ): Promise<ModelCatalogEntry[]> {
   const tiers = priceTiers(expansion.prices);
   return Promise.all(
@@ -905,7 +907,7 @@ export async function startTenantRuntime(
   let generationDescriptors: readonly ProductionGenerationDescriptor[] = [];
   let modelComposition: ProductionConfiguredModelComposition | undefined;
   const modelCatalog = new ProductionModelCatalog({
-    initial: { ...input.magpieModels, configuration: input.configuration },
+    initial: { ...input.connectedModels, configuration: input.configuration },
     apply: async (next) => {
       const composition = modelComposition;
       if (composition === undefined) return;
@@ -966,16 +968,13 @@ export async function startTenantRuntime(
   let vault: VaultService | undefined;
   let browserWarmth: BrowserWarmth | undefined;
   let runs: ReturnType<typeof createProductionRunComposition> | undefined;
-  const liveCalls = new LiveCalls(async (runId) => {
-    const scope = { ownerId: configuration.ownerId, agentId: configuration.agentId };
-    const threads = requireValue(repository).threadRepository();
-    const heard = await threads.readRunOwnerMessages({ ...scope, runId: runId as never });
-    const spoken = await threads.readCallSpeech({
-      ...scope,
-      messageIds: heard.map(({ messageId }) => messageId),
-    });
-    return spoken.map(({ callId }) => callId);
-  });
+  const liveCalls = new LiveCalls((runId) =>
+    callsHeardIn(
+      requireValue(repository).threadRepository(),
+      { ownerId: configuration.ownerId, agentId: configuration.agentId },
+      runId,
+    ),
+  );
   let runDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
   let modelRoute: ModelRouteMonitor | undefined;
@@ -1557,6 +1556,8 @@ export async function startTenantRuntime(
       return claimFromRunExecutionLease(lease);
     };
     const availability = new ModelAvailability({
+      connection:
+        configuration.modelDescriptors.find(({ role }) => role === "primary")?.provider ?? "",
       scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
       store: activeRepository.modelAvailability(),
       catalog: () =>
@@ -1661,7 +1662,7 @@ export async function startTenantRuntime(
     };
     const modelAllowance = new ModelAllowance({
       quotas: () =>
-        readMagpieQuotas(configuration, {
+        readPlanUsage(configuration, {
           kept: true,
           resolveSecret: (secretRef, secretVersion) =>
             sources.provider.resolve(secretRef, secretVersion),
@@ -1941,7 +1942,7 @@ export async function startTenantRuntime(
       const brakeFor = (event: string, limit: PlanLimit) => {
         const brake = new PlanUsageBrake({
           limit,
-          read: magpiePlanUsage({
+          read: connectedPlanUsage({
             configuration,
             provider: limit.provider,
             resolveSecret: (secretRef, secretVersion) =>
@@ -2599,7 +2600,11 @@ export async function startTenantRuntime(
           store: repository.owed(),
           sources: [
             ...builtInAbilitySources({
-              tools: () => tools.mainConversationTools(),
+              tools: async () =>
+                toolsThatCount(
+                  await tools.mainConversationTools(),
+                  configuration.runPolicy?.phone?.line.endpoint,
+                ),
               skills: () => skills.book.usable(),
               devices: () => pairedDevices.listDevices(perceptionScope),
               deviceActions: () => deviceActionTools.actions(),
@@ -3256,6 +3261,16 @@ export async function startTenantRuntime(
                 }),
             })
           : null;
+      const shownInCalls = configuration.voiceCall?.view;
+      const viewEye = shownInCalls && modelComposition.composition.viewEye?.(shownInCalls);
+      const viewLook =
+        shownInCalls && viewEye
+          ? new ProductionViewLook({
+              calls: liveCalls,
+              eye: viewEye,
+              pictures: shownInCalls.glancePictures,
+            })
+          : undefined;
       const tools = new ProductionRuntimeTools({
         timeZone: ownerTimeZone,
         ...(phone ? { phoneCalls: phone.tool } : {}),
@@ -3281,6 +3296,7 @@ export async function startTenantRuntime(
             ? inboxRuns.mayStaySilent(runId)
             : (await runSources.read(runId as never))?.viaCall === true,
         spokenInCall: (runId) => liveCalls.spokenInCall(runId),
+        ...(viewLook ? { viewLook } : {}),
         reviews: { schedule: reviews, missed: missedRecords },
         owed,
         recovery,
@@ -4493,7 +4509,7 @@ export async function startTenantRuntime(
             if (reclaim.remaining === 0 || reclaim.reclaimed === 0) break;
             await new Promise((resolve) => setImmediate(resolve));
           }
-          if (swept.runs === 0 && reclaimedPages === 0) return;
+          if (swept.runs === 0 && swept.threadEvents === 0 && reclaimedPages === 0) return;
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
             event: "run-log-retention.swept",
@@ -4578,7 +4594,10 @@ export async function startTenantRuntime(
                   code,
                 }),
               onModelResponse: (request, response) => {
-                modelAllowance.answered(response);
+                modelAllowance.answered({
+                  provider:
+                    response.provider ?? modelCatalog.current.owners.get(response.modelRef) ?? null,
+                });
                 reportModelResponse(request, response);
               },
               now: () => clock.now(),
@@ -5663,11 +5682,6 @@ export async function startTenantRuntime(
             targetRef,
             outcome,
             code: stableErrorCode(error),
-          }),
-        onSearchIndexDiagnostic: (diagnostic) =>
-          writeServiceDiagnostic(errorOutput, {
-            component: "agent-service",
-            ...diagnostic,
           }),
         onDevicePushFailed: (error) =>
           writeServiceDiagnostic(errorOutput, {

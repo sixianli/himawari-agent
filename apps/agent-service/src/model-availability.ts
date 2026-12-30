@@ -28,6 +28,7 @@ export type ModelProbe = (modelRef: string) => Promise<void>;
 export interface ModelAvailabilityOptions {
   readonly scope: ModelAvailabilityScope;
   readonly store: ModelAvailabilityStorePort;
+  readonly connection: string;
   readonly catalog: () => readonly ModelAvailabilityCatalogEntry[];
   readonly probe: ModelProbe;
   readonly now: () => string;
@@ -37,7 +38,6 @@ export interface ModelAvailabilityOptions {
   readonly probeConcurrency?: number;
 }
 
-const GATEWAY_PROVIDER = "magpie";
 const ACCOUNT_REASONS: ReadonlySet<ModelRefusalReason> = new Set([
   "key_rejected",
   "quota_exceeded",
@@ -182,7 +182,7 @@ export class ModelAvailability {
     const fromCatalog = this.#options
       .catalog()
       .find((entry) => entry.ref === answer.modelRef)?.provider;
-    return answer.provider?.trim() || fromCatalog || GATEWAY_PROVIDER;
+    return answer.provider?.trim() || fromCatalog || this.#options.connection;
   }
 
   #checkProvider(provider: string, refusedRef: string): void {

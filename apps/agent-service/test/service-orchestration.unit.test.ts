@@ -291,6 +291,7 @@ beforeEach(() => {
       unregisteredArtifacts: 0,
       more: false,
     })),
+    expireThreadEvents: vi.fn(async () => ({ events: 0, more: false })),
     purgeLegacy: vi.fn(async () => ({
       runs: 0,
       artifacts: 0,
@@ -1426,7 +1427,7 @@ describe("[MU-A] one tenant runtime started and stopped as a handle", () => {
     return {
       tenantId: "tenant-a",
       configuration: configuration as never,
-      magpieModels: {
+      connectedModels: {
         configuration,
         prices: new Map(),
         automaticRefs: new Set(),

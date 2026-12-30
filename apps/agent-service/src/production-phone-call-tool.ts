@@ -20,6 +20,12 @@ import {
   TOOL_PHONE_CALL_PLACE,
   TOOL_PHONE_CALL_STOP,
 } from "@himawari-agent/prompt-catalog";
+import {
+  isMarkedPractice,
+  markedPractice,
+  PRACTICE_CARD_WARNING,
+  PRACTICE_NOTE,
+} from "./production-phone-practice.js";
 
 export const PHONE_CALL_PLACE_CAPABILITY_REF = "owner.phone.place";
 export const PHONE_CALL_STOP_CAPABILITY_REF = "owner.phone.stop";
@@ -59,6 +65,7 @@ export interface ProductionPhoneCallToolOptions {
   readonly callbackNumber: string;
   readonly shopTimeZone: string;
   readonly askForMinutes: number;
+  readonly practice?: boolean;
   readonly now: () => string;
 }
 
@@ -300,6 +307,7 @@ export class ProductionPhoneCallTool {
         placed.progress.kind === "waiting"
           ? ownerLocalTimestamp(placed.progress.callAt, this.#options.shopTimeZone)
           : null,
+      ...(isMarkedPractice(plan.card.shop) ? { practice: PRACTICE_NOTE } : {}),
       ...(agreed && agreed.revision > 1 ? { changed_by_owner: this.#agreed(agreedPlan) } : {}),
     };
   }
@@ -312,8 +320,9 @@ export class ProductionPhoneCallTool {
   #parse(input: Arguments): PhoneCallDraft {
     const told = input["may_also_tell"] ?? [];
     if (!Array.isArray(told) || told.length > MOST_TOLD) return invalid();
+    const shop = line(input["shop"]);
     const card: PhoneCallCard = {
-      shop: line(input["shop"]),
+      shop: this.#options.practice ? markedPractice(shop) : shop,
       onBehalfOf: line(input["on_behalf_of"]),
       errand: line(input["errand"]),
       openingRequest: line(input["opening_request"]),
@@ -398,7 +407,10 @@ export class ProductionPhoneCallTool {
     ];
     return {
       rows: rows.map(([label, value]) => ({ label, value })),
-      warnings: overMonth ? ["这一通打满会超过这个月的上限，你同意才打"] : [],
+      warnings: [
+        ...(isMarkedPractice(card.shop) ? [PRACTICE_CARD_WARNING] : []),
+        ...(overMonth ? ["这一通打满会超过这个月的上限，你同意才打"] : []),
+      ],
       fields: [],
       confirm: "打过去",
       decline: "不打",

@@ -6,9 +6,19 @@ import XCTest
 private actor SkillsServer: DeviceTransport {
     private(set) var sent: [[String: JSONValue]] = []
     private let refusing: Bool
+    private let holdsTheImport: Bool
+    private var heldImport: CheckedContinuation<Void, Never>?
 
-    init(refusing: Bool = false) {
+    var isHoldingTheImport: Bool { heldImport != nil }
+
+    init(refusing: Bool = false, holdsTheImport: Bool = false) {
         self.refusing = refusing
+        self.holdsTheImport = holdsTheImport
+    }
+
+    func letTheImportGo() {
+        heldImport?.resume()
+        heldImport = nil
     }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -18,8 +28,11 @@ private actor SkillsServer: DeviceTransport {
         return await answer(try JSONDecoder().decode([String: JSONValue].self, from: json))
     }
 
-    private func answer(_ body: [String: JSONValue]) -> DeviceResponse {
+    private func answer(_ body: [String: JSONValue]) async -> DeviceResponse {
         sent.append(body)
+        if holdsTheImport, body["type"] == .string("skills.import.read") {
+            await withCheckedContinuation { heldImport = $0 }
+        }
         let item = #""name":"expense-report","title":"做报销表","description":"d","origin":"owner","enabled":true,"broken":false,"version":1"#
         switch body["type"] {
         case .string("skills.read"):
@@ -117,6 +130,32 @@ final class SkillsStoreTests: XCTestCase {
         try Data([1, 2, 3]).write(to: late)
         await store.previewAgain()
         XCTAssertEqual(store.importedSkills.map(\.title), ["写会议纪要"])
+    }
+
+    func testClosingAnInstallForgetsTheFileAndLeavesNothingToInstall() async throws {
+        let server = SkillsServer()
+        let store = SkillsStore(gateway: ManageGateway(transport: server))
+        await store.preview(try file([1]))
+        XCTAssertFalse(store.importedSkills.isEmpty)
+        store.dropImport()
+        XCTAssertNil(store.importing)
+        await store.previewAgain()
+        XCTAssertNil(store.importing)
+        let installed = await store.install(reason: "装上")
+        XCTAssertFalse(installed)
+    }
+
+    func testAFileStillBeingReadStaysClosedOnceItIsClosed() async throws {
+        let server = SkillsServer(holdsTheImport: true)
+        let store = SkillsStore(gateway: ManageGateway(transport: server))
+        let picked = try file([1])
+        let reading = Task { await store.preview(picked) }
+        while await !server.isHoldingTheImport { await Task.yield() }
+        XCTAssertEqual(store.importing, .reading)
+        store.dropImport()
+        await server.letTheImportGo()
+        await reading.value
+        XCTAssertNil(store.importing)
     }
 
     func testAWholePluginIsTurnedOffTogetherAndNothingElseIs() async throws {

@@ -20,6 +20,7 @@ import {
   type ConfiguredMemoryWrite,
   type ConfiguredModelDescriptor,
   DEFAULT_HOME_FEED,
+  DEFAULT_MODEL_GATEWAY,
   DEFAULT_SEARCH_ASK,
   DEVELOPER_JUDGEMENT_DEFAULTS,
   DEVICE_CONFIGURATION_DEFAULTS,
@@ -45,7 +46,9 @@ import {
   type JudgmentSettings,
   type JudgmentsConfiguration,
   LOCAL_ONNX_EMBEDDING_PROVIDER,
+  MODEL_GATEWAYS,
   type ModelCostDescriptor,
+  type ModelGatewayKind,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   PERCEPTION_CONFIGURATION_RANGES,
   type PerceptionConfiguration,
@@ -392,6 +395,7 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
             "contextWindow",
             "maxTokens",
             "baseUrl",
+            "gateway",
           ]
         : ["dimensions", "artifactSha256"]),
     ],
@@ -470,19 +474,21 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
     maxTokens: integer(input["maxTokens"], `${field}.maxTokens`, 1, 32768),
     ...(input["baseUrl"] === undefined
       ? {}
-      : { baseUrl: loopbackHttpUrl(input["baseUrl"], `${field}.baseUrl`) }),
+      : { baseUrl: connectionUrl(input["baseUrl"], `${field}.baseUrl`) }),
+    ...(input["gateway"] === undefined
+      ? {}
+      : { gateway: modelGatewayKind(input["gateway"], `${field}.gateway`) }),
   };
   if (descriptor.reasoningRequired && !descriptor.reasoning) {
     throw invalid(`${field}.reasoningRequired`, "requires a reasoning-capable model");
   }
-  if (descriptor.provider === "magpie") {
-    if (descriptor.baseUrl === undefined)
-      throw invalid(`${field}.baseUrl`, "is required for Magpie");
+  if (descriptor.baseUrl !== undefined) {
+    if (!CONNECTION_NAME.test(descriptor.provider))
+      throw invalid(`${field}.provider`, "must be a connection name of its own");
     if (descriptor.secretRef === null)
-      throw invalid(`${field}.secretRef`, "is required for Magpie");
-  } else if (descriptor.baseUrl !== undefined) {
-    throw invalid(`${field}.baseUrl`, "is only supported for Magpie");
-  }
+      throw invalid(`${field}.secretRef`, "is required for a model connection");
+  } else if (descriptor.secretRef !== null || descriptor.gateway !== undefined)
+    throw invalid(`${field}.baseUrl`, "is required for a model connection");
   return Object.freeze(descriptor);
 }
 
@@ -497,6 +503,8 @@ function parseSpeechConfiguration(value: unknown): SpeechConfiguration {
     [
       "adapter",
       "magpieModelRef",
+      "baseUrl",
+      "secretRef",
       "provider",
       "model",
       "voice",
@@ -509,15 +517,22 @@ function parseSpeechConfiguration(value: unknown): SpeechConfiguration {
   const adapter = string(input["adapter"], `${field}.adapter`);
   if (!(SPEECH_ADAPTERS as readonly string[]).includes(adapter))
     throw invalid(`${field}.adapter`, "is not a supported speech adapter");
+  if (input["magpieModelRef"] !== undefined && input["baseUrl"] !== undefined)
+    throw invalid(`${field}.baseUrl`, "must not be combined with magpieModelRef");
   const provider = string(input["provider"], `${field}.provider`);
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(provider))
-    throw invalid(`${field}.provider`, "must be a Magpie provider id");
+    throw invalid(`${field}.provider`, "must be a provider id");
   const languageType = string(input["languageType"], `${field}.languageType`);
   if (!/^[A-Za-z]{2,32}$/.test(languageType))
     throw invalid(`${field}.languageType`, "must be a language name");
   return Object.freeze({
     adapter: adapter as SpeechAdapter,
-    magpieModelRef: safeReference(input["magpieModelRef"], `${field}.magpieModelRef`),
+    ...(input["baseUrl"] === undefined && input["secretRef"] === undefined
+      ? { magpieModelRef: safeReference(input["magpieModelRef"], `${field}.magpieModelRef`) }
+      : {
+          baseUrl: connectionUrl(input["baseUrl"], `${field}.baseUrl`),
+          secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+        }),
     provider,
     model: safeReference(input["model"], `${field}.model`),
     voice: safeReference(input["voice"], `${field}.voice`),
@@ -611,6 +626,22 @@ function parseNumberMap(value: unknown, field: string): Readonly<Record<string, 
     result[key] = integer(entry, `${field}.${key}`, 0, 10_000);
   }
   return Object.freeze(result);
+}
+
+const CONNECTION_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/u;
+function modelGatewayKind(value: unknown, field: string): ModelGatewayKind {
+  const kind = MODEL_GATEWAYS.find((known) => known === value);
+  if (kind === undefined) throw invalid(field, `must be one of ${MODEL_GATEWAYS.join(", ")}`);
+  return kind;
+}
+
+function connectionUrl(value: unknown, field: string): string {
+  const candidate = string(value, field);
+  if (!candidate.startsWith("https:")) return loopbackHttpUrl(candidate, field);
+  const parsed = URL.canParse(candidate) ? new URL(candidate) : undefined;
+  if (!parsed || parsed.username || parsed.password || parsed.search || parsed.hash)
+    throw invalid(field, "must be a plain HTTPS URL");
+  return candidate;
 }
 
 function loopbackHttpUrl(value: unknown, field: string): string {
@@ -1016,7 +1047,7 @@ function parseMailbox(value: unknown): NonNullable<RunPolicyConfiguration["mailb
   });
 }
 
-const PHONE_LINE_ENDPOINT = /^PJSIP\/\{number\}@[A-Za-z0-9_-]{1,64}$/u;
+const PHONE_LINE_ENDPOINT = /^PJSIP\/(?:\{number\}@[A-Za-z0-9_-]{1,64}|practice)$/u;
 
 function parsePhone(value: unknown): PhoneConfiguration {
   const field = "configuration.runPolicy.phone";
@@ -1086,7 +1117,10 @@ function parsePhoneLine(value: unknown, field: string): PhoneConfiguration["line
     throw invalid(`${field}.url`, "must be a port on this machine");
   const endpoint = string(input["endpoint"], `${field}.endpoint`);
   if (!PHONE_LINE_ENDPOINT.test(endpoint))
-    throw invalid(`${field}.endpoint`, "must be PJSIP/{number}@ and the name of the line");
+    throw invalid(
+      `${field}.endpoint`,
+      "must be PJSIP/{number}@ and the name of the line, or PJSIP/practice",
+    );
   return Object.freeze({
     url,
     user: safeReference(input["user"], `${field}.user`),
@@ -1967,11 +2001,15 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   if (new Set(modelDescriptors.map(({ ref }) => ref)).size !== modelDescriptors.length) {
     throw invalid("configuration.modelDescriptors", "must not contain duplicate refs");
   }
-  for (const role of ["primary", "embedding"] as const) {
-    if (modelDescriptors.filter((descriptor) => descriptor.role === role).length !== 1) {
-      throw invalid("configuration.modelDescriptors", `must contain exactly one ${role}`);
-    }
-  }
+  const connections = modelDescriptors.flatMap(({ role, provider }) =>
+    role === "primary" ? [provider] : [],
+  );
+  if (connections.length === 0)
+    throw invalid("configuration.modelDescriptors", "must contain a primary");
+  if (new Set(connections).size !== connections.length)
+    throw invalid("configuration.modelDescriptors", "must contain one primary for each connection");
+  if (modelDescriptors.filter(({ role }) => role === "embedding").length !== 1)
+    throw invalid("configuration.modelDescriptors", "must contain exactly one embedding");
 
   const memory = record(input["memory"], "configuration.memory");
   rejectUnknown(
@@ -2179,11 +2217,15 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
         "must name a configured openai-completions generation model",
       );
   }
-  if (speech) {
+  if (speech && "magpieModelRef" in speech) {
     const descriptor = modelDescriptors.find(({ ref }) => ref === speech.magpieModelRef);
-    if (!descriptor || descriptor.provider !== "magpie" || descriptor.role !== "primary")
-      throw invalid("configuration.speech.magpieModelRef", "must name a configured Magpie model");
-  }
+    if (
+      descriptor?.role !== "primary" ||
+      (descriptor.gateway ?? DEFAULT_MODEL_GATEWAY) !== "magpie"
+    )
+      throw invalid("configuration.speech.magpieModelRef", "must name a model reached by Magpie");
+  } else if (speech && secretReferences.filter(({ ref }) => ref === speech.secretRef).length !== 1)
+    throw invalid("configuration.speech.secretRef", "must reference exactly one secret");
   const phone = runPolicy?.phone;
   if (phone) {
     assertIdentitySecretReference(

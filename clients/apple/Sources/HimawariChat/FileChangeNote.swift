@@ -2,7 +2,7 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
-struct NotedFiles: Identifiable {
+struct NotedFiles: Identifiable, Equatable {
     let id: String
     let files: [MessageFile]
 }
@@ -56,7 +56,7 @@ struct NotedFilesPage: View {
             GroupedPage(L.text("chat.fileNote.list")) {
                 Section {
                     ForEach(noted.files) { file in
-                        NavigationLink {
+                        PageLink {
                             changes.notePage(file)
                         } label: {
                             row(file)

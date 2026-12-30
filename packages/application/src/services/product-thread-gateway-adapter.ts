@@ -915,35 +915,6 @@ export class ProductThreadGatewayAdapter
           },
         });
       }
-      case "thread.search": {
-        const threads = await this.#dependencies.queries.search({
-          ownerId,
-          agentId,
-          tokenRefs: query.payload.tokenRefs,
-          projectionVersion: query.payload.projectionVersion,
-          statuses: query.payload.statuses,
-          jobStatuses: query.payload.jobStatuses,
-          updatedAfter: query.payload.updatedAfter,
-          updatedBefore: query.payload.updatedBefore,
-          afterThreadId:
-            query.payload.afterCursor === null ? null : createThreadId(query.payload.afterCursor),
-          limit: query.payload.limit,
-        });
-        return parseResult({
-          ...responseEnvelope(query, "snapshot", "thread.search_snapshot"),
-          payload: {
-            queryRef: query.payload.queryRef,
-            projectionVersion: query.payload.projectionVersion,
-            threads: threads.map(threadSummary),
-            nextCursor:
-              threads.length === query.payload.limit ? (threads.at(-1)?.id ?? null) : null,
-            degraded: false,
-            reasonCode: null,
-            snapshotRef,
-            generatedAt,
-          },
-        });
-      }
       case "thread.lineage": {
         const detail = await this.#dependencies.queries.detail(
           ownerId,
@@ -1271,6 +1242,7 @@ export class ProductThreadGatewayAdapter
           const listedAt = this.#dependencies.clock.now();
           const runs = await repository.listRuns(ownerId, agentId, threadId, {
             unfinished: true,
+            takenBack: true,
             changedSince: new Date(
               Date.parse(changedSince) - LATE_STAMP_MILLISECONDS,
             ).toISOString(),
@@ -1330,7 +1302,7 @@ export class ProductThreadGatewayAdapter
             watched.set(run.runId, watching);
             if (prior ? prior.steps !== steps || fellSilent : !terminal) {
               const afterSequence = prior?.observation.traceSequence ?? 0;
-              const records = await recordsUpTo(
+              const readable = await recordsUpTo(
                 (from) =>
                   execution.read({
                     ownerId,
@@ -1342,10 +1314,8 @@ export class ProductThreadGatewayAdapter
                   }),
                 { afterSequence, through: observation.traceSequence },
               );
-              if (!records) {
-                watched.delete(run.runId);
-                continue;
-              }
+              if (!readable && !terminal) continue;
+              const records = readable ?? [];
               const progress = (await this.#progress(ownerId, agentId, thread, [run])).get(
                 run.runId,
               );

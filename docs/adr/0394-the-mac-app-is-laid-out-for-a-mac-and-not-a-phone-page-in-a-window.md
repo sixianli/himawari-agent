@@ -6,12 +6,11 @@ approved_version: "9e5135b30144"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrN43sGVD3as8NsKdn9PjU9Z"
 approved_at: "2026-12-23T06:22:10Z"
 approved_choice: "同意,扩展先用拖的"
-implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0258-each-apple-device-plays-to-its-strength.md"
 date: "2026-12-23"
-covers: "clients/apple/Sources/HimawariMacUI/MacMainView.swift, clients/apple/Sources/HimawariMacUI/MacMainModel.swift, clients/apple/Sources/HimawariMacUI/MacScenes.swift, clients/apple/Sources/HimawariMacUI/MacSettingsWindow.swift, clients/apple/Sources/HimawariMacUI/MacSettingsView.swift, clients/apple/Sources/HimawariMacUI/MacChromeExtension.swift, clients/apple/Sources/HimawariMacUI/InputBarView.swift, clients/apple/Sources/HimawariShell/SidebarPanes.swift, clients/apple/scripts/mac-ui-review.sh"
+covers: "clients/apple/Sources/HimawariMacUI/MacMainView.swift, clients/apple/Sources/HimawariMacUI/MacMainModel.swift, clients/apple/Sources/HimawariMacUI/MacScenes.swift, clients/apple/Sources/HimawariMacUI/MacSettingsWindow.swift, clients/apple/Sources/HimawariMacUI/MacAccessSettingsPage.swift, clients/apple/Sources/HimawariMacUI/MacChromeGuide.swift, clients/apple/Sources/HimawariMacUI/MacColumns.swift, clients/apple/Sources/HimawariMacUI/MacChromeExtension.swift, clients/apple/Sources/HimawariMacUI/InputBarView.swift, clients/apple/Sources/HimawariShell/SidebarPanes.swift, clients/apple/scripts/mac-ui-review.sh"
 verified_at: 540d6298
 ---
 
@@ -116,21 +115,21 @@ Claude 的桌面 App 把几块内容并排放在一个窗口里，原话“Every
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
-| 2 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
-| 3 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
-| 4 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
-| 5 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
-| 6 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
-| 7 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
-| 8 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
-| 9 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
-| 10 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
-| 11 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
-| 12 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
-| 13 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
-| 14 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
-| 15 | 没做 | 代码和测试在 [PR 1901](https://github.com/sixianli/himawari-agent/pull/1901)，没进 main。Andy 2026-12-28 说：“由于我现在的 token 有限，所以 mac app 的开发先搁置”，他说要做时接着合 | 2027-01-31 |
+| 1 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「theSidebarFollowsTheThreeQuestionsAndKeepsTheOperatingPageLast」；`clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「approvalsAreInTheSidebarOnlyWhileSomethingWaits」 |  |
+| 2 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacColumnsTests.swift`「theUsualWindowHasRoomForAllThree」；`clients/apple/Tests/HimawariMacUITests/MacColumnsTests.swift`「aNarrowingWindowPutsTheInspectorAwayFirstAndTheSidebarAfterIt」；窗口大小由系统的 `Window` 场景记住 |  |
+| 3 | 已做 | `test/tooling/apple-design-check.test.mjs`「refuses an iPhone text size that has no Mac size, and a Mac name nothing uses」；`clients/apple/Tests/HimawariChatTests/ComposerButtonsTests.swift`「onTheMacTheUsualRowIsTheHeightOfAMacTextFieldAndThePicturesKeepTheirSize」 |  |
+| 4 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「theToolbarSaysWhatIsHappeningAndNothingOnceItIsDone」 |  |
+| 5 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「clickingTheStepsOfAnAnswerOpensThemBesideTheChat」；`test/tooling/apple-design-check.test.mjs`「rejects the iPhone composer and the page that rises from below, as the first Mac chat had them」 |  |
+| 6 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「pressingCopyOnAnAnswerPutsThatAnswerOnThePasteboard」；`clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「aFileDroppedOnTheChatBecomesAnAttachmentOfTheDraft」；`clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「aPastedPictureOrFileIsAttachedAndPastedWordsStayWords」 |  |
+| 7 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「aCopyOnTheMacReachesTheSystemPasteboard」；`clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「clickingTheStepsOfAnAnswerOpensThemBesideTheChat」；`clients/apple/Tests/HimawariMacUITests/MacChatApprovalTests.swift`「aStepWaitingForTheOwnerCanBeApprovedRightInTheMacChat」 |  |
+| 8 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacColumnsTests.swift`「aListWithItsDetailHidesTheSidebarInTheNarrowestWindowUntilTheOwnerAsksForIt」；六页都用 `ListAndDetail` |  |
+| 9 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「everySettingsPageHasItsOwnTab」 |  |
+| 10 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「theMenuShowsTheGlobalShortcutOnTalk」；`clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「withoutASignedInChatThereIsNothingToGoTo」；`test/tooling/information-architecture-check.test.mjs`「fails on the first Mac sidebar, which had no files, tasks or done actions and said nothing about it」 |  |
+| 11 | 已做 | `clients/apple/Tests/HimawariChatTests/ChatExchangeTests.swift`「anAnswerToAnEarlierQuestionIsNotMistakenForThisOne」；`clients/apple/Tests/HimawariChatTests/ChatExchangeTests.swift`「theAnswerBeingWrittenShowsWhileItIsWritten」 |  |
+| 12 | 已做 | `clients/apple/Tests/HimawariMacUITests/FolderDragSourceTests.swift`「theDraggedFolderIsTheInstalledOneAndNotACopy」；2026-12-24 在真的 Chrome 上从 App 的窗口拖进扩展页装上过 |  |
+| 13 | 已做 | 只用拖的，不上架商店：`clients/apple/Tests/HimawariMacUITests/FolderDragSourceTests.swift`「theDraggedFolderIsTheInstalledOneAndNotACopy」 |  |
+| 14 | 已做 | `test/tooling/hosted-ci-setup.test.mjs`「改了 Mac 界面才截 Mac 窗口，用同一次编译的 App，截图留得下来（ADR 0394 决定 14）」 |  |
+| 15 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「pressingCopyOnAnAnswerPutsThatAnswerOnThePasteboard」；`clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「clickingTheStepsOfAnAnswerOpensThemBesideTheChat」；`clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「aFileDroppedOnTheChatBecomesAnAttachmentOfTheDraft」；`test/tooling/apple-design-check.test.mjs`「rejects the iPhone composer and the page that rises from below, as the first Mac chat had them」 |  |
 
 <a id="entries"></a>
 
@@ -139,6 +138,7 @@ Claude 的桌面 App 把几块内容并排放在一个窗口里，原话“Every
 | 什么 | 从哪 | 到哪，为什么 |
 | --- | --- | --- |
 | 记忆 | 个性化里面 | 侧栏，和 iPhone 总页第一行一致 |
+| 技能（你教的做法和自带的做法） | 个性化里面 | 侧栏，记忆下面，和 iPhone 总页一致；一样技能都没有时不出现 |
 | 照片和文件、任务、做过的事 | Mac 上没有 | 侧栏，常看的东西点一次就到 |
 | 个性化、通知、密码、不用再问 | 侧栏 | 设置窗口；Mac 的惯例是 ⌘, 打开设置 |
 | 数据和应用、你的数据、设备 | Mac 上没有 | 设置窗口 |

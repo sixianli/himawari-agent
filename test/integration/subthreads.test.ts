@@ -172,7 +172,7 @@ describe("subthreads opened by the main conversation", () => {
         VALUES (?, ?, ?, ?, 'holder-subthreads', 1, 1, ?, '2026-11-26T00:00:00.000Z')`,
       )
       .run(LEASE_ID, OWNER_ID, AGENT_ID, DEPLOYMENT_ID, START);
-    database.close();
+    closers.push(async () => void database.close());
     let current = START;
     const now = () => current;
     const setNow = (value: string) => {
@@ -269,23 +269,12 @@ describe("subthreads opened by the main conversation", () => {
       },
     });
     orphanGates.push(() => store.listOrphans(scope));
-    const query = <T>(sql: string, ...parameters: unknown[]) => {
-      const handle = openQualifiedDatabase(file);
-      try {
-        return handle.prepare(sql).all(...parameters) as T[];
-      } finally {
-        handle.close();
-      }
-    };
+    const query = <T>(sql: string, ...parameters: unknown[]) =>
+      database.prepare(sql).all(...parameters) as T[];
     const searchTexts = new Map<string, string>();
     const stopped: string[] = [];
     const setRunStatus = (runId: string, status: string) => {
-      const handle = openQualifiedDatabase(file);
-      try {
-        handle.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, runId);
-      } finally {
-        handle.close();
-      }
+      database.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, runId);
     };
     const registry = new InboxRunRegistry();
     const delivery = new ProductionInboxDelivery({

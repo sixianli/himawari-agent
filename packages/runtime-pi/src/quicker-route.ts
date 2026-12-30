@@ -6,6 +6,7 @@ import {
 
 export interface ModelRoute {
   readonly answer: Promise<AssistantMessageEventStream>;
+  reacted?(): void;
   won(): void;
   lost(): void;
 }
@@ -51,6 +52,7 @@ export function quickerRoute(options: {
         }
         held.push(event);
         if (!reacts(event)) continue;
+        route.reacted?.();
         settleOn(route, held);
         held = [];
       }

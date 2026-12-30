@@ -72,10 +72,11 @@ struct ChatPuck: View {
     static let passedFor: Duration = .seconds(4)
     static let failedFor: Duration = .seconds(6)
 
-    let state: TranscriptState
+    var state: TranscriptState?
     let mood: AvatarMood
     let step: AvatarStep
     let open: (() -> Void)?
+    var fixedSide: CGFloat?
     @State private var passing: AvatarMood?
     private let sides = ChatPuckSides()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -96,8 +97,10 @@ struct ChatPuck: View {
             }
         }
         .accessibilityIdentifier("chat.avatar.\(doing)")
-        .background { CircleHalo(inner: side / 2, outer: side / 2 + DesignTokens.Chat.edgeHaloRing) }
-        .animation(.puck(reduceMotion: reduceMotion), value: state.nearLatest)
+        .background {
+            if fixedSide == nil { CircleHalo(inner: side / 2, outer: side / 2 + DesignTokens.Chat.edgeHaloRing) }
+        }
+        .animation(.puck(reduceMotion: reduceMotion), value: atLatest)
         .onChange(of: mood) { _, next in
             passing = next.passes ? next : nil
         }
@@ -116,11 +119,15 @@ struct ChatPuck: View {
         shown == .working ? "\(shown.rawValue).\(step.name)" : shown.rawValue
     }
 
-    private var side: CGFloat { sides.side(atLatest: state.nearLatest) }
+    private var atLatest: Bool { state?.nearLatest ?? true }
+
+    private var side: CGFloat { fixedSide ?? sides.side(atLatest: atLatest) }
+
+    private var fullSide: CGFloat { fixedSide ?? sides.large }
 
     private var disc: some View {
-        GlassAvatar(side: sides.large, mood: shown, step: step)
-            .scaleEffect(side / sides.large)
+        GlassAvatar(side: fullSide, mood: shown, step: step)
+            .scaleEffect(side / fullSide)
             .frame(width: side, height: side)
     }
 }
@@ -134,20 +141,16 @@ extension Animation {
 #if os(iOS)
 struct HeaderFade: View {
     let state: TranscriptState
-    let underFlower: Bool
     private let sides = ChatPuckSides()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { proxy in
             let inset = proxy.safeAreaInsets.top
-            let covered = inset + (underFlower ? DesignTokens.Chat.puckTop + sides.side(atLatest: state.nearLatest) : 0)
-            let height = covered + DesignTokens.Chat.edgeHaloRing
-            EdgeFade(.top, height: height, solid: covered / height)
+            EdgeFade(.top, height: inset + DesignTokens.Chat.puckTop + sides.side(atLatest: state.nearLatest) / 2, solid: 0)
                 .offset(y: -inset)
         }
         .animation(.puck(reduceMotion: reduceMotion), value: state.nearLatest)
-        .animation(.puck(reduceMotion: reduceMotion), value: underFlower)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
