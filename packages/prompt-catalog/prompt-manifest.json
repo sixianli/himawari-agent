@@ -4075,9 +4075,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.offer-options": {
-    "sha256": "03da484f5bd8fecf2a4298c5f80094803fb474a1be62330e98b381285dfa5226",
-    "changedIn": "PR 2132",
-    "reason": "要用户在说到的两三个里挑一个时，明说要挂成选项，不只在字里问；真模型比过，没给选项从 40 次里 3 次降到 1 次"
+    "sha256": "02e032228fac171aff8d8a9c99ee987c3a5a553b51b8d7f71ca2d079fcaa8ec4",
+    "changedIn": "ADR 0421",
+    "reason": "不再给只表示拒绝的选项：不点、接着说别的就算不要，按钮自己收起；没点的提案当作这次不要，不追问"
   },
   "tools.offer-options.answer-done": {
     "sha256": "f46af90d5684aef32ee5f83f72863228b57c47f9d7ebea44e93445ebe362a571",

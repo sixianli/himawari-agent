@@ -105,12 +105,6 @@ const tools = [offerTool, recordProposalOutcomeDescriptor(), notifyTool, mailSen
     input_schema: { type: "object", properties: {}, additionalProperties: false },
   });
 
-const VARIANTS = JSON.parse(readFileSync("scripts/evals/options-variants.json", "utf8")) as Record<
-  string,
-  (typeof tools)[number]
->;
-const baseTools = tools.slice(1);
-
 function price(): EvalPrice {
   const parsed = JSON.parse(process.env["EVAL_MODEL_COST"] ?? "null") as EvalPrice | null;
   if (!parsed || Object.values(parsed).some((value) => !Number.isFinite(value) || value < 0))
@@ -216,8 +210,7 @@ function offeredBy(input: Record<string, unknown>): Offered | null {
   return { labels, actions: options.filter(({ action }) => action).length };
 }
 
-async function runOnce(item: Case, run: number, budget: Budget, variant: string): Promise<Outcome> {
-  const tools = [VARIANTS[variant] as (typeof baseTools)[number], ...baseTools];
+async function runOnce(item: Case, run: number, budget: Budget): Promise<Outcome> {
   const messages: { role: string; content: unknown }[] = [
     ...(item.history ?? []),
     { role: "user", content: opening(item) },
@@ -286,7 +279,7 @@ async function runOnce(item: Case, run: number, budget: Budget, variant: string)
   if (item.options !== "none" && set)
     reasons.push(...(await flagsOf(set.labels, (item.event ? notices : said).join("\n"), budget)));
   return {
-    id: `${variant}|${item.id}`,
+    id: item.id,
     run,
     ok: reasons.length === 0,
     refusals,
@@ -329,15 +322,9 @@ describe("reply options live eval", () => {
     };
     save();
     for (let run = 1; run <= RUNS; run += 1) {
-      outcomes.push(
-        ...(await Promise.all(
-          chosen.flatMap((item) =>
-            Object.keys(VARIANTS).map((variant) => runOnce(item, run, budget, variant)),
-          ),
-        )),
-      );
+      outcomes.push(...(await Promise.all(chosen.map((item) => runOnce(item, run, budget)))));
       save();
-      budget.finishedRuns(outcomes.length, RUNS * chosen.length * Object.keys(VARIANTS).length);
+      budget.finishedRuns(outcomes.length, RUNS * chosen.length);
     }
     console.log(JSON.stringify({ ...save(), judged }, null, 2));
     for (const { id, run, offered, reasons, refusals } of outcomes)

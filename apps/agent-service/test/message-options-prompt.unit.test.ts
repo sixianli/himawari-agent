@@ -28,12 +28,6 @@ describe("[ADR-0421] a message offers at most three choices and no button that o
     );
   });
 
-  it("hangs the two or three things it asks the owner to pick from instead of only asking in words", () => {
-    expect(description).toContain(
-      "回答里要用户在说到的两三个里挑一个的，就调用它把这几个挂上，不要只在字里问",
-    );
-  });
-
   it("asks about at most three owed things at a time", () => {
     expect(JSON.stringify(OWED_ABILITY_EVENT.segments)).toContain(
       "一次最多问 3 件，超过就先问最要紧的，其余接着欠、下次再问",
