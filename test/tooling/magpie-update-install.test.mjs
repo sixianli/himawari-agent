@@ -13,7 +13,7 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-describe("[MAGPIE-UPDATE] the daily Magpie update on the host", () => {
+describe("[MAGPIE-UPDATE] the weekly Magpie update on the host", () => {
   it("installs a timer, a command for the owner and the alert, and removes them all", () => {
     const directory = mkdtempSync(path.join(os.tmpdir(), "magpie-update-"));
     directories.push(directory);
@@ -36,10 +36,10 @@ describe("[MAGPIE-UPDATE] the daily Magpie update on the host", () => {
     expect(installed.stderr).toBe("");
     expect(installed.stdout).toContain("MAGPIE_UPDATE_INSTALLED");
     expect(readFileSync(calls, "utf8")).toContain(
-      "enable --now magpie-update.timer magpie-update-push.path",
+      "enable --now magpie-update.timer magpie-update-push.path\nrestart magpie-update.timer",
     );
     expect(read("etc/systemd/system/magpie-update.timer")).toContain(
-      "OnCalendar=*-*-* 04:10:00 Asia/Tokyo",
+      "OnCalendar=Wed *-*-* 05:05:00 Asia/Tokyo",
     );
     expect(read("etc/systemd/system/magpie-update.service")).toContain(
       "ExecStart=/usr/local/sbin/magpie-update auto",
