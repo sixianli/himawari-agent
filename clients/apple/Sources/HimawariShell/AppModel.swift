@@ -3,9 +3,7 @@ import HimawariChat
 import HimawariCore
 import HimawariActions
 import HimawariDesign
-#if os(iOS)
 import HimawariFiles
-#endif
 import HimawariListenUI
 import HimawariManage
 import HimawariSenses
