@@ -73,6 +73,11 @@ function fixture() {
   );
   write(
     root,
+    "scripts/check-owner-words.mjs",
+    "console.error('OWNER_WORDS_STUB_RAN');\nprocess.exit(0);\n",
+  );
+  write(
+    root,
     "scripts/check-prompt-docs.mjs",
     "console.error('PROMPT_DOCS_STUB_RAN');\nprocess.exit(0);\n",
   );
@@ -232,6 +237,7 @@ describe("Layer 0 hooks from the repository", () => {
     expect(pushed.status).toBe(0);
     expect(pushed.stderr).toContain("BOUNDARY_STUB_RAN");
     expect(pushed.stderr).toContain("FORMAT_STUB_RAN");
+    expect(pushed.stderr).toContain("OWNER_WORDS_STUB_RAN");
     expect(pushed.stderr).toContain("LINT_STUB_RAN");
     expect(pushed.stderr).toContain("SECRETS_STUB_RAN");
     expect(pushed.stderr).toContain("PROMPT_DOCS_STUB_RAN");
