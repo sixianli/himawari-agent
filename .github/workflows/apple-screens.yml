@@ -32,133 +32,63 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: apple-screens-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || '' }}
-  cancel-in-progress: true
+  group: compare-${{ github.run_id }}
 defaults:
   run:
     shell: bash
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: 102400
   GIT_HTTP_LOW_SPEED_TIME: 60
+  HIMAWARI_APPLE_CACHE: ${{ github.workspace }}/../himawari-cache
 jobs:
-  embedding-model:
-    name: apple/screens-embedding-model
-    if: ${{ inputs.real_models }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: 取 main 存的本机向量模型
-        id: embedding-model
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: .ci-output/embedding-state
-          key: embedding-model-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/embedding-models/build-artifact.py') }}
-      - name: 缓存里没有时现做本机向量模型
-        if: ${{ steps.embedding-model.outputs.cache-hit != 'true' }}
-        run: bash scripts/memory-retrieval-eval/ensure-model.sh .ci-output/embedding-state
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: embedding-model
-          path: .ci-output/embedding-state
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-  screens:
-    name: apple/screens
-    needs: embedding-model
-    if: ${{ !cancelled() && (needs.embedding-model.result == 'success' || !inputs.real_models) }}
+  compare:
+    name: compare on one mac
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: 套餐额度用到一半就不用真模型，剩下的留给生产
-        if: ${{ inputs.real_models }}
-        env:
-          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
-        run: node scripts/evals/leave-quota-for-production.mjs
-      - name: 截 Mac App 的示例场景
-        if: ${{ inputs.mac && !inputs.mac_driver }}
-        env:
-          HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
-        run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens/mac"
+          fetch-depth: 0
       - run: clients/apple/scripts/spotlight-off.sh
-        if: ${{ inputs.mac_driver }}
-      - name: 试 Mac App 里操作别的软件的引擎
-        if: ${{ inputs.mac_driver }}
-        timeout-minutes: 45
-        env:
-          HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
-        run: bash clients/apple/scripts/mac-driver-trial.sh "$RUNNER_TEMP/screens"
-      - name: 照出包的方式归档一次 Release，不上传（事故 I-112）
-        if: ${{ inputs.scenes == 'release' && !inputs.mac && !inputs.mac_driver && inputs.tests == '' }}
-        env:
-          APPLE_TEAM_ID: WS6PVS5YQP
-          HIMAWARI_BUILD_NUMBER: ${{ github.run_number }}
-        run: clients/apple/scripts/testflight.sh archive
-      - name: 在模拟器里按深浅两种外观截示例场景
-        if: ${{ inputs.scenes != 'release' && !inputs.mac && !inputs.mac_driver && inputs.tests == '' }}
-        env:
-          SCENES: ${{ inputs.scenes }}
-          TEXT_SIZE: ${{ inputs.text_size }}
-          HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
-        run: bash clients/apple/scripts/ui-review.sh --only "$SCENES" ${TEXT_SIZE:+--text-size "$TEXT_SIZE"} --out "$RUNNER_TEMP/screens"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        if: ${{ inputs.tests != '' }}
-        with:
-          node-version: 22.22.3
-      - name: 关掉 Spotlight 索引，编译期间它会抢 CPU（事故 I-261130-ltnr）
-        if: ${{ inputs.tests != '' }}
-        run: clients/apple/scripts/spotlight-off.sh
-      - name: 有端到端测试要跑时，装它的后端和真浏览器
-        if: ${{ contains(inputs.tests, 'e2e:') }}
-        run: npm ci --no-audit --no-fund && npx playwright install chromium
-      - name: 编译 iPhone App 和它的全部 UI 测试
-        if: ${{ inputs.tests != '' }}
-        run: clients/apple/scripts/suite-build.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/dd"
-      - name: 编译完才让一台最新系统的 iPhone 模拟器开机
-        id: simulator
-        if: ${{ inputs.tests != '' }}
-        run: clients/apple/scripts/ready-simulator.sh
-      - name: 等模拟器开完机、机器安静下来（事故 I-261130-ltnr）
-        if: ${{ inputs.tests != '' }}
-        env:
-          UDID: ${{ steps.simulator.outputs.udid }}
-        run: clients/apple/scripts/suite-machine.sh "$UDID" - "$RUNNER_TEMP/dd"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        if: ${{ inputs.real_models }}
-        with:
-          name: embedding-model
-          path: ${{ runner.temp }}/embedding-state
-      - name: 跑指定的测试
-        if: ${{ inputs.tests != '' }}
-        env:
-          HIMAWARI_E2E_REAL_MODELS: ${{ inputs.real_models && format('{0}/embedding-state', runner.temp) || '' }}
-          EVAL_API_KEY: ${{ inputs.real_models && secrets.EVAL_OPENCODE_API_KEY || '' }}
-          EVAL_JUDGE_API_KEY: ${{ inputs.real_models && secrets.EVAL_OPENCODE_API_KEY || '' }}
-          EVAL_JUDGE_MODEL_COST: ${{ inputs.real_models && '{"input":0.021,"output":0,"cacheRead":0.021,"cacheWrite":0.021}' || '' }}
-          TESTS: ${{ inputs.tests }}
-          UDID: ${{ steps.simulator.outputs.udid }}
+      - run: |
+          cat > "$RUNNER_TEMP/units.sh" <<'EOF'
+          set -o pipefail
+          swift test --package-path clients/apple --filter "$1" 2>&1 | grep -E "error:|Test |TEST |recorded an issue|Suite" | cut -c1-600 | awk '/recorded an issue/{n++; if(n>25) next} {print}' | tail -250
+          EOF
+          cat > "$RUNNER_TEMP/phone.sh" <<'EOF'
+          set -o pipefail
+          udid="$(xcrun simctl list devices available --json | jq -r '[.devices | to_entries[] | select(.key | contains(".SimRuntime.iOS-")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')"
+          xcrun simctl boot "$udid" || true
+          cd clients/apple
+          xcodebuild test -scheme HimawariKit-Package -destination "platform=iOS Simulator,id=$udid" -only-testing:HimawariChatTests/AnswerLayoutTests -only-testing:HimawariChatTests/ChatFontTests -derivedDataPath "$RUNNER_TEMP/iphone" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | grep -E "error:|Test |TEST |recorded an issue|Suite" | cut -c1-600 | awk '/recorded an issue/{n++; if(n>25) next} {print}' | tail -200
+          EOF
+      - name: new units mac
+        run: bash "$RUNNER_TEMP/units.sh" HimawariChatTests
+      - name: new units phone
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/phone.sh"
+      - name: new screens
+        if: ${{ !cancelled() }}
+        run: python3 clients/apple/scripts/line-edge-scene.py && bash clients/apple/scripts/ui-review.sh --only next-22-chat-mixed-words --out "$RUNNER_TEMP/screens/new"
+      - name: sel units mac
+        if: ${{ !cancelled() }}
+        run: git checkout HEAD -- clients/apple && git apply clients/apple/scripts/sel.patch && bash "$RUNNER_TEMP/units.sh" "AnswerSelectionTests|AnswerLayoutTests"
+      - name: old units mac
+        if: ${{ !cancelled() }}
         run: |
-          units="$(node -e 'process.stdout.write(JSON.stringify(process.env.TESTS.split(",").map((test) => test.trim()).filter(Boolean)))')"
-          node scripts/ci/iphone-suite.mjs --units "$units" --derived "$RUNNER_TEMP/dd" --simulator "$UDID" --out "$RUNNER_TEMP/suite" --minutes 30
-      - name: 考完再读一次套餐，写明这场占了多少额度
-        if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
-        env:
-          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
-        run: node scripts/evals/leave-quota-for-production.mjs --used
-      - name: 从测试结果包里取出截图，测试红了也取
-        if: ${{ !cancelled() && inputs.tests != '' }}
-        timeout-minutes: 5
-        run: node scripts/ci/suite-screenshots.mjs "$RUNNER_TEMP/suite" "$RUNNER_TEMP/screens"
+          git reset -q --hard HEAD
+          git checkout "$(git merge-base origin/main HEAD)" -- clients/apple/Sources
+          bash "$RUNNER_TEMP/units.sh" AnswerLayoutTests
+      - name: old units phone
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/phone.sh"
+      - name: old screens
+        if: ${{ !cancelled() }}
+        run: python3 clients/apple/scripts/line-edge-scene.py && bash clients/apple/scripts/ui-review.sh --only next-22-chat-mixed-words --out "$RUNNER_TEMP/screens/old"
       - if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: apple-screens
+          name: screens
           path: ${{ runner.temp }}/screens
-          if-no-files-found: ignore
           retention-days: 7
