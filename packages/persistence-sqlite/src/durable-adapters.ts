@@ -1388,6 +1388,8 @@ export class SqliteDurableAdapters {
       readDevice: (deviceId) => this.context.read("pairedDevices.readDevice", deviceId),
       listDevices: (input) => this.context.read("pairedDevices.listDevices", input),
       renameDevice: (input) => this.context.write("pairedDevices.renameDevice", input),
+      recordSources: (input) => this.context.write("pairedDevices.recordSources", input),
+      listSources: (input) => this.context.read("pairedDevices.listSources", input),
       revokeDevice: (input) => this.context.write("pairedDevices.revokeDevice", input),
       readRequester: (deviceId) => this.context.read("pairedDevices.readRequester", deviceId),
       listNonces: (deviceId) => this.context.read("pairedDevices.listNonces", deviceId),

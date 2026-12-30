@@ -59,7 +59,7 @@ export type PerceptionFieldRule =
 
 export type PerceptionFieldRules = Readonly<Record<string, PerceptionFieldRule>>;
 
-export type PerceptionRetention = "until_deleted" | "surroundings";
+export type PerceptionRetention = "until_deleted" | "surroundings" | "messages";
 
 export interface PerceptionRecordTypeDefinition {
   readonly sense: PerceptionSense;
@@ -159,10 +159,13 @@ export const PERCEPTION_RECORD_TYPES = Object.freeze({
     url: text(URL_MAXIMUM),
     title: optionalSearchText(256),
   }),
-  "message.text": recordType("reading", "required", {
-    service: oneOf("sms", "imessage"),
-    sender: optionalText(128),
-    direction: optionalOneOf("incoming", "outgoing"),
+  "message.text": Object.freeze({
+    ...recordType("reading", "required", {
+      service: oneOf("sms", "imessage"),
+      sender: optionalText(128),
+      direction: optionalOneOf("incoming", "outgoing"),
+    }),
+    retention: "messages",
   }),
   "clipboard.item": recordType("reading", "required", { sourceApp: optionalText(128) }),
   "context.now_playing": recordType("surroundings", "none", {
@@ -398,6 +401,7 @@ export interface PerceptionConfiguration {
   readonly pauseMaximumSeconds: number;
   readonly trackRetentionDays: number;
   readonly surroundingsRetentionDays: number;
+  readonly messagesRetentionDays: number;
   readonly pruneIntervalSeconds: number;
   readonly listPageRows: number;
   readonly previewCharacters: number;
@@ -436,6 +440,7 @@ export const PERCEPTION_CONFIGURATION_DEFAULTS: PerceptionConfiguration = Object
   pauseMaximumSeconds: 24 * 3600,
   trackRetentionDays: 90,
   surroundingsRetentionDays: 30,
+  messagesRetentionDays: 30,
   pruneIntervalSeconds: 3600,
   listPageRows: 100,
   previewCharacters: 200,
@@ -476,6 +481,7 @@ export const PERCEPTION_CONFIGURATION_RANGES: Readonly<
   pauseMaximumSeconds: [60, 30 * 24 * 3600],
   trackRetentionDays: [1, 3650],
   surroundingsRetentionDays: [1, 3650],
+  messagesRetentionDays: [1, 366],
   pruneIntervalSeconds: [60, 24 * 3600],
   listPageRows: [1, 500],
   previewCharacters: [20, 2000],
@@ -1018,8 +1024,11 @@ export interface PerceptionStorePort {
     input: PerceptionScope & {
       readonly now: string;
       readonly trackBeforeMs: number;
-      readonly surroundingsBeforeMs: number;
-      readonly surroundingsTypes: readonly PerceptionRecordType[];
+      readonly expiring: readonly {
+        readonly types: readonly PerceptionRecordType[];
+        readonly beforeMs: number;
+      }[];
+      readonly deletionId: string;
       readonly mediaBefore: string;
       readonly healthFromDay: string;
     },
@@ -1029,6 +1038,7 @@ export interface PerceptionStorePort {
     readonly grants: number;
     readonly media: number;
     readonly healthDays: number;
+    readonly removingContent: boolean;
   }>;
   planDeletion(
     input: PerceptionScope & {

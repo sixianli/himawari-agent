@@ -45,6 +45,18 @@ final class CatalogDatabase {
         }
     }
 
+    init(readingOnly file: URL) throws {
+        var opened: OpaquePointer?
+        let place = "file:\(file.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? file.path)?mode=ro"
+        guard sqlite3_open_v2(place, &opened, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK, let opened else {
+            let message = opened.map { String(cString: sqlite3_errmsg($0)) } ?? "open"
+            sqlite3_close(opened)
+            throw CatalogError.database(message)
+        }
+        handle = opened
+        sqlite3_busy_timeout(handle, Self.waitMilliseconds)
+    }
+
     deinit {
         sqlite3_close(handle)
     }
@@ -75,6 +87,12 @@ final class CatalogDatabase {
         try rows(sql, values) { _ in }
     }
 
+    func columns(of table: String) throws -> Set<String> {
+        var names = Set<String>()
+        try rows("PRAGMA table_info(\(table))") { names.insert(Self.text($0, 1).lowercased()) }
+        return names
+    }
+
     func rows(_ sql: String, _ values: [Value] = [], each: (OpaquePointer) -> Void) throws {
         var prepared: OpaquePointer?
         guard sqlite3_prepare_v2(handle, sql, -1, &prepared, nil) == SQLITE_OK, let statement = prepared else { throw failure() }
@@ -101,6 +119,15 @@ final class CatalogDatabase {
 
     static func text(_ statement: OpaquePointer, _ column: Int32) -> String {
         sqlite3_column_text(statement, column).map { String(cString: $0) } ?? ""
+    }
+
+    static func blob(_ statement: OpaquePointer, _ column: Int32) -> Data? {
+        guard let bytes = sqlite3_column_blob(statement, column) else { return nil }
+        return Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, column)))
+    }
+
+    static func whole(_ statement: OpaquePointer, _ column: Int32) -> Int64 {
+        sqlite3_column_int64(statement, column)
     }
 
     static func number(_ statement: OpaquePointer, _ column: Int32) -> Double {
