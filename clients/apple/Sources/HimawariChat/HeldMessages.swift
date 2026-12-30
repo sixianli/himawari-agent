@@ -8,12 +8,12 @@ enum HeldMessages {
         return max(0, first.sequence - 1)
     }
 
-    static func keeping(_ held: ThreadDetail?, in fetched: ThreadDetail) -> ThreadDetail {
+    static func keeping(_ held: ThreadDetail?, in fetched: ThreadDetail, after start: Int) -> ThreadDetail {
         guard let held else { return fetched }
         let fetchedIds = Set(fetched.messages.map(\.messageId))
-        let kept = held.messages.filter { !fetchedIds.contains($0.messageId) }
-        let messages = kept.isEmpty ? fetched.messages : (fetched.messages + kept).sorted { $0.sequence < $1.sequence }
         let fetchedIsOlder = fetched.thread.revision < held.thread.revision
+        let kept = held.messages.filter { !fetchedIds.contains($0.messageId) && (fetchedIsOlder || $0.sequence <= start) }
+        let messages = kept.isEmpty ? fetched.messages : (fetched.messages + kept).sorted { $0.sequence < $1.sequence }
         return ThreadDetail(
             thread: fetchedIsOlder ? held.thread : fetched.thread,
             messages: messages,

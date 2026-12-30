@@ -71,7 +71,6 @@ public struct ChatView: View {
     @State private var microphoneDenied = false
     @State private var dictation = DictationDraft()
     @State private var typingInCall = false
-    @State private var voiceUsedUp: VoiceUsedUp?
     @State private var shownSteps: ShownSteps?
     @State private var shownReceipt: ShownReceipt?
     @State private var toastCount = 0
@@ -290,7 +289,7 @@ public struct ChatView: View {
                     .accessibilityIdentifier("chat.empty.note")
             }
             #if os(iOS)
-            if !insidePage { HeaderFade(state: transcriptState) }
+            if !insidePage { HeaderFade(state: transcriptState, underFlower: !inCall) }
             #endif
             livePage
             if showsBottomBar {
@@ -460,12 +459,12 @@ public struct ChatView: View {
 
     private var callStatus: VoiceStatus? {
         guard let call, inCall else { return nil }
-        return call.status(working: store.isAnswering(in: threadId), ownerAwaited: awaitingOwner > 0)
+        return call.status
     }
 
     private var talking: ComposerTalk? {
         guard let call else { return nil }
-        return ComposerTalk(call: call, inCall: inCall, typing: typingInCall, status: callStatus ?? .connecting, talk: talk, type: typeInCall)
+        return ComposerTalk(call: call, inCall: inCall, typing: typingInCall, status: callStatus ?? .connecting, step: avatarStep, talk: talk, type: typeInCall)
     }
 
     private func talk() {
@@ -484,9 +483,6 @@ public struct ChatView: View {
 
     private func show(_ notice: VoiceConversation.Notice?) {
         switch notice {
-        case let .usedUp(spokenSeconds):
-            voiceUsedUp = VoiceUsedUp(spokenSeconds: spokenSeconds)
-            return
         case .microphoneDenied:
             microphoneDenied = true
         case .microphoneFailed:
@@ -504,8 +500,7 @@ public struct ChatView: View {
     }
 
     private var avatarMood: AvatarMood {
-        if let callStatus { return callStatus.mood }
-        return .chat(
+        .chat(
             line: store.newestLine(in: threadId),
             offline: store.offlineShown,
             awaitingReply: store.awaitsReply(in: threadId),
@@ -604,12 +599,6 @@ public struct ChatView: View {
         withAlerts
             .onChange(of: call?.notice, initial: true) { _, notice in show(notice) }
             .onChange(of: inCall) { _, _ in typingInCall = false }
-            .sheet(item: $voiceUsedUp, onDismiss: { call?.notice = nil }) { shown in
-                VoiceUsedUpSheet(spokenSeconds: shown.spokenSeconds) { voiceUsedUp = nil }
-                    .presentationDetents([.medium, .large])
-                    .presentationCornerRadius(DesignTokens.Radius.sheetTop)
-                    .presentationBackground(Color.hmBackground)
-            }
     }
 
     private var withFeed: some View {
@@ -792,7 +781,7 @@ public struct ChatView: View {
     private var header: some View {
         ZStack(alignment: .top) {
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
-                if !insidePage {
+                if !insidePage, !inCall {
                     ChatPuck(state: transcriptState, mood: avatarMood, step: avatarStep, open: openHerPage)
                 }
                 let strip = insidePage ? nil : store.ongoing(in: threadId).strip

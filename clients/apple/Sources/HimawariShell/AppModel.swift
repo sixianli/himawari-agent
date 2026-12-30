@@ -439,7 +439,7 @@ public final class AppModel {
             self.timeZones = timeZones
             self.chat = chat
             #if os(iOS)
-            voiceCalls = VoiceCallHost(api: api, chat: chat, actions: actions)
+            voiceCalls = VoiceCallHost(api: api, chat: chat)
             #endif
             let service = LiveSensesService(
                 api: api,

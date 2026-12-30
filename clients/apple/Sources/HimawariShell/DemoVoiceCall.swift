@@ -10,13 +10,13 @@ import SwiftUI
 enum DemoVoiceMoment {
     case entry
     case connecting
-    case phoneOnly
+    case thinking
+    case toldToLeave
     case cut
     case someoneElse
     case working
     case asking
     case reconnecting
-    case usedUp
 }
 
 struct DemoVoiceChat: View {
@@ -31,7 +31,7 @@ struct DemoVoiceChat: View {
         let state = switch moment {
         case .working: DemoChatFixtures.writingFile()
         case .asking: DemoChatFixtures.heldFile()
-        case .entry, .connecting, .phoneOnly, .cut, .someoneElse, .reconnecting, .usedUp: DemoChatFixtures.answered()
+        case .entry, .connecting, .thinking, .toldToLeave, .cut, .someoneElse, .reconnecting: DemoChatFixtures.answered()
         }
         _store = State(initialValue: .demo(state))
         _call = State(initialValue: DemoCallStage(moment: moment).conversation())
@@ -90,7 +90,6 @@ private final class DemoCallStage: Sendable {
     func conversation() -> VoiceConversation {
         VoiceConversation(
             connect: { [self] _, _ in try await dial() },
-            usage: { VoiceUsage(spokenSeconds: 23_040, leftSeconds: 0, usedMicros: 30_000_000, creditMicros: 30_000_000, usedUp: true, resetsAt: "") },
             gear: { [gear] in gear }
         )
     }
@@ -101,8 +100,6 @@ private final class DemoCallStage: Sendable {
         switch moment {
         case .connecting:
             channel.say(.state(live: false))
-        case .usedUp:
-            channel.say(.ended(.credit))
         case .reconnecting:
             guard number == 1 else { throw URLError(.notConnectedToInternet) }
             channel.say(.state(live: true))
@@ -111,13 +108,21 @@ private final class DemoCallStage: Sendable {
                 channel.close()
             }
         case .entry:
-            Task {
-                channel.say(.state(live: true, voice: .phone(why: nil)))
-                try? await Task.sleep(for: .seconds(4))
-                channel.say(.state(live: true))
+            channel.say(.state(live: true))
+        case .thinking:
+            channel.say(.state(live: true))
+            Task { [self] in
+                await heard("周日呢，要不要带伞")
+                channel.say(.state(live: true, now: .thinking))
             }
-        case .phoneOnly:
-            channel.say(.state(live: true, voice: .phone(why: .unreachable)))
+        case .toldToLeave:
+            channel.say(.state(live: true))
+            Task { [self] in
+                await heard("没事了，你退下吧")
+                channel.say(.state(live: true, now: .thinking))
+                try? await Task.sleep(for: .seconds(3))
+                channel.say(.ended(.owner))
+            }
         case .cut:
             channel.say(.state(live: true))
             Task { [self] in
@@ -137,8 +142,10 @@ private final class DemoCallStage: Sendable {
                 try? await Task.sleep(for: .milliseconds(300))
                 gear.heardSomeoneElse("改成周日吧", lasting: 2_000)
             }
-        case .working, .asking:
-            channel.say(.state(live: true))
+        case .working:
+            channel.say(.state(live: true, now: .working("写大阪两天的行程")))
+        case .asking:
+            channel.say(.state(live: true, now: .asking))
         }
         return channel
     }
@@ -198,6 +205,7 @@ private final class DemoCallGear: VoiceCallGear, VoiceCallSpeaker, VoiceSpeech, 
     func settle(throughMs: Int) {}
     func mute(_ muted: Bool) {}
     func levels() -> [Double] { [0.3, 0.55, 0.8, 0.45, 1] }
+    func ring(_ sound: Data) async {}
     func close() async {}
     func finishWords() async {}
 
@@ -211,12 +219,12 @@ private final class DemoCallGear: VoiceCallGear, VoiceCallSpeaker, VoiceSpeech, 
 }
 
 private final class DemoCallChannel: VoiceCallChannel, @unchecked Sendable {
-    private let arrivals: AsyncStream<VoiceCallArrival>
-    private let server: AsyncStream<VoiceCallArrival>.Continuation
+    private let arrivals: AsyncStream<VoiceCallNews>
+    private let server: AsyncStream<VoiceCallNews>.Continuation
 
-    init() { (arrivals, server) = AsyncStream.makeStream(of: VoiceCallArrival.self) }
+    init() { (arrivals, server) = AsyncStream.makeStream(of: VoiceCallNews.self) }
 
-    func say(_ news: VoiceCallNews) { server.yield(.news(news)) }
+    func say(_ news: VoiceCallNews) { server.yield(news) }
 
     func send(_ frame: VoiceCallFrame) async throws {
         if frame == .end { say(.ended(.owner)) }
@@ -224,7 +232,7 @@ private final class DemoCallChannel: VoiceCallChannel, @unchecked Sendable {
 
     func send(sound: Data) async throws {}
 
-    func receive() async throws -> VoiceCallArrival? {
+    func receive() async throws -> VoiceCallNews? {
         for await arrival in arrivals { return arrival }
         return nil
     }
