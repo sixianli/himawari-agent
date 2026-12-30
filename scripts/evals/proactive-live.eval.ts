@@ -356,7 +356,24 @@ function ownerMessageIds(item: Case): string[] {
   ];
 }
 
-async function converse(item: Case, calls: Call[]): Promise<void> {
+interface Said {
+  thought: string;
+  text: string;
+}
+
+function saidIn(message: Record<string, unknown>): Said {
+  const blocks = Array.isArray(message["blocks"])
+    ? (message["blocks"] as Record<string, unknown>[])
+    : [{ thinking: message["reasoning_content"], text: message["content"] }];
+  const joined = (field: string) =>
+    blocks
+      .map((block) => block[field])
+      .filter((value) => typeof value === "string")
+      .join("");
+  return { thought: joined("thinking"), text: joined("text") };
+}
+
+async function converse(item: Case, calls: Call[], said: Said[]): Promise<void> {
   const messages: unknown[] = [
     { role: "system", content: system },
     ...history(item),
@@ -364,17 +381,17 @@ async function converse(item: Case, calls: Call[]): Promise<void> {
   ];
   const takeReviewTurn = async () => {
     const before = calls.length;
-    await takeTurn(messages, calls);
+    await takeTurn(messages, calls, said);
     const note = reviewEndingNote(
       calls.slice(before).map(({ name }) => ({ name, outcome: "succeeded" as const })) as never,
       REVIEW_BOARD_NONE.text,
     );
     if (note === undefined) return;
     messages.push({ role: "user", content: note });
-    await takeTurn(messages, calls);
+    await takeTurn(messages, calls, said);
   };
   if (item.kind === "review") return takeReviewTurn();
-  await takeTurn(messages, calls);
+  await takeTurn(messages, calls, said);
   if (!item.thenReview) return;
   messages.push({
     role: "user",
@@ -383,10 +400,11 @@ async function converse(item: Case, calls: Call[]): Promise<void> {
   await takeReviewTurn();
 }
 
-async function takeTurn(messages: unknown[], calls: Call[]): Promise<void> {
+async function takeTurn(messages: unknown[], calls: Call[], said: Said[]): Promise<void> {
   for (let step = 0; step < MAX_STEPS; step += 1) {
     const { message, toolCalls: requested } = await chat(messages);
     messages.push(message);
+    said.push(saidIn(message));
     if (requested.length === 0) break;
     for (const call of requested) {
       let args: Record<string, unknown> = {};
@@ -478,6 +496,7 @@ interface Outcome {
   ok: boolean;
   reasons: string[];
   calls: Call[];
+  said: Said[];
 }
 
 function summarize(items: Case[], outcomes: Outcome[]) {
@@ -537,14 +556,15 @@ describe("proactive live eval", () => {
     for (let run = 1; run <= RUNS; run += 1)
       for (const item of cases) {
         const calls: Call[] = [];
-        await converse(item, calls).catch((error: Error) => {
+        const said: Said[] = [];
+        await converse(item, calls, said).catch((error: Error) => {
           const reasons = [`没跑完：${error.message}`];
-          outcomes.push({ id: item.id, run, ok: false, reasons, calls });
+          outcomes.push({ id: item.id, run, ok: false, reasons, calls, said });
           save(cases, outcomes);
           throw error;
         });
         const reasons = grade(item, calls);
-        outcomes.push({ id: item.id, run, ok: reasons.length === 0, reasons, calls });
+        outcomes.push({ id: item.id, run, ok: reasons.length === 0, reasons, calls, said });
         save(cases, outcomes);
         budget().finishedRuns(outcomes.length, RUNS * cases.length);
       }
