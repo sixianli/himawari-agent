@@ -1934,8 +1934,8 @@ export async function startTenantRuntime(
       };
       const pickPlan = judge?.settings("recallPick")?.plan;
       if (pickPlan) planBrake = brakeFor("recall-pick.plan_brake", pickPlan);
-      if (configuration.voiceCall)
-        callBrake = brakeFor("voice-call.plan_brake", configuration.voiceCall.fastWhilePlanLasts);
+      const fastCalls = configuration.voiceCall?.fastWhilePlanLasts;
+      if (fastCalls) callBrake = brakeFor("voice-call.plan_brake", fastCalls);
       const conversationTurnFailure = (error: unknown) =>
         writeServiceDiagnostic(errorOutput, {
           component: "agent-service",
@@ -4722,6 +4722,13 @@ export async function startTenantRuntime(
               const fast = quickestRouteOf(modelRef, conversationModels());
               return fast === modelRef ? undefined : fast;
             },
+            onAskedAgain: (request, modelRef) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "model.asked_again",
+                runId: request.runId,
+                modelRef,
+              }),
           },
           ...(tellThought ? { tellThought } : {}),
           onOtherRouteAsked: (request, modelRef) => {

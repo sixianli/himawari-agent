@@ -155,7 +155,7 @@ describe("SQLite product schema contract", () => {
     });
   });
 
-  it("[ADR-0365] catalogues what a voice call leaves: words go with the thread, the cost of a call outlives it", async () => {
+  it("[ADR-0365] catalogues what a voice call leaves: words go with the thread, the record that a call happened outlives it", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-voice-"));
     temporaryDirectories.push(directory);
     const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
@@ -180,7 +180,7 @@ describe("SQLite product schema contract", () => {
     });
     expect(schemaCatalog.find(({ table }) => table === "voice_calls")).toMatchObject({
       productPort: "VoiceCallStorePort",
-      deletion: expect.stringContaining("the month's spending stays counted"),
+      deletion: expect.stringContaining("the number of calls stays counted"),
     });
   });
 

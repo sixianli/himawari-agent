@@ -1,3 +1,4 @@
+#if os(macOS) || os(Linux)
 import Foundation
 import Testing
 @testable import HimawariCore
@@ -84,3 +85,4 @@ import Testing
         await #expect(throws: MacDriverFailure.self) { _ = try await driver.call("check_permissions") }
     }
 }
+#endif

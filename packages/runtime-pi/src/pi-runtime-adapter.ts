@@ -458,6 +458,7 @@ export interface AnswersInTime {
   readonly limits?: ThinkingLimits;
   readonly inCalls?: {
     readonly firstRoute: (modelRef: string) => string | undefined;
+    readonly onAskedAgain?: (request: RuntimeRequest, modelRef: string) => void;
     readonly limits?: CallLimits;
   };
 }
@@ -3757,7 +3758,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               return undefined;
             return this.#dependencies.models.resolve(ref).catch(() => undefined);
           };
-          const other = inTime && inHand && !askedOtherRoute ? await otherBinding() : undefined;
+          const other =
+            inTime && inHand && !inCall && !askedOtherRoute ? await otherBinding() : undefined;
           const routeThrough = (
             target: PiModelBinding,
             targetOptions: SimpleStreamOptions | undefined,
@@ -3823,10 +3825,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                 first: through(target, false, already),
                 other: () => {
                   if (signal.aborted) return undefined;
-                  const another = isChosen ? other : binding;
-                  if (another === undefined) return undefined;
-                  inTime?.onOtherRouteAsked?.(request, another.descriptor?.ref ?? "");
-                  return through(another, true);
+                  const ref = binding.descriptor?.ref ?? "";
+                  if (isChosen) inTime?.inCalls?.onAskedAgain?.(request, ref);
+                  else inTime?.onOtherRouteAsked?.(request, ref);
+                  return through(binding, true);
                 },
                 otherAfterMs: Math.max(0, callLimits.otherRouteAfterMs - waited),
                 otherOnceFirstFails: true,

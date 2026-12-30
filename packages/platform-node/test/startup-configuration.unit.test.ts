@@ -420,7 +420,7 @@ describe("strict product configuration", () => {
       stopAtPercent: 90,
       windows: ["7 days", "Month"],
     };
-    const voiceCall = { quietSeconds: 180, fastWhilePlanLasts };
+    const voiceCall = { quietSeconds: 180 };
     const withVoiceCall = (change: Record<string, unknown>) => ({
       ...config(path.join(tmpdir(), "himawari-voice-call")),
       voiceCall: { ...voiceCall, ...change },
@@ -430,6 +430,10 @@ describe("strict product configuration", () => {
 
     it("[ADR-0428] reads the voice call setting without a key or a judge, and leaves voice calls off without it", () => {
       expect(parse(withVoiceCall({}))).toEqual(voiceCall);
+      expect(parse(withVoiceCall({ fastWhilePlanLasts }))).toEqual({
+        ...voiceCall,
+        fastWhilePlanLasts,
+      });
       expect(parse(config(path.join(tmpdir(), "himawari-no-voice-call")))).toBeUndefined();
     });
 
@@ -437,7 +441,10 @@ describe("strict product configuration", () => {
       { name: "a graphics card to rent", change: { host: { app: "himawari-voice-front" } } },
       { name: "a second model that talks", change: { talkModelRef: "magpie:example/quick" } },
       { name: "a call that ends before a pause is over", change: { quietSeconds: 5 } },
-      { name: "a fast version with no line to stop at", change: { fastWhilePlanLasts: undefined } },
+      {
+        name: "a fast version with no line to stop at",
+        change: { fastWhilePlanLasts: { ...fastWhilePlanLasts, stopAtPercent: undefined } },
+      },
       {
         name: "a line past the end of the plan",
         change: { fastWhilePlanLasts: { ...fastWhilePlanLasts, stopAtPercent: 101 } },

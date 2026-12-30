@@ -574,7 +574,7 @@ export interface VoiceCallViewConfiguration {
 export interface VoiceCallConfiguration {
   readonly view?: VoiceCallViewConfiguration;
   readonly quietSeconds: number;
-  readonly fastWhilePlanLasts: JudgmentPlanLimit & { readonly windows: readonly string[] };
+  readonly fastWhilePlanLasts?: JudgmentPlanLimit & { readonly windows: readonly string[] };
 }
 
 export interface ProductConfiguration {

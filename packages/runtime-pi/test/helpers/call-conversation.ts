@@ -11,7 +11,6 @@ import { fixedTimeZone } from "@himawari-agent/application/runtime-port";
 import { expect } from "vitest";
 import {
   type AheadOutcome,
-  type AnswersInTime,
   CALL_LIMITS,
   type CallLimits,
   PiAgentRuntimeAdapter,
@@ -130,7 +129,7 @@ export async function conversation(
   replies: readonly ScriptedReply[],
   options: {
     readonly limits?: Partial<CallLimits>;
-    readonly firstRoute?: NonNullable<AnswersInTime["inCalls"]>["firstRoute"];
+    readonly fastFirst?: boolean;
     readonly tokensPerSecond?: number;
   } = {},
 ) {
@@ -141,6 +140,7 @@ export async function conversation(
   const triedAgain: string[] = [];
   const resolved: string[] = [];
   const otherRoutes: string[] = [];
+  const askedAgain: string[] = [];
   const ahead: AheadOutcome[] = [];
   const shown = new Map<unknown, string>();
   let rounds = 0;
@@ -166,7 +166,8 @@ export async function conversation(
       otherRoute: () => FAST,
       onOtherRouteAsked: (_request, ref) => otherRoutes.push(ref),
       inCalls: {
-        firstRoute: options.firstRoute ?? (() => FAST),
+        firstRoute: () => (options.fastFirst ? FAST : undefined),
+        onAskedAgain: (_request, ref) => askedAgain.push(ref),
         limits: { ...CALL_LIMITS, ...options.limits },
       },
     },
@@ -235,6 +236,7 @@ export async function conversation(
     triedAgain,
     resolved,
     otherRoutes,
+    askedAgain,
     tools,
     projection,
     shown: () => [...shown.values()].filter(Boolean),

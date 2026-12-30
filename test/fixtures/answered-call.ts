@@ -34,7 +34,6 @@ type Options = Parameters<typeof runsWithTestModel>[0];
 
 type Judge = NonNullable<ConstructorParameters<typeof ProductionSaidWhileWorking>[0]["judge"]>;
 
-const FAST = "answers-first-in-calls";
 const TICK_MS = 50;
 const HANG_UP_MS = 10_000;
 
@@ -198,10 +197,9 @@ export async function answeredCall(
     openingLine,
     calls: liveCalls satisfies LiveCalls,
     onAskedAhead: (_runId, outcome) => ahead.push(outcome),
-    otherModelRef: FAST,
     answersInTime: {
       otherRoute: () => undefined,
-      inCalls: { firstRoute: () => FAST },
+      inCalls: { firstRoute: () => undefined },
       ...options.answersInTime,
     },
     searchMemoriesAhead: ({ queryText, limit, among }) =>

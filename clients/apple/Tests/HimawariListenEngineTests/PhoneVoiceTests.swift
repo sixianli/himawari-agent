@@ -1,4 +1,4 @@
-#if os(iOS) || os(macOS)
+#if os(macOS) || os(iOS)
 import Foundation
 import HimawariCore
 import Testing

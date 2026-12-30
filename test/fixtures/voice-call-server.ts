@@ -109,7 +109,6 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
           publicOrigin: origin,
           voiceCall: {
             quietSeconds: 180,
-            fastWhilePlanLasts: { provider: "opencode-go", stopAtPercent: 90, windows: ["Month"] },
             ...(options.sees ? { view: VIEW } : {}),
           },
         } as unknown as ProductConfiguration,

@@ -158,7 +158,7 @@ describe("[I-261229-2yxe] picking old conversations stops before the plan runs o
   });
 });
 
-describe("[ADR-0428-D15] calls keep the fast version until the week or the month is nearly used up", () => {
+describe("[ADR-0428-D14] calls told to ask the fast version keep the fast version until the week or the month is nearly used up", () => {
   const calls = () => gateway(90, ["7 days", "Month"]);
 
   it("keeps it while the five-hour window alone is full", async () => {

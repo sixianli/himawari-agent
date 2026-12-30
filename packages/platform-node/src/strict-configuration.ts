@@ -562,7 +562,7 @@ function parseVoiceCallView(value: unknown, field: string): VoiceCallViewConfigu
 function parsePlanWindowsLimit(
   value: unknown,
   field: string,
-): VoiceCallConfiguration["fastWhilePlanLasts"] {
+): NonNullable<VoiceCallConfiguration["fastWhilePlanLasts"]> {
   const { windows, ...limit } = record(value, field);
   if (
     !Array.isArray(windows) ||
@@ -586,10 +586,14 @@ function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
       ? {}
       : { view: parseVoiceCallView(input["view"], `${field}.view`) }),
     quietSeconds: integer(input["quietSeconds"], `${field}.quietSeconds`, 10, 3600),
-    fastWhilePlanLasts: parsePlanWindowsLimit(
-      input["fastWhilePlanLasts"],
-      `${field}.fastWhilePlanLasts`,
-    ),
+    ...(input["fastWhilePlanLasts"] === undefined
+      ? {}
+      : {
+          fastWhilePlanLasts: parsePlanWindowsLimit(
+            input["fastWhilePlanLasts"],
+            `${field}.fastWhilePlanLasts`,
+          ),
+        }),
   });
 }
 

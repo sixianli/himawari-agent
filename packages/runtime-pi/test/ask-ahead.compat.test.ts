@@ -124,16 +124,35 @@ it("[ADR-0428-D8] 没接的那句收回以后，下一句仍能先问", async ()
   expect(c.ahead).toMatchObject([{ outcome: "adopted" }]);
 });
 
-it("[ADR-0428-D14] 通话里先问快速版；反向：打字照旧，不换", async () => {
-  const c = await conversation([{ text: "晴。" }, { text: "十点。" }]);
+it("[ADR-0428-D14] 只问普通版时，2.5 秒没动静再问的也是普通版，反向：不碰快速版", async () => {
+  const c = await conversation(
+    [{ text: "晴。" }, { text: "慢的", silentForMs: 9_000 }, { text: "十点。" }],
+    { limits: { otherRouteAfterMs: 50 } },
+  );
   await c.says("今天天气怎么样");
-  const typed = c.resolved.filter((ref) => ref === FAST).length;
-  await c.says(inCall("m1", "明天几点开会"));
-  expect(c.resolved.filter((ref) => ref === FAST).length).toBeGreaterThan(typed);
+  const typed = c.resolved.length;
+  c.askAhead("m1", "明天几点开会");
+  expect(await c.says(inCall("m1", "明天几点开会"))).toBe("十点。");
+  expect(c.sent()).toHaveLength(3);
+  expect(c.askedAgain).toEqual(["pi-local-test"]);
   expect(c.otherRoutes).toEqual([]);
+  expect(c.resolved.slice(typed)).not.toContain(FAST);
 });
 
-it("[ADR-0428-D11] 2.5 秒没动静就问另一版，先问的那段时间也算在内", async () => {
+it("[ADR-0428-D14] 以后配上快速版，通话先问它，再问的是普通版；反向：打字照旧，不换", async () => {
+  const c = await conversation(
+    [{ text: "晴。" }, { text: "慢的", silentForMs: 9_000 }, { text: "十点。" }],
+    { fastFirst: true, limits: { otherRouteAfterMs: 50 } },
+  );
+  await c.says("今天天气怎么样");
+  const typed = c.resolved.filter((ref) => ref === FAST).length;
+  expect(await c.says(inCall("m1", "明天几点开会"))).toBe("十点。");
+  expect(c.resolved.filter((ref) => ref === FAST).length).toBeGreaterThan(typed);
+  expect(c.otherRoutes).toEqual(["pi-local-test"]);
+  expect(c.askedAgain).toEqual([]);
+});
+
+it("[ADR-0428-D11] 2.5 秒没动静就再问一次，先问的那段时间也算在内", async () => {
   vi.useFakeTimers({ toFake: ["performance"] });
   onTestFinished(() => {
     vi.useRealTimers();
@@ -146,18 +165,18 @@ it("[ADR-0428-D11] 2.5 秒没动静就问另一版，先问的那段时间也算
   c.askAhead("m1", "明天几点开会");
   vi.advanceTimersByTime(599_900);
   expect(await c.says(inCall("m1", "明天几点开会"))).toBe("十点。");
-  expect(c.otherRoutes).toEqual(["pi-local-test"]);
+  expect(c.askedAgain).toEqual(["pi-local-test"]);
 });
 
-it("[ADR-0428-D11] 一版答不了，马上问另一版，不等 2.5 秒", async () => {
+it("[ADR-0428-D11] 第一次答不了，马上再问一次，不等 2.5 秒", async () => {
   const c = await conversation([{ failsWith: "Connection error." }, { text: "十点。" }], {
     limits: { otherRouteAfterMs: 60_000 },
   });
   expect(await c.says(inCall("m1", "明天几点开会"))).toBe("十点。");
-  expect(c.otherRoutes).toEqual(["pi-local-test"]);
+  expect(c.askedAgain).toEqual(["pi-local-test"]);
 });
 
-it("[ADR-0428-D11] 两版都没动静，到时限就停下，再来一次时说一声再试", async () => {
+it("[ADR-0428-D11] 两次都没动静，到时限就停下，再来一次时说一声再试", async () => {
   const c = await conversation(
     [
       { text: "慢的", silentForMs: 9_000 },
