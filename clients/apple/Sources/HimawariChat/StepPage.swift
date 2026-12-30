@@ -92,7 +92,7 @@ struct StepPage: View {
             }
             if StepRecordPage.hasContent(step) {
                 Section {
-                    NavigationLink {
+                    PageLink {
                         StepRecordPage(step: step)
                     } label: {
                         Text(L.text("tasks.step.record"))
@@ -277,7 +277,11 @@ struct StepPicture: View {
     var drawn: Binding<Bool> = .constant(false)
     @State private var image: Image?
     @State private var failure: String?
+    #if os(macOS)
+    @State private var data = Data()
+    #else
     @State private var zoomed = false
+    #endif
 
     var body: some View {
         Group {
@@ -286,13 +290,18 @@ struct StepPicture: View {
                     framed(image)
                         .accessibilityHidden(true)
                 } else {
-                    Button { zoomed = true } label: { framed(image) }
+                    Button(action: enlarge) { framed(image) }
                         .buttonStyle(.pressable)
                         .accessibilityLabel(Text(L.text(name)))
                         .accessibilityIdentifier("tasks.step.picture")
                         #if os(iOS)
                         .fullScreenCover(isPresented: $zoomed) { AttachmentViewer(image: image, name: title) }
                         #endif
+                    if let failure {
+                        Text(L.text(failure))
+                            .hmType(DesignTokens.TypeScale.secondary)
+                            .foregroundStyle(Color.hmDanger)
+                    }
                 }
             } else if let failure {
                 if !thumbnail {
@@ -310,6 +319,9 @@ struct StepPicture: View {
             guard image == nil else { return }
             switch await load(sequence) {
             case let .shown(data):
+                #if os(macOS)
+                self.data = data
+                #endif
                 if let decoded = Self.decode(data) { image = decoded; drawn.wrappedValue = true } else { failure = "tasks.step.pictureUnreadable" }
             case .gone:
                 failure = gone
@@ -317,6 +329,14 @@ struct StepPicture: View {
                 failure = "tasks.step.pictureUnreadable"
             }
         }
+    }
+
+    private func enlarge() {
+        #if os(macOS)
+        do { try MacFiles.open(data, named: title) } catch { failure = "tasks.step.pictureUnreadable" }
+        #else
+        zoomed = true
+        #endif
     }
 
     @ViewBuilder

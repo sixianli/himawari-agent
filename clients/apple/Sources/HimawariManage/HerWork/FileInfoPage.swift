@@ -32,7 +32,7 @@ struct FileInfoPage: View {
             if file.version > 1 || shownInChat != nil {
                 Section {
                     if file.version > 1 {
-                        NavigationLink {
+                        PageLink {
                             FileVersionsPage(store: store, file: file)
                         } label: {
                             DetailFact(M.fileVersionsAndChanges, M.fileVersion(file.version))

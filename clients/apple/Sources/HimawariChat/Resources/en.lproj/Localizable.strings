@@ -9,6 +9,7 @@
 "process.offline" = "Not connected. Will pick up once connected";
 "process.waiting" = "Waiting for your OK";
 "process.expand" = "Show each step";
+"process.didThings" = "Steps done: %d";
 "process.queued" = "In line. Starts when one ahead finishes";
 "process.again" = "Trying again: %@";
 "chat.answeredBelow" = "Answered below";
@@ -387,6 +388,13 @@
 "chat.fileNote.undoneLine" = "%@ · Undone";
 "chat.fileNote.list" = "Changed Files";
 "chat.fileNote.undone" = "Undone";
+"chat.file.saveTo" = "Save To…";
+"chat.file.version" = "Version %d";
+"chat.file.saveFailed" = "Couldn't save the file. Try another location";
+"background.toolbar" = "In the background %d";
+"attach.menu.files" = "Files…";
+"attach.menu.photos" = "Photos…";
+"attach.drop" = "Drop to attach";
 "voice.start" = "Talk with Himawari";
 "voice.back" = "Back to talking";
 "voice.type" = "Type";

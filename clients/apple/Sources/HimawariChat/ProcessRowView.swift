@@ -363,5 +363,9 @@ extension EnvironmentValues {
 }
 
 enum ProcessRowText {
+    #if os(macOS)
+    static let type = DesignTokens.TypeScale.secondary
+    #else
     static let type = DesignTokens.TypeScale.caption
+    #endif
 }

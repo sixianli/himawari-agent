@@ -65,14 +65,19 @@ public struct SignInView: View {
                 Text(Self.startOverWarning(unsent: model.unsentMessages))
             }
         default:
-            welcome
+            if let closing = model.account?.closing {
+                centered { closedContent(closing) }
+            } else {
+                centered { welcomeContent }
+            }
         }
     }
 
-    private var welcome: some View {
-        GeometryReader { proxy in
+    private func centered(@ViewBuilder _ content: () -> some View) -> some View {
+        let content = content()
+        return GeometryReader { proxy in
             ScrollView {
-                welcomeContent
+                content
                     .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -81,10 +86,45 @@ public struct SignInView: View {
         .animation(.easeInOut(duration: 0.25), value: model.phase)
     }
 
+    private func closedContent(_ closing: AccountState.Closing) -> some View {
+        VStack(spacing: DesignTokens.Pairing.homeGap) {
+            Spacer(minLength: 0)
+            VStack(spacing: DesignTokens.Size.rowGap) {
+                Text(Self.closedTitle(closing))
+                    .font(.title.bold())
+                    .foregroundStyle(Color.hmText)
+                    .accessibilityAddTraits(.isHeader)
+                Text(L.text(closing.erasing ? "account.erasing.detail" : "account.closed.detail"))
+                    .font(.body)
+                    .foregroundStyle(Color.hmMuted)
+            }
+            .multilineTextAlignment(.center)
+            Spacer(minLength: 0)
+            if !closing.erasing {
+                VStack(spacing: DesignTokens.Size.rowGap) {
+                    problemNote(Self.closedNote(model.signedOutProblem))
+                    passkeyButton(title: L.text("account.closed.restore"))
+                }
+            }
+        }
+        .padding(.horizontal, DesignTokens.Pairing.paddingX)
+        .padding(.bottom, DesignTokens.Size.rowGap)
+    }
+
+    static func closedTitle(_ closing: AccountState.Closing) -> String {
+        guard !closing.erasing, let day = closing.eraseDate else { return L.text("account.erasing.title") }
+        return L.format("account.closed.title", day.formatted(.dateTime.month().day()))
+    }
+
+    private var banner: String? {
+        if model.accountErased { return L.text("account.erased") }
+        return model.signedOutProblem == .removed ? L.text("signIn.removed") : nil
+    }
+
     private var welcomeContent: some View {
         VStack(spacing: DesignTokens.Pairing.homeGap) {
-            if model.signedOutProblem == .removed {
-                Text(L.text("signIn.removed"))
+            if let banner {
+                Text(banner)
                     .font(.subheadline)
                     .foregroundStyle(Color.hmText)
                     .multilineTextAlignment(.center)
@@ -115,31 +155,47 @@ public struct SignInView: View {
         .padding(.bottom, DesignTokens.Size.rowGap)
     }
 
+    static func closedNote(_ problem: SignInProblem?) -> String? {
+        switch problem {
+        case .noPasskeyHere?, .passkeyRejected?: L.text("account.closed.noPasskey")
+        default: welcomeNote(problem)
+        }
+    }
+
+    @ViewBuilder
+    private func problemNote(_ note: String?) -> some View {
+        if let note {
+            Text(note)
+                .font(.footnote)
+                .foregroundStyle(Color.hmMuted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func passkeyButton(title: String) -> some View {
+        Button {
+            Task { await model.signInWithPasskey() }
+        } label: {
+            Group {
+                if model.phase == .signingIn {
+                    ProgressView()
+                } else {
+                    Label(title, systemImage: "person.badge.key")
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .prominentButton(.bordered)
+        .controlSize(.large)
+        .tint(Color.hmText)
+        .disabled(model.phase == .signingIn || model.serverOrigin == nil)
+    }
+
     private var buttons: some View {
         VStack(spacing: DesignTokens.Size.rowGap) {
-            if let note = Self.welcomeNote(model.signedOutProblem) {
-                Text(note)
-                    .font(.footnote)
-                    .foregroundStyle(Color.hmMuted)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Button {
-                Task { await model.signInWithPasskey() }
-            } label: {
-                Group {
-                    if model.phase == .signingIn {
-                        ProgressView()
-                    } else {
-                        Label(L.text("signIn.passkey"), systemImage: "person.badge.key")
-                    }
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .prominentButton(.bordered)
-            .controlSize(.large)
-            .tint(Color.hmText)
-            .disabled(model.phase == .signingIn || model.serverOrigin == nil)
+            problemNote(Self.welcomeNote(model.signedOutProblem))
+            passkeyButton(title: L.text("signIn.passkey"))
             Button {
                 path.append(.setupCode)
             } label: {

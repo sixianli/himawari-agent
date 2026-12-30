@@ -124,6 +124,15 @@ export function turnCountWaits(text) {
     .map((loop) => text.slice(0, loop.index).split("\n").length);
 }
 
+const STARTED_THEN_SLEPT =
+  /^[ \t]*const \w+ = (?!await\b)[\w.]+\([^;=]*?\);\n\s*await new Promise(?:<\w+>)?\(\((\w+)\) => setTimeout\(\1, [\d_]+\)\);\n\s*await /gmu;
+
+export function guessedHeadStarts(text) {
+  return [...text.matchAll(STARTED_THEN_SLEPT)].map(
+    (match) => text.slice(0, match.index).split("\n").length,
+  );
+}
+
 export function check(files, readSource, allowlist) {
   const sources = files
     .filter((file) => TEST_FILE.test(file) && file !== OWN_TEST)
@@ -138,6 +147,10 @@ export function check(files, readSource, allowlist) {
   );
   for (const [file, text] of sources)
     problems.push(...exactWaits(text).map((line) => `TEST_EXACT_WAIT ${file}:${line}`));
+  for (const [file, text] of sources)
+    problems.push(
+      ...guessedHeadStarts(text).map((line) => `TEST_GUESSED_HEAD_START ${file}:${line}`),
+    );
   for (const [file, count] of found) {
     const allowed = allowlist[file] ?? 0;
     if (count > allowed)
@@ -174,6 +187,10 @@ function main() {
     if (problems.some((problem) => problem.startsWith("TEST_EXACT_WAIT")))
       process.stderr.write(
         "TEST_EXACT_WAIT_HELP 测试不许用时钟断言“等了至少这么久”，又拿定时器自己的时长当下限：定时器和时钟各自取整，差不到 1 毫秒就误红（500 不大于 500）。改成核对先后，写法见 apps/execution-worker/test/service-main.unit.test.ts 的 gaveUpWhileStandingBy\n",
+      );
+    if (problems.some((problem) => problem.startsWith("TEST_GUESSED_HEAD_START")))
+      process.stderr.write(
+        "TEST_GUESSED_HEAD_START_HELP 测试先放一件事在旁边跑，再睡固定的时间，就当它已经走到位了去做下一步：机器一忙它还没走到，次序就反了，误红。改成等它真的走到那一步的信号，写法见 test/integration/device-actions.test.ts 的 asking again joins the read\n",
       );
     if (problems.some((problem) => problem.startsWith("TEST_CLOCK_LIMIT")))
       process.stderr.write(

@@ -63,6 +63,7 @@ import {
   type VoicePictureWords,
 } from "@himawari-agent/gateway-contracts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { AccountDeletion } from "./account-deletion.js";
 import { type DeviceActionHub, withDeviceActionSignals } from "./device-action-hub.js";
 import type { DeviceBrowserChromeTokens } from "./device-browser-chrome.js";
 import {
@@ -92,6 +93,7 @@ import {
   parseDeviceSharePart,
 } from "./device-shares.js";
 import type { DeviceSignInService } from "./device-sign-in.js";
+import { presentPairedDevice, registerSignInRoutes } from "./device-sign-in-routes.js";
 import {
   type AuthenticatedDeviceRequest,
   type DeviceStreamDiagnostic,
@@ -131,6 +133,8 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "sign-in/setup/finish", signed: false },
   { method: "POST", path: "sign-in/options", signed: false },
   { method: "POST", path: "sign-in/finish", signed: false },
+  { method: "GET", path: "account", signed: true },
+  { method: "POST", path: "account/close", signed: true },
   { method: "GET", path: "devices", signed: true },
   { method: "POST", path: "devices/rename", signed: true },
   { method: "POST", path: "devices/revoke", signed: true },
@@ -578,6 +582,7 @@ export interface DeviceApiRouteOptions {
   readonly handover?: AbortSignal;
   readonly home?: DeviceHomePort;
   readonly signIn?: DeviceSignInService;
+  readonly account?: AccountDeletion;
   readonly connections?: (scope: PairedDeviceScope) => DeviceConnectionsPort | undefined;
   readonly chatApps?: (scope: PairedDeviceScope) => DeviceChatAppsPort | undefined;
   readonly publicOrigin: URL;
@@ -780,21 +785,6 @@ const HOME_ACT_REPLAY_LIMIT = 256;
 
 function stableSuffix(deviceId: string, messageId: string): string {
   return createHash("sha256").update(`${deviceId}\n${messageId}`).digest("hex").slice(0, 40);
-}
-
-export function presentPairedDevice(device: PairedDevice) {
-  return {
-    id: device.id,
-    revision: device.revision,
-    kind: device.kind,
-    name: device.name,
-    releaseChannel: device.releaseChannel,
-    status: device.status,
-    pairedAt: device.pairedAt,
-    confirmedAt: device.confirmedAt,
-    revokedAt: device.revokedAt,
-    lastSeenAt: device.lastSeenAt,
-  };
 }
 
 export type DevicePayloadContentType =
@@ -1325,29 +1315,22 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
 
       const signIn = (): DeviceSignInService => options.signIn ?? options.rejectNotAllowed();
 
-      device.get("/sign-in", async (_request, reply) =>
-        options.sendJson(reply, 200, signIn().publicInfo()),
-      );
+      registerSignInRoutes(device, { signIn, json, sendJson: options.sendJson });
 
-      device.post("/sign-in/setup/options", async (request, reply) =>
-        options.sendJson(reply, 200, await signIn().setupOptions(json(request))),
-      );
+      const account = (): AccountDeletion => options.account ?? options.rejectNotAllowed();
 
-      device.post("/sign-in/setup/finish", async (request, reply) =>
-        options.sendJson(reply, 201, {
-          device: presentPairedDevice(await signIn().setupFinish(json(request))),
-        }),
-      );
+      device.get("/account", async (request, reply) => {
+        await authenticate(request);
+        return options.sendJson(reply, 200, account().preview());
+      });
 
-      device.post("/sign-in/options", async (request, reply) =>
-        options.sendJson(reply, 200, await signIn().signInOptions(json(request))),
-      );
-
-      device.post("/sign-in/finish", async (request, reply) =>
-        options.sendJson(reply, 200, {
-          device: presentPairedDevice(await signIn().signInFinish(json(request))),
-        }),
-      );
+      device.post("/account/close", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        only(json(request), []);
+        if (!authenticated.confirmed)
+          throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.CONFIRMATION_REQUIRED, 403);
+        return options.sendJson(reply, 200, await account().close());
+      });
 
       const deviceChange = (body: Record<string, unknown>, extra: readonly string[] = []) => {
         only(body, ["deviceId", "expectedRevision", ...extra]);

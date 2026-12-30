@@ -6,7 +6,7 @@ approved_version: "a5da2c50f4e3"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrSJvjKM8FtqUsmjbT3dB9fS"
 approved_at: "2026-12-30T12:26:55Z"
 approved_choice: "改成插座"
-implementation: in_progress
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -109,4 +109,4 @@ flowchart LR
 | 4 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「accepts a Magpie primary on a loopback address」 |  |
 | 5 | 已做 | `packages/runtime-pi/test/model-connections.unit.test.ts`「reaches each connection at its own address with its own key, masks a pasted token on both, and counts an answer without a named answerer as the model asked for」 |  |
 | 6 | 已做 | `packages/runtime-pi/test/model-connections.unit.test.ts`「keeps its connections when the model list is read again; only the configuration changes them」 |  |
-| 7 | 没做 | 差：第 3 步，在生产上直连一次再切回 | 2027-01-13 |
+| 7 | 已做 | `test/tooling/production-ops.test.mjs`「[ADR-0431] tries production without Magpie, then as it is, and leaves neither the key nor a changed service behind」；2026-12-31 02:35（日本时间）在生产机上用生产版本跑过（运行 52803579355）：直连 OpenCode Go 列型号、聊一句、判断一次、读一次用量都通，再按现配置走 Magpie 也都通。用的是另起的一次试跑，正在服务的那一份没有切换 |  |

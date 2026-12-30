@@ -226,6 +226,21 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(app.buttons["存到文件"].exists, "a failed export offers a file")
     }
 
+    func testDeletingTheAccountSaysWhatGoesWhenAndLetsYouExportFirst() {
+        let app = DemoApp.launch("next-22-her-delete-account")
+        let what = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "全部删掉")).firstMatch
+        XCTAssertTrue(what.waitForExistence(timeout: 10), "the page does not say what is deleted")
+        for line in ["彻底删完", "已经发出去的邮件、建好的日程不会撤回"] {
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", line)).firstMatch.exists, "the page does not say \(line)")
+        }
+        let delete = app.buttons["删除账号"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(delete, in: app), "the account cannot be deleted")
+        app.buttons["先导出一份"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["导出"].firstMatch.waitForExistence(timeout: 5), "exporting first does not open the export page")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(what.waitForExistence(timeout: 5), "going back from the export does not return to deleting the account")
+    }
+
     func testATrashedChatCanBePutBackOrDeletedForGoodAndLeavesTheList() {
         for action in ["放回", "现在彻底删除"] {
             let app = DemoApp.launch("next-21-her-chat-trash")
@@ -237,7 +252,7 @@ final class SettingsPagesTests: XCTestCase {
             first.tap()
             let button = app.buttons[action].firstMatch
             XCTAssertTrue(button.waitForExistence(timeout: 5), "\(action) is not offered")
-            for detail in ["2 轮", "2 条", "1 个", "7 天后彻底删除。"] {
+            for detail in ["2 轮", "2 条", "1 个", "7 天后彻底删除，备份里最多再留 30 天。"] {
                 XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", detail)).firstMatch.exists || trashRow(detail, in: app).exists, "the page does not show \(detail)")
             }
             button.tap()

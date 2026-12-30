@@ -298,7 +298,21 @@ export async function fakeGithub(): Promise<FakeGithub> {
         },
       ];
     }
+    const [, head] = /^\/git\/ref\/heads\/(.+)$/u.exec(rest) ?? [];
+    if (head) {
+      const sha = await inside(
+        repository,
+        "rev-parse",
+        "--verify",
+        `refs/heads/${decodeURIComponent(head)}^{commit}`,
+      ).catch(() => undefined);
+      return sha === undefined
+        ? [404, { message: "Not Found" }]
+        : [200, { ref: `refs/heads/${head}`, object: { type: "commit", sha } }];
+    }
     const [, ref] = /^\/commits\/([^/]+)$/u.exec(rest) ?? [];
+    if (ref && !/^[0-9a-f]{40}$/u.test(ref))
+      return [504, { message: "WHOLE_DIFF_OF_A_BRANCH_READ_FOR_ITS_COMMIT" }];
     if (ref) {
       const known = await inside(repository, "rev-parse", "--verify", `${ref}^{commit}`).catch(
         () => undefined,

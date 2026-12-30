@@ -26,6 +26,8 @@
 "approval.from.subthread" = "子线程“%@”";
 "payment.page" = "看网页上这一页";
 "approval.asked.in" = "你在 %@ 里要的";
+"approval.result" = "结果";
+"approval.showInChat" = "在对话里看";
 "approval.status.approved" = "你点了同意";
 "approval.status.denied" = "你点了不用";
 "approval.status.expired" = "你一直没定，过期了，没做";
