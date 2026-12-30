@@ -220,6 +220,17 @@
 "tasks.files.read" = "読みました";
 "tasks.files.notOpened" = "開いていません";
 "tasks.files.note" = "選んだフォルダの中しか探せません。ほかのフォルダは名前も見えません。";
+"tasks.messages.mac" = "あなたの Mac";
+"tasks.messages.macAway" = "つながっていません";
+"tasks.messages.recentDays" = "直近 %d 日分の控え";
+"tasks.messages.recent" = "最近の控え";
+"tasks.messages.recentNone" = "探しましたが、ありません";
+"tasks.messages.recentUsed" = "探しました";
+"tasks.messages.people" = "相手";
+"tasks.messages.words" = "話した言葉";
+"tasks.messages.sent" = "いつの";
+"tasks.messages.you" = "あなた";
+"tasks.messages.list" = "見た %d 件";
 "tasks.step.pictureGone" = "この画面はもう期限切れで削除されました";
 "tasks.step.pictureUnreadable" = "この画面は今読み込めません";
 "tasks.step.failed" = "この手順はうまくいきませんでした";

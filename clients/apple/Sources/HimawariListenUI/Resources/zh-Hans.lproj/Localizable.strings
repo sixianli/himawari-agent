@@ -107,3 +107,6 @@
 "live.phone.yours" = "你在说";
 "live.phone.over" = "打完了";
 "live.phone.hangUp" = "挂断";
+"live.errand.working" = "在用手机";
+"live.errand.stop" = "停";
+"live.errand.over" = "用完了";

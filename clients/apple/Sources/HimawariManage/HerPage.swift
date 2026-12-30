@@ -137,6 +137,8 @@ public struct HerPage: View {
         case permission(String)
         case phoneFolders
         case phoneFolder(String)
+        case macMessages
+        case macFolders
 
         var readsOpening: Bool {
             switch self {
@@ -245,6 +247,8 @@ public struct HerPage: View {
             case .permission: "permission"
             case .phoneFolders: "phone-folders"
             case .phoneFolder: "phone-folder"
+            case .macMessages: "mac-messages"
+            case .macFolders: "mac-folders"
             }
         }
     }

@@ -46,6 +46,8 @@ public final class AppModel {
     public private(set) var chat: ChatStore?
     public private(set) var actions: DeviceActionsModel?
     public private(set) var phoneFolders: PhoneFoldersStore?
+    @ObservationIgnored public private(set) var macSources: MacSourcesReporter?
+    @ObservationIgnored private let findsMessages: @Sendable () -> Bool
     public private(set) var configuration: DeviceConfiguration?
     public private(set) var senses: SensesModel?
     #if os(iOS)
@@ -81,9 +83,9 @@ public final class AppModel {
 
     public static let launched = AppModel()
 
-    public convenience init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil) {
+    public convenience init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, findsMessages: @escaping @Sendable () -> Bool = { false }) {
         Self.logUnknownServerValues(subsystem: bundle.bundleIdentifier ?? "himawari")
-        self.init(bundle: bundle, kind: kind, passkeys: passkeys, restoring: true)
+        self.init(bundle: bundle, kind: kind, passkeys: passkeys, findsMessages: findsMessages, restoring: true)
     }
 
     private static func logUnknownServerValues(subsystem: String) {
@@ -108,8 +110,9 @@ public final class AppModel {
         #endif
     }
 
-    init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, restoring: Bool) {
+    init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, findsMessages: @escaping @Sendable () -> Bool = { false }, restoring: Bool) {
         self.kind = kind
+        self.findsMessages = findsMessages
         #if DEBUG
         let given: PasskeyCeremony? = passkeys ?? VirtualPasskeys.launched()
         #else
@@ -439,6 +442,7 @@ public final class AppModel {
         senses = nil
         actions = nil
         phoneFolders = nil
+        macSources = nil
         #if os(iOS)
         voiceCalls?.close()
         voiceCalls = nil
@@ -450,6 +454,16 @@ public final class AppModel {
         } catch {
             return false
         }
+    }
+
+    private func lookingInApps(api: DeviceAPI, store: FileLocalStore) -> DeviceActionHandler? {
+        #if os(iOS) && canImport(ScreenCaptureKit)
+        guard #available(iOS 27.0, *) else { return nil }
+        let host = PhoneErrandHost(server: api, store: store) { [weak self] in self?.voiceCalls?.conversation.active ?? false }
+        return PhoneAppActions(errands: host)
+        #else
+        return nil
+        #endif
     }
 
     public func retryReadingKeys() {
@@ -472,13 +486,15 @@ public final class AppModel {
             let executor = DeviceActionExecutor(
                 transport: api,
                 journal: DeviceActionJournal(store: store),
-                handlers: AppleDeviceActions.handlers(isOn: { switches.isOn($0) }, files: api),
+                handlers: AppleDeviceActions.handlers(isOn: { switches.isOn($0) }, findsMessages: findsMessages, files: api, lookingInApps: lookingInApps(api: api, store: store)),
                 now: { [http = api.http] in http.correctedNow }
             )
             let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store)
             self.actions = actions
             #if os(iOS)
-            phoneFolders = PhoneFiles.shared.map { PhoneFoldersStore(keeper: PhoneFolderKeeper(files: $0)) }
+            phoneFolders = DeviceFiles.shared.map { PhoneFoldersStore(keeper: FolderKeeper(files: $0)) }
+            #else
+            macSources = MacSourcesReporter(transport: api)
             #endif
             let chat = ChatStore(
                 api: api,

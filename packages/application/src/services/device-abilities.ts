@@ -25,17 +25,19 @@ export function deviceAbilityKey(ability: DeviceAbilityRef): string {
 }
 
 export function deviceAbilityOptions(
-  registration: Pick<DeviceActionRegistration, "actionKind">,
+  registration: Pick<DeviceActionRegistration, "actionKind" | "asksFirst">,
 ): readonly DeviceAbilityChoice[] {
+  const { actionKind, asksFirst } = registration;
   return DEVICE_ABILITY_CHOICES.filter(
-    (choice) => choice !== "do" || mayActDirectly(registration.actionKind),
+    (choice) => choice !== "do" || (asksFirst === undefined && mayActDirectly(actionKind)),
   );
 }
 
 export function deviceAbilityDefault(
-  registration: Pick<DeviceActionRegistration, "actionKind" | "reversible">,
+  registration: Pick<DeviceActionRegistration, "actionKind" | "reversible" | "asksFirst">,
 ): Exclude<DeviceAbilityChoice, "never"> {
   const { actionKind, reversible } = registration;
+  if (registration.asksFirst) return "ask";
   if (actionKind === "READ") return "do";
   if (!mayActDirectly(actionKind)) return "ask";
   const decision = decideActionRules(

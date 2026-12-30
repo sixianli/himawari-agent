@@ -22,7 +22,7 @@ if [ -z "$products" ]; then
   derived="$himawari_locked_derived"
   mkdir -p "$(dirname "$log")"
   xcodebuild -project "$root/App/Himawari.xcodeproj" -scheme HimawariMac -configuration Debug -destination "platform=macOS" -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO build >"$log" 2>&1 || {
-    tail -40 "$log" >&2
+    grep -E -A3 'error:' "$log" | head -80 >&2 || tail -40 "$log" >&2
     echo "MAC_UI_REVIEW_FAILED build; full log: $log" >&2
     exit 1
   }

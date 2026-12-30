@@ -75,6 +75,8 @@ export const APP_SCREEN_NAMES: Readonly<Record<string, string>> = Object.freeze(
   files: "照片和文件",
   "phone-folders": "iPhone 上的文件夹",
   "phone-folder": "iPhone 上的一个文件夹",
+  "mac-messages": "Mac 上的信息",
+  "mac-folders": "Mac 上的文件夹",
   tasks: "全部任务",
   "tasks-now": "任务",
   projects: "项目",

@@ -137,6 +137,7 @@ export {
   PictureGlanceFailure,
   type PictureGlancePort,
   type PictureGlanceRequest,
+  type PictureGlanceWritten,
 } from "./ports/picture-glance.js";
 export type {
   RunEndingReview,

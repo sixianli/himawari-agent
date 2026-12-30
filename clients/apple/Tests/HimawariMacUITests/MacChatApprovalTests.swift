@@ -96,7 +96,7 @@ private final class AnswerRecordingServer: HTTPExchange, @unchecked Sendable {
         if after <= before + Self.redInkOfAFewWords { screen.describe() }
         #expect(!answered)
         #expect(server.answers == ["apr_demo_opens_site approved"])
-        #expect(actions.notices[waiting.id]?.text == DeviceActionsText.notSent)
+        #expect(actions.notices[waiting.id]?.text == DeviceActionsText.refused)
         #expect(after > before + Self.redInkOfAFewWords, "the Mac chat does not say the answer never got through")
         #expect(screen.window.isVisible)
     }
