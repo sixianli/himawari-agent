@@ -109,6 +109,8 @@ public final class MacMainModel {
             return running > 0 ? .words(L.format("sidebar.tasks.running", running)) : nil
         case .her(.mailbox):
             return workspace?.mailboxPausedWords.map(MacBadge.words)
+        case .her(.phone):
+            return workspace?.phoneOffWords.map(MacBadge.words)
         case .her(.owed):
             return workspace?.owedReadyWords.map(MacBadge.words)
         default:

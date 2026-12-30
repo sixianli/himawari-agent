@@ -476,6 +476,52 @@ describe("[IOS-4] 登记苹果推送令牌", () => {
     expect(rows()).toHaveLength(3);
   });
 
+  it("[ADR-0402] 打电话的实时活动单独登记：收启动的令牌和每通的更新令牌，传 null 是注销，撤销设备就清掉", async () => {
+    const h = await start();
+    const client = await pairAndConfirm(h);
+    const base = {
+      pushType: "liveactivity",
+      activityKind: "phone_call",
+      environment: "production",
+      topic: TOPIC,
+      locale: "zh-CN",
+    };
+    const register = (body: Record<string, unknown>) => post(h, client, "push/register", body);
+    const rows = () =>
+      sql(h, (database) =>
+        database
+          .prepare("SELECT call_id AS callId, token FROM phone_call_activities ORDER BY call_id")
+          .all(),
+      );
+    const starter = await register({ ...base, token });
+    expect(starter.json(), starter.body).toMatchObject({
+      registration: { activityKind: "phone_call", activityRef: "", status: "active" },
+    });
+    expect(h.phoneActivities).toEqual([]);
+    const first = await register({ ...base, activityRef: "call-1", token: "cd".repeat(40) });
+    expect(first.statusCode).toBe(200);
+    await register({ ...base, activityRef: "call-1", token: "ef".repeat(32) });
+    expect(h.phoneActivities).toEqual(["call-1", "call-1"]);
+    expect(rows()).toEqual([
+      { callId: "", token },
+      { callId: "call-1", token: "ef".repeat(32) },
+    ]);
+    for (const body of [
+      { ...base, pushType: "alert", token },
+      { ...base, activityRef: "bad ref", token },
+      { ...base, topic: "somebody.else", token },
+    ])
+      expect((await register(body)).statusCode).toBeGreaterThanOrEqual(400);
+    const removed = await register({
+      pushType: "liveactivity",
+      activityKind: "phone_call",
+      activityRef: "call-1",
+      token: null,
+    });
+    expect(removed.json()).toEqual({ registration: null });
+    expect(rows()).toEqual([{ callId: "", token }]);
+  });
+
   it("后台办事的实时活动单独登记：收启动的令牌和每个活动的更新令牌，传 null 是注销，不进运行的登记表", async () => {
     const h = await start();
     const client = await pairAndConfirm(h);

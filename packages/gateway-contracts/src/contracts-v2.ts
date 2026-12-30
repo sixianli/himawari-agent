@@ -151,6 +151,20 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "mailbox.change",
   "mailbox.signature.change",
   "mailbox.address.change",
+  "phone.read",
+  "phone.snapshot",
+  "phone.calls.read",
+  "phone.calls.snapshot",
+  "phone.call.read",
+  "phone.call.snapshot",
+  "phone.card.read",
+  "phone.card.snapshot",
+  "phone.card.change",
+  "phone.change",
+  "phone.limit.change",
+  "phone.shop.allow",
+  "phone.call.stop",
+  "phone.call.answer",
   "actions.read",
   "actions.snapshot",
   "actions.change",
@@ -1177,6 +1191,194 @@ const mailboxAddressChangeCommandSchema = object({
     address: codePointString(320),
     action: enumeration(["close", "open"]),
   }),
+});
+export const PHONE_CALL_LIST_LIMIT = 50;
+export const PHONE_MOST_YEN_A_MONTH = 1_000_000;
+export const PHONE_NAME_LIMIT = 240;
+export const PHONE_WORDS_LIMIT = 2000;
+export const PHONE_CALL_RESULTS = [
+  "booked",
+  "unconfirmed",
+  "ask_owner",
+  "takes_no_ai",
+  "nothing_agreed",
+  "owner_took_over",
+  "hung_up",
+  "busy",
+  "no_answer",
+  "refused",
+  "failed",
+  "not_ready",
+  "voice_used_up",
+  "called_off",
+  "interrupted",
+  "phone_off",
+  "too_late",
+  "left_message",
+  "no_message",
+  "not_written",
+] as const;
+const phoneNumberText = codePointString(40);
+const phoneName = codePointString(PHONE_NAME_LIMIT);
+const phoneWords = codePointString(PHONE_WORDS_LIMIT);
+const phoneQuerySchema = object({
+  ...envelope("query", "phone.read"),
+  payload: object({}),
+});
+const phoneSnapshotSchema = object({
+  ...envelope("snapshot", "phone.snapshot"),
+  payload: object({
+    number: phoneNumberText,
+    paused: booleanValue,
+    spentYen: integer(0),
+    heldYen: integer(0),
+    mostYenAMonth: integer(0),
+    onAir: array(object({ callId: machineString, shop: phoneName })),
+    shopsRefusingAi: array(
+      object({
+        number: phoneNumberText,
+        shownNumber: phoneNumberText,
+        shop: phoneName,
+        refusedAt: timestamp,
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const phoneCallSummary = {
+  callId: machineString,
+  direction: enumeration(["placed", "received"]),
+  shop: nullable(phoneName),
+  number: nullable(phoneNumberText),
+  state: enumeration(["waiting", "calling", "over"]),
+  at: timestamp,
+  result: nullable(enumeration(PHONE_CALL_RESULTS)),
+  yen: integer(0),
+};
+const phoneCallsQuerySchema = object({
+  ...envelope("query", "phone.calls.read"),
+  payload: object({ before: nullable(machineString) }),
+});
+const phoneCallsSnapshotSchema = object({
+  ...envelope("snapshot", "phone.calls.snapshot"),
+  payload: object({
+    calls: array(object(phoneCallSummary)),
+    more: nullable(machineString),
+  }),
+});
+const phoneCallQuerySchema = object({
+  ...envelope("query", "phone.call.read"),
+  payload: object({ callId: machineString }),
+});
+const phoneCallSnapshotSchema = object({
+  ...envelope("snapshot", "phone.call.snapshot"),
+  payload: object({
+    ...phoneCallSummary,
+    asked: nullable(
+      object({
+        purpose: phoneWords,
+        bookingName: phoneName,
+        callbackNumber: phoneNumberText,
+        alsoTell: array(object({ what: phoneName, value: phoneWords })),
+      }),
+    ),
+    tries: array(
+      object({
+        at: timestamp,
+        talkedForSeconds: integer(0),
+        result: enumeration(PHONE_CALL_RESULTS),
+        agreed: nullable(
+          object({
+            date: codePointString(10),
+            time: codePointString(5),
+            people: integer(1),
+            yenPerPerson: nullable(integer(0)),
+            otherTerms: nullable(phoneWords),
+          }),
+        ),
+        said: array(
+          object({
+            speaker: enumeration(["shop", "himawari", "owner_note"]),
+            words: phoneWords,
+            meaning: nullable(phoneWords),
+          }),
+        ),
+      }),
+    ),
+  }),
+});
+const phoneCardTimes = array(
+  object({ date: codePointString(10), earliest: codePointString(5), latest: codePointString(5) }),
+);
+const phoneCardQuerySchema = object({
+  ...envelope("query", "phone.card.read"),
+  payload: object({ callId: machineString }),
+});
+const phoneCardSnapshotSchema = object({
+  ...envelope("snapshot", "phone.card.snapshot"),
+  payload: object({
+    callId: machineString,
+    revision: integer(1),
+    shop: phoneName,
+    number: phoneNumberText,
+    numberFrom: boundedString(2_000),
+    purpose: phoneWords,
+    agreeTo: nullable(
+      object({
+        times: phoneCardTimes,
+        fewestPeople: integer(1),
+        mostPeople: integer(1),
+        mostYenPerPerson: nullable(integer(0)),
+      }),
+    ),
+    onBehalfOf: phoneName,
+    bookingName: phoneName,
+    callbackNumber: phoneNumberText,
+    alsoTell: array(object({ what: phoneName, value: phoneWords })),
+    opening: object({ words: phoneWords, meaning: phoneWords }),
+    timeZone: boundedString(64),
+    callAt: nullable(timestamp),
+    callAtReason: nullable(phoneWords),
+    tries: integer(1),
+    mostTries: integer(1),
+    retryAfterMinutes: integer(1),
+    mostYen: integer(0),
+    monthYen: integer(0),
+    mostYenAMonth: integer(0),
+    overMonth: booleanValue,
+  }),
+});
+const phoneCardChangeCommandSchema = object({
+  ...commandEnvelope("phone.card.change"),
+  payload: object({
+    callId: machineString,
+    revision: integer(1),
+    times: nullable(phoneCardTimes),
+    mostYenPerPerson: nullable(integer(0)),
+    alsoTell: array(phoneName),
+    callAt: nullable(timestamp),
+    tries: integer(1),
+  }),
+});
+const phoneChangeCommandSchema = object({
+  ...commandEnvelope("phone.change"),
+  payload: object({ action: enumeration(["pause", "resume"]) }),
+});
+const phoneLimitChangeCommandSchema = object({
+  ...commandEnvelope("phone.limit.change"),
+  payload: object({ mostYenAMonth: integer(0, PHONE_MOST_YEN_A_MONTH) }),
+});
+const phoneShopAllowCommandSchema = object({
+  ...commandEnvelope("phone.shop.allow"),
+  payload: object({ number: phoneNumberText }),
+});
+const phoneCallStopCommandSchema = object({
+  ...commandEnvelope("phone.call.stop"),
+  payload: object({ callId: machineString }),
+});
+const phoneCallAnswerCommandSchema = object({
+  ...commandEnvelope("phone.call.answer"),
+  payload: object({ callId: machineString, questionId: machineString, yes: booleanValue }),
 });
 export const ACTION_LIST_LIMIT = 50;
 export const ACTION_ENTRY_STATES = [
@@ -3162,7 +3364,6 @@ export const MEMORY_CATEGORY_NAMES = [
   "event",
   "other",
 ] as const;
-export const MEMORY_SENSITIVE_CATEGORY_NAMES = ["health", "finance"] as const;
 export const MEMORY_EXTERNAL_CATEGORY_NAMES = MEMORY_CATEGORY_NAMES.filter(
   (category): category is Exclude<(typeof MEMORY_CATEGORY_NAMES)[number], "rule"> =>
     category !== "rule",
@@ -4074,6 +4275,7 @@ const approvalDisplaySchema = object({
       newLogin: nullable(object({ name: boundedString(253), username: approvalDisplayText(320) })),
     }),
   ),
+  phoneCallId: nullable(machineString),
   handOver: nullable(
     object({
       browser: enumeration(["owner", "public"]),
@@ -4246,6 +4448,20 @@ const schemasByType = {
   "mailbox.change": mailboxChangeCommandSchema,
   "mailbox.signature.change": mailboxSignatureChangeCommandSchema,
   "mailbox.address.change": mailboxAddressChangeCommandSchema,
+  "phone.read": phoneQuerySchema,
+  "phone.snapshot": phoneSnapshotSchema,
+  "phone.calls.read": phoneCallsQuerySchema,
+  "phone.calls.snapshot": phoneCallsSnapshotSchema,
+  "phone.call.read": phoneCallQuerySchema,
+  "phone.call.snapshot": phoneCallSnapshotSchema,
+  "phone.card.read": phoneCardQuerySchema,
+  "phone.card.snapshot": phoneCardSnapshotSchema,
+  "phone.card.change": phoneCardChangeCommandSchema,
+  "phone.change": phoneChangeCommandSchema,
+  "phone.limit.change": phoneLimitChangeCommandSchema,
+  "phone.shop.allow": phoneShopAllowCommandSchema,
+  "phone.call.stop": phoneCallStopCommandSchema,
+  "phone.call.answer": phoneCallAnswerCommandSchema,
   "actions.read": actionsQuerySchema,
   "actions.snapshot": actionsSnapshotSchema,
   "actions.change": actionsChangeCommandSchema,

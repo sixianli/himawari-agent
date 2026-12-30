@@ -4,6 +4,7 @@ import {
   type ApprovalRequest,
   type AuthorizationStorePort,
   approvalBodyPreview,
+  dateTimeFormat,
   type GovernedApprovalRequest,
   type SubmissionCard,
 } from "@himawari-agent/application";
@@ -100,7 +101,7 @@ const WORDING: Readonly<
 });
 
 function clockText(locale: Locale, at: string, timeZone: string): string {
-  return new Intl.DateTimeFormat(locale, {
+  return dateTimeFormat(locale, {
     timeZone,
     month: "long",
     day: "numeric",

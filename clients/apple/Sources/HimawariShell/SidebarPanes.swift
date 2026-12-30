@@ -46,6 +46,7 @@ public struct MainChatPane: View {
         Group {
             if let mainThreadId = lookup.threadId {
                 MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors, sharedProjects: projects, passwordAsk: $passwordAsk)
+                    .opensPhoneCalls(.through(model))
             } else {
                 MainThreadConnecting()
             }
@@ -139,6 +140,7 @@ public struct HerSectionPane: View {
                     openChat()
                 }
             }
+            .opensPhoneCalls(.through(model))
     }
 }
 #endif

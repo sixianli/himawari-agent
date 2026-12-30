@@ -19,8 +19,8 @@ struct MacBubbleActions: ViewModifier {
         if let menu {
             content
                 .onHover { overBubble = $0 }
-                .contextMenu { MessageMenuItems(actions: menu) }
-                .accessibilityActions { MessageMenuItems(actions: menu) }
+                .contextMenu { MessageMenuItems(entries: menu.entries) }
+                .accessibilityActions { MessageMenuItems(entries: menu.entries) }
                 .overlay(alignment: trailing ? .bottomTrailing : .bottomLeading) {
                     if shown || alwaysShown {
                         bar(menu)

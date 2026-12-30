@@ -127,26 +127,6 @@ export function createHealthSnapshotId(value: string): HealthSnapshotId {
   return createIdentifier(value, "HealthSnapshotId");
 }
 
-export function createSuggestionId(value: string): SuggestionId {
-  return createIdentifier(value, "SuggestionId");
-}
-
-export function createReflectionId(value: string): ReflectionId {
-  return createIdentifier(value, "ReflectionId");
-}
-
-export function createDelegationId(value: string): DelegationId {
-  return createIdentifier(value, "DelegationId");
-}
-
-export function createWorkerRunId(value: string): WorkerRunId {
-  return createIdentifier(value, "WorkerRunId");
-}
-
-export function createImprovementId(value: string): ImprovementId {
-  return createIdentifier(value, "ImprovementId");
-}
-
 export function createRunExecutionLeaseId(value: string): RunExecutionLeaseId {
   return createIdentifier(value, "RunExecutionLeaseId");
 }

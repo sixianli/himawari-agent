@@ -42,6 +42,15 @@ describe("[ADR-0375] every table says what happens to it when a round is deleted
     expect(records.filter((table) => !described.has(table))).toEqual([]);
   });
 
+  it("keeps every table about phone calls when the round that asked for the call is deleted", () => {
+    const phone = database
+      .prepare("SELECT name FROM pragma_table_list WHERE schema = 'main' AND name LIKE 'phone%'")
+      .pluck()
+      .all() as string[];
+    expect(phone).toContain("phone_calls");
+    expect(phone.filter((table) => CHAT_CONTENT_REGISTRY[table]?.handling !== "kept")).toEqual([]);
+  });
+
   it("stops a new table that nobody registered", () => {
     database.exec("CREATE TABLE chat_notes (id TEXT PRIMARY KEY, body TEXT) STRICT");
     try {

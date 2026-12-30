@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import { statfsSync, statSync } from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { parentPort, workerData } from "node:worker_threads";
+import {
+  type MessagePort,
+  parentPort,
+  receiveMessageOnPort,
+  workerData,
+} from "node:worker_threads";
 import type {
   AuthorityFence,
   AuthorityLeaseRecord,
@@ -24,10 +29,12 @@ import type {
 } from "@himawari-agent/domain";
 import BetterSqlite3 from "better-sqlite3";
 import {
+  isProcessRecordWrite,
   SqliteDurableOperations,
   type SqliteRecoveryAuthorityScope,
 } from "./sqlite-durable-operations.ts";
 import type { SqliteWorkerConfiguration } from "./sqlite-execution-context.js";
+import { keepStatements } from "./sqlite-kept-statements.ts";
 import { loadVectorExtension } from "./sqlite-vector-extension.ts";
 
 interface WorkerRequest {
@@ -126,6 +133,8 @@ if (!configuration.readOnly) {
 if (configuration.qualification?.maximumPageCount !== undefined) {
   database.pragma(`max_page_count = ${configuration.qualification.maximumPageCount}`);
 }
+
+keepStatements(database);
 
 let lastTransactionDurationMs = 0;
 
@@ -1014,123 +1023,188 @@ function failureResponse(error: unknown) {
   };
 }
 
-channel.on("message", (request: WorkerRequest) => {
-  const startedAt = performance.now();
-  const runMs = () => Math.round(performance.now() - startedAt);
-  try {
-    let value: unknown;
-    switch (request.operation) {
-      case "ready":
-        value = { writerSequence: configuration.writerSequence };
-        break;
-      case "readScopedState":
-        value = readScopedState(
-          request.payload as { ownerId: string; agentId: string; key: string },
-        );
-        break;
-      case "read":
-        holdBeforeRead();
-        value = readState((request.payload as { key: string }).key);
-        break;
-      case "readAuthorityRevision":
-        value = readAuthorityRevision();
-        break;
-      case "listPending":
-        value = listPending((request.payload as { limit: number }).limit);
-        break;
-      case "markPublished": {
-        const payload = request.payload as { eventId: string; publishedAt: string };
-        value = markPublished(payload.eventId, payload.publishedAt);
-        break;
-      }
-      case "findCommandResult":
-        value = findCommandResult(request.payload as CommandResultLookup);
-        break;
-      case "findCommandCommit":
-        value = findCommandCommit(request.payload as CommandResultLookup);
-        break;
-      case "commit": {
-        const payload = request.payload as { input: CommitStateAndEventsInput };
-        value = commitStateAndEvents(payload.input);
-        break;
-      }
-      case "authority.claim": {
-        const payload = request.payload as {
-          lease: AgentAuthorityLease;
-          durationMs: number;
-          now: string;
-        };
-        value = claimLease(payload.lease, payload.durationMs, payload.now);
-        break;
-      }
-      case "authority.current": {
-        const payload = request.payload as { agentId: AgentId; now: string };
-        value = currentLease(payload.agentId, payload.now);
-        break;
-      }
-      case "authority.renew": {
-        const payload = request.payload as {
-          leaseId: AuthorityLeaseId;
-          durationMs: number;
-          now: string;
-        };
-        value = renewLease(payload.leaseId, payload.durationMs, payload.now);
-        break;
-      }
-      case "authority.release": {
-        const payload = request.payload as { leaseId: AuthorityLeaseId; now: string };
-        value = releaseLease(payload.leaseId, payload.now);
-        break;
-      }
-      case "deployment.read":
-        value = readDeployment((request.payload as { deploymentId: DeploymentId }).deploymentId);
-        break;
-      case "deployment.save": {
-        const payload = request.payload as {
-          deployment: DeploymentAuthorityState;
-          expectedRevision: number;
-        };
-        value = saveDeployment(payload.deployment, payload.expectedRevision);
-        break;
-      }
-      case "deployment.assertCurrent":
-        value = assertCurrentDeployment(
-          (request.payload as { fence: ProductAuthorityFence }).fence,
-        );
-        break;
-      case "recovery.run": {
-        const payload = recoveryRecord(request.payload, "payload");
-        value = durableOperations.recoverStartupWithAuthority(
-          parseRecoveryScope(payload.scope),
-          parseRecoveryNow(payload.now),
-        );
-        break;
-      }
-      case "status":
-        value = operationalStatus();
-        break;
-      case "checkpoint":
-        value = checkpoint((request.payload as { mode: "passive" | "truncate" }).mode);
-        break;
-      case "reclaimFreePages":
-        value = reclaimFreePages((request.payload as { pages: unknown }).pages);
-        break;
-      case "close":
-        database.close();
-        value = null;
-        break;
-      default:
-        value = durableOperations.execute(request.operation, request.payload);
-        break;
+function perform(request: WorkerRequest): unknown {
+  switch (request.operation) {
+    case "ready":
+      return { writerSequence: configuration.writerSequence };
+    case "readScopedState":
+      return readScopedState(request.payload as { ownerId: string; agentId: string; key: string });
+    case "read":
+      holdBeforeRead();
+      return readState((request.payload as { key: string }).key);
+    case "readAuthorityRevision":
+      return readAuthorityRevision();
+    case "listPending":
+      return listPending((request.payload as { limit: number }).limit);
+    case "markPublished": {
+      const payload = request.payload as { eventId: string; publishedAt: string };
+      return markPublished(payload.eventId, payload.publishedAt);
     }
-    channel.postMessage({ id: request.id, ok: true, value, runMs: runMs() });
-    if (request.operation === "close") channel.close();
+    case "findCommandResult":
+      return findCommandResult(request.payload as CommandResultLookup);
+    case "findCommandCommit":
+      return findCommandCommit(request.payload as CommandResultLookup);
+    case "commit": {
+      const payload = request.payload as { input: CommitStateAndEventsInput };
+      return commitStateAndEvents(payload.input);
+    }
+    case "authority.claim": {
+      const payload = request.payload as {
+        lease: AgentAuthorityLease;
+        durationMs: number;
+        now: string;
+      };
+      return claimLease(payload.lease, payload.durationMs, payload.now);
+    }
+    case "authority.current": {
+      const payload = request.payload as { agentId: AgentId; now: string };
+      return currentLease(payload.agentId, payload.now);
+    }
+    case "authority.renew": {
+      const payload = request.payload as {
+        leaseId: AuthorityLeaseId;
+        durationMs: number;
+        now: string;
+      };
+      return renewLease(payload.leaseId, payload.durationMs, payload.now);
+    }
+    case "authority.release": {
+      const payload = request.payload as { leaseId: AuthorityLeaseId; now: string };
+      return releaseLease(payload.leaseId, payload.now);
+    }
+    case "deployment.read":
+      return readDeployment((request.payload as { deploymentId: DeploymentId }).deploymentId);
+    case "deployment.save": {
+      const payload = request.payload as {
+        deployment: DeploymentAuthorityState;
+        expectedRevision: number;
+      };
+      return saveDeployment(payload.deployment, payload.expectedRevision);
+    }
+    case "deployment.assertCurrent":
+      return assertCurrentDeployment((request.payload as { fence: ProductAuthorityFence }).fence);
+    case "recovery.run": {
+      const payload = recoveryRecord(request.payload, "payload");
+      return durableOperations.recoverStartupWithAuthority(
+        parseRecoveryScope(payload.scope),
+        parseRecoveryNow(payload.now),
+      );
+    }
+    case "status":
+      return operationalStatus();
+    case "checkpoint":
+      return checkpoint((request.payload as { mode: "passive" | "truncate" }).mode);
+    case "reclaimFreePages":
+      return reclaimFreePages((request.payload as { pages: unknown }).pages);
+    case "close":
+      database.close();
+      return null;
+    default:
+      return durableOperations.execute(request.operation, request.payload);
+  }
+}
+
+interface Answer {
+  readonly id: number;
+  readonly ok: boolean;
+  readonly value?: unknown;
+  readonly error?: unknown;
+  readonly runMs: number;
+}
+
+function answerTo(request: WorkerRequest): Answer {
+  const startedAt = performance.now();
+  try {
+    const value = perform(request);
+    return { id: request.id, ok: true, value, runMs: performance.now() - startedAt };
   } catch (error) {
-    channel.postMessage({
+    return {
       id: request.id,
       ok: false,
       error: failureResponse(error),
-      runMs: runMs(),
-    });
+      runMs: performance.now() - startedAt,
+    };
   }
-});
+}
+
+const MOST_WRITES_TOGETHER = 64;
+const LONGEST_TOGETHER_MILLISECONDS = 25;
+const STORED_ALONE: ReadonlySet<string> = new Set([
+  "ready",
+  "close",
+  "commit",
+  "status",
+  "checkpoint",
+  "reclaimFreePages",
+  "recovery.run",
+  "transaction.begin",
+  "transaction.commit",
+  "transaction.rollback",
+]);
+
+function storeTogether(requests: readonly WorkerRequest[]): readonly Answer[] | undefined {
+  const processRecords = requests.every(({ operation, payload }) =>
+    isProcessRecordWrite(operation, payload),
+  );
+  if (processRecords) database.pragma("synchronous = NORMAL");
+  try {
+    database.exec("BEGIN IMMEDIATE");
+    const startedAt = performance.now();
+    const answers: Answer[] = [];
+    for (const request of requests) {
+      if (performance.now() - startedAt > LONGEST_TOGETHER_MILLISECONDS) break;
+      answers.push(answerTo(request));
+      if (!database.inTransaction) return undefined;
+    }
+    const storingAt = performance.now();
+    database.exec("COMMIT");
+    const share = (performance.now() - storingAt) / answers.length;
+    return answers.map((answer) => ({ ...answer, runMs: answer.runMs + share }));
+  } catch {
+    return undefined;
+  } finally {
+    if (database.inTransaction) database.exec("ROLLBACK");
+    if (processRecords) database.pragma("synchronous = FULL");
+  }
+}
+
+function waitingRequests(port: MessagePort, first: WorkerRequest): readonly WorkerRequest[] {
+  const waiting = [first];
+  while (waiting.length < MOST_WRITES_TOGETHER) {
+    const next = receiveMessageOnPort(port) as { readonly message: WorkerRequest } | undefined;
+    if (!next) break;
+    waiting.push(next.message);
+  }
+  return waiting;
+}
+
+function serve(port: MessagePort, requests: readonly WorkerRequest[]): void {
+  const reply = (answer: Answer) =>
+    port.postMessage({ ...answer, runMs: Math.round(answer.runMs) });
+  let next = 0;
+  while (next < requests.length) {
+    let end = next;
+    while (
+      end < requests.length &&
+      !database.inTransaction &&
+      !STORED_ALONE.has(requests[end]?.operation ?? "")
+    )
+      end += 1;
+    const together = requests.slice(next, end);
+    const stored = together.length > 1 ? storeTogether(together) : undefined;
+    if (stored) {
+      stored.forEach(reply);
+      next += stored.length;
+      continue;
+    }
+    for (const request of together.length > 0 ? together : requests.slice(next, next + 1)) {
+      reply(answerTo(request));
+      next += 1;
+      if (request.operation === "close") port.close();
+    }
+  }
+}
+
+channel.on("message", (request: WorkerRequest) =>
+  serve(channel, configuration.readOnly ? [request] : waitingRequests(channel, request)),
+);

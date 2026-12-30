@@ -4590,7 +4590,9 @@ else if (!held[verb]) process.exit(1);
     );
     expect(child.stdout).not.toContain("secret-bucket");
     expect(child.stdout).not.toContain("secret dinner");
-    expect(readFileSync(calls, "utf8")).toBe(`--settings ${settings} status\n`);
+    expect(readFileSync(calls, "utf8")).toBe(
+      `--settings ${settings} status\n--settings ${settings} expiring --max-days 30\n`,
+    );
     expect(child.stdout).toContain("OPS_DONE");
   });
 
@@ -4686,10 +4688,18 @@ else if (!held[verb]) process.exit(1);
       HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
     });
     expect(child.status, child.stderr).toBe(0);
-    expect(existsSync(path.join(directory, ".ops-fsync-probe"))).toBe(false);
-    expect(child.stdout).toMatch(
-      /OPS_BACKUP_SAMPLE t=\d+s phase=other .*io_psi=\S+ cpu_psi=\S+ mem_psi=\S+ load=\S+ avail=\d+MB swap_used=-?\d+MB dirty=\d+MB writeback=\d+MB db_read=\d+ms fsync=\d+ms/,
+    expect(readdirSync(directory).filter((name) => name.startsWith(".ops-fsync-probe"))).toEqual(
+      [],
     );
+    expect(child.stdout).toMatch(
+      /OPS_BACKUP_SAMPLE t=\d+s phase=other .*io_psi=\S+ cpu_psi=\S+ mem_psi=\S+ load=\S+ avail=\d+MB swap_used=-?\d+MB dirty=\d+MB writeback=\d+MB db_read=\d+ms fsync=\d+ms overwrite_fsync=[\d.]+\/[\d.]+\/[\d.]+ms overwrite_fdatasync=[\d.]+\/[\d.]+\/[\d.]+ms/,
+    );
+    for (const name of ["overwrite_fsync", "overwrite_fdatasync"])
+      expect(child.stdout).toMatch(
+        new RegExp(
+          `OPS_BACKUP_OVERWRITE ${name} samples=\\d{2,} p50/p99/max=[\\d.]+/[\\d.]+/[\\d.]+ms`,
+        ),
+      );
     expect(child.stdout).toMatch(
       /OPS_BACKUP_WRITEBACK dirty_background_bytes=\S+ dirty_bytes=\S+ dirty_background_ratio=\S+ dirty_ratio=\S+/,
     );

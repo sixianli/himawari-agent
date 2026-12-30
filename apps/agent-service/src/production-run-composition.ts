@@ -33,6 +33,7 @@ import {
   type RunExecutionPolicy,
   type RunExecutionSource,
   RuntimeContinuationService,
+  type RuntimeEvent,
   RuntimeHistoryService,
   type RuntimeProjectionRequest,
   type RuntimeRequest,
@@ -72,6 +73,7 @@ import {
 import { watchModelCharge } from "./model-charge-watch.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { putPayloadOnce } from "./payload-once.js";
+import { answerPlacing } from "./production-answer-places.js";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import type { ProductionBackgroundCommands } from "./production-background-commands.js";
 import {
@@ -303,6 +305,7 @@ export interface ProductionRunCompositionOptions {
   readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly onRunAbandoned?: (runId: string) => void;
   readonly onRunFailed?: (runId: RuntimeRequest["runId"]) => void;
+  readonly onAnswerPlaceFailure?: (error: unknown) => void;
   readonly onEndingWordsFailure?: (runId: RuntimeRequest["runId"], error: unknown) => void;
   readonly onBackgroundFailure?: (runId: string, error: unknown) => void;
 }
@@ -660,15 +663,21 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.mainModel ? { mainModel: options.mainModel } : {}),
     onFailure: cacheKeepaliveFailure,
   });
-  const observedEvents = options.runObservations
-    ? {
-        onRunEvent: observeRunEvents({
-          ownerId,
-          agentId,
-          recording: options.runObservations,
-        }),
-      }
-    : {};
+  const observeRunEvent = options.runObservations
+    ? observeRunEvents({ ownerId, agentId, recording: options.runObservations })
+    : undefined;
+  const placeAnswerOf = answerPlacing({
+    ownerId,
+    agentId,
+    threads: repository.threadRepository(),
+    onFailure: (error) => options.onAnswerPlaceFailure?.(error),
+  });
+  const observedEvents = {
+    onRunEvent: async (event: RuntimeEvent) => {
+      await placeAnswerOf(event);
+      await observeRunEvent?.(event);
+    },
+  };
   const liveProgress = options.openingLine
     ? {
         onAssistantText: (

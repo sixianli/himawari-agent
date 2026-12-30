@@ -220,6 +220,7 @@ describe("Gateway v2 approval display limits", () => {
       decline: "先不发",
       newLogin: null,
     },
+    phoneCallId: null,
     handOver: null,
     passwordAsk: null,
     purchase: null,

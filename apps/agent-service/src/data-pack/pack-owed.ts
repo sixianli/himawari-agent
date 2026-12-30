@@ -10,6 +10,7 @@ export interface PackedOwedThing extends OwedContent {
   readonly status: OwedStatus;
   readonly createdAt: string;
   readonly updatedAt: string;
+  readonly requests: readonly { readonly messageId: string; readonly saidAt: string }[];
 }
 
 interface OwedReader {
@@ -23,6 +24,11 @@ export async function listOwed(
   scope: ExportScope,
   { shown, read, missing }: OwedReader,
 ): Promise<readonly PackedOwedThing[]> {
+  const requests = database.prepare(
+    `SELECT m.id AS messageId, m.committed_at AS saidAt
+    FROM owed_requests r JOIN thread_messages m ON m.id = r.message_id
+    WHERE r.owed_id = ? ORDER BY m.committed_at, m.id`,
+  );
   const rows = database
     .prepare(
       `SELECT t.id, t.status, t.created_at AS createdAt, t.updated_at AS updatedAt,
@@ -30,7 +36,7 @@ export async function listOwed(
       FROM owed_things t JOIN owed_changes c ON c.owed_id = t.id AND c.revision = t.revision
       WHERE t.owner_id = ? AND t.agent_id = ? ORDER BY t.created_at, t.id`,
     )
-    .all(scope.ownerId, scope.agentId) as (Omit<PackedOwedThing, keyof OwedContent> & {
+    .all(scope.ownerId, scope.agentId) as (Omit<PackedOwedThing, keyof OwedContent | "requests"> & {
     readonly contentRef: string;
   })[];
   const packed: PackedOwedThing[] = [];
@@ -46,6 +52,7 @@ export async function listOwed(
       missing: shown(content.missing),
       progress: shown(content.progress),
       note: content.note === null ? null : shown(content.note),
+      requests: requests.all(row.id) as PackedOwedThing["requests"],
     });
   }
   return packed;
@@ -53,10 +60,17 @@ export async function listOwed(
 
 export const owedState = ({ status }: PackedOwedThing) => OWED_STATUS[status].zh;
 
-export const owedText = ({ missing, progress, note }: PackedOwedThing) =>
-  [`差：${missing}`, `做到哪了：${progress}`, ...(note === null ? [] : [`为什么：${note}`])].join(
-    "\n",
-  );
+const daysAsked = ({ requests }: Pick<PackedOwedThing, "requests">) => [
+  ...new Set(requests.map(({ saidAt }) => saidAt.slice(0, 10))),
+];
+
+export const owedText = ({ missing, progress, note, requests }: PackedOwedThing) =>
+  [
+    `差：${missing}`,
+    `做到哪了：${progress}`,
+    ...(requests.length === 0 ? [] : [`你要过的日子：${daysAsked({ requests }).join("、")}`]),
+    ...(note === null ? [] : [`为什么：${note}`]),
+  ].join("\n");
 
 export function owedMarkdown(things: readonly PackedOwedThing[], exportedAt: string): string {
   return [

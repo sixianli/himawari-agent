@@ -1,7 +1,5 @@
 import type { AgentId, IdempotencyKey, OwnerId, RunId } from "@himawari-agent/domain";
 import type { DataClassification } from "./common.js";
-
-export type PermissionDecisionKind = "ALLOW" | "ASK" | "DENY";
 export type ActionSideEffect = "none" | "reversible" | "irreversible";
 export const ACTION_KINDS = Object.freeze([
   "READ",
@@ -121,19 +119,6 @@ export interface GrantScope {
   readonly sideEffects: readonly ActionSideEffect[];
   readonly maxCostMicrosPerUse: number;
   readonly maxFrequency: ActionFrequency;
-}
-
-export interface LongTermGrantScope {
-  readonly capabilityRef: string;
-  readonly operations: readonly string[];
-  readonly resourcePrefixes: readonly string[];
-  readonly maxDataClassification: DataClassification;
-  readonly sideEffects: readonly ActionSideEffect[];
-  readonly maxCostMicrosPerUse: number;
-  readonly maxFrequency: ActionFrequency;
-  readonly maxTotalCostMicros: number;
-  readonly maxUses: number;
-  readonly expiresAt: string;
 }
 
 export interface GrantRecord {
@@ -271,6 +256,7 @@ export interface ApprovalDisplay {
   readonly passwordAsk?: ApprovalPasswordAsk;
   readonly card?: ApprovalCard;
   readonly purchase?: ApprovalPurchase;
+  readonly phoneCallId?: string;
 }
 
 export type ApprovalDisplayInput = Omit<ApprovalDisplay, "askedBecause">;

@@ -76,6 +76,7 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public var handOver: HandOver? = nil
         public var passwordAsk: PasswordFor? = nil
         public var card: Card? = nil
+        public var phoneCallId: String? = nil
         public var macChrome: MacChrome? = nil
         public var purchase: Purchase? = nil
     }

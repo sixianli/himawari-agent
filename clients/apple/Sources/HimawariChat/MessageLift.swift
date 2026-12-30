@@ -356,6 +356,8 @@ private struct MessageLiftMenu: View {
                             .accessibilityHidden(true)
                         Text(entry.title)
                             .font(.body)
+                            .lineLimit(entry.oneLine ? 1 : nil)
+                            .truncationMode(.tail)
                         Spacer(minLength: 0)
                     }
                     .foregroundStyle(entry.destructive ? Color.hmDanger : Color.hmText)

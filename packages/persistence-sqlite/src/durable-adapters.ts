@@ -938,6 +938,7 @@ export class SqliteDurableAdapters {
     return Object.freeze<PhoneCallStorePort>({
       add: (input) => this.context.write("phoneCalls.add", input),
       read: (input) => this.context.read("phoneCalls.read", input),
+      lastPlacedTo: (input) => this.context.read("phoneCalls.lastPlacedTo", input),
       list: (input) => this.context.read("phoneCalls.list", input),
       listDue: (input) => this.context.read("phoneCalls.listDue", input),
       nextCallAt: (input) => this.context.read("phoneCalls.nextCallAt", input),
@@ -948,6 +949,11 @@ export class SqliteDurableAdapters {
       listUntold: (input) => this.context.read("phoneCalls.listUntold", input),
       markTold: (input) => this.context.write("phoneCalls.markTold", input),
       yenHundredthsBetween: (input) => this.context.read("phoneCalls.yenHundredthsBetween", input),
+      keepCard: (input) => this.context.write("phoneCalls.keepCard", input),
+      card: (input) => this.context.read("phoneCalls.card", input),
+      changeCard: (input) => this.context.write("phoneCalls.changeCard", input),
+      dropCard: (input) => this.context.write("phoneCalls.dropCard", input),
+      listCardsAskedUntil: (input) => this.context.read("phoneCalls.listCardsAskedUntil", input),
       shopRefusedAi: (input) => this.context.write("phoneCalls.shopRefusedAi", input),
       forgetRefusal: (input) => this.context.write("phoneCalls.forgetRefusal", input),
       refusal: (input) => this.context.read("phoneCalls.refusal", input),
@@ -1417,6 +1423,9 @@ export class SqliteDurableAdapters {
         this.context.read("applePush.listBackgroundActivities", input),
       markBackgroundActivity: (input) =>
         this.context.write("applePush.markBackgroundActivity", input),
+      savePhoneActivity: (input) => this.context.write("applePush.savePhoneActivity", input),
+      removePhoneActivity: (input) => this.context.write("applePush.removePhoneActivity", input),
+      listPhoneActivities: (input) => this.context.read("applePush.listPhoneActivities", input),
       prune: (input) => this.context.write("applePush.prune", input),
     });
   }
@@ -1620,6 +1629,7 @@ export class SqliteDurableAdapters {
       setRunAside: (input) => this.context.write("thread.setRunAside", { input }),
       listSetAside: (input) => this.context.read("thread.listSetAside", { input }),
       readRoundFacts: (query) => this.context.read("thread.readRoundFacts", { query }),
+      noteAnswerStarted: (input) => this.context.write("thread.noteAnswerStarted", { input }),
       decideOwnerWords: (input) => this.context.write("thread.decideOwnerWords", { input }),
       markOwnerWords: (input) => this.context.write("thread.markOwnerWords", { input }),
       moveOwnerWords: (input) => this.context.write("thread.moveOwnerWords", { input }),
@@ -1650,8 +1660,8 @@ export class SqliteDurableAdapters {
       listRunAnswers: (query) => this.context.read("thread.listRunAnswers", { query }),
       listRoundsInBackground: (ownerId, agentId, threadId) =>
         this.context.read("thread.listRoundsInBackground", { ownerId, agentId, threadId }),
-      listRuns: (ownerId, agentId, threadId) =>
-        this.context.read("thread.listRuns", { ownerId, agentId, threadId }),
+      listRuns: (ownerId, agentId, threadId, only) =>
+        this.context.read("thread.listRuns", { ownerId, agentId, threadId, only }),
       listGatewayEvents: (ownerId, agentId, afterCursor, limit) =>
         this.context.read("thread.listGatewayEvents", {
           ownerId,

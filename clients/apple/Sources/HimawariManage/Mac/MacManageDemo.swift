@@ -14,6 +14,7 @@ extension HerWorkspace {
             gateway: ManageDemo.gateway(chatDeletions: .realLength()),
             timers: .demo(),
             mailbox: .demo(),
+            phone: .demo(),
             doneActions: .demo(),
             owed: owed ?? .demoWaiting(ready: true),
             connections: ConnectionsDemo.store(),
@@ -24,6 +25,16 @@ extension HerWorkspace {
             projects: projects ? ProjectsDemo.store(listsLed: true) : nil,
             vault: AnyView(EmptyView())
         )
+    }
+}
+
+public struct PhoneCallPageDemo: View {
+    @State private var store = PhoneStore.demo()
+
+    public init() {}
+
+    public var body: some View {
+        MacPhonePage(store: store, opens: .call(PhoneStore.demoBookedId))
     }
 }
 

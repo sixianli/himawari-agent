@@ -135,6 +135,7 @@ export interface HttpGatewayServerOptions {
     readonly exportArchive?: DeviceApiRouteOptions["exportArchive"];
     readonly readExecutionImage?: DeviceApiRouteOptions["readExecutionImage"];
     readonly openBrowserLive?: DeviceBrowserLiveOptions["open"];
+    readonly phone?: DeviceBrowserLiveOptions["phone"];
     readonly openBrowserChrome?: DeviceBrowserChromeOptions["open"];
     readonly voice?: DeviceVoiceCallOptions & {
       readonly usage: NonNullable<DeviceApiRouteOptions["voiceUsage"]>;
@@ -495,6 +496,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     options.onClosed?.({ ...held, waitedMs: Math.round(performance.now() - started), cut });
   });
 
+  const requestOperations = new WeakMap<FastifyRequest, string>();
   const onRequestFinished = options.onRequestFinished;
   if (onRequestFinished) {
     const started = new WeakMap<FastifyRequest, { at: number; concurrent: number }>();
@@ -512,11 +514,11 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       const raw = requestPath(request);
       if (STREAM_PATH.test(raw)) return;
       const path = request.routeOptions.url ?? UNMATCHED_ROUTE;
-      const body = request.body as { readonly type?: unknown } | undefined;
+      const operation = requestOperations.get(request);
       onRequestFinished({
         method: request.method,
         path,
-        ...(typeof body?.type === "string" ? { operation: body.type } : {}),
+        ...(operation === undefined ? {} : { operation }),
         outcome,
         ...(statusCode === undefined ? {} : { statusCode }),
         totalMs,
@@ -688,6 +690,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       options.devices.openBrowserLive ||
       options.devices.openBrowserChrome ||
       options.devices.program ||
+      options.devices.phone ||
       voice
     ) {
       app.server.on("upgrade", (request, socket) => {
@@ -700,6 +703,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
         devices: options.devices.service,
         ...(options.devices.openBrowserLive ? { open: options.devices.openBrowserLive } : {}),
         ...(options.devices.program ? { program: options.devices.program } : {}),
+        ...(options.devices.phone ? { phone: options.devices.phone } : {}),
         ...(options.devices.openBrowserChrome && chromeTokens
           ? { chrome: { tokens: chromeTokens, open: options.devices.openBrowserChrome } }
           : {}),
@@ -707,6 +711,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       });
     }
     registerDeviceApiRoutes(app, {
+      nameOperation: (request, operation) => requestOperations.set(request, operation),
       handover: handover.signal,
       publicOrigin,
       ...(options.devices.home ? { home: options.devices.home } : {}),

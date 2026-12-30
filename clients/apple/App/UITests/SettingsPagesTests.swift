@@ -577,6 +577,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["做出来的"].exists, "what was made is not listed")
         app.buttons.matching(identifier: "project.file").matching(NSPredicate(format: "label CONTAINS %@", "怎么邀请同事")).firstMatch.tap()
         XCTAssertTrue(app.texts(containing: "把链接发给同事").firstMatch.waitForExistence(timeout: 15), "a finished file does not open")
+        XCTAssertFalse(app.texts(containing: "去北海带的东西").firstMatch.exists, "another file opens in place of the one tapped")
         app.terminate()
 
         let empty = DemoApp.launch("next-19-project-plan-empty")
@@ -768,6 +769,103 @@ final class SettingsPagesTests: XCTestCase {
         let empty = DemoApp.launch("next-20-mailbox-accounts-empty")
         XCTAssertTrue(empty.staticTexts["还没有注册过网站"].waitForExistence(timeout: 10), "an empty list says nothing")
         XCTAssertFalse(empty.buttons["mailbox-account-shop.example"].exists, "an empty list shows an account")
+    }
+
+    func testHimawarisPhoneShowsItsNumberAndTurnsOffAndOnAgain() throws {
+        let app = DemoApp.launch("next-23-phone")
+        let number = app.descendants(matching: .any)["phone-number"].firstMatch
+        XCTAssertTrue(number.waitForExistence(timeout: 10), "the phone page has no number")
+        XCTAssertTrue(app.descendants(matching: .any)["phone-spent"].firstMatch.exists, "the phone page does not say what was spent")
+        let power = app.buttons["phone-power"]
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(power, in: app), "the phone page has no off button")
+        XCTAssertEqual(power.label, "停用电话")
+        XCTAssertFalse(app.staticTexts["停用以后不打也不接，以前的通话文字还在。"].exists, "a phone that is on says it is off")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "重新启用" }, "turning the phone off did not offer turning it on")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "停用电话" }, "turning the phone on again did not take")
+    }
+
+    func testTheHimawariPageSaysThePhoneIsOffAndHidesItWhereThereIsNone() throws {
+        let off = DemoApp.launch("next-23-phone-off")
+        let row = off.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Himawari 的电话")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the Himawari page has no phone row")
+        XCTAssertTrue(row.label.contains("停用了"), "the row does not say the phone is off: \(row.label)")
+        off.terminate()
+
+        let none = DemoApp.launch("next-23-her-no-phone")
+        XCTAssertTrue(none.buttons["设置"].waitForExistence(timeout: 10), "the Himawari page did not load")
+        XCTAssertFalse(none.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Himawari 的电话")).firstMatch.exists, "a server without a phone still shows the row")
+    }
+
+    func testEveryCallIsListedWithItsResultAndOpensToWhatBothSidesSaid() throws {
+        let app = DemoApp.launch("next-23-phone-calls")
+        let booked = app.buttons["phone-call-call-booked"]
+        XCTAssertTrue(booked.waitForExistence(timeout: 10), "the booked call has no row")
+        XCTAssertTrue(booked.label.contains("订好了"), "the row does not say it was booked: \(booked.label)")
+        let refused = app.buttons["phone-call-call-refused"]
+        XCTAssertFalse(refused.label.contains("订好了"), "a refused call is called booked: \(refused.label)")
+        XCTAssertTrue(refused.label.contains("不接 AI 电话"), "the refused call does not say why: \(refused.label)")
+        booked.tap()
+        for words in ["18 点半有位", "问问有没有吧台", "没有录音"] {
+            let said = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { DemoApp.scrollUntilOnScreen(said, in: app) }, "the call does not show \(words)")
+        }
+        app.terminate()
+
+        let empty = DemoApp.launch("next-23-phone-calls-empty")
+        XCTAssertTrue(empty.staticTexts["还没有电话"].waitForExistence(timeout: 10), "a phone without calls says nothing")
+        XCTAssertFalse(empty.buttons["phone-call-call-booked"].exists, "a phone without calls lists one")
+    }
+
+    func testACallThatCameInSaysWhoLeftWhatMessageAndNoCost() throws {
+        let app = DemoApp.launch("next-23-phone-calls")
+        let message = app.buttons["phone-call-call-message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 10), "the call that came in has no row")
+        for words in ["来电", "留了话"] {
+            XCTAssertTrue(message.label.contains(words), "the row does not say \(words): \(message.label)")
+        }
+        XCTAssertFalse(app.buttons["phone-call-call-booked"].label.contains("来电"), "a call it made is listed as one that came in")
+        message.tap()
+        XCTAssertTrue(app.navigationBars["来电文字"].waitForExistence(timeout: 5), "the message page has another title")
+        for words in ["周六停车场在施工", "没有录音"] {
+            let said = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { DemoApp.scrollUntilOnScreen(said, in: app) }, "the message does not show \(words)")
+        }
+        XCTAssertFalse(app.staticTexts["话费"].exists, "a call that came in shows a cost")
+    }
+
+    func testTheMonthlyLimitNeverDropsWhatWasTypedAndOnlySavesAWholeNumber() throws {
+        let app = DemoApp.launch("next-23-phone-limit")
+        let limit = app.textFields["phone-limit"]
+        XCTAssertTrue(limit.waitForExistence(timeout: 10), "the limit page has no field")
+        XCTAssertEqual(limit.value as? String, "1500")
+        limit.tap()
+        limit.typeText("a0")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { limit.value as? String == "1500a0" }, "the field dropped something typed right after a letter: \(String(describing: limit.value))")
+        let done = app.buttons["完成"].firstMatch
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !done.isEnabled }, "something that is not a number can be saved")
+        XCTAssertTrue(app.staticTexts["只能填 0 到 1,000,000 的整数。"].waitForExistence(timeout: 5), "nothing says why it cannot be saved")
+        limit.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2) + "0")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { limit.value as? String == "15000" }, "the field is not what was typed: \(String(describing: limit.value))")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { done.isEnabled }, "a whole number cannot be saved")
+        done.tap()
+        let most = app.descendants(matching: .any)["phone-most"].firstMatch
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { most.exists && most.label.contains("15,000") }, "the phone page kept the old limit")
+    }
+
+    func testAPlaceThatRefusedAiIsAllowedAgainAndTheListEmpties() throws {
+        let app = DemoApp.launch("next-23-phone-shops")
+        let allow = app.buttons["phone-allow-+81300000001"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 10), "the shop that refused AI is not listed")
+        allow.tap()
+        XCTAssertTrue(app.staticTexts["还没有"].waitForExistence(timeout: 5), "allowing the only shop left the list as it was")
+        XCTAssertFalse(allow.exists, "the shop is still listed")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-23-phone-shops-empty")
+        XCTAssertTrue(empty.staticTexts["还没有"].waitForExistence(timeout: 10), "an empty list says nothing")
+        XCTAssertFalse(empty.buttons["phone-allow-+81300000001"].exists, "an empty list shows a shop")
     }
 
     func testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays() throws {

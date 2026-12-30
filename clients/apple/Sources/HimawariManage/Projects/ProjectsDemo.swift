@@ -92,8 +92,12 @@ public enum ProjectsDemo {
                     requirements: line.requirements, pull: line.pull.map { pull(number: $0.number, title: $0.title) }
                 )
             },
-            shared: OwnerFilesStore(files: ManageDemo.latestFiles(), contents: ["f-notes-1": Data("在“成员”里点“邀请”，把链接发给同事。".utf8)])
+            shared: OwnerFilesStore(files: ManageDemo.latestFiles() + [inviteNote], contents: ["f-invite-1": Data("在“成员”里点“邀请”，把链接发给同事。".utf8)])
         )
+    }
+
+    private static var inviteNote: OwnerFile {
+        OwnerFile(fileId: "f-invite-1", threadId: "thread-demo", threadTitle: nil, name: "invite.txt", title: "怎么邀请同事", section: .files, kind: .document, origin: .generated, mediaType: "text/plain", sizeBytes: 2048, version: 1, createdAt: ago(20))
     }
 
     public static func chatCard(_ projectId: String) -> AnyView {
@@ -272,7 +276,7 @@ public enum ProjectsDemo {
         ),
         files: ProjectFiles(
             given: [ProjectFiles.File(artifactId: "f-old-tasks", name: "旧任务表格.csv")],
-            made: [ProjectFiles.File(artifactId: "f-notes-1", name: "怎么邀请同事.txt")]
+            made: [ProjectFiles.File(artifactId: "f-invite-1", name: "怎么邀请同事.txt")]
         )
     )
 

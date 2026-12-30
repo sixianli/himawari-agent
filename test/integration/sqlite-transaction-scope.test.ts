@@ -117,6 +117,39 @@ describe.each(["worker", "direct"] as const)(
       expect(await Promise.all(["a", "b", "c"].map((id) => has(id)))).toEqual([true, true, true]);
     });
 
+    it("tells followers after a write is stored: once for a scope that commits, never for one that rolls back, a read, or the disk upkeep", async () => {
+      const { has, repository, unitOfWork, write } = await prepare();
+      const changes = repository.storedChanges();
+      const heard: number[] = [];
+      const seenWhenTold: Promise<boolean>[] = [];
+      const leave = changes.subscribe(() => {
+        heard.push(changes.version());
+        seenWhenTold.push(has("a"));
+      });
+      await has("a");
+      await repository.checkpoint();
+      expect(heard).toEqual([]);
+      await write("a");
+      expect(heard).toEqual([1]);
+      await expect(
+        unitOfWork.run(async () => {
+          await write("b");
+          throw new Error("SCOPE_BOOM");
+        }),
+      ).rejects.toThrow("SCOPE_BOOM");
+      expect(heard).toEqual([1]);
+      await unitOfWork.run(async () => {
+        await write("b");
+        await write("c");
+      });
+      expect(heard).toEqual([1, 2]);
+      expect(await Promise.all(seenWhenTold)).toEqual([true, true]);
+      leave();
+      await write("after");
+      expect(heard).toEqual([1, 2]);
+      expect(changes.version()).toBe(3);
+    });
+
     it("lets a scope in progress finish and commit before closing the repository", async () => {
       const { repository, unitOfWork, write } = await prepare();
       const scoped = unitOfWork.run(async () => {

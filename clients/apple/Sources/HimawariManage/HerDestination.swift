@@ -99,6 +99,16 @@ struct HerDestination: View {
             MailboxAccountsPage(store: workspace.mailbox)
         case .mailboxAccount(let address):
             MailboxAccountPage(store: workspace.mailbox, address: address)
+        case .phone:
+            PhoneHomePage(store: workspace.phone)
+        case .phoneCalls:
+            PhoneCallsPage(store: workspace.phone)
+        case .phoneCall(let id):
+            PhoneCallPage(store: workspace.phone, callId: id)
+        case .phoneShops:
+            PhoneShopsPage(store: workspace.phone)
+        case .phoneLimit:
+            PhoneLimitPage(store: workspace.phone) { path.leave(page) }
         case .doneActions:
             DoneActionsPage(store: workspace.doneActions, files: workspace.files)
         case .doneAction(let id):

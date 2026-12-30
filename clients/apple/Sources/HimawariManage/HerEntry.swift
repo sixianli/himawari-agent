@@ -30,6 +30,7 @@ enum HerEntry: String, CaseIterable, Sendable {
     case files
     case projects
     case mailbox
+    case phone
     case settings
     case personalization
     case notifications
@@ -46,7 +47,7 @@ enum HerEntry: String, CaseIterable, Sendable {
         switch self {
         case .timers, .tasks, .doneActions, .owed: .matters
         case .soul, .memory, .skills: .own
-        case .files, .projects, .mailbox: .kept
+        case .files, .projects, .mailbox, .phone: .kept
         case .settings: .more
         case .personalization, .notifications, .voice, .dataAndApps: .using
         case .passwords, .noMoreAsking, .yourData, .devices: .guarding
@@ -66,6 +67,7 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .owed: M.owedTitle
         case .timers: M.timersTitle
         case .mailbox: M.mailboxTitle
+        case .phone: M.phoneTitle
         case .settings: M.settingsTitle
         case .developer: M.developerTitle
         case .personalization: M.personalizationTitle
@@ -92,6 +94,7 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .owed: .receipt
         case .timers: .alarm
         case .mailbox: .mail
+        case .phone: .phone
         case .settings: .settings
         case .developer: .terminal2
         case .personalization: .user

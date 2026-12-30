@@ -39,6 +39,7 @@ import type {
   ThreadRepositoryPort,
   ThreadRunAnswersQuery,
   ThreadRunBackgroundCommand,
+  ThreadRunSelection,
   ThreadRunSummaryRecord,
   ThreadSearchProjectionInput,
   ThreadSearchProjectionSource,
@@ -70,6 +71,7 @@ import {
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { chatAppOfRun, openChatAppTurn } from "./chat-app-origin.ts";
+import { noteAnswerStarted, placeAnswer } from "./sqlite-answer-places.ts";
 import {
   carryOwnerWords,
   readCarriedOwnerWords,
@@ -153,6 +155,7 @@ interface MessageRow {
   readonly internal: number;
   readonly fromChatApp: string | null;
   readonly sentToChatApp: string | null;
+  readonly answersBelow: number | null;
 }
 
 interface TaskBindingRow {
@@ -216,7 +219,9 @@ const MESSAGE_SELECT = `SELECT id, owner_id AS ownerId, agent_id AS agentId,
     JOIN chat_app_turns turn ON turn.run_id = delivery.run_id
     WHERE delivery.subject = thread_messages.id AND delivery.kind = 'answer'
       AND delivery.state = 'sent'
-  ) END AS sentToChatApp
+  ) END AS sentToChatApp,
+  (SELECT place.below FROM answer_places place WHERE place.message_id = thread_messages.id)
+    AS answersBelow
   FROM thread_messages`;
 
 export function appendThreadGatewayEventInTransaction(
@@ -326,6 +331,30 @@ const SAID_IN_MAIN_CHAT_SQL = `SELECT * FROM (
 ) WHERE place > @afterSequence AND (@through IS NULL OR place <= @through)
 ORDER BY place, committedAt, id`;
 
+const chosenRunsSql = (only: ThreadRunSelection) =>
+  [
+    ...(only.unfinished
+      ? [
+          `SELECT id FROM runs WHERE thread_id = @threadId
+            AND status NOT IN ('completed', 'failed', 'cancelled')`,
+        ]
+      : []),
+    ...(only.changedSince === undefined
+      ? []
+      : [
+          `SELECT id FROM runs WHERE owner_id = @ownerId AND agent_id = @agentId
+            AND updated_at >= @changedSince`,
+        ]),
+    ...(only.runIds === undefined ? [] : ["SELECT value FROM json_each(@runIds)"]),
+    ...(only.started === undefined
+      ? []
+      : [
+          `SELECT id FROM runs WHERE thread_id = @threadId
+            ${only.started.after === null ? "" : "AND created_at > @startedAfter"}
+            ${only.started.through === null ? "" : "AND created_at <= @startedThrough"}`,
+        ]),
+  ].join(" UNION ALL ") || "SELECT NULL";
+
 const IN_BACKGROUND_SQL = `r.status NOT IN ('completed', 'failed', 'cancelled')
   AND h.task_ref IS NULL
   AND (
@@ -430,6 +459,15 @@ export class SqliteThreadOperations {
         return listSetAside(this.database, (payload as { input: SetAsideLookup }).input);
       case "thread.readRoundFacts":
         return readRoundFacts(this.database, (payload as { query: RoundFactsQuery }).query);
+      case "thread.noteAnswerStarted":
+        return this.database
+          .transaction(() =>
+            noteAnswerStarted(
+              this.database,
+              (payload as { input: Parameters<typeof noteAnswerStarted>[1] }).input,
+            ),
+          )
+          .immediate();
       case "thread.decideOwnerWords":
         return this.database
           .transaction(() =>
@@ -502,11 +540,21 @@ export class SqliteThreadOperations {
         return this.listRunAnswers((payload as { query: ThreadRunAnswersQuery }).query);
       case "thread.listRoundsInBackground": {
         const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
-        return this.listRuns(input.ownerId, input.agentId, input.threadId, IN_BACKGROUND_SQL);
+        return this.listRuns(input.ownerId, input.agentId, input.threadId, {
+          which: IN_BACKGROUND_SQL,
+          only: { unfinished: true },
+        });
       }
       case "thread.listRuns": {
-        const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
-        return this.listRuns(input.ownerId, input.agentId, input.threadId);
+        const input = payload as {
+          ownerId: OwnerId;
+          agentId: AgentId;
+          threadId: ThreadId;
+          only?: ThreadRunSelection;
+        };
+        return this.listRuns(input.ownerId, input.agentId, input.threadId, {
+          ...(input.only ? { only: input.only } : {}),
+        });
       }
       case "thread.listGatewayEvents": {
         const input = payload as {
@@ -1248,12 +1296,14 @@ export class SqliteThreadOperations {
     internal,
     fromChatApp,
     sentToChatApp,
+    answersBelow,
     ...row
   }: MessageRow): ProductThreadMessage {
     return {
       ...row,
       ...(fromChatApp === null ? {} : { fromChatApp }),
       ...(sentToChatApp === null ? {} : { sentToChatApp }),
+      ...(answersBelow === null ? {} : { answersBelow: answersBelow === 1 }),
       ...(internal === 1 ? { internal: true as const } : {}),
       dataClassification: storedClassification(row.dataClassification),
       id: row.id as MessageId,
@@ -1342,6 +1392,8 @@ export class SqliteThreadOperations {
           run.turnId,
           input.runId,
         );
+      if ((input.role ?? "agent") === "agent")
+        placeAnswer(this.database, { ...input, written: false });
       const nextRevision = current.revision + 1;
       this.database
         .prepare(
@@ -2230,6 +2282,9 @@ export class SqliteThreadOperations {
     const current = this.read(input.ownerId, input.agentId, threadId);
     if (!current || current.status !== "active" || !payload) return;
     const sequence = current.messageWatermark + 1;
+    const messageId = `stopped:${createHash("sha256")
+      .update(JSON.stringify([input.ownerId, input.agentId, input.runId]))
+      .digest("hex")}`;
     this.database
       .prepare(
         `INSERT INTO thread_messages (
@@ -2238,9 +2293,7 @@ export class SqliteThreadOperations {
         ) VALUES (?, ?, ?, ?, 1, ?, 'agent', ?, ?, ?, ?, ?, 'partial', ?)`,
       )
       .run(
-        `stopped:${createHash("sha256")
-          .update(JSON.stringify([input.ownerId, input.agentId, input.runId]))
-          .digest("hex")}`,
+        messageId,
         input.ownerId,
         input.agentId,
         threadId,
@@ -2252,6 +2305,7 @@ export class SqliteThreadOperations {
         input.runId,
         this.runStartedInternally(input.ownerId, input.agentId, input.runId) ? 1 : 0,
       );
+    placeAnswer(this.database, { ...input, messageId, written: true });
     const changed = this.database
       .prepare(
         "UPDATE threads SET revision = ?, message_watermark = ?, updated_at = ? WHERE id = ? AND revision = ?",
@@ -2334,6 +2388,7 @@ export class SqliteThreadOperations {
             ? 1
             : 0,
         );
+      placeAnswer(this.database, { ...input, written: true });
       this.database
         .prepare("UPDATE turns SET committed_at = ? WHERE id = ?")
         .run(input.committedAt, input.turnId);
@@ -2554,6 +2609,13 @@ export class SqliteThreadOperations {
           query.limit,
           "transcript",
         );
+        const last = messages.at(-1);
+        const more =
+          last !== undefined &&
+          messages.length === query.limit &&
+          last.sequence < thread.messageWatermark;
+        const before = this.committedThrough(query.threadId, query.afterSequence);
+        const said = messages.flatMap(({ runId }) => (runId ? [runId] : []));
         return {
           thread,
           messages,
@@ -2561,15 +2623,29 @@ export class SqliteThreadOperations {
             query,
             messages.length === query.limit ? (messages.at(-1)?.sequence ?? null) : null,
           ),
-          runs: this.listRuns(
-            query.ownerId,
-            query.agentId,
-            query.threadId,
-            `${SHOWN_IN_CHAT_SQL} AND NOT ${isMakerSql("r.thread_id")} AND ${spokenToOwnerSql("r.thread_id", "r.id")}`,
-          ),
+          runs: this.listRuns(query.ownerId, query.agentId, query.threadId, {
+            which: `${SHOWN_IN_CHAT_SQL} AND NOT ${isMakerSql("r.thread_id")} AND ${spokenToOwnerSql("r.thread_id", "r.id")}`,
+            ...(more
+              ? { only: { runIds: said, started: { after: before, through: last.committedAt } } }
+              : query.runs === "page" && before
+                ? { only: { runIds: said, changedSince: before, unfinished: true as const } }
+                : {}),
+          }),
         };
       })
       .deferred();
+  }
+
+  private committedThrough(threadId: ThreadId, sequence: number): string | null {
+    return (
+      (this.database
+        .prepare(
+          `SELECT committed_at FROM thread_messages WHERE thread_id = ? AND sequence <= ?
+            ORDER BY sequence DESC LIMIT 1`,
+        )
+        .pluck()
+        .get(threadId, sequence) as string | undefined) ?? null
+    );
   }
 
   private listSaidInMainChat(
@@ -3105,8 +3181,17 @@ export class SqliteThreadOperations {
     ownerId: OwnerId,
     agentId: AgentId,
     threadId: ThreadId,
-    which = SHOWN_IN_CHAT_SQL,
+    { which = SHOWN_IN_CHAT_SQL, only }: { which?: string; only?: ThreadRunSelection } = {},
   ): readonly ThreadRunSummaryRecord[] {
+    const chosen = {
+      ownerId,
+      agentId,
+      threadId,
+      ...(only?.changedSince === undefined ? {} : { changedSince: only.changedSince }),
+      ...(only?.runIds === undefined ? {} : { runIds: JSON.stringify(only.runIds) }),
+      ...(only?.started?.after ? { startedAfter: only.started.after } : {}),
+      ...(only?.started?.through ? { startedThrough: only.started.through } : {}),
+    };
     const rows = this.database
       .prepare(
         `SELECT r.id AS runId, r.revision, r.status, r.created_at AS createdAt,
@@ -3116,12 +3201,14 @@ export class SqliteThreadOperations {
         FROM runs r
         LEFT JOIN run_background_holds h ON h.run_id = r.id AND h.owner_id = r.owner_id
           AND h.agent_id = r.agent_id AND h.released_at IS NULL
-        WHERE r.owner_id = ? AND r.agent_id = ? AND r.thread_id = ?
+        WHERE r.owner_id = @ownerId AND r.agent_id = @agentId
+          AND ${only ? `+r.thread_id = @threadId AND r.id IN (${chosenRunsSql(only)})` : "r.thread_id = @threadId"}
           AND ${which}
         GROUP BY r.id
         ORDER BY r.created_at, r.id`,
       )
-      .all(ownerId, agentId, threadId) as RunSummaryRow[];
+      .all(chosen) as RunSummaryRow[];
+    if (rows.length === 0) return [];
     const commands = new Map<string, ThreadRunBackgroundCommand[]>();
     for (const hold of this.database
       .prepare(
@@ -3129,10 +3216,16 @@ export class SqliteThreadOperations {
           output_ref AS outputRef, started_at AS startedAt, deadline_at AS deadlineAt,
           released_at AS endedAt, outcome, notice_run_id AS noticeRunId
         FROM run_background_holds
-        WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
+        WHERE owner_id = @ownerId AND agent_id = @agentId AND thread_id = @threadId
+          ${only ? "AND run_id IN (SELECT value FROM json_each(@listed))" : ""}
         ORDER BY started_at, task_ref`,
       )
-      .all(ownerId, agentId, threadId) as (ThreadRunBackgroundCommand & { runId: string })[]) {
+      .all({
+        ownerId,
+        agentId,
+        threadId,
+        ...(only ? { listed: JSON.stringify(rows.map(({ runId }) => runId)) } : {}),
+      }) as (ThreadRunBackgroundCommand & { runId: string })[]) {
       const { runId, ...command } = hold;
       commands.set(runId, [...(commands.get(runId) ?? []), Object.freeze(command)]);
     }

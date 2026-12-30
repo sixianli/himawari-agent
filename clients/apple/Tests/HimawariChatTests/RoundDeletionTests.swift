@@ -30,6 +30,14 @@ struct RoundDeletionTests {
         #expect(ChatRow.placing(try deleted(at: 1), in: []).map(\.id) == ["deleted"])
     }
 
+    @Test("ADR 0430") func theDeletedLineNeverComesBetweenAQuestionAndItsLaterAnswer() throws {
+        let rows: [ChatRow] = [
+            .message(try message("m1", 1, run: "run:a")), .message(try message("m4", 4, run: "run:a", role: "agent")),
+            .message(try message("m5", 5, run: "run:c")),
+        ]
+        #expect(ChatRow.placing(try deleted(at: 2), in: rows, staysWithItsQuestion: { $0 == "m4" }).map(\.id).firstIndex(of: "deleted") == 2)
+    }
+
     @Test func theDeletedLineStandsUnderTheAnswerThatOfferedTheDeletion() throws {
         let offered = try JSONDecoder().decode(OfferedDeletion.self, from: Data(#"{"threadId":null,"messageIds":["m0"],"days":null}"#.utf8))
         let deleted = DeletedRounds(pick: .offered(OfferedDeletionPick(offered: offered, under: try message("m2", 2, run: "run:a", role: "agent"))), rounds: 1)
@@ -45,7 +53,7 @@ struct RoundDeletionTests {
     }
 
     @Test func theLineUnderWordsHandedToAnotherJobGoesWithTheRoundThatSaidThem() throws {
-        let receipt = ChatRow.receipt(ReceiptRow(messageId: "m5", kind: .joined, job: "订票", heardAt: nil))
+        let receipt = ChatRow.receipt(ReceiptRow(messageId: "m5", note: .heard(job: nil)))
         let rows = try [rows()[2], receipt, rows()[3]]
         let marks = RoundMark.marks(in: rows, picking: RoundPicking(rounds: ["run:c"]))
         #expect(rows.map { marks[$0.id]?.picked } == [true, true, true])

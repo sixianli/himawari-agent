@@ -205,6 +205,13 @@ final class SuspendingPushTransport: PushRegistrationTransport, @unchecked Senda
         #expect(start["activityRef"] == "")
     }
 
+    @Test func phoneCallTokensRegisterUnderTheirOwnKind() throws {
+        let start = PushRegistrationRequest(slot: .phoneCallStart, token: "04", environment: "production", topic: "win.siyi.himawari", locale: "ja")
+        let card = PushRegistrationRequest(slot: .phoneCall("call-1"), token: "05", environment: "production", topic: "win.siyi.himawari", locale: "ja")
+        #expect([start.pushType, start.activityKind, start.activityRef] == ["liveactivity", "phone_call", ""])
+        #expect([card.pushType, card.activityKind, card.activityRef] == ["liveactivity", "phone_call", "call-1"])
+    }
+
     @Test func anEndedActivityIsNotRegisteredAgainWhenTheDeviceReconnects() async {
         let transport = FakePushTransport()
         let sync = sync(transport)

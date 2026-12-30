@@ -31,7 +31,11 @@ struct HerEntryRows: View {
     }
 
     private func value(_ entry: HerEntry) -> String? {
-        entry == .mailbox ? workspace.mailboxPausedWords : nil
+        switch entry {
+        case .mailbox: workspace.mailboxPausedWords
+        case .phone: workspace.phoneOffWords
+        default: nil
+        }
     }
 }
 
@@ -49,6 +53,7 @@ extension HerEntry {
         case .owed: .owed
         case .timers: .timers
         case .mailbox: .mailbox
+        case .phone: .phone
         case .personalization: .personalization
         case .notifications: .notifications
         case .voice: .voice

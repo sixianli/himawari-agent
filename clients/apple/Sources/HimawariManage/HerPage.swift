@@ -84,6 +84,11 @@ public struct HerPage: View {
         case mailboxOwners
         case mailboxAccounts
         case mailboxAccount(String)
+        case phone
+        case phoneCalls
+        case phoneCall(String)
+        case phoneShops
+        case phoneLimit
         case doneActions
         case doneAction(String)
         case doneActionBatch(String)
@@ -181,6 +186,11 @@ public struct HerPage: View {
             case .mailboxOwners: "mailbox-owners"
             case .mailboxAccounts: "mailbox-accounts"
             case .mailboxAccount: "mailbox-account"
+            case .phone: "phone"
+            case .phoneCalls: "phone-calls"
+            case .phoneCall: "phone-call"
+            case .phoneShops: "phone-shops"
+            case .phoneLimit: "phone-limit"
             case .doneActions: "done-actions"
             case .doneAction: "done-action"
             case .doneActionBatch: "done-action-batch"

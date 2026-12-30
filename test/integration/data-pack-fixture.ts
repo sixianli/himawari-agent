@@ -1,4 +1,4 @@
-import type { PayloadRecord, PhoneCallPapers } from "@himawari-agent/application";
+import type { PayloadRecord, PhoneCallPapers, PhoneMessage } from "@himawari-agent/application";
 import type { OwedContent } from "../../apps/agent-service/src/production-owed.ts";
 import {
   encodeSkillFiles,
@@ -235,6 +235,7 @@ export async function seedOwed(
   id: string,
   status: string,
   content: OwedContent,
+  messageIds: readonly string[] = [],
 ): Promise<void> {
   side.database
     .prepare(
@@ -255,13 +256,20 @@ export async function seedOwed(
         owner_message_id, changed_at) VALUES (?, 1, 'call', 'run', ?, ?, NULL, ?)`,
     )
     .run(id, status, ref, T0);
+  for (const messageId of messageIds)
+    side.database
+      .prepare(
+        `INSERT INTO owed_requests (owed_id, message_id, change_key, run_id, recorded_at)
+        VALUES (?, ?, 'call', 'run', ?)`,
+      )
+      .run(id, messageId, T0);
 }
 
 export async function seedPhoneCall(
   side: Side,
   seed: {
     readonly id: string;
-    readonly papers: PhoneCallPapers;
+    readonly papers: PhoneCallPapers | PhoneMessage;
     readonly callAt?: string;
     readonly createdAt: string;
   },
@@ -272,14 +280,16 @@ export async function seedPhoneCall(
     .prepare(
       `INSERT INTO phone_calls (id, owner_id, agent_id, direction, content_ref, tries,
         tries_allowed, yen_hundredths, held_yen_hundredths, call_at, ended_at, created_at)
-      VALUES (?, ?, ?, 'placed', ?, ?, 2, 1056, 0, ?, ?, ?)`,
+      VALUES (?, ?, ?, ?, ?, ?, 2, ?, 0, ?, ?, ?)`,
     )
     .run(
       seed.id,
       side.ownerId,
       side.agentId,
+      "plan" in seed.papers ? "placed" : "received",
       ref,
-      seed.papers.tries.length,
+      "plan" in seed.papers ? seed.papers.tries.length : 1,
+      "plan" in seed.papers ? 1056 : 0,
       seed.callAt ?? null,
       seed.callAt ? null : seed.createdAt,
       seed.createdAt,

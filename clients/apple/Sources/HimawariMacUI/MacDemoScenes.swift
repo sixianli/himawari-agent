@@ -24,13 +24,15 @@ enum MacDemoScene: String, CaseIterable {
     case chatApproval = "mac-8-chat-approval"
     case chatNothingToApprove = "mac-8b-chat-nothing-to-approve"
     case chatTable = "mac-8d-chat-table"
+    case chatTwoQuestions = "mac-8e-chat-two-questions"
+    case chatAnsweredBelow = "mac-8f-chat-answered-below"
     case chatApprovalBehind = "mac-8c-chat-approval-behind-another-window"
 
     var inFront: Bool { self != .chatApprovalBehind }
 
     var settles: TimeInterval {
         switch self {
-        case .chatApproval, .chatNothingToApprove, .chatApprovalBehind, .chatTable: 3
+        case .chatApproval, .chatNothingToApprove, .chatApprovalBehind, .chatTable, .chatTwoQuestions, .chatAnsweredBelow: 3
         default: 0.4
         }
     }
@@ -170,6 +172,10 @@ enum MacDemo {
             return chatWindow(waiting: scene != .chatNothingToApprove)
         case .chatTable:
             return chatWindow(waiting: false, chat: DemoChatFixtures.phraseTable())
+        case .chatTwoQuestions:
+            return chatWindow(waiting: false, chat: DemoChatFixtures.twoQuestions(.bothAnswered))
+        case .chatAnsweredBelow:
+            return chatWindow(waiting: false, chat: DemoChatFixtures.twoQuestions(.secondAnsweredFirst))
         }
     }
 

@@ -166,7 +166,13 @@ private struct MacApprovalDetail: View {
     @State private var allowFor: ApprovalAllowFor = .once
     @State private var passwordAsk: PasswordAsk?
     @Environment(\.openBrowserLive) private var openBrowserLive
+    @Environment(\.openPhoneCall) private var openPhoneCall
     @Environment(\.heldFileStore) private var heldFiles
+
+    private var phoneCall: PhoneCard? {
+        guard waiting, let callId = approval.display?.phoneCallId else { return nil }
+        return model.phoneCards?.cards[callId]
+    }
 
     private var facts: [PendingApproval.Card.Row] {
         (approval.display?.card?.rows ?? []) + (approval.display?.card?.fields ?? [])
@@ -181,9 +187,12 @@ private struct MacApprovalDetail: View {
             if let purchase = approval.display?.purchase {
                 PaymentHeadline(purchase: purchase, notices: approval.display?.card?.warnings ?? [])
             }
+            if phoneCall != nil { ApprovalFacts(approval: approval, phoneCards: model.phoneCards) }
             DetailRows {
-                ForEach(Array(facts.enumerated()), id: \.offset) { _, row in
-                    DetailRow(row.label, row.shown, link: row.link)
+                if phoneCall == nil {
+                    ForEach(Array(facts.enumerated()), id: \.offset) { _, row in
+                        DetailRow(row.label, row.shown, link: row.link)
+                    }
                 }
                 DetailRow(L.text("approval.why"), ApprovalWords.why(approval))
                 if let origin = approval.display?.origin {
@@ -193,7 +202,7 @@ private struct MacApprovalDetail: View {
                     DetailRow(L.text("approval.result"), L.text("approval.status.\(approval.status)"))
                 }
             }
-            if approval.display?.purchase == nil {
+            if approval.display?.purchase == nil, phoneCall == nil {
                 ForEach(Array((approval.display?.card?.warnings ?? []).enumerated()), id: \.offset) { _, warning in
                     Text(warning)
                         .hmType(DesignTokens.TypeScale.body)
@@ -234,6 +243,9 @@ private struct MacApprovalDetail: View {
             if let problem = model.notices[approval.id]?.text ?? model.problem { FailureNote(problem) }
         }
         .modifier(PasswordCardPresentation(model: model, ask: $passwordAsk))
+        .task(id: approval.display?.phoneCallId) {
+            if waiting, let callId = approval.display?.phoneCallId { await model.phoneCards?.load(callId) }
+        }
     }
 
     private func enterPassword() {
@@ -250,7 +262,10 @@ private struct MacApprovalDetail: View {
     }
 
     private func decide(_ approved: Bool) {
-        Task { await model.respond(approval, approved: approved, allowFor: approved ? allowFor : .once) }
+        let calling = approved ? model.phoneCards?.callingNow(approval.display?.phoneCallId) : nil
+        Task {
+            if await model.respond(approval, approved: approved, allowFor: approved ? allowFor : .once), let calling { openPhoneCall?(calling) }
+        }
     }
 }
 #endif

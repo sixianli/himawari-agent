@@ -22,7 +22,7 @@ import Testing
             messages: [Chat.message("q1", .owner, run: "r1"), Chat.message("q2", .owner, run: "r2"), Chat.message("tip", .agent, run: "event"), Chat.message("tip2", .agent, run: "event")],
             runs: [waiting, spoke, silent]
         )
-        #expect(try index.entries[#require(index.placeForApproval(of: waiting))] == .process(.init(messageId: "q1", runId: "r1", resultId: nil)))
+        #expect(try index.entries[#require(index.placeForApproval(of: waiting))] == .process(.init(messageId: "q1", runId: "r1")))
         #expect(try index.entries[#require(index.placeForApproval(of: spoke))] == .message(Chat.message("tip2", .agent, run: "event")))
         #expect(index.placeForApproval(of: silent) == nil)
     }
@@ -33,6 +33,8 @@ import Testing
         #expect(index.covers(messages: messages, runs: [Chat.run("r1", for: "q1", Chat.step("二"))]))
         #expect(!index.covers(messages: messages, runs: [Chat.run("r1", for: "q1", .waiting)]))
         #expect(!index.covers(messages: messages, runs: [Chat.run("r1", for: "q1", Chat.step("一"), inBackground: true)]))
+        #expect(!index.covers(messages: messages, runs: [Chat.run("r1", for: "q1", Chat.step("一"))], writing: ["r1"]))
+        #expect(!index.covers(messages: messages, runs: [Chat.run("r1", for: "q1", Chat.step("一"), below: true)]))
         #expect(!index.covers(messages: messages + [Chat.message("a1", .agent, run: "r1")], runs: [Chat.run("r1", for: "q1", Chat.step("一"))]))
     }
 }

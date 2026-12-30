@@ -27,6 +27,7 @@ enum MacWindowShot {
         case payment
         case handOver = "hand-over"
         case chrome
+        case phone
     }
 
     enum Project: String, CaseIterable {
@@ -46,6 +47,7 @@ enum MacWindowShot {
     case installing
     case projectChanges
     case projectPlan
+    case phoneCall
     case project(Project)
     case deletion(Deletion)
     case chat(Chat)
@@ -53,7 +55,7 @@ enum MacWindowShot {
 
     static let all: [MacWindowShot] =
         ([.chat] + HerSection.allCases.map(MacDestination.her)).map(MacWindowShot.page)
-        + Asking.allCases.map(MacWindowShot.asking) + [.installing, .projectChanges, .projectPlan]
+        + Asking.allCases.map(MacWindowShot.asking) + [.installing, .projectChanges, .projectPlan, .phoneCall]
         + Project.allCases.map(MacWindowShot.project)
         + Deletion.allCases.map(MacWindowShot.deletion)
         + Chat.allCases.map(MacWindowShot.chat)
@@ -66,6 +68,7 @@ enum MacWindowShot {
         case .installing: "skills-installing"
         case .projectChanges: "project-changes"
         case .projectPlan: "project-plan"
+        case .phoneCall: "phone-call"
         case .project(let shot): "project-\(shot.rawValue)"
         case .deletion(let shot): "deletion-\(shot.rawValue)"
         case .chat(let shot): "chat-\(shot.rawValue)"
@@ -125,7 +128,7 @@ enum MacWindowDemo {
                 guard await staysOpen(shot, in: main) else { continue }
                 await capture(window, as: folder.appendingPathComponent("\(shot.name)-\(look.name).png"))
                 switch shot {
-                case .projectChanges, .projectPlan, .deletion: window.close()
+                case .projectChanges, .projectPlan, .phoneCall, .deletion: window.close()
                 default: break
                 }
             }
@@ -164,6 +167,8 @@ enum MacWindowDemo {
             return pane(ProjectsDemo.reading())
         case .projectPlan:
             return pane(PaneStack { ProjectsDemo.planPage(ProjectsDemo.led) })
+        case .phoneCall:
+            return pane(PhoneCallPageDemo())
         case .project(let shot):
             main.side.close()
             main.selection = .her(.memory)
@@ -221,6 +226,7 @@ enum MacWindowDemo {
         case .payment: .demoPayment(runId: DemoChatFixtures.opensSiteRunId)
         case .handOver: .demoHandOver(runId: DemoChatFixtures.opensSiteRunId)
         case .chrome: .demoMacChrome(away: false)
+        case .phone: .demoPhoneCard(runId: DemoChatFixtures.opensSiteRunId)
         }
     }
 
