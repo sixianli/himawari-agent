@@ -376,8 +376,8 @@ extension XCUIApplication {
     func openAllTasks() {
         let door = buttons["chat.tasks"].firstMatch
         if keyboards.firstMatch.exists {
-            let start = windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: windows.firstMatch.frame.height * 0.65)))
+            let window = windows.firstMatch
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
         }
         XCTAssertTrue(door.waitForExistence(timeout: 10), "the chat has no tasks button")
         door.tap()
