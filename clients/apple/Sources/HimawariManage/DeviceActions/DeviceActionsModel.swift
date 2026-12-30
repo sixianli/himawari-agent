@@ -42,6 +42,10 @@ public final class DeviceActionsModel {
 
     @ObservationIgnored private let api: DeviceAPI?
     @ObservationIgnored private let send: Send?
+    #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
+    typealias FillsPage = @MainActor (PasswordEntry) async -> PasswordFilled
+    @ObservationIgnored var fillsPage: FillsPage?
+    #endif
     @ObservationIgnored private let executor: DeviceActionExecutor?
     @ObservationIgnored private let confirm: DeviceKeySigner?
     @ObservationIgnored private let store: LocalStore?
@@ -277,8 +281,69 @@ public final class DeviceActionsModel {
         return left.filter { $0.intent.runId == runId }.max { $0.requestedAt < $1.requestedAt }
     }
 
-    public func signIn(_ approval: PendingApproval, values: [BrowserSignInField: String]) async -> BrowserSignInOutcome? {
+    public func passwordAsk(in threadId: String) -> PendingApproval? {
+        pending
+            .filter { $0.intent.threadId == threadId && $0.asksForPassword }
+            .max { $0.requestedAt < $1.requestedAt }
+    }
+
+    #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
+    enum PasswordFilled: Sendable {
+        case filled(PasswordSaid)
+        case refused(code: String)
+        case notKept(PasswordRefusal)
+    }
+
+    func fill(_ approval: PendingApproval, entry: PasswordEntry) async -> PasswordFilled? {
+        if let fillsPage {
+            let filled = await fillsPage(entry)
+            if case .filled = filled { await respond(approval, approved: true) }
+            return filled
+        }
+        switch approval.display?.passwordAsk?.use {
+        case PendingApproval.PasswordFor.file: return await openFile(approval, entry: entry)
+        case PendingApproval.PasswordFor.vault: return await keepAsked(approval, entry: entry)
+        default: return await signIn(approval, entry: entry)
+        }
+    }
+
+    private func openFile(_ approval: PendingApproval, entry: PasswordEntry) async -> PasswordFilled? {
         guard let api, !busy.contains(approval.id) else { return nil }
+        busy.insert(approval.id)
+        let opening: PasswordOpening
+        do {
+            opening = try await api.open(approvalRequestId: approval.id, with: entry.password)
+        } catch {
+            busy.remove(approval.id)
+            return nil
+        }
+        if case let .refused(code) = opening {
+            busy.remove(approval.id)
+            return .refused(code: code)
+        }
+        return await settle(approval, .opened, api: api)
+    }
+
+    private func keepAsked(_ approval: PendingApproval, entry: PasswordEntry) async -> PasswordFilled? {
+        guard let api, let confirm, !busy.contains(approval.id) else { return nil }
+        busy.insert(approval.id)
+        if let refusal = await PasswordKeeper.keep(entry, api: api, confirmKey: confirm) {
+            busy.remove(approval.id)
+            return .notKept(refusal)
+        }
+        return await settle(approval, .saved, api: api)
+    }
+
+    private func settle(_ approval: PendingApproval, _ outcome: PasswordOutcome, api: DeviceAPI) async -> PasswordFilled {
+        let said = await api.say(outcome, in: approval.intent.threadId)
+        busy.remove(approval.id)
+        await respond(approval, approved: true)
+        return .filled(said)
+    }
+
+    private func signIn(_ approval: PendingApproval, entry: PasswordEntry) async -> PasswordFilled? {
+        guard let api, let signIn = approval.display?.handOver?.signIn, !busy.contains(approval.id) else { return nil }
+        let values = Dictionary(uniqueKeysWithValues: signIn.fields.map { ($0, $0 == .username ? entry.username : entry.password) })
         busy.insert(approval.id)
         let outcome: BrowserSignInOutcome
         do {
@@ -287,23 +352,19 @@ public final class DeviceActionsModel {
             busy.remove(approval.id)
             return nil
         }
-        busy.remove(approval.id)
-        if case .filled = outcome { await respond(approval, approved: true) }
-        return outcome
+        if case let .refused(code) = outcome {
+            busy.remove(approval.id)
+            return .refused(code: code)
+        }
+        let saved = entry.keeps ? await save(entry) : false
+        return await settle(approval, saved ? .filledAndSaved : .filled, api: api)
     }
 
-    #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
-    func saveLogin(host: String, values: [BrowserSignInField: String]) async {
-        guard let api, let confirm else { return }
-        let vault = VaultAssembly.model(api: api, confirmKey: confirm)
-        await vault.load()
-        let stored = Dictionary(uniqueKeysWithValues: values.map { ($0.key.rawValue, $0.value) })
-        let item = VaultItemValues(name: host, kind: .login, origins: ["https://\(host)"], values: stored, backgroundAllowed: false)
-        do {
-            try await vault.add(item)
-        } catch {
-            problem = DeviceActionsText.loginNotSaved
-        }
+    private func save(_ entry: PasswordEntry) async -> Bool {
+        guard let api, let confirm else { return false }
+        let refusal = await PasswordKeeper.keep(entry, api: api, confirmKey: confirm)
+        if refusal != nil { problem = DeviceActionsText.loginNotSaved }
+        return refusal == nil
     }
     #endif
 

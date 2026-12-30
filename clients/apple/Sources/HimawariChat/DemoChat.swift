@@ -641,6 +641,14 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func passwordFor(_ words: String) -> DemoChatState {
+        osaka(
+            messages: [message("m1", 1, role: "owner", runId: handOverRunId, at: todayAt(18, 2))],
+            runs: [.waiting(handOverRunId, for: "m1", status: "awaiting_approval")],
+            texts: ["text:m1": words]
+        )
+    }
+
     private static func handOverStep(waiting: Bool) -> [ExecutionRecord] {
         [
             ExecutionRecord(id: "h0", sequence: 0, itemId: "hand-over", kind: .status, phase: .updated, name: BrowserPlace.ownComputer.recordName, occurredAt: todayAt(14, 48).addingTimeInterval(9)),
@@ -755,6 +763,17 @@ public enum DemoChatFixtures {
             messages: [message("m1", 1, role: "owner", at: start), reply],
             runs: [.done("run:0a", for: "m1")],
             texts: ["text:m1": "那家店只接电话，帮我订位。", "text:m2": "我还打不了电话，先欠着。"]
+        )
+    }
+
+    public static func waiting() -> DemoChatState {
+        let start = todayAt(8, 5)
+        var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(21))
+        reply["waitNotices"] = [["itemId": "wait-news", "tool": "联网搜索"]]
+        return osaka(
+            messages: [message("m1", 1, role: "owner", at: start), reply],
+            runs: [.done("run:0a", for: "m1")],
+            texts: ["text:m1": "今日新闻", "text:m2": "联网搜索现在坏了，换读网页也没读到今天的新闻。我等着它，好了就接着办。"]
         )
     }
 

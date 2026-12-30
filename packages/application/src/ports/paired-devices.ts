@@ -1,4 +1,5 @@
 import type { AgentId, OwnerId } from "@himawari-agent/domain";
+import type { ProductSessionRecord } from "./identity.js";
 
 export const PAIRED_DEVICE_KINDS = ["iphone", "watch", "mac"] as const;
 export type PairedDeviceKind = (typeof PAIRED_DEVICE_KINDS)[number];
@@ -95,7 +96,24 @@ export type SignInDeviceResult =
   | { readonly kind: "passkey_unknown" }
   | { readonly kind: "passkey_exists" };
 
-export type NonceRecordResult = "accepted" | "replayed" | "full";
+export interface PairedDeviceRequester {
+  readonly device: PairedDevice;
+  readonly session: Pick<
+    ProductSessionRecord,
+    "id" | "ownerId" | "deviceId" | "authenticationRef" | "status"
+  > | null;
+}
+
+export interface DeviceRequestNonce {
+  readonly nonce: string;
+  readonly expiresAt: string;
+}
+
+export interface DeviceRequestRecord {
+  readonly deviceId: string;
+  readonly lastSeenAt: string;
+  readonly nonces: readonly DeviceRequestNonce[];
+}
 
 export interface PairedDeviceStorePort {
   listPasskeys(input: PairedDeviceScope): Promise<readonly OwnerPasskey[]>;
@@ -130,14 +148,9 @@ export interface PairedDeviceStorePort {
       readonly now: string;
     },
   ): Promise<PairedDevice>;
-  recordNonce(input: {
-    readonly deviceId: string;
-    readonly nonce: string;
-    readonly now: string;
-    readonly expiresAt: string;
-    readonly maximumRetained: number;
-  }): Promise<NonceRecordResult>;
-  touchDevice(input: { readonly deviceId: string; readonly now: string }): Promise<void>;
+  readRequester(deviceId: string): Promise<PairedDeviceRequester | undefined>;
+  listNonces(deviceId: string): Promise<readonly DeviceRequestNonce[]>;
+  recordRequests(devices: readonly DeviceRequestRecord[]): Promise<void>;
   readSetupCodeLock(input: PairedDeviceScope): Promise<string | undefined>;
   recordWrongSetupCode(
     input: PairedDeviceScope & {

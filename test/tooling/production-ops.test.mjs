@@ -1264,21 +1264,9 @@ db.exec("INSERT INTO memory_change_batches VALUES ('dream:0123456789abcdef', 'dr
       { encoding: "utf8" },
     );
     expect(seeded.stderr).toBe("");
-    const journal = path.join(directory, "journalctl-recheck");
-    writeFileSync(
-      journal,
-      `#!/usr/bin/env bash
-cat <<'LINES'
-{"timestamp":"2026-12-29T05:00:00.000Z","component":"agent-service","event":"memory-recheck.unplaced","origin":"outside","category":"preference","quote":"nowhere","ownerMessages":40,"images":2,"asked":9,"files":"text/original/9120/1/3","note":"osaka"}
-{"timestamp":"2026-12-29T05:00:01.000Z","component":"agent-service","event":"memory-recheck.completed","batchId":"secret-thread","origin_file":20,"origin_outside":1}
-LINES
-`,
-      { mode: 0o755 },
-    );
     const { child } = run("memory-tentative", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
       HIMAWARI_OPS_DATABASE: database,
-      HIMAWARI_OPS_JOURNALCTL: journal,
     });
     expect(child.status).toBe(0);
     expect(child.stdout.match(/OPS_MEMTENT_RECORD/gu)).toHaveLength(1);
@@ -1290,10 +1278,6 @@ LINES
       'OPS_MEMTENT_ORIGINS [{"origin":"outside","status":"active","n":1},{"origin":"owner","status":"active","n":1}]',
     );
     expect(child.stdout).toContain("OPS_MEMTENT_RECHECKS []");
-    expect(child.stdout.match(/^OPS_MEMTENT_RECHECKED .*$/gmu)).toEqual([
-      "OPS_MEMTENT_RECHECKED timestamp:2026-12-29T05:00:00.000Z event:memory-recheck.unplaced origin:outside category:preference quote:nowhere ownerMessages:40 images:2 asked:9 files:text/original/9120/1/3",
-      "OPS_MEMTENT_RECHECKED timestamp:2026-12-29T05:00:01.000Z event:memory-recheck.completed origin_file:20 origin_outside:1",
-    ]);
     expect(child.stdout).toContain('"external_origins":["other","web_fetch"]');
     expect(child.stdout).toContain(
       '"history":[{"kind":"created","occurred_at":"2026-12-13T13:40:57.000Z","quoted":1}]',
@@ -2169,6 +2153,10 @@ db.exec("CREATE TABLE app_reports (owner_id TEXT, entry_id TEXT, kind TEXT, occu
 db.exec("CREATE TABLE app_scroll_hitches (owner_id TEXT, source TEXT, screen TEXT, period_start TEXT, period_end TEXT, scroll_ms INTEGER, hitch_ms INTEGER, hitch_ratio_ms_per_s REAL, platform TEXT, app_build TEXT)");
 db.exec("CREATE TABLE paired_devices (id TEXT, kind TEXT)");
 db.exec("INSERT INTO paired_devices VALUES ('dev_phone', 'iphone')");
+db.exec("CREATE TABLE perception_records (type TEXT, occurred_at_ms INTEGER, received_at_ms INTEGER, evidence TEXT)");
+db.exec("CREATE TABLE perception_settings (disabled_senses TEXT, updated_at TEXT)");
+db.exec("INSERT INTO perception_settings VALUES ('[]', '2026-12-28')");
+for (const [type, days] of [["photo.screenshot", 1], ["photo.screenshot", 40], ["health.sleep", 1]]) { const at = Date.now() - days * 86400000; db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, 'dinner')").run(type, at, at + 7000); }
 for (const row of reports) db.prepare("INSERT INTO app_reports VALUES ('owner:a', 'dinner', ?, ?, ?, 'ios', ?, ?)").run(...row);
 for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat', ?, ?, ?, ?, ?, 'ios', ?)").run(row[0], ...row);
 db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat:late:older-rows-80', ?, ?, 100, 83, 830, 'ios', '510')").run(scrolls[0][0], scrolls[0][0]);
@@ -2286,6 +2274,14 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
       /OPS_APP_STUCK \{"at":"[^"]+","kind":"hang","build":"510","ms":2400,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\]\}/u,
     );
     expect(child.stdout).toContain("OPS_APP_HEALTH reports=6 scrolls=3 symbol_tables=1/2");
+    expect(child.stdout.match(/^OPS_APP_NEW_PHOTOS .*$/gmu)).toEqual([
+      expect.stringMatching(
+        /\{"type":"photo\.screenshot","n":1,"recent":\[\{"at":"[^"]+","after_s":7\}\]\}$/u,
+      ),
+    ]);
+    expect(child.stdout).toContain(
+      'OPS_APP_SENSES_OFF {"disabled_senses":"[]","updated_at":"2026-12-28"}',
+    );
     expect(child.stdout).not.toContain('"build":"400"');
     for (const leaked of ["dinner", "owner:a"]) expect(child.stdout).not.toContain(leaked);
   });

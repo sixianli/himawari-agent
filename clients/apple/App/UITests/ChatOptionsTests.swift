@@ -213,6 +213,19 @@ final class ChatOptionsTests: XCTestCase {
         XCTAssertFalse(plain.buttons["chat-owed-notice"].exists, "an answer that recorded nothing shows an owed line")
     }
 
+    func testAReplyThatWaitsForAToolSaysWhichAndAnOrdinaryReplyDoesNot() {
+        let app = DemoApp.launch("next-30-chat-waiting")
+        let line = app.buttons["chat-wait-notice"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the reply does not say what it waits for")
+        XCTAssertEqual(line.label, "在等：联网搜索恢复")
+        XCTAssertTrue(DemoApp.isFingerSized(line.frame.height), "the waiting line is shorter than a 44-point finger target")
+        attachScreenshot("a reply that waits for a tool", app: app)
+        app.terminate()
+        let plain = DemoApp.launch("04-chat")
+        XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
+        XCTAssertFalse(plain.buttons["chat-wait-notice"].exists, "an answer that waits for nothing shows a waiting line")
+    }
+
     func testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap() {
         let app = DemoApp.launch("next-16-chat-held")
         let bar = app.staticTexts["held-bar"]

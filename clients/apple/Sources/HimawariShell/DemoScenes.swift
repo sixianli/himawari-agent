@@ -59,6 +59,8 @@ enum DemoScene: String, CaseIterable {
     case herOwedThingReady = "next-21-her-owed-thing-ready"
     case herOwedPast = "next-21-her-owed-past"
     case herWithOwed = "next-21-her-with-owed"
+    case chatWaiting = "next-30-chat-waiting"
+    case herOwedWaiting = "next-30-her-owed-waiting"
     case chatProjectDone = "next-19-chat-project-done"
     case chatProjectLacking = "next-19-chat-project-lacking"
     case chatProjectWorking = "next-19-chat-project-working"
@@ -92,6 +94,7 @@ enum DemoScene: String, CaseIterable {
     case chatFileNote = "next-20-chat-file-note"
     case chatFileNotes = "next-20-chat-file-notes"
     case chatHandOverLive = "next-20-chat-hand-over-live"
+    case chatHandOverTakeOver = "next-20-chat-hand-over-take-over"
     case chatHandOverStepMoves = "next-20-chat-hand-over-step-moves"
     case chatBrowserStarts = "next-20-chat-browser-starts"
     case chatMacCard = "next-21-chat-mac-card"
@@ -314,6 +317,10 @@ enum DemoScene: String, CaseIterable {
     case chatPasswordHeld = "next-24-chat-password-held"
     case chatPasswordInside = "next-24-chat-password-inside"
     case chatPasswordCard = "next-24-chat-password-card"
+    case passwordCardPage = "next-24-password-card-page"
+    case passwordCardByHand = "next-24-password-card-by-hand"
+    case chatPasswordForFile = "next-24-chat-password-for-file"
+    case chatPasswordForVault = "next-24-chat-password-for-vault"
     case chatPhotoSending = "next-19-chat-photo-sending"
     case chatPhotoOffline = "next-19-chat-photo-offline"
     case sensesOverview = "19-senses-1-overview"
@@ -508,6 +515,9 @@ struct DemoSceneView: View {
                 .environment(\.chatOpensOwed, { _ in })
         case .chatRealLength:
             DemoFileNoteChat(DemoChatFixtures.realLength())
+        case .chatWaiting:
+            chat(DemoChatFixtures.waiting())
+                .environment(\.chatOpensOwed, { _ in })
         case .chatHeld:
             chat(DemoChatFixtures.held())
         case .chatLive:
@@ -587,6 +597,8 @@ struct DemoSceneView: View {
             DemoTasksPage(state: DemoChatFixtures.backgroundWork(empty: true), quiet: true)
         case .chatHandOverLive:
             DemoHandOverChat()
+        case .chatHandOverTakeOver:
+            DemoHandOverChat(asksForPassword: false)
         case .chatHandOverStepMoves:
             DemoHandOverChat(stepLeavesWaiting: true)
         case .chatBrowserStarts:
@@ -776,7 +788,15 @@ struct DemoSceneView: View {
         case .chatPasswordInside:
             DemoPasswordChat(written: "星の映画館的密码是Blue7River，看看有没有新券")
         case .chatPasswordCard:
-            DemoPasswordChat.card(password: "Blue7River", kept: {}, close: {})
+            DemoPasswordChat.card(password: "Blue7River", kept: { _ in }, close: {})
+        case .chatPasswordForFile:
+            DemoPasswordForChat(use: PendingApproval.PasswordFor.file, asked: "看看这份工资单，这个月比上个月多了什么")
+        case .chatPasswordForVault:
+            DemoPasswordForChat(use: PendingApproval.PasswordFor.vault, asked: "我想把图书馆网站的密码给你")
+        case .passwordCardPage:
+            PasswordCard(use: .page(host: "sign-in.example.com", fields: [.username, .password]), close: {}) { _ in nil }
+        case .passwordCardByHand:
+            PasswordCard(use: .vaultByHand, close: {}) { _ in nil }
         case .chatSteps:
             chat(DemoChatFixtures.answered())
                 .environment(\.processStepsOpenAfter, 1)
@@ -874,7 +894,7 @@ struct DemoSceneView: View {
             EmptyView()
         case .listenIntro, .listenIntroDenied, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
-        case .memory, .memoryWithoutRules, .memoryDetail, .memoryEdit, .deviceAbilities, .her, .herSettings, .herApprovals, .herWaiting, .herApprovalFromPush, .herApprovalsOffline, .herApprovalsUnread, .herAgent, .herAgentMemories, .herCalendar, .herCalendarIntro, .herReminders, .herPersonalization, .herVoice, .herDataAndApps, .herConnectAgent, .herGmail, .herApp, .herChatApp, .herChatAppSetup, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowance, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .memorySources, .memoryFromFile, .memoryFromMail, .memoryFile, .memoryRecheck, .herAbout, .herAboutRecallPickSlow, .herAboutProcessorBusy, .herAboutModelDown, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herMailboxAccounts, .herMailboxNoAccounts, .herMailboxAccount, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herFilesPhotos, .herFilesWorking, .herFileInfo, .herProjects, .herWithProjects, .herProjectDone, .herProjectLacking, .herProjectWorking, .herProjectOutput, .herProjectChanges, .herProjectLines, .herProjectLineAsking, .herProjectLineReady, .herProjectPlan, .herProjectPlanEmpty, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile, .herExport, .herExportFailed, .herExportReady, .herSkills, .herSkill, .herSkillBundled, .herSkillVersions, .herSkillChanges, .herModelAutomatic, .herModelRefusedList, .herModelJobs, .herModelJobsUnexamined, .herModelJob, .herSkillTrial, .herSkillTrialWork, .herSkillImport, .herSkillPackage, .herSoul, .herSoulTooLong, .herSoulProposal, .herSoulVersions, .herSoulVersion, .herOwed, .herOwedReady, .herOwedThing, .herOwedThingReady, .herOwedPast, .herWithOwed:
+        case .memory, .memoryWithoutRules, .memoryDetail, .memoryEdit, .deviceAbilities, .her, .herSettings, .herApprovals, .herWaiting, .herApprovalFromPush, .herApprovalsOffline, .herApprovalsUnread, .herAgent, .herAgentMemories, .herCalendar, .herCalendarIntro, .herReminders, .herPersonalization, .herVoice, .herDataAndApps, .herConnectAgent, .herGmail, .herApp, .herChatApp, .herChatAppSetup, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowance, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .memorySources, .memoryFromFile, .memoryFromMail, .memoryFile, .memoryRecheck, .herAbout, .herAboutRecallPickSlow, .herAboutProcessorBusy, .herAboutModelDown, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herMailboxAccounts, .herMailboxNoAccounts, .herMailboxAccount, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herFilesPhotos, .herFilesWorking, .herFileInfo, .herProjects, .herWithProjects, .herProjectDone, .herProjectLacking, .herProjectWorking, .herProjectOutput, .herProjectChanges, .herProjectLines, .herProjectLineAsking, .herProjectLineReady, .herProjectPlan, .herProjectPlanEmpty, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile, .herExport, .herExportFailed, .herExportReady, .herSkills, .herSkill, .herSkillBundled, .herSkillVersions, .herSkillChanges, .herModelAutomatic, .herModelRefusedList, .herModelJobs, .herModelJobsUnexamined, .herModelJob, .herSkillTrial, .herSkillTrialWork, .herSkillImport, .herSkillPackage, .herSoul, .herSoulTooLong, .herSoulProposal, .herSoulVersions, .herSoulVersion, .herOwed, .herOwedReady, .herOwedThing, .herOwedThingReady, .herOwedPast, .herWithOwed, .herOwedWaiting:
             EmptyView()
         }
     }
@@ -1182,8 +1202,11 @@ struct DemoPasswordChat: View {
             .environment(\.chatKeepsSecret) { AnyView(Self.card(password: $0, kept: $1, close: $2)) }
     }
 
-    static func card(password: String, kept: @escaping @MainActor () -> Void, close: @escaping @MainActor () -> Void) -> some View {
-        VaultKeepSheet(password: password, kept: kept, close: close) { _ in nil }
+    static func card(password: String, kept: @escaping @MainActor (PasswordSaid) -> Void, close: @escaping @MainActor () -> Void) -> some View {
+        PasswordCard(use: .vault, password: password, close: close) { _ in
+            kept(PasswordSaid(outcome: .saved, inChat: false))
+            return nil
+        }
     }
 }
 

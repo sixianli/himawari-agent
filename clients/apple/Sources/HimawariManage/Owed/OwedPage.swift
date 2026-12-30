@@ -12,6 +12,16 @@ struct OwedPage: View {
                     ForEach(store.ready) { OwedRow(store: store, item: $0) }
                 }
             }
+            ForEach(store.waits) { wait in
+                SettingsGroup(label: wait.id == store.waits.first?.id ? M.owedWaitGroup : nil) {
+                    ToolWaitRow(wait: wait)
+                    Button { Task { await store.stopWaiting(wait) } } label: {
+                        Text(M.owedDrop).foregroundStyle(Color.hmText)
+                    }
+                    .disabled(store.working.contains(wait.itemId))
+                    .accessibilityIdentifier("wait-drop-\(wait.itemId)")
+                }
+            }
             ForEach(store.groups) { group in
                 Section {
                     ForEach(group.items) { OwedRow(store: store, item: $0) }
@@ -36,7 +46,7 @@ struct OwedPage: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if store.ready.isEmpty, store.groups.isEmpty {
+        if store.ready.isEmpty, store.waits.isEmpty, store.groups.isEmpty {
             switch store.phase {
             case .loading: LoadingState()
             case .loaded: EmptyState(title: M.owedEmpty, systemImage: "list.bullet.rectangle.portrait")
@@ -64,6 +74,25 @@ struct OwedPastPage: View {
         }
         .refreshable { await store.load() }
         .owedChangeAlert(store)
+    }
+}
+
+struct ToolWaitRow: View {
+    let wait: ToolWait
+    var now: () -> Date = Date.init
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
+            Text(wait.what)
+                .foregroundStyle(Color.hmText)
+            Text(M.owedWaitUntil(wait.tool, M.dayAndTime(wait.until, now: now())))
+                .font(.subheadline)
+                .foregroundStyle(Color.hmMuted)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("wait-\(wait.itemId)")
     }
 }
 

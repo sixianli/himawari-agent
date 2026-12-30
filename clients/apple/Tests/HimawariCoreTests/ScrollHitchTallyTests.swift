@@ -112,4 +112,15 @@ final class ScrollHitchTallyTests: XCTestCase {
 
         XCTAssertEqual(tally.drain().map(\.screen), ["chat"])
     }
+
+    func testALateFrameWithManyLongNamesStillFitsWhatTheServerAccepts() {
+        var tally = ScrollHitchTally()
+        let long = String(repeating: "a", count: 60)
+        tally.frame(screen: "chat", interval: 0.1, expected: frame, work: MainWorkTotals(notes: ["\(long)1": 1, "\(long)2": 1, "\(long)3": 1], processor: ProcessorTime(thread: 0.08, process: 0.09)), at: start)
+
+        let named = tally.drain().last?.screen ?? ""
+
+        XCTAssertEqual(named.count, 128)
+        XCTAssertTrue(named.hasPrefix("chat:late:cpu-80-of-90:"))
+    }
 }
