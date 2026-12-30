@@ -71,7 +71,8 @@
 "allowance.notSaved" = "This one is approved, but how long it lasts wasn't saved, so Himawari will ask again next time";
 "abilities.systemAccess" = "System access";
 "abilities.allowedBySystem" = "Allowed in Settings";
-"handOver.signIn" = "Type account and password";
+"handOver.needsYou" = "Needs you for a moment";
+"handOver.signIn" = "Enter password";
 "handOver.loginNotSaved" = "The account was filled into the page but not saved to the vault.";
 "macChrome.always" = "Always use my Mac for this site";
 "macChrome.openMyself" = "I’ll open the site myself";

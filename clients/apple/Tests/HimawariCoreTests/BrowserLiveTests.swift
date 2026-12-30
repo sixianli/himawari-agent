@@ -137,6 +137,13 @@ import Testing
         #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(notAsking.utf8)).handOver?.signIn == nil)
     }
 
+    @Test func aCardThatAsksForAFilePasswordNamesTheFile() throws {
+        let asking = #"{"displayTitle":"“工资单.pdf”要密码才能打开","bodyPreview":null,"askedBecause":{"kind":"rule","ruleId":null,"ruleText":null},"origin":null,"handOver":null,"passwordAsk":{"use":"file","name":"工资单.pdf"}}"#
+        let asked = try JSONDecoder().decode(PendingApproval.Display.self, from: Data(asking.utf8)).passwordAsk
+        #expect(asked?.use == PendingApproval.PasswordFor.file)
+        #expect(asked?.name == "工资单.pdf")
+    }
+
     @Test func openingFromACardNamesTheCardSoItsPageIsLoadedAgain() {
         let size = BrowserLiveSize(width: 390, height: 844, scale: 1, quality: 50)
         func query(_ card: String?) -> [String] {
