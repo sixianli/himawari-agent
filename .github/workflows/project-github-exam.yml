@@ -126,6 +126,11 @@ jobs:
           mkdir -p "$EVAL_OUT" "$EVAL_LOG_DIR"
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           bash scripts/evals/task-tree-live.sh "scripts/evals/${SUITE}-live.eval.ts"
+      - name: 考完再读一次套餐，写明这场占了多少额度
+        if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs --used
       - name: 留下成绩（只有题集自己的题和回答，测试仓库的名字已经换掉）
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
