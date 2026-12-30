@@ -766,11 +766,10 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
 
     const before = await world.textOf(saved.number);
     world.setNow("2026-12-03T03:00:00.000Z");
-    await world.memory.settleOrigin({
+    await world.memory.revise({
       memoryId: saved.memoryId,
       expectedRevision: before.record?.revision ?? -1,
-      origin: "owner",
-      quoteRef: null,
+      attributes: { importancePermille: 600 },
       generationId: await world.book.directGeneration(scope),
     });
     await world.addMessage("owner", "今天去公园散步了", "2026-12-03T04:00:00.000Z");

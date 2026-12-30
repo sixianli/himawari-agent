@@ -3,7 +3,7 @@ status: active
 supersedes: ""
 superseded_by: ""
 date: "2026-11-10"
-covers: "apps/agent-service/src/production-memory-recheck.ts, apps/agent-service/src/production-reminder-schedule.ts, apps/agent-service/src/production-memory-write.ts, apps/agent-service/src/production-quiet-hours.ts, apps/agent-service/src/standing-request.ts, apps/agent-service/test/production-memory-evidence.unit.test.ts, apps/agent-service/test/prompt-rendering-golden.unit.test.ts, packages/application/src/services/proactive-rules.ts, packages/calibration/src/thresholds.ts, packages/platform-node/src/strict-configuration.ts, scripts/operations/prod-read.sh, test/integration/memory-file-import.test.ts, test/integration/memory-write-tools.test.ts"
+covers: "apps/agent-service/src/production-reminder-schedule.ts, apps/agent-service/src/production-memory-write.ts, apps/agent-service/src/production-quiet-hours.ts, apps/agent-service/src/standing-request.ts, apps/agent-service/test/production-memory-evidence.unit.test.ts, apps/agent-service/test/prompt-rendering-golden.unit.test.ts, packages/application/src/services/proactive-rules.ts, packages/calibration/src/thresholds.ts, packages/platform-node/src/strict-configuration.ts, scripts/operations/prod-read.sh, test/integration/memory-file-import.test.ts, test/integration/memory-write-tools.test.ts"
 verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 ---
 
