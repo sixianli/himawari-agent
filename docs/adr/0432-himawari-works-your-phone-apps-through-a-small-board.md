@@ -6,7 +6,7 @@ approved_version: "d20bbc3cf0ea"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrMBwncPMmN549MogLpyLghx"
 approved_at: "2026-12-30T16:38:55Z"
 approved_choice: "同意,先只办看和查"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -153,9 +153,9 @@ flowchart TD
 | 1 | 没做 | 差：第 3 步：说一声大概多久，由模型选走哪条路 | 2027-01-13 |
 | 2 | 没做 | 差：第 2 步：接通话看画面那一份录屏和涂黑 | 2027-01-13 |
 | 3 | 没做 | 差：板子程序写好、能编译，没在板子上跑过；差第 1 步装上并经 USB 线核对、第 2 步按画面比例给位置 | 2027-01-13 |
-| 4 | 没做 | 差：第 2 步：开始时翻一页主屏幕，没动就一下都不点 | 2027-01-13 |
-| 5 | 没做 | 差：第 2 步：一张图只管一次，假手机当每个 PR 都跑的检查 | 2027-01-13 |
-| 6 | 没做 | 差：第 2 步：看抬手以后的新图判断，3 次没效果就停 | 2027-01-13 |
+| 4 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」 | |
+| 5 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」 | |
+| 6 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」 | |
 | 7 | 没做 | 差：板子程序写好、换算部分测过，没在手机上验过；差第 2 步打完读回核对 | 2027-01-13 |
 | 8 | 没做 | 差：第 3 步：自己记数字，不存画面 | 2027-01-13 |
 | 9 | 没做 | 差：第 3 步：照实说停在哪、记成欠着、连着两次同因停用 | 2027-01-13 |
