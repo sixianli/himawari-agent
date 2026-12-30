@@ -135,7 +135,6 @@ struct VoiceCaptionKeeper: View {
 struct VoiceCallBar: View {
     let call: VoiceConversation
     let status: VoiceStatus
-    let step: AvatarStep
     let metrics: ComposerMetrics
     let stacked: Bool
     let type: () -> Void
@@ -146,7 +145,6 @@ struct VoiceCallBar: View {
                 state.padding(.top, DesignTokens.Chat.inputTextInset)
                 HStack(spacing: 0) {
                     typeButton
-                    flower
                     Spacer(minLength: 0)
                     sightButton
                     muteButton
@@ -156,7 +154,6 @@ struct VoiceCallBar: View {
         } else {
             HStack(spacing: 0) {
                 typeButton
-                flower
                 state.frame(maxWidth: .infinity)
                 sightButton
                 muteButton
@@ -164,13 +161,6 @@ struct VoiceCallBar: View {
             }
             .frame(minHeight: metrics.row)
         }
-    }
-
-    private var flower: some View {
-        AvatarView(mood: status.mood, step: status == .working ? step : nil, side: metrics.target)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: "Himawari"))
-            .accessibilityIdentifier("voice.flower.\(status.mood.rawValue)")
     }
 
     private var state: some View {

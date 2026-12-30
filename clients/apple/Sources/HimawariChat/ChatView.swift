@@ -295,7 +295,7 @@ public struct ChatView: View {
                     .accessibilityIdentifier("chat.empty.note")
             }
             #if os(iOS)
-            if !insidePage { HeaderFade(state: transcriptState, underFlower: !inCall) }
+            if !insidePage { HeaderFade(state: transcriptState) }
             #endif
             livePage
             if showsBottomBar {
@@ -334,7 +334,9 @@ public struct ChatView: View {
             CallSightWindow(
                 sight: sight,
                 size: keyboardUp || showsBrowser ? .mini : sightEnlarged ? .full : .card,
-                top: sightTop,
+                underTasks: openTasks == nil ? 0 : TasksButton.top + DesignTokens.Size.minTapTarget + DesignTokens.Chat.puckBannerGap,
+                pills: pillsShown ? transcriptState.pillsHeight + DesignTokens.Chat.puckBannerGap : 0,
+                underFlower: !insidePage,
                 picture: sightPicture(camera),
                 resize: showsBrowser && !keyboardUp ? nil : {
                     if keyboardUp {
@@ -357,12 +359,8 @@ public struct ChatView: View {
         }
     }
 
-    private var sightTop: CGFloat {
-        let pills = reconnecting || (!insidePage && store.ongoing(in: threadId).strip != nil)
-        return max(
-            DesignTokens.Chat.puckTop + (pills ? transcriptState.pillsHeight + DesignTokens.Chat.puckBannerGap : 0),
-            openTasks == nil ? 0 : TasksButton.top + DesignTokens.Size.minTapTarget + DesignTokens.Chat.puckBannerGap
-        )
+    private var pillsShown: Bool {
+        reconnecting || (!insidePage && store.ongoing(in: threadId).strip != nil)
     }
 
     private func show(_ notice: CallSight.Notice?) {
@@ -542,7 +540,7 @@ public struct ChatView: View {
 
     private var talking: ComposerTalk? {
         guard let call else { return nil }
-        return ComposerTalk(call: call, inCall: inCall, typing: typingInCall, status: callStatus ?? .connecting, step: avatarStep, talk: talk, type: typeInCall)
+        return ComposerTalk(call: call, inCall: inCall, typing: typingInCall, status: callStatus ?? .connecting, talk: talk, type: typeInCall)
     }
 
     private func talk() {
@@ -945,8 +943,8 @@ public struct ChatView: View {
     private var header: some View {
         ZStack(alignment: .top) {
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
-                if !insidePage, !inCall {
-                    ChatPuck(state: transcriptState, mood: avatarMood, step: avatarStep, open: openHerPage)
+                if !insidePage {
+                    ChatPuck(state: transcriptState, mood: callStatus?.mood ?? avatarMood, step: avatarStep, open: openHerPage)
                 }
                 let strip = insidePage ? nil : store.ongoing(in: threadId).strip
                 if reconnecting || strip != nil {

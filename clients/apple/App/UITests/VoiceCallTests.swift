@@ -32,16 +32,16 @@ final class VoiceCallTests: XCTestCase {
         let app = DemoApp.launch("voice-1-entry")
         let wave = app.buttons["voice.start"].firstMatch
         XCTAssertTrue(wave.waitForExistence(timeout: 10), "nothing offers to talk")
+        let himawari = puck(in: app)
+        XCTAssertTrue(himawari.waitForExistence(timeout: 5), "Himawari is not at the top before the call")
+        let place = himawari.frame
         wave.tap()
         expect("voice.status.listening", in: app)
         XCTAssertFalse(element("chat.input", in: app).exists, "the text field stayed under the call")
         checkTouchSizes(["voice.type", "voice.mute", "voice.end"], in: app)
-        let flower = flower(in: app)
-        XCTAssertTrue(flower.waitForExistence(timeout: 5), "Himawari is not in the call bar")
-        XCTAssertFalse(puck(in: app).exists, "Himawari still floats over the words during a call")
-        XCTAssertGreaterThanOrEqual(flower.frame.width, touch - slack)
-        XCTAssertGreaterThanOrEqual(flower.frame.minX, app.buttons["voice.type"].firstMatch.frame.maxX - slack)
-        XCTAssertLessThanOrEqual(flower.frame.maxX, status(in: app).frame.minX + slack, "Himawari covers what the call says")
+        XCTAssertTrue(element("chat.avatar.listening", in: app).waitForExistence(timeout: 5), "Himawari does not listen with its face")
+        checkStays(at: place, in: app, during: "the call")
+        XCTAssertGreaterThanOrEqual(status(in: app).frame.minX, app.buttons["voice.type"].firstMatch.frame.maxX - slack, "the call bar says things under its own buttons")
         attachScreenshot("voice-listening", app: app)
 
         let mute = app.buttons["voice.mute"].firstMatch
@@ -65,7 +65,8 @@ final class VoiceCallTests: XCTestCase {
         app.buttons["voice.end"].firstMatch.tap()
         XCTAssertTrue(app.buttons["chat.microphone"].firstMatch.waitForExistence(timeout: 5), "ending the call did not bring the input bar back")
         XCTAssertFalse(status(in: app).exists, "the call bar stayed after ending the call")
-        XCTAssertTrue(puck(in: app).waitForExistence(timeout: 5), "Himawari did not go back to the top after the call")
+        checkStays(at: place, in: app, during: "the end of the call")
+        XCTAssertFalse(element("chat.avatar.listening", in: app).exists, "Himawari still listens after the call")
         XCTAssertEqual(wave.label, SourceText.zh(module, "voice.start"))
     }
 
@@ -110,7 +111,7 @@ final class VoiceCallTests: XCTestCase {
             return !self.status(in: app).exists
         }, "the call goes on after Himawari was told to leave")
         XCTAssertTrue(app.buttons["chat.microphone"].firstMatch.waitForExistence(timeout: 5), "the input bar did not come back")
-        XCTAssertTrue(puck(in: app).waitForExistence(timeout: 5), "Himawari did not go back to the top")
+        XCTAssertTrue(puck(in: app).waitForExistence(timeout: 5), "Himawari is not at the top")
         attachScreenshot("voice-told-to-leave", app: app)
     }
 
@@ -118,6 +119,7 @@ final class VoiceCallTests: XCTestCase {
         let app = DemoApp.launch("voice-8-thinking")
         expect(SourceText.zh(module, "voice.status.thinking"), in: app)
         XCTAssertFalse(status(in: app).label.contains("在办"), "thinking about an answer is called work")
+        XCTAssertTrue(element("chat.avatar.thinking", in: app).exists, "Himawari does not think with its face")
         attachScreenshot("voice-thinking", app: app)
     }
 
@@ -138,6 +140,7 @@ final class VoiceCallTests: XCTestCase {
         checkTouchSizes(["voice.type", "voice.sight", "voice.mute", "voice.end"], in: app)
         let picture = element("voice.sight.picture", in: app)
         XCTAssertFalse(picture.exists, "the camera opened by itself")
+        let place = puck(in: app).frame
         attachScreenshot("voice-camera-offered", app: app)
 
         sight.tap()
@@ -148,6 +151,8 @@ final class VoiceCallTests: XCTestCase {
         let said = labelled("水龙头漏水", in: app)
         XCTAssertTrue(said.waitForExistence(timeout: 5), "the words are gone while the camera is open")
         XCTAssertGreaterThanOrEqual(said.frame.minY, picture.frame.maxY - slack, "the camera window covers the latest words")
+        checkStays(at: place, in: app, during: "showing the camera")
+        XCTAssertGreaterThanOrEqual(picture.frame.minY, place.maxY - slack, "the camera window covers Himawari")
         attachScreenshot("voice-camera-open", app: app)
 
         let small = picture.frame.height
@@ -162,9 +167,12 @@ final class VoiceCallTests: XCTestCase {
         app.buttons["voice.type"].firstMatch.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { picture.exists && picture.frame.height < small }, "typing hides the camera or leaves no room")
+        checkStays(at: place, in: app, during: "typing beside the camera")
+        XCTAssertFalse(picture.frame.intersects(puck(in: app).frame), "the small picture covers Himawari")
         attachScreenshot("voice-camera-typing", app: app)
         app.buttons["voice.sight.size"].firstMatch.tap()
         XCTAssertTrue(sight.waitForExistence(timeout: 5), "tapping the small picture did not go back to the call")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { abs(picture.frame.height - small) <= 1 }, "going back to the call did not bring the window back")
 
         sight.tap()
         XCTAssertTrue(picture.waitForNonExistence(timeout: 5), "one more tap did not close the camera")
@@ -213,7 +221,12 @@ final class VoiceCallTests: XCTestCase {
 
     private func status(in app: XCUIApplication) -> XCUIElement { element("voice.status", in: app) }
 
-    private func flower(in app: XCUIApplication) -> XCUIElement { named("voice.flower.", in: app) }
+    private func checkStays(at place: CGRect, in app: XCUIApplication, during moment: String, line: UInt = #line) {
+        let frame = puck(in: app).frame
+        XCTAssertEqual(frame.midX, place.midX, accuracy: 1, "Himawari moved sideways during \(moment)", line: line)
+        XCTAssertEqual(frame.midY, place.midY, accuracy: 1, "Himawari moved up or down during \(moment)", line: line)
+        XCTAssertEqual(frame.width, place.width, accuracy: 1, "Himawari changed size during \(moment)", line: line)
+    }
 
     private func puck(in app: XCUIApplication) -> XCUIElement { named("chat.avatar.", in: app) }
 

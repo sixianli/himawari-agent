@@ -12,10 +12,13 @@ struct CallSightWindow: View {
 
     let sight: CallSight
     let size: Size
-    let top: CGFloat
+    let underTasks: CGFloat
+    let pills: CGFloat
+    let underFlower: Bool
     let picture: AnyView
     let resize: (() -> Void)?
     let covers: (CGFloat) -> Void
+    private let sides = ChatPuckSides()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -27,8 +30,13 @@ struct CallSightWindow: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: DesignTokens.Chat.sightSeconds), value: size)
     }
 
+    private var top: CGFloat {
+        let flower = underFlower && (size == .card || pills > 0) ? sides.side(atLatest: true) + DesignTokens.Chat.puckBannerGap : 0
+        return max(underTasks, DesignTokens.Chat.puckTop + flower + pills)
+    }
+
     private func cardHeight(in height: CGFloat) -> CGFloat {
-        min(DesignTokens.Chat.sightHeight, height * DesignTokens.Chat.sightShare)
+        min(DesignTokens.Chat.sightHeight, (height - top) * DesignTokens.Chat.sightShare)
     }
 
     private func covered(in height: CGFloat) -> CGFloat {

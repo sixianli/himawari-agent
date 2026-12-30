@@ -371,6 +371,13 @@ const SAID_IN_MAIN_CHAT_SQL = `SELECT * FROM (
 ) WHERE place > @afterSequence AND (@through IS NULL OR place <= @through)
 ORDER BY place, committedAt, id`;
 
+const shownInChatSql = (only?: ThreadRunSelection) =>
+  only?.takenBack
+    ? `(${SHOWN_IN_CHAT_SQL} OR (
+        r.status IN ('completed', 'failed', 'cancelled') AND ${passedOverSql("r.id")}
+      ))`
+    : SHOWN_IN_CHAT_SQL;
+
 const chosenRunsSql = (only: ThreadRunSelection) =>
   [
     ...(only.unfinished
@@ -2572,6 +2579,11 @@ export class SqliteThreadOperations {
           last.sequence < thread.messageWatermark;
         const before = this.committedThrough(query.threadId, query.afterSequence);
         const said = messages.flatMap(({ runId }) => (runId ? [runId] : []));
+        const only: ThreadRunSelection | undefined = more
+          ? { runIds: said, started: { after: before, through: last.committedAt } }
+          : query.runs === "page" && before
+            ? { runIds: said, changedSince: before, unfinished: true, takenBack: true }
+            : undefined;
         return {
           thread,
           messages,
@@ -2580,12 +2592,8 @@ export class SqliteThreadOperations {
             messages.length === query.limit ? (messages.at(-1)?.sequence ?? null) : null,
           ),
           runs: this.listRuns(query.ownerId, query.agentId, query.threadId, {
-            which: `${SHOWN_IN_CHAT_SQL} AND NOT ${isMakerSql("r.thread_id")} AND ${spokenToOwnerSql("r.thread_id", "r.id")}`,
-            ...(more
-              ? { only: { runIds: said, started: { after: before, through: last.committedAt } } }
-              : query.runs === "page" && before
-                ? { only: { runIds: said, changedSince: before, unfinished: true as const } }
-                : {}),
+            which: `${shownInChatSql(only)} AND NOT ${isMakerSql("r.thread_id")} AND ${spokenToOwnerSql("r.thread_id", "r.id")}`,
+            ...(only ? { only } : {}),
           }),
         };
       })
@@ -3157,7 +3165,7 @@ export class SqliteThreadOperations {
     ownerId: OwnerId,
     agentId: AgentId,
     threadId: ThreadId,
-    { which = SHOWN_IN_CHAT_SQL, only }: { which?: string; only?: ThreadRunSelection } = {},
+    { which, only }: { which?: string; only?: ThreadRunSelection } = {},
   ): readonly ThreadRunSummaryRecord[] {
     const chosen = {
       ownerId,
@@ -3179,7 +3187,7 @@ export class SqliteThreadOperations {
           AND h.agent_id = r.agent_id AND h.released_at IS NULL
         WHERE r.owner_id = @ownerId AND r.agent_id = @agentId
           AND ${only ? `+r.thread_id = @threadId AND r.id IN (${chosenRunsSql(only)})` : "r.thread_id = @threadId"}
-          AND ${which}
+          AND ${which ?? shownInChatSql(only)}
         GROUP BY r.id
         ORDER BY r.created_at, r.id`,
       )
