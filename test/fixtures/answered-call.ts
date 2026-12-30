@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { ExecutionLiveFeed, ownerMessagesPrompt } from "@himawari-agent/application";
+import { ExecutionLiveFeed, OpeningLine, ownerMessagesPrompt } from "@himawari-agent/application";
 import { createThreadId } from "@himawari-agent/domain";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import type { LiveCalls } from "../../apps/agent-service/src/live-calls.ts";
@@ -8,13 +8,7 @@ import {
   createScriptedModelFixture,
   type ScriptedReply,
 } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
-import {
-  agentId,
-  authority,
-  authorityLease,
-  ownerId,
-  protectPayload,
-} from "./device-api-harness.ts";
+import { agentId, authority, authorityLease, ownerId } from "./device-api-harness.ts";
 import { runsWithTestModel, SYSTEM_TEXT } from "./production-run-harness.ts";
 import { type VoiceCallServerOptions, voiceCallServer } from "./voice-call-server.ts";
 
@@ -34,6 +28,7 @@ export async function answeredCall(
   } = {},
 ) {
   const live = new ExecutionLiveFeed();
+  const openingLine = new OpeningLine(live);
   const ahead: Parameters<NonNullable<Options["onAskedAhead"]>>[1][] = [];
   const failures: string[] = [];
   const ran: string[] = [];
@@ -41,13 +36,15 @@ export async function answeredCall(
   let pumping: Promise<unknown> = Promise.resolve();
   const server = await voiceCallServer({
     live,
+    readAloud: (runId) => openingLine.readAloud(runId),
     ...(options.ear ? { ear: options.ear } : {}),
     ahead: {
-      begin: ({ text, ...sentence }) =>
+      begin: (sentence) =>
         runs?.askAhead({
           ...sentence,
-          said: text,
-          words: ownerMessagesPrompt([{ id: sentence.messageId, text, viaCall: true }]),
+          words: ownerMessagesPrompt([
+            { id: sentence.messageId, text: sentence.text, viaCall: true },
+          ]),
         }),
       drop: () => runs?.dropAhead(),
     },
@@ -93,6 +90,7 @@ export async function answeredCall(
       };
     },
     live,
+    openingLine,
     calls: liveCalls satisfies LiveCalls,
     onAskedAhead: (_runId, outcome) => ahead.push(outcome),
     otherModelRef: FAST,

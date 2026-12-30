@@ -5246,11 +5246,12 @@ export async function startTenantRuntime(
         judge,
         liveCalls,
         askAhead: {
-          begin: ({ text, ...sentence }) =>
+          begin: (sentence) =>
             runs?.askAhead({
               ...sentence,
-              said: text,
-              words: ownerMessagesPrompt([{ id: sentence.messageId, text, viaCall: true }]),
+              words: ownerMessagesPrompt([
+                { id: sentence.messageId, text: sentence.text, viaCall: true },
+              ]),
             }),
           drop: () => runs?.dropAhead(),
         },

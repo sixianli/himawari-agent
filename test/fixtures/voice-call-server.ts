@@ -82,6 +82,7 @@ export interface VoiceCallServerOptions {
   readonly ahead?: ProductionVoiceOptions["ahead"];
   readonly sees?: boolean;
   readonly wake?: () => void;
+  readonly readAloud?: ProductionVoiceOptions["readAloud"];
 }
 
 export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
@@ -127,6 +128,7 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
           options.wake?.();
         },
         stillAllowed: parts.stillAllowed,
+        ...(options.readAloud ? { readAloud: options.readAloud } : {}),
         ear: options.ear,
         onReport: (_callId, report) => reports.push(report),
         onPhoneCondition: (_callId, condition) => conditions.push(condition),

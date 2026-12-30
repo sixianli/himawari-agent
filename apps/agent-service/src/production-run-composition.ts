@@ -47,7 +47,6 @@ import {
   toolPlaceRecorder,
 } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
-import { createRunId, createThreadId } from "@himawari-agent/domain";
 import { processStepWritesWholeFile } from "@himawari-agent/gateway-contracts";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import type { TrustedModelAdmissionGate } from "@himawari-agent/platform-node";
@@ -152,6 +151,7 @@ import { ProductionThreadTitles } from "./production-thread-titles.js";
 import { createProductionTitledRuntime } from "./production-titled-runtime.js";
 import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import { ProductionUploadedFiles } from "./production-uploaded-files.js";
+import type { CallSentenceAhead } from "./production-voice-brain.js";
 import type { ModelOutageBreaker } from "./retry-backoff.js";
 
 const PROJECT_PI_STOP_GRACE_MS = 15_000;
@@ -1433,13 +1433,13 @@ export function createProductionRunComposition(options: ProductionRunComposition
     background,
     cacheKeepalive,
     markToolPlace,
-    askAhead: ({ said, ...sentence }: SentenceAhead & { readonly said: string }) => {
-      const asked = chatRuntime.askAhead(sentence);
+    askAhead: ({ text, words, ...sentence }: CallSentenceAhead & Pick<SentenceAhead, "words">) => {
+      const asked = chatRuntime.askAhead({ ...sentence, words });
       if (!asked) return pickAhead?.drop();
       pickAhead?.begin({
-        threadId: createThreadId(sentence.threadId),
-        runId: createRunId(sentence.runId),
-        said,
+        threadId: sentence.threadId,
+        runId: sentence.runId,
+        said: text,
         threadInContextSince: historyKeptSince(asked.after),
       });
     },

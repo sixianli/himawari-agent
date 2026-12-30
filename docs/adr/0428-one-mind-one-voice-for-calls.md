@@ -287,19 +287,19 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 | --- | --- | --- | --- |
 | 1 | 已做 | `test/integration/device-voice-call.test.ts`「[ADR-0428-D1] every sentence goes to the main conversation, and the phone reads what it writes」；`test/integration/owner-messages-inbox.test.ts`「[ADR-0428-D1] hands a sentence of a call to the main conversation like a typed one, marked only as spoken in a call」 |  |
 | 2 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D2] 选安静：一个字不念，回到在听」；`packages/runtime-pi/test/call-round.compat.test.ts`「[ADR-0428-D7] 选挂断：电话挂掉，一个字不说，和它写在一起的字也不显示」 |  |
-| 3 | 没做 | 服务器那一步 | 2027-01-13 |
-| 4 | 没做 | iPhone 那一步 | 2027-01-13 |
-| 5 | 没做 | iPhone 那一步核对现有的打断还在 | 2027-01-13 |
-| 6 | 没做 | 服务器算、iPhone 画，各在自己那一步 | 2027-01-13 |
-| 7 | 没做 | 服务器那一步加挂断的工具，iPhone 那一步响一声 | 2027-01-13 |
-| 8 | 没做 | 服务器那一步不答不写；听写把握的界线用真实录音量过再定 | 2027-01-13 |
-| 9 | 没做 | iPhone 那一步 | 2027-01-13 |
-| 10 | 没做 | 服务器那一步 | 2027-01-13 |
-| 11 | 没做 | 说一次再试、没答上照实说都已做：`packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D11] 没连上时说一次再试，答上了接着念答案」；差 2.5 秒换路和 8 秒重试，服务器下一步 | 2027-01-13 |
+| 3 | 已做 | 固定的应声随替身一起删掉；催它先回一句的提醒，通话里的话不附：`packages/application/test/owner-message-tags.unit.test.ts`「[ADR-0428-D3] a sentence said in a call」。它自己会不会说空话，由第 14 条的考试看 |  |
+| 4 | 已做 | `clients/apple/Tests/HimawariCoreTests/PhoneVoiceChoiceTests.swift`「itTakesTheBestInstalledVoiceOfTheLanguageThePhoneIsIn」；`clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「aReplyIsReadSentenceBySentenceAndReportedWhenItHasBeenHeard」；整通电话和聊天里朗读都用 `clients/apple/Sources/HimawariListenEngine/PhoneVoice.swift` 挑好的同一个声音 |  |
+| 5 | 已做 | `clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「cuttingInStopsItAndNothingMoreOfThatReplyIsSaid」；`clients/apple/App/UITests/VoiceCallTests.swift`「testCuttingInShowsWhereTheAnswerStoppedAndAnUninterruptedChatDoesNot」 |  |
+| 6 | 已做 | `clients/apple/Tests/HimawariCoreTests/VoiceConversationTests.swift`「testTheCallShowsWhatTheServerSaysHimawariIsDoingAndNothingItGuessed」；`clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「theServersOneStateIsReadWithWhatIsBeingDone」；`clients/apple/App/UITests/VoiceCallTests.swift`「testAQuestionIsThoughtAboutAndNotCalledWork」 |  |
+| 7 | 已做 | `packages/runtime-pi/test/call-round.compat.test.ts`「[ADR-0428-D7] 选挂断：电话挂掉，一个字不说，和它写在一起的字也不显示」；`clients/apple/Tests/HimawariCoreTests/VoiceCallServerTests.swift`「aCallHimawariEnds」；`clients/apple/Tests/HimawariCoreTests/VoiceConversationTests.swift`「testTheCallRingsOnceWhenItIsOverWhoeverEndedIt」「testACallThatBrokeOrMadeWayForSomethingElseEndsWithoutRinging」 |  |
+| 8 | 没做 | 不答、不留在聊天里已做：`clients/apple/Tests/HimawariChatTests/HeldMessagesTests.swift`「aMessageTheServerTookBackLeavesTheChatEvenWhenItWasTheLastOne」。还差听写把握的界线：先用公开的真人录音量（`.github/workflows/voice-front-phone.yml` 选 sureness） | 2027-01-13 |
+| 9 | 已做 | `clients/apple/App/UITests/VoiceCallTests.swift`「testACallStartsMutesLetsYouTypeAndEndsWithoutLeavingTheChat」；`clients/apple/App/UITests/ChatComposerTests.swift`「testHimawariIsLargeAtTheLatestMessageAndMakesRoomForWordsWhileReadingBack」 |  |
+| 10 | 已做 | `test/integration/answered-call.test.ts`「[ADR-0428-D1] [ADR-0428-D10] asks at the pause and lets the real round take that same request over」「[ADR-0428-D10] REVERSE: he goes on after the pause, so what was asked for the half sentence is never said and runs nothing」；找记忆也提前：`test/integration/conversation-turns.test.ts`「[ADR-0428-D10] finds the same old conversations before the round exists as the round itself finds」 |  |
+| 11 | 已做 | `packages/runtime-pi/test/ask-ahead.compat.test.ts`「[ADR-0428-D11] 2.5 秒没动静就问另一版，先问的那段时间也算在内」「[ADR-0428-D11] 两版都没动静，到时限就停下，再来一次时说一声再试」；`packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D11] 没答上来照实说，绝不另开一件事」 |  |
 | 12 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D12] 长活做完了，等刚问的那句先答，再念结果」；`test/integration/owner-messages-inbox.test.ts`「[ADR-0428-D12] steers what is said in the call into the run that is already working」 |  |
 | 13 | 已做 | `packages/runtime-pi/test/call-round.compat.test.ts`「[ADR-0428-D13] 通话的规矩只在第一句前面加一次，之后每句只往后加」 |  |
 | 14 | 没做 | 改写真实通话成考题，过线才上线 | 2027-01-13 |
-| 15 | 没做 | 服务器那一步 | 2027-01-13 |
+| 15 | 已做 | `apps/agent-service/test/plan-usage-brake.unit.test.ts`「[ADR-0428-D15] calls keep the fast version until the week or the month is nearly used up」 |  |
 | 16 | 没做 | 上线时从生产配置去掉显卡，读回当月用量 | 2027-01-13 |
 | 17 | 没做 | 由做镜头功能的线程接成主对话的工具，打开前做完 | 2027-01-13 |
 

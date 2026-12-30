@@ -8,7 +8,7 @@ import type {
 } from "@himawari-agent/application";
 import type { ThreadExecutionStreamEvent } from "@himawari-agent/gateway-contracts";
 import type { LiveCalls } from "./live-calls.js";
-import type { ProductionVoiceThread } from "./production-voice-thread.js";
+import type { CallSentenceIds, ProductionVoiceThread } from "./production-voice-thread.js";
 
 const MESSAGE_PAGE = 100;
 const WATCH_AGAIN_MS = 1_000;
@@ -19,8 +19,8 @@ type Records = Extract<ThreadExecutionStreamEvent, { type: "thread.execution_rec
 type Approvals = Extract<VoiceBrainNews, { type: "asks" }>["approvals"];
 
 export interface CallSentenceAhead {
-  readonly threadId: string;
-  readonly runId: string;
+  readonly threadId: ThreadPlace[2];
+  readonly runId: CallSentenceIds["runId"];
   readonly messageId: string;
   readonly text: string;
   readonly occurredAt: string;
