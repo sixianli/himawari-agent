@@ -35,6 +35,14 @@ struct SocketPulseTests {
         #expect(!heard.silent)
     }
 
+    @Test func reverseAMachineThatWakesLateDoesNotGiveUpAConnectionThatAnswered() async {
+        let heard = Heard()
+        let pulse = SocketPulse(every: 0.02, silentTooLong: 0.02, ping: { answered in heard.ping(); answered() }, silent: { heard.leave() })
+        await wait { heard.pinged > 5 || heard.silent }
+        pulse.stop()
+        #expect(!heard.silent)
+    }
+
     @Test func reverseABrowserThatIsStillStartingIsWaitedFor() async {
         let heard = Heard()
         let pulse = SocketPulse(every: 0.02, silentTooLong: 0.05, countsBeforeHearing: false, ping: { _ in heard.ping() }, silent: { heard.leave() })
