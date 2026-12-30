@@ -38,6 +38,7 @@ const GAPS: Readonly<Record<RunEndingGap, string>> = {
   unproven: "交之前没打开看过",
   could_start: "能先做的没做，先来问你",
   promised: "说了回头再做，却没挂上",
+  only_said: "说做了，其实没做",
 };
 
 const GROUPS: Readonly<Record<Group, { readonly title: string; readonly detail: string | null }>> =

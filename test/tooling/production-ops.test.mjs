@@ -976,6 +976,11 @@ db.exec("INSERT INTO model_usage_observations VALUES ('run:done', 'inv:1')");`,
 const db = new DatabaseSync(process.argv[1]);
 db.exec("CREATE TABLE action_ledger (id TEXT PRIMARY KEY, owner_id TEXT, capability_ref TEXT, title TEXT, preview TEXT, undo TEXT, state TEXT, basis TEXT, error_code TEXT, created_at TEXT, hold_until TEXT, undo_of TEXT)");
 db.exec("CREATE UNIQUE INDEX action_ledger_undo_of_index ON action_ledger (owner_id, undo_of) WHERE undo_of IS NOT NULL");
+db.exec("CREATE TABLE runs (id TEXT, status TEXT)");
+db.exec("INSERT INTO runs VALUES ('run-1', 'completed')");
+db.exec("CREATE TABLE approval_requests (id TEXT, run_id TEXT, status TEXT, requested_at TEXT, decided_at TEXT, record_json TEXT)");
+for (const [id, status, decided] of [["card-1", "pending", null], ["card-2", "denied", "2020-01-01T00:00:00.000Z"]])
+  db.prepare("INSERT INTO approval_requests VALUES (?, 'run-1', ?, '2026-12-12T00:00:00.000Z', ?, ?)").run(id, status, decided, JSON.stringify({ answerGoesTo: "program", display: { displayTitle: "dinner with Kei" }, intentSnapshot: { capabilityRef: "soul.write", targets: [{ type: "soul-proposal", ref: "dinner" }] } }));
 for (const [id, capability, undo, state, basis, error, hold, undoOf] of [
   ["a1", "memory.save", "program", "done", "approved", null, null, null],
   ["a2", "memory.save", "program", "done", "approved", null, null, null],
@@ -1003,6 +1008,9 @@ for (const [id, capability, undo, state, basis, error, hold, undoOf] of [
     );
     expect(child.stdout).toContain(
       '{"capability_ref":"mail.send","undo":"none","state":"not_done","basis":"approved","error_code":"owner_withdrew","is_undo":0,"held":1,"n":1,',
+    );
+    expect(child.stdout).toContain(
+      'OPS_CARDS_GROUPS [{"capability_ref":"soul.write","target_types":"soul-proposal","status":"pending","answer_goes_to":"program","run_status":"completed","n":1,"last_at":"2026-12-12T00:00:00.000Z","last_decided_at":null}]',
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["dinner", "Kei", "owner:a", "OPS_SEALED"])

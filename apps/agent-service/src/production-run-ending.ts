@@ -127,7 +127,12 @@ export class ProductionRunEndingContext {
       const text = await this.#visible(message);
       if (text) before.push({ from: message.role === "owner" ? "user" : "himawari", text });
     }
-    return { before, ask: await this.#wordsOf(asked), earlierSteps: [] };
+    return {
+      before,
+      ask: await this.#wordsOf(asked),
+      earlierSteps: [],
+      ...(source.viaCall ? { spokenInCall: true as const } : {}),
+    };
   }
 
   async #heard(runId: RunId, threadId: ThreadId): Promise<readonly OwnerMessage[]> {

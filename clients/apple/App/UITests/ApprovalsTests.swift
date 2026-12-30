@@ -47,6 +47,23 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(card.exists, "a request whose answer was not sent left the list")
     }
 
+    func testAnAnswerHimawariRefusedDoesNotBlameTheNetwork() {
+        let app = DemoApp.launch("next-20-her-approvals-refused")
+        let card = firstCard(in: app)
+        let confirm = app.buttons["定好"].firstMatch
+        let notice = app.staticTexts["answer-not-done"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the card has no button to agree")
+        XCTAssertFalse(notice.exists, "a failure shows before anything was answered")
+        confirm.tap()
+        XCTAssertTrue(notice.waitForExistence(timeout: 5), "the list does not say that the answer was refused")
+        XCTAssertEqual(notice.label, SourceText.zh(module, "actions.refused"))
+        XCTAssertTrue(card.exists, "a request whose answer was refused left the list")
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        picture.name = "answer-refused"
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+
     func testAnAnswerThatCannotBeSentKeepsTheRequestPageOpen() {
         let app = DemoApp.launch("next-20-her-approvals-offline")
         firstCard(in: app).tap()

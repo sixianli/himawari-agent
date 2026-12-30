@@ -1,7 +1,7 @@
 <a id="phone-hand"></a>
 # 替 Himawari 点手机的小板子
 
-这里是那块小板子（ESP32-S3，一种带蓝牙的小电路板）的程序。它连上 iPhone 后当一根手指：手机 App 说点哪里，它就点哪里。为什么这样做、什么时候不许点，见 [ADR 0432](https://github.com/sixianli/himawari-agent/pull/2114)。
+这里是那块小板子（ESP32-S3，一种带蓝牙的小电路板）的程序。它连上 iPhone 后当一根手指：手机 App 说点哪里，它就点哪里。为什么这样做、什么时候不许点，见 [ADR 0432](../../docs/adr/0432-himawari-works-your-phone-apps-through-a-small-board.md)。
 
 状态：能编译，换算、口令、什么时候自己断开都有测试；**还没在板子和手机上跑过**。
 

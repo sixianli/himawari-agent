@@ -588,11 +588,13 @@
       "scenes": [
         "next-3-her-approvals",
         "next-20-her-approvals-offline",
+        "next-20-her-approvals-refused",
         "next-20-her-approvals-unread"
       ],
-      "checks": "在最大字号下能滑到最后一行；点开一件事，同意发出去后页面关掉、卡没了、数字减一；没发出去时卡和页面都留着，写明没送出去，按钮还能再点；没答过时不显示失败；读不到时写明没读出来、能再试一次，不说“没有”",
+      "checks": "在最大字号下能滑到最后一行；点开一件事，同意发出去后页面关掉、卡没了、数字减一；没发出去时卡和页面都留着，写明没送出去，按钮还能再点；送到了却没办成时写明不是网络问题；没答过时不显示失败；读不到时写明没读出来、能再试一次，不说“没有”",
       "tests": [
         "HimawariUITests/ApprovalsTests/testAnAnswerThatCannotBeSentStaysInTheListAndSaysWhy",
+        "HimawariUITests/ApprovalsTests/testAnAnswerHimawariRefusedDoesNotBlameTheNetwork",
         "HimawariUITests/ApprovalsTests/testAnAnswerThatCannotBeSentKeepsTheRequestPageOpen",
         "HimawariUITests/ApprovalsTests/testAListThatCouldNotBeReadSaysSoInsteadOfNothingWaiting",
         "HimawariUITests/ApprovalsTests/testAnAnswerThatWasSentClosesThePageAndTakesTheCardAway",

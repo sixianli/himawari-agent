@@ -1,5 +1,6 @@
 import type { RunId } from "@himawari-agent/domain";
 import {
+  RUN_DO_WHAT_WAS_SAID,
   RUN_GAP_COULD_START,
   RUN_GAP_PROMISED,
   RUN_GAP_UNPROVEN,
@@ -33,7 +34,14 @@ export interface RunEndingCheckSettings {
 
 export type RunEndingContext = Pick<RunEndingCheckRequest, "before" | "ask" | "waiting"> & {
   readonly earlierSteps: readonly RunStep[];
+  readonly spokenInCall?: true;
 };
+
+interface EndingFacts {
+  readonly steps: readonly RunStep[];
+  readonly waiting: number;
+  readonly spokenInCall?: boolean;
+}
 
 export interface RunEndingReviewerDependencies {
   readonly settings: RunEndingCheckSettings & { readonly goOn: boolean };
@@ -44,7 +52,7 @@ export interface RunEndingReviewerDependencies {
   readonly onFailure: (error: unknown) => void;
 }
 
-const GAP_WORDS: Readonly<Record<RunEndingGap, string>> = {
+const GAP_WORDS: Readonly<Record<Exclude<RunEndingGap, "only_said">, string>> = {
   untried: RUN_GAP_UNTRIED.text,
   unproven: RUN_GAP_UNPROVEN.text,
   could_start: RUN_GAP_COULD_START.text,
@@ -52,7 +60,9 @@ const GAP_WORDS: Readonly<Record<RunEndingGap, string>> = {
 };
 
 export function goOnPrompt(gap: RunEndingGap): string {
-  return renderPrompt(RUN_GO_ON, { gap: GAP_WORDS[gap] });
+  return gap === "only_said"
+    ? RUN_DO_WHAT_WAS_SAID.text
+    : renderPrompt(RUN_GO_ON, { gap: GAP_WORDS[gap] });
 }
 
 export interface JudgedEnding {
@@ -66,7 +76,7 @@ function isGap(ending: RunEndingKind): ending is RunEndingGap {
 
 function meaningOf(
   choice: RunEndingChoice,
-  { steps, waiting }: { readonly steps: readonly RunStep[]; readonly waiting: number },
+  { steps, waiting, spokenInCall }: EndingFacts,
 ): Exclude<RunEndingKind, "unchecked"> {
   switch (choice) {
     case "delivered":
@@ -80,17 +90,19 @@ function meaningOf(
     case "stopped_short":
       return "untried";
     case "asked_back":
-      return "could_start";
+      return spokenInCall ? "needs_owner" : "could_start";
     case "promised_later":
       return "promised";
   }
 }
 
 export function judgeRunEnding(
-  { ending, proof }: RunEndingAnswer,
-  facts: { readonly steps: readonly RunStep[]; readonly waiting: number },
+  { ending, proof, claim }: RunEndingAnswer,
+  facts: EndingFacts,
 ): JudgedEnding {
   const meaning = meaningOf(ending.choice, facts);
+  if (claim.choice === "only_said" && (!isGap(meaning) || claim.confidence > ending.confidence))
+    return { ending: "only_said", confidence: claim.confidence };
   return !isGap(meaning) && proof.choice === "untested" && facts.steps.length > 0
     ? { ending: "unproven", confidence: proof.confidence }
     : { ending: meaning, confidence: ending.confidence };
@@ -102,7 +114,8 @@ export function sureOfGap(
 ): boolean {
   return (
     isGap(ending) &&
-    confidence >= (ending === "unproven" ? proofMinConfidence : endingMinConfidence)
+    confidence >=
+      (ending === "unproven" || ending === "only_said" ? proofMinConfidence : endingMinConfidence)
   );
 }
 
@@ -151,9 +164,13 @@ export class RunEndingReviewer implements RunEndingReviewPort {
   async #review(input: RunEndingReview): Promise<RunEndingVerdict> {
     const context = await this.#dependencies.context(input.request);
     if (!context) return STOP;
-    const { before, ask, waiting, earlierSteps } = context;
+    const { before, ask, waiting, earlierSteps, spokenInCall } = context;
     const { stepsAtNote, unshownReply, steps } = input;
-    const facts = { steps: [...earlierSteps, ...steps], waiting: waiting.length };
+    const facts = {
+      steps: [...earlierSteps, ...steps],
+      waiting: waiting.length,
+      spokenInCall: spokenInCall === true,
+    };
     const broughtNothing =
       unshownReply === null
         ? stepsAtNote !== null && !madeNewStep(steps, stepsAtNote)

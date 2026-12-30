@@ -35,9 +35,13 @@ export type RunEndingChoice = (typeof RUN_ENDING_CHOICES)[number];
 export const RUN_PROOF_CHOICES = Object.freeze(["untested", "fine"] as const);
 export type RunProofChoice = (typeof RUN_PROOF_CHOICES)[number];
 
+export const RUN_CLAIM_CHOICES = Object.freeze(["only_said", "fine"] as const);
+export type RunClaimChoice = (typeof RUN_CLAIM_CHOICES)[number];
+
 export interface RunEndingAnswer {
   readonly ending: JudgmentAnswer<RunEndingChoice>;
   readonly proof: JudgmentAnswer<RunProofChoice>;
+  readonly claim: JudgmentAnswer<RunClaimChoice>;
 }
 
 export interface RunEndingTalk {
@@ -68,6 +72,7 @@ export const RUN_ENDING_GAPS = Object.freeze([
   "unproven",
   "could_start",
   "promised",
+  "only_said",
 ] as const);
 export type RunEndingGap = (typeof RUN_ENDING_GAPS)[number];
 
