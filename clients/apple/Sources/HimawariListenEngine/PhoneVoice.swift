@@ -17,6 +17,7 @@ package enum HimawariVoice {
 }
 
 package final class PhoneVoice: VoiceSpeech, @unchecked Sendable {
+    private static let shortest = "好"
     private let synthesizer = AVSpeechSynthesizer()
     private let chosen: Task<String?, Never>
 
@@ -24,7 +25,13 @@ package final class PhoneVoice: VoiceSpeech, @unchecked Sendable {
         #if os(iOS)
         synthesizer.usesApplicationAudioSession = true
         #endif
-        chosen = Task.detached(priority: .userInitiated) { HimawariVoice.chosen(language: language)?.identifier }
+        chosen = Task.detached(priority: .userInitiated) { [synthesizer] in
+            let voice = HimawariVoice.chosen(language: language)
+            let loadsTheVoice = AVSpeechUtterance(string: Self.shortest)
+            loadsTheVoice.voice = voice
+            synthesizer.write(loadsTheVoice) { _ in }
+            return voice?.identifier
+        }
     }
 
     package func sound(saying sentence: String) -> AsyncStream<Data> {

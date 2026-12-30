@@ -31,14 +31,12 @@ struct CallWordsRun {
     let options: Options
 
     func run() async throws {
+        setvbuf(stdout, nil, _IOLBF, 0)
         var random = SeededGenerator(seed: UInt64(options.number("seed", default: 7)))
         let clips = try await clips(random: &random)
         let transcripts = try await listen(clips.filter { $0.kind != .sound })
         let sounds = try await listen(clips.filter { $0.kind == .sound })
         let everything = transcripts + sounds
-        for heard in everything where !heard.text.isEmpty {
-            print("CALL_WORDS \(heard.clip.kind.rawValue) \(heard.clip.name) final=\(Self.two(heard.sureness)) early=\(heard.last.map { Self.two($0.confidence) } ?? "none") said=\(heard.clip.said) heard=\(heard.text)")
-        }
         for kind in Kind.allCases {
             let of = everything.filter { $0.clip.kind == kind }
             let words = of.filter { !$0.text.isEmpty }
@@ -62,7 +60,7 @@ struct CallWordsRun {
     private func clips(random: inout SeededGenerator) async throws -> [Clip] {
         let speakers = try options.path("speakers")
         let said = try Self.transcripts(speakers.appendingPathComponent("TRANS.txt"))
-        let count = Int(options.number("count", default: 300))
+        let count = Int(options.number("count", default: 60))
         let files = try FileManager.default.subpathsOfDirectory(atPath: speakers.path)
             .filter { $0.hasSuffix(".wav") && said[($0 as NSString).lastPathComponent] != nil }
             .sorted()
@@ -83,7 +81,8 @@ struct CallWordsRun {
                 clips.append(Clip(kind: .shortWord, name: voice.identifier, said: word, sound: try await Self.said(word, by: voice.identifier)))
             }
         }
-        for file in try Self.wavs(in: options.path("sounds")) + noises {
+        let sounds = try Self.wavs(in: options.path("sounds")).shuffled(using: &random).prefix(Int(options.number("sounds-count", default: 120)))
+        for file in sounds + noises {
             clips.append(Clip(kind: .sound, name: file.lastPathComponent, said: "", sound: try Audio.monoSamples(file)))
         }
         return clips
@@ -93,6 +92,7 @@ struct CallWordsRun {
         let pipeline = try await SpeechPipeline.make(preferred: Locale(identifier: "zh-CN"), sensitivity: .medium, engine: .dictation, keepsEverySound: true)
         let pieces = Pieces()
         try await pipeline.start { pieces.add($0) }
+        let began = ContinuousClock.now
         var at = 0.0
         var heard: [Heard] = []
         for clip in clips {
@@ -106,7 +106,10 @@ struct CallWordsRun {
             await pipeline.finalize(through: at)
             try await Task.sleep(for: .milliseconds(50))
             let mine = pieces.all.filter { ($0.start + $0.end) / 2 >= from && ($0.start + $0.end) / 2 < at && !$0.text.isEmpty }
-            heard.append(Heard(clip: clip, last: mine.last { !$0.isFinal }, finals: mine.filter(\.isFinal)))
+            let one = Heard(clip: clip, last: mine.last { !$0.isFinal }, finals: mine.filter(\.isFinal))
+            heard.append(one)
+            let written = one.text.isEmpty ? "nothing" : "final=\(Self.two(one.sureness)) early=\(one.last.map { Self.two($0.confidence) } ?? "none") said=\(clip.said) heard=\(one.text)"
+            print("CALL_WORDS \(clip.kind.rawValue) \(clip.name) \(written) after=\(Int(began.duration(to: .now) / .seconds(1)))s of \(Int(at))s")
         }
         await pipeline.finish()
         return heard

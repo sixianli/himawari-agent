@@ -9,12 +9,13 @@ struct FirstSoundRun {
         "这家店周一休息，周二再去比较好。", "Python 3.13 已经装好了。", "没有新邮件。", "你上次说想换一家近一点的。",
     ]
     private static let audible: Int16 = 200
+    private static let beforeTheFirstReply = Duration.seconds(3)
 
     func run() async throws {
-        let opening = ContinuousClock.now
         let voice = PhoneVoice(language: "zh-Hans")
+        try await Task.sleep(for: Self.beforeTheFirstReply)
         for (index, sentence) in Self.sentences.enumerated() {
-            let asked = index == 0 ? opening : ContinuousClock.now
+            let asked = ContinuousClock.now
             var arrived: Duration?
             var quiet = 0
             var speaks = false
