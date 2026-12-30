@@ -259,6 +259,7 @@ async function execOnDisk(input: UserComputerExecInput) {
   const errors: Buffer[] = [];
   child.stdout.on("data", (chunk: Buffer) => output.push(chunk));
   child.stderr.on("data", (chunk: Buffer) => errors.push(chunk));
+  child.stdin.on("error", () => {});
   child.stdin.end(input.stdin ? Buffer.from(input.stdin) : undefined);
   const exitCode = await new Promise<number>((resolve, reject) => {
     child.on("error", reject);
