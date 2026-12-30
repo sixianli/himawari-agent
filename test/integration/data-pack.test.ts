@@ -533,14 +533,24 @@ describe("全部导出的压缩包", () => {
     expect(page).not.toContain("旧做法");
   });
 
-  it("[ADR-0375] 欠着的事写明差什么、做到哪和现在的状态；一件都没有时写明是空的", async () => {
+  it("[ADR-0375] 欠着的事写明差什么、做到哪、哪几天要过和现在的状态；一件都没有时写明是空的", async () => {
     const side = await seededSide("pack-owed");
-    await seedOwed(side, "o-1", "owed", {
-      what: "替我打电话订位",
-      missing: "打电话",
-      progress: `查好了号码 ${SECRET_API_KEY}`,
-      note: null,
+    await seedThread(side, "thread-owed", {
+      title: null,
+      messages: [{ text: "帮我打电话订位" }, { text: "现在还打不了" }, { text: "再帮我订一次" }],
     });
+    await seedOwed(
+      side,
+      "o-1",
+      "owed",
+      {
+        what: "替我打电话订位",
+        missing: "打电话",
+        progress: `查好了号码 ${SECRET_API_KEY}`,
+        note: null,
+      },
+      ["thread-owed-m1", "thread-owed-m3"],
+    );
     await seedOwed(side, "o-2", "dropped", {
       what: "买票",
       missing: "付款",
@@ -552,7 +562,16 @@ describe("全部导出的压缩包", () => {
     for (const line of ["## 替我打电话订位", "欠着", "差：打电话", "不要了", "为什么：你说不要了"])
       expect(shown).toContain(line);
     expect(shown).not.toContain(SECRET_API_KEY);
-    expect(text("做过的事/data/owed.jsonl").trim().split("\n")).toHaveLength(2);
+    expect(shown.match(/你要过的日子：.*/gu)).toEqual(["你要过的日子：2026-11-01"]);
+    expect(
+      text("做过的事/data/owed.jsonl")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    ).toMatchObject([
+      { requests: [{ messageId: "thread-owed-m1" }, { messageId: "thread-owed-m3" }] },
+      { requests: [] },
+    ]);
     expect(text("打开看.html")).toContain("替我打电话订位");
     expect((await pack(await seededSide("pack-no-owed"))).text("做过的事/欠着的事.md")).toContain(
       "共 0 件",

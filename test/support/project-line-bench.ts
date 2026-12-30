@@ -45,6 +45,10 @@ import {
   type GithubApp,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
+import {
+  PROJECT_REQUIREMENT_AFTER_REFUSAL,
+  PROJECT_REQUIREMENT_USER_WORDS,
+} from "@himawari-agent/prompt-catalog";
 import type { ModelResponse, PiModelBinding } from "@himawari-agent/runtime-pi";
 import type { GithubAccess, ProjectLine } from "@himawari-agent/runtime-sandbox/computers";
 import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
@@ -275,6 +279,8 @@ const toolTexts = ({ messages }: AskedModel) =>
     role === "tool" ? [typeof content === "string" ? content : JSON.stringify(content)] : [],
   );
 
+export const ALWAYS_ASKED = [PROJECT_REQUIREMENT_USER_WORDS, PROJECT_REQUIREMENT_AFTER_REFUSAL];
+
 export function checker(input: {
   readonly look: string;
   readonly judge?: (seen: string, requirement: string) => { outcome: string; reason: string };
@@ -286,7 +292,11 @@ export function checker(input: {
     if (seen === undefined) return { run: input.look };
     const requirement = requirements[reports.length];
     if (requirement === undefined) return { text: "验完了" };
-    const judged = input.judge?.(seen, requirement) ?? { outcome: "met", reason: "真的试过" };
+    const always = ALWAYS_ASKED.some(({ text }) => text === requirement);
+    const judged = (always ? undefined : input.judge?.(seen, requirement)) ?? {
+      outcome: "met",
+      reason: "真的试过",
+    };
     return {
       tool: "acceptance_report",
       arguments: {

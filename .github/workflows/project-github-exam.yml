@@ -47,6 +47,8 @@ env:
 
 jobs:
   exam:
+    outputs:
+      taken: ${{ steps.quota.outcome == 'success' }}
     name: eval/project-github
     if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
@@ -99,6 +101,7 @@ jobs:
           "$node" -e 'const { repository } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); for (const word of [repository, repository.split("/")[1]]) console.log(`::add-mask::${word}`)' "$exam"
           echo "EVAL_PROJECT_GITHUB=${exam}" >> "$GITHUB_ENV"
       - name: 套餐额度用到一半就不考，剩下的留给生产
+        id: quota
         if: ${{ inputs.cap_usd != '0' }}
         env:
           EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
@@ -134,7 +137,7 @@ jobs:
 
   check-large-repository:
     name: eval/large-repository-check
-    if: ${{ always() && inputs.suite == 'large-repository' && inputs.cap_usd != '0' && needs.exam.result != 'skipped' }}
+    if: ${{ always() && inputs.suite == 'large-repository' && inputs.cap_usd != '0' && needs.exam.outputs.taken == 'true' }}
     needs: exam
     runs-on: ubuntu-24.04
     timeout-minutes: 350

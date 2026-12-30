@@ -11,24 +11,14 @@ struct FileChangeNote: View {
     let message: ThreadMessage
     let changes: ChatFileChanges?
     let open: ((NotedFiles) -> Void)?
-    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         Button {
             open?(NotedFiles(id: message.messageId, files: message.files))
         } label: {
-            HStack(spacing: DesignTokens.ProcessRow.gap) {
-                Icon(Self.icon(message.files), size: DesignTokens.IconSize.processRow)
-                Text(line.placeOnOneLine)
-                    .hmType(ProcessRowText.type)
-                    .lineLimit(textSize.isAccessibilitySize ? nil : 1)
-                    .truncationMode(.middle)
-                    .multilineTextAlignment(.leading)
-                Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-            }
-            .foregroundStyle(Color.hmMuted)
-            .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget, alignment: .leading)
-            .contentShape(Rectangle())
+            ProcessLineLabel(icon: Self.icon(message.files), text: line, opens: true, cutsMiddle: true)
+                .padding(.horizontal, DesignTokens.Chat.bubblePaddingX)
+                .contentShape(Rectangle())
         }
         .disabled(open == nil)
         .accessibilityElement(children: .ignore)
