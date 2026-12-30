@@ -2333,7 +2333,8 @@
     "52602286962",
     "52608756471",
     "52606933697",
-    "52670558893"
+    "52670558893",
+    "52670556529"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -4492,10 +4493,201 @@
           "ui:HimawariUITests/SignInTests/testTheSetupCodePageWaitsForACodeBeforeItCanContinue",
           "ui:HimawariUITests/JobsUnderTheirQuestionTests/testANewQuestionThatHasToWaitSaysItIsInLineAndNotThatItIsPreparing"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52670556529",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testEveryRowOnDataAndAppsWithTheSensesOpensAPageYouCanGoBackFrom",
+            "state": "passed",
+            "seconds": 77.345
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testLongPressingAWordAndChoosingSelectSelectsExactlyThatWord",
+            "state": "passed",
+            "seconds": 73.587
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariPageOpensAPageYouCanGoBackFrom",
+            "state": "passed",
+            "seconds": 65.65
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatPasswordTests/testOrdinaryMessagesAreSentWithoutStopping",
+            "state": "passed",
+            "seconds": 41.745
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testTheHealthPageKeepsOlderDaysOnTheirOwnPageSoTheRestStaysWithinReach",
+            "state": "passed",
+            "seconds": 32.119
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testAnAnswerThatCannotBeSentKeepsTheRequestPageOpen",
+            "state": "passed",
+            "seconds": 14.933
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testInALongChatTheAnswerThatStartsRightAfterSendingEndsInViewAfterTheKeyboardCloses",
+            "state": "passed",
+            "seconds": 32.686
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testAnAgentsPageSwitchesOnlyProjectsAlreadyAnswered",
+            "state": "passed",
+            "seconds": 27.042
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testConnectingLineWaitsForBothValuesAndAConnectedOneShowsWhatIsLeft",
+            "state": "passed",
+            "seconds": 25.468
+          },
+          {
+            "unit": "ui:HimawariUITests/VoiceCallTests/testTheCallSaysItIsConnectingWaitingForAnOKOrTryingAgain",
+            "state": "passed",
+            "seconds": 22.966
+          },
+          {
+            "unit": "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTheTasksPageListsMattersInTheOrderTheyHappen",
+            "state": "passed",
+            "seconds": 21.424
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatAttachmentsTests/testAtTheLargestTextSizeThePlaceAndTheFileEachTakeAWholeRowSoTheirWordsFit",
+            "state": "passed",
+            "seconds": 24.226
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersThreeAnswersPerAbilityAndKeepsTheOneChosen",
+            "state": "passed",
+            "seconds": 20.199
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatOptionsTests/testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap",
+            "state": "passed",
+            "seconds": 20.517
+          },
+          {
+            "unit": "ui:HimawariUITests/JobsUnderTheirQuestionTests/testWithNothingGoingTheTasksPageSaysSoAndTheButtonShowsNoNumber",
+            "state": "passed",
+            "seconds": 25.406
+          },
+          {
+            "unit": "ui:HimawariUITests/BackgroundWorkTests/testTheOnlineComputerPageShowsWhatWentInWhereItWentAndWhatCameBack",
+            "state": "passed",
+            "seconds": 20.443
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testTappingAQuoteOfAFewWordsGoesToThoseWordsInALongAnswer",
+            "state": "passed",
+            "seconds": 11.532
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAnOlderSoulShowsItsWordsAndGoesBackAsANewVersion",
+            "state": "passed",
+            "seconds": 19.086
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testThePlanPutsWhatWaitsForTheOwnerFirstAndAnEmptyPlanOffersNothingToOpenOrStop",
+            "state": "failed",
+            "seconds": 39.491
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAutomaticNamesTheModelInUseAndOnlyExaminedJobsShowAScore",
+            "state": "passed",
+            "seconds": 21.132
+          },
+          {
+            "unit": "ui:HimawariUITests/BackgroundWorkTests/testWhatAJobIsDoingIsReadableAtTheLargestTextSize",
+            "state": "passed",
+            "seconds": 23.447
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatOptionsTests/testMessagesFromLineSaySoAndTheCardSaysWhereItWasAskedAndAnOrdinaryChatDoesNot",
+            "state": "passed",
+            "seconds": 18.899
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatAttachmentsTests/testTwoAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
+            "state": "passed",
+            "seconds": 10.954
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testDeletingASkillAsksFirstAndTakesItOffTheList",
+            "state": "passed",
+            "seconds": 16.952
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatOptionsTests/testAReplyThatSavedASkillSaysWhichOneAndAnOrdinaryReplyDoesNot",
+            "state": "passed",
+            "seconds": 15.428
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testJumpingToTheLatestShowsTheWholeLastMessageAboveTheInputBar",
+            "state": "passed",
+            "seconds": 17.972
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatInputLayoutTests/testTheQuoteAndTheAttachmentsSitInsideTheInputBar",
+            "state": "passed",
+            "seconds": 20.791
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testOpeningARequestShowsWhyHimawariIsAsking",
+            "state": "passed",
+            "seconds": 18.784
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatAttachmentsTests/testTenAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
+            "state": "passed",
+            "seconds": 11.238
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testAUsedUpQuotaSaysSoAndWhereToFixItAndThatTheDefaultModelIsOutToo",
+            "state": "passed",
+            "seconds": 16.505
+          },
+          {
+            "unit": "ui:HimawariUITests/BrowserSightTests/testDraggingASmallSliderMovesItAsFarAsTheFingerAndDraggingBesideItMovesNothing",
+            "state": "passed",
+            "seconds": 14.058
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testATapOnAMessageDoesNotLiftIt",
+            "state": "passed",
+            "seconds": 10.802
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testAFingerThatMovesAwayLetsTheMessageGoWhileItIsStillDown",
+            "state": "passed",
+            "seconds": 12.805
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheSettingsPageHoldsTheRarelyChangedEntries",
+            "state": "passed",
+            "seconds": 13.288
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testHimawarisMailboxShowsItsAddressCopiesItAndTurnsOffAndOnAgain",
+            "state": "passed",
+            "seconds": 10.922
+          },
+          {
+            "unit": "ui:HimawariUITests/VoiceCallTests/testTheLockScreenCardShowsHowLongTheCallIsAndCanMuteAndEndIt",
+            "state": "passed",
+            "seconds": 9.406
+          },
+          {
+            "unit": "ui:HimawariUITests/SignInTests/testTheSetupCodePageWaitsForACodeBeforeItCanContinue",
+            "state": "passed",
+            "seconds": 9.492
+          },
+          {
+            "unit": "ui:HimawariUITests/JobsUnderTheirQuestionTests/testANewQuestionThatHasToWaitSaysItIsInLineAndNotThatItIsPreparing",
+            "state": "passed",
+            "seconds": 8.834
+          }
+        ]
       },
       {
         "id": "part-11",
