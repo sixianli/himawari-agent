@@ -216,5 +216,7 @@ export function roundProgress(
           ? failure(run, records)
           : { kind },
     receipt: receipt(run, facts),
+    foldedInto: facts.foldedInto,
+    answer: facts.answer,
   };
 }

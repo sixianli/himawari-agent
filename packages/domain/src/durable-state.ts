@@ -135,6 +135,7 @@ export interface ProductThreadMessage {
   readonly internal?: true;
   readonly fromChatApp?: string;
   readonly sentToChatApp?: string;
+  readonly answersBelow?: boolean;
 }
 
 export function createProductThreadMessage(input: ProductThreadMessage): ProductThreadMessage {

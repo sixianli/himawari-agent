@@ -824,6 +824,7 @@ export class ProductThreadGatewayAdapter
               soulNotices: soulNotices.get(message.id) ?? [],
               fromChatApp: chatAppTitle(message.fromChatApp),
               sentToChatApp: chatAppTitle(message.sentToChatApp),
+              answersBelow: message.answersBelow ?? null,
               owedNotices: owedNotices.get(message.id) ?? [],
             })),
             runs: result.runs.flatMap(({ setAside: _setAside, ...run }) => {

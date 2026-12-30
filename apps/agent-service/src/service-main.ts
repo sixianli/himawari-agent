@@ -4650,6 +4650,12 @@ export async function startTenantRuntime(
             message: failure.message,
           }),
         onRunFailed: (runId) => void untoldResults.failed(runId),
+        onAnswerPlaceFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "run.answer_place_failed",
+            code: stableErrorCode(error),
+          }),
         onEndingWordsFailure: (runId, error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",

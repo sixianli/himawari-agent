@@ -1484,6 +1484,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with either Run or the message",
   ),
   entry(
+    "answers_under_way",
+    "ThreadRepositoryPort",
+    "one row per Run while it is writing an answer: when the writing began and whether a later question had already been answered; gone once the answer is stored",
+    "metadata_only",
+    "cascade with Run deletion",
+  ),
+  entry(
+    "answer_places",
+    "ThreadRepositoryPort",
+    "one row per stored answer to an Owner message: whether it stands under its question or as a new message below, decided when its writing began and never changed",
+    "metadata_only",
+    "cascade with the message",
+  ),
+  entry(
     "owner_word_receipts",
     "ThreadRepositoryPort",
     "one row per Owner message said while a job was running: which job it was judged against, whether it was meant for it, and when it was said and heard; ids and times only",
