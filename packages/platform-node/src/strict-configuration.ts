@@ -534,8 +534,6 @@ function parseSpeechConfiguration(value: unknown): SpeechConfiguration {
   });
 }
 
-export const VOICE_FRONT_SECRET_PURPOSE = "voice-front-host";
-
 function parseVoiceCallView(value: unknown, field: string): VoiceCallViewConfiguration {
   const input = record(value, field);
   rejectUnknown(
@@ -564,69 +562,11 @@ function parseVoiceCallView(value: unknown, field: string): VoiceCallViewConfigu
 function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
   const field = "configuration.voiceCall";
   const input = record(value, field);
-  rejectUnknown(
-    input,
-    [
-      "host",
-      "session",
-      "talkModelRef",
-      "view",
-      "monthlyCreditMicros",
-      "frontWaitSeconds",
-      "quietSeconds",
-    ],
-    field,
-  );
-  const host = record(input["host"], `${field}.host`);
-  rejectUnknown(
-    host,
-    ["app", "classNames", "preferFirstSeconds", "startupSeconds", "method", "secretRef"],
-    `${field}.host`,
-  );
-  const classNames = stringArray(host["classNames"], `${field}.host.classNames`);
-  if (classNames.length === 0)
-    throw invalid(`${field}.host.classNames`, "must name at least one graphics card");
-  const session = record(input["session"], `${field}.session`);
-  rejectUnknown(session, ["voice", "promptLanguage", "decode"], `${field}.session`);
-  const promptLanguage = session["promptLanguage"];
-  if (promptLanguage !== "zh" && promptLanguage !== "en")
-    throw invalid(`${field}.session.promptLanguage`, "must be zh or en");
-  const decode = record(session["decode"], `${field}.session.decode`);
-  for (const [name, setting] of Object.entries(decode))
-    if (!/^[a-z][a-z_]{0,63}$/u.test(name) || !Number.isFinite(setting))
-      throw invalid(`${field}.session.decode.${name}`, "must be a named number");
+  rejectUnknown(input, ["view", "quietSeconds"], field);
   return Object.freeze({
-    host: Object.freeze({
-      app: safeReference(host["app"], `${field}.host.app`),
-      classNames,
-      preferFirstSeconds: integer(
-        host["preferFirstSeconds"],
-        `${field}.host.preferFirstSeconds`,
-        0,
-        60,
-      ),
-      startupSeconds: integer(host["startupSeconds"], `${field}.host.startupSeconds`, 60, 3600),
-      method: safeReference(host["method"], `${field}.host.method`),
-      secretRef: safeReference(host["secretRef"], `${field}.host.secretRef`),
-    }),
-    session: Object.freeze({
-      voice: safeReference(session["voice"], `${field}.session.voice`),
-      promptLanguage,
-      decode: Object.freeze({ ...decode }) as Readonly<Record<string, number>>,
-    }),
-    ...(input["talkModelRef"] === undefined
-      ? {}
-      : { talkModelRef: safeReference(input["talkModelRef"], `${field}.talkModelRef`) }),
     ...(input["view"] === undefined
       ? {}
       : { view: parseVoiceCallView(input["view"], `${field}.view`) }),
-    monthlyCreditMicros: integer(
-      input["monthlyCreditMicros"],
-      `${field}.monthlyCreditMicros`,
-      1,
-      1_000_000_000,
-    ),
-    frontWaitSeconds: integer(input["frontWaitSeconds"], `${field}.frontWaitSeconds`, 10, 1800),
     quietSeconds: integer(input["quietSeconds"], `${field}.quietSeconds`, 10, 3600),
   });
 }
@@ -2089,19 +2029,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
     const descriptor = modelDescriptors.find(({ ref }) => ref === speech.magpieModelRef);
     if (!descriptor || descriptor.provider !== "magpie" || descriptor.role !== "primary")
       throw invalid("configuration.speech.magpieModelRef", "must name a configured Magpie model");
-  }
-  if (voiceCall) {
-    assertIdentitySecretReference(
-      secretReferences,
-      voiceCall.host.secretRef,
-      VOICE_FRONT_SECRET_PURPOSE,
-      "configuration.voiceCall.host.secretRef",
-    );
-    if (!runPolicy?.judgments?.voiceTurn)
-      throw invalid(
-        "configuration.voiceCall",
-        "requires configuration.runPolicy.judgments.voiceTurn, which decides what a call hands over",
-      );
   }
   const review = runPolicy?.automaticReview;
   if (review) {

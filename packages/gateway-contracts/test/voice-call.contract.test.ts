@@ -4,17 +4,7 @@ import {
   parseVoicePhoneFrame,
   parseVoicePictureLabel,
   VOICE_CALL_ID_PATTERN,
-  voiceUsageSchema,
 } from "../src/index.ts";
-
-const usage = {
-  spokenSeconds: 120,
-  leftSeconds: null,
-  usedMicros: 10,
-  creditMicros: 30_000_000,
-  usedUp: false,
-  resetsAt: "2027-01-01T00:00:00.000Z",
-};
 
 describe("what the phone and the server say to each other during a voice call", () => {
   it.each([
@@ -93,11 +83,5 @@ describe("what the phone and the server say to each other during a voice call", 
     ["a detail nobody asked for", `${picture}&name=me`],
   ])("refuses %s", (_name, query) => {
     expect(() => parseVoicePictureLabel(query)).toThrow(ContractValidationError);
-  });
-
-  it("describes the month's voice use, with the time left unknown before the first call", () => {
-    expect(voiceUsageSchema.parse(usage)).toEqual(usage);
-    expect(() => voiceUsageSchema.parse({ ...usage, creditMicros: 0 })).toThrow();
-    expect(() => voiceUsageSchema.parse({ ...usage, leftSeconds: -1 })).toThrow();
   });
 });

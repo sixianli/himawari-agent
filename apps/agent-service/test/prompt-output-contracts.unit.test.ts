@@ -98,10 +98,6 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "run-ending.proof-question",
         "run-ending.question",
         "chat.said-while-working.question",
-        "voice.sight-question",
-        "voice.addressee-question",
-        "voice.claims-question",
-        "voice.turn-question",
       ].sort(),
     );
   });

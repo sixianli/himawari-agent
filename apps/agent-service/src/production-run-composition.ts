@@ -26,6 +26,7 @@ import {
   RunAccountReader,
   RunCoordinator,
   type RunEndingReviewPort,
+  type RunInCallPort,
   RunEndingWords,
   RunExecutionInputService,
   type RunExecutionPolicy,
@@ -159,6 +160,7 @@ export interface ProductionRunCompositionOptions {
   readonly modelOutage?: ModelOutageBreaker;
   readonly externalContent?: Pick<ContextExternalContent, "mark" | "markRunSource" | "read">;
   readonly toolRefusalLimits?: ToolRefusalConfiguration;
+  readonly calls?: RunInCallPort;
   readonly endings?: RunEndingReviewPort;
   readonly generateTitle?: (
     request: MemoryWorkRequest,
@@ -718,6 +720,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     projection,
     ...(promptBundles ? { promptBundles } : {}),
     account: (runId) => accounts.read(runId),
+    ...(options.calls ? { calls: options.calls } : {}),
     ...(options.endings ? { endings: options.endings } : {}),
     tools: timings.methods(
       options.tools,

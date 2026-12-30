@@ -1,11 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { AmphionVoiceFrontLink } from "./amphion-voice-front.js";
 
 const TICKET_BYTES = 32;
 const TICKET_PATTERN = /^Bearer ([A-Za-z0-9_-]{43})$/u;
 
+export interface VoiceFrontLink {
+  send(frame: string | Uint8Array): void;
+  close(): void;
+}
+
 export interface VoiceFrontLine {
-  connected(link: AmphionVoiceFrontLink): void;
+  connected(link: VoiceFrontLink): void;
   received(frame: string | Uint8Array): void;
   disconnected(): void;
 }

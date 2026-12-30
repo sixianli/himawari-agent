@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import type {
   AdmitOwnerMessageInput,
   CallSpeechRecord,
-  CallTalkLine,
   CarryOwnerWordsInput,
   ClaimMainThreadInput,
   CommitAssistantMessageInput,
@@ -11,7 +10,6 @@ import type {
   FoldOwnerRunsInput,
   FoldOwnerRunsResult,
   ForkThreadInput,
-  KeepCallLinesInput,
   MakeWayInput,
   MakeWayResult,
   MoveOwnerWordsInput,
@@ -576,17 +574,11 @@ export class SqliteThreadOperations {
       }
       case "thread.postAgentMessage":
         return this.postAgentMessage((payload as { input: PostAgentMessageInput }).input);
-      case "thread.keepCallLines":
-        return this.keepCallLines((payload as { input: KeepCallLinesInput }).input);
       case "thread.stopCallReading":
         return this.stopCallReading((payload as { input: StopCallReadingInput }).input);
       case "thread.readCallSpeech":
         return this.readCallSpeech(
           payload as Parameters<ThreadRepositoryPort["readCallSpeech"]>[0],
-        );
-      case "thread.readCallTalkBefore":
-        return this.readCallTalkBefore(
-          payload as Parameters<ThreadRepositoryPort["readCallTalkBefore"]>[0],
         );
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown Thread operation ${operation}`);
@@ -1403,62 +1395,6 @@ export class SqliteThreadOperations {
       );
   }
 
-  private keepCallLines(input: KeepCallLinesInput): ThreadMutationReceipt {
-    this.assertDiskHeadroom();
-    const commandType = "thread.call.keep_lines";
-    const transaction = this.database.transaction(() => {
-      const replay = this.replay(
-        input.ownerId,
-        input.agentId,
-        input.idempotencyKey,
-        commandType,
-        input.semanticFingerprint,
-      );
-      if (replay) return replay;
-      this.assertAuthority(input.ownerId, input.agentId, input.authority);
-      const first = input.lines[0];
-      const current = this.read(input.ownerId, input.agentId, input.threadId);
-      if (!first) return this.fail("PORT_INVALID_OPERATION", "A call exchange has no lines");
-      if (!current || current.status !== "active")
-        return this.fail("PORT_CONFLICT", "Thread is not active");
-      let sequence = current.messageWatermark;
-      for (const line of input.lines) {
-        this.assertPayload(input.ownerId, input.agentId, line.contentRef);
-        if (line.notesRef !== null) this.assertPayload(input.ownerId, input.agentId, line.notesRef);
-        sequence += 1;
-        this.database
-          .prepare(
-            `INSERT INTO thread_messages (
-              id, owner_id, agent_id, thread_id, revision, sequence, role,
-              content_ref, classification, committed_at, turn_id, run_id, message_status, internal
-            ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, NULL, NULL, 'committed', 0)`,
-          )
-          .run(
-            line.messageId,
-            input.ownerId,
-            input.agentId,
-            input.threadId,
-            sequence,
-            line.role,
-            line.contentRef,
-            line.dataClassification,
-            input.saidAt,
-          );
-        this.writeCallSpeech(input, line.messageId, {
-          callId: input.callId,
-          notesRef: line.notesRef,
-          cut: line.cut,
-          recordedAt: input.saidAt,
-        });
-      }
-      return this.reviseForCall(input, commandType, current.revision, sequence, {
-        resultRef: first.contentRef,
-        at: input.saidAt,
-      });
-    });
-    return transaction.immediate();
-  }
-
   private stopCallReading(input: StopCallReadingInput): ThreadMutationReceipt {
     this.assertDiskHeadroom();
     const commandType = "thread.call.stop_reading";
@@ -1500,14 +1436,14 @@ export class SqliteThreadOperations {
 
   private reviseForCall(
     input: Pick<
-      KeepCallLinesInput,
+      StopCallReadingInput,
       "ownerId" | "agentId" | "threadId" | "idempotencyKey" | "semanticFingerprint" | "authority"
     >,
     commandType: string,
     revision: number,
     messageWatermark: number,
     result: {
-      readonly resultRef: KeepCallLinesInput["lines"][number]["contentRef"];
+      readonly resultRef: StopCallReadingInput["lastWordsRef"];
       readonly at: string;
     },
   ): ThreadMutationReceipt {
@@ -1545,32 +1481,6 @@ export class SqliteThreadOperations {
       "cut"
     > & { cut: number })[];
     return rows.map(({ cut, ...speech }) => ({ ...speech, cut: cut === 1 }));
-  }
-
-  private readCallTalkBefore(
-    input: Parameters<ThreadRepositoryPort["readCallTalkBefore"]>[0],
-  ): readonly CallTalkLine[] {
-    return this.database
-      .prepare(
-        `SELECT line.id AS messageId, line.role AS role, line.content_ref AS contentRef,
-           line.classification AS dataClassification
-         FROM thread_messages asked
-         JOIN thread_messages line ON line.thread_id = asked.thread_id
-           AND line.owner_id = asked.owner_id AND line.agent_id = asked.agent_id
-         JOIN thread_message_speech speech ON speech.message_id = line.id
-         WHERE asked.id = ? AND asked.owner_id = ? AND asked.agent_id = ?
-           AND line.run_id IS NULL AND line.message_status = 'committed'
-           AND line.sequence < asked.sequence
-           AND line.sequence > COALESCE((
-             SELECT MAX(earlier.sequence) FROM thread_messages earlier
-             WHERE earlier.thread_id = asked.thread_id AND earlier.owner_id = asked.owner_id
-               AND earlier.agent_id = asked.agent_id AND earlier.role = 'owner'
-               AND earlier.run_id IS NOT NULL AND earlier.internal = 0
-               AND earlier.sequence < asked.sequence
-           ), 0)
-         ORDER BY line.sequence`,
-      )
-      .all(input.messageId, input.ownerId, input.agentId) as CallTalkLine[];
   }
 
   private readMessage(
@@ -1847,10 +1757,9 @@ export class SqliteThreadOperations {
           input.internal === true ? 1 : 0,
         );
       if (input.call) {
-        if (input.call.notesRef !== null)
-          this.assertPayload(input.ownerId, input.agentId, input.call.notesRef);
         this.writeCallSpeech(input, input.messageId, {
-          ...input.call,
+          callId: input.call.callId,
+          notesRef: null,
           cut: false,
           recordedAt: input.occurredAt,
         });
@@ -2257,7 +2166,11 @@ export class SqliteThreadOperations {
 
   commitAssistantMessage(
     input: CommitAssistantMessageInput,
-    options: { readonly keepRunOpen?: boolean; readonly unshown?: boolean } = {},
+    options: {
+      readonly keepRunOpen?: boolean;
+      readonly unshown?: boolean;
+      readonly passedOver?: boolean;
+    } = {},
   ) {
     this.assertDiskHeadroom();
     const transaction = this.database.transaction(() => {
@@ -2329,6 +2242,7 @@ export class SqliteThreadOperations {
             ? 1
             : 0,
         );
+      if (options.passedOver) this.takeBackPassedOverSentence(input);
       this.database
         .prepare("UPDATE turns SET committed_at = ? WHERE id = ?")
         .run(input.committedAt, input.turnId);
@@ -2368,6 +2282,24 @@ export class SqliteThreadOperations {
       return { thread, message, receipt };
     });
     return transaction.immediate();
+  }
+
+  private takeBackPassedOverSentence(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+  }): void {
+    const { ownerId, agentId, runId } = input;
+    const [asked, ...others] = readRunOwnerMessages(this.database, { ownerId, agentId, runId });
+    if (!asked || others.length > 0) return;
+    this.database
+      .prepare(
+        `UPDATE thread_messages SET internal = 1, revision = revision + 1
+         WHERE id = ? AND owner_id = ? AND agent_id = ? AND EXISTS (
+           SELECT 1 FROM thread_message_speech speech WHERE speech.message_id = thread_messages.id
+         )`,
+      )
+      .run(asked.messageId, ownerId, agentId);
   }
 
   private fork(input: ForkThreadInput) {

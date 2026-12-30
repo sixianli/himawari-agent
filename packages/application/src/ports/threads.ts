@@ -499,26 +499,6 @@ export interface PostAgentMessageInput {
 
 export interface CallSpeechRef {
   readonly callId: string;
-  readonly notesRef: PayloadRef | null;
-}
-
-export interface KeepCallLinesInput {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly threadId: ThreadId;
-  readonly callId: string;
-  readonly lines: readonly {
-    readonly messageId: MessageId;
-    readonly role: "owner" | "agent";
-    readonly contentRef: PayloadRef;
-    readonly notesRef: PayloadRef | null;
-    readonly cut: boolean;
-    readonly dataClassification: DataClassification;
-  }[];
-  readonly saidAt: string;
-  readonly idempotencyKey: IdempotencyKey;
-  readonly semanticFingerprint: string;
-  readonly authority: ProductAuthorityFence;
 }
 
 export interface StopCallReadingInput {
@@ -536,14 +516,8 @@ export interface StopCallReadingInput {
 
 export interface CallSpeechRecord extends CallSpeechRef {
   readonly messageId: MessageId;
+  readonly notesRef: PayloadRef | null;
   readonly cut: boolean;
-}
-
-export interface CallTalkLine {
-  readonly messageId: MessageId;
-  readonly role: "owner" | "agent";
-  readonly contentRef: PayloadRef;
-  readonly dataClassification: DataClassification;
 }
 
 export interface ThreadMessageSpansQuery {
@@ -717,18 +691,12 @@ export interface ThreadRepositoryPort {
     message: ProductThreadMessage;
     receipt: ThreadMutationReceipt;
   }>;
-  keepCallLines(input: KeepCallLinesInput): Promise<ThreadMutationReceipt>;
   stopCallReading(input: StopCallReadingInput): Promise<ThreadMutationReceipt>;
   readCallSpeech(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
     readonly messageIds: readonly MessageId[];
   }): Promise<readonly CallSpeechRecord[]>;
-  readCallTalkBefore(input: {
-    readonly ownerId: OwnerId;
-    readonly agentId: AgentId;
-    readonly messageId: MessageId;
-  }): Promise<readonly CallTalkLine[]>;
   requestDeletion(input: RequestThreadDeletionInput): Promise<{
     thread: ProductThread;
     impact: ThreadDeletionImpact;

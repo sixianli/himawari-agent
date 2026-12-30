@@ -84,6 +84,8 @@ verified_at: 2a701f249eaf06c293685bdfa58783a407fe477a
 4. [ADR 0396](0396-the-main-conversation-keeps-one-model-and-only-self-contained-jobs-pick-their-own.md) 决定 3：“你选了具体的模型，就一直用你选的”。决定 1、2 是它的例外，只在同一个模型的两版之间换。
 5. App 已经有“在想”这一行，带计时。决定 3 只换它的字，不加新东西。
 
+语音通话的停线另定：每周、每月任一档到 90% 才换回普通版，见 [ADR 0428](0428-one-mind-one-voice-for-calls.md) 决定 15。
+
 <a id="decision"></a>
 
 ## 决定

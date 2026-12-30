@@ -38,6 +38,7 @@ import {
   INBOX_LOOP_DEFAULTS,
   isModelVisible,
   MAIL_INBOX_SOURCE_KIND,
+  type JudgmentPort,
   type McpMemorySyncStorePort,
   type OwnerIdentityStatePort,
   OwnerProfileService,
@@ -408,15 +409,14 @@ export interface ProductionHttpCompositionOptions {
   ) => Promise<void>;
   readonly untoldResults?: Pick<ProductionUntoldResults, "registerSources" | "attach">;
   readonly onCommandAccepted?: (path: string) => void;
-  readonly judge?: ProductionVoiceOptions["judge"];
-  readonly voiceTalk?: ProductionVoiceOptions["voiceTalk"];
+  readonly judge?: JudgmentPort | undefined;
+  readonly liveCalls?: ProductionVoiceOptions["calls"];
+  readonly askAhead?: ProductionVoiceOptions["ahead"];
   readonly onWordsNotJudged?: (error: unknown) => void;
-  readonly voiceFrontHost?: ProductionVoiceOptions["host"];
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
   readonly onVoiceReport?: ProductionVoiceOptions["onReport"];
   readonly onVoicePhoneCondition?: ProductionVoiceOptions["onPhoneCondition"];
   readonly voiceEar?: ProductionVoiceOptions["ear"];
-  readonly voicePictures?: ProductionVoiceOptions["voicePictures"];
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
@@ -1800,10 +1800,8 @@ export async function createProductionHttpComposition(
   });
   const voice = createProductionVoice({
     configuration,
-    judge: options.judge,
-    voiceTalk: options.voiceTalk,
-    resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
-    ...(options.soul ? { soul: async () => (await options.soul?.book.current())?.text } : {}),
+    calls: options.liveCalls,
+    ahead: options.askAhead,
     store: repository.voiceCalls(),
     threads,
     commands: threadCommands,
@@ -1828,8 +1826,6 @@ export async function createProductionHttpComposition(
     onReport: options.onVoiceReport,
     onPhoneCondition: options.onVoicePhoneCondition,
     ear: options.voiceEar,
-    voicePictures: options.voicePictures,
-    ...(options.voiceFrontHost ? { host: options.voiceFrontHost } : {}),
   });
   const pushPresence = options.webPush?.presence ?? new WebPushPresence();
   const applePush = options.webPush?.applePush;
@@ -2255,7 +2251,6 @@ export async function createProductionHttpComposition(
               payloads: memoryPayloads,
               protector: payloadProtector,
             }),
-            ...(voice ? { voiceUsage: () => voice.calls.month() } : {}),
             models: configuration.modelDescriptors,
             contextLimits: contextLimitsOf(
               configuration.modelDescriptors.map((descriptor) => ({
@@ -2492,7 +2487,6 @@ export async function createProductionHttpComposition(
         ? {
             voice: {
               open: (request) => voice.calls.open(request),
-              usage: (authentication) => voice.calls.usage(authentication),
               show: (from, picture) => voice.calls.show(from, picture),
               fronts: voice.fronts,
               close: () => voice.calls.close(),

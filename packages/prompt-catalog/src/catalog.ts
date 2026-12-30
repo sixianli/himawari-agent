@@ -31,7 +31,6 @@ import * as toolRecoveryEntries from "./tool-recovery.js";
 import * as toolsEntries from "./tools.js";
 import * as trialsEntries from "./trials.js";
 import * as viewEntries from "./view.js";
-import * as voiceEntries from "./voice.js";
 
 function isPromptEntry(value: unknown): value is PromptEntry {
   return (
@@ -50,7 +49,6 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(activityEntries),
         ...Object.values(appsEntries),
         ...Object.values(authorizationEntries),
-        ...Object.values(voiceEntries),
         ...Object.values(backgroundEntries),
         ...Object.values(chatEntries),
         ...Object.values(evalEntries),

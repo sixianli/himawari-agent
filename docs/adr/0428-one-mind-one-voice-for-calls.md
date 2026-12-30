@@ -6,8 +6,8 @@ approved_version: "937ddac0bf4b"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr3A9DY8RsJHaqjzH7u6Vjyv"
 approved_at: "2026-12-30T00:12:53Z"
 approved_choice: "同意，用手机自带的声音"
-implementation: not_started
-supersedes: ""
+implementation: in_progress
+supersedes: "https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md, https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0404-a-second-graphics-card-may-come-from-farther-away.md, https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0408-voice-calls-may-answer-from-farther-away.md, https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0423-a-voice-call-answers-at-once-while-the-graphics-card-starts.md"
 superseded_by: ""
 amends: "docs/adr/0365-talk-with-himawari-in-full-duplex-voice-through-an-open-voice-front.md, docs/adr/0390-say-one-true-sentence-before-the-first-tool.md, docs/adr/0401-himawari-sees-what-you-show-it-during-a-voice-call.md, docs/adr/0424-the-chat-himawari-stays-large-at-the-latest-message.md, docs/adr/0426-answer-in-time-when-thinking-runs-long.md"
 date: "2026-12-30"
@@ -255,7 +255,7 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 
 ## 删掉什么、推翻什么
 
-- **整份删掉的旧决定：** [ADR 0393](0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md)、[0404](0404-a-second-graphics-card-may-come-from-farther-away.md)、[0408](0408-voice-calls-may-answer-from-farther-away.md)（显卡在哪开、五项门槛）、[0423](0423-a-voice-call-answers-at-once-while-the-graphics-card-starts.md)（手机先陪聊）。
+- **整份删掉的旧决定：** [ADR 0393](https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md)、[0404](https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0404-a-second-graphics-card-may-come-from-farther-away.md)、[0408](https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0408-voice-calls-may-answer-from-farther-away.md)（显卡在哪开、五项门槛）、[0423](https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0423-a-voice-call-answers-at-once-while-the-graphics-card-starts.md)（手机先陪聊）。
 - **推翻一部分的：** [0365](0365-talk-with-himawari-in-full-duplex-voice-through-an-open-voice-front.md) 决定 1（分两层）、2 和 9（租显卡）、5 的后半、10；[0390](0390-say-one-true-sentence-before-the-first-tool.md) 决定 1 在通话里不适用；[0401](0401-himawari-sees-what-you-show-it-during-a-voice-call.md) 决定 5 的三种分法；[0424](0424-the-chat-himawari-stays-large-at-the-latest-message.md) 在通话时不适用；[0426](0426-answer-in-time-when-thinking-runs-long.md) 决定 1 的停线对通话另定。
 - **推翻你选过的一项：** 12-22 你选了“开源 9B，0 美元”。那个模型听和说都好，但它不知道你们聊过什么，也要等 14 到 70 秒才接上，所以不再用。
 - **删掉的规矩：** 上面第 26 条的 15 段提示词合成 1 段，开镜头那几段等做那个功能时改；判断模型的 4 道通话题；四十多个计时的数只留还用得上的。
@@ -285,8 +285,8 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 服务器那一步：主对话直接接电话 | 2027-01-13 |
-| 2 | 没做 | 服务器那一步 | 2027-01-13 |
+| 1 | 已做 | `test/integration/device-voice-call.test.ts`「[ADR-0428-D1] every sentence goes to the main conversation, and the phone reads what it writes」；`test/integration/owner-messages-inbox.test.ts`「[ADR-0428-D1] hands a sentence of a call to the main conversation like a typed one, marked only as spoken in a call」 |  |
+| 2 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D2] 选安静：一个字不念，回到在听」；`packages/runtime-pi/test/call-round.compat.test.ts`「[ADR-0428-D7] 选挂断：电话挂掉，一个字不说，和它写在一起的字也不显示」 |  |
 | 3 | 没做 | 服务器那一步 | 2027-01-13 |
 | 4 | 没做 | iPhone 那一步 | 2027-01-13 |
 | 5 | 没做 | iPhone 那一步核对现有的打断还在 | 2027-01-13 |
@@ -295,9 +295,9 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 | 8 | 没做 | 服务器那一步不答不写；听写把握的界线用真实录音量过再定 | 2027-01-13 |
 | 9 | 没做 | iPhone 那一步 | 2027-01-13 |
 | 10 | 没做 | 服务器那一步 | 2027-01-13 |
-| 11 | 没做 | 服务器那一步 | 2027-01-13 |
-| 12 | 没做 | 服务器那一步，用已有的转到旁边 | 2027-01-13 |
-| 13 | 没做 | 服务器那一步 | 2027-01-13 |
+| 11 | 没做 | 说一次再试、没答上照实说都已做：`packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D11] 没连上时说一次再试，答上了接着念答案」；差 2.5 秒换路和 8 秒重试，服务器下一步 | 2027-01-13 |
+| 12 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D12] 长活做完了，等刚问的那句先答，再念结果」；`test/integration/owner-messages-inbox.test.ts`「[ADR-0428-D12] steers what is said in the call into the run that is already working」 |  |
+| 13 | 已做 | `packages/runtime-pi/test/call-round.compat.test.ts`「[ADR-0428-D13] 通话的规矩只在第一句前面加一次，之后每句只往后加」 |  |
 | 14 | 没做 | 改写真实通话成考题，过线才上线 | 2027-01-13 |
 | 15 | 没做 | 服务器那一步 | 2027-01-13 |
 | 16 | 没做 | 上线时从生产配置去掉显卡，读回当月用量 | 2027-01-13 |

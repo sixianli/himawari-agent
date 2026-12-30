@@ -7,11 +7,9 @@ import {
   integer,
   literal,
   machineString,
-  nullable,
   object,
   parseJson,
   type Schema,
-  timestamp,
 } from "./validation.js";
 
 export const VOICE_CALL_ID_PATTERN = /^[A-Za-z0-9-]{16,64}$/u;
@@ -121,13 +119,3 @@ export function parseVoicePictureLabel(rawQuery: string): VoicePictureLabel {
   });
   return { ...label, scale, covered };
 }
-
-export const voiceUsageSchema = object({
-  spokenSeconds: integer(0),
-  leftSeconds: nullable(integer(0)),
-  usedMicros: integer(0),
-  creditMicros: integer(1),
-  usedUp: booleanValue,
-  resetsAt: timestamp,
-});
-export type VoiceUsage = InferSchema<typeof voiceUsageSchema>;

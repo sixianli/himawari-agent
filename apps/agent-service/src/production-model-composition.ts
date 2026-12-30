@@ -65,7 +65,7 @@ export type AuxiliaryTextRequest = Pick<
 >;
 
 const JUDGMENT_PURPOSE = "judgment" satisfies ModelUsagePurpose;
-const VOICE_TALK_PURPOSE = "other" satisfies ModelUsagePurpose;
+const QUICK_WORDS_PURPOSE = "other" satisfies ModelUsagePurpose;
 
 const UNMETERED_PERMIT = Object.freeze({
   assertActive: async () => undefined,
@@ -167,7 +167,6 @@ export interface ProductionModelComposition {
     judgments: JudgmentsConfiguration,
     onOutcome: NonNullable<PiJudgeOptions["onOutcome"]>,
   ): JudgmentPort;
-  voiceTalk?(modelRef: string): PhoneTalkModelPort;
   voicePictures?(view: VoiceCallViewConfiguration): VoicePictureModels;
   thoughtTalk?(modelRef: string): PhoneTalkModelPort;
   readonly piModels: PiModelBindingPort;
@@ -687,7 +686,7 @@ export function createProductionModelComposition(
       .catch(options.usage.onFailure);
   };
 
-  const quickWords = (modelRef: string, name: string): PhoneTalkModelPort =>
+  const thoughtTalk = (modelRef: string): PhoneTalkModelPort =>
     new PiPhoneTalk({
       ...PHONE_TALK_LIMITS,
       modelRef,
@@ -698,14 +697,12 @@ export function createProductionModelComposition(
         agentId: options.agentId,
         threadId: null,
         source: "chat",
-        purpose: VOICE_TALK_PURPOSE,
+        purpose: QUICK_WORDS_PURPOSE,
       },
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
-      onUsage: recordUsage(VOICE_TALK_PURPOSE, name),
+      onUsage: recordUsage(QUICK_WORDS_PURPOSE, "thought-told"),
     });
-  const voiceTalk = (modelRef: string) => quickWords(modelRef, "voice-talk");
-  const thoughtTalk = (modelRef: string) => quickWords(modelRef, "thought-told");
 
   const voicePictures: NonNullable<ProductionModelComposition["voicePictures"]> = (view) =>
     voicePictureModels({
@@ -717,11 +714,11 @@ export function createProductionModelComposition(
         agentId: options.agentId,
         threadId: null,
         source: "chat",
-        purpose: VOICE_TALK_PURPOSE,
+        purpose: QUICK_WORDS_PURPOSE,
       },
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
-      onUsage: recordUsage(VOICE_TALK_PURPOSE, "voice-picture"),
+      onUsage: recordUsage(QUICK_WORDS_PURPOSE, "voice-picture"),
     });
 
   const judge: NonNullable<ProductionModelComposition["judge"]> = (judgments, onOutcome) =>
@@ -745,7 +742,6 @@ export function createProductionModelComposition(
   return Object.freeze({
     model,
     judge,
-    voiceTalk,
     voicePictures,
     thoughtTalk,
     piModels,

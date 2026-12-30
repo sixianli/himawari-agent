@@ -485,11 +485,18 @@ export type RuntimeToolDescriptor =
   | RuntimeToolResultRecallDescriptor
   | RuntimeToolSearchDescriptor
   | RuntimeOwnerTellDescriptor
-  | RuntimeReplySkipDescriptor;
+  | RuntimeReplySkipDescriptor
+  | RuntimeEndCallDescriptor;
 
 export interface RuntimeReplySkipDescriptor {
   readonly definition: "reply-skip";
   readonly name: "reply_skip";
+  readonly capabilityRef: string;
+}
+
+export interface RuntimeEndCallDescriptor {
+  readonly definition: "end-call";
+  readonly name: "end_call";
   readonly capabilityRef: string;
 }
 

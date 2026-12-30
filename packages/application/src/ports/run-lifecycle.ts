@@ -55,6 +55,7 @@ export interface RunCompletionInput extends RunCommandContext {
   readonly dataClassification: DataClassification;
   readonly background?: { readonly holds: readonly RunBackgroundHold[] };
   readonly unshown?: true;
+  readonly passedOver?: true;
   readonly recoveryCheckpointRevision?: number;
 }
 

@@ -572,23 +572,7 @@ export interface VoiceCallViewConfiguration {
 }
 
 export interface VoiceCallConfiguration {
-  readonly host: {
-    readonly app: string;
-    readonly classNames: readonly string[];
-    readonly preferFirstSeconds: number;
-    readonly startupSeconds: number;
-    readonly method: string;
-    readonly secretRef: string;
-  };
-  readonly session: {
-    readonly voice: string;
-    readonly promptLanguage: "zh" | "en";
-    readonly decode: Readonly<Record<string, number>>;
-  };
-  readonly talkModelRef?: string;
   readonly view?: VoiceCallViewConfiguration;
-  readonly monthlyCreditMicros: number;
-  readonly frontWaitSeconds: number;
   readonly quietSeconds: number;
 }
 

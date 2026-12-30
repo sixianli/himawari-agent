@@ -151,6 +151,8 @@ import {
   resumeProductionComputerCommand,
 } from "./production-coding-workflow.js";
 import {
+  END_CALL_CAPABILITY_REF,
+  endCallDescriptor,
   OWNER_TELL_CAPABILITY_REF,
   ownerTellDescriptor,
   REPLY_SKIP_CAPABILITY_REF,
@@ -831,6 +833,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly quietRun?: (runId: string) => boolean;
   readonly talkOnlyRun?: (runId: string) => boolean;
   readonly mayStaySilent?: (runId: string) => Promise<boolean>;
+  readonly spokenInCall?: (runId: string) => Promise<boolean>;
   readonly reviews?: {
     readonly schedule: Pick<ProductionReviews, "run">;
     readonly missed: Pick<ProductionMissedRecords, "run">;
@@ -1165,7 +1168,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 toolSearchDescriptor(),
                 ...(readOnly || kind === "subthread"
                   ? []
-                  : [ownerTellDescriptor(), replySkipDescriptor()]),
+                  : [ownerTellDescriptor(), replySkipDescriptor(), endCallDescriptor()]),
                 ...conversations,
               ],
               {
@@ -2585,6 +2588,15 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           allowed: false,
           permissionDecisionRef: `reply-skip:${digest([invocation.runId, invocation.toolCallId])}`,
           reasonCode: "REPLY_SKIP_OWNER_WAITS",
+        };
+      if (
+        row.capabilityRef === END_CALL_CAPABILITY_REF &&
+        !(await this.#options.spokenInCall?.(invocation.runId))
+      )
+        return {
+          allowed: false,
+          permissionDecisionRef: `end-call:${digest([invocation.runId, invocation.toolCallId])}`,
+          reasonCode: "END_CALL_NOT_IN_CALL",
         };
       const legacy = BUILTIN_PREFLIGHT[row.targetType] ?? {
         prefix: "owner-scope",

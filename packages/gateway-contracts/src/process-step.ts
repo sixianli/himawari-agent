@@ -319,6 +319,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Nothing to add this time",
     ja: "今回は付け加えることなし",
   }),
+  end_call: entry("phone", "handset.halt", {
+    "zh-CN": "挂断通话",
+    en: "Ending the call",
+    ja: "通話を終える",
+  }),
   user_notify: entry("message-2", "bubble.send", {
     "zh-CN": "给你发消息",
     en: "Messaging you",

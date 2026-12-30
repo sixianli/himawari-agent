@@ -183,13 +183,15 @@ export {
   sameClassification,
   storedClassification,
 } from "./services/model-visibility.js";
-export { NOTHING_SAID } from "./services/nothing-said.js";
+export { type RunInCallPort, VOICE_CALL_SOURCE_ATTRIBUTE } from "./ports/voice-call.js";
+export { CALL_HUNG_UP, NOTHING_SAID, PASSED_OVER } from "./services/nothing-said.js";
 export { localizeUtcInstants, ownerLocalTimestamp } from "./services/owner-day.js";
 export { fixedTimeZone } from "./services/owner-time-zone-book.js";
 export { textHoldsQuote } from "./services/quoted-words.js";
 export {
+  END_CALL_TOOL_NAME,
   isOwnerTellCall,
-  isReplySkipCall,
+  isQuietEndingCall,
   joinedWords,
   OWNER_TELL_TOOL_NAME,
   REPLY_SKIP_TOOL_NAME,

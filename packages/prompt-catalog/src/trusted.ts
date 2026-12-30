@@ -31,7 +31,6 @@ import * as toolRecovery from "./tool-recovery.js";
 import * as tools from "./tools.js";
 import * as trials from "./trials.js";
 import * as view from "./view.js";
-import * as voice from "./voice.js";
 
 export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
   [
@@ -39,7 +38,6 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     activity,
     apps,
     authorization,
-    voice,
     background,
     chat,
     evaluation,

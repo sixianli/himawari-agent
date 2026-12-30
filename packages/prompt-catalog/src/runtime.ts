@@ -861,7 +861,7 @@ export const REPLY_SKIP = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
   layer: "tools",
   output: "free-text",
-  text: "没有要对用户说的话时调用，这一轮就此结束，用户什么也不会看到或听到。用在：你已经答过了，后来送到的结果没有改变答案；系统让你接着办，而你已经没有要补的；语音通话里用户只是叫你别说话，或者那句话已经被答好了。只调用它，同一次回复里一个字也不写。用户刚问的事还没答，不能用。",
+  text: "没有要对用户说的话时调用，这一轮就此结束，用户什么也不会看到或听到。用在：你已经答过了，后来送到的结果没有改变答案；系统让你接着办，而你已经没有要补的；语音通话里用户只是叫你别说话，或者那句话不用你接。只调用它，同一次回复里一个字也不写。用户刚问的事还没答，不能用。",
 });
 
 export const REPLY_SKIP_DONE = fixedPrompt({
@@ -880,6 +880,33 @@ export const REPLY_SKIP_OWNER_WAITS = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "没有跳过：用户还在等这件事的回答，和这次调用写在一起的话也没有显示给用户。现在把给用户的回答写出来。",
+});
+
+export const END_CALL = fixedPrompt({
+  id: "tools.end-call",
+  purpose: "end_call 工具的描述：用户在语音通话里的意思是聊完了，由主模型挂断",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "结束这次语音通话。用户在通话里的意思是这次聊完了、不用你了、你可以走了时调用。通话马上挂断，正在办的事照样办完，结果写在聊天里。只调用它，同一次回复里一个字也不写。用户只是要你先别说话、还想留着通话的，不用它，用 reply_skip。不在通话里不能用。",
+});
+
+export const END_CALL_DONE = fixedPrompt({
+  id: "tools.result.end-call.done",
+  purpose: "end_call 的结果：通话挂断了，这一轮结束",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "好，通话挂断了。",
+});
+
+export const END_CALL_NOT_IN_CALL = fixedPrompt({
+  id: "tools.policy-blocked.end-call-not-in-call",
+  purpose: "不在语音通话里却调用 end_call 时的结果：没有可挂断的，照常回答",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "没有挂断：用户这一轮不是在语音通话里说的，和这次调用写在一起的话也没有显示给用户。现在照常把给用户的回答写出来。",
 });
 
 export const TOOL_RESULT_TRUNCATED_NOTE = templatePrompt({

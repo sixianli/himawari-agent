@@ -415,67 +415,23 @@ describe("strict product configuration", () => {
   });
 
   describe("voice calls", () => {
-    const voiceCall = {
-      host: {
-        app: "himawari-voice-front",
-        classNames: ["VoiceFront", "VoiceFrontFar"],
-        preferFirstSeconds: 12,
-        startupSeconds: 1800,
-        method: "serve",
-        secretRef: "voice-front",
-      },
-      session: { voice: "serena", promptLanguage: "zh", decode: { force_yield_after: 0.8 } },
-      monthlyCreditMicros: 30_000_000,
-      frontWaitSeconds: 180,
-      quietSeconds: 180,
-    };
-    const secrets = [
-      { ref: "voice-front", version: "v1", purpose: "voice-front-host", scope: "voice-front" },
-    ];
-    const voiceTurn = {
-      modelRef: "magpie:jev/jev-1.16",
-      minConfidence: 800,
-      timeoutMs: 5000,
-    };
-    const withVoiceCall = (change: Record<string, unknown>, references = secrets) => {
-      const input = config(path.join(tmpdir(), "himawari-voice-call"));
-      input["runPolicy"] = { version: "1", memoryLimit: 10, judgments: { voiceTurn } };
-      input["secretReferences"] = [...(input["secretReferences"] as unknown[]), ...references];
-      input["voiceCall"] = { ...voiceCall, ...change };
-      return input;
-    };
+    const voiceCall = { quietSeconds: 180 };
+    const withVoiceCall = (change: Record<string, unknown>) => ({
+      ...config(path.join(tmpdir(), "himawari-voice-call")),
+      voiceCall: { ...voiceCall, ...change },
+    });
     const parse = (input: Record<string, unknown>) =>
       parseProductConfiguration(input, "2026-12-23T00:00:00.000Z").voiceCall;
 
-    it("[ADR-0365] reads the whole voice call setting, and leaves voice calls off without it", () => {
+    it("[ADR-0428] reads the voice call setting without a key or a judge, and leaves voice calls off without it", () => {
       expect(parse(withVoiceCall({}))).toEqual(voiceCall);
       expect(parse(config(path.join(tmpdir(), "himawari-no-voice-call")))).toBeUndefined();
     });
 
     it.each([
-      { name: "an unknown field", change: { price: 1 } },
-      {
-        name: "a host key written into the file",
-        change: { host: { ...voiceCall.host, token: "x" } },
-      },
-      {
-        name: "a language the voice cannot speak",
-        change: { session: { ...voiceCall.session, promptLanguage: "ja" } },
-      },
-      {
-        name: "a decoding value that is not a number",
-        change: { session: { ...voiceCall.session, decode: { force_yield_after: "0.8" } } },
-      },
-      {
-        name: "no graphics card to start",
-        change: { host: { ...voiceCall.host, classNames: [] } },
-      },
-      {
-        name: "the same graphics card twice",
-        change: { host: { ...voiceCall.host, classNames: ["VoiceFront", "VoiceFront"] } },
-      },
-      { name: "no monthly credit", change: { monthlyCreditMicros: 0 } },
-      { name: "a judge of its own", change: { judge: { timeoutMs: 5000 } } },
+      { name: "a graphics card to rent", change: { host: { app: "himawari-voice-front" } } },
+      { name: "a second model that talks", change: { talkModelRef: "magpie:example/quick" } },
+      { name: "a call that ends before a pause is over", change: { quietSeconds: 5 } },
     ])("refuses $name", ({ change }) => {
       expect(() => parse(withVoiceCall(change))).toThrow();
     });
@@ -501,24 +457,6 @@ describe("strict product configuration", () => {
       { name: "no picture to look at", change: { glancePictures: 0 } },
     ])("refuses $name", ({ change }) => {
       expect(() => parse(withVoiceCall({ view: { ...view, ...change } }))).toThrow();
-    });
-
-    it("refuses voice calls when nothing decides what a call hands over", () => {
-      const input = withVoiceCall({});
-      input["runPolicy"] = { version: "1", memoryLimit: 10, judgments: {} };
-      expect(() => parse(input)).toThrow();
-    });
-
-    it("refuses a voice host whose secret is missing or meant for something else", () => {
-      expect(() => parse(withVoiceCall({}, []))).toThrow();
-      expect(() =>
-        parse(
-          withVoiceCall(
-            {},
-            secrets.map((secret) => ({ ...secret, purpose: "model-auth" })),
-          ),
-        ),
-      ).toThrow();
     });
   });
 

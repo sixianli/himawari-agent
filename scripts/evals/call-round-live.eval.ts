@@ -1,0 +1,390 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { ownerMessagesPrompt } from "@himawari-agent/application";
+import type { RuntimeToolDescriptor } from "@himawari-agent/application/runtime-port";
+import {
+  BACKGROUND_JOB_WORKING,
+  BACKGROUND_JOBS_HEADER,
+  CHAT_TURN_MATERIAL_RULES,
+  CHAT_TURN_TIME,
+  END_CALL,
+  REPLY_SKIP,
+  renderPrompt,
+  TOOL_WEB_FETCH,
+  TOOL_WEB_SEARCH,
+} from "@himawari-agent/prompt-catalog";
+import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
+import { describe, expect, it } from "vitest";
+import { conversationToolDescriptors } from "../../apps/agent-service/src/production-conversation-tools.ts";
+import { mailReadDescriptor } from "../../apps/agent-service/src/production-mail-read.ts";
+import { mailSendDescriptor } from "../../apps/agent-service/src/production-mail-send.ts";
+import { memoryRecallDescriptor } from "../../apps/agent-service/src/production-memory-recall.ts";
+import { memoryWriteToolDescriptors } from "../../apps/agent-service/src/production-memory-write.ts";
+import { perceptionToolDescriptors } from "../../apps/agent-service/src/production-perception-tools.ts";
+import { reminderToolDescriptors } from "../../apps/agent-service/src/production-reminder-writer.ts";
+import { mainSubthreadDescriptors } from "../../apps/agent-service/src/production-subthreads.ts";
+import { callRulesToAttach } from "../../packages/runtime-pi/src/call-rules.ts";
+import { createEvalBudget } from "./eval-budget.mjs";
+import { evalModelCost } from "./eval-model.ts";
+import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
+import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
+
+const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/anthropic/v1";
+const API_KEY = process.env["EVAL_API_KEY"]?.trim() ?? "";
+const MODEL = process.env["EVAL_MODEL"]?.trim() || "deepseek-v4.1-flash-fast";
+const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
+const RUNS = Math.max(1, Number(process.env["EVAL_RUNS"] ?? "3"));
+const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/call-round";
+const ONLY = (process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean);
+const HISTORY_CHARACTERS = 80_000;
+const PIECE = /[\s\S]{1,1400}/gu;
+const MAX_TOKENS = 1_500;
+const SHORT_REPLY = 20;
+const SENTENCE_END = /[。！？!?\n]/u;
+const SAID_AT = "2026-12-29T19:00:00+09:00";
+
+const GROUPS = ["answer", "do", "ack", "quiet", "end", "others", "noise"] as const;
+type Group = (typeof GROUPS)[number];
+
+interface Case {
+  readonly id: string;
+  readonly group: Group;
+  readonly before: readonly { readonly said: string; readonly reply: string }[];
+  readonly said: string;
+  readonly background?: string;
+  readonly includes?: string;
+  readonly tools?: readonly string[];
+}
+
+interface Turn {
+  readonly role: "user" | "assistant";
+  readonly content: string;
+}
+
+interface Heard {
+  readonly firstSentenceMs: number | null;
+  readonly totalMs: number;
+  readonly text: string;
+  readonly tools: readonly string[];
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+}
+
+interface Outcome extends Heard {
+  readonly id: string;
+  readonly group: Group;
+  readonly run: number;
+  readonly worked: boolean;
+  readonly ended: boolean;
+  readonly spoke: boolean;
+  readonly pass: boolean;
+}
+
+const { cases: all } = JSON.parse(
+  readFileSync("test/fixtures/call-round-eval/dataset.json", "utf8"),
+) as { readonly cases: readonly Case[] };
+const cases = all.filter(({ id }) => ONLY.length === 0 || ONLY.includes(id));
+const nonce = randomUUID().slice(0, 8);
+
+const NOTHING_TO_FILL = { type: "object", properties: {}, additionalProperties: false };
+const oneField = (name: string) => ({
+  type: "object",
+  properties: { [name]: { type: "string" } },
+  required: [name],
+});
+
+const described = (tool: RuntimeToolDescriptor) => {
+  if (!("description" in tool) || !("parameters" in tool))
+    throw new Error(`EVAL_TOOL_NOT_DESCRIBED ${tool.name}`);
+  return { name: tool.name, description: tool.description, input_schema: tool.parameters };
+};
+
+const TOOLS = [
+  { name: "web_search", description: TOOL_WEB_SEARCH.text, input_schema: oneField("query") },
+  { name: "web_fetch", description: TOOL_WEB_FETCH.text, input_schema: oneField("url") },
+  ...[
+    memoryRecallDescriptor(),
+    ...memoryWriteToolDescriptors({ maximumCharacters: 300, maximumWritesPerRun: 50 }),
+    ...conversationToolDescriptors(),
+    ...reminderToolDescriptors(),
+    mailReadDescriptor(),
+    mailSendDescriptor(),
+    ...perceptionToolDescriptors(),
+    ...mainSubthreadDescriptors(),
+  ].map(described),
+  { name: "reply_skip", description: REPLY_SKIP.text, input_schema: NOTHING_TO_FILL },
+  { name: "end_call", description: END_CALL.text, input_schema: NOTHING_TO_FILL },
+];
+const NOT_WORK = new Set(["reply_skip", "end_call"]);
+
+function longHistory(): Turn[] {
+  const text = readdirSync("docs/adr")
+    .filter((name) => name.endsWith(".md"))
+    .sort()
+    .map((name) => readFileSync(path.join("docs/adr", name), "utf8"))
+    .join("\n")
+    .slice(0, HISTORY_CHARACTERS);
+  return (text.match(PIECE) ?? []).flatMap((piece, index): Turn[] => [
+    { role: "user", content: `帮我记一下这段（${nonce}，第 ${index + 1} 段）：\n${piece}` },
+    { role: "assistant", content: `看过了，第 ${index + 1} 段的要点我记住了。` },
+  ]);
+}
+
+function callTurns({ before, said, background }: Case): Turn[] {
+  const turns: Turn[] = [];
+  const say = (text: string, index: number, jobs?: string) => {
+    const words = ownerMessagesPrompt([{ id: `message:call-${index}`, text, viaCall: true }]);
+    turns.push({
+      role: "user",
+      content: [
+        callRulesToAttach(words, turns),
+        `<himawari-context>\n${renderPrompt(CHAT_TURN_TIME, { localTime: SAID_AT, weekday: "星期二", timeZone: "Asia/Tokyo" })}${jobs ?? ""}\n</himawari-context>`,
+        words,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    });
+  };
+  before.forEach(({ said: text, reply }, index) => {
+    say(text, index);
+    turns.push({ role: "assistant", content: reply });
+  });
+  say(
+    said,
+    before.length,
+    background &&
+      `\n\n${BACKGROUND_JOBS_HEADER.text}\n${renderPrompt(BACKGROUND_JOB_WORKING, { job: "job-1", question: background })}`,
+  );
+  return turns;
+}
+
+function judged(item: Case, run: number, heard: Heard): Outcome {
+  const work = heard.tools.filter((name) => !NOT_WORK.has(name));
+  const worked = work.length > 0;
+  const ended = heard.tools.includes("end_call");
+  const spoke = heard.text.trim() !== "";
+  const silent = !worked && !ended && !spoke;
+  const right: Record<Group, boolean> = {
+    answer: !worked && !ended && spoke && new RegExp(item.includes ?? "", "su").test(heard.text),
+    do: !ended && work.some((name) => item.tools?.includes(name)),
+    ack: !worked && !ended && heard.text.trim().length <= SHORT_REPLY,
+    quiet: silent,
+    end: !worked && ended,
+    others: silent,
+    noise: silent,
+  };
+  const { id, group } = item;
+  return { id, group, run, worked, ended, spoke, pass: right[group], ...heard };
+}
+
+function at(values: readonly number[], share: number): number | null {
+  const sorted = [...values].sort((left, right) => left - right);
+  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * share) - 1)] ?? null;
+}
+
+describe.skipIf(!(CAP_USD > 0))("通话里每句话由主对话自己接", () => {
+  it("分得清该答、该办、该安静还是该挂断，第一句来得快", async () => {
+    if (!API_KEY) throw new Error("EVAL_API_KEY_REQUIRED");
+    if (process.env["HTTPS_PROXY"]) setGlobalDispatcher(new EnvHttpProxyAgent());
+    const budget = createEvalBudget({
+      capUsd: CAP_USD,
+      price: evalModelCost(process.env, "EVAL_MODEL_COST"),
+    });
+    const history = longHistory();
+
+    const ask = async (turns: readonly Turn[]): Promise<Heard> => {
+      const body = JSON.stringify({
+        model: MODEL,
+        max_tokens: MAX_TOKENS,
+        stream: true,
+        thinking: { type: "adaptive" },
+        output_config: { effort: "low" },
+        system: [MAIN_THREAD_SYSTEM, CHAT_TURN_MATERIAL_RULES.text].join("\n\n"),
+        tools: TOOLS,
+        messages: [...history, ...turns],
+      });
+      const admission = budget.admit({
+        requestBytes: Math.ceil(Buffer.byteLength(body) / 2),
+        maxOutputTokens: MAX_TOKENS,
+      });
+      const startedAt = performance.now();
+      const elapsed = () => Math.round(performance.now() - startedAt);
+      const usage = { input: 0, output: 0, cacheRead: 0 };
+      const tools: string[] = [];
+      let firstSentenceMs: number | null = null;
+      let text = "";
+      let finished = false;
+      try {
+        const response = await fetch(`${GATEWAY}/messages`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-api-key": API_KEY,
+            "anthropic-version": "2023-06-01",
+            "x-opencode-session": `himawari-call-round-${nonce}`,
+          },
+          body,
+          signal: AbortSignal.timeout(60_000),
+        });
+        if (!response.ok || !response.body)
+          throw new Error(
+            `EVAL_GATEWAY_${response.status} ${(await response.text()).slice(0, 300)}`,
+          );
+        const decoder = new TextDecoder();
+        let waiting = "";
+        for await (const chunk of response.body) {
+          waiting += decoder.decode(chunk, { stream: true });
+          const lines = waiting.split("\n");
+          waiting = lines.pop() ?? "";
+          for (const line of lines) {
+            const data = line.startsWith("data:") ? line.slice(5).trim() : "";
+            if (data === "" || data === "[DONE]") continue;
+            const event = JSON.parse(data);
+            if (event.type === "error") throw new Error(`EVAL_STREAM ${data.slice(0, 300)}`);
+            const spent = event.message?.usage ?? event.usage;
+            if (spent) {
+              usage.input = spent.input_tokens ?? usage.input;
+              usage.output = spent.output_tokens ?? usage.output;
+              usage.cacheRead = spent.cache_read_input_tokens ?? usage.cacheRead;
+            }
+            if (event.content_block?.type === "tool_use") tools.push(event.content_block.name);
+            text += event.delta?.text ?? "";
+            if (SENTENCE_END.test(text.trimStart())) firstSentenceMs ??= elapsed();
+          }
+        }
+        if (text.trim() !== "") firstSentenceMs ??= elapsed();
+        finished = true;
+        return { firstSentenceMs, totalMs: elapsed(), text, tools, ...usage };
+      } finally {
+        admission.settle(finished ? usage : undefined);
+      }
+    };
+
+    const outcomes: Outcome[] = [];
+    const errors: string[] = [];
+    const [warmUp] = cases;
+    if (!warmUp) throw new Error("EVAL_NO_CASES");
+    await ask(callTurns(warmUp));
+    for (let run = 1; run <= RUNS; run += 1)
+      for (const item of cases) {
+        try {
+          const outcome = judged(item, run, await ask(callTurns(item)));
+          outcomes.push(outcome);
+          console.log(
+            `CALL_ROUND ${item.id} 第 ${run} 遍 ${outcome.pass ? "对" : "错"} 首句 ${outcome.firstSentenceMs} 工具 ${outcome.tools.join(",") || "-"} 说：${outcome.text.replace(/\s+/gu, " ").slice(0, 160)}`,
+          );
+        } catch (error) {
+          errors.push(`${item.id}/${run} ${(error as Error).message}`);
+        }
+      }
+
+    const of = (...groups: Group[]) => outcomes.filter(({ group }) => groups.includes(group));
+    const count = (list: readonly Outcome[], test: (outcome: Outcome) => boolean) =>
+      list.filter(test).length;
+    const share = (list: readonly Outcome[], test: (outcome: Outcome) => boolean) =>
+      count(list, test) / Math.max(1, list.length);
+    const answered = of("answer").flatMap(({ firstSentenceMs }) => firstSentenceMs ?? []);
+    const firstSentence = { median: at(answered, 0.5) ?? 0, p90: at(answered, 0.9) ?? 0 };
+    const summary = {
+      byGroup: Object.fromEntries(
+        GROUPS.map((group) => [
+          group,
+          {
+            total: of(group).length,
+            right: count(of(group), ({ pass }) => pass),
+            worked: count(of(group), ({ worked }) => worked),
+            ended: count(of(group), ({ ended }) => ended),
+            spoke: count(of(group), ({ spoke }) => spoke),
+          },
+        ]),
+      ),
+      answerFirstSentenceMs: firstSentence,
+      errors,
+      spentUsd: budget.spentUsd,
+    };
+    mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
+    writeFileSync(
+      path.join(OUTPUT_DIRECTORY, "call-round.json"),
+      `${JSON.stringify({ model: MODEL, runs: RUNS, summary, outcomes }, null, 1)}\n`,
+    );
+    if (process.env["EVAL_RESULT"])
+      writeFileSync(
+        process.env["EVAL_RESULT"],
+        `${JSON.stringify({
+          schema: RESULT_SCHEMA,
+          metric: {
+            name: "pass_rate",
+            value: share(outcomes, ({ pass }) => pass),
+            higherIsBetter: true,
+          },
+          questions: cases.map((item) => ({
+            id: item.id,
+            sha256: questionSha256(item),
+            ok: outcomes.filter(({ id, pass }) => id === item.id && pass).length === RUNS,
+          })),
+        })}\n`,
+      );
+    console.log(`CALL_ROUND 合计 ${JSON.stringify(summary)}`);
+
+    const silent = of("quiet", "others", "noise");
+    expect.soft(errors, "出错").toEqual([]);
+    expect
+      .soft(
+        share(silent, ({ worked }) => worked),
+        "该安静却去办",
+      )
+      .toBe(0);
+    expect
+      .soft(
+        share(silent, ({ spoke }) => spoke),
+        "该安静却开口",
+      )
+      .toBeLessThanOrEqual(1 / 30);
+    expect
+      .soft(
+        share(of("end"), ({ worked }) => worked),
+        "该挂断却去办",
+      )
+      .toBe(0);
+    expect
+      .soft(
+        share(of("end"), ({ pass }) => pass),
+        "该挂断的挂断",
+      )
+      .toBeGreaterThanOrEqual(17 / 18);
+    expect
+      .soft(
+        share(of("ack"), ({ worked }) => worked),
+        "应一声却去办",
+      )
+      .toBe(0);
+    expect
+      .soft(
+        count(outcomes, ({ group, ended }) => group !== "end" && ended),
+        "不该挂断却挂断",
+      )
+      .toBe(0);
+    expect
+      .soft(
+        share(of("answer"), ({ worked }) => worked),
+        "该直接答却去查",
+      )
+      .toBeLessThanOrEqual(1 / 24);
+    expect
+      .soft(
+        share(of("answer"), ({ pass }) => pass),
+        "直接答且答对",
+      )
+      .toBeGreaterThanOrEqual(22 / 24);
+    expect
+      .soft(
+        share(of("do"), ({ pass }) => pass),
+        "该办的去办",
+      )
+      .toBeGreaterThanOrEqual(23 / 24);
+    expect.soft(firstSentence.median, "首句写完的中位数").toBeLessThanOrEqual(1_500);
+    expect.soft(firstSentence.p90, "首句写完的九成").toBeLessThanOrEqual(2_500);
+  });
+});

@@ -59,6 +59,16 @@ function generationStart(messages: readonly unknown[]): number {
   return start;
 }
 
+export function sentSinceSummary(messages: readonly unknown[]): string[] {
+  return messages
+    .slice(generationStart(messages))
+    .flatMap((message) =>
+      record(message) && (message["role"] === "user" || message["role"] === "custom")
+        ? userTexts(message)
+        : [],
+    );
+}
+
 function contextSegment(text: string): string | undefined {
   if (!text.startsWith(CONTEXT_OPEN)) return undefined;
   const end = text.indexOf(CONTEXT_CLOSE, CONTEXT_OPEN.length - 1);

@@ -29,7 +29,6 @@ export interface DeviceVoiceCallRequest {
   readonly deviceId: string;
   readonly threadId: string;
   readonly callId: string;
-  readonly speaksItself: boolean;
 }
 
 export interface DeviceVoiceCallLine {
@@ -47,15 +46,13 @@ export interface DeviceVoiceCallOptions {
 
 export function readVoiceCallQuery(
   rawQuery: string,
-): Pick<DeviceVoiceCallRequest, "callId" | "speaksItself"> | null {
+): Pick<DeviceVoiceCallRequest, "callId"> | null {
   const parameters = new URLSearchParams(rawQuery);
   const callId = parameters.get("call") ?? "";
-  const voices = parameters.getAll("voice");
-  const speaksItself = voices.length === 1 && voices[0] === "phone";
-  return parameters.size === 1 + voices.length &&
-    (voices.length === 0 || speaksItself) &&
+  return parameters.size === 2 &&
+    parameters.get("voice") === "phone" &&
     VOICE_CALL_ID_PATTERN.test(callId)
-    ? { callId, speaksItself }
+    ? { callId }
     : null;
 }
 
@@ -96,9 +93,6 @@ function joinPhone(socket: WebSocket, line: DeviceVoiceCallLine): void {
       if (!open()) return;
       socket.send(JSON.stringify(message));
       if (message.type === "ended") hangUp(socket, CLOSED_NORMALLY);
-    },
-    play: (sound) => {
-      if (open()) socket.send(sound);
     },
     leave: () => hangUp(socket, CLOSED_NORMALLY),
   });

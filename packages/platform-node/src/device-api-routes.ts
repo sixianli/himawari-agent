@@ -58,7 +58,6 @@ import {
   type ThreadGatewaySubscription,
   threadGatewayMessageSchema,
   type VoicePictureLabel,
-  type VoiceUsage,
 } from "@himawari-agent/gateway-contracts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { type DeviceActionHub, withDeviceActionSignals } from "./device-action-hub.js";
@@ -163,7 +162,6 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "threads/{threadId}/browser/live", signed: true },
   { method: "GET", path: "threads/{threadId}/voice", signed: true },
   { method: "GET", path: "voice/front", signed: false },
-  { method: "GET", path: "voice/usage", signed: true },
   { method: "GET", path: "threads/{threadId}/program", signed: true },
   { method: "POST", path: "threads/{threadId}/program/open", signed: true },
   { method: "GET", path: "threads/{threadId}/program/connection", signed: true },
@@ -578,7 +576,7 @@ export interface DeviceApiRouteOptions {
   readonly prefetch?: UtterancePrefetchPort;
   readonly speech?: SpeechSynthesisPort;
   readonly showInVoiceCall?: ShowInVoiceCall;
-  readonly voiceUsage?: (authentication: GatewayAuthenticationContext) => Promise<VoiceUsage>;
+  readonly voiceCalls?: boolean;
   readonly threadGateway: AgentThreadGatewayPort;
   readonly gateways: DeviceGateways;
   readonly audit: AuditLedgerPort;
@@ -1375,7 +1373,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
               }
             : {}),
           ...(options.chatModels ? { chatModels: await options.chatModels.current() } : {}),
-          ...(options.voiceUsage ? { voiceCalls: true } : {}),
+          ...(options.voiceCalls ? { voiceCalls: true } : {}),
           ...(options.perception
             ? {
                 perception: await presentDevicePerception(
@@ -1655,12 +1653,6 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           reply,
           await readSentFile({ authentication: authenticated.authentication, ref }),
         );
-      });
-
-      device.get("/voice/usage", async (request, reply) => {
-        const { authentication } = await authenticate(request);
-        if (!options.voiceUsage) return options.sendJson(reply, 503, { code: "VOICE_UNAVAILABLE" });
-        return options.sendJson(reply, 200, await options.voiceUsage(authentication));
       });
 
       device.post("/voice/pictures", async (request, reply) => {

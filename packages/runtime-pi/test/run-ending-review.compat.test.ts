@@ -10,7 +10,7 @@ import type {
   RuntimeToolExecutionResult,
   RuntimeToolPort,
 } from "@himawari-agent/application/runtime-port";
-import { fixedTimeZone, NOTHING_SAID } from "@himawari-agent/application/runtime-port";
+import { fixedTimeZone, PASSED_OVER } from "@himawari-agent/application/runtime-port";
 import {
   CHAT_TOOL_LOOP_STOPPED,
   CHAT_TOOL_PATH_CLOSED,
@@ -335,7 +335,7 @@ it("[I-261229-zavg] 一句话都没说就跳过：存下的是程序自己的记
   round.tools.maySkip = true;
   const events = await round.run();
   expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
-  expect(round.projection.answers).toEqual([NOTHING_SAID]);
+  expect(round.projection.answers).toEqual([PASSED_OVER]);
 });
 
 it("[I-261229-zavg] 反向：用户问的还没答，reply_skip 不管用，要接着把回答写出来", async () => {
