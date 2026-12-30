@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  defaultThinkingLevel,
   type ExecutionLiveFeed,
   fixedTimeZone,
   OpeningLine,
@@ -96,7 +97,9 @@ export function runsWithTestModel({
   readonly ownerId: Composition["configuration"]["ownerId"];
   readonly agentId: Composition["configuration"]["agentId"];
   readonly ids: Composition["ids"];
-  readonly model: Model;
+  readonly model: Model & {
+    readonly descriptor: { readonly thinkingLevels?: readonly string[] };
+  };
   readonly otherModelRef?: string | undefined;
   readonly tools?: readonly RuntimeToolDescriptor[] | undefined;
   readonly execute: ProductionTurnScript["execute"];
@@ -104,6 +107,7 @@ export function runsWithTestModel({
   readonly totalRuns?: number;
 }) {
   const { ownerId, agentId, ...rest } = options;
+  const thinkingLevel = defaultThinkingLevel(model.descriptor.thinkingLevels ?? []);
   const otherDescriptor = otherModelRef && { ...model.descriptor, ref: otherModelRef };
   const models: Model["models"] = {
     resolve: async (ref, ...others) =>
@@ -163,6 +167,7 @@ export function runsWithTestModel({
       policies: [],
       capabilities: [],
       memoryLimit: 5,
+      ...(thinkingLevel ? { thinkingLevel } : {}),
     }),
   });
 }

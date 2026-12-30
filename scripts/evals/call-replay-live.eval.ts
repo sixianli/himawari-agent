@@ -7,6 +7,7 @@ import {
 } from "@himawari-agent/runtime-pi";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { afterAll, describe, expect, it } from "vitest";
+import { CALL_WORDS } from "../../apps/agent-service/src/production-voice.ts";
 import { SYSTEM_TEXT } from "../../test/fixtures/production-run-harness.ts";
 import {
   mistakesIn,
@@ -31,6 +32,8 @@ const HANGS_UP_AT_LEAST = 0.95;
 const FIRST_WORDS_MEDIAN_MS = 2_500;
 const FIRST_WORDS_P90_MS = 3_500;
 const CALL_TIMEOUT_MS = 40 * 60_000;
+const DEEPSEEK_THINKING_LEVELS = ["low", "high", "max"];
+const ANSWER_MAX_TOKENS = 8_192;
 
 const { calls: all, fixedLines } = JSON.parse(
   readFileSync("test/fixtures/call-replay-eval/dataset.json", "utf8"),
@@ -49,7 +52,9 @@ function at(values: readonly number[], share: number): number {
 }
 
 function examinedModel(baseUrl: string) {
-  const { model, cost, contextWindow, maxTokens, thinkingLevels } = evalModel(process.env);
+  const { model, cost, contextWindow, maxTokens, ...abilities } = evalModel(process.env);
+  const thinkingLevels =
+    abilities.thinkingLevels.length > 0 ? abilities.thinkingLevels : DEEPSEEK_THINKING_LEVELS;
   const descriptor: ConfiguredPiModelDescriptor = {
     ref: `magpie:${model}`,
     routingClass: "primary",
@@ -61,12 +66,12 @@ function examinedModel(baseUrl: string) {
     api: "openai-completions",
     nativeApi: "anthropic-messages",
     baseUrl,
-    reasoning: thinkingLevels.length > 0,
-    ...(thinkingLevels.length > 0 ? { thinkingLevels: [...thinkingLevels] } : {}),
+    reasoning: true,
+    thinkingLevels: [...thinkingLevels],
     input: ["text"],
     cost,
     contextWindow,
-    maxTokens,
+    maxTokens: Math.min(maxTokens, ANSWER_MAX_TOKENS),
     capabilities: ["text", "tool_calling"],
     disclosure: "external_remote",
     secretRequirement: {
@@ -106,6 +111,7 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
       try {
         for (let run = 1; run <= RUNS; run += 1)
           for (const item of calls) {
+            if (relay.refusedOverBudget) break;
             try {
               const replayed = await replayCall(item, {
                 model,
@@ -114,7 +120,17 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
                   Object.keys(SYSTEM_TEXT).map((ref) => [ref, MAIN_THREAD_SYSTEM]),
                 ),
               });
-              errors.push(...replayed.failures.map((failure) => `${item.id}/${run} ${failure}`));
+              if (relay.refusedOverBudget) throw relay.refusedOverBudget;
+              const unanswered = replayed.lines
+                .filter(({ said }) =>
+                  said.some((text) => [CALL_WORDS.failed, CALL_WORDS.notKept].includes(text)),
+                )
+                .map(({ say }) => `没答上来：${say}`);
+              errors.push(
+                ...[...replayed.failures, ...unanswered].map(
+                  (failure) => `${item.id}/${run} ${failure}`,
+                ),
+              );
               const outcome = {
                 id: item.id,
                 run,
@@ -150,6 +166,7 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
         hungUp: outcomes.filter(({ hungUp }) => hungUp).length / Math.max(1, outcomes.length),
         spokeWhenItShouldNot: silent.filter(({ said }) => said.length > 0).length,
         silentLines: silent.length,
+        triedAgain: lines.filter(({ said }) => said.includes(CALL_WORDS.tryingAgain)).length,
         firstWordsMs: { median: at(firstWords, 0.5), p90: at(firstWords, 0.9) },
         errors,
         spentUsd: budget.spentUsd,

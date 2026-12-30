@@ -60,7 +60,7 @@ const CALL_PACE: Omit<VoiceCallPace, "quietMs"> = {
     aboveNoise: 3,
   },
 };
-const CALL_WORDS: VoiceCallWords = {
+export const CALL_WORDS: VoiceCallWords = {
   restIsWritten: "……剩下的写在聊天里了。",
   tryingAgain: "刚才没连上，我再试一次。",
   failed: "这次没答上来。你那句话留在聊天里，点一下就能再试。",
