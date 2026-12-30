@@ -9,10 +9,11 @@ struct AnsweredBelowLine: View {
         Button(action: follow) {
             HStack(spacing: DesignTokens.ProcessRow.gap) {
                 Text(L.text("chat.answeredBelow"))
-                    .hmType(DesignTokens.TypeScale.caption)
+                    .hmType(ProcessRowText.type)
                 Icon(.chevronDown, size: DesignTokens.IconSize.chevron)
             }
             .foregroundStyle(Color.hmMuted)
+            .padding(.horizontal, DesignTokens.Chat.bubblePaddingX)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }

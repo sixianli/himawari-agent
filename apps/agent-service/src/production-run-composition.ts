@@ -18,10 +18,12 @@ import {
   ModelInvocationAdmissionService,
   modelVisibleCeiling,
   type NamedSkillPort,
+  type OpeningLine,
   OwnerProfileService,
   type PayloadProtectorPort,
   type PayloadRef,
   type ProductConfiguration,
+  RecallOnItsWay,
   type RecallPickPort,
   RunAccountReader,
   RunCoordinator,
@@ -245,10 +247,8 @@ export interface ProductionRunCompositionOptions {
   readonly backgroundCommands?: ProductionBackgroundCommands;
   readonly resumeBackgroundCommands?: ProductionBackgroundRunsOptions["resume"];
   readonly nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"];
-  readonly live?: Pick<
-    ExecutionLiveFeed,
-    "assistantText" | "withdraw" | "changed" | "toolProgress" | "thought"
-  >;
+  readonly live?: Pick<ExecutionLiveFeed, "changed" | "thought">;
+  readonly openingLine?: Pick<OpeningLine, "assistantText" | "withdraw" | "toolProgress">;
   readonly answersInTime?: Omit<AnswersInTime, "applies" | "onThoughtTold">;
   readonly modelUsage?: ModelUsageRecording;
   readonly runObservations?: RunObservationRecording;
@@ -268,6 +268,7 @@ export interface ProductionRunCompositionOptions {
     summary: { readonly sharedHead: boolean },
   ) => void;
   readonly onCallWrittenInThought?: (request: RuntimeRequest) => void;
+  readonly onAskedAgainWithRecall?: (request: RuntimeRequest) => void;
   readonly onModelStreamResent?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
@@ -437,8 +438,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
     payloads,
     protector,
   });
+  const recallOnItsWay = new RecallOnItsWay();
   const context = timings.methods(
     new ContextFormationService({
+      recallOnItsWay,
       history,
       profile,
       ...(options.messageEffort ? { effort: options.messageEffort } : {}),
@@ -484,6 +487,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
   );
   const resolvedProjection = timings.methods(
     new ContextProjectionService({
+      recallOnItsWay,
       history,
       ownerId,
       agentId,
@@ -674,20 +678,20 @@ export function createProductionRunComposition(options: ProductionRunComposition
       await observeRunEvent?.(event);
     },
   };
-  const liveProgress = options.live
+  const liveProgress = options.openingLine
     ? {
         onAssistantText: (
           request: RuntimeRequest,
           message: { readonly timestamp: unknown; readonly text: string },
         ) =>
-          options.live?.assistantText({
+          options.openingLine?.assistantText({
             threadId: request.threadId,
             runId: request.runId,
             timestamp: message.timestamp,
             text: recallCitations.liveText(message.text),
           }),
         onToolCallProgress: (request: RuntimeRequest, progress: RuntimeToolCallProgress) =>
-          options.live?.toolProgress({
+          options.openingLine?.toolProgress({
             threadId: request.threadId,
             runId: request.runId,
             calls: progress.calls.map(({ content, ...call }) =>
@@ -731,7 +735,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           openingWords: {
             expired: options.openingExpired,
             withdrawn: ({ threadId, runId }, { timestamp }) =>
-              options.live?.withdraw({ threadId, runId, timestamp }),
+              options.openingLine?.withdraw({ threadId, runId, timestamp }),
           },
         }
       : {}),
@@ -773,6 +777,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
         }
       : {}),
     ...(options.onModelStreamFailed ? { onModelStreamFailed: options.onModelStreamFailed } : {}),
+    ...(options.onAskedAgainWithRecall
+      ? { onAskedAgainWithRecall: options.onAskedAgainWithRecall }
+      : {}),
     ...(options.onCallWrittenInThought
       ? { onCallWrittenInThought: options.onCallWrittenInThought }
       : {}),

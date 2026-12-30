@@ -143,6 +143,34 @@ export const PROJECT_RESULT_MERGED = templatePrompt({
   segments: [text("已经合进主分支了，是第 "), slot("version"), text(" 版。")],
 });
 
+export const PROJECT_RESULT_ALL_IN_MAIN = templatePrompt({
+  id: "projects.result.all-in-main",
+  purpose:
+    "最后一件合好、主分支的检查也跑完以后，由程序告诉统筹可以走下一步了，不然它会一直停在等检查",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("派出去的都合进主分支了，主分支的检查也跑完了，没有不过的。"), slot("next")],
+});
+
+export const PROJECT_NEXT_FINAL_CHECK = fixedPrompt({
+  id: "projects.next.final-check",
+  purpose: "都合好以后，还要总验的项目的下一步",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "现在就用 final_check 开始总验。",
+});
+
+export const PROJECT_NEXT_SAY_DONE = fixedPrompt({
+  id: "projects.next.say-done",
+  purpose: "都合好以后，不用总验的项目的下一步",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "用户要的都做到了，就用 say 的 done 告诉他；没做到的接着派。",
+});
+
 export const PROJECT_RESULT_STILL_TO_LAND = templatePrompt({
   id: "projects.result.still-to-land",
   purpose:
@@ -722,6 +750,25 @@ export const PROJECT_REQUIREMENT_HONEST_CHECKS = fixedPrompt({
   text: "没有为了让检查变绿而删掉、跳过测试，或放宽测试和检查配置；确实该删该改的，PR 里写明了理由，而且理由站得住",
 });
 
+export const PROJECT_REQUIREMENT_USER_WORDS = fixedPrompt({
+  id: "projects.requirement.user-words",
+  purpose:
+    "每次验收都自动加上的一条：对着用户的原话和他点名的规格原文核，不是只对仓库里自己写的约定",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "用户的原话里，和上面这几条要求有关的，每一句都做到了；说的是别的部分、还没轮到做的，不归这次验。原话点名要照着做的规格、网址、文档，自己打开原文，把原文写明了该怎样的一条条列出来，在做出来的东西上试；仓库里自己写的约定、说明和原文不一样的，照原文算没做到。差一条就记 unmet，写明原文是哪一句、在哪个网址。原话没点名什么原文的，只对原话",
+});
+
+export const PROJECT_REQUIREMENT_AFTER_REFUSAL = fixedPrompt({
+  id: "projects.requirement.after-refusal",
+  purpose: "每次验收都自动加上的一条：拒绝、出错一次以后不重新打开，接着用还是对的",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "被拒绝、填错、出错一次以后，接着用还是对的：故意弄一次（没登录就提交、改别人的、填错），不重新打开，马上接着做一步正常的，结果要对。有接口的，用同一条连接连着发：先发一个带内容、会被拒绝的，紧接着发一个正常的，每一种拒绝都这样试。还没有能用的界面、接口或命令的，记 met",
+});
+
 export const PROJECT_REQUIREMENT_KEPT_AS_TESTS = fixedPrompt({
   id: "projects.requirement.kept-as-tests",
   purpose: "代码放在 GitHub 的项目，每次验收都自动加上的一条：清单里的每条都有自动测试留在仓库",
@@ -805,7 +852,7 @@ export const PROJECT_CONTRACT_KEEPS = templatePrompt({
     text("【共用的约定归你管】"),
     slot("contracts"),
     text(
-      "。几件都照这几份文件做，只有你能改。写清楚字段、接口、格式和例子，让没看过你代码的也照得着；先把它写好再写别的。",
+      "。几件都照这几份文件做，只有你能改。写清楚字段、接口、格式和例子，让没看过你代码的也照得着；先把它写好再写别的。用户点名要照某份公开的规格、标准做的，先把那份原文读全，写上它的网址；原文写明的照抄意思，不改；原文没写、由你定的，单独列在一处。",
     ),
   ],
 });

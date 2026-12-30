@@ -474,7 +474,11 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
     await f.startStep(job.runId, "call-1", "web_fetch", "查第一家的价格");
     expect(await doing()).toMatchObject({ text: "查第一家的价格", again: false });
     await f.endStep(job.runId, "call-1", "web_fetch", false);
-    expect(await doing()).toMatchObject({ activity: "thinking", again: false });
+    expect(await doing()).toMatchObject({
+      activity: "thinking",
+      text: "查第一家的价格",
+      again: false,
+    });
     await f.startStep(job.runId, "call-2", "web_fetch", "查第一家的价格");
     expect(await doing()).toMatchObject({ text: "查第一家的价格", again: true });
     await f.endStep(job.runId, "call-2", "web_fetch", true);
@@ -504,7 +508,81 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
     await f.endStep(job.runId, "call-1", "web_fetch", true);
     await f.startThinking(job.runId);
     say(null);
-    expect(await doing()).toMatchObject({ activity: "thinking", text: null });
+    expect(await doing()).toMatchObject({ activity: "thinking", text: "查时刻表" });
+  });
+
+  it("[ADR-0429] keeps the last real thing on the line while the model is asked again, and says nothing before there is one", async () => {
+    const f = await chat();
+    const job = await f.ask("新闻？");
+    await f.claim(job.runId);
+    const doing = async () => {
+      const { line } = await f.progressOf(job.runId);
+      return line.kind === "working" ? line.doing : null;
+    };
+    const askModel = () => f.record(job.runId, "runtime.turn_started", { turnIndex: 0 });
+    await askModel();
+    expect(await doing()).toMatchObject({ activity: "preparing", text: null, icon: "" });
+    await f.startStep(job.runId, "call-1", "web_search", "搜昨晚到今早的新闻");
+    const { icon } = (await doing()) ?? { icon: "" };
+    expect(icon).not.toBe("");
+    await f.endStep(job.runId, "call-1", "web_search", true);
+    clock.advance(1_000);
+    await askModel();
+    expect(await doing()).toMatchObject({
+      activity: "preparing",
+      text: "搜昨晚到今早的新闻",
+      icon,
+      startedAt: atSecond(1),
+      again: false,
+    });
+    f.live.opening({ threadId: f.threadId, runId: job.runId, words: "我先搜一下，再写成简报。" });
+    expect(await doing()).toMatchObject({ text: "我先搜一下，再写成简报。", icon });
+    f.live.opening({ threadId: f.threadId, runId: job.runId, words: null });
+    expect(await doing()).toMatchObject({ text: "搜昨晚到今早的新闻" });
+  });
+
+  it("[ADR-0429] tells a watching App what is stuck after five seconds without any new record, once, and REVERSE: not while the model is thinking", async () => {
+    const f = await chat();
+    const job = await f.ask("新闻？");
+    await f.claim(job.runId);
+    const abort = new AbortController();
+    const stream = f.gateway(f.projection()).watchExecution({
+      authentication: f.authentication,
+      subscription: f.envelope("subscription", "thread.execution_events", {
+        threadId: f.threadId,
+      }) as never,
+      signal: abort.signal,
+    });
+    const lines: string[] = [];
+    const next: (() => Promise<unknown> | undefined)[] = [
+      () => void clock.advance(4_999),
+      () => void clock.advance(1),
+      () => f.record(job.runId, "runtime.turn_started", { turnIndex: 0 }),
+      () => void clock.advance(5_000),
+      () => f.live.routeSwitched(job.runId) as undefined,
+      () => f.startThinking(job.runId),
+    ];
+    await next.shift()?.();
+    setTimeout(() => void next.shift()?.(), 60);
+    for await (const event of stream) {
+      if (event.type !== "thread.execution_records") continue;
+      const { line } = event.payload.progress;
+      if (line.kind !== "working") continue;
+      lines.push(`${line.doing.activity}:${line.doing.text ?? ""}`);
+      if (lines.length === 1) continue;
+      if (line.doing.activity === "thinking") {
+        clock.advance(20_000);
+        setTimeout(() => abort.abort(), 60);
+      } else await next.shift()?.();
+    }
+    expect(lines).toEqual([
+      "preparing:",
+      "stalled:服务器有点慢，还没问到模型",
+      "preparing:",
+      "stalled:模型还没回应",
+      "stalled:模型一直没回应，换了一条路再问",
+      "thinking:",
+    ]);
   });
 
   it("says a step runs on the owner's Mac, and REVERSE: not when it runs on Himawari's own computer", async () => {
