@@ -31,6 +31,7 @@ public final class HerWorkspace {
     let gmail: GmailStore
     let dataExport: DataExportStore
     let chatTrash: ChatTrashStore
+    let accountDeletion: AccountDeletionStore
     let memoryImport: MemoryImportStore
     let serverStatus: ServerStatusStore
     let developer: DeveloperStore
@@ -62,6 +63,7 @@ public final class HerWorkspace {
         gmail = GmailStore(gateway: gateway)
         dataExport = DataExportStore(gateway: gateway, downloader: DataExportDownloader { try await api.dataExportPart(exportId: $0, offset: $1, length: $2) })
         chatTrash = ChatTrashStore(client: ChatDeletionClient(gateway: gateway))
+        accountDeletion = AccountDeletionStore(closer: SignedAccountCloser(http: api.http, confirmKey: confirmKey))
         memoryImport = MemoryImportStore(gateway: gateway)
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
@@ -116,7 +118,8 @@ public final class HerWorkspace {
         projects: ProjectsStore? = nil,
         memoryImport: MemoryImportStore? = nil,
         vault: AnyView? = nil,
-        vaultItems: HerVaultCount = .items(3)
+        vaultItems: HerVaultCount = .items(3),
+        accountCloser: any AccountCloser
     ) {
         self.settings = settings
         self.memory = memory
@@ -138,6 +141,7 @@ public final class HerWorkspace {
         self.memoryImport = memoryImport ?? MemoryImportStore(gateway: gateway)
         dataExport = DataExportStore(gateway: gateway, downloader: DataExportDownloader { _, _, length in Data(count: length) })
         chatTrash = ChatTrashStore(client: ChatDeletionClient(gateway: gateway))
+        accountDeletion = AccountDeletionStore(closer: accountCloser)
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
         passkeys = nil
@@ -228,6 +232,7 @@ public struct HerDoors {
     let talk: (String) -> Void
     let openChat: () -> Void
     let removedThisDevice: () -> Void
+    let accountClosed: (String) -> Void
     let unsentMessages: () -> Int?
     let opening: HerOpening?
     let work: HerWork?
@@ -246,6 +251,7 @@ public struct HerDoors {
         talk: @escaping (String) -> Void,
         openChat: @escaping () -> Void,
         removedThisDevice: @escaping () -> Void,
+        accountClosed: @escaping (String) -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
         opening: HerOpening? = nil,
         work: HerWork? = nil,
@@ -262,6 +268,7 @@ public struct HerDoors {
         self.talk = talk
         self.openChat = openChat
         self.removedThisDevice = removedThisDevice
+        self.accountClosed = accountClosed
         self.unsentMessages = unsentMessages
         self.opening = opening
         self.work = work

@@ -692,6 +692,21 @@
       ]
     },
     {
+      "feature": "删除账号：说明页、停用后的登录页、正在删、删完以后",
+      "scenes": [
+        "next-22-her-delete-account",
+        "next-22-account-closing",
+        "next-22-account-erasing",
+        "next-22-account-erased"
+      ],
+      "checks": "说明页写明删哪些、哪天删完、邮件和日程不撤回，能先去导出一份再回来；停用后只剩恢复这一个按钮，没有设置码入口；正在删时写明不能恢复、没有登录按钮；删完后登录页说已经删完、能重新输设置码；普通登录页一句删账号的话都没有",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testDeletingTheAccountSaysWhatGoesWhenAndLetsYouExportFirst",
+        "HimawariUITests/SignInTests/testAClosedAccountOnlyOffersToRestoreItAndNothingOnceErasingBegan",
+        "HimawariUITests/SignInTests/testAnErasedAccountSaysSoAndAnOrdinarySignInPageDoesNot"
+      ]
+    },
+    {
       "feature": "导入记忆和服务器状态",
       "scenes": ["next-10-her-transfer", "next-10-her-import-preview"],
       "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",

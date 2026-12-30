@@ -381,6 +381,11 @@ struct YourDataPage: View {
                     HerLinkLabel(title: M.trashTitle, value: trash.deletions.isEmpty ? nil : "\(trash.deletions.count)")
                 }
             }
+            Section {
+                NavigationLink(value: HerPage.Page.deleteAccount) {
+                    Text(M.deleteAccount).foregroundStyle(Color.hmDanger)
+                }
+            }
         }
         .task { await trash.load() }
     }

@@ -53,7 +53,7 @@ date: "2026-12-13"
 30 天上限（ADR 0375 决定 10）写在同一处，机外备份和本机副本分两项：
 
 - `maxDays`：机外快照最多留几天，现在是 30（Andy 2026-12-22 看过当时的 49 份清单后同意）。每天的 `himawari-backup-maintain` 除了按份数删，还删掉超过这个天数的快照；最新的一份永远留着。
-- `localMaxDays`：本机上的整库副本最多留几天，现在没有这一项，所以一份都不删。加上它之前，要先把本机副本的清单给 Andy 看、等他同意。它管 `<stateRoot>` 下的 `recovery-points/`、`data/pre-migration-*`、`.raw-restore-*-original`、`data.before-restore-*`，以及各次上线证据目录里的 `*-raw-schema*`。
+- `localMaxDays`：本机上的整库副本最多留几天，现在是 30（Andy 2026-12-30 看过当时满 30 天的 24 份清单后，同意删掉并且以后自动删）。每天的 `himawari-backup-maintain` 删掉超过这个天数的，不像机外快照那样留最新一份；正在用的数据库不在里面。去掉这一项就一份都不删。它管 `<stateRoot>` 下的 `recovery-points/`、`data/pre-migration-*`、`.raw-restore-*-original`、`data.before-restore-*`，以及各次上线证据目录里的 `*-raw-schema*`。
 
 想先看超过 30 天的有哪些，运行 `python3 -I /usr/local/sbin/himawari-backup expiring --max-days 30`，它只列不删；运维入口的 `backup-status` 也会列出来（`OPS_BACKUP_EXPIRING` 开头的几行）。
 

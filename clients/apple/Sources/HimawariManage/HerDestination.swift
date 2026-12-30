@@ -164,6 +164,8 @@ struct HerDestination: View {
             ChatTrashPage(store: workspace.chatTrash)
         case .trashedChat(let chat):
             TrashedChatPage(store: workspace.chatTrash, chat: chat) { path.leave(page) }
+        case .deleteAccount:
+            AccountDeletionPage(store: workspace.accountDeletion, closed: doors.accountClosed)
         case .importData:
             MemoryImportSourcePage(
                 importer: workspace.memoryImport,

@@ -28,10 +28,12 @@ import {
   type ThreadGatewaySubscription,
 } from "@himawari-agent/gateway-contracts";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import type { AccountDeletion } from "./account-deletion.js";
 import type { HttpGatewayFilesPort } from "./browser-thread-files.js";
 import type { DeviceActionHub } from "./device-action-hub.js";
 import {
   boundedStream,
+  DEVICE_API_PREFIX,
   type DeviceApiRouteOptions,
   type DeviceHomePort,
   registerDeviceApiRoutes,
@@ -48,6 +50,7 @@ import type { DeviceProgramPort } from "./device-program.js";
 import { DevicePushError, type DevicePushPort } from "./device-push.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
 import type { DeviceSignInService } from "./device-sign-in.js";
+import { registerSignInRoutes } from "./device-sign-in-routes.js";
 import type { DeviceVoiceCallOptions } from "./device-voice-call.js";
 import { GITHUB_EVENTS_PATH } from "./github-app.js";
 import {
@@ -117,6 +120,7 @@ export interface HttpGatewayServerOptions {
     readonly onAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
     readonly push?: DevicePushPort;
     readonly signIn?: DeviceSignInService;
+    readonly account?: AccountDeletion;
     readonly appleAppIds?: () => readonly string[];
     readonly perception?: PerceptionService;
     readonly vault?: (scope: PairedDeviceScope) => VaultService | undefined;
@@ -150,6 +154,10 @@ export interface HttpGatewayServerOptions {
     readonly chatModels?: DeviceApiRouteOptions["chatModels"];
     readonly recordVoiceTiming?: DeviceApiRouteOptions["recordVoiceTiming"];
     readonly listVoiceTiming?: DeviceApiRouteOptions["listVoiceTiming"];
+  };
+  readonly closedAccount?: {
+    readonly signIn: DeviceSignInService;
+    readonly appleAppIds: () => readonly string[];
   };
   readonly githubEvents?: (input: {
     readonly signature: string | undefined;
@@ -242,6 +250,15 @@ function sendJson(reply: FastifyReply, statusCode: number, body: unknown): Fasti
     .header("cache-control", "no-store")
     .type("application/json; charset=utf-8")
     .send(body);
+}
+
+function jsonObject(body: unknown): Record<string, unknown> {
+  try {
+    const parsed: unknown = Buffer.isBuffer(body) ? JSON.parse(body.toString("utf8")) : undefined;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+      return parsed as Record<string, unknown>;
+  } catch {}
+  throw new HttpGatewayError(HTTP_GATEWAY_ERROR_CODES.BODY_INVALID, 400);
 }
 
 function serializeSse(input: {
@@ -612,7 +629,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
   });
 
   app.get("/.well-known/apple-app-site-association", async (_request, reply) => {
-    const apps = options.devices?.appleAppIds?.() ?? [];
+    const apps = (options.devices ?? options.closedAccount)?.appleAppIds?.() ?? [];
     if (apps.length === 0) return sendJson(reply, 404, { error: { code: "NOT_FOUND" } });
     return sendJson(reply, 200, { webcredentials: { apps: [...apps] } });
   });
@@ -722,6 +739,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       timeZones: options.devices.timeZones,
       ...(options.devices.screens ? { screens: options.devices.screens } : {}),
       ...(options.devices.signIn ? { signIn: options.devices.signIn } : {}),
+      ...(options.devices.account ? { account: options.devices.account } : {}),
       ...(options.devices.perception ? { perception: options.devices.perception } : {}),
       ...(options.devices.actions ? { actions: options.devices.actions } : {}),
       ...(options.devices.threadSignals ? { threadSignals: options.devices.threadSignals } : {}),
@@ -845,6 +863,30 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
         throw error;
       },
     });
+  }
+
+  const closedAccount = options.closedAccount;
+  if (closedAccount) {
+    app.register(
+      async (device) => {
+        device.removeAllContentTypeParsers();
+        device.addContentTypeParser(
+          "application/json",
+          { parseAs: "buffer" },
+          (_request, body, done) => done(null, body),
+        );
+        registerSignInRoutes(device, {
+          signIn: () => closedAccount.signIn,
+          json: (request) => jsonObject(request.body),
+          sendJson,
+        });
+      },
+      { prefix: DEVICE_API_PREFIX },
+    );
+    app.setNotFoundHandler(async () => {
+      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.ACCOUNT_CLOSED, 410);
+    });
+    return app;
   }
 
   app.setNotFoundHandler((_request, reply) =>
