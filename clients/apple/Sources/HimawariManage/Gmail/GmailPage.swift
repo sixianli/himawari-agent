@@ -102,10 +102,11 @@ struct GmailPage: View {
             ForEach(accounts, id: \.key) { account in
                 Button { selected = account } label: {
                     HerActionLabel(title: account.account ?? M.gmailTitle, value: note(account, among: accounts.count))
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(M.gmailAccounts)
+                        .accessibilityValue([account.account ?? M.gmailTitle, note(account, among: accounts.count)].compactMap(\.self).joined(separator: ", "))
                 }
                 .rowButton()
-                .accessibilityLabel(M.gmailAccounts)
-                .accessibilityValue([account.account ?? M.gmailTitle, note(account, among: accounts.count)].compactMap(\.self).joined(separator: ", "))
             }
             if !accounts.isEmpty {
                 ConnectRow(title: M.gmailAddAccount, connecting: false, action: connect)
