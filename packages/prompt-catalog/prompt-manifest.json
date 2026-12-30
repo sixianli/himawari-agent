@@ -2560,7 +2560,7 @@
     "reason": "答话时常忘了记漏说，回顾自己也会跳过：结束前没有 missed_record 就再问一次，写明问了才答的不算提醒过"
   },
   "reviews.ending.unrecorded": {
-    "sha256": "2896becf8df64d0692e1df07aaac1133cbfe33829cf29f92dce6d855a45f93df",
+    "sha256": "7e7568bd07b8cb11e8d808dbad695639a29ae02b1484ee0f9a2f1d080c3261c8",
     "changedIn": "I-261231-v2kz",
     "reason": "答话时常忘了记漏说，回顾时又把“记下了”和问了才答当成提醒过：结束前没有 missed_record 就让它按事实逐句核对一次"
   },
