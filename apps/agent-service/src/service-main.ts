@@ -33,6 +33,7 @@ import {
   OwnerProfileService,
   OwnerScreenBook,
   OwnerTimeZoneBook,
+  ownerMessagesPrompt,
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
@@ -149,7 +150,12 @@ import { ownMailFilePlacer } from "./own-mail-files.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
-import { magpiePlanUsage, PlanUsageBrake, pickWhilePlanLasts } from "./plan-usage-brake.js";
+import {
+  magpiePlanUsage,
+  type PlanLimit,
+  PlanUsageBrake,
+  pickWhilePlanLasts,
+} from "./plan-usage-brake.js";
 import {
   appAbilitySource,
   builtInAbilitySources,
@@ -968,6 +974,7 @@ export async function startTenantRuntime(
   let realJobs: ProductionRealJobs | undefined;
   let recallUse: ProductionRecallUse | undefined;
   let planBrake: PlanUsageBrake | undefined;
+  let callBrake: PlanUsageBrake | undefined;
   let timerSubthreads: ProductionSubthreads | undefined;
   let applePush: ProductionApplePush | undefined;
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
@@ -1076,7 +1083,10 @@ export async function startTenantRuntime(
   });
   lifecycle.register({
     name: "plan-usage-brake",
-    stopAccepting: () => planBrake?.stop(),
+    stopAccepting: () => {
+      planBrake?.stop();
+      callBrake?.stop();
+    },
     close: () => undefined,
   });
   lifecycle.register({
@@ -1886,22 +1896,21 @@ export async function startTenantRuntime(
               });
           })
         : undefined;
-      const pickPlan = judge?.settings("recallPick")?.plan;
-      if (pickPlan) {
-        planBrake = new PlanUsageBrake({
-          limit: pickPlan,
+      const brakeFor = (event: string, limit: PlanLimit) => {
+        const brake = new PlanUsageBrake({
+          limit,
           read: magpiePlanUsage({
             configuration,
-            provider: pickPlan.provider,
+            provider: limit.provider,
             resolveSecret: (secretRef, secretVersion) =>
               sources.provider.resolve(secretRef, secretVersion),
           }),
           onChange: (state) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
-              event: "recall-pick.plan_brake",
+              event,
               state: state.on ? state.reason : "off",
-              stopAtPercent: pickPlan.stopAtPercent,
+              stopAtPercent: limit.stopAtPercent,
               ...Object.fromEntries(
                 state.windows.map(({ name, used }) => [
                   `used_${name.toLowerCase().replace(/[^a-z0-9]+/gu, "_")}`,
@@ -1910,8 +1919,13 @@ export async function startTenantRuntime(
               ),
             }),
         });
-        planBrake.start();
-      }
+        brake.start();
+        return brake;
+      };
+      const pickPlan = judge?.settings("recallPick")?.plan;
+      if (pickPlan) planBrake = brakeFor("recall-pick.plan_brake", pickPlan);
+      if (configuration.voiceCall)
+        callBrake = brakeFor("voice-call.plan_brake", configuration.voiceCall.fastWhilePlanLasts);
       const conversationTurnFailure = (error: unknown) =>
         writeServiceDiagnostic(errorOutput, {
           component: "agent-service",
@@ -4632,6 +4646,13 @@ export async function startTenantRuntime(
         },
         answersInTime: {
           otherRoute: (modelRef) => otherRouteOf(modelRef, conversationModels()),
+          inCalls: {
+            firstRoute: (modelRef) => {
+              if (callBrake?.state().on !== false) return undefined;
+              const fast = quickestRouteOf(modelRef, conversationModels());
+              return fast === modelRef ? undefined : fast;
+            },
+          },
           ...(tellThought ? { tellThought } : {}),
           onOtherRouteAsked: (request, modelRef) => {
             live.routeSwitched(request.runId);
@@ -4678,6 +4699,13 @@ export async function startTenantRuntime(
             component: "agent-service",
             event: "model.asked_again_with_recall",
             runId: request.runId,
+          }),
+        onAskedAhead: (runId, outcome) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "voice-call.asked_ahead",
+            runId,
+            ...outcome,
           }),
         onCallWrittenInThought: (request) =>
           writeServiceDiagnostic(errorOutput, {
@@ -5000,7 +5028,10 @@ export async function startTenantRuntime(
         protector,
         memory,
         ...(judge && planBrake
-          ? { recallPick: pickWhilePlanLasts(new RecallPickJudgment(judge), planBrake) }
+          ? {
+              recallPick: pickWhilePlanLasts(new RecallPickJudgment(judge), planBrake),
+              searchMemoriesAhead: memory.searchOutsideRun,
+            }
           : {}),
         ...(recallUse ? { answeredWithRecall: (round) => recallUse?.answered(round) } : {}),
         ...(conversationTurns
@@ -5010,6 +5041,8 @@ export async function startTenantRuntime(
                 payloads,
                 protector,
                 embedWithin: (context, operation) => memory.embedWithin(context, operation),
+                embedOutsideRun: (context, operation) =>
+                  memory.embedForExternalRead(context, operation),
                 maximumTokens: conversationRecallTokens(primaryContextWindow),
                 providerRequestMs: configuration.deadlines.providerRequestMs,
                 timeZone: ownerTimeZone,
@@ -5203,6 +5236,15 @@ export async function startTenantRuntime(
         ownerTimeZone,
         judge,
         liveCalls,
+        askAhead: {
+          begin: ({ text, ...sentence }) =>
+            runs?.askAhead({
+              ...sentence,
+              said: text,
+              words: ownerMessagesPrompt([{ id: sentence.messageId, text, viaCall: true }]),
+            }),
+          drop: () => runs?.dropAhead(),
+        },
         actionControl,
         skillControl: skills.control,
         skillNotices: skillNoticesReader(skills.book),

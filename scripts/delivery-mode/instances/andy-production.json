@@ -110,7 +110,12 @@
       }
     },
     "voiceCall": {
-      "quietSeconds": 180
+      "quietSeconds": 180,
+      "fastWhilePlanLasts": {
+        "provider": "opencode-go",
+        "stopAtPercent": 90,
+        "windows": ["7 days", "Month"]
+      }
     },
     "modelRef": "deepseek-primary",
     "contextWindow": 1000000,

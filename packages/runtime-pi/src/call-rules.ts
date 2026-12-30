@@ -21,17 +21,23 @@ export function callRulesToAttach(words: string, messages: readonly unknown[]): 
 
 type SteeredMessage = Parameters<AgentSession["sendCustomMessage"]>[0];
 
+function wordsOf({ content }: SteeredMessage): string {
+  return typeof content === "string"
+    ? content
+    : content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
+}
+
+export function noteSaidInCall(message: SteeredMessage): boolean {
+  return saidInCall(wordsOf(message));
+}
+
 export function withCallRules(
   message: SteeredMessage,
   messages: readonly unknown[],
 ): SteeredMessage {
-  const { content } = message;
-  const parts = typeof content === "string" ? [{ type: "text" as const, text: content }] : content;
-  const rules = callRulesToAttach(
-    parts.map((part) => (part.type === "text" ? part.text : "")).join("\n"),
-    messages,
-  );
+  const rules = callRulesToAttach(wordsOf(message), messages);
   if (rules === undefined) return message;
+  const { content } = message;
   return {
     ...message,
     content:

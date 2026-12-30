@@ -74,16 +74,17 @@ async function* noRunNews(
   while (!signal?.aborted) await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
-export async function voiceCallServer(
-  options: {
-    readonly port?: number;
-    readonly missesRunNews?: boolean;
-    readonly live?: ExecutionLiveFeed;
-    readonly ear?: VoiceEarPort;
-    readonly ahead?: ProductionVoiceOptions["ahead"];
-    readonly sees?: boolean;
-  } = {},
-) {
+export interface VoiceCallServerOptions {
+  readonly port?: number;
+  readonly missesRunNews?: boolean;
+  readonly live?: ExecutionLiveFeed;
+  readonly ear?: VoiceEarPort;
+  readonly ahead?: ProductionVoiceOptions["ahead"];
+  readonly sees?: boolean;
+  readonly wake?: () => void;
+}
+
+export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
   let port = options.port ?? 0;
   const origin = options.port ? `http://127.0.0.1:${options.port}` : "https://himawari.example";
   const liveCalls = new LiveCalls(async () => []);
@@ -103,7 +104,11 @@ export async function voiceCallServer(
           ownerId,
           agentId,
           publicOrigin: origin,
-          voiceCall: { quietSeconds: 180, ...(options.sees ? { view: VIEW } : {}) },
+          voiceCall: {
+            quietSeconds: 180,
+            fastWhilePlanLasts: { provider: "opencode-go", stopAtPercent: 90, windows: ["Month"] },
+            ...(options.sees ? { view: VIEW } : {}),
+          },
         } as unknown as ProductConfiguration,
         calls: liveCalls,
         ahead: options.ahead,
@@ -119,6 +124,7 @@ export async function voiceCallServer(
         clock: parts.clock,
         wake: () => {
           wakes += 1;
+          options.wake?.();
         },
         stillAllowed: parts.stillAllowed,
         ear: options.ear,

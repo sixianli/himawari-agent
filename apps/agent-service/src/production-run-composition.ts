@@ -24,15 +24,17 @@ import {
   type PayloadRef,
   type ProductConfiguration,
   RecallOnItsWay,
+  RecallPickAhead,
+  type RecallPickAheadOptions,
   type RecallPickPort,
   RunAccountReader,
   RunCoordinator,
   type RunEndingReviewPort,
-  type RunInCallPort,
   RunEndingWords,
   RunExecutionInputService,
   type RunExecutionPolicy,
   type RunExecutionSource,
+  type RunInCallPort,
   RuntimeContinuationService,
   RuntimeHistoryService,
   type RuntimeProjectionRequest,
@@ -45,11 +47,13 @@ import {
   toolPlaceRecorder,
 } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
+import { createRunId, createThreadId } from "@himawari-agent/domain";
 import { processStepWritesWholeFile } from "@himawari-agent/gateway-contracts";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import type { TrustedModelAdmissionGate } from "@himawari-agent/platform-node";
 import {
   type AnswersInTime,
+  type AsksAhead,
   type CacheWarmOutcome,
   historyKeptSince,
   type IdleCompactionOutcome,
@@ -58,6 +62,7 @@ import {
   type PiModelBindingPort,
   RemotePiRuntime,
   type RuntimeToolCallProgress,
+  type SentenceAhead,
 } from "@himawari-agent/runtime-pi";
 import {
   type ContextExternalContent,
@@ -87,6 +92,7 @@ import {
 import {
   type IdleCompactionObservation,
   ProductionCacheKeepalive,
+  requestOutsideARun,
 } from "./production-cache-keepalive.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import type { FailureSource } from "./production-failure-isolation.js";
@@ -241,6 +247,7 @@ export interface ProductionRunCompositionOptions {
   readonly conversationRecall?: ContextConversationRecallPort;
   readonly messageEffort?: MessageEffortPort;
   readonly recallPick?: RecallPickPort;
+  readonly searchMemoriesAhead?: RecallPickAheadOptions["searchMemories"];
   readonly answeredWithRecall?: (answered: AnsweredWithRecall) => void;
   readonly namedSkills?: NamedSkillPort;
   readonly tools: RuntimeToolPort;
@@ -269,6 +276,7 @@ export interface ProductionRunCompositionOptions {
   ) => void;
   readonly onCallWrittenInThought?: (request: RuntimeRequest) => void;
   readonly onAskedAgainWithRecall?: (request: RuntimeRequest) => void;
+  readonly onAskedAhead?: AsksAhead["onSettled"];
   readonly onModelStreamResent?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
@@ -438,6 +446,28 @@ export function createProductionRunComposition(options: ProductionRunComposition
     protector,
   });
   const recallOnItsWay = new RecallOnItsWay();
+  const { searchMemoriesAhead } = options;
+  const pickAhead =
+    recallPick && searchMemoriesAhead
+      ? new RecallPickAhead({
+          ownerId,
+          agentId,
+          pick: recallPick,
+          profile,
+          searchMemories: searchMemoriesAhead,
+          ...(options.conversationRecall ? { conversations: options.conversationRecall } : {}),
+          threads: repository.threadRepository(),
+          readText: async (ref) => {
+            const payload = await payloads.get(ref);
+            if (!payload?.contentType.startsWith("text/")) return undefined;
+            return new TextDecoder().decode(
+              await protector.unprotect({ ownerId, agentId, payload }),
+            );
+          },
+          clock,
+          deadlineMs: options.configuration.deadlines.providerRequestMs,
+        })
+      : undefined;
   const context = timings.methods(
     new ContextFormationService({
       recallOnItsWay,
@@ -451,6 +481,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
       ...(recallPick
         ? { pick: timings.methods(recallPick, { pick: "recall.pick" }, currentRunId) }
         : {}),
+      ...(pickAhead ? { pickedAhead: pickAhead } : {}),
       ...(externalContent
         ? {
             memoriesShown: async (request, memoryIds) => {
@@ -617,6 +648,21 @@ export function createProductionRunComposition(options: ProductionRunComposition
           }),
           { resolve: "pi.prompt_bundle" },
         );
+  const leaseOutsideARun = (
+    purpose: string,
+    threadId: string | null,
+  ): RuntimeRequest["executionLease"] =>
+    Object.freeze({
+      executionLeaseId:
+        `${purpose}:${threadId}` as RuntimeRequest["executionLease"]["executionLeaseId"],
+      expectedLeaseRevision: 0,
+      authorityLeaseId: lease.leaseId,
+      authorityFencingToken: lease.fencingToken,
+      deploymentId: fence.deploymentId,
+      authorityEpoch: fence.authorityEpoch,
+      fencingToken: fence.fencingToken,
+      consumerId: options.instanceId,
+    });
   const cacheKeepaliveFailure = (error: unknown) => options.onCacheKeepaliveFailure?.(error);
   const cacheKeepalive: ProductionCacheKeepalive = new ProductionCacheKeepalive({
     ownerId,
@@ -628,18 +674,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     now: () => clock.now(),
     assertActive: () => authority.assertActive(),
     authority: () => ({ fence, lease }),
-    executionLease: (threadId) =>
-      Object.freeze({
-        executionLeaseId:
-          `cache-keepalive:${threadId}` as RuntimeRequest["executionLease"]["executionLeaseId"],
-        expectedLeaseRevision: 0,
-        authorityLeaseId: lease.leaseId,
-        authorityFencingToken: lease.fencingToken,
-        deploymentId: fence.deploymentId,
-        authorityEpoch: fence.authorityEpoch,
-        fencingToken: fence.fencingToken,
-        consumerId: options.instanceId,
-      }),
+    executionLease: (threadId) => leaseOutsideARun("cache-keepalive", threadId),
     warm: (input): Promise<CacheWarmOutcome> => chatRuntime.warmCache(input),
     idleCompaction: {
       history: async (threadId) => {
@@ -722,7 +757,28 @@ export function createProductionRunComposition(options: ProductionRunComposition
     projection,
     ...(promptBundles ? { promptBundles } : {}),
     account: (runId) => accounts.read(runId),
-    ...(options.calls ? { calls: options.calls } : {}),
+    ...(options.calls
+      ? {
+          calls: options.calls,
+          asksAhead: {
+            admission: ({ runId, threadId }) => {
+              const executionLease = leaseOutsideARun("ask-ahead", threadId);
+              return {
+                executionLease,
+                admission: requestOutsideARun({
+                  runId,
+                  invocationId: ids.next("ask-ahead"),
+                  purpose: "ask-ahead",
+                  executionLease,
+                  authority: { fence, lease },
+                  now: () => clock.now(),
+                }),
+              };
+            },
+            ...(options.onAskedAhead ? { onSettled: options.onAskedAhead } : {}),
+          } satisfies AsksAhead,
+        }
+      : {}),
     ...(options.endings ? { endings: options.endings } : {}),
     ...(options.openingExpired
       ? {
@@ -1377,5 +1433,19 @@ export function createProductionRunComposition(options: ProductionRunComposition
     background,
     cacheKeepalive,
     markToolPlace,
+    askAhead: ({ said, ...sentence }: SentenceAhead & { readonly said: string }) => {
+      const asked = chatRuntime.askAhead(sentence);
+      if (!asked) return pickAhead?.drop();
+      pickAhead?.begin({
+        threadId: createThreadId(sentence.threadId),
+        runId: createRunId(sentence.runId),
+        said,
+        threadInContextSince: historyKeptSince(asked.after),
+      });
+    },
+    dropAhead: () => {
+      chatRuntime.dropAhead();
+      pickAhead?.drop();
+    },
   });
 }

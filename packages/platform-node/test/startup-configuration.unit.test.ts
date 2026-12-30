@@ -415,7 +415,12 @@ describe("strict product configuration", () => {
   });
 
   describe("voice calls", () => {
-    const voiceCall = { quietSeconds: 180 };
+    const fastWhilePlanLasts = {
+      provider: "opencode-go",
+      stopAtPercent: 90,
+      windows: ["7 days", "Month"],
+    };
+    const voiceCall = { quietSeconds: 180, fastWhilePlanLasts };
     const withVoiceCall = (change: Record<string, unknown>) => ({
       ...config(path.join(tmpdir(), "himawari-voice-call")),
       voiceCall: { ...voiceCall, ...change },
@@ -432,6 +437,15 @@ describe("strict product configuration", () => {
       { name: "a graphics card to rent", change: { host: { app: "himawari-voice-front" } } },
       { name: "a second model that talks", change: { talkModelRef: "magpie:example/quick" } },
       { name: "a call that ends before a pause is over", change: { quietSeconds: 5 } },
+      { name: "a fast version with no line to stop at", change: { fastWhilePlanLasts: undefined } },
+      {
+        name: "a line past the end of the plan",
+        change: { fastWhilePlanLasts: { ...fastWhilePlanLasts, stopAtPercent: 101 } },
+      },
+      {
+        name: "a line that watches no window",
+        change: { fastWhilePlanLasts: { ...fastWhilePlanLasts, windows: [] } },
+      },
     ])("refuses $name", ({ change }) => {
       expect(() => parse(withVoiceCall(change))).toThrow();
     });

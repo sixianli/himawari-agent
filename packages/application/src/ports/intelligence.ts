@@ -443,7 +443,7 @@ export type RuntimeProjectionRequest = Pick<
   | "contextEnvelopeRef"
   | "dataClassification"
   | "historyFallback"
->;
+> & { readonly askedAhead?: true };
 
 export interface RuntimeProjection extends RuntimeProjectionContext {
   readonly systemInstruction: string;

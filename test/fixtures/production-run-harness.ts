@@ -74,6 +74,85 @@ export interface ProductionTurnScript {
   }) => RunEndingReviewPort | undefined;
 }
 
+type Composition = Parameters<typeof createProductionRunComposition>[0];
+type Model = Awaited<ReturnType<typeof createScriptedModelFixture>>;
+const SYSTEM_REF = "production-turn-system";
+
+export const SYSTEM_TEXT = { [SYSTEM_REF]: "你是助手。" };
+
+export function runsWithTestModel({
+  model,
+  otherModelRef,
+  tools = [],
+  execute,
+  ...options
+}: Omit<
+  Composition,
+  "timeZone" | "egress" | "configuration" | "models" | "modelRegistry" | "tools" | "policy" | "ids"
+> & {
+  readonly ownerId: Composition["configuration"]["ownerId"];
+  readonly agentId: Composition["configuration"]["agentId"];
+  readonly ids: Composition["ids"];
+  readonly model: Model;
+  readonly otherModelRef?: string | undefined;
+  readonly tools?: readonly RuntimeToolDescriptor[] | undefined;
+  readonly execute: ProductionTurnScript["execute"];
+}) {
+  const { ownerId, agentId, ...rest } = options;
+  const otherDescriptor = otherModelRef && { ...model.descriptor, ref: otherModelRef };
+  const models: Model["models"] = {
+    resolve: async (ref, ...others) =>
+      otherDescriptor && ref === otherDescriptor.ref
+        ? {
+            ...(await model.models.resolve(model.descriptor.ref, ...others)),
+            descriptor: otherDescriptor,
+          }
+        : model.models.resolve(ref, ...others),
+  };
+  return createProductionRunComposition({
+    ...rest,
+    timeZone: fixedTimeZone("UTC"),
+    egress: testModelEgress(),
+    configuration: {
+      ownerId,
+      agentId,
+      concurrency: { totalRuns: 1, foregroundReserved: 1, perCategory: {} },
+      deadlines: { runMs: RUN_MS, workerRequestMs: 10_000, providerRequestMs: 10_000 },
+    },
+    models,
+    modelRegistry: [model.descriptor, ...(otherDescriptor ? [otherDescriptor] : [])],
+    tools: {
+      listAuthorized: async () => [
+        {
+          name: "weather",
+          capabilityRef: "test.weather",
+          description: "Read the weather for a city",
+          parameters: {
+            type: "object",
+            properties: { city: { type: "string" } },
+            required: ["city"],
+          },
+        },
+        ...tools,
+      ],
+      preflight: async () => ({
+        allowed: true,
+        permissionDecisionRef: "test-policy",
+        reasonCode: "test",
+      }),
+      execute: async (invocation) => execute(invocation),
+    },
+    policy: async () => ({
+      modelRef: model.descriptor.ref,
+      systemInstructionRef: SYSTEM_REF,
+      policyVersion: "production-turn-policy",
+      policies: [],
+      capabilities: [],
+      memoryLimit: 5,
+    }),
+  });
+}
+
 const ownerId = createOwnerId("owner-production-turn");
 const agentId = createAgentId("agent-production-turn");
 const deploymentId = createDeploymentId("deployment-production-turn");
@@ -123,7 +202,7 @@ export async function runProductionTurn(
   const payloads = repository.payloadStore(ownerId, agentId);
   for (const [ref, text] of [
     ["production-turn-prompt", script.prompt],
-    ["production-turn-system", "你是助手。"],
+    ...Object.entries(SYSTEM_TEXT),
     ...Object.entries(script.storedTexts ?? {}),
   ] as const) {
     await payloads.put(
@@ -148,17 +227,6 @@ export async function runProductionTurn(
   const model = script.replies
     ? await createScriptedModelFixture(script.replies, script.tokensPerSecond)
     : await createFauxModelFixture(script.answer, firstBatch, followingBatches);
-  const { otherModelRef } = script;
-  const otherDescriptor = otherModelRef && { ...model.descriptor, ref: otherModelRef };
-  const models: typeof model.models = {
-    resolve: async (ref, ...rest) =>
-      otherDescriptor && ref === otherDescriptor.ref
-        ? {
-            ...(await model.models.resolve(model.descriptor.ref, ...rest)),
-            descriptor: otherDescriptor,
-          }
-        : model.models.resolve(ref, ...rest),
-  };
   const recordingFailure = vi.fn();
   const failure = vi.fn();
   const endings = script.endings?.({
@@ -168,19 +236,17 @@ export async function runProductionTurn(
     protector,
     now: () => clock.now(),
   });
-  const composed = createProductionRunComposition({
+  const composed = runsWithTestModel({
     ...(endings ? { endings } : {}),
     ...(script.recall ?? {}),
     ...(script.answersInTime ? { answersInTime: script.answersInTime } : {}),
     ...(script.live ? { live: script.live, openingLine: new OpeningLine(script.live) } : {}),
-    timeZone: fixedTimeZone("UTC"),
-    egress: testModelEgress(),
-    configuration: {
-      ownerId,
-      agentId,
-      concurrency: { totalRuns: 1, foregroundReserved: 1, perCategory: {} },
-      deadlines: { runMs: RUN_MS, workerRequestMs: 10_000, providerRequestMs: 10_000 },
-    },
+    ownerId,
+    agentId,
+    model,
+    otherModelRef: script.otherModelRef,
+    tools: script.tools,
+    execute: script.execute,
     repository,
     authority: {
       authorityFence: () => authority,
@@ -188,39 +254,8 @@ export async function runProductionTurn(
       assertActive: async () => undefined,
       isAccepting: () => true,
     },
-    models,
-    modelRegistry: [model.descriptor, ...(otherDescriptor ? [otherDescriptor] : [])],
     protector,
     memory: adapters.memory,
-    tools: {
-      listAuthorized: async () => [
-        {
-          name: "weather",
-          capabilityRef: "test.weather",
-          description: "Read the weather for a city",
-          parameters: {
-            type: "object",
-            properties: { city: { type: "string" } },
-            required: ["city"],
-          },
-        },
-        ...(script.tools ?? []),
-      ],
-      preflight: async () => ({
-        allowed: true,
-        permissionDecisionRef: "test-policy",
-        reasonCode: "test",
-      }),
-      execute: async (invocation) => script.execute(invocation),
-    },
-    policy: async () => ({
-      modelRef: model.descriptor.ref,
-      systemInstructionRef: "production-turn-system",
-      policyVersion: "production-turn-policy",
-      policies: [],
-      capabilities: [],
-      memoryLimit: 5,
-    }),
     clock,
     ids: adapters.ids,
     instanceId: "production-turn",

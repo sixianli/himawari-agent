@@ -417,13 +417,22 @@ def speech_target(target):
     return json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
-VOICE_CALL_TARGET_RANGES = {'quietSeconds': (10, 3600)}
+VOICE_CALL_TARGET_KEYS = {'quietSeconds', 'fastWhilePlanLasts'}
+VOICE_CALL_PLAN_KEYS = {'provider', 'stopAtPercent', 'windows'}
 
 
 def voice_call_target(target):
     if target is None:
         return 'null'
-    if not isinstance(target, dict) or set(target) != set(VOICE_CALL_TARGET_RANGES) or any(type(target[key]) is not int or not low <= target[key] <= high for key, (low, high) in VOICE_CALL_TARGET_RANGES.items()):
+    if not isinstance(target, dict) or set(target) != VOICE_CALL_TARGET_KEYS:
+        refuse('PACKET_VOICE_CALL_TARGET_INVALID', target)
+    quiet, plan = target['quietSeconds'], target['fastWhilePlanLasts']
+    if type(quiet) is not int or not 10 <= quiet <= 3600 or not isinstance(plan, dict) or set(plan) != VOICE_CALL_PLAN_KEYS:
+        refuse('PACKET_VOICE_CALL_TARGET_INVALID', target)
+    windows = plan['windows']
+    if not isinstance(plan['provider'], str) or not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,63}', plan['provider']) or type(plan['stopAtPercent']) is not int or not 1 <= plan['stopAtPercent'] <= 100:
+        refuse('PACKET_VOICE_CALL_TARGET_INVALID', target)
+    if not isinstance(windows, list) or not windows or not all(isinstance(name, str) and name.strip() for name in windows) or len(set(windows)) != len(windows):
         refuse('PACKET_VOICE_CALL_TARGET_INVALID', target)
     return json.dumps(target, sort_keys=True, separators=(',', ':'))
 

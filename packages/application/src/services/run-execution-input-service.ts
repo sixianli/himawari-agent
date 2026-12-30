@@ -254,6 +254,7 @@ export class RunExecutionInputService {
         memoryQueryTerms: [],
         memoryLimit: policy.memoryLimit,
         ...(policy.ownThreadOnly ? { ownThreadOnly: true as const } : {}),
+        ...(source.viaCall ? { spokenInCall: true as const } : {}),
         capabilities: policy.capabilities,
         ...(policy.runtimeEnvironmentRef
           ? { runtimeEnvironmentRef: policy.runtimeEnvironmentRef }

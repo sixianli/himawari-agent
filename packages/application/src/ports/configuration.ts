@@ -1,7 +1,7 @@
 import type { AgentId, DeploymentId, OwnerId } from "@himawari-agent/domain";
 import type { ApplePushConfiguration } from "./apple-push.js";
 import type { DeviceConfiguration } from "./device-limits.js";
-import type { JudgmentsConfiguration } from "./judgment.js";
+import type { JudgmentPlanLimit, JudgmentsConfiguration } from "./judgment.js";
 import type { PerceptionConfiguration } from "./perception.js";
 import type { WebProviderId } from "./web-providers.js";
 
@@ -574,6 +574,7 @@ export interface VoiceCallViewConfiguration {
 export interface VoiceCallConfiguration {
   readonly view?: VoiceCallViewConfiguration;
   readonly quietSeconds: number;
+  readonly fastWhilePlanLasts: JudgmentPlanLimit & { readonly windows: readonly string[] };
 }
 
 export interface ProductConfiguration {

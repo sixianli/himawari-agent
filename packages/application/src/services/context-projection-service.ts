@@ -153,7 +153,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     const systemInstruction = [rest, ...policyTexts, CURRENT_TASK_POLICY, soul ?? ""]
       .filter((text) => text.length > 0)
       .join("\n\n");
-    const recallArrived = recall?.arrived === true;
+    const recallArrived = recall?.arrived === true && input.askedAhead !== true;
     const contextBlocks = [
       ...history.systemBlocks,
       ...given,

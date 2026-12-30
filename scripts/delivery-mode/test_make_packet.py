@@ -1499,7 +1499,8 @@ class DerivedExpectationsTest(RenderedPacket):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_SPEECH_TARGET_INVALID'):
                 packet_maker.speech_target(candidate)
 
-    VOICE_CALL_TARGET = {'quietSeconds': 180}
+    VOICE_CALL_PLAN = {'provider': 'opencode-go', 'stopAtPercent': 90, 'windows': ['7 days', 'Month']}
+    VOICE_CALL_TARGET = {'quietSeconds': 180, 'fastWhilePlanLasts': VOICE_CALL_PLAN}
 
     def test_a_voice_call_target_replaces_the_whole_voice_section_and_needs_no_key(self):
         voice_call = packet_maker.voice_call_target(self.VOICE_CALL_TARGET)
@@ -1514,7 +1515,9 @@ class DerivedExpectationsTest(RenderedPacket):
     def test_a_voice_call_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.voice_call_target(None), 'null')
         valid = self.VOICE_CALL_TARGET
-        for candidate in ({}, {**valid, 'frontWaitSeconds': 60}, {**valid, 'quietSeconds': 5}, {**valid, 'quietSeconds': True}, {**valid, 'talkModelRef': 'magpie:opencode-go/fast'}, 'voice', []):
+        plan = self.VOICE_CALL_PLAN
+        broken_plans = [None, {}, {**plan, 'provider': ''}, {**plan, 'stopAtPercent': 0}, {**plan, 'stopAtPercent': 101}, {**plan, 'windows': []}, {**plan, 'windows': ['Month', 'Month']}, {**plan, 'windows': [' ']}, {**plan, 'extra': 1}]
+        for candidate in ({}, {'quietSeconds': 180}, *({**valid, 'fastWhilePlanLasts': broken} for broken in broken_plans), {**valid, 'frontWaitSeconds': 60}, {**valid, 'quietSeconds': 5}, {**valid, 'quietSeconds': True}, {**valid, 'talkModelRef': 'magpie:opencode-go/fast'}, 'voice', []):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_VOICE_CALL_TARGET_INVALID'):
                 packet_maker.voice_call_target(candidate)
 

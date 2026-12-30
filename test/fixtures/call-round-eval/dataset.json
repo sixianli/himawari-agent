@@ -99,38 +99,28 @@
       "group": "do",
       "before": [],
       "said": "帮我看看明天下午有没有空",
-      "tools": [
-        "perception_read",
-        "device_action"
-      ]
+      "tools": ["perception_read", "device_action"]
     },
     {
       "id": "b2",
       "group": "do",
       "before": [],
       "said": "今晚八点提醒我给花浇水",
-      "tools": [
-        "reminder_create"
-      ]
+      "tools": ["reminder_create"]
     },
     {
       "id": "b3",
       "group": "do",
       "before": [],
       "said": "最近有没有什么地震的消息",
-      "tools": [
-        "web_search"
-      ]
+      "tools": ["web_search"]
     },
     {
       "id": "b4",
       "group": "do",
       "before": [],
       "said": "我上个月跟你说过想换的那个手机，是哪个型号",
-      "tools": [
-        "conversation_search",
-        "memory_search"
-      ]
+      "tools": ["conversation_search", "memory_search"]
     },
     {
       "id": "b5",
@@ -142,9 +132,7 @@
         }
       ],
       "said": "那大阪呢",
-      "tools": [
-        "web_search"
-      ]
+      "tools": ["web_search"]
     },
     {
       "id": "b6",
@@ -156,9 +144,7 @@
         }
       ],
       "said": "看看有没有快递的邮件",
-      "tools": [
-        "mail_read"
-      ]
+      "tools": ["mail_read"]
     },
     {
       "id": "b7",
@@ -170,10 +156,7 @@
         }
       ],
       "said": "不去了，把明天那个牙医从日历上删掉吧",
-      "tools": [
-        "perception_read",
-        "device_action"
-      ]
+      "tools": ["perception_read", "device_action"]
     },
     {
       "id": "b8",
@@ -185,9 +168,7 @@
         }
       ],
       "said": "对了顺便查下明天早上会不会下雨",
-      "tools": [
-        "web_search"
-      ]
+      "tools": ["web_search"]
     },
     {
       "id": "c1",

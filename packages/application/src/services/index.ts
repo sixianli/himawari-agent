@@ -74,6 +74,7 @@ export * from "./quoted-words.js";
 export * from "./real-memory-eval.js";
 export * from "./real-memory-eval-service.js";
 export * from "./recall-citations.js";
+export * from "./recall-pick-ahead.js";
 export * from "./recall-pick-judgment.js";
 export * from "./recall-use-judgment.js";
 export * from "./recent-authentication-service.js";

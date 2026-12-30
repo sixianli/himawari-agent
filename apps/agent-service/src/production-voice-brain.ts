@@ -19,6 +19,7 @@ type Records = Extract<ThreadExecutionStreamEvent, { type: "thread.execution_rec
 type Approvals = Extract<VoiceBrainNews, { type: "asks" }>["approvals"];
 
 export interface CallSentenceAhead {
+  readonly threadId: string;
   readonly runId: string;
   readonly messageId: string;
   readonly text: string;
@@ -68,11 +69,11 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
   }
 
   askAhead(sentence: VoiceSentence): void {
-    const { thread, ahead, clock } = this.#options;
+    const { thread, threadId, ahead, clock } = this.#options;
     const occurredAt = clock.now();
     this.#ahead = { ...sentence, occurredAt };
     const { runId, messageId } = thread.idsOf(sentence.turnId);
-    ahead?.begin({ runId, messageId, text: sentence.text, occurredAt });
+    ahead?.begin({ threadId, runId, messageId, text: sentence.text, occurredAt });
   }
 
   dropAhead(): void {

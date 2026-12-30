@@ -559,15 +559,37 @@ function parseVoiceCallView(value: unknown, field: string): VoiceCallViewConfigu
   });
 }
 
+function parsePlanWindowsLimit(
+  value: unknown,
+  field: string,
+): VoiceCallConfiguration["fastWhilePlanLasts"] {
+  const { windows, ...limit } = record(value, field);
+  if (
+    !Array.isArray(windows) ||
+    windows.length === 0 ||
+    windows.length > 8 ||
+    new Set(windows).size !== windows.length
+  )
+    throw invalid(`${field}.windows`, "must list one to eight different plan windows");
+  return Object.freeze({
+    ...parseJudgmentPlanLimit(limit, field),
+    windows: Object.freeze(windows.map((name) => string(name, `${field}.windows`))),
+  });
+}
+
 function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
   const field = "configuration.voiceCall";
   const input = record(value, field);
-  rejectUnknown(input, ["view", "quietSeconds"], field);
+  rejectUnknown(input, ["view", "quietSeconds", "fastWhilePlanLasts"], field);
   return Object.freeze({
     ...(input["view"] === undefined
       ? {}
       : { view: parseVoiceCallView(input["view"], `${field}.view`) }),
     quietSeconds: integer(input["quietSeconds"], `${field}.quietSeconds`, 10, 3600),
+    fastWhilePlanLasts: parsePlanWindowsLimit(
+      input["fastWhilePlanLasts"],
+      `${field}.fastWhilePlanLasts`,
+    ),
   });
 }
 

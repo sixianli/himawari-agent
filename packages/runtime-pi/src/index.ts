@@ -1,3 +1,4 @@
+export type { AheadOutcome, SentenceAhead } from "./ask-ahead.js";
 export {
   type CacheKeepaliveSnapshot,
   cacheKeepaliveDelayMs,
@@ -57,6 +58,7 @@ export {
 } from "./pi-model-transport.js";
 export {
   type AnswersInTime,
+  type AsksAhead,
   type AuthorizedPiResources,
   type CacheWarmInput,
   type CacheWarmOutcome,
@@ -106,3 +108,4 @@ export {
   parsePiSkillText,
   SKILL_TITLE_METADATA_KEY,
 } from "./skill-directory.js";
+export { CALL_LIMITS, type CallLimits } from "./thinking-pace.js";
