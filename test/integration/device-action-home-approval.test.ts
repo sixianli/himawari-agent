@@ -115,6 +115,7 @@ async function setup(h: Harness) {
       {
         authorize: async () => undefined,
         holdInTrial: async () => undefined,
+        saveFile: async () => "",
         markExternalContent: () => h.externalContent.mark(createRunId(runId), "perception_read"),
       },
     );

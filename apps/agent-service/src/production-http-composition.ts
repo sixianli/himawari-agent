@@ -171,6 +171,7 @@ import {
   payloadTextReader,
   releaseHistoryReader,
 } from "./production-developer-control.js";
+import type { ProductionDeviceActionFiles } from "./production-device-action-files.js";
 import {
   type DeviceChatCatalog,
   type DeviceChatModelAvailability,
@@ -428,6 +429,7 @@ export interface ProductionHttpCompositionOptions {
   readonly deviceActions?: {
     readonly service: DeviceActionService;
     readonly hub: DeviceActionHub;
+    readonly files?: ProductionDeviceActionFiles;
     readonly lateReads?: Pick<ProductionDeviceLateReads, "registerSources" | "attach">;
   };
   readonly heldFiles?: (approval: ApprovalRequest) => Promise<void>;
@@ -2402,6 +2404,7 @@ export async function createProductionHttpComposition(
       configuration: () => deviceConfiguration,
       chatAttachments: () => chatAttachments,
       chatFiles,
+      ...(options.deviceActions?.files ? { actionFiles: options.deviceActions.files } : {}),
       ...(deviceModels ? { chatModels: deviceModels } : {}),
       recordVoiceTiming: (input) => recordVoiceTiming(input),
       listVoiceTiming: (limit) => listVoiceTiming(limit),

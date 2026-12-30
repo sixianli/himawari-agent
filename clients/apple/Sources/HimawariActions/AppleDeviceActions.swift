@@ -1,12 +1,15 @@
 import Foundation
 import HimawariCore
+#if os(iOS)
+import HimawariPhotos
+#endif
 #if canImport(EventKit)
 import EventKit
 #endif
 
 public enum AppleDeviceActions {
     @MainActor
-    public static func handlers(healthIsOn: @escaping @Sendable () -> Bool) -> [DeviceActionHandler] {
+    public static func handlers(isOn: @escaping @Sendable (SenseItem) -> Bool?, files: DeviceActionFileSending) -> [DeviceActionHandler] {
         var handlers: [DeviceActionHandler] = []
         #if canImport(EventKit)
         let events = EKEventStore()
@@ -26,10 +29,13 @@ public enum AppleDeviceActions {
         handlers.append(LocationActions())
         #endif
         #if os(iOS) && canImport(HealthKit)
-        handlers.append(HealthActions(isOn: healthIsOn))
+        handlers.append(HealthActions(isOn: { isOn(.health) }))
         #endif
         #if os(iOS)
         handlers.append(DeviceStatusActions())
+        if let catalog = try? PhotoReadingTask.file() {
+            handlers.append(PhotoActions(isOn: { isOn(.photos) }, finder: PhotoFinder(catalog: catalog, sender: files)))
+        }
         #endif
         return handlers
     }

@@ -209,8 +209,9 @@ export interface DeviceSimulator {
 export async function connectDevice(
   h: Harness,
   client: PairedClient,
-  respond: (delivery: Record<string, unknown>) => Record<string, unknown> | undefined = () =>
-    undefined,
+  respond: (
+    delivery: Record<string, unknown>,
+  ) => Record<string, unknown> | undefined | Promise<Record<string, unknown>> = () => undefined,
 ): Promise<DeviceSimulator> {
   const request = signedRequest(h, client, { method: "GET", path: "/api/device/v1/stream" });
   const url = new URL(request.url);
@@ -236,7 +237,7 @@ export async function connectDevice(
     if (result.status !== 200) return;
     for (const delivery of result.body["actions"] as Record<string, unknown>[]) {
       claimed.push(delivery);
-      const report = respond(delivery);
+      const report = await respond(delivery);
       if (report)
         reports.push(
           await devicePost(h, client, "actions/result", { id: delivery["id"], ...report }),

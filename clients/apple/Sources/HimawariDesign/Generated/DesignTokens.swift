@@ -480,6 +480,7 @@ public enum DesignTokens {
         public static let liveQuality: CGFloat = 70
         public static let liveSpotPadding: CGFloat = 12
         public static let pickMenuGap: CGFloat = 14
+        public static let pickedPhotoLine: CGFloat = 3
         public static let placeMapMeters: CGFloat = 600
         public static let puckBannerGap: CGFloat = 8
         public static let puckGrowSeconds: CGFloat = 0.3

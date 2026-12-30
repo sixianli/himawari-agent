@@ -231,7 +231,11 @@ extension DeviceAPI {
             let `as`: String?
         }
         let body = try JSONEncoder().encode(Body(requestId: requestId, threadId: threadId, name: name, bytes: bytes, sha256: sha256, as: asImage ? "image" : nil))
-        let begun = try decode(FileBegun.self, try await http.send(DeviceRequest(method: "POST", path: "files/begin", body: body)))
+        return try await beginUpload("files", body: body, bytes: bytes)
+    }
+
+    func beginUpload(_ route: String, body: Data, bytes: Int) async throws -> FileBegun {
+        let begun = try decode(FileBegun.self, try await http.send(DeviceRequest(method: "POST", path: "\(route)/begin", body: body)))
         guard begun.chunkBytes > 0, (0...bytes).contains(begun.received) else { throw DeviceAPIError.invalidResponse }
         return begun
     }
@@ -247,10 +251,10 @@ extension DeviceAPI {
         return try encoder.encode(Body(uploadId: uploadId, offset: offset, data: data.base64EncodedString()))
     }
 
-    func sendFileChunk(uploadId: String, offset: Int, data: Data) async throws -> Int {
+    func sendFileChunk(_ route: String = "files", uploadId: String, offset: Int, data: Data) async throws -> Int {
         struct Reply: Decodable { let received: Int }
         let body = try Self.fileChunkBody(uploadId: uploadId, offset: offset, data: data)
-        return try decode(Reply.self, try await http.send(DeviceRequest(method: "POST", path: "files/chunk", body: body, idleTimeout: Self.chunkIdleTimeout))).received
+        return try decode(Reply.self, try await http.send(DeviceRequest(method: "POST", path: "\(route)/chunk", body: body, idleTimeout: Self.chunkIdleTimeout))).received
     }
 
     func completeFile(uploadId: String) async throws -> ChatFileUploaded {
@@ -271,11 +275,28 @@ extension DeviceAPI {
         asImage: Bool = false,
         progress: @Sendable (ChatFileStage) -> Void = { _ in }
     ) async throws -> ChatFileUploaded {
+        let shownName = MessageAttachments.cleanName(name)
+        return try await sendInPieces(source, route: "files", progress: progress) { digest in
+            try await beginFile(requestId: requestId, threadId: threadId, name: shownName, bytes: source.count, sha256: digest, asImage: asImage)
+        } complete: { uploadId in
+            let done = try await completeFile(uploadId: uploadId)
+            progress(.done(total: source.count, placed: done.placed))
+            return done
+        }
+    }
+
+    func sendInPieces<Done>(
+        _ source: some ChatFileBytes,
+        route: String,
+        progress: @Sendable (ChatFileStage) -> Void = { _ in },
+        begin: (_ digest: String) async throws -> FileBegun,
+        complete: (_ uploadId: String) async throws -> Done
+    ) async throws -> Done {
         let total = source.count
         let digest = try Hashing.sha256Hex(source, pieceBytes: Self.fileHashPieceBytes)
         for _ in 0..<Self.fileUploadRounds {
             try Task.checkCancellation()
-            let begun = try await beginFile(requestId: requestId, threadId: threadId, name: MessageAttachments.cleanName(name), bytes: total, sha256: digest, asImage: asImage)
+            let begun = try await begin(digest)
             var received = begun.received
             var pace = UploadPace(limit: begun.chunkBytes)
             progress(.uploading(received: received, total: total))
@@ -286,7 +307,7 @@ extension DeviceAPI {
                 guard !piece.isEmpty else { throw ChatFileError.sourceChanged }
                 do {
                     let started = ContinuousClock.now
-                    let next = try await sendFileChunk(uploadId: begun.uploadId, offset: received, data: piece)
+                    let next = try await sendFileChunk(route, uploadId: begun.uploadId, offset: received, data: piece)
                     pace.sent(in: started.duration(to: .now))
                     guard next > received, next <= total else { throw DeviceAPIError.invalidResponse }
                     received = next
@@ -299,9 +320,7 @@ extension DeviceAPI {
             if restart { continue }
             progress(.placing(total: total))
             do {
-                let done = try await completeFile(uploadId: begun.uploadId)
-                progress(.done(total: total, placed: done.placed))
-                return done
+                return try await complete(begun.uploadId)
             } catch let DeviceAPIError.server(status, code, _) where Self.fileRetryCodes.contains(code ?? "") && (status == 409 || status == 422) {
                 continue
             }

@@ -137,6 +137,8 @@ function messagesPictureModel(candidate: Endpoint): PictureModel {
     compat: { forceAdaptiveThinking: true },
   };
   return {
+    provider: model.provider,
+    id: model.id,
     unlock: candidate.unlock,
     costMicros: (usage) => costMicros(candidate.price, usage),
     stream: (context, options) =>

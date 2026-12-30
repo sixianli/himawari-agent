@@ -67,6 +67,23 @@ struct SenseAbilities: View {
     }
 }
 
+struct ReadingAbilities: View {
+    let model: DeviceActionsModel
+    let permissionId: String
+
+    var body: some View {
+        let abilities = model.usableAbilities(under: permissionId)
+        if !abilities.isEmpty {
+            Section {
+                ForEach(abilities) { ability in
+                    AbilityPicker(model: model, ability: ability) { AbilityLabel(ability: ability) }
+                }
+            }
+            AbilityProblemRow(store: model.abilityStore)
+        }
+    }
+}
+
 struct AbilityProblemRow: View {
     let store: AbilitiesStore
 

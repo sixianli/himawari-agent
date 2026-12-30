@@ -87,6 +87,7 @@ function ask(h: Harness, readMaximumCharacters?: number) {
         {
           authorize: async () => undefined,
           holdInTrial: async () => undefined,
+          saveFile: async () => "",
           markExternalContent: async () => undefined,
         },
       )) as { value: Record<string, unknown> }

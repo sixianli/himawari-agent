@@ -4,6 +4,7 @@ import HimawariDesign
 import HimawariListen
 import HimawariListenUI
 import HimawariManage
+import HimawariPhotos
 import HimawariSenses
 import HimawariShare
 import SwiftUI
@@ -392,6 +393,9 @@ struct MainChat: View {
             .environment(\.chatKeepsSecret, SecretKeeping.sheet(api: model.api, confirmKey: model.confirmKey, threadId: threadId, actions: actions))
             .environment(\.chatPasswordCardWaiting, actions?.passwordAsk(in: threadId) != nil)
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
+            #if os(iOS)
+            .environment(\.chatDrawsPhotoSheet) { await PhotoLibrary.sheet(of: $0, numberedFrom: $1) }
+            #endif
             .modifier(OpensLetters(mailbox: mailbox))
             .environment(\.chatOpensModels, doors.models)
             .environment(\.chatOpensSkill, doors.skill)

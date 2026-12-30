@@ -42,6 +42,10 @@ public enum DeviceActionValue: Codable, Sendable, Equatable, Hashable {
         }
     }
 
+    public static func strings(_ values: [String]) -> DeviceActionValue {
+        .array(values.map(DeviceActionValue.string))
+    }
+
     public var string: String? {
         if case let .string(value) = self { return value }
         return nil
