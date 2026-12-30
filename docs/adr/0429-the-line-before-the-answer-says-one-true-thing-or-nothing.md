@@ -114,8 +114,8 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 差：苹果端的统一组件和真 App 截图，[PR 2071](https://github.com/sixianli/himawari-agent/pull/2071) 里正在写 | 2027-01-04 |
-| 2 | 没做 | 差：App 里去掉那几个词、换成三个点，[PR 2071](https://github.com/sixianli/himawari-agent/pull/2071) 里正在写 | 2027-01-04 |
+| 1 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testEveryLineOfTheChatGrowsWithTheTextSize」「testAModelThatDoesNotRespondIsSaidAndForHowLong」；真 App 截图：[运行 52647063423](https://github.com/sixianli/himawari-agent/actions/runs/52647063423) | |
+| 2 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testNothingToSayIsThreeDotsWithoutAWordAndVoiceOverHearsThatItIsAnswering」；真 App 截图同上 | |
 | 3 | 已做 | `test/integration/round-progress.test.ts`「[ADR-0429] keeps the last real thing on the line while the model is asked again, and says nothing before there is one」 | |
 | 4 | 已做 | `packages/application/test/opening-line.unit.test.ts`「never shows it in a bubble, and drops it once the next reply starts a step」 | |
 | 5 | 已做 | `test/integration/round-progress.test.ts`「[ADR-0429] tells a watching App what is stuck after five seconds without any new record, once, and REVERSE: not while the model is thinking」 | |
