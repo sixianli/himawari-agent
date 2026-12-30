@@ -424,9 +424,9 @@ describe("product thread execution watch", () => {
       await vi.advanceTimersByTimeAsync(100);
     });
     expect(target.chosen).toEqual([
-      { unfinished: true, changedSince: at(40), runIds: [] },
-      { unfinished: true, changedSince: at(40), runIds: ["run-active"] },
-      { unfinished: true, changedSince: at(140), runIds: ["run-active"] },
+      { unfinished: true, takenBack: true, changedSince: at(40), runIds: [] },
+      { unfinished: true, takenBack: true, changedSince: at(40), runIds: ["run-active"] },
+      { unfinished: true, takenBack: true, changedSince: at(140), runIds: ["run-active"] },
     ]);
   });
 

@@ -466,6 +466,15 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       );
     }
     const byId = new Map(messages.map((message) => [message.id, message]));
+    const covered = new Set(coveredRunIds);
+    const lastCoveredAsk = Math.max(
+      0,
+      ...messages
+        .filter(({ role, runId }) => role !== "agent" && runId !== null && covered.has(runId))
+        .map(({ sequence }) => sequence),
+    );
+    const alreadyCarried = ({ runId, sequence }: (typeof messages)[number]) =>
+      runId === null ? sequence < lastCoveredAsk : covered.has(runId);
     const projected: RuntimeProjectionMessage[] = [];
     const systemBlocks: RuntimeProjectionContextBlock[] = [];
     let previousSequence = 0;
@@ -497,7 +506,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
         );
       }
       previousSequence = message.sequence;
-      if (!item.late && message.runId && coveredRunIds.includes(message.runId)) continue;
+      if (!item.late && alreadyCarried(message)) continue;
       const stored = await this.readText(
         input,
         item.contentRef,

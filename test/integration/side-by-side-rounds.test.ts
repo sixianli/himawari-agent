@@ -414,9 +414,25 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
       round.answeredAfter = committed.message.sequence;
       setStatus(round, "completed");
     };
+    const sayWithoutARound = async (role: "owner" | "agent", text: string) => {
+      const contentRef = await put(`${label}:no-round:${role}`, text);
+      sql(
+        `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+            content_ref, classification, committed_at, turn_id, run_id, message_status, internal)
+          SELECT ?, owner_id, agent_id, id, 1, message_watermark + 1, ?, ?, 'private', ?,
+            NULL, NULL, 'committed', 0 FROM threads WHERE id = ?`,
+        contentRef,
+        role,
+        contentRef,
+        clock.now(),
+        threadId,
+      );
+      sql("UPDATE threads SET message_watermark = message_watermark + 1 WHERE id = ?", threadId);
+    };
     return {
       rounds,
       ask,
+      sayWithoutARound,
       begin,
       startable,
       startAll,
@@ -533,6 +549,32 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
         ]).toEqual([said.name, 1]);
       await chat.finish(next);
     }
+  });
+
+  it("[I-261224-jfai] sends words that belong to no round once, also when a later conversation cannot be read", async () => {
+    const chat = await conversation();
+    const answered = async () => {
+      const round = await chat.ask();
+      await chat.startAll();
+      await chat.finish(round);
+      return round;
+    };
+    await answered();
+    await chat.sayWithoutARound("owner", "先聊两句");
+    await chat.sayWithoutARound("agent", "好呀");
+    const timesSent = (round: Round) =>
+      ["先聊两句", "好呀"].map(
+        (words) => (round.sent ?? []).filter((text) => text === words).length,
+      );
+    expect(timesSent(await answered())).toEqual([1, 1]);
+    expect(timesSent(await answered())).toEqual([1, 1]);
+    const lost = await answered();
+    expect(timesSent(lost)).toEqual([1, 1]);
+    chat.loseConversationOf(lost);
+    const recovered = await answered();
+    expect(recovered.projection?.historyRecovery?.roundsBack).toBe(1);
+    expect(timesSent(recovered)).toEqual([1, 1]);
+    checkSent(chat, recovered);
   });
 
   it.each([

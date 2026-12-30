@@ -1242,6 +1242,7 @@ export class ProductThreadGatewayAdapter
           const listedAt = this.#dependencies.clock.now();
           const runs = await repository.listRuns(ownerId, agentId, threadId, {
             unfinished: true,
+            takenBack: true,
             changedSince: new Date(
               Date.parse(changedSince) - LATE_STAMP_MILLISECONDS,
             ).toISOString(),
@@ -1301,7 +1302,7 @@ export class ProductThreadGatewayAdapter
             watched.set(run.runId, watching);
             if (prior ? prior.steps !== steps || fellSilent : !terminal) {
               const afterSequence = prior?.observation.traceSequence ?? 0;
-              const records = await recordsUpTo(
+              const readable = await recordsUpTo(
                 (from) =>
                   execution.read({
                     ownerId,
@@ -1313,10 +1314,8 @@ export class ProductThreadGatewayAdapter
                   }),
                 { afterSequence, through: observation.traceSequence },
               );
-              if (!records) {
-                watched.delete(run.runId);
-                continue;
-              }
+              if (!readable && !terminal) continue;
+              const records = readable ?? [];
               const progress = (await this.#progress(ownerId, agentId, thread, [run])).get(
                 run.runId,
               );
