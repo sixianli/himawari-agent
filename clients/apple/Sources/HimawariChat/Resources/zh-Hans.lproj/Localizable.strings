@@ -5,9 +5,7 @@
 "chat.queued.retry" = "重发";
 "chat.queued.discard" = "不发了";
 "common.ok" = "好";
-"process.thinking" = "在想";
-"process.preparing" = "在准备";
-"process.answering" = "在写回答";
+"process.working" = "正在回答";
 "process.offline" = "没连上，连上后接着回";
 "process.waiting" = "在等你同意";
 "process.expand" = "点开看每一步";
@@ -234,6 +232,7 @@
 "chat.owed.recorded" = "欠着了，差：%@";
 "chat.owed.view" = "查看";
 "chat.owed.separator" = "、";
+"chat.wait.tool" = "在等：%@恢复";
 "chat.soul.before" = "改前";
 "chat.soul.after" = "改后";
 "chat.soul.undo" = "撤销";
@@ -289,7 +288,7 @@
 "browser.sight.thePage" = "网页";
 "browser.sight.opening" = "正在打开 %@";
 "browser.sight.openingOnly" = "正在打开";
-"browser.sight.noAnswerYet" = "它还没回应，已等 %@ 秒";
+"browser.sight.noAnswerYet" = "还没回应，已等 %@ 秒";
 "browser.sight.reopening" = "换了新标签页，正在重开一次";
 "browser.sight.notOpened" = "%@ 没打开";
 "browser.sight.notOpenedOnly" = "没打开";
@@ -420,6 +419,8 @@
 "secret.sendAnyway" = "照常发";
 "secret.keep.whole" = "存起来";
 "secret.keep.inside" = "存起来，其余照发";
+"secret.keep.card" = "填进上面那张卡";
+"secret.standing.filled" = "（已经填好）";
 "secret.kept" = "已经存进保险箱";
 "secret.standing" = "（在保险箱里）";
 "receipt.sending" = "正在送进去";

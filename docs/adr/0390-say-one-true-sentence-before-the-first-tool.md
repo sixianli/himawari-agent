@@ -2,10 +2,10 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "228ced3fff64"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrXPhLYj4UFks1tEpeNMdJeP"
-approved_at: "2026-12-22T06:02:32Z"
-approved_choice: "同意"
+approved_version: "2e8c0a2584b4"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr8hjwjgRYVMtrz4FLuuK6sJ"
+approved_at: "2026-12-29T22:40:19Z"
+approved_choice: "同意，写进去并上线"
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -73,6 +73,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 3. 这句话只由正在回答的那个模型写。程序不塞固定文字，也不另找小模型先应一声，因为它们不知道接下来真的会做什么。
 4. 三种情况不加：能直接回答的；答完以后才顺手存记忆、挂选项的；被外来的事叫醒、不一定要开口的。
 5. 每天的自动检查分开记两个数：第一句话出现的时刻，和真正的答案开始的时刻。答案变慢也要红，不能拿第一句话充数。
+6. 正式的回答开始写时，过期的那句开头就从气泡里收掉，写完的消息里也不留。过没过期由判断模型看那句话：只是“我先去查”就算过期；里面有结论、提醒、道歉、按哪种理解去做、问你的话，就留着。拿不准、判断没回来、后面没有别的话、正在通话，都原样留着。模型自己的记录和步骤页里那句话不删。
 
 <a id="implementation"></a>
 
@@ -85,6 +86,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 | 3 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks the main thread to say what it is about to do before its first tool call」：这句话只靠提示词，由回答的模型自己写，程序没有加固定文字 |  |
 | 4 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「keeps it out of rounds that need no sentence」；`apps/agent-service/test/prompt-wording.unit.test.ts`「keeps it out of a subthread, which does not talk to the user」 |  |
 | 5 | 没做 | 两个时刻已经分开记；差：给“真正的答案开始”定上限。2026-12-28 正由“更快开口”的线程连同回答前准备变慢（I-261222-tysi）一起读生产数，读完写回这一行 | 2027-01-12 |
+| 6 | 已做 | `packages/runtime-pi/test/opening-words.compat.test.ts`「[ADR-0390] takes the expired opening back as the answer starts, and keeps it out of the finished message」；`packages/runtime-pi/test/opening-words.compat.test.ts`「[ADR-0390] REVERSE: keeps the opening when it still matters, when nobody could judge it, and when there is no judge」；`packages/application/test/thread-execution-watch.unit.test.ts`「[ADR-0390] an opening taken back does not return when the conversation is opened again while the answer is being written」 |  |
 
 <a id="target"></a>
 

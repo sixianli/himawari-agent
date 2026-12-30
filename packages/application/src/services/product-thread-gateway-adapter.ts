@@ -21,6 +21,7 @@ import {
   type MessageOwedNoticeV3,
   type MessageSkillNoticeV3,
   type MessageSoulNoticeV3,
+  type MessageWaitNoticeV3,
   type MovedWordsV3,
   type ThreadBackgroundRounds,
   type ThreadExecutionEventsSubscription,
@@ -47,7 +48,7 @@ import { STEP_RESULTS_PER_QUERY } from "../ports/step-results.js";
 import type { ClockPort } from "../ports/system.js";
 import type { ExecutionLiveFeed } from "./execution-live-feed.js";
 import { splitRecallCitations } from "./recall-citations.js";
-import { roundProgress } from "./round-progress.js";
+import { fallsSilentAt, roundProgress } from "./round-progress.js";
 import type { SaidWords } from "./run-account.js";
 import type { CancelCoordinatedRunInput } from "./run-coordinator.js";
 import { type ThreadCommandService, threadCommandFingerprint } from "./thread-command-service.js";
@@ -143,6 +144,15 @@ export interface ThreadOwedNoticesPort {
   }): Promise<ReadonlyMap<string, readonly MessageOwedNoticeV3[]>>;
 }
 
+export interface ThreadWaitNoticesPort {
+  notices(input: {
+    readonly ownerId: string;
+    readonly agentId: string;
+    readonly threadId: string;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly MessageWaitNoticeV3[]>>;
+}
+
 export interface ThreadSoulNoticesPort {
   notices(input: {
     readonly ownerId: string;
@@ -172,6 +182,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly soulNotices?: ThreadSoulNoticesPort;
   readonly chatAppTitle?: (app: string) => string;
   readonly owedNotices?: ThreadOwedNoticesPort;
+  readonly waitNotices?: ThreadWaitNoticesPort;
   readonly execution?: {
     readState?(input: {
       ownerId: string;
@@ -196,6 +207,7 @@ export interface ProductThreadGatewayAdapterDependencies {
       agentId: string;
       threadId: string;
       answerLocale: string;
+      now: string;
       runs: readonly Pick<ThreadRunSummaryRecord, "runId" | "revision" | "status" | "background">[];
     }): Promise<ReadonlyMap<string, ThreadRoundProgress>>;
     observeRun?(input: {
@@ -264,7 +276,10 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly waitForEvents?: (milliseconds: number) => Promise<void>;
   readonly eventPollMilliseconds?: number;
   readonly executionPollMilliseconds?: number;
-  readonly live?: Pick<ExecutionLiveFeed, "subscribe" | "current" | "toolContents">;
+  readonly live?: Pick<
+    ExecutionLiveFeed,
+    "subscribe" | "current" | "toolContents" | "withdrawnItem"
+  >;
   readonly saidWords?: (runId: ProductThreadRunId) => Promise<readonly SaidWords[]>;
 }
 
@@ -293,6 +308,7 @@ interface WatchedExecutionRun {
   readonly steps: string;
   readonly observation: ThreadExecutionObservation;
   readonly settled: boolean;
+  readonly silentAt: number | null;
   readonly checkedAt: number;
 }
 
@@ -795,6 +811,14 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Map<string, readonly MessageOwedNoticeV3[]>();
+        const waitNotices = this.#dependencies.waitNotices
+          ? await this.#dependencies.waitNotices.notices({
+              ownerId,
+              agentId,
+              threadId: result.thread.id,
+              messages: result.messages,
+            })
+          : new Map<string, readonly MessageWaitNoticeV3[]>();
         const rounds = await this.#progress(ownerId, agentId, result.thread, result.runs);
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.detail_snapshot"),
@@ -825,6 +849,7 @@ export class ProductThreadGatewayAdapter
               fromChatApp: chatAppTitle(message.fromChatApp),
               sentToChatApp: chatAppTitle(message.sentToChatApp),
               owedNotices: owedNotices.get(message.id) ?? [],
+              waitNotices: waitNotices.get(message.id) ?? [],
             })),
             runs: result.runs.flatMap(({ setAside: _setAside, ...run }) => {
               const progress = rounds.get(run.runId);
@@ -977,8 +1002,9 @@ export class ProductThreadGatewayAdapter
       if (TERMINAL_RUN_STATUSES.has(status)) continue;
       const words = (await saidWords(runId)).flatMap(({ timestamp, text }) => {
         const { answer } = splitRecallCitations(text);
-        return answer
-          ? [{ runId, itemId: executionMessageItemId(runId, timestamp), offset: 0, text: answer }]
+        const itemId = executionMessageItemId(runId, timestamp);
+        return answer && itemId !== this.#dependencies.live?.withdrawnItem(runId)
+          ? [{ runId, itemId, offset: 0, text: answer }]
           : [];
       });
       const shown = words.findIndex(({ itemId }) =>
@@ -1195,14 +1221,17 @@ export class ProductThreadGatewayAdapter
               liveRevision: observation.liveRevision,
             });
             const settled = terminal && (prior === undefined || prior.steps === steps);
-            watched.set(run.runId, {
+            const fellSilent = (prior?.silentAt ?? Number.POSITIVE_INFINITY) <= now;
+            const watching: WatchedExecutionRun = {
               runRevision: run.revision,
               steps,
               observation,
               settled,
+              silentAt: fellSilent ? null : (prior?.silentAt ?? null),
               checkedAt: now,
-            });
-            if (prior ? prior.steps !== steps : !terminal) {
+            };
+            watched.set(run.runId, watching);
+            if (prior ? prior.steps !== steps || fellSilent : !terminal) {
               const afterSequence = prior?.observation.traceSequence ?? 0;
               const records = [];
               let from = afterSequence;
@@ -1234,6 +1263,10 @@ export class ProductThreadGatewayAdapter
               );
               if (input.signal?.aborted) return;
               if (!progress) continue;
+              watched.set(run.runId, {
+                ...watching,
+                silentAt: fallsSilentAt(progress, this.#dependencies.clock.now()),
+              });
               yield message(
                 {
                   threadId,
@@ -1340,6 +1373,7 @@ export class ProductThreadGatewayAdapter
         agentId,
         threadId: thread.id,
         answerLocale: thread.answerLocale,
+        now: this.#dependencies.clock.now(),
         runs,
       });
     const facts = await repository.readRoundFacts({
@@ -1351,7 +1385,12 @@ export class ProductThreadGatewayAdapter
       runs.flatMap((run) => {
         const fact = facts.find(({ runId }) => runId === run.runId);
         return fact
-          ? [[run.runId, roundProgress(run, fact, [], thread.answerLocale)] as const]
+          ? [
+              [
+                run.runId,
+                roundProgress(run, fact, [], thread.answerLocale, this.#dependencies.clock.now()),
+              ] as const,
+            ]
           : [];
       }),
     );

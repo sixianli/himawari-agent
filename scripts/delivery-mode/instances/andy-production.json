@@ -93,6 +93,16 @@
           "stopAtPercent": 80
         }
       },
+      "openingWords": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 4000
+      },
+      "ownRecord": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 8000
+      },
       "recallUse": {
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 0,

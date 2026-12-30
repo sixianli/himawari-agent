@@ -5,9 +5,7 @@
 "chat.queued.retry" = "再送";
 "chat.queued.discard" = "送らない";
 "common.ok" = "OK";
-"process.thinking" = "考え中";
-"process.preparing" = "準備中";
-"process.answering" = "回答を書いています";
+"process.working" = "回答中";
 "process.offline" = "つながっていません。つながったら続きを返します";
 "process.waiting" = "同意を待っています";
 "process.expand" = "各ステップを表示";
@@ -234,6 +232,7 @@
 "chat.owed.recorded" = "まだできていません。足りないもの：%@";
 "chat.owed.view" = "見る";
 "chat.owed.separator" = "、";
+"chat.wait.tool" = "復旧待ち：%@";
 "chat.soul.before" = "変更前";
 "chat.soul.after" = "変更後";
 "chat.soul.undo" = "取り消す";
@@ -420,6 +419,8 @@
 "secret.sendAnyway" = "そのまま送る";
 "secret.keep.whole" = "保存する";
 "secret.keep.inside" = "保存して残りを送る";
+"secret.keep.card" = "上のカードに入れる";
+"secret.standing.filled" = "（入力済み）";
 "secret.kept" = "金庫に保存しました";
 "secret.standing" = "（金庫の中）";
 "receipt.sending" = "届けています";

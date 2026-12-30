@@ -76,6 +76,8 @@ import {
   TOOL_RESULT_OUTBOUND_SECRET,
   TOOL_RESULT_OWED_NOT_OFFERED,
   TOOL_RESULT_OWED_REJECTED,
+  TOOL_RESULT_PASSWORD_ASK_FAILED,
+  TOOL_RESULT_PASSWORD_ASK_REJECTED,
   TOOL_RESULT_PHONE_CALL_REJECTED,
   TOOL_RESULT_RECALL_INPUT_INVALID,
   TOOL_RESULT_RECALL_UNAVAILABLE,
@@ -220,6 +222,11 @@ import {
 import { OwedInputError, owedToolDescriptors, type ProductionOwed } from "./production-owed.js";
 import type { ProductionOwnerSteering } from "./production-owner-steering.js";
 import {
+  PasswordAskInputError,
+  type ProductionPasswordAsks,
+  passwordAskDescriptor,
+} from "./production-password-asks.js";
+import {
   PERCEPTION_READ_CAPABILITY_REF,
   PerceptionToolError,
   type ProductionPerceptionTools,
@@ -297,7 +304,7 @@ import {
 } from "./production-tell-owner.js";
 import {
   type ProductionThreadTasks,
-  SubthreadToolError,
+  subthreadErrorCode,
   threadTaskDescriptors,
 } from "./production-thread-tasks.js";
 import {
@@ -358,6 +365,7 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-plan": { prefix: "thread-task", reasonCode: "THREAD_TASK_OWNER_SCOPE" },
   "owner-perception": { prefix: "perception", reasonCode: "PERCEPTION_OWNER_SCOPE" },
   "owner-vault": { prefix: "vault", reasonCode: "VAULT_OWNER_SCOPE" },
+  "owner-password": { prefix: "password-ask", reasonCode: "PASSWORD_ASK_OWNER_SCOPE" },
   "himawari-skill": { prefix: "skill", reasonCode: "SKILL_READ" },
   "himawari-trial": { prefix: "trial", reasonCode: "TRIAL_OWNER_SCOPE" },
   "owner-soul": { prefix: "soul", reasonCode: "SOUL_OWNER_SCOPE" },
@@ -854,6 +862,7 @@ export interface ProductionRuntimeToolsOptions {
   >;
   readonly perception?: Pick<ProductionPerceptionTools, "run">;
   readonly vault?: Pick<ProductionVaultTools, "run">;
+  readonly passwordAsks?: Pick<ProductionPasswordAsks, "run">;
   readonly apps?: Pick<ProductionAppTools, "run" | "onlyReads">;
   readonly browser?: Pick<ProductionBrowserTools, "run" | "awaitsApproval">;
   readonly outboundContent: Pick<OutboundContentGate, "judge" | "display" | "carriesSecret">;
@@ -1143,6 +1152,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       descriptors.push(...threadTaskDescriptors());
     if (this.#options.perception) descriptors.push(...perceptionToolDescriptors());
     if (this.#options.vault) descriptors.push(...vaultToolDescriptors());
+    if (this.#options.passwordAsks) descriptors.push(passwordAskDescriptor());
     if (this.#options.apps) descriptors.push(...appToolDescriptors());
     if (this.#options.browser) descriptors.push(...browserToolDescriptors());
     if (this.#options.settings) descriptors.push(...settingsToolDescriptors());
@@ -1311,6 +1321,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           : this.#offerOptions(invocation, gate);
     if (row.targetType === "owner-perception" && this.#options.perception)
       return (invocation, gate) => this.#perception(invocation, gate);
+    if (row.targetType === "owner-password" && this.#options.passwordAsks)
+      return (invocation, gate) => this.#passwordAsk(invocation, gate);
     if (row.targetType === "owner-vault" && this.#options.vault)
       return (invocation, gate) => this.#vault(invocation, gate);
     if (row.targetType === "owner-app" && this.#options.apps)
@@ -1840,6 +1852,39 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       }),
     );
   }
+  async #passwordAsk(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const asks = this.#options.passwordAsks;
+    return this.#ownerScoped(
+      invocation,
+      "password-ask",
+      undefined,
+      asks
+        ? async (call) => ({
+            value: await asks.run(call, async (access) => {
+              if (!gate) reject();
+              const stopped = await gate(access);
+              if (
+                stopped &&
+                stopped.outcome !== "awaiting_approval" &&
+                stopped.errorCode !== APPROVAL_DENIED
+              )
+                throw new OwnerScopeStop(stopped);
+            }),
+            contentClassification: "private",
+          })
+        : undefined,
+      (error) => ({
+        errorCode: error instanceof PasswordAskInputError ? error.code : "PASSWORD_ASK_UNAVAILABLE",
+        note: (error instanceof PasswordAskInputError
+          ? TOOL_RESULT_PASSWORD_ASK_REJECTED
+          : TOOL_RESULT_PASSWORD_ASK_FAILED
+        ).text,
+      }),
+    );
+  }
   async #conversation(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -2051,8 +2096,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       gate,
       subthreads ? (call) => subthreads.run(call) : undefined,
       (error) => ({
-        errorCode: error instanceof SubthreadToolError ? error.code : "SUBTHREAD_UNAVAILABLE",
+        errorCode: subthreadErrorCode(error, "SUBTHREAD_UNAVAILABLE"),
         note: TOOL_RESULT_SUBTHREAD_REJECTED.text,
+        ...argumentProblems(error),
       }),
     );
   }
@@ -2144,8 +2190,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       gate,
       threadTasks ? (call) => threadTasks.run(call) : undefined,
       (error) => ({
-        errorCode: error instanceof SubthreadToolError ? error.code : "THREAD_TASK_UNAVAILABLE",
+        errorCode: subthreadErrorCode(error, "THREAD_TASK_UNAVAILABLE"),
         note: TOOL_RESULT_SUBTHREAD_REJECTED.text,
+        ...argumentProblems(error),
       }),
     );
   }
@@ -2301,6 +2348,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "online"
       | "plan"
       | "vault"
+      | "password-ask"
       | "app"
       | "browser"
       | "memory-write"
@@ -2358,6 +2406,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "online"
       | "plan"
       | "vault"
+      | "password-ask"
       | "app"
       | "browser"
       | "memory-write"

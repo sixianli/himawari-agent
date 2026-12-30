@@ -1216,6 +1216,7 @@ const actionEntrySchema = object({
   holdUntil: nullable(timestamp),
   undoneAt: nullable(timestamp),
   runId: machineString,
+  about: nullable(machineString),
   file: nullable(
     object({
       fileId: machineString,
@@ -1311,11 +1312,20 @@ const owedItemSchema = object({
   createdAt: timestamp,
   updatedAt: timestamp,
 });
+export const RECOVERY_WAIT_WHAT_LIMIT = 500;
+export const RECOVERY_WAIT_TOOL_LIMIT = 128;
+const recoveryWaitSchema = object({
+  itemId: machineString,
+  what: codePointString(RECOVERY_WAIT_WHAT_LIMIT),
+  tool: codePointString(RECOVERY_WAIT_TOOL_LIMIT),
+  until: timestamp,
+});
 const owedQuerySchema = object({ ...envelope("query", "owed.read"), payload: object({}) });
 const owedSnapshotSchema = object({
   ...envelope("snapshot", "owed.snapshot"),
   payload: object({
     items: array(owedItemSchema),
+    waits: array(recoveryWaitSchema),
     more: booleanValue,
     generatedAt: timestamp,
   }),
@@ -1334,12 +1344,7 @@ export const MEMORY_BACKGROUND_STATES = [
   "gave_up",
   "not_running",
 ] as const;
-export const MEMORY_BACKGROUND_WORK = [
-  "memory-episode",
-  "memory-dream",
-  "memory-cascade",
-  "memory-recheck",
-] as const;
+export const MEMORY_BACKGROUND_WORK = ["memory-episode", "memory-dream", "memory-cascade"] as const;
 export const MEMORY_BACKGROUND_DREAM_STATES = ["off", "waiting", "due"] as const;
 export const HOME_KEY_MAXIMUM = 160;
 export const HOME_BINDING_MAXIMUM = 2048;
@@ -1523,7 +1528,7 @@ const serverStatusSnapshotSchema = object({
         workingSince: nullable(timestamp),
         queue: array(
           object({
-            name: enumeration(["memory-episode", "memory-cascade", "memory-recheck"] as const),
+            name: enumeration(["memory-episode", "memory-cascade"] as const),
             count: integer(0),
             oldestAt: nullable(timestamp),
             more: booleanValue,
@@ -3961,6 +3966,12 @@ const approvalDisplaySchema = object({
     }),
   ),
   purchase: nullable(approvalPurchaseSchema),
+  passwordAsk: nullable(
+    object({
+      use: enumeration(["vault", "file"]),
+      name: approvalDisplayText(APPROVAL_DISPLAY_TITLE_MAX_CHARACTERS),
+    }),
+  ),
   macChrome: nullable(
     object({
       state: enumeration(["connected", "away"]),

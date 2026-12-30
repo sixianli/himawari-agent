@@ -20,6 +20,13 @@ import {
   TOOL_TASK_LIST,
   TOOL_TASK_UPDATE,
 } from "@himawari-agent/prompt-catalog";
+import {
+  ActionArgumentsError,
+  missingArguments,
+  onlyArguments,
+  unfitArgument,
+  wrongArgument,
+} from "./production-action-arguments.js";
 
 export const THREAD_TASK_CAPABILITY_PREFIX = "owner.plan.";
 export const THREAD_TASK_TOOLS = [
@@ -39,7 +46,6 @@ export type ConversationKind = "main" | "subthread" | "other";
 
 export class SubthreadToolError extends Error {
   readonly code:
-    | "INPUT_INVALID"
     | "NOT_HERE"
     | "UNKNOWN_SUBTHREAD"
     | "SUBTHREAD_CLOSED"
@@ -67,6 +73,11 @@ export class SubthreadToolError extends Error {
     this.code = code;
   }
 }
+
+export const subthreadErrorCode = (error: unknown, otherwise: string): string =>
+  error instanceof ActionArgumentsError || error instanceof SubthreadToolError
+    ? error.code
+    : otherwise;
 
 interface TaskContent {
   readonly subject: string;
@@ -133,14 +144,14 @@ export function threadTaskDescriptors(): readonly RuntimeToolDescriptor[] {
   ];
 }
 
-function textArgument(value: unknown, maximum: number): string | undefined {
+function textArgument(value: unknown, maximum: number, field: string): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string" || value.trim().length === 0 || [...value].length > maximum)
-    throw new SubthreadToolError("INPUT_INVALID");
+    throw unfitArgument(field, value);
   return value.trim();
 }
 
-function numbersArgument(value: unknown): readonly number[] {
+function numbersArgument(value: unknown, field: string): readonly number[] {
   if (value === undefined) return [];
   if (
     !Array.isArray(value) ||
@@ -148,13 +159,8 @@ function numbersArgument(value: unknown): readonly number[] {
     !value.every((item) => Number.isSafeInteger(item) && item >= 1) ||
     new Set(value).size !== value.length
   )
-    throw new SubthreadToolError("INPUT_INVALID");
+    throw unfitArgument(field, value);
   return value as number[];
-}
-
-function onlyArguments(args: Readonly<Record<string, unknown>>, allowed: readonly string[]) {
-  if (Object.keys(args).some((name) => !allowed.includes(name)))
-    throw new SubthreadToolError("INPUT_INVALID");
 }
 
 export interface ProductionThreadTasksOptions {
@@ -197,7 +203,7 @@ export class ProductionThreadTasks {
       onlyArguments(args, ["task"]);
       return this.#get(conversation.threadId, args["task"]);
     }
-    throw new SubthreadToolError("INPUT_INVALID");
+    throw new SubthreadToolError("NOT_HERE");
   }
 
   async tasks(threadId: string): Promise<readonly ThreadTaskRecord[]> {
@@ -241,7 +247,7 @@ export class ProductionThreadTasks {
   ): Promise<string | null | undefined> {
     if (value === undefined) return undefined;
     if (conversation.kind !== "main" || typeof value !== "string")
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw wrongArgument("assignee", "not_allowed_value");
     const subthread = await this.#options.store.read({ ...this.#scope, threadId: value });
     if (!subthread || subthread.parentThreadId !== conversation.threadId)
       throw new SubthreadToolError("UNKNOWN_SUBTHREAD");
@@ -261,11 +267,14 @@ export class ProductionThreadTasks {
     args: Readonly<Record<string, unknown>>,
   ) {
     onlyArguments(args, ["subject", "description", "active_form", "blocked_by"]);
-    const subject = textArgument(args["subject"], SUBJECT_LIMIT);
-    const description = textArgument(args["description"], DESCRIPTION_LIMIT);
-    const activeForm = textArgument(args["active_form"], ACTIVE_FORM_LIMIT);
-    if (!subject || !description || !activeForm) throw new SubthreadToolError("INPUT_INVALID");
-    const blockedBy = numbersArgument(args["blocked_by"]);
+    const subject = textArgument(args["subject"], SUBJECT_LIMIT, "subject");
+    const description = textArgument(args["description"], DESCRIPTION_LIMIT, "description");
+    const activeForm = textArgument(args["active_form"], ACTIVE_FORM_LIMIT, "active_form");
+    if (!subject || !description || !activeForm)
+      throw new ActionArgumentsError(
+        missingArguments(args, ["subject", "description", "active_form"]),
+      );
+    const blockedBy = numbersArgument(args["blocked_by"], "blocked_by");
     const content: TaskContent = {
       subject,
       description,
@@ -312,15 +321,15 @@ export class ProductionThreadTasks {
     ]);
     const target = args["task"];
     if (!Number.isSafeInteger(target) || (target as number) < 1)
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw unfitArgument("task", target);
     const status = args["status"];
     if (status !== undefined && !(THREAD_TASK_STATUSES as readonly unknown[]).includes(status))
-      throw new SubthreadToolError("INPUT_INVALID");
-    const subject = textArgument(args["subject"], SUBJECT_LIMIT);
-    const description = textArgument(args["description"], DESCRIPTION_LIMIT);
-    const activeForm = textArgument(args["active_form"], ACTIVE_FORM_LIMIT);
-    const addBlockedBy = numbersArgument(args["add_blocked_by"]);
-    const blocks = numbersArgument(args["add_blocks"]);
+      throw wrongArgument("status", "not_allowed_value");
+    const subject = textArgument(args["subject"], SUBJECT_LIMIT, "subject");
+    const description = textArgument(args["description"], DESCRIPTION_LIMIT, "description");
+    const activeForm = textArgument(args["active_form"], ACTIVE_FORM_LIMIT, "active_form");
+    const addBlockedBy = numbersArgument(args["add_blocked_by"], "add_blocked_by");
+    const blocks = numbersArgument(args["add_blocks"], "add_blocks");
     const assignee = await this.#assignee(conversation, args["assignee"]);
     for (let attempt = 0; attempt < CHANGE_ATTEMPTS; attempt += 1) {
       const tasks = await this.tasks(conversation.threadId);
@@ -397,7 +406,7 @@ export class ProductionThreadTasks {
 
   async #get(threadId: string, target: unknown) {
     if (!Number.isSafeInteger(target) || (target as number) < 1)
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw unfitArgument("task", target);
     const tasks = await this.tasks(threadId);
     const task = tasks.find((item) => item.number === target);
     const content = task ? await this.content(task) : undefined;

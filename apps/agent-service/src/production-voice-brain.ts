@@ -41,6 +41,7 @@ export interface ProductionVoiceBrainOptions {
   readonly ahead: AskAheadPort | null;
   readonly clock: ClockPort;
   readonly wake: () => void;
+  readonly readAloud?: (runId: string) => void;
   readonly watch: (signal: AbortSignal) => AsyncIterable<ThreadExecutionStreamEvent>;
   readonly readText: (contentRef: string) => Promise<string>;
   readonly waitingApprovals: () => Promise<Approvals>;
@@ -81,7 +82,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
   }
 
   ask({ turnId, text }: VoiceSentence): ReturnType<VoiceBrainPort["ask"]> {
-    const { thread, clock, wake } = this.#options;
+    const { thread, clock, wake, readAloud } = this.#options;
     const ahead = this.#ahead;
     const same = ahead?.turnId === turnId && ahead.text === text;
     if (ahead && !same) this.dropAhead();
@@ -89,6 +90,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     const occurredAt = same && ahead ? ahead.occurredAt : clock.now();
     const { runId } = thread.idsOf(turnId);
     this.#waitingFor.add(runId);
+    readAloud?.(runId);
     const kept = this.#admitting
       .then(() => this.#heardSoFar)
       .then(() => thread.admit({ sentenceId: turnId, text, occurredAt }));
@@ -160,6 +162,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
       if (event.type === "thread.execution_text") {
         const { runId, itemId: partId, offset, text } = event.payload;
         const before = texts.get(runId);
+        if (text === "" && before && before.partId !== partId) continue;
         const read = before?.partId === partId ? before.soFar.slice(0, offset) : "";
         if (read.length < offset || this.#over.has(runId)) continue;
         const soFar = `${read}${text}`;

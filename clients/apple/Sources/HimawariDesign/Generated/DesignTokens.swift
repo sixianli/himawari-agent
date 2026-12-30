@@ -143,18 +143,21 @@ public enum DesignTokens {
         public static let chevron: CGFloat = 14
         public static let glassButton: CGFloat = 22
         public static let listRow: CGFloat = 26
-        public static let processRow: CGFloat = 24
         public static let speakSize: CGFloat = 22
         public static let stroke: CGFloat = 1.6
         public static let strokeChevron: CGFloat = 2.2
         public static let strokeLarge: CGFloat = 1.3
         public static let strokeSpeak: CGFloat = 2.2
+        public static let taskMark: CGFloat = 24
         public static let todayRow: CGFloat = 22
     }
 
     public enum ProcessRow {
         public static let breathLowOpacity: CGFloat = 0.45
         public static let breathSeconds: CGFloat = 1.6
+        public static let dotGapShare: CGFloat = 0.16
+        public static let dotLagSeconds: CGFloat = 0.2
+        public static let dotShare: CGFloat = 0.16
         public static let elapsedAfterSeconds: CGFloat = 10
         public static let fileBarHeight: CGFloat = 3
         public static let fileBarSeconds: CGFloat = 1.4
@@ -162,9 +165,9 @@ public enum DesignTokens {
         public static let fileCardPaddingY: CGFloat = 12
         public static let fileCardWidth: CGFloat = 300
         public static let fileShownCharacters: CGFloat = 30000
-        public static let fontSize: CGFloat = 17
-        public static let gap: CGFloat = 10
-        public static let shimmerSeconds: CGFloat = 2.4
+        public static let gap: CGFloat = 6
+        public static let iconRiseShare: CGFloat = 0.35
+        public static let iconShare: CGFloat = 1.25
         public static let spinSeconds: CGFloat = 6
     }
 

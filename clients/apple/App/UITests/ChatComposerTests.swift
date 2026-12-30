@@ -292,6 +292,9 @@ final class ChatComposerTests: XCTestCase {
             "16-chat-states-11-preparing",
             "16-chat-states-12-thinking",
             "16-chat-states-13-thinking-about",
+            "16-chat-states-14-opening",
+            "16-chat-states-15-asking-again",
+            "16-chat-states-16-stalled",
             "next-16-chat-held",
             "next-2-chat-table",
             "next-5-chat-rich",
@@ -367,10 +370,10 @@ final class ChatComposerTests: XCTestCase {
 
     func testARoundThatWentWrongSaysSoAndOffersRetryWhileAnAnsweredOneDoesNot() {
         let retry = SourceText.zh("HimawariChat", "process.retry")
-        let thinking = SourceText.zh("HimawariChat", "process.thinking")
+        let answering = SourceText.zh("HimawariChat", "process.working")
         let unconfirmed = DemoApp.launch("16-chat-states-9-result-unconfirmed")
         XCTAssertTrue(labelled(SourceText.zh("HimawariChat", "process.unconfirmedWithSteps"), in: unconfirmed).waitForExistence(timeout: 10), "a round whose result is unconfirmed does not say something went wrong")
-        XCTAssertFalse(labelled(thinking, in: unconfirmed).exists, "a round whose result is unconfirmed still says \(thinking)")
+        XCTAssertFalse(labelled(answering, in: unconfirmed).exists, "a round whose result is unconfirmed still says \(answering)")
         XCTAssertTrue(unconfirmed.buttons[retry].exists, "a round whose result is unconfirmed offers no \(retry)")
         unconfirmed.terminate()
         let failed = DemoApp.launch("16-chat-states-10-failed")
@@ -382,29 +385,55 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertFalse(answered.buttons[retry].exists, "an answered round offers \(retry)")
     }
 
-    func testTheRowSaysThinkingOnlyWhileTheModelIsThinking() {
-        let thinking = SourceText.zh("HimawariChat", "process.thinking")
-        let preparing = SourceText.zh("HimawariChat", "process.preparing")
-        let ready = DemoApp.launch("16-chat-states-11-preparing")
-        XCTAssertTrue(labelled(preparing, in: ready).waitForExistence(timeout: 10), "a round that has not started thinking does not say \(preparing)")
-        XCTAssertFalse(labelled(thinking, in: ready).exists, "a round that has not started thinking says \(thinking)")
-        attachScreenshot("16-chat-states-11-preparing", app: ready)
-        ready.terminate()
-        let thought = DemoApp.launch("16-chat-states-12-thinking")
-        XCTAssertTrue(labelled(thinking, in: thought).waitForExistence(timeout: 10), "a round whose model is thinking does not say \(thinking)")
-        XCTAssertFalse(labelled(preparing, in: thought).exists, "a round whose model is thinking still says \(preparing)")
-        attachScreenshot("16-chat-states-12-thinking", app: thought)
+    func testNothingToSayIsThreeDotsWithoutAWordAndVoiceOverHearsThatItIsAnswering() {
+        let answering = SourceText.zh("HimawariChat", "process.working")
+        for scene in ["16-chat-states-11-preparing", "16-chat-states-12-thinking"] {
+            let app = DemoApp.launch(scene)
+            let row = processRow(in: app)
+            XCTAssertTrue(row.waitForExistence(timeout: 10), "\(scene) shows no row")
+            XCTAssertEqual(row.label, answering, "\(scene) says something though nothing real has happened")
+            for word in ["在准备", "在想", "在写回答"] {
+                XCTAssertFalse(labelled(word, in: app).exists, "\(scene) still says \(word)")
+            }
+            XCTAssertTrue(DemoApp.isFingerSized(row.frame.height), "\(scene) is too short to tap")
+            attachScreenshot(scene, app: app)
+            app.terminate()
+        }
     }
 
-    func testTheRowSaysWhatIsBeingThoughtAboutOnceItIsKnownAndPlainThinkingUntilThen() {
-        let about = "在比较周五下午几班去大阪的新干线"
-        let known = DemoApp.launch("16-chat-states-13-thinking-about")
-        XCTAssertTrue(labelled(about, in: known).waitForExistence(timeout: 10), "the row does not say what is being thought about")
-        attachScreenshot("16-chat-states-13-thinking-about", app: known)
-        known.terminate()
-        let unknown = DemoApp.launch("16-chat-states-12-thinking")
-        XCTAssertTrue(labelled(SourceText.zh("HimawariChat", "process.thinking"), in: unknown).waitForExistence(timeout: 10), "the row does not say it is thinking")
-        XCTAssertFalse(labelled(about, in: unknown).exists, "the row names a thought nobody told it")
+    func testTheRowSaysWhatIsBeingThoughtAboutOnceItIsKnown() {
+        let app = DemoApp.launch("16-chat-states-13-thinking-about")
+        XCTAssertTrue(labelled("在比较周五下午几班去大阪的新干线", in: app).waitForExistence(timeout: 10), "the row does not say what is being thought about")
+        attachScreenshot("16-chat-states-13-thinking-about", app: app)
+    }
+
+    func testTheOpeningAndTheLastStepStayOnTheRowAndTheOpeningIsInNoBubble() {
+        let opening = DemoApp.launch("16-chat-states-14-opening")
+        let words = "我先搜一下周五早上的新干线，再给你排时间。"
+        let row = processRow(in: opening)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the opening shows no row")
+        XCTAssertTrue(row.label.contains(words), "the row does not say the opening: \(row.label)")
+        XCTAssertEqual(opening.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).allElementsBoundByIndex.filter { $0.frame.minY > row.frame.maxY || $0.frame.maxY < row.frame.minY }.count, 0, "the opening is also in a bubble")
+        attachScreenshot("16-chat-states-14-opening", app: opening)
+        opening.terminate()
+        let asked = DemoApp.launch("16-chat-states-15-asking-again")
+        let kept = processRow(in: asked)
+        XCTAssertTrue(kept.waitForExistence(timeout: 10), "the row went away while the model was asked again")
+        XCTAssertEqual(kept.label, "查周五早上的新干线", "the row does not keep the last step as it was")
+        attachScreenshot("16-chat-states-15-asking-again", app: asked)
+    }
+
+    func testAModelThatDoesNotRespondIsSaidAndForHowLong() {
+        let app = DemoApp.launch("16-chat-states-16-stalled")
+        let row = processRow(in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the stuck round shows no row")
+        XCTAssertTrue(row.label.contains("模型一直没回应，换了一条路再问"), "the row does not say what is stuck: \(row.label)")
+        XCTAssertTrue(row.label.contains("0:14"), "the row does not say for how long: \(row.label)")
+        attachScreenshot("16-chat-states-16-stalled", app: app)
+    }
+
+    private func processRow(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
     }
 
     func testAFileBeingWrittenIsACardThatSaysHowMuchAndOpensWhatIsWrittenSoFar() {
@@ -596,6 +625,7 @@ final class ChatComposerTests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["付 ¥3,480"].exists && app.buttons["不买"].exists, "the card does not offer to pay or not to buy")
         XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "allowance.always")].exists, "a payment offers to allow it from now on")
+        XCTAssertFalse(said("只这一次").exists, "a payment talks about a choice the card does not have")
         XCTAssertFalse(app.descendants(matching: .any)["payment.notice"].exists, "a first payment card says something changed")
         attachScreenshot("payment card", app: app)
         let close = app.buttons["browser.live.close"].firstMatch

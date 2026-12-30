@@ -5,9 +5,7 @@
 "chat.queued.retry" = "Retry";
 "chat.queued.discard" = "Discard";
 "common.ok" = "OK";
-"process.thinking" = "Thinking";
-"process.preparing" = "Getting ready";
-"process.answering" = "Writing the answer";
+"process.working" = "Answering";
 "process.offline" = "Not connected. Will pick up once connected";
 "process.waiting" = "Waiting for your OK";
 "process.expand" = "Show each step";
@@ -234,6 +232,7 @@
 "chat.owed.recorded" = "Still owed. Missing: %@";
 "chat.owed.view" = "View";
 "chat.owed.separator" = ", ";
+"chat.wait.tool" = "Waiting for this to work again: %@";
 "chat.soul.before" = "Before";
 "chat.soul.after" = "After";
 "chat.soul.undo" = "Undo";
@@ -420,6 +419,8 @@
 "secret.sendAnyway" = "Send anyway";
 "secret.keep.whole" = "Save it";
 "secret.keep.inside" = "Save it, send the rest";
+"secret.keep.card" = "Put it in the card above";
+"secret.standing.filled" = "(filled in)";
 "secret.kept" = "Saved in the vault";
 "secret.standing" = "(in the vault)";
 "receipt.sending" = "Passing it on";

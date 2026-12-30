@@ -45,6 +45,7 @@ public struct ChatView: View {
     @Environment(\.chatApprovalRuns) private var approvalRuns
     @Environment(\.chatBrowserHandBack) private var browserHandBack
     @Environment(\.chatKeepsSecret) private var keepsSecret
+    @Environment(\.chatPasswordCardWaiting) private var passwordCardWaiting
     #if os(macOS)
     @Environment(\.appearsActive) private var looking
     #else
@@ -407,7 +408,7 @@ public struct ChatView: View {
     @ViewBuilder
     private var heldSecret: some View {
         if let held = draft.held {
-            HeldSecretBar(place: held.place) {
+            HeldSecretBar(place: held.place, cardWaiting: passwordCardWaiting) {
                 deliver(draft.text, checked: true)
             } keep: {
                 inputFocused = false
@@ -624,6 +625,7 @@ public struct ChatView: View {
             }
             .sheet(item: $keeping) { secret in
                 keepsSecret?(secret.password, secretKept) { keeping = nil }
+                    .environment(\.openBrowserLive, openFromPage)
             }
             .sheet(item: $shownWhy) { shown in
                 WhySheet(
@@ -704,10 +706,10 @@ public struct ChatView: View {
         toastCount += 1
     }
 
-    private func secretKept() {
+    private func secretKept(_ said: PasswordSaid) {
         keeping = nil
-        draft.takeOutHeld(standing: HeldSecretWords.standing)
-        show(toast: HeldSecretWords.kept)
+        draft.takeOutHeld(standing: HeldSecretWords.standing(said.outcome))
+        if !said.inChat, said.outcome.isInVault { show(toast: HeldSecretWords.kept) }
         if draft.hasWords { deliver(draft.text) }
     }
 
@@ -1108,7 +1110,7 @@ public struct ChatView: View {
     }
 
     private func holdsBack(_ text: String) -> Bool {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.composerSwapSeconds)) { draft.holdBack(text) }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.composerSwapSeconds)) { draft.holdBack(text, cardWaiting: passwordCardWaiting) }
     }
 
     static func describe(_ problem: ChatAttachmentProblem) -> String {
@@ -1305,7 +1307,8 @@ struct ChatRowView: View, Equatable {
         case let .sent(message):
             OwnerBubble(text: message.text, quote: model.quote, maxWidth: model.ownerWidth)
         case .awaiting:
-            ProcessLineLabel(icon: .working, text: L.text("process.preparing"), tint: .hmMuted, shimmering: true, breathing: true)
+            ProcessLineLabel(icon: .working, text: nil)
+                .padding(.horizontal, DesignTokens.Chat.bubblePaddingX)
         case let .approvals(runId, _):
             if let card = actions.approvalCard {
                 card(runId)
@@ -1345,6 +1348,7 @@ struct ChatRowView: View, Equatable {
                 stoppedAt: job.stoppedAt,
                 hasSteps: job.hasSteps,
                 refusal: job.refusal,
+                inset: DesignTokens.Chat.bubblePaddingX,
                 openSteps: { actions.openSteps(job.runId) },
                 showResult: job.resultId.map { result in { actions.jump(result) } }
             )
@@ -1394,6 +1398,9 @@ struct ChatRowView: View, Equatable {
                 }
                 if !message.owedNotices.isEmpty {
                     OwedNoticeLine(notices: message.owedNotices)
+                }
+                if !message.waitNotices.isEmpty {
+                    WaitNoticeLine(notices: message.waitNotices)
                 }
                 ForEach(message.soulNotices) { notice in
                     SoulNoticeCard(notice: notice)

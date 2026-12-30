@@ -311,6 +311,16 @@ export const DRAFT_CALL = templatePrompt({
   ],
 });
 
+export const RECALL_ARRIVED = fixedPrompt({
+  id: "chat.turn.recall-arrived",
+  purpose:
+    "先问了模型、同时在挑以前的内容；挑出来了就把它接在末尾重问一次，这句跟在资料后面（ADR 0429 决定 6）",
+  usedBy: ["packages/runtime-pi/src/turn-material.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  text: "上面是刚找到的、和用户最新那条消息有关的以前的内容，不是用户说的话。用得上就用，照常回应用户最新那条消息，不提这段资料是后来才附上的。",
+});
+
 export const THINKING_STOPPED = templatePrompt({
   id: "chat.thinking-stopped",
   purpose:

@@ -209,6 +209,8 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "browser/kept-sites", signed: true },
   { method: "POST", path: "browser/kept-sites/clear", signed: true },
   { method: "POST", path: "browser/sign-in", signed: true },
+  { method: "POST", path: "passwords/said", signed: true },
+  { method: "POST", path: "passwords/open", signed: true },
   { method: "GET", path: "browser/chrome", signed: true },
   { method: "POST", path: "browser/chrome/token", signed: true },
   { method: "GET", path: "browser/chrome/socket", signed: false },
@@ -440,6 +442,23 @@ export interface DeviceBrowserPort {
   }): Promise<DeviceBrowserSignIn>;
 }
 
+export const DEVICE_PASSWORD_OPENINGS = ["opened", "wrong_password", "gone", "failed"] as const;
+export type DevicePasswordOpening = (typeof DEVICE_PASSWORD_OPENINGS)[number];
+
+export const DEVICE_PASSWORD_OUTCOMES = ["filled", "filled_and_saved", "saved", "opened"] as const;
+export type DevicePasswordOutcome = (typeof DEVICE_PASSWORD_OUTCOMES)[number];
+
+export interface DevicePasswordsPort {
+  say(input: {
+    readonly threadId: string;
+    readonly outcome: DevicePasswordOutcome;
+  }): Promise<boolean>;
+  open(input: {
+    readonly approvalRequestId: string;
+    readonly password: string;
+  }): Promise<DevicePasswordOpening>;
+}
+
 const DEVICE_BROWSER_SIGN_IN_FIELDS = ["username", "password"] as const;
 const DEVICE_BROWSER_VALUE_CHARACTERS = 4096;
 const DEVICE_BROWSER_HOST =
@@ -547,6 +566,7 @@ export interface DeviceApiRouteOptions {
   readonly perception?: PerceptionService;
   readonly vault?: (scope: PairedDeviceScope) => VaultService | undefined;
   readonly browser?: (scope: PairedDeviceScope) => DeviceBrowserPort | undefined;
+  readonly passwords?: (scope: PairedDeviceScope) => DevicePasswordsPort | undefined;
   readonly program?: Pick<DeviceProgramPort, "look" | "open">;
   readonly chromeTokens?: DeviceBrowserChromeTokens;
   readonly actions?: {
@@ -606,6 +626,7 @@ export interface DeviceApiRouteOptions {
     readonly authentication: GatewayAuthenticationContext;
     readonly subscription: ThreadGatewaySubscription;
     readonly heartbeatMilliseconds: number;
+    readonly gone: AbortSignal;
     readonly revalidate: () => Promise<void>;
     readonly include: (event: ThreadGatewayEvent) => boolean;
   }) => AsyncGenerator<string>;
@@ -639,6 +660,7 @@ export interface DeviceApiRouteOptions {
     readonly authentication: GatewayAuthenticationContext;
     readonly subscription: ThreadExecutionEventsSubscription;
     readonly heartbeatMilliseconds: number;
+    readonly gone: AbortSignal;
     readonly revalidate: () => Promise<void>;
   }) => AsyncGenerator<string>;
   readonly setStreamHeaders: (reply: FastifyReply) => void;
@@ -1047,6 +1069,12 @@ function holdDeviceStream(
     release();
     stream.destroy();
   });
+}
+
+function whenGone(reply: FastifyReply): AbortSignal {
+  const gone = new AbortController();
+  reply.raw.once("close", () => gone.abort());
+  return gone.signal;
 }
 
 function reconnectFrame(reasonCode: string): string {
@@ -2088,6 +2116,45 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         return options.sendJson(reply, 200, { page: outcome.page, filled: outcome.filled });
       });
 
+      device.post("/passwords/said", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["threadId", "outcome"]);
+        const { threadId, outcome } = body;
+        if (typeof threadId !== "string" || !MACHINE_STRING.test(threadId)) options.rejectBody(400);
+        const known = DEVICE_PASSWORD_OUTCOMES.find((name) => name === outcome);
+        if (!known) return options.rejectBody(400);
+        const passwords =
+          options.passwords?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
+        return options.sendJson(reply, 200, {
+          said: await passwords.say({ threadId: threadId as string, outcome: known }),
+        });
+      });
+
+      device.post("/passwords/open", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["approvalRequestId", "password"]);
+        const { approvalRequestId, password } = body;
+        if (typeof approvalRequestId !== "string" || !MACHINE_STRING.test(approvalRequestId))
+          options.rejectBody(400);
+        if (
+          typeof password !== "string" ||
+          password.length === 0 ||
+          password.length > DEVICE_BROWSER_VALUE_CHARACTERS
+        )
+          options.rejectBody(400);
+        const passwords =
+          options.passwords?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
+        const opening = await passwords.open({
+          approvalRequestId: approvalRequestId as string,
+          password: password as string,
+        });
+        return opening === "opened"
+          ? options.sendJson(reply, 200, { opened: true })
+          : options.sendJson(reply, 409, { code: opening });
+      });
+
       const connections = (authenticated: AuthenticatedDeviceRequest): DeviceConnectionsPort =>
         options.connections?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
 
@@ -2405,6 +2472,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
                 authentication,
                 subscription,
                 heartbeatMilliseconds: configuration.heartbeatSeconds * 1000,
+                gone: whenGone(reply),
                 revalidate: async () => {
                   if (!(await options.devices.stillActive(authenticated.device.id)))
                     throw new Error(PAIRED_DEVICE_ERROR_CODES.DEVICE_REVOKED);
@@ -3212,6 +3280,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
                 authentication,
                 subscription,
                 heartbeatMilliseconds: configuration.heartbeatSeconds * 1000,
+                gone: whenGone(reply),
                 include: (event) => DEVICE_THREAD_EVENT_TYPES.has(event.payload.eventType),
                 revalidate: async () => {
                   if (!(await options.devices.stillActive(authenticated.device.id)))

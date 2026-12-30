@@ -188,6 +188,7 @@ export { CALL_HUNG_UP, NOTHING_SAID, PASSED_OVER } from "./services/nothing-said
 export { localizeUtcInstants, ownerLocalTimestamp } from "./services/owner-day.js";
 export { fixedTimeZone } from "./services/owner-time-zone-book.js";
 export { textHoldsQuote } from "./services/quoted-words.js";
+export { SILENT_AFTER_MS } from "./services/round-progress.js";
 export {
   END_CALL_TOOL_NAME,
   isOwnerTellCall,

@@ -116,6 +116,7 @@ export class PlanUsageBrake {
 
 export function pickWhilePlanLasts(pick: RecallPickPort, brake: PlanUsageBrake): RecallPickPort {
   return {
+    resting: () => brake.state().on,
     pick: async (request, signal) =>
       brake.state().on
         ? { memories: new Set(), turns: new Set(), complete: false }

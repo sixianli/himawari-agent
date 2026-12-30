@@ -753,7 +753,7 @@ final class SettingsPagesTests: XCTestCase {
         let app = DemoApp.launch("next-3-her-allowances")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the page of things not asked again has no list")
-        for heading in ["以后都行", "几天内都行", "这件事里都行"] {
+        for heading in ["以后都行", "几天内都行", "这件事办完前都行"] {
             XCTAssertTrue(page.staticTexts[heading].firstMatch.waitForExistence(timeout: 5), "no group says \(heading)")
         }
         XCTAssertFalse(app.buttons["撤销"].exists, "a list row still carries a take-back button that is easy to hit by accident")
@@ -771,7 +771,7 @@ final class SettingsPagesTests: XCTestCase {
         ask.tap()
         XCTAssertTrue(ask.waitForNonExistence(timeout: 5), "taking an allowance back does not return to the list")
         XCTAssertFalse(hotel.exists, "an allowance that was taken back is still listed")
-        XCTAssertFalse(page.staticTexts["这件事里都行"].exists, "an empty group keeps its heading")
+        XCTAssertFalse(page.staticTexts["这件事办完前都行"].exists, "an empty group keeps its heading")
         XCTAssertTrue(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "给 田中 发邮件")).firstMatch.exists, "taking one back removed another one")
         app.terminate()
 
@@ -1037,8 +1037,14 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(sent.buttons["done-action-try"].exists, "a sent mail offers a try-to-undo button")
 
         let changed = DemoApp.launch("next-16-done-action-changed")
-        XCTAssertTrue(changed.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "它在这之后又有改动")).firstMatch.waitForExistence(timeout: 10), "a rule changed later does not say why it was not undone")
+        XCTAssertTrue(changed.staticTexts["后来又改过，撤不回这一次"].waitForExistence(timeout: 10), "a rule changed later does not say why it was not undone")
         XCTAssertFalse(changed.buttons["done-action-undo"].exists, "a rule changed later offers an undo button")
+        attachScreenshot("a memory that was changed later", app: changed)
+        changed.buttons["done-action-later"].firstMatch.tap()
+        XCTAssertTrue(changed.staticTexts["扣款超过 5,000 日元的邮件才提醒"].waitForExistence(timeout: 5), "the button does not open the later change")
+        XCTAssertTrue(changed.buttons["done-action-undo"].exists, "the later change cannot be undone from where the button leads")
+        XCTAssertFalse(changed.buttons["done-action-later"].exists, "the newest change points at a later one")
+        attachScreenshot("the later change", app: changed)
 
         let empty = DemoApp.launch("next-16-done-actions-empty")
         XCTAssertTrue(empty.staticTexts["还没有做过的事"].waitForExistence(timeout: 10), "an empty list does not say so")
@@ -1077,6 +1083,21 @@ final class SettingsPagesTests: XCTestCase {
         let concert = ready.buttons["owed-owed-concert"]
         XCTAssertTrue(concert.waitForExistence(timeout: 5), "an out-of-date thing is not kept in the past list")
         XCTAssertTrue(concert.label.contains("演唱会已经过了"), "an out-of-date thing does not say why it was put away: \(concert.label)")
+    }
+
+    func testWhatWaitsForAToolIsOnTheOwedPageUntilItIsDropped() throws {
+        let app = DemoApp.launch("next-30-her-owed-waiting")
+        let wait = owedText(app, containing: "今天的新闻，还没查到")
+        XCTAssertTrue(wait.waitForExistence(timeout: 10), "what waits for a tool is not on the page")
+        XCTAssertTrue(owedText(app, containing: "等联网搜索恢复").exists, "the page does not say which tool it waits for")
+        attachScreenshot("the owed page with a wait", app: app)
+        app.buttons["wait-drop-wait-news"].tap()
+        XCTAssertTrue(wait.waitForNonExistence(timeout: 5), "a dropped wait stays on the page")
+        XCTAssertTrue(app.buttons["owed-owed-dinner"].exists, "dropping the wait also took an owed thing away")
+        app.terminate()
+        let none = DemoApp.launch("next-21-her-owed")
+        XCTAssertTrue(none.buttons["owed-owed-dinner"].waitForExistence(timeout: 10))
+        XCTAssertFalse(owedText(none, containing: "恢复").exists, "the waiting group shows although nothing waits")
     }
 
     func testDroppingAnOwedThingKeepsItWhereItCanBePutBack() throws {

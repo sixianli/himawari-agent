@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   ActionLedgerEntry,
   PayloadProtectorPort,
@@ -40,9 +41,10 @@ export interface ActionEntryFile {
 
 export interface ActionEntryDetails {
   readonly runId: string;
+  readonly about: string | null;
   readonly file: ActionEntryFile | null;
   readonly name: Wording | null;
-  readonly thing: ActionThing | null;
+  readonly thing: Omit<ActionThing, "about"> | null;
   readonly source: ActionEntrySource | null;
   readonly reason: ActionEntryReason | null;
   readonly grant: Wording | null;
@@ -142,7 +144,14 @@ function fallbackThing(entry: ActionLedgerEntry): ActionThing | null {
     facts: [],
     live: null,
     open: null,
+    about: null,
   };
+}
+
+function fileAbout(entry: ActionLedgerEntry): string | null {
+  return entry.capabilityRef === FILE_CHANGE_CAPABILITY_REF && entry.preview !== null
+    ? `file:${createHash("sha256").update(`${entry.threadId}\n${entry.preview}`).digest("hex")}`
+    : null;
 }
 
 function inboxKind(sourceId: string): string | undefined {
@@ -180,9 +189,18 @@ export class ActionEntryDescriber {
     const fromOwner = source?.sourceType === "user_message" && ask !== null;
     return {
       runId: entry.runId,
+      about: fileAbout(entry) ?? thing?.about ?? null,
       file,
       name: ACTION_THING_NAMES.get(entry.capabilityRef) ?? null,
-      thing: thing ? { ...thing, live } : null,
+      thing: thing
+        ? {
+            text: thing.text,
+            before: thing.before,
+            facts: thing.facts,
+            live,
+            open: thing.open,
+          }
+        : null,
       source: source && sourceLabel ? { label: sourceLabel, at: source.occurredAt } : null,
       reason: fromOwner
         ? { text: ask, owner: true }

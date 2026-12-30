@@ -8,6 +8,8 @@ export {
   type ExecutionLiveToolProgress,
 } from "./services/execution-live-feed.js";
 export * from "./services/index.js";
+export { OPENING_HELD_MS, OpeningLine } from "./services/opening-line.js";
+export { RecallOnItsWay } from "./services/recall-on-its-way.js";
 export { roundProgress } from "./services/round-progress.js";
 export { type RunLogTool, runLogTool } from "./services/run-log-tool.js";
 export {
