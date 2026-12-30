@@ -2357,7 +2357,8 @@
     "52700219030",
     "52700454066",
     "52711163043",
-    "52711738426"
+    "52711738426",
+    "52723963257"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -4898,8 +4899,8 @@
           "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
           "e2e:HimawariUITests/EndToEndTests/testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart"
         ],
-        "state": "running",
-        "run": "52723963257",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
