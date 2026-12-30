@@ -1,6 +1,8 @@
 import type { RoundFacts, RoundFactsQuery } from "@himawari-agent/application";
 import type { AgentId, MessageId, OwnerId, RunId, ThreadId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
+import { answerUnderWay } from "./sqlite-answer-places.ts";
+import { questionsOf } from "./sqlite-round-questions.ts";
 import { BLOCKS_LATER_RUNS_SQL } from "./sqlite-run-set-aside.ts";
 import { receiptFacts } from "./sqlite-word-receipts.ts";
 
@@ -64,51 +66,16 @@ export function noteRunStarted(
     .run(input);
 }
 
-const LATEST_WORDS_SQL = `(
-  SELECT said.id FROM thread_messages said
-  WHERE said.run_id = up.ancestor_id AND said.owner_id = @ownerId AND said.agent_id = @agentId
-    AND said.role = 'owner' AND said.internal = 0
-    AND NOT EXISTS (SELECT 1 FROM subthreads s WHERE s.thread_id = said.thread_id)
-  ORDER BY said.sequence DESC LIMIT 1
-)`;
-
-const FARTHEST_ANCESTOR = 24;
-
 export function readRoundFacts(
   database: Database.Database,
   { ownerId, agentId, runIds }: RoundFactsQuery,
 ): readonly RoundFacts[] {
   const scope = { ownerId, agentId, runIds: JSON.stringify([...new Set(runIds)]) };
-  const askedIn = new Map<string, { messageId: MessageId; distance: number }>();
-  for (const { runId, messageId, distance } of database
-    .prepare(
-      `WITH RECURSIVE up(run_id, ancestor_id, distance) AS (
-        SELECT value, value, 0 FROM json_each(@runIds)
-        UNION
-        SELECT up.run_id, hold.run_id, up.distance + 1 FROM up
-          JOIN run_background_holds hold ON hold.notice_run_id = up.ancestor_id
-          WHERE up.distance < ${FARTHEST_ANCESTOR}
-        UNION
-        SELECT up.run_id, again.retry_of_run_id, up.distance FROM up
-          JOIN run_retries again ON again.run_id = up.ancestor_id
-        UNION
-        SELECT up.run_id, opened.opened_by_run_id, up.distance + 1 FROM up
-          JOIN inbox_events event ON event.run_id = up.ancestor_id
-          JOIN subthreads opened ON opened.thread_id = event.subthread_id
-          WHERE up.distance < ${FARTHEST_ANCESTOR}
-        UNION
-        SELECT up.run_id, opened.opened_by_run_id, up.distance + 1 FROM up
-          JOIN runs inside ON inside.id = up.ancestor_id
-          JOIN subthreads opened ON opened.thread_id = inside.thread_id
-          WHERE up.distance < ${FARTHEST_ANCESTOR}
-      )
-      SELECT up.run_id AS runId, up.distance, ${LATEST_WORDS_SQL} AS messageId FROM up
-      ORDER BY up.distance`,
-    )
-    .all(scope) as { runId: string; messageId: MessageId | null; distance: number }[])
-    if (messageId && !askedIn.has(runId)) askedIn.set(runId, { messageId, distance });
+  const askedIn = questionsOf(database, { ownerId, agentId }, runIds);
   const receiptOf = (messageId: MessageId) =>
     receiptFacts(database, { ownerId, agentId, messageId });
+  const headQuestion = (runId: RunId) =>
+    questionsOf(database, { ownerId, agentId }, [runId]).get(runId)?.messageId ?? null;
   return Object.freeze(
     (
       database
@@ -120,7 +87,9 @@ export function readRoundFacts(
               AS replaced,
             (SELECT event.source_kind FROM inbox_events event
               WHERE event.run_id = r.id AND event.from_owner = 0
-              ORDER BY event.created_at, event.id LIMIT 1) AS sourceKind
+              ORDER BY event.created_at, event.id LIMIT 1) AS sourceKind,
+            (SELECT head.run_id FROM run_message_folds head WHERE head.folded_run_id = r.id)
+              AS foldedIntoRunId
           FROM runs r
           LEFT JOIN run_starts start ON start.run_id = r.id
           LEFT JOIN run_execution_leases lease ON lease.owner_id = r.owner_id
@@ -129,11 +98,15 @@ export function readRoundFacts(
             AND r.id IN (SELECT value FROM json_each(@runIds))
           ORDER BY r.created_at, r.id`,
         )
-        .all(scope) as (Omit<RoundFacts, "messageId" | "forMessageId" | "setAside" | "receipt"> & {
+        .all(scope) as (Omit<
+        RoundFacts,
+        "messageId" | "forMessageId" | "setAside" | "receipt" | "answer" | "foldedInto"
+      > & {
         setAside: number;
         replaced: number;
+        foldedIntoRunId: RunId | null;
       })[]
-    ).map(({ replaced, ...row }) => {
+    ).map(({ replaced, foldedIntoRunId, ...row }) => {
       const asked = replaced === 1 ? undefined : askedIn.get(row.runId);
       return Object.freeze({
         ...row,
@@ -141,6 +114,8 @@ export function readRoundFacts(
         setAside: row.setAside === 1,
         messageId: asked?.distance === 0 ? asked.messageId : null,
         forMessageId: asked?.messageId ?? null,
+        foldedInto: foldedIntoRunId === null ? null : headQuestion(foldedIntoRunId),
+        answer: answerUnderWay(database, row.runId),
       });
     }),
   );

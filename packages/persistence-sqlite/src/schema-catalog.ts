@@ -1206,9 +1206,16 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "phone_calls",
     "PhoneCallStorePort",
-    "one row per phone call Himawari placed or answered: when it is to be dialled, has been running since or ended, how many times it was tried, what it cost and when the inbox was told how it ended; the number, what the owner agreed to and every word said stay in the protected payload the row points to",
+    "one row per phone call Himawari placed or answered: when it is to be dialled, has been running since or ended, how many times it was tried, what it cost and when the inbox was told how it ended, and the other side's phone number, by which a shop that calls back is recognised; what the owner agreed to and every word said stay in the protected payload the row points to",
     "payload_reference",
     "cascade with Owner or Agent; keeps no conversation once that conversation is deleted",
+  ),
+  entry(
+    "phone_call_cards",
+    "PhoneCallStorePort",
+    "one row per call the owner is still being asked about: how many times the owner changed the card and until when it is asked; what the card says stays in the protected payload the row points to",
+    "payload_reference",
+    "removed once the call is placed, or a week after the last moment the owner could answer; cascade with Owner or Agent",
   ),
   entry(
     "phone_shops_refusing_ai",
@@ -1540,6 +1547,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with either Run or the message",
   ),
   entry(
+    "answers_under_way",
+    "ThreadRepositoryPort",
+    "one row per Run while it is writing an answer: when the writing began and whether a later question had already been answered; gone once the answer is stored",
+    "metadata_only",
+    "cascade with Run deletion",
+  ),
+  entry(
+    "answer_places",
+    "ThreadRepositoryPort",
+    "one row per stored answer to an Owner message: whether it stands under its question or as a new message below, decided when its writing began and never changed",
+    "metadata_only",
+    "cascade with the message",
+  ),
+  entry(
     "owner_word_receipts",
     "ThreadRepositoryPort",
     "one row per Owner message said while a job was running: which job it was judged against, whether it was meant for it, and when it was said and heard; ids and times only",
@@ -1832,6 +1853,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "one row per Live Activity of her background work on a paired device: the device's push-to-start token (no subthread), or the update token of one subthread's activity, with the digest and time of the last state pushed; never exported",
     "metadata_only",
     "removed when the activity ends or Apple reports the token invalid; removed with the device, Owner or Agent",
+  ),
+  entry(
+    "phone_call_activities",
+    "ApplePushStorePort",
+    "one row per Live Activity of a phone call she is making on a paired device: the device's push-to-start token (no call), or the update token of one call's activity; never exported",
+    "metadata_only",
+    "removed when the call ends or Apple reports the token invalid; removed with the device, Owner or Agent",
   ),
   entry(
     "notification_action_tokens",

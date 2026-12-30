@@ -43,6 +43,7 @@ describe("the listening audio session never silences the phone's haptics", () =>
       .filter(Boolean);
     expect(hits.map((path) => path.split("/").pop()).sort()).toEqual([
       "AudioCapture.swift",
+      "PhoneCallAudio.swift",
       "VoiceCallSound.swift",
     ]);
     for (const path of hits) {

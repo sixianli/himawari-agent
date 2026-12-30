@@ -17,6 +17,8 @@
     "scripts/ci/source-inputs.mjs",
     "scripts/ci/verify-artifact.mjs",
     "scripts/voice-front/front.json",
+    "scripts/phone-front/phone-front.json",
+    "scripts/phone-line/phone-line.json",
     "ci/toolchain-lock.json",
     "package.json",
     "package-lock.json",

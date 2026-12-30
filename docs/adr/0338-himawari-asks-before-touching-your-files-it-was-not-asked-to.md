@@ -78,6 +78,8 @@ verified_at: "296c42dcc49cf59eeffa1fd8fa90c12914385302"
 
 ## 实现对照
 
+决定 6 里“聊天里文件卡片多一个‘看改动’”由 [ADR 0430](0430-answers-stay-with-the-question-they-answer.md) 决定 8 取代：点开文件，在“更多”里看。
+
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `packages/runtime-sandbox/test/user-computer-drafts.unit.test.ts`「改、建、删都收进真文件，并按工作目录报出每个文件改了什么」；`packages/runtime-sandbox/test/user-computer-drafts.unit.test.ts`「[I-261216-l8rv] 删你的文件：真文件一直在，报待同意；点“不要”以后真文件原样」 | |

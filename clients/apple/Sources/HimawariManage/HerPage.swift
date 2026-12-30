@@ -90,6 +90,11 @@ public struct HerPage: View {
         case mailboxOwners
         case mailboxAccounts
         case mailboxAccount(String)
+        case phone
+        case phoneCalls
+        case phoneCall(String)
+        case phoneShops
+        case phoneLimit
         case doneActions
         case doneAction(String)
         case doneActionBatch(String)
@@ -188,6 +193,11 @@ public struct HerPage: View {
             case .mailboxOwners: "mailbox-owners"
             case .mailboxAccounts: "mailbox-accounts"
             case .mailboxAccount: "mailbox-account"
+            case .phone: "phone"
+            case .phoneCalls: "phone-calls"
+            case .phoneCall: "phone-call"
+            case .phoneShops: "phone-shops"
+            case .phoneLimit: "phone-limit"
             case .doneActions: "done-actions"
             case .doneAction: "done-action"
             case .doneActionBatch: "done-action-batch"
@@ -238,6 +248,7 @@ public struct HerPage: View {
     @State private var quietHours: QuietHoursStore
     @State private var timers: TimersStore
     @State private var mailbox: MailboxStore
+    @State private var phone: PhoneStore
     @State private var doneActions: DoneActionsStore
     @State private var owed: OwedStore
     @State private var personal: PersonalStore
@@ -312,6 +323,7 @@ public struct HerPage: View {
         _quietHours = State(initialValue: QuietHoursStore(gateway: gateway))
         _timers = State(initialValue: TimersStore(gateway: gateway))
         _mailbox = State(initialValue: MailboxStore(gateway: gateway))
+        _phone = State(initialValue: PhoneStore(gateway: gateway))
         _doneActions = State(initialValue: DoneActionsStore(gateway: gateway))
         _owed = State(initialValue: OwedStore(gateway: gateway))
         _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() }))
@@ -370,7 +382,7 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, soul: SoulStore? = nil, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, doneActions: DoneActionsStore? = nil, owed: OwedStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses?, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), work: HerWork? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, root: Root = .himawari, accountCloser: any AccountCloser, path: [Page] = [], opening: HerOpening? = nil, close: @escaping () -> Void = {}) {
+    init(settings: SettingsStore, memory: MemoryStore, soul: SoulStore? = nil, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, phone: PhoneStore? = nil, doneActions: DoneActionsStore? = nil, owed: OwedStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses?, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), work: HerWork? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, root: Root = .himawari, accountCloser: any AccountCloser, path: [Page] = [], opening: HerOpening? = nil, close: @escaping () -> Void = {}) {
         _settings = State(initialValue: settings)
         _memory = State(initialValue: memory)
         _soul = State(initialValue: soul ?? SoulStore(shelf: nil))
@@ -381,6 +393,7 @@ public struct HerPage: View {
         _owed = State(initialValue: owed ?? OwedStore(items: nil))
         let demoGateway = gateway ?? ManageGateway(transport: NoTransport())
         _mailbox = State(initialValue: mailbox ?? MailboxStore(gateway: demoGateway))
+        _phone = State(initialValue: phone ?? PhoneStore(gateway: demoGateway))
         _personal = State(initialValue: personal ?? PersonalStore(gateway: demoGateway, loadModels: { nil }))
         _files = State(initialValue: files ?? OwnerFilesStore(files: nil))
         _projects = State(initialValue: projects ?? ProjectsStore(projects: nil))
@@ -549,6 +562,7 @@ public struct HerPage: View {
     private func value(_ entry: HerEntry) -> String? {
         switch entry {
         case .mailbox: mailbox.mailbox?.paused == true ? M.mailboxPaused : nil
+        case .phone: phone.phone?.paused == true ? M.phoneOff : nil
         default: nil
         }
     }
@@ -566,6 +580,7 @@ public struct HerPage: View {
         case .owed: .owed
         case .timers: .timers
         case .mailbox: .mailbox
+        case .phone: .phone
         case .personalization: .personalization
         case .notifications: .notifications
         case .voice: .voice
@@ -589,6 +604,7 @@ public struct HerPage: View {
         case .memory, .settings, .personalization, .notifications, .noMoreAsking, .yourData, .devices, .about: true
         case .timers: timers.phase != .unsupported
         case .mailbox: mailbox.mailbox != nil
+        case .phone: phone.phone != nil
         case .doneActions: doneActions.phase != .unsupported
         case .owed: owed.everOwed
         case .voice: listening != nil
@@ -682,6 +698,16 @@ public struct HerPage: View {
             MailboxAccountsPage(store: mailbox)
         case .mailboxAccount(let address):
             MailboxAccountPage(store: mailbox, address: address)
+        case .phone:
+            PhoneHomePage(store: phone)
+        case .phoneCalls:
+            PhoneCallsPage(store: phone)
+        case .phoneCall(let id):
+            PhoneCallPage(store: phone, callId: id)
+        case .phoneShops:
+            PhoneShopsPage(store: phone)
+        case .phoneLimit:
+            PhoneLimitPage(store: phone) { path.leave(page) }
         case .doneActions:
             DoneActionsPage(store: doneActions, files: files)
         case .doneAction(let id):
@@ -834,6 +860,7 @@ public struct HerPage: View {
         async let skillsLoaded: Void = read("skills") { await skills.load() }
         async let quietLoaded: Void = read("quiet-hours") { await quietHours.load() }
         async let mailboxLoaded: Void = read("mailbox") { await mailbox.load() }
+        async let phoneLoaded: Void = read("phone") { await phone.load() }
         async let filesLoaded: Void = read("files") { await files.load() }
         async let projectsLoaded: Void = read("projects") { await projects.load() }
         async let personalLoaded: Void = read("personal") { await personal.load() }
@@ -842,7 +869,7 @@ public struct HerPage: View {
         async let developerLoaded: Void = read("developer") { await developer.load() }
         await actions?.refresh()
         vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, soulLoaded, skillsLoaded, quietLoaded, mailboxLoaded, personalLoaded, filesLoaded, projectsLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, soulLoaded, skillsLoaded, quietLoaded, mailboxLoaded, phoneLoaded, personalLoaded, filesLoaded, projectsLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
     }
 
     private func read(_ name: String, _ load: @MainActor () async -> Void) async {

@@ -37,7 +37,7 @@ def files(settings, account, public_address, ari_password):
         'ari.conf': section('general', ('enabled', 'yes')) + '\n' + section(settings['user'], ('type', 'user'), ('password', ari_password)),
         'chan_websocket.conf': section('global', ('control_message_format', 'json')),
         'rtp.conf': section('general', ('rtpstart', sound['firstPort']), ('rtpend', sound['lastPort'])),
-        'extensions.conf': '[incoming]\nexten => _[+0-9a-zA-Z].,1,Hangup(20)\n',
+        'extensions.conf': '\n'.join(['[incoming]', 'exten => _[+0-9a-zA-Z].,1,Set(TALK_DETECT(set)=' + str(settings['incoming']['quietMs']) + ')', 'same => n,Stasis(' + settings['incoming']['app'] + ')', 'same => n,Hangup(20)', '']),
         'pjsip.conf': '\n'.join([
             section('global', ('type', 'global'), ('user_agent', 'Asterisk'), ('keep_alive_interval', sip['keepAliveSeconds'])),
             section('udp', ('type', 'transport'), ('protocol', 'udp'), ('bind', '0.0.0.0:' + str(sip['port'])), *(('local_net', network) for network in PRIVATE_NETWORKS), ('external_media_address', public_address), ('external_signaling_address', public_address)),

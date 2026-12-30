@@ -57,11 +57,11 @@ extension ChatRow {
         }
     }
 
-    static func placing(_ deleted: DeletedRounds, in rows: [ChatRow]) -> [ChatRow] {
+    static func placing(_ deleted: DeletedRounds, in rows: [ChatRow], staysWithItsQuestion: (_ messageId: String) -> Bool = { _ in false }) -> [ChatRow] {
         var placed = rows
         let sequence: (ChatRow) -> Int? = { if case let .message(message) = $0 { message.sequence } else { nil } }
         let index: Int
-        if let next = rows.firstIndex(where: { (sequence($0) ?? 0) > (deleted.sequence ?? .max) }) {
+        if let next = rows.firstIndex(where: { row in (sequence(row) ?? 0) > (deleted.sequence ?? .max) && row.messageId.map(staysWithItsQuestion) != true }) {
             index = next
         } else {
             let after = (rows.lastIndex { sequence($0) != nil } ?? -1) + 1

@@ -220,6 +220,17 @@
       ]
     },
     {
+      "id": "phone",
+      "group": "kept",
+      "question": "who",
+      "goal": "G15",
+      "why": "这是 Himawari 自己的号码和它打过、接过的电话，和它的邮箱一样是它办事留下的东西，所以放在一起；通话画面从这里、从聊天都能进（ADR 0402 决定 13）",
+      "benchmark": [
+        "https://support.google.com/gemini/answer/18336420?hl=en",
+        "https://techcrunch.com/2026/11/12/muse-can-now-place-calls-to-u-s-businesses-if-you-pay/"
+      ]
+    },
+    {
       "id": "settings",
       "group": "more",
       "question": "setup",

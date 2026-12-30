@@ -71,6 +71,7 @@ import {
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { chatAppOfRun, openChatAppTurn } from "./chat-app-origin.ts";
+import { noteAnswerStarted, placeAnswer } from "./sqlite-answer-places.ts";
 import {
   carryOwnerWords,
   readCarriedOwnerWords,
@@ -154,6 +155,7 @@ interface MessageRow {
   readonly internal: number;
   readonly fromChatApp: string | null;
   readonly sentToChatApp: string | null;
+  readonly answersBelow: number | null;
 }
 
 interface TaskBindingRow {
@@ -217,7 +219,9 @@ const MESSAGE_SELECT = `SELECT id, owner_id AS ownerId, agent_id AS agentId,
     JOIN chat_app_turns turn ON turn.run_id = delivery.run_id
     WHERE delivery.subject = thread_messages.id AND delivery.kind = 'answer'
       AND delivery.state = 'sent'
-  ) END AS sentToChatApp
+  ) END AS sentToChatApp,
+  (SELECT place.below FROM answer_places place WHERE place.message_id = thread_messages.id)
+    AS answersBelow
   FROM thread_messages`;
 
 export function appendThreadGatewayEventInTransaction(
@@ -455,6 +459,15 @@ export class SqliteThreadOperations {
         return listSetAside(this.database, (payload as { input: SetAsideLookup }).input);
       case "thread.readRoundFacts":
         return readRoundFacts(this.database, (payload as { query: RoundFactsQuery }).query);
+      case "thread.noteAnswerStarted":
+        return this.database
+          .transaction(() =>
+            noteAnswerStarted(
+              this.database,
+              (payload as { input: Parameters<typeof noteAnswerStarted>[1] }).input,
+            ),
+          )
+          .immediate();
       case "thread.decideOwnerWords":
         return this.database
           .transaction(() =>
@@ -1283,12 +1296,14 @@ export class SqliteThreadOperations {
     internal,
     fromChatApp,
     sentToChatApp,
+    answersBelow,
     ...row
   }: MessageRow): ProductThreadMessage {
     return {
       ...row,
       ...(fromChatApp === null ? {} : { fromChatApp }),
       ...(sentToChatApp === null ? {} : { sentToChatApp }),
+      ...(answersBelow === null ? {} : { answersBelow: answersBelow === 1 }),
       ...(internal === 1 ? { internal: true as const } : {}),
       dataClassification: storedClassification(row.dataClassification),
       id: row.id as MessageId,
@@ -1377,6 +1392,8 @@ export class SqliteThreadOperations {
           run.turnId,
           input.runId,
         );
+      if ((input.role ?? "agent") === "agent")
+        placeAnswer(this.database, { ...input, written: false });
       const nextRevision = current.revision + 1;
       this.database
         .prepare(
@@ -2265,6 +2282,9 @@ export class SqliteThreadOperations {
     const current = this.read(input.ownerId, input.agentId, threadId);
     if (!current || current.status !== "active" || !payload) return;
     const sequence = current.messageWatermark + 1;
+    const messageId = `stopped:${createHash("sha256")
+      .update(JSON.stringify([input.ownerId, input.agentId, input.runId]))
+      .digest("hex")}`;
     this.database
       .prepare(
         `INSERT INTO thread_messages (
@@ -2273,9 +2293,7 @@ export class SqliteThreadOperations {
         ) VALUES (?, ?, ?, ?, 1, ?, 'agent', ?, ?, ?, ?, ?, 'partial', ?)`,
       )
       .run(
-        `stopped:${createHash("sha256")
-          .update(JSON.stringify([input.ownerId, input.agentId, input.runId]))
-          .digest("hex")}`,
+        messageId,
         input.ownerId,
         input.agentId,
         threadId,
@@ -2287,6 +2305,7 @@ export class SqliteThreadOperations {
         input.runId,
         this.runStartedInternally(input.ownerId, input.agentId, input.runId) ? 1 : 0,
       );
+    placeAnswer(this.database, { ...input, messageId, written: true });
     const changed = this.database
       .prepare(
         "UPDATE threads SET revision = ?, message_watermark = ?, updated_at = ? WHERE id = ? AND revision = ?",
@@ -2369,6 +2388,7 @@ export class SqliteThreadOperations {
             ? 1
             : 0,
         );
+      placeAnswer(this.database, { ...input, written: true });
       this.database
         .prepare("UPDATE turns SET committed_at = ? WHERE id = ?")
         .run(input.committedAt, input.turnId);

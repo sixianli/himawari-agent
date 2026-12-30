@@ -3,6 +3,7 @@ import HimawariChat
 import HimawariCore
 import HimawariActions
 import HimawariDesign
+import HimawariListenUI
 import HimawariManage
 import HimawariSenses
 import HimawariShare
@@ -140,7 +141,9 @@ public final class AppModel {
         )
         #if os(iOS)
         PushBridge.sync = pushSync
-        BackgroundWorkActivityTokens.watch(pushSync)
+        LiveActivityTokens.watch(pushSync)
+        let phone = PhoneLiveActions.through(api, confirmKey: keys.signer(.confirm))
+        PhoneCallCommandCenter.shared.hangUp = { callId in try? await phone.hangUp(callId) }
         NotificationRouter.shared.transport = api
         NotificationRouter.shared.waitingCountChanged = { [weak self] in
             Task { await self?.actions?.refresh() }

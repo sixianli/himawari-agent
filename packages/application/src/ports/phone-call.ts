@@ -31,8 +31,9 @@ export interface PhoneCommitment {
 }
 
 export interface PhoneTurn {
-  readonly speaker: "shop" | "himawari";
+  readonly speaker: "shop" | "himawari" | "owner_note";
   readonly words: string;
+  readonly meaning?: string;
 }
 
 export interface PhoneTalkMessage {
@@ -103,6 +104,22 @@ export interface PhoneOwnerPort {
   ): Promise<boolean>;
 }
 
+export type PhoneOwnerOnLine = "no" | "coming" | "yes";
+
+export interface PhoneCallControls {
+  write(note: string): void;
+  takeOver(): void;
+  handBack(): void;
+  ownerSound(pcm: Uint8Array): void;
+}
+
+export type PhoneSoundFrom = "shop" | "himawari";
+
+export interface PhoneCallSounds {
+  sound(from: PhoneSoundFrom, pcm: Uint8Array): void;
+  hush(): void;
+}
+
 export interface PhoneSpoken {
   readonly heard: string;
   readonly whole: boolean;
@@ -128,6 +145,13 @@ export interface PhoneCallPace {
   readonly asksStillThere: number;
   readonly ownerAnswersWithinMs: number;
   readonly lastWordsMs: number;
+}
+
+export class PhoneVoiceUsedUp extends Error {
+  constructor() {
+    super("PHONE_VOICE_USED_UP");
+    this.name = "PhoneVoiceUsedUp";
+  }
 }
 
 export type PhoneLineEnding = "hung_up" | "busy" | "no_answer" | "refused" | "failed";
@@ -157,6 +181,23 @@ export interface PhoneLinePort {
   ): Promise<PhoneLine>;
 }
 
+export interface PhoneCallerHandlers {
+  talking(): void;
+  quiet(): void;
+  sound(pcm: Uint8Array): void;
+  ended(): void;
+}
+
+export interface PhoneCaller {
+  readonly number: string | null;
+  answer(handlers: PhoneCallerHandlers): Promise<PhoneLine>;
+  turnAway(): Promise<void>;
+}
+
+export interface PhoneIncomingPort {
+  takeCalls(take: (caller: PhoneCaller) => void): () => void;
+}
+
 export interface PhoneFrontHandlers {
   shopTalking(): void;
   shopQuiet(): void;
@@ -167,6 +208,8 @@ export interface PhoneFrontHandlers {
 export interface PhoneFront extends PhoneVoicePort {
   useLine(line: PhoneLine): void;
   shopSound(pcm: Uint8Array): void;
+  record(words: string): Promise<Uint8Array>;
+  finish(signal: AbortSignal): Promise<void>;
   close(): void;
 }
 

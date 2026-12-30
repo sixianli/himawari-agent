@@ -71,6 +71,16 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herMailboxNoAccounts = "next-20-mailbox-accounts-empty"
     case herMailboxAccount = "next-20-mailbox-account"
     case herNoMailbox = "next-20-her-no-mailbox"
+    case herPhone = "next-23-phone"
+    case herPhoneOff = "next-23-phone-off"
+    case herPhoneCalls = "next-23-phone-calls"
+    case herPhoneCallsEmpty = "next-23-phone-calls-empty"
+    case herPhoneCall = "next-23-phone-call"
+    case herPhoneMessage = "next-23-phone-message"
+    case herPhoneShops = "next-23-phone-shops"
+    case herPhoneShopsEmpty = "next-23-phone-shops-empty"
+    case herPhoneLimit = "next-23-phone-limit"
+    case herNoPhone = "next-23-her-no-phone"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
     case herModelRefused = "next-10-her-model-refused"
@@ -363,6 +373,26 @@ public struct ManageDemoView: View {
             her([.timers], timers: .demo(TimersStore.demoTimers().filter { $0.kind == .condition && !$0.isShown }))
         case .herNoTimers:
             her([], timers: TimersStore(timers: nil))
+        case .herPhone:
+            her([.phone])
+        case .herPhoneOff:
+            her([], phone: .demo(paused: true))
+        case .herPhoneCalls:
+            her([.phone, .phoneCalls])
+        case .herPhoneCallsEmpty:
+            her([.phone, .phoneCalls], phone: .demo(calls: []))
+        case .herPhoneCall:
+            her([.phone, .phoneCalls, .phoneCall(PhoneStore.demoBookedId)])
+        case .herPhoneMessage:
+            her([.phone, .phoneCalls, .phoneCall(PhoneStore.demoMessageId)])
+        case .herPhoneShops:
+            her([.phone, .phoneShops])
+        case .herPhoneShopsEmpty:
+            her([.phone, .phoneShops], phone: .demo(refusing: false))
+        case .herPhoneLimit:
+            her([.phone, .phoneLimit])
+        case .herNoPhone:
+            her([], phone: PhoneStore(gateway: ManageDemo.gateway()))
         case .herMailbox:
             her([.mailbox])
         case .herMailboxOff:
@@ -620,7 +650,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, tidyUps: Bool = false, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), owed: OwedStore = OwedStore(items: []), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, work: HerWork? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil, soul: SoulShelf = .demo(), skills: SkillShelf = .demo(), chatDeletions: ManageDemoChatDeletions = ManageDemoChatDeletions(), close: @escaping () -> Void = {}) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, tidyUps: Bool = false, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), phone: PhoneStore = .demo(), doneActions: DoneActionsStore = .demo(), owed: OwedStore = OwedStore(items: []), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, work: HerWork? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil, soul: SoulShelf = .demo(), skills: SkillShelf = .demo(), chatDeletions: ManageDemoChatDeletions = ManageDemoChatDeletions(), close: @escaping () -> Void = {}) -> some View {
         KeptDemoActions(actions) { kept in
             HerPage(
                 settings: ManageDemo.settingsStore(),
@@ -630,6 +660,7 @@ public struct ManageDemoView: View {
                 quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
                 timers: timers,
                 mailbox: mailbox,
+                phone: phone,
                 doneActions: doneActions,
                 owed: owed,
                 connections: ConnectionsDemo.store(),

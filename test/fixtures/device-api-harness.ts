@@ -183,6 +183,7 @@ export interface Harness {
   readonly signedIn: string[];
   readonly presence: { deviceId: string; visible: boolean }[];
   readonly registered: { deviceId: string; pushType: string }[];
+  readonly phoneActivities: string[];
   readonly revoking: string[];
   readonly wiped: string[];
   readonly perception: PerceptionService;
@@ -617,6 +618,7 @@ export async function harness(
   const warnings: PairedDeviceWarning[] = [];
   const presence: Harness["presence"] = [];
   const registered: Harness["registered"] = [];
+  const phoneActivities: string[] = [];
   const revoking: string[] = [];
   const wiped: string[] = [];
   const signedIn: string[] = [];
@@ -860,6 +862,7 @@ export async function harness(
         now,
         onPresence: (deviceId, visible) => presence.push({ deviceId, visible }),
         onRegistered: (deviceId, pushType) => registered.push({ deviceId, pushType }),
+        onPhoneActivity: (_deviceId, callId) => phoneActivities.push(callId),
       }),
       signIn: new DeviceSignInService({
         scope: { ownerId, agentId },
@@ -1041,6 +1044,7 @@ export async function harness(
     signedIn,
     presence,
     registered,
+    phoneActivities,
     revoking,
     wiped,
     perception,
