@@ -109,3 +109,28 @@ export class ModalVoiceHost implements VoiceFrontHostPort {
     return this.#client;
   }
 }
+
+const MACHINE_NUMBERS = ["cpu", "memoryMiB", "regionMultiplier", "idleSeconds"] as const;
+
+export function readVoiceMachine(frame: string | Uint8Array): VoiceMachine | null {
+  if (typeof frame !== "string") return null;
+  let message: unknown;
+  try {
+    message = JSON.parse(frame);
+  } catch {
+    return null;
+  }
+  if (message === null || typeof message !== "object") return null;
+  const fields = message as Readonly<Record<string, unknown>>;
+  if (fields["type"] !== "machine" || typeof fields["gpu"] !== "string") return null;
+  const numbers = MACHINE_NUMBERS.map((name) => fields[name]);
+  if (numbers.some((value) => typeof value !== "number" || !Number.isFinite(value) || value < 0))
+    return null;
+  const [cpu, memoryMiB, regionMultiplier, idleSeconds] = numbers as [
+    number,
+    number,
+    number,
+    number,
+  ];
+  return { gpu: fields["gpu"], cpu, memoryMiB, regionMultiplier, idleSeconds };
+}

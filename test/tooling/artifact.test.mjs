@@ -653,6 +653,17 @@ describe("same-artifact verification", () => {
       "import { value } from 'inner-fixture';\nconst seen = process.env.FIXTURE_ORDER;\nexport const read = () => seen + ':' + value;\nexport const unused = () => 'unused-fixture-export';\n",
     );
     await writeFile(path.join(inner, "index.js"), "export const value = 1;");
+    for (const name of [
+      "index.d.ts",
+      "index.d.mts",
+      "index.d.cts",
+      "index.d.ts.map",
+      "index.js.map",
+    ])
+      await writeFile(path.join(outer, name), "read by editors and debuggers only");
+    await mkdir(path.join(outer, "examples"));
+    for (const name of ["examples/tool.ts", "world.map.json", "sitemap"])
+      await writeFile(path.join(outer, name), "may be read while running");
     await chmod(outer, 0o775);
     await chmod(path.join(outer, "index.js"), 0o775);
     const output = path.join(temporary, "runtime");
@@ -690,6 +701,16 @@ describe("same-artifact verification", () => {
       ),
     ).toBe("# fixture skill\n");
     const manifest = JSON.parse(await readFile(path.join(output, "runtime-manifest.json"), "utf8"));
+    const shipped = await collectArtifactFiles(path.join(output, "node_modules/outer-fixture"));
+    expect(shipped.map((file) => file.path)).toEqual([
+      "examples/tool.ts",
+      "index.js",
+      "node_modules/inner-fixture/index.js",
+      "node_modules/inner-fixture/package.json",
+      "package.json",
+      "sitemap",
+      "world.map.json",
+    ]);
     expect(
       manifest.externalDependencyClosure["outer-fixture/node_modules/inner-fixture"].version,
     ).toBe("1.0.0");

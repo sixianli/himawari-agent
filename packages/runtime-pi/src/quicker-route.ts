@@ -6,11 +6,12 @@ import {
 
 export interface ModelRoute {
   readonly answer: Promise<AssistantMessageEventStream>;
+  reacted?(): void;
   won(): void;
   lost(): void;
 }
 
-function reacts(event: AssistantMessageEvent): boolean {
+export function reacts(event: AssistantMessageEvent): boolean {
   if (event.type === "start" || event.type === "text_start" || event.type === "error") return false;
   return event.type === "text_delta" ? event.delta !== "" : event.type !== "text_end";
 }
@@ -19,6 +20,7 @@ export function quickerRoute(options: {
   readonly first: ModelRoute;
   readonly other: () => ModelRoute | undefined;
   readonly otherAfterMs: number;
+  readonly otherOnceFirstFails?: boolean;
   readonly failed: () => AssistantMessageEvent;
 }): AssistantMessageEventStream {
   const output = createAssistantMessageEventStream();
@@ -26,6 +28,7 @@ export function quickerRoute(options: {
   let answering: ModelRoute | undefined;
   let firstFailure: { route: ModelRoute; events: AssistantMessageEvent[] } | undefined;
   let waiting = 0;
+  let otherAsked = false;
 
   const settleOn = (route: ModelRoute, events: readonly AssistantMessageEvent[]) => {
     clearTimeout(timer);
@@ -49,6 +52,7 @@ export function quickerRoute(options: {
         }
         held.push(event);
         if (!reacts(event)) continue;
+        route.reacted?.();
         settleOn(route, held);
         held = [];
       }
@@ -64,14 +68,20 @@ export function quickerRoute(options: {
     if (answering !== undefined) return;
     if (last?.type !== "error") held = [...held, options.failed()];
     firstFailure ??= { route, events: held };
-    if (waiting > 0) return;
+    if (waiting > 0 || (options.otherOnceFirstFails === true && askOther())) return;
     settleOn(firstFailure.route, firstFailure.events);
     output.end();
   };
-  const timer = setTimeout(() => {
-    if (answering !== undefined || firstFailure !== undefined) return;
+  const askOther = (): boolean => {
+    if (otherAsked) return false;
+    otherAsked = true;
     const route = options.other();
-    if (route !== undefined) void follow(route);
+    if (route === undefined) return false;
+    void follow(route);
+    return true;
+  };
+  const timer = setTimeout(() => {
+    if (answering === undefined && firstFailure === undefined) askOther();
   }, options.otherAfterMs);
   void follow(options.first);
   return output;

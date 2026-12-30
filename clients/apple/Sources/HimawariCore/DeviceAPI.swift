@@ -97,9 +97,7 @@ public final class DeviceAPI: Sendable {
 
     static func timestamp(_ decoder: Decoder) throws -> Date {
         let value = try decoder.singleValueContainer().decode(String.self)
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: value) ?? ISO8601DateFormatter().date(from: value) { return date }
+        if let date = Timestamp.parse(value) { return date }
         throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "timestamp"))
     }
 

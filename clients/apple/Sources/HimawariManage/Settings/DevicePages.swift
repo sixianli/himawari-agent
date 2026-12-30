@@ -29,6 +29,7 @@ struct DevicePage: View {
                             Text(device.name).foregroundStyle(Color.hmMuted)
                         }
                     }
+                    .rowButton()
                     .foregroundStyle(Color.hmText)
                     presenceRow(store.presence(device))
                     if let signedIn = Timestamp.parse(device.pairedAt) {

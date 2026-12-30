@@ -10,7 +10,7 @@ import UIKit
 struct MessageMenuActions {
     var reply: (() -> Void)?
     let copy: () -> Void
-    let select: () -> Void
+    var select: (() -> Void)?
     var quote: ((_ range: NSRange, _ shown: String) -> Void)? = nil
     var why: (() -> Void)? = nil
     var steps: (() -> Void)? = nil
@@ -37,7 +37,7 @@ struct WordsMenuActions {
     }
 }
 
-struct ShownSteps: Identifiable {
+struct ShownSteps: Identifiable, Equatable {
     let id: String
     let runId: String
 }
@@ -56,7 +56,7 @@ extension MessageMenuActions {
         var entries: [MessageMenuEntry] = []
         if let reply { entries.append(MessageMenuEntry(id: "reply", title: L.text("chat.menu.reply"), glyph: .reply, run: reply)) }
         entries.append(MessageMenuEntry(id: "copy", title: L.text("chat.menu.copy"), glyph: .copy, run: copy))
-        entries.append(MessageMenuEntry(id: "select", title: L.text("chat.menu.select"), glyph: .select, run: select))
+        if let select { entries.append(MessageMenuEntry(id: "select", title: L.text("chat.menu.select"), glyph: .select, run: select)) }
         if let why { entries.append(MessageMenuEntry(id: "why", title: L.text("chat.menu.why"), glyph: .why, run: why)) }
         if let steps { entries.append(MessageMenuEntry(id: "steps", title: L.text("chat.menu.steps"), glyph: .steps, run: steps)) }
         if let words { entries += words.entries }

@@ -136,6 +136,7 @@ export interface PhoneCallDeskOptions {
     readonly signal: AbortSignal;
     readonly onStage: (stage: PhoneCallStage) => void;
   }) => Promise<PhoneCallReport>;
+  readonly remembersRefusals?: boolean;
   readonly tell: (file: PhoneCallFile) => Promise<boolean>;
   readonly onFailure: (error: unknown) => void;
 }
@@ -472,7 +473,7 @@ export class PhoneCallDesk {
     { plan, tries }: PhoneCallPapers,
     last: PhoneTry,
   ): Promise<void> {
-    const { store, scope, clock, checkNumber, papers } = this.#options;
+    const { store, scope, clock, checkNumber, papers, remembersRefusals = true } = this.#options;
     const written: PhoneCallPapers = { plan, tries: [...tries, last] };
     const now = clock.now();
     const ending = {
@@ -490,7 +491,7 @@ export class PhoneCallDesk {
         return;
       }
     }
-    if (report.answered && report.over.result.outcome === "takes_no_ai")
+    if (remembersRefusals && report.answered && report.over.result.outcome === "takes_no_ai")
       await store.shopRefusedAi({ ...scope, number: plan.number, shop: plan.card.shop, now });
     const finished = await store.finish({ ...ending, yenHundredths, now });
     await papers.forget(finished ? record.contentRef : ending.contentRef);

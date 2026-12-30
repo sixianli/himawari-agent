@@ -339,15 +339,8 @@ export async function projectLineBench(
        VALUES (?, ?, ?, ?, 'holder-projects', 1, 1, ?, ?)`,
     )
     .run(leaseId, ownerId, agentId, deploymentId, now(), "2099-01-01T00:00:00.000Z");
-  database.close();
-  const query = <Row>(sql: string, ...parameters: unknown[]) => {
-    const handle = openQualifiedDatabase(file);
-    try {
-      return handle.prepare(sql).all(...parameters) as Row[];
-    } finally {
-      handle.close();
-    }
-  };
+  const query = <Row>(sql: string, ...parameters: unknown[]) =>
+    database.prepare(sql).all(...parameters) as Row[];
 
   const modelResponses: ModelResponse[] = [];
   const asked: AskedModel[] = [];
@@ -864,6 +857,7 @@ export async function projectLineBench(
       protector,
       clock,
       delivery: new ProductionInboxDelivery({
+        changes: repository.storedChanges(),
         ...common,
         mainThread,
         runs: repository.runLifecycle(ownerId, agentId, fence),
@@ -872,7 +866,7 @@ export async function projectLineBench(
         registry: new InboxRunRegistry(),
         searchTexts: new Map(),
         wakeRuns: () => undefined,
-        pollMs: 20,
+        lookAnywayMs: 20,
         subthreads,
         ownerMessages: new ProductionOwnerMessages({
           ...scope,
@@ -1467,6 +1461,7 @@ export async function projectLineBench(
       upstream.closeAllConnections();
       await new Promise((resolve) => upstream.close(resolve));
       await fileComputer.close();
+      database.close();
       await rm(root, { recursive: true, force: true, maxRetries: 5 });
     },
   };

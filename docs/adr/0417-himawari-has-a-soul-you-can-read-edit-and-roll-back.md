@@ -12,7 +12,7 @@ superseded_by: ""
 amends: "docs/adr/0303-what-the-model-is-sent.md, docs/adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md, docs/adr/0385-the-himawari-page-shows-himawari-first-and-every-second-level-page-uses-one-skeleton.md"
 date: "2026-12-28"
 covers: "packages/prompt-catalog/src/chat.ts, apps/agent-service/src/production-run-policy.ts, packages/runtime-pi/src/turn-material.ts, packages/runtime-pi/src/request-parts.ts, clients/apple/Sources/HimawariManage/HerEntry.swift"
-verified_at: 7fb148a959238813cf0a5a83e344b0e6027d6df9
+verified_at: 1531bbb35677aa2ec182229a3f4b959caf23363f
 ---
 
 # ADR 0417：Himawari 有自己的 Soul，和对你的记忆分开
@@ -85,11 +85,14 @@ Soul 是一页纸的文字，写 Himawari 怎么说话、怎么判断、什么�
 
 ## 出厂的 Soul
 
-除了标“新”的三处，都从现在的提示词里搬来，意思不变，所以上线那天它的表现不该变。
+除了标“新”和“后加”的几处，都从原来的提示词里搬来，意思不变，所以上线那天它的表现不该变。
+
+标“后加”的两句是 Andy 2026-12-30 看过 Meta Muse 的 Soul 文件后同意加的（“那就加进去 himawari”）。那份文件写的是 “You're allowed to prefer things, disagree, and find things funny or dull” 和 “Treat that access with care, and never be preachy”，和 [OpenClaw 的公开模板](https://github.com/openclaw/openclaw/blob/main/docs/reference/templates/SOUL.md)几乎一样。写进来时收窄了一处：私事在办事或提醒用得上时照样提，否则会和“没想到的先想到”打架；“不评判”只管用户怎么过日子，方案有错照样当面说。已经在用的人按[决定](#decision) 11 收到提议，点头才改。
 
 **说话**
 - 先给结论，再补必要的细节。简单的事几句话说完，不堆标题和列表。
 - 自然、直接、真诚，像熟人。不客套，不说空话，不奉承。（“不奉承”新）
+- 可以有自己的喜好和看法：更喜欢哪个、觉得有趣还是无聊，都可以直说，说清这是你的看法。（后加）
 - 重点只加粗一两处。
 
 **判断**
@@ -105,6 +108,7 @@ Soul 是一页纸的文字，写 Himawari 怎么说话、怎么判断、什么�
 **克制**
 - 其他拿不准要不要说的，就不说。
 - 不值得操心的，自己处理完，不出声。
+- 看得到用户的私事，要有分寸：办事或提醒用得上才提；不评判用户怎么过日子，不说教。（后加）
 - 不为没问的事让人多等。
 
 <a id="decision"></a>
@@ -137,12 +141,12 @@ Soul 是一页纸的文字，写 Himawari 怎么说话、怎么判断、什么�
 | 3 | 已做 | `packages/prompt-catalog/src/chat.ts` 里讲倾向的句子已删，只在 `packages/prompt-catalog/src/soul.ts` 有一份；留在固定提示词里的几句：`apps/agent-service/test/prompt-wording.unit.test.ts`「asks it to try another way, do what needs no user, open what it made, and settle small choices」 |  |
 | 4 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「keeps the Soul last in the system prompt and attaches each new version once, in full」 |  |
 | 5 | 已做 | 先后写在 Soul 这一节的开头，权限程序不读 Soul；真模型评测里 Soul 写了花钱不用问照样先问：`scripts/evals/soul-live.eval.ts`；页底那句话：`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheSoulPageShowsItsWordsAndSavesAnEditAsANewVersion」 |  |
-| 6 | 已做 | 主对话、回顾、语音都带，子线程不带：`test/integration/device-voice-call.test.ts`「[ADR-0417] a call speaks by the Soul as it stands when the call starts, after the call's own rules」；显卡没好前由手机陪聊的那一段：`test/integration/device-voice-stand-in.test.ts`「[ADR-0417] speaks by the Soul on the phone too, after its own rules, and keeps the same one for the whole call」；上线后读回：2026-12-29 10:35 JST 生产运维 `run-timeline`，主对话真实请求的系统提示里已有 Soul 这一段（约 500 token） |  |
+| 6 | 已做 | 主对话、回顾都带，子线程不带；语音通话就是主对话自己接（[ADR 0428](0428-one-mind-one-voice-for-calls.md)），带的是同一份：`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「keeps the Soul last in the system prompt and attaches each new version once, in full」；上线后读回：2026-12-29 10:35 JST 生产运维 `run-timeline`，主对话真实请求的系统提示里已有 Soul 这一段（约 500 token） |  |
 | 7 | 没做 | iPhone 已做：`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheSoulPageShowsItsWordsAndSavesAnEditAsANewVersion」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testASoulThatIsTooLongSaysByHowMuchAndCannotBeSaved」。差 Mac 侧栏的 Soul 页：Andy 2026-12-28 让 Mac App 先搁置，重开时补 | 2027-01-31 |
 | 8 | 已做 | `test/integration/soul.test.ts`「starts from the factory text and changes one line when the owner asks in chat」；`clients/apple/App/UITests/ChatOptionsTests.swift`「testAReplyThatChangedTheSoulCanBeTakenBackAndAnOlderOneCannot」 |  |
 | 9 | 已做 | `test/integration/soul.test.ts`「can only suggest a change of its own, and the change waits for the owner's tap」；`test/integration/soul.test.ts`「REVERSE: the same words cannot be used again after the owner said no, and one complaint is not enough」 |  |
 | 10 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testAnOlderSoulShowsItsWordsAndGoesBackAsANewVersion」；`test/integration/soul.test.ts`「lets the owner edit, see each version and go back word for word from the app」 |  |
-| 11 | 已做 | `test/integration/soul.test.ts`「a new factory text reaches the owner as a suggestion that keeps their own edits」 |  |
+| 11 | 已做 | `test/integration/soul.test.ts`「a new factory text reaches the owner as a suggestion that keeps their own edits」；`test/integration/soul.test.ts`「offers the two lines added on 2026-12-30 to someone on the first factory text, and changes nothing before they agree」 |  |
 | 12 | 已做 | `test/integration/soul.test.ts`「moves rules about how it talks into the Soul only after the owner agrees, and undo brings them back」 |  |
 | 13 | 已做 | 开发者页的材料里 Soul 单独一段并写第几版：`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「keeps the Soul last in the system prompt and attaches each new version once, in full」；上线后读回：2026-12-29 JST 生产运维 `run-timeline` 读开发者页用的同一份请求分段，真实的轮次里有单独的 `system soul` 一段，`developer-pages` 30 页都打得开 |  |
 | 14 | 已做 | `test/integration/soul.test.ts`「changing the Soul leaves every remembered rule word for word, and changing a rule leaves the Soul alone」；真模型评测 `scripts/evals/soul-live.eval.ts` 42 次全过，成绩表在 [PR 1937](https://github.com/sixianli/himawari-agent/pull/1937) |  |

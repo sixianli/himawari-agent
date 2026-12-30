@@ -6,7 +6,9 @@ export {
 } from "@himawari-agent/execution-contracts";
 export type { DataClassification, PayloadRef } from "./ports/common.js";
 export {
+  DEFAULT_MODEL_GATEWAY,
   DEFAULT_TOOL_REFUSALS,
+  type ModelGatewayKind,
   type ToolRefusalConfiguration,
 } from "./ports/configuration.js";
 export type {
@@ -156,6 +158,7 @@ export type {
   RuntimePromptBundleResolveInput,
   ThreadPromptBundleIdentity,
 } from "./ports/thread-prompt-bundles.js";
+export { type RunInCallPort, VOICE_CALL_SOURCE_ATTRIBUTE } from "./ports/voice-call.js";
 export { addressAppearsIn, addressWrittenIn } from "./services/address-appearance.js";
 export {
   EGRESS_PLACEHOLDER_LEGEND,
@@ -183,14 +186,15 @@ export {
   sameClassification,
   storedClassification,
 } from "./services/model-visibility.js";
-export { NOTHING_SAID } from "./services/nothing-said.js";
+export { CALL_HUNG_UP, NOTHING_SAID, PASSED_OVER } from "./services/nothing-said.js";
 export { localizeUtcInstants, ownerLocalTimestamp } from "./services/owner-day.js";
 export { fixedTimeZone } from "./services/owner-time-zone-book.js";
 export { textHoldsQuote } from "./services/quoted-words.js";
 export { SILENT_AFTER_MS } from "./services/round-progress.js";
 export {
+  END_CALL_TOOL_NAME,
   isOwnerTellCall,
-  isReplySkipCall,
+  isQuietEndingCall,
   joinedWords,
   OWNER_TELL_TOOL_NAME,
   REPLY_SKIP_TOOL_NAME,
@@ -202,4 +206,5 @@ export {
   UNLISTED_TOOLS,
 } from "./services/run-account.js";
 export { soulVersionIn, splitSoul } from "./services/soul-section.js";
+export { stepsWithoutResult } from "./services/steps-without-result.js";
 export { closestThinkingLevel } from "./services/thinking-levels.js";

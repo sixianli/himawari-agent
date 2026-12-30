@@ -32,6 +32,9 @@ struct BubbleBackground: ViewModifier {
                     .background(fill, in: shape))
             })
             .recordsPressPoint()
+            #if os(macOS)
+            .modifier(MacBubbleActions(menu: menu, trailing: side == .owner))
+            #endif
     }
 }
 
@@ -54,12 +57,7 @@ extension View {
             self
         }
         #else
-        if let words = menu?.words {
-            contextMenu { MessageMenuItems(entries: words.entries) }
-                .accessibilityActions { MessageMenuItems(entries: words.entries) }
-        } else {
-            self
-        }
+        self
         #endif
     }
 

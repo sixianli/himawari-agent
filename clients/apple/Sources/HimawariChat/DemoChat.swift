@@ -1012,6 +1012,41 @@ public enum DemoChatFixtures {
         )
     }
 
+    static let tableQuestion = "用刚才说的中冰合作做个表格，再把表格的写法给我"
+    static let tableAnswer = """
+    用刚才说的中冰合作做例子，下面就是 Markdown 表格的样子：
+
+    | 领域 | 内容 | 时间 |
+    | --- | --- | --- |
+    | 自贸协定 | 中国与欧洲国家签的第一个 FTA | 2013 年签署，2014 年 7 月生效 |
+    | 贸易额 | 4.8 亿美元，同比增 20.8% | 2025 年 |
+    | 地热合作 | 冰岛给中国做地热技术培训 | 1979 年起 |
+    | 直航 | 北京—哥本哈根—雷克雅未克 | 2026 年 10 月 26 日 |
+    | 高层往来 | 冰岛总理正式访华 | 2027 年 1 月 5–11 日 |
+
+    下面是我写这个表格时用的原始写法，你可以照着改：
+
+    ```
+    | 领域 | 内容 | 时间 |
+    |---|---|---|
+    | 自贸协定 | 中国与欧洲国家签的第一个 FTA | 2013 年签署，2014 年 7 月生效 |
+    | 贸易额 | 4.8 亿美元，同比增 20.8% | 2025 年 |
+    ```
+
+    用程序拼也行：
+
+    ```python
+    rows = [["贸易额", "4.8 亿美元"], ["直航", "2026 年 10 月 26 日"]]
+    print("\\n".join(f"| {a} | {b} |" for a, b in rows))
+    ```
+
+    第一行是表头，第二行是分隔线（竖线和减号），从第三行开始是数据；每列之间用竖线隔开，两边不一定要加空格。
+    """
+
+    public static func tableWithCode() -> DemoChatState {
+        table(tableQuestion, tableAnswer)
+    }
+
     public static func phraseTable() -> DemoChatState {
         table(phraseQuestion, phraseAnswer)
     }
@@ -1495,6 +1530,12 @@ public extension DemoChatFixtures {
     static let backgroundOwnRunningId = "thread-sub-0000000000000000000000000000001a"
     static let backgroundOwnQuietId = "thread-sub-0000000000000000000000000000001b"
     static let backgroundFlightsId = "thread-sub-0000000000000000000000000000000b"
+
+    static func backgroundWorkReadingBack() -> DemoChatState {
+        var state = longConversation()
+        state.backgroundWork = backgroundWork().backgroundWork
+        return state
+    }
 
     static func backgroundWork(empty: Bool = false) -> DemoChatState {
         var state = answered()

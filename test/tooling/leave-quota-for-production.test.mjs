@@ -9,7 +9,6 @@ import {
   askQuota,
   decideExam,
   sayUsed,
-  shareLeftToExams,
   watchQuota,
 } from "../../scripts/evals/leave-quota-for-production.mjs";
 
@@ -57,25 +56,6 @@ describe("考试给生产留额度 [I-261229-2yxe]", () => {
     expect(decideExam(used).allowed).toBe(false);
   });
 
-  it("Andy 点头的那一场放宽每周和每月，开考时就把这一题最多用的留出来；过了日子、没写日子都照旧一半", () => {
-    const until = "2026-12-31T15:00:00Z";
-    const during = shareLeftToExams(until, Date.parse("2026-12-29T03:00:00Z"));
-    expect(decideExam(usage(3, 87, 73), during).allowed).toBe(true);
-    expect(decideExam(usage(3, 88, 73), during).allowed).toBe(false);
-    expect(decideExam(usage(3, 80, 82), during).allowed).toBe(false);
-    expect(decideExam(usage(35, 80, 73), during).allowed).toBe(false);
-    expect(
-      decideExam({ ...usage(0, 0, 0), rolling: meter(1, "rate-limited") }, during).allowed,
-    ).toBe(false);
-    for (const share of [
-      shareLeftToExams(until, Date.parse(until)),
-      shareLeftToExams(undefined),
-      shareLeftToExams(""),
-      shareLeftToExams("以后都行"),
-    ])
-      expect(decideExam(usage(0, 55, 60), share).allowed).toBe(false);
-  });
-
   describe("考试途中自己看着用量", () => {
     const watchThrough = async (answers) => {
       let asked = 0;
@@ -98,47 +78,40 @@ describe("考试给生产留额度 [I-261229-2yxe]", () => {
 
     it("没到线就一直考，读不到一两次也不停", async () => {
       const { reached, told } = await watchThrough([
-        usage(49, 89, 84),
+        usage(49, 49, 49),
         undefined,
         undefined,
-        usage(49, 89, 84),
+        usage(49, 49, 49),
         undefined,
         undefined,
-        usage(49, 89, 84),
+        usage(49, 49, 49),
       ]);
       expect(reached).toBeUndefined();
       expect(told).toEqual([]);
     });
 
     it.each([
-      ["5 小时", usage(50, 80, 73)],
-      ["每周", usage(3, 90, 73)],
-      ["每月", usage(3, 80, 85)],
+      ["5 小时", usage(50, 20, 13)],
+      ["每周", usage(3, 50, 13)],
+      ["每月", usage(3, 20, 50)],
     ])("REVERSE: %s 到线就停，只说一次，写明是哪一档", async (name, used) => {
-      const { reached, told } = await watchThrough([usage(3, 80, 73), used]);
+      const { reached, told } = await watchThrough([usage(3, 20, 13), used]);
       expect(reached).toContain(`套餐的${name}额度`);
       expect(told).toEqual([reached]);
     });
 
     it("REVERSE: 连着三次读不到也停", async () => {
-      const { reached } = await watchThrough([usage(3, 80, 73), undefined, undefined, undefined]);
+      const { reached } = await watchThrough([usage(3, 20, 13), undefined, undefined, undefined]);
       expect(reached).toContain("读套餐用量被拒（503）");
     });
   });
 
-  it("只有真 GitHub 那场能放宽，2027 年 1 月 6 日起不放宽", () => {
+  it("没有哪个考试工作流能自己放宽这条线", () => {
     const directory = path.join(repository, ".github/workflows");
-    const agreed = readdirSync(directory).flatMap((file) =>
-      [
-        ...readFileSync(path.join(directory, file), "utf8").matchAll(
-          /EVAL_QUOTA_AGREED_UNTIL: (.*)/gu,
-        ),
-      ].map(([, until]) => ({ file, until: JSON.parse(until) })),
-    );
-    for (const { file, until } of agreed) {
-      expect(file).toBe("project-github-exam.yml");
-      expect(Date.parse(until)).toBeLessThanOrEqual(Date.parse("2027-01-05T15:00:00Z"));
-    }
+    for (const file of readdirSync(directory))
+      expect(readFileSync(path.join(directory, file), "utf8"), file).not.toContain(
+        "EVAL_QUOTA_AGREED",
+      );
   });
 
   it("带着钥匙去读，读到够就放行；被拒、读不到就不考", async () => {

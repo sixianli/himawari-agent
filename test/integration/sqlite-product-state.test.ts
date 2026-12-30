@@ -38,7 +38,7 @@ import {
   authorityLeasePortConformance,
   productStateRepositoryPortConformance,
 } from "@himawari-agent/testing/conformance";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const executeFile = promisify(execFile);
 const temporaryDirectories: string[] = [];
@@ -382,6 +382,27 @@ describe("SQLite product-state transaction boundary", () => {
     expect(timed.find(({ operation }) => operation === "readAuthorityRevision")).toMatchObject({
       lane: "read",
     });
+  });
+
+  it("says a write is stuck while it is still stuck, once, and REVERSE: not about quick writes", async () => {
+    const stuck: string[] = [];
+    const { repository } = await integrationRepository("stuck-report", {
+      stateRoot: "unused",
+      qualification: { holdBeforeCommitMs: 1500 },
+      onSlowOperation: () => {},
+      onStuckWrite: ({ operation }) => stuck.push(operation),
+    });
+    await repository.readAuthorityRevision();
+    expect(stuck).toEqual([]);
+    let committed = false;
+    const commit = repository.commitStateAndEvents(commitInput("stuck-report")).then(() => {
+      committed = true;
+    });
+    await vi.waitFor(() => expect(stuck).toEqual(["commit"]), { timeout: 20_000, interval: 10 });
+    expect(committed).toBe(false);
+    await commit;
+    expect(stuck).toEqual(["commit"]);
+    await repository.close();
   });
 
   it("[MU-A] lets an injected shared budget cap read threads and gives them back on close", async () => {

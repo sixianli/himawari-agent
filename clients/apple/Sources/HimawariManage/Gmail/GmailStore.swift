@@ -1,4 +1,5 @@
 import Foundation
+import HimawariCore
 import Observation
 
 public struct GmailOverview: Decodable, Sendable, Equatable {

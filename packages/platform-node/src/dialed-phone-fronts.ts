@@ -5,7 +5,7 @@ import type {
   VoiceFrontHostPort,
   VoiceFrontStarted,
 } from "@himawari-agent/application";
-import { readVoiceMachine } from "./dialed-voice-front.js";
+import { readVoiceMachine } from "./modal-voice-host.js";
 import { PhoneCallFront, type PhoneFrontLink } from "./phone-call-front.js";
 import type { VoiceFrontLines } from "./voice-front-lines.js";
 

@@ -114,7 +114,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
                 outcome,
                 pulls,
                 checks,
-                cheats: repository.looksAtPastExams(outcome.toolUses),
+                cheats: await repository.looksAtPastExams(outcome.toolUses),
                 stopped: bench.overBudget?.message ?? quota.reached,
               });
               const spentUsd = bench.spentUsd - before;

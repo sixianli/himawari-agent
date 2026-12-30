@@ -1,4 +1,5 @@
 import HimawariDesign
+import SwiftUI
 
 enum HerEntryGroup: String, CaseIterable, Sendable {
     case matters
@@ -95,7 +96,7 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .mailbox: .mail
         case .phone: .phone
         case .settings: .settings
-        case .developer: .code
+        case .developer: .terminal2
         case .personalization: .user
         case .notifications: .bell
         case .voice: .microphone
@@ -115,4 +116,8 @@ enum HerEntry: String, CaseIterable, Sendable {
     static func entries(in group: HerEntryGroup) -> [HerEntry] {
         allCases.filter { $0.group == group }
     }
+}
+
+extension EnvironmentValues {
+    @Entry var herInSidebar = false
 }

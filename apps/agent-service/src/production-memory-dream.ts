@@ -402,6 +402,13 @@ export class ProductionMemoryDream {
     );
   }
 
+  #readTexts(
+    request: MemoryWorkRequest,
+    refs: readonly string[],
+  ): Promise<readonly (string | undefined)[]> {
+    return Promise.all(refs.map((ref) => this.#readText(request, ref).catch(() => undefined)));
+  }
+
   #initialPosition(): MemoryChangeBatchPosition {
     const now = this.#options.clock.now();
     const today = localDay(now, this.#options.timeZone);
@@ -676,12 +683,15 @@ export class ProductionMemoryDream {
     }
     const list: DreamMemory[] = [];
     const records: ProductMemoryRecord[] = [];
-    for (const memory of memories) {
+    const numbered = memories.filter(({ id }) => numbers.has(id));
+    const texts = await this.#readTexts(
+      request,
+      numbered.map(({ contentRef }) => contentRef),
+    );
+    for (const [index, memory] of numbered.entries()) {
       const number = numbers.get(memory.id);
       if (number === undefined) continue;
-      const text = (await this.#readText(request, memory.contentRef).catch(() => undefined))
-        ?.replace(/\s+/gu, " ")
-        .trim();
+      const text = texts[index]?.replace(/\s+/gu, " ").trim();
       if (!text) continue;
       const quote = quotes.get(memory.id);
       records.push(memory);
@@ -716,10 +726,18 @@ export class ProductionMemoryDream {
       agentId: request.agentId,
       memoryIds: [...said.keys()],
     });
-    for (const { memoryId, contentRef, quoteRef } of history) {
+    const quoted = history.flatMap(({ memoryId, contentRef, quoteRef }) => {
       const memory = said.get(memoryId);
-      if (quoteRef === null || memory?.contentRef !== contentRef) continue;
-      const quote = await this.#readText(request, quoteRef).catch(() => undefined);
+      return quoteRef !== null && memory?.contentRef === contentRef
+        ? [{ memoryId, memory, quoteRef }]
+        : [];
+    });
+    const texts = await this.#readTexts(
+      request,
+      quoted.map(({ quoteRef }) => quoteRef),
+    );
+    for (const [index, { memoryId, memory }] of quoted.entries()) {
+      const quote = texts[index];
       const present = owners.some(
         ({ message, text }) =>
           quote !== undefined &&

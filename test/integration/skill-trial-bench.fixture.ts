@@ -251,6 +251,7 @@ export async function skillTrialBench(input: {
     protector,
     clock,
     delivery: new ProductionInboxDelivery({
+      changes: repository.storedChanges(),
       ...scope,
       mainThread,
       threads,
@@ -264,7 +265,7 @@ export async function skillTrialBench(input: {
       clock,
       searchTexts: new Map<string, string>(),
       wakeRuns: () => undefined,
-      pollMs: 5,
+      lookAnywayMs: 5,
       subthreads,
       checkpoints: repository.runCheckpointStore(OWNER_ID, AGENT_ID, authority),
     }),

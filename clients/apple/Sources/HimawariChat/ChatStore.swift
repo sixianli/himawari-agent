@@ -59,6 +59,7 @@ public final class ChatStore {
     var writingSteps: [String: Set<String>] = [:]
     public internal(set) var taskTrees: [String: TaskTree] = [:]
     public internal(set) var onlineComputers: [String: OnlineComputer] = [:]
+    private(set) var unreadableOnlineComputers: Set<String> = []
     public internal(set) var roundSummaries: [String: RoundSummary] = [:]
     public internal(set) var held: [String: [DoneAction]] = [:]
     public private(set) var withdrawingHeld = false
@@ -115,8 +116,7 @@ public final class ChatStore {
     @ObservationIgnored private let localStore: LocalStore
     @ObservationIgnored private let files: ChatFileShelf?
     @ObservationIgnored public let drafts: DraftKeeper
-    @ObservationIgnored private var wantedThreadId: String?
-    @ObservationIgnored private var openedOver: (threadId: String, resting: String?)?
+    @ObservationIgnored private var viewers = ThreadViewers()
     @ObservationIgnored private var streamConnections: Int?
     @ObservationIgnored private var notice: OfflineNotice?
     @ObservationIgnored private var networkWatch: NetworkChangeWatch?
@@ -191,23 +191,29 @@ public final class ChatStore {
         tasks.forEach { $0.cancel() }
         tasks.removeAll()
         events.stop()
-        unwatch()
+        viewers = ThreadViewers()
+        closeWatchedStream()
     }
 
     public func limitStreams(to connections: Int?) {
         streamConnections = connections
-        if !ExecutionStreamPolicy.allowed(streamConnections: connections) {
-            closeWatchedStream()
-        } else if let wantedThreadId {
-            watch(wantedThreadId)
-        }
+        followViewers()
     }
 
-    public func watch(_ threadId: String) {
+    public func watch(_ threadId: String, by viewer: ThreadViewers.Viewer = .chat) {
         guard !frozen else { return }
-        wantedThreadId = threadId
+        viewers.look(at: threadId, viewer)
+        followViewers()
+    }
+
+    private func followViewers() {
+        guard let threadId = viewers.shown else {
+            closeWatchedStream()
+            return
+        }
         guard ExecutionStreamPolicy.allowed(streamConnections: streamConnections) else {
             if let streamConnections { StreamDiagnostics.shared.note(.notOpened(path: "threads/\(threadId)/execution-stream", streamConnections: streamConnections)) }
+            closeWatchedStream()
             return
         }
         if watched?.threadId == threadId { return }
@@ -251,20 +257,9 @@ public final class ChatStore {
         await refreshHeld(threadId)
     }
 
-    public func unwatch() {
-        wantedThreadId = nil
-        closeWatchedStream()
-    }
-
-    func watchOver(_ threadId: String) {
-        openedOver = (threadId, openedOver == nil ? wantedThreadId : openedOver?.resting)
-        watch(threadId)
-    }
-
-    func leaveOver(_ threadId: String) {
-        guard let openedOver, openedOver.threadId == threadId else { return }
-        self.openedOver = nil
-        if let resting = openedOver.resting { watch(resting) } else { unwatch() }
+    public func unwatch(by viewer: ThreadViewers.Viewer = .chat) {
+        viewers.leave(viewer)
+        followViewers()
     }
 
     private func closeWatchedStream() {
@@ -430,7 +425,11 @@ public final class ChatStore {
     }
 
     public func streamingText(in threadId: String) -> String? {
-        streaming[threadId]?.last { $0.isShown(in: details[threadId]) && run($0.runId, in: threadId)?.inBackground != true }.flatMap(Self.words)
+        streamingReply(in: threadId).flatMap(Self.words)
+    }
+
+    private func streamingReply(in threadId: String) -> StreamingReply? {
+        streaming[threadId]?.last { $0.isShown(in: details[threadId]) && run($0.runId, in: threadId)?.inBackground != true }
     }
 
     public func streamingText(ofRun runId: String, in threadId: String) -> String? {
@@ -440,6 +439,13 @@ public final class ChatStore {
     private static func words(of reply: StreamingReply) -> String? {
         let text = reply.text
         return text.isEmpty ? nil : text
+    }
+
+    public func exchange(_ messageId: String, in threadId: String) -> ChatExchange? {
+        guard let detail = details[threadId] else { return nil }
+        return ChatExchange(messageId, in: detail, streaming: streamingReply(in: threadId).flatMap { reply in
+            Self.words(of: reply).map { (reply.runId, $0) }
+        }, text: { texts[$0] })
     }
 
     public func refreshThreads() async {
@@ -485,7 +491,7 @@ public final class ChatStore {
             var fetched = try await api.fullThread(threadId, afterSequence: start)
             let readsWhole = start == 0 || HeldMessages.changedWhatIsLeft(since: details[threadId], in: fetched)
             if readsWhole, start > 0 { fetched = try await api.fullThread(threadId) }
-            await take(fetched, readWhole: readsWhole, in: threadId, acceptedBefore: acceptedBefore) { await self.loadTexts($0) }
+            await take(fetched, in: threadId, after: readsWhole ? 0 : start, acceptedBefore: acceptedBefore) { await self.loadTexts($0) }
             if readsWhole { readWhole.insert(threadId) }
             persist()
             return true
@@ -495,8 +501,8 @@ public final class ChatStore {
         }
     }
 
-    func take(_ fetched: ThreadDetail, readWhole: Bool = true, in threadId: String, acceptedBefore: Set<String>, texts fetchTexts: ([String]) async -> Void) async {
-        let detail = HeldMessages.keeping(details[threadId], in: fetched, readWhole: readWhole)
+    func take(_ fetched: ThreadDetail, in threadId: String, after start: Int = 0, acceptedBefore: Set<String>, texts fetchTexts: ([String]) async -> Void) async {
+        let detail = HeldMessages.keeping(details[threadId], in: fetched, after: start)
         forget(HeldMessages.gone(from: details[threadId], in: detail), leaving: detail)
         for message in detail.messages where texts[message.contentRef] == nil {
             if let sent = sentMessage(listedAs: message.messageId) { texts[message.contentRef] = sent.text }
@@ -796,14 +802,14 @@ public final class ChatStore {
         }
     }
 
-    public func loadOnlineComputer(_ subthreadId: String) async -> Bool {
-        guard !frozen else { return onlineComputers[subthreadId] != nil }
+    public func loadOnlineComputer(_ subthreadId: String) async {
+        guard !frozen else { return }
         do {
             let computer = try await api.onlineComputer(subthreadId: subthreadId)
             if onlineComputers[subthreadId] != computer { onlineComputers[subthreadId] = computer }
-            return true
+            unreadableOnlineComputers.remove(subthreadId)
         } catch {
-            return false
+            unreadableOnlineComputers.insert(subthreadId)
         }
     }
 
@@ -814,8 +820,12 @@ public final class ChatStore {
         for runId in runIds where seen.insert(runId).inserted { unique.append(runId) }
         for start in stride(from: 0, to: unique.count, by: Self.roundsPerQuery) {
             let batch = Array(unique[start..<min(start + Self.roundsPerQuery, unique.count)])
-            guard let rounds = try? await api.rounds(runIds: batch) else { return }
-            for round in rounds where roundSummaries[round.runId] != round { roundSummaries[round.runId] = round }
+            let read = await ReadAgain.untilRead {
+                guard let rounds = try? await api.rounds(runIds: batch) else { return false }
+                for round in rounds where roundSummaries[round.runId] != round { roundSummaries[round.runId] = round }
+                return true
+            }
+            guard read else { return }
         }
     }
 
@@ -844,19 +854,6 @@ public final class ChatStore {
         guard !frozen else { return }
         guard details[threadId] == nil else { return }
         Task { await load(threadId) }
-    }
-
-    public func newThread(requestId: String) async throws -> String {
-        let created: CreatedThread
-        do {
-            created = try await api.createThread(requestId: requestId, answerLocale: answerLocale)
-        } catch {
-            await handle(error)
-            throw error
-        }
-        knownRevisions[created.threadId] = created.threadRevision
-        await refreshThreads()
-        return created.threadId
     }
 
     private func latestRevision(of threadId: String) -> Int {
@@ -1207,7 +1204,7 @@ public final class ChatStore {
             onDeviceActions()
             Task { [weak self] in
                 guard let self else { return }
-                if let wantedThreadId { await refreshHeld(wantedThreadId) }
+                if let shown = viewers.shown { await refreshHeld(shown) }
                 await refreshBackgroundWork()
             }
             Task { [weak self] in await self?.flush() }
@@ -1225,11 +1222,12 @@ public final class ChatStore {
         case let .thread(threadEvent):
             Task { [weak self] in
                 guard let self else { return }
+                async let listed: Void = refreshThreadList()
+                async let worked: Void = refreshBackgroundWork()
                 if details[threadEvent.threadId] != nil {
                     await reload(threadEvent.threadId)
                 }
-                await refreshThreadList()
-                await refreshBackgroundWork()
+                _ = await (listed, worked)
             }
         case let .executionText(chunk):
             guard !StreamingReply(runId: chunk.runId).isSettled(in: details[chunk.threadId]) else {
@@ -1251,13 +1249,14 @@ public final class ChatStore {
         case let .executionChanged(threadId, runId):
             Task { [weak self] in
                 guard let self else { return }
+                async let worked: Void = refreshBackgroundWork()
                 if details[threadId] != nil {
                     await reload(threadId)
                     await loadExecution(runId, in: threadId)
                 } else if executions[runId] != nil {
                     await loadExecution(runId, in: threadId)
                 }
-                await refreshBackgroundWork()
+                await worked
             }
         case .notificationDeliver, .notificationWithdraw:
             onNotification?(event)

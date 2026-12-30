@@ -3,7 +3,7 @@ import type {
   ProductConfiguration,
   RecallPickPort,
 } from "@himawari-agent/application";
-import { readMagpieQuotas } from "./production-magpie-models.js";
+import { readPlanUsage } from "./production-model-connections.js";
 
 const READ_EVERY_MS = 5 * 60_000;
 const TRUST_READING_FOR_MS = 3 * READ_EVERY_MS;
@@ -24,6 +24,8 @@ export type PlanBrakeState =
       readonly reason: "limit_reached" | "unread";
       readonly windows: readonly PlanWindow[];
     };
+
+export type PlanLimit = JudgmentPlanLimit & { readonly windows?: readonly string[] };
 
 const fields = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value)
@@ -47,7 +49,7 @@ export function planWindows(body: unknown, provider: string): readonly PlanWindo
   return windows;
 }
 
-export function magpiePlanUsage(options: {
+export function connectedPlanUsage(options: {
   readonly configuration: ProductConfiguration;
   readonly provider: string;
   readonly resolveSecret: (secretRef: string, secretVersion: string) => Promise<string>;
@@ -55,11 +57,11 @@ export function magpiePlanUsage(options: {
 }): PlanUsageReader {
   const { configuration, provider, ...reading } = options;
   return async (signal) =>
-    planWindows(await readMagpieQuotas(configuration, { ...reading, signal }), provider);
+    planWindows(await readPlanUsage(configuration, { ...reading, signal }), provider);
 }
 
 export class PlanUsageBrake {
-  readonly #limit: JudgmentPlanLimit;
+  readonly #limit: PlanLimit;
   readonly #read: PlanUsageReader;
   readonly #now: () => number;
   readonly #onChange: (state: PlanBrakeState) => void;
@@ -69,7 +71,7 @@ export class PlanUsageBrake {
   #timer: ReturnType<typeof setInterval> | undefined;
 
   constructor(options: {
-    readonly limit: JudgmentPlanLimit;
+    readonly limit: PlanLimit;
     readonly read: PlanUsageReader;
     readonly now?: () => number;
     readonly onChange?: (state: PlanBrakeState) => void;
@@ -91,8 +93,14 @@ export class PlanUsageBrake {
   }
 
   state(): PlanBrakeState {
-    const windows = this.#windows;
-    if (this.#now() - this.#readAt > TRUST_READING_FOR_MS)
+    const { windows: counted } = this.#limit;
+    const windows = counted
+      ? this.#windows.filter(({ name }) => counted.includes(name))
+      : this.#windows;
+    if (
+      this.#now() - this.#readAt > TRUST_READING_FOR_MS ||
+      (counted !== undefined && windows.length < counted.length)
+    )
       return { on: true, reason: "unread", windows };
     return windows.some(({ used }) => used >= this.#limit.stopAtPercent)
       ? { on: true, reason: "limit_reached", windows }

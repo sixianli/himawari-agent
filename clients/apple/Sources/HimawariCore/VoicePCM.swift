@@ -15,6 +15,10 @@ public enum VoicePCM {
         samples.map { Int16(max(-32_768, min(32_767, ($0 * 32_768).rounded()))).littleEndian }.withUnsafeBytes { Data($0) }
     }
 
+    public static func milliseconds(_ spoken: Data) -> Int {
+        spoken.count / MemoryLayout<Int16>.size * 1000 / speakerRate
+    }
+
     public static func pieces(_ samples: [Float], rate: Double) -> [[Float]] {
         let size = max(1, Int(rate / 50))
         return stride(from: 0, to: samples.count, by: size).map { Array(samples[$0 ..< min($0 + size, samples.count)]) }

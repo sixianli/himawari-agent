@@ -228,6 +228,7 @@ struct ModelRow: View {
             }
             .contentShape(Rectangle())
         }
+        .rowButton()
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

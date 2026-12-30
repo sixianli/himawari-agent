@@ -360,6 +360,13 @@ public enum DoneActionRow: Sendable, Equatable, Identifiable {
         case let .memories(batch): batch.createdAt
         }
     }
+
+    public func holds(_ entryId: String) -> Bool {
+        switch self {
+        case let .single(entry): entry.entryId == entryId
+        case let .memories(batch): batch.entries.contains { $0.entryId == entryId }
+        }
+    }
 }
 
 public struct DoneActionGroup: Sendable, Equatable, Identifiable {

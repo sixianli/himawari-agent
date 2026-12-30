@@ -1,5 +1,6 @@
 import type { ApprovalRequest } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
+import type { ProductionInbox } from "../src/production-inbox.js";
 import {
   BROWSER_MAC_AWAY_EVENT_KIND,
   BROWSER_MAC_BACK_EVENT_KIND,
@@ -8,7 +9,6 @@ import {
   macChromeWaits,
   pageToOpen,
 } from "../src/production-mac-chrome-cards.js";
-import type { ProductionInbox } from "../src/production-inbox.js";
 
 type InboxItemInput = Parameters<ProductionInbox["submit"]>[0];
 

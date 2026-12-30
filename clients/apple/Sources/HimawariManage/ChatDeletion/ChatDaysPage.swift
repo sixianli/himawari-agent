@@ -101,6 +101,7 @@ private struct ChatDayRow: View {
             }
             .contentShape(Rectangle())
         }
+        .rowButton()
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(picked ? .isSelected : [])
         .accessibilityIdentifier("chat.days.day")

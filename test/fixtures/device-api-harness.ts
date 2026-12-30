@@ -86,6 +86,7 @@ import {
   PerceptionService,
   ScopedThreadSearchTokenizer,
   ThreadSignalHub,
+  VoiceFrontLines,
   writeSetupCode,
 } from "@himawari-agent/platform-node";
 import {
@@ -280,6 +281,7 @@ export async function harness(
     readonly speech?: NonNullable<
       Parameters<typeof buildHttpGatewayServer>[0]["devices"]
     >["speech"];
+    readonly ownerQueued?: () => void;
     readonly voice?: (parts: {
       readonly repository: SqliteProductStateRepository;
       readonly protector: EnvelopePayloadProtector;
@@ -369,6 +371,7 @@ export async function harness(
   const chatModelOptions = options.chatModels;
   const modelAvailability = chatModelOptions
     ? new ModelAvailability({
+        connection: "magpie",
         scope: { ownerId, agentId },
         store: repository.modelAvailability(),
         catalog: () =>
@@ -464,6 +467,7 @@ export async function harness(
     repository: threads,
     clock,
     authority: () => authority,
+    ...(options.ownerQueued ? { ownerInbox: { queued: options.ownerQueued } } : {}),
   });
   const execution = new ThreadExecutionProjection({
     threads,
@@ -843,11 +847,10 @@ export async function harness(
         ? {
             voice: {
               open: (request) => voice.calls.open(request),
-              usage: (authentication) => voice.calls.usage(authentication),
               show: (from, picture) => voice.calls.show(from, picture),
-              fronts: voice.fronts,
               close: () => voice.calls.close(),
             },
+            voiceFronts: new VoiceFrontLines(),
           }
         : {}),
       configuration: () => configuration.current,

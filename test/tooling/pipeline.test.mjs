@@ -395,6 +395,46 @@ describe("five-project execution contract", () => {
       ["a", "b", "c", "d", "e"].map((n) => `test/integration/${n}.test.ts`),
     );
   });
+  it("要用安装包的文件都在第一份；别的份没有安装包也能跑，并告诉测试安装包在别处", async () => {
+    const shares = [];
+    for (const index of [1, 2]) {
+      const { options } = await shardFixture();
+      await put(
+        path.join(options.root, "test/integration/d.test.ts"),
+        'import "../fixtures/node-runtime.ts";\n',
+      );
+      await runTests({
+        ...options,
+        ...(index === 2 && { artifact: undefined }),
+        projects: ["integration"],
+        shard: { index, count: 2 },
+      });
+      const [[, args, settings]] = mocks.execute.mock.calls;
+      shares.push({
+        files: args.filter((arg) => arg.startsWith("test/integration/")),
+        artifact: settings.env.HIMAWARI_TEST_ARTIFACT !== undefined,
+        elsewhere: settings.env.HIMAWARI_TEST_PACKAGE_ELSEWHERE,
+      });
+      mocks.execute.mockReset();
+    }
+    const named = (...names) => names.map((name) => `test/integration/${name}.test.ts`);
+    expect(shares).toEqual([
+      { files: named("a", "c", "d"), artifact: true, elsewhere: undefined },
+      { files: named("b", "e"), artifact: false, elsewhere: "1" },
+    ]);
+  });
+  it("反向：第一份没有安装包时不跑", async () => {
+    const { options } = await shardFixture();
+    await expect(
+      runTests({
+        ...options,
+        artifact: undefined,
+        projects: ["integration"],
+        shard: { index: 1, count: 2 },
+      }),
+    ).rejects.toThrow("CI_ARTIFACT_REQUIRED");
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
   it("[ADR-0275] 反向：分片里 vitest 多跑了不属于这一份的文件时失败", async () => {
     const { options } = await shardFixture({ reportAll: true });
     await expect(

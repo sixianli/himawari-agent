@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import type { ProductConfiguration, RecallPickPort } from "@himawari-agent/application";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  magpiePlanUsage,
+  connectedPlanUsage,
   type PlanBrakeState,
   PlanUsageBrake,
   pickWhilePlanLasts,
@@ -31,7 +31,7 @@ const plan = (five: number, week: number, month: number) =>
     },
   );
 
-async function gateway(stopAtPercent = 85) {
+async function gateway(stopAtPercent = 85, counted?: readonly string[]) {
   let answer: { status: number; body: string } = { status: 503, body: "" };
   let now = 0;
   const asked: (string | undefined)[] = [];
@@ -57,8 +57,8 @@ async function gateway(stopAtPercent = 85) {
     secretReferences: [{ ref: "magpie-key", version: "v1", purpose: "model-provider" }],
   } as unknown as ProductConfiguration;
   const brake = new PlanUsageBrake({
-    limit: { provider: PLAN, stopAtPercent },
-    read: magpiePlanUsage({ configuration, provider: PLAN, resolveSecret: async () => "key\n" }),
+    limit: { provider: PLAN, stopAtPercent, ...(counted ? { windows: counted } : {}) },
+    read: connectedPlanUsage({ configuration, provider: PLAN, resolveSecret: async () => "key\n" }),
     now: () => now,
     onChange: (state) => told.push(state),
   });
@@ -155,5 +155,33 @@ describe("[I-261229-2yxe] picking old conversations stops before the plan runs o
     expect((await host.pick()).complete).toBe(false);
     await host.read("", 500);
     expect(host.told.at(-1)).toEqual({ on: true, reason: "unread", windows: [] });
+  });
+});
+
+describe("[ADR-0428-D14] calls told to ask the fast version keep the fast version until the week or the month is nearly used up", () => {
+  const calls = () => gateway(90, ["7 days", "Month"]);
+
+  it("keeps it while the five-hour window alone is full", async () => {
+    const host = await calls();
+    await host.read(plan(100, 89, 89));
+    expect(host.brake.state().on).toBe(false);
+  });
+
+  it.each([
+    ["7 days", plan(0, 90, 0)],
+    ["Month", plan(0, 0, 90)],
+  ])("REVERSE: gives it up once %s reaches the line", async (_, used) => {
+    const host = await calls();
+    await host.read(used);
+    expect(host.brake.state()).toMatchObject({ on: true, reason: "limit_reached" });
+  });
+
+  it("REVERSE: gives it up while a window it counts is missing or nothing was read yet", async () => {
+    const host = await calls();
+    expect(host.brake.state()).toMatchObject({ on: true, reason: "unread" });
+    await host.read(
+      plans({ provider: PLAN, kind: "plan", windows: [{ name: "Month", used: 1, remaining: 99 }] }),
+    );
+    expect(host.brake.state()).toMatchObject({ on: true, reason: "unread" });
   });
 });

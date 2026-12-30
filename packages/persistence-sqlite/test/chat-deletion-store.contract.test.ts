@@ -606,6 +606,12 @@ describe("[ADR-0375] deleting a round", () => {
     ]);
   });
 
+  it("still deletes a round after a newer version dropped a table it knows", () => {
+    database.exec("DROP TABLE file_labels");
+    trash(["message-gone-owner"]);
+    expect(placesHolding(WORD)).toEqual([]);
+  });
+
   it("makes the next round start from the history before the deleted one", () => {
     trash(["message-gone-owner"]);
     expect(database.prepare("SELECT run_id FROM conversation_heads").pluck().all()).toEqual([
