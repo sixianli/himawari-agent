@@ -195,6 +195,31 @@
     "runEndings": {
       "goOn": true
     },
+    "phone": {
+      "practice": true,
+      "number": "+815000000000",
+      "country": "JP",
+      "timeZone": "Asia/Tokyo",
+      "rates": {
+        "FIXED_LINE": {
+          "yenHundredths": 0,
+          "everySeconds": 60
+        },
+        "MOBILE": {
+          "yenHundredths": 0,
+          "everySeconds": 60
+        },
+        "VOIP": {
+          "yenHundredths": 0,
+          "everySeconds": 60
+        }
+      },
+      "mostYenAMonth": 1500,
+      "mostMinutesACall": 10,
+      "lateByMostMinutes": 60,
+      "talkModelRef": "magpie:opencode-go/deepseek-v4.1-flash-fast",
+      "translateModelRef": "magpie:opencode-go/deepseek-v4.1-flash"
+    },
     "projectPace": {
       "quietMinutes": 15,
       "commandMinutes": 60
