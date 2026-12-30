@@ -2335,7 +2335,8 @@
     "52608756471",
     "52606933697",
     "52670558893",
-    "52670556529"
+    "52670556529",
+    "52700219030"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -4791,8 +4792,8 @@
           "e2e:HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway",
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain"
         ],
-        "state": "running",
-        "run": "52700219030",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
