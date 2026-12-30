@@ -1,5 +1,13 @@
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -19,6 +27,7 @@ import {
   macRunnerLabel,
   repositoryRoot,
 } from "../../scripts/ci/contracts.mjs";
+import { requiredContexts } from "../../scripts/ci/merge-queue.mjs";
 
 const script = path.join(repositoryRoot, "scripts/ci/prepare-hosted.sh");
 const run = (args, env = {}) =>
@@ -627,7 +636,8 @@ describe("iPhone 工作流", () => {
     );
     expect(script).toContain('-workspace "$workspace"');
     expect(script).not.toContain("-project ");
-    expect(script).toContain("-scheme HimawariMac");
+    expect(script).toMatch(/scheme_name="\$\{3:-HimawariMac\}"/u);
+    expect(script).toContain('-scheme "$scheme_name"');
     expect(script).toContain("CODE_SIGNING_ALLOWED=NO");
     expect(script).toContain('ARCHS="$machine"');
     expect(script.indexOf("build-for-testing")).toBeLessThan(
@@ -655,18 +665,77 @@ describe("iPhone 工作流", () => {
     const targets = [...manifest.matchAll(/\.testTarget\(\s*name: "(\w+)"/gu)].map(
       ([, name]) => name,
     );
-    const inScheme = [
-      ...scheme.matchAll(/<TestableReference\s+skipped = "NO">[\s\S]*?BlueprintName = "(\w+)"/gu),
-    ].map(([, name]) => name);
+    const testsIn = (text) =>
+      [
+        ...text.matchAll(/<TestableReference\s+skipped = "NO">[\s\S]*?BlueprintName = "(\w+)"/gu),
+      ].map(([, name]) => name);
+    const readsPictures = testsIn(
+      readFileSync(
+        path.join(
+          repositoryRoot,
+          "clients/apple/App/Himawari.xcodeproj/xcshareddata/xcschemes/HimawariPictureWords.xcscheme",
+        ),
+        "utf8",
+      ),
+    );
     expect(targets.length).toBeGreaterThan(3);
-    expect(inScheme.sort()).toEqual(targets.sort());
+    expect(readsPictures).toEqual(["HimawariPictureWordsTests"]);
+    expect([...testsIn(scheme), ...readsPictures].sort()).toEqual(targets.sort());
+  });
+  it("真的从图里认字的测试单独在 macos-26 上跑：xcode-27 的虚拟机跑不了苹果的认字（运行 52851849984）；认字代码一改就跑，合并队列等它过", () => {
+    const words = parse(
+      readFileSync(path.join(repositoryRoot, ".github/workflows/picture-words.yml"), "utf8"),
+    );
+    expect(Object.keys(words.jobs)).toEqual(["read"]);
+    expect(words.jobs.read["runs-on"]).toBe("macos-26");
+    expect(words.jobs.read.steps.at(-1).run).toBe(
+      'clients/apple/scripts/mac-app-and-unit-tests.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/mac" HimawariPictureWords',
+    );
+    expect(requiredContexts).toContainEqual(
+      expect.objectContaining({
+        name: words.jobs.read.name,
+        workflow: "picture-words.yml",
+        entryJob: words.jobs.read.name,
+        optional: true,
+      }),
+    );
+    const paths = words.on.pull_request.paths;
+    const starts = (file) =>
+      paths.some((entry) =>
+        entry.endsWith("/**") ? file.startsWith(entry.slice(0, -2)) : entry === file,
+      );
+    const files = execFileSync("git", ["ls-files", "--", "clients/apple"], {
+      cwd: repositoryRoot,
+      encoding: "utf8",
+    })
+      .split("\n")
+      .filter(Boolean);
+    for (const entry of paths) {
+      const real = entry.endsWith("/**")
+        ? files.some((file) => file.startsWith(entry.slice(0, -2)))
+        : existsSync(path.join(repositoryRoot, entry));
+      expect({ entry, real }).toEqual({ entry, real: true });
+    }
+    const readers = files.filter(
+      (file) =>
+        /^clients\/apple\/Sources\/.*\.swift$/u.test(file) &&
+        /VNRecognizeTextRequest|RecognizeTextRequest\(|RecognizeDocumentsRequest\(/u.test(
+          readFileSync(path.join(repositoryRoot, file), "utf8"),
+        ),
+    );
+    expect(readers.length).toBeGreaterThan(0);
+    expect(readers.filter((file) => !starts(file))).toEqual([]);
   });
   describe("Mac 上编译一次、跑全部单元测试的脚本", () => {
     const script = path.join(repositoryRoot, "clients/apple/scripts/mac-app-and-unit-tests.sh");
     const targets = [
-      ...readFileSync(path.join(repositoryRoot, "clients/apple/Package.swift"), "utf8").matchAll(
-        /\.testTarget\(\s*name: "(\w+)"/gu,
-      ),
+      ...readFileSync(
+        path.join(
+          repositoryRoot,
+          "clients/apple/App/Himawari.xcodeproj/xcshareddata/xcschemes/HimawariMac.xcscheme",
+        ),
+        "utf8",
+      ).matchAll(/<TestableReference\s+skipped = "NO">[\s\S]*?BlueprintName = "(\w+)"/gu),
     ].map(([, name]) => name);
     const swiftRun = (count) =>
       `\u2714 Test run with ${count} tests in 1 suite passed after 0.1 seconds.`;

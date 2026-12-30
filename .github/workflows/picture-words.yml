@@ -1,0 +1,62 @@
+name: Picture words
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+    paths:
+      - .github/workflows/picture-words.yml
+      - clients/apple/App/Himawari.xcodeproj/xcshareddata/xcschemes/HimawariPictureWords.xcscheme
+      - clients/apple/Package.swift
+      - clients/apple/Sources/HimawariCore/CapturedPicture.swift
+      - clients/apple/Sources/HimawariCore/PhotoSearch.swift
+      - clients/apple/Sources/HimawariCore/SeenFrame.swift
+      - clients/apple/Sources/HimawariFiles/**
+      - clients/apple/Sources/HimawariPhotos/**
+      - clients/apple/Tests/HimawariPictureWordsTests/**
+      - clients/apple/scripts/mac-app-and-unit-tests.sh
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: picture-words-${{ github.event.pull_request.number || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || '' }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
+jobs:
+  read:
+    name: picture-words/read
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
+        timeout-minutes: 1
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/ci/pr-rerun-merge.mjs
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        timeout-minutes: 3
+        with:
+          node-version: 22.22.3
+      - name: 真的从图里认字：苹果的认字在 xcode-27 的虚拟机上跑不起来（运行 52851849984），只有这几条测试留在 macos-26 上
+        timeout-minutes: 15
+        run: clients/apple/scripts/mac-app-and-unit-tests.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/mac" HimawariPictureWords

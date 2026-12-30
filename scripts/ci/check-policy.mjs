@@ -11,9 +11,10 @@ import {
   githubExpression,
   hostedRunnerLabels,
   linuxRunnerLabel,
-  macRunnerLabel,
   membersForEvent,
   parseArguments,
+  pictureWordsRunnerLabel,
+  pictureWordsWorkflow,
   readJson,
   repositoryRoot,
   safeRelativePath,
@@ -32,6 +33,7 @@ import {
 } from "./job-budgets.mjs";
 import { validateJobPackages } from "./job-packages.mjs";
 import { NIGHTLY_RUN_TITLE } from "./main-green.mjs";
+import { isMacRunner } from "./platforms.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
 
@@ -514,6 +516,10 @@ export function matrixIncludeEntries(include) {
 export function validateHostedRunners(workflows) {
   for (const [file, text] of Object.entries(workflows)) {
     const workflow = parseDocument(text, { uniqueKeys: true }).toJS();
+    const allowed =
+      file === pictureWordsWorkflow
+        ? [...hostedRunnerLabels, pictureWordsRunnerLabel]
+        : hostedRunnerLabels;
     for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
       if (job.uses) {
         assert(job["runs-on"] === undefined, `HOSTED_RUNNER_REQUIRED ${file}/${id}`);
@@ -527,8 +533,8 @@ export function validateHostedRunners(workflows) {
             )
           : [label];
       assert(
-        labels.length > 0 && labels.every((entry) => hostedRunnerLabels.includes(entry)),
-        `HOSTED_RUNNER_REQUIRED ${file}/${id}: only ${hostedRunnerLabels.join(", ")} are free on this public repository`,
+        labels.length > 0 && labels.every((entry) => allowed.includes(entry)),
+        `HOSTED_RUNNER_REQUIRED ${file}/${id}: only ${allowed.join(", ")} are free on this public repository and allowed here`,
       );
     }
   }
@@ -540,7 +546,7 @@ const onlyForPullRequests = (job) =>
 
 export function validateAppleMacSlots(text) {
   const jobs = parseDocument(text, { uniqueKeys: true }).toJS()?.jobs ?? {};
-  const everyMac = Object.entries(jobs).filter(([, job]) => job["runs-on"] === macRunnerLabel);
+  const everyMac = Object.entries(jobs).filter(([, job]) => isMacRunner(String(job["runs-on"])));
   const onPullRequest = everyMac.filter(([, job]) => !skipsPullRequests(job));
   const mac = everyMac.filter(([, job]) => !onlyForPullRequests(job));
   const macIds = new Set(mac.map(([id]) => id));
@@ -580,7 +586,7 @@ export const pullRequestMacMinutes = 30;
 export function validateAppleStepBudgets(text) {
   const jobs = parseDocument(text, { uniqueKeys: true }).toJS()?.jobs ?? {};
   const onPullRequest = Object.entries(jobs).filter(
-    ([, job]) => job["runs-on"] === macRunnerLabel && !skipsPullRequests(job),
+    ([, job]) => isMacRunner(String(job["runs-on"])) && !skipsPullRequests(job),
   );
   for (const [id, job] of onPullRequest) {
     const limit = job["timeout-minutes"];
@@ -651,7 +657,7 @@ export function validateManualMacRunsSupersede(workflows) {
       );
     };
     const branchMac = Object.keys(jobs).filter(
-      (id) => jobs[id]["runs-on"] === macRunnerLabel && !mainOnly(id),
+      (id) => isMacRunner(String(jobs[id]["runs-on"])) && !mainOnly(id),
     );
     if (branchMac.length === 0) continue;
     const cancel = workflow.concurrency?.["cancel-in-progress"];

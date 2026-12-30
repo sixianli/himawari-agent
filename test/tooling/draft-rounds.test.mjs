@@ -65,7 +65,7 @@ describe("草稿那一轮不顶掉准备合并那一轮 [I-261205-2tn3]", () => 
     ).toEqual([]);
   });
 
-  it("合并队列靠第一个作业认出草稿那一轮：它在草稿上跳过，必需的检查都排在它后面", () => {
+  it("合并队列靠第一个作业认出草稿那一轮：它在草稿上跳过，必需的检查都排在它后面，或者就是它自己", () => {
     const contexts = requiredContexts.filter(({ kind }) => kind === "check");
     expect(contexts.length).toBeGreaterThan(0);
     const skippedOnDraft = [DRAFT_SKIP_CONDITION, PULL_REQUEST_ONLY_CONDITION].map(
@@ -79,7 +79,8 @@ describe("草稿那一轮不顶掉准备合并那一轮 [I-261205-2tn3]", () => 
       expect(skippedOnDraft, file).toContain(entry.if);
       const upstream = (id) =>
         [jobs[id].needs ?? []].flat().flatMap((need) => [need, ...upstream(need)]);
-      expect(upstream(named(name)[0])).toContain(entryId);
+      const [id] = named(name);
+      expect([id, ...upstream(id)]).toContain(entryId);
     }
   });
 });

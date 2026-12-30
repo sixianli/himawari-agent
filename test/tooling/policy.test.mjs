@@ -1722,4 +1722,11 @@ describe("GitHub 托管机器白名单", () => {
       }),
     ).toThrow("HOSTED_RUNNER_REQUIRED a.yml/only");
   });
+  it("macos-26 只有真的从图里认字的那个工作流能用，别处照样拒", () => {
+    const old = stringify(job("macos-26"));
+    expect(() => validateHostedRunners({ "picture-words.yml": old })).not.toThrow();
+    expect(() => validateHostedRunners({ "apple.yml": old })).toThrow(
+      "HOSTED_RUNNER_REQUIRED apple.yml/only",
+    );
+  });
 });
