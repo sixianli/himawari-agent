@@ -2569,6 +2569,16 @@
     "changedIn": "I-261225-k1df",
     "reason": "回顾在话里说已经提醒了、下一次也定好了，其实都没做：结束前把系统记录的步骤和真正排着的回顾给它看一次，说了没做的当场真的做"
   },
+  "run-ending.claim-question": {
+    "sha256": "54190671e29f28ec52610b02f0282905997bbef9ebb8bf16210da946e77380ba",
+    "changedIn": "I-261231-7b1y",
+    "reason": "新增：收尾前多问一句，说已经做了或正要去做、步骤里却没有的，算没做完"
+  },
+  "run-ending.do-what-was-said": {
+    "sha256": "813e1276dc46d845c2cd3f0e561a8f2ab6efce3cfff0e7ff6cdbb32e569f4d99",
+    "changedIn": "I-261231-7b1y",
+    "reason": "新增：说了没做时，让同一个主模型马上真的去做，做成了不再多说"
+  },
   "run-ending.gap.could-start": {
     "sha256": "d63c31e33f403b37cd91455f048ac02d5ca59a6b4e883c0127dc35943fa3786e",
     "changedIn": "ADR 0400",

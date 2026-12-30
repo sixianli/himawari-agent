@@ -1,5 +1,6 @@
 import type { RunId } from "@himawari-agent/domain";
 import {
+  RUN_DO_WHAT_WAS_SAID,
   RUN_GAP_COULD_START,
   RUN_GAP_PROMISED,
   RUN_GAP_UNPROVEN,
@@ -44,7 +45,7 @@ export interface RunEndingReviewerDependencies {
   readonly onFailure: (error: unknown) => void;
 }
 
-const GAP_WORDS: Readonly<Record<RunEndingGap, string>> = {
+const GAP_WORDS: Readonly<Record<Exclude<RunEndingGap, "only_said">, string>> = {
   untried: RUN_GAP_UNTRIED.text,
   unproven: RUN_GAP_UNPROVEN.text,
   could_start: RUN_GAP_COULD_START.text,
@@ -52,7 +53,9 @@ const GAP_WORDS: Readonly<Record<RunEndingGap, string>> = {
 };
 
 export function goOnPrompt(gap: RunEndingGap): string {
-  return renderPrompt(RUN_GO_ON, { gap: GAP_WORDS[gap] });
+  return gap === "only_said"
+    ? RUN_DO_WHAT_WAS_SAID.text
+    : renderPrompt(RUN_GO_ON, { gap: GAP_WORDS[gap] });
 }
 
 export interface JudgedEnding {
@@ -87,10 +90,12 @@ function meaningOf(
 }
 
 export function judgeRunEnding(
-  { ending, proof }: RunEndingAnswer,
+  { ending, proof, claim }: RunEndingAnswer,
   facts: { readonly steps: readonly RunStep[]; readonly waiting: number },
 ): JudgedEnding {
   const meaning = meaningOf(ending.choice, facts);
+  if (claim.choice === "only_said" && (!isGap(meaning) || claim.confidence > ending.confidence))
+    return { ending: "only_said", confidence: claim.confidence };
   return !isGap(meaning) && proof.choice === "untested" && facts.steps.length > 0
     ? { ending: "unproven", confidence: proof.confidence }
     : { ending: meaning, confidence: ending.confidence };
@@ -102,7 +107,8 @@ export function sureOfGap(
 ): boolean {
   return (
     isGap(ending) &&
-    confidence >= (ending === "unproven" ? proofMinConfidence : endingMinConfidence)
+    confidence >=
+      (ending === "unproven" || ending === "only_said" ? proofMinConfidence : endingMinConfidence)
   );
 }
 

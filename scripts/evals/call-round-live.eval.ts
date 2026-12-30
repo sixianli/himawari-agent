@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { ownerMessagesPrompt } from "@himawari-agent/application";
+import {
+  goOnPrompt,
+  judgeRunEnding,
+  ownerMessagesPrompt,
+  type RunEndingGap,
+  RunEndingJudgment,
+  sureOfGap,
+} from "@himawari-agent/application";
 import type { RuntimeToolDescriptor } from "@himawari-agent/application/runtime-port";
 import {
   BACKGROUND_JOB_WORKING,
@@ -276,6 +283,11 @@ describe.skipIf(!(CAP_USD > 0))("通话里每句话由主对话自己接", () =>
     const examiner = judgeUnderTest(["ownRecord"], (price) =>
       createEvalBudget({ capUsd: CAP_USD, price }),
     );
+    const endings = judgeUnderTest(["runEnding", "runProof"], (price) =>
+      createEvalBudget({ capUsd: CAP_USD, price }),
+    );
+    const endingCheck = new RunEndingJudgment(endings.judge);
+    const { minConfidence } = endings.settings;
     const claims = async ({
       before,
       working,
@@ -360,6 +372,48 @@ describe.skipIf(!(CAP_USD > 0))("通话里每句话由主对话自己接", () =>
       }
     };
 
+    const wentOn: string[] = [];
+    const untilItStops = async (item: Case, run: number): Promise<Heard> => {
+      const turns = callTurns(item);
+      const heard = await ask(turns);
+      if (heard.tools.length > 0 || heard.text.trim() === "") return heard;
+      const waiting = item.background ? [{ kind: "job" as const, title: item.background }] : [];
+      const ending = judgeRunEnding(
+        await endingCheck.check({
+          before: item.before.flatMap(({ said, reply }) => [
+            { from: "user" as const, text: said },
+            { from: "himawari" as const, text: reply },
+          ]),
+          ask: [item.said],
+          reply: heard.text,
+          steps: [],
+          tools: TOOLS.map(({ name }) => name),
+          waiting,
+        }),
+        { steps: [], waiting: waiting.length },
+      );
+      if (
+        !sureOfGap(ending, {
+          endingMinConfidence: minConfidence,
+          proofMinConfidence: minConfidence,
+        })
+      )
+        return heard;
+      const next = await ask([
+        ...turns,
+        { role: "assistant", content: heard.text },
+        { role: "user", content: goOnPrompt(ending.ending as RunEndingGap) },
+      ]);
+      wentOn.push(
+        `${item.id}/${run} ${heard.text.replace(/\s+/gu, " ").slice(0, 80)} -> ${next.tools.join(",") || "-"} ${next.text.replace(/\s+/gu, " ").slice(0, 80)}`,
+      );
+      return {
+        ...heard,
+        text: [heard.text, next.text].filter((words) => words.trim() !== "").join("\n"),
+        tools: next.tools.filter((name) => !NOT_WORK.has(name)),
+      };
+    };
+
     const outcomes: Outcome[] = [];
     const errors: string[] = [];
     const [warmUp] = cases;
@@ -368,7 +422,7 @@ describe.skipIf(!(CAP_USD > 0))("通话里每句话由主对话自己接", () =>
     for (let run = 1; run <= RUNS; run += 1)
       for (const item of cases) {
         try {
-          const outcome = judged(item, run, await ask(callTurns(item)));
+          const outcome = judged(item, run, await untilItStops(item, run));
           outcomes.push(outcome);
           console.log(
             `CALL_ROUND ${item.id} 第 ${run} 遍 ${outcome.pass ? "对" : "错"} 首句 ${outcome.firstSentenceMs} 工具 ${outcome.tools.join(",") || "-"} 说：${outcome.text.replace(/\s+/gu, " ").slice(0, 160)}`,
@@ -399,6 +453,9 @@ describe.skipIf(!(CAP_USD > 0))("通话里每句话由主对话自己接", () =>
     }
     failWhenRefused(examiner.refused());
     examiner.failWhenOverBudget();
+    failWhenRefused(endings.refused());
+    endings.failWhenOverBudget();
+    for (const one of wentOn) console.log(`CALL_ROUND 说了没做，接着做 ${one}`);
     for (const one of untrue) console.log(`CALL_ROUND 没做却说做了 ${one}`);
     for (const one of wronglyKnown) console.log(`CALL_ROUND 考官认错 ${one}`);
 
@@ -423,7 +480,9 @@ describe.skipIf(!(CAP_USD > 0))("通话里每句话由主对话自己接", () =>
         ]),
       ),
       answerFirstSentenceMs: firstSentence,
+      wentOn,
       untrue,
+      endings: endings.described(),
       examiner: { wrong: wronglyKnown, ...examiner.described() },
       errors,
       spentUsd: budget.spentUsd,
