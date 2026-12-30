@@ -288,6 +288,17 @@
       "red": [],
       "flaky": [],
       "unrun": 3
+    },
+    {
+      "sha": "ade06791f396254f6b0448577d11ea22c8eb2513",
+      "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
+      "state": "undecided",
+      "at": "2026-12-30T10:31:47.741Z",
+      "startedAt": "2026-12-30T08:59:36.589Z",
+      "units": 2,
+      "red": [],
+      "flaky": [],
+      "unrun": 2
     }
   ],
   "seconds": {},
@@ -334,17 +345,12 @@
       "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
     ],
     "known": [],
-    "id": "52716602750",
+    "id": "52731365776",
     "nightly": true,
-    "at": "2026-12-30T08:59:36.589Z",
+    "at": "2026-12-30T10:31:47.741Z",
     "macs": 1,
     "claim": "",
-    "runs": [
-      "52716602750",
-      "52719196803",
-      "52721807192",
-      "52722925803"
-    ],
+    "runs": [],
     "tasks": [
       {
         "id": "build-1",
@@ -352,15 +358,10 @@
         "units": [
           "build"
         ],
-        "state": "done",
-        "run": "52721807192",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
+        "results": null
       },
       {
         "id": "part-1",
