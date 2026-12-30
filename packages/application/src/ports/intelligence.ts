@@ -412,6 +412,7 @@ export interface RuntimeProjectionContext {
     readonly from?: "outside";
   };
   readonly contextBlocks: readonly RuntimeProjectionContextBlock[];
+  readonly recallOnItsWay?: Promise<readonly RuntimeProjectionContextBlock[]>;
   readonly compaction?: RuntimeProjectionCompaction;
 }
 

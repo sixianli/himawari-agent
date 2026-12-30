@@ -49,7 +49,7 @@ import type { StoredChangesPort } from "../ports/stored-changes.js";
 import type { ClockPort } from "../ports/system.js";
 import type { ExecutionLiveFeed } from "./execution-live-feed.js";
 import { splitRecallCitations } from "./recall-citations.js";
-import { roundProgress } from "./round-progress.js";
+import { fallsSilentAt, roundProgress } from "./round-progress.js";
 import type { SaidWords } from "./run-account.js";
 import type { CancelCoordinatedRunInput } from "./run-coordinator.js";
 import { storedChangeAfter } from "./stored-change-after.js";
@@ -209,6 +209,7 @@ export interface ProductThreadGatewayAdapterDependencies {
       agentId: string;
       threadId: string;
       answerLocale: string;
+      now: string;
       runs: readonly Pick<ThreadRunSummaryRecord, "runId" | "revision" | "status" | "background">[];
     }): Promise<ReadonlyMap<string, ThreadRoundProgress>>;
     observeRun?(input: {
@@ -307,6 +308,7 @@ interface WatchedExecutionRun {
   readonly steps: string;
   readonly observation: ThreadExecutionObservation;
   readonly settled: boolean;
+  readonly silentAt: number | null;
   readonly checkedAt: number;
 }
 
@@ -320,6 +322,7 @@ const UNSEEN_RUN: WatchedExecutionRun = {
   steps: "",
   observation: UNSEEN_OBSERVATION,
   settled: false,
+  silentAt: null,
   checkedAt: 0,
 };
 
@@ -1129,13 +1132,23 @@ export class ProductThreadGatewayAdapter
     let lookedAtVersion = changes.version();
     let endedRunsToCheck = false;
     const unsubscribeFromStore = changes.subscribe(signalled);
+    let clockAtLook = Number.NEGATIVE_INFINITY;
+    const millisecondsUntilSilent = () => {
+      let nearest = Number.POSITIVE_INFINITY;
+      for (const { silentAt } of watched.values())
+        if (silentAt !== null && silentAt > clockAtLook) nearest = Math.min(nearest, silentAt);
+      return Math.max(0, nearest - Date.parse(this.#dependencies.clock.now()));
+    };
     const nextLookAt = () =>
-      lookedAt +
-      (changes.version() !== lookedAtVersion
-        ? BETWEEN_LOOKS_MILLISECONDS
-        : endedRunsToCheck
-          ? LOOK_AGAIN_AT_ENDED_RUN_MILLISECONDS
-          : LOOK_ANYWAY_MILLISECONDS);
+      Math.min(
+        Date.now() + millisecondsUntilSilent(),
+        lookedAt +
+          (changes.version() !== lookedAtVersion
+            ? BETWEEN_LOOKS_MILLISECONDS
+            : endedRunsToCheck
+              ? LOOK_AGAIN_AT_ENDED_RUN_MILLISECONDS
+              : LOOK_ANYWAY_MILLISECONDS),
+      );
     const message = (payload: unknown, type: ThreadExecutionStreamEvent["type"]) => {
       const parsed = threadGatewayMessageSchema.parse({
         schemaVersion: "gateway.thread.v3",
@@ -1217,6 +1230,7 @@ export class ProductThreadGatewayAdapter
           changedRuns = false;
           lookedAt = Date.now();
           lookedAtVersion = changes.version();
+          clockAtLook = Date.parse(this.#dependencies.clock.now());
           const thread = await repository.read(ownerId, agentId, threadId);
           if (!thread || !["active", "archived"].includes(thread.status))
             throw new ApplicationPortError(
@@ -1273,14 +1287,17 @@ export class ProductThreadGatewayAdapter
               liveRevision: observation.liveRevision,
             });
             const settled = terminal && (prior === undefined || prior.steps === steps);
-            watched.set(run.runId, {
+            const fellSilent = (prior?.silentAt ?? Number.POSITIVE_INFINITY) <= now;
+            const watching: WatchedExecutionRun = {
               runRevision: run.revision,
               steps,
               observation,
               settled,
+              silentAt: fellSilent ? null : (prior?.silentAt ?? null),
               checkedAt: now,
-            });
-            if (prior ? prior.steps !== steps : !terminal) {
+            };
+            watched.set(run.runId, watching);
+            if (prior ? prior.steps !== steps || fellSilent : !terminal) {
               const afterSequence = prior?.observation.traceSequence ?? 0;
               const records = [];
               let from = afterSequence;
@@ -1312,6 +1329,10 @@ export class ProductThreadGatewayAdapter
               );
               if (input.signal?.aborted) return;
               if (!progress) continue;
+              watched.set(run.runId, {
+                ...watching,
+                silentAt: fallsSilentAt(progress, this.#dependencies.clock.now()),
+              });
               yield message(
                 {
                   threadId,
@@ -1420,6 +1441,7 @@ export class ProductThreadGatewayAdapter
         agentId,
         threadId: thread.id,
         answerLocale: thread.answerLocale,
+        now: this.#dependencies.clock.now(),
         runs,
       });
     const facts = await repository.readRoundFacts({
@@ -1431,7 +1453,12 @@ export class ProductThreadGatewayAdapter
       runs.flatMap((run) => {
         const fact = facts.find(({ runId }) => runId === run.runId);
         return fact
-          ? [[run.runId, roundProgress(run, fact, [], thread.answerLocale)] as const]
+          ? [
+              [
+                run.runId,
+                roundProgress(run, fact, [], thread.answerLocale, this.#dependencies.clock.now()),
+              ] as const,
+            ]
           : [];
       }),
     );

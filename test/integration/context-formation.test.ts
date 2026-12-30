@@ -8,6 +8,7 @@ import type {
 } from "@himawari-agent/application";
 import {
   ContextFormationService,
+  RecallOnItsWay,
   RecallPickJudgment,
   RuntimeHistoryService,
   SessionTraceRecorder,
@@ -325,6 +326,102 @@ describe("Task 9 Memory and context formation", () => {
     expect(replayed.contextEnvelopeRef).toBe(contextArtifact?.payloadRef);
     expect(replayed.traceEventIds).toEqual([]);
     expect(search).not.toHaveBeenCalled();
+  });
+
+  describe("[ADR-0429] asking while recall is still looking", () => {
+    const meanwhile = (resting = false, effort?: MessageEffortPort) => {
+      const { adapters } = createService();
+      const pickHeld = gate();
+      const recallOnItsWay = new RecallOnItsWay();
+      const judged = new RecallPickJudgment(judging.judge);
+      const service = new ContextFormationService({
+        memory: adapters.memory,
+        pick: {
+          resting: () => resting,
+          pick: async (asked, signal) => {
+            await pickHeld.opened;
+            return resting
+              ? { memories: new Set(), turns: new Set(), complete: false }
+              : judged.pick(asked, signal);
+          },
+        },
+        recallOnItsWay,
+        trace: new SessionTraceRecorder({
+          trace: adapters.trace,
+          artifacts: adapters.runPayloadArtifacts,
+          protector: adapters.payloadProtector,
+          audit: adapters.audit,
+          clock: adapters.clock,
+          ids: adapters.ids,
+        }),
+        artifacts: adapters.runPayloadArtifacts,
+        payloads: adapters.payload,
+        protector: adapters.payloadProtector,
+        clock: adapters.clock,
+        ids: adapters.ids,
+        ...(effort ? { effort } : {}),
+      });
+      return { adapters, pickHeld, recallOnItsWay, service };
+    };
+    const beef = {
+      id: "memory-beef",
+      contentRef: "payload-beef",
+      sourceRef: "message:beef",
+      searchTerms: ["beef"],
+      dataClassification: "private" as const,
+    };
+
+    it("forms the context without waiting for the choice, and hands over what was chosen later", async () => {
+      const { adapters, pickHeld, recallOnItsWay, service } = meanwhile();
+      await seedMemory(adapters, beef);
+      const formed = await service.form(request("user_message"));
+      expect(formed.envelope.contextBlocks.some(({ kind }) => kind === "memory")).toBe(false);
+      expect(recallOnItsWay.of(RUN_ID)?.arrived).toBe(false);
+      pickHeld.open();
+      expect(await recallOnItsWay.of(RUN_ID)?.blocks).toMatchObject([
+        { kind: "memory", ref: "memory-beef", payloadRef: "payload-beef" },
+      ]);
+      expect(recallOnItsWay.of(RUN_ID)?.arrived).toBe(true);
+      expect(
+        (await adapters.trace.readRun(RUN_ID, 0, 10)).map(({ eventType }) => eventType).sort(),
+      ).toEqual(["context.formed", "memory.candidates", "memory.query", "memory.selection"]);
+    });
+
+    it("REVERSE: hands over nothing when nothing was needed", async () => {
+      needed = () => false;
+      const { adapters, pickHeld, recallOnItsWay, service } = meanwhile();
+      await seedMemory(adapters, beef);
+      await service.form(request("user_message"));
+      pickHeld.open();
+      expect(await recallOnItsWay.of(RUN_ID)?.blocks).toEqual([]);
+    });
+
+    it("REVERSE: waits as before when nobody is waiting for an answer, and when choosing is resting", async () => {
+      for (const [sourceType, resting] of [
+        ["schedule", false],
+        ["user_message", true],
+      ] as const) {
+        const { pickHeld, recallOnItsWay, service, adapters } = meanwhile(resting);
+        await seedMemory(adapters, beef);
+        pickHeld.open();
+        await service.form(request(sourceType));
+        expect(recallOnItsWay.of(RUN_ID)).toBeUndefined();
+      }
+    });
+
+    it("[ADR-0396] still waits to hear how hard to think, as long as the choice is not made", async () => {
+      const verdict = gate();
+      const { adapters, service } = meanwhile(false, {
+        needsMoreThought: async () => {
+          await verdict.opened;
+          return true;
+        },
+      });
+      await seedMemory(adapters, beef);
+      const forming = service.form(request("user_message"));
+      verdict.open();
+      expect((await forming).envelope.needsMoreThought).toBe(true);
+    });
   });
 
   const recordedEffort = async (adapters: ReturnType<typeof createService>["adapters"]) => {

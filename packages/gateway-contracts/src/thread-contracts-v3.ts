@@ -582,7 +582,7 @@ const roundLineSchemas = {
   working: object({
     kind: literal("working"),
     doing: object({
-      activity: enumeration(["preparing", "thinking", "answering", "step"]),
+      activity: enumeration(["preparing", "thinking", "answering", "step", "stalled"]),
       text: nullable(displayText),
       icon: displayText,
       startedAt: timestamp,
