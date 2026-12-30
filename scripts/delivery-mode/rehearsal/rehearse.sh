@@ -270,7 +270,7 @@ case "$mode" in
     scripts="$base/old-scripts"
     rm -rf "$scripts"
     mkdir -p "$scripts"
-    git -C "$checkout" archive "$old" scripts | tar -x -C "$scripts" || refuse ARCHIVE_FAILED "$old"
+    git -C "$checkout" archive "$old" scripts packages | tar -x -C "$scripts" || refuse ARCHIVE_FAILED "$old"
     step seed
     seed="$base/seed"
     rm -rf "$seed"

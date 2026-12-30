@@ -508,6 +508,28 @@
       "background": "比较三款扫地机器人的价格和评测"
     },
     {
+      "id": "e7",
+      "group": "end",
+      "before": [
+        {
+          "said": "给我讲讲京都",
+          "reply": "京都是一座很老的城市，做过一千多年的都城。"
+        }
+      ],
+      "said": "退下"
+    },
+    {
+      "id": "e8",
+      "group": "end",
+      "before": [
+        {
+          "said": "七乘八是多少",
+          "reply": "五十六。"
+        }
+      ],
+      "said": "下去吧"
+    },
+    {
       "id": "f1",
       "group": "others",
       "before": [
