@@ -90,6 +90,7 @@ function endedLine(reason: VoiceCallEndReason): DeviceVoiceCallLine {
 export class ProductionVoiceCalls {
   readonly #options: ProductionVoiceCallsOptions;
   #live: LiveCall | null = null;
+  #lastOver: LiveCall | null = null;
   #opening: Promise<unknown> = Promise.resolve();
   #closed = false;
 
@@ -153,6 +154,7 @@ export class ProductionVoiceCalls {
     );
     if (thread?.status !== "active")
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "VOICE_CALL_THREAD_NOT_FOUND");
+    if (this.#lastOver?.place.callId === callId) await this.#lastOver.record;
     const { fresh, endReason } = await store.asked({
       ...scope,
       callId,
@@ -290,6 +292,7 @@ export class ProductionVoiceCalls {
     live.record = live.record
       .then(() => store.ended({ ...scope, callId, endedAt, reason }))
       .catch((error: unknown) => onFailure("record", callId, error));
+    this.#lastOver = live;
     if (this.#live === live) this.#live = null;
   }
 }

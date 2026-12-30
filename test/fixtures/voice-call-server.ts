@@ -5,6 +5,7 @@ import type {
   ProductConfiguration,
   ThreadCommandService,
   VoiceCallReport,
+  VoiceCallStorePort,
   VoiceEarPort,
   VoicePhoneMessage,
 } from "@himawari-agent/application";
@@ -77,6 +78,7 @@ async function* noRunNews(
 export interface VoiceCallServerOptions {
   readonly port?: number;
   readonly missesRunNews?: boolean;
+  readonly endWritten?: Promise<void>;
   readonly live?: ExecutionLiveFeed;
   readonly ear?: VoiceEarPort;
   readonly ahead?: ProductionVoiceOptions["ahead"];
@@ -84,6 +86,17 @@ export interface VoiceCallServerOptions {
   readonly wake?: () => void;
   readonly ownerQueued?: () => void;
   readonly readAloud?: ProductionVoiceOptions["readAloud"];
+}
+
+function writesTheEndAfter(store: VoiceCallStorePort, wait: Promise<void>): VoiceCallStorePort {
+  return {
+    asked: (input) => store.asked(input),
+    ended: async (input) => {
+      await wait;
+      await store.ended(input);
+    },
+    endLeftOver: (input) => store.endLeftOver(input),
+  };
 }
 
 export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
@@ -114,7 +127,9 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
         } as unknown as ProductConfiguration,
         calls: liveCalls,
         ahead: options.ahead,
-        store: parts.repository.voiceCalls(),
+        store: options.endWritten
+          ? writesTheEndAfter(parts.repository.voiceCalls(), options.endWritten)
+          : parts.repository.voiceCalls(),
         threads: parts.repository.threadRepository(),
         runs: parts.repository.runLifecycle(ownerId, agentId, authority),
         commands: parts.commands,

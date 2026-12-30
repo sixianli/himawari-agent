@@ -99,6 +99,24 @@ describe("a voice call over the real device server", () => {
     expect(await late.hears("ended")).toEqual({ type: "ended", reason: "elsewhere" });
   }, 30_000);
 
+  it("[I-261230-2bhj] a phone that dials again before the end is written down still hears why it ended", async () => {
+    let write: () => void = () => undefined;
+    const s = await voiceCallServer({
+      endWritten: new Promise((resolve) => {
+        write = resolve;
+      }),
+    });
+    const callId = randomUUID();
+    const phone = await s.dial(callId);
+    await phone.hears("state");
+    phone.tell({ type: "end" });
+    await phone.hears("ended");
+    const again = s.dial(callId);
+    setTimeout(write, 200);
+    expect(await (await again).hears("ended")).toEqual({ type: "ended", reason: "owner" });
+    expect(s.failures).toEqual([]);
+  }, 30_000);
+
   it("[ADR-0365] tells the phone the call is over when the service stops, and does not wait for a phone that has gone quiet", async () => {
     const s = await voiceCallServer();
     const callId = randomUUID();
