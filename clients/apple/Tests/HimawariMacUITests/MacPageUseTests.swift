@@ -119,6 +119,23 @@ private final class Asked {
         #expect(undone.withLock { $0.first } == "later", "the changed thing does not lead to its later change")
     }
 
+    @Test func aMenuThatOpensAfterTheClickReturnedIsClosedAgain() async throws {
+        let screen = MacScreen(
+            Menu {
+                Button("one") {}
+            } label: {
+                Color.gray.frame(width: 200, height: 200)
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
+            .fixedSize()
+        )
+        defer { screen.close() }
+        let before = OpenedMenus.closed
+        #expect(try await screen.keepClicking(at: [100], keepingSheets: false) { OpenedMenus.closed > before })
+    }
+
     @Test func aLineNamedInAProjectOpensInThatPaneOnce() async throws {
         let asked = Asked()
         let screen = MacScreen(
