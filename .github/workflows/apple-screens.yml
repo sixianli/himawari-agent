@@ -41,19 +41,52 @@ env:
   GIT_HTTP_LOW_SPEED_LIMIT: 102400
   GIT_HTTP_LOW_SPEED_TIME: 60
 jobs:
-  probe:
+  units:
+    name: units ${{ matrix.code }} ${{ matrix.on }}
     runs-on: macos-26
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [old, new]
+        on: [phone, mac]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: iPhone
+          fetch-depth: 0
+      - if: ${{ matrix.code == 'old' }}
+        run: git fetch origin main && git checkout origin/main -- clients/apple/Sources
+      - if: ${{ matrix.on == 'phone' }}
         working-directory: clients/apple
         run: |
           udid="$(xcrun simctl list devices available --json | jq -r '[.devices | to_entries[] | select(.key | contains(".SimRuntime.iOS-")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')"
           xcrun simctl boot "$udid"
-          xcodebuild test -scheme HimawariKit-Package -destination "platform=iOS Simulator,id=$udid" -only-testing:HimawariChatTests/LineEdgeProbeTests -only-testing:HimawariChatTests/AnswerLayoutTests -derivedDataPath "$RUNNER_TEMP/iphone" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | grep -E "PROBE|error:|Test |TEST " | tail -300
-      - name: Mac
-        if: always()
-        run: swift test --package-path clients/apple --filter "LineEdgeProbeTests" 2>&1 | grep -E "PROBE|error:|Test " | tail -300
+          xcodebuild test -scheme HimawariKit-Package -destination "platform=iOS Simulator,id=$udid" -only-testing:HimawariChatTests/AnswerLayoutTests -only-testing:HimawariChatTests/ChatFontTests -only-testing:HimawariChatTests/AnswerSelectionTests -derivedDataPath "$RUNNER_TEMP/iphone" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | grep -E "error:|Test |TEST |recorded an issue|Suite" | cut -c1-600 | awk '/recorded an issue/{n++; if(n>25) next} {print}' | tail -200
+      - if: ${{ matrix.on == 'mac' }}
+        run: swift test --package-path clients/apple --filter "HimawariChatTests" 2>&1 | grep -E "error:|Test |TEST |recorded an issue|Suite" | cut -c1-600 | awk '/recorded an issue/{n++; if(n>25) next} {print}' | tail -200
+  screens:
+    name: screens ${{ matrix.code }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [old, new]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - if: ${{ matrix.code == 'old' }}
+        run: git fetch origin main && git checkout origin/main -- clients/apple/Sources
+      - run: python3 clients/apple/scripts/line-edge-scene.py
+      - env:
+          HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
+        run: bash clients/apple/scripts/ui-review.sh --only next-22-chat-mixed-words --out "$RUNNER_TEMP/screens"
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: screens-${{ matrix.code }}
+          path: ${{ runner.temp }}/screens
+          retention-days: 7

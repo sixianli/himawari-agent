@@ -296,4 +296,60 @@ struct AnswerLayoutTests {
         let font = box.string.attribute(NSAttributedString.Key(kCTFontAttributeName as String), at: code.location, effectiveRange: nil) as! CTFont
         #expect(CTFontGetSize(font) == size * DesignTokens.Chat.answerCodeShare)
     }
+
+    private func font(_ string: NSAttributedString, at index: Int) -> CTFont {
+        string.attribute(NSAttributedString.Key(kCTFontAttributeName as String), at: index, effectiveRange: nil) as! CTFont
+    }
+
+    private static let mixed = [
+        "- 住在青空カレッジ北町校附近，学校对时间要求很严；计划 2031 年 6 月底搬家，之后长期留在当地做设计。\n- 住在青空カレッジ北町校，店里很忙",
+        "- 做事习惯很“工程师”：Git 按来源和验证边界拆 commit，从不 `git add -A`；主力电脑 8GB，家里还有 study-home，Docker 优先放服务器跑。青空ソフト",
+        "- 店里目标很明确：北京的 AI 应用/Agent 或 Java 后端岗，期望很高；12 月 15 日已拿到青空ソフト株式会社的通知，正准备材料。",
+        "1. 中文母语，日语能力考试（144 分）已过，12 月刚考完，自评“一般”，读和写都行，カレッジ\n   - 缩进的一条：从那覇空港出发，边走边拍，**界面、对话框**和“拆开看”都要写进笔记 `边界.md` 里",
+        "雨を避けるなら、14時半に出発します。途中の駅で乗り換えて、夕方までに宿へ着く予定です。\n\n> 引用里也有カレッジ，长长的一句话说到规矩、边界、拆开、对齐，还有验证来源。",
+    ]
+
+    @Test(arguments: [ChatFontChoice.system, .serif, .family("Georgia")], [0.8, 1, 1.5] as [CGFloat])
+    func noLineOfAMixedAnswerIsDrawnPastTheSpaceItHas(face: ChatFontChoice, scale: CGFloat) {
+        for (index, text) in Self.mixed.enumerated() {
+            for width in stride(from: 260, through: 348, by: scale == 1 ? 1 : 4) as StrideThrough<CGFloat> {
+                let layout = AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: width, bodyScale: scale, displayScale: 3, face: face))
+                for box in boxes(layout) where !box.spoken.isEmpty {
+                    let room = width - box.frame.minX
+                    let whole = box.string.string as NSString
+                    for line in box.lines {
+                        let drawn = CTLineGetBoundsWithOptions(line.line, .useGlyphPathBounds).maxX
+                        #expect(line.width <= room + 0.02 && drawn <= room + 0.5, "\(face.stored) text \(index) at \(width): \(line.width), drawn to \(drawn), has \(room): \(whole.substring(with: line.range))")
+                    }
+                    #expect(box.marks.allSatisfy { $0.rect.maxX <= room + 0.5 }, "\(face.stored) text \(index) at \(width) code reaches \(box.marks.map(\.rect.maxX)), has \(room)")
+                }
+            }
+        }
+    }
+
+    @Test(arguments: [ChatFontChoice.system, .serif, .family("Georgia")])
+    func everyCharacterIsDrawnWithTheFontItWasMeasuredWith(face: ChatFontChoice) {
+        for text in Self.mixed {
+            for box in boxes(AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: 300, displayScale: 3, face: face))) {
+                let whole = box.string.string as NSString
+                for run in box.lines.flatMap({ CTLineGetGlyphRuns($0.line) as! [CTRun] }) {
+                    let range = CTRunGetStringRange(run)
+                    let words = whole.substring(with: NSRange(location: range.location, length: range.length))
+                    guard words.contains(where: { !$0.isWhitespace && $0 != "\u{200B}" }) else { continue }
+                    let drawn = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String] as! CTFont
+                    let given = font(box.string, at: range.location)
+                    #expect(CTFontCopyPostScriptName(drawn) == CTFontCopyPostScriptName(given), "\(words) was given \(given) and drawn with \(drawn)")
+                }
+            }
+        }
+    }
+
+    @Test(arguments: [ChatFontChoice.system, .serif])
+    func aChineseSentenceWithAJapaneseNameKeepsOneFontForItsChineseCharacters(face: ChatFontChoice) throws {
+        let text = "住在青空カレッジ北町校附近，学校对时间要求很严，按来源和验证边界拆开"
+        let box = try #require(boxes(AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: 300, displayScale: 3, face: face))).first)
+        let whole = box.string.string as NSString
+        let names = (0..<whole.length).filter { (0x4E00...0x9FFF).contains(whole.character(at: $0)) }.map { CTFontCopyPostScriptName(font(box.string, at: $0)) as String }
+        #expect(Set(names).count == 1, "\(Set(names))")
+    }
 }

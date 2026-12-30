@@ -73,6 +73,7 @@ enum AnswerPad {
 struct AnswerFlow {
     private static let tolerance: CGFloat = 0.01
     private static let kept: CGFloat = 0.05
+    private static let tries = 4
     private static let narrowest: CGFloat = 0.6
     private static let blanks: Set<unichar> = [0x09, 0x0A, 0x20, 0x200B, 0x3000]
 
@@ -104,9 +105,24 @@ struct AnswerFlow {
             let shown = NSRange(location: line.location, length: last + 1 - line.location)
             let points = TextSpacing.stretchable(in: string.string, line: shown, code: boxes).filter { $0.length == 1 }
             guard !points.isEmpty, left / CGFloat(points.count) <= size * TextSpacing.gapShare else { continue }
-            for point in points { set.addKern(left / CGFloat(points.count), at: point) }
+            let share = share(of: left, over: points, in: set.attributedSubstring(from: line), from: line.location, within: width - Self.kept)
+            guard share > 0 else { continue }
+            for point in points { set.addKern(share, at: point) }
         }
         return (set, breaks)
+    }
+
+    private func share(of left: CGFloat, over points: [NSRange], in line: NSAttributedString, from start: Int, within width: CGFloat) -> CGFloat {
+        let whole = NSRange(location: 0, length: line.length)
+        var share = left / CGFloat(points.count)
+        for _ in 0..<Self.tries where share > 0 {
+            let stretched = NSMutableAttributedString(attributedString: line)
+            for point in points { stretched.addKern(share, at: NSRange(location: point.location - start, length: 1)) }
+            let over = Self.width(of: CTLineCreateWithAttributedString(stretched), whole, in: stretched) - width
+            if over <= Self.tolerance, over >= -Self.kept { return share }
+            share -= over / CGFloat(points.count)
+        }
+        return 0
     }
 
     static func lastVisible(in line: NSRange, of string: NSAttributedString) -> Int? {
