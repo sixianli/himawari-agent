@@ -22,44 +22,33 @@ env:
 jobs:
   send-bench:
     name: apple/send-bench
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'send-bench' }}
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
-        timeout-minutes: 1
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: node scripts/ci/pr-rerun-merge.mjs
-      - name: 编译开了优化的调试版 iPhone App（模拟器）
-        run: >-
-          xcodebuild build
-          -project clients/apple/App/Himawari.xcodeproj
-          -scheme Himawari
-          -configuration Debug
-          -destination 'generic/platform=iOS Simulator'
-          -derivedDataPath "$RUNNER_TEMP/dd"
-          ARCHS=arm64
-          ONLY_ACTIVE_ARCH=YES
-          SWIFT_OPTIMIZATION_LEVEL=-O
-          COMPILER_INDEX_STORE_ENABLE=NO
-          CODE_SIGNING_ALLOWED=NO
-          -quiet
-      - name: 长对话里发一条消息，量首帧是否空白和主线程卡顿
-        env:
-          TURNS: ${{ inputs.turns || '60,300,600,1500' }}
-        run: >-
-          bash clients/apple/scripts/send-bench.sh
-          --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
-          --turns "$TURNS"
-          --out "$RUNNER_TEMP/send-bench"
-      - if: ${{ always() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: send-bench
-          path: ${{ runner.temp }}/send-bench/*.json
-          if-no-files-found: ignore
-          retention-days: 14
+      - name: 看这台机器上哪个 iOS 模拟器开机最慢、内存占在哪
+        timeout-minutes: 38
+        run: |
+          set +e
+          xcodebuild -version; xcrun simctl runtime list -v | head -80; xcrun simctl help runtime | head -30
+          xcrun simctl runtime dyld_shared_cache list 2>&1 | head -30
+          sudo mdutil -a -i off >/dev/null
+          look() { top -l 2 -s 2 -n 6 -o cpu -stats pid,command,cpu,mem | awk '/^Processes:/{n++} n==2' | grep -E "Processes|Load|CPU usage|PhysMem|^[0-9]" | cut -c1-150 | sed "s/^/PROBE $1 /"; }
+          look before
+          for name in 27-2 27-0 27-2; do
+            udid="$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          found = json.load(sys.stdin)["devices"]
+          print(next((d["udid"] for key, value in sorted(found.items()) if key.endswith("iOS-" + sys.argv[1]) for d in value if d["name"].startswith("iPhone")), ""))
+          ' "$name")"
+            echo "PROBE start $name $udid"
+            [ -n "$udid" ] || continue
+            started=$SECONDS
+            xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b >/dev/null
+            echo "PROBE booted $name seconds=$((SECONDS - started))"
+            for at in 0 60 120 180 240 300; do
+              while [ $((SECONDS - started)) -lt $at ]; do sleep 2; done
+              look "$name@$((SECONDS - started))"
+            done
+            top -l 1 -n 12 -o mem -stats pid,command,mem | tail -12 | sed "s/^/PROBE mem $name /"
+            xcrun simctl shutdown "$udid"; sleep 20; look "$name-after-shutdown"
+          done
