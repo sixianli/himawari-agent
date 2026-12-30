@@ -4,6 +4,7 @@ import type {
   JudgmentPort,
   PhoneCaller,
   PhoneCallerHandlers,
+  PhoneConfiguration,
   PhoneLineHandlers,
   PhoneTalkModelPort,
   ProductConfiguration,
@@ -18,6 +19,7 @@ import {
   phoneMonth,
   phonePageText,
 } from "../../apps/agent-service/src/production-phone.ts";
+import { toolsThatCount } from "../../apps/agent-service/src/production-phone-practice.ts";
 import { scope, usePhoneCallStore } from "./phone-calls.fixture.ts";
 
 const NOW = "2026-12-24T03:00:00.000Z";
@@ -99,6 +101,7 @@ const ASKED = {
 async function setup({
   spent = { meteredMicros: 0, billedMicros: 0 },
   onPage = ASKED.number,
+  practice = false,
 } = {}) {
   const frontLines = new VoiceFrontLines();
   const server = createServer();
@@ -210,8 +213,19 @@ async function setup({
   const { store, payloads, protector } = await openStore(() => NOW);
   const failures: string[] = [];
   const checkModel = vi.fn(async () => undefined);
+  const { phone: settings } = configuration.runPolicy as {
+    readonly phone: PhoneConfiguration;
+  };
   const phone = createProductionPhone({
-    configuration,
+    configuration: practice
+      ? ({
+          ...configuration,
+          runPolicy: {
+            ...configuration.runPolicy,
+            phone: { ...settings, line: { ...settings.line, endpoint: "PJSIP/practice" } },
+          },
+        } as ProductConfiguration)
+      : configuration,
     resolveSecret: async () => "secret",
     store,
     payloads,
@@ -281,6 +295,7 @@ async function setup({
       },
     };
   };
+  const cards: string[] = [];
   const place = () =>
     phone.tool.place(
       {
@@ -288,10 +303,16 @@ async function setup({
         toolCallId: "call-1",
         arguments: ASKED,
       } as unknown as RuntimeToolInvocation,
-      { authorize: async () => undefined },
+      {
+        authorize: async ({ preview }) => {
+          cards.push(preview);
+        },
+      },
     );
   return {
     calls,
+    cards,
+    phone,
     listened,
     recorded,
     store,
@@ -331,6 +352,53 @@ describe("the phone as the production service puts it together", () => {
     expect(told[0]).toContain("鮨みなと");
     expect(told[0]).toContain("あいにく満席です。");
     expect(failures).toEqual([]);
+  }, 15_000);
+
+  it("[ADR-0402] a practice call says so on the card, on the page and in the chat, and keeps the mark from the shop", async () => {
+    const { place, cards, phone, told, said, talked, failures, shopSays } = await setup({
+      practice: true,
+    });
+    expect(await place()).toMatchObject({
+      status: "placed",
+      practice: expect.stringContaining("什么也没有订下"),
+    });
+    expect(cards[0]).toContain("不会打给店家");
+    expect(
+      await phone.control.query({ schemaVersion: "2", type: "phone.read", payload: {} } as never),
+    ).toMatchObject({ payload: { number: "只练习，还没有号码" } });
+    await vi.waitFor(() => expect(said.at(-1)).toContain(ASKED.opening_request), {
+      timeout: 6_000,
+    });
+    shopSays("あいにく満席です。");
+    await vi.waitFor(() => expect(told).toHaveLength(1), { timeout: 6_000 });
+    expect(told[0]).toContain("打给 鮨みなと（练习）\n这是练习电话");
+    expect(talked.join()).not.toContain("练习");
+    expect(failures).toEqual([]);
+  }, 15_000);
+
+  it("[ADR-0402] does not count practice as being able to phone a shop", () => {
+    const tools = [
+      { name: "phone_call_place" },
+      { name: "phone_call_stop" },
+      { name: "web_fetch" },
+    ];
+    expect(toolsThatCount(tools, "PJSIP/practice")).toEqual([{ name: "web_fetch" }]);
+    expect(toolsThatCount(tools, "PJSIP/{number}@line")).toEqual(tools);
+    expect(toolsThatCount(tools, undefined)).toEqual(tools);
+  });
+
+  it("[ADR-0402] a real call never carries the practice mark", async () => {
+    const { place, cards, phone, told, said, shopSays } = await setup();
+    expect(await place()).not.toHaveProperty("practice");
+    expect(
+      await phone.control.query({ schemaVersion: "2", type: "phone.read", payload: {} } as never),
+    ).toMatchObject({ payload: { number: "050-1234-5678" } });
+    await vi.waitFor(() => expect(said.at(-1)).toContain(ASKED.opening_request), {
+      timeout: 6_000,
+    });
+    shopSays("あいにく満席です。");
+    await vi.waitFor(() => expect(told).toHaveLength(1), { timeout: 6_000 });
+    expect([...cards, ...told].join()).not.toContain("练习");
   }, 15_000);
 
   it("[ADR-0402] answers a stranger with a recording that gives nothing away and passes the message on", async () => {

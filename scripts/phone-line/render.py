@@ -5,7 +5,7 @@ import re
 import sys
 
 PRIVATE_NETWORKS = ('127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')
-ACCOUNT = re.compile(r'(?P<user>[A-Za-z0-9._+-]{1,128}):(?P<password>[!-~]{1,128})@(?P<domain>[A-Za-z0-9.-]{1,253}(?::[0-9]{1,5})?)')
+ACCOUNT = re.compile(r'(?P<user>[A-Za-z0-9._+-]{1,128}):(?P<password>[!-~]{1,128})@(?P<domain>[A-Za-z0-9.-]{1,253}(?::[0-9]{1,5})?)(?:/(?P<practice>[A-Za-z0-9._+-]{1,128}))?')
 
 
 def refuse(code):
@@ -26,6 +26,11 @@ def section(name, *lines):
 def files(settings, account, public_address, ari_password):
     sip, sound = settings['sip'], settings['sound']
     server, user = 'sip:' + account['domain'], account['user']
+    calling = (('type', 'endpoint'), ('transport', 'udp'), ('context', 'incoming'), ('disallow', 'all'), ('allow', 'ulaw,alaw'), ('outbound_auth', 'line-account'), ('from_user', user), ('from_domain', account['domain'].split(':')[0]), ('direct_media', 'no'), ('rtp_symmetric', 'yes'), ('force_rport', 'yes'), ('rewrite_contact', 'yes'))
+    practice = [] if account['practice'] is None else [
+        section('practice', ('type', 'aor'), ('contact', 'sip:' + account['practice'] + '@' + account['domain'])),
+        section('practice', *calling, ('aors', 'practice')),
+    ]
     return {
         'asterisk.conf': '\n'.join([
             section('directories', ('astetcdir', '/etc/asterisk'), ('astmoddir', '/opt/asterisk/lib/asterisk/modules'), ('astvarlibdir', '/var/lib/asterisk'), ('astdatadir', '/var/lib/asterisk'), ('astdbdir', '/run/asterisk'), ('astspooldir', '/run/asterisk'), ('astrundir', '/run/asterisk'), ('astlogdir', '/run/asterisk')),
@@ -44,8 +49,9 @@ def files(settings, account, public_address, ari_password):
             section('line-account', ('type', 'auth'), ('auth_type', 'userpass'), ('username', user), ('password', account['password'].replace(';', '\\;'))),
             section('line-registration', ('type', 'registration'), ('transport', 'udp'), ('outbound_auth', 'line-account'), ('server_uri', server), ('client_uri', 'sip:' + user + '@' + account['domain']), ('contact_user', user), ('line', 'yes'), ('endpoint', 'line'), ('expiration', sip['expiresSeconds']), ('retry_interval', sip['retrySeconds']), ('forbidden_retry_interval', sip['refusedRetrySeconds']), ('auth_rejection_permanent', 'no'), ('max_retries', 4294967295)),
             section('line', ('type', 'aor'), ('contact', server), ('qualify_frequency', sip['keepAliveSeconds'])),
-            section('line', ('type', 'endpoint'), ('transport', 'udp'), ('context', 'incoming'), ('disallow', 'all'), ('allow', 'ulaw,alaw'), ('aors', 'line'), ('outbound_auth', 'line-account'), ('from_user', user), ('from_domain', account['domain'].split(':')[0]), ('direct_media', 'no'), ('rtp_symmetric', 'yes'), ('force_rport', 'yes'), ('rewrite_contact', 'yes')),
+            section('line', *calling, ('aors', 'line')),
             section('line', ('type', 'identify'), ('endpoint', 'line'), ('match', account['domain'].split(':')[0])),
+            *practice,
         ]),
     }
 

@@ -35,6 +35,7 @@ on:
           connection-probe 查 GitHub 授权为什么连不上：看配置、密钥读不读得到、GitHub 两个授权地址怎么答、已存的连接是什么状态，不打印密钥；
           cache-probe 用服务账号经 Magpie（模型网关）发几次很小的模型请求，看缓存有没有写入和读到、目录里每个模型的字段，要花几美分，不打印钥匙和回答；
           gateway-models 不填 payload 只看网关放出了哪些模型、还压着哪些；填型号名（空格隔开，最多 20 个）就放出来，并让网关每天重取一次目录；
+          magpie-update 不填 payload 只看生产机上的 Magpie（模型网关）是哪一版、能退回哪一版、每天自动升级开没开；填 now 就换成最新版：用 Magpie 自带的升级下载并核对官方签名，用真实配置的副本试跑，换程序、重启，聊天和判断的模型各问一句，答不上来就自动换回旧版；填 back 就退回上一版；填 auto-on 或 auto-off 开关每天的自动升级；有回答正在写时等它写完；
           judge-check 把生产配置里每个做判断的模型各问一句“晴天天空是不是蓝的”，打印答没答上来和毫秒数，有一个答不上来就报红；再用编的、和挑旧对话一样大的题连问三遍、歇 100 秒再问一遍，打印每遍多少毫秒、答了几段，只量不报红；
           judge-install 在生产的 Magpie 里加上只做判断的供应商 jev（照 main 的生产配置加模型，用 opencode-go 已有的钥匙，钥匙不打印也不进命令行），已经有就不动，加完照样各问一句；
           eval-chats 用正在服务的版本只读导出全部对话（密码类内容扣留不导出），只用 scripts/operations/eval-export.pub.pem 加密后打印，明文只有条数；
@@ -97,6 +98,7 @@ on:
           - connection-probe
           - cache-probe
           - gateway-models
+          - magpie-update
           - judge-check
           - judge-install
           - eval-chats
@@ -129,7 +131,7 @@ on:
           - masking-gap
           - typed-secret-count
       payload:
-        description: 给 eval-record、real-jobs 和 gateway-models 用：eval-record 填 scripts/evals/round-transport.mjs seal 打出的成绩；real-jobs 不填只看，填 scripts/operations/real-jobs-transport.mjs seal 封好的清单就开跑；gateway-models 不填只看，填型号名（空格隔开）就放出来
+        description: 给 eval-record、real-jobs、gateway-models 和 magpie-update 用：eval-record 填 scripts/evals/round-transport.mjs seal 打出的成绩；real-jobs 不填只看，填 scripts/operations/real-jobs-transport.mjs seal 封好的清单就开跑；gateway-models 不填只看，填型号名（空格隔开）就放出来；magpie-update 不填只看，填 now 就升到最新版，填 back 就退回，填 auto-on 或 auto-off 开关自动升级
         required: false
         type: string
       at:
@@ -202,7 +204,7 @@ jobs:
           set +e
           attempt=1
           while :; do
-            if [ "$ACTION" = eval-record ] || [ "$ACTION" = real-jobs ] || [ "$ACTION" = gateway-models ]; then
+            if [ "$ACTION" = eval-record ] || [ "$ACTION" = real-jobs ] || [ "$ACTION" = gateway-models ] || [ "$ACTION" = magpie-update ]; then
               printf '%s\n' "$PAYLOAD" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
               status="${PIPESTATUS[1]}"
             elif [ "$ACTION" = heartbeat-install ]; then
@@ -231,12 +233,12 @@ jobs:
               status="${PIPESTATUS[0]}"
             fi
             [ "$status" = 75 ] && [ "$attempt" -lt "$OPS_BUSY_ATTEMPTS" ] || break
-            echo "OPS_BUSY_WAIT attempt=$attempt 上线占着部署锁，${OPS_BUSY_WAIT_SECONDS} 秒后再试"
+            echo "OPS_BUSY_WAIT attempt=$attempt 上线占着部署锁，或者有回答正在写，${OPS_BUSY_WAIT_SECONDS} 秒后再试"
             sleep "$OPS_BUSY_WAIT_SECONDS"
             attempt=$((attempt + 1))
           done
           set -e
-          { echo '```'; grep -E '^OPS_(BUSY_WAIT|DB_|KEEPALIVE|FROM|SERVICE|HOST|JOURNAL|RUNS|RESTARTED|REFUSED|DONE|CONFIG|OWNER|MODEL|WEB|SEALED_END|SEALED_FAILED|TIMELINE|TREE|RULES|MEMTENT|TOOLCTX|BUDGET|EVAL|HEARTBEAT|TESTFLIGHT|VOICE_FRONT|COMPUTERS|PROBE|ERRAND |ERRANDS|WALK|ASK|OWN_USE|DAY_REVIEW|DRAFT|DEPLOY|BACKUP|PUSH|PHONE_LINE|CHAT_APPS|SPEECH|CONNECTION|CACHE_PROBE|JUDGE|RESTORE)' ops.log | cut -c1-2000 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; grep -E '^OPS_(BUSY_WAIT|DB_|KEEPALIVE|FROM|SERVICE|HOST|JOURNAL|RUNS|RESTARTED|REFUSED|DONE|CONFIG|OWNER|MODEL|MAGPIE|WEB|SEALED_END|SEALED_FAILED|TIMELINE|TREE|RULES|MEMTENT|TOOLCTX|BUDGET|EVAL|HEARTBEAT|TESTFLIGHT|VOICE_FRONT|COMPUTERS|PROBE|ERRAND |ERRANDS|WALK|ASK|OWN_USE|DAY_REVIEW|DRAFT|DEPLOY|BACKUP|PUSH|PHONE_LINE|CHAT_APPS|SPEECH|CONNECTION|CACHE_PROBE|JUDGE|RESTORE)' ops.log | cut -c1-2000 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" = 64 ] && grep -qE '^OPS_REFUSED [A-Z_]+_(AT|SINCE|INPUT)_INVALID:' ops.log; then
             echo "::warning::派的时候输入写错了，生产机上什么都没有执行，也没有结果，照 OPS_REFUSED 那一行改好重派。它不是生产故障，所以不记成失败去拦别的 PR（事故 I-261225-c2ru）"
             exit 0

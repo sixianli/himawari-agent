@@ -1349,6 +1349,8 @@ export class SqliteDurableAdapters {
   runLogRetention(): RunLogRetentionPort {
     return Object.freeze<RunLogRetentionPort>({
       expire: (input) => this.context.write("runLogRetention.expire", input),
+      expireThreadEvents: (input) =>
+        this.context.write("runLogRetention.expireThreadEvents", input),
       purgeLegacy: (input) => this.context.write("runLogRetention.purgeLegacy", input),
     });
   }
@@ -1689,9 +1691,6 @@ export class SqliteDurableAdapters {
           turnId,
           atOrBeforeWatermark,
         }),
-      projectSearch: (input) => this.context.write("thread.projectSearch", { input }),
-      projectTitleSearch: (input) => this.context.write("thread.projectTitleSearch", { input }),
-      search: (query) => this.context.read("thread.search", { query }),
       inspectDeletionImpact: (ownerId, agentId, threadId) =>
         this.context.read("thread.inspectDeletionImpact", { ownerId, agentId, threadId }),
       resolveDeletionTask: (input) => this.context.write("thread.resolveDeletionTask", { input }),

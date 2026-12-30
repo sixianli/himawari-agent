@@ -50,6 +50,11 @@ import {
   PhoneCallLockScreen,
   type PhoneCallLockScreenOptions,
 } from "./production-phone-lock-screen.js";
+import {
+  PRACTICE_NUMBER_SHOWN,
+  phoneIsPractice,
+  withoutPracticeMark,
+} from "./production-phone-practice.js";
 
 const PACE: PhoneCallPace = {
   waitAfterShopMs: 600,
@@ -153,6 +158,7 @@ export function createProductionPhone(options: ProductionPhoneOptions): Producti
   const phone = configuration.runPolicy?.phone;
   if (!phone) return null;
   if (!judgment || !models.phoneTalk) throw new Error("PHONE_PARTS_REQUIRED");
+  const practice = phoneIsPractice(phone.line.endpoint);
   const secret = (secretRef: string) => {
     const required = resolveConfiguredSecretRequirement(configuration, secretRef);
     if (!required) throw new Error("PHONE_SECRET_REQUIRED");
@@ -236,10 +242,11 @@ export function createProductionPhone(options: ProductionPhoneOptions): Producti
       run: (request) =>
         runPhoneCall(
           { fronts, lines, model, judge, pace: PACE, recordings, onFailure: failed("call") },
-          request,
+          { ...request, card: withoutPracticeMark(request.card) },
         ),
       onFailure: failed("translate"),
     }),
+    remembersRefusals: !practice,
     tell: (file) => results.tell(file),
     onFailure: failed("desk"),
   });
@@ -279,13 +286,14 @@ export function createProductionPhone(options: ProductionPhoneOptions): Producti
       callbackNumber: shownPhoneNumber(phone.number),
       shopTimeZone: phone.timeZone,
       askForMinutes: ASK_FOR_MINUTES,
+      practice,
       now: () => clock.now(),
     }),
     control: new ProductionPhoneControl({
       scope,
       desk,
       live,
-      number: phone.number,
+      number: practice ? PRACTICE_NUMBER_SHOWN : shownPhoneNumber(phone.number),
       shownNumber: shownPhoneNumber,
       shopTimeZone: phone.timeZone,
       clock,
