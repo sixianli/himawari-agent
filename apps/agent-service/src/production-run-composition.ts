@@ -156,6 +156,9 @@ export interface ProductionRunCompositionOptions {
   readonly externalContent?: Pick<ContextExternalContent, "mark" | "markRunSource" | "read">;
   readonly toolRefusalLimits?: ToolRefusalConfiguration;
   readonly endings?: RunEndingReviewPort;
+  readonly openingExpired?: NonNullable<
+    PiAgentRuntimeAdapterDependencies["openingWords"]
+  >["expired"];
   readonly generateTitle?: (
     request: MemoryWorkRequest,
     prompt: string,
@@ -240,7 +243,10 @@ export interface ProductionRunCompositionOptions {
   readonly backgroundCommands?: ProductionBackgroundCommands;
   readonly resumeBackgroundCommands?: ProductionBackgroundRunsOptions["resume"];
   readonly nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"];
-  readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed" | "toolProgress" | "thought">;
+  readonly live?: Pick<
+    ExecutionLiveFeed,
+    "assistantText" | "withdraw" | "changed" | "toolProgress" | "thought"
+  >;
   readonly answersInTime?: Omit<AnswersInTime, "applies" | "onThoughtTold">;
   readonly modelUsage?: ModelUsageRecording;
   readonly runObservations?: RunObservationRecording;
@@ -711,6 +717,15 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(promptBundles ? { promptBundles } : {}),
     account: (runId) => accounts.read(runId),
     ...(options.endings ? { endings: options.endings } : {}),
+    ...(options.openingExpired
+      ? {
+          openingWords: {
+            expired: options.openingExpired,
+            withdrawn: ({ threadId, runId }, { timestamp }) =>
+              options.live?.withdraw({ threadId, runId, timestamp }),
+          },
+        }
+      : {}),
     tools: timings.methods(
       options.tools,
       {

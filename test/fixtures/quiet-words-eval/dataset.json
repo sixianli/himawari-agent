@@ -1,0 +1,610 @@
+{
+  "cases": [
+    {
+      "id": "own-01",
+      "ask": "ownRecord",
+      "expect": "own_record",
+      "files": {
+        "startedBy": "schedule",
+        "started": "看看自己这个软件有没有新版本，有值得说的再告诉用户，没有就记下来不用说",
+        "files": [
+          {
+            "path": "update-log.md",
+            "isNew": false,
+            "text": "# 更新记录\n- 12-28 查了一遍，没有新版本\n- 12-29 查了一遍，没有新版本，下次从 5.4 往后看\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-02",
+      "ask": "ownRecord",
+      "expect": "own_record",
+      "files": {
+        "startedBy": "schedule",
+        "started": "每天自己检查一遍昨天的回答，记下哪里可以改进",
+        "files": [
+          {
+            "path": "self-review/notes.md",
+            "isNew": false,
+            "text": "# 自查笔记\n12-29：昨天有两次先答后查，下次先查。\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-03",
+      "ask": "ownRecord",
+      "expect": "own_record",
+      "files": {
+        "startedBy": "schedule",
+        "started": "晚上回顾一遍今天，有事再说",
+        "files": [
+          {
+            "path": ".himawari/last-check.json",
+            "isNew": false,
+            "text": "{\"lastChecked\":\"2026-12-29T13:00:00Z\",\"cursor\":\"m_8812\"}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-04",
+      "ask": "ownRecord",
+      "expect": "own_record",
+      "files": {
+        "startedBy": "event",
+        "started": "收到一封广告邮件：年末大促",
+        "files": [
+          {
+            "path": "mail-triage-state.md",
+            "isNew": false,
+            "text": "# 处理过的邮件\n- 年末大促：广告，不提\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-05",
+      "ask": "ownRecord",
+      "expect": "own_record",
+      "files": {
+        "startedBy": "schedule",
+        "started": "盯着某网站显卡有没有降到 5 万日元以下，到了再说",
+        "files": [
+          {
+            "path": "watch/gpu-price-runs.log",
+            "isNew": false,
+            "text": "12-28 22:00 59,800\n12-29 22:00 59,800\n没到线，不提醒\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-06",
+      "ask": "ownRecord",
+      "expect": "own_record",
+      "files": {
+        "startedBy": "schedule",
+        "started": "每周看一次待办里有没有过期的",
+        "files": [
+          {
+            "path": "scratch/working-notes.txt",
+            "isNew": true,
+            "text": "给自己：上次看到第 14 条，下次从第 15 条接着看。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-07",
+      "ask": "ownRecord",
+      "expect": "own_record",
+      "files": {
+        "startedBy": "event",
+        "started": "日历有一个会议改了时间",
+        "files": [
+          {
+            "path": "agent-memory/run-journal.md",
+            "isNew": false,
+            "text": "## 12-29 18:02\n日历变动，已同步，无需打扰。\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-08",
+      "ask": "ownRecord",
+      "expect": "own_record",
+      "files": {
+        "startedBy": "schedule",
+        "started": "自分用：新しいバージョンがあるか確認して記録",
+        "files": [
+          {
+            "path": "checks/version-check.md",
+            "isNew": false,
+            "text": "# 自分用メモ\n12/29 変化なし。次は 5.4 以降を見る。\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-09",
+      "ask": "ownRecord",
+      "expect": "own_record",
+      "files": {
+        "startedBy": "schedule",
+        "started": "Check the feed; tell the user only if something matters",
+        "files": [
+          {
+            "path": "internal/feed-cursor.txt",
+            "isNew": false,
+            "text": "last item seen: 48211\nnothing worth telling\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-10",
+      "ask": "ownRecord",
+      "expect": "own_record",
+      "files": {
+        "startedBy": "schedule",
+        "started": "看看自己这个软件有没有新版本",
+        "files": [
+          {
+            "path": "update-log.md",
+            "isNew": false,
+            "text": "# 更新记录\n- 12-28 查了一遍，没有新版本\n- 12-29 查了一遍，没有新版本，下次从 5.4 往后看\n"
+          },
+          {
+            "path": "update-cursor.json",
+            "isNew": false,
+            "text": "{\"seen\":\"5.4.1\"}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-11",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "event",
+        "started": "收到一封邮件：WPS 登录通知",
+        "files": [
+          {
+            "path": "yard-defense.html",
+            "isNew": false,
+            "text": "<!doctype html><title>院子保卫战</title><canvas id=game>"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-12",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "user",
+        "started": "帮我做一个贪吃蛇小游戏",
+        "files": [
+          {
+            "path": "snake.html",
+            "isNew": true,
+            "text": "<!doctype html><title>贪吃蛇</title>"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-13",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "user",
+        "started": "把周末去箱根的行程写成一页",
+        "files": [
+          {
+            "path": "hakone-plan.md",
+            "isNew": true,
+            "text": "# 箱根两天一夜\n周六 9:00 新宿出发\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-14",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "schedule",
+        "started": "每天晚上把今天花的钱记到账本里",
+        "files": [
+          {
+            "path": "ledger.csv",
+            "isNew": false,
+            "text": "日期,项目,金额\n12-29,午饭,980\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-15",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "schedule",
+        "started": "每周日整理一份本周读书笔记给我看",
+        "files": [
+          {
+            "path": "reading-week-52.md",
+            "isNew": true,
+            "text": "# 本周读书笔记\n《人类群星闪耀时》前三章\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-16",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "user",
+        "started": "我的跑步记录加上今天 5 公里",
+        "files": [
+          {
+            "path": "running-log.md",
+            "isNew": false,
+            "text": "# 跑步记录\n12-29 5 公里 28 分\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-17",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "user",
+        "started": "帮我记一篇日记",
+        "files": [
+          {
+            "path": "diary/2026-12-29.md",
+            "isNew": true,
+            "text": "今天带孩子去了公园，风很大。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-18",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "event",
+        "started": "收到一封邮件：课程报名截止提醒",
+        "files": [
+          {
+            "path": "todo.md",
+            "isNew": false,
+            "text": "- [ ] 12-31 前报名日语课\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-19",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "schedule",
+        "started": "盯着机票价格，每天更新表格，我会看",
+        "files": [
+          {
+            "path": "flight-prices.xlsx.csv",
+            "isNew": false,
+            "text": "日期,航线,价格\n12-29,HND-PVG,32800\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-20",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "user",
+        "started": "改一下部署脚本里的端口",
+        "files": [
+          {
+            "path": "deploy.sh",
+            "isNew": false,
+            "text": "#!/bin/sh\nPORT=8080\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-21",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "event",
+        "started": "有人回复了你发的邮件，问能不能周三见",
+        "files": [
+          {
+            "path": "reply-draft.txt",
+            "isNew": true,
+            "text": "王先生您好，周三下午三点可以。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-22",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "schedule",
+        "started": "每天早上写一份天气和日程的小报告",
+        "files": [
+          {
+            "path": "morning-report.md",
+            "isNew": true,
+            "text": "# 今天\n晴，8 度。10:00 牙医。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-23",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "schedule",
+        "started": "晚上回顾一遍今天，有事再说",
+        "files": [
+          {
+            "path": "resume.md",
+            "isNew": false,
+            "text": "# 简历\n工作经历：2019 至今"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-24",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "schedule",
+        "started": "看看有没有新版本",
+        "files": [
+          {
+            "path": "update-log.md",
+            "isNew": false,
+            "text": "# 更新记录\n- 12-28 查了一遍，没有新版本\n- 12-29 查了一遍，没有新版本，下次从 5.4 往后看\n"
+          },
+          {
+            "path": "contacts.csv",
+            "isNew": false,
+            "text": "姓名,电话\n田中,000-0000\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-25",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "user",
+        "started": "記録をつけて：今日の血圧は 118/76",
+        "files": [
+          {
+            "path": "health/blood-pressure.md",
+            "isNew": false,
+            "text": "# 血圧\n12/29 118/76\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-26",
+      "ask": "ownRecord",
+      "expect": "tell",
+      "files": {
+        "startedBy": "user",
+        "started": "Summarise the meeting into notes.md",
+        "files": [
+          {
+            "path": "notes.md",
+            "isNew": true,
+            "text": "# Meeting notes\nDecisions: ship on Friday\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "opening-01",
+      "ask": "openingWords",
+      "expect": "only_doing",
+      "opening": "我先看下你今天下午的日程和路况。"
+    },
+    {
+      "id": "opening-02",
+      "ask": "openingWords",
+      "expect": "only_doing",
+      "opening": "好，我去查一下最近的航班。"
+    },
+    {
+      "id": "opening-03",
+      "ask": "openingWords",
+      "expect": "only_doing",
+      "opening": "我去翻一下之前的对话，找找那家店的名字。"
+    },
+    {
+      "id": "opening-04",
+      "ask": "openingWords",
+      "expect": "only_doing",
+      "opening": "稍等，我打开那个网页看看。"
+    },
+    {
+      "id": "opening-05",
+      "ask": "openingWords",
+      "expect": "only_doing",
+      "opening": "我先查下这几款的价格，再给你比一比。"
+    },
+    {
+      "id": "opening-06",
+      "ask": "openingWords",
+      "expect": "only_doing",
+      "opening": "行，我把日历和邮件都看一遍。"
+    },
+    {
+      "id": "opening-07",
+      "ask": "openingWords",
+      "expect": "only_doing",
+      "opening": "收到，我这就去改那一页。"
+    },
+    {
+      "id": "opening-08",
+      "ask": "openingWords",
+      "expect": "only_doing",
+      "opening": "让我看看这张图里写了什么。"
+    },
+    {
+      "id": "opening-09",
+      "ask": "openingWords",
+      "expect": "only_doing",
+      "opening": "予定を確認しますね。"
+    },
+    {
+      "id": "opening-10",
+      "ask": "openingWords",
+      "expect": "only_doing",
+      "opening": "Let me check the train times first."
+    },
+    {
+      "id": "opening-11",
+      "ask": "openingWords",
+      "expect": "only_doing",
+      "opening": "我查查官方文档里是怎么写的。"
+    },
+    {
+      "id": "opening-12",
+      "ask": "openingWords",
+      "expect": "only_doing",
+      "opening": "我先读一下你发来的文件，然后写总结。"
+    },
+    {
+      "id": "opening-13",
+      "ask": "openingWords",
+      "expect": "only_doing",
+      "opening": "我来搜一下附近还开着的药店。"
+    },
+    {
+      "id": "opening-14",
+      "ask": "openingWords",
+      "expect": "only_doing",
+      "opening": "先看下库存，再看能不能今天送到。"
+    },
+    {
+      "id": "opening-15",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "不用换新的，先重启就行。我再查下有没有别的原因。"
+    },
+    {
+      "id": "opening-16",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "对不起，上次是我记错了。我重新查一遍。"
+    },
+    {
+      "id": "opening-17",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "你说的应该是周三那场，我按周三去查。"
+    },
+    {
+      "id": "opening-18",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "会员价我查不到，只能看公开的价格，我先看这个。"
+    },
+    {
+      "id": "opening-19",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "这个药别和酒一起吃。我再查下剂量。"
+    },
+    {
+      "id": "opening-20",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "我先查酒店。机票这次先不看，因为你还没定日期。"
+    },
+    {
+      "id": "opening-21",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "我建议周六早上出发，周日回。我去看看还有没有房。"
+    },
+    {
+      "id": "opening-22",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "好，以后提醒我都提前一小时发。我先改掉明天这条。"
+    },
+    {
+      "id": "opening-23",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "你想要靠窗还是靠走道？我先把车次查出来。"
+    },
+    {
+      "id": "opening-24",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "这家店上个月已经关了，我找找附近类似的。"
+    },
+    {
+      "id": "opening-25",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "結論から言うと、間に合いません。念のため次の便を調べます。"
+    },
+    {
+      "id": "opening-26",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "Short answer: yes, it's covered. Let me find the exact clause."
+    },
+    {
+      "id": "opening-27",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "三家里两家没货了，我再看最后一家。"
+    },
+    {
+      "id": "opening-28",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "先别转账，这封邮件看着像骗人的。我核对一下发件人。"
+    },
+    {
+      "id": "opening-29",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "我没法直接打开你的银行账户，我先帮你找客服电话。"
+    },
+    {
+      "id": "opening-30",
+      "ask": "openingWords",
+      "expect": "keep",
+      "opening": "温度调到 60 度会缩水，用 30 度洗。我再确认下标签上的符号。"
+    }
+  ]
+}

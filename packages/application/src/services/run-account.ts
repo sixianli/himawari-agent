@@ -146,6 +146,16 @@ function passedOnInMessage(content: readonly unknown[]): string {
     .join("\n\n");
 }
 
+function startsWork(content: readonly unknown[]): boolean {
+  return (
+    !content.some(isOwnerTellCall) &&
+    content.some((part) => {
+      const { type, name } = record(part);
+      return type === "toolCall" && typeof name === "string" && !SILENT_TOOLS.has(name);
+    })
+  );
+}
+
 function replyKey(timestamp: unknown, content: readonly unknown[]): string {
   const calls = content.flatMap((part) =>
     record(part)["type"] === "toolCall" ? [record(part)["id"]] : [],
@@ -166,6 +176,8 @@ export class RunAccount {
     string,
     { name: string; arguments: unknown; reply: number; outcome?: RunStep["outcome"] | "held" }
   >();
+  #opening: { readonly key: string; readonly words: SaidWords } | undefined;
+  #withdrawn = false;
   readonly #results = new Map<string, string>();
   #reply = 0;
   #untold = false;
@@ -183,6 +195,14 @@ export class RunAccount {
 
   get untold(): boolean {
     return this.#untold;
+  }
+
+  get opening(): SaidWords | undefined {
+    return this.#opening?.words;
+  }
+
+  withdrawOpening(): void {
+    this.#withdrawn = true;
   }
 
   get answered(): readonly SaidWords[] {
@@ -227,9 +247,14 @@ export class RunAccount {
   #words(
     keep: (reply: { readonly finished: boolean }, key: string) => boolean,
   ): readonly SaidWords[] {
-    return [...this.#replies.entries()].flatMap(([key, reply]) =>
-      reply.text && keep(reply, key) ? [{ timestamp: reply.timestamp, text: reply.text }] : [],
+    const kept = [...this.#replies.entries()].filter(
+      ([key, reply]) => reply.text && keep(reply, key),
     );
+    const lasting = this.#withdrawn ? kept.filter(([key]) => key !== this.#opening?.key) : kept;
+    return (lasting.length > 0 ? lasting : kept).map(([, { timestamp, text }]) => ({
+      timestamp,
+      text,
+    }));
   }
 
   #observeReply(message: Record<string, unknown>): void {
@@ -241,6 +266,8 @@ export class RunAccount {
     const text = saidInMessage(content);
     if (!finished && !text) return;
     this.#replies.set(key, { timestamp, text, passedOn: passedOnInMessage(content), finished });
+    if (this.#reply === 0 && this.#calls.size === 0 && finished && text && startsWork(content))
+      this.#opening = { key, words: { timestamp, text } };
     this.#reply += 1;
     if (!finished) return;
     if (text || content.some(isMainThreadTellCall)) {
