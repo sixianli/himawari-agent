@@ -4,11 +4,11 @@ import {
   chmodSync,
   cpSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -61,6 +61,11 @@ const property = (unit, name) =>
   command(systemctl, ["show", unit, "--no-pager", "-p", name]).trim().replace(`${name}=`, "");
 const programOf = (unit) => /path=([^ ;]+)/u.exec(property(unit, "ExecStart"))?.[1];
 
+const startsProgram = (unit, binary) => {
+  const started = programOf(unit);
+  return started !== undefined && existsSync(started) && realpathSync(started) === binary;
+};
+
 function answersBeingWritten() {
   const database = new DatabaseSync(env.HIMAWARI_OPS_DATABASE, { readOnly: true });
   try {
@@ -73,9 +78,13 @@ function answersBeingWritten() {
 }
 
 function readHost() {
-  const binary = env.HIMAWARI_OPS_MAGPIE ?? programOf(UNIT);
-  if (!binary || !existsSync(binary) || !lstatSync(binary).isFile())
-    throw new Refusal("PROGRAM_MISSING", `${UNIT} names no regular program file`);
+  const started = env.HIMAWARI_OPS_MAGPIE ?? programOf(UNIT);
+  if (!started || !existsSync(started))
+    throw new Refusal(
+      "PROGRAM_MISSING",
+      `${UNIT} starts ${started ?? "nothing"}, which is not there`,
+    );
+  const binary = realpathSync(started);
   const user = property(UNIT, "User") || "root";
   const home =
     env.HIMAWARI_OPS_MAGPIE_HOME ?? command("getent", ["passwd", user]).trim().split(":")[5];
@@ -93,7 +102,7 @@ function readHost() {
         .map((line) => line.trim().split(/\s+/u)[0] ?? "")
         .filter((name) => name.startsWith("magpie") && name.endsWith(".service")),
     ]),
-  ].filter((unit) => unit === UNIT || programOf(unit) === binary);
+  ].filter((unit) => unit === UNIT || startsProgram(unit, binary));
   const config = JSON.parse(readFileSync(env.HIMAWARI_OPS_CONFIG, "utf8"));
   const primary = config.modelDescriptors.find(
     ({ role, provider }) => role === "primary" && provider === "magpie",
@@ -443,6 +452,7 @@ function look(host) {
     .join(",");
   say("NOW", {
     version: versionOf(host, host.binary),
+    program: host.binary,
     sha256: sha256(host.binary),
     running,
     can_go_back_to: read("previous.json")?.version ?? "nothing",
