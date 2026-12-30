@@ -36,6 +36,7 @@ public final class SensesModel {
     public private(set) var days: [SenseItem: SenseDayLoad] = [:]
     public private(set) var health: HealthLoad?
     public private(set) var healthOnPhone = HealthOnPhone()
+    public private(set) var photoReading: PhotoReadingStatus?
     public private(set) var mirrorCounts: [SenseItem: Int] = [:]
     public private(set) var always: [SenseItem: Bool] = [:]
     public private(set) var working: SenseItem?
@@ -108,6 +109,7 @@ public final class SensesModel {
         for item in items where switchStates[item]?.on == true && authorizations[item] == .notAsked {
             authorizations[item] = await service.requestAuthorization(item)
         }
+        if authorizations[.photos] == .denied { await forgetPhotos() }
         await reloadStatus()
         for item in items where item.isMirror {
             if let count = await service.mirrorCount(item) { mirrorCounts[item] = count }
@@ -291,10 +293,20 @@ public final class SensesModel {
     public func turnOff(_ item: SenseItem) async {
         update(item) { $0.on = false }
         await service.stop(item)
+        if item == .photos { await forgetPhotos() }
         guard item == .health else { return }
         healthOnPhone = HealthOnPhone()
         await service.switchOffHealth()
         await loadHealth()
+    }
+
+    public func loadPhotoReading() async {
+        photoReading = await service.photoReading()
+    }
+
+    private func forgetPhotos() async {
+        await service.forgetPhotos()
+        photoReading = nil
     }
 
     public func setSwitch(_ item: SenseItem, on: Bool) async {

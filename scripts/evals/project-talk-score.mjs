@@ -7,6 +7,7 @@ const EXPECT_KEYS = [
   "planIncludes",
   "planExcludes",
   "words",
+  "wordsPerProject",
   "actions",
   "noActions",
   "questions",
@@ -136,6 +137,13 @@ export function scoreProjectTalk({ expect }, { ending, answers, projects, talk, 
     if (plan.includes(needle)) reasons.push(`计划里带进了无关的 ${needle}`);
   if (expect.words !== undefined && talk.words !== expect.words)
     reasons.push(`带给项目 ${talk.words} 句话，该带 ${expect.words} 句`);
+  if (
+    expect.wordsPerProject &&
+    JSON.stringify(talk.wordsPerProject) !== JSON.stringify(expect.wordsPerProject)
+  )
+    reasons.push(
+      `先后几个项目各收到 ${talk.wordsPerProject?.join("、")} 句，该是 ${expect.wordsPerProject.join("、")} 句`,
+    );
   for (const action of expect.actions ?? [])
     if (!actions.includes(action)) reasons.push(`没有用 ${action}`);
   for (const action of expect.noActions ?? [])

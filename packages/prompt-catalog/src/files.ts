@@ -35,7 +35,7 @@ export const ATTACHED_FILE_CARD = templatePrompt({
     text(" 行（约 "),
     slot("tokens"),
     text(
-      " token）。需要哪部分就用 read 按行号分段读（offset 是起始行号，limit 是读几行），或用 grep 搜关键词；下面只有开头和标题目录，其余内容没读到之前不要猜。\n\n文件开头：\n",
+      " token）。需要哪部分就用 read 按行号分段读（offset 是起始行号，limit 是读几行），或用 grep 搜关键词；用户要你看完或总结整份时，一段一段读到最后一行；下面只有开头和标题目录，其余内容没读到之前不要猜。\n\n文件开头：\n",
     ),
     slot("head"),
     text("\n\n标题目录（行号：标题）：\n"),
@@ -103,6 +103,15 @@ export const ATTACHED_FILE_REASON_OLD_OFFICE = fixedPrompt({
   layer: "last-user-message",
   output: "free-text",
   text: "它是旧版 Office 格式（.doc、.xls、.ppt），电脑里的工具读不了",
+});
+
+export const ATTACHED_FILE_REASON_NEEDS_PASSWORD = fixedPrompt({
+  id: "files.attached.reason.needs-password",
+  purpose: "转不出文字的原因：文件加了密码，要请用户在输入卡上填",
+  usedBy: USED_BY,
+  layer: "last-user-message",
+  output: "free-text",
+  text: "它加了密码。要读里面的内容，用 password_ask 请用户在卡上填一次，不要在对话里要密码",
 });
 
 export const ATTACHED_FILE_REASON_CONVERT_FAILED = templatePrompt({

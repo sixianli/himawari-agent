@@ -44,6 +44,7 @@ interface RunState {
 
 const MESSAGES_PER_READ = 64;
 const LOADED_LIMIT = 64;
+const KEPT_TEXT_LIMIT = 16_000_000;
 const PREPARED_LIMIT = 8;
 
 function isClassification(value: unknown): value is DataClassification {
@@ -92,6 +93,8 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
     { readonly entries: readonly Entry[]; readonly covered: readonly RunId[] }
   >();
   private readonly lastMessages = new Map<string, PayloadRef>();
+  private readonly texts = new Map<PayloadRef, string>();
+  private keptText = 0;
   private readonly prepared = new Map<
     RunId,
     { readonly key: string; readonly state: Promise<RuntimeHistoryState> }
@@ -122,25 +125,26 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
       sameClassification(state.entries[shared]?.dataClassification, input.dataClassification)
     )
       shared += 1;
-    const known = new Map(
+    const known = new Map<string, Entry | Promise<Entry>>(
       state.entries.map((entry) => [`${entry.dataClassification}:${entry.serialized}`, entry]),
     );
     const branches = state.segmentId !== undefined && shared > 0;
-    const entries: Entry[] = branches ? state.entries.slice(0, shared) : [];
-    const items: { position: number; messageRunId: RunId; operationKey: string }[] = [];
-    for (let index = entries.length; index < serialized.length; index += 1) {
-      const text = serialized[index] as string;
-      const entry =
-        known.get(`${input.dataClassification}:${text}`) ??
-        (await this.writeMessage(input.runId, input.dataClassification, text));
-      entries.push(entry);
-      known.set(`${input.dataClassification}:${text}`, entry);
-      items.push({
-        position: index + 1,
-        messageRunId: entry.messageRunId,
-        operationKey: entry.operationKey,
-      });
-    }
+    const kept = branches ? shared : 0;
+    const added = await Promise.all(
+      serialized.slice(kept).map((text) => {
+        const key = `${input.dataClassification}:${text}`;
+        const entry =
+          known.get(key) ?? this.writeMessage(input.runId, input.dataClassification, text);
+        known.set(key, entry);
+        return entry;
+      }),
+    );
+    const entries: readonly Entry[] = [...state.entries.slice(0, kept), ...added];
+    const items = added.map((entry, index) => ({
+      position: kept + index + 1,
+      messageRunId: entry.messageRunId,
+      operationKey: entry.operationKey,
+    }));
     const continues = branches && state.own && shared === state.entries.length;
     const segmentId = continues
       ? (state.segmentId as string)
@@ -272,12 +276,12 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
       throw new Error("RUNTIME_HISTORY_CLASSIFICATION_DENIED");
     for (let start = 0; start < list.items.length; start += MESSAGES_PER_READ) {
       const page = list.items.slice(start, start + MESSAGES_PER_READ);
-      const read = await Promise.all(page.map(({ payloadRef }) => this.readPayload(payloadRef)));
+      const read = await Promise.all(page.map(({ payloadRef }) => this.messageText(payloadRef)));
       page.forEach((item, index) => {
-        const message = read[index];
-        messages.push(message);
+        const serialized = read[index] as string;
+        messages.push(JSON.parse(serialized));
         entries.push({
-          serialized: JSON.stringify(message),
+          serialized,
           dataClassification: item.dataClassification,
           messageRunId: item.messageRunId,
           operationKey: item.operationKey,
@@ -286,6 +290,30 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
       });
     }
     return { messages, entries, coveredRunIds: list.coveredRunIds };
+  }
+
+  private messageText(payloadRef: PayloadRef): string | Promise<string> {
+    const kept = this.texts.get(payloadRef);
+    if (kept === undefined) return this.readMessageText(payloadRef);
+    this.keepText(payloadRef, kept);
+    return kept;
+  }
+
+  private async readMessageText(payloadRef: PayloadRef): Promise<string> {
+    const serialized = JSON.stringify(await this.readPayload(payloadRef));
+    this.keepText(payloadRef, serialized);
+    return serialized;
+  }
+
+  private keepText(payloadRef: PayloadRef, serialized: string): void {
+    this.keptText += serialized.length - (this.texts.get(payloadRef)?.length ?? 0);
+    this.texts.delete(payloadRef);
+    this.texts.set(payloadRef, serialized);
+    for (const [oldest, text] of this.texts) {
+      if (this.keptText <= KEPT_TEXT_LIMIT) break;
+      this.texts.delete(oldest);
+      this.keptText -= text.length;
+    }
   }
 
   private async recordedHead(reference: LegacyRuntimeHistoryReference): Promise<ConversationHead> {
@@ -331,6 +359,7 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
       operationKey,
       payload,
     });
+    this.keepText(receipt.ref, serialized);
     return {
       serialized,
       dataClassification,

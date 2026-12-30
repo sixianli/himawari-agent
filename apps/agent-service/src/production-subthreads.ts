@@ -44,6 +44,7 @@ import {
   ApplicationPortError,
   classificationRank,
   type DurableSchedule,
+  dateTimeFormat,
   evaluateDurableSchedule,
   executionToolItemId,
   highestClassification,
@@ -110,6 +111,7 @@ import {
   TOOL_WAIT_RESULT,
 } from "@himawari-agent/prompt-catalog";
 import type { ContextExternalContent } from "./context-external-content.js";
+import { onlyArguments, unfitArgument, wrongArgument } from "./production-action-arguments.js";
 import { handedOverThreads } from "./production-browser-hand-overs.js";
 import {
   CONDITION_TASK_TOOLS,
@@ -157,7 +159,6 @@ export const SUBTHREAD_SIDE_TOOLS = [
   "result_board_post",
   "result_board_wait",
 ] as const;
-export const SHARED_SUBTHREAD_TOOLS = ["result_board_read"] as const;
 export const SUBTHREAD_EVENT_KIND = "subthread";
 export const MAIN_NOTE_EVENT_KIND = "main_note";
 export const RESULT_BOARD_EVENT_KIND = "result_board";
@@ -293,7 +294,7 @@ export function budgetArgument(value: unknown): number | undefined {
     value <= 0 ||
     value > MAX_BUDGET_DOLLARS
   )
-    throw new SubthreadToolError("INPUT_INVALID");
+    throw unfitArgument("budget", value);
   return Math.max(1, Math.round(value * MICROS));
 }
 
@@ -446,7 +447,7 @@ type TimerSchedule =
   | (Omit<DailySchedule, "timeZone"> & { readonly timeZone?: string });
 
 export function localTime(iso: string, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = dateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",
@@ -557,13 +558,13 @@ export function subthreadSideDescriptors(): readonly RuntimeToolDescriptor[] {
   ];
 }
 
-export function textArgument(value: unknown, maximum: number): string {
+export function textArgument(value: unknown, maximum: number, field: string): string {
   if (typeof value !== "string" || value.trim().length === 0 || [...value].length > maximum)
-    throw new SubthreadToolError("INPUT_INVALID");
+    throw unfitArgument(field, value);
   return value.trim();
 }
 
-function listArgument(value: unknown, required: boolean): readonly string[] {
+function listArgument(value: unknown, required: boolean, field: string): readonly string[] {
   if (value === undefined && !required) return [];
   if (
     !Array.isArray(value) ||
@@ -571,24 +572,19 @@ function listArgument(value: unknown, required: boolean): readonly string[] {
     value.length > ITEMS_LIMIT ||
     !value.every((item) => typeof item === "string" && item.trim().length > 0)
   )
-    throw new SubthreadToolError("INPUT_INVALID");
-  return value.map((item: string) => textArgument(item, 1000));
+    throw unfitArgument(field, value);
+  return value.map((item: string) => textArgument(item, 1000, field));
 }
 
 export function titleArgument(value: unknown): string {
-  const title = oneLine(textArgument(value, SUBTHREAD_TITLE_LIMIT * 4));
+  const title = oneLine(textArgument(value, SUBTHREAD_TITLE_LIMIT * 4, "title"));
   if (title.length === 0 || [...title].length > SUBTHREAD_TITLE_LIMIT)
-    throw new SubthreadToolError("INPUT_INVALID");
+    throw wrongArgument("title", "not_allowed_value");
   return title;
 }
 
 export const matterArgument = (value: unknown) =>
-  textArgument(value, MATTER_LIMIT).replace(/\s+/gu, " ");
-
-export function onlyArguments(args: Readonly<Record<string, unknown>>, allowed: readonly string[]) {
-  if (Object.keys(args).some((name) => !allowed.includes(name)))
-    throw new SubthreadToolError("INPUT_INVALID");
-}
+  textArgument(value, MATTER_LIMIT, "matter").replace(/\s+/gu, " ");
 
 export interface SubthreadInboxAttachment {
   readonly inbox: Pick<ProductionInbox, "submit" | "wake">;
@@ -626,11 +622,10 @@ export function cancelSubthreadRuns(options: {
   };
 }
 
-function nameArgument(value: unknown): string {
-  if (typeof value !== "string") throw new SubthreadToolError("INPUT_INVALID");
+function nameArgument(value: unknown, field: string): string {
+  if (typeof value !== "string") throw unfitArgument(field, value);
   const name = oneLine(value);
-  if (name.length === 0 || [...name].length > RESULT_NAME_LIMIT)
-    throw new SubthreadToolError("INPUT_INVALID");
+  if (name.length === 0 || [...name].length > RESULT_NAME_LIMIT) throw unfitArgument(field, value);
   return name;
 }
 
@@ -641,15 +636,15 @@ function scheduleArgument(
   pinnedTimeZone: string | undefined,
 ): TimerSchedule {
   if (typeof value !== "object" || value === null || Array.isArray(value))
-    throw new SubthreadToolError("INPUT_INVALID");
+    throw unfitArgument("schedule", value);
   const entries = Object.entries(value as Record<string, unknown>);
-  if (entries.length !== 1) throw new SubthreadToolError("INPUT_INVALID");
+  if (entries.length !== 1) throw wrongArgument("schedule", "not_allowed_value");
   const [[key, raw]] = entries as [[string, unknown]];
   if (key === "once_at") {
     if (typeof raw !== "string" || raw.length > 40 || !/(Z|[+-]\d{2}:\d{2})$/u.test(raw))
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw unfitArgument(`schedule.${key}`, raw);
     const at = Date.parse(raw);
-    if (!Number.isFinite(at)) throw new SubthreadToolError("INPUT_INVALID");
+    if (!Number.isFinite(at)) throw unfitArgument(`schedule.${key}`, raw);
     return {
       kind: "one_shot",
       at: new Date(Math.max(at, Date.parse(now))).toISOString(),
@@ -659,7 +654,7 @@ function scheduleArgument(
   }
   if (key === "daily_at") {
     const match = typeof raw === "string" ? DAILY_TIME.exec(raw) : null;
-    if (!match) throw new SubthreadToolError("INPUT_INVALID");
+    if (!match) throw unfitArgument(`schedule.${key}`, raw);
     return {
       kind: "daily",
       ...(pinnedTimeZone === undefined ? {} : { timeZone: pinnedTimeZone }),
@@ -675,7 +670,7 @@ function scheduleArgument(
       raw < TIMER_MIN_MINUTES ||
       raw > TIMER_MAX_MINUTES
     )
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw unfitArgument(`schedule.${key}`, raw);
     return {
       kind: "interval",
       anchorAt: new Date(Date.parse(now) + raw * 60_000).toISOString(),
@@ -684,7 +679,7 @@ function scheduleArgument(
       timeZone,
     };
   }
-  throw new SubthreadToolError("INPUT_INVALID");
+  throw wrongArgument(`schedule.${key}`, "not_for_this_action");
 }
 
 function zonedSchedule(schedule: TimerSchedule, ownerTimeZone: string): DurableSchedule {
@@ -1164,7 +1159,7 @@ export class ProductionSubthreads {
       case "result_board_wait":
         return this.#wait(invocation, conversation.threadId, args);
       default:
-        throw new SubthreadToolError("INPUT_INVALID");
+        throw new SubthreadToolError("NOT_HERE");
     }
   }
 
@@ -2129,7 +2124,7 @@ export class ProductionSubthreads {
       threadId: input.threadId,
       subthreadId: input.subthreadId ?? null,
     });
-    if (!submitted.accepted) throw new SubthreadToolError("INPUT_INVALID");
+    if (!submitted.accepted) throw new Error(submitted.reason);
   }
 
   async #moveToMain(threadId: string, messageId: string, movedId: string): Promise<void> {
@@ -2142,7 +2137,7 @@ export class ProductionSubthreads {
       messageIds: [messageId] as unknown as MessagesQuery["messageIds"],
     });
     if (main === undefined || said?.role !== "owner" || said.internal)
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw new SubthreadToolError("NOT_HERE");
     for (let attempt = 1; ; attempt += 1) {
       const thread = await threads.read(scope.ownerId, scope.agentId, main);
       if (!thread) throw new Error("PROJECT_MAIN_THREAD_MISSING");
@@ -2177,8 +2172,7 @@ export class ProductionSubthreads {
   }
 
   async #child(parent: string, value: unknown): Promise<SubthreadRecord> {
-    if (typeof value !== "string" || value.length === 0)
-      throw new SubthreadToolError("INPUT_INVALID");
+    if (typeof value !== "string" || value.length === 0) throw unfitArgument("subthread", value);
     const subthread = await this.#options.store.read({ ...this.#scope, threadId: value });
     if (!subthread || subthread.parentThreadId !== parent)
       throw new SubthreadToolError("UNKNOWN_SUBTHREAD");
@@ -2249,11 +2243,11 @@ export class ProductionSubthreads {
       messageIds: ids as MessagesQuery["messageIds"],
     });
     const owned = messages.filter((message) => message.role === "owner" && !message.internal);
-    if (owned.length !== ids.length) throw new SubthreadToolError("INPUT_INVALID");
+    if (owned.length !== ids.length) throw wrongArgument("owner_messages", "not_allowed_value");
     const words: string[] = [];
     for (const message of [...owned].sort((a, b) => a.sequence - b.sequence)) {
       const text = await this.#text(message.contentRef);
-      if (text === undefined) throw new SubthreadToolError("INPUT_INVALID");
+      if (text === undefined) throw wrongArgument("owner_messages", "not_allowed_value");
       words.push(`- ${text.replace(/\s+/gu, " ").trim()}`);
     }
     return words.join("\n");
@@ -2261,9 +2255,9 @@ export class ProductionSubthreads {
 
   #originArgument(startedBy: unknown, basis: unknown): SubthreadOrigin {
     if (startedBy !== undefined && !SUBTHREAD_STARTERS.includes(startedBy as SubthreadStarter))
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw wrongArgument("started_by", "not_allowed_value");
     return startedBy === "self"
-      ? { startedBy, basis: oneLine(textArgument(basis, BASIS_LIMIT)) }
+      ? { startedBy, basis: oneLine(textArgument(basis, BASIS_LIMIT, "basis")) }
       : { startedBy: "owner", basis: "" };
   }
 
@@ -2363,11 +2357,11 @@ export class ProductionSubthreads {
     );
     const title = titleArgument(args["title"]);
     const brief = {
-      objective: textArgument(args["objective"], FIELD_LIMIT),
-      background: textArgument(args["background"], FIELD_LIMIT),
-      doneWhen: textArgument(args["done_when"], FIELD_LIMIT),
-      avoid: textArgument(args["avoid"], FIELD_LIMIT),
-      deliver: textArgument(args["deliver"], FIELD_LIMIT),
+      objective: textArgument(args["objective"], FIELD_LIMIT, "objective"),
+      background: textArgument(args["background"], FIELD_LIMIT, "background"),
+      doneWhen: textArgument(args["done_when"], FIELD_LIMIT, "done_when"),
+      avoid: textArgument(args["avoid"], FIELD_LIMIT, "avoid"),
+      deliver: textArgument(args["deliver"], FIELD_LIMIT, "deliver"),
     };
     const matter = matterArgument(args["matter"]);
     const origin = above
@@ -2387,7 +2381,7 @@ export class ProductionSubthreads {
         !ids.every((id) => typeof id === "string" && id.length > 0 && id.length <= 256) ||
         new Set(ids).size !== ids.length)
     )
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw unfitArgument("owner_messages", ids);
     const ownerWords = nested
       ? SUBTHREAD_NESTED_OWNER_WORDS.text
       : ids === undefined
@@ -2490,8 +2484,8 @@ export class ProductionSubthreads {
     onlyArguments(args, ["job", "withdraw_approval"]);
     const job = args["job"];
     const withdraw = args["withdraw_approval"];
-    if (typeof job !== "string" || job.length === 0 || typeof withdraw !== "boolean")
-      throw new SubthreadToolError("INPUT_INVALID");
+    if (typeof job !== "string" || job.length === 0) throw unfitArgument("job", job);
+    if (typeof withdraw !== "boolean") throw unfitArgument("withdraw_approval", withdraw);
     const words = this.#options.ownerWords;
     if (!words) throw new SubthreadToolError("NOT_HERE");
     for (let attempt = 1; ; attempt += 1) {
@@ -2522,7 +2516,7 @@ export class ProductionSubthreads {
   ): Promise<Result> {
     onlyArguments(args, ["subthread", "text", "budget"]);
     const subthread = await this.#child(main, args["subthread"]);
-    const text = textArgument(args["text"], FIELD_LIMIT);
+    const text = textArgument(args["text"], FIELD_LIMIT, "text");
     const budgetMicros = budgetArgument(args["budget"]);
     if (
       (await this.isProjectLine(subthread.threadId)) ||
@@ -2600,7 +2594,7 @@ export class ProductionSubthreads {
   async #stop(main: string, args: Readonly<Record<string, unknown>>): Promise<Result> {
     onlyArguments(args, ["subthread", "reason"]);
     const subthread = await this.#child(main, args["subthread"]);
-    textArgument(args["reason"], 1000);
+    textArgument(args["reason"], 1000, "reason");
     const report = await this.stopTree(subthread.threadId);
     return {
       value: { stopped: true, subthread: subthread.threadId, ...stopReportValue(report) },
@@ -2880,21 +2874,21 @@ export class ProductionSubthreads {
       !ids.every((id) => typeof id === "string" && id.length > 0 && id.length <= 256) ||
       new Set(ids).size !== ids.length
     )
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw wrongArgument("owner_messages", "not_allowed_value");
     const runBudgetMicros =
       budgetArgument(args["budget"]) ??
       this.#options.defaultBudgetMicros ??
       DEFAULT_SUBTHREAD_BUDGET_MICROS;
     const title = titleArgument(args["title"]);
-    const task = textArgument(args["task"], FIELD_LIMIT);
+    const task = textArgument(args["task"], FIELD_LIMIT, "task");
     const matter = matterArgument(args["matter"]);
     const createdBy = args["created_by"];
     if (!TIMER_CREATORS.includes(createdBy as SubthreadTimerCreator))
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw unfitArgument("created_by", createdBy);
     const now = this.#options.clock.now();
     const pinnedTimeZone = args["time_zone"];
     if (pinnedTimeZone !== undefined && !supportedTimeZone(pinnedTimeZone))
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw wrongArgument("time_zone", "not_allowed_value");
     const schedule = scheduleArgument(
       args["schedule"],
       now,
@@ -3275,7 +3269,7 @@ export class ProductionSubthreads {
   async #view(main: string, args: Readonly<Record<string, unknown>>): Promise<Result> {
     onlyArguments(args, ["subthread", "history"]);
     if (args["history"] !== undefined && typeof args["history"] !== "boolean")
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw wrongArgument("history", "not_allowed_value");
     if (args["subthread"] === undefined) {
       const all = await this.#options.store.list({ ...this.#scope, parentThreadId: main });
       return {
@@ -3364,11 +3358,10 @@ export class ProductionSubthreads {
   ): Promise<Result> {
     onlyArguments(args, ["kind", "text", "wake"]);
     const kind = args["kind"];
-    if (!(TELL_KINDS as readonly unknown[]).includes(kind))
-      throw new SubthreadToolError("INPUT_INVALID");
-    const text = textArgument(args["text"], FIELD_LIMIT);
+    if (!(TELL_KINDS as readonly unknown[]).includes(kind)) throw unfitArgument("kind", kind);
+    const text = textArgument(args["text"], FIELD_LIMIT, "text");
     if (args["wake"] !== undefined && typeof args["wake"] !== "boolean")
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw wrongArgument("wake", "not_allowed_value");
     const subthread = await this.open(threadId);
     if (!subthread) throw new SubthreadToolError("SUBTHREAD_CLOSED");
     const wake = kind !== "progress" || args["wake"] === true;
@@ -3423,16 +3416,20 @@ export class ProductionSubthreads {
     args: Readonly<Record<string, unknown>>,
   ): Promise<Result> {
     onlyArguments(args, ["conclusion", "criteria", "outputs", "open_issues", "results"]);
-    const conclusion = textArgument(args["conclusion"], RESULT_LIMIT);
-    const criteria = listArgument(args["criteria"], true);
-    const outputs = listArgument(args["outputs"], false);
-    const issues = listArgument(args["open_issues"], false);
+    const conclusion = textArgument(args["conclusion"], RESULT_LIMIT, "conclusion");
+    const criteria = listArgument(args["criteria"], true, "criteria");
+    const outputs = listArgument(args["outputs"], false, "outputs");
+    const issues = listArgument(args["open_issues"], false, "open_issues");
     if (args["results"] !== undefined && !Array.isArray(args["results"]))
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw wrongArgument("results", "not_allowed_value");
     const results = [
-      ...new Set(((args["results"] as unknown[] | undefined) ?? []).map(nameArgument)),
+      ...new Set(
+        ((args["results"] as unknown[] | undefined) ?? []).map((name) =>
+          nameArgument(name, "results"),
+        ),
+      ),
     ];
-    if (results.length > ITEMS_LIMIT) throw new SubthreadToolError("INPUT_INVALID");
+    if (results.length > ITEMS_LIMIT) throw wrongArgument("results", "not_allowed_value");
     const subthread = await this.open(threadId);
     if (!subthread) throw new SubthreadToolError("SUBTHREAD_CLOSED");
     const own = new Set(
@@ -3497,12 +3494,12 @@ export class ProductionSubthreads {
     args: Readonly<Record<string, unknown>>,
   ): Promise<Result> {
     onlyArguments(args, ["name", "summary", "body"]);
-    const name = nameArgument(args["name"]);
-    if (typeof args["summary"] !== "string") throw new SubthreadToolError("INPUT_INVALID");
+    const name = nameArgument(args["name"], "name");
+    if (typeof args["summary"] !== "string") throw unfitArgument("summary", args["summary"]);
     const summary = oneLine(args["summary"]);
     if (summary.length === 0 || [...summary].length > RESULT_SUMMARY_LIMIT)
-      throw new SubthreadToolError("INPUT_INVALID");
-    const body = textArgument(args["body"], RESULT_BODY_LIMIT);
+      throw unfitArgument("summary", summary);
+    const body = textArgument(args["body"], RESULT_BODY_LIMIT, "body");
     if (!(await this.open(threadId))) throw new SubthreadToolError("SUBTHREAD_CLOSED");
     const key = digest([invocation.runId, invocation.toolCallId]);
     const summaryRef = `result-summary:${key}`;
@@ -3534,7 +3531,7 @@ export class ProductionSubthreads {
     args: Readonly<Record<string, unknown>>,
   ): Promise<{ readonly parentThreadId: string; readonly matter: string }> {
     if (conversation.kind === "main") {
-      if (args["matter"] === undefined) throw new SubthreadToolError("INPUT_INVALID");
+      if (args["matter"] === undefined) throw wrongArgument("matter", "missing");
       return {
         parentThreadId: conversation.threadId,
         matter: matterArgument(args["matter"]),
@@ -3542,7 +3539,10 @@ export class ProductionSubthreads {
     }
     const own = await this.#options.store.read({ ...this.#scope, threadId: conversation.threadId });
     if (!own) throw new SubthreadToolError("NOT_HERE");
-    if (args["matter"] !== undefined && textArgument(args["matter"], MATTER_LIMIT) !== own.matter)
+    if (
+      args["matter"] !== undefined &&
+      textArgument(args["matter"], MATTER_LIMIT, "matter") !== own.matter
+    )
       throw new SubthreadToolError("OTHER_MATTER");
     return { parentThreadId: own.parentThreadId, matter: own.matter };
   }
@@ -3562,9 +3562,9 @@ export class ProductionSubthreads {
   ): Promise<Result> {
     onlyArguments(args, ["matter", "subthread", "name"]);
     if (args["name"] !== undefined && args["subthread"] === undefined)
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw wrongArgument("subthread", "missing");
     if (args["subthread"] !== undefined && typeof args["subthread"] !== "string")
-      throw new SubthreadToolError("INPUT_INVALID");
+      throw wrongArgument("subthread", "not_allowed_value");
     const named =
       typeof args["subthread"] === "string"
         ? await this.#options.store.read({ ...this.#scope, threadId: args["subthread"] })
@@ -3581,7 +3581,7 @@ export class ProductionSubthreads {
       writer = named.threadId;
     }
     if (writer !== null && args["name"] !== undefined) {
-      const name = nameArgument(args["name"]);
+      const name = nameArgument(args["name"], "name");
       const found = await this.#options.store.readResult({
         ...this.#scope,
         readerThreadId: conversation.threadId,
@@ -3639,8 +3639,8 @@ export class ProductionSubthreads {
   ): Promise<Result> {
     onlyArguments(args, ["subthread", "name"]);
     if (typeof args["subthread"] !== "string" || args["subthread"].length === 0)
-      throw new SubthreadToolError("INPUT_INVALID");
-    const name = nameArgument(args["name"]);
+      throw unfitArgument("subthread", args["subthread"]);
+    const name = nameArgument(args["name"], "name");
     if (!(await this.open(threadId))) throw new SubthreadToolError("SUBTHREAD_CLOSED");
     const outcome = await this.#options.store.waitResult({
       ...this.#scope,

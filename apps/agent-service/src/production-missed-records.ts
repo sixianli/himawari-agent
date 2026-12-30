@@ -17,6 +17,12 @@ import {
   renderPrompt,
   TOOL_MISSED_RECORD,
 } from "@himawari-agent/prompt-catalog";
+import {
+  type ArgumentProblem,
+  type NamedProblems,
+  unknownArguments,
+  wrongField,
+} from "./production-action-arguments.js";
 
 export const MISSED_RECORD_TOOL = "missed_record";
 export const MISSED_RECORD_CAPABILITY_REF = "owner.missed";
@@ -42,11 +48,17 @@ interface StoredMissed {
 export class MissedRecordInputError extends Error {
   readonly code = "MISSED_RECORD_INPUT_INVALID";
 
-  constructor() {
+  readonly problems: readonly ArgumentProblem[];
+
+  constructor(problems: NamedProblems) {
     super("MISSED_RECORD_INPUT_INVALID");
     this.name = "MissedRecordInputError";
+    this.problems = problems;
   }
 }
+
+const wrong = (field: string, value: unknown) =>
+  new MissedRecordInputError([wrongField(field, value)]);
 
 export function missedRecordDescriptor(): RuntimeToolDescriptor {
   return {
@@ -90,14 +102,18 @@ export interface ProductionMissedRecordsOptions {
   readonly timeZone: OwnerTimeZoneReader;
 }
 
-function text(value: unknown, limit: number): string {
-  if (typeof value !== "string") throw new MissedRecordInputError();
+function text(field: string, value: unknown, limit: number): string {
+  if (typeof value !== "string") throw wrong(field, value);
   const trimmed = value.trim();
-  if (trimmed.length === 0 || [...trimmed].length > limit) throw new MissedRecordInputError();
+  if (trimmed.length === 0 || [...trimmed].length > limit) throw wrong(field, trimmed);
   return trimmed;
 }
 
-function list<T>(value: unknown, item: (entry: unknown) => entry is T): readonly T[] {
+function list<T>(
+  field: string,
+  value: unknown,
+  item: (entry: unknown) => entry is T,
+): readonly T[] {
   if (value === undefined) return [];
   if (
     !Array.isArray(value) ||
@@ -105,7 +121,7 @@ function list<T>(value: unknown, item: (entry: unknown) => entry is T): readonly
     !value.every(item) ||
     new Set(value).size !== value.length
   )
-    throw new MissedRecordInputError();
+    throw wrong(field, value);
   return value;
 }
 
@@ -129,21 +145,23 @@ export class ProductionMissedRecords {
 
   async run(invocation: RuntimeToolInvocation): Promise<{ readonly value: unknown }> {
     const args = invocation.arguments;
-    if (Object.keys(args).some((name) => !ARGUMENTS.includes(name)))
-      throw new MissedRecordInputError();
-    const what = text(args["what"], WHAT_LIMIT);
-    const shouldHaveSaid = text(args["should_have_said"], WHEN_LIMIT);
+    const [unknown, ...others] = unknownArguments(args, ARGUMENTS);
+    if (unknown) throw new MissedRecordInputError([unknown, ...others]);
+    const what = text("what", args["what"], WHAT_LIMIT);
+    const shouldHaveSaid = text("should_have_said", args["should_have_said"], WHEN_LIMIT);
     const messageIds = list(
+      "owner_messages",
       args["owner_messages"],
       (entry): entry is string =>
         typeof entry === "string" && entry.length > 0 && entry.length <= 256,
     );
     const numbers = list(
+      "memories",
       args["memories"],
       (entry): entry is number =>
         typeof entry === "number" && Number.isSafeInteger(entry) && entry >= 1,
     );
-    if (messageIds.length + numbers.length === 0) throw new MissedRecordInputError();
+    if (messageIds.length + numbers.length === 0) throw wrong("owner_messages", messageIds);
     const quotes = await this.#quotes(messageIds);
     for (const number of numbers)
       if (
@@ -152,7 +170,7 @@ export class ProductionMissedRecords {
           number,
         }))
       )
-        throw new MissedRecordInputError();
+        throw wrong("memories", numbers);
     const key = createHash("sha256")
       .update(JSON.stringify([invocation.runId, invocation.toolCallId]))
       .digest("hex")
@@ -175,18 +193,18 @@ export class ProductionMissedRecords {
   async #quotes(ids: readonly string[]): Promise<readonly string[]> {
     if (ids.length === 0) return [];
     const main = await this.#options.mainThread.read();
-    if (!main) throw new MissedRecordInputError();
+    if (!main) throw wrong("owner_messages", ids);
     const messages = await this.#options.threads.readCommittedMessagesByIds({
       ...(this.#scope as Pick<Read, "ownerId" | "agentId">),
       threadId: main as Read["threadId"],
       messageIds: ids as Read["messageIds"],
     });
     const owned = messages.filter((message) => message.role === "owner" && !message.internal);
-    if (owned.length !== ids.length) throw new MissedRecordInputError();
+    if (owned.length !== ids.length) throw wrong("owner_messages", ids);
     const quotes: string[] = [];
     for (const message of [...owned].sort((a, b) => a.sequence - b.sequence)) {
       const said = await this.#text(message.contentRef);
-      if (said === undefined) throw new MissedRecordInputError();
+      if (said === undefined) throw wrong("owner_messages", ids);
       quotes.push(said.replace(/\s+/gu, " ").trim());
     }
     return quotes;

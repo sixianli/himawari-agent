@@ -143,18 +143,21 @@ public enum DesignTokens {
         public static let chevron: CGFloat = 14
         public static let glassButton: CGFloat = 22
         public static let listRow: CGFloat = 26
-        public static let processRow: CGFloat = 24
         public static let speakSize: CGFloat = 22
         public static let stroke: CGFloat = 1.6
         public static let strokeChevron: CGFloat = 2.2
         public static let strokeLarge: CGFloat = 1.3
         public static let strokeSpeak: CGFloat = 2.2
+        public static let taskMark: CGFloat = 24
         public static let todayRow: CGFloat = 22
     }
 
     public enum ProcessRow {
         public static let breathLowOpacity: CGFloat = 0.45
         public static let breathSeconds: CGFloat = 1.6
+        public static let dotGapShare: CGFloat = 0.16
+        public static let dotLagSeconds: CGFloat = 0.2
+        public static let dotShare: CGFloat = 0.16
         public static let elapsedAfterSeconds: CGFloat = 10
         public static let fileBarHeight: CGFloat = 3
         public static let fileBarSeconds: CGFloat = 1.4
@@ -162,9 +165,9 @@ public enum DesignTokens {
         public static let fileCardPaddingY: CGFloat = 12
         public static let fileCardWidth: CGFloat = 300
         public static let fileShownCharacters: CGFloat = 30000
-        public static let fontSize: CGFloat = 17
-        public static let gap: CGFloat = 10
-        public static let shimmerSeconds: CGFloat = 2.4
+        public static let gap: CGFloat = 6
+        public static let iconRiseShare: CGFloat = 0.35
+        public static let iconShare: CGFloat = 1.25
         public static let spinSeconds: CGFloat = 6
     }
 
@@ -386,16 +389,16 @@ public enum DesignTokens {
         public static let backgroundTagPaddingX: CGFloat = 8
         public static let backgroundTagPaddingY: CGFloat = 3
         public static let backgroundTreeLineOpacity: CGFloat = 0.5
+        public static let bubbleAnswerGap: CGFloat = 16
         public static let bubbleEdge: CGFloat = 16
-        public static let bubbleGroupGap: CGFloat = 2
+        public static let bubbleGapLargestScale: CGFloat = 1.5
+        public static let bubbleNewMatterGap: CGFloat = 28
         public static let bubbleOwnerShare: CGFloat = 0.78
         public static let bubblePaddingX: CGFloat = 14
         public static let bubblePaddingY: CGFloat = 9
         public static let bubbleRadius: CGFloat = 20
-        public static let bubbleSpeakerGap: CGFloat = 14
-        public static let bubbleStepGap: CGFloat = 6
+        public static let bubbleSameMatterGap: CGFloat = 8
         public static let bubbleTimePaddingY: CGFloat = 6
-        public static let bubbleUnderStepGap: CGFloat = 12
         public static let callBarGap: CGFloat = 3
         public static let callBarWidth: CGFloat = 3
         public static let callBars: CGFloat = 9
@@ -480,6 +483,7 @@ public enum DesignTokens {
         public static let liveQuality: CGFloat = 70
         public static let liveSpotPadding: CGFloat = 12
         public static let pickMenuGap: CGFloat = 14
+        public static let pickedPhotoLine: CGFloat = 3
         public static let placeMapMeters: CGFloat = 600
         public static let puckBannerGap: CGFloat = 8
         public static let puckGrowSeconds: CGFloat = 0.3
@@ -579,7 +583,6 @@ public enum DesignTokens {
     }
 
     public enum Options {
-        public static let afterMessage: CGFloat = 14
         public static let chosenCaptionGap: CGFloat = 4
         public static let chosenCaptionInset: CGFloat = 8
         public static let dash: CGFloat = 2.5

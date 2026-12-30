@@ -15,12 +15,14 @@ import {
   type ThreadGatewayInboundMessage,
   type ThreadGatewayRequestMessage,
   type ThreadGatewayReadModelPort,
+  type StoredChangesPort,
 } from "../ports/index.js";
 
 export interface AgentThreadGatewayServiceDependencies {
   readonly access: ThreadGatewayAccessPolicyPort;
   readonly controlPlane: ThreadGatewayControlPlanePort;
   readonly reads: ThreadGatewayReadModelPort;
+  readonly changes: StoredChangesPort;
 }
 
 export class AgentThreadGatewayService implements AgentThreadGatewayPort {
@@ -45,7 +47,8 @@ export class AgentThreadGatewayService implements AgentThreadGatewayPort {
     subscription: ThreadGatewaySubscription,
     signal?: AbortSignal,
   ): AsyncIterable<ThreadGatewayEvent> {
-    await this.#authorize(authentication, subscription);
+    const stayAuthorized = this.#authorizing(authentication, subscription);
+    await stayAuthorized();
     const seen = new Set<string>();
     const revisions = new Map<string, number>();
     const controller = new AbortController();
@@ -69,7 +72,7 @@ export class AgentThreadGatewayService implements AgentThreadGatewayPort {
           if (timer) clearTimeout(timer);
         }
         if (controller.signal.aborted) return;
-        await this.#authorize(authentication, subscription);
+        await stayAuthorized();
         if (!item) continue;
         if (item.done) return;
         const event = item.value;
@@ -116,7 +119,8 @@ export class AgentThreadGatewayService implements AgentThreadGatewayPort {
         PORT_ERROR_CODES.NOT_AUTHORITATIVE,
         "THREAD_EXECUTION_EVENTS_NOT_INSTALLED",
       );
-    await this.#authorize(authentication, subscription);
+    const stayAuthorized = this.#authorizing(authentication, subscription);
+    await stayAuthorized();
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal?.addEventListener("abort", abort, { once: true });
@@ -138,7 +142,7 @@ export class AgentThreadGatewayService implements AgentThreadGatewayPort {
           if (timer) clearTimeout(timer);
         }
         if (controller.signal.aborted) return;
-        await this.#authorize(authentication, subscription);
+        await stayAuthorized();
         if (!item) continue;
         if (item.done) return;
         const event = item.value;
@@ -160,6 +164,19 @@ export class AgentThreadGatewayService implements AgentThreadGatewayPort {
       void pending.catch(() => undefined);
       void iterator.return?.().catch(() => undefined);
     }
+  }
+
+  #authorizing(
+    authentication: GatewayAuthenticationContext,
+    message: ThreadGatewayInboundMessage,
+  ): () => Promise<void> {
+    let authorizedAt: number | undefined;
+    return async () => {
+      const version = this.#dependencies.changes.version();
+      if (version === authorizedAt) return;
+      await this.#authorize(authentication, message);
+      authorizedAt = version;
+    };
   }
 
   async #authorize(

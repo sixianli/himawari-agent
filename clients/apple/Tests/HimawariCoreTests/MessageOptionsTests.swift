@@ -15,13 +15,12 @@ import Testing
         {\(base),"options":{"setId":"s1","items":[
           {"optionId":"o1","label":"回复 田中：周四 15:00 可以","reason":null,"action":{"tool":"mail.reply","summary":"给田中回邮件"},"state":"open"},
           {"optionId":"o2","label":"先记进日历","reason":"你周四下午空着","action":null,"state":"open"},
-          {"optionId":"dismiss","label":"不用了","reason":null,"action":null,"state":"open"}]}}
+          {"optionId":"o3","label":"改到周五","reason":null,"action":null,"state":"open"}]}}
         """)
         let options = try #require(message.options)
         #expect(options.setId == "s1")
-        #expect(options.items.map(\.label) == ["回复 田中：周四 15:00 可以", "先记进日历", "不用了"])
+        #expect(options.items.map(\.label) == ["回复 田中：周四 15:00 可以", "先记进日历", "改到周五"])
         #expect(options.items.map { $0.action != nil } == [true, false, false])
-        #expect(options.items.map(\.isDismiss) == [false, false, true])
         #expect(options.items[1].reason == "你周四下午空着")
         #expect(options.items.map(\.isOpen) == [true, true, true])
     }
@@ -31,10 +30,25 @@ import Testing
         {\(base),"options":{"setId":"s1","items":[
           {"optionId":"launch:connect_gmail","label":"授权发邮件","reason":null,"action":null,"launch":"connect_gmail","state":"open"},
           {"optionId":"o2","label":"先记进日历","reason":null,"action":null,"state":"open"},
-          {"optionId":"dismiss","label":"不用了","reason":null,"action":null,"launch":null,"state":"open"}]}}
+          {"optionId":"o3","label":"改到周五","reason":null,"action":null,"launch":null,"state":"open"}]}}
         """)
         let options = try #require(message.options)
         #expect(options.items.map(\.launch) == ["connect_gmail", nil, nil])
+    }
+
+    @Test func readsWhatAButtonOffersToDelete() throws {
+        let message = try decode("""
+        {\(base),"options":{"setId":"s1","items":[
+          {"optionId":"launch:delete_chats","label":"看看会删掉什么","reason":null,"action":null,"launch":"delete_chats","chatDeletion":{"threadId":"t","messageIds":["m7"],"days":null},"state":"open"},
+          {"optionId":"launch:delete_chats","label":"看看会删掉什么","reason":null,"action":null,"launch":"delete_chats","chatDeletion":{"threadId":null,"messageIds":[],"days":{"dates":["2026-12-21"],"timeZone":"Asia/Tokyo","until":"2026-12-22T01:00:00.000Z"}},"state":"open"},
+          {"optionId":"dismiss","label":"不用了","reason":null,"action":null,"launch":null,"chatDeletion":null,"state":"open"}]}}
+        """)
+        let offered = try #require(message.options).items.map(\.chatDeletion)
+        #expect(offered.map { $0?.messageIds } == [["m7"], [], nil])
+        let picks = offered.compactMap { $0 }.map { OfferedDeletionPick(offered: $0, under: message) }
+        #expect(picks.map(\.wholeDays) == [nil, ["2026-12-21"]])
+        #expect(picks.map(\.sequence) == [3, 3])
+        #expect(Set(picks.map(\.id)).count == 2)
     }
 
     @Test func anActionOptionNeedsFaceIDOnlyWhenTheServerSaysSoAndOlderServersStaySafe() throws {
@@ -54,7 +68,7 @@ import Testing
             let message = try decode("""
             {\(base),"options":{"setId":"s1","items":[
               {"optionId":"o1","label":"查哪家最便宜","reason":null,"action":null,"state":"\(state)"},
-              {"optionId":"dismiss","label":"不用了","reason":null,"action":null,"state":"open"}]}}
+              {"optionId":"o3","label":"改到周五","reason":null,"action":null,"state":"open"}]}}
             """)
             #expect(message.options?.items.map(\.isOpen) == [false, true])
         }
@@ -87,7 +101,7 @@ import Testing
         {\(base),"options":{"setId":"s1","items":[
           {"optionId":"o1","label":"回复 田中：周四 15:00 可以","reason":null,"action":{"tool":"mail.reply","summary":"给田中回邮件"},"state":"open"},
           {"optionId":"o2","label":"先记进日历","reason":null,"action":{"tool":"calendar.add","summary":"记进日历"},"state":"open"},
-          {"optionId":"dismiss","label":"不用了","reason":null,"action":null,"state":"open"}]}}
+          {"optionId":"o3","label":"改到周五","reason":null,"action":null,"state":"open"}]}}
         """)
         let options = try #require(message.options)
         let first = options.choiceKey(threadId: "t1", messageId: "m1", item: options.items[0])

@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   AgentId,
@@ -28,6 +27,7 @@ import {
   ATTACHED_FILE_NOT_PLACED,
   ATTACHED_FILE_REASON_BINARY,
   ATTACHED_FILE_REASON_CONVERT_FAILED,
+  ATTACHED_FILE_REASON_NEEDS_PASSWORD,
   ATTACHED_FILE_REASON_OLD_OFFICE,
   ATTACHED_FILE_TEXT_COPY,
   ATTACHED_FILE_UNREADABLE,
@@ -44,6 +44,7 @@ import {
   classifyThreadArtifact,
   THREAD_ARTIFACT_COPY_LIMIT_BYTES,
 } from "./production-thread-artifacts.js";
+import { type ShelvedUpload, UploadShelf } from "./upload-shelf.js";
 
 export const CHAT_FILE_INLINE_SHARE_OF_COMPACTION = 20;
 
@@ -78,16 +79,19 @@ function deviceUploadId(input: {
     .slice(0, 40);
 }
 
-interface UploadState {
-  readonly ownerId: string;
-  readonly deviceId: string;
+interface UploadState extends ShelvedUpload {
   readonly threadId: string;
-  readonly name: string;
-  readonly bytes: number;
-  readonly sha256: string;
   readonly image?: true;
   readonly done?: DeviceChatFile;
   readonly placedPaths?: readonly string[];
+}
+
+export interface StoredChatFile {
+  readonly uploadId: string;
+  readonly ref: string;
+  readonly threadId: string;
+  readonly bytes: number;
+  readonly sha256: string;
 }
 
 export interface ProductionChatFilesOptions {
@@ -144,7 +148,7 @@ const IMAGE_SIGNATURES: readonly {
   },
 ];
 
-function chatImageMediaType(bytes: Buffer): string | undefined {
+export function chatImageMediaType(bytes: Buffer): string | undefined {
   return IMAGE_SIGNATURES.find((signature) => signature.matches(bytes))?.mediaType;
 }
 
@@ -172,6 +176,7 @@ function textCopy(grant: HostDirectoryGrant, placed: ProductionComputerPlacedFil
 
 function unreadableReason(placed: ProductionComputerPlacedFile): string {
   if (placed.unreadable === "binary") return ATTACHED_FILE_REASON_BINARY.text;
+  if (placed.unreadable === "needs_password") return ATTACHED_FILE_REASON_NEEDS_PASSWORD.text;
   if (placed.unreadable === "old_office_format") return ATTACHED_FILE_REASON_OLD_OFFICE.text;
   return renderPrompt(ATTACHED_FILE_REASON_CONVERT_FAILED, {
     detail: placed.detail ?? placed.unreadable ?? "unknown",
@@ -214,84 +219,36 @@ export function renderChatFileCard(input: {
   });
 }
 
+const CARD_PLACES =
+  /^[^：\n]*你的电脑里：([^\n]+?)(?:，转出的文字版在 ([^\n]+?)（行号按文字版算）)?(?:。全文如下：|。大小 |，大小 )/u;
+
+export function placedPathsOfCard(card: string, threadId: string): readonly string[] {
+  const match = CARD_PLACES.exec(card);
+  const folder = `/${path.posix.join("uploads", threadId)}/`;
+  return (match?.slice(1) ?? []).flatMap((place) => {
+    const at = place?.indexOf(folder) ?? -1;
+    return place === undefined || at < 0 ? [] : [place.slice(at + 1)];
+  });
+}
+
 function tagKind(placed: ProductionComputerPlacedFile | null): string {
   return placed && TAG_KINDS.has(placed.kind) ? placed.kind : "file";
 }
 
-async function fileSize(file: string): Promise<number> {
-  try {
-    return (await stat(file)).size;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
-    throw error;
-  }
-}
-
-async function fileDigest(file: string): Promise<string> {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer);
-  return hash.digest("hex");
-}
-
 export class ProductionChatFiles implements DeviceChatFiles {
   readonly #options: ProductionChatFilesOptions;
-  readonly #queues = new Map<string, Promise<unknown>>();
+  readonly #shelf: UploadShelf<UploadState>;
 
   constructor(options: ProductionChatFilesOptions) {
     this.#options = options;
-  }
-
-  #paths(uploadId: string) {
-    return {
-      state: path.join(this.#options.directory, `${uploadId}.json`),
-      part: path.join(this.#options.directory, `${uploadId}.part`),
-    };
-  }
-
-  #serial<T>(uploadId: string, work: () => Promise<T>): Promise<T> {
-    const previous = this.#queues.get(uploadId) ?? Promise.resolve();
-    const next = previous.catch(() => undefined).then(work);
-    this.#queues.set(uploadId, next);
-    void next
-      .catch(() => undefined)
-      .finally(() => {
-        if (this.#queues.get(uploadId) === next) this.#queues.delete(uploadId);
-      });
-    return next;
-  }
-
-  async #read(uploadId: string): Promise<UploadState | null> {
-    try {
-      return JSON.parse(await readFile(this.#paths(uploadId).state, "utf8")) as UploadState;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-      throw error;
-    }
-  }
-
-  async #write(uploadId: string, state: UploadState): Promise<void> {
-    const { state: file } = this.#paths(uploadId);
-    const temporary = `${file}.${process.pid}.tmp`;
-    await writeFile(temporary, JSON.stringify(state), { mode: 0o600 });
-    await rename(temporary, file);
-  }
-
-  async #owned(
-    uploadId: string,
-    input: { readonly scope: { readonly ownerId: string }; readonly deviceId: string },
-  ): Promise<UploadState> {
-    const state = await this.#read(uploadId);
-    if (!state || state.ownerId !== input.scope.ownerId || state.deviceId !== input.deviceId)
-      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.FILE_UPLOAD_UNKNOWN, 404);
-    return state;
+    this.#shelf = new UploadShelf(options.directory);
   }
 
   async begin(input: DeviceChatFileBegin) {
     const uploadId = deviceUploadId(input);
-    return this.#serial(uploadId, async () => {
+    return this.#shelf.serial(uploadId, async () => {
       if (!(await this.#options.threadExists(input.scope.ownerId, input.threadId)))
         throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.FILE_THREAD_UNKNOWN, 404);
-      await mkdir(this.#options.directory, { recursive: true, mode: 0o700 });
       const wanted: UploadState = {
         ownerId: input.scope.ownerId,
         deviceId: input.deviceId,
@@ -301,7 +258,7 @@ export class ProductionChatFiles implements DeviceChatFiles {
         sha256: input.sha256,
         ...(input.image ? { image: true as const } : {}),
       };
-      const existing = await this.#read(uploadId);
+      const existing = await this.#shelf.read(uploadId);
       if (
         existing &&
         (existing.ownerId !== wanted.ownerId ||
@@ -313,48 +270,21 @@ export class ProductionChatFiles implements DeviceChatFiles {
           existing.image !== wanted.image)
       )
         throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.FILE_UPLOAD_CONFLICT, 409);
-      if (!existing) await this.#write(uploadId, wanted);
-      const received = existing?.done ? existing.bytes : await fileSize(this.#paths(uploadId).part);
+      if (!existing) await this.#shelf.write(uploadId, wanted);
+      const received = existing?.done ? existing.bytes : await this.#shelf.received(uploadId);
       return { uploadId, received };
     });
   }
 
-  async chunk(input: DeviceChatFileChunk) {
-    return this.#serial(input.uploadId, async () => {
-      const state = await this.#owned(input.uploadId, input);
-      if (state.done) return { received: state.bytes };
-      const { part } = this.#paths(input.uploadId);
-      const received = await fileSize(part);
-      if (input.offset !== received)
-        throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.FILE_UPLOAD_OFFSET, 409, {
-          received,
-        });
-      if (received + input.data.byteLength > state.bytes)
-        throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.UPLOAD_TOO_LARGE, 413, {
-          limit: state.bytes,
-          key: "files.begin.bytes",
-        });
-      await appendFile(part, input.data, { mode: 0o600 });
-      return { received: received + input.data.byteLength };
-    });
+  chunk(input: DeviceChatFileChunk) {
+    return this.#shelf.chunk(input, (state) => state.done !== undefined);
   }
 
   async complete(input: DeviceChatFileComplete): Promise<DeviceChatFile> {
-    return this.#serial(input.uploadId, async () => {
-      const state = await this.#owned(input.uploadId, input);
+    return this.#shelf.serial(input.uploadId, async () => {
+      const state = await this.#shelf.owned(input.uploadId, input);
       if (state.done) return state.done;
-      const { part } = this.#paths(input.uploadId);
-      const received = await fileSize(part);
-      if (received !== state.bytes)
-        throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.FILE_UPLOAD_INCOMPLETE, 409, {
-          received,
-        });
-      if ((await fileDigest(part)) !== state.sha256) {
-        await rm(part, { force: true });
-        throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.UPLOAD_DIGEST_MISMATCH, 422, {
-          received: 0,
-        });
-      }
+      const part = await this.#shelf.whole(input.uploadId, state);
       if (state.image) return this.#completeImage(input, state, part);
       return this.#finish(input.uploadId, state, part, (content) =>
         this.#options.protectCard({
@@ -366,12 +296,51 @@ export class ProductionChatFiles implements DeviceChatFiles {
     });
   }
 
+  async stored(refs: readonly string[]): Promise<readonly StoredChatFile[]> {
+    const wanted = new Set(refs);
+    const found: StoredChatFile[] = [];
+    for (const [uploadId, state] of await this.#states())
+      if (state.done && wanted.has(state.done.ref))
+        found.push({
+          uploadId,
+          ref: state.done.ref,
+          threadId: state.threadId,
+          bytes: state.bytes,
+          sha256: state.sha256,
+        });
+    return found;
+  }
+
+  async forget(refs: readonly string[]): Promise<void> {
+    for (const { uploadId } of await this.stored(refs))
+      await this.#shelf.serial(uploadId, async () => {
+        const { state, part } = this.#shelf.paths(uploadId);
+        await rm(part, { force: true });
+        await rm(state, { force: true });
+      });
+  }
+
+  async #states(): Promise<readonly (readonly [string, UploadState])[]> {
+    const names = await readdir(this.#options.directory).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [] as string[];
+      throw error;
+    });
+    const states: (readonly [string, UploadState])[] = [];
+    for (const name of names) {
+      if (!name.endsWith(".json")) continue;
+      const uploadId = name.slice(0, -".json".length);
+      const state = await this.#shelf.read(uploadId);
+      if (state) states.push([uploadId, state]);
+    }
+    return states;
+  }
+
   async kept(input: {
     readonly scope: { readonly ownerId: string };
     readonly deviceId: string;
     readonly requestId: string;
   }): Promise<DeviceChatFile | null> {
-    return (await this.#read(deviceUploadId(input)))?.done ?? null;
+    return (await this.#shelf.read(deviceUploadId(input)))?.done ?? null;
   }
 
   async keep(input: {
@@ -383,10 +352,9 @@ export class ProductionChatFiles implements DeviceChatFiles {
     readonly bytes: Uint8Array;
   }): Promise<DeviceChatFile> {
     const uploadId = keptFileId(input);
-    return this.#serial(uploadId, async () => {
-      const existing = await this.#read(uploadId);
+    return this.#shelf.serial(uploadId, async () => {
+      const existing = await this.#shelf.read(uploadId);
       if (existing?.done) return existing.done;
-      await mkdir(this.#options.directory, { recursive: true, mode: 0o700 });
       const state: UploadState = {
         ownerId: input.ownerId,
         deviceId: input.source,
@@ -395,9 +363,9 @@ export class ProductionChatFiles implements DeviceChatFiles {
         bytes: input.bytes.byteLength,
         sha256: createHash("sha256").update(input.bytes).digest("hex"),
       };
-      const { part } = this.#paths(uploadId);
+      const { part } = this.#shelf.paths(uploadId);
+      await this.#shelf.write(uploadId, state);
       await writeFile(part, input.bytes, { mode: 0o600 });
-      await this.#write(uploadId, state);
       return this.#finish(uploadId, state, part, (content) =>
         this.#options.protectOwnCard({ ownerId: input.ownerId, key: uploadId, content }),
       );
@@ -410,10 +378,10 @@ export class ProductionChatFiles implements DeviceChatFiles {
     readonly key: string;
   }): Promise<readonly string[]> {
     const uploadId = keptFileId(input);
-    return this.#serial(uploadId, async () => {
-      const state = await this.#read(uploadId);
+    return this.#shelf.serial(uploadId, async () => {
+      const state = await this.#shelf.read(uploadId);
       if (!state) return [];
-      const { part, state: record } = this.#paths(uploadId);
+      const { part, state: record } = this.#shelf.paths(uploadId);
       const paths = state.placedPaths ?? [];
       if (paths.length > 0)
         await this.#options.computer?.removePlacedFiles?.({
@@ -453,7 +421,7 @@ export class ProductionChatFiles implements DeviceChatFiles {
       kind: tagKind(placed),
       placed: placed !== null,
     };
-    await this.#write(uploadId, {
+    await this.#shelf.write(uploadId, {
       ...state,
       done,
       ...(placed
@@ -488,7 +456,7 @@ export class ProductionChatFiles implements DeviceChatFiles {
       kind: "image",
       placed: false,
     };
-    await this.#write(input.uploadId, { ...state, done });
+    await this.#shelf.write(input.uploadId, { ...state, done });
     await rm(part, { force: true });
     return done;
   }

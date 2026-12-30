@@ -24,8 +24,14 @@ import { ConversationToolInputError } from "../src/production-conversation-tools
 import { MemoryOpenInputError } from "../src/production-memory-open.js";
 import { MemoryWriteError } from "../src/production-memory-write.js";
 import { OFFER_OPTIONS_CAPABILITY_REF } from "../src/production-message-options.js";
+import {
+  MISSED_RECORD_CAPABILITY_REF,
+  MissedRecordInputError,
+} from "../src/production-missed-records.js";
+import { OWED_RECORD_CAPABILITY_REF, OwedInputError } from "../src/production-owed.js";
 import { PROJECT_CAPABILITY_REF, ProjectToolError } from "../src/production-project-work.js";
 import { ReminderInputError } from "../src/production-reminder-writer.js";
+import { REVIEW_CAPABILITY_REF, ReviewInputError } from "../src/production-reviews.js";
 import {
   ProductionRuntimeTools,
   type ProductionRuntimeToolsOptions,
@@ -660,6 +666,38 @@ it("[I-261228-47ok] tells the model which part of a message to the owner was wro
   const elsewhere = await turnedAway(new TellOwnerInputError("TELL_OWNER_NOT_AVAILABLE"));
   expect(elsewhere.note).toContain("直接回答用户就行");
   expect(elsewhere).not.toHaveProperty("problems");
+});
+
+it("[I-261228-47ok] tells the model which part of a review or an owed thing was wrong when it turns one away", async () => {
+  const f = fixture();
+  const missing = [{ field: "basis", problem: "missing" }] as const;
+  for (const [capabilityRef, error] of [
+    [REVIEW_CAPABILITY_REF, new ReviewInputError("REVIEW_INPUT_INVALID", missing)],
+    [MISSED_RECORD_CAPABILITY_REF, new MissedRecordInputError(missing)],
+    [OWED_RECORD_CAPABILITY_REF, new OwedInputError("OWED_INPUT_INVALID", missing)],
+  ] as const) {
+    const run = async () => {
+      throw error;
+    };
+    const tools = new ProductionRuntimeTools({
+      ...f.options,
+      reviews: { schedule: { run }, missed: { run } },
+      owed: { run },
+      ownerScope: { authorize: async () => OWNER_SCOPE_ALLOW },
+    });
+    await tools.listAuthorized(invocation.runId);
+    const result = await tools.execute({
+      ...invocation,
+      toolCallId: `refused-${capabilityRef}`,
+      capabilityRef,
+      arguments: {},
+    });
+    expect(JSON.parse(result.modelContent)).toMatchObject({
+      error: error.message,
+      problems: missing,
+      note: expect.stringContaining("problems 里每一条的 field 是哪一栏"),
+    });
+  }
 });
 
 it("[iOS-5] offers the two perception tools last, marks outside content on read and sends only non-read device actions through the owner-scope exit", async () => {
@@ -1395,6 +1433,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "app_action",
     "background_job_tell",
     "browser",
+    "chat_deletion_offer",
     "condition_task_cancel",
     "condition_task_create",
     "condition_task_update",
@@ -1410,6 +1449,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "owed_record",
     "owed_review_done",
     "owed_update",
+    "password_ask",
     "plan_item_create",
     "plan_item_update",
     "project_manage",
@@ -1530,6 +1570,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     "owed_record",
     "owed_review_done",
     "owed_update",
+    "password_ask",
     "recovery_wait_create",
     "recovery_wait_cancel",
     ...plan,

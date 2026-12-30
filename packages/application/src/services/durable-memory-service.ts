@@ -298,38 +298,30 @@ export class DurableMemoryService {
     );
   }
 
-  async settleOrigin(input: {
+  async withdrawWording(input: {
     readonly memoryId: MemoryId;
-    readonly expectedRevision: number;
-    readonly origin: MemoryOriginName;
-    readonly quoteRef: string | null;
+    readonly contentRef: string;
+    readonly stance: string | null;
     readonly generationId: MemoryGenerationId;
   }): Promise<ProductMemoryRecord> {
     const current = requireRecord(await this.options.state.read(input.memoryId), input.memoryId);
-    if (current.revision !== input.expectedRevision || current.status !== "active")
+    if (current.contentRef === input.contentRef) return current;
+    if (current.status !== "active" && current.status !== "archived")
       throw new ApplicationPortError(
-        PORT_ERROR_CODES.CONFLICT,
-        `Memory ${input.memoryId} changed since it was read`,
-        { memoryId: input.memoryId },
+        PORT_ERROR_CODES.INVALID_OPERATION,
+        `Memory ${input.memoryId} cannot be reworded from ${current.status}`,
       );
-    const counts = !isReferenceOrigin(input.origin);
+    const attributes = current.attributes ?? DEFAULT_MEMORY_ATTRIBUTES;
     return this.saveWithProjection(
       nextRecord(
         current,
-        {
-          inference: counts ? false : current.inference,
-          attributes: {
-            ...(current.attributes ?? DEFAULT_MEMORY_ATTRIBUTES),
-            origin: input.origin,
-            evidenceVerified: counts,
-          },
-        },
+        { contentRef: input.contentRef, attributes: { ...attributes, stance: input.stance } },
         this.options.now(),
       ),
       current.revision,
-      "upsert",
+      current.status === "active" ? "upsert" : "delete",
       input.generationId,
-      input.quoteRef === null ? undefined : { kind: "reaffirmed", quoteRef: input.quoteRef },
+      { kind: "restored", sourceThreadId: null },
     );
   }
 

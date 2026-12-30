@@ -14,13 +14,22 @@ import type {
   ThreadRepositoryPort,
   VoiceCallPace,
   VoiceCallStorePort,
+  VoiceCallViewConfiguration,
   VoiceEarPort,
   VoiceFrontHostPort,
   VoiceSaid,
+  VoiceSightWords,
   VoiceStandInPace,
   VoiceStandInWords,
 } from "@himawari-agent/application";
-import { VoiceStandIns, VoiceTurnJudgment, voiceSoul } from "@himawari-agent/application";
+import {
+  CallView,
+  VoiceSight,
+  VoiceSightJudgment,
+  VoiceStandIns,
+  VoiceTurnJudgment,
+  voiceSoul,
+} from "@himawari-agent/application";
 import {
   type ThreadExecutionEventsSubscription,
   type ThreadGatewayCommand,
@@ -37,6 +46,7 @@ import {
 import {
   renderPrompt,
   VOICE_FRONT_BEFORE,
+  VOICE_FRONT_CANNOT_SEE,
   VOICE_FRONT_HANDS_OVER,
   VOICE_FRONT_NAME,
   VOICE_FRONT_NEVER_CLAIMS,
@@ -48,7 +58,9 @@ import {
   ProductionVoiceCalls,
   type ProductionVoiceCallsOptions,
   VOICE_WALL_CLOCK,
+  type VoiceCallEyes,
 } from "./production-voice-calls.js";
+import type { VoicePictureModels } from "./production-voice-pictures.js";
 import { ProductionVoiceThread } from "./production-voice-thread.js";
 
 const CALL_PACE: Omit<VoiceCallPace, "quietMs"> = {
@@ -105,6 +117,10 @@ const FRONT_WORDS: AmphionVoiceFrontWords = {
   said: (before) => renderPrompt(VOICE_FRONT_BEFORE, { lines: before.map(spokenLine).join("\n") }),
   asksOwner: (title) => `在等用户同意：${title}。用户说同意，或者在手机上点同意都行。`,
 };
+const SIGHT_WORDS: VoiceSightWords = {
+  needsThought: "这个光看画面我还答不准，不敢乱说。你拍张照片发到聊天里，我再仔细看。",
+  lookFailed: "刚才那一眼没看成，你再举一下，再问我一次。",
+};
 const CREDIT_CHECK_MS = 60_000;
 
 function spokenLine({ role, text }: VoiceSaid): string {
@@ -127,13 +143,16 @@ export interface ProductionVoiceOptions {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly wake: () => void;
+  readonly readAloud?: (runId: string) => void;
   readonly ear?: VoiceEarPort | undefined;
   readonly stillAllowed: ProductionVoiceCallsOptions["stillAllowed"];
   readonly onFailure: ProductionVoiceCallsOptions["onFailure"];
   readonly onReport?: ProductionVoiceCallsOptions["onReport"];
   readonly onPhoneCondition?: ProductionVoiceCallsOptions["onPhoneCondition"];
   readonly soul?: () => Promise<string | undefined>;
+  readonly voicePictures?: ((view: VoiceCallViewConfiguration) => VoicePictureModels) | undefined;
   readonly host?: VoiceFrontHostPort;
+  readonly frontLines?: VoiceFrontLines;
 }
 
 export interface ProductionVoice {
@@ -143,6 +162,37 @@ export interface ProductionVoice {
 
 function approvalTitle(approval: GovernedApprovalRequest): string {
   return approval.display?.displayTitle ?? approval.intentSnapshot.capabilityRef;
+}
+
+function eyesFor(
+  { configuration, voicePictures, onFailure }: ProductionVoiceOptions,
+  asking: JudgmentPort,
+): ((callId: string) => VoiceCallEyes) | null {
+  const settings = configuration.voiceCall?.view;
+  if (!settings) return null;
+  const pictures = voicePictures?.(settings);
+  if (!pictures) throw new Error("VOICE_CALL_EYE_REQUIRED");
+  const { minConfidence } = asking.settings("voiceSight") ?? {};
+  if (minConfidence === undefined) throw new Error("VOICE_SIGHT_JUDGE_REQUIRED");
+  const judge = new VoiceSightJudgment(asking, minConfidence);
+  return (callId) => {
+    const view = new CallView({
+      keepMs: settings.keepSeconds * 1000,
+      keepPictures: settings.keepPictures,
+      now: () => performance.now(),
+    });
+    return {
+      view,
+      sight: new VoiceSight({
+        view,
+        judge,
+        ...pictures,
+        glancePictures: settings.glancePictures,
+        words: SIGHT_WORDS,
+        onFailure: (stage, error) => onFailure(stage, callId, error),
+      }),
+    };
+  };
 }
 
 export function createProductionVoice(options: ProductionVoiceOptions): ProductionVoice | null {
@@ -167,10 +217,14 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
   const { talkModelRef } = voice;
   const talk = talkModelRef === undefined ? undefined : options.voiceTalk?.(talkModelRef);
   if (talkModelRef !== undefined && !talk) throw new Error("VOICE_CALL_TALK_REQUIRED");
-  const lines = new VoiceFrontLines();
-  const front = [VOICE_FRONT_NAME, VOICE_FRONT_HANDS_OVER, VOICE_FRONT_NEVER_CLAIMS].map(
-    ({ text }) => text,
-  );
+  const sight = eyesFor(options, options.judge);
+  const lines = options.frontLines ?? new VoiceFrontLines();
+  const front = [
+    VOICE_FRONT_NAME,
+    VOICE_FRONT_HANDS_OVER,
+    VOICE_FRONT_NEVER_CLAIMS,
+    ...(sight ? [VOICE_FRONT_CANNOT_SEE] : []),
+  ].map(({ text }) => text);
   let soul: string | undefined;
   const carrySoul = async () => {
     try {
@@ -202,6 +256,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
     ear: options.ear,
     onReport: options.onReport,
     onPhoneCondition: options.onPhoneCondition,
+    ...(sight ? { sight } : {}),
     stillAllowed: options.stillAllowed,
     onFailure,
     fronts: (onMachine) =>
@@ -266,6 +321,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
         thread,
         threads,
         wake: options.wake,
+        ...(options.readAloud ? { readAloud: options.readAloud } : {}),
         readText,
         waitingApprovals: async () => {
           const now = clock.now();

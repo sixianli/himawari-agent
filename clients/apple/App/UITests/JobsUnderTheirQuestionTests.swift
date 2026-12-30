@@ -13,10 +13,11 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
 
     func testAnEarlierJobWaitingForYouStaysUnderItsOwnQuestionAndTheStripCountsIt() {
         let app = DemoApp.launch("next-23-jobs-waiting")
-        let waiting = labelled(SourceText.zh(module, "process.waiting"), in: app)
+        let waiting = labelled("用浏览器打开 jal.co.jp", in: app)
         XCTAssertTrue(waiting.waitForExistence(timeout: 10), "the earlier job does not say it waits for the owner")
+        XCTAssertFalse(labelled(SourceText.zh(module, "process.waiting"), in: app).exists, "a line above the card says again that it waits")
         assertBetweenTheQuestions(waiting, in: app)
-        XCTAssertFalse(labelled(SourceText.zh(module, "process.preparing"), in: app).exists, "an answered question still says it is being prepared")
+        XCTAssertFalse(labelled(SourceText.zh(module, "process.working"), in: app).exists, "an answered question still says it is being prepared")
         XCTAssertTrue(strip(in: app).label.contains(count("background.waiting", 1)), "the strip does not count the waiting job: \(strip(in: app).label)")
         attachScreenshot("an earlier job waits for the owner", app: app)
     }
@@ -37,7 +38,7 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
         let queued = labelled(SourceText.zh(module, "process.queued"), in: app)
         XCTAssertTrue(queued.waitForExistence(timeout: 10), "the new question does not say it is in line")
         XCTAssertGreaterThan(queued.frame.minY, labelled(newQuestion, in: app).frame.minY, "the line of the new question is not under it")
-        XCTAssertFalse(labelled(SourceText.zh(module, "process.preparing"), in: app).exists, "a question in line says it is being prepared")
+        XCTAssertFalse(labelled(SourceText.zh(module, "process.working"), in: app).exists, "a question in line says it is being prepared")
         attachScreenshot("the new question in line", app: app)
     }
 
@@ -53,7 +54,7 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
         XCTAssertTrue(again.exists, "the earlier job that failed cannot be tried again where it stands")
         let asked = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", oldQuestion)).count
         again.tap()
-        let preparing = labelled(SourceText.zh(module, "process.preparing"), in: app)
+        let preparing = labelled(SourceText.zh(module, "process.working"), in: app)
         XCTAssertTrue(preparing.waitForExistence(timeout: 5), "trying again changed nothing")
         assertBetweenTheQuestions(preparing, in: app)
         XCTAssertFalse(failed.exists, "the job being tried again still says it failed")
@@ -64,15 +65,15 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
 
     func testAnAnswerThatComesLaterQuotesYourWordsAndAnOrdinaryAnswerDoesNot() {
         let finished = DemoApp.launch("next-23-jobs-finished")
-        let result = finished.buttons.matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh(module, "process.done"))).firstMatch
-        XCTAssertTrue(result.waitForExistence(timeout: 10), "the finished job leaves nothing under its question")
+        let result = finished.buttons["chat.answeredBelow"].firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 10), "nothing under the question says where its answer is")
         XCTAssertGreaterThanOrEqual(finished.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "用我登录着的浏览器")).count, 2, "the later answer does not quote the question it answers")
         XCTAssertFalse(strip(in: finished).exists, "the strip shows with nothing under way")
         attachScreenshot("an answer that came later", app: finished)
         finished.terminate()
         let ordinary = DemoApp.launch("04-chat")
         XCTAssertTrue(labelled("周五去大阪", in: ordinary).waitForExistence(timeout: 10), "the ordinary chat did not open")
-        XCTAssertFalse(labelled(SourceText.zh(module, "process.done"), in: ordinary).exists, "an answer right under its question also says done")
+        XCTAssertFalse(ordinary.buttons["chat.answeredBelow"].exists, "an answer right under its question also says it is further down")
     }
 
     func testTheStripOpensEveryJobAndStoppingOneLeavesTheOthersGoing() {

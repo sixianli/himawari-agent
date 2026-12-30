@@ -22,3 +22,9 @@ it("[ADR 0355] the share sheet offers Himawari for at least as many pictures as 
     CHAT_ATTACHMENTS_PER_MESSAGE,
   );
 });
+
+it("[ADR 0427] the share sheet offers Himawari for files, so an exported LINE chat can be handed over", () => {
+  expect(ceiling("NSExtensionActivationSupportsFileWithMaxCount")).toBeGreaterThanOrEqual(
+    CHAT_ATTACHMENTS_PER_MESSAGE,
+  );
+});

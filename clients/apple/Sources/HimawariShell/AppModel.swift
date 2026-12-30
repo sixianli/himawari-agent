@@ -3,6 +3,10 @@ import HimawariChat
 import HimawariCore
 import HimawariActions
 import HimawariDesign
+#if os(iOS)
+import HimawariFiles
+#endif
+import HimawariListenUI
 import HimawariManage
 import HimawariSenses
 import HimawariShare
@@ -38,6 +42,7 @@ public final class AppModel {
     public private(set) var setupProblem: SignInProblem?
     public private(set) var chat: ChatStore?
     public private(set) var actions: DeviceActionsModel?
+    public private(set) var phoneFolders: PhoneFoldersStore?
     public private(set) var configuration: DeviceConfiguration?
     public private(set) var senses: SensesModel?
     #if os(iOS)
@@ -138,7 +143,9 @@ public final class AppModel {
         )
         #if os(iOS)
         PushBridge.sync = pushSync
-        BackgroundWorkActivityTokens.watch(pushSync)
+        LiveActivityTokens.watch(pushSync)
+        let phone = PhoneLiveActions.through(api, confirmKey: keys.signer(.confirm))
+        PhoneCallCommandCenter.shared.hangUp = { callId in try? await phone.hangUp(callId) }
         NotificationRouter.shared.transport = api
         NotificationRouter.shared.waitingCountChanged = { [weak self] in
             Task { await self?.actions?.refresh() }
@@ -361,7 +368,7 @@ public final class AppModel {
     }
 
     public var unsentMessages: Int? {
-        guard let local = try? store ?? FileLocalStore.applicationSupport(named: "himawari-device") else { return nil }
+        guard let local = try? store ?? FileLocalStore.applicationSupport(named: FileLocalStore.deviceName) else { return nil }
         return Outbox.unsentCount(in: local)
     }
 
@@ -381,13 +388,14 @@ public final class AppModel {
         senses?.suspend()
         senses = nil
         actions = nil
+        phoneFolders = nil
         #if os(iOS)
         voiceCalls?.close()
         voiceCalls = nil
         #endif
         try? HandoverPhrases(store: vault.handoverStore()).forget()
         do {
-            try (store ?? FileLocalStore.applicationSupport(named: "himawari-device")).retire()
+            try (store ?? FileLocalStore.applicationSupport(named: FileLocalStore.deviceName)).retire()
             return true
         } catch {
             return false
@@ -404,18 +412,22 @@ public final class AppModel {
             return
         }
         do {
-            let store = try FileLocalStore.applicationSupport(named: "himawari-device")
+            let store = try FileLocalStore.applicationSupport(named: FileLocalStore.deviceName)
             try store.claim(for: record.deviceId)
             self.store = store
             let heartbeat = heartbeat
+            let switches = SenseSwitches(store: store)
             let executor = DeviceActionExecutor(
                 transport: api,
                 journal: DeviceActionJournal(store: store),
-                handlers: AppleDeviceActions.handlers(healthIsOn: { SenseSwitches(store: store).state(.health).on }),
+                handlers: AppleDeviceActions.handlers(isOn: { switches.isOn($0) }, files: api),
                 now: { [http = api.http] in http.correctedNow }
             )
             let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store)
             self.actions = actions
+            #if os(iOS)
+            phoneFolders = PhoneFiles.shared.map { PhoneFoldersStore(keeper: PhoneFolderKeeper(files: $0)) }
+            #endif
             let chat = ChatStore(
                 api: api,
                 store: store,

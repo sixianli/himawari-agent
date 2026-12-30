@@ -1,7 +1,6 @@
 import { createHmac } from "node:crypto";
 
 const SEARCH_TOKEN_CONTEXT = "himawari.thread-search.token.v1";
-const SEARCH_QUERY_CONTEXT = "himawari.thread-search.query.v1";
 const MAXIMUM_QUERY_CHARACTERS = 2_048;
 const MAXIMUM_TOKENS = 64;
 
@@ -110,23 +109,5 @@ export class ScopedThreadSearchTokenizer {
           `search-token:${scopedDigest(key, SEARCH_TOKEN_CONTEXT, input.ownerId, input.agentId, this.#options.projectionVersion, token)}`,
       ),
     );
-  }
-
-  async queryIdempotencyKey(input: {
-    readonly ownerId: string;
-    readonly agentId: string;
-    readonly text: string;
-  }): Promise<string> {
-    const normalized = input.text.normalize("NFKC").trim();
-    canonicalTokens(normalized);
-    const key = await this.#options.keys.resolve(input);
-    return `thread-search-query:${scopedDigest(
-      key,
-      SEARCH_QUERY_CONTEXT,
-      input.ownerId,
-      input.agentId,
-      this.#options.projectionVersion,
-      normalized,
-    )}`;
   }
 }

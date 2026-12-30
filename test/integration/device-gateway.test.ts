@@ -26,6 +26,7 @@ import {
   scopedSettingsChangeRecords,
 } from "../../apps/agent-service/src/production-settings-tools.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
+import { ProductionToolRecovery } from "../../apps/agent-service/src/production-tool-recovery.ts";
 import {
   agentId,
   authority,
@@ -168,6 +169,30 @@ describe("[第11批] 原生页面经设备接口走和网页同一个处理程�
     const detail = await threadDetail(h, client, "thread-gateway-01");
     expect(detail.payload.thread.revision).toBeGreaterThan(0);
     expect(await audits(h)).toEqual([]);
+    await h.repository.close();
+  });
+
+  it("用时记录写明手机这次读的是哪一种内容；不认识的种类不写进记录", async () => {
+    const finished: string[] = [];
+    const h = await harness({
+      onRequestFinished: ({ path, operation }) => finished.push(`${path} ${operation ?? "-"}`),
+    });
+    const client = await pairAndConfirm(h);
+    await createThread(h, "thread-gateway-02");
+    finished.length = 0;
+    await threadDetail(h, client, "thread-gateway-02");
+    const unknown = await gateway(
+      h,
+      client,
+      gatewayBody({
+        gateway: "thread-v3",
+        type: "thread.made-up",
+        command: false,
+        payload: {},
+      }),
+    );
+    expect(unknown.statusCode).toBe(404);
+    expect(finished).toEqual(["/api/device/v1/gateway thread.detail", "/api/device/v1/gateway -"]);
     await h.repository.close();
   });
 
@@ -962,6 +987,12 @@ describe("[ADR-0377] 手机“欠着的事”经设备通道", () => {
         Object.assign(wired, { owed, commands });
         return new ProductionOwedControl({
           ...shared,
+          waits: new ProductionToolRecovery({
+            ...shared,
+            store: repository.toolRecovery(),
+            actions: productionToolActionRegistry(),
+            backoff: { firstRetryMs: 60_000, longestRetryMs: 3_600_000 },
+          }),
           store,
           owed,
           threads: repository.threadRepository(),

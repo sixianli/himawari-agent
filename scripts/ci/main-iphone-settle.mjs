@@ -205,6 +205,9 @@ Layer-0-tests: none
   };
 }
 
+export const revertDescription = ({ merge, units, runUrl }) =>
+  `#${merge.pull} 合进 main 后，整套 iPhone 测试里这些没过：${readableList(units)}。\n\n程序在新机器上重跑两次仍红，再从上次全绿逐个合并重编重跑，定位到 ${merge.sha}；前一个合并上这几条都过。运行：${runUrl}\n\n这个 PR 由 \`scripts/ci/main-iphone-settle.mjs\` 自动开（ADR 0373 决定 3），代码和说明它的文档一起退回合并前，事故记录留着。原 PR 的线程修好后重新开 PR。\n\n## 当一遍用户\n\n看不见变化：只把 #${merge.pull} 退回去，画面回到它合进来之前、已经在用的样子。`;
+
 export const revertComment = ({ units, revert, runUrl }) =>
   `这个 PR 合进 main 后，整套 iPhone 测试变红：${readableList(units)}。程序在新机器上重跑两次仍红，并确认前一个合并上这几条都过（${runUrl}）。
 
@@ -438,7 +441,7 @@ export function liveActions({
       return openPull(
         branch,
         `revert(apple): 撤回 #${merge.pull}，它合进 main 后整套 iPhone 测试变红`,
-        `#${merge.pull} 合进 main 后，整套 iPhone 测试里这些没过：${readableList(units)}。\n\n程序在新机器上重跑两次仍红，再从上次全绿逐个合并重编重跑，定位到 ${merge.sha}；前一个合并上这几条都过。运行：${runUrl}\n\n这个 PR 由 \`scripts/ci/main-iphone-settle.mjs\` 自动开（ADR 0373 决定 3），代码和说明它的文档一起退回合并前，事故记录留着。原 PR 的线程修好后重新开 PR。`,
+        revertDescription({ merge, units, runUrl }),
       );
     },
     comment: (number, body) => post(`repos/${repo}/issues/${number}/comments`, { body }),

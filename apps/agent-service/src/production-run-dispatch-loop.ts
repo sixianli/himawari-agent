@@ -318,9 +318,3 @@ export class ProductionRunDispatchLoop {
     }
   }
 }
-
-export function createProductionRunDispatchLoop(
-  options: ProductionRunDispatchLoopOptions,
-): ProductionRunDispatchLoop {
-  return new ProductionRunDispatchLoop(options);
-}

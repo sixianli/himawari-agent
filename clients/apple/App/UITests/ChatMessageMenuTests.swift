@@ -324,7 +324,7 @@ final class ChatMessageMenuTests: XCTestCase {
     }
 
     func testAPressWhoseFingerDriftsAFewPointsOpensTheMenuOfALongAnswerAsReliablyAsOfAShortOne() {
-        let long = singlePresses(scene: "next-17-chat-long-answer", text: "第20站", drift: 4)
+        let long = singlePresses(scene: "next-17-chat-long-answer", text: "第30站", drift: 4)
         let short = singlePresses(scene: "04-chat", text: "8:50 出门", drift: 4)
         XCTAssertEqual(short.filter { $0 != nil }.count, short.count, "presses drifting 4 points on a short answer did not all open its menu: \(short)")
         XCTAssertEqual(long.filter { $0 != nil }.count, long.count, "presses drifting 4 points on a long answer opened its menu only \(long.filter { $0 != nil }.count) of \(long.count) times (seconds per press: \(long)); the short answer's: \(short)")
@@ -339,6 +339,8 @@ final class ChatMessageMenuTests: XCTestCase {
         var seconds: [TimeInterval?] = []
         for index in 0..<tries {
             if let drift {
+                let himawari = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar.")).firstMatch
+                XCTAssertFalse(himawari.exists && himawari.frame.contains(CGPoint(x: target.frame.midX, y: target.frame.midY)), "the finger would land on Himawari \(himawari.frame), not on \(text) \(target.frame): press a line Himawari does not cover")
                 seconds.append(DemoApp.wobblyPressSeconds(target, drift: drift, hold: 0.6, until: copy, patience: 2))
             } else {
                 seconds.append(DemoApp.singlePressSeconds(target, for: 0.6, until: copy, patience: 2))

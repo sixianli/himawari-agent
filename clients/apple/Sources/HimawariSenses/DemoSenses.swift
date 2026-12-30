@@ -13,6 +13,7 @@ public enum DemoSensesScene: Int, CaseIterable, Sendable {
     case healthOff
     case healthPermission
     case calendarIntro
+    case photos
 }
 
 @MainActor
@@ -75,6 +76,10 @@ public final class DemoSensesService: SensesService {
         case .health:
             on = [.location, .calendar, .health, .photos]
             opening = .health
+        case .photos:
+            on = [.location, .calendar, .health, .photos]
+            authorizations[.photos] = .allowed
+            opening = .photos
         case .healthOff:
             on = [.location, .calendar, .photos]
             opening = .health
@@ -115,6 +120,8 @@ public final class DemoSensesService: SensesService {
     public func alwaysAllowed(_ item: SenseItem) -> Bool? { item == .location ? false : nil }
 
     public func requestAlways(_ item: SenseItem) async -> Bool { false }
+
+    public func photoReading() async -> PhotoReadingStatus? { .readBackTo(now.addingTimeInterval(-240 * 86_400)) }
 
     public func start(_ item: SenseItem) {}
 

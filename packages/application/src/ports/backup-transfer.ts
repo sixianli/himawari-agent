@@ -23,7 +23,6 @@ export interface RecoveryPointManifest {
 export interface RecoveryPointPort {
   create(state: RecoveryPointState): Promise<RecoveryPointManifest>;
   verify(backupId: BackupId): Promise<RecoveryPointManifest>;
-  restoreToTemporary(backupId: BackupId, targetDirectory: string): Promise<RecoveryPointManifest>;
 }
 
 export interface TransferManifest {
@@ -42,9 +41,5 @@ export interface TransferManifest {
 export interface AuthorityTransferPort {
   export(transfer: TransferState): Promise<TransferManifest>;
   inspect(packageRef: string): Promise<TransferManifest>;
-  importToTemporary(
-    manifest: TransferManifest,
-    targetDirectory: string,
-  ): Promise<{ readonly state: TransferState; readonly verificationRef: string }>;
   activate(transferId: TransferId, expectedAuthorityEpoch: number): Promise<TransferState>;
 }

@@ -22,7 +22,6 @@ public struct ApprovalNotice: Equatable, Sendable {
 public final class DeviceActionsModel {
     public internal(set) var pending: [PendingApproval] = []
     public internal(set) var handled: [PendingApproval] = []
-    public internal(set) var recent: [DeviceActionView] = []
     public internal(set) var permissions: [PermissionState] = []
     public internal(set) var sourceNames: [String: String] = [:]
     public internal(set) var permissionOfAction: [String: String] = [:]
@@ -40,8 +39,13 @@ public final class DeviceActionsModel {
 
     typealias Send = @MainActor (_ approval: PendingApproval, _ answer: ApprovalAnswer, _ allowFor: ApprovalAllowFor, _ days: Int?) async throws -> ApprovalResponse
 
+    @ObservationIgnored public let phoneCards: PhoneCards?
     @ObservationIgnored private let api: DeviceAPI?
     @ObservationIgnored private let send: Send?
+    #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
+    typealias FillsPage = @MainActor (PasswordEntry) async -> PasswordFilled
+    @ObservationIgnored var fillsPage: FillsPage?
+    #endif
     @ObservationIgnored private let executor: DeviceActionExecutor?
     @ObservationIgnored private let confirm: DeviceKeySigner?
     @ObservationIgnored private let store: LocalStore?
@@ -50,10 +54,9 @@ public final class DeviceActionsModel {
     @ObservationIgnored private var answered: Set<String> = []
     @ObservationIgnored private var runner: DeviceActionRunner?
 
-    static let recentWindow: TimeInterval = 24 * 3600
-
     public init(api: DeviceAPI, executor: DeviceActionExecutor, confirm: DeviceKeySigner, store: LocalStore) {
         self.api = api
+        phoneCards = PhoneCards(gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirm)))
         self.executor = executor
         self.confirm = confirm
         self.store = store
@@ -66,15 +69,15 @@ public final class DeviceActionsModel {
         runner = DeviceActionRunner(executor: executor) { [weak self] in await self?.refresh() }
     }
 
-    init(pending: [PendingApproval], handled: [PendingApproval], recent: [DeviceActionView], abilityStore: AbilitiesStore, permissions: [PermissionState], sourceNames: [String: String] = [:], permissionOfAction: [String: String] = [:], readOnlyActions: Set<String> = [], allowanceDays: Int? = nil, waiting: WaitingStore? = nil, send: Send? = nil) {
+    init(pending: [PendingApproval], handled: [PendingApproval], abilityStore: AbilitiesStore, permissions: [PermissionState], sourceNames: [String: String] = [:], permissionOfAction: [String: String] = [:], readOnlyActions: Set<String> = [], allowanceDays: Int? = nil, waiting: WaitingStore? = nil, send: Send? = nil, phoneCards: PhoneCards? = nil) {
         api = nil
         self.send = send
+        self.phoneCards = phoneCards
         executor = nil
         confirm = nil
         store = nil
         self.pending = pending
         self.handled = handled
-        self.recent = recent
         self.abilityStore = abilityStore
         self.permissions = permissions
         self.sourceNames = sourceNames
@@ -125,10 +128,19 @@ public final class DeviceActionsModel {
     }
 
     public func refresh() async {
-        await waiting.load()
-        await abilityStore.load()
-        guard let api else { return }
-        await refreshPermissions()
+        async let waitingRead: Void = waiting.load()
+        async let abilitiesRead: Void = abilityStore.load()
+        guard let api else {
+            _ = await (waitingRead, abilitiesRead)
+            return
+        }
+        async let permissionsRead: Void = refreshPermissions()
+        async let daysRead: Void = readAllowanceDays(api)
+        await readPending(api)
+        _ = await (waitingRead, abilitiesRead, permissionsRead, daysRead)
+    }
+
+    private func readPending(_ api: DeviceAPI) async {
         do {
             let listed = try await api.approvals(status: .pending)
             pending = listed.filter { !answered.contains($0.id) }
@@ -140,9 +152,9 @@ public final class DeviceActionsModel {
         } catch {
             pendingRead.finish(false)
         }
-        if let views = try? await api.actionViews(finishedSince: api.http.correctedNow.addingTimeInterval(-Self.recentWindow)) {
-            recent = views.sorted { $0.updatedAt > $1.updatedAt }
-        }
+    }
+
+    private func readAllowanceDays(_ api: DeviceAPI) async {
         if let days = try? await api.allowanceDays() { allowanceDays = days }
     }
 
@@ -161,24 +173,31 @@ public final class DeviceActionsModel {
         return (abilityStore.abilities ?? []).filter { ability in permissionOfAction[ability.action].map { !known.contains($0) } ?? true }
     }
 
+    func showsAbilities(under permissionId: String) -> Bool {
+        permissions.first { $0.id == permissionId }.map { $0.status == .authorized } ?? true
+    }
+
     func usableAbilities(under permissionId: String) -> [DeviceAbility] {
-        guard permissions.first(where: { $0.id == permissionId })?.status == .authorized else { return [] }
-        return abilities(under: permissionId)
+        showsAbilities(under: permissionId) ? abilities(under: permissionId) : []
     }
 
     public func loadHandled() async {
-        await waiting.loadHandled()
+        async let waitingRead: Void = waiting.loadHandled()
+        await readHandled()
+        await waitingRead
+    }
+
+    private func readHandled() async {
         guard let api else { return }
         guard approvalsAvailable else {
             handledRead = pendingRead
             return
         }
         do {
-            var all: [PendingApproval] = []
-            for status in [ApprovalStatus.approved, .denied, .expired] {
-                all += try await api.approvals(status: status)
-            }
-            handled = all.sorted { ($0.decidedAt ?? $0.requestedAt) > ($1.decidedAt ?? $1.requestedAt) }
+            async let approved = api.approvals(status: .approved)
+            async let denied = api.approvals(status: .denied)
+            async let expired = api.approvals(status: .expired)
+            handled = try await (approved + denied + expired).sorted { ($0.decidedAt ?? $0.requestedAt) > ($1.decidedAt ?? $1.requestedAt) }
             handledRead.finish(true)
         } catch {
             handledRead.finish(false)
@@ -277,8 +296,69 @@ public final class DeviceActionsModel {
         return left.filter { $0.intent.runId == runId }.max { $0.requestedAt < $1.requestedAt }
     }
 
-    public func signIn(_ approval: PendingApproval, values: [BrowserSignInField: String]) async -> BrowserSignInOutcome? {
+    public func passwordAsk(in threadId: String) -> PendingApproval? {
+        pending
+            .filter { $0.intent.threadId == threadId && $0.asksForPassword }
+            .max { $0.requestedAt < $1.requestedAt }
+    }
+
+    #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
+    enum PasswordFilled: Sendable {
+        case filled(PasswordSaid)
+        case refused(code: String)
+        case notKept(PasswordRefusal)
+    }
+
+    func fill(_ approval: PendingApproval, entry: PasswordEntry) async -> PasswordFilled? {
+        if let fillsPage {
+            let filled = await fillsPage(entry)
+            if case .filled = filled { await respond(approval, approved: true) }
+            return filled
+        }
+        switch approval.display?.passwordAsk?.use {
+        case PendingApproval.PasswordFor.file: return await openFile(approval, entry: entry)
+        case PendingApproval.PasswordFor.vault: return await keepAsked(approval, entry: entry)
+        default: return await signIn(approval, entry: entry)
+        }
+    }
+
+    private func openFile(_ approval: PendingApproval, entry: PasswordEntry) async -> PasswordFilled? {
         guard let api, !busy.contains(approval.id) else { return nil }
+        busy.insert(approval.id)
+        let opening: PasswordOpening
+        do {
+            opening = try await api.open(approvalRequestId: approval.id, with: entry.password)
+        } catch {
+            busy.remove(approval.id)
+            return nil
+        }
+        if case let .refused(code) = opening {
+            busy.remove(approval.id)
+            return .refused(code: code)
+        }
+        return await settle(approval, .opened, api: api)
+    }
+
+    private func keepAsked(_ approval: PendingApproval, entry: PasswordEntry) async -> PasswordFilled? {
+        guard let api, let confirm, !busy.contains(approval.id) else { return nil }
+        busy.insert(approval.id)
+        if let refusal = await PasswordKeeper.keep(entry, api: api, confirmKey: confirm) {
+            busy.remove(approval.id)
+            return .notKept(refusal)
+        }
+        return await settle(approval, .saved, api: api)
+    }
+
+    private func settle(_ approval: PendingApproval, _ outcome: PasswordOutcome, api: DeviceAPI) async -> PasswordFilled {
+        let said = await api.say(outcome, in: approval.intent.threadId)
+        busy.remove(approval.id)
+        await respond(approval, approved: true)
+        return .filled(said)
+    }
+
+    private func signIn(_ approval: PendingApproval, entry: PasswordEntry) async -> PasswordFilled? {
+        guard let api, let signIn = approval.display?.handOver?.signIn, !busy.contains(approval.id) else { return nil }
+        let values = Dictionary(uniqueKeysWithValues: signIn.fields.map { ($0, $0 == .username ? entry.username : entry.password) })
         busy.insert(approval.id)
         let outcome: BrowserSignInOutcome
         do {
@@ -287,39 +367,21 @@ public final class DeviceActionsModel {
             busy.remove(approval.id)
             return nil
         }
-        busy.remove(approval.id)
-        if case .filled = outcome { await respond(approval, approved: true) }
-        return outcome
+        if case let .refused(code) = outcome {
+            busy.remove(approval.id)
+            return .refused(code: code)
+        }
+        let saved = entry.keeps ? await save(entry) : false
+        return await settle(approval, saved ? .filledAndSaved : .filled, api: api)
     }
 
-    #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
-    func saveLogin(host: String, values: [BrowserSignInField: String]) async {
-        guard let api, let confirm else { return }
-        let vault = VaultAssembly.model(api: api, confirmKey: confirm)
-        await vault.load()
-        let stored = Dictionary(uniqueKeysWithValues: values.map { ($0.key.rawValue, $0.value) })
-        let item = VaultItemValues(name: host, kind: .login, origins: ["https://\(host)"], values: stored, backgroundAllowed: false)
-        do {
-            try await vault.add(item)
-        } catch {
-            problem = DeviceActionsText.loginNotSaved
-        }
+    private func save(_ entry: PasswordEntry) async -> Bool {
+        guard let api, let confirm else { return false }
+        let refusal = await PasswordKeeper.keep(entry, api: api, confirmKey: confirm)
+        if refusal != nil { problem = DeviceActionsText.loginNotSaved }
+        return refusal == nil
     }
     #endif
-
-    public func undo(_ view: DeviceActionView) async {
-        guard let api, view.undo == .available, !busy.contains(view.id) else { return }
-        busy.insert(view.id)
-        defer { busy.remove(view.id) }
-        problem = nil
-        do {
-            let reply = try await api.undoAction(id: view.id, confirm: confirm, reason: view.detail.localized())
-            if case .recorded = reply {} else { problem = DeviceActionsText.cannotUndo }
-        } catch {
-            problem = DeviceActionsText.notSent
-        }
-        await refresh()
-    }
 
     func choose(_ ability: DeviceAbility, _ choice: DeviceAbilityChoice) async {
         await abilityStore.choose(ability, choice)

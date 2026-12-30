@@ -3,6 +3,11 @@ import HimawariDesign
 import SwiftUI
 
 typealias StepPictureLoader = @Sendable (Int) async -> StepImage
+public typealias PhotoSheetDrawer = @Sendable (_ photoIds: [String], _ firstNumber: Int) async -> Data?
+
+extension EnvironmentValues {
+    @Entry public var chatDrawsPhotoSheet: PhotoSheetDrawer? = nil
+}
 
 struct StepRow: View {
     let step: ProcessStep
@@ -37,9 +42,13 @@ struct StepPage: View {
     var result: StepResult?
     var writing = false
     var picture: StepPictureLoader?
+    var round: [ProcessStep] = []
 
     var body: some View {
+        let search = PhotoSearchStep(step)
         GroupedPage(step.heading(result)) {
+            if let search { PhotoSearchRows(search: search) }
+            if let files = FileSearchStep(step) { FileSearchRows(search: files, opened: files.opened(by: round)) }
             if let result {
                 Section {
                     Text(result.result)
@@ -69,6 +78,9 @@ struct StepPage: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("tasks.step.status")
+            }
+            if let search, !search.photoIds.isEmpty {
+                PhotoSheetSection(search: search, picked: search.picked(by: round), title: step.heading(result))
             }
             if let sequence = step.imageSequence, let picture {
                 Section {
@@ -131,11 +143,138 @@ struct StepRecordPage: View {
     }
 }
 
+private struct PhotoSearchRows: View {
+    let search: PhotoSearchStep
+
+    var body: some View {
+        Section {
+            row("tasks.photos.where", L.text("tasks.photos.onPhone"))
+            if !search.words.isEmpty { row("tasks.photos.words", list(search.words)) }
+            if !search.scenes.isEmpty { row("tasks.photos.scenes", list(search.scenes)) }
+            if let near = search.near { row("tasks.photos.near", near) }
+            if let taken = SearchFact.time(from: search.from, to: search.to) { row("tasks.photos.taken", taken) }
+        }
+    }
+
+    private func row(_ label: String, _ value: String) -> some View { SearchFact(label: L.text(label), value: value) }
+
+    private func list(_ items: [String]) -> String { SearchFact.list(items) }
+}
+
+private struct FileSearchRows: View {
+    let search: FileSearchStep
+    let opened: Set<String>
+
+    var body: some View {
+        Section {
+            if !search.folders.isEmpty { SearchFact(label: L.text("tasks.photos.where"), value: SearchFact.list(search.folders)) }
+            if !search.words.isEmpty { SearchFact(label: L.text("tasks.files.words"), value: SearchFact.list(search.words)) }
+            if !search.types.isEmpty { SearchFact(label: L.text("tasks.files.types"), value: SearchFact.list(search.types)) }
+            if let changed = SearchFact.time(from: search.from, to: search.to) { SearchFact(label: L.text("tasks.files.changed"), value: changed) }
+        } footer: {
+            if search.files.isEmpty { Text(L.text("tasks.files.note")).foregroundStyle(Color.hmMuted) }
+        }
+        if !search.files.isEmpty {
+            Section {
+                ForEach(search.files) { file in
+                    LabeledContent {
+                        Text(L.text(opened.contains(file.id) ? "tasks.files.read" : "tasks.files.notOpened")).foregroundStyle(Color.hmMuted)
+                    } label: {
+                        Label {
+                            Text(file.name).foregroundStyle(Color.hmText)
+                        } icon: {
+                            RowIcon(FileType.icon(forName: file.name))
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("tasks.files.found")
+                }
+            } header: {
+                Text(L.text("tasks.files.list")).foregroundStyle(Color.hmMuted)
+            }
+        }
+    }
+}
+
+private struct SearchFact: View {
+    let label: String
+    let value: String
+
+    var body: some View {
+        LabeledContent {
+            Text(value)
+                .foregroundStyle(Color.hmMuted)
+                .multilineTextAlignment(.trailing)
+        } label: {
+            Text(label).foregroundStyle(Color.hmText)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    static func list(_ items: [String]) -> String {
+        items.joined(separator: L.text("tasks.photos.separator"))
+    }
+
+    static func time(from: Date?, to: Date?) -> String? {
+        func day(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .omitted) }
+        return switch (from, to) {
+        case let (from?, to?): from <= to ? (from ..< to).formatted(date: .abbreviated, time: .omitted) : nil
+        case let (from?, nil): L.format("tasks.photos.since", day(from))
+        case let (nil, to?): L.format("tasks.photos.before", day(to))
+        case (nil, nil): nil
+        }
+    }
+}
+
+private struct PhotoSheetSection: View {
+    let search: PhotoSearchStep
+    let picked: [CGRect]
+    let title: String
+    @Environment(\.chatDrawsPhotoSheet) private var draw
+    @State private var drawn = false
+
+    var body: some View {
+        Section {
+            StepPicture(sequence: search.firstNumber, load: loader, title: title, thumbnail: false, name: "tasks.photos.sheet", gone: "tasks.photos.sheetElsewhere", picked: picked, drawn: $drawn)
+        } header: {
+            Text(L.text("tasks.photos.sheet")).foregroundStyle(Color.hmMuted)
+        } footer: {
+            if drawn, !picked.isEmpty { Text(L.text("tasks.photos.picked")).foregroundStyle(Color.hmMuted) }
+        }
+    }
+
+    private var loader: StepPictureLoader {
+        let draw = draw, photoIds = search.photoIds
+        return { first in await draw?(photoIds, first).map(StepImage.shown) ?? .gone }
+    }
+}
+
+private struct PickedPhotos: View {
+    let places: [CGRect]
+
+    var body: some View {
+        GeometryReader { box in
+            ForEach(places.indices, id: \.self) { index in
+                let place = places[index]
+                RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius / 2, style: .continuous)
+                    .strokeBorder(Color.hmLink, lineWidth: DesignTokens.Chat.pickedPhotoLine)
+                    .frame(width: place.width * box.size.width, height: place.height * box.size.height)
+                    .offset(x: place.minX * box.size.width, y: place.minY * box.size.height)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 struct StepPicture: View {
     let sequence: Int
     let load: StepPictureLoader
     let title: String
     let thumbnail: Bool
+    var name = "tasks.step.picture"
+    var gone = "tasks.step.pictureGone"
+    var picked: [CGRect] = []
+    var drawn: Binding<Bool> = .constant(false)
     @State private var image: Image?
     @State private var failure: String?
     @State private var zoomed = false
@@ -149,7 +288,7 @@ struct StepPicture: View {
                 } else {
                     Button { zoomed = true } label: { framed(image) }
                         .buttonStyle(.pressable)
-                        .accessibilityLabel(Text(L.text("tasks.step.picture")))
+                        .accessibilityLabel(Text(L.text(name)))
                         .accessibilityIdentifier("tasks.step.picture")
                         #if os(iOS)
                         .fullScreenCover(isPresented: $zoomed) { AttachmentViewer(image: image, name: title) }
@@ -171,9 +310,9 @@ struct StepPicture: View {
             guard image == nil else { return }
             switch await load(sequence) {
             case let .shown(data):
-                if let decoded = Self.decode(data) { image = decoded } else { failure = "tasks.step.pictureUnreadable" }
+                if let decoded = Self.decode(data) { image = decoded; drawn.wrappedValue = true } else { failure = "tasks.step.pictureUnreadable" }
             case .gone:
-                failure = "tasks.step.pictureGone"
+                failure = gone
             case .unreadable:
                 failure = "tasks.step.pictureUnreadable"
             }
@@ -192,6 +331,7 @@ struct StepPicture: View {
             image
                 .resizable()
                 .scaledToFit()
+                .overlay { PickedPhotos(places: picked).environment(\.colorScheme, .light) }
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius, style: .continuous))
         }

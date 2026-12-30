@@ -1,7 +1,5 @@
 import type { AgentId, IdempotencyKey, OwnerId, RunId } from "@himawari-agent/domain";
 import type { DataClassification } from "./common.js";
-
-export type PermissionDecisionKind = "ALLOW" | "ASK" | "DENY";
 export type ActionSideEffect = "none" | "reversible" | "irreversible";
 export const ACTION_KINDS = Object.freeze([
   "READ",
@@ -123,19 +121,6 @@ export interface GrantScope {
   readonly maxFrequency: ActionFrequency;
 }
 
-export interface LongTermGrantScope {
-  readonly capabilityRef: string;
-  readonly operations: readonly string[];
-  readonly resourcePrefixes: readonly string[];
-  readonly maxDataClassification: DataClassification;
-  readonly sideEffects: readonly ActionSideEffect[];
-  readonly maxCostMicrosPerUse: number;
-  readonly maxFrequency: ActionFrequency;
-  readonly maxTotalCostMicros: number;
-  readonly maxUses: number;
-  readonly expiresAt: string;
-}
-
 export interface GrantRecord {
   readonly id: string;
   readonly revision: number;
@@ -213,6 +198,7 @@ export interface ApprovalHandOver {
   readonly own?: true;
   readonly clears?: string;
   readonly spot?: string;
+  readonly reason?: string;
   readonly signIn?: {
     readonly host: string;
     readonly fields: readonly ApprovalHandOverInput[];
@@ -229,6 +215,13 @@ export interface ApprovalMacChrome {
   readonly task: string;
   readonly standingTitle: string;
 }
+
+export const APPROVAL_PASSWORD_USES = ["vault", "file"] as const;
+export const APPROVAL_PASSWORD_TARGET = "password-card";
+
+export type ApprovalPasswordAsk =
+  | { readonly use: "vault"; readonly site: string }
+  | { readonly use: "file"; readonly name: string; readonly path: string };
 
 export interface ApprovalCardRow {
   readonly label: string;
@@ -260,8 +253,10 @@ export interface ApprovalDisplay {
   readonly origin: ApprovalDisplayOrigin | null;
   readonly handOver?: ApprovalHandOver;
   readonly macChrome?: ApprovalMacChrome;
+  readonly passwordAsk?: ApprovalPasswordAsk;
   readonly card?: ApprovalCard;
   readonly purchase?: ApprovalPurchase;
+  readonly phoneCallId?: string;
 }
 
 export type ApprovalDisplayInput = Omit<ApprovalDisplay, "askedBecause">;

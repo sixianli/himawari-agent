@@ -231,7 +231,7 @@ function strings(args: Readonly<Record<string, unknown>>, field: string): readon
   const value = args[field];
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw wrongArgument(field, "not_allowed_value");
-  return [...new Set(value.map((item) => textArgument(item, PATH_LIMIT)))];
+  return [...new Set(value.map((item) => textArgument(item, PATH_LIMIT, field)))];
 }
 
 function sitesArgument(args: Readonly<Record<string, unknown>>, field: string): readonly string[] {
@@ -249,8 +249,8 @@ function submissionArgument(args: Readonly<Record<string, unknown>>): OnlineSubm
   if (sites.some((site) => site.startsWith("*"))) throw new OnlineToolError("SITES_INVALID");
   return {
     sites,
-    what: textArgument(args["publish_what"], SHOWN_LIMIT),
-    seenBy: textArgument(args["publish_seen_by"], SHOWN_LIMIT),
+    what: textArgument(args["publish_what"], SHOWN_LIMIT, "publish_what"),
+    seenBy: textArgument(args["publish_seen_by"], SHOWN_LIMIT, "publish_seen_by"),
   };
 }
 
@@ -352,16 +352,16 @@ export class ProductionOnlineWork implements ProjectRunEndings {
     if (opened) return { value: { started: true, subthread: opened.threadId } };
     const title = titleArgument(args["title"]);
     const matter = matterArgument(args["matter"]);
-    const objective = textArgument(args["objective"], TEXT_LIMIT);
+    const objective = textArgument(args["objective"], TEXT_LIMIT, "objective");
     const brief = renderPrompt(ONLINE_BRIEF, {
       objective,
-      background: textArgument(args["background"], TEXT_LIMIT),
-      doneWhen: textArgument(args["done_when"], TEXT_LIMIT),
-      avoid: textArgument(args["avoid"], TEXT_LIMIT),
-      deliver: textArgument(args["deliver"], TEXT_LIMIT),
+      background: textArgument(args["background"], TEXT_LIMIT, "background"),
+      doneWhen: textArgument(args["done_when"], TEXT_LIMIT, "done_when"),
+      avoid: textArgument(args["avoid"], TEXT_LIMIT, "avoid"),
+      deliver: textArgument(args["deliver"], TEXT_LIMIT, "deliver"),
     });
     const wantedSetup =
-      args["setup"] === undefined ? null : textArgument(args["setup"], TEXT_LIMIT);
+      args["setup"] === undefined ? null : textArgument(args["setup"], TEXT_LIMIT, "setup");
     const paths = strings(args, "files");
     const submission = submissionArgument(args);
     const wantedSites = [
@@ -471,7 +471,7 @@ export class ProductionOnlineWork implements ProjectRunEndings {
   ): Promise<{ readonly value: unknown }> {
     const { desk } = this.#options;
     const thread = await desk.child(parentThreadId, args["subthread"]);
-    const text = textArgument(args["text"], TEXT_LIMIT);
+    const text = textArgument(args["text"], TEXT_LIMIT, "text");
     const budgetMicros = budgetArgument(args["budget"]);
     const line = await this.#line(thread.threadId);
     if (line?.kind !== "online") throw new OnlineToolError("NOT_ONLINE_COMPUTER");

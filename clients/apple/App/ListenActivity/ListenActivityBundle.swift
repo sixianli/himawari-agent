@@ -8,5 +8,6 @@ struct ListenActivityBundle: WidgetBundle {
         ListenActivityWidget()
         BackgroundWorkActivityWidget()
         VoiceCallActivityWidget()
+        PhoneCallActivityWidget()
     }
 }

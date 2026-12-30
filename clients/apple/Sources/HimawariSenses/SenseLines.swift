@@ -37,9 +37,7 @@ enum SenseLines {
     }
 
     static func parse(_ text: String) -> Date? {
-        let precise = ISO8601DateFormatter()
-        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return precise.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+        Timestamp.parse(text)
     }
 
     static func title(_ record: PerceptionRecordView) -> String {
@@ -54,10 +52,6 @@ enum SenseLines {
         case "location.region":
             let place = record.value("regionId") ?? L.text("row.place")
             return L.format(record.value("transition") == "exit" ? "row.left" : "row.entered", place)
-        case "photo.asset":
-            return L.text("row.photo")
-        case "photo.screenshot":
-            return L.text("row.screenshot")
         case "clipboard.item":
             return L.format("row.clipboard", record.text ?? "")
         default:

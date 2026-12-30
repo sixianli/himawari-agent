@@ -66,7 +66,7 @@ public final class DeviceAPI: Sendable {
         let data = try await http.send(DeviceRequest(
             method: "GET",
             path: "threads/\(threadId)",
-            query: [URLQueryItem(name: "after", value: String(afterSequence))]
+            query: [URLQueryItem(name: "after", value: String(afterSequence)), URLQueryItem(name: "runs", value: "page")]
         ))
         return try decode(GatewayEnvelope<ThreadDetail>.self, data, dates: .custom(Self.timestamp)).payload
     }
@@ -97,9 +97,7 @@ public final class DeviceAPI: Sendable {
 
     static func timestamp(_ decoder: Decoder) throws -> Date {
         let value = try decoder.singleValueContainer().decode(String.self)
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: value) ?? ISO8601DateFormatter().date(from: value) { return date }
+        if let date = Timestamp.parse(value) { return date }
         throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "timestamp"))
     }
 
@@ -121,7 +119,9 @@ public final class DeviceAPI: Sendable {
 
     public func fullThread(_ threadId: String, afterSequence start: Int = 0) async throws -> ThreadDetail {
         var page = try await thread(threadId, afterSequence: start)
+        let asked = page.thread
         var messages = page.messages
+        var runs = page.runs
         var after = start
         var pages = 1
         while let next = page.nextSequence {
@@ -131,8 +131,9 @@ public final class DeviceAPI: Sendable {
             page = try await thread(threadId, afterSequence: next)
             let known = Set(messages.map(\.messageId))
             messages += page.messages.filter { !known.contains($0.messageId) }
+            runs = runs.updated(by: page.runs)
         }
-        return ThreadDetail(thread: page.thread, messages: messages.sorted { $0.sequence < $1.sequence }, runs: page.runs, nextSequence: nil)
+        return ThreadDetail(thread: asked, messages: messages.sorted { $0.sequence < $1.sequence }, runs: runs, nextSequence: nil)
     }
 
     public func texts(for refs: [String]) async throws -> [String: String] {

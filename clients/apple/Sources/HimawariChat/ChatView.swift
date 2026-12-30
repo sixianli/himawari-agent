@@ -31,6 +31,8 @@ public struct ChatView: View {
     @Environment(\.chatPlaceholder) private var pagePlaceholder
     @Environment(\.chatEmptyNote) private var emptyNote
     @Environment(\.chatStopRun) private var stopRun
+    @Environment(\.chatRoundDeletion) private var roundDeletion
+    @Environment(\.chatStartsPicking) private var startsPicking
     @Environment(\.chatTryAgain) private var startAgain
     @Environment(\.chatPlaceWords) private var placeWords
     @Environment(\.chatChooseOption) private var chooseOption
@@ -45,6 +47,7 @@ public struct ChatView: View {
     @Environment(\.chatApprovalRuns) private var approvalRuns
     @Environment(\.chatBrowserHandBack) private var browserHandBack
     @Environment(\.chatKeepsSecret) private var keepsSecret
+    @Environment(\.chatPasswordCardWaiting) private var passwordCardWaiting
     #if os(macOS)
     @Environment(\.appearsActive) private var looking
     #else
@@ -76,6 +79,7 @@ public struct ChatView: View {
     @State private var toastCount = 0
     @State private var toast: String?
     @State private var keeping: SecretToKeep?
+    @State private var askingToDelete: ChatDeletionPick?
     #if os(macOS)
     @State private var backgroundOpen = false
     #endif
@@ -293,7 +297,7 @@ public struct ChatView: View {
             #endif
             livePage
             if showsBottomBar {
-                ComposerFade(covered: bottomCovered)
+                ComposerFade(covered: transcriptState.picking == nil ? bottomCovered : transcriptState.bottomInset)
                     .ignoresSafeArea(.container, edges: .bottom)
             }
             chrome
@@ -323,22 +327,40 @@ public struct ChatView: View {
 
     private var chrome: some View {
         VStack(spacing: 0) {
-            if !showsBrowser { header }
+            if let picking = transcriptState.picking {
+                RoundPickHeader(count: picking.rounds.count) { stopPicking() }
+                    .padding(.top, DesignTokens.Chat.puckTop)
+            } else if !showsBrowser {
+                header
+            }
             Spacer(minLength: 0)
-            if !showsBrowser { JumpToLatestSpot(state: transcriptState) }
+            if !showsBrowser { JumpToLatestSpot(state: transcriptState, words: { store.wordsSaid($0, in: threadId) }, jump: { jump(to: $0) }) }
             if let toast {
                 ChatToast(text: toast)
                     .padding(.bottom, DesignTokens.Chat.copiedToastLift)
                     .transition(reduceMotion ? .identity : .opacity)
             }
-            if showsBottomBar { bottomBar }
+            if let picking = transcriptState.picking {
+                pickBar(picking)
+            } else if showsBottomBar {
+                bottomBar
+            }
         }
+    }
+
+    private func pickBar(_ picking: RoundPicking) -> some View {
+        RoundPickBar(count: picking.rounds.count) { askToDelete(picking.rounds) }
+            .padding(.horizontal, Self.edge)
+            .padding(.bottom, composerBottom)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptState.bottomInset = $0 + DesignTokens.Chat.inputTranscriptGap }
     }
 
     #if os(macOS)
     private static let edge = DesignTokens.Size.composerInsetX
     private static let composerRoom = DesignTokens.Size.composerHeight + DesignTokens.Size.composerBottom + DesignTokens.Chat.inputTranscriptGap
     private var bottomCovered: CGFloat { bottomBarHeight }
+
+    private var composerBottom: CGFloat { DesignTokens.Size.composerBottom }
 
     private var bottomBar: some View {
         VStack(spacing: 0) {
@@ -407,7 +429,7 @@ public struct ChatView: View {
     @ViewBuilder
     private var heldSecret: some View {
         if let held = draft.held {
-            HeldSecretBar(place: held.place) {
+            HeldSecretBar(place: held.place, cardWaiting: passwordCardWaiting) {
                 deliver(draft.text, checked: true)
             } keep: {
                 inputFocused = false
@@ -538,6 +560,8 @@ public struct ChatView: View {
             .himawariScreenBackground()
             .task(id: threadId) {
                 transcriptState.showOnlyTheLatest()
+                transcriptState.deleted = nil
+                transcriptState.picking = startsPicking.map { RoundPicking(rounds: $0) }
                 MainThreadWatch.start()
                 if insidePage { store.watchOver(threadId) } else { store.watch(threadId) }
                 await store.load(threadId)
@@ -545,6 +569,7 @@ public struct ChatView: View {
             }
             .onDisappear {
                 if insidePage { store.leaveOver(threadId) } else { store.unwatch() }
+                transcriptState.deleted = nil
                 if dictating { finishDictation(thenType: false) } else { Task { await voice?.cancel() } }
             }
             .onChange(of: store.askedBrowser, initial: true) { _, _ in showAskedBrowser() }
@@ -580,6 +605,7 @@ public struct ChatView: View {
             }
             .sheet(isPresented: $attachOpen) { attachSheet }
             #endif
+            .sheet(item: $askingToDelete) { deletionSheet($0) }
     }
 
     #if os(iOS)
@@ -613,7 +639,14 @@ public struct ChatView: View {
 
     private var withFeed: some View {
         withCall
-            .onChange(of: store.roundsUnderWay(in: threadId)) { before, _ in reportDone(since: before) }
+            .onChange(of: store.roundsUnderWay(in: threadId)) { before, _ in
+                reportDone(since: before)
+                transcriptState.expect(store.roundsFinished(since: before, in: threadId))
+            }
+            .onChange(of: store.answers(ofRounds: transcriptState.expected, in: threadId)) { _, arrived in transcriptState.finished(arrived) }
+            .onChange(of: store.messages(in: threadId).count) { _, _ in
+                transcriptState.picking?.keep(Set(store.messages(in: threadId).map(ChatRounds.id)))
+            }
             .onChange(of: store.workingRun(in: threadId)?.runId) { _, _ in stopOnceTheRunAppears() }
             .onChange(of: store.isAnswering(in: threadId)) { _, _ in stopOnceTheRunAppears() }
             .task(id: toastCount) {
@@ -624,6 +657,7 @@ public struct ChatView: View {
             }
             .sheet(item: $keeping) { secret in
                 keepsSecret?(secret.password, secretKept) { keeping = nil }
+                    .environment(\.openBrowserLive, openFromPage)
             }
             .sheet(item: $shownWhy) { shown in
                 WhySheet(
@@ -665,7 +699,7 @@ public struct ChatView: View {
                 }
             }
             .sheet(item: $shownReceipt) { shown in
-                ReceiptSheet(store: store, threadId: threadId, messageId: shown.id, place: placeWords) { shownReceipt = nil }
+                ReceiptSheet(store: store, threadId: threadId, messageId: shown.id) { shownReceipt = nil }
                     .roomOnMac()
                     .presentationDetents([.medium, .large])
                     .presentationCornerRadius(DesignTokens.Radius.sheetTop)
@@ -704,14 +738,14 @@ public struct ChatView: View {
         toastCount += 1
     }
 
-    private func secretKept() {
+    private func secretKept(_ said: PasswordSaid) {
         keeping = nil
-        draft.takeOutHeld(standing: HeldSecretWords.standing)
-        show(toast: HeldSecretWords.kept)
+        draft.takeOutHeld(standing: HeldSecretWords.standing(said.outcome))
+        if !said.inChat, said.outcome.isInVault { show(toast: HeldSecretWords.kept) }
         if draft.hasWords { deliver(draft.text) }
     }
 
-    private func menu(for message: ThreadMessage) -> MessageMenuActions? {
+    private func menu(for message: ThreadMessage, choices: WordsChoices? = nil) -> MessageMenuActions? {
         guard message.role != .system, let raw = store.texts[message.contentRef] else { return nil }
         let fromAgent = message.role == .agent
         return MessageMenuActions(
@@ -721,8 +755,76 @@ public struct ChatView: View {
             quote: { range, shown in quote(range, of: shown, in: message, written: raw) },
             why: explains(message) ? { shownWhy = ShownWhy(message: message, spoken: explainsSpoken(message)) } : nil,
             steps: stepsAction(for: message),
+            words: choices.map { wordsActions(for: message.messageId, choices: $0) },
+            delete: !deletesRounds ? nil : { askToDelete([ChatRounds.id(of: message)]) },
             sentAt: BubbleDates.date(message.committedAt)
         )
+    }
+
+    private func wordsActions(for messageId: String, choices: WordsChoices) -> WordsMenuActions {
+        WordsMenuActions(choices: choices, move: placeWords.map { place in { move(messageId, to: $0, by: place) } }) {
+            shownReceipt = ShownReceipt(id: messageId)
+        }
+    }
+
+    private func move(_ messageId: String, to jobRunId: String?, by place: @escaping PlaceWords) {
+        Task {
+            do {
+                try await store.placeWords(messageId, changing: jobRunId, in: threadId, by: place)
+            } catch {
+                AccessibilityNotification.Announcement(L.text("receipt.failed")).post()
+            }
+        }
+    }
+
+    private var deletesRounds: Bool { roundDeletion != nil && !insidePage }
+
+    private func askToDelete(_ rounds: Set<String>) {
+        inputFocused = false
+        askingToDelete = ChatRoundPick(threadId: threadId, rounds: rounds, messages: store.messages(in: threadId)).map { .rounds($0) }
+    }
+
+    private func startPicking(_ pick: ChatRoundPick) {
+        let chosen = Set(pick.messageIds)
+        transcriptState.selecting = nil
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            transcriptState.picking = RoundPicking(rounds: Set(store.messages(in: threadId).filter { chosen.contains($0.messageId) }.map(ChatRounds.id)))
+        }
+    }
+
+    private func chooseMore(than pick: ChatDeletionPick) -> (() -> Void)? {
+        guard transcriptState.picking == nil, case .rounds(let rounds) = pick else { return nil }
+        return { startPicking(rounds) }
+    }
+
+    private func stopPicking() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { transcriptState.picking = nil }
+    }
+
+    @ViewBuilder
+    private func deletionSheet(_ pick: ChatDeletionPick) -> some View {
+        if let roundDeletion {
+            roundDeletion.sheet(pick, chooseMore(than: pick), { askingToDelete = nil }) { deleted in
+                askingToDelete = nil
+                stopPicking()
+                transcriptState.deleted = deleted
+                Task { await store.load(threadId) }
+            }
+        }
+    }
+
+    private func putBack() {
+        guard let roundDeletion, let deleted = transcriptState.deleted, !transcriptState.puttingBack else { return }
+        transcriptState.puttingBack = true
+        Task {
+            defer { transcriptState.puttingBack = false }
+            do {
+                try await roundDeletion.putBack(deleted.pick.id)
+                await store.load(threadId)
+            } catch {
+                attachProblem = L.text("chat.deleted.putBackFailed")
+            }
+        }
     }
 
     private func stepsAction(for message: ThreadMessage) -> (() -> Void)? {
@@ -777,7 +879,7 @@ public struct ChatView: View {
         let whole = menu(for: message)
         return { code in
             guard let whole else { return nil }
-            return MessageMenuActions(reply: whole.reply, copy: { copyToPasteboard(code) }, select: whole.select, why: whole.why, steps: whole.steps)
+            return MessageMenuActions(reply: whole.reply, copy: { copyToPasteboard(code) }, select: whole.select, why: whole.why, steps: whole.steps, delete: whole.delete)
         }
     }
 
@@ -872,6 +974,13 @@ public struct ChatView: View {
         transcriptState.jump(to: messageId, words: words, rowsFromEnd: rows)
     }
 
+    private func follow(_ answer: TranscriptLayout.AnsweredBelow) {
+        switch answer {
+        case let .said(messageId): jump(to: messageId)
+        case .writing: transcriptState.goToLatest()
+        }
+    }
+
     private func jump(_ quote: BubbleQuote) {
         if let target = quote.targetId { jump(to: target, words: quote.picked) }
     }
@@ -889,19 +998,19 @@ public struct ChatView: View {
 
     private var rowActions: ChatRowActions {
         ChatRowActions(
-            menu: { menu(for: $0) },
+            menu: { menu(for: $0, choices: $1) },
             codeMenu: { codeMenu(for: $0) },
             copyCode: copyToPasteboard,
             choose: { choose(for: $0) },
             jump: { jump(to: $0) },
+            follow: follow,
             jumpToQuote: jump,
             retry: { id in Task { await store.retry(id) } },
             tryAgain: startAgain.map { start in { runId in tryAgain(runId, by: start) } },
             discard: { id in Task { await store.discard(id) } },
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
             openFile: { openFile($0, in: $1) },
-            fileChanges: fileChanges.map { changes in changes.counts },
-            openFileChanges: fileChanges == nil ? nil : { changing = $0 },
+            openFileChanges: Self.changesFromTheCard && fileChanges != nil ? { changing = $0 } : nil,
             noteChanges: fileChanges,
             openNote: fileChanges == nil ? nil : { noting = $0 },
             openApprovals: openApprovals,
@@ -924,21 +1033,35 @@ public struct ChatView: View {
                 ))
             },
             openSteps: { runId in shownSteps = ShownSteps(id: runId, runId: runId) },
-            openReceipt: { shownReceipt = ShownReceipt(id: $0) },
             streamingBubble: { [store, threadId, transcriptState] runId, quote, width, selecting in
                 AnyView(StreamingBubble(store: store, threadId: threadId, runId: runId, quote: quote, jump: jump, maxWidth: width, selecting: selecting, select: { select(runId) }, endSelect: { transcriptState.selecting = nil }))
             },
             captionBubble: call.map { call in
                 { spot, herWidth, ownerWidth in AnyView(VoiceCaptionBubble(call: call, spot: spot, herWidth: herWidth, ownerWidth: ownerWidth)) }
             },
-            endSelect: { transcriptState.selecting = nil }
+            endSelect: { transcriptState.selecting = nil },
+            pick: !deletesRounds ? nil : { transcriptState.picking?.toggle($0) },
+            putBack: putBack
         )
     }
+
+    #if os(iOS)
+    private static let changesFromTheCard = false
+    #else
+    private static let changesFromTheCard = true
+    #endif
+
+    #if os(iOS)
+    private func changesPage(of file: MessageFile) -> (@MainActor @Sendable () -> AnyView)? {
+        guard file.hasEarlierVersions, let page = fileChanges?.page else { return nil }
+        return { page(file) }
+    }
+    #endif
 
     private func openFile(_ file: MessageFile, in group: [MessageFile]) {
         #if os(iOS)
         let items = group.map { member in
-            FileViewerItem(id: member.fileId, name: member.name, mediaType: member.mediaType, sizeBytes: member.sizeBytes, ownerKind: member.kind) { [store] in
+            FileViewerItem(id: member.fileId, name: member.name, mediaType: member.mediaType, sizeBytes: member.sizeBytes, ownerKind: member.kind, changes: changesPage(of: member)) { [store] in
                 try await store.openCopy(of: member)
             }
         }
@@ -955,13 +1078,16 @@ public struct ChatView: View {
     }
 
     private func choose(for message: ThreadMessage) -> (@MainActor (MessageOptions.Item) async throws -> Void)? {
-        guard chooseOption != nil || launchOption != nil else { return nil }
+        guard chooseOption != nil || launchOption != nil || roundDeletion != nil else { return nil }
         let threadId = threadId
         let chooseOption = chooseOption
         let launchOption = launchOption
         return { item in
             do {
-                if let launch = item.launch {
+                if let offered = item.chatDeletion {
+                    inputFocused = false
+                    askingToDelete = .offered(OfferedDeletionPick(offered: offered, under: message))
+                } else if let launch = item.launch {
                     try await launchOption?(launch)
                 } else {
                     try await chooseOption?(threadId, message, item)
@@ -1108,7 +1234,7 @@ public struct ChatView: View {
     }
 
     private func holdsBack(_ text: String) -> Bool {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.composerSwapSeconds)) { draft.holdBack(text) }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.composerSwapSeconds)) { draft.holdBack(text, cardWaiting: passwordCardWaiting) }
     }
 
     static func describe(_ problem: ChatAttachmentProblem) -> String {
@@ -1192,18 +1318,18 @@ public struct ChatView: View {
 }
 
 struct ChatRowActions {
-    let menu: (ThreadMessage) -> MessageMenuActions?
+    let menu: (ThreadMessage, WordsChoices?) -> MessageMenuActions?
     let codeMenu: (ThreadMessage) -> (String) -> MessageMenuActions?
     let copyCode: (String) -> Void
     let choose: (ThreadMessage) -> (@MainActor (MessageOptions.Item) async throws -> Void)?
     let jump: (String) -> Void
+    let follow: (TranscriptLayout.AnsweredBelow) -> Void
     let jumpToQuote: (BubbleQuote) -> Void
     let retry: (String) -> Void
     let tryAgain: ((String) -> Void)?
     let discard: (String) -> Void
     let showExecution: (String) async -> Void
     let openFile: (_ file: MessageFile, _ group: [MessageFile]) -> Void
-    let fileChanges: (@MainActor (MessageFile) async -> FileChangeCounts?)?
     let openFileChanges: ((MessageFile) -> Void)?
     let noteChanges: ChatFileChanges?
     let openNote: ((NotedFiles) -> Void)?
@@ -1214,26 +1340,27 @@ struct ChatRowActions {
     let linkMentions: (@MainActor (_ text: String, _ projectIds: [String]) -> String)?
     let browserPreview: ((String) -> AnyView)?
     let openSteps: (String) -> Void
-    let openReceipt: (String) -> Void
     let streamingBubble: (_ runId: String, _ quote: BubbleQuote?, _ width: CGFloat, _ selecting: Bool) -> AnyView
     let captionBubble: ((_ spot: VoiceCaptions.Spot, _ herWidth: CGFloat, _ ownerWidth: CGFloat) -> AnyView)?
     let endSelect: () -> Void
+    let pick: ((String) -> Void)?
+    let putBack: () -> Void
 
     struct Offers: Equatable, Sendable {
-        let fileChanges: Bool
         let openFileChanges: Bool
         let openApprovals: Bool
         let approvalCard: Bool
         let browserPreview: Bool
+        let deletesRounds: Bool
     }
 
     var offers: Offers {
         Offers(
-            fileChanges: fileChanges != nil,
             openFileChanges: openFileChanges != nil,
             openApprovals: openApprovals != nil,
             approvalCard: approvalCard != nil,
-            browserPreview: browserPreview != nil
+            browserPreview: browserPreview != nil,
+            deletesRounds: pick != nil
         )
     }
 }
@@ -1242,6 +1369,7 @@ struct ChatRowView: View, Equatable {
     nonisolated let model: ChatRowModel
     let actions: ChatRowActions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric private var textScale: CGFloat = 1
 
     nonisolated static func == (lhs: ChatRowView, rhs: ChatRowView) -> Bool {
         lhs.model == rhs.model
@@ -1252,19 +1380,23 @@ struct ChatRowView: View, Equatable {
             if let time = model.placement.timeAbove {
                 BubbleTimeLine(date: time)
             }
-            content
+            if let mark = model.mark, let pick = actions.pick {
+                RoundMarkedRow(mark: mark, pick: pick) { content }
+            } else {
+                content
+            }
         }
-        .padding(.top, Self.gap(model.placement.gapAbove))
+        .padding(.top, gap(model.placement.gapAbove))
     }
 
-    private static func gap(_ gap: BubbleGap) -> CGFloat {
-        switch gap {
-        case .none: 0
-        case .inGroup: DesignTokens.Chat.bubbleGroupGap
-        case .newSpeaker: DesignTokens.Chat.bubbleSpeakerGap
-        case .aroundStep: DesignTokens.Chat.bubbleStepGap
-        case .underItsStep: DesignTokens.Chat.bubbleUnderStepGap
+    private func gap(_ gap: BubbleGap) -> CGFloat {
+        let distance = switch gap {
+        case .none: CGFloat.zero
+        case .sameMatter: DesignTokens.Chat.bubbleSameMatterGap
+        case .answer: DesignTokens.Chat.bubbleAnswerGap
+        case .newMatter: DesignTokens.Chat.bubbleNewMatterGap
         }
+        return distance * min(max(textScale, 1), DesignTokens.Chat.bubbleGapLargestScale)
     }
 
     private var flashesWhole: Bool {
@@ -1289,7 +1421,7 @@ struct ChatRowView: View, Equatable {
                     if message.role == .agent, let runId = message.runId { await actions.showExecution(runId) }
                 }
         case let .receipt(receipt):
-            ReceiptLine(receipt: receipt, maxWidth: model.ownerWidth) { actions.openReceipt(receipt.messageId) }
+            ReceiptLine(receipt: receipt, maxWidth: model.ownerWidth)
         case let .job(job):
             if job.line.isFailed, let tryAgain = actions.tryAgain {
                 VStack(alignment: .leading, spacing: DesignTokens.ProcessRow.gap) {
@@ -1305,11 +1437,14 @@ struct ChatRowView: View, Equatable {
         case let .sent(message):
             OwnerBubble(text: message.text, quote: model.quote, maxWidth: model.ownerWidth)
         case .awaiting:
-            ProcessLineLabel(icon: .working, text: L.text("process.preparing"), tint: .hmMuted, shimmering: true, breathing: true)
+            ProcessLineLabel(icon: .working, text: nil)
+                .padding(.horizontal, DesignTokens.Chat.bubblePaddingX)
         case let .approvals(runId, _):
             if let card = actions.approvalCard {
                 card(runId)
             }
+        case let .deleted(rounds):
+            DeletedRoundsLine(rounds: rounds, working: model.puttingBack, putBack: actions.putBack)
         case let .browser(runId):
             if let card = actions.browserPreview {
                 card(runId)
@@ -1331,7 +1466,9 @@ struct ChatRowView: View, Equatable {
 
     @ViewBuilder
     private func jobRow(_ job: JobRow) -> some View {
-        if job.line == .waiting, actions.approvalCard == nil, let open = actions.openApprovals {
+        if let answer = job.answeredBelow {
+            AnsweredBelowLine { actions.follow(answer) }
+        } else if job.line == .waiting, actions.approvalCard == nil, let open = actions.openApprovals {
             Button(action: open) {
                 ProcessRowView(line: job.line)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1345,8 +1482,8 @@ struct ChatRowView: View, Equatable {
                 stoppedAt: job.stoppedAt,
                 hasSteps: job.hasSteps,
                 refusal: job.refusal,
-                openSteps: { actions.openSteps(job.runId) },
-                showResult: job.resultId.map { result in { actions.jump(result) } }
+                inset: DesignTokens.Chat.bubblePaddingX,
+                openSteps: { actions.openSteps(job.runId) }
             )
             .task(id: job.runId) { await actions.showExecution(job.runId) }
         }
@@ -1359,18 +1496,18 @@ struct ChatRowView: View, Equatable {
         case .agent where message.moved?.direction == .toMain:
             MovedToMainLine()
         case .agent:
-            VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
-                VStack(spacing: DesignTokens.Chat.bubbleGroupGap) {
+            VStack(alignment: .leading, spacing: gap(.sameMatter)) {
+                VStack(spacing: gap(.sameMatter)) {
                     if let app = message.sentToChatApp {
                         ChatAppCaption(text: L.format("chat.sent.to.app", app), side: .her)
                     }
-                    HerBubble(text: actions.linkMentions?(text, message.projects) ?? text, quote: model.quote, jump: actions.jumpToQuote, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, pointed: model.pointed, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                    HerBubble(text: actions.linkMentions?(text, message.projects) ?? text, quote: model.quote, jump: actions.jumpToQuote, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message, nil), selecting: model.selecting, pointed: model.pointed, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
                 }
                 if let ending = message.call?.ending {
                     VoiceCutLine(ending: ending)
                 }
                 if !message.files.isEmpty {
-                    MessageFilesView(files: message.files, open: actions.openFile, changes: actions.fileChanges, openChanges: actions.openFileChanges)
+                    MessageFilesView(files: message.files, open: actions.openFile, openChanges: actions.openFileChanges)
                         .frame(maxWidth: model.herWidth, alignment: .leading)
                 }
                 if let card = actions.projectCard {
@@ -1395,6 +1532,9 @@ struct ChatRowView: View, Equatable {
                 if !message.owedNotices.isEmpty {
                     OwedNoticeLine(notices: message.owedNotices)
                 }
+                if !message.waitNotices.isEmpty {
+                    WaitNoticeLine(notices: message.waitNotices)
+                }
                 ForEach(message.soulNotices) { notice in
                     SoulNoticeCard(notice: notice)
                         .frame(maxWidth: model.herWidth, alignment: .leading)
@@ -1408,7 +1548,7 @@ struct ChatRowView: View, Equatable {
         case .owner where message.chosenFrom != nil:
             ChosenOptionBubble(text: text, maxWidth: model.ownerWidth, sentAt: BubbleDates.date(message.committedAt))
         case .owner:
-            VStack(spacing: DesignTokens.Chat.bubbleGroupGap) {
+            VStack(spacing: gap(.sameMatter)) {
                 if let app = message.fromChatApp {
                     ChatAppCaption(text: L.format("chat.from.app", app), side: .owner)
                 }
@@ -1418,7 +1558,7 @@ struct ChatRowView: View, Equatable {
                 if let moved = message.moved, moved.direction == .fromProject {
                     ChatAppCaption(text: L.format("chat.said.in.project", moved.project), side: .owner)
                 }
-                OwnerBubble(text: text, quote: model.quote, jump: actions.jumpToQuote, maxWidth: model.ownerWidth, menu: actions.menu(message), selecting: model.selecting, pointed: model.pointed, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                OwnerBubble(text: text, quote: model.quote, jump: actions.jumpToQuote, maxWidth: model.ownerWidth, menu: actions.menu(message, model.choices), selecting: model.selecting, pointed: model.pointed, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
                 if message.moved?.direction == .toMain {
                     MovedToMainLine()
                 }

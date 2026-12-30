@@ -38,6 +38,7 @@ extension M {
             text("聊天", ja: "聊天（チャット）", en: "聊天 (chats)"),
             text("照片和文件", ja: "照片和文件（写真とファイル）", en: "照片和文件 (photos and files)"),
             text("做过的事", ja: "做过的事（やったこと）", en: "做过的事 (things done)"),
+            text("技能", ja: "技能（スキル）", en: "技能 (skills)"),
             text("Himawari 的邮箱", ja: "Himawari 的邮箱（Himawari のメール）", en: "Himawari 的邮箱 (Himawari's mail)"),
             text("记忆和规则", ja: "记忆和规则（記憶とルール）", en: "记忆和规则 (memories and rules)"),
             text("没放进去的", ja: "没放进去的（入れなかったもの）", en: "没放进去的 (left out)"),
@@ -212,6 +213,8 @@ extension M {
         case "recallPick": text("挑旧对话", ja: "過去の会話選び", en: "Picking past chats")
         case "recallUse": text("看旧对话用上没有", ja: "過去の会話が役立ったかの確認", en: "Checking whether past chats helped")
         case "messageEffort": text("认出难的那句", ja: "難しい質問の見分け", en: "Spotting hard questions")
+        case "ownRecord": text("认出自己记事的文件", ja: "自分用の記録の見分け", en: "Spotting its own notes")
+        case "openingWords": text("看开头那句过没过时", ja: "前置きが古くなったかの確認", en: "Checking whether the opening line is outdated")
         default: nil
         }
     }

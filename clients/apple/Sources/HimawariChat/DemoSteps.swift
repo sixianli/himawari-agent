@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import HimawariCore
+import HimawariDesign
 import SwiftUI
 
 public struct DemoStepPage: View {
@@ -8,6 +9,9 @@ public struct DemoStepPage: View {
         case page
         case words
         case failed
+        case photos
+        case photosElsewhere
+        case files
     }
 
     private let kind: Kind
@@ -20,13 +24,61 @@ public struct DemoStepPage: View {
         NavigationStack {
             switch kind {
             case .page, .words: StepRecordPage(step: Self.step(kind))
+            case .photos: photosPage.environment(\.chatDrawsPhotoSheet) { _, _ in await Self.photoSheet }
+            case .photosElsewhere: photosPage
+            case .files: StepPage(step: Self.filesFound, result: StepResult(itemId: "demo-step", result: "找到 2 份，读了房屋租赁合同.pdf"), round: [Self.filesFound, Self.fileOpened])
             case .failed: StepPage(step: Self.step(kind), result: StepResult(itemId: "demo-step", result: "对方服务器说没有这一页"))
             }
         }
     }
 
+    private var photosPage: some View {
+        StepPage(step: Self.photosFound, result: StepResult(itemId: "demo-step", result: "找到 4 张，挑中第 3 张"), round: [Self.photosFound, Self.photoOpened])
+    }
+
+    private static let photoCount = 4
+    private static let photosFound = photoStep(
+        #"{"action":"photos.find","arguments":{"words":["机票","確認番号"],"scenes":["receipt"],"near":"羽田","from":"2026-12-01T00:00"}}"#,
+        output: #"{"done":true,"evidence":{"done":{"found":4,"photos":[\#((1...photoCount).map { #"{"photoId":"demo-\#($0)","number":\#($0)}"# }.joined(separator: ","))]}}}"#
+    )
+    private static let photoOpened = photoStep(#"{"action":"photos.open","arguments":{"photoId":"demo-3"}}"#, output: #"{"done":true}"#)
+
+    private static let filesFound = photoStep(
+        #"{"action":"files.find","arguments":{"words":["租","合同"],"types":["pdf"]}}"#,
+        output: #"{"done":true,"evidence":{"done":{"found":2,"folders":[{"folderId":"i","name":"iCloud 云盘"}],"files":[{"fileId":"i:a","name":"房屋租赁合同.pdf","folder":"iCloud 云盘"},{"fileId":"i:b","name":"租车合同.pdf","folder":"iCloud 云盘"}]}}}"#,
+        title: "在你选的文件夹里找租房合同"
+    )
+    private static let fileOpened = photoStep(#"{"action":"files.open","arguments":{"fileId":"i:a"}}"#, output: #"{"done":true}"#)
+
+    private static func photoStep(_ input: String, output: String, title: String = "在 iPhone 的照片里找机票") -> ProcessStep {
+        let start = Date(timeIntervalSince1970: 1_796_000_000)
+        return ProcessStep(id: "demo-step", title: title, icon: .world, phase: .completed, startedAt: start, endedAt: start.addingTimeInterval(3), input: input, tool: "device_action", output: output)
+    }
+
+    @MainActor private static var photoSheet: Data {
+        let whole = PhotoGrid.size(of: photoCount)
+        let sheet = ZStack(alignment: .topLeading) {
+            Color.hmSurface
+            ForEach(0 ..< photoCount, id: \.self) { index in
+                let start = PhotoGrid.origin(of: index, in: photoCount)
+                ZStack(alignment: .topLeading) {
+                    Color.hmFill
+                    Text(verbatim: String(index + 1)).hmType(DesignTokens.TypeScale.title1).foregroundStyle(Color.hmText).padding()
+                }
+                .frame(width: PhotoGrid.cell, height: PhotoGrid.cell)
+                .offset(x: start.x, y: start.y)
+            }
+        }
+        .frame(width: whole.width, height: whole.height)
+        return BrowserSightDemo.jpeg(sheet, scale: 1)
+    }
+
     private static func step(_ kind: Kind) -> ProcessStep {
         switch kind {
+        case .photos, .photosElsewhere:
+            photosFound
+        case .files:
+            filesFound
         case .page:
             step("打开 example.com", .world, .completed, input: #"{"url":"https://api.example.com/status/1"}"#, inputFields: [JSONField(key: "url", label: "网址")], output: page, outputFields: pageFields)
         case .words:

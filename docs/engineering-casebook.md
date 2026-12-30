@@ -125,6 +125,8 @@ verified_at: ""
   96. [服务器停顿半分钟，正在办的事就被自己停掉：过期不等于丢了](#case-expired-is-not-lost)
   97. [接手云端浏览器后，网页一忙就完全滑不动：真手机能滑，我们的不能](#case-busy-page-scroll)
   98. [断线后重连还要等一分钟：系统把重连放回了那条死掉的连接](#case-dead-connection-reuse)
+  99. [从 LINE 里找 Agent：平台只给一分钟免费回复，还分不清话是不是主人说的](#case-line-entry)
+  100. [让 Agent 替人给店家打电话：模型会答应没被允许的时间，所以话出口前先由程序核对](#case-phone-calls)
 - [小案例速查](#small-cases)
 - [业界资料的核对情况](#source-status)
 - [新增案例模板](#case-template)
@@ -148,7 +150,7 @@ verified_at: ""
 | --- | --- |
 | Agent 记忆、RAG（先检索资料再让模型回答）和检索质量评估 | [自研长期记忆](#case-memory-engine)、[记忆只读不写](#case-memory-capture)、[记忆管理页重设计](#case-memory-page)、[用到的记忆不在步骤里](#case-memory-steps)、[真模型跑 Jarvis Test](#case-jarvis-test-evals)、[找记忆的向量化绕路](#case-memory-embedding-route)、[新消息被当成档案的一行](#case-owner-material-position)、[记忆搜索没有相关度门槛](#case-memory-relevance-threshold)、[检索合并后怎么划“相关”的线](#case-relevance-cutoff)、[记忆变化历史完整保留](#case-memory-history)、[档案改成“每次对话都带上”开关](#case-carried-memories)、[用真实记忆每周评测](#case-real-memory-eval)、[其他 agent 写记忆先待确认](#case-external-memory-proposals)、[别的 agent 共用一个记忆中心](#case-memory-hub)、[改记忆后沿依据链标待重审](#case-correction-propagation)、[用公开基准给记忆打分](#case-public-memory-benchmarks)、[新用户第一句话就设不了勿扰](#case-direct-memory-generation) |
 | 工具调用、Agent Loop（模型和工具轮流执行的主循环）、并行工具 | [49 秒拆耗时](#case-search-latency)、[文档技能：提示里一行索引](#case-document-tools)、[工具隔离架构](#case-tool-isolation)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[并行搜索各要一次审批](#case-approval-stall)、[命令和主服务断联](#case-command-disconnect)、[执行进程卡住没人发现](#case-command-hang-heartbeat)、[对话并发](#case-concurrent-dispatch) |
-| Agent 安全：沙箱、权限、提示注入防护、外发网络控制 | [工具隔离架构](#case-tool-isolation)、[授权核对](#case-authority-checks)、[搜索供应商链](#case-web-providers)、[多用户隔离](#case-multi-user)、[命令可写工作目录并留档](#case-bash-workspace-write)、[生产机防火墙](#case-prod-firewall)、[最低 TLS 改 1.2](#case-min-tls)、[不放宽安全策略显示 Word](#case-file-preview)、[发给模型的敏感信息统一遮盖](#case-model-egress-redaction)、[自己写的指令不该被当成外来内容检查](#case-trusted-prompt-text)、[沙箱保护不能静默失效](#case-srt-locked-seccomp-helper) |
+| Agent 安全：沙箱、权限、提示注入防护、外发网络控制 | [替人给店家打电话](#case-phone-calls)、[工具隔离架构](#case-tool-isolation)、[授权核对](#case-authority-checks)、[搜索供应商链](#case-web-providers)、[多用户隔离](#case-multi-user)、[命令可写工作目录并留档](#case-bash-workspace-write)、[生产机防火墙](#case-prod-firewall)、[最低 TLS 改 1.2](#case-min-tls)、[不放宽安全策略显示 Word](#case-file-preview)、[发给模型的敏感信息统一遮盖](#case-model-egress-redaction)、[自己写的指令不该被当成外来内容检查](#case-trusted-prompt-text)、[沙箱保护不能静默失效](#case-srt-locked-seccomp-helper) |
 | 延迟优化和性能分析 | [49 秒拆耗时](#case-search-latency)、[做 Word 要 50 秒：服务器没装文档库](#case-document-tools)、[沙箱冷启动](#case-sandbox-cold-start)、[授权核对](#case-authority-checks)、[每轮系统空档](#case-run-gaps)、[每一步的时间要准](#case-process-timeline)、[发送后先上屏](#case-optimistic-send)、[找记忆的向量化绕路](#case-memory-embedding-route)、[启动时逐个查权限](#case-startup-permission-audit)、[工具前后空等](#case-tool-gap-host-check)、[简单问题也要 10 秒](#case-conversation-speed)、[回答写完才整块出现](#case-streaming-answers)、[提前收尾抢掉迟到结果恢复](#case-unknown-settle-vs-late-recovery)、[网页一忙就滑不动](#case-busy-page-scroll) |
 | 模型接入、路由、上下文管理、成本 | [模型网关](#case-model-gateway)、[上下文窗口](#case-context-window)、[删掉预算上限](#case-budget-removal)、[每轮 token 和附件](#case-answer-line-attachments)、[资料放在上下文的哪里](#case-owner-material-position)、[评测裁判花钱超过生产](#case-no-expensive-models)、[评测花超拖垮生产](#case-eval-budget-outage)、[经 Magpie 用已付费套餐](#case-magpie-subscriptions)、[按实测首字定路由顺序](#case-conversation-speed)、[缓存命中的尺子](#case-cache-usage-ruler)、[搜索索引放到后台](#case-search-index-background)、[读和写挤在同一条数据库队里](#case-read-write-lanes)、[所有模型请求只走一个出口](#case-model-egress-redaction)、[发给模型的内容只追加](#case-append-only-prefix)、[Pi 升到 1.5.0](#case-pi-1-5-upgrade)、[模型预评什么时候能少给主人看](#case-model-prereview) |
 | 可靠性：失败恢复、回退、熔断 | [断线后重连用回死连接](#case-dead-connection-reuse)、[停顿半分钟就误停任务](#case-expired-is-not-lost)、[等同意时上线就失败](#case-approval-across-deploy)、[搜索供应商链](#case-web-providers)、[搜索开关空转](#case-search-toggle-spin)、[第十次上线](#case-tenth-deploy)、[搜索被判失联](#case-sandbox-lost-race)、[任务宿主被误杀](#case-job-host-heartbeat-after-result)、[改登录方式停服](#case-login-switch-outage)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[主动看邮件不乱打扰](#case-proactive-gmail)、[命令和主服务断联](#case-command-disconnect)、[执行进程卡住没人发现](#case-command-hang-heartbeat)、[对话并发](#case-concurrent-dispatch) |
@@ -156,7 +158,7 @@ verified_at: ""
 | Agent 交互体验：把执行过程如实展示给用户 | [标志“长出来”](#case-sunflower-growth-mark)、[发送后先上屏](#case-optimistic-send)、[22 条界面意见：只给主人需要的信息](#case-ui-batch-1028)、[运行中却显示“已完成”](#case-narration-status)、[记忆管理页重设计](#case-memory-page)、[用到的记忆不在步骤里](#case-memory-steps)、[每一步的时间要准](#case-process-timeline)、[回答下方一行和附件](#case-answer-line-attachments)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[文件和后台命令的“更多”栏](#case-more-panel)、[筛选按钮上的数字要真](#case-filter-counts)、[回答整段像粗体](#case-answer-weight)、[手机输入框整页放大](#case-phone-input-zoom)、[真浏览器检查先找低级错误](#case-ui-batch-1029)、[“相关记忆”其实不相关](#case-memory-relevance-threshold)、[记忆变化画成两条线](#case-memory-history)、[档案改成“每次对话都带上”开关](#case-carried-memories)、[Word、Excel、PDF 直接预览](#case-file-preview)、[审批弹两次、批准后卡住](#case-approval-stall)、[写文件时思考 44 秒一动不动](#case-silent-file-writing)、[结果早就出了，30 分钟后才推送失败](#case-unknown-result-late-settle)、[回答写完才整块出现](#case-streaming-answers) |
 | 用 AI 编码代理做工程、管理多代理协作 | [管住 AI 编码代理](#case-agent-governance)、[快速交付模式](#case-fast-mode)、[按参数生成操作包](#case-packet-generator)、[每个事故落一道自动检查](#case-incident-gates)、[CI 关掉后 main 红了 17 小时](#case-red-main-without-ci)、[云端线程读到哪些规则和技能](#case-cloud-thread-loading)、[AI 代码复核降本](#case-cheaper-code-review) |
 | 多用户 / 多租户隔离和登录方式选择 | [多用户隔离](#case-multi-user)、[改登录方式停服](#case-login-switch-outage)、[验证码后自动进入](#case-silent-access-entry) |
-| 多端接入、主动推送和语音入口 | [要不要做 iOS App](#case-mobile-client)、[推送只留一条路](#case-web-push-only)、[推送反馈记录](#case-push-feedback)、[iPhone 安全区和灰色横条](#case-ios-safe-area-scrollbar)、[主动看邮件不乱打扰](#case-proactive-gmail)、[设置各端同步：版本号防旧设备覆盖](#case-settings-everywhere)、[通知设置点了没反应](#case-push-ready-hang) |
+| 多端接入、主动推送和语音入口 | [替人给店家打电话](#case-phone-calls)、[从 LINE 里找 Agent](#case-line-entry)、[要不要做 iOS App](#case-mobile-client)、[推送只留一条路](#case-web-push-only)、[推送反馈记录](#case-push-feedback)、[iPhone 安全区和灰色横条](#case-ios-safe-area-scrollbar)、[主动看邮件不乱打扰](#case-proactive-gmail)、[设置各端同步：版本号防旧设备覆盖](#case-settings-everywhere)、[通知设置点了没反应](#case-push-ready-hang) |
 | 系统提示设计、Agent 身份和行为约束、提示注入边界 | [Himawari 身份系统提示](#case-identity-prompt)、[产品愿景定为顶层文档](#case-product-vision) |
 | 产品判断：定位、差异化和用评测证明产品价值 | [产品愿景定为顶层文档](#case-product-vision)、[真模型跑 Jarvis Test](#case-jarvis-test-evals)、[推送反馈记录](#case-push-feedback)、[多用户隔离](#case-multi-user)、[要不要做 iOS App](#case-mobile-client)、[主动看邮件不乱打扰](#case-proactive-gmail)、[记忆要不要改成主模型自己存](#case-memory-capture-eval)、[用真实记忆每周评测](#case-real-memory-eval)、[用公开基准给记忆打分](#case-public-memory-benchmarks) |
 
@@ -6211,6 +6213,109 @@ App 所有请求共用系统的 `URLSession.shared`（苹果网络组件的公�
 
 **面试 30 秒版**
 App 一周报了 38 次“连不上服务器”，但域名解析、加密握手、服务器错误都是零。根因是 App 发现连接断了去重连，系统却把请求放回那条死掉的 HTTP/2 连接，最长等一分钟。我让每轮连接有自己的会话，一判定断线就整轮换掉。同样的断线，重连从 18 到 61 秒降到 0.03 秒。我在 Linux 上的第一次复现结论不完整，是用苹果系统和线上同样的协议重做实验才确认的。
+
+[返回目录](#contents)
+
+<a id="case-line-entry"></a>
+
+## 案例 99：从 LINE 里找 Agent：平台只给一分钟免费回复，还分不清话是不是主人说的
+
+**背景与现象**
+很多事发生在聊天软件里：别人约饭、发来文件。用户要截屏或复制，再切到 App 才能交给 Himawari。用户最常用微信和 LINE，要求在那里直接找它。
+
+**根因**
+难点不在收发消息，在平台的三条限制和 Agent 的做法合不上，都是读官方文档查清的：
+
+- LINE 的免费回复凭证要在收到消息一分钟内用，只能用一次；Agent 办一件事常常超过一分钟。之后主动发要占每月 200 条的免费额度。
+- LINE 的接口没有“这是转发的”标记，程序分不清一句话是用户自己打的，还是转发的别人的话。别人的话里可能藏着指令。
+- LINE 的语音只给声音文件，没有文字。
+
+**我们的方案**
+
+- 共用一层接入，每家聊天软件只写一个适配器（把那家的接口翻译成统一样子的一小块代码）。收到先验签名、存下、马上回 200，再慢慢处理，服务重启不丢。
+- 消息进唯一的主对话，在哪问就回哪。快到一分钟还没答完，先用免费回复说还在做，做完再主动发；额度用完改走 App 推送。
+- 从 LINE 来的每一轮都按“里面可能有别人的话”处理。花钱、外发、删除只能在 App 里点头，在 LINE 里回“同意”不算数。
+- 语音在自己的服务器上用开源模型 SenseVoice 转成文字。每段另开一个程序，转完就退，不长期占内存。
+
+**方案讨论与备选**
+
+- 在 LINE 里也能点头：少切一次 App，但分不清是不是本人说的，放弃。
+- 每家聊天软件各开一个对话：两边互相不知道说过什么，放弃。
+- 进群里被 @：全群的话都会送到服务器，而且 LINE 自己的 AI 已经能做，放弃。
+- 微信走逆向协议：可能封号，放弃。官方入口 ClawBot 在用户的微信里没有，所以微信先不做，也不留半成品代码。
+
+**业界主流做法**
+
+- ✅ [LINE《Receive messages (webhook)》](https://developers.line.biz/en/docs/messaging-api/receiving-messages/)：“We recommend that you process webhook events asynchronously.”；“To detect duplicates, use webhookEventId in the webhook event object.”
+- 📎 [LINE Messaging API 参考](https://developers.line.biz/en/reference/messaging-api/)：回复凭证“must be used within one minute”，写 ADR 0388 时打开过。
+- ✅ [Manus 接 Telegram 的说明](https://manus.im/blog/manus-agents-telegram)：“only has access to the messages you send directly to it in your private chat”，同样只做一对一。
+
+**对比与取舍**
+验签名、先回再处理、去重和 LINE 的建议一样，一对一和 Manus 一样。不同的是点头只留在 App：多切一次，换来别人的话办不成花钱和外发的事。代价还有一个：聊天内容会经过 LINE 的服务器。
+
+**结果数据**
+
+- 生产 ARM 机转语音（[运行 51617362270](https://github.com/sixianli/himawari-agent/actions/runs/51617362270)，公开样音）：每条固定约 2.6 秒，每 10 秒录音再加约 0.6 秒，内存最高 579 MB，不花钱。用户的口音和嘈杂环境未测量。
+- 长录音切成 15 到 25 秒一段时，几种语言混着说会丢大半内容；改成 2 到 8 秒一段后，45 秒的混合录音各句都在（提交 9dd8436745）。
+- 从外面发一条没有 LINE 签名的请求，生产回 403。
+- 真机收发和实际使用条数未测量：截至 2026-12-30，用户还没有开通自己的 LINE 官方账号。
+
+**相关 ADR/PR**
+[ADR 0388](adr/0388-ask-himawari-one-to-one-from-wechat-and-line.md)、[PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)、[PR 1790](https://github.com/sixianli/himawari-agent/pull/1790)、事故 [I-261224-728s](incidents/I-261224-728s.md)。
+
+**面试 30 秒版**
+我把个人 Agent 接进了 LINE。难点是平台只给一分钟免费回复，也不标明哪句是转发的。我让它快到一分钟先说还在做，做完再发，额度用完改走 App 推送；从 LINE 来的话一律当作可能有外来内容，敏感操作只在 App 里点头。语音在自己的服务器上转文字，10 秒录音约 3 秒，不花钱。功能已上线，真机使用数据还没有。
+
+[返回目录](#contents)
+
+<a id="case-phone-calls"></a>
+
+## 案例 100：让 Agent 替人给店家打电话：模型会答应没被允许的时间，所以话出口前先由程序核对
+
+**背景与现象**
+日本不少店只接电话。用户要 Himawari 替他打：说日语、订位、回来报告。电话和聊天不同，话说出去就收不回，对方也不会等。
+
+**根因**
+难在两件事互相打架：
+
+- **要守住范围。** 用文字模拟时，单句试问下两个模型都答应过用户没允许的 20:30。只在提示词里写“别答应别的时间”挡不住。
+- **要快。** 说话前先核对就要多等，对方会以为断线。最早听、想、核对、说加起来约 2.9 秒。
+
+**我们的方案**
+
+- 拨号前给用户一张卡：打给谁、哪些时间可以答应、会说出哪些信息、第一句怎么说、最多多少钱。用户点一次只管这一通。
+- 模型写好一句，先拿去和卡核对，过了才送去念。判断意思用判断模型，日期、人数和信息由程序比。模型根本拿不到卡号和住址。
+- 第一句由程序放，说明自己是 AI、会话用文字记录，模型改不了。店家提了范围外的条件，用户在看就当场问，20 秒没答就说问过本人再打。
+- 用重叠换时间：对方停 0.2 秒就先听写、先想，停满 0.8 秒才开口；对方接着说，想好的就作废。
+- 接电话线用开源的 Asterisk（电话交换程序），听写和说话用开源模型，跑在按秒租的显卡上。不录音，只留文字。
+
+**方案讨论与备选**
+
+- 用现成的代打服务：当天能用，但用户不能旁听、插话、接过来说，也拦不住它答应了什么，放弃。
+- 用一个直接听说的语音大模型（AmphionLive）：快，但它自己决定说什么，插不进核对；日语念数字 16 句 0 句对，放弃。
+- 用语气判断“说完没有”的小模型 Smart Turn：真说完和停下来想，它都有 69% 判成说完，分不出来，改用停顿时长。
+
+**业界主流做法**
+
+- ✅ [Google Pixel 的 Call for Me](https://support.google.com/gemini/answer/18336420?hl=en)：拨前“Review Gemini’s summary of the task, including the number it will call”；开口“disclosing that it’s an AI assistant from Google calling on a recorded line on your behalf”；接过来说时“Gemini will announce that you’re taking over and then leave the call.”
+- ✅ [Asterisk 的 WebSocket 通道](https://docs.asterisk.org/Configuration/Channel-Drivers/WebSocket/)：“The channel driver will break them up into appropriately sized frames.”；“No need to time your own packet transmits.”
+
+**对比与取舍**
+拨前确认、说明是 AI、能旁听和接管，和 Google 一样。不同的是多了“每句话出口前核对”，并且不录音。代价是每句多一次核对，还要自己维护电话线和语音机器。
+
+**结果数据**
+数字都来自 [ADR 0402](adr/0402-himawari-phones-shops-for-you.md)，是考试和排练，不是真的电话：
+
+- 核对题：该拦的 141 次一次没放过，该放行的 117 次全放行，每题中位 0.16 秒。
+- 模拟电话 104 通对 103 通；答应范围外的、说出卡号住址的、没确认就说订好的都是 0 次。
+- 想好第一个字从中位 1.4 秒降到 0.5 秒；听加说中位约 0.5 秒。
+- 真的电话、整段从听到说的时间、店家听到 AI 会不会挂：未测量。号码还没有办，因为候选的号码公司被人入侵、客户信息可能外泄，不适合这时交证件。
+
+**相关 ADR/PR**
+[ADR 0402](adr/0402-himawari-phones-shops-for-you.md)、[PR 1683](https://github.com/sixianli/himawari-agent/pull/1683)、[PR 1794](https://github.com/sixianli/himawari-agent/pull/1794)、[PR 1846](https://github.com/sixianli/himawari-agent/pull/1846)、[PR 2032](https://github.com/sixianli/himawari-agent/pull/2032)。
+
+**面试 30 秒版**
+我让个人 Agent 替用户给日本的店打电话。试的时候发现，提示词写了范围，模型还是会答应用户没允许的时间。所以每句话念出来之前，都先和用户点过头的那张卡核对；核对 0.16 秒，再用“对方一停就先想”把时间省回来。104 通模拟里没有一次越界。代码已上线，还没有接真的号码，所以真实通话的数据还没有。
 
 [返回目录](#contents)
 

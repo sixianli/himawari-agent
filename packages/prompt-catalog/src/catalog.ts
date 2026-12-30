@@ -4,6 +4,7 @@ import * as appsEntries from "./apps.js";
 import * as authorizationEntries from "./authorization.js";
 import * as backgroundEntries from "./background.js";
 import * as chatEntries from "./chat.js";
+import * as chatDeletionEntries from "./chat-deletion.js";
 import type { PromptEntry } from "./entry.js";
 import * as evalEntries from "./eval.js";
 import * as filesEntries from "./files.js";
@@ -13,6 +14,7 @@ import * as memoryEntries from "./memory.js";
 import * as messageEffortEntries from "./message-effort.js";
 import * as onlineEntries from "./online.js";
 import * as owedEntries from "./owed.js";
+import * as passwordAskEntries from "./password-asks.js";
 import * as perceptionEntries from "./perception.js";
 import * as phoneEntries from "./phone.js";
 import * as proactiveEntries from "./proactive.js";
@@ -53,6 +55,7 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(voiceEntries),
         ...Object.values(backgroundEntries),
         ...Object.values(chatEntries),
+        ...Object.values(chatDeletionEntries),
         ...Object.values(evalEntries),
         ...Object.values(filesEntries),
         ...Object.values(inboxEntries),
@@ -62,6 +65,7 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(onlineEntries),
         ...Object.values(owedEntries),
         ...Object.values(perceptionEntries),
+        ...Object.values(passwordAskEntries),
         ...Object.values(phoneEntries),
         ...Object.values(proactiveEntries),
         ...Object.values(projectCoordinatorEntries),

@@ -47,12 +47,14 @@ struct HerDevicesPage: View {
             }
         }
         .refreshable {
+            async let passkeysRead: Void? = passkeys?.load()
             await store.reloadDevices()
-            await passkeys?.load()
+            _ = await passkeysRead
         }
         .task {
-            await passkeys?.load()
+            async let passkeysRead: Void? = passkeys?.load()
             if store.phase != .loaded { await store.load() }
+            _ = await passkeysRead
             await flash(highlighted)
         }
         .removeDeviceDialog(store: store, removing: $removing, failure: $failure)

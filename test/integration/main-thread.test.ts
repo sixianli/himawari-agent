@@ -142,7 +142,7 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
       }),
       mainThread,
       clock,
-      waitForEvents: async () => Promise.resolve(),
+      changes: repository.storedChanges(),
     });
     const parsed = threadGatewayMessageSchema.parse({
       schemaVersion: "gateway.thread.v3",
@@ -321,7 +321,7 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
   });
 
   it("streams only the owner's runs to the App, never what she writes in an inbox run", async () => {
-    const { threads, commands, clock } = await fixture();
+    const { threads, commands, clock, repository } = await fixture();
     const main = await commands.create({
       ownerId,
       agentId,
@@ -368,7 +368,7 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
         }),
       },
       clock,
-      executionPollMilliseconds: 60_000,
+      changes: repository.storedChanges(),
       live,
     } as unknown as ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]);
     live.assistantText({

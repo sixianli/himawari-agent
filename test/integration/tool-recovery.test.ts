@@ -72,6 +72,7 @@ async function open(input: {
     commands?: ThreadCommandService;
   } = {};
   const failures: string[] = [];
+  const changed: string[] = [];
   const timeZone = fixedTimeZone("Asia/Tokyo");
   const registry = productionToolActionRegistry();
 
@@ -148,6 +149,7 @@ async function open(input: {
       backoff: { firstRetryMs: MINUTE_MS, longestRetryMs: 60 * MINUTE_MS },
       random: () => 0,
       onFailure: (error) => failures.push(String(error)),
+      onChanged: (threadId) => changed.push(threadId),
     });
     recovery.attachTrials(trials);
     Object.assign(parts, { service, recovery, trials, subthreads, mainThread, commands });
@@ -244,6 +246,7 @@ async function open(input: {
     protector,
     clock,
     delivery: new ProductionInboxDelivery({
+      changes: repository.storedChanges(),
       ...scope,
       mainThread: ready.mainThread,
       threads: repository.threadRepository(),
@@ -255,7 +258,7 @@ async function open(input: {
       payloads,
       protector,
       clock,
-      pollMs: 5,
+      lookAnywayMs: 5,
       subthreads: ready.subthreads,
       searchTexts: new Map(),
       wakeRuns: () => undefined,
@@ -314,7 +317,30 @@ async function open(input: {
     service.clock.advance(milliseconds);
     await ready.recovery.tick();
   };
-  return { ...ready, service, world, failures, main, waits, later, deliver, say };
+  const waitLines = async (threadId: string = main) => {
+    const messages = await repository
+      .threadRepository()
+      .listMessages(ownerId, agentId, main as never, 0, 50);
+    const notices = await ready.recovery.notices({ ...scope, threadId, messages });
+    return messages
+      .filter(({ id }) => notices.has(id))
+      .map(({ id, role }) => ({ role, notices: notices.get(id) }));
+  };
+  return {
+    ...ready,
+    ready: ready.service,
+    service,
+    world,
+    failures,
+    changed,
+    main,
+    message,
+    waits,
+    waitLines,
+    later,
+    deliver,
+    say,
+  };
 }
 
 const lastAsked = (requests: readonly unknown[]) => JSON.stringify(requests.at(-1));
@@ -365,6 +391,35 @@ describe("[ADR-0400] 工具坏了，等它好了自己回来", () => {
   );
 
   it(
+    "删掉那句话时，替它再试的那几次和带着原话回来的那一轮一起删，别的话不动",
+    async () => {
+      const f = await open({ look: lookUp, wait: waitFor("app_action") });
+      await f.later(MINUTE_MS);
+      await f.deliver();
+      f.world.appWorks = true;
+      await f.later(2 * MINUTE_MS);
+      await f.deliver();
+      await f.deliver();
+      const other = await f.say("other", "今天天气怎么样");
+      await f.service.pump();
+      const { ownerId, agentId, repository } = f.ready;
+      const scopeOf = async (messageId: string) =>
+        (await repository.chatDeletions().evidence({ ownerId, agentId, messageIds: [messageId] }))
+          .scope;
+      const taken = await scopeOf(f.message.id);
+      const working = taken.dispatchedThreadIds.filter((id) => id.startsWith("thread:trial:"));
+      expect(working).toHaveLength(2);
+      for (const id of working) expect((await f.trials.read(id))?.kind).toBe("tool-recovery");
+      expect(taken.dispatchedThreadIds).toHaveLength(4);
+      expect(taken.sequences).toHaveLength(4);
+      const left = await scopeOf(other.id);
+      expect(left.dispatchedThreadIds).toEqual([]);
+      expect(taken.messageIds).not.toContain(other.id);
+    },
+    TEST_MS,
+  );
+
+  it(
     "邮箱回答“没读成”也算坏了，读得成才算好",
     async () => {
       const f = await open({ look: readMail, wait: waitFor("mail_read") });
@@ -403,6 +458,54 @@ describe("[ADR-0400] 工具坏了，等它好了自己回来", () => {
   );
 
   it(
+    "挂上的那条回答下面写着在等什么，好了就不写了，并叫手机重新读",
+    async () => {
+      const f = await open({ look: lookUp, wait: waitFor("app_action") });
+      const itemId = (await f.waits())[0]?.id;
+      expect(await f.waitLines()).toEqual([
+        { role: "agent", notices: [{ itemId, tool: "tracker" }] },
+      ]);
+      expect(await f.waitLines("thread-elsewhere")).toEqual([]);
+      expect(await f.recovery.shown()).toEqual([
+        {
+          itemId,
+          what: "登录那个问题修到哪了，还没查到",
+          tool: "tracker",
+          until: "2026-12-08T00:00:00.000Z",
+        },
+      ]);
+      expect(f.changed).toEqual([]);
+      f.world.appWorks = true;
+      await f.later(MINUTE_MS);
+      await f.deliver();
+      expect(await f.waitLines()).toEqual([]);
+      expect(await f.recovery.shown()).toEqual([]);
+      expect(f.changed).toEqual([f.main]);
+    },
+    TEST_MS,
+  );
+
+  it(
+    "用户在页面上点“不要了”就不再等，工具好了也不再试；编号不对不算去掉",
+    async () => {
+      const f = await open({ look: readMail, wait: waitFor("mail_read") });
+      const id = (await f.waits())[0]?.id ?? "";
+      expect(await f.recovery.shown()).toMatchObject([{ tool: "读整串邮件" }]);
+      expect(await f.recovery.drop("r-0000000000")).toBe(false);
+      expect(await f.recovery.drop("o-0123456789")).toBe(false);
+      expect(await f.waitLines()).toHaveLength(1);
+      expect(await f.recovery.drop(id)).toBe(true);
+      expect(await f.recovery.drop(id)).toBe(true);
+      expect(f.changed).toEqual([f.main]);
+      expect(await f.waitLines()).toEqual([]);
+      f.world.mailWorks = true;
+      await f.later(60 * MINUTE_MS);
+      expect(f.world.calls).toEqual(["mail"]);
+    },
+    TEST_MS,
+  );
+
+  it(
     "用户说不要了就去掉，工具好了也不再试、不再来说",
     async () => {
       const cancel = {
@@ -434,6 +537,7 @@ describe("[ADR-0400] 工具坏了，等它好了自己回来", () => {
       f.world.appWorks = true;
       await f.later(MINUTE_MS);
       expect((await f.waits())[0]?.status).toBe("expired");
+      expect(f.changed).toEqual([f.main]);
       expect(f.world.calls).toEqual(["find_issue"]);
       expect(f.service.observed).toHaveLength(3);
     },

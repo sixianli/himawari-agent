@@ -12,6 +12,7 @@ import { DATA_CLASSIFICATIONS } from "@himawari-agent/gateway-contracts";
 import { ONE_TAP_UNDO_CAPABILITY_REFS } from "./action-undo.js";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
+import { CHAT_DELETION_OFFER_CAPABILITY_REF } from "./production-chat-deletion-offer.js";
 import {
   OWNER_TELL_CAPABILITY_REF,
   REPLY_SKIP_CAPABILITY_REF,
@@ -44,6 +45,7 @@ import {
   OWED_REVIEW_DONE_CAPABILITY_REF,
   OWED_UPDATE_CAPABILITY_REF,
 } from "./production-owed.js";
+import { PASSWORD_ASK_CAPABILITY_REF } from "./production-password-asks.js";
 import {
   DEVICE_ACTION_CAPABILITY_REF,
   PERCEPTION_READ_CAPABILITY_REF,
@@ -767,6 +769,21 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   },
   {
     ...OWNER_WRITE_DEFAULTS,
+    tool: "chat_deletion_offer",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: CHAT_DELETION_OFFER_CAPABILITY_REF,
+    operation: "offer",
+    targetType: "owner-chats",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "找出要删的聊天给你看",
+      en: "Show you the chats to delete",
+      ja: "削除するチャットを見せる",
+    }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
     tool: "proposal_outcome_record",
     undo: "not_listed",
     himawariSideOnly: true,
@@ -1361,6 +1378,21 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     executor: "owner_scoped",
     deduplication: "run_and_tool_call",
     detail: detail({ zh: "看保险箱里有哪些项", en: "List vault items", ja: "保管庫の項目を一覧" }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "password_ask",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    sideEffect: "none",
+    capabilityRef: PASSWORD_ASK_CAPABILITY_REF,
+    operation: "ask",
+    targetType: "owner-password",
+    standingRuleChange: false,
+    detail: detail(
+      { zh: "请你填一次密码", en: "Ask you for a password", ja: "パスワードの入力をお願い" },
+      "path",
+    ),
   },
   {
     ...GOVERNED_DEFAULTS,

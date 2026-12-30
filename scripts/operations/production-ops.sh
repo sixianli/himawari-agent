@@ -2346,9 +2346,11 @@ PY
     rm -rf "$work"
     return 1
   fi
-  "$python_bin" -I - "$work/out" <<'PY'
+  (cd /tmp && "$python_bin" -I "$backup_bin" --settings "$backup_settings" expiring --max-days 30) > "$work/expiring" 2> /dev/null || : > "$work/expiring"
+  "$python_bin" -I - "$work/out" "$work/expiring" <<'PY'
 import json, re, sys
 line = next((row for row in open(sys.argv[1], encoding="utf-8") if row.startswith("BACKUP_STATUS ")), None)
+expiring = next((row for row in open(sys.argv[2], encoding="utf-8") if row.startswith("BACKUP_EXPIRING ")), None)
 try:
     report = json.loads(line[len("BACKUP_STATUS "):])
     rows = report["snapshots"]
@@ -2367,6 +2369,16 @@ print("OPS_BACKUP_LATEST count=%d %s" % (count, " ".join("%s=%s" % (kind, latest
 for row in rows[-8:]:
     found = [tag for tag in row.get("tags") or [] if tag in kinds]
     print("OPS_BACKUP_SNAPSHOT %s %s %s" % (safe(row.get("id")), safe(row.get("time")), ",".join(found) or "unknown"))
+print("OPS_BACKUP_DELETION_LIST %s" % (safe(report.get("deletionListAt") or "none")))
+if expiring is None:
+    print("OPS_BACKUP_EXPIRING unavailable")
+else:
+    due = json.loads(expiring[len("BACKUP_EXPIRING "):])
+    print("OPS_BACKUP_EXPIRING maxDays=%d snapshots=%d localCopies=%d" % (due["maxDays"], len(due["snapshots"]), len(due["localCopies"])))
+    for item in due["snapshots"]:
+        print("OPS_BACKUP_EXPIRING_SNAPSHOT %s %s %s" % (safe(item["id"])[:8], safe(item["time"]), ",".join(tag for tag in item["tags"] if tag in kinds) or "unknown"))
+    for item in due["localCopies"]:
+        print("OPS_BACKUP_EXPIRING_LOCAL %s %s" % (safe(item["path"].rsplit("/", 1)[-1]), safe(item["time"])))
 PY
   status=$?
   rm -rf "$work"
@@ -2397,7 +2409,41 @@ if [[ "$action" == backup-run ]]; then
 const fs = require("node:fs");
 const { DatabaseSync } = require("node:sqlite");
 const { execFileSync } = require("node:child_process");
+const { Worker } = require("node:worker_threads");
 const [databasePath, device, doneFile, fsyncFile] = process.argv.slice(2);
+const overwrite = `
+  const fs = require("node:fs");
+  const { parentPort, workerData } = require("node:worker_threads");
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  const handle = fs.openSync(workerData.file, "w", 0o600);
+  fs.writeSync(handle, Buffer.alloc(65536, 1));
+  fs.fsyncSync(handle);
+  const block = Buffer.alloc(4096, 2);
+  for (;;) {
+    const begun = performance.now();
+    fs.writeSync(handle, block, 0, block.length, 0);
+    fs[workerData.sync](handle);
+    parentPort.postMessage(performance.now() - begun);
+    Atomics.wait(wait, 0, 0, 50);
+  }
+`;
+const overwrites = ["fsyncSync", "fdatasyncSync"].map((sync) => {
+  const file = `${fsyncFile}-${sync}`;
+  const taken = { name: `overwrite_${sync.replace("Sync", "")}`, file, now: [], all: [] };
+  taken.worker = new Worker(overwrite, { eval: true, workerData: { file, sync } });
+  taken.worker.on("message", (ms) => {
+    taken.now.push(ms);
+    taken.all.push(ms);
+  });
+  taken.worker.on("error", () => {});
+  return taken;
+});
+const spread = (times) => {
+  if (times.length === 0) return "none";
+  const sorted = [...times].sort((left, right) => left - right);
+  const at = (share) => sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))].toFixed(1);
+  return `${at(0.5)}/${at(0.99)}/${at(1)}ms`;
+};
 const fsyncTime = () => {
   const begun = process.hrtime.bigint();
   try {
@@ -2463,13 +2509,18 @@ const tick = () => {
     : "disk=n/a";
   previous = current;
   previousAt = now;
-  console.log(`OPS_BACKUP_SAMPLE t=${Math.round((now - started) / 1000)}s phase=${phase()} ${io} io_psi=${pressure("io")} cpu_psi=${pressure("cpu")} mem_psi=${pressure("memory")} load=${fs.readFileSync("/proc/loadavg", "utf8").split(" ").slice(0, 1)} ${memory()} db_read=${query()} fsync=${fsyncTime()}`);
+  console.log(`OPS_BACKUP_SAMPLE t=${Math.round((now - started) / 1000)}s phase=${phase()} ${io} io_psi=${pressure("io")} cpu_psi=${pressure("cpu")} mem_psi=${pressure("memory")} load=${fs.readFileSync("/proc/loadavg", "utf8").split(" ").slice(0, 1)} ${memory()} db_read=${query()} fsync=${fsyncTime()} ${overwrites.map(({ name, now }) => `${name}=${spread(now.splice(0))}`).join(" ")}`);
 };
 const timer = setInterval(() => {
   tick();
   if (fs.existsSync(doneFile)) {
     clearInterval(timer);
     fs.rmSync(fsyncFile, { force: true });
+    for (const { name, file, all, worker } of overwrites) {
+      console.log(`OPS_BACKUP_OVERWRITE ${name} samples=${all.length} p50/p99/max=${spread(all)}`);
+      worker.terminate();
+      fs.rmSync(file, { force: true });
+    }
   }
 }, 3000);
 JS
@@ -3223,7 +3274,6 @@ console.log(`OPS_MEMTENT_DREAMS ${JSON.stringify(all("SELECT substr(id, 1, 14) A
 JS
   ) 2>&1 | cut -c1-16000
   "$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-dream.completed"' | tail -60 | grep -oE '"timestamp":"[^"]{1,40}"|"batchId":"dream:[0-9a-f]{8}|"(created|updated|trashed|confirmed|doubted|skipped_[A-Z0-9_]+)":[0-9]+' | tr -d '"' | awk '/^timestamp:/{if (line != "") print line; line="OPS_MEMTENT_CHECKS"} {line=line " " $0} END{if (line != "") print line}'
-  "$journalctl_bin" -u "$unit" --since "7 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-recheck.' | tail -80 | grep -oE '"timestamp":"[^"]{1,40}"|"(event|origin|category|quote)":"[a-z._-]{1,40}"|"files":"[a-z0-9/ -]{0,1500}"|"(ownerMessages|images|asked|origin_[a-z]+)":[0-9]+' | tr -d '"' | awk '/^timestamp:/{if (line != "") print line; line="OPS_MEMTENT_RECHECKED"} {line=line " " $0} END{if (line != "") print line}'
 }
 
 developer_facts_report() {
@@ -3404,6 +3454,10 @@ console.log(`OPS_DB_CONVERSION snapshots=${counted("SELECT count(*) FROM run_pay
 console.log(`OPS_DB_RUN_LOGS expired_runs=${counted("SELECT count(*) FROM run_log_expiries")} trace_rows=${counted("SELECT count(*) FROM trace_events")} oldest_trace=${(() => { try { return one("SELECT min(recorded_at) AS at FROM trace_events").at ?? "none"; } catch { return "absent"; } })()}`);
 const tableNames = database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => row.name);
 console.log(`OPS_DB_TABLE_ROWS ${tableNames.map((name) => `${name}=${counted(`SELECT count(*) FROM "${name.replaceAll('"', '""')}"`)}`).join(" ")}`);
+if (tableNames.includes("perception_records")) {
+  const byType = database.prepare("SELECT type, count(*) AS n FROM perception_records GROUP BY type ORDER BY type").all();
+  console.log(`OPS_DB_PERCEPTION_TYPES ${byType.map((row) => `${row.type}=${row.n}`).join(" ") || "none"}`);
+}
 for (const row of database.prepare("SELECT name, sum(pgsize) AS bytes FROM dbstat GROUP BY name ORDER BY bytes DESC LIMIT 25").all()) {
   console.log(`OPS_DB_OBJECT ${row.name} ${mb(row.bytes)}MB`);
 }
@@ -3817,6 +3871,11 @@ for (const rows of grouped(reports.filter(({ kind }) => kind === "crash"), (row)
   console.log(`OPS_APP_CRASHES ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, n: rows.length, frames: crashFrames(rows[0]).slice(0, 12), at: rows.map((row) => row.occurred_at) })}`);
 for (const row of reports.filter((report) => report.call_stack !== null).slice(-20))
   console.log(`OPS_APP_STUCK ${JSON.stringify({ at: row.occurred_at, kind: row.kind, build: row.app_build, ms: row.duration_ms, frames: mainThread(row.call_stack).slice(0, 24) })}`);
+const newPhotos = all("SELECT type, occurred_at_ms, received_at_ms FROM perception_records WHERE type IN ('photo.asset', 'photo.screenshot') AND received_at_ms >= unixepoch(?) * 1000 ORDER BY occurred_at_ms");
+for (const rows of grouped(newPhotos, ({ type }) => type).values())
+  console.log(`OPS_APP_NEW_PHOTOS ${JSON.stringify({ type: rows[0].type, n: rows.length, recent: rows.slice(-30).map((row) => ({ at: new Date(row.occurred_at_ms).toISOString(), after_s: Math.round((row.received_at_ms - row.occurred_at_ms) / 1000) })) })}`);
+for (const row of all("SELECT disabled_senses, updated_at FROM perception_settings WHERE ? IS NOT NULL"))
+  console.log(`OPS_APP_SENSES_OFF ${JSON.stringify(row)}`);
 console.log(`OPS_APP_HEALTH reports=${reports.length} scrolls=${scrolls.length} symbol_tables=${[...tables.values()].filter(Boolean).length}/${tables.size}`);
 JS
   ) 2>&1 | cut -c1-4000

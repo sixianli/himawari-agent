@@ -353,19 +353,6 @@ export class ProductionProactive {
     );
   }
 
-  async readDecisionModelIo(
-    decisionId: string,
-  ): Promise<readonly { readonly role: "model_input" | "model_output"; readonly text: string }[]> {
-    const payloads = await this.#options.store.readDecisionPayloads({
-      ...this.#options.scope,
-      decisionId,
-    });
-    const entries: { role: "model_input" | "model_output"; text: string }[] = [];
-    for (const { ref, role } of payloads)
-      entries.push({ role, text: await this.#options.model.readOutput(ref) });
-    return entries;
-  }
-
   async beginAppAuthorization(input: {
     readonly deviceId: string;
     readonly callbackScheme: string;

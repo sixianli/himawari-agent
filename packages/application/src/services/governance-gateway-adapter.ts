@@ -337,6 +337,7 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                       : null,
                   }
                 : null,
+              phoneCallId: approval.display.phoneCallId ?? null,
               handOver: approval.display.handOver
                 ? {
                     browser: approval.display.handOver.browser,
@@ -347,6 +348,15 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                           fields: approval.display.handOver.signIn.fields.map(({ name }) => name),
                         }
                       : null,
+                  }
+                : null,
+              passwordAsk: approval.display.passwordAsk
+                ? {
+                    use: approval.display.passwordAsk.use,
+                    name:
+                      approval.display.passwordAsk.use === "file"
+                        ? approval.display.passwordAsk.name
+                        : approval.display.passwordAsk.site,
                   }
                 : null,
               macChrome: approval.display.macChrome

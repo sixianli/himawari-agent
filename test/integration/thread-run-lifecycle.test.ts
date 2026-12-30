@@ -15,6 +15,7 @@ import {
   type ExecuteCoordinatedRunInput,
   ExecutionLiveFeed,
   fixedTimeZone,
+  OpeningLine,
   PORT_ERROR_CODES,
   type ProductMemoryRecord,
   ProductThreadGatewayAdapter,
@@ -3080,6 +3081,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       }),
       clock,
       execution: projection,
+      changes: setup.repository.storedChanges(),
     });
     const request = threadGatewayMessageSchema.parse({
       schemaVersion: "gateway.thread.v3",
@@ -5115,6 +5117,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       live,
+      openingLine: new OpeningLine(live),
       conversationRecall: conversationsBringing({
         payloadRef: "cite-recall",
         dataClassification: "private",

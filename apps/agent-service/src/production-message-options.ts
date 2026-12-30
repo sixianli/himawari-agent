@@ -20,21 +20,18 @@ import {
   type ToolActionRow,
   tappedOption,
 } from "@himawari-agent/application";
-import {
-  MESSAGE_OPTION_DISMISS_ID,
-  type MESSAGE_OPTION_LAUNCHES,
-  type MessageOptionsV3,
-} from "@himawari-agent/gateway-contracts";
+import type { MESSAGE_OPTION_LAUNCHES, MessageOptionsV3 } from "@himawari-agent/gateway-contracts";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
-  OPTION_DISMISS_LABEL,
   OPTION_LAUNCH_CONNECT_GMAIL_LABEL,
+  OPTION_LAUNCH_DELETE_CHATS_LABEL,
   TOOL_OFFER_OPTIONS,
   TOOL_OFFER_OPTIONS_ANSWER_DONE,
   TOOL_OWED_OPTION,
 } from "@himawari-agent/prompt-catalog";
 import { isConflict } from "./context-external-content.js";
 import { parameterFingerprint } from "./parameter-fingerprint.js";
+import type { ChosenRounds, ProductionChatDays } from "./production-chat-days.js";
 import { OWED_ID_PATTERN, type OwedOption, type ProductionOwed } from "./production-owed.js";
 import {
   ProductionProposals,
@@ -60,10 +57,10 @@ type MessageOptionLaunch = (typeof MESSAGE_OPTION_LAUNCHES)[number];
 
 const OPTION_LAUNCH_LABELS: Readonly<Record<MessageOptionLaunch, { readonly text: string }>> = {
   connect_gmail: OPTION_LAUNCH_CONNECT_GMAIL_LABEL,
+  delete_chats: OPTION_LAUNCH_DELETE_CHATS_LABEL,
 };
 
 const OPTION_LIMIT = 3;
-const DECLINE_LIMIT = 20;
 const ARGUMENT_LIMIT = 8000;
 const LATER_MESSAGES = 200;
 const WRITE_ATTEMPTS = 3;
@@ -138,7 +135,6 @@ export function offerOptionsDescriptor(): RuntimeToolDescriptor {
             additionalProperties: false,
           },
         },
-        decline: { type: "string", minLength: 1, maxLength: DECLINE_LIMIT },
         answer_done: { type: "boolean", description: TOOL_OFFER_OPTIONS_ANSWER_DONE.text },
       },
       required: ["options", "answer_done"],
@@ -160,6 +156,7 @@ interface StoredItem {
   readonly reason: string | null;
   readonly action: StoredAction | null;
   readonly launch?: MessageOptionLaunch;
+  readonly chatDeletion?: ChosenRounds;
   readonly owed?: OwedOption;
 }
 
@@ -169,7 +166,6 @@ interface StoredSet {
   readonly runId: string;
   readonly createdAt: string;
   readonly items: readonly StoredItem[];
-  readonly decline?: string;
   readonly plain?: true;
   readonly alsoIn?: string;
 }
@@ -208,6 +204,7 @@ export interface ProductionMessageOptionsOptions {
   readonly clock: ClockPort;
   readonly mainThread: { readonly read: () => Promise<string | undefined> };
   readonly timeZone: OwnerTimeZoneReader;
+  readonly chats?: Pick<ProductionChatDays, "remaining">;
   readonly owed?: () => Pick<ProductionOwed, "ask" | "chose" | "awaitingAnswer"> | undefined;
 }
 
@@ -216,10 +213,6 @@ function clip(text: string, limit: number): string {
   return characters.length <= limit
     ? characters.join("")
     : `${characters.slice(0, limit - 1).join("")}…`;
-}
-
-function declineLabel(set: Pick<StoredSet, "decline">): string {
-  return set.decline ?? OPTION_DISMISS_LABEL.text;
 }
 
 function plainObject(value: unknown): value is JsonObject {
@@ -237,7 +230,8 @@ export function optionActionAllowed(row: ToolActionRow | undefined): row is Tool
     row.actionKind !== "READ" &&
     row.capabilityRef !== OFFER_OPTIONS_CAPABILITY_REF &&
     row.capabilityRef !== RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF &&
-    row.targetType !== "owner-message"
+    row.targetType !== "owner-message" &&
+    row.targetType !== "owner-chats"
   );
 }
 
@@ -284,9 +278,7 @@ export class ProductionMessageOptions {
     const args = invocation.arguments;
     const listed = args["options"];
     if (
-      Object.keys(args).some(
-        (name) => !["options", "proposal", "decline", "answer_done"].includes(name),
-      ) ||
+      Object.keys(args).some((name) => !["options", "proposal", "answer_done"].includes(name)) ||
       !Array.isArray(listed) ||
       listed.length === 0 ||
       listed.length > OPTION_LIMIT
@@ -297,7 +289,6 @@ export class ProductionMessageOptions {
     const items = listed.map((entry, index) => this.#item(entry, index));
     if (new Set(items.map(({ label }) => label)).size < items.length)
       throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
-    const decline = this.#decline(args["decline"], items);
     const proposal = parseProposal(args["proposal"]);
     const setId = `set:${digest([invocation.runId, invocation.toolCallId], 24)}`;
     const asks = items.flatMap(({ optionId, owed }) => (owed ? [{ ...owed, optionId }] : []));
@@ -312,7 +303,6 @@ export class ProductionMessageOptions {
       runId: invocation.runId,
       createdAt: this.#options.clock.now(),
       items,
-      ...(decline ? { decline } : {}),
     };
     await this.#writeOnce(`${SET_PREFIX}${setId}`, value as unknown as JsonObject);
     await this.#put(`${RUN_PREFIX}${invocation.runId}`, { setId }, "message_options.run");
@@ -326,14 +316,11 @@ export class ProductionMessageOptions {
       offered: true,
       ...(proposalId ? { proposal: proposalId } : {}),
       setId,
-      options: [
-        ...items.map(({ optionId, label, action }) => ({
-          optionId,
-          label,
-          action: action ? action.tool : null,
-        })),
-        { optionId: MESSAGE_OPTION_DISMISS_ID, label: declineLabel(value), action: null },
-      ],
+      options: items.map(({ optionId, label, action }) => ({
+        optionId,
+        label,
+        action: action ? action.tool : null,
+      })),
     };
   }
 
@@ -376,6 +363,7 @@ export class ProductionMessageOptions {
   async offerLaunch(
     invocation: RuntimeToolInvocation,
     launch: MessageOptionLaunch,
+    chatDeletion?: ChosenRounds,
   ): Promise<boolean> {
     const threadId = invocation.context?.threadId;
     if (!threadId) return false;
@@ -392,22 +380,13 @@ export class ProductionMessageOptions {
           reason: null,
           action: null,
           launch,
+          ...(chatDeletion ? { chatDeletion } : {}),
         },
       ],
     };
     await this.#writeOnce(`${SET_PREFIX}${setId}`, value as unknown as JsonObject);
     await this.#put(`${RUN_PREFIX}${invocation.runId}`, { setId }, "message_options.run");
     return true;
-  }
-
-  #decline(value: unknown, items: readonly StoredItem[]): string | undefined {
-    if (value !== undefined && typeof value !== "string")
-      throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
-    const decline = value === undefined ? undefined : clip(value, DECLINE_LIMIT);
-    const shown = decline ?? OPTION_DISMISS_LABEL.text;
-    if (shown.length === 0 || items.some(({ label }) => label === shown))
-      throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
-    return decline;
   }
 
   #item(entry: unknown, index: number): StoredItem {
@@ -535,13 +514,10 @@ export class ProductionMessageOptions {
     });
     if (!message || message.role !== "agent" || message.runId !== set.runId)
       notFound("OPTION_MESSAGE_NOT_FOUND");
-    const dismiss = input.optionId === MESSAGE_OPTION_DISMISS_ID;
-    const item = dismiss
-      ? undefined
-      : set.items.find(({ optionId }) => optionId === input.optionId);
-    if (!dismiss && !item) notFound("OPTION_NOT_FOUND");
-    let action = item?.action ?? null;
-    if (action && item?.owed && !(await this.#actionOpen(set, message, input.optionId)))
+    const item = set.items.find(({ optionId }) => optionId === input.optionId);
+    if (!item) notFound("OPTION_NOT_FOUND");
+    let action = item.action;
+    if (action && item.owed && !(await this.#actionOpen(set, message, input.optionId)))
       action = null;
     if (
       action &&
@@ -563,7 +539,7 @@ export class ProductionMessageOptions {
       !(await this.#actionOpen(set, message, input.optionId))
     )
       stale();
-    const label = item ? item.label : declineLabel(set);
+    const { label } = item;
     const contentRef = `option-content:${key}`;
     const resultRef = `option-result:${key}`;
     const dataClassification = await this.#write(contentRef, label);
@@ -574,14 +550,13 @@ export class ProductionMessageOptions {
     });
     await this.#proposals.chose({
       setId: set.setId,
-      dismissed: dismiss,
       accepted: action !== null,
       label,
     });
     if (set.items.some(({ owed }) => owed))
       await this.#options.owed?.()?.chose({
         setId: set.setId,
-        optionId: dismiss ? null : input.optionId,
+        optionId: input.optionId,
         key,
       });
     if (action)
@@ -678,10 +653,12 @@ export class ProductionMessageOptions {
         (await this.#options.owed?.()?.awaitingAnswer(owed.item))
       )
         states.set(optionId, "open");
-    return {
-      setId: set.setId,
-      items: [
-        ...set.items.map((item) => ({
+    const items = await Promise.all(
+      set.items.map(async (item) => {
+        const chatDeletion = item.chatDeletion
+          ? ((await this.#options.chats?.remaining(item.chatDeletion)) ?? null)
+          : null;
+        return {
           optionId: item.optionId,
           label: item.label,
           reason: item.reason,
@@ -690,22 +667,18 @@ export class ProductionMessageOptions {
             ? optionActionNeedsPresence(this.#options.registry.forTool(item.action.tool))
             : false,
           launch: item.launch ?? null,
-          state: item.action ? (states.get(item.optionId) ?? "stale") : ("open" as const),
-        })),
-        ...(set.plain
-          ? []
-          : [
-              {
-                optionId: MESSAGE_OPTION_DISMISS_ID,
-                label: declineLabel(set),
-                reason: null,
-                action: null,
-                ownerPresence: false,
-                launch: null,
-                state: "open" as const,
-              },
-            ]),
-      ],
+          chatDeletion,
+          state: item.action
+            ? (states.get(item.optionId) ?? "stale")
+            : item.chatDeletion && chatDeletion === null
+              ? ("stale" as const)
+              : ("open" as const),
+        };
+      }),
+    );
+    return {
+      setId: set.setId,
+      items,
     };
   }
 

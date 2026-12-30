@@ -1,5 +1,6 @@
 import { createIdempotencyKey, highestClassification } from "@himawari-agent/domain";
 import {
+  CHAT_CALL_SEEN_NOTE,
   CHAT_CALL_TALK_NOTE,
   CHAT_OWNER_CALL_TURN,
   CHAT_OWNER_SPOKEN_TURN,
@@ -119,6 +120,7 @@ function ownerMessageBlocks(message: OwnerMessagePart): string[] {
     ...(notes?.frontClaimed
       ? [enclosed("said-in-call", ` after="${id}"`, notes.frontClaimed)]
       : []),
+    ...(notes?.seen ? [enclosed("seen-in-call", ` during="${id}"`, notes.seen)] : []),
   ];
 }
 
@@ -126,6 +128,7 @@ export function ownerMessagesPrompt(messages: readonly OwnerMessagePart[]): stri
   const blocks = messages.flatMap(ownerMessageBlocks);
   if (messages.some(({ viaCall }) => viaCall)) blocks.push(CHAT_OWNER_CALL_TURN.text);
   else if (messages.some(({ viaTalk }) => viaTalk)) blocks.push(CHAT_OWNER_SPOKEN_TURN.text);
+  if (messages.some(({ notes }) => notes?.seen)) blocks.push(CHAT_CALL_SEEN_NOTE.text);
   return blocks.join("\n\n");
 }
 

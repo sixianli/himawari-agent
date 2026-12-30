@@ -169,7 +169,7 @@ export interface OwedStorePort {
   chose(
     input: OwnerRuleScope & {
       readonly setId: string;
-      readonly optionId: string | null;
+      readonly optionId: string;
       readonly changeKey: string;
       readonly now: string;
     },

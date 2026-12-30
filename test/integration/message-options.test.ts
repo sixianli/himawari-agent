@@ -31,6 +31,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
 import { ProductionAbilities } from "../../apps/agent-service/src/production-abilities.ts";
+import { ProductionChatDays } from "../../apps/agent-service/src/production-chat-days.ts";
+import { ProductionChatDeletionOffer } from "../../apps/agent-service/src/production-chat-deletion-offer.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import {
   OfferOptionsInputError,
@@ -140,6 +142,12 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
   const lease = () => ({ leaseId: LEASE_ID, fencingToken: 1 });
   const registry = productionToolActionRegistry([CHANGE, ...extraRows]);
   let mainId: string | undefined;
+  const chats = new ProductionChatDays({
+    configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
+    store: repository.chatDeletions(),
+    timeZone: fixedTimeZone(timeZone),
+    clock: { now },
+  });
   const owed = new ProductionOwed({
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
@@ -166,6 +174,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     runs: { get: () => undefined },
   });
   const options = new ProductionMessageOptions({
+    chats,
     timeZone: fixedTimeZone(timeZone),
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
@@ -210,6 +219,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     forks: {} as never,
     deletion: {} as never,
     clock: { now },
+    changes: repository.storedChanges(),
   });
   const query = <T>(sql: string, ...parameters: unknown[]) => {
     const handle = openQualifiedDatabase(file);
@@ -284,7 +294,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     listed: unknown,
     call = "call-1",
     proposal?: unknown,
-    decline?: unknown,
+    more: Record<string, unknown> = {},
   ) =>
     options.offer({
       runId,
@@ -293,7 +303,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
       arguments: {
         options: listed,
         ...(proposal === undefined ? {} : { proposal }),
-        ...(decline === undefined ? {} : { decline }),
+        ...more,
       } as never,
       dataClassification: "private",
       context: { threadId: main } as never,
@@ -314,6 +324,27 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
       arguments: args as never,
       dataClassification: "private",
       context: { threadId: main } as never,
+    });
+  const offerDeletion = (
+    runId: ReturnType<typeof createRunId>,
+    args: Record<string, unknown>,
+    threadId: string | undefined = main,
+  ) =>
+    new ProductionChatDeletionOffer({
+      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
+      threads,
+      store: repository.chatDeletions(),
+      days: chats,
+      buttons: options,
+      timeZone: fixedTimeZone(timeZone),
+      clock: { now },
+    }).run({
+      runId,
+      toolCallId: "call-deletion",
+      capabilityRef: "owner.chat.deletion.offer",
+      arguments: args as never,
+      dataClassification: "private",
+      ...(threadId ? { context: { threadId } as never } : {}),
     });
   const detail = async () => {
     const result = await adapter.query({
@@ -418,6 +449,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     ownerSays,
     answer,
     offer,
+    offerDeletion,
     offerLaunch: (runId: ReturnType<typeof createRunId>, call = "call-launch") =>
       options.offerLaunch(
         {
@@ -433,6 +465,15 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     detail,
     choose,
     agentMessage,
+    forgetRound: (runId: string) => {
+      const handle = openQualifiedDatabase(file);
+      try {
+        handle.pragma("foreign_keys = OFF");
+        handle.prepare("DELETE FROM thread_messages WHERE run_id = ?").run(runId);
+      } finally {
+        handle.close();
+      }
+    },
     modelOf: async (runId: string) =>
       (await repository.runExecutionSource(OWNER_ID, AGENT_ID).read(createRunId(runId)))
         ?.modelSelection,
@@ -466,6 +507,7 @@ describe("options under her messages", () => {
         action: null,
         ownerPresence: false,
         launch: null,
+        chatDeletion: null,
         state: "open",
       },
       {
@@ -475,15 +517,7 @@ describe("options under her messages", () => {
         action: null,
         ownerPresence: false,
         launch: null,
-        state: "open",
-      },
-      {
-        optionId: "dismiss",
-        label: "不用了",
-        reason: null,
-        action: null,
-        ownerPresence: false,
-        launch: null,
+        chatDeletion: null,
         state: "open",
       },
     ]);
@@ -498,7 +532,6 @@ describe("options under her messages", () => {
     expect(await f.text(chosen[0]?.["contentRef"] as string)).toBe("查哪家最便宜");
     expect(f.query("SELECT 1 FROM runs WHERE id LIKE 'run:option:%'")).toHaveLength(1);
     expect((await f.agentMessage(run)).options?.items.map(({ state }) => state)).toEqual([
-      "open",
       "open",
       "open",
     ]);
@@ -527,6 +560,96 @@ describe("options under her messages", () => {
     expect(await f.modelOf(tapped?.id as string)).toBeUndefined();
   });
 
+  it("[OPTIONS-LAUNCH-2] shows a button that opens the deletion sheet for the rounds it found, and deletes nothing itself", async () => {
+    const f: Fixture = await fixture();
+    const checkup = await f.ownerSays("体检报告说尿酸偏高");
+    await f.answer(checkup, "少喝啤酒。");
+    const weather = await f.ownerSays("明天几度");
+    await f.answer(weather, "十二度。");
+    const run = await f.ownerSays("把聊体检的删掉");
+    const before = await f.detail();
+    const place = (runId: string, role: string) => {
+      const found = before.find((item) => item["runId"] === runId && item["role"] === role);
+      return { conversationId: f.main, sequence: found?.["sequence"] };
+    };
+    expect(await f.offerDeletion(run, { rounds: [place(checkup, "agent")] })).toEqual({
+      shown: true,
+      rounds: 1,
+    });
+    await f.answer(run, "找到今天聊体检的那一轮，点下面的按钮看看。");
+    const message = await f.agentMessage(run);
+    expect(message.options?.items).toMatchObject([
+      {
+        optionId: "launch:delete_chats",
+        label: "看看会删掉什么",
+        action: null,
+        launch: "delete_chats",
+        chatDeletion: { threadId: f.main, days: null },
+        state: "open",
+      },
+    ]);
+    const picked = message.options?.items[0]?.["chatDeletion"] as { messageIds: string[] };
+    const named = (await f.detail()).filter(({ messageId }) =>
+      picked.messageIds.includes(messageId as string),
+    );
+    expect(named.map(({ runId }) => runId)).toEqual([checkup]);
+    expect((await f.detail()).length).toBe(before.length + 1);
+    f.forgetRound(checkup);
+    expect((await f.agentMessage(run)).options?.items[0]).toMatchObject({
+      launch: "delete_chats",
+      chatDeletion: null,
+      state: "stale",
+    });
+  });
+
+  it("[OPTIONS-LAUNCH-3] takes whole days as the owner lives them, together with single rounds", async () => {
+    const f: Fixture = await fixture([], "Asia/Tokyo");
+    const first = await f.ownerSays("早上好");
+    await f.answer(first, "早。");
+    const run = await f.ownerSays("今天的都删了吧");
+    expect(await f.offerDeletion(run, { days: ["2026-11-25", "2026-11-25"] })).toEqual({
+      shown: true,
+      rounds: 2,
+    });
+    await f.answer(run, "今天两轮，点下面的按钮看看。");
+    expect((await f.agentMessage(run)).options?.items[0]).toMatchObject({
+      chatDeletion: {
+        threadId: null,
+        messageIds: [],
+        days: { dates: ["2026-11-25"], timeZone: "Asia/Tokyo", until: START },
+      },
+      state: "open",
+    });
+  });
+
+  it("[OPTIONS-LAUNCH-4][reverse] puts up no button for places that hold no chat or for a malformed ask", async () => {
+    const f: Fixture = await fixture();
+    const run = await f.ownerSays("把聊体检的删掉");
+    const refused = (args: Record<string, unknown>, code: string) =>
+      expect(f.offerDeletion(run, args)).rejects.toMatchObject({ code });
+    await refused({}, "CHAT_DELETION_OFFER_INPUT_INVALID");
+    await refused({ rounds: [], days: [] }, "CHAT_DELETION_OFFER_INPUT_INVALID");
+    await refused({ days: ["昨天"] }, "CHAT_DELETION_OFFER_INPUT_INVALID");
+    await refused({ rounds: "all" }, "CHAT_DELETION_OFFER_INPUT_INVALID");
+    await refused({ rounds: [null] }, "CHAT_DELETION_OFFER_INPUT_INVALID");
+    await refused(
+      { rounds: [{ conversationId: f.main, sequence: 0 }] },
+      "CHAT_DELETION_OFFER_INPUT_INVALID",
+    );
+    await refused({ days: ["2026-11-25"], all: true }, "CHAT_DELETION_OFFER_INPUT_INVALID");
+    await refused({ days: ["2026-11-24"] }, "CHAT_DELETION_OFFER_NOT_FOUND");
+    await refused(
+      { rounds: [{ conversationId: f.main, sequence: 99 }] },
+      "CHAT_DELETION_OFFER_NOT_FOUND",
+    );
+    await refused(
+      { rounds: [{ conversationId: "thread:elsewhere", sequence: 1 }] },
+      "CHAT_DELETION_OFFER_NOT_FOUND",
+    );
+    await f.answer(run, "没找到聊体检的。");
+    expect((await f.agentMessage(run)).options ?? null).toBeNull();
+  });
+
   it("[OPTIONS-LAUNCH-1] shows a connect-Gmail button that is not a tool action and not an owner sentence", async () => {
     const f: Fixture = await fixture();
     const run = await f.ownerSays("给田中发封邮件");
@@ -541,15 +664,7 @@ describe("options under her messages", () => {
         action: null,
         ownerPresence: false,
         launch: "connect_gmail",
-        state: "open",
-      },
-      {
-        optionId: "dismiss",
-        label: "不用了",
-        reason: null,
-        action: null,
-        ownerPresence: false,
-        launch: null,
+        chatDeletion: null,
         state: "open",
       },
     ]);
@@ -627,11 +742,7 @@ describe("options under her messages", () => {
     ]);
     await f.answer(run, "要我这么改吗？");
     const message = await f.agentMessage(run);
-    expect(message.options?.items.map((item) => item["ownerPresence"])).toEqual([
-      false,
-      false,
-      false,
-    ]);
+    expect(message.options?.items.map((item) => item["ownerPresence"])).toEqual([false, false]);
     expect((await f.choose(message.messageId, offered.setId, "o1", "tap-no-face")).kind).toBe(
       "result",
     );
@@ -687,7 +798,7 @@ describe("options under her messages", () => {
     await f.answer(run, "这样可以吗？");
     await f.ownerSays("算了，换个话题");
     const message = await f.agentMessage(run);
-    expect(message.options?.items.map(({ state }) => state)).toEqual(["stale", "open", "open"]);
+    expect(message.options?.items.map(({ state }) => state)).toEqual(["stale", "open"]);
     const late = await f.choose(message.messageId, offered.setId, "o1");
     expect(late.kind).toBe("conflict");
     expect(f.query("SELECT 1 FROM runs WHERE id LIKE 'run:option:%'")).toEqual([]);
@@ -708,7 +819,7 @@ describe("options under her messages", () => {
     await f.answer(run, "现在能办了，还要吗？");
     await f.ownerSays("算了，换个话题");
     const message = await f.agentMessage(run);
-    expect(message.options?.items.map(({ state }) => state)).toEqual(["open", "stale", "open"]);
+    expect(message.options?.items.map(({ state }) => state)).toEqual(["open", "stale"]);
     const late = await f.choose(message.messageId, offered.setId, "o1");
     expect(late.kind).not.toBe("conflict");
     const [chosen] = f.query<{ id: string }>("SELECT id FROM runs WHERE id LIKE 'run:option:%'");
@@ -746,7 +857,23 @@ describe("options under her messages", () => {
       labels.slice(0, 3).map((label) => ({ label })),
       "call-2",
     );
-    expect(offered.options.map(({ label }) => label)).toEqual([...labels.slice(0, 3), "不用了"]);
+    expect(offered.options.map(({ label }) => label)).toEqual(labels.slice(0, 3));
+  });
+
+  it("[ADR-0421] shows no button that only declines, not even under an older set that had one, and refuses the model's own", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("这两张图给个标题");
+    const offered = await f.offer(run, [{ label: "采用标题一" }, { label: "采用标题二" }]);
+    expect(offered.options.map(({ label }) => label)).toEqual(["采用标题一", "采用标题二"]);
+    await f.answer(run, "两个标题写好了。");
+    f.query(
+      "UPDATE product_state_records SET value_json = json_set(value_json, '$.decline', '都不要') WHERE key LIKE 'message-options:set:%' RETURNING key",
+    );
+    const message = await f.agentMessage(run);
+    expect(message.options?.items.map(({ label }) => label)).toEqual(["采用标题一", "采用标题二"]);
+    await expect(
+      f.offer(run, [{ label: "采用标题一" }], "call-2", undefined, { decline: "都不要" }),
+    ).rejects.toBeInstanceOf(OfferOptionsInputError);
   });
 
   it("[ADR-0421] refuses two options whose buttons would read the same", async () => {
@@ -755,41 +882,6 @@ describe("options under her messages", () => {
     await expect(
       f.offer(run, [{ label: "采用标题" }, { label: "采用标题" }]),
     ).rejects.toBeInstanceOf(OfferOptionsInputError);
-  });
-
-  it("[ADR-0421] shows the model's own way to decline once, last, and still counts a tap on it as a rejection", async () => {
-    const f = await fixture();
-    const run = await f.ownerSays("这两张图给个标题");
-    const offered = await f.offer(
-      run,
-      [{ label: "采用标题一" }, { label: "采用标题二" }],
-      "call-1",
-      SLEEP,
-      "都不要",
-    );
-    expect(offered.options.map(({ label }) => label)).toEqual([
-      "采用标题一",
-      "采用标题二",
-      "都不要",
-    ]);
-    await f.answer(run, "两个标题写好了。");
-    const message = await f.agentMessage(run);
-    expect(message.options?.items.at(-1)).toMatchObject({ optionId: "dismiss", label: "都不要" });
-    await f.choose(message.messageId, offered.setId, "dismiss");
-    expect(await f.board()).toContain("用户点了拒绝的按钮，算拒绝。");
-    const said = (await f.detail()).find(({ chosenFrom }) => chosenFrom);
-    expect(await f.text(String(said?.["contentRef"]))).toBe("都不要");
-  });
-
-  it("[ADR-0421] refuses a way to decline that is empty, not text, or already one of the options", async () => {
-    const f = await fixture();
-    const run = await f.ownerSays("这两张图给个标题");
-    const offer = (label: string, decline?: unknown) =>
-      f.offer(run, [{ label }], "call-1", undefined, decline);
-    await expect(offer("采用标题一", "  ")).rejects.toBeInstanceOf(OfferOptionsInputError);
-    await expect(offer("采用标题一", 3)).rejects.toBeInstanceOf(OfferOptionsInputError);
-    await expect(offer("都不要", "都不要")).rejects.toBeInstanceOf(OfferOptionsInputError);
-    await expect(offer("不用了")).rejects.toBeInstanceOf(OfferOptionsInputError);
   });
 
   it("[ADR-0421] still shows every option of an older set that had more than three", async () => {
@@ -810,7 +902,7 @@ describe("options under her messages", () => {
       ),
     );
     const message = await f.agentMessage(run);
-    expect(message.options?.items.map(({ label }) => label)).toEqual([...labels, "不用了"]);
+    expect(message.options?.items.map(({ label }) => label)).toEqual(labels);
   });
 
   it("[OPTIONS-7] rejects a tap on a set that is not under that message", async () => {
@@ -859,7 +951,7 @@ describe("options under her messages", () => {
     const board = await f.board();
     expect(board).toContain(`[${offered.proposal}] 2026-11-25 提议：“${SLEEP.summary}”`);
     expect(board).toContain(`依据：“${SLEEP.basis}”`);
-    expect(board).toContain("用户没有回应。");
+    expect(board).toContain("用户没点，也没用文字回应，当作这次不要，不追问。");
     expect(await f.board("thread:subthread-elsewhere")).toBeUndefined();
   });
 
@@ -884,16 +976,13 @@ describe("options under her messages", () => {
     expect(await f.board()).toBeUndefined();
   });
 
-  it("[PROPOSAL-3] records a tap on the dismiss button as a rejection by the program", async () => {
+  it("[PROPOSAL-3] counts a proposal the owner passed over as not wanted this time, without asking again", async () => {
     const f: Fixture = await fixture();
     const run = await f.ownerSays("我又没睡好");
-    const offered = await f.offer(run, [{ label: "好" }], "call-1", SLEEP);
+    await f.offer(run, [{ label: "好" }], "call-1", SLEEP);
     await f.answer(run, "要不要我每天早上发睡眠报告？");
-    const message = await f.agentMessage(run);
-    await f.choose(message.messageId, offered.setId, "dismiss");
-    const board = await f.board();
-    expect(board).toContain("用户点了拒绝的按钮，算拒绝。");
-    expect(board).not.toContain("用户没有回应。");
+    await f.ownerSays("明天天气怎么样");
+    expect(await f.board()).toContain("当作这次不要，不追问。");
   });
 
   it("[PROPOSAL-4] drops an accepted proposal from the record and keeps one whose plain option has no verdict", async () => {
@@ -942,20 +1031,21 @@ describe("options under her messages", () => {
       f.recordOutcome(next, { proposal: offered.proposal, outcome: "later", note: "x" }, "call-y"),
     ).rejects.toMatchObject({ code: "PROPOSAL_OUTCOME_INVALID" });
     const other = await f.ownerSays("我又没睡好");
-    const second = await f.offer(other, [{ label: "好" }], "call-3", {
-      summary: "提醒你早睡",
-      basis: "你又没睡好",
-    });
+    const second = await f.offer(
+      other,
+      [{ label: "好", action: { tool: CHANGE.tool, arguments: { text: "每晚提醒你早睡" } } }],
+      "call-3",
+      { summary: "提醒你早睡", basis: "你又没睡好" },
+    );
     await f.answer(other, "要不要提醒你早睡？");
-    await f.choose((await f.agentMessage(other)).messageId, second.setId, "dismiss");
+    await f.choose((await f.agentMessage(other)).messageId, second.setId, "o1");
     await expect(
       f.recordOutcome(
         other,
-        { proposal: second.proposal, outcome: "accepted", note: "主人答应了" },
+        { proposal: second.proposal, outcome: "rejected", note: "主人不要" },
         "call-z",
       ),
     ).rejects.toMatchObject({ code: "PROPOSAL_OUTCOME_INVALID" });
-    expect(await f.board()).toContain("用户点了拒绝的按钮，算拒绝。");
   });
 
   it("[PROPOSAL-6] leaves a proposal replaced in the same run off the record", async () => {
@@ -999,6 +1089,6 @@ describe("options under her messages", () => {
     expect(replayed.proposal).toBe(first.proposal);
     const board = await f.board();
     expect(board).toContain(SLEEP.summary);
-    expect(board).toContain("用户没有回应。");
+    expect(board).toContain("用户没点，也没用文字回应，当作这次不要，不追问。");
   });
 });

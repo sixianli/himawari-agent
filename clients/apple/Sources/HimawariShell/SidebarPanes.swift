@@ -11,7 +11,7 @@ public struct MainChatPane: View {
     private let doors: MainChatDoors
     @State private var lookup: MainThreadLookup
     @State private var lookupAttempt = 0
-    @State private var browserSignIn: PendingApproval?
+    @State private var passwordAsk: PasswordAsk?
     @Environment(\.scenePhase) private var scenePhase
 
     public init(
@@ -32,7 +32,8 @@ public struct MainChatPane: View {
     public var body: some View {
         Group {
             if let mainThreadId = lookup.threadId {
-                MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors, browserSignIn: $browserSignIn)
+                MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors, passwordAsk: $passwordAsk)
+                    .opensPhoneCalls(.through(model))
             } else {
                 MainThreadConnecting()
             }

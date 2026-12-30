@@ -2,10 +2,10 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "49630afac16a"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDeuGw1JjMh7xZxqA3mUKDK"
-approved_at: "2026-12-28T09:06:56Z"
-approved_choice: "同意，照原型改"
+approved_version: "8cae35d59b77"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr8hjwjgRYVMtrz4FLuuK6sJ"
+approved_at: "2026-12-29T22:40:19Z"
+approved_choice: "同意，写进去并上线"
 implementation: implemented
 supersedes: ""
 superseded_by: ""
@@ -52,7 +52,7 @@ verified_at: 1ab89ef22b8c0ca81b5fde9fd14538ae1bebf811
 1. **聊天里只占一行灰色小字，** 前面一个文件图标，后面一个箭头。只有一个文件写“顺手改了”加文件名，几个文件写“顺手改了 3 个文件”；全是新建的写“顺手新建了”。不写“系统补充”“Himawari 没提”，也不写行数。
 2. **点这一行就看到改了什么。** 一个文件直接打开现有的改动页，下面有撤回；几个文件先列出文件名，再点进去。
 3. **撤回以后，那一行写“已撤回”。**
-4. **什么时候提示、删文件先问你、改动记进“做过的事”，都不变。**
+4. **只改了 Himawari 自己的工作记录，就不在聊天里提。** 例如它每晚给自己记的“查过什么、没有新版本”。是不是自己的记录，由判断模型看文件路径、开头的内容和这一轮怎么开始的来定，不靠文件名；这一轮没提的文件要全都是，才不提。拿不准、判断没回来、里面有一个别的文件，都照旧提一句。不提的也照样记进“做过的事”，能撤回。这一条收窄 [ADR 0338](0338-himawari-asks-before-touching-your-files-it-was-not-asked-to.md) 决定 5；删文件先问你不变。
 5. **改动没存进去的那句提醒不收起来，** 因为那是没做成，照旧写全。
 
 <a id="implementation"></a>
@@ -64,7 +64,7 @@ verified_at: 1ab89ef22b8c0ca81b5fde9fd14538ae1bebf811
 | 1 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testARoundThatChangedAFileAndSaidNothingGetsANoteThatOpensTheChangesAndUndoesIt」；`clients/apple/Tests/HimawariChatTests/FileChangeNoteTests.swift`「oneFileIsNamedAndSeveralAreCounted」 |  |
 | 2 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testARoundThatChangedAFileAndSaidNothingGetsANoteThatOpensTheChangesAndUndoesIt」；`clients/apple/App/UITests/ChatComposerTests.swift`「testARoundThatChangedSeveralFilesListsThemAndOnlyTheUndoneOneSaysSo」 |  |
 | 3 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testARoundThatChangedSeveralFilesListsThemAndOnlyTheUndoneOneSaysSo」；`clients/apple/Tests/HimawariChatTests/FileChangeNoteTests.swift`「theLineSaysUndoneOnlyWhenEveryFileWasPutBack」 |  |
-| 4 | 已做 | `test/integration/file-change-note.test.ts`「[I-261216-l8rv] 重放 12-15 收件箱那一轮：改你的文件扣下发卡、不进补话；新建的文件没提就补一条」；服务器这部分没有改 |  |
+| 4 | 已做 | `test/integration/file-change-note.test.ts`「[I-261216-l8rv] 重放 12-15 收件箱那一轮：改你的文件扣下发卡、不进补话；新建的文件没提就补一条」；`test/integration/file-change-note.test.ts`「只改了 Himawari 自己的记录：聊天里不冒一行，判断时看得到文件名、开头和这一轮怎么开始的」；`test/integration/file-change-note.test.ts`「[I-261216-l8rv] 反向：里面有一个是你的文件、拿不准、判断连不上，都照旧提一句」 |  |
 | 5 | 已做 | 没存进去的那句没有文件，仍由 `clients/apple/Sources/HimawariChat/ChatView.swift` 整句写出；`test/integration/file-change-note.test.ts`「[I-261223-xkg9] 轮结束时最后的改动没存上：补一条系统消息写明哪些文件；反向：都存上了、或只是工作目录外的，就不补」 |  |
 
 <a id="options"></a>
@@ -73,4 +73,4 @@ verified_at: 1ab89ef22b8c0ca81b5fde9fd14538ae1bebf811
 
 - 整个去掉：你的文件会在你不知道的时候变，事故 I-261216-l8rv 就是这样。
 - 只记进“做过的事”、聊天里不出现：你得自己想起来去翻。
-- 只对 Himawari 自己写的记录文件不提示：要靠文件名猜哪些是它自己的，会漏掉你的文件。
+- 靠文件名认出哪些是 Himawari 自己的记录：会把你的文件当成它的。现在交给判断模型看内容，拿不准照旧提示（决定 4，2026-12-30 改）。

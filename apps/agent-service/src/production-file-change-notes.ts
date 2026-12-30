@@ -1,7 +1,12 @@
 import {
+  areAllOwnRecords,
   type DataClassification,
+  isModelVisible,
+  type JudgmentPort,
   type PayloadProtectorPort,
   type PayloadStorePort,
+  type RunExecutionSource,
+  type RunExecutionSourcePort,
   THREAD_ARTIFACT_LIST_LIMIT,
   type ThreadArtifact,
   type ThreadArtifactScope,
@@ -10,11 +15,24 @@ import {
   type ThreadRepositoryPort,
   type ThreadRunAnswersQuery,
 } from "@himawari-agent/application";
+import { looksLikeCredential } from "./production-memory-classification.js";
 import { skipsThreadArtifact } from "./production-thread-artifacts.js";
 
 type Post = Parameters<ThreadCommandService["postAgentMessage"]>[0];
 
 const LIST_PAGES = 5;
+const STARTED_BY = {
+  user_message: "user",
+  schedule: "schedule",
+  external_event: "event",
+} as const satisfies Record<RunExecutionSource["sourceType"], string>;
+
+export interface OwnRecordJudgment {
+  readonly judge: Pick<JudgmentPort, "judgeEach" | "settings">;
+  readonly source: RunExecutionSourcePort;
+  readonly protector: Pick<PayloadProtectorPort, "unprotect">;
+  readonly onFailure: (error: unknown) => void;
+}
 
 export function fileChangeNoteId(runId: string): string {
   return `message:files-said:${runId}`;
@@ -43,6 +61,7 @@ export class ProductionFileChangeNotes {
   readonly #payloads: Pick<PayloadStorePort, "get" | "put">;
   readonly #protector: Pick<PayloadProtectorPort, "protect">;
   readonly #now: () => string;
+  readonly #ownRecords: OwnRecordJudgment | undefined;
 
   constructor(options: {
     readonly scope: ThreadArtifactScope;
@@ -52,6 +71,7 @@ export class ProductionFileChangeNotes {
     readonly payloads: Pick<PayloadStorePort, "get" | "put">;
     readonly protector: Pick<PayloadProtectorPort, "protect">;
     readonly now: () => string;
+    readonly ownRecords?: OwnRecordJudgment;
   }) {
     this.#scope = options.scope;
     this.#store = options.store;
@@ -60,6 +80,7 @@ export class ProductionFileChangeNotes {
     this.#payloads = options.payloads;
     this.#protector = options.protector;
     this.#now = options.now;
+    this.#ownRecords = options.ownRecords;
   }
 
   async unsaid(runId: string, threadId: string): Promise<readonly ThreadArtifact[]> {
@@ -107,13 +128,48 @@ export class ProductionFileChangeNotes {
 
   async tell(runId: string, threadId: string): Promise<number> {
     const files = await this.unsaid(runId, threadId);
-    if (files.length === 0) return 0;
+    if (files.length === 0 || (await this.#onlyOwnRecords(runId, files))) return 0;
     await this.#post(runId, threadId, {
       messageId: fileChangeNoteId(runId),
       contentRef: `files-said:${runId}`,
       text: fileChangeNoteText(files),
     });
     return files.length;
+  }
+
+  async #onlyOwnRecords(runId: string, files: readonly ThreadArtifact[]): Promise<boolean> {
+    const own = this.#ownRecords;
+    const settings = own?.judge.settings("ownRecord");
+    if (!own || !settings) return false;
+    try {
+      const source = await own.source.read(runId as RunExecutionSource["runId"]);
+      const started = source && (await this.#readable(own, source.payloadRef));
+      if (!source || !started) return false;
+      const written: { path: string; isNew: boolean; text: string }[] = [];
+      for (const { path, version, copyRef } of files) {
+        const text = copyRef && (await this.#readable(own, copyRef));
+        if (!text) return false;
+        written.push({ path, isNew: version === 1, text });
+      }
+      return await areAllOwnRecords(
+        own.judge,
+        { startedBy: STARTED_BY[source.sourceType], started, files: written },
+        settings.minConfidence,
+      );
+    } catch (error) {
+      own.onFailure(error);
+      return false;
+    }
+  }
+
+  async #readable(own: OwnRecordJudgment, ref: string): Promise<string | undefined> {
+    const payload = await this.#payloads.get(ref as never);
+    if (!payload || !isModelVisible(payload.dataClassification)) return undefined;
+    const { ownerId, agentId } = this.#scope as Pick<RunExecutionSource, "ownerId" | "agentId">;
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(
+      await own.protector.unprotect({ ownerId, agentId, payload }),
+    );
+    return text.trim() && !looksLikeCredential(text) ? text : undefined;
   }
 
   async tellUnsaved(runId: string, threadId: string, paths: readonly string[]): Promise<void> {

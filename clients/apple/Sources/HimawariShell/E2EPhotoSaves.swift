@@ -49,7 +49,7 @@ struct E2EPhotoSaves: ViewModifier {
         collector.start(sink)
         var noticed = 0
         for saved in 1...count {
-            let before = store.read(PhotosCollector.sinceName)
+            let before = collector.changesNoticed
             do {
                 try await Self.save(Self.picture())
             } catch {
@@ -57,10 +57,10 @@ struct E2EPhotoSaves: ViewModifier {
                 return
             }
             progress = "saved \(saved) noticed \(noticed)"
-            for _ in 0..<Self.noticeChecks where store.read(PhotosCollector.sinceName) == before {
+            for _ in 0..<Self.noticeChecks where collector.changesNoticed == before {
                 try? await Task.sleep(for: .milliseconds(100))
             }
-            guard store.read(PhotosCollector.sinceName) != before else {
+            guard collector.changesNoticed != before else {
                 progress = "not noticed: picture \(saved)"
                 return
             }

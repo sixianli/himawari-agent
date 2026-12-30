@@ -247,11 +247,6 @@ export const HOST_READ_ONLY_ERROR_CODES = Object.freeze({
 
 export type HostReadOnlyEntryKind = "file" | "directory" | "other";
 
-export interface HostReadOnlyDirectoryEntry {
-  readonly name: string;
-  readonly kind: HostReadOnlyEntryKind;
-}
-
 export class HostReadOnlyError extends Error {
   readonly code: string;
   constructor(code: string, message?: string) {
@@ -263,10 +258,6 @@ export class HostReadOnlyError extends Error {
 
 export interface HostReadOnlyPort {
   readonly available: boolean;
-  listDirectory(input: {
-    readonly grant: HostDirectoryGrant;
-    readonly relativePath: string;
-  }): Promise<readonly HostReadOnlyDirectoryEntry[]>;
   inspectEntry(input: {
     readonly grant: HostDirectoryGrant;
     readonly relativePath: string;

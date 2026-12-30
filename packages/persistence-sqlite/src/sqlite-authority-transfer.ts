@@ -727,34 +727,6 @@ export class SqliteAuthorityTransferAdapter implements AuthorityTransferPort {
     return this.#applicationManifest(manifest, packageDirectory);
   }
 
-  async importToTemporary(
-    manifestInput: TransferManifest,
-    targetDirectory: string,
-  ): Promise<{ readonly state: TransferState; readonly verificationRef: string }> {
-    const packageDirectory = this.#safePackageReference(manifestInput.packageRef);
-    const manifest = await this.#readAuthenticatedManifest(packageDirectory);
-    this.#assertImportScope(manifest, manifestInput);
-    await this.#fault("import.after-authentication", packageDirectory);
-    if (!path.isAbsolute(targetDirectory)) {
-      throw new AuthorityTransferError(
-        AUTHORITY_TRANSFER_ERROR_CODES.INVALID_INPUT,
-        "Authority-transfer import target must be absolute",
-      );
-    }
-    const target = path.resolve(targetDirectory);
-    if (await lstat(target).catch(() => undefined)) {
-      throw new AuthorityTransferError(
-        AUTHORITY_TRANSFER_ERROR_CODES.TARGET_NOT_EMPTY,
-        "Authority-transfer temporary import target already exists",
-      );
-    }
-    const verified = await this.#decryptAndVerify(packageDirectory, manifest, target);
-    return Object.freeze({
-      state: this.#stateFromManifest(manifest, "importing", packageDirectory),
-      verificationRef: verified,
-    });
-  }
-
   async importPackage(packageRef: string): Promise<TransferState> {
     const packageDirectory = this.#safePackageReference(packageRef);
     const manifest = await this.#readAuthenticatedManifest(packageDirectory);
@@ -1039,27 +1011,6 @@ export class SqliteAuthorityTransferAdapter implements AuthorityTransferPort {
     } finally {
       await lock.release();
     }
-  }
-
-  async purgeExpiredPackages(asOf: string): Promise<readonly TransferId[]> {
-    const cutoff = Date.parse(asOf);
-    if (!Number.isFinite(cutoff)) {
-      throw new AuthorityTransferError(
-        AUTHORITY_TRANSFER_ERROR_CODES.INVALID_INPUT,
-        "Authority-transfer retention cutoff is invalid",
-      );
-    }
-    await restrictedDirectory(this.#options.packageRoot);
-    const purged: TransferId[] = [];
-    for (const entry of await readdir(this.#options.packageRoot, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-      const directory = path.join(this.#options.packageRoot, entry.name);
-      const manifest = await this.#readAuthenticatedManifest(directory).catch(() => undefined);
-      if (!manifest || Date.parse(manifest.retainUntil) > cutoff) continue;
-      await rm(directory, { recursive: true });
-      purged.push(createTransferId(manifest.transferId));
-    }
-    return Object.freeze(purged);
   }
 
   async #createPackage(input: {
@@ -1603,22 +1554,6 @@ export class SqliteAuthorityTransferAdapter implements AuthorityTransferPort {
       throw new AuthorityTransferError(
         AUTHORITY_TRANSFER_ERROR_CODES.AUTHORITY_MISMATCH,
         "Authority-transfer package does not match the target deployment contract",
-      );
-    }
-  }
-
-  #assertImportScope(manifest: TransferBundleManifest, input: TransferManifest): void {
-    this.#assertTargetManifest(manifest);
-    if (
-      input.transferId !== manifest.transferId ||
-      input.ownerId !== manifest.ownerId ||
-      input.agentId !== manifest.agentId ||
-      input.sourceDeploymentId !== manifest.sourceDeploymentId ||
-      input.authorityEpoch !== manifest.targetAuthorityEpoch
-    ) {
-      throw new AuthorityTransferError(
-        AUTHORITY_TRANSFER_ERROR_CODES.AUTHORITY_MISMATCH,
-        "Authority-transfer manifest reference does not match authenticated content",
       );
     }
   }

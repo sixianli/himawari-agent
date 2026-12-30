@@ -134,6 +134,9 @@ async function computer() {
           ? ("file" as const)
           : null,
     }),
+    trash: () => {
+      throw new Error("UNUSED");
+    },
     writer: () => {
       throw new Error("not used");
     },

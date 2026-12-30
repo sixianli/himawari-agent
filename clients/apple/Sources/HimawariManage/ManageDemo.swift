@@ -21,6 +21,10 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herAgentMemories = "next-15-her-agent-memories"
     case herCalendar = "next-15-her-calendar"
     case herCalendarIntro = "next-15-her-calendar-intro"
+    case herCalendarUnread = "next-15-her-calendar-unread"
+    case herPhotos = "next-15-her-photos"
+    case herPhoneFolders = "next-15-her-phone-folders"
+    case herPhoneFolder = "next-15-her-phone-folder"
     case herReminders = "next-15-her-reminders"
     case herPersonalization = "next-3-her-personalization"
     case herVoice = "next-3-her-voice"
@@ -70,6 +74,16 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herMailboxNoAccounts = "next-20-mailbox-accounts-empty"
     case herMailboxAccount = "next-20-mailbox-account"
     case herNoMailbox = "next-20-her-no-mailbox"
+    case herPhone = "next-23-phone"
+    case herPhoneOff = "next-23-phone-off"
+    case herPhoneCalls = "next-23-phone-calls"
+    case herPhoneCallsEmpty = "next-23-phone-calls-empty"
+    case herPhoneCall = "next-23-phone-call"
+    case herPhoneMessage = "next-23-phone-message"
+    case herPhoneShops = "next-23-phone-shops"
+    case herPhoneShopsEmpty = "next-23-phone-shops-empty"
+    case herPhoneLimit = "next-23-phone-limit"
+    case herNoPhone = "next-23-her-no-phone"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
     case herModelRefused = "next-10-her-model-refused"
@@ -82,6 +96,12 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herExport = "next-20-her-export"
     case herExportReady = "next-20-her-export-ready"
     case herExportFailed = "next-20-her-export-failed"
+    case herChatDays = "next-21-her-chat-days"
+    case herChatDaysEmpty = "next-21-her-chat-days-empty"
+    case herChatTrash = "next-21-her-chat-trash"
+    case herChatTrashEmpty = "next-21-her-chat-trash-empty"
+    case herChatTrashRealLength = "next-21-her-chat-trash-real-length"
+    case herTrashedChat = "next-21-her-trashed-chat"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
     case herServerStatusModelDown = "next-10-her-server-status-model-down"
@@ -106,6 +126,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDeveloperServer = "next-14-her-developer-server"
     case herChatApp = "next-20-her-chat-app"
     case herChatAppSetup = "next-20-her-chat-app-setup"
+    case herOfferedApps = "next-20-her-offered-apps"
+    case herAppClient = "next-20-her-app-client"
     case herDeveloperCalm = "next-14-her-developer-calm"
     case herDeveloperFirstTextFew = "next-14-her-developer-ttft-few"
     case herDeveloperRunSent = "next-14-her-developer-run-sent"
@@ -152,6 +174,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herOwedThingReady = "next-21-her-owed-thing-ready"
     case herOwedPast = "next-21-her-owed-past"
     case herWithOwed = "next-21-her-with-owed"
+    case herOwedWaiting = "next-30-her-owed-waiting"
     case herServerStatusMemoryStopped = "next-17-her-server-status-memory-stopped"
     case herMemoryBackground = "next-17-memory-background"
     case herMemoryBackgroundBacklog = "next-17-memory-background-backlog"
@@ -275,6 +298,16 @@ public struct ManageDemoView: View {
         case .herCalendar, .herCalendarIntro:
             her([.dataAndApps, .sense(.calendar)], actions: .demo(calendarAllowed: true))
                 .task { await senses?.refresh() }
+        case .herCalendarUnread:
+            her([.dataAndApps, .sense(.calendar)], actions: .demo(calendarAllowed: true, abilitiesRead: false))
+                .task { await senses?.refresh() }
+        case .herPhotos:
+            her([.dataAndApps, .sense(.photos)])
+                .task { await senses?.refresh() }
+        case .herPhoneFolders:
+            her([.dataAndApps, .phoneFolders])
+        case .herPhoneFolder:
+            her([.dataAndApps, .phoneFolders, .phoneFolder("demo-icloud")])
         case .herReminders:
             her([.dataAndApps, .permission("reminders")])
         case .herPersonalization:
@@ -291,6 +324,10 @@ public struct ManageDemoView: View {
             her([.dataAndApps, .app("github")])
         case .herChatApp:
             her([.dataAndApps, .chatApp(ChatAppsStore.demoName)], chatApps: .demoConnected())
+        case .herOfferedApps:
+            her([.dataAndApps, .addApp])
+        case .herAppClient:
+            her([.dataAndApps, .addApp, .appClient(ConnectionsDemo.client)])
         case .herChatAppSetup:
             her([.dataAndApps, .chatApp(ChatAppsStore.demoName)])
         case .herYourData:
@@ -351,6 +388,26 @@ public struct ManageDemoView: View {
             her([.timers], timers: .demo(TimersStore.demoTimers().filter { $0.kind == .condition && !$0.isShown }))
         case .herNoTimers:
             her([], timers: TimersStore(timers: nil))
+        case .herPhone:
+            her([.phone])
+        case .herPhoneOff:
+            her([], phone: .demo(paused: true))
+        case .herPhoneCalls:
+            her([.phone, .phoneCalls])
+        case .herPhoneCallsEmpty:
+            her([.phone, .phoneCalls], phone: .demo(calls: []))
+        case .herPhoneCall:
+            her([.phone, .phoneCalls, .phoneCall(PhoneStore.demoBookedId)])
+        case .herPhoneMessage:
+            her([.phone, .phoneCalls, .phoneCall(PhoneStore.demoMessageId)])
+        case .herPhoneShops:
+            her([.phone, .phoneShops])
+        case .herPhoneShopsEmpty:
+            her([.phone, .phoneShops], phone: .demo(refusing: false))
+        case .herPhoneLimit:
+            her([.phone, .phoneLimit])
+        case .herNoPhone:
+            her([], phone: PhoneStore(gateway: ManageDemo.gateway()))
         case .herMailbox:
             her([.mailbox])
         case .herMailboxOff:
@@ -403,6 +460,18 @@ public struct ManageDemoView: View {
             her([.yourData, .exportData], dataExport: .ready)
         case .herExportFailed:
             her([.yourData, .exportData], dataExport: .failed)
+        case .herChatDays:
+            her([.yourData, .chatDays])
+        case .herChatDaysEmpty:
+            her([.yourData, .chatDays], chatDeletions: ManageDemoChatDeletions(trash: []))
+        case .herChatTrash:
+            her([.yourData, .chatTrash])
+        case .herChatTrashRealLength:
+            her([.yourData, .chatTrash], chatDeletions: .realLength())
+        case .herChatTrashEmpty:
+            her([.yourData, .chatTrash], chatDeletions: ManageDemoChatDeletions(trash: []))
+        case .herTrashedChat:
+            her([.yourData, .chatTrash, .trashedChat(ManageDemoChatDeletions.newest())])
         case .herImportPreview:
             her([.yourData, .importData, .importPreview], memoryImport: ManageDemo.previewedImport())
         case .herServerStatus:
@@ -579,6 +648,8 @@ public struct ManageDemoView: View {
             her([.owed, .owedThing(OwedStore.demoDinnerId)], owed: .demo(ready: true))
         case .herOwedPast:
             her([.owed, .owedPast], owed: .demo())
+        case .herOwedWaiting:
+            her([.owed], owed: .demoWaiting())
         case .herWithOwed:
             her([], owed: .demo(), opening: HerOpening(.tasks))
         case .herFileVersions:
@@ -592,7 +663,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, tidyUps: Bool = false, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), owed: OwedStore = OwedStore(items: []), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, work: HerWork? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil, soul: SoulShelf = .demo(), skills: SkillShelf = .demo(), close: @escaping () -> Void = {}) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, tidyUps: Bool = false, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), phone: PhoneStore = .demo(), doneActions: DoneActionsStore = .demo(), owed: OwedStore = OwedStore(items: []), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, work: HerWork? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil, soul: SoulShelf = .demo(), skills: SkillShelf = .demo(), chatDeletions: ManageDemoChatDeletions = ManageDemoChatDeletions(), close: @escaping () -> Void = {}) -> some View {
         KeptDemoActions(actions) { kept in
             HerPage(
                 settings: ManageDemo.settingsStore(),
@@ -602,6 +673,7 @@ public struct ManageDemoView: View {
                 quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
                 timers: timers,
                 mailbox: mailbox,
+                phone: phone,
                 doneActions: doneActions,
                 owed: owed,
                 connections: ConnectionsDemo.store(),
@@ -611,10 +683,11 @@ public struct ManageDemoView: View {
                 personal: store ?? (personal ? ManageDemo.personalStore(refused: modelsRefused) : nil),
                 files: fileStore ?? OwnerFilesStore(files: []),
                 projects: projects,
-                gateway: ManageDemo.gateway(developer: developer, health: health, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport),
+                gateway: ManageDemo.gateway(developer: developer, health: health, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport, chatDeletions: chatDeletions),
                 memoryImport: memoryImport,
                 listening: DemoListening.shared,
                 actions: kept,
+                phoneFolders: DemoPhoneFolders.store,
                 senses: senses,
                 work: work,
                 doing: doing,
@@ -731,12 +804,19 @@ extension OwedStore {
         OwedStore(items: demoItems(ready: ready))
     }
 
+    static func demoWaiting(now: Date = Date()) -> OwedStore {
+        let until = Calendar.current.startOfDay(for: now).addingTimeInterval(33 * 3_600)
+        return OwedStore(items: demoItems(ready: false), waits: [
+            ToolWait(itemId: "wait-news", what: "今天的新闻，还没查到", tool: "联网搜索", until: until),
+        ])
+    }
+
     static func demoItems(ready: Bool, now: Date = Date()) -> [OwedThing] {
         func ago(_ days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
         func said(_ id: String, _ text: String, _ days: Double) -> OwedThing.Request {
             OwedThing.Request(messageId: id, threadId: "thread-main", saidAt: ago(days), text: text)
         }
-        let options = try? JSONDecoder().decode(MessageOptions.self, from: Data(#"{"setId":"set-dinner","items":[{"optionId":"call","label":"打电话订位","state":"open"},{"optionId":"dismiss","label":"不用了","state":"open"}]}"#.utf8))
+        let options = try? JSONDecoder().decode(MessageOptions.self, from: Data(#"{"setId":"set-dinner","items":[{"optionId":"call","label":"打电话订位","state":"open"}]}"#.utf8))
         let question = options.map { OwedThing.Question(threadId: "thread-main", messageId: "m-ask", optionId: "call", options: $0) }
         return [
             OwedThing(itemId: demoDinnerId, status: ready ? .asked : .owed, what: "那家店只接电话，帮我订位", missing: "打电话", progress: "店名、电话和你要的时间都查好了，只差打过去", requests: [said("m1", "那家店只接电话，帮我订位", 60), said("m9", "那家店订上了吗", 40)], question: ready ? question : nil, createdAt: ago(60), updatedAt: ago(ready ? 0.01 : 40)),
@@ -752,6 +832,7 @@ extension DoneActionsStore {
     static let demoMailId = "action-mail"
     static let demoMemoryCreateId = "action-memory-create"
     static let demoTidyRunId = "run-tidy"
+    static let demoMemoryLaterId = "action-memory-later"
     static let demoMemoryUpdateId = "action-memory-update"
     static let demoFileId = "action-file"
     static let demoReminderId = "action-call"
@@ -816,8 +897,9 @@ extension DoneActionsStore {
             forgot("action-forget-3", "每天早上 7 点提醒起床"),
             DoneAction(entryId: demoReminderId, threadId: "thread-main", tool: "reminder_create", detail: detail("建提醒", "Set a reminder", "リマインダーを設定"), title: "建了提醒：给妈妈打电话", state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 1, 57), settledAt: at(days: 0, 1, 57), name: detail("提醒", "Reminder", "リマインダー"), thing: DoneAction.Thing(text: same("给妈妈打电话"), facts: [DoneAction.Fact(label: detail("提醒时间", "Remind at", "通知日時"), at: at(days: 0, 20))], open: DoneAction.Place(screen: "timer", id: "timer-call")), source: DoneAction.Source(label: detail("Himawari 回顾时自己做的", "Himawari did it while looking back", "Himawari が振り返りで行いました"), at: at(days: 0, 1, 57)), reason: DoneAction.Reason(text: "你昨天说今晚要打给妈妈，还没有提醒，所以设了一条今晚 20:00 的。", owner: false), undoAction: DoneAction.UndoAction(label: detail("删除这个提醒", "Delete this reminder", "このリマインダーを削除"), destructive: true, done: detail("已删除，到时不会再提醒你", "Deleted. You won't be reminded", "削除しました。通知されません"))),
             DoneAction(entryId: demoFileId, threadId: "thread-demo", threadTitle: "做个小游戏", tool: "bash", detail: detail("改了 sunflower-garden.html", "Changed sunflower-garden.html", "変更：sunflower-garden.html"), preview: "sunflower-garden.html", state: .done, undo: .available, basis: .policy, createdAt: at(days: 0, 9, 50), settledAt: at(days: 0, 9, 50), runId: "run-garden", file: DoneAction.FileLink(fileId: FileChangesDemo.gardenV3.fileId, change: .modified), name: detail("文件", "File", "ファイル"), source: DoneAction.Source(label: chat, at: at(days: 0, 9, 49)), reason: said("把向日葵换成晶能塔，再加一个冰塔")),
+            DoneAction(entryId: demoMemoryLaterId, threadId: "thread-main", tool: "memory_update", detail: detail("改一条记忆", "Update a memory", "記憶を更新"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 7, 12), settledAt: at(days: 0, 7, 12), runId: "run-charge-mail", about: "memory-charge-mail", name: detail("改了的记忆", "Changed memory", "変更した記憶"), thing: DoneAction.Thing(text: same("扣款超过 5,000 日元的邮件才提醒"), before: same("扣款邮件一律提醒")), source: DoneAction.Source(label: chat, at: at(days: 0, 7, 11)), reason: said("小额的就别提醒了，五千日元以上再说"), undoAction: DoneAction.UndoAction(label: detail("改回原来的样子", "Change it back", "元に戻す"), destructive: false, done: detail("已改回原来的样子", "Changed back", "元に戻しました"))),
             DoneAction(entryId: demoMemoryUpdateId, threadId: "thread-move", threadTitle: "搬家的事", tool: "memory_update", detail: detail("改一条记忆", "Update a memory", "記憶を更新"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 8, 30), settledAt: at(days: 0, 8, 30), runId: "run-move", name: detail("改了的记忆", "Changed memory", "変更した記憶"), thing: DoneAction.Thing(text: same("2027 年 1 月搬到东京"), before: same("12 月搬到东京")), source: DoneAction.Source(label: chat, at: at(days: 0, 8, 29)), reason: said("我下个月搬到东京"), undoAction: DoneAction.UndoAction(label: detail("改回原来的样子", "Change it back", "元に戻す"), destructive: false, done: detail("已改回原来的样子", "Changed back", "元に戻しました"))),
-            DoneAction(entryId: demoMemoryCreateId, threadId: "thread-mail-rules", threadTitle: "整理邮件提醒", tool: "memory_create", detail: detail("存一条记忆", "Save a memory", "記憶を保存"), state: .done, undo: .changed, basis: .rule, createdAt: at(days: -1, 21, 7), settledAt: at(days: -1, 21, 7), name: detail("记住的规矩", "Standing request", "覚えた決まり"), thing: DoneAction.Thing(text: same("扣款邮件一律提醒")), source: DoneAction.Source(label: chat, at: at(days: -1, 21, 6)), reason: said("以后扣款的邮件都提醒我")),
+            DoneAction(entryId: demoMemoryCreateId, threadId: "thread-mail-rules", threadTitle: "整理邮件提醒", tool: "memory_create", detail: detail("存一条记忆", "Save a memory", "記憶を保存"), state: .done, undo: .changed, basis: .rule, createdAt: at(days: -1, 21, 7), settledAt: at(days: -1, 21, 7), about: "memory-charge-mail", name: detail("记住的规矩", "Standing request", "覚えた決まり"), thing: DoneAction.Thing(text: same("扣款邮件一律提醒")), source: DoneAction.Source(label: chat, at: at(days: -1, 21, 6)), reason: said("以后扣款的邮件都提醒我")),
             DoneAction(entryId: "action-reminder", threadId: "thread-weekly", threadTitle: "周报", tool: "reminder_create", detail: detail("设提醒", "Set a reminder", "リマインダーを設定"), title: "设了提醒“交周报”", state: .done, undo: .undone, basis: .approved, createdAt: at(days: -1, 18, 20), settledAt: at(days: -1, 18, 20), undoneAt: at(days: -1, 18, 25), name: detail("提醒", "Reminder", "リマインダー"), thing: DoneAction.Thing(text: same("交周报"), facts: [DoneAction.Fact(label: detail("提醒时间", "Remind at", "通知日時"), at: at(days: 3, 17))], live: false), source: DoneAction.Source(label: chat, at: at(days: -1, 18, 19)), reason: said("周五下午五点提醒我交周报"), grant: approved, undoAction: DoneAction.UndoAction(label: detail("删除这个提醒", "Delete this reminder", "このリマインダーを削除"), destructive: true, done: detail("已删除，到时不会再提醒你", "Deleted. You won't be reminded", "削除しました。通知されません"))),
             DoneAction(entryId: demoMailId, threadId: "thread-quote", threadTitle: "回田中的报价", tool: "mail_send", detail: detail("发邮件", "Send mail", "メールを送る"), title: "给田中发了信“报价单”", preview: "田中さん、お世話になっております。報価单を添付いたしました。", state: .done, undo: .none, basis: .approved, createdAt: at(days: -1, 11, 2), settledAt: at(days: -1, 11, 2), name: detail("发出的邮件", "Sent mail", "送ったメール"), thing: DoneAction.Thing(text: same("田中さん、お世話になっております。報価单を添付いたしました。"), facts: [DoneAction.Fact(label: detail("收件人", "To", "宛先"), value: same("田中")), DoneAction.Fact(label: detail("主题", "Subject", "件名"), value: same("报价单"))]), source: DoneAction.Source(label: chat, at: at(days: -1, 11, 1)), reason: said("把报价单回给田中"), grant: approved),
         ]
@@ -1082,8 +1164,8 @@ enum ManageDemo {
         )
     }
 
-    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) -> ManageGateway {
-        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, sources: sources, developer: developer, health: health, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport), makeIdentifier: { UUID().uuidString })
+    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none, chatDeletions: ManageDemoChatDeletions = ManageDemoChatDeletions()) -> ManageGateway {
+        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, sources: sources, developer: developer, health: health, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport, chatDeletions: chatDeletions), makeIdentifier: { UUID().uuidString })
     }
 
     static func manyMemories(_ count: Int) -> String {
@@ -1295,9 +1377,10 @@ private actor DemoTransport: DeviceTransport {
     let skippedMessages: Bool
     let memoryBackground: ManageDemoMemoryBackground
     private var dataExport: ManageDemoDataExport
+    private var chatDeletions: ManageDemoChatDeletions
     private var savedPreferences: JSONValue?
 
-    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) {
+    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none, chatDeletions: ManageDemoChatDeletions = ManageDemoChatDeletions()) {
         self.allowances = allowances
         self.memoryCount = memoryCount
         self.batches = batches
@@ -1308,6 +1391,11 @@ private actor DemoTransport: DeviceTransport {
         self.skippedMessages = skippedMessages
         self.memoryBackground = memoryBackground
         self.dataExport = dataExport
+        self.chatDeletions = chatDeletions
+    }
+
+    private func deletionAnswer(_ type: String, _ payload: [String: JSONValue]) -> String? {
+        chatDeletions.answer(type, payload)
     }
 
     private func exportAnswer(_ type: String) -> String? {
@@ -1344,6 +1432,9 @@ private actor DemoTransport: DeviceTransport {
         let body = (try? JSONDecoder().decode([String: JSONValue].self, from: json)) ?? [:]
         guard case .string(let type)? = body["type"] else { return DeviceResponse(status: 200, body: Data("{}".utf8)) }
         if let answer = await exportAnswer(type) {
+            return DeviceResponse(status: 200, body: Data(answer.utf8))
+        }
+        if case .object(let payload)? = body["payload"], let answer = await deletionAnswer(type, payload) {
             return DeviceResponse(status: 200, body: Data(answer.utf8))
         }
         if let answer = await preferencesAnswer(type, payload: body["payload"]) {

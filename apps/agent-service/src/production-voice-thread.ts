@@ -51,11 +51,12 @@ export class ProductionVoiceThread implements VoiceTranscriptPort {
     readonly turnId: string;
     readonly owner: VoiceOwnerWords;
     readonly frontClaimed: string | null;
+    readonly seen: string | null;
   }): Promise<{ readonly messageId: string; readonly runId: string }> {
     const { ownerId, agentId, threadId, sessionId, deviceId, callId, clock } = this.#options;
     const key = this.#key("ask", input.turnId);
     const contentRef = await this.#write(`call-words:${key}`, input.owner.text);
-    const notesRef = await this.#notes(key, input.owner, input.frontClaimed);
+    const notesRef = await this.#notes(key, input.owner, input.frontClaimed, input.seen);
     const resultRef = await this.#write(`call-result:${key}`, "thread-action:submit");
     const modelSelection = await this.#options.modelSelection();
     const occurredAt = clock.now();
@@ -92,7 +93,7 @@ export class ProductionVoiceThread implements VoiceTranscriptPort {
     exchange: VoiceExchange,
   ): Promise<{ readonly ownerMessageId: string; readonly replyMessageId: string | null }> {
     const owner = await this.#line("owner", exchange.turnId, exchange.owner.text, {
-      notesRef: await this.#notes(this.#key("owner", exchange.turnId), exchange.owner, null),
+      notesRef: await this.#notes(this.#key("owner", exchange.turnId), exchange.owner, null, null),
       cut: false,
     });
     const reply = exchange.reply
@@ -167,8 +168,9 @@ export class ProductionVoiceThread implements VoiceTranscriptPort {
     key: string,
     owner: VoiceOwnerWords,
     frontClaimed: string | null,
+    seen: string | null,
   ): Promise<Ref | null> {
-    const notes = encodeCallOwnerNotes({ alsoHeard: owner.alsoHeard, frontClaimed });
+    const notes = encodeCallOwnerNotes({ alsoHeard: owner.alsoHeard, frontClaimed, seen });
     return notes === null ? null : this.#write(`call-notes:${key}`, notes);
   }
 

@@ -3,19 +3,18 @@ import Foundation
 import HimawariCore
 
 public extension DeviceActionsModel {
-    static func demo(empty: Bool = false, calendarAllowed: Bool = false, offline: Bool = false) -> DeviceActionsModel {
+    static func demo(empty: Bool = false, calendarAllowed: Bool = false, abilitiesRead: Bool = true, offline: Bool = false) -> DeviceActionsModel {
         guard !empty else {
-            return DeviceActionsModel(pending: [], handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+            return DeviceActionsModel(pending: [], handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
         }
         return DeviceActionsModel(
             pending: DeviceActionsDemo.pending,
             handled: DeviceActionsDemo.handled,
-            recent: DeviceActionsDemo.recent,
-            abilityStore: AbilitiesDemoServer.store(DeviceActionsDemo.abilities),
+            abilityStore: AbilitiesDemoServer.store(DeviceActionsDemo.abilities, answers: abilitiesRead),
             permissions: DeviceActionsDemo.permissions(calendar: calendarAllowed ? .authorized : .notDetermined),
             sourceNames: DeviceActionsDemo.sourceNames,
             permissionOfAction: DeviceActionsDemo.permissionOfAction,
-            readOnlyActions: ["calendar.read", "device_reminder.read"],
+            readOnlyActions: ["calendar.read", "device_reminder.read", "files.find"],
             allowanceDays: 7,
             send: { _, answer, _, _ in
                 if offline { throw URLError(.notConnectedToInternet) }
@@ -25,47 +24,80 @@ public extension DeviceActionsModel {
     }
 
     static func demoHeldFile() -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.heldFile, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+        DeviceActionsModel(pending: DeviceActionsDemo.heldFile, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoSoul() -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.soul, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+        DeviceActionsModel(pending: DeviceActionsDemo.soul, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoSignUp() -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.signUp, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+        DeviceActionsModel(pending: DeviceActionsDemo.signUp, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoAskedInLine() -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.askedInLine, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+        DeviceActionsModel(pending: DeviceActionsDemo.askedInLine, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoBooking() -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.booking, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+        DeviceActionsModel(pending: DeviceActionsDemo.booking, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoPayment(runId: String, changed: Bool = false) -> DeviceActionsModel {
-        DeviceActionsModel(pending: changed ? DeviceActionsDemo.changedPayment(runId: runId) : DeviceActionsDemo.payment(runId: runId), handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+        DeviceActionsModel(pending: changed ? DeviceActionsDemo.changedPayment(runId: runId) : DeviceActionsDemo.payment(runId: runId), handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
-    static func demoHandOver(runId: String) -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.handOver(runId: runId), handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+    static func demoPhoneCard(runId: String, overMonth: Bool = false, callsLater: Bool = false) -> DeviceActionsModel {
+        DeviceActionsModel(
+            pending: DeviceActionsDemo.phoneCard(runId: runId),
+            handled: [],
+            abilityStore: AbilitiesDemoServer.store([]),
+            permissions: [],
+            send: { _, _, _, _ in .recorded(status: "approved") },
+            phoneCards: .demo(DeviceActionsDemo.phoneCallId, overMonth: overMonth, callsLater: callsLater)
+        )
+    }
+
+    static func demoHandOver(runId: String, asksForPassword: Bool = true) -> DeviceActionsModel {
+        let model = DeviceActionsModel(
+            pending: asksForPassword ? DeviceActionsDemo.passwordAsk(runId: runId) : DeviceActionsDemo.handOver(runId: runId),
+            handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [],
+            send: { _, answer, _, _ in .recorded(status: answer.rawValue) }
+        )
+        model.fillsPage = { entry in
+            entry.username == "page-changed"
+                ? .refused(code: "VAULT_PAGE_CHANGED")
+                : .filled(PasswordSaid(outcome: entry.keeps ? .filledAndSaved : .filled, inChat: true))
+        }
+        return model
+    }
+
+    static func demoPasswordFor(_ use: String, runId: String) -> DeviceActionsModel {
+        let model = DeviceActionsModel(
+            pending: DeviceActionsDemo.passwordFor(use, runId: runId), handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [],
+            send: { _, answer, _, _ in .recorded(status: answer.rawValue) }
+        )
+        model.fillsPage = { entry in
+            if entry.password == "wrong" { return .refused(code: "wrong_password") }
+            return .filled(PasswordSaid(outcome: use == PendingApproval.PasswordFor.file ? .opened : .saved, inChat: true))
+        }
+        return model
     }
 
     static func demoOpensSite(runId: String, waiting: Bool = true) -> DeviceActionsModel {
-        DeviceActionsModel(pending: waiting ? DeviceActionsDemo.opensSite(runId: runId) : [], handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+        DeviceActionsModel(pending: waiting ? DeviceActionsDemo.opensSite(runId: runId) : [], handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoOnlineFile() -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.onlineFile, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+        DeviceActionsModel(pending: DeviceActionsDemo.onlineFile, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoOnlineSubmit() -> DeviceActionsModel {
-        DeviceActionsModel(pending: DeviceActionsDemo.onlineSubmit, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+        DeviceActionsModel(pending: DeviceActionsDemo.onlineSubmit, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoMacChrome(away: Bool) -> DeviceActionsModel {
-        DeviceActionsModel(pending: away ? DeviceActionsDemo.macChromeAway : DeviceActionsDemo.macChromeConnected, handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+        DeviceActionsModel(pending: away ? DeviceActionsDemo.macChromeAway : DeviceActionsDemo.macChromeConnected, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static var demoPermission: PermissionState { DeviceActionsDemo.permissions()[0] }
@@ -206,12 +238,27 @@ enum DeviceActionsDemo {
         """)
     }
 
+    static let phoneCallId = "phone-call-demo"
+
+    static func phoneCard(runId: String) -> [PendingApproval] {
+        decode("""
+        [
+          {"approvalRequestId":"apr_demo_phone","revision":1,"status":"pending","semanticSnapshotHash":"h8","finalRisk":"medium",
+           "recentAuthenticationRequired":false,"requestedAt":"2026-12-24T05:20:00.000Z","expiresAt":"2026-12-24T06:20:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"打电话给鮨みなと","bodyPreview":"号码：03-0000-0000","askedBecause":{"kind":"no_rule_allows"},"phoneCallId":"\(phoneCallId)",
+                      "card":{"rows":[{"label":"号码","value":"03-0000-0000"}],"warnings":[],"fields":[],"confirm":"打过去","decline":"不打"}},
+           "intent":{"capabilityRef":"owner.phone.place","operation":"place","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)",
+                     "intentId":"always-ask:phone","actionKind":"COMMUNICATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
+        ]
+        """)
+    }
+
     static func opensSite(runId: String) -> [PendingApproval] {
         decode("""
         [
           {"approvalRequestId":"apr_demo_opens_site","revision":1,"status":"pending","semanticSnapshotHash":"h7","finalRisk":"low",
            "recentAuthenticationRequired":false,"requestedAt":"2026-12-23T05:20:00.000Z","expiresAt":"2026-12-30T05:20:00.000Z","decidedAt":null,
-           "display":{"displayTitle":"用浏览器打开 jal.co.jp","bodyPreview":"同意一次以后，这个网站不再问","askedBecause":{"kind":"no_rule_allows"}},
+           "display":{"displayTitle":"用浏览器打开 jal.co.jp","bodyPreview":"用你登录着的浏览器打开，只看不改","askedBecause":{"kind":"no_rule_allows"}},
            "intent":{"capabilityRef":"browser","operation":"open","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"},
            "confirmLabel":{"zh-CN":"同意打开","en":"Open it","ja":"開く"}}
         ]
@@ -223,11 +270,41 @@ enum DeviceActionsDemo {
         [
           {"approvalRequestId":"apr_demo_hand_over","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"low",
            "recentAuthenticationRequired":false,"requestedAt":"2026-12-15T09:11:00.000Z","expiresAt":"2026-12-16T09:11:00.000Z","decidedAt":null,
-           "display":{"displayTitle":"需要你来一下","bodyPreview":"保险箱里没有这个网站，请你在手机上输入账号密码。","askedBecause":{"kind":"no_rule_allows"},
+           "display":{"displayTitle":"需要你来一下","bodyPreview":"要拖滑块，请你来完成。","askedBecause":{"kind":"no_rule_allows"},
                       "card":{"rows":[{"label":"停在","value":"登录 · sign-in.example.com"}],
-                              "warnings":[],"fields":[],"confirm":"我来操作","decline":"先不用"},
+                              "warnings":[],"fields":[],"confirm":"去网页自己弄","decline":"先不用"},
+                      "handOver":{"browser":"owner"}},
+           "intent":{"capabilityRef":"browser","operation":"hand_over","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
+        ]
+        """)
+    }
+
+    static func passwordAsk(runId: String) -> [PendingApproval] {
+        decode("""
+        [
+          {"approvalRequestId":"apr_demo_password_ask","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"low",
+           "recentAuthenticationRequired":false,"requestedAt":"2026-12-15T09:11:00.000Z","expiresAt":"2026-12-16T09:11:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"登录 sign-in.example.com","bodyPreview":"这个网站还没存过密码。","askedBecause":{"kind":"no_rule_allows"},
+                      "card":{"rows":[],"warnings":[],"fields":[],"confirm":"去网页自己弄","decline":"先不给"},
                       "handOver":{"browser":"owner","signIn":{"host":"sign-in.example.com","fields":["username","password"]}}},
            "intent":{"capabilityRef":"browser","operation":"hand_over","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
+        ]
+        """)
+    }
+
+    static func passwordFor(_ use: String, runId: String) -> [PendingApproval] {
+        let isFile = use == PendingApproval.PasswordFor.file
+        let title = isFile ? "“12 月工资单.pdf”要密码才能打开" : "把 library.example.jp 的密码存进保险箱"
+        let why = isFile ? "看这个月比上个月多了什么" : "不用打在聊天里。"
+        let name = isFile ? "12 月工资单.pdf" : "library.example.jp"
+        return decode("""
+        [
+          {"approvalRequestId":"apr_demo_password_\(use)","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"low",
+           "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T09:20:00.000Z","expiresAt":"2027-12-22T09:20:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"\(title)","bodyPreview":"\(why)","askedBecause":{"kind":"no_rule_allows"},"origin":null,
+                      "card":{"rows":[],"warnings":[],"fields":[],"confirm":"输入密码","decline":"先不给"},
+                      "passwordAsk":{"use":"\(use)","name":"\(name)"}},
+           "intent":{"capabilityRef":"owner.password.ask","operation":"use","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
         ]
         """)
     }
@@ -299,30 +376,6 @@ enum DeviceActionsDemo {
     ]
     """)
 
-    static let recent: [DeviceActionView] = decode("""
-    [
-      {"id":"dact_demo1","deviceId":"dev_demo","state":"succeeded","risk":"medium","ownerPresence":false,"reversible":true,"undo":"available",
-       "createdAt":"2026-11-13T05:11:00.000Z","updatedAt":"2026-11-13T05:11:04.000Z",
-       "detail":{"zh-CN":"日历里加了“牙医复诊”，11 月 18 日 15:00","en":"Added “Dentist follow-up” on Nov 18 at 15:00","ja":"11月18日 15:00 に「歯医者の再診」を追加"}},
-      {"id":"dact_demo6","deviceId":"dev_demo","state":"succeeded","risk":"medium","ownerPresence":false,"reversible":true,"undo":"failed",
-       "createdAt":"2026-11-13T05:05:00.000Z","updatedAt":"2026-11-13T05:10:00.000Z",
-       "detail":{"zh-CN":"把日历里“周会”挪到 16:00","en":"Moved “Weekly sync” to 16:00","ja":"「定例会」を 16:00 に変更"}},
-      {"id":"dact_demo5","deviceId":"dev_demo","state":"succeeded","risk":"medium","ownerPresence":false,"reversible":true,"undo":"done",
-       "createdAt":"2026-11-13T05:00:00.000Z","updatedAt":"2026-11-13T05:08:00.000Z",
-       "detail":{"zh-CN":"日历里加了“和田中吃饭”，11 月 20 日 19:00","en":"Added “Dinner with Tanaka” on Nov 20 at 19:00","ja":"11月20日 19:00 に「田中さんと食事」を追加"}},
-      {"id":"dact_demo2","deviceId":"dev_demo","state":"failed","risk":"medium","ownerPresence":false,"reversible":false,
-       "createdAt":"2026-11-13T04:30:00.000Z","updatedAt":"2026-11-13T04:30:02.000Z","reasonCode":"permission",
-       "reason":"这台 iPhone 没允许 Himawari 使用通讯录。要用的话，去“设置 › 隐私与安全性 › 通讯录”里打开",
-       "detail":{"zh-CN":"把通讯录里“田中”的电话改成 090-1234-5678","en":"Change Tanaka's phone to 090-1234-5678","ja":"田中さんの電話番号を 090-1234-5678 に変更"}},
-      {"id":"dact_demo3","deviceId":"dev_demo","state":"result_unknown","risk":"medium","ownerPresence":false,"reversible":true,
-       "createdAt":"2026-11-13T04:20:00.000Z","updatedAt":"2026-11-13T04:21:00.000Z",
-       "detail":{"zh-CN":"日历里加“和佐藤吃午饭”，11 月 15 日 12:00","en":"Add “Lunch with Sato” on Nov 15 at 12:00","ja":"11月15日 12:00 に「佐藤さんとランチ」を追加"}},
-      {"id":"dact_demo4","deviceId":"dev_demo","state":"some_future_state","risk":"low","ownerPresence":false,"reversible":false,
-       "createdAt":"2026-11-13T04:00:00.000Z","updatedAt":"2026-11-13T04:00:01.000Z","action":"future.unknown_action",
-       "detail":{"zh-CN":"一件这个版本还不认识的事","en":"Something this version doesn't know yet","ja":"このバージョンがまだ知らない操作"}}
-    ]
-    """)
-
     static let abilities: [DeviceAbility] = decode("""
     [
       {"abilityId":"dev_demo:calendar.read","deviceId":"dev_demo","action":"calendar.read","title":{"zh-CN":"看日历","en":"Look at the calendar","ja":"カレンダーを見る"},"choice":"do","choices":["do","ask","never"],"until":null},
@@ -333,11 +386,13 @@ enum DeviceActionsDemo {
       {"abilityId":"dev_demo:device_reminder.create","deviceId":"dev_demo","action":"device_reminder.create","title":{"zh-CN":"在提醒事项里加一条","en":"Add reminders","ja":"リマインダーを追加"},"choice":"do","choices":["do","ask","never"],"until":null},
       {"abilityId":"dev_demo:contact.update","deviceId":"dev_demo","action":"contact.update","title":{"zh-CN":"改通讯录里的电话和邮箱","en":"Edit contact phones and emails","ja":"連絡先の電話とメールを変更"},"choice":"do","choices":["do","ask","never"],"until":null},
       {"abilityId":"dev_demo:home.control","deviceId":"dev_demo","action":"home.control","title":{"zh-CN":"开关家里的灯和设备","en":"Control home devices","ja":"家のデバイスを操作"},"choice":"ask","choices":["do","ask","never"],"until":null},
-      {"abilityId":"dev_demo:alarm.set","deviceId":"dev_demo","action":"alarm.set","title":{"zh-CN":"定闹钟","en":"Set alarms","ja":"アラームをセット"},"choice":"never","choices":["do","ask","never"],"until":null}
+      {"abilityId":"dev_demo:alarm.set","deviceId":"dev_demo","action":"alarm.set","title":{"zh-CN":"定闹钟","en":"Set alarms","ja":"アラームをセット"},"choice":"never","choices":["do","ask","never"],"until":null},
+      {"abilityId":"dev_demo:files.find","deviceId":"dev_demo","action":"files.find","title":{"zh-CN":"找文件、看文件","en":"Find and read files","ja":"ファイルを探す・見る"},"choice":"do","choices":["do","ask","never"],"until":null}
     ]
     """)
 
     static let permissionOfAction: [String: String] = [
+        "files.find": "files",
         "calendar.read": "calendar",
         "calendar.create": "calendar",
         "calendar.update": "calendar",
@@ -373,17 +428,20 @@ enum DeviceActionsDemo {
 actor AbilitiesDemoServer: DeviceTransport {
     private static let deviceId = "dev_demo"
     private var abilities: [DeviceAbility]
+    private let answers: Bool
 
-    private init(_ abilities: [DeviceAbility]) {
+    private init(_ abilities: [DeviceAbility], answers: Bool) {
         self.abilities = abilities
+        self.answers = answers
     }
 
     @MainActor
-    static func store(_ abilities: [DeviceAbility]) -> AbilitiesStore {
-        AbilitiesStore(gateway: ManageGateway(transport: AbilitiesDemoServer(abilities))) { deviceId }
+    static func store(_ abilities: [DeviceAbility], answers: Bool = true) -> AbilitiesStore {
+        AbilitiesStore(gateway: ManageGateway(transport: AbilitiesDemoServer(abilities, answers: answers))) { deviceId }
     }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
+        guard answers else { throw URLError(.notConnectedToInternet) }
         if path == ManageGateway.challengePath {
             return DeviceResponse(status: 201, body: Data(#"{"challenge":"demo","expiresAt":"2999-01-01T00:00:00Z"}"#.utf8))
         }

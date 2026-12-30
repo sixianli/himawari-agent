@@ -31,6 +31,7 @@ import {
   returnFreedSpace,
 } from "./disk-room.ts";
 import { type DockerCommand, dockerCli } from "./docker-command.ts";
+import { type DockerInspect, dockerInspect } from "./docker-inspect.ts";
 import { connectToProgram, join } from "./door.ts";
 import {
   applyPendingChange,
@@ -492,6 +493,7 @@ export class UserComputerManager
   private lineDisks: DiskSample = { atMs: 0, bytes: new Map() };
   private readonly entries = new Map<string, Entry>();
   private readonly followers = new Map<string, Set<AbortController>>();
+  private readonly inspectDocker: DockerInspect;
   private readonly reviews: EgressReviewDesk;
   private authority: Promise<EgressAuthority> | null = null;
   private admission: Promise<unknown> = Promise.resolve();
@@ -508,6 +510,7 @@ export class UserComputerManager
       config.docker.executable,
       config.docker.host ? ["--host", config.docker.host] : [],
     );
+    this.inspectDocker = dockerInspect(config.docker.host, this.docker);
     this.now = options.now ?? Date.now;
     this.firewall = options.firewall ?? null;
     this.availableMemoryBytes = options.availableMemoryBytes ?? (() => hostAvailableMemoryBytes());
@@ -1636,17 +1639,6 @@ export class UserComputerManager
     return states.sort((a, b) => (a.ownerKey < b.ownerKey ? -1 : 1));
   }
 
-  async staleComputers(): Promise<readonly string[]> {
-    const cutoff = this.now() - this.config.idle.staleAfterMs;
-    const stale: string[] = [];
-    for (const computer of await this.status()) {
-      if (computer.state === "running") continue;
-      const last = Date.parse(computer.lastStartedAt ?? computer.lastActivityAt ?? "");
-      if (Number.isFinite(last) && last < cutoff) stale.push(computer.ownerKey);
-    }
-    return stale;
-  }
-
   async deleteComputer(ownerId: string): Promise<void> {
     const ownerKey = computerOwnerKey(ownerId);
     const store = draftStoreRoot(this.config.stateDirectory, ownerKey);
@@ -2305,12 +2297,11 @@ export class UserComputerManager
   private async networkAddress(
     network: string,
   ): Promise<{ readonly gateway: string; readonly subnet: string } | null> {
-    const result = await this.command(["network", "inspect", "--format", "{{json .}}", network]);
-    if (result.exitCode !== 0) return null;
-    const parsed = JSON.parse(result.stdout) as {
+    const parsed = (await this.look("network", network)) as {
       Internal?: boolean;
       IPAM?: { Config?: { Gateway?: string; Subnet?: string }[] };
-    };
+    } | null;
+    if (!parsed) return null;
     if (parsed.Internal !== true)
       throw new UserComputerError("COMPUTER_START_FAILED", `${network} 不是内部网络`);
     const found = parsed.IPAM?.Config?.find((entry) => entry.Gateway && entry.Subnet);
@@ -2318,9 +2309,18 @@ export class UserComputerManager
   }
 
   private async inspect(name: string): Promise<Inspected | null> {
-    const result = await this.command(["container", "inspect", "--format", "{{json .}}", name]);
-    if (result.exitCode !== 0) return null;
-    return JSON.parse(result.stdout) as Inspected;
+    return (await this.look("container", name)) as Inspected | null;
+  }
+
+  private async look(kind: "container" | "network", name: string): Promise<unknown> {
+    try {
+      return await this.inspectDocker(kind, name, this.config.commandTimeoutMs);
+    } catch (cause) {
+      throw new UserComputerError(
+        "COMPUTER_UNAVAILABLE",
+        `docker ${kind} inspect：${cause instanceof Error ? cause.message : String(cause)}`,
+      );
+    }
   }
 
   private async listComputers(): Promise<readonly Inspected[]> {

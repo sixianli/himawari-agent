@@ -7,7 +7,6 @@ import type {
 import { TOOL_VAULT_LIST } from "@himawari-agent/prompt-catalog";
 
 export const VAULT_LIST_CAPABILITY_REF = "vault.list";
-export const VAULT_CAPABILITY_REFS: readonly string[] = Object.freeze([VAULT_LIST_CAPABILITY_REF]);
 
 export class VaultToolInputError extends Error {
   readonly code = "VAULT_TOOL_INPUT_INVALID";

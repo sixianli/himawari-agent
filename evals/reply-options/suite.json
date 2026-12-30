@@ -1,6 +1,6 @@
 {
   "schema": "himawari-eval-suite.v1",
-  "title": "回答下面的选项：最多 3 个加一个拒绝，意思不重叠；开放问题和道谢不给；没话说就用 reply_skip 跳过，该答的照答",
+  "title": "回答下面的选项：最多 3 个，不给只表示拒绝的，意思不重叠；开放问题和道谢不给；没话说就用 reply_skip 跳过，该答的照答",
   "features": ["conversation"],
   "set": "capability",
   "cost": "model",

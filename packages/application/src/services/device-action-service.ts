@@ -12,6 +12,7 @@ import {
   TOOL_RESULT_DEVICE_ACTION_REASON_REPORT_MISSING,
   TOOL_RESULT_DEVICE_ACTION_REASON_TARGET_UNKNOWN,
 } from "@himawari-agent/prompt-catalog";
+import { dateTimeFormat } from "../date-time-format.js";
 import type { ActionUndoPlan } from "../ports/action-ledger.js";
 import type {
   ActionKind,
@@ -63,6 +64,7 @@ import {
   type DeviceActionUndoPlan,
   describeDeviceActionParameters,
   deviceActionFingerprint,
+  deviceActionLabel,
   validateDeviceActionArguments,
 } from "./device-action-registry.js";
 
@@ -158,6 +160,9 @@ export interface DeviceActionDescription {
   readonly usage?: string;
   readonly readsSense?: PerceptionSense;
   readonly answersWithoutDevice?: boolean;
+  readonly bringsFiles?: true;
+  readonly sendsFile?: string;
+  readonly outsideContent?: true;
 }
 
 export type DeviceActionRequestOutcome =
@@ -261,8 +266,9 @@ export class DeviceActionService {
 
   descriptions(): readonly DeviceActionDescription[] {
     const { registry } = this.#options;
-    return registry.names().map((name) => {
+    return registry.names().flatMap((name) => {
       const registration = registry.get(name) as DeviceActionRegistration;
+      if (registration.undoOnly) return [];
       const reads = registration.actionKind === "READ" && registration.escalation === null;
       return Object.freeze({
         name,
@@ -274,6 +280,9 @@ export class DeviceActionService {
         ...(registration.answersWithoutDevice === undefined
           ? {}
           : { answersWithoutDevice: registration.answersWithoutDevice }),
+        ...(registration.bringsFiles ? { bringsFiles: true } : {}),
+        ...(registration.sendsFile === undefined ? {} : { sendsFile: registration.sendsFile }),
+        ...(registration.resultOrigin === "external" ? { outsideContent: true } : {}),
       });
     });
   }
@@ -282,12 +291,18 @@ export class DeviceActionService {
     const choices = await this.#choices(device.id);
     return this.#options.registry
       .supportedBy(device.kind, device.supportedActions)
-      .filter((name) => choices.get(name)?.choice !== "never");
+      .filter((name) => {
+        const registration = this.#options.registry.get(name);
+        return (
+          !registration?.undoOnly &&
+          choices.get(registration?.followsAbility ?? name)?.choice !== "never"
+        );
+      });
   }
 
   #localTime = (milliseconds: number): string => {
     const parts = Object.fromEntries(
-      new Intl.DateTimeFormat("en-CA", {
+      dateTimeFormat("en-CA", {
         timeZone: this.#options.timeZone.current(),
         year: "numeric",
         month: "2-digit",
@@ -310,13 +325,15 @@ export class DeviceActionService {
     const rule = registration.target;
     const id = rule === null ? undefined : args[rule.idKey];
     if (rule === null || id === undefined) return { target: null, localTime: this.#localTime };
-    const item = (
-      await this.#options.mirror({
-        ...this.#options.scope,
-        kind: rule.mirrorKind,
-        includeDeleted: false,
-      })
-    ).find((entry) => entry.deviceId === deviceId && entry.externalId === id);
+    const mirrored =
+      rule.mirrorKind === null
+        ? []
+        : await this.#options.mirror({
+            ...this.#options.scope,
+            kind: rule.mirrorKind,
+            includeDeleted: false,
+          });
+    const item = mirrored.find((entry) => entry.deviceId === deviceId && entry.externalId === id);
     if (item && item.data !== null) return { target: item.data, localTime: this.#localTime };
     const listed = rule.listedBy ? await this.#listed(rule, id, deviceId) : null;
     return listed ? { target: listed, localTime: this.#localTime } : undefined;
@@ -482,7 +499,10 @@ export class DeviceActionService {
     const target =
       registration.target === null || targetRef === undefined
         ? null
-        : { type: registration.target.mirrorKind, ref: String(targetRef) };
+        : {
+            type: registration.target.mirrorKind ?? registration.target.idKey,
+            ref: String(targetRef),
+          };
     const recipients = registration.recipients?.(args) ?? [];
     const disclosure = recipients.length > 0 ? "named_recipients" : "none";
     const risk = this.#risk({
@@ -502,7 +522,9 @@ export class DeviceActionService {
       expiresAt,
     });
     const detail = registration.detail(args, context);
-    const chosen = (await this.#choices(input.device.id)).get(input.action);
+    const chosen = (await this.#choices(input.device.id)).get(
+      registration.followsAbility ?? input.action,
+    );
     const supported = registry
       .supportedBy(input.device.kind, input.device.supportedActions)
       .includes(input.action);
@@ -522,6 +544,7 @@ export class DeviceActionService {
       disclosure,
       reversible: registration.reversible,
       undoable: registration.undo !== undefined,
+      alwaysAsk: registration.asksEachTime?.(args) ?? false,
       ownerPresence,
       ownerChoice:
         chosen === undefined || chosen.choice === "never" || input.ownerTapped
@@ -711,7 +734,7 @@ export class DeviceActionService {
       risk: record.risk,
       expiresAt: record.expiresAt,
       detail,
-      confirmLabel: registration.confirmLabel,
+      confirmLabel: deviceActionLabel(registration.confirmLabel, args),
       declineLabel: registration.declineLabel,
       resultMaximumBytes: DEVICE_ACTION_RESULT_MAXIMUM_BYTES,
     });
@@ -733,6 +756,14 @@ export class DeviceActionService {
       if (delivery) deliveries.push(delivery);
     }
     return deliveries;
+  }
+
+  async sentFile(deviceId: string, actionId: string): Promise<string | undefined> {
+    const record = await this.#options.store.read({ ...this.#options.scope, id: actionId });
+    if (!record || record.deviceId !== deviceId || record.state !== "delivered") return undefined;
+    const { arguments: args, registration } = await this.#detail(record);
+    const file = registration?.sendsFile === undefined ? undefined : args[registration.sendsFile];
+    return typeof file === "string" ? file : undefined;
   }
 
   async reopen(deviceId: string): Promise<readonly DeviceActionDelivery[]> {
@@ -874,6 +905,7 @@ export class DeviceActionService {
       const choices = await this.#choices(device.id);
       for (const action of registry.supportedBy(device.kind, device.supportedActions)) {
         const registration = registry.get(action) as DeviceActionRegistration;
+        if (registration.followsAbility) continue;
         const ability = { ...scope, deviceId: device.id, action };
         const options = deviceAbilityOptions(registration);
         const chosen = choices.get(action)?.choice ?? deviceAbilityDefault(registration);
@@ -887,7 +919,7 @@ export class DeviceActionService {
             deviceId: device.id,
             deviceName: device.name,
             action,
-            title: registration.title,
+            title: registration.abilityTitle ?? registration.title,
             choice: standing ? "do" : chosen,
             choices: options,
             until: standing?.until ?? null,
@@ -911,6 +943,7 @@ export class DeviceActionService {
     if (
       !device ||
       !registration ||
+      registration.followsAbility ||
       !registry.supportedBy(device.kind, device.supportedActions).includes(action)
     )
       return "not_found";
@@ -1123,6 +1156,7 @@ export class DeviceActionService {
     for (const record of records) {
       const outcome = await this.#outcome(record);
       if (outcome.kind !== "recorded") continue;
+      const { arguments: args, registration } = await this.#detail(record);
       views.push(
         Object.freeze({
           id: record.id,
@@ -1132,11 +1166,13 @@ export class DeviceActionService {
           runId: record.runId,
           threadId: record.threadId ?? null,
           detail: outcome.detail,
-          confirmLabel: this.#options.registry.get(record.action)?.confirmLabel ?? EMPTY_DETAIL,
-          declineLabel: this.#options.registry.get(record.action)?.declineLabel ?? EMPTY_DETAIL,
+          confirmLabel: registration
+            ? deviceActionLabel(registration.confirmLabel, args)
+            : EMPTY_DETAIL,
+          declineLabel: registration?.declineLabel ?? EMPTY_DETAIL,
           risk: record.risk,
           ownerPresence: record.ownerPresence,
-          reversible: this.#options.registry.get(record.action)?.reversible ?? false,
+          reversible: registration?.reversible ?? false,
           undo: await this.#undoState(record),
           reasonCode: record.reasonCode,
           reason: outcome.reason,

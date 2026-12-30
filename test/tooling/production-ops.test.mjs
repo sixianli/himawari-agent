@@ -1264,21 +1264,9 @@ db.exec("INSERT INTO memory_change_batches VALUES ('dream:0123456789abcdef', 'dr
       { encoding: "utf8" },
     );
     expect(seeded.stderr).toBe("");
-    const journal = path.join(directory, "journalctl-recheck");
-    writeFileSync(
-      journal,
-      `#!/usr/bin/env bash
-cat <<'LINES'
-{"timestamp":"2026-12-29T05:00:00.000Z","component":"agent-service","event":"memory-recheck.unplaced","origin":"outside","category":"preference","quote":"nowhere","ownerMessages":40,"images":2,"asked":9,"files":"text/original/9120/1/3","note":"osaka"}
-{"timestamp":"2026-12-29T05:00:01.000Z","component":"agent-service","event":"memory-recheck.completed","batchId":"secret-thread","origin_file":20,"origin_outside":1}
-LINES
-`,
-      { mode: 0o755 },
-    );
     const { child } = run("memory-tentative", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
       HIMAWARI_OPS_DATABASE: database,
-      HIMAWARI_OPS_JOURNALCTL: journal,
     });
     expect(child.status).toBe(0);
     expect(child.stdout.match(/OPS_MEMTENT_RECORD/gu)).toHaveLength(1);
@@ -1290,10 +1278,6 @@ LINES
       'OPS_MEMTENT_ORIGINS [{"origin":"outside","status":"active","n":1},{"origin":"owner","status":"active","n":1}]',
     );
     expect(child.stdout).toContain("OPS_MEMTENT_RECHECKS []");
-    expect(child.stdout.match(/^OPS_MEMTENT_RECHECKED .*$/gmu)).toEqual([
-      "OPS_MEMTENT_RECHECKED timestamp:2026-12-29T05:00:00.000Z event:memory-recheck.unplaced origin:outside category:preference quote:nowhere ownerMessages:40 images:2 asked:9 files:text/original/9120/1/3",
-      "OPS_MEMTENT_RECHECKED timestamp:2026-12-29T05:00:01.000Z event:memory-recheck.completed origin_file:20 origin_outside:1",
-    ]);
     expect(child.stdout).toContain('"external_origins":["other","web_fetch"]');
     expect(child.stdout).toContain(
       '"history":[{"kind":"created","occurred_at":"2026-12-13T13:40:57.000Z","quoted":1}]',
@@ -1869,6 +1853,8 @@ db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p5', 'runtime_hist
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p7', 'runtime_history', 'snapshot:runtime-history-1')");
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p6', 'trace', 'runtime:run:main:7:message:runtime-payload:01J9')");
 db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at);
+db.exec("CREATE TABLE perception_records (type TEXT, evidence TEXT)");
+db.exec("INSERT INTO perception_records VALUES ('photo.asset', 'secret dinner'), ('photo.asset', 'x'), ('location.visit', 'secret dinner')");
 db.exec("CREATE TABLE web_push_outbox (kind TEXT, channel TEXT, created_at TEXT)");
 db.prepare("INSERT INTO web_push_outbox VALUES ('run', 'apns', ?)").run(at);
 db.exec("INSERT INTO web_push_outbox VALUES ('reminder', 'web_push', '2026-10-01T00:00:00.000Z')");
@@ -1896,8 +1882,9 @@ db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T0
       "OPS_DB_RUN_LOGS expired_runs=absent trace_rows=1 oldest_trace=",
     );
     expect(child.stdout).toContain(
-      "OPS_DB_TABLE_ROWS payloads=7 run_payload_artifacts=7 runs=1 trace_events=1 web_push_attempts=2 web_push_outbox=2",
+      "OPS_DB_TABLE_ROWS payloads=7 perception_records=3 run_payload_artifacts=7 runs=1 trace_events=1 web_push_attempts=2 web_push_outbox=2",
     );
+    expect(child.stdout).toContain("OPS_DB_PERCEPTION_TYPES location.visit=1 photo.asset=2\n");
     expect(child.stdout).toMatch(/OPS_DB_OBJECT payloads 7\.\dMB/);
     expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE trace rows=2 5.0MB");
     expect(child.stdout).toContain(`OPS_DB_PAYLOAD_DAY ${now.slice(0, 10)} trace rows=2 5.0MB`);
@@ -2169,6 +2156,10 @@ db.exec("CREATE TABLE app_reports (owner_id TEXT, entry_id TEXT, kind TEXT, occu
 db.exec("CREATE TABLE app_scroll_hitches (owner_id TEXT, source TEXT, screen TEXT, period_start TEXT, period_end TEXT, scroll_ms INTEGER, hitch_ms INTEGER, hitch_ratio_ms_per_s REAL, platform TEXT, app_build TEXT)");
 db.exec("CREATE TABLE paired_devices (id TEXT, kind TEXT)");
 db.exec("INSERT INTO paired_devices VALUES ('dev_phone', 'iphone')");
+db.exec("CREATE TABLE perception_records (type TEXT, occurred_at_ms INTEGER, received_at_ms INTEGER, evidence TEXT)");
+db.exec("CREATE TABLE perception_settings (disabled_senses TEXT, updated_at TEXT)");
+db.exec("INSERT INTO perception_settings VALUES ('[]', '2026-12-28')");
+for (const [type, days] of [["photo.screenshot", 1], ["photo.screenshot", 40], ["health.sleep", 1]]) { const at = Date.now() - days * 86400000; db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, 'dinner')").run(type, at, at + 7000); }
 for (const row of reports) db.prepare("INSERT INTO app_reports VALUES ('owner:a', 'dinner', ?, ?, ?, 'ios', ?, ?)").run(...row);
 for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat', ?, ?, ?, ?, ?, 'ios', ?)").run(row[0], ...row);
 db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat:late:older-rows-80', ?, ?, 100, 83, 830, 'ios', '510')").run(scrolls[0][0], scrolls[0][0]);
@@ -2286,6 +2277,14 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
       /OPS_APP_STUCK \{"at":"[^"]+","kind":"hang","build":"510","ms":2400,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\]\}/u,
     );
     expect(child.stdout).toContain("OPS_APP_HEALTH reports=6 scrolls=3 symbol_tables=1/2");
+    expect(child.stdout.match(/^OPS_APP_NEW_PHOTOS .*$/gmu)).toEqual([
+      expect.stringMatching(
+        /\{"type":"photo\.screenshot","n":1,"recent":\[\{"at":"[^"]+","after_s":7\}\]\}$/u,
+      ),
+    ]);
+    expect(child.stdout).toContain(
+      'OPS_APP_SENSES_OFF {"disabled_senses":"[]","updated_at":"2026-12-28"}',
+    );
     expect(child.stdout).not.toContain('"build":"400"');
     for (const leaked of ["dinner", "owner:a"]) expect(child.stdout).not.toContain(leaked);
   });
@@ -4594,7 +4593,9 @@ else if (!held[verb]) process.exit(1);
     );
     expect(child.stdout).not.toContain("secret-bucket");
     expect(child.stdout).not.toContain("secret dinner");
-    expect(readFileSync(calls, "utf8")).toBe(`--settings ${settings} status\n`);
+    expect(readFileSync(calls, "utf8")).toBe(
+      `--settings ${settings} status\n--settings ${settings} expiring --max-days 30\n`,
+    );
     expect(child.stdout).toContain("OPS_DONE");
   });
 
@@ -4690,10 +4691,18 @@ else if (!held[verb]) process.exit(1);
       HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
     });
     expect(child.status, child.stderr).toBe(0);
-    expect(existsSync(path.join(directory, ".ops-fsync-probe"))).toBe(false);
-    expect(child.stdout).toMatch(
-      /OPS_BACKUP_SAMPLE t=\d+s phase=other .*io_psi=\S+ cpu_psi=\S+ mem_psi=\S+ load=\S+ avail=\d+MB swap_used=-?\d+MB dirty=\d+MB writeback=\d+MB db_read=\d+ms fsync=\d+ms/,
+    expect(readdirSync(directory).filter((name) => name.startsWith(".ops-fsync-probe"))).toEqual(
+      [],
     );
+    expect(child.stdout).toMatch(
+      /OPS_BACKUP_SAMPLE t=\d+s phase=other .*io_psi=\S+ cpu_psi=\S+ mem_psi=\S+ load=\S+ avail=\d+MB swap_used=-?\d+MB dirty=\d+MB writeback=\d+MB db_read=\d+ms fsync=\d+ms overwrite_fsync=[\d.]+\/[\d.]+\/[\d.]+ms overwrite_fdatasync=[\d.]+\/[\d.]+\/[\d.]+ms/,
+    );
+    for (const name of ["overwrite_fsync", "overwrite_fdatasync"])
+      expect(child.stdout).toMatch(
+        new RegExp(
+          `OPS_BACKUP_OVERWRITE ${name} samples=\\d{2,} p50/p99/max=[\\d.]+/[\\d.]+/[\\d.]+ms`,
+        ),
+      );
     expect(child.stdout).toMatch(
       /OPS_BACKUP_WRITEBACK dirty_background_bytes=\S+ dirty_bytes=\S+ dirty_background_ratio=\S+ dirty_ratio=\S+/,
     );

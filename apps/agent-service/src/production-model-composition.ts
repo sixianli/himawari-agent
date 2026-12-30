@@ -23,6 +23,7 @@ import type {
   ProductConfiguration,
   RuntimeRequest,
   SecretPort,
+  VoiceCallViewConfiguration,
 } from "@himawari-agent/application";
 import { isModelVisible } from "@himawari-agent/application";
 import {
@@ -45,13 +46,16 @@ import {
   PiModelTransport,
   type PiModelTransportOptions,
   PiPhoneTalk,
+  type PiPhoneTalkOptions,
   ProtectedPiModelPayloadBoundary,
 } from "@himawari-agent/runtime-pi";
 import { FILE_LABEL_OUTPUT_TOKENS_PER_FILE } from "./production-file-labels.js";
+import { type PhotoLook, photoLook } from "./production-photo-look.js";
 import {
   STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
   type StepResultCall,
 } from "./production-step-results.js";
+import { type VoicePictureModels, voicePictureModels } from "./production-voice-pictures.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -64,6 +68,8 @@ export type AuxiliaryTextRequest = Pick<
 
 const JUDGMENT_PURPOSE = "judgment" satisfies ModelUsagePurpose;
 const VOICE_TALK_PURPOSE = "other" satisfies ModelUsagePurpose;
+const PHONE_PURPOSE = "phone-call" satisfies ModelUsagePurpose;
+const PHOTO_LOOK_PURPOSE = "chat" satisfies ModelUsagePurpose;
 
 const UNMETERED_PERMIT = Object.freeze({
   assertActive: async () => undefined,
@@ -166,7 +172,15 @@ export interface ProductionModelComposition {
     onOutcome: NonNullable<PiJudgeOptions["onOutcome"]>,
   ): JudgmentPort;
   voiceTalk?(modelRef: string): PhoneTalkModelPort;
+  voicePictures?(view: VoiceCallViewConfiguration): VoicePictureModels;
   thoughtTalk?(modelRef: string): PhoneTalkModelPort;
+  phoneTalk?(
+    settings: Pick<
+      PiPhoneTalkOptions,
+      "modelRef" | "maxOutputTokens" | "timeoutMs" | "asksAgainAfterMs"
+    >,
+  ): PhoneTalkModelPort;
+  readonly lookAtPhotos?: PhotoLook;
   readonly piModels: PiModelBindingPort;
   readonly transport: PiModelTransport;
   readonly payloadBoundary: ProtectedPiModelPayloadBoundary;
@@ -301,8 +315,6 @@ export function resolveConfiguredModelDescriptorSet(
     embedding: embeddingDescriptor(configuration, embedding),
   });
 }
-
-export const toProductionModelDescriptorSet = resolveConfiguredModelDescriptorSet;
 
 export function createProductionModelCompositionFromConfiguration(
   options: ProductionModelCompositionFromConfigurationOptions,
@@ -704,6 +716,38 @@ export function createProductionModelComposition(
   const voiceTalk = (modelRef: string) => quickWords(modelRef, "voice-talk");
   const thoughtTalk = (modelRef: string) => quickWords(modelRef, "thought-told");
 
+  const lookAtPhotos = photoLook({
+    models: piModels,
+    egress: options.egress,
+    egressContext: {
+      ownerId: options.ownerId,
+      agentId: options.agentId,
+      threadId: null,
+      source: "chat",
+      purpose: PHOTO_LOOK_PURPOSE,
+    },
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+    ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
+    onUsage: recordUsage(PHOTO_LOOK_PURPOSE, "photo-look"),
+  });
+
+  const voicePictures: NonNullable<ProductionModelComposition["voicePictures"]> = (view) =>
+    voicePictureModels({
+      models: piModels,
+      view,
+      egress: options.egress,
+      egressContext: {
+        ownerId: options.ownerId,
+        agentId: options.agentId,
+        threadId: null,
+        source: "chat",
+        purpose: VOICE_TALK_PURPOSE,
+      },
+      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
+      onUsage: recordUsage(VOICE_TALK_PURPOSE, "voice-picture"),
+    });
+
   const judge: NonNullable<ProductionModelComposition["judge"]> = (judgments, onOutcome) =>
     new PiJudge({
       models: piModels,
@@ -722,11 +766,31 @@ export function createProductionModelComposition(
       onUsage: recordUsage(JUDGMENT_PURPOSE, JUDGMENT_PURPOSE),
     });
 
+  const phoneTalk: NonNullable<ProductionModelComposition["phoneTalk"]> = (settings) =>
+    new PiPhoneTalk({
+      ...settings,
+      binding: () => piModels.resolve(settings.modelRef),
+      egress: options.egress,
+      egressContext: {
+        ownerId: options.ownerId,
+        agentId: options.agentId,
+        threadId: null,
+        source: "background",
+        purpose: PHONE_PURPOSE,
+      },
+      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
+      onUsage: recordUsage(PHONE_PURPOSE, PHONE_PURPOSE),
+    });
+
   return Object.freeze({
     model,
     judge,
     voiceTalk,
+    voicePictures,
     thoughtTalk,
+    phoneTalk,
+    lookAtPhotos,
     piModels,
     transport,
     payloadBoundary,

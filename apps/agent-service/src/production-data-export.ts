@@ -21,6 +21,7 @@ import {
   type DataExportJobsOptions,
   exportFileName,
 } from "./data-pack/data-export-jobs.js";
+import { openSkill } from "./data-pack/open-skill.js";
 import { type DataPackComputer, NO_DATA_PACK_COMPUTER } from "./data-pack/pack-computer.js";
 import { runDataPack } from "./data-pack/run-data-pack.js";
 
@@ -64,6 +65,7 @@ export function productionDataExportJobs(options: ProductionDataExportJobsOption
                 }
               : null;
           },
+          openSkill,
           documentText: (input) => computer.documentText(input),
           copyFromComputer: (input) => computer.copyFromComputer(input),
         },

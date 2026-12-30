@@ -123,6 +123,11 @@ export function isExactExternalVersion(version) {
   return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version);
 }
 
+export function installedDependency(name, version) {
+  const alias = /^npm:(@?[^@]+)@(.+)$/.exec(version);
+  return alias ? { name: alias[1], version: alias[2] } : { name, version };
+}
+
 export function isInternalDependencyAllowed(packageName, dependency) {
   return allowedInternalDependencies.get(packageName)?.has(dependency) ?? false;
 }

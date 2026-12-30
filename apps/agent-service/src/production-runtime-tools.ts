@@ -44,11 +44,13 @@ import {
   type ToolPlaceMark,
   WEB_FETCH_MAXIMUM_OFFSET,
 } from "@himawari-agent/application";
+import type { AppConfirmation } from "@himawari-agent/platform-node";
 import {
   renderPrompt,
   STEP_STOPPED_FOR_OWNER,
   TOOL_RESULT_APP_ACTION_FAILED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
+  TOOL_RESULT_CHAT_DELETION_OFFER_REJECTED,
   TOOL_RESULT_CONVERSATION_INPUT_INVALID,
   TOOL_RESULT_CONVERSATION_UNAVAILABLE,
   TOOL_RESULT_DEVICE_ACTION_UNAVAILABLE,
@@ -76,6 +78,8 @@ import {
   TOOL_RESULT_OUTBOUND_SECRET,
   TOOL_RESULT_OWED_NOT_OFFERED,
   TOOL_RESULT_OWED_REJECTED,
+  TOOL_RESULT_PASSWORD_ASK_FAILED,
+  TOOL_RESULT_PASSWORD_ASK_REJECTED,
   TOOL_RESULT_PHONE_CALL_REJECTED,
   TOOL_RESULT_RECALL_INPUT_INVALID,
   TOOL_RESULT_RECALL_UNAVAILABLE,
@@ -145,6 +149,11 @@ import {
   browserToolDescriptors,
   type ProductionBrowserTools,
 } from "./production-browser-tools.js";
+import {
+  ChatDeletionOfferInputError,
+  chatDeletionOfferDescriptor,
+  type ProductionChatDeletionOffer,
+} from "./production-chat-deletion-offer.js";
 import { formatFileSize } from "./production-chat-files.js";
 import {
   executeProductionCodingRequest,
@@ -217,6 +226,11 @@ import {
 } from "./production-online-work.js";
 import { OwedInputError, owedToolDescriptors, type ProductionOwed } from "./production-owed.js";
 import type { ProductionOwnerSteering } from "./production-owner-steering.js";
+import {
+  PasswordAskInputError,
+  type ProductionPasswordAsks,
+  passwordAskDescriptor,
+} from "./production-password-asks.js";
 import {
   PERCEPTION_READ_CAPABILITY_REF,
   PerceptionToolError,
@@ -295,7 +309,7 @@ import {
 } from "./production-tell-owner.js";
 import {
   type ProductionThreadTasks,
-  SubthreadToolError,
+  subthreadErrorCode,
   threadTaskDescriptors,
 } from "./production-thread-tasks.js";
 import {
@@ -356,6 +370,7 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-plan": { prefix: "thread-task", reasonCode: "THREAD_TASK_OWNER_SCOPE" },
   "owner-perception": { prefix: "perception", reasonCode: "PERCEPTION_OWNER_SCOPE" },
   "owner-vault": { prefix: "vault", reasonCode: "VAULT_OWNER_SCOPE" },
+  "owner-password": { prefix: "password-ask", reasonCode: "PASSWORD_ASK_OWNER_SCOPE" },
   "himawari-skill": { prefix: "skill", reasonCode: "SKILL_READ" },
   "himawari-trial": { prefix: "trial", reasonCode: "TRIAL_OWNER_SCOPE" },
   "owner-soul": { prefix: "soul", reasonCode: "SOUL_OWNER_SCOPE" },
@@ -573,6 +588,24 @@ function appApproval(access: AppCallAccess, step?: string): OwnerScopeIntentExtr
   };
 }
 
+function appConfirmationApproval(
+  access: AppCallAccess,
+  confirmation: AppConfirmation,
+  step: string,
+): OwnerScopeIntentExtras {
+  const { message, question } = confirmation;
+  return {
+    step: `${step}:${digest([message, question])}`,
+    targets: appCallTargets(access),
+    alwaysAsk: true,
+    display: async () => ({
+      displayTitle: question || `${access.title} · ${access.tool}`,
+      bodyPreview: approvalBodyPreview(message, APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS),
+      origin: null,
+    }),
+  };
+}
+
 function appCallPreview(access: AppCallAccess): string | null {
   return approvalBodyPreview(
     JSON.stringify(access.arguments),
@@ -636,6 +669,8 @@ function phoneCallApproval(access: PhoneCallAccess): OwnerScopeIntentExtras {
         MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
       origin: null,
+      card: access.card,
+      phoneCallId: access.callId,
     }),
   };
 }
@@ -849,13 +884,14 @@ export interface ProductionRuntimeToolsOptions {
     ProductionMessageOptions,
     "offer" | "offerLaunch" | "recordProposalOutcome"
   >;
+  readonly chatDeletionOffer?: Pick<ProductionChatDeletionOffer, "run">;
   readonly perception?: Pick<ProductionPerceptionTools, "run">;
   readonly vault?: Pick<ProductionVaultTools, "run">;
+  readonly passwordAsks?: Pick<ProductionPasswordAsks, "run">;
   readonly apps?: Pick<ProductionAppTools, "run" | "onlyReads">;
   readonly browser?: Pick<ProductionBrowserTools, "run" | "awaitsApproval">;
   readonly outboundContent: Pick<OutboundContentGate, "judge" | "display" | "carriesSecret">;
-  readonly workspaceFiles?: Pick<ProductionBrowserFiles, "read">;
-  readonly browserFiles?: Pick<ProductionBrowserFiles, "save" | "read">;
+  readonly workspaceFiles?: Pick<ProductionBrowserFiles, "save" | "read">;
   readonly markToolPlace?: (mark: ToolPlaceMark) => Promise<void>;
   readonly settings?: Pick<ProductionSettingsTools, "run">;
   readonly skills?: Pick<ProductionSkillTools, "run">;
@@ -1117,6 +1153,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       descriptors.push(phoneCallPlaceDescriptor(), phoneCallStopDescriptor());
     if (this.#options.messageOptions && kind !== "subthread")
       descriptors.push(offerOptionsDescriptor(), recordProposalOutcomeDescriptor());
+    if (this.#options.chatDeletionOffer && kind !== "subthread")
+      descriptors.push(chatDeletionOfferDescriptor());
     if (this.#options.subthreads && kind === "main")
       descriptors.push(...mainSubthreadDescriptors());
     if (this.#options.projects && kind === "main") descriptors.push(projectToolDescriptor());
@@ -1140,6 +1178,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       descriptors.push(...threadTaskDescriptors());
     if (this.#options.perception) descriptors.push(...perceptionToolDescriptors());
     if (this.#options.vault) descriptors.push(...vaultToolDescriptors());
+    if (this.#options.passwordAsks) descriptors.push(passwordAskDescriptor());
     if (this.#options.apps) descriptors.push(...appToolDescriptors());
     if (this.#options.browser) descriptors.push(...browserToolDescriptors());
     if (this.#options.settings) descriptors.push(...settingsToolDescriptors());
@@ -1306,12 +1345,17 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         invocation.capabilityRef === RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF
           ? this.#recordProposalOutcome(invocation, gate)
           : this.#offerOptions(invocation, gate);
+    if (row.targetType === "owner-chats" && this.#options.chatDeletionOffer)
+      return (invocation, gate) => this.#offerChatDeletion(invocation, gate);
     if (row.targetType === "owner-perception" && this.#options.perception)
       return (invocation, gate) => this.#perception(invocation, gate);
+    if (row.targetType === "owner-password" && this.#options.passwordAsks)
+      return (invocation, gate) => this.#passwordAsk(invocation, gate);
     if (row.targetType === "owner-vault" && this.#options.vault)
       return (invocation, gate) => this.#vault(invocation, gate);
     if (row.targetType === "owner-app" && this.#options.apps)
-      return (invocation, gate) => this.#app(invocation, row, gate);
+      return (invocation, gate, gateFor) =>
+        this.#app(invocation, row, gate, gateFor?.({ ...row, undo: "not_listed" }));
     if (row.targetType === "owner-browser" && this.#options.browser)
       return (invocation, _gate, gateFor, signal, tellFirst, webHistory) =>
         this.#browser(
@@ -1413,6 +1457,18 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return result.outcome === "failed" ? { ...result, dispatchState: "not_sent" } : result;
     };
   }
+  async #saveBroughtFile(
+    call: RuntimeToolInvocation,
+    signal: AbortSignal | undefined,
+    file: { readonly name: string; readonly bytes: Uint8Array },
+  ): Promise<string> {
+    const saveCopy = this.#options.fileRead
+      ? this.#workflowContext(call, digest([call.runId, call.toolCallId]), signal).saveCopy
+      : undefined;
+    const files = this.#options.workspaceFiles;
+    if (!files || !saveCopy) throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
+    return files.save({ invocation: call, saveCopy, ...file });
+  }
   async #perception(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -1439,6 +1495,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               markExternalContent: async () => {
                 await this.#options.externalContent?.mark(call.runId, PERCEPTION_EXTERNAL_ORIGIN);
               },
+              saveFile: (file) => this.#saveBroughtFile(call, undefined, file),
+              readFile: async (file) => {
+                if (!this.#options.workspaceFiles)
+                  throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
+                return (await this.#options.workspaceFiles.read(call, file)).bytes;
+              },
             })
         : undefined,
       (error) =>
@@ -1456,6 +1518,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     invocation: RuntimeToolInvocation,
     row: ToolActionRow,
     gate: OwnerScopeGate,
+    confirmGate: OwnerScopeGate,
   ): Promise<RuntimeToolExecutionResult> {
     const apps = this.#options.apps;
     return this.#ownerScoped(
@@ -1473,6 +1536,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 });
                 if (stopped && batch !== undefined && stopped.errorCode === OWNER_WITHDREW_REASON)
                   throw new AppToolError(ACTION_WITHDRAWN_ERROR_CODE, stopped.modelContent);
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+              confirm: async (access, confirmation, step, declined) => {
+                if (!confirmGate) reject();
+                const stopped = await confirmGate(
+                  appConfirmationApproval(access, confirmation, step),
+                );
+                if (stopped && stopped.outcome !== "awaiting_approval") await declined();
                 if (stopped) throw new OwnerScopeStop(stopped);
               },
               coveredByAllowance: async (access, step) =>
@@ -1636,23 +1707,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                   place,
                 });
               },
-              saveDownload: async (download) => {
-                const key = digest([call.runId, call.toolCallId]);
-                const saveCopy = this.#options.fileRead
-                  ? this.#workflowContext(call, key, signal).saveCopy
-                  : undefined;
-                if (!this.#options.browserFiles || !saveCopy)
-                  throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
-                return this.#options.browserFiles.save({
-                  invocation: call,
-                  saveCopy,
-                  ...download,
-                });
-              },
+              saveDownload: (download) => this.#saveBroughtFile(call, signal, download),
               readUpload: async (file) => {
-                if (!this.#options.browserFiles)
+                if (!this.#options.workspaceFiles)
                   throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
-                return this.#options.browserFiles.read(call, file);
+                return this.#options.workspaceFiles.read(call, file);
               },
               ...(signal ? { signal } : {}),
             })
@@ -1837,6 +1896,39 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       }),
     );
   }
+  async #passwordAsk(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const asks = this.#options.passwordAsks;
+    return this.#ownerScoped(
+      invocation,
+      "password-ask",
+      undefined,
+      asks
+        ? async (call) => ({
+            value: await asks.run(call, async (access) => {
+              if (!gate) reject();
+              const stopped = await gate(access);
+              if (
+                stopped &&
+                stopped.outcome !== "awaiting_approval" &&
+                stopped.errorCode !== APPROVAL_DENIED
+              )
+                throw new OwnerScopeStop(stopped);
+            }),
+            contentClassification: "private",
+          })
+        : undefined,
+      (error) => ({
+        errorCode: error instanceof PasswordAskInputError ? error.code : "PASSWORD_ASK_UNAVAILABLE",
+        note: (error instanceof PasswordAskInputError
+          ? TOOL_RESULT_PASSWORD_ASK_REJECTED
+          : TOOL_RESULT_PASSWORD_ASK_FAILED
+        ).text,
+      }),
+    );
+  }
   async #conversation(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -1995,6 +2087,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             ? error.code
             : "REVIEW_UNAVAILABLE",
         note: TOOL_RESULT_REVIEW_REJECTED.text,
+        ...(error instanceof ReviewInputError || error instanceof MissedRecordInputError
+          ? { problems: error.problems }
+          : {}),
       }),
     );
   }
@@ -2011,6 +2106,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       (error) => ({
         errorCode: error instanceof OwedInputError ? error.code : "OWED_UNAVAILABLE",
         note: TOOL_RESULT_OWED_REJECTED.text,
+        ...(error instanceof OwedInputError && error.problems.length > 0
+          ? { problems: error.problems }
+          : {}),
       }),
     );
   }
@@ -2042,8 +2140,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       gate,
       subthreads ? (call) => subthreads.run(call) : undefined,
       (error) => ({
-        errorCode: error instanceof SubthreadToolError ? error.code : "SUBTHREAD_UNAVAILABLE",
+        errorCode: subthreadErrorCode(error, "SUBTHREAD_UNAVAILABLE"),
         note: TOOL_RESULT_SUBTHREAD_REJECTED.text,
+        ...argumentProblems(error),
       }),
     );
   }
@@ -2135,8 +2234,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       gate,
       threadTasks ? (call) => threadTasks.run(call) : undefined,
       (error) => ({
-        errorCode: error instanceof SubthreadToolError ? error.code : "THREAD_TASK_UNAVAILABLE",
+        errorCode: subthreadErrorCode(error, "THREAD_TASK_UNAVAILABLE"),
         note: TOOL_RESULT_SUBTHREAD_REJECTED.text,
+        ...argumentProblems(error),
       }),
     );
   }
@@ -2252,6 +2352,25 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       }),
     );
   }
+  async #offerChatDeletion(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const offer = this.#options.chatDeletionOffer;
+    return this.#ownerScoped(
+      invocation,
+      "options",
+      gate,
+      offer ? async (call) => ({ value: await offer.run(call) }) : undefined,
+      (error) => ({
+        errorCode:
+          error instanceof ChatDeletionOfferInputError
+            ? error.code
+            : "CHAT_DELETION_OFFER_UNAVAILABLE",
+        note: TOOL_RESULT_CHAT_DELETION_OFFER_REJECTED.text,
+      }),
+    );
+  }
   async #recordProposalOutcome(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -2292,6 +2411,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "online"
       | "plan"
       | "vault"
+      | "password-ask"
       | "app"
       | "browser"
       | "memory-write"
@@ -2349,6 +2469,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "online"
       | "plan"
       | "vault"
+      | "password-ask"
       | "app"
       | "browser"
       | "memory-write"

@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { open } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  type ComputerFileRemoval,
   HOST_READ_ONLY_ERROR_CODES,
   type HostDirectoryGrant,
   HostReadOnlyError,
@@ -42,6 +44,8 @@ import {
   COMPUTER_PLACE_SKILL_SCRIPT,
   COMPUTER_SKILLS_DIRECTORY,
 } from "./production-computer-skill-script.js";
+import { COMPUTER_TRASH_SCRIPT } from "./production-computer-trash-script.js";
+import { createLockedFiles, type ProductionLockedFiles } from "./production-locked-files.js";
 import {
   THREAD_ARTIFACT_COPY_LIMIT_BYTES,
   THREAD_ARTIFACT_SKIPPED_DIRECTORIES,
@@ -107,7 +111,7 @@ export interface ProductionComputerPlacedFile {
   readonly textPath: string | null;
   readonly kind: string;
   readonly encoding: string | null;
-  readonly unreadable?: "binary" | "old_office_format" | "convert_failed";
+  readonly unreadable?: "binary" | "needs_password" | "old_office_format" | "convert_failed";
   readonly detail?: string;
   readonly lines?: number;
   readonly characters?: number;
@@ -158,6 +162,7 @@ export interface ProductionComputerTools {
   ): Promise<number>;
   readonly files?: ProductionComputerFiles;
   dataPack?(ownerId: string): DataPackComputer;
+  readonly lockedFiles?: ProductionLockedFiles;
 }
 
 export type ProductionDraftSettled = UserComputerDraftSettleResult;
@@ -220,6 +225,13 @@ export interface ProductionComputerFiles {
   ): Promise<Uint8Array | null>;
   reader(ownerId: string, deadlineAt: string, draft?: string): ProductionComputerFileReader;
   writer(ownerId: string, deadlineAt: string): ProductionComputerFileWriter;
+  trash(ownerId: string, deadlineAt: string): ProductionComputerTrash;
+}
+
+export interface ProductionComputerTrash {
+  hold(key: string, files: readonly ComputerFileRemoval[]): Promise<readonly string[]>;
+  putBack(key: string): Promise<void>;
+  purge(key: string): Promise<void>;
 }
 
 export interface ProductionComputerFileReader {
@@ -251,6 +263,8 @@ const draftReport = Object.freeze({
 
 export const DRAFT_RUN_END_CALL = DRAFT_CLOSE_SETTLE_ID;
 
+const TRASH_ROOT = path.posix.join(COMPUTER_HOME, ".himawari", "chat-trash");
+const TRASH_OUTPUT_BYTES = 4 * 1024 * 1024;
 const PLACE_CHUNK_BYTES = 4 * 1024 * 1024;
 const PLACE_CARD_SHARE = 4;
 const SKILL_DIGEST_CHARACTERS = 12;
@@ -396,6 +410,32 @@ export function createProductionComputerFiles(options: {
       deadlineAt,
       maxOutputBytes,
     });
+  const trashed = async (
+    ownerId: string,
+    deadlineAt: string,
+    action: "hold" | "put-back" | "purge",
+    key: string,
+    files: readonly ComputerFileRemoval[],
+  ): Promise<readonly string[]> => {
+    const folder = createHash("sha256").update(key).digest("hex").slice(0, 32);
+    const executed = await run(
+      ownerId,
+      deadlineAt,
+      [
+        "python3",
+        "-I",
+        "-c",
+        COMPUTER_TRASH_SCRIPT,
+        action,
+        COMPUTER_WORKSPACE,
+        path.posix.join(TRASH_ROOT, folder),
+      ],
+      TRASH_OUTPUT_BYTES,
+      Buffer.from(JSON.stringify({ files, generated: THREAD_ARTIFACT_SKIPPED_DIRECTORIES })),
+    );
+    if (executed.exitCode !== 0 || executed.truncated) throw placeFailure(executed.stderr);
+    return (JSON.parse(new TextDecoder().decode(executed.stdout)) as { changed: string[] }).changed;
+  };
   const heardByRun = new Map<string, Map<string, string>>();
   const writer = (
     ownerId: string,
@@ -445,6 +485,15 @@ export function createProductionComputerFiles(options: {
     };
   };
   return {
+    trash: (ownerId, deadlineAt) => ({
+      hold: (key, files) => trashed(ownerId, deadlineAt, "hold", key, files),
+      async putBack(key) {
+        await trashed(ownerId, deadlineAt, "put-back", key, []);
+      },
+      async purge(key) {
+        await trashed(ownerId, deadlineAt, "purge", key, []);
+      },
+    }),
     trials: {
       inspect: (input) => options.computers.inspectTrialDraft({ ...input, report: draftReport }),
       async read(input) {
@@ -630,6 +679,7 @@ export function createProductionComputerTools(options: {
   };
   return {
     files,
+    lockedFiles: createLockedFiles({ computers, workspace: COMPUTER_WORKSPACE, draftOf }),
     dataPack: (ownerId) =>
       createDataPackComputer({
         computers: options.computers,

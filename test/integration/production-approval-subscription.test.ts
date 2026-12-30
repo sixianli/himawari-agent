@@ -68,11 +68,68 @@ describe("production approval subscription", () => {
     }
   });
 
+  it("tells the phone about a new approval at once, and reads all of memory only after something was stored", async () => {
+    const resource = await openRepository();
+    const controller = new AbortController();
+    let memoryLooks = 0;
+    const gateway = createProductionApprovalGateway({
+      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
+      repository: resource.repository,
+      access: { authorize: async () => ({ allowed: true, reasonCode: "TEST_OWNER" }) },
+      recentAuthentication: {
+        assertRecentAuthentication: async () => {
+          throw new Error("unused");
+        },
+      },
+      clock: { now: () => T1 },
+      authority: () => ({
+        deploymentId: createDeploymentId("deployment-test"),
+        authorityEpoch: 1,
+        fencingToken: 1,
+      }),
+      memoryControl: {
+        revision: async () => {
+          memoryLooks += 1;
+          return "unchanged";
+        },
+      } as never,
+    });
+    const iterator = gateway
+      .subscribe(
+        {
+          ownerId: OWNER_ID,
+          subjectId: OWNER_ID,
+          deviceId: "device-test",
+          authenticatedAt: T1,
+          authenticationRef: "session-test",
+        },
+        null,
+        controller.signal,
+      )
+      [Symbol.asyncIterator]();
+    try {
+      expect(await iterator.next()).toMatchObject({ done: false });
+      const next = iterator.next();
+      await new Promise((resolve) => setTimeout(resolve, 2_200));
+      expect(memoryLooks).toBe(1);
+      await resource.repository.authorizationStore().createApproval(grantApproval());
+      expect(await next).toMatchObject({ done: false, value: { kind: "snapshot_required" } });
+      expect(memoryLooks).toBe(2);
+    } finally {
+      controller.abort();
+      await iterator.return?.();
+      await resource.repository.close();
+      await rm(resource.stateRoot, { recursive: true, force: true });
+    }
+  }, 25_000);
+
   it("stays idle without ending, invalidates after persisted changes, and cancels promptly", async () => {
     const resource = await openRepository();
     const controller = new AbortController();
     let allowed = true;
-    let now = T1;
+    const startedAt = performance.now();
+    const now = () =>
+      new Date(Date.parse(T2) - 2_500 + (performance.now() - startedAt)).toISOString();
     const gateway = createProductionApprovalGateway({
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       repository: resource.repository,
@@ -82,7 +139,7 @@ describe("production approval subscription", () => {
           throw new Error("unused");
         },
       },
-      clock: { now: () => now },
+      clock: { now },
       authority: () => ({
         deploymentId: createDeploymentId("deployment-test"),
         authorityEpoch: 1,
@@ -115,7 +172,6 @@ describe("production approval subscription", () => {
       expect(settled).toBe(false);
       await resource.repository.authorizationStore().createApproval(grantApproval());
       expect(await next).toMatchObject({ done: false, value: { kind: "snapshot_required" } });
-      now = T2;
       expect(await iterator.next()).toMatchObject({
         done: false,
         value: { kind: "snapshot_required" },
@@ -137,6 +193,13 @@ describe("production approval subscription", () => {
         [Symbol.asyncIterator]();
       expect((await revoked.next()).done).toBe(false);
       allowed = false;
+      const { intentSnapshot, ...approval } = grantApproval();
+      await resource.repository.authorizationStore().createApproval({
+        ...approval,
+        id: "approval-after-revocation",
+        intentId: "intent-after-revocation",
+        intentSnapshot: { ...intentSnapshot, id: "intent-after-revocation" },
+      });
       await expect(revoked.next()).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
     } finally {
       controller.abort();

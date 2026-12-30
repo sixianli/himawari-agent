@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import type { GovernedActionIntent, RuntimeToolInvocation } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
 import { ANY_PUBLIC_SITE } from "@himawari-agent/runtime-sandbox/computers";
@@ -28,11 +29,13 @@ import { AGENT_ID, OWNER_ID, RUN_ID } from "../fixtures/sqlite-capability-invoca
 installBrowserToolHarness();
 
 const SITE = "https://unreachable-site.invalid/";
+const PICTURED = "http://pictured.invalid/";
 const MEMBERS = "http://members.invalid/";
 const CLUB = "http://club.invalid/";
 
 let pageServer: Server;
 let asked = 0;
+let connected = 0;
 
 beforeAll(async () => {
   pageServer = createServer((_request, response) => {
@@ -42,6 +45,10 @@ beforeAll(async () => {
       "set-cookie": "member=yes; Max-Age=3600; Path=/",
     });
     response.end("<!doctype html><title>Members</title><p>Hello member</p>");
+  });
+  pageServer.on("connect", (request, socket) => {
+    if (request.url?.startsWith(new URL(SITE).hostname)) connected += 1;
+    socket.destroy();
   });
   await new Promise<void>((resolve) => pageServer.listen(0, "127.0.0.1", resolve));
   const address = pageServer.address();
@@ -169,7 +176,7 @@ describe("browser tool in the owner's own computer", () => {
   it(
     "hands the screenshot to a model that can see images and only a note to one that cannot",
     async () => {
-      await openPublicly(call("call:shot-open", { action: "open", url: SITE }));
+      await use(call("call:shot-open", { action: "open", url: PICTURED }));
       const seen = await use(
         call("call:shot-image", { action: "screenshot" }, "model-with-images"),
       );
@@ -187,10 +194,37 @@ describe("browser tool in the owner's own computer", () => {
   );
 
   it(
+    "[I-261224-ugnp] leaves a page that did not open alone, because Chromium trying it again by itself stops the page from ever being drawn",
+    async () => {
+      const before = connected;
+      await openPublicly(call("call:unopened", { action: "open", url: SITE }));
+      const tried = connected;
+      expect(tried).toBeGreaterThan(before);
+      await delay(2_500);
+      expect(connected).toBe(tried);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261224-ugnp] says at once that a page that did not open has no picture, because Chromium sometimes never draws its own error page",
+    async () => {
+      await openPublicly(call("call:unopened-shot", { action: "open", url: SITE }));
+      await expect(
+        use(call("call:no-picture", { action: "screenshot", send: true })),
+      ).rejects.toMatchObject({
+        code: "BROWSER_NAVIGATION_FAILED",
+        detail: expect.stringContaining("no picture"),
+      });
+    },
+    CALL_MS,
+  );
+
+  it(
     "puts a screenshot the user asked for under the answer, and says so when the user cannot see one",
     async () => {
       savedDownloads.length = 0;
-      await openPublicly(call("call:shown-open", { action: "open", url: SITE }));
+      await use(call("call:shown-open", { action: "open", url: PICTURED }));
       const looked = await use(call("call:only-looked", { action: "screenshot" }));
       expect(savedDownloads).toEqual([]);
       expect(looked.value).toMatchObject({ note: expect.stringContaining("用户那边没有") });

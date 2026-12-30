@@ -4,6 +4,7 @@ import * as apps from "./apps.js";
 import * as authorization from "./authorization.js";
 import * as background from "./background.js";
 import * as chat from "./chat.js";
+import * as chatDeletion from "./chat-deletion.js";
 import { trustedPromptTexts } from "./entry.js";
 import * as evaluation from "./eval.js";
 import * as files from "./files.js";
@@ -13,6 +14,7 @@ import * as memory from "./memory.js";
 import * as messageEffort from "./message-effort.js";
 import * as online from "./online.js";
 import * as owed from "./owed.js";
+import * as passwordAsks from "./password-asks.js";
 import * as perception from "./perception.js";
 import * as phone from "./phone.js";
 import * as proactive from "./proactive.js";
@@ -42,6 +44,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     voice,
     background,
     chat,
+    chatDeletion,
     evaluation,
     files,
     inbox,
@@ -51,6 +54,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     online,
     perception,
     owed,
+    passwordAsks,
     phone,
     proactive,
     projectCoordinator,

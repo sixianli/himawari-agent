@@ -12,9 +12,6 @@ export type ApplePushType = (typeof APPLE_PUSH_TYPES)[number];
 export const APPLE_PUSH_ENVIRONMENTS = ["development", "production"] as const;
 export type ApplePushEnvironment = (typeof APPLE_PUSH_ENVIRONMENTS)[number];
 
-export const PUSH_CHANNELS = ["web_push", "apns"] as const;
-export type PushChannel = (typeof PUSH_CHANNELS)[number];
-
 export const NOTIFICATION_ACTIONS = ["approve", "deny"] as const;
 export type NotificationAction = (typeof NOTIFICATION_ACTIONS)[number];
 
@@ -120,6 +117,16 @@ export interface BackgroundWorkActivityRegistration extends PairedDeviceScope {
   readonly stateDigest: string | null;
   readonly pushedAt: string | null;
   readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface PhoneCallActivityRegistration extends PairedDeviceScope {
+  readonly deviceId: string;
+  readonly callId: string;
+  readonly token: string;
+  readonly environment: ApplePushEnvironment;
+  readonly topic: string;
+  readonly locale: WebPushLocale;
   readonly updatedAt: string;
 }
 
@@ -274,6 +281,11 @@ export interface ApplePushStorePort {
       readonly pushedAt: string;
     },
   ): Promise<void>;
+  savePhoneActivity(input: PhoneCallActivityRegistration): Promise<void>;
+  removePhoneActivity(
+    input: PairedDeviceScope & { readonly deviceId: string; readonly callId: string },
+  ): Promise<boolean>;
+  listPhoneActivities(input: PairedDeviceScope): Promise<readonly PhoneCallActivityRegistration[]>;
   prune(
     input: PairedDeviceScope & { readonly expiredBefore: string; readonly limit: number },
   ): Promise<number>;

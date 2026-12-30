@@ -22,6 +22,7 @@ import {
   ReadOnlyDeviceActionAuthorization,
 } from "@himawari-agent/application";
 import { TOOL_RESULT_DEVICE_ACTION_INVALID } from "@himawari-agent/prompt-catalog";
+import type { ProductionDeviceActionFiles } from "./production-device-action-files.js";
 import {
   type DeviceActionOutcome,
   type DeviceActionRequest,
@@ -47,6 +48,7 @@ export interface ProductionDeviceActionsOptions {
   readonly openRequests?: DeviceActionOpenRequestPort;
   readonly lateReads?: DeviceActionLateReadPort;
   readonly onReadFailed?: (failure: DeviceActionReadFailure) => void;
+  readonly files?: Pick<ProductionDeviceActionFiles, "take" | "handOver">;
 }
 
 export function deviceActionContent(
@@ -87,7 +89,8 @@ export function createProductionDeviceActions(options: ProductionDeviceActionsOp
   readonly service: DeviceActionService;
   readonly tools: Required<
     Pick<ProductionPerceptionToolsOptions, "actions" | "offered" | "perform">
-  >;
+  > &
+    Pick<ProductionPerceptionToolsOptions, "handOver">;
 } {
   const service = new DeviceActionService({
     scope: options.scope,
@@ -118,11 +121,13 @@ export function createProductionDeviceActions(options: ProductionDeviceActionsOp
     newId: () => `dact_${randomBytes(16).toString("hex")}`,
     ...(options.onReadFailed ? { onReadFailed: options.onReadFailed } : {}),
   });
+  const { files } = options;
   return {
     service,
     tools: {
       actions: () => service.descriptions(),
       offered: (device) => service.offered(device),
+      ...(files ? { handOver: (bytes: Uint8Array) => files.handOver(bytes) } : {}),
       perform: async (request: DeviceActionRequest): Promise<DeviceActionOutcome> => {
         const outcome = await service.request({
           runId: request.invocation.runId,
@@ -137,11 +142,20 @@ export function createProductionDeviceActions(options: ProductionDeviceActionsOp
             "DEVICE_ACTION_INPUT_INVALID",
             outcome.note ?? TOOL_RESULT_DEVICE_ACTION_INVALID.text,
           );
+        const brought =
+          request.action.bringsFiles && outcome.state === "succeeded"
+            ? await options.files?.take({
+                ownerId: options.scope.ownerId,
+                deviceId: request.device.id,
+                actionId: outcome.actionId,
+              })
+            : undefined;
         return {
           state: outcome.state === "delivered" ? "queued" : outcome.state,
           awaitingDevice: outcome.state === "delivered",
           ...(outcome.reason === null ? {} : { reason: outcome.reason }),
           ...(outcome.evidence === null ? {} : { evidence: outcome.evidence }),
+          ...(brought ? { brought } : {}),
         };
       },
     },

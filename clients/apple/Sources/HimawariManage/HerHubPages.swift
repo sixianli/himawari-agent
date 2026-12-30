@@ -38,6 +38,7 @@ extension SenseItem {
         switch self {
         case .calendar: "calendar"
         case .contacts: "contacts"
+        case .photos: "photos"
         default: nil
         }
     }
@@ -165,10 +166,12 @@ struct DataAndAppsPage: View {
     let agents: AgentsStore
     let actions: DeviceActionsModel?
     let senses: HerSenses?
+    let phoneFolders: PhoneFoldersStore?
 
     private enum Local: Hashable {
         case sense(SenseItem)
         case permission(String)
+        case files
     }
 
     var body: some View {
@@ -184,7 +187,7 @@ struct DataAndAppsPage: View {
             }
             if connections.phase == .loaded {
                 Section {
-                    ForEach(connections.shown) { connection in
+                    ForEach(connections.joined) { connection in
                         NavigationLink(value: connection.name == GmailStore.source ? HerPage.Page.gmail : HerPage.Page.app(connection.name)) {
                             ConnectionLabel(connection: connection)
                         }
@@ -237,6 +240,12 @@ struct DataAndAppsPage: View {
     @ViewBuilder
     private func row(_ entry: Local) -> some View {
         switch entry {
+        case .files:
+            if let phoneFolders {
+                NavigationLink(value: HerPage.Page.phoneFolders) {
+                    HerLinkLabel(title: M.phoneFilesTitle, icon: .folder, value: phoneFolders.chosen.map { $0.on ? M.phoneFolderCount($0.folders.count) : M.phoneFilesValueOff })
+                }
+            }
         case .sense(let item):
             if let senses {
                 if senses.opens(item) {
@@ -259,7 +268,9 @@ struct DataAndAppsPage: View {
         guard state == .on || state == .off else { return nil }
         let id = item.permissionId
         guard let permission = permissions.first(where: { $0.id == id }) else {
-            return state == .on ? M.accessReads : nil
+            let abilities = id.flatMap { actions?.abilities(under: $0) } ?? []
+            let usable = abilities.isEmpty || abilities.contains { $0.choice != .never }
+            return state == .on && usable ? M.accessReads : nil
         }
         return access(permission, sense: state)
     }
@@ -279,10 +290,11 @@ struct DataAndAppsPage: View {
     private var local: [Local] {
         let order: [Local] = [
             .sense(.calendar), .permission("reminders"), .sense(.contacts), .sense(.health),
-            .sense(.location), .sense(.photos), .sense(.clipboard),
+            .sense(.location), .sense(.photos), .files, .permission("home"), .sense(.clipboard),
         ]
         return order.compactMap { entry -> Local? in
             switch entry {
+            case .files: return phoneFolders == nil ? nil : entry
             case .sense(let item):
                 if let senses { return senses.items.contains(item) ? entry : nil }
                 guard let fallback = item.permissionId, permissions.contains(where: { $0.id == fallback }) else { return nil }
@@ -297,6 +309,7 @@ struct DataAndAppsPage: View {
         async let listed: Void = connections.load()
         async let chatAppsListed: Void = chatApps.load()
         async let agentsListed: Void = agents.load()
+        await phoneFolders?.load()
         await actions?.refresh()
         await senses?.refresh()
         _ = await (listed, chatAppsListed, agentsListed)
@@ -306,6 +319,7 @@ struct DataAndAppsPage: View {
         switch id {
         case "calendar": .calendar
         case "reminders": .listCheck
+        case "home": .homeBolt
         default: .addressBook
         }
     }
@@ -346,6 +360,7 @@ private struct ConnectionLabel: View {
 }
 
 struct YourDataPage: View {
+    let trash: ChatTrashStore
     let openDeletion: (() -> Void)?
 
     var body: some View {
@@ -358,13 +373,20 @@ struct YourDataPage: View {
                     HerLinkLabel(title: M.importGroup)
                 }
             }
-            if let openDeletion {
-                SettingsGroup(label: M.removeData) {
+            SettingsGroup(label: M.removeData) {
+                NavigationLink(value: HerPage.Page.chatDays) {
+                    HerLinkLabel(title: M.deleteChatsTitle)
+                }
+                if let openDeletion {
                     Button(action: openDeletion) {
                         HerActionLabel(title: M.deleteRecords)
                     }
                 }
+                NavigationLink(value: HerPage.Page.chatTrash) {
+                    HerLinkLabel(title: M.trashTitle, value: trash.deletions.isEmpty ? nil : "\(trash.deletions.count)")
+                }
             }
         }
+        .task { await trash.load() }
     }
 }

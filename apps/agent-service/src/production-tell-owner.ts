@@ -19,7 +19,11 @@ import {
   SPOKEN_REASON_CODES,
 } from "@himawari-agent/application";
 import { TOOL_TELL_OWNER } from "@himawari-agent/prompt-catalog";
-import { type ArgumentProblem, missingArguments } from "./production-action-arguments.js";
+import {
+  type ArgumentProblem,
+  missingArguments,
+  unknownArguments,
+} from "./production-action-arguments.js";
 import {
   decisionDurationMs,
   type InboxRunEvent,
@@ -88,9 +92,7 @@ function argumentProblems(args: Readonly<Record<string, unknown>>): readonly Arg
     ...Object.keys(fits)
       .filter((field) => !fits[field] && !missing.some((problem) => problem.field === field))
       .map((field) => ({ field, problem: "not_allowed_value" as const })),
-    ...Object.keys(args)
-      .filter((field) => !ARGUMENTS.includes(field))
-      .map((field) => ({ field, problem: "not_for_this_action" as const })),
+    ...unknownArguments(args, ARGUMENTS),
   ];
 }
 
