@@ -13,6 +13,7 @@ import {
   NOBODY_WATCHES_TOKENS_PER_SECOND,
 } from "../ios-e2e/answers.ts";
 import { type E2eBackend, startE2eBackend } from "../ios-e2e/backend.ts";
+import { OwnersMac } from "../ios-e2e/owners-mac.ts";
 
 const RUN_MS = 240_000;
 const SITE_HOST = new URL(APP_SIGN_IN_SITE).host;
@@ -154,6 +155,22 @@ describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => 
     expect(await upgradeStatus(token)).toBe(101);
     expect(await upgradeStatus(token)).toBe(401);
   }, 60_000);
+
+  it("the stand-in Mac that did not connect in time says how far it got, and the next try starts a fresh Chrome", async () => {
+    const owners = new OwnersMac({
+      origin: backend.origin,
+      caPath: backend.caPath,
+      pageProxy: backend.macPageProxy,
+      setupCode,
+    });
+    await expect(owners.connect(0)).rejects.toThrow(
+      /^OWNERS_MAC_NOT_CONNECTED chrome-open\+\d+s .*extension-running\+\d+s/u,
+    );
+    await owners.connect();
+    expect(await chromeStatus()).toMatchObject({ connected: true });
+    await owners.disconnect();
+    expect(await chromeStatus()).toMatchObject({ connected: false });
+  }, 120_000);
 
   it("the real extension in Chrome asks the Mac app for a ticket and connects", async () => {
     chrome = await launchMacChrome({

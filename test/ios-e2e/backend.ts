@@ -1632,6 +1632,7 @@ export async function startE2eBackend(
     caPath: tls.caPath,
     pageProxy: browser.macPageProxy,
     setupCode: () => issueSetupCode(h),
+    note,
   });
   const front = new SwitchableFront(frontPort, appPort, tls);
   await front.start();
@@ -1813,6 +1814,7 @@ export async function startE2eBackend(
         return reply(200, { online: front.online, failures: failures.length });
       return reply(404, { error: "not_found" });
     })().catch((error) => {
+      note(`CONTROL_FAILED ${route} ${String(error)}`);
       if (!response.headersSent) reply(500, { error: String(error) });
     });
   });

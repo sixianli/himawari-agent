@@ -9,6 +9,7 @@ export class OwnersMac {
     readonly caPath: string;
     readonly pageProxy: string;
     readonly setupCode: () => Promise<string>;
+    readonly note?: (line: string) => void;
   };
   #device: ProductPathDevice | undefined;
   #chrome: MacChrome | undefined;
@@ -18,6 +19,7 @@ export class OwnersMac {
     readonly caPath: string;
     readonly pageProxy: string;
     readonly setupCode: () => Promise<string>;
+    readonly note?: (line: string) => void;
   }) {
     this.#options = options;
   }
@@ -35,10 +37,10 @@ export class OwnersMac {
     return device;
   }
 
-  async connect(): Promise<void> {
+  async connect(withinMs = CONNECT_MS): Promise<void> {
     if (this.#chrome) return;
     const device = await this.#signedIn();
-    this.#chrome = await launchMacChrome({
+    const chrome = await launchMacChrome({
       origin: this.#options.origin,
       token: async () => {
         const reply = await device.post("browser/chrome/token", {});
@@ -47,7 +49,16 @@ export class OwnersMac {
       },
       pageProxy: this.#options.pageProxy,
     });
-    await this.#until(true);
+    this.#chrome = chrome;
+    try {
+      await this.#until(true, withinMs);
+    } catch (error) {
+      const steps = await chrome.steps();
+      this.#chrome = undefined;
+      await chrome.close();
+      throw new Error(`${error instanceof Error ? error.message : String(error)} ${steps}`);
+    }
+    this.#options.note?.(`MAC_CHROME ${await chrome.steps()}`);
   }
 
   async disconnect(): Promise<void> {
@@ -55,12 +66,12 @@ export class OwnersMac {
     if (!chrome) return;
     this.#chrome = undefined;
     await chrome.close();
-    await this.#until(false);
+    await this.#until(false, CONNECT_MS);
   }
 
-  async #until(connected: boolean): Promise<void> {
+  async #until(connected: boolean, withinMs: number): Promise<void> {
     const device = await this.#signedIn();
-    const deadline = Date.now() + CONNECT_MS;
+    const deadline = Date.now() + withinMs;
     while (Date.now() < deadline) {
       const reply = await device.get("browser/chrome");
       if (reply.status === 200 && reply.json<{ connected: boolean }>().connected === connected)
