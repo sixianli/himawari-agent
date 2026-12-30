@@ -120,7 +120,6 @@
 		<string>location</string>
 		<string>remote-notification</string>
 		<string>processing</string>
-		<string>screen-capture</string>
 		<string>bluetooth-central</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
