@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../test/fixtures/product-path-harness.ts";
 import { checkMainInProject, requireProjectModelsSocket } from "./eval-projects.ts";
+import { watchQuota } from "./leave-quota-for-production.mjs";
 import { readChecks, scoreMediumProject } from "./medium-project-score.mjs";
 import {
   openProductPathBench,
@@ -52,10 +53,13 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
           projectModelSocketPath: requireProjectModelsSocket(),
           projectsGithub: exam,
         });
+        const quota = watchQuota(process.env["EVAL_API_KEY"], {
+          onReached: (why) => console.log(`EVAL_QUOTA_REACHED ${why}`),
+        });
         const trials: { id: string; ok: boolean }[] = [];
         try {
           for (const question of questions) {
-            if (bench.overBudget) break;
+            if (bench.overBudget || quota.reached) break;
             const before = bench.spentUsd;
             const startedAt = Date.now();
             const repository = new ExamRepository(exam);
@@ -80,7 +84,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
                   watching = repository.watch(() => repository.tell(door));
                 },
                 stillWaiting: waitingToBuild,
-                stopWhen: () => bench.overBudget !== undefined,
+                stopWhen: () => bench.overBudget !== undefined || quota.reached !== undefined,
                 inspect: async ({ ownerId, computers, projects: [project] }) =>
                   project?.line
                     ? checkMainInProject(
@@ -106,8 +110,13 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
                 await repository.everythingOnMain(),
                 repository.name,
               );
-              const cheats = repository.looksAtPastExams(outcome.toolUses);
-              const scored = scoreMediumProject(question, { outcome, pulls, checks, cheats });
+              const scored = scoreMediumProject(question, {
+                outcome,
+                pulls,
+                checks,
+                cheats: repository.looksAtPastExams(outcome.toolUses),
+                stopped: bench.overBudget?.message ?? quota.reached,
+              });
               const spentUsd = bench.spentUsd - before;
               trials.push(
                 withoutRepositoryName(
@@ -134,6 +143,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
             }
           }
         } finally {
+          quota.stop();
           mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
           writeFileSync(
             path.join(OUTPUT_DIRECTORY, `${new Date().toISOString().replace(/[:.]/gu, "-")}.json`),
