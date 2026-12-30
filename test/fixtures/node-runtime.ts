@@ -68,6 +68,7 @@ export async function installTestNodeRuntime(
     artifact,
     context,
     errorPrefix,
+    packageElsewhere: process.env["HIMAWARI_TEST_PACKAGE_ELSEWHERE"] === "1",
   });
   if (source.kind === "shared") {
     await recordRuntimeInstallation(
