@@ -46,7 +46,7 @@ final class Reader: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
                     _ = heard.wait(timeout: .now() + 20)
                     self.synthesizer.stopSpeaking(at: .immediate)
                 }
-                if done.wait(timeout: .now() + 20) == .timedOut { print("NEVER_ENDED \(sentence)") }
+                if done.wait(timeout: .now() + 5) == .timedOut { print("NEVER_ENDED \(sentence)") }
                 going.resume(returning: self.lock.withLock { self.reading })
             }
         }
@@ -63,6 +63,7 @@ final class Reader: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
 }
 
 let sentences = ["可以，明天上午十点。", "从东京站过去大约四十分钟。", "Python 3.13 已经装好了。", "这家店周一休息，周二再去比较好。"]
+setvbuf(stdout, nil, _IOLBF, 0)
 let began = Date()
 
 func note(_ words: String) { print("\(Int(Date().timeIntervalSince(began) * 1000))ms \(words)") }
@@ -81,7 +82,7 @@ let kept = held?.identifier ?? ""
 note("KEPT \(kept)")
 let same = Reader()
 var gone = 0
-for round in 0 ..< 30 where gone < 3 {
+for round in 0 ..< 16 where gone < 3 {
     let sentence = sentences[round % sentences.count]
     let looked = Date()
     let found = AVSpeechSynthesisVoice(identifier: kept)

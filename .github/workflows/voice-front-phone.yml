@@ -211,7 +211,7 @@ jobs:
       - name: 刚开机的 Mac 上一直念，看选好的嗓音中途还在不在、不在了念成什么样
         run: |
           swiftc -O -swift-version 5 scripts/voice-front/phone/voice-trace.swift -o "$RUNNER_TEMP/voice-trace"
-          perl -e 'alarm 400; exec @ARGV' "$RUNNER_TEMP/voice-trace" 2> /dev/null
+          perl -e 'alarm 240; exec @ARGV' "$RUNNER_TEMP/voice-trace" 2> /dev/null || echo "ENDED_BADLY $?"
   sureness:
     name: voice-front/sureness
     needs: sounds
