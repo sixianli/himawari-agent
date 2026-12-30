@@ -26,7 +26,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet, legacyClassification } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionMemoryClassifier } from "../../apps/agent-service/src/production-memory-classification.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
 import { ProductionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.ts";
@@ -44,6 +44,7 @@ import {
   ProductionReminderTools,
   ProductionReminderWriter,
 } from "../../apps/agent-service/src/production-reminder-writer.ts";
+import { SqliteDurableOperations } from "../../packages/persistence-sqlite/src/sqlite-durable-operations.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-memory-capture");
@@ -614,6 +615,21 @@ describe("memory page, reminders and rules", () => {
       { memoryId, action: "restore_version", expectedRevision, contentRef: null, historyId },
       key,
     );
+
+  it("opens the overview without a trip to the database for every remembered text", async () => {
+    const fixture = await setup("记一下这些");
+    for (let index = 0; index < 12; index += 1)
+      await fixture.remember(`第 ${index} 件事是喜欢编号 ${index} 的咖啡`, {
+        category: "preference",
+      });
+    const asked = vi.spyOn(SqliteDurableOperations.prototype, "execute");
+    const { memories } = await overview(fixture.control);
+    expect(memories).toHaveLength(12);
+    expect(memories.every(({ text }) => text.startsWith("第 "))).toBe(true);
+    const textReads = asked.mock.calls.filter(([operation]) => operation.startsWith("payload."));
+    expect(textReads.length).toBeGreaterThan(0);
+    expect(textReads.length).toBeLessThanOrEqual(2);
+  });
 
   it("[P3-7] rolls a memory edited three times back to its first version and keeps every earlier step", async () => {
     const context = await setup("请记住，我最喜欢的颜色是蓝色。");
