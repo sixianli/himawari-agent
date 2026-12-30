@@ -105,6 +105,15 @@ export const ATTACHED_FILE_REASON_OLD_OFFICE = fixedPrompt({
   text: "它是旧版 Office 格式（.doc、.xls、.ppt），电脑里的工具读不了",
 });
 
+export const ATTACHED_FILE_REASON_NEEDS_PASSWORD = fixedPrompt({
+  id: "files.attached.reason.needs-password",
+  purpose: "转不出文字的原因：文件加了密码，要请用户在输入卡上填",
+  usedBy: USED_BY,
+  layer: "last-user-message",
+  output: "free-text",
+  text: "它加了密码。要读里面的内容，用 password_ask 请用户在卡上填一次，不要在对话里要密码",
+});
+
 export const ATTACHED_FILE_REASON_CONVERT_FAILED = templatePrompt({
   id: "files.attached.reason.convert-failed",
   purpose: "转不出文字的原因：转换工具出错",

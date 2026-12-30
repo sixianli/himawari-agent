@@ -585,6 +585,7 @@ export class ActionPolicyService {
             }),
           }
         : {}),
+      ...(input.passwordAsk ? { passwordAsk: Object.freeze({ ...input.passwordAsk }) } : {}),
       ...(input.macChrome ? { macChrome: Object.freeze({ ...input.macChrome }) } : {}),
       ...(input.phoneCallId ? { phoneCallId: input.phoneCallId } : {}),
       ...(input.handOver
@@ -595,6 +596,7 @@ export class ActionPolicyService {
               ...(input.handOver.own ? { own: input.handOver.own } : {}),
               ...(input.handOver.clears ? { clears: input.handOver.clears } : {}),
               ...(input.handOver.spot ? { spot: input.handOver.spot } : {}),
+              ...(input.handOver.reason ? { reason: input.handOver.reason } : {}),
               ...(input.handOver.signIn
                 ? {
                     signIn: Object.freeze({

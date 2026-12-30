@@ -222,6 +222,7 @@ describe("Gateway v2 approval display limits", () => {
     },
     phoneCallId: null,
     handOver: null,
+    passwordAsk: null,
     purchase: null,
     macChrome: null,
     ...overrides,
@@ -301,6 +302,14 @@ describe("Gateway v2 approval display limits", () => {
       );
     expect(() => gatewayV2MessageSchema.parse(signIn(["username", "password"]))).not.toThrow();
     expect(() => gatewayV2MessageSchema.parse(signIn(["code"]))).toThrow(ContractValidationError);
+  });
+
+  it("[ADR-0409] lets a card ask for a password for one file or for the vault, and for nothing else", () => {
+    const asking = (use: string) =>
+      withDisplay(display({ passwordAsk: { use, name: "工资单.pdf" } }));
+    expect(() => gatewayV2MessageSchema.parse(asking("file"))).not.toThrow();
+    expect(() => gatewayV2MessageSchema.parse(asking("vault"))).not.toThrow();
+    expect(() => gatewayV2MessageSchema.parse(asking("chat"))).toThrow(ContractValidationError);
   });
 
   it.each([

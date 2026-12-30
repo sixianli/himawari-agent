@@ -81,6 +81,15 @@ describe("[I-261224-jhvy] a label and its password in different messages", () =>
     expect(raw).toMatch(PLACEHOLDER);
   });
 
+  it.each([
+    ["labelled with a colon", (secret: string) => `密码：${secret}`],
+    ["said in a sentence", (secret: string) => `星の映画館的密码是${secret}，看看有没有新券`],
+  ])("[ADR-0409] still masks what the owner chose to send anyway: %s", async (_name, said) => {
+    const raw = await chat([turn(said(PASSWORD))]);
+    expect(raw).not.toContain(PASSWORD);
+    expect(raw).toMatch(PLACEHOLDER);
+  });
+
   it("masks it on the Claude path, where the messages are text blocks", async () => {
     const block = (role: string, text: string) => ({ role, content: [{ type: "text", text }] });
     const raw = await post(egressWith().exchange(context), "/messages", {

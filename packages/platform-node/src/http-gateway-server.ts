@@ -77,7 +77,7 @@ export interface HttpGatewayHealthPort {
   };
 }
 
-export interface HttpGatewaySlowRequest {
+export interface HttpGatewayFinishedRequest {
   readonly method: string;
   readonly path: string;
   readonly operation?: string;
@@ -97,7 +97,7 @@ export interface HttpGatewayClosedConnections {
 }
 
 export interface HttpGatewayServerOptions {
-  readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
+  readonly onRequestFinished?: (request: HttpGatewayFinishedRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly gateway?: AgentGatewayPort;
   readonly gatewayV2?: AgentGatewayV2Port;
@@ -142,6 +142,7 @@ export interface HttpGatewayServerOptions {
       readonly show?: NonNullable<DeviceApiRouteOptions["showInVoiceCall"]>;
     };
     readonly browser?: DeviceApiRouteOptions["browser"];
+    readonly passwords?: DeviceApiRouteOptions["passwords"];
     readonly program?: DeviceProgramPort;
     readonly chatAttachments?: DeviceApiRouteOptions["chatAttachments"];
     readonly chatFiles?: DeviceApiRouteOptions["chatFiles"];
@@ -195,7 +196,6 @@ const DEFAULT_BODY_LIMIT = 256 * 1024;
 const GITHUB_EVENT_BYTES = 4 * 1024 * 1024;
 const DEFAULT_HEARTBEAT_MILLISECONDS = 15_000;
 const CLOSING_MILLISECONDS = 2_000;
-const SLOW_REQUEST_MILLISECONDS = 2_000;
 const STREAM_PATH = /\/(?:execution-)?events$/;
 const UNMATCHED_ROUTE = "(no route)";
 
@@ -283,10 +283,14 @@ async function* streamThreadGatewayEvents(input: {
   readonly authentication: GatewayAuthenticationContext;
   readonly subscription: ThreadGatewaySubscription;
   readonly heartbeatMilliseconds: number;
+  readonly gone: AbortSignal;
   readonly include?: (event: ThreadGatewayEvent) => boolean;
 }): AsyncGenerator<string> {
   yield ": connected\n\n";
   const controller = new AbortController();
+  const hangUp = () => controller.abort();
+  if (input.gone.aborted) hangUp();
+  else input.gone.addEventListener("abort", hangUp, { once: true });
   const iterator = input.gateway
     .subscribe(input.authentication, input.subscription, controller.signal)
     [Symbol.asyncIterator]();
@@ -347,6 +351,7 @@ async function* streamThreadGatewayEvents(input: {
       pending = iterator.next();
     }
   } finally {
+    input.gone.removeEventListener("abort", hangUp);
     controller.abort();
     void pending.catch(() => undefined);
     void iterator.return?.().catch(() => undefined);
@@ -359,9 +364,13 @@ async function* streamThreadExecutionEvents(input: {
   readonly authentication: GatewayAuthenticationContext;
   readonly subscription: ThreadExecutionEventsSubscription;
   readonly heartbeatMilliseconds: number;
+  readonly gone: AbortSignal;
 }): AsyncGenerator<string> {
   yield ": connected\n\n";
   const controller = new AbortController();
+  const hangUp = () => controller.abort();
+  if (input.gone.aborted) hangUp();
+  else input.gone.addEventListener("abort", hangUp, { once: true });
   const iterator = input
     .watch(input.authentication, input.subscription, controller.signal)
     [Symbol.asyncIterator]();
@@ -410,6 +419,7 @@ async function* streamThreadExecutionEvents(input: {
       pending = iterator.next();
     }
   } finally {
+    input.gone.removeEventListener("abort", hangUp);
     controller.abort();
     void pending.catch(() => undefined);
     void iterator.return?.().catch(() => undefined);
@@ -485,13 +495,13 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     options.onClosed?.({ ...held, waitedMs: Math.round(performance.now() - started), cut });
   });
 
-  const onSlowRequest = options.onSlowRequest;
-  if (onSlowRequest) {
+  const onRequestFinished = options.onRequestFinished;
+  if (onRequestFinished) {
     const started = new WeakMap<FastifyRequest, { at: number; concurrent: number }>();
     let inFlight = 0;
     const finish = (
       request: FastifyRequest,
-      outcome: HttpGatewaySlowRequest["outcome"],
+      outcome: HttpGatewayFinishedRequest["outcome"],
       statusCode?: number,
     ) => {
       const start = started.get(request);
@@ -500,10 +510,10 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       inFlight -= 1;
       const totalMs = Math.round(performance.now() - start.at);
       const raw = requestPath(request);
-      if (totalMs < SLOW_REQUEST_MILLISECONDS || STREAM_PATH.test(raw)) return;
+      if (STREAM_PATH.test(raw)) return;
       const path = request.routeOptions.url ?? UNMATCHED_ROUTE;
       const body = request.body as { readonly type?: unknown } | undefined;
-      onSlowRequest({
+      onRequestFinished({
         method: request.method,
         path,
         ...(typeof body?.type === "string" ? { operation: body.type } : {}),
@@ -712,6 +722,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(options.devices.threadSignals ? { threadSignals: options.devices.threadSignals } : {}),
       ...(options.devices.vault ? { vault: options.devices.vault } : {}),
       ...(options.devices.browser ? { browser: options.devices.browser } : {}),
+      ...(options.devices.passwords ? { passwords: options.devices.passwords } : {}),
       ...(options.devices.program ? { program: options.devices.program } : {}),
       ...(chromeTokens ? { chromeTokens } : {}),
       ...(options.devices.connections ? { connections: options.devices.connections } : {}),
