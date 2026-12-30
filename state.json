@@ -2370,7 +2370,8 @@
     "52711738426",
     "52723963257",
     "52741242432",
-    "52741245278"
+    "52741245278",
+    "52775859096"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -4988,8 +4989,8 @@
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain"
         ],
-        "state": "running",
-        "run": "52775859096",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
