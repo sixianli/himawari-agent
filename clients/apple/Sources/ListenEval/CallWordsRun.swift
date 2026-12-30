@@ -34,6 +34,7 @@ struct CallWordsRun {
         setvbuf(stdout, nil, _IOLBF, 0)
         var random = SeededGenerator(seed: UInt64(options.number("seed", default: 7)))
         let clips = try await clips(random: &random)
+        print("CALL_WORDS_READY clips=\(clips.count) seconds=\(clips.map { $0.sound.count }.reduce(0, +) / Int(Audio.rate))")
         let transcripts = try await listen(clips.filter { $0.kind != .sound })
         let sounds = try await listen(clips.filter { $0.kind == .sound })
         let everything = transcripts + sounds
@@ -116,17 +117,9 @@ struct CallWordsRun {
     }
 
     private static func said(_ word: String, by voice: String) async throws -> [Float] {
-        let synthesizer = AVSpeechSynthesizer()
-        let utterance = AVSpeechUtterance(string: word)
-        utterance.voice = AVSpeechSynthesisVoice(identifier: voice)
         let window = SpeakerAudioWindow(seconds: 10)
         window.reset(at: 0)
-        let (ends, end) = AsyncStream.makeStream(of: Void.self)
-        synthesizer.write(utterance) { made in
-            guard let made = made as? AVAudioPCMBuffer, made.frameLength > 0 else { return end.finish() }
-            window.append(made)
-        }
-        for await _ in ends {}
+        await SentenceReader().read(word, voice: AVSpeechSynthesisVoice(identifier: voice)) { window.append($0) }
         let sound = window.slice(from: 0, to: 10)
         guard !sound.isEmpty else { throw EvalFailure.synthesisFailed(voice) }
         return sound

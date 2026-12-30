@@ -18,48 +18,65 @@ package enum HimawariVoice {
 
 package final class PhoneVoice: VoiceSpeech, @unchecked Sendable {
     private static let shortest = "好"
-    private let synthesizer = AVSpeechSynthesizer()
-    private let loader = AVSpeechSynthesizer()
+    private let loader = SentenceReader()
     private let chosen: Task<String?, Never>
 
     package init(language: String = Locale.preferredLanguages.first ?? Locale.current.identifier) {
-        #if os(iOS)
-        synthesizer.usesApplicationAudioSession = true
-        loader.usesApplicationAudioSession = true
-        #endif
         chosen = Task.detached(priority: .userInitiated) { [loader] in
             let voice = HimawariVoice.chosen(language: language)
-            let loadsTheVoice = AVSpeechUtterance(string: Self.shortest)
-            loadsTheVoice.voice = voice
-            loader.write(loadsTheVoice) { _ in }
+            loader.start(Self.shortest, voice: voice) { _ in }
             return voice?.identifier
         }
     }
 
     package func sound(saying sentence: String) -> AsyncStream<Data> {
         let (sounds, arrive) = AsyncStream.makeStream(of: Data.self)
-        let speaking = Task { [self] in
+        let reading = Task { [chosen] in
             let voice = await chosen.value.flatMap { AVSpeechSynthesisVoice(identifier: $0) }
-            guard !Task.isCancelled else { return arrive.finish() }
-            let utterance = AVSpeechUtterance(string: sentence)
-            utterance.voice = voice
-            utterance.prefersAssistiveTechnologySettings = false
-            let speaker = SoundTurner()
-            synthesizer.write(utterance) { made in
-                guard let made = made as? AVAudioPCMBuffer, made.frameLength > 0 else {
-                    arrive.finish()
-                    return
+            let turner = SoundTurner()
+            if !Task.isCancelled {
+                await SentenceReader().read(sentence, voice: voice) { made in
+                    let sound = turner.turn(made)
+                    if !sound.isEmpty { arrive.yield(sound) }
                 }
-                let sound = speaker.turn(made)
-                if !sound.isEmpty { arrive.yield(sound) }
             }
+            arrive.finish()
         }
-        arrive.onTermination = { [self] ending in
-            speaking.cancel()
-            if case .cancelled = ending { synthesizer.stopSpeaking(at: .immediate) }
-        }
+        arrive.onTermination = { _ in reading.cancel() }
         return sounds
     }
+}
+
+package final class SentenceReader: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
+    private let synthesizer = AVSpeechSynthesizer()
+    private let (untilTheEnd, end) = AsyncStream.makeStream(of: Void.self)
+
+    package override init() {
+        super.init()
+        #if os(iOS)
+        synthesizer.usesApplicationAudioSession = true
+        #endif
+        synthesizer.delegate = self
+    }
+
+    package func start(_ sentence: String, voice: AVSpeechSynthesisVoice?, hear: @escaping @Sendable (AVAudioPCMBuffer) -> Void) {
+        let utterance = AVSpeechUtterance(string: sentence)
+        utterance.voice = voice
+        utterance.prefersAssistiveTechnologySettings = false
+        synthesizer.write(utterance) { made in
+            if let made = made as? AVAudioPCMBuffer, made.frameLength > 0 { hear(made) }
+        }
+    }
+
+    package func read(_ sentence: String, voice: AVSpeechSynthesisVoice?, hear: @escaping @Sendable (AVAudioPCMBuffer) -> Void) async {
+        start(sentence, voice: voice, hear: hear)
+        for await _ in untilTheEnd {}
+        if Task.isCancelled { synthesizer.stopSpeaking(at: .immediate) }
+    }
+
+    package func speechSynthesizer(_: AVSpeechSynthesizer, didFinish _: AVSpeechUtterance) { end.finish() }
+
+    package func speechSynthesizer(_: AVSpeechSynthesizer, didCancel _: AVSpeechUtterance) { end.finish() }
 }
 
 private final class SoundTurner: @unchecked Sendable {
