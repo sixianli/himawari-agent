@@ -567,7 +567,7 @@ describe("[I-261225-k1df] a review ends only after what it says it did has been 
     expect(ran.status).toBe("completed");
     expect(ran.requests).toHaveLength(4);
     expect(ran.requests[2]).toContain("没有成功的 missed_record，这一轮没有记漏说");
-    expect(ran.requests[2]).toContain("问了你才答的，不是你提醒过");
+    expect(ran.requests[2]).toContain("用户问了你才答的，都不是提醒过");
     expect(ran.requests[2]).not.toContain("用户这一轮什么都没收到");
     expect(ran.requests[2]).not.toContain("这一轮没有定下新的回顾");
   });

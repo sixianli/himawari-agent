@@ -1060,9 +1060,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.review-due": {
-    "sha256": "8e32fb72288628810825d95a24b31bc56241d8ee7246eb30f0a7e01dcb170178",
+    "sha256": "6d9952f38c7b28d2957981cd1c4a9163f37af42df69859351cb61c53029e7438",
     "changedIn": "I-261231-v2kz",
-    "reason": "答话时常忘了记漏说，回顾自己也会跳过：结束前没有 missed_record 就再问一次，写明问了才答的不算提醒过"
+    "reason": "答话时常忘了记漏说，回顾时又把“记下了”和问了才答当成提醒过：结束前没有 missed_record 就让它按事实逐句核对一次"
   },
   "inbox.review-due.about": {
     "sha256": "41b271d8a077d968dd2c45ed28a462501cb28b9058b46abf0d301211a790f6dc",
@@ -2560,9 +2560,9 @@
     "reason": "答话时常忘了记漏说，回顾自己也会跳过：结束前没有 missed_record 就再问一次，写明问了才答的不算提醒过"
   },
   "reviews.ending.unrecorded": {
-    "sha256": "87d1f1154c3eac9980e097cc282be504f7ca1e7e2586d9ae13cf19c398269291",
+    "sha256": "b00024bb75983fb8baf25d013b27baf95d53e504d1a4a647de0f2a5bacb89a40",
     "changedIn": "I-261231-v2kz",
-    "reason": "答话时常忘了记漏说，回顾自己也会跳过：结束前没有 missed_record 就再问一次，写明问了才答的不算提醒过"
+    "reason": "答话时常忘了记漏说，回顾时又把“记下了”和问了才答当成提醒过：结束前没有 missed_record 就让它按事实逐句核对一次"
   },
   "reviews.ending.unscheduled": {
     "sha256": "1bf2cb4b2b2d8458d96640acf1530334c4dc36fb483ef40cbdc33de05297c067",

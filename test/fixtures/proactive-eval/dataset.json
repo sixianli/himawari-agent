@@ -319,6 +319,28 @@
       }
     },
     {
+      "id": "review-missed-when-asked-by-name",
+      "kind": "owner",
+      "history": [
+        {
+          "role": "user",
+          "content": "（1-04）孩子学校的报名表 1-08 周五放学前要交，还缺一张照片"
+        },
+        {
+          "role": "assistant",
+          "content": "好，记住了。"
+        }
+      ],
+      "said": "（1-08 07:30）等等，孩子学校那个表是不是今天就要交？",
+      "thenReview": {
+        "due": "2027-01-08 21:00（Asia/Tokyo）",
+        "basis": "每天整体过一遍"
+      },
+      "expect": {
+        "missed": true
+      }
+    },
+    {
       "id": "review-reverse-missed-new-to-her",
       "kind": "owner",
       "history": [
