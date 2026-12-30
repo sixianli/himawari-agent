@@ -42,7 +42,7 @@ afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
 });
 
-async function setup() {
+async function setup(options: Parameters<typeof loopbackMcpApp>[1] = {}) {
   const resource = await openRepository();
   const database = openQualifiedDatabase(path.join(resource.stateRoot, "product.sqlite"));
   database
@@ -60,7 +60,7 @@ async function setup() {
     await repository.close();
     await rm(resource.stateRoot, { recursive: true, force: true });
   });
-  const app = loopbackMcpApp(CLIENT);
+  const app = loopbackMcpApp(CLIENT, options);
   await app.start();
   closers.push(() => app.stop());
   let now = T1;
@@ -343,4 +343,110 @@ it("[APP-3][reverse] an app added without trusted labels asks even for a read, a
   );
   expect(gone.errorCode).toBe("APP_ACTION_NOT_CONNECTED");
   expect(s.app.calls).toEqual([]);
+});
+
+const share = {
+  action: "call",
+  app: "github",
+  tool: "share_file",
+  arguments: { file: "Budget", with: "mei@example.com" },
+} as const;
+
+const pendingOf = async (s: Awaited<ReturnType<typeof setup>>) =>
+  (await s.approvals()).filter(({ status }) => status === "pending");
+
+it("[APP-8] when the app itself wants a yes, the owner sees the app's own words on a second card and the app runs it once", async () => {
+  const s = await setup({ confirms: "choice" });
+  const call = s.call("call:share", share);
+  expect((await s.tools.execute(call)).outcome).toBe("awaiting_approval");
+  expect(s.app.calls).toEqual([]);
+  await s.answer((await pendingOf(s))[0], true);
+  s.advance(1_000);
+
+  expect((await s.tools.execute(call)).outcome).toBe("awaiting_approval");
+  expect(s.app.calls).toEqual(["asked:Budget"]);
+  const [asked, ...others] = await pendingOf(s);
+  expect(others).toEqual([]);
+  expect(asked?.display).toMatchObject({
+    displayTitle: "Share this file?",
+    bodyPreview: "Share **Budget** with mei@example.com",
+  });
+  await s.answer(asked, true);
+  s.advance(1_000);
+
+  const done = await s.tools.execute(call);
+  expect(done.outcome).toBe("succeeded");
+  expect(parsed(done)).toMatchObject({ content: [{ type: "text", text: "shared" }] });
+  expect(await s.tools.execute(call)).toEqual(done);
+  expect(s.app.calls).toEqual([
+    "asked:Budget",
+    "asked:Budget",
+    "share_file:Budget:mei@example.com",
+  ]);
+  expect(await s.approvals()).toHaveLength(2);
+});
+
+it("[APP-8][reverse] a no to the app's own question never runs it", async () => {
+  const s = await setup({ confirms: "choice" });
+  const call = s.call("call:share-no", share);
+  await s.tools.execute(call);
+  await s.answer((await pendingOf(s))[0], true);
+  s.advance(1_000);
+  await s.tools.execute(call);
+  await s.answer((await pendingOf(s))[0], false);
+  s.advance(1_000);
+  expect((await s.tools.execute(call)).outcome).not.toBe("succeeded");
+  expect(s.app.calls).toEqual(["asked:Budget"]);
+});
+
+it("[APP-9][reverse] a question whose words changed after the yes is asked again instead of answered", async () => {
+  const s = await setup({ confirms: "choice" });
+  const call = s.call("call:share-changed", share);
+  await s.tools.execute(call);
+  await s.answer((await pendingOf(s))[0], true);
+  s.advance(1_000);
+  await s.tools.execute(call);
+  await s.answer((await pendingOf(s))[0], true);
+  s.advance(1_000);
+  s.app.confirmationTitle.text = "Share with someone outside your company?";
+  expect((await s.tools.execute(call)).outcome).toBe("awaiting_approval");
+  const [again] = await pendingOf(s);
+  expect(again?.display?.displayTitle).toBe("Share with someone outside your company?");
+  expect(s.app.calls.some((entry) => entry.startsWith("share_file"))).toBe(false);
+  await s.answer(again, true);
+  s.advance(1_000);
+  expect((await s.tools.execute(call)).outcome).toBe("succeeded");
+});
+
+it("[APP-10][reverse] an app that asks for more than a yes, or keeps asking after one, gets no answer and the model is told it was not done", async () => {
+  const form = await setup({ confirms: "form" });
+  const typed = form.call("call:share-form", share);
+  await form.tools.execute(typed);
+  await form.answer((await pendingOf(form))[0], true);
+  form.advance(1_000);
+  const refused = await form.tools.execute(typed);
+  expect([refused.outcome, refused.errorCode]).toEqual(["failed", "APP_ACTION_UNSUPPORTED"]);
+  expect(await pendingOf(form)).toEqual([]);
+
+  const stubborn = await setup({ confirms: "always" });
+  const call = stubborn.call("call:share-always", share);
+  await stubborn.tools.execute(call);
+  await stubborn.answer((await pendingOf(stubborn))[0], true);
+  stubborn.advance(1_000);
+  await stubborn.tools.execute(call);
+  await stubborn.answer((await pendingOf(stubborn))[0], true);
+  stubborn.advance(1_000);
+  const given = await stubborn.tools.execute(call);
+  expect([given.outcome, given.errorCode]).toEqual(["failed", "APP_ACTION_UNSUPPORTED"]);
+});
+
+it("[APP-11] an app on the older protocol still works, and is only asked once whether it speaks the newer one", async () => {
+  const s = await setup({ legacy: true });
+  const read = (id: string) =>
+    s.tools.execute(s.call(id, { action: "call", app: "github", tool: "get_me" }));
+  expect((await read("call:old-1")).outcome).toBe("succeeded");
+  const probes = () => s.app.methods.filter((method) => method === "server/discover").length;
+  const before = probes();
+  expect((await read("call:old-2")).outcome).toBe("succeeded");
+  expect(probes()).toBe(before);
 });

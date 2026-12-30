@@ -212,6 +212,7 @@ function intent(overrides: Partial<DeviceActionIntent> = {}): DeviceActionIntent
     disclosure: "none",
     reversible: true,
     undoable: true,
+    alwaysAsk: false,
     ownerPresence: false,
     ownerChoice: null,
     title: { "zh-CN": "添加日程", en: "Add event", ja: "予定を追加" },
@@ -577,6 +578,38 @@ it("[ADR 0370] doing it directly still asks after outside content, for a delete,
     expect(
       await s.authorization.authorize(intent({ toolCallId: "call:do-outside", ownerChoice })),
     ).toMatchObject({ decision: "approval" });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[FILES] overwriting a file or opening a view-only folder asks every time, even when the owner chose to do it directly, and the yes never lasts", async () => {
+  const s = await setup();
+  try {
+    s.addDevice();
+    const ownerChoice = await s.choose("do", "files.find");
+    const file = { action: "files.save", target: { type: "folderId", ref: "folder-1" } };
+    expect(
+      await s.authorization.authorize(
+        intent({
+          ...file,
+          toolCallId: "call:save",
+          alwaysAsk: false,
+          ownerChoice: { ...ownerChoice },
+        }),
+      ),
+    ).toMatchObject({ decision: "allow" });
+    for (const toolCallId of ["call:replace-1", "call:replace-2"]) {
+      expect(
+        await s.authorization.authorize(
+          intent({ ...file, toolCallId, alwaysAsk: true, ownerChoice: { ...ownerChoice } }),
+        ),
+      ).toMatchObject({ decision: "approval" });
+      const pending = (await s.approvals()).find(({ status }) => status === "pending");
+      if (!pending) throw new Error("no approval was raised");
+      expect(pending.recentAuthenticationRequired).toBe(false);
+      await s.respond(pending, "approved");
+    }
   } finally {
     await s.close();
   }

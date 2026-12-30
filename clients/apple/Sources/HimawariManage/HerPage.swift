@@ -66,6 +66,8 @@ public struct HerPage: View {
         case gmail
         case app(String)
         case addApp
+        case addAppByUrl
+        case appClient(AppClientRequest)
         case chatApp(String)
         case devices
         case device(String)
@@ -127,6 +129,8 @@ public struct HerPage: View {
         case tasks
         case vault(VaultRoute)
         case permission(String)
+        case phoneFolders
+        case phoneFolder(String)
 
         var readsOpening: Bool {
             switch self {
@@ -168,6 +172,8 @@ public struct HerPage: View {
             case .gmail: "gmail"
             case .app: "app"
             case .addApp: "add-app"
+            case .addAppByUrl: "add-app-by-url"
+            case .appClient: "app-client"
             case .chatApp: "chat-app"
             case .devices: "devices"
             case .device: "device"
@@ -229,6 +235,8 @@ public struct HerPage: View {
             case .tasks: "tasks"
             case .vault: "vault"
             case .permission: "permission"
+            case .phoneFolders: "phone-folders"
+            case .phoneFolder: "phone-folder"
             }
         }
     }
@@ -247,6 +255,7 @@ public struct HerPage: View {
         confirmKey: DeviceKeySigner,
         listening: (any HerListening)? = nil,
         actions: DeviceActionsModel? = nil,
+        phoneFolders: PhoneFoldersStore? = nil,
         openListening: @escaping () -> Void = {},
         openVoiceprint: @escaping () -> Void = {},
         senses: HerSenses?,
@@ -266,6 +275,7 @@ public struct HerPage: View {
             workspace: HerWorkspace(api: api, confirmKey: confirmKey, passkeyCeremony: passkeyCeremony),
             doors: HerDoors(
                 actions: actions,
+                phoneFolders: phoneFolders,
                 listening: listening,
                 openListening: openListening,
                 openVoiceprint: openVoiceprint,

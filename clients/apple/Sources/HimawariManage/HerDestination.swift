@@ -33,7 +33,15 @@ struct HerDestination: View {
                 VoicePage(listening: listening, openListening: doors.openListening, openVoiceprint: doors.openVoiceprint)
             }
         case .dataAndApps:
-            DataAndAppsPage(connections: workspace.connections, chatApps: workspace.chatApps, agents: workspace.agents, actions: doors.actions, senses: doors.senses)
+            DataAndAppsPage(connections: workspace.connections, chatApps: workspace.chatApps, agents: workspace.agents, actions: doors.actions, senses: doors.senses, phoneFolders: doors.phoneFolders)
+        case .phoneFolders:
+            if let phoneFolders = doors.phoneFolders {
+                PhoneFoldersPage(store: phoneFolders, actions: doors.actions)
+            }
+        case .phoneFolder(let id):
+            if let phoneFolders = doors.phoneFolders {
+                PhoneFolderPage(store: phoneFolders, folderId: id) { path.leave(page) }
+            }
         case .sense(let item):
             if let senses = doors.senses {
                 senses.screen(item, abilities(of: item)) { path.leave(page) }
@@ -68,7 +76,11 @@ struct HerDestination: View {
         case .app(let name):
             AppConnectionPage(store: workspace.connections, name: name) { path.leave(page) }
         case .addApp:
+            OfferedAppsPage(store: workspace.connections, connected: { path.replace(page, with: .app($0)) }, needsClient: { path.append(.appClient($0)) })
+        case .addAppByUrl:
             addApp()
+        case .appClient(let request):
+            AppClientPage(store: workspace.connections, request: request) { path.replace(page, with: .app($0)) }
         case .addSkillApp(let name, let url):
             addApp(NewAppConnection(serverUrl: url, title: name))
         case .devices:

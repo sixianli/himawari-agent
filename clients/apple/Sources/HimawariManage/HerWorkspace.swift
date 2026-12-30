@@ -209,6 +209,7 @@ public final class HerWorkspace {
 
 public struct HerDoors {
     let actions: DeviceActionsModel?
+    let phoneFolders: PhoneFoldersStore?
     let listening: (any HerListening)?
     let openListening: () -> Void
     let openVoiceprint: () -> Void
@@ -226,6 +227,7 @@ public struct HerDoors {
 
     public init(
         actions: DeviceActionsModel?,
+        phoneFolders: PhoneFoldersStore? = nil,
         listening: (any HerListening)? = nil,
         openListening: @escaping () -> Void = {},
         openVoiceprint: @escaping () -> Void = {},
@@ -241,6 +243,7 @@ public struct HerDoors {
         openApprovals: (() -> Void)? = nil
     ) {
         self.actions = actions
+        self.phoneFolders = phoneFolders
         self.listening = listening
         self.openListening = openListening
         self.openVoiceprint = openVoiceprint

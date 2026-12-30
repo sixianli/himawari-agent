@@ -48,23 +48,29 @@ public enum HandoverContent: Sendable, Equatable {
     case link(url: String, title: String?)
     case text(String)
     case image(data: Data, mimeType: String, name: String?)
+    case file(Data, name: String)
 
     public var host: String? {
         switch self {
         case let .page(url, _, _), let .link(url, _): URL(string: url)?.host
-        case .text, .image: nil
+        case .text, .image, .file: nil
         }
     }
 
     public var title: String? {
         switch self {
         case let .page(_, title, _), let .link(_, title): title.flatMap { $0.isEmpty ? nil : $0 }
-        case .text, .image: nil
+        case .text, .image, .file: nil
         }
     }
 
     var writtenAddress: String? {
         if case let .link(url, _) = self { url } else { nil }
+    }
+
+    public static func file(at url: URL) throws -> HandoverContent {
+        guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw HandoverPlanError.empty }
+        return .file(try Data(contentsOf: url, options: .alwaysMapped), name: url.lastPathComponent)
     }
 
     public static func page(from results: [String: Any]) -> HandoverContent? {
@@ -158,6 +164,10 @@ public enum HandoverPlanner {
             return nil
         case let .text(body):
             text = body
+        case let .file(data, _):
+            guard !data.isEmpty else { throw HandoverPlanError.empty }
+            guard data.count <= limit else { throw HandoverPlanError.tooLarge }
+            return HandoverAttachment(name: name, fileName: name, picture: nil, file: data)
         }
         let data = Data(text.utf8)
         guard data.count <= limit else { throw HandoverPlanError.tooLarge }
@@ -174,6 +184,7 @@ public enum HandoverPlanner {
     static func displayName(_ content: HandoverContent) -> String {
         switch content {
         case let .image(_, _, name): return name ?? "image"
+        case let .file(_, name): return name
         case .page, .link: return content.title ?? content.host ?? "page"
         case let .text(text):
             let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text

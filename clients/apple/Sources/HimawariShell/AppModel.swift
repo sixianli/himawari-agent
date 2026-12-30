@@ -3,6 +3,9 @@ import HimawariChat
 import HimawariCore
 import HimawariActions
 import HimawariDesign
+#if os(iOS)
+import HimawariFiles
+#endif
 import HimawariListenUI
 import HimawariManage
 import HimawariSenses
@@ -39,6 +42,7 @@ public final class AppModel {
     public private(set) var setupProblem: SignInProblem?
     public private(set) var chat: ChatStore?
     public private(set) var actions: DeviceActionsModel?
+    public private(set) var phoneFolders: PhoneFoldersStore?
     public private(set) var configuration: DeviceConfiguration?
     public private(set) var senses: SensesModel?
     #if os(iOS)
@@ -390,6 +394,7 @@ public final class AppModel {
         senses?.suspend()
         senses = nil
         actions = nil
+        phoneFolders = nil
         #if os(iOS)
         voiceCalls?.close()
         voiceCalls = nil
@@ -426,6 +431,9 @@ public final class AppModel {
             )
             let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store)
             self.actions = actions
+            #if os(iOS)
+            phoneFolders = PhoneFiles.shared.map { PhoneFoldersStore(keeper: PhoneFolderKeeper(files: $0)) }
+            #endif
             let chat = ChatStore(
                 api: api,
                 store: store,

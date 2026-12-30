@@ -263,6 +263,7 @@ struct MainShell: View {
             confirmKey: model.confirmKey,
             listening: listening,
             actions: actions,
+            phoneFolders: model.phoneFolders,
             openListening: { herListenOpen = true },
             openVoiceprint: { herVoiceprintOpen = true },
             senses: model.senses.map { HerSenses($0) },

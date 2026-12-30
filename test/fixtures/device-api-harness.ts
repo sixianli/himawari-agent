@@ -701,6 +701,7 @@ export async function harness(
   const actionFiles = new ProductionDeviceActionFiles({
     directory: path.join(stateRoot, "data", "device-action-files"),
     action: (id) => repository.deviceActions().read({ ownerId, agentId, id }),
+    handedOver: (deviceId, actionId) => actions.service.sentFile(deviceId, actionId),
     keptMilliseconds: () => perceptionConfiguration.current.actionExpirySeconds * 1000,
     now: () => Date.now(),
   });
