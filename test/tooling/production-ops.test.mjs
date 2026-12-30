@@ -34,6 +34,7 @@ import {
   execRequest,
   liveRequest,
 } from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
+import { installedLibrary } from "../../scripts/install-node-runtime.mjs";
 import { browserAt, ITS_PICTURE } from "../../scripts/operations/browser-walk/browser-at.mjs";
 import { directConfiguration } from "../../scripts/operations/connection-trial.mjs";
 
@@ -4420,7 +4421,10 @@ else if (!held[verb]) process.exit(1);
     const magpie = magpieOnTheHost(directory, { "opencode-go": { keys } });
     const install = path.join(directory, "install");
     const release = path.join(install, "releases/2026-12-30-abcdef0");
-    const dist = path.join(release, "node_modules/@himawari-agent/agent-service/dist");
+    const dist = path.join(
+      installedLibrary(release),
+      "node_modules/@himawari-agent/agent-service/dist",
+    );
     mkdirSync(dist, { recursive: true });
     const heard = path.join(directory, "heard");
     if (knows) writeFileSync(path.join(dist, "try-connections.js"), "");
@@ -4457,6 +4461,18 @@ process.exit(${answers} ? 0 : 1);
       left: readdirSync(secrets).filter((name) => name.startsWith("connection-trial")),
     };
   }
+
+  it("[I-261230-t3x4] looks deep enough to find what it wants where a release is really installed", () => {
+    const library = installedLibrary("/").split("/").filter(Boolean).length;
+    const searches = [
+      ...readFileSync(script, "utf8").matchAll(
+        /find "\$serving" -maxdepth (\d+) [^\n]*?-path '\*\/(node_modules\/[^']+)'/gu,
+      ),
+    ];
+    expect(searches.length).toBeGreaterThan(0);
+    for (const [, depth, wanted] of searches)
+      expect([wanted, Number(depth) >= library + wanted.split("/").length]).toEqual([wanted, true]);
+  });
 
   it("[ADR-0431] tries production without Magpie, then as it is, and leaves neither the key nor a changed service behind", async () => {
     const { status, stdout, stderr, heard, left } = await connectionTrial({});
@@ -5460,7 +5476,7 @@ esac
     const directory = temporary();
     const install = path.join(directory, "opt");
     const release = path.join(install, "releases", "2026-12-10-abc123");
-    const runtime = path.join(release, "runtime");
+    const runtime = installedLibrary(release);
     mkdirSync(path.join(runtime, "node_modules/@himawari-agent/agent-service"), {
       recursive: true,
     });

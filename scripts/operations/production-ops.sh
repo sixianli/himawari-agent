@@ -1025,7 +1025,7 @@ if [[ "$action" == connection-trial ]]; then
   releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
   serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
   serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" | head -1 | cut -d= -f3-)"
-  trial_program="$(find "$serving" -maxdepth 6 -path '*/node_modules/@himawari-agent/agent-service/dist/main.js' 2> /dev/null | head -1)"
+  trial_program="$(find "$serving" -maxdepth 7 -path '*/node_modules/@himawari-agent/agent-service/dist/main.js' 2> /dev/null | head -1)"
   [[ -n "$serving" && -n "$trial_program" && -e "$(dirname "$trial_program")/try-connections.js" ]] \
     || refuse RELEASE_LACKS_COMMAND "the serving release ${serving##*/} cannot try a connection yet; wait for the deploy that carries it" 70
   reach_magpie || refuse CONNECTION_TRIAL_MAGPIE_MISSING "magpie.service names no program that can run" 70
