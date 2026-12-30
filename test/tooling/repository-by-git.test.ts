@@ -38,12 +38,29 @@ function repository(name: string, files: Readonly<Record<string, string>>): stri
   return place;
 }
 
+async function withoutStopping<Done>(work: () => Done | Promise<Done>): Promise<Done> {
+  let turns = 0;
+  const turning = setInterval(() => {
+    turns += 1;
+  }, 1);
+  try {
+    const done = await work();
+    expect(
+      turns,
+      "[I-261231-l66f] 跑 git 时整个程序停住了，连着的 GitHub 连接会断",
+    ).toBeGreaterThan(0);
+    return done;
+  } finally {
+    clearInterval(turning);
+  }
+}
+
 beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), "repository-by-git-"));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-it("把旧版放进考试仓库，去掉不该给的，加上说明，不带以后的历史；考完留下每次合并的改动", () => {
+it("把旧版放进考试仓库，去掉不该给的，加上说明，不带以后的历史；考完留下每次合并的改动", async () => {
   const source = repository("source", {
     ".github/workflows/ci.yml": "on: push\n",
     "src/a.ts": "old\n",
@@ -57,9 +74,11 @@ it("把旧版放进考试仓库，去掉不该给的，加上说明，不带以�
   const doc = path.join(root, "interface.md");
   writeFileSync(doc, "对外的样子\n");
 
-  const startedAt = putOldRepository(
-    { source, commit, removed: [".github"], added: { "docs/接口.md": doc } },
-    remote,
+  const startedAt = await withoutStopping(() =>
+    putOldRepository(
+      { source, commit, removed: [".github"], added: { "docs/接口.md": doc } },
+      remote,
+    ),
   );
 
   git(root, "clone", "--quiet", "exam.git", "work");
@@ -77,7 +96,7 @@ it("把旧版放进考试仓库，去掉不该给的，加上说明，不带以�
     git(work, "push", "--quiet", "origin", "main");
   }
   const kept = path.join(root, "kept");
-  expect(keepChanges(remote, startedAt, kept, (text) => text)).toBe(2);
+  expect(await withoutStopping(() => keepChanges(remote, startedAt, kept, (text) => text))).toBe(2);
   expect(readdirSync(kept)).toEqual(["001.patch", "002.patch"]);
   git(source, "checkout", "--quiet", commit);
   git(source, "apply", path.join(kept, "002.patch"));
