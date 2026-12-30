@@ -140,9 +140,7 @@ struct HeaderFade: View {
     var body: some View {
         GeometryReader { proxy in
             let inset = proxy.safeAreaInsets.top
-            let covered = inset + max(state.sightBottom, DesignTokens.Chat.puckTop + sides.side(atLatest: state.nearLatest))
-            let height = covered + DesignTokens.Chat.edgeHaloRing
-            EdgeFade(.top, height: height, solid: covered / height)
+            EdgeFade(.top, height: inset + DesignTokens.Chat.puckTop + sides.side(atLatest: state.nearLatest) / 2, solid: 0)
                 .offset(y: -inset)
         }
         .animation(.puck(reduceMotion: reduceMotion), value: state.nearLatest)
