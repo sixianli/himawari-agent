@@ -883,6 +883,14 @@ export const governanceMessages = [
         updatedAt: "2026-12-12T00:31:00.000Z",
       },
     ],
+    waits: [
+      {
+        itemId: "r-0123456789",
+        what: "今天的新闻，还没查到",
+        tool: "联网搜索",
+        until: "2026-12-12T15:00:00.000Z",
+      },
+    ],
     more: false,
     generatedAt: "2026-12-12T00:31:00.000Z",
   }),

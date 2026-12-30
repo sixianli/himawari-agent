@@ -12,6 +12,7 @@ import type {
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
   RuntimeToolPort,
+  ThreadWaitNoticesPort,
   ToolActionRegistry,
   ToolRecoveryStorePort,
   ToolRecoveryWait,
@@ -66,7 +67,15 @@ export interface ReadTool {
   readonly onlyReads: () => Promise<boolean>;
 }
 
+export interface RecoveryWaitShown {
+  readonly itemId: string;
+  readonly what: string;
+  readonly tool: string;
+  readonly until: string;
+}
+
 interface WaitContent {
+  readonly runId?: string;
   readonly what: string;
   readonly label: string;
   readonly step: FailedStep;
@@ -136,6 +145,7 @@ export interface ProductionToolRecoveryOptions {
   readonly random?: () => number;
   readonly intervalMs?: number;
   readonly onFailure?: (error: unknown) => void;
+  readonly onChanged?: (threadId: string) => void;
 }
 
 function digest(value: unknown, length = 32): string {
@@ -164,6 +174,13 @@ function clipped(value: string): string {
   return characters.length > WORDS_CHARACTERS
     ? `${characters.slice(0, WORDS_CHARACTERS).join("")}…`
     : value;
+}
+
+function shownTool({ label, step }: WaitContent): string {
+  const app = step.arguments["app"];
+  return typeof app === "string" && app !== ""
+    ? [...app].slice(0, TOOL_NAME_LIMIT).join("")
+    : label;
 }
 
 interface Probe {
@@ -243,6 +260,15 @@ export class ProductionToolRecovery {
     } catch {}
   }
 
+  async #changed(): Promise<void> {
+    try {
+      const threadId = await this.#options.mainThread.read();
+      if (threadId !== undefined) this.#options.onChanged?.(threadId);
+    } catch (error) {
+      this.#fail(error);
+    }
+  }
+
   repeats(invocation: RuntimeToolInvocation): boolean {
     return this.#probing.get(invocation.runId)?.step === stepKey(invocation);
   }
@@ -315,7 +341,12 @@ export class ProductionToolRecovery {
     if (!failed || !row || !(await failed.onlyReads()))
       throw new ToolRecoveryInputError("RECOVERY_STEP_NOT_FOUND");
     const { onlyReads: _confirmed, ...step } = failed;
-    const content: WaitContent = { what, label: row.detail({}, "zh"), step };
+    const content: WaitContent = {
+      runId: invocation.runId,
+      what,
+      label: row.detail({}, "zh"),
+      step,
+    };
     const contentRef = `tool-recovery:${id}`;
     await this.#write(contentRef, content);
     const wait = await this.#options.store.wait({
@@ -347,19 +378,14 @@ export class ProductionToolRecovery {
     const id = textArgument(args["item"], 32);
     textArgument(args["reason"], REASON_LIMIT);
     if (!WAIT_ID_PATTERN.test(id)) throw new ToolRecoveryInputError("RECOVERY_INPUT_INVALID");
-    const now = this.#options.clock.now();
-    const cancelled =
-      (await this.#options.store.cancel({ ...this.#scope, id, now })) ??
-      (await this.#options.store.read({ ...this.#scope, id }));
-    if (cancelled?.status !== "cancelled")
-      throw new ToolRecoveryInputError("RECOVERY_ITEM_NOT_FOUND");
-    return { value: { item: id, status: cancelled.status } };
+    if (!(await this.drop(id))) throw new ToolRecoveryInputError("RECOVERY_ITEM_NOT_FOUND");
+    return { value: { item: id, status: "cancelled" } };
   }
 
   async tick(): Promise<void> {
     const { store, clock } = this.#options;
     const now = clock.now();
-    await store.expire({ ...this.#scope, now });
+    if ((await store.expire({ ...this.#scope, now })) > 0) await this.#changed();
     const known = await store.open({ ...this.#scope, limit: OPEN_LIMIT });
     this.#waitedTools = new Set(
       known.filter(({ status }) => status === "waiting").map(({ tool }) => tool),
@@ -417,7 +443,9 @@ export class ProductionToolRecovery {
       nextTryAt: this.#nextTry(tries + 1, now),
       now,
     });
-    if (wait?.status === "recovered") await this.#tell(wait);
+    if (wait?.status !== "recovered") return;
+    await this.#changed();
+    await this.#tell(wait);
   }
 
   #nextTry(tries: number, now: string): string {
@@ -455,7 +483,10 @@ export class ProductionToolRecovery {
   }
 
   async #waiting(threadId: string): Promise<readonly (ToolRecoveryWait & WaitContent)[]> {
-    if (threadId !== (await this.#options.mainThread.read())) return [];
+    return threadId === (await this.#options.mainThread.read()) ? this.#listed() : [];
+  }
+
+  async #listed(): Promise<readonly (ToolRecoveryWait & WaitContent)[]> {
     const waits = await this.#options.store.list({
       ...this.#scope,
       statuses: ["waiting"],
@@ -467,6 +498,45 @@ export class ProductionToolRecovery {
       if (content) listed.push({ ...wait, ...content });
     }
     return listed;
+  }
+
+  async shown(): Promise<readonly RecoveryWaitShown[]> {
+    return (await this.#listed()).map((wait) => ({
+      itemId: wait.id,
+      what: wait.what,
+      tool: shownTool(wait),
+      until: wait.expiresAt,
+    }));
+  }
+
+  async notices(
+    input: Parameters<ThreadWaitNoticesPort["notices"]>[0],
+  ): ReturnType<ThreadWaitNoticesPort["notices"]> {
+    const { ownerId, agentId } = this.#options;
+    const notices = new Map<string, { itemId: string; tool: string }[]>();
+    if (input.ownerId !== ownerId || input.agentId !== agentId) return notices;
+    const answers = new Map<string, string>();
+    for (const { role, runId, id } of input.messages)
+      if (role === "agent" && runId) answers.set(runId, id);
+    for (const wait of await this.#waiting(input.threadId)) {
+      const answer = wait.runId && answers.get(wait.runId);
+      if (!answer) continue;
+      notices.set(answer, [
+        ...(notices.get(answer) ?? []),
+        { itemId: wait.id, tool: shownTool(wait) },
+      ]);
+    }
+    return notices;
+  }
+
+  async drop(id: string): Promise<boolean> {
+    if (!WAIT_ID_PATTERN.test(id)) return false;
+    const now = this.#options.clock.now();
+    if (await this.#options.store.cancel({ ...this.#scope, id, now })) {
+      await this.#changed();
+      return true;
+    }
+    return (await this.#options.store.read({ ...this.#scope, id }))?.status === "cancelled";
   }
 
   async waitingFor(threadId: string): Promise<readonly RunEndingWait[]> {

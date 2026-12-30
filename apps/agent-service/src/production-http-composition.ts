@@ -15,6 +15,7 @@ import type {
   ThreadGatewayInboundMessage,
   ThreadSkillNoticesPort,
   ThreadSoulNoticesPort,
+  ThreadWaitNoticesPort,
 } from "@himawari-agent/application";
 import {
   AgentThreadGatewayService,
@@ -438,6 +439,7 @@ export interface ProductionHttpCompositionOptions {
   readonly soulNotices?: ThreadSoulNoticesPort;
   readonly threadSignals?: ThreadSignalHub;
   readonly owedControl?: Pick<ProductionOwedControl, "query" | "execute" | "notices">;
+  readonly waitNotices?: ThreadWaitNoticesPort;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly macChromeCards?: Pick<MacChromeCards, "registerSource" | "attach" | "answered">;
   readonly passwordAsks?: Pick<
@@ -1181,6 +1183,7 @@ export async function createProductionHttpComposition(
     }),
     ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
     ...(options.owedControl ? { owedNotices: options.owedControl } : {}),
+    ...(options.waitNotices ? { waitNotices: options.waitNotices } : {}),
     ...(options.soulNotices ? { soulNotices: options.soulNotices } : {}),
     chatAppTitle,
     messageFiles,
