@@ -101,3 +101,9 @@
 "live.call.unmute" = "取消静音";
 "live.call.end" = "结束通话";
 "live.call.ended" = "通话已结束";
+"live.phone.dialing" = "正在拨号";
+"live.phone.talking" = "在说";
+"live.phone.asking" = "在问你";
+"live.phone.yours" = "你在说";
+"live.phone.over" = "打完了";
+"live.phone.hangUp" = "挂断";

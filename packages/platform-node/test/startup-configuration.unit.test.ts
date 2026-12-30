@@ -414,6 +414,104 @@ describe("strict product configuration", () => {
     });
   });
 
+  describe("phone calls", () => {
+    const phone = {
+      number: "+815012345678",
+      country: "JP",
+      timeZone: "Asia/Tokyo",
+      rates: { FIXED_LINE: { yenHundredths: 1_056, everySeconds: 180 } },
+      mostYenAMonth: 1_500,
+      mostMinutesACall: 10,
+      lateByMostMinutes: 60,
+      talkModelRef: "magpie:some/talker",
+      translateModelRef: "magpie:some/talker",
+      line: {
+        url: "http://127.0.0.1:8088",
+        user: "himawari",
+        secretRef: "phone-line",
+        endpoint: "PJSIP/{number}@line",
+        ringSeconds: 30,
+        incomingApp: "himawari-incoming",
+      },
+      front: {
+        app: "himawari-phone-front",
+        className: "PhoneFront",
+        method: "serve",
+        secretRef: "voice-front",
+        monthlyCreditMicros: 26_000_000,
+        waitSeconds: 600,
+        machines: [{ gpu: "L4", cpu: 4, memoryMiB: 24_576, regionMultiplier: 1, idleSeconds: 2 }],
+      },
+    };
+    const settings = { modelRef: "magpie:jev/jev-1.16", minConfidence: 900, timeoutMs: 8000 };
+    const judgments = {
+      phoneAgreement: settings,
+      phoneFacts: settings,
+      phoneConfirmation: settings,
+    };
+    const withPhone = (change: Record<string, unknown>, without: string[] = []) => {
+      const input = config(path.join(tmpdir(), "himawari-phone"));
+      input["runPolicy"] = {
+        version: "1",
+        memoryLimit: 10,
+        judgments: Object.fromEntries(
+          Object.entries(judgments).filter(([kind]) => !without.includes(kind)),
+        ),
+        phone: { ...phone, ...change },
+      };
+      input["secretReferences"] = [
+        ...(input["secretReferences"] as unknown[]),
+        ...["phone-line", "voice-front-host"]
+          .filter((purpose) => !without.includes(purpose))
+          .map((purpose) => ({
+            ref: purpose.replace("-host", ""),
+            version: "v1",
+            purpose,
+            scope: "agent",
+          })),
+      ];
+      return input;
+    };
+    const parse = (input: Record<string, unknown>) =>
+      parseProductConfiguration(input, "2026-12-24T00:00:00.000Z").runPolicy?.phone;
+
+    it("[ADR-0402] reads the whole phone setting, and leaves phone calls off without it", () => {
+      expect(parse(withPhone({}))).toEqual(phone);
+      expect(parse(config(path.join(tmpdir(), "himawari-no-phone")))).toBeUndefined();
+    });
+
+    it.each([
+      { name: "an unknown field", change: { price: 1 } },
+      { name: "a number without its country", change: { number: "05012345678" } },
+      { name: "no price at all", change: { rates: {} } },
+      { name: "a time zone nobody lives in", change: { timeZone: "Asia/Atlantis" } },
+      {
+        name: "a line on another machine",
+        change: { line: { ...phone.line, url: "http://10.0.0.2:8088" } },
+      },
+      {
+        name: "a line that dials something fixed",
+        change: { line: { ...phone.line, endpoint: "PJSIP/110@line" } },
+      },
+      {
+        name: "no machine to listen and speak",
+        change: { front: { ...phone.front, machines: [] } },
+      },
+    ])("refuses $name", ({ change }) => {
+      expect(() => parse(withPhone(change))).toThrow();
+    });
+
+    it.each([
+      "phone-line",
+      "voice-front-host",
+      "phoneAgreement",
+      "phoneFacts",
+      "phoneConfirmation",
+    ])("[ADR-0402] refuses phone calls without %s", (missing) => {
+      expect(() => parse(withPhone({}, [missing]))).toThrow();
+    });
+  });
+
   describe("voice calls", () => {
     const fastWhilePlanLasts = {
       provider: "opencode-go",

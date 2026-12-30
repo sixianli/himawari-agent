@@ -40,7 +40,6 @@ export interface DeviceVoiceCallLine {
 
 export interface DeviceVoiceCallOptions {
   readonly open: (request: DeviceVoiceCallRequest) => Promise<DeviceVoiceCallLine>;
-  readonly fronts: VoiceFrontLines;
   readonly close: () => Promise<void>;
 }
 
@@ -98,57 +97,50 @@ function joinPhone(socket: WebSocket, line: DeviceVoiceCallLine): void {
   });
 }
 
-export interface DeviceVoiceCallUpgrades {
-  phone(
-    request: IncomingMessage,
-    socket: Duplex,
-    head: Buffer,
-    asked: DeviceVoiceCallRequest,
-  ): Promise<void>;
-  front(request: IncomingMessage, socket: Duplex, head: Buffer): boolean;
-}
-
-export function deviceVoiceCallUpgrades(
-  options: DeviceVoiceCallOptions,
-  closing: AbortSignal,
-): DeviceVoiceCallUpgrades {
+export function deviceVoiceCallUpgrade(options: DeviceVoiceCallOptions, closing: AbortSignal) {
   closing.addEventListener("abort", () => void options.close(), { once: true });
   const phones = new WebSocketServer({
     noServer: true,
     maxPayload: PHONE_FRAME_BYTES,
     perMessageDeflate: false,
   });
+  return async (
+    request: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+    asked: DeviceVoiceCallRequest,
+  ): Promise<void> => {
+    const line = await options.open(asked);
+    if (socket.destroyed) {
+      line.left();
+      return;
+    }
+    phones.handleUpgrade(request, socket, head, (connection) => joinPhone(connection, line));
+  };
+}
+
+export function voiceFrontUpgrade(lines: VoiceFrontLines) {
   const fronts = new WebSocketServer({
     noServer: true,
     maxPayload: FRONT_FRAME_BYTES,
     perMessageDeflate: false,
   });
-  return {
-    async phone(request, socket, head, asked) {
-      const line = await options.open(asked);
-      if (socket.destroyed) {
-        line.left();
-        return;
-      }
-      phones.handleUpgrade(request, socket, head, (connection) => joinPhone(connection, line));
-    },
-    front(request, socket, head) {
-      const line = options.fronts.claim(request.headers.authorization);
-      if (!line) return false;
-      fronts.handleUpgrade(request, socket, head, (connection) => {
-        dropWhenSilent(connection, PING_MS);
-        connection.on("message", (data, binary) =>
-          line.received(binary ? bytes(data) : data.toString()),
-        );
-        connection.on("close", () => line.disconnected());
-        line.connected({
-          send: (frame) => {
-            if (connection.readyState === connection.OPEN) connection.send(frame);
-          },
-          close: () => hangUp(connection, CLOSED_NORMALLY),
-        });
+  return (request: IncomingMessage, socket: Duplex, head: Buffer): boolean => {
+    const line = lines.claim(request.headers.authorization);
+    if (!line) return false;
+    fronts.handleUpgrade(request, socket, head, (connection) => {
+      dropWhenSilent(connection, PING_MS);
+      connection.on("message", (data, binary) =>
+        line.received(binary ? bytes(data) : data.toString()),
+      );
+      connection.on("close", () => line.disconnected());
+      line.connected({
+        send: (frame) => {
+          if (connection.readyState === connection.OPEN) connection.send(frame);
+        },
+        close: () => hangUp(connection, CLOSED_NORMALLY),
       });
-      return true;
-    },
+    });
+    return true;
   };
 }

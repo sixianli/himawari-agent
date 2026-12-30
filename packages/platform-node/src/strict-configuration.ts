@@ -49,6 +49,8 @@ import {
   PERCEPTION_CONFIGURATION_DEFAULTS,
   PERCEPTION_CONFIGURATION_RANGES,
   type PerceptionConfiguration,
+  PHONE_JUDGMENT_KINDS,
+  type PhoneConfiguration,
   type ProductConfiguration,
   type ProjectsGithubConfiguration,
   REAL_EVAL_MODES,
@@ -62,6 +64,7 @@ import {
   SPEECH_ADAPTERS,
   type SpeechAdapter,
   type SpeechConfiguration,
+  supportedTimeZone,
   type ToolRefusalConfiguration,
   type ToolRouteConfiguration,
   type VoiceCallConfiguration,
@@ -533,6 +536,9 @@ function parseSpeechConfiguration(value: unknown): SpeechConfiguration {
     ),
   });
 }
+
+export const VOICE_FRONT_SECRET_PURPOSE = "voice-front-host";
+export const PHONE_LINE_SECRET_PURPOSE = "phone-line";
 
 function parseVoiceCallView(value: unknown, field: string): VoiceCallViewConfiguration {
   const input = record(value, field);
@@ -1007,6 +1013,126 @@ function parseMailbox(value: unknown): NonNullable<RunPolicyConfiguration["mailb
     domain,
     incomingTokenSha256,
     ...(sendingService === undefined ? {} : { sendingService }),
+  });
+}
+
+const PHONE_LINE_ENDPOINT = /^PJSIP\/\{number\}@[A-Za-z0-9_-]{1,64}$/u;
+
+function parsePhone(value: unknown): PhoneConfiguration {
+  const field = "configuration.runPolicy.phone";
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    [
+      "number",
+      "country",
+      "timeZone",
+      "rates",
+      "mostYenAMonth",
+      "mostMinutesACall",
+      "lateByMostMinutes",
+      "talkModelRef",
+      "translateModelRef",
+      "line",
+      "front",
+    ],
+    field,
+  );
+  const number = string(input["number"], `${field}.number`);
+  if (!/^\+[1-9][0-9]{6,14}$/u.test(number))
+    throw invalid(`${field}.number`, "must be a number in the international form");
+  const country = string(input["country"], `${field}.country`);
+  if (!/^[A-Z]{2}$/u.test(country)) throw invalid(`${field}.country`, "must be a country code");
+  const timeZone = string(input["timeZone"], `${field}.timeZone`);
+  if (!supportedTimeZone(timeZone)) throw invalid(`${field}.timeZone`, "must be a time zone");
+  const rates = Object.entries(record(input["rates"], `${field}.rates`)).map(([kind, rate]) => {
+    const at = `${field}.rates.${kind}`;
+    if (!/^[A-Z][A-Z_]{1,31}$/u.test(kind)) throw invalid(at, "must be a kind of phone number");
+    const priced = record(rate, at);
+    rejectUnknown(priced, ["yenHundredths", "everySeconds"], at);
+    return [
+      kind,
+      Object.freeze({
+        yenHundredths: integer(priced["yenHundredths"], `${at}.yenHundredths`, 0, 100_000),
+        everySeconds: integer(priced["everySeconds"], `${at}.everySeconds`, 1, 3600),
+      }),
+    ] as const;
+  });
+  if (rates.length === 0) throw invalid(`${field}.rates`, "must price at least one kind of number");
+  return Object.freeze({
+    number,
+    country,
+    timeZone,
+    rates: Object.freeze(Object.fromEntries(rates)),
+    mostYenAMonth: integer(input["mostYenAMonth"], `${field}.mostYenAMonth`, 0, 100_000),
+    mostMinutesACall: integer(input["mostMinutesACall"], `${field}.mostMinutesACall`, 1, 60),
+    lateByMostMinutes: integer(input["lateByMostMinutes"], `${field}.lateByMostMinutes`, 1, 1440),
+    talkModelRef: safeReference(input["talkModelRef"], `${field}.talkModelRef`),
+    translateModelRef: safeReference(input["translateModelRef"], `${field}.translateModelRef`),
+    line: parsePhoneLine(input["line"], `${field}.line`),
+    front: parsePhoneFront(input["front"], `${field}.front`),
+  });
+}
+
+function parsePhoneLine(value: unknown, field: string): PhoneConfiguration["line"] {
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    ["url", "user", "secretRef", "endpoint", "ringSeconds", "incomingApp"],
+    field,
+  );
+  const url = string(input["url"], `${field}.url`);
+  if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/u.test(url))
+    throw invalid(`${field}.url`, "must be a port on this machine");
+  const endpoint = string(input["endpoint"], `${field}.endpoint`);
+  if (!PHONE_LINE_ENDPOINT.test(endpoint))
+    throw invalid(`${field}.endpoint`, "must be PJSIP/{number}@ and the name of the line");
+  return Object.freeze({
+    url,
+    user: safeReference(input["user"], `${field}.user`),
+    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+    endpoint,
+    ringSeconds: integer(input["ringSeconds"], `${field}.ringSeconds`, 5, 120),
+    incomingApp: safeReference(input["incomingApp"], `${field}.incomingApp`),
+  });
+}
+
+function parsePhoneFront(value: unknown, field: string): PhoneConfiguration["front"] {
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    ["app", "className", "method", "secretRef", "monthlyCreditMicros", "waitSeconds", "machines"],
+    field,
+  );
+  const { machines } = input;
+  if (!Array.isArray(machines) || machines.length === 0)
+    throw invalid(`${field}.machines`, "must name at least one machine");
+  return Object.freeze({
+    app: safeReference(input["app"], `${field}.app`),
+    className: safeReference(input["className"], `${field}.className`),
+    method: safeReference(input["method"], `${field}.method`),
+    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+    monthlyCreditMicros: integer(
+      input["monthlyCreditMicros"],
+      `${field}.monthlyCreditMicros`,
+      0,
+      1_000_000_000,
+    ),
+    waitSeconds: integer(input["waitSeconds"], `${field}.waitSeconds`, 10, 3600),
+    machines: Object.freeze(
+      machines.map((machine, index) => {
+        const at = `${field}.machines[${index}]`;
+        const read = record(machine, at);
+        rejectUnknown(read, ["gpu", "cpu", "memoryMiB", "regionMultiplier", "idleSeconds"], at);
+        return Object.freeze({
+          gpu: safeReference(read["gpu"], `${at}.gpu`),
+          cpu: integer(read["cpu"], `${at}.cpu`, 1, 64),
+          memoryMiB: integer(read["memoryMiB"], `${at}.memoryMiB`, 1024, 524_288),
+          regionMultiplier: nonNegativeNumber(read["regionMultiplier"], `${at}.regionMultiplier`),
+          idleSeconds: integer(read["idleSeconds"], `${at}.idleSeconds`, 0, 3600),
+        });
+      }),
+    ),
   });
 }
 
@@ -1620,6 +1746,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "proactive",
       "appConnections",
       "mailbox",
+      "phone",
       "importDuplicates",
       "realEval",
       "inbox",
@@ -1675,6 +1802,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       ? {}
       : { appConnections: parseAppConnections(input["appConnections"]) }),
     ...(input["mailbox"] === undefined ? {} : { mailbox: parseMailbox(input["mailbox"]) }),
+    ...(input["phone"] === undefined ? {} : { phone: parsePhone(input["phone"]) }),
     ...(input["realEval"] === undefined ? {} : { realEval: parseRealEval(input["realEval"]) }),
     ...(input["inbox"] === undefined ? {} : { inbox: parseInbox(input["inbox"]) }),
     ...(input["userComputers"] === undefined
@@ -2055,6 +2183,27 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
     const descriptor = modelDescriptors.find(({ ref }) => ref === speech.magpieModelRef);
     if (!descriptor || descriptor.provider !== "magpie" || descriptor.role !== "primary")
       throw invalid("configuration.speech.magpieModelRef", "must name a configured Magpie model");
+  }
+  const phone = runPolicy?.phone;
+  if (phone) {
+    assertIdentitySecretReference(
+      secretReferences,
+      phone.line.secretRef,
+      PHONE_LINE_SECRET_PURPOSE,
+      "configuration.runPolicy.phone.line.secretRef",
+    );
+    assertIdentitySecretReference(
+      secretReferences,
+      phone.front.secretRef,
+      VOICE_FRONT_SECRET_PURPOSE,
+      "configuration.runPolicy.phone.front.secretRef",
+    );
+    for (const kind of PHONE_JUDGMENT_KINDS)
+      if (!runPolicy?.judgments?.[kind])
+        throw invalid(
+          "configuration.runPolicy.phone",
+          `requires configuration.runPolicy.judgments.${kind}, which checks what a call agrees to`,
+        );
   }
   const review = runPolicy?.automaticReview;
   if (review) {

@@ -901,6 +901,7 @@ export class ProductThreadGatewayAdapter
               soulNotices: soulNotices.get(message.id) ?? [],
               fromChatApp: chatAppTitle(message.fromChatApp),
               sentToChatApp: chatAppTitle(message.sentToChatApp),
+              answersBelow: message.answersBelow ?? null,
               owedNotices: owedNotices.get(message.id) ?? [],
               waitNotices: waitNotices.get(message.id) ?? [],
             })),

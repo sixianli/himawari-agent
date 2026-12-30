@@ -21,6 +21,8 @@ const readRoundFacts = async ({ runIds }: { readonly runIds: readonly string[] }
     runId,
     messageId: `message:${runId}`,
     forMessageId: `message:${runId}`,
+    foldedInto: null,
+    answer: null,
     receivedAt: at(0),
     startedAt: at(0),
     claimedAt: at(0),

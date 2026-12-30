@@ -136,7 +136,7 @@
   {
     "file": "Sources/HimawariChat/MessageFilesView.swift",
     "code": "pressable-button",
-    "count": 2,
+    "count": 1,
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
@@ -152,10 +152,10 @@
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariChat/Receipt.swift",
+    "file": "Sources/HimawariChat/AnswerPlaceMarks.swift",
     "code": "pressable-button",
     "count": 1,
-    "why": "气泡下面一行小字当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0418）"
+    "why": "气泡下面一行小字当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0430）"
   },
   {
     "file": "Sources/HimawariChat/ReplyQuote.swift",

@@ -21,7 +21,6 @@ import {
   type ThreadGatewayCommand,
   threadGatewayMessageSchema,
 } from "@himawari-agent/gateway-contracts";
-import { VoiceFrontLines } from "@himawari-agent/platform-node";
 import type { LiveCalls } from "./live-calls.js";
 import {
   type AskAheadPort,
@@ -95,7 +94,6 @@ export interface ProductionVoiceOptions {
 
 export interface ProductionVoice {
   readonly calls: ProductionVoiceCalls;
-  readonly fronts: VoiceFrontLines;
 }
 
 function approvalTitle(approval: GovernedApprovalRequest): string {
@@ -211,5 +209,5 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
       return { brain, reading: thread };
     },
   });
-  return { calls, fronts: new VoiceFrontLines() };
+  return { calls };
 }

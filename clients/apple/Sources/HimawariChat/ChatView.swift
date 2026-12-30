@@ -333,7 +333,7 @@ public struct ChatView: View {
                 header
             }
             Spacer(minLength: 0)
-            if !showsBrowser { JumpToLatestSpot(state: transcriptState) }
+            if !showsBrowser { JumpToLatestSpot(state: transcriptState, words: { store.wordsSaid($0, in: threadId) }, jump: { jump(to: $0) }) }
             if let toast {
                 ChatToast(text: toast)
                     .padding(.bottom, DesignTokens.Chat.copiedToastLift)
@@ -630,10 +630,14 @@ public struct ChatView: View {
 
     private var withFeed: some View {
         withCall
+            .onChange(of: store.roundsUnderWay(in: threadId)) { before, _ in
+                reportDone(since: before)
+                transcriptState.expect(store.roundsFinished(since: before, in: threadId))
+            }
+            .onChange(of: store.answers(ofRounds: transcriptState.expected, in: threadId)) { _, arrived in transcriptState.finished(arrived) }
             .onChange(of: store.messages(in: threadId).count) { _, _ in
                 transcriptState.picking?.keep(Set(store.messages(in: threadId).map(ChatRounds.id)))
             }
-            .onChange(of: store.roundsUnderWay(in: threadId)) { before, _ in reportDone(since: before) }
             .onChange(of: store.workingRun(in: threadId)?.runId) { _, _ in stopOnceTheRunAppears() }
             .onChange(of: store.isAnswering(in: threadId)) { _, _ in stopOnceTheRunAppears() }
             .task(id: toastCount) {
@@ -686,7 +690,7 @@ public struct ChatView: View {
                 }
             }
             .sheet(item: $shownReceipt) { shown in
-                ReceiptSheet(store: store, threadId: threadId, messageId: shown.id, place: placeWords) { shownReceipt = nil }
+                ReceiptSheet(store: store, threadId: threadId, messageId: shown.id) { shownReceipt = nil }
                     .roomOnMac()
                     .presentationDetents([.medium, .large])
                     .presentationCornerRadius(DesignTokens.Radius.sheetTop)
@@ -732,7 +736,7 @@ public struct ChatView: View {
         if draft.hasWords { deliver(draft.text) }
     }
 
-    private func menu(for message: ThreadMessage) -> MessageMenuActions? {
+    private func menu(for message: ThreadMessage, choices: WordsChoices? = nil) -> MessageMenuActions? {
         guard message.role != .system, let raw = store.texts[message.contentRef] else { return nil }
         let fromAgent = message.role == .agent
         return MessageMenuActions(
@@ -742,9 +746,26 @@ public struct ChatView: View {
             quote: { range, shown in quote(range, of: shown, in: message, written: raw) },
             why: explains(message) ? { shownWhy = ShownWhy(message: message, spoken: explainsSpoken(message)) } : nil,
             steps: stepsAction(for: message),
+            words: choices.map { wordsActions(for: message.messageId, choices: $0) },
             delete: !deletesRounds ? nil : { askToDelete([ChatRounds.id(of: message)]) },
             sentAt: BubbleDates.date(message.committedAt)
         )
+    }
+
+    private func wordsActions(for messageId: String, choices: WordsChoices) -> WordsMenuActions {
+        WordsMenuActions(choices: choices, move: placeWords.map { place in { move(messageId, to: $0, by: place) } }) {
+            shownReceipt = ShownReceipt(id: messageId)
+        }
+    }
+
+    private func move(_ messageId: String, to jobRunId: String?, by place: @escaping PlaceWords) {
+        Task {
+            do {
+                try await store.placeWords(messageId, changing: jobRunId, in: threadId, by: place)
+            } catch {
+                AccessibilityNotification.Announcement(L.text("receipt.failed")).post()
+            }
+        }
     }
 
     private var deletesRounds: Bool { roundDeletion != nil && !insidePage }
@@ -944,6 +965,13 @@ public struct ChatView: View {
         transcriptState.jump(to: messageId, words: words, rowsFromEnd: rows)
     }
 
+    private func follow(_ answer: TranscriptLayout.AnsweredBelow) {
+        switch answer {
+        case let .said(messageId): jump(to: messageId)
+        case .writing: transcriptState.goToLatest()
+        }
+    }
+
     private func jump(_ quote: BubbleQuote) {
         if let target = quote.targetId { jump(to: target, words: quote.picked) }
     }
@@ -961,19 +989,19 @@ public struct ChatView: View {
 
     private var rowActions: ChatRowActions {
         ChatRowActions(
-            menu: { menu(for: $0) },
+            menu: { menu(for: $0, choices: $1) },
             codeMenu: { codeMenu(for: $0) },
             copyCode: copyToPasteboard,
             choose: { choose(for: $0) },
             jump: { jump(to: $0) },
+            follow: follow,
             jumpToQuote: jump,
             retry: { id in Task { await store.retry(id) } },
             tryAgain: startAgain.map { start in { runId in tryAgain(runId, by: start) } },
             discard: { id in Task { await store.discard(id) } },
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
             openFile: { openFile($0, in: $1) },
-            fileChanges: fileChanges.map { changes in changes.counts },
-            openFileChanges: fileChanges == nil ? nil : { changing = $0 },
+            openFileChanges: Self.changesFromTheCard && fileChanges != nil ? { changing = $0 } : nil,
             noteChanges: fileChanges,
             openNote: fileChanges == nil ? nil : { noting = $0 },
             openApprovals: openApprovals,
@@ -996,7 +1024,6 @@ public struct ChatView: View {
                 ))
             },
             openSteps: { runId in shownSteps = ShownSteps(id: runId, runId: runId) },
-            openReceipt: { shownReceipt = ShownReceipt(id: $0) },
             streamingBubble: { [store, threadId, transcriptState] runId, quote, width, selecting in
                 AnyView(StreamingBubble(store: store, threadId: threadId, runId: runId, quote: quote, jump: jump, maxWidth: width, selecting: selecting, select: { select(runId) }, endSelect: { transcriptState.selecting = nil }))
             },
@@ -1009,10 +1036,23 @@ public struct ChatView: View {
         )
     }
 
+    #if os(iOS)
+    private static let changesFromTheCard = false
+    #else
+    private static let changesFromTheCard = true
+    #endif
+
+    #if os(iOS)
+    private func changesPage(of file: MessageFile) -> (@MainActor @Sendable () -> AnyView)? {
+        guard file.hasEarlierVersions, let page = fileChanges?.page else { return nil }
+        return { page(file) }
+    }
+    #endif
+
     private func openFile(_ file: MessageFile, in group: [MessageFile]) {
         #if os(iOS)
         let items = group.map { member in
-            FileViewerItem(id: member.fileId, name: member.name, mediaType: member.mediaType, sizeBytes: member.sizeBytes, ownerKind: member.kind) { [store] in
+            FileViewerItem(id: member.fileId, name: member.name, mediaType: member.mediaType, sizeBytes: member.sizeBytes, ownerKind: member.kind, changes: changesPage(of: member)) { [store] in
                 try await store.openCopy(of: member)
             }
         }
@@ -1269,18 +1309,18 @@ public struct ChatView: View {
 }
 
 struct ChatRowActions {
-    let menu: (ThreadMessage) -> MessageMenuActions?
+    let menu: (ThreadMessage, WordsChoices?) -> MessageMenuActions?
     let codeMenu: (ThreadMessage) -> (String) -> MessageMenuActions?
     let copyCode: (String) -> Void
     let choose: (ThreadMessage) -> (@MainActor (MessageOptions.Item) async throws -> Void)?
     let jump: (String) -> Void
+    let follow: (TranscriptLayout.AnsweredBelow) -> Void
     let jumpToQuote: (BubbleQuote) -> Void
     let retry: (String) -> Void
     let tryAgain: ((String) -> Void)?
     let discard: (String) -> Void
     let showExecution: (String) async -> Void
     let openFile: (_ file: MessageFile, _ group: [MessageFile]) -> Void
-    let fileChanges: (@MainActor (MessageFile) async -> FileChangeCounts?)?
     let openFileChanges: ((MessageFile) -> Void)?
     let noteChanges: ChatFileChanges?
     let openNote: ((NotedFiles) -> Void)?
@@ -1291,7 +1331,6 @@ struct ChatRowActions {
     let linkMentions: (@MainActor (_ text: String, _ projectIds: [String]) -> String)?
     let browserPreview: ((String) -> AnyView)?
     let openSteps: (String) -> Void
-    let openReceipt: (String) -> Void
     let streamingBubble: (_ runId: String, _ quote: BubbleQuote?, _ width: CGFloat, _ selecting: Bool) -> AnyView
     let captionBubble: ((_ spot: VoiceCaptions.Spot, _ herWidth: CGFloat, _ ownerWidth: CGFloat) -> AnyView)?
     let endSelect: () -> Void
@@ -1299,7 +1338,6 @@ struct ChatRowActions {
     let putBack: () -> Void
 
     struct Offers: Equatable, Sendable {
-        let fileChanges: Bool
         let openFileChanges: Bool
         let openApprovals: Bool
         let approvalCard: Bool
@@ -1309,7 +1347,6 @@ struct ChatRowActions {
 
     var offers: Offers {
         Offers(
-            fileChanges: fileChanges != nil,
             openFileChanges: openFileChanges != nil,
             openApprovals: openApprovals != nil,
             approvalCard: approvalCard != nil,
@@ -1323,6 +1360,7 @@ struct ChatRowView: View, Equatable {
     nonisolated let model: ChatRowModel
     let actions: ChatRowActions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric private var textScale: CGFloat = 1
 
     nonisolated static func == (lhs: ChatRowView, rhs: ChatRowView) -> Bool {
         lhs.model == rhs.model
@@ -1339,17 +1377,17 @@ struct ChatRowView: View, Equatable {
                 content
             }
         }
-        .padding(.top, Self.gap(model.placement.gapAbove))
+        .padding(.top, gap(model.placement.gapAbove))
     }
 
-    private static func gap(_ gap: BubbleGap) -> CGFloat {
-        switch gap {
-        case .none: 0
-        case .inGroup: DesignTokens.Chat.bubbleGroupGap
-        case .newSpeaker: DesignTokens.Chat.bubbleSpeakerGap
-        case .aroundStep: DesignTokens.Chat.bubbleStepGap
-        case .underItsStep: DesignTokens.Chat.bubbleUnderStepGap
+    private func gap(_ gap: BubbleGap) -> CGFloat {
+        let distance = switch gap {
+        case .none: CGFloat.zero
+        case .sameMatter: DesignTokens.Chat.bubbleSameMatterGap
+        case .answer: DesignTokens.Chat.bubbleAnswerGap
+        case .newMatter: DesignTokens.Chat.bubbleNewMatterGap
         }
+        return distance * min(max(textScale, 1), DesignTokens.Chat.bubbleGapLargestScale)
     }
 
     private var flashesWhole: Bool {
@@ -1374,7 +1412,7 @@ struct ChatRowView: View, Equatable {
                     if message.role == .agent, let runId = message.runId { await actions.showExecution(runId) }
                 }
         case let .receipt(receipt):
-            ReceiptLine(receipt: receipt, maxWidth: model.ownerWidth) { actions.openReceipt(receipt.messageId) }
+            ReceiptLine(receipt: receipt, maxWidth: model.ownerWidth)
         case let .job(job):
             if job.line.isFailed, let tryAgain = actions.tryAgain {
                 VStack(alignment: .leading, spacing: DesignTokens.ProcessRow.gap) {
@@ -1419,7 +1457,9 @@ struct ChatRowView: View, Equatable {
 
     @ViewBuilder
     private func jobRow(_ job: JobRow) -> some View {
-        if job.line == .waiting, actions.approvalCard == nil, let open = actions.openApprovals {
+        if let answer = job.answeredBelow {
+            AnsweredBelowLine { actions.follow(answer) }
+        } else if job.line == .waiting, actions.approvalCard == nil, let open = actions.openApprovals {
             Button(action: open) {
                 ProcessRowView(line: job.line)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1434,8 +1474,7 @@ struct ChatRowView: View, Equatable {
                 hasSteps: job.hasSteps,
                 refusal: job.refusal,
                 inset: DesignTokens.Chat.bubblePaddingX,
-                openSteps: { actions.openSteps(job.runId) },
-                showResult: job.resultId.map { result in { actions.jump(result) } }
+                openSteps: { actions.openSteps(job.runId) }
             )
             .task(id: job.runId) { await actions.showExecution(job.runId) }
         }
@@ -1448,18 +1487,18 @@ struct ChatRowView: View, Equatable {
         case .agent where message.moved?.direction == .toMain:
             MovedToMainLine()
         case .agent:
-            VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
-                VStack(spacing: DesignTokens.Chat.bubbleGroupGap) {
+            VStack(alignment: .leading, spacing: gap(.sameMatter)) {
+                VStack(spacing: gap(.sameMatter)) {
                     if let app = message.sentToChatApp {
                         ChatAppCaption(text: L.format("chat.sent.to.app", app), side: .her)
                     }
-                    HerBubble(text: actions.linkMentions?(text, message.projects) ?? text, quote: model.quote, jump: actions.jumpToQuote, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, pointed: model.pointed, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                    HerBubble(text: actions.linkMentions?(text, message.projects) ?? text, quote: model.quote, jump: actions.jumpToQuote, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message, nil), selecting: model.selecting, pointed: model.pointed, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
                 }
                 if let ending = message.call?.ending {
                     VoiceCutLine(ending: ending)
                 }
                 if !message.files.isEmpty {
-                    MessageFilesView(files: message.files, open: actions.openFile, changes: actions.fileChanges, openChanges: actions.openFileChanges)
+                    MessageFilesView(files: message.files, open: actions.openFile, openChanges: actions.openFileChanges)
                         .frame(maxWidth: model.herWidth, alignment: .leading)
                 }
                 if let card = actions.projectCard {
@@ -1500,7 +1539,7 @@ struct ChatRowView: View, Equatable {
         case .owner where message.chosenFrom != nil:
             ChosenOptionBubble(text: text, maxWidth: model.ownerWidth, sentAt: BubbleDates.date(message.committedAt))
         case .owner:
-            VStack(spacing: DesignTokens.Chat.bubbleGroupGap) {
+            VStack(spacing: gap(.sameMatter)) {
                 if let app = message.fromChatApp {
                     ChatAppCaption(text: L.format("chat.from.app", app), side: .owner)
                 }
@@ -1510,7 +1549,7 @@ struct ChatRowView: View, Equatable {
                 if let moved = message.moved, moved.direction == .fromProject {
                     ChatAppCaption(text: L.format("chat.said.in.project", moved.project), side: .owner)
                 }
-                OwnerBubble(text: text, quote: model.quote, jump: actions.jumpToQuote, maxWidth: model.ownerWidth, menu: actions.menu(message), selecting: model.selecting, pointed: model.pointed, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                OwnerBubble(text: text, quote: model.quote, jump: actions.jumpToQuote, maxWidth: model.ownerWidth, menu: actions.menu(message, model.choices), selecting: model.selecting, pointed: model.pointed, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
                 if message.moved?.direction == .toMain {
                     MovedToMainLine()
                 }

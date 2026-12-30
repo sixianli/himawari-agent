@@ -2,10 +2,11 @@ import {
   type PhoneCallCard,
   PhoneCallDesk,
   type PhoneCallDeskOptions,
-  type PhoneCallFile,
+  PhoneCallPaperStore,
   type PhoneCallPlan,
   type PhoneCallReport,
   type PhoneCallResult,
+  type PhonePlacedFile,
 } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { phoneNumberCheck } from "@himawari-agent/platform-node";
@@ -65,18 +66,18 @@ describe("the desk that places Himawari's phone calls", () => {
     const now = () => new Date().toISOString();
     const { file, store, payloads, protector } = await phoneCallStore(now);
     const rung: string[] = [];
-    const told: PhoneCallFile[] = [];
+    const told: PhonePlacedFile[] = [];
     const failures: unknown[] = [];
     const calls: PhoneCallDeskOptions["call"][] = [];
     let ids = 0;
+    const newId = () => `id-${++ids}`;
     const desk = () => {
       const made = new PhoneCallDesk({
         scope,
         store,
-        payloads,
-        protector,
+        papers: new PhoneCallPaperStore({ scope, payloads, protector, newId }),
         clock: { now },
-        newId: () => `id-${++ids}`,
+        newId,
         checkNumber: phoneNumberCheck({
           country: "JP",
           rates: { FIXED_LINE: { yenHundredths: 1_056, everySeconds: 180 } },
@@ -90,7 +91,7 @@ describe("the desk that places Himawari's phone calls", () => {
           return next(request);
         },
         tell: async (file_) => {
-          told.push(file_);
+          if ("papers" in file_) told.push(file_);
           return true;
         },
         onFailure: (error) => failures.push(error),

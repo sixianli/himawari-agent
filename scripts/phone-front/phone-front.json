@@ -7,7 +7,13 @@
   "monthlyCapUsd": 26,
   "waitForGpuSeconds": 600,
   "startupSeconds": 600,
-  "rehearseSeconds": 420,
+  "callSeconds": 900,
+  "scaledownSeconds": 2,
+  "host": {
+    "className": "PhoneFront",
+    "method": "serve",
+    "secret": { "ref": "voice-front-host", "version": "v1" }
+  },
   "packages": "pipecat-ai[silero]==1.19.0",
   "rehearsal": { "clips": 30, "noise": "noisy" }
 }

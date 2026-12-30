@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { PhoneLineEnding } from "@himawari-agent/application";
+import type { PhoneCaller, PhoneLineEnding } from "@himawari-agent/application";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
 import { AsteriskPhoneLines, PHONE_SOUND_RATE, PhoneCallFront } from "../src/index.js";
@@ -15,12 +15,14 @@ const recorded = JSON.parse(
   readFileSync(new URL("./fixtures/phone-line/asterisk-22.json", import.meta.url), "utf8"),
 ) as {
   readonly calls: Readonly<Record<string, readonly RecordedEvent[]>>;
+  readonly incoming: readonly RecordedEvent[];
   readonly externalMedia: { readonly channelvars: { MEDIA_WEBSOCKET_CONNECTION_ID: string } };
   readonly media: readonly Readonly<Record<string, unknown>>[];
 };
 
 const AUTHORIZATION = `Basic ${Buffer.from("himawari:asterisk-password").toString("base64")}`;
 const servers: Server[] = [];
+const stopTaking: (() => void)[] = [];
 
 class RecordedAsterisk {
   readonly requests: string[] = [];
@@ -32,6 +34,10 @@ class RecordedAsterisk {
     this.requests.push(`${request.method} ${path}`);
     if (request.headers.authorization !== AUTHORIZATION) {
       response.writeHead(401).end();
+      return;
+    }
+    if (path.startsWith("applications/")) {
+      response.end(JSON.stringify({ channel_ids: ["left-over"], bridge_ids: ["left-bridge"] }));
       return;
     }
     if (request.method === "GET") {
@@ -84,6 +90,24 @@ class RecordedAsterisk {
     return `http://127.0.0.1:${(this.#server.address() as AddressInfo).port}`;
   }
 
+  someoneCalls(): void {
+    this.#rest = [...recorded.incoming].filter(({ channel }) => channel.id === "{caller}");
+    this.#tellUntil("StasisStart");
+  }
+
+  callerGoesOnUntil(last: string): void {
+    this.#tellUntil(last);
+  }
+
+  listening(): boolean {
+    return this.#events?.readyState === this.#events?.OPEN && this.#events !== null;
+  }
+
+  stops(): void {
+    this.#events?.terminate();
+    this.#events = null;
+  }
+
   shopHangsUp(): void {
     this.#tellUntil("ChannelDestroyed");
   }
@@ -95,15 +119,16 @@ class RecordedAsterisk {
 
   #tellUntil(last: string): void {
     for (let event = this.#rest.shift(); event; event = this.#rest.shift()) {
-      this.#events?.send(JSON.stringify(event).replaceAll("{app}", this.#app));
+      this.#events?.send(
+        JSON.stringify(event).replaceAll("{app}", this.#app).replaceAll("{caller}", "17.1"),
+      );
       if (event.type === last) return;
     }
   }
 }
 
-async function dialed(number: string) {
+async function installed() {
   const asterisk = new RecordedAsterisk();
-  const happened: string[] = [];
   const failures: unknown[] = [];
   const lines = new AsteriskPhoneLines({
     url: await asterisk.start(),
@@ -111,9 +136,34 @@ async function dialed(number: string) {
     password: async () => "asterisk-password",
     endpoint: (dialedNumber) => `PJSIP/${dialedNumber}/line`,
     ringSeconds: 30,
+    incomingApp: "himawari-incoming",
     requestTimeoutMs: 2_000,
     onFailure: (error) => failures.push(error),
   });
+  return { asterisk, lines, failures };
+}
+
+async function answering() {
+  const { asterisk, lines, failures } = await installed();
+  const callers: PhoneCaller[] = [];
+  const happened: string[] = [];
+  stopTaking.push(lines.takeCalls((caller) => callers.push(caller)));
+  await vi.waitFor(() => expect(asterisk.listening()).toBe(true));
+  asterisk.someoneCalls();
+  await vi.waitFor(() => expect(callers).toHaveLength(1));
+  const answered = () =>
+    (callers[0] as PhoneCaller).answer({
+      talking: () => happened.push("talking"),
+      quiet: () => happened.push("quiet"),
+      sound: () => happened.push("sound"),
+      ended: () => happened.push("ended"),
+    });
+  return { asterisk, failures, callers, happened, answered };
+}
+
+async function dialed(number: string) {
+  const { asterisk, lines, failures } = await installed();
+  const happened: string[] = [];
   const sounds: Uint8Array[] = [];
   const line = await lines.dial(
     { callId: "call-1", number },
@@ -131,6 +181,7 @@ const seconds = (count: number) => new Uint8Array(count * PHONE_SOUND_RATE * 2);
 
 afterEach(async () => {
   vi.useRealTimers();
+  for (const stop of stopTaking.splice(0)) stop();
   for (const server of servers.splice(0)) {
     server.closeAllConnections();
     server.close();
@@ -200,6 +251,54 @@ describe("[ADR-0402] the phone line, against what a real Asterisk answered", () 
     await vi.waitFor(() =>
       expect(asterisk.requests).toContain("DELETE channels/himawari-call-1-shop"),
     );
+    expect(failures).toHaveLength(1);
+  });
+
+  it("hangs up callers nobody was listening to, answers the next one and hears them talk and leave", async () => {
+    const { asterisk, failures, callers, happened, answered } = await answering();
+    expect(asterisk.requests).toEqual([
+      "GET applications/himawari-incoming",
+      "DELETE channels/left-over",
+      "DELETE bridges/left-bridge",
+    ]);
+    expect(callers[0]?.number).toBe("0335411151");
+    await answered();
+    expect(asterisk.requests.slice(-2)).toEqual([
+      "POST channels/17.1/answer",
+      "POST bridges/himawari-17.1/addChannel",
+    ]);
+    asterisk.sound?.send(Buffer.alloc(640));
+    await vi.waitFor(() => expect(happened).toEqual(["sound"]));
+    asterisk.callerGoesOnUntil("ChannelTalkingFinished");
+    await vi.waitFor(() => expect(happened).toEqual(["sound", "talking", "quiet"]));
+    asterisk.callerGoesOnUntil("StasisEnd");
+    await vi.waitFor(() => expect(happened.at(-1)).toBe("ended"));
+    await vi.waitFor(() =>
+      expect(asterisk.requests.slice(-3)).toEqual([
+        "DELETE channels/17.1",
+        "DELETE channels/himawari-17.1-sound",
+        "DELETE bridges/himawari-17.1",
+      ]),
+    );
+    expect(failures).toEqual([]);
+  });
+
+  it("turns a caller away without answering, and answers nobody who already hung up", async () => {
+    const { asterisk, callers, answered } = await answering();
+    await callers[0]?.turnAway();
+    await vi.waitFor(() => expect(asterisk.requests).toContain("DELETE channels/17.1"));
+    await expect(answered()).rejects.toThrow("ASTERISK_CALLER_GONE");
+    expect(asterisk.requests).not.toContain("POST channels/17.1/answer");
+  });
+
+  it("ends the call and listens again when Asterisk restarts", async () => {
+    const { asterisk, failures, callers, happened, answered } = await answering();
+    await answered();
+    asterisk.stops();
+    await vi.waitFor(() => expect(happened).toEqual(["ended"]));
+    await vi.waitFor(() => expect(asterisk.listening()).toBe(true), { timeout: 4_000 });
+    asterisk.someoneCalls();
+    await vi.waitFor(() => expect(callers).toHaveLength(2));
     expect(failures).toHaveLength(1);
   });
 

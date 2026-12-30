@@ -101,3 +101,9 @@
 "live.call.unmute" = "消音を解除";
 "live.call.end" = "通話を終了";
 "live.call.ended" = "通話が終わりました";
+"live.phone.dialing" = "発信中";
+"live.phone.talking" = "話しています";
+"live.phone.asking" = "あなたに確認中";
+"live.phone.yours" = "あなたが話しています";
+"live.phone.over" = "通話が終わりました";
+"live.phone.hangUp" = "電話を切る";

@@ -12,6 +12,11 @@ import {
   deviceBrowserChromeUpgrade,
 } from "./device-browser-chrome.js";
 import {
+  DEVICE_PHONE_CALL_PATH,
+  type DevicePhoneCallPort,
+  devicePhoneCallUpgrade,
+} from "./device-phone-call.js";
+import {
   DEVICE_PROGRAM_CONNECTION_PATH,
   type DeviceProgramPort,
   deviceProgramConnections,
@@ -21,13 +26,15 @@ import { DeviceSignatureError } from "./device-request-signature.js";
 import {
   DEVICE_VOICE_CALL_PATH,
   type DeviceVoiceCallOptions,
-  deviceVoiceCallUpgrades,
+  deviceVoiceCallUpgrade,
   readVoiceCallQuery,
   VOICE_FRONT_SOCKET_PATH,
+  voiceFrontUpgrade,
 } from "./device-voice-call.js";
 import type { PairedDeviceService } from "./paired-device-service.js";
 import { socketsOfService } from "./service-closing-sockets.js";
 import { dropWhenSilent } from "./socket-heartbeat.js";
+import type { VoiceFrontLines } from "./voice-front-lines.js";
 
 export const DEVICE_BROWSER_LIVE_PATH =
   /^\/api\/device\/v1\/threads\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/browser\/live$/u;
@@ -65,7 +72,9 @@ export interface DeviceBrowserLiveOptions {
   readonly open?: (request: DeviceBrowserLiveRequest) => Promise<DeviceBrowserLive>;
   readonly chrome?: DeviceBrowserChromeOptions;
   readonly voice?: DeviceVoiceCallOptions;
+  readonly voiceFronts?: VoiceFrontLines;
   readonly program?: Pick<DeviceProgramPort, "connect">;
+  readonly phone?: DevicePhoneCallPort;
 }
 
 class LiveRefused extends Error {
@@ -179,9 +188,13 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
   const chrome = options.chrome
     ? deviceBrowserChromeUpgrade(options.chrome, options.closing)
     : null;
-  const voice = options.voice ? deviceVoiceCallUpgrades(options.voice, options.closing) : null;
+  const joinCall = options.voice ? deviceVoiceCallUpgrade(options.voice, options.closing) : null;
+  const joinFront = options.voiceFronts ? voiceFrontUpgrade(options.voiceFronts) : null;
   const connectProgram = deviceProgramConnections(options.closing);
   const { program } = options;
+  const watchPhoneCall = options.phone
+    ? devicePhoneCallUpgrade(options.phone, options.closing)
+    : null;
   const authenticated = (request: IncomingMessage, path: string, rawQuery: string) =>
     options.devices.authenticate({
       request: {
@@ -214,17 +227,17 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
           if (refused !== null) throw new LiveRefused(refused);
           return;
         }
-        if (path === VOICE_FRONT_SOCKET_PATH && voice) {
+        if (path === VOICE_FRONT_SOCKET_PATH && joinFront) {
           if (rawQuery !== "") throw new LiveRefused(400);
-          if (!voice.front(request, socket, head)) throw new LiveRefused(401);
+          if (!joinFront(request, socket, head)) throw new LiveRefused(401);
           return;
         }
         const calledThreadId = DEVICE_VOICE_CALL_PATH.exec(path)?.[1];
-        if (calledThreadId && request.method === "GET" && voice) {
+        if (calledThreadId && request.method === "GET" && joinCall) {
           const asked = readVoiceCallQuery(rawQuery);
           if (!asked) throw new LiveRefused(400);
           const { authentication, device } = await authenticated(request, path, rawQuery);
-          await voice.phone(request, socket, head, {
+          await joinCall(request, socket, head, {
             authentication,
             deviceId: device.id,
             threadId: calledThreadId,
@@ -247,6 +260,14 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
             throw new LiveRefused(503);
           }
           connectProgram(request, socket, head, connected);
+          return;
+        }
+        const callId = DEVICE_PHONE_CALL_PATH.exec(path)?.[1];
+        if (callId && request.method === "GET" && watchPhoneCall) {
+          if (rawQuery !== "") throw new LiveRefused(400);
+          const { authentication } = await authenticated(request, path, rawQuery);
+          if (socket.destroyed || options.closing.aborted) throw new LiveRefused(503);
+          watchPhoneCall(request, socket, head, { authentication, callId });
           return;
         }
         const threadId = DEVICE_BROWSER_LIVE_PATH.exec(path)?.[1];

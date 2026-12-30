@@ -122,6 +122,8 @@ export interface RoundFacts {
   readonly setAside: boolean;
   readonly sourceKind: string | null;
   readonly receipt: OwnerWordsReceiptFacts | null;
+  readonly foldedInto: MessageId | null;
+  readonly answer: { readonly below: boolean; readonly startedAt: string } | null;
 }
 
 export const OWNER_WORDS_MEANT = Object.freeze([
@@ -573,6 +575,12 @@ export interface ThreadRepositoryPort {
     threadId: ThreadId,
   ): Promise<readonly ThreadRunSummaryRecord[]>;
   readRoundFacts(query: RoundFactsQuery): Promise<readonly RoundFacts[]>;
+  noteAnswerStarted(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+    readonly startedAt: string;
+  }): Promise<void>;
   decideOwnerWords(input: DecideOwnerWordsInput): Promise<void>;
   markOwnerWords(
     input: MarkOwnerWordsInput & { readonly as: "held" | "heard" },
