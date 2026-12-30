@@ -26,6 +26,7 @@ import {
   TOOL_RESULT_PASSWORD_ASK_FILE_UNSUPPORTED,
   TOOL_RESULT_PASSWORD_ASK_LEFT,
 } from "@himawari-agent/prompt-catalog";
+import type { OwnerScopeAsk } from "./owner-scope-authorization.js";
 import {
   computerWorkspaceTarget,
   type ProductionComputerTools,
@@ -141,7 +142,7 @@ export function asksForPassword(approval: ApprovalRequest): boolean {
 export interface PasswordAskAccess {
   readonly targets: readonly { readonly type: string; readonly ref: string }[];
   readonly step: string;
-  readonly askUntil: string;
+  readonly ask: OwnerScopeAsk;
   readonly display: () => Promise<ApprovalDisplayInput>;
 }
 
@@ -314,7 +315,7 @@ export class ProductionPasswordAsks {
     await leave({
       step: PASSWORD_ASK_STEP,
       targets: [{ type: APPROVAL_PASSWORD_TARGET, ref: ask.use }],
-      askUntil: APPROVAL_HAND_OVER_UNTIL,
+      ask: { until: APPROVAL_HAND_OVER_UNTIL, answerGoesTo: "program" },
       display: async () => {
         const display = passwordAskDisplay(locale, ask, why);
         return {

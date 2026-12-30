@@ -671,7 +671,7 @@ function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
 function phoneCallApproval(access: PhoneCallAccess): OwnerScopeIntentExtras {
   return {
     targets: [{ type: "phone-number", ref: access.number }],
-    askUntil: access.askUntil,
+    ask: { until: access.askUntil, answerGoesTo: "run" },
     display: async () => ({
       displayTitle: `打电话给${access.shop}`,
       bodyPreview: approvalBodyPreview(
@@ -709,7 +709,7 @@ function skillApproval(approval: SkillWriteApproval): OwnerScopeIntentExtras {
 function projectApproval(approval: ProjectApproval, askUntil: string): OwnerScopeIntentExtras {
   return {
     targets: [{ type: "project", ref: approval.project }],
-    askUntil,
+    ask: { until: askUntil, answerGoesTo: "run" },
     display: async () => ({
       displayTitle: approval.title,
       bodyPreview: approvalBodyPreview(
