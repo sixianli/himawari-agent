@@ -28,6 +28,9 @@ const internalRoots = [
 ];
 
 const NEVER_LOADED_WHILE_RUNNING = /\.(?:d\.[cm]?ts|map)$/u;
+
+export const isLoadedWhileRunning = (relative) => !NEVER_LOADED_WHILE_RUNNING.test(relative);
+
 const NATIVE_BINARY_ROOTS = Object.freeze({ "onnxruntime-node": ["bin", "napi-v6"] });
 
 export function keepsNativeBinary(
@@ -217,7 +220,7 @@ export async function packageNodeRuntime({
           const relative = path.relative(located.root, source);
           if (relative.split(path.sep).includes("node_modules")) return false;
           if (!keepsNativeBinary(item.name, relative)) return false;
-          if (NEVER_LOADED_WHILE_RUNNING.test(relative)) return false;
+          if (!isLoadedWhileRunning(relative)) return false;
           if (lstatSync(source).isSymbolicLink()) {
             const resolved = realpathSync(source);
             const modulesRoot = realpathSync(path.join(repositoryRoot, "node_modules"));
