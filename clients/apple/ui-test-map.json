@@ -961,6 +961,57 @@
       ]
     },
     {
+      "feature": "Himawari 的电话：号码、每通电话的文字、不接 AI 电话的店、话费上限、停用",
+      "scenes": [
+        "next-23-phone",
+        "next-23-phone-off",
+        "next-23-phone-calls",
+        "next-23-phone-calls-empty",
+        "next-23-phone-call",
+        "next-23-phone-message",
+        "next-23-phone-shops",
+        "next-23-phone-shops-empty",
+        "next-23-phone-limit",
+        "next-23-her-no-phone"
+      ],
+      "checks": "写出号码和本月话费；停用后换成“重新启用”，再点换回来；Himawari 页那一行停用时写“停用了”，没有电话的服务器不出现这一行；每通电话写打给谁、结果和时间，没打过时说“还没有电话”；打开一通能看到两边的话和你打的字，没说上话的那次不冒充有文字；别人打来的写“来电”和留了什么话，不写话费；上限只收数字，改完那一页跟着变；不接 AI 电话的店点了“可以再打”就从清单里去掉，没有时说“还没有”；每一页都在最大字号下能滑到最后一行",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testHimawarisPhoneShowsItsNumberAndTurnsOffAndOnAgain",
+        "HimawariUITests/SettingsPagesTests/testTheHimawariPageSaysThePhoneIsOffAndHidesItWhereThereIsNone",
+        "HimawariUITests/SettingsPagesTests/testEveryCallIsListedWithItsResultAndOpensToWhatBothSidesSaid",
+        "HimawariUITests/SettingsPagesTests/testACallThatCameInSaysWhoLeftWhatMessageAndNoCost",
+        "HimawariUITests/SettingsPagesTests/testTheMonthlyLimitNeverDropsWhatWasTypedAndOnlySavesAWholeNumber",
+        "HimawariUITests/SettingsPagesTests/testAPlaceThatRefusedAiIsAllowedAgainAndTheListEmpties",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
+      "feature": "打电话前的卡片：可以答应什么、会说出什么、第一句、几点打、话费，和在卡上改",
+      "scenes": ["next-23-chat-phone-card", "next-23-chat-phone-card-later"],
+      "checks": "写出可以答应的时间、会说出的信息、几点打和话费；第一句能在中文和日文之间换，里面说明自己是 AI；会超过本月上限时写出来，没超就不写；改完以后卡上跟着变；点“打过去”，现在就打的进通话画面，定在以后的不进",
+      "tests": [
+        "HimawariUITests/PhoneCallTests/testTheCardBeforeACallSaysEverythingAndDialsStraightIntoTheCall",
+        "HimawariUITests/PhoneCallTests/testChangingTheCardShowsTheNewTermsAndALaterCallDoesNotOpen"
+      ]
+    },
+    {
+      "feature": "通话画面：实时文字、声音、打字告诉它怎么说、我来说、挂断、当场问你",
+      "scenes": [
+        "next-23-phone-live",
+        "next-23-phone-live-question",
+        "next-23-phone-live-speaking",
+        "next-23-phone-lock-screen"
+      ],
+      "checks": "两边的话都写着中文意思；声音默认关着，点了才开；打字以后那句出现在通话里；没有问题时不冒出问题卡，有问题时写着店家给的时间和还剩几秒，点了就收起；点“我来说”以后按钮变成“交还给它”，不能打字；别的设备正在说时这里不能抢着说，但能挂断；挂断按钮一直在；锁屏上的卡写着打给谁、打了多久，能挂断，已经结束的那张没有挂断按钮（真的声音要在真机上打一通才算数，还没测）",
+      "tests": [
+        "HimawariUITests/PhoneCallTests/testBothSidesAreWrittenOutAndTheSoundStaysOffUntilAsked",
+        "HimawariUITests/PhoneCallTests/testATypedNoteJoinsTheCall",
+        "HimawariUITests/PhoneCallTests/testAQuestionShowsTheOfferedTimeAndGoesAwayOnceAnswered",
+        "HimawariUITests/PhoneCallTests/testTakingOverHidesTheWriterAndHandsBack",
+        "HimawariUITests/PhoneCallTests/testTheLockScreenCardNamesTheShopAndTheTimeAndOnlyHangsUpACallThatIsStillOn"
+      ]
+    },
+    {
       "feature": "做过的事：清单、撤回、试着撤回",
       "scenes": [
         "next-16-done-actions",

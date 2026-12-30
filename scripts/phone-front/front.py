@@ -60,8 +60,12 @@ async def carry_call(
                 async for frame in server:
                     if isinstance(frame, bytes):
                         await ear.hear(frame)
+                        continue
+                    message = json.loads(frame)
+                    if message["type"] == "finish":
+                        await ear.finish()
                     else:
-                        asked.put_nowait(json.loads(frame))
+                        asked.put_nowait(message)
 
         async def speak() -> None:
             while True:

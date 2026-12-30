@@ -79,6 +79,12 @@ class Ear:
             seconds = len(pcm) / BYTES_PER_SECOND - BEFORE_SECONDS - QUIET_SECONDS
             sure = heard_clearly(seconds, words, *others)
             await self.tell({"type": "words", "words": words, "sure": sure})
+            self.said.task_done()
+
+    async def finish(self) -> None:
+        await self.take_in(bytes(BYTES_PER_SECOND))
+        await self.said.join()
+        await self.tell({"type": "finished"})
 
     async def close(self) -> None:
         await self.detector.cleanup()

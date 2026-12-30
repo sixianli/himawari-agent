@@ -42,6 +42,7 @@ import {
   phoneCallNote,
   phoneCallsMarkdown,
   phoneCallText,
+  phoneCallTitle,
 } from "./pack-phone-calls.ts";
 import { listProjects, projectsMarkdown, projectText } from "./pack-projects.ts";
 import {
@@ -987,7 +988,7 @@ class DataPackBuild {
     if (hidden > 0)
       this.#report.masked(`通话文字里的 ${hidden} 处`, "密码和密钥换成了占位符", hidden);
     return calls.toReversed().map((call) => ({
-      title: call.plan.card.shop,
+      title: phoneCallTitle(call),
       text: phoneCallText(call),
       at: call.createdAt,
       note: phoneCallNote(call),

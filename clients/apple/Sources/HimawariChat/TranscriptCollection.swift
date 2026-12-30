@@ -42,16 +42,35 @@ struct TranscriptCollection: UIViewRepresentable {
 final class TranscriptCollectionView: UICollectionView {
     var sizeChanged: () -> Void = {}
     private var laidOutSize = CGSize.zero
+    private var passes = 0
+    private var contentGrewDuringPass = false
 
     override func layoutSubviews() {
+        passes += 1
         MainWork.shared.measure("list-layout") {
             super.layoutSubviews()
             if fitRowsToWhatTheyDraw() { super.layoutSubviews() }
         }
-        if bounds.size != laidOutSize {
+        passes -= 1
+        guard passes == 0 else {
+            #if DEBUG
+            RowHeightWatch.shared.note("laid out inside its own layout")
+            #endif
+            return
+        }
+        if bounds.size != laidOutSize || contentGrewDuringPass {
             laidOutSize = bounds.size
+            contentGrewDuringPass = false
             sizeChanged()
         }
+    }
+
+    func contentSizeChanged() {
+        guard passes == 0 else {
+            contentGrewDuringPass = true
+            return
+        }
+        sizeChanged()
     }
 
     private func fitRowsToWhatTheyDraw() -> Bool {
@@ -155,8 +174,8 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self, UITraitLegibilityWeight.self]) { [weak self] (_: TranscriptCollectionView, _: UITraitCollection) in
             self?.restyle()
         }
-        sizeWatch = view.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.contentSizeChanged() }
+        sizeWatch = view.observe(\.contentSize, options: [.new]) { view, _ in
+            MainActor.assumeIsolated { view.contentSizeChanged() }
         }
         self.view = view
         #if DEBUG

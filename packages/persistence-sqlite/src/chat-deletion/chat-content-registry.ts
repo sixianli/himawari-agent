@@ -178,7 +178,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   ...kept(
     "done-for-the-owner",
     `scheduled_jobs projects project_repositories project_orders project_notes project_letters project_questions project_drops own_mails own_mail_files
-    owner_skills owed_things owed_changes phone_calls phone_shops_refusing_ai`,
+    owner_skills owed_things owed_changes phone_calls phone_call_cards phone_shops_refusing_ai`,
   ),
   ...kept(
     "deletion-record",
@@ -217,7 +217,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     authority_revision authority_transfers grants app_connections
     app_connection_apps app_connection_clients chat_app_connections pending_authorizations proactive_connections
     mcp_connections mcp_oauth_clients mcp_oauth_tokens
-    mcp_project_approvals vault_items vault_manifests apns_registrations
+    mcp_project_approvals vault_items vault_manifests apns_registrations phone_call_activities
     own_mail_addresses own_mail_names`,
   ),
   ...kept(

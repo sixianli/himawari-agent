@@ -237,12 +237,7 @@ public final class WebSocketBrowserLiveChannel: BrowserLiveChannel, @unchecked S
     private let pulse: SocketPulse
 
     public init(request: URLRequest, session: URLSession = .shared) {
-        var upgraded = request
-        if let url = request.url, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-            components.scheme = components.scheme == "http" ? "ws" : "wss"
-            upgraded.url = components.url
-        }
-        task = session.webSocketTask(with: upgraded)
+        task = session.webSocketTask(with: request.upgradedToWebSocket())
         task.maximumMessageSize = 16 * 1024 * 1024
         task.resume()
         pulse = SocketPulse(task, countsBeforeHearing: false)
