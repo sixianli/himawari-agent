@@ -315,6 +315,7 @@ import { ProductionPerceptionExtraction } from "./production-perception-extracti
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import { ProductionPerceptionTools } from "./production-perception-tools.js";
 import { createProductionPhone } from "./production-phone.js";
+import { toolsThatCount } from "./production-phone-practice.js";
 import {
   createProactivePushSource,
   PROACTIVE_MAX_OUTPUT_TOKENS,
@@ -2583,7 +2584,11 @@ export async function startTenantRuntime(
           store: repository.owed(),
           sources: [
             ...builtInAbilitySources({
-              tools: () => tools.mainConversationTools(),
+              tools: async () =>
+                toolsThatCount(
+                  await tools.mainConversationTools(),
+                  configuration.runPolicy?.phone?.line.endpoint,
+                ),
               skills: () => skills.book.usable(),
               devices: () => pairedDevices.listDevices(perceptionScope),
               deviceActions: () => deviceActionTools.actions(),
