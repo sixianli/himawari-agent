@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "a5da2c50f4e3"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrSJvjKM8FtqUsmjbT3dB9fS"
+approved_at: "2026-12-30T12:26:55Z"
+approved_choice: "改成插座"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -16,6 +20,8 @@ verified_at: 9979aaa10acd4d58d5a749c284a4ae3a691bdb9e
 <a id="ask"></a>
 
 ## 要定什么
+
+给 Andy 看的一页图：<https://claude.ai/artifact/6xrvCvaErf4KxQuHERcqbK>。
 
 **同意把“经 Magpie”改成一项可换的配置：一个地址加一把钥匙。** Magpie 是生产机上的模型中转站，Himawari 的聊天和判断现在都经过它。改完以后，换成别的中转站，或者直连 OpenCode Go（现在付费的模型套餐），只改配置，不改代码。日常仍用 Magpie。
 
@@ -92,3 +98,15 @@ flowchart LR
 - **现在就去掉 Magpie：** 会失去管理页和自动换路，也没有必要。
 - **自己写一层通用网关：** Pi 已经有了。
 - **只把代码里的名字改掉：** 地址和专有读法还是绑着，换不了。
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 差：第 1、2 步，由这条线做 | 2027-01-13 |
+| 2 | 没做 | 差：第 2 步，由这条线做 | 2027-01-13 |
+| 3 | 没做 | 差：第 2 步，由这条线做 | 2027-01-13 |
+| 4 | 没做 | 差：第 2 步时用测试证明 | 2027-01-13 |
+| 5 | 没做 | 差：第 2 步时用测试证明外网地址也遮盖 | 2027-01-13 |
+| 6 | 没做 | 差：第 2 步时用测试证明 | 2027-01-13 |
+| 7 | 没做 | 差：第 3 步，在生产上直连一次再切回 | 2027-01-13 |
