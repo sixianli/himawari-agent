@@ -1,7 +1,12 @@
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { launchMacChrome, type MacChrome } from "../fixtures/chrome-extension.ts";
 import { ProductPathDevice } from "../fixtures/product-path-device-client.ts";
 
 const CONNECT_MS = 30_000;
+const EVIDENCE = path.dirname(
+  process.env["HIMAWARI_IOS_E2E_READY"] ?? path.join(tmpdir(), "ready"),
+);
 
 export class OwnersMac {
   readonly #options: {
@@ -53,7 +58,7 @@ export class OwnersMac {
     try {
       await this.#until(true, withinMs);
     } catch (error) {
-      const steps = `${await chrome.steps()} ${await chrome.heldUpBy()}`;
+      const steps = `${await chrome.steps()} ${await chrome.heldUpBy(path.join(EVIDENCE, `mac-chrome-${Date.now()}`))}`;
       this.#chrome = undefined;
       await chrome.close();
       throw new Error(`${error instanceof Error ? error.message : String(error)} ${steps}`);

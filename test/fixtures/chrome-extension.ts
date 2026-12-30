@@ -69,17 +69,33 @@ process.stdin.on("data", (chunk) => {
 const HOST_FIRST_RUN = "first-run";
 const run = promisify(execFile);
 
-async function shown(program: string, args: readonly string[], keep: RegExp): Promise<string> {
+async function shown(program: string, args: readonly string[]): Promise<string> {
   const { stdout } = await run(program, [...args], { timeout: 15_000, maxBuffer: 2 ** 26 }).catch(
     (error: { stdout?: string }) => ({ stdout: error.stdout ?? "" }),
   );
-  return stdout
-    .split("\n")
-    .filter((line) => keep.test(line))
-    .slice(-12)
-    .map((line) => line.slice(0, 240))
-    .join(" ; ");
+  return stdout;
 }
+
+type ExtensionWorld = {
+  chrome: {
+    runtime: {
+      sendNativeMessage(to: string, message: object): Promise<unknown>;
+      getPlatformInfo(): Promise<unknown>;
+    };
+    storage: { session: { get(key: string): Promise<unknown> } };
+  };
+};
+
+const EXTENSION_QUESTIONS = {
+  script: async () => 1,
+  platform: async () => (globalThis as unknown as ExtensionWorld).chrome.runtime.getPlatformInfo(),
+  storage: async () =>
+    (globalThis as unknown as ExtensionWorld).chrome.storage.session.get("himawari"),
+  host: async (to: string) =>
+    (globalThis as unknown as ExtensionWorld).chrome.runtime.sendNativeMessage(to, {
+      type: "token",
+    }),
+};
 
 export interface MacChrome {
   readonly context: BrowserContext;
@@ -87,7 +103,7 @@ export interface MacChrome {
   readonly worker: Worker;
   readonly hostCalls: () => number;
   steps(): Promise<string>;
-  heldUpBy(): Promise<string>;
+  heldUpBy(evidence: string): Promise<string>;
   tabs(): Promise<readonly { url: string; grouped: boolean }[]>;
   close(): Promise<void>;
 }
@@ -185,41 +201,33 @@ export async function launchMacChrome(options: {
           return `${name}+${Number(at) - launchedAt}s`;
         })
         .join(" "),
-    heldUpBy: async () => {
-      const asked = worker.evaluate(
-        (host) =>
-          (
-            globalThis as unknown as {
-              chrome: {
-                runtime: { sendNativeMessage(to: string, message: object): Promise<object> };
-              };
-            }
-          ).chrome.runtime
-            .sendNativeMessage(host, { type: "token" })
-            .then(
-              () => "answered",
-              (error: unknown) => String(error),
-            ),
-        CHROME_NATIVE_HOST,
-      );
-      const [ask, processes, policy, log] = await Promise.all([
-        Promise.race([
-          asked.catch((error: unknown) => `worker ${String(error).slice(0, 200)}`),
-          new Promise<string>((resolve) => setTimeout(resolve, 12_000, "no answer in 12s")),
-        ]),
-        shown(
-          "ps",
-          ["-Ao", "pid,ppid,state,etime,time,command"],
-          /mac-chrome-[^ ]*host\.|syspolicyd|xprotect/iu,
-        ),
-        shown(
-          "/usr/bin/log",
-          ["show", "--last", "1m", "--style", "compact", "--predicate", 'process == "syspolicyd"'],
-          /himawari-mac|scan|timeout|error/iu,
-        ),
-        shown("tail", ["-n", "400", chromeLog], /native|worker|launch/iu),
-      ]);
-      return `ask=[${ask}] processes=[${processes}] policy=[${policy}] chrome=[${log}]`;
+    heldUpBy: async (evidence) => {
+      const processes = (await shown("ps", ["-Ao", "pid,ppid,state,etime,time,command"]))
+        .split("\n")
+        .filter((line) => line.includes(root));
+      await writeFile(`${evidence}-processes.txt`, processes.join("\n"));
+      const browser = processes
+        .find((line) => line.includes(profile) && !line.includes("--type="))
+        ?.trim()
+        .split(/\s+/u)[0];
+      const sampled = browser
+        ? shown("/usr/bin/sample", [browser, "3", "-mayDie", "-file", `${evidence}-sample.txt`])
+        : Promise.resolve("");
+      const answers = Object.entries(EXTENSION_QUESTIONS).map(async ([name, ask]) => {
+        const askedAt = Date.now();
+        const answer = await Promise.race([
+          worker.evaluate(ask, CHROME_NATIVE_HOST).then(
+            () => "answered",
+            (error: unknown) => String(error).slice(0, 200),
+          ),
+          new Promise<string>((resolve) => setTimeout(resolve, 10_000, "silent")),
+        ]);
+        return `${name}=${answer}+${Date.now() - askedAt}ms`;
+      });
+      const answered = await Promise.all(answers);
+      await sampled;
+      await cp(chromeLog, `${evidence}-chrome.log`).catch(() => undefined);
+      return answered.join(" ");
     },
     tabs: () =>
       worker.evaluate(async () => {
