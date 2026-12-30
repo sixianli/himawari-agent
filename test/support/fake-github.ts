@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { createHmac, generateKeyPairSync, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -138,8 +138,11 @@ export async function fakeGithub(): Promise<FakeGithub> {
     repositories.set(fullName.toLowerCase(), repository);
     return repository;
   };
-  const commitOf = async (repository: FakeRepository, ref: string) =>
-    (await run("git", ["-C", repository.directory, "rev-parse", ref])).stdout.trim();
+  const commitOf = async (repository: FakeRepository, ref: string) => {
+    const kept = await readFile(path.join(repository.directory, ref), "utf8").catch(() => "");
+    if (/^[0-9a-f]{40}\n$/u.test(kept)) return kept.trim();
+    return (await run("git", ["-C", repository.directory, "rev-parse", ref])).stdout.trim();
+  };
   const inside = async (repository: FakeRepository, ...args: string[]) =>
     (
       await run("git", [
