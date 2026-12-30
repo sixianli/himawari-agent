@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { githubExpression } from "../../scripts/ci/contracts.mjs";
+import { isMacRunner } from "../../scripts/ci/platforms.mjs";
 import { decide, headParents, main } from "../../scripts/ci/pr-rerun-merge.mjs";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "../..");
@@ -141,7 +142,7 @@ describe("[I-261219-0hdp] PR 检查重跑时测合在最新 main 上的代码", 
         typeof on === "string" ? [on] : Array.isArray(on) ? on : Object.keys(on ?? {});
       if (!triggers.includes("pull_request")) continue;
       for (const [job, definition] of Object.entries(workflow.jobs ?? {})) {
-        if (!String(definition["runs-on"] ?? "").startsWith("macos")) continue;
+        if (!isMacRunner(String(definition["runs-on"] ?? ""))) continue;
         const condition = String(definition.if ?? "");
         const onlyByHand =
           !condition.includes("||") &&
