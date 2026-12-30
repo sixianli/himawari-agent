@@ -48,6 +48,7 @@ interface FauxToolCall {
 
 export interface ProductionTurnScript {
   readonly prompt: string;
+  readonly saidThrough?: string;
   readonly answer: string;
   readonly toolBatches: readonly (readonly FauxToolCall[])[];
   readonly execute: (
@@ -314,7 +315,7 @@ export async function runProductionTurn(
     sessionId: createSessionId("production-turn-session"),
     idempotencyKey: "production-turn-message",
     contentRef: "production-turn-prompt",
-    sourceProofRef: "owner:production-turn",
+    sourceProofRef: script.saidThrough ?? "owner:production-turn",
     dataClassification: "private",
     resultRef: "production-turn-prompt",
   });

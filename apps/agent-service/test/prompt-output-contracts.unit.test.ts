@@ -102,6 +102,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "phone.facts-question",
         "phone.talk-rules",
         "phone-errand.eye",
+        "run-ending.claim-question",
         "run-ending.proof-question",
         "run-ending.question",
         "chat.said-while-working.question",
