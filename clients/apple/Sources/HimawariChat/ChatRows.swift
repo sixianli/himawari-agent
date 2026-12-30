@@ -280,10 +280,15 @@ extension ChatStore {
             if case let .message(message) = row, message.role == .owner, let receipt = receipts[message.messageId] {
                 rows.append(.receipt(receiptRow(receipt, of: message.messageId, in: threadId)))
             }
-            rows.append(row)
+            if !Self.saidByItsCard(row, cards: cards[position] ?? [], pending: approvals.pending) { rows.append(row) }
             if let browser, browser.position == position, !browser.underItsStep { rows.append(browser.row) }
         }
         return rows
+    }
+
+    private static func saidByItsCard(_ row: ChatRow, cards: [String], pending: Set<String>) -> Bool {
+        guard case let .job(job) = row, job.line == .waiting else { return false }
+        return cards.contains(job.runId) && pending.contains(job.runId)
     }
 
     func rowModels(of rows: [ChatRow], in threadId: String, look: ChatRowLook) -> [ChatRowModel] {

@@ -416,7 +416,7 @@ extension M {
         text("存进保险箱，下次刷脸就能用", ja: "金庫に保存して次回は Face ID で使う", en: "Save to the vault for next time with Face ID")
     }
     static var passwordCardFill: String { text("填进去", ja: "入力する", en: "Fill it in") }
-    static var passwordCardTakeOver: String { text("我来操作", ja: "自分で操作", en: "Take over") }
+    static var passwordCardTakeOver: String { text("去网页自己弄", ja: "ページを開いて自分でする", en: "Open the page myself") }
     static var passwordCardNotSent: String {
         text("没连上 Himawari，没有填。再试一次。", ja: "Himawari につながらず、入力していません。もう一度試してください。", en: "Couldn't reach Himawari, nothing was filled. Try again.")
     }

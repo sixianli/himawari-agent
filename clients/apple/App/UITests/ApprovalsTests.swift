@@ -77,6 +77,11 @@ final class ApprovalsTests: XCTestCase {
         let app = DemoApp.launch("next-3-her-approvals")
         let card = firstCard(in: app)
         let before = try waitingCount(in: app)
+        for range in ["allowance.once", "allowance.thisTask", "allowance.always"].map({ SourceText.zh(module, $0) }) {
+            XCTAssertTrue(app.buttons[range].firstMatch.exists, "the alarm request does not offer \(range)")
+            XCTAssertLessThanOrEqual(range.count, 5, "\(range) is cut off when four choices share the row")
+        }
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "只能")).firstMatch.exists, "a request with no choice still says there is none")
         card.tap()
         XCTAssertTrue(app.staticTexts[SourceText.zh(module, "approval.why")].firstMatch.waitForExistence(timeout: 5), "the request did not open")
         app.buttons["定好"].firstMatch.tap()
@@ -243,6 +248,10 @@ final class ApprovalsTests: XCTestCase {
         let app = DemoApp.launch("next-20-chat-hand-over-live")
         let signIn = app.buttons["handOver.signIn"].firstMatch
         XCTAssertTrue(signIn.waitForExistence(timeout: 10), "the chat shows no hand-over card offering to type the login")
+        XCTAssertTrue(app.staticTexts["登录 sign-in.example.com"].exists, "the card does not say what it waits for")
+        for repeated in [SourceText.zh("HimawariChat", "process.waiting"), SourceText.zh("HimawariChat", "browser.live.waiting")] {
+            XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", repeated)).firstMatch.exists, "the chat says again beside the card: \(repeated)")
+        }
         let username = app.textFields["passwordCard.username"].firstMatch
         XCTAssertFalse(username.exists, "the login form is open before anyone pressed the button")
         attachScreenshot("hand-over card before pressing", app: app)

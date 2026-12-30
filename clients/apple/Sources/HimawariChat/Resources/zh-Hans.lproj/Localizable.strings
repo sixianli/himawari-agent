@@ -302,7 +302,7 @@
 "browser.sight.thePage" = "网页";
 "browser.sight.opening" = "正在打开 %@";
 "browser.sight.openingOnly" = "正在打开";
-"browser.sight.noAnswerYet" = "它还没回应，已等 %@ 秒";
+"browser.sight.noAnswerYet" = "还没回应，已等 %@ 秒";
 "browser.sight.reopening" = "换了新标签页，正在重开一次";
 "browser.sight.notOpened" = "%@ 没打开";
 "browser.sight.notOpenedOnly" = "没打开";

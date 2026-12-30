@@ -823,6 +823,7 @@ type DetailEntry = {
   reason: { text: string; owner: boolean } | null;
   grant: { zh: string } | null;
   undoAction: { label: { zh: string }; destructive: boolean; done: { zh: string } } | null;
+  about: string | null;
 };
 
 async function detailOf(s: Awaited<ReturnType<typeof setup>>, entryId: string) {
@@ -871,6 +872,40 @@ it("[ADR-0356] a reminder entry shows the reminder itself with its time, where i
       undo: "undone",
       thing: { text: { zh: "买小玩具" }, live: false },
     });
+  } finally {
+    await s.close();
+  }
+});
+
+it("the save and every later change of one memory name the same thing, so the app can lead from a change it cannot undo to the one that replaced it", async () => {
+  const s = await setup();
+  try {
+    const { number, entry: saved } = await s
+      .run("memory.save", "call:about-save", {
+        text: "扣款邮件一律提醒",
+        quote: "我下个月搬到东京",
+        source: "owner_said",
+      })
+      .then(({ result, entry }) => ({ number: result["number"], entry }));
+    s.advance(1_000);
+    const { entry: updated } = await s.run("memory.update", "call:about-update", {
+      number,
+      text: "扣款超过 5,000 日元才提醒",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+    });
+    const { entry: other } = await s.run("memory.save", "call:about-other", {
+      text: "周日要买玩具",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+    });
+    const [first, second, third] = await Promise.all(
+      [saved, updated, other].map((entry) => detailOf(s, entry.id)),
+    );
+    expect(first?.undo).toBe("changed");
+    expect(first?.about).toEqual(expect.any(String));
+    expect(second).toMatchObject({ undo: "available", about: first?.about });
+    expect(third?.about).not.toBe(first?.about);
   } finally {
     await s.close();
   }

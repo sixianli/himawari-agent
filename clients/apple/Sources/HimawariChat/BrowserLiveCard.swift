@@ -78,7 +78,7 @@ struct BrowserLiveCard: View {
     private func caption(_ standing: BrowserLiveStanding) -> some View {
         if let model {
             BrowserSightClock(model: model) { words in
-                let shown = BrowserLiveView.status(model, words: words, standing: standing)
+                let shown = BrowserLiveView.status(model, words: words, standing: standing == .waitingForOwner ? .idle : standing)
                 HStack(spacing: 8) {
                     Text(shown.host ?? (phoneAddress() == nil ? shown.whole : model.host ?? shown.whole))
                         .foregroundStyle(Color.hmText)

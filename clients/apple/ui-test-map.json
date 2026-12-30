@@ -279,7 +279,7 @@
     {
       "feature": "聊天里请你接手的卡：手指按着按钮时，旁边的网页小图正在换画面，这一下也算数；登录表单没填完时，停用的主按钮上的字也看得清；字调到最大时，两个按钮上下排",
       "scenes": ["next-20-chat-hand-over-live", "next-20-chat-hand-over-take-over"],
-      "checks": "打开时没有登录表单，也没有浏览器画面；手指按住“输入密码”0.6 秒，按下 0.2 秒后小图开始不停换画面，松手后登录表单打开；不要密码的那种卡上按“我来操作”，还有按小图本身，浏览器画面打开；浅色和深色各打开一次登录表单，什么都不填，按截图量停用的主按钮上的字和底，对比度至少 3:1；最大字号下“输入密码”在上、“先不给”在下，都比自己的高度宽，普通字号下并排",
+      "checks": "打开时没有登录表单，也没有浏览器画面；手指按住“输入密码”0.6 秒，按下 0.2 秒后小图开始不停换画面，松手后登录表单打开；不要密码的那种卡上按“去网页自己弄”，还有按小图本身，浏览器画面打开；浅色和深色各打开一次登录表单，什么都不填，按截图量停用的主按钮上的字和底，对比度至少 3:1；最大字号下“输入密码”在上、“先不给”在下，都比自己的高度宽，普通字号下并排",
       "tests": [
         "HimawariUITests/ApprovalsTests/testPressingTheLoginButtonWhileTheLivePictureChangesOpensTheLoginForm",
         "HimawariUITests/ApprovalsTests/testTheAnswerButtonsStandOnTopOfEachOtherWhenTheTextIsLargestAndSideBySideOtherwise",
@@ -404,12 +404,14 @@
         "next-2-chat-options",
         "next-23-chat-options-two-candidates",
         "next-2-chat-options-chosen",
-        "next-2-chat-options-unreachable"
+        "next-2-chat-options-unreachable",
+        "next-27-chat-real-length"
       ],
-      "checks": "点一个选项后整组选项收起，不弹任何提示；没发到服务器时选项回来、还能再点，并弹出“连不上 Himawari，连上后再点一次”；已经选过的回答显示“选了”，旧选项不再显示（演示里选了不会真发出去）；几个选项横着排，放不下才换行，每个至少 44 点高，和回答结尾同一屏、互不遮挡，最大字号下也不出屏",
+      "checks": "点一个选项后整组选项收起，不弹任何提示；没发到服务器时选项回来、还能再点，并弹出“连不上 Himawari，连上后再点一次”；已经选过的回答显示“选了”，旧选项不再显示（演示里选了不会真发出去）；几个选项横着排，放不下才换行，每个至少 44 点高，和回答结尾同一屏、互不遮挡，最大字号下也不出屏；一条和真实对话一样长的回答（带表格、两个写了几点的提醒、改了长名字的文件）里，两个提醒分得开、不出屏，灰字在选项下面",
       "tests": [
         "HimawariUITests/ChatOptionsTests/testPickingAnOptionFoldsAllTheOptionsAway",
         "HimawariUITests/ChatOptionsTests/testOptionsSitSideBySideUnderTheAnswerOnOneScreenAndEachIsAFingerHigh",
+        "HimawariUITests/ChatOptionsTests/testAnAnswerAsLongAsARealOneKeepsItsTwoRemindersApartAndTheLineAboutTheFileReadable",
         "HimawariUITests/ChatOptionsTests/testAPickThatCouldNotBeSentSaysWhyAndTheOptionsComeBack",
         "HimawariUITests/ChatOptionsTests/testAnAnsweredChoiceShowsWhatWasPickedAndNoLongerShowsTheOptions"
       ]
@@ -764,7 +766,7 @@
     {
       "feature": "对话里“需要你来一下”：接手 Himawari 的浏览器，画面放大到它指出的滑块，拖过去后交还",
       "scenes": [],
-      "checks": "Himawari 请你接手时对话里出现卡片；那一轮发完卡就答完，卡片还在；点“我来操作”打开实时画面且你在操作，卡片还没同意；画面自动放大到 Himawari 指出的滑块（没放大时同一个位置拖不到滑块），一根手指按住拖过去，再点“交还”，出一条新回答带出拖过之后的页面标题，卡片消失，服务器记一次同意。公共浏览器的卡片没有“输入账号密码”",
+      "checks": "Himawari 请你接手时对话里出现卡片；那一轮发完卡就答完，卡片还在；点“去网页自己弄”打开实时画面且你在操作，卡片还没同意；画面自动放大到 Himawari 指出的滑块（没放大时同一个位置拖不到滑块），一根手指按住拖过去，再点“交还”，出一条新回答带出拖过之后的页面标题，卡片消失，服务器记一次同意。公共浏览器的卡片没有“输入账号密码”",
       "tests": [
         "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack"
       ]
@@ -1256,7 +1258,7 @@
         "motion-browser-opening",
         "next-22-browser-working"
       ],
-      "checks": "正在打开时写网站名和已等的秒数、秒数会走、没有“再试一次”；一直没回应时写等了多久、点“再试一次”后重新打开、网页回来后按钮消失；不让进时画面还在、写明是哪个网站；网站不让进或没回应时能“用手机打开”，手机上开的是同一个网址、写明 Himawari 看不见，点“给它看这一页”才给文字，能换回云端浏览器，正常的网页在菜单里也能换；没有“我来接手”，点一下网页就归你、写“我停手了”，点“让它继续”还回去；右上角菜单能换成电脑版、再换回来",
+      "checks": "正在打开时网站名只写在顶上一次、中间写已等的秒数、秒数会走、没有“再试一次”；一直没回应时写等了多久、点“再试一次”后重新打开、网页回来后按钮消失；不让进时画面还在、写明是哪个网站；网站不让进或没回应时能“用手机打开”，手机上开的是同一个网址、写明 Himawari 看不见，点“给它看这一页”才给文字，能换回云端浏览器，正常的网页在菜单里也能换；没有“我来接手”，点一下网页就归你、写“我停手了”，点“让它继续”还回去；右上角菜单能换成电脑版、再换回来",
       "tests": [
         "HimawariUITests/BrowserSightTests/testASiteThatNeverAnsweredSaysSoAndTryingAgainBringsThePage",
         "HimawariUITests/BrowserSightTests/testAnOpeningPageCountsTheWaitAndARefusedOneKeepsItsPictureWithTheReason",
@@ -1423,7 +1425,7 @@
         "next-24-chat-password-for-file",
         "next-24-chat-password-for-vault"
       ],
-      "checks": "单独发 Blue7River 停住、聊天里没有它，点“存起来”弹出的卡里密码已经带好但看不见，没填网站不能存，存好后输入框空了、什么都没发；“密码是Blue7River，看看有没有新券”停住，存好后发出去的那句里是“（在保险箱里）”；改了字提示就消失、再发会重新看；点“照常发”原样发出；“好的”“帮我查 RTX4090 多少钱”“密码是什么时候改的？”和没有卡在等时的“sunflower”直接发出；有登录卡在等时“sunflower”也停住，按钮写“填进上面那张卡”，弹出的卡写着在等的那个网站、“存进保险箱”开着，填好后卡没了、什么都没发；点“取消”卡还在聊天里，登录页变了填不进去才多出“我来操作”，点了打开浏览器画面；加了密码的文件出一张只有密码一栏的卡，没有保存开关，填错留在卡上请你再填，填对卡就没了；想先存一个密码时卡上已经填好网站，点“先不给”卡就没了；最大字号下两个按钮都点得到；真服务器上，点“照常发”之前服务器没收到",
+      "checks": "单独发 Blue7River 停住、聊天里没有它，点“存起来”弹出的卡里密码已经带好但看不见，没填网站不能存，存好后输入框空了、什么都没发；“密码是Blue7River，看看有没有新券”停住，存好后发出去的那句里是“（在保险箱里）”；改了字提示就消失、再发会重新看；点“照常发”原样发出；“好的”“帮我查 RTX4090 多少钱”“密码是什么时候改的？”和没有卡在等时的“sunflower”直接发出；有登录卡在等时“sunflower”也停住，按钮写“填进上面那张卡”，弹出的卡写着在等的那个网站、“存进保险箱”开着，填好后卡没了、什么都没发；点“取消”卡还在聊天里，登录页变了填不进去才多出“去网页自己弄”，点了打开浏览器画面；加了密码的文件出一张只有密码一栏的卡，没有保存开关，填错留在卡上请你再填，填对卡就没了；想先存一个密码时卡上已经填好网站，点“先不给”卡就没了；最大字号下两个按钮都点得到；真服务器上，点“照常发”之前服务器没收到",
       "tests": [
         "HimawariUITests/ChatPasswordTests/testAPasswordStopsBeforeItIsSentAndGoesIntoTheVaultInstead",
         "HimawariUITests/ChatPasswordTests/testAPasswordInsideASentenceIsTakenOutAndTheRestIsSent",

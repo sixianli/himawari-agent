@@ -402,6 +402,7 @@ export interface ProductionHttpCompositionOptions {
     | "thoughtOf"
     | "revisionOf"
     | "toolContents"
+    | "withdrawnItem"
   >;
   readonly appFieldTitles?: AppFieldTitles;
   readonly stepResults?: Pick<

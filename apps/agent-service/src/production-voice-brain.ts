@@ -120,6 +120,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
           if (event.type === "thread.execution_text") {
             const { runId, itemId: partId, offset, text } = event.payload;
             const before = texts.get(runId);
+            if (text === "" && before && before.partId !== partId) continue;
             const read = before?.partId === partId ? before.soFar.slice(0, offset) : "";
             if (read.length < offset || over.has(runId)) continue;
             const soFar = `${read}${text}`;

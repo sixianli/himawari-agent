@@ -8,10 +8,12 @@ struct BrowserSightWords: Equatable {
     let title: String
     let details: [String]
     let offersAnotherTry: Bool
+    let isOpening: Bool
 
     init?(_ sight: BrowserSight, waited: TimeInterval) {
         let named = sight.site.isEmpty ? L.text("browser.sight.thePage") : sight.site
         let seconds = String(Int(waited))
+        isOpening = sight.phase == .opening || sight.phase == .shown
         switch sight.phase {
         case .shown:
             guard let loading = sight.loading, let slow = sight.slowAfter, waited >= slow else { return nil }
