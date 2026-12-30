@@ -22,44 +22,69 @@ env:
 jobs:
   send-bench:
     name: apple/send-bench
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'send-bench' }}
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
-        timeout-minutes: 1
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: node scripts/ci/pr-rerun-merge.mjs
-      - name: 编译开了优化的调试版 iPhone App（模拟器）
-        run: >-
-          xcodebuild build
-          -project clients/apple/App/Himawari.xcodeproj
-          -scheme Himawari
-          -configuration Debug
-          -destination 'generic/platform=iOS Simulator'
-          -derivedDataPath "$RUNNER_TEMP/dd"
-          ARCHS=arm64
-          ONLY_ACTIVE_ARCH=YES
-          SWIFT_OPTIMIZATION_LEVEL=-O
-          COMPILER_INDEX_STORE_ENABLE=NO
-          CODE_SIGNING_ALLOWED=NO
-          -quiet
-      - name: 长对话里发一条消息，量首帧是否空白和主线程卡顿
-        env:
-          TURNS: ${{ inputs.turns || '60,300,600,1500' }}
-        run: >-
-          bash clients/apple/scripts/send-bench.sh
-          --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
-          --turns "$TURNS"
-          --out "$RUNNER_TEMP/send-bench"
-      - if: ${{ always() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: send-bench
-          path: ${{ runner.temp }}/send-bench/*.json
-          if-no-files-found: ignore
-          retention-days: 14
+      - name: 看这台机器为什么认不出图里的字
+        run: |
+          df -h / /private/tmp; sysctl hw.memsize hw.model kern.hv_vmm_present; sw_vers; xcodebuild -version; swift --version
+          cat > "$RUNNER_TEMP/p.swift" <<'SWIFT'
+          import AppKit
+          import CoreML
+          import Vision
+          func picture(_ s: String) -> CGImage {
+              let c = CGContext(data: nil, width: 900, height: 260, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+              c.setFillColor(gray: 1, alpha: 1); c.fill(CGRect(x: 0, y: 0, width: 900, height: 260))
+              NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+              NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: 60)]).draw(at: CGPoint(x: 40, y: 90))
+              return c.makeImage()!
+          }
+          let image = picture("明天三点开会 会議室 Tokyo 42")
+          func attempt(_ name: String, _ work: () throws -> String) {
+              let t = Date()
+              do { print("PROBE ok \(name) \(String(format: "%.1f", Date().timeIntervalSince(t)))s: \(try work())") } catch { print("PROBE FAIL \(name): \(error)") }
+          }
+          func words(_ revision: Int?, _ level: VNRequestTextRecognitionLevel, _ pick: ((MLComputeDevice) -> Bool)?, _ langs: [String]) throws -> String {
+              let r = VNRecognizeTextRequest()
+              if let revision { r.revision = revision }
+              r.recognitionLevel = level
+              r.recognitionLanguages = langs
+              if let pick { for (stage, devices) in try r.supportedComputeStageDevices { if let d = devices.first(where: pick) { r.setComputeDevice(d, for: stage) } } }
+              try VNImageRequestHandler(cgImage: image).perform([r])
+              return (r.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "|")
+          }
+          print("PROBE devices", MLComputeDevice.allComputeDevices, "revisions", VNRecognizeTextRequest.supportedRevisions)
+          attempt("stages") { "\(try VNRecognizeTextRequest().supportedComputeStageDevices)" }
+          let cpu: (MLComputeDevice) -> Bool = { if case .cpu = $0 { true } else { false } }
+          let gpu: (MLComputeDevice) -> Bool = { if case .gpu = $0 { true } else { false } }
+          let zh = ["zh-Hans", "ja-JP", "en-US"]
+          for round in 1...2 {
+              attempt("default \(round)") { try words(nil, .accurate, nil, zh) }
+              attempt("cpu \(round)") { try words(nil, .accurate, cpu, zh) }
+              attempt("gpu \(round)") { try words(nil, .accurate, gpu, zh) }
+          }
+          attempt("english") { try words(nil, .accurate, cpu, ["en-US"]) }
+          attempt("rev2") { try words(2, .accurate, nil, zh) }
+          attempt("rev2 cpu") { try words(2, .accurate, cpu, zh) }
+          attempt("fast") { try words(nil, .fast, nil, ["en-US"]) }
+          attempt("classify") {
+              let r = VNClassifyImageRequest(); try VNImageRequestHandler(cgImage: image).perform([r]); return "\(r.results?.first?.identifier ?? "none")"
+          }
+          attempt("classify cpu") {
+              let r = VNClassifyImageRequest(); for (s, d) in try r.supportedComputeStageDevices { if let c = d.first(where: cpu) { r.setComputeDevice(c, for: s) } }
+              try VNImageRequestHandler(cgImage: image).perform([r]); return "\(r.results?.first?.identifier ?? "none")"
+          }
+          do {
+              var r = RecognizeTextRequest(); r.recognitionLanguages = zh.map { Locale.Language(identifier: $0) }
+              print("PROBE ok new text", try await r.perform(on: image).compactMap { $0.topCandidates(1).first?.string })
+          } catch { print("PROBE FAIL new text", error) }
+          do {
+              var r = RecognizeDocumentsRequest(); r.textRecognitionOptions.recognitionLanguages = zh.map { Locale.Language(identifier: $0) }
+              print("PROBE ok documents", try await r.perform(on: image).map { $0.document.text.transcript })
+          } catch { print("PROBE FAIL documents", error) }
+          SWIFT
+          sudo log config --mode level:debug || true
+          swiftc -parse-as-library -version >/dev/null; mkdir -p "$RUNNER_TEMP/b"; cp "$RUNNER_TEMP/p.swift" "$RUNNER_TEMP/b/main.swift"
+          swiftc -target arm64-apple-macos26.0 "$RUNNER_TEMP/b/main.swift" -o "$RUNNER_TEMP/b/probe"
+          "$RUNNER_TEMP/b/probe" 2>&1 | tail -80
+          log show --last 3m --style compact --predicate 'process == "probe" OR process CONTAINS "ane" OR process == "MTLCompilerService"' 2>/dev/null | grep -iE "e5rt|espresso|compile|ANE|fail|error" | cut -c1-400 | head -80 || true
