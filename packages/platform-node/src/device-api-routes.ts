@@ -123,6 +123,7 @@ export const DEVICE_API_PREFIX = "/api/device/v1" as const;
 const THREAD_ID_SEGMENT = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}";
 const FILE_ID_SEGMENT = "[A-Za-z0-9](?:[A-Za-z0-9._:-]|%3[Aa]){0,127}";
 const SEQUENCE_SEGMENT = "[1-9][0-9]{0,14}";
+const ACTION_ID_SEGMENT = "dact_[0-9a-f]{32}";
 
 export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "sign-in", signed: false },
@@ -198,6 +199,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "actions/files/begin", signed: true },
   { method: "POST", path: "actions/files/chunk", signed: true },
   { method: "POST", path: "actions/files/complete", signed: true },
+  { method: "GET", path: "actions/files/content/{actionId}", signed: true },
   { method: "POST", path: "actions/open", signed: true },
   { method: "POST", path: "presence", signed: true },
   { method: "POST", path: "time-zone", signed: true },
@@ -246,7 +248,7 @@ const DEVICE_UPLOAD_PURPOSES: ReadonlyMap<string, UploadGrantPurpose> = new Map(
 const DEVICE_ROUTE_PATTERNS = DEVICE_API_ROUTES.map((route) => ({
   method: route.method,
   pattern: new RegExp(
-    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{callId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT).replace("{sequence}", SEQUENCE_SEGMENT)}$`,
+    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{callId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT).replace("{sequence}", SEQUENCE_SEGMENT).replace("{actionId}", ACTION_ID_SEGMENT)}$`,
     "u",
   ),
 }));
@@ -384,11 +386,22 @@ export interface DeviceFileDownload extends Pick<DeviceDownload, "mediaType" | "
 
 export type DeviceConnectionAuthorizationStart =
   | { readonly kind: "browser"; readonly authorizationUrl: string }
-  | { readonly kind: "client_required"; readonly redirectUri: string };
+  | {
+      readonly kind: "client_required";
+      readonly redirectUri: string;
+      readonly serverUrl?: string;
+      readonly setupUrl?: string | null;
+    };
+
+export interface DeviceConnectionTitles {
+  readonly en: string;
+  readonly ja: string;
+}
 
 export interface DeviceConnection {
   readonly name: string;
   readonly title: string;
+  readonly titles?: DeviceConnectionTitles;
   readonly status: "disconnected" | "connected" | "needs_reconnect";
   readonly account: string | null;
   readonly connectedAt: string | null;
@@ -923,6 +936,10 @@ export interface DeviceActionFiles {
   ): Promise<{ readonly uploadId: string; readonly received: number }>;
   chunk(input: DeviceChatFileChunk): Promise<{ readonly received: number }>;
   complete(input: DeviceChatFileComplete): Promise<DeviceChatFile>;
+  handedOver(input: {
+    readonly deviceId: string;
+    readonly actionId: string;
+  }): Promise<{ readonly filePath: string; readonly bytes: number } | undefined>;
 }
 
 const CHAT_FILE_UPLOAD_ID = /^[a-f0-9]{40}$/u;
@@ -2987,6 +3004,24 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           ...begun,
           chunkBytes: chatFileChunkBytes(options.configuration()),
         });
+      });
+
+      device.get("/actions/files/content/:actionId", async (request, reply) => {
+        const files = actionFiles();
+        const { device: paired } = await authenticate(request);
+        if (rawQuery(request) !== "") return options.rejectBody(400);
+        const { actionId } = request.params as { readonly actionId: string };
+        const file = DEVICE_ACTION_ID_PATTERN.test(actionId)
+          ? await files.handedOver({ deviceId: paired.id, actionId })
+          : undefined;
+        if (!file) throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.FILE_UPLOAD_UNKNOWN, 404);
+        return reply
+          .code(200)
+          .header("cache-control", "no-store")
+          .header("x-content-type-options", "nosniff")
+          .header("content-length", String(file.bytes))
+          .type("application/octet-stream")
+          .send(createReadStream(file.filePath));
       });
 
       device.post("/files/begin", async (request, reply) => {

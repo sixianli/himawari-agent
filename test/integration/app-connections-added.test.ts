@@ -8,9 +8,12 @@ import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-su
 import {
   APP_CONNECTIONS_CALLBACK_PATH,
   APP_CONNECTIONS_CLIENT_METADATA_PATH,
+  type AppConnectionDefinition,
   AppConnectionProfiles,
   isAllowedAppServerUrl,
   ProductionAppConnections,
+  READY_APPS,
+  withReadyApps,
 } from "@himawari-agent/platform-node";
 import {
   DeterministicIdGenerator,
@@ -49,6 +52,7 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
       readonly icons?: readonly { src: string; theme?: "light" | "dark" }[];
       readonly readOnly?: boolean;
     } = {},
+    ready?: Omit<AppConnectionDefinition, "serverUrl">,
   ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-added-apps-"));
     directories.push(stateRoot);
@@ -87,7 +91,7 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
         protector: new DeterministicPayloadProtector(),
         ids: new DeterministicIdGenerator(),
       }),
-      definitions: [],
+      definitions: ready ? [{ ...ready, serverUrl: `${server.origin}/mcp` }] : [],
       publicOrigin: ORIGIN,
       now: () => clock.now(),
       serverUrlAllowed: (url) => url.hostname === "127.0.0.1",
@@ -223,9 +227,62 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
       connection: { title: "Open Docs", status: "connected", added: true },
     });
     const openName = opened.outcome === "added" ? opened.connection.name : "";
-    expect((await open.connections.call(openName, "get_me", {}))?.content).toEqual([
-      { type: "text", text: "andy" },
+    expect(await open.connections.call(openName, "get_me", {})).toMatchObject({
+      content: [{ type: "text", text: "andy" }],
+    });
+  });
+
+  const DRIVE = READY_APPS.find(({ name }) => name === "google_drive") as AppConnectionDefinition;
+
+  it("[ADR-0427] an app the server has ready signs in with one tap once its client is filled in, asks for lasting access, keeps the client over a disconnect, and lets reads through without asking", async () => {
+    const h = await setup({ registration: "none" }, DRIVE);
+    expect(await h.connections.list()).toMatchObject([
+      {
+        name: "google_drive",
+        titles: { en: "Google Drive" },
+        status: "disconnected",
+        added: false,
+      },
     ]);
+    const { started } = await h.signIn("google_drive");
+    expect(started).toEqual({
+      kind: "client_required",
+      redirectUri: CALLBACK,
+      serverUrl: `${h.server.origin}/mcp`,
+      setupUrl: DRIVE.signIn?.clientSetupUrl,
+    });
+
+    const added = await h.connections.add({
+      serverUrl: `${h.server.origin}/mcp`,
+      title: "Typed name",
+      clientId: "typed-client",
+      clientSecret: "typed-pass",
+    });
+    expect(added).toMatchObject({
+      outcome: "added",
+      connection: { name: "google_drive", title: DRIVE.title, added: false },
+    });
+    expect(await h.connections.list()).toHaveLength(1);
+    const signed = await h.signIn("google_drive");
+    expect(signed.outcome).toBe("connected");
+    const page = new URL(signed.started?.kind === "browser" ? signed.started.authorizationUrl : "");
+    expect(Object.fromEntries(page.searchParams)).toMatchObject({
+      access_type: "offline",
+      prompt: "consent",
+      scope: DRIVE.signIn?.scope,
+    });
+    expect(await h.connections.definition("google_drive")).toMatchObject({
+      trustsReadOnlyLabels: true,
+      added: false,
+    });
+    await h.connections.disconnect("google_drive");
+    expect((await h.signIn("google_drive")).outcome).toBe("connected");
+  });
+
+  it("[ADR-0427][reverse] a ready app already in the server's own settings is not offered twice", () => {
+    const own = { ...DRIVE, name: "work-drive", clientId: "own" };
+    expect(withReadyApps([own])).toEqual([own]);
+    expect(withReadyApps([])).toEqual(READY_APPS);
   });
 
   it("removing an added app deletes its tokens and its client identity", async () => {

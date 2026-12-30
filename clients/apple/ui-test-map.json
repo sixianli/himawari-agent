@@ -59,6 +59,16 @@
       ]
     },
     {
+      "feature": "文件：选文件夹、每个文件夹只能看或能看能改、总开关，聊天步骤页写按什么找和读了哪份（ADR 0427）",
+      "scenes": ["next-15-her-phone-folders", "next-15-her-phone-folder", "next-8-step-files"],
+      "checks": "文件页列出选过的文件夹和能不能改；关掉总开关后文件夹、添加、先问我都不见；只能看的文件夹不提改文件，改成能看能改才写留底和删除要问；不再让看就回到列表且没有它；步骤页写在哪找、按什么字找，读过的和没打开的分开写，没提到的条件不列",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheFilesPageListsTheChosenFoldersAndHidesThemWhenTurnedOff",
+        "HimawariUITests/SettingsPagesTests/testAFolderSaysWhatChangingMeansOnlyOnceItMayBeChanged",
+        "HimawariUITests/SettingsPagesTests/testAFileSearchStepSaysWhichFilesWereReadAndNothingItDidNotLookFor"
+      ]
+    },
+    {
       "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
       "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
       "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页最下面有“最近的整理”一行，点进去一批一行，再点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一行（演示里撤回不会真发出去）",
@@ -1269,15 +1279,19 @@
         "19-senses-1-overview",
         "next-3-her-connect-agent",
         "next-3-her-gmail",
-        "next-3-her-app"
+        "next-3-her-app",
+        "next-20-her-offered-apps",
+        "next-20-her-app-client"
       ],
-      "checks": "日历、提醒事项、健康、位置、Gmail、GitHub 各写能看、能改、能发里实际给了的；没给权限或关着的通讯录、照片、剪贴板不写能看能改；授权失效的写要重新连接；每一行点开都有页面、能回来；分享和 Safari 不在这一页，在“关于”里，点得开；接入 agent 的页面有地址和三步，点复制才变成“已复制”；已经能发邮件的 Gmail 不再要发信授权，断开先问；自带的应用没有“移除”（真的去应用网站登录、断开要连真实服务器，演示里测不了）",
+      "checks": "日历、提醒事项、健康、位置、Gmail、GitHub 各写能看、能改、能发里实际给了的；没给权限或关着的通讯录、照片、剪贴板不写能看能改；授权失效的写要重新连接；每一行点开都有页面、能回来；分享和 Safari 不在这一页，在“关于”里，点得开；接入 agent 的页面有地址和三步，点复制才变成“已复制”；已经能发邮件的 Gmail 不再要发信授权，断开先问；自带的应用没有“移除”；没连上的应用只在“添加应用”里，备好的排在“填网址添加”前面；要先登记的应用有回调地址能复制，没填编号时“连接”点不了（真的去应用网站登录、断开要连真实服务器，演示里测不了）",
       "tests": [
         "HimawariUITests/SensesPageTests/testEveryRowOnDataAndAppsWithTheSensesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SensesPageTests/testSharingAndSafariAreUnderAbout",
         "HimawariUITests/SettingsPagesTests/testDataAndAppsSaysOnEveryRowWhatHimawariMayDoWithIt",
         "HimawariUITests/SettingsPagesTests/testConnectingAnAgentShowsTheAddressAndSaysWhenItWasCopied",
-        "HimawariUITests/SettingsPagesTests/testTheAppPagesNeverOfferWhatIsAlreadyGrantedAndSayWhatDisconnectingDoes"
+        "HimawariUITests/SettingsPagesTests/testTheAppPagesNeverOfferWhatIsAlreadyGrantedAndSayWhatDisconnectingDoes",
+        "HimawariUITests/SettingsPagesTests/testAppsNotConnectedYetAreOnlyUnderAddAppAndTheURLFormComesAfterThem",
+        "HimawariUITests/SettingsPagesTests/testAnAppThatNeedsItsOwnClientShowsTheCallbackAndWaitsForTheID"
       ]
     },
     {
@@ -1378,15 +1392,17 @@
         "19-senses-6g-share-app-language",
         "19-senses-6h-share-said-before",
         "19-senses-6i-share-first-time-on-a-site",
+        "19-senses-6j-share-exported-chat",
         "19-senses-share-entry"
       ],
-      "checks": "发送面板显示截图、键盘自己弹出、不写字也能点发送、没有“只当资料看”说明；选的比服务器允许的多时说清上限和选了几个、发送钮不能点；面板文字跟 App 存下的语言走；在这个网站说过的话按新到旧排出来，点一下填进输入框、那一排收起，第一次分享的网站不出现这一排；“让别的 App 能交给 Himawari”开关能关能开（演示里点发送不会真发出去，真发送由端到端测试 testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot 覆盖）",
+      "checks": "发送面板显示截图、键盘自己弹出、不写字也能点发送、没有“只当资料看”说明；选的比服务器允许的多时说清上限和选了几个、发送钮不能点；面板文字跟 App 存下的语言走；在这个网站说过的话按新到旧排出来，点一下填进输入框、那一排收起，第一次分享的网站不出现这一排；分享文件（例如 LINE 导出的聊天）写文件名和大小，不写字也能发；“让别的 App 能交给 Himawari”开关能关能开（演示里点发送不会真发出去，真发送由端到端测试 testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot 覆盖）",
       "tests": [
         "HimawariUITests/ShareToHimawariTests/testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords",
         "HimawariUITests/ShareToHimawariTests/testMoreItemsThanTheServerAllowsSaysHowManyAndCannotBeSent",
         "HimawariUITests/ShareToHimawariTests/testTheSheetSpeaksTheLanguageTheAppUsesNotTheSystemOne",
         "HimawariUITests/ShareToHimawariTests/testWhatYouSaidOnThisSiteBeforeFillsTheFieldWithOneTapAndThenGetsOutOfTheWay",
         "HimawariUITests/ShareToHimawariTests/testTheFirstShareFromASiteOffersNoPhrases",
+        "HimawariUITests/ShareToHimawariTests/testAnExportedChatShowsItsNameAndSizeAndCanBeSentWithoutWords",
         "HimawariUITests/ShareToHimawariTests/testTheShareSwitchTurnsOffAndBackOn"
       ]
     },

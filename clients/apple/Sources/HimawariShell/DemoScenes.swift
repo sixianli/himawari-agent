@@ -36,6 +36,8 @@ enum DemoScene: String, CaseIterable {
     case herCalendar = "next-15-her-calendar"
     case herCalendarIntro = "next-15-her-calendar-intro"
     case herPhotos = "next-15-her-photos"
+    case herPhoneFolders = "next-15-her-phone-folders"
+    case herPhoneFolder = "next-15-her-phone-folder"
     case herReminders = "next-15-her-reminders"
     case herDevices = "next-3-her-devices"
     case herNotifications = "next-3-her-notifications"
@@ -87,6 +89,8 @@ enum DemoScene: String, CaseIterable {
     case chatFromLine = "next-20-chat-from-line"
     case herChatApp = "next-20-her-chat-app"
     case herChatAppSetup = "next-20-her-chat-app-setup"
+    case herOfferedApps = "next-20-her-offered-apps"
+    case herAppClient = "next-20-her-app-client"
     case chatBookingCard = "next-20-chat-booking-card"
     case chatSignUpCard = "next-20-chat-sign-up-card"
     case chatLetter = "next-20-chat-letter"
@@ -280,6 +284,7 @@ enum DemoScene: String, CaseIterable {
     case stepResults = "next-8-step-results"
     case stepPhotos = "next-8-step-photos"
     case stepPhotosElsewhere = "next-8-step-photos-elsewhere"
+    case stepFiles = "next-8-step-files"
     case onlineRound = "online-computer-round"
     case onlineComputer = "online-computer"
     case onlineBlocked = "online-computer-blocked"
@@ -406,6 +411,7 @@ enum DemoScene: String, CaseIterable {
     case handoverAppLanguage = "19-senses-6g-share-app-language"
     case handoverSaidBefore = "19-senses-6h-share-said-before"
     case handoverFirstTimeOnASite = "19-senses-6i-share-first-time-on-a-site"
+    case handoverExportedChat = "19-senses-6j-share-exported-chat"
     case safariGuide = "22-gaps-1-safari-guide"
     case safariOn = "22-gaps-1b-safari-on"
     case shareEntry = "19-senses-share-entry"
@@ -750,6 +756,8 @@ struct DemoSceneView: View {
             DemoStepPage(.photos)
         case .stepPhotosElsewhere:
             DemoStepPage(.photosElsewhere)
+        case .stepFiles:
+            DemoStepPage(.files)
         case .stepResults:
             DemoStepResults()
         case .chatJSON:
@@ -921,6 +929,8 @@ struct DemoSceneView: View {
             HandoverDemo.sheet(.saidBefore)
         case .handoverFirstTimeOnASite:
             HandoverDemo.sheet(.firstTimeOnASite)
+        case .handoverExportedChat:
+            HandoverDemo.sheet(.exportedChat)
         case .safariGuide:
             HandoverDemo.entry(.safariGuide)
         case .safariOn:
@@ -957,7 +967,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .vaultPayments, .vaultNoPayments:
             EmptyView()
-        case .herPhotos:
+        case .herPhotos, .herPhoneFolders, .herPhoneFolder, .herOfferedApps, .herAppClient:
             EmptyView()
         case .herDeveloperStepTools, .herDeveloperStepToolsMerged:
             EmptyView()

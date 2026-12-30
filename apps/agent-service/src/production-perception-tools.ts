@@ -49,6 +49,17 @@ import {
   TOOL_RESULT_DEVICE_ACTION_UNKNOWN,
   TOOL_RESULT_DEVICE_ACTION_UNSUPPORTED,
   TOOL_RESULT_DEVICE_ACTION_WAITING_OWNER,
+  TOOL_RESULT_FILES_CHANGED_SINCE,
+  TOOL_RESULT_FILES_LOCKED,
+  TOOL_RESULT_FILES_NAME_TAKEN,
+  TOOL_RESULT_FILES_NO_FOLDER,
+  TOOL_RESULT_FILES_NONE,
+  TOOL_RESULT_FILES_NOT_FETCHED,
+  TOOL_RESULT_FILES_PARTIAL,
+  TOOL_RESULT_FILES_SOURCE_MISSING,
+  TOOL_RESULT_FILES_SWITCHED_OFF,
+  TOOL_RESULT_FILES_UNREACHABLE,
+  TOOL_RESULT_FILES_VIEW_ONLY,
   TOOL_RESULT_HEALTH_FALLBACK,
   TOOL_RESULT_HEALTH_NO_FALLBACK,
   TOOL_RESULT_HEALTH_SWITCHED_OFF,
@@ -169,6 +180,7 @@ export interface DeviceActionDefinition {
   readonly readsSense?: PerceptionSense;
   readonly answersWithoutDevice?: boolean;
   readonly bringsFiles?: boolean;
+  readonly sendsFile?: string;
   readonly outsideContent?: boolean;
 }
 
@@ -199,6 +211,7 @@ export interface ProductionPerceptionToolsOptions {
   readonly actions?: () => readonly DeviceActionDefinition[];
   readonly offered?: (device: PairedDevice) => Promise<readonly string[]>;
   readonly perform?: (request: DeviceActionRequest) => Promise<DeviceActionOutcome>;
+  readonly handOver?: (bytes: Uint8Array) => Promise<string>;
   readonly acceptsImages?: (modelRef: string) => Promise<boolean>;
   readonly lookAtPhotos?: PhotoLook;
   readonly timeZone: OwnerTimeZoneReader;
@@ -229,6 +242,7 @@ export interface PerceptionToolHooks {
     readonly name: string;
     readonly bytes: Uint8Array;
   }) => Promise<string>;
+  readonly readFile: (path: string) => Promise<Uint8Array>;
 }
 
 export interface PerceptionToolResult {
@@ -616,22 +630,27 @@ export class ProductionPerceptionTools {
         "DEVICE_ACTION_UNAVAILABLE",
         TOOL_RESULT_DEVICE_ACTION_UNAVAILABLE.text,
       );
-    const request: DeviceActionRequest = {
-      invocation,
-      device: target,
-      action: definition,
-      arguments: parameters as Readonly<Record<string, unknown>>,
-    };
     if (definition.readsSense !== undefined) {
       const { disabledSenses } = await this.#options.store.readSettings(this.#options.scope);
       if (disabledSenses.includes(definition.readsSense)) return switchedOff(target.id, definition);
     }
     if (definition.confirm) await hooks.holdInTrial();
+    const request: DeviceActionRequest = {
+      invocation,
+      device: target,
+      action: definition,
+      arguments: await this.#handedOver(
+        definition,
+        parameters as Readonly<Record<string, unknown>>,
+        hooks,
+      ),
+    };
     const outcome = await this.#options.perform(request);
     if (outcome.state === "succeeded" && definition.readsSense !== undefined)
       await this.#used(invocation, [definition.readsSense]);
     if (outcome.state === "succeeded" && definition.outsideContent)
       await hooks.markExternalContent();
+    if (action.startsWith(FILE_ACTIONS)) return this.#files(request, outcome, hooks);
     if (definition.bringsFiles) return this.#brought(request, outcome, hooks);
     if (definition.answersWithoutDevice && FALLBACK_STATES.includes(outcome.state))
       return this.#healthFallback(request, outcome);
@@ -643,6 +662,62 @@ export class ProductionPerceptionTools {
         ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
         ...(outcome.evidence === undefined ? {} : { evidence: outcome.evidence }),
         note: deviceActionNote(outcome.state, outcome.awaitingDevice),
+      },
+    };
+  }
+
+  async #handedOver(
+    { sendsFile }: DeviceActionDefinition,
+    args: Readonly<Record<string, unknown>>,
+    hooks: PerceptionToolHooks,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    const file = sendsFile === undefined ? undefined : args[sendsFile];
+    if (sendsFile === undefined || typeof file !== "string") return args;
+    if (!this.#options.handOver)
+      throw new PerceptionToolError(
+        "DEVICE_ACTION_UNAVAILABLE",
+        TOOL_RESULT_DEVICE_ACTION_UNAVAILABLE.text,
+      );
+    let bytes: Uint8Array;
+    try {
+      bytes = await hooks.readFile(file);
+    } catch {
+      throw new PerceptionToolError(
+        "DEVICE_ACTION_FILE_UNREADABLE",
+        TOOL_RESULT_FILES_SOURCE_MISSING.text,
+      );
+    }
+    return { ...args, [sendsFile]: await this.#options.handOver(bytes) };
+  }
+
+  async #files(
+    request: DeviceActionRequest,
+    outcome: DeviceActionOutcome,
+    hooks: PerceptionToolHooks,
+  ): Promise<PerceptionToolResult> {
+    const known = outcome.reason === undefined ? undefined : FILE_REASONS.get(outcome.reason);
+    const notes = [known?.note ?? deviceActionNote(outcome.state, outcome.awaitingDevice)];
+    const succeeded = outcome.state === "succeeded";
+    const done = outcome.evidence?.["done"] as Readonly<Record<string, unknown>> | undefined;
+    if (succeeded && typeof done?.["found"] === "number")
+      notes.push(...filesSearched(done, done["found"]));
+    const saved: string[] = [];
+    if (succeeded && request.action.bringsFiles) {
+      for (const original of outcome.brought?.originals ?? [])
+        try {
+          saved.push(await hooks.saveFile(original));
+        } catch {}
+      if (saved.length === 0) notes.push(TOOL_RESULT_FILES_NOT_FETCHED.text);
+    }
+    return {
+      value: {
+        done: succeeded,
+        state: known?.state ?? outcome.state,
+        device: request.device.id,
+        ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
+        ...(outcome.evidence === undefined ? {} : { evidence: outcome.evidence }),
+        ...(saved.length === 0 ? {} : { file: saved.join("\n") }),
+        note: notes.join("\n"),
       },
     };
   }
@@ -755,6 +830,18 @@ export class ProductionPerceptionTools {
   }
 }
 
+const FILE_ACTIONS = "files.";
+const FILE_REASONS: ReadonlyMap<string, { readonly note: string; readonly state?: string }> =
+  new Map([
+    ["FILES_SWITCHED_OFF", { note: TOOL_RESULT_FILES_SWITCHED_OFF.text, state: "switched_off" }],
+    ["FILES_LOCKED", { note: TOOL_RESULT_FILES_LOCKED.text, state: "phone_unreadable" }],
+    ["FILES_UNREACHABLE", { note: TOOL_RESULT_FILES_UNREACHABLE.text, state: "phone_unreadable" }],
+    ["FILES_NO_FOLDER", { note: TOOL_RESULT_FILES_NO_FOLDER.text }],
+    ["FILES_VIEW_ONLY", { note: TOOL_RESULT_FILES_VIEW_ONLY.text }],
+    ["FILES_NAME_TAKEN", { note: TOOL_RESULT_FILES_NAME_TAKEN.text }],
+    ["FILES_CHANGED_SINCE", { note: TOOL_RESULT_FILES_CHANGED_SINCE.text }],
+    ["FILES_NOT_FETCHED", { note: TOOL_RESULT_FILES_NOT_FETCHED.text }],
+  ]);
 const HEALTH_LOCKED = "HEALTH_LOCKED";
 const HEALTH_SWITCHED_OFF = "HEALTH_SWITCHED_OFF";
 const PHOTOS_NOT_ALL_SEARCHED = ["placeNotFound", "unknownScenes", "withoutPlace"] as const;
@@ -767,6 +854,28 @@ const FALLBACK_STATES: readonly DeviceActionState[] = [
   "result_unknown",
   "expired",
 ];
+
+function filesSearched(done: Readonly<Record<string, unknown>>, found: number): readonly string[] {
+  const folders = Array.isArray(done["folders"]) ? (done["folders"] as unknown[]) : [];
+  const gaps = {
+    unread: Number(done["unread"] ?? 0),
+    notDownloaded: Number(done["notDownloaded"] ?? 0),
+    noText: Number(done["noText"] ?? 0),
+    unreachable: (
+      folders as ({ readonly unreachable?: unknown; readonly unfinished?: unknown } | null)[]
+    ).filter((folder) => folder?.unreachable === true || folder?.unfinished === true).length,
+  };
+  if (Object.values(gaps).some((count) => count > 0))
+    return [
+      renderPrompt(TOOL_RESULT_FILES_PARTIAL, {
+        unread: String(gaps.unread),
+        notDownloaded: String(gaps.notDownloaded),
+        noText: String(gaps.noText),
+        unreachable: String(gaps.unreachable),
+      }),
+    ];
+  return found === 0 ? [TOOL_RESULT_FILES_NONE.text] : [];
+}
 
 function photosAsked({ arguments: { asked, words, scenes, near } }: DeviceActionRequest): string {
   return JSON.stringify({ asked, words, scenes, near });

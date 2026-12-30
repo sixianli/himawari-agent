@@ -112,6 +112,7 @@ import {
   stableErrorCode,
   ThreadSignalHub,
   VoiceFrontLines,
+  withReadyApps,
   writeAuthorityFile,
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
@@ -176,7 +177,7 @@ import { ProductionApprovalBoard } from "./production-approval-board.js";
 import { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { createProductionAutomaticReview } from "./production-automatic-review.js";
 import { backgroundCommandLimits } from "./production-background-commands.js";
-import { ProductionBrowserFiles } from "./production-browser-files.js";
+import { BROWSER_DOWNLOADS_DIRECTORY, ProductionBrowserFiles } from "./production-browser-files.js";
 import { leftHandOvers } from "./production-browser-hand-overs.js";
 import { DurableBrowserMemory } from "./production-browser-memory.js";
 import { BrowserToolError, createConfiguredBrowserTools } from "./production-browser-tools.js";
@@ -389,7 +390,7 @@ import {
   replaceWaitingCard,
 } from "./production-waiting-cards.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
-import { otherRouteOf, quickestRouteOf } from "./quick-routes.js";
+import { quickestRouteOf, routeWhenStuck } from "./quick-routes.js";
 import { retiredMailAddresses } from "./retired-mail-addresses.js";
 import { ModelOutageBreaker } from "./retry-backoff.js";
 import {
@@ -2354,25 +2355,31 @@ export async function startTenantRuntime(
       deviceActionFiles = new ProductionDeviceActionFiles({
         directory: path.join(configuration.stateRoot, "data", "device-action-files"),
         action: (id) => deviceActionStore.read({ ...perceptionScope, id }),
+        handedOver: async (deviceId, actionId) =>
+          deviceActions?.service.sentFile(deviceId, actionId),
         keptMilliseconds: () => perceptionConfiguration().actionExpirySeconds * 1000,
         now: () => Date.parse(clock.now()),
       });
       const lateFiles = deviceActionFiles;
       lateFiles.clearAbandoned();
-      const placeLatePhotos = ownMailFilePlacer({
-        ownerId: configuration.ownerId,
-        computer,
-        grant: configuredWorkspaceGrant(configuration, repository, clock),
-        inlineTokens: 0,
-        directory: DEVICE_PHOTOS_DIRECTORY,
-        now: () => new Date(clock.now()),
-        onFailure: (error) =>
-          writeServiceDiagnostic(errorOutput, {
-            component: "agent-service",
-            event: "device_action.late_file_failed",
-            error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
-          }),
-      });
+      const lateFilesGrant = configuredWorkspaceGrant(configuration, repository, clock);
+      const placeLateFiles = (directory: string) =>
+        ownMailFilePlacer({
+          ownerId: configuration.ownerId,
+          computer,
+          grant: lateFilesGrant,
+          inlineTokens: 0,
+          directory,
+          now: () => new Date(clock.now()),
+          onFailure: (error) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "device_action.late_file_failed",
+              error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
+            }),
+        });
+      const placeLatePhotos = placeLateFiles(DEVICE_PHOTOS_DIRECTORY);
+      const placeLateDownloads = placeLateFiles(BROWSER_DOWNLOADS_DIRECTORY);
       deviceLateReads = new ProductionDeviceLateReads({
         bringFiles: async (record) => {
           const { originals } = await lateFiles.take({
@@ -2380,7 +2387,8 @@ export async function startTenantRuntime(
             deviceId: record.deviceId,
             actionId: record.id,
           });
-          return placeLatePhotos(originals.map((file) => ({ key: record.id, ...file })));
+          const place = record.action.startsWith("photos.") ? placeLatePhotos : placeLateDownloads;
+          return place(originals.map((file) => ({ key: record.id, ...file })));
         },
         runs: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
         timeZone: ownerTimeZone,
@@ -3308,7 +3316,7 @@ export async function startTenantRuntime(
             list: async () => (await appConnections?.list()) ?? [],
             definition: async (name) => appConnections?.definition(name),
             tools: async (name) => appConnections?.tools(name),
-            call: async (name, tool, input) => appConnections?.call(name, tool, input),
+            call: async (...input) => appConnections?.call(...input),
           },
           ...(appCode === undefined ? {} : { code: appCode }),
         }),
@@ -3661,7 +3669,7 @@ export async function startTenantRuntime(
             protector,
             ids,
           }),
-          definitions,
+          definitions: withReadyApps(definitions),
           profiles: appProfiles,
           publicOrigin: configuration.publicOrigin,
           now: () => clock.now(),
@@ -4756,7 +4764,8 @@ export async function startTenantRuntime(
           recheck: (modelRef) => availability.recheck([modelRef]),
         },
         answersInTime: {
-          otherRoute: (modelRef) => otherRouteOf(modelRef, conversationModels()),
+          otherRoute: (modelRef) =>
+            routeWhenStuck(modelRef, conversationModels(), planBrake?.state().on ?? false),
           inCalls: {
             firstRoute: (modelRef) => {
               if (callBrake?.state().on !== false) return undefined;

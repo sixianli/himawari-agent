@@ -17,7 +17,7 @@ struct AddAppConnectionPage: View {
     }
 
     var body: some View {
-        SettingsPage(title: M.connectionAdd) {
+        SettingsPage(title: M.connectionAddByUrl) {
             Section {
                 LabeledContent(M.connectionAddAddress) {
                     TextField(M.connectionAddAddress, text: $app.serverUrl, prompt: Text(verbatim: "https://"))
@@ -41,16 +41,7 @@ struct AddAppConnectionPage: View {
             }
             Section {
                 DisclosureGroup(M.connectionAddAdvanced, isExpanded: $advanced) {
-                    LabeledContent(M.connectionAddClientId) {
-                        TextField(M.connectionAddClientId, text: $app.clientId, prompt: Text(M.connectionAddNamePrompt))
-                            .autocorrectionDisabled()
-                            #if os(iOS)
-                            .textInputAutocapitalization(.never)
-                            #endif
-                    }
-                    LabeledContent(M.connectionAddClientSecret) {
-                        SecureField(M.connectionAddClientSecret, text: $app.clientSecret, prompt: Text(M.connectionAddNamePrompt))
-                    }
+                    AppClientFields(app: $app, prompt: M.connectionAddNamePrompt)
                 }
             } footer: {
                 if advanced {
@@ -84,6 +75,24 @@ struct AddAppConnectionPage: View {
             case .failed:
                 failure = M.connectionAddFailed
             }
+        }
+    }
+}
+
+struct AppClientFields: View {
+    @Binding var app: NewAppConnection
+    var prompt = ""
+
+    var body: some View {
+        LabeledContent(M.connectionAddClientId) {
+            TextField(M.connectionAddClientId, text: $app.clientId, prompt: Text(prompt))
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
+        }
+        LabeledContent(M.connectionAddClientSecret) {
+            SecureField(M.connectionAddClientSecret, text: $app.clientSecret, prompt: Text(prompt))
         }
     }
 }
