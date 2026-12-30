@@ -78,7 +78,6 @@ export async function build({
       { ...process.env, NODE_PATH: "", NODE_OPTIONS: "" },
     );
     checks.push("packaged-provider-imports");
-    await collectArtifactFiles(payload, { normalizeModes: true });
     const manifestPath = path.join(destination, "build-manifest.json");
     const buildManifest = await generateArtifactManifest({
       root,
