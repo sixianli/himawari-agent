@@ -100,6 +100,21 @@ describe("[ADR-0392] what the daily browser walk asks", () => {
     expect(sentencesOf([uses[0], uses[2]], 2)).toEqual([]);
   });
 
+  it("[I-261226-fva9] asks for the list of popular sites again when it is slow once, and gives up when it stays silent", async () => {
+    const { fetch: answers, ...rest } = settings();
+    const slow = (times) => {
+      let left = times;
+      return (url, options) => {
+        if (!String(url).startsWith(rest.popularList) || left === 0) return answers(url, options);
+        left -= 1;
+        return Promise.reject(new DOMException("aborted due to timeout", "TimeoutError"));
+      };
+    };
+    const ask = (times) => popularSites({ ...rest, listTries: 3, fetch: slow(times) });
+    expect(await ask(2)).not.toEqual([]);
+    await expect(ask(3)).rejects.toThrow("timeout");
+  });
+
   it("draws popular sites that show a page, leaving out blocked ones, machines and ones already asked", async () => {
     const found = await popularSites(settings(), []);
     expect(found.sort()).toEqual(["https://alsofine.example/", "https://fine.example/"]);
