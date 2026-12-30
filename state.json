@@ -2332,7 +2332,8 @@
     "52604035990",
     "52602286962",
     "52608756471",
-    "52606933697"
+    "52606933697",
+    "52670558893"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -4513,10 +4514,71 @@
           "e2e:HimawariUITests/EndToEndTests/testLongPressOnAMessageOpensItsMenu",
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52670558893",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testOneYesOnThePaymentCardPlacesOneOrderAndANoPlacesNone",
+            "state": "passed",
+            "seconds": 163.354
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted",
+            "state": "passed",
+            "seconds": 130.402
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testANoSubmitsNoBookingAndAPageThatOrdersHimawariAboutGetsNeitherTheEmailNorACard",
+            "state": "passed",
+            "seconds": 99.761
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAFileOverTheServerLimitIsRefusedWithBothSizesAndNothingIsSent",
+            "state": "passed",
+            "seconds": 93.814
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testALongConversationScrollsToItsStartAndBack",
+            "state": "passed",
+            "seconds": 74.873
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage",
+            "state": "passed",
+            "seconds": 82.921
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testALongAnswerNeverCoversTheQuestionAndItsNewestLineStaysInViewFromTheFirstWordToTheEnd",
+            "state": "passed",
+            "seconds": 62.166
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAddingByHandTakesOnlyWebsitePasswords",
+            "state": "passed",
+            "seconds": 112.66
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping",
+            "state": "passed",
+            "seconds": 54.814
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testSendingShowsTheAnswerWhileItIsStillArriving",
+            "state": "passed",
+            "seconds": 38.34
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testLongPressOnAMessageOpensItsMenu",
+            "state": "passed",
+            "seconds": 53.728
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
+            "state": "failed",
+            "seconds": 64.884
+          }
+        ]
       },
       {
         "id": "part-12",
