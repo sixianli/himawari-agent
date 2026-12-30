@@ -327,12 +327,15 @@ describe("npm run check", () => {
     expect(() => stepNames("npm run a && node b.mjs")).toThrow("CHECK_STEP_NOT_AN_NPM_SCRIPT");
   });
 
-  it("gives every tsc run in the typecheck step a fixed heap limit above the 2.5 GB it needs", () => {
-    const runs = manifest.scripts.typecheck.split(" && ");
-    expect(runs).toHaveLength(1);
-    for (const run of runs)
-      expect(run).toMatch(
-        /^node --max-old-space-size=4096 node_modules\/typescript\/bin\/tsc -p \S+$/,
-      );
+  it("compiles with the native compiler in every step that runs one", () => {
+    const compiler = "node node_modules/@typescript/native/bin/tsc -p ";
+    expect(manifest.scripts.typecheck).toBe(`${compiler}tsconfig.json`);
+    expect(manifest.scripts["build:node"].split(" && ")[0]).toBe(
+      `${compiler}tsconfig.node-build.json`,
+    );
+    const others = Object.values(manifest.scripts)
+      .flatMap((script) => script.split(" && "))
+      .filter((command) => /\btsc\b/u.test(command) && !command.startsWith(compiler));
+    expect(others).toEqual([]);
   });
 });

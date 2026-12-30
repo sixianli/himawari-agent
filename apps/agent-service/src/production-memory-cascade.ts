@@ -451,20 +451,28 @@ export class ProductionMemoryCascade {
     ]);
     const changedNumber = numbers.get(changed.id);
     if (changedNumber === undefined) return undefined;
+    const texts = new Map(
+      await Promise.all(
+        [...derivedRecords.values(), ...relatedRecords].map(
+          async ({ id, contentRef }) =>
+            [id, await this.#readText(request, contentRef).catch(() => undefined)] as const,
+        ),
+      ),
+    );
     const derived: DerivedCandidate[] = [];
     for (const node of tree.nodes) {
       const record = derivedRecords.get(node.memoryId);
       const number = numbers.get(node.memoryId);
       const viaNumber = numbers.get(node.via);
       if (!record || number === undefined || viaNumber === undefined) continue;
-      const text = await this.#readText(request, record.contentRef).catch(() => undefined);
+      const text = texts.get(record.id);
       if (text === undefined) continue;
       derived.push({ record, number, text, depth: node.depth, via: node.via, viaNumber });
     }
     const related: Candidate[] = [];
     for (const record of relatedRecords) {
       const number = numbers.get(record.id);
-      const text = await this.#readText(request, record.contentRef).catch(() => undefined);
+      const text = texts.get(record.id);
       if (number === undefined || text === undefined) continue;
       related.push({ record, number, text });
     }

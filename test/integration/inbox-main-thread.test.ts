@@ -38,7 +38,7 @@ import {
   INBOX_UNTOLD_RESULTS_PREFACE,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActionEntryDescriber } from "../../apps/agent-service/src/action-entry-details.ts";
 import { actionThingReaders } from "../../apps/agent-service/src/action-things.ts";
 import {
@@ -164,6 +164,7 @@ describe("outside events in the main conversation", () => {
 
   async function fixture(
     options: {
+      readonly lookAnywayMs?: number;
       readonly reminderGraceMs?: number;
       readonly approvalWaitMs?: number;
       readonly modelOutage?: boolean;
@@ -264,7 +265,10 @@ describe("outside events in the main conversation", () => {
       protector,
       clock: { now },
     });
+    const lifecycle = repository.runLifecycle(OWNER_ID, AGENT_ID, authority);
+    const runLooks = vi.fn(lifecycle.readRun);
     const delivery = new ProductionInboxDelivery({
+      changes: repository.storedChanges(),
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       mainThread,
@@ -280,7 +284,7 @@ describe("outside events in the main conversation", () => {
         protector,
         clock: { now },
       }),
-      runs: repository.runLifecycle(OWNER_ID, AGENT_ID, authority),
+      runs: { ...lifecycle, readRun: runLooks },
       ledger,
       externalContent,
       ...(options.handedBack ? { handedBack: options.handedBack } : {}),
@@ -290,7 +294,7 @@ describe("outside events in the main conversation", () => {
       payloads,
       protector,
       clock: { now },
-      pollMs: 5,
+      lookAnywayMs: options.lookAnywayMs ?? 5,
       reminders,
       wakeRuns: () => {
         const run = query<{ id: string; status: string }>(
@@ -809,6 +813,7 @@ describe("outside events in the main conversation", () => {
       timeZone: fixedTimeZone("Asia/Tokyo"),
     });
     return {
+      runLooks,
       file,
       reviews,
       owed,
@@ -861,6 +866,22 @@ describe("outside events in the main conversation", () => {
       searchTexts,
     };
   }
+
+  it("leaves the database alone while a run in the background is quiet, and moves on as soon as it ends", async () => {
+    const f = await fixture({ lookAnywayMs: 600_000 });
+    await f.mail("quiet", "账单到了");
+    const claimed = await f.worker.claim();
+    if (!claimed) throw new Error("the mail was not offered");
+    const handled = f.worker.handle(claimed);
+    const runId = await f.admitted();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const looks = f.runLooks.mock.calls.length;
+    expect(looks).toBeGreaterThan(0);
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(f.runLooks.mock.calls.length).toBe(looks);
+    await f.finish(runId, "看过了");
+    expect(await handled).toMatchObject({ status: "done" });
+  });
 
   it("answers the owner with a device reading that came back after the asking turn ended", async () => {
     const f = await fixture();

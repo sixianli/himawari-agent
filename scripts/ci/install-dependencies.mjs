@@ -17,6 +17,7 @@ import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { installedDependency } from "../boundary-policy.mjs";
 import { isolatedEnvironment, loadToolchainLock, verifyInstalledTools } from "./install-tools.mjs";
 import { hostArch, hostOs, hostPlatform } from "./platforms.mjs";
 import { observeResources } from "./resources.mjs";
@@ -163,6 +164,30 @@ function sameRecord(left, right) {
   );
 }
 
+function aliasedPackages(root, lock, directories) {
+  const aliases = new Map();
+  for (const directory of directories) {
+    const manifest = json(join(root, directory, "package.json"));
+    for (const field of dependencyFields)
+      for (const [name, declared] of Object.entries(manifest[field] ?? {})) {
+        const installed = installedDependency(name, declared);
+        if (installed.name === name) continue;
+        const path = [`${directory}/node_modules/${name}`, `node_modules/${name}`].find(
+          (candidate) => lock.packages[candidate],
+        );
+        const entry = lock.packages[path];
+        assert(
+          entry?.name === installed.name &&
+            entry.version === installed.version &&
+            entry.resolved?.startsWith(`https://registry.npmjs.org/${installed.name}/-/`),
+          `别名与锁文件不匹配: ${name}@${declared}`,
+        );
+        aliases.set(path, installed.name);
+      }
+  }
+  return aliases;
+}
+
 export function auditManifestDependencies(root, lock = json(join(root, "package-lock.json"))) {
   assert(lock.lockfileVersion === 3 && lock.packages?.[""], "需要 npm v3 workspace 锁文件");
   const rootManifest = json(join(root, "package.json"));
@@ -187,7 +212,7 @@ export function auditManifestDependencies(root, lock = json(join(root, "package-
       );
       for (const [name, version] of Object.entries(manifest[field] ?? {}))
         assert(
-          /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version),
+          /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(installedDependency(name, version).version),
           `直接依赖必须是精确版本: ${name}@${version}`,
         );
     }
@@ -246,6 +271,7 @@ export function auditInstalledDependencies(
   const realRoot = realpathSync(root);
   const lock = json(join(root, "package-lock.json"));
   const workspaces = auditManifestDependencies(root, lock);
+  const aliases = aliasedPackages(root, lock, workspaces);
   const decisions = new Map(toolchain.nativeDependencies.map((entry) => [entry.path, entry]));
   const paths = [
     ...packageDirectories(root),
@@ -282,7 +308,8 @@ export function auditInstalledDependencies(
       manifest.version === expected.version,
       `实际依赖版本与锁文件不匹配: ${path} (${manifest.version} != ${expected.version})`,
     );
-    const declaredName = path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
+    const declaredName =
+      aliases.get(path) ?? path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
     assert(manifest.name === declaredName, `实际依赖名称不匹配: ${path}`);
     assert(
       expected.resolved?.startsWith("https://registry.npmjs.org/") &&

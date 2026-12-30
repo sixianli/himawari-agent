@@ -289,6 +289,7 @@ describe("subthreads opened by the main conversation", () => {
     };
     const registry = new InboxRunRegistry();
     const delivery = new ProductionInboxDelivery({
+      changes: repository.storedChanges(),
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       mainThread,
@@ -302,7 +303,7 @@ describe("subthreads opened by the main conversation", () => {
       payloads,
       protector,
       clock: { now },
-      pollMs: 5,
+      lookAnywayMs: 5,
       ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
       subthreads,
       steerRun: (runId, ref, modelContent) => steering.steer(runId, { ref, modelContent }),

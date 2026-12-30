@@ -1,4 +1,5 @@
 import Foundation
+import HimawariCore
 
 struct Snapshot<Payload: Decodable>: Decodable {
     let payload: Payload
@@ -252,15 +253,6 @@ extension MemoryOrganizer {
 
     private static func quote(_ item: MemoryItem) -> String? {
         item.history.first { $0.quote?.isEmpty == false && ($0.origin == nil || $0.origin == item.origin) }?.quote
-    }
-}
-
-enum Timestamp {
-    private static let precise = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-    private static let whole = Date.ISO8601FormatStyle()
-
-    static func parse(_ value: String) -> Date? {
-        (try? precise.parse(value)) ?? (try? whole.parse(value))
     }
 }
 

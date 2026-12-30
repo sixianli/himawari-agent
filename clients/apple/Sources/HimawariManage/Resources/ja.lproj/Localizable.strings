@@ -43,6 +43,7 @@
 "abilities.choice.never" = "許可しない";
 "abilities.until" = "%@まで確認不要";
 "abilities.outsideNote" = "ウェブページやメールを読んだ後の変更は、これまでどおり先に確認します。";
+"abilities.notRead" = "ここでできることを読み込めませんでした。";
 "permission.status.authorized" = "許可済み";
 "permission.status.notDetermined" = "まだ確認していません";
 "permission.status.denied" = "許可されていません";
@@ -55,7 +56,6 @@
 "permission.openSettings" = "設定を開く";
 "common.close" = "閉じる";
 "result.withReason" = "%@。%@";
-"actions.cannotUndo" = "もう元に戻せません";
 "result.undo" = "元に戻す";
 "result.undone" = "元に戻しました";
 "result.undo.failed" = "元に戻せませんでした";
