@@ -321,6 +321,17 @@
       "red": [],
       "flaky": [],
       "unrun": 2
+    },
+    {
+      "sha": "36a014841ecca6e1156163decd2bf84f85632ce6",
+      "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
+      "state": "undecided",
+      "at": "2026-12-30T14:31:17.257Z",
+      "startedAt": "2026-12-30T12:33:11.133Z",
+      "units": 2,
+      "red": [],
+      "flaky": [],
+      "unrun": 2
     }
   ],
   "seconds": {},
@@ -370,24 +381,18 @@
   ],
   "current": {
     "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
-    "head": "36a014841ecca6e1156163decd2bf84f85632ce6",
+    "head": "85368681d56e80a090df805931d7297520d594c8",
     "units": [
       "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
       "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
     ],
     "known": [],
-    "id": "52750667584",
+    "id": "52770489367",
     "nightly": true,
-    "at": "2026-12-30T12:33:11.133Z",
+    "at": "2026-12-30T14:31:17.257Z",
     "macs": 1,
     "claim": "",
-    "runs": [
-      "52750667584",
-      "52751796348",
-      "52755909355",
-      "52756692544",
-      "52761519252"
-    ],
+    "runs": [],
     "tasks": [
       {
         "id": "build-1",
@@ -395,15 +400,10 @@
         "units": [
           "build"
         ],
-        "state": "done",
-        "run": "52750667584",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
+        "results": null
       },
       {
         "id": "part-1",
@@ -412,55 +412,9 @@
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain"
         ],
-        "state": "done",
-        "run": "52751796348",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
-            "state": "failed",
-            "seconds": 125.898
-          },
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
-            "state": "failed",
-            "seconds": 124.454
-          }
-        ]
-      },
-      {
-        "id": "rerun-1",
-        "kind": "tests",
-        "units": [
-          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
-          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain"
-        ],
-        "state": "done",
-        "run": "52756692544",
-        "failures": 1,
-        "results": [
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
-            "state": "failed",
-            "seconds": 135.64
-          },
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
-            "state": "failed",
-            "seconds": 131.52
-          }
-        ]
-      },
-      {
-        "id": "rerun-2",
-        "kind": "tests",
-        "units": [
-          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
-          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain"
-        ],
         "state": "waiting",
         "run": null,
-        "failures": 1,
+        "failures": 0,
         "results": null
       }
     ],
