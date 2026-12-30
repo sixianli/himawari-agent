@@ -20,8 +20,12 @@ const configuration = {
   modelDescriptors: [{ ...localEmbeddingDescriptor(), dimensions: 4 }],
 } as never;
 
-function build() {
+function build(
+  search: (embed: () => Promise<unknown> | undefined) => Promise<unknown> = async () => undefined,
+) {
   let boundary: ((request: never, send: never) => Promise<unknown>) | undefined;
+  const asked: unknown[] = [];
+  const send = vi.fn(async () => localEmbeddingResponse([0.1, 0.2, 0.3, 0.4]));
   const memory = createProductionRunMemory({
     configuration,
     projection: {
@@ -30,19 +34,24 @@ function build() {
       },
     },
     payloads: { get: async () => undefined },
-    memory: { search: async () => [] },
+    memory: {
+      search: async (input) => {
+        await search(embed);
+        asked.push(input);
+        return [];
+      },
+    },
     admission: async () => undefined,
     budget: {} as never,
     assertActive: async () => {},
     now: () => NOW,
   });
-  const send = vi.fn(async () => localEmbeddingResponse([0.1, 0.2, 0.3, 0.4]));
   const embed = () =>
     boundary?.(
       { model: LOCAL_EMBEDDING_MODEL, input: "和牛烤肉馆", dimensions: 4 } as never,
       send as never,
     );
-  return { memory, embed, send };
+  return { memory, embed, send, asked };
 }
 
 describe("embedding for the Gmail check", () => {
@@ -132,6 +141,38 @@ describe("[P5-1] embedding for an external MCP read", () => {
     controller.abort();
     const context = { deadlineAt: LATER, signal: controller.signal, costMicros: 0 };
     await expect(memory.embedForExternalRead(context, async () => embed())).rejects.toThrow();
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("[ADR-0428-D10] looking up memories for a call sentence before its round exists", () => {
+  const sentence = (signal: AbortSignal) => ({
+    queryText: "订去京都的票",
+    limit: 100,
+    among: ["memory-1"],
+    dataClassification: "private" as const,
+    deadlineAt: LATER,
+    signal,
+  });
+
+  it("embeds the sentence without a run and marks nothing as used", async () => {
+    const { memory, send, asked } = build((embed) => Promise.resolve(embed()));
+    await memory.searchOutsideRun(sentence(new AbortController().signal));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(asked).toEqual([
+      expect.objectContaining({
+        ownerId: OWNER_ID,
+        queryText: "订去京都的票",
+        among: ["memory-1"],
+        anySimilarity: true,
+        recordUse: false,
+      }),
+    ]);
+  });
+
+  it("REVERSE: sends nothing once he has gone on speaking", async () => {
+    const { memory, send } = build((embed) => Promise.resolve(embed()));
+    await expect(memory.searchOutsideRun(sentence(AbortSignal.abort()))).rejects.toThrow();
     expect(send).not.toHaveBeenCalled();
   });
 });

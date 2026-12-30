@@ -15,6 +15,7 @@ struct ChatTranscript: View, Equatable {
     nonisolated let threadId: String
     nonisolated let state: TranscriptState
     nonisolated let call: VoiceConversation?
+    nonisolated let reconnecting: Bool
     nonisolated let approvals: ApprovalCards
     nonisolated let offers: ChatRowActions.Offers
     let actions: ChatRowActions
@@ -22,11 +23,12 @@ struct ChatTranscript: View, Equatable {
     @ScaledMetric(relativeTo: .body) private var minRowHeight: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(store: ChatStore, threadId: String, state: TranscriptState, call: VoiceConversation?, approvals: ApprovalCards, actions: ChatRowActions, doors: TranscriptDoors) {
+    init(store: ChatStore, threadId: String, state: TranscriptState, call: VoiceConversation?, reconnecting: Bool, approvals: ApprovalCards, actions: ChatRowActions, doors: TranscriptDoors) {
         self.store = store
         self.threadId = threadId
         self.state = state
         self.call = call
+        self.reconnecting = reconnecting
         self.approvals = approvals
         self.actions = actions
         self.doors = doors
@@ -35,7 +37,7 @@ struct ChatTranscript: View, Equatable {
 
     nonisolated static func == (lhs: ChatTranscript, rhs: ChatTranscript) -> Bool {
         lhs.store === rhs.store && lhs.threadId == rhs.threadId && lhs.state === rhs.state && lhs.call === rhs.call
-            && lhs.approvals == rhs.approvals && lhs.offers == rhs.offers
+            && lhs.reconnecting == rhs.reconnecting && lhs.approvals == rhs.approvals && lhs.offers == rhs.offers
     }
 
     var body: some View {
@@ -56,7 +58,7 @@ struct ChatTranscript: View, Equatable {
             store: store,
             threadId: threadId,
             state: state,
-            reconnecting: store.offlineShown || call?.connection == .reconnecting,
+            reconnecting: reconnecting,
             models: models,
             actions: actions,
             showMore: page.hidesOlder ? { state.showMore(than: window) } : nil

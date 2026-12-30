@@ -417,30 +417,29 @@ def speech_target(target):
     return json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
-VOICE_CALL_TARGET_RANGES = {'frontWaitSeconds': (10, 1800), 'quietSeconds': (10, 3600)}
-VOICE_CALL_TALK_MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}')
-VOICE_CALL_SECRET_PURPOSE = 'voice-front-host'
-VOICE_CALL_SECRET_SCOPE = 'agent'
-VOICE_FRONT_SETTINGS = REPO / 'scripts/voice-front/front.json'
+VOICE_CALL_TARGET_KEYS = {'quietSeconds', 'fastWhilePlanLasts'}
+VOICE_CALL_PLAN_KEYS = {'provider', 'stopAtPercent', 'windows'}
 
 
 def voice_call_target(target):
     if target is None:
-        return None, []
-    talk = {} if not isinstance(target, dict) or 'talkModelRef' not in target else {'talkModelRef': target['talkModelRef']}
-    if not isinstance(target, dict) or set(target) - set(talk) != set(VOICE_CALL_TARGET_RANGES) or not all(isinstance(value, str) and VOICE_CALL_TALK_MODEL.fullmatch(value) for value in talk.values()) or any(type(target[key]) is not int or not low <= target[key] <= high for key, (low, high) in VOICE_CALL_TARGET_RANGES.items()):
+        return 'null'
+    if not isinstance(target, dict) or not {'quietSeconds'} <= set(target) <= VOICE_CALL_TARGET_KEYS:
         refuse('PACKET_VOICE_CALL_TARGET_INVALID', target)
-    front = json.loads(VOICE_FRONT_SETTINGS.read_text())
-    host, session = front['host'], front['session']
-    voice_call = {
-        'host': {'app': front['app'], 'classNames': [place['className'] for place in front['machine']['places']], 'preferFirstSeconds': front['machine']['preferFirstSeconds'], 'startupSeconds': front['machine']['startupSeconds'], 'method': host['method'], 'secretRef': host['secret']['ref']},
-        'session': {'voice': session['voice'], 'promptLanguage': session['prompt_language'], 'decode': session['decode']},
-        'monthlyCreditMicros': front['monthlyCapUsd'] * 1_000_000,
-        'frontWaitSeconds': target['frontWaitSeconds'],
-        'quietSeconds': target['quietSeconds'],
-        **talk,
-    }
-    return voice_call, [{**host['secret'], 'purpose': VOICE_CALL_SECRET_PURPOSE, 'scope': VOICE_CALL_SECRET_SCOPE}]
+    quiet = target['quietSeconds']
+    if type(quiet) is not int or not 10 <= quiet <= 3600:
+        refuse('PACKET_VOICE_CALL_TARGET_INVALID', target)
+    if 'fastWhilePlanLasts' not in target:
+        return json.dumps(target, sort_keys=True, separators=(',', ':'))
+    plan = target['fastWhilePlanLasts']
+    if not isinstance(plan, dict) or set(plan) != VOICE_CALL_PLAN_KEYS:
+        refuse('PACKET_VOICE_CALL_TARGET_INVALID', target)
+    windows = plan['windows']
+    if not isinstance(plan['provider'], str) or not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,63}', plan['provider']) or type(plan['stopAtPercent']) is not int or not 1 <= plan['stopAtPercent'] <= 100:
+        refuse('PACKET_VOICE_CALL_TARGET_INVALID', target)
+    if not isinstance(windows, list) or not windows or not all(isinstance(name, str) and name.strip() for name in windows) or len(set(windows)) != len(windows):
+        refuse('PACKET_VOICE_CALL_TARGET_INVALID', target)
+    return json.dumps(target, sort_keys=True, separators=(',', ':'))
 
 
 PHONE_TARGET_SHAPE = {
@@ -456,7 +455,8 @@ PHONE_TARGET_SHAPE = {
     'talkModelRef': lambda value: isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}', value),
     'translateModelRef': lambda value: isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}', value),
 }
-PHONE_SECRET_PURPOSE = 'phone-line'
+PHONE_LINE_SECRET_PURPOSE = 'phone-line'
+PHONE_MACHINE_SECRET_PURPOSE = 'voice-front-host'
 PHONE_SECRET_SCOPE = 'agent'
 PHONE_FRONT_SETTINGS = REPO / 'scripts/phone-front/phone-front.json'
 PHONE_LINE_SETTINGS = REPO / 'scripts/phone-line/phone-line.json'
@@ -470,13 +470,17 @@ def phone_target(target):
     front, line = json.loads(PHONE_FRONT_SETTINGS.read_text()), json.loads(PHONE_LINE_SETTINGS.read_text())
     if target['mostMinutesACall'] * 60 >= front['callSeconds']:
         refuse('PACKET_PHONE_CALL_LONGER_THAN_THE_MACHINE_STAYS', target['mostMinutesACall'])
+    host = front['host']
     machine = {'cpu': front['cpu'], 'memoryMiB': front['memoryMiB'], 'regionMultiplier': 1, 'idleSeconds': front['scaledownSeconds']}
     phone = {
         **target,
         'line': {'url': 'http://127.0.0.1:' + str(line['port']), 'user': line['user'], 'secretRef': line['secret']['ref'], 'endpoint': line['endpoint'], 'ringSeconds': line['ringSeconds'], 'incomingApp': line['incoming']['app']},
-        'front': {'app': front['app'], **front['host'], 'waitSeconds': front['waitForGpuSeconds'], 'machines': [{'gpu': price.removeprefix('gpu_hour_cost_').upper(), **machine} for price in front['gpu'].values()]},
+        'front': {'app': front['app'], 'className': host['className'], 'method': host['method'], 'secretRef': host['secret']['ref'], 'monthlyCreditMicros': front['monthlyCapUsd'] * 1_000_000, 'waitSeconds': front['waitForGpuSeconds'], 'machines': [{'gpu': price.removeprefix('gpu_hour_cost_').upper(), **machine} for price in front['gpu'].values()]},
     }
-    return phone, [{**line['secret'], 'purpose': PHONE_SECRET_PURPOSE, 'scope': PHONE_SECRET_SCOPE}]
+    return phone, [
+        {**line['secret'], 'purpose': PHONE_LINE_SECRET_PURPOSE, 'scope': PHONE_SECRET_SCOPE},
+        {**host['secret'], 'purpose': PHONE_MACHINE_SECRET_PURPOSE, 'scope': PHONE_SECRET_SCOPE},
+    ]
 
 
 BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'slowAfterMs', 'reopenAfterMs', 'giveUpAfterMs', 'publicKeepDays', 'refusalKeepHours', 'handOver'}
@@ -567,8 +571,8 @@ def projects_github_target(target):
     return {'secretRef': secret['ref'], 'appId': target['appId']}, [{'ref': secret['ref'], 'version': secret['version'], 'purpose': PROJECTS_GITHUB_SECRET_PURPOSE, 'scope': PROJECTS_GITHUB_SECRET_SCOPE}]
 
 
-def secret_references_target(app_connections, apple_push=None, projects_github=None, voice_call=None, phone=None):
-    secrets = app_connections_target(app_connections)[1] + apple_push_target(apple_push)[1] + projects_github_target(projects_github)[1] + voice_call_target(voice_call)[1] + phone_target(phone)[1]
+def secret_references_target(app_connections, apple_push=None, projects_github=None, phone=None):
+    secrets = app_connections_target(app_connections)[1] + apple_push_target(apple_push)[1] + projects_github_target(projects_github)[1] + phone_target(phone)[1]
     if len({secret['ref'] for secret in secrets}) != len(secrets):
         refuse('PACKET_SECRET_REFERENCE_DUPLICATE', secrets)
     return json.dumps(secrets, separators=(',', ':'), ensure_ascii=False)
@@ -774,9 +778,9 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_PUBLIC_FETCH_BYTES': targets['publicFetchMaximumBytes'],
         'TARGET_EMBEDDING_JSON': embedding_target(targets.get('embedding')),
         'TARGET_SPEECH_JSON': speech_target(targets.get('speech')),
-        'TARGET_VOICE_CALL_JSON': json.dumps(voice_call_target(targets.get('voiceCall'))[0], separators=(',', ':'), ensure_ascii=False),
+        'TARGET_VOICE_CALL_JSON': voice_call_target(targets.get('voiceCall')),
         'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments'), targets.get('projectsGithub'), targets.get('runEndings'), targets.get('projectPace'), targets.get('phone')),
-        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub'), targets.get('voiceCall'), targets.get('phone')),
+        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub'), targets.get('phone')),
         'TARGET_HTTP_SOCKET_JSON': json.dumps((instance.get('door') or {}).get('socket')),
         'TARGET_RUNTIME_DIRECTORY_JSON': json.dumps('/var/lib/himawari/state/runtime/' + label + '-' + date.replace('-', '') if (instance.get('door') or {}).get('socket') else None),
         'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance),

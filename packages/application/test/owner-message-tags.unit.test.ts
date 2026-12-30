@@ -22,6 +22,23 @@ function skills() {
   };
 }
 
+describe("[ADR-0428-D3] a sentence said in a call", () => {
+  const SAY_SOMETHING_FIRST = "<spoken-turn>";
+
+  it("carries no reminder to say something first, and is marked as said in the call", () => {
+    const prompt = ownerMessagesPrompt([
+      { id: "m1", text: "周六呢", viaCall: true, viaTalk: true },
+    ]);
+    expect(prompt).toBe('<owner-message id="m1" source="voice-call">\n周六呢\n</owner-message>');
+  });
+
+  it("REVERSE: a message dictated outside a call still carries it", () => {
+    expect(ownerMessagesPrompt([{ id: "m1", text: "周六呢", viaTalk: true }])).toContain(
+      SAY_SOMETHING_FIRST,
+    );
+  });
+});
+
 describe("[ADR-0368] a skill named in a message", () => {
   it("is attached to its own message when several were sent together, and only once", async () => {
     const { asked, sources } = skills();

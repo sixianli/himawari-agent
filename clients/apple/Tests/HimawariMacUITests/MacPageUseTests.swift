@@ -61,7 +61,7 @@ private final class Asked {
 
     @Test func whatAnAgentSentIsAnsweredOnTheWaitingPageEvenWhenNoStepWaits() async throws {
         let server = WaitingServer()
-        let actions = DeviceActionsModel(pending: [], handled: [], recent: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [], waiting: WaitingStore(gateway: ManageGateway(transport: server)))
+        let actions = DeviceActionsModel(pending: [], handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [], waiting: WaitingStore(gateway: ManageGateway(transport: server)))
         await actions.refresh()
         let main = try MacDemo.signedInMac(chat: .demo(DemoChatFixtures.answered())) { _, _ in actions }
         main.useDemo(.macDemo())

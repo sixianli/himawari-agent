@@ -17,6 +17,7 @@ import type {
   ProductionComputerTools,
 } from "../src/production-computer-tools.js";
 import {
+  END_CALL_CAPABILITY_REF,
   OWNER_TELL_CAPABILITY_REF,
   REPLY_SKIP_CAPABILITY_REF,
 } from "../src/production-context-recall.js";
@@ -96,6 +97,7 @@ describe("ProductionRuntimeTools", () => {
       "tool_search",
       "user_tell",
       "reply_skip",
+      "end_call",
     ]);
   });
 
@@ -122,6 +124,30 @@ describe("ProductionRuntimeTools", () => {
     expect(await tool.preflight({ ...skip, ownerAnswered: false })).toMatchObject({
       allowed: true,
     });
+  });
+
+  it("[ADR-0428] lets end_call through in a round spoken in a live call, REVERSE: refuses it in any other round", async () => {
+    const f = fixture();
+    const spokenInCall = vi.fn(async (_runId: string) => false);
+    const tool = new ProductionRuntimeTools({
+      ...f.options,
+      reminders: { run: vi.fn() },
+      spokenInCall,
+    });
+    await tool.listAuthorized(invocation.runId);
+    const hangUp = {
+      ...invocation,
+      capabilityRef: END_CALL_CAPABILITY_REF,
+      arguments: {},
+      ownerAnswered: false,
+    } satisfies RuntimeToolInvocation;
+    expect(await tool.preflight(hangUp)).toMatchObject({
+      allowed: false,
+      reasonCode: "END_CALL_NOT_IN_CALL",
+    });
+    spokenInCall.mockResolvedValue(true);
+    expect(await tool.preflight(hangUp)).toMatchObject({ allowed: true });
+    expect(spokenInCall).toHaveBeenCalledWith(invocation.runId);
   });
 
   it.each([
@@ -515,7 +541,7 @@ it("offers reminder tools last, runs them once per call and tells the model why 
     ownerScope: { authorize: async () => OWNER_SCOPE_ALLOW },
   });
   const names = (await tools.listAuthorized(invocation.runId)).map((definition) => definition.name);
-  expect(names.slice(-8)).toEqual([
+  expect(names.slice(-9)).toEqual([
     "memory_search",
     "reminder_create",
     "reminder_list",
@@ -524,6 +550,7 @@ it("offers reminder tools last, runs them once per call and tells the model why 
     "tool_search",
     "user_tell",
     "reply_skip",
+    "end_call",
   ]);
   const again = await tools.listAuthorized(invocation.runId);
   expect(JSON.stringify(again.slice(-3))).toBe(
@@ -734,13 +761,14 @@ it("[iOS-5] offers the two perception tools last, marks outside content on read 
     >,
   });
   const definitions = await tools.listAuthorized(invocation.runId);
-  expect(definitions.map(({ name }) => name).slice(-6)).toEqual([
+  expect(definitions.map(({ name }) => name).slice(-7)).toEqual([
     "device_action",
     "perception_read",
     "tool_result_get",
     "tool_search",
     "user_tell",
     "reply_skip",
+    "end_call",
   ]);
   const base = { ...invocation };
   const read = { ...base, toolCallId: "p-read", capabilityRef: "perception.read", arguments: {} };
@@ -866,6 +894,7 @@ it("[NL-1] marks only service-process read-only tools for parallel execution", a
     ["tool_search", undefined],
     ["user_tell", undefined],
     ["reply_skip", undefined],
+    ["end_call", undefined],
   ]);
   expect(await modes(false)).toEqual([
     ["read", "parallel"],
@@ -878,6 +907,7 @@ it("[NL-1] marks only service-process read-only tools for parallel execution", a
     ["tool_search", undefined],
     ["user_tell", undefined],
     ["reply_skip", undefined],
+    ["end_call", undefined],
   ]);
 });
 
@@ -1417,6 +1447,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "tool_result_get",
     "user_tell",
     "reply_skip",
+    "end_call",
     "tool_search",
     "perception_read",
     "settings_list",
@@ -1675,16 +1706,17 @@ const EVERY_TOOL_NAMES = [
   "tool_search",
   "user_tell",
   "reply_skip",
+  "end_call",
   "conversation_search",
   "conversation_open",
   "memory_open",
 ];
 const EVERY_TOOL_DEFINITIONS_SHA256 =
-  "92da73605d76a4075486a922671e66930fbd6ed895af1ea9941c9c4c48068c4e";
+  "ca382a34c61b199c1cf5ca00faeceb057f0d11bb44775a95e24fcbdc00014355";
 const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
-  "275c75410322589a3abd0990a97febfddd469a56446d070cbe33f929d0891046";
+  "77ab9af31c692acb8244f12c2745c43aac3a33a95a032038788715983d1a4796";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
-  "cbe074bb9a7a5c0c95ca30a99140bd03f9fe876468a44f4d1cf182d617ccab39";
+  "950a5dce594b5e8c87048a893c70ca7d3c75bcc43bc4b3d6fbb1012eeabac431";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
   const skillTools = (commandPath: (directory: string) => Promise<string | null>) => {
