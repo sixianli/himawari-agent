@@ -72,6 +72,8 @@ final class ScreenTrialCapture: NSObject, @unchecked Sendable {
 
     static var now: TimeInterval { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
 
+    var newestTime: TimeInterval? { lock.withLock { latest?.takenAt } }
+
     var framesWithoutTime: Int { lock.withLock { timeless } }
 
     func picture(after moment: TimeInterval) -> ScreenTrialPicture? {

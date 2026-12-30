@@ -11,7 +11,8 @@ public struct HandTrialWalk: Codable, Equatable, Sendable {
 }
 
 public struct HandTrialPointer: Sendable {
-    public static let probes = [4, 8, 16, 32, 64, 128, 256]
+    public static let probes = [12, 18, 24, 32, 40, 50, 64, 80, 100, 128, 160, 200, 256, 320, 400]
+        .map { HandTrialWalk(left: $0 / 3, down: $0) }
     public static let calibrationSpots = [
         (0.85, 0.20), (0.50, 0.20), (0.15, 0.35), (0.50, 0.50),
         (0.85, 0.65), (0.15, 0.65), (0.50, 0.80), (0.30, 0.50),

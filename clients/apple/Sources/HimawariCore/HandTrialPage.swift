@@ -105,9 +105,10 @@ public enum HandTrialPage {
         let columns = 5
         let rows = Int((Double(count) / Double(columns)).rounded(.up))
         let side = HandTrialLayout.targetSize / 2 + 12
-        let top = 100.0
+        let top = HandTrialLayout.clearTop + 30
+        let bottom = HandTrialLayout.clearBottom + 30
         let cellWidth = (width - 2 * side) / Double(columns)
-        let cellHeight = (height - top - side) / Double(rows)
+        let cellHeight = (height - top - bottom) / Double(rows)
         let near = HandTrialLayout.targetSize * 2
         let spots = (0..<count).map { index in
             HandTrialPoint(
@@ -127,9 +128,10 @@ public enum HandTrialPage {
     public static func html(base: String) -> String {
         """
         <!DOCTYPE html>
-        <html lang="zh-CN">
+        <html lang="zh-CN" translate="no" class="notranslate">
         <head>
         <meta charset="utf-8">
+        <meta name="google" content="notranslate">
         <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
         <title>点手机试验</title>
         <style>

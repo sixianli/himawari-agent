@@ -66,12 +66,12 @@ struct HandTrialPageView: View {
     private var steps: some View {
         Section {
             Text("1. 板子通电。在“设置”的“蓝牙”里连上 Himawari Hand。")
-            Text("2. 在“设置”的“辅助功能”“触控”里打开“辅助触控”。屏幕上会多一个圆点，那是鼠标。")
-            Text("3. 点“开始”，在系统弹出的页面里选整个屏幕。")
+            Text("2. 在“设置”的“辅助功能”“触控”里打开“辅助触控”。连着板子时，屏幕上的圆点就是鼠标。")
+            Text("3. 点“开始”，在系统弹窗里选最下面的 Share Entire Screen。")
             Text("4. 手机放平，别碰屏幕，约 5 分钟。碰一下就会停。")
             Text("5. 做完会来通知。回来把这一页截图发到聊天里。")
         } footer: {
-            Text("只点它自己打开的测试页，不碰别的 App。图发到你自己的服务器，核对完整就丢掉。你剪贴板里的内容会被测试用的字盖掉。")
+            Text("只点它自己打开的测试页：在录屏画面里看见鼠标停在方块上才点，看不清就停。图发到你自己的服务器，核对完整就丢掉。你剪贴板里的内容会被测试用的字盖掉。")
                 .foregroundStyle(Color.hmMuted)
         }
     }
@@ -115,6 +115,9 @@ struct HandTrialResult: View {
             LabeledContent("没感觉到的点击", value: "\(ledger.clicks.count { $0.landing == .notFelt }) 次")
             LabeledContent("粘贴没反应", value: "\(ledger.pastes.count { $0 == .nothing }) 段")
             if ledger.picturesWithoutTime > 0 { Text("录屏的图没带拍摄时刻，用的是收到的时刻") }
+            if let start = ledger.batteryAtStart, let end = ledger.batteryAtEnd {
+                LabeledContent("电量", value: "\(start)% 到 \(end)%")
+            }
             if let ending = ledger.ending { LabeledContent("怎么停的", value: Self.name(ending)) }
         } header: {
             Text("细节").foregroundStyle(Color.hmMuted)

@@ -32,6 +32,9 @@ public enum HandTrialLayout {
     public static let markBits = 6
     public static let cellSize = 20.0
     public static let targetSize = 44.0
+    public static let clearTop = 90.0
+    public static let clearBottom = 90.0
+    public static let clearEdge = 4.0
     public static var markLimit: Int { 1 << markBits }
     public static var anchorCentre: Double { anchorInset + anchorSize / 2 }
 
@@ -77,6 +80,53 @@ public struct HandTrialSight: Equatable, Sendable {
         return HandTrialSight(mark: mark, origin: origin, scale: scale, target: target)
     }
 
+    public func allows(_ point: HandTrialPoint, pageWidth: Double, pageHeight: Double) -> Bool {
+        let x = (point.x - origin.x) / scale
+        let y = (point.y - origin.y) / scale
+        return (HandTrialLayout.clearEdge...(pageWidth - HandTrialLayout.clearEdge)).contains(x)
+            && (HandTrialLayout.clearTop...(pageHeight - HandTrialLayout.clearBottom)).contains(y)
+    }
+
+    public func pointer(before: HandTrialPixels, after: HandTrialPixels, pageWidth: Double, pageHeight: Double) -> HandTrialPoint? {
+        guard before.width == after.width, before.height == after.height else { return nil }
+        let corner = onPicture(HandTrialPoint(x: HandTrialLayout.clearEdge, y: HandTrialLayout.clearTop))
+        let far = onPicture(HandTrialPoint(x: pageWidth - HandTrialLayout.clearEdge, y: pageHeight - HandTrialLayout.clearBottom))
+        let left = max(0, Int(corner.x))
+        let top = max(0, Int(corner.y))
+        let right = min(after.width, Int(far.x))
+        let bottom = min(after.height, Int(far.y))
+        guard left < right, top < bottom else { return nil }
+        var rows = [Int](repeating: 0, count: bottom - top)
+        var columns = [Int](repeating: 0, count: right - left)
+        before.rgba.withUnsafeBufferPointer { old in
+            after.rgba.withUnsafeBufferPointer { new in
+                for row in top..<bottom {
+                    for column in left..<right {
+                        let index = (row * after.width + column) * 4
+                        let red = abs(Int(old[index]) - Int(new[index]))
+                        let green = abs(Int(old[index + 1]) - Int(new[index + 1]))
+                        let blue = abs(Int(old[index + 2]) - Int(new[index + 2]))
+                        let change = max(red, green, blue)
+                        guard change > Self.pointerContrast else { continue }
+                        rows[row - top] += 1
+                        columns[column - left] += 1
+                    }
+                }
+            }
+        }
+        guard let down = Self.longestRange(rows), let across = Self.longestRange(columns) else { return nil }
+        let height = Double(down.count) / scale
+        let width = Double(across.count) / scale
+        guard
+            Self.pointerSizes.contains(height), Self.pointerSizes.contains(width), abs(height - width) <= Self.pointerSizes.lowerBound,
+            down.lowerBound > 0, across.lowerBound > 0, down.upperBound < rows.count, across.upperBound < columns.count
+        else { return nil }
+        return HandTrialPoint(x: Double(left) + Self.middle(across), y: Double(top) + Self.middle(down))
+    }
+
+    private static let pointerContrast = 20
+    private static let pointerSizes = 8.0...70.0
+
     private static func isDark(_ pixels: HandTrialPixels, x: Double, y: Double) -> Bool {
         let column = Int(x.rounded())
         let row = Int(y.rounded())
@@ -106,11 +156,13 @@ public struct HandTrialSight: Equatable, Sendable {
                 }
             }
         }
-        guard let down = longestRun(rows), let across = longestRun(columns) else { return nil }
-        return HandTrialPoint(x: across, y: down)
+        guard let down = longestRange(rows), let across = longestRange(columns) else { return nil }
+        return HandTrialPoint(x: middle(across), y: middle(down))
     }
 
-    private static func longestRun(_ counts: [Int]) -> Double? {
+    private static func middle(_ range: Range<Int>) -> Double { Double(range.lowerBound + range.upperBound - 1) / 2 }
+
+    private static func longestRange(_ counts: [Int]) -> Range<Int>? {
         let enough = 6
         var best = 0..<0
         var start: Int?
@@ -122,6 +174,6 @@ public struct HandTrialSight: Equatable, Sendable {
                 start = nil
             }
         }
-        return best.count >= enough ? Double(best.lowerBound + best.upperBound - 1) / 2 : nil
+        return best.count >= enough ? best : nil
     }
 }

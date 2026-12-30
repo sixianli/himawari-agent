@@ -67,6 +67,61 @@ struct HandTrialTests {
         #expect(HandTrialSight.read(drawing.pixels, pageWidth: Self.pageWidth) == nil)
     }
 
+    private static let pageHeight = 740.0
+
+    private static func pointing(at point: HandTrialPoint, over drawing: Drawing) -> HandTrialPixels {
+        var drawing = drawing
+        for row in 0..<drawing.height {
+            for column in 0..<drawing.width {
+                let across = Double(column) / scale - point.x
+                let down = (Double(row) - pageTop) / scale - point.y
+                guard across * across + down * down <= 121 else { continue }
+                let index = (row * drawing.width + column) * 4
+                for channel in 0..<3 { drawing.rgba[index + channel] = UInt8((Int(drawing.rgba[index + channel]) + 128) / 2) }
+            }
+        }
+        return drawing.pixels
+    }
+
+    @Test func seesThePointerOnlyInsideThePage() throws {
+        for target in [nil, HandTrialPoint(x: 200, y: 400)] {
+            let empty = Self.draw(mark: 5, target: target)
+            let sight = try #require(HandTrialSight.read(empty.pixels, pageWidth: Self.pageWidth))
+            func seen(_ x: Double, _ y: Double) -> HandTrialPoint? {
+                sight.pointer(before: empty.pixels, after: Self.pointing(at: HandTrialPoint(x: x, y: y), over: empty), pageWidth: Self.pageWidth, pageHeight: Self.pageHeight)
+            }
+            for spot in [HandTrialPoint(x: 200, y: 400), HandTrialPoint(x: 40, y: 130), HandTrialPoint(x: 350, y: 620)] {
+                let found = try #require(seen(spot.x, spot.y))
+                #expect(found.distance(to: sight.onPicture(spot)) < 2)
+            }
+            #expect(seen(377, -43) == nil)
+            #expect(seen(200, 85) == nil)
+            #expect(sight.pointer(before: empty.pixels, after: empty.pixels, pageWidth: Self.pageWidth, pageHeight: Self.pageHeight) == nil)
+        }
+    }
+
+    @Test func neverAllowsAPressOutsideThePage() throws {
+        let sight = try #require(HandTrialSight.read(Self.draw(mark: 5, target: nil).pixels, pageWidth: Self.pageWidth))
+        func allows(_ x: Double, _ y: Double) -> Bool {
+            sight.allows(sight.onPicture(HandTrialPoint(x: x, y: y)), pageWidth: Self.pageWidth, pageHeight: Self.pageHeight)
+        }
+        #expect(allows(200, 400))
+        #expect(!allows(200, -30))
+        #expect(!allows(377, -43))
+        #expect(!allows(200, 60))
+        #expect(!allows(200, 700))
+        #expect(!allows(392, 400))
+    }
+
+    @Test func aCoveredOrDimmedPageIsNotRead() {
+        var covered = Self.draw(mark: 5, target: nil)
+        covered.fill(x: 8, y: 0, side: 77, (28, 28, 29))
+        #expect(HandTrialSight.read(covered.pixels, pageWidth: Self.pageWidth) == nil)
+        var dimmed = Self.draw(mark: 5, target: nil)
+        for index in dimmed.rgba.indices { dimmed.rgba[index] /= 2 }
+        #expect(HandTrialSight.read(dimmed.pixels, pageWidth: Self.pageWidth) == nil)
+    }
+
     private struct Mouse {
         let gain: Double
         let lostAtStart: Double
@@ -152,7 +207,7 @@ struct HandTrialTests {
         var random = SystemRandomNumberGenerator()
         let targets = HandTrialPage.targets(width: 393, height: 700, count: 30, using: &random)
         #expect(targets.count == 30)
-        #expect(targets.allSatisfy { (34...359).contains($0.x) && (100...666).contains($0.y) })
-        #expect(targets.contains { $0.x < 120 } && targets.contains { $0.x > 270 } && targets.contains { $0.y > 550 })
+        #expect(targets.allSatisfy { (34...359).contains($0.x) && (120...580).contains($0.y) })
+        #expect(targets.contains { $0.x < 120 } && targets.contains { $0.x > 270 } && targets.contains { $0.y > 500 })
     }
 }

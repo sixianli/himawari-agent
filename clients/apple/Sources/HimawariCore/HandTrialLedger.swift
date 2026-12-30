@@ -55,9 +55,12 @@ public struct HandTrialLedger: Codable, Equatable, Sendable {
     public private(set) var calibrationError: Double?
     public private(set) var picturesWithoutTime = 0
     public private(set) var ending: Ending?
+    public let batteryAtStart: Int?
+    public private(set) var batteryAtEnd: Int?
 
-    public init(startedAt: Date, pasteGoal: Int) {
+    public init(startedAt: Date, pasteGoal: Int, battery: Int? = nil) {
         self.startedAt = startedAt
+        batteryAtStart = battery
         self.pasteGoal = pasteGoal
     }
 
@@ -83,8 +86,9 @@ public struct HandTrialLedger: Codable, Equatable, Sendable {
 
     public mutating func pictureHadNoTime() { picturesWithoutTime += 1 }
 
-    public mutating func end(_ ending: Ending) {
+    public mutating func end(_ ending: Ending, battery: Int? = nil) {
         guard self.ending == nil else { return }
+        batteryAtEnd = battery
         self.ending = ending
     }
 
