@@ -255,6 +255,17 @@
       "red": [],
       "flaky": [],
       "unrun": 0
+    },
+    {
+      "sha": "938035d4404cece180ab3da956bfdd6f13ace224",
+      "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
+      "state": "undecided",
+      "at": "2026-12-30T01:26:10.762Z",
+      "startedAt": "2026-12-29T20:37:04.865Z",
+      "units": 36,
+      "red": [],
+      "flaky": [],
+      "unrun": 36
     }
   ],
   "seconds": {},
@@ -323,18 +334,12 @@
       "e2e:HimawariUITests/EndToEndTests/testTenPicturesLandingInThePhotoLibraryWhileThePhotosSenseIsOnNeverCloseTheApp"
     ],
     "known": [],
-    "id": "52608614908",
+    "id": "52652288803",
     "nightly": true,
-    "at": "2026-12-29T20:37:04.865Z",
+    "at": "2026-12-30T01:26:10.762Z",
     "macs": 1,
     "claim": "",
-    "runs": [
-      "52608614908",
-      "52612037786",
-      "52615180384",
-      "52621172246",
-      "52630751914"
-    ],
+    "runs": [],
     "tasks": [
       {
         "id": "build-1",
@@ -342,15 +347,10 @@
         "units": [
           "build"
         ],
-        "state": "done",
-        "run": "52612037786",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
+        "results": null
       },
       {
         "id": "part-1",
@@ -369,71 +369,10 @@
           "e2e:HimawariUITests/EndToEndTests/testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping",
           "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly"
         ],
-        "state": "done",
-        "run": "52615180384",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
-        "results": [
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testABigFileIsSentWholeAndTheServerKeepsEveryByte",
-            "state": "passed",
-            "seconds": 107.86
-          },
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testAddingByHandTakesOnlyWebsitePasswords",
-            "state": "passed",
-            "seconds": 34.605
-          },
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testAgreeingOnTheApprovalCardInTheChatLetsTheWaitingStepFinish",
-            "state": "passed",
-            "seconds": 35.926
-          },
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testAMessageWrittenOfflineIsSentOnceTheServerIsBack",
-            "state": "passed",
-            "seconds": 31.642
-          },
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway",
-            "state": "passed",
-            "seconds": 25.776
-          },
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot",
-            "state": "passed",
-            "seconds": 66.515
-          },
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testAStopButtonShowsWhileAnsweringAndStopsTheAnswer",
-            "state": "passed",
-            "seconds": 41.489
-          },
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testLongPressOnAMessageOpensItsMenu",
-            "state": "passed",
-            "seconds": 31.262
-          },
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testSendingShowsTheAnswerWhileItIsStillArriving",
-            "state": "passed",
-            "seconds": 26.352
-          },
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testTappingSendTwiceQuicklySendsTheMessageOnce",
-            "state": "passed",
-            "seconds": 19.951
-          },
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping",
-            "state": "passed",
-            "seconds": 30.628
-          },
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly",
-            "state": "passed",
-            "seconds": 130.646
-          }
-        ]
+        "results": null
       },
       {
         "id": "part-2",
