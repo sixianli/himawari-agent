@@ -3,7 +3,9 @@ import HimawariChat
 import HimawariCore
 import HimawariActions
 import HimawariDesign
+#if os(iOS)
 import HimawariFiles
+#endif
 import HimawariListenUI
 import HimawariManage
 import HimawariSenses
@@ -437,7 +439,6 @@ public final class AppModel {
             phoneFolders = DeviceFiles.shared.map { PhoneFoldersStore(keeper: FolderKeeper(files: $0)) }
             #else
             macSources = MacSourcesReporter(transport: api)
-            FileReadingTask.schedule()
             #endif
             let chat = ChatStore(
                 api: api,

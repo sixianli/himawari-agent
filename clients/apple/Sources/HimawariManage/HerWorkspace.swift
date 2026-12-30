@@ -118,10 +118,10 @@ public final class HerWorkspace {
         agents: AgentsStore? = nil,
         gmail: GmailStore? = nil,
         personal: PersonalStore? = nil,
+        macSources: MacSourcesStore? = nil,
         files: OwnerFilesStore? = nil,
         projects: ProjectsStore? = nil,
         memoryImport: MemoryImportStore? = nil,
-        macSources: MacSourcesStore? = nil,
         vault: AnyView? = nil,
         vaultItems: HerVaultCount = .items(3)
     ) {

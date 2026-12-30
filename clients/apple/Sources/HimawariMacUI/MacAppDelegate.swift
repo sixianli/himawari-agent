@@ -2,6 +2,7 @@
 import AppKit
 import HimawariCore
 import HimawariDesign
+import HimawariFiles
 import HimawariManage
 import HimawariShell
 import SwiftUI
@@ -57,6 +58,7 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
         }
         self.controller = controller
         updater?.mover?.offer(.launch)
+        FileReadingTask.schedule()
         let visibility = MacWindowVisibility { [weak self] seen in self?.menu.app.windowSeen(seen) }
         visibility.start()
         self.visibility = visibility

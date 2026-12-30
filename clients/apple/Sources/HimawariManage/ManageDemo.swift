@@ -690,10 +690,10 @@ public struct ManageDemoView: View {
                     agents: agents ?? ConnectionsDemo.agents(),
                     gmail: ConnectionsDemo.gmail(),
                     personal: store ?? (personal ? ManageDemo.personalStore(refused: modelsRefused) : nil),
+                    macSources: .demo(),
                     files: fileStore ?? OwnerFilesStore(files: []),
                     projects: projects,
-                    memoryImport: memoryImport,
-                    macSources: .demo()
+                    memoryImport: memoryImport
                 ),
                 doors: HerDoors(
                     actions: kept,
