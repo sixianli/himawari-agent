@@ -264,6 +264,7 @@ struct TranscriptStage: View {
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollEdgeEffectHidden(ProcessInfo.processInfo.environment["HIMAWARI_MAC_EDGE"] == "hidden", for: .top)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { state.fit(Self.column($0)) }
         .onScrollGeometryChange(for: NearTop.self) { geometry in
             NearTop(isNear: geometry.visibleRect.minY < geometry.containerSize.height, contentHeight: geometry.contentSize.height)

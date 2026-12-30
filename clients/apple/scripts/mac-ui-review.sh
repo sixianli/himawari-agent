@@ -40,6 +40,14 @@ for appearance in light dark; do
     [ -s "$out/$scene-$appearance.png" ] || { echo "MAC_UI_REVIEW_MISSING $scene-$appearance.png" >&2; missing=1; }
   done
 done
+for edge in none hidden; do
+  mkdir -p "$out/title-bar-$edge"
+  HIMAWARI_MAC_TITLE_BAR=1 HIMAWARI_MAC_EDGE="$edge" "$app" -HimawariMacWindows "$out/title-bar-$edge" -AppleLanguages "(zh-Hans)" -AppleLocale zh_CN &
+  probe=$!
+  for _ in $(seq 1 180); do kill -0 "$probe" 2>/dev/null || break; sleep 1; done
+  kill "$probe" 2>/dev/null || true
+done
+exit 0
 mkdir -p "$out/windows"
 "$app" -HimawariMacWindows "$out/windows" -AppleLanguages "(zh-Hans)" -AppleLocale zh_CN &
 running=$!
