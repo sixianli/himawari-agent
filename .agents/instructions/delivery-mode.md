@@ -12,6 +12,7 @@
 1. 这次改动的定向测试：先用一个测试复现缺陷再修；`python3 scripts/layer0-tests/check-layer0-tests.py derive --staged` 列出的文件都要跑，提交说明里每个写一行 `Layer-0-tests:`（钩子会拦）。
 2. `npm run check`。
 3. `npm run build`。
+4. 看过 Andy 的截图或原文再写测试、演示文字：先把原文登记成指纹（`node scripts/check-owner-words.mjs --add <附件名> < 原文`），文字换个话题从头写，推送钩子会比对。
 
 在云端线程的容器里跑，绝不在 Andy 的 MacBook 上跑服务器端的构建和测试（[测试主机与生产主机](test-and-production-hosts.md#where-tests-run)）。基本检查看不到的风险（例如数据库迁移）再加跑更大范围的测试，写一行理由。提交说明加一行 `Fast-mode-checks:`，写实际跑过的检查、在哪台机器、哪个版本。改了 `docs/` 的提交另外跑文档校验（[文档治理](document-governance.md)），留下没更新的文档写 `Docs: deferred (fast mode)`。
 
