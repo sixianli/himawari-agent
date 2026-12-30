@@ -63,7 +63,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   thread_messages: taken(run(), { column: "id", holds: "message" }),
   threads: taken({ column: "id", holds: "dispatched-thread" }),
   ...all(
-    `run_payload_artifacts trace_events run_checkpoints run_coordination_checkpoints
+    `run_payload_artifacts trace_events run_coordination_checkpoints
     approval_requests automatic_action_reviews
     gateway_run_snapshots gateway_stream_events round_titles missed_records
     held_file_changes run_background_holds conversation_heads conversation_segments
@@ -81,10 +81,9 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     "run_retries run_carried_words chat_app_messages owed_requests tool_recovery_waits thread_message_speech owner_word_receipts answer_places project_words project_sayings",
     follows("thread_messages"),
   ),
-  thread_search_projection: follows("thread_messages"),
   ...all(
     `subthreads thread_tasks memory_generations
-    thread_title_search_projection gateway_thread_snapshots thread_fork_lineage
+    gateway_thread_snapshots thread_fork_lineage
     condition_tasks project_lines project_coordinators trials`,
     follows("threads"),
   ),
@@ -164,8 +163,8 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     memory_reminders memory_review_items memory_profile_pins memory_cascade_requests
     memory_change_batches memory_change_batch_items memory_change_batch_flags
     memory_change_batch_rules memory_checkup_items memory_consolidation_runs
-    memory_consolidation_changes memory_consolidation_change_basis memory_conversation_reviews
-    memory_conversation_review_changes memory_people memory_person_aliases memory_person_links
+    memory_consolidation_changes memory_consolidation_change_basis
+    memory_people memory_person_aliases memory_person_links
     memory_person_mentions memory_person_suggestions real_eval_questions rule_book_rules
     rule_book_history`,
     { handling: "with-memory" },
@@ -192,7 +191,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     model_usage_observations model_request_tool_loading model_job_events model_request_shapes model_request_parts model_route_alerts
     authorization_reservations authorization_usage
     governance_mutation_receipts command_results job_occurrences deletion_tombstones
-    recovery_points backup_restore_markers storage_health_samples
+    recovery_points backup_restore_markers
     service_processes service_release_starts skill_reads abilities owed_asks owed_reviews machine_samples app_reports app_scroll_hitches
     real_eval_runs
     app_connection_profiles voice_calls limit_usage project_final_reserves own_mail_months own_mail_submissions own_mail_reads chat_app_turns chat_app_deliveries memory_number_counters sensitive_interceptions web_push_outbox web_push_attempts

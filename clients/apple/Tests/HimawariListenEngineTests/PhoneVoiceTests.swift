@@ -1,4 +1,5 @@
 #if os(macOS) || os(iOS)
+import AVFoundation
 import Foundation
 import HimawariCore
 import Testing
@@ -27,6 +28,29 @@ import Testing
             for await _ in voice.sound(saying: "这一句很长很长，会被打断，后面的话都不用再说出来了，因为主人已经开口说别的事情了。") { break }
             let spoken = await length(of: sentence, from: voice)
             #expect(spoken > 120 * sentence.count, "after a cut \(sentence) lasted only \(spoken) ms")
+        }
+    }
+
+    @Test(.timeLimit(.minutes(2))) func aVoiceTheSystemHasTakenAwayIsReplacedBeforeTheNextSentence() async {
+        let gone = "com.apple.voice.super-compact.zh-CN.NoLongerInstalled"
+        #expect(AVSpeechSynthesisVoice(identifier: gone) == nil)
+        let voice = PhoneVoice(language: "zh-Hans", startingWith: gone)
+        let sentence = "从东京站过去大约四十分钟。"
+        let spoken = await length(of: sentence, from: voice)
+        #expect(spoken > 120 * sentence.count, "\(sentence) lasted only \(spoken) ms")
+    }
+
+    @Test(.timeLimit(.minutes(2))) func newsThatTheVoicesChangedDoesNotCutTheSentencesAroundIt() async {
+        let voice = PhoneVoice(language: "zh-Hans")
+        for sentence in ["可以，明天上午十点。", "我去查一下今晚的天气。"] {
+            var sound = Data()
+            var told = false
+            for await piece in voice.sound(saying: sentence) {
+                sound += piece
+                if !told { NotificationCenter.default.post(name: AVSpeechSynthesizer.availableVoicesDidChangeNotification, object: nil) }
+                told = true
+            }
+            #expect(VoicePCM.milliseconds(sound) > 120 * sentence.count, "\(sentence) lasted only \(VoicePCM.milliseconds(sound)) ms")
         }
     }
 

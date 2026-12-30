@@ -237,6 +237,7 @@ async function world(answer: (model: string) => Answer, probeAnswer = answer) {
   });
   const probed: string[] = [];
   const availability: ModelAvailability = new ModelAvailability({
+    connection: "magpie",
     scope: { ownerId: "o", agentId: "a" },
     store: repository.modelAvailability(),
     catalog: () =>

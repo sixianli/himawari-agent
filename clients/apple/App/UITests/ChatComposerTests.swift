@@ -98,9 +98,9 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(DemoApp.waitUntil(timeout: 15) { first.exists && first.isHittable }, "the long chat did not scroll back to its first message")
         Thread.sleep(forTimeInterval: 1)
         let window = app.windows.firstMatch
-        var mostInk = 0.0
+        var mostInk = [0.0, 0.0]
         var mostInkUnderStatusBar = 0.0
-        for distance in [170.0, 110.0, 230.0, 65.0, 140.0, 95.0, 200.0, 45.0] where mostInk <= 0.01 || mostInkUnderStatusBar <= 0.002 {
+        for distance in [170.0, 110.0, 230.0, 65.0, 140.0, 95.0, 200.0, 45.0] where mostInk.contains(where: { $0 <= 0.01 }) || mostInkUnderStatusBar <= 0.002 {
             let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)))
             Thread.sleep(forTimeInterval: 1.5)
@@ -110,13 +110,43 @@ final class ChatComposerTests: XCTestCase {
             let lowerHalf = mark.midY...mark.maxY
             let clear = mark.width / 2
             let sides = [(frame.minX + 12)...(mark.minX - clear), (mark.maxX + clear)...(frame.maxX - 12)]
-            mostInk = max(mostInk, InkSample.share(of: image, in: frame, rows: lowerHalf, columns: sides))
+            mostInk = zip(mostInk, sides).map { max($0, InkSample.share(of: image, in: frame, rows: lowerHalf, columns: [$1])) }
             let underStatusBar = (frame.minY + (mark.minY - frame.minY) * 0.8)...mark.minY
             mostInkUnderStatusBar = max(mostInkUnderStatusBar, InkSample.share(of: image, in: frame, rows: underStatusBar, columns: sides))
         }
         attachScreenshot("chat-top-after-scrolling", app: app)
-        XCTAssertGreaterThan(mostInk, 0.01, "message text scrolled to the top is hidden beside the Himawari mark, as if an opaque bar covered the top: \(mostInk) ink at eight resting places")
+        for (side, ink) in zip(["left", "right"], mostInk) {
+            XCTAssertGreaterThan(ink, 0.01, "message text scrolled to the top is hidden on the \(side) of the Himawari mark, as if an opaque bar covered the top: \(ink) ink at eight resting places")
+        }
         XCTAssertGreaterThan(mostInkUnderStatusBar, 0.002, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at eight resting places")
+    }
+
+    func testTheBackgroundWorkPillKeepsWordsOffItsEdgesAndHidesNothingBesideHimawari() {
+        let app = DemoApp.launch("next-8-background-reading-back", appearance: "light")
+        let pill = app.buttons["chat.backgroundWork"].firstMatch
+        let puck = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar.")).firstMatch
+        XCTAssertTrue(pill.waitForExistence(timeout: 10) && puck.exists, "the chat does not show Himawari with the background work pill")
+        let window = app.windows.firstMatch
+        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        Thread.sleep(forTimeInterval: 3)
+        var besideHimawari = 0.0
+        var underThePill = 0.0
+        for distance in [170.0, 110.0, 65.0, 95.0, 45.0] {
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)))
+            Thread.sleep(forTimeInterval: 1.5)
+            guard let image = window.screenshot().image.cgImage else { return XCTFail("could not take a screenshot of the chat") }
+            let frame = window.frame
+            let ink = { (rows: ClosedRange<CGFloat>, columns: [ClosedRange<CGFloat>]) in InkSample.share(of: image, in: frame, rows: rows, columns: columns) }
+            let edge = pill.frame
+            let mark = puck.frame
+            let left = frame.minX + 12
+            XCTAssertLessThan(ink((edge.midY - 6)...(edge.midY + 6), [(edge.minX - 3)...(edge.minX - 1), (edge.maxX + 1)...(edge.maxX + 3)]), 0.01, "words run into the background work pill")
+            besideHimawari = max(besideHimawari, ink(mark.midY...mark.maxY, [left...(mark.minX - mark.width / 2)]))
+            underThePill = max(underThePill, ink((edge.maxY + 10)...(edge.maxY + 32), [left...(frame.maxX - 12)]))
+        }
+        attachScreenshot("chat-top-with-background-work", app: app)
+        XCTAssertGreaterThan(besideHimawari, 0.01, "the words beside Himawari are hidden while something is going on in the background")
+        XCTAssertGreaterThan(underThePill, 0.01, "the words right under the background work pill are hidden")
     }
 
     func testHimawariIsLargeAtTheLatestMessageAndMakesRoomForWordsWhileReadingBack() {

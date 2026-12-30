@@ -1,9 +1,42 @@
-import type {
-  ConfiguredCompletionsGenerationModelDescriptor,
-  ProductConfiguration,
+import {
+  type ConfiguredCompletionsGenerationModelDescriptor,
+  DEFAULT_MODEL_GATEWAY,
+  type ProductConfiguration,
+  type SpeechConfiguration,
 } from "@himawari-agent/application";
-import { MagpieDashScopeSpeech, type SpeechSynthesisPort } from "@himawari-agent/platform-node";
+import {
+  DASHSCOPE_QWEN_TTS_PATH,
+  DashScopeSpeech,
+  type SpeechSynthesisPort,
+} from "@himawari-agent/platform-node";
+import { modelGateway } from "@himawari-agent/runtime-pi";
 import { resolveConfiguredSecretRequirement } from "./production-model-composition.js";
+
+interface SpeechRoute {
+  readonly url: string;
+  readonly secretRef: string | null;
+}
+
+function speechRoute(
+  configuration: ProductConfiguration,
+  speech: SpeechConfiguration,
+): SpeechRoute {
+  if ("baseUrl" in speech)
+    return {
+      url: `${speech.baseUrl.replace(/\/+$/u, "")}${DASHSCOPE_QWEN_TTS_PATH}`,
+      secretRef: speech.secretRef,
+    };
+  const connected = configuration.modelDescriptors.find(
+    (descriptor): descriptor is ConfiguredCompletionsGenerationModelDescriptor =>
+      descriptor.ref === speech.magpieModelRef && descriptor.role === "primary",
+  );
+  const { speechUrl } = modelGateway(connected?.gateway ?? DEFAULT_MODEL_GATEWAY);
+  if (!connected?.baseUrl || speechUrl === null) throw new Error("SPEECH_CONNECTION_MISSING");
+  return {
+    url: speechUrl(connected.baseUrl, speech.provider, DASHSCOPE_QWEN_TTS_PATH),
+    secretRef: connected.secretRef,
+  };
+}
 
 export function createProductionSpeech(
   configuration: ProductConfiguration,
@@ -12,19 +45,13 @@ export function createProductionSpeech(
 ): SpeechSynthesisPort | undefined {
   const speech = configuration.speech;
   if (!speech) return undefined;
-  const magpie = configuration.modelDescriptors.find(
-    (descriptor): descriptor is ConfiguredCompletionsGenerationModelDescriptor =>
-      descriptor.ref === speech.magpieModelRef &&
-      descriptor.role === "primary" &&
-      descriptor.provider === "magpie",
-  );
-  if (!magpie?.baseUrl) throw new Error("SPEECH_MAGPIE_MODEL_MISSING");
-  const secret = resolveConfiguredSecretRequirement(configuration, magpie.secretRef);
-  if (secret === null) throw new Error("SPEECH_MAGPIE_SECRET_MISSING");
-  return new MagpieDashScopeSpeech({
+  const route = speechRoute(configuration, speech);
+  const secret = resolveConfiguredSecretRequirement(configuration, route.secretRef);
+  if (secret === null) throw new Error("SPEECH_SECRET_MISSING");
+  return new DashScopeSpeech({
     configuration: speech,
-    magpieBaseUrl: magpie.baseUrl,
-    gatewayKey: async () => (await resolveSecret(secret.secretRef, secret.secretVersion)).trim(),
+    url: route.url,
+    key: async () => (await resolveSecret(secret.secretRef, secret.secretVersion)).trim(),
     ...(fetchImplementation ? { fetch: fetchImplementation } : {}),
   });
 }

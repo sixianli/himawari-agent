@@ -10,6 +10,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -27,12 +28,14 @@ import {
   PI_CONTAINER_RUNNER_INPUT_VARIABLE,
   piContainerRunnerInputSchema,
 } from "../../packages/execution-contracts/src/pi-container-runner-v1.ts";
+import { parseProductConfiguration } from "../../packages/platform-node/src/strict-configuration.ts";
 import { validateLiveRequest } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
 import {
   execRequest,
   liveRequest,
 } from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
 import { browserAt, ITS_PICTURE } from "../../scripts/operations/browser-walk/browser-at.mjs";
+import { directConfiguration } from "../../scripts/operations/connection-trial.mjs";
 
 const operations = path.resolve(import.meta.dirname, "../../scripts/operations");
 const script = path.join(operations, "production-ops.sh");
@@ -115,6 +118,7 @@ function mirrorOfMain(directory) {
     "scripts/delivery-mode/instances/andy-production.json",
     "scripts/voice-front/front.json",
     "scripts/phone-line",
+    "scripts/operations/connection-trial.mjs",
   ])
     cpSync(path.join(repository, part), path.join(mirror, part), {
       recursive: true,
@@ -4332,6 +4336,104 @@ else if (!held[verb]) process.exit(1);
       expect(shown).not.toContain(PLAN_KEY);
   });
 
+  async function connectionTrial({ keys = [PLAN_KEY], answers = true, knows = true }) {
+    const directory = temporary();
+    const host = await judgeHost(directory, { judgments: JUDGED_BY("jev/jev-1.16") });
+    const magpie = magpieOnTheHost(directory, { "opencode-go": { keys } });
+    const install = path.join(directory, "install");
+    const release = path.join(install, "releases/2026-12-30-abcdef0");
+    const dist = path.join(release, "node_modules/@himawari-agent/agent-service/dist");
+    mkdirSync(dist, { recursive: true });
+    const heard = path.join(directory, "heard");
+    if (knows) writeFileSync(path.join(dist, "try-connections.js"), "");
+    writeFileSync(
+      path.join(dist, "main.js"),
+      `const { appendFileSync, existsSync, readFileSync } = require("node:fs");
+const [command, , config, , secrets] = process.argv.slice(2);
+const key = secrets + "/connection-trial.v1";
+appendFileSync(${JSON.stringify(heard)}, JSON.stringify({ command, config: JSON.parse(readFileSync(config, "utf8")), key: existsSync(key) ? readFileSync(key, "utf8") : null }) + "\\n");
+console.log(JSON.stringify({ step: "chat", ok: ${answers} }));
+console.log("anything else " + ${JSON.stringify(PLAN_KEY)});
+process.exit(${answers} ? 0 : 1);
+`,
+    );
+    const unit = path.join(directory, "himawari.service");
+    writeFileSync(unit, `[Service]\nEnvironment=PATH=/usr/bin\nExecStart=${release}/bin/x\n`);
+    const ran = await runAsync("connection-trial", directory, {
+      ...host.environment,
+      ...magpie.environment,
+      HIMAWARI_OPS_INSTALL_ROOT: install,
+      HIMAWARI_OPS_UNIT_PATH: unit,
+      HIMAWARI_OPS_SERVICE_ACCOUNT: os.userInfo().username,
+    });
+    host.close();
+    const secrets = path.join(host.environment.HIMAWARI_OPS_STATE_ROOT, "state/secrets");
+    return {
+      ...ran,
+      heard: existsSync(heard)
+        ? readFileSync(heard, "utf8")
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line))
+        : [],
+      left: readdirSync(secrets).filter((name) => name.startsWith("connection-trial")),
+    };
+  }
+
+  it("[ADR-0431] tries production without Magpie, then as it is, and leaves neither the key nor a changed service behind", async () => {
+    const { status, stdout, stderr, heard, left } = await connectionTrial({});
+    expect(stderr).toBe("");
+    expect(status).toBe(0);
+    expect(heard.map(({ command, key }) => [command, key])).toEqual([
+      ["try-connections", PLAN_KEY],
+      ["try-connections", null],
+    ]);
+    const [direct, usual] = heard.map(({ config }) => config);
+    expect(direct.modelDescriptors[0]).toMatchObject({
+      provider: "go",
+      gateway: "opencode-go",
+      baseUrl: "https://opencode.ai/inference/go",
+      secretRef: "connection-trial",
+    });
+    expect(direct.runPolicy.judgments.kind0.modelRef).toBe("go:jev-1.16");
+    expect(usual.runPolicy.judgments.kind0.modelRef).toBe("magpie:jev/jev-1.16");
+    expect(left).toEqual([]);
+    expect(stdout.match(/^OPS_CONNECTION_TRIAL (direct|usual) /gmu)).toHaveLength(2);
+    expect(stdout).not.toContain(PLAN_KEY);
+  });
+
+  it("[ADR-0431] what it writes is a configuration the service accepts, with nothing left that goes through Magpie", () => {
+    const directory = temporary();
+    const delivery = path.join(operations, "../delivery-mode");
+    const seeded = spawnSync("python3", [
+      "-I",
+      path.join(delivery, "rehearsal/make-seed.py"),
+      path.join(delivery, "packet-template/maintenance/production-shape-config-template.json"),
+      path.join(delivery, "instances/andy-production.json"),
+      path.join(directory, "seed"),
+      path.join(delivery, "make-packet.py"),
+    ]);
+    expect(seeded.status).toBe(0);
+    const usual = JSON.parse(
+      readFileSync(path.join(directory, "seed/etc/himawari/config.json"), "utf8"),
+    );
+    expect(JSON.stringify(usual)).toContain("magpie:jev/");
+    const direct = directConfiguration(usual, "connection-trial");
+    expect(() => parseProductConfiguration(direct, "2026-12-30T00:00:00.000Z")).not.toThrow();
+    expect(JSON.stringify([direct.modelDescriptors, direct.runPolicy])).not.toContain("magpie");
+  });
+
+  it("[ADR-0431] REVERSE: refuses when nothing answers without Magpie, when there is no key, and when the release cannot try", async () => {
+    const silent = await connectionTrial({ answers: false });
+    expect([silent.status, silent.heard.length, silent.left]).toEqual([69, 1, []]);
+    expect(silent.stderr).toContain("OPS_REFUSED CONNECTION_TRIAL_FAILED");
+    const keyless = await connectionTrial({ keys: [] });
+    expect([keyless.heard, keyless.left]).toEqual([[], []]);
+    expect(keyless.stderr).toContain("OPS_REFUSED CONNECTION_TRIAL_KEY_MISSING");
+    const early = await connectionTrial({ knows: false });
+    expect(early.stderr).toContain("OPS_REFUSED RELEASE_LACKS_COMMAND");
+  });
+
   it("REVERSE: does not go on when Magpie holds no key for the plan", async () => {
     const directory = temporary();
     const host = await judgeHost(directory, { judgments: {} });
@@ -4389,6 +4491,7 @@ http.createServer((request, response) => {
       silentBefore,
       status = "completed",
       damaged = false,
+      linked = false,
     } = {}) {
       const directory = temporary();
       const at = (...parts) => path.join(directory, ...parts);
@@ -4404,7 +4507,9 @@ http.createServer((request, response) => {
       writeFileSync(at("home/.config/magpie/providers.json"), PLAN_KEY);
       mkdirSync(at("state/state/secrets"), { recursive: true });
       writeFileSync(at("state/state/secrets/magpie-key.v1"), `${GATEWAY_KEY}\n`);
-      executable("magpie", programText("0.1.1", silentBefore, at("published")));
+      const program = linked ? "opt-magpie" : "magpie";
+      executable(program, programText("0.1.1", silentBefore, at("published")));
+      if (linked) symlinkSync(at(program), at("magpie"));
       writeFileSync(
         at("published"),
         damaged ? "the signature does not match" : programText("0.1.2", silent),
@@ -4522,6 +4627,17 @@ esac
       expect(host.daily().stdout).toContain(
         "OPS_MAGPIE_SKIPPED version=0.1.2 refused_for=OWNER_WENT_BACK",
       );
+      expect(host.installed()).toBe("magpie 0.1.1");
+    });
+
+    it("[I-261230-t3x4] updates the program behind the link that production starts, and goes back", async () => {
+      const host = await magpieHost({ linked: true });
+      const updated = host.ask("now");
+      expect(updated.stderr).toBe("");
+      expect(updated.stdout).toContain("OPS_MAGPIE_CHANGED from=0.1.1 to=0.1.2");
+      expect(updated.stdout).toMatch(/OPS_MAGPIE_NOW version=0\.1\.2 program=\S+\/opt-magpie /u);
+      expect(host.installed()).toBe("magpie 0.1.2");
+      expect(host.ask("back").status).toBe(0);
       expect(host.installed()).toBe("magpie 0.1.1");
     });
 
