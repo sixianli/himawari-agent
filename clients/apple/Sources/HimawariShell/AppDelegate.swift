@@ -2,6 +2,9 @@
 import HimawariCore
 import HimawariListenUI
 import HimawariManage
+#if os(iOS)
+import HimawariPhotos
+#endif
 import HimawariSenses
 import HimawariShare
 import UIKit
@@ -18,6 +21,7 @@ public final class HimawariAppDelegate: NSObject, UIApplicationDelegate {
         NotificationRouter.shared.install()
         #if os(iOS)
         HealthWake.install()
+        PhotoReadingTask.install()
         E2ENotificationProbe.scheduleIfRequested()
         #endif
         _ = AppModel.launched

@@ -46,24 +46,30 @@ log="$(mktemp)"
 started=$SECONDS
 since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 status=0
-limit="${HIMAWARI_UNIT_TEST_LIMIT_SECONDS:-600}"
 xcodebuild test-without-building -xctestrun "$plan" -destination "platform=macOS,arch=$machine" -derivedDataPath "$2" >"$log" 2>&1 &
-running=$!
-(
-  sleep "$limit"
-  echo "UNIT_TESTS_STUCK after ${limit}s; where each test process is standing:" >&2
-  for process in $(pgrep -x xctest); do
-    sample "$process" 3 -mayDie -file /dev/stdout 2>/dev/null | sed -n '/^Call graph/,/^Total number/p' | head -160 >&2 || true
-  done
-  pkill -9 -x xctest || true
-  kill "$running" || true
-) &
-watching=$!
-wait "$running" || status=$?
-waits="$(pgrep -P "$watching" || true)"
-kill "$watching" 2>/dev/null || true
-[ -z "$waits" ] || kill $waits 2>/dev/null || true
-wait "$watching" 2>/dev/null || true
+run=$!
+limit="${UNIT_TESTS_LIMIT_SECONDS:-360}"
+while kill -0 "$run" 2>/dev/null; do
+  if [ $((SECONDS - started)) -ge "$limit" ]; then
+    echo "UNIT_TESTS_STUCK seconds=$limit: started but never finished:"
+    LC_ALL=C awk '
+      match($0, /Test .+ started\.$/) { name = substr($0, RSTART, RLENGTH - 9); if (name !~ /^Test run/) open[name] = 1 }
+      match($0, /Test .+ (passed|failed) after /) { name = substr($0, RSTART, RLENGTH); sub(/ (passed|failed) after $/, "", name); delete open[name] }
+      END { for (name in open) print "  " name }
+    ' "$log" | sort
+    for hung in $(pgrep -x xctest || true); do
+      sample "$hung" 2 -file "$2/unit-tests-stuck-$hung.txt" >/dev/null 2>&1 || true
+      grep -E "Thread_|Himawari|Vision" "$2/unit-tests-stuck-$hung.txt" | cut -c1-220 | head -200 || true
+      kill -9 "$hung" 2>/dev/null || true
+    done
+    kill -9 "$run" 2>/dev/null || true
+    wait "$run" 2>/dev/null || true
+    tail -40 "$log"
+    exit 1
+  fi
+  sleep 0.5
+done
+wait "$run" || status=$?
 if [ "$status" -ne 0 ]; then
   grep -E "error:|failed|✘|\*\* TEST|^Restarting after" "$log" | head -200 || true
   grep -E "✘|^↳ |UNIT_TEST_DETAIL" "$log" | grep -vE "^↳ (Testing Library|Target Platform)" | head -400 || true

@@ -23,9 +23,8 @@ public enum SenseItem: String, Codable, Sendable, CaseIterable, Identifiable {
     public var recordTypes: [String] {
         switch self {
         case .location: ["location.visit", "location.region"]
-        case .photos: ["photo.asset", "photo.screenshot"]
         case .clipboard: ["clipboard.item"]
-        case .calendar, .contacts, .health: []
+        case .calendar, .contacts, .health, .photos: []
         }
     }
 
@@ -178,6 +177,13 @@ public final class SenseSwitches: @unchecked Sendable {
 
     public func state(_ item: SenseItem) -> SenseSwitchState {
         lock.withLock { all()[item] ?? SenseSwitchState() }
+    }
+
+    public func isOn(_ item: SenseItem) -> Bool? {
+        lock.withLock {
+            if store.contains(Self.name), store.read(Self.name) == nil { return nil }
+            return all()[item]?.on ?? false
+        }
     }
 
     public func update(_ item: SenseItem, _ change: (inout SenseSwitchState) -> Void) throws {

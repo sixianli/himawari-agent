@@ -22,9 +22,15 @@ public final class FileLocalStore: LocalStore, @unchecked Sendable {
         try? url.setResourceValues(values)
     }
 
+    public static let deviceName = "himawari-device"
+
     public static func applicationSupport(named name: String) throws -> FileLocalStore {
-        let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        return try FileLocalStore(directory: base.appendingPathComponent(name, isDirectory: true))
+        try FileLocalStore(directory: applicationSupportDirectory(named: name))
+    }
+
+    public static func applicationSupportDirectory(named name: String) throws -> URL {
+        try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent(name, isDirectory: true)
     }
 
     public func read(_ name: String) -> Data? {

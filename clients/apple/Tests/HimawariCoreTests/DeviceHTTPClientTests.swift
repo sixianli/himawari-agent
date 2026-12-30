@@ -72,6 +72,20 @@ final class RecordingExchange: HTTPExchange, @unchecked Sendable {
         }
     }
 
+    @Test func aPhotoForAnActionGoesUpUnderThatActionAndOnlyWhatIsMissing() async throws {
+        func ok(_ body: String) -> HTTPExchangeResponse { HTTPExchangeResponse(status: 200, body: Data(body.utf8)) }
+        let exchange = RecordingExchange([
+            ok(#"{"uploadId":"u1","received":2,"chunkBytes":65536}"#), ok(#"{"received":5}"#), ok("{}"),
+        ])
+        let (http, _) = try client(exchange)
+        try await DeviceAPI(http: http).send(ChatFileInMemory(Data("photo".utf8)), as: .sheet, named: "photos.jpg", for: "dact_1")
+        #expect(exchange.requests.compactMap { $0.url?.path.components(separatedBy: "actions/files/").last } == ["begin", "chunk", "complete"])
+        let begin = try JSONDecoder().decode(JSONObject.self, from: try #require(exchange.requests[0].httpBody))
+        #expect(begin["actionId"]?.string == "dact_1" && begin["part"]?.string == "sheet" && begin["name"]?.string == "photos.jpg")
+        let chunk = try JSONDecoder().decode(JSONObject.self, from: try #require(exchange.requests[1].httpBody))
+        #expect(chunk["data"]?.string == Data("oto".utf8).base64EncodedString())
+    }
+
     private func client(_ exchange: RecordingExchange, at time: TimeInterval = 1_800_000_000) throws -> (DeviceHTTPClient, SoftwareKeySigner) {
         let signer = try SoftwareKeySigner()
         let http = DeviceHTTPClient(exchange: exchange, now: { Date(timeIntervalSince1970: time) })

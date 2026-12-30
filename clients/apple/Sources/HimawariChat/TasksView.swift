@@ -284,7 +284,7 @@ struct StepTreeRowLink: View {
         case let .step(step, runId):
             let result = store.stepResults[runId]?[step.id]
             PageLink {
-                StepPage(step: step, result: result, writing: store.writingSteps[runId]?.contains(step.id) == true, picture: picture(runId))
+                StepPage(step: step, result: result, writing: store.writingSteps[runId]?.contains(step.id) == true, picture: picture(runId), round: store.steps(ofRun: runId))
             } label: {
                 StepRow(step: step, result: result, picture: picture(runId))
             }

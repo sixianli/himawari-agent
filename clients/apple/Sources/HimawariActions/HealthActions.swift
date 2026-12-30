@@ -32,9 +32,9 @@ public final class HealthActions: DeviceActionHandler, @unchecked Sendable {
     public let names = ["health.read"]
     public let readOnly: Set<String> = ["health.read"]
     public let permission: DevicePermission = HealthPermission()
-    private let isOn: @Sendable () -> Bool
+    private let isOn: @Sendable () -> Bool?
 
-    public init(isOn: @escaping @Sendable () -> Bool) {
+    public init(isOn: @escaping @Sendable () -> Bool?) {
         self.isOn = isOn
     }
 
@@ -46,7 +46,8 @@ public final class HealthActions: DeviceActionHandler, @unchecked Sendable {
         let kinds = try delivery.args.optionalStrings("kinds")
         let each = try delivery.args.optionalString("each").map(HealthReading.Step.init(rawValue:)) ?? .total
         guard to > from, let each else { throw DeviceActionFailure(.badArguments) }
-        guard isOn() else { throw DeviceActionFailure(.system(Self.switchedOff)) }
+        guard let on = isOn() else { throw DeviceActionFailure(.system(Self.locked)) }
+        guard on else { throw DeviceActionFailure(.system(Self.switchedOff)) }
         do {
             return try await HealthReader.shared.answer(HealthQuestion(from: from, to: to, kinds: kinds, each: each), within: delivery.resultMaximumBytes)
         } catch HealthReadError.locked {

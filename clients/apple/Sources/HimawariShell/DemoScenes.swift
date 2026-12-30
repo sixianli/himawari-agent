@@ -35,6 +35,7 @@ enum DemoScene: String, CaseIterable {
     case herAgentMemories = "next-15-her-agent-memories"
     case herCalendar = "next-15-her-calendar"
     case herCalendarIntro = "next-15-her-calendar-intro"
+    case herPhotos = "next-15-her-photos"
     case herReminders = "next-15-her-reminders"
     case herDevices = "next-3-her-devices"
     case herNotifications = "next-3-her-notifications"
@@ -250,6 +251,8 @@ enum DemoScene: String, CaseIterable {
     case stepWords = "next-8-step-words"
     case stepFailed = "next-8-step-failed"
     case stepResults = "next-8-step-results"
+    case stepPhotos = "next-8-step-photos"
+    case stepPhotosElsewhere = "next-8-step-photos-elsewhere"
     case onlineRound = "online-computer-round"
     case onlineComputer = "online-computer"
     case onlineBlocked = "online-computer-blocked"
@@ -435,6 +438,7 @@ struct DemoSceneView: View {
     private func manage(_ screen: ManageDemoScreen) -> some View {
         switch screen {
         case .herCalendar: DemoHerSensesHost(screen: screen, scene: .overview)
+        case .herPhotos: DemoHerSensesHost(screen: screen, scene: .photos)
         case .herCalendarIntro: DemoHerSensesHost(screen: screen, scene: .calendarIntro)
         default: ManageDemoView(screen, senses: nil)
         }
@@ -686,6 +690,10 @@ struct DemoSceneView: View {
             DemoStepPage(.words)
         case .stepFailed:
             DemoStepPage(.failed)
+        case .stepPhotos:
+            DemoStepPage(.photos)
+        case .stepPhotosElsewhere:
+            DemoStepPage(.photosElsewhere)
         case .stepResults:
             DemoStepResults()
         case .chatJSON:
@@ -878,6 +886,8 @@ struct DemoSceneView: View {
         case .deletePerceptionEpisode:
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .vaultPayments, .vaultNoPayments:
+            EmptyView()
+        case .herPhotos:
             EmptyView()
         case .herDeveloperStepTools, .herDeveloperStepToolsMerged:
             EmptyView()
