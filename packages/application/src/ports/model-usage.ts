@@ -16,6 +16,7 @@ export const MODEL_USAGE_PURPOSES = [
   "cache-keepalive",
   "project",
   "step-result",
+  "phone-call",
   "other",
 ] as const;
 

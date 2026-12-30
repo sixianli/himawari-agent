@@ -9,14 +9,7 @@ struct JobRow: Equatable {
     var stoppedAt: String?
     var hasSteps = false
     var refusal: RunFailure.Refusal?
-    var resultId: String?
-}
-
-struct ReceiptRow: Equatable {
-    let messageId: String
-    let kind: RoundProgress.Receipt.Kind
-    let job: String
-    let heardAt: Date?
+    var answeredBelow: TranscriptLayout.AnsweredBelow?
 }
 
 enum ChatRow: Identifiable, Equatable {
@@ -34,7 +27,7 @@ enum ChatRow: Identifiable, Equatable {
 
     static let captionPrefix = "caption:"
 
-    static let lone = BubblePlacement(timeAbove: nil, gapAbove: .newSpeaker)
+    static let lone = BubblePlacement(timeAbove: nil, gapAbove: .newMatter)
 
     static func id(ofMessage messageId: String) -> String {
         "message:\(messageId)"
@@ -123,7 +116,13 @@ enum ChatRow: Identifiable, Equatable {
         }
     }
 
-    var entry: BubbleEntry {
+    static func entries(of rows: [ChatRow], in index: TranscriptIndex, question: (_ runId: String) -> String?) -> [BubbleEntry] {
+        rows.enumerated().map { position, row in
+            row.entry(in: index, before: rows.dropFirst(position + 1).first, question: question)
+        }
+    }
+
+    func entry(in index: TranscriptIndex, before next: ChatRow? = nil, question: (_ runId: String) -> String? = { _ in nil }) -> BubbleEntry {
         switch self {
         case let .message(message):
             let speaker: BubbleSpeaker = switch message.role {
@@ -131,21 +130,35 @@ enum ChatRow: Identifiable, Equatable {
             case .owner: .owner
             case .system: .other
             }
-            return BubbleEntry(id: id, speaker: speaker, at: BubbleDates.date(message.committedAt))
-        case .receipt:
-            return .receipt(id: id)
-        case .job, .awaiting, .deleted, .browser:
-            return .step(id: id)
-        case let .approvals(_, above):
-            return .card(id: id, ofStep: above)
-        case .streaming:
-            return BubbleEntry(id: id, speaker: .her, at: nil)
+            return BubbleEntry(
+                id: id,
+                speaker: speaker,
+                at: BubbleDates.date(message.committedAt),
+                matter: index.matter(ofMessage: message.messageId) ?? .whateverIsAbove,
+                staysWithItsQuestion: index.staysWithItsQuestion(message.messageId)
+            )
+        case let .receipt(receipt):
+            return .line(id: id, matter: index.matter(ofMessage: receipt.messageId) ?? .whateverIsAbove)
+        case let .job(job):
+            return .line(id: id, matter: index.matter(ofMessage: job.messageId) ?? .whateverIsAbove)
+        case let .awaiting(messageId):
+            return .line(id: id, matter: .about(messageId))
+        case .approvals, .deleted:
+            return .line(id: id)
+        case let .browser(runId):
+            if case let .message(message) = next, message.runId == runId {
+                return .line(id: id, matter: index.matter(ofMessage: message.messageId) ?? .whateverIsAbove)
+            }
+            return .line(id: id)
+        case let .streaming(runId):
+            let matter = index.placesWriting(ofRun: runId) ? index.matter(ofRun: runId) : question(runId).map { .about($0) }
+            return BubbleEntry(id: id, speaker: .her, at: nil, matter: matter ?? .whateverIsAbove)
         case let .queued(item):
-            return BubbleEntry(id: id, speaker: .owner, at: item.message.createdAt)
+            return BubbleEntry(id: id, speaker: .owner, at: item.message.createdAt, matter: .about(item.message.listedId))
         case let .sent(message):
-            return BubbleEntry(id: id, speaker: .owner, at: message.createdAt)
+            return BubbleEntry(id: id, speaker: .owner, at: message.createdAt, matter: .about(message.listedId))
         case let .caption(spot):
-            return BubbleEntry(id: id, speaker: Self.speaker(of: spot), at: nil)
+            return BubbleEntry(id: id, speaker: Self.speaker(of: spot), at: nil, matter: spot.role == .owner ? .about(spot.id) : .whateverIsAbove)
         }
     }
 }
@@ -167,6 +180,7 @@ struct ChatRowModel: Equatable, Sendable {
     var mark: RoundMark?
     var puttingBack = false
     var substitution: ModelSubstitution? = nil
+    var choices: WordsChoices? = nil
 }
 
 struct BubbleQuote: Equatable {
@@ -236,7 +250,7 @@ extension ChatStore {
 
     func rows(on page: ChatRowPage, marking deleted: DeletedRounds?, in threadId: String) -> [ChatRow] {
         guard let deleted, deleted.isGone(from: messages(in: threadId)) else { return page.rows }
-        let placed = ChatRow.placing(deleted, in: page.rows)
+        let placed = ChatRow.placing(deleted, in: page.rows, staysWithItsQuestion: transcriptIndex(in: threadId).staysWithItsQuestion)
         if page.hidesOlder, case .deleted = placed.first { return page.rows }
         return placed
     }
@@ -254,13 +268,14 @@ extension ChatStore {
         let cards = approvalPlaces(for: approvals, in: threadId, index: index)
         let browser = browserSpot(closed: closedBrowsers, in: threadId, index: index)
         let receipts = receipts(in: threadId)
+        let receiptRows = receiptRows(in: threadId)
         var shown = Set<String>()
         let sent = acceptedMessages(in: threadId).filter { index.message($0.listedId) == nil && shown.insert($0.listedId).inserted }
         let queued = queuedMessages(in: threadId).filter { index.message($0.message.listedId) == nil && shown.insert($0.message.listedId).inserted }
 
         var rows = captions.reversed().map(ChatRow.caption)
         rows += queued.reversed().map(ChatRow.queued)
-        rows += streamingRows(in: threadId).reversed().map(ChatRow.streaming)
+        rows += streamingRows(in: threadId).filter { !index.placesWriting(ofRun: $0) }.reversed().map(ChatRow.streaming)
         for message in sent.reversed() {
             rows.append(.awaiting(messageId: message.listedId))
             rows.append(.sent(message))
@@ -270,12 +285,13 @@ extension ChatStore {
             let row: ChatRow? = switch index.entries[position] {
             case let .message(message): stoodInFor.contains(message.messageId) ? nil : .message(message)
             case let .process(round): receipts[round.messageId]?.isOnItsWay == true ? nil : jobRow(round, in: threadId).map(ChatRow.job)
+            case let .writing(runId): .streaming(runId: runId)
             }
             guard let row else { continue }
             rows += (cards[position] ?? []).reversed().map { .approvals(runId: $0, under: row.id) }
             if let browser, browser.position == position, browser.underItsStep { rows.append(browser.row) }
-            if case let .message(message) = row, message.role == .owner, let receipt = receipts[message.messageId] {
-                rows.append(.receipt(receiptRow(receipt, of: message.messageId, in: threadId)))
+            if case let .message(message) = row, message.role == .owner, let receipt = receiptRows[message.messageId] {
+                rows.append(.receipt(receipt))
             }
             if !Self.saidByItsCard(row, cards: cards[position] ?? [], pending: approvals.pending) { rows.append(row) }
             if let browser, browser.position == position, !browser.underItsStep { rows.append(browser.row) }
@@ -289,11 +305,13 @@ extension ChatStore {
     }
 
     func rowModels(of rows: [ChatRow], in threadId: String, look: ChatRowLook) -> [ChatRowModel] {
-        let placed = BubbleLayout.place(rows.map(\.entry))
+        let index = transcriptIndex(in: threadId)
+        let placed = BubbleLayout.place(ChatRow.entries(of: rows, in: index) { self.run($0, in: threadId)?.progress?.forMessageId })
+        let receipts = receipts(in: threadId)
         let answered = ChatRow.answeredOptions(in: rows)
         let marks = RoundMark.marks(in: rows, picking: look.picking)
         let projects = ChatRow.latestProjects(in: rows)
-        let quotes = transcriptIndex(in: threadId).quotes
+        let quotes = index.quotes
         let selecting = ChatRow.selecting(look.selecting, in: rows)
         return rows.map { row in
             var text: String?
@@ -301,11 +319,13 @@ extension ChatStore {
             var hasSteps = false
             var online = true
             var substitution: ModelSubstitution?
+            var choices: WordsChoices?
             switch row {
             case let .message(message):
                 text = texts[message.contentRef]
                 hasSteps = finishedSteps(of: message, in: threadId) != nil
                 if message.role == .agent { substitution = message.runId.flatMap { modelSubstitution(for: $0) } }
+                if message.role == .owner { choices = receipts[message.messageId].map { self.choices(for: message.messageId, receipt: $0, in: threadId) } }
                 if message.role == .owner, message.chosenFrom == nil { quote = self.quote(inside: text, in: threadId) }
                 if message.role == .agent { quote = quotes[message.messageId].flatMap { self.quote(ofQuestion: $0, in: threadId) } }
             case let .queued(item):
@@ -314,7 +334,7 @@ extension ChatStore {
             case let .sent(message):
                 quote = self.quote(inside: message.text, in: threadId)
             case let .streaming(runId):
-                quote = self.quote(ofAnswerBy: runId, in: threadId)
+                quote = quotes[runId].flatMap { self.quote(ofQuestion: $0, in: threadId) }
             case .receipt, .job, .awaiting, .approvals, .deleted, .browser, .caption:
                 break
             }
@@ -335,7 +355,8 @@ extension ChatStore {
                 pointed: messageId != nil && messageId == look.flashing ? look.pointed : nil,
                 mark: marks[row.id],
                 puttingBack: look.puttingBack,
-                substitution: substitution
+                substitution: substitution,
+                choices: choices
             )
         }
     }
@@ -370,18 +391,11 @@ extension ChatStore {
         return BubbleQuote(targetId: messageId, fromAgent: false, line: MessageReply.quoteLine(raw), labeled: false)
     }
 
-    private func quote(ofAnswerBy runId: String, in threadId: String) -> BubbleQuote? {
-        guard let question = run(runId, in: threadId)?.progress?.forMessageId else { return nil }
-        let index = transcriptIndex(in: threadId)
-        let newest = acceptedMessages(in: threadId).last { index.message($0.listedId) == nil }?.listedId ?? index.latestQuestion
-        let joined = details[threadId]?.runs.contains { $0.handedToItsJob && $0.progress?.messageId == newest && $0.progress?.receipt?.jobMessageId == question } ?? false
-        return question == newest || joined ? nil : quote(ofQuestion: question, in: threadId)
-    }
-
     private func jobRow(_ round: TranscriptLayout.Round, in threadId: String) -> JobRow? {
         guard let told = run(round.runId, in: threadId)?.progress?.line else { return nil }
         let line = startedAgain[round.runId].map { ProcessLine.working(.init(activity: .preparing, startedAt: $0)) } ?? told
-        if line.isAnswering, !offlineShown, streamingVisibleRuns[threadId]?.contains(round.runId) == true { return nil }
+        let showsWriting = line.isAnswering && !offlineShown && streamingVisibleRuns[threadId]?.contains(round.runId) == true
+        if showsWriting, round.answeredBelow == nil { return nil }
         if line == .done, hasOpenMatter(for: round.messageId) { return nil }
         let steps = steps(ofRun: round.runId)
         return JobRow(
@@ -392,7 +406,7 @@ extension ChatStore {
             stoppedAt: line == .stopped ? steps.stoppedInBrowser?.said : nil,
             hasSteps: !steps.isEmpty,
             refusal: line.isFailed ? refusal(ofRun: round.runId, in: threadId) : nil,
-            resultId: round.resultId
+            answeredBelow: line == .done || showsWriting ? round.answeredBelow : nil
         )
     }
 

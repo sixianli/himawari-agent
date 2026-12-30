@@ -565,6 +565,7 @@ export const threadMessageSummaryV3Schema = object({
   soulNotices: array(messageSoulNoticeV3Schema),
   fromChatApp: nullable(boundedString(64)),
   sentToChatApp: nullable(boundedString(64)),
+  answersBelow: nullable(booleanValue),
   owedNotices: array(messageOwedNoticeV3Schema),
   waitNotices: array(messageWaitNoticeV3Schema),
 });
@@ -634,6 +635,8 @@ export const threadRoundProgressSchema = object({
   inBackground: booleanValue,
   line: roundLineSchema,
   receipt: nullable(ownerWordsReceiptSchema),
+  foldedInto: nullable(machineString),
+  answer: nullable(object({ below: booleanValue, startedAt: timestamp })),
 });
 export type ThreadRoundProgress = InferSchema<typeof threadRoundProgressSchema>;
 

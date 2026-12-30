@@ -412,6 +412,7 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var fromChatApp: String? = nil
     public var sentToChatApp: String? = nil
     public var owedNotices: [OwedNotice] = []
+    public var answersBelow: Bool? = nil
     public var waitNotices: [WaitNotice] = []
     public var id: String { messageId }
 }
@@ -551,6 +552,7 @@ extension ThreadMessage {
         fromChatApp = try? container.decodeIfPresent(String.self, forKey: .fromChatApp)
         sentToChatApp = try? container.decodeIfPresent(String.self, forKey: .sentToChatApp)
         owedNotices = (try? container.decodeIfPresent([OwedNotice].self, forKey: .owedNotices)) ?? []
+        answersBelow = try? container.decodeIfPresent(Bool.self, forKey: .answersBelow)
         waitNotices = (try? container.decodeIfPresent([WaitNotice].self, forKey: .waitNotices)) ?? []
     }
 }
@@ -683,6 +685,7 @@ public struct ThreadRunSummary: Codable, Sendable, Equatable {
             return mine.messageId == theirs.messageId && mine.forMessageId == theirs.forMessageId
                 && mine.inBackground == theirs.inBackground && mine.line.looksLike(theirs.line)
                 && handedToItsJob == other.handedToItsJob && mine.receipt?.jobMessageId == theirs.receipt?.jobMessageId
+                && mine.foldedInto == theirs.foldedInto && mine.answer?.below == theirs.answer?.below
         default: return false
         }
     }

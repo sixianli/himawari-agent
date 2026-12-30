@@ -164,6 +164,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
     signed: true,
   },
   { method: "GET", path: "threads/{threadId}/browser/live", signed: true },
+  { method: "GET", path: "phone/calls/{callId}/live", signed: true },
   { method: "GET", path: "threads/{threadId}/voice", signed: true },
   { method: "GET", path: "voice/front", signed: false },
   { method: "GET", path: "voice/usage", signed: true },
@@ -247,7 +248,7 @@ const DEVICE_UPLOAD_PURPOSES: ReadonlyMap<string, UploadGrantPurpose> = new Map(
 const DEVICE_ROUTE_PATTERNS = DEVICE_API_ROUTES.map((route) => ({
   method: route.method,
   pattern: new RegExp(
-    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT).replace("{sequence}", SEQUENCE_SEGMENT)}$`,
+    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{callId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT).replace("{sequence}", SEQUENCE_SEGMENT)}$`,
     "u",
   ),
 }));
@@ -2093,6 +2094,12 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           }),
         );
       });
+
+      device.get("/phone/calls/:callId/live", async (_request, reply) =>
+        options.sendJson(reply.header("upgrade", "websocket"), 426, {
+          error: "DEVICE_PHONE_CALL_NEEDS_WEBSOCKET",
+        }),
+      );
 
       device.get("/browser/chrome/socket", async (_request, reply) =>
         options.sendJson(reply.header("upgrade", "websocket"), 426, {

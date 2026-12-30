@@ -49,12 +49,17 @@ extension View {
     fileprivate func readsMenuAloud(_ menu: MessageMenuActions?) -> some View {
         #if os(iOS)
         if let menu {
-            accessibilityActions { MessageMenuItems(actions: menu) }
+            accessibilityActions { MessageMenuItems(entries: menu.entries) }
         } else {
             self
         }
         #else
-        self
+        if let words = menu?.words {
+            contextMenu { MessageMenuItems(entries: words.entries) }
+                .accessibilityActions { MessageMenuItems(entries: words.entries) }
+        } else {
+            self
+        }
         #endif
     }
 

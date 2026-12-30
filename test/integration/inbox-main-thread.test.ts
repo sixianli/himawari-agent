@@ -50,6 +50,7 @@ import {
   type Ability,
   type AbilityAppConnections,
   appAbilitySource,
+  builtInAbilitySources,
   ProductionAbilities,
 } from "../../apps/agent-service/src/production-abilities.ts";
 import { ProductionActionTryUndo } from "../../apps/agent-service/src/production-action-control.ts";
@@ -91,6 +92,10 @@ import {
 import { ProductionOwedControl } from "../../apps/agent-service/src/production-owed-control.ts";
 import { ProductionOwnMailbox } from "../../apps/agent-service/src/production-own-mailbox.ts";
 import { ProductionOwnerLetters } from "../../apps/agent-service/src/production-owner-letters.ts";
+import {
+  phoneCallPlaceDescriptor,
+  phoneCallStopDescriptor,
+} from "../../apps/agent-service/src/production-phone-call-tool.ts";
 import { ProductionProposals } from "../../apps/agent-service/src/production-proposals.ts";
 import {
   ProductionReminderInbox,
@@ -2767,6 +2772,41 @@ describe("outside events in the main conversation", () => {
     await f.owed.run(owedCall("update", "call-done", { item, status: "done" }));
     expect(statusOf(f, item)).toBe("done");
     expect(await f.owed.board(main)).toContain("【欠着的事】现在一件也没有");
+  });
+
+  it("[ADR-0402] brings back what a missing phone kept her from doing once the phone tools are there, and only once", async () => {
+    const f = await fixture();
+    const said = await ownerSays(f, "sushi", "帮我订鮨みなと，他们只接电话订位");
+    const recorded = (await f.owed.run(
+      owedCall("record", "call-record", {
+        what: "订鮨みなと的位子",
+        missing: "能打电话",
+        progress: "这家店只接电话订位",
+        owner_messages: [said],
+      }),
+    )) as { value: { recorded: string } };
+    expect(await f.owed.tick()).toBe(0);
+    const [phoneTools] = builtInAbilitySources({
+      tools: async () => [phoneCallPlaceDescriptor(), phoneCallStopDescriptor()],
+    } as unknown as Parameters<typeof builtInAbilitySources>[0]);
+    if (!phoneTools) throw new Error("NO_TOOL_SOURCE");
+    f.abilities.push(...(await phoneTools.read()));
+    expect(await f.owed.tick()).toBe(1);
+    expect(await f.owed.tick()).toBe(0);
+    const woken = await wokenRun(f);
+    expect(woken.text).toContain("- tool:phone_call_place：工具 phone_call_place：");
+    expect(woken.text).toContain(recorded.value.recorded);
+    await offerOwed(f, woken.runId, [
+      {
+        label: "打电话去订",
+        owed: { item: recorded.value.recorded, because: "tool:phone_call_place" },
+      },
+    ]);
+    await tell(f, woken.runId, "鮨みなと只接电话订位，我现在能打电话了，要我打吗？");
+    await f.finish(woken.runId, "问了用户");
+    expect(await woken.handled).toMatchObject({ result: "handled" });
+    expect(statusOf(f, recorded.value.recorded)).toBe("asked");
+    expect(await f.owed.tick()).toBe(0);
   });
 
   it("[ADR-0377] counts each message that asked once, and keeps one thing for the same request", async () => {

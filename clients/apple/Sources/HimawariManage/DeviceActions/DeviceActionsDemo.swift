@@ -47,6 +47,17 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: changed ? DeviceActionsDemo.changedPayment(runId: runId) : DeviceActionsDemo.payment(runId: runId), handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
+    static func demoPhoneCard(runId: String, overMonth: Bool = false, callsLater: Bool = false) -> DeviceActionsModel {
+        DeviceActionsModel(
+            pending: DeviceActionsDemo.phoneCard(runId: runId),
+            handled: [],
+            abilityStore: AbilitiesDemoServer.store([]),
+            permissions: [],
+            send: { _, _, _, _ in .recorded(status: "approved") },
+            phoneCards: .demo(DeviceActionsDemo.phoneCallId, overMonth: overMonth, callsLater: callsLater)
+        )
+    }
+
     static func demoHandOver(runId: String, asksForPassword: Bool = true) -> DeviceActionsModel {
         let model = DeviceActionsModel(
             pending: asksForPassword ? DeviceActionsDemo.passwordAsk(runId: runId) : DeviceActionsDemo.handOver(runId: runId),
@@ -223,6 +234,21 @@ enum DeviceActionsDemo {
                                   "items":[{"what":"中焙咖啡豆 200 g，2 包","quote":"中煎り 200g × 2"}],"total":"\(total)","paidWith":"Visa 末尾 4242"}},
            "intent":{"capabilityRef":"browser","operation":"pay","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)",
                      "intentId":"always-ask:payment","actionKind":"PURCHASE_OR_FUNDS","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["owner_presence_required"]}}
+        ]
+        """)
+    }
+
+    static let phoneCallId = "phone-call-demo"
+
+    static func phoneCard(runId: String) -> [PendingApproval] {
+        decode("""
+        [
+          {"approvalRequestId":"apr_demo_phone","revision":1,"status":"pending","semanticSnapshotHash":"h8","finalRisk":"medium",
+           "recentAuthenticationRequired":false,"requestedAt":"2026-12-24T05:20:00.000Z","expiresAt":"2026-12-24T06:20:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"打电话给鮨みなと","bodyPreview":"号码：03-0000-0000","askedBecause":{"kind":"no_rule_allows"},"phoneCallId":"\(phoneCallId)",
+                      "card":{"rows":[{"label":"号码","value":"03-0000-0000"}],"warnings":[],"fields":[],"confirm":"打过去","decline":"不打"}},
+           "intent":{"capabilityRef":"owner.phone.place","operation":"place","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)",
+                     "intentId":"always-ask:phone","actionKind":"COMMUNICATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
         ]
         """)
     }

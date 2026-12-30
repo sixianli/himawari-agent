@@ -116,6 +116,7 @@ import {
   type ThreadSignalHub,
   type UnixSocketIdentity,
   type UtterancePrefetchPort,
+  type VoiceFrontLines,
 } from "@himawari-agent/platform-node";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import type { FastifyInstance } from "fastify";
@@ -273,6 +274,8 @@ import {
   ProductionPerceptionControl,
 } from "./production-perception-control.js";
 import type { ProductionPerceptionInbox } from "./production-perception-inbox.js";
+import type { ProductionPhone } from "./production-phone.js";
+import { PRODUCTION_PHONE_OPERATIONS } from "./production-phone-control.js";
 import {
   PROACTIVE_GOOGLE_CALLBACK_PATH,
   PRODUCTION_PROACTIVE_OPERATIONS,
@@ -435,6 +438,7 @@ export interface ProductionHttpCompositionOptions {
   readonly voiceTalk?: ProductionVoiceOptions["voiceTalk"];
   readonly onWordsNotJudged?: (error: unknown) => void;
   readonly voiceFrontHost?: ProductionVoiceOptions["host"];
+  readonly voiceFrontLines?: VoiceFrontLines;
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
   readonly onVoiceReport?: ProductionVoiceOptions["onReport"];
   readonly onVoicePhoneCondition?: ProductionVoiceOptions["onPhoneCondition"];
@@ -541,6 +545,10 @@ export interface ProductionHttpCompositionOptions {
     readonly seal: ProactiveSealPort;
     readonly onDiagnostic: ProductionChatAppsOptions["onDiagnostic"];
   };
+  readonly phone?: Pick<
+    ProductionPhone,
+    "control" | "results" | "lockScreenArrived" | "open" | "close"
+  >;
   readonly ownMailbox?: {
     readonly mailbox: ProductionOwnMailbox;
     readonly sending?: Pick<ProductionOwnMailSending, "signature">;
@@ -958,6 +966,7 @@ function routeOptions(
   mailboxAvailable: boolean,
   owedAvailable: boolean,
   projectsAvailable: boolean,
+  phoneAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
   const operatorInstance = configuration.runPolicy?.operator === true;
@@ -1002,6 +1011,7 @@ function routeOptions(
         ...(mailboxAvailable ? PRODUCTION_MAILBOX_OPERATIONS : []),
         ...(owedAvailable ? PRODUCTION_OWED_OPERATIONS : []),
         ...(projectsAvailable ? PRODUCTION_PROJECT_OPERATIONS : []),
+        ...(phoneAvailable ? PRODUCTION_PHONE_OPERATIONS : []),
       ],
       agentId: configuration.agentId,
       deploymentId: configuration.deploymentId,
@@ -1763,6 +1773,10 @@ export async function createProductionHttpComposition(
     ownMailbox.registerSources(inbox.inbox.sources);
     await ownMailbox.attachInbox(inbox.inbox);
   }
+  if (options.phone) {
+    options.phone.results.registerSources(inbox.inbox.sources);
+    options.phone.results.attach(inbox.inbox);
+  }
   const quietHours = options.memory
     ? new ProductionQuietHours({
         configuration,
@@ -1882,6 +1896,7 @@ export async function createProductionHttpComposition(
     ear: options.voiceEar,
     voicePictures: options.voicePictures,
     ...(options.voiceFrontHost ? { host: options.voiceFrontHost } : {}),
+    ...(options.voiceFrontLines ? { frontLines: options.voiceFrontLines } : {}),
   });
   const pushPresence = options.webPush?.presence ?? new WebPushPresence();
   const applePush = options.webPush?.applePush;
@@ -1893,6 +1908,7 @@ export async function createProductionHttpComposition(
     onRegistered: (_deviceId, pushType) => {
       if (pushType === "widgets") applePush?.requestWidgetRefresh();
     },
+    onPhoneActivity: (_deviceId, callId) => options.phone?.lockScreenArrived(callId),
   });
   const listApprovals = () =>
     repository.authorizationStore().listApprovals(ownerId, agentId, { status: "pending" });
@@ -2263,6 +2279,7 @@ export async function createProductionHttpComposition(
     ...(options.actionControl ? { actionControl: options.actionControl } : {}),
     ...(options.skillControl ? { skillControl: options.skillControl } : {}),
     ...(options.soul ? { soulControl: options.soul.control } : {}),
+    ...(options.phone ? { phoneControl: options.phone.control } : {}),
     ...(ownMailbox
       ? {
           mailboxControl: new ProductionMailboxControl({
@@ -2519,6 +2536,7 @@ export async function createProductionHttpComposition(
       Boolean(ownMailbox),
       Boolean(options.owedControl),
       Boolean(options.projects),
+      Boolean(options.phone),
     ),
     gatewayV2,
     files,
@@ -2561,6 +2579,7 @@ export async function createProductionHttpComposition(
           );
         return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
       },
+      ...(options.phone ? { phone: options.phone.control } : {}),
       ...(configuration.runPolicy?.userComputers &&
       configuration.runPolicy.browser &&
       options.browserTools
@@ -2697,6 +2716,8 @@ export async function createProductionHttpComposition(
       onFailure: options.mcpRead.onAuthorizationFailure,
     });
   }
+  const { phone } = options;
+  if (phone) app.addHook("preClose", () => phone.close());
   if (voice)
     app.addHook("preClose", async () => {
       await voice.calls.close();
@@ -2755,6 +2776,7 @@ export async function createProductionHttpComposition(
           port: httpConfiguration.listenPort,
         });
         searchIndexer.start();
+        await options.phone?.open();
         inbox.loop?.start();
         memoryInbox?.start();
         chatApps?.start();
@@ -2775,6 +2797,7 @@ export async function createProductionHttpComposition(
         throw error;
       }
       searchIndexer.start();
+      await options.phone?.open();
       inbox.loop?.start();
       memoryInbox?.start();
       chatApps?.start();

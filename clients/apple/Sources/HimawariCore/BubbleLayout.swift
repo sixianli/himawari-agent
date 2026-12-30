@@ -7,39 +7,35 @@ public enum BubbleSpeaker: Sendable, Equatable {
 }
 
 public struct BubbleEntry: Sendable, Equatable {
+    public enum Matter: Sendable, Equatable {
+        case about(String)
+        case whateverIsAbove
+    }
+
     public let id: String
     public let speaker: BubbleSpeaker?
     public let at: Date?
-    public let stepAbove: String?
-    public let isReceipt: Bool
+    public let matter: Matter
+    public let staysWithItsQuestion: Bool
 
-    public init(id: String, speaker: BubbleSpeaker?, at: Date?, stepAbove: String? = nil, isReceipt: Bool = false) {
+    public init(id: String, speaker: BubbleSpeaker?, at: Date?, matter: Matter = .whateverIsAbove, staysWithItsQuestion: Bool = false) {
         self.id = id
         self.speaker = speaker
         self.at = at
-        self.stepAbove = stepAbove
-        self.isReceipt = isReceipt
+        self.matter = matter
+        self.staysWithItsQuestion = staysWithItsQuestion
     }
 
-    public static func receipt(id: String) -> BubbleEntry {
-        BubbleEntry(id: id, speaker: nil, at: nil, isReceipt: true)
-    }
-
-    public static func step(id: String) -> BubbleEntry {
-        BubbleEntry(id: id, speaker: nil, at: nil)
-    }
-
-    public static func card(id: String, ofStep step: String) -> BubbleEntry {
-        BubbleEntry(id: id, speaker: nil, at: nil, stepAbove: step)
+    public static func line(id: String, matter: Matter = .whateverIsAbove) -> BubbleEntry {
+        BubbleEntry(id: id, speaker: nil, at: nil, matter: matter)
     }
 }
 
-public enum BubbleGap: Sendable, Equatable {
+public enum BubbleGap: Sendable, Equatable, CaseIterable {
     case none
-    case inGroup
-    case newSpeaker
-    case aroundStep
-    case underItsStep
+    case sameMatter
+    case answer
+    case newMatter
 }
 
 public struct BubblePlacement: Sendable, Equatable {
@@ -58,27 +54,25 @@ public enum BubbleLayout {
     public static func place(_ entries: [BubbleEntry], calendar: Calendar = .current) -> [String: BubblePlacement] {
         let times = separators(entries, calendar: calendar)
         var placements: [String: BubblePlacement] = [:]
+        var matter: String?
         var lastSpeaker: BubbleSpeaker?
         for (index, entry) in entries.enumerated() {
+            let own = switch entry.matter {
+            case let .about(question): question
+            case .whateverIsAbove: matter ?? entry.id
+            }
             let gap: BubbleGap
             if index == 0 {
                 gap = .none
-            } else if times[index] != nil {
-                gap = .newSpeaker
-            } else if entry.isReceipt || entries[index - 1].isReceipt {
-                gap = .none
-            } else if let step = entry.stepAbove, entries[index - 1].id == step {
-                gap = .underItsStep
-            } else if entry.speaker == nil {
-                gap = lastSpeaker == .her ? .aroundStep : .newSpeaker
-            } else if entries[index - 1].speaker == nil, entry.speaker != .owner {
-                gap = .aroundStep
+            } else if times[index] != nil || own != matter {
+                gap = .newMatter
+            } else if let speaker = entry.speaker, let lastSpeaker, speaker != lastSpeaker {
+                gap = .answer
             } else {
-                gap = entry.speaker == entries[index - 1].speaker ? .inGroup : .newSpeaker
+                gap = .sameMatter
             }
-            if let speaker = entry.speaker {
-                lastSpeaker = speaker
-            }
+            matter = own
+            if let speaker = entry.speaker { lastSpeaker = speaker }
             placements[entry.id] = BubblePlacement(timeAbove: times[index], gapAbove: gap)
         }
         return placements
@@ -86,15 +80,19 @@ public enum BubbleLayout {
 
     static func separators(_ entries: [BubbleEntry], calendar: Calendar) -> [Date?] {
         var times: [Date?] = Array(repeating: nil, count: entries.count)
-        var previousAt: Date?
+        var latest: Date?
         var day: DateInterval?
         for (index, entry) in entries.enumerated() {
             guard entry.speaker != nil, let at = entry.at else { continue }
+            if entry.staysWithItsQuestion, day != nil {
+                latest = latest.map { max($0, at) } ?? at
+                continue
+            }
             let sameDay = day.map { at >= $0.start && at < $0.end } ?? false
-            let startsSection = previousAt.map { at.timeIntervalSince($0) >= timeGap || !sameDay } ?? true
+            let startsSection = latest.map { at.timeIntervalSince($0) >= timeGap || !sameDay } ?? true
             if !sameDay { day = calendar.dateInterval(of: .day, for: at) }
             if startsSection { times[index] = at }
-            previousAt = at
+            latest = latest.map { max($0, at) } ?? at
         }
         return times
     }

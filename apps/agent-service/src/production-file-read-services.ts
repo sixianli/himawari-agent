@@ -52,6 +52,22 @@ export async function keptFilePath(
   );
 }
 
+export function webProviderSecretBindings(
+  configuration: Pick<ProductConfiguration, "secretReferences">,
+  secrets: NonNullable<NonNullable<RunPolicyConfiguration["publicSearch"]>["providerSecrets"]>,
+): readonly WebProviderSecretBinding[] {
+  return Object.entries(secrets).map(([provider, secretRef]) => {
+    const reference = configuration.secretReferences.find(({ ref }) => ref === secretRef);
+    if (!reference) throw new Error("WEB_PROVIDER_SECRET_UNAVAILABLE");
+    return {
+      provider: provider as WebProviderId,
+      secretRef: reference.ref,
+      secretVersion: reference.version,
+      purpose: reference.purpose,
+    };
+  });
+}
+
 export function createProductionFileReadServices(options: {
   readonly configuration: ProductConfiguration;
   readonly repository: Pick<
@@ -109,19 +125,6 @@ export function createProductionFileReadServices(options: {
     configuration.runPolicy?.publicSearch || configuration.runPolicy?.publicFetch
       ? new WebToolMemory({ now: () => Date.parse(clock.now()) })
       : undefined;
-  const providerSecretBindings = (
-    secrets: NonNullable<NonNullable<RunPolicyConfiguration["publicSearch"]>["providerSecrets"]>,
-  ): readonly WebProviderSecretBinding[] =>
-    Object.entries(secrets).map(([provider, secretRef]) => {
-      const reference = configuration.secretReferences.find(({ ref }) => ref === secretRef);
-      if (!reference) throw new Error("WEB_PROVIDER_SECRET_UNAVAILABLE");
-      return {
-        provider: provider as WebProviderId,
-        secretRef: reference.ref,
-        secretVersion: reference.version,
-        purpose: reference.purpose,
-      };
-    });
   const directoryGrant: ProductionFileReadServices["directoryGrant"] = async ({ id, hostId }) => {
     const stored = await repository.readScopedState(
       configuration.ownerId,
@@ -238,7 +241,7 @@ export function createProductionFileReadServices(options: {
         modelIdentity: configuredModelDisclosureIdentity(model),
         ...("providers" in route && route.providers ? { providers: route.providers } : {}),
         ...("providerSecrets" in route && route.providerSecrets
-          ? { providerSecrets: providerSecretBindings(route.providerSecrets) }
+          ? { providerSecrets: webProviderSecretBindings(configuration, route.providerSecrets) }
           : {}),
       };
       if ("scopeSource" in route && route.scopeSource === "private_temp") {

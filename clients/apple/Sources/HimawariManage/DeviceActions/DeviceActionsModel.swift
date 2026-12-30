@@ -39,6 +39,7 @@ public final class DeviceActionsModel {
 
     typealias Send = @MainActor (_ approval: PendingApproval, _ answer: ApprovalAnswer, _ allowFor: ApprovalAllowFor, _ days: Int?) async throws -> ApprovalResponse
 
+    @ObservationIgnored public let phoneCards: PhoneCards?
     @ObservationIgnored private let api: DeviceAPI?
     @ObservationIgnored private let send: Send?
     #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
@@ -55,6 +56,7 @@ public final class DeviceActionsModel {
 
     public init(api: DeviceAPI, executor: DeviceActionExecutor, confirm: DeviceKeySigner, store: LocalStore) {
         self.api = api
+        phoneCards = PhoneCards(gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirm)))
         self.executor = executor
         self.confirm = confirm
         self.store = store
@@ -67,9 +69,10 @@ public final class DeviceActionsModel {
         runner = DeviceActionRunner(executor: executor) { [weak self] in await self?.refresh() }
     }
 
-    init(pending: [PendingApproval], handled: [PendingApproval], abilityStore: AbilitiesStore, permissions: [PermissionState], sourceNames: [String: String] = [:], permissionOfAction: [String: String] = [:], readOnlyActions: Set<String> = [], allowanceDays: Int? = nil, waiting: WaitingStore? = nil, send: Send? = nil) {
+    init(pending: [PendingApproval], handled: [PendingApproval], abilityStore: AbilitiesStore, permissions: [PermissionState], sourceNames: [String: String] = [:], permissionOfAction: [String: String] = [:], readOnlyActions: Set<String> = [], allowanceDays: Int? = nil, waiting: WaitingStore? = nil, send: Send? = nil, phoneCards: PhoneCards? = nil) {
         api = nil
         self.send = send
+        self.phoneCards = phoneCards
         executor = nil
         confirm = nil
         store = nil

@@ -110,6 +110,7 @@ import {
   SystemdProviderSecretSource,
   stableErrorCode,
   ThreadSignalHub,
+  VoiceFrontLines,
   writeAuthorityFile,
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
@@ -305,6 +306,7 @@ import { ProductionPasswordAsks } from "./production-password-asks.js";
 import { ProductionPerceptionExtraction } from "./production-perception-extraction.js";
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import { ProductionPerceptionTools } from "./production-perception-tools.js";
+import { createProductionPhone } from "./production-phone.js";
 import {
   createProactivePushSource,
   PROACTIVE_MAX_OUTPUT_TOKENS,
@@ -3181,8 +3183,33 @@ export async function startTenantRuntime(
           : undefined;
       online = onlineWork;
       if (onlineWork) subthreads.attachProjects(onlineWork);
+      const voiceFrontLines = new VoiceFrontLines();
+      const phone =
+        protector && configuration.runPolicy?.phone
+          ? createProductionPhone({
+              configuration,
+              resolveSecret: (ref, version) => sources.provider.resolve(ref, version),
+              store: repository.phoneCalls(),
+              payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
+              protector,
+              judge,
+              models: modelComposition.composition,
+              hostWeb,
+              frontLines: voiceFrontLines,
+              ownerTimeZone: () => ownerTimeZone.current(),
+              clock,
+              onFailure: (step, error) =>
+                writeServiceDiagnostic(errorOutput, {
+                  component: "agent-service",
+                  event: "phone.failed",
+                  step,
+                  code: stableErrorCode(error),
+                }),
+            })
+          : null;
       const tools = new ProductionRuntimeTools({
         timeZone: ownerTimeZone,
+        ...(phone ? { phoneCalls: phone.tool } : {}),
         ...(browser ? { browser } : {}),
         outboundContent: productionOutboundContentGate({
           configuration,
@@ -4194,6 +4221,18 @@ export async function startTenantRuntime(
                   ),
             requestTimeoutSeconds: applePushConfiguration.requestTimeoutSeconds,
           });
+          const pushDelivered = (outcome: {
+            readonly pushType: string;
+            readonly kind: string;
+            readonly code?: string;
+          }) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "apple-push.delivery",
+              pushType: outcome.pushType,
+              outcome: outcome.kind,
+              ...(outcome.code ? { code: outcome.code } : {}),
+            });
           applePush = new ProductionApplePush({
             ownerId: configuration.ownerId,
             agentId: configuration.agentId,
@@ -4208,20 +4247,19 @@ export async function startTenantRuntime(
             },
             publicOrigin: configuration.publicOrigin,
             now: () => clock.now(),
-            onDelivery: (outcome) =>
-              writeServiceDiagnostic(errorOutput, {
-                component: "agent-service",
-                event: "apple-push.delivery",
-                pushType: outcome.pushType,
-                outcome: outcome.kind,
-                ...(outcome.code ? { code: outcome.code } : {}),
-              }),
+            onDelivery: pushDelivered,
             onFailure: (error) =>
               writeServiceDiagnostic(errorOutput, {
                 component: "agent-service",
                 event: "apple-push.failed",
                 code: stableErrorCode(error),
               }),
+          });
+          phone?.showOnLockScreens({
+            store: pushRepository.applePush(),
+            sender: applePushSender,
+            configuration: () => applePushConfiguration,
+            onDelivery: (outcome) => pushDelivered({ pushType: "liveactivity", ...outcome }),
           });
         }
         webPush = new ProductionWebPush({
@@ -4772,6 +4810,12 @@ export async function startTenantRuntime(
             message: failure.message,
           }),
         onRunFailed: (runId) => void untoldResults.failed(runId),
+        onAnswerPlaceFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "run.answer_place_failed",
+            code: stableErrorCode(error),
+          }),
         onEndingWordsFailure: (runId, error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -5346,6 +5390,8 @@ export async function startTenantRuntime(
             }
           : {}),
         ...(vault ? { vault } : {}),
+        voiceFrontLines,
+        ...(phone ? { phone } : {}),
         ...(browser ? { browserTools: browser } : {}),
         ...(browser && macChrome ? { macChrome, macChromeCards } : {}),
         passwordAsks,
