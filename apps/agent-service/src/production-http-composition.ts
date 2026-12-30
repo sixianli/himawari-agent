@@ -1836,6 +1836,7 @@ export async function createProductionHttpComposition(
     commands: threadCommands,
     approvals: repository.authorizationStore(),
     gateway: threadGateway,
+    live: options.live,
     authority: () => ({
       deploymentId: configuration.deploymentId,
       authorityEpoch: authority.authorityEpoch,

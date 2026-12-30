@@ -1,19 +1,19 @@
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import type {
+import {
   ExecutionLiveFeed,
-  ProductConfiguration,
-  ThreadCommandService,
-  VoiceCallReport,
-  VoiceCallStorePort,
-  VoiceEarPort,
-  VoicePhoneMessage,
+  type ProductConfiguration,
+  type ThreadCommandService,
+  type VoiceCallReport,
+  type VoiceCallStorePort,
+  type VoiceEarPort,
+  type VoicePhoneMessage,
 } from "@himawari-agent/application";
 import { createRunId, createThreadId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { expect } from "vitest";
 import { WebSocket } from "ws";
-import { LiveCalls } from "../../apps/agent-service/src/live-calls.ts";
+import { callsHeardIn, LiveCalls } from "../../apps/agent-service/src/live-calls.ts";
 import {
   createProductionVoice,
   type ProductionVoiceOptions,
@@ -102,7 +102,11 @@ function writesTheEndAfter(store: VoiceCallStorePort, wait: Promise<void>): Voic
 export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
   let port = options.port ?? 0;
   const origin = options.port ? `http://127.0.0.1:${options.port}` : "https://himawari.example";
-  const liveCalls = new LiveCalls(async () => []);
+  const live = options.live ?? new ExecutionLiveFeed();
+  let started: Harness | undefined;
+  const liveCalls = new LiveCalls(async (runId) =>
+    started ? callsHeardIn(started.repository.threadRepository(), { ownerId, agentId }, runId) : [],
+  );
   const failures: string[] = [];
   const reports: VoiceCallReport[] = [];
   const conditions: { readonly microphone: string; readonly words: string }[] = [];
@@ -111,7 +115,7 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
   let closeCalls: () => Promise<void> = async () => undefined;
   const h = await harness({
     origin,
-    ...(options.live ? { live: options.live } : {}),
+    live,
     ...(options.ownerQueued ? { ownerQueued: options.ownerQueued } : {}),
     voice: (parts) => {
       commands = parts.commands;
@@ -135,6 +139,7 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
         commands: parts.commands,
         approvals: parts.repository.authorizationStore(),
         gateway: options.missesRunNews ? { watchExecution: noRunNews } : parts.threadGateway,
+        live,
         authority: () => authority,
         modelSelection: async () => null,
         payloads: parts.repository.payloadStore(ownerId, agentId),
@@ -157,6 +162,7 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
       return voice;
     },
   });
+  started = h;
   await h.app.listen({ host: "127.0.0.1", port });
   port = (h.app.server.address() as AddressInfo).port;
   const stop = async () => {
@@ -204,8 +210,8 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
       database.close();
     }
   };
-  const answer = async (words: string) => {
-    const runId = await askedRun();
+  const answer = async (words: string, run?: string) => {
+    const runId = run === undefined ? await askedRun() : createRunId(run);
     const thread = await threads.read(ownerId, agentId, createThreadId(threadId));
     const contentRef = await protectPayload(h, `answer-${runId}`, words);
     await commands?.commitAssistantMessage({
@@ -221,8 +227,8 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
       resultRef: contentRef as never,
     });
   };
-  const writes = async (text: string) =>
-    options.live?.assistantText({ threadId, runId: await askedRun(), timestamp: 1, text });
+  const writes = async (text: string, step = 1, run?: string) =>
+    live.assistantText({ threadId, runId: run ?? (await askedRun()), timestamp: step, text });
   return {
     h,
     client,
