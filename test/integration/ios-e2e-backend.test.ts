@@ -1180,7 +1180,7 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
       displayTitle: "需要你来一下",
       bodyPreview: expect.stringContaining(HAND_OVER_REASON),
       handOver: { browser: "public", spot: expect.stringMatching(/^e\d+$/u) },
-      card: { confirm: "我来操作", decline: "先不用" },
+      card: { confirm: "去网页自己弄", decline: "先不用" },
     });
     const spotRef = approval.display?.handOver?.spot;
     const missing = device.browserLive(

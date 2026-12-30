@@ -312,3 +312,31 @@ describe("[I-261223-74o2] reading the account back from what was stored", () => 
     expect(joinedWords((await f.reader.read(runId)).answered)).toBe("没查到。\n\n我想不出别的路。");
   });
 });
+
+describe("[ADR-0390] the words said before the first step", () => {
+  const looking = reply(1, [text("我先查一下日程"), call("a")]);
+  const answer = reply(2, [text("下午三点有牙医")], "stop");
+
+  it("are the opening, and once withdrawn leave the answer standing alone", () => {
+    const account = accountOf(looking, result("a"), answer);
+    expect(account.opening).toEqual({ timestamp: 1, text: "我先查一下日程" });
+    expect(joinedWords(account.answered)).toBe("我先查一下日程\n\n下午三点有牙医");
+    account.withdrawOpening();
+    expect(joinedWords(account.answered)).toBe("下午三点有牙医");
+    expect(joinedWords(account.said)).toBe("下午三点有牙医");
+    expect(joinedWords(account.reported)).toBe("我先查一下日程\n\n下午三点有牙医");
+  });
+
+  it("[reverse] are never withdrawn when nothing else was said", () => {
+    const account = accountOf(looking, result("a"));
+    account.withdrawOpening();
+    expect(joinedWords(account.answered)).toBe("我先查一下日程");
+  });
+
+  it("[reverse] are no opening when a step came first, when told on purpose, or when no step follows", () => {
+    expect(accountOf(reply(1, [call("z")]), result("z"), looking).opening).toBeUndefined();
+    expect(accountOf(reply(1, [tell("t", "没货"), call("a")])).opening).toBeUndefined();
+    expect(accountOf(reply(1, [text("好"), call("a", "tool_search")])).opening).toBeUndefined();
+    expect(accountOf(answer).opening).toBeUndefined();
+  });
+});

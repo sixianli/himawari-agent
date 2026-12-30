@@ -62,6 +62,18 @@ import Testing
         #expect([DoneAction.Undo.changed, .gone, .undoing, .undone, .none].allSatisfy { !entry($0).canUndo })
     }
 
+    @Test func aChangedEntryLeadsToTheNewestLaterChangeOfTheSameThing() {
+        func entry(_ id: String, _ about: String?, _ minute: Double, _ undo: DoneAction.Undo = .available, state: DoneAction.State = .done) -> DoneAction {
+            DoneAction(entryId: id, threadId: "t", tool: "memory_update", detail: DoneAction.Detail(zh: "改一条记忆", en: "Update a memory", ja: "記憶を更新"), state: state, undo: undo, createdAt: Date(timeIntervalSince1970: minute * 60), about: about)
+        }
+        let first = entry("first", "m", 1, .changed)
+        let list = [entry("failed", "m", 9, .none, state: .notDone), entry("undone", "m", 8, .undone), entry("other", "n", 7), entry("newest", "m", 5), entry("middle", "m", 3, .changed), first, entry("older", "m", 0)]
+        #expect(first.laterChange(in: list)?.entryId == "newest")
+        #expect(entry("newest", "m", 5).laterChange(in: list) == nil)
+        #expect(entry("unknown", nil, 1, .changed).laterChange(in: list + [entry("nameless", nil, 9)]) == nil)
+        #expect(entry("alone", "x", 1, .changed).laterChange(in: list) == nil)
+    }
+
     @Test func groupsByLocalDayNewestFirst() throws {
         let snapshot = try DoneActionsSnapshot.decode(Data(Self.snapshot.utf8))
         let now = ISO8601DateFormatter().date(from: "2026-12-12T09:00:00Z")!

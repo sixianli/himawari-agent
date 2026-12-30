@@ -1,0 +1,12 @@
+{
+  "paths": [
+    "clients/apple/Sources/",
+    "clients/apple/App/",
+    "apps/agent-service/src/production-tool-actions.ts",
+    "apps/agent-service/src/production-message-options.ts",
+    "apps/agent-service/src/production-file-change-notes.ts",
+    "apps/agent-service/src/production-browser-hand-overs.ts",
+    "apps/agent-service/src/production-mac-chrome-cards.ts"
+  ],
+  "except": ["clients/apple/Sources/HimawariCore/", "clients/apple/App/UITests/", "Demo.swift"]
+}

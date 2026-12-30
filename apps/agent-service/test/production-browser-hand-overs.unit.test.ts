@@ -24,9 +24,17 @@ describe("[ADR-0381] the card left for the owner", () => {
     expect(handOverDisplay(locale, left).card?.rows.at(-1)?.value).toBe(seen);
   });
 
-  it("REVERSE: leaves the time out when nothing on the card goes stale, such as a sign-in", () => {
+  it("REVERSE: leaves the time out when nothing on the card goes stale", () => {
     const { card } = handOverDisplay("zh-CN", { ...left, card: undefined });
     expect(card?.rows).toEqual([{ label: "停在", value: "Cart · shop.example" }]);
+  });
+
+  it.each([
+    ["zh-CN", "去网页自己弄"],
+    ["ja", "ページを開いて自分でする"],
+    ["en", "Open the page myself"],
+  ] as const)("says in %s that the button opens the page", (locale, open) => {
+    expect(handOverDisplay(locale, { ...left, card: undefined }).card?.confirm).toBe(open);
   });
 });
 

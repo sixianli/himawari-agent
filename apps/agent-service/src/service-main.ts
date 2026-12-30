@@ -284,6 +284,7 @@ import {
 import { ProductionModelRequestTexts } from "./production-model-request-texts.js";
 import { ProductionOnlineWork } from "./production-online-work.js";
 import { onlineWorkspace } from "./production-online-workspace.js";
+import { productionOpeningExpired } from "./production-opening-words.js";
 import { ProductionOwed } from "./production-owed.js";
 import { ProductionOwedControl } from "./production-owed-control.js";
 import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
@@ -2448,6 +2449,21 @@ export async function startTenantRuntime(
         payloads,
         protector,
         now: () => clock.now(),
+        ...(judge
+          ? {
+              ownRecords: {
+                judge,
+                source: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
+                protector: recallProtector,
+                onFailure: (error: unknown) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "own-record.not_judged",
+                    code: stableErrorCode(error),
+                  }),
+              },
+            }
+          : {}),
       });
       reminderInbox = new ProductionReminderInbox({
         ownerId: configuration.ownerId,
@@ -4507,6 +4523,16 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
+      const openingExpired = productionOpeningExpired({
+        judge,
+        source: runSources,
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "opening-words.not_judged",
+            code: stableErrorCode(error),
+          }),
+      });
       const recallUseProtector = protector;
       if (judge?.settings("recallUse") && recallUseProtector)
         recallUse = new ProductionRecallUse({
@@ -4540,6 +4566,7 @@ export async function startTenantRuntime(
           modelRefFor: (modelRef) => quickestRouteOf(modelRef, conversationModels()),
         });
       runs = createProductionRunComposition({
+        ...(openingExpired ? { openingExpired } : {}),
         endings: owedThings.endings(
           reviewEndings({
             runs: inboxRuns,

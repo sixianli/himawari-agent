@@ -275,7 +275,10 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly waitForEvents?: (milliseconds: number) => Promise<void>;
   readonly eventPollMilliseconds?: number;
   readonly executionPollMilliseconds?: number;
-  readonly live?: Pick<ExecutionLiveFeed, "subscribe" | "current" | "toolContents">;
+  readonly live?: Pick<
+    ExecutionLiveFeed,
+    "subscribe" | "current" | "toolContents" | "withdrawnItem"
+  >;
   readonly saidWords?: (runId: ProductThreadRunId) => Promise<readonly SaidWords[]>;
 }
 
@@ -997,8 +1000,9 @@ export class ProductThreadGatewayAdapter
       if (TERMINAL_RUN_STATUSES.has(status)) continue;
       const words = (await saidWords(runId)).flatMap(({ timestamp, text }) => {
         const { answer } = splitRecallCitations(text);
-        return answer
-          ? [{ runId, itemId: executionMessageItemId(runId, timestamp), offset: 0, text: answer }]
+        const itemId = executionMessageItemId(runId, timestamp);
+        return answer && itemId !== this.#dependencies.live?.withdrawnItem(runId)
+          ? [{ runId, itemId, offset: 0, text: answer }]
           : [];
       });
       const shown = words.findIndex(({ itemId }) =>

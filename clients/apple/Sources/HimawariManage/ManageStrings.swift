@@ -366,7 +366,7 @@ enum M {
         switch term {
         case .always: text("以后都行", ja: "今後ずっと", en: "Always")
         case .days: text("几天内都行", ja: "数日間", en: "For a Few Days")
-        case .thisTask: text("这件事里都行", ja: "この件の間", en: "During This Task")
+        case .thisTask: text("这件事办完前都行", ja: "この件が終わるまで", en: "Until This Is Done")
         case .other: nil
         }
     }

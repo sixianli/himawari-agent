@@ -233,7 +233,7 @@ enum DeviceActionsDemo {
         [
           {"approvalRequestId":"apr_demo_opens_site","revision":1,"status":"pending","semanticSnapshotHash":"h7","finalRisk":"low",
            "recentAuthenticationRequired":false,"requestedAt":"2026-12-23T05:20:00.000Z","expiresAt":"2026-12-30T05:20:00.000Z","decidedAt":null,
-           "display":{"displayTitle":"用浏览器打开 jal.co.jp","bodyPreview":"同意一次以后，这个网站不再问","askedBecause":{"kind":"no_rule_allows"}},
+           "display":{"displayTitle":"用浏览器打开 jal.co.jp","bodyPreview":"用你登录着的浏览器打开，只看不改","askedBecause":{"kind":"no_rule_allows"}},
            "intent":{"capabilityRef":"browser","operation":"open","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"},
            "confirmLabel":{"zh-CN":"同意打开","en":"Open it","ja":"開く"}}
         ]
@@ -247,7 +247,7 @@ enum DeviceActionsDemo {
            "recentAuthenticationRequired":false,"requestedAt":"2026-12-15T09:11:00.000Z","expiresAt":"2026-12-16T09:11:00.000Z","decidedAt":null,
            "display":{"displayTitle":"需要你来一下","bodyPreview":"要拖滑块，请你来完成。","askedBecause":{"kind":"no_rule_allows"},
                       "card":{"rows":[{"label":"停在","value":"登录 · sign-in.example.com"}],
-                              "warnings":[],"fields":[],"confirm":"我来操作","decline":"先不用"},
+                              "warnings":[],"fields":[],"confirm":"去网页自己弄","decline":"先不用"},
                       "handOver":{"browser":"owner"}},
            "intent":{"capabilityRef":"browser","operation":"hand_over","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
         ]
@@ -260,7 +260,7 @@ enum DeviceActionsDemo {
           {"approvalRequestId":"apr_demo_password_ask","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"low",
            "recentAuthenticationRequired":false,"requestedAt":"2026-12-15T09:11:00.000Z","expiresAt":"2026-12-16T09:11:00.000Z","decidedAt":null,
            "display":{"displayTitle":"登录 sign-in.example.com","bodyPreview":"这个网站还没存过密码。","askedBecause":{"kind":"no_rule_allows"},
-                      "card":{"rows":[],"warnings":[],"fields":[],"confirm":"我来操作","decline":"先不给"},
+                      "card":{"rows":[],"warnings":[],"fields":[],"confirm":"去网页自己弄","decline":"先不给"},
                       "handOver":{"browser":"owner","signIn":{"host":"sign-in.example.com","fields":["username","password"]}}},
            "intent":{"capabilityRef":"browser","operation":"hand_over","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
         ]
