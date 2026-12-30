@@ -1131,6 +1131,12 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static func realLengthPick() -> ChatDeletionPick {
+        let asked = [message("m1", 1, role: "owner", runId: "run-hakone", at: todayAt(21, 36))]
+        let messages = try! JSONDecoder().decode([ThreadMessage].self, from: JSONSerialization.data(withJSONObject: asked))
+        return .rounds(ChatRoundPick(threadId: osakaThreadId, rounds: Set(messages.map(ChatRounds.id)), messages: messages)!)
+    }
+
     static let titlesQuestion = "这两条你觉得哪条该写进我的职业原则？"
     static let titlesAnswer = "两条都站得住，我更偏向第二条。《复利不只在钱上》讲每天多做一点，十年后差距惊人，适合提醒自己别断。《先问为什么》讲动手前先弄清真问题，你这个月三次返工都是因为跳过了这一步。"
 

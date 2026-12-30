@@ -223,6 +223,15 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(trashed.staticTexts["回收站是空的"].exists, "a trashed chat says the trash is empty")
     }
 
+    func testTwoDeletionsFromTheSameDayCanBeToldApartInTheTrash() {
+        let app = DemoApp.launch("next-21-her-chat-trash-real-length")
+        let alike = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "删的"))
+        XCTAssertTrue(alike.firstMatch.waitForExistence(timeout: 10), "deletions from the same day do not say when they were deleted")
+        XCTAssertEqual(alike.count, 2, "only the two that look the same should say when")
+        XCTAssertNotEqual(alike.element(boundBy: 0).label, alike.element(boundBy: 1).label)
+        attachScreenshot("chat-trash-real-length", app: app)
+    }
+
     func testChosenDaysAreDeletedTogetherAndEndUpInTheTrash() {
         let app = DemoApp.launch("next-21-her-chat-days")
         let days = app.buttons.matching(identifier: "chat.days.day")
