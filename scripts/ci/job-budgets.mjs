@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { parse } from "yaml";
 import { LIMIT_WAIT_VARIABLE } from "../github-reader.mjs";
-import { isMacRunner } from "./platforms.mjs";
 
 const PULL_REQUEST_CHECKS = "PR 或候选上的作业";
 const labelledOnly = (trigger) =>
@@ -54,7 +53,7 @@ export function preMergeJobs(workflows) {
         id,
         minutes: job["timeout-minutes"],
         waits: limitWaitMinutes(job),
-        machine: isMacRunner(String(job["runs-on"])) ? "mac" : "linux",
+        machine: String(job["runs-on"]).startsWith("macos") ? "mac" : "linux",
       }));
   });
 }

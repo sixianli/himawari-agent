@@ -15,7 +15,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { getJson } from "../../scripts/check-incident-runs.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
-import { isMacRunner } from "../../scripts/ci/platforms.mjs";
 import { githubReader, LIMIT_WAIT_VARIABLE } from "../../scripts/github-reader.mjs";
 
 const directories = [];
@@ -115,7 +114,7 @@ describe("[I-261223-zero] GitHub 每小时的读取次数用完时", () => {
         expect(job["timeout-minutes"], `${file} ${name}`).toBeGreaterThanOrEqual(
           Math.max(...minutes) + workMinutes,
         );
-        expect(isMacRunner(String(job["runs-on"])), `${file} ${name}`).toBe(false);
+        expect(String(job["runs-on"]), `${file} ${name}`).not.toContain("macos");
       }
     expect(waiting).toEqual(
       expect.arrayContaining(["ci.yml required", "ci.yml tests", "deploy-production.yml deploy"]),

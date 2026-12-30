@@ -27,5 +27,3 @@ export function buildPlatformKey(os = hostOs(), arch = hostArch()) {
     throw new Error(`CI_PLATFORM_UNSUPPORTED: ${platform}`);
   return BUILD_PLATFORM_KEYS[platform];
 }
-
-export const isMacRunner = (label) => /^(?:macos|xcode)-/u.test(label);

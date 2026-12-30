@@ -11,7 +11,6 @@ export const WATCHED_WORKFLOWS = [
   MAC_RELEASE_WORKFLOW,
   "send-bench.yml",
   TESTFLIGHT_WORKFLOW,
-  "testflight-trial.yml",
   "voice-front-phone.yml",
 ];
 export const MAX_ATTEMPTS = 13;

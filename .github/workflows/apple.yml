@@ -126,7 +126,7 @@ jobs:
     name: apple/iphone
     needs: changes
     if: ${{ !cancelled() && github.event_name == 'pull_request' && (needs.changes.result == 'failure' || needs.changes.outputs.client == 'true') }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 30
     env:
       UNITS: ${{ needs.changes.outputs.units || '[]' }}
@@ -264,7 +264,7 @@ jobs:
     name: apple/iphone-accessibility-build
     needs: changes
     if: ${{ github.event_name != 'pull_request' && needs.changes.outputs.client == 'true' && inputs.only != 'scroll' }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 60
     outputs:
       artifact: accessibility-build-${{ github.run_attempt }}
@@ -295,7 +295,7 @@ jobs:
     name: apple/iphone-accessibility ${{ matrix.shard }}
     needs: [changes, iphone-accessibility-build]
     if: ${{ !cancelled() && needs.iphone-accessibility-build.result == 'success' && github.event_name != 'pull_request' }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -380,7 +380,7 @@ jobs:
     name: apple/scroll
     needs: [changes, iphone-accessibility]
     if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.client == 'true' && inputs.only != 'audit' }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

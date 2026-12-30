@@ -895,7 +895,7 @@ describe("TestFlight 工作流", () => {
     readFileSync(path.join(repositoryRoot, ".github/workflows/testflight.yml"), "utf8"),
   );
   it("出包只归档和上传：不跑测试、不装依赖，只占一台 Mac，30 分钟内必须结束（ADR 0373）", () => {
-    const macJobs = Object.values(workflow.jobs).filter((job) => job["runs-on"] === "xcode-27");
+    const macJobs = Object.values(workflow.jobs).filter((job) => job["runs-on"] === "macos-26");
     expect(macJobs).toEqual([workflow.jobs.upload]);
     expect(workflow.jobs.upload["timeout-minutes"]).toBeLessThanOrEqual(30);
     const runs = workflow.jobs.upload.steps.map((step) => step.run ?? "");
