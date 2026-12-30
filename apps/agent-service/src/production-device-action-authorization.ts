@@ -169,7 +169,6 @@ export function productionDeviceActionAuthorization(
           display: intent.firstUse
             ? firstUseDisplay(intent, intent.firstUse, locale)
             : approvalDisplay(intent, locale),
-          ...(intent.firstUse ? { asksFirst: true } : {}),
           onceOnly: !mayActDirectly(intent.actionKind),
           ...(intent.alwaysAsk ? { alwaysAsk: true as const } : {}),
           ...(intent.ownerChoice
