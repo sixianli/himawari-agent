@@ -380,7 +380,8 @@
     "claim": "",
     "runs": [
       "52750667584",
-      "52751796348"
+      "52751796348",
+      "52755909355"
     ],
     "tasks": [
       {
@@ -429,8 +430,8 @@
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52755909355",
         "failures": 0,
         "results": null
       }
