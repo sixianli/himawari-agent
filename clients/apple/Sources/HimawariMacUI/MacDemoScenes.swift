@@ -128,8 +128,8 @@ enum MacDemo {
         return main.map { AnyView(mainWindow($0)) } ?? AnyView(EmptyView())
     }
 
-    private static func settingsPage(_ page: some View) -> AnyView {
-        AnyView(page.frame(width: DesignTokens.Mac.settingsWidth, height: DesignTokens.Mac.settingsHeight))
+    private static func settingsPage(_ page: some View, pages: CGFloat = 1) -> AnyView {
+        AnyView(page.frame(width: DesignTokens.Mac.settingsWidth, height: DesignTokens.Mac.settingsHeight * pages))
     }
 
     static func view(for scene: MacDemoScene) -> AnyView {
@@ -166,7 +166,7 @@ enum MacDemo {
         case .chromeConnected:
             return settingsPage(MacAccessSettingsPage(store: store, chrome: MacChromeModel(demo: .connected)))
         case .appsNotGiven:
-            return settingsPage(MacAccessSettingsPage(store: MacSettingsStore(demo: settings(), uncontrolled: ["com.apple.iCal"]), chrome: MacChromeModel(demo: .connected)))
+            return settingsPage(MacAccessSettingsPage(store: MacSettingsStore(demo: settings(), uncontrolled: ["com.apple.iCal"]), chrome: MacChromeModel(demo: .connected)), pages: 2)
         case .chatMacApp:
             let main = try? signedInMac(chat: .demo(DemoChatFixtures.opensMacApp())) { _, _ in .demoMacApp(runId: DemoChatFixtures.opensSiteRunId, onThisMac: true) }
             return main.map { AnyView(mainWindow($0)) } ?? AnyView(EmptyView())

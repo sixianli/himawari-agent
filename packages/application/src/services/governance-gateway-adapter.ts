@@ -329,6 +329,7 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                       value,
                     })),
                     confirm: approval.display.card.confirm,
+                    always: approval.display.card.always ?? null,
                     decline: approval.display.card.decline,
                     newLogin: approval.display.card.newLogin
                       ? {

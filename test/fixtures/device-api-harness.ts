@@ -114,6 +114,10 @@ import {
 import { ProductionDeviceActionFiles } from "../../apps/agent-service/src/production-device-action-files.ts";
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
 import {
+  type PhoneErrandEye,
+  ProductionPhoneErrands,
+} from "../../apps/agent-service/src/production-phone-errand.ts";
+import {
   type DeviceChatCatalogEntry,
   type DeviceChatModelJobs,
   deviceChatModels,
@@ -224,6 +228,7 @@ export async function harness(
   options: {
     readonly origin?: string;
     readonly actionRegistry?: DeviceActionRegistry;
+    readonly phoneEye?: PhoneErrandEye;
     readonly applePush?: ApplePushConfiguration;
     readonly revokeHookFails?: "prepare" | "wipe";
     readonly withoutNotifications?: boolean;
@@ -969,6 +974,21 @@ export async function harness(
         ? { chatAttachments: () => options.chatAttachments as { readonly images: boolean } }
         : {}),
       actionFiles,
+      ...(options.phoneEye
+        ? {
+            phoneErrands: new ProductionPhoneErrands({
+              actions: actions.service,
+              eye: options.phoneEye,
+              runs: repository.runExecutionSource(ownerId, agentId),
+              configuration: { ownerId, agentId, modelDescriptors: [] },
+              usable: () => true,
+              state: repository,
+              authority: () => authorityLease,
+              clock,
+              onFailure: () => undefined,
+            }),
+          }
+        : {}),
       ...(options.chatFiles
         ? {
             chatFiles: options.chatFiles({

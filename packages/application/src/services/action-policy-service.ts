@@ -577,6 +577,7 @@ export class ActionPolicyService {
                 input.card.fields.map(({ label, value }) => Object.freeze({ label, value })),
               ),
               confirm: input.card.confirm,
+              ...(input.card.always === undefined ? {} : { always: input.card.always }),
               decline: input.card.decline,
               ...(input.card.newLogin
                 ? {

@@ -32,6 +32,7 @@ import {
   type DeviceActionAuthorizationPort,
   type DeviceActionDeliveryMode,
   type DeviceActionDeliveryPort,
+  type DeviceActionFirstUseAsk,
   type DeviceActionIntent,
   type DeviceActionLateReadPort,
   type DeviceActionOpenRequestPort,
@@ -195,6 +196,11 @@ export interface DeviceActionDelivery {
   readonly resultMaximumBytes: number;
 }
 
+export interface DeviceActionUnderWay {
+  readonly record: DeviceActionRecord;
+  readonly arguments: DeviceActionArguments;
+}
+
 export type DeviceActionUndoState = "none" | "available" | "pending" | "done" | "failed";
 
 export type DeviceActionUndoOutcome =
@@ -244,11 +250,36 @@ function plainObject(value: unknown): value is Record<string, unknown> {
 
 const RECONCILE_BATCH = 100;
 
+function minutesIn(
+  { takesMinutes }: DeviceActionRegistration,
+  args: DeviceActionArguments,
+): number | null {
+  const minutes = takesMinutes === undefined ? undefined : args[takesMinutes];
+  return typeof minutes === "number" ? minutes : null;
+}
+
+function firstUseIn(
+  { asksFirst }: DeviceActionRegistration,
+  args: DeviceActionArguments,
+  minutes: number | null,
+): DeviceActionFirstUseAsk | null {
+  if (!asksFirst) return null;
+  const name = String(args[asksFirst.named]).trim();
+  return {
+    type: asksFirst.type,
+    ref: name.normalize("NFKC").toLowerCase(),
+    name,
+    minutes,
+    permission: asksFirst.permission(name),
+  };
+}
+
 export class ReadOnlyDeviceActionAuthorization implements DeviceActionAuthorizationPort {
   async authorize(intent: DeviceActionIntent): Promise<DeviceActionAuthorization> {
     if (
       intent.actionKind === "READ" &&
       intent.risk === "LOW" &&
+      intent.firstUse === null &&
       !intent.ownerPresence &&
       intent.ownerChoice?.choice !== "ask"
     )
@@ -488,13 +519,15 @@ export class DeviceActionService {
     const settings = this.#options.settings();
     const actionKind = registry.kindOf(registration, args, context);
     const ownerPresence = registration.ownerPresence(args, context);
+    const minutes = minutesIn(registration, args);
     const id = this.#options.newId();
     if (!DEVICE_ACTION_ID_PATTERN.test(id)) throw new Error("DEVICE_ACTION_ID_INVALID");
     const expiresAt = new Date(
       Date.parse(now) +
         (registration.waitsSeconds?.(args) ??
           (ownerPresence ? settings.presenceExpirySeconds : settings.expirySeconds)) *
-          1000,
+          1000 +
+        (minutes ?? 0) * 60_000,
     ).toISOString();
     const targetRef = registration.target === null ? undefined : args[registration.target.idKey];
     const target =
@@ -546,6 +579,7 @@ export class DeviceActionService {
       reversible: registration.reversible,
       undoable: registration.undo !== undefined,
       alwaysAsk: registration.asksEachTime?.(args) ?? false,
+      firstUse: firstUseIn(registration, args, minutes),
       ownerPresence,
       ownerChoice:
         chosen === undefined || chosen.choice === "never" || input.ownerTapped
@@ -760,10 +794,17 @@ export class DeviceActionService {
     return deliveries;
   }
 
-  async sentFile(deviceId: string, actionId: string): Promise<string | undefined> {
+  async underWay(deviceId: string, actionId: string): Promise<DeviceActionUnderWay | undefined> {
     const record = await this.#options.store.read({ ...this.#options.scope, id: actionId });
     if (!record || record.deviceId !== deviceId || record.state !== "delivered") return undefined;
-    const { arguments: args, registration } = await this.#detail(record);
+    return { record, arguments: (await this.#detail(record)).arguments };
+  }
+
+  async sentFile(deviceId: string, actionId: string): Promise<string | undefined> {
+    const underWay = await this.underWay(deviceId, actionId);
+    if (!underWay) return undefined;
+    const { record, arguments: args } = underWay;
+    const registration = this.#options.registry.get(record.action);
     const file = registration?.sendsFile === undefined ? undefined : args[registration.sendsFile];
     return typeof file === "string" ? file : undefined;
   }

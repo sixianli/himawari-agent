@@ -25,6 +25,7 @@ import {
   TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_LOOK,
   TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_OPEN,
   TOOL_RESULT_DEVICE_ACTION_USAGE_MESSAGES_FIND,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_PHONE_APPS_LOOK_UP,
   TOOL_RESULT_DEVICE_ACTION_USAGE_PHOTOS_FIND,
   TOOL_RESULT_DEVICE_ACTION_USAGE_PHOTOS_OPEN,
 } from "@himawari-agent/prompt-catalog";
@@ -35,6 +36,13 @@ import type { DeviceActionCard } from "../ports/device-actions.js";
 import { PAIRED_DEVICE_KINDS, type PairedDeviceKind } from "../ports/paired-devices.js";
 import type { DeviceMirrorKind, PerceptionSense } from "../ports/perception.js";
 import { WEB_PUSH_LOCALES } from "../ports/web-push.js";
+import {
+  PHONE_APP_TARGET,
+  PHONE_ERRAND_ACTION,
+  PHONE_ERRAND_APP_CHARACTERS,
+  PHONE_ERRAND_GOAL_CHARACTERS,
+  PHONE_ERRAND_MINUTES_AT_MOST,
+} from "./phone-errand.js";
 
 export const HEALTH_READ_STEPS = ["total", "day", "hour", "sample"] as const;
 export const HEALTH_READ_KINDS_MAXIMUM = 50;
@@ -133,6 +141,12 @@ export interface DeviceActionTarget {
   readonly listedBy?: { readonly action: string; readonly list: string };
 }
 
+export interface DeviceActionFirstUse {
+  readonly type: string;
+  readonly named: string;
+  readonly permission: (name: string) => DeviceActionDetail;
+}
+
 export interface DeviceActionRegistration {
   readonly name: string;
   readonly schemaVersion: number;
@@ -145,6 +159,8 @@ export interface DeviceActionRegistration {
     | null;
   readonly ownerPresence: (args: DeviceActionArguments, context: DeviceActionContext) => boolean;
   readonly asksEachTime?: (args: DeviceActionArguments) => boolean;
+  readonly asksFirst?: DeviceActionFirstUse;
+  readonly takesMinutes?: string;
   readonly recipients: ((args: DeviceActionArguments) => readonly string[]) | null;
   readonly resultOrigin: "owner" | "external";
   readonly readBack: DeviceActionReadBack;
@@ -797,6 +813,58 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
         if (locale === "en") return `Find photos on this iPhone: ${asked}`;
         if (locale === "ja") return `この iPhone の写真を探す：${asked}`;
         return `在这台 iPhone 的照片里找：${asked}`;
+      }),
+  },
+  {
+    name: PHONE_ERRAND_ACTION,
+    schemaVersion: 1,
+    deviceKinds: ["iphone"],
+    parameters: {
+      app: text(PHONE_ERRAND_APP_CHARACTERS),
+      goal: text(PHONE_ERRAND_GOAL_CHARACTERS),
+      minutes: {
+        type: "integer",
+        required: true,
+        minimum: 1,
+        maximum: PHONE_ERRAND_MINUTES_AT_MOST,
+      },
+      again: { type: "boolean", required: false },
+    },
+    target: null,
+    actionKind: "READ",
+    escalation: null,
+    ownerPresence: never,
+    asksFirst: {
+      type: PHONE_APP_TARGET,
+      named: "app",
+      permission: (app) =>
+        label(
+          `用你的手机操作“${app}”，只看只查`,
+          `Use “${app}” on your phone, only to look things up`,
+          `iPhone の「${app}」を操作して調べる（見るだけ）`,
+        ),
+    },
+    takesMinutes: "minutes",
+    recipients: null,
+    resultOrigin: "external",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: true,
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_PHONE_APPS_LOOK_UP.text,
+    title: label("用手机里的 App 查", "Look it up in a phone app", "iPhone のアプリで調べる"),
+    abilityTitle: label(
+      "用手机里的 App 看和查",
+      "Look things up in your phone apps",
+      "iPhone のアプリで見る・調べる",
+    ),
+    confirmLabel: label("只这一次", "Just This Once", "今回だけ"),
+    declineLabel: label("不用", "Not Now", "使わない"),
+    detail: (args) =>
+      detail((locale) => {
+        const { app, goal } = args;
+        if (locale === "en") return `In “${app}” on this iPhone: ${goal}`;
+        if (locale === "ja") return `この iPhone の「${app}」で調べる：${goal}`;
+        return `在这台 iPhone 的“${app}”里查：${goal}`;
       }),
   },
   {

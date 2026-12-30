@@ -18,35 +18,6 @@ enum MacAppChoice: Equatable {
     case onceOnly
 }
 
-struct MacAppCard: View {
-    var place = ConsentPlace.page
-    let model: DeviceActionsModel
-    let approval: PendingApproval
-    let macApp: PendingApproval.MacApp
-
-    var body: some View {
-        ConsentFrame(place: place, notice: model.notices[approval.id]?.text) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(approval.title)
-                    .hmType(DesignTokens.TypeScale.navTitle)
-                    .foregroundStyle(Color.hmText)
-                    .accessibilityIdentifier("macApp.title")
-                if let task = approval.display?.bodyPreview {
-                    Text(task)
-                        .hmType(DesignTokens.TypeScale.secondary)
-                        .foregroundStyle(Color.hmMuted)
-                }
-            }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } extra: {
-            EmptyView()
-        } answers: {
-            MacAppActions(model: model, approval: approval, macApp: macApp)
-        }
-    }
-}
-
 struct MacAppActions: View {
     let model: DeviceActionsModel
     let approval: PendingApproval

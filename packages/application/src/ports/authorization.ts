@@ -242,6 +242,7 @@ export interface ApprovalCard {
   readonly warnings: readonly string[];
   readonly fields: readonly ApprovalCardRow[];
   readonly confirm: string;
+  readonly always?: string;
   readonly decline: string;
   readonly newLogin?: { readonly name: string; readonly username: string };
 }

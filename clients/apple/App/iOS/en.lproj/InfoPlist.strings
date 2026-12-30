@@ -14,3 +14,4 @@
 "NSHealthUpdateUsageDescription" = "Himawari only reads health data and never writes anything to the Health app.";
 "NSPhotoLibraryUsageDescription" = "When you ask about something you photographed or captured, Himawari looks through your photos right then and brings back only what it picks. Photos you pick under + are sent to Himawari.";
 "CurrentLocation" = "When you ask where you are or what's nearby, Himawari needs your precise location to answer accurately.";
+"NSBluetoothAlwaysUsageDescription" = "To look something up for you in another app, Himawari wakes the small board that taps this iPhone. It stays disconnected otherwise.";

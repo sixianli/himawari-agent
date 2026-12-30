@@ -2,6 +2,8 @@
 "common.done" = "完了";
 "actions.changed" = "直前に変わったので読み直しました。もう一度確認してください";
 "actions.notSent" = "送れませんでした。ネットワークを確認してもう一度";
+"actions.refused" = "Himawari の側で処理できませんでした。ネットワークの問題ではありません。少し後でもう一度";
+"actions.failed" = "うまくいきませんでした。もう一度タップしてください";
 "actions.needsFace" = "この操作には先に Face ID が必要です";
 "approval.title" = "あなたの同意待ち";
 "approval.segment.pending" = "同意待ち %d";

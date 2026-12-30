@@ -279,7 +279,7 @@ public final class DeviceActionsModel {
             remove(approval, answered: reply != .changed)
         } catch {
             if approved && approval.recentAuthenticationRequired { Haptics.shared.report(.faceIDFailed) }
-            notice = DeviceActionsText.notSent
+            notice = DeviceActionsText.why(error)
         }
         if let notice {
             notices[approval.id] = ApprovalNotice(runId: approval.intent.runId, text: notice)

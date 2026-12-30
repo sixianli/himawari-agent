@@ -354,10 +354,8 @@ public struct ApprovalsView: View {
                         } decline: {
                             Task { await model.respond(approval, approved: false) }
                         }
-                    } else if let macChrome = approval.display?.macChrome {
-                        MacChromeCard(model: model, approval: approval, macChrome: macChrome)
-                    } else if let macApp = approval.display?.macApp {
-                        MacAppCard(model: model, approval: approval, macApp: macApp)
+                    } else if approval.hasThreeAnswers {
+                        ThreeAnswerCard(model: model, approval: approval)
                     } else {
                         ApprovalCard(approval: approval, phoneCards: model.phoneCards, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, open: { open(approval) }) { approved, allowFor in
                             Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
@@ -514,10 +512,8 @@ public struct InlineApprovalCard: View {
             } decline: {
                 Task { await model.respond(approval, approved: false) }
             }
-        } else if let macChrome = approval.display?.macChrome {
-            MacChromeCard(place: .chat, model: model, approval: approval, macChrome: macChrome)
-        } else if let macApp = approval.display?.macApp {
-            MacAppCard(place: .chat, model: model, approval: approval, macApp: macApp)
+        } else if approval.hasThreeAnswers {
+            ThreeAnswerCard(place: .chat, model: model, approval: approval)
         } else {
             ApprovalCard(
                 place: .chat,
@@ -636,7 +632,7 @@ public struct ApprovalDetailView: View {
     }
 
     private var picksAllowance: Bool {
-        waits && approval.display?.macChrome == nil && approval.display?.handOver == nil && !approval.asksForPassword && approval.allowanceLimit == nil
+        waits && !approval.hasThreeAnswers && approval.display?.handOver == nil && !approval.asksForPassword && approval.allowanceLimit == nil
     }
 
     private var allowance: some View {
@@ -650,10 +646,8 @@ public struct ApprovalDetailView: View {
         if waits || notice != nil {
             VStack(spacing: DesignTokens.Allowance.actionsGap) {
                 if let notice { FailureNote(notice.text) }
-                if waits, let macChrome = approval.display?.macChrome {
-                    MacChromeActions(model: model, approval: approval, macChrome: macChrome, answered: back)
-                } else if waits, let macApp = approval.display?.macApp {
-                    MacAppActions(model: model, approval: approval, macApp: macApp, answered: back)
+                if waits, approval.hasThreeAnswers {
+                    ThreeAnswers(model: model, approval: approval, answered: back)
                 } else if waits {
                     if picksAllowance, !typeSize.isAccessibilitySize { allowance }
                     ButtonPair {

@@ -219,6 +219,14 @@ export interface DeviceActionCard {
   readonly macApp: { readonly bundleId: string; readonly name: string };
 }
 
+export interface DeviceActionFirstUseAsk {
+  readonly type: string;
+  readonly ref: string;
+  readonly name: string;
+  readonly minutes: number | null;
+  readonly permission: Readonly<Record<string, string>>;
+}
+
 export interface DeviceActionIntent extends PairedDeviceScope {
   readonly actionId: string;
   readonly runId: string;
@@ -235,6 +243,7 @@ export interface DeviceActionIntent extends PairedDeviceScope {
   readonly reversible: boolean;
   readonly undoable: boolean;
   readonly alwaysAsk: boolean;
+  readonly firstUse: DeviceActionFirstUseAsk | null;
   readonly ownerPresence: boolean;
   readonly ownerChoice: DeviceActionOwnerChoice | null;
   readonly title: Readonly<Record<string, string>>;

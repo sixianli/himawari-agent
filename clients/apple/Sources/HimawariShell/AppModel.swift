@@ -460,6 +460,16 @@ public final class AppModel {
         }
     }
 
+    private func lookingInApps(api: DeviceAPI, store: FileLocalStore) -> DeviceActionHandler? {
+        #if os(iOS) && canImport(ScreenCaptureKit)
+        guard #available(iOS 27.0, *) else { return nil }
+        let host = PhoneErrandHost(server: api, store: store) { [weak self] in self?.voiceCalls?.conversation.active ?? false }
+        return PhoneAppActions(errands: host)
+        #else
+        return nil
+        #endif
+    }
+
     public func retryReadingKeys() {
         restore()
     }
@@ -480,7 +490,7 @@ public final class AppModel {
             let executor = DeviceActionExecutor(
                 transport: api,
                 journal: DeviceActionJournal(store: store),
-                handlers: AppleDeviceActions.handlers(isOn: { switches.isOn($0) }, findsMessages: findsMessages, files: api) + alsoDoes,
+                handlers: AppleDeviceActions.handlers(isOn: { switches.isOn($0) }, findsMessages: findsMessages, files: api, lookingInApps: lookingInApps(api: api, store: store)) + alsoDoes,
                 now: { [http = api.http] in http.correctedNow }
             )
             let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store, macApps: macApps)
