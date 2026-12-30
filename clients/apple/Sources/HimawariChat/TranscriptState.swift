@@ -23,6 +23,9 @@ final class TranscriptState {
     var flashing: String?
     var pointed: PickedWords?
     var selecting: String?
+    var picking: RoundPicking?
+    var deleted: DeletedRounds?
+    var puttingBack = false
     private(set) var width: CGFloat = 0
     private(set) var tallest: CGFloat = 1000
     private(set) var steps = 0

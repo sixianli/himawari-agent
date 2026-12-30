@@ -39,7 +39,7 @@ struct HerDestination: View {
                 senses.screen(item, abilities(of: item)) { path.leave(page) }
             }
         case .yourData:
-            YourDataPage(openDeletion: doors.openDeletion)
+            YourDataPage(trash: workspace.chatTrash, openDeletion: doors.openDeletion)
         case .soul, .soulVersions, .soulVersion:
             SoulPages(store: workspace.soul, page: page) { path.leave(page) }
         case .memory:
@@ -133,6 +133,15 @@ struct HerDestination: View {
             MemoryTidyUpsPage(store: workspace.memory)
         case .exportData:
             DataExportPage(store: workspace.dataExport)
+        case .chatDays:
+            ChatDaysPage(client: workspace.chatTrash.client) {
+                path.leave(page)
+                path.append(.chatTrash)
+            }
+        case .chatTrash:
+            ChatTrashPage(store: workspace.chatTrash)
+        case .trashedChat(let chat):
+            TrashedChatPage(store: workspace.chatTrash, chat: chat) { path.leave(page) }
         case .importData:
             MemoryImportSourcePage(
                 importer: workspace.memoryImport,

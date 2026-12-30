@@ -83,6 +83,12 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herExport = "next-20-her-export"
     case herExportReady = "next-20-her-export-ready"
     case herExportFailed = "next-20-her-export-failed"
+    case herChatDays = "next-21-her-chat-days"
+    case herChatDaysEmpty = "next-21-her-chat-days-empty"
+    case herChatTrash = "next-21-her-chat-trash"
+    case herChatTrashEmpty = "next-21-her-chat-trash-empty"
+    case herChatTrashRealLength = "next-21-her-chat-trash-real-length"
+    case herTrashedChat = "next-21-her-trashed-chat"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
     case herServerStatusModelDown = "next-10-her-server-status-model-down"
@@ -408,6 +414,18 @@ public struct ManageDemoView: View {
             her([.yourData, .exportData], dataExport: .ready)
         case .herExportFailed:
             her([.yourData, .exportData], dataExport: .failed)
+        case .herChatDays:
+            her([.yourData, .chatDays])
+        case .herChatDaysEmpty:
+            her([.yourData, .chatDays], chatDeletions: ManageDemoChatDeletions(trash: []))
+        case .herChatTrash:
+            her([.yourData, .chatTrash])
+        case .herChatTrashRealLength:
+            her([.yourData, .chatTrash], chatDeletions: .realLength())
+        case .herChatTrashEmpty:
+            her([.yourData, .chatTrash], chatDeletions: ManageDemoChatDeletions(trash: []))
+        case .herTrashedChat:
+            her([.yourData, .chatTrash, .trashedChat(ManageDemoChatDeletions.newest())])
         case .herImportPreview:
             her([.yourData, .importData, .importPreview], memoryImport: ManageDemo.previewedImport())
         case .herServerStatus:
@@ -599,8 +617,8 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, owed: OwedStore = OwedStore(items: []), tidyUps: Bool = false, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, work: HerWork? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil, soul: SoulShelf = .demo(), skills: SkillShelf = .demo(), close: @escaping () -> Void = {}) -> some View {
-        let gateway = ManageDemo.gateway(developer: developer, health: health, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport)
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, owed: OwedStore = OwedStore(items: []), tidyUps: Bool = false, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatDeletions: ManageDemoChatDeletions = ManageDemoChatDeletions(), chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, work: HerWork? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil, soul: SoulShelf = .demo(), skills: SkillShelf = .demo(), close: @escaping () -> Void = {}) -> some View {
+        let gateway = ManageDemo.gateway(developer: developer, health: health, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport, chatDeletions: chatDeletions)
         return KeptDemoActions(actions) { kept in
             HerPage(
                 workspace: HerWorkspace(
@@ -1107,8 +1125,8 @@ enum ManageDemo {
         )
     }
 
-    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) -> ManageGateway {
-        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, sources: sources, developer: developer, health: health, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport), makeIdentifier: { UUID().uuidString })
+    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none, chatDeletions: ManageDemoChatDeletions = ManageDemoChatDeletions()) -> ManageGateway {
+        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, sources: sources, developer: developer, health: health, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport, chatDeletions: chatDeletions), makeIdentifier: { UUID().uuidString })
     }
 
     static func manyMemories(_ count: Int) -> String {
@@ -1320,9 +1338,10 @@ private actor DemoTransport: DeviceTransport {
     let skippedMessages: Bool
     let memoryBackground: ManageDemoMemoryBackground
     private var dataExport: ManageDemoDataExport
+    private var chatDeletions: ManageDemoChatDeletions
     private var savedPreferences: JSONValue?
 
-    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) {
+    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none, chatDeletions: ManageDemoChatDeletions = ManageDemoChatDeletions()) {
         self.allowances = allowances
         self.memoryCount = memoryCount
         self.batches = batches
@@ -1333,6 +1352,11 @@ private actor DemoTransport: DeviceTransport {
         self.skippedMessages = skippedMessages
         self.memoryBackground = memoryBackground
         self.dataExport = dataExport
+        self.chatDeletions = chatDeletions
+    }
+
+    private func deletionAnswer(_ type: String, _ payload: [String: JSONValue]) -> String? {
+        chatDeletions.answer(type, payload)
     }
 
     private func exportAnswer(_ type: String) -> String? {
@@ -1369,6 +1393,9 @@ private actor DemoTransport: DeviceTransport {
         let body = (try? JSONDecoder().decode([String: JSONValue].self, from: json)) ?? [:]
         guard case .string(let type)? = body["type"] else { return DeviceResponse(status: 200, body: Data("{}".utf8)) }
         if let answer = await exportAnswer(type) {
+            return DeviceResponse(status: 200, body: Data(answer.utf8))
+        }
+        if case .object(let payload)? = body["payload"], let answer = await deletionAnswer(type, payload) {
             return DeviceResponse(status: 200, body: Data(answer.utf8))
         }
         if let answer = await preferencesAnswer(type, payload: body["payload"]) {

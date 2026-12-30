@@ -34,12 +34,20 @@ enum MacWindowShot {
         case line
     }
 
+    enum Deletion: String, CaseIterable {
+        case picking
+        case confirm
+        case days
+        case trash
+    }
+
     case page(MacDestination)
     case asking(Asking)
     case installing
     case projectChanges
     case projectPlan
     case project(Project)
+    case deletion(Deletion)
     case chat(Chat)
     case settings(MacSettingsTab)
 
@@ -47,6 +55,7 @@ enum MacWindowShot {
         ([.chat] + HerSection.allCases.map(MacDestination.her)).map(MacWindowShot.page)
         + Asking.allCases.map(MacWindowShot.asking) + [.installing, .projectChanges, .projectPlan]
         + Project.allCases.map(MacWindowShot.project)
+        + Deletion.allCases.map(MacWindowShot.deletion)
         + Chat.allCases.map(MacWindowShot.chat)
         + MacSettingsTab.all.map(MacWindowShot.settings)
 
@@ -58,6 +67,7 @@ enum MacWindowShot {
         case .projectChanges: "project-changes"
         case .projectPlan: "project-plan"
         case .project(let shot): "project-\(shot.rawValue)"
+        case .deletion(let shot): "deletion-\(shot.rawValue)"
         case .chat(let shot): "chat-\(shot.rawValue)"
         case .settings(let tab): "settings-\(tab.id)"
         }
@@ -115,7 +125,7 @@ enum MacWindowDemo {
                 guard await staysOpen(shot, in: main) else { continue }
                 await capture(window, as: folder.appendingPathComponent("\(shot.name)-\(look.name).png"))
                 switch shot {
-                case .projectChanges, .projectPlan: window.close()
+                case .projectChanges, .projectPlan, .deletion: window.close()
                 default: break
                 }
             }
@@ -165,6 +175,16 @@ enum MacWindowDemo {
             case .line: main.openProjectLine(ProjectLinePlace(projectId: ProjectsDemo.led, threadId: ProjectsDemo.calmLine))
             }
             return place(usual)
+        case .deletion(.picking):
+            let chat = ChatStore.demo(DemoChatFixtures.severalRounds())
+            guard let picking = try? MacDemo.signedInMac(chat: chat, actions: { _, _ in .demo(empty: true) }) else { return nil }
+            return pane(MacDemo.mainWindow(picking).environment(\.chatStartsPicking, [DemoChatFixtures.middleRunId]), size: usual)
+        case .deletion(.confirm):
+            return pane(ChatDeletionSheet(client: .demoRealLength(), pick: DemoChatFixtures.realLengthPick(), chooseMore: {}, close: {}, deleted: { _ in }))
+        case .deletion(.days):
+            return pane(DeletionPageDemo(.days))
+        case .deletion(.trash):
+            return pane(DeletionPageDemo(.trash))
         case .chat(let shot):
             main.side.close()
             main.selection = .her(.memory)
@@ -182,8 +202,8 @@ enum MacWindowDemo {
         }
     }
 
-    private static func pane(_ page: some View) -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: 60, y: 60), size: narrow), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    private static func pane(_ page: some View, size: NSSize? = nil) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: 60, y: 60), size: size ?? narrow), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: page)
         window.makeKeyAndOrderFront(nil)

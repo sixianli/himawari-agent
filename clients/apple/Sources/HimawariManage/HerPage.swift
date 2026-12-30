@@ -109,6 +109,9 @@ public struct HerPage: View {
         case developerScreen(DeveloperRoute)
         case yourData
         case exportData
+        case chatDays
+        case chatTrash
+        case trashedChat(TrashedChat)
         case importData
         case importPaste
         case importPreview
@@ -203,6 +206,9 @@ public struct HerPage: View {
             case .developerScreen: "developer-screen"
             case .yourData: "your-data"
             case .exportData: "export-data"
+            case .chatDays: "chat-days"
+            case .chatTrash: "chat-trash"
+            case .trashedChat: "trashed-chat"
             case .importData: "import-data"
             case .importPaste: "import-paste"
             case .importPreview: "import-preview"

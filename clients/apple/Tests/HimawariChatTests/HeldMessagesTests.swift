@@ -9,8 +9,8 @@ struct HeldMessagesTests {
         return try JSONDecoder().decode(ThreadMessage.self, from: Data(json.utf8))
     }
 
-    private func summary(revision: Int = 1) throws -> ThreadSummary {
-        let json = #"{"threadId":"t","revision":\#(revision),"status":"active","titleRef":null,"pinOrder":null,"answerLocale":"zh-Hans","messageWatermark":3,"createdAt":"2026-11-30T00:00:00Z","updatedAt":"2026-11-30T00:00:00Z"}"#
+    private func summary(revision: Int = 1, removal: Int = 0) throws -> ThreadSummary {
+        let json = #"{"threadId":"t","revision":\#(revision),"status":"active","titleRef":null,"pinOrder":null,"answerLocale":"zh-Hans","messageWatermark":3,"removalRevision":\#(removal),"createdAt":"2026-11-30T00:00:00Z","updatedAt":"2026-11-30T00:00:00Z"}"#
         return try JSONDecoder().decode(ThreadSummary.self, from: Data(json.utf8))
     }
 
@@ -32,6 +32,35 @@ struct HeldMessagesTests {
         let held = ThreadDetail(thread: try summary(), messages: [try message("a", 1), try message("b", 2)], runs: [], nextSequence: nil)
         let fetched = ThreadDetail(thread: try summary(), messages: [], runs: [], nextSequence: nil)
         #expect(HeldMessages.keeping(held, in: fetched).messages.count == 2)
+    }
+
+    @Test func roundsDeletedOnTheServerLeaveThePhoneToo() throws {
+        let held = ThreadDetail(thread: try summary(revision: 4), messages: [try message("a", 1), try message("b", 2), try message("c", 3)], runs: [], nextSequence: nil)
+        let fetched = ThreadDetail(thread: try summary(revision: 5, removal: 5), messages: [try message("c", 3)], runs: [], nextSequence: nil)
+        #expect(HeldMessages.changedWhatIsLeft(since: held, in: fetched))
+        let kept = HeldMessages.keeping(held, in: fetched)
+        #expect(kept.messages.map(\.messageId) == ["c"])
+        #expect(HeldMessages.gone(from: held, in: kept).map(\.messageId) == ["a", "b"])
+    }
+
+    @Test func aNewMessageAloneDropsNothingThatWasNotReadAgain() throws {
+        let held = ThreadDetail(thread: try summary(revision: 5, removal: 2), messages: [try message("a", 1), try message("c", 3)], runs: [], nextSequence: nil)
+        let fetched = ThreadDetail(thread: try summary(revision: 6, removal: 2), messages: [try message("c", 3), try message("d", 4)], runs: [], nextSequence: nil)
+        #expect(!HeldMessages.changedWhatIsLeft(since: held, in: fetched))
+        #expect(HeldMessages.keeping(held, in: fetched).messages.map(\.messageId) == ["a", "c", "d"])
+        #expect(HeldMessages.gone(from: nil, in: fetched).isEmpty)
+    }
+
+    @Test func anAnswerFromBeforeTheDeletionDoesNotBringTheRoundBack() throws {
+        let held = ThreadDetail(thread: try summary(revision: 5, removal: 5), messages: [try message("c", 3)], runs: [], nextSequence: nil)
+        let older = ThreadDetail(thread: try summary(revision: 4), messages: [try message("a", 1), try message("c", 3)], runs: [], nextSequence: nil)
+        #expect(HeldMessages.keeping(held, in: older) == held)
+    }
+
+    @Test func theSavedCopyKeepsOnlyTextsThatAreStillShown() throws {
+        let detail = ThreadDetail(thread: try summary(), messages: [try message("c", 3)], runs: [], nextSequence: nil)
+        let saved = ThreadCacheSnapshot.current(threads: [try summary()], texts: ["ref-a": "删掉的话", "ref-c": "留着的话"], details: ["t": detail])
+        #expect(saved.texts == ["ref-c": "留着的话"])
     }
 
     @Test func aSlowOlderAnswerNeverTurnsAFinishedRoundBackIntoARunningOne() throws {

@@ -1,5 +1,6 @@
 #if os(macOS) && DEBUG
 import HimawariCore
+import HimawariDesign
 import SwiftUI
 
 extension HerWorkspace {
@@ -10,7 +11,7 @@ extension HerWorkspace {
             soul: SoulStore(shelf: .demo()),
             skills: SkillsStore(shelf: skills ? (installing ? .demo() : .demoInstalled()) : nil),
             quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
-            gateway: ManageDemo.gateway(),
+            gateway: ManageDemo.gateway(chatDeletions: .realLength()),
             timers: .demo(),
             mailbox: .demo(),
             doneActions: .demo(),
@@ -23,6 +24,27 @@ extension HerWorkspace {
             projects: projects ? ProjectsDemo.store(listsLed: true) : nil,
             vault: AnyView(EmptyView())
         )
+    }
+}
+
+public struct DeletionPageDemo: View {
+    public enum Shown: Sendable {
+        case days
+        case trash
+    }
+
+    private let shown: Shown
+    @State private var workspace = HerWorkspace.macDemo()
+    @State private var path: [HerPage.Page] = []
+
+    public init(_ shown: Shown) {
+        self.shown = shown
+    }
+
+    public var body: some View {
+        NavigationStack(path: $path) {
+            HerDestination(page: shown == .days ? .chatDays : .chatTrash, workspace: workspace, doors: HerDoors(actions: nil, talk: { _ in }, openChat: {}, removedThisDevice: {}), path: $path)
+        }
     }
 }
 #endif

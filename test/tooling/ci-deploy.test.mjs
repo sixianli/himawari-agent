@@ -840,7 +840,7 @@ describe("ci-deploy.sh", () => {
   });
 
   it("[ADR-0392] puts back only the browser that ran before when the new one does worse, and fails so no later deploy follows by itself", () => {
-    const { child, lines } = walked([3, 0]);
+    const { child, lines } = walked([3, 0, 3]);
     expect(child.status).toBe(10);
     expect(child.stderr).toContain("CI_DEPLOY_REFUSED BROWSER_WENT_BACK");
     expect(browserSteps(lines)).toEqual([
@@ -848,11 +848,38 @@ describe("ci-deploy.sh", () => {
       "browser-walk",
       "go-back",
       "browser-walk--same-questions",
+      "ensure",
+      "browser-walk--same-questions",
+      "go-back",
     ]);
     expect(lines.some((line) => /rollback/u.test(line))).toBe(false);
   });
 
-  it("[ADR-0392][reverse] keeps the new browser when the one before is no better or is gone, and still fails", () => {
+  it.each([[[3, 0, 0]], [[3, 1, 1]]])(
+    "[I-261224-hvke] a changed browser that opens the same sites when asked again after the one before keeps running: %j",
+    (walks) => {
+      const { child, lines } = walked(walks);
+      expect(child.status, child.stderr).toBe(0);
+      expect(child.stderr).toContain("CI_DEPLOY_BROWSER_SITE_RECOVERED");
+      expect(browserSteps(lines)).toEqual([
+        "ensure",
+        "browser-walk",
+        "go-back",
+        "browser-walk--same-questions",
+        "ensure",
+        "browser-walk--same-questions",
+      ]);
+    },
+  );
+
+  it("[I-261224-hvke][reverse] a changed browser whose second walk stops goes back and fails the deploy", () => {
+    const { child, lines } = walked([3, 0, 70]);
+    expect(child.status).toBe(10);
+    expect(child.stderr).toContain("CI_DEPLOY_REFUSED BROWSER_WENT_BACK");
+    expect(browserSteps(lines).at(-1)).toBe("go-back");
+  });
+
+  it("[ADR-0392][reverse] keeps the new browser when the one before is no better, and still fails", () => {
     const noBetter = walked([3, 3]);
     expect(noBetter.child.status).toBe(10);
     expect(noBetter.child.stderr).toContain("CI_DEPLOY_REFUSED BROWSER_BROKEN");
@@ -860,9 +887,15 @@ describe("ci-deploy.sh", () => {
       "browser-walk--same-questions",
       "ensure",
     ]);
+  });
+
+  it("[ADR-0392][reverse] keeps the new browser when the one before is gone, and still fails", () => {
     const gone = walked([3], 5);
     expect(gone.child.status).toBe(10);
     expect(browserSteps(gone.lines).at(-1)).toBe("go-back");
+  });
+
+  it("[ADR-0392][reverse] fails when the walk itself stops, and leaves the browser alone", () => {
     const unchecked = walked([70]);
     expect(unchecked.child.status).toBe(10);
     expect(unchecked.child.stderr).toContain("CI_DEPLOY_REFUSED BROWSER_NOT_CHECKED");

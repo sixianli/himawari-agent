@@ -29,6 +29,7 @@ public final class HerWorkspace {
     let agents: AgentsStore
     let gmail: GmailStore
     let dataExport: DataExportStore
+    let chatTrash: ChatTrashStore
     let memoryImport: MemoryImportStore
     let serverStatus: ServerStatusStore
     let developer: DeveloperStore
@@ -58,6 +59,7 @@ public final class HerWorkspace {
         agents = AgentsStore(gateway: gateway)
         gmail = GmailStore(gateway: gateway)
         dataExport = DataExportStore(gateway: gateway, downloader: DataExportDownloader { try await api.dataExportPart(exportId: $0, offset: $1, length: $2) })
+        chatTrash = ChatTrashStore(client: ChatDeletionClient(gateway: gateway))
         memoryImport = MemoryImportStore(gateway: gateway)
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
@@ -130,6 +132,7 @@ public final class HerWorkspace {
         self.projects = projects ?? ProjectsStore(projects: nil)
         self.memoryImport = memoryImport ?? MemoryImportStore(gateway: gateway)
         dataExport = DataExportStore(gateway: gateway, downloader: DataExportDownloader { _, _, length in Data(count: length) })
+        chatTrash = ChatTrashStore(client: ChatDeletionClient(gateway: gateway))
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
         passkeys = nil
