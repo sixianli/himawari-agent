@@ -214,6 +214,13 @@
 "tasks.photos.sheet" = "Small pictures from the iPhone";
 "tasks.photos.sheetElsewhere" = "The small pictures were not kept. Only the iPhone that searched can draw them again from its photos.";
 "tasks.photos.picked" = "The framed one was picked. Only its original was fetched.";
+"tasks.files.words" = "Name or words inside";
+"tasks.files.types" = "Type";
+"tasks.files.changed" = "Changed";
+"tasks.files.list" = "Found";
+"tasks.files.read" = "Read";
+"tasks.files.notOpened" = "Not opened";
+"tasks.files.note" = "It can only look in folders you chose. It can't even see the names of others.";
 "tasks.step.pictureGone" = "This picture has expired";
 "tasks.step.pictureUnreadable" = "This picture could not be loaded right now";
 "tasks.step.failed" = "This step didn’t work";
