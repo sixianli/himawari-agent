@@ -139,7 +139,7 @@ JS
   exit 0
 fi
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == magpie-update || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, magpie-update, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == connection-trial || "$action" == gateway-models || "$action" == magpie-update || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, connection-trial, gateway-models, magpie-update, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -1004,17 +1004,57 @@ if [[ "$action" == judge-check ]]; then
   exit 0
 fi
 
+reach_magpie() {
+  magpie_bin="$("$systemctl_bin" show magpie.service --no-pager -p ExecStart 2> /dev/null | grep -oE 'path=[^ ;]+' | head -1 | cut -d= -f2)"
+  magpie_user="$("$systemctl_bin" show magpie.service --no-pager -p User 2> /dev/null | sed -n 's/^User=//p' | head -1)"
+  magpie_home="$(getent passwd "${magpie_user:-root}" | cut -d: -f6)"
+  magpie_settings="$("$systemctl_bin" show magpie.service --no-pager -p Environment 2> /dev/null | grep -oE '(HOME|XDG_CONFIG_HOME)=[^ ]+')"
+  [[ -x "$magpie_bin" && -n "$magpie_home" ]]
+}
+
+magpie() { "$runuser_bin" -u "${magpie_user:-root}" -- env -i "HOME=$magpie_home" $magpie_settings "$magpie_bin" "$@"; }
+
+try_connections() {
+  "$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$node_bin" --no-warnings "$trial_program" try-connections --config "$2" --secret-dir "$state_root/state/secrets" 2>&1 \
+    | grep -aE '^\{"step":"[a-z]+"|"code":"[A-Z0-9_]+"' | cut -c1-300 | sed "s/^/OPS_CONNECTION_TRIAL $1 /"
+  return "${PIPESTATUS[0]}"
+}
+
+if [[ "$action" == connection-trial ]]; then
+  [[ -x "$node_bin" && -r "$config" ]] || refuse CONNECTION_TRIAL_UNAVAILABLE "$node_bin or $config is missing" 70
+  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" | head -1 | cut -d= -f3-)"
+  trial_program="$(find "$serving" -maxdepth 6 -path '*/node_modules/@himawari-agent/agent-service/dist/main.js' 2> /dev/null | head -1)"
+  [[ -n "$serving" && -n "$trial_program" && -e "$(dirname "$trial_program")/try-connections.js" ]] \
+    || refuse RELEASE_LACKS_COMMAND "the serving release ${serving##*/} cannot try a connection yet; wait for the deploy that carries it" 70
+  reach_magpie || refuse CONNECTION_TRIAL_MAGPIE_MISSING "magpie.service names no program that can run" 70
+  take_lock
+  work="$(mktemp -d)"
+  trial_key="$state_root/state/secrets/connection-trial.v1"
+  trap 'rm -rf "$work" "$trial_key"' EXIT
+  git -C "$mirror" show main:scripts/operations/connection-trial.mjs > "$work/trial.mjs" 2> /dev/null && [[ -s "$work/trial.mjs" ]] \
+    || refuse CONNECTION_TRIAL_SCRIPT_MISSING "main in $mirror has no scripts/operations/connection-trial.mjs" 70
+  install -o "$service_account" -m 0600 /dev/null "$trial_key" || refuse CONNECTION_TRIAL_KEY_NOT_KEPT "no place for the key" 70
+  magpie provider keys "$judge_plan" < /dev/null 2> /dev/null | awk 'NF {printf "%s", $1; exit}' > "$trial_key"
+  [[ -s "$trial_key" ]] || refuse CONNECTION_TRIAL_KEY_MISSING "Magpie holds no key for $judge_plan" 70
+  (cd /tmp && "$node_bin" --no-warnings "$work/trial.mjs" "$config" "$work/direct.json" connection-trial ${HIMAWARI_OPS_DIRECT_URL:-}) \
+    || refuse CONNECTION_TRIAL_NOT_WRITTEN "the configuration without Magpie could not be written" 70
+  chown -R "$service_account" "$work"
+  try_connections direct "$work/direct.json" || refuse CONNECTION_TRIAL_FAILED "without Magpie something did not answer; the service still uses Magpie" 69
+  rm -f "$trial_key"
+  try_connections usual "$config" || refuse CONNECTION_TRIAL_USUAL_FAILED "the configuration in use did not answer everything" 69
+  echo "OPS_CONNECTION_TRIAL_DONE the running service was not touched"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
 if [[ "$action" == judge-install ]]; then
   [[ -x "$node_bin" ]] || refuse JUDGE_NODE_MISSING "$node_bin is not executable" 70
   refs="$(git -C "$mirror" show "main:scripts/delivery-mode/instances/$instance.json" 2> /dev/null | judge_refs_of)" || refuse JUDGE_CONFIG_UNREADABLE "main in $mirror has no instance $instance" 70
   models="$(grep -oE "\"magpie:$judge_provider/[A-Za-z0-9._-]+\"" <<< "$refs" | sed -e 's|.*/||' -e 's|"$||' | paste -sd, -)"
   [[ -n "$models" ]] || refuse JUDGE_MODELS_MISSING "instance $instance asks no model of $judge_provider" 70
-  magpie_bin="$("$systemctl_bin" show magpie.service --no-pager -p ExecStart 2> /dev/null | grep -oE 'path=[^ ;]+' | head -1 | cut -d= -f2)"
-  magpie_user="$("$systemctl_bin" show magpie.service --no-pager -p User 2> /dev/null | sed -n 's/^User=//p' | head -1)"
-  magpie_home="$(getent passwd "${magpie_user:-root}" | cut -d: -f6)"
-  magpie_settings="$("$systemctl_bin" show magpie.service --no-pager -p Environment 2> /dev/null | grep -oE '(HOME|XDG_CONFIG_HOME)=[^ ]+')"
-  [[ -x "$magpie_bin" && -n "$magpie_home" ]] || refuse JUDGE_MAGPIE_MISSING "magpie.service names no program that can run" 70
-  magpie() { "$runuser_bin" -u "${magpie_user:-root}" -- env -i "HOME=$magpie_home" $magpie_settings "$magpie_bin" "$@"; }
+  reach_magpie || refuse JUDGE_MAGPIE_MISSING "magpie.service names no program that can run" 70
   held() { magpie provider keys "$1" < /dev/null 2> /dev/null | grep -c .; }
   settle() { said="$(magpie provider "$@" < /dev/null 2>&1)" || refuse JUDGE_PROVIDER_NOT_SETTLED "$1 $judge_provider: $(tail -1 <<< "$said" | tr -cd '[:print:]' | cut -c1-200)" 70; }
   [[ "$(held "$judge_plan")" != 0 ]] || refuse JUDGE_PLAN_KEY_MISSING "Magpie holds no key for $judge_plan" 70
