@@ -713,7 +713,7 @@ final class SettingsPagesTests: XCTestCase {
         off.terminate()
 
         let none = DemoApp.launch("next-23-her-no-phone")
-        XCTAssertTrue(none.buttons["定时提醒"].waitForExistence(timeout: 10), "the Himawari page did not load")
+        XCTAssertTrue(none.buttons["设置"].waitForExistence(timeout: 10), "the Himawari page did not load")
         XCTAssertFalse(none.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Himawari 的电话")).firstMatch.exists, "a server without a phone still shows the row")
     }
 

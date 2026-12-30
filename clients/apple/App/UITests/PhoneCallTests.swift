@@ -17,9 +17,9 @@ final class PhoneCallTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["phone.live.question"].exists, "a call without a question asks one")
         XCTAssertTrue(app.buttons["phone.live.hangup"].isHittable, "there is no way to hang up")
         let sound = app.descendants(matching: .any)["phone.live.sound"].firstMatch
-        XCTAssertFalse(sound.isSelected, "the sound is on before anyone asked")
+        XCTAssertEqual(sound.value as? String, "0", "the sound is on before anyone asked")
         sound.tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { sound.isSelected }, "the sound did not turn on")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { sound.value as? String == "1" }, "the sound did not turn on")
     }
 
     func testATypedNoteJoinsTheCall() throws {

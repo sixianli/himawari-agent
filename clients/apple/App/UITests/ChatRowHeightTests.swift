@@ -33,6 +33,23 @@ final class ChatRowHeightTests: XCTestCase {
         XCTAssertTrue(report.contains("corrected=[]"), "a finished message changed its height while the list was scrolled: \(report.prefix(6000))")
     }
 
+    func testACardThatFillsInAfterItOpensGetsTheRoomItDraws() {
+        for followsMidLayout in ["1", "0"] {
+            let app = DemoApp.launch("next-23-chat-phone-card-later", arguments: ["-himawari.chat.heights", "1", "-himawari.chat.followsMidLayout", followsMidLayout])
+            let probe = app.descendants(matching: .any)["chat.transcript.heights"].firstMatch
+            XCTAssertTrue(probe.waitForExistence(timeout: 15), "the chat does not report its row heights")
+            XCTAssertTrue(app.buttons["打过去"].waitForExistence(timeout: 10), "the card did not come")
+            Thread.sleep(forTimeInterval: 3)
+            let report = (probe.value as? String) ?? ""
+            attachScreenshot("card-fills-in-\(followsMidLayout)", app: app)
+            print("UI_CARD_FILLS_IN mid=\(followsMidLayout) hittable=\(app.buttons["打过去"].isHittable) \(report.replacingOccurrences(of: "\n", with: " | "))")
+            if followsMidLayout == "0" {
+                XCTAssertFalse(report.contains("STUCK"), "the card stayed in a row shorter than itself: \(report.prefix(6000))")
+            }
+            app.terminate()
+        }
+    }
+
     private func rounds(_ name: String, disturb: (XCUIApplication, Int) -> Void) {
         let app = DemoApp.launch("motion-chat-rounds", arguments: ["-himawari.chat.heights", "1"])
         let probe = app.descendants(matching: .any)["chat.transcript.heights"].firstMatch
