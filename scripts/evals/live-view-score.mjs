@@ -20,12 +20,13 @@ const RIGHT = {
 
 const SETTING = {
   spoken: "用户在打语音电话，回答是念给用户听的口语。",
-  note: "用户在打语音电话，举着手机交代了一件事。回答不是念给用户听的，是写给看不到画面、要去办这件事的人看的。",
+  written:
+    "用户在打语音电话，举着手机问了一句话或交代了一件事。回答不是念给用户听的，是写给看不到画面、要去答复用户或办这件事的人看的。",
 };
 
-export function judgePrompt(item, answer) {
+export function judgePrompt(item, answer, setting) {
   return [
-    `你给一次看图回答打分。你看不到图，只按下面写好的事实判断，不要自己补充事实。${item.kind === "note" ? SETTING.note : SETTING.spoken}`,
+    `你给一次看图回答打分。你看不到图，只按下面写好的事实判断，不要自己补充事实。${SETTING[setting]}`,
     `用户问：${item.asked}`,
     `画面上的事实：${item.shows}`,
     ...(item.right ? [`对的回答要说到：${item.right}`] : []),
