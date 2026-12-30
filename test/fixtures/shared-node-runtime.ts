@@ -246,8 +246,10 @@ export async function selectRuntimeSource(input: {
   readonly artifact: string | undefined;
   readonly context: string | undefined;
   readonly errorPrefix: string;
+  readonly packageElsewhere?: boolean;
 }): Promise<RuntimeSource> {
-  const { shared, artifact, context, errorPrefix } = input;
+  const { shared, artifact, context, errorPrefix, packageElsewhere = false } = input;
+  if (packageElsewhere) throw new Error(`${errorPrefix}_NEEDS_THE_SHARE_WITH_THE_PACKAGE`);
   if (!artifact && !context) return shared ? { kind: "shared", shared } : { kind: "development" };
   if (!artifact || !context) throw new Error(`${errorPrefix}_ARTIFACT_CONTEXT_REQUIRED`);
   if (!shared) throw new Error(`${errorPrefix}_SHARED_RUNTIME_REQUIRED`);
