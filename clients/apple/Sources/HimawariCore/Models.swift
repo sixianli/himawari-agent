@@ -414,6 +414,7 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var sentToChatApp: String? = nil
     public var owedNotices: [OwedNotice] = []
     public var answersBelow: Bool? = nil
+    public var waitNotices: [WaitNotice] = []
     public var id: String { messageId }
 }
 
@@ -515,6 +516,17 @@ public struct OwedNotice: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+public struct WaitNotice: Codable, Sendable, Equatable, Identifiable {
+    public let itemId: String
+    public let tool: String
+    public var id: String { itemId }
+
+    public init(itemId: String, tool: String) {
+        self.itemId = itemId
+        self.tool = tool
+    }
+}
+
 extension ThreadMessage {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -542,6 +554,7 @@ extension ThreadMessage {
         sentToChatApp = try? container.decodeIfPresent(String.self, forKey: .sentToChatApp)
         owedNotices = (try? container.decodeIfPresent([OwedNotice].self, forKey: .owedNotices)) ?? []
         answersBelow = try? container.decodeIfPresent(Bool.self, forKey: .answersBelow)
+        waitNotices = (try? container.decodeIfPresent([WaitNotice].self, forKey: .waitNotices)) ?? []
     }
 }
 

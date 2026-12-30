@@ -237,6 +237,7 @@
 "chat.owed.recorded" = "欠着了，差：%@";
 "chat.owed.view" = "查看";
 "chat.owed.separator" = "、";
+"chat.wait.tool" = "在等：%@恢复";
 "chat.soul.before" = "改前";
 "chat.soul.after" = "改后";
 "chat.soul.undo" = "撤销";
