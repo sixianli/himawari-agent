@@ -15,18 +15,18 @@ import Testing
         }
     }
 
-    @Test(.timeLimit(.minutes(2))) func aSentenceIsSpokenToItsLastWordAlsoRightAfterTheOneBeforeWasCutShort() async {
-        let sentences = ["从东京站过去大约四十分钟。", "这家店周一休息，周二再去比较好。", "先坐中央线到新宿，再换小田急线。到站以后往南走五分钟，右手边就是。"]
-        var whole: [String: Int] = [:]
-        for sentence in sentences { whole[sentence] = await length(of: sentence, from: PhoneVoice(language: "zh-Hans-CN")) }
-        #expect(whole[sentences[2]] ?? 0 > whole[sentences[0]] ?? 0)
-
-        let voice = PhoneVoice(language: "zh-Hans-CN")
+    @Test(.timeLimit(.minutes(2))) func everySentenceIsSpokenToItsLastWordAlsoRightAfterOneWasCutShort() async throws {
+        let sentences = ["可以，明天上午十点。", "从东京站过去大约四十分钟。", "我去查一下今晚的天气。", "这家店周一休息，周二再去比较好。", "先坐中央线到新宿，再换小田急线。到站以后往南走五分钟，右手边就是。"]
+        let voice = PhoneVoice(language: "zh-Hans")
+        try await Task.sleep(for: .seconds(3))
+        for sentence in sentences {
+            let spoken = await length(of: sentence, from: voice)
+            #expect(spoken > 120 * sentence.count, "\(sentence) lasted only \(spoken) ms")
+        }
         for sentence in sentences {
             for await _ in voice.sound(saying: "这一句很长很长，会被打断，后面的话都不用再说出来了，因为主人已经开口说别的事情了。") { break }
             let spoken = await length(of: sentence, from: voice)
-            let expected = whole[sentence] ?? 0
-            #expect(abs(spoken - expected) <= expected / 10, "\(sentence) lasted \(spoken) ms instead of \(expected)")
+            #expect(spoken > 120 * sentence.count, "after a cut \(sentence) lasted only \(spoken) ms")
         }
     }
 

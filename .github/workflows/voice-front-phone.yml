@@ -9,6 +9,10 @@ on:
         type: choice
         options: [words, owner, sureness, voice]
         default: words
+      against:
+        description: 只在 voice 用：先换回这个提交的念法跑一遍测试，看拦不拦得住
+        type: string
+        default: ""
 permissions:
   contents: read
   actions: read
@@ -148,13 +152,27 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+      - name: 换回指定提交的念法，测试要拦得住
+        if: ${{ inputs.against != '' }}
+        env:
+          AGAINST: ${{ inputs.against }}
+        run: |
+          voice=clients/apple/Sources/HimawariListenEngine/PhoneVoice.swift
+          cp "$voice" "$RUNNER_TEMP/now.swift"
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$AGAINST/$voice" -o "$voice"
+          caught=yes
+          swift test --package-path clients/apple --filter PhoneVoiceTests > "$RUNNER_TEMP/against.txt" 2>&1 && caught=no
+          grep -E "lasted|Test |error:" "$RUNNER_TEMP/against.txt" | tail -30
+          cp "$RUNNER_TEMP/now.swift" "$voice"
+          echo "CAUGHT $caught $AGAINST" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 每句话都念到最后一个字，打断以后也一样
+        if: ${{ !cancelled() }}
+        run: swift test --package-path clients/apple --filter PhoneVoiceTests 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
+      - name: 量第一个字多久出来
+        if: ${{ !cancelled() }}
         run: |
           swift build --package-path clients/apple --product himawari-listen-eval 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
           "$(swift build --package-path clients/apple --show-bin-path)/himawari-listen-eval" first-sound | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: 同样的话在测试里再念一遍
-        if: ${{ !cancelled() }}
-        run: swift test --package-path clients/apple --filter PhoneVoiceTests 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
   voice-iphone:
     name: voice-front/voice-iphone
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.what == 'voice' }}
