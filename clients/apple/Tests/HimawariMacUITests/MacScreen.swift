@@ -6,12 +6,43 @@ import HimawariDesign
 import SwiftUI
 import Testing
 
+private struct ClickWatch {
+    private static let patience = DispatchTimeInterval.seconds(20)
+    private static let framesShown = 160
+    private let wait: DispatchWorkItem
+
+    init(_ place: String) {
+        wait = DispatchWorkItem { Self.giveUp(place) }
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + Self.patience, execute: wait)
+    }
+
+    func returned() { wait.cancel() }
+
+    private static func giveUp(_ place: String) {
+        let stack = FileManager.default.temporaryDirectory.appendingPathComponent("click-\(UUID().uuidString).txt")
+        let look = Process()
+        look.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+        look.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "1", "-file", stack.path]
+        look.standardOutput = FileHandle.nullDevice
+        look.standardError = FileHandle.nullDevice
+        try? look.run()
+        look.waitUntilExit()
+        let main = ((try? String(contentsOf: stack, encoding: .utf8)) ?? "")
+            .components(separatedBy: "Thread_").first { $0.contains("com.apple.main-thread") } ?? "no stack"
+        let frames = main.split(separator: "\n").map { $0.drop { " +!:|".contains($0) } }.suffix(framesShown)
+        let told = (["error: UNIT_TEST_CLICK_STUCK the click at \(place) never returned"] + frames.map { "UNIT_TEST_DETAIL \($0)" }).joined(separator: "\n")
+        FileHandle.standardError.write(Data((told + "\n").utf8))
+        _exit(EXIT_FAILURE)
+    }
+}
+
 @MainActor
 struct MacScreen {
     static let composerTop: CGFloat = 66
     static let clickEvery: CGFloat = 9
     static let redderThanOthers = 80
     static let greenLikeBlue = 50
+    static let detailWords = DesignTokens.Mac.detailPaddingTop + DesignTokens.TypeScale.macDetailTitle.size * 1.5 + DesignTokens.Mac.detailTitleGap + DesignTokens.TypeScale.body.size * 1.5
 
     let window: NSWindow
     let host: NSView
@@ -59,6 +90,9 @@ struct MacScreen {
         defer { NotificationCenter.default.removeObserver(menus) }
         let press = try mouse(.leftMouseDown)
         let release = try mouse(.leftMouseUp)
+        let hit = host.hitTest(host.superview?.convert(point, from: nil) ?? point).map { String(describing: type(of: $0)) } ?? "nothing"
+        let watch = ClickWatch("(\(Int(point.x)), \(Int(point.y))) of \(host.bounds.size) on \(hit)")
+        defer { watch.returned() }
         NSApplication.shared.postEvent(release, atStart: false)
         window.sendEvent(press)
         _ = NSApplication.shared.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true)
@@ -94,9 +128,9 @@ struct MacScreen {
         return whole.cropping(to: CGRect(x: 0, y: CGFloat(whole.height) - content, width: CGFloat(whole.width), height: content))
     }
 
-    func clickUpwards(at columns: [CGFloat], keepingSheets: Bool, until reached: () -> Bool) async throws -> Bool {
+    func clickUpwards(at columns: [CGFloat], keepingSheets: Bool, leavingTop: CGFloat = 0, until reached: () -> Bool) async throws -> Bool {
         for column in columns {
-            for y in stride(from: Self.composerTop, to: host.bounds.height, by: Self.clickEvery) {
+            for y in stride(from: Self.composerTop, to: host.bounds.height - leavingTop, by: Self.clickEvery) {
                 if reached() { return true }
                 if Task.isCancelled { return false }
                 if !keepingSheets { closeSheets() }
@@ -107,9 +141,9 @@ struct MacScreen {
         return reached()
     }
 
-    func keepClicking(at columns: [CGFloat], keepingSheets: Bool, until reached: () -> Bool) async throws -> Bool {
+    func keepClicking(at columns: [CGFloat], keepingSheets: Bool, leavingTop: CGFloat = 0, until reached: () -> Bool) async throws -> Bool {
         while !Task.isCancelled {
-            if try await clickUpwards(at: columns, keepingSheets: keepingSheets, until: reached) { return true }
+            if try await clickUpwards(at: columns, keepingSheets: keepingSheets, leavingTop: leavingTop, until: reached) { return true }
             try? await Task.sleep(for: .milliseconds(200))
         }
         return false

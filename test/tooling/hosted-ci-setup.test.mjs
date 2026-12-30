@@ -701,6 +701,7 @@ case " $* " in *" -scheme "*)
   echo "xcodebuild: error: Failed to build project Himawari with scheme HimawariMac.: There are no test bundles available to test."
   exit 70 ;;
 esac
+echo "xcodebuild unbuffered=\${NSUnbufferedIO:-NO} tests=\${TEST_RUNNER_NSUnbufferedIO:-NO}"
 cat <<'LOG'
 ${log ?? passing}
 LOG
@@ -811,6 +812,7 @@ exit ${crash ? 65 : 0}
         'UNIT_TESTS_STUCK seconds=1: started but never finished:\n  Test "中文、日文、英文的截屏都认得出"\n',
       );
       expect(result.stdout.split("\n").filter((line) => line.startsWith("  Test"))).toHaveLength(1);
+      expect(result.stdout).toContain("xcodebuild unbuffered=YES tests=YES");
     });
 
     it("一条都没跑到不算通过", () => {

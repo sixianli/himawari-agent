@@ -46,7 +46,7 @@ log="$(mktemp)"
 started=$SECONDS
 since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 status=0
-xcodebuild test-without-building -xctestrun "$plan" -destination "platform=macOS,arch=$machine" -derivedDataPath "$2" >"$log" 2>&1 &
+NSUnbufferedIO=YES TEST_RUNNER_NSUnbufferedIO=YES xcodebuild test-without-building -xctestrun "$plan" -destination "platform=macOS,arch=$machine" -derivedDataPath "$2" >"$log" 2>&1 &
 run=$!
 limit="${UNIT_TESTS_LIMIT_SECONDS:-360}"
 while kill -0 "$run" 2>/dev/null; do
@@ -59,7 +59,7 @@ while kill -0 "$run" 2>/dev/null; do
     ' "$log" | sort
     for hung in $(pgrep -x xctest || true); do
       sample "$hung" 2 -file "$2/unit-tests-stuck-$hung.txt" >/dev/null 2>&1 || true
-      grep -E "Thread_|Himawari|Vision" "$2/unit-tests-stuck-$hung.txt" | cut -c1-220 | head -200 || true
+      sed -E 's/^[ +!:|]+//' "$2/unit-tests-stuck-$hung.txt" | awk '/Thread_/ { main = /main-thread/ } main || /Thread_|Himawari|Vision/' | cut -c1-220 | head -400 || true
       kill -9 "$hung" 2>/dev/null || true
     done
     kill -9 "$run" 2>/dev/null || true

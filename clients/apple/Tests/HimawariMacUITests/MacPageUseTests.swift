@@ -114,7 +114,7 @@ private final class Asked {
             try await Task.sleep(for: .milliseconds(20))
         }
         let buttons = [30, 50].map { DesignTokens.Mac.listWidth + DesignTokens.Mac.detailPaddingX + $0 }
-        let reached = try await screen.keepClicking(at: buttons, keepingSheets: false) { undone.withLock { !$0.isEmpty } }
+        let reached = try await screen.keepClicking(at: buttons, keepingSheets: false, leavingTop: MacScreen.detailWords) { undone.withLock { !$0.isEmpty } }
         if !reached { screen.describe() }
         #expect(undone.withLock { $0.first } == "later", "the changed thing does not lead to its later change")
     }
