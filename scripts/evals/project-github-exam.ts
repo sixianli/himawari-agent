@@ -195,11 +195,11 @@ export class ExamRepository {
   }
 
   async #main(): Promise<{ readonly commit: string; readonly tree: string }> {
-    const { sha, commit } = await this.#ask<Made & { commit: { tree: Made } }>(
+    const { commit } = await this.#ask<{ readonly commit: Made & { commit: { tree: Made } } }>(
       "GET",
-      `/commits/${this.#exam.defaultBranch}`,
+      `/branches/${this.#exam.defaultBranch}`,
     );
-    return { commit: sha, tree: commit.tree.sha };
+    return { commit: commit.sha, tree: commit.commit.tree.sha };
   }
 
   async #commit(message: string, tree: string, parent?: string): Promise<string> {
