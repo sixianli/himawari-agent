@@ -75,7 +75,7 @@ it("[ADR-0428-D13] 发给模型的规矩写明：说了去记、去查就要在�
   const [work, silence] = ["2. 去办", "3. 不出声"].map((rule) =>
     asked.slice(asked.indexOf(rule), asked.indexOf("\\n", asked.indexOf(rule))),
   );
-  expect(work).toContain("就必须真的调那个工具；不打算调，就不说");
+  expect(work).toContain("就要真的调那个工具；不打算调，就不说");
   expect(silence).toContain("要是你并没有在做，那也是对身边别人说的");
 });
 
