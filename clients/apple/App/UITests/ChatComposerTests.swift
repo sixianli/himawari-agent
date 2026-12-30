@@ -130,7 +130,7 @@ final class ChatComposerTests: XCTestCase {
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
         Thread.sleep(forTimeInterval: 3)
         var besideHimawari = 0.0
-        var besideThePill = 0.0
+        var underThePill = 0.0
         for distance in [170.0, 110.0, 65.0, 95.0, 45.0] {
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)))
             Thread.sleep(forTimeInterval: 1.5)
@@ -142,11 +142,11 @@ final class ChatComposerTests: XCTestCase {
             let left = frame.minX + 12
             XCTAssertLessThan(ink((edge.midY - 6)...(edge.midY + 6), [(edge.minX - 3)...(edge.minX - 1), (edge.maxX + 1)...(edge.maxX + 3)]), 0.01, "words run into the background work pill")
             besideHimawari = max(besideHimawari, ink(mark.midY...mark.maxY, [left...(mark.minX - mark.width / 2)]))
-            besideThePill = max(besideThePill, ink(edge.minY...edge.maxY, [left...(edge.minX - 16)]))
+            underThePill = max(underThePill, ink((edge.maxY + 10)...(edge.maxY + 32), [left...(frame.maxX - 12)]))
         }
         attachScreenshot("chat-top-with-background-work", app: app)
         XCTAssertGreaterThan(besideHimawari, 0.01, "the words beside Himawari are hidden while something is going on in the background")
-        XCTAssertGreaterThan(besideThePill, 0.01, "the words beside the background work pill are hidden")
+        XCTAssertGreaterThan(underThePill, 0.01, "the words right under the background work pill are hidden")
     }
 
     func testHimawariIsLargeAtTheLatestMessageAndMakesRoomForWordsWhileReadingBack() {
