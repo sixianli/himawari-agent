@@ -1577,7 +1577,7 @@ describe("outside events in the main conversation", () => {
     const again = await next.claim();
     if (!again) throw new Error("no claim after the restart");
     const resumed = next.handle(again);
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await expect.poll(() => f.registry.get(runId)).toBeDefined();
     await f.tellOwner.run({
       runId,
       toolCallId: "call-after-restart",

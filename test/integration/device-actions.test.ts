@@ -2932,8 +2932,11 @@ describe("[I-261222-gmc4] a read the device answers slowly or across a short dis
       ...h.perceptionConfiguration.current,
       actionWaitSeconds: 5,
     };
+    const nudges = h.actions.hub.listen(client.deviceId);
+    await nudges.next();
     const again = act("run-1", where);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await nudges.next();
+    nudges.close();
     await devicePost(h, client, "actions/result", { id: device.claimed[0]?.["id"], ...answered() });
     expect(await again).toMatchObject({ done: true, state: "succeeded", evidence: PLACE });
     expect(await rows(h)).toHaveLength(1);
