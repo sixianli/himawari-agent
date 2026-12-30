@@ -12,7 +12,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -22,6 +21,7 @@ import {
   retiredMailAddresses,
   retireMailAddresses,
 } from "../../apps/agent-service/src/retired-mail-addresses.ts";
+import { ownPort } from "../../packages/runtime-sandbox/test/own-port.ts";
 
 const repository = path.resolve(import.meta.dirname, "../..");
 const accountDirectory = path.join(repository, "scripts/operations/account");
@@ -135,21 +135,13 @@ if arguments[0] == "init":
     open(state + "/authority.json", "w").write("{}")
 `;
 
-async function freePort() {
-  const server = createServer();
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address();
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
-
 async function machine({ closing, progress, ready = true } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), "account-erase-"));
   directories.push(root);
   const dataRoot = path.join(root, "var/lib/himawari");
   const stateRoot = path.join(dataRoot, "state");
   const at = (...parts) => path.join(root, ...parts);
-  const port = await freePort();
+  const port = await ownPort();
   if (ready) {
     put(at("web/health/ready"), "{}");
     const server = spawn(
