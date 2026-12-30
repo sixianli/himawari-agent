@@ -124,12 +124,10 @@
 "chat.skill.used" = "スキル %@ を使用";
 "chat.skill.remove" = "スキル %@ を外す";
 "chat.copied" = "コピーしました";
-"background.capsule" = "バックグラウンドで進行中 · %d 件";
-"background.capsule.over" = "%d 件が予算オーバー";
 "background.title" = "バックグラウンドで進行中";
 "background.waiting" = "%d 件が同意待ち";
-"background.waiting.all" = "· 全部で %d 件";
 "background.stopJob" = "これを止める";
+"background.stopThis" = "やめる：%@";
 "background.allDone" = "すべて終わりました";
 "background.underWay" = "進行中";
 "background.doneToday" = "今日終わったこと";
@@ -185,9 +183,9 @@
 "chat.attachment.counter" = "%d / %d";
 "chat.file.tile.unreadable" = "読めません";
 "chat.file.tile.paused" = "接続待ち";
-"tasks.title" = "すべてのタスク";
 "tasks.door" = "タスク";
-"tasks.door.waiting" = "タスク、%d 件が同意待ち";
+"tasks.door.waiting" = "タスク、%d 件があなたの返事待ち";
+"tasks.door.working" = "タスク、%d 件を進行中";
 "tasks.empty" = "まだ何も頼んでいません";
 "tasks.round.asked" = "あなたの言葉";
 "tasks.round.steps" = "手順";

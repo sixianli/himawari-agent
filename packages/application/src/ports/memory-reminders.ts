@@ -8,10 +8,13 @@ export interface MemoryReminderSchedule {
   readonly timeZone: string | null;
 }
 
+export const MEMORY_REMINDER_TITLE_LIMIT = 20;
+
 export type MemoryReminderCreator = "owner" | "self";
 
 export interface MemoryReminder extends MemoryReminderSchedule {
   readonly id: string;
+  readonly title: string | null;
   readonly createdBy: MemoryReminderCreator;
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;

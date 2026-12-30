@@ -2,11 +2,10 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
-struct MacChromeCard: View {
+struct ThreeAnswerCard: View {
     var place = ConsentPlace.page
     let model: DeviceActionsModel
     let approval: PendingApproval
-    let macChrome: PendingApproval.MacChrome
 
     var body: some View {
         ConsentFrame(place: place, notice: model.notices[approval.id]?.text) {
@@ -14,7 +13,7 @@ struct MacChromeCard: View {
                 Text(approval.title)
                     .hmType(DesignTokens.TypeScale.navTitle)
                     .foregroundStyle(Color.hmText)
-                    .accessibilityIdentifier("macChrome.title")
+                    .accessibilityIdentifier(approval.answersId("title"))
                 if let reason = approval.display?.bodyPreview {
                     Text(reason)
                         .hmType(DesignTokens.TypeScale.secondary)
@@ -26,15 +25,14 @@ struct MacChromeCard: View {
         } extra: {
             if let card = approval.display?.card { ApprovalCardFacts(card: card) }
         } answers: {
-            MacChromeActions(model: model, approval: approval, macChrome: macChrome)
+            ThreeAnswers(model: model, approval: approval)
         }
     }
 }
 
-struct MacChromeActions: View {
+struct ThreeAnswers: View {
     let model: DeviceActionsModel
     let approval: PendingApproval
-    let macChrome: PendingApproval.MacChrome
     var answered: () -> Void = {}
 
     var body: some View {
@@ -45,8 +43,8 @@ struct MacChromeActions: View {
             .prominentButton()
             .controlSize(.large)
             .buttonSizing(.flexible)
-            .accessibilityIdentifier("macChrome.confirm")
-            MacChromeOtherWay(model: model, approval: approval, macChrome: macChrome, answered: answered)
+            .accessibilityIdentifier(approval.answersId("confirm"))
+            MiddleAnswer(model: model, approval: approval, answered: answered)
                 .buttonStyle(.glass)
                 .controlSize(.large)
                 .buttonSizing(.flexible)
@@ -56,7 +54,7 @@ struct MacChromeActions: View {
             .buttonStyle(.glass)
             .controlSize(.large)
             .buttonSizing(.flexible)
-            .accessibilityIdentifier("macChrome.decline")
+            .accessibilityIdentifier(approval.answersId("decline"))
         }
         .disabled(model.busy.contains(approval.id))
     }
@@ -68,15 +66,14 @@ struct MacChromeActions: View {
     }
 }
 
-struct MacChromeOtherWay: View {
+struct MiddleAnswer: View {
     let model: DeviceActionsModel
     let approval: PendingApproval
-    let macChrome: PendingApproval.MacChrome
     var answered: () -> Void = {}
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        if macChrome.isAway {
+        if let macChrome = approval.display?.macChrome, macChrome.isAway {
             if let page = macChrome.page {
                 Button(L.text("macChrome.openMyself")) {
                     openURL(page)
@@ -85,10 +82,10 @@ struct MacChromeOtherWay: View {
                 .accessibilityIdentifier("macChrome.openMyself")
             }
         } else if approval.allowanceChoices(days: model.allowanceDays).contains(.always) {
-            Button(L.text("macChrome.always")) {
+            Button(approval.display?.card?.always ?? L.text("macChrome.always")) {
                 answer { await model.respond(approval, approved: true, allowFor: .always) }
             }
-            .accessibilityIdentifier("macChrome.always")
+            .accessibilityIdentifier(approval.answersId("always"))
         }
     }
 
@@ -96,5 +93,13 @@ struct MacChromeOtherWay: View {
         Task {
             if await send() { answered() }
         }
+    }
+}
+
+extension PendingApproval {
+    var hasThreeAnswers: Bool { display?.macChrome != nil || display?.card?.always != nil }
+
+    fileprivate func answersId(_ part: String) -> String {
+        "\(display?.macChrome == nil ? "threeAnswers" : "macChrome").\(part)"
     }
 }

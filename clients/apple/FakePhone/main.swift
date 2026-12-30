@@ -7,6 +7,15 @@ final class Newest: @unchecked Sendable {
     init(_ picture: PhonePicture) { self.picture = picture }
 }
 
+final class Mark: @unchecked Sendable {
+    private var used = false
+
+    func first() -> Bool {
+        defer { used = true }
+        return !used
+    }
+}
+
 nonisolated func check(_ holds: Bool, _ words: String) throws {
     if !holds { throw Wrong(words: words) }
 }
@@ -243,6 +252,116 @@ cases += [
         let outcome = try await errand.act(on: picture.id, steps: [.type("甲"), .tap(spot(phone.scene.target))], riskyButtons: [])
         try check(phone.touches == 0 && outcome.done == 1 && outcome.refusal == .targetChanged, "弹窗上来还点了")
         return "一下没点：targetChanged"
+    }),
+]
+
+final class FakeEyes: PhoneEyes, @unchecked Sendable {
+    let phone: FakePhone
+    let decide: @Sendable (FakePhone, FakeFrame, [PhoneStepDone]) async throws -> PhoneDecision
+    private(set) var asked = 0
+    private(set) var told: [PhoneStepDone] = []
+
+    init(_ phone: FakePhone, _ decide: @escaping @Sendable (FakePhone, FakeFrame, [PhoneStepDone]) async throws -> PhoneDecision) {
+        self.phone = phone
+        self.decide = decide
+    }
+
+    func next(on frame: any ScreenFrame, done: [PhoneStepDone]) async throws -> PhoneDecision {
+        asked += 1
+        told = done
+        return try await decide(phone, frame as! FakeFrame, done)
+    }
+}
+
+nonisolated func lookUp(_ manners: PhoneManners = PhoneManners(), minutes: Double = 5, _ decide: @escaping @Sendable (FakePhone, FakeFrame, [PhoneStepDone]) async throws -> PhoneDecision) async -> (PhoneLookUpReport, FakePhone, FakeEyes) {
+    let phone = FakePhone(manners)
+    let errand = PhoneErrand(hand: phone, face: FakePhone.face, time: phone)
+    phone.errand = errand
+    await phone.pause(0.5)
+    let eyes = FakeEyes(phone, decide)
+    let report = await PhoneLookUp(errand: errand, eyes: eyes, time: phone).run(until: phone.now + minutes * 60)
+    return (report, phone, eyes)
+}
+
+let openIt = PhoneDecision.steps([.tap(ScreenSpot(x: 0.5, y: 0.4))], risky: [], note: "打开 App", last: nil)
+
+cases += [
+    Case("从头到尾：打开 App、点五下、查到", {
+        let (report, phone, eyes) = await lookUp { phone, _, done in
+            await phone.pause(3)
+            if done.isEmpty { return openIt }
+            if phone.hits == 5 { return .answer("第六页", last: .worked) }
+            return .steps([.tap(spot(phone.scene.target))], risky: [], note: "第 \(done.count) 下", last: .worked)
+        }
+        try check(report.result == .answer("第六页") && report.end == .finished, "\(report)")
+        try check(phone.hits == 5 && phone.letGo == 1, "点中 \(phone.hits)，松手 \(phone.letGo)")
+        try check(report.steps == ["打开 App"] + (1 ... 5).map { "第 \($0) 下" }, "\(report.steps)")
+        try check(report.tally.taps == 6 && report.tally.hits == 6 && report.looks == eyes.asked && report.slowestLook >= 3, "\(report)")
+        return "查到，6 点 6 中"
+    }),
+    Case("从头到尾：会改东西的不做", {
+        let (report, phone, _) = await lookUp { _, _, _ in .stuck(why: "would_change", words: "要先登录", last: nil) }
+        try check(report.result == .stuck(why: "would_change", words: "要先登录") && phone.touches == 0 && phone.letGo == 1, "\(report)")
+        return "一下没点，说了原因"
+    }),
+    Case("从头到尾：想的时候按停", {
+        let (report, phone, _) = await lookUp { phone, _, _ in
+            await phone.errand.stop(.ownerStopped)
+            try await Task.sleep(for: .seconds(30))
+            return openIt
+        }
+        try check(report.result == .ended(.ownerStopped) && report.end == .ownerStopped && phone.touches == 0 && phone.letGo == 1, "\(report)")
+        return "马上停，一下没点"
+    }),
+    Case("从头到尾：画面盖不住就不发", {
+        let (report, phone, _) = await lookUp { _, _, _ in throw PhoneEyesFailure.mayHoldSecrets }
+        try check(report.end == .notCovered && phone.touches == 0, "\(report)")
+        return "停了：notCovered"
+    }),
+    Case("从头到尾：断网一次接着做", {
+        let (report, _, eyes) = await lookUp { _, _, done in
+            struct Dropped: Error {}
+            if done.isEmpty { return openIt }
+            throw Dropped()
+        }
+        try check(report.end == .noAnswer && eyes.asked == 4 && report.steps == ["打开 App"], "\(report)")
+        let once = Mark()
+        let (kept, _, _) = await lookUp { _, _, _ in
+            if once.first() { throw PhoneEyesFailure.unanswered }
+            return .answer("好", last: nil)
+        }
+        try check(kept.result == .answer("好"), "\(kept)")
+        return "一次没答接着做，三次没答就停"
+    }),
+    Case("从头到尾：到时间就停", {
+        let (report, phone, _) = await lookUp(minutes: 1) { phone, _, done in
+            await phone.pause(20)
+            return done.isEmpty ? openIt : .steps([.tap(spot(phone.scene.target))], risky: [], note: "再点", last: .worked)
+        }
+        try check(report.end == .outOfTime && phone.letGo == 1, "\(report)")
+        return "停了：outOfTime"
+    }),
+    Case("从头到尾：没点成的告诉它为什么", {
+        let (report, _, eyes) = await lookUp { _, _, done in
+            if done.isEmpty { return .steps([.tap(ScreenSpot(x: 0.5, y: 0.02))], risky: [], note: "点状态栏", last: nil) }
+            return .stuck(why: "cannot", words: "点不了", last: nil)
+        }
+        try check(eyes.told == [PhoneStepDone(note: "点状态栏", outcome: .refused, detail: "outOfReach")] && report.steps.isEmpty, "\(eyes.told)")
+        return "说了 outOfReach"
+    }),
+    Case("该停：同一个原因连着两次", {
+        var route = PhoneRouteHealth()
+        route.note(.noPictures, appVersion: "1")
+        route.note(.ownerStopped, appVersion: "1")
+        try check(!route.isPaused(appVersion: "1"), "一次就停用了")
+        route.note(.noPictures, appVersion: "1")
+        try check(route.isPaused(appVersion: "1") && !route.isPaused(appVersion: "2"), "没停用，或者换了版本还停着")
+        route.note(.finished, appVersion: "1")
+        try check(!route.isPaused(appVersion: "1"), "成了一次还停着")
+        route.note(.boardGone, appVersion: "1")
+        route.note(.noEffect, appVersion: "1")
+        try check(!route.isPaused(appVersion: "1"), "原因不同也停用了")
+        return "两次同因停用，换版本或成了就恢复"
     }),
 ]
 

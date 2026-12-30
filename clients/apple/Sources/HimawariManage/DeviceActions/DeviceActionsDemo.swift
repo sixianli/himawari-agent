@@ -40,6 +40,10 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.askedInLine, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
+    static func demoLetterToHotel() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.letterToHotel, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+    }
+
     static func demoBooking() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.booking, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
@@ -95,6 +99,10 @@ public extension DeviceActionsModel {
 
     static func demoOnlineSubmit() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.onlineSubmit, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+    }
+
+    static func demoPhoneApp() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.phoneApp, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
     static func demoMacChrome(away: Bool) -> DeviceActionsModel {
@@ -157,6 +165,19 @@ enum DeviceActionsDemo {
                  "intentId":"always-ask:held","actionKind":"DELETE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["context_external_content","run_source_external_event"]},
        "confirmLabel":{"zh-CN":"同意删除","en":"Delete","ja":"削除する"},
        "declineLabel":{"zh-CN":"不要","en":"Don't","ja":"やめる"}}
+    ]
+    """)
+
+    static let letterToHotel: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_hotel","revision":1,"status":"pending","semanticSnapshotHash":"h7","finalRisk":"high",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-30T09:20:00.000Z","expiresAt":"2026-12-31T09:20:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"把这封信发给青木酒店？","bodyPreview":"问能不能 12:00 提前入住",
+                  "askedBecause":{"kind":"no_rule_allows"},"origin":{"threadId":"thr_demo_hotel","threadTitle":"青木酒店"}},
+       "intent":{"capabilityRef":"mail.send","operation":"send","threadId":"thr_demo_hotel","runId":"run_demo_hotel",
+                 "intentId":"always-ask:mail","actionKind":"SEND","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]},
+       "confirmLabel":{"zh-CN":"同意发出","en":"Send","ja":"送信"},
+       "declineLabel":{"zh-CN":"不发","en":"Don't send","ja":"送らない"}}
     ]
     """)
 
@@ -347,6 +368,19 @@ enum DeviceActionsDemo {
                           "warnings":[],"fields":[],"confirm":"只这一次","decline":"不用"}},
        "intent":{"capabilityRef":"owner.browser.public","operation":"sign_in","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-mac-chrome",
                  "intentId":"owner-scope:mac-chrome","actionKind":"READ","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
+    ]
+    """)
+
+    static let phoneApp: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_phone_app","revision":1,"status":"pending","semanticSnapshotHash":"apr_demo_phone_app","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-31T09:11:00.000Z","expiresAt":"9999-12-31T23:59:59.999Z","decidedAt":null,
+       "display":{"displayTitle":"用你的手机操作“设置”，只看只查","bodyPreview":"这个只能在你手机的 App 里看。我来点，约 1 分钟，这期间手机先别用。","askedBecause":{"kind":"no_rule_allows"},
+                  "origin":null,
+                  "card":{"rows":[{"label":"要查","value":"手机还剩多少空间"},{"label":"会看到","value":"整个屏幕，看完就丢，不存画面"}],
+                          "warnings":[],"fields":[],"confirm":"只这一次","always":"以后都行","decline":"不用"}},
+       "intent":{"capabilityRef":"owner.device.action","operation":"phone_apps.look_up","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-phone-app",
+                 "intentId":"owner-scope:phone-app","actionKind":"READ","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
     ]
     """)
 

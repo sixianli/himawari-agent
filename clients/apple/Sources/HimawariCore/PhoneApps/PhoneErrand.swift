@@ -52,11 +52,15 @@ public enum PhoneErrandEnd: String, Sendable, Equatable {
     case phoneCall
     case locked
     case recordingStopped
+    case notShared
     case boardGone
     case handNotFelt
     case noEffect
     case typedWrong
     case noPictures
+    case noAnswer
+    case notCovered
+    case outOfTime
 }
 
 public enum PhoneRefusal: String, Sendable, Equatable {
@@ -114,6 +118,7 @@ public actor PhoneErrand {
     static let ineffectiveInARow = 3
     static let glance: TimeInterval = 0.05
     static let longestTypedBytes = 160
+    static let mostTypedParts = 5
 
     private let hand: any PhoneHand
     private let time: any PhoneTime
@@ -124,6 +129,7 @@ public actor PhoneErrand {
     private var moving = false
     private var watchingOwner = false
     private var over: PhoneErrandEnd?
+    private var waitingForEnd: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var ready = false
     private var awaitingResult: HandOrder?
     private var spotWithoutEffect: ScreenSpot?
@@ -157,7 +163,30 @@ public actor PhoneErrand {
         guard over == nil else { return }
         over = end
         picture = nil
+        for waiting in waitingForEnd.values { waiting.resume() }
+        waitingForEnd = [:]
         await hand.letGo()
+    }
+
+    public func untilOver() async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { waiting in
+                if over != nil || Task.isCancelled { waiting.resume() } else { waitingForEnd[id] = waiting }
+            }
+        } onCancel: {
+            Task { await self.stopWaiting(id) }
+        }
+    }
+
+    private func stopWaiting(_ id: UUID) {
+        waitingForEnd.removeValue(forKey: id)?.resume()
+    }
+
+    public func judge(_ result: LastStepResult?) async throws {
+        try stillReady()
+        guard !moving else { throw PhoneErrandBusy() }
+        try await learn(result)
     }
 
     public func begin() async throws -> PhonePicture {
@@ -203,7 +232,7 @@ public actor PhoneErrand {
         guard let seen = picture, seen.id == pictureId else { return try await refuse(.oldPicture, done: 0, changed: false) }
         picture = nil
         watchingOwner = true
-        guard !steps.isEmpty, steps.count <= Self.mostSteps, riskyButtons.allSatisfy(\.isReal) else {
+        guard !steps.isEmpty, Self.moves(in: steps) <= Self.mostSteps, riskyButtons.allSatisfy(\.isReal) else {
             return try await refuse(.unclearRequest, done: 0, changed: false)
         }
         var changed = false
@@ -236,6 +265,21 @@ public actor PhoneErrand {
         return PhoneStepsOutcome(done: steps.count, refusal: nil, unheard: false, changed: changed, picture: try show())
     }
 
+    private static func moves(in steps: [HandOrder]) -> Int {
+        var count = 0
+        var typing = false
+        for step in steps {
+            guard case .type = step else {
+                count += 1
+                typing = false
+                continue
+            }
+            if !typing { count += 1 }
+            typing = true
+        }
+        return count
+    }
+
     public static func typing(_ text: String) -> [HandOrder]? {
         guard !text.isEmpty, text.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F }) else { return nil }
         var parts: [String] = [""]
@@ -244,7 +288,7 @@ public actor PhoneErrand {
             if parts[parts.count - 1].utf8.count + letter.utf8.count > longestTypedBytes { parts.append("") }
             parts[parts.count - 1].append(letter)
         }
-        return parts.count <= mostSteps - 1 ? parts.map(HandOrder.type) : nil
+        return parts.count <= mostTypedParts ? parts.map(HandOrder.type) : nil
     }
 
     private func refusal(for step: HandOrder, first: Bool, seen: PhonePicture, riskyButtons: [ScreenBox], changed: Bool) -> PhoneRefusal? {

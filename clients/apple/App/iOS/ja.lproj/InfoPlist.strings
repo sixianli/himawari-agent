@@ -14,3 +14,4 @@
 "NSHealthUpdateUsageDescription" = "Himawari はヘルスケアデータを読み取るだけで、ヘルスケア App には何も書き込みません。";
 "NSPhotoLibraryUsageDescription" = "撮ったものやスクリーンショットについて聞くと、その場で写真を探し、選んだものだけを取り出します。「+」で選んだ写真は Himawari に送ります。";
 "CurrentLocation" = "「今どこ」「近くに何がある」と聞かれたとき、正確に答えるには正確な位置情報が必要です。";
+"NSBluetoothAlwaysUsageDescription" = "ほかのアプリで調べものをするとき、この iPhone をタップする小さなボードを起こします。普段は接続しません。";

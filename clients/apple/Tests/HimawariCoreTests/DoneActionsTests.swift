@@ -136,4 +136,23 @@ import Testing
         #expect(entries[1].undoAction == nil)
         #expect(entries[1].thing?.open?.timerId == nil)
     }
+
+    @Test func whatOneRunChangedTodayIsOneThingDoneAndMemoriesAndUndoneOnesAreNot() throws {
+        let day = Date(timeIntervalSince1970: 1_797_217_200)
+        func entry(_ id: String, tool: String = "device_action", run: String? = nil, state: DoneAction.State = .done, undo: DoneAction.Undo = .none, hoursAgo: Double = 0) -> DoneAction {
+            DoneAction(entryId: id, threadId: "t", tool: tool, detail: DoneAction.Detail(zh: id, en: id, ja: id), state: state, undo: undo, createdAt: day.addingTimeInterval(-hoursAgo * 3_600), runId: run, thing: DoneAction.Thing(text: DoneAction.Detail(zh: id, en: id, ja: id)))
+        }
+        let rounds = DoneActionList.rounds([
+            entry("move", run: "r1", undo: .available, hoursAgo: 2),
+            entry("tell", run: "r1", hoursAgo: 1),
+            entry("alone"),
+            entry("memory", tool: "memory_update", run: "r2"),
+            entry("taken back", undo: .undone),
+            entry("not yet", state: .waiting),
+            entry("yesterday", hoursAgo: 24),
+        ], on: day, calendar: tokyo)
+        #expect(rounds.map(\.id) == ["alone", "r1"])
+        #expect(rounds[1].entries.map(\.entryId) == ["tell", "move"])
+        #expect(rounds.map(\.canUndo) == [false, true])
+    }
 }

@@ -12,7 +12,6 @@ struct CallSightWindow: View {
 
     let sight: CallSight
     let size: Size
-    let underTasks: CGFloat
     let pills: CGFloat
     let underFlower: Bool
     let picture: AnyView
@@ -32,7 +31,7 @@ struct CallSightWindow: View {
 
     private var top: CGFloat {
         let flower = underFlower && (size == .card || pills > 0) ? sides.side(atLatest: true) + DesignTokens.Chat.puckBannerGap : 0
-        return max(underTasks, DesignTokens.Chat.puckTop + flower + pills)
+        return DesignTokens.Chat.puckTop + flower + pills
     }
 
     private func cardHeight(in height: CGFloat) -> CGFloat {

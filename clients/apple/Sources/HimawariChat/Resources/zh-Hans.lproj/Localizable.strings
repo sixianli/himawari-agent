@@ -124,12 +124,10 @@
 "chat.skill.used" = "用了技能 %@";
 "chat.skill.remove" = "不用技能 %@";
 "chat.copied" = "已复制";
-"background.capsule" = "后台在办 · %d 件";
-"background.capsule.over" = "%d 件超预算";
 "background.title" = "后台在办";
 "background.waiting" = "%d 件等你同意";
-"background.waiting.all" = "· 共 %d 件在办";
 "background.stopJob" = "停掉这件";
+"background.stopThis" = "停掉：%@";
 "background.allDone" = "都办完了";
 "background.underWay" = "正在做";
 "background.doneToday" = "今天做完的";
@@ -185,9 +183,9 @@
 "chat.attachment.counter" = "%d / %d";
 "chat.file.tile.unreadable" = "读不到";
 "chat.file.tile.paused" = "等联网";
-"tasks.title" = "全部任务";
 "tasks.door" = "任务";
-"tasks.door.waiting" = "任务，%d 件等你同意";
+"tasks.door.waiting" = "任务，%d 件等你";
+"tasks.door.working" = "任务，%d 件在做";
 "tasks.empty" = "还没有交代过事";
 "tasks.round.asked" = "你说的";
 "tasks.round.steps" = "每一步";
