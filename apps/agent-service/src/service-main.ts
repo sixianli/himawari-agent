@@ -383,7 +383,7 @@ import {
   replaceWaitingCard,
 } from "./production-waiting-cards.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
-import { otherRouteOf, quickestRouteOf } from "./quick-routes.js";
+import { quickestRouteOf, routeWhenStuck } from "./quick-routes.js";
 import { retiredMailAddresses } from "./retired-mail-addresses.js";
 import { ModelOutageBreaker } from "./retry-backoff.js";
 import {
@@ -4737,7 +4737,8 @@ export async function startTenantRuntime(
           recheck: (modelRef) => availability.recheck([modelRef]),
         },
         answersInTime: {
-          otherRoute: (modelRef) => otherRouteOf(modelRef, conversationModels()),
+          otherRoute: (modelRef) =>
+            routeWhenStuck(modelRef, conversationModels(), planBrake?.state().on ?? false),
           ...(tellThought ? { tellThought } : {}),
           onOtherRouteAsked: (request, modelRef) => {
             live.routeSwitched(request.runId);
