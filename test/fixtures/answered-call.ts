@@ -116,6 +116,7 @@ export async function answeredCall(
   options: {
     readonly tokensPerSecond?: number;
     readonly ear?: VoiceCallServerOptions["ear"];
+    readonly sees?: boolean;
     readonly answersInTime?: Options["answersInTime"];
     readonly recall?: Pick<Options, "conversationRecall" | "recallPick" | "searchMemoriesAhead">;
     readonly storedTexts?: Readonly<Record<string, string>> | undefined;
@@ -136,6 +137,7 @@ export async function answeredCall(
     live,
     readAloud: (runId) => openingLine.readAloud(runId),
     ...(options.ear ? { ear: options.ear } : {}),
+    ...(options.sees ? { sees: true } : {}),
     ahead: {
       begin: (sentence) =>
         runs?.askAhead({
@@ -239,12 +241,14 @@ export async function answeredCall(
     h.clock.advance(now - passed);
     passed = now;
   }, TICK_MS);
-  const phone = await server.dial(randomUUID());
+  const callId = randomUUID();
+  const phone = await server.dial(callId);
   await phone.hears("state");
   return {
     ...server,
     failures: () => [...failures, ...server.failures],
     phone,
+    callId,
     ahead,
     ran,
     requests: model.observed,
