@@ -1561,6 +1561,33 @@ final class SettingsPagesTests: XCTestCase {
         attachScreenshot("phone-folders-off", app: app)
     }
 
+    func testTheMacMessagesPageSaysItsStateAndDeletingTheServerCopyRemovesIt() {
+        let app = DemoApp.launch("next-15-her-mac-messages")
+        let kept = app.descendants(matching: .any).matching(identifier: "mac-messages.kept").firstMatch
+        let delete = app.buttons["删掉备份"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 10), "the server's copy can't be deleted")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "这台 Mac")).firstMatch.exists, "the page does not say where messages are switched on and off")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "最近 30 天的备份")).firstMatch.exists, "the page does not say how long the copy goes back")
+        XCTAssertEqual(app.switches.count, 0, "the page offers a switch that only works on the Mac")
+        attachScreenshot("mac-messages", app: app)
+        delete.tap()
+        XCTAssertTrue(delete.waitForNonExistence(timeout: 5), "the copy can still be deleted after it is gone")
+        XCTAssertTrue(kept.exists, "the row about the copy went away instead of saying there is none")
+        attachScreenshot("mac-messages-deleted", app: app)
+    }
+
+    func testTheMacFoldersPageListsEachFolderWithWhatMayBeDoneThere() {
+        let app = DemoApp.launch("next-15-her-mac-folders")
+        let row = { (name: String, access: String) in
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", name, access)).firstMatch
+        }
+        XCTAssertTrue(row("工作", "只能看").waitForExistence(timeout: 10), "the folder that is only read is not listed as such")
+        XCTAssertTrue(row("下载", "能看能改").exists, "the folder that may be changed is not listed as such")
+        XCTAssertFalse(app.staticTexts["还没有"].exists, "the page says there is no folder while listing two")
+        XCTAssertFalse(app.buttons["添加文件夹"].exists, "the phone offers to add a folder on the Mac")
+        attachScreenshot("mac-folders", app: app)
+    }
+
     func testAFolderSaysWhatChangingMeansOnlyOnceItMayBeChanged() {
         let app = DemoApp.launch("next-15-her-phone-folder")
         let note = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "删文件每次都问")).firstMatch
@@ -1583,6 +1610,27 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "租、合同")).firstMatch.exists, "the step does not say which words it looked for")
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh("HimawariChat", "tasks.files.changed"))).firstMatch.exists, "the step names a condition that was not asked for")
         attachScreenshot("file-search-step", app: app)
+    }
+
+    func testAMessageSearchStepShowsWhereItLookedAndEveryLineItRead() {
+        let app = DemoApp.launch("next-8-step-messages")
+        let lines = app.descendants(matching: .any).matching(identifier: "tasks.messages.line")
+        let line = lines.matching(NSPredicate(format: "label CONTAINS %@", "周六下午三点到")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the step does not list the message it found")
+        XCTAssertTrue(line.label.contains("王先生") && line.label.contains("搬家小队"), "the line does not say who said it and in which group: \(line.label)")
+        XCTAssertTrue(lines.matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh("HimawariChat", "tasks.messages.you"))).firstMatch.exists, "the owner's own line is not marked as theirs")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh("HimawariChat", "tasks.messages.mac"))).firstMatch.exists, "the step does not say it looked on the Mac")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh("HimawariChat", "tasks.messages.macAway"))).firstMatch.exists, "the step says the Mac was away")
+        attachScreenshot("message-search-step", app: app)
+    }
+
+    func testAMessageSearchStepWithTheMacAwaySaysOnlyTheRecentCopyWasSearched() {
+        let app = DemoApp.launch("next-8-step-messages-away")
+        let away = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh("HimawariChat", "tasks.messages.macAway"))).firstMatch
+        XCTAssertTrue(away.waitForExistence(timeout: 10), "the step does not say the Mac was not connected")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh("HimawariChat", "tasks.messages.recentNone"))).firstMatch.exists, "the step does not say the recent copy had nothing")
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "tasks.messages.line").firstMatch.exists, "a message is listed although none was found")
+        attachScreenshot("message-search-step-away", app: app)
     }
 
     func testTheRemindersPageOffersTheSameThreeAnswers() {

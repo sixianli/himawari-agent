@@ -24,9 +24,9 @@
 "notice.undo" = "Undo";
 "notice.reveal" = "Show in Finder";
 "settings.title" = "Himawari";
-"settings.folders" = "Folders it can use";
-"settings.folder.read" = "Read only";
-"settings.folder.readWrite" = "Read and change";
+"settings.folders" = "Folders It Can Look In";
+"settings.folder.read" = "Can view";
+"settings.folder.readWrite" = "Can view and change";
 "settings.folder.add" = "Add folder";
 "settings.folder.remove" = "Remove";
 "settings.folder.missing" = "This folder can't be found";
@@ -37,7 +37,7 @@
 "settings.apps.remove" = "Remove";
 "settings.sees" = "What it can see";
 "settings.sees.frontmost" = "Which app and file I'm using";
-"settings.sees.messages" = "Messages on this Mac";
+"settings.sees.messages" = "Messages";
 "settings.sees.needsAccessibility" = "Allow Himawari in System Settings › Privacy & Security › Accessibility";
 "settings.sees.openAccessibility" = "Open";
 "settings.sees.needsFullDisk" = "Himawari doesn’t have Full Disk Access yet, so it can’t read Messages";
@@ -49,7 +49,11 @@
 "settings.sees.messages.cannotRead" = "Couldn’t open the Messages database; will try again";
 "settings.sees.messages.unknownLayout" = "This Mac’s Messages database looks different (missing %@), so it isn’t read";
 "settings.sees.messages.cannotSend" = "Messages weren’t sent; they’ll go up once the server is reachable, nothing is skipped";
-"settings.sees.messages.fromNow" = "Only new messages from now on; nothing older, never sends or marks as read";
+"settings.folders.note" = "It looks by name and by the words inside. It can't see anything that isn't listed. It keeps a copy before changing a file and always asks before deleting.";
+"settings.folders.failed" = "Couldn't make the change. Try again";
+"settings.sees.messages.kinds" = "SMS and iMessage";
+"settings.sees.messages.on" = "On. Older messages can be found too";
+"settings.sees.messages.note" = "It only reads Messages: never sends, never marks as read. New ones stay on the server for 30 days, for when your Mac is asleep.";
 "settings.shortcut" = "Shortcut to call it";
 "settings.shortcut.taken" = "Another app is using it. Pick another";
 "settings.shortcut.record" = "Press the new shortcut";

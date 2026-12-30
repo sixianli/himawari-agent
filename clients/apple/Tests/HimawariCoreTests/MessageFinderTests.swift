@@ -234,3 +234,36 @@ private final class MessagesFile {
     }
 }
 #endif
+
+@Suite("[MESSAGES] 步骤页里的找信息")
+struct MessageSearchStepTests {
+    private func step(_ input: String, output: String? = nil) -> ProcessStep {
+        ProcessStep(id: UUID().uuidString, title: "", icon: .world, phase: .completed, startedAt: Date(), endedAt: Date(), input: input, tool: "device_action", output: output)
+    }
+
+    @Test("写得出和谁、按什么找的，看过的每条是谁在哪个群什么时候说的")
+    func found() throws {
+        let output = #"{"done":true,"evidence":{"done":{"found":1,"passages":[{"chatId":"c","group":true,"name":"搬家小队","with":["王先生"],"lines":[{"at":"2026-11-02T10:01","fromMe":true,"text":"几点？"},{"at":"2026-11-02T10:02","from":"王先生","text":"三点","hit":true}]},{"chatId":"d","group":false,"with":["小林"],"lines":[{"at":"2026-11-03T08:00","from":"小林","text":"三点见"}]}]}}}"#
+        let search = try #require(MessageSearchStep(step(#"{"action":"messages.find","arguments":{"people":["房东"],"words":["三点"],"from":"2026-11-01T00:00"}}"#, output: output)))
+        #expect(search.place == .mac && search.people == ["房东"] && search.words == ["三点"] && search.from != nil && search.to == nil)
+        #expect(search.lines.map(\.text) == ["几点？", "三点", "三点见"])
+        #expect(search.lines.map(\.sender) == [nil, "王先生", "小林"] && search.lines.map(\.group) == ["搬家小队", "搬家小队", nil])
+        #expect(search.lines[1].at == DeviceActionTime.localDate("2026-11-02T10:02"))
+    }
+
+    @Test("Mac 没连上时写只查了最近几天的备份")
+    func away() throws {
+        let input = #"{"action":"messages.find","arguments":{}}"#
+        let search = try #require(MessageSearchStep(step(input, output: #"{"done":false,"state":"mac_unreadable","recent":{"days":30,"messages":[{"at":"2026-12-29 09:30","from":"+81","text":"到了"}],"truncated":false}}"#)))
+        #expect(search.place == .recentOnly(days: 30) && search.lines.map(\.text) == ["到了"])
+        #expect(search.lines.first?.at == DeviceActionTime.localDate("2026-12-29T09:30"))
+    }
+
+    @Test("[reverse] 开关关着、还没有结果或别的动作，不说在 Mac 上找过")
+    func nowhere() {
+        let input = #"{"action":"messages.find","arguments":{}}"#
+        #expect(MessageSearchStep(step(input, output: #"{"done":false,"state":"switched_off"}"#))?.place == .nowhere)
+        #expect(MessageSearchStep(step(input))?.place == .nowhere)
+        #expect(MessageSearchStep(step(#"{"action":"files.find","arguments":{}}"#)) == nil)
+    }
+}

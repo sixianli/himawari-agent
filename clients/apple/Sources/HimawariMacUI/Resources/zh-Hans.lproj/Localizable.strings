@@ -24,9 +24,9 @@
 "notice.undo" = "撤销";
 "notice.reveal" = "在访达里看";
 "settings.title" = "Himawari";
-"settings.folders" = "Himawari 能动的文件夹";
-"settings.folder.read" = "只读";
-"settings.folder.readWrite" = "能读能改";
+"settings.folders" = "能找的文件夹";
+"settings.folder.read" = "只能看";
+"settings.folder.readWrite" = "能看能改";
 "settings.folder.add" = "添加文件夹";
 "settings.folder.remove" = "移除";
 "settings.folder.missing" = "找不到这个文件夹了";
@@ -37,7 +37,7 @@
 "settings.apps.remove" = "移除";
 "settings.sees" = "Himawari 能看到的";
 "settings.sees.frontmost" = "我正在用哪个 App、哪个文件";
-"settings.sees.messages" = "Mac 上的短信";
+"settings.sees.messages" = "信息";
 "settings.sees.needsAccessibility" = "要在“系统设置 › 隐私与安全性 › 辅助功能”里允许 Himawari";
 "settings.sees.openAccessibility" = "去打开";
 "settings.sees.needsFullDisk" = "还没有完全磁盘访问权限，读不了短信";
@@ -49,7 +49,11 @@
 "settings.sees.messages.cannotRead" = "打不开信息数据库，下次再试";
 "settings.sees.messages.unknownLayout" = "这台 Mac 的信息数据库认不出（少了 %@），先不读";
 "settings.sees.messages.cannotSend" = "短信没传上去，连上服务器后接着传，不会漏";
-"settings.sees.messages.fromNow" = "只读开启之后收到的新消息，不读以前的，也不发、不标已读";
+"settings.folders.note" = "按名字和文件里的字来找。没列出来的，它看不到。能改的先留一份，删文件每次都问。";
+"settings.folders.failed" = "没改成，再试一次";
+"settings.sees.messages.kinds" = "短信和 iMessage";
+"settings.sees.messages.on" = "开着，以前的也找得到";
+"settings.sees.messages.note" = "信息只读，不发，不标已读。新来的在服务器留 30 天，Mac 睡着时用。";
 "settings.shortcut" = "叫 Himawari 的快捷键";
 "settings.shortcut.taken" = "被别的 App 占用了，换一个";
 "settings.shortcut.record" = "按下新的快捷键";

@@ -9,6 +9,11 @@
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
+  "acceptance.user-words": {
+    "sha256": "c0fbe7c5cd63b14d22a034785d5259363d78bf0e62ab96018dcc057b171b9509",
+    "changedIn": "ADR 0414",
+    "reason": "把用户原话由程序照抄给验收的人，对不上的照原话算"
+  },
   "approval.board.header": {
     "sha256": "32e8e0076ac5380b7072e8aa6718dc05cdf87715a322d335310874550fadbc8a",
     "changedIn": "ADR 0383",
@@ -455,9 +460,9 @@
     "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "chat.runtime-environment.device-now": {
-    "sha256": "032e982e2c3fa21bfb848bc8c147ca32cee0e9d314ec0b840f61d7be384d3df2",
+    "sha256": "0a6d775eb6529204961c92206c8db2720291e07fbbba704b9a0d364f5ea40b4f",
     "changedIn": "ADR 0427",
-    "reason": "LINE 的聊天请用户导出后分享过来，整份的要读到最后一行"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "chat.runtime-environment.fetch": {
     "sha256": "73974a08ac6df3a5261dd39a1c6ea5f947c37373d21b8d6b7ac93a3c24a97433",
@@ -2134,6 +2139,16 @@
     "changedIn": "ADR 0414",
     "reason": "统筹第 3 步：有关系的两件能直接问答，一来一回就结束，说不清或计划不对的交统筹定"
   },
+  "projects.next.final-check": {
+    "sha256": "f15bcfa957de1406c896af86c7cae1de97ff5b6d21ddd55e3961fee819cb9524",
+    "changedIn": "ADR 0414",
+    "reason": "同上，要总验的项目的下一步"
+  },
+  "projects.next.say-done": {
+    "sha256": "6222b2f346bbb7e06cde8c593ff2f085ec3a219d82d67e324c3aed94be4fa16d",
+    "changedIn": "ADR 0414",
+    "reason": "同上，不用总验的项目的下一步"
+  },
   "projects.no-commits": {
     "sha256": "634821f4d0d27597a83527d32572e64dac5bea1b2ad2903b2c5a420bb687fff5",
     "changedIn": "ADR 0366",
@@ -2309,6 +2324,11 @@
     "changedIn": "ADR 0366",
     "reason": "几件事同时做、解冲突、排队合并的说明"
   },
+  "projects.requirement.after-refusal": {
+    "sha256": "30248ab0d1749a4c9505d95e5c96df97a06d503380ccc79cc1433156a673911a",
+    "changedIn": "ADR 0414",
+    "reason": "每次验收和总验都固定有一条：拒绝一次以后接着用还对；考试里拒绝以后紧接着的下一个请求会出错，几道验收都没试到"
+  },
   "projects.requirement.both-sides": {
     "sha256": "9faa0d57e530e89f7e2fcdf788462a7690fdb808f29b9c2e4e02fdb5ce8243e8",
     "changedIn": "ADR 0366",
@@ -2349,6 +2369,11 @@
     "changedIn": "ADR 0366",
     "reason": "几件事同时做、解冲突、排队合并的说明"
   },
+  "projects.requirement.user-words": {
+    "sha256": "f83c4eb4ec69d203d3f2ed62d414496825b9ebc63033826c5f064de56e253ddf",
+    "changedIn": "ADR 0414",
+    "reason": "每次验收和总验都固定有一条对着用户原话和他点名的规格原文核"
+  },
   "projects.requirements-revised": {
     "sha256": "2d2c7e27698e22ffe9411423108f061b6b1208c2ae65b1f91a26609bdfff4e66",
     "changedIn": "ADR 0414",
@@ -2363,6 +2388,11 @@
     "sha256": "dbb24605ac806001d848f1bc9b91f98d7c538ddf1a7fb1ee2279bc5a51f0d83b",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.result.all-in-main": {
+    "sha256": "8fbd762193bb42dade2bd1cd661ec6f3ff51f7785f1a9d97cbe33013c3cd5227",
+    "changedIn": "ADR 0414",
+    "reason": "最后一件合好时主分支检查还没跑完，总验开不了；跑完以后由程序再叫一次统筹，不然项目一直停着"
   },
   "projects.result.ask-to-land": {
     "sha256": "cbd6f8b1aff87bf653222457f809dd1f328215b9d53e1b934f43161d05a80626",
@@ -3669,6 +3699,11 @@
     "changedIn": "I-261225-f0qx",
     "reason": "记欠着的事之前先看此刻真有的本事，只认系统里真记着的"
   },
+  "tools.acceptance_report": {
+    "sha256": "b711fabf7b19ea820d2220054ec52575833f446ca3d559aaf35512820e699ee4",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
   "tools.acceptance-report": {
     "sha256": "73e2c21bf3b763f9463d7bd9f061db66dc93f7765aec58382d50c813c0bb8296",
     "changedIn": "ADR 0366",
@@ -3698,11 +3733,6 @@
     "sha256": "e72fde1c59e368721063248baa6398e909d8382ec621e63fdb332641b70b3102",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
-  },
-  "tools.acceptance_report": {
-    "sha256": "b711fabf7b19ea820d2220054ec52575833f446ca3d559aaf35512820e699ee4",
-    "changedIn": "ADR 0368",
-    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
   "tools.action-reason": {
     "sha256": "6059bcc4131f3cfcf31c330952eb1ebc8bde1ce26fc393fe12405a29ff742d98",
@@ -4500,24 +4530,24 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.files-change": {
-    "sha256": "f04b2b08dc78f0e58b145c92acd523cec8abed436865a134c55225e8df63e78e",
+    "sha256": "1bb27770222512fe78a3ba6ba08cd07177422390ab05cca978754c0d5c26f143",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.files-delete": {
-    "sha256": "1f59250964d895f9ca126f6feb3f8d2576fb61debf83e99531deb506d0b6bd54",
+    "sha256": "da320da30a7fa71e773eb145fe87db370303ce0175e1d18e909cabcd274c6175",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.files-find": {
-    "sha256": "6033099b089a5d8b4b18b34a3b74f315e08d29ef0fb1481f41062abb88f1f1ea",
+    "sha256": "2793bb308020d009647fab8ce1ab99f5fbd15ae5e0d2bbd974e1b0c6330fb4b0",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.files-open": {
-    "sha256": "cedd46c87f01f89dd59af547563750bbe0819c4294b396a1831ceb5801739c97",
+    "sha256": "659b3dcbab929f3ad430a9f0003046d965efbdd7065aa625309f13235bd408cc",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.files-save": {
     "sha256": "bd29ee99539e7bce7782feef4b2ac947819e660941ebf2eec36b3a4ad01fcb79",
@@ -4543,6 +4573,11 @@
     "sha256": "522472c6e66882c2164aa7dccd03bc4094724e511c1a13ba5f8ca67d067dfddd",
     "changedIn": "I-261222-gmc4",
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
+  },
+  "tools.result.device-action.usage.messages-find": {
+    "sha256": "ce67e707fb86d964f260ce92c0d929d20d26d08137c5e836207051521e68aafc",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.photos-find": {
     "sha256": "aa1f1d1429ae7475d6aa5b1f0236a4ed3e2aa80250d4666575de0c8d91e51271",
@@ -4575,9 +4610,9 @@
     "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
   },
   "tools.result.files.no-folder": {
-    "sha256": "f7d851ad2bc7b434d40062762d16c3d1ffa514069bbf6e42e2ae410c575c1962",
+    "sha256": "6655014935c6c65cc1ebbe92ceec18bd3b27a927dd0abd4fab0565ceadfa40f2",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.files.none": {
     "sha256": "bb11f664a7f81220d5b4b3fed556933900b8b058c494f1ff63ab6e479f5643c8",
@@ -4590,9 +4625,9 @@
     "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
   },
   "tools.result.files.partial": {
-    "sha256": "0ca65413b1470cedd41c7758638d0c3f273828a174ff1d494f060854af066069",
+    "sha256": "9e0a97cfb7fd891badc869f6657589367006bd5a9b18ef75f7c6f5ee20694c53",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.files.source-missing": {
     "sha256": "42b989bd984f1dee54f363927551d0893794e5748d8eaca46cf5e48ef77feff6",
@@ -4600,14 +4635,14 @@
     "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
   },
   "tools.result.files.switched-off": {
-    "sha256": "231ab5a9e95e4466bb27d33c5e0401ae47d8ffa7b05070daabfecd792dc1e036",
+    "sha256": "81ed6e16661273dd21dd0a2f29fd1737bdcdb2f9e1faf041e1011ef20b3a79d2",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.files.unreachable": {
-    "sha256": "47bc3fab7231f4b2a6e5bc202c67984b2d80d5b919114f267cf3dc5a732b1152",
+    "sha256": "db54b4a6a9b2e286b8139d798a02ce48dd9a69b38efa23053978d8f53b058d26",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.files.view-only": {
     "sha256": "93e9b2f4d772098e0f1dc8e64c4e092696b6a3b1be5a70ef0e26943c9ac0cda6",
@@ -4653,6 +4688,31 @@
     "sha256": "e1c25bdf2634f9cc1a98b66d88032db92d303b92dc5779bb5173ebf775bea761",
     "changedIn": "ADR 0322",
     "reason": "mail_send 参数不对的说明：正文上限放宽到约 16000 字，并说明 attachments 要是最多 5 个路径的数组；此前为新增 mail_send 工具时写的说明"
+  },
+  "tools.result.messages.none": {
+    "sha256": "943337392844653d0923c9b1611c24e9a1999fd44aaa678d0d77f702c4f1d9ef",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
+  },
+  "tools.result.messages.not-allowed": {
+    "sha256": "7c154d8a650c2a1fdd46e9f3bd08f24721daa5dea27518398cbc499bc09e8303",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
+  },
+  "tools.result.messages.partial": {
+    "sha256": "31f6eab0eb9fbfff6b70f5ee07fb4c6c2bb372f066d9f2d427c4748219574a99",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
+  },
+  "tools.result.messages.recent": {
+    "sha256": "a1ca45ab330acff108de4d3d1d939e4fa6047c5220dd959ab7380ffc544e2fa3",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
+  },
+  "tools.result.messages.switched-off": {
+    "sha256": "4bd5ea255a719b7cfd169f80c6e4952af795de840da24446df4ab92b11a9d686",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.offer-options.rejected": {
     "sha256": "a6c58963e4dab6b6c4312e3b9f1048774b980c4f4ce38bd542e7b114e0fe5c1e",
@@ -4949,21 +5009,6 @@
     "changedIn": "ADR 0323",
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
-  "tools.skill-action": {
-    "sha256": "ac9ae8f5b44d3e15324cb51905569611a84260f8ed0ed24a701693383ce09f2a",
-    "changedIn": "ADR 0323",
-    "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
-  },
-  "tools.skill-name": {
-    "sha256": "13783bb57381a694dd5d771ef9c06c7e0384d52eb4c3962fdb69fbdf56880180",
-    "changedIn": "ADR 0323",
-    "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
-  },
-  "tools.skill-write": {
-    "sha256": "6dc7e78f9c5417909a4defdf13a86ffe17d630b3bcbf39751d6ae2dd3e9176a0",
-    "changedIn": "ADR 0368",
-    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法；第一句写明不等用户开口也用它提议，因为没预先加载时模型只看得到这一句"
-  },
   "tools.skill_choice": {
     "sha256": "6220e0dc8b322cee814cb10f4c73a30678e45c45a8c92c9806245626110c5f8d",
     "changedIn": "ADR 0368",
@@ -4978,6 +5023,21 @@
     "sha256": "6a4b10199f298f6a8aa452ae04663d6ceee138c91cb29e5897fa8e2368838542",
     "changedIn": "ADR 0368",
     "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tools.skill-action": {
+    "sha256": "ac9ae8f5b44d3e15324cb51905569611a84260f8ed0ed24a701693383ce09f2a",
+    "changedIn": "ADR 0323",
+    "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
+  },
+  "tools.skill-name": {
+    "sha256": "13783bb57381a694dd5d771ef9c06c7e0384d52eb4c3962fdb69fbdf56880180",
+    "changedIn": "ADR 0323",
+    "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
+  },
+  "tools.skill-write": {
+    "sha256": "6dc7e78f9c5417909a4defdf13a86ffe17d630b3bcbf39751d6ae2dd3e9176a0",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法；第一句写明不等用户开口也用它提议，因为没预先加载时模型只看得到这一句"
   },
   "tools.soul-propose": {
     "sha256": "cfb3dcd8d3ef292ff18ea302bec8ab244de3d9bfe30679e7e181103947be86d6",
@@ -5208,35 +5268,5 @@
     "sha256": "b3b5ffc93ceba9c20689fc415711c1da91cbb05dfb756d5afcbdf2d5214b33c2",
     "changedIn": "ADR 0365",
     "reason": "每句话先判断是要办事、随口聊还是叫安静；告诉判断模型正在办什么、刚念过什么，追问同一件事不再开新任务"
-  },
-  "acceptance.user-words": {
-    "sha256": "c0fbe7c5cd63b14d22a034785d5259363d78bf0e62ab96018dcc057b171b9509",
-    "changedIn": "ADR 0414",
-    "reason": "把用户原话由程序照抄给验收的人，对不上的照原话算"
-  },
-  "projects.next.final-check": {
-    "sha256": "f15bcfa957de1406c896af86c7cae1de97ff5b6d21ddd55e3961fee819cb9524",
-    "changedIn": "ADR 0414",
-    "reason": "同上，要总验的项目的下一步"
-  },
-  "projects.next.say-done": {
-    "sha256": "6222b2f346bbb7e06cde8c593ff2f085ec3a219d82d67e324c3aed94be4fa16d",
-    "changedIn": "ADR 0414",
-    "reason": "同上，不用总验的项目的下一步"
-  },
-  "projects.requirement.after-refusal": {
-    "sha256": "30248ab0d1749a4c9505d95e5c96df97a06d503380ccc79cc1433156a673911a",
-    "changedIn": "ADR 0414",
-    "reason": "每次验收和总验都固定有一条：拒绝一次以后接着用还对；考试里拒绝以后紧接着的下一个请求会出错，几道验收都没试到"
-  },
-  "projects.requirement.user-words": {
-    "sha256": "f83c4eb4ec69d203d3f2ed62d414496825b9ebc63033826c5f064de56e253ddf",
-    "changedIn": "ADR 0414",
-    "reason": "每次验收和总验都固定有一条对着用户原话和他点名的规格原文核"
-  },
-  "projects.result.all-in-main": {
-    "sha256": "8fbd762193bb42dade2bd1cd661ec6f3ff51f7785f1a9d97cbe33013c3cd5227",
-    "changedIn": "ADR 0414",
-    "reason": "最后一件合好时主分支检查还没跑完，总验开不了；跑完以后由程序再叫一次统筹，不然项目一直停着"
   }
 }

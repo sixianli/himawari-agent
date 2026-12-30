@@ -137,6 +137,8 @@ public struct HerPage: View {
         case permission(String)
         case phoneFolders
         case phoneFolder(String)
+        case macMessages
+        case macFolders
 
         var readsOpening: Bool {
             switch self {
@@ -243,6 +245,8 @@ public struct HerPage: View {
             case .permission: "permission"
             case .phoneFolders: "phone-folders"
             case .phoneFolder: "phone-folder"
+            case .macMessages: "mac-messages"
+            case .macFolders: "mac-folders"
             }
         }
     }
@@ -277,6 +281,7 @@ public struct HerPage: View {
     private let listening: (any HerListening)?
     private let actions: DeviceActionsModel?
     private let phoneFolders: PhoneFoldersStore?
+    @State private var macSources: MacSourcesStore?
     private let openListening: () -> Void
     private let openVoiceprint: () -> Void
     private let senses: HerSenses?
@@ -316,6 +321,11 @@ public struct HerPage: View {
         messageOpener: DeveloperMessageOpener? = nil
     ) {
         self.doing = doing ?? .quiet
+        #if os(iOS)
+        _macSources = State(initialValue: MacSourcesStore(api: api, confirmation: HeldConfirmation(key: confirmKey)))
+        #else
+        _macSources = State(initialValue: nil)
+        #endif
         _path = State(initialValue: opening?.pages ?? [])
         _root = State(initialValue: opening?.root ?? .himawari)
         self.opening = opening
@@ -386,8 +396,9 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, soul: SoulStore? = nil, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, phone: PhoneStore? = nil, doneActions: DoneActionsStore? = nil, owed: OwedStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, phoneFolders: PhoneFoldersStore? = nil, senses: HerSenses?, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), work: HerWork? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, root: Root = .himawari, path: [Page] = [], opening: HerOpening? = nil, close: @escaping () -> Void = {}) {
+    init(settings: SettingsStore, memory: MemoryStore, soul: SoulStore? = nil, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, phone: PhoneStore? = nil, doneActions: DoneActionsStore? = nil, owed: OwedStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, phoneFolders: PhoneFoldersStore? = nil, macSources: MacSourcesStore? = nil, senses: HerSenses?, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), work: HerWork? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, root: Root = .himawari, path: [Page] = [], opening: HerOpening? = nil, close: @escaping () -> Void = {}) {
         _settings = State(initialValue: settings)
+        _macSources = State(initialValue: macSources)
         _memory = State(initialValue: memory)
         _soul = State(initialValue: soul ?? SoulStore(shelf: nil))
         _skills = State(initialValue: skills ?? SkillsStore(shelf: nil))
@@ -635,9 +646,13 @@ public struct HerPage: View {
                 VoicePage(listening: listening, openListening: openListening, openVoiceprint: openVoiceprint)
             }
         case .dataAndApps:
-            DataAndAppsPage(connections: connections, chatApps: chatApps, agents: agents, actions: actions, senses: senses, phoneFolders: phoneFolders)
+            DataAndAppsPage(connections: connections, chatApps: chatApps, agents: agents, actions: actions, senses: senses, phoneFolders: phoneFolders, macSources: macSources)
         case .phoneFolders:
             if let phoneFolders { PhoneFoldersPage(store: phoneFolders, actions: actions) }
+        case .macMessages:
+            if let macSources { MacMessagesPage(store: macSources) }
+        case .macFolders:
+            if let macSources { MacFoldersPage(store: macSources) }
         case .phoneFolder(let id):
             if let phoneFolders {
                 PhoneFolderPage(store: phoneFolders, folderId: id) { path.leave(page) }

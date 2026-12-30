@@ -780,6 +780,7 @@ export class ProductionPerceptionTools {
     }
     const unmatched = people.filter((person) => addressKey(person) === null);
     return {
+      days,
       since: localTimeText(new Date(nowMs - days * DAY_MS).toISOString(), this.#timeZone),
       messages,
       truncated,

@@ -167,6 +167,7 @@ struct DataAndAppsPage: View {
     let actions: DeviceActionsModel?
     let senses: HerSenses?
     let phoneFolders: PhoneFoldersStore?
+    let macSources: MacSourcesStore?
 
     private enum Local: Hashable {
         case sense(SenseItem)
@@ -185,6 +186,7 @@ struct DataAndAppsPage: View {
                     Text(M.onThisIPhone).foregroundStyle(Color.hmMuted)
                 }
             }
+            if let macSources { MacSourcesSection(store: macSources) }
             if connections.phase == .loaded {
                 Section {
                     ForEach(connections.joined) { connection in
@@ -309,10 +311,11 @@ struct DataAndAppsPage: View {
         async let listed: Void = connections.load()
         async let chatAppsListed: Void = chatApps.load()
         async let agentsListed: Void = agents.load()
+        async let macListed: Void? = macSources?.load()
         await phoneFolders?.load()
         await actions?.refresh()
         await senses?.refresh()
-        _ = await (listed, chatAppsListed, agentsListed)
+        _ = await (listed, chatAppsListed, agentsListed, macListed)
     }
 
     private static func icon(_ id: String) -> IconName {

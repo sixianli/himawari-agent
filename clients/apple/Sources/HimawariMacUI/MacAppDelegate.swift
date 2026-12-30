@@ -17,8 +17,9 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
     private var openSettingsAction: OpenSettingsAction?
 
     public override init() {
-        let app = AppModel(kind: .mac)
-        menu = MenuBarModel(app: app, settings: MacSettingsStore())
+        let settings = MacSettingsStore()
+        let app = AppModel(kind: .mac, findsMessages: { [messages = settings.messagesSwitch] in messages.isOn })
+        menu = MenuBarModel(app: app, settings: settings)
         main = MacMainModel(app: app)
         updater = MacUpdater.forMainBundle()
         super.init()

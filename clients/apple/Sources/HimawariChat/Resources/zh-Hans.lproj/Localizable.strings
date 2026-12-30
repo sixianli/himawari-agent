@@ -221,6 +221,17 @@
 "tasks.files.read" = "读了";
 "tasks.files.notOpened" = "没打开";
 "tasks.files.note" = "只能找你选过的文件夹。别的文件夹，它连名字都看不到。";
+"tasks.messages.mac" = "你的 Mac";
+"tasks.messages.macAway" = "没连上";
+"tasks.messages.recentDays" = "最近 %d 天的备份";
+"tasks.messages.recent" = "最近的备份";
+"tasks.messages.recentNone" = "找过了，没有";
+"tasks.messages.recentUsed" = "找过了";
+"tasks.messages.people" = "和谁";
+"tasks.messages.words" = "说过的话";
+"tasks.messages.sent" = "什么时候的";
+"tasks.messages.you" = "你";
+"tasks.messages.list" = "看过的 %d 条";
 "tasks.step.pictureGone" = "这张截图已经到期删除了";
 "tasks.step.pictureUnreadable" = "这张截图现在读不出来";
 "tasks.step.failed" = "这一步没做成";

@@ -26,6 +26,7 @@ struct MacSettingsView: View {
         }
         .background(Color.hmBackground)
         .onAppear { store.refreshPermissions() }
+        .task { await store.loadFolders() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in store.refreshPermissions() }
         .onDisappear(perform: stopRecording)
         .task { await chrome.watch() }
@@ -35,14 +36,15 @@ struct MacSettingsView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Mac.buttonGap) {
             header("settings.folders")
             VStack(spacing: 0) {
-                ForEach(store.settings.folders) { grant in
-                    folderRow(grant)
+                ForEach(store.folders) { folder in
+                    folderRow(folder)
                 }
                 row(icon: .plus) {
                     Button(L.text("settings.folder.add"), action: addFolders)
                         .foregroundStyle(Color.hmText)
                 } trailing: { EmptyView() }
             }
+            small(L.text(store.foldersFailed ? "settings.folders.failed" : "settings.folders.note"), color: store.foldersFailed ? Color.hmDanger : Color.hmMuted)
             header("settings.apps")
             VStack(spacing: 0) {
                 ForEach(store.settings.apps) { app in
@@ -79,9 +81,7 @@ struct MacSettingsView: View {
                 row(icon: .message, alignment: store.settings.seesMessages && !store.messagesReadable ? .top : .center) {
                     VStack(alignment: .leading, spacing: DesignTokens.Mac.statusBadgeGap) {
                         Text(L.text("settings.sees.messages")).foregroundStyle(Color.hmText)
-                        if store.settings.seesMessages {
-                            messagesStatus
-                        }
+                        if store.settings.seesMessages { messagesStatus } else { small(L.text("settings.sees.messages.kinds"), color: Color.hmMuted) }
                     }
                 } trailing: {
                     Toggle("", isOn: Binding(get: { store.settings.seesMessages }, set: { store.setSeesMessages($0) }))
@@ -89,6 +89,7 @@ struct MacSettingsView: View {
                         .labelsHidden()
                 }
             }
+            small(L.text("settings.sees.messages.note"), color: Color.hmMuted)
             header("settings.shortcut")
             row(icon: .settings) {
                 VStack(alignment: .leading, spacing: DesignTokens.Mac.statusBadgeGap) {
@@ -140,27 +141,27 @@ struct MacSettingsView: View {
         }
     }
 
-    private func folderRow(_ grant: FolderGrant) -> some View {
+    private func folderRow(_ folder: MacFolder) -> some View {
         row(icon: .folder) {
             VStack(alignment: .leading, spacing: DesignTokens.Mac.statusBadgeGap) {
-                Text(FileManager.default.displayName(atPath: grant.path)).foregroundStyle(Color.hmText)
-                Text(store.folderExists(grant) ? (grant.path as NSString).abbreviatingWithTildeInPath : L.text("settings.folder.missing"))
+                Text(folder.name).foregroundStyle(Color.hmText)
+                Text(folder.path.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? L.text("settings.folder.missing"))
                     .hmType(DesignTokens.TypeScale.macSmall)
-                    .foregroundStyle(store.folderExists(grant) ? Color.hmMuted : Color.hmDanger)
+                    .foregroundStyle(folder.path == nil ? Color.hmDanger : Color.hmMuted)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
         } trailing: {
             Menu {
-                Picker("", selection: Binding(get: { grant.access }, set: { store.setAccess($0, for: grant.id) })) {
-                    Text(L.text("settings.folder.read")).tag(FolderAccess.read)
-                    Text(L.text("settings.folder.readWrite")).tag(FolderAccess.readWrite)
+                Picker("", selection: Binding(get: { folder.canChange }, set: { canChange in Task { await store.setCanChange(canChange, of: folder.id) } })) {
+                    Text(L.text("settings.folder.read")).tag(false)
+                    Text(L.text("settings.folder.readWrite")).tag(true)
                 }
                 .pickerStyle(.inline)
                 Divider()
-                Button(L.text("settings.folder.remove"), role: .destructive) { store.removeFolder(grant.id) }
+                Button(L.text("settings.folder.remove"), role: .destructive) { Task { await store.removeFolder(folder.id) } }
             } label: {
-                Text(L.text(grant.access == .read ? "settings.folder.read" : "settings.folder.readWrite"))
+                Text(L.text(folder.canChange ? "settings.folder.readWrite" : "settings.folder.read"))
                     .foregroundStyle(Color.hmMuted)
             }
             .menuStyle(.borderlessButton)
@@ -243,7 +244,7 @@ struct MacSettingsView: View {
         } else if let problem = store.messagesProblem {
             small(Self.text(for: problem), color: Color.hmDanger)
         } else {
-            small(L.text("settings.sees.messages.fromNow"), color: Color.hmMuted)
+            small(L.text("settings.sees.messages.on"), color: Color.hmMuted)
         }
     }
 
@@ -287,7 +288,7 @@ struct MacSettingsView: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
         guard panel.runModal() == .OK else { return }
-        store.addFolders(panel.urls)
+        Task { await store.addFolders(panel.urls) }
     }
 
     private func addApps() {
