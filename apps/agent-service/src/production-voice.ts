@@ -23,7 +23,11 @@ import {
 } from "@himawari-agent/gateway-contracts";
 import { VoiceFrontLines } from "@himawari-agent/platform-node";
 import type { LiveCalls } from "./live-calls.js";
-import { type AskAheadPort, ProductionVoiceBrain } from "./production-voice-brain.js";
+import {
+  type AskAheadPort,
+  ProductionVoiceBrain,
+  type ProductionVoiceBrainOptions,
+} from "./production-voice-brain.js";
 import {
   ProductionVoiceCalls,
   type ProductionVoiceCallsOptions,
@@ -71,6 +75,7 @@ export interface ProductionVoiceOptions {
   readonly ahead?: AskAheadPort | undefined;
   readonly store: VoiceCallStorePort;
   readonly threads: ThreadRepositoryPort;
+  readonly runs: ProductionVoiceBrainOptions["runs"];
   readonly commands: ThreadCommandService;
   readonly approvals: Pick<AuthorizationStorePort, "listApprovals">;
   readonly gateway: Pick<AgentThreadGatewayPort, "watchExecution">;
@@ -157,6 +162,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
         threadId,
         thread,
         threads,
+        runs: options.runs,
         calls: liveCalls,
         ahead: options.ahead ?? null,
         clock,

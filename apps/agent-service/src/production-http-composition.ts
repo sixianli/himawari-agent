@@ -1831,6 +1831,7 @@ export async function createProductionHttpComposition(
     ahead: options.askAhead,
     store: repository.voiceCalls(),
     threads,
+    runs: approvalRuns,
     commands: threadCommands,
     approvals: repository.authorizationStore(),
     gateway: threadGateway,

@@ -250,6 +250,11 @@ export function appendThreadGatewayEventInTransaction(
     );
 }
 
+const passedOverSql = (runId: string) => `EXISTS (
+  SELECT 1 FROM thread_messages passed JOIN thread_message_speech spoken
+    ON spoken.message_id = passed.id
+  WHERE passed.run_id = ${runId} AND passed.role = 'owner' AND passed.internal = 1
+)`;
 const SHOWN_IN_CHAT_SQL = `(
   NOT EXISTS (
     SELECT 1 FROM triggers t JOIN thread_messages m ON m.id = t.source_id AND m.run_id = r.id
@@ -2713,6 +2718,7 @@ export class SqliteThreadOperations {
         .prepare(
           `${MESSAGE_SELECT} WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
             AND sequence > ? AND message_status = 'committed' AND ${causalPredicate}
+            AND NOT ${passedOverSql("thread_messages.run_id")}
             ORDER BY sequence DESC LIMIT ?`,
         )
         .all(
@@ -2956,6 +2962,7 @@ export class SqliteThreadOperations {
           AND turn.turn_index <= ?
           AND (aside.run_id IS NULL OR aside.reason = 'background_command'
             OR aside.history_segment_id IS NOT NULL)
+          AND NOT ${passedOverSql("turn.run_id")}
         ORDER BY turn.turn_index DESC LIMIT 1`,
       )
       .get(ownerId, agentId, threadId, watermark) as

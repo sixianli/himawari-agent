@@ -1,10 +1,12 @@
 import { setTimeout as delay } from "node:timers/promises";
-import type {
-  ClockPort,
-  ThreadRepositoryPort,
-  VoiceBrainNews,
-  VoiceBrainPort,
-  VoiceSentence,
+import {
+  type ClockPort,
+  isTerminalRunStatus,
+  type RunLifecyclePort,
+  type ThreadRepositoryPort,
+  type VoiceBrainNews,
+  type VoiceBrainPort,
+  type VoiceSentence,
 } from "@himawari-agent/application";
 import type { ThreadExecutionStreamEvent } from "@himawari-agent/gateway-contracts";
 import type { LiveCalls } from "./live-calls.js";
@@ -37,7 +39,8 @@ export interface ProductionVoiceBrainOptions {
   readonly agentId: ThreadPlace[1];
   readonly threadId: ThreadPlace[2];
   readonly thread: Pick<ProductionVoiceThread, "idsOf" | "admit">;
-  readonly threads: Pick<ThreadRepositoryPort, "read" | "listMessages" | "listRuns">;
+  readonly threads: Pick<ThreadRepositoryPort, "read" | "listMessages">;
+  readonly runs: Pick<RunLifecyclePort, "readRun">;
   readonly calls: LiveCalls;
   readonly ahead: AskAheadPort | null;
   readonly clock: ClockPort;
@@ -58,7 +61,8 @@ function doing({ records }: Records): string | null {
 
 export class ProductionVoiceBrain implements VoiceBrainPort {
   readonly #options: ProductionVoiceBrainOptions;
-  readonly #waitingFor = new Set<string>();
+  readonly #waitingFor = new Map<string, CallSentenceAhead["runId"]>();
+  readonly #started = new Set<string>();
   readonly #over = new Set<string>();
   #ahead: (VoiceSentence & { readonly occurredAt: string }) | null = null;
   #admitting: Promise<unknown> = Promise.resolve();
@@ -90,7 +94,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     this.#ahead = null;
     const occurredAt = same && ahead ? ahead.occurredAt : clock.now();
     const { runId } = thread.idsOf(turnId);
-    this.#waitingFor.add(runId);
+    this.#waitingFor.set(runId, runId);
     readAloud?.(runId);
     const kept = this.#admitting
       .then(() => this.#heardSoFar)
@@ -185,22 +189,22 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
   }
 
   async #tellSettled(after: number | null, tell: (news: VoiceBrainNews) => void): Promise<number> {
-    const { ownerId, agentId, threadId, threads } = this.#options;
+    const { ownerId, agentId, threadId, threads, runs } = this.#options;
     if (after === null)
       return (await threads.read(ownerId, agentId, threadId))?.messageWatermark ?? 0;
-    const settled =
-      this.#waitingFor.size === 0
-        ? []
-        : (await threads.listRuns(ownerId, agentId, threadId)).filter(
-            ({ runId, status }) =>
-              this.#waitingFor.has(runId) &&
-              (status === "completed" || status === "failed" || status === "cancelled"),
-          );
+    const stored = await Promise.all([...this.#waitingFor.values()].map((id) => runs.readRun(id)));
+    const waitedFor = stored.flatMap((found) => (found ? [found.run] : []));
+    const settled = waitedFor.filter(({ status }) => isTerminalRunStatus(status));
     const cancelled = new Set<string>(
-      settled.filter(({ status }) => status === "cancelled").map(({ runId }) => runId),
+      settled.filter(({ status }) => status === "cancelled").map(({ id }) => id),
     );
     const through = await this.#tellAnswers(after, cancelled, tell);
-    for (const { runId, status } of settled) {
+    for (const { id: runId, status } of waitedFor)
+      if (status !== "accepted" && !this.#started.has(runId)) {
+        this.#started.add(runId);
+        tell({ type: "started", runId });
+      }
+    for (const { id: runId, status } of settled) {
       this.#waitingFor.delete(runId);
       if (status !== "failed" || this.#over.has(runId)) {
         this.#over.add(runId);

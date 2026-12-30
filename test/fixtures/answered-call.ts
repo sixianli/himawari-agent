@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { ExecutionLiveFeed, OpeningLine, ownerMessagesPrompt } from "@himawari-agent/application";
+import type { RuntimeToolInvocation } from "@himawari-agent/application/runtime-port";
 import { createThreadId } from "@himawari-agent/domain";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import type { LiveCalls } from "../../apps/agent-service/src/live-calls.ts";
@@ -24,7 +25,10 @@ export async function answeredCall(
     readonly ear?: VoiceCallServerOptions["ear"];
     readonly answersInTime?: Options["answersInTime"];
     readonly recall?: Pick<Options, "conversationRecall" | "recallPick" | "searchMemoriesAhead">;
-    readonly storedTexts?: Readonly<Record<string, string>>;
+    readonly storedTexts?: Readonly<Record<string, string>> | undefined;
+    readonly model?: Options["model"] | undefined;
+    readonly tools?: Options["tools"];
+    readonly returns?: (invocation: RuntimeToolInvocation) => string | Promise<string>;
   } = {},
 ) {
   const live = new ExecutionLiveFeed();
@@ -73,20 +77,22 @@ export async function answeredCall(
     threadId: createThreadId(threadId),
     claimedAt: h.clock.now(),
   });
-  const model = await createScriptedModelFixture(replies, options.tokensPerSecond);
+  const model =
+    options.model ?? (await createScriptedModelFixture(replies, options.tokensPerSecond));
   const adapters = createReferenceAdapterSet({ clock: h.clock });
   runs = runsWithTestModel({
     ownerId,
     agentId,
     model,
-    execute: ({ toolCallId }) => {
-      ran.push(toolCallId);
+    ...(options.tools ? { tools: options.tools } : {}),
+    execute: async (invocation) => {
+      ran.push(invocation.toolCallId);
       return {
         outcome: "succeeded",
         resultRef: null,
         errorCode: null,
         externalActionId: null,
-        modelContent: "晴，20 度",
+        modelContent: (await options.returns?.(invocation)) ?? "晴，20 度",
       };
     },
     live,

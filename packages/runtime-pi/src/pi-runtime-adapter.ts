@@ -4197,6 +4197,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             timestamp: event.message.timestamp,
             text: saidInMessage(event.message.content),
           };
+        if (event.type === "message_end" && event.message.role === "assistant" && !unshown)
+          endedByTool = undefined;
         if (event.type === "message_end" && !suspended && !unshown) {
           shown.account.observe(event.message);
           opening.judge();
@@ -4244,7 +4246,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           if (restored && event.type === "agent_end") settled = true;
           if (event.type === "message_end" && event.message.role === "assistant" && !unshown) {
             finalAssistant = event.message;
-            endedByTool = undefined;
           }
           const mapped = await this.mapEvent(
             request,

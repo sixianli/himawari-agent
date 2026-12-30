@@ -11,6 +11,8 @@ import type { RuntimeSuccessfulOutput } from "./intelligence.js";
 import type { AuthorityFence, CommandResultRecord } from "./persistence.js";
 import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
 
+export { isTerminalRunStatus } from "@himawari-agent/domain";
+
 export interface RunCommandContext {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;

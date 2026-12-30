@@ -59,6 +59,7 @@ export type VoiceBrainAnswer = {
 };
 
 export type VoiceBrainNews =
+  | { readonly type: "started"; readonly runId: string }
   | {
       readonly type: "writing";
       readonly runId: string;

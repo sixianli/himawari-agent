@@ -266,16 +266,17 @@ describe("它做什么，就是它的决定", () => {
   });
 
   it("[ADR-0428-D6] 真的用了工具才显示在办，写着在办哪件", async () => {
-    const { says, news, writes, now, call, answers } = setup();
+    const { says, news, writes, now, call, answers, phoneGot } = setup();
     const runId = await says("看看邮件");
     writes(runId, "我翻一下收件箱。");
+    expect(phoneGot.at(-1)).not.toMatchObject({ type: "said" });
     news({ type: "doing", runId, what: "在看收件箱" });
-    call.phonePlayed(1, 1_600);
+    expect(phoneGot.at(-1)).toEqual({ type: "said", reply: 1 });
     expect(now().at(-1)).toBe("speaking");
-    writes(runId, "我翻一下收件箱。", "p1");
+    call.phonePlayed(1, 1_600);
+    expect(now().at(-1)).toBe("working:在看收件箱");
     answers(runId, "有两封新的。");
-
-    expect(now()).not.toContain("working");
+    expect(now().at(-1)).toBe("speaking");
     const quiet = setup();
     const second = await quiet.says("看看邮件");
     quiet.news({ type: "doing", runId: second, what: "在看收件箱" });
@@ -349,6 +350,7 @@ describe("一张嘴，边写边念", () => {
     const long = await says("查一下机票");
     news({ type: "doing", runId: long, what: "在查机票" });
     const quick = await says("今天几号");
+    news({ type: "started", runId: quick });
     answers(long, "最便宜的是周五那班。");
     expect(said()).toBe("");
     answers(quick, "今天三十号。");
@@ -358,18 +360,49 @@ describe("一张嘴，边写边念", () => {
     expect(said()).toBe("今天三十号。|最便宜的是周五那班。");
   });
 
-  it("[ADR-0428-D12] 你正在说话时做完的，等你这句答完再念", async () => {
-    const { says, news, answers, hears, clock, said } = setup();
+  it("[ADR-0428-D12] 办着的时候你催一句，还没轮到那句：显示还在办，查到了马上念", async () => {
+    const { says, news, answers, call, said, now } = setup();
+    const long = await says("查一下机票");
+    news({ type: "started", runId: long });
+    news({ type: "doing", runId: long, what: "在查机票" });
+    const urged = await says("查到没有");
+    expect(now().at(-1)).toBe("working:在查机票");
+    answers(long, "最便宜的是周五那班。");
+    expect(said()).toBe("最便宜的是周五那班。");
+    news({ type: "started", runId: urged });
+    news({ type: "over", runId: urged });
+    call.phonePlayed(1, 1_000);
+
+    expect(said()).toBe("最便宜的是周五那班。");
+    expect(now().at(-1)).toBe("listening");
+  });
+
+  it("[ADR-0428-D12] 新的一句最后选了不出声，办好的那件照样念出来", async () => {
+    const { says, news, answers, said } = setup();
+    const long = await says("查一下机票");
+    news({ type: "doing", runId: long, what: "在查机票" });
+    const second = await says("嗯嗯嗯");
+    news({ type: "started", runId: second });
+    answers(long, "最便宜的是周五那班。");
+    expect(said()).toBe("");
+    news({ type: "over", runId: second });
+
+    expect(said()).toBe("最便宜的是周五那班。");
+  });
+
+  it("[ADR-0428-D12] 你正在说话时做完的，等你说完就念，再答你这句", async () => {
+    const { says, news, answers, hears, clock, said, call } = setup();
     const long = await says("查一下机票");
     news({ type: "doing", runId: long, what: "在查机票" });
     hears("对了", false);
     answers(long, "最便宜的是周五那班。");
     expect(said()).toBe("");
     await clock.pass(PACE.pauseMs);
-    expect(said()).toBe("");
+    expect(said()).toBe("最便宜的是周五那班。");
     answers("r2", "你说。");
+    call.phonePlayed(1, 1_000);
 
-    expect(said()).toBe("你说。");
+    expect(said()).toBe("最便宜的是周五那班。|你说。");
   });
 });
 

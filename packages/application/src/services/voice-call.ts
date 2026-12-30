@@ -88,6 +88,7 @@ interface Round {
   readonly reader: VoiceAnswerReader;
   readonly place: number;
   running: boolean;
+  started: boolean;
   doing: string | null;
   spokeSinceStep: boolean;
   waitedFrom: number | null;
@@ -98,6 +99,7 @@ interface Round {
 interface Passage {
   readonly round: Round | null;
   readonly partId: string | null;
+  readonly after: readonly Round[];
   text: string;
   last: boolean;
 }
@@ -121,6 +123,10 @@ const KEPT_WHILE_AWAY: ReadonlySet<VoicePhoneMessage["type"]> = new Set([
   "stop",
   "kept",
 ]);
+
+function owesFirstWord({ running, doing, reader }: Round): boolean {
+  return running && doing === null && !reader.begun;
+}
 
 function seconds(milliseconds: number): number {
   return Math.round(milliseconds / 100) / 10;
@@ -322,10 +328,12 @@ export class VoiceCall {
   #now(): VoiceCallNow {
     if (this.#reply) return { now: "speaking" };
     const running = [...this.#rounds.values()].filter((round) => round.running);
-    if (running.some(({ doing }) => doing === null)) return { now: "thinking" };
+    const working = running.some(({ doing }) => doing !== null);
+    if (running.some(({ doing, started }) => doing === null && (started || !working)))
+      return { now: "thinking" };
     const approval = this.#approvals.at(-1);
     if (approval) return { now: "asking", about: approval.title };
-    const about = running.at(-1)?.doing ?? null;
+    const about = running.findLast(({ doing }) => doing !== null)?.doing ?? null;
     return about === null ? { now: "listening" } : { now: "working", about };
   }
 
@@ -445,6 +453,7 @@ export class VoiceCall {
       reader: new VoiceAnswerReader(this.#options.words.restIsWritten),
       place: this.#rounds.size,
       running: true,
+      started: false,
       doing: null,
       spokeSinceStep: false,
       waitedFrom: null,
@@ -458,6 +467,9 @@ export class VoiceCall {
   #hearFromBrain(news: VoiceBrainNews): void {
     if (this.#ended) return;
     switch (news.type) {
+      case "started":
+        this.#round(news.runId).started = true;
+        break;
       case "writing":
         this.#readWriting(news);
         break;
@@ -465,6 +477,7 @@ export class VoiceCall {
         const round = this.#round(news.runId);
         round.doing = news.what;
         round.spokeSinceStep = false;
+        if (this.#reply?.round === round && !this.#reply.written) this.#written(this.#reply);
         break;
       }
       case "trying_again":
@@ -475,6 +488,7 @@ export class VoiceCall {
         break;
       case "over":
         this.#round(news.runId).running = false;
+        this.#next();
         break;
       case "asks":
         this.#askOwner(news.approvals);
@@ -515,11 +529,17 @@ export class VoiceCall {
   }
 
   #say(words: string): void {
-    this.#toRead.push({ round: null, partId: null, text: plainSpokenText(words), last: true });
+    this.#toRead.push({
+      round: null,
+      partId: null,
+      text: plainSpokenText(words),
+      last: true,
+      after: [],
+    });
     this.#next();
   }
 
-  #readOn(passage: Passage): void {
+  #readOn(passage: Omit<Passage, "after">): void {
     const { round, partId, text, last } = passage;
     const same = (other: Pick<Passage, "round" | "partId">) =>
       other.round === round && other.partId === partId;
@@ -536,7 +556,10 @@ export class VoiceCall {
     }
     if (text === "") return;
     if (reply && !reply.written) this.#written(reply);
-    this.#toRead.push(passage);
+    const after = [...this.#rounds.values()].filter(
+      (other) => round && other.place > round.place && other.started && owesFirstWord(other),
+    );
+    this.#toRead.push({ ...passage, after });
     this.#next();
   }
 
@@ -550,16 +573,9 @@ export class VoiceCall {
   }
 
   #nextPassage(): Passage | null {
-    const owesFirstWord = [...this.#rounds.values()].some(
-      ({ running, doing, reader }) => running && doing === null && !reader.begun,
-    );
-    const place = ({ round }: Passage) => round?.place ?? Number.POSITIVE_INFINITY;
-    return this.#toRead
-      .filter(({ round }) => round === null || !owesFirstWord)
-      .reduce<Passage | null>(
-        (best, passage) => (best && place(best) >= place(passage) ? best : passage),
-        null,
-      );
+    const saysItsOwnFirst = (other: Round) =>
+      owesFirstWord(other) || this.#toRead.some(({ round }) => round === other);
+    return this.#toRead.find(({ after }) => !after.some(saysItsOwnFirst)) ?? null;
   }
 
   #startReply({ round, partId, text, last }: Passage): void {

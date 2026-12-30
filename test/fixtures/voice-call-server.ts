@@ -115,6 +115,7 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
         ahead: options.ahead,
         store: parts.repository.voiceCalls(),
         threads: parts.repository.threadRepository(),
+        runs: parts.repository.runLifecycle(ownerId, agentId, authority),
         commands: parts.commands,
         approvals: parts.repository.authorizationStore(),
         gateway: options.missesRunNews ? { watchExecution: noRunNews } : parts.threadGateway,

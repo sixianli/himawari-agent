@@ -1,5 +1,6 @@
 import type { ContextConversationRecallPort } from "@himawari-agent/application";
 import { afterEach, describe, expect, it } from "vitest";
+import { replySkipDescriptor } from "../../apps/agent-service/src/production-context-recall.ts";
 import { answeredCall } from "../fixtures/answered-call.ts";
 import { closeVoiceCallServers, until } from "../fixtures/voice-call-server.ts";
 
@@ -59,6 +60,34 @@ describe("a call answered by the main conversation itself, from the phone's word
       "owner: 今天天气怎么样",
       "owner: 周末呢，只要周日",
     ]);
+  }, 60_000);
+
+  it("[ADR-0428-D8] a sentence it lets pass is neither spoken to, nor kept in mind, nor slows the next one down", async () => {
+    const lets = (id: string) => ({ tools: [{ name: "reply_skip", id, arguments: {} }] });
+    const call = await answeredCall(
+      [{ text: "晴，二十度。" }, lets("one"), lets("two"), { text: "周六也晴。" }],
+      { tools: [replySkipDescriptor()] },
+    );
+    await says(call, "今天天气怎么样", "二十度");
+    call.phone.tell({ type: "played", reply: 1, playedMs: 1_200 });
+    const listens = () => call.phone.states().at(-1) === "listening";
+    for (const others of ["妈妈我的袜子呢", "在床底下"]) {
+      await until("it to listen", listens);
+      call.h.clock.advance(20_000);
+      const before = call.phone.states().length;
+      call.phone.says(others);
+      await until("it to think", () => call.phone.states()[before] === "thinking");
+      await until("it to listen again", listens);
+    }
+    call.h.clock.advance(20_000);
+    await says(call, "周六呢", "周六");
+    await call.hangUp();
+
+    expect(call.failures()).toEqual([]);
+    expect(call.phone.said()).toEqual(["晴，二十度。", "周六也晴。"]);
+    expect(call.ahead.map(({ outcome }) => outcome)).toEqual(["adopted", "adopted", "adopted"]);
+    expect(call.requests).toHaveLength(4);
+    expect(JSON.stringify(call.requests.at(-1))).not.toContain("袜子");
   }, 60_000);
 
   it("[ADR-0428-D10] [ADR-0429] an old conversation found while the ahead request runs still reaches the answer he hears", async () => {
