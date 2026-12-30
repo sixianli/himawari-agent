@@ -125,6 +125,7 @@ public struct HerPage: View {
         case chatDays
         case chatTrash
         case trashedChat(TrashedChat)
+        case deleteAccount
         case importData
         case importPaste
         case importPreview
@@ -232,6 +233,7 @@ public struct HerPage: View {
             case .chatDays: "chat-days"
             case .chatTrash: "chat-trash"
             case .trashedChat: "trashed-chat"
+            case .deleteAccount: "delete-account"
             case .importData: "import-data"
             case .importPaste: "import-paste"
             case .importPreview: "import-preview"
@@ -269,6 +271,7 @@ public struct HerPage: View {
         talk: @escaping (String) -> Void,
         close: @escaping () -> Void,
         removedThisDevice: @escaping () -> Void,
+        accountClosed: @escaping (String) -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
         passkeyCeremony: PasskeyCeremony? = nil,
         opening: HerOpening? = nil,
@@ -289,6 +292,7 @@ public struct HerPage: View {
                 talk: talk,
                 openChat: close,
                 removedThisDevice: removedThisDevice,
+                accountClosed: accountClosed,
                 unsentMessages: unsentMessages,
                 opening: opening,
                 work: work,

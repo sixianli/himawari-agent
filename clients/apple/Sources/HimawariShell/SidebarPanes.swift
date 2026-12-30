@@ -82,6 +82,7 @@ extension AppModel {
             talk: talk,
             openChat: openChat,
             removedThisDevice: { [self] in removedThisDevice() },
+            accountClosed: { [self] in accountClosed(eraseAt: $0) },
             unsentMessages: { [self] in unsentMessages },
             opening: opening,
             work: macWork(threadId: threadId, openChat: openChat),

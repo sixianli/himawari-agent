@@ -65,6 +65,7 @@ export const APP_SCREEN_NAMES: Readonly<Record<string, string>> = Object.freeze(
   "developer-screen": "开发者分页",
   "your-data": "你的数据",
   "export-data": "导出数据",
+  "delete-account": "删除账号",
   "chat-days": "按天删聊天",
   "chat-trash": "删掉的聊天",
   "trashed-chat": "删掉的一段聊天",
