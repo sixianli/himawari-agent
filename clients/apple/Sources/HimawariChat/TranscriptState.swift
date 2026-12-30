@@ -46,6 +46,9 @@ final class TranscriptState {
     private(set) var expected: [String] = []
     private(set) var unseen: [FinishedAnswer] = []
     private(set) var unseenSpot: AnswerSpot?
+    var picking: RoundPicking?
+    var deleted: DeletedRounds?
+    var puttingBack = false
     private(set) var width: CGFloat = 0
     private(set) var tallest: CGFloat = 1000
     private(set) var steps = 0

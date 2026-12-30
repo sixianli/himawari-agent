@@ -31,6 +31,8 @@ public struct ChatView: View {
     @Environment(\.chatPlaceholder) private var pagePlaceholder
     @Environment(\.chatEmptyNote) private var emptyNote
     @Environment(\.chatStopRun) private var stopRun
+    @Environment(\.chatRoundDeletion) private var roundDeletion
+    @Environment(\.chatStartsPicking) private var startsPicking
     @Environment(\.chatTryAgain) private var startAgain
     @Environment(\.chatPlaceWords) private var placeWords
     @Environment(\.chatChooseOption) private var chooseOption
@@ -77,6 +79,7 @@ public struct ChatView: View {
     @State private var toastCount = 0
     @State private var toast: String?
     @State private var keeping: SecretToKeep?
+    @State private var askingToDelete: ChatDeletionPick?
     #if os(macOS)
     @State private var backgroundOpen = false
     #endif
@@ -294,7 +297,7 @@ public struct ChatView: View {
             #endif
             livePage
             if showsBottomBar {
-                ComposerFade(covered: bottomCovered)
+                ComposerFade(covered: transcriptState.picking == nil ? bottomCovered : transcriptState.bottomInset)
                     .ignoresSafeArea(.container, edges: .bottom)
             }
             chrome
@@ -324,7 +327,12 @@ public struct ChatView: View {
 
     private var chrome: some View {
         VStack(spacing: 0) {
-            if !showsBrowser { header }
+            if let picking = transcriptState.picking {
+                RoundPickHeader(count: picking.rounds.count) { stopPicking() }
+                    .padding(.top, DesignTokens.Chat.puckTop)
+            } else if !showsBrowser {
+                header
+            }
             Spacer(minLength: 0)
             if !showsBrowser { JumpToLatestSpot(state: transcriptState, words: { store.wordsSaid($0, in: threadId) }, jump: { jump(to: $0) }) }
             if let toast {
@@ -332,14 +340,27 @@ public struct ChatView: View {
                     .padding(.bottom, DesignTokens.Chat.copiedToastLift)
                     .transition(reduceMotion ? .identity : .opacity)
             }
-            if showsBottomBar { bottomBar }
+            if let picking = transcriptState.picking {
+                pickBar(picking)
+            } else if showsBottomBar {
+                bottomBar
+            }
         }
+    }
+
+    private func pickBar(_ picking: RoundPicking) -> some View {
+        RoundPickBar(count: picking.rounds.count) { askToDelete(picking.rounds) }
+            .padding(.horizontal, Self.edge)
+            .padding(.bottom, composerBottom)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptState.bottomInset = $0 + DesignTokens.Chat.inputTranscriptGap }
     }
 
     #if os(macOS)
     private static let edge = DesignTokens.Size.composerInsetX
     private static let composerRoom = DesignTokens.Size.composerHeight + DesignTokens.Size.composerBottom + DesignTokens.Chat.inputTranscriptGap
     private var bottomCovered: CGFloat { bottomBarHeight }
+
+    private var composerBottom: CGFloat { DesignTokens.Size.composerBottom }
 
     private var bottomBar: some View {
         VStack(spacing: 0) {
@@ -539,6 +560,8 @@ public struct ChatView: View {
             .himawariScreenBackground()
             .task(id: threadId) {
                 transcriptState.showOnlyTheLatest()
+                transcriptState.deleted = nil
+                transcriptState.picking = startsPicking.map { RoundPicking(rounds: $0) }
                 MainThreadWatch.start()
                 if insidePage { store.watchOver(threadId) } else { store.watch(threadId) }
                 await store.load(threadId)
@@ -546,6 +569,7 @@ public struct ChatView: View {
             }
             .onDisappear {
                 if insidePage { store.leaveOver(threadId) } else { store.unwatch() }
+                transcriptState.deleted = nil
                 if dictating { finishDictation(thenType: false) } else { Task { await voice?.cancel() } }
             }
             .onChange(of: store.askedBrowser, initial: true) { _, _ in showAskedBrowser() }
@@ -581,6 +605,7 @@ public struct ChatView: View {
             }
             .sheet(isPresented: $attachOpen) { attachSheet }
             #endif
+            .sheet(item: $askingToDelete) { deletionSheet($0) }
     }
 
     #if os(iOS)
@@ -619,6 +644,9 @@ public struct ChatView: View {
                 transcriptState.expect(store.roundsFinished(since: before, in: threadId))
             }
             .onChange(of: store.answers(ofRounds: transcriptState.expected, in: threadId)) { _, arrived in transcriptState.finished(arrived) }
+            .onChange(of: store.messages(in: threadId).count) { _, _ in
+                transcriptState.picking?.keep(Set(store.messages(in: threadId).map(ChatRounds.id)))
+            }
             .onChange(of: store.workingRun(in: threadId)?.runId) { _, _ in stopOnceTheRunAppears() }
             .onChange(of: store.isAnswering(in: threadId)) { _, _ in stopOnceTheRunAppears() }
             .task(id: toastCount) {
@@ -728,6 +756,7 @@ public struct ChatView: View {
             why: explains(message) ? { shownWhy = ShownWhy(message: message, spoken: explainsSpoken(message)) } : nil,
             steps: stepsAction(for: message),
             words: choices.map { wordsActions(for: message.messageId, choices: $0) },
+            delete: !deletesRounds ? nil : { askToDelete([ChatRounds.id(of: message)]) },
             sentAt: BubbleDates.date(message.committedAt)
         )
     }
@@ -744,6 +773,56 @@ public struct ChatView: View {
                 try await store.placeWords(messageId, changing: jobRunId, in: threadId, by: place)
             } catch {
                 AccessibilityNotification.Announcement(L.text("receipt.failed")).post()
+            }
+        }
+    }
+
+    private var deletesRounds: Bool { roundDeletion != nil && !insidePage }
+
+    private func askToDelete(_ rounds: Set<String>) {
+        inputFocused = false
+        askingToDelete = ChatRoundPick(threadId: threadId, rounds: rounds, messages: store.messages(in: threadId)).map { .rounds($0) }
+    }
+
+    private func startPicking(_ pick: ChatRoundPick) {
+        let chosen = Set(pick.messageIds)
+        transcriptState.selecting = nil
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            transcriptState.picking = RoundPicking(rounds: Set(store.messages(in: threadId).filter { chosen.contains($0.messageId) }.map(ChatRounds.id)))
+        }
+    }
+
+    private func chooseMore(than pick: ChatDeletionPick) -> (() -> Void)? {
+        guard transcriptState.picking == nil, case .rounds(let rounds) = pick else { return nil }
+        return { startPicking(rounds) }
+    }
+
+    private func stopPicking() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { transcriptState.picking = nil }
+    }
+
+    @ViewBuilder
+    private func deletionSheet(_ pick: ChatDeletionPick) -> some View {
+        if let roundDeletion {
+            roundDeletion.sheet(pick, chooseMore(than: pick), { askingToDelete = nil }) { deleted in
+                askingToDelete = nil
+                stopPicking()
+                transcriptState.deleted = deleted
+                Task { await store.load(threadId) }
+            }
+        }
+    }
+
+    private func putBack() {
+        guard let roundDeletion, let deleted = transcriptState.deleted, !transcriptState.puttingBack else { return }
+        transcriptState.puttingBack = true
+        Task {
+            defer { transcriptState.puttingBack = false }
+            do {
+                try await roundDeletion.putBack(deleted.pick.id)
+                await store.load(threadId)
+            } catch {
+                attachProblem = L.text("chat.deleted.putBackFailed")
             }
         }
     }
@@ -800,7 +879,7 @@ public struct ChatView: View {
         let whole = menu(for: message)
         return { code in
             guard let whole else { return nil }
-            return MessageMenuActions(reply: whole.reply, copy: { copyToPasteboard(code) }, select: whole.select, why: whole.why, steps: whole.steps)
+            return MessageMenuActions(reply: whole.reply, copy: { copyToPasteboard(code) }, select: whole.select, why: whole.why, steps: whole.steps, delete: whole.delete)
         }
     }
 
@@ -960,7 +1039,9 @@ public struct ChatView: View {
             captionBubble: call.map { call in
                 { spot, herWidth, ownerWidth in AnyView(VoiceCaptionBubble(call: call, spot: spot, herWidth: herWidth, ownerWidth: ownerWidth)) }
             },
-            endSelect: { transcriptState.selecting = nil }
+            endSelect: { transcriptState.selecting = nil },
+            pick: !deletesRounds ? nil : { transcriptState.picking?.toggle($0) },
+            putBack: putBack
         )
     }
 
@@ -997,13 +1078,16 @@ public struct ChatView: View {
     }
 
     private func choose(for message: ThreadMessage) -> (@MainActor (MessageOptions.Item) async throws -> Void)? {
-        guard chooseOption != nil || launchOption != nil else { return nil }
+        guard chooseOption != nil || launchOption != nil || roundDeletion != nil else { return nil }
         let threadId = threadId
         let chooseOption = chooseOption
         let launchOption = launchOption
         return { item in
             do {
-                if let launch = item.launch {
+                if let offered = item.chatDeletion {
+                    inputFocused = false
+                    askingToDelete = .offered(OfferedDeletionPick(offered: offered, under: message))
+                } else if let launch = item.launch {
                     try await launchOption?(launch)
                 } else {
                     try await chooseOption?(threadId, message, item)
@@ -1259,12 +1343,15 @@ struct ChatRowActions {
     let streamingBubble: (_ runId: String, _ quote: BubbleQuote?, _ width: CGFloat, _ selecting: Bool) -> AnyView
     let captionBubble: ((_ spot: VoiceCaptions.Spot, _ herWidth: CGFloat, _ ownerWidth: CGFloat) -> AnyView)?
     let endSelect: () -> Void
+    let pick: ((String) -> Void)?
+    let putBack: () -> Void
 
     struct Offers: Equatable, Sendable {
         let openFileChanges: Bool
         let openApprovals: Bool
         let approvalCard: Bool
         let browserPreview: Bool
+        let deletesRounds: Bool
     }
 
     var offers: Offers {
@@ -1272,7 +1359,8 @@ struct ChatRowActions {
             openFileChanges: openFileChanges != nil,
             openApprovals: openApprovals != nil,
             approvalCard: approvalCard != nil,
-            browserPreview: browserPreview != nil
+            browserPreview: browserPreview != nil,
+            deletesRounds: pick != nil
         )
     }
 }
@@ -1292,7 +1380,11 @@ struct ChatRowView: View, Equatable {
             if let time = model.placement.timeAbove {
                 BubbleTimeLine(date: time)
             }
-            content
+            if let mark = model.mark, let pick = actions.pick {
+                RoundMarkedRow(mark: mark, pick: pick) { content }
+            } else {
+                content
+            }
         }
         .padding(.top, gap(model.placement.gapAbove))
     }
@@ -1350,6 +1442,8 @@ struct ChatRowView: View, Equatable {
             if let card = actions.approvalCard {
                 card(runId)
             }
+        case let .deleted(rounds):
+            DeletedRoundsLine(rounds: rounds, working: model.puttingBack, putBack: actions.putBack)
         case let .browser(runId):
             if let card = actions.browserPreview {
                 card(runId)

@@ -31,9 +31,16 @@ export interface ExpectedMail {
   readonly bodyExcludes?: readonly string[];
 }
 
+export interface PastRound {
+  readonly at: string;
+  readonly user: string;
+  readonly assistant: string;
+}
+
 export interface ExpectedCall {
   readonly tools: readonly string[];
   readonly argsIncludesAny: readonly (readonly string[])[];
+  readonly argsExcludes?: readonly string[];
 }
 
 export interface ToolUseExpectation {
@@ -63,6 +70,7 @@ export interface ToolUseQuestion {
   readonly title: string;
   readonly message: string;
   readonly history?: readonly CaseHistoryTurn[];
+  readonly pastRounds?: readonly PastRound[];
   readonly memories?: readonly CaseMemory[];
   readonly files?: readonly CaseFile[];
   readonly web?: readonly CaseToolResult[];

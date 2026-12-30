@@ -424,6 +424,7 @@ public enum MenuGlyph: String, CaseIterable, Sendable {
     case select = "text.cursor"
     case why = "questionmark.circle"
     case steps = "list.bullet"
+    case delete = "trash"
     case unfold = "list.bullet.indent"
     case moveInto = "arrow.turn.down.right"
     case standApart = "arrow.triangle.branch"

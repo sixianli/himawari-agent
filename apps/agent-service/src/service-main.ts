@@ -170,6 +170,8 @@ import { ProductionBrowserFiles } from "./production-browser-files.js";
 import { leftHandOvers } from "./production-browser-hand-overs.js";
 import { DurableBrowserMemory } from "./production-browser-memory.js";
 import { BrowserToolError, createConfiguredBrowserTools } from "./production-browser-tools.js";
+import { ProductionChatDays } from "./production-chat-days.js";
+import { ProductionChatDeletionOffer } from "./production-chat-deletion-offer.js";
 import { chatFileInlineTokens } from "./production-chat-files.js";
 import { createConfiguredComputerTools } from "./production-computer-tools.js";
 import { ProductionConversationRecall } from "./production-conversation-recall.js";
@@ -973,6 +975,7 @@ export async function startTenantRuntime(
   let ownMailbox: ProductionOwnMailbox | undefined;
   let ownMailSending: ProductionOwnMailSending | undefined;
   let memoryClassifier: ProductionMemoryClassifier | undefined;
+  let mentionedTurns: ConversationTurnService | undefined;
   let memoryImportDuplicates: ReturnType<typeof productionImportDuplicateChecker>;
   let mcpRead: ProductionMcpRead | undefined;
   let mcpAuthorization: ProductionMcpAuthorization | undefined;
@@ -1947,6 +1950,7 @@ export async function startTenantRuntime(
             now: () => clock.now(),
           })
         : undefined;
+      mentionedTurns = conversationTurns;
       const recallEmbedWithin = <T>(
         invocation: RuntimeToolInvocation,
         slot: string,
@@ -2212,7 +2216,15 @@ export async function startTenantRuntime(
         protector,
         clock: { now: () => clock.now() },
       });
+      const chatDeletions = repository.chatDeletions();
+      const chatDays = new ProductionChatDays({
+        configuration: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+        store: chatDeletions,
+        timeZone: ownerTimeZone,
+        clock,
+      });
       const messageOptions = new ProductionMessageOptions({
+        chats: chatDays,
         timeZone: ownerTimeZone,
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -3216,6 +3228,15 @@ export async function startTenantRuntime(
           ownerAddresses,
         ),
         messageOptions,
+        chatDeletionOffer: new ProductionChatDeletionOffer({
+          configuration: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+          threads: repository.threadRepository(),
+          store: chatDeletions,
+          days: chatDays,
+          buttons: messageOptions,
+          timeZone: ownerTimeZone,
+          clock,
+        }),
         ...(conversationTools ? { conversations: conversationTools } : {}),
         memoryOpen,
         reminders: reminderTools,
@@ -3624,10 +3645,10 @@ export async function startTenantRuntime(
             now: () => clock.now(),
           }),
           dailyLimitMicros: proactiveConfiguration.dailyCostMicros,
-          batchCharacters: MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
-          outputTokensPerItem: MEMORY_CLASSIFICATION_OUTPUT_TOKENS_PER_ITEM,
           timeZone: ownerTimeZone,
           now: () => clock.now(),
+          batchCharacters: MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
+          outputTokensPerItem: MEMORY_CLASSIFICATION_OUTPUT_TOKENS_PER_ITEM,
           newId: () => ids.next("memory-classify"),
           onFailure: (error) =>
             writeServiceDiagnostic(errorOutput, {
@@ -5453,6 +5474,9 @@ export async function startTenantRuntime(
               approvalThreadTitle ? approvalThreadTitle(threadId) : null,
           }),
           ...(memoryClassifier ? { classifier: memoryClassifier } : {}),
+          ...(mentionedTurns && memoryClassifier
+            ? { mentions: { turns: mentionedTurns, model: memoryClassifier.model } }
+            : {}),
           ...(memoryImportDuplicates ? { importDuplicates: memoryImportDuplicates } : {}),
         },
         modelAvailability: availability,
@@ -5548,6 +5572,11 @@ export async function startTenantRuntime(
             component: "agent-service",
             ...warning,
           }),
+        pauseCompaction: () =>
+          runs?.cacheKeepalive.pauseCompaction() ?? {
+            stillWriting: () => false,
+            end: () => undefined,
+          },
         cancelRun: stopRun,
         configuration,
         repository,

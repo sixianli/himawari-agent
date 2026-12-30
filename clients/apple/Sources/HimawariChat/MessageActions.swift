@@ -15,6 +15,7 @@ struct MessageMenuActions {
     var why: (() -> Void)? = nil
     var steps: (() -> Void)? = nil
     var words: WordsMenuActions? = nil
+    var delete: (() -> Void)? = nil
     var sentAt: Date? = nil
 }
 
@@ -46,6 +47,7 @@ struct MessageMenuEntry: Identifiable {
     let title: String
     let glyph: MenuGlyph
     var oneLine = false
+    var destructive = false
     let run: () -> Void
 }
 
@@ -58,6 +60,7 @@ extension MessageMenuActions {
         if let why { entries.append(MessageMenuEntry(id: "why", title: L.text("chat.menu.why"), glyph: .why, run: why)) }
         if let steps { entries.append(MessageMenuEntry(id: "steps", title: L.text("chat.menu.steps"), glyph: .steps, run: steps)) }
         if let words { entries += words.entries }
+        if let delete { entries.append(MessageMenuEntry(id: "delete", title: L.text("chat.menu.delete"), glyph: .delete, destructive: true, run: delete)) }
         return entries
     }
 }
@@ -67,7 +70,7 @@ struct MessageMenuItems: View {
 
     var body: some View {
         ForEach(entries) { entry in
-            Button(entry.title, action: entry.run)
+            Button(entry.title, role: entry.destructive ? .destructive : nil, action: entry.run)
         }
     }
 }
