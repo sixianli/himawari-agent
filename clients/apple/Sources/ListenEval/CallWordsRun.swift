@@ -119,7 +119,7 @@ struct CallWordsRun {
     private static func said(_ word: String, by voice: String) async throws -> [Float] {
         let window = SpeakerAudioWindow(seconds: 10)
         window.reset(at: 0)
-        await SentenceReader().read(word, voice: AVSpeechSynthesisVoice(identifier: voice)) { window.append($0) }
+        _ = await SentenceReader(voice: voice).read(word) { window.append($0) }
         let sound = window.slice(from: 0, to: 10)
         guard !sound.isEmpty else { throw EvalFailure.synthesisFailed(voice) }
         return sound

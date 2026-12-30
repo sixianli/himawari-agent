@@ -155,6 +155,26 @@ jobs:
       - name: 同样的话在测试里再念一遍
         if: ${{ !cancelled() }}
         run: swift test --package-path clients/apple --filter PhoneVoiceTests 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
+  voice-iphone:
+    name: voice-front/voice-iphone
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.what == 'voice' }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: 同一份测试在 iPhone 模拟器上念一遍
+        working-directory: clients/apple
+        run: |
+          udid="$(xcrun simctl list devices available --json | jq -r '[.devices | to_entries[] | select(.key | contains(".SimRuntime.iOS-")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b | tail -1
+          xcodebuild test -scheme HimawariKit-Package -destination "platform=iOS Simulator,id=$udid" \
+            -only-testing:HimawariListenEngineTests/PhoneVoiceTests \
+            -derivedDataPath "$RUNNER_TEMP/iphone" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            2>&1 | grep -E "error:|Test |Suite |Testing|TEST |scheme" | tail -40
   sureness:
     name: voice-front/sureness
     needs: sounds

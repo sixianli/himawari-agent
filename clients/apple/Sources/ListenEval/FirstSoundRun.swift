@@ -19,7 +19,6 @@ struct FirstSoundRun {
     }
 
     func run() async throws {
-        for sentence in Self.sentences.prefix(3) { await VoiceCallbackTrace.follow(sentence) }
         let voice = PhoneVoice(language: "zh-Hans")
         try await Task.sleep(for: Self.beforeTheFirstReply)
         var broken: [String] = []
