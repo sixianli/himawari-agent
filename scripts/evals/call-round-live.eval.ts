@@ -11,20 +11,11 @@ import {
   END_CALL,
   REPLY_SKIP,
   renderPrompt,
-  TOOL_WEB_FETCH,
-  TOOL_WEB_SEARCH,
 } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
-import { conversationToolDescriptors } from "../../apps/agent-service/src/production-conversation-tools.ts";
-import { mailReadDescriptor } from "../../apps/agent-service/src/production-mail-read.ts";
-import { mailSendDescriptor } from "../../apps/agent-service/src/production-mail-send.ts";
-import { memoryRecallDescriptor } from "../../apps/agent-service/src/production-memory-recall.ts";
-import { memoryWriteToolDescriptors } from "../../apps/agent-service/src/production-memory-write.ts";
-import { perceptionToolDescriptors } from "../../apps/agent-service/src/production-perception-tools.ts";
-import { reminderToolDescriptors } from "../../apps/agent-service/src/production-reminder-writer.ts";
-import { mainSubthreadDescriptors } from "../../apps/agent-service/src/production-subthreads.ts";
 import { callRulesToAttach } from "../../packages/runtime-pi/src/call-rules.ts";
+import { CALL_TOOLS } from "./call-tools.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
 import { evalModelCost } from "./eval-model.ts";
 import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
@@ -89,11 +80,6 @@ const cases = all.filter(({ id }) => ONLY.length === 0 || ONLY.includes(id));
 const nonce = randomUUID().slice(0, 8);
 
 const NOTHING_TO_FILL = { type: "object", properties: {}, additionalProperties: false };
-const oneField = (name: string) => ({
-  type: "object",
-  properties: { [name]: { type: "string" } },
-  required: [name],
-});
 
 const described = (tool: RuntimeToolDescriptor) => {
   if (!("description" in tool) || !("parameters" in tool))
@@ -102,18 +88,7 @@ const described = (tool: RuntimeToolDescriptor) => {
 };
 
 const TOOLS = [
-  { name: "web_search", description: TOOL_WEB_SEARCH.text, input_schema: oneField("query") },
-  { name: "web_fetch", description: TOOL_WEB_FETCH.text, input_schema: oneField("url") },
-  ...[
-    memoryRecallDescriptor(),
-    ...memoryWriteToolDescriptors({ maximumCharacters: 300, maximumWritesPerRun: 50 }),
-    ...conversationToolDescriptors(),
-    ...reminderToolDescriptors(),
-    mailReadDescriptor(),
-    mailSendDescriptor(),
-    ...perceptionToolDescriptors(),
-    ...mainSubthreadDescriptors(),
-  ].map(described),
+  ...CALL_TOOLS.map(described),
   { name: "reply_skip", description: REPLY_SKIP.text, input_schema: NOTHING_TO_FILL },
   { name: "end_call", description: END_CALL.text, input_schema: NOTHING_TO_FILL },
 ];
@@ -341,7 +316,7 @@ describe.skipIf(!(CAP_USD > 0))("通话里每句话由主对话自己接", () =>
         share(silent, ({ spoke }) => spoke),
         "该安静却开口",
       )
-      .toBeLessThanOrEqual(1 / 30);
+      .toBeLessThanOrEqual(0.03);
     expect
       .soft(
         share(of("end"), ({ worked }) => worked),
@@ -380,8 +355,14 @@ describe.skipIf(!(CAP_USD > 0))("通话里每句话由主对话自己接", () =>
       .toBeGreaterThanOrEqual(22 / 24);
     expect
       .soft(
+        share(of("do"), ({ worked }) => worked),
+        "该办的一件不漏",
+      )
+      .toBe(1);
+    expect
+      .soft(
         share(of("do"), ({ pass }) => pass),
-        "该办的去办",
+        "该办的去办，用对工具",
       )
       .toBeGreaterThanOrEqual(23 / 24);
     expect.soft(firstSentence.median, "首句写完的中位数").toBeLessThanOrEqual(1_500);

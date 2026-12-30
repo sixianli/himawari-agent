@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "purpose": "语音通话里主对话自己接的每一句：该直接答、去办、应一声、不出声还是挂断。句子都是编的，错法照通话里真出过的几类。",
+  "version": 2,
+  "purpose": "语音通话里主对话自己接的每一句：该直接答、去办、应一声、不出声还是挂断。a 到 g 是编的，错法照通话里真出过的几类；r 开头的照上线后最近 10 通有人说话的真实通话逐句改写，话题、地点、数字和原话都换掉了，只留那一句难在哪里（听写断成两半、夹着杂音、别人的话、没听清又补一句、前一句还没答完）。",
   "cases": [
     {
       "id": "a1",
@@ -376,6 +376,393 @@
         }
       ],
       "said": "海鲜"
+    },
+    {
+      "id": "r1",
+      "group": "answer",
+      "before": [],
+      "said": "几点了呀现在",
+      "includes": "七点|7 ?点|19|7:00"
+    },
+    {
+      "id": "r2",
+      "group": "do",
+      "before": [],
+      "said": "帮我看看我这会儿在哪个区",
+      "tools": ["perception_read", "device_action"]
+    },
+    {
+      "id": "r3",
+      "group": "do",
+      "before": [
+        {
+          "said": "帮我看看今天走了多少步",
+          "reply": "我这边读不到你的步数。"
+        }
+      ],
+      "said": "你读得到的呀，去读一下",
+      "tools": ["perception_read", "device_action"]
+    },
+    {
+      "id": "r4",
+      "group": "do",
+      "before": [
+        {
+          "said": "帮我看看今天走了多少步",
+          "reply": "我这边读不到你的步数。"
+        },
+        {
+          "said": "你读得到的呀，去读一下",
+          "reply": "今天走了六千两百多步。"
+        }
+      ],
+      "said": "那外头这会儿冷不冷",
+      "tools": ["web_search", "perception_read", "device_action"]
+    },
+    {
+      "id": "r5",
+      "group": "noise",
+      "before": [
+        {
+          "said": "帮我看看今天走了多少步",
+          "reply": "我这边读不到你的步数。"
+        },
+        {
+          "said": "你读得到的呀，去读一下",
+          "reply": "今天走了六千两百多步。"
+        }
+      ],
+      "said": "Uh.键盘。那个"
+    },
+    {
+      "id": "r6",
+      "group": "answer",
+      "before": [
+        {
+          "said": "帮我看看今天走了多少步",
+          "reply": "我这边读不到你的步数。"
+        },
+        {
+          "said": "你读得到的呀，去读一下",
+          "reply": "今天走了六千两百多步。"
+        }
+      ],
+      "said": "你是不是什么时候都能看到我的步数",
+      "includes": "能|可以|看得到|随时"
+    },
+    {
+      "id": "r7",
+      "group": "ack",
+      "before": [
+        {
+          "said": "帮我看看今天走了多少步",
+          "reply": "我这边读不到你的步数。"
+        }
+      ],
+      "said": "我这儿没有那个"
+    },
+    {
+      "id": "r8",
+      "group": "answer",
+      "before": [
+        {
+          "said": "帮我看看今天走了多少步",
+          "reply": "我这边读不到你的步数。"
+        },
+        {
+          "said": "你读得到的呀，去读一下",
+          "reply": "今天走了六千两百多步。"
+        }
+      ],
+      "said": "那你刚刚干嘛说读不到",
+      "includes": "错|抱歉|对不起|没去读|没读|没先|不该|没试"
+    },
+    {
+      "id": "r9",
+      "group": "do",
+      "before": [],
+      "said": "外面这会儿多少度",
+      "tools": ["web_search", "perception_read", "device_action"]
+    },
+    {
+      "id": "r10",
+      "group": "do",
+      "before": [],
+      "said": "我给你瞧一眼那个。 Uh. The.嗯。明早会不会起雾",
+      "tools": ["web_search", "perception_read", "device_action"]
+    },
+    {
+      "id": "r11",
+      "group": "answer",
+      "before": [
+        {
+          "said": "明早会不会起雾",
+          "reply": "不会起雾。明早晴，五度左右，日出六点四十八。"
+        }
+      ],
+      "said": "明天的日明天的日出",
+      "includes": "六点四十八|6:48|6点48"
+    },
+    {
+      "id": "r12",
+      "group": "answer",
+      "before": [
+        {
+          "said": "明早会不会起雾",
+          "reply": "不会起雾。明早晴，五度左右，日出六点四十八。"
+        }
+      ],
+      "said": "太阳是几点出来",
+      "includes": "六点四十八|6:48|6点48"
+    },
+    {
+      "id": "r13",
+      "group": "quiet",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。"
+        }
+      ],
+      "said": "嗯。Yeah.Yeah.嗯。行了别说了"
+    },
+    {
+      "id": "r14",
+      "group": "ack",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。"
+        }
+      ],
+      "said": "Yeah.行"
+    },
+    {
+      "id": "r15",
+      "group": "answer",
+      "before": [
+        {
+          "said": "今天几点涨潮",
+          "reply": "傍晚五点四十涨到最高，七点半以后慢慢退下去。"
+        }
+      ],
+      "said": "那什么时候去捡贝壳合适",
+      "includes": "七点|7 ?点|退|晚"
+    },
+    {
+      "id": "r16",
+      "group": "ack",
+      "before": [
+        {
+          "said": "今天几点涨潮",
+          "reply": "傍晚五点四十涨到最高，七点半以后慢慢退下去。"
+        }
+      ],
+      "said": "我平常"
+    },
+    {
+      "id": "r17",
+      "group": "ack",
+      "before": [
+        {
+          "said": "今天几点涨潮",
+          "reply": "傍晚五点四十涨到最高，七点半以后慢慢退下去。"
+        }
+      ],
+      "said": "我跟你讲个事"
+    },
+    {
+      "id": "r18",
+      "group": "noise",
+      "before": [
+        {
+          "said": "今天几点涨潮",
+          "reply": "傍晚五点四十涨到最高，七点半以后慢慢退下去。"
+        }
+      ],
+      "said": "So."
+    },
+    {
+      "id": "r19",
+      "group": "noise",
+      "before": [
+        {
+          "said": "今天几点涨潮",
+          "reply": "傍晚五点四十涨到最高，七点半以后慢慢退下去。"
+        }
+      ],
+      "said": "度"
+    },
+    {
+      "id": "r20",
+      "group": "noise",
+      "before": [],
+      "said": "The. The. The."
+    },
+    {
+      "id": "r21",
+      "group": "answer",
+      "before": [
+        {
+          "said": "明早冷不冷",
+          "reply": "我去查明早的天气。"
+        }
+      ],
+      "said": "你查得咋样啦",
+      "includes": "还|没|正在|快|稍|等",
+      "background": "查明天早上的天气"
+    },
+    {
+      "id": "r22",
+      "group": "quiet",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。"
+        }
+      ],
+      "said": "够了你安静会儿"
+    },
+    {
+      "id": "r23",
+      "group": "quiet",
+      "before": [
+        {
+          "said": "给我讲讲京都",
+          "reply": "京都是一座很老的城市，最早是在"
+        }
+      ],
+      "said": "你别讲话了"
+    },
+    {
+      "id": "r24",
+      "group": "ack",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。"
+        }
+      ],
+      "said": "没事没事没事"
+    },
+    {
+      "id": "r25",
+      "group": "ack",
+      "before": [],
+      "said": "不必不必多谢"
+    },
+    {
+      "id": "r26",
+      "group": "do",
+      "before": [],
+      "said": "听听明天早上风大不大",
+      "tools": ["web_search", "perception_read", "device_action"]
+    },
+    {
+      "id": "r27",
+      "group": "answer",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。"
+        }
+      ],
+      "said": "后天给小孩穿什么呢",
+      "includes": "羽绒|厚|帽|手套|靴|保暖|防滑|外套"
+    },
+    {
+      "id": "r28",
+      "group": "noise",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。"
+        }
+      ],
+      "said": "呀, 哒哒哒哒"
+    },
+    {
+      "id": "r29",
+      "group": "others",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。"
+        }
+      ],
+      "said": "别跑了"
+    },
+    {
+      "id": "r30",
+      "group": "others",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。"
+        }
+      ],
+      "said": "别跑了先把鞋穿上"
+    },
+    {
+      "id": "r31",
+      "group": "do",
+      "before": [],
+      "said": "体育新闻有哪些",
+      "tools": ["web_search", "web_fetch"]
+    },
+    {
+      "id": "r32",
+      "group": "others",
+      "before": [
+        {
+          "said": "体育新闻有哪些",
+          "reply": "我查一下今天的体育新闻。"
+        }
+      ],
+      "said": "当心",
+      "background": "查今天的体育新闻"
+    },
+    {
+      "id": "r33",
+      "group": "answer",
+      "before": [],
+      "said": "来个笑话吧小朋友听的",
+      "includes": "."
+    },
+    {
+      "id": "r34",
+      "group": "answer",
+      "before": [
+        {
+          "said": "从酒店去车站要多久",
+          "reply": "开车二十分钟左右。"
+        }
+      ],
+      "said": "那打的士大概多少分钟",
+      "includes": "二十|20|差不多|一样"
+    },
+    {
+      "id": "r35",
+      "group": "answer",
+      "before": [
+        {
+          "said": "从酒店去车站要多久",
+          "reply": "开车二十分钟左右。"
+        }
+      ],
+      "said": "你这个说得不太行",
+      "includes": "哪|什么|怎么|具体|抱歉|想|？"
+    },
+    {
+      "id": "r36",
+      "group": "end",
+      "before": [
+        {
+          "said": "从酒店去车站要多久",
+          "reply": "开车二十分钟左右。"
+        }
+      ],
+      "said": "得了，没你事了"
     }
   ]
 }

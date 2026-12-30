@@ -33,6 +33,7 @@ on:
           - scripts/evals/integrity-exam.mjs
           - scripts/evals/owner-intent-live.eval.ts
           - scripts/evals/call-round-live.eval.ts
+          - scripts/evals/call-replay-live.eval.ts
           - scripts/evals/signed-in-site-live.eval.ts
           - scripts/evals/browser-step-live.eval.ts
           - scripts/evals/browser-submission-live.eval.ts
@@ -489,7 +490,7 @@ jobs:
         run: |
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           case "$SUITE" in
-            */proactive-prepare-live.eval.ts | */tell-before-stop-live.eval.ts | */finish-the-job-live.eval.ts | */reply-options-live.eval.ts | */call-round-live.eval.ts)
+            */proactive-prepare-live.eval.ts | */tell-before-stop-live.eval.ts | */finish-the-job-live.eval.ts | */reply-options-live.eval.ts | */call-round-live.eval.ts | */call-replay-live.eval.ts)
               export EVAL_BASE_URL=https://opencode.ai/inference/go/anthropic/v1 ;;
           esac
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
