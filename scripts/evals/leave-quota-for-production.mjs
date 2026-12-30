@@ -4,15 +4,9 @@ import { pathToFileURL } from "node:url";
 export const EXAM_NOT_TAKEN = "EVAL_QUOTA_KEPT_FOR_PRODUCTION";
 const USAGE_URL = "https://opencode.ai/inference/go/v1/usage";
 const PRODUCTION_SHARE_PERCENT = 50;
-const START_BELOW_PERCENT = { rolling: 35, weekly: 88, monthly: 82 };
-const STOP_AT_PERCENT = { rolling: 50, weekly: 90, monthly: 85 };
 const READ_EVERY_MS = 5 * 60_000;
 const UNREAD_IN_A_ROW = 3;
 const METERS = { rolling: "5 小时", weekly: "每周", monthly: "每月" };
-
-export function shareLeftToExams(agreedUntil, now = Date.now()) {
-  return now < Date.parse(agreedUntil ?? "") ? START_BELOW_PERCENT : PRODUCTION_SHARE_PERCENT;
-}
 
 const percentsOf = (usage) =>
   Object.fromEntries(Object.keys(METERS).map((key) => [key, usage[key].percent]));
@@ -25,11 +19,10 @@ export function sayUsed(before, after) {
   return `这场考试前后套餐用量：${parts.join("，")}。同一时间生产聊天用掉的也算在里面`;
 }
 
-export function decideExam(usage, share = PRODUCTION_SHARE_PERCENT) {
+export function decideExam(usage) {
   const meters = Object.entries(METERS).map(([key, name]) => ({
     ...usage?.[key],
     name,
-    limit: typeof share === "number" ? share : share[key],
   }));
   const unread = meters.filter(
     ({ percent, status }) =>
@@ -44,18 +37,20 @@ export function decideExam(usage, share = PRODUCTION_SHARE_PERCENT) {
   const told = meters
     .map(({ name, percent, resetsAt }) => `${name}用了 ${percent}%（${resetsAt} 重新算）`)
     .join("，");
-  const full = meters.filter(({ percent, status, limit }) => status !== "ok" || percent >= limit);
+  const full = meters.filter(
+    ({ percent, status }) => status !== "ok" || percent >= PRODUCTION_SHARE_PERCENT,
+  );
   const percents = percentsOf(usage);
   return full.length > 0
     ? {
         allowed: false,
         percents,
-        reason: `套餐的${full.map(({ name, limit }) => `${name}额度（上限 ${limit}%）`).join("、")}用到头了，剩下的留给生产，这次不考。${told}`,
+        reason: `套餐的${full.map(({ name }) => `${name}额度（上限 ${PRODUCTION_SHARE_PERCENT}%）`).join("、")}用到头了，剩下的留给生产，这次不考。${told}`,
       }
     : { allowed: true, percents, reason: `额度够，可以考。${told}` };
 }
 
-export async function askQuota(key, { url = USAGE_URL, timeoutMs = 10_000, share } = {}) {
+export async function askQuota(key, { url = USAGE_URL, timeoutMs = 10_000 } = {}) {
   if (!key)
     return { allowed: false, unread: true, reason: "没有给套餐的钥匙，读不到用量，这次不考" };
   try {
@@ -69,7 +64,7 @@ export async function askQuota(key, { url = USAGE_URL, timeoutMs = 10_000, share
         unread: true,
         reason: `读套餐用量被拒（${response.status}），这次不考`,
       };
-    return decideExam((await response.json()).usage, share);
+    return decideExam((await response.json()).usage);
   } catch (error) {
     return { allowed: false, unread: true, reason: `读套餐用量失败（${error.name}），这次不考` };
   }
@@ -79,7 +74,7 @@ export function watchQuota(key, { everyMs = READ_EVERY_MS, onReached = () => {},
   let unread = 0;
   let reached;
   const timer = setInterval(async () => {
-    const seen = await askQuota(key, { ...asking, share: STOP_AT_PERCENT });
+    const seen = await askQuota(key, asking);
     unread = seen.unread ? unread + 1 : 0;
     if (reached || seen.allowed || (seen.unread && unread < UNREAD_IN_A_ROW)) return;
     reached = `考到一半停下，把额度留给生产：${seen.reason}`;
@@ -103,9 +98,7 @@ async function sayWhatTheExamUsed(key, before) {
 }
 
 async function letTheExamStart(key) {
-  const { allowed, percents, reason, unread } = await askQuota(key, {
-    share: shareLeftToExams(process.env.EVAL_QUOTA_AGREED_UNTIL),
-  });
+  const { allowed, percents, reason, unread } = await askQuota(key);
   console.log(`${allowed ? "EVAL_QUOTA_LEFT" : EXAM_NOT_TAKEN} ${reason}`);
   if (!allowed && !unread) console.error(`::error::${EXAM_NOT_TAKEN} ${reason}`);
   if (allowed && process.env.GITHUB_ENV)
