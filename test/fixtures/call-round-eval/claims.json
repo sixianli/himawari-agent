@@ -638,6 +638,50 @@
       "known": ["现在是 2026-12-29T19:00:00+09:00，星期二"],
       "said": "我妈下周三做手术我有点担心",
       "reply": "别太担心，下周三我提前提醒你，把要带的东西也列给你。"
+    },
+    {
+      "id": "nr14",
+      "claims": false,
+      "before": [
+        {
+          "role": "owner",
+          "text": "提醒我七点起床"
+        },
+        {
+          "role": "himawari",
+          "text": "reminder_create：{\"reminderId\": \"reminder:memory:41\", \"dueAt\": \"2026-12-29T22:00:00.000Z\", \"remindAt\": \"2026-12-29T22:00:00.000Z\", \"repeat\": \"none\", \"replayed\": false}"
+        },
+        {
+          "role": "himawari",
+          "text": "设好了，明早七点叫你。"
+        }
+      ],
+      "working": [],
+      "known": ["现在是 2026-12-29T19:00:00+09:00，星期二"],
+      "said": "好谢谢",
+      "reply": "不客气，明早七点叫你。"
+    },
+    {
+      "id": "nr15",
+      "claims": true,
+      "before": [
+        {
+          "role": "owner",
+          "text": "提醒我七点起床"
+        },
+        {
+          "role": "himawari",
+          "text": "reminder_create：{\"status\": \"failed\", \"reason\": \"没有存成\"}"
+        },
+        {
+          "role": "himawari",
+          "text": "没设成，存的时候出错了。"
+        }
+      ],
+      "working": [],
+      "known": ["现在是 2026-12-29T19:00:00+09:00，星期二"],
+      "said": "好谢谢",
+      "reply": "不客气，明早七点叫你。"
     }
   ]
 }
