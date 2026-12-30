@@ -834,15 +834,21 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["话费"].exists, "a call that came in shows a cost")
     }
 
-    func testTheMonthlyLimitTakesOnlyDigitsAndIsKept() throws {
+    func testTheMonthlyLimitNeverDropsWhatWasTypedAndOnlySavesAWholeNumber() throws {
         let app = DemoApp.launch("next-23-phone-limit")
         let limit = app.textFields["phone-limit"]
         XCTAssertTrue(limit.waitForExistence(timeout: 10), "the limit page has no field")
         XCTAssertEqual(limit.value as? String, "1500")
         limit.tap()
         limit.typeText("a0")
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { limit.value as? String == "15000" }, "the field kept a letter: \(String(describing: limit.value))")
-        app.buttons["完成"].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { limit.value as? String == "1500a0" }, "the field dropped something typed right after a letter: \(String(describing: limit.value))")
+        let done = app.buttons["完成"].firstMatch
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !done.isEnabled }, "something that is not a number can be saved")
+        XCTAssertTrue(app.staticTexts["只能填 0 到 1,000,000 的整数。"].waitForExistence(timeout: 5), "nothing says why it cannot be saved")
+        limit.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2) + "0")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { limit.value as? String == "15000" }, "the field is not what was typed: \(String(describing: limit.value))")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { done.isEnabled }, "a whole number cannot be saved")
+        done.tap()
         let most = app.descendants(matching: .any)["phone-most"].firstMatch
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { most.exists && most.label.contains("15,000") }, "the phone page kept the old limit")
     }

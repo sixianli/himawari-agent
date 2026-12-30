@@ -20,6 +20,12 @@ public final class PhoneStore {
 
     public nonisolated static let mostYen = 1_000_000
 
+    nonisolated static func yenAMonth(typed: String) -> Int? {
+        let digits = typed.compactMap(\.wholeNumberValue).filter((0...9).contains)
+        guard !digits.isEmpty, digits.count == typed.count, let yen = Int(digits.map(String.init).joined()), yen <= mostYen else { return nil }
+        return yen
+    }
+
     public private(set) var phase: Phase = .loading
     public private(set) var phone: HimawariPhone?
     public private(set) var callsPhase: Phase = .loading

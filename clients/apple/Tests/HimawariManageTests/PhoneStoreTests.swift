@@ -153,4 +153,13 @@ final class PhoneStoreTests: XCTestCase {
         let over = try await actions.isOver("c-9")
         XCTAssertFalse(over)
     }
+
+    func testOnlyAWholeNumberUpToTheMostIsAMonthlyLimit() {
+        for (typed, yen) in [("1500", 1500), ("0", 0), ("0800", 800), ("1000000", 1_000_000)] {
+            XCTAssertEqual(PhoneStore.yenAMonth(typed: typed), yen, typed)
+        }
+        for typed in ["", "a", "1500a", "1500a0", "-1", "1.5", "1 500", "1000001", "99999999999999999999"] {
+            XCTAssertNil(PhoneStore.yenAMonth(typed: typed), typed)
+        }
+    }
 }

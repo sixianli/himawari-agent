@@ -22,6 +22,10 @@ extension M {
     static var phoneMostNote: String {
         text("打之前算好会超，就先问你。", ja: "かける前に計算して、超えそうなら先に聞きます。", en: "It works out the cost before calling and asks you first if it would go over.")
     }
+    static func phoneMostRange(_ most: Int) -> String {
+        let amount = most.formatted()
+        return text("只能填 0 到 \(amount) 的整数。", ja: "0 から \(amount) までの整数で入力してください。", en: "Enter a whole number from 0 to \(amount).")
+    }
     static var phoneTurnOff: String { text("停用电话", ja: "電話を停止", en: "Turn Off Phone") }
     static var phoneTurnOn: String { text("重新启用", ja: "再開", en: "Turn On Again") }
     static var phonePausedNote: String {

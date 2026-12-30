@@ -115,33 +115,25 @@ struct PhoneLimitPage: View {
                         #endif
                         .focused($focused)
                         .disabled(store.changing)
-                        .onChange(of: draft) { _, value in
-                            let kept = Self.kept(value)
-                            if kept != value { draft = kept }
-                        }
                         .accessibilityIdentifier("phone-limit")
                 }
             } footer: {
-                Text(M.phoneMostNote).foregroundStyle(Color.hmMuted)
+                Text(yen == nil && !draft.isEmpty ? M.phoneMostRange(PhoneStore.mostYen) : M.phoneMostNote).foregroundStyle(Color.hmMuted)
             }
         }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button(M.done, action: save).disabled(store.changing || Int(draft) == nil)
+                Button(M.done, action: save).disabled(store.changing || yen == nil)
             }
         }
         .onAppear { focused = true }
         .alert(M.phoneChangeFailed, isPresented: Binding(get: { store.failedChange }, set: { store.failedChange = $0 })) {}
     }
 
-    static func kept(_ typed: String) -> String {
-        let digits = typed.compactMap { $0.wholeNumberValue.map(String.init) }.joined()
-        guard !digits.isEmpty else { return "" }
-        return String(min(Int(digits) ?? PhoneStore.mostYen, PhoneStore.mostYen))
-    }
+    private var yen: Int? { PhoneStore.yenAMonth(typed: draft) }
 
     private func save() {
-        guard let yen = Int(draft) else { return }
+        guard let yen else { return }
         Task {
             if await store.setMostYenAMonth(yen) { back() }
         }
