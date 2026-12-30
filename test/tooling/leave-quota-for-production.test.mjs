@@ -8,6 +8,7 @@ import { EXAM_NOT_TAKEN } from "../../scripts/check-incident-runs.mjs";
 import {
   askQuota,
   decideExam,
+  sayUsed,
   shareLeftToExams,
   watchQuota,
 } from "../../scripts/evals/leave-quota-for-production.mjs";
@@ -212,5 +213,42 @@ describe("考试给生产留额度 [I-261229-2yxe]", () => {
           ),
         name,
       ).toBe(true);
+  });
+
+  it("[I-261229-2yxe] 考完写明这场让三档各涨了多少，中间重算过就说重算过", () => {
+    expect(
+      sayUsed({ rolling: 8, weekly: 86, monthly: 76 }, { rolling: 11, weekly: 88, monthly: 77 }),
+    ).toContain("5 小时 8% → 11%（涨 3%），每周 86% → 88%（涨 2%），每月 76% → 77%（涨 1%）");
+    expect(
+      sayUsed({ rolling: 40, weekly: 86, monthly: 76 }, { rolling: 2, weekly: 87, monthly: 76 }),
+    ).toContain("5 小时 40% → 2%（中间重算过）");
+    expect(decideExam(usage(8, 9, 10)).percents).toEqual({ rolling: 8, weekly: 9, monthly: 10 });
+  });
+
+  it("[I-261229-2yxe] 每个用套餐钥匙考试的作业，考完都再读一次用量", () => {
+    const directory = path.join(repository, ".github/workflows");
+    const missing = [];
+    let exams = 0;
+    for (const file of readdirSync(directory)) {
+      const { jobs } = parse(readFileSync(path.join(directory, file), "utf8"));
+      for (const [name, { steps = [] }] of Object.entries(jobs)) {
+        const starts = steps.findIndex(({ run }) => run?.trim() === `node ${script}`);
+        if (starts < 0) continue;
+        exams += 1;
+        const spends = steps.findLastIndex((step) =>
+          Object.entries(step.env ?? {}).some(
+            ([variable, value]) =>
+              variable !== "EVAL_QUOTA_KEY" &&
+              String(value).includes("secrets.EVAL_OPENCODE_API_KEY"),
+          ),
+        );
+        const reads = steps.findIndex(
+          ({ run, if: when }) => run === `node ${script} --used` && when?.includes("always()"),
+        );
+        if (reads <= Math.max(starts, spends)) missing.push(`${file} ${name}`);
+      }
+    }
+    expect(exams).toBeGreaterThan(5);
+    expect(missing).toEqual([]);
   });
 });
