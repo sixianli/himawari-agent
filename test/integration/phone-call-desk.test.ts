@@ -71,7 +71,7 @@ describe("the desk that places Himawari's phone calls", () => {
     const calls: PhoneCallDeskOptions["call"][] = [];
     let ids = 0;
     const newId = () => `id-${++ids}`;
-    const desk = () => {
+    const desk = (remembersRefusals = true) => {
       const made = new PhoneCallDesk({
         scope,
         store,
@@ -90,6 +90,7 @@ describe("the desk that places Himawari's phone calls", () => {
           if (!next) throw new Error("NOT_EXPECTED_TO_RING");
           return next(request);
         },
+        remembersRefusals,
         tell: async (file_) => {
           if ("papers" in file_) told.push(file_);
           return true;
@@ -177,6 +178,17 @@ describe("the desk that places Himawari's phone calls", () => {
       kind: "takes_no_ai",
       refusedAt: NOON,
     });
+  });
+
+  it("[ADR-0402] a practice call never bars the real shop", async () => {
+    const { desk: open, calls, pass, told } = await fixture();
+    const desk = open(false);
+    await desk.open();
+    calls.push(async () => talked("takes_no_ai"));
+    await desk.place(plan, null);
+    await pass(0);
+    expect(told).toHaveLength(1);
+    expect(await desk.check(plan)).toMatchObject({ kind: "ready" });
   });
 
   it("[ADR-0402] says beforehand when the calls could cost more than the month allows", async () => {

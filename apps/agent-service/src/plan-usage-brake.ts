@@ -25,6 +25,8 @@ export type PlanBrakeState =
       readonly windows: readonly PlanWindow[];
     };
 
+export type PlanLimit = JudgmentPlanLimit & { readonly windows?: readonly string[] };
+
 const fields = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -59,7 +61,7 @@ export function magpiePlanUsage(options: {
 }
 
 export class PlanUsageBrake {
-  readonly #limit: JudgmentPlanLimit;
+  readonly #limit: PlanLimit;
   readonly #read: PlanUsageReader;
   readonly #now: () => number;
   readonly #onChange: (state: PlanBrakeState) => void;
@@ -69,7 +71,7 @@ export class PlanUsageBrake {
   #timer: ReturnType<typeof setInterval> | undefined;
 
   constructor(options: {
-    readonly limit: JudgmentPlanLimit;
+    readonly limit: PlanLimit;
     readonly read: PlanUsageReader;
     readonly now?: () => number;
     readonly onChange?: (state: PlanBrakeState) => void;
@@ -91,8 +93,14 @@ export class PlanUsageBrake {
   }
 
   state(): PlanBrakeState {
-    const windows = this.#windows;
-    if (this.#now() - this.#readAt > TRUST_READING_FOR_MS)
+    const { windows: counted } = this.#limit;
+    const windows = counted
+      ? this.#windows.filter(({ name }) => counted.includes(name))
+      : this.#windows;
+    if (
+      this.#now() - this.#readAt > TRUST_READING_FOR_MS ||
+      (counted !== undefined && windows.length < counted.length)
+    )
       return { on: true, reason: "unread", windows };
     return windows.some(({ used }) => used >= this.#limit.stopAtPercent)
       ? { on: true, reason: "limit_reached", windows }

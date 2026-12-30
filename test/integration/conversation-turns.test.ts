@@ -1084,6 +1084,10 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         slots.push(`${context.slot}:${context.skipWhenSlow === true ? "skip" : "retry"}`);
         return operation();
       },
+      embedOutsideRun: (_context, operation) => {
+        slots.push("outside a run");
+        return operation();
+      },
       maximumTokens,
       providerRequestMs: 30_000,
       timeZone: fixedTimeZone("Asia/Tokyo"),
@@ -1143,8 +1147,54 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         text: new TextDecoder().decode(await protector.unprotect({ payload })),
       };
     };
-    return { resource, ask, slots, failures };
+    return { resource, recall, payloads, protector, ask, slots, failures };
   }
+
+  it("[ADR-0428-D10] finds the same old conversations before the round exists as the round itself finds", async () => {
+    const { resource, recall, payloads, protector, slots, failures } = await recallFixture();
+    try {
+      const question = "电商公司的面试";
+      await payloads.put(
+        await protector.protect({
+          ownerId: OWNER_ID,
+          agentId: AGENT_ID,
+          ref: "payload-asked-ahead",
+          contentType: "text/plain",
+          dataClassification: "private",
+          plaintext: new TextEncoder().encode(question),
+          createdAt: "2026-11-24T00:00:00.000Z",
+        }),
+      );
+      const sentence = {
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        runId: "run-asked-ahead" as never,
+        threadId: NOW,
+        threadInContextSince: null,
+        queryText: question,
+        dataClassification: "private" as const,
+      };
+      const ahead = await recall.find({
+        ...sentence,
+        queryRef: "",
+        signal: new AbortController().signal,
+      });
+      const aheadSlots = slots.splice(0);
+      const inTheRound = await recall.find({
+        ...sentence,
+        queryRef: "payload-asked-ahead",
+        executionLease: { fencingToken: 1 } as never,
+      });
+      expect(ahead?.turns.length).toBeGreaterThan(0);
+      expect(ahead?.turns).toEqual(inTheRound?.turns);
+      expect(new Set(aheadSlots)).toEqual(new Set(["outside a run"]));
+      expect(slots).not.toContain("outside a run");
+      expect(failures).toEqual([]);
+      expect(await recall.find({ ...sentence, queryRef: "payload-asked-ahead" })).toBeUndefined();
+    } finally {
+      await resource.repository.close();
+    }
+  });
 
   it("[I-261222-tysi] hands back a batch of stored texts in the order asked, and nothing for one that is missing, deleted or someone else's", async () => {
     const resource = await fixture();

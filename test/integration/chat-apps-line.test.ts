@@ -46,7 +46,7 @@ import {
   LINE_OWNER,
   LinePlatform,
 } from "../fixtures/line-platform.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
+import { copyMigratedDatabase, dropRetiredTables } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const ownerId = createOwnerId("owner-line");
@@ -111,6 +111,7 @@ describe("asking Himawari from LINE", () => {
     const databasePath = path.join(stateRoot, "data", "product.sqlite");
     await copyMigratedDatabase(databasePath);
     const setup = openQualifiedDatabase(databasePath);
+    dropRetiredTables(setup);
     setup.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
     setup
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -204,7 +205,6 @@ describe("asking Himawari from LINE", () => {
         mainThread: async () => main,
         commands,
         ownerChoice: async () => null,
-        admitted: () => undefined,
       },
       replies: {
         fileNames: async () => [],

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { hostname } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -58,13 +58,12 @@ const python = path.join(pythonRoot, "python/bin/python3");
 fail(run(python, ["--version"], "python-version") === "Python __PKT_PYTHON_VERSION__", "P5_PYTHON_VERSION_INVALID");
 env.HIMAWARI_CI_PYTHON = python;
 const dependencies = JSON.parse(readFileSync(path.join(input, "node-modules.json")));
-fail(dependencies.schemaVersion === 2 && dependencies.scope === "whole-locked-node-modules" && dependencies.sourceHead === head && dependencies.node === "v22.22.3" && dependencies.lockCheck.exitCode === 0 && dependencies.packageLockSha256 === hash(readFileSync(path.join(checkout, "package-lock.json"))) && dependencies.archive.sha256 === materials.files.find((item) => item.name === "node-modules.tar.gz").sha256 && dependencies.lockCheck.outputSha256 === hash(readFileSync(path.join(input, "npm-ls.json"))), "P5_DEPENDENCIES_IDENTITY_INVALID");
+fail(dependencies.schemaVersion === 2 && dependencies.scope === "installer-node-modules" && dependencies.sourceHead === head && dependencies.node === "v22.22.3" && dependencies.lockCheck.exitCode === 0 && dependencies.packageLockSha256 === hash(readFileSync(path.join(checkout, "package-lock.json"))) && dependencies.archive.sha256 === materials.files.find((item) => item.name === "node-modules.tar.gz").sha256 && dependencies.lockCheck.outputSha256 === hash(readFileSync(path.join(input, "npm-ls.json"))), "P5_DEPENDENCIES_IDENTITY_INVALID");
 run("/usr/bin/python3", ["-I", path.join(path.dirname(new URL(import.meta.url).pathname), "extract-node-modules.py"), path.join(input, "node-modules.tar.gz"), path.join(input, "node-modules.json"), checkout], "dependencies-extract");
 const moduleEntries = [];
 function moduleReadback(directory, relative) {
-  const info = lstatSync(directory), item = { path: relative, type: info.isDirectory() ? "directory" : info.isSymbolicLink() ? "symlink" : "file", mode: info.mode & 0o777 };
+  const info = lstatSync(directory), item = { path: relative, type: info.isDirectory() ? "directory" : "file", mode: info.mode & 0o777 };
   if (info.isDirectory()) { moduleEntries.push(item); for (const name of readdirSync(directory).sort()) moduleReadback(path.join(directory, name), `${relative}/${name}`); }
-  else if (info.isSymbolicLink()) moduleEntries.push({ ...item, link: readlinkSync(directory) });
   else { fail(info.isFile(), "P5_MODULE_READBACK_TYPE_INVALID"); const bytes = readFileSync(directory); moduleEntries.push({ ...item, bytes: bytes.length, sha256: hash(bytes) }); }
 }
 for (const relative of dependencies.dependencyRoots) moduleReadback(path.join(checkout, relative), relative);
@@ -100,9 +99,7 @@ const installer = path.join(checkout, "scripts/install-node-runtime.mjs");
 const installArgs = ["--no-global-search-paths", installer, "--artifact", path.join(input, "candidate.tar.gz"), "--context", path.join(input, "context.json"), "--expected-sha256", expected["candidate.tar.gz"], "--prefix", prefix];
 writeFileSync(path.join(evidence, "install-command.json"), JSON.stringify({ executable: process.execPath, args: installArgs, sourceHead: head, materials, python, runtimeDoesNotDependOnValidationMaterials: true }, null, 2) + "\n", { mode: 0o600, flag: "wx" });
 run(process.execPath, installArgs, "install");
-const uiVerified = path.join(work, "ui-verified");
-run(process.execPath, ["--no-global-search-paths", path.join(checkout, "scripts/ci/verify-artifact.mjs"), "--archive", path.join(input, "candidate.tar.gz"), "--context", path.join(input, "context.json"), "--extract-to", uiVerified, "--expected-sha256", expected["candidate.tar.gz"]], "ui-verifier");
-const manifestText = readFileSync(path.join(uiVerified, "artifact-record.json"), "utf8");
+const manifestText = run("tar", ["-xzOf", path.join(input, "candidate.tar.gz"), "--occurrence=1", "artifact-record.json"]);
 const { assertArtifactRecord } = await import(pathToFileURL(path.join(checkout, "scripts/ci/verify-artifact.mjs")));
 const manifest = assertArtifactRecord(JSON.parse(manifestText));
 const installationFiles = manifest.files.filter((item) => item.path.startsWith("runtime/")).map((item) => ({ ...item, path: `lib/himawari-agent/${item.path.slice(8)}` }));

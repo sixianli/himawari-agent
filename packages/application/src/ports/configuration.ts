@@ -1,7 +1,7 @@
 import type { AgentId, DeploymentId, OwnerId } from "@himawari-agent/domain";
 import type { ApplePushConfiguration } from "./apple-push.js";
 import type { DeviceConfiguration } from "./device-limits.js";
-import type { JudgmentsConfiguration } from "./judgment.js";
+import type { JudgmentPlanLimit, JudgmentsConfiguration } from "./judgment.js";
 import type { PerceptionConfiguration } from "./perception.js";
 import type { WebProviderId } from "./web-providers.js";
 
@@ -585,6 +585,8 @@ export interface PhoneConfiguration {
     readonly app: string;
     readonly className: string;
     readonly method: string;
+    readonly secretRef: string;
+    readonly monthlyCreditMicros: number;
     readonly waitSeconds: number;
     readonly machines: readonly {
       readonly gpu: string;
@@ -606,24 +608,9 @@ export interface VoiceCallViewConfiguration {
 }
 
 export interface VoiceCallConfiguration {
-  readonly host: {
-    readonly app: string;
-    readonly classNames: readonly string[];
-    readonly preferFirstSeconds: number;
-    readonly startupSeconds: number;
-    readonly method: string;
-    readonly secretRef: string;
-  };
-  readonly session: {
-    readonly voice: string;
-    readonly promptLanguage: "zh" | "en";
-    readonly decode: Readonly<Record<string, number>>;
-  };
-  readonly talkModelRef?: string;
   readonly view?: VoiceCallViewConfiguration;
-  readonly monthlyCreditMicros: number;
-  readonly frontWaitSeconds: number;
   readonly quietSeconds: number;
+  readonly fastWhilePlanLasts?: JudgmentPlanLimit & { readonly windows: readonly string[] };
 }
 
 export interface ProductConfiguration {

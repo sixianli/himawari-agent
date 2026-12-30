@@ -18,6 +18,7 @@ import type {
   ProductContextQuestion,
   ProductContextRunState,
   ProductContextSetAside,
+  StepLeftOpen,
 } from "./context-projection.js";
 
 export interface ThreadMutationReceipt {
@@ -295,30 +296,6 @@ export interface ThreadListQuery {
   readonly limit: number;
 }
 
-export interface ThreadSearchQuery {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly tokenRefs: readonly string[];
-  readonly projectionVersion: string;
-  readonly statuses: readonly ProductThread["status"][];
-  readonly jobStatuses: readonly ("active" | "paused" | "revoked")[];
-  readonly updatedAfter: string | null;
-  readonly updatedBefore: string | null;
-  readonly afterThreadId: ThreadId | null;
-  readonly limit: number;
-}
-
-export interface ThreadSearchProjectionInput {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly threadId: ThreadId;
-  readonly messageId: MessageId;
-  readonly sequence: number;
-  readonly dataClassification: DataClassification;
-  readonly tokenRefs: readonly string[];
-  readonly projectionVersion: string;
-}
-
 export interface ThreadContextSnapshotQuery {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
@@ -341,6 +318,7 @@ export interface ThreadContextSnapshot {
 export interface LateResult {
   readonly messageId: MessageId;
   readonly question: ProductContextQuestion | null;
+  readonly step?: StepLeftOpen;
 }
 
 export interface ThreadCommittedMessagesByIdsQuery {
@@ -355,16 +333,6 @@ export interface ThreadRunAnswersQuery {
   readonly agentId: AgentId;
   readonly threadId: ThreadId;
   readonly runIds: readonly RunId[];
-}
-
-export interface ThreadTitleSearchProjectionInput {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly threadId: ThreadId;
-  readonly titleRevision: number;
-  readonly dataClassification: DataClassification;
-  readonly tokenRefs: readonly string[];
-  readonly projectionVersion: string;
 }
 
 export interface ThreadTaskBinding {
@@ -414,6 +382,7 @@ export interface ThreadRunSelection {
   readonly changedSince?: string;
   readonly runIds?: readonly RunId[];
   readonly started?: { readonly after: string | null; readonly through: string | null };
+  readonly takenBack?: true;
 }
 
 export interface ThreadGatewayEventRecord {
@@ -509,26 +478,6 @@ export interface PostAgentMessageInput {
 
 export interface CallSpeechRef {
   readonly callId: string;
-  readonly notesRef: PayloadRef | null;
-}
-
-export interface KeepCallLinesInput {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly threadId: ThreadId;
-  readonly callId: string;
-  readonly lines: readonly {
-    readonly messageId: MessageId;
-    readonly role: "owner" | "agent";
-    readonly contentRef: PayloadRef;
-    readonly notesRef: PayloadRef | null;
-    readonly cut: boolean;
-    readonly dataClassification: DataClassification;
-  }[];
-  readonly saidAt: string;
-  readonly idempotencyKey: IdempotencyKey;
-  readonly semanticFingerprint: string;
-  readonly authority: ProductAuthorityFence;
 }
 
 export interface StopCallReadingInput {
@@ -546,14 +495,8 @@ export interface StopCallReadingInput {
 
 export interface CallSpeechRecord extends CallSpeechRef {
   readonly messageId: MessageId;
+  readonly notesRef: PayloadRef | null;
   readonly cut: boolean;
-}
-
-export interface CallTalkLine {
-  readonly messageId: MessageId;
-  readonly role: "owner" | "agent";
-  readonly contentRef: PayloadRef;
-  readonly dataClassification: DataClassification;
 }
 
 export interface ThreadMessageSpansQuery {
@@ -708,9 +651,6 @@ export interface ThreadRepositoryPort {
     turnId: TurnId,
     atOrBeforeWatermark: number,
   ): Promise<boolean>;
-  projectSearch(input: ThreadSearchProjectionInput): Promise<void>;
-  projectTitleSearch(input: ThreadTitleSearchProjectionInput): Promise<void>;
-  search(query: ThreadSearchQuery): Promise<readonly ProductThread[]>;
   inspectDeletionImpact(
     ownerId: OwnerId,
     agentId: AgentId,
@@ -734,18 +674,12 @@ export interface ThreadRepositoryPort {
     message: ProductThreadMessage;
     receipt: ThreadMutationReceipt;
   }>;
-  keepCallLines(input: KeepCallLinesInput): Promise<ThreadMutationReceipt>;
   stopCallReading(input: StopCallReadingInput): Promise<ThreadMutationReceipt>;
   readCallSpeech(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
     readonly messageIds: readonly MessageId[];
   }): Promise<readonly CallSpeechRecord[]>;
-  readCallTalkBefore(input: {
-    readonly ownerId: OwnerId;
-    readonly agentId: AgentId;
-    readonly messageId: MessageId;
-  }): Promise<readonly CallTalkLine[]>;
   requestDeletion(input: RequestThreadDeletionInput): Promise<{
     thread: ProductThread;
     impact: ThreadDeletionImpact;

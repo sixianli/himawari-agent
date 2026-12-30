@@ -8,11 +8,16 @@ import type {
   PayloadStorePort,
   RunCheckpointStore,
   RunLifecyclePort,
+  StoredChangesPort,
   StoredInboxEvent,
   ThreadCommandService,
   ThreadRepositoryPort,
 } from "@himawari-agent/application";
-import { INBOX_LOOP_DEFAULTS, threadCommandFingerprint } from "@himawari-agent/application";
+import {
+  INBOX_LOOP_DEFAULTS,
+  storedChangeAfter,
+  threadCommandFingerprint,
+} from "@himawari-agent/application";
 import { chatAppProof, storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   INBOX_DEVICE_LATE_READS_PREFACE,
@@ -85,7 +90,8 @@ const OWN_QUESTION_KINDS: ReadonlySet<string> = new Set([
   TOOL_RECOVERED_EVENT_KIND,
   OWED_LOOKBACK_EVENT_KIND,
 ]);
-const POLL_MS = 1_000;
+const LOOK_ANYWAY_MS = 30_000;
+const BETWEEN_LOOKS_MS = 250;
 const ADMIT_ATTEMPTS = 3;
 const LETTER_UNOPENED = "letter_unopened";
 const INBOX_RUN_PREFIX = "run:inbox:";
@@ -292,7 +298,8 @@ export interface InboxDeliveryOptions {
   readonly ownerMessages?: Pick<ProductionOwnerMessages, "deliver">;
   readonly ownerLetters?: Pick<ProductionOwnerLetters, "unopened" | "tellUndone">;
   readonly wakeRuns: () => void;
-  readonly pollMs?: number;
+  readonly changes: StoredChangesPort;
+  readonly lookAnywayMs?: number;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
 
@@ -342,16 +349,25 @@ export class ProductionInboxDelivery implements InboxDelivery {
     for (const wake of [...this.#waiting]) wake();
   }
 
-  #pause(ms: number, signal: AbortSignal): Promise<void> {
-    const sleep = this.#options.sleep ?? defaultSleep;
+  async #untilChanged(version: number, signal: AbortSignal, withinMs?: number): Promise<void> {
+    const { changes, lookAnywayMs = LOOK_ANYWAY_MS, sleep } = this.#options;
+    const atMostMilliseconds = Math.min(lookAnywayMs, withinMs ?? lookAnywayMs);
     const nudged = new AbortController();
     const wake = () => nudged.abort();
+    const either = AbortSignal.any([signal, nudged.signal]);
     this.#waiting.add(wake);
-    return sleep(ms, AbortSignal.any([signal, nudged.signal]))
-      .catch((error: unknown) => {
-        if (signal.aborted) throw error;
-      })
-      .finally(() => this.#waiting.delete(wake));
+    try {
+      if (sleep) await sleep(atMostMilliseconds, either);
+      else {
+        await storedChangeAfter({ changes, version, atMostMilliseconds, signal: either });
+        await defaultSleep(Math.min(atMostMilliseconds, BETWEEN_LOOKS_MS), either);
+      }
+    } catch (error) {
+      if (signal.aborted || !nudged.signal.aborted) throw error;
+    } finally {
+      this.#waiting.delete(wake);
+    }
+    signal.throwIfAborted();
   }
 
   async deliver(input: {
@@ -634,7 +650,6 @@ export class ProductionInboxDelivery implements InboxDelivery {
     events: readonly InboxDeliveryEvent[],
     signal: AbortSignal,
   ): Promise<InboxDeliveryResult> {
-    const sleep = this.#options.sleep ?? defaultSleep;
     const runIds = [...new Set(events.map(({ entry }) => entry.sourceRef))] as RunId[];
     const subthreads = this.#options.subthreads;
     const subthread = threadId !== null && subthreads ? await subthreads.open(threadId) : undefined;
@@ -644,6 +659,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
       let resumed = false;
       const approval = this.#approvalWait();
       for (;;) {
+        const version = this.#options.changes.version();
         const stored = await this.#options.runs.readRun(runId);
         const status = stored?.run.status;
         if (status === undefined || TERMINAL.has(status)) break;
@@ -651,7 +667,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
         else if (resumed) break;
         if (resumed && !subthread) break;
         if (approval.tooLong(status)) throw new Error("INBOX_APPROVAL_WAIT_EXCEEDED");
-        await sleep(this.#options.pollMs ?? POLL_MS, signal);
+        await this.#untilChanged(version, signal);
       }
       if (!subthread || !subthreads) continue;
       const stored = await this.#options.runs.readRun(runId);
@@ -835,7 +851,6 @@ export class ProductionInboxDelivery implements InboxDelivery {
     parkOnApproval = false,
     whenSlow?: () => Promise<unknown>,
   ): Promise<string> {
-    const sleep = this.#options.sleep ?? defaultSleep;
     const cancel = () =>
       this.#options.cancelRun
         ? this.#options
@@ -856,6 +871,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
     let slow = whenSlow;
     const approval = this.#approvalWait();
     for (;;) {
+      const version = this.#options.changes.version();
       if (slow && Date.now() >= slowAt) {
         const late = slow;
         slow = undefined;
@@ -870,8 +886,11 @@ export class ProductionInboxDelivery implements InboxDelivery {
         await cancel();
         return "approval_overdue";
       }
-      if (forMain) await this.#pause(this.#options.pollMs ?? POLL_MS, signal);
-      else await sleep(this.#options.pollMs ?? POLL_MS, signal);
+      await this.#untilChanged(
+        version,
+        signal,
+        slow ? Math.max(1, slowAt - Date.now()) : undefined,
+      );
     }
   }
 

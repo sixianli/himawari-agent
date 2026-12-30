@@ -11,6 +11,7 @@ import {
   type PhoneTurn,
 } from "@himawari-agent/application";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
+import { isMarkedPractice, PRACTICE_NOTE } from "./production-phone-practice.ts";
 
 export const PHONE_CALL_EVENT_KIND = "phone_call";
 
@@ -126,6 +127,7 @@ export function phoneCallResultText(
   if (!last) throw new Error("PHONE_CALL_NEVER_TRIED");
   return [
     `电话 ${record.id}，打给 ${plan.card.shop}`,
+    ...(isMarkedPractice(plan.card.shop) ? [PRACTICE_NOTE] : []),
     `要办的事：${plan.purpose}`,
     `最后一次：${ownerLocalTimestamp(last.at, timeZone)}，一共 ${tries.length} 次`,
     phoneTryText(last, plan.card),

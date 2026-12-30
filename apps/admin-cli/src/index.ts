@@ -39,6 +39,7 @@ import { runThreadCommand } from "./thread-command.js";
 import { runWorkspaceCommand } from "./workspace-command.js";
 
 export { runBackupPush } from "./backup-push-command.js";
+export { runMagpiePush } from "./magpie-push-command.js";
 export { runOutagePush, runTestPush } from "./outage-push-command.js";
 export { runTestflightPush } from "./testflight-push-command.js";
 

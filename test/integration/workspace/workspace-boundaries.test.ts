@@ -6,6 +6,7 @@ import {
   allowedInternalDependencies,
   egressProxyDependencyOwner,
   isComputerImportAllowed,
+  installedDependency,
   isExactExternalVersion,
   isInternalDependencyAllowed,
   isNodeImportAllowed,
@@ -73,6 +74,20 @@ describe("committed manifest and lock constraints", () => {
     },
   );
 
+  it("looks through an alias at the package and version it installs", () => {
+    expect(installedDependency("@typescript/native", "npm:typescript@7.1.2")).toEqual({
+      name: "typescript",
+      version: "7.1.2",
+    });
+    expect(installedDependency("harmless", "npm:@scope/real@^1.0.0")).toEqual({
+      name: "@scope/real",
+      version: "^1.0.0",
+    });
+    expect(installedDependency("vitest", "4.1.9")).toEqual({ name: "vitest", version: "4.1.9" });
+    expect(isExactExternalVersion(installedDependency("x", "npm:real@^1.0.0").version)).toBe(false);
+    expect(isExactExternalVersion(installedDependency("x", "npm:real@latest").version)).toBe(false);
+  });
+
   it("pins every direct external dependency and every internal dependency to 0.0.0", async () => {
     const manifests = ["package.json"];
     for (const group of ["apps", "packages"]) {
@@ -93,7 +108,10 @@ describe("committed manifest and lock constraints", () => {
         if (workspaceNames.has(name)) {
           expect(version, `${manifestPath}: ${name}`).toBe("0.0.0");
         } else {
-          expect(isExactExternalVersion(String(version)), `${manifestPath}: ${name}`).toBe(true);
+          expect(
+            isExactExternalVersion(installedDependency(name, String(version)).version),
+            `${manifestPath}: ${name}`,
+          ).toBe(true);
         }
       }
     }

@@ -143,9 +143,10 @@ struct VaultListPage: View {
         }
         .sheet(isPresented: $adding) { VaultAddCard(model: model) { adding = false } }
         .refreshable {
+            async let sitesRead: Void = sites.load()
+            async let paymentsRead: Void = payments.load()
             await model.load()
-            await sites.load()
-            await payments.load()
+            _ = await (sitesRead, paymentsRead)
         }
     }
 

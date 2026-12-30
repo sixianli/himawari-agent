@@ -52,7 +52,23 @@ export interface PurgeLegacyRunArtifactsResult {
   readonly nextRunId: string | null;
 }
 
+export const THREAD_EVENT_RETENTION_DAYS = 7;
+
+export interface ExpireThreadEventsInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly authority: ProductAuthorityFence;
+  readonly occurredBefore: string;
+  readonly eventLimit: number;
+}
+
+export interface ExpireThreadEventsResult {
+  readonly events: number;
+  readonly more: boolean;
+}
+
 export interface RunLogRetentionPort {
   expire(input: ExpireRunLogsInput): Promise<ExpireRunLogsResult>;
+  expireThreadEvents(input: ExpireThreadEventsInput): Promise<ExpireThreadEventsResult>;
   purgeLegacy(input: PurgeLegacyRunArtifactsInput): Promise<PurgeLegacyRunArtifactsResult>;
 }

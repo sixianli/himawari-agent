@@ -171,7 +171,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
   const settings = () =>
     parseUserComputerConfig({
       schemaVersion: "user-computers.v1",
-      docker: { executable: docker, host: null },
+      docker: { executable: docker, host: "unix:///var/run/docker.sock" },
       runtime,
       image: { reference: null, digest: image },
       stateDirectory: path.join(root, "state"),

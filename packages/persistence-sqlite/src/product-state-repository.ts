@@ -87,12 +87,11 @@ import type {
   SkillTrialStorePort,
   SoulStorePort,
   StateRecord,
+  StoredChangesPort,
   SubthreadStorePort,
   ThreadArtifactStorePort,
   ThreadPromptBundleStorePort,
-  StoredChangesPort,
   ThreadRepositoryPort,
-  ThreadSearchProjectionSourcePort,
   ToolRecoveryStorePort,
   TraceStorePort,
   TrialStorePort,
@@ -138,6 +137,7 @@ import {
 import {
   SqliteExecutionContext,
   type SqliteSlowOperation,
+  type SqliteStuckWrite,
   type SqliteTimedOperation,
   type SqliteWorkerConfiguration,
 } from "./sqlite-execution-context.js";
@@ -167,6 +167,7 @@ export interface SqliteProductStateRepositoryOptions {
   readonly qualification?: SqliteWorkerConfiguration["qualification"];
   readonly onSlowOperation?: (operation: SqliteSlowOperation) => void;
   readonly onOperation?: (operation: SqliteTimedOperation) => void;
+  readonly onStuckWrite?: (write: SqliteStuckWrite) => void;
   readonly transactionScopeTimeoutMs?: number;
   readonly extraReadThreadBudget?: SqliteExtraReadThreadBudget;
   readonly proactiveSources?: SqliteWorkerConfiguration["proactiveSources"];
@@ -364,6 +365,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
         const handlers = {
           ...(options.onSlowOperation ? { onSlowOperation: options.onSlowOperation } : {}),
           ...(options.onOperation ? { onOperation: options.onOperation } : {}),
+          ...(options.onStuckWrite ? { onStuckWrite: options.onStuckWrite } : {}),
         };
         const settings = {
           databasePath,
@@ -914,10 +916,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   threadRepository(): ThreadRepositoryPort {
     return this.durable.threadRepository();
-  }
-
-  threadSearchProjectionSource(): ThreadSearchProjectionSourcePort {
-    return { pending: (input) => this.readRequest("thread.pendingSearchProjection", input) };
   }
 
   runExecutionSource(ownerId: OwnerId, agentId: AgentId): RunExecutionSourcePort {

@@ -81,12 +81,19 @@ export interface SqliteTimedOperation {
   readonly runMs: number;
 }
 
+export interface SqliteStuckWrite {
+  readonly operation: string;
+  readonly waitedMs: number;
+}
+
 export interface SqliteOperationObservers {
+  readonly onStuckWrite?: (write: SqliteStuckWrite) => void;
   readonly onSlowOperation?: (operation: SqliteSlowOperation) => void;
   readonly onOperation?: (operation: SqliteTimedOperation) => void;
 }
 
 const SLOW_OPERATION_MILLISECONDS = 500;
+const LOOK_FOR_STUCK_WRITE_MILLISECONDS = 250;
 
 export class SqliteExecutionContext {
   private readonly worker: Worker;
@@ -95,15 +102,25 @@ export class SqliteExecutionContext {
   private exited = false;
   private readonly observers: SqliteOperationObservers;
   private readonly lane: SqliteLane;
+  private readonly stuckWatch: ReturnType<typeof setInterval> | undefined;
+  private stuckReported = false;
 
   private constructor(worker: Worker, observers: SqliteOperationObservers, lane: SqliteLane) {
     this.worker = worker;
     this.observers = observers;
     this.lane = lane;
+    if (lane === "write" && observers.onStuckWrite) {
+      this.stuckWatch = setInterval(
+        () => this.lookForStuckWrite(),
+        LOOK_FOR_STUCK_WRITE_MILLISECONDS,
+      );
+      this.stuckWatch.unref();
+    }
     worker.on("message", (message: WorkerResponse) => this.receive(message));
     worker.on("error", (error) => this.failAll(error));
     worker.on("exit", (code) => {
       this.exited = true;
+      clearInterval(this.stuckWatch);
       if (this.pending.size > 0) {
         this.failAll(
           new SqlitePersistenceError(
@@ -164,6 +181,18 @@ export class SqliteExecutionContext {
   async close(): Promise<void> {
     if (this.exited) return;
     await this.request("close", {});
+  }
+
+  private lookForStuckWrite(): void {
+    const [oldest] = this.pending.values();
+    const waitedMs = oldest ? Math.round(performance.now() - oldest.queuedAt) : 0;
+    if (!oldest || waitedMs < SLOW_OPERATION_MILLISECONDS) {
+      this.stuckReported = false;
+      return;
+    }
+    if (this.stuckReported) return;
+    this.stuckReported = true;
+    this.observers.onStuckWrite?.({ operation: oldest.operation, waitedMs });
   }
 
   private receive(message: WorkerResponse): void {

@@ -212,6 +212,25 @@ describe("Magpie model discovery", () => {
     });
   });
 
+  it("[MAGPIE-FREE] leaves out the free models that newer Magpie lists beside the plan, and keeps the plan's own", async () => {
+    const expansion = await expandConfigurationWithMagpieModels(configuration(), {
+      resolveSecret: async () => "gateway-key",
+      fetch: jsonFetch({
+        data: [
+          ...LIST.data,
+          entry("opencode-go/big-pickle", { free: true }),
+          entry("opencode-go/iceman-free", { free: true, native_endpoints: ["/v1/messages"] }),
+          entry("opencode-go/not-free", { free: false }),
+        ],
+      }),
+    });
+    const models = expansion.configuration.modelDescriptors.map(({ model }) => model);
+    expect(models).not.toContain("opencode-go/big-pickle");
+    expect(models).not.toContain("opencode-go/iceman-free");
+    expect(models).toContain("opencode-go/not-free");
+    expect(models).toContain("opencode-go/kimi-k3");
+  });
+
   it("[ATTACH-IMAGES] takes the configured chat model's image input from what Magpie lists for it", async () => {
     const primaryOf = async (modalities: string[]) =>
       (
