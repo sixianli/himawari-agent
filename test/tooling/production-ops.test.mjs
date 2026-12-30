@@ -10,6 +10,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -4389,6 +4390,7 @@ http.createServer((request, response) => {
       silentBefore,
       status = "completed",
       damaged = false,
+      linked = false,
     } = {}) {
       const directory = temporary();
       const at = (...parts) => path.join(directory, ...parts);
@@ -4404,7 +4406,9 @@ http.createServer((request, response) => {
       writeFileSync(at("home/.config/magpie/providers.json"), PLAN_KEY);
       mkdirSync(at("state/state/secrets"), { recursive: true });
       writeFileSync(at("state/state/secrets/magpie-key.v1"), `${GATEWAY_KEY}\n`);
-      executable("magpie", programText("0.1.1", silentBefore, at("published")));
+      const program = linked ? "opt-magpie" : "magpie";
+      executable(program, programText("0.1.1", silentBefore, at("published")));
+      if (linked) symlinkSync(at(program), at("magpie"));
       writeFileSync(
         at("published"),
         damaged ? "the signature does not match" : programText("0.1.2", silent),
@@ -4522,6 +4526,17 @@ esac
       expect(host.daily().stdout).toContain(
         "OPS_MAGPIE_SKIPPED version=0.1.2 refused_for=OWNER_WENT_BACK",
       );
+      expect(host.installed()).toBe("magpie 0.1.1");
+    });
+
+    it("[I-261230-t3x4] updates the program behind the link that production starts, and goes back", async () => {
+      const host = await magpieHost({ linked: true });
+      const updated = host.ask("now");
+      expect(updated.stderr).toBe("");
+      expect(updated.stdout).toContain("OPS_MAGPIE_CHANGED from=0.1.1 to=0.1.2");
+      expect(updated.stdout).toMatch(/OPS_MAGPIE_NOW version=0\.1\.2 program=\S+\/opt-magpie /u);
+      expect(host.installed()).toBe("magpie 0.1.2");
+      expect(host.ask("back").status).toBe(0);
       expect(host.installed()).toBe("magpie 0.1.1");
     });
 

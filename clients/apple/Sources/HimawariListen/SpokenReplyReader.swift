@@ -8,7 +8,7 @@ import HimawariListenEngine
 final class SpokenReplyReader {
     private let synthesizer = AVSpeechSynthesizer()
     private var reader = SentenceReader()
-    private var voice: AVSpeechSynthesisVoice?
+    private let voice = ChosenVoice()
 
     init() {
         synthesizer.usesApplicationAudioSession = true
@@ -20,7 +20,7 @@ final class SpokenReplyReader {
 
     func reset() {
         reader = SentenceReader()
-        voice = nil
+        voice.chooseAgain()
     }
 
     func grow(_ fullText: String) {
@@ -35,8 +35,7 @@ final class SpokenReplyReader {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let utterance = AVSpeechUtterance(string: trimmed)
-        if voice == nil { voice = HimawariVoice.chosen() }
-        utterance.voice = voice
+        utterance.voice = voice.installed()
         synthesizer.speak(utterance)
     }
 

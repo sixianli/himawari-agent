@@ -2,10 +2,10 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "890de82d83a3"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrEN91Xg2SvXwYRtXdTUe6gp"
-approved_at: "2026-12-30T07:41:12Z"
-approved_choice: "现在上线，1 月 4 日后补考"
+approved_version: "61f1998b3be0"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr5SRcoUigV9tfyE7jXDWP5v"
+approved_at: "2026-12-30T12:46:13Z"
+approved_choice: "照原型做"
 implementation: in_progress
 supersedes: "https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md, https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0404-a-second-graphics-card-may-come-from-farther-away.md, https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0408-voice-calls-may-answer-from-farther-away.md, https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0423-a-voice-call-answers-at-once-while-the-graphics-card-starts.md"
 superseded_by: ""
@@ -56,7 +56,7 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 | “好吧你退下” | 应一句“我看看”，再显示“在准备、在办事” | 响一声挂断，什么也不说 |
 | 任何一个问题 | 先冒一句“好，我去看看”，几秒后才答 | 直接答。真要去查，才说一句查什么 |
 | “那打车要多久”，它刚说过车程 | 又开一个任务去办 | 接着刚才的话直接答 |
-| 看聊天 | 向日葵盖住字 | 通话时向日葵在下面的通话条里；平时字在碰到它之前就淡完 |
+| 看聊天 | 向日葵盖住字 | 向日葵一直在顶上，只有它身后一圈淡开，两边的字看得见 |
 
 能点的原型：<https://claude.ai/artifact/VLzhhkG1NYKwXk8NHVA8bj>
 
@@ -127,7 +127,7 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 6. **一份状态。** 服务器只算一份：没连上、在听、在想、在说、在办（写着在办哪件）、等你同意。手机照着画，不自己推断。真的用了办事的工具，才出现“在办”。
 7. **说退下就退下。** 意思是不聊了（退下、先这样、拜拜），挂断，响一声；手上在办的事接着办，结果写进聊天。意思是别说了（闭嘴、别念了），只停声，电话不断。听不出是哪种，就不出声。都不补一句“好的”。
 8. **不是对它说的话，不答，也不显示在聊天里。** 旁边人的声音照 [ADR 0425](0425-a-call-listens-only-to-you-by-your-voiceprint.md) 在手机上挡住。苹果听写自己也没把握的词，不送上去，看的是把握不是长短，“停”“好”一个字照样送。界线用真实录音量过再定。
-9. **通话时，向日葵在通话条里，不浮在字上面。** 挂断后回到原来的位置和大小，那时字在碰到它之前就淡完，这本来是 [ADR 0420](0420-chat-text-has-one-scale-and-nothing-floats-over-readable-words.md) 决定 6 定的，现在的程序没做到。原型里另有“缩小留在上面”可以比。
+9. **通话时，向日葵留在顶上原来的位置，和平时一模一样。** 打电话、挂断，它都不挪地方：停在最新消息时大，往上翻时缩小，脸跟着在听、在想、在说、在办变；只有它身后一圈淡开，两边的字照常看得见。通话条里只留打字、声波和一句状态、静音、挂断。原来定的是放进通话条，Andy 12-30 21:36 JST 看了说：“为什么要把它放到语音输入框的最左边？不觉得丑吗？”能点的原型：<https://claude.ai/artifact/Fok4qbnZmxWHuc7C8LXKkX>。
 
 **快、慢和出错**
 
@@ -153,8 +153,10 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 | 判断模型猜意思 | 0.5 | 0 | 0 | 实测，1701 次中位 |
 | 准备对话、记忆、工具 | 2.0 | 约 0.2 | 约 0.2 | 现在是实测，12-30 早上 5 句；改后是推算 |
 | 等模型写出第一句 | 2.7 | 2.7 | 约 1.0 | 普通版是实测，12-30 早上 5 句，那段对话约 9.5 万 token；快速版是推算，实测 4.2 万 token 时 0.64、6.8 万时 0.82 |
-| 手机念出第一个字 | 约 0.3 | 约 0.3 | 约 0.3 | 真 Mac 上量到 0.22 到 0.45，中位 0.33；真 iPhone 没量过 |
+| 手机念出第一个字 | 约 0.3 | 约 0.05 | 约 0.05 | 真 Mac 上量到：每句新开合成器 0.22 到 0.45，一直用同一个热着的 0.02 到 0.05；真 iPhone 没单独量过 |
 | **合计** | **约 6.4** | **约 3.6** | **约 1.9** | 估算，真 iPhone 没量过 |
+
+- **上线后真 iPhone 量到的比估算慢得多。** 12-30 21:23 JST 用 TestFlight 540 打的那通，从说完到听见是 5.8 到 15.2 秒。三个原因估算时都没想到：以前通话里的随口话每一轮都整段重抄进对话，那时对话约 14 万 token，不是估算用的 9.5 万；答话先存进数据库再念，存得慢的时候开口也慢，有时一个字都不念；手机的声音被系统换掉以后有的句子只响 10 毫秒。都已改掉（事故 I-261224-jfai、I-261230-cn48、I-261230-quuq），改完的真数还没量，拿到后换掉这张表里的估算。
 
 - **头一声会比现在晚。** 现在约 2 秒先听到替身的一句“我看看”，真答案约 6.4 秒才来。改后没有垫场，约 3.6 秒直接听到真答案。
 
@@ -191,7 +193,7 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 | 出了什么事 | 现在 | 改后 |
 | --- | --- | --- |
 | 判断没答上、没把握 | 开一个任务 | 没有这一步了 |
-| 模型 2.5 秒没动静 | 干等 | 同一句再问一次，谁先答用谁 |
+| 模型比平时慢（最近 20 次里九成都已经出字了还没动静；没量过几次时按 2.5 秒） | 干等 | 同一句再问一次，谁先答用谁 |
 | 8 秒还没答上 | 说一句固定的“没办成” | 说“刚才没连上，我再试一次”，自动再试一次，不用你重说 |
 | 再试还不行 | 同上 | 照实说；那句留在聊天里，点一下就能再试 |
 | 手机断网 | 自动重连 | 不变；你说过的话不丢，重连后接着答 |
@@ -305,14 +307,14 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 | 1 | 已做 | `test/integration/device-voice-call.test.ts`「[ADR-0428-D1] every sentence goes to the main conversation, and the phone reads what it writes」；`test/integration/owner-messages-inbox.test.ts`「[ADR-0428-D1] hands a sentence of a call to the main conversation like a typed one, marked only as spoken in a call」 |  |
 | 2 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D2] 选安静：一个字不念，回到在听」；`packages/runtime-pi/test/call-round.compat.test.ts`「[ADR-0428-D7] 选挂断：电话挂掉，一个字不说，和它写在一起的字也不显示」 |  |
 | 3 | 已做 | 固定的应声随替身一起删掉；催它先回一句的提醒，通话里的话不附：`packages/application/test/owner-message-tags.unit.test.ts`「[ADR-0428-D3] a sentence said in a call」。它自己会不会说空话，由第 15 条的考试看 |  |
-| 4 | 已做 | `clients/apple/Tests/HimawariCoreTests/PhoneVoiceChoiceTests.swift`「itTakesTheBestInstalledVoiceOfTheLanguageThePhoneIsIn」；`clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「aReplyIsReadSentenceBySentenceAndReportedWhenItHasBeenHeard」；每句念到最后一个字，打断以后也一样：`clients/apple/Tests/HimawariListenEngineTests/PhoneVoiceTests.swift`「everySentenceIsSpokenToItsLastWordAlsoRightAfterOneWasCutShort」；整通电话和聊天里朗读都用 `clients/apple/Sources/HimawariListenEngine/PhoneVoice.swift` 挑好的同一个声音 |  |
+| 4 | 已做 | `clients/apple/Tests/HimawariCoreTests/PhoneVoiceChoiceTests.swift`「itTakesTheBestInstalledVoiceOfTheLanguageThePhoneIsIn」；`clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「aReplyIsReadSentenceBySentenceAndReportedWhenItHasBeenHeard」；每句念到最后一个字，打断以后、系统把声音换掉以后也一样：`clients/apple/Tests/HimawariListenEngineTests/PhoneVoiceTests.swift`「everySentenceIsSpokenToItsLastWordAlsoRightAfterOneWasCutShort」「aVoiceTheSystemHasTakenAwayIsReplacedBeforeTheNextSentence」；整通电话和聊天里朗读都用 `clients/apple/Sources/HimawariListenEngine/PhoneVoice.swift` 挑好的同一个声音 |  |
 | 5 | 已做 | `clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「cuttingInStopsItAndNothingMoreOfThatReplyIsSaid」；`clients/apple/App/UITests/VoiceCallTests.swift`「testCuttingInShowsWhereTheAnswerStoppedAndAnUninterruptedChatDoesNot」 |  |
 | 6 | 已做 | `clients/apple/Tests/HimawariCoreTests/VoiceConversationTests.swift`「testTheCallShowsWhatTheServerSaysHimawariIsDoingAndNothingItGuessed」；`clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「theServersOneStateIsReadWithWhatIsBeingDone」；`clients/apple/App/UITests/VoiceCallTests.swift`「testAQuestionIsThoughtAboutAndNotCalledWork」 |  |
 | 7 | 已做 | `packages/runtime-pi/test/call-round.compat.test.ts`「[ADR-0428-D7] 选挂断：电话挂掉，一个字不说，和它写在一起的字也不显示」；`clients/apple/Tests/HimawariCoreTests/VoiceCallServerTests.swift`「aCallHimawariEnds」；`clients/apple/Tests/HimawariCoreTests/VoiceConversationTests.swift`「testTheCallRingsOnceWhenItIsOverWhoeverEndedIt」「testACallThatBrokeOrMadeWayForSomethingElseEndsWithoutRinging」 |  |
 | 8 | 没做 | 不答、不留在聊天里已做：`clients/apple/Tests/HimawariChatTests/HeldMessagesTests.swift`「aMessageTheServerTookBackLeavesTheChatEvenWhenItWasTheLastOne」；它自己也不记着，下一句不因此变慢：`test/integration/answered-call.test.ts`「[ADR-0428-D8] a sentence it lets pass is neither spoken to, nor kept in mind, nor slows the next one down」。还差听写把握的界线：先用公开的真人录音量（`.github/workflows/voice-front-phone.yml` 选 sureness） | 2027-01-13 |
-| 9 | 已做 | `clients/apple/App/UITests/VoiceCallTests.swift`「testACallStartsMutesLetsYouTypeAndEndsWithoutLeavingTheChat」；`clients/apple/App/UITests/ChatComposerTests.swift`「testHimawariIsLargeAtTheLatestMessageAndMakesRoomForWordsWhileReadingBack」 |  |
+| 9 | 已做 | `clients/apple/App/UITests/VoiceCallTests.swift`「testACallStartsMutesLetsYouTypeAndEndsWithoutLeavingTheChat」；`clients/apple/App/UITests/ChatComposerTests.swift`「testHimawariIsLargeAtTheLatestMessageAndMakesRoomForWordsWhileReadingBack」。“字在碰到它之前就淡完”这半句不再照做：它把头像两边整条都遮住，和 Andy 2026-12-28 选的“两边照旧有字”相反，2026-12-30 21:25 JST 他要求改回去（[I-261130-t6s2](../incidents-and-gates.md) 第 6 次）。现在字只在头像自己那一圈里淡掉 |  |
 | 10 | 已做 | `test/integration/answered-call.test.ts`「[ADR-0428-D1] [ADR-0428-D10] asks at the pause and lets the real round take that same request over」「[ADR-0428-D10] REVERSE: he goes on after the pause, so what was asked for the half sentence is never said and runs nothing」；找记忆也提前：`test/integration/conversation-turns.test.ts`「[ADR-0428-D10] finds the same old conversations before the round exists as the round itself finds」 |  |
-| 11 | 已做 | `packages/runtime-pi/test/ask-ahead.compat.test.ts`「[ADR-0428-D11] 2.5 秒没动静就再问一次，先问的那段时间也算在内」「[ADR-0428-D11] 两次都没动静，到时限就停下，再来一次时说一声再试」；`packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D11] 没答上来照实说，绝不另开一件事」 |  |
+| 11 | 已做 | `packages/runtime-pi/test/ask-ahead.compat.test.ts`「[ADR-0428-D11] 2.5 秒没动静就再问一次，先问的那段时间也算在内」「[ADR-0428-D11] 模型平时就这么慢，不再每句都问两次；反向：比平时还慢，照样再问」「[ADR-0428-D11] 两次都没动静，到时限就停下，再来一次时说一声再试」；`packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D11] 没答上来照实说，绝不另开一件事」 |  |
 | 12 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D12] 长活做完了，等刚问的那句先答，再念结果」「[ADR-0428-D12] 办着的时候你催一句，还没轮到那句：显示还在办，查到了马上念」；`test/integration/owner-messages-inbox.test.ts`「[ADR-0428-D12] steers what is said in the call into the run that is already working」；`test/integration/answered-call.test.ts`「[ADR-0428-D12] [ADR-0395-D5] a step still going is never shown as failed, and what it found comes back for the next question」 |  |
 | 13 | 已做 | `packages/runtime-pi/test/call-round.compat.test.ts`「[ADR-0428-D13] 通话的规矩只在第一句前面加一次，之后每句只往后加」 |  |
 | 14 | 已做 | 生产配置里没有快速版：`scripts/delivery-mode/instances/andy-production.json` 的 `voiceCall`；没有这一项就只问普通版：`packages/platform-node/test/startup-configuration.unit.test.ts`；卡住时再问的也是普通版：`packages/runtime-pi/test/ask-ahead.compat.test.ts`「[ADR-0428-D14] 只问普通版时，2.5 秒没动静再问的也是普通版，反向：不碰快速版」。重算后要不要换，另发卡 |  |

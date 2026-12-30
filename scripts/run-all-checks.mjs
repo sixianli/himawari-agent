@@ -8,7 +8,9 @@ import { integrationWorkerLimits, testWorkerCount } from "./ci/test-concurrency.
 export const FAILED_OUTPUT_BUDGET = 100;
 export const STEP_TAIL_BYTES = 64 * 1024;
 export const STEP_MEMORY_BYTES = 3 * 1024 ** 3;
-export const RUNS_AFTER_THE_REST = new Set(["check:core-change-tests"]);
+export const GATHERED_TESTS = "check:tests";
+export const RUNS_AFTER_THE_REST = new Set(["check:core-change-tests", GATHERED_TESTS]);
+const TEST_RUN = /^vitest run --config vitest\.workspace\.ts(?<rest>(?: \S+)+)$/u;
 
 export function checkConcurrency({ cpus = availableParallelism(), memoryBytes = totalmem() } = {}) {
   return Math.max(1, Math.min(cpus, Math.floor(memoryBytes / STEP_MEMORY_BYTES)));
@@ -44,13 +46,81 @@ export function stepNames(stepsCommand) {
   });
 }
 
-export function withoutSteps(names, args) {
-  if (args.length === 0) return names;
-  const [option, ...skipped] = args;
-  const unknown = skipped.filter((name) => !names.includes(name));
-  if (option !== "--except" || skipped.length === 0 || unknown.length > 0)
+export function checkArguments(names, args) {
+  const chosen = { "--except": [], "--tests-elsewhere": [] };
+  let option;
+  for (const value of args) {
+    if (value in chosen) option = value;
+    else if (option) chosen[option].push(value);
+    else throw new Error(`CHECK_ARGUMENT_UNKNOWN ${args.join(" ")}`);
+  }
+  const skipped = chosen["--except"];
+  if (
+    (args.includes("--except") && skipped.length === 0) ||
+    skipped.some((name) => !names.includes(name))
+  )
     throw new Error(`CHECK_ARGUMENT_UNKNOWN ${args.join(" ")}`);
-  return names.filter((name) => !skipped.includes(name));
+  return {
+    names: names.filter((name) => !skipped.includes(name)),
+    testsElsewhere: chosen["--tests-elsewhere"],
+  };
+}
+
+function testRun(segment) {
+  const words = TEST_RUN.exec(segment.trim())?.groups.rest.trim().split(" ");
+  if (!words) return undefined;
+  const run = { projects: [], files: [], picksCases: false };
+  const rest = words.values();
+  for (const word of rest) {
+    if (word === "--project") run.projects.push(rest.next().value);
+    else if (word === "-t") run.picksCases = rest.next().value !== undefined;
+    else if (word.startsWith("-")) return undefined;
+    else run.files.push(word);
+  }
+  return run.projects.length > 0 && run.files.length > 0 ? run : undefined;
+}
+
+function belongsTo(project, file) {
+  return (
+    project.include.some((glob) => path.matchesGlob(file, glob)) &&
+    !project.exclude.some((glob) => path.matchesGlob(file, glob))
+  );
+}
+
+export function gatherTests(names, scripts, testProjects, testsElsewhere = []) {
+  const unknown = testsElsewhere.filter((id) => !testProjects.some((project) => project.id === id));
+  if (unknown.length > 0) throw new Error(`CHECK_TEST_PROJECT_UNKNOWN ${unknown.join(" ")}`);
+  const elsewhere = testProjects.filter(({ id }) => testsElsewhere.includes(id));
+  const steps = [];
+  const projects = new Set();
+  const files = new Set();
+  const left = new Set();
+  for (const name of names) {
+    const kept = scripts[name].split(" && ").filter((segment) => {
+      const run = testRun(segment);
+      if (!run) return true;
+      const here = run.files.filter(
+        (file) => !elsewhere.some((project) => belongsTo(project, file)),
+      );
+      for (const file of run.files) if (!here.includes(file)) left.add(file);
+      if (here.length === 0) return false;
+      if (run.picksCases) return true;
+      for (const project of run.projects) projects.add(project);
+      for (const file of here) files.add(file);
+      return false;
+    });
+    if (kept.length > 0) steps.push({ name, command: kept.join(" && ") });
+  }
+  if (files.size > 0)
+    steps.push({
+      name: GATHERED_TESTS,
+      command: [
+        "vitest run --config vitest.workspace.ts",
+        ...[...projects].sort().map((project) => `--project ${project}`),
+        ...[...files].sort(),
+      ].join(" "),
+    });
+  return { steps, gathered: [...files].sort(), left: [...left].sort() };
 }
 
 export function lastLines(text, count) {
@@ -122,7 +192,7 @@ export function prefixedLines(name, write) {
 export function runStep(
   command,
   args,
-  { cwd, env = process.env, write = (text) => process.stdout.write(text) } = {},
+  { cwd, env = process.env, shell = false, write = (text) => process.stdout.write(text) } = {},
 ) {
   return new Promise((resolve) => {
     let tail = "";
@@ -130,7 +200,7 @@ export function runStep(
       write(text);
       tail = (tail + text).slice(-STEP_TAIL_BYTES);
     };
-    const child = spawn(command, args, { cwd, env, stdio: ["inherit", "pipe", "pipe"] });
+    const child = spawn(command, args, { cwd, env, shell, stdio: ["inherit", "pipe", "pipe"] });
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", keep);
     child.on("error", (error) => resolve({ status: 1, output: `${tail}${error.message}\n` }));
     child.on("close", (code) => resolve({ status: code ?? 1, output: tail }));
@@ -139,21 +209,36 @@ export function runStep(
 
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-  const manifest = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
-  const names = withoutSteps(stepNames(manifest.scripts["check:steps"]), process.argv.slice(2));
-  const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+  const readJson = (file) => JSON.parse(readFileSync(path.join(root, file), "utf8"));
+  const { scripts } = readJson("package.json");
+  const { names, testsElsewhere } = checkArguments(
+    stepNames(scripts["check:steps"]),
+    process.argv.slice(2),
+  );
+  const { steps, gathered, left } = gatherTests(
+    names,
+    scripts,
+    readJson("ci/policy.json").testProjects,
+    testsElsewhere,
+  );
+  console.log(
+    `CHECK_TESTS gathered=${gathered.length} left_to_other_jobs=${left.length} projects=${testsElsewhere.join(",") || "none"}`,
+  );
+  const commands = new Map(steps.map(({ name, command }) => [name, command]));
   const concurrency = checkConcurrency();
-  const env = stepEnvironment(concurrency);
-  const wholeMachine = stepEnvironment(1);
+  const PATH = `${path.join(root, "node_modules/.bin")}${path.delimiter}${process.env.PATH}`;
+  const env = { ...stepEnvironment(concurrency), PATH };
+  const wholeMachine = { ...stepEnvironment(1), PATH };
   const seconds = new Map();
   const status = await runAllChecks(
-    names,
+    [...commands.keys()],
     async (name, { alone }) => {
       const started = performance.now();
       const lines = prefixedLines(name, (text) => process.stdout.write(text));
-      const result = await runStep(npm, ["run", "--silent", name], {
+      const result = await runStep(commands.get(name), [], {
         cwd: root,
         env: alone ? wholeMachine : env,
+        shell: true,
         write: lines.write,
       });
       lines.end();

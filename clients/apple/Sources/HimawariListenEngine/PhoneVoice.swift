@@ -16,43 +16,101 @@ package enum HimawariVoice {
     }
 }
 
-package final class PhoneVoice: VoiceSpeech, Sendable {
-    private static let shortest = "好"
-    private let voice: Task<String?, Never>
-    private let loading: Task<SentenceReader, Never>
+package final class ChosenVoice: @unchecked Sendable {
+    private let language: String?
+    private let lock = NSLock()
+    private var identifier: String?
 
-    package init(language: String = Locale.preferredLanguages.first ?? Locale.current.identifier) {
-        let voice = Task.detached(priority: .userInitiated) { HimawariVoice.chosen(language: language)?.identifier }
-        self.voice = voice
-        loading = Task.detached(priority: .userInitiated) {
-            let reader = SentenceReader(voice: await voice.value)
-            await reader.read(Self.shortest) { _ in }
-            return reader
+    package init(language: String? = nil, startingWith identifier: String? = nil) {
+        self.language = language
+        self.identifier = identifier
+    }
+
+    package func installed() -> AVSpeechSynthesisVoice? {
+        if let kept = lock.withLock({ identifier }).flatMap({ AVSpeechSynthesisVoice(identifier: $0) }) { return kept }
+        let voice = language.map { HimawariVoice.chosen(language: $0) } ?? HimawariVoice.chosen()
+        lock.withLock { identifier = voice?.identifier }
+        return voice
+    }
+
+    package func chooseAgain() {
+        lock.withLock { identifier = nil }
+    }
+}
+
+package final class PhoneVoice: VoiceSpeech, @unchecked Sendable {
+    private static let shortest = "好"
+    private static let changes: [Notification.Name] = {
+        var names = [AVSpeechSynthesizer.availableVoicesDidChangeNotification]
+        #if os(iOS)
+        names.append(AVAudioSession.mediaServicesWereResetNotification)
+        #endif
+        return names
+    }()
+
+    private let voice: ChosenVoice
+    private let lock = NSLock()
+    private var reader = SentenceSpeaker()
+    private var last: Task<Void, Never>?
+    private var watching: [NSObjectProtocol] = []
+
+    package init(language: String? = nil, startingWith identifier: String? = nil) {
+        voice = ChosenVoice(language: language, startingWith: identifier)
+        watching = Self.changes.map { change in
+            NotificationCenter.default.addObserver(forName: change, object: nil, queue: nil) { [weak self] _ in self?.startAfresh() }
         }
+        warmUp()
+    }
+
+    deinit {
+        for observer in watching { NotificationCenter.default.removeObserver(observer) }
     }
 
     package func sound(saying sentence: String) -> AsyncStream<Data> {
         let (sounds, arrive) = AsyncStream.makeStream(of: Data.self)
-        let reading = Task { [voice] in
-            let turner = SoundTurner()
-            await SentenceReader(voice: await voice.value).read(sentence) { made in
-                let sound = turner.turn(made)
-                if !sound.isEmpty { arrive.yield(sound) }
-            }
+        let turner = SoundTurner()
+        let reading = inTurn(saying: sentence) { made in
+            let sound = turner.turn(made)
+            if !sound.isEmpty { arrive.yield(sound) }
+        } then: {
             arrive.finish()
         }
         arrive.onTermination = { _ in reading.cancel() }
         return sounds
     }
+
+    private func startAfresh() {
+        voice.chooseAgain()
+        lock.withLock { reader = SentenceSpeaker() }
+        warmUp()
+    }
+
+    private func warmUp() {
+        inTurn(saying: Self.shortest) { _ in }
+    }
+
+    @discardableResult
+    private func inTurn(saying sentence: String, hear: @escaping @Sendable (AVAudioPCMBuffer) -> Void, then: @escaping @Sendable () -> Void = {}) -> Task<Void, Never> {
+        lock.withLock {
+            let reading = Task.detached(priority: .userInitiated) { [last, weak self] in
+                await last?.value
+                if let self, !Task.isCancelled {
+                    await self.lock.withLock({ self.reader }).read(sentence, voice: self.voice.installed(), hear: hear)
+                }
+                then()
+            }
+            last = reading
+            return reading
+        }
+    }
 }
 
-package final class SentenceReader: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
+package final class SentenceSpeaker: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
     private let synthesizer = AVSpeechSynthesizer()
-    private let voice: String?
-    private let (untilTheEnd, end) = AsyncStream.makeStream(of: Void.self)
+    private let lock = NSLock()
+    private var ends: [ObjectIdentifier: AsyncStream<Void>.Continuation] = [:]
 
-    package init(voice: String?) {
-        self.voice = voice
+    package override init() {
         super.init()
         #if os(iOS)
         synthesizer.usesApplicationAudioSession = true
@@ -60,21 +118,28 @@ package final class SentenceReader: NSObject, AVSpeechSynthesizerDelegate, @unch
         synthesizer.delegate = self
     }
 
-    package func read(_ sentence: String, hear: @escaping @Sendable (AVAudioPCMBuffer) -> Void) async {
+    package func read(_ sentence: String, voice: AVSpeechSynthesisVoice?, hear: @escaping @Sendable (AVAudioPCMBuffer) -> Void) async {
         guard !Task.isCancelled else { return }
         let utterance = AVSpeechUtterance(string: sentence)
-        utterance.voice = voice.flatMap { AVSpeechSynthesisVoice(identifier: $0) }
+        utterance.voice = voice
         utterance.prefersAssistiveTechnologySettings = false
+        let (untilTheEnd, end) = AsyncStream.makeStream(of: Void.self)
+        lock.withLock { ends[ObjectIdentifier(utterance)] = end }
         synthesizer.write(utterance) { made in
             if let made = made as? AVAudioPCMBuffer, made.frameLength > 0 { hear(made) }
         }
         for await _ in untilTheEnd {}
         if Task.isCancelled { synthesizer.stopSpeaking(at: .immediate) }
+        finish(utterance)
     }
 
-    package func speechSynthesizer(_: AVSpeechSynthesizer, didFinish _: AVSpeechUtterance) { end.finish() }
+    package func speechSynthesizer(_: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { finish(utterance) }
 
-    package func speechSynthesizer(_: AVSpeechSynthesizer, didCancel _: AVSpeechUtterance) { end.finish() }
+    package func speechSynthesizer(_: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { finish(utterance) }
+
+    private func finish(_ utterance: AVSpeechUtterance) {
+        lock.withLock { ends.removeValue(forKey: ObjectIdentifier(utterance)) }?.finish()
+    }
 }
 
 private final class SoundTurner: @unchecked Sendable {
