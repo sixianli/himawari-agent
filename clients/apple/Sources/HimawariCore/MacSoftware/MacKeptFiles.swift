@@ -31,7 +31,7 @@ public struct MacKeptFiles: Sendable {
         let place = place(id)
         try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         do {
-            let real = PathPolicy.realPath(file.path)
+            let real = RealPath.of(file.path)
             try FileManager.default.copyItem(at: URL(fileURLWithPath: real), to: part(.before, of: id))
             try JSONEncoder().encode(Record(path: real, keptAt: now)).write(to: record(id), options: .atomic)
         } catch {

@@ -44,7 +44,7 @@ import Testing
         let desk = desk()
         let name = try #require(try await apps(desk).first { $0["bundleId"] == .string(Self.calculator) }?["name"]?.string)
         let wasOpen = !NSRunningApplication.runningApplications(withBundleIdentifier: Self.calculator).isEmpty
-        #expect(try await refusal(desk, .open(MacAppName(bundleId: Self.calculator, name: name), file: nil)) == MacSoftwareReason.refused(.askAboutTheApp).reason)
+        #expect(try await refusal(desk, .open(MacAppName(bundleId: Self.calculator, name: name), fileId: nil)) == MacSoftwareReason.refused(.askAboutTheApp).reason)
         #expect(!NSRunningApplication.runningApplications(withBundleIdentifier: Self.calculator).isEmpty == wasOpen)
     }
 
@@ -52,7 +52,7 @@ import Testing
         let desk = desk()
         let disguised = MacAppName(bundleId: Self.calculator, name: "Notes of the owner")
         #expect(try await refusal(desk, .allow(disguised)) == MacSoftwareReason.notWhatTheCardSays.reason)
-        #expect(try await refusal(desk, .open(disguised, file: nil)) == MacSoftwareReason.notWhatTheCardSays.reason)
+        #expect(try await refusal(desk, .open(disguised, fileId: nil)) == MacSoftwareReason.notWhatTheCardSays.reason)
         #expect(try await refusal(desk, .allow(MacAppName(bundleId: "com.example.none", name: "None"))) == MacSoftwareReason.refused(.notInstalled).reason)
     }
 
@@ -67,7 +67,7 @@ import Testing
         #expect(try await apps(desk).first { $0["bundleId"] == .string(Self.calculator) }?["allowed"] == .bool(true))
         settings.removeApp(Self.calculator)
         #expect(!store().settings.allowsApp(Self.calculator))
-        #expect(try await refusal(desk, .open(MacAppName(bundleId: Self.calculator, name: name), file: nil)) == MacSoftwareReason.refused(.askAboutTheApp).reason)
+        #expect(try await refusal(desk, .open(MacAppName(bundleId: Self.calculator, name: name), fileId: nil)) == MacSoftwareReason.refused(.askAboutTheApp).reason)
     }
 
     @Test func alwaysIsNotPossibleForADisguisedAppOrOneHimawariNeverTouches() throws {

@@ -41,6 +41,7 @@ import {
   TOOL_RESULT_DEVICE_ACTION_USAGE_CONTACT_SEARCH,
   TOOL_RESULT_DEVICE_ACTION_USAGE_DEVICE_REMINDER,
   TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ,
+  TOOL_RESULT_FILES_UNREACHABLE,
 } from "@himawari-agent/prompt-catalog";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
@@ -2152,6 +2153,33 @@ describe("[ADR 0399] working in the owner's Mac apps goes through the same devic
     await h.repository.close();
   });
 
+  it("opens in an app only a file files.find listed, names it on the card, and explains a folder that cannot be reached", async () => {
+    const open = DEVICE_ACTION_REGISTRY.get("mac_app.open") as DeviceActionRegistration;
+    const first = listing(open);
+    if (!first) throw new Error("listedBy missing");
+    const h = await harness();
+    const mac = await pairAndConfirm(h, "MacBook", "mac");
+    await supports(h, mac, [first.read.name, open.name]);
+    const device = await connectDevice(h, mac, (delivery) =>
+      delivery["action"] === first.read.name
+        ? first.answer
+        : { outcome: "failed", readBack: false, reason: "FILES_UNREACHABLE" },
+    );
+    const { act } = setup(h);
+    await addRun(h, "run-open");
+    await act("run-open", { action: first.read.name, arguments: sampleArguments(first.read) });
+    const wanted = { bundleId: "com.apple.TextEdit", app: "文本编辑", fileId: LISTED_ID };
+    expect(open.detail(wanted, { target: first.item, localTime: String })["zh-CN"]).toContain(
+      "读到的那一项",
+    );
+    expect(await act("run-open", { action: open.name, arguments: wanted })).toMatchObject({
+      done: false,
+      note: TOOL_RESULT_FILES_UNREACHABLE.text,
+    });
+    await device.close();
+    await h.repository.close();
+  });
+
   it("[undo] puts the file back only from the copy the Mac says it kept", () => {
     const change = DEVICE_ACTION_REGISTRY.get("mac_app.change");
     expect(change?.undo?.(TYPE_INTO_NOTES, { done: { copy: "copy-1" } })).toEqual({
@@ -2826,9 +2854,6 @@ describe("[I-130] every device read goes through to the device and back, and wha
   const reads = DEVICE_ACTION_REGISTRATIONS.filter(({ actionKind }) => actionKind === "READ");
   const listed = DEVICE_ACTION_REGISTRATIONS.filter(({ target }) => target?.listedBy);
 
-  const deviceThatCan = ({ deviceKinds }: DeviceActionRegistration) =>
-    deviceKinds.includes("iphone") ? undefined : deviceKinds[0];
-
   it("the registry has reads to check", () => {
     expect(reads.length).toBeGreaterThan(0);
   });
@@ -2837,7 +2862,7 @@ describe("[I-130] every device read goes through to the device and back, and wha
     "%s reaches the device without asking the owner and hands the model what the device read",
     async (_name, read) => {
       const h = await harness();
-      const client = await pairAndConfirm(h, undefined, deviceThatCan(read));
+      const client = await pairAndConfirm(h, undefined, read.deviceKinds[0]);
       const first = listedElsewhere(read);
       await supports(h, client, [...(first ? [first.read.name] : []), read.name]);
       const item = { itemId: "item-1", name: "读到的那一项" };
@@ -2873,7 +2898,7 @@ describe("[I-130] every device read goes through to the device and back, and wha
     "%s that the device could not do is written to the service log for developers",
     async (_name, read) => {
       const h = await harness();
-      const client = await pairAndConfirm(h, undefined, deviceThatCan(read));
+      const client = await pairAndConfirm(h, undefined, read.deviceKinds[0]);
       const first = listedElsewhere(read);
       await supports(h, client, [...(first ? [first.read.name] : []), read.name]);
       const device = await connectDevice(h, client, (delivery) =>
@@ -2935,7 +2960,7 @@ describe("[I-130] every device read goes through to the device and back, and wha
       const first = listing(registration);
       if (!target || !first) throw new Error("listedBy missing");
       const h = await harness();
-      const client = await pairAndConfirm(h);
+      const client = await pairAndConfirm(h, undefined, registration.deviceKinds[0]);
       await supports(h, client, [first.read.name, registration.name]);
       const device = await connectDevice(h, client, (delivery) =>
         delivery["action"] === first.read.name

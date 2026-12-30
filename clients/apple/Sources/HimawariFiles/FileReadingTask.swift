@@ -22,7 +22,7 @@ public enum FileReadingTask {
     }
 
     public static func schedule() {
-        guard let files = PhoneFiles.shared, let chosen = try? files.book.read(), chosen.on, !chosen.folders.isEmpty else {
+        guard let files = DeviceFiles.shared, let chosen = try? files.book.read(), chosen.on, !chosen.folders.isEmpty else {
             return BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
         }
         let request = BGProcessingTaskRequest(identifier: identifier)
@@ -35,7 +35,7 @@ public enum FileReadingTask {
         let stop = Stop()
         running.task.expirationHandler = { stop.asked.store(true, ordering: .relaxed) }
         DispatchQueue.global(qos: .utility).async {
-            let finished = PhoneFiles.shared?.readAhead { stop.asked.load(ordering: .relaxed) } ?? true
+            let finished = DeviceFiles.shared?.readAhead { stop.asked.load(ordering: .relaxed) } ?? true
             running.task.setTaskCompleted(success: finished)
         }
     }

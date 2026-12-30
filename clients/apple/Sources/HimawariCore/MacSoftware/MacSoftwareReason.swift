@@ -13,6 +13,7 @@ public enum MacSoftwareReason: Sendable, Equatable {
     case nothingKept
     case endedHalfway
     case changedSince
+    case folderOnlyReads
 
     public var reason: DeviceActionReason { .said(line) }
 
@@ -45,6 +46,8 @@ public enum MacSoftwareReason: Sendable, Equatable {
             Self.line("当时没做完就断了，分不清后来你有没有改过，所以没有动", "It stopped halfway, so there's no telling whether you've edited it since. Nothing was changed", "途中で中断されたため、その後の変更を見分けられず、何もしていません")
         case .changedSince:
             Self.line("这份文件后来又改过，放回去会丢掉后来的内容，所以没有动", "This file has been edited since, and putting it back would lose that, so nothing was changed", "その後ファイルが編集されており、戻すと失われるため、何もしていません")
+        case .folderOnlyReads:
+            Self.line("这份文件所在的文件夹设成了“只能看”，在软件里打开就可能改到它，所以没有打开。要改的话，在 Himawari 的 Mac 设置里把这个文件夹改成“能看能改”", "This file's folder is set to view only, and opening it in an app could change it, so it wasn't opened. To allow changes, set the folder to view and change in Himawari's Mac settings", "このファイルのフォルダは閲覧のみです。アプリで開くと変更される可能性があるため、開いていません。変更するには Himawari の Mac の設定で編集可能にしてください")
         }
     }
 

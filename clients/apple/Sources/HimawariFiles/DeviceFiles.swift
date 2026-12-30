@@ -5,7 +5,12 @@ import HimawariCore
 public extension FolderDoor {
     static let chosen = FolderDoor { bookmark in
         var stale = false
-        let folder = try URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+        #if os(macOS)
+        let options: URL.BookmarkResolutionOptions = .withoutUI
+        #else
+        let options: URL.BookmarkResolutionOptions = []
+        #endif
+        let folder = try URL(resolvingBookmarkData: bookmark, options: options, relativeTo: nil, bookmarkDataIsStale: &stale)
         let entered = folder.startAccessingSecurityScopedResource()
         return Opened(root: folder, renewed: stale ? try? folder.bookmarkData() : nil) {
             if entered { folder.stopAccessingSecurityScopedResource() }
@@ -13,7 +18,7 @@ public extension FolderDoor {
     }
 }
 
-public enum PhoneFiles {
+public enum DeviceFiles {
     public static let shared: FolderFiles? = (try? FileLocalStore.applicationSupportDirectory(named: FileLocalStore.deviceName)).map { directory in
         FolderFiles(directory: directory, door: .chosen, reader: DocumentReader())
     }
@@ -25,8 +30,7 @@ public enum PhoneFiles {
     }
 }
 
-#if os(iOS)
-public struct PhoneFolderKeeper: PhoneFolderKeeping {
+public struct FolderKeeper: FolderKeeping {
     private let files: FolderFiles
 
     public init(files: FolderFiles) {
@@ -34,11 +38,11 @@ public struct PhoneFolderKeeper: PhoneFolderKeeping {
     }
 
     public func chosen() async throws -> ChosenFolders {
-        try await PhoneFiles.aside { try files.book.read() }
+        try await DeviceFiles.aside { try files.book.read() }
     }
 
     public func choose(_ folder: URL, named: @escaping @Sendable (ChosenFolder.Place) -> String) async throws {
-        try await PhoneFiles.aside {
+        try await DeviceFiles.aside {
             let entered = folder.startAccessingSecurityScopedResource()
             defer { if entered { folder.stopAccessingSecurityScopedResource() } }
             let name = try? folder.resourceValues(forKeys: [.localizedNameKey]).localizedName
@@ -49,18 +53,17 @@ public struct PhoneFolderKeeper: PhoneFolderKeeping {
     }
 
     public func drop(_ folderId: String) async throws {
-        try await PhoneFiles.aside { try files.remove(folderId) }
+        try await DeviceFiles.aside { try files.remove(folderId) }
         FileReadingTask.schedule()
     }
 
     public func setCanChange(_ canChange: Bool, of folderId: String) async throws {
-        try await PhoneFiles.aside { try files.setCanChange(canChange, folderId: folderId) }
+        try await DeviceFiles.aside { try files.setCanChange(canChange, folderId: folderId) }
     }
 
     public func turn(on: Bool) async throws {
-        try await PhoneFiles.aside { try files.setOn(on) }
+        try await DeviceFiles.aside { try files.setOn(on) }
         FileReadingTask.schedule()
     }
 }
-#endif
 #endif

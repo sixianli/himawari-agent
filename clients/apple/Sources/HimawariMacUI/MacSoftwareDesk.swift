@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import HimawariCore
+import HimawariFiles
 import HimawariManage
 
 @MainActor
@@ -18,13 +19,15 @@ final class MacSoftwareDesk {
 
     private let settings: MacSettingsStore
     private let keptFiles: MacKeptFiles
+    private let files: FolderFiles?
     private var allowedOnce: [String: ContinuousClock.Instant] = [:]
     private var work: Work?
     private var quiet: Task<Void, Never>?
 
-    init(settings: MacSettingsStore, keptFiles: MacKeptFiles) {
+    init(settings: MacSettingsStore, keptFiles: MacKeptFiles, files: FolderFiles? = DeviceFiles.shared) {
         self.settings = settings
         self.keptFiles = keptFiles
+        self.files = files
     }
 
     static func forThisMac(_ settings: MacSettingsStore) -> MacSoftwareDesk? {
@@ -48,7 +51,7 @@ final class MacSoftwareDesk {
         switch request {
         case let .list(query): return list(query, within: limit)
         case let .allow(app): return try allow(app)
-        case let .open(app, file): return try await open(app, file: file, within: limit)
+        case let .open(app, fileId): return try await open(app, file: try await place(of: fileId), within: limit)
         case let .look(id, query):
             let work = try working(id)
             return Self.shown(try await work.job.look(work.app.bundleId), of: work.id, matching: query, within: limit)
@@ -109,7 +112,14 @@ final class MacSoftwareDesk {
         )
     }
 
-    private func open(_ app: MacAppName, file: String?, within limit: Int?) async throws -> JSONObject {
+    private func place(of fileId: String?) async throws -> URL? {
+        guard let fileId else { return nil }
+        guard let files else { throw DeviceActionFailure(.notSupported) }
+        guard let place = try await DeviceFiles.aside({ try files.changeablePlace(of: fileId) }) else { throw DeviceActionFailure(MacSoftwareReason.folderOnlyReads.reason) }
+        return place
+    }
+
+    private func open(_ app: MacAppName, file: URL?, within limit: Int?) async throws -> JSONObject {
         if let work { throw DeviceActionFailure(MacSoftwareReason.busy(app: work.app.name).reason) }
         _ = try registration(of: app)
         keptFiles.forgetKept(before: Date().addingTimeInterval(-Self.copiesLast))
@@ -118,7 +128,7 @@ final class MacSoftwareDesk {
         self.work = work
         do {
             if let since = allowedOnce[app.bundleId], ContinuousClock.now - since < Self.endsAfter { job.allowForThisJob(app.bundleId) }
-            let view = try await job.open(app.bundleId, file: file.map { URL(fileURLWithPath: $0) })
+            let view = try await job.open(app.bundleId, file: file)
             allowedOnce[app.bundleId] = nil
             return Self.shown(view, of: work.id, matching: nil, within: limit)
         } catch {

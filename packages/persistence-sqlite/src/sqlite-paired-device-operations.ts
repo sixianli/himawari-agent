@@ -2,11 +2,13 @@ import type {
   AddPasskeyResult,
   DeviceRequestNonce,
   DeviceRequestRecord,
+  DeviceSources,
   OwnerPasskey,
   PairedDevice,
   PairedDeviceRequester,
   PairedDeviceScope,
   PairedDeviceStorePort,
+  SharingDevice,
   SignInDeviceResult,
 } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
@@ -87,6 +89,10 @@ export class SqlitePairedDeviceOperations {
         return this.listDevices(payload as PairedDeviceScope);
       case "pairedDevices.renameDevice":
         return this.renameDevice(payload as Input<"renameDevice">);
+      case "pairedDevices.recordSources":
+        return this.recordSources(payload as Input<"recordSources">);
+      case "pairedDevices.listSources":
+        return this.listSources(payload as PairedDeviceScope);
       case "pairedDevices.revokeDevice":
         return this.revokeDevice(payload as Input<"revokeDevice">);
       case "pairedDevices.readRequester":
@@ -313,6 +319,33 @@ export class SqlitePairedDeviceOperations {
     if (input.expectedRevision !== undefined && device.revision !== input.expectedRevision)
       return this.fail("PORT_CONFLICT", "Paired device changed");
     return device;
+  }
+
+  private recordSources(input: Input<"recordSources">): void {
+    this.assertDiskHeadroom();
+    const sources = JSON.stringify(input.sources);
+    this.database
+      .prepare(
+        `UPDATE paired_devices SET sources = ?
+          WHERE id = ? AND owner_id = ? AND agent_id = ? AND status = 'active'
+            AND sources IS NOT ?`,
+      )
+      .run(sources, input.deviceId, input.ownerId, input.agentId, sources);
+  }
+
+  private listSources(input: PairedDeviceScope): readonly SharingDevice[] {
+    const rows = this.database
+      .prepare(
+        `SELECT id AS deviceId, name, sources FROM paired_devices
+          WHERE owner_id = ? AND agent_id = ? AND status = 'active' AND sources IS NOT NULL
+          ORDER BY paired_at, id`,
+      )
+      .all(input.ownerId, input.agentId) as {
+      readonly deviceId: string;
+      readonly name: string;
+      readonly sources: string;
+    }[];
+    return rows.map((row) => ({ ...row, sources: JSON.parse(row.sources) as DeviceSources }));
   }
 
   private renameDevice(input: Input<"renameDevice">): PairedDevice {

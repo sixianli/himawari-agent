@@ -73,7 +73,7 @@ final class MacSoftwareJob {
         for _ in 0..<Self.windowChecks {
             for window in try await windows(driver, of: pid) {
                 let view = try await read(driver, window)
-                if file == nil || view.document == file.map({ PathPolicy.realPath($0.path) }) {
+                if file == nil || view.document == file.map({ RealPath.of($0.path) }) {
                     seen = (bundleId, view)
                     return view
                 }
@@ -213,7 +213,7 @@ final class MacSoftwareJob {
         guard let windows = Self.value(app, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
         let documents = Set(windows.filter { Self.frame(of: $0) == window.frame && (title == nil || Self.value($0, kAXTitleAttribute) as? String == title) }.map { Self.value($0, kAXDocumentAttribute) as? String })
         guard documents.count == 1, let text = documents.first ?? nil, let url = URL(string: text), url.isFileURL else { return nil }
-        return PathPolicy.realPath(url.path)
+        return RealPath.of(url.path)
     }
 
     private static func value(_ element: AXUIElement, _ name: String) -> CFTypeRef? {

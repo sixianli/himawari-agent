@@ -17,10 +17,23 @@ struct MacAccessSettingsPage: View {
                 header("settings.chrome")
             }
             Section {
-                ForEach(store.settings.folders) { FolderRow(store: store, grant: $0) }
+                SeesFrontmostRow(store: store)
+                SeesMessagesRow(store: store)
+            } header: {
+                header("settings.sees")
+            } footer: {
+                if store.settings.seesMessages {
+                    Text(L.text("settings.sees.messages.note")).foregroundStyle(Color.hmMuted)
+                }
+            }
+            Section {
+                ForEach(store.folders) { FolderRow(store: store, folder: $0) }
                 AddRow(title: L.text("settings.folder.add"), add: addFolders)
             } header: {
                 header("settings.folders")
+            } footer: {
+                Text(L.text(store.foldersFailed ? "settings.folders.failed" : "settings.folders.note"))
+                    .foregroundStyle(store.foldersFailed ? Color.hmDanger : Color.hmMuted)
             }
             Section {
                 ForEach(store.settings.apps) { app in
@@ -40,16 +53,11 @@ struct MacAccessSettingsPage: View {
                     header("settings.system")
                 }
             }
-            Section {
-                SeesFrontmostRow(store: store)
-                SeesMessagesRow(store: store)
-            } header: {
-                header("settings.sees")
-            }
         }
         .onAppear { store.refreshPermissions() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in store.refreshPermissions() }
         .task { await chrome.watch() }
+        .task { await store.loadFolders() }
     }
 
     private func header(_ key: String) -> some View {
@@ -62,7 +70,7 @@ struct MacAccessSettingsPage: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
         guard panel.runModal() == .OK else { return }
-        store.addFolders(panel.urls)
+        Task { await store.addFolders(panel.urls) }
     }
 
     private func addApps() {
@@ -151,23 +159,21 @@ private struct RemoveButton: View {
 
 private struct FolderRow: View {
     let store: MacSettingsStore
-    let grant: FolderGrant
+    let folder: MacFolder
 
     var body: some View {
-        let exists = store.folderExists(grant)
-        let name = FileManager.default.displayName(atPath: grant.path)
         LabeledContent {
-            Picker(name, selection: Binding(get: { grant.access }, set: { store.setAccess($0, for: grant.id) })) {
-                Text(L.text("settings.folder.read")).tag(FolderAccess.read)
-                Text(L.text("settings.folder.readWrite")).tag(FolderAccess.readWrite)
+            Picker(folder.name, selection: Binding(get: { folder.canChange }, set: { canChange in Task { await store.setCanChange(canChange, of: folder.id) } })) {
+                Text(L.text("settings.folder.read")).tag(false)
+                Text(L.text("settings.folder.readWrite")).tag(true)
             }
             .labelsHidden()
             .fixedSize()
-            RemoveButton(name: name) { store.removeFolder(grant.id) }
+            RemoveButton(name: folder.name) { Task { await store.removeFolder(folder.id) } }
         } label: {
-            Text(name)
-            Text(exists ? (grant.path as NSString).abbreviatingWithTildeInPath : L.text("settings.folder.missing"))
-                .foregroundStyle(exists ? Color.hmMuted : Color.hmDanger)
+            Text(folder.name)
+            Text(folder.path.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? L.text("settings.folder.missing"))
+                .foregroundStyle(folder.path == nil ? Color.hmDanger : Color.hmMuted)
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
@@ -247,7 +253,7 @@ struct SeesMessagesRow: View {
             } else if store.settings.seesMessages, let problem = store.messagesProblem {
                 Text(Self.text(for: problem)).foregroundStyle(Color.hmDanger)
             } else {
-                Text(L.text("settings.sees.messages.fromNow")).foregroundStyle(Color.hmMuted)
+                Text(L.text(store.settings.seesMessages ? "settings.sees.messages.on" : "settings.sees.messages.kinds")).foregroundStyle(Color.hmMuted)
             }
         }
         if needsAccess {

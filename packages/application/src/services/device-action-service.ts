@@ -52,6 +52,7 @@ import {
   deviceAbilityOptions,
 } from "./device-abilities.js";
 import {
+  answersWithoutDevice,
   DEVICE_ACTION_LOCALES,
   type DeviceActionArguments,
   type DeviceActionContext,
@@ -277,9 +278,7 @@ export class DeviceActionService {
         parameters: describeDeviceActionParameters(registration.parameters),
         ...(registration.usage === undefined ? {} : { usage: registration.usage }),
         ...(registration.readsSense === undefined ? {} : { readsSense: registration.readsSense }),
-        ...(registration.answersWithoutDevice === undefined
-          ? {}
-          : { answersWithoutDevice: registration.answersWithoutDevice }),
+        ...(registration.answersWithoutDevice === undefined ? {} : { answersWithoutDevice: true }),
         ...(registration.bringsFiles ? { bringsFiles: true } : {}),
         ...(registration.sendsFile === undefined ? {} : { sendsFile: registration.sendsFile }),
         ...(registration.resultOrigin === "external" ? { outsideContent: true } : {}),
@@ -493,7 +492,9 @@ export class DeviceActionService {
     if (!DEVICE_ACTION_ID_PATTERN.test(id)) throw new Error("DEVICE_ACTION_ID_INVALID");
     const expiresAt = new Date(
       Date.parse(now) +
-        (ownerPresence ? settings.presenceExpirySeconds : settings.expirySeconds) * 1000,
+        (registration.waitsSeconds?.(args) ??
+          (ownerPresence ? settings.presenceExpirySeconds : settings.expirySeconds)) *
+          1000,
     ).toISOString();
     const targetRef = registration.target === null ? undefined : args[registration.target.idKey];
     const target =
@@ -615,7 +616,7 @@ export class DeviceActionService {
     const settled = (await this.#reachable(input.device))
       ? await this.#awaitResult(inserted.record)
       : inserted.record;
-    if (settled.state === "queued" && !registration.answersWithoutDevice)
+    if (settled.state === "queued" && !answersWithoutDevice(registration, args))
       await this.#options.openRequests?.requestOpen({ record: settled, detail });
     return this.#outcome(settled);
   }
@@ -858,9 +859,9 @@ export class DeviceActionService {
     if (reported.kind === "recorded") {
       const late =
         registration?.actionKind === "READ" &&
-        !registration.answersWithoutDevice &&
         existing.state === "delivered" &&
-        !this.#awaited.has(id);
+        !this.#awaited.has(id) &&
+        !answersWithoutDevice(registration, (await this.#detail(existing)).arguments);
       await this.#ledger(reported.record);
       this.#options.delivery.settled(id);
       if (late)

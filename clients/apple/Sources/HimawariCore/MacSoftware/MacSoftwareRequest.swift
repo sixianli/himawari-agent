@@ -44,7 +44,7 @@ public struct MacStepRequest: Sendable, Equatable {
 public enum MacSoftwareRequest: Sendable, Equatable {
     case list(query: String?)
     case allow(MacAppName)
-    case open(MacAppName, file: String?)
+    case open(MacAppName, fileId: String?)
     case look(job: UUID, query: String?)
     case step(MacStepRequest)
     case finish(job: UUID)
@@ -57,7 +57,7 @@ public enum MacSoftwareRequest: Sendable, Equatable {
         switch action {
         case "mac_app.list": self = .list(query: try arguments.optionalString("query"))
         case "mac_app.allow": self = .allow(try Self.app(arguments))
-        case "mac_app.open": self = .open(try Self.app(arguments), file: try arguments.optionalString("file"))
+        case "mac_app.open": self = .open(try Self.app(arguments), fileId: try arguments.optionalString("fileId"))
         case "mac_app.look": self = .look(job: try Self.id("job", arguments), query: try arguments.optionalString("query"))
         case "mac_app.change": self = .step(try Self.step(arguments, consequence: .none))
         case "mac_app.commit":

@@ -2,6 +2,7 @@
 import AppKit
 import HimawariCore
 import HimawariDesign
+import HimawariFiles
 import HimawariManage
 import HimawariShell
 import SwiftUI
@@ -20,10 +21,11 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
         let settings = MacSettingsStore()
         let desk = MacSoftwareDesk.forThisMac(settings)
         let alsoDoes = desk.map { [MacSoftwareActions(desk: $0)] } ?? []
+        let findsMessages: @Sendable () -> Bool = { [messages = settings.messagesSwitch] in messages.isOn }
         #if DEBUG
-        let app = MacWindowDemo.output == nil ? AppModel(kind: .mac, alsoDoes: alsoDoes, macApps: desk?.keeper) : MacWindowDemo.app()
+        let app = MacWindowDemo.output == nil ? AppModel(kind: .mac, alsoDoes: alsoDoes, macApps: desk?.keeper, findsMessages: findsMessages) : MacWindowDemo.app()
         #else
-        let app = AppModel(kind: .mac, alsoDoes: alsoDoes, macApps: desk?.keeper)
+        let app = AppModel(kind: .mac, alsoDoes: alsoDoes, macApps: desk?.keeper, findsMessages: findsMessages)
         #endif
         menu = MenuBarModel(app: app, settings: settings)
         main = MacMainModel(app: app)
@@ -58,6 +60,7 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
         }
         self.controller = controller
         updater?.mover?.offer(.launch)
+        FileReadingTask.schedule()
         let visibility = MacWindowVisibility { [weak self] seen in self?.menu.app.windowSeen(seen) }
         visibility.start()
         self.visibility = visibility
