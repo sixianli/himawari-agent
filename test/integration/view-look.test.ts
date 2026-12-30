@@ -121,6 +121,7 @@ describe("the main conversation looks at what the owner shows it during a call",
     expect(sent[0]).toContain(newest);
     expect(sent[0]).not.toContain(older);
     expect(sent[0]).toContain("用户问先拧哪个阀门");
+    expect(sent[0]).toContain("先写清眼前是什么东西，看得见牌子、品名的照抄");
     const answered = JSON.stringify(call.requests.at(-1));
     expect(answered).toContain("红色把手的阀门在水管左边");
     expect(answered).not.toContain(newest);
