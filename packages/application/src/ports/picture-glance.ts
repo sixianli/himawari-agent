@@ -5,7 +5,7 @@ export interface LivePicture {
 
 export interface PictureGlanceRequest {
   readonly asked: string;
-  readonly before: readonly { readonly owner: string; readonly reply: string | null }[];
+  readonly before: readonly { readonly owner: string | null; readonly reply: string | null }[];
   readonly known: readonly string[];
   readonly pictures: readonly LivePicture[];
 }

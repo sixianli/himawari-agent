@@ -701,6 +701,7 @@ export const governanceMessages = [
         holdUntil: null,
         undoneAt: null,
         runId: "run-main-0001",
+        about: "memory:chat:0001",
         file: null,
         name: { zh: "改了的记忆", en: "Changed memory", ja: "変更した記憶" },
         thing: {
@@ -749,6 +750,7 @@ export const governanceMessages = [
         holdUntil: null,
         undoneAt: null,
         runId: "run-main-0002",
+        about: null,
         file: { fileId: "thread-artifact:3", change: "modified" },
         name: null,
         thing: null,
@@ -909,6 +911,61 @@ export const governanceMessages = [
   fixture("command", "skills.import", { archiveBase64: "UEsFBg==", digest: "a".repeat(64) }),
   fixture("command", "skills.package.change", { package: "office", enabled: false }),
   fixture("command", "skills.change", { name: "expense-report", action: "restore", version: 1 }),
+  fixture("query", "owed.read", {}),
+  fixture("snapshot", "owed.snapshot", {
+    items: [
+      {
+        itemId: "o-0123456789",
+        status: "asked",
+        what: "帮我给餐厅打电话订周五的位子",
+        missing: "打电话",
+        progress: "餐厅电话查到了，周五 19:00 两个人",
+        note: null,
+        requests: [
+          {
+            messageId: "message-1",
+            threadId: "thread-main",
+            saidAt: "2026-12-12T00:31:00.000Z",
+            text: "帮我打电话订一下周五的位子",
+            tapped: false,
+          },
+        ],
+        question: {
+          threadId: "thread-main",
+          messageId: "message-2",
+          optionId: "o1",
+          options: {
+            setId: "set:0123456789",
+            items: [
+              {
+                optionId: "o1",
+                label: "打电话订位",
+                reason: null,
+                action: null,
+                ownerPresence: false,
+                launch: null,
+                chatDeletion: null,
+                state: "open",
+              },
+            ],
+          },
+        },
+        createdAt: "2026-12-12T00:31:00.000Z",
+        updatedAt: "2026-12-12T00:31:00.000Z",
+      },
+    ],
+    waits: [
+      {
+        itemId: "r-0123456789",
+        what: "今天的新闻，还没查到",
+        tool: "联网搜索",
+        until: "2026-12-12T15:00:00.000Z",
+      },
+    ],
+    more: false,
+    generatedAt: "2026-12-12T00:31:00.000Z",
+  }),
+  fixture("command", "owed.change", { itemId: "o-0123456789", action: "drop" }),
   fixture("query", "soul.read", {}),
   fixture("snapshot", "soul.snapshot", {
     version: 2,

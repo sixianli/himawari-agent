@@ -4,6 +4,7 @@ import type { DataClassification, ThreadRepositoryPort } from "../ports/index.js
 export interface CallOwnerNotes {
   readonly alsoHeard: readonly string[];
   readonly frontClaimed: string | null;
+  readonly seen: string | null;
 }
 
 export interface CallTalk {
@@ -20,19 +21,22 @@ export interface OwnerMessageCallParts {
 export type CallSpeechReader = Pick<ThreadRepositoryPort, "readCallSpeech" | "readCallTalkBefore">;
 
 export function encodeCallOwnerNotes(notes: CallOwnerNotes): string | null {
-  return notes.alsoHeard.length === 0 && notes.frontClaimed === null ? null : JSON.stringify(notes);
+  return notes.alsoHeard.length === 0 && notes.frontClaimed === null && notes.seen === null
+    ? null
+    : JSON.stringify(notes);
 }
 
 export function decodeCallOwnerNotes(text: string): CallOwnerNotes {
   const stored = JSON.parse(text) as Partial<Record<keyof CallOwnerNotes, unknown>>;
-  const { alsoHeard, frontClaimed } = stored;
+  const { alsoHeard, frontClaimed, seen = null } = stored;
   if (
     !Array.isArray(alsoHeard) ||
     alsoHeard.some((heard) => typeof heard !== "string") ||
-    (frontClaimed !== null && typeof frontClaimed !== "string")
+    (frontClaimed !== null && typeof frontClaimed !== "string") ||
+    (seen !== null && typeof seen !== "string")
   )
     throw new Error("CALL_OWNER_NOTES_INVALID");
-  return { alsoHeard: alsoHeard as string[], frontClaimed };
+  return { alsoHeard: alsoHeard as string[], frontClaimed, seen };
 }
 
 export async function readOwnerMessageCallParts(input: {

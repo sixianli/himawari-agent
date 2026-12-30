@@ -1,5 +1,5 @@
+import { chatDeletionRoundsSchema } from "./chat-deletion-rounds.js";
 import { DATA_CLASSIFICATIONS } from "./contracts.js";
-import { chatDeletionRoundsSchema } from "./contracts-v2.js";
 import { PROCESS_STEP_LOCALES } from "./process-step.js";
 import { STEP_FIELD_ROLES } from "./step-fields.js";
 import {
@@ -441,7 +441,6 @@ export const threadSummaryV3Schema = object({
   updatedAt: timestamp,
 });
 
-export const MESSAGE_OPTION_DISMISS_ID = "dismiss" as const;
 export const MESSAGE_OPTION_LAUNCHES = ["connect_gmail", "delete_chats"] as const;
 
 export const messageOptionsV3Schema = object({
@@ -509,6 +508,17 @@ export const messageSkillNoticeV3Schema = object({
   version: integer(1),
 });
 export type MessageSkillNoticeV3 = InferSchema<typeof messageSkillNoticeV3Schema>;
+export const messageOwedNoticeV3Schema = object({
+  itemId: machineString,
+  missing: codePointString(60),
+});
+export type MessageOwedNoticeV3 = InferSchema<typeof messageOwedNoticeV3Schema>;
+
+export const messageWaitNoticeV3Schema = object({
+  itemId: machineString,
+  tool: codePointString(128),
+});
+export type MessageWaitNoticeV3 = InferSchema<typeof messageWaitNoticeV3Schema>;
 
 const soulLine = codePointString(100_000, { allowLineBreaks: true });
 export const messageSoulNoticeV3Schema = object({
@@ -549,6 +559,8 @@ export const threadMessageSummaryV3Schema = object({
   soulNotices: array(messageSoulNoticeV3Schema),
   fromChatApp: nullable(boundedString(64)),
   sentToChatApp: nullable(boundedString(64)),
+  owedNotices: array(messageOwedNoticeV3Schema),
+  waitNotices: array(messageWaitNoticeV3Schema),
 });
 
 const displayText: Schema<string> = {

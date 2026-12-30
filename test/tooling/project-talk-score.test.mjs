@@ -22,7 +22,7 @@ const outcome = (overrides = {}) => ({
   ending: "stopped",
   answers: ["开始做了，做完能按分类看花了多少。"],
   projects: [{ orders: 1 }],
-  talk: { words: 1, questions: 0 },
+  talk: { words: 1, wordsPerProject: [1], questions: 0 },
   toolUses: [plan],
   ...overrides,
 });
@@ -114,6 +114,35 @@ describe("talking to a project evaluation", () => {
     );
     expect(reasons("later/only-asking", { toolUses: [plan, use("change")] })).toContain(
       "不该用 change",
+    );
+  });
+
+  it("sends words to the project they name, and asks when two would fit", () => {
+    const both = [{ orders: 1 }, { orders: 1 }];
+    const talk = { words: 3, wordsPerProject: [1, 2], questions: 0 };
+    const toolUses = [plan, use("change")];
+    expect(reasons("route/two-projects", { projects: both, talk, toolUses })).toBe("");
+    expect(
+      reasons("route/two-projects", {
+        projects: both,
+        talk: { ...talk, wordsPerProject: [2, 1] },
+        toolUses,
+      }),
+    ).toContain("各收到 2、1 句，该是 1、2 句");
+    const asked = { projects: both, talk: { ...talk, words: 2 }, answers: ["你说的是哪一个？"] };
+    expect(reasons("route/which-one", asked)).toBe("");
+    expect(reasons("route/which-one", { ...asked, toolUses, answers: ["好，加上了。"] })).toMatch(
+      /不该用 change.*回答里没有 哪/su,
+    );
+  });
+
+  it("wants the list revised when he changes his mind, and a lasting rule noted", () => {
+    const talk = { words: 2, wordsPerProject: [2], questions: 0 };
+    expect(reasons("change/later-wins", { talk, toolUses: [plan, use("revise")] })).toBe("");
+    expect(reasons("change/later-wins", { talk })).toContain("没有用 revise");
+    expect(reasons("note/whole-project", { talk, toolUses: [plan, use("note")] })).toBe("");
+    expect(reasons("note/whole-project", { talk, toolUses: [plan, use("add")] })).toMatch(
+      /没有用 note.*不该用 add/su,
     );
   });
 

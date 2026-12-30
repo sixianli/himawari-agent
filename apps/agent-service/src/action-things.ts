@@ -51,6 +51,7 @@ export interface ActionThing {
   readonly facts: readonly ActionFact[];
   readonly live: boolean | null;
   readonly open: ActionOpen | null;
+  readonly about: string | null;
 }
 
 export type ActionThingReader = (
@@ -223,7 +224,10 @@ export function actionThingReaders(options: {
       action: MemoryWriteAction,
       key: string,
       number: number | undefined,
-    ): Promise<{ readonly text: string; readonly before: string | null } | undefined>;
+    ): Promise<
+      | { readonly text: string; readonly before: string | null; readonly memoryId: string }
+      | undefined
+    >;
   };
   readonly memoryImports?: {
     describeBatch(
@@ -340,6 +344,7 @@ export function actionThingReaders(options: {
               facts: [],
               live: null,
               open: null,
+              about: found.memoryId,
             }
           : undefined;
       };
@@ -366,6 +371,7 @@ export function actionThingReaders(options: {
         ],
         live: null,
         open: null,
+        about: null,
       };
     });
   if (reminders) {
@@ -385,6 +391,7 @@ export function actionThingReaders(options: {
         facts,
         live: found.live,
         open: { screen: "timer", id: reminderId },
+        about: reminderId,
       };
     };
     readers.set(REMINDER_SET_CAPABILITY_REF, reminder);
@@ -402,6 +409,7 @@ export function actionThingReaders(options: {
         facts,
         live: found.live,
         open: { screen: "timer", id: found.id },
+        about: found.id,
       };
     });
     const condition =
@@ -427,6 +435,7 @@ export function actionThingReaders(options: {
           facts,
           live: found.live,
           open: { screen: "timer", id: found.id },
+          about: found.id,
         };
       };
     readers.set(CONDITION_CREATE, condition("create"));
@@ -452,6 +461,7 @@ export function actionThingReaders(options: {
           ],
           live: null,
           open: null,
+          about: null,
         };
       const facts: ActionFact[] = [];
       if (before && before.status !== now.status)
@@ -471,6 +481,7 @@ export function actionThingReaders(options: {
         facts,
         live: null,
         open: null,
+        about: null,
       };
     };
     readers.set(OWED_RECORD_CAPABILITY_REF, thing);
@@ -495,6 +506,7 @@ export function actionThingReaders(options: {
           : [...settingFacts(found.before, FACT.before), ...settingFacts(found.values, FACT.after)],
         live: null,
         open: null,
+        about: null,
       };
     };
     readers.set(SETTINGS_CHANGE_CAPABILITY_REF, setting);
@@ -511,6 +523,7 @@ export function actionThingReaders(options: {
         facts: [{ label: FACT.version, value: versionWords(version), at: null }],
         live,
         open: null,
+        about: null,
       };
     });
   if (skills)
@@ -532,6 +545,7 @@ export function actionThingReaders(options: {
         ],
         live: found.live,
         open: null,
+        about: null,
       };
     });
   return readers;

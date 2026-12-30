@@ -325,41 +325,6 @@ export class DurableMemoryService {
     );
   }
 
-  async settleOrigin(input: {
-    readonly memoryId: MemoryId;
-    readonly expectedRevision: number;
-    readonly origin: MemoryOriginName;
-    readonly quoteRef: string | null;
-    readonly generationId: MemoryGenerationId;
-  }): Promise<ProductMemoryRecord> {
-    const current = requireRecord(await this.options.state.read(input.memoryId), input.memoryId);
-    if (current.revision !== input.expectedRevision || current.status !== "active")
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.CONFLICT,
-        `Memory ${input.memoryId} changed since it was read`,
-        { memoryId: input.memoryId },
-      );
-    const counts = !isReferenceOrigin(input.origin);
-    return this.saveWithProjection(
-      nextRecord(
-        current,
-        {
-          inference: counts ? false : current.inference,
-          attributes: {
-            ...(current.attributes ?? DEFAULT_MEMORY_ATTRIBUTES),
-            origin: input.origin,
-            evidenceVerified: counts,
-          },
-        },
-        this.options.now(),
-      ),
-      current.revision,
-      "upsert",
-      input.generationId,
-      input.quoteRef === null ? undefined : { kind: "reaffirmed", quoteRef: input.quoteRef },
-    );
-  }
-
   async confirm(
     memoryId: MemoryId,
     generationId: MemoryGenerationId,

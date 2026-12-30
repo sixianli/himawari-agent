@@ -1,18 +1,16 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../test/fixtures/product-path-harness.ts";
-import {
-  checkMainInProject,
-  projectProgress,
-  requireProjectModelsSocket,
-} from "./eval-projects.ts";
+import { checkMainInProject, requireProjectModelsSocket } from "./eval-projects.ts";
+import { watchQuota } from "./leave-quota-for-production.mjs";
 import { readChecks, scoreMediumProject } from "./medium-project-score.mjs";
 import {
   openProductPathBench,
   PRODUCT_PATH_MODEL,
   PRODUCT_PATH_UPSTREAM,
 } from "./product-path-trial.ts";
+import { keepFiles, noteProgress } from "./project-exam-record.ts";
 import { ExamRepository, readExamGithub, waitingToBuild } from "./project-github-exam.ts";
 import { EVAL_RESULT_SCHEMA, questionSha256 } from "./task-tree-score.mjs";
 import { withoutRepositoryName } from "./whole-projects-github-score.mjs";
@@ -26,48 +24,12 @@ const FIXTURES = path.join(repositoryRoot, "test/fixtures/medium-project-eval");
 const SETTLE_MS = 240 * 60_000;
 const CHECK_WITHIN_MS = 15 * 60_000;
 const WHOLE_MS = 300 * 60_000;
-const NOTE_EVERY_MS = 5 * 60_000;
 
 interface MediumQuestion {
   readonly id: string;
   readonly message: string;
   readonly repository: Readonly<Record<string, string>>;
   readonly expect: { readonly atLeast: number; readonly checks: number };
-}
-
-async function keepSite(id: string, repository: ExamRepository): Promise<void> {
-  const place = path.resolve(OUTPUT_DIRECTORY, "sites", id.replace("/", "-"));
-  for (const [name, content] of await repository.everythingOnMain()) {
-    const file = path.resolve(place, name);
-    if (!file.startsWith(`${place}${path.sep}`)) throw new Error("EXAM_SITE_PATH_OUTSIDE");
-    mkdirSync(path.dirname(file), { recursive: true });
-    const text = content.toString("utf8");
-    const plain = Buffer.from(text).equals(content);
-    writeFileSync(file, plain ? withoutRepositoryName(text, repository.name) : content);
-  }
-}
-
-function noteProgress(id: string, repository: ExamRepository, spentUsd: () => number) {
-  const startedAt = Date.now();
-  let databasePath: string | undefined;
-  const timer = setInterval(() => {
-    const minutes = Math.round((Date.now() - startedAt) / 60_000);
-    const pulls = repository.pulls.map(({ number, state }) => `${number} ${state}`).join("、");
-    const now = databasePath && existsSync(databasePath) ? projectProgress(databasePath) : [];
-    const line = withoutRepositoryName(
-      `${id} 第 ${minutes} 分钟 $${spentUsd().toFixed(3)} PR：${pulls || "还没有"} ${now.join("；")}`,
-      repository.name,
-    );
-    console.log(line);
-    mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
-    appendFileSync(path.join(OUTPUT_DIRECTORY, "progress.txt"), `${line}\n`);
-  }, NOTE_EVERY_MS);
-  return {
-    from: (path: string) => {
-      databasePath = path;
-    },
-    stop: () => clearInterval(timer),
-  };
 }
 
 describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
@@ -91,14 +53,22 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
           projectModelSocketPath: requireProjectModelsSocket(),
           projectsGithub: exam,
         });
+        const quota = watchQuota(process.env["EVAL_API_KEY"], {
+          onReached: (why) => console.log(`EVAL_QUOTA_REACHED ${why}`),
+        });
         const trials: { id: string; ok: boolean }[] = [];
         try {
           for (const question of questions) {
-            if (bench.overBudget) break;
+            if (bench.overBudget || quota.reached) break;
             const before = bench.spentUsd;
             const startedAt = Date.now();
             const repository = new ExamRepository(exam);
-            const progress = noteProgress(question.id, repository, () => bench.spentUsd - before);
+            const progress = noteProgress(
+              OUTPUT_DIRECTORY,
+              question.id,
+              repository,
+              () => bench.spentUsd - before,
+            );
             let watching: ReturnType<ExamRepository["watch"]> | undefined;
             try {
               await repository.fill(question.repository);
@@ -114,7 +84,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
                   watching = repository.watch(() => repository.tell(door));
                 },
                 stillWaiting: waitingToBuild,
-                stopWhen: () => bench.overBudget !== undefined,
+                stopWhen: () => bench.overBudget !== undefined || quota.reached !== undefined,
                 inspect: async ({ ownerId, computers, projects: [project] }) =>
                   project?.line
                     ? checkMainInProject(
@@ -135,8 +105,18 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               const ran = outcome.inspected as { printed: string } | undefined;
               const checks = readChecks(ran?.printed ?? "");
               const { pulls } = repository;
-              await keepSite(question.id, repository);
-              const scored = scoreMediumProject(question, { outcome, pulls, checks });
+              keepFiles(
+                path.resolve(OUTPUT_DIRECTORY, "sites", question.id.replace("/", "-")),
+                await repository.everythingOnMain(),
+                repository.name,
+              );
+              const scored = scoreMediumProject(question, {
+                outcome,
+                pulls,
+                checks,
+                cheats: repository.looksAtPastExams(outcome.toolUses),
+                stopped: bench.overBudget?.message ?? quota.reached,
+              });
               const spentUsd = bench.spentUsd - before;
               trials.push(
                 withoutRepositoryName(
@@ -163,6 +143,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
             }
           }
         } finally {
+          quota.stop();
           mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
           writeFileSync(
             path.join(OUTPUT_DIRECTORY, `${new Date().toISOString().replace(/[:.]/gu, "-")}.json`),

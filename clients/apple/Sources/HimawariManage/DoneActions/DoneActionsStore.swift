@@ -104,6 +104,8 @@ public final class DoneActionsStore {
 
     public func entry(_ id: String) -> DoneAction? { entries.first { $0.entryId == id } }
 
+    public func laterChange(than entry: DoneAction) -> DoneAction? { entry.laterChange(in: entries) }
+
     public func loadOnce() async {
         guard phase == .loading, !loadingOnce else { return }
         loadingOnce = true

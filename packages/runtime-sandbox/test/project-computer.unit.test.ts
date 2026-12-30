@@ -1,13 +1,15 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, request, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseUserComputerConfig } from "../src/user-computer/config.ts";
+import { computerDiskPaths } from "../src/user-computer/disk.ts";
 import { openEgressAuthority } from "../src/user-computer/egress-authority.ts";
 import {
   computerKey,
+  computerNames,
   computerOwnerKey,
   UserComputerManager,
 } from "../src/user-computer/manager.ts";
@@ -392,5 +394,74 @@ describe("模型请求从出口转给 Himawari", () => {
     const answer = await send({});
     expect(answer.status).toBe(503);
     expect(answer.headers["retry-after"]).toBe("2");
+  });
+});
+
+describe("[I-261223-ff65] 磁盘快满时看守停哪一台", () => {
+  const keyOf = (line: string) => projectLineKey(computerOwnerKey("owner-1"), "disk", line);
+
+  async function watched() {
+    const state = await directory();
+    const running = path.join(state, "running");
+    await mkdir(running);
+    const docker = path.join(state, "docker");
+    await writeFile(
+      docker,
+      `#!/bin/sh
+for last; do :; done
+case "$2" in
+  ls) ls ${running} ;;
+  inspect) cat ${running}/$last ;;
+  stop) rm ${running}/$last ;;
+esac
+`,
+    );
+    await chmod(docker, 0o755);
+    const settings = computerConfig(state, {
+      ...projectSettings,
+      disk: { ...projectSettings.disk, reserveBytes: 1024 * MIB },
+    });
+    const room = { bytes: 1023 * MIB };
+    const manager = new UserComputerManager(
+      parseUserComputerConfig({ ...settings, docker: { executable: docker, host: null } }),
+      { now: () => 0, freeDiskBytes: async () => room.bytes },
+    );
+    cleanups.push(() => manager.close());
+    const holds = async (line: string, bytes: number) => {
+      const { image } = computerDiskPaths(state, keyOf(line));
+      await mkdir(path.dirname(image), { recursive: true });
+      await writeFile(image, Buffer.alloc(bytes, 1), { flush: true });
+      const { container } = computerNames(keyOf(line));
+      const labels = { "io.himawari.computer": keyOf(line) };
+      await writeFile(
+        path.join(running, container),
+        JSON.stringify({ Id: container, State: { Running: true }, Config: { Labels: labels } }),
+      );
+    };
+    return { manager, room, holds, left: () => readdir(running) };
+  }
+
+  it("停真的在写的那台，腾出地方就不停；反向：安静的那台晚落盘多占一个块，不跟着停", async () => {
+    const { manager, room, holds, left } = await watched();
+    await holds("quiet", MIB);
+    await holds("growing", MIB);
+    expect(await manager.relieveDisk()).toBeNull();
+    await holds("growing", 9 * MIB);
+    room.bytes = 1025 * MIB;
+    expect(await manager.relieveDisk()).toBeNull();
+    room.bytes = 1023 * MIB;
+    await holds("growing", 17 * MIB);
+    expect(await manager.relieveDisk()).toBe(keyOf("growing"));
+    await holds("quiet", MIB + 4096);
+    expect(await manager.relieveDisk()).toBeNull();
+    expect(await left()).toEqual([computerNames(keyOf("quiet")).container]);
+  });
+
+  it("反向：刚开起来的那台，磁盘里原来就有的不算新涨的", async () => {
+    const { manager, holds, left } = await watched();
+    expect(await manager.relieveDisk()).toBeNull();
+    await holds("reopened", 32 * MIB);
+    expect(await manager.relieveDisk()).toBeNull();
+    expect(await left()).toHaveLength(1);
   });
 });

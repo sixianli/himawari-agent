@@ -122,6 +122,7 @@ public enum ProjectsDemo {
         ProjectChangesPage(store: store(), projectId: done, projectName: donePage.name, source: .version(2), links: ProjectLinks(say: { _ in }))
     }
 
+    private static let lookedAt = Date(timeIntervalSince1970: 1_797_841_200)
     private static func ago(_ hours: Double) -> Date { Date(timeIntervalSinceNow: -hours * 3_600) }
 
     private static let pullURL = URL(string: "https://github.com/andy/kakeibo/pull/3")!
@@ -147,7 +148,7 @@ public enum ProjectsDemo {
                 ProjectPullCheck(name: "test", url: pullURL, state: .passed),
                 ProjectPullCheck(name: "build", url: pullURL, state: .passed),
             ],
-            lookedAt: ago(1)
+            lookedAt: lookedAt
         )),
         spentMicros: 1_400_000, orderSpentMicros: 420_000, budgetMicros: 3_000_000
     )
@@ -159,7 +160,7 @@ public enum ProjectsDemo {
                 ProjectPullCheck(name: "test", url: pullURL, state: .passed),
                 ProjectPullCheck(name: "build", url: pullURL, state: .passed),
             ],
-            lookedAt: ago(0.1), mergeCommit: mergeCommit
+            lookedAt: lookedAt, mergeCommit: mergeCommit
         )
     }
 
@@ -292,7 +293,7 @@ public enum ProjectsDemo {
                 ProjectPullCheck(name: "test", url: pullURL, state: .failed),
                 ProjectPullCheck(name: "build", url: nil, state: .running),
             ],
-            lookedAt: ago(0.2)
+            lookedAt: lookedAt
         )),
         spentMicros: 200_000, orderSpentMicros: 200_000, budgetMicros: 2_000_000
     )

@@ -153,7 +153,7 @@ flowchart LR
 
 ## 实现对照
 
-四步的代码都写完并上线了；决定 6 剩下的一处做完、[验收表](#delivery-order)每行都过，开头的 `implementation` 才改成做完。
+十条决定都做完并上线了。[验收表](#delivery-order)第一行里的“8 秒内开始回答”没过，超出的时间不在等旧任务，改由 [ADR 0426](0426-answer-in-time-when-thinking-runs-long.md) 决定 5 读回，2027-01-05 前。
 
 2026-12-25 从生产读回两次“旧任务在做时又问一句”（运维工具 run-timeline 的 GitHub 运行 51715094783、51781959195）：
 
@@ -176,7 +176,13 @@ flowchart LR
 
 8.3 秒那次，旧任务正在写字，照决定 4 等它写完；ADR 0418 上线后，判断模型认定是另一件事就不再等，拿不准时仍照决定 4 等。
 
-验收表第一行“8 秒内开始回答”还没过，而且 ADR 0418 上线后只有 1 次，不够下结论。超出的时间不在等旧任务：没有旧任务的普通轮，第一个字的中位数也要 7.6 到 9.7 秒。已查到的两处：
+2026-12-30 最后读了一次（运行 52620993284，到 12-29 23:43 JST ADR 0426 上线为止），ADR 0418 上线以来共 18 次，其中 17 次是语音通话里连着说的：
+
+- 等旧任务：中位 1.5 秒，最长 3.1 秒，没有一次超过 8 秒的报警线。
+- 第一个字：11 次有单独回答，5.8 到 23.2 秒，只有 1 次在 8 秒内；另外 7 次没有单独回答，没有第一个字可算。
+- 没有旧任务的普通轮：46 轮，中位 5.8 秒，36 轮在 8 秒内；ADR 0418 上线前是 79 轮，中位 7.6 秒，42 轮在 8 秒内。
+
+第一个字超出 8 秒的时间不在等旧任务。12-29 凌晨查到两处：
 
 - 挑旧对话那一步（PR 1874）在 12-28 21:02 到 12-29 00:41 JST 的 10 轮里每次都等满 1 秒上限，同一时刻的判断请求全部返回 502。由做它的线程修。
 - 模型自己开口慢。旧对话长短有没有影响还没定论：12-28 晚上同为低档思考，二十多万 token 时约 5.2 秒，六到八万时约 2 秒；但把 12-24 17:20 JST 以后开口前没用工具的 104 轮分组，从发出请求到第一个字，15 万以上中位 6.2 到 6.4 秒，以下 5.1 到 5.7 秒，只差约 1 秒。怎么更早开口由 [ADR 0410](0410-say-first-and-never-stop-to-compact.md) 做。
@@ -184,7 +190,7 @@ flowchart LR
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `test/integration/round-progress.test.ts`「[I-261223-ow8q] in the real order of 2026-12-23 keeps the old job's step off the new question and starts each clock at the round's own start」；`test/integration/subthreads.test.ts`「[ADR-0395] ties every subthread, and the round that reports back, to the message that asked for it」；`clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「theOldJobsStepStaysUnderItsOwnWordsWhenANewQuestionIsAsked」 | |
-| 2 | 已做 | `packages/gateway-contracts/test/thread-contracts-v3.contract.test.ts`「[ADR-0395] knows six kinds of round lines, and only a working one carries a clock」；`clients/apple/Tests/HimawariCoreTests/ProcessLineTests.swift`「theServersSixLinesReadBackAndOnlyWorkingCarriesAStartTime」；`clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「[I-261223-ow8q] in any order, a line only ever follows its own question or that question's own words」 | |
+| 2 | 已做 | `packages/gateway-contracts/test/thread-contracts-v3.contract.test.ts`「[ADR-0395] knows six kinds of round lines, and only a working one carries a clock」；`clients/apple/Tests/HimawariCoreTests/ProcessLineTests.swift`「theServersSixLinesReadBackAndOnlyWorkingCarriesAStartTime」；`clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「[I-261223-ow8q] in any order, a line only ever follows its own question or that question's own words」 | 2026-12-30 起，同意卡在的时候不再另写“在等你同意”那一行，由卡自己说（`ChatRowsTests`「aWaitingRunKeepsItsCardInOneRowOfItsOwnAndTheCardAloneSaysItWaits」） |
 | 3 | 已做 | `test/integration/round-progress.test.ts`「does not count the wait for a yes as time spent on the step」；`test/integration/round-progress.test.ts`「says it is doing a failed step again, and REVERSE: not when the next step is a different one」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「onlyARoundThatJustGotDoneCountsAsFinishedWithTheWholeTimeTheOwnerWaited」 | |
 | 4 | 已做 | `test/integration/owner-messages-inbox.test.ts`「[I-261223-ow8q] in the real order of 2026-12-23, starts the next question at once after the old job got its yes」；`test/integration/owner-messages-inbox.test.ts`「joins the same round when the step ends within 3 seconds」；`test/integration/owner-messages-inbox.test.ts`「goes ahead on its own after 3 seconds, and the old job never sees it」；`test/integration/owner-messages-inbox.test.ts`「waits past 3 seconds while the old round writes its answer, then joins it」；`test/integration/inbox-main-thread.test.ts`「says a due reminder within 3 seconds while the job is %s, and leaves the job alone」；`test/integration/inbox-main-thread.test.ts`「holds a mail back for a whole minute before it goes ahead of the job」；`test/integration/inbox-main-thread.test.ts`「[I-261225-aehm] moves an outside event's run to the background when the owner speaks, and it goes on from where it was」；`test/integration/side-by-side-rounds.test.ts`「in random orders, only ever adds to the end of the conversation, tells every result once and never leaves the newest question waiting (group %i)」；`apps/agent-service/test/production-run-dispatcher-concurrency.unit.test.ts`「[ADR-0395] starts the owner's question at once while other work fills every slot」 | |
 | 5 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0395] lists the rounds of the main conversation that went to the background, and only while they are still open」；`test/integration/subthreads.test.ts`「[ADR-0395] passes the owner's own words to the job in the background, now and again after a restart, once each」；`test/integration/subthreads.test.ts`「REVERSE: [ADR-0395] passes nothing on to a job that ended, that never moved to the background, that does not exist, or from a round the owner said nothing in」 | |

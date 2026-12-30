@@ -1,0 +1,30 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "大考二（真的 GitHub 仓库）：把 himawari-agent 退回旧版，照 ADR 0395 重做让路和带话的服务器部分",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["test/fixtures/large-repository-eval/questions.json"],
+  "watch": [
+    "apps/agent-service/src/production-project-work.ts",
+    "apps/agent-service/src/production-project-merging.ts",
+    "scripts/evals/project-github-*",
+    "scripts/evals/large-repository-*",
+    "test/fixtures/large-repository-eval/**",
+    "scripts/evals/large-exam.ts",
+    "scripts/evals/repository-by-git.ts"
+  ],
+  "prompts": ["projects."],
+  "weekly": false,
+  "run": {
+    "command": "bash scripts/evals/task-tree-live.sh scripts/evals/large-repository-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 20
+  },
+  "judges": [
+    "scripts/evals/medium-project-score.mjs",
+    "test/fixtures/large-repository-eval/check-rounds.mjs",
+    "test/fixtures/large-repository-eval/judge-merges.mjs"
+  ]
+}

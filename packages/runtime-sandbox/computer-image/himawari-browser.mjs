@@ -7,7 +7,13 @@ import { freemem, totalmem } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { dragsOnlyByMouse, fingerOn, MOUSE_TAKES_OVER_AFTER, mouseOn } from "./browser-hand.mjs";
+import {
+  dragsOnlyByMouse,
+  EdgeSwipe,
+  fingerOn,
+  MOUSE_TAKES_OVER_AFTER,
+  mouseOn,
+} from "./browser-hand.mjs";
 import { within as answeredWithin, Inbox, PAGE_SILENT_MS, Turn } from "./browser-inbox.mjs";
 import { carryDatabases, leftOver, moveIn } from "./browser-move.mjs";
 import { OneSend } from "./browser-one-send.mjs";
@@ -76,6 +82,7 @@ const ACTIONS = new Set([
   "back",
   "screenshot",
   "status",
+  "close",
   "hand_back",
   "ask_owner",
   "vault_check",
@@ -115,6 +122,7 @@ const ATTACH_AGAIN_MS = 50;
 const DRAWN_WITHIN_MS = 2_000;
 const FELT_WITHIN_MS = 100;
 const PRESSES_AGAIN = 3;
+const MOUSE_PUT_RIGHT = 8;
 const FELT_ASIDE = 4;
 const FINGER_DRAGS_AFTER = 15;
 const DOWNLOAD_LOOK_MS = 100;
@@ -840,6 +848,7 @@ const launchAt = (place) => ({
     ...(place ? { LANGUAGE: place.locale, TZ: place.timeZone } : {}),
   },
   args: [
+    "--disable-auto-reload",
     `--force-device-scale-factor=${MOVING_SCALE}`,
     ...(place ? [`--accept-lang=${place.locale}`] : []),
   ],
@@ -1581,6 +1590,19 @@ class BrowserSession {
       ? page.goto(page.url(), options)
       : page.reload(options);
     return loading.catch(() => undefined);
+  }
+
+  async stepBack(page, cdp) {
+    const { currentIndex, entries } = await cdp.send("Page.getNavigationHistory");
+    const before = entries[currentIndex - 1];
+    if (!before || before.url === "about:blank") return;
+    void page.goBack({ waitUntil: "commit" }).catch(() => undefined);
+  }
+
+  screenOf(page) {
+    const { width, height } = this.shapeOf(page);
+    const shown = Math.min(width, this.#screen.width);
+    return { width: shown, height: (height * shown) / width };
   }
 
   touches(page) {
@@ -2846,6 +2868,7 @@ export class LiveView {
   #finger = 0;
   #touchedAt = null;
   #lastHand = null;
+  #edge = new EdgeSwipe();
   #control;
   #controlTimers = [];
   #answers = false;
@@ -3326,6 +3349,13 @@ export class LiveView {
       return;
     }
     if (message.type === "press") {
+      const { holds, goesBack, first } = this.#fromTheEdge(message);
+      if (goesBack) {
+        trace("live.back");
+        await this.#session.stepBack(this.#page, cdp);
+      }
+      if (holds) return;
+      if (first) await this.#pressDown(cdp, first, turn, at);
       if (message.phase === "down") await this.#pressDown(cdp, message, turn, at);
       else if (message.phase === "move") await this.#pressMove(cdp, message, turn, at);
       else await this.#pressUp(cdp, message, turn, at);
@@ -3352,6 +3382,12 @@ export class LiveView {
     }
     await turn.until(this.#page.keyboard.press(message.key));
     this.#reportFocus(cdp);
+  }
+
+  #fromTheEdge(message) {
+    const page = this.#page;
+    if (!this.#session.touches(page)) return {};
+    return this.#edge.take(message, this.#session.screenOf(page));
   }
 
   #onPage({ x = 0, y = 0 }) {
@@ -3447,16 +3483,22 @@ export class LiveView {
     if (this.#movesThePage(pressed, x, y)) return;
     const mouse = mouseOn(cdp);
     this.#lastHand = mouse;
+    const wanted = () =>
+      lifted ? this.#pressed === null && this.#lastHand === mouse : this.#pressed === pressed;
     const switching = finger
       .letGo()
-      .then(() => this.#mouseDown(mouse, held, from))
+      .then(() => (lifted && wanted() ? this.#picture?.fingerDown() : undefined))
+      .then(() => this.#mouseDown(mouse, held, from, wanted))
       .then(() => mouse.move(x, y))
-      .then(() => (lifted ? mouse.up(x, y) : undefined));
+      .then(() => (lifted ? mouse.up(x, y) : undefined))
+      .finally(() => {
+        if (lifted && wanted()) this.#picture?.fingerUp();
+      });
     Object.assign(pressed, { hand: mouse, switching, settling: switching });
     switching.catch(() => undefined);
   }
 
-  async #mouseDown(mouse, { hold, aimed }, { x, y }) {
+  async #mouseDown(mouse, { hold, aimed }, { x, y }, wanted) {
     const page = this.#page;
     const { limitMs } = this.#control;
     const lookWhere = () =>
@@ -3465,7 +3507,7 @@ export class LiveView {
         .then(() => mouse.hover(x, y))
         .then(() => hold.evaluate(pointedWithin, FELT_WITHIN_MS))
         .catch(() => undefined);
-    await onceItLands({
+    const lands = await onceItLands({
       where: async () => (aimed ? this.#session.unlessLeaving(lookWhere(), limitMs) : undefined),
       aside: (pointed) => pointed === null || this.#feltAside(pointed, { aimed }),
       setRight: async (pointed) => {
@@ -3473,10 +3515,10 @@ export class LiveView {
         this.#picture?.fingerUp();
         const redrawing = this.#session.redraw(page, this.#cdp).catch(() => undefined);
         await this.#session.unlessLeaving(redrawing, limitMs);
-        if (this.#pressed && page === this.#page) await this.#picture?.fingerDown();
+        if (wanted() && page === this.#page) await this.#picture?.fingerDown();
       },
     });
-    if (page === this.#page) await mouse.down(x, y);
+    if (lands && wanted() && page === this.#page) await mouse.down(x, y);
   }
 
   #isFar({ from }, x, y) {
@@ -3635,7 +3677,8 @@ export class LiveView {
     const mouse = mouseOn(cdp);
     pressed.hand = mouse;
     this.#lastHand = mouse;
-    pressed.switching = finger.letGo().then(() => this.#mouseDown(mouse, held, from));
+    const wanted = () => this.#pressed === pressed;
+    pressed.switching = finger.letGo().then(() => this.#mouseDown(mouse, held, from, wanted));
     await pressed.switching;
   }
 
@@ -3845,9 +3888,10 @@ function takePage(held, run) {
 }
 
 export async function onceItLands({ where, aside, setRight }) {
-  for (let again = 0; again < PRESSES_AGAIN; again += 1) {
+  for (let again = 0; ; again += 1) {
     const landed = await where();
-    if (landed === undefined || !aside(landed)) return;
+    if (landed === undefined || !aside(landed)) return true;
+    if (again === MOUSE_PUT_RIGHT) return false;
     await setRight(landed);
   }
 }
@@ -3972,6 +4016,7 @@ class BrowserSessions {
     if (!this.#sessions.has(name) && request.action === "hand_back")
       return { ok: true, inControl: false, operatedSeconds: 0 };
     if (!this.#sessions.has(name) && request.action === "ask_owner") return { ok: true };
+    if (request.action === "close") return this.#closeTab(name);
     const entry = this.#entryOf(request, now);
     const { session } = entry;
     try {
@@ -3981,6 +4026,18 @@ class BrowserSessions {
       await session.keep().catch(() => undefined);
       if (request.keepMs) await this.#expire(now - request.keepMs).catch(() => undefined);
     }
+  }
+
+  async #closeTab(name) {
+    const entry = this.#sessions.get(name);
+    if (entry) await this.#putAway(name, entry, "asked");
+    return { ok: true };
+  }
+
+  async #putAway(name, entry, why) {
+    this.#sessions.delete(name);
+    trace("tab.closed", { why });
+    await entry.session.close();
   }
 
   async #siteAction(request, now) {
@@ -4058,9 +4115,7 @@ class BrowserSessions {
       if (!why) continue;
       await this.inTurn({ session: name }, async () => {
         if (entry.session.inUse() || this.#sessions.get(name) !== entry) return;
-        this.#sessions.delete(name);
-        trace("tab.closed", { why });
-        await entry.session.close();
+        await this.#putAway(name, entry, why);
       });
     }
     if (![...this.#sessions.values()].some(({ own }) => own)) await this.#ownPlace.close();

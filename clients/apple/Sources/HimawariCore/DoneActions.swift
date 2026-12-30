@@ -139,6 +139,7 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
     public let holdUntil: Date?
     public let undoneAt: Date?
     public let runId: String?
+    public let about: String?
     public let file: FileLink?
     public let name: Detail?
     public var thing: Thing?
@@ -150,7 +151,7 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
     public var id: String { entryId }
 
     private enum CodingKeys: String, CodingKey {
-        case entryId, threadId, threadTitle, tool, detail, title, preview, state, undo, basis, errorCode, createdAt, settledAt, holdUntil, undoneAt, runId, file, name, thing, source, reason, grant, undoAction
+        case entryId, threadId, threadTitle, tool, detail, title, preview, state, undo, basis, errorCode, createdAt, settledAt, holdUntil, undoneAt, runId, about, file, name, thing, source, reason, grant, undoAction
     }
 
     public init(from decoder: Decoder) throws {
@@ -172,6 +173,7 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
         holdUntil = try values.decodeIfPresent(Date.self, forKey: .holdUntil)
         undoneAt = try values.decodeIfPresent(Date.self, forKey: .undoneAt)
         runId = try values.decodeIfPresent(String.self, forKey: .runId)
+        about = try values.decodeIfPresent(String.self, forKey: .about)
         file = try values.decodeIfPresent(FileLink.self, forKey: .file)
         name = try values.decodeIfPresent(Detail.self, forKey: .name)
         thing = try values.decodeIfPresent(Thing.self, forKey: .thing)
@@ -198,6 +200,7 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
         holdUntil: Date? = nil,
         undoneAt: Date? = nil,
         runId: String? = nil,
+        about: String? = nil,
         file: FileLink? = nil,
         name: Detail? = nil,
         thing: Thing? = nil,
@@ -223,6 +226,7 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
         self.holdUntil = holdUntil
         self.undoneAt = undoneAt
         self.runId = runId
+        self.about = about
         self.file = file
         self.name = name
         self.thing = thing
@@ -238,6 +242,13 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
     public var canUndo: Bool { undo == .available || undo == .failed }
     public var canTry: Bool { undo == .attempt }
     public var canWithdraw: Bool { undo == .withdrawable }
+    public func laterChange(in entries: [DoneAction]) -> DoneAction? {
+        guard undo == .changed, let about else { return nil }
+        return entries
+            .filter { $0.about == about && $0.createdAt > createdAt && $0.state == .done && $0.undo != .undone }
+            .max { $0.createdAt < $1.createdAt }
+    }
+
     public var memoryChange: MemoryChange? { MemoryChange(rawValue: tool) }
     public var changedFileId: String? { file?.change == .modified ? file?.fileId : nil }
 

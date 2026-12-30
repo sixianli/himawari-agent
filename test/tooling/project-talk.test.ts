@@ -51,8 +51,14 @@ it("waits for the conversation and the coordinator, never for the code being wri
   expect(nobodyIsTalking(file)).toBe(true);
   insert("inbox_events", { id: "e", thread_id: "coordinator", status: "pending" });
   expect(nobodyIsTalking(file)).toBe(false);
+  insert("projects", { id: "later", created_at: "2026-12-30T02:00:00.000Z" });
+  insert("projects", { id: "p", created_at: "2026-12-30T01:00:00.000Z" });
   insert("project_words", { id: "w", project_id: "p", message_id: "m" });
   insert("project_questions", { project_id: "p", subject: "钱" });
-  expect(readProjectTalk(file)).toEqual({ words: 1, questions: 1 });
+  expect(readProjectTalk(file)).toEqual({
+    words: 1,
+    wordsPerProject: [1, 0],
+    questions: 1,
+  });
   database.close();
 });

@@ -18,6 +18,9 @@ const FINGER_RESTS_MS = 500;
 const FINGER_PUSHES = 3;
 const FEEL_FOR_MS = 1_500;
 const PICTURE_LINE = 6_000;
+const LEFT_EDGE = 0.01;
+const MIDDLE = 0.3;
+const SWIPE_ACROSS = 0.6;
 
 function expectPage(answer, { url, text }) {
   if (url && !new RegExp(url, "iu").test(answer.page?.url ?? ""))
@@ -244,6 +247,20 @@ const errands = {
     if (after.text.length <= page.text.length)
       throw new Error("pushing the page up brought nothing more to read");
     return after;
+  },
+  async swipe_back_from_the_left_edge_by_hand() {
+    const first = await step({ action: "open", url: sites.tick.url });
+    const second = await step({ action: "open", url: sites.tab.url });
+    if (first.page.url === second.page.url) throw new Error(`still on ${first.page.url}`);
+    const swipeFrom = (x) =>
+      byHand(null, (live) => drag(live, { x, y: 0.5 }, { x: x + SWIPE_ACROSS, y: 0.5 }));
+    const stayed = await swipeFrom(MIDDLE);
+    if (stayed.page.url !== second.page.url)
+      throw new Error(`a swipe in the middle left for ${stayed.page.url}`);
+    const back = await swipeFrom(LEFT_EDGE);
+    if (back.page.url !== first.page.url)
+      throw new Error(`a swipe from the left edge stayed on ${back.page.url}`);
+    return back;
   },
   async stop_a_stuck_page_then_open_another() {
     const stopped = await exec(

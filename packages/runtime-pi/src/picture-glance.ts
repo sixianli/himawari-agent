@@ -21,11 +21,19 @@ import {
   PICTURE_KNOWN,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
-import { leastThinkingWithin, pricedCostMicros } from "./pi-model-transport.js";
+import type { JudgmentUsage } from "./pi-judge.js";
+import { askedOnce, leastThinkingWithin, pricedCostMicros } from "./pi-model-transport.js";
 import type { PiModelBinding } from "./pi-runtime-adapter.js";
-import { answeredPricing, observeAnsweringModel } from "./provider-response-observation.js";
+import {
+  answeredPricing,
+  observeAnsweringModel,
+  observeProviderResponses,
+  type ProviderResponse,
+} from "./provider-response-observation.js";
 
 export interface PictureModel {
+  readonly provider: string;
+  readonly id: string;
   readonly unlock: () => Promise<string>;
   readonly costMicros: (
     usage: AssistantMessage["usage"],
@@ -38,6 +46,8 @@ export function boundPictureModel(binding: PiModelBinding): PictureModel {
   const { model, modelRuntime, resolveSecret } = binding;
   if (!resolveSecret) throw new Error("PICTURE_MODEL_SECRET_REQUIRED");
   return {
+    provider: model.provider,
+    id: model.id,
     unlock: resolveSecret,
     costMicros: (usage, answeredBy) =>
       pricedCostMicros(
@@ -45,7 +55,7 @@ export function boundPictureModel(binding: PiModelBinding): PictureModel {
         answeredPricing(binding, answeredBy) ?? binding.admissionCost?.pricing,
       ),
     stream: (context, streamOptions) =>
-      modelRuntime.stream(model, context, {
+      modelRuntime.stream(askedOnce(model), context, {
         ...streamOptions,
         ...leastThinkingWithin(model, streamOptions.maxTokens ?? model.maxTokens),
       }) as AssistantMessageEventStream,
@@ -59,11 +69,17 @@ export interface PiPictureGlanceOptions {
   readonly prompt: string;
   readonly maxOutputTokens: number;
   readonly timeoutMs: number;
+  readonly fetch?: FetchFunction;
+  readonly onResponse?: (response: ProviderResponse) => void;
+  readonly onUsage?: (usage: JudgmentUsage) => void;
 }
 
 function askedText({ asked, before, known }: PictureGlanceRequest): string {
   const said = before
-    .flatMap(({ owner, reply }) => [`用户：${owner}`, ...(reply === null ? [] : [`你：${reply}`])])
+    .flatMap(({ owner, reply }) => [
+      ...(owner === null ? [] : [`用户：${owner}`]),
+      ...(reply === null ? [] : [`你：${reply}`]),
+    ])
     .join("\n");
   return renderPrompt(PICTURE_ASKED, {
     before: said === "" ? "" : renderPrompt(PICTURE_BEFORE, { lines: said }),
@@ -89,10 +105,12 @@ export class PiPictureGlance implements PictureGlancePort {
   async look(request: PictureGlanceRequest, signal: AbortSignal): Promise<PictureGlance> {
     if (request.pictures.length === 0) throw new PictureGlanceFailure("NO_PICTURE");
     const { egress, egressContext, model, prompt, maxOutputTokens, timeoutMs } = this.#options;
+    const { onResponse, onUsage } = this.#options;
     const tooLate = AbortSignal.timeout(timeoutMs);
     const exchange = egress.exchange(egressContext);
-    const answering = observeAnsweringModel(globalThis.fetch);
-    const guarded = exchange.wrapFetch(answering.fetch);
+    const answering = observeAnsweringModel(this.#options.fetch ?? globalThis.fetch);
+    const sent: FetchFunction = exchange.wrapFetch(answering.fetch);
+    const guarded = observeProviderResponses(sent, onResponse);
     let status = 0;
     let refused = false;
     const fetch: FetchFunction = async (input, init) => {
@@ -146,17 +164,27 @@ export class PiPictureGlance implements PictureGlancePort {
     } catch {
       throw fault();
     }
+    const { usage } = message;
+    if (usage.totalTokens > 0)
+      onUsage?.({
+        provider: model.provider,
+        model: model.id,
+        inputTokens: usage.input,
+        outputTokens: usage.output,
+        cacheReadTokens: usage.cacheRead,
+        cacheWriteTokens: usage.cacheWrite,
+      });
     if (message.stopReason === "error" || message.stopReason === "aborted") throw fault();
     const text = exchange.restore(wordsOf(message));
     if (text === "") throw new PictureGlanceFailure("EMPTY");
-    const costMicros = model.costMicros(message.usage, answering.answeredBy());
+    const costMicros = model.costMicros(usage, answering.answeredBy());
     if (costMicros === undefined) throw new PictureGlanceFailure("COST_UNKNOWN");
     return Object.freeze({
       text,
       cut: message.stopReason === "length",
       costMicros,
-      inputTokens: message.usage.input + message.usage.cacheRead + message.usage.cacheWrite,
-      outputTokens: message.usage.output,
+      inputTokens: usage.input + usage.cacheRead + usage.cacheWrite,
+      outputTokens: usage.output,
     });
   }
 }

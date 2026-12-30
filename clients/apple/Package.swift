@@ -24,7 +24,6 @@ let interfaceProducts: [Product] = []
 let interfaceDependencies: [Package.Dependency] = []
 #else
 let interfaceDependencies: [Package.Dependency] = [
-    .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.3", traits: ["Diarizer"]),
     .package(url: "https://github.com/appstefan/HighlightSwift.git", exact: "1.2.0"),
     .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
 ]
@@ -41,13 +40,15 @@ let interfaceTargets: [Target] = [
     ),
     .target(name: "HimawariHealth", dependencies: ["HimawariCore"]),
     .testTarget(name: "HimawariHealthTests", dependencies: ["HimawariHealth", "HimawariCore"]),
-    .target(name: "HimawariActions", dependencies: ["HimawariCore", "HimawariDesign", "HimawariHealth"]),
+    .target(name: "HimawariPhotos", dependencies: ["HimawariCore"]),
+    .testTarget(name: "HimawariPhotosTests", dependencies: ["HimawariPhotos", "HimawariCore"]),
+    .target(name: "HimawariActions", dependencies: ["HimawariCore", "HimawariDesign", "HimawariHealth", "HimawariPhotos"]),
     .target(name: "HimawariManage", dependencies: ["HimawariCore", "HimawariDesign", "HimawariActions"], resources: [.process("Resources"), .copy("Changes")]),
-    .target(name: "HimawariSenses", dependencies: ["HimawariCore", "HimawariDesign", "HimawariHealth"], resources: [.process("Resources")]),
+    .target(name: "HimawariSenses", dependencies: ["HimawariCore", "HimawariDesign", "HimawariHealth", "HimawariPhotos"], resources: [.process("Resources")]),
     .target(name: "HimawariShare", dependencies: ["HimawariCore", "HimawariDesign"], resources: [.process("Resources")]),
     .target(
         name: "HimawariShell",
-        dependencies: ["HimawariCore", "HimawariDesign", "HimawariChat", "HimawariManage", "HimawariSenses", "HimawariShare", "HimawariListen", "HimawariListenUI", "HimawariActions"],
+        dependencies: ["HimawariCore", "HimawariDesign", "HimawariChat", "HimawariManage", "HimawariSenses", "HimawariShare", "HimawariListen", "HimawariListenUI", "HimawariActions", "HimawariPhotos"],
         resources: [.process("Resources")]
     ),
     .testTarget(name: "HimawariManageTests", dependencies: ["HimawariManage", "HimawariCore", "HimawariDesign"]),
@@ -84,12 +85,11 @@ let interfaceTargets: [Target] = [
         name: "HimawariListenEngine",
         dependencies: [
             "HimawariCore",
-            .product(name: "FluidAudio", package: "FluidAudio", condition: .when(platforms: [.iOS, .macOS])),
         ],
         resources: [.process("Resources"), .copy("SpeakerModels")]
     ),
     .executableTarget(name: "ListenEval", dependencies: ["HimawariCore", "HimawariListenEngine"]),
-    .testTarget(name: "HimawariListenEngineTests", dependencies: ["HimawariListenEngine"]),
+    .testTarget(name: "HimawariListenEngineTests", dependencies: ["HimawariListenEngine"], resources: [.copy("Reference")]),
 ]
 let interfaceProducts: [Product] = [
     .library(name: "HimawariDesign", targets: ["HimawariDesign"]),

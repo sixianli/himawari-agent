@@ -18,8 +18,10 @@ import {
   type MessageLetterV3,
   type MessageMemoryNoticeV3,
   type MessageOptionsV3,
+  type MessageOwedNoticeV3,
   type MessageSkillNoticeV3,
   type MessageSoulNoticeV3,
+  type MessageWaitNoticeV3,
   type MovedWordsV3,
   type ThreadBackgroundRounds,
   type ThreadExecutionEventsSubscription,
@@ -134,6 +136,23 @@ export interface ThreadSkillNoticesPort {
   }): Promise<ReadonlyMap<string, readonly MessageSkillNoticeV3[]>>;
 }
 
+export interface ThreadOwedNoticesPort {
+  notices(input: {
+    readonly ownerId: string;
+    readonly agentId: string;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly MessageOwedNoticeV3[]>>;
+}
+
+export interface ThreadWaitNoticesPort {
+  notices(input: {
+    readonly ownerId: string;
+    readonly agentId: string;
+    readonly threadId: string;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly MessageWaitNoticeV3[]>>;
+}
+
 export interface ThreadSoulNoticesPort {
   notices(input: {
     readonly ownerId: string;
@@ -162,6 +181,8 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly skillNotices?: ThreadSkillNoticesPort;
   readonly soulNotices?: ThreadSoulNoticesPort;
   readonly chatAppTitle?: (app: string) => string;
+  readonly owedNotices?: ThreadOwedNoticesPort;
+  readonly waitNotices?: ThreadWaitNoticesPort;
   readonly execution?: {
     readState?(input: {
       ownerId: string;
@@ -254,7 +275,10 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly waitForEvents?: (milliseconds: number) => Promise<void>;
   readonly eventPollMilliseconds?: number;
   readonly executionPollMilliseconds?: number;
-  readonly live?: Pick<ExecutionLiveFeed, "subscribe" | "current" | "toolContents">;
+  readonly live?: Pick<
+    ExecutionLiveFeed,
+    "subscribe" | "current" | "toolContents" | "withdrawnItem"
+  >;
   readonly saidWords?: (runId: ProductThreadRunId) => Promise<readonly SaidWords[]>;
 }
 
@@ -779,6 +803,21 @@ export class ProductThreadGatewayAdapter
           : new Map<string, readonly MessageSoulNoticeV3[]>();
         const chatAppTitle = (app: string | undefined) =>
           app === undefined ? null : (this.#dependencies.chatAppTitle?.(app) ?? app);
+        const owedNotices = this.#dependencies.owedNotices
+          ? await this.#dependencies.owedNotices.notices({
+              ownerId,
+              agentId,
+              messages: result.messages,
+            })
+          : new Map<string, readonly MessageOwedNoticeV3[]>();
+        const waitNotices = this.#dependencies.waitNotices
+          ? await this.#dependencies.waitNotices.notices({
+              ownerId,
+              agentId,
+              threadId: result.thread.id,
+              messages: result.messages,
+            })
+          : new Map<string, readonly MessageWaitNoticeV3[]>();
         const rounds = await this.#progress(ownerId, agentId, result.thread, result.runs);
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.detail_snapshot"),
@@ -808,6 +847,8 @@ export class ProductThreadGatewayAdapter
               soulNotices: soulNotices.get(message.id) ?? [],
               fromChatApp: chatAppTitle(message.fromChatApp),
               sentToChatApp: chatAppTitle(message.sentToChatApp),
+              owedNotices: owedNotices.get(message.id) ?? [],
+              waitNotices: waitNotices.get(message.id) ?? [],
             })),
             runs: result.runs.flatMap(({ setAside: _setAside, ...run }) => {
               const progress = rounds.get(run.runId);
@@ -960,8 +1001,9 @@ export class ProductThreadGatewayAdapter
       if (TERMINAL_RUN_STATUSES.has(status)) continue;
       const words = (await saidWords(runId)).flatMap(({ timestamp, text }) => {
         const { answer } = splitRecallCitations(text);
-        return answer
-          ? [{ runId, itemId: executionMessageItemId(runId, timestamp), offset: 0, text: answer }]
+        const itemId = executionMessageItemId(runId, timestamp);
+        return answer && itemId !== this.#dependencies.live?.withdrawnItem(runId)
+          ? [{ runId, itemId, offset: 0, text: answer }]
           : [];
       });
       const shown = words.findIndex(({ itemId }) =>

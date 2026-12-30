@@ -80,6 +80,9 @@ extension M {
             en: "\(days), \(chat.rounds) \(chat.rounds == 1 ? "exchange" : "exchanges")"
         )
     }
+    static func deletedAt(_ time: String) -> String {
+        text("\(time)删的", ja: "\(time) に削除", en: "Deleted \(time)")
+    }
     static func daysLeft(_ days: Int) -> String {
         text("还剩 \(days) 天", ja: "残り \(days) 日", en: "\(days) \(days == 1 ? "day" : "days") left")
     }

@@ -115,6 +115,14 @@ enum ChatRow: Identifiable, Equatable {
         }
     }
 
+    private static func speaker(of spot: VoiceCaptions.Spot) -> BubbleSpeaker {
+        switch spot.role {
+        case .owner: .owner
+        case .agent: .her
+        case .system: .other
+        }
+    }
+
     var entry: BubbleEntry {
         switch self {
         case let .message(message):
@@ -137,7 +145,7 @@ enum ChatRow: Identifiable, Equatable {
         case let .sent(message):
             return BubbleEntry(id: id, speaker: .owner, at: message.createdAt)
         case let .caption(spot):
-            return BubbleEntry(id: id, speaker: spot.role == .owner ? .owner : .her, at: nil)
+            return BubbleEntry(id: id, speaker: Self.speaker(of: spot), at: nil)
         }
     }
 }
@@ -272,10 +280,15 @@ extension ChatStore {
             if case let .message(message) = row, message.role == .owner, let receipt = receipts[message.messageId] {
                 rows.append(.receipt(receiptRow(receipt, of: message.messageId, in: threadId)))
             }
-            rows.append(row)
+            if !Self.saidByItsCard(row, cards: cards[position] ?? [], pending: approvals.pending) { rows.append(row) }
             if let browser, browser.position == position, !browser.underItsStep { rows.append(browser.row) }
         }
         return rows
+    }
+
+    private static func saidByItsCard(_ row: ChatRow, cards: [String], pending: Set<String>) -> Bool {
+        guard case let .job(job) = row, job.line == .waiting else { return false }
+        return cards.contains(job.runId) && pending.contains(job.runId)
     }
 
     func rowModels(of rows: [ChatRow], in threadId: String, look: ChatRowLook) -> [ChatRowModel] {

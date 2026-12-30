@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { ExecutionLiveFeed } from "@himawari-agent/application";
+import { VOICE_STAND_IN, VOICE_STAND_IN_MARKS } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { type QuickTalker, startQuickTalker } from "../fixtures/quick-talker.ts";
 import {
@@ -101,6 +103,140 @@ describe("一点就聊：手机先陪着说，显卡在后面开", () => {
       "assistant",
       "user",
     ]);
+    expect(s.failures).toEqual([]);
+  }, 40_000);
+
+  it("[I-261229-diyc] reads the first sentence aloud while the answer is still being written, and never twice", async () => {
+    const talk = await talker(() => "【转交】好，我看一下。");
+    const s = await voiceCallServer({
+      talk,
+      live: new ExecutionLiveFeed(),
+      before: () => new Promise(() => undefined),
+    });
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await phone.hears("state", ({ state }) => state === "live");
+    says(phone, 0, "周六上野有什么展");
+    await hearsOut(phone, (text) => text.includes("看一下"));
+    phone.tell({ type: "settled", through: 2_000 });
+    await until("the errand", () => s.wakes() === 1);
+    await s.writes("周六有两个展。第一个");
+    const early = await phone.hears("saying", ({ text }) => text.includes("两个展"));
+    expect(early.text).toBe("周六有两个展。");
+    expect((await s.messages()).some(({ text }) => text?.includes("两个展"))).toBe(false);
+    await s.writes("周六有两个展。第一个是浮世绘。");
+    await s.answer("周六有两个展。第一个是浮世绘。");
+    const whole = await hearsOut(phone, (text) => text.includes("浮世绘"));
+    expect(whole).toBe("周六有两个展。第一个是浮世绘。");
+    expect(s.failures).toEqual([]);
+  }, 40_000);
+
+  it("[I-261229-x8tf] neither answers nor keeps words meant for someone else in the room, and goes on with the owner", async () => {
+    const talk = await talker((said) =>
+      said.includes("积木") ? "【闲聊】哇，搭得真高。" : "【闲聊】在呢，你说。",
+    );
+    const s = await voiceCallServer({
+      talk,
+      before: () => new Promise(() => undefined),
+      handOver: () => false,
+      forOthers: (said) => said.includes("积木"),
+    });
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await phone.hears("state", ({ state }) => state === "live");
+    says(phone, 0, "舅舅快看我搭的积木");
+    phone.tell({ type: "settled", through: 2_000 });
+    const dropped = await phone.hears("kept", () => true);
+    expect(dropped).toMatchObject({ ownerMessageId: null, replyMessageId: null });
+    says(phone, 3_000, "在不在");
+    expect(await hearsOut(phone, (text) => text.includes("在呢"))).toBe("在呢，你说。");
+    phone.tell({ type: "settled", through: 5_000 });
+    await phone.hears("kept", ({ ownerMessageId }) => ownerMessageId !== null);
+    expect((await s.messages()).map(({ text }) => text)).toEqual(["在不在", "在呢，你说。"]);
+    expect(
+      phone.told.flatMap((message) => (message.type === "saying" ? [message.text] : [])).join(""),
+    ).toBe("在呢，你说。");
+    expect(JSON.stringify(talk.asked.at(-1))).not.toContain("积木");
+    expect(s.failures).toEqual([]);
+  }, 40_000);
+
+  it("[ADR-0417] speaks by the Soul on the phone too, after its own rules, and keeps the same one for the whole call", async () => {
+    let soul = "说话\n先给结论。";
+    const talk = await talker(() => "【闲聊】在呢。");
+    const s = await voiceCallServer({
+      talk,
+      soul: () => soul,
+      before: async () => {
+        throw new Error("no graphics card today");
+      },
+    });
+    const systems = () => talk.asked.map(([system]) => String(system?.content));
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await phone.hears("state", ({ state }) => state === "live");
+    says(phone, 0, "在吗");
+    await hearsOut(phone, (text) => text.includes("在呢"));
+    soul = "说话\n只说结论。";
+    says(phone, 3_000, "还在吗");
+    await phone.hears("said", ({ reply }) => reply === 2);
+    const [first, second] = systems();
+    expect(first?.startsWith(VOICE_STAND_IN.text)).toBe(true);
+    expect(first).toContain("说话 先给结论。");
+    expect(second).toBe(first);
+  }, 40_000);
+
+  it("[I-261229-dft1] an answer it has read out is closed with silence, so the next stray word does not make it read the answer again", async () => {
+    const talk = await talker((said) =>
+      said.includes("末班车") ? "【转交】我去看看。" : "【闲聊】没听清，再说一遍？",
+    );
+    const s = await voiceCallServer({
+      talk,
+      before: () => new Promise(() => undefined),
+      handOver: (said) => said.includes("末班车"),
+    });
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await phone.hears("state", ({ state }) => state === "live");
+    says(phone, 0, "末班车几点");
+    await hearsOut(phone, (text) => text.includes("去看看"));
+    phone.tell({ type: "settled", through: 2_000 });
+    await phone.hears("kept");
+    await s.answer("十一点五十二分。");
+    await hearsOut(phone, (text) => text.includes("十一点五十二分"));
+    says(phone, 6_000, "Oh.");
+    await hearsOut(phone, (text) => text.includes("没听清"));
+    const asked = talk.asked.at(-1) ?? [];
+    expect(asked.slice(-3)).toEqual([
+      expect.objectContaining({
+        role: "user",
+        content: expect.stringContaining("（结果）十一点五十二分。"),
+      }),
+      expect.objectContaining({ role: "assistant", content: VOICE_STAND_IN_MARKS.staysQuiet }),
+      expect.objectContaining({ role: "user", content: "Oh." }),
+    ]);
+    expect(String(asked[0]?.content)).toContain(
+      `已经念过了，你只写${VOICE_STAND_IN_MARKS.staysQuiet}`,
+    );
+  }, 40_000);
+
+  it("[I-261229-dft1] a reply that says it is already done is never spoken, and the words still reach the main model", async () => {
+    const talk = await talker((said) =>
+      said.includes("过敏") ? "【转交】好，这个我记住了。" : "【闲聊】在呢。",
+    );
+    const s = await voiceCallServer({
+      talk,
+      before: () => new Promise(() => undefined),
+      handOver: (said) => said.includes("过敏"),
+      claims: (reply) => reply.includes("记住了"),
+    });
+    const phone = await s.dial(randomUUID(), s.client, SPEAKS_ITSELF);
+    await phone.hears("state", ({ state }) => state === "live");
+    says(phone, 0, "我对虾过敏");
+    phone.tell({ type: "settled", through: 2_000 });
+    await phone.hears("kept");
+    await s.answer("虾过敏记下了。");
+    await hearsOut(phone, (text) => text.includes("虾过敏记下了"));
+    says(phone, 6_000, "在吗");
+    await hearsOut(phone, (text) => text.includes("在呢"));
+    expect(
+      phone.told.flatMap((message) => (message.type === "saying" ? [message.text] : [])).join(""),
+    ).toBe("虾过敏记下了。在呢。");
     expect(s.failures).toEqual([]);
   }, 40_000);
 

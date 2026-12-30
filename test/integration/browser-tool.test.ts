@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import type { GovernedActionIntent, RuntimeToolInvocation } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
 import { ANY_PUBLIC_SITE } from "@himawari-agent/runtime-sandbox/computers";
@@ -20,6 +21,7 @@ import {
   resource,
   respond,
   Stopped,
+  savedDownloads,
   use,
 } from "../fixtures/browser-tool-harness.ts";
 import { AGENT_ID, OWNER_ID, RUN_ID } from "../fixtures/sqlite-capability-invocation-fixture.js";
@@ -32,6 +34,7 @@ const CLUB = "http://club.invalid/";
 
 let pageServer: Server;
 let asked = 0;
+let connected = 0;
 
 beforeAll(async () => {
   pageServer = createServer((_request, response) => {
@@ -41,6 +44,10 @@ beforeAll(async () => {
       "set-cookie": "member=yes; Max-Age=3600; Path=/",
     });
     response.end("<!doctype html><title>Members</title><p>Hello member</p>");
+  });
+  pageServer.on("connect", (request, socket) => {
+    if (request.url?.startsWith(new URL(SITE).hostname)) connected += 1;
+    socket.destroy();
   });
   await new Promise<void>((resolve) => pageServer.listen(0, "127.0.0.1", resolve));
   const address = pageServer.address();
@@ -186,6 +193,64 @@ describe("browser tool in the owner's own computer", () => {
   );
 
   it(
+    "[I-261224-ugnp] leaves a page that did not open alone, because Chromium trying it again by itself stops the page from ever being drawn",
+    async () => {
+      const before = connected;
+      await openPublicly(call("call:unopened", { action: "open", url: SITE }));
+      const tried = connected;
+      expect(tried).toBeGreaterThan(before);
+      await delay(2_500);
+      expect(connected).toBe(tried);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "puts a screenshot the user asked for under the answer, and says so when the user cannot see one",
+    async () => {
+      savedDownloads.length = 0;
+      await openPublicly(call("call:shown-open", { action: "open", url: SITE }));
+      const looked = await use(call("call:only-looked", { action: "screenshot" }));
+      expect(savedDownloads).toEqual([]);
+      expect(looked.value).toMatchObject({ note: expect.stringContaining("用户那边没有") });
+      for (const model of ["model-with-images", undefined]) {
+        savedDownloads.length = 0;
+        const shown = await use(
+          call(`call:shown-${model}`, { action: "screenshot", send: true }, model),
+        );
+        expect(savedDownloads).toHaveLength(1);
+        const [picture] = savedDownloads;
+        expect(picture?.name).toMatch(/\.png$/);
+        expect(
+          Buffer.from(picture?.bytes ?? [])
+            .subarray(1, 4)
+            .toString(),
+        ).toBe("PNG");
+        expect(shown.value).toMatchObject({
+          files: [{ name: picture?.name, saved: `saved ${picture?.name}` }],
+          note: expect.stringContaining("放在你这条回答下面"),
+        });
+        expect(JSON.stringify(shown.value)).not.toContain("用户那边没有");
+      }
+    },
+    CALL_MS * 3,
+  );
+
+  it(
+    "closes the page without asking or opening anything, whether or not one is open",
+    async () => {
+      const closing = (id: string) => use(call(id, { action: "close" }));
+      await openPublicly(call("call:close-open", { action: "open", url: SITE }));
+      const [before, cards] = [asked, await pendingCount()];
+      expect((await closing("call:close-1")).value).toMatchObject({ outcome: "closed" });
+      expect((await closing("call:close-2")).value).toMatchObject({ outcome: "closed" });
+      expect(asked).toBe(before);
+      expect(await pendingCount()).toBe(cards);
+    },
+    CALL_MS * 2,
+  );
+
+  it(
     "keeps a picture of the page after each step for the steps page without giving it to the model",
     async () => {
       const step = await use(call("call:step-picture", { action: "read" }));
@@ -212,6 +277,9 @@ describe("browser tool in the owner's own computer", () => {
       { action: "click" },
       { action: "read", url: "https://example.com/" },
       { action: "delete" },
+      { action: "screenshot", show: true },
+      { action: "screenshot", send: "yes" },
+      { action: "read", send: true },
       { action: "open", where: "phone", url: "https://example.com/" },
       { action: "read", where: "mac" },
     ])

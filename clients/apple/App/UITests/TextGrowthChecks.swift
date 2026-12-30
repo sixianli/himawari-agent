@@ -62,6 +62,7 @@ extension AccessibilityAuditTests {
         let photo = box(72.3, 193.3, 74, 74)
         XCTAssertTrue(Self.picture(box(60, 193.3, 98.7, 74), fills: photo), "a sent photo was taken for words that have to grow (run 51637163219, next-18-chat-attachments-10)")
         XCTAssertFalse(Self.picture(box(80, 200, 19, 19), fills: photo), "an icon beside words excused the words from growing")
+        XCTAssertTrue(Self.picture(box(342, 72, 44, 44), fills: box(326, 56, 76, 76)), "a button that is only an icon was taken for words (run 52519343839, next-23-jobs-waiting)")
     }
 
     func testARowThatOnlyWrapsItsWordsIsJudgedByTheWords() {
@@ -73,6 +74,58 @@ extension AccessibilityAuditTests {
         XCTAssertEqual(Self.wordsFrame(in: row, words: words), words, "the row around the words was measured instead of the words (run 51669545880, next-20-mailbox-stranger)")
         XCTAssertEqual(Self.wordsFrame(in: row, words: box(32, 600, 67, 20)), row, "the same words elsewhere on the page stood in for this row")
         XCTAssertEqual(Self.wordsFrame(in: row, words: nil), row)
+    }
+
+    func testALabelThatNamesAFileOrSiteInWordsIsReadAloudAsIs() {
+        for label in ["报价单.pdf", "版本、1.0.0", "pypi.org、只看和下载", "把“想读的书.xlsx”放进能上网的电脑？"] {
+            XCTAssertTrue(Self.saysAWord(label), "\(label) says what it is, yet counts as unreadable (nightly audit of 12-29)")
+        }
+        for label in ["expenses.md", "claude.ai", "public/icon.png", "TOOL_REJECTED_BEFORE_RUN", "closeButtonIcon", "https://fruit.example/order", ""] {
+            XCTAssertFalse(Self.saysAWord(label), "\(label) is only code, yet passes for words")
+        }
+    }
+
+    func testWordsCountAsWholeOnlyWhenAsMuchIsDrawnAndNothingIsCutShort() {
+        let standard = DrawnWords(tallest: 11, length: 219, ellipses: 0)
+        XCTAssertTrue(WordGrowth(standard: standard, largest: DrawnWords(tallest: 38.7, length: 760, ellipses: 0)).showsEveryWord)
+        XCTAssertFalse(WordGrowth(standard: standard, largest: DrawnWords(tallest: 38.7, length: 693, ellipses: 1)).showsEveryWord, "words that end in … passed (project page footer, nightly audit of 12-29)")
+        XCTAssertFalse(WordGrowth(standard: standard, largest: DrawnWords(tallest: 38.7, length: 400, ellipses: 0)).showsEveryWord, "half of the words passed for all of them")
+        XCTAssertFalse(WordGrowth(standard: standard, largest: DrawnWords(tallest: 11, length: 219, ellipses: 0)).showsEveryWord, "words that did not grow passed")
+        XCTAssertTrue(WordGrowth(standard: DrawnWords(tallest: 11, length: 219, ellipses: 1), largest: DrawnWords(tallest: 38.7, length: 760, ellipses: 1)).showsEveryWord, "words written with … were taken for cut")
+    }
+
+    func testWordsInsideANamedButtonAreSpokenByTheButton() {
+        XCTAssertEqual(Self.spokenInstead(byButtons: ["邮箱账号"]), "邮箱账号", "the address inside a button that says what it is was judged as if read on its own (run 52625223704)")
+        XCTAssertNil(Self.spokenInstead(byButtons: [nil]), "an address outside any button passed")
+        XCTAssertNil(Self.spokenInstead(byButtons: ["邮箱账号", nil]), "one named button excused the same address elsewhere on the page")
+        XCTAssertNil(Self.spokenInstead(byButtons: ["demo@example.com"]), "a button that itself only reads the address passed")
+        XCTAssertNil(Self.spokenInstead(byButtons: []), "an address that was not found on the page passed")
+    }
+
+    func testWordsInASystemBarGrowOnlyAsFarAsTheBarLetsThem() {
+        let growth = WordGrowth(standard: DrawnWords(tallest: 14.3, length: 23.7, ellipses: 0), largest: DrawnWords(tallest: 17.3, length: 28.7, ellipses: 0))
+        XCTAssertTrue(growth.showsEveryWord(inSystemBar: true), "the bar's own limit was taken for cut words (run 52519343839)")
+        XCTAssertFalse(growth.showsEveryWord(inSystemBar: false), "words on the page passed without growing")
+        XCTAssertFalse(WordGrowth(standard: growth.standard, largest: DrawnWords(tallest: 17.3, length: 26, ellipses: 1)).showsEveryWord(inSystemBar: true), "words cut short in a bar passed")
+    }
+
+    func testOfTwoButtonsWithTheSameNameTheOneFartherFromTheEdgeIsMeasured() {
+        func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
+            CGRect(origin: CGPoint(x: x, y: y), size: CGSize(width: width, height: height))
+        }
+        let window = box(0, 0, 402, 874)
+        let whole = box(331.5, 264.3, 44, 44)
+        let covered = box(331.5, 775.9, 44, 44)
+        XCTAssertEqual(Self.wholest(whole, covered, in: window), whole, "the copy button half under the input box was measured (nightly audit of 12-29, next-5-chat-json)")
+        XCTAssertEqual(Self.wholest(covered, whole, in: window), whole)
+        XCTAssertEqual(Self.wholest(nil, covered, in: window), covered)
+    }
+
+    func testOnlyTheSystemsOwnControlsMayDrawTheirWordsTheirWay() {
+        XCTAssertTrue(Self.isDrawnBySystem(.menuItem))
+        XCTAssertTrue(Self.isDrawnBySystem(.segmentedControl), "the system draws a segmented control at one size (run 52519343839)")
+        XCTAssertFalse(Self.isDrawnBySystem(.button))
+        XCTAssertFalse(Self.isDrawnBySystem(.staticText))
     }
 
     func testOnlyWordsHaveToGrow() {

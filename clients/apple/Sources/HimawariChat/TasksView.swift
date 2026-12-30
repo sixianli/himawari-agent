@@ -14,7 +14,7 @@ public struct TasksPage: View {
     public var body: some View {
         GroupedPage(L.text("tasks.title")) {
             if rounds.isEmpty {
-                ContentUnavailableView(L.text("tasks.empty"), systemImage: "list.bullet")
+                UnavailableState(L.text("tasks.empty"), systemImage: "list.bullet")
                     .listRowBackground(Color.clear)
             } else {
                 ForEach(days) { day in
@@ -251,7 +251,7 @@ struct StepTreeRowLink: View {
         case let .step(step, runId):
             let result = store.stepResults[runId]?[step.id]
             NavigationLink {
-                StepPage(step: step, result: result, writing: store.writingSteps[runId]?.contains(step.id) == true, picture: picture(runId))
+                StepPage(step: step, result: result, writing: store.writingSteps[runId]?.contains(step.id) == true, picture: picture(runId), round: store.steps(ofRun: runId))
             } label: {
                 StepRow(step: step, result: result, picture: picture(runId))
             }

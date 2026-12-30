@@ -92,11 +92,19 @@ struct GmailPage: View {
         let accounts = store.accounts
         return Section {
             if accounts.isEmpty {
-                DetailFact(fallback ?? M.gmailTitle, since.map(M.gmailConnectedOn) ?? M.connectionConnected)
+                let address = fallback ?? M.gmailTitle
+                let connected = since.map(M.gmailConnectedOn) ?? M.connectionConnected
+                DetailFact(address, connected)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(M.gmailAccounts)
+                    .accessibilityValue([address, connected].joined(separator: ", "))
             }
             ForEach(accounts, id: \.key) { account in
                 Button { selected = account } label: {
                     HerActionLabel(title: account.account ?? M.gmailTitle, value: note(account, among: accounts.count))
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(M.gmailAccounts)
+                        .accessibilityValue([account.account ?? M.gmailTitle, note(account, among: accounts.count)].compactMap(\.self).joined(separator: ", "))
                 }
             }
             if !accounts.isEmpty {

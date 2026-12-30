@@ -1062,6 +1062,38 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     );
   }, 120_000);
 
+  it("[I-261223-74o2] tells what a broken errand had found even when the owner asked something else in the meantime", async () => {
+    const text = `${ERRAND_REQUEST} ${ERRAND_STUBBORN} ${ERRAND_BROKEN}`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const one = await pendingFor(waiting.run.runId);
+    await device.approve(one);
+    const two = await pendingFor(waiting.run.runId, one.approvalRequestId);
+    const other = "今天会下雨吗，看网站的事先放着";
+    await device.send(threadId, other);
+    await runOf(other, (status) => status === "completed");
+    await device.approve(two);
+    await runOf(text, (status) => status === "failed");
+    const told = await toldAfterBreaking(text);
+    expect(told).toContain(`（做成了）\n参数：{"query":"第 1 个网站"`);
+    expect(told).toContain(`（做成了）\n参数：{"query":"第 2 个网站"`);
+    expect(told).not.toContain(other);
+  }, 120_000);
+
+  async function toldAfterBreaking(text: string) {
+    for (let attempt = 0; attempt < 300; attempt += 1) {
+      const said = (
+        await control<{ messages: { role: string; text: string }[] }>("GET", "/messages")
+      ).body.messages.find(
+        (message) =>
+          message.role === "agent" && message.text.includes(`【用户交代的事】\n${text}\n`),
+      );
+      if (said) return said.text;
+      await delay(100);
+    }
+    throw new Error("IOS_E2E_NOTHING_TOLD_AFTER_BREAKING");
+  }
+
   it("[ADR-0383] stopping while a card waits takes the card back, so a later yes can no longer send anything", async () => {
     const text = `${APPROVAL_REQUEST} stop`;
     await device.send(threadId, text);
@@ -1148,7 +1180,7 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
       displayTitle: "需要你来一下",
       bodyPreview: expect.stringContaining(HAND_OVER_REASON),
       handOver: { browser: "public", spot: expect.stringMatching(/^e\d+$/u) },
-      card: { confirm: "我来操作", decline: "先不用" },
+      card: { confirm: "去网页自己弄", decline: "先不用" },
     });
     const spotRef = approval.display?.handOver?.spot;
     const missing = device.browserLive(
@@ -1544,6 +1576,54 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect(
       signedOut.json<{ sites: { host: string }[] }>().sites.map((site) => site.host),
     ).not.toContain(host);
+  }, 240_000);
+
+  it("[ADR-0409] a password typed into the card is nowhere in what the model got, the chat, the stored files, the notifications or the logs", async () => {
+    const written: string[] = [];
+    const restore = [process.stdout, process.stderr].map((stream) => {
+      const write = stream.write;
+      stream.write = ((...args: Parameters<typeof write>) => {
+        written.push(String(args[0]));
+        return write.apply(stream, args);
+      }) as typeof write;
+      return () => {
+        stream.write = write;
+      };
+    });
+    try {
+      const marker = randomUUID().slice(0, 8);
+      const typed = ["Quartz", "Lantern", randomUUID().slice(0, 8)].join("-");
+      const text = `${APP_SIGN_IN_REQUEST} ${marker}`;
+      await device.send(threadId, text);
+      const waiting = await runOf(text, () => true);
+      const card = await handOverCardAfterSites(waiting.run.runId);
+      const filled = await device.post("browser/sign-in", {
+        threadId,
+        values: { username: "nobody", password: typed },
+      });
+      expect(filled.status).toBe(200);
+      expect(filled.body.toString("utf8")).not.toContain(typed);
+      const said = await device.post("passwords/said", { threadId, outcome: "filled" });
+      expect(said.status).toBe(200);
+      await device.approve(card);
+      await saidAbout(text, "");
+      const traces = async (wanted: string) => {
+        const { status, body } = await control<{ places: string[] }>(
+          "GET",
+          `/traces?text=${encodeURIComponent(wanted)}`,
+        );
+        expect(status, JSON.stringify(body)).toBe(200);
+        return body.places;
+      };
+      const places = await traces(marker);
+      expect(places).toContain("model");
+      expect(places.some((place) => place.startsWith("payload:"))).toBe(true);
+      expect((await traces(threadId)).some((place) => place.startsWith("file:"))).toBe(true);
+      expect(await traces(typed)).toEqual([]);
+      expect(written.filter((line) => line.includes(typed))).toEqual([]);
+    } finally {
+      for (const undo of restore) undo();
+    }
   }, 240_000);
 
   it("[I-261223-xkg9] the owner's typed login still counts for its own job when another job waiting for the owner ends in between", async () => {

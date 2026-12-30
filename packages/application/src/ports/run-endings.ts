@@ -10,6 +10,7 @@ export interface RunEndingReview {
   readonly tools: readonly string[];
   readonly stepsAtNote: number | null;
   readonly unshownReply: string | null;
+  readonly skipped?: true;
 }
 
 export type RunEndingVerdict =

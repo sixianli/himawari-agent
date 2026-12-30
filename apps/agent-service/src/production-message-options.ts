@@ -20,17 +20,13 @@ import {
   type ToolActionRow,
   tappedOption,
 } from "@himawari-agent/application";
-import {
-  MESSAGE_OPTION_DISMISS_ID,
-  type MESSAGE_OPTION_LAUNCHES,
-  type MessageOptionsV3,
-} from "@himawari-agent/gateway-contracts";
+import type { MESSAGE_OPTION_LAUNCHES, MessageOptionsV3 } from "@himawari-agent/gateway-contracts";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
-  OPTION_DISMISS_LABEL,
   OPTION_LAUNCH_CONNECT_GMAIL_LABEL,
   OPTION_LAUNCH_DELETE_CHATS_LABEL,
   TOOL_OFFER_OPTIONS,
+  TOOL_OFFER_OPTIONS_ANSWER_DONE,
   TOOL_OWED_OPTION,
 } from "@himawari-agent/prompt-catalog";
 import { isConflict } from "./context-external-content.js";
@@ -65,7 +61,6 @@ const OPTION_LAUNCH_LABELS: Readonly<Record<MessageOptionLaunch, { readonly text
 };
 
 const OPTION_LIMIT = 3;
-const DECLINE_LIMIT = 20;
 const ARGUMENT_LIMIT = 8000;
 const LATER_MESSAGES = 200;
 const WRITE_ATTEMPTS = 3;
@@ -140,9 +135,9 @@ export function offerOptionsDescriptor(): RuntimeToolDescriptor {
             additionalProperties: false,
           },
         },
-        decline: { type: "string", minLength: 1, maxLength: DECLINE_LIMIT },
+        answer_done: { type: "boolean", description: TOOL_OFFER_OPTIONS_ANSWER_DONE.text },
       },
-      required: ["options"],
+      required: ["options", "answer_done"],
       additionalProperties: false,
     },
   };
@@ -171,7 +166,6 @@ interface StoredSet {
   readonly runId: string;
   readonly createdAt: string;
   readonly items: readonly StoredItem[];
-  readonly decline?: string;
   readonly plain?: true;
   readonly alsoIn?: string;
 }
@@ -219,10 +213,6 @@ function clip(text: string, limit: number): string {
   return characters.length <= limit
     ? characters.join("")
     : `${characters.slice(0, limit - 1).join("")}…`;
-}
-
-function declineLabel(set: Pick<StoredSet, "decline">): string {
-  return set.decline ?? OPTION_DISMISS_LABEL.text;
 }
 
 function plainObject(value: unknown): value is JsonObject {
@@ -288,7 +278,7 @@ export class ProductionMessageOptions {
     const args = invocation.arguments;
     const listed = args["options"];
     if (
-      Object.keys(args).some((name) => !["options", "proposal", "decline"].includes(name)) ||
+      Object.keys(args).some((name) => !["options", "proposal", "answer_done"].includes(name)) ||
       !Array.isArray(listed) ||
       listed.length === 0 ||
       listed.length > OPTION_LIMIT
@@ -297,7 +287,8 @@ export class ProductionMessageOptions {
     const threadId = invocation.context?.threadId;
     if (!threadId) throw new OfferOptionsInputError("OFFER_OPTIONS_NOT_AVAILABLE");
     const items = listed.map((entry, index) => this.#item(entry, index));
-    const decline = this.#decline(args["decline"], items);
+    if (new Set(items.map(({ label }) => label)).size < items.length)
+      throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
     const proposal = parseProposal(args["proposal"]);
     const setId = `set:${digest([invocation.runId, invocation.toolCallId], 24)}`;
     const asks = items.flatMap(({ optionId, owed }) => (owed ? [{ ...owed, optionId }] : []));
@@ -312,7 +303,6 @@ export class ProductionMessageOptions {
       runId: invocation.runId,
       createdAt: this.#options.clock.now(),
       items,
-      ...(decline ? { decline } : {}),
     };
     await this.#writeOnce(`${SET_PREFIX}${setId}`, value as unknown as JsonObject);
     await this.#put(`${RUN_PREFIX}${invocation.runId}`, { setId }, "message_options.run");
@@ -326,14 +316,11 @@ export class ProductionMessageOptions {
       offered: true,
       ...(proposalId ? { proposal: proposalId } : {}),
       setId,
-      options: [
-        ...items.map(({ optionId, label, action }) => ({
-          optionId,
-          label,
-          action: action ? action.tool : null,
-        })),
-        { optionId: MESSAGE_OPTION_DISMISS_ID, label: declineLabel(value), action: null },
-      ],
+      options: items.map(({ optionId, label, action }) => ({
+        optionId,
+        label,
+        action: action ? action.tool : null,
+      })),
     };
   }
 
@@ -400,16 +387,6 @@ export class ProductionMessageOptions {
     await this.#writeOnce(`${SET_PREFIX}${setId}`, value as unknown as JsonObject);
     await this.#put(`${RUN_PREFIX}${invocation.runId}`, { setId }, "message_options.run");
     return true;
-  }
-
-  #decline(value: unknown, items: readonly StoredItem[]): string | undefined {
-    if (value !== undefined && typeof value !== "string")
-      throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
-    const decline = value === undefined ? undefined : clip(value, DECLINE_LIMIT);
-    const shown = decline ?? OPTION_DISMISS_LABEL.text;
-    if (shown.length === 0 || items.some(({ label }) => label === shown))
-      throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
-    return decline;
   }
 
   #item(entry: unknown, index: number): StoredItem {
@@ -537,13 +514,10 @@ export class ProductionMessageOptions {
     });
     if (!message || message.role !== "agent" || message.runId !== set.runId)
       notFound("OPTION_MESSAGE_NOT_FOUND");
-    const dismiss = input.optionId === MESSAGE_OPTION_DISMISS_ID;
-    const item = dismiss
-      ? undefined
-      : set.items.find(({ optionId }) => optionId === input.optionId);
-    if (!dismiss && !item) notFound("OPTION_NOT_FOUND");
-    let action = item?.action ?? null;
-    if (action && item?.owed && !(await this.#actionOpen(set, message, input.optionId)))
+    const item = set.items.find(({ optionId }) => optionId === input.optionId);
+    if (!item) notFound("OPTION_NOT_FOUND");
+    let action = item.action;
+    if (action && item.owed && !(await this.#actionOpen(set, message, input.optionId)))
       action = null;
     if (
       action &&
@@ -565,7 +539,7 @@ export class ProductionMessageOptions {
       !(await this.#actionOpen(set, message, input.optionId))
     )
       stale();
-    const label = item ? item.label : declineLabel(set);
+    const { label } = item;
     const contentRef = `option-content:${key}`;
     const resultRef = `option-result:${key}`;
     const dataClassification = await this.#write(contentRef, label);
@@ -576,14 +550,13 @@ export class ProductionMessageOptions {
     });
     await this.#proposals.chose({
       setId: set.setId,
-      dismissed: dismiss,
       accepted: action !== null,
       label,
     });
     if (set.items.some(({ owed }) => owed))
       await this.#options.owed?.()?.chose({
         setId: set.setId,
-        optionId: dismiss ? null : input.optionId,
+        optionId: input.optionId,
         key,
       });
     if (action)
@@ -705,23 +678,7 @@ export class ProductionMessageOptions {
     );
     return {
       setId: set.setId,
-      items: [
-        ...items,
-        ...(set.plain
-          ? []
-          : [
-              {
-                optionId: MESSAGE_OPTION_DISMISS_ID,
-                label: declineLabel(set),
-                reason: null,
-                action: null,
-                ownerPresence: false,
-                launch: null,
-                chatDeletion: null,
-                state: "open" as const,
-              },
-            ]),
-      ],
+      items,
     };
   }
 

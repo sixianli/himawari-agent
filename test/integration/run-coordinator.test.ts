@@ -2,6 +2,7 @@ import {
   type AgentRuntimePort,
   activeHandoverPause,
   ContextFormationService,
+  NOTHING_SAID,
   PORT_ERROR_CODES,
   RunCoordinator,
   type RunExecutionLeaseClaim,
@@ -749,30 +750,34 @@ describe("Task 13 Run Coordinator", () => {
   });
 
   it.each([
-    ["没有要补的。", true],
-    ["没有要补的，不过明天会下雨。", undefined],
-  ])("[ADR-0365-D1] 主模型只回“没有要补的”就不给用户看：%s", async (said, unshown) => {
-    const suffix = `quiet-${unshown ?? "shown"}`;
-    const runtime = new ScriptedAgentRuntime(
-      () => T0,
-      [
-        {
-          type: "runtime.completed",
-          runId: createRunId(`run-${suffix}`),
-          output: { kind: "assistant-answer", contentRef: "payload-answer" },
-          occurredAt: T2,
-        },
-      ],
-    );
-    const setup = await fixture(suffix, runtime, undefined, undefined, async () => said);
-    const complete = vi.spyOn(setup.runs, "completeRun");
+    [NOTHING_SAID, true],
+    ["没有要补的", undefined],
+    ["无需补充。", undefined],
+  ])(
+    "[I-261229-zavg] 只有程序自己记下“这一轮没说话”才不给用户看，模型写的字都照常显示：%s",
+    async (said, unshown) => {
+      const suffix = `quiet-${unshown ?? said.length}`;
+      const runtime = new ScriptedAgentRuntime(
+        () => T0,
+        [
+          {
+            type: "runtime.completed",
+            runId: createRunId(`run-${suffix}`),
+            output: { kind: "assistant-answer", contentRef: "payload-answer" },
+            occurredAt: T2,
+          },
+        ],
+      );
+      const setup = await fixture(suffix, runtime, undefined, undefined, async () => said);
+      const complete = vi.spyOn(setup.runs, "completeRun");
 
-    const result = await setup.coordinator.execute(setup.input);
+      const result = await setup.coordinator.execute(setup.input);
 
-    expect(result.run.run.status).toBe("completed");
-    expect(complete).toHaveBeenCalledTimes(1);
-    expect(complete.mock.calls[0]?.[0].unshown).toBe(unshown);
-  });
+      expect(result.run.run.status).toBe("completed");
+      expect(complete).toHaveBeenCalledTimes(1);
+      expect(complete.mock.calls[0]?.[0].unshown).toBe(unshown);
+    },
+  );
 
   it("writes the Run checkpoint once for a streamed answer while keeping the Trace chain linked", async () => {
     const suffix = "streamed-checkpoint";

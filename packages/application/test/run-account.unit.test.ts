@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   joinedWords,
   OWNER_TELL_TOOL_NAME,
+  RETAINED_RESULT_CHARACTERS,
   RESULTS_NOT_TOLD,
   RunAccount,
   RunAccountReader,
@@ -280,6 +281,27 @@ describe("[I-261223-74o2] reading the account back from what was stored", () => 
     expect(f.reads.at(-1)).toBe(0);
   });
 
+  it("keeps what each step gave back, with the middle of a long one left out, the same after a restart", async () => {
+    const long = `开头${"字".repeat(RETAINED_RESULT_CHARACTERS)}结尾`;
+    const messages = [
+      reply(1, [call("a", "write", { path: "sea-merge.html" }), call("b"), call("c")]),
+      { ...result("a"), content: [text("已写好 sea-merge.html，11752 字节")] },
+      { ...result("b", "TIMEOUT"), content: [text(long)] },
+    ];
+    const live = accountOf(...messages).stepsWithResults;
+    expect(live.map(({ name, outcome }) => [name, outcome])).toEqual([
+      ["write", "succeeded"],
+      ["browser", "failed"],
+      ["browser", "unfinished"],
+    ]);
+    expect(live[0]?.result).toBe("已写好 sea-merge.html，11752 字节");
+    expect(live[1]?.result).toHaveLength(RETAINED_RESULT_CHARACTERS);
+    expect(live[1]?.result).toMatch(/^开头字+\n…\n字+结尾$/u);
+    expect(live[2]?.result).toBe("");
+    const f = stored(messages);
+    expect((await f.reader.read(createRunId("run-game"))).stepsWithResults).toEqual(live);
+  });
+
   it("[ADR-0400] leaves out words the owner was never shown, and counts them once they are shown", async () => {
     const f = stored([reply(1, [text("没查到。")], "stop")]);
     const runId = createRunId("run-news");
@@ -288,5 +310,33 @@ describe("[I-261223-74o2] reading the account back from what was stored", () => 
     expect(joinedWords((await f.reader.read(runId)).answered)).toBe("没查到。");
     f.add(words);
     expect(joinedWords((await f.reader.read(runId)).answered)).toBe("没查到。\n\n我想不出别的路。");
+  });
+});
+
+describe("[ADR-0390] the words said before the first step", () => {
+  const looking = reply(1, [text("我先查一下日程"), call("a")]);
+  const answer = reply(2, [text("下午三点有牙医")], "stop");
+
+  it("are the opening, and once withdrawn leave the answer standing alone", () => {
+    const account = accountOf(looking, result("a"), answer);
+    expect(account.opening).toEqual({ timestamp: 1, text: "我先查一下日程" });
+    expect(joinedWords(account.answered)).toBe("我先查一下日程\n\n下午三点有牙医");
+    account.withdrawOpening();
+    expect(joinedWords(account.answered)).toBe("下午三点有牙医");
+    expect(joinedWords(account.said)).toBe("下午三点有牙医");
+    expect(joinedWords(account.reported)).toBe("我先查一下日程\n\n下午三点有牙医");
+  });
+
+  it("[reverse] are never withdrawn when nothing else was said", () => {
+    const account = accountOf(looking, result("a"));
+    account.withdrawOpening();
+    expect(joinedWords(account.answered)).toBe("我先查一下日程");
+  });
+
+  it("[reverse] are no opening when a step came first, when told on purpose, or when no step follows", () => {
+    expect(accountOf(reply(1, [call("z")]), result("z"), looking).opening).toBeUndefined();
+    expect(accountOf(reply(1, [tell("t", "没货"), call("a")])).opening).toBeUndefined();
+    expect(accountOf(reply(1, [text("好"), call("a", "tool_search")])).opening).toBeUndefined();
+    expect(accountOf(answer).opening).toBeUndefined();
   });
 });

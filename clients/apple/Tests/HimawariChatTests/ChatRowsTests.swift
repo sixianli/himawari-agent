@@ -215,15 +215,16 @@ struct ChatRowsTests {
         return store
     }
 
-    @Test func aWaitingRunKeepsItsCardInOneRowOfItsOwnSoTheLivePictureCannotRedrawTheButtons() throws {
-        #expect(ids(try asking(.waiting), approvalRuns: ["r"]) == ["message:q", "job:q", "approvals:r"])
+    @Test func aWaitingRunKeepsItsCardInOneRowOfItsOwnAndTheCardAloneSaysItWaits() throws {
+        #expect(ids(try asking(.waiting), approvalRuns: ["r"]) == ["message:q", "approvals:r"])
     }
 
-    @Test func aCardStaysInTheSameRowWhenItsRunStartsOrStopsWaitingAndWhenThePendingListArrives() throws {
-        let kept = ["message:q", "job:q", "approvals:r"]
-        #expect(ids(try asking(working), approvalRuns: ["r"]) == kept)
-        #expect(ids(try asking(.waiting), approvalRuns: ["r"]) == kept)
-        #expect(ids(try asking(.waiting)) == kept)
+    @Test func aCardKeepsItsRowWhenItsRunStartsOrStopsWaitingAndTheLineIsOnlyLeftOutWhileTheCardSaysIt() throws {
+        let withLine = ["message:q", "job:q", "approvals:r"]
+        #expect(ids(try asking(working), approvalRuns: ["r"]) == withLine)
+        #expect(ids(try asking(.waiting), approvalRuns: ["r"]) == ["message:q", "approvals:r"])
+        #expect(ids(try asking(.waiting)) == withLine)
+        #expect(ids(try asking(.waiting), approvalRuns: ["another"]) == withLine)
         #expect(ids(try asking(working)) == ["message:q", "job:q"])
     }
 

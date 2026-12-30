@@ -151,6 +151,7 @@
 "background.stop" = "停止";
 "background.stopFailed" = "没停下来，再试一次。";
 "background.plan" = "计划";
+"background.plan.pending" = "还没开始";
 "background.latest" = "Himawari 最近说";
 "background.process" = "过程";
 "background.run" = "%@ 那次";
@@ -200,6 +201,18 @@
 "tasks.step.input" = "交给工具的内容";
 "tasks.step.output" = "得到的结果";
 "tasks.step.picture" = "当时的画面";
+"tasks.photos.where" = "在哪找的";
+"tasks.photos.onPhone" = "iPhone 的照片";
+"tasks.photos.words" = "图里的字";
+"tasks.photos.scenes" = "画面里有";
+"tasks.photos.near" = "在哪拍的";
+"tasks.photos.taken" = "什么时候拍的";
+"tasks.photos.separator" = "、";
+"tasks.photos.since" = "%@ 以后";
+"tasks.photos.before" = "%@ 以前";
+"tasks.photos.sheet" = "手机先给出的小图";
+"tasks.photos.sheetElsewhere" = "小图没有存。只有当时找照片的那台 iPhone 能从相册里重新画出来。";
+"tasks.photos.picked" = "框起来的是挑中的，只取了它的原图。";
 "tasks.step.pictureGone" = "这张截图已经到期删除了";
 "tasks.step.pictureUnreadable" = "这张截图现在读不出来";
 "tasks.step.failed" = "这一步没做成";
@@ -237,6 +250,10 @@
 "chat.model.reason.gone" = "模型已下架";
 "chat.skill.saved" = "存成了技能“%@”";
 "chat.skill.changed" = "改了技能“%@”，现在是第 %d 版";
+"chat.owed.recorded" = "欠着了，差：%@";
+"chat.owed.view" = "查看";
+"chat.owed.separator" = "、";
+"chat.wait.tool" = "在等：%@恢复";
 "chat.soul.before" = "改前";
 "chat.soul.after" = "改后";
 "chat.soul.undo" = "撤销";
@@ -292,7 +309,7 @@
 "browser.sight.thePage" = "网页";
 "browser.sight.opening" = "正在打开 %@";
 "browser.sight.openingOnly" = "正在打开";
-"browser.sight.noAnswerYet" = "它还没回应，已等 %@ 秒";
+"browser.sight.noAnswerYet" = "还没回应，已等 %@ 秒";
 "browser.sight.reopening" = "换了新标签页，正在重开一次";
 "browser.sight.notOpened" = "%@ 没打开";
 "browser.sight.notOpenedOnly" = "没打开";
@@ -385,6 +402,8 @@
 "voice.status.reconnecting" = "连不上，正在重连";
 "voice.cut" = "说到这里停下了";
 "voice.cut.reading" = "念到一半停下了";
+"voice.ignored" = "听到别人说话，没理";
+"voice.ignored.mine" = "是我说的";
 "voice.usedUp.title" = "这个月的语音用完了";
 "voice.usedUp.body" = "送的额度用完了，没有扣你的钱。打字和听写照常用，下个月恢复。";
 "voice.usedUp.bodySpoken" = "送的额度用完了，这个月说了 %@，没有扣你的钱。打字和听写照常用，下个月恢复。";
@@ -421,6 +440,8 @@
 "secret.sendAnyway" = "照常发";
 "secret.keep.whole" = "存起来";
 "secret.keep.inside" = "存起来，其余照发";
+"secret.keep.card" = "填进上面那张卡";
+"secret.standing.filled" = "（已经填好）";
 "secret.kept" = "已经存进保险箱";
 "secret.standing" = "（在保险箱里）";
 "receipt.sending" = "正在送进去";

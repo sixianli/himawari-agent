@@ -511,6 +511,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/check-pr-safety.mjs; fi
+      - name: 改了用户看得见的东西，PR 必须写“当一遍用户”（截图和四个回答）
+        if: ${{ steps.entry.outputs.draft != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/check-pr-as-user.mjs; fi
       - name: 新增工具的 PR 必须写明为什么并不进现有工具、和哪个容易混
         if: ${{ steps.entry.outputs.draft != 'true' }}
         env:

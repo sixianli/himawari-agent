@@ -2,7 +2,11 @@
 import HimawariCore
 import HimawariListenUI
 import HimawariManage
+#if os(iOS)
+import HimawariPhotos
+#endif
 import HimawariSenses
+import HimawariShare
 import UIKit
 
 @MainActor
@@ -17,6 +21,7 @@ public final class HimawariAppDelegate: NSObject, UIApplicationDelegate {
         NotificationRouter.shared.install()
         #if os(iOS)
         HealthWake.install()
+        PhotoReadingTask.install()
         E2ENotificationProbe.scheduleIfRequested()
         #endif
         _ = AppModel.launched
@@ -35,6 +40,15 @@ public final class HimawariAppDelegate: NSObject, UIApplicationDelegate {
     }
 
     public func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {}
+
+    public func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        nonisolated(unsafe) let finish = completionHandler
+        if !HandoverDelivery.woken(for: identifier, finished: { finish() }) { completionHandler() }
+    }
 
     public func application(
         _ application: UIApplication,

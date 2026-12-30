@@ -11,11 +11,11 @@ import {
   isEarlierAuthority,
   latestRunStop,
   type MemoryPort,
+  type MessageEffortPort,
   type ModelEgress,
   type ModelInvocationAdmissionDescriptor,
   type ModelInvocationAdmissionResolver,
   ModelInvocationAdmissionService,
-  maySayNothingToAdd,
   modelVisibleCeiling,
   type NamedSkillPort,
   OwnerProfileService,
@@ -118,10 +118,6 @@ import {
   ProductionMemoryEpisodes,
   type ProductionMemoryEpisodesOptions,
 } from "./production-memory-episodes.js";
-import {
-  ProductionMemoryRecheck,
-  type ProductionMemoryRecheckOptions,
-} from "./production-memory-recheck.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
 import type { ProductionProjects } from "./production-projects.js";
 import {
@@ -160,6 +156,9 @@ export interface ProductionRunCompositionOptions {
   readonly externalContent?: Pick<ContextExternalContent, "mark" | "markRunSource" | "read">;
   readonly toolRefusalLimits?: ToolRefusalConfiguration;
   readonly endings?: RunEndingReviewPort;
+  readonly openingExpired?: NonNullable<
+    PiAgentRuntimeAdapterDependencies["openingWords"]
+  >["expired"];
   readonly generateTitle?: (
     request: MemoryWorkRequest,
     prompt: string,
@@ -208,10 +207,6 @@ export interface ProductionRunCompositionOptions {
       ProductionMemoryCascadeOptions,
       "settings" | "writer" | "search" | "onResult" | "onFailure"
     >;
-    readonly recheck?: Pick<
-      ProductionMemoryRecheckOptions,
-      "memory" | "writer" | "evidence" | "meaning" | "originOfMark" | "onResult"
-    >;
     readonly background?: {
       readonly settings: () => MemoryBackgroundSettings;
       readonly fallbackModelRef: () => Promise<string | undefined>;
@@ -240,6 +235,7 @@ export interface ProductionRunCompositionOptions {
   readonly protector: PayloadProtectorPort;
   readonly memory: Pick<MemoryPort, "search">;
   readonly conversationRecall?: ContextConversationRecallPort;
+  readonly messageEffort?: MessageEffortPort;
   readonly recallPick?: RecallPickPort;
   readonly answeredWithRecall?: (answered: AnsweredWithRecall) => void;
   readonly namedSkills?: NamedSkillPort;
@@ -247,7 +243,10 @@ export interface ProductionRunCompositionOptions {
   readonly backgroundCommands?: ProductionBackgroundCommands;
   readonly resumeBackgroundCommands?: ProductionBackgroundRunsOptions["resume"];
   readonly nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"];
-  readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed" | "toolProgress" | "thought">;
+  readonly live?: Pick<
+    ExecutionLiveFeed,
+    "assistantText" | "withdraw" | "changed" | "toolProgress" | "thought"
+  >;
   readonly answersInTime?: Omit<AnswersInTime, "applies" | "onThoughtTold">;
   readonly modelUsage?: ModelUsageRecording;
   readonly runObservations?: RunObservationRecording;
@@ -266,6 +265,7 @@ export interface ProductionRunCompositionOptions {
     request: RuntimeRequest,
     summary: { readonly sharedHead: boolean },
   ) => void;
+  readonly onCallWrittenInThought?: (request: RuntimeRequest) => void;
   readonly onModelStreamResent?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
@@ -438,6 +438,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     new ContextFormationService({
       history,
       profile,
+      ...(options.messageEffort ? { effort: options.messageEffort } : {}),
       memory: {
         search: (request) =>
           timings.measure(request.runId, "memory.search", () => options.memory.search(request)),
@@ -674,7 +675,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
             threadId: request.threadId,
             runId: request.runId,
             timestamp: message.timestamp,
-            text: maySayNothingToAdd(message.text) ? "" : recallCitations.liveText(message.text),
+            text: recallCitations.liveText(message.text),
           }),
         onToolCallProgress: (request: RuntimeRequest, progress: RuntimeToolCallProgress) =>
           options.live?.toolProgress({
@@ -716,6 +717,15 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(promptBundles ? { promptBundles } : {}),
     account: (runId) => accounts.read(runId),
     ...(options.endings ? { endings: options.endings } : {}),
+    ...(options.openingExpired
+      ? {
+          openingWords: {
+            expired: options.openingExpired,
+            withdrawn: ({ threadId, runId }, { timestamp }) =>
+              options.live?.withdraw({ threadId, runId, timestamp }),
+          },
+        }
+      : {}),
     tools: timings.methods(
       options.tools,
       {
@@ -754,6 +764,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
         }
       : {}),
     ...(options.onModelStreamFailed ? { onModelStreamFailed: options.onModelStreamFailed } : {}),
+    ...(options.onCallWrittenInThought
+      ? { onCallWrittenInThought: options.onCallWrittenInThought }
+      : {}),
     ...(options.onModelStreamResent ? { onModelStreamResent: options.onModelStreamResent } : {}),
     cacheRetention: async (request: RuntimeRequest) =>
       request.threadId !== null &&
@@ -923,21 +936,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
             backgroundMemoryGeneration(request, prompt, "memory-consolidation", call),
         })
       : undefined;
-  const recheckOptions = memoryCaptureOptions?.recheck;
-  const memoryRecheck = recheckOptions
-    ? new ProductionMemoryRecheck({
-        ...recheckOptions,
-        configuration: options.configuration,
-        state: repository.productMemoryState(),
-        store: memoryBatchStore,
-        book: repository.memoryBook(),
-        payloads,
-        protector,
-        clock,
-        claimant,
-        assertActive: () => authority.assertActive(),
-      })
-    : undefined;
   const memoryPaused = () =>
     repository
       .memoryBook()
@@ -1001,16 +999,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
               return { kind: "queue", ...pending, more: false } as const;
             },
             stop: () => memoryCascade.stop(),
-          } satisfies MemoryBackgroundWork,
-        ]
-      : []),
-    ...(memoryRecheck
-      ? [
-          {
-            name: "memory-recheck",
-            run: (request: MemoryWorkRequest) => memoryRecheck.runDue(request),
-            backlog: (scope: MemoryWorkScope) => memoryRecheck.backlog(scope),
-            stop: () => memoryRecheck.stop(),
           } satisfies MemoryBackgroundWork,
         ]
       : []),

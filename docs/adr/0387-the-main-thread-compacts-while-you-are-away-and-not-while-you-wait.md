@@ -6,7 +6,7 @@ approved_version: "527da5c2ebef"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrS9HZWzwSp48LLyyup13vy7"
 approved_at: "2026-12-25T01:46:20Z"
 approved_choice: "同意，照方案改"
-implementation: in_progress
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md, docs/adr/0361-each-round-attaches-only-new-or-changed-material-and-old-recalled-conversations-shrink-at-clearing.md"
@@ -154,7 +154,7 @@ Claude App 付费版在接近上限时总结较早的消息，完整记录仍留
 | 3 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-9] REVERSE: a search result that crosses the compaction line reaches the model before anything clears it」 | |
 | 4 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-10] REVERSE: a tool result cut to its cap does not trigger a summary by its full length」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-11] REVERSE: after a summary, the sizes kept messages recorded before it neither clear their results nor move the point the conversation is kept since」 | |
 | 5 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0387] a change in one section of the runtime environment does not send the rest again」；`packages/runtime-pi/test/runtime-environment-block.unit.test.ts`「[ADR-0387] after the whole note, only the sections that changed are sent」 | |
-| 6 | 没做 | 决定 1 到 5 都已上线，最后一次读回 2026-12-28 11:31 JST（[运行 52210217465](https://github.com/sixianli/himawari-agent/actions/runs/52210217465)）：12-25 17:20 以后主对话整理 11 次，一轮中途停下整理 0 次；6 次在歇约 54 分钟后，其中 2 次没读到缓存；5 次在一轮答完约 1 分钟内。12-25 18:00 量的首字中位：10～20 万 token 3.2 秒、20 万以上 3.6 秒，差 0.4 秒，没到要退的 0.5 秒。差：摘要有没有漏话抽查不了（那一段被当机密扣住），由 [PR 1793](https://github.com/sixianli/himawari-agent/pull/1793) 的线程合入后用它的题集核对 | 2027-01-31 |
+| 6 | 已做 | 决定 1 到 5 都已上线。读回 2026-12-28 11:31 JST（[运行 52210217465](https://github.com/sixianli/himawari-agent/actions/runs/52210217465)）：12-25 17:20 以后主对话整理 11 次，一轮中途停下整理 0 次；6 次在歇约 54 分钟后，其中 2 次没读到缓存；5 次在一轮答完约 1 分钟内。12-25 18:00 量的首字中位：10～20 万 token 3.2 秒、20 万以上 3.6 秒，差 0.4 秒，没到要退的 0.5 秒。摘要有没有漏话用编的对话考（[1](https://github.com/sixianli/himawari-agent/actions/runs/51584309353)、[2](https://github.com/sixianli/himawari-agent/actions/runs/51589604219)、[3](https://github.com/sixianli/himawari-agent/actions/runs/51592475596)）：没回答的话，新写法 20 次一次没丢，旧写法 21 次丢了 2 次；真实对话的摘要仍看不到（那一段被当机密扣住）。[PR 1793](https://github.com/sixianli/himawari-agent/pull/1793) 12-28 21:52 JST 上线后，到 12-30 09:32 JST 又整理 4 次（[运行 52646339164](https://github.com/sixianli/himawari-agent/actions/runs/52646339164)），一轮中途停下整理 0 次，整理后的几轮答的都是新来的话；其中没有一次是轮首才整理。门槛是 `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[COMPACT-6] [I-261224-vdw1] a summary written when a new message arrives repeats the conversation, asks in our own words, and the new message follows a note that it comes first」 | |
 
 <a id="options"></a>
 

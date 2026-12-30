@@ -7,10 +7,10 @@ import { expect, it } from "vitest";
 const apple = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../clients/apple");
 const models = path.join(apple, "Sources/HimawariListenEngine/SpeakerModels");
 const pinned = {
-  "pyannote_segmentation.mlmodelc/weights/weight.bin":
-    "0266f4ad4d843ecf31ef9220ad6b80616b3ec64a4404b64f3ea0371554e236ec",
-  "wespeaker_v2.mlmodelc/weights/weight.bin":
-    "34004f6798d35cad7071e2fdc67e63faaa782f53697e1cb49bcb452cf81ae151",
+  "CamPlusPreprocessor_v2.mlmodelc/weights/weight.bin":
+    "24c77ee75e17819622b3a69eeaccd57c6f6f05b0f5747c807a6540f032d3f1fb",
+  "CamPlusPlus_v2.mlmodelc/weights/weight.bin":
+    "3e5bafbc3d3faa94aff8c72afd22ffae97ce31d87ce70c000585e055cd776c18",
 };
 
 function swiftFiles(directory) {
@@ -34,14 +34,14 @@ it("[I-261129-030c] the voiceprint models ship inside the app with the pinned we
       .digest("hex");
     expect(digest, file).toBe(sha256);
   }
-  for (const bundle of ["pyannote_segmentation.mlmodelc", "wespeaker_v2.mlmodelc"]) {
+  for (const bundle of ["CamPlusPreprocessor_v2.mlmodelc", "CamPlusPlus_v2.mlmodelc"]) {
     for (const part of ["coremldata.bin", "model.mil", "metadata.json"]) {
       expect(statSync(path.join(models, bundle, part)).size, `${bundle}/${part}`).toBeGreaterThan(
         0,
       );
     }
   }
-  expect(readFileSync(path.join(models, "NOTICE.txt"), "utf8")).toMatch(/CC-BY-4\.0/u);
+  expect(readFileSync(path.join(models, "NOTICE.txt"), "utf8")).toMatch(/Apache License 2\.0/u);
   expect(readFileSync(path.join(apple, "Package.swift"), "utf8")).toContain(
     '.copy("SpeakerModels")',
   );

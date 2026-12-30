@@ -34,8 +34,8 @@ import {
   buildHttpGatewayServer,
   HTTP_GATEWAY_ERROR_CODES,
   type HttpGatewayClosedConnections,
+  type HttpGatewayFinishedRequest,
   type HttpGatewayServerOptions,
-  type HttpGatewaySlowRequest,
 } from "../src/http-gateway-server.js";
 
 const ORIGIN = "https://agent.example.test";
@@ -196,7 +196,7 @@ function createFixture(
     | "payloadRead"
     | "heartbeatMilliseconds"
     | "files"
-    | "onSlowRequest"
+    | "onRequestFinished"
     | "onClosed"
   > = {},
 ) {
@@ -217,12 +217,12 @@ function createFixture(
 }
 
 describe("HTTP Gateway contract and security boundary", () => {
-  it("[P5-B] reports a slow request by its route, so a key in the path never reaches the log", async () => {
+  it("[P5-B] reports how long a request took by its route, so a key in the path never reaches the log", async () => {
     let clock = 1_000;
     const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
-    const slow: HttpGatewaySlowRequest[] = [];
+    const finished: HttpGatewayFinishedRequest[] = [];
     const { app } = createFixture(undefined, undefined, {
-      onSlowRequest: (request) => slow.push(request),
+      onRequestFinished: (request) => finished.push(request),
     });
     const key = "k".repeat(43);
     app.get("/api/mcp/v1/:secret", async () => {
@@ -234,7 +234,7 @@ describe("HTTP Gateway contract and security boundary", () => {
         (await app.inject({ url: `/api/mcp/v1/${key}?probe=1`, headers: requestHeaders() }))
           .statusCode,
       ).toBe(200);
-      expect(slow).toEqual([
+      expect(finished).toEqual([
         {
           method: "GET",
           path: "/api/mcp/v1/:secret",
@@ -253,7 +253,7 @@ describe("HTTP Gateway contract and security boundary", () => {
         headers: requestHeaders(),
       });
       expect(fallback.statusCode).toBe(404);
-      expect(slow.at(-1)).toMatchObject({ method: "GET", path: "(no route)", statusCode: 404 });
+      expect(finished.at(-1)).toMatchObject({ method: "GET", path: "(no route)", statusCode: 404 });
       const unmatched = await app.inject({
         method: "POST",
         url: `/api/mcp/v1/${key}/extra`,
@@ -261,8 +261,12 @@ describe("HTTP Gateway contract and security boundary", () => {
         payload: {},
       });
       expect(unmatched.statusCode).toBe(404);
-      expect(slow.at(-1)).toMatchObject({ method: "POST", path: "(no route)", statusCode: 404 });
-      expect(JSON.stringify(slow)).not.toContain(key);
+      expect(finished.at(-1)).toMatchObject({
+        method: "POST",
+        path: "(no route)",
+        statusCode: 404,
+      });
+      expect(JSON.stringify(finished)).not.toContain(key);
     } finally {
       now.mockRestore();
       await app.close();

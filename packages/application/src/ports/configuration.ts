@@ -562,6 +562,15 @@ export interface SpeechConfiguration {
   readonly maximumCharacters: number;
 }
 
+export interface VoiceCallViewConfiguration {
+  readonly eyeModelRef: string;
+  readonly timeoutMs: number;
+  readonly maxOutputTokens: number;
+  readonly keepSeconds: number;
+  readonly keepPictures: number;
+  readonly glancePictures: number;
+}
+
 export interface VoiceCallConfiguration {
   readonly host: {
     readonly app: string;
@@ -577,6 +586,7 @@ export interface VoiceCallConfiguration {
     readonly decode: Readonly<Record<string, number>>;
   };
   readonly talkModelRef?: string;
+  readonly view?: VoiceCallViewConfiguration;
   readonly monthlyCreditMicros: number;
   readonly frontWaitSeconds: number;
   readonly quietSeconds: number;

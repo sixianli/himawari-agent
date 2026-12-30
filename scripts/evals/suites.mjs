@@ -573,7 +573,8 @@ export function questionSha256(question) {
 }
 
 const SHA256 = /^[0-9a-f]{64}$/u;
-const RESULT_FIELDS = ["schema", "metric", "questions"];
+const RESULT_FIELDS = ["schema", "metric", "questions", "exam"];
+const EXAM_FIELDS = ["model", "thinkingLevel", "questionsInSet", "spentUsd"];
 const METRIC_FIELDS = ["name", "value", "higherIsBetter"];
 const QUESTION_FIELDS = [
   "id",
@@ -585,6 +586,8 @@ const QUESTION_FIELDS = [
   "title",
   "reason",
   "kind",
+  "ms",
+  "usd",
 ];
 const QUESTION_KINDS = ["direct", "inferential", "unrelated"];
 const TITLE_LIMIT = 120;
@@ -611,6 +614,31 @@ function isLine(value, limit) {
 
 function isCount(value) {
   return Number.isInteger(value) && value >= 0;
+}
+
+function isMeasured(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function examProblems(exam, questions) {
+  if (exam === null || typeof exam !== "object" || Array.isArray(exam)) return ["exam 必须是对象"];
+  const problems = [];
+  for (const key of Object.keys(exam))
+    if (!EXAM_FIELDS.includes(key)) problems.push(`exam 里不认识的字段 ${key}`);
+  if (typeof exam.model !== "string" || exam.model.trim() === "")
+    problems.push("exam.model 必须是非空字符串");
+  if (
+    exam.thinkingLevel !== null &&
+    (typeof exam.thinkingLevel !== "string" || exam.thinkingLevel.trim() === "")
+  )
+    problems.push("exam.thinkingLevel 必须是非空字符串或 null");
+  if (!isCount(exam.questionsInSet) || exam.questionsInSet < questions.length)
+    problems.push("exam.questionsInSet 是整套题的题数，不能比考了的题少");
+  if (!isMeasured(exam.spentUsd)) problems.push("exam.spentUsd 是这一次真实花的美元，不能小于 0");
+  for (const [index, question] of questions.entries())
+    if (!isMeasured(question?.ms) || !isMeasured(question?.usd))
+      problems.push(`questions[${index}] 是考试的题，要写用时 ms 和花费 usd`);
+  return problems;
 }
 
 export function resultProblems(result) {
@@ -667,6 +695,9 @@ export function resultProblems(result) {
       if (!isLine(question.reason, REASON_LIMIT))
         problems.push(`${where}.reason 必须是 1 到 ${REASON_LIMIT} 个字的一句话`);
     }
+    for (const field of ["ms", "usd"])
+      if (question[field] !== undefined && !isMeasured(question[field]))
+        problems.push(`${where}.${field} 必须是不小于 0 的数`);
     if (question.kind !== undefined && !QUESTION_KINDS.includes(question.kind))
       problems.push(`${where}.kind 只能是 ${QUESTION_KINDS.join("、")}`);
     const hasTrials = question.trials !== undefined || question.passes !== undefined;
@@ -681,6 +712,7 @@ export function resultProblems(result) {
     )
       problems.push(`${where}.trials 和 passes 要一起写，passes 不超过 trials`);
   }
+  if (result.exam !== undefined) problems.push(...examProblems(result.exam, result.questions));
   return problems;
 }
 

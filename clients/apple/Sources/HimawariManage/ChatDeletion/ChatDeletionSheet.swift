@@ -54,7 +54,7 @@ public struct ChatDeletionSheet: View {
             LoadFailedState(title: M.deletionUnreachable) { await store.load() }
                 .outsideRowCard()
         case .gone:
-            ContentUnavailableView(M.deletionGone, systemImage: IconName.trash.symbol)
+            UnavailableState(M.deletionGone, systemImage: IconName.trash.symbol)
                 .outsideRowCard()
         case .ready(let preview):
             if !preview.memories.isEmpty || !preview.files.isEmpty {

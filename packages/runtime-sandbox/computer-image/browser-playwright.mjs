@@ -10,6 +10,15 @@ export function lettingTouchesPass(source) {
   return parts.join(LETS_TOUCHES_PASS);
 }
 
+const TURNED_OFF = '"--disable-features=" + disabledFeatures.join(",")';
+const SWIPING_LEAVES_THE_PAGE = "OverscrollHistoryNavigation";
+
+export function stayingOnThePage(source) {
+  const parts = source.split(TURNED_OFF);
+  if (parts.length !== 2) throw new Error("BROWSER_PLAYWRIGHT_FEATURES_MOVED");
+  return parts.join(`${TURNED_OFF} + ",${SWIPING_LEAVES_THE_PAGE}"`);
+}
+
 export function ownSessionOf(page) {
   const session = page._connection?.toImpl?.(page)?.delegate?._mainFrameSession?._client;
   if (typeof session?.on !== "function") throw new Error("BROWSER_PLAYWRIGHT_SESSION_MOVED");
@@ -20,7 +29,7 @@ const hooks = registerHooks({
   load(url, context, next) {
     const loaded = next(url, context);
     if (!url.endsWith(PLAYWRIGHT_CORE)) return loaded;
-    return { ...loaded, source: lettingTouchesPass(String(loaded.source)) };
+    return { ...loaded, source: stayingOnThePage(lettingTouchesPass(String(loaded.source))) };
   },
 });
 
