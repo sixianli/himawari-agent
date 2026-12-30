@@ -1085,6 +1085,12 @@ const timersSnapshotSchema = object({
         task: codePointString(4000, { allowLineBreaks: true }),
         ownerWords: nullable(codePointString(4000, { allowLineBreaks: true })),
         schedule: codePointString(200),
+        repeats: nullable(
+          object({
+            every: enumeration(["day", "year", "minutes"]),
+            minutes: nullable(integer(1)),
+          }),
+        ),
         createdBy: enumeration(["owner", "agreed", "self"]),
         status: enumeration(["active", "paused", "cancelled", "finished"]),
         nextAt: nullable(timestamp),

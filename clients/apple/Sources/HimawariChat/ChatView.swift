@@ -36,6 +36,7 @@ public struct ChatView: View {
     @Environment(\.chatChooseOption) private var chooseOption
     @Environment(\.chatLaunchOption) private var launchOption
     @Environment(\.chatAwaitingOwner) private var awaitingOwner
+    @Environment(\.chatOwedReady) private var owedReady
     @Environment(\.chatApprovalCard) private var approvalCard
     @Environment(\.chatProjectCard) private var projectCard
     @Environment(\.underMessage) private var underMessage
@@ -69,7 +70,6 @@ public struct ChatView: View {
     @State private var attachOpen = false
     @State private var shownWhy: ShownWhy?
     @State private var shownSteps: ShownSteps?
-    @State private var backgroundOpen = false
     @State private var changing: MessageFile?
     @State private var noting: NotedFiles?
     @State private var shownReceipt: ShownReceipt?
@@ -453,6 +453,18 @@ public struct ChatView: View {
     }
 
     private var composer: some View {
+        #if os(iOS)
+        HStack(alignment: .bottom, spacing: TasksLayout.doorGap) {
+            tasksButton
+            inputBar
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: DesignTokens.Chat.composerSwapSeconds), value: inputFocused || dictating)
+        #else
+        inputBar
+        #endif
+    }
+
+    private var inputBar: some View {
         ChatInputBar(
             draft: draft,
             focused: $inputFocused,
@@ -1006,39 +1018,24 @@ public struct ChatView: View {
                 if !insidePage {
                     ChatPuck(state: transcriptState, mood: callStatus?.mood ?? avatarMood, step: avatarStep, open: openHerPage)
                 }
-                let strip = insidePage ? nil : store.ongoing(in: threadId).strip
-                if reconnecting || strip != nil {
-                    VStack(spacing: DesignTokens.Chat.puckBannerGap) {
-                        if reconnecting {
-                            ConnectionCapsule.reconnecting
-                                .transition(reduceMotion ? .identity : .opacity)
-                        }
-                        if let strip {
-                            BackgroundWorkCapsule(strip: strip, overBudget: store.backgroundWork?.overBudgetCount ?? 0, open: openOngoing)
-                                .transition(reduceMotion ? .identity : .opacity)
-                        }
-                    }
-                    .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptState.pillsHeight = $0 }
-                    .transition(reduceMotion ? .identity : .opacity)
+                if reconnecting {
+                    ConnectionCapsule.reconnecting
+                        .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptState.pillsHeight = $0 }
+                        .transition(reduceMotion ? .identity : .opacity)
                 }
             }
         }
         .padding(.top, DesignTokens.Chat.puckTop)
         .frame(maxWidth: .infinity)
-        .overlay(alignment: .topTrailing) {
-            if let openTasks {
-                TasksButton(waiting: waitingOnTheButton, open: openTasks)
-                    .padding(.top, TasksButton.top)
-                    .padding(.trailing, TasksButton.trailing)
-            }
-        }
     }
 
-    private var openOngoing: () -> Void { { openTasks?() } }
-
-    private var waitingOnTheButton: Int {
-        if case .waiting = store.ongoing(in: threadId).strip { 0 } else { awaitingOwner }
+    @ViewBuilder
+    private var tasksButton: some View {
+        if let openTasks, !inputFocused, !dictating {
+            TasksButton(waiting: awaitingOwner + owedReady, working: store.ongoing(in: threadId).jobs.count, open: openTasks)
+                .transition(reduceMotion ? .identity : .opacity.combined(with: .scale))
+        }
     }
     #endif
 

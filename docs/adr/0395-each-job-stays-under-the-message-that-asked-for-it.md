@@ -123,7 +123,7 @@ flowchart LR
 | 7 | 两件事能同时用电脑，不用等对方：每一轮有自己的一份草稿和一台草稿电脑，每次命令跑完再存进真文件 | `apps/agent-service/src/production-computer-tools.ts` 的 `execute`：`draft: input.runId`；[ADR 0298](0298-where-tools-run.md)：“每一轮在自己的草稿层上跑”。机器内存不够时才排队，最多等 2 分钟（`scripts/operations/computers/settings.json` 的 `"waitMs": 120000`） |
 | 8 | 同时最多 3 轮，而且没有给你的新问题留位子：三件旧的都在做，第四句就开不了 | `apps/agent-service/src/production-run-dispatcher.ts` 第 536 行 `const freeSlots = limit - this.#executing.size;`。配置里的 `"foregroundReserved": 1` 只管定时任务那张表（`packages/persistence-sqlite/src/sqlite-durable-operations.ts` 第 4535 行），上一版写成“留 1 个给你的新问题”，是错的 |
 | 9 | 没做成的只有最新一句能再试 | `clients/apple/Sources/HimawariCore/Execution.swift` 第 451 行：`guard let question = messages.last(where: { $0.role == .owner }), question.runId == runId` |
-| 10 | 头像下的“后台在办”和它点开的一页已经有了，只列子任务 | `clients/apple/Sources/HimawariChat/BackgroundWorkView.swift` 的 `BackgroundWorkCapsule` |
+| 10 | 头像下的“后台在办”和它点开的一页已经有了，只列子任务 | [`BackgroundWorkView.swift` 的 `BackgroundWorkCapsule`](https://github.com/sixianli/himawari-agent/blob/ddc916721bbfe3fea1fe4f21e07cb1c8f7c75f3d/clients/apple/Sources/HimawariChat/BackgroundWorkView.swift) |
 | 11 | 你同意过的规矩：进度只占一行，在原处换，不往下堆 | [界面设计规范](../ui-ux-design-guide.md)第 57 条：“换了一件事就在原地换，不往下堆” |
 | 12 | 首字目标：一半 5 秒内，九成 8 秒内 | ADR 0390（[PR 1585](https://github.com/sixianli/himawari-agent/pull/1585)）：“一半的回答在 5 秒内、九成在 8 秒内见到第一个字” |
 | 13 | 两件先后改同一个文件，后一件不会盖掉前一件；但之后它再改这个文件，会悄悄不存 | `packages/runtime-sandbox/src/user-computer/drafts.ts` 的 `syncFile`：先记 `held[relative] = true`，以后每次都 `if (held[relative]) return;`，不再报出来。2026-12-23 用真的草稿层跑过，见[下面那张表](#side-by-side) |
@@ -152,6 +152,8 @@ flowchart LR
 <a id="implementation"></a>
 
 ## 实现对照
+
+决定 8 里头像下的小条和“后台在办”这一页由 [ADR 0434](0434-tasks-page-by-what-happens.md) 取代：件数写在输入框左边的“任务”按钮上，点开是任务页，同意、不用、停掉都还在那里。
 
 决定 7 里“作为新消息出现在最下面”和“做完了 · 看结果”由 [ADR 0430](0430-answers-stay-with-the-question-they-answer.md) 取代：答案接在自己的问题下面，后面的问题已经先答了才放到最下面。
 
@@ -198,7 +200,7 @@ flowchart LR
 | 5 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0395] lists the rounds of the main conversation that went to the background, and only while they are still open」；`test/integration/subthreads.test.ts`「[ADR-0395] passes the owner's own words to the job in the background, now and again after a restart, once each」；`test/integration/subthreads.test.ts`「REVERSE: [ADR-0395] passes nothing on to a job that ended, that never moved to the background, that does not exist, or from a round the owner said nothing in」；`test/integration/answered-call.test.ts`「[ADR-0428-D12] [ADR-0395-D5] a step still going is never shown as failed, and what it found comes back for the next question」 | |
 | 6 | 已做 | 改同一个文件不互相盖掉（`packages/runtime-sandbox/test/user-computer-drafts.unit.test.ts`「[I-261223-xkg9] 两轮同时改同一个文件，没存上就绝不当成存上了」、`test/integration/file-change-note.test.ts`「[I-261223-xkg9] 轮结束时最后的改动没存上：补一条系统消息写明哪些文件；反向：都存上了、或只是工作目录外的，就不补」）；登录共用一个浏览器，各开各的标签页（`test/integration/browser-two-jobs.test.ts`「gives the later job its own tab, so the earlier one still clicks its own page」） | |
 | 7 | 已做 | `test/integration/side-by-side-rounds.test.ts`「in random orders, only ever adds to the end of the conversation, tells every result once and never leaves the newest question waiting (group %i)」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「anAnswerStandsUnderItsQuestionUnlessALaterOneWasAnsweredFirstAndThenItQuotesTheOldOne」；`clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「aResultThatComesBackLateQuotesTheOldQuestionAndTheOldPlacePointsToIt」 | |
-| 8 | 已做 | `clients/apple/Tests/HimawariCoreTests/OngoingWorkTests.swift`「anOlderJobStillGoingShowsHowManyAreBehindTheNewQuestion」；`clients/apple/Tests/HimawariCoreTests/OngoingWorkTests.swift`「onlyTheQuestionBeingAnsweredShowsNoStrip」；`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheStripOpensEveryJobAndStoppingOneLeavesTheOthersGoing」 | |
+| 8 | 已做 | `clients/apple/Tests/HimawariCoreTests/OngoingWorkTests.swift`「anOlderJobStillGoingShowsHowManyAreBehindTheNewQuestion」；`clients/apple/Tests/HimawariCoreTests/OngoingWorkTests.swift`「onlyTheQuestionBeingAnsweredShowsNoStrip」；`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksPageShowsEveryJobAndStoppingOneLeavesTheOthersGoing」 | |
 | 9 | 已做 | `test/integration/round-progress.test.ts`「[ADR-0395] tries a failed round again under the same words, adds no message, and puts one round in its place」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「tryingAgainShowsAtOnceInTheSamePlaceEvenWithLaterQuestionsAndComesBackIfItCouldNotStart」 | |
 | 10 | 已做 | `test/integration/round-progress.test.ts`「writes down which round a queued one waits for, only while it has not started」；`apps/agent-service/test/developer-run-screens.unit.test.ts`「[ADR-0395] shows the wait for an earlier job on its own line, names that job, and counts only what follows as preparing」；`test/tooling/prep-time-gate.test.mjs`「[I-261223-ow8q] 12-23 那样因为旧任务等了 222.8 秒的一轮，一轮就红，说清哪一轮、在等谁、等了多久」 | |
 

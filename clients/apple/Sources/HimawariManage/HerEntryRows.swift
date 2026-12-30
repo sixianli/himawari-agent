@@ -48,10 +48,8 @@ extension HerEntry {
         case .settings: .settings
         case .files: .files
         case .projects: .projects
-        case .tasks: .tasks
-        case .doneActions: .doneActions
-        case .owed: .owed
-        case .timers: .timers
+        case .ahead: .ahead
+        case .past: .past(.matters)
         case .mailbox: .mailbox
         case .phone: .phone
         case .personalization: .personalization

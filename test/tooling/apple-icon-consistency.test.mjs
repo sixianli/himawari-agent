@@ -113,6 +113,8 @@ const glyphSizes = [
   "DesignTokens.IconSize.glassButton",
   "L.closeIcon",
   "DesignTokens.Senses.introIcon",
+  "TasksLayout.kindIcon",
+  "TasksLayout.doneIcon",
 ];
 const systemLabelContexts =
   /Menu\s*[{(]|\.contextMenu|\.swipeActions|ToolbarItem|ContentUnavailableView/u;

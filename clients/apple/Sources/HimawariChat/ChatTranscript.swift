@@ -157,7 +157,7 @@ struct TranscriptStage: View {
             return DesignTokens.Chat.puckTop + (reconnecting ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
         }
         return DesignTokens.Chat.puckTop + puckSide
-            + (reconnecting || store.ongoing(in: threadId).strip != nil ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
+            + (reconnecting ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
             + DesignTokens.Chat.edgeHaloRing
     }
     #endif
