@@ -970,13 +970,17 @@ public struct ChatView: View {
     private static let changesFromTheCard = true
     #endif
 
+    #if os(iOS)
+    private func changesPage(of file: MessageFile) -> (@MainActor @Sendable () -> AnyView)? {
+        guard file.hasEarlierVersions, let page = fileChanges?.page else { return nil }
+        return { page(file) }
+    }
+    #endif
+
     private func openFile(_ file: MessageFile, in group: [MessageFile]) {
         #if os(iOS)
-        let page = fileChanges?.page
         let items = group.map { member in
-            var changes: (@MainActor @Sendable () -> AnyView)?
-            if member.hasEarlierVersions, let page { changes = { page(member) } }
-            return FileViewerItem(id: member.fileId, name: member.name, mediaType: member.mediaType, sizeBytes: member.sizeBytes, ownerKind: member.kind, changes: changes) { [store] in
+            FileViewerItem(id: member.fileId, name: member.name, mediaType: member.mediaType, sizeBytes: member.sizeBytes, ownerKind: member.kind, changes: changesPage(of: member)) { [store] in
                 try await store.openCopy(of: member)
             }
         }
