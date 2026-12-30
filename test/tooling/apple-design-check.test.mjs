@@ -1449,10 +1449,12 @@ it("rejects a sunflower floating over the Mac chat, as it covered the first row 
 }`;
   const found = (source, file) =>
     findPhoneOnTheMac(source, file, phoneSizes(generatedSizes)).map((v) => [v.code, v.line]);
-  expect(found(floating, "Sources/HimawariChat/ChatView.swift")).toEqual([["mascot-over-words", 2]]);
-  expect(
-    found(`#if os(iOS)\n${floating}\n#endif`, "Sources/HimawariChat/ChatView.swift"),
-  ).toEqual([]);
+  expect(found(floating, "Sources/HimawariChat/ChatView.swift")).toEqual([
+    ["mascot-over-words", 2],
+  ]);
+  expect(found(`#if os(iOS)\n${floating}\n#endif`, "Sources/HimawariChat/ChatView.swift")).toEqual(
+    [],
+  );
   expect(
     found("ChatNow(mood: mood, step: step)", "Sources/HimawariChat/Mac/ChatToolbar.swift"),
   ).toEqual([]);
