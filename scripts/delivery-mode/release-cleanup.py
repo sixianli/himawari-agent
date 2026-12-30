@@ -97,7 +97,7 @@ def report(result):
         print('CLEANUP_KEPT ' + item['reason'] + ' ' + item['path'])
     for item in result.get('targetPathsLeft', []):
         print('CLEANUP_TARGET_PATH_LEFT ' + item['reason'] + ' ' + item['path'])
-    print('CLEANUP_RESULT ' + json.dumps({'mode': result['mode'], 'freedBytes': result['freedBytes'], 'archivedFiles': len(result['archived']), 'rootFreeBeforeBytes': result['rootFreeBeforeBytes'], 'rootFreeAfterBytes': result['rootFreeAfterBytes'], 'report': result.get('report')}))
+    print('CLEANUP_RESULT ' + json.dumps({'mode': result['mode'], 'freedBytes': result['freedBytes'], 'archivedFiles': len(result['archived']), 'seconds': result['seconds'], 'databaseSeconds': result['databaseSeconds'], 'rootFreeBeforeBytes': result['rootFreeBeforeBytes'], 'rootFreeAfterBytes': result['rootFreeAfterBytes'], 'report': result.get('report')}))
     return TARGET_PATHS_LEFT_EXIT if result['mode'] == 'apply' and result.get('targetPathsLeft') else 0
 
 
