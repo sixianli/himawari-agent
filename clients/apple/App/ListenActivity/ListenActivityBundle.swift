@@ -9,5 +9,6 @@ struct ListenActivityBundle: WidgetBundle {
         BackgroundWorkActivityWidget()
         VoiceCallActivityWidget()
         PhoneCallActivityWidget()
+        PhoneErrandActivityWidget()
     }
 }

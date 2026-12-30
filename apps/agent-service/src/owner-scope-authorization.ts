@@ -74,6 +74,7 @@ export interface OwnerScopeDecisionContext {
   readonly handOver?: boolean;
   readonly alwaysAsk?: boolean;
   readonly answerGoesTo?: ApprovalAnswerGoesTo;
+  readonly asksFirst?: boolean;
   readonly tellFirst?: () => boolean;
   readonly ownerChoice?: OwnerScopeAbilityChoice;
 }
@@ -113,6 +114,7 @@ export interface OwnerScopeIntentExtras {
   readonly ownerChoice?: OwnerScopeAbilityChoice;
   readonly tellFirst?: () => boolean;
   readonly alwaysAsk?: true;
+  readonly asksFirst?: boolean;
 }
 
 function handOverDisplay(
@@ -381,7 +383,7 @@ export class OwnerScopeAuthorization {
     const build = (codes: readonly PolicyFactCode[]) =>
       this.#proposed({ invocation, row, source, extras, id, now, expiresAt }, codes);
     let proposed = build(factCodes);
-    if (!handOver && !alwaysAsk) {
+    if (!handOver && !alwaysAsk && !extras.asksFirst) {
       const confirmation = await this.#options.ownerIntent?.confirm({
         intent: proposed,
         source,
@@ -424,6 +426,7 @@ export class OwnerScopeAuthorization {
       ...(!handOver && extras.display ? { display: extras.display } : {}),
       ...(alwaysAsk ? { alwaysAsk } : {}),
       ...(ask ? { answerGoesTo: ask.answerGoesTo } : {}),
+      ...(extras.asksFirst ? { asksFirst: true } : {}),
       ...(extras.tellFirst ? { tellFirst: extras.tellFirst } : {}),
       ...(extras.ownerChoice ? { ownerChoice: extras.ownerChoice } : {}),
     });
@@ -842,6 +845,7 @@ export class OwnerScopeAuthorization {
     const standing =
       chosenDirect === undefined &&
       ownerChoice?.choice !== "ask" &&
+      !context?.asksFirst &&
       rule.outcome === "allow_preauthorized" &&
       rule.hit
         ? await this.#standingAuthorization(rule.hit)

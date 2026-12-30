@@ -108,6 +108,8 @@ enum DemoScene: String, CaseIterable {
     case chatBrowserStarts = "next-20-chat-browser-starts"
     case chatMacCard = "next-21-chat-mac-card"
     case chatMacAwayCard = "next-21-chat-mac-away-card"
+    case chatPhoneAppCard = "next-27-chat-phone-app-card"
+    case phoneAppLockScreen = "next-27-phone-app-lock-screen"
     case herAbout = "next-6-her-about"
     case herAboutRecallPickSlow = "next-23-her-about-recall-pick-slow"
     case herAboutProcessorBusy = "next-23-her-about-processor-busy"
@@ -674,6 +676,10 @@ struct DemoSceneView: View {
             DemoMacChromeChat(away: false)
         case .chatMacAwayCard:
             DemoMacChromeChat(away: true)
+        case .chatPhoneAppCard:
+            DemoPhoneAppChat()
+        case .phoneAppLockScreen:
+            DemoPhoneAppLockScreen(clock: DemoChatFixtures.now)
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
@@ -1355,6 +1361,18 @@ struct DemoMacChromeChat: View {
 
     var body: some View {
         ChatView(store: .demo(DemoChatFixtures.macChrome(away: away)), threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
+    }
+}
+
+struct DemoPhoneAppChat: View {
+    @State private var actions = DeviceActionsModel.demoPhoneApp()
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.phoneApp()), threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
                 AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
             })

@@ -263,7 +263,7 @@ private struct MacApprovalDetail: View {
                 HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
             }
             if waiting {
-                if approval.display?.handOver == nil, approval.display?.macChrome == nil, !approval.asksForPassword {
+                if approval.display?.handOver == nil, !approval.hasThreeAnswers, !approval.asksForPassword {
                     AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
                         .fixedSize(horizontal: approval.allowanceLimit == nil, vertical: false)
                 }
@@ -280,7 +280,7 @@ private struct MacApprovalDetail: View {
                             .prominentButton(.bordered)
                             .accessibilityIdentifier("approval.confirm")
                     }
-                    if let macChrome = approval.display?.macChrome { MacChromeOtherWay(model: model, approval: approval, macChrome: macChrome) }
+                    if approval.hasThreeAnswers { MiddleAnswer(model: model, approval: approval) }
                     Button(ApprovalWords.decline(approval)) { decide(false) }
                         .accessibilityIdentifier("approval.decline")
                 }
