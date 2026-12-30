@@ -76,6 +76,7 @@ interface Answered {
   readonly text: string;
   readonly costMicros: number;
   readonly looks?: readonly string[];
+  readonly wrote?: number | null;
 }
 
 interface CalibrationSample {
@@ -217,7 +218,7 @@ describe("live view exam", () => {
     const judgeModel = modelOf(judge, ["text"], false);
     const signal = new AbortController().signal;
     const key = new TextEncoder().encode("live-view-eval");
-    const lookerWith = (prompt: string) =>
+    const lookerWith = (onUsage: (usage: { readonly outputTokens: number }) => void) =>
       new PiPictureGlance({
         egress: new ModelEgress({
           key: async () => key,
@@ -225,11 +226,11 @@ describe("live view exam", () => {
             new Uint8Array(createHmac("sha256", secret).update(message).digest()),
         }),
         model: messagesPictureModel(candidate),
-        prompt,
+        prompt: PICTURE_DESCRIBE.text,
         maxOutputTokens: MAX_TOKENS,
         timeoutMs: TIMEOUT_MS,
+        onUsage,
       });
-    const describing = lookerWith(PICTURE_DESCRIBE.text);
     const main = ROLE === "think" ? endpoint("EVAL_MAIN") : undefined;
     let candidateUsd = 0;
 
@@ -240,16 +241,22 @@ describe("live view exam", () => {
         maxOutputTokens: MAX_TOKENS,
         extraUsd: (PICTURE_TOKENS_AT_MOST * candidate.price.input) / 1_000_000,
       });
+      let wrote: number | null = null;
+      const eye = lookerWith(({ outputTokens }) => {
+        wrote = outputTokens;
+      });
       try {
-        const seen = await describing.look(
+        const seen = await eye.look(
           { asked, before: [], known: [], pictures: [{ mimeType: "image/jpeg", bytes }] },
           signal,
         );
         candidateUsd += admission.settle({ input: seen.inputTokens, output: seen.outputTokens });
-        return { text: seen.text, costMicros: seen.costMicros };
+        return { text: seen.text, costMicros: seen.costMicros, wrote };
       } catch (error) {
         admission.settle({});
-        throw new Error(`${(error as Error).message} ${JSON.stringify(error)}`);
+        throw new Error(
+          `${(error as Error).message} ${JSON.stringify(error)} 写了 ${wrote ?? "不知道多少"} 个 token，上限 ${MAX_TOKENS}`,
+        );
       }
     };
 

@@ -27,6 +27,7 @@ export interface LiveViewOutcome {
   readonly run: number;
   readonly answer: string;
   readonly looks?: readonly string[];
+  readonly wrote?: number | null;
   readonly ms: number;
   readonly costMicros: number;
   readonly verdict: LiveViewVerdict | null;
