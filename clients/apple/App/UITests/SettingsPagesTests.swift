@@ -148,7 +148,7 @@ final class SettingsPagesTests: XCTestCase {
         let connect = app.buttons["连接 Google 云端硬盘"].firstMatch
         XCTAssertTrue(connect.exists, "there is no way to go on")
         XCTAssertFalse(connect.isEnabled, "it can go on without an ID")
-        let id = app.textFields["客户端编号"].firstMatch
+        let id = app.textFields["客户端编号（Client ID）"].firstMatch
         id.tap()
         id.typeText("demo-id")
         XCTAssertTrue(connect.isEnabled, "the ID is there and the button is still off")

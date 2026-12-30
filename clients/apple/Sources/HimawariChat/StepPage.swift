@@ -172,7 +172,7 @@ private struct FileSearchRows: View {
             if !search.types.isEmpty { SearchFact(label: L.text("tasks.files.types"), value: SearchFact.list(search.types)) }
             if let changed = SearchFact.time(from: search.from, to: search.to) { SearchFact(label: L.text("tasks.files.changed"), value: changed) }
         } footer: {
-            if search.files.isEmpty { note }
+            if search.files.isEmpty { Text(L.text("tasks.files.note")).foregroundStyle(Color.hmMuted) }
         }
         if !search.files.isEmpty {
             Section {
@@ -191,13 +191,9 @@ private struct FileSearchRows: View {
                 }
             } header: {
                 Text(L.text("tasks.files.list")).foregroundStyle(Color.hmMuted)
-            } footer: {
-                note
             }
         }
     }
-
-    private var note: some View { Text(L.text("tasks.files.note")).foregroundStyle(Color.hmMuted) }
 }
 
 private struct SearchFact: View {

@@ -28,8 +28,6 @@ struct OfferedAppsPage: View {
                                 .disabled(store.connecting != nil)
                         }
                     }
-                } footer: {
-                    Text(M.connectionOfferedNote).foregroundStyle(Color.hmMuted)
                 }
             }
             Section {
