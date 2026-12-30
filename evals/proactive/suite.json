@@ -13,6 +13,7 @@
     "packages/prompt-catalog/src/subthreads.ts",
     "packages/prompt-catalog/src/inbox.ts",
     "packages/prompt-catalog/src/chat.ts",
+    "packages/prompt-catalog/src/proactive.ts",
     "scripts/evals/proactive-live.eval.ts"
   ],
   "weekly": true,
